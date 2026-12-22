@@ -276,8 +276,6 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	OpenTTDOrderListRecord &Record() const { return *this->record; }
 	void Initialize(Vehicle *v);
 
-	void RecalculateTimetableDuration();
-
 	/**
 	 * Get the first order of the order chain.
 	 * @return the first order of the chain.

@@ -221,15 +221,6 @@ void OrderList::Initialize(Vehicle *v)
 }
 
 /**
- * Recomputes Timetable duration.
- * Split out into a separate function so it can be used by afterload.
- */
-void OrderList::RecalculateTimetableDuration()
-{
-	openttd_rust_list_recalculate(this->record.get());
-}
-
-/**
  * Free a complete order chain.
  * @param keep_orderlist If this is true only delete the orders, otherwise also delete the OrderList.
  * @note do not use on "current_order" vehicle orders!

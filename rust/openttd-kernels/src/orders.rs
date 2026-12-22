@@ -1935,7 +1935,6 @@ pub(crate) fn clean_order_backup_pool() {
 #[derive(Clone, Copy)]
 pub(crate) struct OrderBackupRef(*mut OrderBackup);
 
-#[expect(unsafe_code, reason = "field-sized access to a live order backup")]
 impl OrderBackupRef {
     /// The live backup at `ob`.
     pub(crate) fn of(ob: *mut OrderBackup) -> Self {
@@ -1945,6 +1944,14 @@ impl OrderBackupRef {
     pub(crate) fn as_ptr(self) -> *mut OrderBackup {
         self.0
     }
+    /// The backup's orders, for the chunk.
+    pub(crate) fn orders(self) -> OrderVectorRef {
+        OrderVectorRef::of(self.vector())
+    }
+}
+
+#[expect(unsafe_code, reason = "field-sized access to a live order backup")]
+impl OrderBackupRef {
     /// `index`, which is not always the backup's slot ([`OrderBackup::index`]).
     pub(crate) fn index(self) -> OrderBackupID {
         read_field!(self.0, index)
@@ -2000,10 +2007,6 @@ impl OrderBackupRef {
     fn vector(self) -> *mut Vector {
         // SAFETY: The live backup; the address takes no reference.
         unsafe { &raw mut (*self.0).orders }
-    }
-    /// The backup's orders, for the chunk.
-    pub(crate) fn orders(self) -> OrderVectorRef {
-        OrderVectorRef::of(self.vector())
     }
     /// `orders[index]` for an index below the orders' length.
     fn order(self, index: usize) -> OrderView<'static> {
@@ -7164,12 +7167,6 @@ pub extern "C" fn openttd_rust_order_distance(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_list_init(list: *mut OrderList, v: VehicleRef, s: &'static Leaves) {
     OrderListRef::of(list).initialize(v, s);
-}
-/// `OrderList::RecalculateTimetableDuration`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_recalculate(list: *mut OrderList) {
-    OrderListRef::of(list).recalculate_timetable_duration();
 }
 /// `OrderList::FreeChain`, which deletes the list unless `keep_orderlist` is set.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

@@ -550,6 +550,7 @@ fn backup_destinations(backups: &TestBackups, slot: usize) -> Vec<u16> {
 /// decode back to the backups `Backup` made: one with its orders and name, one that shares its
 /// orders with another vehicle. A loaded backup is written under its `index` 0, not its slot.
 #[test]
+#[expect(unsafe_code, reason = "writes the fixture's live consist")]
 fn bkor_saves_its_backups_as_a_network_server_only() {
     let backups = TestBackups::new();
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
@@ -565,7 +566,6 @@ fn bkor_saves_its_backups_as_a_network_server_only() {
     first.set_tile(TileIndex::from_base(5));
     second.set_tile(TileIndex::from_base(6));
     crate::orders::tests::set_name(0, b"Alpha");
-    #[expect(unsafe_code, reason = "writes the fixture's live consist")]
     // SAFETY: The fixture's own consist, with no other access live.
     unsafe {
         (*consist(first)).service_interval = 0x1234;
