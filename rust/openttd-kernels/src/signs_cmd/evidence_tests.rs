@@ -105,7 +105,10 @@ extern "C" fn delete_rename_sign_window(index: SignID) {
     let si = SignRef::get_if_valid(index).expect("the sign is live until its window closed");
     record(Call::DeleteRenameSignWindow(index, state(si)));
 }
+/// `_current_company`, which every command here reads while the pool holds its one sign: a
+/// placement has taken the slot by then.
 extern "C" fn company_three() -> u8 {
+    assert_eq!(SIGN_POOL.num_items(), 1);
     3
 }
 extern "C" fn utf8_length(data: *const u8, size: usize) -> usize {

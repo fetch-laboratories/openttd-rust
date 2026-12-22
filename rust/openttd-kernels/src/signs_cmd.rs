@@ -118,12 +118,13 @@ pub(crate) fn cmd_place_sign(
     if flags.test(DoCommandFlag::Execute) {
         let (x, y) = tile_pixel_xy(s, tile);
 
-        let owner = if crate::session::game_mode() == GameMode::GM_EDITOR {
-            Owner::OWNER_DEITY
-        } else {
-            current_company(s)
-        };
+        // The pool takes the slot before the constructor's arguments are evaluated.
         let si = SignRef(SIGN_POOL.allocate(s.shared, |index| {
+            let owner = if crate::session::game_mode() == GameMode::GM_EDITOR {
+                Owner::OWNER_DEITY
+            } else {
+                current_company(s)
+            };
             let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
             Sign {
                 name: owned_name(text),
