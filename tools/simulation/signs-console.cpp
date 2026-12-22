@@ -7,12 +7,11 @@
 #include "company_base.h"
 #include "core/backup_type.hpp"
 #include "core/random_func.hpp"
-#include "depot_base.h"
+#include "depot-sign-fixture.hpp"
 #include "depot_cmd.h"
 #include "depot_map.h"
 #include "openttd.h"
 #include "saveload/saveload.h"
-#include "signs_base.h"
 #include "signs_cmd.h"
 #include "town.h"
 #include "viewport_kdtree.h"
@@ -41,8 +40,8 @@ template <Commands C, typename... Args> static auto Observe(std::string_view nam
 }
 static void State(bool interactive)
 {
-	for (const Sign *si : Sign::Iterate()) fmt::print(stderr, "SIGNS sign {} {} {} {} {} {}\n", si->index, si->owner, si->x, si->y, si->z, Hex(si->name));
-	for (const Depot *d : Depot::Iterate()) fmt::print(stderr, "SIGNS depot {} {} {} {} {}\n", d->index, d->xy, d->town == nullptr ? -1 : static_cast<int>(d->town->index.base()), d->town_cn, Hex(d->name));
+	for (const Sign *si : FixtureSigns()) fmt::print(stderr, "SIGNS sign {} {} {} {} {} {}\n", si->index, si->owner, si->x, si->y, si->z, Hex(FixtureName(si->name)));
+	for (const Depot *d : FixtureDepots()) fmt::print(stderr, "SIGNS depot {} {} {} {} {}\n", d->index, d->xy, d->town == nullptr ? -1 : static_cast<int>(d->town->index.base()), d->town_cn, Hex(FixtureName(d->name)));
 	fmt::print(stderr, "SIGNS rng {} {}\n", _random.state[0], _random.state[1]);
 	/* Saves omit the interactive stream; each process seeds it afresh. */
 	if (interactive) fmt::print(stderr, "SIGNS interactive-rng {} {}\n", _interactive_random.state[0], _interactive_random.state[1]);
@@ -82,18 +81,22 @@ static void SignCommands(CompanyID company, CompanyID other)
 	Observe<CMD_RENAME_SIGN>("delete-again", run, blank, std::string());
 	Observe<CMD_PLACE_SIGN>("place-reuse", run, tile, std::string("Reuse"));
 	std::vector<SignID> fill;
-	while (Sign::CanAllocateItem()) fill.push_back(std::get<1>(Command<CMD_PLACE_SIGN>::Do(run, tile, std::string("F"))));
+	for (;;) {
+		auto [cost, id] = Command<CMD_PLACE_SIGN>::Do(run, tile, std::string("F"));
+		if (cost.Failed()) break;
+		fill.push_back(id);
+	}
 	fmt::print(stderr, "SIGNS filled {}\n", fill.size());
 	Observe<CMD_PLACE_SIGN>("place-full", run, tile, std::string(64, 'x'));
 	/* Per-command removal is quadratic in the viewport kdtree; "delete" covers that path. */
-	for (SignID id : fill) delete Sign::Get(id);
+	for (SignID id : fill) FixtureDeleteSign(id);
 	RebuildViewportKdtree();
 }
 static void DepotCommands()
 {
 	const auto run = DoCommandFlag::Execute;
 	std::map<VehicleType, std::vector<Depot *>> kinds;
-	for (Depot *d : Depot::Iterate()) kinds[GetDepotVehicleType(d->xy)].push_back(d);
+	for (Depot *d : FixtureDepots()) kinds[GetDepotVehicleType(d->xy)].push_back(d);
 	fmt::print(stderr, "SIGNS depot-kinds {}\n", kinds.size());
 	Depot *first = kinds.begin()->second.front();
 	Observe<CMD_RENAME_DEPOT>("depot-invalid", run, DepotID::Invalid(), std::string("X"));

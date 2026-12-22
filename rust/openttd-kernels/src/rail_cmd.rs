@@ -6,7 +6,7 @@
  */
 
 //! The rail track, depot and signal commands of `rail_cmd.cpp`, with the rail clear, owner,
-//! terraform and build-above tile procs. Map writers, pools, company counters and every
+//! terraform and build-above tile procs. Map writers, company counters and every
 //! `CommandCost` stay native. Nested commands run here under `command::nested` and may
 //! reenter this module. No entry draws `Random`.
 //!
@@ -24,6 +24,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_type::{CompanyID, Owner};
 use crate::container_func::include;
+use crate::depot_base::{DEPOT_POOL, DepotRef};
 use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_func::is_valid_diag_direction;
 use crate::direction_type::{Axis, DiagDirection};
@@ -71,6 +72,7 @@ use crate::table::strings::{
     STR_ERROR_THERE_IS_NO_RAILROAD_TRACK,
 };
 use crate::tile_type::{TileIndex, TileType};
+use crate::town::make_default_name;
 use crate::track_func::{
     corner_to_track_bits, diag_dir_to_diag_track, find_first_track, is_diagonal_trackdir,
     is_valid_track, remove_first_track, remove_first_trackdir, reverse_trackdir,
@@ -107,16 +109,6 @@ pub struct CrossingRoad {
     pub tram_owner: u8,
 }
 
-/// `new Depot(tile)`: the live depot and its `index`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct NewDepot {
-    /// The new depot, live while its pool item is.
-    pub depot: *mut crate::depot_type::Depot,
-    /// `depot->index`.
-    pub index: crate::depot_type::DepotID,
-}
-
 /// Immutable native service table: the native callees of the rail commands that have no
 /// Rust port, and those of the road, tunnel, water, depot and station commands that share
 /// the table.
@@ -136,14 +128,14 @@ pub struct RailCommandServices {
     pub make_crossing: extern "C" fn(u32, u8, u8, u8, u8, u8, u8, u8, u16),
     /// `MakeRoadNormal(tile, bits, road_rt, tram_rt, town, road_owner, tram_owner)`.
     pub make_road: extern "C" fn(u32, CrossingRoad),
-    /// `Depot::CanAllocateItem`.
-    pub depot_available: extern "C" fn() -> bool,
-    /// `new Depot(tile)`.
-    pub new_depot: extern "C" fn(u32) -> NewDepot,
-    /// `MakeDefaultName(depot)` of a live depot.
-    pub depot_name: extern "C" fn(*mut crate::depot_type::Depot),
-    /// `delete Depot::GetByTile(tile)`.
-    pub delete_depot: extern "C" fn(u32),
+}
+
+impl RailCommandServices {
+    /// The orders table, for the deletion of a depot.
+    pub(crate) fn orders(&self) -> &'static crate::orders::Leaves {
+        // SAFETY: The module entry contract: the train and vehicle tables live for the process.
+        unsafe { (*(*self.train).vehicle).orders() }
+    }
 }
 
 /// `_valid_tracks_on_leveled_foundation`: valid `TrackBits` on a specific (non-steep)-slope
@@ -1547,7 +1539,7 @@ impl<'a> Ctx<'a> {
                 return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
             }
 
-            if !(self.s.depot_available)() {
+            if !DEPOT_POOL.can_allocate(1) {
                 return cost.error(StringID::INVALID_STRING_ID);
             }
         }
@@ -1558,16 +1550,16 @@ impl<'a> Ctx<'a> {
                 (self.rail.set_depot_exit)(tile.base(), dir.to_underlying());
             } else {
                 w::hit(w::RAIL_CMD_DEPOT_BUILD);
-                let d = (self.s.new_depot)(tile.base());
+                let d = DepotRef::allocate(self.shared, tile);
 
                 (self.rail.make_rail_depot)(
                     tile.base(),
                     self.current_company().base(),
-                    d.index.base(),
+                    d.index().base(),
                     dir.to_underlying(),
                     railtype.to_underlying(),
                 );
-                (self.s.depot_name)(d.depot);
+                make_default_name(&self.world, d);
 
                 // SAFETY: the company is live and serialized; the rail type indexes its
                 // infrastructure array.
@@ -2836,7 +2828,7 @@ impl<'a> Ctx<'a> {
             }
             self.dirty_company_infrastructure_windows(owner);
 
-            (self.s.delete_depot)(tile.base());
+            DepotRef::get_by_tile(self.shared, tile).delete(self.s.orders());
             crate::ground::do_clear_square(tile, self.shared);
             self.signals().add_side_to_signal_buffer(tile, dir, owner);
             yapf_notify_track_layout_change(tile, diag_dir_to_diag_track(dir));
@@ -3588,14 +3580,6 @@ crate::abi::layouts! {
         crossing_with_competitor,
         make_crossing,
         make_road,
-        depot_available,
-        new_depot,
-        depot_name,
-        delete_depot,
-    };
-    "OpenTTDNewDepot" ["probe"] => NewDepot {
-        depot,
-        index,
     };
     "OpenTTDCrossingRoad" ["probe"] => CrossingRoad {
         bits,

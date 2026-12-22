@@ -229,10 +229,11 @@ struct RustPoolView {
 	};
 	struct IterateWrapper {
 		const RustPoolView *pool;
-		Iterator begin() const { return {this->pool, 0}; }
+		size_t from;
+		Iterator begin() const { return {this->pool, this->from}; }
 		Iterator end() const { return {this->pool, Tindex::End().base()}; }
 	};
-	IterateWrapper Iterate() const { return {this}; }
+	IterateWrapper Iterate(size_t from = 0) const { return {this, from}; }
 };
 
 /** The place in PoolBase's registration, for PoolBase::Clean, of a pool with no C++ shell. */

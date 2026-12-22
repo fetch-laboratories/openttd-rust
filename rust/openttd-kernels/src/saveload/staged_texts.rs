@@ -1,7 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! The encoded texts of a pool record as the codec's strings. The codec reads and writes a
-//! `Vec<u8>`, while a record holds each `EncodedString` as a `NativeVec<u8>` that C++ also
-//! reads, so a record's texts pass through these vectors, one row at a time.
+//! The texts of a pool record as the codec's strings. The codec reads and writes a `Vec<u8>`,
+//! while a record holds each string as a `NativeVec<u8>` that C++ also reads, so a record's texts pass through these vectors, one row at a time.
 #![deny(unsafe_code)]
 
 use super::descriptor::SaveLoad;

@@ -203,7 +203,6 @@ pub(crate) const TRAIN_LEAVES: crate::train::Leaves = crate::train::Leaves {
 
 /// `crate::ship_control::Leaves` with every callback unreachable.
 pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control::Leaves {
-    next_depot: unreachable2,
     update_viewport: unreachable3,
     vehicle: &VEHICLE,
 };
@@ -342,24 +341,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     not_reached: unreachable3,
     yapf_rail_dump_state: unreachable2,
 };
-
-/// `crate::rail_cmd::RailCommandServices` with every callback unreachable.
-pub(crate) const RAIL_COMMANDS: crate::rail_cmd::RailCommandServices =
-    crate::rail_cmd::RailCommandServices {
-        shared: ptr::null(),
-        rail: ptr::null(),
-        cost: ptr::null(),
-        command: ptr::null(),
-        signal: ptr::null(),
-        train: ptr::null(),
-        crossing_with_competitor: unreachable0,
-        make_crossing: unreachable9,
-        make_road: unreachable2,
-        depot_available: unreachable0,
-        new_depot: unreachable1,
-        depot_name: unreachable1,
-        delete_depot: unreachable1,
-    };
 
 /// `crate::services::CommandCostServices` with every callback unreachable.
 pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
@@ -771,7 +752,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     engines: unreachable0,
     objectives: unreachable0,
     settings: unreachable0,
-    signs: unreachable0,
     station_lifecycle: unreachable0,
     subsidies: unreachable0,
     allocate_company: unreachable2,
@@ -790,7 +770,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     network_server: unreachable0,
     new_competitor_timeout_has_fired: unreachable0,
     new_competitor_timeout_reset: unreachable1,
-    next_sign: unreachable1,
     next_waypoint: unreachable1,
     parse_company_manager_face: unreachable1,
     release_free_group: unreachable2,
@@ -1250,7 +1229,6 @@ pub(crate) const TOWN_COMMANDS: crate::town::commands::CommandServices =
         station_activity_owner: unreachable1,
         local_company: unreachable0,
         next_waypoint: unreachable1,
-        next_depot: unreachable1,
         next_industry: unreachable1,
         industry_town_by_tile: unreachable1,
         remove_town_sign: unreachable1,

@@ -123,9 +123,10 @@ struct SelectGameWindow : public Window {
 		/* List of signs successfully parsed to delete afterwards. */
 		std::vector<SignID> signs_to_delete;
 
-		for (const Sign *sign : Sign::Iterate()) {
-			std::smatch match;
-			if (!std::regex_search(sign->name, match, re)) continue;
+		for (const Sign *sign : _sign_pool.Iterate()) {
+			std::cmatch match;
+			const std::string_view name = RustBytesView(sign->name);
+			if (!std::regex_search(name.data(), name.data() + name.size(), match, re)) continue;
 
 			IntroGameViewportCommand vc;
 			/* Sequence index from the first matching group. */
@@ -173,7 +174,7 @@ struct SelectGameWindow : public Window {
 		/* Delete all the consumed signs, from last ID to first ID. */
 		std::sort(signs_to_delete.begin(), signs_to_delete.end(), [](SignID a, SignID b) { return a > b; });
 		for (SignID sign_id : signs_to_delete) {
-			delete Sign::Get(sign_id);
+			DeleteSign(_sign_pool.Get(sign_id.base()));
 		}
 	}
 

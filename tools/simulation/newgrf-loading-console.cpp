@@ -48,7 +48,7 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "command_func.h"
 #include "core/backup_type.hpp"
 #include "core/random_func.hpp"
-#include "depot_base.h"
+#include "depot-sign-fixture.hpp"
 #include "depot_map.h"
 #include "engine_base.h"
 #include "engine_func.h"
@@ -844,7 +844,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	GrfTownNameTowns();
 	EngineID id = GetNewEngineID(GetFileByGRFID(ID("R471")), VEH_ROAD, 0);
 	bool built = false;
-	for (const Depot *depot : Depot::Iterate()) {
+	for (const Depot *depot : FixtureDepots()) {
 		if (GetDepotVehicleType(depot->xy) != VEH_ROAD) continue;
 		AutoRestoreBackup company(_current_company, GetTileOwner(depot->xy));
 		auto [cost, vehicle, capacity, mail, cargo] = Command<CMD_BUILD_VEHICLE>::Do(DoCommandFlag::Execute, depot->xy, id, false, INVALID_CARGO, INVALID_CLIENT_ID);

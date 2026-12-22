@@ -69,7 +69,6 @@ pub struct CommandServices {
         extern "C" fn(*const Station) -> *const crate::station_service::Service,
     pub local_company: extern "C" fn() -> bool,
     pub next_waypoint: extern "C" fn(u32) -> Relation,
-    pub next_depot: extern "C" fn(u32) -> Relation,
     pub next_industry: extern "C" fn(u32) -> Relation,
     pub industry_town_by_tile: extern "C" fn(u32) -> *mut TownHandle,
     pub remove_town_sign: extern "C" fn(*mut TownHandle),
@@ -589,19 +588,23 @@ impl<'a> Commands<'a> {
             }
         }
         // Waypoints refer to towns.
+        from = 0;
+        loop {
+            let wp = (self.s.next_waypoint)(from);
+            if wp.next == u32::MAX {
+                break;
+            }
+            from = wp.next;
+            if wp.town == t.shell {
+                self.error(out);
+                return;
+            }
+        }
         // Depots refer to towns.
-        for next in [self.s.next_waypoint, self.s.next_depot] {
-            from = 0;
-            loop {
-                let item = next(from);
-                if item.next == u32::MAX {
-                    break;
-                }
-                from = item.next;
-                if item.town == t.shell {
-                    self.error(out);
-                    return;
-                }
+        for d in crate::depot_base::iterate_depots() {
+            if d.town() == t.shell {
+                self.error(out);
+                return;
             }
         }
         // Check all tiles for town ownership. First check for bridge tiles, as these do not
@@ -1318,7 +1321,6 @@ crate::abi::layouts! {
         station_activity_owner,
         local_company,
         next_waypoint,
-        next_depot,
         next_industry,
         industry_town_by_tile,
         remove_town_sign,
