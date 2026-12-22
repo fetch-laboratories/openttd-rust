@@ -11,24 +11,12 @@
 #include "command_func.h"
 #include "group.h"
 #include "autoreplace_base.h"
-#include "core/pool_func.hpp"
 
 #include "safeguards.h"
 
 /** The pool of autoreplace "orders". */
 EngineRenewPool _enginerenew_pool("EngineRenew");
-INSTANTIATE_POOL_METHODS(EngineRenew)
 
-
-/**
- * Remove all engine replacement settings for the company.
- * @param  erl The renewlist for a given company.
- * @return The new renewlist for the company.
- */
-void RemoveAllEngineReplacement(EngineRenewList *erl)
-{
-	openttd_rust_fleet_remove_all_replacements(&FleetGroupServices(), erl);
-}
 
 /**
  * Retrieve the engine replacement in a given renewlist for an original engine type.
@@ -41,5 +29,5 @@ void RemoveAllEngineReplacement(EngineRenewList *erl)
  */
 EngineID EngineReplacement(EngineRenewList erl, EngineID engine, GroupID group, bool *replace_when_old)
 {
-	return EngineID(openttd_rust_fleet_replacement(&FleetGroupServices(), const_cast<EngineRenew *>(erl), engine.base(), group.base(), replace_when_old));
+	return EngineID(openttd_rust_fleet_replacement(&FleetGroupServices(), erl, engine.base(), group.base(), replace_when_old));
 }

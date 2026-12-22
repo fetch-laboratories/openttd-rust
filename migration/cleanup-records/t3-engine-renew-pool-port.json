@@ -1,0 +1,48 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_afterload_engine_company_avail": 1,
+      "rust/expanded.rs | openttd_rust_afterload_engine_flags": 1,
+      "rust/expanded.rs | openttd_rust_afterload_engine_intro_dates": 1,
+      "rust/expanded.rs | openttd_rust_engine_copy_temp_data": 1,
+      "rust/expanded.rs | openttd_rust_engine_reset_temp_data": 1,
+      "rust/expanded.rs | openttd_rust_oldloader_fix_tto_engines": 1,
+      "rust/expanded.rs | openttd_rust_oldloader_load_old_engine": 1,
+      "rust/expanded.rs | openttd_rust_oldloader_load_old_engine_name": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "The chunk handlers need no export. AfterLoadGame and LoadTTOMain stay C++ and call each moved step where the original has it, and no existing export runs these steps; four exports retire with this change (the engine mapping clear and set, ReadUint16's and RemoveAllEngineReplacement's).",
+    "kind": "growth",
+    "reason": "#637 PR 1: the native load sequence's calls into the engine bodies that moved: copying and resetting the staged engines, the three engine conversions of AfterLoadGame behind their version gates, and the old loader's engine chunk procedures and FixTTOEngines.",
+    "retirement_condition": "Each export retires with its one native caller: afterload.cpp, saveload.cpp's load entry, and oldloader_sl.cpp's main_chunk and LoadTTOMain.",
+    "retiring_owner": "#669 (S3: afterload.cpp, saveload.cpp and oldloader_sl.cpp)"
+  },
+  {
+    "added": {
+      "abi-record-engine.h": 1,
+      "abi-record-fleet.h": 2
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "The engine and renewal records were already declared by these generated headers; no new declaration is added, only members of the existing records.",
+    "kind": "growth",
+    "reason": "#637 PR 1: the engine record gains index, which staged records need because they have no shell, and the renewal record gains shell and index, which its pool binding and reference numbering read.",
+    "retirement_condition": "The declarations retire when no C++ reads the records: the engine, build-vehicle and autoreplace GUI, script_engine.cpp and the native PLYR chunk move.",
+    "retiring_owner": "Phase 5 (GUI), #716 A3 (script_engine.cpp) and #907 PR 3 (PLYR)"
+  },
+  {
+    "added": {
+      "tools/migration/aircraft-boundary.hpp": 2,
+      "tools/migration/aircraft-range.cpp": 2,
+      "tools/migration/engine-pool.hpp": 21,
+      "tools/migration/windows-abi/aircraft.inc": 1,
+      "tools/migration/windows-abi/ship.inc": 2,
+      "tools/simulation/engine-loading-console.inc": 1
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "The probes stubbed the removed engine lookup slots with lambdas; with the slots gone the only route is the pool descriptor the tables carry. One shared header replaces a hand-built descriptor in each probe. engine-loading-console.inc stays by root's ruling 1 on #637 and calls the mapping view export its removed C++ forward called.",
+    "kind": "growth",
+    "reason": "#637 PR 1: engine-pool.hpp, a descriptor over a probe's own engine records, for the aircraft, aircraft range, road and ship probes; the engine layout checks that moved from src/tests/engine.cpp to windows-abi/engine_loading.inc; the ship probe's starting destination and its engine placed at the order's invalidation, which observe that order; and the console's direct mapping view.",
+    "retirement_condition": "engine-pool.hpp retires with the last probe that includes it; the layout checks with the generated engine declarations; the console with the NewGRF resolver.",
+    "retiring_owner": "#656 for the vehicle controller probes; #736's named consumers (phase 5) for the console and the layout checks"
+  }
+]

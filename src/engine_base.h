@@ -19,24 +19,18 @@
 
 #include "rust/engine_lifecycle.hpp"
 #include "rust/owned_bytes.h"
+#include "rust/pool.hpp"
 
-typedef Pool<Engine, EngineID, 64> EnginePool;
+using EnginePool = RustPool<Engine, EngineID, 64>;
 extern EnginePool _engine_pool;
 
 class Engine : public EnginePool::PoolItem<&_engine_pool> {
 public:
-	EngineLifecycleOwner rust_lifecycle{this};
-	OpenTTDEngineLifecycle &Record() { return *this->rust_lifecycle.state; }
-	const OpenTTDEngineLifecycle &Record() const { return *this->rust_lifecycle.state; }
+	OpenTTDEngineLifecycle &Record() { return *this->record; }
+	const OpenTTDEngineLifecycle &Record() const { return *this->record; }
 	std::string_view Name() const { return RustBytesView(this->Record().name); }
 	void SetName(std::string_view text) { RustBytesAssign(this->Record().name, text); }
 
-	Engine() {}
-	Engine(Engine &&other) noexcept
-		: rust_lifecycle(std::move(other.rust_lifecycle))
-	{
-		this->Record().shell = this;
-	}
 	Engine(const Engine &) = delete;
 	Engine &operator=(const Engine &) = delete;
 	Engine(VehicleType type, uint16_t local_id);
@@ -159,6 +153,9 @@ public:
 	{
 		return Pool::IterateWrapperFiltered<Engine, EngineTypeFilter>(from, EngineTypeFilter{ vt });
 	}
+
+private:
+	RustPoolRecord<EnginePool, Engine, OpenTTDEngineLifecycle, &openttd_rust_engine_destroy> record; ///< The record, bound at #index.
 };
 
 struct EngineIDMapping {
@@ -187,11 +184,6 @@ struct EngineIDMappingKeyProjection {
  * Note: This is not part of Engine, as the data in the EngineOverrideManager and the engine pool get reset in different cases.
  */
 struct EngineOverrideManager {
-	std::span<const EngineIDMapping> Mappings(VehicleType type) const;
-	void ClearMapping();
-
-	void SetID(VehicleType type, uint16_t grf_local_id, uint32_t grfid, uint8_t substitute_id, EngineID engine);
-
 	static bool ResetToCurrentNewGRFConfig();
 };
 

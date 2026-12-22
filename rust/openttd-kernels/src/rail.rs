@@ -685,7 +685,8 @@ mod tests {
         static TYPES: RefCell<Vec<Info>> = RefCell::new(vec![Info::default(); 64]);
         /// Each `(rail type, member)` read, in order; member 0 is `GetRailTypeInfo`.
         static READS: RefCell<Vec<(u8, char)>> = const { RefCell::new(Vec::new()) };
-        static ENGINES: RefCell<Vec<Lifecycle>> = const { RefCell::new(Vec::new()) };
+        static ENGINES: RefCell<crate::test_kit::TestEngines> =
+            RefCell::new(crate::test_kit::TestEngines::new());
     }
 
     /// The fixture record of the rail type the handle encodes as its address.
@@ -722,25 +723,6 @@ mod tests {
     extern "C" fn flags(rti: *const RailTypeInfo) -> u8 {
         read(rti, 'f').flags
     }
-    /// The fixture engines in order: the record at or after `from`.
-    extern "C" fn next(from: u32) -> *const Lifecycle {
-        ENGINES.with(|e| {
-            e.borrow()
-                .get(from as usize)
-                .map_or(std::ptr::null(), |record| &raw const *record)
-        })
-    }
-    /// The fixture engine's index: its position in the list.
-    extern "C" fn id(record: *const Lifecycle) -> u16 {
-        ENGINES.with(|e| {
-            let engines = e.borrow();
-            let index = engines
-                .iter()
-                .position(|r| std::ptr::eq(r, record))
-                .unwrap();
-            u16::try_from(index).unwrap()
-        })
-    }
     /// The shared table over the fixture rail types, and an availability table over it and
     /// the fixture engines, in the temperate climate.
     fn tables(types: &[(u8, Info)]) -> &'static Services {
@@ -769,8 +751,7 @@ mod tests {
             ..crate::test_tables::SHARED
         }));
         let mut capabilities = crate::engine_capabilities::TEST_TABLE;
-        capabilities.next = next;
-        capabilities.id = id;
+        capabilities.pool = ENGINES.with_borrow(crate::test_kit::TestEngines::slot);
         let capabilities = Box::leak(Box::new(capabilities));
         Box::leak(Box::new(Services {
             capabilities,
@@ -1086,7 +1067,12 @@ mod tests {
             record
         };
         ENGINES.with(|e| {
-            *e.borrow_mut() = vec![engine(0, false, 0), engine(2, true, 1), engine(1, false, 1)];
+            let mut pool = e.borrow_mut();
+            for (id, record) in
+                (0_u16..).zip([engine(0, false, 0), engine(2, true, 1), engine(1, false, 1)])
+            {
+                pool.add(crate::engine_type::EngineID::from_base(id), record);
+            }
         });
         let types = [
             (

@@ -79,6 +79,7 @@
 
 #include "../rust/afterload_ffi.h"
 #include "../rust/company_adapter.h"
+#include "../rust/engine_capabilities_ffi.h"
 #include "../linkgraph/linkgraphschedule.h"
 #include "../rust/linkgraph_schedule_ffi.h"
 #include "../rust/station_service_ffi.h"
@@ -697,7 +698,7 @@ bool AfterLoadGame()
 	LoadStringWidthTable();
 
 	/* Copy temporary data to Engine pool */
-	CopyTempEngineData();
+	openttd_rust_engine_copy_temp_data(&GetRustEngineCapabilitiesServices());
 
 	/* Connect front and rear engines of multiheaded trains and converts
 	 * subtype to the new format */
@@ -1137,7 +1138,7 @@ bool AfterLoadGame()
 
 		for (Station *st : Station::Iterate())   st->build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
 		for (Waypoint *wp : Waypoint::Iterate()) wp->build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
-		for (Engine *e : Engine::Iterate())      e->Record().intro_date       += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
+		openttd_rust_afterload_engine_intro_dates(&GetRustEngineCapabilitiesServices());
 		for (Company *c : Company::Iterate())    c->Record().inaugurated_year += EconomyTime::ORIGINAL_BASE_YEAR;
 		for (Industry *i : Industry::Iterate())  i->last_prod_year   += EconomyTime::ORIGINAL_BASE_YEAR;
 
@@ -1557,9 +1558,7 @@ bool AfterLoadGame()
 			if (c->Finances().bankrupt_asked.base() == 0xFF) c->Finances().bankrupt_asked.Set();
 		}
 
-		for (Engine *e : Engine::Iterate()) {
-			if (e->Record().company_avail.base() == 0xFF) e->Record().company_avail.Set();
-		}
+		openttd_rust_afterload_engine_company_avail(&GetRustEngineCapabilitiesServices());
 
 		for (Town *t : Town::Iterate()) {
 			if (t->have_ratings.base() == 0xFF) t->have_ratings.Set();
@@ -2648,15 +2647,7 @@ bool AfterLoadGame()
 	}
 
 	if (!IsSavegameVersionBefore(SLV_INCREASE_HOUSE_LIMIT) && IsSavegameVersionBeforeOrAt(SLV_SCRIPT_SAVE_INSTANCES)) {
-		/* Between these two versions (actually from f8b1e303 to 77236258) EngineFlags had an off-by-one. Depending
-		 * on when the save was started, this may or may not affect existing engines. Here we try to detect invalid flags
-		 * and reset them to what they should be. */
-		for (Engine *e : Engine::Iterate()) {
-			if (e->Record().flags.Test(EngineFlag::Available)) continue;
-			if (e->Record().flags.Test(EngineFlag{2}) || (e->Record().flags.Test(EngineFlag::ExclusivePreview) && e->Record().preview_asked.None())) {
-				e->Record().flags = EngineFlags(e->Record().flags.base() >> 1U);
-			}
-		}
+		openttd_rust_afterload_engine_flags(&GetRustEngineCapabilitiesServices());
 	}
 
 	for (Company *c : Company::Iterate()) {

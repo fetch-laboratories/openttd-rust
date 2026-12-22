@@ -107,3 +107,100 @@ crate::abi::layouts! {
         shared,
     };
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rail::{has_rail_type_avail, val_param_rail_type};
+    use crate::rail_type::{RailType, RailTypes};
+    use crate::road::availability::{has_road_type_avail, val_param_road_type};
+    use crate::test_kit::leak;
+
+    extern "C" fn failed(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        panic!("a native assertion failed");
+    }
+    extern "C" fn not_in_editor() -> bool {
+        false
+    }
+    extern "C" fn company_zero() -> u8 {
+        0
+    }
+    extern "C" fn table() -> *const Services {
+        TABLE.get()
+    }
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static TABLE: std::cell::Cell<*const Services> =
+            const { std::cell::Cell::new(std::ptr::null()) };
+    }
+
+    /// `HasRailTypeAvail`, `HasRoadTypeAvail` and their `ValParam` forms: a type is available
+    /// when the company's mask holds it and it is not hidden, and a type at or past the end is
+    /// refused before any table is read. The masks and the hidden bit are those the retired
+    /// native case used.
+    #[test]
+    #[expect(unsafe_code, reason = "stores to the process-wide hidden masks")]
+    fn a_type_is_available_when_the_company_has_it_and_it_is_not_hidden() {
+        // The hidden masks are process-wide, so the test runs in its own process.
+        if crate::services_assert::isolate_test_check(
+            "type_availability::tests::a_type_is_available_when_the_company_has_it_and_it_is_not_hidden",
+            failed,
+        ) {
+            return;
+        }
+        let companies = crate::test_kit::TestCompanies::new().leak();
+        let c = companies.add(CompanyID::from_base(0), |_| {});
+        let s: &'static Services = leak(Services {
+            environment: leak(crate::services::EnvironmentServices {
+                editor: not_in_editor,
+                freeform_edges: not_in_editor,
+            }),
+            identity: companies.identity(&crate::test_tables::COMPANY_IDENTITY),
+            ..crate::test_tables::TYPE_AVAILABILITY
+        });
+        TABLE.set(s);
+        let shared = leak(Shared {
+            current_company: company_zero,
+            type_availability: table,
+            ..crate::test_tables::SHARED
+        });
+        for hidden in [0_u64, 1 << 61] {
+            // SAFETY: The isolated child's own masks.
+            unsafe {
+                crate::type_registry::openttd_rust_road_hidden_mask().write(hidden);
+                crate::type_registry::openttd_rust_rail_hidden_mask().write(hidden);
+            }
+            for mask in [0_u64, 1, 1 << 60 | 1 << 61, u64::MAX] {
+                c.set_avail_railtypes(RailTypes::from_base(mask));
+                c.set_avail_roadtypes(RoadTypes::from_base(mask));
+                let company = CompanyID::from_base(0);
+                let expected = |bit: u8| mask & !hidden & 1 << bit != 0;
+                for bit in 0..RailType::RAILTYPE_END.to_underlying() {
+                    let rail = RailType::from_underlying(bit);
+                    let result = (
+                        has_rail_type_avail(s, company, rail),
+                        val_param_rail_type(shared, rail),
+                    );
+                    assert_eq!(result, (expected(bit), expected(bit)), "{mask:x} {bit}");
+                }
+                for bit in 0..RoadType::ROADTYPE_END.to_underlying() {
+                    let road = RoadType::from_underlying(bit);
+                    let result = (
+                        has_road_type_avail(s, company, road),
+                        val_param_road_type(shared, road),
+                    );
+                    assert_eq!(result, (expected(bit), expected(bit)), "{mask:x} {bit}");
+                }
+            }
+        }
+        let table = &crate::test_tables::SHARED;
+        for past in [0, 1, u8::MAX - RailType::RAILTYPE_END.to_underlying()] {
+            let rail = RailType::RAILTYPE_END.to_underlying() + past;
+            assert!(!val_param_rail_type(table, RailType::from_underlying(rail)));
+        }
+        for past in [0, 1, u8::MAX - RoadType::ROADTYPE_END.to_underlying()] {
+            let road = RoadType::ROADTYPE_END.to_underlying() + past;
+            assert!(!val_param_road_type(table, RoadType::from_underlying(road)));
+        }
+    }
+}

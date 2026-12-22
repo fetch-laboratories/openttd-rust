@@ -186,7 +186,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
 pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: VehicleRef) {
     let r = s.refit;
     let c = r.common;
-    let engine = (c.vehicles.engine)(v);
+    let engine = v.get_engine(c.vehicles);
     let (purchase_union, purchase_intersection) =
         crate::engine_capabilities::get_articulated_refit_masks(
             r.capabilities,
@@ -238,7 +238,7 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
     /* show a warning once for each GRF after each game load */
     if real_union != purchase_union || real_intersection != purchase_intersection || more {
         (c.vehicles.show_newgrf_vehicle_error)(
-            crate::engine_capabilities::index(r.capabilities, engine).base(),
+            engine.index().base(),
             crate::table::strings::STR_NEWGRF_BUGGY.base(),
             crate::table::strings::STR_NEWGRF_BUGGY_ARTICULATED_CARGO.base(),
             crate::newgrf_config::GRFBug::VehRefit,

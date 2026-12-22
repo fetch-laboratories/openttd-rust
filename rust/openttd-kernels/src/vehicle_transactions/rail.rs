@@ -703,7 +703,7 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
                     }
                     if callback >= 0x100 {
                         x.c.vehicles.unknown_callback_result(
-                            (x.c.vehicles.engine)(Ctx::vref(head)),
+                            Ctx::vref(head).get_engine(x.c.vehicles),
                             crate::newgrf_callbacks::CallbackID::CBID_TRAIN_ALLOW_WAGON_ATTACH,
                             callback,
                         );
