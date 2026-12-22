@@ -53,6 +53,7 @@
 #include "clear_map.h"
 #include "bridge_map.h"
 #include "industry_cmd.h"
+#include "industry-pool-fixture.hpp"
 #include "subsidy_base.h"
 #include "newgrf_storage.h"
 #include "industry_map.h"
@@ -541,12 +542,12 @@ static bool CommandsScenario(std::span<std::string_view> args)
 		MakeSea(sea);
 	}
 	IndustryID oilrig = IndustryID::Invalid();
-	std::set<IndustryID> original_industries; for (const Industry *i : Industry::Iterate()) original_industries.insert(i->index);
+	std::set<IndustryID> original_industries; for (const Industry *i : Industries().Iterate()) original_industries.insert(i->index);
 	for (TileIndex at{}; at < Map::Size(); ++at) {
 		if (!IsTileType(at, MP_WATER) || CmdBuildIndustry({}, at, IndustryType{5}, 0, true, 123).Failed()) continue;
 		CommandCost built = CmdBuildIndustry(DoCommandFlag::Execute, at, IndustryType{5}, 0, true, 123); Cost("delete-oilrig-build", built);
 		if (built.Failed()) std::abort();
-		Industry *industry = nullptr; for (Industry *i : Industry::Iterate()) if (!original_industries.contains(i->index)) industry = i;
+		Industry *industry = nullptr; for (Industry *i : Industries().Iterate()) if (!original_industries.contains(i->index)) industry = i;
 		if (industry == nullptr) std::abort();
 		industry->town = target; oilrig = industry->index;
 		for (TileIndex part : industry->location) if (IsTileType(part, MP_INDUSTRY) && GetIndustryGfx(part) == GFX_OILRIG_1 && IsTileType(part + TileDiffXY(0, 1), MP_INDUSTRY)) { BuildOilRig(part); break; }
@@ -556,8 +557,8 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	restrictions.Restore();
 	if (oilrig == IndustryID::Invalid()) { Cost("fixture-oilrig", CmdBuildIndustry({}, TileXY(8, 8), IndustryType{5}, 0, true, 123)); std::abort(); }
 	CommandCost oilrig_refusal = CmdDeleteTown(DoCommandFlag::Execute, removed); Cost("delete-oilrig-refusal", oilrig_refusal);
-	fmt::print(stderr, "TOWN oilrig-refusal {} {}\n", oilrig_refusal.Failed(), Industry::IsValidID(oilrig));
-	for (TileIndex part : Industry::Get(oilrig)->location) if (IsTileType(part, MP_INDUSTRY)) { Cost("delete-oilrig-remove", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, part)); break; }
+	fmt::print(stderr, "TOWN oilrig-refusal {} {}\n", oilrig_refusal.Failed(), Industries().IsValidID(oilrig.base()));
+	for (TileIndex part : Industries().Get(oilrig.base())->location) if (IsTileType(part, MP_INDUSTRY)) { Cost("delete-oilrig-remove", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, part)); break; }
 	if (!Station::CanAllocateItem()) std::abort();
 	Station *veto = new Station(target->xy);
 #ifdef WITH_RUST
@@ -579,7 +580,7 @@ static bool CommandsScenario(std::span<std::string_view> args)
 		if (!IsTileType(at, MP_CLEAR) || CmdBuildIndustry({}, at, IndustryType{0}, 0, true, 321).Failed()) continue;
 		CommandCost built = CmdBuildIndustry(DoCommandFlag::Execute, at, IndustryType{0}, 0, true, 321); Cost("delete-industry-build", built);
 		if (built.Failed()) std::abort();
-		Industry::GetByTile(at)->town = target; industry_built = true; break;
+		GetIndustryByTile(at)->town = target; industry_built = true; break;
 	}
 	if (!industry_built) std::abort();
 	for (uint y = 40; y <= 44; ++y) for (uint x = 40; x <= 50; ++x) {

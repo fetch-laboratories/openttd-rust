@@ -2,6 +2,7 @@
 /* Real facades over the Rust monitoring maps. */
 #include "cargomonitor.h"
 #include "vehicle-record-fixture.hpp"
+#include "industry-pool-fixture.hpp"
 /* Monitors change only through final deliveries. The station's loaded catchment
  * supplies the nearby industry and the always-accepted passengers. */
 struct MonitorSite {
@@ -27,7 +28,7 @@ static MonitorSite FindMonitorSite(CargoType pax)
 		}
 	}
 	if (site.st == nullptr) FixtureAbort(__LINE__);
-	for (Industry *ind : Industry::Iterate()) {
+	for (Industry *ind : Industries().Iterate()) {
 		bool listed = false;
 		for (const auto &entry : site.st->industries_near) listed |= entry.industry == ind;
 		if (!listed) { site.far = ind; break; }

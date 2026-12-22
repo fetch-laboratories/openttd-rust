@@ -8,20 +8,17 @@
 #include "vehicle_func.h"
 #include "tunnelbridge_cmd.h"
 #ifdef WITH_RUST
-#include "session-fixture.hpp"
 #include "object-spec-fixture.hpp"
 #include "sprite-group-fixture.hpp"
 #include "rust/landscape_generation_frame.hpp"
+extern "C" void openttd_test_tile_loop(const OpenTTDGenerationLoop *input);
 #endif
 static void GenericRunTileLoop()
 {
 #ifdef WITH_RUST
 	RustGenerationLoop loop;
 	assert(*openttd_rust_tile_loop_cursor() != 0);
-	SessionFixture fixture;
-	fixture.shared.map = &_rust_map_statics;
-	fixture.loop = loop.view;
-	if (!fixture.Run(_game_mode)) std::abort();
+	openttd_test_tile_loop(&loop.view);
 #else
 	RunTileLoop();
 #endif

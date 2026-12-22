@@ -33,6 +33,7 @@
 #include "waypoint_cmd.h"
 #include "tunnelbridge_cmd.h"
 #include "industry.h"
+#include "industry-pool-fixture.hpp"
 #include "newgrf_station.h"
 #include "newgrf_roadstop.h"
 #include "airport.h"
@@ -265,7 +266,7 @@ static void OwnerState(const char *phase, TileIndex base, uint industry)
 		fmt::print(stderr, "WATER-CMD owner {} {} {} {} {} {} {} {} {} {} {}\n", phase, name, GetTileType(t), t.m1(), t.m2(), t.m3(), t.m4(), t.m5(), t.m6(), t.m7(), t.m8());
 	}
 	for (uint id = industry; id < industry + 2; ++id) {
-		const Industry *i = Industry::Get(id);
+		const Industry *i = Industries().Get(id);
 		fmt::print(stderr, "WATER-CMD owner-industry {} {} {} {} {}\n", phase, id, i->founder.base(), i->exclusive_supplier.base(), i->exclusive_consumer.base());
 	}
 	fmt::print(stderr, "WATER-CMD rng {} {}\n", _random.state[0], _random.state[1]);
@@ -303,9 +304,9 @@ static void OwnerBuild(TileIndex base, uint industry)
 	WaterCost("owner-tunnel", Command<CMD_BUILD_TUNNEL>::Do(exec, at(9, 12), TRANSPORT_RAIL, RAILTYPE_RAIL));
 	WaterCost("owner-tunnel", Command<CMD_BUILD_TUNNEL>::Do(exec, at(9, 13), TRANSPORT_ROAD, ROADTYPE_ROAD));
 	/* The first industry has every role; the second only supplies exclusively. */
-	Industry *i = Industry::Get(industry);
+	Industry *i = Industries().Get(industry);
 	i->founder = i->exclusive_supplier = i->exclusive_consumer = _current_company;
-	Industry::Get(industry + 1)->exclusive_supplier = _current_company;
+	Industries().Get(industry + 1)->exclusive_supplier = _current_company;
 	UpdateSignalsInBuffer(); // as after each top-level command; Do() leaves the buffer filled
 }
 static bool OwnerScenario([[maybe_unused]] std::span<std::string_view> args)

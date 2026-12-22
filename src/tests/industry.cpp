@@ -5,14 +5,13 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file industry.cpp Canonical industry slot/history and native ABI checks. */
+/** @file industry.cpp Industry registry, generation and resolver checks, and native ABI checks. */
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../industry.h"
 #include "abi_layout.hpp"
 #include "fixture_map.hpp"
 #include "../rust/industry_generation_adapter.hpp"
-#include "../rust/industry_shell_services.h"
 #include "../rust/industry_resolver_ffi.h"
 #include "../rust/industry_lifecycle_table.h"
 #include "../rust/industry_table.h"
@@ -34,11 +33,6 @@
 extern "C" int64_t openttd_test_industry_removal_cost(uint32_t);
 static_assert(sizeof(CargoArray::value_type) == sizeof(uint32_t) && sizeof(CargoTypes) == sizeof(uint64_t));
 static_assert(std::is_trivially_destructible_v<TileArea>);
-static_assert(sizeof(TileArea) == sizeof(OpenTTDIndustryLocation));
-static_assert(alignof(TileArea) == alignof(OpenTTDIndustryMetadata));
-static_assert(offsetof(TileArea, tile) == offsetof(OpenTTDIndustryMetadata, tile));
-static_assert(offsetof(TileArea, w) == offsetof(OpenTTDIndustryMetadata, width));
-static_assert(offsetof(TileArea, h) == offsetof(OpenTTDIndustryMetadata, height));
 static_assert(sizeof(IndustryID) == sizeof(uint16_t) && alignof(IndustryID) == alignof(uint16_t));
 static_assert(sizeof(Owner) == sizeof(uint8_t) && alignof(Owner) == alignof(uint8_t));
 static_assert(sizeof(Colours) == sizeof(uint8_t));
@@ -61,58 +55,15 @@ TEST_CASE("Industry - canonical native layouts")
 
 	REQUIRE(std::size(OpenTTDIndustryBuilderFields{}.builddata) == NUM_INDUSTRYTYPES);
 	REQUIRE(HISTORY_RECORDS == 61);
-	REQUIRE(sizeof(Industry::ProducedHistory) == 4);
-	REQUIRE(sizeof(Industry::AcceptedHistory) == 4);
+	REQUIRE(sizeof(IndustryProducedHistory) == 4);
+	REQUIRE(sizeof(IndustryAcceptedHistory) == 4);
 	REQUIRE(sizeof(TimerGameEconomy::Year) == sizeof(int32_t));
 	REQUIRE(sizeof(TimerGameEconomy::Date) == sizeof(int32_t));
 	REQUIRE(sizeof(IndustryControlFlags) == sizeof(uint8_t));
 	REQUIRE(sizeof(IndustryTypeBuildData) == sizeof(OpenTTDIndustryBuildFields));
 }
-TEST_CASE("Industry - canonical allocation and history lifetime")
+TEST_CASE("Industry - ascending type registry")
 {
-	RustIndustryOwner owner(openttd_rust_industry_new(), openttd_rust_industry_destroy);
-	RustIndustryVector<Industry::AcceptedCargo, false> accepted(owner.get());
-	RustIndustryVector<Industry::ProducedCargo, true> produced(owner.get());
-	accepted.emplace_back().waiting = 65535;
-	auto &history = accepted[0].GetOrCreateHistory();
-	history[THIS_MONTH].accepted = 65535;
-	auto *allocation = accepted[0].history.get();
-	accepted.reserve(256);
-	CHECK(accepted[0].history.get() == allocation);
-	CHECK(accepted[0].waiting == 65535);
-	CHECK(accepted[0].GetOrCreateHistory()[THIS_MONTH].accepted == 65535);
-	accepted.emplace_back().cargo = INVALID_CARGO;
-	produced.emplace_back().cargo = 3;
-	produced.emplace_back().cargo = INVALID_CARGO;
-	openttd_rust_industry_trim(owner.get());
-	CHECK(accepted.size() == 1);
-	CHECK(produced.size() == 1);
-	CHECK(accepted[0].history.get() == allocation);
-	accepted.clear();
-	CHECK(accepted.empty());
-	CHECK(accepted.emplace_back().history == nullptr);
-}
-TEST_CASE("Industry - construction owner and ascending type registry")
-{
-	RustIndustryOwner owner{openttd_rust_industry_new(), openttd_rust_industry_destroy};
-	auto *metadata = openttd_rust_industry_metadata(owner.get());
-	CHECK(metadata->tile == INVALID_TILE.base());
-	CHECK(metadata->width == 0);
-	CHECK(metadata->owner == INVALID_OWNER);
-	CHECK(metadata->founder == INVALID_OWNER);
-	CHECK(metadata->exclusive_supplier == INVALID_OWNER);
-	CHECK(metadata->exclusive_consumer == INVALID_OWNER);
-	std::construct_at(reinterpret_cast<TileArea *>(&metadata->tile), TileIndex(456), 7, 9);
-	CHECK(metadata->tile == 456);
-	CHECK(metadata->width == 7);
-	CHECK(metadata->height == 9);
-	const uint8_t text[] = {0, 0xFF, 0x1E, 'a'};
-	openttd_rust_industry_set_text(owner.get(), text, sizeof(text));
-	auto text_view = openttd_rust_industry_text(owner.get());
-	CHECK(text_view.size == sizeof(text));
-	CHECK(std::equal(std::begin(text), std::end(text), text_view.data));
-	openttd_rust_industry_set_text(owner.get(), nullptr, 0);
-	CHECK(openttd_rust_industry_text(owner.get()).size == 0);
 	RustIndustryBuilderOwner builder{openttd_rust_industry_builder_new(), openttd_rust_industry_builder_destroy};
 	for (uint16_t id : {9, 1, 9, 5}) openttd_rust_industry_registry_insert(builder.get(), 3, id);
 	const uint16_t expected[] = {1, 5, 9};
@@ -145,10 +96,9 @@ TEST_CASE("Industry - native generation handoff retains named cancellation")
 namespace {
 struct IndustryGenerationFixture {
 	static inline uint8_t company;
-	static inline uint32_t draws, created, increases, sets;
+	static inline uint32_t draws, increases, sets;
 	static inline int cancel_set, cancel_increase;
-	static inline Industry *shell;
-	static inline OpenTTDIndustry *owner;
+	static inline int town; ///< The address of the one town.
 
 	static OpenTTDIndustryServices World()
 	{
@@ -157,24 +107,13 @@ struct IndustryGenerationFixture {
 			.editor = []() noexcept -> bool { return false; },
 			.freeform_edges = []() noexcept -> bool { return true; },
 		};
-		static const OpenTTDIndustryConstructionServices cons{
-			.set_town = [](void *, const OpenTTDTownHandle *) noexcept {},
-		};
-		static const OpenTTDIndustryTransactionServices tx{
-			.can_allocate = []() noexcept -> bool { return true; },
-			.allocate = [](uint32_t) noexcept -> OpenTTDIndustryAllocation {
-				return {shell, owner, static_cast<uint16_t>(++created)};
-			},
-		};
 		static auto shared = GetRustSharedServices();
 		shared.random = [](void *) noexcept -> uint32_t { ++draws; return 0; };
 		shared.town_index = [](uint32_t) noexcept -> uint16_t { return 0; };
 		shared.town_by_id = [](uint32_t) noexcept -> OpenTTDTownHandle * {
-			return reinterpret_cast<OpenTTDTownHandle *>(shell);
+			return reinterpret_cast<OpenTTDTownHandle *>(&town);
 		};
 		world.environment = &env;
-		world.construction = &cons;
-		world.transaction = &tx;
 		world.shared = &shared;
 		world.company_none = []() noexcept -> uint8_t { uint8_t previous = company; company = 255; return previous; };
 		world.restore_company = [](uint8_t previous) noexcept { CHECK(company == 255); company = previous; };
@@ -222,11 +161,7 @@ TEST_CASE("Industry - generation cancellation restores company before return")
 	/* Normal density selects the generation cancellation cases; the custom count is unused. */
 	AutoRestoreBackup density(_settings_game.difficulty.industry_density, uint8_t{4});
 	AutoRestoreBackup custom(_settings_game.game_creation.custom_industry_number, uint16_t{0});
-	RustIndustryOwner owner{openttd_rust_industry_new(), openttd_rust_industry_destroy};
-	Industry shell(owner.get());
-	shell.index = IndustryID::Invalid();
-	F::owner = owner.get();
-	F::shell = &shell;
+	REQUIRE(_industry_pool.GetNumItems() == 0);
 	const auto world = F::World();
 	const auto generation = F::Generation();
 	/* Borrowed views replace the owned specs only for this test; the originals return untouched. */
@@ -240,7 +175,7 @@ TEST_CASE("Industry - generation cancellation restores company before return")
 		std::tuple{-1, -1, 52U, 54U, 54U, 2U},
 	}) {
 		F::company = 9;
-		F::draws = F::created = F::increases = F::sets = 0;
+		F::draws = F::increases = F::sets = 0;
 		F::cancel_set = cancel_set;
 		F::cancel_increase = cancel_increase;
 		auto *builder = openttd_rust_industry_builder_new();
@@ -250,11 +185,15 @@ TEST_CASE("Industry - generation cancellation restores company before return")
 		CHECK(complete == (cancel_set == -1 && cancel_increase == -1));
 		CHECK(F::company == 9);
 		CHECK(F::draws == draws + 5U * created);
-		CHECK(F::created == created);
+		CHECK(_industry_pool.GetNumItems() == created);
+		for (const Industry *i : _industry_pool.Iterate()) CHECK(i->town == reinterpret_cast<Town *>(&F::town));
 		CHECK(F::increases == increases);
 		CHECK(F::sets == sets);
 		CHECK(fields->wanted_inds == (complete ? created << 16 : 123U));
 		openttd_rust_industry_builder_destroy(builder);
+		/* The industries have no size: neither their tiles nor their town are reached again. */
+		openttd_rust_pool_clean(openttd_rust_industry_pool());
+		for (uint8_t type : {0, 1}) openttd_rust_industry_registry_clear(_industry_builder.owner.get(), type);
 	}
 	std::copy(saved.begin(), saved.end(), openttd_rust_industry_specs());
 }
@@ -264,9 +203,7 @@ static std::vector<uint8_t> trace;
 static uint16_t result;
 static uint8_t slope, version;
 static GRFFile tile_file;
-static OpenTTDIndustry *active_owner;
-static Industry *active_shell;
-/** GetRelativePosition of tile 456 from the shell's tile 123, in the game's map coordinates. */
+/** GetRelativePosition of tile 456 from the stack industry's tile 123, in the game's map coordinates. */
 static uint32_t RelativePosition()
 {
 	const TileIndex tile{456}, base{123};
@@ -274,8 +211,7 @@ static uint32_t RelativePosition()
 	return (y & 0xFU) << 20 | (x & 0xFU) << 16 | uint32_t{y} << 8 | x;
 }
 /**
- * The end of both chains: the frame's own shell, which must be the one the temporary_shell
- * double holds, with the checks on it; the inputs the chain stored, on every path; and the
+ * The end of both chains: the frame's own industry, with the checks on it; the inputs the chain stored, on every path; and the
  * case's result.
  */
 struct ObserveGroup final : FixtureNativeSpriteGroup {
@@ -283,24 +219,23 @@ struct ObserveGroup final : FixtureNativeSpriteGroup {
 	{
 		/* The self scope is the industries scope of the location check and the tile scope of the shape check. */
 		const auto *scope = static_cast<const OpenTTDIndustryResolverContext *>(object.CommonState()->scopes.self_scope.data);
-		Industry *shell = scope->industry;
-		CHECK(shell == active_shell);
-		CHECK(shell->production_owner.get() == active_owner);
-		CHECK(shell->index == IndustryID::Invalid());
-		CHECK(shell->location.tile == TileIndex(123));
-		CHECK(shell->location.w == 0);
-		CHECK(shell->type == 7);
-		CHECK(shell->random == 0xABCD);
-		CHECK(shell->founder == Owner(2));
-		CHECK(shell->accepted.empty());
-		CHECK(shell->produced.empty());
+		const Industry *industry = scope->industry;
+		CHECK(industry->town == nullptr);
+		CHECK(industry->index == IndustryID::Invalid());
+		CHECK(industry->location.tile == TileIndex(123));
+		CHECK(industry->location.w == 0);
+		CHECK(industry->type == 7);
+		CHECK(industry->random == 0xABCD);
+		CHECK(industry->founder == Owner(2));
+		CHECK(industry->accepted.empty());
+		CHECK(industry->produced.empty());
 		if (object.callback == CBID_INDUSTRY_LOCATION) {
-			CHECK(shell->selected_layout == 2);
+			CHECK(industry->selected_layout == 2);
 			CHECK(object.GetRegister(0x100) == 123); CHECK(static_cast<uint32_t>(object.GetRegister(0x101)) == 0x12345678); CHECK(object.GetRegister(0x102) == 2);
 			CHECK(object.GetRegister(0x104) == 2); CHECK(object.GetRegister(0x105) == 2);
 		} else {
 			CHECK(object.callback == CBID_INDTILE_SHAPE_CHECK);
-			CHECK(shell->selected_layout == 0);
+			CHECK(industry->selected_layout == 0);
 			CHECK(object.GetRegister(0x100) == 0x302); CHECK(static_cast<uint32_t>(object.GetRegister(0x101)) == RelativePosition());
 			CHECK(object.GetRegister(0x104) == 2);
 		}
@@ -329,7 +264,7 @@ static DeterministicSpriteGroup *Stores(VarSpriteGroupScope scope, std::initiali
 	return group;
 }
 }
-TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
+TEST_CASE("Industry - stack industry of the location and shape checks and callback policy")
 {
 	using namespace IndustryTemporaryFixture;
 	/* The tile scope's variables read the game's map through the evaluator's resolver table. */
@@ -345,13 +280,12 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	OpenTTDIndustryGenerationServices generation{};
 	OpenTTDIndustryConstructionServices construction{};
 	OpenTTDIndustryTileServices tiles{};
-	OpenTTDIndustryCommandServices commands{};
 	OpenTTDIndustryCostServices costs{};
 	OpenTTDIndustryTransactionServices transaction{};
 	/* Industry type 7's groups and the stored tile spec of graphics 8 read what the old
 	 * resolver doubles checked: the location's tile (80), seed (8F), layout (86), founder (A7)
 	 * and creation type (18); the shape's parameter (18), the offset of tile 456 from the
-	 * shell's tile 123 (43) and, through the parent scope, the founder (A7). */
+	 * industry's tile 123 (43) and, through the parent scope, the founder (A7). */
 	FixtureCanAllocateGroups();
 	auto *observe = new ObserveGroup();
 	auto *location = Stores(VSG_SCOPE_SELF, {{0x80, 0x100}, {0x8F, 0x101}, {0x86, 0x102}, {0xA7, 0x104}, {0x18, 0x105}}, observe);
@@ -366,8 +300,6 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	tile_spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(shape));
 	tile_spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(shape));
 	tile_spec->grf_prop.grffile = &tile_file;
-	commands.owner = RustIndustryCanonicalOwner<Industry *>;
-	construction.set_town = [](void *shell, const OpenTTDTownHandle *town) noexcept { CHECK(town == nullptr); static_cast<Industry *>(shell)->town = nullptr; };
 	/* Tile 123 is the map's only clear tile, so ClosestTownFromTile counts the towns once
 	 * there; a lookup of any other tile takes the house branch, which the fixture refuses. */
 	const OpenTTDFixtureMap map{Map::LogX(), Map::Size()};
@@ -377,16 +309,7 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	shared.town_index = [](uint32_t) noexcept -> uint16_t { CHECK(false); return 0; };
 	static const OpenTTDMovementServices movement{};
 	shared.movement = &movement;
-	shared.town_count = []() noexcept -> size_t { CHECK(openttd_rust_industry_metadata(active_owner)->tile == 123); CHECK(openttd_rust_industry_metadata(active_owner)->random == 0); trace.push_back(2); return 0; };
-	transaction.temporary_shell = [](OpenTTDIndustry *owner, void *context, OpenTTDIndustryTemporaryVisit visit) noexcept {
-		active_owner = owner;
-		trace.push_back(1);
-		{ Industry shell(owner); shell.index = IndustryID::Invalid(); active_shell = &shell; visit(context, &shell); }
-		trace.push_back(5);
-		/* The owner still lives after the actual native destructor returns. */
-		CHECK(openttd_rust_industry_metadata(owner)->width == 0);
-		active_owner = nullptr; active_shell = nullptr;
-	};
+	shared.town_count = []() noexcept -> size_t { trace.push_back(2); return 0; };
 	/* Both checks reach the one shared binding: the location check with its spec's file, the shape check with its tile spec's. */
 	shared.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t, const int32_t *callback, size_t count, const GRFFile *grffile, StringID default_error) noexcept {
 		CHECK(count == 16); CHECK(default_error == STR_ERROR_SITE_UNSUITABLE);
@@ -406,16 +329,16 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 		.map = {},
 		.builder = nullptr, .production = &production, .generation = &generation,
 		.construction = &construction, .tiles = &tiles,
-		.commands = &commands, .command_checks = nullptr, .costs = &costs,
+		.command_checks = nullptr, .costs = &costs,
 		.transaction = &transaction,
 	};
-	const auto pool_count = Industry::GetNumItems();
+	const auto pool_count = _industry_pool.GetNumItems();
 	for (uint16_t callback : {uint16_t{0}, uint16_t{1}, uint16_t{0xFFFF}}) {
 		result = callback; trace.clear(); CommandCost cost;
 		openttd_rust_industry_location_check(&cost, 123, 7, 258, 0x12345678, 0xABCD, 2, 2, &context);
 		CHECK(cost.Succeeded());
 		CHECK(cost.GetCost() == (callback == 0xFFFF ? 0 : 789));
-		CHECK(trace == (callback == 0xFFFF ? std::vector<uint8_t>{1, 2, 3, 5} : std::vector<uint8_t>{1, 2, 3, 4, 5}));
+		CHECK(trace == (callback == 0xFFFF ? std::vector<uint8_t>{2, 3} : std::vector<uint8_t>{2, 3, 4}));
 		/* The shape check reads tile 456's slope in place: a north corner two above the
 		 * rest is steep (16), as the refused-slope test distinguishes. */
 		static OpenTTDFixtureMap slope_map{6, 4096};
@@ -426,13 +349,13 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 			openttd_rust_industry_shape_check(&cost, 123, 456, tile_spec, 7, 8, 258, 0xABCD, 2, 3, &context);
 			CHECK(cost.Succeeded() == (callback == 0xFFFF ? slope == 0 : version >= 7 || callback != 0));
 			CHECK(cost.GetCost() == (callback != 0xFFFF && version >= 7 ? 789 : 0));
-			if (callback == 0xFFFF) { CHECK(cost.GetErrorMessage() == (slope == 0 ? INVALID_STRING_ID : STR_ERROR_SITE_UNSUITABLE)); CHECK(trace == (std::vector<uint8_t>{1, 3, 5})); }
-			else if (version < 7) { CHECK(trace == (std::vector<uint8_t>{1, 3, 5})); }
-			else { CHECK(trace == (std::vector<uint8_t>{1, 3, 4, 5})); }
+			if (callback == 0xFFFF) { CHECK(cost.GetErrorMessage() == (slope == 0 ? INVALID_STRING_ID : STR_ERROR_SITE_UNSUITABLE)); CHECK(trace == (std::vector<uint8_t>{3})); }
+			else if (version < 7) { CHECK(trace == (std::vector<uint8_t>{3})); }
+			else { CHECK(trace == (std::vector<uint8_t>{3, 4})); }
 		}
 		shared.map = &map.statics;
 	}
-	CHECK(Industry::GetNumItems() == pool_count);
+	CHECK(_industry_pool.GetNumItems() == pool_count);
 	tile_backup.Restore(); spec_backup.Restore();
 	FixtureDelete(shape); FixtureDelete(parent); FixtureDelete(location); delete observe;
 }
