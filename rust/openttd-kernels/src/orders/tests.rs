@@ -76,6 +76,10 @@ extern "C" fn record_from_shell(
 ) -> *mut VehicleRecord {
     slot(shell.addr() - 1).record.cast()
 }
+#[expect(
+    unsafe_code,
+    reason = "exports a fixture callback over its live records"
+)]
 unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle_base::VehicleRecord) -> u32 {
     u32::try_from(VehicleRef::of(v).shell().addr() - 1).unwrap()
 }
@@ -84,6 +88,10 @@ extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
     ptr::from_ref(&TABLE)
 }
+#[expect(
+    unsafe_code,
+    reason = "exports a fixture callback over its live records"
+)]
 unsafe extern "C" fn invalidate_vehicle_order(
     v: *mut crate::vehicle_base::OpenTTDVehicleShell,
     data: i32,
@@ -94,6 +102,10 @@ unsafe extern "C" fn invalidate_vehicle_order(
 extern "C" fn vehicle_name(v: *mut ()) -> ByteSpan {
     NAMES.with_borrow(|names| ByteSpan::of(&names[v.addr() - 1]))
 }
+#[expect(
+    unsafe_code,
+    reason = "exports a fixture callback over its live records"
+)]
 extern "C" fn set_vehicle_name(v: *mut (), name: ByteSpan) {
     let index = v.addr() - 1;
     // SAFETY: The caller's live name, copied before anything changes it.
@@ -197,6 +209,7 @@ impl TestBackups {
         }
     }
     /// The slot and backup of each live backup.
+    #[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
     pub(crate) fn live(&self) -> Vec<(usize, *mut OrderBackup)> {
         // SAFETY: The lock serializes the never-freed pool.
         unsafe { self.pool.iter() }
@@ -204,6 +217,7 @@ impl TestBackups {
             .collect()
     }
     /// Empty the pool, keeping the lock: a test that holds the codec must not take it again.
+    #[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
     pub(crate) fn clear(&mut self) {
         for (slot, ob) in self.live() {
             // SAFETY: A live backup. Its member names its slot again, so that deleting a loaded
@@ -213,6 +227,7 @@ impl TestBackups {
         super::clean_order_backup_pool();
     }
     /// The live backup in `slot`.
+    #[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
     pub(crate) fn at(&self, slot: usize) -> &OrderBackup {
         let live = self.live();
         let &(_, ob) = live.iter().find(|&&(s, _)| s == slot).expect("live backup");
@@ -336,6 +351,7 @@ pub(crate) fn leaves() -> Fixture {
 
 /// `new (VehicleID(index)) Vehicle(kind)` in the fixture pool, a front engine of company 0
 /// with its consist and order owners.
+#[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 pub(crate) fn vehicle(index: usize, kind: VehicleType) -> VehicleRef {
     let record = VehicleRecord::new(ptr::without_provenance_mut(index + 1), kind);
     // SAFETY: The fresh record has no other access in progress.
@@ -363,6 +379,7 @@ fn orders(v: VehicleRef) -> *mut VehicleOrders {
     super::vehicle_orders(v)
 }
 /// Link `vehicles`, in order, as the shared chain of the fixture list.
+#[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 pub(crate) fn share(vehicles: &[VehicleRef]) {
     let list = LIST.get();
     // SAFETY: The fixture's live owners, with no other access live.
@@ -383,6 +400,7 @@ pub(crate) fn share(vehicles: &[VehicleRef]) {
 }
 /// Append `order` to the fixture list's orders, counting a manual order as `InsertOrderAt`
 /// counts it; each test sets the durations it reads.
+#[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 pub(crate) fn push(order: Order) {
     let list = LIST.get();
     // SAFETY: The fixture's live list; the order is copied in.
@@ -399,6 +417,7 @@ fn order_with(edit: impl FnOnce(super::OrderRef)) -> Order {
     edit(order.edit());
     order
 }
+#[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 fn view(o: &Order) -> OrderView<'_> {
     // SAFETY: A reference names a live, initialized order.
     unsafe { OrderView::of(o) }
@@ -411,6 +430,7 @@ const NOT_REACHED_MARKER: &str = "openttd-rust test: orders reached the native N
 
 /// Run `body` in a child of this test binary whose native `NOT_REACHED` callback is bound
 /// to write a marker and exit, and require the child to end through that callback.
+#[expect(unsafe_code, reason = "binds the leaked fixture table in the child")]
 fn ends_unreachable(name: &str, body: impl FnOnce()) {
     extern "C" fn record_not_reached(_: *const u8, _: usize, _: u32) {
         eprintln!("{NOT_REACHED_MARKER}");
@@ -447,6 +467,7 @@ fn ends_unreachable(name: &str, body: impl FnOnce()) {
 /// two-order list whose previous order is its unbunching depot order waits while its next
 /// departure is still ahead, and does not wait once that tick comes or without a shared list.
 #[test]
+#[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 fn is_waiting_for_unbunching_follows_the_shared_list_and_departure_time() {
     let fixture = leaves();
     let s = fixture.leaves;
@@ -979,6 +1000,7 @@ fn process_conditional_order_past_the_last_variable_is_not_reached() {
 /// for each shared vehicle, its `current_order` only where `cur_real_order_index` is the
 /// order and `current_order` equals it, and dirties each vehicle's timetable window.
 #[test]
+#[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 fn change_timetable_updates_only_matching_current_orders() {
     let fixture = leaves();
     let s = fixture.leaves;
@@ -1087,6 +1109,7 @@ fn shared_window(first: u32) -> WindowNumber {
 /// invalidated with the new first's index and bit 31.
 #[test]
 #[allow(clippy::cast_possible_wrap, reason = "the original's `int` data")]
+#[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 fn remove_from_shared_closes_or_renumbers_the_shared_orders_window() {
     use crate::window_func::testing::{Effect, take};
     let fixture = leaves();
@@ -1272,18 +1295,20 @@ fn check_orders_posts_the_original_advice() {
 /// own orders, an erase and a rotation leave the values of a `Vec` model, and a cleared vector
 /// keeps its allocation and shows default orders when it is resized again.
 #[test]
+#[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 fn order_vector_grows_and_edits_as_the_standard_vector() {
     // libstdc++ and libc++ double the capacity; the MSVC library adds half of it.
     #[cfg(target_env = "msvc")]
     let growth = [1, 2, 3, 4, 6, 9, 13, 19, 28, 42, 63, 94, 141, 211, 316];
     #[cfg(not(target_env = "msvc"))]
     let growth = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512];
+    let low_byte = |value: u16| value.to_le_bytes()[0];
     // Every member differs from order to order.
     let order = |id: u16| Order {
-        r#type: id as u8,
-        flags: (id >> 1) as u8,
+        r#type: low_byte(id),
+        flags: low_byte(id >> 1),
         dest: id,
-        refit_cargo: (id >> 2) as u8,
+        refit_cargo: low_byte(id >> 2),
         wait_time: id + 1,
         travel_time: id + 2,
         max_speed: id + 3,
@@ -1351,6 +1376,7 @@ fn order_vector_grows_and_edits_as_the_standard_vector() {
 /// vehicle has the same name by then, and assigns it to the vehicle before the other consist
 /// properties, whose service interval the assignment therefore still sees unchanged.
 #[test]
+#[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 fn a_backup_carries_the_name_unless_another_vehicle_took_it() {
     for (taken, expected) in [(false, &b"Flying Scotsman"[..]), (true, &b""[..])] {
         let backups = TestBackups::new();
@@ -1404,4 +1430,48 @@ fn deleting_a_loaded_backup_past_slot_0_asserts() {
     }
     let ob = super::allocate_order_backup_at(OrderBackupID::from_base(1)).unwrap();
     ob.delete();
+}
+
+/// A build without assertions frees a loaded backup's own slot, not the slot 0 its `index`
+/// names, and the pool is one for the process: the backups one thread loaded are seen and
+/// deleted by the next serialized thread.
+#[test]
+fn a_loaded_backup_frees_its_own_slot_from_another_thread() {
+    extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        std::process::abort();
+    }
+    if crate::services_assert::isolate_test_check(
+        "orders::tests::a_loaded_backup_frees_its_own_slot_from_another_thread",
+        unused_check,
+    ) {
+        return;
+    }
+    // Before the pool's first use, which copies the policy.
+    crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
+    let users = || -> Vec<(usize, u32)> {
+        super::iterate_order_backups()
+            .map(|ob| (ob.slot, ob.user()))
+            .collect()
+    };
+    for (slot, user) in [(0, 7), (1, 8)] {
+        super::allocate_order_backup_at(OrderBackupID::from_base(slot))
+            .unwrap()
+            .set_user(user);
+    }
+
+    // Spawn and join serialize the pool as the game-state mutex does.
+    std::thread::spawn(move || {
+        assert_eq!(users(), [(0, 7), (1, 8)]);
+        let second = super::iterate_order_backups().nth(1).unwrap();
+        assert_eq!(second.index(), OrderBackupID::Begin);
+        second.delete();
+    })
+    .join()
+    .unwrap();
+
+    assert_eq!(users(), [(0, 7)]);
+    let reused = super::allocate_order_backup_at(OrderBackupID::from_base(1)).unwrap();
+    assert_eq!(reused.user(), 0);
+    reused.delete();
+    assert_eq!(users(), [(0, 7)]);
 }

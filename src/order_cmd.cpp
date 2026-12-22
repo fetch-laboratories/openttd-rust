@@ -65,7 +65,6 @@ static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.allocate_list_at = [](uint16_t index) noexcept { return (new (OrderListID(index)) OrderList())->record.get(); },
 	.append_station = [](void *next_station, uint16_t station) noexcept { static_cast<std::vector<StationID> *>(next_station)->push_back(StationID(station)); },
 	.base = &GetRustVehicleServices(),
-	.clear_order_backup_unsafe = [](uint32_t tile, uint32_t user) noexcept { Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(STR_NULL, nullptr, true, false, TileIndex(tile), CommandTraits<CMD_CLEAR_ORDER_BACKUP>::Args{TileIndex(tile), static_cast<ClientID>(user)}); },
 	.delete_list = [](NativeOrderList *list) noexcept { delete reinterpret_cast<OrderList *>(list); },
 	.depots = &GetRustDepotServices(),
 	.get_vehicle_cannot_use_station_reason = [](OpenTTDVehicleShell *v, const BaseStation *st) noexcept -> uint32_t { return GetVehicleCannotUseStationReason(Shell(v), static_cast<const Station *>(st)); },

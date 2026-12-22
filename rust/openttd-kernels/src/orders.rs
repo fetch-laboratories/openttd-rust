@@ -631,8 +631,6 @@ crate::abi::service_table! {
         pub append_station: unsafe extern "C" fn(next_station: *mut c_void, station: u16),
         /// The base vehicle table.
         pub base: &'static VehicleServices = &crate::test_tables::VEHICLE,
-        /// `Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(..)` from the GUI.
-        pub clear_order_backup_unsafe: extern "C" fn(tile: u32, user: u32),
         /// `delete list`, given the list's shell.
         pub delete_list: unsafe extern "C" fn(list: *mut NativeOrderList),
         /// The depot table, for `Depot::GetIfValid`.
@@ -1841,9 +1839,25 @@ unsafe extern "C" fn set_order_backup_index(_: *mut c_void, ob: *mut c_void, ind
     }
 }
 
-/// The pool's `destroy`: `delete ob`.
-extern "C" fn destroy_order_backup(_: *mut c_void, ob: *mut c_void) {
-    OrderBackupRef::of(ob.cast()).delete();
+/// The pool's `destroy`: `delete ob`, whose slot is the one its `index` names, or is searched
+/// for where a loaded backup's `index` does not name it.
+#[expect(unsafe_code, reason = "reads the live item and its pool")]
+unsafe extern "C" fn destroy_order_backup(_: *mut c_void, ob: *mut c_void) {
+    let ob = ob.cast::<OrderBackup>();
+    let index = read_field!(ob, index);
+    // SAFETY: The pool destroys a live item of its own.
+    let slot = unsafe {
+        if order_backups().shell(index) == ob {
+            index.index()
+        } else {
+            order_backups()
+                .iter()
+                .find(|&(_, item, _)| item == ob)
+                .map(|(slot, _, _)| slot)
+                .expect("a live backup sits in a slot of the pool")
+        }
+    };
+    OrderBackupRef { ob, slot }.delete();
 }
 
 /// The pool's `post_destructor`: `OrderBackup` has none.
@@ -1903,7 +1917,7 @@ fn order_backup_can_allocate_item() -> bool {
 #[expect(unsafe_code, reason = "iterates the live order backup pool")]
 pub(crate) fn iterate_order_backups() -> impl Iterator<Item = OrderBackupRef> {
     // SAFETY: The pool is never freed; each step's reads end before the caller's body runs.
-    unsafe { order_backups().iter() }.map(|(_, _, ob)| OrderBackupRef::of(ob))
+    unsafe { order_backups().iter() }.map(|(slot, _, ob)| OrderBackupRef { ob, slot })
 }
 
 /// `new (index) OrderBackup()`: a backup with the default members in slot `index`, for the
@@ -1920,7 +1934,10 @@ pub(crate) fn allocate_order_backup_at(
         ob.cast::<OrderBackup>()
             .write(OrderBackup::new(OrderBackupID::Begin));
         PoolCore::bind_record(pool, index.index(), ob);
-        Ok(OrderBackupRef::of(ob.cast()))
+        Ok(OrderBackupRef {
+            ob: ob.cast(),
+            slot: index.index(),
+        })
     }
 }
 
@@ -1931,18 +1948,24 @@ pub(crate) fn clean_order_backup_pool() {
     unsafe { PoolCore::clean(order_backup_pool()) };
 }
 
-/// A live `OrderBackup`, read and written in place.
+/// The orders of the live backup `ob`, for the codec, which passes the backup's address alone.
+#[expect(unsafe_code, reason = "addresses a field of a live order backup")]
+pub(crate) fn order_backup_orders(ob: *mut OrderBackup) -> OrderVectorRef {
+    // SAFETY: The live backup; the address takes no reference.
+    OrderVectorRef::of(unsafe { &raw mut (*ob).orders })
+}
+
+/// A live `OrderBackup`, read and written in place, and the pool slot it sits in.
 #[derive(Clone, Copy)]
-pub(crate) struct OrderBackupRef(*mut OrderBackup);
+pub(crate) struct OrderBackupRef {
+    ob: *mut OrderBackup,
+    slot: usize,
+}
 
 impl OrderBackupRef {
-    /// The live backup at `ob`.
-    pub(crate) fn of(ob: *mut OrderBackup) -> Self {
-        Self(ob)
-    }
     /// The backup's address, for the codec.
     pub(crate) fn as_ptr(self) -> *mut OrderBackup {
-        self.0
+        self.ob
     }
     /// The backup's orders, for the chunk.
     pub(crate) fn orders(self) -> OrderVectorRef {
@@ -1954,59 +1977,59 @@ impl OrderBackupRef {
 impl OrderBackupRef {
     /// `index`, which is not always the backup's slot ([`OrderBackup::index`]).
     pub(crate) fn index(self) -> OrderBackupID {
-        read_field!(self.0, index)
+        read_field!(self.ob, index)
     }
     /// The `BaseConsist` members.
     fn consist(self) -> ConsistRef {
         // SAFETY: The live backup; the address takes no reference.
-        ConsistRef(unsafe { &raw mut (*self.0).consist })
+        ConsistRef(unsafe { &raw mut (*self.ob).consist })
     }
     /// `name`'s bytes, live until the name next changes.
     fn name(self) -> ByteSpan {
         // SAFETY: The live backup; the borrow ends with this read of its span.
-        ByteSpan::of(unsafe { &(*self.0).name })
+        ByteSpan::of(unsafe { &(*self.ob).name })
     }
     /// `name.assign(value)`.
     fn set_name(self, value: &[u8]) {
         // SAFETY: The live backup, whose name nothing else borrows.
-        let name = unsafe { &mut (*self.0).name };
+        let name = unsafe { &mut (*self.ob).name };
         name.clear();
         name.extend_from_slice(value);
     }
     /// `user`.
     fn user(self) -> u32 {
-        read_field!(self.0, user)
+        read_field!(self.ob, user)
     }
     fn set_user(self, value: u32) {
-        write_field!(self.0, user, value);
+        write_field!(self.ob, user, value);
     }
     /// `tile`.
     fn tile(self) -> TileIndex {
-        read_field!(self.0, tile)
+        read_field!(self.ob, tile)
     }
     fn set_tile(self, value: TileIndex) {
-        write_field!(self.0, tile, value);
+        write_field!(self.ob, tile, value);
     }
     /// `group`.
     fn group(self) -> GroupID {
-        read_field!(self.0, group)
+        read_field!(self.ob, group)
     }
     fn set_group(self, value: GroupID) {
-        write_field!(self.0, group, value);
+        write_field!(self.ob, group, value);
     }
     /// `clone`.
     fn clone_vehicle(self) -> Option<VehicleRef> {
-        let clone = read_field!(self.0, clone).cast_mut();
+        let clone = read_field!(self.ob, clone).cast_mut();
         (!clone.is_null()).then(|| VehicleRef::of(clone))
     }
     fn set_clone(self, value: Option<VehicleRef>) {
         let clone = value.map_or(ptr::null(), |v| v.0.as_ptr().cast_const());
-        write_field!(self.0, clone, clone);
+        write_field!(self.ob, clone, clone);
     }
     /// The backup's orders, addressed in place.
     fn vector(self) -> *mut Vector {
         // SAFETY: The live backup; the address takes no reference.
-        unsafe { &raw mut (*self.0).orders }
+        unsafe { &raw mut (*self.ob).orders }
     }
     /// `orders[index]` for an index below the orders' length.
     fn order(self, index: usize) -> OrderView<'static> {
@@ -2015,28 +2038,23 @@ impl OrderBackupRef {
     }
     /// `old_order_index`.
     pub(crate) fn old_order_index(self) -> u32 {
-        read_field!(self.0, old_order_index)
+        read_field!(self.ob, old_order_index)
     }
     /// `delete this`: the backup's name and orders, then its slot. The backup is dead
     /// afterwards.
     pub(crate) fn delete(self) {
         let pool = order_backup_pool();
         let index = self.index();
-        // `PoolItem::operator delete` frees the slot its `index` names, which it asserts is
-        // this item's. Past a disabled assertion that is undefined where a loaded backup sits
-        // in another slot (#1322); the slot found here is the backup's own.
         // SAFETY: The module's contract: the game-state mutex serializes the pool, whose live
         // item this is; it is unbound before it is dropped, and freed last.
         unsafe {
-            native_assert!(order_backups().shell(index) == self.0);
-            let slot = order_backups()
-                .iter()
-                .find(|&(_, ob, _)| ob == self.0)
-                .map(|(slot, _, _)| slot)
-                .expect("a live backup sits in a slot of the pool");
-            PoolCore::retire_record(pool, slot);
-            ptr::drop_in_place(self.0);
-            PoolCore::free_item(pool, size_of::<OrderBackup>(), slot);
+            PoolCore::retire_record(pool, self.slot);
+            ptr::drop_in_place(self.ob);
+            // `PoolItem::operator delete` frees the slot the item's `index` names, which it
+            // asserts is this item's. Past a disabled assertion that is undefined where a loaded
+            // backup sits in another slot (#1322); the slot freed here is the backup's own.
+            native_assert!(order_backups().shell(index) == self.ob);
+            PoolCore::free_item(pool, size_of::<OrderBackup>(), self.slot);
         }
     }
 }
@@ -6823,11 +6841,14 @@ pub(crate) fn order_backup_backup(v: VehicleRef, user: u32, s: &Leaves) {
             let Ok(item) = PoolCore::allocate(pool, size_of::<OrderBackup>()) else {
                 crate::error_func::fatal_error(s.shared(), "BackupOrder: no more free items");
             };
-            let ob = OrderBackupRef::of(item.cast());
-            let index = ob.index();
-            ob.as_ptr().write(OrderBackup::new(index));
+            let ob = item.cast::<OrderBackup>();
+            let index = (&raw const (*ob).index).read();
+            ob.write(OrderBackup::new(index));
             PoolCore::bind_record(pool, index.index(), item);
-            ob
+            OrderBackupRef {
+                ob,
+                slot: index.index(),
+            }
         };
         order_backup_construct(ob, v, user, s);
     }
@@ -6938,7 +6959,11 @@ pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool, s: &Leaves) {
             /* We need to circumvent the "prevention" from this command being executed
              * while the game is paused, so use the internal method. Nor do we want
              * this command to get its cost estimated when shift is pressed. */
-            (s.clear_order_backup_unsafe)(ob.tile().base(), user);
+            crate::command_post::clear_order_backup_unsafe(
+                s,
+                ob.tile(),
+                ClientID::from_underlying(user),
+            );
         } else {
             /* The command came from the game logic, i.e. the clearing of a tile.
              * In that case we have no need to actually sync this, just do it. */
@@ -7654,6 +7679,5 @@ crate::abi::layouts! {
     };
 }
 
-#[allow(unsafe_code)] // The tests build and read the fixture's native owners in place.
 #[cfg(test)]
 pub(crate) mod tests;
