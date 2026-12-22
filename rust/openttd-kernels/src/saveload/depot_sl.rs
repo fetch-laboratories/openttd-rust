@@ -78,8 +78,10 @@ fn depot_desc([name]: [*mut Vec<u8>; 1], town_index: *mut u16) -> [SaveLoad; 7] 
 }
 
 /// The name of a `Depot`.
+#[expect(unsafe_code, reason = "the address of a live record's member")]
 fn depot_name() -> StagedTexts<Depot, 1> {
-    StagedTexts::new([offset_of!(Depot, name)])
+    // SAFETY: `StagedTexts` passes a live item.
+    StagedTexts::new([|item| unsafe { &raw mut (*item).name }])
 }
 
 /// Original field order for `_depot_desc`.

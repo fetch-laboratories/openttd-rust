@@ -95,8 +95,10 @@ fn sign_desc([name]: [*mut Vec<u8>; 1], name_id: *mut u32) -> [SaveLoad; 9] {
 }
 
 /// The name of a `Sign`.
+#[expect(unsafe_code, reason = "the address of a live record's member")]
 fn sign_name() -> StagedTexts<Sign, 1> {
-    StagedTexts::new([offset_of!(Sign, name)])
+    // SAFETY: `StagedTexts` passes a live item.
+    StagedTexts::new([|item| unsafe { &raw mut (*item).name }])
 }
 
 /// Original field order for `_sign_desc`.
