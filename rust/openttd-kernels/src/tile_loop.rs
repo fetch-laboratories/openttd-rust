@@ -340,10 +340,13 @@ mod comparison_tests {
         static ENTRY: Cell<Option<(trees::LoopSettings, *const Services)>> =
             const { Cell::new(None) };
         static TICK: Cell<u64> = const { Cell::new(0) };
-        /// The next tile of the running entry's LFSR walk, which an object tile's visit names.
+        /// The next tile of the running entry's LFSR walk, the one tile that belongs to the
+        /// headquarters.
         static NEXT: Cell<u32> = const { Cell::new(0) };
         /// The feedback term of the batch's map.
         static FEEDBACK: Cell<u32> = const { Cell::new(0) };
+        /// `Map::Size()` of the batch's map.
+        static SIZE: Cell<u32> = const { Cell::new(0) };
         /// Map log sizes withheld from the statics until the accumulator begins.
         static DEFERRED: Cell<Option<(c_uint, c_uint)>> = const { Cell::new(None) };
     }
@@ -398,12 +401,23 @@ mod comparison_tests {
             // SAFETY: The same live tables as the outer entry.
             unsafe { run(settings, services) };
         }
-        NEXT.set(following);
+        expect(following);
     }
     /// An entry's walk begins at tile 0 where its tick visits that tile, else at `start`.
     fn begin_walk(start: u32) {
         let visits_zero = TICK.get().is_multiple_of(u64::from(TILE_UPDATE_FREQUENCY));
-        NEXT.set(if visits_zero { 0 } else { start });
+        expect(if visits_zero { 0 } else { start });
+    }
+    /// The walk's next tile is `tile`: it alone holds object 0, the headquarters, and the other
+    /// object tiles hold object 1, for which the tile loop draws nothing. A loop that is handed
+    /// another object tile makes no visit.
+    fn expect(tile: u32) {
+        for (tile, index) in [(NEXT.replace(tile), 1), (tile, 0)] {
+            if tile < SIZE.get() {
+                // SAFETY: A tile inside the live allocation.
+                unsafe { (*TILES.get().add(tile as usize)).m2 = index };
+            }
+        }
     }
     /// The PBS table whose `station`, `BaseStation::GetByTile`, records the visit.
     extern "C" fn station_pbs(
@@ -425,9 +439,8 @@ mod comparison_tests {
         ptr::null_mut()
     }
     /// `Random`, which the object tile loop draws once for each headquarters tile: the visit of
-    /// the walk's next tile. Every fixture object tile belongs to object 0, a headquarters, and
-    /// the type is past the empty specs, so the spec is the empty record. A draw of all ones
-    /// makes no cargo.
+    /// the walk's next tile, the only one of the headquarters ([`expect`]). The types are past
+    /// the empty specs, so each spec is the empty record. A draw of all ones makes no cargo.
     extern "C" fn object_random(_: *mut std::ffi::c_void) -> u32 {
         visit(NEXT.get(), 10);
         u32::MAX
@@ -463,6 +476,8 @@ mod comparison_tests {
         objects.shared = shared;
         let live_objects = crate::object_base::fixture::TestObjects::new();
         live_objects.add(|o| o.r#type = crate::object_type::ObjectType::OBJECT_HQ);
+        live_objects.add(|o| o.r#type = crate::object_type::ObjectType::OBJECT_TRANSMITTER);
+        SIZE.set(size);
         FEEDBACK.set(FEEDBACKS[(log_x + log_y - 2 * MIN_MAP_SIZE_BITS) as usize]);
         let services = Services {
             shared,
@@ -537,7 +552,7 @@ mod comparison_tests {
             .map(|tile| BaseTileLayout {
                 kind: (NATIVE_TYPES[(tile % 4) as usize] << 4) | (tile & 15) as u8,
                 height: 0,
-                m2: 0,
+                m2: 1,
                 // `WaterClass::Invalid`: the fixture's objects stand on land.
                 m1: 3 << 5,
                 m3: 0,
@@ -648,7 +663,7 @@ mod comparison_tests {
             .map(|tile| BaseTileLayout {
                 kind: NATIVE_TYPES[(tile % 4) as usize] << 4,
                 height: 0,
-                m2: 0,
+                m2: 1,
                 // `WaterClass::Invalid`: the fixture's objects stand on land.
                 m1: 3 << 5,
                 m3: 0,
