@@ -27,8 +27,8 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
 use crate::engine_capabilities::{
-    can_carry_cargo, get, get_if_valid, get_union_of_articulated_refit_masks, index, is_valid_id,
-    iterate, iterate_type,
+    can_carry_cargo, get, get_if_valid, get_union_of_articulated_refit_masks, is_valid_id, iterate,
+    iterate_type,
 };
 use crate::engine_type::{
     EngineFlag, EngineFlags, EngineID, EngineNameContext, ExtraEngineFlag,
@@ -83,7 +83,11 @@ crate::abi::shared_records! {
     fn abi_record;
     /// Canonical lifecycle and name, stable through temporary shell relocation.
     "OpenTTDEngine" ["engine"] => pub struct Lifecycle {
-        pub shell: *const crate::engine_type::NativeEngine => "const Engine *",
+        /// The native shell, which binds this record; null for a staged record.
+        pub shell: *mut crate::engine_type::NativeEngine => "Engine *",
+        /// `Engine::index`, written once by the shell's constructor; a staged record holds its
+        /// position in the staging.
+        pub index: EngineID => "EngineID",
         pub company_avail: u16 => "CompanyMask",
         pub company_hidden: u16 => "CompanyMask",
         pub preview_asked: u16 => "CompanyMask",
@@ -123,7 +127,8 @@ impl Drop for Lifecycle {
 impl Default for Lifecycle {
     fn default() -> Self {
         Self {
-            shell: std::ptr::null(),
+            shell: std::ptr::null_mut(),
+            index: EngineID::Invalid,
             company_avail: 0,
             company_hidden: 0,
             preview_asked: 0,
@@ -251,7 +256,7 @@ fn company_get(s: &Services, company: CompanyID) -> CompanyRef {
 
 /// `for (const Vehicle *v : Vehicle::Iterate())`. The next vehicle is looked up when the
 /// caller asks for it, from the index after the visited one, as the pool's iterator steps.
-fn vehicles(s: &Services) -> impl Iterator<Item = VehicleRef> + '_ {
+pub(crate) fn vehicles(s: &Services) -> impl Iterator<Item = VehicleRef> + '_ {
     let r = s.capabilities.vehicles.newgrf();
     let mut from = 0_u32;
     std::iter::from_fn(move || {
@@ -299,8 +304,7 @@ pub(crate) fn is_enabled(s: &Services, e: EngineRef) -> bool {
 /// `Engine::GetDisplayVariant`: get the last display variant for an engine.
 fn get_display_variant(s: &Services, e: EngineRef) -> EngineRef {
     let display_last_variant = e.display_last_variant();
-    if display_last_variant == index(s.capabilities, e) || display_last_variant == EngineID::Invalid
-    {
+    if display_last_variant == e.index() || display_last_variant == EngineID::Invalid {
         return e;
     }
     get(s.capabilities, display_last_variant)
@@ -370,7 +374,7 @@ pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: boo
     }
 
     let mut age = re.age() as u32;
-    if new_month && index(s.capabilities, re) > index(s.capabilities, e) && age != i32::MAX as u32 {
+    if new_month && re.index() > e.index() && age != i32::MAX as u32 {
         age = age.wrapping_add(1); /* parent variant's age has not yet updated. */
     }
 
@@ -386,7 +390,7 @@ pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: boo
         if retire_early != 0 && age >= retire_early_max_age {
             /* Early retirement is enabled and we're past the date... */
             e.set_company_avail(CompanyMask::default());
-            clear_last_variant(s, index(s.capabilities, e), e.r#type());
+            clear_last_variant(s, e.index(), e.r#type());
             (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
         }
     }
@@ -425,7 +429,7 @@ pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: boo
                 e.set_company_avail(CompanyMask::default());
                 e.set_reliability(e.reliability_final());
                 /* Kick this engine out of the lists */
-                clear_last_variant(s, index(s.capabilities, e), e.r#type());
+                clear_last_variant(s, e.index(), e.r#type());
                 (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
             }
         }
@@ -558,7 +562,7 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
         (s.rng.set_seed)(
             shared.settings().generation_seed()
                 ^ seed
-                ^ (u32::from(index(s.capabilities, re).base()) << 16)
+                ^ (u32::from(re.index().base()) << 16)
                 ^ ((re.info().base_intro().base() as u32) << 12)
                 ^ (u32::from(re.info().decay_speed()) << 8)
                 ^ ((re.info().lifelength().base() as u32) << 4)
@@ -693,7 +697,7 @@ fn disable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
     }
 
     if company == CompanyID::from_base((s.shared().local_company)()) {
-        clear_last_variant(s, index(s.capabilities, e), e.r#type());
+        clear_last_variant(s, e.index(), e.r#type());
         (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
     }
 }
@@ -727,11 +731,11 @@ fn accept_engine_preview(s: &Services, eid: EngineID, company: CompanyID, recurs
 
     /* Find variants to be included in preview. */
     for ve in iterate_type(s.capabilities, e.r#type()) {
-        if index(s.capabilities, ve) != eid
+        if ve.index() != eid
             && ve.info().variant_id() == eid
             && ve.info().extra_flags().test(ExtraEngineFlag::JoinPreview)
         {
-            accept_engine_preview(s, index(s.capabilities, ve), company, recursion_depth + 1);
+            accept_engine_preview(s, ve.index(), company, recursion_depth + 1);
         }
     }
 }
@@ -749,7 +753,7 @@ fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
     let cargomask = if e.r#type() == VehicleType::VEH_TRAIN {
         crate::cargo_type::CargoTypes::ALL_CARGOTYPES
     } else {
-        get_union_of_articulated_refit_masks(s.capabilities, index(s.capabilities, e), true)
+        get_union_of_articulated_refit_masks(s.capabilities, e.index(), true)
     };
 
     let mut best_hist: i32 = -1;
@@ -763,7 +767,7 @@ fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
                 if v.owner() != c.index() || v.r#type() != e.r#type() {
                     continue;
                 }
-                if !can_carry_cargo((s.capabilities.vehicles.engine)(v))
+                if !can_carry_cargo(v.get_engine(s.capabilities.vehicles))
                     || !cargomask.has_bit(v.cargo_type())
                 {
                     continue;
@@ -825,7 +829,7 @@ pub(crate) fn calendar_engines_daily(s: &Services) {
     }
 
     for e in iterate(s.capabilities) {
-        let i = index(s.capabilities, e);
+        let i = e.index();
         if e.flags().test(EngineFlag::ExclusivePreview) {
             if e.preview_company() != CompanyID::Invalid {
                 e.set_preview_wait(e.preview_wait().wrapping_sub(1));
@@ -892,7 +896,7 @@ fn cmd_set_vehicle_visibility(
     if current_company >= MAX_COMPANIES {
         return crate::command_func::cmd_error(out);
     }
-    if !is_engine_buildable(s, index(s.capabilities, e), e.r#type(), current_company) {
+    if !is_engine_buildable(s, e.index(), e.r#type(), current_company) {
         return crate::command_func::cmd_error(out);
     }
 
@@ -977,7 +981,7 @@ fn cmd_engine_ctrl(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdE
     reason = "a field-sized store to the visited company's finance record"
 )]
 fn new_vehicle_available(s: &Services, e: EngineRef) {
-    let index = index(s.capabilities, e);
+    let index = e.index();
 
     /* In case the company didn't build the vehicle during the intro period,
      * prevent that company from getting future intro periods for a while. */
@@ -993,7 +997,7 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
                 s.identity().groups,
                 c.index(),
                 GroupID::ALL_GROUP,
-                crate::engine_capabilities::index(s.capabilities, e),
+                e.index(),
             ) == 0
             {
                 /* The company did not build this engine during preview. */
@@ -1124,7 +1128,7 @@ pub(crate) fn calendar_engines_monthly_loop(s: &Services) {
                 }
 
                 /* Do not introduce new rail wagons */
-                if is_wagon(s, index(s.capabilities, e)) {
+                if is_wagon(s, e.index()) {
                     continue;
                 }
 

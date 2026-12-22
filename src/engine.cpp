@@ -49,7 +49,6 @@ void ShowEnginePreviewWindow(EngineID engine);
 #include "safeguards.h"
 
 EnginePool _engine_pool("Engine");
-INSTANTIATE_POOL_METHODS(Engine)
 
 EngineOverrideManager _engine_mngr;
 
@@ -76,18 +75,21 @@ const uint8_t _engine_offsets[4] = {
 
 static_assert(lengthof(_orig_rail_vehicle_info) + lengthof(_orig_road_vehicle_info) + lengthof(_orig_ship_vehicle_info) + lengthof(_orig_aircraft_vehicle_info) == lengthof(_orig_engine_info));
 
-Engine::Engine(VehicleType type, uint16_t local_id)
+/** The original engine tables as Engine::Engine and the old loader construct from them. */
+const OpenTTDEngineDefaults _engine_defaults{
+	.info = _orig_engine_info,
+	.rail = _orig_rail_vehicle_info,
+	.road = _orig_road_vehicle_info,
+	.ship = _orig_ship_vehicle_info,
+	.aircraft = _orig_aircraft_vehicle_info,
+	.counts = {_engine_counts[0], _engine_counts[1], _engine_counts[2], _engine_counts[3]},
+	.offsets = {_engine_offsets[0], _engine_offsets[1], _engine_offsets[2], _engine_offsets[3]},
+};
+
+Engine::Engine(VehicleType type, uint16_t local_id) : record(_engine_pool, this->index.base(), this, openttd_rust_engine_new())
 {
-	static const OpenTTDEngineDefaults defaults{
-		.info = _orig_engine_info,
-		.rail = _orig_rail_vehicle_info,
-		.road = _orig_road_vehicle_info,
-		.ship = _orig_ship_vehicle_info,
-		.aircraft = _orig_aircraft_vehicle_info,
-		.counts = {_engine_counts[0], _engine_counts[1], _engine_counts[2], _engine_counts[3]},
-		.offsets = {_engine_offsets[0], _engine_offsets[1], _engine_offsets[2], _engine_offsets[3]},
-	};
-	openttd_rust_engine_construct(&this->Record(), &defaults, type, local_id);
+	this->record->index = this->index;
+	openttd_rust_engine_construct(this->record.get(), &_engine_defaults, type, local_id);
 }
 
 /**
@@ -304,11 +306,6 @@ EngineID EngineOverrideManager::GetID(VehicleType type, uint16_t grf_local_id, u
 	return EngineID{openttd_rust_engine_mapping_get(type, grf_local_id, grfid)};
 }
 
-void EngineOverrideManager::SetID(VehicleType type, uint16_t grf_local_id, uint32_t grfid, uint8_t substitute_id, EngineID engine)
-{
-	openttd_rust_engine_mapping_set(type, grf_local_id, grfid, substitute_id, engine.base());
-}
-
 /**
  * Tries to reset the engine mapping to match the current NewGRF configuration.
  * This is only possible when there are currently no vehicles in the game.
@@ -466,10 +463,3 @@ bool IsEngineRefittable(EngineID engine)
 #include "abi-visit-OpenTTDEngineLoadingServices.hpp"
 #include "abi-visit-OpenTTDTypeAvailabilityServices.hpp"
 bool CheckAbi_engine() { return AbiServicesComplete(GetRustEngineLoadingServices()) && AbiServicesComplete(EngineServices()) && AbiServicesComplete(GetRustTypeAvailabilityServices()); }
-
-std::span<const EngineIDMapping> EngineOverrideManager::Mappings(VehicleType type) const
-{
-	auto view = openttd_rust_engine_mappings(type);
-	return {view.data, view.size};
-}
-void EngineOverrideManager::ClearMapping() { openttd_rust_engine_mapping_clear(); }

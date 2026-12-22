@@ -72,7 +72,7 @@ pub struct Services {
 impl Services {
     /// The engine capabilities table.
     #[allow(unsafe_code)] // One borrow of the process-lifetime table.
-    fn capabilities(&self) -> &crate::engine_capabilities::Services {
+    pub(crate) fn capabilities(&self) -> &crate::engine_capabilities::Services {
         // SAFETY: The native table names the canonical, immutable process-lifetime table.
         unsafe { &*self.capabilities }
     }
@@ -731,7 +731,6 @@ pub(crate) fn get_engine_livery_scheme(
     use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
     use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
     use crate::engine_type::{AircraftSubTypeBits, EngineClass, EngineMiscFlag, RailVehicleTypes};
-    use crate::vehicle::EngineRef;
     use crate::vehicle_type::VehicleType;
     // `IsCargoInClass(cargo_type, CargoClass::Passengers)`.
     let is_passengers = |cargo: CargoType| {
@@ -739,38 +738,37 @@ pub(crate) fn get_engine_livery_scheme(
     };
 
     let mut cargo_type = v.map_or(CargoType::INVALID_CARGO, VehicleRef::cargo_type);
-    let mut e = (s.capabilities().engine)(engine_type.base());
-    match EngineRef::of(e).r#type() {
+    let mut e = crate::engine_capabilities::get(s.capabilities(), engine_type);
+    match e.r#type() {
         VehicleType::VEH_TRAIN => {
             if let Some(v) = v
                 && parent_engine_type != EngineID::Invalid
                 && (crate::newgrf_vehicle::uses_wagon_override(v)
                     || (v.is_articulated_part()
-                        && EngineRef::of(e).rail_veh_info().railveh_type()
-                            != RailVehicleTypes::RAILVEH_WAGON))
+                        && e.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON))
             {
                 // Wagonoverrides use the colour scheme of the front engine.
                 // Articulated parts use the colour scheme of the first part. (Not supported for articulated wagons)
                 engine_type = parent_engine_type;
-                e = (s.capabilities().engine)(engine_type.base());
+                e = crate::engine_capabilities::get(s.capabilities(), engine_type);
                 // Note: Luckily cargo_type is not needed for engines
             }
 
             if !is_valid_cargo_type(cargo_type) {
-                cargo_type = EngineRef::of(e).get_default_cargo_type();
+                cargo_type = e.get_default_cargo_type();
             }
             if !is_valid_cargo_type(cargo_type) {
                 // The vehicle does not carry anything, let's pick some freight cargo
                 cargo_type = get_cargo_type_by_label(CargoLabel::CT_GOODS);
             }
             native_assert!(is_valid_cargo_type(cargo_type));
-            if EngineRef::of(e).rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
+            if e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
                 if (s.is_freight)(cargo_type) {
                     LiveryScheme::LS_FREIGHT_WAGON
                 } else if parent_engine_type == EngineID::Invalid {
                     LiveryScheme::LS_PASSENGER_WAGON_STEAM
                 } else {
-                    let p = EngineRef::of((s.capabilities().engine)(parent_engine_type.base()));
+                    let p = crate::engine_capabilities::get(s.capabilities(), parent_engine_type);
                     let is_mu = p.info().misc_flags().test(EngineMiscFlag::RailIsMU);
                     match p.rail_veh_info().engclass() {
                         EngineClass::EC_STEAM => LiveryScheme::LS_PASSENGER_WAGON_STEAM,
@@ -794,12 +792,9 @@ pub(crate) fn get_engine_livery_scheme(
                     }
                 }
             } else {
-                let is_mu = EngineRef::of(e)
-                    .info()
-                    .misc_flags()
-                    .test(EngineMiscFlag::RailIsMU);
+                let is_mu = e.info().misc_flags().test(EngineMiscFlag::RailIsMU);
 
-                match EngineRef::of(e).rail_veh_info().engclass() {
+                match e.rail_veh_info().engclass() {
                     EngineClass::EC_STEAM => LiveryScheme::LS_STEAM,
                     EngineClass::EC_DIESEL => {
                         if is_mu {
@@ -828,11 +823,11 @@ pub(crate) fn get_engine_livery_scheme(
                 && parent_engine_type != EngineID::Invalid
             {
                 engine_type = parent_engine_type;
-                e = (s.capabilities().engine)(engine_type.base());
+                e = crate::engine_capabilities::get(s.capabilities(), engine_type);
                 cargo_type = v.first().cargo_type();
             }
             if !is_valid_cargo_type(cargo_type) {
-                cargo_type = EngineRef::of(e).get_default_cargo_type();
+                cargo_type = e.get_default_cargo_type();
             }
             if !is_valid_cargo_type(cargo_type) {
                 // The vehicle does not carry anything, let's pick some freight cargo
@@ -841,11 +836,7 @@ pub(crate) fn get_engine_livery_scheme(
             native_assert!(is_valid_cargo_type(cargo_type));
 
             // Important: Use Tram Flag of front part. Luckily engine_type refers to the front part here.
-            if EngineRef::of(e)
-                .info()
-                .misc_flags()
-                .test(EngineMiscFlag::RoadIsTram)
-            {
+            if e.info().misc_flags().test(EngineMiscFlag::RoadIsTram) {
                 // Tram
                 if is_passengers(cargo_type) {
                     LiveryScheme::LS_PASSENGER_TRAM
@@ -864,7 +855,7 @@ pub(crate) fn get_engine_livery_scheme(
 
         VehicleType::VEH_SHIP => {
             if !is_valid_cargo_type(cargo_type) {
-                cargo_type = EngineRef::of(e).get_default_cargo_type();
+                cargo_type = e.get_default_cargo_type();
             }
             if !is_valid_cargo_type(cargo_type) {
                 // The vehicle does not carry anything, let's pick some freight cargo
@@ -879,9 +870,7 @@ pub(crate) fn get_engine_livery_scheme(
         }
 
         VehicleType::VEH_AIRCRAFT => {
-            match AircraftSubTypeBits::from_underlying(
-                EngineRef::of(e).aircraft_veh_info().subtype(),
-            ) {
+            match AircraftSubTypeBits::from_underlying(e.aircraft_veh_info().subtype()) {
                 AircraftSubTypeBits::AIR_HELI => LiveryScheme::LS_HELICOPTER,
                 AircraftSubTypeBits::AIR_CTOL => LiveryScheme::LS_SMALL_PLANE,
                 subtype

@@ -120,7 +120,7 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.base_viewport = VehicleSvcBaseViewport,
 	.can_allocate = RustVehicleCanAllocate,
 	.destroy = VehicleSvcDestroy,
-	.engine = RustVehicleGetEngine,
+	.engine_pool = &_engine_pool.descriptor,
 	.first_sprite = RustVehicleRead<uint32_t, RustVehicleFirstSprite>,
 	.length_changed = VehicleSvcLengthChanged,
 	.maintenance = &_rust_vehicle_maintenance_services,

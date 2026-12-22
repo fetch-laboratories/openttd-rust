@@ -966,8 +966,6 @@ mod bodies {
             static FAILED: Cell<bool> = const { Cell::new(false) };
             static TRAIN: Cell<*mut crate::vehicle_base::VehicleRecord> =
                 const { Cell::new(std::ptr::null_mut()) };
-            static ENGINE: Cell<*mut crate::engine::Lifecycle> =
-                const { Cell::new(std::ptr::null_mut()) };
         }
         fn cost(c: Cost) {
             COSTS.with(|costs| costs.borrow_mut().push(c));
@@ -1010,10 +1008,6 @@ mod bodies {
         ) -> *mut crate::vehicle_base::VehicleRecord {
             shell.cast()
         }
-        extern "C" fn engine(_: VehicleRef) -> crate::vehicle::EngineRef {
-            crate::vehicle::EngineRef::of(ENGINE.get())
-        }
-
         /// The fixture's train, `AM_REALISTIC`, and the command tables over it.
         struct Command {
             f: Fixture,
@@ -1037,7 +1031,13 @@ mod bodies {
                         local_company,
                         ..SHARED
                     },
-                    &crate::vehicle::VehicleServices { engine, ..VEHICLE },
+                    &crate::vehicle::VehicleServices {
+                        engine_pool: crate::test_kit::TestEngines::one(
+                            crate::engine_type::EngineID::from_base(0),
+                            Box::leak(Box::default()),
+                        ),
+                        ..VEHICLE
+                    },
                 );
                 // `GroundVehicle::IsChainInDepot` reads the map through the ground table.
                 let mut capabilities = crate::engine_capabilities::TEST_TABLE;
@@ -1049,7 +1049,8 @@ mod bodies {
                     })),
                     ..*f.leaves
                 }));
-                ENGINE.set(Box::leak(Box::default()));
+                VehicleRef::of(f.record)
+                    .set_engine_type(crate::engine_type::EngineID::from_base(0));
                 TRAIN.set(f.record);
                 // SAFETY: The fixture's record; `ResetDepotUnbunching` writes its consist.
                 unsafe {

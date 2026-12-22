@@ -23,7 +23,6 @@ use crate::cargo_registry::get_cargo_translation;
 use crate::cargo_type::{CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::CargoClasses;
 use crate::debug::grf_msg;
-use crate::engine_capabilities;
 use crate::engine_type::{
     AircraftSubTypeBits, EngineClass, EngineID, EngineMiscFlag, EngineMiscFlags, ExtraEngineFlags,
     RailVehicleTypes, VisualEffect,
@@ -79,7 +78,7 @@ pub(crate) fn rail_vehicle_change_info(
             0x05 => {
                 let tracktype = buf.read_byte()?;
 
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe { (*gted(index)).railtypelabels.clear() };
                 let railtype_list = grffile.railtype_list();
@@ -213,7 +212,7 @@ pub(crate) fn rail_vehicle_change_info(
 
             // Cargo type
             0x15 => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe { (*gted(index)).defaultcargo_grf = grffile.as_ptr() };
                 let ctype = buf.read_byte()?;
@@ -284,7 +283,7 @@ pub(crate) fn rail_vehicle_change_info(
                     continue;
                 };
 
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 if grffile.railtype_list().is_empty()
                     && !unsafe { (*gted(index)).railtypelabels.is_empty() }
@@ -313,10 +312,7 @@ pub(crate) fn rail_vehicle_change_info(
             }
 
             // Alter purchase list sort order
-            0x1A => alter_vehicle_list_order(
-                engine_capabilities::index(s.capabilities, e),
-                buf.read_extended_byte()?,
-            ),
+            0x1A => alter_vehicle_list_order(e.index(), buf.read_extended_byte()?),
 
             // Powered wagons power bonus
             0x1B => rvi.set_pow_wag_power(buf.read_word()?),
@@ -327,7 +323,7 @@ pub(crate) fn rail_vehicle_change_info(
             // Refit cargo
             0x1D => {
                 let mask = buf.read_dword()?;
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe { (*gted(index)).update_refittability(mask != 0) };
                 ei.set_refit_mask(translate_refit_mask(mask, grffile));
@@ -414,7 +410,7 @@ pub(crate) fn rail_vehicle_change_info(
 
             // Cargo classes allowed
             0x28 => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
                     (*gted(index)).cargo_allowed = CargoClasses::from_base(buf.read_word()?);
@@ -426,7 +422,7 @@ pub(crate) fn rail_vehicle_change_info(
 
             // Cargo classes disallowed
             0x29 => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
                     (*gted(index)).cargo_disallowed = CargoClasses::from_base(buf.read_word()?);
@@ -446,7 +442,7 @@ pub(crate) fn rail_vehicle_change_info(
             // CTT refit exclude list
             0x2C | 0x2D => {
                 let count = buf.read_byte()?;
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract; `ctt` is used before any resize of `_gted`,
                 // as the original's reference is.
                 unsafe {
@@ -489,7 +485,7 @@ pub(crate) fn rail_vehicle_change_info(
 
             // Cargo classes required for a refit.
             0x32 => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe {
                     (*gted(index)).cargo_allowed_required =
@@ -508,7 +504,7 @@ pub(crate) fn rail_vehicle_change_info(
             0x34 => {
                 let count = buf.read_byte()?;
 
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe { (*gted(index)).railtypelabels.clear() };
                 for _ in 0..count {
@@ -579,7 +575,7 @@ pub(crate) fn road_vehicle_change_info(
                 // RoadTypeLabel is looked up later after the engine's road/tram flag is set,
                 // however 0 means the value has not been set.
                 let roadtramtype = buf.read_byte()?.wrapping_add(1);
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe { (*gted(index)).roadtramtype = roadtramtype };
             }
@@ -633,7 +629,7 @@ pub(crate) fn road_vehicle_change_info(
 
             // Cargo type
             0x10 => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe { (*gted(index)).defaultcargo_grf = grffile.as_ptr() };
                 let ctype = buf.read_byte()?;
@@ -685,7 +681,7 @@ pub(crate) fn road_vehicle_change_info(
             // Speed in mph/0.8
             p if p == i32::from(PropertyID::PROP_ROADVEH_SPEED.to_underlying()) => {
                 let rv_max_speed = buf.read_byte()?;
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe { (*gted(index)).rv_max_speed = rv_max_speed };
             }
@@ -693,7 +689,7 @@ pub(crate) fn road_vehicle_change_info(
             // Cargoes available for refitting
             0x16 => {
                 let mask = buf.read_dword()?;
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe { (*gted(index)).update_refittability(mask != 0) };
                 ei.set_refit_mask(translate_refit_mask(mask, grffile));
@@ -732,7 +728,7 @@ pub(crate) fn road_vehicle_change_info(
 
             // Cargo classes allowed
             0x1D => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
                     (*gted(index)).cargo_allowed = CargoClasses::from_base(buf.read_word()?);
@@ -744,7 +740,7 @@ pub(crate) fn road_vehicle_change_info(
 
             // Cargo classes disallowed
             0x1E => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
                     (*gted(index)).cargo_disallowed = CargoClasses::from_base(buf.read_word()?);
@@ -756,10 +752,7 @@ pub(crate) fn road_vehicle_change_info(
             0x1F => ei.set_base_intro(CalendarDate::from_base(buf.read_dword()? as i32)),
 
             // Alter purchase list sort order
-            0x20 => alter_vehicle_list_order(
-                engine_capabilities::index(s.capabilities, e),
-                buf.read_extended_byte()?,
-            ),
+            0x20 => alter_vehicle_list_order(e.index(), buf.read_extended_byte()?),
 
             // Visual effect
             0x21 => {
@@ -796,7 +789,7 @@ pub(crate) fn road_vehicle_change_info(
             // CTT refit exclude list
             0x24 | 0x25 => {
                 let count = buf.read_byte()?;
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract; `ctt` is used before any resize of `_gted`,
                 // as the original's reference is.
                 unsafe {
@@ -834,7 +827,7 @@ pub(crate) fn road_vehicle_change_info(
 
             // Cargo classes required for a refit.
             0x29 => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe {
                     (*gted(index)).cargo_allowed_required =
@@ -935,7 +928,7 @@ pub(crate) fn ship_vehicle_change_info(
 
             // Cargo type
             0x0C => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe { (*gted(index)).defaultcargo_grf = grffile.as_ptr() };
                 let ctype = buf.read_byte()?;
@@ -982,7 +975,7 @@ pub(crate) fn ship_vehicle_change_info(
             // Cargoes available for refitting
             0x11 => {
                 let mask = buf.read_dword()?;
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe { (*gted(index)).update_refittability(mask != 0) };
                 ei.set_refit_mask(translate_refit_mask(mask, grffile));
@@ -1019,7 +1012,7 @@ pub(crate) fn ship_vehicle_change_info(
 
             // Cargo classes allowed
             0x18 => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
                     (*gted(index)).cargo_allowed = CargoClasses::from_base(buf.read_word()?);
@@ -1031,7 +1024,7 @@ pub(crate) fn ship_vehicle_change_info(
 
             // Cargo classes disallowed
             0x19 => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
                     (*gted(index)).cargo_disallowed = CargoClasses::from_base(buf.read_word()?);
@@ -1043,10 +1036,7 @@ pub(crate) fn ship_vehicle_change_info(
             0x1A => ei.set_base_intro(CalendarDate::from_base(buf.read_dword()? as i32)),
 
             // Alter purchase list sort order
-            0x1B => alter_vehicle_list_order(
-                engine_capabilities::index(s.capabilities, e),
-                buf.read_extended_byte()?,
-            ),
+            0x1B => alter_vehicle_list_order(e.index(), buf.read_extended_byte()?),
 
             // Visual effect
             0x1C => {
@@ -1078,7 +1068,7 @@ pub(crate) fn ship_vehicle_change_info(
             // CTT refit exclude list
             0x1E | 0x1F => {
                 let count = buf.read_byte()?;
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract; `ctt` is used before any resize of `_gted`,
                 // as the original's reference is.
                 unsafe {
@@ -1122,7 +1112,7 @@ pub(crate) fn ship_vehicle_change_info(
 
             // Cargo classes required for a refit.
             0x25 => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe {
                     (*gted(index)).cargo_allowed_required =
@@ -1267,7 +1257,7 @@ pub(crate) fn aircraft_vehicle_change_info(
             // Cargoes available for refitting
             0x13 => {
                 let mask = buf.read_dword()?;
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe { (*gted(index)).update_refittability(mask != 0) };
                 ei.set_refit_mask(translate_refit_mask(mask, grffile));
@@ -1298,7 +1288,7 @@ pub(crate) fn aircraft_vehicle_change_info(
 
             // Cargo classes allowed
             0x18 => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
                     (*gted(index)).cargo_allowed = CargoClasses::from_base(buf.read_word()?);
@@ -1310,7 +1300,7 @@ pub(crate) fn aircraft_vehicle_change_info(
 
             // Cargo classes disallowed
             0x19 => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
                     (*gted(index)).cargo_disallowed = CargoClasses::from_base(buf.read_word()?);
@@ -1322,10 +1312,7 @@ pub(crate) fn aircraft_vehicle_change_info(
             0x1A => ei.set_base_intro(CalendarDate::from_base(buf.read_dword()? as i32)),
 
             // Alter purchase list sort order
-            0x1B => alter_vehicle_list_order(
-                engine_capabilities::index(s.capabilities, e),
-                buf.read_extended_byte()?,
-            ),
+            0x1B => alter_vehicle_list_order(e.index(), buf.read_extended_byte()?),
 
             // 0x1C Cargo aging period
             p if p == i32::from(PropertyID::PROP_AIRCRAFT_CARGO_AGE_PERIOD.to_underlying()) => {
@@ -1336,7 +1323,7 @@ pub(crate) fn aircraft_vehicle_change_info(
             // CTT refit exclude list
             0x1D | 0x1E => {
                 let count = buf.read_byte()?;
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract; `ctt` is used before any resize of `_gted`,
                 // as the original's reference is.
                 unsafe {
@@ -1379,7 +1366,7 @@ pub(crate) fn aircraft_vehicle_change_info(
 
             // Cargo classes required for a refit.
             0x23 => {
-                let index = engine_capabilities::index(s.capabilities, e);
+                let index = e.index();
                 // SAFETY: The module's contract.
                 unsafe {
                     (*gted(index)).cargo_allowed_required =

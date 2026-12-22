@@ -8,6 +8,7 @@
 
 struct LoadgameState;
 struct OldChunks;
+struct OpenTTDEngineServices;
 struct OpenTTDOldLoaderServices;
 
 /** What an OldChunks procedure, the main procedures' frames and openttd_rust_oldloader_load_chunk return. */
@@ -22,15 +23,22 @@ extern "C" {
 uint32_t OPENTTD_RUST_CALL openttd_rust_oldloader_load(const OpenTTDOldLoaderServices *services, void *file, const char *name, size_t name_length);
 /* GetOldSaveGameName on the open file: sink(target, ...) receives the name. */
 void OPENTTD_RUST_CALL openttd_rust_oldloader_save_game_name(void *file, void (OPENTTD_RUST_CALL *sink)(void *target, const uint8_t *bytes, size_t length) noexcept, void *target);
-/* The ReadByte and ReadUint16 facades' bodies: 1 with the value, 0 where the original throws. */
+/* The ReadByte facade's body: 1 with the value, 0 where the original throws. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_read_byte(LoadgameState *ls, uint8_t *value);
-uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_read_uint16(LoadgameState *ls, uint16_t *value);
 /* The LoadChunk facade's body: an OPENTTD_RUST_OLD_CHUNK_* status. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_chunk(LoadgameState *ls, void *base, const OldChunks *chunks);
 void OPENTTD_RUST_CALL openttd_rust_oldloader_read_ttdpatch_flags(LoadgameState *ls);
 void OPENTTD_RUST_CALL openttd_rust_oldloader_fix_ttd_map_array(LoadgameState *ls);
 /* 1 when converted, 0 when FixTTOMapArray returns false. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_fix_tto_map_array(LoadgameState *ls);
+/* LoadTTOMain's array of 103 engines: made before the main chunk loads and dropped when it returns. */
+void openttd_rust_oldloader_make_tto_engines();
+void openttd_rust_oldloader_drop_tto_engines();
+/* 1 when converted, 0 when FixTTOEngines returns false. */
+uint8_t openttd_rust_oldloader_fix_tto_engines(const OpenTTDEngineServices *services);
+/* main_chunk's engine procedures, with no native frame. */
+uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_engine(LoadgameState *ls, int num);
+uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_engine_name(LoadgameState *ls, int num);
 /* main_chunk's map procedures, with no native frame. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_map_part1(LoadgameState *ls, int num);
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_map_part2(LoadgameState *ls, int num);

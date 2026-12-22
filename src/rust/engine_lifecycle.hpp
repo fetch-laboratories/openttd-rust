@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file engine_lifecycle.hpp Canonical engine lifecycle storage and shell lifetime. */
+/** @file engine_lifecycle.hpp Canonical engine lifecycle storage. */
 #ifndef RUST_ENGINE_LIFECYCLE_HPP
 #define RUST_ENGINE_LIFECYCLE_HPP
 #include "byte_span_ffi.h"
@@ -37,13 +37,4 @@ OpenTTDEngineLifecycle *openttd_rust_engine_new();
 void openttd_rust_engine_construct(OpenTTDEngineLifecycle *, const OpenTTDEngineDefaults *, VehicleType, uint16_t);
 void openttd_rust_engine_destroy(OpenTTDEngineLifecycle *);
 }
-/** Game-state mutex serializes access. Moves transfer ownership; no view survives mutation/drop. */
-struct EngineLifecycleOwner {
-	OpenTTDEngineLifecycle *state;
-	explicit EngineLifecycleOwner(const Engine *shell) : state(openttd_rust_engine_new()) { this->state->shell = shell; }
-	EngineLifecycleOwner(EngineLifecycleOwner &&other) noexcept : state(std::exchange(other.state, nullptr)) {}
-	EngineLifecycleOwner(const EngineLifecycleOwner &) = delete;
-	EngineLifecycleOwner &operator=(const EngineLifecycleOwner &) = delete;
-	~EngineLifecycleOwner() { if (this->state != nullptr) openttd_rust_engine_destroy(this->state); }
-};
 #endif /* RUST_ENGINE_LIFECYCLE_HPP */

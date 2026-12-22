@@ -3,7 +3,7 @@
 #define SIMULATION_SESSION_FIXTURE_HPP
 #include "../../src/rust/session_ffi.h"
 #include "../../src/tests/fixture_map.hpp"
-#include "../../src/rust/fleet_ffi.h"
+#include "../../src/rust/fleet_table.h"
 #include "../../src/rust/company_identity_ffi.h"
 #include "../../src/rust/station_lifecycle_ffi.h"
 #include "../../src/rust/pbs_ffi.h"

@@ -1120,9 +1120,6 @@ mod startup_tests {
     extern "C" fn no_client(_: u32) -> *mut std::ffi::c_void {
         std::ptr::null_mut()
     }
-    extern "C" fn no_engine(_: u32) -> *const crate::engine::Lifecycle {
-        std::ptr::null()
-    }
     extern "C" fn no_rail_type_info(
         _: crate::rail_type::RailType,
     ) -> *const crate::rail::RailTypeInfo {
@@ -1277,7 +1274,7 @@ mod startup_tests {
         SERVER.set(is_server);
         let shared = shared();
         let mut capabilities = crate::engine_capabilities::TEST_TABLE;
-        capabilities.next = no_engine;
+        capabilities.pool = leak(crate::test_kit::TestEngines::new()).slot();
         let capabilities = leak(capabilities);
         ENGINES.set(leak(crate::engine::Services {
             capabilities,

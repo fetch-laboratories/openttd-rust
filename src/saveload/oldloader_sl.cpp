@@ -34,11 +34,11 @@
 #include "oldloader.h"
 
 #include "table/strings.h"
-#include "../table/engines.h"
 #include "../table/townname.h"
 
 #include "../rust/tree_counter.h"
 #include "../rust/disaster_counter.h"
+#include "../rust/engine_ffi.h"
 
 #include "../rust/tile_loop_cursor.h"
 
@@ -156,128 +156,12 @@ void FixOldVehicles(LoadgameState &ls)
 	}
 }
 
-static Engine *_old_engines;
-
-static bool FixTTOEngines()
-{
-	using OldEngineID = uint8_t;
-	/** TTD->TTO remapping of engines; 255 means there is no equivalent. SVXConverter uses (almost) the same table. */
-	static const OldEngineID ttd_to_tto[] = {
-		  0, 255, 255, 255, 255, 255, 255, 255,   5,   7,   8,   9,  10,  11,  12,  13,
-		255, 255, 255, 255, 255, 255,  15,  16,  17,  18,  19,  20,  21,  22,  23,  24,
-		25,   26,  27,  29,  28,  30, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-		255, 255, 255, 255, 255, 255, 255,  31, 255,  32,  33,  34,  35,  36,  37,  38,
-		 39,  40,  41,  42, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-		255, 255, 255, 255,  44,  45,  46, 255, 255, 255, 255,  47,  48, 255,  49,  50,
-		255, 255, 255, 255,  51,  52, 255,  53,  54, 255,  55,  56, 255,  57,  59, 255,
-		 58,  60, 255,  61,  62, 255,  63,  64, 255,  65,  66, 255, 255, 255, 255, 255,
-		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  67,  68,  69,  70,
-		 71, 255, 255,  76,  77, 255, 255,  78,  79,  80,  81,  82,  83,  84,  85,  86,
-		 87,  88,  89,  90,  91,  92,  93,  94,  95,  96,  97,  98,  99, 100, 101, 255,
-		255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 102, 255, 255
-	};
-
-	/** TTO->TTD remapping of engines. SVXConverter uses the same table. */
-	static const OldEngineID tto_to_ttd[] = {
-		  0,   0,   8,   8,   8,   8,   8,   9,  10,  11,  12,  13,  14,  15,  15,  22,
-		 23,  24,  25,  26,  27,  29,  28,  30,  31,  32,  33,  34,  35,  36,  37,  55,
-		 57,  59,  58,  60,  61,  62,  63,  64,  65,  66,  67, 116, 116, 117, 118, 123,
-		124, 126, 127, 132, 133, 135, 136, 138, 139, 141, 142, 144, 145, 147, 148, 150,
-		151, 153, 154, 204, 205, 206, 207, 208, 211, 212, 211, 212, 211, 212, 215, 216,
-		217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232,
-		233, 234, 235, 236, 237, 238, 253
-	};
-
-	for (Vehicle *v : Vehicle::Iterate()) {
-		if (v->GetEngineType() >= lengthof(tto_to_ttd)) return false;
-		v->SetEngineType(static_cast<EngineID>(tto_to_ttd[v->GetEngineType().base()]));
-	}
-
-	/* Load the default engine set. Many of them will be overridden later */
-	{
-		EngineID j = EngineID::Begin();
-		for (uint16_t i = 0; i < lengthof(_orig_rail_vehicle_info); ++i, ++j) {
-			GetTempDataEngine(j)->~Engine();
-			new (GetTempDataEngine(j)) Engine(VEH_TRAIN, i);
-		}
-		for (uint16_t i = 0; i < lengthof(_orig_road_vehicle_info); ++i, ++j) {
-			GetTempDataEngine(j)->~Engine();
-			new (GetTempDataEngine(j)) Engine(VEH_ROAD, i);
-		}
-		for (uint16_t i = 0; i < lengthof(_orig_ship_vehicle_info); ++i, ++j) {
-			GetTempDataEngine(j)->~Engine();
-			new (GetTempDataEngine(j)) Engine(VEH_SHIP, i);
-		}
-		for (uint16_t i = 0; i < lengthof(_orig_aircraft_vehicle_info); ++i, ++j) {
-			GetTempDataEngine(j)->~Engine();
-			new (GetTempDataEngine(j)) Engine(VEH_AIRCRAFT, i);
-		}
-	}
-
-	TimerGameCalendar::Date aging_date = std::min(TimerGameCalendar::date + CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR, TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{2050}, 0, 1));
-	TimerGameCalendar::YearMonthDay aging_ymd = TimerGameCalendar::ConvertDateToYMD(aging_date);
-
-	for (EngineID i = EngineID::Begin(); i < 256; ++i) {
-		OldEngineID oi = ttd_to_tto[i.base()];
-		Engine *e = GetTempDataEngine(i);
-
-		if (oi == 255) {
-			/* Default engine is used */
-			TimerGameCalendar::date += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
-			StartupOneEngine(e, aging_ymd, 0);
-			CalcEngineReliability(e, false);
-			e->Record().intro_date -= CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
-			TimerGameCalendar::date -= CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
-
-			/* Make sure for example monorail and maglev are available when they should be */
-			if (TimerGameCalendar::date >= e->Record().intro_date && e->Record().info.climates.Test(LandscapeType::Temperate)) {
-				e->Record().flags.Set(EngineFlag::Available);
-				e->Record().company_avail.Set();
-				e->Record().age = TimerGameCalendar::date > e->Record().intro_date ? (TimerGameCalendar::date - e->Record().intro_date).base() / 30 : 0;
-			}
-		} else {
-			/* Using data from TTO savegame */
-			Engine *oe = &_old_engines[oi];
-
-			e->Record().intro_date          = oe->Record().intro_date;
-			e->Record().age                 = oe->Record().age;
-			e->Record().reliability         = oe->Record().reliability;
-			e->Record().reliability_spd_dec = oe->Record().reliability_spd_dec;
-			e->Record().reliability_start   = oe->Record().reliability_start;
-			e->Record().reliability_max     = oe->Record().reliability_max;
-			e->Record().reliability_final   = oe->Record().reliability_final;
-			e->Record().duration_phase_1    = oe->Record().duration_phase_1;
-			e->Record().duration_phase_2    = oe->Record().duration_phase_2;
-			e->Record().duration_phase_3    = oe->Record().duration_phase_3;
-			e->Record().flags               = oe->Record().flags;
-
-			e->Record().company_avail = CompanyMask{};
-
-			/* One or more engines were remapped to this one. Make this engine available
-			 * if at least one of them was available. */
-			for (uint j = 0; j < lengthof(tto_to_ttd); j++) {
-				if (tto_to_ttd[j] == i && _old_engines[j].Record().company_avail.Any()) {
-					e->Record().company_avail.Set();
-					e->Record().flags.Set(EngineFlag::Available);
-					break;
-				}
-			}
-
-			e->Record().info.climates = LandscapeType::Temperate;
-		}
-
-		e->Record().preview_company = CompanyID::Invalid();
-		e->Record().preview_asked.Set();
-		e->Record().preview_wait = 0;
-		e->SetName({});
-	}
-
-	return true;
-}
+/** LoadTTOMain's engine data, which Rust holds (`oldloader_sl.rs`), dropped on every return path. */
+struct OldEngineScope {
+	OldEngineScope() { openttd_rust_oldloader_make_tto_engines(); }
+	OldEngineScope(const OldEngineScope &) = delete;
+	~OldEngineScope() { openttd_rust_oldloader_drop_tto_engines(); }
+};
 
 static void FixTTOCompanies()
 {
@@ -1202,43 +1086,6 @@ static bool LoadOldSign(LoadgameState &ls, int num)
 
 	return true;
 }
-using OldEngineObject = OpenTTDEngineLifecycle;
-
-static const OldChunks engine_chunk[] = {
-	OCL_SVAR( OC_UINT16, OldEngineObject, company_avail ),
-	OCL_SVAR( OC_FILE_U16 | OC_VAR_U32, OldEngineObject, intro_date ),
-	OCL_SVAR( OC_FILE_U16 | OC_VAR_U32, OldEngineObject, age ),
-	OCL_SVAR( OC_UINT16, OldEngineObject, reliability ),
-	OCL_SVAR( OC_UINT16, OldEngineObject, reliability_spd_dec ),
-	OCL_SVAR( OC_UINT16, OldEngineObject, reliability_start ),
-	OCL_SVAR( OC_UINT16, OldEngineObject, reliability_max ),
-	OCL_SVAR( OC_UINT16, OldEngineObject, reliability_final ),
-	OCL_SVAR( OC_UINT16, OldEngineObject, duration_phase_1 ),
-	OCL_SVAR( OC_UINT16, OldEngineObject, duration_phase_2 ),
-	OCL_SVAR( OC_UINT16, OldEngineObject, duration_phase_3 ),
-
-	OCL_NULL( 1 ), // lifelength
-	OCL_SVAR(  OC_UINT8, OldEngineObject, flags ),
-	OCL_NULL( 1 ), // preview_company_rank
-	OCL_SVAR(  OC_UINT8, OldEngineObject, preview_wait ),
-
-	OCL_CNULL( OC_TTD, 2 ), ///< railtype + junk
-
-	OCL_END()
-};
-
-static bool LoadOldEngine(LoadgameState &ls, int num)
-{
-	Engine *e = _savegame_type == SGT_TTO ? &_old_engines[num] : GetTempDataEngine(static_cast<EngineID>(num));
-	return LoadChunk(ls, e->rust_lifecycle.state, engine_chunk);
-}
-
-static bool LoadOldEngineName(LoadgameState &ls, int num)
-{
-	Engine *e = GetTempDataEngine(static_cast<EngineID>(num));
-	e->SetName(CopyFromOldName(RemapOldStringID(ReadUint16(ls))));
-	return true;
-}
 
 static const OldChunks subsidy_chunk[] = {
 	OCL_SVAR(  OC_UINT8, Subsidy, cargo_type ),
@@ -1379,8 +1226,8 @@ static const OldChunks main_chunk[] = {
 
 	OCL_ASSERT( OC_TTO, 0x48C36 ),
 
-	OCL_CCHUNK( OC_TTD, 256, LoadOldEngine ),
-	OCL_CCHUNK( OC_TTO, 103, LoadOldEngine ),
+	OCL_RUST_CCHUNK( OC_TTD, 256, openttd_rust_oldloader_load_old_engine ),
+	OCL_RUST_CCHUNK( OC_TTO, 103, openttd_rust_oldloader_load_old_engine ),
 
 	OCL_ASSERT( OC_TTO, 0x496AC ),
 
@@ -1408,7 +1255,7 @@ static const OldChunks main_chunk[] = {
 
 	OCL_CNULL( OC_TTD, 144 ),             ///< cargo-stuff
 
-	OCL_CCHUNK( OC_TTD, 256, LoadOldEngineName ),
+	OCL_RUST_CCHUNK( OC_TTD, 256, openttd_rust_oldloader_load_old_engine_name ),
 
 	OCL_CNULL( OC_TTD, 144 ),             ///< AI cargo-stuff
 	OCL_NULL( 2 ),               ///< Company indexes of companies, no longer in use
@@ -1492,10 +1339,7 @@ bool LoadTTOMain(LoadgameState &ls)
 {
 	Debug(oldloader, 3, "Reading main chunk...");
 
-	/* The original raw prototypes have no native resources. Rust owners require
-	 * construction and one destruction path on success and every failed load. */
-	std::array<Engine, 103> engines;
-	_old_engines = engines.data();
+	OldEngineScope engines;
 
 	/* Load the biggest chunk */
 	if (!LoadChunk(ls, nullptr, main_chunk)) {
@@ -1509,7 +1353,7 @@ bool LoadTTOMain(LoadgameState &ls)
 	_settings_game.game_creation.landscape = LandscapeType::Temperate;
 	_trees_tick_ctr = 0xFF;
 
-	if (openttd_rust_oldloader_fix_tto_map_array(&ls) == 0 || !FixTTOEngines()) {
+	if (openttd_rust_oldloader_fix_tto_map_array(&ls) == 0 || openttd_rust_oldloader_fix_tto_engines(&EngineServices()) == 0) {
 		Debug(oldloader, 0, "Conversion failed");
 		return false;
 	}

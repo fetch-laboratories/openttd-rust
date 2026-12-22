@@ -32,10 +32,6 @@ thread_local! {
 extern "C" fn local_company() -> u8 {
     LOCAL.get().base()
 }
-/// A renewal's shell is its owner.
-extern "C" fn renew_state(shell: *mut OpenTTDEngineRenew) -> *mut Renew {
-    shell.cast()
-}
 extern "C" fn renew_delete(_: *mut OpenTTDEngineRenew) {
     call("renew_delete");
 }
@@ -44,7 +40,6 @@ fn groups() -> &'static GroupServices {
     thread_local! {
         static TABLE: &'static GroupServices = Box::leak(Box::new(GroupServices {
             renew_delete,
-            renew_state,
             ..*table()
         }));
     }
@@ -55,11 +50,10 @@ fn seed_rule() {
     let rule = Box::leak(Box::new(Renew {
         from: 1,
         to: 2,
-        next: ptr::null_mut(),
         group_id: GroupID::ALL_GROUP.base(),
-        replace_when_old: false,
+        ..Renew::default()
     }));
-    set_renewals(ptr::from_mut(rule).cast());
+    set_renewals(rule);
 }
 
 fn engine_shared() -> &'static crate::services::Services {
@@ -114,39 +108,30 @@ extern "C" fn company_table() -> *const crate::company::Services {
 }
 
 // The engine pool.
-fn engine_record(id: EngineID) -> *const crate::engine::Lifecycle {
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        static ENGINES: [&'static crate::engine::Lifecycle; 3] = [1, 2, 3].map(|id| {
-            let e = Box::leak(Box::new(crate::engine::Lifecycle::default()));
-            if id == 3 {
-                e.r#type = VehicleType::VEH_TRAIN;
-                e.vehicle_info_type = VehicleType::VEH_TRAIN;
+fn engine_records() -> crate::test_kit::TestEngines {
+    let mut engines = crate::test_kit::TestEngines::new();
+    for id in 1..=3 {
+        let mut e = crate::engine::Lifecycle::default();
+        if id == 3 {
+            e.r#type = VehicleType::VEH_TRAIN;
+            e.vehicle_info_type = VehicleType::VEH_TRAIN;
+        } else {
+            e.r#type = VehicleType::VEH_AIRCRAFT;
+            e.vehicle_info_type = VehicleType::VEH_AIRCRAFT;
+            // The aircraft member of the fresh record's union.
+            e.vehicle_info.aircraft.subtype = if id == 1 {
+                AircraftSubTypeBits::AIR_CTOL.to_underlying()
             } else {
-                e.r#type = VehicleType::VEH_AIRCRAFT;
-                e.vehicle_info_type = VehicleType::VEH_AIRCRAFT;
-                // The aircraft member of the fresh record's union.
-                e.vehicle_info.aircraft.subtype = if id == 1 { AircraftSubTypeBits::AIR_CTOL.to_underlying() } else { AircraftSubTypeBits::AIR_HELI.to_underlying() };
-                // Available to company 0 and introduced in the fixture's climate.
-                e.company_avail = CompanyMask::default().set(CompanyID::from_base(0)).base();
-                e.info.climates = LandscapeTypes::from_element(LandscapeType::Temperate).base();
-                e.info.string_id = 0;
-            }
-            &*e
-        });
+                AircraftSubTypeBits::AIR_HELI.to_underlying()
+            };
+            // Available to company 0 and introduced in the fixture's climate.
+            e.company_avail = CompanyMask::default().set(CompanyID::from_base(0)).base();
+            e.info.climates = LandscapeTypes::from_element(LandscapeType::Temperate).base();
+            e.info.string_id = 0;
+        }
+        engines.add(EngineID::from_base(id), e);
     }
-    match id.base() {
-        1..=3 => ENGINES.with(|e| ptr::from_ref(e[usize::from(id.base() - 1)])),
-        _ => ptr::null(),
-    }
-}
-extern "C" fn engine_if_valid(id: u16) -> *const crate::engine::Lifecycle {
-    call(format!("engine_if_valid {id}"));
-    engine_record(EngineID::from_base(id))
-}
-extern "C" fn engine(id: u16) -> *const crate::engine::Lifecycle {
-    call(format!("engine {id}"));
-    engine_record(EngineID::from_base(id))
+    engines
 }
 extern "C" fn invalidate_autoreplace_window(e: u16, id_g: u16) {
     call(format!("invalidate_autoreplace_window {e} {id_g}"));
@@ -158,8 +143,7 @@ fn capabilities_table() -> &'static crate::engine_capabilities::Services {
     thread_local! {
         static TABLE: &'static crate::engine_capabilities::Services = {
             let mut capabilities = crate::engine_capabilities::TEST_TABLE;
-            capabilities.engine = engine;
-            capabilities.engine_if_valid = engine_if_valid;
+            capabilities.pool = Box::leak(Box::new(engine_records())).slot();
             capabilities.shared = engine_shared();
             Box::leak(Box::new(capabilities))
         };
@@ -277,7 +261,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(calls(), [all.as_str(), "engine_if_valid 7"]);
+    assert_eq!(calls(), [all.as_str()]);
 
     // A train group for an aircraft engine.
     assert_eq!(
@@ -290,7 +274,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(calls(), ["get_if_valid 3", "engine_if_valid 1", "engine 1"]);
+    assert_eq!(calls(), ["get_if_valid 3"]);
 
     // A new engine that names no engine: no validity check.
     assert_eq!(
@@ -303,15 +287,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(
-        calls(),
-        [
-            all.as_str(),
-            "engine_if_valid 1",
-            "engine 1",
-            "engine_if_valid 50"
-        ]
-    );
+    assert_eq!(calls(), [all.as_str()]);
 
     // A buildable new engine that `CheckAutoreplaceValidity` rejects: a helicopter for a
     // plane. The buildability read precedes the rejection, and the renewal list is not
@@ -326,20 +302,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(
-        calls(),
-        [
-            all.as_str(),
-            "engine_if_valid 1",
-            "engine 1",
-            "engine_if_valid 2",
-            "engine_if_valid 1",
-            "engine_if_valid 2",
-            "engine 1",
-            "engine 2",
-            "engine_if_valid 2"
-        ]
-    );
+    assert_eq!(calls(), [all.as_str()]);
     assert!(renewals().is_null());
     assert_eq!(take(), []);
     // The rejection is the plane and helicopter's, not the buildability's.
@@ -349,7 +312,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         VehicleType::VEH_AIRCRAFT,
         CompanyID::from_base(0)
     ));
-    assert_eq!(calls(), ["engine_if_valid 2"]);
+    assert_eq!(calls(), Vec::<String>::new());
 
     // `EngineID::Invalid` removes the rule through the company's renewal list.
     let aircraft = WindowNumber::from_base(i32::from(VehicleType::VEH_AIRCRAFT.to_underlying()));

@@ -364,7 +364,7 @@ impl Refresher {
         let mut any_refit = false;
         let mut part = Some(self.vehicle);
         while let Some(v) = part {
-            let e = (vs.engine)(v);
+            let e = v.get_engine(vs);
             if !crate::bitmath_func::has_bit64(e.info().refit_mask().base(), self.cargo.base()) {
                 refit_it += 1;
                 part = v.next();

@@ -1031,7 +1031,7 @@ impl<'a> Game<'a> {
     /// Get length of a road vehicle.
     #[inline]
     fn get_road_veh_length(&self, v: VehicleRef) -> u32 {
-        let e = service!(self.vs.engine)(v);
+        let e = v.get_engine(self.vs);
         let mut length = VEHICLE_LENGTH;
 
         let mut veh_len;
@@ -1117,7 +1117,7 @@ impl<'a> Game<'a> {
             crate::vehicle_effect::update_visual_effect(self.vs, self.ss, u, true);
 
             /* Update cargo aging period. */
-            let cargo_age_period = service!(self.vs.engine)(u).info().cargo_age_period();
+            let cargo_age_period = u.get_engine(self.vs).info().cargo_age_period();
             let period = crate::newgrf_vehicle::get_vehicle_property(
                 self.vs.newgrf(),
                 u,
@@ -1139,7 +1139,7 @@ impl<'a> Game<'a> {
         v.v.set_cached_max_speed(if max_speed != 0 {
             max_speed.wrapping_mul(4) as u16
         } else {
-            service!(self.vs.engine)(v.v).road_veh_info().max_speed()
+            v.v.get_engine(self.vs).road_veh_info().max_speed()
         });
     }
 
@@ -1392,7 +1392,7 @@ impl<'a> Game<'a> {
     #[inline]
     fn start_road_veh_sound(&self, v: VehicleRef) {
         if !service!(self.vs.play_vehicle_sound)(v, VehicleSoundEvent::VSE_START) {
-            let mut s = service!(self.vs.engine)(v).road_veh_info().sfx();
+            let mut s = v.get_engine(self.vs).road_veh_info().sfx();
             if s == SoundID::from(SoundFx::SND_19_DEPARTURE_OLD_RV_1) && (v.tick_counter() & 3) == 0
             {
                 s = SoundID::from(SoundFx::SND_1A_DEPARTURE_OLD_RV_2);
@@ -2986,7 +2986,7 @@ impl<'a> Game<'a> {
     /// `RoadVehicle::GetRunningCost`.
     #[inline]
     fn get_running_cost(&self, v: Part) -> i64 {
-        let e = service!(self.vs.engine)(v.v);
+        let e = v.v.get_engine(self.vs);
         if e.road_veh_info().running_cost_class() == crate::economy_type::Price::INVALID_PRICE {
             return 0;
         }

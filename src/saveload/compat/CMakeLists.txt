@@ -1,10 +1,8 @@
 add_files(
-    autoreplace_sl_compat.h
     cargopacket_sl_compat.h
     company_sl_compat.h
     depot_sl_compat.h
     economy_sl_compat.h
-    engine_sl_compat.h
     game_sl_compat.h
     goal_sl_compat.h
     group_sl_compat.h

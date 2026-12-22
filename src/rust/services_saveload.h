@@ -4,7 +4,6 @@
 #define RUST_SERVICES_SAVELOAD_H
 
 #include "environment_services.h"
-#include "services_autoreplace.h"
 #include "services_station.h"
 #include "vehicle_services.h"
 
@@ -18,8 +17,6 @@ inline uint32_t RustSaveReferenceIndex(const void *obj) noexcept
 		return RustBaseStationID(static_cast<const Station *>(obj));
 	} else if constexpr (std::is_same_v<T, Town>) {
 		return RustTownAuthorityIndex(static_cast<const OpenTTDTownHandle *>(obj));
-	} else if constexpr (std::is_same_v<T, EngineRenew>) {
-		return RustEngineRenewIndex(obj);
 	} else {
 		return static_cast<const T *>(obj)->index.base();
 	}

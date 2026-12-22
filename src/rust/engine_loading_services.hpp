@@ -16,16 +16,14 @@ const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept
 		.resolver = &GetRustVehicleResolverServices(),
 		.shared = &GetRustSharedServices(),
 
+		.defaults = &_engine_defaults,
 		.engine_counts = _engine_counts,
 		.engine_offsets = _engine_offsets,
 
-		.can_allocate_item = []() noexcept { return Engine::CanAllocateItem(); },
 		.clean_pool = []() noexcept { _engine_pool.CleanPool(); },
 		.construct = [](VehicleType type, uint16_t internal_id) noexcept { return RustEngine(new Engine(type, internal_id)); },
 		.construct_at = [](VehicleType type, uint16_t internal_id, uint16_t index) noexcept { new (EngineID{index}) Engine(type, internal_id); },
 		.get_new_grf_sound_id = [](const GRFFile *file, SoundID sound_id) noexcept { return GetNewGRFSoundID(file, sound_id); },
-		.get_num_items = []() noexcept -> size_t { return Engine::GetNumItems(); },
-		.get_pool_size = []() noexcept -> size_t { return Engine::GetPoolSize(); },
 		.is_valid_image_index_aircraft = [](uint8_t image_index) noexcept { return IsValidImageIndex<VEH_AIRCRAFT>(image_index); },
 		.is_valid_image_index_road = [](uint8_t image_index) noexcept { return IsValidImageIndex<VEH_ROAD>(image_index); },
 		.is_valid_image_index_ship = [](uint8_t image_index) noexcept { return IsValidImageIndex<VEH_SHIP>(image_index); },

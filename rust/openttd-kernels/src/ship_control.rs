@@ -522,7 +522,7 @@ fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
     reason = "UpdateCache's uint raw_speed and the uint16_t cache members of GetVehicleProperty's int"
 )]
 pub(crate) fn update_cache(t: &Tables<'_>, v: Ship) {
-    let svi = (t.vs.engine)(v.v).ship_veh_info();
+    let svi = v.v.get_engine(t.vs).ship_veh_info();
 
     /* Get speed fraction for the current water type. Aqueducts are always canals. */
     let is_ocean = get_effective_water_class(t.world(), v.v.tile()) == WaterClass::Sea;
@@ -545,7 +545,7 @@ pub(crate) fn update_cache(t: &Tables<'_>, v: Ship) {
         t.vs.newgrf(),
         v.v,
         PropertyID::PROP_SHIP_CARGO_AGE_PERIOD,
-        i32::from((t.vs.engine)(v.v).info().cargo_age_period()),
+        i32::from(v.v.get_engine(t.vs).info().cargo_age_period()),
         false,
     ) as u16);
 
@@ -1422,10 +1422,7 @@ pub(crate) unsafe fn cmd_build_ship(
 
         v.v.set_last_station_visited(StationID::Invalid);
         v.v.set_last_loading_station(StationID::Invalid);
-        v.v.set_engine_type(crate::engine_capabilities::index(
-            refit.capabilities,
-            engine,
-        ));
+        v.v.set_engine_type(engine.index());
 
         v.v.set_reliability(engine.reliability());
         v.v.set_reliability_spd_dec(engine.reliability_spd_dec());
@@ -1518,7 +1515,7 @@ pub unsafe extern "C" fn openttd_rust_ship_tick_abi(
 )]
 pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
     let r = vs.newgrf();
-    let e = (vs.engine)(v);
+    let e = v.get_engine(vs);
     let cost_factor = get_vehicle_property(
         r,
         v,

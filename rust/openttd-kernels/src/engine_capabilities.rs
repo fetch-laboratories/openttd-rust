@@ -2,9 +2,9 @@
 //! `Engine`'s cargo, capacity, cost and range queries from `engine.cpp`, `IsEngineRefittable`,
 //! and the articulated vehicle queries of `articulated_vehicles.cpp`.
 //!
-//! The engine pool stays in C++: the table's `engine`, `engine_if_valid` and `id` are its
-//! `Engine::Get`, `Engine::GetIfValid` and `PoolItem::index`, and the records they return are
-//! live under [`EngineRef`]'s contract. No body keeps a reference into an engine or vehicle
+//! The engine pool is a [`TypedPool`] over the native pool's descriptor, which the tables that
+//! implement [`EnginePoolSource`] name; its shells, their allocation and their deletion stay
+//! native. A record a lookup returns is live under [`EngineRef`]'s contract. No body keeps a reference into an engine or vehicle
 //! record across a `NewGRF` callback or across the temporary vehicle's allocation and
 //! destruction.
 use crate::bitmath_func::{gb, has_bit};
@@ -14,10 +14,11 @@ use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get, is_cargo_in_cla
 use crate::economy_func::get_price;
 use crate::economy_type::Price;
 use crate::engine::Lifecycle;
-use crate::engine_type::{EngineID, EngineMiscFlag, RailVehicleTypes};
+use crate::engine_type::{EngineID, EngineMiscFlag, NativeEngine, RailVehicleTypes};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_properties::PropertyID;
 use crate::newgrf_vehicle::{get_engine_property, get_vehicle_callback};
+use crate::pool::{PoolDescriptor, PoolId, TypedPool};
 use crate::services_assert::{native_assert, not_reached};
 use crate::timer_game_calendar::CalendarDate;
 use crate::vehicle::{EngineRef, VehicleRef};
@@ -35,60 +36,120 @@ pub struct Services {
     /// The vehicle owner's table: its `NewGRF` resolver, `CanAllocateItem`, the vehicle's
     /// engine and the temporary vehicle's destruction.
     pub(crate) vehicles: &'static crate::vehicle::VehicleServices,
-    /// `Engine::Get`.
-    pub(crate) engine: extern "C" fn(u16) -> *const Lifecycle,
-    /// `Engine::GetIfValid`.
-    pub(crate) engine_if_valid: extern "C" fn(u16) -> *const Lifecycle,
-    /// `PoolItem::index` of an engine.
-    pub(crate) id: extern "C" fn(*const Lifecycle) -> u16,
     /// The engine loading table, for `GetNewEngineID` and `ErrorUnknownCallbackResult`.
     pub(crate) loading: extern "C" fn() -> *const crate::engine_loading::Services,
     /// `std::make_unique<Vehicle>()` of `CountArticulatedParts`, which the vehicle pool
     /// allocates in C++.
     new_temporary: extern "C" fn() -> *mut VehicleRecord,
-    /// The first engine at or after an index, as `Engine::Iterate` advances; null past the
-    /// end.
-    pub(crate) next: extern "C" fn(u32) -> *const Lifecycle,
+    /// `&_engine_pool.descriptor`: the engine pool's descriptor, Rust's own record.
+    pub(crate) pool: *const *const PoolDescriptor,
     /// The shared table.
     pub(crate) shared: &'static crate::services::Services,
 }
 
-/// `Engine::Get(index)`.
-pub(crate) fn get(s: &Services, index: EngineID) -> EngineRef {
-    EngineRef::of((s.engine)(index.base()))
+impl PoolId for EngineID {
+    fn index(self) -> usize {
+        usize::from(self.base())
+    }
+}
+
+/// Typed view of the engine pool: its slots hold each engine's shell and record.
+pub(crate) type Pool = TypedPool<EngineID, Lifecycle, NativeEngine>;
+
+/// A table that reaches the engine pool's descriptor.
+pub(crate) trait EnginePoolSource {
+    /// `_engine_pool`, read in place.
+    fn engine_pool(&self) -> Pool;
+}
+
+impl EnginePoolSource for Services {
+    #[expect(unsafe_code, reason = "the table's stable native descriptor member")]
+    fn engine_pool(&self) -> Pool {
+        // SAFETY: The table binds the address of the pool's process-lifetime descriptor.
+        unsafe { Pool::from_descriptor(*self.pool) }
+    }
+}
+
+impl EnginePoolSource for crate::vehicle::VehicleServices {
+    #[expect(unsafe_code, reason = "the table's stable native descriptor member")]
+    fn engine_pool(&self) -> Pool {
+        // SAFETY: As the capabilities table's.
+        unsafe { Pool::from_descriptor(*self.engine_pool) }
+    }
+}
+
+#[cfg(test)]
+impl EnginePoolSource for crate::test_kit::TestEngines {
+    #[expect(unsafe_code, reason = "the fixture's stable descriptor slot")]
+    fn engine_pool(&self) -> Pool {
+        // SAFETY: The fixture outlives the lookup.
+        unsafe { Pool::from_descriptor(*self.slot()) }
+    }
+}
+
+/// `Engine::Get(index)`, whose index the pool asserts is below its extent.
+#[expect(unsafe_code, reason = "reads the live pool descriptor")]
+pub(crate) fn get(s: &(impl EnginePoolSource + ?Sized), index: EngineID) -> EngineRef {
+    // SAFETY: The process-lifetime descriptor, under the module's contract.
+    EngineRef::of(unsafe { s.engine_pool().get(index) })
 }
 
 /// `Engine::Get(index)` where the original tests its result: the engine, or `None` for a free
-/// slot. The binding keeps `Engine::Get`'s index assertion.
-pub(crate) fn get_or_null(s: &Services, index: EngineID) -> Option<EngineRef> {
-    EngineRef::new((s.engine)(index.base()))
+/// slot. The lookup keeps `Engine::Get`'s index assertion.
+#[expect(unsafe_code, reason = "reads the live pool descriptor")]
+pub(crate) fn get_or_null(
+    s: &(impl EnginePoolSource + ?Sized),
+    index: EngineID,
+) -> Option<EngineRef> {
+    // SAFETY: The process-lifetime descriptor, under the module's contract.
+    EngineRef::new(unsafe { s.engine_pool().get(index) })
 }
 
 /// `Engine::GetIfValid(index)`: the engine, or `None` for an index with no engine.
-pub(crate) fn get_if_valid(s: &Services, index: EngineID) -> Option<EngineRef> {
-    EngineRef::new((s.engine_if_valid)(index.base()))
+#[expect(unsafe_code, reason = "reads the live pool descriptor slot")]
+pub(crate) fn get_if_valid(
+    s: &(impl EnginePoolSource + ?Sized),
+    index: EngineID,
+) -> Option<EngineRef> {
+    // SAFETY: The process-lifetime descriptor, under the module's contract.
+    EngineRef::new(unsafe { s.engine_pool().record(index) })
 }
 
 /// `Engine::IsValidID(index)`.
-pub(crate) fn is_valid_id(s: &Services, index: EngineID) -> bool {
-    get_if_valid(s, index).is_some()
+#[expect(unsafe_code, reason = "reads the live pool descriptor")]
+pub(crate) fn is_valid_id(s: &(impl EnginePoolSource + ?Sized), index: EngineID) -> bool {
+    // SAFETY: The process-lifetime descriptor, under the module's contract.
+    unsafe { s.engine_pool().is_valid_id(index) }
 }
 
-/// `e->index`.
-pub(crate) fn index(s: &Services, e: EngineRef) -> EngineID {
-    EngineID::from_base((s.id)(e.as_ptr()))
+/// `Engine::CanAllocateItem()`: whether one more engine fits, recording the assertion credit
+/// in the descriptor as `RustPool::CanAllocate` does.
+#[expect(unsafe_code, reason = "updates the live pool descriptor's credit")]
+pub(crate) fn can_allocate_item(s: &(impl EnginePoolSource + ?Sized)) -> bool {
+    // SAFETY: The process-lifetime descriptor, mutated only under the game-state mutex.
+    unsafe { s.engine_pool().can_allocate(1) }
 }
 
-/// `Engine::Iterate()`: each engine in ascending ID order. The next engine is looked up when
-/// the caller asks for it, after its body has run, from the index after the visited one, as
-/// the pool's iterator steps.
-pub(crate) fn iterate(s: &Services) -> impl Iterator<Item = EngineRef> + '_ {
-    let mut from = 0_u32;
-    std::iter::from_fn(move || {
-        let e = EngineRef::new((s.next)(from))?;
-        from = u32::from(index(s, e).base()) + 1;
-        Some(e)
-    })
+/// `Engine::GetNumItems()`.
+#[expect(unsafe_code, reason = "reads the live pool descriptor")]
+pub(crate) fn get_num_items(s: &(impl EnginePoolSource + ?Sized)) -> usize {
+    // SAFETY: The process-lifetime descriptor, under the module's contract.
+    unsafe { s.engine_pool().num_items() }
+}
+
+/// `Engine::GetPoolSize()`.
+#[expect(unsafe_code, reason = "reads the live pool descriptor")]
+pub(crate) fn get_pool_size(s: &(impl EnginePoolSource + ?Sized)) -> usize {
+    // SAFETY: The process-lifetime descriptor, under the module's contract.
+    unsafe { s.engine_pool().pool_size() }
+}
+
+/// `Engine::Iterate()`: each engine in ascending ID order. Each step rereads the pool's
+/// extent and slots after the previous item's body has run, as the pool's iterator steps.
+#[expect(unsafe_code, reason = "iterates the live pool descriptor")]
+pub(crate) fn iterate(s: &(impl EnginePoolSource + ?Sized)) -> impl Iterator<Item = EngineRef> {
+    // SAFETY: The process-lifetime descriptor; each step's reads end before the body runs.
+    unsafe { s.engine_pool().iter() }.map(|(_, _, e)| EngineRef::of(e))
 }
 
 /// `Engine::IterateType(vt)`: each engine of vehicle type `vt`, as [`iterate`] visits them.
@@ -181,7 +242,7 @@ pub(crate) fn determine_capacity(
     v: Option<VehicleRef>,
     mail_capacity: Option<NonNull<u16>>,
 ) -> u32 {
-    native_assert!(v.is_none_or(|v| index(s, e) == v.engine_type()));
+    native_assert!(v.is_none_or(|v| e.index() == v.engine_type()));
     if let Some(mail_capacity) = mail_capacity {
         // SAFETY: The caller's writable output place.
         unsafe { mail_capacity.write(0) };
@@ -209,7 +270,7 @@ pub(crate) fn determine_capacity(
     {
         let value = engine_property(
             s,
-            index(s, e),
+            e.index(),
             PropertyID::PROP_AIRCRAFT_MAIL_CAPACITY,
             u32::from(e.aircraft_veh_info().mail_capacity()),
             v,
@@ -231,7 +292,7 @@ pub(crate) fn determine_capacity(
             CallbackID::CBID_VEHICLE_REFIT_CAPACITY,
             0,
             0,
-            index(s, e),
+            e.index(),
             v,
             crate::newgrf_spritegroup::RegisterSpan::EMPTY,
         );
@@ -247,7 +308,7 @@ pub(crate) fn determine_capacity(
         VehicleType::VEH_TRAIN => {
             capacity = engine_property(
                 s,
-                index(s, e),
+                e.index(),
                 PropertyID::PROP_TRAIN_CARGO_CAPACITY,
                 u32::from(e.rail_veh_info().capacity()),
                 v,
@@ -264,7 +325,7 @@ pub(crate) fn determine_capacity(
         VehicleType::VEH_ROAD => {
             capacity = engine_property(
                 s,
-                index(s, e),
+                e.index(),
                 PropertyID::PROP_ROADVEH_CARGO_CAPACITY,
                 u32::from(e.road_veh_info().capacity()),
                 v,
@@ -274,7 +335,7 @@ pub(crate) fn determine_capacity(
         VehicleType::VEH_SHIP => {
             capacity = engine_property(
                 s,
-                index(s, e),
+                e.index(),
                 PropertyID::PROP_SHIP_CARGO_CAPACITY,
                 u32::from(e.ship_veh_info().capacity()),
                 v,
@@ -284,7 +345,7 @@ pub(crate) fn determine_capacity(
         VehicleType::VEH_AIRCRAFT => {
             capacity = engine_property(
                 s,
-                index(s, e),
+                e.index(),
                 PropertyID::PROP_AIRCRAFT_PASSENGER_CAPACITY,
                 u32::from(e.aircraft_veh_info().passenger_capacity()),
                 v,
@@ -292,7 +353,7 @@ pub(crate) fn determine_capacity(
             if !is_cargo_in_class(cargo_type, passengers) {
                 extra_mail_cap = engine_property(
                     s,
-                    index(s, e),
+                    e.index(),
                     PropertyID::PROP_AIRCRAFT_MAIL_CAPACITY,
                     u32::from(e.aircraft_veh_info().mail_capacity()),
                     v,
@@ -376,7 +437,7 @@ pub(crate) fn get_running_cost(s: &Services, e: EngineRef) -> i64 {
             }
             cost_factor = engine_property(
                 s,
-                index(s, e),
+                e.index(),
                 PropertyID::PROP_ROADVEH_RUNNING_COST_FACTOR,
                 u32::from(e.road_veh_info().running_cost()),
                 None,
@@ -390,7 +451,7 @@ pub(crate) fn get_running_cost(s: &Services, e: EngineRef) -> i64 {
             }
             cost_factor = engine_property(
                 s,
-                index(s, e),
+                e.index(),
                 PropertyID::PROP_TRAIN_RUNNING_COST_FACTOR,
                 u32::from(e.rail_veh_info().running_cost()),
                 None,
@@ -401,7 +462,7 @@ pub(crate) fn get_running_cost(s: &Services, e: EngineRef) -> i64 {
             base_price = Price::PR_RUNNING_SHIP;
             cost_factor = engine_property(
                 s,
-                index(s, e),
+                e.index(),
                 PropertyID::PROP_SHIP_RUNNING_COST_FACTOR,
                 u32::from(e.ship_veh_info().running_cost()),
                 None,
@@ -412,7 +473,7 @@ pub(crate) fn get_running_cost(s: &Services, e: EngineRef) -> i64 {
             base_price = Price::PR_RUNNING_AIRCRAFT;
             cost_factor = engine_property(
                 s,
-                index(s, e),
+                e.index(),
                 PropertyID::PROP_AIRCRAFT_RUNNING_COST_FACTOR,
                 u32::from(e.aircraft_veh_info().running_cost()),
                 None,
@@ -434,7 +495,7 @@ pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
             base_price = Price::PR_BUILD_VEHICLE_ROAD;
             cost_factor = engine_property(
                 s,
-                index(s, e),
+                e.index(),
                 PropertyID::PROP_ROADVEH_COST_FACTOR,
                 u32::from(e.road_veh_info().cost_factor()),
                 None,
@@ -446,7 +507,7 @@ pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
                 base_price = Price::PR_BUILD_VEHICLE_WAGON;
                 cost_factor = engine_property(
                     s,
-                    index(s, e),
+                    e.index(),
                     PropertyID::PROP_TRAIN_COST_FACTOR,
                     u32::from(e.rail_veh_info().cost_factor()),
                     None,
@@ -455,7 +516,7 @@ pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
                 base_price = Price::PR_BUILD_VEHICLE_TRAIN;
                 cost_factor = engine_property(
                     s,
-                    index(s, e),
+                    e.index(),
                     PropertyID::PROP_TRAIN_COST_FACTOR,
                     u32::from(e.rail_veh_info().cost_factor()),
                     None,
@@ -467,7 +528,7 @@ pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
             base_price = Price::PR_BUILD_VEHICLE_SHIP;
             cost_factor = engine_property(
                 s,
-                index(s, e),
+                e.index(),
                 PropertyID::PROP_SHIP_COST_FACTOR,
                 u32::from(e.ship_veh_info().cost_factor()),
                 None,
@@ -478,7 +539,7 @@ pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
             base_price = Price::PR_BUILD_VEHICLE_AIRCRAFT;
             cost_factor = engine_property(
                 s,
-                index(s, e),
+                e.index(),
                 PropertyID::PROP_AIRCRAFT_COST_FACTOR,
                 u32::from(e.aircraft_veh_info().cost_factor()),
                 None,
@@ -518,7 +579,7 @@ pub(crate) fn get_range(s: &Services, e: EngineRef) -> u16 {
     match e.r#type() {
         VehicleType::VEH_AIRCRAFT => engine_property(
             s,
-            index(s, e),
+            e.index(),
             PropertyID::PROP_AIRCRAFT_RANGE,
             u32::from(e.aircraft_veh_info().max_range()),
             None,
@@ -926,7 +987,7 @@ pub(crate) fn get_cargo_types_of_articulated_vehicle(
     let mut part = Some(v);
     while let Some(v) = part {
         let cargo = v.cargo_type();
-        if is_valid_cargo_type(cargo) && can_carry_cargo((s.vehicles.engine)(v)) {
+        if is_valid_cargo_type(cargo) && can_carry_cargo(v.get_engine(s.vehicles)) {
             cargoes.set_bit(cargo);
             if !is_valid_cargo_type(first_cargo) {
                 first_cargo = cargo;
@@ -1133,7 +1194,7 @@ pub unsafe extern "C" fn openttd_rust_articulated_live_cargoes(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDEngineCapabilitiesServices" ["probe"] => Services {
-        vehicles, engine, engine_if_valid, id, loading, new_temporary, next, shared,
+        vehicles, loading, new_temporary, pool, shared,
     };
 }
 
@@ -1142,12 +1203,9 @@ crate::abi::layouts! {
 pub(crate) const TEST_TABLE: crate::engine_capabilities::Services =
     crate::engine_capabilities::Services {
         vehicles: &crate::test_tables::VEHICLE,
-        engine: crate::test_tables::unreachable1,
-        engine_if_valid: crate::test_tables::unreachable1,
-        id: crate::test_tables::unreachable1,
         loading: crate::test_tables::unreachable0,
         new_temporary: crate::test_tables::unreachable0,
-        next: crate::test_tables::unreachable1,
+        pool: std::ptr::null(),
         shared: &crate::test_tables::SHARED,
     };
 /// `TEST_TABLE` over another engine loading table and another shared table, for tests outside
@@ -1165,12 +1223,10 @@ pub(crate) const fn test_table_with_loading_and_shared(
 }
 #[cfg(test)]
 impl crate::engine_capabilities::Services {
-    /// This table with `Engine::Get`'s slot `engine`, for tests outside this module.
-    pub(crate) const fn with_engine(
-        self,
-        engine: extern "C" fn(u16) -> *const crate::engine::Lifecycle,
-    ) -> Self {
-        Self { engine, ..self }
+    /// This table over the engine pool whose descriptor slot is `pool`, for tests outside
+    /// this module.
+    pub(crate) const fn with_pool(self, pool: *const *const PoolDescriptor) -> Self {
+        Self { pool, ..self }
     }
 }
 /// `TEST_TABLE` over another shared table, for tests outside this module.
@@ -1185,52 +1241,4 @@ pub(crate) const fn test_table_with_shared(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::engine::records::{
-        AircraftVehicleInfo, RailVehicleInfo, RoadVehicleInfo, ShipVehicleInfo, VehicleInfo,
-    };
-    /// Carry the original native capability fixture's observations across reader retirement.
-    /// Decision results were observed from unchanged `Engine::CanCarryCargo` at
-    /// 14ec60f248547d4d062a1160f0fc26d742319888 for these exact six inputs, and
-    /// `GetDefaultCargoType` returns the stored cargo for each.
-    #[test]
-    fn can_carry_cargo_preserves_type_and_zero_capacity_gates() {
-        for (kind, capacity, cargo, carries) in [
-            (VehicleType::VEH_TRAIN, 0, 0, false),
-            (VehicleType::VEH_TRAIN, 255, 0, true),
-            (VehicleType::VEH_ROAD, 0, 0, false),
-            (VehicleType::VEH_ROAD, 255, 255, false),
-            (VehicleType::VEH_SHIP, 0, 0, true),
-            (VehicleType::VEH_AIRCRAFT, 0, 255, false),
-        ] {
-            let mut record = Lifecycle::default();
-            record.r#type = kind;
-            record.vehicle_info_type = kind;
-            record.vehicle_info = match kind {
-                VehicleType::VEH_TRAIN => VehicleInfo {
-                    rail: RailVehicleInfo {
-                        capacity,
-                        ..RailVehicleInfo::default()
-                    },
-                },
-                VehicleType::VEH_ROAD => VehicleInfo {
-                    road: RoadVehicleInfo {
-                        capacity,
-                        ..RoadVehicleInfo::default()
-                    },
-                },
-                VehicleType::VEH_SHIP => VehicleInfo {
-                    ship: ShipVehicleInfo::default(),
-                },
-                _ => VehicleInfo {
-                    aircraft: AircraftVehicleInfo::default(),
-                },
-            };
-            record.info.cargo_type = cargo;
-            let engine = EngineRef::of(&raw const record);
-            assert_eq!(can_carry_cargo(engine), carries);
-            assert_eq!(engine.get_default_cargo_type(), CargoType::from_base(cargo));
-        }
-    }
-}
+mod tests;

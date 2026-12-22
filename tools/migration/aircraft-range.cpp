@@ -179,11 +179,13 @@ static OpenTTDAircraftLeaves RangeLeaves()
 			record->info.cargo_age_period = 0;
 			return record;
 		}(), openttd_rust_engine_destroy};
-	vehicle.engine = [](OpenTTDVehicle *) noexcept -> const OpenTTDEngine * { return engine.get(); };
+	static FixtureEnginePool engines;
+	engines.Put(0, engine.get());
+	vehicle.engine_pool = &engines.address;
 	/* GetVehicleProperty runs the production resolver over the engine's native group; the speed
 	 * (0x0C) and cargo age (0x1C) callbacks fail, so both properties take their fallback,
 	 * which is 0 here. */
-	capabilities.engine = [](uint16_t) noexcept -> const OpenTTDEngine * { return engine.get(); };
+	capabilities.pool = &engines.address;
 	FixtureVehicleCallbacks<[](const SpriteGroup *, OpenTTDResolverObject *ro) noexcept {
 		if (ro->callback != CBID_VEHICLE_MODIFY_PROPERTY || (ro->callback_param1 != 0x0C && ro->callback_param1 != 0x1C)) std::abort();
 		return FixtureCallbackResult(CALLBACK_FAILED);

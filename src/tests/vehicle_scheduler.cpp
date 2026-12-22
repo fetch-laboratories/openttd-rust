@@ -18,7 +18,7 @@
 #include "../rust/vehicle_maintenance_ffi.h"
 #include "../newgrf_sound.h"
 #include "abi_layout.hpp"
-#include "../rust/fleet_ffi.h"
+#include "../rust/fleet_table.h"
 #include "../../tools/simulation/session-fixture.hpp"
 #include "../rust/company_adapter.h"
 #include "../rust/company_identity_ffi.h"

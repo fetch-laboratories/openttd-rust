@@ -10,11 +10,11 @@
 #ifndef AUTOREPLACE_TYPE_H
 #define AUTOREPLACE_TYPE_H
 
-struct EngineRenew;
+struct FleetRenewFields;
 
 /**
- * A list to group EngineRenew directives together (such as per-company).
+ * A list to group EngineRenew directives together (such as per-company): the first one's record.
  */
-typedef EngineRenew *EngineRenewList;
+typedef FleetRenewFields *EngineRenewList;
 
 #endif /* AUTOREPLACE_TYPE_H */

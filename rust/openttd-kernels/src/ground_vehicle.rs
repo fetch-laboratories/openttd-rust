@@ -307,17 +307,17 @@ impl Services {
     fn determine_capacity(&self, v: VehicleRef) -> u32 {
         crate::engine_capabilities::determine_capacity(
             self.capabilities,
-            (self.vehicle.engine)(v),
+            v.get_engine(self.vehicle),
             Some(v),
             None,
         )
     }
     /// `RailVehInfo(this->gcache.first_engine)` or `RoadVehInfo(...)`.
     fn first_engine(&self, o: Owner) -> crate::vehicle::EngineRef {
-        crate::vehicle::EngineRef::of((self.capabilities.engine)(read_field!(
-            o.state,
-            cache.first_engine
-        )))
+        crate::engine_capabilities::get(
+            self.capabilities,
+            EngineID::from_base(read_field!(o.state, cache.first_engine)),
+        )
     }
 }
 
@@ -380,7 +380,7 @@ impl GroundVehicleType for Train {
                 w.get_rail_type(v.tile()),
             )
         {
-            let engine = (s.vehicle.engine)(v);
+            let engine = v.get_engine(s.vehicle);
             let mut power = s.property(
                 v,
                 PropertyID::PROP_TRAIN_POWER,
@@ -427,7 +427,7 @@ impl GroundVehicleType for Train {
         let mut weight = (s.train_cargo_weight)(v.cargo_type().base(), s.stored_count(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
-            let engine = (s.vehicle.engine)(v);
+            let engine = v.get_engine(s.vehicle);
             weight = weight.wrapping_add(s.property(
                 v,
                 PropertyID::PROP_TRAIN_WEIGHT,
@@ -455,7 +455,7 @@ impl GroundVehicleType for Train {
             (s.train_cargo_weight)(v.cargo_type().base(), s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
-            let engine = (s.vehicle.engine)(v);
+            let engine = v.get_engine(s.vehicle);
             weight = weight.wrapping_add(s.property(
                 v,
                 PropertyID::PROP_TRAIN_WEIGHT,
@@ -478,7 +478,7 @@ impl GroundVehicleType for Train {
         reason = "GetTractiveEffort's uint8_t return of GetVehicleProperty"
     )]
     fn get_tractive_effort(s: &Services, v: VehicleRef) -> u8 {
-        let engine = (s.vehicle.engine)(v);
+        let engine = v.get_engine(s.vehicle);
         s.property(
             v,
             PropertyID::PROP_TRAIN_TRACTIVE_EFFORT,
@@ -488,7 +488,7 @@ impl GroundVehicleType for Train {
     /// Gets the air drag coefficient of this vehicle.
     #[inline]
     fn get_air_drag(s: &Services, v: VehicleRef) -> u8 {
-        (s.vehicle.engine)(v).rail_veh_info().air_drag()
+        v.get_engine(s.vehicle).rail_veh_info().air_drag()
     }
     /// Gets the area used for calculating air drag, in m^2.
     #[inline]
@@ -590,7 +590,7 @@ impl GroundVehicleType for RoadVehicle {
     fn get_power(s: &Services, _: &World<'_>, v: VehicleRef, _: Owner) -> u16 {
         /* Power is not added for articulated parts */
         if !v.is_articulated_part() {
-            let engine = (s.vehicle.engine)(v);
+            let engine = v.get_engine(s.vehicle);
             /* Road vehicle power is in units of 10 HP. */
             return s
                 .property(
@@ -624,7 +624,7 @@ impl GroundVehicleType for RoadVehicle {
         let mut weight = (s.cargo_weight)(v.cargo_type().base(), s.stored_count(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
-            let engine = (s.vehicle.engine)(v);
+            let engine = v.get_engine(s.vehicle);
             /* Road vehicle weight is in units of 1/4 t. */
             weight = weight.wrapping_add(
                 (s.property(
@@ -648,7 +648,7 @@ impl GroundVehicleType for RoadVehicle {
         let mut weight = (s.cargo_weight)(v.cargo_type().base(), s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
-            let engine = (s.vehicle.engine)(v);
+            let engine = v.get_engine(s.vehicle);
             /* Road vehicle weight is in units of 1/4 t. */
             weight = weight.wrapping_add(
                 (s.property(
@@ -668,7 +668,7 @@ impl GroundVehicleType for RoadVehicle {
         reason = "GetTractiveEffort's uint8_t return of GetVehicleProperty"
     )]
     fn get_tractive_effort(s: &Services, v: VehicleRef) -> u8 {
-        let engine = (s.vehicle.engine)(v);
+        let engine = v.get_engine(s.vehicle);
         /* The tractive effort coefficient is in units of 1/256.  */
         s.property(
             v,
@@ -679,7 +679,7 @@ impl GroundVehicleType for RoadVehicle {
     /// Gets the air drag coefficient of this vehicle.
     #[inline]
     fn get_air_drag(s: &Services, v: VehicleRef) -> u8 {
-        (s.vehicle.engine)(v).road_veh_info().air_drag()
+        v.get_engine(s.vehicle).road_veh_info().air_drag()
     }
     /// Gets the area used for calculating air drag, in m^2.
     #[inline]

@@ -3602,7 +3602,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
                     if !crate::vehicle_func::can_vehicle_use_station(v, st, airports) {
                         message = STR_NEWS_VEHICLE_HAS_INVALID_ENTRY;
                     } else if v.r#type() == VehicleType::VEH_AIRCRAFT
-                        && ((s.base.engine)(v).aircraft_veh_info().subtype()
+                        && (v.get_engine(s.base).aircraft_veh_info().subtype()
                             & crate::engine_type::AircraftSubTypeBits::AIR_FAST.to_underlying())
                             != 0
                         && airports
@@ -3830,7 +3830,7 @@ pub(crate) fn process_conditional_order(
         ),
         OrderConditionVariable::MaxReliability => order_condition_compare(
             occ,
-            crate::math::to_percent16(u32::from((s.base.engine)(v).reliability())).cast_signed(),
+            crate::math::to_percent16(u32::from(v.get_engine(s.base).reliability())).cast_signed(),
             value,
         ),
         OrderConditionVariable::MaxSpeed => {

@@ -146,11 +146,14 @@ extern "C" fn group_statistics_get(
         .with_borrow(|s| s[offset + usize::from(r#type.to_underlying())])
         .cast()
 }
-extern "C" fn next_renew(_: u32) -> RenewRecord {
-    RenewRecord {
-        shell: ptr::null_mut(),
-        index: 0,
-    }
+/// The descriptor slot of an empty renewal pool.
+fn no_renewals() -> *const *const crate::pool::PoolDescriptor {
+    crate::test_kit::leak(crate::test_kit::TestPool::<
+        EngineRenewID,
+        Renew,
+        OpenTTDEngineRenew,
+    >::new(usize::from(EngineRenewID::End.base())))
+    .descriptor_slot()
 }
 
 // The company tables.
@@ -167,18 +170,18 @@ fn company() -> crate::company::CompanyRef {
     unsafe_code,
     reason = "one pointer-sized load of the company's live record"
 )]
-pub(super) fn renewals() -> *mut () {
+pub(super) fn renewals() -> EngineRenewList {
     // SAFETY: Company 0's leaked record.
-    unsafe { company().renewal_head().read() }.cast()
+    unsafe { company().renewal_head().read() }
 }
 /// Set the company's renewal list head.
 #[expect(
     unsafe_code,
     reason = "one pointer-sized store into the company's live record"
 )]
-pub(super) fn set_renewals(head: *mut ()) {
+pub(super) fn set_renewals(head: EngineRenewList) {
     // SAFETY: Company 0's leaked record.
-    unsafe { company().renewal_head().write(head.cast()) };
+    unsafe { company().renewal_head().write(head) };
 }
 pub(super) extern "C" fn group_all(_: *mut OpenTTDCompany, r#type: VehicleType) -> *mut () {
     COMPANY_STATS.with_borrow(|s| s[usize::from(r#type.to_underlying())])
@@ -335,7 +338,7 @@ pub(super) fn table() -> &'static GroupServices {
         group_new,
         next_group,
         group_statistics_get,
-        next_renew,
+        renew_pool: no_renewals(),
         ..FLEET_GROUPS
     }))
 }

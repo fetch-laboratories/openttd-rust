@@ -11,10 +11,12 @@
 #define AUTOREPLACE_BASE_H
 
 #include "core/pool_type.hpp"
+#include "rust/pool.hpp"
 #include "autoreplace_type.h"
 #include "engine_type.h"
 #include "group_type.h"
 
+struct EngineRenew;
 using EngineRenewID = PoolID<uint16_t, struct EngineRenewIDTag, 64000, 0xFFFF>;
 
 /**
@@ -22,7 +24,7 @@ using EngineRenewID = PoolID<uint16_t, struct EngineRenewIDTag, 64000, 0xFFFF>;
  * placed here so the only exception to this rule, the saveload code, can use
  * it.
  */
-using EngineRenewPool = Pool<EngineRenew, EngineRenewID, 16>;
+using EngineRenewPool = RustPool<EngineRenew, EngineRenewID, 16>;
 extern EngineRenewPool _enginerenew_pool;
 
 /**
@@ -33,18 +35,12 @@ extern EngineRenewPool _enginerenew_pool;
 #include "rust/fleet_owner.hpp"
 #include "abi-record-fleet.h"
 struct EngineRenew : EngineRenewPool::PoolItem<&_enginerenew_pool> {
-	struct Owner {
-		FleetRenewFields *state = static_cast<FleetRenewFields *>(openttd_rust_fleet_renew_create());
-		Owner() = default;
-		Owner(const Owner &) = delete;
-		~Owner() { openttd_rust_fleet_renew_destroy(this->state); }
-	} state;
-	FleetRenewFields &Record() { return *this->state.state; }
-	const FleetRenewFields &Record() const { return *this->state.state; }
-	EngineRenew() {}
-	EngineRenew(EngineID from, EngineID to, GroupID group, bool when_old, EngineRenew *next) {
-		this->Record().from = from; this->Record().to = to; this->Record().group_id = group; this->Record().replace_when_old = when_old; this->Record().next = next;
-	}
+	EngineRenew() : record(_enginerenew_pool, this->index.base(), this, openttd_rust_fleet_renew_create()) { this->record->index = this->index; }
+	FleetRenewFields &Record() { return *this->record; }
+	const FleetRenewFields &Record() const { return *this->record; }
+
+private:
+	RustPoolRecord<EngineRenewPool, EngineRenew, FleetRenewFields, &openttd_rust_fleet_renew_destroy> record; ///< The record, bound at #index.
 };
 
 #endif /* AUTOREPLACE_BASE_H */

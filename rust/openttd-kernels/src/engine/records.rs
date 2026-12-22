@@ -381,6 +381,18 @@ pub unsafe extern "C" fn openttd_rust_engine_construct(
     unsafe { super::Lifecycle::construct(record, defaults, r#type, local_id) };
 }
 
+/// The original table sizes with no tables, for test tables that construct no engine.
+#[cfg(test)]
+pub(crate) const NO_DEFAULTS: Defaults = Defaults {
+    info: std::ptr::null(),
+    rail: std::ptr::null(),
+    road: std::ptr::null(),
+    ship: std::ptr::null(),
+    aircraft: std::ptr::null(),
+    counts: [116, 88, 11, 41],
+    offsets: [0, 116, 204, 215],
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,15 +405,7 @@ mod tests {
         // 14ec60f248547d4d062a1160f0fc26d742319888, GNU/Linux x86_64.
         // All inputs take the out-of-range path; the production constructor must
         // return before reading any of the original specification table pointers.
-        let tables = Defaults {
-            info: std::ptr::null(),
-            rail: std::ptr::null(),
-            road: std::ptr::null(),
-            ship: std::ptr::null(),
-            aircraft: std::ptr::null(),
-            counts: [116, 88, 11, 41],
-            offsets: [0, 116, 204, 215],
-        };
+        let tables = NO_DEFAULTS;
         let mut observed = String::new();
         for kind in [
             VehicleType::VEH_TRAIN,

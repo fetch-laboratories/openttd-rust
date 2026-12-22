@@ -1247,8 +1247,6 @@ mod pool {
         /// read at the next dirty marking.
         Trigger(u8),
         Dirty(*mut VehicleRecord),
-        /// `v->GetGRFID()`'s engine lookup.
-        Engine,
         /// `ErrorUnknownCallbackResult(grfid, callback, result)`.
         Unknown(u16, u16),
     }
@@ -1256,7 +1254,9 @@ mod pool {
     thread_local! {
         static DAY: RefCell<Vec<Day>> = const { RefCell::new(Vec::new()) };
         static ANSWER: Cell<u16> = const { Cell::new(CALLBACK_FAILED) };
-        static ENGINE: Cell<*mut crate::engine::Lifecycle> = const { Cell::new(null_mut()) };
+        /// The engine pool, whose engines answer the callbacks.
+        static ENGINES: RefCell<crate::test_kit::TestEngines> =
+            RefCell::new(crate::test_kit::TestEngines::new());
     }
     fn day(event: Day) {
         DAY.with(|d| d.borrow_mut().push(event));
@@ -1302,9 +1302,6 @@ mod pool {
         }
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
-    extern "C" fn engine_by_id(_: u16) -> *const crate::engine::Lifecycle {
-        ENGINE.get()
-    }
     extern "C" fn engine_loading() -> *const crate::engine_loading::Services {
         &crate::engine_loading::TEST_TABLE
     }
@@ -1340,23 +1337,19 @@ mod pool {
         }
         day(Day::Dirty(v.0.as_ptr()));
     }
-    extern "C" fn vehicle_engine(_: VehicleRef) -> crate::vehicle::EngineRef {
-        day(Day::Engine);
-        crate::vehicle::EngineRef(std::ptr::NonNull::new(ENGINE.get()).unwrap())
-    }
     extern "C" fn day_resolver() -> *const newgrf_vehicle::Services {
-        const CAPABILITIES: crate::engine_capabilities::Services =
-            (crate::engine_capabilities::test_table_with_loading_and_shared(
-                engine_loading,
-                &crate::test_tables::SHARED,
-            ))
-            .with_engine(engine_by_id);
         #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
         thread_local! {
             static RESOLVER: &'static newgrf_vehicle::Services =
                 Box::leak(Box::new(
                     newgrf_vehicle::TEST_TABLE
-                        .with_capabilities(&CAPABILITIES)
+                        .with_capabilities(Box::leak(Box::new(
+                            (crate::engine_capabilities::test_table_with_loading_and_shared(
+                                engine_loading,
+                                &crate::test_tables::SHARED,
+                            ))
+                            .with_pool(ENGINES.with_borrow(crate::test_kit::TestEngines::slot)),
+                        )))
                         .with_shared(day_shared())
                         .with_inert_randomisation()
                         .with_sprite_groups(common),
@@ -1425,7 +1418,7 @@ mod pool {
                 ..crate::test_tables::MAINTENANCE
             };
         VehicleServices {
-            engine: vehicle_engine,
+            engine_pool: ENGINES.with_borrow(crate::test_kit::TestEngines::slot),
             maintenance: &MAINTENANCE,
             newgrf: day_resolver,
             ..VEHICLE
@@ -1461,7 +1454,12 @@ mod pool {
         timer_game_common::set_calendar_date_fract(fraction);
         let engine = crate::engine::openttd_rust_engine_new();
         newgrf_vehicle::give_test_group(engine);
-        ENGINE.set(engine.cast());
+        // One record at the ID of each vehicle the day procedures ask a callback of.
+        ENGINES.with_borrow_mut(|e| {
+            for id in [0, 7, 30, 40, 77, 151, 225] {
+                e.put(EngineID::from_base(id), engine);
+            }
+        });
     }
 
     /// `RunEconomyVehicleDayProc` over a pool with a hole: from the day fraction it visits every
@@ -1559,7 +1557,6 @@ mod pool {
                 vec![
                     Day::Callback(EngineID::from_base(7)),
                     Day::Dirty(front),
-                    Day::Engine,
                     Day::Unknown(CallbackID::CBID_VEHICLE_32DAY_CALLBACK.to_underlying(), 4),
                 ],
             ),

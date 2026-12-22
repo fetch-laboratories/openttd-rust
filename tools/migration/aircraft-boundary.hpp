@@ -5,7 +5,7 @@
 #include "rust/aircraft_ffi.h"
 #include "rust/airport_resolver_ffi.h"
 #include "rust/engine_capabilities_ffi.h"
-#include "rust/engine_lifecycle.hpp"
+#include "engine-pool.hpp"
 #include "rust/station_command_ffi.h"
 #include "rust/station_command_table.h"
 #include "rust/station_service_ffi.h"
@@ -45,7 +45,9 @@ static OpenTTDEngineCapabilitiesServices &AircraftTestCapabilities(const OpenTTD
 			return record;
 		}(), openttd_rust_engine_destroy};
 	static OpenTTDEngineCapabilitiesServices capabilities{};
-	capabilities.engine_if_valid = [](uint16_t) noexcept -> const OpenTTDEngine * { return engine.get(); };
+	static FixtureEnginePool engines;
+	engines.Put(0, engine.get());
+	capabilities.pool = &engines.address;
 	capabilities.shared = &shared;
 	capabilities.vehicles = &vehicle;
 	return capabilities;

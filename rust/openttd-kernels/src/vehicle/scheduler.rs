@@ -298,7 +298,7 @@ fn run_economy_vehicle_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
                     }
 
                     if callback & !3 != 0 {
-                        let engine = svc!(COUNTED, vs.engine, v);
+                        let engine = v.get_engine(vs);
                         vs.unknown_callback_result(
                             engine,
                             CallbackID::CBID_VEHICLE_32DAY_CALLBACK,

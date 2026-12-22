@@ -1854,7 +1854,7 @@ fn get_load_amount(
 ) -> u32 {
     // SAFETY: the static base services outlive this synchronous call.
     let vehicle = unsafe { &*l.vehicle };
-    let e = (vehicle.engine)(v);
+    let e = v.get_engine(vehicle);
     let mut load_amount = u32::from(e.info().load_amount());
     /* The default loadamount for mail is 1/4 of the load amount for passengers */
     let air_mail = v.r#type() == VehicleType::VEH_AIRCRAFT
@@ -2030,7 +2030,7 @@ fn handle_station_refit(
         unsafe { (&*w.shared, (*c.refit.services).common.base.commands.finance) };
     let cur_company = (shared.current_company)();
     (finance.set_current_company)(v.owner().base());
-    let mut refit_mask = (unsafe { &*l.vehicle }.engine)(v).info().refit_mask();
+    let mut refit_mask = v.get_engine(unsafe { &*l.vehicle }).info().refit_mask();
     /* Remove old capacity from consist capacity and collect refit mask. */
     // `PrepareRefitAction`.
     iterate_vehicle_parts(v_start, |part| {
@@ -2039,7 +2039,7 @@ fn handle_station_refit(
         let cargo = usize::from(part.cargo_type().base());
         consist_capleft[cargo] =
             consist_capleft[cargo].wrapping_sub(u32::from(part.cargo_cap()).wrapping_sub(reserved));
-        refit_mask |= (unsafe { &*l.vehicle }.engine)(part).info().refit_mask();
+        refit_mask |= part.get_engine(unsafe { &*l.vehicle }).info().refit_mask();
         true
     });
     let is_auto_refit = new_cargo_type == CargoType::CARGO_AUTO_REFIT;

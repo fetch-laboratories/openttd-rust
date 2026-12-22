@@ -38,12 +38,14 @@ use std::ffi::c_void;
 pub(crate) mod ai_sl;
 pub(crate) mod airport_sl;
 pub(crate) mod animated_tile_sl;
+pub(crate) mod autoreplace_sl;
 pub(crate) mod cargomonitor_sl;
 pub(crate) mod cheat_sl;
 pub(crate) mod chunks;
 pub(crate) mod containers;
 pub(crate) mod descriptor;
 pub(crate) mod economy_sl;
+pub(crate) mod engine_sl;
 pub(crate) mod game_sl;
 pub(crate) mod header;
 pub(crate) mod industry_sl;
@@ -198,6 +200,8 @@ pub struct SaveLoadVersion(u16);
 impl SaveLoadVersion {
     /// First savegame version.
     const SL_MIN_VERSION: Self = Self(0);
+    /// 2.0         0.3.0
+    const SLV_2: Self = Self(2);
     /// 4.0     1
     /// 4.1   122 0.3.3, 0.3.4
     /// 4.2  1222 0.3.5
@@ -222,10 +226,14 @@ impl SaveLoadVersion {
     const SLV_36: Self = Self(36);
     /// 37    7182
     const SLV_37: Self = Self(37);
+    /// 45    8501
+    const SLV_45: Self = Self(45);
     /// 46    8705
     const SLV_46: Self = Self(46);
     /// 55    9638
     const SLV_55: Self = Self(55);
+    /// 60    9874
+    const SLV_60: Self = Self(60);
     /// 65   10210
     const SLV_65: Self = Self(65);
     /// 67   10236
@@ -234,18 +242,26 @@ impl SaveLoadVersion {
     const SLV_69: Self = Self(69);
     /// 70   10541
     const SLV_70: Self = Self(70);
+    /// 71   10567
+    const SLV_71: Self = Self(71);
     /// 80   11228
     const SLV_80: Self = Self(80);
+    /// 84   11822
+    const SLV_84: Self = Self(84);
     /// 101   14233
     const SLV_101: Self = Self(101);
     /// 102   14332
     const SLV_102: Self = Self(102);
+    /// 104   14735
+    const SLV_104: Self = Self(104);
     /// 108   15045
     const SLV_108: Self = Self(108);
     /// 109   15075
     const SLV_109: Self = Self(109);
     /// 120   16439
     const SLV_120: Self = Self(120);
+    /// 121   16694
+    const SLV_121: Self = Self(121);
     /// 126   17433
     const SLV_126: Self = Self(126);
     /// 136   18764
@@ -264,12 +280,18 @@ impl SaveLoadVersion {
     const SLV_169: Self = Self(169);
     /// 172   23947
     const SLV_172: Self = Self(172);
+    /// 175   24136
+    const SLV_175: Self = Self(175);
+    /// 179   24810
+    const SLV_179: Self = Self(179);
     /// 182   25115 FS#5492, r25259, r25296 Goal status
     const SLV_182: Self = Self(182);
     /// 187   25899 Linkgraph - restricted flows
     const SLV_187: Self = Self(187);
     /// 191   26636 FS#6026 Fix disaster vehicle storage (No bump)
     const SLV_191: Self = Self(191);
+    /// 193   26802
+    const SLV_193: Self = Self(193);
     /// 199  PR#6802 Extend cargotypes to 64
     const SLV_EXTEND_CARGOTYPES: Self = Self(199);
     /// 201  PR#6885 Extend `NewGRF` persistent storages.
@@ -539,8 +561,6 @@ pub struct OpenTTDSaveLoadServices {
     /// `T::IsValidID(index)`, otherwise null.
     pub cargo_packet_get: extern "C" fn(index: usize) -> *mut c_void,
     pub cargo_packet_index: extern "C" fn(obj: *const c_void) -> u32,
-    pub engine_renew_get: extern "C" fn(index: usize) -> *mut c_void,
-    pub engine_renew_index: extern "C" fn(obj: *const c_void) -> u32,
     /// The orders table, whose pool resolves `REF_ORDERLIST` and whose leaf saves it.
     pub orders: *const crate::orders::Leaves,
     pub persistent_storage_get: extern "C" fn(index: usize) -> *mut c_void,
@@ -1551,7 +1571,11 @@ fn reference_to_int(
         SLRefType::REF_STATION => services.station_index,
         SLRefType::REF_TOWN => services.town_index,
         SLRefType::REF_ROADSTOPS => services.road_stop_index,
-        SLRefType::REF_ENGINE_RENEWS => services.engine_renew_index,
+        SLRefType::REF_ENGINE_RENEWS => {
+            // SAFETY: A non-null renewal reference is a live record.
+            let index = unsafe { (*obj.cast::<crate::fleet::Renew>()).index };
+            return usize::from(index.base()) + 1;
+        }
         SLRefType::REF_CARGO_PACKET => services.cargo_packet_index,
         SLRefType::REF_STORAGE => services.persistent_storage_index,
         SLRefType::REF_LINK_GRAPH => {
@@ -1630,6 +1654,20 @@ fn int_to_reference(
             Err(_) => Err(corrupt("Referencing invalid OrderList")),
         };
     }
+    if rt == SLRefType::REF_ENGINE_RENEWS {
+        // `EngineRenew::IsValidID(index) ? EngineRenew::Get(index) : nullptr` on the
+        // full-width index, resolved to the renewal's record.
+        // SAFETY: The group table's process-lifetime pool descriptor; nothing mutates the
+        // pool while the pointers are fixed.
+        let record = unsafe {
+            crate::autoreplace_base::pool(autoreplace_sl::groups(services))
+                .resolve_saveload_record(index.wrapping_add(1))
+        };
+        return match record {
+            Ok(record) => Ok(record.cast()),
+            Err(_) => Err(corrupt("Referencing invalid EngineRenew")),
+        };
+    }
     if rt == SLRefType::REF_LINK_GRAPH || rt == SLRefType::REF_LINK_GRAPH_JOB {
         // `T::IsValidID(index) ? T::Get(index) : nullptr` on the full-width index, resolved
         // to the record.
@@ -1666,7 +1704,6 @@ fn int_to_reference(
         SLRefType::REF_STATION => (services.station_get, "Station"),
         SLRefType::REF_TOWN => (services.town_get, "Town"),
         SLRefType::REF_ROADSTOPS => (services.road_stop_get, "RoadStop"),
-        SLRefType::REF_ENGINE_RENEWS => (services.engine_renew_get, "EngineRenew"),
         SLRefType::REF_CARGO_PACKET => (services.cargo_packet_get, "CargoPacket"),
         SLRefType::REF_STORAGE => (services.persistent_storage_get, "PersistentStorage"),
         _ => not_reached(services),
@@ -2502,8 +2539,6 @@ crate::abi::layouts! {
         finish,
         cargo_packet_get,
         cargo_packet_index,
-        engine_renew_get,
-        engine_renew_index,
         orders,
         persistent_storage_get,
         persistent_storage_index,
@@ -2643,8 +2678,6 @@ mod tests {
         finish: unused_filter,
         cargo_packet_get: unused_get,
         cargo_packet_index: unused_index,
-        engine_renew_get: unused_get,
-        engine_renew_index: unused_index,
         orders: std::ptr::null(),
         persistent_storage_get: unused_get,
         persistent_storage_index: unused_index,
