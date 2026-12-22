@@ -61,7 +61,7 @@ Execution order: phase 3, phase 2, phases 4, 5, 6 ([goal and phases](planning.md
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 3: readers (#669) | 1 first-wave PR left (#1227 PR 4) | It merged; pool-waiting owners named in #716; phase-3 exit deep check passed | **Current** |
+| 1 | Phase 3: readers (#669) | First wave merged (#1227 closed at merge 267); pool-waiting owners [named on #716](https://github.com/fetch-laboratories/openttd-rust/issues/716) | Phase-3 exit deep check passed | **Deep check left** |
 | 2 | Phase 2: storage (#716) | All pools + pool save/load/afterload + second-wave script APIs + #736 pool fixtures + `COMMAND_SOURCE` (#634), then map (#565) | Rust owns every pool and map; no Rust-used field behind a native service | **Started** (#1267 merged) |
 | 3 | Phase 4: support | ~31,900 lines (support, graphics/viewport, `gamelog_sl`, `newgrf_profiling`, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Next after phase 3; ask [ADR 0044](adr/0044-supported-targets-no-releases.md) Emscripten question first |
 | 4 | Phase 5: GUI, drawing, networking, platform | ~74,600 lines (incl. #730, #1199, #668 reviewed network plans, [ADR 0057](adr/0057-networking-moves-to-phase-5.md)) | Per [planning](planning.md#goal-and-phases) | Plan when next |
@@ -69,7 +69,7 @@ Execution order: phase 3, phase 2, phases 4, 5, 6 ([goal and phases](planning.md
 
 Root's first actions:
 1. Follow the [resume checkpoint](#resume-checkpoint): re-enqueue the one open PR, dispatch the ready queue (phase 3 first) under the implementer limit the user gives the new session, and start planners for the ready-to-plan entries as agent slots free ([slots](team.md#slots)).
-2. Finish phase 3's last first-wave PR and run phase 3's exit all-member deep check ([deep checks](deep-checks.md#policy)).
+2. Run phase 3's exit all-member deep check ([deep checks](deep-checks.md#policy)) in the first window with at most two implementers building.
 3. Enforce #736 retirement in every Phase-2 pool brief (#638, #906, #637/#497, #717, #656, #634, #635, #907, #565): retire each pool's console probes, Catch2 tests and Phase-3 `*-fixture.hpp` headers inside the pool port.
 4. Before planning phase 4, open the Emscripten `question` issue ([goal and phases](planning.md#goal-and-phases)).
 
@@ -77,20 +77,19 @@ Root's first actions:
 
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 3 fills slots first; phase 2 fills any slot phase 3 has no ready entry for ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
-Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart; state is on each PR and in root's #3 status comment: **#1227 PR 4** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1227#issuecomment-7919204724); phase 3's last first-wave PR, closes #1227), **#637 PR 1** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431); closes #497), **#906 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/906#issuecomment-7920298038); closes #906) and **#638 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7921937826); `objects-console.cpp` stays for phase 5, recorded on #736).
+Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart; state is on each PR and in root's #3 status comment: **#1227 PR 4** (merged, 267), **#637 PR 1** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431); closes #497), **#906 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/906#issuecomment-7920298038); closes #906) and **#638 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7921937826); `objects-console.cpp` stays for phase 5, recorded on #736), then the tools batch **#1324** ([answers](https://github.com/fetch-laboratories/openttd-rust/issues/1324#issuecomment-7940538666)).
 
 Planned, reviewed and ready for the next free slot:
 1. **#638 PR 3** (the goal, story-page, story-element, league-table and league-element pools with their five chunks; 250–320; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7939439559)). It and #638 PR 2 share the pool view and the operations for a pool with no C++ shell; whichever merges first builds them, in [this form](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012).
-2. The tools batch **#1324** (about 300 changed lines; [answers](https://github.com/fetch-laboratories/openttd-rust/issues/1324)).
 
 Planned and reviewed; each waits for #638 PR 2 or PR 3, whichever merges first:
-3. **#634 PR 1** (the cargo-packet, cargo-payment and road-stop pools with `CAPA`, `CAPY` and `ROAD`; 250–330; not beside #656 PR 2; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)).
-4. **#638 PR 4** (the depot and sign pools; 170–220; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)).
+2. **#634 PR 1** (the cargo-packet, cargo-payment and road-stop pools with `CAPA`, `CAPY` and `ROAD`; 250–330; not beside #656 PR 2; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)).
+3. **#638 PR 4** (the depot and sign pools; 170–220; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)).
 
 Planned and reviewed; each waits for #637 PR 1 (#1328):
 
-5. **#637 PR 2** (`table/engines.h` and `order_sort`; the order of tied sort keys reaches no multiplayer, save or mod, so no user question; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7942392280)).
-6. **#638 PR 5** (#1058: the `CargoSpec` array, its defaults and publication; 120–140; after #1327 and #1328, not beside #634 PR 1; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1058#issuecomment-7942869117)).
+4. **#637 PR 2** (`table/engines.h` and `order_sort`; the order of tied sort keys reaches no multiplayer, save or mod, so no user question; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7942392280)).
+5. **#638 PR 5** (#1058: the `CargoSpec` array, its defaults and publication; 120–140; after #1327 and #1328, not beside #634 PR 1; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1058#issuecomment-7942869117)).
 
 Ready to plan (in order):
 - **#656 PR 2** (dispatched after #634 PR 1 merges); **#634 PR 2** (the station record) once its PR 1 is in review.
@@ -143,7 +142,7 @@ No agent or job is running and the merge queue is empty. The user's 18:05Z instr
 | Planned queue (4 entries) | Plans and rulings on issues; nothing dispatched | Dispatch in [ready-queue](#ready-queue) order, phase 3 first |
 | Platform cadence | Passed at merge 265 (run 50902486314) | Next at merge 275 ([every 10th](root-workflow.md#cadences)) |
 | Speed set & stocktake | Stocktake counts taken at merge 263, with no tip profile; anchors at m235 (`674fbd1dbc`) stale by a host library update | Quiet speed pass to re-anchor, in a window with no implementer building; next stocktake after merge 275 |
-| Phase-3 exit | 1 first-wave PR left (#1227 PR 4) | When #1227 PR 4 merges: name pool-waiting owners on #716, then the all-member deep check with no more than two implementers building |
+| Phase-3 exit | First wave merged at 267; owners named on #716 | All-member deep check with no more than two implementers building |
 | Running jobs and CI | None; base CI is green at the tip | None |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
