@@ -11,7 +11,7 @@
 use crate::cargo_type::{CargoLabel, CargoType, CargoTypes};
 use crate::cargotype::{
     CargoClass, CargoSpec, CargoSpecLists, CargoSpecRef, TownAcceptanceEffect,
-    TownProductionEffect, cargo_spec_get, iterate, openttd_rust_cargo_spec_lists,
+    TownProductionEffect, cargo_spec_get, iterate, lists,
 };
 use crate::game_state::GameState;
 use crate::gfx_type::SpriteID;
@@ -194,7 +194,7 @@ fn with_registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
 fn with_lists<R>(f: impl FnOnce(&mut CargoSpecLists) -> R) -> R {
     // SAFETY: Every access holds the game-state mutex, and the borrow ends before any service
     // call.
-    f(unsafe { &mut *openttd_rust_cargo_spec_lists() })
+    f(unsafe { &mut *lists() })
 }
 
 /// The shared table the last setup or sort installed.

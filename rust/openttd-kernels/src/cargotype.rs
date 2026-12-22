@@ -141,11 +141,16 @@ pub extern "C" fn openttd_rust_cargo_specs() -> *mut CargoSpec {
     ARRAY.get().cast()
 }
 
-/// The lists over the specs, to which C++ binds references; stable for the process.
+/// The lists over the specs, stable for the process.
+pub(crate) fn lists() -> *mut CargoSpecLists {
+    LISTS.get()
+}
+
+/// [`lists`], to which C++ binds references.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_cargo_spec_lists() -> *mut CargoSpecLists {
-    LISTS.get()
+    lists()
 }
 
 /// A `CargoSpec *`: an element of `CargoSpec::array`, which lives for the process, so that a
@@ -156,7 +161,12 @@ pub(crate) struct CargoSpecRef(*mut CargoSpec);
 /// `CargoSpec::Get`: retrieve cargo details for the given cargo type.
 pub(crate) fn cargo_spec_get(index: CargoType) -> CargoSpecRef {
     native_assert!(usize::from(index.base()) < ARRAY_SIZE);
-    CargoSpecRef(openttd_rust_cargo_specs().wrapping_add(usize::from(index.base())))
+    CargoSpecRef(
+        ARRAY
+            .get()
+            .cast::<CargoSpec>()
+            .wrapping_add(usize::from(index.base())),
+    )
 }
 
 /// `CargoSpec::Iterate`: each valid spec in cargo order. Each slot is looked up and tested
@@ -167,10 +177,6 @@ pub(crate) fn iterate() -> impl Iterator<Item = CargoSpecRef> {
         .filter(|cs| cs.is_valid())
 }
 
-#[expect(
-    unsafe_code,
-    reason = "field-sized loads and stores of a live spec (the module contract)"
-)]
 impl CargoSpecRef {
     /// The handle of a spec C++ passes or a list holds, which is an element of
     /// `CargoSpec::array`.
@@ -181,20 +187,6 @@ impl CargoSpecRef {
     /// The record itself, for a list or a service that takes the spec.
     pub(crate) fn as_ptr(self) -> *const CargoSpec {
         self.0
-    }
-
-    /// The record's value.
-    #[cfg(test)]
-    pub(crate) fn load(self) -> CargoSpec {
-        // SAFETY: As for `assign`.
-        unsafe { self.0.read() }
-    }
-
-    /// `*this = cs`.
-    pub(crate) fn assign(self, cs: CargoSpec) {
-        // SAFETY: The handle names an element of the static, to which no reference is live (the
-        // module contract).
-        unsafe { self.0.write(cs) }
     }
 
     /// `CargoSpec::Index`: determines index of this cargospec (in the `CargoSpec::array` array).
@@ -226,6 +218,26 @@ impl CargoSpecRef {
             n
         };
         self.weight_of_n_units(n)
+    }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
+impl CargoSpecRef {
+    /// The record's value.
+    #[cfg(test)]
+    pub(crate) fn load(self) -> CargoSpec {
+        // SAFETY: As for `assign`.
+        unsafe { self.0.read() }
+    }
+
+    /// `*this = cs`.
+    pub(crate) fn assign(self, cs: CargoSpec) {
+        // SAFETY: The handle names an element of the static, to which no reference is live (the
+        // module contract).
+        unsafe { self.0.write(cs) }
     }
 
     /// `CargoSpec::label`: unique label of the cargo type.

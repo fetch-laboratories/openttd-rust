@@ -1,0 +1,37 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_cargo_spec_lists": 1,
+      "rust/expanded.rs | openttd_rust_cargo_specs": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "The 46 members of the cargo registry's service table and eight slots of other tables, one C++ call for each field read or list published, which this change deletes with openttd_rust_cargo_climate_labels.",
+    "kind": "growth",
+    "reason": "Each export returns the stable address of one Rust static, which cargotype.cpp binds once to the original's names (CargoSpec::array, CargoSpec::town_production_cargoes, _sorted_cargo_specs, _sorted_standard_cargo_specs), so that C++ reads the specs and lists in place.",
+    "retirement_condition": "When no C++ reads a cargo spec or a sorted list.",
+    "retiring_owner": "Phase 5 (GUI readers); phase 4 (BuildCargoAcceptanceString and the string readers)"
+  },
+  {
+    "added": {
+      "abi-record-cargo_spec.h": 32,
+      "abi-record-setting_addresses.h": 2
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "A hand-written C++ CargoSpec beside Rust's record would be a second field list. The distribution type was read through two C++ service slots, which this change deletes.",
+    "kind": "growth",
+    "reason": "The generated declaration of the cargo spec replaces the 23 hand-written data members of CargoSpec, which derives from it. The setting catalog gains the address of _settings_game.linkgraph, from which Rust reads a cargo's distribution type.",
+    "retirement_condition": "The cargo spec record when no C++ reads a cargo spec; the setting address when the settings move to Rust.",
+    "retiring_owner": "Phase 5 (GUI readers of cargo specs); #1321 (settings)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | services::Services.sort_cargo_specs": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "The registry table's own sort slot, which leaves with that table. A Rust sort would still call C++ for every comparison, and tied specs must come out in std::sort's order.",
+    "kind": "growth",
+    "reason": "The slot runs the original statement std::sort(_sorted_cargo_specs.begin(), _sorted_cargo_specs.end(), &CargoSpecClassSorter). The sorter compares GetString results with StrNaturalCompare, which have no Rust form.",
+    "retirement_condition": "When GetString and StrNaturalCompare are Rust.",
+    "retiring_owner": "Phase 4 (strings)"
+  }
+]
