@@ -1624,7 +1624,7 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 				}
 
 				case SCC_INDUSTRY_NAME: { // {INDUSTRY}
-					const Industry *i = Industry::GetIfValid(args.GetNextParameter<IndustryID>());
+					const Industry *i = _industry_pool.GetIfValid(args.GetNextParameter<IndustryID>().base());
 					if (i == nullptr) break;
 
 					static bool use_cache = true;
@@ -1634,7 +1634,7 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 						FormatString(builder, GetStringPtr(GetIndustrySpec(i->type)->name), {}, next_substr_case_index);
 					} else if (use_cache) { // Use cached version if first call
 						AutoRestoreBackup cache_backup(use_cache, false);
-						builder += i->GetCachedName();
+						builder += GetIndustryCachedName(i);
 					} else {
 						/* First print the town name and the industry type name. */
 						auto tmp_params = MakeParameters(i->town->index, GetIndustrySpec(i->type)->name);

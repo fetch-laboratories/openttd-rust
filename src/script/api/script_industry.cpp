@@ -28,12 +28,12 @@
 
 /* static */ SQInteger ScriptIndustry::GetIndustryCount()
 {
-	return ::Industry::GetNumItems();
+	return _industry_pool.GetNumItems();
 }
 
 /* static */ bool ScriptIndustry::IsValidIndustry(IndustryID industry_id)
 {
-	return ::Industry::IsValidID(industry_id);
+	return _industry_pool.IsValidID(industry_id.base());
 }
 
 /* static */ IndustryID ScriptIndustry::GetIndustryID(TileIndex tile)
@@ -51,7 +51,7 @@
 
 /* static */ ScriptDate::Date ScriptIndustry::GetConstructionDate(IndustryID industry_id)
 {
-	const Industry *i = Industry::GetIfValid(industry_id);
+	const Industry *i = _industry_pool.GetIfValid(industry_id.base());
 	if (i == nullptr) return ScriptDate::DATE_INVALID;
 	return (ScriptDate::Date)i->construction_date.base();
 }
@@ -72,9 +72,9 @@
 	if (!ScriptCargo::IsValidCargo(cargo_type)) return CAS_NOT_ACCEPTED;
 
 	/* Not const because IndustryTemporarilyRefusesCargo tests a callback which needs a non-const object. */
-	Industry *i = ::Industry::Get(industry_id);
+	Industry *i = _industry_pool.Get(industry_id.base());
 
-	if (!i->IsCargoAccepted(cargo_type)) return CAS_NOT_ACCEPTED;
+	if (!::IsCargoAccepted(i, cargo_type)) return CAS_NOT_ACCEPTED;
 	if (IndustryTemporarilyRefusesCargo(i, cargo_type)) return CAS_TEMP_REFUSED;
 
 	return CAS_ACCEPTED;
@@ -85,9 +85,9 @@
 	if (!IsValidIndustry(industry_id)) return -1;
 	if (!ScriptCargo::IsValidCargo(cargo_type)) return -1;
 
-	const Industry *i = ::Industry::Get(industry_id);
+	const Industry *i = _industry_pool.Get(industry_id.base());
 
-	auto it = i->GetCargoAccepted(cargo_type);
+	auto it = ::GetCargoAccepted(i, cargo_type);
 	if (it == std::end(i->accepted)) return -1;
 
 	return it->waiting;
@@ -98,9 +98,9 @@
 	if (!IsValidIndustry(industry_id)) return -1;
 	if (!ScriptCargo::IsValidCargo(cargo_type)) return -1;
 
-	const Industry *i = ::Industry::Get(industry_id);
+	const Industry *i = _industry_pool.Get(industry_id.base());
 
-	auto it = i->GetCargoProduced(cargo_type);
+	auto it = ::GetCargoProduced(i, cargo_type);
 	if (it == std::end(i->produced)) return -1;
 
 	return it->history[LAST_MONTH].production;
@@ -111,9 +111,9 @@
 	if (!IsValidIndustry(industry_id)) return -1;
 	if (!ScriptCargo::IsValidCargo(cargo_type)) return -1;
 
-	const Industry *i = ::Industry::Get(industry_id);
+	const Industry *i = _industry_pool.Get(industry_id.base());
 
-	auto it = i->GetCargoProduced(cargo_type);
+	auto it = ::GetCargoProduced(i, cargo_type);
 	if (it == std::end(i->produced)) return -1;
 
 	return it->history[LAST_MONTH].transported;
@@ -124,27 +124,27 @@
 	if (!IsValidIndustry(industry_id)) return -1;
 	if (!ScriptCargo::IsValidCargo(cargo_type)) return -1;
 
-	const Industry *i = ::Industry::Get(industry_id);
+	const Industry *i = _industry_pool.Get(industry_id.base());
 
-	auto it = i->GetCargoProduced(cargo_type);
+	auto it = ::GetCargoProduced(i, cargo_type);
 	if (it == std::end(i->produced)) return -1;
 
-	return ::ToPercent8(it->history[LAST_MONTH].PctTransported());
+	return ::ToPercent8(PctTransported(it->history[LAST_MONTH]));
 }
 
 /* static */ TileIndex ScriptIndustry::GetLocation(IndustryID industry_id)
 {
 	if (!IsValidIndustry(industry_id)) return INVALID_TILE;
 
-	return ::Industry::Get(industry_id)->location.tile;
+	return _industry_pool.Get(industry_id.base())->location.tile;
 }
 
 /* static */ SQInteger ScriptIndustry::GetAmountOfStationsAround(IndustryID industry_id)
 {
 	if (!IsValidIndustry(industry_id)) return -1;
 
-	const Industry *ind = ::Industry::Get(industry_id);
-	return ind->stations_near.size();
+	const Industry *ind = _industry_pool.Get(industry_id.base());
+	return ind->stations_near.entries.size();
 }
 
 /* static */ SQInteger ScriptIndustry::GetDistanceManhattanToTile(IndustryID industry_id, TileIndex tile)
@@ -165,14 +165,14 @@
 {
 	if (!IsValidIndustry(industry_id)) return false;
 
-	return ::GetIndustrySpec(::Industry::Get(industry_id)->type)->behaviour.Test(IndustryBehaviour::BuiltOnWater);
+	return ::GetIndustrySpec(_industry_pool.Get(industry_id.base())->type)->behaviour.Test(IndustryBehaviour::BuiltOnWater);
 }
 
 /* static */ bool ScriptIndustry::HasHeliport(IndustryID industry_id)
 {
 	if (!IsValidIndustry(industry_id)) return false;
 
-	return ::GetIndustrySpec(::Industry::Get(industry_id)->type)->behaviour.Test(IndustryBehaviour::AIAirShipRoutes);
+	return ::GetIndustrySpec(_industry_pool.Get(industry_id.base())->type)->behaviour.Test(IndustryBehaviour::AIAirShipRoutes);
 }
 
 /* static */ TileIndex ScriptIndustry::GetHeliportLocation(IndustryID industry_id)
@@ -180,7 +180,7 @@
 	if (!IsValidIndustry(industry_id)) return INVALID_TILE;
 	if (!HasHeliport(industry_id)) return INVALID_TILE;
 
-	const Industry *ind = ::Industry::Get(industry_id);
+	const Industry *ind = _industry_pool.Get(industry_id.base());
 	for (TileIndex tile_cur : ind->location) {
 		if (IsTileType(tile_cur, MP_STATION) && IsOilRig(tile_cur)) {
 			return tile_cur;
@@ -194,7 +194,7 @@
 {
 	if (!IsValidIndustry(industry_id)) return false;
 
-	return ::GetIndustrySpec(::Industry::Get(industry_id)->type)->behaviour.Test(IndustryBehaviour::AIAirShipRoutes);
+	return ::GetIndustrySpec(_industry_pool.Get(industry_id.base())->type)->behaviour.Test(IndustryBehaviour::AIAirShipRoutes);
 }
 
 /* static */ TileIndex ScriptIndustry::GetDockLocation(IndustryID industry_id)
@@ -202,7 +202,7 @@
 	if (!IsValidIndustry(industry_id)) return INVALID_TILE;
 	if (!HasDock(industry_id)) return INVALID_TILE;
 
-	const Industry *ind = ::Industry::Get(industry_id);
+	const Industry *ind = _industry_pool.Get(industry_id.base());
 	for (TileIndex tile_cur : ind->location) {
 		if (IsTileType(tile_cur, MP_STATION) && IsOilRig(tile_cur)) {
 			return tile_cur;
@@ -216,26 +216,26 @@
 {
 	if (!IsValidIndustry(industry_id)) return IT_INVALID;
 
-	return ::Industry::Get(industry_id)->type;
+	return _industry_pool.Get(industry_id.base())->type;
 }
 
 /* static */ SQInteger ScriptIndustry::GetLastProductionYear(IndustryID industry_id)
 {
-	const Industry *i = Industry::GetIfValid(industry_id);
+	const Industry *i = _industry_pool.GetIfValid(industry_id.base());
 	if (i == nullptr) return 0;
 	return i->last_prod_year.base();
 }
 
 /* static */ ScriptDate::Date ScriptIndustry::GetCargoLastAcceptedDate(IndustryID industry_id, CargoType cargo_type)
 {
-	const Industry *i = Industry::GetIfValid(industry_id);
+	const Industry *i = _industry_pool.GetIfValid(industry_id.base());
 	if (i == nullptr) return ScriptDate::DATE_INVALID;
 
 	if (!::IsValidCargoType(cargo_type)) {
 		auto it = std::max_element(std::begin(i->accepted), std::end(i->accepted), [](const auto &a, const auto &b) { return a.last_accepted < b.last_accepted; });
 		return (ScriptDate::Date)it->last_accepted.base();
 	} else {
-		auto it = i->GetCargoAccepted(cargo_type);
+		auto it = ::GetCargoAccepted(i, cargo_type);
 		if (it == std::end(i->accepted)) return ScriptDate::DATE_INVALID;
 		return (ScriptDate::Date)it->last_accepted.base();
 	}
@@ -243,7 +243,7 @@
 
 /* static */ SQInteger ScriptIndustry::GetControlFlags(IndustryID industry_id)
 {
-	const Industry *i = Industry::GetIfValid(industry_id);
+	const Industry *i = _industry_pool.GetIfValid(industry_id.base());
 	if (i == nullptr) return 0;
 	return i->ctlflags.base();
 }
@@ -260,7 +260,7 @@
 {
 	if (!IsValidIndustry(industry_id)) return ScriptCompany::COMPANY_INVALID;
 
-	auto company_id = ::Industry::Get(industry_id)->exclusive_supplier;
+	auto company_id = _industry_pool.Get(industry_id.base())->exclusive_supplier;
 	if (!::Company::IsValidID(company_id)) return ScriptCompany::COMPANY_INVALID;
 
 	return ScriptCompany::ToScriptCompanyID(company_id);
@@ -280,7 +280,7 @@
 {
 	if (!IsValidIndustry(industry_id)) return ScriptCompany::COMPANY_INVALID;
 
-	auto company_id = ::Industry::Get(industry_id)->exclusive_consumer;
+	auto company_id = _industry_pool.Get(industry_id.base())->exclusive_consumer;
 	if (!::Company::IsValidID(company_id)) return ScriptCompany::COMPANY_INVALID;
 
 	return ScriptCompany::ToScriptCompanyID(company_id);
@@ -298,7 +298,7 @@
 
 /* static */ SQInteger ScriptIndustry::GetProductionLevel(IndustryID industry_id)
 {
-	const Industry *i = Industry::GetIfValid(industry_id);
+	const Industry *i = _industry_pool.GetIfValid(industry_id.base());
 	if (i == nullptr) return 0;
 	return i->prod_level;
 }

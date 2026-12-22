@@ -728,7 +728,10 @@ mod payment {
             state: STATION.get(),
         }
     }
-    extern "C" fn no_source_flag(_: Source, _: crate::subsidy_type::PartOfSubsidy) -> bool {
+    extern "C" fn no_source_flag(
+        _: crate::town_type::TownID,
+        _: crate::subsidy_type::PartOfSubsidy,
+    ) -> bool {
         false
     }
     extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
@@ -867,6 +870,11 @@ mod payment {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn stage_order_and_payment_getter_reentry() {
+    let _guard = crate::town::tests::GLOBAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let industries = crate::industry::record::fixture::TestIndustries::new();
+    industries.add_at(9, |_| ());
     let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let (service, state, front) = payment::fixture(&services());
     let veh = list(true);

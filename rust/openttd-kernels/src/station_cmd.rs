@@ -20,7 +20,7 @@
 //! `CommandServicesTable` bundles shared, station (`World`), rail (`RailCommandServices`),
 //! cost/command, authority (`AuthorityServices`), `Links`, lifecycle, rail-association, and
 //! native station/spec accessors; `Ctx<'_>` wraps one entry's table. Support types include
-//! `StationNaming`, `BridgeSpan`, `Industry`, `SpecIndex`, `TileIterator` and `AirportTile`, one
+//! `StationNaming`, `BridgeSpan`, `SpecIndex`, `TileIterator` and `AirportTile`, one
 //! entry of an airport layout's tiles. `StationSpec` (`crate::newgrf_station`), `RoadStopSpec`
 //! (`crate::newgrf_roadstop`), `AirportSpec` (`crate::newgrf_airport`) and `GRFFile`
 //! (`crate::newgrf`) records live in Rust and are viewed in place by C++; airport specs are read
@@ -58,6 +58,7 @@ use crate::direction_type::{Axis, DiagDirection, DiagDirections};
 use crate::economy_type::Price;
 use crate::economy_type::ROAD_STOP_TRACKBIT_FACTOR;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::industry::Industry;
 use crate::math::clamp_u;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_airport::AirportSpec;
@@ -180,11 +181,6 @@ impl CommandServicesTable {
         };
         (self.tile_area)(st, station_type.to_underlying())
     }
-}
-
-#[repr(C)]
-pub struct Industry {
-    _private: [u8; 0],
 }
 /// `RailStationTileLayout::RailStationTileLayout`'s layout: the custom layout `spec` defines for
 /// `platforms` by `length`, or an empty span for a null spec or a size it defines none for. The
@@ -338,7 +334,6 @@ pub struct CommandServicesTable {
     /// `docking_station`, in place.
     pub docking_area: extern "C" fn(*mut BaseStation) -> *mut TileArea,
     pub make_dock: extern "C" fn(u32, u8, u16, u8, u8),
-    pub neutral_for_tile: extern "C" fn(u32) -> *mut BaseStation,
     pub associate_industry: extern "C" fn(*mut BaseStation, u32),
     pub make_oilrig: extern "C" fn(u32, u16, u8),
     pub set_station_owner: extern "C" fn(*mut BaseStation, u8),
@@ -346,9 +341,6 @@ pub struct CommandServicesTable {
     pub set_facilities: extern "C" fn(*mut BaseStation, u8),
     pub set_build_date: extern "C" fn(*mut BaseStation, i32),
     pub associated_industry: extern "C" fn(*mut BaseStation) -> *mut Industry,
-    pub industry_neutral: extern "C" fn(*mut Industry) -> *mut BaseStation,
-    pub clear_industry_neutral: extern "C" fn(*mut Industry),
-    pub industry_area: extern "C" fn(*mut Industry) -> TileArea,
     pub autoslope_axis: extern "C" fn(u32, i32, u8, u8) -> bool,
     pub station_list_classes_invalidate: extern "C" fn(),
     // Waypoint command leaves; canonical shells and shared map services.
@@ -5001,7 +4993,10 @@ impl Ctx<'_> {
                 world.set_docking_tile(t, true);
             }
             if world.is_tile_type(tile, TileType::MP_INDUSTRY) {
-                let st = (self.s.neutral_for_tile)(tile.base());
+                let st = crate::industry::neutral_station(crate::industry::get_by_tile(
+                    &world.types,
+                    tile,
+                ));
                 if !st.is_null() {
                     self.area_add((self.s.docking_area)(st), t);
                     world.set_docking_tile(t, true);
@@ -5022,7 +5017,7 @@ impl Ctx<'_> {
         let area = if industry.is_null() {
             Self::area((self.s.ship_station_area)(st))
         } else {
-            (self.s.industry_area)(industry)
+            crate::industry::location(industry)
         };
         if area.tile == TileIndex::INVALID_TILE {
             return;
@@ -5066,7 +5061,10 @@ impl Ctx<'_> {
                     }
                 }
                 TileType::MP_INDUSTRY => {
-                    let neutral = (self.s.neutral_for_tile)(tile.base());
+                    let neutral = crate::industry::neutral_station(crate::industry::get_by_tile(
+                        &world.types,
+                        tile,
+                    ));
                     if !neutral.is_null() {
                         self.update_station_docking_tiles(neutral);
                     }
@@ -5492,7 +5490,7 @@ impl Ctx<'_> {
         if self.shared.settings().station_serve_neutral() {
             let c = self.catchment();
             let industry = (c.c.associated_industry)(st);
-            let list = crate::industry::stations_near((c.c.industry_owner)(industry));
+            let list = crate::industry::stations_near(industry);
             // SAFETY: Live industry owner; the set is moved into a local before the visits.
             let nearby = unsafe { std::mem::take(&mut *list) };
             unsafe { (*list).clear() };
@@ -5532,9 +5530,10 @@ impl Ctx<'_> {
         native_assert!(crate::map_func::World::new(self.shared).assertions() => StationFacilities::from_base((self.world().facilities)(st)) == expected_facility
                 && (self.s.airport_type)(st) == AirportTypes::AT_OILRIG.to_underlying());
         let industry = (self.s.associated_industry)(st);
-        if !industry.is_null() && (self.s.industry_neutral)(industry) == st {
+        if !industry.is_null() && crate::industry::neutral_station(industry) == st {
             /* Don't leave dangling neutral station pointer */
-            (self.s.clear_industry_neutral)(industry);
+            // SAFETY: The live industry the station is associated with; one field-sized store.
+            unsafe { (*industry).neutral_station = std::ptr::null_mut() };
         }
         (self.world().delete_station)(st);
     }
@@ -6326,7 +6325,6 @@ crate::abi::layouts! {
         docking_clear,
         docking_area,
         make_dock,
-        neutral_for_tile,
         associate_industry,
         make_oilrig,
         set_station_owner,
@@ -6334,9 +6332,6 @@ crate::abi::layouts! {
         set_facilities,
         set_build_date,
         associated_industry,
-        industry_neutral,
-        clear_industry_neutral,
-        industry_area,
         autoslope_axis,
         station_list_classes_invalidate,
         clear_cached_name,
@@ -6374,16 +6369,19 @@ mod docking_tests {
     use crate::direction_type::DiagDirection;
     use crate::map_func::{TileTypeAllocation, fixture};
     use crate::tile_type::TileIndex;
+    use crate::tilearea::TileArea;
     use std::cell::{Cell, RefCell};
 
     thread_local! {
-        static INDUSTRY_READS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+        /// The stations whose docking area `CheckForDockingTile` extends.
+        static DOCKING_AREAS: RefCell<Vec<*mut crate::station::BaseStation>> =
+            const { RefCell::new(Vec::new()) };
+        /// The docking area of every station.
+        static AREA: Cell<TileArea> = const { Cell::new(TileArea { tile: TileIndex::INVALID_TILE, w: 0, h: 0 }) };
     }
-    /// `Industry::GetByTile(tile)->neutral_station`, recording each valid industry
-    /// neighbour `CheckForDockingTile` reaches; none has a neutral station.
-    extern "C" fn record_industry(tile: u32) -> *mut crate::station::BaseStation {
-        INDUSTRY_READS.with_borrow_mut(|reads| reads.push(tile));
-        std::ptr::null_mut()
+    extern "C" fn docking_area(st: *mut crate::station::BaseStation) -> *mut TileArea {
+        DOCKING_AREAS.with_borrow_mut(|areas| areas.push(st));
+        AREA.with(Cell::as_ptr)
     }
 
     /// A buoy on a 64x64 map with freeform edges off may sit at x = 0 or y = 0.
@@ -6391,8 +6389,9 @@ mod docking_tests {
     /// `_DEBUG` projection the north-east neighbour of (0, 5) is the void tile
     /// (63, 4) and that of (0, 0) wraps past the map, both without assertions;
     /// `TileAdd` would assert on the same steps. Each in-range neighbour is an industry
-    /// tile, so `IsValidTile` reads it and the industry read records it; a neighbour past
-    /// the map is not valid and is not read.
+    /// tile of industry 0, which has no neutral station, so nothing docks. Then each valid
+    /// neighbour in turn is of industry 1, whose neutral station the path extends to the
+    /// buoy; a neighbour past the map is not valid and is not read.
     #[test]
     fn docking_neighbours_wrap_at_the_north_edge_under_native_debug() {
         if crate::services_assert::isolate_test_record(
@@ -6411,7 +6410,7 @@ mod docking_tests {
                 m5: 0,
             })
             .collect();
-        let extended: Vec<_> = (0..64 * 64)
+        let mut extended: Vec<_> = (0..64 * 64)
             .map(|_| crate::map_func::ExtendedTileLayout {
                 m6: 0,
                 m7: 0,
@@ -6423,8 +6422,9 @@ mod docking_tests {
         base[0].kind = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
         fixture::set(
             TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
+                // Write-capable: production stores through the descriptor.
+                base: base.as_mut_ptr().cast_const(),
+                extended: extended.as_mut_ptr().cast_const(),
                 count: 64 * 64,
                 assertions: true,
             },
@@ -6435,12 +6435,16 @@ mod docking_tests {
         shared.map = fixture::statics();
         shared.movement = Box::leak(Box::new(movement));
         let mut table = crate::test_tables::STATION_COMMANDS;
-        table.neutral_for_tile = record_industry;
+        table.docking_area = docking_area;
         table.shared = Box::leak(Box::new(shared));
         table.cost = &crate::test_tables::COMMAND_COSTS;
         table.command = &crate::test_tables::COMMANDS;
         // SAFETY: Every table outlives the context; no map reset occurs.
         let ctx = unsafe { super::Ctx::new(&raw const table) };
+        let industries = crate::industry::record::fixture::TestIndustries::new();
+        industries.add_at(0, |_| ());
+        let station = std::ptr::dangling_mut::<crate::station_type::Station>();
+        industries.add_at(1, |i| i.neutral_station = station);
         // Each buoy's four neighbours in direction order, then the valid ones the path reads.
         let cases: [(u32, [u32; 4], &[u32]); 2] = [
             // (0, 5): NE wraps to (63, 4), then SE, SW and NW.
@@ -6449,7 +6453,6 @@ mod docking_tests {
             (0, [u32::MAX, 64, 1, 0xffff_ffc0], &[64, 1]),
         ];
         for (buoy, neighbours, read) in cases {
-            INDUSTRY_READS.with_borrow_mut(Vec::clear);
             crate::services_assert::clear_failures();
             crate::map_func::with_native_debug(true, || {
                 let computed = [0, 1, 2, 3].map(|d| {
@@ -6462,7 +6465,31 @@ mod docking_tests {
                 assert_eq!(computed, neighbours, "buoy {buoy}");
                 ctx.check_for_docking_tile(TileIndex::from_base(buoy));
             });
-            assert_eq!(INDUSTRY_READS.with_borrow(Clone::clone), read);
+            assert_eq!(DOCKING_AREAS.take(), []);
+            assert_eq!(crate::services_assert::failure_count(), 0, "buoy {buoy}");
+            let world = crate::map_func::World::new(ctx.shared);
+            let tile = TileIndex::from_base(buoy);
+            // A docking tile is a water tile.
+            world.make_sea(tile, || false);
+            for &neighbour in read {
+                let _ = world.types.set_m2(TileIndex::from_base(neighbour), 1);
+                world.set_docking_tile(tile, false);
+                AREA.set(TileArea {
+                    tile: TileIndex::INVALID_TILE,
+                    w: 0,
+                    h: 0,
+                });
+                crate::map_func::with_native_debug(true, || ctx.check_for_docking_tile(tile));
+                assert_eq!(
+                    DOCKING_AREAS.take(),
+                    [station.cast()],
+                    "neighbour {neighbour}"
+                );
+                let area = AREA.get();
+                assert_eq!((area.tile, area.w, area.h), (tile, 1, 1));
+                assert!(world.is_docking_tile(tile));
+                let _ = world.types.set_m2(TileIndex::from_base(neighbour), 0);
+            }
             assert_eq!(crate::services_assert::failure_count(), 0, "buoy {buoy}");
         }
         // The same north-east step through TileAdd fails its x assertion.

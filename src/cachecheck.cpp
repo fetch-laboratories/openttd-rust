@@ -173,7 +173,7 @@ void CheckCaches()
 	for (Town *t : Town::Iterate()) old_town_stations_near.push_back(copy_stations(t->stations_near));
 
 	std::vector<StationsNear> old_industry_stations_near;
-	for (Industry *ind : Industry::Iterate()) old_industry_stations_near.push_back(copy_stations(ind->stations_near));
+	for (Industry *ind : _industry_pool.Iterate()) old_industry_stations_near.push_back(copy_stations(RustStationList<Station>(&ind->stations_near)));
 
 	std::vector<IndustriesNear> old_station_industries_near;
 	for (Station *st : Station::Iterate()) old_station_industries_near.push_back(copy_industries(st->industries_near));
@@ -228,8 +228,8 @@ void CheckCaches()
 		i++;
 	}
 	i = 0;
-	for (Industry *ind : Industry::Iterate()) {
-		if (copy_stations(ind->stations_near) != old_industry_stations_near[i]) {
+	for (Industry *ind : _industry_pool.Iterate()) {
+		if (copy_stations(RustStationList<Station>(&ind->stations_near)) != old_industry_stations_near[i]) {
 			Debug(desync, 2, "warning: industry stations near mismatch: industry {}", ind->index);
 		}
 		i++;

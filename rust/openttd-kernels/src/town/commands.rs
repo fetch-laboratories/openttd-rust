@@ -71,8 +71,6 @@ pub struct CommandServices {
     pub local_company: extern "C" fn() -> bool,
     pub next_waypoint: extern "C" fn(u32) -> Relation,
     pub next_depot: extern "C" fn(u32) -> Relation,
-    pub next_industry: extern "C" fn(u32) -> Relation,
-    pub industry_town_by_tile: extern "C" fn(u32) -> *mut TownHandle,
     pub remove_town_sign: extern "C" fn(*mut TownHandle),
     pub delete_town: extern "C" fn(*mut TownHandle),
     pub cleaning_pool: extern "C" fn() -> bool,
@@ -630,7 +628,10 @@ impl<'a> Commands<'a> {
                     TownID::from_base((self.shared.town_index)(current_tile.base())) == t.id
                 }
                 TileType::MP_INDUSTRY => {
-                    (self.s.industry_town_by_tile)(current_tile.base()) == t.shell
+                    crate::industry::town(crate::industry::get_by_tile(
+                        &self.world().types,
+                        current_tile,
+                    )) == t.shell
                 }
                 TileType::MP_OBJECT => {
                     if (self.shared.town_count)() == 1 {
@@ -1215,14 +1216,8 @@ unsafe fn town_destruct(s: &CommandServices, t: TownRef) {
     );
     if s.assertions {
         // Check no industry is related to us.
-        let mut from = 0;
-        loop {
-            let i = (s.next_industry)(from);
-            if i.next == u32::MAX {
-                break;
-            }
-            from = i.next;
-            native_check!(i.town != t.shell);
+        for i in crate::industry::INDUSTRY_POOL.iter() {
+            native_check!(crate::industry::town(i) != t.shell);
         }
         // ... and no object is related to us.
         for o in crate::object_base::iterate_objects() {
@@ -1324,8 +1319,6 @@ crate::abi::layouts! {
         local_company,
         next_waypoint,
         next_depot,
-        next_industry,
-        industry_town_by_tile,
         remove_town_sign,
         delete_town,
         cleaning_pool,
