@@ -125,12 +125,22 @@ EncodedString EncodedString::ReplaceParam(size_t param, StringParameter &&data) 
 }
 
 /**
+ * Decode the bytes of an encoded string.
+ * @param encoded The encoded bytes.
+ * @returns Decoded raw string.
+ */
+std::string DecodeEncodedBytes(std::string_view encoded)
+{
+	return GetString(STR_JUST_RAW_STRING, encoded);
+}
+
+/**
  * Decode the encoded string.
  * @returns Decoded raw string.
  */
 std::string EncodedString::GetDecodedString() const
 {
-	return GetString(STR_JUST_RAW_STRING, this->string);
+	return DecodeEncodedBytes(this->string);
 }
 
 /**

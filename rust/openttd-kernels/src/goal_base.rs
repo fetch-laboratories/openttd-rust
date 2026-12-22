@@ -21,7 +21,6 @@ use crate::owned_bytes;
 use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
 use crate::raw_field::{read_field, write_field};
 use crate::services::ByteSpan;
-use crate::services_assert::native_assert;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -113,8 +112,7 @@ impl GoalRef {
 
     /// `Goal::Get(index)` of a `size_t` index, which the pool's assertion tests in full.
     pub(crate) fn get(index: usize) -> Self {
-        native_assert!(index < GOAL_POOL.pool_size());
-        Self(GOAL_POOL.get(Goal::id(index)))
+        Self(GOAL_POOL.get_at(index))
     }
 }
 

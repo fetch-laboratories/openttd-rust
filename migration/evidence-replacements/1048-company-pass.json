@@ -17,7 +17,7 @@
     "oracle": "RETIRED WITH ITS BINDING (#1048, plan decision 6). The native case called the company table's vehicle_previous slot, the C++ carrier that returned a vehicle's previous part's ID with UINT32_MAX for none, which ChangeOwnershipOfCompanyItems used to delete only chain heads. The pass deletes the slot: the walk reads v->Previous() through the typed VehicleRef::previous accessor over the record's stored link. The Rust walk test deletes a company with a two-part train and observes that only the part with no previous link, the head, is deleted, its chain with it. No native body is left for the case to call.",
     "observations": {
       "A deleted company's vehicles are deleted only at their first part, by the stored previous link": [
-        "rust:lib:company::tests::evidence_tests::change_ownership_moves_ratings_rights_groups_and_stations"
+        "rust:lib:company::tests::evidence_tests::change_ownership_to_nobody_removes_the_company_s_items"
       ]
     }
   },

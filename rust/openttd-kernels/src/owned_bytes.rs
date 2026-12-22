@@ -14,24 +14,22 @@ pub(crate) unsafe fn copy(text: ByteSpan) -> NativeVec<u8> {
     NativeVec::from_vec(unsafe { text.bytes() }.to_vec())
 }
 
-/// `std::string::operator=`: replace the bytes with a copy of `text`, which may alias the
-/// existing allocation. `text` stays a raw span, so no Rust borrow of the old allocation is
-/// live when it is dropped; the copy is complete before the replacement.
+/// `std::string::operator=`: replace the bytes with a copy of `text`, which may alias them, in
+/// the storage there is when it fits. `text` stays a raw span, so no Rust borrow of the bytes
+/// is live when they change.
 ///
 /// # Safety
 /// `bytes` is live Rust-owned storage; accesses hold the game-state mutex or
 /// serialized startup/load. Assignment invalidates old views. `text` is readable for its
 /// length, and may be null only when empty.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "`std::string::operator=` on a record C++ reaches by pointer: copies the raw source span and stores through the raw destination."
 )]
 pub(crate) unsafe fn assign(bytes: *mut NativeVec<u8>, text: ByteSpan) {
-    // SAFETY: The caller's contract; the copy is complete before the drop.
-    let value = unsafe { copy(text) };
-    // SAFETY: The caller's contract: `bytes` is live, serialized storage, and no view of it
-    // is held across the store.
-    unsafe { *bytes = value };
+    // SAFETY: The caller's contract: `bytes` is live, serialized storage, no view of it is held
+    // across the store, and `text` is readable.
+    unsafe { NativeVec::assign(bytes, text.data, text.size) };
 }
 
 /// [`assign`] for C++.
@@ -86,5 +84,25 @@ mod tests {
             openttd_rust_owned_bytes_assign(&raw mut bytes, ByteSpan::EMPTY);
         };
         assert!(bytes.is_empty());
+    }
+
+    /// As `std::string`, an assignment that fits keeps the storage, one of an empty text
+    /// included, and a longer one takes new storage.
+    #[test]
+    #[expect(unsafe_code, reason = "assigns live storage from live spans")]
+    fn assignment_that_fits_keeps_the_storage() {
+        let mut bytes = NativeVec::from_vec(vec![b'x'; 200]);
+        let storage = bytes.as_mut_ptr();
+        let texts = [vec![b'a'; 150], Vec::new(), vec![b'b'; 200]];
+        for text in &texts {
+            // SAFETY: `bytes` is live and `text` is a live slice outside it.
+            unsafe { assign(&raw mut bytes, ByteSpan::of(text)) };
+            assert_eq!(bytes.as_slice(), text.as_slice());
+            assert_eq!(bytes.as_mut_ptr(), storage);
+        }
+        let longer = vec![b'c'; 201];
+        // SAFETY: As above.
+        unsafe { assign(&raw mut bytes, ByteSpan::of(&longer)) };
+        assert_eq!(bytes.as_slice(), longer.as_slice());
     }
 }
