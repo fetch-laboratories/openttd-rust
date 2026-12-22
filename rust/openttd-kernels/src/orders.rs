@@ -6980,11 +6980,7 @@ pub(crate) fn order_backup_clear_vehicle(v: VehicleRef, s: &Leaves) {
 /// and `destination` a `StationID`, `DepotID` or `WaypointID`. `hangar` is only used for
 /// airports in the destination: when false, remove airport and hangar orders; when true,
 /// remove either airport or hangar order.
-fn order_backup_remove_order(
-    r#type: OrderType,
-    destination: DestinationID,
-    hangar: bool,
-) {
+fn order_backup_remove_order(r#type: OrderType, destination: DestinationID, hangar: bool) {
     let airports = crate::newgrf_airport::runtime();
     for ob in iterate_order_backups() {
         for index in 0..ob.orders().len() {
@@ -7663,4 +7659,4 @@ crate::abi::layouts! {
 
 #[allow(unsafe_code)] // The tests build and read the fixture's native owners in place.
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -4,26 +4,28 @@
 //!
 //! The fixture holds a vehicle pool descriptor whose shells are the integers `index + 1`,
 //! each with a fresh record, `Consist` and `VehicleOrders`, and one order list record, all on
-//! the test's own thread.
+//! the test's own thread. The order backup pool is the production one, which a test reaches
+//! through [`TestBackups`].
 
 use super::{
-    CmdBulkChangeTimetable, CmdInsertOrder, CmdSetVehicleOnTime, Consist, Leaves, Order, OrderList,
-    OrderView, VehicleOrders, change_timetable, check_orders, cmd_bulk_change_timetable,
-    cmd_insert_order, cmd_set_vehicle_on_time, current_order, free, is_waiting_for_unbunching,
-    make_dummy, openttd_rust_consist_new, openttd_rust_order_list_new,
-    openttd_rust_order_vector_insert, openttd_rust_vehicle_orders_new, order_condition_compare,
-    process_conditional_order, remove_from_shared,
+    CmdBulkChangeTimetable, CmdInsertOrder, CmdSetVehicleOnTime, Consist, Leaves, Order,
+    OrderBackup, OrderBackupID, OrderList, OrderView, VehicleOrders, change_timetable,
+    check_orders, cmd_bulk_change_timetable, cmd_insert_order, cmd_set_vehicle_on_time,
+    current_order, free, is_waiting_for_unbunching, make_dummy, openttd_rust_consist_new,
+    openttd_rust_order_list_new, openttd_rust_order_vector_insert, openttd_rust_vehicle_orders_new,
+    order_condition_compare, process_conditional_order, remove_from_shared,
 };
 use crate::cargo_type::CargoType;
 use crate::command_type::DoCommandFlags;
 use crate::company_type::CompanyID;
+use crate::group_type::GroupID;
 use crate::order_type::{
     DestinationID, ModifyTimetableFlags, OrderConditionComparator, OrderConditionVariable,
     OrderDepotActionFlag, OrderDepotActionFlags, OrderDepotTypeFlags, OrderLoadType,
     OrderNonStopFlags, OrderType, OrderUnloadType, VehicleOrderID,
 };
 use crate::pool::{PoolDescriptor, PoolSlot};
-use crate::services::{CommandCost, CommandCostServices, Cost};
+use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
 use crate::station_type::StationID;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -56,6 +58,12 @@ thread_local! {
     static LIST: Cell<*mut OrderList> = const { Cell::new(null_mut()) };
     static INVALIDATED: RefCell<Vec<(u32, i32)>> = const { RefCell::new(Vec::new()) };
     static TICK: Cell<u64> = const { Cell::new(0) };
+    /// Each vehicle's name, by index.
+    static NAMES: RefCell<[Vec<u8>; SLOTS]> = const { RefCell::new([const { Vec::new() }; SLOTS]) };
+    /// The first vehicle `set_name` named, with its service interval at the call.
+    static RENAMED: Cell<Option<(usize, u16)>> = const { Cell::new(None) };
+    /// `_networking` and `_network_server`.
+    static NETWORK: Cell<(bool, bool)> = const { Cell::new((false, false)) };
 }
 
 /// The fixture pool's slot `index`.
@@ -83,6 +91,135 @@ unsafe extern "C" fn invalidate_vehicle_order(
     let index = u32::try_from(v.addr() - 1).unwrap();
     INVALIDATED.with_borrow_mut(|i| i.push((index, data)));
 }
+extern "C" fn vehicle_name(v: *mut ()) -> ByteSpan {
+    NAMES.with_borrow(|names| ByteSpan::of(&names[v.addr() - 1]))
+}
+extern "C" fn set_vehicle_name(v: *mut (), name: ByteSpan) {
+    let index = v.addr() - 1;
+    // SAFETY: The caller's live name, copied before anything changes it.
+    let name = unsafe { name.bytes() }.to_vec();
+    NAMES.with_borrow_mut(|names| names[index] = name);
+    // SAFETY: The fixture's live consist.
+    let interval =
+        unsafe { (*consist(VehicleRef::of(slot(index).record.cast()))).service_interval };
+    RENAMED.set(Some((index, interval)));
+}
+/// `Vehicle::Iterate(from)` over the fixture pool.
+extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
+    POOL_OWNER.with_borrow(|pool| {
+        let pool = pool.as_ref().expect("fixture pool");
+        (from as usize..pool.slots_len())
+            .map(|index| pool.slot(index).record)
+            .find(|record| !record.is_null())
+            .map(|record| VehicleRef::of(record.cast()))
+    })
+}
+extern "C" fn networking() -> bool {
+    NETWORK.get().0
+}
+extern "C" fn network_server() -> bool {
+    NETWORK.get().1
+}
+extern "C" fn company_table() -> *const crate::company::Services {
+    leak(crate::company::Services {
+        finance: leak(crate::company::FinanceServices {
+            networking,
+            ..crate::test_tables::FINANCE
+        }),
+        network_server,
+        ..crate::test_tables::COMPANY
+    })
+}
+extern "C" fn command_table() -> &'static crate::services::CommandServices {
+    leak(crate::services::CommandServices {
+        company: company_table,
+        ..crate::test_tables::COMMANDS
+    })
+}
+extern "C" fn command_post() -> &'static crate::command_post::Services {
+    leak(crate::command_post::Services {
+        command: command_table,
+        ..crate::test_tables::COMMAND_POST
+    })
+}
+extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
+    leak(crate::station_cmd::CommandServicesTable {
+        cost: &raw const FAKE_COSTS,
+        command: command_table(),
+        ..crate::test_tables::STATION_COMMANDS
+    })
+}
+static FAKE_COSTS: CommandCostServices = crate::test_kit::FAKE_COMMAND_COSTS;
+/// `Group::GetIfValid` over an empty group pool.
+extern "C" fn no_group(_: GroupID) -> crate::fleet::GroupRecord {
+    crate::fleet::GroupRecord {
+        shell: null_mut(),
+        group: null_mut(),
+        statistics: null_mut(),
+        index: 0,
+    }
+}
+
+/// Name the fixture vehicle `index`.
+pub(crate) fn set_name(index: usize, name: &[u8]) {
+    NAMES.with_borrow_mut(|names| names[index] = name.to_vec());
+}
+/// `v->index` of a fixture vehicle's shell, for the codec's reference saving.
+pub(crate) extern "C" fn shell_index(shell: *const c_void) -> u32 {
+    u32::try_from(shell.addr() - 1).unwrap()
+}
+/// The record of the fixture vehicle `index`, for the codec's pointer fixing.
+pub(crate) extern "C" fn record_at(index: usize) -> *mut c_void {
+    slot(index).record
+}
+
+/// `_networking` and `_network_server` for the orders tables this thread's fixtures make.
+pub(crate) fn set_network(networking: bool, server: bool) {
+    NETWORK.set((networking, server));
+}
+
+/// The process-wide order backup pool for one test: it holds [`crate::town::tests::GLOBAL_LOCK`]
+/// and empties the pool when it ends. A test that also takes the codec makes this first.
+#[must_use]
+pub(crate) struct TestBackups {
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+impl TestBackups {
+    pub(crate) fn new() -> Self {
+        Self {
+            _lock: crate::town::tests::GLOBAL_LOCK
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        }
+    }
+    /// The slot and backup of each live backup.
+    pub(crate) fn live(&self) -> Vec<(usize, *mut OrderBackup)> {
+        // SAFETY: The lock serializes the never-freed pool.
+        unsafe { super::order_backups().iter() }
+            .map(|(slot, _, ob)| (slot, ob))
+            .collect()
+    }
+    /// The live backup in `slot`.
+    pub(crate) fn at(&self, slot: usize) -> &OrderBackup {
+        let live = self.live();
+        let &(_, ob) = live.iter().find(|&&(s, _)| s == slot).expect("live backup");
+        // SAFETY: A live backup, which the test changes only through later calls.
+        unsafe { &*ob }
+    }
+}
+
+impl Drop for TestBackups {
+    fn drop(&mut self) {
+        for (slot, ob) in self.live() {
+            // SAFETY: A live backup. Its member names its slot again, so that deleting a loaded
+            // backup passes the assertion `deleting_a_loaded_backup_past_slot_0_asserts` tests.
+            unsafe { (*ob).index = OrderBackupID::from_base(u8::try_from(slot).unwrap()) };
+        }
+        super::clean_order_backup_pool();
+    }
+}
+
 extern "C" fn tick_counter() -> u64 {
     TICK.get()
 }
@@ -113,8 +250,8 @@ impl Drop for ScopedPool {
 
 /// Active orders fixture; keeps `POOL` and `POOL_VIEW` cleared before `TestPool` drops.
 #[must_use]
-struct Fixture {
-    leaves: &'static Leaves,
+pub(crate) struct Fixture {
+    pub(crate) leaves: &'static Leaves,
     // Declared before `_pool_owner` so TLS pointers restore before `TestPool` drops.
     _pool_view: ScopedTls<*const PoolDescriptor>,
     _pool: ScopedTls<*mut PoolDescriptor>,
@@ -123,7 +260,7 @@ struct Fixture {
 
 /// The thread's fixture: an empty pool of `SLOTS` slots, a fresh order list, and the
 /// orders table over them. The pool is owned by the returned [`Fixture`]; table owners are leaked.
-fn leaves() -> Fixture {
+pub(crate) fn leaves() -> Fixture {
     let pool = TestPool::<VehicleID, VehicleRecord, c_void>::new(SLOTS);
     let pool_mut = pool.descriptor_mut();
     let pool_view = pool.descriptor();
@@ -137,9 +274,15 @@ fn leaves() -> Fixture {
     });
     LIST.set(openttd_rust_order_list_new());
     INVALIDATED.with_borrow_mut(Vec::clear);
+    NAMES.set([const { Vec::new() }; SLOTS]);
+    RENAMED.set(None);
+    NETWORK.set((false, false));
     let shared = leak(crate::services::Services {
         local_company,
         tick_counter,
+        command_post,
+        station_commands,
+        vehicle_next,
         settings: leak(crate::settings_type::SettingAddresses {
             order_review_system: &raw const ORDER_REVIEW_SYSTEM,
             ..crate::settings_type::SettingAddresses::NULL
@@ -148,6 +291,10 @@ fn leaves() -> Fixture {
     });
     let maintenance = leak(crate::vehicle::maintenance::Services {
         shared,
+        group: leak(crate::fleet::GroupServices {
+            group_get_if_valid: no_group,
+            ..crate::test_tables::FLEET_GROUPS
+        }),
         ..crate::test_tables::MAINTENANCE
     });
     let base = leak(crate::vehicle::VehicleServices {
@@ -160,6 +307,16 @@ fn leaves() -> Fixture {
         base,
         invalidate_vehicle_order,
         scheduler,
+        vehicle_transactions: leak(crate::vehicle_transactions::TransactionServices {
+            shared,
+            groups: leak(crate::fleet::GroupServices {
+                vehicles: base,
+                ..crate::test_tables::FLEET_GROUPS
+            }),
+            name: vehicle_name,
+            set_name: set_vehicle_name,
+            ..crate::test_tables::VEHICLE_TRANSACTION
+        }),
         ..crate::test_tables::ORDERS
     });
     Fixture {
@@ -172,7 +329,7 @@ fn leaves() -> Fixture {
 
 /// `new (VehicleID(index)) Vehicle(kind)` in the fixture pool, a front engine of company 0
 /// with its consist and order owners.
-fn vehicle(index: usize, kind: VehicleType) -> VehicleRef {
+pub(crate) fn vehicle(index: usize, kind: VehicleType) -> VehicleRef {
     let record = VehicleRecord::new(ptr::without_provenance_mut(index + 1), kind);
     // SAFETY: The fresh record has no other access in progress.
     unsafe {
@@ -192,14 +349,14 @@ fn vehicle(index: usize, kind: VehicleType) -> VehicleRef {
     v.set_owner(CompanyID::from_base(0));
     v
 }
-fn consist(v: VehicleRef) -> *mut Consist {
+pub(crate) fn consist(v: VehicleRef) -> *mut Consist {
     super::consist(v).0
 }
 fn orders(v: VehicleRef) -> *mut VehicleOrders {
     super::vehicle_orders(v)
 }
 /// Link `vehicles`, in order, as the shared chain of the fixture list.
-fn share(vehicles: &[VehicleRef]) {
+pub(crate) fn share(vehicles: &[VehicleRef]) {
     let list = LIST.get();
     // SAFETY: The fixture's live owners, with no other access live.
     unsafe {
@@ -219,7 +376,7 @@ fn share(vehicles: &[VehicleRef]) {
 }
 /// Append `order` to the fixture list's orders, counting a manual order as `InsertOrderAt`
 /// counts it; each test sets the durations it reads.
-fn push(order: Order) {
+pub(crate) fn push(order: Order) {
     let list = LIST.get();
     // SAFETY: The fixture's live list; the order is copied in.
     unsafe {
@@ -1101,4 +1258,121 @@ fn check_orders_posts_the_original_advice() {
         check_orders(first, s);
         assert_eq!(take(), [news(message, u32::try_from(index).unwrap())]);
     }
+}
+
+/// `std::vector<Order>`: 300 appended orders move to a new allocation exactly where the
+/// target's standard library grows, an insertion copies a source that is one of the vector's
+/// own orders, an erase and a rotation leave the values of a `Vec` model, and a cleared vector
+/// keeps its allocation and shows default orders when it is resized again.
+#[test]
+fn order_vector_grows_and_edits_as_the_standard_vector() {
+    // libstdc++ and libc++ double the capacity; the MSVC library adds half of it.
+    #[cfg(target_env = "msvc")]
+    let growth = [1, 2, 3, 4, 6, 9, 13, 19, 28, 42, 63, 94, 141, 211, 316];
+    #[cfg(not(target_env = "msvc"))]
+    let growth = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512];
+    let station = |id| order_with(|o| o.make_go_to_station(StationID::from_base(id)));
+    let destinations = |orders: &super::Vector| -> Vec<u16> {
+        (0..orders.length)
+            // SAFETY: An index below the length names a live stored order.
+            .map(|i| unsafe { (*orders.data().add(i)).dest })
+            .collect()
+    };
+
+    let mut orders = super::Vector::new();
+    let mut model = Vec::new();
+    let mut capacities = Vec::new();
+    for id in 0..300 {
+        // SAFETY: The test's own vector and order.
+        unsafe { openttd_rust_order_vector_insert(&raw mut orders, orders.length, &station(id)) };
+        model.push(id);
+        if capacities.last() != Some(&orders.capacity) {
+            capacities.push(orders.capacity);
+        }
+    }
+    assert_eq!(capacities, growth);
+    assert_eq!(destinations(&orders), model);
+
+    // Fill the capacity, so that the aliased insertion also reallocates.
+    // SAFETY: As above; the source is a live order of the vector, which the export copies.
+    unsafe {
+        while orders.length < orders.capacity {
+            openttd_rust_order_vector_insert(&raw mut orders, orders.length, &station(999));
+            model.push(999);
+        }
+        let source = orders.data().add(7).cast_const();
+        openttd_rust_order_vector_insert(&raw mut orders, 2, source);
+        model.insert(2, 7);
+        assert_eq!(destinations(&orders), model);
+        orders.erase(1);
+        model.remove(1);
+        orders.rotate(2, 9);
+        model[2..=9].rotate_left(1);
+        assert_eq!(destinations(&orders), model);
+
+        let allocation = orders.data();
+        orders.resize(0);
+        orders.resize(2);
+        assert_eq!(orders.data(), allocation);
+        for index in 0..2 {
+            assert!(view(&*allocation.add(index)).equals(view(&Order::default())));
+        }
+    }
+}
+
+/// `OrderBackup`'s name: a backup takes the vehicle's; a restore clears it when another
+/// vehicle has the same name by then, and assigns it to the vehicle before the other consist
+/// properties, whose service interval the assignment therefore still sees unchanged.
+#[test]
+fn a_backup_carries_the_name_unless_another_vehicle_took_it() {
+    for (taken, expected) in [(false, &b"Flying Scotsman"[..]), (true, &b""[..])] {
+        let backups = TestBackups::new();
+        let fixture = leaves();
+        let s = fixture.leaves;
+        let v = vehicle(0, VehicleType::VEH_TRAIN);
+        let rebuilt = vehicle(1, VehicleType::VEH_TRAIN);
+        let tile = crate::tile_type::TileIndex::from_base(77);
+        v.set_tile(tile);
+        rebuilt.set_tile(tile);
+        NAMES.with_borrow_mut(|names| names[0] = b"Flying Scotsman".to_vec());
+        // SAFETY: The fixture's live consists.
+        unsafe {
+            (*consist(v)).service_interval = 150;
+            (*consist(rebuilt)).service_interval = 50;
+        }
+
+        super::order_backup_backup(v, 9, s);
+        assert_eq!(backups.at(0).name, b"Flying Scotsman");
+        assert_eq!(backups.at(0).tile, tile);
+
+        // The sold vehicle's name is free again, or the third vehicle has it.
+        NAMES.with_borrow_mut(|names| names[0].clear());
+        vehicle(2, VehicleType::VEH_TRAIN);
+        if taken {
+            NAMES.with_borrow_mut(|names| names[2] = b"Flying Scotsman".to_vec());
+        }
+        // The group command runs nested, as from the rebuild's command.
+        crate::command::openttd_rust_command_enter();
+        super::order_backup_restore(rebuilt, 9, s);
+        crate::command::openttd_rust_command_leave();
+
+        assert_eq!(NAMES.with_borrow(|names| names[1].clone()), expected);
+        assert_eq!(RENAMED.get(), Some((1, 50)));
+        // SAFETY: As above.
+        assert_eq!(unsafe { (*consist(rebuilt)).service_interval }, 150);
+        assert_eq!(backups.live(), []);
+    }
+}
+
+/// `PoolItem::operator delete`'s assertion: a loaded backup's `index` is 0, so deleting one
+/// that sits in slot 1 stops at the native assertion.
+#[test]
+fn deleting_a_loaded_backup_past_slot_0_asserts() {
+    if crate::services_assert::isolate_test_exit(
+        "orders::tests::deleting_a_loaded_backup_past_slot_0_asserts",
+    ) {
+        return;
+    }
+    let ob = super::allocate_order_backup_at(OrderBackupID::from_base(1)).unwrap();
+    ob.delete();
 }

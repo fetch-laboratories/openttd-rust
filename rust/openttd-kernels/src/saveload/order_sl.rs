@@ -18,8 +18,8 @@ use super::descriptor::{
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarType, VarTypes, copy, corrupt,
-    get_field_length, get_struct_list_length, iterate_array, set_array_index,
+    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarType, VarTypes,
+    copy, corrupt, get_field_length, get_struct_list_length, iterate_array, set_array_index,
     set_struct_list_length, version_before, version_before_minor,
 };
 use crate::bitmath_func::gb;
