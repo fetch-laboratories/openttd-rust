@@ -965,6 +965,21 @@ impl<T: PoolRecord> RecordPool<T> {
         unsafe { self.view().get(index) }
     }
 
+    /// `T::GetIfValid(index)`.
+    #[expect(unsafe_code, reason = "reads the live pool")]
+    pub(crate) fn get_if_valid(&self, index: T::Index) -> Option<*mut T> {
+        // SAFETY: The pool is never freed.
+        let item = unsafe { self.view().record(index) };
+        (!item.is_null()).then_some(item)
+    }
+
+    /// `T::GetPoolSize()`.
+    #[expect(unsafe_code, reason = "reads the live pool")]
+    pub(crate) fn pool_size(&self) -> usize {
+        // SAFETY: The pool is never freed.
+        unsafe { self.view().pool_size() }
+    }
+
     /// `T::GetNumItems()`.
     #[expect(unsafe_code, reason = "reads the live pool")]
     pub(crate) fn num_items(&self) -> usize {
@@ -1046,6 +1061,13 @@ impl<T: PoolRecord> RecordPool<T> {
         // SAFETY: The caller's contract.
         unsafe { delete_record(self.core(), item) };
     }
+
+    /// `CleanPool()`.
+    #[expect(unsafe_code, reason = "the live pool")]
+    pub(crate) fn clean(&self) {
+        // SAFETY: The module's contract.
+        unsafe { PoolCore::clean(self.core()) };
+    }
 }
 
 #[cfg(test)]
@@ -1053,13 +1075,6 @@ impl<T: PoolRecord> RecordPool<T> {
     /// A pool that `max_size` items fill, running the production operations.
     pub(crate) const fn small(max_size: usize) -> Self {
         Self::with_max_size(max_size)
-    }
-
-    /// `CleanPool()`.
-    #[expect(unsafe_code, reason = "the live pool")]
-    pub(crate) fn clean(&self) {
-        // SAFETY: The module's contract.
-        unsafe { PoolCore::clean(self.core()) };
     }
 }
 

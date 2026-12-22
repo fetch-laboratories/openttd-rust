@@ -18,7 +18,7 @@
 
 /* static */ bool ScriptGoal::IsValidGoal(GoalID goal_id)
 {
-	return openttd_rust_script_goal_is_valid_goal(&GetRustScriptHostServices(), goal_id.base()) != 0;
+	return openttd_rust_script_goal_is_valid_goal(goal_id.base()) != 0;
 }
 
 /* static */ bool ScriptGoal::IsValidGoalDestination(ScriptCompany::CompanyID company, GoalType type, SQInteger destination)
@@ -64,7 +64,7 @@
 
 /* static */ bool ScriptGoal::IsCompleted(GoalID goal_id)
 {
-	return openttd_rust_script_goal_is_completed(&GetRustScriptHostServices(), goal_id.base()) != 0;
+	return openttd_rust_script_goal_is_completed(goal_id.base()) != 0;
 }
 
 /* static */ bool ScriptGoal::DoQuestion(SQInteger uniqueid, uint32_t target, bool is_client, Text *question, QuestionType type, SQInteger buttons)

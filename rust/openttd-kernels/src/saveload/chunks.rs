@@ -165,13 +165,13 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     Entry::Rust(&super::cargomonitor_sl::CMDL),
     Entry::Rust(&super::cargomonitor_sl::CMPU),
     // _goal_chunk_handlers
-    native_entry(*b"GOAL"),
+    Entry::Rust(&super::goal_sl::GOAL),
     // _story_page_chunk_handlers
-    native_entry(*b"STPE"),
-    native_entry(*b"STPA"),
+    Entry::Rust(&super::story_sl::STPE),
+    Entry::Rust(&super::story_sl::STPA),
     // _league_chunk_handlers
-    native_entry(*b"LEAE"),
-    native_entry(*b"LEAT"),
+    Entry::Rust(&super::league_sl::LEAE),
+    Entry::Rust(&super::league_sl::LEAT),
     // _engine_chunk_handlers
     native_entry(*b"EIDS"),
     native_entry(*b"ENGN"),

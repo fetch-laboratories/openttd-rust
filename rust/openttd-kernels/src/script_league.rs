@@ -7,11 +7,11 @@
 //! fatal error of the encoder reaches `ScriptObject::DoPlanned`, which throws it once no Rust
 //! frame is on the stack.
 
+use crate::league_base::{LEAGUE_TABLE_POOL, LeagueTableElementRef};
 use crate::league_type::{LeagueTableElementID, LeagueTableID, Link};
 use crate::objectives::{
     CmdCreateLeagueTable, CmdCreateLeagueTableElement, CmdRemoveLeagueTableElement,
-    CmdUpdateLeagueTableElementData, CmdUpdateLeagueTableElementScore, Services as Objectives,
-    is_valid_link,
+    CmdUpdateLeagueTableElementData, CmdUpdateLeagueTableElementScore, is_valid_link,
 };
 use crate::script_company::{self, CompanyID};
 use crate::script_error::{
@@ -59,17 +59,14 @@ fn is_company_or_invalid(s: &Services, company: CompanyID) -> bool {
 }
 
 /// `ScriptLeagueTable::IsValidLeagueTable`: checks whether the given league table is valid.
-pub(crate) fn is_valid_league_table(o: &Objectives, table_id: LeagueTableID) -> bool {
-    (o.table_valid)(table_id)
+pub(crate) fn is_valid_league_table(table_id: LeagueTableID) -> bool {
+    LEAGUE_TABLE_POOL.get_if_valid(table_id).is_some()
 }
 
 /// `ScriptLeagueTable::IsValidLeagueTableElement`: checks whether the given league table
 /// element is valid.
-pub(crate) fn is_valid_league_table_element(
-    o: &Objectives,
-    element_id: LeagueTableElementID,
-) -> bool {
-    !(o.entry)(element_id).is_null()
+pub(crate) fn is_valid_league_table_element(element_id: LeagueTableElementID) -> bool {
+    LeagueTableElementRef::get_if_valid(element_id).is_some()
 }
 
 /// The texts of `ScriptLeagueTable::New`, in the original's order.
@@ -135,7 +132,7 @@ pub(crate) fn new_element(
         return Ok(false);
     }
 
-    if !enforce_precondition(is_valid_league_table(o, args.table)) {
+    if !enforce_precondition(is_valid_league_table(args.table)) {
         return Ok(false);
     }
 
@@ -200,7 +197,7 @@ pub(crate) fn update_element_data(
     if !enforce_deity_mode() {
         return Ok(false);
     }
-    if !enforce_precondition(is_valid_league_table_element(o, args.element)) {
+    if !enforce_precondition(is_valid_league_table_element(args.element)) {
         return Ok(false);
     }
 
@@ -233,7 +230,6 @@ pub(crate) fn update_element_data(
 
 /// `ScriptLeagueTable::UpdateElementScore`: update the score of a league table element.
 pub(crate) fn update_element_score(
-    s: &Services,
     element: LeagueTableElementID,
     rating: i64,
     score: &TextInput,
@@ -242,10 +238,7 @@ pub(crate) fn update_element_score(
     if !enforce_deity_mode() {
         return Ok(false);
     }
-    if !enforce_precondition(is_valid_league_table_element(
-        script_host::objectives(s),
-        element,
-    )) {
+    if !enforce_precondition(is_valid_league_table_element(element)) {
         return Ok(false);
     }
 
@@ -266,18 +259,11 @@ pub(crate) fn update_element_score(
 }
 
 /// `ScriptLeagueTable::RemoveElement`: remove a league table element.
-pub(crate) fn remove_element(
-    s: &Services,
-    element: LeagueTableElementID,
-    plan: &mut CommandPlan,
-) -> bool {
+pub(crate) fn remove_element(element: LeagueTableElementID, plan: &mut CommandPlan) -> bool {
     if !enforce_deity_mode() {
         return false;
     }
-    if !enforce_precondition(is_valid_league_table_element(
-        script_host::objectives(s),
-        element,
-    )) {
+    if !enforce_precondition(is_valid_league_table_element(element)) {
         return false;
     }
 
@@ -288,11 +274,8 @@ pub(crate) fn remove_element(
 /// `ScriptLeagueTable::IsValidLeagueTable`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_league_is_valid_league_table(
-    s: &Services,
-    table_id: LeagueTableID,
-) -> u8 {
-    u8::from(is_valid_league_table(script_host::objectives(s), table_id))
+pub extern "C" fn openttd_rust_script_league_is_valid_league_table(table_id: LeagueTableID) -> u8 {
+    u8::from(is_valid_league_table(table_id))
 }
 
 /// `ScriptLeagueTable::New`.
@@ -324,13 +307,9 @@ pub unsafe extern "C" fn openttd_rust_script_league_new(
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_league_is_valid_league_table_element(
-    s: &Services,
     element_id: LeagueTableElementID,
 ) -> u8 {
-    u8::from(is_valid_league_table_element(
-        script_host::objectives(s),
-        element_id,
-    ))
+    u8::from(is_valid_league_table_element(element_id))
 }
 
 /// `ScriptLeagueTable::NewElement`.
@@ -400,13 +379,13 @@ pub unsafe extern "C" fn openttd_rust_script_league_update_element_data(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_league_update_element_score(
     plan: &mut CommandPlan,
-    s: &Services,
+    _: &Services,
     element: LeagueTableElementID,
     rating: i64,
     score: *const TextInput,
 ) -> u8 {
     // SAFETY: This function's contract.
-    let result = update_element_score(s, element, rating, unsafe { &*score }, plan);
+    let result = update_element_score(element, rating, unsafe { &*score }, plan);
     plan.status(result).base()
 }
 
@@ -415,8 +394,8 @@ pub unsafe extern "C" fn openttd_rust_script_league_update_element_score(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_league_remove_element(
     plan: &mut CommandPlan,
-    s: &Services,
+    _: &Services,
     element: LeagueTableElementID,
 ) -> u8 {
-    u8::from(remove_element(s, element, plan))
+    u8::from(remove_element(element, plan))
 }

@@ -32,37 +32,29 @@ fn goal_question_matrix_matches_original_without_side_effects() {
     extern "C" fn deity() -> u8 {
         CompanyID::OWNER_DEITY.base()
     }
-    // This Rust-only mock supplies the original nonempty text observation.
-    #[cfg(test)]
-    extern "C" fn text_empty(_: *const super::EncodedString) -> bool {
-        false
-    }
     const SHARED: crate::services::Services = crate::services::Services {
         current_company: deity,
         ..crate::test_tables::SHARED
     };
     let services = super::Services {
         shared: &SHARED,
-        text_empty,
         ..crate::test_tables::OBJECTIVES
     };
     let oracle = crate::oracle::parse(include_str!("question-oracle.txt"));
     let mut actual = Vec::new();
     // Keep the original fixture's kind/button order, global company and test flags.
-    // The opaque token is read only by text_empty. Native EncodedString allocation,
     // CommandCost encoding and the real client/window/event routes remain in the scenario.
-    let token = 0_u8;
     for kind in 0..=4 {
         for buttons in [0, 1, 7, 15, u32::MAX] {
-            // Only text_empty can receive the live opaque token. All other callbacks abort,
-            // so test mode must not publish a question or an event.
+            // Every other callback aborts, so test mode must not publish a question or an
+            // event.
             let cmd = super::CmdGoalQuestion {
                 uniqueid: 42,
                 target: u32::from(CompanyID::Invalid.base()),
                 is_client: false,
                 button_mask: buttons,
                 r#type: GoalQuestionType::from_underlying(kind),
-                text: (&raw const token).cast(),
+                text: crate::services::ByteSpan::of(b"question"),
             };
             // The facade's route: the record by address through the export shim.
             let result = super::openttd_rust_goal_question_abi(&services, 0, &raw const cmd);

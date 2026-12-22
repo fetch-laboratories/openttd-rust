@@ -35,13 +35,3 @@ impl StoryPageID {
     /// Native `INVALID`.
     pub const Invalid: Self = Self(u16::MAX);
 }
-/// Opaque native `StoryPageElement`; valid only while its native pool shell lives.
-#[repr(C)]
-pub struct StoryPageElement {
-    _private: [u8; 0],
-}
-/// Opaque native `StoryPage`; valid only while its native pool shell lives.
-#[repr(C)]
-pub struct StoryPage {
-    _private: [u8; 0],
-}

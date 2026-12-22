@@ -1,31 +1,39 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The commands of `goal.cpp`, `story.cpp` and `league_cmd.cpp`, with
-//! `Goal::IsValidGoalDestination`, `VerifyElementContentParameters`, `UpdateElement`,
-//! `IsValidLink` and the two sort counters of `story.cpp`.
+//! `Goal::IsValidGoalDestination`, `VerifyElementContentParameters`, `UpdateElement` and
+//! `IsValidLink`.
 //!
-//! Goals, story pages, their elements, league tables and their elements stay in their native
-//! pools, and their strings stay native `EncodedString`s. [`Services`] reaches each member a
-//! body reads or writes through a leaf that returns the member's address. Contract: a command
-//! runs with the game-state mutex held; a record's address is live from the lookup or
-//! allocation that returns it until the service that deletes it, and no address is used after
-//! that deletion. Rust loads and stores through an address at the original's point and holds
-//! no reference across a call.
+//! Goals, story pages, their elements, league tables and their elements are the records of
+//! their pools (`goal_base.rs`, `story_base.rs`, `league_base.rs`), read and written in place.
+//! Contract: a command runs with the game-state mutex held; a record is live from the lookup or
+//! allocation that returns it until its deletion. Rust loads and stores at the original's point
+//! and holds no reference across a call. A command's text is a span of the caller's encoded
+//! string, readable for the call.
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company::PoolCursor;
 use crate::company_type::{CompanyID, Owner};
+use crate::goal_base::{GOAL_POOL, Goal, GoalRef};
 use crate::goal_type::{
-    GOAL_QUESTION_BUTTON_COUNT, Goal, GoalID, GoalQuestionType, GoalType, GoalTypeID,
+    GOAL_QUESTION_BUTTON_COUNT, GoalID, GoalQuestionType, GoalType, GoalTypeID,
 };
-use crate::league_type::{
-    LeagueTableElement, LeagueTableElementID, LeagueTableID, Link, LinkTargetID, LinkType,
+use crate::league_base::{
+    LEAGUE_TABLE_ELEMENT_POOL, LEAGUE_TABLE_POOL, LeagueTable, LeagueTableElement,
+    LeagueTableElementRef, league_table_index,
 };
+use crate::league_type::{LeagueTableElementID, LeagueTableID, Link, LinkTargetID, LinkType};
 use crate::map_func::World;
 use crate::network_connection::ClientInfo;
 use crate::network_type::ClientID;
+use crate::owned_bytes;
 use crate::script_event_types::ScriptEvent;
 use crate::script_goal::QuestionButton;
-use crate::story_base::{StoryPageButtonData, StoryPageElementType};
-use crate::story_type::{StoryPage, StoryPageElement, StoryPageElementID, StoryPageID};
+use crate::services::ByteSpan;
+use crate::story_base::{
+    STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL, StoryPage, StoryPageButtonData, StoryPageElement,
+    StoryPageElementRef, StoryPageElementType, StoryPageRef, iterate_story_page_elements,
+    set_story_page_element_next_sort_value, set_story_page_next_sort_value,
+    story_page_element_next_sort_value, story_page_next_sort_value,
+};
+use crate::story_type::{StoryPageElementID, StoryPageID};
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarDate;
 use crate::vehicle_type::VehicleID;
@@ -34,19 +42,10 @@ use crate::window_func::{
 };
 use crate::window_type::{WindowClass, WindowNumber};
 
-/// A native `EncodedString`, the C++ class holding an encoded string, which stays inside its
-/// record or the command's arguments. `strings_type::EncodedString` is a Rust value of its
-/// own and cannot stand for a string stored inside a C++ record, so bodies pass this one by
-/// address.
-#[repr(C)]
-pub struct EncodedString {
-    _private: [u8; 0],
-}
-
-/// The native operations and record members the objectives commands use.
+/// The native operations the objectives commands use.
 #[repr(C)]
 pub struct Services {
-    /// The company table: `_networking`, `_network_server` and the two pool deletions.
+    /// The company table: `_networking` and `_network_server`.
     pub company: &'static crate::company::Services,
     /// The road command table, for its `Town::IsValidID`.
     pub road_commands: &'static crate::road_cmd::RoadCommandServices,
@@ -54,179 +53,24 @@ pub struct Services {
     pub scheduler: &'static crate::vehicle::scheduler::SchedulerServices,
     /// The shared table.
     pub shared: &'static crate::services::Services,
-    /// `StoryPageElement::GetIfValid(index)`.
-    pub element: extern "C" fn(StoryPageElementID) -> *mut StoryPageElement,
-    /// `new StoryPageElement(sort_value, type, page)`: the element and its index.
-    pub element_allocate: extern "C" fn(u32, StoryPageElementType, StoryPageID) -> PoolCursor,
-    /// `StoryPageElement::CanAllocateItem()`.
-    pub element_can_allocate: extern "C" fn() -> bool,
-    /// `StoryPageElement::GetNumItems()`.
-    pub element_count: extern "C" fn() -> u32,
-    /// `delete pe`.
-    pub element_destroy: extern "C" fn(*mut StoryPageElement),
-    /// `StoryPageElement::Iterate(from)`'s next element.
-    pub element_next: extern "C" fn(u32) -> PoolCursor,
-    /// `&pe->page`.
-    pub element_page: extern "C" fn(*mut StoryPageElement) -> *mut StoryPageID,
-    /// `&pe->referenced_id`.
-    pub element_referenced_id: extern "C" fn(*mut StoryPageElement) -> *mut u32,
-    /// `&pe->sort_value`.
-    pub element_sort_value: extern "C" fn(*mut StoryPageElement) -> *mut u32,
-    /// `&pe->text`.
-    pub element_text: extern "C" fn(*mut StoryPageElement) -> *mut EncodedString,
-    /// `&pe->type`.
-    pub element_type: extern "C" fn(*mut StoryPageElement) -> *mut StoryPageElementType,
-    /// `LeagueTableElement::GetIfValid(index)`.
-    pub entry: extern "C" fn(LeagueTableElementID) -> *mut LeagueTableElement,
-    /// `new LeagueTableElement(table, rating, company, text, score, link)->index`.
-    pub entry_allocate: extern "C" fn(
-        LeagueTableID,
-        i64,
-        CompanyID,
-        *const EncodedString,
-        *const EncodedString,
-        Link,
-    ) -> LeagueTableElementID,
-    /// `LeagueTableElement::CanAllocateItem()`.
-    pub entry_can_allocate: extern "C" fn() -> bool,
-    /// `&lte->company`.
-    pub entry_company: extern "C" fn(*mut LeagueTableElement) -> *mut CompanyID,
-    /// `delete lte`.
-    pub entry_destroy: extern "C" fn(*mut LeagueTableElement),
-    /// `&lte->link`.
-    pub entry_link: extern "C" fn(*mut LeagueTableElement) -> *mut Link,
-    /// `&lte->rating`.
-    pub entry_rating: extern "C" fn(*mut LeagueTableElement) -> *mut i64,
-    /// `&lte->score`.
-    pub entry_score: extern "C" fn(*mut LeagueTableElement) -> *mut EncodedString,
-    /// `&lte->table`.
-    pub entry_table: extern "C" fn(*mut LeagueTableElement) -> *mut LeagueTableID,
-    /// `&lte->text`.
-    pub entry_text: extern "C" fn(*mut LeagueTableElement) -> *mut EncodedString,
-    /// `Goal::GetIfValid(index)`.
-    pub goal: extern "C" fn(GoalID) -> *mut Goal,
-    /// `new Goal(type, dest, company, text)`: the goal and its index.
-    pub goal_allocate:
-        extern "C" fn(GoalType, GoalTypeID, CompanyID, *const EncodedString) -> PoolCursor,
-    /// `Goal::CanAllocateItem()`.
-    pub goal_can_allocate: extern "C" fn() -> bool,
-    /// `&g->company`.
-    pub goal_company: extern "C" fn(*mut Goal) -> *mut CompanyID,
-    /// `&g->completed`.
-    pub goal_completed: extern "C" fn(*mut Goal) -> *mut bool,
-    /// `Goal::GetNumItems()`.
-    pub goal_count: extern "C" fn() -> u32,
-    /// `&g->dst`.
-    pub goal_dst: extern "C" fn(*mut Goal) -> *mut GoalTypeID,
-    /// `Goal::Get(index)`, with the `size_t` index and the pool's native assertion.
-    pub goal_get: extern "C" fn(usize) -> *mut Goal,
-    /// `&g->progress`.
-    pub goal_progress: extern "C" fn(*mut Goal) -> *mut EncodedString,
-    /// `&g->text`.
-    pub goal_text: extern "C" fn(*mut Goal) -> *mut EncodedString,
-    /// `&g->type`.
-    pub goal_type: extern "C" fn(*mut Goal) -> *mut GoalType,
     /// `Industry::IsValidID(index)`, with the full `uint32_t` the callers pass.
     pub industry_valid: extern "C" fn(u32) -> bool,
-    /// `StoryPage::GetIfValid(index)`.
-    pub page: extern "C" fn(u32) -> *mut StoryPage,
-    /// `new StoryPage(sort_value, date, company, title)->index`.
-    pub page_allocate:
-        extern "C" fn(u32, CalendarDate, CompanyID, *const EncodedString) -> StoryPageID,
-    /// `StoryPage::CanAllocateItem()`.
-    pub page_can_allocate: extern "C" fn() -> bool,
-    /// `&p->company`.
-    pub page_company: extern "C" fn(*mut StoryPage) -> *mut CompanyID,
-    /// `StoryPage::GetNumItems()`.
-    pub page_count: extern "C" fn() -> u32,
-    /// `&p->date`.
-    pub page_date: extern "C" fn(*mut StoryPage) -> *mut CalendarDate,
-    /// `StoryPage::Get(index)`, with the pool's native assertion.
-    pub page_get: extern "C" fn(StoryPageID) -> *mut StoryPage,
-    /// `&p->sort_value`.
-    pub page_sort_value: extern "C" fn(*mut StoryPage) -> *mut u32,
-    /// `&p->title`.
-    pub page_title: extern "C" fn(*mut StoryPage) -> *mut EncodedString,
     /// `ShowGoalQuestion(id, type, button_mask, question)`.
-    pub question_show: extern "C" fn(u16, GoalQuestionType, u32, *const EncodedString),
+    pub question_show: extern "C" fn(u16, GoalQuestionType, u32, ByteSpan),
     /// `ShowStoryBook(company, page_id, true)`.
     pub story_show: extern "C" fn(CompanyID, StoryPageID),
-    /// `new LeagueTable(title, header, footer)->index`.
-    pub table_allocate: extern "C" fn(
-        *const EncodedString,
-        *const EncodedString,
-        *const EncodedString,
-    ) -> LeagueTableID,
-    /// `LeagueTable::CanAllocateItem()`.
-    pub table_can_allocate: extern "C" fn() -> bool,
-    /// `LeagueTable::IsValidID(index)`.
-    pub table_valid: extern "C" fn(LeagueTableID) -> bool,
-    /// `*member = text`.
-    pub text_assign: extern "C" fn(*mut EncodedString, *const EncodedString),
-    /// `text.empty()`.
-    pub text_empty: extern "C" fn(*const EncodedString) -> bool,
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDStoryState" ["probe"] => StoryState {
-        page_next_sort,
-        element_next_sort,
-    };
     "OpenTTDObjectivesServices" ["probe"] => Services {
         company,
         road_commands,
         scheduler,
         shared,
-        element,
-        element_allocate,
-        element_can_allocate,
-        element_count,
-        element_destroy,
-        element_next,
-        element_page,
-        element_referenced_id,
-        element_sort_value,
-        element_text,
-        element_type,
-        entry,
-        entry_allocate,
-        entry_can_allocate,
-        entry_company,
-        entry_destroy,
-        entry_link,
-        entry_rating,
-        entry_score,
-        entry_table,
-        entry_text,
-        goal,
-        goal_allocate,
-        goal_can_allocate,
-        goal_company,
-        goal_completed,
-        goal_count,
-        goal_dst,
-        goal_get,
-        goal_progress,
-        goal_text,
-        goal_type,
         industry_valid,
-        page,
-        page_allocate,
-        page_can_allocate,
-        page_company,
-        page_count,
-        page_date,
-        page_get,
-        page_sort_value,
-        page_title,
         question_show,
         story_show,
-        table_allocate,
-        table_can_allocate,
-        table_valid,
-        text_assign,
-        text_empty,
     };
 }
 
@@ -234,7 +78,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// Arguments of `CmdGoalQuestion`, in command order.
     #[derive(Clone, Copy)]
-    "OpenTTDCmdGoalQuestion" ["objectives"] => pub struct CmdGoalQuestion<T = *const EncodedString> {
+    "OpenTTDCmdGoalQuestion" ["objectives"] => pub struct CmdGoalQuestion<T = ByteSpan> {
         /// Unique ID to use for this question.
         pub uniqueid: u16,
         /// Company or client for which this question is.
@@ -246,11 +90,11 @@ crate::abi::shared_records! {
         /// Question type.
         pub r#type: GoalQuestionType,
         /// Text of the question.
-        pub text: T => class,
+        pub text: T => "OpenTTDByteSpan",
     }
     /// Arguments of `CmdCreateStoryPageElement`, in command order.
     #[derive(Clone, Copy)]
-    "OpenTTDCmdCreateStoryPageElement" ["objectives"] => pub struct CmdCreateStoryPageElement<T = *const EncodedString> {
+    "OpenTTDCmdCreateStoryPageElement" ["objectives"] => pub struct CmdCreateStoryPageElement<T = ByteSpan> {
         /// Tile location if it is a location page element, otherwise unused.
         pub tile: TileIndex,
         /// The page which the element belongs to.
@@ -260,11 +104,11 @@ crate::abi::shared_records! {
         /// Id of referenced object
         pub reference: u32,
         /// Text content in case it is a text or location page element
-        pub text: T => class,
+        pub text: T => "OpenTTDByteSpan",
     }
     /// Arguments of `CmdCreateLeagueTableElement`, in command order.
     #[derive(Clone, Copy)]
-    "OpenTTDCmdCreateLeagueTableElement" ["objectives"] => pub struct CmdCreateLeagueTableElement<T = *const EncodedString> {
+    "OpenTTDCmdCreateLeagueTableElement" ["objectives"] => pub struct CmdCreateLeagueTableElement<T = ByteSpan> {
         /// Id of the league table this element belongs to
         pub table: LeagueTableID,
         /// Value that elements are ordered by
@@ -272,65 +116,14 @@ crate::abi::shared_records! {
         /// Company to show the colour blob for or `CompanyID::Invalid()`
         pub company: CompanyID,
         /// Text of the element
-        pub text: T => class,
+        pub text: T => "OpenTTDByteSpan",
         /// String representation of the score associated with the element
-        pub score: T => class,
+        pub score: T => "OpenTTDByteSpan",
         /// Type of the referenced object
         pub link_type: LinkType,
         /// Id of the referenced object (`LinkTargetID`)
         pub link_target: u32,
     }
-}
-
-/// The value at a member address a leaf returned.
-#[allow(unsafe_code, reason = "a field-sized load of a live native member")]
-pub(crate) fn load<T: Copy>(member: *mut T) -> T {
-    // SAFETY: The module contract: the leaf returned the address of a live record's member.
-    unsafe { member.read() }
-}
-
-/// Store `value` at a member address a leaf returned.
-#[allow(unsafe_code, reason = "a field-sized store to a live native member")]
-fn store<T>(member: *mut T, value: T) {
-    // SAFETY: The module contract: the leaf returned the address of a live record's member.
-    unsafe { member.write(value) }
-}
-
-/// `_story_page_next_sort_value` and `_story_page_element_next_sort_value`. Native loader
-/// aliases and Rust share this one process-wide allocation under the game-state mutex.
-#[repr(C)]
-pub struct StoryState {
-    /// `_story_page_next_sort_value`.
-    pub page_next_sort: u32,
-    /// `_story_page_element_next_sort_value`.
-    pub element_next_sort: u32,
-}
-static STORY: crate::game_state::GameState<std::mem::MaybeUninit<StoryState>> =
-    crate::game_state::GameState::new(std::mem::MaybeUninit::zeroed());
-
-/// The story counters' process-wide allocation, for the native loader's aliases.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_story_storage() -> *mut StoryState {
-    STORY.get().cast()
-}
-
-/// `&_story_page_next_sort_value`.
-fn story_page_next_sort_value() -> *mut u32 {
-    STORY
-        .get()
-        .cast::<u8>()
-        .wrapping_add(std::mem::offset_of!(StoryState, page_next_sort))
-        .cast()
-}
-
-/// `&_story_page_element_next_sort_value`.
-fn story_page_element_next_sort_value() -> *mut u32 {
-    STORY
-        .get()
-        .cast::<u8>()
-        .wrapping_add(std::mem::offset_of!(StoryState, element_next_sort))
-        .cast()
 }
 
 /// `_current_company`.
@@ -420,11 +213,10 @@ pub(crate) fn is_valid_goal_destination(
         }
 
         GoalType::GT_STORY_PAGE => {
-            let page = (s.page)(dest);
-            if page.is_null() {
+            let Some(page) = StoryPageRef::get_if_valid(dest) else {
                 return false;
-            }
-            let story_company = load((s.page_company)(page));
+            };
+            let story_company = page.company();
             if if company == CompanyID::Invalid {
                 story_company != CompanyID::Invalid
             } else {
@@ -441,7 +233,7 @@ pub(crate) fn is_valid_goal_destination(
 
 /// Arguments of `CmdCreateGoal`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdCreateGoal<T = *const EncodedString> {
+pub(crate) struct CmdCreateGoal<T = ByteSpan> {
     /// Company for which this goal is.
     pub company: CompanyID,
     /// `GoalType` of destination.
@@ -453,10 +245,7 @@ pub(crate) struct CmdCreateGoal<T = *const EncodedString> {
 }
 
 /// `CmdCreateGoal`: create a new goal. Returns whether it succeeded and the new goal.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "`g->index` is the goal's `GoalID`, a `uint16_t` pool index"
-)]
+#[expect(unsafe_code, reason = "copies the command's text")]
 pub(crate) fn cmd_create_goal(
     s: &Services,
     flags: DoCommandFlags,
@@ -468,14 +257,14 @@ pub(crate) fn cmd_create_goal(
         dest,
         text,
     } = cmd;
-    if !(s.goal_can_allocate)() {
+    if !GOAL_POOL.can_allocate(1) {
         return (false, GoalID::Invalid);
     }
 
     if current_company(s) != Owner::OWNER_DEITY {
         return (false, GoalID::Invalid);
     }
-    if (s.text_empty)(text) {
+    if text.size == 0 {
         return (false, GoalID::Invalid);
     }
     if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
@@ -486,11 +275,17 @@ pub(crate) fn cmd_create_goal(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let g = (s.goal_allocate)(r#type, dest, company, text);
-        let goal = g.item.cast::<Goal>();
+        let g = GoalRef(GOAL_POOL.allocate(s.shared, |index| Goal {
+            company,
+            r#type,
+            dst: dest,
+            // SAFETY: The module's contract: the text is readable for the call.
+            text: unsafe { owned_bytes::copy(text) },
+            ..Goal::new(index)
+        }));
 
-        invalidate_goals_list(load((s.goal_company)(goal)));
-        if (s.goal_count)() == 1 {
+        invalidate_goals_list(g.company());
+        if GOAL_POOL.num_items() == 1 {
             invalidate_window_data(
                 WindowClass::WC_MAIN_TOOLBAR,
                 WindowNumber::from_base(0),
@@ -498,7 +293,7 @@ pub(crate) fn cmd_create_goal(
                 false,
             );
         }
-        return (true, GoalID::from_base(g.index as u16));
+        return (true, g.index());
     }
 
     (true, GoalID::Invalid)
@@ -517,17 +312,16 @@ pub(crate) fn cmd_remove_goal(s: &Services, flags: DoCommandFlags, cmd: CmdRemov
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let g = (s.goal)(goal);
-    if g.is_null() {
+    let Some(g) = GoalRef::get_if_valid(goal) else {
         return false;
-    }
+    };
 
     if flags.test(DoCommandFlag::Execute) {
-        let c = load((s.goal_company)(g));
-        (s.company.delete_goal)(g);
+        let c = g.company();
+        g.delete();
 
         invalidate_goals_list(c);
-        if (s.goal_count)() == 0 {
+        if GOAL_POOL.num_items() == 0 {
             invalidate_window_data(
                 WindowClass::WC_MAIN_TOOLBAR,
                 WindowNumber::from_base(0),
@@ -561,17 +355,16 @@ pub(crate) fn cmd_set_goal_destination(
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let g = (s.goal)(goal);
-    if g.is_null() {
+    let Some(g) = GoalRef::get_if_valid(goal) else {
         return false;
-    }
-    if !is_valid_goal_destination(s, load((s.goal_company)(g)), r#type, dest) {
+    };
+    if !is_valid_goal_destination(s, g.company(), r#type, dest) {
         return false;
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        store((s.goal_type)(g), r#type);
-        store((s.goal_dst)(g), dest);
+        g.set_type(r#type);
+        g.set_dst(dest);
     }
 
     true
@@ -579,7 +372,7 @@ pub(crate) fn cmd_set_goal_destination(
 
 /// Arguments of `CmdSetGoalText`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdSetGoalText<T = *const EncodedString> {
+pub(crate) struct CmdSetGoalText<T = ByteSpan> {
     /// `GoalID` to update.
     pub goal: GoalID,
     /// Text of the goal.
@@ -592,18 +385,17 @@ pub(crate) fn cmd_set_goal_text(s: &Services, flags: DoCommandFlags, cmd: CmdSet
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let g = (s.goal)(goal);
-    if g.is_null() {
+    let Some(g) = GoalRef::get_if_valid(goal) else {
         return false;
-    }
-    if (s.text_empty)(text) {
+    };
+    if text.size == 0 {
         return false;
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        (s.text_assign)((s.goal_text)(g), text);
+        g.set_text(text);
 
-        invalidate_goals_list(load((s.goal_company)(g)));
+        invalidate_goals_list(g.company());
     }
 
     true
@@ -611,7 +403,7 @@ pub(crate) fn cmd_set_goal_text(s: &Services, flags: DoCommandFlags, cmd: CmdSet
 
 /// Arguments of `CmdSetGoalProgress`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdSetGoalProgress<T = *const EncodedString> {
+pub(crate) struct CmdSetGoalProgress<T = ByteSpan> {
     /// `GoalID` to update.
     pub goal: GoalID,
     /// Progress text of the goal.
@@ -628,15 +420,14 @@ pub(crate) fn cmd_set_goal_progress(
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let g = (s.goal)(goal);
-    if g.is_null() {
+    let Some(g) = GoalRef::get_if_valid(goal) else {
         return false;
-    }
+    };
 
     if flags.test(DoCommandFlag::Execute) {
-        (s.text_assign)((s.goal_progress)(g), text);
+        g.set_progress(text);
 
-        invalidate_goals_list(load((s.goal_company)(g)));
+        invalidate_goals_list(g.company());
     }
 
     true
@@ -661,15 +452,14 @@ pub(crate) fn cmd_set_goal_completed(
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let g = (s.goal)(goal);
-    if g.is_null() {
+    let Some(g) = GoalRef::get_if_valid(goal) else {
         return false;
-    }
+    };
 
     if flags.test(DoCommandFlag::Execute) {
-        store((s.goal_completed)(g), completed);
+        g.set_completed(completed);
 
-        invalidate_goals_list(load((s.goal_company)(g)));
+        invalidate_goals_list(g.company());
     }
 
     true
@@ -709,7 +499,7 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    if (s.text_empty)(text) {
+    if text.size == 0 {
         return false;
     }
     if is_client {
@@ -826,7 +616,7 @@ fn verify_element_content_parameters(
     r#type: StoryPageElementType,
     tile: TileIndex,
     reference: u32,
-    text: *const EncodedString,
+    text: ByteSpan,
 ) -> bool {
     let button_data = StoryPageButtonData {
         referenced_id: reference,
@@ -834,12 +624,12 @@ fn verify_element_content_parameters(
 
     match r#type {
         StoryPageElementType::SPET_TEXT => {
-            if (s.text_empty)(text) {
+            if text.size == 0 {
                 return false;
             }
         }
         StoryPageElementType::SPET_LOCATION => {
-            if (s.text_empty)(text) {
+            if text.size == 0 {
                 return false;
             }
             if !is_valid_tile(s, tile) {
@@ -848,13 +638,12 @@ fn verify_element_content_parameters(
         }
         StoryPageElementType::SPET_GOAL => {
             let goal = GoalID::from_base(reference as u16);
-            let g = (s.goal)(goal);
-            if g.is_null() {
+            let Some(g) = GoalRef::get_if_valid(goal) else {
                 return false;
-            }
+            };
             /* Reject company specific goals on global pages */
-            if load((s.page_company)((s.page_get)(page_id))) == CompanyID::Invalid
-                && load((s.goal_company)(g)) != CompanyID::Invalid
+            if StoryPageRef::get(page_id).company() == CompanyID::Invalid
+                && g.company() != CompanyID::Invalid
             {
                 return false;
             }
@@ -903,29 +692,23 @@ fn verify_element_content_parameters(
 
 /// `UpdateElement` (`story.cpp`): this helper for the create and update page element command
 /// procedures updates a page element with new content data.
-fn update_element(
-    s: &Services,
-    pe: *mut StoryPageElement,
-    tile: TileIndex,
-    reference: u32,
-    text: *const EncodedString,
-) {
-    match load((s.element_type)(pe)) {
+fn update_element(pe: StoryPageElementRef, tile: TileIndex, reference: u32, text: ByteSpan) {
+    match pe.r#type() {
         StoryPageElementType::SPET_TEXT => {
-            (s.text_assign)((s.element_text)(pe), text);
+            pe.set_text(text);
         }
         StoryPageElementType::SPET_LOCATION => {
-            (s.text_assign)((s.element_text)(pe), text);
-            store((s.element_referenced_id)(pe), tile.base());
+            pe.set_text(text);
+            pe.set_referenced_id(tile.base());
         }
         StoryPageElementType::SPET_GOAL => {
-            store((s.element_referenced_id)(pe), reference);
+            pe.set_referenced_id(reference);
         }
         StoryPageElementType::SPET_BUTTON_PUSH
         | StoryPageElementType::SPET_BUTTON_TILE
         | StoryPageElementType::SPET_BUTTON_VEHICLE => {
-            (s.text_assign)((s.element_text)(pe), text);
-            store((s.element_referenced_id)(pe), reference);
+            pe.set_text(text);
+            pe.set_referenced_id(reference);
         }
         _ => crate::services_assert::not_reached(),
     }
@@ -933,7 +716,7 @@ fn update_element(
 
 /// Arguments of `CmdCreateStoryPage`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdCreateStoryPage<T = *const EncodedString> {
+pub(crate) struct CmdCreateStoryPage<T = ByteSpan> {
     /// Company for which this story page belongs to.
     pub company: CompanyID,
     /// Title of the story page. Null is allowed in which case a generic page title is
@@ -942,13 +725,14 @@ pub(crate) struct CmdCreateStoryPage<T = *const EncodedString> {
 }
 
 /// `CmdCreateStoryPage`: create a new story page.
+#[expect(unsafe_code, reason = "copies the command's text")]
 pub(crate) fn cmd_create_story_page(
     s: &Services,
     flags: DoCommandFlags,
     cmd: CmdCreateStoryPage,
 ) -> (bool, StoryPageID) {
     let CmdCreateStoryPage { company, text } = cmd;
-    if !(s.page_can_allocate)() {
+    if !STORY_PAGE_POOL.can_allocate(1) {
         return (false, StoryPageID::Invalid);
     }
 
@@ -960,20 +744,22 @@ pub(crate) fn cmd_create_story_page(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        if (s.page_count)() == 0 {
+        if STORY_PAGE_POOL.num_items() == 0 {
             /* Initialize the next sort value variable. */
-            store(story_page_next_sort_value(), 0);
+            set_story_page_next_sort_value(0);
         }
 
-        let index = (s.page_allocate)(
-            load(story_page_next_sort_value()),
-            crate::timer_game_common::calendar_date(),
+        let p = StoryPageRef(STORY_PAGE_POOL.allocate(s.shared, |index| StoryPage {
+            sort_value: story_page_next_sort_value(),
+            date: crate::timer_game_common::calendar_date(),
             company,
-            text,
-        );
+            // SAFETY: The module's contract: the text is readable for the call.
+            title: unsafe { owned_bytes::copy(text) },
+            ..StoryPage::new(index)
+        }));
 
         invalidate_window_classes_data(WindowClass::WC_STORY_BOOK, -1, false);
-        if (s.page_count)() == 1 {
+        if STORY_PAGE_POOL.num_items() == 1 {
             invalidate_window_data(
                 WindowClass::WC_MAIN_TOOLBAR,
                 WindowNumber::from_base(0),
@@ -982,21 +768,14 @@ pub(crate) fn cmd_create_story_page(
             );
         }
 
-        store(
-            story_page_next_sort_value(),
-            load(story_page_next_sort_value()).wrapping_add(1),
-        );
-        return (true, index);
+        set_story_page_next_sort_value(story_page_next_sort_value().wrapping_add(1));
+        return (true, p.index());
     }
 
     (true, StoryPageID::Invalid)
 }
 
 /// `CmdCreateStoryPageElement`: create a new story page element.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "`pe->index` is the element's `StoryPageElementID`, a `uint16_t` pool index"
-)]
 pub(crate) fn cmd_create_story_page_element(
     s: &Services,
     flags: DoCommandFlags,
@@ -1009,17 +788,17 @@ pub(crate) fn cmd_create_story_page_element(
         reference,
         text,
     } = cmd;
-    if !(s.element_can_allocate)() {
+    if !STORY_PAGE_ELEMENT_POOL.can_allocate(1) {
         return (false, StoryPageElementID::Invalid);
     }
 
     /* Allow at most 128 elements per page. */
     let mut element_count = 0_u16;
-    crate::company::pool_items(s.element_next, |iter| {
-        if load((s.element_page)(iter.item.cast())) == page_id {
+    for iter in iterate_story_page_elements() {
+        if iter.page() == page_id {
             element_count = element_count.wrapping_add(1);
         }
-    });
+    }
     if element_count >= 128 {
         return (false, StoryPageElementID::Invalid);
     }
@@ -1027,7 +806,7 @@ pub(crate) fn cmd_create_story_page_element(
     if current_company(s) != Owner::OWNER_DEITY {
         return (false, StoryPageElementID::Invalid);
     }
-    if (s.page)(u32::from(page_id.base())).is_null() {
+    if StoryPageRef::get_if_valid(u32::from(page_id.base())).is_none() {
         return (false, StoryPageElementID::Invalid);
     }
     if !verify_element_content_parameters(s, page_id, r#type, tile, reference, text) {
@@ -1035,13 +814,20 @@ pub(crate) fn cmd_create_story_page_element(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        if (s.element_count)() == 0 {
+        if STORY_PAGE_ELEMENT_POOL.num_items() == 0 {
             /* Initialize the next sort value variable. */
-            store(story_page_element_next_sort_value(), 0);
+            set_story_page_element_next_sort_value(0);
         }
 
-        let pe = (s.element_allocate)(load(story_page_element_next_sort_value()), r#type, page_id);
-        update_element(s, pe.item.cast(), tile, reference, text);
+        let pe = StoryPageElementRef(STORY_PAGE_ELEMENT_POOL.allocate(s.shared, |index| {
+            StoryPageElement {
+                sort_value: story_page_element_next_sort_value(),
+                r#type,
+                page: page_id,
+                ..StoryPageElement::new(index)
+            }
+        }));
+        update_element(pe, tile, reference, text);
 
         invalidate_window_classes_data(
             WindowClass::WC_STORY_BOOK,
@@ -1049,11 +835,10 @@ pub(crate) fn cmd_create_story_page_element(
             false,
         );
 
-        store(
-            story_page_element_next_sort_value(),
-            load(story_page_element_next_sort_value()).wrapping_add(1),
+        set_story_page_element_next_sort_value(
+            story_page_element_next_sort_value().wrapping_add(1),
         );
-        return (true, StoryPageElementID::from_base(pe.index as u16));
+        return (true, pe.index());
     }
 
     (true, StoryPageElementID::Invalid)
@@ -1061,7 +846,7 @@ pub(crate) fn cmd_create_story_page_element(
 
 /// Arguments of `CmdUpdateStoryPageElement`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdUpdateStoryPageElement<T = *const EncodedString> {
+pub(crate) struct CmdUpdateStoryPageElement<T = ByteSpan> {
     /// Tile location if it is a location page element, otherwise unused.
     pub tile: TileIndex,
     /// The page element to update.
@@ -1087,23 +872,22 @@ pub(crate) fn cmd_update_story_page_element(
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let pe = (s.element)(page_element_id);
-    if pe.is_null() {
+    let Some(pe) = StoryPageElementRef::get_if_valid(page_element_id) else {
         return false;
-    }
+    };
 
-    let page_id = load((s.element_page)(pe));
-    let r#type = load((s.element_type)(pe));
+    let page_id = pe.page();
+    let r#type = pe.r#type();
 
     if !verify_element_content_parameters(s, page_id, r#type, tile, reference, text) {
         return false;
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        update_element(s, pe, tile, reference, text);
+        update_element(pe, tile, reference, text);
         invalidate_window_classes_data(
             WindowClass::WC_STORY_BOOK,
-            i32::from(load((s.element_page)(pe)).base()),
+            i32::from(pe.page().base()),
             false,
         );
     }
@@ -1113,7 +897,7 @@ pub(crate) fn cmd_update_story_page_element(
 
 /// Arguments of `CmdSetStoryPageTitle`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdSetStoryPageTitle<T = *const EncodedString> {
+pub(crate) struct CmdSetStoryPageTitle<T = ByteSpan> {
     /// `StoryPageID` to update.
     pub page_id: StoryPageID,
     /// title text of the story page.
@@ -1130,13 +914,12 @@ pub(crate) fn cmd_set_story_page_title(
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let p = (s.page)(u32::from(page_id.base()));
-    if p.is_null() {
+    let Some(p) = StoryPageRef::get_if_valid(u32::from(page_id.base())) else {
         return false;
-    }
+    };
 
     if flags.test(DoCommandFlag::Execute) {
-        (s.text_assign)((s.page_title)(p), text);
+        p.set_title(text);
 
         invalidate_window_classes_data(
             WindowClass::WC_STORY_BOOK,
@@ -1167,13 +950,12 @@ pub(crate) fn cmd_set_story_page_date(
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let p = (s.page)(u32::from(page_id.base()));
-    if p.is_null() {
+    let Some(p) = StoryPageRef::get_if_valid(u32::from(page_id.base())) else {
         return false;
-    }
+    };
 
     if flags.test(DoCommandFlag::Execute) {
-        store((s.page_date)(p), date);
+        p.set_date(date);
 
         invalidate_window_classes_data(
             WindowClass::WC_STORY_BOOK,
@@ -1203,13 +985,12 @@ pub(crate) fn cmd_show_story_page(
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let g = (s.page)(u32::from(page_id.base()));
-    if g.is_null() {
+    let Some(g) = StoryPageRef::get_if_valid(u32::from(page_id.base())) else {
         return false;
-    }
+    };
 
     if flags.test(DoCommandFlag::Execute) {
-        let company = load((s.page_company)(g));
+        let company = g.company();
         if (company != CompanyID::Invalid && company == local_company(s))
             || (company == CompanyID::Invalid && company_is_valid_id(s, local_company(s)))
         {
@@ -1218,17 +999,6 @@ pub(crate) fn cmd_show_story_page(
     }
 
     true
-}
-
-/// `for (StoryPageElement *pe : StoryPageElement::Iterate()) if (pe->page == page) delete pe;`,
-/// of `CmdRemoveStoryPage` and `StoryPage::~StoryPage`.
-pub(crate) fn delete_elements(s: &Services, page: StoryPageID) {
-    crate::company::pool_items(s.element_next, |pe| {
-        let pe = pe.item.cast::<StoryPageElement>();
-        if load((s.element_page)(pe)) == page {
-            (s.element_destroy)(pe);
-        }
-    });
 }
 
 /// Arguments of `CmdRemoveStoryPage`, in command order.
@@ -1248,18 +1018,16 @@ pub(crate) fn cmd_remove_story_page(
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let p = (s.page)(u32::from(page_id.base()));
-    if p.is_null() {
+    let Some(p) = StoryPageRef::get_if_valid(u32::from(page_id.base())) else {
         return false;
-    }
+    };
 
     if flags.test(DoCommandFlag::Execute) {
-        delete_elements(s, page_id);
-
-        (s.company.delete_story_page)(p);
+        // The original deletes the page's elements here, then finds none in `~StoryPage`.
+        p.delete();
 
         invalidate_window_classes_data(WindowClass::WC_STORY_BOOK, -1, false);
-        if (s.page_count)() == 0 {
+        if STORY_PAGE_POOL.num_items() == 0 {
             invalidate_window_data(
                 WindowClass::WC_MAIN_TOOLBAR,
                 WindowNumber::from_base(0),
@@ -1289,15 +1057,14 @@ pub(crate) fn cmd_remove_story_page_element(
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let pe = (s.element)(page_element_id);
-    if pe.is_null() {
+    let Some(pe) = StoryPageElementRef::get_if_valid(page_element_id) else {
         return false;
-    }
+    };
 
     if flags.test(DoCommandFlag::Execute) {
-        let page_id = load((s.element_page)(pe));
+        let page_id = pe.page();
 
-        (s.element_destroy)(pe);
+        pe.delete();
 
         invalidate_window_classes_data(
             WindowClass::WC_STORY_BOOK,
@@ -1331,25 +1098,24 @@ pub(crate) fn cmd_story_page_button(
         page_element_id,
         reference,
     } = cmd;
-    let pe = (s.element)(page_element_id);
-    if pe.is_null() {
+    let Some(pe) = StoryPageElementRef::get_if_valid(page_element_id) else {
         return false;
-    }
+    };
 
     /* Check the player belongs to the company that owns the page. */
-    let sp = (s.page_get)(load((s.element_page)(pe)));
-    let sp_company = load((s.page_company)(sp));
+    let sp = StoryPageRef::get(pe.page());
+    let sp_company = sp.company();
     if sp_company != CompanyID::Invalid && sp_company != current_company(s) {
         return false;
     }
 
-    match load((s.element_type)(pe)) {
+    match pe.r#type() {
         StoryPageElementType::SPET_BUTTON_PUSH => {
             /* No validation required */
             if flags.test(DoCommandFlag::Execute) {
                 crate::game::new_event(&ScriptEvent::story_page_button_click(
                     current_company(s),
-                    load((s.element_page)(pe)),
+                    pe.page(),
                     page_element_id,
                 ));
             }
@@ -1361,7 +1127,7 @@ pub(crate) fn cmd_story_page_button(
             if flags.test(DoCommandFlag::Execute) {
                 crate::game::new_event(&ScriptEvent::story_page_tile_select(
                     current_company(s),
-                    load((s.element_page)(pe)),
+                    pe.page(),
                     page_element_id,
                     tile,
                 ));
@@ -1374,7 +1140,7 @@ pub(crate) fn cmd_story_page_button(
             if flags.test(DoCommandFlag::Execute) {
                 crate::game::new_event(&ScriptEvent::story_page_vehicle_select(
                     current_company(s),
-                    load((s.element_page)(pe)),
+                    pe.page(),
                     page_element_id,
                     reference,
                 ));
@@ -1397,14 +1163,14 @@ pub(crate) fn is_valid_link(s: &Services, link: Link) -> bool {
         LinkType::LT_INDUSTRY => (s.industry_valid)(link.target),
         LinkType::LT_TOWN => town_is_valid_u32(s, link.target),
         LinkType::LT_COMPANY => company_is_valid_u32(s, link.target),
-        LinkType::LT_STORY_PAGE => !(s.page)(link.target).is_null(),
+        LinkType::LT_STORY_PAGE => StoryPageRef::get_if_valid(link.target).is_some(),
         _ => false,
     }
 }
 
 /// Arguments of `CmdCreateLeagueTable`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdCreateLeagueTable<T = *const EncodedString> {
+pub(crate) struct CmdCreateLeagueTable<T = ByteSpan> {
     /// Title of the league table
     pub title: T,
     /// Text to show above the table
@@ -1414,6 +1180,7 @@ pub(crate) struct CmdCreateLeagueTable<T = *const EncodedString> {
 }
 
 /// `CmdCreateLeagueTable`: create a new league table.
+#[expect(unsafe_code, reason = "copies the command's texts")]
 pub(crate) fn cmd_create_league_table(
     s: &Services,
     flags: DoCommandFlags,
@@ -1427,22 +1194,31 @@ pub(crate) fn cmd_create_league_table(
     if current_company(s) != Owner::OWNER_DEITY {
         return (false, LeagueTableID::Invalid);
     }
-    if !(s.table_can_allocate)() {
+    if !LEAGUE_TABLE_POOL.can_allocate(1) {
         return (false, LeagueTableID::Invalid);
     }
-    if (s.text_empty)(title) {
+    if title.size == 0 {
         return (false, LeagueTableID::Invalid);
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let index = (s.table_allocate)(title, header, footer);
-        return (true, index);
+        // SAFETY: The module's contract: the texts are readable for the call.
+        let lt = LEAGUE_TABLE_POOL.allocate(s.shared, |index| unsafe {
+            LeagueTable {
+                index,
+                title: owned_bytes::copy(title),
+                header: owned_bytes::copy(header),
+                footer: owned_bytes::copy(footer),
+            }
+        });
+        return (true, league_table_index(lt));
     }
 
     (true, LeagueTableID::Invalid)
 }
 
 /// `CmdCreateLeagueTableElement`: create a new element in a league table.
+#[expect(unsafe_code, reason = "copies the command's texts")]
 pub(crate) fn cmd_create_league_table_element(
     s: &Services,
     flags: DoCommandFlags,
@@ -1460,7 +1236,7 @@ pub(crate) fn cmd_create_league_table_element(
     if current_company(s) != Owner::OWNER_DEITY {
         return (false, LeagueTableElementID::Invalid);
     }
-    if !(s.entry_can_allocate)() {
+    if !LEAGUE_TABLE_ELEMENT_POOL.can_allocate(1) {
         return (false, LeagueTableElementID::Invalid);
     }
     let link = Link {
@@ -1475,21 +1251,32 @@ pub(crate) fn cmd_create_league_table_element(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let index = (s.entry_allocate)(table, rating, company, text, score, link);
+        // SAFETY: The module's contract: the texts are readable for the call.
+        let lte = LEAGUE_TABLE_ELEMENT_POOL.allocate(s.shared, |index| unsafe {
+            LeagueTableElement {
+                index,
+                table,
+                rating,
+                company,
+                text: owned_bytes::copy(text),
+                score: owned_bytes::copy(score),
+                link,
+            }
+        });
         invalidate_window_data(
             WindowClass::WC_COMPANY_LEAGUE,
             WindowNumber::from(table),
             0,
             false,
         );
-        return (true, index);
+        return (true, LeagueTableElementRef(lte).index());
     }
     (true, LeagueTableElementID::Invalid)
 }
 
 /// Arguments of `CmdUpdateLeagueTableElementData`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdUpdateLeagueTableElementData<T = *const EncodedString> {
+pub(crate) struct CmdUpdateLeagueTableElementData<T = ByteSpan> {
     /// Id of the element to update
     pub element: LeagueTableElementID,
     /// Company to show the colour blob for or `CompanyID::Invalid()`
@@ -1518,10 +1305,9 @@ pub(crate) fn cmd_update_league_table_element_data(
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let lte = (s.entry)(element);
-    if lte.is_null() {
+    let Some(lte) = LeagueTableElementRef::get_if_valid(element) else {
         return false;
-    }
+    };
     if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
         return false;
     }
@@ -1534,12 +1320,12 @@ pub(crate) fn cmd_update_league_table_element_data(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        store((s.entry_company)(lte), company);
-        (s.text_assign)((s.entry_text)(lte), text);
-        store((s.entry_link)(lte), link);
+        lte.set_company(company);
+        lte.set_text(text);
+        lte.set_link(link);
         invalidate_window_data(
             WindowClass::WC_COMPANY_LEAGUE,
-            WindowNumber::from(load((s.entry_table)(lte))),
+            WindowNumber::from(lte.table()),
             0,
             false,
         );
@@ -1549,7 +1335,7 @@ pub(crate) fn cmd_update_league_table_element_data(
 
 /// Arguments of `CmdUpdateLeagueTableElementScore`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdUpdateLeagueTableElementScore<T = *const EncodedString> {
+pub(crate) struct CmdUpdateLeagueTableElementScore<T = ByteSpan> {
     /// Id of the element to update
     pub element: LeagueTableElementID,
     /// Value that elements are ordered by
@@ -1572,17 +1358,16 @@ pub(crate) fn cmd_update_league_table_element_score(
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let lte = (s.entry)(element);
-    if lte.is_null() {
+    let Some(lte) = LeagueTableElementRef::get_if_valid(element) else {
         return false;
-    }
+    };
 
     if flags.test(DoCommandFlag::Execute) {
-        store((s.entry_rating)(lte), rating);
-        (s.text_assign)((s.entry_score)(lte), score);
+        lte.set_rating(rating);
+        lte.set_score(score);
         invalidate_window_data(
             WindowClass::WC_COMPANY_LEAGUE,
-            WindowNumber::from(load((s.entry_table)(lte))),
+            WindowNumber::from(lte.table()),
             0,
             false,
         );
@@ -1607,14 +1392,13 @@ pub(crate) fn cmd_remove_league_table_element(
     if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
-    let lte = (s.entry)(element);
-    if lte.is_null() {
+    let Some(lte) = LeagueTableElementRef::get_if_valid(element) else {
         return false;
-    }
+    };
 
     if flags.test(DoCommandFlag::Execute) {
-        let table = load((s.entry_table)(lte));
-        (s.entry_destroy)(lte);
+        let table = lte.table();
+        lte.delete();
         invalidate_window_data(
             WindowClass::WC_COMPANY_LEAGUE,
             WindowNumber::from(table),
@@ -1639,7 +1423,7 @@ pub extern "C" fn openttd_rust_create_goal_abi(
     company: CompanyID,
     r#type: GoalType,
     dest: GoalTypeID,
-    text: *const EncodedString,
+    text: ByteSpan,
     result: *mut GoalID,
 ) -> u8 {
     let cmd = CmdCreateGoal {
@@ -1690,7 +1474,7 @@ pub extern "C" fn openttd_rust_set_goal_text_abi(
     s: &Services,
     flags: u16,
     goal: GoalID,
-    text: *const EncodedString,
+    text: ByteSpan,
 ) -> u8 {
     let cmd = CmdSetGoalText { goal, text };
     u8::from(cmd_set_goal_text(s, DoCommandFlags::from_base(flags), cmd))
@@ -1703,7 +1487,7 @@ pub extern "C" fn openttd_rust_set_goal_progress_abi(
     s: &Services,
     flags: u16,
     goal: GoalID,
-    text: *const EncodedString,
+    text: ByteSpan,
 ) -> u8 {
     let cmd = CmdSetGoalProgress { goal, text };
     u8::from(cmd_set_goal_progress(
@@ -1767,7 +1551,7 @@ pub extern "C" fn openttd_rust_create_story_page_abi(
     s: &Services,
     flags: u16,
     company: CompanyID,
-    text: *const EncodedString,
+    text: ByteSpan,
     result: *mut StoryPageID,
 ) -> u8 {
     let cmd = CmdCreateStoryPage { company, text };
@@ -1806,7 +1590,7 @@ pub extern "C" fn openttd_rust_update_story_page_element_abi(
     tile: TileIndex,
     page_element_id: StoryPageElementID,
     reference: u32,
-    text: *const EncodedString,
+    text: ByteSpan,
 ) -> u8 {
     let cmd = CmdUpdateStoryPageElement {
         tile,
@@ -1828,7 +1612,7 @@ pub extern "C" fn openttd_rust_set_story_page_title_abi(
     s: &Services,
     flags: u16,
     page_id: StoryPageID,
-    text: *const EncodedString,
+    text: ByteSpan,
 ) -> u8 {
     let cmd = CmdSetStoryPageTitle { page_id, text };
     u8::from(cmd_set_story_page_title(
@@ -1922,22 +1706,15 @@ pub extern "C" fn openttd_rust_story_page_button_abi(
     ))
 }
 
-/// `IsValidLink(Link{type, target})`, for the native callers.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_valid_link_abi(s: &Services, r#type: LinkType, target: u32) -> u8 {
-    u8::from(is_valid_link(s, Link { r#type, target }))
-}
-
 /// `CmdCreateLeagueTable`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol and its result slot")]
 pub extern "C" fn openttd_rust_create_league_table_abi(
     s: &Services,
     flags: u16,
-    title: *const EncodedString,
-    header: *const EncodedString,
-    footer: *const EncodedString,
+    title: ByteSpan,
+    header: ByteSpan,
+    footer: ByteSpan,
     result: *mut LeagueTableID,
 ) -> u8 {
     let cmd = CmdCreateLeagueTable {
@@ -1979,7 +1756,7 @@ pub extern "C" fn openttd_rust_update_league_table_element_data_abi(
     flags: u16,
     element: LeagueTableElementID,
     company: CompanyID,
-    text: *const EncodedString,
+    text: ByteSpan,
     link_type: LinkType,
     link_target: LinkTargetID,
 ) -> u8 {
@@ -2005,7 +1782,7 @@ pub extern "C" fn openttd_rust_update_league_table_element_score_abi(
     flags: u16,
     element: LeagueTableElementID,
     rating: i64,
-    score: *const EncodedString,
+    score: ByteSpan,
 ) -> u8 {
     let cmd = CmdUpdateLeagueTableElementScore {
         element,
@@ -2245,40 +2022,3 @@ mod packing {
 
 #[cfg(test)]
 mod evidence_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::openttd_rust_story_storage;
-
-    #[test]
-    #[allow(
-        unsafe_code,
-        reason = "the test reads and writes the process-wide counters in place"
-    )]
-    fn story_storage_is_shared_between_serialized_threads() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        // SAFETY: The game-state test lock excludes other owners; spawn/join serializes each access.
-        unsafe {
-            let state = openttd_rust_story_storage();
-            let page = std::ptr::addr_of_mut!((*state).page_next_sort);
-            let element = std::ptr::addr_of_mut!((*state).element_next_sort);
-            let old_page = page.read();
-            let old_element = element.read();
-            page.write(123);
-            element.write(456);
-            let address = std::thread::spawn(|| {
-                let worker = openttd_rust_story_storage();
-                assert_eq!(std::ptr::addr_of!((*worker).page_next_sort).read(), 123);
-                assert_eq!(std::ptr::addr_of!((*worker).element_next_sort).read(), 456);
-                std::ptr::addr_of_mut!((*worker).element_next_sort).write(789);
-                worker as usize
-            })
-            .join()
-            .unwrap();
-            assert_eq!(address, state as usize);
-            assert_eq!(element.read(), 789);
-            page.write(old_page);
-            element.write(old_element);
-        }
-    }
-}

@@ -7,11 +7,12 @@
 //! point; a fatal error of the encoder reaches `ScriptObject::DoPlanned`, which throws it once
 //! no Rust frame is on the stack.
 
+use crate::goal_base::GoalRef;
 use crate::goal_type::{GOAL_QUESTION_BUTTON_COUNT, GoalID, GoalQuestionType};
 use crate::industry_type::IndustryID;
 use crate::objectives::{
     CmdCreateGoal, CmdGoalQuestion, CmdGoalQuestionAnswer, CmdRemoveGoal, CmdSetGoalCompleted,
-    CmdSetGoalDestination, CmdSetGoalProgress, CmdSetGoalText, load,
+    CmdSetGoalDestination, CmdSetGoalProgress, CmdSetGoalText,
 };
 use crate::script_client::{self, ClientID};
 use crate::script_company::{self, CompanyID};
@@ -25,6 +26,7 @@ use crate::script_object::{CommandPlan, FatalError};
 use crate::script_story_page::is_valid_story_page;
 use crate::script_text::{self, TextInput};
 use crate::script_town::is_valid_town;
+use crate::story_base::StoryPageRef;
 use crate::story_type::StoryPageID;
 use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
@@ -132,8 +134,8 @@ const fn u16_of(value: i64) -> u16 {
 }
 
 /// `ScriptGoal::IsValidGoal`: checks whether the given goal index is valid.
-pub(crate) fn is_valid_goal(o: &crate::objectives::Services, goal_id: GoalID) -> bool {
-    !(o.goal)(goal_id).is_null()
+pub(crate) fn is_valid_goal(goal_id: GoalID) -> bool {
+    GoalRef::get_if_valid(goal_id).is_some()
 }
 
 /// `ScriptGoal::IsValidGoalDestination`: check whether this is a valid goal destination.
@@ -165,14 +167,13 @@ pub(crate) fn is_valid_goal_destination(
             ) != CompanyID::COMPANY_INVALID
         }
         GoalType::GT_STORY_PAGE => {
-            let o = script_host::objectives(s);
             let page_id = StoryPageID::from_base(u16_of(destination));
-            if !is_valid_story_page(o, page_id) {
+            if !is_valid_story_page(page_id) {
                 return false;
             }
 
-            let story_page = (o.page_get)(page_id);
-            let page_company = load((o.page_company)(story_page));
+            let story_page = StoryPageRef::get(page_id);
+            let page_company = story_page.company();
             if page_company == crate::company_type::CompanyID::Invalid {
                 return true;
             }
@@ -239,11 +240,11 @@ pub(crate) fn new(
 }
 
 /// `ScriptGoal::Remove`: remove a goal from the list.
-pub(crate) fn remove(s: &Services, goal_id: GoalID, plan: &mut CommandPlan) -> bool {
+pub(crate) fn remove(goal_id: GoalID, plan: &mut CommandPlan) -> bool {
     if !enforce_deity_mode() {
         return false;
     }
-    if !enforce_precondition(is_valid_goal(script_host::objectives(s), goal_id)) {
+    if !enforce_precondition(is_valid_goal(goal_id)) {
         return false;
     }
 
@@ -259,15 +260,15 @@ pub(crate) fn set_destination(
     destination: i64,
     plan: &mut CommandPlan,
 ) -> bool {
-    let o = script_host::objectives(s);
     if !enforce_deity_mode() {
         return false;
     }
-    let g = (o.goal)(goal_id);
-    if !enforce_precondition(!g.is_null()) {
+    let g = GoalRef::get_if_valid(goal_id);
+    enforce_precondition(g.is_some());
+    let Some(g) = g else {
         return false;
-    }
-    let company = script_company::to_script_company_id(load((o.goal_company)(g)));
+    };
+    let company = script_company::to_script_company_id(g.company());
     if !enforce_precondition(is_valid_goal_destination(s, company, r#type, destination)) {
         return false;
     }
@@ -282,12 +283,11 @@ pub(crate) fn set_destination(
 
 /// `ScriptGoal::SetText`: update goal text of a goal.
 pub(crate) fn set_text(
-    s: &Services,
     goal_id: GoalID,
     goal: &TextInput,
     plan: &mut CommandPlan,
 ) -> Result<bool, FatalError> {
-    if !enforce_precondition(is_valid_goal(script_host::objectives(s), goal_id)) {
+    if !enforce_precondition(is_valid_goal(goal_id)) {
         return Ok(false);
     }
     if !enforce_deity_mode() {
@@ -310,12 +310,11 @@ pub(crate) fn set_text(
 
 /// `ScriptGoal::SetProgress`: update the progress text of a goal.
 pub(crate) fn set_progress(
-    s: &Services,
     goal_id: GoalID,
     progress: &TextInput,
     plan: &mut CommandPlan,
 ) -> Result<bool, FatalError> {
-    if !enforce_precondition(is_valid_goal(script_host::objectives(s), goal_id)) {
+    if !enforce_precondition(is_valid_goal(goal_id)) {
         return Ok(false);
     }
     if !enforce_deity_mode() {
@@ -331,13 +330,8 @@ pub(crate) fn set_progress(
 }
 
 /// `ScriptGoal::SetCompleted`: update completed status of goal.
-pub(crate) fn set_completed(
-    s: &Services,
-    goal_id: GoalID,
-    completed: bool,
-    plan: &mut CommandPlan,
-) -> bool {
-    if !enforce_precondition(is_valid_goal(script_host::objectives(s), goal_id)) {
+pub(crate) fn set_completed(goal_id: GoalID, completed: bool, plan: &mut CommandPlan) -> bool {
+    if !enforce_precondition(is_valid_goal(goal_id)) {
         return false;
     }
     if !enforce_deity_mode() {
@@ -352,17 +346,16 @@ pub(crate) fn set_completed(
 }
 
 /// `ScriptGoal::IsCompleted`: checks if a given goal is completed.
-pub(crate) fn is_completed(s: &Services, goal_id: GoalID) -> bool {
-    let o = script_host::objectives(s);
-    let g = (o.goal)(goal_id);
-    if !enforce_precondition(!g.is_null()) {
+pub(crate) fn is_completed(goal_id: GoalID) -> bool {
+    let g = GoalRef::get_if_valid(goal_id);
+    if !enforce_precondition(g.is_some()) {
         return false;
     }
     if !enforce_deity_mode() {
         return false;
     }
 
-    !g.is_null() && load((o.goal_completed)(g))
+    g.is_some_and(GoalRef::completed)
 }
 
 /// The arguments of `ScriptGoal::DoQuestion`, in the original's order.
@@ -472,11 +465,8 @@ pub(crate) fn close_question(uniqueid: i64, plan: &mut CommandPlan) -> bool {
 /// `ScriptGoal::IsValidGoal`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn openttd_rust_script_goal_is_valid_goal(
-    s: &Services,
-    goal_id: GoalID,
-) -> u8 {
-    u8::from(is_valid_goal(script_host::objectives(s), goal_id))
+pub(crate) extern "C" fn openttd_rust_script_goal_is_valid_goal(goal_id: GoalID) -> u8 {
+    u8::from(is_valid_goal(goal_id))
 }
 
 /// `ScriptGoal::IsValidGoalDestination`.
@@ -521,10 +511,10 @@ pub(crate) unsafe extern "C" fn openttd_rust_script_goal_new(
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn openttd_rust_script_goal_remove(
     plan: &mut CommandPlan,
-    s: &Services,
+    _: &Services,
     goal_id: GoalID,
 ) -> u8 {
-    u8::from(remove(s, goal_id, plan))
+    u8::from(remove(goal_id, plan))
 }
 
 /// `ScriptGoal::SetDestination`.
@@ -548,12 +538,12 @@ pub(crate) extern "C" fn openttd_rust_script_goal_set_destination(
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn openttd_rust_script_goal_set_text(
     plan: &mut CommandPlan,
-    s: &Services,
+    _: &Services,
     goal_id: GoalID,
     goal: *const TextInput,
 ) -> u8 {
     // SAFETY: This function's contract.
-    let result = set_text(s, goal_id, unsafe { &*goal }, plan);
+    let result = set_text(goal_id, unsafe { &*goal }, plan);
     plan.status(result).base()
 }
 
@@ -565,12 +555,12 @@ pub(crate) unsafe extern "C" fn openttd_rust_script_goal_set_text(
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn openttd_rust_script_goal_set_progress(
     plan: &mut CommandPlan,
-    s: &Services,
+    _: &Services,
     goal_id: GoalID,
     progress: *const TextInput,
 ) -> u8 {
     // SAFETY: This function's contract.
-    let result = set_progress(s, goal_id, unsafe { &*progress }, plan);
+    let result = set_progress(goal_id, unsafe { &*progress }, plan);
     plan.status(result).base()
 }
 
@@ -579,21 +569,18 @@ pub(crate) unsafe extern "C" fn openttd_rust_script_goal_set_progress(
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn openttd_rust_script_goal_set_completed(
     plan: &mut CommandPlan,
-    s: &Services,
+    _: &Services,
     goal_id: GoalID,
     completed: bool,
 ) -> u8 {
-    u8::from(set_completed(s, goal_id, completed, plan))
+    u8::from(set_completed(goal_id, completed, plan))
 }
 
 /// `ScriptGoal::IsCompleted`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn openttd_rust_script_goal_is_completed(
-    s: &Services,
-    goal_id: GoalID,
-) -> u8 {
-    u8::from(is_completed(s, goal_id))
+pub(crate) extern "C" fn openttd_rust_script_goal_is_completed(goal_id: GoalID) -> u8 {
+    u8::from(is_completed(goal_id))
 }
 
 /// `ScriptGoal::DoQuestion`.
