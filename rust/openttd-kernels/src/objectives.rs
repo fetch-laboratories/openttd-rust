@@ -2021,12 +2021,14 @@ mod packing {
 /// The production pools of the objectives in a test.
 #[cfg(test)]
 pub(crate) mod fixture {
-    use crate::goal_base::GOAL_POOL;
+    use crate::company_type::CompanyID;
+    use crate::goal_base::{GOAL_POOL, Goal};
+    use crate::industrytype::NativeVec;
     use crate::league_base::{LEAGUE_TABLE_ELEMENT_POOL, LEAGUE_TABLE_POOL};
     use crate::story_base::{
-        STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL, set_story_page_element_next_sort_value,
-        set_story_page_next_sort_value, story_page_element_next_sort_value,
-        story_page_next_sort_value,
+        STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL, StoryPage, StoryPageElement, StoryPageRef,
+        set_story_page_element_next_sort_value, set_story_page_next_sort_value,
+        story_page_element_next_sort_value, story_page_next_sort_value,
     };
     use std::sync::{MutexGuard, PoisonError};
 
@@ -2049,6 +2051,38 @@ pub(crate) mod fixture {
                 ),
                 _lock: lock,
             }
+        }
+
+        /// A goal of `company` in the lowest free slot.
+        pub(crate) fn add_goal(company: CompanyID) {
+            assert!(GOAL_POOL.can_allocate(1));
+            GOAL_POOL.allocate(&crate::test_tables::SHARED, |index| Goal {
+                company,
+                ..Goal::new(index)
+            });
+        }
+
+        /// A page of `company` with a one-byte title, in the lowest free slot.
+        pub(crate) fn add_page(company: CompanyID) -> StoryPageRef {
+            assert!(STORY_PAGE_POOL.can_allocate(1));
+            StoryPageRef(
+                STORY_PAGE_POOL.allocate(&crate::test_tables::SHARED, |index| StoryPage {
+                    company,
+                    title: NativeVec::from_vec(vec![b't']),
+                    ..StoryPage::new(index)
+                }),
+            )
+        }
+
+        /// An element of `page` in the lowest free slot.
+        pub(crate) fn add_element(page: StoryPageRef) {
+            assert!(STORY_PAGE_ELEMENT_POOL.can_allocate(1));
+            STORY_PAGE_ELEMENT_POOL.allocate(&crate::test_tables::SHARED, |index| {
+                StoryPageElement {
+                    page: page.index(),
+                    ..StoryPageElement::new(index)
+                }
+            });
         }
     }
 

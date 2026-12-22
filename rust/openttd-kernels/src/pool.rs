@@ -473,6 +473,13 @@ pub trait PoolId: Copy {
     fn index(self) -> usize;
 }
 
+/// `GetRawIndex(size_t)`.
+impl PoolId for usize {
+    fn index(self) -> usize {
+        self
+    }
+}
+
 impl PoolId for crate::vehicle_type::VehicleID {
     fn index(self) -> usize {
         self.base() as usize
@@ -971,19 +978,21 @@ impl<T: PoolRecord> RecordPool<T> {
         unsafe { self.view().get(index) }
     }
 
+    /// `T::Get(index)` of a `size_t` index that may not fit the ID: [`Self::get`] at that width.
+    #[expect(unsafe_code, reason = "reads the live pool")]
+    pub(crate) fn get_at(&self, index: usize) -> *mut T {
+        // SAFETY: The pool is never freed.
+        unsafe {
+            TypedPool::<usize, T, T>::from_descriptor(PoolCore::descriptor(self.core())).get(index)
+        }
+    }
+
     /// `T::GetIfValid(index)`.
     #[expect(unsafe_code, reason = "reads the live pool")]
     pub(crate) fn get_if_valid(&self, index: T::Index) -> Option<*mut T> {
         // SAFETY: The pool is never freed.
         let item = unsafe { self.view().record(index) };
         (!item.is_null()).then_some(item)
-    }
-
-    /// `T::GetPoolSize()`.
-    #[expect(unsafe_code, reason = "reads the live pool")]
-    pub(crate) fn pool_size(&self) -> usize {
-        // SAFETY: The pool is never freed.
-        unsafe { self.view().pool_size() }
     }
 
     /// `T::GetNumItems()`.

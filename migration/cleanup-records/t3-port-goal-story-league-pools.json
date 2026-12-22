@@ -38,5 +38,16 @@
     "reason": "The candidate's records are generated structs with no static members, so one helper names each pool in both roles, and the two sort counters are reached through Rust's export. Every line the console prints is unchanged.",
     "retirement_condition": "With objectives-console.cpp, when the goal, story and league command facades retire.",
     "retiring_owner": "#736 (kept for phase 5's command tables)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | objectives::Services.question_show": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "The slot exists at the base with a pointer to a C++ EncodedString, which Rust can no longer supply: the question's text is Rust's span. Opening the window from Rust needs its port.",
+    "kind": "growth",
+    "reason": "No new slot: the one-call service keeps running the original's ShowGoalQuestion, which opens the unported GoalQuestionWindow, and now takes the text as a span. It builds one EncodedString, which moves into the window, so the text is copied once as in the original.",
+    "retirement_condition": "When GoalQuestionWindow and ShowGoalQuestion move to Rust.",
+    "retiring_owner": "Phase 5 (goal question window)"
   }
 ]

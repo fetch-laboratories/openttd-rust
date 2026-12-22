@@ -70,8 +70,10 @@ fn story_page_elements_desc([text]: [*mut Vec<u8>; 1]) -> [SaveLoad; 7] {
 }
 
 /// The texts of a `StoryPageElement`.
+#[expect(unsafe_code, reason = "the addresses of a live record's members")]
 fn story_page_elements_texts() -> StagedTexts<StoryPageElement, 1> {
-    StagedTexts::new([offset_of!(StoryPageElement, text)])
+    // SAFETY: Each member is addressed in a live pool item, with no reference formed.
+    StagedTexts::new([|s| unsafe { &raw mut (*s).text }])
 }
 
 /// Original field order for `_story_page_elements_desc`.
@@ -184,8 +186,10 @@ fn story_pages_desc([title]: [*mut Vec<u8>; 1]) -> [SaveLoad; 6] {
 }
 
 /// The texts of a `StoryPage`.
+#[expect(unsafe_code, reason = "the addresses of a live record's members")]
 fn story_pages_texts() -> StagedTexts<StoryPage, 1> {
-    StagedTexts::new([offset_of!(StoryPage, title)])
+    // SAFETY: Each member is addressed in a live pool item, with no reference formed.
+    StagedTexts::new([|s| unsafe { &raw mut (*s).title }])
 }
 
 /// Original field order for `_story_pages_desc`.

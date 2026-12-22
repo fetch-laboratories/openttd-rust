@@ -806,7 +806,12 @@ static INDUSTRY_SL_COMPAT: [SaveLoadCompat; 40] = [
 
 /// The text of an `Industry`.
 fn industry_text() -> StagedTexts<Industry, 1> {
-    StagedTexts::new([offset_of!(Industry, text)])
+    #[expect(unsafe_code, reason = "the address of a live record's field")]
+    fn text(i: *mut Industry) -> *mut NativeVec<u8> {
+        // SAFETY: A live industry; no reference is formed.
+        unsafe { &raw mut (*i).text }
+    }
+    StagedTexts::new([text])
 }
 
 /// `INDYChunkHandler::LoadMoveAcceptsProduced`: move the staged arrays' first `inputs` and
