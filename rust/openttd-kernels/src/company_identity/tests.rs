@@ -772,7 +772,8 @@ extern "C" fn livery_cargo_classes(cs: *const crate::cargotype::CargoSpec) -> u1
 
 /// `GetEngineLiveryScheme` chooses the passenger or freight livery of a ship, bus and tram by
 /// `IsCargoInClass(cargo_type, CargoClass::Passengers)` on the engine's default cargo, which
-/// it reads through the cargo registry's `classes` member.
+/// it reads through the cargo registry's `classes` member; `GetEngineLivery` gives that
+/// scheme's livery once the company's default livery is in use, and the default one before.
 #[test]
 fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
     use crate::engine_type::{EngineMiscFlag, EngineMiscFlags};
@@ -790,6 +791,9 @@ fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
     caps.pool = crate::test_kit::TestEngines::one(EngineID::from_base(0), engine);
     let mut s = COMPANY_IDENTITY;
     s.capabilities = leak(caps);
+    let mut companies = crate::test_kit::TestCompanies::new();
+    let c = companies.add(CompanyID::from_base(0), |_| {});
+    s.pool = companies.slot();
     let mut schemes = Vec::new();
     for (kind, misc) in [
         (VehicleType::VEH_SHIP, 0),
@@ -814,6 +818,16 @@ fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
             ));
         }
     }
+    // The last engine, a freight tram, in the purchase list.
+    let livery = || {
+        let (id, company) = (EngineID::from_base(0), CompanyID::from_base(0));
+        get_engine_livery(&s, id, company, EngineID::Invalid, None, LIT_ALL)
+    };
+    let default = c.livery(LiveryScheme::LS_DEFAULT);
+    assert_eq!(livery(), default);
+    let in_use = LiveryFlags::from_element(LiveryFlag::Primary);
+    write_field!(default, in_use, in_use);
+    assert_eq!(livery(), c.livery(LiveryScheme::LS_FREIGHT_TRAM));
     crate::cargo_registry::clear_test_labels();
     assert_eq!(
         schemes,

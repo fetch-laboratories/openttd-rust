@@ -50,7 +50,7 @@ thread_local! {
             >,
         >,
     > = const { RefCell::new(None) };
-    /// The group the last guard row's `CmdAddVehicleGroup` returned.
+    /// The group the last guard row's `CmdCreateGroup` or `CmdAddVehicleGroup` returned.
     static ADDED: Cell<GroupID> = const { Cell::new(GroupID::Invalid) };
 }
 
@@ -581,7 +581,12 @@ fn dispatch(w: &GroupServices, cost: Cost<'_>, command: Command) {
     let none = DoCommandFlags::from_base(0);
     match command {
         Command::Create(vt, parent_group) => {
-            cmd_create_group(w, cost, none, CmdCreateGroup { vt, parent_group });
+            ADDED.set(cmd_create_group(
+                w,
+                cost,
+                none,
+                CmdCreateGroup { vt, parent_group },
+            ));
         }
         Command::Delete(group_id) => cmd_delete_group(w, cost, none, CmdDeleteGroup { group_id }),
         Command::Alter(mode, group_id, parent_id, text) => cmd_alter_group(
@@ -974,6 +979,10 @@ fn group_command_guards() {
         let before = snapshot();
         assert_eq!(run(|cost| dispatch(w, cost, command)), result, "{name}");
         assert_eq!(snapshot(), before, "{name}");
+        // Without `Execute` no group is made.
+        if let Command::Create(..) = command {
+            assert_eq!(ADDED.get(), GroupID::Invalid, "{name}");
+        }
         // The returned group: `GroupID::Invalid` for each error, and the target otherwise.
         if let Command::Add(group_id, ..) = command {
             let expected = if result.is_some() {
