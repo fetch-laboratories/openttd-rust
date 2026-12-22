@@ -2277,9 +2277,7 @@ fn stations(
 /// returns, from the index after the visited one, so vehicles `body` deletes are not visited.
 fn vehicles(s: &Services, mut body: impl FnMut(VehicleRef)) {
     let r = crate::movement::table(s.shared).vehicle().newgrf();
-    let mut from = 0_u32;
-    while let Some(v) = (s.shared.vehicle_next)(from) {
-        from = v.index(r).base() + 1;
+    for v in crate::vehicle_base::vehicles(s.shared, r) {
         body(v);
     }
 }
