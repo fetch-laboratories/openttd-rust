@@ -2507,37 +2507,30 @@ mod tests {
     #[expect(unsafe_code, reason = "the installed slots and the live managers")]
     fn resets_copy_the_defaults_and_clear_the_rest() {
         use super::AirportSpec;
-        use crate::airport::{AirportTypes, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTTILES};
+        use crate::airport::AirportTypes;
         use crate::direction_type::Direction;
         use crate::industrytype::NativeVec;
         use crate::newgrf_animation_type::AnimationStatus;
-        use crate::override_manager::{self, OverrideManagerBase};
+        use crate::override_manager;
 
         let _specs = super::fixture::Specs::install();
-        let offset = AirportTypes::NEW_AIRPORT_OFFSET.to_underlying();
+        let _managers = override_manager::fixture::Managers::install();
         let invalid = u16::from(AirportTypes::AT_INVALID.to_underlying());
-        let mut airports = OverrideManagerBase::new(
-            u16::from(offset),
-            u16::from(AirportTypes::NUM_AIRPORTS.to_underlying()),
-            invalid,
-        );
-        let mut tiles = OverrideManagerBase::new(
-            u16::from(NEW_AIRPORTTILE_OFFSET),
-            NUM_AIRPORTTILES,
-            super::INVALID_AIRPORTTILE,
-        );
-        airports.add(5, 0x4142_4344, 3);
-        tiles.add(9, 0x4142_4344, 7);
-        assert_eq!(
-            (airports.entity_overrides(3), tiles.entity_overrides(7)),
-            (5, 9)
-        );
-        let (old_airports, old_tiles) = (
-            override_manager::airport_mngr(),
-            override_manager::airporttile_mngr(),
-        );
-        override_manager::openttd_rust_airport_register_manager(&raw mut airports);
-        override_manager::openttd_rust_airport_tile_register_manager(&raw mut tiles);
+        // SAFETY: The fixture's lock; the borrows end before the resets.
+        let overrides = || unsafe {
+            let airports = &*override_manager::airport_mngr();
+            let tiles = &*override_manager::airporttile_mngr();
+            (
+                (airports.entity_overrides(3), airports.grfid_overrides(3)),
+                (tiles.entity_overrides(7), tiles.grfid_overrides(7)),
+            )
+        };
+        // SAFETY: As above.
+        unsafe {
+            (*override_manager::airport_mngr()).add(5, 0x4142_4344, 3);
+            (*override_manager::airporttile_mngr()).add(9, 0x4142_4344, 7);
+        }
+        assert_eq!(overrides(), ((5, 0x4142_4344), (9, 0x4142_4344)));
 
         let (origin, origin_tiles) = reset_default_tables();
         let defined = 20;
@@ -2596,16 +2589,6 @@ mod tests {
             };
             assert_tile_members(slot, entry, "default tile slot");
         }
-        assert_eq!(
-            (airports.entity_overrides(3), airports.grfid_overrides(3)),
-            (invalid, 0)
-        );
-        assert_eq!(
-            (tiles.entity_overrides(7), tiles.grfid_overrides(7)),
-            (super::INVALID_AIRPORTTILE, 0)
-        );
-
-        override_manager::openttd_rust_airport_register_manager(old_airports);
-        override_manager::openttd_rust_airport_tile_register_manager(old_tiles);
+        assert_eq!(overrides(), ((invalid, 0), (super::INVALID_AIRPORTTILE, 0)));
     }
 }

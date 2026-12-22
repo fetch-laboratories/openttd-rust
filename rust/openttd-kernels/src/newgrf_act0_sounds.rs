@@ -53,14 +53,11 @@ pub(crate) fn sound_effect_change_info(
     }
 
     for _id in first..last {
-        let sound = get_sound(
-            shared,
-            SoundID::from_base(
-                first
-                    .wrapping_add(grffile.sound_offset())
-                    .wrapping_sub(ORIGINAL_SAMPLE_COUNT) as u16,
-            ),
-        );
+        let sound = get_sound(SoundID::from_base(
+            first
+                .wrapping_add(grffile.sound_offset())
+                .wrapping_sub(ORIGINAL_SAMPLE_COUNT) as u16,
+        ));
 
         match prop {
             // Relative volume
@@ -81,10 +78,10 @@ pub(crate) fn sound_effect_change_info(
                         ORIGINAL_SAMPLE_COUNT
                     );
                 } else {
-                    let old_sound = get_sound(shared, orig_sound);
+                    let old_sound = get_sound(orig_sound);
 
                     // Literally copy the data of the new sound over the original
-                    old_sound.assign(0, sound);
+                    old_sound.assign(shared, 0, sound);
                 }
             }
 

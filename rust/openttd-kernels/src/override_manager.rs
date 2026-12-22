@@ -1,71 +1,114 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `OverrideManagerBase` of `newgrf_commons.cpp`, and the `GetID` and `AddEntityID` of the
-//! managers that override them.
+//! `OverrideManagerBase` of `newgrf_commons.cpp`, the `GetID` and `AddEntityID` of the
+//! managers that override them, and the six managers of the game.
 //!
-//! C++ owns each manager object, which holds its Rust owner from construction to destruction.
-//! The native facade and `SlObject` borrow the owner's vectors through the spans of
-//! `openttd_rust_override_view`, which stay valid until assignment, which refreshes them, or
-//! destruction. The game-state mutex serializes every access. `CheckValidNewID` is a native
-//! virtual that may revisit the manager, so no reference to the manager is live across it;
-//! every other entry ends its references before it returns.
+//! Each manager is a process-wide static over fixed arrays of its own, built at compile time
+//! with what the original's constructor leaves, so a C++ static initialiser may read it before
+//! `main`. C++ reads the records in place through the generated declaration and the references
+//! of `newgrf_commons.h`; the addresses never change. The game-state mutex serializes every
+//! access. No reference to a manager is live across a `CheckValidNewID`, and every other entry
+//! ends its references before it returns. An index into an array is in bounds as the
+//! original's is.
+use crate::airport::{AirportTypes, INVALID_AIRPORTTILE, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTTILES};
 use crate::game_state::GameState;
+use crate::house::{INVALID_HOUSE_ID, NEW_HOUSE_OFFSET, NUM_HOUSES};
+use crate::industry_type::{IndustryGfx, IndustryType};
+use crate::industrytype::NativeSpan;
+use crate::object_type::ObjectType;
 use crate::services_assert::native_assert;
 
-/// Maps an entity id stored on the map to a GRF file.
-/// Entities are objects used ingame (houses, industries, industry tiles) for which we need to
-/// correlate the ids from the grf files with the ones in the the savegames themselves.
-/// An array of `EntityIDMapping` structs is saved with the savegame so that those GRFs can be
-/// loaded in a different order, or removed safely. The index in the array is the entity's ID
-/// stored on the map.
-///
-/// The substitute ID is the ID of an original entity that should be used instead if the GRF
-/// containing the new entity is not available.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct EntityIDMapping {
-    /// The GRF ID of the file the entity belongs to.
-    pub grfid: u32,
-    /// The entity ID within the GRF file.
-    pub entity_id: u16,
-    /// The (original) entity ID to use if this GRF is not available.
-    pub substitute_id: u16,
+crate::abi::shared_records! {
+    fn abi_record;
+    /// Maps an entity id stored on the map to a GRF file.
+    /// Entities are objects used ingame (houses, industries, industry tiles) for which we need to
+    /// correlate the ids from the grf files with the ones in the the savegames themselves.
+    /// An array of `EntityIDMapping` structs is saved with the savegame so that those GRFs can be
+    /// loaded in a different order, or removed safely. The index in the array is the entity's ID
+    /// stored on the map.
+    ///
+    /// The substitute ID is the ID of an original entity that should be used instead if the GRF
+    /// containing the new entity is not available.
+    #[derive(Clone, Copy, Default)]
+    "EntityIDMapping" ["override_manager"] => pub struct EntityIDMapping {
+        /// The GRF ID of the file the entity belongs to
+        pub grfid: u32,
+        /// The entity ID within the GRF file
+        pub entity_id: u16,
+        /// The (original) entity ID to use if this GRF is not available
+        pub substitute_id: u16,
+    }
+    /// `OverrideManagerBase`, over arrays the manager's static owns.
+    "OverrideManagerBase" ["override_manager"] => pub struct OverrideManagerBase {
+        /// The local ID that overrides each original entity.
+        pub entity_overrides: NativeSpan<u16> => "std::span<uint16_t>",
+        /// The GRF ID of each override.
+        pub grfid_overrides: NativeSpan<u32> => "std::span<uint32_t>",
+        /// what is the length of the original entity's array of specs
+        pub max_offset: u16,
+        /// what is the amount of entities, old and new summed
+        pub max_entities: u16,
+        /// ID used to detected invalid entities
+        pub invalid_id: u16,
+        /// The GRF entity of each ID.
+        pub mappings: NativeSpan<EntityIDMapping> => "std::span<EntityIDMapping>",
+    }
 }
 
-/// `OverrideManagerBase`, the Rust owner a native manager holds.
-#[derive(Clone)]
-pub struct OverrideManagerBase {
-    entity_overrides: Vec<u16>,
-    grfid_overrides: Vec<u32>,
-    /// What is the length of the original entity's array of specs.
-    max_offset: u16,
-    /// What is the amount of entities, old and new summed.
-    max_entities: u16,
-    /// ID used to detected invalid entities.
-    invalid_id: u16,
-    mappings: Vec<EntityIDMapping>,
+/// The arrays of one manager, as `OverrideManagerBase::OverrideManagerBase` leaves them.
+struct Storage<const OFFSET: usize, const MAXIMUM: usize> {
+    entity_overrides: GameState<[u16; OFFSET]>,
+    grfid_overrides: GameState<[u32; OFFSET]>,
+    mappings: GameState<[EntityIDMapping; MAXIMUM]>,
 }
+impl<const OFFSET: usize, const MAXIMUM: usize> Storage<OFFSET, MAXIMUM> {
+    const fn new(invalid: u16) -> Self {
+        const UNMAPPED: EntityIDMapping = EntityIDMapping {
+            grfid: 0,
+            entity_id: 0,
+            substitute_id: 0,
+        };
+        Self {
+            entity_overrides: GameState::new([invalid; OFFSET]),
+            grfid_overrides: GameState::new([0; OFFSET]),
+            mappings: GameState::new([UNMAPPED; MAXIMUM]),
+        }
+    }
 
-/// The borrowed storage of a manager, which the native facade spans.
-#[repr(C)]
-pub struct View {
-    mappings: *mut EntityIDMapping,
-    entities: *mut u16,
-    grfids: *mut u32,
+    /// `OverrideManagerBase::OverrideManagerBase`: constructor of generic class. `OFFSET` is
+    /// the end of original data for this entity, i.e. houses = 110; `MAXIMUM` the number of
+    /// entities this manager can deal with, i.e. houses = 512; and `invalid` the ID used to
+    /// identify an invalid entity id.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the uint16_t sizes of OverrideManagerBase, which each static widens to its array bounds"
+    )]
+    const fn manager(&'static self, invalid: u16) -> GameState<OverrideManagerBase> {
+        GameState::new(OverrideManagerBase {
+            entity_overrides: NativeSpan::of_mut(self.entity_overrides.get().cast(), OFFSET),
+            grfid_overrides: NativeSpan::of_mut(self.grfid_overrides.get().cast(), OFFSET),
+            max_offset: OFFSET as u16,
+            max_entities: MAXIMUM as u16,
+            invalid_id: invalid,
+            mappings: NativeSpan::of_mut(self.mappings.get().cast(), MAXIMUM),
+        })
+    }
 }
 
 impl OverrideManagerBase {
-    /// `OverrideManagerBase::OverrideManagerBase`: constructor of generic class.
-    /// `offset` is the end of original data for this entity, i.e. houses = 110; `maximum` the
-    /// number of entities this manager can deal with, i.e. houses = 512; and `invalid` the ID
-    /// used to identify an invalid entity id.
+    /// A manager over arrays the test leaks: `OverrideManagerBase::OverrideManagerBase`.
+    #[cfg(test)]
     pub(crate) fn new(offset: u16, maximum: u16, invalid: u16) -> Self {
+        fn array<T: Clone>(value: T, len: u16) -> NativeSpan<T> {
+            let array = vec![value; usize::from(len)].leak();
+            NativeSpan::of_mut(array.as_mut_ptr(), array.len())
+        }
         Self {
+            entity_overrides: array(invalid, offset),
+            grfid_overrides: array(0, offset),
             max_offset: offset,
             max_entities: maximum,
             invalid_id: invalid,
-            mappings: vec![EntityIDMapping::default(); usize::from(maximum)],
-            entity_overrides: vec![invalid; usize::from(offset)],
-            grfid_overrides: vec![0; usize::from(offset)],
+            mappings: array(EntityIDMapping::default(), maximum),
         }
     }
 
@@ -84,16 +127,16 @@ impl OverrideManagerBase {
     /// `entity_overrides[i]`, for an `i` below `max_offset`.
     #[expect(
         unsafe_code,
-        reason = "raw-pointer indexing matching the original vectors under the module's contract"
+        reason = "raw-pointer indexing matching the original arrays under the module's contract"
     )]
     pub(crate) fn entity_overrides(&self, i: u16) -> u16 {
         // SAFETY: The module's contract; `i` is in bounds, as the original's index is.
-        unsafe { *self.entity_overrides.as_ptr().add(usize::from(i)) }
+        unsafe { *self.entity_overrides.data.add(usize::from(i)) }
     }
     /// Store `entity_overrides[i]`, for an `i` below `max_offset`.
     #[expect(
         unsafe_code,
-        reason = "raw-pointer indexing matching the original vectors under the module's contract"
+        reason = "raw-pointer indexing matching the original arrays under the module's contract"
     )]
     pub(crate) fn set_entity_overrides(&mut self, i: u16, local_id: u16) {
         // SAFETY: As for `entity_overrides`.
@@ -102,16 +145,16 @@ impl OverrideManagerBase {
     /// `grfid_overrides[i]`, for an `i` below `max_offset`.
     #[expect(
         unsafe_code,
-        reason = "raw-pointer indexing matching the original vectors under the module's contract"
+        reason = "raw-pointer indexing matching the original arrays under the module's contract"
     )]
     pub(crate) fn grfid_overrides(&self, i: u16) -> u32 {
         // SAFETY: As for `entity_overrides`.
-        unsafe { *self.grfid_overrides.as_ptr().add(usize::from(i)) }
+        unsafe { *self.grfid_overrides.data.add(usize::from(i)) }
     }
     /// Store `grfid_overrides[i]`, for an `i` below `max_offset`.
     #[expect(
         unsafe_code,
-        reason = "raw-pointer indexing matching the original vectors under the module's contract"
+        reason = "raw-pointer indexing matching the original arrays under the module's contract"
     )]
     pub(crate) fn set_grfid_overrides(&mut self, i: u16, grfid: u32) {
         // SAFETY: As for `entity_overrides`.
@@ -135,7 +178,7 @@ impl OverrideManagerBase {
     /// grf file, `grfid` the ID of the grf file and `entity_type` the original entity type.
     #[expect(
         unsafe_code,
-        reason = "raw-pointer indexing matching the original vectors under the module's contract"
+        reason = "raw-pointer indexing matching the original arrays under the module's contract"
     )]
     pub(crate) fn add(&mut self, local_id: u16, grfid: u32, entity_type: u32) {
         native_assert!(entity_type < u32::from(self.max_offset));
@@ -145,7 +188,7 @@ impl OverrideManagerBase {
             self.grfid_overrides.as_mut_ptr(),
         );
         // SAFETY: The module's contract; the asserted `entity_type` is in bounds, and a build
-        // without assertions indexes as the original's vectors do.
+        // without assertions indexes as the original's arrays do.
         unsafe {
             /* An override can be set only once */
             if *entities.add(entity_type) != self.invalid_id {
@@ -160,11 +203,11 @@ impl OverrideManagerBase {
     /// initializing game.
     #[expect(
         unsafe_code,
-        reason = "raw-pointer indexing matching the original vectors under the module's contract"
+        reason = "raw-pointer indexing matching the original arrays under the module's contract"
     )]
     pub(crate) fn reset_mapping(&mut self) {
         let mappings = self.mappings.as_mut_ptr();
-        for id in 0..self.mappings.len() {
+        for id in 0..self.mappings.len {
             // SAFETY: The module's contract; `id` is in bounds.
             unsafe { *mappings.add(id) = EntityIDMapping::default() };
         }
@@ -174,18 +217,18 @@ impl OverrideManagerBase {
     /// initializing game.
     #[expect(
         unsafe_code,
-        reason = "raw-pointer indexing matching the original vectors under the module's contract"
+        reason = "raw-pointer indexing matching the original arrays under the module's contract"
     )]
     pub(crate) fn reset_override(&mut self) {
         let (entities, grfids) = (
             self.entity_overrides.as_mut_ptr(),
             self.grfid_overrides.as_mut_ptr(),
         );
-        for i in 0..self.entity_overrides.len() {
+        for i in 0..self.entity_overrides.len {
             // SAFETY: The module's contract; `i` is in bounds.
             unsafe { *entities.add(i) = self.invalid_id };
         }
-        for i in 0..self.grfid_overrides.len() {
+        for i in 0..self.grfid_overrides.len {
             // SAFETY: As above.
             unsafe { *grfids.add(i) = 0 };
         }
@@ -196,11 +239,11 @@ impl OverrideManagerBase {
     /// the ID of the grf file. Returns the ID of the candidate, or the invalid flag item ID.
     #[expect(
         unsafe_code,
-        reason = "raw-pointer indexing matching the original vectors under the module's contract"
+        reason = "raw-pointer indexing matching the original arrays under the module's contract"
     )]
     pub(crate) fn get_id(&self, grf_local_id: u16, grfid: u32) -> u16 {
         for id in 0..self.max_entities {
-            let map = self.mappings.as_ptr().wrapping_add(usize::from(id));
+            let map = self.mappings.data.wrapping_add(usize::from(id));
             // SAFETY: The module's contract; `id` is below `max_entities`.
             if unsafe { (*map).entity_id } == grf_local_id && unsafe { (*map).grfid } == grfid {
                 return id;
@@ -232,22 +275,22 @@ impl OverrideManagerBase {
     /// `OverrideManagerBase::GetGRFID`: gives the GRFID of the file the entity belongs to.
     #[expect(
         unsafe_code,
-        reason = "raw-pointer indexing matching the original vectors under the module's contract"
+        reason = "raw-pointer indexing matching the original arrays under the module's contract"
     )]
     pub(crate) fn get_grfid(&self, entity_id: u16) -> u32 {
         // SAFETY: The module's contract; `entity_id` is below `max_entities`.
-        unsafe { (*self.mappings.as_ptr().add(usize::from(entity_id))).grfid }
+        unsafe { (*self.mappings.data.add(usize::from(entity_id))).grfid }
     }
 
     /// `OverrideManagerBase::GetSubstituteID`: gives the substitute of the entity, as
     /// specified by the grf file.
     #[expect(
         unsafe_code,
-        reason = "raw-pointer indexing matching the original vectors under the module's contract"
+        reason = "raw-pointer indexing matching the original arrays under the module's contract"
     )]
     pub(crate) fn get_substitute_id(&self, entity_id: u16) -> u16 {
         // SAFETY: As for `get_grfid`.
-        unsafe { (*self.mappings.as_ptr().add(usize::from(entity_id))).substitute_id }
+        unsafe { (*self.mappings.data.add(usize::from(entity_id))).substitute_id }
     }
 }
 
@@ -443,217 +486,115 @@ pub(crate) unsafe fn industry_tile_add_entity_id(
     }
 }
 
-// The managers Rust callers name: C++ owns each global and registers its Rust owner when
-// the global is constructed, before any entry runs.
-static HOUSE_MNGR: GameState<*mut OverrideManagerBase> = GameState::new(std::ptr::null_mut());
-static INDUSTRY_MNGR: GameState<*mut OverrideManagerBase> = GameState::new(std::ptr::null_mut());
-static INDUSTILE_MNGR: GameState<*mut OverrideManagerBase> = GameState::new(std::ptr::null_mut());
-static AIRPORT_MNGR: GameState<*mut OverrideManagerBase> = GameState::new(std::ptr::null_mut());
-static AIRPORTTILE_MNGR: GameState<*mut OverrideManagerBase> = GameState::new(std::ptr::null_mut());
-static OBJECT_MNGR: GameState<*mut OverrideManagerBase> = GameState::new(std::ptr::null_mut());
+static HOUSE_ARRAYS: Storage<{ NEW_HOUSE_OFFSET as usize }, { NUM_HOUSES as usize }> =
+    Storage::new(INVALID_HOUSE_ID);
+/// `_house_mngr`.
+static HOUSE_MNGR: GameState<OverrideManagerBase> = HOUSE_ARRAYS.manager(INVALID_HOUSE_ID);
+
+static INDUSTRY_ARRAYS: Storage<
+    { IndustryType::NEW_INDUSTRYOFFSET.base() as usize },
+    { IndustryType::NUM_INDUSTRYTYPES.base() as usize },
+> = Storage::new(IndustryType::IT_INVALID.base() as u16);
+/// `_industry_mngr`.
+static INDUSTRY_MNGR: GameState<OverrideManagerBase> =
+    INDUSTRY_ARRAYS.manager(IndustryType::IT_INVALID.base() as u16);
+
+static INDUSTILE_ARRAYS: Storage<
+    { IndustryGfx::NEW_INDUSTRYTILEOFFSET.base() as usize },
+    { IndustryGfx::NUM_INDUSTRYTILES.base() as usize },
+> = Storage::new(IndustryGfx::INVALID_INDUSTRYTILE.base());
+/// `_industile_mngr`.
+static INDUSTILE_MNGR: GameState<OverrideManagerBase> =
+    INDUSTILE_ARRAYS.manager(IndustryGfx::INVALID_INDUSTRYTILE.base());
+
+static AIRPORT_ARRAYS: Storage<
+    { AirportTypes::NEW_AIRPORT_OFFSET.to_underlying() as usize },
+    { AirportTypes::NUM_AIRPORTS.to_underlying() as usize },
+> = Storage::new(AirportTypes::AT_INVALID.to_underlying() as u16);
+/// `_airport_mngr`.
+static AIRPORT_MNGR: GameState<OverrideManagerBase> =
+    AIRPORT_ARRAYS.manager(AirportTypes::AT_INVALID.to_underlying() as u16);
+
+static AIRPORTTILE_ARRAYS: Storage<
+    { NEW_AIRPORTTILE_OFFSET as usize },
+    { NUM_AIRPORTTILES as usize },
+> = Storage::new(INVALID_AIRPORTTILE);
+/// `_airporttile_mngr`.
+static AIRPORTTILE_MNGR: GameState<OverrideManagerBase> =
+    AIRPORTTILE_ARRAYS.manager(INVALID_AIRPORTTILE);
+
+static OBJECT_ARRAYS: Storage<
+    { ObjectType::NEW_OBJECT_OFFSET.base() as usize },
+    { ObjectType::NUM_OBJECTS.base() as usize },
+> = Storage::new(ObjectType::INVALID_OBJECT_TYPE.base());
+/// `_object_mngr`.
+static OBJECT_MNGR: GameState<OverrideManagerBase> =
+    OBJECT_ARRAYS.manager(ObjectType::INVALID_OBJECT_TYPE.base());
 
 /// `_house_mngr`.
-#[expect(
-    unsafe_code,
-    reason = "reads the GameState manager pointer under the module's serialization contract"
-)]
 pub(crate) fn house_mngr() -> *mut OverrideManagerBase {
-    // SAFETY: The module's serialization contract.
-    unsafe { *HOUSE_MNGR.get() }
+    HOUSE_MNGR.get()
 }
 /// `_industry_mngr`.
-#[expect(
-    unsafe_code,
-    reason = "reads the GameState manager pointer under the module's serialization contract"
-)]
 pub(crate) fn industry_mngr() -> *mut OverrideManagerBase {
-    // SAFETY: The module's serialization contract.
-    unsafe { *INDUSTRY_MNGR.get() }
+    INDUSTRY_MNGR.get()
 }
 /// `_industile_mngr`.
-#[expect(
-    unsafe_code,
-    reason = "reads the GameState manager pointer under the module's serialization contract"
-)]
 pub(crate) fn industile_mngr() -> *mut OverrideManagerBase {
-    // SAFETY: The module's serialization contract.
-    unsafe { *INDUSTILE_MNGR.get() }
+    INDUSTILE_MNGR.get()
 }
 /// `_airport_mngr`.
-#[expect(
-    unsafe_code,
-    reason = "reads the GameState manager pointer under the module's serialization contract"
-)]
 pub(crate) fn airport_mngr() -> *mut OverrideManagerBase {
-    // SAFETY: The module's serialization contract.
-    unsafe { *AIRPORT_MNGR.get() }
+    AIRPORT_MNGR.get()
 }
 /// `_airporttile_mngr`.
-#[expect(
-    unsafe_code,
-    reason = "reads the GameState manager pointer under the module's serialization contract"
-)]
 pub(crate) fn airporttile_mngr() -> *mut OverrideManagerBase {
-    // SAFETY: The module's serialization contract.
-    unsafe { *AIRPORTTILE_MNGR.get() }
+    AIRPORTTILE_MNGR.get()
 }
-
 /// `_object_mngr`.
-#[expect(
-    unsafe_code,
-    reason = "reads the GameState manager pointer under the module's serialization contract"
-)]
 pub(crate) fn object_mngr() -> *mut OverrideManagerBase {
-    // SAFETY: The module's serialization contract.
-    unsafe { *OBJECT_MNGR.get() }
+    OBJECT_MNGR.get()
 }
-
-/// Register the Rust owner of `_house_mngr`.
-#[expect(
-    unsafe_code,
-    reason = "export updating the GameState manager pointer under the module's serialization contract"
-)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_house_register_manager(manager: *mut OverrideManagerBase) {
-    // SAFETY: The module's serialization contract.
-    unsafe { *HOUSE_MNGR.get() = manager };
-}
-/// Register the Rust owner of `_industry_mngr`.
-#[expect(
-    unsafe_code,
-    reason = "export updating the GameState manager pointer under the module's serialization contract"
-)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_industry_register_manager(manager: *mut OverrideManagerBase) {
-    // SAFETY: The module's serialization contract.
-    unsafe { *INDUSTRY_MNGR.get() = manager };
-}
-/// Register the Rust owner of `_industile_mngr`.
-#[expect(
-    unsafe_code,
-    reason = "export updating the GameState manager pointer under the module's serialization contract"
-)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_industry_tile_register_manager(manager: *mut OverrideManagerBase) {
-    // SAFETY: The module's serialization contract.
-    unsafe { *INDUSTILE_MNGR.get() = manager };
-}
-/// Register the Rust owner of `_airport_mngr`.
-#[expect(
-    unsafe_code,
-    reason = "export updating the GameState manager pointer under the module's serialization contract"
-)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_airport_register_manager(manager: *mut OverrideManagerBase) {
-    // SAFETY: The module's serialization contract.
-    unsafe { *AIRPORT_MNGR.get() = manager };
-}
-/// Register the Rust owner of `_airporttile_mngr`.
-#[expect(
-    unsafe_code,
-    reason = "export updating the GameState manager pointer under the module's serialization contract"
-)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_airport_tile_register_manager(manager: *mut OverrideManagerBase) {
-    // SAFETY: The module's serialization contract.
-    unsafe { *AIRPORTTILE_MNGR.get() = manager };
-}
-
-/// Register the Rust owner of `_object_mngr`.
-#[expect(
-    unsafe_code,
-    reason = "export updating the GameState manager pointer under the module's serialization contract"
-)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_object_register_manager(manager: *mut OverrideManagerBase) {
-    // SAFETY: The module's serialization contract.
-    unsafe { *OBJECT_MNGR.get() = manager };
-}
-
-/// `OverrideManagerBase::OverrideManagerBase`, for the native constructor.
+/// `_house_mngr`, for C++'s reference (`newgrf_commons.h`).
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_override_new(
-    offset: u16,
-    maximum: u16,
-    invalid: u16,
-) -> *mut OverrideManagerBase {
-    Box::into_raw(Box::new(OverrideManagerBase::new(offset, maximum, invalid)))
+pub extern "C" fn openttd_rust_house_mngr() -> *mut OverrideManagerBase {
+    house_mngr()
 }
-/// The native copy constructor's owner.
-/// # Safety
-/// `manager` is a live manager.
-#[expect(
-    unsafe_code,
-    reason = "export operating on the native-owned manager pointer"
-)]
+/// `_industry_mngr`, for C++'s reference (`newgrf_commons.h`).
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_override_clone(
-    manager: *const OverrideManagerBase,
-) -> *mut OverrideManagerBase {
-    // SAFETY: The caller's contract.
-    Box::into_raw(Box::new(unsafe { (*manager).clone() }))
+pub extern "C" fn openttd_rust_industry_mngr() -> *mut OverrideManagerBase {
+    industry_mngr()
 }
-/// The native copy assignment's owner.
-/// # Safety
-/// `manager` and `source` are live managers.
-#[expect(
-    unsafe_code,
-    reason = "export operating on the native-owned manager pointer"
-)]
+/// `_industile_mngr`, for C++'s reference (`newgrf_commons.h`).
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_override_assign(
-    manager: *mut OverrideManagerBase,
-    source: *const OverrideManagerBase,
-) {
-    if std::ptr::eq(manager, source) {
-        return;
-    }
-    // SAFETY: The caller's contract; the two managers are distinct.
-    let (source, target) = unsafe { (&*source, &mut *manager) };
-    target.entity_overrides.clone_from(&source.entity_overrides);
-    target.grfid_overrides.clone_from(&source.grfid_overrides);
-    target.max_offset = source.max_offset;
-    target.max_entities = source.max_entities;
-    target.invalid_id = source.invalid_id;
-    target.mappings.clone_from(&source.mappings);
+pub extern "C" fn openttd_rust_industile_mngr() -> *mut OverrideManagerBase {
+    industile_mngr()
 }
-/// The native destructor's owner.
-/// # Safety
-/// `manager` is a live manager that nothing borrows any more.
-#[expect(
-    unsafe_code,
-    reason = "export operating on the native-owned manager pointer"
-)]
+/// `_airport_mngr`, for C++'s reference (`newgrf_commons.h`).
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_override_delete(manager: *mut OverrideManagerBase) {
-    // SAFETY: The caller's contract; `openttd_rust_override_new` or `_clone` allocated it.
-    drop(unsafe { Box::from_raw(manager) });
+pub extern "C" fn openttd_rust_airport_mngr() -> *mut OverrideManagerBase {
+    airport_mngr()
 }
-/// The storage the native facade spans.
-/// # Safety
-/// `manager` is a live manager.
-#[expect(
-    unsafe_code,
-    reason = "export operating on the native-owned manager pointer"
-)]
+/// `_airporttile_mngr`, for C++'s reference (`newgrf_commons.h`).
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_override_view(manager: *mut OverrideManagerBase) -> View {
-    // SAFETY: The caller's contract.
-    let m = unsafe { &mut *manager };
-    View {
-        mappings: m.mappings.as_mut_ptr(),
-        entities: m.entity_overrides.as_mut_ptr(),
-        grfids: m.grfid_overrides.as_mut_ptr(),
-    }
+pub extern "C" fn openttd_rust_airporttile_mngr() -> *mut OverrideManagerBase {
+    airporttile_mngr()
+}
+/// `_object_mngr`, for C++'s reference (`newgrf_commons.h`).
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_object_mngr() -> *mut OverrideManagerBase {
+    object_mngr()
 }
 /// `OverrideManagerBase::Add`.
 /// # Safety
 /// `manager` is a live manager.
-#[expect(
-    unsafe_code,
-    reason = "export operating on the native-owned manager pointer"
-)]
+#[expect(unsafe_code, reason = "export operating on the manager C++ names")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_override_add(
     manager: *mut OverrideManagerBase,
@@ -667,34 +608,16 @@ pub unsafe extern "C" fn openttd_rust_override_add(
 /// `OverrideManagerBase::ResetMapping`.
 /// # Safety
 /// `manager` is a live manager.
-#[expect(
-    unsafe_code,
-    reason = "export operating on the native-owned manager pointer"
-)]
+#[expect(unsafe_code, reason = "export operating on the manager C++ names")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_override_reset_mapping(manager: *mut OverrideManagerBase) {
     // SAFETY: The caller's contract.
     unsafe { (*manager).reset_mapping() };
 }
-/// `OverrideManagerBase::ResetOverride`.
-/// # Safety
-/// `manager` is a live manager.
-#[expect(
-    unsafe_code,
-    reason = "export operating on the native-owned manager pointer"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_override_reset(manager: *mut OverrideManagerBase) {
-    // SAFETY: The caller's contract.
-    unsafe { (*manager).reset_override() };
-}
 /// `OverrideManagerBase::GetID`.
 /// # Safety
 /// `manager` is a live manager.
-#[expect(
-    unsafe_code,
-    reason = "export operating on the native-owned manager pointer"
-)]
+#[expect(unsafe_code, reason = "export operating on the manager C++ names")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_override_get(
     manager: *const OverrideManagerBase,
@@ -707,10 +630,7 @@ pub unsafe extern "C" fn openttd_rust_override_get(
 /// `IndustryOverrideManager::GetID`.
 /// # Safety
 /// `manager` is a live manager.
-#[expect(
-    unsafe_code,
-    reason = "export operating on the native-owned manager pointer"
-)]
+#[expect(unsafe_code, reason = "export operating on the manager C++ names")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_definition_id(
     manager: *const OverrideManagerBase,
@@ -720,41 +640,83 @@ pub unsafe extern "C" fn openttd_rust_industry_definition_id(
     // SAFETY: The caller's contract.
     unsafe { (*manager).industry_get_id(grf_local_id, grfid) }
 }
-/// `OverrideManagerBase::GetGRFID`.
-/// # Safety
-/// `manager` is a live manager.
-#[expect(
-    unsafe_code,
-    reason = "export operating on the native-owned manager pointer"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_override_grfid(
-    manager: *const OverrideManagerBase,
-    entity_id: u16,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { (*manager).get_grfid(entity_id) }
-}
-/// `OverrideManagerBase::GetSubstituteID`.
-/// # Safety
-/// `manager` is a live manager.
-#[expect(
-    unsafe_code,
-    reason = "export operating on the native-owned manager pointer"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_override_substitute(
-    manager: *const OverrideManagerBase,
-    entity_id: u16,
-) -> u16 {
-    // SAFETY: The caller's contract.
-    unsafe { (*manager).get_substitute_id(entity_id) }
-}
+/// The test fixture of the six managers: tests run on parallel threads, so every test that
+/// reads or changes a manager holds [`fixture::Managers`], which starts from the constructed
+/// managers and restores their previous contents when dropped.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{EntityIDMapping, OverrideManagerBase};
+    use std::sync::{Mutex, MutexGuard, PoisonError};
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "EntityIDMapping" ["industry"] => EntityIDMapping { grfid, entity_id, substitute_id };
-    "OpenTTDOverrideView" ["industry"] => View { mappings, entities, grfids };
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    type Saved = (Vec<u16>, Vec<u32>, Vec<EntityIDMapping>);
+
+    /// The managers' previous contents, which come back on drop.
+    pub(crate) struct Managers {
+        saved: Vec<Saved>,
+        _lock: MutexGuard<'static, ()>,
+    }
+
+    fn managers() -> [*mut OverrideManagerBase; 6] {
+        [
+            super::house_mngr(),
+            super::industry_mngr(),
+            super::industile_mngr(),
+            super::airport_mngr(),
+            super::airporttile_mngr(),
+            super::object_mngr(),
+        ]
+    }
+
+    #[expect(unsafe_code, reason = "the managers' arrays under the fixture's lock")]
+    impl Managers {
+        /// Reset every manager to what its constructor leaves.
+        pub(crate) fn install() -> Self {
+            let lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+            let saved = managers()
+                .map(|manager| {
+                    // SAFETY: The lock serializes every test access to the managers.
+                    unsafe {
+                        let manager = &mut *manager;
+                        let saved = (
+                            manager.entity_overrides.as_slice().to_vec(),
+                            manager.grfid_overrides.as_slice().to_vec(),
+                            manager.mappings.as_slice().to_vec(),
+                        );
+                        manager.reset_mapping();
+                        manager.reset_override();
+                        saved
+                    }
+                })
+                .into();
+            Self { saved, _lock: lock }
+        }
+    }
+
+    #[expect(unsafe_code, reason = "the managers' arrays under the fixture's lock")]
+    impl Drop for Managers {
+        fn drop(&mut self) {
+            for (manager, (entities, grfids, mappings)) in managers().into_iter().zip(&self.saved) {
+                // SAFETY: As in `install`; each copy has its array's length.
+                unsafe {
+                    let manager = &mut *manager;
+                    manager
+                        .entity_overrides
+                        .as_mut_ptr()
+                        .copy_from_nonoverlapping(entities.as_ptr(), entities.len());
+                    manager
+                        .grfid_overrides
+                        .as_mut_ptr()
+                        .copy_from_nonoverlapping(grfids.as_ptr(), grfids.len());
+                    manager
+                        .mappings
+                        .as_mut_ptr()
+                        .copy_from_nonoverlapping(mappings.as_ptr(), mappings.len());
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -805,6 +767,66 @@ mod tests {
             );
         }
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
+    }
+
+    /// The resets and searches of `OverrideManagerBase` (`newgrf_commons.cpp`): `ResetMapping`
+    /// clears the mappings and leaves the overrides `Add` made, and `ResetOverride` sets every
+    /// override to the invalid ID and leaves the mappings. `IndustryOverrideManager::GetID`
+    /// falls back to the overrides, which `OverrideManagerBase::GetID` does not search.
+    #[test]
+    #[expect(unsafe_code, reason = "the test's own manager")]
+    fn resets_clear_one_table_and_the_industry_search_reads_both() {
+        let mut manager = OverrideManagerBase::new(2, 6, 99);
+        // SAFETY: The live manager; each ID is below its maximum.
+        unsafe {
+            *manager.mappings(2) = EntityIDMapping {
+                grfid: 17,
+                entity_id: 5,
+                substitute_id: 1,
+            };
+            *manager.mappings(4) = EntityIDMapping {
+                grfid: 17,
+                entity_id: 6,
+                substitute_id: 0,
+            };
+        }
+        assert_eq!(
+            (manager.get_grfid(2), manager.get_substitute_id(2)),
+            (17, 1)
+        );
+        assert_eq!((manager.get_id(5, 17), manager.get_id(6, 17)), (2, 4));
+
+        manager.add(5, 17, 0);
+        manager.add(6, 18, 1);
+        assert_eq!(manager.entity_overrides(0), 5);
+        // A mapping comes before an override; only the industry search finds an override.
+        assert_eq!(manager.industry_get_id(5, 17), 2);
+        assert_eq!(
+            (manager.get_id(6, 18), manager.industry_get_id(6, 18)),
+            (99, 1)
+        );
+
+        manager.reset_override();
+        for id in 0..2 {
+            assert_eq!(
+                (manager.entity_overrides(id), manager.grfid_overrides(id)),
+                (99, 0)
+            );
+        }
+        assert_eq!(
+            (manager.get_id(5, 17), manager.industry_get_id(6, 18)),
+            (2, 99)
+        );
+
+        manager.add(5, 17, 0);
+        manager.reset_mapping();
+        assert_eq!(manager.get_id(5, 17), 99);
+        assert_eq!((manager.get_grfid(2), manager.get_substitute_id(2)), (0, 0));
+        assert_eq!(
+            (manager.entity_overrides(0), manager.grfid_overrides(0)),
+            (5, 17)
+        );
+        assert_eq!(manager.industry_get_id(5, 17), 0);
     }
 
     /// `OverrideManagerBase::AddEntityID` returns the ID `GetID` found, and otherwise takes the

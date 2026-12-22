@@ -53,5 +53,5 @@
 	EnforcePrecondition(INVALID_OBJECT_TYPE, IsInsideBS(grf_local_id, 0x00, NUM_OBJECTS_PER_GRF));
 
 	grfid = std::byteswap(GB(grfid, 0, 32)); // Match people's expectations.
-	return _object_mngr.GetID(grf_local_id, grfid);
+	return openttd_rust_override_get(&_object_mngr, grf_local_id, grfid);
 }

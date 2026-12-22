@@ -24,11 +24,50 @@ impl SoundSource {
     pub const NewGRF: Self = Self(2);
 }
 
-/// `SoundEntry`: a sound's data and source. A C++ record of `newgrf_sound.cpp`'s `_sounds`,
-/// opaque to Rust and written through `newgrf_sound::SoundEntryRef`.
+/// `RandomAccessFile`: a C++ record, opaque to Rust.
 #[repr(C)]
-pub struct SoundEntry {
+pub struct RandomAccessFile {
     _private: [u8; 0],
+}
+
+/// `std::shared_ptr<std::vector<std::byte>>`, viewed in place as its two pointers.
+///
+/// Rust never reads, copies, constructs or drops one: the library counts its owners, so the
+/// C++ leaves of `newgrf_sound.rs` begin, move, copy and end every live one.
+#[repr(C)]
+#[derive(Debug)]
+pub struct SoundData {
+    words: [*mut std::ffi::c_void; 2],
+}
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `SoundEntry`: a sound's data and source.
+    #[derive(Debug)]
+    "SoundEntry" ["sound_entry"] => pub struct SoundEntry {
+        /// The loaded samples, shared with the entries and mixer channels that copied them.
+        pub data: SoundData => "std::shared_ptr<std::vector<std::byte>>",
+        /// The file the sound is loaded from.
+        pub file: *mut RandomAccessFile => class,
+        /// The sound's position in `file`.
+        pub file_offset: usize,
+        /// The sound's size in `file`.
+        pub file_size: usize,
+        /// The sample rate.
+        pub rate: u16,
+        /// The bits of each sample.
+        pub bits_per_sample: u8,
+        /// The number of channels.
+        pub channels: u8,
+        /// The volume, up to [`SOUND_EFFECT_MAX_VOLUME`].
+        pub volume: u8,
+        /// The priority.
+        pub priority: u8,
+        /// Where the data comes from.
+        pub source: SoundSource => "SoundSource",
+        /// `NewGRF` container version if the sound is from a `NewGRF`.
+        pub grf_container_ver: u8,
+    }
 }
 
 /// Baseset sound effects in TTD/`NewGRF` order.

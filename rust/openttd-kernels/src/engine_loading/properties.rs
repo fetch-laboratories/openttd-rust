@@ -32,6 +32,7 @@ use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_callbacks::VehicleCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_properties::PropertyID;
+use crate::newgrf_sound::get_new_grf_sound_id;
 use crate::rail_type::RailTypeLabel;
 use crate::services_assert::native_assert;
 use crate::sound_type::SoundID;
@@ -662,8 +663,8 @@ pub(crate) fn road_vehicle_change_info(
 
             // SFX
             0x12 => {
-                rvi.set_sfx(s.get_new_grf_sound_id(
-                    grffile,
+                rvi.set_sfx(get_new_grf_sound_id(
+                    Some(grffile),
                     SoundID::from_base(u16::from(buf.read_byte()?)),
                 ));
             }
@@ -966,8 +967,8 @@ pub(crate) fn ship_vehicle_change_info(
 
             // SFX
             0x10 => {
-                svi.set_sfx(s.get_new_grf_sound_id(
-                    grffile,
+                svi.set_sfx(get_new_grf_sound_id(
+                    Some(grffile),
                     SoundID::from_base(u16::from(buf.read_byte()?)),
                 ));
             }
@@ -1248,8 +1249,8 @@ pub(crate) fn aircraft_vehicle_change_info(
 
             // SFX
             0x12 => {
-                avi.set_sfx(s.get_new_grf_sound_id(
-                    grffile,
+                avi.set_sfx(get_new_grf_sound_id(
+                    Some(grffile),
                     SoundID::from_base(u16::from(buf.read_byte()?)),
                 ));
             }

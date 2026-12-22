@@ -11,6 +11,7 @@
 #include "rust/industry_definition_ffi.h"
 #endif
 #include "grf-file-fixture.hpp"
+#include "override-manager-fixture.hpp"
 #include "grf-config-fixture.hpp"
 
 static uint32_t DefinitionGRFID(const char *text)
@@ -33,8 +34,8 @@ static void DefinitionInspect(bool reused)
 #else
 	DefinitionRequire(file->industryspec.empty() && file->indtspec.empty(), "staging-cleared");
 #endif
-	DefinitionRequire(_industry_mngr.GetID(17, main) == 0, "first-industry-override");
-	uint16_t type = _industry_mngr.GetID(18, main);
+	DefinitionRequire(FixtureOverrideGetID(_industry_mngr, 17, main) == 0, "first-industry-override");
+	uint16_t type = FixtureOverrideGetID(_industry_mngr, 18, main);
 	DefinitionRequire(type < NEW_INDUSTRYOFFSET && type != 0, "disabled-original-slot");
 	const IndustrySpec *spec = GetIndustrySpec(0);
 	DefinitionRequire(spec->enabled && spec->grf_prop.grfid == main && spec->grf_prop.local_id == 17 && spec->grf_prop.subst_id == 0, "industry-identity");
@@ -43,12 +44,12 @@ static void DefinitionInspect(bool reused)
 	DefinitionRequire(spec->produced_cargo[0] == 1 && spec->produced_cargo[1] == INVALID_CARGO && spec->accepts_cargo[0] == INVALID_CARGO && spec->production_rate[0] == 80 && spec->production_rate[1] == 0 && spec->input_cargo_multiplier[0][0] == 256 && spec->input_cargo_multiplier[0][1] == 512 && spec->input_cargo_multiplier[1][0] == 768 && spec->input_cargo_multiplier[1][1] == 1024 && spec->input_cargo_multiplier[2][0] == 0, "cargo-multipliers");
 	const IndustrySpec *water = GetIndustrySpec(type);
 	DefinitionRequire(water->layouts.size() == 1 && water->layouts[0][0].ti.x == -1 && water->layouts[0][0].ti.y == 2 && water->layouts[0][0].gfx == GFX_WATERTILE_SPECIALCHECK && std::ranges::equal(water->random_sounds, std::vector<uint8_t>({3, 4})), "pre-v8-water-offset");
-	IndustryGfx gfx = _industile_mngr.GetID(0, main);
+	IndustryGfx gfx = FixtureOverrideGetID(_industile_mngr, 0, main);
 	DefinitionRequire(gfx == NEW_INDUSTRYTILEOFFSET && (*GetIndustryTileSpec(0)).grf_prop.override_id == gfx && !(*GetIndustryTileSpec(0)).enabled, "first-tile-override");
 	const auto &tile = (*GetIndustryTileSpec(gfx));
 	DefinitionRequire(tile.animation.frames == 3 && tile.animation.speed == 4 && tile.accepts_cargo[0] == 1 && tile.acceptance[0] == 8 && tile.accepts_cargo[1] == 0 && tile.acceptance[1] == -4 && tile.accepts_cargo[2] == INVALID_CARGO, "tile-properties");
-	DefinitionRequire(_industile_mngr.GetID(79, main) == 254 && _industile_mngr.GetID(80, main) == 256 && _industile_mngr.GetID(81, main) == 257, "water-marker-slot-excluded");
-	uint16_t conflict = _industry_mngr.GetID(17, DefinitionGRFID("C475"));
+	DefinitionRequire(FixtureOverrideGetID(_industile_mngr, 79, main) == 254 && FixtureOverrideGetID(_industile_mngr, 80, main) == 256 && FixtureOverrideGetID(_industile_mngr, 81, main) == 257, "water-marker-slot-excluded");
+	uint16_t conflict = FixtureOverrideGetID(_industry_mngr, 17, DefinitionGRFID("C475"));
 	DefinitionRequire(conflict < NUM_INDUSTRYTYPES && conflict != 0 && GetIndustrySpec(conflict)->grf_prop.override_id == (reused ? 0 : IT_INVALID), "industry-override-conflict");
 	DefinitionRequire(tile.badges.size() == 1 && std::ranges::equal(spec->badges, tile.badges), "badge-publication");
 	for (const char *name : {"P475", "B475", "Q475", "X475"}) {
@@ -56,12 +57,12 @@ static void DefinitionInspect(bool reused)
 		DefinitionRequire(config != nullptr && config->status == GCS_DISABLED && config->errors.size() == 1, "disabled-file");
 		DefinitionRequire(config->errors.front().message == (name[0] == 'X' ? STR_NEWGRF_ERROR_INVALID_ID : STR_NEWGRF_ERROR_READ_BOUNDS), "native-error");
 	}
-	uint16_t partial_tile = _industile_mngr.GetID(0, DefinitionGRFID("P475"));
+	uint16_t partial_tile = FixtureOverrideGetID(_industile_mngr, 0, DefinitionGRFID("P475"));
 	DefinitionRequire(partial_tile < NUM_INDUSTRYTILES && (*GetIndustryTileSpec(partial_tile)).animation.frames == 7, "incremental-animation-failure");
 	const auto *badge_file = GetFileByGRFID(DefinitionGRFID("Q475"));
-	uint16_t badge_tile = _industile_mngr.GetID(0, DefinitionGRFID("Q475"));
+	uint16_t badge_tile = FixtureOverrideGetID(_industile_mngr, 0, DefinitionGRFID("Q475"));
 	DefinitionRequire(badge_file != nullptr && badge_file->badge_list.size() == 2 && std::ranges::equal((*GetIndustryTileSpec(badge_tile)).badges, std::vector<BadgeID>{badge_file->badge_list[1]}) && GetBadge(badge_file->badge_list[0])->features.Test(GSF_INDUSTRYTILES), "partial-badge-effects");
-	uint16_t partial_industry = _industry_mngr.GetID(19, DefinitionGRFID("B475"));
+	uint16_t partial_industry = FixtureOverrideGetID(_industry_mngr, 19, DefinitionGRFID("B475"));
 	DefinitionRequire(partial_industry < NUM_INDUSTRYTYPES && GetIndustrySpec(partial_industry)->cost_multiplier == 93, "incremental-industry-failure");
 	for (uint16_t id : {uint16_t(0), type, conflict, partial_industry}) {
 		const auto *value = GetIndustrySpec(id);
@@ -81,14 +82,14 @@ static void DefinitionClimateReset()
 	const auto defaults = std::pair{GetIndustrySpec(0)->enabled, GetIndustrySpec(27)->enabled};
 	Backup<LandscapeType> climate(_settings_game.game_creation.landscape);
 	_industry_mngr.mappings[NUM_INDUSTRYTYPES - 1] = {0x475475, 127, 0};
-	_industry_mngr.Add(126, 0x475475, 0);
+	FixtureOverrideAdd(_industry_mngr, 126, 0x475475, 0);
 	_settings_game.game_creation.landscape = LandscapeType::Toyland;
 	ResetNewGRFData();
-	DefinitionRequire(!GetIndustrySpec(0)->enabled && GetIndustrySpec(27)->enabled && _industry_mngr.GetID(127, 0x475475) == NUM_INDUSTRYTYPES - 1 && _industry_mngr.GetID(126, 0x475475) == IT_INVALID, "climate-and-reset-lifetimes");
+	DefinitionRequire(!GetIndustrySpec(0)->enabled && GetIndustrySpec(27)->enabled && FixtureOverrideGetID(_industry_mngr, 127, 0x475475) == NUM_INDUSTRYTYPES - 1 && FixtureOverrideGetID(_industry_mngr, 126, 0x475475) == IT_INVALID, "climate-and-reset-lifetimes");
 	_settings_game.game_creation.landscape = LandscapeType::Arctic;
 	ResetNewGRFData();
 	DefinitionRequire(GetIndustrySpec(0)->enabled && !GetIndustrySpec(27)->enabled, "arctic-reset");
-	_industry_mngr.ResetMapping();
+	FixtureOverrideResetMapping(_industry_mngr);
 	climate.Restore();
 	ResetNewGRFData();
 	DefinitionRequire(GetIndustrySpec(0)->enabled == defaults.first && GetIndustrySpec(27)->enabled == defaults.second, "restored-climate-defaults");

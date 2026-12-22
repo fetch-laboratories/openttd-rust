@@ -32,8 +32,6 @@ struct SpriteGroup;
 struct OpenTTDSpriteGroupServices;
 struct WaterFeature;
 struct SoundEntry;
-class SpriteFile;
-enum class SoundSource : uint8_t;
 struct OpenTTDStationService;
 struct ResolverObject;
 struct NetworkClientInfo;
@@ -144,7 +142,6 @@ struct OpenTTDSharedServices {
 	/* Vehicles. */
 	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
 	/* NewGRF files and callbacks. */
-	SoundEntry *(*allocate_sound)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(allocate_sound);
 	void (*badge_list_assign)(std::vector<BadgeID> *, const BadgeID *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_assign);
 	void (*badge_list_push_back)(std::vector<BadgeID> *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_push_back);
 	uint8_t (*bridge_spec_ctrl_flags)(const BridgeSpec *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_ctrl_flags);
@@ -174,17 +171,12 @@ struct OpenTTDSharedServices {
 	void (*currency_spec_set_to_euro)(size_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_to_euro);
 	void (*get_error_message_from_location_callback_result)(OpenTTDCommandCost *, uint16_t, const int32_t *, size_t, const GRFFile *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(get_error_message_from_location_callback_result);
 	const LanguageMetadata *(*get_language)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_language);
-	uint32_t (*get_num_sounds)() noexcept OPENTTD_SERVICE_DEFAULT(get_num_sounds);
-	SoundEntry *(*get_sound)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(get_sound);
 	uint8_t (*language_metadata_get_case_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_case_index);
 	uint8_t (*language_metadata_get_gender_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_gender_index);
-	void (*sound_entry_assign)(SoundEntry *, size_t, const SoundEntry *) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_assign);
-	void (*sound_entry_set_file)(SoundEntry *, size_t, SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_file);
-	void (*sound_entry_set_file_offset)(SoundEntry *, size_t, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_file_offset);
-	void (*sound_entry_set_grf_container_ver)(SoundEntry *, size_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_grf_container_ver);
-	void (*sound_entry_set_priority)(SoundEntry *, size_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_priority);
-	void (*sound_entry_set_source)(SoundEntry *, size_t, SoundSource) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_source);
-	void (*sound_entry_set_volume)(SoundEntry *, size_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_volume);
+	void (*sound_data_assign)(SoundEntry *, const SoundEntry *) noexcept OPENTTD_SERVICE_DEFAULT(sound_data_assign);
+	void (*sound_entries_construct)(SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_construct);
+	void (*sound_entries_destroy)(SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_destroy);
+	void (*sound_entries_relocate)(SoundEntry *, SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_relocate);
 	const OpenTTDSpriteGroupServices *(*sprite_groups)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_groups);
 	/* Native library operations. */
 	size_t (*kdtree_partition)(OpenTTDKdtreeKey *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(kdtree_partition);

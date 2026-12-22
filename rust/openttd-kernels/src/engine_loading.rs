@@ -42,7 +42,6 @@ use crate::rail_type::{RailType, RailTypeLabel};
 use crate::road_type::RoadType;
 use crate::services::Services as Shared;
 use crate::services_assert::{native_assert, not_reached};
-use crate::sound_type::SoundID;
 use crate::table::strings::STR_NEWGRF_INVALID_ENGINE;
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::vehicle::EngineRef;
@@ -82,8 +81,6 @@ pub struct Services {
     construct: extern "C" fn(u8, u16) -> *const Lifecycle,
     /// `new (index) Engine(type, internal_id)`.
     construct_at: extern "C" fn(u8, u16, u16),
-    /// `GetNewGRFSoundID` (`newgrf_sound.cpp`): the file's sounds are C++.
-    get_new_grf_sound_id: extern "C" fn(*const GRFFile, u16) -> u16,
     /// `IsValidImageIndex<VEH_AIRCRAFT>` (`aircraft_cmd.cpp`), over `_aircraft_sprite`.
     pub(crate) is_valid_image_index_aircraft: extern "C" fn(u8) -> bool,
     /// `IsValidImageIndex<VEH_ROAD>` (`roadveh_cmd.cpp`), over `_roadveh_images`.
@@ -113,15 +110,6 @@ impl Services {
     fn resolver(&self) -> &crate::newgrf_vehicle::Services {
         // SAFETY: The table names the process-lifetime resolver table (the module's contract).
         unsafe { &*self.resolver }
-    }
-
-    /// `GetNewGRFSoundID`: resolve `NewGRF` sound ID. `file` is the `NewGRF` to get sound
-    /// from, `sound_id` the GRF-specific sound ID (GRF-local for IDs above
-    /// `ORIGINAL_SAMPLE_COUNT`). Returns the translated (global) sound ID, or
-    /// `INVALID_SOUND`. The body stays C++ (`newgrf_sound.cpp`), where `PlayVehicleSound`
-    /// and `PlayTileSound` call it too.
-    pub(crate) fn get_new_grf_sound_id(&self, file: GRFFileRef<'_>, sound_id: SoundID) -> SoundID {
-        SoundID::from_base((self.get_new_grf_sound_id)(file.as_ptr(), sound_id.base()))
     }
 
     /// `_engine_counts[type]`.
@@ -162,7 +150,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     clean_pool: crate::test_tables::unreachable0,
     construct: crate::test_tables::unreachable2,
     construct_at: crate::test_tables::unreachable3,
-    get_new_grf_sound_id: crate::test_tables::unreachable2,
     is_valid_image_index_aircraft: crate::test_tables::unreachable1,
     is_valid_image_index_road: crate::test_tables::unreachable1,
     is_valid_image_index_ship: crate::test_tables::unreachable1,
@@ -391,15 +378,7 @@ pub(crate) fn clear_mapping() {
     }
 }
 
-/// [`reset_to_default_mapping`] for `EngineOverrideManager::ResetToDefaultMapping`'s C++
-/// callers.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_mapping_defaults(s: &Services) {
-    reset_to_default_mapping(s);
-}
-
-/// [`get_id`] for `EngineOverrideManager::GetID`'s C++ callers.
+/// [`get_id`] for the engine loading console.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_mapping_get(
@@ -1589,7 +1568,6 @@ crate::abi::layouts! {
         clean_pool,
         construct,
         construct_at,
-        get_new_grf_sound_id,
         is_valid_image_index_aircraft,
         is_valid_image_index_road,
         is_valid_image_index_ship,

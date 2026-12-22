@@ -285,28 +285,6 @@ bool Engine::IsVariantHidden(CompanyID c) const
 }
 
 /**
- * Initializes the #EngineOverrideManager with the default engines.
- */
-void EngineOverrideManager::ResetToDefaultMapping()
-{
-	openttd_rust_engine_mapping_defaults(&GetRustEngineLoadingServices());
-}
-
-/**
- * Looks up an EngineID in the EngineOverrideManager
- * @param type Vehicle type
- * @param grf_local_id The local id in the newgrf
- * @param grfid The GrfID that defines the scope of grf_local_id.
- *              If a newgrf overrides the engines of another newgrf, the "scope grfid" is the ID of the overridden newgrf.
- *              If dynamic_engines is disabled, all newgrf share the same ID scope identified by INVALID_GRFID.
- * @return The engine ID if present, or EngineID::Invalid() if not.
- */
-EngineID EngineOverrideManager::GetID(VehicleType type, uint16_t grf_local_id, uint32_t grfid)
-{
-	return EngineID{openttd_rust_engine_mapping_get(type, grf_local_id, grfid)};
-}
-
-/**
  * Tries to reset the engine mapping to match the current NewGRF configuration.
  * This is only possible when there are currently no vehicles in the game.
  * @return false if resetting failed due to present vehicles.

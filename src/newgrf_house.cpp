@@ -50,7 +50,6 @@ const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept
 	return services;
 }
 
-HouseOverrideManager _house_mngr(NEW_HOUSE_OFFSET, NUM_HOUSES, INVALID_HOUSE_ID);
 
 extern const HouseSpec _original_house_specs[NEW_HOUSE_OFFSET];
 

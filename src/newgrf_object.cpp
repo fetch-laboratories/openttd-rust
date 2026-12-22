@@ -38,9 +38,6 @@
 
 #include "safeguards.h"
 
-/** The override manager for our objects. */
-ObjectOverrideManager _object_mngr(NEW_OBJECT_OFFSET, NUM_OBJECTS, INVALID_OBJECT_TYPE);
-
 /**
  * Get the specification associated with a tile (ObjectSpec::GetByTile).
  * @param tile The tile to fetch the data for.
