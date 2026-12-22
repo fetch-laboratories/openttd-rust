@@ -214,6 +214,8 @@ mod news_func;
 pub mod news_type;
 mod node_hash;
 mod nodelist;
+mod object_base;
+mod object_map;
 pub mod object_type;
 mod objectives;
 mod objects;

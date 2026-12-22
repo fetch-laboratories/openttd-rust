@@ -214,7 +214,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     Entry::Rust(&super::airport_sl::APID),
     // _object_chunk_handlers
     Entry::Rust(&super::object_sl::OBID),
-    native_entry(*b"OBJS"),
+    Entry::Rust(&super::object_sl::OBJS),
     // _persistent_storage_chunk_handlers
     Entry::Rust(&super::storage_sl::PSAC),
     // _water_region_chunk_handlers

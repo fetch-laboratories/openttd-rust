@@ -16,7 +16,6 @@ add_files(
     league_sl.cpp
     map_sl.cpp
     misc_sl.cpp
-    object_sl.cpp
     oldloader.cpp
     oldloader.h
     oldloader_sl.cpp

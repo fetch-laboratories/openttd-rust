@@ -10,71 +10,24 @@
 #ifndef OBJECT_BASE_H
 #define OBJECT_BASE_H
 
-#include "core/pool_type.hpp"
 #include "object_type.h"
+#include "object_map.h"
 #include "tilearea_type.h"
 #include "town_type.h"
 #include "timer/timer_game_calendar.h"
 #include "rust/object_ffi.h"
+#include "rust/pool.hpp"
+#include "abi-record-object_base.h"
+/* Object, an object such as transmitter on the map, is defined in Rust (object_base.rs). */
 
-using ObjectPool = Pool<Object, ObjectID, 64>;
-extern ObjectPool _object_pool;
+/** The pool with all objects: Rust's, read in place. */
+inline const RustPoolView<Object, ObjectID> _object_pool{openttd_rust_object_pool()};
 
-/** An object, such as transmitter, on the map. */
-struct Object : ObjectPool::PoolItem<&_object_pool> {
-	ObjectType type = INVALID_OBJECT_TYPE; ///< Type of the object
-	Town *town = nullptr; ///< Town the object is built in
-	TileArea location{INVALID_TILE, 0, 0}; ///< Location of the object
-	TimerGameCalendar::Date build_date{}; ///< Date of construction
-	uint8_t colour = 0; ///< Colour of the object, for display purpose
-	uint8_t view = 0; ///< The view setting for this object
-
-	/** Make sure the object isn't zeroed. */
-	Object() {}
-	Object(ObjectType type, Town *town, TileArea location, TimerGameCalendar::Date build_date, uint8_t view) :
-		type(type), town(town), location(location), build_date(build_date), view(view) {}
-	/** Make sure the right destructor is called as well! */
-	~Object() {}
-
-	static Object *GetByTile(TileIndex tile);
-
-	/**
-	 * Increment the count of objects for this type.
-	 * @param type ObjectType to increment
-	 * @pre type < NUM_OBJECTS
-	 */
-	static inline void IncTypeCount(ObjectType type)
-	{
-		openttd_rust_object_count_increment(type);
-	}
-
-	/**
-	 * Decrement the count of objects for this type.
-	 * @param type ObjectType to decrement
-	 * @pre type < NUM_OBJECTS
-	 */
-	static inline void DecTypeCount(ObjectType type)
-	{
-		openttd_rust_object_count_decrement(type);
-	}
-
-	/**
-	 * Get the count of objects for this type.
-	 * @param type ObjectType to query
-	 * @pre type < NUM_OBJECTS
-	 */
-	static inline uint16_t GetTypeCount(ObjectType type)
-	{
-		return openttd_rust_object_count(type);
-	}
-
-	/** Resets object counts. */
-	static inline void ResetTypeCounts()
-	{
-		openttd_rust_object_counts_reset();
-	}
-
-protected:
-};
+/**
+ * Get the object associated with a tile (Object::GetByTile).
+ * @param tile The tile to fetch the object for.
+ * @return The object.
+ */
+inline Object *GetObjectByTile(TileIndex tile) { return _object_pool.Get(GetObjectIndex(tile).base()); }
 
 #endif /* OBJECT_BASE_H */

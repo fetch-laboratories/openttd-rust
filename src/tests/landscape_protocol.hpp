@@ -12,6 +12,8 @@
 #include "fixture_map.hpp"
 #include "../tile_cmd.h"
 #include "../water_map.h"
+#include "../object_base.h"
+#include "../newgrf_object.h"
 #include "../rust/landscape_loop_ffi.h"
 #include "../rust/station_lifecycle_ffi.h"
 #include "../rust/pbs_ffi.h"
@@ -35,13 +37,13 @@ template<uint8_t Kind> static void Visit(uint32_t tile_index) noexcept
 	calls++;
 	expected_tile = (expected_tile >> 1) ^ ((0U - (expected_tile & 1U)) & 0xD8FU);
 }
-/* The Rust object loop calls GetObjectType twice per tile: for ObjectSpec::GetByTile, then for its
- * OBJECT_HQ test. The second call is the visit. Type 0 is not OBJECT_HQ, and its spec does not animate. */
-static bool probe_object_type_asked = false;
-static uint16_t ProbeObjectType(uint32_t tile) noexcept
+/* The Rust object loop reads its object in place and draws Random once for each OBJECT_HQ tile: the draw is
+ * the visit. Every object tile belongs to object 0, a headquarters whose spec does not animate, and a draw of
+ * all ones makes no cargo. */
+static uint32_t ProbeObjectRandom(void *) noexcept
 {
-	if (std::exchange(probe_object_type_asked, !probe_object_type_asked)) Visit<10>(tile);
-	return 0;
+	Visit<10>(expected_tile);
+	return UINT32_MAX;
 }
 template<typename Check> void Run(Check check)
 {
@@ -67,8 +69,15 @@ template<typename Check> void Run(Check check)
 	station.shared = &shared;
 	auto objects = OpenTTDObjectServices{};
 	objects.shared = &shared;
-	objects.get_object_type = ProbeObjectType;
-	probe_object_type_asked = false;
+	/* BuildObject takes slot 0 of the empty pool; no spec is loaded, so the object has no tiles of its own. */
+	check(_object_pool.GetNumItems() == 0 && GetObjectSpecCount() == 0);
+	check(openttd_rust_pool_can_allocate(openttd_rust_object_pool(), 1) != 0);
+	shared.random = ProbeObjectRandom;
+	calls = 1; // An object is due at this visit.
+	alignas(void *) uint8_t town[1]{}; // Never read: only its address is stored.
+	openttd_rust_object_build(&objects, OBJECT_HQ, expected_tile, OWNER_NONE.base(), reinterpret_cast<Town *>(town), 0);
+	calls = seen = 0;
+	expected_tile = 1;
 	const OpenTTDLandscapeLoopServices services{
 		.shared = &shared,
 		.trees = nullptr,
@@ -87,6 +96,8 @@ template<typename Check> void Run(Check check)
 	check(fixture.Run());
 	check(passed && calls == 16 && seen == 0x420 && *openttd_rust_tile_loop_cursor() == expected_tile);
 	*openttd_rust_tile_loop_cursor() = saved_cursor;
+	openttd_rust_pool_clean(openttd_rust_object_pool());
+	openttd_rust_object_counts_reset();
 }
 } // namespace LandscapeProbe
 #endif /* TESTS_LANDSCAPE_PROTOCOL_HPP */

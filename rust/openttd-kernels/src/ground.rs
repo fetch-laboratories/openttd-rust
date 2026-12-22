@@ -206,8 +206,6 @@ pub struct RailServices {
     pub ground: extern "C" fn(u32) -> RailGroundType,
     /// `SetRailGroundType`.
     pub set_ground: extern "C" fn(u32, RailGroundType),
-    /// `IsObjectType(t, OBJECT_OWNED_LAND)`.
-    pub owned_land: extern "C" fn(u32) -> bool,
 }
 /// Native tunnel/bridge map leaves.
 #[repr(C)]
@@ -545,8 +543,6 @@ const FENCES_SW_NW: DiagDirections = FENCES_SW.with(FENCES_NW);
 /// `TileLoop_Track`'s fence step: determine direction of fence.
 fn fence_ground(c: &TileLoop<'_>, tile: TileIndex) -> RailGroundType {
     let w = &c.world;
-    // SAFETY: the batch's table is immutable and lives for the process.
-    let leaves = unsafe { &*c.ground.rail };
     let rail = w.get_track_bits(tile);
 
     let owner = w.owner(tile);
@@ -565,7 +561,12 @@ fn fence_ground(c: &TileLoop<'_>, tile: TileIndex) -> RailGroundType {
             || w.kind(tile2) == TileType::MP_HOUSE
             || w.kind(tile2) == TileType::MP_INDUSTRY
             || w.kind(tile2) == TileType::MP_ROAD
-            || (w.kind(tile2) == TileType::MP_OBJECT && !(leaves.owned_land)(tile2.base()))
+            || (w.kind(tile2) == TileType::MP_OBJECT
+                && !crate::object_map::is_object_type(
+                    w,
+                    tile2,
+                    crate::object_type::ObjectType::OBJECT_OWNED_LAND,
+                ))
             || w.kind(tile2) == TileType::MP_TUNNELBRIDGE
             || !w.is_tile_owner(tile2, owner)
         {
@@ -1004,7 +1005,6 @@ crate::abi::layouts! {
         tracks,
         ground,
         set_ground,
-        owned_land,
     };
     "OpenTTDTunnelServices" ["landscape"] => TunnelServices {
         snow_or_desert,

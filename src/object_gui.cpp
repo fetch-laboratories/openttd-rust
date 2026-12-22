@@ -107,7 +107,7 @@ public:
 
 	void FillUsedItems(std::set<PickerItem> &items) override
 	{
-		for (const Object *o : Object::Iterate()) {
+		for (const Object *o : _object_pool.Iterate()) {
 			if (GetTileOwner(o->location.tile) != _current_company) continue;
 			const ObjectSpec *spec = GetObjectSpec(o->type);
 			if (spec == nullptr || spec->class_index == INVALID_OBJECT_CLASS || !IsObjectSpecEverAvailable(spec)) continue;

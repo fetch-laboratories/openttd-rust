@@ -433,7 +433,7 @@ static void AnimationLifecycleProbe(TileIndex scratch)
 	const auto tiles = AnimationFixtureTiles();
 	const auto queue = AnimationQueue();
 	const std::array survivors{scratch + TileDiffXY(5, 9), scratch + TileDiffXY(6, 9)};
-	for (auto t : survivors) { Object::CanAllocateItem(); BuildObject(OBJECT_OWNED_LAND, t, _current_company); }
+	for (auto t : survivors) { FixtureCanAllocateObject(); BuildObject(OBJECT_OWNED_LAND, t, _current_company); }
 	AutoRestoreBackup<GameMode> editor(_game_mode, GM_EDITOR);
 	auto exercise = [&](const char *key, TileIndex tile, auto operation) {
 		for (auto t : AnimationQueue()) SetAnimatedTileState(t, AnimatedTileState::None);
@@ -463,10 +463,10 @@ static void AnimationLifecycleProbe(TileIndex scratch)
 	const auto rail_owner = GetTileOwner(rail);
 	exercise("station-preserve", rail, [&] { ChangeTileOwner(rail, rail_owner, rail_owner); return HasStationTileRail(rail) && GetTileOwner(rail) == rail_owner; });
 	exercise("station-remove", rail, [&] { ChangeTileOwner(rail, rail_owner, INVALID_OWNER); return !IsTileType(rail, MP_STATION); });
-	TileIndex object = scratch + TileDiffXY(4, 9); Object::CanAllocateItem(); BuildObject(OBJECT_OWNED_LAND, object, _current_company);
+	TileIndex object = scratch + TileDiffXY(4, 9); FixtureCanAllocateObject(); BuildObject(OBJECT_OWNED_LAND, object, _current_company);
 	exercise("object-preserve", object, [&] { ChangeTileOwner(object, _current_company, _current_company); return IsTileType(object, MP_OBJECT); });
 	exercise("object-remove", object, [&] { ChangeTileOwner(object, _current_company, INVALID_OWNER); return !IsTileType(object, MP_OBJECT); });
-	Object::CanAllocateItem(); BuildObject(OBJECT_OWNED_LAND, object, _current_company);
+	FixtureCanAllocateObject(); BuildObject(OBJECT_OWNED_LAND, object, _current_company);
 	exercise("object-clear", object, [&] { return Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, object).Succeeded() && !IsTileType(object, MP_OBJECT); });
 	for (auto t : AnimationQueue()) SetAnimatedTileState(t, AnimatedTileState::None);
 	InitializeAnimatedTiles(); for (auto t : queue) if (MayAnimateTile(t)) AddAnimatedTile(t, false);

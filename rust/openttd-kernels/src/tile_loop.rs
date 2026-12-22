@@ -340,7 +340,10 @@ mod comparison_tests {
         static ENTRY: Cell<Option<(trees::LoopSettings, *const Services)>> =
             const { Cell::new(None) };
         static TICK: Cell<u64> = const { Cell::new(0) };
-        static OBJECT_TYPE_ASKED: Cell<bool> = const { Cell::new(false) };
+        /// The next tile of the running entry's LFSR walk, which an object tile's visit names.
+        static NEXT: Cell<u32> = const { Cell::new(0) };
+        /// The feedback term of the batch's map.
+        static FEEDBACK: Cell<u32> = const { Cell::new(0) };
         /// Map log sizes withheld from the statics until the accumulator begins.
         static DEFERRED: Cell<Option<(c_uint, c_uint)>> = const { Cell::new(None) };
     }
@@ -352,6 +355,13 @@ mod comparison_tests {
 
     /// The fixture's `NativeVisit`: hash, count, optional mutation, then one nested entry.
     fn visit(tile: u32, kind: u8) {
+        let start = RUN.with(|run| run.borrow().start);
+        // The walk goes on from its start after tile 0, which it never iterates over itself.
+        let following = if tile == 0 {
+            start
+        } else {
+            (tile >> 1) ^ (0_u32.wrapping_sub(tile & 1) & FEEDBACK.get())
+        };
         let (mutate, feedback) = RUN.with(|run| {
             let mut run = run.borrow_mut();
             run.hash = (run.hash ^ (u64::from(tile) << 4) ^ u64::from(kind))
@@ -384,9 +394,16 @@ mod comparison_tests {
             // SAFETY: Serialized test access to the scheduler's cursor.
             assert_eq!(unsafe { *openttd_rust_tile_loop_cursor() }, start);
             let (settings, services) = ENTRY.get().expect("live entry");
+            begin_walk(start);
             // SAFETY: The same live tables as the outer entry.
             unsafe { run(settings, services) };
         }
+        NEXT.set(following);
+    }
+    /// An entry's walk begins at tile 0 where its tick visits that tile, else at `start`.
+    fn begin_walk(start: u32) {
+        let visits_zero = TICK.get().is_multiple_of(u64::from(TILE_UPDATE_FREQUENCY));
+        NEXT.set(if visits_zero { 0 } else { start });
     }
     /// The PBS table whose `station`, `BaseStation::GetByTile`, records the visit.
     extern "C" fn station_pbs(
@@ -407,15 +424,13 @@ mod comparison_tests {
         visit(tile, TileType::MP_STATION.to_underlying());
         ptr::null_mut()
     }
-    /// `GetObjectType`, which the object tile loop calls twice per tile: for
-    /// `ObjectSpec::GetByTile`, then for its `OBJECT_HQ` test. The second call is the visit, so a
-    /// nested loop the visit starts sees the same two calls per tile. No fixture object is a
-    /// headquarters, and the type is past the empty specs, so the spec is the empty record.
-    extern "C" fn object_type(tile: TileIndex) -> crate::object_type::ObjectType {
-        if OBJECT_TYPE_ASKED.replace(!OBJECT_TYPE_ASKED.get()) {
-            visit(tile.base(), 10);
-        }
-        crate::object_type::ObjectType::OBJECT_TRANSMITTER
+    /// `Random`, which the object tile loop draws once for each headquarters tile: the visit of
+    /// the walk's next tile. Every fixture object tile belongs to object 0, a headquarters, and
+    /// the type is past the empty specs, so the spec is the empty record. A draw of all ones
+    /// makes no cargo.
+    extern "C" fn object_random(_: *mut std::ffi::c_void) -> u32 {
+        visit(NEXT.get(), 10);
+        u32::MAX
     }
 
     /// Run one batch from `start` and return the visit hash, count and committed cursor.
@@ -433,6 +448,7 @@ mod comparison_tests {
         TICK.set(tick);
         let mut shared = SHARED;
         shared.tick_counter = tick_counter;
+        shared.random = object_random;
         shared.pbs_services = station_pbs;
         shared.map = crate::map_func::fixture::statics();
         let movement = crate::movement::MovementServices {
@@ -445,8 +461,9 @@ mod comparison_tests {
         station.shared = shared;
         let mut objects = OBJECTS;
         objects.shared = shared;
-        objects.get_object_type = object_type;
-        OBJECT_TYPE_ASKED.set(false);
+        let live_objects = crate::object_base::fixture::TestObjects::new();
+        live_objects.add(|o| o.r#type = crate::object_type::ObjectType::OBJECT_HQ);
+        FEEDBACK.set(FEEDBACKS[(log_x + log_y - 2 * MIN_MAP_SIZE_BITS) as usize]);
         let services = Services {
             shared,
             trees: ptr::null(),
@@ -484,6 +501,7 @@ mod comparison_tests {
             let mut run = run.borrow_mut();
             (run.hash, run.count, run.nested, run.start) = (0, 0, false, start);
         });
+        begin_walk(start);
         if DEFERRED.get().is_some() {
             // Zero log sizes until the accumulator's begin publishes this batch's.
             DEFERRED.set(Some((log_x, log_y)));

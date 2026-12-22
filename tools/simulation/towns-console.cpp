@@ -48,6 +48,7 @@
 #include "depot_base.h"
 #include "object.h"
 #include "object_base.h"
+#include "object-spec-fixture.hpp"
 #include "clear_map.h"
 #include "bridge_map.h"
 #include "industry_cmd.h"
@@ -216,7 +217,7 @@ static void TownStatueSearch(Town *town, Company *company)
 			fmt::print(stderr, "TOWN statue-rng {} {} {} {} {} {} {}\n", open, execute, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1], _random.state[0] == expected.state[0] && _random.state[1] == expected.state[1] && _interactive_random.state[0] == interactive.state[0] && _interactive_random.state[1] == interactive.state[1]);
 			save(execute ? "after" : "test");
 		}
-		bool placed = IsObjectTypeTile(last, OBJECT_STATUE) && GetTileOwner(last) == company->index && Object::GetByTile(last)->town == town;
+		bool placed = IsObjectTypeTile(last, OBJECT_STATUE) && GetTileOwner(last) == company->index && GetObjectByTile(last)->town == town;
 		uint statues = 0;
 		for (TileIndex tile : tiles) statues += IsObjectTypeTile(tile, OBJECT_STATUE);
 		fmt::print(stderr, "TOWN statue-state {} {} {} {}\n", open, placed, statues, town->statues.Test(company->index));
@@ -598,9 +599,9 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	}
 	owner.Change(OWNER_DEITY);
 	if (!bridge_built) { Cost("fixture-bridge", CmdBuildBridge({}, TileXY(45, 42), TileXY(42, 42), TRANSPORT_ROAD, BridgeType{0}, ROADTYPE_ROAD)); std::abort(); }
-	if (!Object::CanAllocateItem()) std::abort();
+	if (!FixtureCanAllocateObject()) std::abort();
 	Object *detached = nullptr;
-	for (TileIndex at{}; at < Map::Size(); ++at) if (IsTileType(at, MP_CLEAR) && GetTileSlope(at) == SLOPE_FLAT && !IsBridgeAbove(at)) { BuildObject(OBJECT_TRANSMITTER, at, OWNER_NONE, target); detached = Object::GetByTile(at); break; }
+	for (TileIndex at{}; at < Map::Size(); ++at) if (IsTileType(at, MP_CLEAR) && GetTileSlope(at) == SLOPE_FLAT && !IsBridgeAbove(at)) { BuildObject(OBJECT_TRANSMITTER, at, OWNER_NONE, target); detached = GetObjectByTile(at); break; }
 	if (detached == nullptr) std::abort();
 	if (!PersistentStorage::CanAllocateItem() || !CargoPacket::CanAllocateItem() || !Subsidy::CanAllocateItem()) std::abort();
 	auto *storage = new PersistentStorage(0x12345678, GSF_FAKE_TOWNS, target->xy); auto storage_id = storage->index; target->psa_list.push_back(storage);
@@ -625,7 +626,7 @@ static bool CommandsScenario(std::span<std::string_view> args)
 			TownID last = (*Town::Iterate().begin())->index;
 			CommandCost cost = CmdDeleteTown(DoCommandFlag::Execute, last); Cost("delete-final", cost); if (cost.Failed()) std::abort();
 		}
-		fmt::print(stderr, "TOWN final-town {} {}\n", Town::GetNumItems(), Object::GetNumItems());
+		fmt::print(stderr, "TOWN final-town {} {}\n", Town::GetNumItems(), FixtureObjectCount());
 		TownSpatialQueries("empty", TileXY(30, 20));
 		/* Keep the simulation valid after the final-town input. */
 		auto recovery = CmdFoundTown(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Recovery town");

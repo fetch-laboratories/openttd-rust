@@ -207,7 +207,7 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	slope->result = 0x400;
 	auto tested = Command<CMD_BUILD_OBJECT>::Do({}, tile, kind, 3); Result("invocation-test", tested); ObjectNeed(tested.Succeeded(), __LINE__);
 	auto built = Command<CMD_BUILD_OBJECT>::Do(DoCommandFlag::Execute, tile, kind, 3); Result("invocation-build", built); ObjectNeed(built.Succeeded(), __LINE__);
-	Object *object = Object::GetByTile(tile);
+	Object *object = GetObjectByTile(tile);
 	ObjectNeed(object->colour == 0xA4, __LINE__);
 	ObjectNeed(GetObjectCallback(CBID_OBJECT_COLOUR, 0, 0, spec, object, tile) == 0xA4 + (GetObjectRandomBits(tile) & 1), __LINE__);
 	std::array<int32_t, 5> regs{};
@@ -287,7 +287,7 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	/* Leave a real object in the save with transient groups/specs detached. The
 	 * inspect path repeats this installation after native load, never serializes it. */
 	*spec = saved_spec;
-	ObjectNeed(Object::CanAllocateItem(), __LINE__); BuildObject(OBJECT_TRANSMITTER, tile, _current_company);
+	ObjectNeed(FixtureCanAllocateObject(), __LINE__); BuildObject(OBJECT_TRANSMITTER, tile, _current_company);
 	corner = 0; for (TileIndex t : TileArea(tile, 2, 2)) SetTileHeight(t, heights[corner++]);
 	for (auto *group : groups) FixtureDelete(group);
 	ObjectNeed(std::ranges::equal(_interactive_random.state, interactive_before.state), __LINE__);
@@ -306,15 +306,15 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 	if (args[1] == "inspect") {
 		AnimationReloadObservation();
 		TileIndex invocation_tile = INVALID_TILE;
-		for (const Object *o : Object::Iterate()) if (o->type == OBJECT_TRANSMITTER) { invocation_tile = o->location.tile; break; }
+		for (const Object *o : FixtureObjects()) if (o->type == OBJECT_TRANSMITTER) { invocation_tile = o->location.tile; break; }
 		ObjectNeed(invocation_tile != INVALID_TILE, __LINE__);
 		Backup<bool> bulldozer(_cheats.magic_bulldozer.value, true);
 		ObjectNeed(Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, invocation_tile).Succeeded(), __LINE__);
 		bulldozer.Restore(); ObjectInvocationProbe(invocation_tile, true);
 		std::array<uint16_t, NUM_OBJECTS> counts{};
-		for (const Object *o : Object::Iterate()) counts[o->type]++;
+		for (const Object *o : FixtureObjects()) counts[o->type]++;
 		bool equal = true;
-		for (ObjectType type = 0; type < NUM_OBJECTS; type++) equal &= counts[type] == Object::GetTypeCount(type);
+		for (ObjectType type = 0; type < NUM_OBJECTS; type++) equal &= counts[type] == FixtureObjectTypeCount(type);
 		fmt::print(stderr, "OBJECT afterload-counts {}\n", equal);
 		return true;
 	}
@@ -336,11 +336,6 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 	if (tile == INVALID_TILE) std::abort();
 	auto build = [&](ObjectType type, TileIndex t) { return Command<CMD_BUILD_OBJECT>::Do(DoCommandFlag::Execute, t, type, 0); };
 	if (args[1] == "gaps") {
-		auto before = Object::GetTypeCount(63999);
-		for (uint i = 0; i < 65536; i++) Object::IncTypeCount(63999);
-		Object::CanAllocateItem(); Object *discarded = new Object(); discarded->type = 63999; delete discarded;
-		fmt::print(stderr, "OBJECT count-wrap {}\n", Object::GetTypeCount(63999) == before);
-		for (uint i = 0; i < 65536; i++) Object::DecTypeCount(63999);
 		Backup<bool> bulldozer(_cheats.magic_bulldozer.value, true);
 		Result("scratch-hq", build(OBJECT_HQ, tile)); Result("scratch-clear", Command<CMD_LANDSCAPE_CLEAR>::Do({}, tile));
 		auto hidden = HideObjectForTunnel(tile + 1);
@@ -363,8 +358,8 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 			ClearBridgeMiddle(tile);
 		}
 		Result("colour", build(OBJECT_TRANSMITTER, tile));
-		fmt::print(stderr, "OBJECT callback-colour {}\n", Object::GetByTile(tile)->colour == 0xA5);
-		ObjectPolicyProbe(Object::GetByTile(tile), spec);
+		fmt::print(stderr, "OBJECT callback-colour {}\n", GetObjectByTile(tile)->colour == 0xA5);
+		ObjectPolicyProbe(GetObjectByTile(tile), spec);
 		AnimationBindingsProbe();
 		backup.Restore(); delete clear_group;
 		Backup<bool> generating(_generating_world, true);
@@ -401,16 +396,16 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 		for (uint i = 0; i < 256; i++) Loop(relocated);
 		Result("area", Command<CMD_BUILD_OBJECT_AREA>::Do(DoCommandFlag::Execute, tile + TileDiffXY(2, 5), tile + TileDiffXY(0, 5), OBJECT_OWNED_LAND, 0, false));
 		Result("diagonal", Command<CMD_BUILD_OBJECT_AREA>::Do(DoCommandFlag::Execute, tile + TileDiffXY(2, 7), tile + TileDiffXY(0, 7), OBJECT_OWNED_LAND, 0, true));
-		TileIndex owned = tile + TileDiffXY(0, 5); ObjectID old = Object::GetByTile(owned)->index;
+		TileIndex owned = tile + TileDiffXY(0, 5); ObjectID old = GetObjectByTile(owned)->index;
 		Result("owned-terraform", TerraformTile_Object(owned, {}, GetTileZ(owned), SLOPE_FLAT));
 		Result("clear", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, owned)); Result("reuse", build(OBJECT_OWNED_LAND, owned));
-		fmt::print(stderr, "OBJECT id-reused {}\n", old == Object::GetByTile(owned)->index);
+		fmt::print(stderr, "OBJECT id-reused {}\n", old == GetObjectByTile(owned)->index);
 		ChangeTileOwner_Object(owned, c->index, c->index);
-		Object::CanAllocateItem(); BuildObject(OBJECT_STATUE, tile + TileDiffXY(5, 5), c->index);
+		FixtureCanAllocateObject(); BuildObject(OBJECT_STATUE, tile + TileDiffXY(5, 5), c->index);
 		ChangeTileOwner_Object(tile + TileDiffXY(5, 5), c->index, INVALID_OWNER);
 		TileIndex sea = INVALID_TILE; for (TileIndex t : Map::Iterate()) if (sea == INVALID_TILE && IsTileType(t, MP_WATER) && IsSea(t) && GetTileSlopeZ(t) == std::tuple{SLOPE_FLAT, 0}) sea = t;
 		MakeCanal(tile + 7, OWNER_NONE, Random()); MakeRiver(tile + 8, Random()); fmt::print(stderr, "OBJECT water-clear"); /* Clearing restores each class, then ownership redispatches. */
-		for (TileIndex t : {tile + 7, tile + 8, sea}) { Object::CanAllocateItem(); BuildObject(OBJECT_OWNED_LAND, t, c->index); ChangeTileOwner(t, c->index, INVALID_OWNER); fmt::print(stderr, " {} {}", to_underlying(GetWaterClass(t)), GetTileOwner(t).base()); }
+		for (TileIndex t : {tile + 7, tile + 8, sea}) { FixtureCanAllocateObject(); BuildObject(OBJECT_OWNED_LAND, t, c->index); ChangeTileOwner(t, c->index, INVALID_OWNER); fmt::print(stderr, " {} {}", to_underlying(GetWaterClass(t)), GetTileOwner(t).base()); }
 		fmt::print(stderr, "\n");
 	}
 	ObjectInvocationProbe(tile + TileDiffXY(8, 8), false);

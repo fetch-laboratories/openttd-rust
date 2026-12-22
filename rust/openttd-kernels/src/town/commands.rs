@@ -337,7 +337,7 @@ impl<'a> Commands<'a> {
     ) -> bool {
         // Number of tiles in the center of the city, where we try to protect houses.
         const STATUE_NUMBER_INNER_TILES: u32 = 25;
-        if !(self.objects().can_allocate_item)() {
+        if !crate::object_base::OBJECT_POOL.can_allocate(1) {
             (self.cost.error)(out, STR_ERROR_TOO_MANY_OBJECTS.base());
             return false;
         }
@@ -637,20 +637,18 @@ impl<'a> Commands<'a> {
                         // No towns will be left, remove it!
                         true
                     } else {
-                        let objects = self.objects();
-                        let object = (objects.get_by_tile)(current_tile);
-                        // SAFETY: The member addresses of the tile's live object.
-                        if unsafe { (objects.town)(object).read() } == t.shell {
-                            if unsafe { (objects.r#type)(object).read() }
-                                == crate::object_type::ObjectType::OBJECT_STATUE
-                            {
+                        let object = crate::object_base::ObjectRef::get_by_tile(
+                            &crate::map_func::World::new(self.shared),
+                            current_tile,
+                        );
+                        if object.town() == t.shell {
+                            if object.r#type() == crate::object_type::ObjectType::OBJECT_STATUE {
                                 // Statue... always remove.
                                 true
                             } else {
                                 // Tell to find a new town.
                                 if flags.test(DoCommandFlag::Execute) {
-                                    // SAFETY: As above.
-                                    unsafe { (objects.town)(object).write(std::ptr::null_mut()) };
+                                    object.set_town(std::ptr::null_mut());
                                     w::hit(w::TOWN_COMMAND_OBJECT_DETACH);
                                 }
                                 false
@@ -1229,12 +1227,9 @@ unsafe fn town_destruct(s: &CommandServices, t: TownRef) {
             native_check!(i.town != t.shell);
         }
         // ... and no object is related to us.
-        let objects = c.objects();
-        crate::company::pool_items(objects.next, |o| {
-            let town = (objects.town)(o.item.cast());
-            // SAFETY: The member address of a live object.
-            native_check!(unsafe { town.read() } != t.shell);
-        });
+        for o in crate::object_base::iterate_objects() {
+            native_check!(o.town() != t.shell);
+        }
         // Check no tile is related to us.
         for tile in crate::map_func::Map::iterate(c.map_size()) {
             match c.tile_type(tile) {
@@ -1286,22 +1281,17 @@ unsafe fn town_post_destructor(s: &CommandServices) {
         crate::road_cmd::update_nearest_town_for_road_tiles(&*(c.shared.road_commands)(), false);
     }
     // Give objects a new home!
-    let objects = c.objects();
-    crate::company::pool_items(objects.next, |o| {
-        let o = o.item.cast();
-        let town = (objects.town)(o);
-        // SAFETY: The member addresses of a live object.
-        if unsafe { town.read() }.is_null() {
+    for o in crate::object_base::iterate_objects() {
+        if o.town().is_null() {
             let closest = crate::town::spatial::calc_closest_town_from_tile(
                 c.shared,
-                crate::objects::location_tile(objects, o),
+                o.location_tile(),
                 u32::MAX,
             );
-            // SAFETY: As above.
-            unsafe { town.write(closest.cast_mut()) };
+            o.set_town(closest.cast_mut());
             w::hit(w::TOWN_COMMAND_OBJECT_REHOME);
         }
-    });
+    }
 }
 
 crate::abi::layouts! {

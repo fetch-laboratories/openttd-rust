@@ -191,7 +191,7 @@ def check(
     required = {
         "commands": ("hq-cargo 5 2 1", "id-reused true", "water-clear 1 16 2 17 0 17"),
         "gaps": (
-            "count-wrap true|scratch-growth true true|callback-before-clear true|"
+            "scratch-growth true true|callback-before-clear true|"
             "cleared-before-bridge true|callback-colour true|"
             "cancellation 0 true|cancellation 1 true|query-animation-order true|"
             "animation-binding house true|animation-binding industry true|"

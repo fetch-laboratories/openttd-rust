@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectID(u32);
+crate::strong_typedef_type::impl_base!(ObjectID, u32);
 
 #[allow(
     non_upper_case_globals,

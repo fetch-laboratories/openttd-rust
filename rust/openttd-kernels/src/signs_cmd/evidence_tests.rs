@@ -60,9 +60,6 @@ thread_local! {
 enum Call {
     /// The `owner` member leaf: a read or a write of `si->owner`.
     OwnerAccess,
-    /// `GetSlopePixelZ`'s `IsObjectType(tile, OBJECT_OWNED_LAND)` on the object tile, with
-    /// the stand-in's state while the height is being calculated.
-    Height(Record),
     NewSign(Owner, i32, i32, i32),
     SetName(Record),
     UpdateVirtCoord(Record),
@@ -182,36 +179,6 @@ extern "C" fn no_error(_: *mut CommandCost, _: u32) {
     unreachable!("the commands succeed")
 }
 
-/// `IsObjectType(tile, OBJECT_OWNED_LAND)`, which `GetSlopePixelZ` asks of the object tile:
-/// owned land, whose height is its slope's.
-extern "C" fn owned_land(tile: u32) -> bool {
-    assert_eq!(tile, TILE.base());
-    record(Call::Height(state()));
-    true
-}
-const RAIL_GROUND: crate::ground::RailServices = crate::ground::RailServices {
-    tracks: crate::test_tables::unreachable1,
-    ground: crate::test_tables::unreachable1,
-    set_ground: crate::test_tables::unreachable2,
-    owned_land,
-};
-const RAIL_MAP: crate::services::RailMapServices = crate::services::RailMapServices {
-    ground: &RAIL_GROUND,
-    ..crate::test_tables::RAIL_MAP
-};
-const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
-    rail_map: &RAIL_MAP,
-    ..crate::test_tables::COMMANDS
-};
-const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
-    crate::station_cmd::CommandServicesTable {
-        command: &COMMANDS,
-        ..crate::test_tables::STATION_COMMANDS
-    };
-extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
-    &STATION_COMMANDS
-}
-
 /// A shared table whose movement table reaches it back, over the map `install_map`
 /// installs, with `_current_company` 3 and a byte-counting `Utf8StringLength`.
 #[allow(
@@ -222,7 +189,6 @@ fn shared() -> &'static crate::services::Services {
     let shared = Box::into_raw(Box::new(crate::services::Services {
         current_company: company_three,
         utf8_length,
-        station_commands,
         ..crate::services::fixture(std::ptr::null_mut(), random)
     }));
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -236,8 +202,9 @@ fn shared() -> &'static crate::services::Services {
     }
 }
 
-/// A flat 4 by 4 map at height 2, so `GetSlopePixelZ` is 16 everywhere: clear tiles and, at
-/// [`TILE`], an object, whose height calculation asks the `owned_land` leaf.
+/// A 4 by 4 map at height 2 of clear tiles and, at [`TILE`], the owned land that is object 0.
+/// The corner east of `TILE`'s own is at height 3, so `GetSlopePixelZ` at `TILE`'s own corner
+/// is 16 on owned land, whose height is its slope's, and 24 on another object.
 fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
     use crate::tile_type::TileType;
     let base: Vec<_> = (0..16_u32)
@@ -247,7 +214,7 @@ fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
             } else {
                 TileType::MP_CLEAR.to_underlying() << 4
             },
-            height: 2,
+            height: if index == TILE.base() + 1 { 3 } else { 2 },
             m2: 0,
             m1: 0,
             m3: 0,
@@ -360,7 +327,6 @@ fn check_place(s: &Services, editor: bool) {
     assert_eq!(
         take(),
         [
-            Call::Height(before),
             Call::NewSign(actor, 16, 16, 16),
             Call::UpdateVirtCoord(placed(actor)),
             sign_list(0),
@@ -425,8 +391,7 @@ fn check_delete(s: &Services, editor: bool) {
     }
 }
 
-/// `CmdMoveSign`: `CompanyCanEditSign`'s owner read; `x` and `y` are stored before the height
-/// is calculated; then `z`, and the owner outside the editor only, are stored before
+/// `CmdMoveSign`: `CompanyCanEditSign`'s owner read; `x`, `y`, the height as `z`, and the owner outside the editor only, are stored before
 /// `UpdateVirtCoord`; no window is invalidated.
 fn check_move(s: &Services, editor: bool) {
     let before = Record {
@@ -443,14 +408,7 @@ fn check_move(s: &Services, editor: bool) {
         tile: TILE,
     };
     cmd_move_sign(s, out(), execute(), cmd);
-    let mut expected = vec![
-        Call::OwnerAccess,
-        Call::Height(Record {
-            x: 16,
-            y: 16,
-            ..before
-        }),
-    ];
+    let mut expected = vec![Call::OwnerAccess];
     let owner = if editor {
         OTHER
     } else {
@@ -474,6 +432,8 @@ fn sign_commands_make_the_original_calls_in_order() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved_mode = crate::session::game_mode();
     let _map = install_map();
+    let objects = crate::object_base::fixture::TestObjects::new();
+    objects.add(|o| o.r#type = crate::object_type::ObjectType::OBJECT_OWNED_LAND);
     crate::window_func::testing::take();
     crate::window_func::testing::observe(Some(|effect| record(Call::Window(*effect))));
     let s = recording_services();

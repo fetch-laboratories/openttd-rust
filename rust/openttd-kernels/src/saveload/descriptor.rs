@@ -605,6 +605,18 @@ pub(crate) const fn sleg_structlist(
     )
 }
 
+/// `SLE_REF`: a reference of type `rt` at `offset` of its object, saved in every version.
+pub(super) const fn sle_ref(name: &'static [u8], offset: usize, rt: super::SLRefType) -> SaveLoad {
+    entry(
+        name,
+        SaveLoadType::SL_REF,
+        offset,
+        VarTypes(rt.0 as u16),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    )
+}
+
 /// `SLE_REFLIST`: a list of references of type `rt` at `offset` of its object, a
 /// `VecDeque` of record pointers, saved in every version.
 pub(super) const fn sle_reflist(
