@@ -5,14 +5,14 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map, object, cargo payment, engine and order conversions of `AfterLoadGame`
+//! The map, object, cargo payment, engine, group and order conversions of `AfterLoadGame`
 //! (`saveload/afterload.cpp`): code updating the map array, the objects, the cargo payments,
-//! the engine pool and the orders of an old savegame after it is loaded.
+//! the engine pool, the groups and the orders of an old savegame after it is loaded.
 //!
 //! `AfterLoadGame` keeps each conversion's savegame version gate and calls one export here
 //! per conversion, in its own order, so the conversions of other records still run between
-//! them. The engine conversions walk the engine pool and the order conversions the order
-//! pools the orders table names; the others follow this contract: each export runs over the
+//! them. The engine conversions walk the engine pool, the group conversions the group and
+//! company pools and the order conversions the order pools the orders table names; the others follow this contract: each export runs over the
 //! loaded map through one `map_func::World`: a load
 //! allocates the map before `AfterLoadGame` and nothing these bodies call allocates it again
 //! or yields the game-state mutex. The only calls out of a map conversion are `Random`,
@@ -34,12 +34,14 @@ use crate::bitmath_func::{
     assign_bit8, clr_bit8, clr_bit16, gb, gb_u8, gb_u16, has_bit, sb_u8, sb_u16, set_bit8,
 };
 use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
+use crate::company::CompanyRef;
 use crate::company_type::{CompanyMask, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::depot_base::iterate_depots;
 use crate::direction_type::DiagDirection;
 use crate::engine_capabilities::{Services as Capabilities, iterate};
 use crate::engine_type::{EngineFlag, EngineFlags};
+use crate::group::{GroupFlag, GroupFlags, GroupRef};
 use crate::house::{HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::industry_type::IndustryGfx;
 use crate::map_func::{Map, World};
@@ -1628,6 +1630,55 @@ fn object_types_to_pool(s: &Services, pool: &RecordPool<Object>) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_object_types_to_pool(s: &Services) {
     object_types_to_pool(s, &OBJECT_POOL);
+}
+
+/// `SLV_GROUP_REPLACE_WAGON_REMOVAL`: propagate wagon removal flag for compatibility.
+fn group_replace_flags(s: &Services) {
+    /* Temporary bitmask of company wagon removal setting */
+    let mut wagon_removal = CompanyMask::default();
+    for c in crate::company_base::iterate(s, 0).map(CompanyRef) {
+        if c.renew_keep_length() {
+            wagon_removal.set(c.index());
+        }
+    }
+    for g in GroupRef::iterate() {
+        let mut flags = g.flags();
+        if flags.is_any() {
+            /* Convert old replace_protection value to flag. */
+            flags = GroupFlags::from_element(GroupFlag::ReplaceProtection);
+        }
+        if wagon_removal.test(g.owner()) {
+            flags.set(GroupFlag::ReplaceWagonRemoval);
+        }
+        g.set_flags(flags);
+    }
+}
+
+/// [`group_replace_flags`]' export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_group_replace_flags(s: &Services) {
+    group_replace_flags(s);
+}
+
+/// Update free group numbers data for each company, required regardless of savegame version.
+fn group_numbers(s: &Services) {
+    for g in GroupRef::iterate() {
+        let c = CompanyRef::get(s, g.owner());
+        if version_before(SaveLoadVersion::SLV_GROUP_NUMBERS) {
+            /* Use the index as group number when converting old savegames. */
+            g.set_number(c.freegroups().use_id(g.index().base()));
+        } else {
+            c.freegroups().use_id(g.number());
+        }
+    }
+}
+
+/// [`group_numbers`]' export, which tests its version gate itself.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_group_numbers(s: &Services) {
+    group_numbers(s);
 }
 
 /// `SLV_164` from `SLV_32`: we store 4 fences in the field tiles instead of only SE and SW.

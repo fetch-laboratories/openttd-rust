@@ -50,6 +50,7 @@ pub(crate) mod economy_sl;
 pub(crate) mod engine_sl;
 pub(crate) mod game_sl;
 pub(crate) mod goal_sl;
+pub(crate) mod group_sl;
 pub(crate) mod header;
 pub(crate) mod industry_sl;
 pub(crate) mod labelmaps_sl;
@@ -332,6 +333,8 @@ impl SaveLoadVersion {
     const SLV_186: Self = Self(186);
     /// 187   25899 Linkgraph - restricted flows
     const SLV_187: Self = Self(187);
+    /// 189   26450 Hierarchical vehicle subgroups
+    const SLV_189: Self = Self(189);
     /// 191   26636 FS#6026 Fix disaster vehicle storage (No bump)
     const SLV_191: Self = Self(191);
     /// 192   26700 FS#6066 Fix saving of order backups
@@ -342,6 +345,8 @@ impl SaveLoadVersion {
     const SLV_EXTEND_CARGOTYPES: Self = Self(199);
     /// 201  PR#6885 Extend `NewGRF` persistent storages.
     const SLV_EXTEND_PERSISTENT_STORAGE: Self = Self(201);
+    /// 205  PR#7108 Livery storage change and group liveries.
+    const SLV_GROUP_LIVERIES: Self = Self(205);
     /// 207  PR#7175 v1.9  Cargo monitor data packing fix to support 64 cargotypes.
     const SLV_FIX_CARGO_MONITOR: Self = Self(207);
     /// 293  PR#9374 Consistency in list length with `SL_STRUCT` / `SL_STRUCTLIST` /
@@ -384,6 +389,8 @@ impl SaveLoadVersion {
     const SLV_CALENDAR_SUB_DATE_FRACT: Self = Self(328);
     /// 332  PR#12003 Config of running AI is stored inside Company.
     const SLV_AI_LOCAL_CONFIG: Self = Self(332);
+    /// 336  PR#12297 Add per-company group numbers.
+    pub(crate) const SLV_GROUP_NUMBERS: Self = Self(336);
     /// 350  PR#13499 Encoded String format changed.
     const SLV_ENCODED_STRING_FORMAT: Self = Self(350);
     /// 353  PR#14049 Fix encoding of negative parameters.

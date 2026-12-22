@@ -109,11 +109,6 @@ static void Co_send_company_manager_face(Company *c) noexcept
 		}
 	}
 }
-static uint16_t Co_use_free_unit(Company *c, uint8_t type) noexcept
-{
-	auto &unitidgen = c->freeunits[static_cast<VehicleType>(type)];
-	return unitidgen.UseID(unitidgen.NextID());
-}
 
 const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 {
@@ -138,8 +133,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },
 		.delete_company = [](Company *c) noexcept { delete c; },
 		.draw_string_company_colour = [](uint8_t company) noexcept { return static_cast<uint16_t>(GetDrawStringCompanyColour(CompanyID(company))); },
-		.group_all = RustCompanyGroupAll,
-		.group_default = RustCompanyGroupDefault,
 		.network_admin_company_new = [](Company *c) noexcept { NetworkAdminCompanyNew(c); },
 		.network_clients_to_spectators = [](uint8_t company) noexcept { NetworkClientsToSpectators(CompanyID(company)); },
 		.network_server = RustNetworkServer,
@@ -147,15 +140,12 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.new_competitor_timeout_reset = [](uint32_t ticks) noexcept { _new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks}); },
 		.next_waypoint = Co_next_waypoint,
 		.parse_company_manager_face = Co_parse_company_manager_face,
-		.release_free_group = RustCompanyReleaseFreeGroup,
 		.send_company_manager_face = Co_send_company_manager_face,
 		.set_default_company_settings = [](uint8_t company, CompanySettings *settings) noexcept { SetDefaultCompanySettings(CompanyID(company), settings); },
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
 		.snd_play_fx = [](uint8_t sound) noexcept { SndPlayFx(static_cast<SoundFx>(sound)); },
 		.sync_company_settings = [](const CompanySettings *settings) noexcept { SyncCompanySettings(settings); },
-		.use_free_group = [](Company *c) noexcept { return c->freegroups.UseID(c->freegroups.NextID()); },
-		.use_free_unit = Co_use_free_unit,
 	};
 	return services;
 }

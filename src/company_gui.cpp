@@ -634,12 +634,12 @@ private:
 			livery = &c->Record().livery[scheme];
 			if (scheme != LS_DEFAULT) default_livery = &c->Record().livery[LS_DEFAULT];
 		} else {
-			const Group *g = Group::Get(this->sel);
+			const Group *g = _group_pool.Get(this->sel);
 			livery = &g->livery;
 			if (g->parent == GroupID::Invalid()) {
 				default_livery = &c->Record().livery[LS_DEFAULT];
 			} else {
-				const Group *pg = Group::Get(g->parent);
+				const Group *pg = _group_pool.Get(g->parent.base());
 				default_livery = &pg->livery;
 			}
 		}
@@ -718,7 +718,7 @@ public:
 	void SetSelectedGroup(CompanyID company, GroupID group)
 	{
 		this->RaiseWidget(WID_SCL_CLASS_GENERAL + this->livery_class);
-		const Group *g = Group::Get(group);
+		const Group *g = _group_pool.Get(group.base());
 		switch (g->vehicle_type) {
 			case VEH_TRAIN: this->livery_class = LC_GROUP_RAIL; break;
 			case VEH_ROAD: this->livery_class = LC_GROUP_ROAD; break;
@@ -823,7 +823,7 @@ public:
 					}
 				} else {
 					if (this->sel != GroupID::Invalid()) {
-						const Group *g = Group::Get(this->sel);
+						const Group *g = _group_pool.Get(this->sel);
 						const Livery *livery = &g->livery;
 						if (livery->in_use.Test(primary ? Livery::Flag::Primary : Livery::Flag::Secondary)) {
 							colour = STR_COLOUR_DARK_BLUE + (primary ? livery->colour1 : livery->colour2);
@@ -1029,7 +1029,7 @@ public:
 				this->BuildGroupList(this->window_number);
 				this->SetRows();
 
-				if (!Group::IsValidID(this->sel)) {
+				if (!_group_pool.IsValidID(this->sel)) {
 					this->sel = GroupID::Invalid().base();
 					if (!this->groups.empty()) this->sel = this->groups[0].group->index.base();
 				}
@@ -2049,7 +2049,7 @@ struct CompanyWindow : Window
 
 		int y = r.top;
 		for (VehicleType type = VEH_BEGIN; type < VEH_COMPANY_END; type++) {
-			uint amount = c->group_all[type].num_vehicle;
+			uint amount = c->Record().group_all[type].num_vehicle;
 			if (amount != 0) {
 				DrawString(r.left, r.right, y, GetString(_company_view_vehicle_count_strings[type], amount));
 				y += GetCharacterHeight(FS_NORMAL);

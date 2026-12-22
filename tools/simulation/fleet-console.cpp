@@ -204,10 +204,16 @@ static void Checked(const char *name, const CommandCost &cost)
 	Cost(name, cost);
 	if (cost.Failed()) FixtureAbort(__LINE__);
 }
+/* The candidate's groups are items of a Rust pool that `_group_pool` views. */
+#ifdef WITH_RUST
+#define FIXTURE_GROUPS _group_pool.
+#else
+#define FIXTURE_GROUPS Group::
+#endif
 static std::string GroupName(const Group *g)
 {
 #ifdef WITH_RUST
-	return g->GetName();
+	return std::string(RustBytesView(g->name));
 #else
 	return g->name;
 #endif
@@ -1618,7 +1624,7 @@ static bool FleetScenario(std::span<std::string_view> args)
 		return true;
 	}
 	if (args[1] == "inspect") {
-		for (Group *g : Group::Iterate()) if (GroupName(g) == "Fleet snowman \xE2\x98\x83") {
+		for (Group *g : FIXTURE_GROUPS Iterate()) if (GroupName(g) == "Fleet snowman \xE2\x98\x83") {
 			company.Change(g->owner);
 			fmt::print(stderr, "FLEET reloaded {} {} {}\n", GroupIsInGroup(g->index, g->parent), GetGroupNumVehicle(g->owner, g->parent, g->vehicle_type), g->livery.colour1 == COLOUR_RED);
 		}
@@ -1634,7 +1640,7 @@ static bool FleetScenario(std::span<std::string_view> args)
 		VehicleListIdentifier vli(VL_STANDARD, FIXTURE_GET(v, Type, type), FIXTURE_GET(v, Owner, owner), FIXTURE_GET(v, Owner, owner));
 		VehicleList list;
 		if (!GenerateVehicleSortList(&list, vli) || list.size() < 2) FixtureAbort(__LINE__);
-		size_t groups = Group::GetNumItems();
+		size_t groups = FIXTURE_GROUPS GetNumItems();
 		auto [test_cost, test_group] = Command<CMD_ADD_VEHICLE_GROUP>::Do({}, NEW_GROUP, VehicleID::Invalid(), false, vli);
 		Cost("list-test", test_cost);
 		/* A network veh_id of 0xFFFFFFFF is not VehicleID::Invalid(): no list, no vehicle. */
@@ -1643,12 +1649,12 @@ static bool FleetScenario(std::span<std::string_view> args)
 		VehicleListIdentifier invalid(VLT_END, FIXTURE_GET(v, Type, type), FIXTURE_GET(v, Owner, owner), FIXTURE_GET(v, Owner, owner));
 		auto [invalid_cost, invalid_group] = Command<CMD_ADD_VEHICLE_GROUP>::Do(DoCommandFlag::Execute, NEW_GROUP, VehicleID::Invalid(), false, invalid);
 		Cost("list-invalid", invalid_cost);
-		fmt::print(stderr, "FLEET list-rejected {} {} {} {}\n", test_group == GroupID::Invalid(), wide_group == GroupID::Invalid(), invalid_group == GroupID::Invalid(), Group::GetNumItems() == groups);
+		fmt::print(stderr, "FLEET list-rejected {} {} {} {}\n", test_group == GroupID::Invalid(), wide_group == GroupID::Invalid(), invalid_group == GroupID::Invalid(), FIXTURE_GROUPS GetNumItems() == groups);
 		auto [cost, group] = Command<CMD_ADD_VEHICLE_GROUP>::Do(DoCommandFlag::Execute, NEW_GROUP, VehicleID::Invalid(), false, vli);
 		Checked("list-create", cost);
-		bool members = Group::IsValidID(group);
+		bool members = FIXTURE_GROUPS IsValidID(group.base());
 		for (const Vehicle *u : list) members &= FIXTURE_GET(u, GroupID, group_id) == group;
-		fmt::print(stderr, "FLEET list-group {} {} {}\n", members, GetGroupNumVehicle(FIXTURE_GET(v, Owner, owner), group, FIXTURE_GET(v, Type, type)) == list.size(), Group::GetNumItems() == groups + 1);
+		fmt::print(stderr, "FLEET list-group {} {} {}\n", members, GetGroupNumVehicle(FIXTURE_GET(v, Owner, owner), group, FIXTURE_GET(v, Type, type)) == list.size(), FIXTURE_GROUPS GetNumItems() == groups + 1);
 	} else if (args[1] == "groups" || args[1] == "groups-store") {
 		auto [parent_cost, parent] = Command<CMD_CREATE_GROUP>::Do(DoCommandFlag::Execute, FIXTURE_GET(v, Type, type), GroupID::Invalid());
 		Checked("parent", parent_cost);
@@ -1668,10 +1674,10 @@ static bool FleetScenario(std::span<std::string_view> args)
 		fmt::print(stderr, "FLEET rule inherited {} {}\n", replacement == FIXTURE_GET(v, EngineType, engine_type), old);
 		Cost("recursive-parent", Command<CMD_ALTER_GROUP>::Do(DoCommandFlag::Execute, AlterGroupMode::SetParent, parent, child, ""));
 		Checked("livery", Command<CMD_SET_GROUP_LIVERY>::Do(DoCommandFlag::Execute, parent, true, COLOUR_RED));
-		fmt::print(stderr, "FLEET groups {} {} {} {}\n", GroupIsInGroup(child, parent), GetGroupNumVehicle(FIXTURE_GET(v, Owner, owner), parent, FIXTURE_GET(v, Type, type)), GetGroupNumEngines(FIXTURE_GET(v, Owner, owner), parent, FIXTURE_GET(v, EngineType, engine_type)), Group::Get(child)->livery.colour1 == COLOUR_RED);
+		fmt::print(stderr, "FLEET groups {} {} {} {}\n", GroupIsInGroup(child, parent), GetGroupNumVehicle(FIXTURE_GET(v, Owner, owner), parent, FIXTURE_GET(v, Type, type)), GetGroupNumEngines(FIXTURE_GET(v, Owner, owner), parent, FIXTURE_GET(v, EngineType, engine_type)), FIXTURE_GROUPS Get(child.base())->livery.colour1 == COLOUR_RED);
 		if (args[1] == "groups") {
 		Checked("delete", Command<CMD_DELETE_GROUP>::Do(DoCommandFlag::Execute, parent));
-		fmt::print(stderr, "FLEET deleted {} {} {}\n", !Group::IsValidID(parent), !Group::IsValidID(child), FIXTURE_GET(v, GroupID, group_id) == DEFAULT_GROUP);
+		fmt::print(stderr, "FLEET deleted {} {} {}\n", !FIXTURE_GROUPS IsValidID(parent.base()), !FIXTURE_GROUPS IsValidID(child.base()), FIXTURE_GET(v, GroupID, group_id) == DEFAULT_GROUP);
 		}
 	} else if (args[1] == "train-wagons") {
 		/* Typed inputs: a single-headed old train holding the fixture's wagons plus one,

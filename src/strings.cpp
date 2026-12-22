@@ -1619,10 +1619,10 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 				}
 
 				case SCC_GROUP_NAME: { // {GROUP}
-					const Group *g = Group::GetIfValid(args.GetNextParameter<GroupID>());
+					const Group *g = _group_pool.GetIfValid(args.GetNextParameter<GroupID>().base());
 					if (g == nullptr) break;
 
-					const std::string name = g->GetName();
+					const std::string_view name = RustBytesView(g->name);
 					if (!name.empty()) {
 						auto tmp_params = MakeParameters(name);
 						GetStringWithArgs(builder, STR_JUST_RAW_STRING, tmp_params);

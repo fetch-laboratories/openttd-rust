@@ -125,8 +125,6 @@ const OpenTTDRailConstructionServices &GetRustRailConstructionServices() noexcep
 		.new_engine = RailNewEngine,
 		.new_rear = RailNewRear,
 		.invalidate_grf = RustOpaqueVehicleInvoke<RustVehicleInvalidateNewGRFCache>,
-		.use_unit = RustOpaqueVehicleInvoke<RustVehicleUseUnitNumber, uint16_t>,
-		.release_unit = RustOpaqueVehicleInvoke<RustVehicleReleaseUnitNumber>,
 		.company_dirty = RailCompanyDirty,
 		.depot_changed = RailDepotChanged,
 	};

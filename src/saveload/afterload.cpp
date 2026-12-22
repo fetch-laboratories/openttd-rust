@@ -203,7 +203,7 @@ static void InitializeWindowsAndCaches()
 
 	RecomputePrices();
 
-	GroupStatistics::UpdateAfterLoad();
+	openttd_rust_fleet_update_afterload(&FleetGroupServices());
 
 	RebuildSubsidisedSourceAndDestinationCache();
 
@@ -1479,7 +1479,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_91)) openttd_rust_afterload_house_animation_frame(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_62)) {
-		GroupStatistics::UpdateAfterLoad(); // Ensure statistics pool is initialised before trying to delete vehicles
+		openttd_rust_fleet_update_afterload(&FleetGroupServices()); // Ensure statistics pool is initialised before trying to delete vehicles
 		/* Remove all trams from savegames without tram support.
 		 * There would be trams without tram track under causing crashes sooner or later. */
 		for (RoadVehicle *v : RoadVehicle::Iterate()) {
@@ -2418,19 +2418,7 @@ bool AfterLoadGame()
 	}
 
 	if (IsSavegameVersionBefore(SLV_GROUP_REPLACE_WAGON_REMOVAL)) {
-		/* Propagate wagon removal flag for compatibility */
-		/* Temporary bitmask of company wagon removal setting */
-		CompanyMask wagon_removal{};
-		for (const Company *c : Company::Iterate()) {
-			if (c->Record().settings.renew_keep_length) wagon_removal.Set(c->index);
-		}
-		for (Group *g : Group::Iterate()) {
-			if (g->flags.Any()) {
-				/* Convert old replace_protection value to flag. */
-				g->flags = GroupFlag::ReplaceProtection;
-			}
-			if (wagon_removal.Test(g->owner)) g->flags.Set(GroupFlag::ReplaceWagonRemoval);
-		}
+		openttd_rust_afterload_group_replace_flags(&GetRustSharedServices());
 	}
 
 	/* Use current order time to approximate last loading time */
@@ -2557,16 +2545,7 @@ bool AfterLoadGame()
 		UpdateCompanyLiveries(c);
 	}
 
-	/* Update free group numbers data for each company, required regardless of savegame version. */
-	for (Group *g : Group::Iterate()) {
-		Company *c = Company::Get(g->owner);
-		if (IsSavegameVersionBefore(SLV_GROUP_NUMBERS)) {
-			/* Use the index as group number when converting old savegames. */
-			g->number = c->freegroups.UseID(g->index.base());
-		} else {
-			c->freegroups.UseID(g->number);
-		}
-	}
+	openttd_rust_afterload_group_numbers(&GetRustSharedServices());
 
 	/* Perform rail type and road type conversion if necessary (AfterLoadLabelMaps). */
 	openttd_rust_after_load_label_maps(&GetRustSharedServices(), Map::Size());
@@ -2623,7 +2602,7 @@ void ReloadNewGRFData()
 	AfterLoadVehiclesPhase1(false);
 	AfterLoadVehiclesPhase2(false);
 	StartupEngines();
-	GroupStatistics::UpdateAfterLoad();
+	openttd_rust_fleet_update_afterload(&FleetGroupServices());
 	/* update station graphics */
 	AfterLoadStations();
 	/* Update company statistics. */

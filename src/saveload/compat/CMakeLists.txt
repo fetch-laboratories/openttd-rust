@@ -1,7 +1,6 @@
 add_files(
     company_sl_compat.h
     game_sl_compat.h
-    group_sl_compat.h
     industry_sl_compat.h
     map_sl_compat.h
     settings_sl_compat.h

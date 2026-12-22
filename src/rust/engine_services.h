@@ -24,11 +24,4 @@ inline uint8_t RustEngineRailCapacity(const OpenTTDEngine *e) noexcept { return 
 inline uint8_t RustEngineDefaultCargo(const OpenTTDEngine *e) noexcept { return EngineOf(e)->GetDefaultCargoType(); }
 
 inline uint64_t RustEngineRailTypes(const Engine *e) noexcept { return e->VehInfo<RailVehicleInfo>().railtypes.base(); }
-/** Reserve a unit number and assign the returned native ID to the shell. */
-inline void RustVehicleUseUnitNumber(Vehicle *v, uint16_t unit) noexcept { v->Record().unitnumber = RustCompanyUseVehicleUnit(v->GetOwner(), v->GetType(), unit); }
-inline void RustVehicleUseCurrentUnit(void *shell) noexcept
-{
-	Vehicle *v = static_cast<Vehicle *>(shell);
-	RustCompanyUseVehicleUnit(v->GetOwner(), v->GetType(), v->Record().unitnumber);
-}
 #endif /* RUST_ENGINE_SERVICES_H */

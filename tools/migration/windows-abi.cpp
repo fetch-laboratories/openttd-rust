@@ -58,6 +58,7 @@
 #include "object_base.h"
 #include "depot_base.h"
 #include "goal_base.h"
+#include "group.h"
 #include "league_base.h"
 #include "signs_base.h"
 #include "story_base.h"
