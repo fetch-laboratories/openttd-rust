@@ -80,12 +80,16 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 3 f
 Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart; state is on each PR and in root's #3 status comment: **#1227 PR 4** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1227#issuecomment-7919204724); phase 3's last first-wave PR, closes #1227), **#637 PR 1** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431); closes #497), **#906 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/906#issuecomment-7920298038); closes #906) and **#638 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7921937826); `objects-console.cpp` stays for phase 5, recorded on #736).
 
 Planned, reviewed and ready for the next free slot:
-1. **#638 PR 3** (the goal, story-page, story-element, league-table and league-element pools with their five chunks; 250–320; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7939439559)). It and #638 PR 2 share the pool view and the operations for a pool with no C++ shell; whichever merges first builds them.
+1. **#638 PR 3** (the goal, story-page, story-element, league-table and league-element pools with their five chunks; 250–320; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7939439559)). It and #638 PR 2 share the pool view and the operations for a pool with no C++ shell; whichever merges first builds them, in [this form](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012).
 
-Planning now: **#634** (stations).
+Planned and reviewed; each waits for #638 PR 2 or PR 3, whichever merges first:
+2. **#634 PR 1** (the cargo-packet, cargo-payment and road-stop pools with `CAPA`, `CAPY` and `ROAD`; 250–330; not beside #656 PR 2; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)).
+3. **#638 PR 4** (the depot and sign pools; 170–220; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)).
+
+Planning now: the tools batch **#1324**.
 
 Ready to plan (in order):
-- **#656 PR 2**; **#638 PRs 4–6** (depot, then sign; #1058 is the sixth); the tools batch **#1324**.
+- **#637 PR 2** once PR 1 is in review; **#656 PR 2** (dispatched after #634 PR 1 merges); **#638 PR 5** (#1058); **#634 PR 2** (the station record) once its PR 1 is in review.
 
 Queued behind other work (plan when the predecessor is in review):
 - **#637 PR 2** (`table/engines.h`, `order_sort`; its planner establishes whether tied sort keys can reach multiplayer, saves or mods; if so root asks the user under [ADR 0002](adr/0002-original-game-is-the-specification.md)'s platform clause before dispatch).
