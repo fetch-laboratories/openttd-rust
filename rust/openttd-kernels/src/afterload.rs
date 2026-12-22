@@ -1479,16 +1479,14 @@ fn make_objects(s: &Services, pool: &RecordPool<Object>) -> bool {
                     return false;
                 }
 
-                let o = ObjectRef(pool.allocate(s, |index| Object {
-                    location: TileArea::new(t, size, size),
-                    build_date: crate::timer_game_common::calendar_date(),
-                    town: if r#type == ObjectType::OBJECT_STATUE {
-                        (s.town_by_id)(u32::from(World::word(m.m2(t))))
-                    } else {
-                        crate::town::spatial::calc_closest_town_from_tile(s, t, u32::MAX).cast_mut()
-                    },
-                    ..Object::new(index)
-                }));
+                let o = ObjectRef(pool.allocate(s, Object::new));
+                o.set_location(TileArea::new(t, size, size));
+                o.set_build_date(crate::timer_game_common::calendar_date());
+                o.set_town(if r#type == ObjectType::OBJECT_STATUE {
+                    (s.town_by_id)(u32::from(World::word(m.m2(t))))
+                } else {
+                    crate::town::spatial::calc_closest_town_from_tile(s, t, u32::MAX).cast_mut()
+                });
                 let _ = m.set_m2(t, o.index().base() as u16);
                 crate::objects::inc_type_count(r#type);
             } else {
@@ -1840,7 +1838,8 @@ mod tests {
     }
 
     const HQ: u32 = 130;
-    const STATUE: u32 = 140;
+    /// Before the HQ in the map, so that the HQ's object is not object 0.
+    const STATUE: u32 = 120;
     const TRANSMITTER: u32 = 150;
 
     /// A 64 by 64 map of a save before `SLV_147`: an HQ over four tiles with their offsets, a
@@ -1937,18 +1936,18 @@ mod tests {
         assert!(make_objects(map.shared(), &pool));
         assert_eq!(
             made(&pool),
-            [(HQ, 2, 2, 2), (STATUE, 1, 1, 1), (TRANSMITTER, 1, 1, 2)]
+            [(STATUE, 1, 1, 1), (HQ, 2, 2, 2), (TRANSMITTER, 1, 1, 2)]
         );
         let today = crate::timer_game_common::calendar_date();
         for o in pool.iter().map(ObjectRef) {
             assert!(o.r#type() == ObjectType::INVALID_OBJECT_TYPE && o.build_date() == today);
         }
         for (tile, index, r#type) in [
-            (HQ, 0, 4),
-            (HQ + 1, 0, 4),
-            (HQ + 64, 0, 4),
-            (HQ + 65, 0, 4),
-            (STATUE, 1, 2),
+            (HQ, 1, 4),
+            (HQ + 1, 1, 4),
+            (HQ + 64, 1, 4),
+            (HQ + 65, 1, 4),
+            (STATUE, 0, 2),
             (TRANSMITTER, 2, 0),
         ] {
             assert_eq!(
@@ -1975,7 +1974,7 @@ mod tests {
             pool.iter()
                 .map(|o| ObjectRef(o).colour())
                 .collect::<Vec<_>>(),
-            [5, green, 6]
+            [green, 5, 6]
         );
 
         object_types_to_pool(map.shared(), &pool);
@@ -1984,8 +1983,8 @@ mod tests {
                 .map(|o| ObjectRef(o).r#type())
                 .collect::<Vec<_>>(),
             [
-                ObjectType::OBJECT_HQ,
                 ObjectType::OBJECT_STATUE,
+                ObjectType::OBJECT_HQ,
                 ObjectType::OBJECT_TRANSMITTER
             ]
         );
@@ -2015,8 +2014,8 @@ mod tests {
         let towns = Towns::new(&map);
         let pool = RecordPool::small(2);
         assert!(!make_objects(map.shared(), &pool));
-        assert_eq!(made(&pool), [(HQ, 2, 2, 2), (STATUE, 1, 1, 1)]);
-        assert_eq!(tile_fields(&map, STATUE).0, 1);
+        assert_eq!(made(&pool), [(STATUE, 1, 1, 1), (HQ, 2, 2, 2)]);
+        assert_eq!(tile_fields(&map, HQ + 1).0, 1);
         assert_eq!(tile_fields(&map, TRANSMITTER), (0, 0b1010, 0, 0b1100_0011));
         // The HQ's tiles below its first row come after the tile that did not fit.
         assert_eq!(tile_fields(&map, HQ + 64).1, 0x10);
@@ -2037,7 +2036,7 @@ mod tests {
         crate::animated_tile::exchange(previous);
         assert_eq!(
             CLEARED.take(),
-            [HQ, HQ + 1, STATUE, TRANSMITTER, HQ + 64, HQ + 65]
+            [STATUE, HQ, HQ + 1, TRANSMITTER, HQ + 64, HQ + 65]
         );
         assert_eq!(pool.num_items(), 0);
     }

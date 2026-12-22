@@ -145,6 +145,10 @@ impl ObjectRef {
     pub(crate) fn location(self) -> TileArea {
         read_field!(self.0, location)
     }
+    /// `location = value`.
+    pub(crate) fn set_location(self, value: TileArea) {
+        write_field!(self.0, location, value);
+    }
     /// `location.tile`.
     pub(crate) fn location_tile(self) -> TileIndex {
         read_field!(self.0, location.tile)
@@ -152,6 +156,10 @@ impl ObjectRef {
     /// `build_date`.
     pub(crate) fn build_date(self) -> CalendarDate {
         read_field!(self.0, build_date)
+    }
+    /// `build_date = value`.
+    pub(crate) fn set_build_date(self, value: CalendarDate) {
+        write_field!(self.0, build_date, value);
     }
     /// `colour`.
     pub(crate) fn colour(self) -> u8 {
