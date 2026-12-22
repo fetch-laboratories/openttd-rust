@@ -90,7 +90,7 @@ fn reservation_replacement_and_serialized_threads_match_original() {
 /// engines and clears the house, industry, industry tile, airport and airport tile mappings.
 /// It leaves `_object_mngr` alone.
 #[test]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the process-wide managers under their fixture's lock"
 )]
