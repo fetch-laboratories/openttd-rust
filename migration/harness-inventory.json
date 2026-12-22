@@ -774,6 +774,7 @@
   "tools/simulation/airport-spec-fixture.hpp",
   "tools/simulation/animation-console.hpp",
   "tools/simulation/cargo-list-scaling.cpp",
+  "tools/simulation/cargo-pool-fixture.hpp",
   "tools/simulation/cargo-registry-console.inc",
   "tools/simulation/cargo-split-reference.cpp",
   "tools/simulation/cargomonitor-console.inc",

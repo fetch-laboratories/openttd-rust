@@ -2010,8 +2010,11 @@ impl StationCargoList {
                         );
                     }
                     moved = moved.wrapping_add(u32::from(unsafe { (*cp).count }));
-                    unsafe { (*this).0.remove_from_cache(&*cp, u32::from((*cp).count)) };
-                    unsafe { CargoPacket::delete(cp) };
+                    // SAFETY: As above; the packet has left the list.
+                    unsafe {
+                        (*this).0.remove_from_cache(&*cp, u32::from((*cp).count));
+                        CargoPacket::delete(cp);
+                    }
                 }
             }
             r#loop = r#loop.wrapping_add(1);

@@ -161,6 +161,7 @@ const fn tile(x: u32, y: u32) -> TileIndex {
     TileIndex::from_base(x + 64 * y)
 }
 
+#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static VEHICLE: Cell<*mut VehicleRecord> = const { Cell::new(ptr::null_mut()) };
     static VEHICLE_LIST: Cell<*mut CargoList> = const { Cell::new(ptr::null_mut()) };

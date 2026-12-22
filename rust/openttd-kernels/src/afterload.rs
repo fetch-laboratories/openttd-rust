@@ -1473,6 +1473,7 @@ pub extern "C" fn openttd_rust_afterload_make_cargo_payments(s: &Services) {
         // live vehicle shells.
         let mut node = unsafe { loading_vehicles_begin(st) };
         while !node.is_null() {
+            // SAFETY: As above; the node is not null.
             let v = unsafe { VehicleRef::from_shell(loading_vehicles_value(node), vehicles) };
             /* There are always as many CargoPayments as Vehicles. We need to make the
              * assert() in Pool::GetNew() happy by calling CanAllocateItem(). */
@@ -1481,6 +1482,7 @@ pub extern "C" fn openttd_rust_afterload_make_cargo_payments(s: &Services) {
                 let payment = CargoPayment::create(s, v);
                 (l.storage().payment().set_payment)(v.0.as_ptr(), payment);
             }
+            // SAFETY: As above.
             node = unsafe { loading_vehicles_next(node) };
         }
     });

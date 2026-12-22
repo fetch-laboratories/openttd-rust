@@ -531,6 +531,7 @@ pub unsafe extern "C" fn openttd_test_station_prepare(
 pub unsafe extern "C" fn openttd_test_cargo_packet_delete(
     cp: *mut crate::cargo_storage::CargoPacket,
 ) {
+    // SAFETY: The console's live packet, which no list holds.
     unsafe { crate::cargo_storage::CargoPacket::delete(cp) };
 }
 /// `new CargoPayment(front)`, for the consoles, which leave the vehicle's link alone.
@@ -539,6 +540,7 @@ pub unsafe extern "C" fn openttd_test_cargo_payment_new(
     s: *const Services,
     front: VehicleRef,
 ) -> *mut crate::cargo_payment::CargoPayment {
+    // SAFETY: The console's live shared table.
     crate::cargo_payment::CargoPayment::create(unsafe { &*s }, front)
 }
 /// `Station::GetPrimaryRoadStop(const RoadVehicle *)`.
