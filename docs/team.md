@@ -6,7 +6,7 @@ Specify model and effort from the table on every spawn; effort follows the role,
 
 | Role | Under Claude Code root | Under Codex root |
 | --- | --- | --- |
-| Implementation and fixes | `claude-opus-5-6`, low | `gpt-6.1-sol`, high |
+| Implementation and fixes | `claude-opus-5-6`, medium | `gpt-6.1-sol`, high |
 | Planning | `claude-opus-5-6`, medium | `gpt-6-astra`, high |
 | Plan review | `gpt-6.3-astra`, high | `gpt-6.3-astra`, high |
 | Independent review | `gpt-6.2-sol`, high | `gpt-6.2-sol`, high |
@@ -19,7 +19,7 @@ Under Claude Code, Opus handles code-touching work and Sonnet non-code work; und
 
 At most two implementers run at once ([ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)); only the user lifts this cap for a session, and no agent asks to raise it. An implementer holds its slot from dispatch until merge or stop (including CI/review/queue waits) with no new work meanwhile. A running profile counts as one; reviews, planning, research, and fathom agents (with their PRs) do not.
 
-When the cap is lifted, run at most five agents besides root on this 8-core host (every implementer, planner, routine or fathom agent counts, and a deep check counts as one; two build slots share full preflights/builds, #1178). Space build-running agent starts (implementer, fathom, profile) at least 10 minutes apart, and start or resume the next only when one exits/stops and `/proc/pressure/cpu` 5-min stall share is under 40%. Planners and read/count/wait-only agents start no build and need no spacing. Root times a gap with one background timer (`sleep SECONDS`, held like any [background job](#background-jobs)) and dispatches when it ends: a timer for a rule stated in minutes is not a wait on a job.
+When the cap is lifted, run at most five agents besides root on this host (4 cores, 8 threads) (every implementer, planner, routine or fathom agent counts, and a deep check counts as one; two build slots share full preflights/builds, #1178). Space build-running agent starts (implementer, fathom, profile) at least 10 minutes apart, and start or resume the next only when one exits/stops and `/proc/pressure/cpu` 5-min stall share is under 40%. Planners and read/count/wait-only agents start no build and need no spacing. Root times a gap with one background timer (`sleep SECONDS`, held like any [background job](#background-jobs)) and dispatches when it ends: a timer for a rule stated in minutes is not a wait on a job.
 
 ## Spawning
 

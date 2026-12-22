@@ -24,6 +24,7 @@
 #include "townname_func.h"
 #include "house.h"
 #include "house-spec-fixture.hpp"
+#include "override-manager-fixture.hpp"
 #include "sprite-group-fixture.hpp"
 #include "tile_cmd.h"
 #include "genworld.h"
@@ -647,7 +648,7 @@ static void HouseDefinitionNeed(bool value, const char *name)
 }
 static const HouseSpec *DefinitionSpec(uint16_t local, uint32_t grfid = HOUSE_DEFINITION_GRF)
 {
-	HouseID id = _house_mngr.GetID(local, grfid);
+	HouseID id = FixtureOverrideGetID(_house_mngr, local, grfid);
 	HouseDefinitionNeed(id != INVALID_HOUSE_ID, "mapped");
 	return GetHouseSpec(id);
 }
@@ -658,7 +659,7 @@ static void InspectHouseDefinitions()
 	HouseDefinitionNeed(north->population == 41 && part->population == 0 && part->building_availability.None(), "population-parts");
 	HouseDefinitionNeed(north->grf_prop.subst_id == 7 && north->min_year == CalendarTime::MIN_YEAR && north->max_year == CalendarTime::MAX_YEAR, "substitute-early");
 	HouseDefinitionNeed(GetHouseSpec(7)->grf_prop.override_id == GetHouseIndex(north) && GetHouseSpec(0)->grf_prop.override_id == INVALID_HOUSE_ID, "override-first");
-	for (uint16_t local : {3, 5, 7, 9}) HouseDefinitionNeed(_house_mngr.GetID(local, HOUSE_DEFINITION_GRF) == INVALID_HOUSE_ID, "invalid-local");
+	for (uint16_t local : {3, 5, 7, 9}) HouseDefinitionNeed(FixtureOverrideGetID(_house_mngr, local, HOUSE_DEFINITION_GRF) == INVALID_HOUSE_ID, "invalid-local");
 	HouseDefinitionNeed(!DefinitionSpec(12)->enabled && DefinitionSpec(12)->building_flags.None() && DefinitionSpec(13)->enabled, "global-gap-flags");
 	HouseDefinitionNeed(DefinitionSpec(10)->cargo_acceptance[2] == 0 && DefinitionSpec(10)->accepts_cargo[2] == INVALID_CARGO && DefinitionSpec(10)->min_year == CalendarTime::MAX_YEAR && DefinitionSpec(10)->max_year == TimerGameCalendar::Year{2070}, "signed-cargo-years");
 	HouseDefinitionNeed(properties->population == 73 && properties->mail_generation == 29 && properties->callback_mask.base() == 0x1234 && properties->processing_time == 63 && properties->animation.speed == 2, "properties");
@@ -693,7 +694,7 @@ static size_t OccupiedDefinitionTiles()
 	for (TileIndex tile{}; tile < Map::Size(); ++tile) {
 		if (!IsTileType(tile, MP_HOUSE)) continue;
 		HouseID id = GetHouseType(tile);
-		if (id != _house_mngr.GetID(0, HOUSE_DEFINITION_GRF) && id != _house_mngr.GetID(1, HOUSE_DEFINITION_GRF)) continue;
+		if (id != FixtureOverrideGetID(_house_mngr, 0, HOUSE_DEFINITION_GRF) && id != FixtureOverrideGetID(_house_mngr, 1, HOUSE_DEFINITION_GRF)) continue;
 		++count;
 		if (count == 1) {
 			auto check_mapping = [&] {
@@ -703,16 +704,6 @@ static size_t OccupiedDefinitionTiles()
 				const uint32_t count = resolver.house_scope.GetVariable(0x61, GetHouseSpec(id)->grf_prop.local_id, available);
 				HouseDefinitionNeed((count & 0xFF) == std::min<uint>(255, Town::GetByTile(tile)->cache.building_counts.id_count[id]) && (count & 0xFF) > 0 && available, "resolver-local-id");
 			};
-			check_mapping();
-			{
-				HouseOverrideManager temporary(NEW_HOUSE_OFFSET, NUM_HOUSES, INVALID_HOUSE_ID);
-				temporary.mappings[id] = {.grfid = 0xBAD, .entity_id = 0, .substitute_id = 0};
-				check_mapping();
-				HouseOverrideManager copied = temporary;
-				check_mapping();
-				copied = _house_mngr;
-				check_mapping();
-			}
 			check_mapping();
 		}
 		CargoArray accepted{}, produced{}; CargoTypes always = 0;
@@ -728,7 +719,7 @@ static size_t OccupiedDefinitionTiles()
 static constexpr uint32_t HOUSE_ALLOW_GRF = 0x37373452; // R477 in file byte order.
 static std::pair<uint, uint> AllowConstructionTiles()
 {
-	const HouseID rejected = _house_mngr.GetID(0, HOUSE_ALLOW_GRF), allowed = _house_mngr.GetID(1, HOUSE_ALLOW_GRF);
+	const HouseID rejected = FixtureOverrideGetID(_house_mngr, 0, HOUSE_ALLOW_GRF), allowed = FixtureOverrideGetID(_house_mngr, 1, HOUSE_ALLOW_GRF);
 	std::pair<uint, uint> counts{};
 	for (TileIndex tile{}; tile < Map::Size(); ++tile) {
 		if (!IsTileType(tile, MP_HOUSE)) continue;
@@ -825,12 +816,12 @@ static bool HouseDefinitionsScenario(std::span<std::string_view> args)
 	fmt::print(stderr, "TOWN definition-allow-construction expansion {} {}\n", expanded.first, expanded.second);
 	HouseDefinitionNeed(expanded.first == 0 && expanded.second > founded.second, "allow-construction-expansion");
 	fmt::print(stderr, "TOWN definition-population {} {}\n", population, town->cache.population);
-	HouseID before = _house_mngr.GetID(0, HOUSE_DEFINITION_GRF);
+	HouseID before = FixtureOverrideGetID(_house_mngr, 0, HOUSE_DEFINITION_GRF);
 	ResetNewGRFData();
-	HouseDefinitionNeed(_house_mngr.GetID(0, HOUSE_DEFINITION_GRF) == before && GetHouseSpecs().size() == NEW_HOUSE_OFFSET, "reset-keeps-hids");
+	HouseDefinitionNeed(FixtureOverrideGetID(_house_mngr, 0, HOUSE_DEFINITION_GRF) == before && GetHouseSpecs().size() == NEW_HOUSE_OFFSET, "reset-keeps-hids");
 	ReloadNewGRFData();
 	InspectHouseDefinitions();
-	HouseDefinitionNeed(_house_mngr.GetID(0, HOUSE_DEFINITION_GRF) == before && OccupiedDefinitionTiles() > 0, "reload-keeps-hids");
+	HouseDefinitionNeed(FixtureOverrideGetID(_house_mngr, 0, HOUSE_DEFINITION_GRF) == before && OccupiedDefinitionTiles() > 0, "reload-keeps-hids");
 	mode.Restore(); owner.Restore(); roads.Restore();
 	fmt::print(stderr, "TOWN definition-rng {} {} {} {}\n", _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 	HouseDefinitionNeed(SaveOrLoad(std::string(args[3]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK, "save");
@@ -838,11 +829,11 @@ static bool HouseDefinitionsScenario(std::span<std::string_view> args)
 	for (TileIndex tile{}; tile < Map::Size(); ++tile) {
 		if (!IsTileType(tile, MP_HOUSE)) continue;
 		HouseID id = GetCleanHouseType(tile);
-		if (_house_mngr.GetGRFID(id) == HOUSE_DEFINITION_GRF) substitutes.emplace_back(tile, _house_mngr.GetSubstituteID(id));
+		if (FixtureOverrideGetGRFID(_house_mngr, id) == HOUSE_DEFINITION_GRF) substitutes.emplace_back(tile, FixtureOverrideGetSubstituteID(_house_mngr, id));
 	}
 	FixtureEraseGRFConfigs(_grfconfig, [](const GRFConfig *config) { return config->ident.grfid == HOUSE_DEFINITION_GRF; });
 	ReloadNewGRFData();
-	HouseDefinitionNeed(!substitutes.empty() && _house_mngr.GetID(0, HOUSE_DEFINITION_GRF) == before, "missing-keeps-hids");
+	HouseDefinitionNeed(!substitutes.empty() && FixtureOverrideGetID(_house_mngr, 0, HOUSE_DEFINITION_GRF) == before, "missing-keeps-hids");
 	/* GetHouseType applies any remaining GRF override to the stored substitute. */
 	for (auto [tile, substitute] : substitutes) HouseDefinitionNeed(IsTileType(tile, MP_HOUSE) && GetCleanHouseType(tile) == substitute, "missing-substitute");
 	fmt::print(stderr, "TOWN definition-missing-rng {} {} {} {}\n", _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);

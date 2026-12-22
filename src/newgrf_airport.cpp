@@ -55,7 +55,6 @@ const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 template class NewGRFClass<AirportSpec, AirportClassID, APC_MAX>;
 
 
-AirportOverrideManager _airport_mngr(NEW_AIRPORT_OFFSET, NUM_AIRPORTS, AT_INVALID);
 
 static_assert(NUM_AIRPORTS == 128 && NEW_AIRPORT_OFFSET == 10 && AT_INVALID == 254 && INVALID_AIRPORTTILE == 256 && NEW_AIRPORTTILE_OFFSET == 74);
 

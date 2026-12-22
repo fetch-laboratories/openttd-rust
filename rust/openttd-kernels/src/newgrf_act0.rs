@@ -605,6 +605,58 @@ mod tests {
     use crate::newgrf_badge_type::BadgeID;
     use crate::newgrf_bytereader::ByteReader;
 
+    /// Property `0x08` of an industry tile (`newgrf/newgrf_act0_industries.cpp`) reserves a
+    /// slot of `_industile_mngr` for each local ID it defines: from an empty mapping, IDs 0 and
+    /// 1 of a version 8 file take the first two IDs from the offset.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "the handler over the test's file and the tile manager in an isolated child"
+    )]
+    fn defined_industry_tiles_reserve_ids_from_the_offset() {
+        use crate::industry_type::IndustryGfx;
+        use crate::newgrf_internal::ChangeInfoResult;
+
+        extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+            panic!("no assertion fails");
+        }
+        const NAME: &str = "newgrf_act0::tests::defined_industry_tiles_reserve_ids_from_the_offset";
+        if crate::services_assert::isolate_test_check(NAME, no_assertion) {
+            return;
+        }
+        let _managers = crate::override_manager::fixture::Managers::install();
+        let mut record = GRFFile::new();
+        record.grfid = 0x47_5475;
+        record.grf_version = 8;
+        let engine = crate::engine_loading::TEST_TABLE;
+        let s = crate::newgrf_loading::table_with_engine(&engine);
+        // SAFETY: The child's loader state; `record` is live for the calls.
+        unsafe { (*crate::newgrf_loading::cur_gps()).grffile = &raw mut record };
+        for id in 0..2_u16 {
+            let substitute = [0_u8];
+            // SAFETY: `substitute` is live for the call, and the child's storage and manager
+            // are reached by nothing else.
+            unsafe {
+                let mut reader = ByteReader::new(substitute.as_ptr(), substitute.len());
+                let first = u32::from(id);
+                let result = super::invoke_grf_change_info_handler(
+                    &s,
+                    GrfSpecFeature::GSF_INDUSTRYTILES,
+                    first,
+                    first + 1,
+                    8,
+                    &mut reader,
+                    crate::newgrf::GrfLoadingStage::GLS_ACTIVATION,
+                );
+                assert!(matches!(result, Ok(ChangeInfoResult::CIR_SUCCESS)));
+                assert_eq!(
+                    (*crate::override_manager::industile_mngr()).get_id(id, 0x47_5475),
+                    IndustryGfx::NEW_INDUSTRYTILEOFFSET.base() + id
+                );
+            }
+        }
+    }
+
     /// One badge list: its bytes; the list read, or none where the read fails, and the bytes
     /// it leaves; the badges marked; whether the skip succeeds, and the bytes it leaves.
     type Case<'a> = (

@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf/newgrf_act11.cpp`: `NewGRF` Action 0x11 handler.
 //!
-//! The sounds stay C++ records of `newgrf_sound.cpp`'s `_sounds`, written through
+//! The sounds are entries of `newgrf_sound.rs`'s `_sounds`, written through
 //! [`SoundEntryRef`].
 //!
 //! # Contract
@@ -27,7 +27,7 @@ use crate::sound_type::{SOUND_EFFECT_MAX_VOLUME, SoundID, SoundSource};
     clippy::cast_possible_truncation,
     reason = "the SoundID argument of GetSound(file->sound_offset + sound_id) (newgrf/newgrf_act11.cpp)"
 )]
-fn import_grf_sound(s: &Services, sound: SoundEntryRef<'_>, index: usize) {
+fn import_grf_sound(s: &Services, sound: SoundEntryRef, index: usize) {
     // SAFETY: The module's contract.
     let cur_file = unsafe { (*cur_gps()).file };
     let grfid = (s.read_dword)(cur_file);
@@ -59,7 +59,7 @@ fn import_grf_sound(s: &Services, sound: SoundEntryRef<'_>, index: usize) {
 
     let source =
         SoundID::from_base(file.sound_offset().wrapping_add(u32::from(sound_id.base())) as u16);
-    sound.assign(index, get_sound(s.shared(), source));
+    sound.assign(s.shared(), index, get_sound(source));
 
     // Reset volume and priority, which TTDPatch doesn't copy
     sound.set_volume(index, SOUND_EFFECT_MAX_VOLUME);
@@ -69,7 +69,7 @@ fn import_grf_sound(s: &Services, sound: SoundEntryRef<'_>, index: usize) {
 /// `LoadGRFSound`: load a sound from a file. `offs` is the file offset to read sound from,
 /// `sound` and `index` name the destination for sound.
 #[allow(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
-fn load_grf_sound(s: &Services, offs: usize, sound: SoundEntryRef<'_>, index: usize) {
+fn load_grf_sound(s: &Services, offs: usize, sound: SoundEntryRef, index: usize) {
     // Set default volume and priority
     sound.set_volume(index, SOUND_EFFECT_MAX_VOLUME);
     sound.set_priority(index, 0);
@@ -110,14 +110,11 @@ pub(crate) fn grf_sound(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
 
     let grffile = cur_grffile(s);
     let sound = if grffile.sound_offset() == 0 {
-        grffile.set_sound_offset(get_num_sounds(s.shared()));
+        grffile.set_sound_offset(get_num_sounds());
         grffile.set_num_sounds(num);
         allocate_sound(s.shared(), u32::from(num))
     } else {
-        get_sound(
-            s.shared(),
-            SoundID::from_base(grffile.sound_offset() as u16),
-        )
+        get_sound(SoundID::from_base(grffile.sound_offset() as u16))
     };
 
     let gps = cur_gps();

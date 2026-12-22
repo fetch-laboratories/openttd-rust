@@ -162,5 +162,5 @@ extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_industrytype_is_valid_i
 	EnforcePrecondition(IT_INVALID, IsInsideBS(grf_local_id, 0x00, NUM_INDUSTRYTYPES_PER_GRF));
 
 	grfid = std::byteswap(GB(grfid, 0, 32)); // Match people's expectations.
-	return _industry_mngr.GetID(grf_local_id, grfid);
+	return openttd_rust_industry_definition_id(&_industry_mngr, grf_local_id, grfid);
 }

@@ -16,6 +16,8 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "language.h"
 #include "house.h"
 #include "house-spec-fixture.hpp"
+#include "override-manager-fixture.hpp"
+#include "change-info-fixture.hpp"
 #include "newgrf_airport.h"
 #include "newgrf_airporttiles.h"
 #include "airport-spec-fixture.hpp"
@@ -157,12 +159,12 @@ static void GrfBindings(const char *phase)
 		Require(p.grfid == file->grfid && p.local_id == 0 && def == 145 && purchase == 146, "binding-standard");
 		fmt::print(stderr, "LOADING binding {} standard {} {:08X} {} {} {}\n", phase, feature, p.grfid, p.local_id, def, purchase);
 	};
-	standard(7, GetHouseSpec(_house_mngr.GetID(0, file->grfid)));
-	standard(9, GetIndustryTileSpec(_industile_mngr.GetID(0, file->grfid)));
-	standard(10, GetIndustrySpec(_industry_mngr.GetID(0, file->grfid)));
-	standard(13, GetAirportSpec(static_cast<uint8_t>(_airport_mngr.GetID(0, file->grfid))));
-	standard(15, GetObjectSpec(_object_mngr.GetID(0, file->grfid)));
-	standard(17, GetAirportTileSpec(_airporttile_mngr.GetID(0, file->grfid)));
+	standard(7, GetHouseSpec(FixtureOverrideGetID(_house_mngr, 0, file->grfid)));
+	standard(9, GetIndustryTileSpec(FixtureOverrideGetID(_industile_mngr, 0, file->grfid)));
+	standard(10, GetIndustrySpec(FixtureOverrideGetID(_industry_mngr, 0, file->grfid)));
+	standard(13, GetAirportSpec(static_cast<uint8_t>(FixtureOverrideGetID(_airport_mngr, 0, file->grfid))));
+	standard(15, GetObjectSpec(FixtureOverrideGetID(_object_mngr, 0, file->grfid)));
+	standard(17, GetAirportTileSpec(FixtureOverrideGetID(_airporttile_mngr, 0, file->grfid)));
 	auto cargo_groups = [&](uint8_t feature, const auto *spec) {
 		const auto &p = spec->grf_prop;
 		int def = BindingResult(FixtureGetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT)), purchase = BindingResult(FixtureGetSpriteGroup(*spec, CargoGRFFileProps::SG_PURCHASE));
@@ -313,7 +315,7 @@ static void Inspect(bool reload)
 	const auto *random = FixtureAs<RandomizedSpriteGroup>(graph->ranges[1].result.group);
 	Require(graph->size == DSG_SIZE_DWORD && subroutine->adjusts[0].divmod_val == 1 && calculated->size == DSG_SIZE_WORD && calculated->ranges.empty() && calculated->default_result.calculated_result && real != nullptr && real->loaded.size() == 2 && real->loading.size() == 1 && calculated->error_group == real->loading[0] && subroutine->default_result.group == real->loading[0] && graph->default_result.group == nullptr && random != nullptr && random->groups.size() == 3 && random->triggers == 2, "action2-normalized-graph");
 	Require(Engine::Get(id)->DetermineCapacity(nullptr) == 55, "action2-file-capacity");
-	IndustryGfx gfx = _industile_mngr.GetID(0, file->grfid);
+	IndustryGfx gfx = FixtureOverrideGetID(_industile_mngr, 0, file->grfid);
 	Industry *context = *Industry::Iterate().begin();
 	IndustryTileResolverObject tile_resolver(gfx, context->location.tile, context);
 	const auto *layout = tile_resolver.Resolve<TileLayoutSpriteGroup>();
@@ -322,13 +324,13 @@ static void Inspect(bool reload)
 	auto processed = FixtureProcessRegisters(layout, tile_resolver, &stage);
 	Require(stage == 0 && processed.GetLayout().GetSequence().size() == 1 && processed.GetLayout().ground.sprite == 1, "action2-layout-consumer");
 	for (uint8_t variant = 0; variant < 3; variant++) {
-		const auto *spec = GetIndustrySpec(_industry_mngr.GetID(variant, file->grfid));
+		const auto *spec = GetIndustrySpec(FixtureOverrideGetID(_industry_mngr, variant, file->grfid));
 		const auto *wrapper = FixtureAs<DeterministicSpriteGroup>(spec->grf_prop.GetSpriteGroup(true));
 		const auto *production = FixtureAs<IndustryProductionSpriteGroup>(wrapper->ranges[0].result.group);
 		Require(production != nullptr && production->version == variant && (variant != 0 || (production->subtract_input[0] == -2 && production->add_output[0] == 7)), "action2-production-parsed");
 		if (reload) {
 			bool found = false;
-			for (const Industry *industry : Industry::Iterate()) found |= industry->type == _industry_mngr.GetID(variant, file->grfid) && industry->produced[0].waiting >= 7;
+			for (const Industry *industry : Industry::Iterate()) found |= industry->type == FixtureOverrideGetID(_industry_mngr, variant, file->grfid) && industry->produced[0].waiting >= 7;
 			Require(found, "action2-industry-reload");
 		}
 	}
@@ -579,8 +581,8 @@ static void Action0Records(const char *phase)
 				if (spec->grf_prop.grfid == file->grfid && spec->grf_prop.local_id == 0 && spec->grf_prop.HasGrfFile()) fmt::print(stderr, "LOADING badge-spec {} {} object 0 {}\n", phase, id, BadgeIDs(spec->badges));
 			}
 			if (std::string_view{id} == "BD52") {
-				fmt::print(stderr, "LOADING badge-spec {} {} airport 0 {}\n", phase, id, BadgeIDs(GetAirportSpec(static_cast<uint8_t>(_airport_mngr.GetID(0, file->grfid)))->badges));
-				fmt::print(stderr, "LOADING badge-spec {} {} airtile 0 {}\n", phase, id, BadgeIDs(GetAirportTileSpec(_airporttile_mngr.GetID(0, file->grfid))->badges));
+				fmt::print(stderr, "LOADING badge-spec {} {} airport 0 {}\n", phase, id, BadgeIDs(GetAirportSpec(static_cast<uint8_t>(FixtureOverrideGetID(_airport_mngr, 0, file->grfid)))->badges));
+				fmt::print(stderr, "LOADING badge-spec {} {} airtile 0 {}\n", phase, id, BadgeIDs(GetAirportTileSpec(FixtureOverrideGetID(_airporttile_mngr, 0, file->grfid))->badges));
 				const Engine *engine = Engine::Get(GetNewEngineID(file, VEH_TRAIN, 0));
 				fmt::print(stderr, "LOADING badge-spec {} {} engine 0 {}\n", phase, id, BadgeIDs(EngineBindings(engine).badges));
 			}
@@ -706,7 +708,7 @@ static void Action2Consumers()
 	AutoRestoreBackup founder(_current_company, OWNER_DEITY);
 	AutoRestoreBackup multiple(_settings_game.economy.multiple_industry_per_town, true);
 	for (uint8_t variant = 0; variant < 3; variant++) {
-		IndustryType type = _industry_mngr.GetID(variant, file->grfid);
+		IndustryType type = FixtureOverrideGetID(_industry_mngr, variant, file->grfid);
 		bool built = false;
 		for (uint32_t n = 1; n < Map::Size() && !built; n += 17) {
 			TileIndex tile(n);
@@ -748,6 +750,27 @@ static void SeasonalSnow(const char *phase, bool loaded)
 			fmt::print(stderr, "LOADING snow {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", phase, year, ymd.month, ymd.day, IsSnowLineSet(), GetSnowLine(), SeasonalHighest(), LowestSnowLine(), file == nullptr ? 0 : file->grf_version, _settings_game.construction.map_height_limit, _settings_game.game_creation.snow_line_height, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 		}
 	}
+}
+/**
+ * A live sample through the sound pool's growth and through property 0A's copy of an entry, which no scenario loads: a
+ * std::vector moves it and SoundEntry's assignment shares it. The caller keeps the returned owner past the pool's clear.
+ */
+static std::shared_ptr<std::vector<std::byte>> SoundPoolSample()
+{
+	GRFFile *file = GetFileByGRFID(ID("SA52"));
+	Require(file != nullptr, "sound-pool-file");
+	const SoundID id = file->sound_offset + 1;
+	const std::vector<std::byte> bytes{std::byte{0x12}, std::byte{0x34}, std::byte{0x56}};
+	auto sample = std::make_shared<std::vector<std::byte>>(bytes);
+	const SoundEntry *before = GetSound(id);
+	GetSound(id)->data = sample;
+	AllocateSound(GetNumSounds() * 4);
+	Require(GetSound(id) != before && GetSound(id)->data == sample && *sample == bytes && sample.use_count() == 2, "sound-pool-growth");
+	AutoRestoreBackup current(_cur_gps.grffile, file);
+	const uint8_t target = 5;
+	auto result = ChangeInfoFixture<GSF_SOUNDFX>(GLS_ACTIVATION, 74, 75, 0x0A, {&target, 1});
+	Require(result.result == CIR_SUCCESS && GetSound(target)->data == sample && sample.use_count() == 3, "sound-pool-assign");
+	return sample;
 }
 static bool LoadingScenario(std::span<std::string_view> args)
 {
@@ -804,7 +827,9 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	GrfSpriteActions("first");
 	Action0Records("first");
 	PriceRecords("first");
+	auto sample = SoundPoolSample();
 	ReloadNewGRFData();
+	Require(sample.use_count() == 1, "sound-pool-clear");
 	Inspect(false);
 	ConfigLists("reload");
 	ChangeInfoCases("reload");

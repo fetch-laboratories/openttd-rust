@@ -16,10 +16,7 @@
 #include "../rust/industry_resolver_ffi.h"
 #include "../rust/industry_lifecycle_table.h"
 #include "../rust/industry_table.h"
-#include "../rust/override_manager_ffi.h"
 #include "../rust/industry_definition_ffi.h"
-#include "../newgrf/newgrf_internal.h"
-#include "../rust/newgrf_loading_ffi.h"
 #include "../rust/movement_ffi.h"
 #include "../newgrf.h"
 #include "../newgrf_spritegroup.h"
@@ -34,7 +31,6 @@
 #include "../economy_func.h"
 #include "../settings_type.h"
 #include "../table/strings.h"
-#include <thread>
 extern "C" int64_t openttd_test_industry_removal_cost(uint32_t);
 static_assert(sizeof(CargoArray::value_type) == sizeof(uint32_t) && sizeof(CargoTypes) == sizeof(uint64_t));
 static_assert(std::is_trivially_destructible_v<TileArea>);
@@ -71,117 +67,6 @@ TEST_CASE("Industry - canonical native layouts")
 	REQUIRE(sizeof(TimerGameEconomy::Date) == sizeof(int32_t));
 	REQUIRE(sizeof(IndustryControlFlags) == sizeof(uint8_t));
 	REQUIRE(sizeof(IndustryTypeBuildData) == sizeof(OpenTTDIndustryBuildFields));
-}
-class TestOverrideManager : public OverrideManagerBase {
-public:
-	using OverrideManagerBase::OverrideManagerBase;
-	uint16_t GetID(uint16_t local, uint32_t grfid) const override { return local == 42 ? 1 : OverrideManagerBase::GetID(local, grfid); }
-	uint16_t Requested(uint16_t id) const { return this->entity_overrides[id]; }
-};
-TEST_CASE("NewGRF - canonical manager virtual dispatch and reset lifetimes")
-{
-	TestOverrideManager manager(2, 6, 99);
-	/* The mappings AddEntityID makes (override_manager.rs's tests observe it). */
-	manager.mappings[2] = {17, 5, 1};
-	manager.mappings[4] = {17, 6, 0};
-	CHECK(manager.GetGRFID(2) == 17);
-	CHECK(manager.GetSubstituteID(2) == 1);
-	TestOverrideManager copied = manager;
-	copied.ResetMapping();
-	CHECK(copied.GetID(5, 17) == 99);
-	CHECK(manager.GetID(5, 17) == 2);
-	copied = manager;
-	CHECK(copied.GetID(5, 17) == 2);
-	manager.Add(5, 17, 0);
-	manager.Add(6, 18, 0);
-	CHECK(manager.Requested(0) == 5);
-	manager.ResetOverride();
-	CHECK(manager.Requested(0) == 99);
-	CHECK(manager.GetID(5, 17) == 2);
-	manager.Add(5, 17, 0);
-	manager.ResetMapping();
-	CHECK(manager.GetID(5, 17) == 99);
-	CHECK(manager.Requested(0) == 5);
-}
-static uint32_t IndustryMappingCount(uint8_t local, bool &available)
-{
-	RustIndustryOwner owner{openttd_rust_industry_new(), openttd_rust_industry_destroy};
-	RustIndustryBuilderOwner builder{openttd_rust_industry_builder_new(), openttd_rust_industry_builder_destroy};
-	openttd_rust_industry_registry_insert(builder.get(), NUM_INDUSTRYTYPES - 1, 0);
-	const OpenTTDIndustryResolverContext context{.owner = owner.get(), .industry = nullptr, .town = nullptr, .tile = INVALID_TILE.base(), .random_bits = 0, .id = 0, .type = 0};
-	ResolverObject resolver(nullptr);
-	const auto saved = openttd_rust_storage_temp_get(0x100);
-	openttd_rust_storage_temp_store(0x100, 0x475475);
-	/* Var 67 counts the current industry but excludes it from the closest-distance search. */
-	const auto result = openttd_rust_industry_variable(&context, resolver.CommonState(), 0x67, local, &available, builder.get(), &GetIndustryResolverServices());
-	openttd_rust_storage_temp_store(0x100, saved);
-	return result;
-}
-TEST_CASE("NewGRF - temporary managers preserve canonical industry owner")
-{
-	const auto saved = _industry_mngr.mappings[NUM_INDUSTRYTYPES - 1];
-	_industry_mngr.mappings[NUM_INDUSTRYTYPES - 1] = {0x475475, 126, 0};
-	auto check_owner = [] {
-		bool available = true;
-		CHECK(IndustryMappingCount(126, available) == 0x1FFFF);
-		CHECK(available);
-		CHECK(_industry_mngr.GetID(126, 0x475475) == NUM_INDUSTRYTYPES - 1);
-	};
-	{
-		IndustryOverrideManager temporary(2, 6, 99);
-		temporary.mappings[3] = {0x475475, 126, 0};
-		check_owner();
-		IndustryOverrideManager copy = temporary;
-		check_owner();
-		copy = _industry_mngr;
-		CHECK(copy.GetID(126, 0x475475) == NUM_INDUSTRYTYPES - 1);
-		copy.mappings[NUM_INDUSTRYTYPES - 1] = {};
-		copy.mappings[3] = {0x475475, 126, 0};
-		check_owner();
-	}
-	check_owner();
-	_industry_mngr.mappings[NUM_INDUSTRYTYPES - 1] = saved;
-}
-TEST_CASE("NewGRF - temporary managers preserve canonical tile owner")
-{
-	std::vector<EntityIDMapping> saved(_industile_mngr.mappings.begin(), _industile_mngr.mappings.end());
-	_industile_mngr.ResetMapping();
-	/* Static: Rust keys per-file specs by the file's address, which must not alias a later test's file. */
-	static GRFFile file;
-	file.grfid = 0x475475;
-	file.grf_version = 8;
-	const uint8_t substitute = 0;
-	auto define = [&](uint32_t id) {
-		AutoRestoreBackup current(_cur_gps.grffile, &file);
-		ChangeInfoResult result{};
-		size_t left = 0;
-		CHECK(openttd_rust_grf_change_info_activation(&GetRustGrfLoadingServices(), GSF_INDUSTRYTILES, id, id + 1, 8, &substitute, 1, &result, &left) != 0);
-		CHECK(result == CIR_SUCCESS);
-		CHECK(_industile_mngr.GetID(id, file.grfid) == NEW_INDUSTRYTILEOFFSET + id);
-	};
-	{
-		IndustryTileOverrideManager temporary(2, 6, 99);
-		define(0);
-	}
-	define(1);
-	std::copy(saved.begin(), saved.end(), _industile_mngr.mappings.begin());
-}
-TEST_CASE("NewGRF - industry mapping is shared across serialized threads")
-{
-	const auto saved = _industry_mngr.mappings[NUM_INDUSTRYTYPES - 1];
-	_industry_mngr.mappings[NUM_INDUSTRYTYPES - 1] = {0x475475, 126, 0};
-	uint32_t result = 0;
-	uint16_t native_result = IT_INVALID;
-	bool available = true;
-	std::thread worker([&] {
-		result = IndustryMappingCount(126, available);
-		native_result = _industry_mngr.GetID(126, 0x475475);
-	});
-	worker.join();
-	_industry_mngr.mappings[NUM_INDUSTRYTYPES - 1] = saved;
-	CHECK(result == 0x1FFFF);
-	CHECK(available);
-	CHECK(native_result == NUM_INDUSTRYTYPES - 1);
 }
 TEST_CASE("Industry - canonical allocation and history lifetime")
 {

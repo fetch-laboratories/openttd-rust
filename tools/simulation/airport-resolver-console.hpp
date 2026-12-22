@@ -5,6 +5,7 @@
 #include "grf-file-fixture.hpp"
 #include "grf-config-fixture.hpp"
 #include "airport-spec-fixture.hpp"
+#include "override-manager-fixture.hpp"
 static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoCommandFlags exec, bool reloaded = false)
 {
 	FixtureGRFFile file; FixtureAssign(file.badge_list, {BadgeID{0}, BadgeID{1}}); file.grfid = 0x41503418; file.grf_version = 8;
@@ -220,7 +221,7 @@ static void AirportDefinitionPartialReads()
 		StationNeed(spec->layouts.size() == count && spec->layouts[0].tiles[0].gfx == gfx && spec->size_x == x && spec->size_y == y, __LINE__);
 	}
 	StationNeed(!read(false, 0, 1, 0x0A, complete).second && spec->layouts[0].rotation == DIR_E && spec->layouts[0].tiles[0].ti.x == -1 && spec->layouts[0].tiles[1].gfx == 0xFE && spec->size_x == 3 && spec->size_y == 3, __LINE__);
-	StationNeed(!read(true, 0, 1, 8, zero).second && _airporttile_mngr.GetID(0, file.grfid) == NEW_AIRPORTTILE_OFFSET && file.airtspec[0]->animation.frames == 0, __LINE__);
+	StationNeed(!read(true, 0, 1, 8, zero).second && FixtureOverrideGetID(_airporttile_mngr, 0, file.grfid) == NEW_AIRPORTTILE_OFFSET && file.airtspec[0]->animation.frames == 0, __LINE__);
 	for (size_t n = 0; n < 2; n++) {
 		const std::array<uint8_t, 2> animation{7, 0};
 		file.airtspec[0]->animation.frames = 0; file.airtspec[0]->animation.status = AnimationStatus::NoAnimation;
@@ -235,15 +236,15 @@ static void AirportDefinitionPartialReads()
 static void AirportDefinitionLoad(std::string_view folder)
 {
 	AirportDefinitionPartialReads(); SetRandomSeed(0x49200001); ClearGRFConfigList(_grfconfig);
-	_airport_mngr.ResetMapping(); _airporttile_mngr.ResetMapping();
+	FixtureOverrideResetMapping(_airport_mngr); FixtureOverrideResetMapping(_airporttile_mngr);
 	auto exhausted = FixtureMakeGRFConfig(std::string(folder) + "/exhausted.grf");
 	StationNeed(FillGRFDetails(*exhausted, false, NO_DIRECTORY), __LINE__);
 	exhausted->flags.Reset(GRFConfigFlag::InitOnly); FixtureAppend(_grfconfig, std::move(exhausted));
 	ReloadNewGRFData();
-	StationNeed(GetAirportTileSpec(0)->animation.frames == 19 && GetAirportTileSpec(0)->grf_prop.local_id == 182 && _airport_mngr.GetID(118, AirportDefinitionID('E')) == AT_INVALID, __LINE__);
+	StationNeed(GetAirportTileSpec(0)->animation.frames == 19 && GetAirportTileSpec(0)->grf_prop.local_id == 182 && FixtureOverrideGetID(_airport_mngr, 118, AirportDefinitionID('E')) == AT_INVALID, __LINE__);
 	fmt::print(stderr, "STCMD airport-def-exhaustion narrowed-tile-zero airport-rejected\n");
 	ClearGRFConfigList(_grfconfig);
-	_airport_mngr.ResetMapping(); _airporttile_mngr.ResetMapping();
+	FixtureOverrideResetMapping(_airport_mngr); FixtureOverrideResetMapping(_airporttile_mngr);
 	for (const char *name : {"airports", "competing", "broken-airport", "broken-tile"}) {
 		auto config = FixtureMakeGRFConfig(std::string(folder) + "/" + name + ".grf");
 		StationNeed(FillGRFDetails(*config, false, NO_DIRECTORY), __LINE__);
@@ -257,7 +258,7 @@ static void AirportDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 	if (reload) ReloadNewGRFData();
 	const GRFFile *file = GetFileByGRFID(grfid);
 	StationNeed(file != nullptr && GetGRFConfig(grfid)->status == GCS_ACTIVATED && file->airportspec.empty() && file->airtspec.empty(), __LINE__);
-	uint16_t type = _airport_mngr.GetID(0, grfid), gfx = _airporttile_mngr.GetID(0, grfid);
+	uint16_t type = FixtureOverrideGetID(_airport_mngr, 0, grfid), gfx = FixtureOverrideGetID(_airporttile_mngr, 0, grfid);
 	StationNeed(type == NEW_AIRPORT_OFFSET && gfx == NEW_AIRPORTTILE_OFFSET, __LINE__);
 	const auto *spec = GetAirportSpec(type); const auto *tile_spec = GetAirportTileSpec(gfx);
 	StationNeed(FixtureAirportSpecAt(0)->grf_prop.override_id == type && !FixtureAirportSpecAt(0)->enabled && spec->grf_prop.subst_id == 0 && spec->size_x == 4 && spec->size_y == 3 && spec->layouts.size() == 1 && spec->layouts[0].rotation == DIR_N && spec->layouts[0].tiles.size() == 12 && spec->layouts[0].tiles[0].gfx == gfx, __LINE__);

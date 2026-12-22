@@ -130,13 +130,7 @@ void ResetNewGRFData()
  */
 void ResetPersistentNewGRFData()
 {
-	/* Reset override managers */
-	_engine_mngr.ResetToDefaultMapping();
-	_house_mngr.ResetMapping();
-	_industry_mngr.ResetMapping();
-	_industile_mngr.ResetMapping();
-	_airport_mngr.ResetMapping();
-	_airporttile_mngr.ResetMapping();
+	openttd_rust_grf_reset_persistent(&GetRustGrfLoadingServices());
 }
 
 

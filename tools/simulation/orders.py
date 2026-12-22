@@ -104,7 +104,13 @@ def adapter(
     from .console_adapter import console_adapter
 
     return console_adapter(
-        build, folder, env, source, name, ("_Z13AfterLoadGamev",) if afterload else ()
+        build,
+        folder,
+        env,
+        source,
+        name,
+        ("_Z13AfterLoadGamev",) if afterload else (),
+        native_test_support=True,
     )
 
 
@@ -277,7 +283,11 @@ def check(
             core.findings(result)[f"{mode}_{role}_visit_branches"] = counts
         return
     required = {
-        "commands": ["ORDERS backups captured 2", "ORDERS waiting true true"],
+        "commands": [
+            "ORDERS backups captured 2",
+            "ORDERS backups gui 3 2",
+            "ORDERS waiting true true",
+        ],
         "offline-reload": ["ORDERS backups offline 0"],
         "client-restore": [
             "ORDERS client-fixups 1 1",
