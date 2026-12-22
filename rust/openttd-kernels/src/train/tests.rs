@@ -1103,8 +1103,6 @@ mod bodies {
                     new_engine: crate::test_tables::unreachable2,
                     new_rear: crate::test_tables::unreachable1,
                     invalidate_grf: crate::test_tables::unreachable1,
-                    use_unit: crate::test_tables::unreachable2,
-                    release_unit: crate::test_tables::unreachable1,
                     company_dirty: crate::test_tables::unreachable0,
                     depot_changed: crate::test_tables::unreachable1,
                 }));

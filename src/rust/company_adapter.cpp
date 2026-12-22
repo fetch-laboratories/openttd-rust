@@ -21,7 +21,6 @@
 #include "../rail.h"
 #include "../road_func.h"
 #include "../settings_func.h"
-#include "../signs_base.h"
 #include "../sound_func.h"
 #include "../table/strings.h"
 #include "../timer/timer.h"
@@ -41,7 +40,6 @@
 #include "services_objectives.h"
 #include "services_station.h"
 #include "settings_table_ffi.h"
-#include "signs_ffi.h"
 #include "station_lifecycle_ffi.h"
 #include "subsidy_ffi.h"
 #include "vehicle_services.h"
@@ -89,11 +87,6 @@ static OpenTTDCompanyRecord *Co_allocate_company(uint8_t company, bool is_ai) no
 }
 static bool Co_allow_list_add(Company *c, OpenTTDByteSpan key) noexcept { return c->allow_list.Add({reinterpret_cast<const char *>(key.data), key.size}); }
 static bool Co_allow_list_remove(Company *c, OpenTTDByteSpan key) noexcept { return c->allow_list.Remove({reinterpret_cast<const char *>(key.data), key.size}); }
-template <typename T> static OpenTTDCompanyPoolCursor Co_next(uint32_t from) noexcept
-{
-	for (T *item : T::Iterate(from)) return {.item = item, .index = item->index.base()};
-	return {.item = nullptr, .index = UINT32_MAX};
-}
 static OpenTTDCompanyPoolCursor Co_next_waypoint(uint32_t from) noexcept
 {
 	if (Waypoint *wp = OpenTTDNextWaypoint(from)) return {.item = static_cast<BaseStation *>(wp), .index = RustBaseStationID(wp)};
@@ -116,11 +109,6 @@ static void Co_send_company_manager_face(Company *c) noexcept
 		}
 	}
 }
-static uint16_t Co_use_free_unit(Company *c, uint8_t type) noexcept
-{
-	auto &unitidgen = c->freeunits[static_cast<VehicleType>(type)];
-	return unitidgen.UseID(unitidgen.NextID());
-}
 
 const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 {
@@ -134,7 +122,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.engines = []() noexcept { return &EngineServices(); },
 		.objectives = GetRustObjectivesServices,
 		.settings = GetRustSettingServices,
-		.signs = GetRustSignServices,
 		.station_lifecycle = RustStationLifecycleServices,
 		.subsidies = RustSubsidyServices,
 		.allocate_company = Co_allocate_company,
@@ -146,25 +133,19 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },
 		.delete_company = [](Company *c) noexcept { delete c; },
 		.draw_string_company_colour = [](uint8_t company) noexcept { return static_cast<uint16_t>(GetDrawStringCompanyColour(CompanyID(company))); },
-		.group_all = RustCompanyGroupAll,
-		.group_default = RustCompanyGroupDefault,
 		.network_admin_company_new = [](Company *c) noexcept { NetworkAdminCompanyNew(c); },
 		.network_clients_to_spectators = [](uint8_t company) noexcept { NetworkClientsToSpectators(CompanyID(company)); },
 		.network_server = RustNetworkServer,
 		.new_competitor_timeout_has_fired = []() noexcept { return _new_competitor_timeout.HasFired(); },
 		.new_competitor_timeout_reset = [](uint32_t ticks) noexcept { _new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks}); },
-		.next_sign = Co_next<Sign>,
 		.next_waypoint = Co_next_waypoint,
 		.parse_company_manager_face = Co_parse_company_manager_face,
-		.release_free_group = RustCompanyReleaseFreeGroup,
 		.send_company_manager_face = Co_send_company_manager_face,
 		.set_default_company_settings = [](uint8_t company, CompanySettings *settings) noexcept { SetDefaultCompanySettings(CompanyID(company), settings); },
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
 		.snd_play_fx = [](uint8_t sound) noexcept { SndPlayFx(static_cast<SoundFx>(sound)); },
 		.sync_company_settings = [](const CompanySettings *settings) noexcept { SyncCompanySettings(settings); },
-		.use_free_group = [](Company *c) noexcept { return c->freegroups.UseID(c->freegroups.NextID()); },
-		.use_free_unit = Co_use_free_unit,
 	};
 	return services;
 }

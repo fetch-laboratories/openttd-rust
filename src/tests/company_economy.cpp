@@ -11,7 +11,9 @@
 #include "../../tools/simulation/session-fixture.hpp"
 #include "../rust/clock_ffi.h"
 #include "../company_func.h"
+#include "../autoreplace_base.h"
 #include "../company_base.h"
+#include "../engine_base.h"
 #include "../economy_type.h"
 #include "abi_layout.hpp"
 #include "../rust/company_adapter.h"
@@ -25,6 +27,7 @@
 #include "../rust/tile_owner_services.h"
 #include "../rust/command_services.h"
 #include "../rust/command_post_ffi.h"
+#include "../rust/fleet_table.h"
 #include "../rust/network_frame_ffi.h"
 #include "../rust/network_tcp_ffi.h"
 #include "../core/backup_type.hpp"
@@ -46,6 +49,7 @@ TEST_CASE("Company economy - canonical owner layouts")
 {
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-company_economy.inc"
+#include "abi-layout-fleet.inc"
 	CHECK(AbiServicesComplete(GetRustCompanyIdentityServices()));
 	CHECK(AbiServicesComplete(GetRustFaceServices()));
 }
@@ -287,4 +291,42 @@ TEST_CASE("Company economy - server bankrupt deletion posts")
 	CHECK(fixture_trace == std::vector<std::string>{"post 1", "post 2"});
 	for (uint32_t i : {1U, 2U}) CHECK(fixture_companies[i] != nullptr);
 	for (auto &p : fixture_companies) delete std::exchange(p, nullptr);
+}
+
+extern "C" uint8_t openttd_test_command_stack_probe(const OpenTTDCommandCostServices *);
+static std::vector<OpenTTDCommandCost *> command_cost_stack;
+static bool command_cost_lifo;
+TEST_CASE("Command - opaque stack lifetime and moved encoded errors")
+{
+	const auto &native = GetRustCommandCostServices();
+	auto traced = native;
+	traced.construct = [](OpenTTDCommandCostStorage *storage) noexcept {
+		auto *p = GetRustCommandCostServices().construct(storage); command_cost_stack.push_back(p); return p;
+	};
+	traced.destroy = [](OpenTTDCommandCost *p) noexcept {
+		command_cost_lifo &= !command_cost_stack.empty() && command_cost_stack.back() == p;
+		command_cost_stack.pop_back(); GetRustCommandCostServices().destroy(p);
+	};
+	command_cost_lifo = true;
+	CHECK(openttd_test_command_stack_probe(&traced));
+	CHECK(command_cost_lifo);
+	CHECK(command_cost_stack.empty());
+	AutoRestoreBackup<CompanyID> company(_current_company, CompanyID(0)), local(_local_company, CompanyID(0));
+	OpenTTDCommandCostStorage first, second;
+	auto *a = native.construct(&first), *b = native.construct(&second);
+	native.error_param(a, STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS, UINT16_MAX);
+	const auto expected = reinterpret_cast<CommandCost *>(a)->GetEncodedMessage();
+	REQUIRE_FALSE(expected.empty());
+	native.move(b, a);
+	native.destroy(a);
+	CHECK(reinterpret_cast<CommandCost *>(b)->GetEncodedMessage() == expected);
+	native.destroy(b);
+}
+
+TEST_CASE("Engine vehicle info - another type's variant throws", "[rust][engine]")
+{
+	REQUIRE(Engine::CanAllocateItem());
+	std::unique_ptr<Engine> e(new Engine(VEH_ROAD, 0));
+	CHECK(&e->VehInfo<RoadVehicleInfo>() == &e->Record().vehicle_info.road);
+	CHECK_THROWS_AS(e->VehInfo<RailVehicleInfo>(), std::bad_variant_access);
 }

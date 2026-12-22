@@ -20,34 +20,23 @@
 #include "signs_cmd.h"
 #include "rust/command_cost_services.h"
 #include "rust/services_ffi.h"
-#include "rust/signs_ffi.h"
 
+#include "abi-table-signs.h"
 #include "table/strings.h"
 
 #include "safeguards.h"
 
 static_assert(MAX_LENGTH_SIGN_NAME_CHARS == 32);
 
-static std::string_view RustText(OpenTTDByteSpan text) noexcept { return {reinterpret_cast<const char *>(text.data), text.size}; }
-
 const OpenTTDSignServices &GetRustSignServices() noexcept
 {
 	static const OpenTTDSignServices services{
-		.can_allocate = []() noexcept { return Sign::CanAllocateItem(); },
 		.costs = &GetRustCommandCostServices(),
-		.delete_sign = [](Sign *si) noexcept { delete si; },
+		.delete_rename_sign_window = [](uint16_t id) noexcept { DeleteRenameSignWindow(SignID(id)); },
 		.kdtree_remove = [](uint16_t id) noexcept { _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeSign(SignID(id))); },
-		.kdtree_valid = [](Sign *si) noexcept { return &si->sign.kdtree_valid; },
 		.mark_dirty = [](Sign *si) noexcept { si->sign.MarkDirty(); },
-		.new_sign = [](uint8_t owner, int32_t x, int32_t y, int32_t z, OpenTTDByteSpan text) noexcept { Sign *si = new Sign(CompanyID(owner), x, y, z, RustText(text)); return OpenTTDCompanyPoolCursor{.item = si, .index = si->index.base()}; },
-		.owner = [](const Sign *si) noexcept { return reinterpret_cast<const uint8_t *>(&si->owner); },
-		.set_name = [](Sign *si, OpenTTDByteSpan text) noexcept { si->name = RustText(text); },
 		.shared = &GetRustSharedServices(),
-		.sign = [](uint16_t id) noexcept { return Sign::GetIfValid(SignID(id)); },
-		.update_virt_coord = [](Sign *si) noexcept { si->UpdateVirtCoord(); },
-		.x = [](Sign *si) noexcept { return &si->x; },
-		.y = [](Sign *si) noexcept { return &si->y; },
-		.z = [](Sign *si) noexcept { return &si->z; },
+		.update_virt_coord = [](Sign *si) noexcept { UpdateSignVirtCoord(si); },
 	};
 	return services;
 }
@@ -110,7 +99,7 @@ void CcPlaceSign(Commands, const CommandCost &result, SignID new_sign)
 {
 	if (result.Failed()) return;
 
-	ShowRenameSignWindow(Sign::Get(new_sign));
+	ShowRenameSignWindow(_sign_pool.Get(new_sign.base()));
 	ResetObjectToPlace();
 }
 

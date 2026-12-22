@@ -16,6 +16,7 @@
 
 use crate::cargo_type::is_valid_cargo_type;
 use crate::command_type::DoCommandFlag;
+use crate::depot_base::{DepotRef, iterate_depots};
 use crate::direction_func::{
     change_dir, diag_dir_to_dir, dir_difference, dir_to_diag_dir, is_valid_diag_direction,
     reverse_dir,
@@ -242,23 +243,10 @@ impl Ship {
     }
 }
 
-/// `Depot`, as one step of `Depot::Iterate` returns it.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Depot {
-    /// `Depot::index`.
-    pub index: u16,
-    /// `Depot::xy`.
-    pub xy: u32,
-}
-
 /// The services a ship entry calls that C++ still owns.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Leaves {
-    /// One step of `Depot::Iterate(first)`: writes the first depot at or after index `first`
-    /// to `out`, or returns false when there is none.
-    pub next_depot: extern "C" fn(u32, *mut Depot) -> bool,
     /// `SpecializedVehicle<Ship>::UpdateViewport(force_update, update_delta)`, which calls the
     /// ship's drawing members.
     pub update_viewport: extern "C" fn(VehicleRef, bool, bool),
@@ -394,7 +382,7 @@ impl DepotSearch {
 
 /// `FindClosestShipDepot`.
 #[allow(unsafe_code)]
-fn find_closest_ship_depot(t: &Tables<'_>, v: VehicleRef, max_distance: u32) -> Option<Depot> {
+fn find_closest_ship_depot(t: &Tables<'_>, v: VehicleRef, max_distance: u32) -> Option<DepotRef> {
     crate::witness::hit(crate::witness::SHIP_DEPOT_SEARCH);
     let world = t.world();
     let map = world.dimensions;
@@ -448,11 +436,8 @@ fn find_closest_ship_depot(t: &Tables<'_>, v: VehicleRef, max_distance: u32) -> 
     /* Step 2: Find the closest depot within the reachable Water Region Patches. */
     let mut best_depot = None;
     let mut best_dist_sq = u32::MAX;
-    let mut first = 0;
-    let mut depot = Depot::default();
-    while (t.l.next_depot)(first, &raw mut depot) {
-        first = u32::from(depot.index) + 1;
-        let tile = TileIndex::from_base(depot.xy);
+    for depot in iterate_depots() {
+        let tile = depot.xy();
         if world.is_ship_depot_tile(tile) && world.is_tile_owner(tile, v.owner()) {
             let dist_sq = map.distance_square(tile, v.tile());
             if dist_sq < best_dist_sq
@@ -505,13 +490,13 @@ fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
     crate::witness::hit(crate::witness::SHIP_AUTO_SERVICE);
 
     crate::orders::current_order(v.v).make_go_to_depot(
-        DestinationID::from_base(depot.index),
+        DestinationID::from_base(depot.index().base()),
         OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::Service),
         OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate),
         OrderDepotActionFlags::EMPTY,
         crate::cargo_type::CargoType::CARGO_NO_REFIT,
     );
-    set_dest_tile(v, TileIndex::from_base(depot.xy));
+    set_dest_tile(v, depot.xy());
     t.set_start_stop_dirty(v.v);
 }
 
@@ -1487,8 +1472,8 @@ pub(crate) fn find_closest_depot(t: &Tables<'_>, v: Ship) -> ClosestDepot {
     };
 
     ClosestDepot::new(
-        TileIndex::from_base(depot.xy),
-        DestinationID::from_base(depot.index),
+        depot.xy(),
+        DestinationID::from_base(depot.index().base()),
         false,
     )
 }
@@ -1598,13 +1583,8 @@ pub unsafe extern "C" fn openttd_rust_ship_station_destination(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDShipLeaves" ["probe"] => Leaves {
-        next_depot,
         update_viewport,
         vehicle,
-    };
-    "OpenTTDShipDepot" ["probe"] => Depot {
-        index,
-        xy,
     };
 }
 

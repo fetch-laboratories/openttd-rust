@@ -695,6 +695,16 @@ pub unsafe extern "C" fn openttd_rust_vehicle_shift_dates(v: *mut VehicleRecord,
     crate::vehicle::VehicleRef::of(v).shift_dates(EconomyDate::from_base(interval));
 }
 
+/// `Vehicle::ReleaseUnitNumber` for the native facade.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_vehicle_release_unit_number(
+    s: &crate::services::Services,
+    v: crate::vehicle::VehicleRef,
+) {
+    v.release_unit_number(s);
+}
+
 /// `Vehicle::SetNext` for the native facade.
 ///
 /// # Safety
@@ -1210,6 +1220,16 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn is_engine_countable(self, groups: &crate::fleet::GroupServices) -> bool {
         (groups.is_engine_countable)(self)
+    }
+    /// `Vehicle::ReleaseUnitNumber`: release the vehicle's unit number.
+    pub(crate) fn release_unit_number(
+        self,
+        s: &(impl crate::company_base::CompanyPoolSource + ?Sized),
+    ) {
+        crate::company::CompanyRef::get(s, self.owner())
+            .freeunits(self.r#type())
+            .release_id(self.unitnumber());
+        self.set_unitnumber(0);
     }
     /// `Vehicle::GetServiceInterval`.
     #[inline]

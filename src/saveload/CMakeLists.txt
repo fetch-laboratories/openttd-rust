@@ -3,10 +3,8 @@ add_subdirectory(compat)
 add_files(
     afterload.cpp
     company_sl.cpp
-    depot_sl.cpp
     game_sl.cpp
     gamelog_sl.cpp
-    group_sl.cpp
     industry_sl.cpp
     map_sl.cpp
     misc_sl.cpp
@@ -19,7 +17,6 @@ add_files(
     saveload_filter.h
     saveload_internal.h
     settings_sl.cpp
-    signs_sl.cpp
     station_sl.cpp
     subsidy_sl.cpp
     town_sl.cpp

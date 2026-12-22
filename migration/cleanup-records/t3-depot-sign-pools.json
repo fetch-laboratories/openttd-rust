@@ -1,0 +1,47 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_afterload_depot_build_dates": 1,
+      "rust/expanded.rs | openttd_rust_afterload_depot_indices": 1,
+      "rust/expanded.rs | openttd_rust_afterload_depot_names": 1,
+      "rust/expanded.rs | openttd_rust_afterload_sign_owners": 1,
+      "rust/expanded.rs | openttd_rust_depot_delete": 1,
+      "rust/expanded.rs | openttd_rust_depot_new": 1,
+      "rust/expanded.rs | openttd_rust_depot_pool": 1,
+      "rust/expanded.rs | openttd_rust_old_name_assign": 1,
+      "rust/expanded.rs | openttd_rust_sign_delete": 1,
+      "rust/expanded.rs | openttd_rust_sign_new": 1,
+      "rust/expanded.rs | openttd_rust_sign_pool": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "One C++ leaf per pool operation and record member: 23 slots of the depot, sign, rail command, ship, town, orders and company tables, which this change deletes.",
+    "kind": "growth",
+    "reason": "The two pool exports each give C++ a pool's stable owner once, for its read-only view and PoolBase::Clean. The four make and delete exports and the name assignment serve LoadOldDepot, LoadOldSign and FixTTDDepots, which stay C++; the intro game's viewport commands call the sign's delete export alone. The four afterload exports are AfterLoadGame's version 103, 128, 141 and 142 depot and sign statements, called at their original places.",
+    "retirement_condition": "The pool exports retire with the last C++ reader of their records; the make, delete and name exports with the old loader's three procedures and the intro game window; the afterload exports when AfterLoadGame's statement order moves to Rust.",
+    "retiring_owner": "Phase 5 (depot, sign, viewport and intro windows); #669 (AfterLoadGame and the old loader)"
+  },
+  {
+    "added": {
+      "tools/migration/windows-abi/signs_base.inc": 4,
+      "tools/simulation/depot-sign-fixture.hpp": 21,
+      "tools/simulation/signs-console.cpp": 4
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "A WITH_RUST branch at each depot and sign access of six consoles. The consoles drive C++ command facades that a Rust test cannot reach, and only a C++ probe can see the layout MSVC gives TrackedViewportSign.",
+    "kind": "growth",
+    "reason": "The candidate's Depot and Sign are generated structs with no static members, so one header names each pool operation in both roles. The probe checks TrackedViewportSign and Sign, whose offsetof is conditionally supported, under each ABI. Every line the consoles print is unchanged.",
+    "retirement_condition": "The fixture header and the console when the sign and depot command facades retire; the probe when no C++ reads Sign.",
+    "retiring_owner": "#736 (kept for phase 5's command tables); phase 5 (viewport)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | signs_cmd::Services.delete_rename_sign_window": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "delete_sign, which ran the C++ destructor and freed the pool item; this change deletes it with 22 other slots.",
+    "kind": "growth",
+    "reason": "Sign::~Sign calls DeleteRenameSignWindow(index), which finds the rename window by the sign it shows, a member of the C++ SignWindow, and closes it.",
+    "retirement_condition": "When SignWindow is Rust.",
+    "retiring_owner": "Phase 5 (sign GUI)"
+  }
+]

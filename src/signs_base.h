@@ -12,25 +12,18 @@
 
 #include "signs_type.h"
 #include "viewport_type.h"
-#include "core/pool_type.hpp"
 #include "company_type.h"
+#include "rust/owned_bytes.h"
+#include "rust/pool.hpp"
+#include "rust/signs_ffi.h"
+#include "abi-record-signs_base.h"
+/* Sign, a sign on the map, is defined in Rust (signs_base.rs). */
 
-typedef Pool<Sign, SignID, 16> SignPool;
-extern SignPool _sign_pool;
+/** The pool with all signs: Rust's, read in place. */
+inline const RustPoolView<Sign, SignID> _sign_pool{openttd_rust_sign_pool()};
 
-struct Sign : SignPool::PoolItem<&_sign_pool> {
-	std::string name{};
-	TrackedViewportSign sign{};
-	int32_t x = 0;
-	int32_t y = 0;
-	int32_t z = 0;
-	Owner owner = INVALID_OWNER; // placed by this company. Anyone can delete them though. OWNER_NONE for gray signs from old games.
-
-	Sign() {}
-	Sign(Owner owner, int32_t x, int32_t y, int32_t z, std::string_view name) : name(name), x(x), y(y), z(z), owner(owner) {}
-	~Sign();
-
-	void UpdateVirtCoord();
-};
+/* For the old savegame loader and the intro game. */
+inline Sign *NewSign(SignID index) { return openttd_rust_sign_new(index.base()); }
+void DeleteSign(Sign *si);
 
 #endif /* SIGNS_BASE_H */

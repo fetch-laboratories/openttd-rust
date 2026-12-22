@@ -11,39 +11,25 @@
 #define DEPOT_BASE_H
 
 #include "depot_map.h"
-#include "core/pool_type.hpp"
 #include "timer/timer_game_calendar.h"
+#include "rust/depot_ffi.h"
+#include "rust/owned_bytes.h"
+#include "rust/pool.hpp"
+#include "abi-record-depot_base.h"
+/* Depot, a rail, road or ship depot, is defined in Rust (depot_base.rs). */
 
-typedef Pool<Depot, DepotID, 64> DepotPool;
-extern DepotPool _depot_pool;
+/** All our depots tucked away in a pool: Rust's, read in place. */
+inline const RustPoolView<Depot, DepotID> _depot_pool{openttd_rust_depot_pool()};
 
-struct Depot : DepotPool::PoolItem<&_depot_pool> {
-	/* DepotID index member of DepotPool is 2 bytes. */
-	uint16_t town_cn = 0; ///< The N-1th depot for this town (consecutive number)
-	TileIndex xy = INVALID_TILE;
-	Town *town = nullptr;
-	std::string name{};
-	TimerGameCalendar::Date build_date{}; ///< Date of construction
+/**
+ * Get the depot of a depot tile (Depot::GetByTile).
+ * @param tile The tile to fetch the depot for.
+ * @return The depot.
+ */
+inline Depot *GetDepotByTile(TileIndex tile) { return _depot_pool.Get(GetDepotIndex(tile).base()); }
 
-	Depot() {}
-	Depot(TileIndex xy) : xy(xy), build_date(TimerGameCalendar::date) {}
-	~Depot();
-
-	static inline Depot *GetByTile(TileIndex tile)
-	{
-		return Depot::Get(GetDepotIndex(tile));
-	}
-
-	/**
-	 * Is the "type" of depot the same as the given depot,
-	 * i.e. are both a rail, road or ship depots?
-	 * @param d The depot to compare to.
-	 * @return true iff their types are equal.
-	 */
-	inline bool IsOfType(const Depot *d) const
-	{
-		return GetTileType(d->xy) == GetTileType(this->xy);
-	}
-};
+/* For the old savegame loader. */
+inline Depot *NewDepot(DepotID index) { return openttd_rust_depot_new(index.base()); }
+void DeleteDepot(Depot *d);
 
 #endif /* DEPOT_BASE_H */

@@ -5,14 +5,14 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map, object, cargo payment, engine and order conversions of `AfterLoadGame`
+//! The map, object, cargo payment, engine, group and order conversions of `AfterLoadGame`
 //! (`saveload/afterload.cpp`): code updating the map array, the objects, the cargo payments,
-//! the engine pool and the orders of an old savegame after it is loaded.
+//! the engine pool, the groups and the orders of an old savegame after it is loaded.
 //!
 //! `AfterLoadGame` keeps each conversion's savegame version gate and calls one export here
 //! per conversion, in its own order, so the conversions of other records still run between
-//! them. The engine conversions walk the engine pool and the order conversions the order
-//! pools the orders table names; the others follow this contract: each export runs over the
+//! them. The engine conversions walk the engine pool, the group conversions the group and
+//! company pools and the order conversions the order pools the orders table names; the others follow this contract: each export runs over the
 //! loaded map through one `map_func::World`: a load
 //! allocates the map before `AfterLoadGame` and nothing these bodies call allocates it again
 //! or yields the game-state mutex. The only calls out of a map conversion are `Random`,
@@ -34,10 +34,14 @@ use crate::bitmath_func::{
     assign_bit8, clr_bit8, clr_bit16, gb, gb_u8, gb_u16, has_bit, sb_u8, sb_u16, set_bit8,
 };
 use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
+use crate::company::CompanyRef;
 use crate::company_type::{CompanyMask, MAX_COMPANIES, Owner};
+use crate::debug::debug;
+use crate::depot_base::iterate_depots;
 use crate::direction_type::DiagDirection;
 use crate::engine_capabilities::{Services as Capabilities, iterate};
 use crate::engine_type::{EngineFlag, EngineFlags};
+use crate::group::{GroupFlag, GroupFlags, GroupRef};
 use crate::house::{HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::industry_type::IndustryGfx;
 use crate::map_func::{Map, World};
@@ -54,6 +58,7 @@ use crate::saveload::{SaveLoadVersion, version_before};
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::signal_type::{SignalType, SignalVariant};
+use crate::signs_base::iterate_signs;
 use crate::station_map::{GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
 use crate::station_service::{
     loading_vehicles_begin, loading_vehicles_next, loading_vehicles_value,
@@ -1627,6 +1632,55 @@ pub extern "C" fn openttd_rust_afterload_object_types_to_pool(s: &Services) {
     object_types_to_pool(s, &OBJECT_POOL);
 }
 
+/// `SLV_GROUP_REPLACE_WAGON_REMOVAL`: propagate wagon removal flag for compatibility.
+fn group_replace_flags(s: &Services) {
+    /* Temporary bitmask of company wagon removal setting */
+    let mut wagon_removal = CompanyMask::default();
+    for c in crate::company_base::iterate(s, 0).map(CompanyRef) {
+        if c.renew_keep_length() {
+            wagon_removal.set(c.index());
+        }
+    }
+    for g in GroupRef::iterate() {
+        let mut flags = g.flags();
+        if flags.is_any() {
+            /* Convert old replace_protection value to flag. */
+            flags = GroupFlags::from_element(GroupFlag::ReplaceProtection);
+        }
+        if wagon_removal.test(g.owner()) {
+            flags.set(GroupFlag::ReplaceWagonRemoval);
+        }
+        g.set_flags(flags);
+    }
+}
+
+/// [`group_replace_flags`]' export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_group_replace_flags(s: &Services) {
+    group_replace_flags(s);
+}
+
+/// Update free group numbers data for each company, required regardless of savegame version.
+fn group_numbers(s: &Services) {
+    for g in GroupRef::iterate() {
+        let c = CompanyRef::get(s, g.owner());
+        if version_before(SaveLoadVersion::SLV_GROUP_NUMBERS) {
+            /* Use the index as group number when converting old savegames. */
+            g.set_number(c.freegroups().use_id(g.index().base()));
+        } else {
+            c.freegroups().use_id(g.number());
+        }
+    }
+}
+
+/// [`group_numbers`]' export, which tests its version gate itself.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_group_numbers(s: &Services) {
+    group_numbers(s);
+}
+
 /// `SLV_164` from `SLV_32`: we store 4 fences in the field tiles instead of only SE and SW.
 fn field_fences(s: &Services) {
     use crate::clear_map::{ClearGround, is_clear_ground};
@@ -1807,6 +1861,92 @@ fn order_timetabled_flags(s: &Leaves) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_order_timetabled_flags(s: &Leaves) {
     order_timetabled_flags(s);
+}
+
+/// `SLV_103`: signs with invalid owner left from older savegames.
+fn sign_owners(s: &Services) {
+    for si in iterate_signs() {
+        if si.owner() != Owner::OWNER_NONE && !crate::company_base::is_valid_id(s, si.owner()) {
+            si.set_owner(Owner::OWNER_NONE);
+        }
+    }
+}
+
+/// [`sign_owners`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_sign_owners(s: &Services) {
+    sign_owners(s);
+}
+
+/// `SLV_128`: store each depot's index on its tiles, and remove the invalid depots.
+fn depot_indices(orders: &Leaves) {
+    let w = World::new(orders.shared());
+    let m = &w.types;
+    for d in iterate_depots() {
+        let tile = d.xy();
+        /* At some point, invalid depots were saved into the game (possibly those removed in the past?)
+         * Remove them here, so they don't cause issues further down the line */
+        if !w.is_depot_tile(tile) {
+            debug!(
+                sl,
+                0,
+                "Removing invalid depot {} at {}, {}",
+                d.index().base(),
+                w.dimensions.tile_x(tile),
+                w.dimensions.tile_y(tile)
+            );
+            d.delete(orders);
+            continue;
+        }
+        let _ = m.set_m2(tile, d.index().base());
+        if w.is_tile_type(tile, TileType::MP_WATER) {
+            let _ = m.set_m2(w.get_other_ship_depot_tile(tile), d.index().base());
+        }
+    }
+}
+
+/// [`depot_indices`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_depot_indices(orders: &Leaves) {
+    depot_indices(orders);
+}
+
+/// `SLV_141`: properly number/name the depots.
+fn depot_names(s: &Services) {
+    /* We need to properly number/name the depots.
+     * The first step is making sure none of the depots uses the
+     * 'default' names, after that we can assign the names. */
+    for d in iterate_depots() {
+        d.set_town_cn(u16::MAX);
+    }
+
+    let w = World::new(s);
+    for d in iterate_depots() {
+        crate::town::make_default_name(&w, d);
+    }
+}
+
+/// [`depot_names`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_depot_names(s: &Services) {
+    depot_names(s);
+}
+
+/// `SLV_142`: depots get a construction date.
+fn depot_build_dates() {
+    for d in iterate_depots() {
+        d.set_build_date(crate::timer_game_common::calendar_date());
+    }
+}
+
+/// [`depot_build_dates`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_depot_build_dates() {
+    depot_build_dates();
 }
 
 /// `AfterLoadStoryBook`'s `SLV_185` statement: trash all story pages and page elements because
@@ -2240,5 +2380,53 @@ mod tests {
             [STATUE, HQ, HQ + 1, TRANSMITTER, HQ + 64, HQ + 65]
         );
         assert_eq!(pool.num_items(), 0);
+    }
+
+    /// The number of `RemoveOrderFromAllVehicles` walks: none, as a depot on another tile than
+    /// a depot's has nothing to clear.
+    extern "C" fn no_vehicle_walk(_: u32) -> Option<crate::vehicle::VehicleRef> {
+        unreachable!("an invalid depot clears no order")
+    }
+
+    /// `SLV_128`: a depot on a clear tile is removed and the loop goes on to the next; a rail
+    /// depot's tile and both tiles of a ship depot get the depot's index.
+    #[test]
+    fn depot_indices_removes_invalid_depots_and_stores_the_index() {
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let fixture = crate::orders::tests::leaves();
+        let depots = crate::depot_base::fixture::TestDepots::new();
+        let mut map = TestMap::new(2, 2);
+        let tile = TileIndex::from_base;
+        map.set_tile_type(tile(5), TileType::MP_RAILWAY);
+        map.set_m5(tile(5), 0xC0);
+        // `MakeShipDepot` along the X axis: the northern part, then the southern.
+        for (index, part) in [(9, 0), (10, 1)] {
+            map.set_tile_type(tile(index), TileType::MP_WATER);
+            map.set_m5(tile(index), 0x30 | part);
+        }
+        for index in 0..16 {
+            map.set_m2(tile(index), 99);
+        }
+        let airport = crate::newgrf_airport::Services::with_shared(map.shared());
+        let saved = crate::newgrf_airport::exchange(&raw const airport);
+        let orders = crate::depot_base::fixture::orders_over(&map, &fixture, no_vehicle_walk);
+        for (index, xy) in [(3, 2), (4, 5), (6, 9)] {
+            depots.add_at(index, |d| d.xy = tile(xy));
+        }
+
+        super::depot_indices(orders);
+
+        assert!(
+            crate::depot_base::iterate_depots()
+                .map(|d| d.index().base())
+                .eq([4, 6])
+        );
+        map.with_world(|w| {
+            let m2 = |t| crate::map_func::World::word(w.types.m2(tile(t)));
+            assert_eq!([2, 5, 9, 10, 11].map(m2), [99, 4, 6, 6, 99]);
+        });
+        crate::newgrf_airport::exchange(saved);
     }
 }

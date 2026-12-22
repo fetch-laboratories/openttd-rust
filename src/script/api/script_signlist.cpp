@@ -16,7 +16,7 @@
 
 ScriptSignList::ScriptSignList(HSQUIRRELVM vm)
 {
-	ScriptList::FillList<Sign>(vm, this,
+	ScriptList::FillList(vm, this, _sign_pool.Iterate(),
 		[](const Sign *s) { return ScriptSign::IsValidSign(s->index); }
 	);
 }

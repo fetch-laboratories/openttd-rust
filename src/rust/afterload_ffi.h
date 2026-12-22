@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, object, cargo payment, engine and order conversions, which AfterLoadGame calls behind each one's version gate (the order-backup one tests its own). */
+/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, object, cargo payment, engine, group and order conversions, which AfterLoadGame calls behind each one's version gate (the group-number and order-backup ones test their own). */
 #ifndef RUST_AFTERLOAD_FFI_H
 #define RUST_AFTERLOAD_FFI_H
 #include "services_ffi.h"
@@ -18,6 +18,8 @@ void openttd_rust_afterload_engine_company_avail(const OpenTTDEngineCapabilities
 void openttd_rust_afterload_engine_flags(const OpenTTDEngineCapabilitiesServices *);
 void openttd_rust_afterload_engine_intro_dates(const OpenTTDEngineCapabilitiesServices *);
 void openttd_rust_afterload_field_fences(const OpenTTDSharedServices *);
+void openttd_rust_afterload_group_numbers(const OpenTTDSharedServices *);
+void openttd_rust_afterload_group_replace_flags(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_animation_frame(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_construction_bits(const OpenTTDSharedServices *);
 void openttd_rust_afterload_fix_cargo_payments(const OpenTTDSharedServices *);
@@ -27,6 +29,9 @@ void openttd_rust_afterload_hq_bits(const OpenTTDSharedServices *);
 void openttd_rust_afterload_industry_animation_state(const OpenTTDSharedServices *);
 void openttd_rust_afterload_make_cargo_payments(const OpenTTDSharedServices *);
 uint8_t openttd_rust_afterload_make_objects(const OpenTTDSharedServices *);
+void openttd_rust_afterload_depot_build_dates();
+void openttd_rust_afterload_depot_indices(const OpenTTDOrdersLeaves *);
+void openttd_rust_afterload_depot_names(const OpenTTDSharedServices *);
 void openttd_rust_afterload_move_height_level(const OpenTTDSharedServices *);
 void openttd_rust_afterload_non_flooding_water(const OpenTTDSharedServices *);
 void openttd_rust_afterload_object_bits(const OpenTTDSharedServices *);
@@ -41,6 +46,7 @@ const char *openttd_rust_afterload_road_type_bits(const OpenTTDSharedServices *,
 void openttd_rust_afterload_semaphore_bit(const OpenTTDSharedServices *);
 const char *openttd_rust_afterload_set_water_class_depending_on_surroundings(const OpenTTDSharedServices *, uint32_t, bool);
 void openttd_rust_afterload_ship_depot_owner(const OpenTTDSharedServices *);
+void openttd_rust_afterload_sign_owners(const OpenTTDSharedServices *);
 void openttd_rust_afterload_signal_states(const OpenTTDSharedServices *);
 void openttd_rust_afterload_snow_and_tree_bits(const OpenTTDSharedServices *);
 void openttd_rust_afterload_station_type_field_size(const OpenTTDSharedServices *);

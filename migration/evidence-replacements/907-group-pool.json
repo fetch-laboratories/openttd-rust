@@ -1,0 +1,21 @@
+[
+  {
+    "retires": [
+      "source:src/tests/fleet.cpp",
+      "ctest:Fleet - canonical state layouts and independent lifetimes"
+    ],
+    "oracle": "The pinned original's group.h: std::map<EngineID, uint16_t> num_engines, FlatSet<GroupID> children and the member initialisers of Group and GroupStatistics, as the retired case expected them. Its other two cases stay native, unchanged, in company_economy.cpp with the abi-layout-fleet.inc check. No copy of a GroupStatistics is left to observe: each is a value inside its group or company record.",
+    "observations": {
+      "engine counts wrap at uint16_t, an absent engine has none, and children walk once each in ascending order": [
+        "rust:lib:group::tests::engine_counts_and_children_are_ordered_sets"
+      ],
+      "a new group and its statistics have the original's member initialisers": [
+        "rust:lib:group::tests::a_new_group_has_the_member_initialisers"
+      ],
+      "a UTF-8 group name keeps its bytes": [
+        "rust:lib:group::tests::a_new_group_has_the_member_initialisers",
+        "scenario:fleet-reload"
+      ]
+    }
+  }
+]

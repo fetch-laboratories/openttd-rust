@@ -7,7 +7,7 @@
 
 //! The water commands of `water_cmd.cpp`, with the water clear, owner, terraform and
 //! build-above tile procs and `MakeRiverAndModifyDesertZoneAround`. Map writers without a
-//! Rust port, the depot and company pools and every `CommandCost` stay native; nested clear
+//! Rust port, the company pool and every `CommandCost` stay native; nested clear
 //! commands run under `command::with_cost` and may reenter any owner.
 //!
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
@@ -18,6 +18,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
 use crate::company_type::{CompanyID, Owner};
+use crate::depot_base::{DEPOT_POOL, DepotRef};
 use crate::direction_func::{is_valid_axis, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::{LOCK_DEPOT_TILE_FACTOR, Price};
@@ -46,6 +47,7 @@ use crate::table::strings::{
 use crate::tile_map::{get_tropic_zone, tile_height_in};
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tilearea::TileIterator;
+use crate::town::make_default_name;
 use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water::{Flood, RIVER_OFFSET_DESERT_DISTANCE, RestorationServices, WaterServices};
 use crate::water_map::{DepotPart, LockPart, WaterClass, WaterTileType, is_valid_water_class};
@@ -62,7 +64,7 @@ pub struct WaterCommandServices {
     pub make_depot: extern "C" fn(u32, u8, u16, DepotPart, Axis, WaterClass),
     /// `MakeLock(t, o, d, wc_lower, wc_upper, wc_middle)`.
     pub make_lock: extern "C" fn(u32, u8, DiagDirection, WaterClass, WaterClass, WaterClass),
-    /// The rail command table, for the depot pool.
+    /// The rail command table, for the orders table a depot's deletion takes.
     pub rail: *const RailCommandServices,
     /// The restored water classes' map writers.
     pub restoration: RestorationServices,
@@ -360,7 +362,7 @@ impl<'a> Ctx<'a> {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
 
-        if !(self.rail.depot_available)() {
+        if !DEPOT_POOL.can_allocate(1) {
             return cmd_error(cost);
         }
 
@@ -394,7 +396,7 @@ impl<'a> Ctx<'a> {
         }
 
         if flags.test(DoCommandFlag::Execute) {
-            let depot = (self.rail.new_depot)(tile.base());
+            let depot = DepotRef::allocate(self.shared, tile);
             let current_company = self.current_company();
 
             let mut new_water_infra = 2 * LOCK_DEPOT_TILE_FACTOR;
@@ -422,7 +424,7 @@ impl<'a> Ctx<'a> {
             (self.a.make_depot)(
                 tile.base(),
                 current_company.base(),
-                depot.index.base(),
+                depot.index().base(),
                 DepotPart::North,
                 axis,
                 wc1,
@@ -430,7 +432,7 @@ impl<'a> Ctx<'a> {
             (self.a.make_depot)(
                 tile2.base(),
                 current_company.base(),
-                depot.index.base(),
+                depot.index().base(),
                 DepotPart::South,
                 axis,
                 wc2,
@@ -439,7 +441,7 @@ impl<'a> Ctx<'a> {
             self.check_for_docking_tile(tile2);
             self.mark_tile_dirty_by_tile(tile);
             self.mark_tile_dirty_by_tile(tile2);
-            (self.rail.depot_name)(depot.depot);
+            make_default_name(world, depot);
             w::hit(w::WATER_CMD_DEPOT);
         }
     }
@@ -475,7 +477,7 @@ impl<'a> Ctx<'a> {
             let do_clear = flags.test(DoCommandFlag::ForceClearTile);
 
             if flags.test(DoCommandFlag::Execute) {
-                (self.rail.delete_depot)(tile.base());
+                DepotRef::get_by_tile(self.shared, tile).delete(self.rail.orders());
 
                 if let Some(c) = self.company_get_if_valid(world.owner(tile)) {
                     let infrastructure = c.infrastructure();

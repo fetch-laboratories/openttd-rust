@@ -24,10 +24,13 @@
 use crate::bitmath_func::{gb, has_bit, set_bit8, set_bit16};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::cargo_spec_get;
+use crate::company_identity::get_engine_livery;
+use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::direction_func::{change_dir_diff, dir_difference};
 use crate::direction_type::{DirDiff, Direction};
 use crate::engine_type::EngineID;
+use crate::livery::LIT_ALL;
 use crate::map_func::World;
 use crate::math::{clamp_to_i32, clamp_to_u8, clamp_to_u16};
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
@@ -126,9 +129,6 @@ pub struct Services {
         unsafe extern "C" fn(*mut VehicleRecord) -> *const crate::cargo_storage::VehicleCargoList,
     /// The cargo storage table. C++ fills it at first use, as `aircraft`.
     pub(crate) cargo_storage: unsafe extern "C" fn() -> *const crate::cargo_storage::Services,
-    /// `GetEngineLivery(engine_type, company, parent_engine_type, v, LIT_ALL)`.
-    get_engine_livery:
-        unsafe extern "C" fn(u16, u8, u16, *mut VehicleRecord) -> *const crate::livery::Livery,
     /// `Vehicle::index`.
     pub(crate) index: unsafe extern "C" fn(*mut VehicleRecord) -> u32,
     /// The shared table.
@@ -614,55 +614,47 @@ pub(crate) unsafe fn vehicle_get_scope(
 /// `LiveryHelper`: determines the livery of an engine. This always uses dual company colours
 /// independent of GUI settings. So it is desync-safe. `engine` is the engine type and `v` the
 /// vehicle, `None` in purchase list; the livery to use is returned, or null.
-#[expect(unsafe_code, reason = "the livery slot reads the live vehicle's shell")]
+#[expect(unsafe_code, reason = "borrows the process-lifetime identity table")]
 fn livery_helper(
     s: &Services,
     engine: EngineID,
     v: Option<VehicleRef>,
 ) -> *const crate::livery::Livery {
     let shared = s.shared;
+    // SAFETY: `company_identity` returns the process-lifetime company identity table.
+    let identity = || unsafe { &*(shared.company_identity)() };
 
     match v {
         None => {
-            let company = (shared.current_company)();
-            if !crate::company_base::is_valid_id(
-                shared,
-                crate::company_type::CompanyID::from_base(company),
-            ) {
+            let company = CompanyID::from_base((shared.current_company)());
+            if !crate::company_base::is_valid_id(shared, company) {
                 return ptr::null();
             }
-            // SAFETY: The slot reads the engine and company the original passes.
-            unsafe {
-                (s.get_engine_livery)(
-                    engine.base(),
-                    company,
-                    EngineID::Invalid.base(),
-                    ptr::null_mut(),
-                )
-            }
+            get_engine_livery(
+                identity(),
+                engine,
+                company,
+                EngineID::Invalid,
+                None,
+                LIT_ALL,
+            )
         }
-        Some(v) if v.is_ground_vehicle() => {
-            // SAFETY: As above; `v` is a live ground vehicle.
-            unsafe {
-                (s.get_engine_livery)(
-                    v.engine_type().base(),
-                    v.owner().base(),
-                    v.gcache().first_engine().base(),
-                    v.0.as_ptr(),
-                )
-            }
-        }
-        Some(v) => {
-            // SAFETY: As above; `v` is a live vehicle.
-            unsafe {
-                (s.get_engine_livery)(
-                    v.engine_type().base(),
-                    v.owner().base(),
-                    EngineID::Invalid.base(),
-                    v.0.as_ptr(),
-                )
-            }
-        }
+        Some(v) if v.is_ground_vehicle() => get_engine_livery(
+            identity(),
+            v.engine_type(),
+            v.owner(),
+            v.gcache().first_engine(),
+            Some(v),
+            LIT_ALL,
+        ),
+        Some(v) => get_engine_livery(
+            identity(),
+            v.engine_type(),
+            v.owner(),
+            EngineID::Invalid,
+            Some(v),
+            LIT_ALL,
+        ),
     }
 }
 
@@ -2843,7 +2835,6 @@ crate::abi::layouts! {
         capabilities,
         cargo,
         cargo_storage,
-        get_engine_livery,
         index,
         shared,
         vehicle,
@@ -2854,13 +2845,12 @@ crate::abi::layouts! {
 /// Test-only table with every leaf unreachable; its private fields keep it in this module.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = {
-    use crate::test_tables::{unreachable0, unreachable1, unreachable4};
+    use crate::test_tables::{unreachable0, unreachable1};
     Services {
         aircraft: unreachable0,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
         cargo: unreachable1,
         cargo_storage: unreachable0,
-        get_engine_livery: unreachable4,
         index: unreachable1,
         shared: &crate::test_tables::SHARED,
         vehicle: &crate::test_tables::VEHICLE,

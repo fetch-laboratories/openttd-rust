@@ -25,7 +25,6 @@ struct OpenTTDCompanyIdentityServices;
 struct OpenTTDEngineServices;
 struct OpenTTDObjectivesServices;
 struct OpenTTDSettingServices;
-struct OpenTTDSignServices;
 struct OpenTTDStationLifecycleServices;
 struct OpenTTDSubsidyServices;
 struct OpenTTDTileOwnerContext;

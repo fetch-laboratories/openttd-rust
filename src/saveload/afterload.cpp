@@ -11,8 +11,6 @@
 #include "../station_kdtree.h"
 #include "../rust/movement_ffi.h"
 #include "../void_map.h"
-#include "../signs_base.h"
-#include "../depot_base.h"
 #include "../fios.h"
 #include "../gamelog_internal.h"
 #include "../network/network.h"
@@ -205,7 +203,7 @@ static void InitializeWindowsAndCaches()
 
 	RecomputePrices();
 
-	GroupStatistics::UpdateAfterLoad();
+	openttd_rust_fleet_update_afterload(&FleetGroupServices());
 
 	RebuildSubsidisedSourceAndDestinationCache();
 
@@ -1481,7 +1479,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_91)) openttd_rust_afterload_house_animation_frame(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_62)) {
-		GroupStatistics::UpdateAfterLoad(); // Ensure statistics pool is initialised before trying to delete vehicles
+		openttd_rust_fleet_update_afterload(&FleetGroupServices()); // Ensure statistics pool is initialised before trying to delete vehicles
 		/* Remove all trams from savegames without tram support.
 		 * There would be trams without tram track under causing crashes sooner or later. */
 		for (RoadVehicle *v : RoadVehicle::Iterate()) {
@@ -1530,9 +1528,7 @@ bool AfterLoadGame()
 		UpdateNearestTownForRoadTiles(false);
 
 		/* signs with invalid owner left from older savegames */
-		for (Sign *si : Sign::Iterate()) {
-			if (si->owner != OWNER_NONE && !Company::IsValidID(si->owner)) si->owner = OWNER_NONE;
-		}
+		openttd_rust_afterload_sign_owners(&GetRustSharedServices());
 
 		/* Station can get named based on an industry type, but the current ones
 		 * are not, so mark them as if they are not named by an industry. */
@@ -1733,21 +1729,7 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_128)) {
-		for (const Depot *d : Depot::Iterate()) {
-			Tile tile = d->xy;
-			/* At some point, invalid depots were saved into the game (possibly those removed in the past?)
-			 * Remove them here, so they don't cause issues further down the line */
-			if (!IsDepotTile(tile)) {
-				Debug(sl, 0, "Removing invalid depot {} at {}, {}", d->index, TileX(d->xy), TileY(d->xy));
-				delete d;
-				d = nullptr;
-				continue;
-			}
-			tile.m2() = d->index.base();
-			if (IsTileType(tile, MP_WATER)) Tile(GetOtherShipDepotTile(tile)).m2() = d->index.base();
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_128)) openttd_rust_afterload_depot_indices(&GetRustOrdersLeaves());
 
 	/* The behaviour of force_proceed has been changed. Now
 	 * it counts signals instead of some random time out. */
@@ -1801,17 +1783,10 @@ bool AfterLoadGame()
 			if (IsTileType(t, MP_VOID)) SetTropicZone(t, TROPICZONE_NORMAL);
 		}
 
-		/* We need to properly number/name the depots.
-		 * The first step is making sure none of the depots uses the
-		 * 'default' names, after that we can assign the names. */
-		for (Depot *d : Depot::Iterate()) d->town_cn = UINT16_MAX;
-
-		for (Depot *d : Depot::Iterate()) MakeDefaultName(d);
+		openttd_rust_afterload_depot_names(&GetRustSharedServices());
 	}
 
-	if (IsSavegameVersionBefore(SLV_142)) {
-		for (Depot *d : Depot::Iterate()) d->build_date = TimerGameCalendar::date;
-	}
+	if (IsSavegameVersionBefore(SLV_142)) openttd_rust_afterload_depot_build_dates();
 
 	if (IsSavegameVersionBefore(SLV_145)) {
 		for (Station *st : Station::Iterate()) {
@@ -2443,19 +2418,7 @@ bool AfterLoadGame()
 	}
 
 	if (IsSavegameVersionBefore(SLV_GROUP_REPLACE_WAGON_REMOVAL)) {
-		/* Propagate wagon removal flag for compatibility */
-		/* Temporary bitmask of company wagon removal setting */
-		CompanyMask wagon_removal{};
-		for (const Company *c : Company::Iterate()) {
-			if (c->Record().settings.renew_keep_length) wagon_removal.Set(c->index);
-		}
-		for (Group *g : Group::Iterate()) {
-			if (g->flags.Any()) {
-				/* Convert old replace_protection value to flag. */
-				g->flags = GroupFlag::ReplaceProtection;
-			}
-			if (wagon_removal.Test(g->owner)) g->flags.Set(GroupFlag::ReplaceWagonRemoval);
-		}
+		openttd_rust_afterload_group_replace_flags(&GetRustSharedServices());
 	}
 
 	/* Use current order time to approximate last loading time */
@@ -2582,16 +2545,7 @@ bool AfterLoadGame()
 		UpdateCompanyLiveries(c);
 	}
 
-	/* Update free group numbers data for each company, required regardless of savegame version. */
-	for (Group *g : Group::Iterate()) {
-		Company *c = Company::Get(g->owner);
-		if (IsSavegameVersionBefore(SLV_GROUP_NUMBERS)) {
-			/* Use the index as group number when converting old savegames. */
-			g->number = c->freegroups.UseID(g->index.base());
-		} else {
-			c->freegroups.UseID(g->number);
-		}
-	}
+	openttd_rust_afterload_group_numbers(&GetRustSharedServices());
 
 	/* Perform rail type and road type conversion if necessary (AfterLoadLabelMaps). */
 	openttd_rust_after_load_label_maps(&GetRustSharedServices(), Map::Size());
@@ -2648,7 +2602,7 @@ void ReloadNewGRFData()
 	AfterLoadVehiclesPhase1(false);
 	AfterLoadVehiclesPhase2(false);
 	StartupEngines();
-	GroupStatistics::UpdateAfterLoad();
+	openttd_rust_fleet_update_afterload(&FleetGroupServices());
 	/* update station graphics */
 	AfterLoadStations();
 	/* Update company statistics. */

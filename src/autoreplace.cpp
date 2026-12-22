@@ -29,5 +29,5 @@ EngineRenewPool _enginerenew_pool("EngineRenew");
  */
 EngineID EngineReplacement(EngineRenewList erl, EngineID engine, GroupID group, bool *replace_when_old)
 {
-	return EngineID(openttd_rust_fleet_replacement(&FleetGroupServices(), erl, engine.base(), group.base(), replace_when_old));
+	return EngineID(openttd_rust_fleet_replacement(erl, engine.base(), group.base(), replace_when_old));
 }

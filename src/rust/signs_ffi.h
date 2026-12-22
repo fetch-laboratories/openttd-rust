@@ -1,15 +1,17 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file signs_ffi.h Sign command owner boundary; records and names stay in the native pool. */
+/** @file signs_ffi.h Sign command and pool boundary. */
 #ifndef RUST_SIGNS_FFI_H
 #define RUST_SIGNS_FFI_H
 #include "byte_span_ffi.h"
 #include "command_cost_ffi.h"
-#include "abi-record-company.h"
-struct OpenTTDSharedServices;
+struct OpenTTDSignServices;
+struct RustPoolCore;
 struct Sign;
-#include "abi-table-signs.h"
 const OpenTTDSignServices &GetRustSignServices() noexcept;
 extern "C" {
+void openttd_rust_sign_delete(Sign *, const OpenTTDSignServices *);
+Sign *openttd_rust_sign_new(uint16_t);
+RustPoolCore *openttd_rust_sign_pool();
 uint16_t openttd_rust_sign_place(const OpenTTDSignServices *, OpenTTDCommandCost *, uint16_t, uint32_t, OpenTTDByteSpan);
 void openttd_rust_sign_rename(const OpenTTDSignServices *, OpenTTDCommandCost *, uint16_t, uint16_t, OpenTTDByteSpan);
 void openttd_rust_sign_move(const OpenTTDSignServices *, OpenTTDCommandCost *, uint16_t, uint16_t, uint32_t);

@@ -3,13 +3,14 @@
 //! `AddVehicleToGroup` and `SetTrainGroupID`, and `VehicleListIdentifier`'s `To*ID`
 //! accessors. Expectations are `group_cmd.cpp`'s and `vehiclelist.h`'s.
 //!
-//! The fixture is a group pool of the Rust `Group` and `GroupStatistics` owners behind the
-//! group table's pool slots, a recording `CommandCost` and window table, and the company
-//! and command tables the bodies reach through the shared table.
+//! The fixture is the production group pool, company 0's record, a recording `CommandCost` and
+//! window table, and the company and command tables the bodies reach through the shared table.
 
 use super::*;
 use crate::company::FinanceServices;
-use crate::company_type::OpenTTDCompany;
+use crate::company_base::FreeUnitIDGenerator;
+use crate::company_type::Owner;
+use crate::group::fixture::TestGroups;
 use crate::test_tables::{
     COMMANDS, COMPANY, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, ORDERS, SHARED, STATION_COMMANDS,
     VEHICLE,
@@ -18,25 +19,10 @@ use crate::window_func::testing::{Effect, take};
 use std::cell::{Cell, RefCell};
 use std::ptr;
 
-/// One group of the fixture pool: its Rust owner, which also stands for its shell, and its
-/// statistics' owner.
-#[derive(Clone, Copy)]
-struct Slot {
-    group: *mut (),
-    statistics: *mut (),
-}
-
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
-    /// The group pool; `None` for a free slot.
-    static POOL: RefCell<Vec<Option<Slot>>> = const { RefCell::new(Vec::new()) };
-    /// The company's `group_all` and then `group_default` statistics, by vehicle type up to
-    /// `VEH_EFFECT`.
-    static COMPANY_STATS: RefCell<Vec<*mut ()>> = const { RefCell::new(Vec::new()) };
-    /// The pool slot calls, in order.
+    /// The recorded calls, in order.
     static CALLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    /// `Group::CanAllocateItem()`.
-    static CAN_ALLOCATE: Cell<bool> = const { Cell::new(true) };
     /// `_current_company`.
     pub(super) static CURRENT: Cell<u8> = const { Cell::new(0) };
     /// The company pool, which holds company 0 only, and its identity table.
@@ -64,7 +50,7 @@ thread_local! {
             >,
         >,
     > = const { RefCell::new(None) };
-    /// The group the last guard row's `CmdAddVehicleGroup` returned.
+    /// The group the last guard row's `CmdCreateGroup` or `CmdAddVehicleGroup` returned.
     static ADDED: Cell<GroupID> = const { Cell::new(GroupID::Invalid) };
 }
 
@@ -75,77 +61,6 @@ pub(super) fn calls() -> Vec<String> {
     CALLS.with_borrow_mut(std::mem::take)
 }
 
-// The group table's slots.
-fn record(index: u16) -> GroupRecord {
-    let slot = POOL.with_borrow(|p| p.get(usize::from(index)).copied().flatten());
-    slot.map_or(
-        GroupRecord {
-            shell: ptr::null_mut(),
-            group: ptr::null_mut(),
-            statistics: ptr::null_mut(),
-            index: 0,
-        },
-        |s| GroupRecord {
-            shell: s.group.cast(),
-            group: s.group.cast(),
-            statistics: s.statistics.cast(),
-            index,
-        },
-    )
-}
-extern "C" fn group_get(index: GroupID) -> GroupRecord {
-    call(format!("get {}", index.base()));
-    record(index.base())
-}
-extern "C" fn group_get_if_valid(index: GroupID) -> GroupRecord {
-    call(format!("get_if_valid {}", index.base()));
-    record(index.base())
-}
-extern "C" fn next_group(from: u32) -> GroupRecord {
-    let len = POOL.with_borrow(Vec::len);
-    (from as usize..len)
-        .map(|i| record(u16::try_from(i).unwrap()))
-        .find(|r| !r.group.is_null())
-        .unwrap_or_else(|| record(u16::MAX))
-}
-extern "C" fn group_can_allocate() -> bool {
-    call("can_allocate");
-    CAN_ALLOCATE.get()
-}
-extern "C" fn group_new(owner: Owner, vt: VehicleType) -> GroupRecord {
-    call(format!("new {} {}", owner.base(), vt.to_underlying()));
-    let index = add_group(owner, vt, GroupID::Invalid);
-    record(index.base())
-}
-#[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
-extern "C" fn group_delete(shell: *mut OpenTTDGroup) {
-    POOL.with_borrow_mut(|p| {
-        let index = p
-            .iter()
-            .position(|s| s.is_some_and(|s| s.group == shell.cast()))
-            .unwrap();
-        call(format!("delete {index}"));
-        let slot = p[index].take().unwrap();
-        // SAFETY: The fixture's owners, out of the pool.
-        unsafe {
-            openttd_rust_fleet_group_destroy(slot.group);
-            openttd_rust_fleet_stats_destroy(slot.statistics);
-        }
-    });
-}
-extern "C" fn group_statistics_get(
-    _: CompanyID,
-    id_g: GroupID,
-    r#type: VehicleType,
-) -> *mut StatsFields {
-    if let Some(slot) = POOL.with_borrow(|p| p.get(usize::from(id_g.base())).copied().flatten()) {
-        return slot.statistics.cast();
-    }
-    let offset = if id_g == GroupID::ALL_GROUP { 0 } else { 5 };
-    COMPANY_STATS
-        .with_borrow(|s| s[offset + usize::from(r#type.to_underlying())])
-        .cast()
-}
 /// The descriptor slot of an empty renewal pool.
 fn no_renewals() -> *const *const crate::pool::PoolDescriptor {
     crate::test_kit::leak(crate::test_kit::TestPool::<
@@ -183,28 +98,11 @@ pub(super) fn set_renewals(head: EngineRenewList) {
     // SAFETY: Company 0's leaked record.
     unsafe { company().renewal_head().write(head) };
 }
-pub(super) extern "C" fn group_all(_: *mut OpenTTDCompany, r#type: VehicleType) -> *mut () {
-    COMPANY_STATS.with_borrow(|s| s[usize::from(r#type.to_underlying())])
-}
-pub(super) extern "C" fn group_default(_: *mut OpenTTDCompany, r#type: VehicleType) -> *mut () {
-    COMPANY_STATS.with_borrow(|s| s[5 + usize::from(r#type.to_underlying())])
-}
-extern "C" fn use_free_group(_: *mut OpenTTDCompany) -> u16 {
-    call("use free group");
-    7
-}
-extern "C" fn release_free_group(_: *mut OpenTTDCompany, number: u16) {
-    call(format!("release free group {number}"));
-}
 extern "C" fn company_table() -> *const crate::company::Services {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         static TABLE: &'static crate::company::Services = crate::test_kit::leak(crate::company::Services {
             identity: identity(),
-            group_all,
-            group_default,
-            use_free_group,
-            release_free_group,
             ..COMPANY
         });
     }
@@ -230,6 +128,9 @@ pub(super) fn finances() -> &'static FinanceServices {
 }
 extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
     size
+}
+extern "C" fn company_identity() -> *const crate::company_identity::Services {
+    identity()
 }
 extern "C" fn screen_dirty() {
     call("screen");
@@ -258,6 +159,7 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
     TABLE.with(|t| ptr::from_ref(*t))
 }
 pub(super) const SHARED_TABLE: crate::services::Services = crate::services::Services {
+    company_identity,
     current_company,
     utf8_length,
     screen_dirty,
@@ -327,43 +229,34 @@ pub(super) fn table() -> &'static GroupServices {
         selection,
         shared: &SHARED_TABLE,
         vehicles: vehicles(),
-        group_can_allocate,
-        group_delete,
-        group_get,
-        group_get_if_valid,
-        group_new,
-        next_group,
-        group_statistics_get,
         renew_pool: no_renewals(),
         ..FLEET_GROUPS
     }))
 }
 
 /// Add a group of `owner` and `vt` under `parent` to the pool; its index.
-#[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
-fn add_group(owner: Owner, vt: VehicleType, parent: GroupID) -> GroupID {
-    let group = openttd_rust_fleet_group_create();
-    let fields = group.cast::<GroupFields>();
-    // SAFETY: The new owner's scalar prefix.
-    unsafe {
-        (*fields).owner = owner.base();
-        (*fields).vehicle_type = vt.to_underlying();
-        (*fields).parent = parent.base();
-    }
-    let slot = Slot {
-        group,
-        statistics: openttd_rust_fleet_stats_create(),
-    };
-    let index = POOL.with_borrow_mut(|p| {
-        p.push(Some(slot));
-        GroupID::from_base(u16::try_from(p.len() - 1).unwrap())
-    });
+fn add_group(groups: &TestGroups, owner: Owner, vt: VehicleType, parent: GroupID) -> GroupID {
+    let index = groups
+        .add(|g| {
+            g.owner = owner;
+            g.vehicle_type = vt;
+            g.parent = parent;
+        })
+        .index();
     if parent != GroupID::Invalid {
-        let parent = POOL.with_borrow(|p| p[usize::from(parent.base())].unwrap());
-        // SAFETY: The parent's live owner.
-        unsafe { Group::insert_child(parent.group.cast(), index) };
+        GroupRef::get(parent).insert_child(index);
     }
     index
+}
+
+/// Reset company 0's statistics and numbers.
+#[expect(unsafe_code, reason = "the fixture's record, with no other access")]
+fn reset_company() {
+    // SAFETY: Company 0's leaked record, borrowed for the stores only.
+    let c = unsafe { &mut *company().record() };
+    c.group_all = std::array::from_fn(|_| GroupStatistics::default());
+    c.group_default = std::array::from_fn(|_| GroupStatistics::default());
+    c.freegroups = FreeUnitIDGenerator::default();
 }
 
 struct ClearVehiclePool;
@@ -409,12 +302,13 @@ pub(super) struct World {
     _orders_owner: RawBox<crate::orders::Leaves>,
     _scheduler_owner: RawBox<crate::vehicle::scheduler::SchedulerServices>,
     _pool: ClearVehiclePool,
+    /// The production group pool, whose lock the test holds, or whose process it is alone in.
+    groups: TestGroups,
 }
 impl World {
     pub(super) fn new() -> Self {
-        POOL.with_borrow_mut(Vec::clear);
-        COMPANY_STATS.set((0..10).map(|_| openttd_rust_fleet_stats_create()).collect());
-        CAN_ALLOCATE.set(true);
+        let groups = TestGroups::new();
+        reset_company();
         CURRENT.set(0);
         set_renewals(ptr::null_mut());
         let pool = crate::test_kit::TestPool::<
@@ -439,21 +333,25 @@ impl World {
         });
         let orders = crate::test_kit::ScopedTls::set(&ORDERS_TABLE, orders_owner.as_ptr());
         add_group(
+            &groups,
             CompanyID::from_base(0),
             VehicleType::VEH_ROAD,
             GroupID::Invalid,
         );
         add_group(
+            &groups,
             CompanyID::from_base(0),
             VehicleType::VEH_ROAD,
             GroupID::from_base(0),
         );
         add_group(
+            &groups,
             CompanyID::from_base(1),
             VehicleType::VEH_ROAD,
             GroupID::Invalid,
         );
         add_group(
+            &groups,
             CompanyID::from_base(0),
             VehicleType::VEH_TRAIN,
             GroupID::Invalid,
@@ -467,84 +365,45 @@ impl World {
             _orders_owner: orders_owner,
             _scheduler_owner: scheduler_owner,
             _pool: clear_pool,
+            groups,
+        }
+    }
+
+    /// Fill the group pool to its maximum with company 1's groups.
+    fn fill(&self) {
+        while GroupRef::can_allocate_item() {
+            add_group(
+                &self.groups,
+                CompanyID::from_base(1),
+                VehicleType::VEH_ROAD,
+                GroupID::Invalid,
+            );
         }
     }
 }
-#[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
 impl Drop for World {
     fn drop(&mut self) {
-        for slot in POOL.with_borrow_mut(std::mem::take).into_iter().flatten() {
-            // SAFETY: The fixture's owners, out of the pool.
-            unsafe {
-                openttd_rust_fleet_group_destroy(slot.group);
-                openttd_rust_fleet_stats_destroy(slot.statistics);
-            }
-        }
-        for stats in COMPANY_STATS.with_borrow_mut(std::mem::take) {
-            // SAFETY: As above.
-            unsafe { openttd_rust_fleet_stats_destroy(stats) };
-        }
         take();
         calls();
     }
 }
 
-/// A statistics record's members and engine counts.
-fn statistics(s: &Stats) -> String {
-    let f = s.fields;
-    format!(
-        "{} {} {} {} {} {} {:?}",
-        f.profit_last_year,
-        f.profit_last_year_min_age,
-        f.num_vehicle,
-        f.num_vehicle_min_age,
-        f.autoreplace_defined,
-        f.autoreplace_finished,
-        s.num_engines
-    )
-}
-
 /// Every group's members, name, children and statistics, the company's `group_all` and
-/// `group_default` statistics, and its renewal list head.
-#[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
+/// `group_default` statistics, its group numbers and its renewal list head.
+#[expect(unsafe_code, reason = "the fixture's records, read in place")]
 fn snapshot() -> Vec<String> {
-    let mut out = Vec::new();
-    for (i, stats) in COMPANY_STATS
-        .with_borrow(Vec::clone)
-        .into_iter()
-        .enumerate()
-    {
-        // SAFETY: The fixture's live company statistics owners, borrowed for the copy only.
-        let stats = unsafe { &*stats.cast::<Stats>() };
-        out.push(format!("company {i} {}", statistics(stats)));
-    }
-    out.push(format!("renewals {:?}", renewals()));
-    for (i, slot) in POOL.with_borrow(Vec::clone).into_iter().enumerate() {
-        let Some(slot) = slot else {
-            out.push(format!("{i} free"));
-            continue;
-        };
-        // SAFETY: The fixture's live owners, borrowed for the copy only.
-        let (g, s) = unsafe {
-            (
-                &*slot.group.cast::<Group>(),
-                &*slot.statistics.cast::<Stats>(),
-            )
-        };
-        let f = g.fields;
-        out.push(format!(
-            "{i} {} {} {:?} {:?} {} {} {:?} {:?} {}",
-            f.owner,
-            f.vehicle_type,
-            f.flags,
-            f.livery,
-            f.parent,
-            f.number,
-            g.name,
-            g.children,
-            statistics(s)
-        ));
-    }
+    // SAFETY: Company 0's leaked record, borrowed for the copy only.
+    let c = unsafe { &*company().record() };
+    let mut out = vec![
+        format!("all {:?}", c.group_all),
+        format!("default {:?}", c.group_default),
+        format!("numbers {:?}", c.freegroups),
+        format!("renewals {:?}", renewals()),
+    ];
+    out.extend(GroupRef::iterate().map(|g| {
+        // SAFETY: A live group, borrowed for the copy only.
+        format!("{:?}", unsafe { &*g.0 })
+    }));
     out
 }
 
@@ -567,10 +426,13 @@ pub(super) const ROAD_GROUP_LIST: WindowNumber = WindowNumber::from_base((4 << 2
 /// Evidence 1: `CmdCreateGroup`, `CmdAlterGroup` in both modes, `CmdSetGroupFlag` and
 /// `CmdDeleteGroup` with `DoCommandFlag::Execute` make the original's window calls, each with
 /// its class, number and data; without `Execute` each makes none.
-/// Records each window close among the slot calls.
+/// Records whether group 0 is live at each window close.
 fn record_close(effect: &Effect) {
     if let Effect::CloseWindowById(..) = effect {
-        call("close");
+        call(format!(
+            "close {}",
+            GroupRef::is_valid_id(GroupID::from_base(0))
+        ));
     }
 }
 #[test]
@@ -675,23 +537,12 @@ fn group_command_windows() {
         let delete = CmdDeleteGroup {
             group_id: GroupID::from_base(0),
         };
-        // The window closes before the group's deletion, in the order of the slot calls.
+        // The window closes before the group's deletion.
         calls();
         crate::window_func::testing::observe(Some(record_close));
         assert_eq!(run(|cost| cmd_delete_group(w, cost, flags, delete)), None);
         crate::window_func::testing::observe(None);
-        let order: Vec<String> = calls()
-            .into_iter()
-            .filter(|c| c == "close" || c.starts_with("delete "))
-            .collect();
-        assert_eq!(
-            order,
-            if executed {
-                vec!["close", "delete 0"]
-            } else {
-                vec![]
-            }
-        );
+        assert_eq!(calls(), if executed { vec!["close true"] } else { vec![] });
         assert_eq!(
             take(),
             expect(&[
@@ -707,19 +558,12 @@ fn group_command_windows() {
                 ),
             ])
         );
-        assert_eq!(snapshot().iter().any(|l| l == "0 free"), executed);
+        assert_eq!(GroupRef::is_valid_id(GroupID::from_base(0)), !executed);
     }
 }
 
-/// A guard row: its name, its command, whether the pool is full, the result and, where it
-/// shows the guards' order, the slot calls.
-type Row = (
-    &'static str,
-    Command,
-    bool,
-    Option<u32>,
-    Option<&'static [&'static str]>,
-);
+/// A guard row: its name, its command, whether the pool is full and the result.
+type Row = (&'static str, Command, bool, Option<u32>);
 
 /// One guard row's command, run without `DoCommandFlag::Execute`.
 #[derive(Clone, Copy)]
@@ -737,7 +581,12 @@ fn dispatch(w: &GroupServices, cost: Cost<'_>, command: Command) {
     let none = DoCommandFlags::from_base(0);
     match command {
         Command::Create(vt, parent_group) => {
-            cmd_create_group(w, cost, none, CmdCreateGroup { vt, parent_group });
+            ADDED.set(cmd_create_group(
+                w,
+                cost,
+                none,
+                CmdCreateGroup { vt, parent_group },
+            ));
         }
         Command::Delete(group_id) => cmd_delete_group(w, cost, none, CmdDeleteGroup { group_id }),
         Command::Alter(mode, group_id, parent_id, text) => cmd_alter_group(
@@ -795,8 +644,7 @@ fn dispatch(w: &GroupServices, cost: Cost<'_>, command: Command) {
 }
 
 /// Evidence 2: each guard of the eight commands gives its own result, read from the recorded
-/// cost, and changes no group or statistics field; where two guards give the same result,
-/// the slot calls show their order.
+/// cost, and changes no group or statistics field.
 #[test]
 #[allow(clippy::too_many_lines, reason = "one table row for each guard")]
 fn group_command_guards() {
@@ -811,8 +659,6 @@ fn group_command_guards() {
     let (rename, set_parent) = (AlterGroupMode::Rename, AlterGroupMode::SetParent);
     let name31: &'static [u8] = &[b'a'; 31];
     let name32: &'static [u8] = &[b'a'; 32];
-    // Each row: its name, its command, whether the pool is full, the result and, where it
-    // shows the guards' order, the slot calls.
     // `VehicleListIdentifier{}`, the shared orders of the absent vehicle 9 and of vehicle 0,
     // and company 0's ships.
     let no_list = VehicleListIdentifier::default();
@@ -835,57 +681,44 @@ fn group_command_guards() {
         index: 0,
     };
     let rows: &[Row] = &[
-        // `CmdCreateGroup`: an unbuildable type makes no allocation check, and a full pool
-        // no parent lookup.
+        // `CmdCreateGroup`.
         (
             "create unbuildable",
             Command::Create(effect, GroupID::from_base(0)),
             false,
             ERROR,
-            Some(&[]),
         ),
         (
             "create full pool",
             Command::Create(road, GroupID::from_base(0)),
             true,
             ERROR,
-            Some(&["can_allocate"]),
         ),
         (
             "create other company's parent",
             Command::Create(road, GroupID::from_base(2)),
             false,
             ERROR,
-            Some(&["can_allocate", "get_if_valid 2"]),
         ),
         (
             "create other type's parent",
             Command::Create(road, GroupID::from_base(3)),
             false,
             ERROR,
-            None,
         ),
         (
             "create",
             Command::Create(road, GroupID::from_base(0)),
             false,
             None,
-            None,
         ),
         // `CmdDeleteGroup`.
-        (
-            "delete invalid",
-            Command::Delete(invalid),
-            false,
-            ERROR,
-            Some(&["get_if_valid 9"]),
-        ),
+        ("delete invalid", Command::Delete(invalid), false, ERROR),
         (
             "delete other company's",
             Command::Delete(GroupID::from_base(2)),
             false,
             ERROR,
-            None,
         ),
         // `CmdAlterGroup`.
         (
@@ -893,34 +726,29 @@ fn group_command_guards() {
             Command::Alter(rename, invalid, none, b"x"),
             false,
             ERROR,
-            None,
         ),
         (
             "alter other company's",
             Command::Alter(rename, GroupID::from_base(2), none, b"x"),
             false,
             ERROR,
-            None,
         ),
         (
             "rename 32 characters",
             Command::Alter(rename, GroupID::from_base(0), none, name32),
             false,
             ERROR,
-            None,
         ),
         (
             "rename 31 characters",
             Command::Alter(rename, GroupID::from_base(0), none, name31),
             false,
             None,
-            None,
         ),
         (
             "rename empty",
             Command::Alter(rename, GroupID::from_base(0), none, b""),
             false,
-            None,
             None,
         ),
         (
@@ -933,7 +761,6 @@ fn group_command_guards() {
             ),
             false,
             ERROR,
-            None,
         ),
         (
             "parent of other type",
@@ -945,7 +772,6 @@ fn group_command_guards() {
             ),
             false,
             ERROR,
-            None,
         ),
         (
             "parent is the group",
@@ -957,7 +783,6 @@ fn group_command_guards() {
             ),
             false,
             RECURSION,
-            None,
         ),
         (
             "parent is a descendant",
@@ -969,9 +794,7 @@ fn group_command_guards() {
             ),
             false,
             RECURSION,
-            None,
         ),
-        // The unchanged parent returns before the parent is looked up.
         (
             "parent unchanged",
             Command::Alter(
@@ -982,7 +805,6 @@ fn group_command_guards() {
             ),
             false,
             None,
-            Some(&["get_if_valid 1"]),
         ),
         (
             "mode past SetParent",
@@ -994,7 +816,6 @@ fn group_command_guards() {
             ),
             false,
             ERROR,
-            None,
         ),
         // `CmdAddVehicleGroup`.
         (
@@ -1002,7 +823,6 @@ fn group_command_guards() {
             Command::Add(invalid, VehicleID::from_base(0), no_list),
             false,
             ERROR,
-            None,
         ),
         // Vehicle 9 is not in the pool.
         (
@@ -1010,21 +830,18 @@ fn group_command_guards() {
             Command::Add(GroupID::DEFAULT_GROUP, VehicleID::from_base(9), no_list),
             false,
             ERROR,
-            Some(&["get_if_valid 65534"]),
         ),
         (
             "add rejected list",
             Command::Add(GroupID::DEFAULT_GROUP, VehicleID::Invalid, shared_list),
             false,
             ERROR,
-            None,
         ),
         (
             "add empty list",
             Command::Add(GroupID::DEFAULT_GROUP, VehicleID::Invalid, ship_list),
             false,
             ERROR,
-            None,
         ),
         // A command that ignored the list and looked up the invalid vehicle would fail.
         (
@@ -1032,35 +849,30 @@ fn group_command_guards() {
             Command::Add(GroupID::from_base(0), VehicleID::Invalid, own_list),
             false,
             None,
-            None,
         ),
         (
             "add other company's vehicle",
             Command::Add(GroupID::DEFAULT_GROUP, VehicleID::from_base(1), no_list),
             false,
             ERROR,
-            None,
         ),
         (
             "add vehicle not primary",
             Command::Add(GroupID::DEFAULT_GROUP, VehicleID::from_base(2), no_list),
             false,
             ERROR,
-            None,
         ),
         (
             "add to other company's group",
             Command::Add(GroupID::from_base(2), VehicleID::from_base(0), no_list),
             false,
             ERROR,
-            None,
         ),
         (
             "add to other type's group",
             Command::Add(GroupID::from_base(3), VehicleID::from_base(0), no_list),
             false,
             ERROR,
-            None,
         ),
         // `CmdCreateGroup`'s failure is the command's: no allocation check passes.
         (
@@ -1068,13 +880,11 @@ fn group_command_guards() {
             Command::Add(GroupID::NEW_GROUP, VehicleID::from_base(0), no_list),
             true,
             ERROR,
-            Some(&["get_if_valid 65532", "get_if_valid 65532", "can_allocate"]),
         ),
         (
             "add to own group",
             Command::Add(GroupID::from_base(0), VehicleID::from_base(0), no_list),
             false,
-            None,
             None,
         ),
         // `CmdAddSharedVehicleGroup`.
@@ -1083,64 +893,50 @@ fn group_command_guards() {
             Command::Shared(invalid, road),
             false,
             ERROR,
-            None,
         ),
         (
             "shared unbuildable",
             Command::Shared(GroupID::from_base(0), effect),
             false,
             ERROR,
-            None,
         ),
         (
             "shared",
             Command::Shared(GroupID::from_base(0), road),
             false,
             None,
-            None,
         ),
         // `CmdRemoveAllVehiclesGroup`.
-        (
-            "remove invalid",
-            Command::Remove(invalid),
-            false,
-            ERROR,
-            None,
-        ),
+        ("remove invalid", Command::Remove(invalid), false, ERROR),
         (
             "remove other company's",
             Command::Remove(GroupID::from_base(2)),
             false,
             ERROR,
-            None,
         ),
-        // `CmdSetGroupLivery`: the group is tested before the colour.
+        // `CmdSetGroupLivery`.
         (
             "livery invalid",
             Command::Livery(invalid, Colours::COLOUR_END),
             false,
             ERROR,
-            Some(&["get_if_valid 9"]),
         ),
         (
             "livery other company's",
             Command::Livery(GroupID::from_base(2), Colours::from_underlying(0)),
             false,
             ERROR,
-            None,
         ),
         (
             "livery COLOUR_END",
             Command::Livery(GroupID::from_base(0), Colours::COLOUR_END),
             false,
             ERROR,
-            None,
         ),
         (
             "livery INVALID_COLOUR",
             Command::Livery(GroupID::from_base(0), Colours::INVALID_COLOUR),
             false,
-            None,
             None,
         ),
         // `CmdSetGroupFlag`.
@@ -1149,45 +945,43 @@ fn group_command_guards() {
             Command::Flag(invalid, GroupFlag::ReplaceProtection),
             false,
             ERROR,
-            None,
         ),
         (
             "flag other company's",
             Command::Flag(GroupID::from_base(2), GroupFlag::ReplaceProtection),
             false,
             ERROR,
-            None,
         ),
         (
             "flag past ReplaceWagonRemoval",
             Command::Flag(GroupID::from_base(0), GroupFlag::from_underlying(2)),
             false,
             ERROR,
-            None,
         ),
         (
             "flag",
             Command::Flag(GroupID::from_base(0), GroupFlag::ReplaceWagonRemoval),
             false,
             None,
-            None,
         ),
     ];
-    for &(name, command, full, result, order) in rows {
-        let _world = World::new();
+    for &(name, command, full, result) in rows {
+        let world = World::new();
         // Company 0's primary road vehicle 0, company 1's road vehicle 1 and company 0's road
         // vehicle 2, which is not primary.
         add_vehicle(0, road, CompanyID::from_base(0), true);
         add_vehicle(1, road, CompanyID::from_base(1), true);
         add_vehicle(2, road, CompanyID::from_base(0), false);
         ADDED.set(GroupID::from_base(1));
-        CAN_ALLOCATE.set(!full);
+        if full {
+            world.fill();
+        }
         let before = snapshot();
         assert_eq!(run(|cost| dispatch(w, cost, command)), result, "{name}");
         assert_eq!(snapshot(), before, "{name}");
-        let calls = calls();
-        if let Some(order) = order {
-            assert_eq!(calls, order, "{name}");
+        // Without `Execute` no group is made.
+        if let Command::Create(..) = command {
+            assert_eq!(ADDED.get(), GroupID::Invalid, "{name}");
         }
         // The returned group: `GroupID::Invalid` for each error, and the target otherwise.
         if let Command::Add(group_id, ..) = command {
@@ -1212,8 +1006,16 @@ fn group_command_guards() {
         run(|cost| cmd_alter_group(w, cost, execute(), set_root)),
         None
     );
-    assert_eq!(GroupRef::of(record(1)).unwrap().parent(), GroupID::Invalid);
-    assert!(GroupRef::of(record(0)).unwrap().children().next().is_none());
+    assert_eq!(
+        GroupRef::get(GroupID::from_base(1)).parent(),
+        GroupID::Invalid
+    );
+    assert!(
+        GroupRef::get(GroupID::from_base(0))
+            .children()
+            .next()
+            .is_none()
+    );
 }
 
 /// A fixture vehicle record of `kind` with `subtype`, owned by company 0 and in no group.
@@ -1294,7 +1096,7 @@ fn set_train_group_id_of_a_wagon_fails_the_assertion() {
     let w = table();
     let wagon = vehicle(VehicleType::VEH_TRAIN, 0);
     set_train_group_id(w, wagon, GroupID::from_base(9));
-    assert_eq!(calls(), ["get_if_valid 9"]);
+    assert_eq!(wagon.group_id(), GroupID::DEFAULT_GROUP);
     set_train_group_id(w, wagon, GroupID::from_base(3));
     unreachable!("the assertion ends the child");
 }

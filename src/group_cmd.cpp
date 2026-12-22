@@ -16,7 +16,6 @@
 #include "autoreplace_func.h"
 #include "string_func.h"
 #include "company_func.h"
-#include "core/pool_func.hpp"
 #include "order_backup.h"
 #include "group_cmd.h"
 
@@ -26,102 +25,15 @@
 
 #include "safeguards.h"
 
-GroupPool _group_pool("Group");
-INSTANTIATE_POOL_METHODS(Group)
-
-/**
- * Clear all caches.
- */
-void GroupStatistics::Clear()
-{
-	openttd_rust_fleet_stats_clear(this->state.state);
-}
+static RustRecordPoolBase _group_pool_base(PoolType::Normal, openttd_rust_group_pool());
 
 /**
  * Update children list for each group.
  */
 void UpdateGroupChildren()
 {
-	openttd_rust_fleet_update_children(&FleetGroupServices());
+	openttd_rust_fleet_update_children();
 }
-
-/**
- * Get number of vehicles of a specific engine ID.
- * @param engine Engine ID.
- * @returns number of vehicles of this engine ID.
- */
-uint16_t GroupStatistics::GetNumEngines(EngineID engine) const
-{
-	return openttd_rust_fleet_engine_count(this->state.state, engine.base());
-}
-
-/**
- * Returns the GroupStatistics for a specific group.
- * @param company Owner of the group.
- * @param id_g    GroupID of the group.
- * @param type    VehicleType of the vehicles in the group.
- * @return Statistics for the group.
- */
-/* static */ GroupStatistics &GroupStatistics::Get(CompanyID company, GroupID id_g, VehicleType type)
-{
-	if (Group::IsValidID(id_g)) {
-		Group *g = Group::Get(id_g);
-		assert(g->owner == company);
-		assert(g->vehicle_type == type);
-		return g->statistics;
-	}
-
-	if (IsDefaultGroupID(id_g)) return Company::Get(company)->group_default[type];
-	if (IsAllGroupID(id_g)) return Company::Get(company)->group_all[type];
-
-	NOT_REACHED();
-}
-
-/**
- * Update all caches after loading a game, changing NewGRF, etc.
- */
-/* static */ void GroupStatistics::UpdateAfterLoad()
-{
-	openttd_rust_fleet_update_afterload(&FleetGroupServices());
-}
-
-/**
- * Update num_vehicle when adding or removing a vehicle.
- * @param v Vehicle to count.
- * @param delta +1 to add, -1 to remove.
- */
-/* static */ void GroupStatistics::CountVehicle(const Vehicle *v, int delta)
-{
-	openttd_rust_fleet_count_vehicle(&FleetGroupServices(), const_cast<Vehicle *>(v), delta);
-}
-
-/**
- * Update num_engines when adding/removing an engine.
- * @param v Engine to count.
- * @param delta +1 to add, -1 to remove.
- */
-/* static */ void GroupStatistics::CountEngine(const Vehicle *v, int delta)
-{
-	openttd_rust_fleet_count_engine(&FleetGroupServices(), const_cast<Vehicle *>(v), delta);
-}
-
-/**
- * Recompute the profits for all groups.
- */
-/* static */ void GroupStatistics::UpdateProfits()
-{
-	openttd_rust_fleet_update_profits(&FleetGroupServices());
-}
-
-/**
- * Update autoreplace_defined and autoreplace_finished of all statistics of a company.
- * @param company Company to update statistics for.
- */
-/* static */ void GroupStatistics::UpdateAutoreplace(CompanyID company)
-{
-	openttd_rust_fleet_update_autoreplace(&FleetGroupServices(), company.base());
-}
-
 
 /**
  * Create a new vehicle group.
@@ -304,7 +216,7 @@ Money GetGroupProfitLastYearMinAge(CompanyID company, GroupID id_g, VehicleType 
  */
 bool GroupIsInGroup(GroupID search, GroupID group)
 {
-	return openttd_rust_fleet_contains(&FleetGroupServices(), search.base(), group.base());
+	return openttd_rust_fleet_contains(search.base(), group.base());
 }
 
 #include "rust/service_table_check.hpp"

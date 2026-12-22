@@ -1571,9 +1571,9 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 						break;
 					}
 
-					const Depot *d = Depot::Get(args.GetNextParameter<DepotID>());
+					const Depot *d = _depot_pool.Get(args.GetNextParameter<DepotID>().base());
 					if (!d->name.empty()) {
-						auto tmp_params = MakeParameters(d->name);
+						auto tmp_params = MakeParameters(RustBytesView(d->name));
 						GetStringWithArgs(builder, STR_JUST_RAW_STRING, tmp_params);
 					} else {
 						auto tmp_params = MakeParameters(d->town->index, d->town_cn + 1);
@@ -1619,10 +1619,10 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 				}
 
 				case SCC_GROUP_NAME: { // {GROUP}
-					const Group *g = Group::GetIfValid(args.GetNextParameter<GroupID>());
+					const Group *g = _group_pool.GetIfValid(args.GetNextParameter<GroupID>().base());
 					if (g == nullptr) break;
 
-					const std::string name = g->GetName();
+					const std::string_view name = RustBytesView(g->name);
 					if (!name.empty()) {
 						auto tmp_params = MakeParameters(name);
 						GetStringWithArgs(builder, STR_JUST_RAW_STRING, tmp_params);
@@ -1771,11 +1771,11 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 				}
 
 				case SCC_SIGN_NAME: { // {SIGN}
-					const Sign *si = Sign::GetIfValid(args.GetNextParameter<SignID>());
+					const Sign *si = _sign_pool.GetIfValid(args.GetNextParameter<SignID>().base());
 					if (si == nullptr) break;
 
 					if (!si->name.empty()) {
-						auto tmp_params = MakeParameters(si->name);
+						auto tmp_params = MakeParameters(RustBytesView(si->name));
 						GetStringWithArgs(builder, STR_JUST_RAW_STRING, tmp_params);
 					} else {
 						GetStringWithArgs(builder, STR_DEFAULT_SIGN_NAME, {});

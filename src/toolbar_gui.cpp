@@ -769,7 +769,7 @@ static void ToolbarVehicleClick(Window *w, VehicleType veh)
 	CompanyMask dis{};
 
 	for (const Company *c : Company::Iterate()) {
-		if (c->group_all[veh].num_vehicle == 0) dis.Set(c->index);
+		if (c->Record().group_all[veh].num_vehicle == 0) dis.Set(c->index);
 	}
 	PopupMainCompanyToolbMenu(w, WID_TN_VEHICLE_START + veh, dis);
 }
