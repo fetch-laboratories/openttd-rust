@@ -11,6 +11,7 @@
 #include "../group.h"
 #include "../autoreplace_base.h"
 #include "../company_base.h"
+#include "../engine_base.h"
 #include "../command_type.h"
 #include "../company_func.h"
 #include "../core/backup_type.hpp"
@@ -92,4 +93,12 @@ TEST_CASE("Command - opaque stack lifetime and moved encoded errors")
 	native.destroy(a);
 	CHECK(reinterpret_cast<CommandCost *>(b)->GetEncodedMessage() == expected);
 	native.destroy(b);
+}
+
+TEST_CASE("Engine vehicle info - another type's variant throws", "[rust][engine]")
+{
+	REQUIRE(Engine::CanAllocateItem());
+	std::unique_ptr<Engine> e(new Engine(VEH_ROAD, 0));
+	CHECK(&e->VehInfo<RoadVehicleInfo>() == &e->Record().vehicle_info.road);
+	CHECK_THROWS_AS(e->VehInfo<RailVehicleInfo>(), std::bad_variant_access);
 }
