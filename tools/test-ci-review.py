@@ -183,6 +183,30 @@ class FoundByReviewTests(unittest.TestCase):
             ],
         )
 
+    def test_a_cleanup_or_doc_commit_is_not_named(self) -> None:
+        """#1324: seven such commits merged unmarked, and none was a fix."""
+        rows = [
+            row("1" * 40, "Feature: Reviewed"),
+            row("2" * 40, "Cleanup: Drop a record"),
+            row("3" * 40, "Cleanup #1227: Accept a record"),
+            row("4" * 40, "Doc: Correct a count"),
+            row("5" * 40, "Codechange: Unmarked"),
+            row("6" * 40, "Doc: Unread\n\nFound-by: review\n\nProse."),
+            row("7" * 40, "Documented: Not the prefix"),
+        ]
+        reports = [ci.PostedReport("1" * 40, "/root/r", "t", None)]
+        lines = ci.found_by_lines(ci.Comparison(rows, True), reports)
+        self.assertEqual(
+            [line for line in lines if line.startswith("  ")],
+            [
+                f"  {'5' * 10} Codechange: Unmarked",
+                f"  {'7' * 10} Documented: Not the prefix",
+                f"  {'6' * 10} Doc: Unread: Found-by: review",
+            ],
+        )
+        (line,) = ci.found_by_lines(ci.Comparison(rows[:4], True), reports)
+        self.assertIn("no commit after the first review report", line)
+
     def test_an_empty_message_is_listed_not_raised(self) -> None:
         rows = [row("1" * 40, "Feature: Reviewed"), row("2" * 40, "")]
         reports = [ci.PostedReport("1" * 40, "/root/r", "t", None)]

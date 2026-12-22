@@ -459,6 +459,8 @@ class FoundByTests(unittest.TestCase):
             ),
             self.commit(4, "Update: Merge rust-migration into branch", parents=2),
             self.commit(5, "Change: Unmarked\n\nBody."),
+            self.commit(6, "Cleanup #1227: Accept a record"),
+            self.commit(7, "Doc: Correct a count"),
         ]
         report = facts.ci.PostedReport(
             "1" * 40, "/root/r", "2026-12-01T00:00:00Z", None
@@ -482,13 +484,14 @@ class FoundByTests(unittest.TestCase):
         self.assertEqual(
             output.getvalue().splitlines(),
             [
-                "#1204: first report 2026-12-01T00:00:00Z at 1111111111; 3 commits "
-                "after it: 1 with the trailer, 1 outside the block, 1 with none",
+                "#1204: first report 2026-12-01T00:00:00Z at 1111111111; 5 commits "
+                "after it: 1 with the trailer, 1 outside the block, 1 with none, "
+                "2 `Cleanup` or `Doc` with none",
                 f"  outside the block (a fix Git does not read): {'3' * 10} Fix: Unread",
                 f"  no Found-by: {'5' * 10} Change: Unmarked",
             ],
         )
-        (line,) = facts.found_by_rows(1204, [report], commits * 42)
+        (line,) = facts.found_by_rows(1204, [report], commits * 32)
         self.assertIn("not checked: GitHub lists at most 250", line)
         (line,) = facts.found_by_rows(1204, [report], commits[2:])
         self.assertIn("not checked: the reported commit 1111111111", line)
