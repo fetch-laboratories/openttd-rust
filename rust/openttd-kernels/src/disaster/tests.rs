@@ -108,13 +108,10 @@ fn submarine_services() -> &'static Services {
     })
 }
 
-/// A disaster vehicle record with its owner, which the test leaks.
-#[allow(unsafe_code)]
+/// A disaster vehicle record, which the test leaks.
 fn disaster_vehicle() -> DisasterVehicle {
     let record =
         crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_DISASTER);
-    // SAFETY: The fresh record is the test's; nothing else holds it.
-    unsafe { (*record).disaster = super::openttd_rust_disaster_state_create() };
     DisasterVehicle::of(VehicleRef::of(record))
 }
 

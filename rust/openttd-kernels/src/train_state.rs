@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Canonical train-private state, owned by one native shell allocation.
+//! Canonical train-private state, which a train's vehicle record allocates and frees.
 //! Accesses are serialized and field-sized; no borrow crosses a callback.
 #![allow(unsafe_code)]
 
@@ -68,23 +68,5 @@ impl Default for TrainState {
         }
     }
 }
-/// The canonical owner type the train shell holds.
+/// The state a train's record holds.
 pub type State = TrainState;
-
-/// Allocate one zero-created canonical owner for a vehicle shell.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_train_state_new() -> *mut State {
-    Box::into_raw(Box::default())
-}
-
-/// Destroy the shell's canonical owner after its pre-destructor.
-///
-/// # Safety
-/// `state` must be a live allocation from `openttd_rust_train_state_new`, destroyed once.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_state_destroy(state: *mut State) {
-    // SAFETY: The owning shell transfers its allocation exactly once after PreDestructor.
-    unsafe {
-        drop(Box::from_raw(state));
-    }
-}

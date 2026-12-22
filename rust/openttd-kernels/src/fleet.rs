@@ -1053,12 +1053,12 @@ pub(crate) fn cmd_add_vehicle_group(
 
             if add_shared {
                 /* Add vehicles in the shared order list as well. */
-                let mut v2 = crate::orders::first_shared(v, orders);
+                let mut v2 = crate::orders::first_shared(v);
                 while let Some(u) = v2 {
                     if u.group_id() != new_g {
                         add_vehicle_to_group(w, u, new_g);
                     }
-                    v2 = crate::orders::next_shared(u, orders);
+                    v2 = crate::orders::next_shared(u);
                 }
             }
 
@@ -1103,7 +1103,6 @@ pub(crate) fn cmd_add_shared_vehicle_group(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let orders = w.orders();
         let newgrf = w.vehicles.newgrf();
         let shared = w.shared();
         /* Find the first front engine which belong to the group id_g
@@ -1115,7 +1114,7 @@ pub(crate) fn cmd_add_shared_vehicle_group(
                 }
 
                 /* For each shared vehicles add it to the group */
-                let mut v2 = crate::orders::first_shared(v, orders);
+                let mut v2 = crate::orders::first_shared(v);
                 while let Some(u) = v2 {
                     if u.group_id() != id_g {
                         let veh_id = u.index(newgrf);
@@ -1133,7 +1132,7 @@ pub(crate) fn cmd_add_shared_vehicle_group(
                             );
                         });
                     }
-                    v2 = crate::orders::next_shared(u, orders);
+                    v2 = crate::orders::next_shared(u);
                 }
             }
         }

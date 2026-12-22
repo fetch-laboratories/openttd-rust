@@ -8,7 +8,7 @@
 //! `ship_cmd.cpp`: handling of ships, with the `Ship` members of `ship.h` whose state Rust
 //! owns: `state`, `rotation`, the rotation coordinates and the cached `path`.
 //!
-//! Each entry receives a live ship record, whose `ship` link names the ship owner its shell
+//! Each entry receives a live ship record, whose `ship` link names the ship state it
 //! holds. Both stay live and serialized by the game-state mutex for the synchronous call.
 //! Every field is read and written in place at the original's observation point, and no
 //! reference into the record or the owner lives across a service.
@@ -79,38 +79,41 @@ pub extern "C" fn openttd_rust_ship_control_reload_rotation() {
     crate::witness::hit(crate::witness::SHIP_ROTATION_RELOAD);
 }
 
-/// The Rust owner of one ship shell: the `Ship` members Rust reads and writes.
+crate::abi::shared_records! {
+    fn abi_record;
+    /// The scalar members of `Ship`. This is the first member of the stable allocation; the
+    /// path stays Rust-private.
+    "OpenTTDShipState" ["ship_state"] => pub struct ShipFields {
+        /// The "track" the ship is following.
+        pub state: TrackBits,
+        /// Visible direction.
+        pub rotation: Direction,
+        /// NOSAVE: X Position before rotation.
+        pub rotation_x_pos: i16,
+        /// NOSAVE: Y Position before rotation.
+        pub rotation_y_pos: i16,
+    }
+}
+
+/// The members `Ship` adds to `Vehicle`: its scalar members and its cached path.
+#[repr(C)]
 pub struct ShipState {
-    /// The "track" the ship is following.
-    state: TrackBits,
-    /// Visible direction.
-    rotation: Direction,
-    /// NOSAVE: X Position before rotation.
-    rotation_x_pos: i16,
-    /// NOSAVE: Y Position before rotation.
-    rotation_y_pos: i16,
+    fields: ShipFields,
     /// Cached path.
     path: ShipPathCache,
 }
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ship_state_new() -> *mut ShipState {
-    Box::into_raw(Box::new(ShipState {
-        state: TrackBits::TRACK_BIT_NONE,
-        rotation: Direction::INVALID_DIR,
-        rotation_x_pos: 0,
-        rotation_y_pos: 0,
-        path: ShipPathCache::default(),
-    }))
-}
-/// # Safety
-/// One shell transfers its live owner exactly once, after `PreDestructor`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_state_destroy(state: *mut ShipState) {
-    // SAFETY: As this function's contract.
-    unsafe {
-        drop(Box::from_raw(state));
+impl ShipState {
+    /// `Ship()`: the members' defaults.
+    pub(crate) fn new() -> Self {
+        Self {
+            fields: ShipFields {
+                state: TrackBits::TRACK_BIT_NONE,
+                rotation: Direction::INVALID_DIR,
+                rotation_x_pos: 0,
+                rotation_y_pos: 0,
+            },
+            path: ShipPathCache::default(),
+        }
     }
 }
 /// The owner's cached path, which the C++ `ShipPathCache` view reaches for save/load.
@@ -123,49 +126,6 @@ pub unsafe extern "C" fn openttd_rust_ship_state_path(state: *mut ShipState) -> 
     // SAFETY: As this function's contract; no reference is formed.
     unsafe { std::ptr::addr_of_mut!((*state).path) }
 }
-// The scalar accessors of the shell and save/load. SAFETY for each: a live owner, accessed
-// on the game thread with no Rust reference into it.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_get_state(state: *const ShipState) -> u8 {
-    read_field!(state, state).to_underlying()
-}
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_set_state(state: *mut ShipState, value: u8) {
-    write_field!(state, state, TrackBits::from_underlying(value));
-}
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_get_rotation(state: *const ShipState) -> u8 {
-    read_field!(state, rotation).to_underlying()
-}
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_set_rotation(state: *mut ShipState, value: u8) {
-    write_field!(state, rotation, Direction::from_underlying(value));
-}
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_get_rotation_x(state: *const ShipState) -> i16 {
-    read_field!(state, rotation_x_pos)
-}
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_set_rotation_x(state: *mut ShipState, value: i16) {
-    write_field!(state, rotation_x_pos, value);
-}
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_get_rotation_y(state: *const ShipState) -> i16 {
-    read_field!(state, rotation_y_pos)
-}
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_set_rotation_y(state: *mut ShipState, value: i16) {
-    write_field!(state, rotation_y_pos, value);
-}
-
 /// A ship: its live record and the live ship owner its record names.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Ship {
@@ -176,7 +136,7 @@ impl Ship {
     /// The ship whose record is `v`, a live ship's, as a `Ship` member's `this` is.
     #[allow(unsafe_code)]
     pub(crate) fn of(v: VehicleRef) -> Self {
-        // SAFETY: Every ship shell's constructor links its non-null owner.
+        // SAFETY: Every ship's record holds its ship state.
         Self {
             v,
             s: unsafe { NonNull::new_unchecked(v.ship()) },
@@ -190,29 +150,29 @@ impl Ship {
     /// `Ship::state`.
     #[allow(unsafe_code)]
     pub(crate) fn state(self) -> TrackBits {
-        read_field!(self.s.as_ptr(), state)
+        read_field!(self.s.as_ptr(), fields.state)
     }
     /// Store `Ship::state`.
     #[allow(unsafe_code)]
     pub(crate) fn set_state(self, state: TrackBits) {
-        write_field!(self.s.as_ptr(), state, state);
+        write_field!(self.s.as_ptr(), fields.state, state);
     }
     /// `Ship::rotation`.
     #[allow(unsafe_code)]
-    fn rotation(self) -> Direction {
-        read_field!(self.s.as_ptr(), rotation)
+    pub(crate) fn rotation(self) -> Direction {
+        read_field!(self.s.as_ptr(), fields.rotation)
     }
     #[allow(unsafe_code)]
     fn set_rotation(self, rotation: Direction) {
-        write_field!(self.s.as_ptr(), rotation, rotation);
+        write_field!(self.s.as_ptr(), fields.rotation, rotation);
     }
     #[allow(unsafe_code)]
     fn set_rotation_x_pos(self, rotation_x_pos: i16) {
-        write_field!(self.s.as_ptr(), rotation_x_pos, rotation_x_pos);
+        write_field!(self.s.as_ptr(), fields.rotation_x_pos, rotation_x_pos);
     }
     #[allow(unsafe_code)]
     fn set_rotation_y_pos(self, rotation_y_pos: i16) {
-        write_field!(self.s.as_ptr(), rotation_y_pos, rotation_y_pos);
+        write_field!(self.s.as_ptr(), fields.rotation_y_pos, rotation_y_pos);
     }
     /// `f` over `Ship::path`, which `f` holds the only reference to for its call: it calls
     /// no service that reaches the controller or a ship's owner.
@@ -1361,7 +1321,6 @@ pub(crate) unsafe fn cmd_build_ship(
     cmd: CmdBuildShip,
 ) -> *mut () {
     let CmdBuildShip { tile, e } = cmd;
-    let construct = s.construct;
     let refit = s.refit;
     let base = refit.common.base;
     let mut shell = std::ptr::null_mut();
@@ -1430,13 +1389,13 @@ pub(crate) unsafe fn cmd_build_ship(
         v.v.set_acceleration(svi.acceleration());
         update_cache(&tables, v);
 
-        (construct.service_flags)(
-            shell,
-            engine
-                .flags()
-                .test(crate::engine_type::EngineFlag::ExclusivePreview),
-            base.interval_is_percent(company),
-        );
+        if engine
+            .flags()
+            .test(crate::engine_type::EngineFlag::ExclusivePreview)
+        {
+            v.v.set_vehicle_flag(crate::base_consist::VehicleFlag::BuiltAsPrototype, true);
+        }
+        v.v.set_service_interval_is_percent(base.interval_is_percent(company));
 
         crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v.v);
 

@@ -1022,18 +1022,10 @@ fn group_command_guards() {
 #[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
 pub(super) fn vehicle(kind: VehicleType, subtype: u8) -> VehicleRef {
     let record = crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), kind);
-    // Its orders part, alone in its shared order chain.
-    let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
-        current_order: std::mem::MaybeUninit::new(crate::orders::Order::default()),
-        orders: ptr::null_mut(),
-        next_shared: ptr::null_mut(),
-        previous_shared: ptr::null_mut(),
-    }));
     // SAFETY: The fresh record.
     unsafe {
         (*record).owner = CompanyID::from_base(0);
         (*record).subtype = subtype;
-        (*record).orders = orders;
     }
     VehicleRef::of(record)
 }

@@ -30,8 +30,6 @@ pub struct Services {
     pub station: extern "C" fn(u32) -> *const Station,
     pub new_aircraft: extern "C" fn() -> *mut (),
     pub aircraft_place: extern "C" fn(*mut (), *mut (), u32),
-    pub aircraft_properties: extern "C" fn(*mut (), *mut (), u8, u16, u8),
-    pub service_flags: extern "C" fn(*mut (), bool, bool),
 }
 /// Arguments of `CmdBuildRoadVehicle`.
 #[derive(Clone, Copy)]
@@ -112,13 +110,13 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     }
     v.gcache()
         .set_cached_veh_length(crate::vehicle_type::VEHICLE_LENGTH as u8);
-    (k.service_flags)(
-        shell,
-        engine
-            .flags()
-            .test(crate::engine_type::EngineFlag::ExclusivePreview),
-        b.interval_is_percent(company),
-    );
+    if engine
+        .flags()
+        .test(crate::engine_type::EngineFlag::ExclusivePreview)
+    {
+        v.set_vehicle_flag(crate::base_consist::VehicleFlag::BuiltAsPrototype, true);
+    }
+    v.set_service_interval_is_percent(b.interval_is_percent(company));
     unsafe { articulated::add_articulated_parts(a, v) };
     crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     /* Call various callbacks after the whole consist has been constructed */
@@ -226,13 +224,11 @@ pub(crate) unsafe fn cmd_build_aircraft(
     } else {
         AircraftSubType::AIR_HELICOPTER.to_underlying()
     };
-    (k.aircraft_properties)(
-        v_shell,
-        u_shell,
-        avi.acceleration(),
-        engine.index().base(),
-        subtype,
-    );
+    v.set_acceleration(avi.acceleration());
+    u.set_engine_type(engine.index());
+    v.set_subtype(subtype);
+    u.set_subtype(AircraftSubType::AIR_SHADOW.to_underlying());
+    crate::orders::consist(v).set_vehicle_flags(crate::base_consist::VehicleFlags::from_base(0));
     (c.vehicles.update_delta)(v);
     (c.vehicles.update_delta)(u);
     v.set_reliability(engine.reliability());
@@ -259,13 +255,13 @@ pub(crate) unsafe fn cmd_build_aircraft(
     (c.vehicles.write_sprite_seq)(u, crate::sprites::SPR_IMG_QUERY);
     v.set_random_bits(b.shared.random() as u16);
     u.set_random_bits(b.shared.random() as u16);
-    (k.service_flags)(
-        v_shell,
-        engine
-            .flags()
-            .test(crate::engine_type::EngineFlag::ExclusivePreview),
-        b.interval_is_percent(company),
-    );
+    if engine
+        .flags()
+        .test(crate::engine_type::EngineFlag::ExclusivePreview)
+    {
+        v.set_vehicle_flag(crate::base_consist::VehicleFlag::BuiltAsPrototype, true);
+    }
+    v.set_service_interval_is_percent(b.interval_is_percent(company));
     crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     // Source passes the live mail shell field, so callbacks see each optional write immediately.
     let mail_capacity = std::ptr::NonNull::new(u.cargo_cap_address());
@@ -314,7 +310,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleConstructServices" ["probe"] => Services {
         articulated, new_road, station,
-        new_aircraft, aircraft_place, aircraft_properties,
-        service_flags,
+        new_aircraft, aircraft_place,
     };
 }

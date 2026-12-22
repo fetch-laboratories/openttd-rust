@@ -874,7 +874,7 @@ mod tests {
     use crate::engine::Lifecycle;
     use crate::group_type::GroupID;
     use crate::news_func::testing::{Effect as News, Param, encoded};
-    use crate::orders::{Consist, Order};
+    use crate::orders::Order;
     use crate::test_tables::{
         CLOCK, COMMANDS, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, FLEET_TRANSACTIONS, SHARED,
         VEHICLE,
@@ -1314,19 +1314,6 @@ mod tests {
             unsafe {
                 (*record).engine_type = OLD;
                 (*record).owner = CompanyID::from_base(0);
-                (*record).consist = Box::into_raw(Box::new(Consist {
-                    current_order_time: 0,
-                    lateness_counter: 0,
-                    timetable_start: 0,
-                    depot_unbunching_last_departure: 0,
-                    depot_unbunching_next_departure: 0,
-                    round_trip_time: 0,
-                    cur_real_order_index: 0,
-                    cur_implicit_order_index: 0,
-                    vehicle_flags: 0,
-                    service_interval: 0,
-                }));
-                (*record).orders = crate::orders::openttd_rust_vehicle_orders_new();
             }
             RECORD.set(record);
             Self {
@@ -1347,7 +1334,7 @@ mod tests {
         fn order(&self, kind: OrderType) {
             // SAFETY: The fixture's order state.
             unsafe {
-                (*(*self.record).orders).current_order.write(Order {
+                (*(*self.record).orders).current_order = Order {
                     r#type: kind.to_underlying(),
                     flags: 0,
                     dest: 0,
@@ -1355,7 +1342,7 @@ mod tests {
                     wait_time: 0,
                     travel_time: 0,
                     max_speed: 0,
-                });
+                };
             }
         }
         /// Set the type, counter and tick of the record and the native delay, then break down.
@@ -1376,7 +1363,6 @@ mod tests {
             RECORD.set(ptr::null_mut());
             // SAFETY: Allocated by `new`; nothing refers to them any more.
             unsafe {
-                drop(Box::from_raw((*self.record).consist));
                 crate::vehicle_base::VehicleRecord::delete(self.record);
                 drop(Box::from_raw(self.engine));
             }

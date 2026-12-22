@@ -949,7 +949,7 @@ fn initialize_patch_flags(s: &Services) {
             | (1 << 0x08)                                             // mammothtrains
             | (1 << 0x09)                                             // trainrefit
             | (0 << 0x0B)                                             // subsidiaries
-            | (u32::from(settings.gradual_loading.read()) << 0x0C)    // gradualloading
+            | (u32::from(settings.gradual_loading()) << 0x0C)    // gradualloading
             | (1 << 0x12)                                             // unifiedmaglevmode - set bit 0 mode. Not relevant to OTTD
             | (1 << 0x13)                                             // unifiedmaglevmode - set bit 1 mode
             | (1 << 0x14)                                             // bridgespeedlimits
@@ -996,7 +996,7 @@ fn initialize_patch_flags(s: &Services) {
             | (1 << 0x05)                                             // resolutionwidth
             | (1 << 0x06)                                             // resolutionheight
             | (1 << 0x07)                                             // newindustries
-            | (u32::from(settings.improved_load.read()) << 0x08)      // fifoloading
+            | (u32::from(settings.improved_load()) << 0x08)      // fifoloading
             | (0 << 0x09)                                             // townroadbranchprob
             | (0 << 0x0A)                                             // tempsnowline
             | (1 << 0x0B)                                             // newcargo

@@ -11,7 +11,10 @@
 //! values it shares: the `GroundVehicleSubtypeFlags` bits in `services.cpp`, the `VehStates`
 //! masks in `vehicle_services.cpp` and the two movement distances in `rail_cmd.cpp`.
 //!
-//! A record lives from its shell's construction until after the base destructor.
+//! A record lives from its shell's construction until after the base destructor, and so do the
+//! states it points at: the consist, the order members and the members of its own type, which
+//! [`VehicleRecord::new`] allocates and [`VehicleRecord::delete`] frees. Nothing replaces those
+//! pointers in between.
 //! Both languages access its fields in place under the game-state mutex. Every
 //! record pointer and `VehicleRef` used here is live and serialized for its
 //! access, and Rust holds no reference to a record across a callback.
@@ -419,6 +422,24 @@ pub extern "C" fn openttd_rust_vehicle_reset_colour_map(
 
 crate::abi::shared_records! {
     fn abi_record;
+    /// Cached often queried (`NewGRF`) values.
+    #[derive(Default)]
+    "NewGRFCache" ["vehicle"] => pub struct NewGRFCache {
+        /* Values calculated when they are requested for the first time after invalidating the NewGRF cache. */
+        /// Cache for `NewGRF` var 40.
+        pub position_consist_length: u32,
+        /// Cache for `NewGRF` var 41.
+        pub position_same_id_length: u32,
+        /// Cache for `NewGRF` var 42. (Note: The cargotype is untranslated in the cache because the
+        /// accessing GRF is yet unknown.)
+        pub consist_cargo_information: u32,
+        /// Cache for `NewGRF` var 43.
+        pub company_information: u32,
+        /// Cache for `NewGRF` var 4D.
+        pub position_in_vehicle: u32,
+        /// Bitset that indicates which cache values are valid.
+        pub cache_valid: u8,
+    }
     /// Common movement and consist fields of one native shell, read and written
     /// in place by both languages. Widths and defaults are the original members'.
     "OpenTTDVehicle" ["vehicle"] => pub struct VehicleRecord {
@@ -426,20 +447,18 @@ crate::abi::shared_records! {
         pub shell: *mut OpenTTDVehicleShell,
         /// `Vehicle::next`: pointer to the next vehicle in the chain.
         pub next: *mut VehicleRecord,
-        /// Stable owner links, initialized by the corresponding native constructors.
+        /// The members of the vehicle's own type, allocated with the record: `ground` for a
+        /// train or road vehicle, the others for their type; null for every other type.
         pub ground: *mut crate::ground_vehicle::GroundState,
         pub train: *mut crate::train_state::TrainState,
         pub road: *mut crate::road::OpenTTDRoadState,
         pub aircraft: *mut crate::aircraft::AircraftState,
         pub ship: *mut crate::ship_control::ShipState => "struct OpenTTDShipState *",
-        pub disaster: *mut crate::disaster::State => "struct OpenTTDDisasterState *",
-        pub effect: *mut crate::effect::State => "struct OpenTTDEffectState *",
+        pub disaster: *mut crate::disaster::DisasterState,
+        pub effect: *mut crate::effect::EffectState,
+        /// `BaseConsist`'s members and the vehicle's order members, allocated with the record.
         pub consist: *mut crate::orders::Consist,
         pub orders: *mut crate::orders::VehicleOrders,
-        pub visual: *mut u8,
-        /// `Vehicle::grf_cache`: the shell's `NewGRFCache`, which the shell stores where it
-        /// allocates the cache.
-        pub grf_cache: *mut crate::newgrf_vehicle::NewGRFCache => "struct NewGRFCache *",
         /// NOSAVE `Vehicle::previous`: pointer to the previous vehicle in the chain.
         pub previous: *mut VehicleRecord,
         /// NOSAVE `Vehicle::first`: pointer to the first vehicle in the chain.
@@ -490,6 +509,8 @@ crate::abi::shared_records! {
         pub date_of_last_service_newgrf: CalendarDate => "int32_t",
         /// NOSAVE `Vehicle::colourmap`: cached colour mapping.
         pub colourmap: crate::gfx_type::PaletteID,
+        /// NOSAVE `Vehicle::grf_cache`: cache of often used calculated `NewGRF` values.
+        pub grf_cache: NewGRFCache,
         /// The type of engine used for this vehicle.
         pub engine_type: EngineID,
         /// Current speed.
@@ -569,27 +590,54 @@ crate::abi::shared_records! {
         /// NOSAVE `Vehicle::trip_occupancy`: occupancy of vehicle of the current trip (updated
         /// after leaving a station).
         pub trip_occupancy: i8,
+        /// `VehicleCache::cached_vis_effect`: visual effect to show (see `VisualEffect`).
+        pub cached_vis_effect: u8,
     }
 }
 
 impl VehicleRecord {
-    /// Allocate `shell`'s record with the original member and constructor defaults;
-    /// `first` points to the record itself.
+    /// Allocate `shell`'s record with the original member and constructor defaults, with its
+    /// consist, its order members and the state of the type `kind`; `first` points to the
+    /// record itself. The record owns each state it points at until [`Self::delete`].
     pub(crate) fn new(shell: *mut OpenTTDVehicleShell, kind: VehicleType) -> *mut Self {
+        fn state<T>(present: bool, new: impl FnOnce() -> T) -> *mut T {
+            if present {
+                Box::into_raw(Box::new(new()))
+            } else {
+                std::ptr::null_mut()
+            }
+        }
         let record = Box::into_raw(Box::new(Self {
             shell,
             next: std::ptr::null_mut(),
-            ground: std::ptr::null_mut(),
-            train: std::ptr::null_mut(),
-            road: std::ptr::null_mut(),
-            aircraft: std::ptr::null_mut(),
-            ship: std::ptr::null_mut(),
-            disaster: std::ptr::null_mut(),
-            effect: std::ptr::null_mut(),
-            consist: std::ptr::null_mut(),
-            orders: std::ptr::null_mut(),
-            visual: std::ptr::null_mut(),
-            grf_cache: std::ptr::null_mut(),
+            ground: state(
+                is_ground_vehicle(kind),
+                crate::ground_vehicle::GroundState::new,
+            ),
+            train: state(
+                kind == VehicleType::VEH_TRAIN,
+                crate::train_state::TrainState::default,
+            ),
+            // `OpenTTDRoadState` is the first field of the `#[repr(C)]` road state.
+            road: state(kind == VehicleType::VEH_ROAD, crate::road::State::default).cast(),
+            aircraft: state(
+                kind == VehicleType::VEH_AIRCRAFT,
+                crate::aircraft::AircraftState::new,
+            ),
+            ship: state(
+                kind == VehicleType::VEH_SHIP,
+                crate::ship_control::ShipState::new,
+            ),
+            disaster: state(
+                kind == VehicleType::VEH_DISASTER,
+                crate::disaster::State::new,
+            ),
+            effect: state(
+                kind == VehicleType::VEH_EFFECT,
+                crate::effect::State::default,
+            ),
+            consist: state(true, crate::orders::Consist::new),
+            orders: state(true, crate::orders::VehicleOrders::new),
             previous: std::ptr::null_mut(),
             first: std::ptr::null_mut(),
             hash_tile_next: std::ptr::null_mut(),
@@ -612,6 +660,7 @@ impl VehicleRecord {
             date_of_last_service: EconomyDate::from_base(0),
             date_of_last_service_newgrf: CalendarDate::from_base(0),
             colourmap: crate::sprites::PAL_NONE,
+            grf_cache: NewGRFCache::default(),
             engine_type: EngineID::Invalid,
             cur_speed: 0,
             cargo_cap: 0,
@@ -648,18 +697,40 @@ impl VehicleRecord {
             cargo_type: CargoType::from_base(0),
             cargo_subtype: 0,
             trip_occupancy: 0,
+            cached_vis_effect: 0,
         }));
         write_field!(record, first, record);
         record
     }
 
-    /// Release a record after its shell's base destructor.
+    /// Release a record and each state it holds, after its shell's base destructor.
     ///
     /// # Safety
-    /// `record` comes from `VehicleRecord::new` and is released once.
+    /// `record` comes from `VehicleRecord::new`, holds the states made with it and is released
+    /// once.
     pub(crate) unsafe fn delete(record: *mut Self) {
-        // SAFETY: The owning shell transfers the allocation exactly once.
-        unsafe { drop(Box::from_raw(record)) }
+        /// # Safety
+        /// `state` is null or the live box [`VehicleRecord::new`] made, which nothing uses again.
+        unsafe fn free<T>(state: *mut T) {
+            if !state.is_null() {
+                // SAFETY: As this function's contract.
+                drop(unsafe { Box::from_raw(state) });
+            }
+        }
+        // SAFETY: The owning shell transfers the allocation, and with it each state, exactly
+        // once.
+        unsafe {
+            let record = Box::from_raw(record);
+            free(record.ground);
+            free(record.train);
+            free(record.road.cast::<crate::road::State>());
+            free(record.aircraft);
+            free(record.ship);
+            free(record.disaster);
+            free(record.effect);
+            free(record.consist);
+            free(record.orders);
+        }
     }
 }
 
@@ -1105,14 +1176,14 @@ impl crate::vehicle::VehicleRef {
     /// `Vehicle::current_order`: the current order (+ status, like: loading),
     /// read in place.
     pub(crate) fn current_order(self) -> crate::orders::OrderView<'static> {
-        // SAFETY: Vehicle construction starts the order's lifetime before publication.
+        // SAFETY: The record's current order, initialised with the record.
         unsafe { crate::orders::OrderView::of(self.current_order_pointer()) }
     }
     /// `&Vehicle::current_order`, for its writers.
     pub(crate) fn current_order_pointer(self) -> *mut crate::orders::Order {
         let orders = read_field!(self.0.as_ptr(), orders);
-        // SAFETY: The native Order lifetime begins during Vehicle construction.
-        unsafe { std::ptr::addr_of_mut!((*orders).current_order).cast() }
+        // SAFETY: The record's live order members; the address forms no reference.
+        unsafe { std::ptr::addr_of_mut!((*orders).current_order) }
     }
     /// `Vehicle::cur_real_order_index`: the index of the current real order
     /// (non-implicit, non-implicit-only).
@@ -1168,24 +1239,6 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn set_current_order_time(self, value: i32) {
         crate::orders::consist(self).set_current_order_time(value);
     }
-    /// `Vehicle::vcache.cached_vis_effect`: the visual effect to show.
-    pub(crate) fn cached_vis_effect(self) -> u8 {
-        let visual = read_field!(self.0.as_ptr(), visual);
-        // SAFETY: The bound visual owner lives throughout the source access interval.
-        unsafe { visual.read() }
-    }
-    /// Store `Vehicle::vcache.cached_vis_effect`.
-    pub(crate) fn set_cached_vis_effect(self, value: u8) {
-        let visual = read_field!(self.0.as_ptr(), visual);
-        // SAFETY: As `cached_vis_effect`.
-        unsafe { visual.write(value) }
-    }
-    /// Point the record's `visual` link at `cache`, a test's `vcache.cached_vis_effect`.
-    #[cfg(test)]
-    pub(crate) fn set_visual(self, cache: *mut u8) {
-        write_field!(self.0.as_ptr(), visual, cache);
-    }
-
     /// `Vehicle::ShiftDates`: shift all dates by given interval. This is useful if the date
     /// has been modified with the cheat menu. `interval` is the number of days to be added or
     /// subtracted.
@@ -1246,6 +1299,16 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn vehicle_flags(self) -> VehicleFlags {
         crate::orders::consist(self).vehicle_flags()
     }
+    /// `Vehicle::vehicle_flags.Set(flag, on)`: set the flag when on, reset it otherwise.
+    pub(crate) fn set_vehicle_flag(self, flag: VehicleFlag, on: bool) {
+        let consist = crate::orders::consist(self);
+        let flags = consist.vehicle_flags();
+        consist.set_vehicle_flags(if on {
+            flags.set(flag)
+        } else {
+            flags.reset(flag)
+        });
+    }
     /// `Vehicle::ServiceIntervalIsCustom`.
     #[inline]
     pub(crate) fn service_interval_is_custom(self) -> bool {
@@ -1261,26 +1324,12 @@ impl crate::vehicle::VehicleRef {
     /// `Vehicle::SetServiceIntervalIsCustom`: set or clear the custom flag in place.
     #[inline]
     pub(crate) fn set_service_interval_is_custom(self, on: bool) {
-        let consist = crate::orders::consist(self);
-        let flags = consist.vehicle_flags();
-        // `EnumBitSet::Set(value, on)`: set the flag when on, reset it otherwise.
-        consist.set_vehicle_flags(if on {
-            flags.set(VehicleFlag::ServiceIntervalIsCustom)
-        } else {
-            flags.reset(VehicleFlag::ServiceIntervalIsCustom)
-        });
+        self.set_vehicle_flag(VehicleFlag::ServiceIntervalIsCustom, on);
     }
     /// `Vehicle::SetServiceIntervalIsPercent`: set or clear the percent flag in place.
     #[inline]
     pub(crate) fn set_service_interval_is_percent(self, on: bool) {
-        let consist = crate::orders::consist(self);
-        let flags = consist.vehicle_flags();
-        // `EnumBitSet::Set(value, on)`: set the flag when on, reset it otherwise.
-        consist.set_vehicle_flags(if on {
-            flags.set(VehicleFlag::ServiceIntervalIsPercent)
-        } else {
-            flags.reset(VehicleFlag::ServiceIntervalIsPercent)
-        });
+        self.set_vehicle_flag(VehicleFlag::ServiceIntervalIsPercent, on);
     }
 
     #[inline]
@@ -1600,6 +1649,8 @@ impl crate::vehicle::VehicleRef {
         /// `Vehicle::trip_occupancy`: occupancy of vehicle of the current trip (updated after
         /// leaving a station).
         set trip_occupancy, set_trip_occupancy: i8;
+        /// `Vehicle::vcache.cached_vis_effect`: the visual effect to show.
+        both cached_vis_effect, set_cached_vis_effect: u8;
     }
 }
 
@@ -1759,12 +1810,122 @@ mod record_tests {
         // SAFETY: The test's own record.
         let trip_occupancy = unsafe { (*record).trip_occupancy };
         assert_eq!(trip_occupancy, 0);
-        let consist = crate::orders::openttd_rust_consist_new();
-        // SAFETY: The fresh consist owner, released below.
+        assert_eq!(v.cached_vis_effect(), 0);
+        // SAFETY: The record's fresh states, released with it below.
         unsafe {
-            assert_eq!((*consist).service_interval, 0);
-            crate::orders::openttd_rust_consist_delete(consist);
+            let cache = &(*record).grf_cache;
+            assert_eq!(cache.cache_valid, 0);
+            assert_eq!((*(*record).consist).service_interval, 0);
+            let orders = &*(*record).orders;
+            assert!(orders.orders.is_null());
+            assert!(orders.next_shared.is_null() && orders.previous_shared.is_null());
+            let order = &orders.current_order;
+            assert_eq!((order.r#type, order.flags, order.dest), (0, 0, 0));
+            assert_eq!(order.refit_cargo, CargoType::CARGO_NO_REFIT.base());
+            assert_eq!((order.wait_time, order.travel_time), (0, 0));
+            assert_eq!(order.max_speed, u16::MAX);
             VehicleRecord::delete(record);
+        }
+    }
+
+    /// The vehicle types, `VEH_INVALID` included.
+    const KINDS: [VehicleType; 7] = [
+        VehicleType::VEH_TRAIN,
+        VehicleType::VEH_ROAD,
+        VehicleType::VEH_SHIP,
+        VehicleType::VEH_AIRCRAFT,
+        VehicleType::VEH_EFFECT,
+        VehicleType::VEH_DISASTER,
+        VehicleType::VEH_INVALID,
+    ];
+    /// The states a record points at, by member name.
+    fn states(record: *const VehicleRecord) -> [(&'static str, *const u8); 9] {
+        // SAFETY: The test's live record.
+        let r = unsafe { &*record };
+        [
+            ("ground", r.ground.cast_const().cast()),
+            ("train", r.train.cast_const().cast()),
+            ("road", r.road.cast_const().cast()),
+            ("aircraft", r.aircraft.cast_const().cast()),
+            ("ship", r.ship.cast_const().cast()),
+            ("disaster", r.disaster.cast_const().cast()),
+            ("effect", r.effect.cast_const().cast()),
+            ("consist", r.consist.cast_const().cast()),
+            ("orders", r.orders.cast_const().cast()),
+        ]
+    }
+
+    /// A new record holds the state its type's shell class declared and no other, each with
+    /// that class's member initialisers (`ground_vehicle.hpp`, `train.h`, `roadveh.h`,
+    /// `aircraft.h`, `ship.h`, `disaster_vehicle.h`): those that are not zero are
+    /// checked here, where no building or loading has overwritten them.
+    #[test]
+    fn a_new_record_holds_the_states_of_its_type_with_their_original_defaults() {
+        for kind in KINDS {
+            let record = VehicleRecord::new(std::ptr::null_mut(), kind);
+            let held: Vec<_> = states(record)
+                .into_iter()
+                .filter_map(|(name, state)| (!state.is_null()).then_some(name))
+                .collect();
+            // SAFETY: The test's live record; each state belongs to the type matched.
+            unsafe {
+                match kind {
+                    VehicleType::VEH_TRAIN => {
+                        assert_eq!(held, ["ground", "train", "consist", "orders"]);
+                        let ground = &*(*record).ground;
+                        assert_eq!(ground.cache.first_engine, EngineID::Invalid.base());
+                    }
+                    VehicleType::VEH_ROAD => {
+                        assert_eq!(held, ["ground", "road", "consist", "orders"]);
+                        let ground = &*(*record).ground;
+                        assert_eq!(ground.cache.first_engine, EngineID::Invalid.base());
+                        let road = &*(*record).road;
+                        assert_eq!(road.roadtype, crate::road_type::RoadType::INVALID_ROADTYPE);
+                        assert_eq!(road.disaster_vehicle, VehicleID::Invalid);
+                    }
+                    VehicleType::VEH_SHIP => {
+                        assert_eq!(held, ["ship", "consist", "orders"]);
+                        let ship = crate::ship_control::Ship::of(VehicleRef::of(record));
+                        assert_eq!(ship.rotation(), Direction::INVALID_DIR);
+                    }
+                    VehicleType::VEH_AIRCRAFT => {
+                        assert_eq!(held, ["aircraft", "consist", "orders"]);
+                        let aircraft = &*(*record).aircraft;
+                        assert_eq!(aircraft.targetairport, StationID::Invalid);
+                        assert_eq!(aircraft.last_direction, Direction::INVALID_DIR);
+                    }
+                    VehicleType::VEH_EFFECT => {
+                        assert_eq!(held, ["effect", "consist", "orders"]);
+                    }
+                    VehicleType::VEH_DISASTER => {
+                        assert_eq!(held, ["disaster", "consist", "orders"]);
+                        let disaster = &*(*record).disaster;
+                        assert_eq!(disaster.big_ufo_destroyer_target, VehicleID::Invalid.base());
+                    }
+                    _ => assert_eq!(held, ["consist", "orders"]),
+                }
+                VehicleRecord::delete(record);
+            }
+        }
+    }
+
+    /// Deleting a record frees each state it holds once: a forgotten one would only leak, which
+    /// no scenario or sanitizer run reports.
+    #[test]
+    fn a_deleted_record_frees_each_of_its_states_once() {
+        for kind in KINDS {
+            for watched in 0..9 {
+                let record = VehicleRecord::new(std::ptr::null_mut(), kind);
+                let (name, state) = states(record)[watched];
+                // SAFETY: The test's own record, deleted once.
+                let delete = || unsafe { VehicleRecord::delete(record) };
+                if state.is_null() {
+                    delete();
+                } else {
+                    let frees = crate::test_alloc::frees_during(state, delete);
+                    assert_eq!(frees, 1, "{kind:?} {name}");
+                }
+            }
         }
     }
 

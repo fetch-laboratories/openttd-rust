@@ -6,11 +6,11 @@
  */
 
 //! `effectvehicle.cpp`: the effect vehicles' init and tick procedures, their creation, and
-//! the Rust owner of the two members `EffectVehicle` adds to `Vehicle`.
+//! the two members `EffectVehicle` adds to `Vehicle`.
 //!
-//! Each native `EffectVehicle` shell owns one [`State`], allocated with the shell and freed
-//! by its destructor. An [`EffectVehicle`] handle names the shell's shared record and that
-//! owner. Every access to the owner is one field load or store, and no reference to it
+//! Each effect vehicle's record owns one [`State`] through its `effect` link, allocated and
+//! freed with the record. An [`EffectVehicle`] handle names the record and that state. Every
+//! access to the state is one field load or store, and no reference to it
 //! lives across a service call. A tick procedure that ends its effect returns false where
 //! the original has `delete v; return false;`, and [`tick`], the scheduler's entry, deletes
 //! the shell after the procedure returns, with nothing run in between.
@@ -40,16 +40,21 @@ use crate::sprites::{
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::vehicle::{VehicleRef, VehicleServices};
 
-/// The members `EffectVehicle` adds to `Vehicle` (`effectvehicle_base.h`).
-#[derive(Default)]
-pub struct State {
-    /// State primarily used to change the graphics/behaviour.
-    animation_state: u16,
-    /// Sub state to time the change of the graphics/behaviour.
-    animation_substate: u8,
+crate::abi::shared_records! {
+    fn abi_record;
+    /// The members `EffectVehicle` adds to `Vehicle` (`effectvehicle_base.h`).
+    #[derive(Default)]
+    "OpenTTDEffectState" ["effect_state"] => pub struct EffectState {
+        /// State primarily used to change the graphics/behaviour.
+        pub animation_state: u16,
+        /// Sub state to time the change of the graphics/behaviour.
+        pub animation_substate: u8,
+    }
 }
+/// The state an effect vehicle's record holds.
+pub type State = EffectState;
 
-/// The live [`State`] one shell holds (module contract).
+/// The live [`State`] one record holds (module contract).
 #[derive(Clone, Copy)]
 struct StateRef(*mut State);
 
@@ -57,30 +62,30 @@ impl StateRef {
     /// `animation_state`.
     #[allow(unsafe_code)]
     fn animation_state(self) -> u16 {
-        // SAFETY: The shell's live owner (module contract).
+        // SAFETY: The record's live state (module contract).
         unsafe { (*self.0).animation_state }
     }
     /// `animation_state = state`.
     #[allow(unsafe_code)]
     fn set_animation_state(self, state: u16) {
-        // SAFETY: The shell's live owner (module contract).
+        // SAFETY: The record's live state (module contract).
         unsafe { (*self.0).animation_state = state };
     }
     /// `animation_substate`.
     #[allow(unsafe_code)]
     fn animation_substate(self) -> u8 {
-        // SAFETY: The shell's live owner (module contract).
+        // SAFETY: The record's live state (module contract).
         unsafe { (*self.0).animation_substate }
     }
     /// `animation_substate = state`.
     #[allow(unsafe_code)]
     fn set_animation_substate(self, state: u8) {
-        // SAFETY: The shell's live owner (module contract).
+        // SAFETY: The record's live state (module contract).
         unsafe { (*self.0).animation_substate = state };
     }
 }
 
-/// `EffectVehicle *`: the shared record of one effect vehicle and the owner its shell holds.
+/// `EffectVehicle *`: the shared record of one effect vehicle and the state it holds.
 #[derive(Clone, Copy)]
 pub(crate) struct EffectVehicle {
     record: VehicleRef,
@@ -777,7 +782,7 @@ pub struct CreationServices {
     shared: &'static Services,
     vehicles: &'static VehicleServices,
 }
-/// `new EffectVehicle()`: the new shell's record and the owner it holds.
+/// `new EffectVehicle()`: the new shell's record and the state it holds.
 #[repr(C)]
 struct Allocation {
     record: VehicleRef,
@@ -959,12 +964,12 @@ pub(crate) fn tick(v: VehicleRef, vehicles: &VehicleServices, shared: &Services)
     false
 }
 
-/// `EffectVehicle::Tick` for the shell that holds `owner`, over the given tables, for the
+/// `EffectVehicle::Tick` for the vehicle whose record holds `owner`, over the given tables, for the
 /// kept native fixture `src/tests/effect_protocol.hpp`, whose record is not in the pool.
 /// Returns 0 where the original deletes the effect, which the caller then does.
 ///
 /// # Safety
-/// `owner` is the live owner `record`'s shell holds, and both tables are live.
+/// `owner` is the live state `record` holds, and both tables are live.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_effect_run(
@@ -987,58 +992,6 @@ pub unsafe extern "C" fn openttd_rust_effect_run(
         }
         .tick(&t),
     )
-}
-
-/// A new shell's zeroed owner.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_effect_new() -> *mut State {
-    Box::into_raw(Box::default())
-}
-/// # Safety
-/// `owner` came from `openttd_rust_effect_new` and is destroyed once, after the shell's last
-/// use of it.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_effect_destroy(owner: *mut State) {
-    // SAFETY: The caller's owner, destroyed once.
-    drop(unsafe { Box::from_raw(owner) });
-}
-/// `animation_state = value`, for the shell and its save/load.
-///
-/// # Safety
-/// `owner` is live.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_effect_set_animation(owner: *mut State, value: u16) {
-    StateRef(owner).set_animation_state(value);
-}
-/// `animation_state`, for the shell and its save/load.
-///
-/// # Safety
-/// `owner` is live.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_effect_get_animation(owner: *const State) -> u16 {
-    StateRef(owner.cast_mut()).animation_state()
-}
-/// `animation_substate = value`, for the shell and its save/load.
-///
-/// # Safety
-/// `owner` is live.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_effect_set_substate(owner: *mut State, value: u8) {
-    StateRef(owner).set_animation_substate(value);
-}
-/// `animation_substate`, for the shell and its save/load.
-///
-/// # Safety
-/// `owner` is live.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_effect_get_substate(owner: *const State) -> u8 {
-    StateRef(owner.cast_mut()).animation_substate()
 }
 
 crate::abi::layouts! {
@@ -1184,7 +1137,7 @@ mod tests {
         observe(|o| *o = Observed::default());
         let v = EffectVehicle {
             record,
-            owner: StateRef(openttd_rust_effect_new()),
+            owner: StateRef(record.effect()),
         };
         v.set_animation_state(animation_state);
         v
@@ -1288,25 +1241,23 @@ mod tests {
         assert!(create_effect_vehicle(1, 2, 3, EffectVehicleType::EV_ELECTRIC_SPARK).is_none());
     }
 
-    /// `SetAnimationState` and `SetAnimationSubstate` on a created effect write the owner
-    /// the allocation returned for its shell, as the shell's save/load readers read it. Binds the process-wide creation
-    /// table, so it runs in a child process.
+    /// `SetAnimationState` and `SetAnimationSubstate` on a created effect write the state
+    /// the allocation returned, which C++ reads in place. Binds the process-wide creation table,
+    /// so it runs in a child process.
     #[test]
     #[allow(unsafe_code)]
-    fn created_effect_animation_setters_write_the_shell_owner() {
+    fn created_effect_animation_setters_write_the_record_state() {
         if crate::services_assert::isolate_test_check(
-            "effect::tests::created_effect_animation_setters_write_the_shell_owner",
+            "effect::tests::created_effect_animation_setters_write_the_record_state",
             unused_check,
         ) {
             return;
         }
         let t = tables(None);
         let shell = std::ptr::dangling_mut::<crate::vehicle_base::OpenTTDVehicleShell>();
-        ALLOCATED.store(
-            VehicleRecord::new(shell, VehicleType::VEH_EFFECT),
-            std::sync::atomic::Ordering::Relaxed,
-        );
-        let owner = openttd_rust_effect_new();
+        let record = VehicleRecord::new(shell, VehicleType::VEH_EFFECT);
+        ALLOCATED.store(record, std::sync::atomic::Ordering::Relaxed);
+        let owner = VehicleRef::of(record).effect();
         OWNER.store(owner, std::sync::atomic::Ordering::Relaxed);
         let creation: &'static CreationServices = Box::leak(Box::new(CreationServices {
             allocate,
@@ -1322,12 +1273,8 @@ mod tests {
         v.set_animation_state(0xBEEF);
         v.set_animation_substate(0xA5);
         // SAFETY: The owner the allocation returned, live for the rest of the test.
-        let (animation_state, animation_substate) = unsafe {
-            (
-                openttd_rust_effect_get_animation(owner),
-                openttd_rust_effect_get_substate(owner),
-            )
-        };
+        let (animation_state, animation_substate) =
+            unsafe { ((*owner).animation_state, (*owner).animation_substate) };
         assert_eq!((animation_state, animation_substate), (0xBEEF, 0xA5));
     }
 }

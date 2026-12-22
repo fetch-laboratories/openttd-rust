@@ -1123,7 +1123,6 @@ struct Part {
     id: u8,
     list: *mut CargoList,
     record: *mut crate::vehicle_base::VehicleRecord,
-    train: *mut crate::train_state::TrainState,
 }
 /// The part whose record is `v`, borrowed only for the caller's synchronous scope.
 ///
@@ -1168,7 +1167,7 @@ fn capacity_services(s: &Services) -> crate::newgrf_vehicle::Services {
     crate::newgrf_vehicle::test_table_with_members(crate::test_tables::unreachable1, capacity_owner)
         .with_cargo_storage(capacity_storage)
 }
-/// Owns a heap-allocated [`Part`] and its linked `CargoList`, `VehicleRecord`, and `TrainState`
+/// Owns a heap-allocated [`Part`] and its linked `CargoList` and `VehicleRecord`
 /// via raw pointers so moving the wrapper does not alias the shell pointer published in the record.
 struct OwnedPart(*mut Part);
 
@@ -1220,16 +1219,13 @@ impl Drop for OwnedPart {
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
     fn drop(&mut self) {
-        // SAFETY: `self.0` owns live `Part`, `CargoList`, `VehicleRecord`, and `TrainState`
-        // allocations. Reclaim `train` and `self.0` only after `VehicleRecord::delete` destroys
-        // the record referencing them.
+        // SAFETY: `self.0` owns live `Part`, `CargoList` and `VehicleRecord` allocations.
+        // Reclaim `self.0` only after `VehicleRecord::delete` destroys the record referencing it.
         unsafe {
             let list = (*self.0).list;
             let record = (*self.0).record;
-            let train = (*self.0).train;
             clean(list);
             crate::vehicle_base::VehicleRecord::delete(record);
-            drop(Box::from_raw(train));
             drop(Box::from_raw(self.0));
         }
     }
@@ -1239,24 +1235,19 @@ impl Drop for OwnedPart {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn part(cap: u16) -> OwnedPart {
-    let train = Box::into_raw(Box::default());
     let ptr = Box::into_raw(Box::new(Part {
         id: 0,
         list: list(true),
         record: std::ptr::null_mut(),
-        train,
     }));
     let record = crate::vehicle_base::VehicleRecord::new(
         ptr.cast(),
         crate::vehicle_type::VehicleType::VEH_TRAIN,
     );
     VehicleRef::of(record).set_cargo_cap(cap);
-    // SAFETY: `ptr`, `record`, and `train` were just allocated and remain exclusively owned by
-    // the returned `OwnedPart`.
-    unsafe {
-        (*ptr).record = record;
-        (*record).train = train;
-    }
+    // SAFETY: `ptr` and `record` were just allocated and remain exclusively owned by the
+    // returned `OwnedPart`.
+    unsafe { (*ptr).record = record };
     OwnedPart(ptr)
 }
 #[expect(
@@ -1325,7 +1316,7 @@ fn capacity_autoreplace_single_engine_skips_foreign_parts_in_order() {
         link(parts);
         let (front, rear) = (parts[0].record(), parts[4].record());
         // SAFETY: `front` and `rear` are live records in `parts`, and `(*front).train` points to
-        // its raw-owned `TrainState`.
+        // its live `TrainState`.
         unsafe { (*(*front).train).other_multiheaded_part = rear };
         articulate(&parts[1]);
         articulate(&parts[3]);

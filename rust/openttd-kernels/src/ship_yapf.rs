@@ -1647,10 +1647,6 @@ mod tests {
         /// The cases' search over a ship at `tile` facing `direction` on the
         /// one track `state` as `trackdir`, bound for `dest_tile`, at speed 100
         /// with the cases' curve penalties. The ship has no order (`OT_NOTHING`).
-        #[expect(
-            unsafe_code,
-            reason = "attaches the leaked order state to the fresh record"
-        )]
         fn vehicle(
             &self,
             tile: u32,
@@ -1662,14 +1658,6 @@ mod tests {
                 ptr::null_mut(),
                 crate::vehicle_type::VehicleType::VEH_SHIP,
             );
-            let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
-                current_order: std::mem::MaybeUninit::new(crate::orders::Order::default()),
-                orders: ptr::null_mut(),
-                next_shared: ptr::null_mut(),
-                previous_shared: ptr::null_mut(),
-            }));
-            // SAFETY: The fresh record is exclusive to the test, which leaks it.
-            unsafe { (*record).orders = orders };
             Vehicle::new(
                 self.s,
                 VehicleRef(NonNull::new(record).unwrap()),
@@ -1740,11 +1728,14 @@ mod tests {
             openttd_rust_ship_path_get, openttd_rust_ship_path_push, openttd_rust_ship_path_set,
             openttd_rust_ship_path_size,
         };
-        let state = crate::ship_control::openttd_rust_ship_state_new();
-        // SAFETY: The owner is live until it is destroyed below, and the path is
+        let record = crate::vehicle_base::VehicleRecord::new(
+            ptr::null_mut(),
+            crate::vehicle_type::VehicleType::VEH_SHIP,
+        );
+        // SAFETY: The record is live until it is deleted below, and the path is
         // its own, which no other reference reaches.
         unsafe {
-            let path = crate::ship_control::openttd_rust_ship_state_path(state);
+            let path = crate::ship_control::openttd_rust_ship_state_path((*record).ship);
             openttd_rust_ship_path_push(path, 255);
             openttd_rust_ship_path_push(path, 13);
             assert_eq!(openttd_rust_ship_path_size(path), 2);
@@ -1764,7 +1755,7 @@ mod tests {
                 ),
                 (2, 13)
             );
-            crate::ship_control::openttd_rust_ship_state_destroy(state);
+            crate::vehicle_base::VehicleRecord::delete(record);
         }
     }
 

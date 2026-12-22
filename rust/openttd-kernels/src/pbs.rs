@@ -1006,10 +1006,6 @@ mod tests {
             depot_bits: no_depot_bits,
             ..crate::test_tables::PBS
         };
-        let mut state = crate::train_state::State {
-            track: TrackBits::TRACK_BIT_X,
-            ..Default::default()
-        };
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_TRAIN,
@@ -1018,17 +1014,14 @@ mod tests {
         unsafe {
             (*record).tile = depot;
             (*record).direction = crate::direction_type::Direction::DIR_NE;
-            (*record).train = &raw mut state;
+            (*(*record).train).track = TrackBits::TRACK_BIT_X;
         }
         let mut other: *mut c_void = ptr::null_mut();
         // SAFETY: The tables, the record and the slot outlive the call.
         let result = unsafe {
             openttd_rust_pbs_follow_train(
                 &raw const pbs,
-                Handle {
-                    record,
-                    owner: &raw mut state,
-                },
+                Handle::from_record(record),
                 (&raw mut other).cast::<TrainOutput>(),
             )
         };

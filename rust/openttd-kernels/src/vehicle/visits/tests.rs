@@ -228,11 +228,9 @@ fn visits(
 /// A front vehicle of `kind`, owned by `owner`, at `current`, with no orders list.
 fn vehicle(kind: VehicleType, owner: crate::company_type::CompanyID, current: Order) -> VehicleRef {
     let record = crate::vehicle_base::VehicleRecord::new(std::ptr::null_mut(), kind);
-    // SAFETY: The fresh record and owners; the test owns them.
+    // SAFETY: The fresh record, which the test owns.
     unsafe {
         (*record).shell = record.cast();
-        (*record).orders = crate::orders::openttd_rust_vehicle_orders_new();
-        (*record).consist = crate::orders::openttd_rust_consist_new();
         (*record).owner = owner;
         (*record).tile = crate::tile_type::TileIndex::from_base(0x0123);
         (*record).x_pos = 21;
@@ -240,7 +238,7 @@ fn vehicle(kind: VehicleType, owner: crate::company_type::CompanyID, current: Or
         (*record).z_pos = 23;
     }
     let v = VehicleRef::of(record);
-    // SAFETY: The fresh owner's current order starts here.
+    // SAFETY: The fresh record's current order.
     unsafe { v.current_order_pointer().write(current) };
     VEHICLE.set(record);
     v

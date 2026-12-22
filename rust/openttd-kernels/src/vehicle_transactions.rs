@@ -458,7 +458,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
             let mut v = Some(v);
             while let Some(u) = v {
                 emit(u);
-                v = crate::orders::next_shared(u, orders);
+                v = crate::orders::next_shared(u);
             }
         }
 

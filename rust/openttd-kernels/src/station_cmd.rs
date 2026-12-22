@@ -303,7 +303,6 @@ pub struct CommandServicesTable {
     pub remove_stop_tile_data: extern "C" fn(*mut BaseStation, u32),
     pub close_stop_inspect: extern "C" fn(u32),
     pub set_road_waypoint_area: extern "C" fn(*mut BaseStation, TileArea),
-    pub road_vehicle_owner: extern "C" fn(crate::vehicle::VehicleRef) -> *mut crate::road::State,
     pub order_station_location: extern "C" fn(crate::vehicle::VehicleRef, u16) -> u32,
     pub aircraft: *const crate::aircraft::Leaves,
     pub airport_runtime: *const crate::newgrf_airport::Services,
@@ -323,7 +322,6 @@ pub struct CommandServicesTable {
 
     pub station_view_invalidate: extern "C" fn(*mut BaseStation, i32),
     pub town_view_dirty: extern "C" fn(*const crate::town_type::TownHandle),
-    pub aircraft_vehicle: extern "C" fn(crate::vehicle::VehicleRef) -> crate::aircraft::Vehicle,
     pub delete_airport_storage: extern "C" fn(*mut BaseStation),
     pub clear_airport: extern "C" fn(*mut BaseStation),
     pub clear: *const crate::ground::ClearServices,
@@ -3706,7 +3704,9 @@ impl Ctx<'_> {
                      * turn on road stop tiles, so only clear the 'road stop' state
                      * bits and only when the state was 'in road stop', otherwise
                      * we'll end up clearing the turn around bits. */
-                    let rv = (self.s.road_vehicle_owner)(v);
+                    // `RoadVehicle::From(v)`.
+                    native_assert!(v.r#type() == VehicleType::VEH_ROAD);
+                    let rv = v.road();
                     // SAFETY: Live road owner; no borrow crosses this access.
                     unsafe { crate::road::clear_removed_drive_stop(rv) };
                 });
@@ -4718,20 +4718,20 @@ impl Ctx<'_> {
         }
         cost.set(0);
         let index = crate::base_station_base::index(self.links().graphs, st);
+        let newgrf = self.vehicle().newgrf();
         let mut from = 0;
         while let Some(v) = (self.shared.vehicle_next)(from) {
-            let a = (self.s.aircraft_vehicle)(v);
-            from = a.id + 1;
+            from = v.index(newgrf).base() + 1;
             // `Aircraft::Iterate()`.
             if v.r#type() != VehicleType::VEH_AIRCRAFT
                 || !crate::aircraft::is_normal_aircraft(v.subtype())
             {
                 continue;
             }
-            let targetairport = unsafe { (&raw const (*a.state).targetairport).read() };
-            let state = unsafe { (&raw const (*a.state).state).read() };
-            if targetairport == index.base()
-                && state != AirportMovementStates::FLYING.to_underlying()
+            let a = v.aircraft_state();
+            if crate::raw_field::read_field!(a, targetairport) == index
+                && crate::raw_field::read_field!(a, state)
+                    != AirportMovementStates::FLYING.to_underlying()
             {
                 return cost.error(STR_ERROR_AIRCRAFT_IN_THE_WAY);
             }
@@ -5308,10 +5308,10 @@ impl Ctx<'_> {
     /// `RemoveDock`'s update of all ships going to the station's removed dock.
     fn update_ships_for_removed_dock(&self, st: *mut BaseStation) {
         let index = crate::base_station_base::index(self.links().graphs, st);
+        let newgrf = self.vehicle().newgrf();
         let mut from = 0;
         while let Some(s) = (self.shared.vehicle_next)(from) {
-            let identity = (self.s.aircraft_vehicle)(s);
-            from = identity.id + 1;
+            from = s.index(newgrf).base() + 1;
             /* Find all ships going to our dock. */
             if s.r#type() != VehicleType::VEH_SHIP
                 || s.current_order().get_destination().to_station_id() != index
@@ -5547,7 +5547,7 @@ impl Ctx<'_> {
         // links.
         let orders = unsafe { &*self.links().vehicle_resolver }.vehicle.orders();
         for orderlist in crate::orders::iterate_lists(orders) {
-            let v = orderlist.get_first_shared_vehicle(orders);
+            let v = orderlist.get_first_shared_vehicle();
             native_check!(v.is_some());
             // Past a returning assertion the original dereferences null; stop natively.
             let Some(v) = v else {
@@ -6290,7 +6290,6 @@ crate::abi::layouts! {
         remove_stop_tile_data,
         close_stop_inspect,
         set_road_waypoint_area,
-        road_vehicle_owner,
         order_station_location,
         aircraft,
         airport_runtime,
@@ -6308,7 +6307,6 @@ crate::abi::layouts! {
 
         station_view_invalidate,
         town_view_dirty,
-        aircraft_vehicle,
         delete_airport_storage,
         clear_airport,
         clear,
