@@ -411,29 +411,6 @@ static bool LoadOldTown(LoadgameState &ls, int num)
 	return true;
 }
 
-static uint16_t _old_order;
-static const OldChunks order_chunk[] = {
-	OCL_VAR ( OC_UINT16,   1, &_old_order ),
-	OCL_END()
-};
-
-static bool LoadOldOrder(LoadgameState &ls, int num)
-{
-	if (!LoadChunk(ls, nullptr, order_chunk)) return false;
-
-	OldOrderSaveLoadItem &o = AllocateOldOrder(num);
-	o.order.AssignOrder(UnpackOldOrder(_old_order));
-
-	if (!o.order.IsType(OT_NOTHING) && num > 0) {
-		/* Relink the orders to each other (in the orders for one vehicle are behind each other,
-		 * with an invalid order (OT_NOTHING) as indication that it is the last order */
-		OldOrderSaveLoadItem *prev = GetOldOrder(num + 1 - 1);
-		if (prev != nullptr) prev->next = num + 1; // next is 1-based.
-	}
-
-	return true;
-}
-
 static bool LoadOldAnimTileList(LoadgameState &ls, int)
 {
 	TileIndex anim_list[256];
@@ -826,6 +803,7 @@ static bool LoadOldCompany(LoadgameState &ls, int num)
 }
 
 static uint32_t _old_order_ptr;
+static uint16_t _old_order;
 static uint16_t _old_next_ptr;
 static typename VehicleID::BaseType _current_vehicle_id;
 
@@ -1304,8 +1282,8 @@ static const OldChunks main_chunk[] = {
 	OCL_ASSERT( OC_TTD, 0x1C18 ),
 	OCL_ASSERT( OC_TTO, 0x1AC4 ),
 
-	OCL_CCHUNK( OC_TTD, 5000, LoadOldOrder ),
-	OCL_CCHUNK( OC_TTO, 3000, LoadOldOrder ),
+	OCL_RUST_CCHUNK( OC_TTD, 5000, openttd_rust_oldloader_load_old_order ),
+	OCL_RUST_CCHUNK( OC_TTO, 3000, openttd_rust_oldloader_load_old_order ),
 
 	OCL_ASSERT( OC_TTD, 0x4328 ),
 	OCL_ASSERT( OC_TTO, 0x3234 ),

@@ -58,45 +58,23 @@ static_assert(std::is_trivially_copyable_v<VehicleFlags> && std::is_trivially_de
 static_assert(std::is_trivially_destructible_v<GroupID>);
 static_assert(std::is_trivially_destructible_v<TileIndex>);
 
-/* The original pool iterator advances its physical slot independently of
- * the object's index, including during partially restored save loading. */
-static NativeOrderBackup *RustOrderBackupNext(uint32_t *cursor) noexcept
-{
-	while (*cursor < OrderBackup::GetPoolSize() && !OrderBackup::IsValidID(*cursor)) ++*cursor;
-	if (*cursor >= OrderBackup::GetPoolSize()) return nullptr;
-	return reinterpret_cast<NativeOrderBackup *>(OrderBackup::Get((*cursor)++));
-}
-
-static OrderBackup *BackupShell(NativeOrderBackup *backup) noexcept { return reinterpret_cast<OrderBackup *>(backup); }
-static const OrderBackup *BackupShell(const NativeOrderBackup *backup) noexcept { return reinterpret_cast<const OrderBackup *>(backup); }
 static Vehicle *Shell(OpenTTDVehicleShell *v) noexcept { return reinterpret_cast<Vehicle *>(v); }
 
 static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.allocate_list = []() noexcept { return (new OrderList())->record.get(); },
 	.allocate_list_at = [](uint16_t index) noexcept { return (new (OrderListID(index)) OrderList())->record.get(); },
 	.append_station = [](void *next_station, uint16_t station) noexcept { static_cast<std::vector<StationID> *>(next_station)->push_back(StationID(station)); },
-	.backup = [](NativeOrderBackup *backup) noexcept { return BackupShell(backup)->GetRustState(); },
-	.backup_can_allocate_item = []() noexcept -> uint8_t { return OrderBackup::CanAllocateItem(); },
-	.backup_clear_name = [](NativeOrderBackup *backup) noexcept { BackupShell(backup)->name.clear(); },
-	.backup_consist = [](NativeOrderBackup *backup) noexcept { return BackupShell(backup)->rust_orders.get(); },
-	.backup_name = [](const NativeOrderBackup *backup) noexcept -> OpenTTDByteSpan { const std::string &name = BackupShell(backup)->name; return {reinterpret_cast<const uint8_t *>(name.data()), name.size()}; },
-	.backup_set_name = [](NativeOrderBackup *backup, const OpenTTDVehicleShell *v) noexcept { BackupShell(backup)->name = reinterpret_cast<const Vehicle *>(v)->name; },
-	.backup_vector = [](NativeOrderBackup *backup) noexcept { return BackupShell(backup)->GetRustOrders(); },
 	.base = &GetRustVehicleServices(),
 	.clear_order_backup_unsafe = [](uint32_t tile, uint32_t user) noexcept { Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(STR_NULL, nullptr, true, false, TileIndex(tile), CommandTraits<CMD_CLEAR_ORDER_BACKUP>::Args{TileIndex(tile), static_cast<ClientID>(user)}); },
-	.create_backup = [](OpenTTDVehicleShell *v, uint32_t user) noexcept { return reinterpret_cast<NativeOrderBackup *>(OrderBackup::CreateForRust(Shell(v), user)); },
-	.delete_backup = [](NativeOrderBackup *backup) noexcept { delete BackupShell(backup); },
 	.delete_list = [](NativeOrderList *list) noexcept { delete reinterpret_cast<OrderList *>(list); },
 	.depots = &GetRustDepotServices(),
 	.get_vehicle_cannot_use_station_reason = [](OpenTTDVehicleShell *v, const BaseStation *st) noexcept -> uint32_t { return GetVehicleCannotUseStationReason(Shell(v), static_cast<const Station *>(st)); },
 	.invalidate_vehicle_order = [](OpenTTDVehicleShell *v, int32_t data) noexcept { InvalidateVehicleOrder(Shell(v), data); },
 	.list_can_allocate_item = []() noexcept -> uint8_t { return OrderList::CanAllocateItem(); },
 	.list_index = [](const NativeOrderList *list) noexcept { return reinterpret_cast<const OrderList *>(list)->index.base(); },
-	.next_backup = RustOrderBackupNext,
 	.pool = &_orderlist_pool.descriptor,
 	.scheduler = &GetRustVehicleSchedulerServices(),
 	.station_commands = &GetRustStationCommandServices(),
-	.vehicle_set_name = [](OpenTTDVehicleShell *v, const NativeOrderBackup *backup) noexcept { RustOpaqueVehicleCopyName<OrderBackup>(v, backup); },
 	.vehicle_transactions = &GetRustVehicleTransactionServices(),
 	.waypoint_get_if_valid = [](uint16_t index) noexcept -> BaseStation * { return Waypoint::GetIfValid(StationID(index)); },
 };

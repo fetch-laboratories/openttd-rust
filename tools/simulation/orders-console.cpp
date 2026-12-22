@@ -20,6 +20,8 @@
 #ifdef WITH_RUST
 #include "rust/orders_ffi.h"
 #include "rust/cargo_storage_ffi.h"
+#include "rust/pool_ffi.h"
+extern "C" const RustPoolDescriptor *openttd_test_order_backup_pool();
 #endif
 #include "saveload/saveload.h"
 #include "timetable_cmd.h"
@@ -33,9 +35,11 @@
 
 static size_t BackupCount()
 {
-	size_t count = 0;
-	for (OrderBackup *backup : OrderBackup::Iterate()) { (void)backup; ++count; }
-	return count;
+#ifdef WITH_RUST
+	return openttd_test_order_backup_pool()->items;
+#else
+	return OrderBackup::GetNumItems();
+#endif
 }
 
 static void CheckCommand(const char *name, const CommandCost &cost)

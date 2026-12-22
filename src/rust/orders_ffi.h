@@ -33,11 +33,6 @@ struct OpenTTDVehicleOrderState {
 	OrderListLink orders;
 	void *next_shared, *previous_shared;
 };
-struct OpenTTDOrderBackupState {
-	uint32_t user, tile;
-	uint16_t group;
-	const void *clone;
-};
 struct OldOrderSaveLoadItem;
 struct OpenTTDOrdersClosest { uint32_t tile; uint16_t destination; uint8_t reverse, found; };
 struct OpenTTDOrdersLeaves;
@@ -86,10 +81,10 @@ void openttd_rust_timetable_bulk(uint16_t, uint32_t, uint8_t, uint16_t, void *, 
 void openttd_rust_timetable_on_time(uint16_t, uint32_t, uint8_t, void *, const OpenTTDOrdersLeaves *);
 void openttd_rust_timetable_start(uint16_t, uint32_t, uint8_t, uint64_t, void *, const OpenTTDOrdersLeaves *);
 void openttd_rust_timetable_autofill(uint16_t, uint32_t, uint8_t, uint8_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_capture_backup(void *, OpenTTDVehicle *, uint32_t, const OpenTTDOrdersLeaves *);
+void openttd_rust_order_backup_pool_clean();
 void openttd_rust_backup_create(OpenTTDVehicle *, uint32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_backup_restore(OpenTTDVehicle *, uint32_t, const OpenTTDOrdersLeaves *);
-void openttd_rust_backup_clear_user(uint32_t, uint32_t, const OpenTTDOrdersLeaves *);
+void openttd_rust_backup_clear_user(uint32_t, uint32_t);
 void openttd_rust_backup_reset(uint32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_backup_tile_clear(uint32_t, uint8_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_backup_vehicle_clear(OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
@@ -103,16 +98,9 @@ OpenTTDVehicleOrderState *openttd_rust_vehicle_orders_new();
 void openttd_rust_vehicle_orders_delete(OpenTTDVehicleOrderState *);
 OpenTTDOrderListRecord *openttd_rust_order_list_new();
 void openttd_rust_order_list_delete(OpenTTDOrderListRecord *);
-OpenTTDOrderBackupState *openttd_rust_orderbackup_new();
-void openttd_rust_orderbackup_delete(OpenTTDOrderBackupState *);
-OpenTTDOrderVector *openttd_rust_order_vector_new();
-void openttd_rust_order_vector_delete(OpenTTDOrderVector *);
-void openttd_rust_order_vector_resize(OpenTTDOrderVector *, size_t);
 void openttd_rust_order_vector_insert(OpenTTDOrderVector *, size_t, const void *);
-void openttd_rust_order_vector_erase(OpenTTDOrderVector *, size_t);
 void openttd_rust_order_vector_assign(OpenTTDOrderVector *, const void *, size_t);
 OldOrderSaveLoadItem *openttd_rust_old_order_get(size_t);
-OldOrderSaveLoadItem *openttd_rust_old_order_allocate(size_t);
 void openttd_rust_old_orders_clear();
 void openttd_rust_unpack_old_order(uint16_t, OpenTTDOrder *);
 }

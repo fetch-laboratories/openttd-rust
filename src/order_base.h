@@ -232,45 +232,7 @@ static_assert(std::is_trivially_copyable_v<Order> && std::is_trivially_destructi
 
 #include "abi-record-old_order.h"
 
-/** Thin scoped view of an order backup's Rust order allocation. Structural
- * writes invalidate pointers at the same logical operations as std::vector. */
-class RustOrderVector {
-	std::unique_ptr<OpenTTDOrderVector, decltype(&openttd_rust_order_vector_delete)> owner{openttd_rust_order_vector_new(), openttd_rust_order_vector_delete};
-public:
-	RustOrderVector() = default;
-	RustOrderVector(const RustOrderVector &) = delete;
-	RustOrderVector &operator=(const RustOrderVector &) = delete;
-	RustOrderVector(RustOrderVector &&src) : RustOrderVector() { this->owner.swap(src.owner); }
-	RustOrderVector &operator=(RustOrderVector &&src) {
-		if (this == &src) { this->clear(); return *this; }
-		RustOrderVector empty;
-		this->owner = std::move(src.owner);
-		src.owner = std::move(empty.owner);
-		return *this;
-	}
-	size_t size() const { return this->owner->length; }
-	bool empty() const { return this->size() == 0; }
-	Order *data() const { return static_cast<Order *>(this->owner->data); }
-	Order *begin() { return this->data(); }
-	Order *end() { return this->empty() ? this->data() : this->data() + this->size(); }
-	const Order *begin() const { return this->data(); }
-	const Order *end() const { return this->empty() ? this->data() : this->data() + this->size(); }
-	Order &operator[](size_t index) { return this->data()[index]; }
-	const Order &operator[](size_t index) const { return this->data()[index]; }
-	void clear() { openttd_rust_order_vector_resize(this->owner.get(), 0); }
-	void resize(size_t size) { openttd_rust_order_vector_resize(this->owner.get(), size); }
-	template <typename Iterator> void assign(Iterator first, Iterator last) { openttd_rust_order_vector_assign(this->owner.get(), std::to_address(first), std::distance(first, last)); }
-	void assign(const Order *first, const Order *last) { openttd_rust_order_vector_assign(this->owner.get(), first, first == last ? 0 : last - first); }
-	RustOrderVector &operator=(std::vector<Order> &&src) { this->assign(src.data(), src.data() + src.size()); src.clear(); return *this; }
-	Order &emplace_back() { size_t index = this->size(); this->resize(index + 1); return (*this)[index]; }
-	void emplace_back(Order &&order) { openttd_rust_order_vector_insert(this->owner.get(), this->size(), &order); }
-	Order *emplace(Order *pos, Order &&order) { size_t index = this->empty() ? 0 : pos - this->data(); openttd_rust_order_vector_insert(this->owner.get(), index, &order); return this->data() + index; }
-	void erase(Order *pos) { openttd_rust_order_vector_erase(this->owner.get(), pos - this->data()); }
-	OpenTTDOrderVector *GetRustOwner() const { return this->owner.get(); }
-};
-
 OldOrderSaveLoadItem *GetOldOrder(size_t pool_index);
-OldOrderSaveLoadItem &AllocateOldOrder(size_t pool_index);
 
 void InsertOrder(Vehicle *v, Order &&new_o, VehicleOrderID sel_ord);
 

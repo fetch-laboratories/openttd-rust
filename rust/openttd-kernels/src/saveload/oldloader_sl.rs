@@ -1,9 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
-//! them, and converting the TTD and TTO map arrays; with `LoadOldCustomString` and
-//! `LoadTTDPatchExtraChunks`.
+//! them, and converting the TTD and TTO map arrays; with `LoadOldOrder`,
+//! `LoadOldCustomString` and `LoadTTDPatchExtraChunks`.
 //!
-//! The map, custom string and extra chunk procedures stand in the native `main_chunk` as their
+//! The map, order, custom string and extra chunk procedures stand in the native `main_chunk` as their
 //! own exports; the native
 //! procedures that still call `ReadTTDPatchFlags`, `FixTTDMapArray` and `FixTTOMapArray` call
 //! their exports where the original calls them. Each body reads and writes the map through
@@ -14,6 +14,7 @@
 //! `construction.freeform_edges`, which the load cleared, at the call.
 
 use super::SavegameType;
+use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
 use super::oldloader::{
     LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_THREW, OLD_MAP_SIZE, OldChunkStatus, State, Threw,
     read_uint16, read_uint32,
@@ -22,6 +23,7 @@ use crate::bitmath_func::{gb, gb_u8, has_bit, sb_u16};
 use crate::company_type::Owner;
 use crate::debug::debug;
 use crate::map_func::{Map, World};
+use crate::order_type::OrderType;
 use crate::services::Services;
 use crate::tile_map::set_tile_type;
 use crate::tile_type::{TileIndex, TileType};
@@ -450,6 +452,30 @@ fn load_old_map_part2(ls: State) -> Result<(), Threw> {
     Ok(())
 }
 
+/// `LoadOldOrder`: read the packed order `num` into the old order pool.
+#[expect(unsafe_code, reason = "writes the staged old orders")]
+fn load_old_order(ls: State, num: u32) -> Result<(), Threw> {
+    let packed = read_uint16(ls)?;
+
+    let o = allocate_old_order(num as usize);
+    // SAFETY: The item the allocation returned and, below, the staged item before it; nothing
+    // grows or clears the old order pool while they are used.
+    unsafe {
+        (*o).order.edit().assign_order(unpack_old_order(packed).view());
+
+        if !(*o).order.view().is_type(OrderType::OT_NOTHING) && num > 0 {
+            /* Relink the orders to each other (in the orders for one vehicle are behind each other,
+             * with an invalid order (OT_NOTHING) as indication that it is the last order */
+            let prev = get_old_order(num as usize);
+            if !prev.is_null() {
+                (*prev).next = num + 1; // next is 1-based.
+            }
+        }
+    }
+
+    Ok(())
+}
+
 /// `LoadOldCustomString`: read a single string from the savegame, the custom string `index`.
 /// The cell is resized before the read and each byte stored as it is read, so a read that
 /// fails leaves the cell resized with the bytes read before it.
@@ -610,6 +636,20 @@ pub extern "C" fn openttd_rust_oldloader_load_old_map_part2(
     _num: i32,
 ) -> OldChunkStatus {
     load_old_map_part2(State(ls)).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
+/// `LoadOldOrder`, the `main_chunk` procedure; `num` is the order's zero-based index.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "LoadChunk passes the uint index as an int"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_order(
+    ls: *mut LoadgameState,
+    num: i32,
+) -> OldChunkStatus {
+    load_old_order(State(ls), num as u32).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
 }
 
 /// `LoadOldCustomString`, the `main_chunk` procedure; `index` is the custom string's.

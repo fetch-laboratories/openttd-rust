@@ -4,7 +4,7 @@
 openttd_rust_badge_get_or_create | tools/simulation/grf-file-fixture.hpp | #736
 openttd_rust_cargo_build_inverse | tools/simulation/cargo-registry-console.inc | #634
 openttd_rust_cargo_finalise | tools/simulation/cargo-registry-console.inc | #634
-openttd_rust_cargo_list_action_count | tools/simulation/orders-console.cpp | #906
+openttd_rust_cargo_list_action_count | tools/simulation/orders-console.cpp | #736
 openttd_rust_cargo_packet_distance | tools/simulation/subsidies-console.inc | #635
 openttd_rust_cargo_payment_final | tools/simulation/cargo-registry-console.inc | #634
 openttd_rust_cargo_payment_final | tools/simulation/cargomonitor-console.inc | #634
@@ -24,7 +24,7 @@ openttd_rust_house_resolver_exchange | tools/simulation/house-resolver-console.i
 openttd_rust_industry_file_badge_abi | tools/simulation/industry-definitions-console.hpp | #736
 openttd_rust_industry_location_check | src/tests/industry.cpp | #635
 openttd_rust_industry_shape_check | src/tests/industry.cpp | #635
-openttd_rust_leave_unbunching | tools/simulation/orders-console.cpp | #906
+openttd_rust_leave_unbunching | tools/simulation/orders-console.cpp | #736
 openttd_rust_list_token | tools/migration/script-list-comparison.cpp | #736
 openttd_rust_list_token | tools/migration/windows-abi.cpp | #736
 openttd_rust_live_node_append_edge | tools/migration/windows-abi/linkgraph.inc | #736
@@ -39,7 +39,7 @@ openttd_rust_saveload_load_chunk | tools/simulation/saveload-codec-console.hpp |
 openttd_rust_saveload_save_chunk | tools/simulation/saveload-codec-console.hpp | #638
 openttd_rust_signal_inspect | tools/simulation/signals-console.cpp | #565
 openttd_rust_signal_workset_probe | tools/simulation/signals-console.cpp | #565
-openttd_rust_station_cargo_list_reserve | tools/simulation/orders-console.cpp | #906
+openttd_rust_station_cargo_list_reserve | tools/simulation/orders-console.cpp | #736
 openttd_rust_subsidy_delete_with | tools/simulation/subsidies-console.inc | #635
 openttd_rust_train_reservation_free | src/tests/train.cpp | #656
 openttd_rust_visual_show | tools/simulation/fleet-console.cpp | #656
