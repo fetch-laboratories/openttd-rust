@@ -688,7 +688,11 @@ static void ResolverAircraft(Aircraft *v)
 	const Station *st = GetTargetAirportIfValid(v);
 	if (st == nullptr) FixtureAbort(__LINE__);
 	const AirportFTAClass *airport = st->airport.GetFTA();
+#ifdef WITH_RUST
+	Backup<uint8_t> state(v->Record().aircraft->state), pos(v->Record().aircraft->pos);
+#else
 	Backup<uint8_t> state(v->state), pos(v->pos);
+#endif
 	Backup<Order> order(FIXTURE_GET(v, CurrentOrder, current_order));
 	VehicleResolverObject ro(FIXTURE_GET(v, EngineType, engine_type), v, VehicleResolverObject::WO_NONE);
 	uint64_t digest = 0;
