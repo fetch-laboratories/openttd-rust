@@ -736,24 +736,60 @@ class PolicyTests(unittest.TestCase):
     def test_windows_builds_the_rust_tests_before_ctest_limits_them(self) -> None:
         """CTest's 120 s limit covers no Cargo build: a bounded step before it builds
         them, in the directory the workspace tests already built in (#1333)."""
-        steps = job("ci-windows.yml", "windows")["steps"]
-        by_name = {step.get("name"): step for step in steps}
-        build, test = by_name["Build the Rust tests CTest runs"], by_name["Test"]
-        self.assertEqual(steps.index(build) + 1, steps.index(test))
-        self.assertEqual(build["if"], test["if"])
-        self.assertEqual(build["timeout-minutes"], 10)
-        self.assertIn("tools/evidence_replacements.py --build-rust", build["run"])
-        self.assertIn("ctest --timeout 120 --output-junit ctest.xml", test["run"])
-        shared = {"CARGO_TARGET_DIR": "${{ github.workspace }}\\target"}
-        target = 'export CARGO_BUILD_TARGET="$RUST_TARGET"'
-        for step in (build, test):
-            self.assertEqual(step["env"], shared)
-            self.assertIn(target, step["run"])
-        checks = by_name["Rust checks for actual selected target"]
-        self.assertNotIn("CARGO_TARGET_DIR", checks["env"])
-        self.assertIn(
-            'cargo test --workspace --locked --target "$RUST_TARGET"', checks["run"]
-        )
+        target = "x86_64-pc-windows-msvc"
+        recorder = """#!/bin/sh
+printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(basename "$0") $*" >> "$LOG"
+"""
+        ran: list[list[str]] = []
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stubs, log = root / "stubs", root / "log"
+            for folder in (stubs, root / "build"):
+                folder.mkdir()
+            for command in ("cl.exe", "cargo", "python", "ctest"):
+                (stubs / command).write_text(recorder)
+                (stubs / command).chmod(0o755)
+            for step in job("ci-windows.yml", "windows")["steps"]:
+                name = step.get("name")
+                if name not in (
+                    "Rust checks for actual selected target",
+                    "Build the Rust tests CTest runs",
+                    "Test",
+                ):
+                    continue
+                self.assertTrue(runs(step, False, {}), name)
+                environment = {
+                    key: cast(
+                        str,
+                        evaluate(value, interpolate=True, github={"workspace": "W:"}),
+                    )
+                    for key, value in step["env"].items()
+                }
+                subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-eo", "pipefail"],
+                    input=step["run"],
+                    text=True,
+                    cwd=root,
+                    check=True,
+                    env={
+                        "PATH": f"{stubs}:{os.environ['PATH']}",
+                        "RUST_TARGET": target,
+                        "LOG": str(log),
+                        "STEP": str(step.get("timeout-minutes", "")),
+                    }
+                    | environment,
+                )
+            ran = [line.split("|", 3) for line in log.read_text().splitlines()]
+        commands = [command for *_, command in ran]
+        workspace = commands.index(f"cargo test --workspace --locked --target {target}")
+        build = commands.index("python tools/evidence_replacements.py --build-rust")
+        limited = commands.index("ctest --timeout 120 --output-junit ctest.xml")
+        self.assertLess(workspace, build)
+        self.assertLess(build, limited)
+        # The workspace tests build in Cargo's default directory, the checkout's target.
+        self.assertEqual(ran[workspace][1], "")
+        self.assertEqual(ran[build][:3], ["10", "W:\\target", target])
+        self.assertEqual(ran[limited][:3], ["", "W:\\target", target])
 
     def test_cache_refresh_skips_exactly_the_test_and_evidence_steps(self) -> None:
         windows = {
