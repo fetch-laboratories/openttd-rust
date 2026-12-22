@@ -33,16 +33,16 @@ unsafe impl GlobalAlloc for Watching {
         // SAFETY: The caller's contract.
         unsafe { System.alloc_zeroed(layout) }
     }
-    unsafe fn realloc(&self, block: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         // SAFETY: The caller's contract.
-        unsafe { System.realloc(block, layout, new_size) }
+        unsafe { System.realloc(ptr, layout, new_size) }
     }
-    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
-        if ptr::eq(WATCHED.get(), block) {
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if ptr::eq(WATCHED.get(), ptr) {
             FREES.set(FREES.get() + 1);
         }
         // SAFETY: The caller's contract.
-        unsafe { System.dealloc(block, layout) }
+        unsafe { System.dealloc(ptr, layout) }
     }
 }
 
