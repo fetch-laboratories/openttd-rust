@@ -534,6 +534,7 @@ POLICY_OPTIONS = {
     "pulls",
     "statuses",
     "compare",
+    "jobs",
 }
 
 
@@ -541,7 +542,8 @@ def run_policy(**options: object) -> dict[str, Any]:
     """Run the actual policy script; `trees` maps the base and pushed tree SHAs.
 
     `variables` are the repository variables; `statuses` maps HEAD, the merged
-    PR's head, and PUSHED, the pushed commit, to their statuses.
+    PR's head, and PUSHED, the pushed commit, to their statuses; `jobs` are the
+    jobs of the run those statuses name (None fails their lookup).
     """
     if unknown := set(options) - POLICY_OPTIONS:
         raise TypeError(f"Unknown run_policy options: {sorted(unknown)}")
@@ -554,12 +556,13 @@ def run_policy(**options: object) -> dict[str, Any]:
     compare = cast(str | None, options.get("compare"))
     listed = {HEAD: [], PUSHED: []}
     listed |= {ref: list(rows) for ref, rows in (statuses or {}).items()}
+    jobs = options.get("jobs", ())
     script = script_for("ci-policy.yml", "policy")
     compare = compare or f"async () => ({{data: {{files: {json.dumps(files)}}}}})"
     return cast(
         dict[str, Any],
         node(f"""
-Object.assign(process.env, {{CI_ON_DEMAND: '', CI_MERGE_QUEUE: ''}}, {json.dumps(dict(variables))});
+Object.assign(process.env, {{CI_ON_DEMAND: '', CI_MERGE_QUEUE: '', CI_QUEUE_SAVES_CACHES: ''}}, {json.dumps(dict(variables))});
 const outputs = {{}}, delays = [], trees = {json.dumps(trees or {})};
 let calls = 0;
 const setTimeout = (resolve, delay) => {{ delays.push(delay); resolve(); }};
@@ -568,9 +571,16 @@ const context = {{eventName: {json.dumps(event)}, repo: {{owner: 'example', repo
   payload: {{before: 'base', pull_request: {{base: {{ref: 'rust-migration'}}}}}}}};
 const core = {{setOutput: (k, v) => outputs[k] = v, info: () => {{}}, warning: () => {{}}}};
 const listed = {json.dumps(listed)};
-const github = {{paginate: async (method, args) =>
-  method === github.rest.repos.listPullRequestsAssociatedWithCommit ? {json.dumps(list(pulls))} : listed[args.ref],
+const jobs = {json.dumps(jobs)};
+const github = {{paginate: async (method, args) => {{
+  if (method === github.rest.actions.listJobsForWorkflowRun) {{
+    if (jobs === null || args.run_id !== {RUN.rsplit("/", 1)[1]}) throw new Error('Not Found');
+    return jobs;
+  }}
+  return method === github.rest.repos.listPullRequestsAssociatedWithCommit ? {json.dumps(list(pulls))} : listed[args.ref];
+}},
   rest: {{
+  actions: {{listJobsForWorkflowRun: () => {{}}}},
   git: {{getTree: async args => ({{data: {{sha: args.tree_sha, ...trees[args.tree_sha]}}}})}},
   repos: {{
     getCommit: async args => ({{data: {{commit: {{tree: {{sha: args.ref === 'base' ? '{BASE}' : '{TREE}'}}}}}}}}),

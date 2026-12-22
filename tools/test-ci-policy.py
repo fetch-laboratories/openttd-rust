@@ -479,11 +479,12 @@ class PolicyTests(unittest.TestCase):
                 )
             }
             self.assertEqual(ran, expected, label)
-        # The hit is the restore's own exact match, on the key the save writes.
+        # The hit is the restore's own exact match, on the key the save writes, and
+        # the save looks its own entry up under that key.
         action = yaml.safe_load(
             (ROOT / ".github/actions/native-cache/action.yml").read_text()
         )
-        (restored,) = [
+        restored, confirmed = [
             step
             for step in action["runs"]["steps"]
             if step.get("uses") == "actions/cache/restore@v4"
@@ -499,6 +500,16 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(
             restored["with"]["key"].replace("steps.identity.outputs", "inputs"),
             saved["with"]["key"],
+        )
+        self.assertEqual(confirmed["with"], saved["with"] | {"lookup-only": True})
+        self.assertEqual(confirmed["if"], saved["if"])
+        self.assertGreater(
+            action["runs"]["steps"].index(confirmed),
+            action["runs"]["steps"].index(saved),
+        )
+        self.assertEqual(
+            action["outputs"]["saved"]["value"],
+            "${{ steps." + confirmed["id"] + ".outputs.cache-hit }}",
         )
 
         # Windows: a lookup job reads the key ci-windows.yml saves, for its image.
@@ -572,6 +583,22 @@ class PolicyTests(unittest.TestCase):
             )
             self.assertEqual(runs_job, expected, (found_hit, result))
         # Only a protected push or, with the variable, the queue's run saves.
+        found = windows["Look up the saved compiler cache"]
+        self.assertEqual(
+            found["with"],
+            windows["Save compiler cache"]["with"] | {"lookup-only": True},
+        )
+        for event, variable, expected in (
+            ("merge_group", "true", True),
+            ("merge_group", "", False),
+            ("push", "true", False),
+        ):
+            looks = evaluate(
+                found["if"],
+                github={"event_name": event},
+                vars={"CI_QUEUE_SAVES_CACHES": variable},
+            )
+            self.assertEqual(looks, expected, (event, variable))
         for name in ("Save compiler cache", "Trim compiler cache"):
             for event, ref, variable, expected in (
                 ("push", protected, "", True),
@@ -587,6 +614,124 @@ class PolicyTests(unittest.TestCase):
                     steps={"compiler-cache": {"outputs": {"cache-hit": ""}}},
                 )
                 self.assertEqual(bool(saves_cache), expected, (name, event, variable))
+
+    def test_a_push_the_queue_confirmed_saved_starts_no_paid_runner(self) -> None:
+        """The queue's run confirms each save it finds again with a named step, and the
+        push of its commit starts neither paid job; any doubt starts them (#896)."""
+        steps = {}
+        for output, filename, name, step_name, lookup in (
+            (
+                "native-saved",
+                "rust-migration.yml",
+                "build",
+                "Confirm the saved native compiler caches",
+                {"save-caches": "saved"},
+            ),
+            (
+                "windows-saved",
+                "ci-windows.yml",
+                "windows",
+                "Confirm the saved Windows compiler cache",
+                {"saved-cache": "cache-hit"},
+            ),
+        ):
+            steps[output] = step_name
+            names = [step.get("id") for step in job(filename, name)["steps"]]
+            (confirm,) = [
+                step
+                for step in job(filename, name)["steps"]
+                if step.get("name") == step_name
+            ]
+            ((source, key),) = lookup.items()
+            self.assertIn(source, names)
+            for hit, expected in (("true", True), ("false", False), ("", False)):
+                self.assertEqual(
+                    evaluate(confirm["if"], steps={source: {"outputs": {key: hit}}}),
+                    expected,
+                    (output, hit),
+                )
+
+        def confirmed(
+            conclusion: str = "success", head: str = PUSHED
+        ) -> list[dict[str, Any]]:
+            return [{"head_sha": head, "steps": None}] + [
+                {"head_sha": head, "steps": [{"name": name, "conclusion": conclusion}]}
+                for name in steps.values()
+            ]
+
+        saves = {**QUEUE_MODE, "CI_QUEUE_SAVES_CACHES": "true"}
+        both = dict.fromkeys(steps, "true")
+        for label, variables, jobs, expected in (
+            ("confirmed", saves, confirmed(), both),
+            ("one", saves, confirmed()[:2], {"native-saved": "true"}),
+            ("skipped", saves, confirmed("skipped"), {}),
+            # A carried result names a run that saved under another commit.
+            ("another commit's run", saves, confirmed(head=HEAD), {}),
+            ("no steps", saves, [], {}),
+            ("lookup failed", saves, None, {}),
+            ("variable unset", QUEUE_MODE, confirmed(), {}),
+        ):
+            result = run_policy(
+                variables=variables,
+                files=[{"filename": "src/code.cpp"}],
+                statuses={PUSHED: validation()},
+                jobs=jobs,
+            )
+            covered = {"heavy": "false", "covered": "true"}
+            self.assertEqual(result["outputs"], covered | expected, label)
+
+        policy = workflow("ci-policy.yml")
+        # PyYAML reads the `on:` key as True.
+        exported = cast(dict[Any, Any], policy)[True]["workflow_call"]["outputs"]
+        for output in steps:
+            self.assertEqual(
+                exported[output]["value"], "${{ jobs.policy.outputs." + output + " }}"
+            )
+            self.assertEqual(
+                policy["jobs"]["policy"]["outputs"][output],
+                "${{ steps.policy.outputs." + output + " }}",
+            )
+        # Reading a run's jobs needs this in the policy and in each workflow calling it.
+        for filename in (
+            "ci-policy.yml",
+            "ci-build.yml",
+            "rust-migration.yml",
+            "ci-request.yml",
+        ):
+            self.assertEqual(workflow(filename)["permissions"]["actions"], "read")
+
+        build = workflow("ci-build.yml")["jobs"]
+        native = job("rust-migration.yml", "build")
+        for heavy, covered_push, saved, expected in (
+            ("false", "true", "true", False),
+            ("false", "true", "", True),
+            ("true", "", "", True),
+        ):
+            needs: dict[str, Any] = {
+                "policy": {
+                    "outputs": {"heavy": heavy, "covered": covered_push}
+                    | dict.fromkeys(steps, saved)
+                },
+                "windows-saved": {"result": "skipped", "outputs": {}},
+            }
+            for body in (native, build["windows"]):
+                self.assertEqual(
+                    evaluate(
+                        body["if"],
+                        inputs={"checkout-ref": "", "profile": ""},
+                        needs=needs,
+                        github={"event_name": "push"},
+                    ),
+                    expected,
+                    (heavy, saved, body["name"] if "name" in body else "native"),
+                )
+            looks = evaluate(
+                build["windows-saved"]["if"],
+                needs=needs,
+                vars={"CI_QUEUE_SAVES_CACHES": "true"},
+                github={"event_name": "push", "ref": "refs/heads/rust-migration"},
+            )
+            self.assertEqual(looks, covered_push == "true" and saved != "true")
 
     def test_windows_builds_the_rust_tests_before_ctest_limits_them(self) -> None:
         """CTest's 120 s limit covers no Cargo build: a bounded step before it builds

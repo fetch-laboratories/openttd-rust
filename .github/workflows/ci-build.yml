@@ -48,7 +48,7 @@ on:
     - '!.github/PULL_REQUEST_TEMPLATE.md'
     - '!.github/ISSUE_TEMPLATE/**'
     - '!.codex/**'
-  # Root runs the cadence platforms after every fifth integration (#357, #514).
+  # Root runs the cadence platforms after every tenth merge (#357, #514, #896).
   workflow_dispatch:
 
 permissions:
@@ -151,13 +151,15 @@ jobs:
         compression-level: 1
 
   # With CI_QUEUE_SAVES_CACHES the queue's Windows job saves its compiler cache under the
-  # group commit, which is the commit the queue then pushes. A covered push that finds
+  # group commit, which is the commit the queue then pushes. When that run confirmed the
+  # save, the policy says so and the push starts no Windows runner at all. Otherwise this
+  # job looks for the entry on the paid runner, which alone sees it: a covered push that finds
   # that entry itself, under the key ci-windows.yml would save for this runner image,
   # starts no Windows build; one that does not, a failed or evicted save included,
   # refreshes the cache as before.
   windows-saved:
     needs: policy
-    if: needs.policy.outputs.covered == 'true' && vars.CI_QUEUE_SAVES_CACHES == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/rust-migration'
+    if: needs.policy.outputs.covered == 'true' && needs.policy.outputs.windows-saved != 'true' && vars.CI_QUEUE_SAVES_CACHES == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/rust-migration'
     runs-on: ${{ vars.CI_WINDOWS_HEAVY || 'windows-2022' }}
     timeout-minutes: 5
     outputs:
@@ -180,7 +182,7 @@ jobs:
 
   windows:
     needs: [policy, platform-reference, windows-saved]
-    if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || needs.policy.outputs.covered == 'true' || github.event_name == 'workflow_dispatch') && inputs.profile != 'native' && needs.windows-saved.outputs.hit != 'true' }}
+    if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || needs.policy.outputs.covered == 'true' || github.event_name == 'workflow_dispatch') && inputs.profile != 'native' && needs.policy.outputs.windows-saved != 'true' && needs.windows-saved.outputs.hit != 'true' }}
     strategy:
       fail-fast: false
       matrix:
