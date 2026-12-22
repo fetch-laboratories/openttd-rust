@@ -20,6 +20,7 @@
 //! rename, delete or reenter. `shell` stays the native identity the remaining native
 //! operations (allocation, deletion, the face and the allow list) take.
 
+use crate::bitmath_func::{clr_bit_size, find_first_bit, set_bit_size};
 use crate::company::Finances;
 use crate::company_identity::Services as Identity;
 use crate::company_type::{CompanyID, OpenTTDCompany};
@@ -148,6 +149,16 @@ impl FreeUnitIDGenerator {
     /// `BITMAP_SIZE`: the numbers one element of the bitmap holds.
     const BITMAP_SIZE: usize = usize::BITS as usize;
 
+    /// `index / BITMAP_SIZE` and `index % BITMAP_SIZE`: the element and the bit of `index`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the remainder is below `BITMAP_SIZE`, at most 64"
+    )]
+    fn position(index: u16) -> (usize, u8) {
+        let index = usize::from(index);
+        (index / Self::BITMAP_SIZE, (index % Self::BITMAP_SIZE) as u8)
+    }
+
     /// `NextID`: find first unused unit number. This does not mark the unit number as used.
     #[expect(
         clippy::cast_possible_truncation,
@@ -159,7 +170,8 @@ impl FreeUnitIDGenerator {
             if available == 0 {
                 continue;
             }
-            return (slot * Self::BITMAP_SIZE + available.trailing_zeros() as usize + 1) as u16;
+            return (slot * Self::BITMAP_SIZE + usize::from(find_first_bit(available as u64)) + 1)
+                as u16;
         }
         (self.used_bitmap.len() * Self::BITMAP_SIZE + 1) as u16
     }
@@ -171,13 +183,11 @@ impl FreeUnitIDGenerator {
             return index;
         }
 
-        let bit = usize::from(index - 1);
-
-        let slot = bit / Self::BITMAP_SIZE;
+        let (slot, bit) = Self::position(index - 1);
         if slot >= self.used_bitmap.len() {
             self.used_bitmap.resize(slot + 1, 0);
         }
-        self.used_bitmap[slot] |= 1 << (bit % Self::BITMAP_SIZE);
+        set_bit_size(&mut self.used_bitmap[slot], bit);
 
         index
     }
@@ -188,10 +198,10 @@ impl FreeUnitIDGenerator {
             return;
         }
 
-        let bit = usize::from(index - 1);
+        let (slot, bit) = Self::position(index - 1);
 
-        native_assert!(bit / Self::BITMAP_SIZE < self.used_bitmap.len());
-        self.used_bitmap[bit / Self::BITMAP_SIZE] &= !(1 << (bit % Self::BITMAP_SIZE));
+        native_assert!(slot < self.used_bitmap.len());
+        clr_bit_size(&mut self.used_bitmap[slot], bit);
     }
 }
 
