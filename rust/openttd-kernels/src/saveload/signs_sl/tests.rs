@@ -81,6 +81,7 @@ fn sign_narrows_each_index_before_the_refusals() {
     }
 }
 
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     /// `_file_to_saveload.ftype.abstract`.
     static FILE_TYPE: Cell<AbstractFileType> = const { Cell::new(AbstractFileType::FT_SAVEGAME) };
