@@ -182,21 +182,24 @@ pub(crate) fn set_network(networking: bool, server: bool) {
 /// and empties the pool when it ends. A test that also takes the codec makes this first.
 #[must_use]
 pub(crate) struct TestBackups {
+    pool: crate::pool::TypedPool<OrderBackupID, OrderBackup, OrderBackup>,
     _lock: std::sync::MutexGuard<'static, ()>,
 }
 
 impl TestBackups {
     pub(crate) fn new() -> Self {
+        let lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Self {
-            _lock: crate::town::tests::GLOBAL_LOCK
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            pool: super::order_backups(),
+            _lock: lock,
         }
     }
     /// The slot and backup of each live backup.
     pub(crate) fn live(&self) -> Vec<(usize, *mut OrderBackup)> {
         // SAFETY: The lock serializes the never-freed pool.
-        unsafe { super::order_backups().iter() }
+        unsafe { self.pool.iter() }
             .map(|(slot, _, ob)| (slot, ob))
             .collect()
     }

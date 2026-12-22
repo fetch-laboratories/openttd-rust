@@ -605,7 +605,8 @@ fn bkor_saves_its_backups_as_a_network_server_only() {
     assert_eq!(live_backups(&backups), [(0, 0, 101), (1, 0, 102)]);
     let (one, two) = (backups.at(0), backups.at(1));
     assert_eq!((one.tile.base(), two.tile.base()), (5, 6));
-    assert_eq!((&one.name[..], &two.name[..]), (&b"Alpha"[..], &b""[..]));
+    assert_eq!(one.name, b"Alpha");
+    assert_eq!(two.name, b"");
     assert_eq!(one.consist.service_interval, 0x1234);
     assert_eq!(one.consist.timetable_start, 0x1_0000_0002);
     assert!(one.clone.is_null());
@@ -633,8 +634,8 @@ fn bkor_saves_its_backups_as_a_network_server_only() {
 fn afterload_converts_the_orders_of_every_list() {
     let lists = Lists::new();
     let times = |r#type, travel_time, wait_time| Order {
-        travel_time,
         wait_time,
+        travel_time,
         ..Order::new(r#type, 0, DestinationID::from_base(1))
     };
     // A station order with both times, a depot order with only a travel time, in two lists.
