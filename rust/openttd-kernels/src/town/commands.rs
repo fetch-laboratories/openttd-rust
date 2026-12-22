@@ -202,15 +202,15 @@ impl<'a> Commands<'a> {
         *self.map.get_or_init(|| self.shared.map())
     }
     fn town_owned_road(&self, tile: TileIndex) -> bool {
-        let world = self
-            .world
-            .get_or_init(|| crate::map_func::World::new(self.shared));
-        world.has_town_owned_road(tile)
+        self.world().has_town_owned_road(tile)
     }
-    fn size_y(&self) -> u32 {
+    /// The map, whose descriptor the command reads once.
+    fn world(&self) -> &crate::map_func::World<'_> {
         self.world
             .get_or_init(|| crate::map_func::World::new(self.shared))
-            .size_y()
+    }
+    fn size_y(&self) -> u32 {
+        self.world().size_y()
     }
     fn map_size(&self) -> u32 {
         self.shared.map_size()
@@ -637,10 +637,8 @@ impl<'a> Commands<'a> {
                         // No towns will be left, remove it!
                         true
                     } else {
-                        let object = crate::object_base::ObjectRef::get_by_tile(
-                            &crate::map_func::World::new(self.shared),
-                            current_tile,
-                        );
+                        let object =
+                            crate::object_base::ObjectRef::get_by_tile(self.world(), current_tile);
                         if object.town() == t.shell {
                             if object.r#type() == crate::object_type::ObjectType::OBJECT_STATUE {
                                 // Statue... always remove.

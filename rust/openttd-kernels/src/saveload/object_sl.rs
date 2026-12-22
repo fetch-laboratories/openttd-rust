@@ -131,10 +131,13 @@ impl RustChunkHandler for ObjsChunkHandler {
     }
 
     fn fix_pointers(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        // The map descriptor holds for the whole pass: nothing below allocates a map.
+        let map = std::cell::OnceCell::new();
         for o in iterate_objects() {
             sl_object(services, o.0.cast(), &OBJECT_DESC)?;
             if version_before(SaveLoadVersion::SLV_148)
-                && !World::new(shared_services(services))
+                && !map
+                    .get_or_init(|| World::new(shared_services(services)))
                     .is_tile_type(o.location_tile(), TileType::MP_OBJECT)
             {
                 /* Due to a small bug stale objects could remain. */
