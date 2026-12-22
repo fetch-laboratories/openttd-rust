@@ -512,6 +512,11 @@ impl EngineRenewRef {
     pub(crate) fn from(self) -> EngineID {
         EngineID::from_base(read_field!(self.as_ptr(), from))
     }
+    /// Store `EngineRenew::from`.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
+    fn set_from(self, from: EngineID) {
+        write_field!(self.as_ptr(), from, from.base());
+    }
     /// `EngineRenew::to`.
     #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     pub(crate) fn to(self) -> EngineID {
@@ -2076,15 +2081,15 @@ pub(crate) fn add_engine_replacement(
 
     if flags.test(DoCommandFlag::Execute) {
         /* Insert before the first element */
-        let er = (w.renew_new)();
-        write_field!(er, from, old_engine.base());
-        write_field!(er, to, new_engine.base());
+        let er = EngineRenewRef::of((w.renew_new)()).expect("`new EngineRenew` returns a renewal");
+        er.set_from(old_engine);
+        er.set_to(new_engine);
         // SAFETY: As above.
-        write_field!(er, next, unsafe { erl.read() });
-        write_field!(er, group_id, group.base());
-        write_field!(er, replace_when_old, replace_when_old);
+        er.set_next(unsafe { erl.read() });
+        er.set_group_id(group);
+        er.set_replace_when_old(replace_when_old);
         // SAFETY: As above; one pointer-sized store.
-        unsafe { erl.write(er) };
+        unsafe { erl.write(er.as_ptr()) };
     }
 }
 

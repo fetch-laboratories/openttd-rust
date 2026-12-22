@@ -1572,9 +1572,8 @@ fn reference_to_int(
         SLRefType::REF_TOWN => services.town_index,
         SLRefType::REF_ROADSTOPS => services.road_stop_index,
         SLRefType::REF_ENGINE_RENEWS => {
-            // SAFETY: A non-null renewal reference is a live record.
-            let index = unsafe { (*obj.cast::<crate::fleet::Renew>()).index };
-            return usize::from(index.base()) + 1;
+            return crate::fleet::EngineRenewRef::of(obj.cast_mut().cast())
+                .map_or(0, |er| usize::from(er.index().base()) + 1);
         }
         SLRefType::REF_CARGO_PACKET => services.cargo_packet_index,
         SLRefType::REF_STORAGE => services.persistent_storage_index,

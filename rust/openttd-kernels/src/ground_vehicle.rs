@@ -313,11 +313,8 @@ impl Services {
         )
     }
     /// `RailVehInfo(this->gcache.first_engine)` or `RoadVehInfo(...)`.
-    fn first_engine(&self, o: Owner) -> crate::vehicle::EngineRef {
-        crate::engine_capabilities::get(
-            self.capabilities,
-            EngineID::from_base(read_field!(o.state, cache.first_engine)),
-        )
+    fn first_engine(&self, v: VehicleRef) -> crate::vehicle::EngineRef {
+        crate::engine_capabilities::get(self.capabilities, v.gcache().first_engine())
     }
 }
 
@@ -412,7 +409,7 @@ impl GroundVehicleType for Train {
                 w.get_rail_type(v.tile()),
             )
         {
-            return s.first_engine(o).rail_veh_info().pow_wag_power();
+            return s.first_engine(v).rail_veh_info().pow_wag_power();
         }
         0
     }
@@ -437,7 +434,7 @@ impl GroundVehicleType for Train {
         /* Powered wagons have extra weight added. */
         if o.train.flags().test(VehicleRailFlag::PoweredWagon) {
             weight = weight.wrapping_add(u16::from(
-                s.first_engine(o).rail_veh_info().pow_wag_weight(),
+                s.first_engine(v).rail_veh_info().pow_wag_weight(),
             ));
         }
         weight
@@ -465,7 +462,7 @@ impl GroundVehicleType for Train {
         /* Powered wagons have extra weight added. */
         if o.train.flags().test(VehicleRailFlag::PoweredWagon) {
             weight = weight.wrapping_add(u16::from(
-                s.first_engine(o).rail_veh_info().pow_wag_weight(),
+                s.first_engine(v).rail_veh_info().pow_wag_weight(),
             ));
         }
         weight
