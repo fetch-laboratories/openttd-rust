@@ -169,8 +169,8 @@ impl EngineRenewRef {
     }
 }
 
-/// The group table: the pool operations of `Group` and `EngineRenew`, `GroupStatistics::Get`,
-/// the `Vehicle` members still stored in the C++ shell, and the tables the bodies reach.
+/// The group table: the pool operations of `EngineRenew`, the `Vehicle` members still stored in
+/// the C++ shell, and the tables the bodies reach.
 #[repr(C)]
 pub struct GroupServices {
     // Tables.

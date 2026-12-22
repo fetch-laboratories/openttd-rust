@@ -10,9 +10,8 @@
 //! finance members of `CompanyProperties` and the globals `_economy`, `_price`, `_score_part`,
 //! `_price_base_multiplier` and `_cur_company_tick_index`.
 //!
-//! `Company` stays a native record: a company is held as `*mut OpenTTDCompany`, resolved once
-//! where the original takes its `Company *`, and its finance members as the Rust record
-//! [`Finances`] that C++ views in place. Every company, finance, town, vehicle, group or
+//! A company is held as [`CompanyRef`], its record resolved once where the original takes its
+//! `Company *`, and its finance members as the Rust record [`Finances`] that C++ views in place. Every company, finance, town, vehicle, group or
 //! station pointer is a live record serialized by the game-state mutex for the synchronous
 //! call; each field access is one field-sized load or store at its observation point and ends
 //! before the next call that can reenter or delete (company deletion, ownership changes, pool

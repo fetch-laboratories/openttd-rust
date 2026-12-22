@@ -1,9 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The company identity bodies of `company_cmd.cpp`: colours, names, presidents, liveries and
-//! their four commands, with `GetEngineLiveryScheme` of `vehicle.cpp`.
+//! their four commands, with `GetEngineLiveryScheme` and `GetEngineLivery` of `vehicle.cpp`.
 //!
-//! `Company` stays a native record, reached through one slot per member. A company, livery,
-//! group or vehicle pointer is a live native record, serialized by the game-state mutex for
+//! A company, livery, group or vehicle pointer is a live record, serialized by the game-state mutex for
 //! the synchronous call; each field access is one field-sized load or store at its
 //! observation point. A name span a slot returns ends before the next call that can change
 //! that name.
