@@ -206,8 +206,8 @@ impl<'a> AfterLoad<'a> {
     /// `for (Station *st : Station::Iterate()) for (GoodsEntry &ge : st->goods)`, each entry's
     /// station and `ge.GetData().cargo`, without the entries that have no data.
     fn for_each_goods_entry(&self, mut body: impl FnMut(*mut BaseStation, *mut StationCargoList)) {
-        self.shared.for_each_station(|st, _, _| {
-            let st: *mut BaseStation = st.cast_mut().cast();
+        let mut st = (self.catchment.next_station)(u32::from(StationID::Begin.base()));
+        while !st.is_null() {
             for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
                 let list = self.links.station_cargo(st, cargo).cast_mut();
                 if list.is_null() {
@@ -215,7 +215,8 @@ impl<'a> AfterLoad<'a> {
                 }
                 body(st, list);
             }
-        });
+            st = (self.catchment.next_station)(u32::from((self.catchment.id)(st).base()) + 1);
+        }
     }
 
     /// `Station::IsValidID(id) ? Station::Get(id)->xy`, `None` where there is no station.

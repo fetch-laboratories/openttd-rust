@@ -18,14 +18,13 @@ use crate::saveload::test_codec::{
 use crate::saveload::{
     SL_STATUS_CORRUPT, SLRefType, SaveLoadAction, SaveLoadVersion, int_to_reference,
 };
-use crate::station::{BaseStation, Station};
+use crate::station::BaseStation;
 use crate::station_type::StationID;
 use crate::test_kit::leak;
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
 use std::cell::Cell;
-use std::ffi::c_void;
 use std::ptr;
 
 /// `SLE_FILE_I64`, the file type of `feeder_share`.
@@ -182,11 +181,17 @@ extern "C" fn station_if_valid(id: StationID) -> *mut BaseStation {
         ptr::null_mut()
     }
 }
-#[expect(unsafe_code, reason = "calls the visitor with its own context")]
-extern "C" fn for_each_station(context: *mut c_void, visit: crate::services::StationVisitor) {
-    let st: *const Station = station_shell().cast();
-    // SAFETY: The caller's visitor and context.
-    unsafe { visit(context, st, ptr::null_mut(), 5) };
+/// The first station at or after `from`.
+extern "C" fn next_station(from: u32) -> *mut BaseStation {
+    if from <= 5 {
+        station_shell()
+    } else {
+        ptr::null_mut()
+    }
+}
+extern "C" fn station_id(st: *mut BaseStation) -> StationID {
+    assert_eq!(st, station_shell());
+    StationID::from_base(5)
 }
 extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
     CATCHMENT.get()
@@ -263,6 +268,8 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
         ..crate::test_tables::STATION_LINKS
     });
     CATCHMENT.set(leak(crate::station::CatchmentServices {
+        id: station_id,
+        next_station,
         station_if_valid,
         visits: leak(crate::vehicle::visits::Services {
             links,
@@ -271,7 +278,6 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
         ..crate::test_tables::CATCHMENT
     }));
     let shared = crate::services::Services {
-        for_each_station,
         map: crate::map_func::fixture::statics(),
         station_catchment,
         vehicle_next,
