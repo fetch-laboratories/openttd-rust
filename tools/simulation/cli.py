@@ -141,6 +141,15 @@ def argument_parser(prog: str | None = None) -> argparse.ArgumentParser:
     return parser
 
 
+def check_instructions(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    if args.stale_anchor and not args.instructions:
+        parser.error("--stale-anchor requires --instructions")
+    if args.instructions and (args.benchmark or args.soak):
+        parser.error("--instructions conflicts with --benchmark/--soak")
+
+
 def check_run_dir(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """A continued run compares plain games; profiles and fixtures are one call's."""
     if args.deadline is not None and args.run_dir is None:
@@ -182,10 +191,7 @@ def main(driver: ModuleType | None = None) -> int:
     if args.benchmark and args.jobs != 1:
         parser.error("--benchmark requires --jobs 1")
 
-    if args.stale_anchor and not args.instructions:
-        parser.error("--stale-anchor requires --instructions")
-    if args.instructions and (args.benchmark or args.soak):
-        parser.error("--instructions conflicts with --benchmark/--soak")
+    check_instructions(parser, args)
     if migration.SANITIZE and (
         args.instructions or args.benchmark or args.frozen_runtimes
     ):
@@ -400,6 +406,26 @@ def profiling(args: argparse.Namespace) -> Profiling:
     return Profiling.STOCKTAKE if args.instructions else Profiling.OFF
 
 
+def check_anchors(
+    args: argparse.Namespace,
+    scenarios: list[Scenario],
+    out: Path,
+    frozen: tuple[dict[str, Path], dict[str, Path], dict[str, str]],
+) -> None:
+    """Stop a profile whose anchors its frozen games, builds and environment no
+    longer match, unless `--stale-anchor` asks for the counts alone."""
+    if not args.instructions or args.stale_anchor:
+        return
+    from . import speed  # It imports core, which imports this module.
+
+    common_local = configuration.configuration().common_local
+    report = speed.stale_anchor_report(
+        scenarios, out, speed.Runtimes(*frozen), common_local
+    )
+    if report:
+        raise StaleAnchor(report)
+
+
 def run_simulation(
     args: argparse.Namespace,
     scenarios: list[Scenario],
@@ -468,14 +494,7 @@ def run_simulation(
 
     # The driver's environment supplies bootstrapped runtime libraries locally.
     env = migration.environment()
-    if profiling(args) == Profiling.STOCKTAKE:
-        from . import speed  # It imports core, which imports this module.
-
-        stale = speed.stale_anchor_report(
-            scenarios, out, binaries, builds, env, migration.COMMON_LOCAL
-        )
-        if stale:
-            raise StaleAnchor(stale)
+    check_anchors(args, scenarios, out, (binaries, builds, env))
 
     started = time.monotonic()
     results = []

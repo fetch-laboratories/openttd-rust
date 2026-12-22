@@ -42,6 +42,14 @@ def speed_scenarios() -> list[core.Scenario]:
     return [s for s in core.scenario_list(False) if s["name"] in instructions.PROFILED]
 
 
+class Runtimes(NamedTuple):
+    """Both roles' frozen games and the environment they run in."""
+
+    binaries: dict[str, Path]
+    builds: dict[str, Path]
+    env: dict[str, str]
+
+
 class AnchorMismatch(NamedTuple):
     """A scenario whose current identity is not its anchor's, and what changed."""
 
@@ -73,9 +81,7 @@ def anchor_mismatches(
 def stale_anchor_report(
     scenarios: list[core.Scenario],
     out: Path,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    env: dict[str, str],
+    runtimes: Runtimes,
     common_local: Path,
 ) -> str | None:
     """Why a profile of these scenarios would fail its anchor guard, from its frozen
@@ -87,9 +93,7 @@ def stale_anchor_report(
     details: dict[str, dict[str, instructions.IdentityDetails]] = {}
     folder = out / "anchor-check"
     try:
-        _, identities = prepare_inputs(
-            folder, binaries, builds, env, details, scenarios=anchored
-        )
+        _, identities = prepare_inputs(folder, runtimes, details, anchored)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     alike: dict[tuple[str, ...], list[str]] = {}
@@ -155,7 +159,7 @@ def prepare(out: Path, profile: Path | None, migration: ModuleType) -> int:
         profile_sha256=instructions.digest(profile.read_bytes()) if profile else None,
     )
     details: dict[str, dict[str, instructions.IdentityDetails]] = {}
-    _, identities = prepare_inputs(out, binaries, builds, env, details)
+    _, identities = prepare_inputs(out, Runtimes(binaries, builds, env), details)
     if profile and any(
         records[name][role]["identity"] != identity[role]
         for name, identity in identities.items()
@@ -201,15 +205,13 @@ def prepare(out: Path, profile: Path | None, migration: ModuleType) -> int:
 
 def prepare_inputs(
     out: Path,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    env: dict[str, str],
+    runtimes: Runtimes,
     details: dict[str, dict[str, instructions.IdentityDetails]] | None = None,
-    *,
     scenarios: list[core.Scenario] | None = None,
 ) -> tuple[list[core.Scenario], dict[str, dict[str, Any]]]:
     """Resolve the exact profiled inputs, of every speed scenario by default,
     without running any preparation game."""
+    binaries, builds, env = runtimes
     prepared: list[core.Scenario] = []
     identities: dict[str, dict[str, Any]] = {}
 
@@ -415,7 +417,7 @@ def collect(out: Path, migration: ModuleType) -> int:
     builds = {role: bundle / f"{role}-runtime" for role in ROLES}
     binaries = {role: builds[role] / NAMES[role] for role in ROLES}
     with collection_lock(migration):
-        scenarios, identities = prepare_inputs(out, binaries, builds, env)
+        scenarios, identities = prepare_inputs(out, Runtimes(binaries, builds, env))
         if identities != manifest["runtime_identities"]:
             sys.exit("runtime, libraries or inputs changed after preparation")
         collect_games(out, scenarios, binaries, builds, env)

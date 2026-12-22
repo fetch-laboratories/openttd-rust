@@ -1985,8 +1985,12 @@ class InstructionSpeedTests(unittest.TestCase):
                 raise RuntimeError("collected frozen profiles")
 
             # The scenario borrows an anchored name, which this fixture never matches.
-            cli = ["sim", "--instructions", "--stale-anchor"]
-            cli.append(f"--frozen-runtimes={root / 'bundle'}")
+            cli = [
+                "sim",
+                "--instructions",
+                "--stale-anchor",
+                f"--frozen-runtimes={root / 'bundle'}",
+            ]
             with (
                 patch.object(simulation_cli, "scenario_list", return_value=[scenario]),
                 patch.object(simulation_cli, "run_scenario", side_effect=collect),
@@ -2467,9 +2471,7 @@ class SpeedPassTests(unittest.TestCase):
 
             def prepare_inputs(
                 out: Path,
-                binaries: dict[str, Path],
-                builds: dict[str, Path],
-                env: dict[str, str],
+                runtimes: speed.Runtimes,
                 details: dict[str, dict[str, ir.IdentityDetails]],
             ) -> tuple[list[simulate.Scenario], dict[str, dict[str, Any]]]:
                 details[name] = {"candidate": fields}
@@ -2652,11 +2654,8 @@ class SpeedPassTests(unittest.TestCase):
 
         def prepare_inputs(
             out: Path,
-            binaries: object,
-            builds: object,
-            env: object,
+            runtimes: speed.Runtimes,
             details: dict[str, dict[str, Any]],
-            *,
             scenarios: list[simulate.Scenario],
         ) -> tuple[list[simulate.Scenario], dict[str, dict[str, Any]]]:
             out.mkdir()
@@ -2845,9 +2844,11 @@ class SpeedPassTests(unittest.TestCase):
             patch.object(simulate, "prepare_run_dir"),
             patch.object(speed.instructions, "prepare", side_effect=prepare),
         ):
-            _, identities = speed.prepare_inputs(Path(directory), roles, roles, {})
+            _, identities = speed.prepare_inputs(
+                Path(directory), speed.Runtimes(roles, roles, {})
+            )
             _, diagnosed = speed.prepare_inputs(
-                Path(directory), roles, roles, {}, diagnostics
+                Path(directory), speed.Runtimes(roles, roles, {}), diagnostics
             )
         self.assertEqual(diagnosed, identities)
         self.assertEqual(
@@ -3975,7 +3976,9 @@ class InputViewportTests(unittest.TestCase):
                 patch.object(registry, "scenario_modules", return_value=[]),
                 patch.object(simulate, "prepare_scenario", return_value=scenario),
             ):
-                _, identities = speed.prepare_inputs(root / "speed", roles, builds, env)
+                _, identities = speed.prepare_inputs(
+                    root / "speed", speed.Runtimes(roles, builds, env)
+                )
                 # The stocktake's plain launch of each role (run_scenario).
                 profiled = {
                     role: game_module.prepare_game(
