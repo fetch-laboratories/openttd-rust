@@ -185,6 +185,63 @@ private:
 	}
 };
 
+/**
+ * Read-only access to a pool whose items are Rust records with no C++ shell (pool.rs, RecordPool).
+ * It allocates and frees nothing.
+ */
+template <class Titem, typename Tindex>
+requires std::is_base_of_v<PoolIDBase, Tindex>
+struct RustPoolView {
+	const RustPoolDescriptor *descriptor;
+
+	explicit RustPoolView(RustPoolCore *owner) : descriptor(openttd_rust_pool_descriptor(owner)) {}
+
+	size_t GetPoolSize() const { return this->descriptor->first_unused; }
+	size_t GetNumItems() const { return this->descriptor->items; }
+	Titem *Get(size_t index) const
+	{
+		assert(index < this->GetPoolSize());
+		return static_cast<Titem *>(this->descriptor->slots[index].shell);
+	}
+	bool IsValidID(size_t index) const { return index < this->GetPoolSize() && this->Get(index) != nullptr; }
+
+	/** Iterator over the valid items, in ascending order, rereading the pool's extent at each step. */
+	struct Iterator {
+		typedef Titem *value_type;
+		typedef size_t difference_type;
+		typedef std::forward_iterator_tag iterator_category;
+
+		const RustPoolView *pool;
+		size_t index;
+
+		Iterator(const RustPoolView *pool, size_t index) : pool(pool), index(index) { this->ValidateIndex(); }
+		bool operator==(const Iterator &other) const { return this->index == other.index; }
+		Titem *operator*() const { return this->pool->Get(this->index); }
+		Iterator &operator++() { this->index++; this->ValidateIndex(); return *this; }
+
+	private:
+		void ValidateIndex()
+		{
+			while (this->index < this->pool->GetPoolSize() && !this->pool->IsValidID(this->index)) this->index++;
+			if (this->index >= this->pool->GetPoolSize()) this->index = Tindex::End().base();
+		}
+	};
+	struct IterateWrapper {
+		const RustPoolView *pool;
+		Iterator begin() const { return {this->pool, 0}; }
+		Iterator end() const { return {this->pool, Tindex::End().base()}; }
+	};
+	IterateWrapper Iterate() const { return {this}; }
+};
+
+/** The place in PoolBase's registration, for PoolBase::Clean, of a pool with no C++ shell. */
+struct RustRecordPoolBase final : PoolBase {
+	RustPoolCore *const owner;
+
+	RustRecordPoolBase(PoolType type, RustPoolCore *owner) : PoolBase(type), owner(owner) {}
+	void CleanPool() override { openttd_rust_pool_clean(this->owner); }
+};
+
 /** Tag selecting two-phase binding, where record->shell stays null until PublishShell(). */
 struct RustPoolUnboundTag {
 	explicit RustPoolUnboundTag() = default;
