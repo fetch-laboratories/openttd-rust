@@ -345,7 +345,7 @@ fn local_company(s: &Services) -> CompanyID {
 
 /// `Company::IsValidID(index)`.
 fn company_is_valid_id(s: &Services, index: CompanyID) -> bool {
-    (s.shared.company_valid)(index.base())
+    crate::company_base::is_valid_id(s.shared, index)
 }
 
 /// `Company::IsValidID(dest)` of a `uint32_t` destination. The binding takes the pool's

@@ -6,9 +6,9 @@
  */
 
 //! `autoreplace_func.h`: a company's engine replacement lookups, over `fleet`'s
-//! `EngineReplacement`. The company is a live shell of the serialized game state.
+//! `EngineReplacement`. The company is a live record of the serialized game state.
 
-use crate::company::OpenTTDCompany;
+use crate::company::CompanyRef;
 use crate::company_identity::Services;
 use crate::engine_type::EngineID;
 use crate::group_type::GroupID;
@@ -20,15 +20,13 @@ use crate::group_type::GroupID;
 #[allow(unsafe_code, reason = "the renewal list head crosses as a pointer")]
 pub(crate) fn engine_replacement_for_company(
     companies: &Services,
-    c: *const OpenTTDCompany,
+    c: CompanyRef,
     engine: EngineID,
     group: GroupID,
     replace_when_old: Option<&mut bool>,
 ) -> EngineID {
-    let head = (companies.renewal_head)(c);
-    // SAFETY: `c->RenewalList()`: the live company's renewal owner holds the Rust-owned list
-    // head, read in place.
-    let erl = unsafe { head.read() };
+    // SAFETY: `c->RenewalList()`: the live company record's list head, read in place.
+    let erl = unsafe { c.renewal_head().read() };
     crate::fleet::engine_replacement(companies.groups, erl, engine, group, replace_when_old)
 }
 
@@ -36,7 +34,7 @@ pub(crate) fn engine_replacement_for_company(
 /// engine. `group` is the group related to this replacement.
 pub(crate) fn engine_has_replacement_for_company(
     companies: &Services,
-    c: *const OpenTTDCompany,
+    c: CompanyRef,
     engine: EngineID,
     group: GroupID,
 ) -> bool {
@@ -118,14 +116,6 @@ mod tests {
             index: id.base(),
         }
     }
-    thread_local! {
-        /// The company's renewal owner: the Rust-owned slot holding its list head.
-        static HEAD: std::cell::Cell<*mut ()> = std::cell::Cell::new(RULES.with(|r| *r));
-    }
-    extern "C" fn renewal_head(_: *const OpenTTDCompany) -> *mut crate::fleet::EngineRenewList {
-        HEAD.with(std::cell::Cell::as_ptr).cast()
-    }
-
     fn lookup(
         groups: &'static GroupServices,
         engine: EngineID,
@@ -133,17 +123,17 @@ mod tests {
     ) -> (EngineID, bool) {
         let mut companies = COMPANY_IDENTITY;
         companies.groups = groups;
-        companies.renewal_head = renewal_head;
-        let mut when_old = false;
-        let to = engine_replacement_for_company(
-            &companies,
-            ptr::null(),
-            engine,
-            group,
-            Some(&mut when_old),
+        // The company record, whose renewal list head is the two rules.
+        let c = crate::test_kit::TestCompanies::new().leak().add(
+            crate::company_type::CompanyID::from_base(0),
+            |c| {
+                c.renewal_head = RULES.with(|r| *r).cast();
+            },
         );
+        let mut when_old = false;
+        let to = engine_replacement_for_company(&companies, c, engine, group, Some(&mut when_old));
         assert_eq!(
-            engine_has_replacement_for_company(&companies, ptr::null(), engine, group),
+            engine_has_replacement_for_company(&companies, c, engine, group),
             to != EngineID::Invalid
         );
         (to, when_old)

@@ -505,10 +505,18 @@ static void RoadServiceBoundary()
 	static OpenTTDSettingAddresses catalog{};
 	catalog.maximum_go_to_depot_penalty = &depot_penalty;
 	t.shared.settings = &catalog;
-	static VehicleDefaultSettings defaults{}; defaults.servint_roadveh = 1;
+	/* Company 0 alone in the company pool, its road vehicles serviced every day. */
+	static OpenTTDCompanyRecord *owner_record = openttd_rust_company_record_new();
+	owner_record->index = CompanyID(0);
+	owner_record->settings.vehicle.servint_roadveh = 1;
+	static RustPoolSlot owner_slot{owner_record, owner_record};
+	static RustPoolDescriptor owner_pool{};
+	owner_pool.slots = {&owner_slot, 1, 0};
+	owner_pool.first_unused = owner_pool.items = 1;
+	owner_pool.max_size = MAX_COMPANIES;
+	static const RustPoolDescriptor *const owner_pool_address = &owner_pool;
 	static OpenTTDCompanyIdentityServices companies{};
-	companies.company = [](uint8_t) noexcept -> Company * { return nullptr; };
-	companies.vehicle_defaults = [](Company *) noexcept { return &defaults; };
+	companies.pool = &owner_pool_address;
 	static OpenTTDCompanyServices company{};
 	company.identity = &companies;
 	static OpenTTDCommandServices commands{};

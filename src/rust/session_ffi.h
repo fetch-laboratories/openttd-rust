@@ -13,6 +13,7 @@
 #include "news_ffi.h"
 #include "../strings_type.h"
 struct NewGRFScanCallback;
+struct CompanySettings;
 struct OpenTTDSessionFrame;
 struct ScriptUnwind;
 struct OpenTTDNetworkActionsStorage;
@@ -78,7 +79,7 @@ struct OpenTTDSessionServices {
 	void (*reset_session_stats)() noexcept OPENTTD_SERVICE_DEFAULT(reset_session_stats);
 	void (*road_gui)() noexcept OPENTTD_SERVICE_DEFAULT(road_gui);
 	bool (*scripts_enabled)() noexcept OPENTTD_SERVICE_DEFAULT(scripts_enabled);
-	void (*set_company_settings)() noexcept OPENTTD_SERVICE_DEFAULT(set_company_settings);
+	void (*set_company_settings)(CompanySettings *) noexcept OPENTTD_SERVICE_DEFAULT(set_company_settings);
 	void (*set_sound_ini_set)() noexcept OPENTTD_SERVICE_DEFAULT(set_sound_ini_set);
 	void (*settings_elrail)(bool) noexcept OPENTTD_SERVICE_DEFAULT(settings_elrail);
 	void (*social_callbacks)() noexcept OPENTTD_SERVICE_DEFAULT(social_callbacks);

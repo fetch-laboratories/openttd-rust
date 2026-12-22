@@ -255,16 +255,16 @@ pub(crate) struct CompanyNewsInformation(*mut NewsAllocatedData);
 impl CompanyNewsInformation {
     /// `std::make_unique<CompanyNewsInformation>(title, c, other)`, `c` being the current
     /// company and `other` the other company; `None` is the original's default
-    /// `other = nullptr`. Each is a live native company.
+    /// `other = nullptr`. Each is a live company, whose native shell the constructor reads.
     pub(crate) fn new(
         title: crate::strings_type::StringID,
-        c: *const crate::company_type::OpenTTDCompany,
-        other: Option<*const crate::company_type::OpenTTDCompany>,
+        c: crate::company::CompanyRef,
+        other: Option<crate::company::CompanyRef>,
     ) -> Self {
         Self((crate::news_func::services().company_news_information)(
             title.base(),
-            c,
-            other.unwrap_or(std::ptr::null()),
+            c.company(),
+            other.map_or(std::ptr::null(), |other| other.company().cast_const()),
         ))
     }
 

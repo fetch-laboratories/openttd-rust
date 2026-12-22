@@ -1174,7 +1174,7 @@ impl Ctx<'_> {
                     .base(),
                 );
                 let current = CompanyID::from_base((self.shared.current_company)());
-                if (self.shared.company_valid)(current.base()) {
+                if crate::company_base::is_valid_id(self.shared, current) {
                     (self.s.have_rating)(st, current.base());
                 }
             }
@@ -3034,7 +3034,7 @@ impl Ctx<'_> {
         let tram_rt = world.get_road_type(cur_tile, RoadTramType::RTT_TRAM);
         if tram_rt != RoadType::INVALID_ROADTYPE {
             let tram_owner = world.get_road_owner(cur_tile, RoadTramType::RTT_TRAM);
-            if (self.shared.company_valid)(tram_owner.base())
+            if crate::company_base::is_valid_id(self.shared, tram_owner)
                 && (!(self.s.stop_on_competitor_road)()
                     /* Disallow breaking end-of-line of someone else
                      * so trams can still reverse on this tile. */

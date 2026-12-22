@@ -97,11 +97,6 @@ pub struct ResolverRef {
     pub town: *mut TownHandle,
 }
 #[repr(C)]
-pub struct FounderInfo {
-    pub colours: u8,
-    pub is_ai: bool,
-}
-#[repr(C)]
 pub struct ResolverServices {
     pub shared: *const crate::services::Services,
     pub lifecycle: *const LifecycleServices,
@@ -110,7 +105,6 @@ pub struct ResolverServices {
     pub clean_gfx: unsafe extern "C" fn(u32) -> u16,
     pub water_distance: unsafe extern "C" fn(u32, bool) -> u32,
     pub town_id: unsafe extern "C" fn(*const crate::town_type::TownHandle) -> u16,
-    pub founder_info: unsafe extern "C" fn(u8) -> FounderInfo,
     /// `Industry::psa`.
     pub psa: unsafe extern "C" fn(
         *mut ShellHandle,
@@ -594,8 +588,19 @@ pub(crate) fn industries_get_variable(
         // Company info
         0x45 => {
             let founder: Owner = CompanyID::from_base(unsafe { (*i).metadata.founder });
-            let c = unsafe { (s.founder_info)(founder.base()) };
-            u32::from(founder.base()) | (u32::from(c.is_ai) << 16) | (u32::from(c.colours) << 24)
+            let mut colours = 0_u8;
+            let mut is_ai = false;
+
+            if let Some(c) = crate::company::CompanyRef::get_if_valid(s.shared(), founder) {
+                is_ai = c.is_ai();
+                colours = crate::company_base::get_company_recolour_offset(
+                    c,
+                    crate::livery::LiveryScheme::LS_DEFAULT,
+                    true,
+                );
+            }
+
+            u32::from(founder.base()) | (u32::from(is_ai) << 16) | (u32::from(colours) << 24)
         }
         // Date when built - long format - (in days)
         0x46 => (unsafe { (*i).metadata.construction_date }) as u32,
@@ -1959,7 +1964,6 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDIndustryFounderInfo" ["industry"] => FounderInfo { colours, is_ai, };
     "OpenTTDIndustryResolverContext" ["industry"] => ResolverContext { owner, industry, town, tile, random_bits, id, kind => type, };
     "OpenTTDIndustryResolverRef" ["industry"] => ResolverRef { owner, town, };
     "OpenTTDIndustryResolverServices" ["industry"] => ResolverServices {
@@ -1970,7 +1974,6 @@ crate::abi::layouts! {
         clean_gfx,
         water_distance,
         town_id,
-        founder_info,
         psa,
         set_psa,
         unhandled,
@@ -2207,7 +2210,6 @@ mod tests {
             clean_gfx: unreachable1,
             water_distance: unreachable2,
             town_id: unreachable1,
-            founder_info: unreachable1,
             psa,
             set_psa,
             unhandled: unreachable4,

@@ -68,7 +68,6 @@ TypedIndexContainer<std::array<Colours, MAX_COMPANIES>, CompanyID> &_company_col
 std::string _company_manager_face; ///< for company manager face storage in openttd.cfg
 
 CompanyPool _company_pool("Company"); ///< Pool of companies.
-INSTANTIATE_POOL_METHODS(Company)
 
 /**
  * Constructor.
@@ -77,8 +76,12 @@ INSTANTIATE_POOL_METHODS(Company)
  */
 Company::Company(StringID name_1, bool is_ai)
 {
-	this->name_1 = name_1;
-	this->is_ai = is_ai;
+	this->record->shell = this;
+	this->record->index = this->index;
+	_company_pool.BindRecord(this->index.base(), this, this->record);
+
+	this->record->name_1 = name_1;
+	this->record->is_ai = is_ai;
 	openttd_rust_company_initialize(&this->Finances(), static_cast<uint32_t>(_settings_game.construction.limits.terraform_frame_burst), static_cast<uint32_t>(_settings_game.construction.limits.clear_frame_burst), static_cast<uint32_t>(_settings_game.construction.limits.tree_frame_burst), static_cast<uint32_t>(_settings_game.construction.limits.build_object_frame_burst));
 
 	InvalidateWindowData(WC_PERFORMANCE_DETAIL, 0, CompanyID::Invalid());
@@ -91,6 +94,8 @@ Company::~Company()
 
 	/* Release the company's running AI: its configuration, info and instance, in the order the members were destroyed. */
 	openttd_rust_ai_release(this->index.base());
+
+	_company_pool.RetireRecord(this->index.base(), this, this->record);
 }
 
 /**
@@ -269,7 +274,7 @@ CommandCost CheckTileOwnership(TileIndex tile)
  */
 void ResetCompanyLivery(Company *c)
 {
-	openttd_rust_company_reset_livery(&GetRustCompanyIdentityServices(), c);
+	openttd_rust_company_reset_livery(&GetRustCompanyIdentityServices(), c->record);
 }
 
 /**
@@ -333,7 +338,7 @@ CompanyNewsInformation::CompanyNewsInformation(StringID title, const Company *c,
 	this->president_name = GetString(STR_PRESIDENT_NAME_MANAGER, c->index);
 
 	this->title = title;
-	this->colour = c->colour;
+	this->colour = c->Record().colour;
 	this->face = c->face;
 
 }
@@ -409,7 +414,7 @@ CommandCost CmdSetCompanyManagerFace(DoCommandFlags flags, uint style, uint32_t 
  */
 void UpdateCompanyLiveries(Company *c)
 {
-	openttd_rust_company_update_liveries(&GetRustCompanyIdentityServices(), c);
+	openttd_rust_company_update_liveries(&GetRustCompanyIdentityServices(), c->record);
 }
 
 /**
@@ -463,7 +468,7 @@ CommandCost CmdRenamePresident(DoCommandFlags flags, const std::string &text)
  */
 int CompanyServiceInterval(const Company *c, VehicleType type)
 {
-	return openttd_rust_company_service_interval(&GetRustCompanyServices(), c, type);
+	return openttd_rust_company_service_interval(&GetRustCompanyServices(), c == nullptr ? nullptr : c->record, type);
 }
 
 /**

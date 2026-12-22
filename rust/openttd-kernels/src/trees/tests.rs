@@ -40,9 +40,10 @@ thread_local! {
     static PROGRESS: Cell<usize> = const { Cell::new(0) };
     static ABORT_AT: Cell<usize> = const { Cell::new(0) };
     static PLANTED_GROUND: Cell<Option<u8>> = const { Cell::new(None) };
-    static COMPANY: Cell<*mut crate::company::Finances> =
-        const { Cell::new(std::ptr::null_mut()) };
-    static COMPANY_VALID: Cell<bool> = const { Cell::new(false) };
+    /// The finance table's company pool: company 0 while a test gives it finances.
+    static FINANCE_POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
+    /// The shared table's company pool: company 0 while a test makes it valid.
+    static VALID_POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
     static CLIMATE: Cell<u8> = const { Cell::new(0) };
     static PLACER: Cell<u8> = const { Cell::new(1) };
     static EXTRA: Cell<u8> = const { Cell::new(2) };
@@ -169,11 +170,35 @@ extern "C" fn max_xy() -> u32 {
 extern "C" fn current_company() -> u8 {
     0
 }
-extern "C" fn company_valid(_: u8) -> bool {
-    COMPANY_VALID.get()
+/// `f` of this thread's leaked pool in `key`, made empty on first use.
+#[expect(unsafe_code, reason = "reborrows the thread's leaked pool")]
+fn with_pool<R>(
+    key: &'static std::thread::LocalKey<Cell<*mut crate::test_kit::TestCompanies>>,
+    f: impl FnOnce(&mut crate::test_kit::TestCompanies) -> R,
+) -> R {
+    if key.get().is_null() {
+        key.set(crate::test_kit::TestCompanies::new().leak());
+    }
+    // SAFETY: The thread's leaked pool, borrowed for this call only.
+    f(unsafe { &mut *key.get() })
 }
-extern "C" fn company_finances(_: u8) -> *mut crate::company::Finances {
-    COMPANY.get()
+/// Make company 0 valid in the shared table's pool, or not.
+fn set_company_valid(valid: bool) {
+    with_pool(&VALID_POOL, |pool| {
+        if valid {
+            pool.add(CompanyID::from_base(0), |_| {});
+        } else {
+            pool.remove(CompanyID::from_base(0));
+        }
+    });
+}
+extern "C" fn company_identity() -> *const crate::company_identity::Services {
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static IDENTITY: &'static crate::company_identity::Services =
+            with_pool(&VALID_POOL, |pool| pool.identity(&crate::test_tables::COMPANY_IDENTITY));
+    }
+    IDENTITY.with(|i| *i)
 }
 extern "C" fn clear_square(tile: u32, _: crate::clear_map::ClearGround, _: u32) {
     log(Event::Write("clear_square", tile));
@@ -245,7 +270,7 @@ pub(crate) fn shared() -> &'static Services {
         map_max_x: max_xy,
         map_max_y: max_xy,
         current_company,
-        company_valid,
+        company_identity,
         town_count,
         town_next_id,
         town_owner_by_id,
@@ -365,7 +390,7 @@ extern "C" fn expense_money(_: *mut CommandCost, expense: u8, money: i64) {
 fn commands(s: &'static Services) -> &'static CommandServices {
     Box::leak(Box::new(CommandServices {
         finance: Box::leak(Box::new(crate::company::FinanceServices {
-            company_finances,
+            pool: with_pool(&FINANCE_POOL, |pool| pool.slot()),
             ..crate::test_tables::FINANCE
         })),
         cost: Box::leak(Box::new(crate::services::CommandCostServices {
@@ -412,16 +437,30 @@ fn set_mode(mode: GameMode) -> GameMode {
     crate::session::set_game_mode(mode);
     previous
 }
-#[expect(
-    unsafe_code,
-    reason = "zero-initializes the all-integer test finance record"
-)]
-fn finances(tree_limit: u32, clear_limit: u32) -> Box<crate::company::Finances> {
-    // SAFETY: Every field of the finance record is an integer or an array of integers.
-    let mut finances: Box<crate::company::Finances> = Box::new(unsafe { std::mem::zeroed() });
-    finances.tree_limit = tree_limit;
-    finances.clear_limit = clear_limit;
-    finances
+/// Company 0's finances in the finance table's pool, with the limits, until the guard drops.
+fn finances(tree_limit: u32, clear_limit: u32) -> CompanyFinances {
+    let c = with_pool(&FINANCE_POOL, |pool| {
+        pool.add(CompanyID::from_base(0), |c| {
+            c.finances.tree_limit = tree_limit;
+            c.finances.clear_limit = clear_limit;
+        })
+    });
+    CompanyFinances(c)
+}
+/// Company 0, present in the finance table's pool while this lives.
+struct CompanyFinances(crate::company::CompanyRef);
+impl CompanyFinances {
+    /// The company's tree limit.
+    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
+    fn tree_limit(&self) -> u32 {
+        // SAFETY: The leaked record.
+        unsafe { (*self.0.finances()).tree_limit }
+    }
+}
+impl Drop for CompanyFinances {
+    fn drop(&mut self) {
+        with_pool(&FINANCE_POOL, |pool| pool.remove(CompanyID::from_base(0)));
+    }
 }
 pub(crate) fn loop_settings(climate: LandscapeType, extra: ExtraTreePlacement) -> LoopSettings {
     LoopSettings {
@@ -766,8 +805,7 @@ fn exhausted_limit_checks_zero_and_negative_separately() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::from_underlying(1));
     let _map = install(6, TileType::MP_VOID, true);
-    let mut company = finances(1 << 16, 0);
-    COMPANY.set(&raw mut *company);
+    let company = finances(1 << 16, 0);
     clear(TileIndex::from_base(1), ClearGround::CLEAR_GRASS, 3);
     tree(
         TileIndex::from_base(2),
@@ -807,7 +845,7 @@ fn exhausted_limit_checks_zero_and_negative_separately() {
         events(),
         [Event::Error(STR_ERROR_TREE_PLANT_LIMIT_REACHED.base())]
     );
-    COMPANY.set(std::ptr::null_mut());
+    drop(company);
     set_mode(saved);
 }
 
@@ -821,8 +859,7 @@ fn tree_limit_is_debited_per_planted_tile_under_execute() {
         clear(TileIndex::from_base(tile), ClearGround::CLEAR_GRASS, 3);
     }
     // `--limit < 1` leaves a limit of 3 room for two plantings.
-    let mut company = finances(3 << 16, 0);
-    COMPANY.set(&raw mut *company);
+    let company = finances(3 << 16, 0);
     plant(
         &trees(),
         DoCommandFlags::from_base(0),
@@ -838,7 +875,7 @@ fn tree_limit_is_debited_per_planted_tile_under_execute() {
             30
         )]
     );
-    assert_eq!(company.tree_limit, 3 << 16);
+    assert_eq!(company.tree_limit(), 3 << 16);
     plant(
         &trees(),
         DoCommandFlags::from_element(DoCommandFlag::Execute),
@@ -857,7 +894,7 @@ fn tree_limit_is_debited_per_planted_tile_under_execute() {
             Event::Expense(ExpensesType::EXPENSES_OTHER.to_underlying(), 30),
         ]
     );
-    assert_eq!(company.tree_limit, 1 << 16);
+    assert_eq!(company.tree_limit(), 1 << 16);
     plant(
         &trees(),
         DoCommandFlags::from_element(DoCommandFlag::Execute),
@@ -870,7 +907,7 @@ fn tree_limit_is_debited_per_planted_tile_under_execute() {
         events(),
         [Event::Error(STR_ERROR_TREE_PLANT_LIMIT_REACHED.base())]
     );
-    COMPANY.set(std::ptr::null_mut());
+    drop(company);
     set_mode(saved);
 }
 
@@ -901,8 +938,7 @@ fn failed_nested_clear_is_the_result_and_debits_nothing() {
     let _map = install(6, TileType::MP_VOID, true);
     clear(TileIndex::from_base(1), ClearGround::CLEAR_FIELDS, 3);
     // The tree limit allows planting; the clear limit fails the nested clear.
-    let mut company = finances(5 << 16, 0);
-    COMPANY.set(&raw mut *company);
+    let company = finances(5 << 16, 0);
     let c = trees();
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
         landscape_commands: landscape,
@@ -939,8 +975,8 @@ fn failed_nested_clear_is_the_result_and_debits_nothing() {
             Event::Error(STR_ERROR_CLEARING_LIMIT_REACHED.base())
         ]
     );
-    assert_eq!(company.tree_limit, 5 << 16);
-    COMPANY.set(std::ptr::null_mut());
+    assert_eq!(company.tree_limit(), 5 << 16);
+    drop(company);
     set_mode(saved);
 }
 
@@ -953,7 +989,7 @@ fn town_rating_steps_and_limits_of_planting_and_clearing() {
     let mut town = Box::new(crate::town::State::default());
     town.simulation.xy = 65;
     TOWN.set(&raw mut *town);
-    COMPANY_VALID.set(true);
+    set_company_valid(true);
     let c = trees();
     crate::town::spatial::rebuild_town_kdtree(c.s);
     clear(TileIndex::from_base(66), ClearGround::CLEAR_GRASS, 3);
@@ -997,7 +1033,7 @@ fn town_rating_steps_and_limits_of_planting_and_clearing() {
     let log = events();
     assert_eq!(log.iter().filter(|e| **e == Event::Authority(0)).count(), 4);
     TOWN.set(std::ptr::null_mut());
-    COMPANY_VALID.set(false);
+    set_company_valid(false);
     crate::town::spatial::rebuild_town_kdtree(c.s);
     set_mode(saved);
 }

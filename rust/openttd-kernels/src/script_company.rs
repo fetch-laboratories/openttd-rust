@@ -59,13 +59,16 @@ pub(crate) fn to_script_company_id(company: crate::company_type::CompanyID) -> C
 pub(crate) fn resolve_company_id(shared: &Services, company: CompanyID) -> CompanyID {
     if company == CompanyID::COMPANY_SELF {
         let current = crate::company_type::CompanyID::from_base((shared.current_company)());
-        if !(shared.company_valid)(current.base()) {
+        if !crate::company_base::is_valid_id(shared, current) {
             return CompanyID::COMPANY_INVALID;
         }
         return to_script_company_id(current);
     }
 
-    if (shared.company_valid)(from_script_company_id(company).base()) {
+    if crate::company_base::is_valid_id(
+        shared,
+        crate::company_type::CompanyID::from_base(from_script_company_id(company).base()),
+    ) {
         company
     } else {
         CompanyID::COMPANY_INVALID

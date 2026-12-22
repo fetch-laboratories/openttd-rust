@@ -768,7 +768,7 @@ impl<'a> Signals<'a> {
     /// (`UpdateSignalsInBuffer(Owner)`). Returns the state of the first block from _globset.
     /// Precondition: `Company::IsValidID(owner)`.
     fn update_signals_in_buffer_owner(&self, owner: Owner) -> SigSegState {
-        native_assert!(self.native.assertions => (self.shared.company_valid)(owner.base()));
+        native_assert!(self.native.assertions => crate::company_base::is_valid_id(self.shared, owner));
         crate::witness::hit(crate::witness::SIGNAL_UPDATES);
 
         let mut first = true; // first block?
@@ -1430,9 +1430,10 @@ mod tests {
     thread_local! {
         static COMPANY_READS: Cell<u32> = const { Cell::new(0) };
     }
-    extern "C" fn invalid_company(_: u8) -> bool {
+    /// The company pool, empty, counting each read through the shared table.
+    extern "C" fn invalid_company() -> *const crate::company_identity::Services {
         COMPANY_READS.set(COMPANY_READS.get() + 1);
-        false
+        crate::test_kit::no_companies()
     }
     fn item<Tdir>(tile: TileIndex, dir: Tdir) -> SSdata<Tdir> {
         SSdata { tile, dir }
@@ -1593,7 +1594,7 @@ mod tests {
         let _lock = LOCK.lock().unwrap();
         let mut shared = crate::test_tables::SHARED;
         shared.map = std::ptr::null();
-        shared.company_valid = invalid_company;
+        shared.company_identity = invalid_company;
         let mut native = crate::test_tables::SIGNALS;
         reset_sets();
         for assertions in [true, false] {

@@ -60,6 +60,12 @@ static Engine *UnusedEngine(EngineID except = EngineID::Invalid())
 	}
 	FixtureAbort(__LINE__);
 }
+/** A company's members: the candidate's record, the reference's company. */
+#ifdef WITH_RUST
+template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
+#else
+template <class T> static auto &CompanyMembers(T *c) { return *c; }
+#endif
 #include "subsidies-console.inc"
 #include "cargomonitor-console.inc"
 #include "cargo-registry-console.inc"

@@ -733,7 +733,7 @@ struct ScriptDebugWindow : public Window {
 		this->filter.script_debug_company = CompanyID::Invalid();
 
 		for (const Company *c : Company::Iterate()) {
-			if (c->is_ai) {
+			if (c->Record().is_ai) {
 				this->ChangeToScript(c->index);
 				return;
 			}
@@ -1050,7 +1050,7 @@ struct ScriptDebugWindow : public Window {
 					bool all_unpaused = !Game::IsPaused();
 					if (all_unpaused) {
 						for (const Company *c : Company::Iterate()) {
-							if (c->is_ai && AI::IsPaused(c->index)) {
+							if (c->Record().is_ai && AI::IsPaused(c->index)) {
 								all_unpaused = false;
 								break;
 							}
@@ -1310,7 +1310,7 @@ void ShowScriptDebugWindowIfScriptError()
 	if (_networking && !_network_server) return;
 
 	for (const Company *c : Company::Iterate()) {
-		if (c->is_ai && AI::GetInstance(c->index)->IsDead()) {
+		if (c->Record().is_ai && AI::GetInstance(c->index)->IsDead()) {
 			ShowScriptDebugWindow(c->index);
 			break;
 		}

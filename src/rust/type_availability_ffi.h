@@ -15,8 +15,6 @@ struct OpenTTDEngineCapabilitiesServices;
  * pools nor yield. Engine lifecycle scalar reads end before every callback.
  * Panics and environmental exceptions abort; ordinary play has no throwing leaf. */
 struct OpenTTDTypeAvailabilityServices {
-	uint64_t (*avail_railtypes)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(avail_railtypes);
-	uint64_t (*avail_roadtypes)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(avail_roadtypes);
 	const OpenTTDEngineCapabilitiesServices *capabilities;
 	const OpenTTDEnvironmentServices *environment;
 	const OpenTTDCompanyIdentityServices *identity;

@@ -123,7 +123,7 @@ static std::pair<StringParameter, StringParameter>  ServiceIntervalSettingsValue
 	if (_game_mode == GM_MENU || !Company::IsValidID(_current_company)) {
 		vds = &_settings_client.company.vehicle;
 	} else {
-		vds = &Company::Get(_current_company)->settings.vehicle;
+		vds = &Company::Get(_current_company)->Record().settings.vehicle;
 	}
 
 	StringID str;

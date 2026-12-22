@@ -233,11 +233,8 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     type_availability: unreachable0,
     water_services: unreachable0,
     // Companies.
-    company_human: unreachable1,
-    company_valid: unreachable1,
     current_company: unreachable0,
     local_company: unreachable0,
-    next_company: unreachable1,
     set_local_company_id: unreachable1,
     // Game state, read as values.
     cargo_name: unreachable1,
@@ -321,7 +318,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     currency_spec_set_suffix: unreachable3,
     currency_spec_set_symbol_pos: unreachable2,
     currency_spec_set_to_euro: unreachable2,
-    get_company_info: unreachable2,
     get_error_message_from_location_callback_result: unreachable6,
     get_language: unreachable1,
     get_num_sounds: unreachable0,
@@ -460,12 +456,40 @@ pub(crate) extern "C" fn command_name(_: u8) -> crate::services::ByteSpan {
     crate::services::ByteSpan::of(b"CmdFixture")
 }
 
+/// An empty company pool, never written, behind a `Sync` wrapper for its raw pointers.
+struct EmptyPool(crate::pool::PoolDescriptor);
+#[expect(unsafe_code, reason = "shares the never-written empty descriptor")]
+// SAFETY: The descriptor is empty and nothing writes it; readers only load its counts.
+unsafe impl Sync for EmptyPool {}
+static EMPTY_POOL: EmptyPool = EmptyPool(crate::pool::PoolDescriptor {
+    slots: crate::industrytype::NativeVec::new(),
+    used_bitmap: crate::industrytype::NativeVec::new(),
+    first_free: 0,
+    first_unused: 0,
+    items: 0,
+    checked: 0,
+    cleaning: false,
+    alloc_cache: ptr::null_mut(),
+    max_size: crate::company_type::MAX_COMPANIES as usize,
+    assertions: false,
+});
+/// The binding the tables hold: the address of a descriptor pointer.
+struct EmptyPoolBinding(*const crate::pool::PoolDescriptor);
+#[expect(
+    unsafe_code,
+    reason = "shares the address of the never-written empty descriptor"
+)]
+// SAFETY: The pointer is to the immutable `EMPTY_POOL`.
+unsafe impl Sync for EmptyPoolBinding {}
+static EMPTY_POOL_BINDING: EmptyPoolBinding = EmptyPoolBinding(&raw const EMPTY_POOL.0);
+/// The tables' default company pool: no companies.
+const NO_COMPANIES: *const *const crate::pool::PoolDescriptor = &raw const EMPTY_POOL_BINDING.0;
+
 /// `crate::company::FinanceServices` with every callback unreachable.
 pub(crate) const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
     set_current_company: unreachable1,
     networking: unreachable0,
-    company_finances: unreachable1,
-    company_get_finances: unreachable1,
+    pool: NO_COMPANIES,
     invalidate_company_windows: unreachable1,
 };
 
@@ -582,7 +606,6 @@ pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::Objec
     cost: ptr::null(),
     delete_object: unreachable1,
     get_by_tile: unreachable1,
-    get_company_recolour_offset: unreachable2,
     get_object_index: unreachable1,
     get_object_random_bits: unreachable1,
     get_object_type: unreachable1,
@@ -758,39 +781,10 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
         shared: &SHARED,
         admin_update: unreachable1,
         build_owner_legend: unreachable0,
-        colour: unreachable1,
-        company: unreachable1,
-        company_if_valid: unreachable1,
-        engine_renew: unreachable1,
-        engine_renew_money: unreachable1,
-        engine_renew_months: unreachable1,
         face: unreachable1,
-        finances: unreachable1,
-        index: unreachable1,
-        infrastructure: unreachable1,
-        is_ai: unreachable1,
         is_freight: unreachable1,
-        last_build_coordinate: unreachable1,
-        livery: unreachable1,
-        name: unreachable1,
-        name_1: unreachable1,
-        name_2: unreachable1,
-        next_company: unreachable1,
         objects: unreachable0,
-        president_name: unreachable1,
-        president_name_1: unreachable1,
-        president_name_2: unreachable1,
-        renew_keep_length: unreachable1,
-        renewal_head: unreachable1,
-        set_colour: unreachable2,
-        set_last_build_coordinate: unreachable2,
-        set_name: unreachable2,
-        set_name_1: unreachable2,
-        set_name_2: unreachable2,
-        set_president_name: unreachable2,
-        set_president_name_1: unreachable2,
-        set_president_name_2: unreachable2,
-        vehicle_defaults: unreachable1,
+        pool: NO_COMPANIES,
     };
 
 /// `crate::company::Services` with every callback unreachable.
@@ -808,19 +802,16 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     allocate_company: unreachable2,
     allow_list_add: unreachable2,
     allow_list_remove: unreachable2,
-    can_allocate_company: unreachable0,
     change_window_owner: unreachable2,
     close_company_windows: unreachable1,
     close_construction_windows: unreachable0,
     company_admin_remove: unreachable2,
-    company_count: unreachable0,
     delete_company: unreachable1,
     delete_goal: unreachable1,
     delete_story_page: unreachable1,
     draw_string_company_colour: unreachable1,
     group_all: unreachable2,
     group_default: unreachable2,
-    location_of_hq: unreachable1,
     network_admin_company_new: unreachable1,
     network_clients_to_spectators: unreachable1,
     network_server: unreachable0,
@@ -833,15 +824,11 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     parse_company_manager_face: unreachable1,
     release_free_group: unreachable2,
     send_company_manager_face: unreachable1,
-    set_avail_railtypes: unreachable2,
-    set_avail_roadtypes: unreachable2,
-    set_default_company_settings: unreachable1,
-    set_inaugurated_year: unreachable2,
-    set_inaugurated_year_calendar: unreachable2,
+    set_default_company_settings: unreachable2,
     show_buy_company_dialog: unreachable2,
     show_company_finances: unreachable1,
     snd_play_fx: unreachable1,
-    sync_company_settings: unreachable0,
+    sync_company_settings: unreachable1,
     use_free_group: unreachable1,
     use_free_unit: unreachable2,
 };
@@ -1226,7 +1213,7 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     reset_session_stats: unreachable0,
     road_gui: unreachable0,
     scripts_enabled: unreachable0,
-    set_company_settings: unreachable0,
+    set_company_settings: unreachable1,
     set_sound_ini_set: unreachable0,
     settings_elrail: unreachable1,
     social_callbacks: unreachable0,
@@ -1497,7 +1484,6 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
         clean_gfx: unreachable1,
         water_distance: unreachable2,
         town_id: unreachable1,
-        founder_info: unreachable1,
         psa: unreachable1,
         set_psa: unreachable2,
         unhandled: unreachable4,
@@ -1682,8 +1668,6 @@ pub(crate) const ENGINE: crate::engine::Services = crate::engine::Services {
 /// `crate::type_availability::Services` with every callback unreachable.
 pub(crate) const TYPE_AVAILABILITY: crate::type_availability::Services =
     crate::type_availability::Services {
-        avail_railtypes: unreachable1,
-        avail_roadtypes: unreachable1,
         capabilities: ptr::null(),
         environment: ptr::null(),
         identity: ptr::null(),

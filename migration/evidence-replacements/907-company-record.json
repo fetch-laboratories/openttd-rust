@@ -1,0 +1,13 @@
+[
+  {
+    "retires": [
+      "ctest:Company economy - canonical owner layouts and property copy lifetime"
+    ],
+    "oracle": "Fork-only native case, absent from the pinned original. Besides the ABI layout and service-completeness checks, which stay in the renamed native case \"Company economy - canonical owner layouts\", it copied and assigned a CompanyProperties whose finances lived in a separate Rust box (CompanyFinanceOwner) and checked that the copy got its own box and assignment kept the destination's address. #907 PR 1 deletes that owner: CompanyProperties owns one Rust company record (OpenTTDCompanyRecord, finances included) created by its constructor and freed by its destructor, and its copy constructor and assignment are deleted, so no copy exists to observe. The record's starting state, which a copy used to carry, is the original's member initialisers (company_base.h), observed by the Rust test.",
+    "observations": {
+      "A company's properties start at the original's member initialisers, finances included, in a record of their own": [
+        "rust:lib:company_base::tests::record_default_is_the_member_initialisers"
+      ]
+    }
+  }
+]

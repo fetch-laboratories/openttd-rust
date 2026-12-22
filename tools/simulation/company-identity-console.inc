@@ -9,9 +9,9 @@ static void CompanyIdentityInspect()
 {
 	CompanyControlInspect();
 	for (const Company *c : Company::Iterate()) {
-		fmt::print(stderr, "COMPANY-IDENTITY record {} {} {} {} {} {} {}\n", c->index.base(), to_underlying(c->colour), c->name_1, c->name_2, c->president_name_1, c->president_name_2, c->face.bits);
+		fmt::print(stderr, "COMPANY-IDENTITY record {} {} {} {} {} {} {}\n", c->index.base(), to_underlying(CompanyMembers(c).colour), CompanyMembers(c).name_1, CompanyMembers(c).name_2, CompanyMembers(c).president_name_1, CompanyMembers(c).president_name_2, c->face.bits);
 		for (uint scheme = 0; scheme < LS_END; scheme++) {
-			const Livery &l = c->livery[scheme];
+			const Livery &l = CompanyMembers(c).livery[scheme];
 			fmt::print(stderr, "COMPANY-IDENTITY livery {} {} {} {} {}\n", c->index.base(), scheme, l.in_use.base(), to_underlying(l.colour1), to_underlying(l.colour2));
 		}
 	}
@@ -52,7 +52,11 @@ static void CompanyIdentityProbe()
 	CompanyIdentityResult("rename-collision", Command<CMD_RENAME_COMPANY>::Do(DoCommandFlag::Execute, "Identity Company"), false);
 	CompanyIdentityResult("president-collision", Command<CMD_RENAME_PRESIDENT>::Do(DoCommandFlag::Execute, "Identity President"), false);
 	CompanyIdentityResult("president-auto-company", Command<CMD_RENAME_PRESIDENT>::Do(DoCommandFlag::Execute, "Identity Second"), true);
+#ifdef WITH_RUST
+	if (RustBytesView(CompanyMembers(Company::Get(CompanyID(2))).name) != "Identity Second Transport") FixtureAbort(__LINE__);
+#else
 	if (Company::Get(CompanyID(2))->name != "Identity Second Transport") FixtureAbort(__LINE__);
+#endif
 	CompanyIdentityResult("auto-company-reset", Command<CMD_RENAME_COMPANY>::Do(DoCommandFlag::Execute, ""), true);
 	CompanyIdentityResult("auto-president-reset", Command<CMD_RENAME_PRESIDENT>::Do(DoCommandFlag::Execute, ""), true);
 	_current_company = CompanyID(1);
@@ -78,14 +82,14 @@ static void CompanyIdentityProbe()
 	const auto [child_cost, child] = Command<CMD_CREATE_GROUP>::Do(DoCommandFlag::Execute, VEH_ROAD, root);
 	CompanyIdentityResult("group-root", root_cost, true); CompanyIdentityResult("group-child", child_cost, true);
 	CompanyIdentityResult("group-colour", Command<CMD_SET_GROUP_LIVERY>::Do(DoCommandFlag::Execute, child, false, COLOUR_RED), true);
-	CompanyIdentityResult("colour-duplicate", Command<CMD_SET_COMPANY_COLOUR>::Do({}, LS_DEFAULT, true, Company::Get(CompanyID(2))->colour), false);
+	CompanyIdentityResult("colour-duplicate", Command<CMD_SET_COMPANY_COLOUR>::Do({}, LS_DEFAULT, true, CompanyMembers(Company::Get(CompanyID(2))).colour), false);
 	CompanyIdentityResult("colour-invalid-default", Command<CMD_SET_COMPANY_COLOUR>::Do({}, LS_DEFAULT, true, INVALID_COLOUR), false);
 	CompanyIdentityResult("colour-range", Command<CMD_SET_COMPANY_COLOUR>::Do({}, LS_BUS, true, static_cast<Colours>(COLOUR_END)), false);
 	CompanyIdentityResult("colour-invalid-scheme", Command<CMD_SET_COMPANY_COLOUR>::Do({}, LS_END, true, COLOUR_BLUE), false);
 	Colours unused = COLOUR_BEGIN;
 	for (; unused < COLOUR_END; unused = static_cast<Colours>(unused + 1)) {
 		bool used = false;
-		for (const Company *cc : Company::Iterate()) used |= cc->colour == unused;
+		for (const Company *cc : Company::Iterate()) used |= CompanyMembers(cc).colour == unused;
 		if (!used) break;
 	}
 	CompanyIdentityResult("colour", Command<CMD_SET_COMPANY_COLOUR>::Do(DoCommandFlag::Execute, LS_DEFAULT, true, unused), true);
@@ -97,7 +101,7 @@ static void CompanyIdentityProbe()
 	if (Group::Get(child)->livery.in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary}) || Group::Get(child)->livery.colour2 != unused) FixtureAbort(__LINE__);
 	/* Same town input forces the second company's generated-name collision path. */
 	for (CompanyID id : {CompanyID(1), CompanyID(2)}) {
-		Company *cc = Company::Get(id); cc->name_1 = STR_SV_UNNAMED; cc->name_2 = 0; cc->last_build_coordinate = c->last_build_coordinate;
+		Company *cc = Company::Get(id); CompanyMembers(cc).name_1 = STR_SV_UNNAMED; CompanyMembers(cc).name_2 = 0; CompanyMembers(cc).last_build_coordinate = CompanyMembers(c).last_build_coordinate;
 	}
 	CompanyIdentityInspect();
 	fmt::print(stderr, "COMPANY-IDENTITY complete true\n");

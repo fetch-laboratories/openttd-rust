@@ -23,7 +23,8 @@ use crate::bitmath_func::{has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, OpenTTDCompany};
+use crate::company::CompanyRef;
+use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
 use crate::engine_capabilities::{
     can_carry_cargo, get, get_articulated_refit_masks, get_cargo_types_of_articulated_parts,
@@ -454,7 +455,7 @@ fn get_new_engine_type(
     w: &Services,
     cost: Cost<'_>,
     v: VehicleRef,
-    c: *const OpenTTDCompany,
+    c: CompanyRef,
     always_replace: bool,
 ) -> EngineID {
     native_assert!(v.r#type() != VehicleType::VEH_TRAIN || !v.is_articulated_part());
@@ -535,7 +536,7 @@ fn build_replacement_vehicle(
     let b = w.build();
     let base = b.refit.common.base;
     let groups = base.groups;
-    let c = (w.company().identity.company)(groups.current_company());
+    let c = CompanyRef::get(w.company(), groups.current_company());
     let e = get_new_engine_type(w, cost, old_veh, c, true);
     if cost.failed() {
         return None;
@@ -1516,9 +1517,8 @@ pub(crate) fn cmd_autoreplace_vehicle(
         return cmd_error(cost);
     }
 
-    let identity = w.company().identity;
-    let c = (identity.company)(groups.current_company());
-    let mut wagon_removal = (identity.renew_keep_length)(c);
+    let c = CompanyRef::get(w.company(), groups.current_company());
+    let mut wagon_removal = c.renew_keep_length();
 
     if let Some(g) = group_get_if_valid(groups, v.group_id()) {
         wagon_removal = g.flags().test(GroupFlag::ReplaceWagonRemoval);
@@ -1673,11 +1673,9 @@ pub(crate) fn cmd_set_auto_replace(
     let identity = w.company().identity;
     let groups = identity.groups;
     let current_company = groups.current_company();
-    // `Company::GetIfValid(_current_company)`.
-    let c = (identity.company_if_valid)(current_company);
-    if c.is_null() {
+    let Some(c) = CompanyRef::get_if_valid(identity, current_company) else {
         return cmd_error(cost);
-    }
+    };
 
     let g = group_get_if_valid(groups, id_g);
     if match g {
@@ -1699,14 +1697,7 @@ pub(crate) fn cmd_set_auto_replace(
 
     if new_engine_type == EngineID::Invalid {
         // `RemoveEngineReplacementForCompany(c, ...)`.
-        remove_engine_replacement(
-            groups,
-            cost,
-            (identity.renewal_head)(c),
-            old_engine_type,
-            id_g,
-            flags,
-        );
+        remove_engine_replacement(groups, cost, c.renewal_head(), old_engine_type, id_g, flags);
     } else {
         if !is_valid_id(capabilities, new_engine_type) {
             return cmd_error(cost);
@@ -1719,7 +1710,7 @@ pub(crate) fn cmd_set_auto_replace(
         add_engine_replacement(
             groups,
             cost,
-            (identity.renewal_head)(c),
+            c.renewal_head(),
             EngineRenewRule {
                 old_engine: old_engine_type,
                 new_engine: new_engine_type,

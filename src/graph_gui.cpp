@@ -887,7 +887,7 @@ public:
 			if (c == nullptr) continue;
 
 			DataSet &dataset = this->data.emplace_back();
-			dataset.colour = GetColourGradient(c->colour, SHADE_LIGHTER);
+			dataset.colour = GetColourGradient(c->Record().colour, SHADE_LIGHTER);
 			dataset.exclude_bit = k.base();
 
 			for (int j = this->num_on_x_axis, i = 0; --j >= 0;) {

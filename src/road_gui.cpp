@@ -1775,7 +1775,7 @@ DropDownList GetRoadTypeDropDownList(RoadTramTypes rtts, bool for_replacement, b
 		avail_roadtypes = GetCompanyRoadTypes(c->index, false);
 		used_roadtypes  = GetRoadTypes(false);
 	} else {
-		avail_roadtypes = c->avail_roadtypes;
+		avail_roadtypes = c->Record().avail_roadtypes;
 		used_roadtypes  = GetRoadTypes(true);
 	}
 

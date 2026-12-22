@@ -10,10 +10,10 @@
 use super::*;
 use crate::company_type::CompanyMask;
 use crate::fleet::tests::{
-    COSTS, CURRENT, FINANCES, IDENTITY, RENEWALS, SHARED_TABLE, World, call, calls, execute,
-    group_all, group_default, run, table, vehicle,
+    COSTS, CURRENT, SHARED_TABLE, World, call, calls, execute, finances, group_all, group_default,
+    identity, renewals, run, set_renewals, table, vehicle,
 };
-use crate::fleet::{EngineRenewList, GroupServices, OpenTTDEngineRenew, Renew};
+use crate::fleet::{GroupServices, OpenTTDEngineRenew, Renew};
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::window_func::testing::{Effect, take};
 use std::cell::Cell;
@@ -29,18 +29,6 @@ thread_local! {
 
 // The company table: the company pool, which holds company 0 only, its renewal list and its
 // group pool.
-extern "C" fn company_if_valid(index: CompanyID) -> *mut OpenTTDCompany {
-    call(format!("company_if_valid {}", index.base()));
-    if index == CompanyID::from_base(0) {
-        ptr::NonNull::dangling().as_ptr()
-    } else {
-        ptr::null_mut()
-    }
-}
-extern "C" fn renewal_head(_: *const OpenTTDCompany) -> *mut EngineRenewList {
-    call("renewal_head");
-    RENEWALS.with(Cell::as_ptr).cast()
-}
 extern "C" fn local_company() -> u8 {
     LOCAL.get().base()
 }
@@ -71,7 +59,7 @@ fn seed_rule() {
         group_id: GroupID::ALL_GROUP.base(),
         replace_when_old: false,
     }));
-    RENEWALS.set(ptr::from_mut(rule).cast());
+    set_renewals(ptr::from_mut(rule).cast());
 }
 
 fn engine_shared() -> &'static crate::services::Services {
@@ -109,10 +97,8 @@ extern "C" fn company_table() -> *const crate::company::Services {
         static TABLE: &'static crate::company::Services =
             Box::leak(Box::new(crate::company::Services {
                 identity: Box::leak(Box::new(crate::company_identity::Services {
-                    company_if_valid,
                     groups: groups(),
-                    renewal_head,
-                    ..IDENTITY
+                    ..*identity()
                 })),
                 shared: Box::leak(Box::new(crate::services::Services {
                     local_company,
@@ -187,7 +173,7 @@ fn services() -> Services {
     let commands: &'static crate::services::CommandServices =
         Box::leak(Box::new(crate::services::CommandServices {
             company: company_table,
-            finance: &FINANCES,
+            finance: finances(),
             cost: &COSTS,
             // SAFETY: The company table lives for the process.
             shared: unsafe { &*company_table() }.shared,
@@ -251,7 +237,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(calls(), ["company_if_valid 9"]);
+    assert_eq!(calls(), Vec::<String>::new());
     CURRENT.set(0);
 
     // A valid group of another company: no engine lookup.
@@ -265,7 +251,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(calls(), ["company_if_valid 0", "get_if_valid 2"]);
+    assert_eq!(calls(), ["get_if_valid 2"]);
 
     // An invalid group that is neither `ALL_GROUP` nor `DEFAULT_GROUP`: no engine lookup.
     assert_eq!(
@@ -278,7 +264,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(calls(), ["company_if_valid 0", "get_if_valid 9"]);
+    assert_eq!(calls(), ["get_if_valid 9"]);
 
     // An invalid old engine.
     assert_eq!(
@@ -291,10 +277,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(
-        calls(),
-        ["company_if_valid 0", all.as_str(), "engine_if_valid 7"]
-    );
+    assert_eq!(calls(), [all.as_str(), "engine_if_valid 7"]);
 
     // A train group for an aircraft engine.
     assert_eq!(
@@ -307,15 +290,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(
-        calls(),
-        [
-            "company_if_valid 0",
-            "get_if_valid 3",
-            "engine_if_valid 1",
-            "engine 1"
-        ]
-    );
+    assert_eq!(calls(), ["get_if_valid 3", "engine_if_valid 1", "engine 1"]);
 
     // A new engine that names no engine: no validity check.
     assert_eq!(
@@ -331,7 +306,6 @@ fn cmd_set_auto_replace_guards_and_windows() {
     assert_eq!(
         calls(),
         [
-            "company_if_valid 0",
             all.as_str(),
             "engine_if_valid 1",
             "engine 1",
@@ -355,7 +329,6 @@ fn cmd_set_auto_replace_guards_and_windows() {
     assert_eq!(
         calls(),
         [
-            "company_if_valid 0",
             all.as_str(),
             "engine_if_valid 1",
             "engine 1",
@@ -367,7 +340,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
             "engine_if_valid 2"
         ]
     );
-    assert!(RENEWALS.get().is_null());
+    assert!(renewals().is_null());
     assert_eq!(take(), []);
     // The rejection is the plane and helicopter's, not the buildability's.
     assert!(crate::engine::is_engine_buildable(
@@ -391,7 +364,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
     );
     let remove = |flags| {
         seed_rule();
-        let rule = RENEWALS.get();
+        let rule = renewals();
         let result = set_auto_replace(
             &w,
             flags,
@@ -401,10 +374,10 @@ fn cmd_set_auto_replace_guards_and_windows() {
         );
         let effects = calls()
             .into_iter()
-            .filter(|c| c == "renewal_head" || c == "renew_delete" || c.starts_with("invalidate"))
+            .filter(|c| c == "renew_delete" || c.starts_with("invalidate"))
             .collect::<Vec<_>>();
         // The list head after the command: null once the only rule is removed, else the rule.
-        let head = RENEWALS.get();
+        let head = renewals();
         (result, head == rule, head.is_null(), effects, take())
     };
     assert_eq!(
@@ -413,11 +386,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
             None,
             false,
             true,
-            vec![
-                "renewal_head".to_owned(),
-                "renew_delete".to_owned(),
-                invalidate
-            ],
+            vec!["renew_delete".to_owned(), invalidate],
             vec![
                 Effect::SetWindowDirty(WindowClass::WC_REPLACE_VEHICLE, aircraft),
                 group_list,
@@ -431,22 +400,16 @@ fn cmd_set_auto_replace_guards_and_windows() {
             None,
             false,
             true,
-            vec!["renewal_head".to_owned(), "renew_delete".to_owned()],
+            vec!["renew_delete".to_owned()],
             vec![group_list]
         )
     );
     LOCAL.set(CompanyID::from_base(0));
     assert_eq!(
         remove(DoCommandFlags::EMPTY),
-        (
-            None,
-            true,
-            false,
-            vec!["renewal_head".to_owned()],
-            Vec::new()
-        )
+        (None, true, false, Vec::<String>::new(), Vec::new())
     );
-    RENEWALS.set(ptr::null_mut());
+    set_renewals(ptr::null_mut());
 }
 
 /// Evidence 2: `GetNewEngineType` on the rear head of a dual-headed engine returns
@@ -463,7 +426,13 @@ fn get_new_engine_type_rear_head() {
     assert_eq!(
         run(|cost| {
             cost.error(crate::strings_type::StringID::from_base(1));
-            e = get_new_engine_type(&w, cost, rear, ptr::null(), true);
+            e = get_new_engine_type(
+                &w,
+                cost,
+                rear,
+                crate::company::CompanyRef::get(identity(), CompanyID::from_base(0)),
+                true,
+            );
         }),
         None
     );
@@ -489,7 +458,13 @@ fn get_new_engine_type_assertion() {
         ),
     );
     run(|cost| {
-        get_new_engine_type(&w, cost, part, ptr::null(), true);
+        get_new_engine_type(
+            &w,
+            cost,
+            part,
+            crate::company::CompanyRef::get(identity(), CompanyID::from_base(0)),
+            true,
+        );
     });
     unreachable!("the assertion ends the child");
 }

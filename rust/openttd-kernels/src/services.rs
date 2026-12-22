@@ -265,16 +265,10 @@ pub struct Services {
     /// static-init cycles.
     pub water_services: extern "C" fn() -> *const crate::water::WaterServices,
     // Companies.
-    /// `Company::IsValidHumanID(company)`.
-    pub company_human: extern "C" fn(u8) -> bool,
-    /// `Company::IsValidID(company)`.
-    pub company_valid: extern "C" fn(u8) -> bool,
     /// `_current_company`, read at the original's observation point.
     pub current_company: extern "C" fn() -> u8,
     /// `_local_company`, read at the original's observation point.
     pub local_company: extern "C" fn() -> u8,
-    /// The ID of the first company of `Company::Iterate(from)`, or 255 past the end.
-    pub next_company: extern "C" fn(u8) -> u8,
     /// `_local_company = company`.
     pub set_local_company_id: extern "C" fn(u8),
     // Game state, read as values.
@@ -451,9 +445,6 @@ pub struct Services {
     pub currency_spec_set_symbol_pos: extern "C" fn(usize, u8),
     /// Store `_currency_specs[index].to_euro`.
     pub currency_spec_set_to_euro: extern "C" fn(usize, i32),
-    /// `GetCompanyInfo(owner, l)`: company information like in vehicle var 43 or station var
-    /// 43, for `owner` and its livery `l`, or its default livery where `l` is null.
-    pub get_company_info: extern "C" fn(u8, *const crate::livery::Livery) -> u32,
     /// `GetErrorMessageFromLocationCallbackResult(cb_res, textstack, grffile,
     /// default_error)`: the error message of a shape, location or slope check callback
     /// result, written to `out`, with the text parameter stack as an address and length.
@@ -742,11 +733,8 @@ crate::abi::layouts! {
         type_availability,
         water_services,
         // Companies.
-        company_human,
-        company_valid,
         current_company,
         local_company,
-        next_company,
         set_local_company_id,
         // Game state, read as values.
         cargo_name,
@@ -830,7 +818,6 @@ crate::abi::layouts! {
         currency_spec_set_suffix,
         currency_spec_set_symbol_pos,
         currency_spec_set_to_euro,
-        get_company_info,
         get_error_message_from_location_callback_result,
         get_language,
         get_num_sounds,
@@ -940,12 +927,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn two_types(_: u8, _: u8) -> bool {
         false
     }
-    extern "C" fn company_valid(_: u8) -> bool {
-        false
-    }
-    extern "C" fn next_company(_: u8) -> u8 {
-        u8::MAX
-    }
     extern "C" fn town_owner(_: *const crate::town_type::TownHandle) -> *mut crate::town::State {
         std::ptr::null_mut()
     }
@@ -962,7 +943,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         random,
         // Tables of other owners.
         command_post: crate::test_tables::unreachable0,
-        company_identity: crate::test_tables::unreachable0,
+        company_identity: crate::test_kit::no_companies,
         map: crate::map_func::fixture::statics(),
         movement: std::ptr::null(),
         pbs_services: crate::test_tables::unreachable1,
@@ -979,11 +960,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         type_availability: crate::test_tables::unreachable0,
         water_services: crate::test_tables::unreachable0,
         // Companies.
-        company_human: company_valid,
-        company_valid,
         current_company,
         local_company: current_company,
-        next_company,
         set_local_company_id: crate::test_tables::unreachable1,
         // Game state, read as values.
         cargo_name,
@@ -1067,7 +1045,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         currency_spec_set_suffix: crate::test_tables::unreachable3,
         currency_spec_set_symbol_pos: crate::test_tables::unreachable2,
         currency_spec_set_to_euro: crate::test_tables::unreachable2,
-        get_company_info: crate::test_tables::unreachable2,
         get_error_message_from_location_callback_result: crate::test_tables::unreachable6,
         get_language: crate::test_tables::unreachable1,
         get_num_sounds: crate::test_tables::unreachable0,

@@ -57,6 +57,13 @@
 #endif
 #include "grf-file-fixture.hpp"
 #include "grf-config-fixture.hpp"
+/** A company's members: the candidate's record, the reference's company. */
+#ifdef WITH_RUST
+#include "rust/owned_bytes.h"
+template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
+#else
+template <class T> static auto &CompanyMembers(T *c) { return *c; }
+#endif
 
 [[noreturn]] static void FixtureAbort(int line) { fmt::print(stderr, "FLEET setup-failure {}\n", line); std::fflush(stderr); std::abort(); }
 static bool SameRandom(const SavedRandomSeeds &a, const SavedRandomSeeds &b);
@@ -1584,9 +1591,9 @@ static bool FleetScenario(std::span<std::string_view> args)
 		Vehicle *v = Vehicle::Get(VehicleID(12));
 		if (FIXTURE_GET(v, Type, type) != VEH_ROAD || FIXTURE_GET(v, VehStatus, vehstatus).Test(VehState::Stopped) || !v->current_order.IsType(OT_GOTO_DEPOT) || FIXTURE_GET(v, Owner, owner) != _local_company) FixtureAbort(__LINE__);
 		Company *c = Company::Get(FIXTURE_GET(v, Owner, owner));
-		c->settings.engine_renew = true;
+		CompanyMembers(c).settings.engine_renew = true;
 		FIXTURE_SET(v, Age, age, TimerGameCalendar::Date(FIXTURE_GET(v, MaxAge, max_age).base() + 366));
-		if (args[1] == "drain-cash") CompanyMoney(c) = Money(c->settings.engine_renew_money);
+		if (args[1] == "drain-cash") CompanyMoney(c) = Money(CompanyMembers(c).settings.engine_renew_money);
 		_drain_vehicle = v->index;
 		_drain_unit = FIXTURE_FIELD(v, unitnumber);
 		fmt::print(stderr, "FLEET drain input {} {} {}\n", v->index, FIXTURE_GET(v, EngineType, engine_type), CompanyMoney(c));

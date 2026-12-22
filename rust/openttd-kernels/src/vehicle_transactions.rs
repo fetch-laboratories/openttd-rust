@@ -205,7 +205,7 @@ pub(crate) unsafe fn cmd_change_service_int(
     // The original resolves the company once, after ownership succeeds.
     let company = s.owner_company(owner);
     if !is_custom {
-        is_percent = s.interval_is_percent_of(company);
+        is_percent = TransactionServices::interval_is_percent_of(company);
     }
     if is_custom {
         if serv_int != (s.interval_clamp)(i32::from(serv_int), is_percent) {
@@ -892,37 +892,29 @@ impl TransactionServices {
         unsafe { &*(self.commands.company)() }
     }
     /// `Company::Get(owner)`.
-    pub(crate) fn owner_company(
-        &self,
-        owner: CompanyID,
-    ) -> *mut crate::company_type::OpenTTDCompany {
-        (self.company_table().identity.company)(owner)
+    pub(crate) fn owner_company(&self, owner: CompanyID) -> crate::company::CompanyRef {
+        crate::company::CompanyRef::get(self.company_table(), owner)
     }
     /// `company->settings.vehicle.servint_ispercent` of a resolved company.
-    pub(crate) fn interval_is_percent_of(
-        &self,
-        company: *mut crate::company_type::OpenTTDCompany,
-    ) -> bool {
-        let defaults = (self.company_table().identity.vehicle_defaults)(company);
-        crate::raw_field::read_field!(defaults, servint_ispercent)
+    #[expect(unsafe_code, reason = "a field-sized load of the live company record")]
+    pub(crate) fn interval_is_percent_of(company: crate::company::CompanyRef) -> bool {
+        crate::raw_field::read_field!(company.vehicle_defaults(), servint_ispercent)
     }
     /// `CompanyServiceInterval(company, kind)` of a resolved company.
     pub(crate) fn interval_default_of(
         &self,
-        company: *mut crate::company_type::OpenTTDCompany,
+        company: crate::company::CompanyRef,
         kind: VehicleType,
     ) -> i32 {
-        let table = self.company_table();
         crate::company::company_service_interval(
-            (table.settings)(),
-            table.identity,
+            (self.company_table().settings)(),
             Some(company),
             kind,
         )
     }
     /// `Company::Get(owner)->settings.vehicle.servint_ispercent`.
     pub(crate) fn interval_is_percent(&self, owner: CompanyID) -> bool {
-        self.interval_is_percent_of(self.owner_company(owner))
+        Self::interval_is_percent_of(self.owner_company(owner))
     }
     /// `GetServiceIntervalForType`'s default: the owner's service interval for
     /// vehicles of `kind`.

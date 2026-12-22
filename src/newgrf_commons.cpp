@@ -218,18 +218,6 @@ uint32_t GetTerrainType(TileIndex tile, TileContext context)
 }
 
 /**
- * Returns company information like in vehicle var 43 or station var 43.
- * @param owner Owner of the object.
- * @param l Livery of the object; nullptr to use default.
- * @return NewGRF company information.
- */
-uint32_t GetCompanyInfo(CompanyID owner, const Livery *l)
-{
-	if (l == nullptr && Company::IsValidID(owner)) l = &Company::Get(owner)->livery[LS_DEFAULT];
-	return owner.base() | (Company::IsValidAiID(owner) ? 0x10000 : 0) | (l != nullptr ? (l->colour1 << 24) | (l->colour2 << 28) : 0);
-}
-
-/**
  * Get the error message from a shape/location/slope check callback result.
  * @param cb_res Callback result to translate. If bit 10 is set this is a standard error message, otherwise a NewGRF provided string.
  * @param textstack Text parameter stack.

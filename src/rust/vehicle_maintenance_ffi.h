@@ -12,6 +12,7 @@
 #include "vehicle_ffi.h"
 #include "services_ffi.h"
 struct Company;
+struct OpenTTDCompanyRecord;
 struct OpenTTDClockServices;
 struct OpenTTDCompanyIdentityServices;
 struct OpenTTDFleetGroupServices;
@@ -36,7 +37,7 @@ extern "C" {
 	extern "C++" inline bool openttd_rust_vehicle_needs_automatic_service(OpenTTDVehicle *a0, const OpenTTDVehicleServices *a1) { return openttd_rust_vehicle_needs_automatic_service_abi(a0, a1) != 0; }
 	uint8_t openttd_rust_vehicle_handle_breakdown_abi(OpenTTDVehicle *, const OpenTTDVehicleServices *);
 	extern "C++" inline bool openttd_rust_vehicle_handle_breakdown(OpenTTDVehicle *a0, const OpenTTDVehicleServices *a1) { return openttd_rust_vehicle_handle_breakdown_abi(a0, a1) != 0; }
-	uint8_t openttd_rust_vehicle_needs_renew_abi(OpenTTDVehicle *, const OpenTTDVehicleServices *, const Company *, bool);
-	extern "C++" inline bool openttd_rust_vehicle_needs_renew(OpenTTDVehicle *a0, const OpenTTDVehicleServices *a1, const Company *a2, bool a3) { return openttd_rust_vehicle_needs_renew_abi(a0, a1, a2, a3) != 0; }
+	uint8_t openttd_rust_vehicle_needs_renew_abi(OpenTTDVehicle *, const OpenTTDVehicleServices *, OpenTTDCompanyRecord *, bool);
+	extern "C++" inline bool openttd_rust_vehicle_needs_renew(OpenTTDVehicle *a0, const OpenTTDVehicleServices *a1, OpenTTDCompanyRecord *a2, bool a3) { return openttd_rust_vehicle_needs_renew_abi(a0, a1, a2, a3) != 0; }
 }
 #endif /* RUST_VEHICLE_MAINTENANCE_FFI_H */

@@ -537,12 +537,33 @@ pub unsafe extern "C" fn openttd_rust_convert_8bit_boolean_callback(
 /// `GetCompanyInfo`: returns company information like in vehicle var 43 or station var 43.
 /// `owner` is the owner of the entity, and `l` its livery, or null to use the owner's default
 /// livery.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads of the given or the company's livery"
+)]
 pub(crate) fn get_company_info(
     shared: &crate::services::Services,
     owner: crate::company_type::CompanyID,
-    l: *const crate::livery::Livery,
+    mut l: *const crate::livery::Livery,
 ) -> u32 {
-    (shared.get_company_info)(owner.base(), l)
+    let pool = crate::company_base::CompanyPoolSource::company_pool(shared);
+    if l.is_null() && crate::company_base::is_valid_id(&pool, owner) {
+        l = crate::company::CompanyRef::get(&pool, owner)
+            .livery(crate::livery::LiveryScheme::LS_DEFAULT)
+            .cast_const();
+    }
+    u32::from(owner.base())
+        | if crate::company_base::is_valid_ai_id(&pool, owner) {
+            0x10000
+        } else {
+            0
+        }
+        | if l.is_null() {
+            0
+        } else {
+            (u32::from(crate::raw_field::read_field!(l, colour1).to_underlying()) << 24)
+                | (u32::from(crate::raw_field::read_field!(l, colour2).to_underlying()) << 28)
+        }
 }
 
 /// `ConvertBooleanCallback`: converts a callback result into a boolean. For grf version < 8

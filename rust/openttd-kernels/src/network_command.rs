@@ -761,7 +761,7 @@ pub(crate) fn receive_client(
 
     if !CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
         .test(CommandFlag::Spectator)
-        && !(s.company.shared.company_valid)(cp.company.base())
+        && !crate::company_base::is_valid_id(s.company.shared, cp.company)
         && client_id(ci) != ClientID::CLIENT_ID_SERVER
     {
         iconsole_print!(
@@ -807,7 +807,9 @@ pub(crate) fn receive_client(
         }
 
         /* Check if we are full - else it's possible for spectators to send a CMD_COMPANY_CTRL and the company is created regardless of max_companies! */
-        if (s.company.company_count)() >= usize::from(s.company.shared.settings().max_companies()) {
+        if crate::company_base::get_num_items(s.company)
+            >= usize::from(s.company.shared.settings().max_companies())
+        {
             crate::network_server::network_server_send_chat(
                 NetworkAction::NETWORK_ACTION_SERVER_MESSAGE,
                 DestType::DESTTYPE_CLIENT,
@@ -921,9 +923,6 @@ mod tests {
     extern "C" fn allow_list_flags(_: u8) -> u16 {
         CommandFlags::from_element(CommandFlag::NoEst).base()
     }
-    extern "C" fn valid_company(company: u8) -> bool {
-        company == 3
-    }
     extern "C" fn any_command(cmd: u8) -> bool {
         Commands::from_underlying(cmd) == Commands::CMD_COMPANY_ALLOW_LIST_CTRL
     }
@@ -995,9 +994,11 @@ mod tests {
             max_commands_in_queue: Box::leak(Box::new(16_u16)),
             ..crate::settings_type::SettingAddresses::NULL
         }));
+        // Company 3 is the only valid company.
+        crate::test_kit::valid_companies(&[3]);
         let shared = Box::leak(Box::new(crate::services::Services {
             command_post,
-            company_valid: valid_company,
+            company_identity: crate::test_kit::company_identity,
             settings,
             ..crate::test_tables::SHARED
         }));

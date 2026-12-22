@@ -411,19 +411,11 @@ impl<'a> Ctx<'a> {
     }
     /// `Company::IsValidID(c)`.
     fn company_is_valid_id(&self, c: CompanyID) -> bool {
-        (self.shared.company_valid)(c.base())
+        crate::company_base::is_valid_id(self.shared, c)
     }
     /// `Company::GetIfValid(c)`.
     fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
         CompanyRef::get_if_valid(self.company.identity, c)
-    }
-    /// `&c->infrastructure` of the live company `c`.
-    fn infrastructure(&self, c: &CompanyRef) -> *mut CompanyInfrastructure {
-        c.infrastructure(self.company.identity)
-    }
-    /// `c->is_ai` of the live company `c`.
-    fn is_ai(&self, c: &CompanyRef) -> bool {
-        (self.company.identity.is_ai)(c.company)
     }
     /// `_settings_game.construction.max_bridge_length`.
     fn max_bridge_length(&self) -> u16 {
@@ -1064,7 +1056,7 @@ impl<'a> Ctx<'a> {
             // `c->infrastructure`, resolved at its first access.
             let infrastructure = std::cell::OnceCell::new();
             let infrastructure =
-                |c: &CompanyRef| *infrastructure.get_or_init(|| self.infrastructure(c));
+                |c: &CompanyRef| *infrastructure.get_or_init(|| c.infrastructure());
             match transport_type {
                 TransportType::TRANSPORT_RAIL => {
                     /* Add to company infrastructure count if required. */
@@ -1212,7 +1204,7 @@ impl<'a> Ctx<'a> {
         let c = self.company_get_if_valid(company);
         if !flags.test(DoCommandFlag::QueryCost)
             || c.as_ref()
-                .is_some_and(|c| self.is_ai(c) && company != self.local_company())
+                .is_some_and(|c| c.is_ai() && company != self.local_company())
         {
             if flags.test(DoCommandFlag::QueryCost) {
                 w::hit(w::TB_AI_QUERY);
@@ -1465,7 +1457,7 @@ impl<'a> Ctx<'a> {
                 .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR);
             if transport_type == TransportType::TRANSPORT_RAIL {
                 if let Some(c) = &c {
-                    Self::add_rail_infrastructure(self.infrastructure(c), railtype, num_pieces);
+                    Self::add_rail_infrastructure(c.infrastructure(), railtype, num_pieces);
                 }
                 (self.s.make_rail_tunnel)(start_tile.base(), company.base(), direction, railtype);
                 (self.s.make_rail_tunnel)(
@@ -1480,7 +1472,7 @@ impl<'a> Ctx<'a> {
                 if let Some(c) = &c {
                     // A full diagonal road has two road bits.
                     Self::add_road_infrastructure(
-                        self.infrastructure(c),
+                        c.infrastructure(),
                         roadtype,
                         num_pieces.wrapping_mul(2),
                     );

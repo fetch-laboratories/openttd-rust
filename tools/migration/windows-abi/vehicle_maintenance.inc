@@ -20,10 +20,20 @@ static void VehicleMaintenanceBoundary()
 	auto &maintenance = _vehicle_maintenance_probe;
 	static OpenTTDVehicleResolverServices resolver{};
 	resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 7; };
+	/* Company 0 alone in the company pool: autorenew off, four months early. */
+	static OpenTTDCompanyRecord *owner = openttd_rust_company_record_new();
+	owner->shell = reinterpret_cast<Company *>(&company_shell);
+	owner->index = CompanyID(0);
+	owner->settings.engine_renew = false;
+	owner->settings.engine_renew_months = -4;
+	static RustPoolSlot slot{&company_shell, owner};
+	static RustPoolDescriptor pool{};
+	pool.slots = {&slot, 1, 0};
+	pool.first_unused = pool.items = 1;
+	pool.max_size = MAX_COMPANIES;
+	static const RustPoolDescriptor *const pool_address = &pool;
 	static OpenTTDCompanyIdentityServices company{};
-	company.company = [](uint8_t id) noexcept -> Company * { CHECK(id == 0); return reinterpret_cast<Company *>(&company_shell); };
-	company.engine_renew = [](const Company *c) noexcept { CHECK(c == reinterpret_cast<const Company *>(&company_shell)); return false; };
-	company.engine_renew_months = [](const Company *c) noexcept -> int16_t { CHECK(c == reinterpret_cast<const Company *>(&company_shell)); return -4; };
+	company.pool = &pool_address;
 	maintenance.company = &company;
 	const auto shared = OpenTTDFixtureSharedServices(nullptr, TreeRandom);
 	RoadTestTables tables(&shared);
@@ -36,7 +46,6 @@ static void VehicleMaintenanceBoundary()
 	record.max_age = 100;
 	auto *shell = &record;
 	openttd_rust_vehicle_decrease_value(shell, &base);
-	const auto *owner = reinterpret_cast<const Company *>(&company_shell);
 	CHECK(openttd_rust_vehicle_needs_renew(shell, &base, owner, false));
 	CHECK(!openttd_rust_vehicle_needs_renew(shell, &base, owner, true));
 	CHECK(_vehicle_maintenance_details_dirty == 1 && record.value == -255);

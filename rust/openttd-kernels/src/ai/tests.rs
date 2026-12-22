@@ -5,11 +5,10 @@
 //! The leaves are `script_instance`'s recording table; the company table is this module's
 //! fixture, whose companies are handles the leaves never dereference.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::sync::MutexGuard;
 
 use super::*;
-use crate::company_type::OpenTTDCompany;
 use crate::framerate_type::testing::Effect as Measured;
 use crate::script_instance::tests::{COMPANIES, Call, WORLD, bind, raise, take};
 
@@ -19,23 +18,28 @@ thread_local! {
     pub(crate) static SERVER: Cell<bool> = const { Cell::new(false) };
     static DEDICATED: Cell<bool> = const { Cell::new(false) };
     pub(crate) static CURRENT: Cell<u8> = const { Cell::new(0x10) };
-    /// Each valid company's `is_ai`, by index.
-    static VALID: RefCell<[Option<bool>; 15]> = const { RefCell::new([None; 15]) };
+    /// This thread's leaked company pool.
+    static POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
     static MULTIPLAYER: Cell<bool> = const { Cell::new(false) };
     static SPEED: Cell<u8> = const { Cell::new(4) };
 }
 
-/// The handle of company `index`.
-fn handle(index: u8) -> *mut OpenTTDCompany {
-    std::ptr::without_provenance_mut(usize::from(index) + 1)
-}
-/// The index of a handle.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "handles are built from indices"
-)]
-fn index_of(c: *mut OpenTTDCompany) -> u8 {
-    (c as usize - 1) as u8
+/// This thread's companies: a pool whose extent is the original's 15 slots.
+#[expect(unsafe_code, reason = "reborrows the thread's leaked pool")]
+fn pool() -> &'static mut crate::test_kit::TestCompanies {
+    POOL.with(|p| {
+        let mut pool = p.get();
+        if pool.is_null() {
+            let companies = crate::test_kit::TestCompanies::new().leak();
+            // A company at the last slot, deleted, leaves the extent at 15.
+            companies.add(CompanyID::from_base(14), |_| {});
+            companies.remove(CompanyID::from_base(14));
+            pool = companies;
+            p.set(pool);
+        }
+        // SAFETY: The thread's leaked pool, borrowed for one call at a time.
+        unsafe { &mut *pool }
+    })
 }
 
 extern "C" fn networking() -> bool {
@@ -53,37 +57,6 @@ extern "C" fn current_company() -> u8 {
 extern "C" fn set_current_company(c: u8) {
     CURRENT.set(c);
 }
-extern "C" fn company_if_valid(c: CompanyID) -> *mut OpenTTDCompany {
-    let valid = VALID.with(|v| v.borrow().get(usize::from(c.base())).copied().flatten());
-    if valid.is_some() {
-        handle(c.base())
-    } else {
-        std::ptr::null_mut()
-    }
-}
-extern "C" fn company_valid(c: u8) -> bool {
-    !company_if_valid(CompanyID::from_base(c)).is_null()
-}
-extern "C" fn is_ai(c: *mut OpenTTDCompany) -> bool {
-    VALID.with(|v| v.borrow()[usize::from(index_of(c))] == Some(true))
-}
-extern "C" fn index(c: *mut OpenTTDCompany) -> CompanyID {
-    CompanyID::from_base(index_of(c))
-}
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the fixture's pool has 15 slots"
-)]
-extern "C" fn next_company(from: u32) -> *mut OpenTTDCompany {
-    VALID.with(|v| {
-        v.borrow()
-            .iter()
-            .enumerate()
-            .skip(from as usize)
-            .find(|(_, c)| c.is_some())
-            .map_or(std::ptr::null_mut(), |(i, _)| handle(i as u8))
-    })
-}
 
 /// The info of `company`'s running AI, or null.
 #[expect(unsafe_code, reason = "reads the process-wide core")]
@@ -98,6 +71,7 @@ use crate::test_kit::leak;
 /// tables installed, with no companies, offline, at competitor speed 4.
 pub(crate) struct Fixture {
     _lock: MutexGuard<'static, ()>,
+    _identity: crate::test_kit::ScopedTls<*const crate::company_identity::Services>,
 }
 impl Fixture {
     pub(crate) fn new() -> Self {
@@ -119,16 +93,10 @@ impl Fixture {
                 networking,
                 ..crate::test_tables::FINANCE
             }),
-            identity: leak(crate::company_identity::Services {
-                company_if_valid,
-                index,
-                is_ai,
-                next_company,
-                ..crate::test_tables::COMPANY_IDENTITY
-            }),
+            identity: pool().identity(&crate::test_tables::COMPANY_IDENTITY),
             shared: leak(crate::services::Services {
                 settings,
-                company_valid,
+                company_identity: crate::test_kit::company_identity,
                 current_company,
                 ..crate::test_tables::SHARED
             }),
@@ -139,18 +107,24 @@ impl Fixture {
             dedicated,
             ..crate::test_tables::WORLD
         });
+        let identity = crate::test_kit::install_company_identity(companies.identity);
         COMPANIES.with(|c| *c.borrow_mut() = companies);
         WORLD.with(|w| *w.borrow_mut() = world);
         NETWORKING.set(false);
         SERVER.set(false);
         DEDICATED.set(false);
         CURRENT.set(0x10);
-        VALID.with(|v| *v.borrow_mut() = [None; 15]);
+        let pool = pool();
+        for c in 0..15 {
+            pool.remove(CompanyID::from_base(c));
+        }
         MULTIPLAYER.set(false);
         SPEED.set(4);
-        crate::script_instance::tests::POOL_SIZE.set(15);
         take();
-        Self { _lock: lock }
+        Self {
+            _lock: lock,
+            _identity: identity,
+        }
     }
 }
 impl Drop for Fixture {
@@ -164,7 +138,6 @@ impl Drop for Fixture {
         // SAFETY: The module's contract, serialized by the lock.
         unsafe { (*CORE.get()).frame_counter = 0 };
         COMPANIES.with(|c| *c.borrow_mut() = std::ptr::null());
-        crate::script_instance::tests::POOL_SIZE.set(0);
         WORLD.with(|w| *w.borrow_mut() = std::ptr::null());
         take();
     }
@@ -173,7 +146,7 @@ impl Drop for Fixture {
 /// Make company `index` valid, an AI or not; an AI gets a running instance's host.
 #[expect(unsafe_code, reason = "stores the host in the core")]
 pub(crate) fn company(index: u8, ai: bool) -> *mut Host {
-    VALID.with(|v| v.borrow_mut()[usize::from(index)] = Some(ai));
+    pool().add(CompanyID::from_base(index), |c| c.is_ai = ai);
     if !ai {
         return std::ptr::null_mut();
     }
@@ -308,7 +281,7 @@ fn calls() -> Vec<Call> {
 fn a_raised_frame_returns_at_once_and_keeps_the_state() {
     let _fixture = Fixture::new();
     company(4, false);
-    VALID.with(|v| v.borrow_mut()[4] = Some(true));
+    pool().add(CompanyID::from_base(4), |c| c.is_ai = true);
     let config = crate::ai_config::start(CompanyID::from_base(4));
     let info =
         crate::script_config::tests::settings_script(40, ScriptInfoKind::AI_INFO, b"Raiser", 1);

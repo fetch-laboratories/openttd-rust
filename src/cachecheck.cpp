@@ -58,13 +58,13 @@ void CheckCaches()
 
 	/* Check company infrastructure cache. */
 	std::vector<CompanyInfrastructure> old_infrastructure;
-	for (const Company *c : Company::Iterate()) old_infrastructure.push_back(c->infrastructure);
+	for (const Company *c : Company::Iterate()) old_infrastructure.push_back(c->Record().infrastructure);
 
 	AfterLoadCompanyStats();
 
 	i = 0;
 	for (const Company *c : Company::Iterate()) {
-		if (old_infrastructure[i] != c->infrastructure) {
+		if (old_infrastructure[i] != c->Record().infrastructure) {
 			Debug(desync, 2, "warning: infrastructure cache mismatch: company {}", c->index);
 		}
 		i++;

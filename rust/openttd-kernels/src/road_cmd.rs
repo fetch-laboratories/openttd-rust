@@ -571,7 +571,7 @@ impl<'a> Ctx<'a> {
     }
     /// `Company::IsValidID(c)`.
     fn company_is_valid_id(&self, c: CompanyID) -> bool {
-        (self.shared.company_valid)(c.base())
+        crate::company_base::is_valid_id(self.shared, c)
     }
     /// `Map::Size()`.
     fn map_size(&self) -> u32 {

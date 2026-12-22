@@ -3,7 +3,6 @@
 //! GUI state are not in a scenario's state. Each test runs a body over fixture tables and
 //! records the window, news, script event and GUI calls in one ordered list.
 use super::*;
-use crate::company::Finances;
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::news_func::testing::{Effect as News, Param, encoded};
 use crate::rail_type::RailType;
@@ -27,7 +26,6 @@ enum Call {
 thread_local! {
     static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
     static ENGINES: RefCell<Vec<*mut Lifecycle>> = const { RefCell::new(Vec::new()) };
-    static COMPANIES: Cell<u32> = const { Cell::new(0) };
     static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
     static LOCAL: Cell<CompanyID> = const { Cell::new(CompanyID::from_base(0)) };
 }
@@ -134,46 +132,6 @@ extern "C" fn no_road_info(_: RoadType) -> *const crate::road::RoadTypeInfo {
 extern "C" fn no_road_label(_: *const crate::road::RoadTypeInfo) -> RoadTypeLabel {
     RoadTypeLabel::from_base(0)
 }
-extern "C" fn next_company(from: u32) -> *mut OpenTTDCompany {
-    if from < COMPANIES.get() {
-        crate::news_func::testing::company(u8::try_from(from).unwrap())
-    } else {
-        ptr::null_mut()
-    }
-}
-extern "C" fn company_index(c: *mut OpenTTDCompany) -> CompanyID {
-    CompanyID::from_base(u8::try_from(c.addr() - 1).unwrap())
-}
-/// Each fixture company's zeroed finance record, allocated on first use and kept for the
-/// test thread.
-#[allow(unsafe_code, reason = "the fixture's zeroed finance records")]
-extern "C" fn company_finances(c: *mut OpenTTDCompany) -> *mut Finances {
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        static FINANCES: RefCell<Vec<*mut Finances>> = const { RefCell::new(Vec::new()) };
-    }
-    let index = usize::from(company_index(c).base());
-    FINANCES.with(|f| {
-        let mut f = f.borrow_mut();
-        while f.len() <= index {
-            // SAFETY: `Finances` holds only integers and integer records.
-            let finances: Box<Finances> = Box::new(unsafe { std::mem::zeroed() });
-            f.push(Box::into_raw(finances));
-        }
-        f[index]
-    })
-}
-extern "C" fn company_get(id: CompanyID) -> *mut OpenTTDCompany {
-    crate::news_func::testing::company(id.base())
-}
-extern "C" fn rail_types(_: *mut OpenTTDCompany) -> RailTypes {
-    RailTypes::EMPTY
-}
-extern "C" fn road_types(_: *mut OpenTTDCompany) -> crate::road_type::RoadTypes {
-    crate::road_type::RoadTypes::EMPTY
-}
-extern "C" fn set_rail_types(_: *mut OpenTTDCompany, _: RailTypes) {}
-extern "C" fn set_road_types(_: *mut OpenTTDCompany, _: crate::road_type::RoadTypes) {}
 extern "C" fn add_remove(r#type: VehicleType) {
     push(Call::AddRemoveEngineFromAutoreplaceAndBuildWindows(r#type));
 }
@@ -201,7 +159,11 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
             .map(|r| Box::into_raw(Box::new(r)))
             .collect();
     });
-    COMPANIES.set(companies);
+    // The fixture's companies, each with the original's member initialisers.
+    let pool = crate::test_kit::TestCompanies::new().leak();
+    for id in 0..companies {
+        pool.add(CompanyID::from_base(u8::try_from(id).unwrap()), |_| {});
+    }
     VEHICLES.with(|v| v.borrow_mut().clear());
     LOCAL.set(CompanyID::from_base(0));
     let values: &'static Settings = Box::leak(Box::new(Settings {
@@ -254,15 +216,10 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
     let identity = Box::leak(Box::new(crate::company_identity::Services {
         capabilities,
         shared,
-        company: company_get,
-        finances: company_finances,
-        index: company_index,
-        next_company,
+        pool: pool.slot(),
         ..crate::test_tables::COMPANY_IDENTITY
     }));
     let types = Box::leak(Box::new(crate::type_availability::Services {
-        avail_railtypes: rail_types,
-        avail_roadtypes: road_types,
         capabilities,
         identity,
         road_info: no_road_info,
@@ -273,8 +230,6 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
     let company = Box::leak(Box::new(crate::company::Services {
         identity,
         shared,
-        set_avail_railtypes: set_rail_types,
-        set_avail_roadtypes: set_road_types,
         ..crate::test_tables::COMPANY
     }));
     let s = Box::leak(Box::new(Services {
@@ -494,7 +449,8 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     // Engine 1 is offered to company 1, the only company running trains.
     let (s, settings) = fixture(vec![train(true), train(false)], 2);
     LOCAL.set(CompanyID::from_base(1));
-    let finances = company_finances(company_get(CompanyID::from_base(1)));
+    let finances =
+        crate::company::CompanyRef::get(s.identity(), CompanyID::from_base(1)).finances();
     write_field!(finances, block_preview, 0);
     write_field!(finances, old_economy[0].performance_history, 10);
     let v = crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_TRAIN);
