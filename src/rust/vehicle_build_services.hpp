@@ -1,6 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file vehicle_build_services.hpp Native pools, specification helpers and presentation leaves. */
-static uint16_t VehicleBuildFreeUnit(VehicleType type) noexcept { return GetFreeUnitNumber(type); }
 /* Road vehicle and aircraft construction leaves: shell allocation and field stores. */
 static void *VehicleConstructNewRoad(uint32_t tile) noexcept
 {
@@ -75,11 +74,10 @@ const OpenTTDVehicleBuildServices &GetRustVehicleBuildServices() noexcept
 {
 	static const OpenTTDVehicleBuildServices services{
 		.refit = &GetRustVehicleRefitServices(), .mass = &GetVehicleMassServices(), .random = &GetRustRandomServices(),
-		.free_unit = VehicleBuildFreeUnit,
 		.construct = &GetVehicleConstructServices(), .rail = &GetRustRailConstructionServices(),
 		.new_ship = VehicleBuildNewShip,
 
-		.presentation = VehicleBuildPresentation, .use_unit = RustVehicleUseCurrentUnit,
+		.presentation = VehicleBuildPresentation,
 	};
 	return services;
 }

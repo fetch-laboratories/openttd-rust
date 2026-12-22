@@ -34,6 +34,7 @@ use crate::economy_type::{
     ExpensesType, INITIAL_LOAN, LOAN_INTERVAL, MAX_INFLATION, MAX_LOAN_LIMIT, MAX_PRICE_MODIFIER,
     MIN_PRICE_MODIFIER, Price, PriceCategory, SCORE_MAX, ScoreID, ScoreInfo,
 };
+use crate::group::GroupRef;
 use crate::misc_cmd::LoanCommand;
 use crate::network_type::{ClientID, DestType, NetworkAction};
 use crate::news_func::{AddNewsItemArgs, add_company_news_item, add_news_item};
@@ -268,10 +269,6 @@ pub struct Services {
     pub delete_company: extern "C" fn(*mut OpenTTDCompany),
     /// `GetDrawStringCompanyColour(company)`.
     pub draw_string_company_colour: extern "C" fn(CompanyID) -> crate::gfx_type::TextColour,
-    /// `&c->group_all[type]`, the company's statistics of all its vehicles of a type.
-    pub group_all: extern "C" fn(*mut OpenTTDCompany, VehicleType) -> *mut (),
-    /// `&c->group_default[type]`, the company's statistics of its ungrouped vehicles of a type.
-    pub group_default: extern "C" fn(*mut OpenTTDCompany, VehicleType) -> *mut (),
     /// `NetworkAdminCompanyNew(c)`.
     pub network_admin_company_new: extern "C" fn(*mut OpenTTDCompany),
     /// `NetworkClientsToSpectators(company)`.
@@ -289,8 +286,6 @@ pub struct Services {
     /// `ParseCompanyManagerFaceCode(_company_manager_face)` stored in `c->face`; whether it
     /// parsed.
     pub parse_company_manager_face: extern "C" fn(*mut OpenTTDCompany) -> bool,
-    /// `c->freegroups.ReleaseID(number)`.
-    pub release_free_group: extern "C" fn(*mut OpenTTDCompany, u16),
     /// `Command<CMD_SET_COMPANY_MANAGER_FACE>::SendNet(STR_NULL, c->index, ...)` of the parsed
     /// `_company_manager_face`, when it is set and parses.
     pub send_company_manager_face: extern "C" fn(*mut OpenTTDCompany),
@@ -307,10 +302,6 @@ pub struct Services {
     /// `SyncCompanySettings()`, comparing `settings`, the current company's record's settings
     /// Rust resolved, with the client's.
     pub sync_company_settings: extern "C" fn(*const crate::settings_table::CompanySettings),
-    /// `c->freegroups.UseID(c->freegroups.NextID())`.
-    pub use_free_group: extern "C" fn(*mut OpenTTDCompany) -> u16,
-    /// `c->freeunits[type].UseID(c->freeunits[type].NextID())`.
-    pub use_free_unit: extern "C" fn(*mut OpenTTDCompany, VehicleType) -> u16,
 }
 
 /// A live company as the original's `Company *`: its record, resolved once where the original
@@ -405,6 +396,41 @@ impl CompanyRef {
     pub(crate) fn location_of_hq(self) -> *mut TileIndex {
         // SAFETY: As `finances`.
         unsafe { &raw mut (*self.0).location_of_hq }
+    }
+    /// `&c->group_all[type]`: statistics of all the company's vehicles of a type.
+    pub(crate) fn group_all(self, r#type: VehicleType) -> crate::group::GroupStatisticsRef {
+        // SAFETY: As `finances`; `type` is below `VEH_COMPANY_END`, as the original's subscript.
+        crate::group::GroupStatisticsRef(unsafe {
+            (&raw mut (*self.0).group_all)
+                .cast::<crate::group::GroupStatistics>()
+                .add(usize::from(r#type.to_underlying()))
+        })
+    }
+    /// `&c->group_default[type]`: statistics of the company's ungrouped vehicles of a type.
+    pub(crate) fn group_default(self, r#type: VehicleType) -> crate::group::GroupStatisticsRef {
+        // SAFETY: As `group_all`.
+        crate::group::GroupStatisticsRef(unsafe {
+            (&raw mut (*self.0).group_default)
+                .cast::<crate::group::GroupStatistics>()
+                .add(usize::from(r#type.to_underlying()))
+        })
+    }
+    /// `c->freeunits[type]`.
+    pub(crate) fn freeunits(
+        self,
+        r#type: VehicleType,
+    ) -> crate::company_base::FreeUnitIDGeneratorRef {
+        // SAFETY: As `group_all`.
+        crate::company_base::FreeUnitIDGeneratorRef(unsafe {
+            (&raw mut (*self.0).freeunits)
+                .cast::<crate::company_base::FreeUnitIDGenerator>()
+                .add(usize::from(r#type.to_underlying()))
+        })
+    }
+    /// `c->freegroups`.
+    pub(crate) fn freegroups(self) -> crate::company_base::FreeUnitIDGeneratorRef {
+        // SAFETY: As `finances`.
+        crate::company_base::FreeUnitIDGeneratorRef(unsafe { &raw mut (*self.0).freegroups })
     }
     /// `c->colour`.
     pub(crate) fn colour(self) -> crate::gfx_type::Colours {
@@ -1224,7 +1250,7 @@ pub(crate) fn do_startup_new_company(
 
     c.set_colour(colour);
 
-    crate::company_identity::reset_company_livery(s.identity, c);
+    crate::company_identity::reset_company_livery(c);
     crate::company_identity::set_company_colour(c.index(), c.colour());
 
     // Scale the initial loan based on the inflation rounded down to the loan interval. The
@@ -1371,17 +1397,9 @@ pub extern "C" fn openttd_rust_company_competitor_timeout_abi(s: &Services) -> u
     u8::from(new_competitor_timeout(s))
 }
 
-/// `group_all[type].num_vehicle` of the company `c`.
-///
-/// # Safety
-/// `c` is a live company and `kind` a company vehicle type, below `VEH_COMPANY_END`, which
-/// the binding indexes `group_all` with.
-#[expect(
-    unsafe_code,
-    reason = "the contract the binding's dereference and index require"
-)]
-pub(crate) unsafe fn num_vehicle(s: &Services, c: *mut OpenTTDCompany, kind: VehicleType) -> u16 {
-    crate::fleet::GroupStatisticsRef::of((s.group_all)(c, kind)).num_vehicle()
+/// `c->group_all[type].num_vehicle`.
+pub(crate) fn num_vehicle(c: CompanyRef, r#type: VehicleType) -> u16 {
+    c.group_all(r#type).num_vehicle()
 }
 
 /// `CheckTakeoverVehicleLimit`: can company `cbig` buy company `csmall` without exceeding
@@ -1398,13 +1416,11 @@ pub(crate) unsafe fn check_takeover_vehicle_limit(
     cbig: CompanyID,
     csmall: CompanyID,
 ) -> bool {
-    let c1 = CompanyRef::get(s, cbig).company();
-    let c2 = CompanyRef::get(s, csmall).company();
+    let c1 = CompanyRef::get(s, cbig);
+    let c2 = CompanyRef::get(s, csmall);
     let settings = s.shared.settings();
-    // SAFETY: Both companies are live, as this function's contract requires, and each `kind`
-    // below is a company vehicle type.
-    let within = |kind: VehicleType, max: u16| unsafe {
-        i32::from(num_vehicle(s, c1, kind)) + i32::from(num_vehicle(s, c2, kind)) <= i32::from(max)
+    let within = |kind: VehicleType, max: u16| {
+        i32::from(num_vehicle(c1, kind)) + i32::from(num_vehicle(c2, kind)) <= i32::from(max)
     };
 
     // Do the combined vehicle counts stay within the limits?
@@ -2754,13 +2770,14 @@ pub(crate) fn change_ownership_of_company_items(
     }
 
     if new_owner == Owner::INVALID_OWNER {
-        crate::fleet::remove_all_groups_for_company(groups, old_owner);
+        crate::fleet::remove_all_groups_for_company(old_owner);
     } else {
-        let c = CompanyRef::get(s, new_owner).company();
-        for g in crate::fleet::groups(groups) {
+        let c = CompanyRef::get(s, new_owner);
+        for g in GroupRef::iterate() {
             if g.owner() == old_owner {
                 g.set_owner(new_owner);
-                g.set_number((s.use_free_group)(c));
+                let freegroups = c.freegroups();
+                g.set_number(freegroups.use_id(freegroups.next_id()));
             }
         }
     }
@@ -2863,7 +2880,8 @@ pub(crate) fn change_ownership_of_company_items(
                 }
                 if v.is_primary_vehicle() {
                     crate::fleet::count_vehicle(groups, v, 1);
-                    v.set_unitnumber((s.use_free_unit)(new_company.company(), v.r#type()));
+                    let unitidgen = new_company.freeunits(v.r#type());
+                    v.set_unitnumber(unitidgen.use_id(unitidgen.next_id()));
                 }
             }
         });
@@ -4296,8 +4314,6 @@ crate::abi::layouts! {
         company_admin_remove,
         delete_company,
         draw_string_company_colour,
-        group_all,
-        group_default,
         network_admin_company_new,
         network_clients_to_spectators,
         network_server,
@@ -4306,15 +4322,12 @@ crate::abi::layouts! {
         next_sign,
         next_waypoint,
         parse_company_manager_face,
-        release_free_group,
         send_company_manager_face,
         set_default_company_settings,
         show_buy_company_dialog,
         show_company_finances,
         snd_play_fx,
         sync_company_settings,
-        use_free_group,
-        use_free_unit,
     };
 }
 

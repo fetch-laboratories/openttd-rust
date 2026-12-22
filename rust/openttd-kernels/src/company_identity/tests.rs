@@ -4,7 +4,6 @@
 //! observed call pushes one line to the thread's trace, so an order across services is one
 //! trace. Expectations follow `company_cmd.cpp`.
 use super::*;
-use crate::livery::Livery;
 use crate::news_func::testing::Effect as News;
 use crate::news_func::testing::{Param, encoded};
 use crate::test_tables::{COMMANDS, COMPANY_IDENTITY, FINANCE, SHARED};
@@ -110,15 +109,6 @@ extern "C" fn draw(_: *mut std::ffi::c_void) -> u32 {
     DRAWS.set(draw + 1);
     draw
 }
-extern "C" fn no_group(_: u32) -> crate::fleet::GroupRecord {
-    crate::fleet::GroupRecord {
-        shell: std::ptr::null_mut(),
-        group: std::ptr::null_mut(),
-        statistics: std::ptr::null_mut(),
-        index: 0,
-    }
-}
-
 /// The fixture's `CommandCost`: success and the error message.
 #[derive(Clone, Copy)]
 struct FixtureCost {
@@ -266,7 +256,6 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     COLOURED.set(Some(vehicle));
     let mut groups = crate::fleet::GroupServices { ..*fleet };
     groups.shared = shared;
-    groups.next_group = no_group;
     let mut s = COMPANY_IDENTITY;
     s.shared = shared;
     s.commands = commands;

@@ -430,7 +430,6 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
     vli: VehicleListIdentifier,
     mut emit: F,
 ) -> bool {
-    let groups = s.groups;
     // `Vehicle::Iterate()`: each step reads the next vehicle after the loop body.
     let vehicles = || {
         let shared = s.shared;
@@ -478,7 +477,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
                 if v.r#type() == vli.vtype
                     && v.is_primary_vehicle()
                     && v.owner() == vli.company
-                    && crate::fleet::group_is_in_group(groups, v.group_id(), vli.to_group_id())
+                    && crate::fleet::group_is_in_group(v.group_id(), vli.to_group_id())
                 {
                     emit(v);
                 }

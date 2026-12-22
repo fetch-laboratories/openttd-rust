@@ -9,19 +9,8 @@
 #include "vehicle_services.h"
 #include "vehicle_transaction_ffi.h"
 
-/* The group table: the Group and EngineRenew pool operations, GroupStatistics::Get and the
- * Vehicle members still stored in the C++ shell. All wrappers are noexcept. */
-static OpenTTDFleetGroupRecord FleetGroup_record(Group *g) noexcept
-{
-	if (g == nullptr) return {nullptr, nullptr, nullptr, 0};
-	return {g, g->state.state, g->statistics.state.state, g->index.base()};
-}
-static void FleetGroup_group_delete(Group *shell) noexcept { delete shell; }
-static OpenTTDFleetGroupRecord FleetGroup_group_get(uint16_t index) noexcept { return FleetGroup_record(Group::Get(GroupID(index))); }
-static OpenTTDFleetGroupRecord FleetGroup_group_get_if_valid(uint16_t index) noexcept { return FleetGroup_record(Group::GetIfValid(GroupID(index))); }
-static OpenTTDFleetGroupRecord FleetGroup_group_new(uint8_t owner, uint8_t vt) noexcept { return FleetGroup_record(new Group(CompanyID(owner), static_cast<VehicleType>(vt))); }
-static OpenTTDFleetGroupRecord FleetGroup_next_group(uint32_t from) noexcept { for (Group *g : Group::Iterate(from)) { if (g->index.base() >= from) return FleetGroup_record(g); } return FleetGroup_record(nullptr); }
-static FleetStatisticsFields * FleetGroup_group_statistics_get(uint8_t company, uint16_t id_g, uint8_t type) noexcept { return GroupStatistics::Get(CompanyID(company), GroupID(id_g), static_cast<VehicleType>(type)).state.state; }
+/* The group table: the EngineRenew pool operations and the Vehicle members still stored in the C++
+ * shell. All wrappers are noexcept. */
 static void FleetGroup_renew_delete(EngineRenew *shell) noexcept { delete shell; }
 static FleetRenewFields *FleetGroup_renew_new() noexcept { return &(new EngineRenew())->Record(); }
 static FleetRenewFields *FleetGroup_renew_new_at(uint16_t index) noexcept { return &(new (EngineRenewID(index)) EngineRenew())->Record(); }
@@ -32,13 +21,6 @@ const OpenTTDFleetGroupServices &FleetGroupServices()
 		.selection = []() noexcept { return &GetRustVehicleSelectionServices(); },
 		.shared = &GetRustSharedServices(),
 		.vehicles = &GetRustVehicleServices(),
-		.group_can_allocate = []() noexcept { return Group::CanAllocateItem(); },
-		.group_delete = FleetGroup_group_delete,
-		.group_get = FleetGroup_group_get,
-		.group_get_if_valid = FleetGroup_group_get_if_valid,
-		.group_new = FleetGroup_group_new,
-		.next_group = FleetGroup_next_group,
-		.group_statistics_get = FleetGroup_group_statistics_get,
 		.renew_delete = FleetGroup_renew_delete,
 		.renew_new = FleetGroup_renew_new,
 		.renew_new_at = FleetGroup_renew_new_at,

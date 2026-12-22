@@ -277,7 +277,6 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             let mut replace_when_old = false;
             let group_id = v.group_id();
             let new_engine = engine_replacement_for_company(
-                companies,
                 c,
                 v.engine_type(),
                 group_id,
@@ -659,7 +658,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     }
     // Don't warn if a replacement is active.
     let group_id = v.group_id();
-    if engine_has_replacement_for_company(companies, c, v.engine_type(), group_id) {
+    if engine_has_replacement_for_company(c, v.engine_type(), group_id) {
         return;
     }
 
@@ -1050,16 +1049,6 @@ mod tests {
         TABLE.with(|t| ptr::from_ref(*t))
     }
 
-    // The group and renewal pools.
-    extern "C" fn no_group(_: GroupID) -> crate::fleet::GroupRecord {
-        crate::fleet::GroupRecord {
-            shell: ptr::null_mut(),
-            group: ptr::null_mut(),
-            statistics: ptr::null_mut(),
-            index: 0,
-        }
-    }
-
     use crate::test_kit::leak;
     fn capabilities() -> &'static crate::engine_capabilities::Services {
         let mut c = crate::engine_capabilities::test_table_with_shared(shared());
@@ -1134,10 +1123,7 @@ mod tests {
                 ..CLOCK
             }),
             company: companies(),
-            group: leak(fleet::GroupServices {
-                group_get_if_valid: no_group,
-                ..FLEET_GROUPS
-            }),
+            group: &FLEET_GROUPS,
             mark_dirty,
             shared: shared(),
             transaction: leak(fleet::transactions::Services {
@@ -1264,10 +1250,7 @@ mod tests {
     }
     fn companies() -> &'static Companies {
         identity_pool().identity(&Companies {
-            groups: leak(fleet::GroupServices {
-                group_get_if_valid: no_group,
-                ..FLEET_GROUPS
-            }),
+            groups: &FLEET_GROUPS,
             ..COMPANY_IDENTITY
         })
     }

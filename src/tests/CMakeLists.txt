@@ -5,7 +5,6 @@ add_test_files(
     bitmath_func.cpp
     company_economy.cpp
     cargo_registry.cpp
-    fleet.cpp
     follower_probe.hpp
     newgrf_loading.cpp
     effectvehicle.cpp

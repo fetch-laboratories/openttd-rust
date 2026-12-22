@@ -9,7 +9,6 @@
 //! `EngineReplacement`. The company is a live record of the serialized game state.
 
 use crate::company::CompanyRef;
-use crate::company_identity::Services;
 use crate::engine_type::EngineID;
 use crate::group_type::GroupID;
 
@@ -19,7 +18,6 @@ use crate::group_type::GroupID;
 /// engine type to replace with, or `EngineID::Invalid` if no replacement is in the list.
 #[allow(unsafe_code, reason = "the renewal list head crosses as a pointer")]
 pub(crate) fn engine_replacement_for_company(
-    companies: &Services,
     c: CompanyRef,
     engine: EngineID,
     group: GroupID,
@@ -27,18 +25,17 @@ pub(crate) fn engine_replacement_for_company(
 ) -> EngineID {
     // SAFETY: `c->RenewalList()`: the live company record's list head, read in place.
     let erl = unsafe { c.renewal_head().read() };
-    crate::fleet::engine_replacement(companies.groups, erl, engine, group, replace_when_old)
+    crate::fleet::engine_replacement(erl, engine, group, replace_when_old)
 }
 
 /// `EngineHasReplacementForCompany`: check if a company has a replacement set up for the given
 /// engine. `group` is the group related to this replacement.
 pub(crate) fn engine_has_replacement_for_company(
-    companies: &Services,
     c: CompanyRef,
     engine: EngineID,
     group: GroupID,
 ) -> bool {
-    engine_replacement_for_company(companies, c, engine, group, None) != EngineID::Invalid
+    engine_replacement_for_company(c, engine, group, None) != EngineID::Invalid
 }
 
 /// `EngineReplacement` over a two-rule renewal list: a group's own rule, the `ALL_GROUP`
@@ -47,37 +44,18 @@ pub(crate) fn engine_has_replacement_for_company(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fleet::{GroupFields, GroupRecord, GroupServices, Renew};
+    use crate::fleet::Renew;
+    use crate::group::fixture::TestGroups;
     use crate::group::{GroupFlag, GroupFlags};
-    use crate::livery::Livery;
-    use crate::test_tables::{COMPANY_IDENTITY, FLEET_GROUPS};
     use std::ptr;
 
     const OLD: EngineID = EngineID::from_base(7);
     const NEW: EngineID = EngineID::from_base(9);
-    const PLAIN: GroupID = GroupID::from_base(5);
-    const OTHER: GroupID = GroupID::from_base(6);
-    const PROTECTED: GroupID = GroupID::from_base(8);
+    const PLAIN: GroupID = GroupID::from_base(0);
+    const OTHER: GroupID = GroupID::from_base(1);
+    const PROTECTED: GroupID = GroupID::from_base(2);
 
-    /// A group's scalar members, which are all `EngineReplacement` reads of a group.
-    fn group(flags: GroupFlags) -> *mut () {
-        ptr::from_mut(Box::leak(Box::new(GroupFields {
-            owner: 0,
-            vehicle_type: 0,
-            flags,
-            livery: Livery::default(),
-            parent: GroupID::Invalid.base(),
-            number: 0,
-        })))
-        .cast()
-    }
     thread_local! {
-        /// `PLAIN`, `OTHER` and `PROTECTED`, the last with replace protection.
-        static GROUPS: [*mut (); 3] = {
-            let mut protected = GroupFlags::from_base(0);
-            protected.set(GroupFlag::ReplaceProtection);
-            [group(GroupFlags::from_base(0)), group(GroupFlags::from_base(0)), group(protected)]
-        };
         /// Rule one replaces `OLD` by `NEW` in `PLAIN`, when old by setting; rule two replaces
         /// `OLD` by itself in `ALL_GROUP`, with the setting off.
         static RULES: *mut Renew = {
@@ -98,27 +76,10 @@ mod tests {
         };
     }
 
-    extern "C" fn group_of(id: GroupID) -> GroupRecord {
-        let index = match id {
-            PLAIN => Some(0),
-            OTHER => Some(1),
-            PROTECTED => Some(2),
-            _ => None,
-        };
-        GroupRecord {
-            shell: ptr::null_mut(),
-            group: index.map_or(ptr::null_mut(), |index| GROUPS.with(|g| g[index]).cast()),
-            statistics: ptr::null_mut(),
-            index: id.base(),
-        }
-    }
     fn lookup(
-        groups: &'static GroupServices,
         engine: EngineID,
         group: GroupID,
     ) -> (EngineID, bool) {
-        let mut companies = COMPANY_IDENTITY;
-        companies.groups = groups;
         // The company record, whose renewal list head is the two rules.
         let c = crate::test_kit::TestCompanies::new().leak().add(
             crate::company_type::CompanyID::from_base(0),
@@ -127,9 +88,9 @@ mod tests {
             },
         );
         let mut when_old = false;
-        let to = engine_replacement_for_company(&companies, c, engine, group, Some(&mut when_old));
+        let to = engine_replacement_for_company(c, engine, group, Some(&mut when_old));
         assert_eq!(
-            engine_has_replacement_for_company(&companies, c, engine, group),
+            engine_has_replacement_for_company(c, engine, group),
             to != EngineID::Invalid
         );
         (to, when_old)
@@ -140,24 +101,25 @@ mod tests {
     /// Expectations are `autoreplace.cpp`'s.
     #[test]
     fn group_rule_then_all_group_unless_protected() {
-        let groups: &'static GroupServices = Box::leak(Box::new(GroupServices {
-            group_get: group_of,
-            group_get_if_valid: group_of,
-            ..FLEET_GROUPS
-        }));
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        // `PLAIN`, `OTHER` and `PROTECTED`, the last with replace protection.
+        let groups = TestGroups::new();
+        groups.add(|_| {});
+        groups.add(|_| {});
+        groups.add(|g| g.flags = GroupFlags::from_element(GroupFlag::ReplaceProtection));
         // The group's own rule, with the player's setting.
-        assert_eq!(lookup(groups, OLD, PLAIN), (NEW, true));
+        assert_eq!(lookup(OLD, PLAIN), (NEW, true));
         // No rule of its own: the `ALL_GROUP` rule, same model so only when old.
-        assert_eq!(lookup(groups, OLD, OTHER), (OLD, true));
-        assert_eq!(lookup(groups, OLD, GroupID::DEFAULT_GROUP), (OLD, true));
+        assert_eq!(lookup(OLD, OTHER), (OLD, true));
+        assert_eq!(lookup(OLD, GroupID::DEFAULT_GROUP), (OLD, true));
         // Replace protection refuses the fallback: not replacing.
-        assert_eq!(lookup(groups, OLD, PROTECTED), (EngineID::Invalid, false));
+        assert_eq!(lookup(OLD, PROTECTED), (EngineID::Invalid, false));
         // A group that is not valid takes no fallback either.
         assert_eq!(
-            lookup(groups, OLD, GroupID::from_base(40)),
+            lookup(OLD, GroupID::from_base(40)),
             (EngineID::Invalid, false)
         );
         // No rule for the engine at all.
-        assert_eq!(lookup(groups, NEW, PLAIN), (EngineID::Invalid, false));
+        assert_eq!(lookup(NEW, PLAIN), (EngineID::Invalid, false));
     }
 }

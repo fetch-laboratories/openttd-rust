@@ -538,7 +538,7 @@ void AfterLoadVehiclesPhase2(bool part_of_load)
 		}
 
 		if (part_of_load && v->Record().unitnumber != 0) {
-			Company::Get(v->GetOwner())->freeunits[v->GetType()].UseID(v->Record().unitnumber);
+			openttd_rust_free_unit_use(&Company::Get(v->GetOwner())->Record().freeunits[v->GetType()], v->Record().unitnumber);
 		}
 
 		v->UpdateDeltaXY();

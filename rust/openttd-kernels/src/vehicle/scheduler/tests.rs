@@ -1645,27 +1645,25 @@ mod pool {
         const RESOLVER: newgrf_vehicle::Services = newgrf_vehicle::TEST_TABLE.with_index(index);
         &RESOLVER
     }
-    /// `EconomyAgeVehicle`'s first leaf, `GroupStatistics::VehicleReachedMinAge`'s
-    /// `GetAllGroup`, for a primary vehicle whose economy age reaches
+    /// `EconomyAgeVehicle`'s first leaf, the company table of
+    /// `GroupStatistics::VehicleReachedMinAge`'s `GetAllGroup`, for a primary vehicle whose economy age reaches
     /// `VEHICLE_PROFIT_MIN_AGE + 1`; the economy age it reads and stores before is the
     /// record's.
     fn economy_age_vehicles() -> VehicleServices {
-        extern "C" fn group_statistics_get(
-            _: crate::company_type::CompanyID,
-            group: crate::group_type::GroupID,
-            _: VehicleType,
-        ) -> *mut crate::fleet::StatsFields {
-            assert_eq!(group, crate::group_type::GroupID::ALL_GROUP);
+        extern "C" fn company_identity() -> *const crate::company_identity::Services {
             reached(ARM_RECORD.get())
         }
-        let group: &'static crate::fleet::GroupServices =
-            Box::leak(Box::new(crate::fleet::GroupServices {
-                group_statistics_get,
-                ..crate::test_tables::FLEET_GROUPS
-            }));
+        const SHARED: crate::services::Services = crate::services::Services {
+            company_identity,
+            ..crate::test_tables::SHARED
+        };
+        const GROUP: crate::fleet::GroupServices = crate::fleet::GroupServices {
+            shared: &SHARED,
+            ..crate::test_tables::FLEET_GROUPS
+        };
         let maintenance: &'static crate::vehicle::maintenance::Services =
             Box::leak(Box::new(crate::vehicle::maintenance::Services {
-                group,
+                group: &GROUP,
                 ..crate::test_tables::MAINTENANCE
             }));
         VehicleServices {

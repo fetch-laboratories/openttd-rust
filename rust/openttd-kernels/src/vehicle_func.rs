@@ -2,12 +2,15 @@
 //! Shared vehicle helpers from `vehicle_func.h` and `vehicle.cpp`.
 //!
 //! Provides `VEHICLE_PROFIT_MIN_AGE`, the custom sprite numbers, `IsCompanyBuildableVehicleType`,
+//! `GetFreeUnitNumber`,
 //! both `CanVehicleUseStation` overloads (`vehicle.cpp`), `GetNewVehiclePosResult`, and the loops
 //! over `VehiclesOnTile` and `VehiclesNearTileXY`.
 //!
 //! The loops keep the native iterators' lifetime contract: a visitor may reenter owners but
 //! cannot delete the current shell, and no owner reference spans a visitor.
 use crate::airport::AirportFTAClassFlag;
+use crate::company::CompanyRef;
+use crate::company_type::CompanyID;
 use crate::engine_type::{AircraftSubTypeBits, EngineID};
 use crate::map_func::Map;
 use crate::services_assert::native_assert;
@@ -36,6 +39,27 @@ impl CustomVehicleSpriteNum {
     /// Vehicle sprite from `NewGRF` with reverse driving direction (from
     /// articulation callback).
     pub const CUSTOM_VEHICLE_SPRITENUM_REVERSED: Self = Self(0xfe);
+}
+
+/// `GetFreeUnitNumber`: get an unused unit number for a vehicle (if allowed). Returns an unused
+/// unit number for the given type of vehicle if it is allowed to build one, else `UINT16_MAX`.
+pub(crate) fn get_free_unit_number(s: &crate::services::Services, r#type: VehicleType) -> u16 {
+    /* Check whether it is allowed to build another vehicle. */
+    let settings = s.settings();
+    let max_veh = match r#type {
+        VehicleType::VEH_TRAIN => settings.max_trains(),
+        VehicleType::VEH_ROAD => settings.max_roadveh(),
+        VehicleType::VEH_SHIP => settings.max_ships(),
+        VehicleType::VEH_AIRCRAFT => settings.max_aircraft(),
+        _ => crate::services_assert::not_reached(),
+    };
+
+    let c = CompanyRef::get(s, CompanyID::from_base((s.current_company)()));
+    if c.group_all(r#type).num_vehicle() >= max_veh {
+        return u16::MAX; // Currently already at the limit, no room to make a new one.
+    }
+
+    c.freeunits(r#type).next_id()
 }
 
 /// `CanVehicleUseStation(EngineID, const Station *)`: can this station be used

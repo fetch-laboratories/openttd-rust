@@ -3,15 +3,13 @@
 //! assertion and rear-head return. Expectations are `autoreplace_cmd.cpp`'s.
 //!
 //! The fixture is `fleet/tests.rs`'s group pool, recording cost and window table, with a
-//! company table whose identity reaches that group pool and records its company and renewal
-//! list lookups, and one engine pool behind the capability and engine tables: the plane 1,
+//! company table over company 0's record, and one engine pool behind the capability and engine tables: the plane 1,
 //! the helicopter 2 and the plane 4, all buildable by company 0, and the train engine 3.
 
 use super::*;
 use crate::company_type::CompanyMask;
 use crate::fleet::tests::{
-    COSTS, CURRENT, SHARED_TABLE, World, call, calls, execute, finances, group_all, group_default,
-    identity, renewals, run, set_renewals, table, vehicle,
+    COSTS, CURRENT, SHARED_TABLE, World, call, calls, execute, finances, identity, renewals, run, set_renewals, table, vehicle,
 };
 use crate::fleet::{GroupServices, OpenTTDEngineRenew, Renew};
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
@@ -99,8 +97,6 @@ extern "C" fn company_table() -> *const crate::company::Services {
                     ..SHARED_TABLE
                 })),
                 engines,
-                group_all,
-                group_default,
                 ..crate::test_tables::COMPANY
             }));
     }
@@ -196,8 +192,8 @@ fn set_auto_replace(
     })
 }
 
-/// Evidence 1: each guard of `CmdSetAutoReplace` returns `CMD_ERROR` at its place, shown by
-/// the lookups it did not reach, without reaching the company's renewal list. The removal of
+/// Evidence 1: each guard of `CmdSetAutoReplace` returns `CMD_ERROR` without reaching the
+/// company's renewal list. The removal of
 /// a rule succeeds and makes the original's window calls with `Execute`, the autoreplace
 /// window's only for the local company; without `Execute` it keeps the rule and makes none.
 #[test]
@@ -210,7 +206,6 @@ fn cmd_set_auto_replace_guards_and_windows() {
     let _world = World::new();
     let w = services();
     let error = Some(crate::strings_type::StringID::INVALID_STRING_ID.base());
-    let all = format!("get_if_valid {}", GroupID::ALL_GROUP.base());
 
     // The plane 4 may replace the plane 1, so each guard below is what refuses its row: a
     // command that passed it would add a rule, whose allocation is unreachable.
@@ -224,9 +219,8 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         None
     );
-    calls();
 
-    // An invalid current company: no group lookup.
+    // An invalid current company.
     CURRENT.set(9);
     assert_eq!(
         set_auto_replace(
@@ -238,10 +232,9 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(calls(), Vec::<String>::new());
     CURRENT.set(0);
 
-    // A valid group of another company: no engine lookup.
+    // A valid group of another company.
     assert_eq!(
         set_auto_replace(
             &w,
@@ -252,9 +245,8 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(calls(), ["get_if_valid 2"]);
 
-    // An invalid group that is neither `ALL_GROUP` nor `DEFAULT_GROUP`: no engine lookup.
+    // An invalid group that is neither `ALL_GROUP` nor `DEFAULT_GROUP`.
     assert_eq!(
         set_auto_replace(
             &w,
@@ -265,7 +257,6 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(calls(), ["get_if_valid 9"]);
 
     // An invalid old engine.
     assert_eq!(
@@ -278,7 +269,6 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(calls(), [all.as_str()]);
 
     // A train group for an aircraft engine.
     assert_eq!(
@@ -291,9 +281,8 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(calls(), ["get_if_valid 3"]);
 
-    // A new engine that names no engine: no validity check.
+    // A new engine that names no engine.
     assert_eq!(
         set_auto_replace(
             &w,
@@ -304,7 +293,6 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(calls(), [all.as_str()]);
 
     // A buildable new engine that `CheckAutoreplaceValidity` rejects: a helicopter for a
     // plane. The buildability read precedes the rejection, and the renewal list is not
@@ -319,7 +307,6 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(calls(), [all.as_str()]);
     assert!(renewals().is_null());
     assert_eq!(take(), []);
     // The rejection is the plane and helicopter's, not the buildability's.
@@ -329,7 +316,6 @@ fn cmd_set_auto_replace_guards_and_windows() {
         VehicleType::VEH_AIRCRAFT,
         CompanyID::from_base(0)
     ));
-    assert_eq!(calls(), Vec::<String>::new());
 
     // `EngineID::Invalid` removes the rule through the company's renewal list.
     let aircraft = WindowNumber::from_base(i32::from(VehicleType::VEH_AIRCRAFT.to_underlying()));

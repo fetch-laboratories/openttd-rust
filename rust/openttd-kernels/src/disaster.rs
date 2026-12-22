@@ -274,12 +274,6 @@ impl<'a> Tables<'a> {
     fn newgrf(&self) -> &'static crate::newgrf_vehicle::Services {
         self.vehicles.newgrf()
     }
-    /// The company table, through the identity table's command table.
-    #[allow(unsafe_code)]
-    fn company(&self) -> &'a crate::company::Services {
-        // SAFETY: The command table names the process-lifetime company table.
-        unsafe { &*(self.identity().commands.company)() }
-    }
     /// `RandomTile()`: `RandomTileSeed(Random())`.
     fn random_tile(&self, world: &World<'_>) -> TileIndex {
         world
@@ -798,11 +792,8 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
         ufo.set_state(1);
 
         let mut n: u32 = 0; // Total number of targetable road vehicles.
-        let company = t.company();
         crate::company_identity::companies(t.identity(), |c| {
-            // SAFETY: The walk yields live companies, and `VEH_ROAD` is a company vehicle type.
-            let count =
-                unsafe { crate::company::num_vehicle(company, c.company(), VehicleType::VEH_ROAD) };
+            let count = crate::company::num_vehicle(c, VehicleType::VEH_ROAD);
             n = n.wrapping_add(u32::from(count));
             true
         });

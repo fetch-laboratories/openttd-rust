@@ -197,7 +197,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     // _newgrf_chunk_handlers
     Entry::Rust(&super::newgrf_sl::NGRF),
     // _group_chunk_handlers
-    native_entry(*b"GRPS"),
+    Entry::Rust(&super::group_sl::GRPS),
     // _cargopacket_chunk_handlers
     native_entry(*b"CAPA"),
     // _autoreplace_chunk_handlers

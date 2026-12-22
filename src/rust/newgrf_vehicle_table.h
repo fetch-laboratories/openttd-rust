@@ -20,7 +20,6 @@ struct OpenTTDVehicleResolverServices {
 	const OpenTTDEngineCapabilitiesServices *capabilities;
 	OpenTTDCargoList *(*cargo)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(cargo);
 	const OpenTTDCargoStorageServices *(*cargo_storage)() noexcept OPENTTD_SERVICE_DEFAULT(cargo_storage);
-	const Livery *(*get_engine_livery)(uint16_t, uint8_t, uint16_t, OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(get_engine_livery);
 	uint32_t (*index)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(index);
 	const OpenTTDSharedServices *shared;
 	const OpenTTDVehicleServices *vehicle;

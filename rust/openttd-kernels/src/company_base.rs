@@ -18,31 +18,40 @@
 //! call. Each field access is one field-sized load or store at the original's observation
 //! point; no Rust reference to a record or a copy of one is kept across a call that can
 //! rename, delete or reenter. `shell` stays the native identity the remaining native
-//! operations (allocation, deletion, the face, the group statistics, the unit numbers and
-//! the allow list) take.
+//! operations (allocation, deletion, the face and the allow list) take.
 
 use crate::company::Finances;
 use crate::company_identity::Services as Identity;
 use crate::company_type::{CompanyID, OpenTTDCompany};
 use crate::fleet::EngineRenewList;
 use crate::gfx_type::Colours;
+use crate::group::GroupStatistics;
 use crate::industrytype::NativeVec;
 use crate::livery::{Livery, LiveryScheme};
 use crate::pool::{PoolId, TypedPool};
 use crate::rail_type::{RailType, RailTypes};
 use crate::raw_field::read_field;
 use crate::road_type::{RoadTramType, RoadType, RoadTypes};
+use crate::services_assert::native_assert;
 use crate::settings_table::CompanySettings;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarYear;
 use crate::timer_game_economy::EconomyYear;
+use crate::vehicle_type::VehicleType;
 
 /// `COMPANY_MAX_LOAN_DEFAULT`: the max loan of a company that follows the economy's.
 pub const COMPANY_MAX_LOAN_DEFAULT: i64 = i64::MIN;
 
 crate::abi::shared_records! {
     fn abi_record;
+    /// `FreeUnitIDGenerator`: the numbers in use of the units of a vehicle type or of the
+    /// groups of a company.
+    #[derive(Debug, Default)]
+    "FreeUnitIDGenerator" ["company_record"] => pub struct FreeUnitIDGenerator {
+        /// Bit `n` is set while the number `n + 1` is in use.
+        pub used_bitmap: NativeVec<usize> => "RustVector<size_t>",
+    }
     /// The members of `CompanyProperties` and `Company` that Rust reads or writes, beside the
     /// native shell; see the module's contract.
     "OpenTTDCompanyRecord" ["company_record"] => pub struct Company {
@@ -91,6 +100,14 @@ crate::abi::shared_records! {
         pub avail_roadtypes: RoadTypes => "RoadTypes",
         /// NOSAVE: Counts of company owned infrastructure.
         pub infrastructure: CompanyInfrastructure => "CompanyInfrastructure",
+        /// NOSAVE: Statistics for the `ALL_GROUP` group.
+        pub group_all: [GroupStatistics; VehicleType::VEH_COMPANY_END.to_underlying() as usize] => "std::array<GroupStatistics, VEH_COMPANY_END>",
+        /// NOSAVE: Statistics for the `DEFAULT_GROUP` group.
+        pub group_default: [GroupStatistics; VehicleType::VEH_COMPANY_END.to_underlying() as usize] => "std::array<GroupStatistics, VEH_COMPANY_END>",
+        /// NOSAVE: The unit numbers of the company's vehicles, one generator per type.
+        pub freeunits: [FreeUnitIDGenerator; VehicleType::VEH_COMPANY_END.to_underlying() as usize] => "std::array<FreeUnitIDGenerator, VEH_COMPANY_END>",
+        /// NOSAVE: The numbers of the company's groups.
+        pub freegroups: FreeUnitIDGenerator,
     }
 }
 
@@ -119,8 +136,103 @@ impl Default for Company {
             avail_railtypes: RailTypes::EMPTY,
             avail_roadtypes: RoadTypes::EMPTY,
             infrastructure: CompanyInfrastructure::default(),
+            group_all: std::array::from_fn(|_| GroupStatistics::default()),
+            group_default: std::array::from_fn(|_| GroupStatistics::default()),
+            freeunits: std::array::from_fn(|_| FreeUnitIDGenerator::default()),
+            freegroups: FreeUnitIDGenerator::default(),
         }
     }
+}
+
+impl FreeUnitIDGenerator {
+    /// `BITMAP_SIZE`: the numbers one element of the bitmap holds.
+    const BITMAP_SIZE: usize = usize::BITS as usize;
+
+    /// `NextID`: find first unused unit number. This does not mark the unit number as used.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "`static_cast<UnitID>` of the `size_t` number"
+    )]
+    pub(crate) fn next_id(&self) -> u16 {
+        for (slot, &used) in self.used_bitmap.iter().enumerate() {
+            let available = !used;
+            if available == 0 {
+                continue;
+            }
+            return (slot * Self::BITMAP_SIZE + available.trailing_zeros() as usize + 1) as u16;
+        }
+        (self.used_bitmap.len() * Self::BITMAP_SIZE + 1) as u16
+    }
+
+    /// `UseID`: use a unit number. If the unit number is not valid it is ignored. Returns the
+    /// unit number used.
+    pub(crate) fn use_id(&mut self, index: u16) -> u16 {
+        if index == 0 || index == u16::MAX {
+            return index;
+        }
+
+        let bit = usize::from(index - 1);
+
+        let slot = bit / Self::BITMAP_SIZE;
+        if slot >= self.used_bitmap.len() {
+            self.used_bitmap.resize(slot + 1, 0);
+        }
+        self.used_bitmap[slot] |= 1 << (bit % Self::BITMAP_SIZE);
+
+        index
+    }
+
+    /// `ReleaseID`: release a unit number. If the unit number is not valid it is ignored.
+    pub(crate) fn release_id(&mut self, index: u16) {
+        if index == 0 || index == u16::MAX {
+            return;
+        }
+
+        let bit = usize::from(index - 1);
+
+        native_assert!(bit / Self::BITMAP_SIZE < self.used_bitmap.len());
+        self.used_bitmap[bit / Self::BITMAP_SIZE] &= !(1 << (bit % Self::BITMAP_SIZE));
+    }
+}
+
+/// A live [`FreeUnitIDGenerator`], a member of its company's record.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FreeUnitIDGeneratorRef(pub(crate) *mut FreeUnitIDGenerator);
+
+#[expect(
+    unsafe_code,
+    reason = "borrows a live record's bitmap for one operation"
+)]
+impl FreeUnitIDGeneratorRef {
+    /// `NextID()`.
+    pub(crate) fn next_id(self) -> u16 {
+        // SAFETY: The module's contract; the borrow ends with the call.
+        unsafe { &*self.0 }.next_id()
+    }
+    /// `UseID(index)`.
+    pub(crate) fn use_id(self, index: u16) -> u16 {
+        // SAFETY: As `next_id`.
+        unsafe { &mut *self.0 }.use_id(index)
+    }
+    /// `ReleaseID(index)`.
+    pub(crate) fn release_id(self, index: u16) {
+        // SAFETY: As `next_id`.
+        unsafe { &mut *self.0 }.release_id(index);
+    }
+}
+
+/// `UseID(index)` for the vehicle loader.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_free_unit_use(units: *mut FreeUnitIDGenerator, index: u16) {
+    FreeUnitIDGeneratorRef(units).use_id(index);
+}
+
+/// `ReleaseID(index)` for the vehicle's destructor.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_free_unit_release(units: *mut FreeUnitIDGenerator, index: u16) {
+    FreeUnitIDGeneratorRef(units).release_id(index);
 }
 
 /// A `CompanyProperties`' record, at the original's member initialisers. The pooled shell's

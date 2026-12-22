@@ -519,15 +519,15 @@ void Vehicle::PreDestructor()
 	}
 
 	if (this->IsEngineCountable()) {
-		GroupStatistics::CountEngine(this, -1);
-		if (this->IsPrimaryVehicle()) GroupStatistics::CountVehicle(this, -1);
-		GroupStatistics::UpdateAutoreplace(this->GetOwner());
+		openttd_rust_fleet_count_engine(&FleetGroupServices(), this, -1);
+		if (this->IsPrimaryVehicle()) openttd_rust_fleet_count_vehicle(&FleetGroupServices(), this, -1);
+		openttd_rust_fleet_update_autoreplace(&FleetGroupServices(), this->GetOwner().base());
 
 		if (this->GetOwner() == _local_company) InvalidateAutoreplaceWindow(this->GetEngineType(), this->GetGroupID());
 		DeleteGroupHighlightOfVehicle(this);
 	}
 
-	Company::Get(this->GetOwner())->freeunits[this->GetType()].ReleaseID(this->Record().unitnumber);
+	openttd_rust_free_unit_release(&Company::Get(this->GetOwner())->Record().freeunits[this->GetType()], this->Record().unitnumber);
 
 	if (this->GetType() == VEH_AIRCRAFT && this->IsPrimaryVehicle()) {
 		Aircraft *a = Aircraft::From(this);
@@ -986,77 +986,6 @@ VehicleEnterTileStates VehicleEnterTile(Vehicle *v, TileIndex tile, int x, int y
 }
 
 /**
- * Find first unused unit number.
- * This does not mark the unit number as used.
- * @returns First unused unit number.
- */
-UnitID FreeUnitIDGenerator::NextID() const
-{
-	for (auto it = std::begin(this->used_bitmap); it != std::end(this->used_bitmap); ++it) {
-		BitmapStorage available = ~(*it);
-		if (available == 0) continue;
-		return static_cast<UnitID>(std::distance(std::begin(this->used_bitmap), it) * BITMAP_SIZE + FindFirstBit(available) + 1);
-	}
-	return static_cast<UnitID>(this->used_bitmap.size() * BITMAP_SIZE + 1);
-}
-
-/**
- * Use a unit number. If the unit number is not valid it is ignored.
- * @param index Unit number to use.
- * @returns Unit number used.
- */
-UnitID FreeUnitIDGenerator::UseID(UnitID index)
-{
-	if (index == 0 || index == UINT16_MAX) return index;
-
-	index--;
-
-	size_t slot = index / BITMAP_SIZE;
-	if (slot >= this->used_bitmap.size()) this->used_bitmap.resize(slot + 1);
-	SetBit(this->used_bitmap[index / BITMAP_SIZE], index % BITMAP_SIZE);
-
-	return index + 1;
-}
-
-/**
- * Release a unit number. If the unit number is not valid it is ignored.
- * @param index Unit number to release.
- */
-void FreeUnitIDGenerator::ReleaseID(UnitID index)
-{
-	if (index == 0 || index == UINT16_MAX) return;
-
-	index--;
-
-	assert(index / BITMAP_SIZE < this->used_bitmap.size());
-	ClrBit(this->used_bitmap[index / BITMAP_SIZE], index % BITMAP_SIZE);
-}
-
-/**
- * Get an unused unit number for a vehicle (if allowed).
- * @param type Type of vehicle
- * @return A unused unit number for the given type of vehicle if it is allowed to build one, else \c UINT16_MAX.
- */
-UnitID GetFreeUnitNumber(VehicleType type)
-{
-	/* Check whether it is allowed to build another vehicle. */
-	uint max_veh;
-	switch (type) {
-		case VEH_TRAIN:    max_veh = _settings_game.vehicle.max_trains;   break;
-		case VEH_ROAD:     max_veh = _settings_game.vehicle.max_roadveh;  break;
-		case VEH_SHIP:     max_veh = _settings_game.vehicle.max_ships;    break;
-		case VEH_AIRCRAFT: max_veh = _settings_game.vehicle.max_aircraft; break;
-		default: NOT_REACHED();
-	}
-
-	const Company *c = Company::Get(_current_company);
-	if (c->group_all[type].num_vehicle >= max_veh) return UINT16_MAX; // Currently already at the limit, no room to make a new one.
-
-	return c->freeunits[type].NextID();
-}
-
-
-/**
  * Check whether we can build infrastructure for the given
  * vehicle type. This to disable building stations etc. when
  * you are not allowed/able to have the vehicle type yet.
@@ -1117,44 +1046,6 @@ LiveryScheme GetEngineLiveryScheme(EngineID engine_type, EngineID parent_engine_
 	return openttd_rust_engine_livery_scheme(&GetRustCompanyIdentityServices(), engine_type.base(), parent_engine_type.base(), RustVehicle(const_cast<Vehicle *>(v)));
 }
 
-/**
- * Determines the livery for a vehicle.
- * @param engine_type EngineID of the vehicle
- * @param company Owner of the vehicle
- * @param parent_engine_type EngineID of the front vehicle. VehicleID::Invalid() if vehicle is at front itself.
- * @param v the vehicle. nullptr if in purchase list etc.
- * @param livery_setting The livery settings to use for acquiring the livery information.
- * @return livery to use
- */
-const Livery *GetEngineLivery(EngineID engine_type, CompanyID company, EngineID parent_engine_type, const Vehicle *v, uint8_t livery_setting)
-{
-	const Company *c = Company::Get(company);
-	LiveryScheme scheme = LS_DEFAULT;
-
-	if (livery_setting == LIT_ALL || (livery_setting == LIT_COMPANY && company == _local_company)) {
-		if (v != nullptr) {
-			const Group *g = Group::GetIfValid(v->First()->GetGroupID());
-			if (g != nullptr) {
-				/* Traverse parents until we find a livery or reach the top */
-				while (!g->livery.in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary}) && g->parent != GroupID::Invalid()) {
-					g = Group::Get(g->parent);
-				}
-				if (g->livery.in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary})) return &g->livery;
-			}
-		}
-
-		/* The default livery is always available for use, but its in_use flag determines
-		 * whether any _other_ liveries are in use. */
-		if (c->Record().livery[LS_DEFAULT].in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary})) {
-			/* Determine the livery scheme to use */
-			scheme = GetEngineLiveryScheme(engine_type, parent_engine_type, v);
-		}
-	}
-
-	return &c->Record().livery[scheme];
-}
-
-
 static PaletteID GetEngineColourMap(EngineID engine_type, CompanyID company, EngineID parent_engine_type, const Vehicle *v)
 {
 	PaletteID map = (v != nullptr) ? v->Record().colourmap : PAL_NONE;
@@ -1188,7 +1079,7 @@ static PaletteID GetEngineColourMap(EngineID engine_type, CompanyID company, Eng
 	/* Spectator has news shown too, but has invalid company ID - as well as dedicated server */
 	if (!Company::IsValidID(company)) return map;
 
-	const Livery *livery = GetEngineLivery(engine_type, company, parent_engine_type, v, _settings_client.gui.liveries);
+	const Livery *livery = openttd_rust_engine_livery(&GetRustCompanyIdentityServices(), engine_type.base(), company.base(), parent_engine_type.base(), RustVehicle(const_cast<Vehicle *>(v)), _settings_client.gui.liveries);
 
 	map += livery->colour1;
 	if (twocc) map += livery->colour2 * 16;
@@ -1261,8 +1152,7 @@ void Vehicle::LeaveStation()
  */
 void Vehicle::ReleaseUnitNumber()
 {
-	Company::Get(this->GetOwner())->freeunits[this->GetType()].ReleaseID(this->Record().unitnumber);
-	this->Record().unitnumber = 0;
+	openttd_rust_vehicle_release_unit_number(&GetRustSharedServices(), RustVehicle(this));
 }
 
 /**
@@ -1407,7 +1297,7 @@ static const IntervalTimer<TimerGameEconomy> _economy_vehicles_yearly({TimerGame
 			SetWindowDirty(WC_VEHICLE_DETAILS, v->index);
 		}
 	}
-	GroupStatistics::UpdateProfits();
+	openttd_rust_fleet_update_profits(&FleetGroupServices());
 	SetWindowClassesDirty(WC_TRAINS_LIST);
 	SetWindowClassesDirty(WC_SHIPS_LIST);
 	SetWindowClassesDirty(WC_ROADVEH_LIST);

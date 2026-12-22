@@ -8,7 +8,6 @@ add_files(
     economy_sl.cpp
     game_sl.cpp
     gamelog_sl.cpp
-    group_sl.cpp
     industry_sl.cpp
     map_sl.cpp
     misc_sl.cpp

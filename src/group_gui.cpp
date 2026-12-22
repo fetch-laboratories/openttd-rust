@@ -140,15 +140,15 @@ static void SortGUIGroupList(std::vector<GUIGroupListItem> &list)
 static void GuiGroupListAddChildren(GUIGroupList &list, GUIGroupListItem &item, bool fold, uint8_t indent = 1)
 {
 	if (fold && item.group->folded) {
-		Group::Get(item.group->index)->folded = !item.group->children.empty();
+		_group_pool.Get(item.group->index.base())->folded = !item.group->children.empty();
 		return;
 	}
 
 	if (item.group->children.empty()) return;
 
 	std::vector<GUIGroupListItem> sublist;
-	for (const GroupID &group : item.group->ChildGroups()) {
-		sublist.emplace_back(Group::Get(group), indent);
+	for (const GroupID &group : item.group->children) {
+		sublist.emplace_back(_group_pool.Get(group.base()), indent);
 	}
 	SortGUIGroupList(sublist);
 
@@ -168,7 +168,7 @@ void BuildGuiGroupList(GUIGroupList &list, bool fold, Owner owner, VehicleType v
 {
 	/* Make a temporary list of parent groups */
 	std::vector<GUIGroupListItem> sublist;
-	for (const Group *g : Group::Iterate()) {
+	for (const Group *g : _group_pool.Iterate()) {
 		if (g->parent != GroupID::Invalid()) continue;
 		if (g->owner != owner) continue;
 		if (g->vehicle_type != veh_type) continue;
@@ -349,7 +349,7 @@ private:
 
 		/* draw the selected group in white, else we draw it in black */
 		TextColour colour = g_id == this->vli.ToGroupID() ? TC_WHITE : TC_BLACK;
-		const GroupStatistics &stats = GroupStatistics::Get(this->vli.company, g_id, this->vli.vtype);
+		const GroupStatistics &stats = *openttd_rust_fleet_statistics_get(&FleetGroupServices(), this->vli.company.base(), g_id.base(), this->vli.vtype);
 		bool rtl = _current_text_dir == TD_RTL;
 
 		const int offset = (rtl ? -(int)this->column_size[VGC_FOLD].width : (int)this->column_size[VGC_FOLD].width) / 2;
@@ -372,7 +372,7 @@ private:
 
 		/* draw fold / unfold button */
 		if (has_children) {
-			DrawSpriteIgnorePadding(Group::Get(g_id)->folded ? SPR_CIRCLE_FOLDED : SPR_CIRCLE_UNFOLDED, PAL_NONE, r.WithX(this->column_rects[VGC_FOLD]).Translate(indent * level_width, 0), SA_CENTER);
+			DrawSpriteIgnorePadding(_group_pool.Get(g_id.base())->folded ? SPR_CIRCLE_FOLDED : SPR_CIRCLE_UNFOLDED, PAL_NONE, r.WithX(this->column_rects[VGC_FOLD]).Translate(indent * level_width, 0), SA_CENTER);
 		}
 
 		/* draw group name */
@@ -393,7 +393,7 @@ private:
 
 		/* draw the number of vehicles of the group */
 		int num_vehicle_with_subgroups = GetGroupNumVehicle(this->vli.company, g_id, this->vli.vtype);
-		int num_vehicle = GroupStatistics::Get(this->vli.company, g_id, this->vli.vtype).num_vehicle;
+		int num_vehicle = openttd_rust_fleet_statistics_get(&FleetGroupServices(), this->vli.company.base(), g_id.base(), this->vli.vtype)->num_vehicle;
 		if (IsAllGroupID(g_id) || IsDefaultGroupID(g_id) || num_vehicle_with_subgroups == num_vehicle) {
 			DrawString(r.WithX(this->column_rects[VGC_NUMBER]).CentreToHeight(this->column_size[VGC_NUMBER].height), GetString(STR_JUST_COMMA, num_vehicle), colour, SA_RIGHT | SA_FORCE, false, FS_SMALL);
 		} else {
@@ -540,13 +540,13 @@ public:
 		}
 
 		/* Process ID-invalidation in command-scope as well */
-		if (this->group_rename != GroupID::Invalid() && !Group::IsValidID(this->group_rename)) {
+		if (this->group_rename != GroupID::Invalid() && !_group_pool.IsValidID(this->group_rename.base())) {
 			CloseWindowByClass(WC_QUERY_STRING);
 			this->group_rename = GroupID::Invalid();
 		}
 
 		GroupID group = this->vli.ToGroupID();
-		if (!(IsAllGroupID(group) || IsDefaultGroupID(group) || Group::IsValidID(group))) {
+		if (!(IsAllGroupID(group) || IsDefaultGroupID(group) || _group_pool.IsValidID(group.base()))) {
 			this->vli.SetIndex(ALL_GROUP);
 			this->CloseChildWindows(WC_DROPDOWN_MENU);
 		}
@@ -622,7 +622,7 @@ public:
 
 		/* If not a default group and the group has replace protection, show an enabled replace sprite. */
 		uint16_t protect_sprite = SPR_GROUP_REPLACE_OFF_TRAIN;
-		if (!IsDefaultGroupID(group) && !IsAllGroupID(group) && Group::Get(group)->flags.Test(GroupFlag::ReplaceProtection)) protect_sprite = SPR_GROUP_REPLACE_ON_TRAIN;
+		if (!IsDefaultGroupID(group) && !IsAllGroupID(group) && _group_pool.Get(group.base())->flags.Test(GroupFlag::ReplaceProtection)) protect_sprite = SPR_GROUP_REPLACE_ON_TRAIN;
 		this->GetWidget<NWidgetCore>(WID_GL_REPLACE_PROTECTION)->SetSprite(protect_sprite + this->vli.vtype);
 
 		/* Set text of "group by" dropdown widget. */
@@ -784,7 +784,7 @@ public:
 						GroupID g = this->vli.ToGroupID();
 						if (!IsAllGroupID(g) && !IsDefaultGroupID(g)) {
 							do {
-								g = Group::Get(g)->parent;
+								g = _group_pool.Get(g.base())->parent;
 								if (g == it->group->index) {
 									this->vli.SetIndex(g);
 									break;
@@ -792,7 +792,7 @@ public:
 							} while (g != GroupID::Invalid());
 						}
 
-						Group::Get(it->group->index)->folded = !it->group->folded;
+						_group_pool.Get(it->group->index.base())->folded = !it->group->folded;
 						this->groups.ForceRebuild();
 
 						this->SetDirty();
@@ -891,7 +891,7 @@ public:
 				break;
 
 			case WID_GL_MANAGE_VEHICLES_DROPDOWN: {
-				ShowDropDownList(this, this->BuildActionDropdownList(true, Group::IsValidID(this->vli.ToGroupID()), IsDefaultGroupID(this->vli.ToGroupID())), -1, WID_GL_MANAGE_VEHICLES_DROPDOWN);
+				ShowDropDownList(this, this->BuildActionDropdownList(true, _group_pool.IsValidID(this->vli.ToGroupID().base()), IsDefaultGroupID(this->vli.ToGroupID())), -1, WID_GL_MANAGE_VEHICLES_DROPDOWN);
 				break;
 			}
 
@@ -902,7 +902,7 @@ public:
 			}
 
 			case WID_GL_REPLACE_PROTECTION: {
-				const Group *g = Group::GetIfValid(this->vli.ToGroupID());
+				const Group *g = _group_pool.GetIfValid(this->vli.ToGroupID().base());
 				if (g != nullptr) {
 					Command<CMD_SET_GROUP_FLAG>::Post(this->vli.ToGroupID(), GroupFlag::ReplaceProtection, !g->flags.Test(GroupFlag::ReplaceProtection), _ctrl_pressed);
 				}
@@ -913,7 +913,7 @@ public:
 
 	void OnDragDrop_Group(Point pt, WidgetID widget)
 	{
-		const Group *g = Group::Get(this->group_sel);
+		const Group *g = _group_pool.Get(this->group_sel.base());
 
 		switch (widget) {
 			case WID_GL_ALL_VEHICLES: // All vehicles
@@ -1063,12 +1063,12 @@ public:
 						break;
 
 					case ADI_ADD_SHARED: // Add shared Vehicles
-						assert(Group::IsValidID(this->vli.ToGroupID()));
+						assert(_group_pool.IsValidID(this->vli.ToGroupID().base()));
 
 						Command<CMD_ADD_SHARED_VEHICLE_GROUP>::Post(STR_ERROR_GROUP_CAN_T_ADD_SHARED_VEHICLE, this->vli.ToGroupID(), this->vli.vtype);
 						break;
 					case ADI_REMOVE_ALL: // Remove all Vehicles from the selected group
-						assert(Group::IsValidID(this->vli.ToGroupID()));
+						assert(_group_pool.IsValidID(this->vli.ToGroupID().base()));
 
 						Command<CMD_REMOVE_ALL_VEHICLES_GROUP>::Post(STR_ERROR_GROUP_CAN_T_REMOVE_ALL_VEHICLES, this->vli.ToGroupID());
 						break;
@@ -1121,7 +1121,7 @@ public:
 		if (this->vehicle_sel != VehicleID::Invalid()) {
 			if (Vehicle::Get(vehicle_sel)->GetGroupID() == new_group_over) new_group_over = GroupID::Invalid();
 		} else if (this->group_sel != GroupID::Invalid()) {
-			if (this->group_sel == new_group_over || Group::Get(this->group_sel)->parent == new_group_over) new_group_over = GroupID::Invalid();
+			if (this->group_sel == new_group_over || _group_pool.Get(this->group_sel.base())->parent == new_group_over) new_group_over = GroupID::Invalid();
 		}
 
 		/* Mark widgets as dirty if the group changed. */
@@ -1134,7 +1134,7 @@ public:
 
 	void ShowRenameGroupWindow(GroupID group, bool empty)
 	{
-		assert(Group::IsValidID(group));
+		assert(_group_pool.IsValidID(group.base()));
 		this->group_rename = group;
 
 		/* Show empty query for new groups */
@@ -1165,12 +1165,12 @@ public:
 
 		this->vli.SetIndex(g_id);
 		if (g_id != ALL_GROUP && g_id != DEFAULT_GROUP) {
-			const Group *g = Group::Get(g_id);
+			const Group *g = _group_pool.Get(g_id.base());
 
 			auto found = std::ranges::find(this->groups, g, &GUIGroupListItem::group);
 			if (found == std::end(this->groups)) {
 				/* The group's branch is maybe collapsed, so try to expand it. */
-				for (auto pg = Group::GetIfValid(g->parent); pg != nullptr; pg = Group::GetIfValid(pg->parent)) {
+				for (auto pg = _group_pool.GetIfValid(g->parent.base()); pg != nullptr; pg = _group_pool.GetIfValid(pg->parent.base())) {
 					pg->folded = false;
 				}
 				this->groups.ForceRebuild();
@@ -1296,7 +1296,7 @@ void CcAddVehicleNewGroup(Commands, const CommandCost &result, GroupID new_group
 {
 	if (result.Failed()) return;
 
-	const Group *g = Group::Get(new_group);
+	const Group *g = _group_pool.Get(new_group.base());
 	CcCreateGroup(new_group, g->vehicle_type);
 }
 

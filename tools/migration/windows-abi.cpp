@@ -52,6 +52,7 @@
 #include "newgrf_object.h"
 #include "object_base.h"
 #include "goal_base.h"
+#include "group.h"
 #include "league_base.h"
 #include "story_base.h"
 #include "newgrf_act5.h"
