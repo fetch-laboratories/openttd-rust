@@ -27,6 +27,7 @@
 #include "../rust/station_resolver_table.h"
 #include "../rust/orders_table.h"
 #include "../rust/roadstop_resolver_ffi.h"
+#include "../base_consist.h"
 #include "../station_base.h"
 #include "../economy_base.h"
 #include "../newgrf_station.h"

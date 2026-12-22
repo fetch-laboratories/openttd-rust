@@ -1407,11 +1407,7 @@ StringID GetVehicleCannotUseStationReason(const Vehicle *v, const Station *st)
 GroundVehicleCache *Vehicle::GetGroundVehicleCache()
 {
 	assert(this->IsGroundVehicle());
-	if (this->GetType() == VEH_TRAIN) {
-		return &Train::From(this)->gcache;
-	} else {
-		return &RoadVehicle::From(this)->gcache;
-	}
+	return &this->record->ground->cache;
 }
 
 /**
@@ -1422,11 +1418,7 @@ GroundVehicleCache *Vehicle::GetGroundVehicleCache()
 const GroundVehicleCache *Vehicle::GetGroundVehicleCache() const
 {
 	assert(this->IsGroundVehicle());
-	if (this->GetType() == VEH_TRAIN) {
-		return &Train::From(this)->gcache;
-	} else {
-		return &RoadVehicle::From(this)->gcache;
-	}
+	return &this->record->ground->cache;
 }
 
 /**
