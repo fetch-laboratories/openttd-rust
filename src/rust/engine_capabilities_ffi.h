@@ -7,18 +7,18 @@
 struct OpenTTDEngineLoadingServices;
 struct OpenTTDSharedServices;
 struct OpenTTDVehicleServices;
+struct RustPoolDescriptor;
 struct OpenTTDEngineCapabilitiesServices {
 	const OpenTTDVehicleServices *vehicles;
-	const OpenTTDEngine *(*engine)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(engine);
-	const OpenTTDEngine *(*engine_if_valid)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(engine_if_valid);
-	uint16_t (*id)(const OpenTTDEngine *) noexcept OPENTTD_SERVICE_DEFAULT(id);
 	const OpenTTDEngineLoadingServices *(*loading)() noexcept OPENTTD_SERVICE_DEFAULT(loading);
 	OpenTTDVehicle *(*new_temporary)() noexcept OPENTTD_SERVICE_DEFAULT(new_temporary);
-	const OpenTTDEngine *(*next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next);
+	const RustPoolDescriptor *const *pool; ///< `&_engine_pool.descriptor`.
 	const OpenTTDSharedServices *shared;
 };
 const OpenTTDEngineCapabilitiesServices &GetRustEngineCapabilitiesServices() noexcept;
 extern "C" {
+void openttd_rust_engine_copy_temp_data(const OpenTTDEngineCapabilitiesServices *);
+void openttd_rust_engine_reset_temp_data();
 uint32_t openttd_rust_engine_grfid(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 int64_t openttd_rust_engine_running_cost(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 int64_t openttd_rust_engine_cost(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);

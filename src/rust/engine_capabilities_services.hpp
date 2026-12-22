@@ -5,21 +5,13 @@
 #include "services_cargo.h"
 #include "settings_services.h"
 static OpenTTDVehicle *EngineTemporaryNew() noexcept { return RustVehicle(new Vehicle()); }
-static const OpenTTDEngine *EngineNext(uint32_t from) noexcept
-{
-	for (const Engine *e : Engine::Iterate(from)) return RustEngine(e);
-	return nullptr;
-}
 const OpenTTDEngineCapabilitiesServices &GetRustEngineCapabilitiesServices() noexcept
 {
 	static const OpenTTDEngineCapabilitiesServices services{
 		.vehicles = &GetRustVehicleServices(),
-		.engine = RustEngineByID,
-		.engine_if_valid = RustEngineByIDIfValid,
-		.id = RustEngineID,
 		.loading = []() noexcept { return &GetRustEngineLoadingServices(); },
 		.new_temporary = EngineTemporaryNew,
-		.next = EngineNext,
+		.pool = &_engine_pool.descriptor,
 		.shared = &GetRustSharedServices(),
 	};
 	return services;

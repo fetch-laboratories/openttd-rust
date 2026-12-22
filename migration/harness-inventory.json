@@ -739,6 +739,7 @@
   "tools/migration/core-boundary-comparison.cpp",
   "tools/migration/crypto-vectors.cpp",
   "tools/migration/encoded-comparison.cpp",
+  "tools/migration/engine-pool.hpp",
   "tools/migration/history-comparison.cpp",
   "tools/migration/industry-lifecycle-gap.cpp",
   "tools/migration/industry-production-gap.cpp",

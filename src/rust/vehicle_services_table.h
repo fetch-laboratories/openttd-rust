@@ -7,7 +7,7 @@
 enum VehicleSoundEvent : uint8_t;
 enum class GRFBug : uint8_t;
 struct OpenTTDOrdersLeaves;
-struct OpenTTDEngine;
+struct RustPoolDescriptor;
 struct OpenTTDVehicleMaintenanceServices;
 struct OpenTTDVehicleResolverServices;
 struct OpenTTDVehicleVisits;
@@ -15,7 +15,7 @@ struct OpenTTDVehicleServices {
 	void (OPENTTD_RUST_CALL *base_viewport)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(base_viewport);
 	bool (*can_allocate)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(can_allocate);
 	void (OPENTTD_RUST_CALL *destroy)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(destroy);
-	const OpenTTDEngine *(OPENTTD_RUST_CALL *engine)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(engine);
+	const RustPoolDescriptor *const *engine_pool; ///< `&_engine_pool.descriptor`.
 	uint32_t (*first_sprite)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(first_sprite);
 	void (OPENTTD_RUST_CALL *length_changed)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(length_changed);
 	const OpenTTDVehicleMaintenanceServices *maintenance;

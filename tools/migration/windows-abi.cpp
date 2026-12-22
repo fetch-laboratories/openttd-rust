@@ -7,6 +7,7 @@
 
 /** @file windows-abi.cpp Bounded first-32-bit layout and real C ABI call checks. */
 #include "stdafx.h"
+#include "autoreplace_base.h"
 #include "tests/fixture_map.hpp"
 #include "ground_vehicle.hpp"
 #include "industry.h"

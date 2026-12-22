@@ -8,7 +8,6 @@ add_test_files(
     fleet.cpp
     follower_probe.hpp
     newgrf_loading.cpp
-    engine.cpp
     effectvehicle.cpp
     effect_protocol.hpp
     enum_over_optimisation.cpp

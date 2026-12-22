@@ -72,9 +72,6 @@ void ResetViewportAfterLoadGame();
 void ConvertOldMultiheadToNew();
 void ConnectMultiheadedTrains();
 
-void ResetTempEngineData();
-Engine *GetTempDataEngine(EngineID index);
-void CopyTempEngineData();
 
 /* Keep track of current game position; Rust stores it (saveload/misc_sl.rs). */
 #define _saved_scrollpos_x (openttd_rust_saved_scrollpos()->x)

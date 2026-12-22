@@ -45,8 +45,9 @@ thread_local! {
     static CARGO_LIST: Cell<*const VehicleCargoList> = const { Cell::new(std::ptr::null()) };
     /// The vehicle the last `vehicle` call made.
     static VEHICLE: Cell<*mut VehicleRecord> = const { Cell::new(std::ptr::null_mut()) };
-    static ENGINE: Cell<*mut crate::engine::Lifecycle> =
-        const { Cell::new(std::ptr::null_mut()) };
+    /// The engine pool, whose engine 0 the refit test's ship is of.
+    static ENGINES: RefCell<crate::test_kit::TestEngines> =
+        RefCell::new(crate::test_kit::TestEngines::new());
     static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> =
         const { Cell::new(std::ptr::null()) };
     static SUCCEEDED: Cell<bool> = const { Cell::new(false) };
@@ -73,9 +74,6 @@ extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
 }
 
 // The shell's virtuals.
-extern "C" fn engine(_: VehicleRef) -> crate::vehicle::EngineRef {
-    crate::vehicle::EngineRef(std::ptr::NonNull::new(ENGINE.get()).unwrap())
-}
 /// The trip occupancy `v` stores.
 #[expect(unsafe_code, reason = "a field-sized load of the test's record")]
 fn trip_occupancy(v: VehicleRef) -> i8 {
@@ -84,9 +82,6 @@ fn trip_occupancy(v: VehicleRef) -> i8 {
 }
 extern "C" fn mark_dirty(v: VehicleRef) {
     record(Call::MarkDirty(trip_occupancy(v)));
-}
-extern "C" fn engine_by_id(_: u16) -> *const crate::engine::Lifecycle {
-    ENGINE.get()
 }
 /// The engine's sprite group, in which every callback fails. `DetermineCapacity`'s ship
 /// capacity property callback records the cargo type and subtype the vehicle has then.
@@ -116,10 +111,6 @@ extern "C" fn no_callback(
 }
 extern "C" fn no_callback_table() -> *const crate::newgrf_spritegroup::Services {
     leak(crate::newgrf_spritegroup::native_table(no_callback))
-}
-// The engine capability table's leaves.
-extern "C" fn capacity_engine_id(_: *const crate::engine::Lifecycle) -> u16 {
-    0
 }
 extern "C" fn best_fitting_sub_type(v: VehicleRef, _: VehicleRef, cargo: CargoType) -> u8 {
     record(Call::BestFittingSubType(
@@ -171,7 +162,8 @@ fn visits(
     edit(&mut shared, &mut station, &mut loading);
     let shared = leak(shared);
     let resolver_capabilities = leak(
-        (crate::engine_capabilities::test_table_with_shared(shared)).with_engine(engine_by_id),
+        (crate::engine_capabilities::test_table_with_shared(shared))
+            .with_pool(ENGINES.with_borrow(crate::test_kit::TestEngines::slot)),
     );
     let resolver = leak(
         crate::newgrf_vehicle::test_table_with_members(index, cargo_owner)
@@ -180,7 +172,7 @@ fn visits(
     );
     RESOLVER.set(resolver);
     let vehicles = leak(crate::vehicle::VehicleServices {
-        engine,
+        engine_pool: ENGINES.with_borrow(crate::test_kit::TestEngines::slot),
         maintenance: leak(crate::vehicle::maintenance::Services {
             mark_dirty,
             ..crate::test_tables::MAINTENANCE
@@ -213,7 +205,6 @@ fn visits(
     });
     let mut capabilities = crate::engine_capabilities::test_table_with_shared(shared);
     capabilities.vehicles = vehicles;
-    capabilities.id = capacity_engine_id;
     let refit = leak(refit::Services {
         common,
         capabilities: leak(capabilities),
@@ -341,6 +332,7 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
     // A ship engine carrying cargo 1, with capacity 40 and no callbacks.
     // SAFETY: The fresh engine; the test owns it.
     unsafe {
+        (*engine).index = crate::engine_type::EngineID::from_base(0);
         (*engine).info.refit_mask = 1 << 5;
         (*engine).info.cargo_type = 1;
         (*engine).r#type = VehicleType::VEH_SHIP;
@@ -348,7 +340,7 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
         (*crate::engine::Lifecycle::ship(engine)).capacity = 40;
     }
     crate::newgrf_vehicle::give_test_group(engine);
-    ENGINE.set(engine);
+    ENGINES.with_borrow_mut(|e| e.put(crate::engine_type::EngineID::from_base(0), engine));
     let v = vehicle(
         VehicleType::VEH_SHIP,
         crate::company_type::CompanyID::from_base(LOCAL),
@@ -356,8 +348,7 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
     );
     v.set_cargo_type(CargoType::from_base(2));
     v.set_cargo_subtype(7);
-    // The ship is of engine 0, the engine `capacity_engine_id` names, as
-    // `DetermineCapacity` asserts.
+    // The ship is of the engine whose capacity is asked, as `DetermineCapacity` asserts.
     v.set_engine_type(crate::engine_type::EngineID::from_base(0));
     let mut refresher = Refresher {
         vehicle: v,

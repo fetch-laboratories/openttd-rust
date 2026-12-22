@@ -573,7 +573,7 @@ impl<'a> Game<'a> {
     }
     /// `v->GetEngine()`.
     fn engine(&self, v: Handle) -> EngineRef {
-        (self.vs.engine)(v.vehicle())
+        v.vehicle().get_engine(self.vs)
     }
     /// `v->index`.
     /// `GetVehicleProperty(v, property, orig_value)`.

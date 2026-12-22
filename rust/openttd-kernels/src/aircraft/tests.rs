@@ -394,15 +394,8 @@ fn tick_times_a_normal_aircraft_only() {
 
 mod helipad_service {
     use crate::airport::AirportMovementStates;
-    use crate::engine::Lifecycle;
-    use crate::vehicle::{EngineRef, VehicleRef};
-    use std::cell::Cell;
     use std::ffi::c_void;
 
-    #[cfg(test)]
-    thread_local! {
-        pub(super) static ENGINE: Cell<*const Lifecycle> = const { Cell::new(std::ptr::null()) };
-    }
     pub(super) extern "C" fn node(apc: *const c_void, _: u8) -> *const c_void {
         apc
     }
@@ -411,9 +404,6 @@ mod helipad_service {
     }
     pub(super) extern "C" fn one_helipad(_: *const c_void) -> u8 {
         1
-    }
-    pub(super) extern "C" fn engine(_: VehicleRef) -> EngineRef {
-        EngineRef::of(ENGINE.get())
     }
 }
 
@@ -431,11 +421,12 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
     use crate::settings_type::SettingAddresses;
     use crate::window_func::testing::{Effect, take};
     use crate::window_type::{WindowClass, WindowNumber};
-    use helipad_service::{ENGINE, engine, heading, node, one_helipad};
+    use helipad_service::{heading, node, one_helipad};
 
     let mut engine_record = Lifecycle::default();
     engine_record.reliability = 0x1234;
-    let _engine_guard = crate::test_kit::ScopedTls::set(&ENGINE, &raw const engine_record);
+    let mut engines = crate::test_kit::TestEngines::new();
+    engines.add(crate::engine_type::EngineID::from_base(0), engine_record);
     let service_at_helipad = std::cell::Cell::new(false);
     let settings = SettingAddresses {
         service_at_helipad: service_at_helipad.as_ptr().cast_const(),
@@ -444,7 +435,7 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
     let mut shared = *shared();
     shared.settings = &raw const settings;
     let mut vehicle_services = crate::test_tables::VEHICLE;
-    vehicle_services.engine = engine;
+    vehicle_services.engine_pool = engines.slot();
     let mut leaves = leaves(vehicle_services);
     leaves.shared = &raw const shared;
     leaves.node = node;
@@ -454,6 +445,8 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
     let v = aircraft_with_order(OrderType::OT_GOTO_DEPOT);
     v.base()
         .set_subtype(super::AircraftSubType::AIR_HELICOPTER.to_underlying());
+    v.base()
+        .set_engine_type(crate::engine_type::EngineID::from_base(0));
     v.set_previous_pos(1);
     v.set_pos(2);
 

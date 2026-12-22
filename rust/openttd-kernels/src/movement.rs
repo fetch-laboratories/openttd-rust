@@ -1453,7 +1453,7 @@ impl MovementServices {
                         if !(self.vehicle().play_vehicle_sound)(
                             v,
                             crate::newgrf_sound::VehicleSoundEvent::VSE_TUNNEL,
-                        ) && (self.vehicle().engine)(v).rail_veh_info().engclass()
+                        ) && v.get_engine(self.vehicle()).rail_veh_info().engclass()
                             == crate::engine_type::EngineClass::EC_STEAM
                         {
                             (self.vehicle().play_sound)(

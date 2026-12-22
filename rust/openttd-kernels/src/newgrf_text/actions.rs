@@ -248,11 +248,7 @@ pub(crate) fn feature_new_name(
                         static_access,
                     ) {
                         let string = add(
-                            feature_overlay
-                                | u32::from(
-                                    crate::engine_capabilities::index(s.engine().capabilities, e)
-                                        .base(),
-                                ),
+                            feature_overlay | u32::from(e.index().base()),
                             new_scheme,
                             false,
                             name,

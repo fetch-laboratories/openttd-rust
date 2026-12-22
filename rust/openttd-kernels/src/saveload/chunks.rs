@@ -173,9 +173,9 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     native_entry(*b"LEAE"),
     native_entry(*b"LEAT"),
     // _engine_chunk_handlers
-    native_entry(*b"EIDS"),
-    native_entry(*b"ENGN"),
-    native_entry(*b"ENGS"),
+    Entry::Rust(&super::engine_sl::EIDS),
+    Entry::Rust(&super::engine_sl::ENGN),
+    Entry::Rust(&super::engine_sl::ENGS),
     // _town_chunk_handlers
     Entry::Rust(&super::town_sl::HIDS),
     native_entry(*b"CITY"),
@@ -201,7 +201,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     // _cargopacket_chunk_handlers
     native_entry(*b"CAPA"),
     // _autoreplace_chunk_handlers
-    native_entry(*b"ERNW"),
+    Entry::Rust(&super::autoreplace_sl::ERNW),
     // _labelmaps_chunk_handlers
     Entry::Rust(&super::labelmaps_sl::RAIL),
     Entry::Rust(&super::labelmaps_sl::ROTT),

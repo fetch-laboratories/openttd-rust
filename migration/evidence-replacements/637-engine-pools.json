@@ -1,0 +1,32 @@
+[
+  {
+    "retires": [
+      "source:src/tests/engine.cpp"
+    ],
+    "oracle": "Fork-only native cases, absent from the pinned original. \"Engine lifecycle canonical ABI\" moved to tools/migration/windows-abi/engine_loading.inc, which openttd_rust_abi runs. \"Engine temporary owners survive relocation and replacement\" observed unpooled Engine shells in a std::vector; #637 deletes those shells and the staging holds Rust records, so its default state, appended index and copy are observed there instead. The native Engine::VehInfo<T>() throw stays observed natively, by \"Engine vehicle info - another type's variant throws\" in src/tests/fleet.cpp. The availability, price and life length cases keep their inputs; their expected values are GetPrice's and GetLifeLengthInDays' expressions in the pinned economy.cpp and engine.cpp, and the availability rule of the pinned rail.cpp and road.cpp.",
+    "observations": {
+      "A staged engine starts in the default state, keeps its fields and name (NUL bytes included) while the staging grows, and is replaced or dropped with the staging": [
+        "rust:lib:saveload::engine_sl::tests::staged_engines_copy_into_the_pool_and_the_staging_empties",
+        "rust:lib:saveload::oldloader_sl::tests::fix_tto_engines_remaps_and_starts_the_defaults"
+      ],
+      "VehInfo of another vehicle type takes the original's bad_variant_access path": [
+        "rust:lib:engine::access::tests::a_view_of_another_vehicle_type_ends_through_bad_variant_access"
+      ],
+      "Rail and road type availability over sparse masks, with and without a hidden bit, and types past the end": [
+        "rust:lib:type_availability::tests::a_type_is_available_when_the_company_has_it_and_it_is_not_hidden"
+      ],
+      "Cost and running cost by vehicle type, callback result, price base and GRF shift, with the callback's engine, property and second parameter": [
+        "rust:lib:engine_capabilities::tests::costs_price_the_callback_result_or_the_property"
+      ],
+      "Invalid running cost class, wagon price and aircraft range": [
+        "rust:lib:engine_capabilities::tests::invalid_running_class_wagon_price_and_range"
+      ],
+      "IsEnabled tests the invalid name before the climate": [
+        "rust:lib:engine::tests::is_enabled_tests_the_name_before_the_climate"
+      ],
+      "GetLifeLengthInDays wraps in 32 bits": [
+        "rust:lib:engine_capabilities::tests::life_length_wraps_as_the_originals_day_count"
+      ]
+    }
+  }
+]

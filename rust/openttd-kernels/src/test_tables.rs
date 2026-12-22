@@ -170,7 +170,7 @@ pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::Vehi
     base_viewport: unreachable1,
     can_allocate: unreachable1,
     destroy: unreachable1,
-    engine: unreachable1,
+    engine_pool: std::ptr::null(),
     first_sprite: unreachable1,
     length_changed: unreachable1,
     maintenance: ptr::null(),
@@ -707,11 +707,10 @@ pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::Group
     group_new: unreachable2,
     next_group: unreachable1,
     group_statistics_get: unreachable3,
-    next_renew: unreachable1,
-    renew_can_allocate: unreachable0,
     renew_delete: unreachable1,
     renew_new: unreachable0,
-    renew_state: unreachable1,
+    renew_new_at: unreachable1,
+    renew_pool: std::ptr::null(),
     is_engine_countable: unreachable1,
 };
 

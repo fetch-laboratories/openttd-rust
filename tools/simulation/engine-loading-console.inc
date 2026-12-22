@@ -6,6 +6,9 @@
 #include "newgrf_config.h"
 #include "newgrf_engine.h"
 #include "newgrf_cargo.h"
+#ifdef WITH_RUST
+#include "rust/engine_loading_ffi.h"
+#endif
 #include "newgrf/newgrf_internal_vehicle.h"
 #include "change-info-fixture.hpp"
 #include "vehicle_cmd.h"
@@ -52,7 +55,8 @@ static void LoadingScan()
 static std::span<const EngineIDMapping> LoadingMappings(VehicleType type)
 {
 #ifdef WITH_RUST
-	return _engine_mngr.Mappings(type);
+	const auto view = openttd_rust_engine_mappings(type);
+	return {view.data, view.size};
 #else
 	return _engine_mngr.mappings[type];
 #endif

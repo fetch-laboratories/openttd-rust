@@ -63,8 +63,6 @@ struct OpenTTDSaveLoadServices {
 	/* Pool references: index returns obj->index; get returns T::Get(index) if T::IsValidID(index), else null. */
 	void *(*cargo_packet_get)(size_t index);
 	uint32_t (*cargo_packet_index)(const void *obj);
-	void *(*engine_renew_get)(size_t index);
-	uint32_t (*engine_renew_index)(const void *obj);
 	const struct OpenTTDOrdersLeaves *orders; ///< The orders table, whose pool resolves REF_ORDERLIST and whose leaf saves it.
 	void *(*persistent_storage_get)(size_t index);
 	uint32_t (*persistent_storage_index)(const void *obj);

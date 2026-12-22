@@ -186,7 +186,7 @@ fn vehicle_service_in_depot_impl<const C: bool>(mut v: VehicleRef, base: &Vehicl
         v.set_date_of_last_service(economy_date());
         v.set_date_of_last_service_newgrf(calendar_date());
         v.set_breakdowns_since_last_service(0);
-        let engine = svc!(C, base.engine, v);
+        let engine = v.get_engine(base);
         v.set_reliability(engine.reliability());
         // Prevent vehicles from breaking down directly after exiting the depot.
         let chance = v.breakdown_chance() / 4;
@@ -231,7 +231,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
         // Service interval is in percents.
         branch!(C, VEHICLE_MAINT_PERCENT);
         let reliability = i32::from(v.reliability());
-        let engine = svc!(C, base.engine, v);
+        let engine = v.get_engine(base);
         let interval = i32::from(v.get_service_interval());
         if reliability >= i32::from(engine.reliability()).wrapping_mul(100 - interval) / 100 {
             return false;
@@ -288,7 +288,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             if new_engine == EngineID::Invalid {
                 break 'check;
             }
-            let engine = svc!(C, crate::engine_capabilities::get, capabilities, new_engine);
+            let engine = crate::engine_capabilities::get(capabilities, new_engine);
             if !engine.company_avail().test(v.owner()) {
                 break 'check;
             }
@@ -339,7 +339,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             // We want 2*(the price of the new vehicle) without looking at the value of the
             // vehicle we are going to sell.
             pending_replace = true;
-            let engine = svc!(C, crate::engine_capabilities::get, capabilities, new_engine);
+            let engine = crate::engine_capabilities::get(capabilities, new_engine);
             let cost = crate::engine_capabilities::get_cost(capabilities, engine);
             // `2 * Engine::Get(new_engine)->GetCost()`: the cost's `operator*=` by 2.
             let mut doubled = cost;
@@ -517,7 +517,8 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
                 }
 
                 if !v.vehstatus().test(VehState::Hidden)
-                    && !svc!(C, base.engine, v)
+                    && !v
+                        .get_engine(base)
                         .info()
                         .misc_flags()
                         .test(EngineMiscFlag::NoBreakdownSmoke)
@@ -653,7 +654,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     let companies = m.company();
     let c = CompanyRef::get(companies, v.owner());
     // Don't warn if a renew is active.
-    if c.engine_renew() && svc!(C, base.engine, v).company_avail().any() {
+    if c.engine_renew() && v.get_engine(base).company_avail().any() {
         return;
     }
     // Don't warn if a replacement is active.
@@ -879,7 +880,6 @@ mod tests {
         CLOCK, COMMANDS, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, FLEET_TRANSACTIONS, SHARED,
         VEHICLE,
     };
-    use crate::vehicle::EngineRef;
     use crate::vehicle_base::VehicleRecord;
     use crate::window_func::testing::Effect as Window;
     use std::cell::{Cell, RefCell};
@@ -906,7 +906,9 @@ mod tests {
         /// Whether the dirty callback makes the vehicle an aircraft.
         static REENTER: Cell<bool> = const { Cell::new(false) };
         /// The engine `GetEngine()` and `Engine::Get` return.
-        static ENGINE: Cell<*const Lifecycle> = const { Cell::new(ptr::null()) };
+        /// The engine pool: the fixture's one engine, at `OLD`, `NEW` and its own `NEW_ID`.
+        static ENGINES: RefCell<crate::test_kit::TestEngines> =
+            RefCell::new(crate::test_kit::TestEngines::new());
         /// The company, money and price reads in the order they happen.
         static READS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     }
@@ -1020,9 +1022,6 @@ mod tests {
     extern "C" fn using_wallclock_units(_: bool) -> bool {
         false
     }
-    extern "C" fn engine(_: VehicleRef) -> EngineRef {
-        EngineRef::of(ENGINE.get())
-    }
     /// The breakdown sound sees the zeroed speed, the started counter and the saturated
     /// count, then hides the vehicle.
     extern "C" fn breakdown_sound(
@@ -1052,11 +1051,6 @@ mod tests {
     }
 
     // The group and renewal pools.
-    extern "C" fn renew_state(
-        renew: *mut crate::fleet::OpenTTDEngineRenew,
-    ) -> *mut crate::fleet::Renew {
-        renew.cast()
-    }
     extern "C" fn no_group(_: GroupID) -> crate::fleet::GroupRecord {
         crate::fleet::GroupRecord {
             shell: ptr::null_mut(),
@@ -1068,15 +1062,8 @@ mod tests {
 
     use crate::test_kit::leak;
     fn capabilities() -> &'static crate::engine_capabilities::Services {
-        extern "C" fn engine_of(_: u16) -> *const Lifecycle {
-            ENGINE.get()
-        }
-        extern "C" fn engine_id(_: *const Lifecycle) -> u16 {
-            NEW_ID
-        }
         let mut c = crate::engine_capabilities::test_table_with_shared(shared());
-        c.engine = engine_of;
-        c.id = engine_id;
+        c.pool = ENGINES.with_borrow(crate::test_kit::TestEngines::slot);
         c.vehicles = resolver_vehicles();
         leak(c)
     }
@@ -1133,7 +1120,7 @@ mod tests {
     }
     fn vehicles() -> crate::vehicle::VehicleServices {
         crate::vehicle::VehicleServices {
-            engine,
+            engine_pool: ENGINES.with_borrow(crate::test_kit::TestEngines::slot),
             maintenance: leak(maintenance()),
             newgrf,
             play_vehicle_sound: breakdown_sound,
@@ -1149,7 +1136,6 @@ mod tests {
             company: companies(),
             group: leak(fleet::GroupServices {
                 group_get_if_valid: no_group,
-                renew_state,
                 ..FLEET_GROUPS
             }),
             mark_dirty,
@@ -1196,6 +1182,8 @@ mod tests {
         };
         static RULE: Cell<crate::fleet::Renew> = const {
             Cell::new(crate::fleet::Renew {
+                shell: ptr::null_mut(),
+                index: crate::autoreplace_base::EngineRenewID::from_base(0),
                 from: OLD.base(),
                 to: NEW.base(),
                 next: ptr::null_mut(),
@@ -1248,7 +1236,7 @@ mod tests {
                 let mut rule = r.get();
                 rule.replace_when_old = when_old;
                 r.set(rule);
-                r.as_ptr().cast()
+                r.as_ptr()
             })
         });
         let previous = c.index();
@@ -1278,7 +1266,6 @@ mod tests {
         identity_pool().identity(&Companies {
             groups: leak(fleet::GroupServices {
                 group_get_if_valid: no_group,
-                renew_state,
                 ..FLEET_GROUPS
             }),
             ..COMPANY_IDENTITY
@@ -1311,6 +1298,7 @@ mod tests {
             crate::news_func::testing::take();
             REENTER.set(false);
             let mut engine = Box::new(Lifecycle::default());
+            engine.index = EngineID::from_base(NEW_ID);
             engine.r#type = VehicleType::VEH_ROAD;
             engine.vehicle_info_type = VehicleType::VEH_ROAD;
             // No capacity, so nothing to refit.
@@ -1326,7 +1314,11 @@ mod tests {
                 std::ptr::from_ref(Box::leak(Box::new(crate::newgrf::GRFFile::new()))).cast();
             let engine = Box::into_raw(engine);
             newgrf_vehicle::give_test_group(engine);
-            ENGINE.set(engine);
+            ENGINES.with_borrow_mut(|e| {
+                e.put(OLD, engine);
+                e.put(NEW, engine);
+                e.put(EngineID::from_base(NEW_ID), engine);
+            });
             let record =
                 crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_ROAD);
             // SAFETY: The fresh record this fixture owns.
@@ -1390,7 +1382,7 @@ mod tests {
     }
     impl Drop for Fixture {
         fn drop(&mut self) {
-            ENGINE.set(ptr::null());
+            ENGINES.with_borrow_mut(crate::test_kit::TestEngines::clear);
             RECORD.set(ptr::null_mut());
             // SAFETY: Allocated by `new`; nothing refers to them any more.
             unsafe {

@@ -804,7 +804,7 @@ unsafe fn vehicle_get_variable(
     match variable {
         // Get engine GRF ID
         0x25 => {
-            return crate::engine_capabilities::get_grfid(s.capabilities, (s.vehicle.engine)(v));
+            return crate::engine_capabilities::get_grfid(s.capabilities, v.get_engine(s.vehicle));
         }
 
         // Get length of consist
@@ -865,7 +865,7 @@ unsafe fn vehicle_get_variable(
                     }
 
                     /* Skip empty engines */
-                    if !crate::engine_capabilities::can_carry_cargo((s.vehicle.engine)(part)) {
+                    if !crate::engine_capabilities::can_carry_cargo(part.get_engine(s.vehicle)) {
                         continue;
                     }
 
@@ -891,7 +891,7 @@ unsafe fn vehicle_get_variable(
                     u = part.next();
                     /* Skip empty engines and engines not carrying common_cargo_type */
                     if part.cargo_type().base() != common_cargo_type
-                        || !crate::engine_capabilities::can_carry_cargo((s.vehicle.engine)(part))
+                        || !crate::engine_capabilities::can_carry_cargo(part.get_engine(s.vehicle))
                     {
                         continue;
                     }
@@ -1068,7 +1068,7 @@ unsafe fn vehicle_get_variable(
         }
 
         // Vehicle Type Info
-        0x48 => return u32::from((s.vehicle.engine)(v).flags().base()),
+        0x48 => return u32::from(v.get_engine(s.vehicle).flags().base()),
         0x49 => return v.build_year().base() as u32,
 
         0x4A => match v.r#type() {
@@ -1168,14 +1168,14 @@ unsafe fn vehicle_get_variable(
         0x60 => {
             if v.r#type() != VehicleType::VEH_TRAIN {
                 return u32::from(
-                    u32::from((s.vehicle.engine)(v).grf_prop().local_id()) == parameter,
+                    u32::from(v.get_engine(s.vehicle).grf_prop().local_id()) == parameter,
                 );
             }
 
             let mut count: u32 = 0;
             let mut u = Some(v);
             while let Some(part) = u {
-                if u32::from((s.vehicle.engine)(part).grf_prop().local_id()) == parameter {
+                if u32::from(part.get_engine(s.vehicle).grf_prop().local_id()) == parameter {
                     count = count.wrapping_add(1);
                 }
                 u = part.next();
@@ -1341,7 +1341,8 @@ unsafe fn vehicle_get_variable(
             // SAFETY: The module's contract.
             let grffile = unsafe { ro_grffile(s, ro) };
             if v.r#type() != VehicleType::VEH_TRAIN {
-                return (s.vehicle.engine)(v)
+                return v
+                    .get_engine(s.vehicle)
                     .badges()
                     .get_badge_variable_result(grffile, parameter);
             }
@@ -1356,7 +1357,7 @@ unsafe fn vehicle_get_variable(
             let mut count: u32 = 0;
             let mut u = Some(v);
             while let Some(part) = u {
-                if (s.vehicle.engine)(part).badges().contains(index) {
+                if part.get_engine(s.vehicle).badges().contains(index) {
                     count = count.wrapping_add(1);
                 }
                 u = part.next();
@@ -1390,7 +1391,8 @@ unsafe fn vehicle_get_variable(
         0x7A => {
             // SAFETY: The module's contract.
             let grffile = unsafe { ro_grffile(s, ro) };
-            return (s.vehicle.engine)(v)
+            return v
+                .get_engine(s.vehicle)
                 .badges()
                 .get_badge_variable_result(grffile, parameter);
         }
@@ -1607,8 +1609,14 @@ unsafe fn vehicle_get_variable(
         }
         0x44 => return years_since_original_base_year(v.build_year()),
         0x45 => return u32::from(v.unitnumber()),
-        0x46 => return u32::from((s.vehicle.engine)(v).grf_prop().local_id()),
-        0x47 => return gb(u32::from((s.vehicle.engine)(v).grf_prop().local_id()), 8, 8),
+        0x46 => return u32::from(v.get_engine(s.vehicle).grf_prop().local_id()),
+        0x47 => {
+            return gb(
+                u32::from(v.get_engine(s.vehicle).grf_prop().local_id()),
+                8,
+                8,
+            );
+        }
         0x48 => {
             use crate::vehicle_func::CustomVehicleSpriteNum;
             if v.r#type() != VehicleType::VEH_TRAIN
@@ -2959,22 +2967,19 @@ pub(crate) unsafe fn test_self_scope(ro: *const ResolverObject) -> VehicleScopeR
 #[cfg(test)]
 mod property_tests {
     use super::{Services, TEST_TABLE, get_vehicle_property, give_test_group};
-    use crate::engine::Lifecycle;
+    use crate::engine_type::EngineID;
     use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
     use crate::newgrf_properties::PropertyID;
     use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
+    use crate::test_kit::TestEngines;
     use crate::vehicle::VehicleRef;
     use crate::vehicle_type::VehicleType;
     use std::cell::Cell;
 
     thread_local! {
-        static ENGINE: Cell<*const Lifecycle> = const { Cell::new(std::ptr::null()) };
         /// The callback's answer, and the property it was last asked for.
         static ANSWER: Cell<u16> = const { Cell::new(CALLBACK_FAILED) };
         static ASKED: Cell<Option<(u16, u32)>> = const { Cell::new(None) };
-    }
-    extern "C" fn engine(_: u16) -> *const Lifecycle {
-        ENGINE.get()
     }
     #[expect(unsafe_code, reason = "the evaluating record")]
     extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultValue {
@@ -2999,23 +3004,26 @@ mod property_tests {
     #[expect(unsafe_code, reason = "the test's own records")]
     fn get_vehicle_property_returns_the_fallback_when_the_callback_fails() {
         let _lock = crate::newgrf_spritegroup::temp_store_lock();
+        let e = crate::engine::openttd_rust_engine_new();
+        give_test_group(e);
         let capabilities: &'static _ = Box::leak(Box::new(
-            (crate::engine_capabilities::TEST_TABLE).with_engine(engine),
+            (crate::engine_capabilities::TEST_TABLE)
+                .with_pool(TestEngines::one(EngineID::from_base(0), e)),
         ));
         let s = Services {
             capabilities,
             ..TEST_TABLE
         }
         .with_sprite_groups(common);
-        let e = crate::engine::openttd_rust_engine_new();
-        give_test_group(e);
-        ENGINE.set(e);
         let record = crate::vehicle_base::VehicleRecord::new(
             std::ptr::null_mut(),
             VehicleType::VEH_AIRCRAFT,
         );
-        // SAFETY: The test's fresh record is its own first part.
-        unsafe { (*record).first = record };
+        // SAFETY: The test's fresh record is its own first part, of engine 0.
+        unsafe {
+            (*record).first = record;
+            (*record).engine_type = EngineID::from_base(0);
+        }
         let v = VehicleRef::of(record);
         for (property, fallback) in [
             (PropertyID::PROP_AIRCRAFT_SPEED, 0),
@@ -3055,15 +3063,19 @@ mod assertion_tests {
         Services, TEST_TABLE, VehicleScopeResolver, WagonOverride,
         do_trigger_vehicle_randomisation, vehicle_resolver_object_body,
     };
-    use crate::engine::Lifecycle;
     use crate::engine_type::EngineID;
     use crate::newgrf_callbacks::CallbackID;
     use crate::newgrf_spritegroup::ResolverObject;
+    use crate::test_kit::TestEngines;
     use crate::vehicle::VehicleRef;
     use crate::vehicle_type::{VehicleRandomTrigger, VehicleType};
 
-    extern "C" fn engine(_: u16) -> *const Lifecycle {
-        crate::engine::openttd_rust_engine_new()
+    /// The engine pool's descriptor slot: a default engine 4.
+    fn engines() -> *const *const crate::pool::PoolDescriptor {
+        TestEngines::one(
+            EngineID::from_base(4),
+            crate::engine::openttd_rust_engine_new(),
+        )
     }
     /// The marker each draw writes, so the isolated test can count the draws before the
     /// assertion.
@@ -3084,7 +3096,7 @@ mod assertion_tests {
             return;
         }
         let capabilities: &'static _ = Box::leak(Box::new(
-            (crate::engine_capabilities::TEST_TABLE).with_engine(engine),
+            (crate::engine_capabilities::TEST_TABLE).with_pool(engines()),
         ));
         let s = Services {
             capabilities,
@@ -3122,7 +3134,7 @@ mod assertion_tests {
         }
         let _lock = crate::newgrf_spritegroup::temp_store_lock();
         let capabilities: &'static _ = Box::leak(Box::new(
-            (crate::engine_capabilities::TEST_TABLE).with_engine(engine),
+            (crate::engine_capabilities::TEST_TABLE).with_pool(engines()),
         ));
         let s = Services {
             capabilities,
@@ -3138,6 +3150,7 @@ mod assertion_tests {
             VehicleType::VEH_AIRCRAFT,
         );
         let v = VehicleRef::of(record);
+        v.set_engine_type(EngineID::from_base(4));
         do_trigger_vehicle_randomisation(&s, v, VehicleRandomTrigger::AnyNewCargo, 0, true);
         unreachable!("the native assertion ends the process");
     }
