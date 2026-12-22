@@ -497,6 +497,27 @@ fn vehicles(owners: &[CompanyID]) {
     VEHICLES.with(|v| *v.borrow_mut() = records);
 }
 
+/// A map with owned land of companies 0 and 1, which are objects 0 and 1 of colour 0xEE.
+fn owned_land() -> (
+    crate::map_func::fixture::TestMap,
+    crate::object_base::fixture::TestObjects,
+) {
+    let mut map = crate::map_func::fixture::TestMap::new(6, 6);
+    let objects = crate::object_base::fixture::TestObjects::new();
+    for index in [0_u8, 1] {
+        let tile = crate::tile_type::TileIndex::from_base(65 + u32::from(index));
+        map.set_tile_type(tile, crate::tile_type::TileType::MP_OBJECT);
+        map.set_m2(tile, u16::from(index));
+        map.with_world(|w| w.set_tile_owner(tile, CompanyID::from_base(index)));
+        objects.add(|o| {
+            o.r#type = crate::object_type::ObjectType::OBJECT_OWNED_LAND;
+            o.location = crate::tilearea::TileArea::new(tile, 1, 1);
+            o.colour = 0xEE;
+        });
+    }
+    (map, objects)
+}
+
 /// `CmdSetCompanyColour` of the default scheme's primary colour: the company colour and its
 /// cache, the admin update, `ResetVehicleColourMap`, the screen, the six graph windows with
 /// number and data 0, `BuildOwnerLegend` and `WC_SMALLMAP` with data 1, in the original's
@@ -516,20 +537,7 @@ fn set_company_colour_invalidates_in_order() {
         CompanyID::from_base(1),
         CompanyID::from_base(1),
     ]);
-    // Object 0 stands on a tile of company 0 and object 1 on one of company 1.
-    let mut map = crate::map_func::fixture::TestMap::new(6, 6);
-    let objects = crate::object_base::fixture::TestObjects::new();
-    for (index, owner) in [(0, 0), (1, 1)] {
-        let tile = crate::tile_type::TileIndex::from_base(65 + u32::from(index));
-        map.set_tile_type(tile, crate::tile_type::TileType::MP_OBJECT);
-        map.set_m2(tile, index);
-        map.with_world(|w| w.set_tile_owner(tile, CompanyID::from_base(owner)));
-        objects.add(|o| {
-            o.r#type = crate::object_type::ObjectType::OBJECT_OWNED_LAND;
-            o.location = crate::tilearea::TileArea::new(tile, 1, 1);
-            o.colour = 0xEE;
-        });
-    }
+    let _objects = owned_land();
     let saved = crate::company_identity::openttd_rust_company_colours().wrapping_add(1);
     // SAFETY: The process-wide colour cache, serialized by the lock and restored below.
     let earlier = unsafe { saved.read() };

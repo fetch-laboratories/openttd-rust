@@ -312,7 +312,7 @@ impl Context<'_> {
                 })
             || (kind == TileType::MP_OBJECT
                 && !crate::object_map::is_object_type(
-                    &self.world,
+                    self.world,
                     tile,
                     crate::object_type::ObjectType::OBJECT_OWNED_LAND,
                 ))
