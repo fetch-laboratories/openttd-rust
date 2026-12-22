@@ -6,15 +6,6 @@ rebound | RustBaseStationID | src/rust/services.cpp | station_id
 rebound | RustBaseStationID | src/station.cpp | id
 rebound | RustClosestWaterDistance | src/newgrf_industries.cpp | water_distance
 rebound | RustClosestWaterDistance | src/town_cmd.cpp | water_distance
-rebound | RustIndustryByID | src/industry_cmd.cpp | industry
-rebound | RustIndustryByID | src/station.cpp | industry_by_id
-rebound | RustIndustryCanonicalOwner | src/industry_cmd.cpp | owner
-rebound | RustIndustryCanonicalOwner | src/station.cpp | industry_owner
-rebound | RustIndustryCanonicalOwner | src/subsidy.cpp | industry_owner
-rebound | RustIndustryID | src/station.cpp | industry_id
-rebound | RustIndustryID | src/subsidy.cpp | industry_id
-rebound | RustIndustryNeutralBaseStation | src/rust/station_command_services.hpp | industry_neutral
-rebound | RustIndustryNeutralBaseStation | src/station.cpp | industry_neutral
 rebound | RustStationAirportTile | src/rust/station_command_services.hpp | airport_tile
 rebound | RustStationAirportTile | src/town_cmd.cpp | airport_tile
 rebound | RustStationAirportType | src/rust/station_command_services.hpp | airport_type

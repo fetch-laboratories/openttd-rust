@@ -3,6 +3,7 @@
 #include "stdafx.h"
 #include "console_internal.h"
 #include "industry.h"
+#include "industry-pool-fixture.hpp"
 #include "newgrf_industrytiles.h"
 #include "newgrf_cargo.h"
 #include "town.h"
@@ -94,18 +95,17 @@ static bool VariableCases(Industry *i, Industry *temporary, TileIndex tile, Indu
 static bool CountWrapCases(Industry *i)
 {
 	std::vector<Industry *> sisters;
-	Industry::CanAllocateItem(260);
 	for (uint n = 0; n < 260; ++n) {
-		auto *other = new Industry(); other->location.tile = i->location.tile + 1; other->location.w = 0;
+		auto *other = FixtureNewIndustry(); other->location.tile = i->location.tile + 1; other->location.w = 0;
 		other->type = i->type; other->town = i->town; other->selected_layout = 127;
-		Industry::industries[i->type].insert(other->index); sisters.push_back(other);
+		FixtureRegisterIndustry(i->type, other->index); sisters.push_back(other);
 	}
 	IndustriesResolverObject object(i->location.tile, i, i->type);
 	object.SetRegister(0x100, 0); object.SetRegister(0x101, 127); bool available = true;
 	uint32_t unfiltered = object.industries_scope.GetVariable(0x67, i->type, available);
 	uint32_t filtered = object.industries_scope.GetVariable(0x68, i->type, available);
 	bool equal = (unfiltered >> 16) == 255 && (unfiltered & 0xFFFF) == 1 && (filtered >> 16) == 4 && (filtered & 0xFFFF) == 1;
-	for (auto *other : sisters) { Industry::industries[i->type].erase(other->index); delete other; }
+	for (auto *other : sisters) { FixtureUnregisterIndustry(i->type, other->index); FixtureDeleteIndustry(other); }
 	fmt::print(stderr, "INDUSTRY-RESOLVER count-wrap {}\n", equal);
 	return equal;
 }
@@ -267,10 +267,10 @@ static bool RandomCases(Industry *i, IndustryTileSpec *spec, IndustryGfx gfx, Ti
 static bool IndustriesScenario(std::span<std::string_view>)
 {
 	Industry *i = nullptr;
-	for (Industry *candidate : Industry::Iterate()) if (!candidate->accepted.empty() && IsValidCargoType(candidate->accepted[0].cargo) && !candidate->produced.empty() && IsValidCargoType(candidate->produced[0].cargo)) { i = candidate; break; }
+	for (Industry *candidate : Industries().Iterate()) if (!candidate->accepted.empty() && IsValidCargoType(candidate->accepted[0].cargo) && !candidate->produced.empty() && IsValidCargoType(candidate->produced[0].cargo)) { i = candidate; break; }
 	if (i == nullptr) std::abort();
 	TileIndex tile = INVALID_TILE;
-	for (TileIndex t : i->location) if (i->TileBelongsToIndustry(t)) { tile = t; break; }
+	for (TileIndex t : i->location) if (IsTileType(t, MP_INDUSTRY) && GetIndustryIndex(t) == i->index) { tile = t; break; }
 	if (tile == INVALID_TILE) std::abort();
 	const IndustryGfx gfx = GetIndustryGfx(tile);
 	auto *spec = const_cast<IndustrySpec *>(GetIndustrySpec(i->type));
@@ -304,7 +304,7 @@ static bool IndustriesScenario(std::span<std::string_view>)
 	std::array<int32_t, 4> regs{};
 	const auto rng = _random;
 	auto result = GetIndustryCallback(CBID_INDUSTRY_REFUSE_CARGO, 0, 0, i, i->type, tile, regs);
-	equal &= result == 0 && (static_cast<uint32_t>(regs[2]) >> 16) == Industry::GetIndustryTypeCount(i->type);
+	equal &= result == 0 && (static_cast<uint32_t>(regs[2]) >> 16) == GetIndustryTypeCount(i->type);
 	fmt::print(stderr, "INDUSTRY-RESOLVER var67 {} {}\n", result, regs[2]);
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(filtered));
 	result = GetIndustryCallback(CBID_INDUSTRY_REFUSE_CARGO, 0, 0, i, i->type, tile, regs);
@@ -313,7 +313,7 @@ static bool IndustriesScenario(std::span<std::string_view>)
 	spec->callback_mask.Set(IndustryCallbackMask::RefuseCargo);
 	equal &= IndustryTemporarilyRefusesCargo(i, i->accepted[0].cargo);
 	fmt::print(stderr, "INDUSTRY-RESOLVER refusal true\n");
-	Industry temporary;
+	FixtureIndustry temporary;
 	temporary.index = IndustryID::Invalid(); temporary.location.tile = tile; temporary.location.w = 0; temporary.type = i->type;
 	temporary.town = i->town; temporary.selected_layout = 23; temporary.random = 0xA55A; temporary.founder = OWNER_NONE;
 	IndustriesResolverObject construction(tile, &temporary, i->type, 0x87654321, CBID_INDUSTRY_LOCATION);

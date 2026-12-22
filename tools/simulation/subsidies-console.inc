@@ -11,6 +11,7 @@
 #include "subsidy_func.h"
 #include "subsidy_cmd.h"
 #include "industry.h"
+#include "industry-pool-fixture.hpp"
 #include "town.h"
 #include "town_map.h"
 #include "station_base.h"
@@ -40,7 +41,7 @@ static bool SubsidyScenario(std::span<std::string_view> args)
 	_interactive_random.SetSeed(12345);
 	SubsidyClean();
 	Vehicle *front = nullptr; for (Vehicle *v : Vehicle::Iterate()) if (FIXTURE_GET(v, Type, type) == VEH_TRAIN && v->IsPrimaryVehicle() && v->cargo_payment == nullptr) { front = v; break; }
-	if (front == nullptr || Town::GetNumItems() < 2 || Industry::GetNumItems() < 2) FixtureAbort(__LINE__);
+	if (front == nullptr || Town::GetNumItems() < 2 || Industries().GetNumItems() < 2) FixtureAbort(__LINE__);
 	CargoType cargo = CargoSpec::town_production_cargoes[TPE_PASSENGERS][0]->Index();
 	/* The loaded catchment of a passenger-accepting station covers town a's houses
 	 * and lists industry j; town b and industry i lie outside it. */
@@ -57,7 +58,7 @@ static bool SubsidyScenario(std::span<std::string_view> args)
 	auto covers_town = [st](const Town *t) { BitmapTileIterator it(st->catchment_tiles); for (TileIndex tile = it; tile != INVALID_TILE; tile = ++it) if (IsTileType(tile, MP_HOUSE) && GetTownIndex(tile) == t->index) return true; return false; };
 	auto lists = [st](const Industry *ind) { for (const auto &entry : st->industries_near) if (entry.industry == ind) return true; return false; };
 	Town *b = nullptr; for (Town *t : Town::Iterate()) if (b == nullptr && !covers_town(t)) b = t;
-	Industry *i = nullptr; for (Industry *ind : Industry::Iterate()) if (i == nullptr && !lists(ind)) i = ind;
+	Industry *i = nullptr; for (Industry *ind : Industries().Iterate()) if (i == nullptr && !lists(ind)) i = ind;
 	if (b == nullptr || i == nullptr) FixtureAbort(__LINE__);
 	Backup<CompanyID> current(_current_company, OWNER_DEITY);
 	Backup<FIXTURE_FIELD_TYPE(front, last_station_visited)> last(FIXTURE_FIELD(front, last_station_visited), FixtureRaw(st->index));

@@ -46,6 +46,8 @@ crate::abi::service_table! {
     "OpenTTDStorageServices" ["newgrf_storage"] => pub struct Services {
         /// `PersistentStorage::CanAllocateItem()`, 0 or 1.
         pub can_allocate_item: extern "C" fn() -> u8,
+        /// `delete storage`, a live item of the pool.
+        pub delete_storage: extern "C" fn(*mut PersistentStorage),
         /// `new PersistentStorage(grfid, feature, tile)`: the new storage's record.
         pub new_storage: extern "C" fn(u32, u8, u32) -> *mut PersistentStorageRecord,
         /// `new (PersistentStorageID(index)) PersistentStorage(0, GSF_INVALID, TileIndex{})`:
@@ -56,10 +58,17 @@ crate::abi::service_table! {
     }
 }
 
-/// The C++ `PersistentStorage`, the pool item that owns a 256-entry array.
+/// The C++ `PersistentStorage`, the pool item that owns a 256-entry array. C++ makes and deletes
+/// it; Rust reads its `record`.
 #[repr(C)]
 pub struct PersistentStorage {
-    _opaque: [u8; 0],
+    index: PersistentStorageID,
+    record: *mut PersistentStorageArray<256>,
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "PersistentStorage" ["newgrf_storage"] => PersistentStorage { index, record };
 }
 
 crate::abi::shared_records! {
@@ -348,6 +357,19 @@ impl PersistentStorageRef {
         NonNull::new(array).map(Self)
     }
 
+    /// The storage a `PersistentStorage *` member names, or `None` for a null member.
+    ///
+    /// # Safety
+    /// A non-null `shell` is a live pool item, which stays live while the handle is used.
+    #[expect(unsafe_code, reason = "a field load of a live storage")]
+    pub(crate) unsafe fn of_shell(shell: *const PersistentStorage) -> Option<Self> {
+        if shell.is_null() {
+            return None;
+        }
+        // SAFETY: the caller's contract; one field-sized load.
+        unsafe { Self::of((*shell).record) }
+    }
+
     /// The storage of an array the original dereferences without a test, such as an
     /// element of a town's `psa_list`.
     ///
@@ -406,6 +428,13 @@ impl PersistentStorageRef {
     pub(crate) fn get_value(self, pos: u32) -> i32 {
         // SAFETY: the handle's contract.
         unsafe { PersistentStorageArray::get_value(self.0.as_ptr(), pos) }
+    }
+
+    /// `storage[0..values.size()] = values`, past `StoreValue`'s change tracking.
+    #[expect(unsafe_code, reason = "a store to a live storage")]
+    pub(crate) fn set_first_values<const N: usize>(self, values: [i32; N]) {
+        // SAFETY: the handle's contract; the borrow ends here.
+        unsafe { (&mut (*self.0.as_ptr()).storage)[..N].copy_from_slice(&values) };
     }
 
     /// `ClearChanges()`.
@@ -618,6 +647,26 @@ pub extern "C" fn openttd_rust_storage_switch_mode(mode: u8, ignore_prev_mode: b
 
 #[cfg(test)]
 pub(crate) mod evidence_tests;
+
+/// `new PersistentStorage(grfid, feature, tile)` for tests, outside any pool.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "writes the new shell")]
+pub(crate) extern "C" fn test_storage(
+    grfid: u32,
+    feature: u8,
+    tile: u32,
+) -> *mut PersistentStorageRecord {
+    let shell = Box::into_raw(Box::new(PersistentStorage {
+        index: PersistentStorageID::from_base(0),
+        record: std::ptr::null_mut(),
+    }));
+    let record = openttd_rust_storage256_new(shell, grfid, feature, tile);
+    // SAFETY: The new shell, reached by nothing else.
+    unsafe {
+        (*shell).record = record;
+    }
+    record.cast()
+}
 
 /// Native `PersistentStorageID`, retaining every underlying `u32` value.
 #[repr(transparent)]

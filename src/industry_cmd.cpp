@@ -71,16 +71,14 @@
 #include "rust/services_map.h"
 #include "rust/tile_animation_services.h"
 #include "rust/orders_ffi.h"
+#include "rust/session_ffi.h"
 const OpenTTDIndustryConstructionServices &GetIndustryConstructionServices();
 const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices();
-static const OpenTTDIndustryCommandServices &GetIndustryCommandServices();
 const OpenTTDIndustryCostServices &GetIndustryCostServices() noexcept;
 const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept;
 static const OpenTTDIndustryTransactionServices &GetIndustryTransactionServices();
 static OpenTTDIndustryTransactionContext GetIndustryTransactionContext();
-static Industry *IndustryIfValid(uint16_t id) noexcept { return Industry::GetIfValid(IndustryID(id)); }
 
-#include "rust/industry_shell_services.h"
 #include "rust/services_water.h"
 #include "rust/settings_services.h"
 #include "rust/services_landscape.h"
@@ -96,20 +94,14 @@ static Industry *IndustryIfValid(uint16_t id) noexcept { return Industry::GetIfV
 
 #include "safeguards.h"
 
-IndustryPool _industry_pool("Industry");
-INSTANTIATE_POOL_METHODS(Industry)
+/** The industry pool's place in PoolBase::Clean. */
+static RustRecordPoolBase _industry_pool_base(PoolType::Normal, openttd_rust_industry_pool());
 
 void ShowIndustryViewWindow(IndustryID industry);
 extern bool _ignore_industry_restrictions;
 
 #	define _industry_sound_ctr _industry_builder.sound_ctr
 #	define _industry_sound_tile reinterpret_cast<TileIndex &>(_industry_builder.sound_tile)
-
-std::array<RustIndustryRegistry, NUM_INDUSTRYTYPES> Industry::industries = [] {
-	std::array<RustIndustryRegistry, NUM_INDUSTRYTYPES> result{};
-	for (uint8_t type = 0; type < NUM_INDUSTRYTYPES; type++) result[type].type = type;
-	return result;
-}();
 
 IndustryBuildData _industry_builder; ///< In-game manager of industries.
 
@@ -126,7 +118,7 @@ IndustryType GetIndustryType(Tile tile)
 {
 	assert(IsTileType(tile, MP_INDUSTRY));
 
-	const Industry *ind = Industry::GetByTile(tile);
+	const Industry *ind = GetIndustryByTile(tile);
 	assert(ind != nullptr);
 	return ind->type;
 }
@@ -158,28 +150,6 @@ const IndustryTileSpec *GetIndustryTileSpec(IndustryGfx gfx)
 	assert(gfx < NUM_INDUSTRYTILES);
 	return &openttd_rust_industry_tile_specs()[gfx];
 }
-
-Industry::~Industry()
-{
-	openttd_rust_industry_cleanup(this, this->production_owner.get(), RustIndustryBuilderState(), this->index.base(), CleaningPool(), {Map::SizeX(), Map::SizeY(), 0}, &GetIndustryRustServices(), &GetIndustryLifecycleRustServices());
-}
-
-/**
- * Invalidating some stuff after removing item from the pool.
- * @param index index of deleted item
- */
-void Industry::PostDestructor(size_t)
-{
-	InvalidateWindowData(WC_INDUSTRY_DIRECTORY, 0, IDIWD_FORCE_REBUILD);
-	SetWindowDirty(WC_BUILD_INDUSTRY, 0);
-}
-
-
-/**
- * Return a random valid industry.
- * @return random industry, nullptr if there are no industries
- */
-
 
 static void IndustryDrawSugarMine(const TileInfo *ti)
 {
@@ -265,7 +235,7 @@ static IndustryDrawTileProc * const _industry_draw_tile_procs[5] = {
 static void DrawTile_Industry(TileInfo *ti)
 {
 	IndustryGfx gfx = GetIndustryGfx(ti->tile);
-	Industry *ind = Industry::GetByTile(ti->tile);
+	Industry *ind = GetIndustryByTile(ti->tile);
 	const IndustryTileSpec *indts = GetIndustryTileSpec(gfx);
 
 	/* Retrieve pointer to the draw industry tile struct */
@@ -330,7 +300,7 @@ static void AddAcceptedCargo_Industry(TileIndex tile, CargoArray &acceptance, Ca
 
 static void GetTileDesc_Industry(TileIndex tile, TileDesc &td)
 {
-	const Industry *i = Industry::GetByTile(tile);
+	const Industry *i = GetIndustryByTile(tile);
 	const IndustrySpec *is = GetIndustrySpec(i->type);
 
 	td.owner[0] = i->owner;
@@ -343,18 +313,6 @@ static void GetTileDesc_Industry(TileIndex tile, TileDesc &td)
 	if (is->grf_prop.HasGrfFile()) {
 		td.grf = GetName(*GetGRFConfig(is->grf_prop.grfid));
 	}
-}
-
-
-/**
- * Move produced cargo from industry to nearby stations.
- * @param tile Industry tile
- * @return true if any cargo was moved.
- */
-static bool TransportIndustryGoods(TileIndex tile)
-{
-	Industry *i = Industry::GetByTile(tile);
-	return openttd_rust_industry_transport(i, i->production_owner.get(), GetIndustrySpec(i->type)->minimal_cargo, EconomyIsInRecession(), &GetIndustryRustServices());
 }
 
 
@@ -391,7 +349,7 @@ bool IsTileForestIndustry(TileIndex tile)
 
 void PlantRandomFarmField(const Industry *i)
 {
-	openttd_rust_industry_farm(i->production_owner.get(), i->index.base(), &GetIndustryRustServices());
+	openttd_rust_industry_farm(i, &GetIndustryRustServices());
 }
 
 
@@ -439,7 +397,7 @@ CommandCost CmdBuildIndustry(DoCommandFlags flags, TileIndex tile, IndustryType 
  */
 CommandCost CmdIndustrySetFlags(DoCommandFlags flags, IndustryID ind_id, IndustryControlFlags ctlflags)
 {
-	return openttd_rust_industry_set_flags_command(ind_id.base(), flags.base(), ctlflags.base(), &GetIndustryCommandServices()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_industry_set_flags_command(ind_id.base(), flags.base(), ctlflags.base(), &GetRustSharedServices()) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -453,7 +411,7 @@ CommandCost CmdIndustrySetFlags(DoCommandFlags flags, IndustryID ind_id, Industr
  */
 CommandCost CmdIndustrySetProduction(DoCommandFlags flags, IndustryID ind_id, uint8_t prod_level, bool show_news, const EncodedString &custom_news)
 {
-	return openttd_rust_industry_set_production_command(ind_id.base(), flags.base(), prod_level, show_news, Industry::TextView(custom_news), &GetIndustryCommandServices(), &GetIndustryRustServices()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_industry_set_production_command(ind_id.base(), flags.base(), prod_level, show_news, RustEncodedSpan(custom_news), &GetRustSharedServices(), &GetIndustryRustServices()) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -467,7 +425,7 @@ CommandCost CmdIndustrySetProduction(DoCommandFlags flags, IndustryID ind_id, ui
  */
 CommandCost CmdIndustrySetExclusivity(DoCommandFlags flags, IndustryID ind_id, Owner company_id, bool consumer)
 {
-	return openttd_rust_industry_set_exclusivity_command(ind_id.base(), flags.base(), company_id.base(), consumer, &GetIndustryCommandServices()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_industry_set_exclusivity_command(ind_id.base(), flags.base(), company_id.base(), consumer, &GetRustSharedServices()) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -479,7 +437,7 @@ CommandCost CmdIndustrySetExclusivity(DoCommandFlags flags, IndustryID ind_id, O
  */
 CommandCost CmdIndustrySetText(DoCommandFlags flags, IndustryID ind_id, const EncodedString &text)
 {
-	return openttd_rust_industry_set_text_command(ind_id.base(), flags.base(), Industry::TextView(text), &GetIndustryCommandServices()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_industry_set_text_command(ind_id.base(), flags.base(), RustEncodedSpan(text), &GetRustSharedServices()) ? CommandCost() : CMD_ERROR;
 }
 
 /** Reset the entry. */
@@ -503,30 +461,6 @@ void GenerateIndustries()
 {
 	OpenTTDIndustryGenerationContext context;
 	if (!openttd_rust_industry_generate(RustIndustryBuilderState(), &context, &GetIndustryRustServices(), &GetIndustryGenerationServices())) std::rethrow_exception(context.cancellation);
-}
-
-/**
- * Monthly update of industry statistics.
- * @param i Industry to update.
- */
-
-void Industry::RecomputeProductionMultipliers()
-{
-	assert(UsesOriginalEconomy(GetIndustrySpec(this->type)));
-	openttd_rust_industry_recompute(this->production_owner.get());
-}
-
-void Industry::FillCachedName() const
-{
-	auto tmp_params = MakeParameters(this->index);
-	this->cached_name = GetStringWithArgs(STR_INDUSTRY_NAME, tmp_params);
-}
-
-void ClearAllIndustryCachedNames()
-{
-	for (Industry *ind : Industry::Iterate()) {
-		ind->cached_name.clear();
-	}
 }
 
 /**
@@ -564,7 +498,7 @@ static const IntervalTimer<TimerGameEconomy> _economy_industries_monthly({TimerG
 
 void InitializeIndustries()
 {
-	for (auto &registry : Industry::industries) registry.clear();
+	for (IndustryType type = 0; type < NUM_INDUSTRYTYPES; type++) RustIndustryRegistry{type}.clear();
 	_industry_sound_tile = TileIndex{};
 
 	_industry_builder.Reset();
@@ -640,25 +574,21 @@ extern const TileTypeProcs _tile_type_industry_procs = {
  */
 void TrimIndustryAcceptedProduced(Industry *ind)
 {
-	openttd_rust_industry_trim(ind->production_owner.get());
+	openttd_rust_industry_trim(ind);
 }
 
 /** Industry world services with immediate effects. Script event services only enqueue
 	* events; construction, landscape clearing and industry destruction can reenter Rust.
 	* Their CommandCost failures are handled by the native transactions. */
 
-static Industry *RustIndustry(void *handle) noexcept { return static_cast<Industry *>(handle); }
-
 /** One typed noexcept slot per original operation, in sorted abi-table-industry.h order. */
 static const OpenTTDIndustryServices _industry_services = {
-	.commands = &GetIndustryCommandServices(),
 	.company_none = []() noexcept -> uint8_t {
 		CompanyID old = OpenTTDCurrentCompany();
 		OpenTTDSetCurrentCompany(OWNER_NONE);
 		return old.base();
 	},
 	.construction = &GetIndustryConstructionServices(),
-	.destroy = [](Industry *i) noexcept { delete i; },
 	.directory_dirty = [](uint8_t reason) noexcept { InvalidateWindowData(WC_INDUSTRY_DIRECTORY, 0, reason); },
 	.environment = &GetRustEnvironmentServices(),
 	.farm_tile = [](uint32_t index) noexcept -> OpenTTDIndustryFarmTile {
@@ -689,12 +619,6 @@ static const OpenTTDIndustryServices _industry_services = {
 		RustSetClearCounter(Tile{tile}, counter);
 		MarkTileDirtyByTile(tile);
 	},
-	.next_tick = [](uint32_t from) noexcept -> OpenTTDIndustryEntry {
-		Industry *i = OpenTTDNextIndustry(from);
-		if (i == nullptr) return {};
-		return {i, RustIndustryCanonicalOwner(i), RustIndustryID(i)};
-	},
-	.num_items = []() noexcept -> uint32_t { return static_cast<uint32_t>(Industry::GetNumItems()); },
 	.resolver = &GetIndustryResolverServices(),
 	.restore_company = [](uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); },
 	.scale_cargo = OpenTTDScaleIndustryCargo,
@@ -703,10 +627,9 @@ static const OpenTTDIndustryServices _industry_services = {
 };
 const OpenTTDIndustryServices &GetIndustryRustServices() { return _industry_services; }
 
-/** Native shells, packed map, resolver and shared station/cargo services only.
- * Destruction may reenter; Rust holds no owner or registry borrow across a slot. */
+/** Packed map, resolver and shared station/cargo services only.
+ * Destruction may reenter; Rust holds no industry or registry borrow across a slot. */
 static const OpenTTDIndustryLifecycleServices _industry_lifecycle_services = {
-	.neutral_station = [](void *shell) noexcept -> OpenTTDIndustryStationHandle * { return reinterpret_cast<OpenTTDIndustryStationHandle *>(RustIndustryNeutralStation(RustIndustry(shell))); },
 	.cleanup_tile = [](uint32_t index) noexcept -> OpenTTDIndustryCleanupTile {
 		TileIndex tile(index);
 		auto type = SharedTileType(index);
@@ -716,9 +639,7 @@ static const OpenTTDIndustryLifecycleServices _industry_lifecycle_services = {
 	.clear_docking = [](uint32_t tile) noexcept { ClearDockingTilesCheckingNeighbours(TileIndex(tile)); },
 	.industry_field = RustFieldOfIndustryValue,
 	.disassociate_field = [](uint32_t tile) noexcept { SetIndustryIndexOfField(TileIndex(tile), IndustryID::Invalid()); },
-	.delete_storage = [](void *shell) noexcept { delete static_cast<Industry *>(shell)->psa; },
 	.subsidies = RustSubsidyServices,
-	.randomisation_spec = IndustryRandomisationSpec,
 	.random_triggers = [](uint32_t tile) noexcept -> uint8_t { return GetIndustryRandomTriggers(TileIndex(tile)).base(); },
 	.set_random_triggers = [](uint32_t tile, uint8_t bits) noexcept { SetIndustryRandomTriggers(TileIndex(tile), IndustryRandomTriggers(bits)); },
 	.random_bits = [](uint32_t tile) noexcept -> uint8_t { return GetIndustryRandomBits(TileIndex(tile)); },
@@ -747,7 +668,6 @@ const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices()
 const OpenTTDIndustryConstructionServices &GetIndustryConstructionServices()
 {
 	static const OpenTTDIndustryConstructionServices services = {
-		.set_town = [](void *shell, const OpenTTDTownHandle *town) noexcept { RustIndustry(shell)->town = const_cast<Town *>(reinterpret_cast<const Town *>(town)); },
 		.clear_tile = [](uint32_t tile, uint16_t flags) noexcept { Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlags{flags}, TileIndex(tile)); },
 		.make_industry = [](uint32_t tile, uint16_t industry, uint16_t gfx, uint32_t random, uint8_t water) noexcept { MakeIndustry(TileIndex(tile), IndustryID(industry), gfx, random, static_cast<WaterClass>(water)); },
 		.set_construction_counter = [](uint32_t tile, uint8_t counter) noexcept { SetIndustryConstructionCounter(TileIndex(tile), counter); },
@@ -770,20 +690,8 @@ const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept
 		.completed = [](uint32_t tile) noexcept -> bool { return IsIndustryCompleted(TileIndex(tile)); },
 		.set_completed = [](uint32_t tile) noexcept { SetIndustryCompleted(TileIndex(tile)); },
 		.reset_construction = RustResetIndustryConstruction,
-		.industry = [](uint32_t tile) noexcept -> OpenTTDIndustryTileOwner { Industry *i = RustIndustryByTile(tile); return {i, i == nullptr ? nullptr : RustIndustryCanonicalOwner(i)}; },
 		.toffee_offset = [](uint8_t frame) noexcept -> uint8_t { return _industry_anim_offs_toffee[frame]; },
-		.transport = [](uint32_t tile) noexcept -> bool { return TransportIndustryGoods(TileIndex(tile)); },
 		.resolver = []() noexcept { return &GetIndustryResolverServices(); },
-	};
-	return services;
-}
-
-static const OpenTTDIndustryCommandServices &GetIndustryCommandServices()
-{
-	static const OpenTTDIndustryCommandServices services = {
-		.shared = &GetRustSharedServices(),
-		.get = IndustryIfValid,
-		.owner = RustIndustryCanonicalOwner<Industry *>,
 	};
 	return services;
 }
@@ -802,7 +710,6 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 {
 	static const OpenTTDIndustryTilePolicyServices services = {
 		.object_in_way = [](OpenTTDIndustryCost *out, const OpenTTDIndustrySpecHandle *spec) noexcept { *out = CommandCostWithParam(STR_ERROR_GENERIC_OBJECT_IN_THE_WAY, reinterpret_cast<const IndustrySpec *>(spec)->name); },
-		.destroy = [](Industry *industry) noexcept { delete industry; },
 		.command_checks = &GetRustCommandServices(),
 	};
 	return services;
@@ -813,13 +720,9 @@ static const OpenTTDIndustryTransactionServices &GetIndustryTransactionServices(
 	static const OpenTTDIndustryTransactionServices services = {
 		.population = [](const OpenTTDTownHandle *town) noexcept -> uint32_t { return reinterpret_cast<const Town *>(town)->cache.population; },
 		.town_position = OpenTTDTownTile,
-		.industry = RustIndustryByID<uint32_t>,
 		.edge_distance = [](uint32_t tile, uint8_t direction) noexcept -> uint32_t { return DistanceFromEdgeDir(TileIndex(tile), static_cast<DiagDirection>(direction)); },
 		.set_company = [](uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); },
-		.temporary_shell = [](OpenTTDIndustry *owner, void *context, OpenTTDIndustryTemporaryVisit visit) noexcept { Industry industry(owner); industry.index = IndustryID::Invalid(); visit(context, &industry); },
 		.ignore_restrictions = []() noexcept -> bool { return _ignore_industry_restrictions; },
-		.can_allocate = []() noexcept -> bool { return Industry::CanAllocateItem(); },
-		.allocate = [](uint32_t tile) noexcept -> OpenTTDIndustryAllocation { Industry *i = new Industry(TileIndex(tile)); return {i, RustIndustryCanonicalOwner(i), RustIndustryID(i)}; },
 		.local_company = []() noexcept -> bool { return IsLocalCompany(); },
 	};
 	return services;
@@ -833,7 +736,6 @@ static OpenTTDIndustryTransactionContext GetIndustryTransactionContext()
 		.generation = &GetIndustryGenerationServices(),
 		.construction = &GetIndustryConstructionServices(),
 		.tiles = &GetIndustryTileServices(),
-		.commands = &GetIndustryCommandServices(),
 		.command_checks = &GetRustCommandServices(),
 		.costs = &GetIndustryCostServices(),
 		.transaction = &GetIndustryTransactionServices(),
@@ -847,7 +749,6 @@ static OpenTTDIndustryTransactionContext GetIndustryTransactionContext()
 #include "abi-visit-OpenTTDIndustryGenerationServices.hpp"
 #include "abi-visit-OpenTTDIndustryConstructionServices.hpp"
 #include "abi-visit-OpenTTDIndustryTileServices.hpp"
-#include "abi-visit-OpenTTDIndustryCommandServices.hpp"
 #include "abi-visit-OpenTTDIndustryCostServices.hpp"
 #include "abi-visit-OpenTTDIndustryTilePolicyServices.hpp"
 #include "abi-visit-OpenTTDIndustryTransactionServices.hpp"
@@ -861,7 +762,6 @@ bool CheckAbi_industry_cmd()
 		AbiServicesComplete(GetIndustryGenerationServices()) &&
 		AbiServicesComplete(GetIndustryConstructionServices()) &&
 		AbiServicesComplete(GetIndustryTileServices()) &&
-		AbiServicesComplete(GetIndustryCommandServices()) &&
 		AbiServicesComplete(GetIndustryCostServices()) &&
 		AbiServicesComplete(GetIndustryTilePolicyServices()) &&
 		AbiServicesComplete(GetIndustryTransactionServices());

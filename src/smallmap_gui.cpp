@@ -1012,7 +1012,7 @@ protected:
 	{
 		if (this->map_type != SMT_INDUSTRY) return;
 
-		for (const Industry *i : Industry::Iterate()) {
+		for (const Industry *i : _industry_pool.Iterate()) {
 			const LegendAndColour &tbl = _legend_from_industries[_industry_to_list_pos[i->type]];
 			if (!tbl.show_on_map) continue;
 
@@ -1343,7 +1343,7 @@ protected:
 					if (this->map_type == SMT_INDUSTRY) {
 						/* If industry is allowed to be seen, use its colour on the map.
 						 * This has the highest priority above any value in _tiletype_importance. */
-						IndustryType type = Industry::GetByTile(ti)->type;
+						IndustryType type = GetIndustryByTile(ti)->type;
 						if (_legend_from_industries[_industry_to_list_pos[type]].show_on_map) {
 							if (type == _smallmap_industry_highlight) {
 								if (_smallmap_industry_highlight_state) return MKCOLOUR_XXXX(PC_WHITE);
@@ -1534,7 +1534,7 @@ public:
 			for (const LegendAndColour *tbl = _legend_table[i]; !tbl->end; ++tbl) {
 				std::string str;
 				if (i == SMT_INDUSTRY) {
-					str = GetString(STR_SMALLMAP_INDUSTRY, tbl->legend, IndustryPool::MAX_SIZE);
+					str = GetString(STR_SMALLMAP_INDUSTRY, tbl->legend, IndustryID::End().base());
 				} else if (i == SMT_LINKSTATS) {
 					str = GetString(STR_SMALLMAP_LINKSTATS, tbl->legend);
 				} else if (i == SMT_OWNER) {
@@ -1652,7 +1652,7 @@ public:
 							/* Industry name must be formatted, since it's not in tiny font in the specs.
 							 * So, draw with a parameter and use the STR_SMALLMAP_INDUSTRY string, which is tiny font */
 							params[0] = tbl->legend;
-							params[1] = Industry::GetIndustryTypeCount(tbl->type);
+							params[1] = GetIndustryTypeCount(tbl->type);
 							if (tbl->show_on_map && tbl->type == _smallmap_industry_highlight) {
 								legend_colour = _smallmap_industry_highlight_state ? PC_WHITE : PC_BLACK;
 							}

@@ -37,15 +37,7 @@ use crate::slope_type::Slope;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::strings_type::StringID;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
-use std::ptr;
 
-/// The native `Industry` pool shell.
-pub use crate::industry_type::Industry as ShellHandle;
-#[repr(C)]
-pub struct TileIndustry {
-    pub shell: *mut ShellHandle,
-    pub owner: *mut Industry,
-}
 pub use crate::industrytype::IndustryTileSpec as TileSpec;
 #[repr(C)]
 pub struct TileAcceptance {
@@ -67,9 +59,7 @@ pub struct TileServices {
     pub completed: unsafe extern "C" fn(u32) -> bool,
     pub set_completed: unsafe extern "C" fn(u32),
     pub reset_construction: unsafe extern "C" fn(u32),
-    pub industry: unsafe extern "C" fn(u32) -> TileIndustry,
     pub toffee_offset: unsafe extern "C" fn(u8) -> u8,
-    pub transport: unsafe extern "C" fn(u32) -> bool,
     /// The industry resolver table, which points at this table.
     pub resolver: unsafe extern "C" fn() -> *const super::resolver::ResolverServices,
 }
@@ -91,9 +81,12 @@ impl TileServices {
         crate::map_func::World::new(unsafe { &*self.shared }).set_animation_frame(tile, frame);
     }
     /// `Industry::GetByTile(tile)`.
-    fn industry_get_by_tile(&self, tile: TileIndex) -> *mut ShellHandle {
+    fn industry_get_by_tile(&self, tile: TileIndex) -> *mut Industry {
         // SAFETY: The tables live for the process.
-        industry_get_by_tile(unsafe { &*self.shared }, tile)
+        super::get_by_tile(
+            &crate::map_func::World::new(unsafe { &*self.shared }).types,
+            tile,
+        )
     }
     /// `SetIndustryCompleted`.
     fn set_industry_completed(&self, tile: TileIndex) {
@@ -121,19 +114,6 @@ impl TileServices {
             crate::newgrf_spritegroup::RegisterSpan::EMPTY,
         )
     }
-}
-/// `Industry::GetByTile(tile)`, through the station catchment table's industry reader.
-pub(super) fn industry_get_by_tile(
-    shared: &crate::services::Services,
-    tile: TileIndex,
-) -> *mut ShellHandle {
-    // SAFETY: The catchment table lives for the process.
-    let catchment = unsafe { &*(shared.station_catchment)() };
-    crate::industry_map::get_industry_by_tile(
-        &crate::map_func::World::new(shared).types,
-        tile,
-        catchment.industry_by_id,
-    )
 }
 fn ambient(s: &Services) -> bool {
     s.shared().settings().ambient()
@@ -541,13 +521,12 @@ pub(crate) unsafe fn tile_loop(
     if !world.is_tile_type(tile, TileType::MP_INDUSTRY) {
         return;
     }
-    let industry = unsafe { (tiles.industry)(tile.base()) };
+    let industry = super::get_by_tile(&world.types, tile);
     unsafe {
         super::trigger_industry_tile_randomisation(
             tile,
             IndustryRandomTrigger::TileLoop,
-            industry.shell,
-            industry.owner,
+            industry,
             prod,
             life,
         );
@@ -559,12 +538,12 @@ pub(crate) unsafe fn tile_loop(
     if (generation.environment.editor)() {
         return;
     }
-    if unsafe { (tiles.transport)(tile.base()) } {
-        let industry = unsafe { (tiles.industry)(tile.base()) };
+    // SAFETY: The live industry of the tile.
+    if unsafe { super::transport_industry_goods(super::get_by_tile(&world.types, tile), prod) } {
+        let industry = super::get_by_tile(&world.types, tile);
         if !unsafe {
             super::trigger_industry_animation(
-                industry.owner,
-                world.get_industry_index(tile),
+                industry,
                 IndustryAnimationTrigger::CargoDistributed,
                 map.size_x(),
                 prod,
@@ -661,11 +640,10 @@ pub(crate) unsafe fn tile_loop(
             );
         }
         IndustryGfx::GFX_TOY_FACTORY => {
-            let i = unsafe { (tiles.industry)(tile.base()) };
-            let delivered =
-                unsafe { ptr::read(ptr::addr_of!((*i.owner).fields.was_cargo_delivered)) };
+            let i = super::get_by_tile(&world.types, tile);
+            let delivered = unsafe { (*i).was_cargo_delivered };
             if delivered != 0 {
-                unsafe { (*i.owner).fields.was_cargo_delivered = 0 };
+                unsafe { (*i).was_cargo_delivered = 0 };
                 tiles.set_industry_animation_loop(tile, 0);
                 add_animated_tile(tile, true);
             }
@@ -716,7 +694,7 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
 ) {
     let gfx = t.get_industry_gfx(tile);
     let itspec = get_industry_tile_spec(gfx);
-    let ind = unsafe { (t.industry)(tile.base()) };
+    let ind = t.industry_get_by_tile(tile);
     // Starting point for acceptance.
     let mut info = unsafe {
         TileAcceptance {
@@ -732,8 +710,8 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
     };
     if info.accepts_all {
         // Copy all accepted cargoes from industry itself.
-        for n in 0..super::accepted_count(ind.owner) {
-            let cargo = CargoType::from_base(unsafe { (*super::accepted(ind.owner, n)).cargo });
+        for n in 0..super::accepted_count(ind) {
+            let cargo = unsafe { (*super::accepted(ind, n)).cargo };
             // Not found, insert
             let Some(pos) = info
                 .cargo
@@ -798,7 +776,7 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
             continue;
         }
         // Test whether the industry itself accepts the cargo type.
-        if unsafe { super::subsidy_accepts(ind.owner, cargo) } {
+        if unsafe { super::subsidy_accepts(ind, cargo) } {
             continue;
         }
         // If the industry itself doesn't accept this cargo, set 'always accepted' bit.
@@ -809,7 +787,6 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
 #[repr(C)]
 pub struct TilePolicyServices {
     pub object_in_way: unsafe extern "C" fn(*mut IndustryCost, *const SpecHandle),
-    pub destroy: unsafe extern "C" fn(*mut ShellHandle),
     pub command_checks: *const crate::services::CommandServices,
 }
 /// `ClearTile_Industry`.
@@ -827,10 +804,8 @@ pub(crate) unsafe fn clear_tile_industry(
     generation: *const super::GenerationServices,
 ) {
     let (tiles, policy, costs, generation) = unsafe { (&*tiles, &*policy, &*costs, &*generation) };
-    let i = unsafe { (tiles.industry)(tile.base()) };
-    let indspec = get_industry_spec(crate::industry_type::IndustryType::from_base(unsafe {
-        (*i.owner).metadata.kind
-    }));
+    let i = tiles.industry_get_by_tile(tile);
+    let indspec = get_industry_spec(unsafe { (*i).r#type });
     // SAFETY: The shared table is immutable for the process lifetime.
     let current_company = || CompanyID::from_base((unsafe { &*tiles.shared }.current_company)());
     // water can destroy industries
@@ -860,9 +835,7 @@ pub(crate) unsafe fn clear_tile_industry(
     }
     if flags.test(DoCommandFlag::Execute) {
         unsafe {
-            let index = (crate::station::Ctx::from_shared(&*tiles.shared)
-                .c
-                .industry_id)(i.shell);
+            let index = super::industry_index(i);
             crate::ai::broadcast_new_event(
                 &crate::script_event_types::ScriptEvent::industry_close(index),
                 CompanyID::Invalid,
@@ -870,7 +843,7 @@ pub(crate) unsafe fn clear_tile_industry(
             crate::game::new_event(&crate::script_event_types::ScriptEvent::industry_close(
                 index,
             ));
-            (policy.destroy)(i.shell);
+            super::delete_industry(i, super::industry_services());
         }
     }
     let removal = unsafe { super::removal_cost((*indspec).removal_cost_multiplier) };

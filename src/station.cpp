@@ -36,7 +36,6 @@
 #include "rust/orders_ffi.h"
 #include "rust/services_industry.h"
 #include "rust/industry_ffi.h"
-#include "rust/industry_shell_services.h"
 #include "rust/settings_services.h"
 #include "rust/airport_resolver_ffi.h"
 #include "rust/object_resolver_ffi.h"
@@ -210,11 +209,6 @@ const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcep
 		},
 		.modified_catchment = RustModifiedCatchment,
 		.spread = RustStationSpread,
-		.industry_by_id = RustIndustryByID<uint16_t>,
-		.industry_id = RustIndustryID<Industry *>,
-		.industry_owner = RustIndustryCanonicalOwner<Industry *>,
-		.industry_neutral = RustIndustryNeutralBaseStation,
-		.next_industry = OpenTTDNextIndustry,
 	};
 	return services;
 }

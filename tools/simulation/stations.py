@@ -459,6 +459,7 @@ COMMAND_SOURCE = r"""
 #include "saveload/saveload.h"
 #include "settings_func.h"
 #include "industry_cmd.h"
+#include "industry-pool-fixture.hpp"
 #include "town_cmd.h"
 #include <set>
 /** A company's members: the candidate's record, the reference's company. */
@@ -929,9 +930,9 @@ static void CatchmentDump(const char *label)
 		for (const Station *st : t->stations_near) fmt::print(stderr, " {}", st->index.base());
 		fmt::print(stderr, "\n");
 	}
-	for (const Industry *i : Industry::Iterate()) {
-		fmt::print(stderr, "STCMD catchment {} industry {} size {}", label, i->index.base(), i->stations_near.size());
-		for (const Station *st : i->stations_near) fmt::print(stderr, " {}", st->index.base());
+	for (const Industry *i : Industries().Iterate()) {
+		fmt::print(stderr, "STCMD catchment {} industry {} size {}", label, i->index.base(), FixtureStationsNear(i).size());
+		for (const Station *st : FixtureStationsNear(i)) fmt::print(stderr, " {}", st->index.base());
 		fmt::print(stderr, "\n");
 	}
 }
@@ -1010,10 +1011,10 @@ static void StationCatchmentFixture(TileIndex origin, const DoCommandFlags &test
 			if (Command<CMD_BUILD_INDUSTRY>::Do({}, tile(7, 8), type, 0, false, 12345).Failed()) continue;
 			/* The layout need not cover its origin tile, so the new industry is the one absent before. */
 			std::set<const Industry *> existing;
-			for (const Industry *i : Industry::Iterate()) existing.insert(i);
+			for (const Industry *i : Industries().Iterate()) existing.insert(i);
 			CommandCost cost = Command<CMD_BUILD_INDUSTRY>::Do(DoCommandFlag::Execute, tile(7, 8), type, 0, false, 12345);
 			StationCost("catchment-industry", cost);
-			for (Industry *i : Industry::Iterate()) if (!existing.contains(i)) built = i;
+			for (Industry *i : Industries().Iterate()) if (!existing.contains(i)) built = i;
 			StationNeed(cost.Succeeded() && built != nullptr, __LINE__);
 			break;
 		}
@@ -1022,7 +1023,7 @@ static void StationCatchmentFixture(TileIndex origin, const DoCommandFlags &test
 		StationNeed(built != nullptr, __LINE__);
 		const Station *st = Station::Get(station);
 		bool industry_near = false, delivers = false;
-		for (const Station *s : built->stations_near) industry_near |= s == st;
+		for (const Station *s : FixtureStationsNear(built)) industry_near |= s == st;
 		for (const auto &entry : st->industries_near) delivers |= entry.industry == built;
 		StationNeed(industry_near && delivers, __LINE__);
 	}
@@ -1032,8 +1033,7 @@ static void StationCatchmentFixture(TileIndex origin, const DoCommandFlags &test
 	CatchmentSetting("station.modified_catchment", 0); CatchmentDump("unmodified");
 	CatchmentSetting("station.modified_catchment", 1); CatchmentDump("modified");
 	/* An oil rig station replaces industry land; neutral serving in both directions. */
-	StationNeed(Industry::CanAllocateItem(), __LINE__);
-	Industry *rig = new Industry(); rig->location = TileArea(tile(20, 20), 1, 1); rig->town = *Town::Iterate().begin(); rig->type = 5;
+	Industry *rig = FixtureNewIndustry(); rig->location = TileArea(tile(20, 20), 1, 1); rig->town = *Town::Iterate().begin(); rig->type = 5;
 	MakeIndustry(tile(20, 20), rig->index, 0, 0, WaterClass::Sea);
 	StationCost("catchment-rig-neighbour", Command<CMD_BUILD_RAIL_STATION>::Do(exec, tile(20, 17), RAILTYPE_RAIL, AXIS_X, 1, 1, STAT_CLASS_DFLT, 0, NEW_STATION, true));
 	CatchmentDump("rig-before");
@@ -1395,8 +1395,7 @@ static bool StationCommands(std::span<std::string_view> args)
 		fmt::print(stderr, "STCMD docking {}\n", IsPossibleDockingTile(tile(3, 18)));
 		StationCost("dock-remove-test", Command<CMD_LANDSCAPE_CLEAR>::Do(test, tile(3, 16)));
 		StationCost("dock-remove", Command<CMD_LANDSCAPE_CLEAR>::Do(exec, tile(3, 16)));
-		StationNeed(Industry::CanAllocateItem(), __LINE__);
-		Industry *industry = new Industry(); industry->location = TileArea(tile(20, 20), 1, 1); industry->town = *Town::Iterate().begin(); industry->type = 5;
+		Industry *industry = FixtureNewIndustry(); industry->location = TileArea(tile(20, 20), 1, 1); industry->town = *Town::Iterate().begin(); industry->type = 5;
 		MakeIndustry(tile(20, 20), industry->index, 0, 0, WaterClass::Sea);
 		BuildOilRig(tile(20, 20)); StationNeed(IsOilRig(tile(20, 20)), __LINE__);
 		fmt::print(stderr, "STCMD oilrig {}\n", industry->neutral_station != nullptr);

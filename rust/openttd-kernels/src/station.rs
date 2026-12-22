@@ -27,7 +27,7 @@ use crate::bitmap_type::{BitmapTileArea, BitmapTileIterator};
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes};
 use crate::company_type::CompanyID;
 use crate::geometry_type::{rect_height, rect_width};
-use crate::industry::tile::ShellHandle;
+use crate::industry::{INDUSTRY_POOL, Industry};
 use crate::industry_type::IndustryID;
 use crate::industrytype::NativeVec;
 use crate::map_func::Map;
@@ -258,6 +258,12 @@ crate::abi::shared_records! {
     }
 }
 impl StationList {
+    /// An empty set.
+    pub const fn new() -> Self {
+        Self {
+            entries: NativeVec::new(),
+        }
+    }
     /// `insert`, ignoring a station already present.
     pub fn insert(&mut self, station: *mut BaseStation, id: StationID) {
         if let Err(at) = self.entries().binary_search_by_key(&id, |e| e.id) {
@@ -315,8 +321,8 @@ pub(crate) unsafe fn for_each_station(
 pub struct IndustryListEntry {
     /// `IndustryListEntry::distance`.
     pub distance: u32,
-    /// Live industry shell.
-    pub industry: *mut ShellHandle,
+    /// Live industry.
+    pub industry: *mut Industry,
     /// Its pool index, the `IndustryCompare` tie-breaker.
     pub id: IndustryID,
 }
@@ -333,7 +339,7 @@ impl IndustryList {
             self.0.insert(at, entry);
         }
     }
-    fn position(&self, industry: *mut ShellHandle) -> Option<usize> {
+    fn position(&self, industry: *mut Industry) -> Option<usize> {
         self.0.iter().position(|e| e.industry == industry)
     }
     /// `clear`.
@@ -440,15 +446,10 @@ pub struct CatchmentServices {
     /// `Station::Get(id)`'s owner.
     pub station_owner: extern "C" fn(StationID) -> *mut Service,
     pub id: extern "C" fn(*mut BaseStation) -> StationID,
-    pub associated_industry: extern "C" fn(*mut BaseStation) -> *mut ShellHandle,
+    pub associated_industry: extern "C" fn(*mut BaseStation) -> *mut Industry,
     pub radius_facilities: extern "C" fn(*mut BaseStation) -> RadiusFacilities,
     pub modified_catchment: extern "C" fn() -> bool,
     pub spread: extern "C" fn() -> u8,
-    pub industry_by_id: extern "C" fn(IndustryID) -> *mut ShellHandle,
-    pub industry_id: extern "C" fn(*mut ShellHandle) -> IndustryID,
-    pub industry_owner: extern "C" fn(*mut ShellHandle) -> *mut crate::industry::Industry,
-    pub industry_neutral: extern "C" fn(*mut ShellHandle) -> *mut BaseStation,
-    pub next_industry: extern "C" fn(u32) -> *mut ShellHandle,
 }
 
 /// Immutable tables and map dimensions captured once per synchronous entry.
@@ -507,17 +508,6 @@ impl<'a> Ctx<'a> {
     /// `GetTownIndex`.
     fn town_index(&self, tile: TileIndex) -> TownID {
         TownID::from_base((self.s.town_index)(tile.base()))
-    }
-    /// `Industry::GetByTile(tile)`, on the caller's map view `world`.
-    fn industry_by_tile(
-        &self,
-        world: &crate::map_func::World<'_>,
-        tile: TileIndex,
-    ) -> *mut ShellHandle {
-        crate::industry_map::get_industry_by_tile(&world.types, tile, self.c.industry_by_id)
-    }
-    fn industry_stations(&self, industry: *mut ShellHandle) -> *mut StationList {
-        crate::industry::stations_near((self.c.industry_owner)(industry))
     }
 }
 
@@ -608,7 +598,7 @@ fn catchment_rect(st: *mut BaseStation, state: *mut Service, c: &Ctx<'_>) -> Sta
 pub(crate) fn add_industry_to_deliver(
     st: *mut BaseStation,
     state: *mut Service,
-    ind: *mut ShellHandle,
+    ind: *mut Industry,
     tile: TileIndex,
     c: &Ctx<'_>,
 ) {
@@ -628,10 +618,10 @@ pub(crate) fn add_industry_to_deliver(
         }
     }
     /* Include only industries that can accept cargo */
-    if !crate::industry::is_cargo_accepted((c.c.industry_owner)(ind)) {
+    if !crate::industry::is_cargo_accepted(ind) {
         return;
     }
-    let id = (c.c.industry_id)(ind);
+    let id = crate::industry::industry_index(ind);
     // SAFETY: Live owner; immediate mutation.
     unsafe {
         (*catchment(state))
@@ -646,7 +636,7 @@ pub(crate) fn add_industry_to_deliver(
 /// `Station::RemoveIndustryToDeliver`.
 /// # Safety
 /// `state` is a live station owner.
-pub(crate) unsafe fn remove_industry_to_deliver(state: *mut Service, ind: *mut ShellHandle) {
+pub(crate) unsafe fn remove_industry_to_deliver(state: *mut Service, ind: *mut Industry) {
     unsafe {
         let list = &mut (*catchment(state)).industries_near;
         if let Some(pos) = list.position(ind) {
@@ -659,7 +649,7 @@ pub(crate) unsafe fn remove_industry_to_deliver(state: *mut Service, ind: *mut S
 /// `state` is a live station owner.
 pub(crate) unsafe fn set_neutral_industry(
     state: *mut Service,
-    industry: *mut ShellHandle,
+    industry: *mut Industry,
     id: IndustryID,
 ) {
     unsafe {
@@ -701,7 +691,7 @@ pub(crate) fn remove_from_all_nearby_lists(st: *mut BaseStation, state: *mut Ser
         unsafe { (*crate::town::stations_near(owner)).erase(id) };
     }
     for industry in industries {
-        let list = c.industry_stations((c.c.industry_by_id)(industry));
+        let list = crate::industry::stations_near(INDUSTRY_POOL.get(industry));
         // SAFETY: Live industry owner; immediate mutation.
         unsafe { (*list).erase(id) };
     }
@@ -738,10 +728,10 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
     let industry = (c.c.associated_industry)(st);
     if !c.s.settings().station_serve_neutral() && !industry.is_null() {
         // The station is associated with an industry, so it only delivers there.
-        let location = crate::industry::location((c.c.industry_owner)(industry));
+        let location = crate::industry::location(industry);
         // SAFETY: Live owner; immediate mutation.
         unsafe { (*catchment(state)).tiles.initialize(location) };
-        let industry_id = (c.c.industry_id)(industry);
+        let industry_id = crate::industry::industry_index(industry);
         let world = crate::map_func::World::new(c.s);
         for tile in location.tiles(c.map) {
             if world.is_tile_type(tile, TileType::MP_INDUSTRY)
@@ -754,7 +744,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
             }
         }
         // The industry's nearby set may predate its neutral station: clear and re-add.
-        let list = c.industry_stations(industry);
+        let list = crate::industry::stations_near(industry);
         // SAFETY: Live industry owner; visits mutate only other stations' lists.
         unsafe {
             for_each_station(list, |near| {
@@ -823,11 +813,13 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
             unsafe { (*crate::town::stations_near(c.town_by_tile(tile))).insert(st, id) };
         }
         if kind == TileType::MP_INDUSTRY {
-            let i = c.industry_by_tile(&world, tile);
+            let i = crate::industry::get_by_tile(&world.types, tile);
             // An industry with a neutral station cannot be served by this station.
-            if c.s.settings().station_serve_neutral() || (c.c.industry_neutral)(i).is_null() {
+            if c.s.settings().station_serve_neutral()
+                || crate::industry::neutral_station(i).is_null()
+            {
                 // SAFETY: Live industry owner; immediate mutation.
-                unsafe { (*c.industry_stations(i)).insert(st, id) };
+                unsafe { (*crate::industry::stations_near(i)).insert(st, id) };
                 /* Add if we can deliver to this industry as well */
                 add_industry_to_deliver(st, state, i, tile, c);
             }
@@ -843,11 +835,9 @@ pub(crate) fn recompute_catchment_for_all(c: &Ctx<'_>) {
             (*crate::town::stations_near((c.s.town_owner_by_id)(u32::from(town.base())))).clear();
         };
     }
-    let mut industry = (c.c.next_industry)(u32::from(IndustryID::Begin.base()));
-    while !industry.is_null() {
-        // SAFETY: Live industry owner; immediate mutation.
-        unsafe { (*c.industry_stations(industry)).clear() };
-        industry = (c.c.next_industry)(u32::from((c.c.industry_id)(industry).base()) + 1);
+    for industry in INDUSTRY_POOL.iter() {
+        // SAFETY: Live industry; immediate mutation.
+        unsafe { (*crate::industry::stations_near(industry)).clear() };
     }
     let mut st = (c.c.next_station)(u32::from(StationID::Begin.base()));
     while !st.is_null() {
@@ -993,12 +983,13 @@ pub(crate) fn production_around_tiles(
     // Loop over the seen industries. They produce cargo for
     // anything that is within 'rad' of any one of their tiles.
     for industry in industries {
-        let i = (c.c.industry_by_id)(industry);
+        let i = INDUSTRY_POOL.get(industry);
         // Skip industry with neutral station.
-        if !(c.c.industry_neutral)(i).is_null() && !c.s.settings().station_serve_neutral() {
+        if !crate::industry::neutral_station(i).is_null() && !c.s.settings().station_serve_neutral()
+        {
             continue;
         }
-        crate::industry::for_each_cargo_produced((c.c.industry_owner)(i), |cargo| {
+        crate::industry::for_each_cargo_produced(i, |cargo| {
             if crate::cargo_type::is_valid_cargo_type(cargo) {
                 let slot = &mut produced[usize::from(cargo.base())];
                 *slot = slot.wrapping_add(1);
@@ -1034,7 +1025,8 @@ pub(crate) fn acceptance_around_tiles(
         // Ignore industry if it has a neutral station.
         if !c.s.settings().station_serve_neutral()
             && world.is_tile_type(tile, TileType::MP_INDUSTRY)
-            && !(c.c.industry_neutral)(c.industry_by_tile(world, tile)).is_null()
+            && !crate::industry::neutral_station(crate::industry::get_by_tile(&world.types, tile))
+                .is_null()
         {
             continue;
         }
@@ -1288,11 +1280,6 @@ crate::abi::layouts! {
         radius_facilities,
         modified_catchment,
         spread,
-        industry_by_id,
-        industry_id,
-        industry_owner,
-        industry_neutral,
-        next_industry,
     };
 }
 
@@ -1462,7 +1449,7 @@ mod tests {
     #[test]
     fn industry_list_orders_by_distance_then_id_and_deduplicates() {
         let mut list = IndustryList::default();
-        let p = |n: usize| std::ptr::without_provenance_mut::<ShellHandle>(n);
+        let p = |n: usize| std::ptr::without_provenance_mut::<Industry>(n);
         for (distance, id) in [(4, 2), (1, 9), (4, 1), (4, 1)] {
             list.insert(IndustryListEntry {
                 distance,

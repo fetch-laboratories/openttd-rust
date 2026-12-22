@@ -8,9 +8,9 @@
 //! Industry construction, funding and prospecting transaction. The result is a native stack
 //! `CommandCost`; specs and layouts are immutable.
 use super::{
-    Builder, ConstructionRequest, ConstructionServices, GenerationServices, Industry,
-    IndustryCommandServices, IndustryCost, IndustryCostServices, LayoutHandle, Services,
-    ShellHandle, SpecHandle, TileServices, TownHandle,
+    Builder, ConstructionRequest, ConstructionServices, GenerationServices, INDUSTRY_POOL,
+    Industry, IndustryCost, IndustryCostServices, LayoutHandle, Services, SpecHandle, TileServices,
+    TownHandle,
 };
 use crate::bitmath_func::{gb, has_bit};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -47,33 +47,19 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tilearea::TileArea;
-use std::{cell::OnceCell, ffi::c_void, ptr};
+use std::{cell::OnceCell, ptr};
 
 #[repr(C)]
 pub struct ConflictKinds {
     pub kinds: [u8; 3],
 }
 #[repr(C)]
-pub struct Allocation {
-    pub shell: *mut ShellHandle,
-    pub owner: *mut Industry,
-    pub id: u16,
-}
-#[repr(C)]
 pub struct TransactionServices {
     pub population: unsafe extern "C" fn(*const TownHandle) -> u32,
     pub town_position: unsafe extern "C" fn(*const TownHandle) -> u32,
-    pub industry: unsafe extern "C" fn(u32) -> *mut ShellHandle,
     pub edge_distance: unsafe extern "C" fn(u32, u8) -> u32,
     pub set_company: unsafe extern "C" fn(u8),
-    pub temporary_shell: unsafe extern "C" fn(
-        *mut Industry,
-        *mut c_void,
-        unsafe extern "C" fn(*mut c_void, *mut ShellHandle),
-    ),
     pub ignore_restrictions: unsafe extern "C" fn() -> bool,
-    pub can_allocate: unsafe extern "C" fn() -> bool,
-    pub allocate: unsafe extern "C" fn(u32) -> Allocation,
     pub local_company: unsafe extern "C" fn() -> bool,
 }
 #[repr(C)]
@@ -84,7 +70,6 @@ pub struct TransactionContext {
     pub generation: *const GenerationServices,
     pub construction: *const ConstructionServices,
     pub tiles: *const TileServices,
-    pub commands: *const IndustryCommandServices,
     pub command_checks: *const crate::services::CommandServices,
     pub costs: *const IndustryCostServices,
     pub transaction: *const TransactionServices,
@@ -106,7 +91,6 @@ struct Engine<'a> {
     coordinates: OnceCell<crate::map_func::Map>,
     s: &'a Services,
     c: &'a ConstructionServices,
-    m: &'a IndustryCommandServices,
     cost: crate::services::Cost<'a>,
     x: &'a TransactionServices,
     /// The entry's map view, for the height reads of the platform and terraform checks.
@@ -305,11 +289,8 @@ impl Engine<'_> {
                 continue;
             }
             for n in 0..self.registry_count(conflicting_type) {
-                let shell = unsafe {
-                    (self.x.industry)(u32::from(self.registry_id(conflicting_type, n).base()))
-                };
-                let owner = unsafe { (self.m.owner)(shell) };
-                let position = TileIndex::from_base(unsafe { (*owner).metadata.tile });
+                let indnear = INDUSTRY_POOL.get(self.registry_id(conflicting_type, n));
+                let position = unsafe { (*indnear).location.tile };
                 // Within 14 tiles from another industry is considered close.
                 if self.distance_max(tile, position) <= 14 {
                     return self.fail(STR_ERROR_INDUSTRY_TOO_CLOSE);
@@ -332,9 +313,8 @@ impl Engine<'_> {
         );
         if !self.s.multiple_industry_per_town() {
             for n in 0..self.registry_count(kind) {
-                let shell =
-                    unsafe { (self.x.industry)(u32::from(self.registry_id(kind, n).base())) };
-                if self.s.resolver().town(shell) == town {
+                let i = INDUSTRY_POOL.get(self.registry_id(kind, n));
+                if unsafe { (*i).town.cast_const() } == town {
                     self.fail(STR_ERROR_ONLY_ONE_ALLOWED_PER_TOWN);
                     return None;
                 }
@@ -672,21 +652,70 @@ impl Engine<'_> {
     }
     /// `CheckIfCallBackAllowsCreation` (`newgrf_industries.cpp`): check that the industry
     /// callback allows creation of the industry, with `seed` for the random generator.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "CheckIfCallBackAllowsCreation's location callback keeps the original's implicit C++ integer conversions"
+    )]
     fn check_if_call_back_allows_creation(&self, candidate: &IndustryCandidate, seed: u32) {
         let indspec = get_industry_spec(candidate.kind);
-        let mut owner = Industry::default();
-        let mut call = LocationCall {
-            engine: self,
-            indspec,
-            candidate: *candidate,
-            seed,
-        };
-        // The owner is a stack value. Only raw pointers cross the synchronous
-        // native ctor/visit/resolver/dtor scope; none survives that scope.
-        unsafe { (self.x.temporary_shell)(&raw mut owner, (&raw mut call).cast(), location_visit) };
+        // An unpooled industry, which only raw pointers reach while the callback resolves.
+        let mut industry = Industry::new(IndustryID::Invalid, TileIndex::INVALID_TILE);
+        let ind = &raw mut industry;
+        // SAFETY: The stack record outlives every use below; each access is one field's.
+        unsafe {
+            (*ind).location.tile = candidate.tile;
+            // Zero width is important to mark the industry invalid.
+            (*ind).location.w = 0;
+            (*ind).r#type = candidate.kind;
+            (*ind).selected_layout = candidate.layout_index as u8;
+        }
+        let town = crate::town::spatial::closest_town_from_tile(
+            unsafe { &*self.s.shared },
+            candidate.tile,
+            u32::MAX,
+        );
+        // SAFETY: As above.
+        unsafe {
+            (*ind).town = town.cast_mut();
+            (*ind).random = candidate.initial_random_bits;
+            (*ind).founder = candidate.founder;
+            (*ind).psa = ptr::null_mut();
+        }
+
+        let mut object = super::resolver::IndustriesResolverObject::new(
+            self.s.resolver(),
+            &super::resolver::IndustriesResolverArgs {
+                random_bits: seed,
+                callback: CallbackID::CBID_INDUSTRY_LOCATION,
+                callback_param2: u32::from(candidate.creation_type.to_underlying()),
+                ..super::resolver::IndustriesResolverArgs::new(candidate.tile, ind, candidate.kind)
+            },
+        );
+        let mut regs100 = [0_i32; 16];
+        let result = object.resolve_callback(RegisterSpan::from(&mut regs100[..]));
+        // Unlike the "normal" cases, not having a valid result means we allow the building of
+        // the industry, as that's how it's done in TTDP.
+        if result == CALLBACK_FAILED {
+            self.success();
+        } else {
+            let shared = self.s.shared();
+            (shared.get_error_message_from_location_callback_result)(
+                self.cost.0,
+                result,
+                regs100.as_ptr(),
+                regs100.len(),
+                // SAFETY: The candidate's spec lives for the process.
+                unsafe { (*indspec).grf_prop.props.grffile }.cast(),
+                STR_ERROR_SITE_UNSUITABLE,
+            );
+        }
     }
     /// `PerformIndustryTileSlopeCheck` (`newgrf_industrytiles.cpp`): check the slope of
     /// `ind_tile`, a tile of the new industry with specification `its` and gfx `gfx`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "PerformIndustryTileSlopeCheck's shape callback keeps the original's implicit C++ integer conversions"
+    )]
     fn perform_industry_tile_slope_check(
         &self,
         candidate: &IndustryCandidate,
@@ -694,15 +723,62 @@ impl Engine<'_> {
         its: *const IndustryTileSpec,
         gfx: IndustryGfx,
     ) {
-        let mut owner = Industry::default();
-        let mut call = ShapeCall {
-            engine: self,
-            candidate: *candidate,
-            ind_tile,
-            its,
-            gfx,
-        };
-        unsafe { (self.x.temporary_shell)(&raw mut owner, (&raw mut call).cast(), shape_visit) };
+        // An unpooled industry, which only raw pointers reach while the callback resolves.
+        let mut industry = Industry::new(IndustryID::Invalid, TileIndex::INVALID_TILE);
+        let ind = &raw mut industry;
+        // SAFETY: The stack record outlives every use below; each access is one field's.
+        unsafe {
+            (*ind).location.tile = candidate.tile;
+            (*ind).location.w = 0;
+            (*ind).r#type = candidate.kind;
+            (*ind).random = candidate.initial_random_bits;
+            (*ind).founder = candidate.founder;
+        }
+        let parameter = (u32::from(candidate.creation_type.to_underlying()) << 8)
+            | candidate.layout_index as u32;
+        let mut regs100 = [0_i32; 16];
+        let callback_res = super::resolver::get_industry_tile_callback(
+            self.s.resolver(),
+            &super::resolver::IndustryTileResolverArgs {
+                callback: CallbackID::CBID_INDTILE_SHAPE_CHECK,
+                callback_param2: parameter,
+                ..super::resolver::IndustryTileResolverArgs::new(gfx, ind_tile, ind)
+            },
+            RegisterSpan::from(&mut regs100[..]),
+        );
+        if callback_res == CALLBACK_FAILED {
+            if is_slope_refused(
+                self.tile_slope(ind_tile),
+                // SAFETY: The tile's spec lives for the process.
+                Slope::from_underlying(unsafe { (*its).slopes_refused }),
+            ) {
+                self.fail(STR_ERROR_SITE_UNSUITABLE);
+            } else {
+                self.success();
+            }
+        } else if unsafe {
+            crate::newgrf::GRFFileRef::of(self.s.shared(), (*its).grf_prop.props.grffile.cast())
+        }
+        .grf_version()
+            < 7
+        {
+            if callback_res != 0 {
+                self.success();
+            } else {
+                self.fail(STR_ERROR_SITE_UNSUITABLE);
+            }
+        } else {
+            let shared = self.s.shared();
+            (shared.get_error_message_from_location_callback_result)(
+                self.cost.0,
+                callback_res,
+                regs100.as_ptr(),
+                regs100.len(),
+                // SAFETY: The tile's spec lives for the process.
+                unsafe { (*its).grf_prop.props.grffile }.cast(),
+                STR_ERROR_SITE_UNSUITABLE,
+            );
+        }
     }
     /// `CreateNewIndustryHelper`: helper function for building or funding an industry.
     /// `random_var8f` is the random seed (possibly) used by industries. `ip` receives the
@@ -714,7 +790,7 @@ impl Engine<'_> {
         flags: DoCommandFlags,
         indspec: *const SpecHandle,
         random_var8f: u32,
-        ip: *mut *mut ShellHandle,
+        ip: *mut *mut Industry,
     ) -> bool {
         let (tile, kind) = (candidate.tile, candidate.kind);
         native_assert!(self.s.assertions() => candidate.layout_index < unsafe { (*indspec).layouts.len() });
@@ -767,12 +843,12 @@ impl Engine<'_> {
         {
             return self.fail(STR_ERROR_SITE_UNSUITABLE);
         }
-        if !unsafe { (self.x.can_allocate)() } {
+        if !INDUSTRY_POOL.can_allocate(1) {
             return self.fail(STR_ERROR_TOO_MANY_INDUSTRIES);
         }
         if flags.test(DoCommandFlag::Execute) {
-            let allocation = unsafe { (self.x.allocate)(tile.base()) };
-            unsafe { *ip = allocation.shell };
+            let i = INDUSTRY_POOL.allocate(self.s.shared(), |index| Industry::new(index, tile));
+            unsafe { *ip = i };
             if !custom_shape_check {
                 self.check_if_can_level_industry_platform(
                     tile,
@@ -788,151 +864,15 @@ impl Engine<'_> {
                 tile: tile.base(),
                 size_x: self.map().size_x,
                 size_y: self.map().size_y,
-                id: allocation.id,
                 random_bits: candidate.initial_random_bits,
                 kind: kind.base(),
                 founder: candidate.founder.base(),
             };
             unsafe {
-                super::do_create_new_industry(
-                    allocation.shell,
-                    allocation.owner,
-                    &request,
-                    self.context,
-                );
+                super::do_create_new_industry(i, &request, self.context);
             };
         }
         self.success()
-    }
-}
-struct LocationCall<'a, 'b> {
-    engine: &'a Engine<'b>,
-    indspec: *const SpecHandle,
-    candidate: IndustryCandidate,
-    seed: u32,
-}
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "CheckIfCallBackAllowsCreation's location callback keeps the original's implicit C++ integer conversions"
-)]
-unsafe extern "C" fn location_visit(context: *mut c_void, shell: *mut ShellHandle) {
-    let call = unsafe { &*context.cast::<LocationCall<'_, '_>>() };
-    let (e, candidate) = (call.engine, &call.candidate);
-    let owner = unsafe { (e.m.owner)(shell) };
-    unsafe {
-        (*owner).metadata.tile = candidate.tile.base();
-        // Zero width is important to mark the industry invalid.
-        (*owner).metadata.width = 0;
-        (*owner).metadata.kind = candidate.kind.base();
-        (*owner).metadata.selected_layout = candidate.layout_index as u8;
-    }
-    let town = crate::town::spatial::closest_town_from_tile(
-        unsafe { &*e.s.shared },
-        candidate.tile,
-        u32::MAX,
-    );
-    unsafe {
-        (e.c.set_town)(shell, town);
-        (*owner).metadata.random = candidate.initial_random_bits;
-        (*owner).metadata.founder = candidate.founder.base();
-    }
-    let r = e.s.resolver();
-    // ind.psa = nullptr
-    unsafe { (r.set_psa)(shell, ptr::null_mut()) };
-
-    let mut object = super::resolver::IndustriesResolverObject::new(
-        r,
-        &super::resolver::IndustriesResolverArgs {
-            random_bits: call.seed,
-            callback: CallbackID::CBID_INDUSTRY_LOCATION,
-            callback_param2: u32::from(candidate.creation_type.to_underlying()),
-            ..super::resolver::IndustriesResolverArgs::new(candidate.tile, shell, candidate.kind)
-        },
-    );
-    let mut regs100 = [0_i32; 16];
-    let result = object.resolve_callback(RegisterSpan::from(&mut regs100[..]));
-    // Unlike the "normal" cases, not having a valid result means we allow the building of
-    // the industry, as that's how it's done in TTDP.
-    if result == CALLBACK_FAILED {
-        e.success();
-    } else {
-        let shared = e.s.shared();
-        (shared.get_error_message_from_location_callback_result)(
-            e.cost.0,
-            result,
-            regs100.as_ptr(),
-            regs100.len(),
-            // SAFETY: The candidate's spec lives for the process.
-            unsafe { (*call.indspec).grf_prop.props.grffile }.cast(),
-            STR_ERROR_SITE_UNSUITABLE,
-        );
-    }
-}
-struct ShapeCall<'a, 'b> {
-    engine: &'a Engine<'b>,
-    candidate: IndustryCandidate,
-    ind_tile: TileIndex,
-    its: *const IndustryTileSpec,
-    gfx: IndustryGfx,
-}
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "CheckIfIndustryTileSlopes's shape callback keeps the original's implicit C++ integer conversions"
-)]
-unsafe extern "C" fn shape_visit(context: *mut c_void, shell: *mut ShellHandle) {
-    let call = unsafe { &*context.cast::<ShapeCall<'_, '_>>() };
-    let (e, candidate) = (call.engine, &call.candidate);
-    let owner = unsafe { (e.m.owner)(shell) };
-    unsafe {
-        (*owner).metadata.tile = candidate.tile.base();
-        (*owner).metadata.width = 0;
-        (*owner).metadata.kind = candidate.kind.base();
-        (*owner).metadata.random = candidate.initial_random_bits;
-        (*owner).metadata.founder = candidate.founder.base();
-    }
-    let parameter =
-        (u32::from(candidate.creation_type.to_underlying()) << 8) | candidate.layout_index as u32;
-    let mut regs100 = [0_i32; 16];
-    let callback_res = super::resolver::get_industry_tile_callback(
-        e.s.resolver(),
-        &super::resolver::IndustryTileResolverArgs {
-            callback: CallbackID::CBID_INDTILE_SHAPE_CHECK,
-            callback_param2: parameter,
-            ..super::resolver::IndustryTileResolverArgs::new(call.gfx, call.ind_tile, shell)
-        },
-        RegisterSpan::from(&mut regs100[..]),
-    );
-    if callback_res == CALLBACK_FAILED {
-        if is_slope_refused(
-            e.tile_slope(call.ind_tile),
-            Slope::from_underlying(unsafe { (*call.its).slopes_refused }),
-        ) {
-            e.fail(STR_ERROR_SITE_UNSUITABLE);
-        } else {
-            e.success();
-        }
-    } else if unsafe {
-        crate::newgrf::GRFFileRef::of(e.s.shared(), (*call.its).grf_prop.props.grffile.cast())
-    }
-    .grf_version()
-        < 7
-    {
-        if callback_res != 0 {
-            e.success();
-        } else {
-            e.fail(STR_ERROR_SITE_UNSUITABLE);
-        }
-    } else {
-        let shared = e.s.shared();
-        (shared.get_error_message_from_location_callback_result)(
-            e.cost.0,
-            callback_res,
-            regs100.as_ptr(),
-            regs100.len(),
-            // SAFETY: The tile's spec lives for the process.
-            unsafe { (*call.its).grf_prop.props.grffile }.cast(),
-            STR_ERROR_SITE_UNSUITABLE,
-        );
     }
 }
 /// `IsSlopeRefused`.
@@ -974,7 +914,6 @@ unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost)
             coordinates: OnceCell::new(),
             s,
             c: &*context.construction,
-            m: &*context.commands,
             cost,
             x: &*context.transaction,
             world: crate::map_func::World::new(s.shared()),
@@ -1239,7 +1178,7 @@ pub(super) unsafe fn create_new_industry_with_services(
     kind: IndustryType,
     creation_type: IndustryAvailabilityCallType,
     s: &Services,
-) -> *mut ShellHandle {
+) -> *mut Industry {
     let shared = s.shared();
     let world = crate::map_func::World::new(shared);
     let cmd = ((shared.command_post)().command)();
@@ -1254,7 +1193,6 @@ pub(super) unsafe fn create_new_industry_with_services(
         generation: ptr::null(),
         construction: s.construction,
         tiles: s.resolver().tile,
-        commands: s.commands,
         command_checks: cmd,
         costs: ptr::null(),
         transaction: s.transaction,
@@ -1270,8 +1208,6 @@ pub(super) unsafe fn create_new_industry_with_services(
                 s,
                 // SAFETY: Process-lifetime tables supplied through `Services`.
                 c: &*s.construction,
-                // SAFETY: Process-lifetime tables supplied through `Services`.
-                m: &*s.commands,
                 cost,
                 // SAFETY: Process-lifetime tables supplied through `Services`.
                 x: &*s.transaction,
@@ -1294,7 +1230,7 @@ pub(super) unsafe fn create_new_industry_with_services(
 )]
 unsafe fn create_new_industry(
     e: &Engine<'_>,
-    industry: *mut *mut ShellHandle,
+    industry: *mut *mut Industry,
     tile: TileIndex,
     kind: IndustryType,
     creation_type: IndustryAvailabilityCallType,
@@ -1324,8 +1260,8 @@ unsafe fn create_new_industry(
 }
 
 /// # Safety
-/// Native stack cost and immutable tables. Temporary shell construction/destruction
-/// is synchronous and no temporary owner or resolver pointer may escape the visit.
+/// Native stack cost and immutable tables. The unpooled industry lives for
+/// this synchronous call, which no resolver pointer to it may outlive.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn openttd_rust_industry_location_check(
@@ -1350,7 +1286,7 @@ pub unsafe extern "C" fn openttd_rust_industry_location_check(
     unsafe { engine(context, out) }.check_if_call_back_allows_creation(&candidate, random);
 }
 /// # Safety
-/// Same temporary shell/stack cost contract as the native location callback.
+/// Same unpooled industry and stack cost contract as the native location callback.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn openttd_rust_industry_shape_check(
@@ -1403,7 +1339,6 @@ mod tests {
             generation: ptr::null(),
             construction: ptr::null(),
             tiles: ptr::null(),
-            commands: ptr::null(),
             command_checks: &raw const command_checks,
             costs: ptr::null(),
             transaction: ptr::null(),

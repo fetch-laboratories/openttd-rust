@@ -26,12 +26,6 @@ impl IndustryID {
     pub const Invalid: Self = Self(u16::MAX);
 }
 
-/// Opaque native `Industry`; valid only while its native pool shell lives.
-#[repr(C)]
-pub struct Industry {
-    _private: [u8; 0],
-}
-
 #[allow(
     non_upper_case_globals,
     reason = "`PoolID::Begin`, `End` and `Invalid` (industry_type.h)"

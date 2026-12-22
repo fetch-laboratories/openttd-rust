@@ -1047,3 +1047,60 @@ pub extern "C" fn openttd_test_grf_props_sprite(
     crate::engine::bindings::GrfPropsRef(props)
         .set_sprite_group(crate::cargo_type::CargoType::from_base(cargo), group);
 }
+/// `new (IndustryID(index)) Industry(tile)`, in the free slot `index` of the production pool.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_industry_new_at(
+    index: u16,
+    tile: u32,
+) -> *mut crate::industry::Industry {
+    crate::industry::INDUSTRY_POOL
+        .allocate_at(
+            crate::industry_type::IndustryID::from_base(index),
+            |index| crate::industry::Industry::new(index, TileIndex::from_base(tile)),
+        )
+        .expect("a free slot")
+}
+/// `Industry{}` with no index, for a fixture's own storage, which holds no industry yet.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_industry_default(industry: *mut crate::industry::Industry) {
+    let index = crate::industry_type::IndustryID::Invalid;
+    // SAFETY: The module's contract: the fixture's storage holds no live industry.
+    unsafe {
+        industry.write(crate::industry::Industry::new(
+            index,
+            TileIndex::INVALID_TILE,
+        ));
+    };
+}
+/// The destruction of a fixture's own industry, outside the pool.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_industry_drop(industry: *mut crate::industry::Industry) {
+    // SAFETY: The module's contract: the fixture's own live industry, dropped once.
+    unsafe { std::ptr::drop_in_place(industry) };
+}
+/// `i->produced.emplace_back().cargo = cargo`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_industry_add_produced(
+    industry: *mut crate::industry::Industry,
+    cargo: u8,
+) {
+    let slot = crate::industry::ProducedCargo::new(crate::cargo_type::CargoType::from_base(cargo));
+    // SAFETY: The module's contract: the fixture's live industry.
+    unsafe { (*industry).produced.push(slot) };
+}
+/// `RunTileLoop` over a fixture's own tables.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_tile_loop(input: *const crate::landscape_generation::Loop) {
+    // SAFETY: The module's contract: live tables, and the serialized cursor.
+    unsafe { crate::tile_loop::run((*input).settings, (*input).services) };
+}
+/// `OnTick_Station` over a fixture's own tables.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_station_tick(
+    services: *const crate::station_service::World,
+    links: *const crate::station_service::Links,
+    visits: *const crate::vehicle::visits::Services,
+) {
+    // SAFETY: The module's contract: live tables.
+    unsafe { crate::station_service::on_tick_station(&*services, &*links, &*visits) };
+}

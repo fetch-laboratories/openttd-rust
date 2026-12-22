@@ -40,7 +40,6 @@
 
 #include "rust/orders_ffi.h"
 #include "rust/services_ffi.h"
-#include "rust/industry_shell_services.h"
 #include "rust/vehicle_services.h"
 #include "safeguards.h"
 

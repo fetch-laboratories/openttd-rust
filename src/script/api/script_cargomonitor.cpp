@@ -31,7 +31,7 @@
 	::CompanyID cid = ScriptCompany::FromScriptCompanyID(ScriptCompany::ResolveCompanyID((company)));
 	if (cid >= MAX_COMPANIES) return -1;
 	if (!ScriptCargo::IsValidCargo(cargo)) return -1;
-	if (!::Industry::IsValidID(industry_id)) return -1;
+	if (!_industry_pool.IsValidID(industry_id.base())) return -1;
 
 	CargoMonitorID monitor = EncodeCargoIndustryMonitor(cid, cargo, industry_id);
 	return GetDeliveryAmount(monitor, keep_monitoring);
@@ -53,7 +53,7 @@
 	::CompanyID cid = ScriptCompany::FromScriptCompanyID(ScriptCompany::ResolveCompanyID((company)));
 	if (cid >= MAX_COMPANIES) return -1;
 	if (!ScriptCargo::IsValidCargo(cargo)) return -1;
-	if (!::Industry::IsValidID(industry_id)) return -1;
+	if (!_industry_pool.IsValidID(industry_id.base())) return -1;
 
 	CargoMonitorID monitor = EncodeCargoIndustryMonitor(cid, cargo, industry_id);
 	return GetPickupAmount(monitor, keep_monitoring);

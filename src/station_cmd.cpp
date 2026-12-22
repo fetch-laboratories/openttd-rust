@@ -96,7 +96,6 @@
 #include "rust/environment_table.h"
 #include "rust/services_water.h"
 #include "rust/company_services.h"
-#include "rust/industry_shell_services.h"
 #include "rust/services_road.h"
 #include "rust/vehicle_visits_ffi.h"
 #include "rust/services_linkgraph.h"

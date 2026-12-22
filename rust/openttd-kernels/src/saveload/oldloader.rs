@@ -121,12 +121,17 @@ pub(crate) struct Threw;
 /// The native leaves the reader calls.
 #[repr(C)]
 pub struct OldLoaderServices {
+    /// The clocks' table.
+    pub clock: *const crate::timer_game_common::ClockServices,
     /// `LoadTTDMain` in its frame.
     pub load_ttd_main: extern "C" fn(ls: *mut LoadgameState) -> OldChunkStatus,
     /// `LoadTTOMain` in its frame.
     pub load_tto_main: extern "C" fn(ls: *mut LoadgameState) -> OldChunkStatus,
     /// `Map::Allocate` in a frame that catches: false when it threw.
     pub map_allocate: extern "C" fn(size_x: u32, size_y: u32) -> bool,
+    /// `RemapTown(fallback)` with `_old_town_index = old_town_index`: the town's native shell.
+    pub remap_town:
+        extern "C" fn(old_town_index: u32, fallback: u32) -> *mut crate::town_type::TownHandle,
     /// `&_savegame_type`.
     pub savegame_type: *mut SavegameType,
     /// The shared services.
@@ -138,9 +143,11 @@ pub struct OldLoaderServices {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDOldLoaderServices" ["oldloader"] => OldLoaderServices {
+        clock,
         load_ttd_main,
         load_tto_main,
         map_allocate,
+        remap_town,
         savegame_type,
         shared,
         ttdp_version,
@@ -799,7 +806,9 @@ mod tests {
         let services = OldLoaderServices {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
+            clock: std::ptr::null(),
             map_allocate: unused_allocate,
+            remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::null(),
             ttdp_version: &raw mut ttdp_version,

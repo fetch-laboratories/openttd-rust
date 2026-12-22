@@ -995,7 +995,8 @@ pub(crate) fn is_ship_destination_tile(
         }
         if world.kind(t) == TileType::MP_INDUSTRY {
             let commands = crate::newgrf_airport::runtime().commands();
-            let neutral_station = (commands.neutral_for_tile)(t.base());
+            let neutral_station =
+                crate::industry::neutral_station(crate::industry::get_by_tile(&world.types, t));
             if !neutral_station.is_null() && commands.index(neutral_station) == station {
                 return true;
             }

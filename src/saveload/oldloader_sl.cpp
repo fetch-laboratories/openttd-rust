@@ -208,6 +208,13 @@ static Town *RemapTown(TileIndex fallback)
 	return t;
 }
 
+/** RemapTown for the Rust industry procedure, which reads the town number itself. */
+Town *OPENTTD_RUST_CALL OldLoaderRemapTown(uint32_t old_town_index, uint32_t fallback) noexcept
+{
+	_old_town_index = old_town_index;
+	return RemapTown(TileIndex{fallback});
+}
+
 static std::array<Town::SuppliedHistory, 2> _old_pass_supplied{};
 static std::array<Town::SuppliedHistory, 2> _old_mail_supplied{};
 
@@ -430,84 +437,6 @@ static bool LoadOldStation(LoadgameState &ls, int num)
 		}
 	} else {
 		delete st;
-	}
-
-	return true;
-}
-
-/* Old save games always have 3 input and 2 output slots per industry. */
-static std::array<Industry::AcceptedCargo, INDUSTRY_ORIGINAL_NUM_INPUTS> _old_accepted{};
-static std::array<Industry::ProducedCargo, INDUSTRY_ORIGINAL_NUM_OUTPUTS> _old_produced{};
-
-static const OldChunks industry_chunk[] = {
-	OCL_SVAR(   OC_TILE, Industry, location.tile ),
-	OCL_VAR ( OC_UINT32,   1, &_old_town_index ),
-	OCL_SVAR( OC_FILE_U8 | OC_VAR_U16, Industry, location.w ),
-	OCL_SVAR( OC_FILE_U8 | OC_VAR_U16, Industry, location.h ),
-	OCL_NULL( 2 ),  ///< used to be industry's produced_cargo
-
-	OCL_VAR( OC_TTD | OC_UINT16, 1, &_old_produced[0].waiting ),
-	OCL_VAR( OC_TTD | OC_UINT16, 1, &_old_produced[1].waiting ),
-	OCL_VAR( OC_TTO | OC_FILE_U8 | OC_VAR_U16, 1, &_old_produced[0].waiting ),
-	OCL_VAR( OC_TTO | OC_FILE_U8 | OC_VAR_U16, 1, &_old_produced[1].waiting ),
-
-	OCL_VAR(  OC_UINT8, 1, &_old_produced[0].rate ),
-	OCL_VAR(  OC_UINT8, 1, &_old_produced[1].rate ),
-
-	OCL_NULL( 3 ),  ///< used to be industry's accepts_cargo
-
-	OCL_SVAR(  OC_UINT8, Industry, prod_level ),
-
-	OCL_VAR( OC_UINT16, 1, &_old_produced[0].history[THIS_MONTH].production ),
-	OCL_VAR( OC_UINT16, 1, &_old_produced[1].history[THIS_MONTH].production ),
-	OCL_VAR( OC_UINT16, 1, &_old_produced[0].history[THIS_MONTH].transported ),
-	OCL_VAR( OC_UINT16, 1, &_old_produced[1].history[THIS_MONTH].transported ),
-
-	OCL_NULL( 2 ), ///< last_month_pct_transported, now computed on the fly
-
-	OCL_VAR( OC_UINT16, 1, &_old_produced[0].history[LAST_MONTH].production ),
-	OCL_VAR( OC_UINT16, 1, &_old_produced[1].history[LAST_MONTH].production ),
-	OCL_VAR( OC_UINT16, 1, &_old_produced[0].history[LAST_MONTH].transported ),
-	OCL_VAR( OC_UINT16, 1, &_old_produced[1].history[LAST_MONTH].transported ),
-
-	OCL_SVAR(  OC_UINT8, Industry, type ),
-	OCL_SVAR( OC_TTO | OC_FILE_U8 | OC_VAR_U16, Industry, counter ),
-	OCL_SVAR(  OC_UINT8, Industry, owner ),
-	OCL_SVAR(  OC_UINT8, Industry, random_colour ),
-	OCL_SVAR( OC_TTD | OC_FILE_U8 | OC_VAR_I32, Industry, last_prod_year ),
-	OCL_SVAR( OC_TTD | OC_UINT16, Industry, counter ),
-	OCL_SVAR( OC_TTD | OC_UINT8, Industry, was_cargo_delivered ),
-
-	OCL_CNULL( OC_TTD, 9 ), ///< Random junk at the end of this chunk
-
-	OCL_END()
-};
-
-static bool LoadOldIndustry(LoadgameState &ls, int num)
-{
-	Industry *i = new (IndustryID(num)) Industry();
-	if (!LoadChunk(ls, i, industry_chunk)) return false;
-
-	if (i->location.tile != 0) {
-		/* Copy data from old fixed arrays to industry. */
-		std::move(std::begin(_old_accepted), std::end(_old_accepted), std::back_inserter(i->accepted));
-		std::copy(std::begin(_old_produced), std::end(_old_produced), std::back_inserter(i->produced));
-
-		i->town = RemapTown(i->location.tile);
-
-		if (_savegame_type == SGT_TTO) {
-			if (i->type > 0x06) i->type++; // Printing Works were added
-			if (i->type == 0x0A) i->type = 0x12; // Iron Ore Mine has different ID
-
-			TimerGameEconomy::YearMonthDay ymd = TimerGameEconomy::ConvertDateToYMD(TimerGameEconomy::date);
-			i->last_prod_year = ymd.year;
-
-			i->random_colour = RemapTTOColour(i->random_colour);
-		}
-
-		Industry::industries[i->type].insert(i->index);
-	} else {
-		delete i;
 	}
 
 	return true;
@@ -1170,8 +1099,8 @@ static const OldChunks main_chunk[] = {
 
 	OCL_ASSERT( OC_TTO, 0x29E16 ),
 
-	OCL_CCHUNK( OC_TTD, 90, LoadOldIndustry ),
-	OCL_CCHUNK( OC_TTO, 100, LoadOldIndustry ),
+	OCL_RUST_CCHUNK( OC_TTD, 90, openttd_rust_oldloader_load_old_industry ),
+	OCL_RUST_CCHUNK( OC_TTO, 100, openttd_rust_oldloader_load_old_industry ),
 
 	OCL_ASSERT( OC_TTO, 0x2ADB6 ),
 

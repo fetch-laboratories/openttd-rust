@@ -143,7 +143,7 @@ void ClearAllCachedNames()
 {
 	ClearAllStationCachedNames();
 	ClearAllTownCachedNames();
-	ClearAllIndustryCachedNames();
+	openttd_rust_industry_clear_cached_names();
 }
 
 /**
@@ -179,7 +179,7 @@ static void InitializeWindowsAndCaches()
 	openttd_rust_afterload_count_objects();
 
 	/* Identify owners of persistent storage arrays */
-	for (Industry *i : Industry::Iterate()) {
+	for (Industry *i : _industry_pool.Iterate()) {
 		if (i->psa != nullptr) {
 			i->psa->Record().base.feature = GSF_INDUSTRIES;
 			i->psa->Record().base.tile = i->location.tile.base();
@@ -1136,7 +1136,7 @@ bool AfterLoadGame()
 		for (Waypoint *wp : Waypoint::Iterate()) wp->build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
 		openttd_rust_afterload_engine_intro_dates(&GetRustEngineCapabilitiesServices());
 		for (Company *c : Company::Iterate())    c->Record().inaugurated_year += EconomyTime::ORIGINAL_BASE_YEAR;
-		for (Industry *i : Industry::Iterate())  i->last_prod_year   += EconomyTime::ORIGINAL_BASE_YEAR;
+		for (Industry *i : _industry_pool.Iterate())  i->last_prod_year   += EconomyTime::ORIGINAL_BASE_YEAR;
 
 		for (Vehicle *v : Vehicle::Iterate()) {
 			v->SetDateOfLastService(v->GetDateOfLastService() + (EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR));
@@ -1155,7 +1155,7 @@ bool AfterLoadGame()
 			}
 		}
 
-		for (Industry *i : Industry::Iterate()) {
+		for (Industry *i : _industry_pool.Iterate()) {
 			uint j;
 
 			if (GetIndustrySpec(i->type)->behaviour.Test(IndustryBehaviour::PlantOnBuild)) {
@@ -1322,7 +1322,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_70)) {
 		/* Added variables to support newindustries */
-		for (Industry *i : Industry::Iterate()) i->founder = OWNER_NONE;
+		for (Industry *i : _industry_pool.Iterate()) i->founder = OWNER_NONE;
 	}
 
 	/* From version 82, old style canals (above sealevel (0), WATER owner) are no longer supported.
@@ -1349,7 +1349,7 @@ bool AfterLoadGame()
 	/* At version 78, industry cargo types can be changed, and are stored with the industry. For older save versions
 	 * copy the IndustrySpec's cargo types over to the Industry. */
 	if (IsSavegameVersionBefore(SLV_78)) {
-		for (Industry *i : Industry::Iterate()) {
+		for (Industry *i : _industry_pool.Iterate()) {
 			const IndustrySpec *indsp = GetIndustrySpec(i->type);
 			for (uint j = 0; j < std::size(i->produced); j++) {
 				i->produced[j].cargo = indsp->produced_cargo[j];
@@ -1363,7 +1363,7 @@ bool AfterLoadGame()
 	/* Industry cargo slots were fixed size before (and including) SLV_VEHICLE_ECONOMY_AGE (either 2/3 or 16/16),
 	 * after this they are dynamic. Trim excess slots. */
 	if (IsSavegameVersionBeforeOrAt(SLV_VEHICLE_ECONOMY_AGE)) {
-		for (Industry *i : Industry::Iterate()) {
+		for (Industry *i : _industry_pool.Iterate()) {
 			TrimIndustryAcceptedProduced(i);
 		}
 	}
@@ -1676,12 +1676,12 @@ bool AfterLoadGame()
 						/* Industry -> Town */
 						s->src.type = SourceType::Industry;
 						s->dst.type = SourceType::Town;
-						if (Industry::IsValidID(s->src.ToIndustryID()) && Town::IsValidID(s->dst.ToTownID())) continue;
+						if (_industry_pool.IsValidID(s->src.ToIndustryID().base()) && Town::IsValidID(s->dst.ToTownID())) continue;
 						break;
 					default:
 						/* Industry -> Industry */
 						s->src.type = s->dst.type = SourceType::Industry;
-						if (Industry::IsValidID(s->src.ToIndustryID()) && Industry::IsValidID(s->dst.ToIndustryID())) continue;
+						if (_industry_pool.IsValidID(s->src.ToIndustryID().base()) && _industry_pool.IsValidID(s->dst.ToIndustryID().base())) continue;
 						break;
 				}
 			} else {
@@ -2109,7 +2109,7 @@ bool AfterLoadGame()
 		/* Before savegame version 161, persistent storages were not stored in a pool. */
 
 		if (!IsSavegameVersionBefore(SLV_76)) {
-			for (Industry *ind : Industry::Iterate()) {
+			for (Industry *ind : _industry_pool.Iterate()) {
 				assert(ind->psa != nullptr);
 
 				/* Check if the old storage was empty. */
@@ -2340,12 +2340,12 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_EXTEND_INDUSTRY_CARGO_SLOTS)) {
 		/* Make sure added industry cargo slots are cleared */
-		for (Industry *i : Industry::Iterate()) {
+		for (Industry *i : _industry_pool.Iterate()) {
 			/* Make sure last_cargo_accepted_at is copied to elements for every valid input cargo.
 			 * The loading routine should put the original singular value into the first array element. */
 			for (auto &a : i->accepted) {
 				if (IsValidCargoType(a.cargo)) {
-					a.last_accepted = i->GetAccepted(0).last_accepted;
+					a.last_accepted = GetAccepted(i, 0).last_accepted;
 				} else {
 					a.last_accepted = EconomyTime::MIN_DATE;
 				}
@@ -2401,13 +2401,13 @@ bool AfterLoadGame()
 		for (Station *st : Station::Iterate()) {
 			if (IsTileType(st->xy, MP_STATION) && IsOilRig(st->xy)) {
 				/* Industry tile is always adjacent during construction by TileDiffXY(0, 1) */
-				st->industry = Industry::GetByTile(st->xy + TileDiffXY(0, 1));
+				st->industry = GetIndustryByTile(st->xy + TileDiffXY(0, 1));
 				st->industry->neutral_station = st;
 			}
 		}
 	} else {
 		/* Link neutral station back to industry, as this is not saved. */
-		for (Industry *ind : Industry::Iterate()) if (ind->neutral_station != nullptr) ind->neutral_station->industry = ind;
+		for (Industry *ind : _industry_pool.Iterate()) if (ind->neutral_station != nullptr) ind->neutral_station->industry = ind;
 	}
 
 	if (IsSavegameVersionBefore(SLV_TREES_WATER_CLASS)) openttd_rust_afterload_tree_water_class(&GetRustSharedServices());
@@ -2436,7 +2436,7 @@ bool AfterLoadGame()
 
 	/* Make sure all industries exclusive supplier/consumer set correctly. */
 	if (IsSavegameVersionBefore(SLV_GS_INDUSTRY_CONTROL)) {
-		for (Industry *i : Industry::Iterate()) {
+		for (Industry *i : _industry_pool.Iterate()) {
 			i->exclusive_supplier = INVALID_OWNER;
 			i->exclusive_consumer = INVALID_OWNER;
 		}

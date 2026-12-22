@@ -3,7 +3,7 @@
 use super::PSAC;
 use crate::newgrf_storage::{
     PersistentStorage, PersistentStorageArray, PersistentStorageID, PersistentStorageRecord,
-    PersistentStorageRef, Services, openttd_rust_storage256_new,
+    PersistentStorageRef, Services, test_storage,
 };
 use crate::pool::fixture::TestPool;
 use crate::saveload::test_codec::{
@@ -23,14 +23,16 @@ extern "C" fn can_allocate_item() -> u8 {
 }
 
 /// `new (PersistentStorageID(index)) PersistentStorage(0, GSF_INVALID, TileIndex{})` over the
-/// test's pool, with a leaked byte as the shell.
+/// test's pool, with a leaked shell.
 #[expect(unsafe_code, reason = "the running test's pool")]
 extern "C" fn new_storage_at(index: u32) -> *mut PersistentStorageRecord {
-    let shell = Box::into_raw(Box::new(0_u8)).cast::<PersistentStorage>();
-    let record = openttd_rust_storage256_new(shell, 0, 0xFF, 0);
-    // SAFETY: the test owns the pool for the call.
-    unsafe { (*POOL.load(Ordering::SeqCst)).insert(index as usize, shell, record) };
-    record.cast()
+    let record = test_storage(0, 0xFF, 0);
+    // SAFETY: the new storage; the test owns the pool for the call.
+    unsafe {
+        let shell = PersistentStorageRef::of_live(record.cast()).shell();
+        (*POOL.load(Ordering::SeqCst)).insert(index as usize, shell, record.cast());
+    }
+    record
 }
 
 /// `GetRustSpriteGroupServices()` with the storage table of `table`.

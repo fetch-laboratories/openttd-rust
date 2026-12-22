@@ -21,6 +21,7 @@ use crate::cargotype::TownProductionEffect;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::game_state::GameState;
+use crate::industry::INDUSTRY_POOL;
 use crate::industry_type::IndustryID;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlags, NewsStyle, NewsType};
@@ -31,7 +32,7 @@ use crate::station_type::StationID;
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringParameterData::{self, Integer};
 use crate::strings_type::{EncodedString, StringID};
-use crate::subsidy_type::{PartOfSubsidy, SubsidyID};
+use crate::subsidy_type::{PartOfSubsidy, PartsOfSubsidy, SubsidyID};
 use crate::table::strings::{
     STR_COMPANY_NAME, STR_NEWS_OFFER_OF_SUBSIDY_EXPIRED, STR_NEWS_SERVICE_SUBSIDY_AWARDED_HALF,
     STR_NEWS_SERVICE_SUBSIDY_OFFERED, STR_NEWS_SUBSIDY_WITHDRAWN_SERVICE,
@@ -78,14 +79,14 @@ pub struct Services {
     pub shared: *const crate::services::Services,
     pub town: *const crate::town::Leaves,
     pub industry: *const crate::industry::Services,
-    pub industry_owner:
-        extern "C" fn(*mut crate::industry::tile::ShellHandle) -> *mut crate::industry::Industry,
-    pub industry_id: extern "C" fn(*mut crate::industry::tile::ShellHandle) -> u16,
-    pub next_industry: extern "C" fn(u32) -> u32,
-    pub has_source_flag: extern "C" fn(Source, PartOfSubsidy) -> bool,
-    pub set_source_flag: extern "C" fn(Source, PartOfSubsidy),
-    pub clear_source_flags: extern "C" fn(Source),
-    pub valid_source: extern "C" fn(Source) -> bool,
+    /// `Town::cache.part_of_subsidy.Test(part)`; an industry's flags are read in its record.
+    pub has_source_flag: extern "C" fn(TownID, PartOfSubsidy) -> bool,
+    /// `Town::cache.part_of_subsidy.Set(part)`.
+    pub set_source_flag: extern "C" fn(TownID, PartOfSubsidy),
+    /// `Town::cache.part_of_subsidy = {}`.
+    pub clear_source_flags: extern "C" fn(TownID),
+    /// `Town::IsValidID`.
+    pub valid_source: extern "C" fn(TownID) -> bool,
     pub can_allocate: extern "C" fn() -> bool,
     pub allocate: extern "C" fn(u8, Source, Source, u16) -> u16,
     pub destroy: extern "C" fn(u16),
@@ -97,7 +98,8 @@ pub struct Services {
     pub manual_pax: extern "C" fn() -> bool,
     pub any_manual: extern "C" fn() -> bool,
     pub dirty: extern "C" fn(),
-    pub assert_destination: extern "C" fn(Source),
+    /// `assert(t->cache.part_of_subsidy.Test(PartOfSubsidy::Destination))`.
+    pub assert_destination: extern "C" fn(TownID),
 }
 struct RegistryState {
     slots: [*mut State; SubsidyID::End.base() as usize],
@@ -120,6 +122,11 @@ fn each(mut visit: impl FnMut(SubsidyID, *mut State)) {
         }
         id += 1;
     }
+}
+/// `Industry::Get(index)->part_of_subsidy`.
+fn industry_part_of_subsidy(index: IndustryID) -> PartsOfSubsidy {
+    // SAFETY: A live industry; one field-sized read.
+    unsafe { (*INDUSTRY_POOL.get(index)).part_of_subsidy }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_subsidy_new(id: u16) -> *mut State {
@@ -196,16 +203,33 @@ impl Services {
                     source.to_town_id().base(),
                 )))
             } else {
-                let commands = self.industry().commands();
-                industry::location_tile((commands.owner)((commands.get)(
-                    source.to_industry_id().base(),
-                )))
+                industry::location_tile(INDUSTRY_POOL.get(source.to_industry_id()))
             }
         }
     }
     /// Sets a flag indicating that given town/industry is part of subsidised route.
     fn set_part_of_subsidy_flag(&self, source: Source, flag: PartOfSubsidy) {
-        (self.set_source_flag)(source, flag);
+        match source.r#type {
+            SourceType::Industry => {
+                let i = INDUSTRY_POOL.get(source.to_industry_id());
+                // SAFETY: A live industry; one field-sized load and store.
+                unsafe {
+                    (*i).part_of_subsidy = (*i)
+                        .part_of_subsidy
+                        .with(PartsOfSubsidy::from_element(flag));
+                }
+            }
+            SourceType::Town => (self.set_source_flag)(source.to_town_id(), flag),
+            _ => crate::services_assert::not_reached(),
+        }
+    }
+    /// `i->part_of_subsidy.Test(flag)` or `t->cache.part_of_subsidy.Test(flag)` of `source`.
+    fn has_part_of_subsidy_flag(&self, source: Source, flag: PartOfSubsidy) -> bool {
+        match source.r#type {
+            SourceType::Industry => industry_part_of_subsidy(source.to_industry_id()).test(flag),
+            SourceType::Town => (self.has_source_flag)(source.to_town_id(), flag),
+            _ => crate::services_assert::not_reached(),
+        }
     }
     /// The `DistanceManhattan(tile_src, tile_dst) <= SUBSIDY_MAX_DISTANCE` test.
     fn within_subsidy_distance(&self, tile_src: TileIndex, tile_dst: TileIndex) -> bool {
@@ -220,13 +244,12 @@ impl Services {
     fn rebuild_subsidised_source_and_destination_cache(&self) {
         let mut id = (self.shared().town_next_id)(0);
         while id != u32::MAX {
-            (self.clear_source_flags)(Source::town(TownID::from_base(id as u16)));
+            (self.clear_source_flags)(TownID::from_base(id as u16));
             id = (self.shared().town_next_id)(id + 1);
         }
-        let mut id = (self.next_industry)(0);
-        while id != u32::MAX {
-            (self.clear_source_flags)(Source::industry(IndustryID::from_base(id as u16)));
-            id = (self.next_industry)(id + 1);
+        for i in INDUSTRY_POOL.iter() {
+            // SAFETY: A live industry; one field-sized store.
+            unsafe { (*i).part_of_subsidy = PartsOfSubsidy::EMPTY };
         }
         each(|_, state| {
             let (src, dst) = unsafe { ((*state).src, (*state).dst) };
@@ -454,18 +477,16 @@ impl Services {
             return false;
         }
         // Select a random industry.
-        let shell = industry::random_industry(self.industry());
-        if shell.is_null() {
+        let Some(src_ind) = industry::random_industry(self.industry()) else {
             return false;
-        }
-        let state = (self.industry_owner)(shell);
+        };
         // Randomize cargo type
-        let num_cargos = unsafe { industry::subsidy_produced_count(state) };
+        let num_cargos = unsafe { industry::subsidy_produced_count(src_ind) };
         if num_cargos == 0 {
             return false; // industry produces nothing
         }
         let cargo_num = self.shared().random_range(num_cargos);
-        let slot = unsafe { industry::subsidy_produced_slot(state, cargo_num) };
+        let slot = unsafe { industry::subsidy_produced_slot(src_ind, cargo_num) };
         let world = crate::map_func::World::new(self.shared());
         native_assert!(world.assertions() => slot.is_some()); // indicates loop didn't end as intended
 
@@ -473,7 +494,7 @@ impl Services {
         let Some(slot) = slot else {
             crate::services_assert::not_reached()
         };
-        let (cargo_type, trans, total) = unsafe { industry::subsidy_produced(state, slot) };
+        let (cargo_type, trans, total) = unsafe { industry::subsidy_produced(src_ind, slot) };
         // Quit if no production in this industry
         // or if the pct transported is already large enough
         // or if the cargo is automatically distributed
@@ -487,7 +508,7 @@ impl Services {
         self.find_subsidy_cargo_destination(
             scratch,
             cargo_type,
-            Source::industry(IndustryID::from_base((self.industry_id)(shell))),
+            Source::industry(industry::industry_index(src_ind)),
         )
     }
     /// Tries to find a suitable destination for the given source and cargo.
@@ -510,15 +531,14 @@ impl Services {
             Source::town(dst_town.id)
         } else {
             // Select a random industry.
-            let dst_ind = industry::random_industry(self.industry());
-            if dst_ind.is_null() {
+            let Some(dst_ind) = industry::random_industry(self.industry()) else {
                 return false;
-            }
+            };
             // The industry must accept the cargo
-            if !unsafe { industry::subsidy_accepts((self.industry_owner)(dst_ind), cargo_type) } {
+            if !unsafe { industry::subsidy_accepts(dst_ind, cargo_type) } {
                 return false;
             }
-            Source::industry(IndustryID::from_base((self.industry_id)(dst_ind)))
+            Source::industry(industry::industry_index(dst_ind))
         };
         // Check that the source and the destination are not the same.
         if src == dst {
@@ -664,7 +684,7 @@ impl Services {
         // If the source isn't subsidised, don't continue
         if !src.is_valid()
             || src.r#type > SourceType::Town
-            || !(self.has_source_flag)(src, PartOfSubsidy::Source)
+            || !self.has_part_of_subsidy_flag(src, PartOfSubsidy::Source)
         {
             return false;
         }
@@ -701,7 +721,7 @@ impl Services {
                             return;
                         }
                         let town = TownID::from_base((shared.town_index)(tile.base()));
-                        if (self.has_source_flag)(Source::town(town), PartOfSubsidy::Destination) {
+                        if (self.has_source_flag)(town, PartOfSubsidy::Destination) {
                             towns_near[town_word(town)] |= town_bit(town);
                         }
                     });
@@ -729,7 +749,10 @@ impl Services {
                     unsafe {
                         crate::station::for_each_industry_near(station_state, |near| {
                             if dst.to_industry_id() == near.id {
-                                (self.assert_destination)(dst);
+                                native_assert!(
+                                    industry_part_of_subsidy(dst.to_industry_id())
+                                        .test(PartOfSubsidy::Destination)
+                                );
                                 subsidised = true;
                                 if !(*state).is_awarded() {
                                     self.award_to(id, company);
@@ -742,7 +765,7 @@ impl Services {
                 SourceType::Town => {
                     let town = dst.to_town_id();
                     if towns_near[town_word(town)] & town_bit(town) != 0 {
-                        (self.assert_destination)(dst);
+                        (self.assert_destination)(town);
                         subsidised = true;
                         if unsafe { !(*state).is_awarded() } {
                             self.award_to(id, company);
@@ -790,7 +813,14 @@ impl Services {
         if cargo_type >= CargoType::NUM_CARGO || !(self.cargo_valid)(cargo_type.base()) {
             return false;
         }
-        if !(self.valid_source)(src) || !(self.valid_source)(dst) {
+        let valid_source = |source: Source| match source.r#type {
+            SourceType::Town => (self.valid_source)(source.to_town_id()),
+            SourceType::Industry => INDUSTRY_POOL
+                .get_if_valid(source.to_industry_id())
+                .is_some(),
+            _ => false,
+        };
+        if !valid_source(src) || !valid_source(dst) {
             return false;
         }
         if flags.test(DoCommandFlag::Execute) {
@@ -846,9 +876,6 @@ crate::abi::layouts! {
         shared,
         town,
         industry,
-        industry_owner,
-        industry_id,
-        next_industry,
         has_source_flag,
         set_source_flag,
         clear_source_flags,
@@ -888,7 +915,7 @@ mod tests {
     extern "C" fn allocate(_: u8, _: Source, _: Source, _: u16) -> u16 {
         41
     }
-    extern "C" fn ignore_flag(_: Source, _: crate::subsidy_type::PartOfSubsidy) {}
+    extern "C" fn ignore_flag(_: crate::town_type::TownID, _: crate::subsidy_type::PartOfSubsidy) {}
     extern "C" fn nothing() {}
     extern "C" fn duration() -> u16 {
         2
@@ -905,9 +932,6 @@ mod tests {
             shared,
             town: ptr::null(),
             industry: ptr::null(),
-            industry_owner: unreachable1,
-            industry_id: unreachable1,
-            next_industry: unreachable1,
             has_source_flag: unreachable2,
             set_source_flag: ignore_flag,
             clear_source_flags: unreachable1,
@@ -941,12 +965,22 @@ mod tests {
     /// formats and IDs and the subsidy duration, then the offer events.
     #[test]
     fn create_subsidy_offers_the_original_news_and_events() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let industries = crate::industry::record::fixture::TestIndustries::new();
+        let src = industries.add_at(8, |_| ());
         let s = services();
         take();
         s.create_subsidy(
             CargoType::from_base(4),
             Source::industry(crate::industry_type::IndustryID::from_base(8)),
             Source::town(crate::town_type::TownID::from_base(9)),
+        );
+        assert_eq!(
+            // SAFETY: The live industry; one field-sized read.
+            unsafe { (*src).part_of_subsidy },
+            super::PartsOfSubsidy::from_element(super::PartOfSubsidy::Source)
         );
         let offer = ScriptEvent::subsidy_offer(SubsidyID::from_base(41));
         assert_eq!(
@@ -1020,6 +1054,8 @@ mod tests {
     #[expect(unsafe_code, reason = "pops the test hosts' queues")]
     fn the_offer_reaches_each_ai_queue_and_the_game_script() {
         let _fixture = crate::ai::tests::Fixture::new();
+        let industries = crate::industry::record::fixture::TestIndustries::new();
+        industries.add_at(8, |_| ());
         let ais = [
             crate::ai::tests::company(0, true),
             crate::ai::tests::company(2, true),
