@@ -547,16 +547,16 @@ pub unsafe extern "C" fn openttd_test_station_primary_stop(
     s: *const Services,
     st: *mut BaseStation,
     vehicle: VehicleRef,
-) -> *mut crate::road_stop::Stop {
+) -> *mut crate::roadstop_base::RoadStop {
     crate::road_stop::primary_for_vehicle(unsafe { &*s }, st, vehicle)
 }
 /// `RoadStop::GetNextRoadStop`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_station_next_stop(
     s: *const Services,
-    stop: *const crate::road_stop::Stop,
+    stop: *mut crate::roadstop_base::RoadStop,
     vehicle: VehicleRef,
-) -> *mut crate::road_stop::Stop {
+) -> *mut crate::roadstop_base::RoadStop {
     crate::road_stop::next_for_vehicle(unsafe { &*s }, stop, vehicle)
 }
 /// `GetRailTileArea`.

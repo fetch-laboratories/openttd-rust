@@ -10,6 +10,7 @@
 #include "autoreplace_base.h"
 #include "cargopacket.h"
 #include "economy_base.h"
+#include "roadstop_base.h"
 #include "tests/fixture_map.hpp"
 #include "ground_vehicle.hpp"
 #include "industry.h"

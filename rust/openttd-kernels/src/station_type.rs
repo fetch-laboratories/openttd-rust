@@ -301,7 +301,13 @@ impl AirportAnimationTriggers {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadStopID(u16);
-crate::strong_typedef_type::impl_base!(RoadStopID, u16; base);
+crate::strong_typedef_type::impl_base!(RoadStopID, u16);
+
+impl crate::pool::PoolId for RoadStopID {
+    fn index(self) -> usize {
+        usize::from(self.base())
+    }
+}
 
 #[allow(
     non_upper_case_globals,

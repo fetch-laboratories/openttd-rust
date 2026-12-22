@@ -1344,8 +1344,7 @@ fn stop_status(shared: &Shared, st: *mut BaseStation, truck: bool) -> u32 {
     if stop.is_null() {
         0
     } else {
-        // A live stop's state; one byte-sized load.
-        u32::from(crate::road_stop::status((stops.state)(stop)).base())
+        u32::from(crate::road_stop::status(stop).base())
     }
 }
 

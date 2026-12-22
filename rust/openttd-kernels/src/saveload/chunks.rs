@@ -184,7 +184,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     // _station_chunk_handlers
     native_entry(*b"STNS"),
     native_entry(*b"STNN"),
-    native_entry(*b"ROAD"),
+    Entry::Rust(&super::station_sl::ROAD),
     // _company_chunk_handlers
     native_entry(*b"PLYR"),
     // _ai_chunk_handlers

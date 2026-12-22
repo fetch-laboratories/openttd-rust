@@ -776,12 +776,12 @@ bool AfterLoadGame()
 							 * someone could in theory create such a full map to trigger
 							 * this assertion, it's safe to assume that's only something
 							 * theoretical and does not happen in normal games. */
-							assert(RoadStop::CanAllocateItem());
+							assert(CanAllocateRoadStop());
 
 							/* From this version on there can be multiple road stops of the
 							 * same type per station. Convert the existing stops to the new
 							 * internal data structure. */
-							RoadStop *rs = new RoadStop(t);
+							RoadStop *rs = NewRoadStop(t);
 
 							RoadStop **head =
 								IsTruckStop(t) ? &st->truck_stops : &st->bus_stops;

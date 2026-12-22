@@ -122,9 +122,10 @@ use crate::newgrf_station::{TileFlag, TileFlags};
 use crate::rail_cmd::RailCommandServices;
 use crate::raw_field::read_field;
 use crate::road_stop::{
-    RoadStopServices, Stop, clear_drive_through, get_by_tile as road_stop_by_tile,
-    make_drive_through,
+    RoadStopServices, clear_drive_through, get_by_tile as road_stop_by_tile, make_drive_through,
+    next as next_road_stop, set_next as set_next_road_stop, xy as road_stop_xy,
 };
+use crate::roadstop_base::{ROADSTOP_POOL, RoadStop};
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, native_check};
 use crate::slope_func::{get_inclined_slope_direction, get_slope_max_z, is_steep_slope};
@@ -290,16 +291,12 @@ pub struct CommandServicesTable {
     pub vehicle: *const crate::vehicle::VehicleServices,
     pub stop_on_town_road: extern "C" fn() -> bool,
     pub stop_on_competitor_road: extern "C" fn() -> bool,
-    pub stops_available: extern "C" fn(usize) -> bool,
-    pub new_stop: extern "C" fn(u32) -> *mut Stop,
-    pub set_stop_head: extern "C" fn(*mut BaseStation, bool, *mut Stop),
-    pub set_stop_next: extern "C" fn(*mut Stop, *mut Stop),
+    pub set_stop_head: extern "C" fn(*mut BaseStation, bool, *mut RoadStop),
     /// `truck_station` or `bus_station`, in place.
     pub stop_area: extern "C" fn(*mut BaseStation, bool) -> *mut TileArea,
     pub clear_stop_area: extern "C" fn(*mut BaseStation, bool),
     pub make_drive_stop: extern "C" fn(u32, u8, u8, u8, u16, u8, u8, u8, u8),
     pub make_bay_stop: extern "C" fn(u32, u8, u16, u8, u8, u8, u8),
-    pub delete_stop: extern "C" fn(*mut Stop),
     pub set_custom_road_index: extern "C" fn(u32, u8),
     pub custom_road_index: extern "C" fn(u32) -> u32,
 
@@ -3271,7 +3268,7 @@ impl Ctx<'_> {
         &self,
         st: *mut BaseStation,
         truck_station: bool,
-        road_stop: *mut Stop,
+        road_stop: *mut RoadStop,
     ) {
         let primary_stop = (self.stops().head)(st, truck_station);
         if primary_stop.is_null() {
@@ -3280,10 +3277,10 @@ impl Ctx<'_> {
         } else {
             /* there are stops already, so append to the end of the list */
             let mut stop = primary_stop;
-            while !(self.stops().next)(stop).is_null() {
-                stop = (self.stops().next)(stop);
+            while !next_road_stop(stop).is_null() {
+                stop = next_road_stop(stop);
             }
-            (self.s.set_stop_next)(stop, road_stop);
+            set_next_road_stop(stop, road_stop);
         }
     }
     /// `CmdBuildRoadStop`'s company infrastructure update on a normal road tile:
@@ -3472,7 +3469,8 @@ impl Ctx<'_> {
             return cost.take(ret);
         }
         /* Check if this number of road stops can be allocated. */
-        if !(self.s.stops_available)(usize::from(roadstop_area.w) * usize::from(roadstop_area.h)) {
+        if !ROADSTOP_POOL.can_allocate(usize::from(roadstop_area.w) * usize::from(roadstop_area.h))
+        {
             return cost.error(if is_truck_stop {
                 STR_ERROR_TOO_MANY_TRUCK_STOPS
             } else {
@@ -3558,7 +3556,7 @@ impl Ctx<'_> {
                         .with(read_field!(roadstopspec, animation.triggers)),
                 );
             }
-            let road_stop = (self.s.new_stop)(cur_tile.base());
+            let road_stop = RoadStop::create(self.shared, cur_tile);
             /* Insert into linked list of RoadStops. */
             self.find_road_stop_spot_insert(st, is_truck_stop, road_stop);
             self.area_add((self.s.stop_area)(st, is_truck_stop), cur_tile);
@@ -3601,7 +3599,7 @@ impl Ctx<'_> {
                     tram_rt.to_underlying(),
                     axis.to_underlying(),
                 );
-                make_drive_through(self.shared, cur_tile, (self.stops().state)(road_stop));
+                make_drive_through(self.shared, road_stop);
             } else {
                 if road_rt == RoadType::INVALID_ROADTYPE && road_type_is_road(rt) {
                     road_rt = rt;
@@ -3685,7 +3683,7 @@ impl Ctx<'_> {
             }
         }
         let is_truck = world.asserted(move |m| crate::station_map::is_truck_stop(m, tile));
-        let (cur_stop, cur_stop_state) = road_stop_by_tile(
+        let cur_stop = road_stop_by_tile(
             self.shared,
             tile,
             if is_truck {
@@ -3722,7 +3720,7 @@ impl Ctx<'_> {
         let spec = crate::newgrf_roadstop::get_road_stop_spec(tile);
         if flags.test(DoCommandFlag::Execute) {
             let primary_stop = (self.stops().head)(st, is_truck);
-            let next = (self.stops().next)(cur_stop);
+            let next = next_road_stop(cur_stop);
             if primary_stop == cur_stop {
                 /* removed the first stop in the list */
                 (self.s.set_stop_head)(st, is_truck, next);
@@ -3742,10 +3740,10 @@ impl Ctx<'_> {
             } else {
                 /* tell the predecessor in the list to skip this stop */
                 let mut pred = primary_stop;
-                while (self.stops().next)(pred) != cur_stop {
-                    pred = (self.stops().next)(pred);
+                while next_road_stop(pred) != cur_stop {
+                    pred = next_road_stop(pred);
                 }
-                (self.s.set_stop_next)(pred, next);
+                set_next_road_stop(pred, next);
             }
             /* Update company infrastructure counts. */
             for rtt in [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM] {
@@ -3768,12 +3766,13 @@ impl Ctx<'_> {
             (self.s.close_stop_inspect)(tile.base());
             if world.is_drive_through_stop_tile(tile) {
                 /* Clears the tile for us */
-                clear_drive_through(self.shared, tile, cur_stop_state);
+                clear_drive_through(self.shared, cur_stop);
                 crate::animated_tile::delete_animated_tile(tile, false);
             } else {
                 crate::ground::do_clear_square(tile, self.shared);
             }
-            (self.s.delete_stop)(cur_stop);
+            // SAFETY: The live stop, which the station's list no longer holds.
+            unsafe { RoadStop::delete(cur_stop) };
             /* Make sure no vehicle is going to the old roadstop. Narrow the search to any road vehicles with an order to
              * this station, then look for any currently heading to the tile. */
             let station_id = crate::base_station_base::index(self.links().graphs, st);
@@ -3813,11 +3812,8 @@ impl Ctx<'_> {
             (self.s.clear_stop_area)(st, is_truck);
             let mut rs = (self.stops().head)(st, is_truck);
             while !rs.is_null() {
-                self.area_add(
-                    (self.s.stop_area)(st, is_truck),
-                    TileIndex::from_base((self.stops().tile)(rs)),
-                );
-                rs = (self.stops().next)(rs);
+                self.area_add((self.s.stop_area)(st, is_truck), road_stop_xy(rs));
+                rs = next_road_stop(rs);
             }
         }
         let category = if is_truck {
@@ -6283,15 +6279,11 @@ crate::abi::layouts! {
         vehicle,
         stop_on_town_road,
         stop_on_competitor_road,
-        stops_available,
-        new_stop,
         set_stop_head,
-        set_stop_next,
         stop_area,
         clear_stop_area,
         make_drive_stop,
         make_bay_stop,
-        delete_stop,
         set_custom_road_index,
         custom_road_index,
 

@@ -74,6 +74,7 @@ mod controller {
     use crate::company_type::CompanyID;
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::news_type::{AdviceType, NewsFlag, NewsFlags, NewsReference, NewsStyle};
+    use crate::roadstop_base::{ROADSTOP_POOL, RoadStop, RoadStopStatusFlags};
     use crate::script_event::ScriptEventType;
     use crate::test_tables::{GROUND_VEHICLE, ROAD_LEAVES, SHARED, VEHICLE};
     use std::cell::Cell;
@@ -230,10 +231,6 @@ mod controller {
                 primary: crate::test_tables::unreachable2,
                 head: crate::test_tables::unreachable2,
                 is_bus,
-                next: crate::test_tables::unreachable1,
-                tile: crate::test_tables::unreachable1,
-                state: crate::test_tables::unreachable1,
-                pool_next: crate::test_tables::unreachable1,
             };
         }
         STOPS.with(std::ptr::from_ref)
@@ -682,7 +679,7 @@ mod controller {
     /// The owners a scheduled bay arrival reaches: the bay's road stop, the station's
     /// loading queue, and the vehicle's orders and consist.
     struct Bay {
-        stop: *mut crate::road_stop::State,
+        stop: *mut RoadStop,
         station: *mut crate::station_service::Service,
         orders: *mut crate::orders::VehicleOrders,
         consist: *mut crate::orders::Consist,
@@ -698,9 +695,8 @@ mod controller {
             const { std::cell::RefCell::new(Vec::new()) };
         static ROAD_SIDE: Cell<u8> = const { Cell::new(0) };
     }
-    /// The opaque native shells of the vehicle and the bay's `RoadStop`.
+    /// The opaque native shell of the vehicle.
     static SHELL: u8 = 0;
-    static STOP_SHELL: u8 = 0;
     #[allow(unsafe_code, reason = "reads the bay the test set")]
     fn bay() -> &'static Bay {
         // SAFETY: Set for the test's duration, before any entry.
@@ -715,15 +711,8 @@ mod controller {
         assert_eq!(shell_ptr, shell());
         RECORD.get().cast()
     }
-    extern "C" fn bay_primary(tile: u32, kind: RoadStopType) -> *mut crate::road_stop::Stop {
+    extern "C" fn bay_primary(tile: u32, kind: RoadStopType) -> *mut RoadStop {
         assert_eq!((tile, kind), (TILE.base(), RoadStopType::Bus));
-        (&raw const STOP_SHELL).cast_mut().cast()
-    }
-    extern "C" fn bay_tile(_: *const crate::road_stop::Stop) -> u32 {
-        TILE.base()
-    }
-    extern "C" fn bay_state(rs: *const crate::road_stop::Stop) -> *mut crate::road_stop::State {
-        assert_eq!(rs, (&raw const STOP_SHELL).cast());
         bay().stop
     }
     extern "C" fn bay_stops() -> *const crate::road_stop::RoadStopServices {
@@ -732,10 +721,6 @@ mod controller {
                 primary: bay_primary,
                 head: crate::test_tables::unreachable2,
                 is_bus,
-                next: crate::test_tables::unreachable1,
-                tile: bay_tile,
-                state: bay_state,
-                pool_next: crate::test_tables::unreachable1,
             };
         }
         STOPS.with(std::ptr::from_ref)
@@ -807,7 +792,7 @@ mod controller {
     extern "C" fn mark_tiles(_: *mut crate::station::BaseStation, cargo_change: bool) {
         assert!(cargo_change);
         // SAFETY: The bay's live road stop owner; one byte read.
-        LOADING_STATUS.set(Some(unsafe { (*bay().stop).status }));
+        LOADING_STATUS.set(Some(unsafe { (*bay().stop).status.base() }));
         ARRIVAL_WINDOWS.set(crate::window_func::testing::take());
     }
     extern "C" fn mark_dirty(_: VehicleRef) {}
@@ -893,9 +878,10 @@ mod controller {
         let animation = Box::leak(Box::new(crate::test_tables::ANIMATION));
         let previous_animation = crate::animated_tile::exchange(animation);
 
-        let stop = crate::road_stop::create();
-        // SAFETY: The fresh owner.
-        unsafe { (*stop).status = 0xFF };
+        assert!(ROADSTOP_POOL.can_allocate(1));
+        let stop = RoadStop::create(&SHARED, TILE);
+        // SAFETY: The fresh stop.
+        unsafe { (*stop).status = RoadStopStatusFlags::from_base(0xFF) };
         let bay_owners = Bay {
             stop,
             station: crate::station_service::create(),
@@ -1079,7 +1065,7 @@ mod controller {
         // SAFETY: The live owners.
         unsafe {
             assert_eq!(
-                (*stop).status,
+                (*stop).status.base(),
                 0x7F,
                 "the bay tile does not mark it busy again"
             );
@@ -1116,7 +1102,7 @@ mod controller {
         unsafe {
             crate::station_service::loading_vehicles_clear(bay_owners.station);
             crate::station_service::destroy(bay_owners.station);
-            crate::road_stop::destroy(stop);
+            RoadStop::delete(stop);
             CARGO_PAYMENT_POOL.clean();
             crate::orders::openttd_rust_vehicle_orders_delete(bay_owners.orders);
             crate::orders::openttd_rust_consist_delete(bay_owners.consist);

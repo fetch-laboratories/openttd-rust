@@ -491,11 +491,11 @@ static void StationPathPush(RoadVehicle *v, Trackdir trackdir, TileIndex tile)
 /* #354: road stop status and drive-through entries, read through the native API. */
 static void StationRoadStops(const char *label)
 {
-	for (const RoadStop *rs : RoadStop::Iterate()) {
+	for (const RoadStop *rs : FixtureRoadStops()) {
 		fmt::print(stderr, "STCMD road-stop {} {} {} {}", label, rs->index.base(), rs->xy.base(), rs->status.base());
 		if (IsDriveThroughStopTile(rs->xy)) {
-			const auto &east = rs->GetEntry(DIAGDIR_NE), &west = rs->GetEntry(DIAGDIR_NW);
-			fmt::print(stderr, " east {} {} west {} {}", east.GetLength(), east.GetOccupied(), west.GetLength(), west.GetOccupied());
+			const FixtureEntry east = FixtureStopEntry(rs, DIAGDIR_NE), west = FixtureStopEntry(rs, DIAGDIR_NW);
+			fmt::print(stderr, " east {} {} west {} {}", east.length, east.occupied, west.length, west.occupied);
 		}
 		fmt::print(stderr, "\n");
 	}
@@ -1266,14 +1266,14 @@ static bool StationCommands(std::span<std::string_view> args)
 			/* Bays: first bay, busy refusal, second bay, full refusal. */
 			stop(tile(24, 4), false, AXIS_X, NEW_STATION);
 			RoadStop *bay = nullptr;
-			for (RoadStop *rs : RoadStop::Iterate()) if (rs->xy == tile(24, 4)) bay = rs;
+			for (RoadStop *rs : FixtureRoadStops()) if (rs->xy == tile(24, 4)) bay = rs;
 			StationNeed(bay != nullptr, __LINE__);
 			StationRoadEnter(buses[4], tile(24, 4), DIR_SW, TRACKDIR_X_SW);
 			StationRoadEnter(buses[5], tile(24, 4), DIR_SW, TRACKDIR_X_SW);
-			bay->status.Reset(RoadStop::RoadStopStatusFlag::EntryBusy);
+			bay->status.Reset(RoadStopStatusFlag::EntryBusy);
 			StationRoadEnter(buses[5], tile(24, 4), DIR_SW, TRACKDIR_X_SW);
 			StationRoadStops("bays");
-			bay->status.Reset(RoadStop::RoadStopStatusFlag::EntryBusy);
+			bay->status.Reset(RoadStopStatusFlag::EntryBusy);
 			StationRoadEnter(buses[6], tile(24, 4), DIR_SW, TRACKDIR_X_SW);
 			StationRoadStops("bays-full");
 			/* Free bay 1, then admit the previously refused vehicle into it. */

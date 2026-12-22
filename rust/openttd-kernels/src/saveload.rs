@@ -60,6 +60,7 @@ pub(crate) mod oldloader;
 pub(crate) mod oldloader_sl;
 pub(crate) mod order_sl;
 pub(crate) mod randomizer_sl;
+pub(crate) mod station_sl;
 pub(crate) mod storage_sl;
 pub(crate) mod strings_sl;
 #[cfg(test)]
@@ -216,11 +217,17 @@ impl SaveLoadVersion {
     /// 6.0  1721
     /// 6.1  1768
     const SLV_6: Self = Self(6);
+    /// 9.0  1909
+    const SLV_9: Self = Self(9);
     /// 10.0  2030
     const SLV_10: Self = Self(10);
     /// 11.0  2033
     /// 11.1  2041
     const SLV_11: Self = Self(11);
+    /// 25    4259
+    const SLV_25: Self = Self(25);
+    /// 26    4466
+    const SLV_26: Self = Self(26);
     /// 31    5999
     const SLV_31: Self = Self(31);
     /// 36    6624
@@ -594,8 +601,6 @@ pub struct OpenTTDSaveLoadServices {
     pub orders: *const crate::orders::Leaves,
     pub persistent_storage_get: extern "C" fn(index: usize) -> *mut c_void,
     pub persistent_storage_index: extern "C" fn(obj: *const c_void) -> u32,
-    pub road_stop_get: extern "C" fn(index: usize) -> *mut c_void,
-    pub road_stop_index: extern "C" fn(obj: *const c_void) -> u32,
     /// The link graph schedule table, whose pools resolve `REF_LINK_GRAPH` and
     /// `REF_LINK_GRAPH_JOB` and whose leaves the link graph chunks call.
     pub schedule: *const crate::linkgraph_schedule::Services,
@@ -1599,7 +1604,11 @@ fn reference_to_int(
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE => services.vehicle_index,
         SLRefType::REF_STATION => services.station_index,
         SLRefType::REF_TOWN => services.town_index,
-        SLRefType::REF_ROADSTOPS => services.road_stop_index,
+        SLRefType::REF_ROADSTOPS => {
+            // SAFETY: A non-null road stop reference is a live record.
+            let index = unsafe { (*obj.cast::<crate::roadstop_base::RoadStop>()).index };
+            return usize::from(index.base()) + 1;
+        }
         SLRefType::REF_ENGINE_RENEWS => {
             return crate::fleet::EngineRenewRef::of(obj.cast_mut().cast())
                 .map_or(0, |er| usize::from(er.index().base()) + 1);
@@ -1713,6 +1722,9 @@ fn int_to_reference(
             Err(_) => Err(corrupt("Referencing invalid EngineRenew")),
         };
     }
+    if rt == SLRefType::REF_ROADSTOPS {
+        return record_reference(&crate::roadstop_base::ROADSTOP_POOL, index);
+    }
     if rt == SLRefType::REF_CARGO_PACKET {
         return record_reference(&crate::cargopacket::CARGOPACKET_POOL, index);
     }
@@ -1751,7 +1763,6 @@ fn int_to_reference(
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE => (services.vehicle_get, "Vehicle"),
         SLRefType::REF_STATION => (services.station_get, "Station"),
         SLRefType::REF_TOWN => (services.town_get, "Town"),
-        SLRefType::REF_ROADSTOPS => (services.road_stop_get, "RoadStop"),
         SLRefType::REF_STORAGE => (services.persistent_storage_get, "PersistentStorage"),
         _ => not_reached(services),
     };
@@ -2587,8 +2598,6 @@ crate::abi::layouts! {
         orders,
         persistent_storage_get,
         persistent_storage_index,
-        road_stop_get,
-        road_stop_index,
         schedule,
         station_get,
         station_index,
@@ -2724,8 +2733,6 @@ mod tests {
         orders: std::ptr::null(),
         persistent_storage_get: unused_get,
         persistent_storage_index: unused_index,
-        road_stop_get: unused_get,
-        road_stop_index: unused_index,
         schedule: std::ptr::null(),
         station_get: unused_get,
         station_index: unused_index,
