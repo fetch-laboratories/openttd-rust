@@ -569,14 +569,13 @@ pub(crate) fn build_object(
     let spec = ObjectSpec::get(r#type);
 
     let ta = object_area(tile, read_field!(spec, size), view);
-    let town = if town.is_null() {
-        crate::town::spatial::calc_closest_town_from_tile(c.shared, tile, u32::MAX).cast_mut()
-    } else {
-        town
-    };
     let o = ObjectRef(OBJECT_POOL.allocate(c.shared, |index| Object {
         r#type,
-        town,
+        town: if town.is_null() {
+            crate::town::spatial::calc_closest_town_from_tile(c.shared, tile, u32::MAX).cast_mut()
+        } else {
+            town
+        },
         location: ta,
         build_date: crate::timer_game_common::calendar_date(),
         view,
