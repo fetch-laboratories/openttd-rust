@@ -30,8 +30,8 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_script_story_page_set_date(OpenTTDScriptC
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_story_page_show(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_story_page_remove(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_story_page_remove_element(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint16_t);
-void OPENTTD_RUST_CALL openttd_rust_script_story_page_list(const OpenTTDScriptHostServices *, OpenTTDScriptList *, int32_t);
-void OPENTTD_RUST_CALL openttd_rust_script_story_page_element_list(const OpenTTDScriptHostServices *, OpenTTDScriptList *, uint16_t);
+void OPENTTD_RUST_CALL openttd_rust_script_story_page_list(OpenTTDScriptList *, int32_t);
+void OPENTTD_RUST_CALL openttd_rust_script_story_page_element_list(OpenTTDScriptList *, uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_story_page_is_valid_story_page_button_flags(uint8_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_story_page_make_push_button_reference(uint8_t, uint8_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_story_page_make_tile_button_reference(uint8_t, uint8_t, uint8_t);
