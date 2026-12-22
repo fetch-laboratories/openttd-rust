@@ -2651,6 +2651,7 @@ class SpeedPassTests(unittest.TestCase):
 
         names = list(ir.SPEED_ANCHORS)[:3]
         checked: list[str] = []
+        broken = False
 
         def prepare_inputs(
             out: Path,
@@ -2659,6 +2660,8 @@ class SpeedPassTests(unittest.TestCase):
             scenarios: list[simulate.Scenario],
         ) -> tuple[list[simulate.Scenario], dict[str, dict[str, Any]]]:
             out.mkdir()
+            if broken:
+                raise RuntimeError("different base graphics")
             identities = {}
             for scenario in scenarios:
                 name = scenario["name"]
@@ -2716,6 +2719,11 @@ class SpeedPassTests(unittest.TestCase):
                 game.assert_not_called()
                 self.assertEqual(checked, names)
                 self.assertEqual(list((root / "simulation").iterdir()), [])
+                broken = True
+                unprepared = main(names[2])
+                game.assert_not_called()
+                self.assertEqual(list((root / "simulation").iterdir()), [])
+                broken = False
                 game.side_effect = RuntimeError("a game ran")
                 for arguments in ([names[2]], ["--stale-anchor", names[0]]):
                     with (
@@ -2728,6 +2736,11 @@ class SpeedPassTests(unittest.TestCase):
                         simulate.main()
                     # Two runs of one process in one second share a name.
                     shutil.rmtree(root / "simulation")
+        self.assertIn(
+            f"{names[2]}: harness error: RuntimeError: different base graphics",
+            unprepared.splitlines(),
+        )
+        self.assertNotIn("anchors are stale", unprepared)
         lines = report.splitlines()
         # The two that changed alike are listed once, the matching one not at all.
         self.assertIn(f"{names[0]}, {names[1]}:", lines)

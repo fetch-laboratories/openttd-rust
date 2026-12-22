@@ -78,41 +78,41 @@ def anchor_mismatches(
     return found
 
 
-def stale_anchor_report(
-    scenarios: list[core.Scenario],
-    out: Path,
-    runtimes: Runtimes,
-    common_local: Path,
+def profile_refusal(
+    scenarios: list[core.Scenario], out: Path, runtimes: Runtimes, common_local: Path
 ) -> str | None:
-    """Why a profile of these scenarios would fail its anchor guard, from its frozen
-    runtimes before any game runs, or None (#1324). Scenarios that changed alike
-    are listed together."""
-    anchored = [s for s in scenarios if s["name"] in instructions.SPEED_ANCHORS]
-    if not anchored:
-        return None
-    details: dict[str, dict[str, instructions.IdentityDetails]] = {}
+    """Why a profile of these scenarios would fail, from its frozen runtimes before
+    any game runs, or None: scenarios whose anchor is stale, those that changed
+    alike together, and scenarios that cannot be prepared (#1324)."""
     folder = out / "anchor-check"
-    try:
-        _, identities = prepare_inputs(folder, runtimes, details, anchored)
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
+    failed: list[str] = []
     alike: dict[tuple[str, ...], list[str]] = {}
-    for mismatch in anchor_mismatches(identities, details, common_local):
-        alike.setdefault(tuple(mismatch.lines), []).append(mismatch.name)
-    if not alike:
-        return None
-    return "\n".join(
-        [
-            "Instruction anchors are stale; no game ran.",
-            *(
-                line
-                for lines, names in alike.items()
-                for line in (f"{', '.join(names)}:", *lines)
-            ),
+    for scenario in scenarios:
+        if scenario["name"] not in instructions.SPEED_ANCHORS:
+            continue
+        details: dict[str, dict[str, instructions.IdentityDetails]] = {}
+        try:
+            _, identities = prepare_inputs(folder, runtimes, details, [scenario])
+        except Exception as error:  # As run_scenario: every scenario is reported.
+            failed.append(
+                f"{scenario['name']}: harness error: {type(error).__name__}: {error}"
+            )
+            continue
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        for mismatch in anchor_mismatches(identities, details, common_local):
+            alike.setdefault(tuple(mismatch.lines), []).append(mismatch.name)
+    lines = ["No game ran: these scenarios cannot be prepared.", *failed]
+    lines = lines if failed else []
+    if alike:
+        lines.append("Instruction anchors are stale; no game ran.")
+        for changed, names in alike.items():
+            lines += [f"{', '.join(names)}:", *changed]
+        lines.append(
             "Pass --stale-anchor to record both roles' counts without projections, "
-            "or run a quiet speed pass (docs/speed.md#speed-passes).",
-        ]
-    )
+            "or run a quiet speed pass (docs/speed.md#speed-passes)."
+        )
+    return "\n".join(lines) or None
 
 
 def prepare(out: Path, profile: Path | None, migration: ModuleType) -> int:

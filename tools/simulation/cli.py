@@ -233,7 +233,7 @@ def main(driver: ModuleType | None = None) -> int:
     return runner(args, scenarios, migration, parser, stamp)
 
 
-class StaleAnchor(Exception):
+class ProfileRefused(Exception):
     """A profile stopped before its games, with the report to print."""
 
 
@@ -261,10 +261,10 @@ def one_run(
             prepare_aircraft_save(migration, out, args.timeout)
             return 0
         report = run_simulation(args, scenarios, migration, out, parser, stamp)
-    except StaleAnchor as stale:
+    except ProfileRefused as refused:
         # Pruning would take a directory without a report for an active run.
         shutil.rmtree(out)
-        sys.exit(str(stale))
+        sys.exit(str(refused))
     finally:
         for role in ("reference", "candidate"):
             shutil.rmtree(out / f"{role}-runtime", ignore_errors=True)
@@ -413,17 +413,18 @@ def check_anchors(
     frozen: tuple[dict[str, Path], dict[str, Path], dict[str, str]],
 ) -> None:
     """Stop a profile whose anchors its frozen games, builds and environment no
-    longer match, unless `--stale-anchor` asks for the counts alone."""
+    longer match, or whose scenarios they cannot prepare, unless
+    `--stale-anchor` asks for the counts alone."""
     if not args.instructions or args.stale_anchor:
         return
     from . import speed  # It imports core, which imports this module.
 
     common_local = configuration.configuration().common_local
-    report = speed.stale_anchor_report(
+    report = speed.profile_refusal(
         scenarios, out, speed.Runtimes(*frozen), common_local
     )
     if report:
-        raise StaleAnchor(report)
+        raise ProfileRefused(report)
 
 
 def run_simulation(
