@@ -169,8 +169,9 @@ impl EngineRenewRef {
     }
 }
 
-/// The group table: the pool operations of `EngineRenew`, the `Vehicle` members still stored in
-/// the C++ shell, and the tables the bodies reach.
+/// The group table: the pool operations of `EngineRenew`, the native predicate
+/// `Vehicle::IsEngineCountable` over the vehicle record's type and subtype, and the tables the
+/// bodies reach.
 #[repr(C)]
 pub struct GroupServices {
     // Tables.

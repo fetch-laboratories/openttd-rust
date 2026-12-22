@@ -9,6 +9,6 @@
     "kind": "growth",
     "reason": "The generated declarations of Group, GroupStatistics and its engine counts are C++'s types of those names, and the company record holds the statistics and the unit-number bitmaps its shell held, so C++ loads them in place.",
     "retirement_condition": "When no C++ reads these records.",
-    "retiring_owner": "Phase 5 (group, company, autoreplace and toolbar windows); #656 (the vehicle destructor and AfterLoadVehiclesPhase2)"
+    "retiring_owner": "Phase 5 (group, company, autoreplace and toolbar windows, strings, console, survey, network server); #669 (script API); #656 (the vehicle destructor and AfterLoadVehiclesPhase2)"
   }
 ]
