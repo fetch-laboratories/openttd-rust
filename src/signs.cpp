@@ -13,45 +13,38 @@
 #include "signs_base.h"
 #include "signs_func.h"
 #include "strings_func.h"
-#include "core/pool_func.hpp"
 #include "viewport_kdtree.h"
-#include "rust/signs_ffi.h"
 
 #include "table/strings.h"
 
 #include "safeguards.h"
 
-/** Initialize the sign-pool */
-SignPool _sign_pool("Sign");
-INSTANTIATE_POOL_METHODS(Sign)
+/* The place in PoolBase's registration, for PoolBase::Clean. */
+static RustRecordPoolBase _sign_pool_base(PoolType::Normal, openttd_rust_sign_pool());
 
-/** Destroy the sign */
-Sign::~Sign()
-{
-	if (CleaningPool()) return;
-
-	DeleteRenameSignWindow(this->index);
-}
+/** Destroy a sign and free its slot. */
+void DeleteSign(Sign *si) { openttd_rust_sign_delete(si, &GetRustSignServices()); }
 
 /**
  * Update the coordinate of one sign
+ * @param si The sign.
  */
-void Sign::UpdateVirtCoord()
+void UpdateSignVirtCoord(Sign *si)
 {
-	Point pt = RemapCoords(this->x, this->y, this->z);
+	Point pt = RemapCoords(si->x, si->y, si->z);
 
-	if (this->sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeSign(this->index));
+	if (si->sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeSign(si->index));
 
-	this->sign.UpdatePosition(pt.x, pt.y - 6 * ZOOM_BASE, GetString(STR_WHITE_SIGN, this->index));
+	si->sign.UpdatePosition(pt.x, pt.y - 6 * ZOOM_BASE, GetString(STR_WHITE_SIGN, si->index));
 
-	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeSign(this->index));
+	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeSign(si->index));
 }
 
 /** Update the coordinates of all signs */
 void UpdateAllSignVirtCoords()
 {
-	for (Sign *si : Sign::Iterate()) {
-		si->UpdateVirtCoord();
+	for (Sign *si : _sign_pool.Iterate()) {
+		UpdateSignVirtCoord(si);
 	}
 }
 

@@ -243,8 +243,6 @@ pub struct Services {
     pub objectives: extern "C" fn() -> &'static crate::objectives::Services,
     /// The settings table, resolved at the call.
     pub settings: extern "C" fn() -> &'static crate::settings_table::Services,
-    /// The sign command table, resolved at the call.
-    pub signs: extern "C" fn() -> &'static crate::signs_cmd::Services,
     /// The station lifecycle table, resolved at the call.
     pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
     /// The subsidy table, resolved at the call.
@@ -282,8 +280,6 @@ pub struct Services {
     pub new_competitor_timeout_has_fired: extern "C" fn() -> bool,
     /// `_new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks})`.
     pub new_competitor_timeout_reset: extern "C" fn(u32),
-    /// `Sign::Iterate(from)`'s next sign.
-    pub next_sign: extern "C" fn(u32) -> PoolCursor,
     /// `Waypoint::Iterate(from)`'s next waypoint.
     pub next_waypoint: extern "C" fn(u32) -> PoolCursor,
     /// `ParseCompanyManagerFaceCode(_company_manager_face)` stored in `c->face`; whether it
@@ -2972,16 +2968,11 @@ pub(crate) fn change_ownership_of_company_items(
         }
     });
 
-    pool_items(s.next_sign, |si| {
-        // The iterated sign is mutable, so its owner address may be written.
-        let owner = ((s.signs)().owner)(si.item.cast()).cast_mut();
-        // SAFETY: The live sign's owner member, read and written in place.
-        unsafe {
-            if owner.read() == old_owner {
-                owner.write(replacement);
-            }
+    for si in crate::signs_base::iterate_signs() {
+        if si.owner() == old_owner {
+            si.set_owner(replacement);
         }
-    });
+    }
 
     // Remove Game Script created Goals, CargoMonitors and Story pages.
     for g in crate::goal_base::iterate_goals() {
@@ -4282,7 +4273,6 @@ crate::abi::layouts! {
         engines,
         objectives,
         settings,
-        signs,
         station_lifecycle,
         subsidies,
         allocate_company,
@@ -4301,7 +4291,6 @@ crate::abi::layouts! {
         network_server,
         new_competitor_timeout_has_fired,
         new_competitor_timeout_reset,
-        next_sign,
         next_waypoint,
         parse_company_manager_face,
         release_free_group,

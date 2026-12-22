@@ -20,3 +20,32 @@ impl ViewportScrollTarget {
     /// Single player.
     pub const VST_CLIENT: Self = Self(2);
 }
+
+/// `TrackedViewportSign`: a viewport sign that tracks whether it is valid for entering into a
+/// `Kdtree`, with the members of its base `ViewportSign`: location information about a sign as
+/// seen on the viewport.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrackedViewportSign {
+    /// The center position of the sign
+    pub center: i32,
+    /// The top of the sign
+    pub top: i32,
+    /// The width when not zoomed out (normal font)
+    pub width_normal: u16,
+    /// The width when zoomed out (small font)
+    pub width_small: u16,
+    /// Are the sign data valid for use with the `_viewport_sign_kdtree`?
+    pub kdtree_valid: bool,
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "TrackedViewportSign" ["signs_base"] => TrackedViewportSign {
+        center,
+        top,
+        width_normal,
+        width_small,
+        kdtree_valid,
+    };
+}

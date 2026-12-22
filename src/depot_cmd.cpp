@@ -20,33 +20,32 @@
 #include "rust/command_cost_services.h"
 #include "rust/command_services_ffi.h"
 #include "rust/depot_ffi.h"
-#include "rust/rail_command_ffi.h"
+#include "rust/orders_ffi.h"
 #include "rust/services_ffi.h"
 #include "rust/shared_services_table.h"
 
+#include "abi-table-depot.h"
 #include "table/strings.h"
 
 #include "safeguards.h"
 
 static_assert(MAX_LENGTH_DEPOT_NAME_CHARS == 32);
 
+/* The place in PoolBase's registration, for PoolBase::Clean. */
+static RustRecordPoolBase _depot_pool_base(PoolType::Normal, openttd_rust_depot_pool());
+
 const OpenTTDDepotServices &GetRustDepotServices() noexcept
 {
 	static const OpenTTDDepotServices services{
 		.command = &GetRustCommandServices(),
 		.costs = &GetRustCommandCostServices(),
-		.depot = [](uint16_t id) noexcept { return Depot::GetIfValid(DepotID(id)); },
-		.get = [](uint16_t id) noexcept { return Depot::Get(DepotID(id)); },
-		.name = [](const Depot *d) noexcept { return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(d->name.data()), d->name.size()}; },
-		.pool_size = []() noexcept { return static_cast<uint32_t>(Depot::GetPoolSize()); },
-		.rail = &GetRustRailCommandServices(),
-		.set_name = [](Depot *d, OpenTTDByteSpan text) noexcept { d->name.assign(reinterpret_cast<const char *>(text.data), text.size); },
 		.shared = &GetRustSharedServices(),
-		.xy = [](const Depot *d) noexcept { return d->xy.base(); },
 	};
 	return services;
 }
 
+/** Clean up a depot and free its slot. */
+void DeleteDepot(Depot *d) { openttd_rust_depot_delete(d, &GetRustOrdersLeaves()); }
 
 /**
  * Rename a depot.

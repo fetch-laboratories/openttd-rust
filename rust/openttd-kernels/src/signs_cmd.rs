@@ -1,20 +1,18 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The sign commands of `signs_cmd.cpp` and `CompanyCanEditSign` of `signs.cpp`.
 //!
-//! Signs, their names and the viewport sign index stay native. [`Services`] reaches each
-//! member a body reads or writes through a leaf that returns the member's address, and each
-//! native operation through a leaf of its own. Contract: a command runs with the game-state
-//! mutex held; a sign's address is live from the lookup or allocation that returns it until
-//! `delete_sign`, and no address is used after that deletion. Rust loads and stores through an
-//! address at the original's point and holds no reference across a call.
+//! Contract: a command runs with the game-state mutex held. The signs are the pool's records
+//! (`signs_base.rs`), each member loaded or stored in place at the original's point; the
+//! viewport and window operations over a sign stay native leaves.
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company::PoolCursor;
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::{Destination, EndianBufferWriter};
+use crate::industrytype::NativeVec;
 use crate::openttd::GameMode;
 use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost, Services as Shared};
-use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, Sign, SignID};
+use crate::signs_base::{SIGN_POOL, Sign, SignRef};
+use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, SignID};
 use crate::table::strings::STR_ERROR_TOO_MANY_SIGNS;
 use crate::tile_type::{TILE_SIZE, TileIndex};
 use crate::window_func::invalidate_window_data;
@@ -22,54 +20,21 @@ use crate::window_type::{WindowClass, WindowNumber};
 
 crate::abi::service_table! {
     fn abi_service_table;
-    /// The native operations and `Sign` members the sign commands use.
+    /// The native operations the sign commands use.
     "OpenTTDSignServices" ["signs"] => pub struct Services {
-        /// `Sign::CanAllocateItem()`.
-        pub can_allocate: extern "C" fn() -> bool,
         /// The command cost table.
         pub costs: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
-        /// `delete si`.
-        pub delete_sign: extern "C" fn(*mut Sign),
+        /// `DeleteRenameSignWindow(sign)`.
+        pub delete_rename_sign_window: extern "C" fn(SignID),
         /// `_viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeSign(index))`.
         pub kdtree_remove: extern "C" fn(SignID),
-        /// `&si->sign.kdtree_valid`.
-        pub kdtree_valid: extern "C" fn(*mut Sign) -> *mut bool,
         /// `si->sign.MarkDirty()`.
         pub mark_dirty: extern "C" fn(*mut Sign),
-        /// `new Sign(owner, x, y, z, text)`: the sign and its index.
-        pub new_sign: extern "C" fn(Owner, i32, i32, i32, ByteSpan) -> PoolCursor,
-        /// `&si->owner`, of a sign that may be `const`; a writer derives write access from it only
-        /// where it holds a mutable sign.
-        pub owner: extern "C" fn(*const Sign) -> *const Owner,
-        /// `si->name = text`.
-        pub set_name: extern "C" fn(*mut Sign, ByteSpan),
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
-        /// `Sign::GetIfValid(index)`.
-        pub sign: extern "C" fn(SignID) -> *mut Sign,
-        /// `si->UpdateVirtCoord()`.
+        /// `Sign::UpdateVirtCoord()`.
         pub update_virt_coord: extern "C" fn(*mut Sign),
-        /// `&si->x`.
-        pub x: extern "C" fn(*mut Sign) -> *mut i32,
-        /// `&si->y`.
-        pub y: extern "C" fn(*mut Sign) -> *mut i32,
-        /// `&si->z`.
-        pub z: extern "C" fn(*mut Sign) -> *mut i32,
     }
-}
-
-/// The value at a member address a leaf returned.
-#[allow(unsafe_code, reason = "a field-sized load of a live native member")]
-pub(crate) fn load<T: Copy>(member: *const T) -> T {
-    // SAFETY: The module contract: the leaf returned the address of a live sign's member.
-    unsafe { member.read() }
-}
-
-/// Store `value` at a member address a leaf returned.
-#[allow(unsafe_code, reason = "a field-sized store to a live native member")]
-fn store<T>(member: *mut T, value: T) {
-    // SAFETY: The module contract: the leaf returned the address of a live sign's member.
-    unsafe { member.write(value) }
 }
 
 /// `_current_company`.
@@ -78,8 +43,8 @@ fn current_company(s: &Services) -> CompanyID {
 }
 
 /// `Utf8StringLength(text)`.
-pub(crate) fn utf8_string_length(s: &Services, text: ByteSpan) -> usize {
-    (s.shared.utf8_length)(text.data, text.size)
+pub(crate) fn utf8_string_length(shared: &Shared, text: ByteSpan) -> usize {
+    (shared.utf8_length)(text.data, text.size)
 }
 
 /// `TileX(tile) * TILE_SIZE` and `TileY(tile) * TILE_SIZE`, as the `int` the commands store.
@@ -90,10 +55,17 @@ fn tile_pixel_xy(s: &Services, tile: TileIndex) -> (i32, i32) {
     (x, y)
 }
 
+/// `std::string{name}` of the text a command lends.
+#[expect(unsafe_code, reason = "copies the command's borrowed text")]
+fn owned_name(name: ByteSpan) -> NativeVec<u8> {
+    // SAFETY: The command's text is readable for the call.
+    unsafe { crate::owned_bytes::copy(name) }
+}
+
 /// `CompanyCanEditSign` (`signs.cpp`): check if the current company can rename or move a given
 /// sign.
-pub(crate) fn company_can_edit_sign(s: &Services, si: *const Sign) -> bool {
-    if load((s.owner)(si)) == Owner::OWNER_DEITY
+pub(crate) fn company_can_edit_sign(s: &Services, si: SignRef) -> bool {
+    if si.owner() == Owner::OWNER_DEITY
         && current_company(s) != Owner::OWNER_DEITY
         && crate::session::game_mode() != GameMode::GM_EDITOR
     {
@@ -123,10 +95,6 @@ impl PackCommand for CmdPlaceSign<&[u8]> {
 /// whatsoever except for the colour the sign gets for easy recognition, but everybody is able
 /// to rename/remove it. `out` starts as `CommandCost()`; only errors are written. Returns the
 /// ID of the new sign.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "`si->index` is the sign's `SignID`, a `uint16_t` pool index"
-)]
 pub(crate) fn cmd_place_sign(
     s: &Services,
     out: Cost<'_>,
@@ -135,13 +103,13 @@ pub(crate) fn cmd_place_sign(
 ) -> SignID {
     let CmdPlaceSign { tile, text } = cmd;
     /* Try to locate a new sign */
-    if !(s.can_allocate)() {
+    if !SIGN_POOL.can_allocate(1) {
         out.error(STR_ERROR_TOO_MANY_SIGNS);
         return SignID::Invalid;
     }
 
     /* Check sign text length if any */
-    if utf8_string_length(s, text) >= MAX_LENGTH_SIGN_NAME_CHARS {
+    if utf8_string_length(s.shared, text) >= MAX_LENGTH_SIGN_NAME_CHARS {
         crate::command_func::cmd_error(out);
         return SignID::Invalid;
     }
@@ -150,22 +118,32 @@ pub(crate) fn cmd_place_sign(
     if flags.test(DoCommandFlag::Execute) {
         let (x, y) = tile_pixel_xy(s, tile);
 
-        let owner = if crate::session::game_mode() == GameMode::GM_EDITOR {
-            Owner::OWNER_DEITY
-        } else {
-            current_company(s)
-        };
-        let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
-        let si = (s.new_sign)(owner, x, y, z, text);
+        // The pool takes the slot before the constructor's arguments are evaluated.
+        let si = SignRef(SIGN_POOL.allocate(s.shared, |index| {
+            let owner = if crate::session::game_mode() == GameMode::GM_EDITOR {
+                Owner::OWNER_DEITY
+            } else {
+                current_company(s)
+            };
+            let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
+            Sign {
+                name: owned_name(text),
+                x,
+                y,
+                z,
+                owner,
+                ..Sign::new(index)
+            }
+        }));
 
-        (s.update_virt_coord)(si.item.cast());
+        (s.update_virt_coord)(si.0);
         invalidate_window_data(
             WindowClass::WC_SIGN_LIST,
             WindowNumber::from_base(0),
             0,
             false,
         );
-        return SignID::from_base(si.index as u16);
+        return si.index();
     }
 
     SignID::Invalid
@@ -198,28 +176,27 @@ pub(crate) fn cmd_rename_sign(
     cmd: CmdRenameSign,
 ) {
     let CmdRenameSign { sign_id, text } = cmd;
-    let si = (s.sign)(sign_id);
-    if si.is_null() {
+    let Some(si) = SignRef::get_if_valid(sign_id) else {
         return crate::command_func::cmd_error(out);
-    }
+    };
     if !company_can_edit_sign(s, si) {
         return crate::command_func::cmd_error(out);
     }
 
     /* Rename the sign when the text is not empty, otherwise remove it */
     if text.size != 0 {
-        if utf8_string_length(s, text) >= MAX_LENGTH_SIGN_NAME_CHARS {
+        if utf8_string_length(s.shared, text) >= MAX_LENGTH_SIGN_NAME_CHARS {
             return crate::command_func::cmd_error(out);
         }
 
         if flags.test(DoCommandFlag::Execute) {
             /* Assign the new one */
-            (s.set_name)(si, text);
+            si.set_name(text);
             if crate::session::game_mode() != GameMode::GM_EDITOR {
-                store((s.owner)(si).cast_mut(), current_company(s));
+                si.set_owner(current_company(s));
             }
 
-            (s.update_virt_coord)(si);
+            (s.update_virt_coord)(si.0);
             invalidate_window_data(
                 WindowClass::WC_SIGN_LIST,
                 WindowNumber::from_base(0),
@@ -230,11 +207,11 @@ pub(crate) fn cmd_rename_sign(
     } else {
         // Delete sign
         if flags.test(DoCommandFlag::Execute) {
-            (s.mark_dirty)(si);
-            if load((s.kdtree_valid)(si)) {
+            (s.mark_dirty)(si.0);
+            if si.kdtree_valid() {
                 (s.kdtree_remove)(sign_id);
             }
-            (s.delete_sign)(si);
+            si.delete(s);
 
             invalidate_window_data(
                 WindowClass::WC_SIGN_LIST,
@@ -260,10 +237,9 @@ pub(crate) struct CmdMoveSign {
 /// are written.
 pub(crate) fn cmd_move_sign(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdMoveSign) {
     let CmdMoveSign { sign_id, tile } = cmd;
-    let si = (s.sign)(sign_id);
-    if si.is_null() {
+    let Some(si) = SignRef::get_if_valid(sign_id) else {
         return crate::command_func::cmd_error(out);
-    }
+    };
     if !company_can_edit_sign(s, si) {
         return crate::command_func::cmd_error(out);
     }
@@ -272,15 +248,15 @@ pub(crate) fn cmd_move_sign(s: &Services, out: Cost<'_>, flags: DoCommandFlags, 
     if flags.test(DoCommandFlag::Execute) {
         let (x, y) = tile_pixel_xy(s, tile);
 
-        store((s.x)(si), x);
-        store((s.y)(si), y);
+        si.set_x(x);
+        si.set_y(y);
         let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
-        store((s.z)(si), z);
+        si.set_z(z);
         if crate::session::game_mode() != GameMode::GM_EDITOR {
-            store((s.owner)(si).cast_mut(), current_company(s));
+            si.set_owner(current_company(s));
         }
 
-        (s.update_virt_coord)(si);
+        (s.update_virt_coord)(si.0);
     }
 }
 
@@ -330,7 +306,7 @@ pub extern "C" fn openttd_rust_sign_move(
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_company_can_edit_sign_abi(s: &Services, si: *const Sign) -> u8 {
-    u8::from(company_can_edit_sign(s, si))
+    u8::from(company_can_edit_sign(s, SignRef(si.cast_mut())))
 }
 
 #[cfg(test)]

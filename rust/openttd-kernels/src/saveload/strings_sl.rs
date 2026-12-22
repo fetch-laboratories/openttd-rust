@@ -15,6 +15,7 @@ use super::{
 };
 use crate::bitmath_func::gb;
 use crate::game_state::GameState;
+use crate::industrytype::NativeVec;
 use crate::math::is_inside_mm;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_string_tab;
@@ -200,6 +201,18 @@ pub extern "C" fn openttd_rust_old_name_copy(
 ) {
     let name = copy_from_old_name(StringID::from_base(id));
     assign(result, name.as_ptr(), name.len());
+}
+
+/// `name = CopyFromOldName(id)` of a Rust record's `name`.
+///
+/// # Safety
+/// `name` is a live record's member, of which no view is held.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_old_name_assign(id: u32, name: *mut NativeVec<u8>) {
+    let value = NativeVec::from_vec(copy_from_old_name(StringID::from_base(id)));
+    // SAFETY: This function's contract.
+    unsafe { *name = value };
 }
 
 /// `InitializeOldNames`.

@@ -20,6 +20,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::container_func::include;
+use crate::depot_base::{DEPOT_POOL, DepotRef};
 use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_func::{
     axis_to_diag_dir, diag_dir_to_axis, is_valid_axis, is_valid_diag_direction, other_axis,
@@ -71,7 +72,7 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{DiagonalTileArea, OrthogonalTileArea, TileIterator};
-use crate::town::{RatedTown, RatingChange, TownRatingCheckType};
+use crate::town::{RatedTown, RatingChange, TownRatingCheckType, make_default_name};
 use crate::town_type::TownHandle;
 use crate::town_type::{
     RATING_ROAD_DOWN_STEP_EDGE, RATING_ROAD_DOWN_STEP_INNER, RATING_ROAD_MINIMUM, TownID,
@@ -2194,7 +2195,7 @@ impl<'a> Ctx<'a> {
                 return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
             }
 
-            if !(self.r.depot_available)() {
+            if !DEPOT_POOL.can_allocate(1) {
                 return cmd_error(cost);
             }
         }
@@ -2204,15 +2205,15 @@ impl<'a> Ctx<'a> {
                 w::hit(w::ROAD_COMMANDS_DEPOT_ROTATE);
                 (self.s.depot_exit)(tile.base(), dir.to_underlying());
             } else {
-                let dep = (self.r.new_depot)(tile.base());
+                let dep = DepotRef::allocate(self.shared, tile);
                 (self.s.make_depot)(
                     tile.base(),
                     self.current_company().base(),
-                    dep.index.base(),
+                    dep.index().base(),
                     dir.to_underlying(),
                     rt.to_underlying(),
                 );
-                (self.r.depot_name)(dep.depot);
+                make_default_name(&self.world, dep);
 
                 /* A road depot has two road bits. */
                 self.update_company_road_infrastructure(
@@ -2256,7 +2257,7 @@ impl<'a> Ctx<'a> {
                 self.dirty_company_infrastructure_windows(c.id);
             }
 
-            (self.r.delete_depot)(tile.base());
+            DepotRef::get_by_tile(self.shared, tile).delete(self.r.orders());
             crate::ground::do_clear_square(tile, self.shared);
         }
 
