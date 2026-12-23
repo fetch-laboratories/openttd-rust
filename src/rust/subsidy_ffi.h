@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file subsidy_ffi.h Canonical subsidy scalars and synchronous shared leaves. */
+/** @file subsidy_ffi.h The subsidy pool and entries of Rust, and the leaves they call: these terminate on environmental failures and never run a VM. */
 #ifndef RUST_SUBSIDY_FFI_H
 #define RUST_SUBSIDY_FFI_H
 #ifndef OPENTTD_SUBSIDY_FIXTURE_TYPES
@@ -18,10 +18,6 @@
 struct OpenTTDIndustry;
 struct Industry;
 struct OpenTTDIndustryServices;
-/** Native aliases address this sole Rust allocation. Calls are serialized by the
- * game-state mutex. No owner borrow survives allocation, news, events or deletion;
- * noexcept shared leaves terminate environmental failures and never run a VM. */
-struct OpenTTDSubsidyState { CargoType cargo_type; uint16_t remaining; CompanyID awarded; Source src, dst; };
 /** The contiguous scalar data of a native stack CargoArray. */
 struct OpenTTDSubsidyCargo { uint32_t *data; };
 struct OpenTTDSubsidyServices {
@@ -32,9 +28,6 @@ struct OpenTTDSubsidyServices {
 	void (*set_source_flag)(uint16_t town, PartOfSubsidy) noexcept OPENTTD_SERVICE_DEFAULT(set_source_flag);
 	void (*clear_source_flags)(uint16_t town) noexcept OPENTTD_SERVICE_DEFAULT(clear_source_flags);
 	bool (*valid_source)(uint16_t town) noexcept OPENTTD_SERVICE_DEFAULT(valid_source);
-	bool (*can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate);
-	uint16_t (*allocate)(CargoType, Source, Source, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(allocate);
-	void (*destroy)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(destroy);
 	uint16_t (*duration)() noexcept OPENTTD_SERVICE_DEFAULT(duration);
 	uint8_t (*multiplier)() noexcept OPENTTD_SERVICE_DEFAULT(multiplier);
 	bool (*manual_pax)() noexcept OPENTTD_SERVICE_DEFAULT(manual_pax);
@@ -43,8 +36,8 @@ struct OpenTTDSubsidyServices {
 	void (*assert_destination)(uint16_t town) noexcept OPENTTD_SERVICE_DEFAULT(assert_destination);
 };
 extern "C" {
-OpenTTDSubsidyState *openttd_rust_subsidy_new(uint16_t);
-void openttd_rust_subsidy_destroy(uint16_t, OpenTTDSubsidyState *);
+struct RustPoolCore *openttd_rust_subsidy_pool();
+void openttd_rust_subsidy_delete(Subsidy *);
 void openttd_rust_subsidy_rebuild(const OpenTTDSubsidyServices *);
 void openttd_rust_subsidy_delete_with(const OpenTTDSubsidyServices *, Source);
 uint8_t openttd_rust_subsidy_command_abi(const OpenTTDSubsidyServices *, uint16_t, CargoType, Source, Source);

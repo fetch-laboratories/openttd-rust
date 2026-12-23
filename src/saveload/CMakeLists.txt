@@ -5,7 +5,6 @@ add_files(
     company_sl.cpp
     game_sl.cpp
     gamelog_sl.cpp
-    industry_sl.cpp
     map_sl.cpp
     misc_sl.cpp
     oldloader.cpp
@@ -18,7 +17,6 @@ add_files(
     saveload_internal.h
     settings_sl.cpp
     station_sl.cpp
-    subsidy_sl.cpp
     town_sl.cpp
     vehicle_sl.cpp
     waypoint_sl.cpp

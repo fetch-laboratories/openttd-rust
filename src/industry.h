@@ -19,7 +19,7 @@
 #include "station_base.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
-#include "rust/industry_adapter.hpp"
+#include "rust/industry_ffi.h"
 #include "rust/station_catchment_ffi.h"
 #include "rust/owned_bytes.h"
 #include "rust/pool.hpp"
@@ -146,7 +146,7 @@ inline Industry *GetIndustryByTile(TileIndex tile) { return _industry_pool.Get(G
 inline uint16_t GetIndustryTypeCount(IndustryType type)
 {
 	assert(type < NUM_INDUSTRYTYPES);
-	return static_cast<uint16_t>(RustIndustryRegistry{type}.size());
+	return openttd_rust_industry_type_count(type);
 }
 
 /** The name of the industry, resolved when it is not cached. The view lasts until the names are cleared. */
@@ -156,42 +156,7 @@ inline std::string_view GetIndustryCachedName(const Industry *i)
 	return {reinterpret_cast<const char *>(name.data), name.size};
 }
 
-void PlantRandomFarmField(const Industry *i);
-
 bool IsTileForestIndustry(TileIndex tile);
-
-/** Data for managing the number of industries of a single industry type. */
-struct IndustryTypeBuildData {
-	uint32_t probability;  ///< Relative probability of building this industry.
-	uint8_t   min_number;   ///< Smallest number of industries that should exist (either \c 0 or \c 1).
-	uint16_t target_count; ///< Desired number of industries of this type.
-	uint16_t max_wait;     ///< Starting number of turns to wait (copied to #wait_count).
-	uint16_t wait_count;   ///< Number of turns to wait before trying to build again.
-
-	void Reset();
-
-};
-
-/**
- * Data for managing the number and type of industries in the game.
- */
-struct IndustryBuildData {
-	RustIndustryBuilderOwner owner{openttd_rust_industry_builder_new(), openttd_rust_industry_builder_destroy};
-	OpenTTDIndustryBuilderFields &Fields() const { return *openttd_rust_industry_builder_fields(this->owner.get()); }
-	IndustryTypeBuildData *builddata = reinterpret_cast<IndustryTypeBuildData *>(this->Fields().builddata);
-	uint32_t &wanted_inds = this->Fields().wanted_inds;
-	uint32_t &daily_counter = this->Fields().daily_counter;
-	uint32_t &daily_increment = this->Fields().daily_increment;
-	uint32_t &sound_tile = this->Fields().sound_tile;
-	uint8_t &sound_ctr = this->Fields().sound_ctr;
-
-	void Reset();
-
-
-};
-
-extern IndustryBuildData _industry_builder;
-
 
 /** Special values for the industry list window for the data parameter of #InvalidateWindowData. */
 enum IndustryDirectoryInvalidateWindowData : uint8_t {
@@ -200,7 +165,6 @@ enum IndustryDirectoryInvalidateWindowData : uint8_t {
 	IDIWD_FORCE_RESORT,
 };
 
-void TrimIndustryAcceptedProduced(Industry *ind);
 const OpenTTDIndustryServices &GetIndustryRustServices();
 const OpenTTDIndustryLifecycleServices &GetIndustryLifecycleRustServices();
 

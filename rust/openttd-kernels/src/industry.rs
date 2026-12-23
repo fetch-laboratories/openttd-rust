@@ -15,6 +15,7 @@ use crate::bitmath_func::{gb, has_bit, sb};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::company_type::{CompanyID, Owner};
 use crate::economy_type::EconomyType;
+use crate::game_state::GameState;
 use crate::history::{get_and_reset_accumulated_average, rotate_history, update_valid_history};
 use crate::history_type::{HISTORY_YEAR, LAST_MONTH, THIS_MONTH};
 use crate::industry_type::{
@@ -52,7 +53,6 @@ use crate::tilearea::TileArea;
 use crate::timer_game_tick::{DAY_TICKS, INDUSTRY_CUT_TREE_TICKS, INDUSTRY_PRODUCE_TICKS};
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ffi::c_void;
 use std::ptr;
 pub(crate) mod definitions;
 pub(crate) mod record;
@@ -177,48 +177,25 @@ pub struct Builder {
     /// `Industry::industries`: the industry IDs of each type, in ascending order.
     registry: [Vec<IndustryID>; TYPES],
 }
-#[repr(C)]
-pub struct Slots {
-    pub data: *mut c_void,
-    pub size: usize,
-}
-fn view<T>(v: &mut Vec<T>) -> Slots {
-    Slots {
-        data: v.as_mut_ptr().cast(),
-        size: v.len(),
-    }
-}
-/// Allocate the single builder owner for its C++ shell.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_industry_builder_new() -> *mut Builder {
-    Box::into_raw(Box::new(Builder {
-        registry: std::array::from_fn(|_| Vec::new()),
-        fields: BuilderFields {
-            builddata: [BuildFields::default(); TYPES],
-            wanted_inds: 0,
-            daily_counter: 0,
-            daily_increment: 0,
-            sound_tile: 0,
-            sound_ctr: 0,
-        },
-    }))
-}
-/// # Safety
-/// Unique live builder handle; all nonowning views have ended.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_builder_destroy(owner: *mut Builder) {
-    unsafe {
-        drop(Box::from_raw(owner));
-    }
-}
-/// # Safety
-/// Live builder shell, serial access only. No allocation or callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_builder_fields(
-    owner: *mut Builder,
-) -> *mut BuilderFields {
-    unsafe { ptr::addr_of_mut!((*owner).fields) }
-}
+/// `_industry_builder` with `Industry::industries`: the in-game manager of industries, which
+/// lives for the process. No borrow of the registry spans a callback, a resolver or a deletion.
+static INDUSTRY_BUILDER: GameState<Builder> = GameState::new(Builder {
+    fields: BuilderFields {
+        builddata: [BuildFields {
+            probability: 0,
+            min_number: 0,
+            target_count: 0,
+            max_wait: 0,
+            wait_count: 0,
+        }; TYPES],
+        wanted_inds: 0,
+        daily_counter: 0,
+        daily_increment: 0,
+        sound_tile: 0,
+        sound_ctr: 0,
+    },
+    registry: [const { Vec::new() }; TYPES],
+});
 
 /// Spec facts of one industry's type, read together as the original did.
 #[derive(Clone, Copy)]
@@ -270,7 +247,7 @@ crate::abi::service_table! {
 }
 impl Services {
     /// The immutable shared table outlives every synchronous industry entry.
-    fn shared(&self) -> &crate::services::Services {
+    pub(crate) fn shared(&self) -> &crate::services::Services {
         unsafe { &*self.shared }
     }
     /// The immutable environment table outlives every synchronous industry entry.
@@ -393,7 +370,7 @@ fn produced(i: *mut Industry, slot: usize) -> *mut ProducedCargo {
     // original's subscript requires; the vector's borrow ends here.
     unsafe { (*i).produced.as_mut_ptr().add(slot) }
 }
-fn accepted(i: *mut Industry, slot: usize) -> *mut AcceptedCargo {
+pub(crate) fn accepted(i: *mut Industry, slot: usize) -> *mut AcceptedCargo {
     // SAFETY: A live industry under the game-state mutex, and `slot` is below the length, as the
     // original's subscript requires; the vector's borrow ends here.
     unsafe { (*i).accepted.as_mut_ptr().add(slot) }
@@ -402,7 +379,7 @@ fn produced_count(i: *mut Industry) -> usize {
     // SAFETY: A live industry under the game-state mutex; the vector's borrow ends here.
     unsafe { (*i).produced.len() }
 }
-fn accepted_count(i: *mut Industry) -> usize {
+pub(crate) fn accepted_count(i: *mut Industry) -> usize {
     // SAFETY: A live industry under the game-state mutex; the vector's borrow ends here.
     unsafe { (*i).accepted.len() }
 }
@@ -415,7 +392,7 @@ unsafe fn get_produced(i: *const Industry, slot: usize) -> *const ProducedCargo 
     produced.get(slot).map_or(&raw const EMPTY, ptr::from_ref)
 }
 /// `Industry::GetAccepted`. The shared empty slot is immutable, as in the header.
-unsafe fn get_accepted(i: *const Industry, slot: usize) -> *const AcceptedCargo {
+pub(crate) unsafe fn get_accepted(i: *const Industry, slot: usize) -> *const AcceptedCargo {
     struct Empty(AcceptedCargo);
     // SAFETY: immutable static, null history pointer; no mutation is exposed.
     unsafe impl Sync for Empty {}
@@ -527,7 +504,7 @@ fn produce_industry_goods_helper(i: *mut Industry, s: &Services, scale: bool) {
     clippy::cast_possible_truncation,
     reason = "ProduceIndustryGoods keeps the original's implicit C++ integer conversions"
 )]
-fn produce_industry_goods(i: *mut Industry, svc: &Services, builder: *mut Builder) {
+fn produce_industry_goods(i: *mut Industry, svc: &Services) {
     let indsp = spec_of(i);
     // play a sound?
     // SAFETY: A live industry under the game-state mutex; one field-sized load.
@@ -635,7 +612,7 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services, builder: *mut Builde
             if parameter == 0 {
                 plant_random_farm_field_with_settings(i, id, map, svc);
             } else {
-                chop_lumber_mill_trees(i, id, map, svc, builder);
+                chop_lumber_mill_trees(i, id, map, svc);
             }
         }
     }
@@ -660,12 +637,12 @@ fn trigger_industry_tick(i: *mut Industry, svc: &Services) {
 /// `OnTick_Industry`.
 ///
 /// # Safety
-/// Live builder and synchronous services; C++ supplies serial world
+/// Live synchronous services; C++ supplies serial world
 /// access and terminating noexcept environmental failures. No borrowed
 /// reference survives a service, including recursive production on construction.
-pub(crate) unsafe fn on_tick_industry(builder: *mut Builder, services: *const Services) {
+pub(crate) unsafe fn on_tick_industry(services: *const Services) {
     let s = unsafe { &*services };
-    let b = build_fields(builder);
+    let b = build_fields();
     unsafe {
         if (*b).sound_ctr != 0 {
             (*b).sound_ctr = (*b).sound_ctr.wrapping_add(1);
@@ -691,7 +668,7 @@ pub(crate) unsafe fn on_tick_industry(builder: *mut Builder, services: *const Se
         return;
     }
     for i in INDUSTRY_POOL.iter() {
-        produce_industry_goods(i, s, builder);
+        produce_industry_goods(i, s);
         let index = u64::from(industry_index(i).base());
         if (s.shared().tick_counter)().wrapping_add(index) % DAY_TICKS as u64 == 0 {
             for n in 0..accepted_count(i) {
@@ -844,11 +821,7 @@ fn update_industry_statistics(i: *mut Industry) {
 /// `CanCloseLastInstance` must be set (which, by default, it is not) and the count of
 /// industries of this type must one (or lower) in order to be protected against closure.
 /// Returns true if protection is on, false otherwise (except for oil wells).
-fn check_industry_close_down_protection(
-    o: Observation,
-    builder: *const Builder,
-    s: &Services,
-) -> bool {
+fn check_industry_close_down_protection(o: Observation, s: &Services) -> bool {
     // oil wells (or the industries with that flag set) are always allowed to closedown
     if o.behaviour.test(IndustryBehaviour::DontIncrProd)
         && s.shared().settings().landscape() == LandscapeType::Temperate
@@ -856,7 +829,7 @@ fn check_industry_close_down_protection(
         return false;
     }
     !o.behaviour.test(IndustryBehaviour::CanCloseLastInstance)
-        && get_industry_type_count(builder, o.kind, s) <= 1
+        && get_industry_type_count(o.kind) <= 1
 }
 const PERCENT_TRANSPORTED_60: u32 = 153;
 const PERCENT_TRANSPORTED_80: u32 = 204;
@@ -873,12 +846,7 @@ const PERCENT_TRANSPORTED_80: u32 = 204;
     clippy::too_many_lines,
     reason = "ChangeIndustryProduction is ported as the original's single body; its length is tracked in the Clippy debt ledger"
 )]
-fn change_industry_production(
-    i: *mut Industry,
-    builder: *const Builder,
-    svc: &Services,
-    monthly: bool,
-) {
+fn change_industry_production(i: *mut Industry, svc: &Services, monthly: bool) {
     let obs = observe(i);
     let mut str = STR_NULL;
     let mut closeit = false;
@@ -1172,7 +1140,7 @@ fn change_industry_production(
     }
     // Close if needed and allowed
     if closeit
-        && !check_industry_close_down_protection(obs, builder, svc)
+        && !check_industry_close_down_protection(obs, svc)
         && !ctlflags(i).test(IndustryControlFlag::NoClosure)
     {
         // SAFETY: A live industry under the game-state mutex; no reference spans a call.
@@ -1339,13 +1307,30 @@ fn get_industry_game_play_probability(it: IndustryType, s: &Services) -> (u16, u
         u8::from(behaviour.test(IndustryBehaviour::CanCloseLastInstance)),
     )
 }
-fn build_fields(builder: *mut Builder) -> *mut BuilderFields {
-    unsafe { ptr::addr_of_mut!((*builder).fields) }
+fn build_fields() -> *mut BuilderFields {
+    // SAFETY: The process-lifetime builder; an address, with no reference formed.
+    unsafe { &raw mut (*INDUSTRY_BUILDER.get()).fields }
 }
 /// `&_industry_builder.daily_counter`, which the economy chunk saves as
 /// `industry_daily_change_counter`.
-pub(crate) fn daily_counter(builder: *mut Builder) -> *mut u32 {
-    unsafe { ptr::addr_of_mut!((*build_fields(builder)).daily_counter) }
+pub(crate) fn daily_counter() -> *mut u32 {
+    unsafe { ptr::addr_of_mut!((*build_fields()).daily_counter) }
+}
+/// `&_industry_builder.wanted_inds`, which `IBLD` saves.
+pub(crate) fn wanted_inds() -> *mut u32 {
+    // SAFETY: The process-lifetime builder; an address, with no reference formed.
+    unsafe { &raw mut (*build_fields()).wanted_inds }
+}
+/// `_industry_builder.builddata + it`, which `ITBL` saves.
+pub(crate) fn industry_type_build_data(it: IndustryType) -> *mut BuildFields {
+    builddata(build_fields(), it)
+}
+/// `IndustryTypeBuildData::Reset` of every entry.
+pub(crate) fn reset_industry_type_build_data() {
+    for it in industry_types() {
+        // SAFETY: The builder's own entry, of which no borrow is held.
+        unsafe { (*industry_type_build_data(it)).reset() };
+    }
 }
 /// `IndustryBuildData::builddata[it]`.
 fn builddata(b: *mut BuilderFields, it: IndustryType) -> *mut BuildFields {
@@ -1366,36 +1351,26 @@ impl BuildFields {
     }
 }
 /// `IndustryBuildData::Reset`: completely reset the industry build data.
-fn industry_build_data_reset(builder: *mut Builder) {
-    let b = build_fields(builder);
-    unsafe {
-        (*b).wanted_inds = total(builder).wrapping_shl(16);
-        for it in industry_types() {
-            (*builddata(b, it)).reset();
-        }
-    }
-}
-/// # Safety
-/// Live exclusive builder operation, with source total-count service.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_build_reset(b: *mut Builder, _s: *const Services) {
-    industry_build_data_reset(b);
+pub(crate) fn industry_build_data_reset() {
+    // SAFETY: The builder's own field, of which no borrow is held.
+    unsafe { *wanted_inds() = total().wrapping_shl(16) };
+    reset_industry_type_build_data();
 }
 /// lower 16 bits is a float fraction, 3.5 industries per decade, divided by 10 * 12 months.
 const NEWINDS_PER_MONTH: u32 = 0x38000 / (10 * 12);
 /// `IndustryBuildData::EconomyMonthlyLoop`: monthly update of industry build data.
-fn industry_build_data_economy_monthly_loop(builder: *mut Builder, s: &Services) {
+fn industry_build_data_economy_monthly_loop(s: &Services) {
     // 'no industries' setting.
     if s.industry_density() == crate::settings_type::IndustryDensity::ID_FUND_ONLY {
         return;
     }
-    let b = build_fields(builder);
+    let b = build_fields();
     // To prevent running out of unused industries for the player to connect,
     // add a fraction of new industries each month, but only if the manager can keep up.
     // At most 2 industries for small maps, and 100 at the biggest map (about 6 months
     // industry build attempts).
     let max_behind = 1 + s.scale_by_map_size(3).min(99);
-    if total(builder).wrapping_add(max_behind) >= unsafe { (*b).wanted_inds >> 16 } {
+    if total().wrapping_add(max_behind) >= unsafe { (*b).wanted_inds >> 16 } {
         let increment = s.scale_by_map_size(NEWINDS_PER_MONTH);
         unsafe {
             (*b).wanted_inds = (*b).wanted_inds.wrapping_add(increment);
@@ -1403,8 +1378,8 @@ fn industry_build_data_economy_monthly_loop(builder: *mut Builder, s: &Services)
     }
 }
 /// `IndustryBuildData::SetupTargetCount`: decide how many industries of each type are needed.
-fn setup_target_count(builder: *mut Builder, s: &Services) {
-    let b = build_fields(builder);
+fn setup_target_count(s: &Services) {
+    let b = build_fields();
     let mut changed = false;
     // Number of industries planned in the industry build data.
     let mut num_planned = 0u32;
@@ -1461,14 +1436,9 @@ fn setup_target_count(builder: *mut Builder, s: &Services) {
     clippy::cast_possible_truncation,
     reason = "GetIndustryTypeCount's static_cast<uint16_t> of the registry size"
 )]
-pub(crate) fn get_industry_type_count(
-    builder: *const Builder,
-    it: IndustryType,
-    s: &Services,
-) -> u16 {
-    native_assert!(s.assertions() => it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
-    // SAFETY: The live builder owns the per-type registry; immediate length read.
-    unsafe { (&(*builder).registry)[usize::from(it.base())].len() as u16 }
+pub(crate) fn get_industry_type_count(it: IndustryType) -> u16 {
+    native_assert!(it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
+    industries_of_type_count(it) as u16
 }
 /// Try to place the industry in the game. Since there is no feedback why placement fails,
 /// there is no other option than to try a few times before concluding it does not work.
@@ -1478,7 +1448,6 @@ fn place_industry(
     kind: IndustryType,
     creation_type: IndustryAvailabilityCallType,
     try_hard: bool,
-    builder: *mut Builder,
     s: &Services,
 ) -> *mut Industry {
     let world = crate::map_func::World::new(s.shared());
@@ -1487,10 +1456,9 @@ fn place_industry(
         let tile = world
             .dimensions
             .random_tile_seed(world.size_y(), s.shared().random());
-        // SAFETY: `builder` and `s` are live for the synchronous creation attempt.
-        let ind = unsafe {
-            transaction::create_new_industry_with_services(builder, tile, kind, creation_type, s)
-        };
+        // SAFETY: `s` is live for the synchronous creation attempt.
+        let ind =
+            unsafe { transaction::create_new_industry_with_services(tile, kind, creation_type, s) };
         if !ind.is_null() {
             return ind;
         }
@@ -1503,9 +1471,9 @@ fn place_industry(
     clippy::cast_sign_loss,
     reason = "IndustryBuildData::TryBuildNewIndustry keeps the original's implicit C++ integer conversions"
 )]
-fn try_build_new_industry(builder: *mut Builder, s: &Services) {
-    setup_target_count(builder, s);
-    let b = build_fields(builder);
+fn try_build_new_industry(s: &Services) {
+    setup_target_count(s);
+    let b = build_fields();
     // Number of industries that need to be build.
     let mut missing = 0i32;
     // Number of industry types eligible for build.
@@ -1516,22 +1484,22 @@ fn try_build_new_industry(builder: *mut Builder, s: &Services) {
     let mut forced_build = IndustryType::NUM_INDUSTRYTYPES;
     for it in industry_types() {
         let f = builddata(b, it);
-        let difference = unsafe { i32::from((*f).target_count) }
-            - i32::from(get_industry_type_count(builder, it, s));
+        let difference =
+            unsafe { i32::from((*f).target_count) } - i32::from(get_industry_type_count(it));
         missing = missing.wrapping_add(difference);
         // This type may not be built now.
         if unsafe { (*f).wait_count > 0 } {
             continue;
         }
         if difference > 0 {
-            if i32::from(get_industry_type_count(builder, it, s)) == 0
+            if i32::from(get_industry_type_count(it)) == 0
                 && unsafe { (*f).min_number > 0 }
                 // An industry that should exist at least once, is not available. Force it,
                 // trying the most needed one first.
                 && (forced_build == IndustryType::NUM_INDUSTRYTYPES
                     || difference
                         > unsafe { i32::from((*builddata(b, forced_build)).target_count) }
-                            - i32::from(get_industry_type_count(builder, forced_build, s)))
+                            - i32::from(get_industry_type_count(forced_build)))
             {
                 forced_build = it;
             }
@@ -1561,7 +1529,7 @@ fn try_build_new_industry(builder: *mut Builder, s: &Services) {
                 // Type may not be built now.
                 if unsafe { (*f).wait_count == 0 } {
                     let difference = unsafe { i32::from((*f).target_count) }
-                        - i32::from(get_industry_type_count(builder, it, s));
+                        - i32::from(get_industry_type_count(it));
                     // Too many of this kind.
                     if difference > 0 {
                         if count == 1 || r < difference as u32 {
@@ -1574,7 +1542,7 @@ fn try_build_new_industry(builder: *mut Builder, s: &Services) {
             }
             native_assert!(s.assertions() => it.base() < IndustryType::NUM_INDUSTRYTYPES.base()
                     && unsafe { (*builddata(b, it)).target_count }
-                        > get_industry_type_count(builder, it, s));
+                        > get_industry_type_count(it));
             it
         } else {
             forced_build
@@ -1584,7 +1552,6 @@ fn try_build_new_industry(builder: *mut Builder, s: &Services) {
             it,
             IndustryAvailabilityCallType::IACT_RANDOMCREATION,
             false,
-            builder,
             s,
         );
         let f = builddata(b, it);
@@ -1620,11 +1587,11 @@ fn try_build_new_industry(builder: *mut Builder, s: &Services) {
 /// changes.
 ///
 /// # Safety
-/// Live builder and original ordered daily timer invocation. The company services
+/// Original ordered daily timer invocation. The company services
 /// temporarily change and restore the original current company.
-pub(crate) unsafe fn economy_industries_daily(builder: *mut Builder, services: *const Services) {
+pub(crate) unsafe fn economy_industries_daily(services: *const Services) {
     let s = unsafe { &*services };
-    let b = build_fields(builder);
+    let b = build_fields();
     unsafe {
         (*b).daily_counter = (*b).daily_counter.wrapping_add((*b).daily_increment);
     }
@@ -1645,14 +1612,14 @@ pub(crate) unsafe fn economy_industries_daily(builder: *mut Builder, services: *
     // Between 3% and 9% chance of creating a new industry.
     let mut perc = 3;
     let wanted = unsafe { (*b).wanted_inds >> 16 };
-    if wanted > total(builder) {
-        perc = (perc + wanted - total(builder)).min(9);
+    if wanted > total() {
+        perc = (perc + wanted - total()).min(9);
     }
     for _ in 0..change_loop {
         if crate::random_func::chance16(s.shared(), perc, 100) {
-            try_build_new_industry(builder, s);
+            try_build_new_industry(s);
         } else if let Some(i) = random_industry(s) {
-            change_industry_production(i, builder, s, false);
+            change_industry_production(i, s, false);
             set_window_dirty(
                 WindowClass::WC_INDUSTRY_VIEW,
                 WindowNumber::from(industry_index(i)),
@@ -1668,12 +1635,12 @@ pub(crate) unsafe fn economy_industries_daily(builder: *mut Builder, services: *
 /// Every economy month handler for the industries (`_economy_industries_monthly`).
 ///
 /// # Safety
-/// Live builder and original ordered monthly invocation. Destruction happens only
+/// Original ordered monthly invocation. Destruction happens only
 /// after statistics and with all Rust borrows of the industry ended; next ID matches pool order.
-pub(crate) unsafe fn economy_industries_monthly(builder: *mut Builder, services: *const Services) {
+pub(crate) unsafe fn economy_industries_monthly(services: *const Services) {
     let s = unsafe { &*services };
     let cur_company = unsafe { (s.company_none)() };
-    industry_build_data_economy_monthly_loop(builder, s);
+    industry_build_data_economy_monthly_loop(s);
     for i in INDUSTRY_POOL.iter() {
         update_industry_statistics(i);
         // SAFETY: A live industry under the game-state mutex; one field-sized load.
@@ -1681,7 +1648,7 @@ pub(crate) unsafe fn economy_industries_monthly(builder: *mut Builder, services:
             // SAFETY: The visited industry, which the walk does not read again.
             unsafe { delete_industry(i, s) };
         } else {
-            change_industry_production(i, builder, s, true);
+            change_industry_production(i, s, true);
             set_window_dirty(
                 WindowClass::WC_INDUSTRY_VIEW,
                 WindowNumber::from(industry_index(i)),
@@ -1694,17 +1661,11 @@ pub(crate) unsafe fn economy_industries_monthly(builder: *mut Builder, services:
         (s.directory_dirty)(IndustryDirectoryInvalidateWindowData::IDIWD_PRODUCTION_CHANGE.0);
     }
 }
-/// # Safety
-/// As `trim_industry_accepted_produced`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_trim(i: *mut Industry) {
-    unsafe { trim_industry_accepted_produced(i) };
-}
 /// `TrimIndustryAcceptedProduced`.
 ///
 /// # Safety
 /// Live industry with no outstanding iterators. Rust owns removal/history freeing.
-unsafe fn trim_industry_accepted_produced(i: *mut Industry) {
+pub(crate) unsafe fn trim_industry_accepted_produced(i: *mut Industry) {
     // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
     unsafe {
         let a = &mut (*i).accepted;
@@ -1903,7 +1864,7 @@ fn plant_random_farm_field(
         plant_farm_field(tile, id, map, s, landscape);
     }
 }
-fn tick_map(s: &Services) -> Map {
+pub(crate) fn tick_map(s: &Services) -> Map {
     let world = crate::map_func::World::new(s.shared());
     Map {
         size_x: world.dimensions.size_x(),
@@ -1912,28 +1873,20 @@ fn tick_map(s: &Services) -> Map {
     }
 }
 /// `PlantRandomFarmField`, reading the landscape from the game settings.
-fn plant_random_farm_field_with_settings(i: *mut Industry, id: IndustryID, map: Map, s: &Services) {
+pub(crate) fn plant_random_farm_field_with_settings(
+    i: *mut Industry,
+    id: IndustryID,
+    map: Map,
+    s: &Services,
+) {
     plant_random_farm_field(i, id, map, s, &|| s.shared().settings().landscape());
-}
-/// # Safety
-/// Live industry, synchronous map/RNG services. No references to it cross calls.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_farm(i: *mut Industry, s: *const Services) {
-    let s = unsafe { &*s };
-    plant_random_farm_field_with_settings(i, industry_index(i), tick_map(s), s);
 }
 /// Perform a circular search around the Lumber Mill in order to find trees to cut.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "ChopLumberMillTrees keeps the original's implicit C++ integer conversions"
 )]
-fn chop_lumber_mill_trees(
-    i: *mut Industry,
-    id: IndustryID,
-    map: Map,
-    s: &Services,
-    builder: *mut Builder,
-) {
+fn chop_lumber_mill_trees(i: *mut Industry, id: IndustryID, map: Map, s: &Services) {
     // Don't process lumber mill if cargo is not set up correctly.
     // SAFETY: A live slot of a live industry, under the game-state mutex; one field-sized load.
     if produced_count(i) == 0 || unsafe { !is_valid_cargo_type((*produced(i, 0)).cargo) } {
@@ -1966,7 +1919,7 @@ fn chop_lumber_mill_trees(
         let info = unsafe { (s.farm_tile)(tile) };
         if TileType::from_underlying(info.kind) == TileType::MP_TREES && info.grown != 0 {
             // found a tree
-            let b = build_fields(builder);
+            let b = build_fields();
             unsafe {
                 (*b).sound_ctr = 1;
                 (*b).sound_tile = tile;
@@ -2282,24 +2235,12 @@ pub(crate) fn industry_production_callback(i: *mut Industry, reason: i32, s: &Se
     );
 }
 
-/// # Safety
-/// Live builder record; resetting has no callback or allocation.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_build_type_reset(fields: *mut BuildFields) {
-    unsafe { (*fields).reset() };
-}
 /// `StartupIndustryDailyChanges`: initialize the variables that will maintain the daily
 /// industry change system. `init_counter` specifies if the counter is required to be
 /// initialized.
-///
-/// # Safety
-/// Live builder; native map-size preconditions constrain the original shift.
-pub(crate) unsafe fn startup_industry_daily_changes(
-    builder: *mut Builder,
-    map_bits: u32,
-    init_counter: bool,
-) {
-    let fields = build_fields(builder);
+/// The map's size limits bound the shift.
+pub(crate) fn startup_industry_daily_changes(map_bits: u32, init_counter: bool) {
+    let fields = build_fields();
     unsafe {
         // After getting map size, it needs to be scaled appropriately and divided by 31,
         // which stands for the days in a month.
@@ -2323,80 +2264,61 @@ pub(crate) unsafe fn set_text(i: *mut Industry, text: crate::services::ByteSpan)
     // SAFETY: The caller's contract; the bytes are copied before the old text is freed.
     unsafe { (*i).text = crate::industrytype::NativeVec::from_vec(text.bytes().to_vec()) };
 }
-/// # Safety
-/// Live builder and valid original type. View ends before registry mutation.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_registry_view(
-    owner: *mut Builder,
-    kind: u8,
-) -> Slots {
-    unsafe { view(&mut (*owner).registry[usize::from(kind)]) }
+/// `Industry::industries[type]`: the industry IDs of each type, in ascending order.
+fn industries_of_type(kind: IndustryType) -> *mut Vec<IndustryID> {
+    // SAFETY: The process-lifetime builder; the address of one element, with no reference formed.
+    unsafe { &raw mut (*INDUSTRY_BUILDER.get()).registry[usize::from(kind.base())] }
 }
-/// # Safety
-/// Live builder and valid original type. No registry view survives this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_registry_insert(
-    owner: *mut Builder,
-    kind: u8,
-    id: u16,
-) {
-    unsafe {
-        industry_registry_insert(
-            owner,
-            IndustryType::from_base(kind),
-            IndustryID::from_base(id),
-        );
-    }
+/// `Industry::industries[type].size()`.
+fn industries_of_type_count(kind: IndustryType) -> usize {
+    // SAFETY: The builder's registry; the borrow ends with the read.
+    unsafe { (&*industries_of_type(kind)).len() }
 }
-/// `Industry::industries[type].insert(index)`: add the industry to its type's sorted
-/// registry.
-/// # Safety
-/// Live builder and valid original type. No registry view survives this call.
-pub(crate) unsafe fn industry_registry_insert(
-    owner: *mut Builder,
-    kind: IndustryType,
-    id: IndustryID,
-) {
-    let registry = unsafe { &mut (*owner).registry[usize::from(kind.base())] };
+/// `Industry::industries[type][n]`.
+fn industries_of_type_at(kind: IndustryType, n: usize) -> IndustryID {
+    // SAFETY: The builder's registry; the borrow ends with the copy.
+    unsafe { (&*industries_of_type(kind))[n] }
+}
+/// `Industry::industries[type].insert(index)`: add the industry to its type's sorted registry.
+pub(crate) fn industry_registry_insert(kind: IndustryType, id: IndustryID) {
+    // SAFETY: The builder's registry, of which no other borrow is held.
+    let registry = unsafe { &mut *industries_of_type(kind) };
     if let Err(index) = registry.binary_search(&id) {
         registry.insert(index, id);
     }
 }
-/// # Safety
-/// Live builder and valid original type. No registry view survives this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_registry_erase(
-    owner: *mut Builder,
-    kind: u8,
-    id: u16,
-) {
-    unsafe {
-        industry_registry_erase(
-            owner,
-            IndustryType::from_base(kind),
-            IndustryID::from_base(id),
-        );
-    }
-}
-/// `Industry::industries[type].erase(index)`: remove the industry from its type's
-/// registry.
-/// # Safety
-/// Live builder and valid original type. No registry view survives this call.
-pub(crate) unsafe fn industry_registry_erase(
-    owner: *mut Builder,
-    kind: IndustryType,
-    id: IndustryID,
-) {
-    let registry = unsafe { &mut (*owner).registry[usize::from(kind.base())] };
+/// `Industry::industries[type].erase(index)`: remove the industry from its type's registry.
+pub(crate) fn industry_registry_erase(kind: IndustryType, id: IndustryID) {
+    // SAFETY: The builder's registry, of which no other borrow is held.
+    let registry = unsafe { &mut *industries_of_type(kind) };
     if let Ok(index) = registry.binary_search(&id) {
         registry.remove(index);
     }
 }
-/// # Safety
-/// Live builder and valid original type. No registry view survives this call.
+/// `InitializeIndustries`: the total the build data is reset to is read from the registry just
+/// cleared. The sound counter keeps its value, as in the original.
+pub(crate) fn initialize_industries() {
+    for kind in industry_types() {
+        // SAFETY: The builder's registry, of which no other borrow is held.
+        unsafe { (*industries_of_type(kind)).clear() };
+    }
+    // SAFETY: The builder's own field.
+    unsafe { (*build_fields()).sound_tile = 0 };
+    industry_build_data_reset();
+}
+/// `InitializeIndustries`, for C++.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_registry_clear(owner: *mut Builder, kind: u8) {
-    unsafe { (*owner).registry[usize::from(kind)].clear() };
+pub extern "C" fn openttd_rust_industry_initialize() {
+    initialize_industries();
+}
+/// `Industry::GetIndustryTypeCount`, for C++, whose caller holds the assertion.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "GetIndustryTypeCount's static_cast<uint16_t> of the registry size"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_industry_type_count(kind: u8) -> u16 {
+    industries_of_type_count(IndustryType::from_base(kind)) as u16
 }
 
 /// `Industry::location.tile`, the one field of the location a caller reads.
@@ -2478,7 +2400,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryTransactionContext" ["industry"] => crate::industry::TransactionContext {
         map,
-        builder,
         production,
         generation,
         construction,
@@ -2559,25 +2480,6 @@ crate::abi::layouts! {
         set_random_bits,
 
     };
-    "OpenTTDIndustryBuildFields" ["industry"] => BuildFields {
-        probability,
-        min_number,
-        target_count,
-        max_wait,
-        wait_count,
-    };
-    "OpenTTDIndustryBuilderFields" ["industry"] => BuilderFields {
-        builddata,
-        wanted_inds,
-        daily_counter,
-        daily_increment,
-        sound_tile,
-        sound_ctr,
-    };
-    "OpenTTDIndustrySlots" ["industry"] => Slots {
-        data,
-        size,
-    };
     "OpenTTDIndustryMap" ["industry"] => Map {
         size_x,
         size_y,
@@ -2589,6 +2491,59 @@ crate::abi::layouts! {
         ground,
         grown,
     };
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+
+    /// `Industry::industries` is a `std::set` for each type: ascending, without duplicates, and
+    /// erasing an absent ID changes nothing. `InitializeIndustries` empties every type and resets
+    /// the build data to that empty total, but keeps the sound counter. The game loop builds
+    /// industries and the main thread reads a type's count for the small map, so both see one
+    /// registry.
+    #[test]
+    fn the_type_registry_is_ascending_and_cleared_before_the_build_data() {
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _industries = record::fixture::TestIndustries::new();
+        let [kind, other] = [3, 4].map(IndustryType::from_base);
+        let ids = |kind| -> Vec<u16> {
+            (0..industries_of_type_count(kind))
+                .map(|n| industries_of_type_at(kind, n).base())
+                .collect()
+        };
+        for id in [9, 1, 9, 5] {
+            industry_registry_insert(kind, IndustryID::from_base(id));
+        }
+        assert_eq!(ids(kind), [1, 5, 9]);
+        let count = std::thread::spawn(|| openttd_rust_industry_type_count(3));
+        assert_eq!(count.join().unwrap(), 3);
+        industry_registry_erase(kind, IndustryID::from_base(5));
+        industry_registry_erase(kind, IndustryID::from_base(99));
+        assert_eq!((ids(kind), ids(other)), (vec![1, 9], vec![]));
+        industry_registry_insert(kind, IndustryID::from_base(5));
+        assert_eq!(ids(kind), [1, 5, 9]);
+
+        industry_build_data_reset();
+        let b = build_fields();
+        // SAFETY: The builder's own fields, under the test's lock.
+        unsafe {
+            assert_eq!((*b).wanted_inds, 3 << 16);
+            (*b).sound_tile = 7;
+            (*b).sound_ctr = 9;
+            (*industry_type_build_data(other)).max_wait = 6;
+        }
+        initialize_industries();
+        assert_eq!(ids(kind), []);
+        // SAFETY: As above.
+        unsafe {
+            assert_eq!(((*b).wanted_inds, (*b).sound_tile), (0, 0));
+            assert_eq!(std::mem::take(&mut (*b).sound_ctr), 9);
+            assert_eq!((*industry_type_build_data(other)).max_wait, 1);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2726,7 +2681,7 @@ mod production_policy_tests {
     extern "C" fn catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
     }
-    extern "C" fn random(_: *mut c_void) -> u32 {
+    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
         let value = RNG.get();
         RNG.set(value + 1);
         value
@@ -3186,7 +3141,7 @@ mod production_policy_tests {
     /// purchase groups.
     type CorpusSpec = (
         u32,
-        *const c_void,
+        *const std::ffi::c_void,
         *const crate::newgrf_spritegroup::SpriteGroup,
         *const crate::newgrf_spritegroup::SpriteGroup,
     );

@@ -1,0 +1,13 @@
+[
+  {
+    "retires": [
+      "ctest:Industry - ascending type registry"
+    ],
+    "oracle": "Industry::industries is a std::set<IndustryID> for each type in industry.h: ascending, without duplicates, and erasing an absent ID changes nothing. The expected IDs are the C++ case's.",
+    "observations": {
+      "the registry of a type stays ascending and without duplicates over inserts, erases and a clear, and leaves other types alone": [
+        "rust:lib:industry::registry_tests::the_type_registry_is_ascending_and_cleared_before_the_build_data"
+      ]
+    }
+  }
+]

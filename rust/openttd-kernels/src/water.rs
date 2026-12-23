@@ -93,7 +93,7 @@ impl WaterServices {
         // SAFETY: the native table names its immutable process-lifetime tables.
         unsafe { &*self.rail }
     }
-    fn clear(&self) -> &ClearServices {
+    pub(crate) fn clear(&self) -> &ClearServices {
         // SAFETY: as `rail`.
         unsafe { &*self.clear }
     }

@@ -57,7 +57,6 @@ struct SessionFixture {
 	OpenTTDCompanyFinanceServices finance{};
 	OpenTTDScheduleServices schedule{};
 	OpenTTDSessionServices services{};
-	OpenTTDIndustryBuilder *builder = openttd_rust_industry_builder_new();
 	bool animate = false;
 	bool in_loop = false;
 	bool skip_animation = false;
@@ -164,7 +163,6 @@ struct SessionFixture {
 		services.station = &stations;
 		services.links = &links;
 		services.visits = &visits;
-		services.industry_builder = builder;
 		services.window_tick = Nothing;
 		services.news = Nothing;
 		world.landscape = &storage;
@@ -191,7 +189,7 @@ struct SessionFixture {
 		this->animation_queue.reset();
 		this->skip_animation = false;
 	}
-	~SessionFixture() { openttd_rust_industry_builder_destroy(builder); active = previous; }
+	~SessionFixture() { active = previous; }
 	bool Run(GameMode mode = GM_EDITOR, PauseModes paused = {})
 	{
 		// Nested tile probes enter a fresh session while their outer fixture is

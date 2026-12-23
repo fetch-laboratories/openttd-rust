@@ -30,7 +30,10 @@
 //! `World`, and ordered registries are read directly, and `grffile` pointers must stay live for
 //! the active resolution; `Action2`, town, and storage calls may reenter, so no mutable borrow
 //! survives across them.
-use super::{Builder, INDUSTRY_POOL, Industry, LifecycleServices, TileServices, TownHandle};
+use super::{
+    INDUSTRY_POOL, Industry, LifecycleServices, TileServices, TownHandle, industries_of_type_at,
+    industries_of_type_count,
+};
 use crate::bitmath_func::{gb, has_bit, set_bit};
 use crate::cargo_registry::get_cargo_translation;
 use crate::cargo_type::CargoType;
@@ -289,30 +292,16 @@ pub(crate) fn get_relative_position(
     let y = map.tile_y(tile).wrapping_sub(map.tile_y(ind_tile)) as u8;
     (u32::from(y & 0xF) << 20) | (u32::from(x & 0xF) << 16) | (u32::from(y) << 8) | u32::from(x)
 }
-/// `Industry::industries[type].size()`.
-unsafe fn industries_of_type_count(builder: *const Builder, kind: IndustryType) -> usize {
-    unsafe { (&(*builder).registry)[usize::from(kind.base())].len() }
-}
-/// `Industry::industries[type][n]`.
-unsafe fn industries_of_type_at(
-    builder: *const Builder,
-    kind: IndustryType,
-    n: usize,
-) -> IndustryID {
-    unsafe { (&(*builder).registry)[usize::from(kind.base())][n] }
-}
 /// `GetClosestIndustry`.
 fn get_closest_industry(
     tile: TileIndex,
     kind: IndustryType,
     current: &ResolverContext,
-    builder: *const Builder,
     map: crate::map_func::Map,
 ) -> u32 {
     let mut best_dist = u32::MAX;
-    // SAFETY: The live builder; each registry read copies out one value.
-    for n in 0..unsafe { industries_of_type_count(builder, kind) } {
-        let industry = unsafe { industries_of_type_at(builder, kind, n) };
+    for n in 0..industries_of_type_count(kind) {
+        let industry = industries_of_type_at(kind, n);
         if industry == current.index() {
             continue;
         }
@@ -341,7 +330,6 @@ fn get_count_and_distance_of_closest_instance(
     layout_filter: u8,
     town_filter: bool,
     current: &ResolverContext,
-    builder: *const Builder,
     s: &ResolverServices,
 ) -> u32 {
     // Get the GRFID of the definition to look for in register 100h
@@ -380,17 +368,14 @@ fn get_count_and_distance_of_closest_instance(
         // If the filter is 0, it could be because none was specified as well as being really a 0.
         // In either case, just do the regular var67
         witness::hit(witness::INDUSTRY_RESOLVER_COUNT);
-        closest_dist = get_closest_industry(tile, industry_type, current, builder, map);
-        // SAFETY: the live builder; the count is copied out.
-        let industries = unsafe { industries_of_type_count(builder, industry_type) };
-        count = crate::math::clamp_to_u8(i64::from(industries as u16));
+        closest_dist = get_closest_industry(tile, industry_type, current, map);
+        count = crate::math::clamp_to_u8(i64::from(super::get_industry_type_count(industry_type)));
     } else {
         // Count only those who match the same industry type and layout filter
         // Unfortunately, we have to do it manually
         witness::hit(witness::INDUSTRY_RESOLVER_FILTERED_COUNT);
-        // SAFETY: The live builder; each registry read copies out one value.
-        for n in 0..unsafe { industries_of_type_count(builder, industry_type) } {
-            let industry = unsafe { industries_of_type_at(builder, industry_type, n) };
+        for n in 0..industries_of_type_count(industry_type) {
+            let industry = industries_of_type_at(industry_type, n);
             if industry == current.index() {
                 continue;
             }
@@ -443,7 +428,6 @@ pub(crate) fn industries_get_variable(
     variable: u8,
     parameter: u32,
     available: *mut bool,
-    builder: *const Builder,
     s: &ResolverServices,
 ) -> u32 {
     witness::hit(witness::INDUSTRY_RESOLVER_VARIABLE);
@@ -651,7 +635,7 @@ pub(crate) fn industries_get_variable(
             if kind >= IndustryType::NUM_INDUSTRYTYPES {
                 u32::MAX
             } else {
-                get_closest_industry(c.tile(), kind, c, builder, s.map())
+                get_closest_industry(c.tile(), kind, c, s.map())
             }
         }
         // Get town zone and Manhattan distance of closest town
@@ -699,7 +683,6 @@ pub(crate) fn industries_get_variable(
                 layout_filter,
                 town_filter,
                 c,
-                builder,
                 s,
             )
         }
@@ -1024,7 +1007,7 @@ pub unsafe extern "C" fn openttd_rust_storage_industry(
 }
 
 /// # Safety
-/// Live serialized invocation, resolver, builder and immutable table. No borrow
+/// Live serialized invocation, resolver and immutable table. No borrow
 /// of canonical owner/container state spans a native callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_variable(
@@ -1033,12 +1016,11 @@ pub unsafe extern "C" fn openttd_rust_industry_variable(
     var: u8,
     parameter: u32,
     available: *mut bool,
-    builder: *mut Builder,
     s: *const ResolverServices,
 ) -> u32 {
     // End the native context borrow before a synchronous service can reenter.
     let c = unsafe { *c };
-    industries_get_variable(&c, ro, var, parameter, available, builder, unsafe { &*s })
+    industries_get_variable(&c, ro, var, parameter, available, unsafe { &*s })
 }
 /// # Safety
 /// Live scope/resolver/table; original variable-specific map/industry preconditions.
@@ -2102,12 +2084,11 @@ mod tests {
     #[test]
     #[expect(
         unsafe_code,
-        reason = "a stand-in industry, its builder and the industry manager in an isolated child"
+        reason = "a stand-in industry, the builder and the industry manager in an isolated child"
     )]
     fn the_mapped_industry_type_is_shared_across_serialized_threads() {
         fn check() {
             let mut current = industry(IndustryID::from_base(0));
-            let builder = crate::industry::openttd_rust_industry_builder_new();
             let context = ResolverContext {
                 industry: &raw mut current,
                 town: ptr::null_mut(),
@@ -2129,10 +2110,10 @@ mod tests {
             };
             let mut available = true;
             let last = IndustryType::from_base(IndustryType::NUM_INDUSTRYTYPES.base() - 1);
-            // SAFETY: The live builder and context, which only this call reaches, and the
+            // SAFETY: The live context, which only this call reaches, and the
             // child's manager.
             let (count, id) = unsafe {
-                crate::industry::industry_registry_insert(builder, last, IndustryID::from_base(0));
+                crate::industry::industry_registry_insert(last, IndustryID::from_base(0));
                 (
                     super::industries_get_variable(
                         &context,
@@ -2140,7 +2121,6 @@ mod tests {
                         0x67,
                         126,
                         &raw mut available,
-                        builder,
                         &s,
                     ),
                     (*crate::override_manager::industry_mngr()).industry_get_id(126, 0x47_5475),

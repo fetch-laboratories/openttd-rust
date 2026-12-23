@@ -1,9 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `economy_sl.cpp`: code handling saving and loading of economy data. `ECMY`'s table
 //! addresses `_economy`, a Rust static (`company.rs`), and the industry builder's daily
-//! change counter, which the builder `_industry_builder` holds for the process; the builder
-//! is resolved once per entry. `CAPY`'s rows are the payment pool's records
-//! (`cargo_payment.rs`), which its table addresses in place between codec calls.
+//! change counter, in the builder's Rust static (`industry.rs`). `CAPY`'s rows are the payment
+//! pool's records (`cargo_payment.rs`), which its table addresses in place between codec calls.
 #![deny(unsafe_code)]
 
 use super::chunks::RustChunkHandler;
@@ -184,9 +183,8 @@ impl RustChunkHandler for CaprChunkHandler {
     }
 }
 
-/// `_economy_desc`, whose last entry addresses `counter`, the builder's daily change
-/// counter.
-fn economy_desc(counter: *mut u32) -> [SaveLoad; 10] {
+/// `_economy_desc`, whose last entry addresses the industry builder's daily change counter.
+fn economy_desc() -> [SaveLoad; 10] {
     [
         sle_condvar(
             b"old_max_loan_unround",
@@ -241,7 +239,7 @@ fn economy_desc(counter: *mut u32) -> [SaveLoad; 10] {
         ),
         sleg_condvar(
             b"industry_daily_change_counter",
-            counter.cast(),
+            crate::industry::daily_counter().cast(),
             VarTypes::SLE_UINT32,
             SaveLoadVersion::SLV_102,
             SaveLoadVersion::SL_MAX_VERSION,
@@ -270,37 +268,6 @@ pub(super) struct EcmyChunkHandler;
 /// The chunk of the economy.
 pub(super) static ECMY: EcmyChunkHandler = EcmyChunkHandler;
 
-/// The industry builder, which `_industry_builder` holds for the process and the economy
-/// chunk reaches through the sprite groups' binding of `RustIndustryBuilderState()`.
-#[allow(
-    unsafe_code,
-    reason = "the native builder leaf and the builder it returns, live for the process"
-)]
-impl EcmyChunkHandler {
-    /// `RustIndustryBuilderState()`.
-    fn industry_builder(services: &OpenTTDSaveLoadServices) -> *mut crate::industry::Builder {
-        // SAFETY: The shared table's process-lifetime sprite group table and its native leaf.
-        unsafe { (shared_services(services).sprite_groups().industry_builder)() }
-    }
-
-    /// `StartupIndustryDailyChanges(init_counter)`.
-    fn startup_industry_daily_changes(
-        services: &OpenTTDSaveLoadServices,
-        builder: *mut crate::industry::Builder,
-        init_counter: bool,
-    ) {
-        let shared = shared_services(services);
-        // SAFETY: The live builder `_industry_builder` holds; the map is allocated.
-        unsafe {
-            crate::industry::startup_industry_daily_changes(
-                builder,
-                shared.map().log_x + shared.map_log_y(),
-                init_counter,
-            );
-        }
-    }
-}
-
 impl RustChunkHandler for EcmyChunkHandler {
     fn id(&self) -> u32 {
         u32::from_be_bytes(*b"ECMY")
@@ -311,8 +278,7 @@ impl RustChunkHandler for EcmyChunkHandler {
     }
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        let builder = Self::industry_builder(services);
-        let economy_desc = economy_desc(crate::industry::daily_counter(builder));
+        let economy_desc = economy_desc();
         sl_table_header(services, &economy_desc)?;
 
         set_array_index(0);
@@ -320,8 +286,7 @@ impl RustChunkHandler for EcmyChunkHandler {
     }
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        let builder = Self::industry_builder(services);
-        let economy_desc = economy_desc(crate::industry::daily_counter(builder));
+        let economy_desc = economy_desc();
         let slt = sl_compat_table_header(services, &economy_desc, &ECONOMY_SL_COMPAT)?;
 
         if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? == -1 {
@@ -333,9 +298,9 @@ impl RustChunkHandler for EcmyChunkHandler {
         }
 
         // old savegames will need to be initialized
-        Self::startup_industry_daily_changes(
-            services,
-            builder,
+        let shared = shared_services(services);
+        crate::industry::startup_industry_daily_changes(
+            shared.map().log_x + shared.map_log_y(),
             version_before(SaveLoadVersion::SLV_102),
         );
         Ok(())
@@ -394,6 +359,9 @@ mod tests {
     /// the first is loaded.
     #[test]
     fn economy_rejects_a_second_row() {
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
         let header = [field(FILE_I16, b"fluct"), vec![0]].concat();
         let fluct = crate::company::economy_fluct();

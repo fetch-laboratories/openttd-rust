@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `saveload/industry_sl.cpp`: the industries (`INDY`) and the `NewGRF` mapping chunks. The builder's
-//! chunks, `IBLD` and `ITBL`, stay native until the builder moves (#635).
+//! `saveload/industry_sl.cpp`: the industries (`INDY`), the
+//! `NewGRF` mapping chunks and the industry builder's data (`IBLD` and `ITBL`).
 //!
 //! Contract: every entry runs on the codec's serialized thread. An industry and its slots are
 //! reached between codec calls or through the addresses the tables hand the codec; no borrow of
@@ -12,7 +12,7 @@ use super::chunks::RustChunkHandler;
 use super::descriptor::{
     LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condref,
     sle_condvar, sle_ref, sle_var, sleg_condarr, sleg_condsstr, sleg_condstructlist, sleg_condvar,
-    sleg_structlist,
+    sleg_structlist, sleg_var,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::newgrf_sl::NewGRFMappingChunkHandler;
@@ -27,12 +27,13 @@ use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::game_state::GameState;
 use crate::history_type::{HISTORY_RECORDS, HistoryData, LAST_MONTH, THIS_MONTH, ValidHistoryMask};
 use crate::industry::{
-    AcceptedCargo, AcceptedHistory, INDUSTRY_POOL, Industry, ProducedCargo, ProducedHistory,
-    industry_index, industry_registry_insert, industry_type,
+    AcceptedCargo, AcceptedHistory, BuildFields, INDUSTRY_POOL, Industry, ProducedCargo,
+    ProducedHistory, industry_index, industry_registry_insert, industry_type,
+    industry_type_build_data, reset_industry_type_build_data, wanted_inds,
 };
 use crate::industry_type::{
     INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS, INDUSTRY_ORIGINAL_NUM_INPUTS,
-    INDUSTRY_ORIGINAL_NUM_OUTPUTS, IndustryID,
+    INDUSTRY_ORIGINAL_NUM_OUTPUTS, IndustryID, IndustryType,
 };
 use crate::industrytype::NativeVec;
 use crate::newgrf::GrfSpecFeature;
@@ -974,15 +975,7 @@ impl RustChunkHandler for IndyChunkHandler {
                 unsafe { (*i).valid_history = assumed_valid_history(&(*i).produced) };
             }
 
-            // SAFETY: The builder `_industry_builder` holds for the process; no view of its
-            // registry is held.
-            unsafe {
-                industry_registry_insert(
-                    (shared_services(services).sprite_groups().industry_builder)(),
-                    industry_type(i),
-                    industry_index(i),
-                );
-            }
+            industry_registry_insert(industry_type(i), industry_index(i));
         }
         Ok(())
     }
@@ -992,6 +985,156 @@ impl RustChunkHandler for IndyChunkHandler {
         let description = industry_desc(text.addresses());
         for i in INDUSTRY_POOL.iter() {
             sl_object(services, i.cast(), &description)?;
+        }
+        Ok(())
+    }
+}
+
+/// Description of the data to save and load in `IndustryBuildData`.
+fn industry_builder_desc() -> [SaveLoad; 1] {
+    [sleg_var(
+        b"wanted_inds",
+        wanted_inds().cast(),
+        VarTypes::SLE_UINT32,
+    )]
+}
+
+/// Original field order for `_industry_builder_desc`.
+static INDUSTRY_BUILDER_SL_COMPAT: [SaveLoadCompat; 1] = [slc_var(b"wanted_inds")];
+
+/// Industry builder.
+pub(super) struct IBLDChunkHandler;
+
+/// The chunk of the industry builder.
+pub(super) static IBLD: IBLDChunkHandler = IBLDChunkHandler;
+
+impl RustChunkHandler for IBLDChunkHandler {
+    fn id(&self) -> u32 {
+        u32::from_be_bytes(*b"IBLD")
+    }
+
+    fn r#type(&self) -> ChunkType {
+        ChunkType::CH_TABLE
+    }
+
+    fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let description = industry_builder_desc();
+        sl_table_header(services, &description)?;
+
+        set_array_index(0);
+        sl_object(services, std::ptr::null_mut(), &description)
+    }
+
+    fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let slt = sl_compat_table_header(
+            services,
+            &industry_builder_desc(),
+            &INDUSTRY_BUILDER_SL_COMPAT,
+        )?;
+
+        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? == -1 {
+            return Ok(());
+        }
+        sl_object(services, std::ptr::null_mut(), &slt)?;
+        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? != -1 {
+            return Err(corrupt("Too many IBLD entries"));
+        }
+        Ok(())
+    }
+}
+
+/// Description of the data to save and load in `IndustryTypeBuildData`.
+static INDUSTRYTYPE_BUILDER_DESC: [SaveLoad; 5] = [
+    sle_var(
+        b"probability",
+        offset_of!(BuildFields, probability),
+        VarTypes::SLE_UINT32,
+    ),
+    sle_var(
+        b"min_number",
+        offset_of!(BuildFields, min_number),
+        VarTypes::SLE_UINT8,
+    ),
+    sle_var(
+        b"target_count",
+        offset_of!(BuildFields, target_count),
+        VarTypes::SLE_UINT16,
+    ),
+    sle_var(
+        b"max_wait",
+        offset_of!(BuildFields, max_wait),
+        VarTypes::SLE_UINT16,
+    ),
+    sle_var(
+        b"wait_count",
+        offset_of!(BuildFields, wait_count),
+        VarTypes::SLE_UINT16,
+    ),
+];
+
+/// Original field order for `_industrytype_builder_desc`.
+static INDUSTRYTYPE_BUILDER_SL_COMPAT: [SaveLoadCompat; 5] = [
+    slc_var(b"probability"),
+    slc_var(b"min_number"),
+    slc_var(b"target_count"),
+    slc_var(b"max_wait"),
+    slc_var(b"wait_count"),
+];
+
+/// Industry-type build data.
+pub(super) struct ITBLChunkHandler;
+
+/// The chunk of the industry-type build data.
+pub(super) static ITBL: ITBLChunkHandler = ITBLChunkHandler;
+
+impl RustChunkHandler for ITBLChunkHandler {
+    fn id(&self) -> u32 {
+        u32::from_be_bytes(*b"ITBL")
+    }
+
+    fn r#type(&self) -> ChunkType {
+        ChunkType::CH_TABLE
+    }
+
+    fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        sl_table_header(services, &INDUSTRYTYPE_BUILDER_DESC)?;
+
+        for i in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
+            set_array_index(u32::from(i));
+            sl_object(
+                services,
+                industry_type_build_data(IndustryType::from_base(i)).cast(),
+                &INDUSTRYTYPE_BUILDER_DESC,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let slt = sl_compat_table_header(
+            services,
+            &INDUSTRYTYPE_BUILDER_DESC,
+            &INDUSTRYTYPE_BUILDER_SL_COMPAT,
+        )?;
+
+        reset_industry_type_build_data();
+        loop {
+            let index = iterate_array(services)?;
+            if index == -1 {
+                break;
+            }
+            // Any other negative index is out of range as the original's `uint`.
+            let Some(it) = u8::try_from(index)
+                .ok()
+                .filter(|&it| it < IndustryType::NUM_INDUSTRYTYPES.base())
+            else {
+                return Err(corrupt("Too many industry builder datas"));
+            };
+            sl_object(
+                services,
+                industry_type_build_data(IndustryType::from_base(it)).cast(),
+                &slt,
+            )?;
         }
         Ok(())
     }

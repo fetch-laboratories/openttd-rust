@@ -23,11 +23,10 @@ struct OpenTTDClockServices {
 	const OpenTTDSharedServices *shared;
 	bool (*using_wallclock_units)(bool) noexcept OPENTTD_SERVICE_DEFAULT(using_wallclock_units);
 };
-struct OpenTTDIndustryBuilder;
 struct OpenTTDIndustryServices;
 struct OpenTTDTownLeaves;
 struct OpenTTDCompanyServices;
-struct OpenTTDClockIndustry { OpenTTDIndustryBuilder *builder; const OpenTTDIndustryServices *services; };
+struct OpenTTDClockIndustry { const OpenTTDIndustryServices *services; };
 struct OpenTTDClockTown { const OpenTTDTownLeaves *leaves; const OpenTTDSharedServices *shared; };
 struct OpenTTDClockCompany {
 	const OpenTTDCompanyServices *services;

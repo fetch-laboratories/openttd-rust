@@ -93,8 +93,6 @@ pub struct Services {
     pub company: *const crate::company::Services,
     /// The engine loader's table, for `EngineOverrideManager::ResetToCurrentNewGRFConfig`.
     pub engines: *const crate::engine_loading::Services,
-    /// The industry builder of `OnTick_Industry`.
-    pub industry_builder: *mut crate::industry::Builder,
     /// The station links of `OnTick_Station`.
     pub links: *const crate::station_service::Links,
     /// The network game loop's table.
@@ -838,11 +836,9 @@ impl<'a> Session<'a> {
         // SAFETY: The module's contract: the process-lifetime tables C++ binds.
         crate::engine::check_engines(unsafe { &*world.engines });
         // SAFETY: As above.
-        crate::industry::check_industries(
-            self.s.industry_builder,
-            unsafe { &*world.industry },
-            unsafe { &*world.industry_generation },
-        );
+        crate::industry::check_industries(unsafe { &*world.industry }, unsafe {
+            &*world.industry_generation
+        });
     }
 
     /// `MakeNewEditorWorldDone`.
@@ -1635,7 +1631,6 @@ crate::abi::layouts! {
         clock,
         company,
         engines,
-        industry_builder,
         links,
         network,
         schedule,
