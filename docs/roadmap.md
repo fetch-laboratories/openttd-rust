@@ -83,10 +83,10 @@ Planned and reviewed, in dispatch order:
 3. **#1349** (fewer C++ rebuilds from shared headers), once #1342 merges and before the ports that edit those headers ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1349)).
 4. **#656 PR 2b**, once #1342 merges; its second part waits for #1343 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8003601430)).
 5. **#565 PR 1** (the map's storage and chunks), waiting on nothing.
-6. **#635 PR 2** (subsidies and the industry builder), once #1337 merges.
+6. **#635 PR 2** (subsidies and the industry builder), once #1337 merges: the first trial of [several implementers on one work order](team.md#several-implementers-on-one-work-order), a lead and one partner on the plan's two parts after its shared commit. It takes the first slot that frees, ahead of the entries above it that are not dispatched.
 7. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
 8. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
-9. **#635 PR 3** (towns), once #1343 merges: the first trial of [several implementers on one work order](team.md#several-implementers-on-one-work-order), three parts after a shared commit.
+9. **#635 PR 3** (towns), once #1343 merges: the second trial of several implementers, three parts after a shared commit.
 
 Ready to plan now, in this order (each waits on nothing, or on one open draft whose plan is reviewed, [rule](team.md#ready-queue-and-pipelining)):
 1. **#634 PR 2b**, behind #1343.
@@ -136,9 +136,9 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Paused at the user's request.
+Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 278 (`edc3633d35`, #1353: reconciled `ci.py enqueue` and `ci.py reviewer` review limits with logged `--override`). The merge queue is empty. The user set no agent limit for the previous session beyond what the host carries, usually four implementers; a new one dispatches under the limit the user gives it. Agents were told to stop and push, so read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 278 (`edc3633d35`, #1353: reconciled `ci.py enqueue` and `ci.py reviewer` review limits with logged `--override`). The merge queue is empty. Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
@@ -153,4 +153,5 @@ The tip is merge 278 (`edc3633d35`, #1353: reconciled `ci.py enqueue` and `ci.py
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
 - Speed & stocktake: `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
+- Open drafts: `finish-1341-base` (#1341's base count).
 - Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/steering-44/`, `.local/steering-46/`, `.local/retained-network-693`.
