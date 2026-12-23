@@ -1720,8 +1720,10 @@ unsafe fn vehicle_get_variable(
         VehicleType::VEH_AIRCRAFT => match variable.wrapping_sub(0x80) {
             0x62 => return u32::from(map_aircraft_movement_state(s, v).0), // Current movement state
             // Airport to which the action refers
-            // SAFETY: A live aircraft's state; one field-sized load.
-            0x63 => return u32::from(unsafe { (*v.aircraft_state()).targetairport.base() }),
+            0x63 => {
+                let a = crate::aircraft::Vehicle::without_index(v);
+                return u32::from(a.targetairport().base());
+            }
             0x66 => return u32::from(map_aircraft_movement_action(v).0), // Current movement action
             _ => {}
         },

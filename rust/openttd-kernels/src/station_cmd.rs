@@ -4721,17 +4721,17 @@ impl Ctx<'_> {
         let newgrf = self.vehicle().newgrf();
         let mut from = 0;
         while let Some(v) = (self.shared.vehicle_next)(from) {
-            from = v.index(newgrf).base() + 1;
+            let id = v.index(newgrf);
+            from = id.base() + 1;
             // `Aircraft::Iterate()`.
             if v.r#type() != VehicleType::VEH_AIRCRAFT
                 || !crate::aircraft::is_normal_aircraft(v.subtype())
             {
                 continue;
             }
-            let a = v.aircraft_state();
-            if crate::raw_field::read_field!(a, targetairport) == index
-                && crate::raw_field::read_field!(a, state)
-                    != AirportMovementStates::FLYING.to_underlying()
+            let a = crate::aircraft::Vehicle::of(v, id);
+            if a.targetairport() == index
+                && a.state() != AirportMovementStates::FLYING.to_underlying()
             {
                 return cost.error(STR_ERROR_AIRCRAFT_IN_THE_WAY);
             }

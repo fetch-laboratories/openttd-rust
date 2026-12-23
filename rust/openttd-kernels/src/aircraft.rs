@@ -305,6 +305,11 @@ impl Vehicle {
             id: id.base(),
         }
     }
+    /// The handle of the live aircraft `v` for the members of its state alone, where the
+    /// caller has no `VehicleID` at hand and none is read.
+    pub(crate) fn without_index(v: VehicleRef) -> Self {
+        Self::of(v, VehicleID::Invalid)
+    }
     /// `Aircraft::From(v)`: the handle of a vehicle that is an aircraft, at pool index `id`,
     /// with `Aircraft::From`'s type assertion.
     pub(crate) fn from_vehicle(v: VehicleRef, id: VehicleID) -> Self {
@@ -3324,16 +3329,12 @@ pub(crate) const fn is_normal_aircraft(subtype: u8) -> bool {
 /// `GetTargetAirportIfValid` of the live aircraft `v`, for callers outside the controller:
 /// returns the aircraft's target station if `v->targetairport` is a valid station with an
 /// airport, null if invalid. The controller's method counts each leaf call for its witness.
-#[allow(
-    unsafe_code,
-    reason = "a field-sized load of the live aircraft's state and its leaves"
-)]
+#[allow(unsafe_code, reason = "calls the aircraft table's station leaf")]
 pub(crate) fn get_target_airport_if_valid(leaves: &Leaves, v: VehicleRef) -> *const Station {
     target_airport_if_valid(
         || native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT),
         || {
-            // SAFETY: A live aircraft's state; one field-sized load.
-            let targetairport = unsafe { (*v.aircraft_state()).targetairport };
+            let targetairport = Vehicle::without_index(v).targetairport();
             // SAFETY: `Station::GetIfValid` takes any ID.
             unsafe { (leaves.station)(targetairport.base()) }
         },
