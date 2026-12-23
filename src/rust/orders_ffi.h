@@ -15,6 +15,7 @@ struct OrderList;
 struct Vehicle;
 #include <cstddef>
 #include <cstdint>
+#include <new>
 struct OpenTTDOrderListRecord;
 /**
  * The vehicle's link to its order list: the record of a live list, or null. Rust reads the
@@ -27,7 +28,19 @@ struct OrderListLink {
 	inline OrderListLink &operator=(OrderList *list) noexcept;
 	inline OrderList *operator->() const noexcept;
 };
+struct OpenTTDOrder;
+/**
+ * The storage of a vehicle's current order. The game constructs its Order here, which
+ * Vehicle::GetCurrentOrder names; Get names the members it shares with Rust. A byte array
+ * provides storage for either, so the state around it keeps its lifetime.
+ */
+struct OrderStorage {
+	alignas(uint16_t) std::byte bytes[12]{};
+	inline OpenTTDOrder &Get() noexcept;
+};
 #include "abi-record-order.h"
+static_assert(sizeof(OrderStorage) == sizeof(OpenTTDOrder) && alignof(OrderStorage) == alignof(OpenTTDOrder));
+inline OpenTTDOrder &OrderStorage::Get() noexcept { return *std::launder(reinterpret_cast<OpenTTDOrder *>(this->bytes)); }
 #include "abi-record-order_list.h"
 struct OldOrderSaveLoadItem;
 struct OpenTTDOrdersClosest { uint32_t tile; uint16_t destination; uint8_t reverse, found; };

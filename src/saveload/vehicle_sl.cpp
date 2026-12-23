@@ -719,21 +719,21 @@ public:
 		/* This next line is for version 4 and prior compatibility.. it temporarily reads
 		type and flags (which were both 4 bits) into type. Later on this is
 		converted correctly */
-		SLE_CONDVARNAME(Vehicle, Record().orders->current_order.type, "current_order.type", SLE_UINT8,                    SL_MIN_VERSION,   SLV_5),
-		SLE_CONDVARNAME(Vehicle, Record().orders->current_order.dest, "current_order.dest", SLE_FILE_U8  | SLE_VAR_U16,   SL_MIN_VERSION,   SLV_5),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().type, "current_order.type", SLE_UINT8,                    SL_MIN_VERSION,   SLV_5),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().dest, "current_order.dest", SLE_FILE_U8  | SLE_VAR_U16,   SL_MIN_VERSION,   SLV_5),
 
 		/* Orders for version 5 and on */
-		SLE_CONDVARNAME(Vehicle, Record().orders->current_order.type, "current_order.type", SLE_UINT8,                    SLV_5, SL_MAX_VERSION),
-		SLE_CONDVARNAME(Vehicle, Record().orders->current_order.flags, "current_order.flags", SLE_UINT8,                    SLV_5, SL_MAX_VERSION),
-		SLE_CONDVARNAME(Vehicle, Record().orders->current_order.dest, "current_order.dest", SLE_UINT16,                   SLV_5, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().type, "current_order.type", SLE_UINT8,                    SLV_5, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().flags, "current_order.flags", SLE_UINT8,                    SLV_5, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().dest, "current_order.dest", SLE_UINT16,                   SLV_5, SL_MAX_VERSION),
 
 		/* Refit in current order */
-		SLE_CONDVARNAME(Vehicle, Record().orders->current_order.refit_cargo, "current_order.refit_cargo", SLE_UINT8,             SLV_36, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().refit_cargo, "current_order.refit_cargo", SLE_UINT8,             SLV_36, SL_MAX_VERSION),
 
 		/* Timetable in current order */
-		SLE_CONDVARNAME(Vehicle, Record().orders->current_order.wait_time, "current_order.wait_time", SLE_UINT16,            SLV_67, SL_MAX_VERSION),
-		SLE_CONDVARNAME(Vehicle, Record().orders->current_order.travel_time, "current_order.travel_time", SLE_UINT16,            SLV_67, SL_MAX_VERSION),
-		SLE_CONDVARNAME(Vehicle, Record().orders->current_order.max_speed, "current_order.max_speed", SLE_UINT16,           SLV_174, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().wait_time, "current_order.wait_time", SLE_UINT16,            SLV_67, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().travel_time, "current_order.travel_time", SLE_UINT16,            SLV_67, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().max_speed, "current_order.max_speed", SLE_UINT16,           SLV_174, SL_MAX_VERSION),
 		SLE_CONDVARNAME(Vehicle, Record().consist->timetable_start, "timetable_start", SLE_FILE_I32 | SLE_VAR_U64, SLV_129, SLV_TIMETABLE_START_TICKS),
 		SLE_CONDVARNAME(Vehicle, Record().consist->timetable_start, "timetable_start", SLE_UINT64,                 SLV_TIMETABLE_START_TICKS, SL_MAX_VERSION),
 

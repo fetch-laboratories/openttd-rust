@@ -192,7 +192,7 @@ crate::abi::shared_records! {
     "OpenTTDVehicleOrderState" ["order"] => pub struct VehicleOrders {
         /// The current order (+ status, like: loading). `Vehicle::Vehicle` starts the native
         /// `Order`'s lifetime here, with the same defaults.
-        pub current_order: Order,
+        pub current_order: Order => "OrderStorage",
         /// Pointer to the order list for this vehicle: the record of a live `OrderList`, or
         /// null. While a save loads it holds the reference number until pointer fixing.
         pub orders: *mut OrderList => "OrderListLink",

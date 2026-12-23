@@ -63,7 +63,7 @@ struct FollowerFixture {
 		movement.shared = &shared; movement.vehicle = &vehicle; movement.train = &train;
 
 		movement.road_type_speed = [](RoadType) noexcept -> uint16_t { return 0; };
-		order_state.current_order.max_speed = 40;
+		order_state.current_order.Get().max_speed = 40;
 		movement.orders = &orders;
 		ground.tracks = [](uint32_t t) noexcept { return static_cast<TrackBits>(active->tiles.base[t].m5 & 63); };
 		rail.rail_reservation = [](uint32_t t) noexcept { return static_cast<TrackBits>(active->tiles.base[t].m2 & 63); };

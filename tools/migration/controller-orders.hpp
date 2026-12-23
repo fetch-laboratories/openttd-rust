@@ -23,7 +23,7 @@ struct ControllerOrders {
 	/** The list holds `order`, by default a station order. */
 	explicit ControllerOrders(const OpenTTDVehicleServices *base, OpenTTDOrder order = {.type = 1, .flags = 0, .dest = 1, .refit_cargo = 254, .wait_time = 0, .travel_time = 0, .max_speed = UINT16_MAX})
 	{
-		vehicle->current_order = {.type = 0, .flags = 0, .dest = 0, .refit_cargo = 254, .wait_time = 0, .travel_time = 0, .max_speed = UINT16_MAX};
+		vehicle->current_order.Get() = {.type = 0, .flags = 0, .dest = 0, .refit_cargo = 254, .wait_time = 0, .travel_time = 0, .max_speed = UINT16_MAX};
 		vehicle->orders.record = list.get();
 		list->num_manual_orders = 1;
 		list->num_vehicles = 1;

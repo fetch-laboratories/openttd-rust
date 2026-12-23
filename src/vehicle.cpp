@@ -293,7 +293,7 @@ Vehicle::Vehicle(VehicleType type) : BaseVehicle(type, this, this->index)
 {
 	this->pool_record.PublishShell(this);
 	/* Start the order's lifetime in the record's storage, with the defaults it already holds. */
-	new (std::addressof(this->record->orders->current_order)) Order{};
+	new (this->record->orders->current_order.bytes) Order{};
 	this->coord.left         = INVALID_COORD;
 	this->sprite_cache.old_coord.left = INVALID_COORD;
 	this->fill_percent_te_id = INVALID_TE_ID;

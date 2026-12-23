@@ -87,7 +87,7 @@ static void RoadBoundary()
 	probe.state->roadtype = ROADTYPE_ROAD;
 	road_abi_vehicle.orders = &probe.orders; road_abi_vehicle.consist = &probe.consist;
 	road_abi_vehicle.first = &road_abi_vehicle;
-	probe.orders.current_order.max_speed = UINT16_MAX;
+	probe.orders.current_order.Get().max_speed = UINT16_MAX;
 	probe.ground->cache.cached_max_track_speed = 80;
 	probe.ground->cache.cached_veh_length = 8;
 	road_abi_second.road = probe.state; road_abi_second.ground = probe.tail_ground; road_abi_second.orders = &probe.orders; road_abi_second.first = &road_abi_vehicle;
@@ -559,7 +559,7 @@ static void RoadServiceBoundary()
 	_vehicle_start_stop_dirty = [](int32_t number) noexcept {
 		const OpenTTDVehicle *v = RoadServiceHandle(0);
 		CHECK(number == 0 && (v->ground->flags & (1 << GVF_SUPPRESS_IMPLICIT_ORDERS)) != 0);
-		CHECK((v->orders->current_order.type & 15) == OT_GOTO_DEPOT && v->orders->current_order.dest == 55 && v->orders->current_order.refit_cargo == CARGO_NO_REFIT);
+		CHECK((v->orders->current_order.Get().type & 15) == OT_GOTO_DEPOT && v->orders->current_order.Get().dest == 55 && v->orders->current_order.Get().refit_cargo == CARGO_NO_REFIT);
 		++road_service_probe->depot_orders;
 	};
 	/* CheckOrders runs through the production orders owner; the default review

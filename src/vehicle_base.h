@@ -259,7 +259,7 @@ public:
 	 * members of the original's BaseConsist), the order members, the NewGRF cache with the
 	 * visual effect, and the members of the vehicle's own type. */
 	/** @return The current order (+ status, like: loading), whose lifetime the constructor starts. */
-	inline Order &GetCurrentOrder() const { return static_cast<Order &>(this->record->orders->current_order); }
+	inline Order &GetCurrentOrder() const { return *std::launder(reinterpret_cast<Order *>(this->record->orders->current_order.bytes)); }
 	inline OrderList *GetOrderList() const { return this->record->orders->orders; } ///< Pointer to the order list for this vehicle.
 	inline void SetOrderList(OrderList *list) { this->record->orders->orders = list; }
 	inline VehicleFlags GetVehicleFlags() const { return VehicleFlags{this->record->consist->vehicle_flags}; } ///< Used for gradual loading and other miscellaneous things (@see VehicleFlags enum)
