@@ -1978,7 +1978,7 @@ pub extern "C" fn openttd_rust_afterload_clear_order_backups(s: &Leaves) {
 fn industry_prod_years() {
     for i in INDUSTRY_POOL.iter() {
         // SAFETY: A live item, to which no reference is held.
-        unsafe { (*i).last_prod_year = (*i).last_prod_year + EconomyTime::ORIGINAL_BASE_YEAR };
+        unsafe { (*i).last_prod_year += EconomyTime::ORIGINAL_BASE_YEAR };
     }
 }
 
@@ -2059,10 +2059,12 @@ fn industry_cargo_types() {
         // contract (`industrytype.rs`).
         unsafe {
             let indsp = get_industry_spec((*i).r#type);
-            for (j, p) in (&mut (*i).produced).iter_mut().enumerate() {
+            let produced = &mut (*i).produced;
+            for (j, p) in produced.iter_mut().enumerate() {
                 p.cargo = CargoType::from_base((*indsp).produced_cargo[j]);
             }
-            for (j, a) in (&mut (*i).accepted).iter_mut().enumerate() {
+            let accepted = &mut (*i).accepted;
+            for (j, a) in accepted.iter_mut().enumerate() {
                 a.cargo = CargoType::from_base((*indsp).accepts_cargo[j]);
             }
         }
