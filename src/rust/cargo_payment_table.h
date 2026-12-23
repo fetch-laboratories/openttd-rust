@@ -17,7 +17,6 @@ struct OpenTTDCargoServices {
 	const OpenTTDIndustryResolverServices *resolver;
 	void (OPENTTD_RUST_CALL *set_payment)(OpenTTDVehicle *, CargoPayment *) noexcept OPENTTD_SERVICE_DEFAULT(set_payment);
 	const OpenTTDSharedServices *shared;
-	const OpenTTDStationServices *stations;
 	const OpenTTDSubsidyServices *(OPENTTD_RUST_CALL *subsidies)() noexcept OPENTTD_SERVICE_DEFAULT(subsidies);
 	const OpenTTDVehicleServices *vehicles;
 };

@@ -773,15 +773,10 @@ mod payment {
                 town_id,
                 ..crate::test_tables::INDUSTRY_RESOLVER
             }));
-        let stations: &'static _ = Box::leak(Box::new(crate::station_service::World {
-            shared,
-            ..crate::test_tables::STATION_WORLD
-        }));
         let payment: &'static _ = Box::leak(Box::new(crate::cargo_payment::Services {
             finance,
             resolver,
             shared,
-            stations,
             subsidies,
             ..crate::test_tables::CARGO
         }));

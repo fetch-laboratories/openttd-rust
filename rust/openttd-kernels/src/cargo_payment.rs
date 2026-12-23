@@ -45,8 +45,6 @@ pub struct Services {
     /// moves with the vehicle.
     pub(crate) set_payment: extern "C" fn(*mut VehicleRecord, *mut CargoPayment),
     pub(crate) shared: *const crate::services::Services,
-    /// The station table, for `Station::Get`.
-    pub(crate) stations: *const crate::station_service::World,
     pub(crate) subsidies: extern "C" fn() -> *const crate::subsidy::Services,
     pub(crate) vehicles: *const crate::vehicle::VehicleServices,
 }
@@ -754,7 +752,6 @@ crate::abi::layouts! {
         resolver,
         set_payment,
         shared,
-        stations,
         subsidies,
         vehicles,
     };

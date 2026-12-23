@@ -1013,7 +1013,6 @@ pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::S
     resolver: ptr::null(),
     set_payment: unreachable2,
     shared: ptr::null(),
-    stations: ptr::null(),
     subsidies: unreachable0,
     vehicles: ptr::null(),
 };
