@@ -127,3 +127,38 @@ pub unsafe extern "C" fn openttd_rust_subsidy_delete(s: *mut Subsidy) {
     // SAFETY: The caller's contract.
     unsafe { SUBSIDY_POOL.delete(s) };
 }
+
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{SUBSIDY_POOL, Subsidy, SubsidyID};
+    use crate::pool::RecordPool;
+
+    /// The production pool's subsidies, which are cleaned when this is dropped. Its user holds
+    /// `GLOBAL_LOCK`.
+    pub(crate) struct TestSubsidies(&'static RecordPool<Subsidy>);
+
+    impl TestSubsidies {
+        /// The production pool, which holds no subsidy.
+        pub(crate) fn new() -> Self {
+            assert_eq!(SUBSIDY_POOL.num_items(), 0);
+            Self(&SUBSIDY_POOL)
+        }
+
+        /// A new subsidy in slot `index`, changed by `edit`.
+        pub(crate) fn add_at(&self, index: u16, edit: impl FnOnce(&mut Subsidy)) -> *mut Subsidy {
+            self.0
+                .allocate_at(SubsidyID::from_base(index), |index| {
+                    let mut s = Subsidy::new(index);
+                    edit(&mut s);
+                    s
+                })
+                .unwrap()
+        }
+    }
+
+    impl Drop for TestSubsidies {
+        fn drop(&mut self) {
+            self.0.clean();
+        }
+    }
+}

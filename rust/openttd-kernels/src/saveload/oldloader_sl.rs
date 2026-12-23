@@ -1,7 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
 //! them, and converting the TTD and TTO map arrays; with `LoadOldOrder`,
-//! `LoadOldCustomString`, `LoadOldIndustry`, `LoadTTDPatchExtraChunks` and the engine procedures.
+//! `LoadOldCustomString`, `LoadOldIndustry`, `LoadOldSubsidy`, `LoadTTDPatchExtraChunks` and the
+//! engine procedures.
 //!
 //! The engines are read into the staging of `engine_sl` or, for TTO, into [`OLD_ENGINES`],
 //! from which `FixTTOEngines` fills the staging. No address of a staged engine is kept across
@@ -26,7 +27,7 @@ use super::oldloader::{
 use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
 use super::strings_sl::{copy_from_old_name, remap_old_string_id};
 use crate::bitmath_func::{gb, gb_u8, has_bit, sb_u16};
-use crate::cargo_type::CargoType;
+use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::company_type::{CompanyID, CompanyMask, Owner};
 use crate::debug::debug;
 use crate::engine::{ENGINE_COUNTS, Lifecycle, calc_engine_reliability, startup_one_engine};
@@ -45,7 +46,10 @@ use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::map_func::{Map, World};
 use crate::order_type::OrderType;
 use crate::services::Services;
+use crate::source_type::SourceID;
 use crate::strings_type::StringID;
+use crate::subsidy_base::{SUBSIDY_POOL, Subsidy};
+use crate::subsidy_type::SubsidyID;
 use crate::tile_map::set_tile_type;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::{
@@ -975,6 +979,32 @@ fn load_old_industry(ls: State, num: i32) -> Result<(), Threw> {
     Ok(())
 }
 
+/// `LoadOldSubsidy`: the `subsidy_chunk` fields in their order. The source and destination are
+/// one byte each, stored in `Source`'s first member. A read that throws leaves the fields read
+/// before it and the subsidy in the pool.
+#[expect(unsafe_code, reason = "fills the subsidy in place")]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "SubsidyID(num) converts the int to uint16_t"
+)]
+fn load_old_subsidy(ls: State, num: i32) -> Result<(), Threw> {
+    let Ok(s) = SUBSIDY_POOL.allocate_at(SubsidyID::from_base(num as u16), Subsidy::new) else {
+        return Err(Threw);
+    };
+    // SAFETY: The new subsidy, which no read reaches and which is not read after its deletion.
+    unsafe {
+        (*s).cargo_type = CargoType::from_base(ls.read_byte()?);
+        (*s).remaining = u16::from(ls.read_byte()?);
+        (*s).src.id = SourceID::from_base(u16::from(ls.read_byte()?));
+        (*s).dst.id = SourceID::from_base(u16::from(ls.read_byte()?));
+        if !is_valid_cargo_type((*s).cargo_type) {
+            SUBSIDY_POOL.delete(s);
+        }
+    }
+    Ok(())
+}
+
 /// `LoadOldEngineName`.
 fn load_old_engine_name(ls: State, num: i32) -> Result<(), Threw> {
     let e = get_temp_data_engine(EngineID::from_base(num as u16));
@@ -1096,6 +1126,16 @@ pub extern "C" fn openttd_rust_oldloader_load_old_industry(
     num: i32,
 ) -> OldChunkStatus {
     load_old_industry(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
+/// `LoadOldSubsidy`, the `main_chunk` procedure; `num` is the subsidy's index.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_subsidy(
+    ls: *mut LoadgameState,
+    num: i32,
+) -> OldChunkStatus {
+    load_old_subsidy(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
 }
 
 /// `LoadOldEngineName`, the `main_chunk` procedure; `num` is the engine's index.
@@ -1415,6 +1455,37 @@ mod tests {
             assert_eq!((e.flags().base(), e.preview_wait()), (2, 9));
         }
         super::super::engine_sl::reset_temp_engine_data();
+    }
+
+    /// `LoadOldSubsidy`: the two one-byte ends are the IDs, their types stay the default, and
+    /// the subsidy has the index of its place. One without a valid cargo is read whole and
+    /// leaves no subsidy.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the loaded subsidy")]
+    fn old_subsidies_keep_their_index_and_go_without_a_valid_cargo() {
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _subsidies = crate::subsidy_base::fixture::TestSubsidies::new();
+        let load = |num, data: &[u8]| {
+            read(SavegameType::SGT_TTD, data, |ls| {
+                openttd_rust_oldloader_load_old_subsidy(ls.0, num)
+            })
+        };
+        assert_eq!(load(0, &[0xFF, 1, 2, 3, 0xEE]), (OLD_CHUNK_DONE, 4));
+        assert_eq!(SUBSIDY_POOL.num_items(), 0);
+        assert_eq!(load(5, &[7, 200, 250, 251, 0xEE]), (OLD_CHUNK_DONE, 4));
+        assert_eq!(SUBSIDY_POOL.num_items(), 1);
+        // SAFETY: The loaded subsidy, which nothing changes for the comparison.
+        let s = unsafe { &*SUBSIDY_POOL.get(SubsidyID::from_base(5)) };
+        assert_eq!(
+            (s.index.base(), s.cargo_type.base(), s.remaining, s.awarded),
+            (5, 7, 200, CompanyID::Invalid)
+        );
+        assert_eq!(
+            [s.src, s.dst].map(|end| (end.id.base(), end.r#type.to_underlying())),
+            [(250, 0), (251, 0)]
+        );
     }
 
     extern "C" fn failed(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {

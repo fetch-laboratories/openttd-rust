@@ -17,7 +17,6 @@
 #include "../train.h"
 #include "../signs_base.h"
 #include "../station_base.h"
-#include "../subsidy_base.h"
 #include "../debug.h"
 #include "../depot_base.h"
 #include "../timer/timer_game_calendar.h"
@@ -987,23 +986,6 @@ static bool LoadOldSign(LoadgameState &ls, int num)
 	return true;
 }
 
-static const OldChunks subsidy_chunk[] = {
-	OCL_SVAR(  OC_UINT8, Subsidy, cargo_type ),
-	OCL_SVAR(  OC_UINT8, Subsidy, remaining ),
-	OCL_SVAR(  OC_FILE_U8 | OC_VAR_U16, Subsidy, src ),
-	OCL_SVAR(  OC_FILE_U8 | OC_VAR_U16, Subsidy, dst ),
-
-	OCL_END()
-};
-
-static bool LoadOldSubsidy(LoadgameState &ls, int num)
-{
-	Subsidy *s = new (SubsidyID(num)) Subsidy();
-	bool ret = LoadChunk(ls, s, subsidy_chunk);
-	if (!IsValidCargoType(s->cargo_type)) delete s;
-	return ret;
-}
-
 static const OldChunks game_difficulty_chunk[] = {
 	OCL_SVAR( OC_FILE_U16 |  OC_VAR_U8, DifficultySettings, max_no_competitors ),
 	OCL_NULL( 2), // competitor_start_time
@@ -1133,7 +1115,7 @@ static const OldChunks main_chunk[] = {
 
 	OCL_NULL ( 2 ), // _vehicle_id_ctr_day
 
-	OCL_CHUNK(  8, LoadOldSubsidy ),
+	OCL_RUST_CHUNK( 8, openttd_rust_oldloader_load_old_subsidy ),
 
 	OCL_ASSERT( OC_TTO, 0x496CE ),
 
