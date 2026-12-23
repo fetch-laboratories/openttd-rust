@@ -162,6 +162,7 @@ impl CommandServicesTable {
 }
 impl Station {
     /// `Station::GetTileArea`: get the tile area for a given station type.
+    #[expect(unsafe_code, reason = "a load of a member of the live station's shell")]
     pub(crate) fn get_tile_area(
         st: *mut BaseStation,
         r#type: StationType,
@@ -567,7 +568,7 @@ fn get_bridge_too_low_message_for_station_type(station_type: StationType) -> Str
 }
 
 /// `SetWindowWidgetDirty(WC_STATION_VIEW, st->index, widget)`.
-fn set_station_widget_dirty(st: *mut BaseStation, widget: StationViewWidgets) {
+pub(crate) fn set_station_widget_dirty(st: *mut BaseStation, widget: StationViewWidgets) {
     set_window_widget_dirty(
         WindowClass::WC_STATION_VIEW,
         WindowNumber::from(base_station_base::index(st)),
@@ -1110,6 +1111,10 @@ impl Ctx<'_> {
         best_station
     }
     /// `st->town->have_ratings.Set(company)`.
+    #[expect(
+        unsafe_code,
+        reason = "field-sized accesses to the live town's ratings"
+    )]
     fn set_have_rating(&self, st: *mut BaseStation, company: CompanyID) {
         let town = (self.shared.town_owner)(base_station_base::town(st));
         // SAFETY: The station's live town; field-sized loads and stores.

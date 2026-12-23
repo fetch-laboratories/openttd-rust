@@ -1045,7 +1045,7 @@ pub(crate) unsafe fn get_variable(
                 | u32::from(same_station) << 10;
 
             if is_custom_station_spec_index(commands, nearby_tile) {
-                let base = BaseStation::get_by_tile(&World::new(shared), nearby_tile);
+                let base = BaseStation::get_by_tile(&world, nearby_tile);
                 let index = usize::from(get_custom_station_spec_index(commands, nearby_tile));
                 let sm_grfid = (s.speclist_grfid)(base, index);
                 let sm_localidx = (s.speclist_localidx)(base, index);
@@ -1068,7 +1068,7 @@ pub(crate) unsafe fn get_variable(
                 return 0;
             }
 
-            let base = BaseStation::get_by_tile(&World::new(shared), nearby_tile);
+            let base = BaseStation::get_by_tile(&world, nearby_tile);
             (s.speclist_grfid)(
                 base,
                 usize::from(get_custom_station_spec_index(commands, nearby_tile)),
@@ -1093,7 +1093,7 @@ pub(crate) unsafe fn get_variable(
                 usize::from(get_custom_station_spec_index(commands, this_tile)),
             );
 
-            let base = BaseStation::get_by_tile(&World::new(shared), nearby_tile);
+            let base = BaseStation::get_by_tile(&world, nearby_tile);
             let index = usize::from(get_custom_station_spec_index(commands, nearby_tile));
             if (s.speclist_grfid)(base, index) == grfid {
                 return u32::from((s.speclist_localidx)(base, index));

@@ -90,7 +90,7 @@ use crate::vehicle_base::{OpenTTDVehicleShell, VehState, VehStates};
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_type::VehicleType;
 use crate::widgets::station_widget::StationViewWidgets;
-use crate::window_func::{set_window_dirty, set_window_widget_dirty};
+use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ptr::NonNull;
 /// `GoodsEntry::ConvertState`.
@@ -418,6 +418,7 @@ impl World {
         (shared.random)(shared.context)
     }
     /// The shared table.
+    #[expect(unsafe_code, reason = "one borrow of the process-lifetime table")]
     pub(crate) fn shared(&self) -> &Shared {
         // SAFETY: The table names the immutable process-lifetime shared table.
         unsafe { &*self.shared }
@@ -590,15 +591,8 @@ fn show_reject_or_accept_news(st: *mut BaseStation, cargoes: CargoTypes, reject:
         )
     });
 }
-/// `SetWindowWidgetDirty(WC_STATION_VIEW, st->index, WID_SV_ACCEPT_RATING_LIST)`.
-fn set_ratings_dirty(st: *mut BaseStation) {
-    set_window_widget_dirty(
-        WindowClass::WC_STATION_VIEW,
-        WindowNumber::from(base_station_base::index(st)),
-        StationViewWidgets::WID_SV_ACCEPT_RATING_LIST.to_underlying(),
-    );
-}
 /// `st->town->statues.Test(st->owner)` of a station whose owner is a valid company.
+#[expect(unsafe_code, reason = "a field-sized load of the live town's rights")]
 fn town_statue(st: *mut BaseStation, shared: &Shared) -> bool {
     let owner = base_station_base::owner(st);
     if !crate::company_base::is_valid_id(shared, owner) {
@@ -609,6 +603,7 @@ fn town_statue(st: *mut BaseStation, shared: &Shared) -> bool {
     CompanyMask::from_base(unsafe { (*town).simulation.statues }).test(owner)
 }
 /// Whether the exclusive rights of the station's town are another company's than `company`.
+#[expect(unsafe_code, reason = "field-sized loads of the live town's rights")]
 fn exclusive_to_other(st: *mut BaseStation, company: CompanyID, shared: &Shared) -> bool {
     let town = (shared.town_owner)(base_station_base::town(st));
     // SAFETY: The station's live town; field-sized loads.
@@ -680,7 +675,7 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
         }
     }
     /* redraw the station view since acceptance changed */
-    set_ratings_dirty(st);
+    crate::station_cmd::set_station_widget_dirty(st, StationViewWidgets::WID_SV_ACCEPT_RATING_LIST);
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_acceptance(
@@ -956,7 +951,10 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
             WindowNumber::from(base_station_base::index(st)),
         ); // update whole window
     } else {
-        set_ratings_dirty(st); // update only ratings list
+        crate::station_cmd::set_station_widget_dirty(
+            st,
+            StationViewWidgets::WID_SV_ACCEPT_RATING_LIST,
+        ); // update only ratings list
     }
 }
 /// The economy monthly loop for stations (`_economy_stations_monthly`).
@@ -1311,7 +1309,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     e.last_update(),
                 )
             };
-            let to = BaseStation::get(map.shared, destination);
+            let to = Station::get(map.shared, destination);
             let date = crate::timer_game_common::economy_date();
             if map.types.assertions() {
                 native_check!((l.graphs.node)(to, cargo.base()) == dest_node.base());
@@ -2744,6 +2742,7 @@ pub(crate) mod fixture {
     use crate::station_base::goods_entry::{State, States};
 
     /// Give cargo 0 the rating `rating`.
+    #[expect(unsafe_code, reason = "field-sized stores to the test's station")]
     pub(crate) fn rate(st: *mut BaseStation, rating: u8) {
         let mut status = States::from_base(0);
         status.set(State::Rating);
@@ -2755,12 +2754,14 @@ pub(crate) mod fixture {
     }
 
     /// The rating of cargo 0.
+    #[expect(unsafe_code, reason = "a field-sized load of the test's station")]
     pub(crate) fn rating(st: *const BaseStation) -> u8 {
         // SAFETY: The test's live station; a field-sized load.
         unsafe { (*st).cargo[0].rating }
     }
 
     /// `st->loading_vehicles.push_back(vehicle)`.
+    #[expect(unsafe_code, reason = "appends to the test's station")]
     pub(crate) fn queue(st: *mut BaseStation, vehicle: *mut OpenTTDVehicleShell) {
         // SAFETY: The test's live station; the entry only carries the shell.
         unsafe { super::loading_vehicles_push_back(st, vehicle) };

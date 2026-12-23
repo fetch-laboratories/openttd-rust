@@ -456,7 +456,7 @@ impl Leaves {
     /// `st` is a handle the installed `airport_blocks` leaf accepts, and the mask that leaf
     /// returns is initialized, writable and live through the update, which accesses it
     /// serially. In the game `st` is a live station with an airport and the mask its
-    /// `airport.blocks`; the native ABI probe passes its opaque handle and its own mask.
+    /// `airport.blocks`; the native ABI probe passes its own station's record and its own mask.
     pub(crate) unsafe fn airport_blocks_set(&self, st: *const BaseStation, set: AirportBlocks) {
         // SAFETY: As this function's contract; the leaf returns that station's field.
         unsafe { set_airport_blocks(self.airport_blocks(st), set) };

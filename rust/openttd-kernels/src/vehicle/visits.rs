@@ -851,7 +851,6 @@ pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>, s
     let order_no_load = is_loading && front.current_order().load_type() == OrderLoadType::NoLoad;
     let order_full_load = is_loading && front.current_order().is_full_load();
 
-    // The station's goods owner, resolved once when a rating is first read.
     /* Count up max and used */
     let mut part = Some(front);
     while let Some(v) = part {

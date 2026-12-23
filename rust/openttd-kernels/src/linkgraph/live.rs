@@ -14,7 +14,7 @@
 //! join. No graph borrow spans a station call, and C++ reads the records in place only between
 //! these synchronous calls, never across one.
 
-use crate::base_station_base::{self, BaseStation};
+use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_type::CargoType;
 use crate::debug::debug;
 use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, NodeID};
@@ -467,7 +467,7 @@ impl LinkGraph {
         for node1 in 0..unsafe { (*other).size().base() } {
             // SAFETY: As above.
             let station = unsafe { (&*other).nodes[usize::from(node1)].station };
-            let st = BaseStation::get(services.shared(), station);
+            let st = Station::get(services.shared(), station);
             // SAFETY: As above.
             let new_node = unsafe { Self::add_node(graph, st) };
             // SAFETY: As above; no station call lies inside this borrow.
@@ -522,7 +522,7 @@ impl LinkGraph {
                 g.cargo,
             )
         };
-        let st = BaseStation::get(services.shared(), last_station);
+        let st = Station::get(services.shared(), last_station);
         (services.set_node)(st, cargo.base(), id.base());
         witness::hit(if id == last_node {
             witness::LINKGRAPH_REMOVE_LAST

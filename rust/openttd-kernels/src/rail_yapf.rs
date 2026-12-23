@@ -21,7 +21,7 @@
 //! service call: callers copy what they need before the call and re-read after
 //! it.
 #![allow(unsafe_code)]
-use crate::base_station_base::{BaseStation, Waypoint};
+use crate::base_station_base::{BaseStation, Station, Waypoint};
 use crate::bitmath_func::{find_first_bit, kill_first_bit, kill_first_bit_u16};
 use crate::cargo_type::CargoType;
 use crate::dbg_helpers::DumpTarget;
@@ -1185,7 +1185,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             }
         }
 
-        let st = BaseStation::get_by_tile(&self.world, start);
+        let st = Station::get_by_tile(&self.world, start);
         crate::newgrf_station::trigger_station_randomisation(
             st,
             start,

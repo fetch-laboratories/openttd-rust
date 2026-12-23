@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Station simulation index. All accesses hold the game-state mutex. Coordinate
 //! readers and radius visitors cannot mutate this index; no tree borrow spans
-//! presentation reentry from the qualified native `BaseStation::MoveSign`.
+//! the native sign update that `BaseStation::MoveSign` ends with.
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::company_type::Owner;
@@ -79,6 +79,7 @@ pub(crate) fn for_all_stations_radius(
     }
 }
 /// `BaseStation::MoveSign`: set the sign's tile and update its position on the map.
+#[expect(unsafe_code, reason = "borrows the process-lifetime command table")]
 fn base_station_move_sign(s: &Services, st: *mut BaseStation, new_xy: TileIndex) {
     base_station_base::set_xy(st, new_xy);
     // SAFETY: The shared table returns the process-lifetime station command table.

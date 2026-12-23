@@ -595,7 +595,7 @@ pub(crate) unsafe fn get_variable(
             }
 
             if is_custom_road_stop_spec_index(nearby_tile) {
-                let base = BaseStation::get_by_tile(&World::new(shared), nearby_tile);
+                let base = BaseStation::get_by_tile(&world, nearby_tile);
                 let index = get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize;
                 let sm_grfid = (s.roadstop_speclist_grfid)(base, index);
                 let sm_localidx = (s.roadstop_speclist_localidx)(base, index);
@@ -625,7 +625,7 @@ pub(crate) unsafe fn get_variable(
                 return 0;
             }
 
-            let base = BaseStation::get_by_tile(&World::new(shared), nearby_tile);
+            let base = BaseStation::get_by_tile(&world, nearby_tile);
             return (s.roadstop_speclist_grfid)(
                 base,
                 get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize,
@@ -658,7 +658,7 @@ pub(crate) unsafe fn get_variable(
                 get_custom_road_stop_spec_index(commands, this_tile) as usize,
             );
 
-            let base = BaseStation::get_by_tile(&World::new(shared), nearby_tile);
+            let base = BaseStation::get_by_tile(&world, nearby_tile);
             let index = get_custom_road_stop_spec_index(commands, nearby_tile) as usize;
             if (s.roadstop_speclist_grfid)(base, index) == grfid {
                 return u32::from((s.roadstop_speclist_localidx)(base, index));

@@ -8,9 +8,8 @@
 //! Everything to query stations (`script_station.cpp`, `script_basestation.hpp`): the station
 //! validity predicate the script API bodies call.
 //!
-//! A station stays a C++ pool record: it is resolved through the catchment table's
-//! `Station::GetIfValid` slot and its owner read through the station table's owner reader,
-//! both live for the process. The caller holds the game-state mutex, and no callback runs
+//! A station is resolved through the station pool of the shared table and its owner read in
+//! place from its record. The caller holds the game-state mutex, and no callback runs
 //! between the lookup and the read.
 
 use crate::base_station_base::{self, Station};

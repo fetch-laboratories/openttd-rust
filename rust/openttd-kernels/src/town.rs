@@ -1495,8 +1495,8 @@ const DC_EXECUTE_AUTO: DoCommandFlags = DoCommandFlags::from_element(DoCommandFl
     .with(DoCommandFlags::from_element(DoCommandFlag::Auto));
 /// Growth rates, station ratings and growth state (`town_cmd.cpp`).
 impl Engine<'_> {
-    /// `ForAllStationsNearTown`: `func` receives the station catchment table with
-    /// each station within the town edge zone.
+    /// `ForAllStationsNearTown`: `func` receives each station within the
+    /// town edge zone.
     fn for_all_stations_near_town(&self, mut func: impl FnMut(*mut BaseStation)) {
         let xy = self.xy();
         // SAFETY: The bound town's live owner, as `Engine` holds it for the entry.
