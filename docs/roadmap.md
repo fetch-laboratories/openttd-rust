@@ -68,7 +68,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
-1. Follow the [resume checkpoint](#resume-checkpoint) under the implementer limit the user gives the new session: **#1337** (ready to queue) and **#1350** (build speed) go first. Start planners for the ready-to-plan entries at once; they hold no implementer slot ([slots](team.md#slots)).
+1. Follow the [resume checkpoint](#resume-checkpoint) under the implementer limit the user gives the session: **#1350** (build speed) goes first. Start planners for the ready-to-plan entries at once; they hold no implementer slot ([slots](team.md#slots)).
 2. Finish phase 2's pools and map; its exit runs the all-member deep check ([deep checks](deep-checks.md#policy)).
 3. Enforce #736 retirement in every phase-2 pool brief (#656, #634, #635, #907, #565): retire each pool's console probes, Catch2 tests and phase-3 `*-fixture.hpp` headers inside the pool port. Add no fixture header for a moved record; extend an existing one.
 4. Plan phase 4 when its [trigger](planning.md#goal-and-phases) fires. It has not: six unstarted items of phases 2 and 4 wait on no open PR.
@@ -79,19 +79,20 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 f
 
 Planned and reviewed, in dispatch order:
 1. **#1350** (build speed): in #1352, unfinished.
-2. The tools batch **#1340** (items 6 and 7 landed in #1353), in the first slot that frees after #1337 and #1350 ([answers](https://github.com/fetch-laboratories/openttd-rust/issues/1340#issuecomment-7957559446)).
+2. The tools batch **#1340** (items 6 and 7 landed in #1353), in the first slot that frees after #1350 ([answers](https://github.com/fetch-laboratories/openttd-rust/issues/1340#issuecomment-7957559446)).
 3. **#1349** (fewer C++ rebuilds from shared headers), once #1342 merges and before the ports that edit those headers ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1349)).
-4. **#656 PR 2b**, once #1342 merges; its second part waits for #1343 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8003601430)).
-5. **#565 PR 1** (the map's storage and chunks), waiting on nothing.
-6. **#635 PR 2** (subsidies and the industry builder), once #1337 merges: the first trial of [several implementers on one work order](team.md#several-implementers-on-one-work-order), a lead and one partner on the plan's two parts after its shared commit. It takes the first slot that frees, ahead of the entries above it that are not dispatched.
-7. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
-8. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
-9. **#635 PR 3** (towns), once #1343 merges: the second trial of several implementers, three parts after a shared commit.
+4. **#1348** (local builds compile one Rust archive instead of two; about 150 lines, dropped if it misses its bar), once #1352 merges.
+5. **#656 PR 2b**, once #1342 merges; its second part waits for #1343 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8003601430)).
+6. **#565 PR 1** (the map's storage and chunks), waiting on nothing.
+7. **#635 PR 2** (subsidies and the industry builder): the first trial of [several implementers on one work order](team.md#several-implementers-on-one-work-order), a lead and one partner on the plan's two parts after its shared commit. Dispatched 2026-12-23.
+8. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
+9. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
+10. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), once #1342 and #1341 merge: it shares 12 and 14 files with them.
+11. **#635 PR 3** (towns), once #1343 merges: the second trial of several implementers, three parts after a shared commit.
+12. **#634 PR 2b** (the rest of the station record), once #1343 merges and better after #656 PR 2b: the third trial, a lead and one partner. It can run beside #635 PR 3; not beside the script parts of #1345.
 
 Ready to plan now, in this order (each waits on nothing, or on one open draft whose plan is reviewed, [rule](team.md#ready-queue-and-pipelining)):
-1. **#634 PR 2b**, behind #1343.
-2. **#1348** (one Rust archive instead of two, incremental builds), after #1350; small.
-3. **#1346** (remove the browser build, with the held Linux half of #1333), once #1340 is dispatched and before phase 4's first port.
+1. **#1346** (remove the browser build, with the held Linux half of #1333), once #1340 is dispatched and before phase 4's first port.
 
 Queued behind other work (plan when the predecessor is in review):
 - **#1351** (what `AfterLoadGame`, the old loader and persistent storage keep once the pools are gone), after #656 PR 4 and #634 PR 2b.
@@ -106,8 +107,8 @@ Phase plans & standing maintenance:
 
 Steering 46 (2026-12-22, after merge 277), the full review that Steering 45 was not; findings and figures are in the [steering log](history/steering.md). Active actions for root on resume:
 
-1. **#1337 is reviewed and read; ready to queue** with `ci.py enqueue 1337 --override '...'` (#1353 landed the review-limit fix, [checkpoint](#resume-checkpoint)).
-2. **Merge the drafts in the order #1337, #1342, #1341, #1343.** It saves one conflicting base update and its review.
+1. **#1337 is merged** (merge 279).
+2. **Merge the drafts in the order #1342, #1341, #1343.** It saves one conflicting base update and its review.
 3. **Local compute is the largest cost:** 68% and 58% of slot time in the two port sessions. #1350 goes first, beside #1337; #1349 is planned at once. Once #1350 merges, each open draft takes the base before its next preflight.
 4. **Two review rounds, three at most** ([ADR 0059](adr/0059-at-most-three-review-rounds.md), [rule](workflow.md#review)). Enforced by `ci.py reviewer` and `ci.py enqueue` (#1353).
 5. Fill slots under [ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md): two implementers unless the user lifts the limit for the session. Build-speed PRs count against it.
@@ -138,15 +139,14 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 278 (`edc3633d35`, #1353: reconciled `ci.py enqueue` and `ci.py reviewer` review limits with logged `--override`). The merge queue is empty. Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 279 (`3ff4a78a14`, #1337: the industry record and pool, #635 PR 1). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
-| **#1337** (#635 PR 1, industries; ready, head `d573ec1827`, worktree `t3-3a341584-11da0952c3019576`) | Finished. Preflight and Quick pass at head, `native` passed one records-and-comment commit below. All three rounds used, the last accepted. Root [read what was left](https://github.com/fetch-laboratories/openttd-rust/pull/1337#issuecomment-8004244007) and found nothing to fix | Queue it with `python3 tools/ci.py enqueue 1337 --override '...'` (#1353 is merged). Push nothing to it and start no review |
 | **#1350** (build speed; [#1352](https://github.com/fetch-laboratories/openttd-rust/pull/1352), worktree `t3-b45cbbf5-ed3c0ee9bde849da`) | Written, preflight 61 of 61 at `229532ec27`. The repeated compile check costs 149 CPU-seconds alone but 419 inside a full preflight; unexplained until a second run. No review yet | Status comment, then finish and merge early: every open draft gains from it |
 | **#1342** (#656 PR 2a, vehicle records; worktree `t3-4baff89b-a73a22b049c21d68`) | Preflight, CTest, ABI probe and 10 scenarios passed at `0485551ffe`. Both first-round reviews reported findings; all seven are fixed at `33f32be84d`, whose C++ has never been built. `native` at the old head is unread | Second port to merge. Finish the fixes, attribute the speed count, one re-check |
 | **#1341** (#1058, `CargoSpec`; worktree `t3-ed827834-aafbfac5bef88450`) | Preflight 61 of 61 and CTest pass at `ae2a5c4762`. No review round used and no speed result; `native` is unread. The bridge spec table has no owner issue: file one | Third port to merge. Run the first round, fix, then one base update before the re-check |
-| **#1343** (#634 PR 2a, shared station record; draft, head `db2d858ec7`, worktree `t3-9bca52d7-57fcf107d2823332`; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7952494199)) | Not touched in that session. Built on #1337's branch at `9a9ea7df5b`. 6,968 changed lines. The head's C++ has never been fully compiled and the scenarios have not run; its [status comment](https://github.com/fetch-laboratories/openttd-rust/pull/1343#issuecomment-7960884346) lists the open checks | Last to merge: it conflicts with #1341 in 13 files and #1342 in 14. Take the base after they merge, then check fixes, the native build and scenarios |
+| **#1343** (#634 PR 2a, shared station record; draft, head `db2d858ec7`, worktree `t3-9bca52d7-57fcf107d2823332`; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7952494199)) | Not touched in that session. Built on #1337's branch at `9a9ea7df5b`, now merged. 6,968 changed lines. The head's C++ has never been fully compiled and the scenarios have not run; its [status comment](https://github.com/fetch-laboratories/openttd-rust/pull/1343#issuecomment-7960884346) lists the open checks | Last to merge: it conflicts with #1341 in 13 files and #1342 in 14. Take the base after they merge, then check fixes, the native build and scenarios |
 | Waiting on the user | Nothing | The user dropped the browser build and approved [housekeeping](root-workflow.md#housekeeping) for every session on 2026-12-22 |
 | Platform cadence | Passed at merge 275 (run 51080623223) | Next at merge 285 ([every 10th](root-workflow.md#cadences)) |
 | Speed set & stocktake | Stocktake at merge 275; tip counted again at merge 277; anchors at m235 (`674fbd1dbc`) | Next stocktake after merge 287; no speed pass is owed |
