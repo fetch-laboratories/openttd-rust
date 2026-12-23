@@ -2497,7 +2497,9 @@ mod registry_tests {
 
     /// `Industry::industries` is a `std::set` for each type: ascending, without duplicates, and
     /// erasing an absent ID changes nothing. `InitializeIndustries` empties every type and resets
-    /// the build data to that empty total, but keeps the sound counter.
+    /// the build data to that empty total, but keeps the sound counter. The game loop builds
+    /// industries and the main thread reads a type's count for the small map, so both see one
+    /// registry.
     #[test]
     fn the_type_registry_is_ascending_and_cleared_before_the_build_data() {
         let _lock = crate::town::tests::GLOBAL_LOCK
@@ -2514,6 +2516,8 @@ mod registry_tests {
             industry_registry_insert(kind, IndustryID::from_base(id));
         }
         assert_eq!(ids(kind), [1, 5, 9]);
+        let count = std::thread::spawn(|| openttd_rust_industry_type_count(3));
+        assert_eq!(count.join().unwrap(), 3);
         industry_registry_erase(kind, IndustryID::from_base(5));
         industry_registry_erase(kind, IndustryID::from_base(99));
         assert_eq!((ids(kind), ids(other)), (vec![1, 9], vec![]));

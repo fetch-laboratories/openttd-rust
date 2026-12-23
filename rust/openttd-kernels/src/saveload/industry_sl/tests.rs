@@ -198,7 +198,7 @@ fn old_row(version: u16) -> Vec<u8> {
 /// The array layouts before `SLV_EXTEND_INDUSTRY_CARGO_SLOTS` load two outputs and three inputs
 /// from the staged arrays. A file without the cargo arrays leaves every slot without a cargo; a
 /// file from `SLV_76` makes a storage of the 16 staged values. The last month alone is valid
-/// history.
+/// history. The conversion of the acceptance dates then runs on what each file left.
 #[test]
 fn indy_loads_the_original_slots() {
     let _lock = lock();
@@ -235,6 +235,12 @@ fn indy_loads_the_original_slots() {
             i.valid_history
         });
         assert_eq!(loaded, [0b10], "{version}");
+        // `AfterLoadGame` gives the one date in the file to every slot with a valid cargo, and
+        // `EconomyTime::MIN_DATE` to the others.
+        crate::afterload::openttd_rust_afterload_industry_last_accepted();
+        let dates = industries(|i| accepted(i).iter().map(|a| a.2).collect::<Vec<_>>());
+        let expected = if inputs == [0xFF; 3] { 0 } else { 700_001 };
+        assert_eq!(dates, [vec![expected; 3]], "{version}");
     }
 }
 
