@@ -753,6 +753,42 @@ class RunTests(unittest.TestCase):
             runs, unreadable = preflight.read_runs(Path(common) / preflight.RUNS)
         self.assertEqual([run["jobs"] for run in runs], [1, preflight.JOBS])
         self.assertEqual(unreadable, 0)
+        for run in runs:
+            self.assertGreaterEqual(run["cpu_seconds"], 0)
+            self.assertGreaterEqual(run["load"], 0)
+
+    def test_a_step_records_the_cpu_seconds_of_its_descendants(self) -> None:
+        spin = "import time\nwhile time.process_time() < 0.5: pass"
+        nested = (
+            f"import subprocess, sys; subprocess.run([sys.executable, '-c', {spin!r}])"
+        )
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(preflight.STEP_CPU, clear=True),
+            patch("builtins.print"),
+        ):
+            step = preflight.Step("Spin", [sys.executable, "-c", nested])
+            self.assertTrue(preflight.run(step, {}, Path(directory) / "log"))
+            self.assertGreaterEqual(preflight.STEP_CPU["Spin"], 0.45)
+
+    def test_a_line_without_the_cpu_fields_still_reads(self) -> None:
+        older = {
+            "at": "2026-12-22T08:00:00Z",
+            "head": "a",
+            "jobs": 4,
+            "seconds": 300,
+            "failed": [],
+            "waited": 0,
+            "keep_going": False,
+        }
+        newer = older | {"cpu_seconds": 900, "probe_cpu_seconds": 40, "load": 3.5}
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "runs.jsonl"
+            broken = newer | {"load": "high"}
+            log.write_text(
+                "".join(json.dumps(line) + "\n" for line in (older, newer, broken))
+            )
+            self.assertEqual(preflight.read_runs(log), ([older, newer], 1))
 
     def test_runs_are_counted_since_a_utc_time(self) -> None:
         rows = [
@@ -2622,7 +2658,16 @@ class CompileCheckTests(unittest.TestCase):
     def test_a_child_refuses_every_program_but_compilers_and_reads(self) -> None:
         # Review of #927: a comparison must not start a built binary (#923).
         script = REPO / "tools/compile-check.py"
-        for program, code in (("git --version", 0), ("true", 4), ("./reference", 4)):
+        for program, code in (
+            ("git --version", 0),
+            ("true", 4),
+            ("./reference", 4),
+            ("ccache g++ --version", 0 if shutil.which("ccache") else 1),
+            ("ccache ./reference", 4),
+            ("ccache git --version", 4),
+            ("ccache --clear", 4),
+            ("ccache", 4),
+        ):
             with self.subTest(program=program):
                 body = (
                     "import runpy, subprocess, sys; sys.argv = ['x']; "
@@ -2723,6 +2768,17 @@ class CompileCheckTests(unittest.TestCase):
                 self.assertIn("-Wmissing-field-initializers", warning)
                 untouched = check.clang_pass({out / "other.h"}, out)
                 self.assertEqual(untouched, ([], 0, 1))
+                if not shutil.which("ccache"):
+                    return
+                # A cache that cannot be written ends ccache before Clang runs.
+                (out / "file").write_text("")
+                env = dict(os.environ) | {"PROBE_COMPILE_ONLY": str(out)}
+                with (
+                    patch.object(check.migration, "COMMON_LOCAL", out / "file"),
+                    patch.object(check.migration, "LOCAL", out),
+                ):
+                    (failure,), _, _ = check.clang_pass({out / "services.h"}, out, env)
+                self.assertIn(f"{source}: exit 1: ccache: error:", failure)
 
     def test_comparisons_guard_their_runs_and_abi_is_always_regenerated(self) -> None:
         check = tool("compile-check")

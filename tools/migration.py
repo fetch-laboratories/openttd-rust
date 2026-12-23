@@ -301,6 +301,11 @@ CCACHE_POLICY = {
 }
 
 
+# Each role's cap, set here because migration/ccache.conf is part of the CI
+# cache compatibility key. `check` holds preflight's compile check alone (#1350).
+COMPILER_CACHE_SIZES = {"reference": "5G", "candidate": "20G", "check": "2G"}
+
+
 def compiler_cache_base(role: str) -> Path:
     """Root containing the role's source and build trees. ccache rewrites paths
     below it to relative ones, so separate worktrees share cache entries."""
@@ -311,15 +316,15 @@ def compiler_cache_environment(
     env: Mapping[str, str], role: str, *, bypass: bool = False
 ) -> dict[str, str]:
     """Isolate role caches and ignore ambient cache-policy overrides."""
-    if role not in ("reference", "candidate"):
-        raise ValueError("Compiler cache role must be reference or candidate")
+    if role not in COMPILER_CACHE_SIZES:
+        raise ValueError(
+            f"Compiler cache role must be one of {[*COMPILER_CACHE_SIZES]}"
+        )
     result = {key: value for key, value in env.items() if not key.startswith("CCACHE_")}
     result["CCACHE_CONFIGPATH"] = str(ROOT / "migration/ccache.conf")
     result["CCACHE_DIR"] = str(COMMON_LOCAL / "compiler-cache" / role)
     result["CCACHE_BASEDIR"] = str(compiler_cache_base(role))
-    # Raise the candidate cache cap without editing migration/ccache.conf, which
-    # is part of the CI cache compatibility key.
-    result["CCACHE_MAXSIZE"] = "20G" if role == "candidate" else "5G"
+    result["CCACHE_MAXSIZE"] = COMPILER_CACHE_SIZES[role]
     if bypass:
         result["CCACHE_DISABLE"] = "1"
     return result
