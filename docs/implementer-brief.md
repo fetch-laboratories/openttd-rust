@@ -4,7 +4,7 @@ Read this brief, your work order's implementation plan (in the issue body your s
 
 ## Following the plan
 
-Carry out the plan in a PR closing its issue. Do the work yourself: start no agent besides your PR's reviewers (any editing or building helper consumes a [slot](team.md#slots)). If the tree contradicts the plan or a decision is wrong, take the better course and record the departure and reason in the PR body; ask root first only if it changes what the work order delivers.
+Carry out the plan in a PR closing its issue. Do the work yourself: start no agent besides your PR's reviewers (any editing or building helper consumes a [slot](team.md#slots); only root starts [partners](team.md#several-implementers-on-one-work-order)). If the tree contradicts the plan or a decision is wrong, take the better course and record the departure and reason in the PR body; ask root first only if it changes what the work order delivers.
 
 ## Finishing a pass or port
 

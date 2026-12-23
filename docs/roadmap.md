@@ -135,9 +135,7 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Paused at the user's request.
-
-The session ran from 06:00Z to 17:30Z on 2026-12-22 and stopped at merge 277. The merge queue is empty and no reviewer or planner is running. The limit of four implementers was for that session: a new one dispatches under the limit the user gives it. Live state is root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328); a new root resumes from `gh pr list` and each PR's status comment.
+Running since 17:55Z on 2026-12-23, from merge 277. The user set no agent limit for this session beyond what the host carries, usually four implementers, and asked for [several implementers on one large work order](team.md#several-implementers-on-one-work-order) where that raises throughput; the first trial is #656 PR 2b. Live state is root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328); a new root resumes from `gh pr list` and each PR's status comment.
 
 | Work | State | Next action |
 | --- | --- | --- |
