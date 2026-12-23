@@ -20,7 +20,7 @@
 use crate::cargo_type::CargoType;
 use crate::company_type::CompanyID;
 use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
-use crate::source_type::{Source, SourceID, SourceType};
+use crate::source_type::Source;
 use crate::subsidy_type::SubsidyID;
 
 /// Duration of subsidy offer
@@ -59,18 +59,14 @@ crate::abi::shared_records! {
 
 impl Subsidy {
     /// `Subsidy()`: the members' defaults, in slot `index`.
-    pub(crate) const fn new(index: SubsidyID) -> Self {
-        const SOURCE: Source = Source {
-            id: SourceID::from_base(0),
-            r#type: SourceType::Industry,
-        };
+    pub(crate) fn new(index: SubsidyID) -> Self {
         Self {
             index,
             cargo_type: CargoType::INVALID_CARGO,
             remaining: 0,
             awarded: CompanyID::Invalid,
-            src: SOURCE,
-            dst: SOURCE,
+            src: Source::default(),
+            dst: Source::default(),
         }
     }
 
