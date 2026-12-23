@@ -88,7 +88,7 @@ SpriteID CargoSpec::GetCargoIcon() const
 
 std::span<uint8_t, NUM_CARGO> _sorted_cargo_types{openttd_rust_cargo_reverse(), NUM_CARGO};
 RustVector<const CargoSpec *> &_sorted_cargo_specs = openttd_rust_cargo_spec_lists()->sorted_cargo_specs;
-RustVector<const CargoSpec *> &_sorted_standard_cargo_specs = openttd_rust_cargo_spec_lists()->sorted_standard_cargo_specs; ///< Standard cargo specifications sorted alphabetically by name.
+std::span<const CargoSpec *> &_sorted_standard_cargo_specs = openttd_rust_cargo_spec_lists()->sorted_standard_cargo_specs; ///< Standard cargo specifications sorted alphabetically by name.
 
 /** Sort cargo specifications by their name. */
 static bool CargoSpecNameSorter(const CargoSpec * const &a, const CargoSpec * const &b)

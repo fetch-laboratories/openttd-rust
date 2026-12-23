@@ -198,7 +198,7 @@ Dimension GetLargestCargoIconSize();
 void InitializeSortedCargoSpecs();
 extern std::span<uint8_t, NUM_CARGO> _sorted_cargo_types;
 extern RustVector<const CargoSpec *> &_sorted_cargo_specs;
-extern RustVector<const CargoSpec *> &_sorted_standard_cargo_specs;
+extern std::span<const CargoSpec *> &_sorted_standard_cargo_specs;
 
 /**
  * Does cargo \a c have cargo class \a cc?

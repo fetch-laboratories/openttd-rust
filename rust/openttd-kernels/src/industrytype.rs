@@ -45,15 +45,6 @@ impl<T> NativeVec<T> {
             capacity: vec.capacity(),
         }
     }
-    /// A borrowed view of `count` elements at `items`, which it neither frees nor grows. The owner
-    /// of the elements outlives every read of the view.
-    pub(crate) const fn view(items: *mut T, count: usize) -> Self {
-        Self {
-            items,
-            count,
-            capacity: 0,
-        }
-    }
     pub(crate) const fn as_mut_ptr(&self) -> *mut T {
         self.items
     }

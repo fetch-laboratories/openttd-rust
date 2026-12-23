@@ -10,12 +10,12 @@
 //! and the lists in place. No borrow of the state lasts across a service call.
 use crate::cargo_type::{CargoLabel, CargoType, CargoTypes};
 use crate::cargotype::{
-    CargoClass, CargoSpec, CargoSpecLists, CargoSpecRef, TownAcceptanceEffect,
-    TownProductionEffect, cargo_spec_get, iterate, lists,
+    CargoClass, CargoSpec, CargoSpecRef, TownAcceptanceEffect, TownProductionEffect,
+    cargo_spec_get, iterate, lists,
 };
 use crate::game_state::GameState;
 use crate::gfx_type::SpriteID;
-use crate::industrytype::NativeVec;
+use crate::industrytype::{NativeSpan, NativeVec};
 use crate::landscape_type::{LandscapeType, NUM_LANDSCAPE};
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_callbacks::CallbackID;
@@ -185,16 +185,58 @@ fn with_registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
     f(unsafe { &mut *REGISTRY.get() })
 }
 
-/// Run `f` on the lists over the specs. `f` makes no service call, so neither Rust nor C++
-/// reaches a list while it runs.
+/// One of the lists over the specs.
+type SpecList = NativeVec<*const CargoSpec>;
+
+/// `_sorted_cargo_specs`.
+#[expect(unsafe_code, reason = "the address of one list of the static")]
+fn sorted_cargo_specs() -> *mut SpecList {
+    // SAFETY: The static is live; no reference to it is formed.
+    unsafe { &raw mut (*lists()).sorted_cargo_specs }
+}
+
+/// `CargoSpec::town_production_cargoes[tpe]`.
+#[expect(unsafe_code, reason = "the address of one list of the static")]
+fn town_production_list(tpe: TownProductionEffect) -> *mut SpecList {
+    // SAFETY: As for `sorted_cargo_specs`.
+    unsafe { &raw mut (*lists()).town_production_cargoes[usize::from(tpe.to_underlying())] }
+}
+
+/// `data()` and `size()` of one of the lists.
+#[expect(unsafe_code, reason = "field-sized loads of a list of the static")]
+fn list_parts(list: *const SpecList) -> (*const *const CargoSpec, usize) {
+    // SAFETY: The list is one of the static's, to which no reference is live here.
+    unsafe { NativeVec::raw_parts(list) }
+}
+
+/// `operator[]` of one of the lists, unchecked as the original's is.
 #[expect(
     unsafe_code,
-    reason = "the process-wide lists, borrowed for one closure that makes no call"
+    reason = "the original's unchecked std::vector::operator[]"
 )]
-fn with_lists<R>(f: impl FnOnce(&mut CargoSpecLists) -> R) -> R {
-    // SAFETY: Every access holds the game-state mutex, and the borrow ends before any service
-    // call.
-    f(unsafe { &mut *lists() })
+fn list_at(list: *const SpecList, index: usize) -> CargoSpecRef {
+    // SAFETY: Every caller but `FindSubsidyPassengerRoute` passes an index below the size. That
+    // one can read past the list, exactly as the original's `operator[]` does.
+    CargoSpecRef::of(unsafe { list_parts(list).0.add(index).read() })
+}
+
+/// Change one of the lists. `f` makes no service call, so neither Rust nor C++ reaches the list
+/// while it runs.
+#[expect(
+    unsafe_code,
+    reason = "one process-wide list, borrowed for one closure that makes no call"
+)]
+fn edit_list(list: *mut SpecList, f: impl FnOnce(&mut SpecList)) {
+    // SAFETY: Loading holds the game-state mutex, and the borrow of this one list ends before any
+    // service call.
+    f(unsafe { &mut *list });
+}
+
+/// Publish `_sorted_standard_cargo_specs`: the first `len` elements at `data`.
+#[expect(unsafe_code, reason = "stores the span C++ reads in place")]
+fn set_sorted_standard_cargo_specs(data: *mut *const CargoSpec, len: usize) {
+    // SAFETY: The static is live, and no reference to the span is.
+    unsafe { (*lists()).sorted_standard_cargo_specs = NativeSpan::of_mut(data, len) };
 }
 
 /// The shared table the last setup or sort installed.
@@ -401,23 +443,13 @@ pub(crate) fn town_production_cargoes(tpe: TownProductionEffect) -> TownProducti
 impl TownProductionCargoes {
     /// `size()`.
     pub(crate) fn len(self) -> usize {
-        with_lists(|l| l.town_production_cargoes[usize::from(self.tpe.to_underlying())].len())
+        list_parts(town_production_list(self.tpe)).1
     }
 
     /// `operator[]`, unchecked as the original's is: an index at or past [`Self::len`] reads
     /// past the list, as `FindSubsidyPassengerRoute` does when no cargo has `TPE_PASSENGERS`.
-    #[allow(
-        unsafe_code,
-        reason = "the original's unchecked std::vector::operator[]"
-    )]
     pub(crate) fn get(self, index: usize) -> CargoSpecRef {
-        let data = with_lists(|l| {
-            l.town_production_cargoes[usize::from(self.tpe.to_underlying())].as_mut_ptr()
-        });
-        // SAFETY: Every caller but the one above passes an index below `len()`; that one reads
-        // past the list exactly as the original's `operator[]` does.
-        let cs = unsafe { data.add(index).read() };
-        CargoSpecRef::of(cs)
+        list_at(town_production_list(self.tpe), index)
     }
 }
 
@@ -429,30 +461,27 @@ impl TownProductionCargoes {
 pub(crate) fn initialize_sorted_cargo_specs(s: &'static Services) {
     // Language loading sorts the initially empty specification array before climate setup.
     with_registry(|r| r.services = s);
-    with_lists(|l| {
-        for tpc in &mut l.town_production_cargoes {
-            tpc.clear();
-        }
-        l.sorted_cargo_specs.clear();
-    });
+    for tpe in [
+        TownProductionEffect::TPE_NONE,
+        TownProductionEffect::TPE_PASSENGERS,
+        TownProductionEffect::TPE_MAIL,
+    ] {
+        edit_list(town_production_list(tpe), NativeVec::clear);
+    }
+    edit_list(sorted_cargo_specs(), NativeVec::clear);
     // Add each cargo spec to the list, and determine the largest cargo icon size.
     for cargo in iterate() {
-        with_lists(|l| l.sorted_cargo_specs.push(cargo.as_ptr()));
+        edit_list(sorted_cargo_specs(), |list| list.push(cargo.as_ptr()));
     }
-    let (data, count) = with_lists(|l| {
-        (
-            l.sorted_cargo_specs.as_mut_ptr(),
-            l.sorted_cargo_specs.len(),
-        )
-    });
+    let (data, count) = list_parts(sorted_cargo_specs());
+    let data = data.cast_mut();
 
     // Sort cargo specifications by cargo class and name. Reading a name can reach the list.
     (s.sort_cargo_specs)(data, count);
 
     // Populate
-    let sorted = |index: usize| CargoSpecRef::of(with_lists(|l| l.sorted_cargo_specs[index]));
     for it in 0..count {
-        let cargo = sorted(it).index();
+        let cargo = list_at(sorted_cargo_specs(), it).index();
         global!(sorted_cargo_types: [u8; CargoType::NUM_CARGO.base() as usize])
             .at(usize::from(cargo.base()))
             .store(it as u8);
@@ -462,12 +491,11 @@ pub(crate) fn initialize_sorted_cargo_specs(s: &'static Services) {
     global!(standard_cargo_mask: CargoTypes).store(CargoTypes::from_base(0));
     let mut nb_standard_cargo: u8 = 0;
     for it in 0..count {
-        let cargo = sorted(it);
+        let cargo = list_at(sorted_cargo_specs(), it);
         let town_production_effect = cargo.town_production_effect();
         native_assert!(town_production_effect != TownProductionEffect::INVALID_TPE);
-        with_lists(|l| {
-            l.town_production_cargoes[usize::from(town_production_effect.to_underlying())]
-                .push(cargo.as_ptr());
+        edit_list(town_production_list(town_production_effect), |list| {
+            list.push(cargo.as_ptr());
         });
         if cargo.classes().test(CargoClass::Special) {
             break;
@@ -478,9 +506,7 @@ pub(crate) fn initialize_sorted_cargo_specs(s: &'static Services) {
     }
 
     // _sorted_standard_cargo_specs is a subset of _sorted_cargo_specs.
-    with_lists(|l| {
-        l.sorted_standard_cargo_specs = NativeVec::view(data, usize::from(nb_standard_cargo));
-    });
+    set_sorted_standard_cargo_specs(data, usize::from(nb_standard_cargo));
 }
 
 #[allow(unsafe_code, reason = "export and the caller's process-lifetime table")]

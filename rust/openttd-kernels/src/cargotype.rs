@@ -11,7 +11,7 @@
 use crate::cargo_type::{CargoLabel, CargoType};
 use crate::game_state::GameState;
 use crate::gfx_type::SpriteID;
-use crate::industrytype::NativeVec;
+use crate::industrytype::{NativeSpan, NativeVec};
 use crate::newgrf::GRFFile;
 use crate::newgrf_callbacks::CargoCallbackMasks;
 use crate::newgrf_spritegroup::SpriteGroup;
@@ -88,8 +88,8 @@ crate::abi::shared_records! {
         /// `_sorted_cargo_specs`: cargo specifications sorted alphabetically by name.
         pub sorted_cargo_specs: NativeVec<*const CargoSpec> => "RustVector<const CargoSpec *>",
         /// `_sorted_standard_cargo_specs`: standard cargo specifications sorted alphabetically by
-        /// name. A view of the first elements of `sorted_cargo_specs`, as the original's span is.
-        pub sorted_standard_cargo_specs: NativeVec<*const CargoSpec> => "RustVector<const CargoSpec *>",
+        /// name: the first elements of `sorted_cargo_specs`.
+        pub sorted_standard_cargo_specs: NativeSpan<*const CargoSpec> => "std::span<const CargoSpec *>",
         /// `CargoSpec::town_production_cargoes`: list of cargo specs for each Town Product Effect.
         pub town_production_cargoes: [NativeVec<*const CargoSpec>; NUM_TPE] => "RustVector<const CargoSpec *>[NUM_TPE]",
     }
@@ -134,7 +134,7 @@ static ARRAY: GameState<[CargoSpec; ARRAY_SIZE]> = GameState::new([CargoSpec::DE
 
 static LISTS: GameState<CargoSpecLists> = GameState::new(CargoSpecLists {
     sorted_cargo_specs: NativeVec::new(),
-    sorted_standard_cargo_specs: NativeVec::new(),
+    sorted_standard_cargo_specs: NativeSpan::EMPTY,
     town_production_cargoes: [const { NativeVec::new() }; NUM_TPE],
 });
 

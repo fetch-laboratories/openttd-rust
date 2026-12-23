@@ -12,7 +12,7 @@
 //! one of them takes is the immutable process-lifetime table the native facade supplies.
 //!
 //! `BridgeSpec` stays a C++ record of `_bridge`, a static array that lives for the process,
-//! until its storage port, and is written through [`BridgeSpecRef`]. A sprite table
+//! until its storage port (#1354), and is written through [`BridgeSpecRef`]. A sprite table
 //! entry's address is live until that table is resized.
 use crate::bridge_type::BridgePillarFlags;
 use crate::direction_type::Axis;

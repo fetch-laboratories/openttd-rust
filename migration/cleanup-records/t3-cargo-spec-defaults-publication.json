@@ -19,8 +19,8 @@
     "counter": "generated_records",
     "existing_alternatives": "A hand-written C++ CargoSpec beside Rust's record would be a second field list. The distribution type was read through two C++ service slots, which this change deletes.",
     "kind": "growth",
-    "reason": "The generated declaration of the cargo spec replaces the 23 hand-written data members of CargoSpec, which derives from it. The setting catalog gains the address of _settings_game.linkgraph, from which Rust reads a cargo's distribution type.",
-    "retirement_condition": "The cargo spec record when no C++ reads a cargo spec; the setting address when the settings move to Rust.",
+    "reason": "The generated declaration of the cargo spec replaces the 23 hand-written data members of CargoSpec, which derives from it. OpenTTDCargoSpecLists declares the sorted, standard and town production lists that C++ reads in place. The setting catalog gains the address of _settings_game.linkgraph, from which Rust reads a cargo's distribution type.",
+    "retirement_condition": "The cargo spec record when no C++ reads a cargo spec; OpenTTDCargoSpecLists when its last native list reader is gone; the setting address when the settings move to Rust.",
     "retiring_owner": "Phase 5 (GUI readers of cargo specs); #1321 (settings)"
   },
   {
