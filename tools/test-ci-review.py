@@ -426,20 +426,17 @@ class BaseCoverageTests(BaseReviewRepo):
         return self.git("rev-parse", "HEAD")
 
     def comparison(self) -> ci.Comparison:
-        rows = []
+        rows: list[ci.CommitRow] = []
         for line in self.git(
             "rev-list", "--reverse", "--topo-order", "--parents", "HEAD", "^base"
         ).splitlines():
             sha, *parents = line.split()
             rows.append(
-                cast(
-                    ci.CommitRow,
-                    {
-                        "sha": sha,
-                        "commit": {"message": "x"},
-                        "parents": [{"sha": parent} for parent in parents],
-                    },
-                )
+                {
+                    "sha": sha,
+                    "commit": {"message": "x"},
+                    "parents": [{"sha": parent} for parent in parents],
+                }
             )
         return ci.Comparison(rows, True)
 
