@@ -2310,7 +2310,7 @@ pub extern "C" fn openttd_rust_industry_initialize() {
     initialize_industries();
 }
 /// `Industry::GetIndustryTypeCount`, for C++, whose caller holds the assertion.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "GetIndustryTypeCount's static_cast<uint16_t> of the registry size"
 )]
