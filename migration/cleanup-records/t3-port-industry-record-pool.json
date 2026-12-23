@@ -9,7 +9,7 @@
     "kind": "growth",
     "reason": "Industry deletion runs in Rust and frees the industry's storage, whose pool item is still C++'s; LoadOldIndustry runs in Rust and names its town through RemapTown, whose old town array the C++ town loader fills.",
     "retirement_condition": "delete_storage when the storage pool's items are Rust records; remap_town when the old loader's town chunk moves to Rust.",
-    "retiring_owner": "#638 (storage pool); #635 (town record)"
+    "retiring_owner": "#1351 (persistent storage); #635 (town record)"
   },
   {
     "added": {
@@ -39,7 +39,7 @@
     "kind": "growth",
     "reason": "The generated declarations are C++'s Industry, its slots and its two histories, which replace the hand-written class and let the windows load fields in place. The storage table gains the delete_storage slot.",
     "retirement_condition": "The two record headers when no C++ reads these records. The storage table's delete_storage slot when the storage pool's items are Rust records.",
-    "retiring_owner": "Phase 5 (industry and graph windows, script API); #638 (storage pool)"
+    "retiring_owner": "Phase 5 (industry and graph windows, script API); #1351 (persistent storage)"
   },
   {
     "added": {

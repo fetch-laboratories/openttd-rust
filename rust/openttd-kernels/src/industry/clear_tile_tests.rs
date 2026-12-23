@@ -151,7 +151,7 @@ fn clear_tile(shared: &crate::services::Services) {
         set_progress: unreachable3,
         increase_progress: unreachable2,
     };
-    // SAFETY: The tables above outlive the call, and `expense` alone reads the cost.
+    // SAFETY: The tables above outlive the call, and `expense` ignores the null result it is given.
     unsafe {
         tile::clear_tile_industry(
             ptr::null_mut(),
