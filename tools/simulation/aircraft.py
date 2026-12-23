@@ -414,9 +414,7 @@ def build_range_probe(
     begin = source.index("static void AircraftHandleDestTooFar(")
     end = source.index("bool Aircraft::Tick()", begin)
     (folder / "aircraft-range-reference.inc").write_text(source[begin:end])
-    archive = migration.rust_archive(
-        candidate_build, target_dir=candidate_build / "cargo-native-test-support"
-    )
+    archive = migration.rust_test_archive(candidate_build)
     binary = folder / "aircraft-range"
     command = [
         "c++",
