@@ -462,7 +462,9 @@ def message(url: str, start: Start, row: tuple[str, str]) -> str:
         return (
             f"Review PR {url} under `docs/review-brief.md` for behaviour. {you} "
             f"Review the commits {commits}, and judge and accept any cleanup "
-            "record still pending at the reviewed head."
+            "record still pending at the reviewed head. Name on the closing line each "
+            "commit you read, and list each `unsafe_code` item you judged as its "
+            'section "A base review" says.'
         )
     review = SCOPED.get(start.kind, start.kind)
     scope = f"the commits {commits}" if start.kind in SCOPED else "the whole PR"

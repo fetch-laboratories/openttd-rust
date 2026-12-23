@@ -1971,6 +1971,8 @@ pub extern "C" fn openttd_rust_afterload_trash_story_book() {
 /// Furthermore before savegame version `SLV_192` the actual content was always corrupt.
 fn clear_order_backups(s: &Leaves) {
     if !s.networking() || s.network_server() || version_before(SaveLoadVersion::SLV_192) {
+        /* Note: The original cannot use CleanPool since that skips part of the destructor
+         * and then leaks un-reachable Orders in the order pool. */
         for ob in iterate_order_backups() {
             ob.delete();
         }

@@ -6,7 +6,7 @@
  */
 
 //! The rail track, depot and signal commands of `rail_cmd.cpp`, with the rail clear, owner,
-//! terraform and build-above tile procs. Map writers, company counters and every
+//! terraform and build-above tile procs. Map writers and every
 //! `CommandCost` stay native. Nested commands run here under `command::nested` and may
 //! reenter this module. No entry draws `Random`.
 //!

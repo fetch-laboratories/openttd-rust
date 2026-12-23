@@ -1,0 +1,13 @@
+[
+  {
+    "added": {
+      "tools/simulation/content_protocol-console.cpp": 19
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "One retry of the scenario when the reference records nothing: it leaves the candidate's misses failing and repeats a race that can be removed. A longer wait cannot help, since a connecter the race caught never connects.",
+    "kind": "growth",
+    "reason": "The getaddrinfo wrapper holds the content client's resolver thread until the game thread has stored Status::Resolving, which prevents the original connecter's race (#693) in both games. The connecter and its thread are C++ in both, so no Rust test reaches them.",
+    "retirement_condition": "When TCPConnecter is ported; the adapter refuses to build once tcp_connect.cpp or thread.h differs from the original's.",
+    "retiring_owner": "#730 (TCPConnecter)"
+  }
+]

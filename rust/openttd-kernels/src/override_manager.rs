@@ -491,6 +491,9 @@ static HOUSE_ARRAYS: Storage<{ NEW_HOUSE_OFFSET as usize }, { NUM_HOUSES as usiz
 /// `_house_mngr`.
 static HOUSE_MNGR: GameState<OverrideManagerBase> = HOUSE_ARRAYS.manager(INVALID_HOUSE_ID);
 
+/* Since the industry IDs defined by the GRF file don't necessarily correlate
+ * to those used by the game, the IDs used for overriding old industries must be
+ * translated when the idustry spec is set. */
 static INDUSTRY_ARRAYS: Storage<
     { IndustryType::NEW_INDUSTRYOFFSET.base() as usize },
     { IndustryType::NUM_INDUSTRYTYPES.base() as usize },

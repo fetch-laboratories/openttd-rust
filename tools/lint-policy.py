@@ -8,11 +8,12 @@ import json
 import operator
 import re
 import subprocess
+import sys
 import tokenize
 import tomllib
 from collections import Counter
 from collections.abc import Container
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
 
@@ -448,16 +449,26 @@ def unchanged_scope(site: str, revision: str, current: str | None = None) -> boo
 COMMENTS = ("line_comment", "block_comment")
 
 
+@lru_cache(maxsize=8)
+def items_by_scope(path: str, text: str) -> dict[str, list[Node]]:
+    """Every item of the file by scope. One parse serves all the sites compared
+    in a file version: a parse per site made `ci.py state` take minutes."""
+    found: dict[str, list[Node]] = {}
+    for node in nodes(syntax_trees({path: text})[path]):
+        if node.type.endswith("_item"):
+            found.setdefault(item_scope(node), []).append(node)
+    return found
+
+
 def scope_code(path: str, text: str, scope: str) -> list[str] | None:
     """The tokens of the items the scope names, with their outer attributes,
     without comments: a reworded `SAFETY` line or `# Safety` section leaves the
     accepted body's argument where it was, and literals keep every byte."""
+    items = items_by_scope(path, text).get(scope, [])
+    if not items or scope == "module":
+        return None
     tokens: list[str] = []
-    found = False
-    for node in nodes(syntax_trees({path: text})[path]):
-        if not node.type.endswith("_item") or item_scope(node) != scope:
-            continue
-        found = True
+    for node in items:
         first = node
         while (previous := first.prev_named_sibling) is not None and previous.type in (
             "attribute_item",
@@ -468,7 +479,7 @@ def scope_code(path: str, text: str, scope: str) -> list[str] | None:
         while sibling is not None:
             tokens += code_tokens(sibling)
             sibling = None if sibling == node else sibling.next_sibling
-    return tokens if found and scope != "module" else None
+    return tokens
 
 
 def code_tokens(node: Node) -> list[str]:
@@ -705,6 +716,28 @@ def changed_exempt_unsafe(before_rev: str, after_rev: str) -> list[str]:
     return result
 
 
+def same_items(questions: list[list[str]]) -> list[bool]:
+    """Whether each `[site, before, after]` names an item with equal code at both
+    commits. An item or file absent at either is not equal; a failed read raises,
+    so it never reads as a change."""
+
+    @lru_cache
+    def text(revision: str, path: str) -> str | None:
+        commit = _resolve_commit(revision)
+        if not git("ls-tree", "--name-only", commit, "--", path):
+            return None
+        return git("show", f"{commit}:{path}")
+
+    answers = []
+    for site, before, after in questions:
+        path, scope, _ = site.rsplit(" | ", 2)
+        old, new = text(before, path), text(after, path)
+        answers.append(
+            old is not None and new is not None and same_code(path, old, new, scope)
+        )
+    return answers
+
+
 def suppression_state(
     site: str,
     before: int,
@@ -814,6 +847,9 @@ def _dispatch_mode(args: argparse.Namespace) -> int | None:
         before_rev, after_rev = args.changed_exempt_unsafe
         print(json.dumps(changed_exempt_unsafe(before_rev, after_rev)))
         return 0
+    if args.same_items:
+        print(json.dumps(same_items(json.load(sys.stdin))))
+        return 0
     if args.same_item:
         # 0: the item's code is equal; ITEM_DIFFERS: it differs. An unreadable
         # file, a crash or a failed start exits otherwise, so a caller never
@@ -854,6 +890,13 @@ def main() -> int:
         metavar=("SITE", "ACCEPTED", "HEAD"),
         help="exit 0 when the suppressed item's code, comments aside, is equal "
         "at both commits, 3 when it differs",
+    )
+    parser.add_argument(
+        "--same-items",
+        action="store_true",
+        help="read a JSON list of [SITE, BEFORE, AFTER] from standard input and "
+        "print a JSON list saying which items have equal code at both commits; "
+        "an item absent at either has not",
     )
     parser.add_argument(
         "--changed-exempt-unsafe",

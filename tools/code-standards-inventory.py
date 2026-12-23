@@ -8,7 +8,9 @@ At a revision (default HEAD) it counts, over rust/openttd-kernels/src:
   no comment of the Rust file nor of the candidate's own copy of the original's
   C++ file, so a comment that moved with its code to a helper or stayed in a C++
   shell is not missing (#1324). A short comment that also occurs elsewhere in
-  either file is credited;
+  either file is credited. One of four or more words is also credited from any
+  other non-test Rust file of the kernels crate (#1340); a shorter one would
+  match there by chance;
 - primitive-integer parameters and fields whose name names a concept with a
   named type;
 - transparent wrapper types and named constants;
@@ -1563,11 +1565,19 @@ def rust_sources(revision: str) -> dict[str, str]:
     }
 
 
+# The words a comment needs to be found in another Rust file (#1340).
+DISTINCT_WORDS = 4
+
+
 def missing_lines(
-    rust: Function, original: Function, held: Callable[[str], list[Remark]]
+    rust: Function,
+    original: Function,
+    held: Callable[[str], list[Remark]],
+    crate_words: Callable[[], str],
 ) -> int:
     """The original body's comment lines that its Rust body lacks and that
-    neither the Rust file nor the candidate's copy of the C++ file holds."""
+    neither the Rust file nor the candidate's copy of the C++ file holds, nor,
+    for a comment of DISTINCT_WORDS or more, the rest of the crate."""
     difference = original.comments - rust.comments
     if difference <= 0:
         return 0
@@ -1580,6 +1590,10 @@ def missing_lines(
         remark.lines
         for remark in original.remarks
         if not any(f" {remark.words} " in words for words in kept)
+        and not (
+            len(remark.words.split()) >= DISTINCT_WORDS
+            and f" {remark.words} " in crate_words()
+        )
     )
     return min(difference, absent)
 
@@ -1602,6 +1616,17 @@ def missing_rows(
         language = "rust" if path.endswith(".rs") else "cpp"
         return remarks(PARSERS[language].parse(data).root_node, data)
 
+    @cache
+    def crate_words() -> str:
+        """Every comment of the kernels crate outside test files, one a line."""
+        return "\n".join(
+            f" {remark.words} "
+            for path in sorted(files)
+            if path.startswith(f"{RUST}/") and path.endswith(".rs")
+            if path not in tests
+            for remark in held(path)
+        )
+
     rows = [
         Site(
             r.path,
@@ -1612,7 +1637,7 @@ def missing_rows(
             lines,
         )
         for r, o in pairs
-        if (lines := missing_lines(r, o, held))
+        if (lines := missing_lines(r, o, held, crate_words))
     ]
     return len(pairs), sorted(rows, key=lambda s: (s.path, s.line))
 

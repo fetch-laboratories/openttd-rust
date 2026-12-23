@@ -2,10 +2,10 @@
 //! Functionality related to the temporary and persistent storage arrays for `NewGRFs`
 //! (`newgrf_storage.h`, `newgrf_storage.cpp`).
 //!
-//! A [`PersistentStorageArray`] is owned by its C++ shell, a `PersistentStorageArray`
-//! that keeps `grfid`, `feature` and `tile` and the `storage` reference the saver writes
-//! through, and lives from the shell's construction to its destruction. The C++ shell
-//! aliases `storage`, so Rust reaches an array only through a raw pointer, with
+//! A [`PersistentStorageArray`] is owned by its C++ shell, a `PersistentStorage` or
+//! an old 16-entry `PersistentStorageArray`, and lives from the shell's construction to its
+//! destruction. It holds `grfid`, `feature`, `tile` and `storage`, which C++ reads in
+//! place, so Rust reaches an array only through a raw pointer, with
 //! field-sized loads and stores. The mode flags and the set of changed arrays are
 //! game state, touched only under the game-state mutex. These statics have no
 //! destructor, so they outlive native global storage and pool destruction.
