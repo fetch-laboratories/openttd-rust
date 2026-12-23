@@ -968,6 +968,9 @@ mod tests {
                 travel_time: 0,
                 max_speed: 0,
             };
+            // The pathfinder runs for the front of a road vehicle.
+            (*record).subtype =
+                1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying();
             let road = &mut *(*record).road;
             road.roadtype = crate::road_type::RoadType::ROADTYPE_ROAD;
             road.compatible_roadtypes = crate::road_type::RoadTypes::from_element(

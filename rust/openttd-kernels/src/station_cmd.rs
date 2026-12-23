@@ -618,10 +618,6 @@ impl<'a> Ctx<'a> {
     fn catchment(&self) -> crate::station::Ctx<'a> {
         crate::station::Ctx::from_shared(self.shared)
     }
-    /// `st->rect`, for immediate access only.
-    fn rect(&self, st: *mut BaseStation) -> *mut crate::station::StationRect {
-        base_station_base::rect(st)
-    }
     /// `*out = st->rect.BeforeAddRect(area, mode)`.
     fn before_add_rect(
         &self,
@@ -634,7 +630,7 @@ impl<'a> Ctx<'a> {
         // SAFETY: The live Rust-owned rectangle, updated in place as the original
         // does. Its callbacks (the spread setting, map reads and the native
         // assertion) never access a station rectangle.
-        let ok = unsafe { &mut *self.rect(st) }.before_add_rect(
+        let ok = unsafe { &mut *base_station_base::rect(st) }.before_add_rect(
             area.tile,
             i32::from(area.w),
             i32::from(area.h),
@@ -657,7 +653,7 @@ impl<'a> Ctx<'a> {
     ) {
         let c = self.catchment();
         // SAFETY: As in `before_add_rect`.
-        let ok = unsafe { &mut *self.rect(st) }.before_add_tile(tile, mode, &c);
+        let ok = unsafe { &mut *base_station_base::rect(st) }.before_add_tile(tile, mode, &c);
         if ok {
             out.zero();
         } else {
@@ -670,14 +666,14 @@ impl<'a> Ctx<'a> {
         let id = base_station_base::index(st);
         // SAFETY: As in `before_add_rect`; the map scans read only tile types and
         // station indices.
-        unsafe { &mut *self.rect(st) }.after_remove_tile(id, tile, &c);
+        unsafe { &mut *base_station_base::rect(st) }.after_remove_tile(id, tile, &c);
     }
     /// `st->rect.AfterRemoveRect(st, area)`.
     fn after_remove_rect(&self, st: *mut BaseStation, area: TileArea) {
         let c = self.catchment();
         let id = base_station_base::index(st);
         // SAFETY: As in `after_remove_tile`.
-        unsafe { &mut *self.rect(st) }.after_remove_rect(id, area, &c);
+        unsafe { &mut *base_station_base::rect(st) }.after_remove_rect(id, area, &c);
     }
     /// `st->rect.PtInExtendedRect(TileX(tile), TileY(tile))`.
     #[allow(clippy::cast_possible_wrap)]
@@ -685,7 +681,7 @@ impl<'a> Ctx<'a> {
         let map = self.map();
         let (x, y) = (map.tile_x(tile) as i32, map.tile_y(tile) as i32);
         // SAFETY: Live owner; the test reads its fields in place without a callback.
-        unsafe { &*self.rect(st) }.pt_in_extended_rect(x, y, 0)
+        unsafe { &*base_station_base::rect(st) }.pt_in_extended_rect(x, y, 0)
     }
     /// `Station::From(st)->RecomputeCatchment(no_clear)`.
     fn recompute_catchment(&self, st: *mut BaseStation, no_clear_nearby_lists: bool) {
