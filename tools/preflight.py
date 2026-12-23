@@ -22,6 +22,7 @@ import datetime
 import json
 import os
 import re
+import resource
 import shutil
 import signal
 import statistics
@@ -33,7 +34,7 @@ from collections.abc import Callable, Collection, Generator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, NamedTuple, TypedDict, cast
+from typing import Any, NamedTuple, NotRequired, TypedDict, cast
 
 import preflight_stamp
 import quick_workflow
@@ -109,6 +110,8 @@ STOPS_AND_INT = {signal.SIGINT, *STOPS}
 # A --step run whose steps last took this long in all, each recorded, takes no
 # build slot: a gate rerun of seconds does not wait out two builds.
 SLOTLESS_SECONDS = 60
+# Each ended step's CPU-seconds in this run, its reaped descendants' included.
+STEP_CPU: dict[str, float] = {}
 # Set when a parallel run is being stopped: a step launched after it stops at once.
 STOPPING = threading.Event()
 SHELL = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c"]
@@ -259,6 +262,25 @@ def environment() -> dict[str, str]:
     return env
 
 
+def children_cpu() -> float:
+    """User and system seconds of every child this process has reaped."""
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return used.ru_utime + used.ru_stime
+
+
+def ended_cpu(pid: int) -> float | None:
+    """Wait for a child to end and read the user and system seconds of it and
+    the descendants it reaped, before the child itself is reaped; None when a
+    stop reaped it first or the system has no /proc."""
+    try:
+        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    except (OSError, IndexError):
+        return None
+    # utime, stime, cutime and cstime: proc(5)'s fields 14 to 17.
+    return sum(map(int, fields[11:15])) / os.sysconf("SC_CLK_TCK")
+
+
 class Outcome(NamedTuple):
     """A step's verdict and seconds; a stopped step has neither verdict nor length."""
 
@@ -285,7 +307,10 @@ def timed(step: Step, env: dict[str, str], log: Path, gate: bool = False) -> Out
     try:
         # A stop signal held back during the launch arrives here.
         unblock()
+        cpu = ended_cpu(process.pid)
         code = process.wait()
+        if cpu is not None:
+            STEP_CPU[step.name] = cpu
     except BaseException:
         stop([process])
         raise
@@ -492,6 +517,12 @@ class Run(TypedDict):
     waited: int
     # Whether --keep-going bypassed the Rust-check early stop; False on older lines (#1170).
     keep_going: bool
+    # Every step's user and system seconds, the probe compile's own, and the
+    # host's 5-minute load average at the end, since CPU-seconds rise with load;
+    # absent on older lines, and the probe's when it did not end (#1350).
+    cpu_seconds: NotRequired[int]
+    probe_cpu_seconds: NotRequired[int]
+    load: NotRequired[float]
 
 
 def append_run(entry: Run) -> None:
@@ -538,9 +569,10 @@ def utc(text: str) -> datetime.datetime:
 
 def intact(entry: object) -> bool:
     """Whether a decoded line has every field of a Run, each of its type; lines
-    from before the slots or keep_going logging may omit those fields."""
+    from before the slots, keep_going or CPU logging may omit those fields."""
     fields = set(Run.__annotations__)
-    optional = {"waited", "keep_going"}
+    whole = ("jobs", "seconds", "waited", "cpu_seconds", "probe_cpu_seconds")
+    optional = {"waited", "keep_going", "cpu_seconds", "probe_cpu_seconds", "load"}
     if not isinstance(entry, dict):
         return False
     keys = set(entry)
@@ -552,7 +584,8 @@ def intact(entry: object) -> bool:
         return False
     return (
         isinstance(entry["head"], str)
-        and all(type(entry.get(key, 0)) is int for key in ("jobs", "seconds", "waited"))
+        and all(type(entry.get(key, 0)) is int for key in whole)
+        and type(entry.get("load", 0.0)) in (int, float)
         and isinstance(entry.get("keep_going", False), bool)
         and isinstance(entry["failed"], list)
         and all(isinstance(name, str) for name in entry["failed"])
@@ -1038,6 +1071,8 @@ def execute(
     run RUST_CHECKS first under one dedicated early-rust slot so Rust failures
     do not wait out two full builds (#1170)."""
     indexed = list(enumerate(chosen))
+    STEP_CPU.clear()
+    cpu_before = children_cpu()
     can_early = (
         not options.step
         and not options.keep_going
@@ -1068,17 +1103,20 @@ def execute(
             verdicts = _run_batch(options, indexed, _step_env(base), logs)
             elapsed = time.monotonic() - started
     if not options.step:
-        append_run(
-            Run(
-                at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                head=head,
-                jobs=options.jobs,
-                seconds=round(elapsed),
-                failed=verdicts.failed,
-                waited=waited,
-                keep_going=options.keep_going,
-            )
+        entry = Run(
+            at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            head=head,
+            jobs=options.jobs,
+            seconds=round(elapsed),
+            failed=verdicts.failed,
+            waited=waited,
+            keep_going=options.keep_going,
+            cpu_seconds=round(children_cpu() - cpu_before),
+            load=round(os.getloadavg()[1], 1),
         )
+        if PROBES in STEP_CPU:
+            entry["probe_cpu_seconds"] = round(STEP_CPU[PROBES])
+        append_run(entry)
     return verdicts
 
 
