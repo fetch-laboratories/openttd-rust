@@ -84,18 +84,18 @@ Planned and reviewed, in dispatch order:
 4. **#656 PR 2b**, once #1342 merges; its second part waits for #1343 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8003601430)).
 5. **#565 PR 1** (the map's storage and chunks), waiting on nothing.
 6. **#635 PR 2** (subsidies and the industry builder), once #1337 merges.
-7. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
-8. **#635 PR 3** (towns), once #1343 merges: the first trial of [several implementers on one work order](team.md#several-implementers-on-one-work-order), three parts after a shared commit.
+7. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
+8. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
+9. **#635 PR 3** (towns), once #1343 merges: the first trial of [several implementers on one work order](team.md#several-implementers-on-one-work-order), three parts after a shared commit.
 
 Ready to plan now, in this order (each waits on nothing, or on one open draft whose plan is reviewed, [rule](team.md#ready-queue-and-pipelining)):
-1. **#1345 part 1** (the engine script API), waiting on nothing; its cargo class waits on #1341.
-2. **#634 PR 2b**, behind #1343.
-3. **#1348** (one Rust archive instead of two, incremental builds), after #1350; small.
-4. **#1346** (remove the browser build, with the held Linux half of #1333), once #1340 is dispatched and before phase 4's first port.
+1. **#634 PR 2b**, behind #1343.
+2. **#1348** (one Rust archive instead of two, incremental builds), after #1350; small.
+3. **#1346** (remove the browser build, with the held Linux half of #1333), once #1340 is dispatched and before phase 4's first port.
 
 Queued behind other work (plan when the predecessor is in review):
 - **#1351** (what `AfterLoadGame`, the old loader and persistent storage keep once the pools are gone), after #656 PR 4 and #634 PR 2b.
-- **#656 PRs 3 and 5** (planned together, as two PRs that run at the same time after PR 2b), **#656 PR 4**, **#634 PRs 3–5**, **#635 PRs 4 and 5** (PR 4 also waits on #634 PR 2b), **#907 PR 4** and **#1345 parts 2–5**, each on the predecessor its issue's table names.
+- **#656 PRs 3 and 5** (planned together, as two PRs that run at the same time after PR 2b), **#656 PR 4**, **#634 PRs 3–5**, **#635 PRs 4 and 5** (PR 4 also waits on #634 PR 2b), **#907 PR 4** and **#1345 parts 2–5** (part 2 first; then 3, 4 with the cargo class, and 5 can run at the same time), each on the predecessor its issue's table names.
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave) and **#1347** (the bundled JSON library, 14,452 lines), with phase 4's owners when phase 4 is planned.
 
 Phase plans & standing maintenance:
