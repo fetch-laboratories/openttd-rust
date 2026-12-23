@@ -9,6 +9,7 @@
 #include "stdafx.h"
 #include "autoreplace_base.h"
 #include "cargopacket.h"
+#include "company_base.h"
 #include "economy_base.h"
 #include "roadstop_base.h"
 #include "tests/fixture_map.hpp"

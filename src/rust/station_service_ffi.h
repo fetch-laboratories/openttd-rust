@@ -15,7 +15,6 @@
 #include "cargo_storage_ffi.h"
 #include "station_ffi.h"
 #include "linkgraph_ffi.h"
-#include "orders_ffi.h"
 #include "cargo_payment_ffi.h"
 struct OpenTTDStationService;
 struct Station;

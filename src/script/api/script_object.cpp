@@ -15,6 +15,7 @@
 #include "../../genworld.h"
 #include "../../string_func.h"
 #include "../../strings_func.h"
+#include "../../tile_map.h"
 #include "../../command_func.h"
 #include "../../rust/command_cost_services.h"
 
@@ -89,6 +90,11 @@ ScriptObject::DisableDoCommandScope::DisableDoCommandScope()
 	OpenTTDScriptPrep prep;
 	openttd_rust_script_command_prep(&GetRustScriptHostServices(), &prep);
 	return { prep.rejected, prep.estimate_only, prep.asynchronous, prep.networking };
+}
+
+/* static */ bool ScriptObject::IsCommandTileInBounds(TileIndex tile, CommandFlags flags)
+{
+	return tile < Map::Size() && (IsValidTile(tile) || flags.Test(CommandFlag::AllTiles));
 }
 
 /* static */ bool ScriptObject::DoCommandProcessResult(const CommandCost &res, Script_SuspendCallbackProc *callback, bool estimate_only, bool asynchronous)

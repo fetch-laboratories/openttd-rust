@@ -16,7 +16,7 @@
 #include "direction_type.h"
 #include "timer/timer_game_economy.h"
 #include "command_type.h"
-#include "vehicle_type.h"
+#include "vehicle_base.h"
 #include "engine_type.h"
 #include "transport_type.h"
 #include "newgrf_config.h"

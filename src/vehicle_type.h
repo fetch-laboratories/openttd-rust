@@ -12,8 +12,6 @@
 
 #include "core/enum_type.hpp"
 #include "core/pool_type.hpp"
-#include "rust/pool.hpp"
-#include "rust/vehicle_record_ffi.h"
 
 /** The type all our vehicle IDs have. */
 using VehicleID = PoolID<uint32_t, struct VehicleIDTag, 0xFF000, 0xFFFFF>;
@@ -41,33 +39,12 @@ DECLARE_INCREMENT_DECREMENT_OPERATORS(VehicleType)
 DECLARE_ENUM_AS_ADDABLE(VehicleType)
 
 struct Vehicle;
-using VehiclePool = RustPool<Vehicle, VehicleID, 512>;
 struct Train;
 struct RoadVehicle;
 struct Ship;
 struct Aircraft;
 struct EffectVehicle;
 struct DisasterVehicle;
-
-/** Base vehicle class: owner of the shell's shared record, which outlives the derived and Vehicle destructors. */
-struct BaseVehicle {
-	OpenTTDVehicle *const record; ///< Shared record of the moved fields, including the type.
-
-	explicit BaseVehicle(VehicleType type, Vehicle *shell, VehicleID index);
-	BaseVehicle(const BaseVehicle &) = delete;
-	BaseVehicle &operator=(const BaseVehicle &) = delete;
-	~BaseVehicle();
-
-	/** @return The shared record. */
-	inline OpenTTDVehicle &Record() { return *this->record; }
-	inline const OpenTTDVehicle &Record() const { return *this->record; }
-	/** @return Type of vehicle. */
-	inline VehicleType GetType() const { return static_cast<VehicleType>(this->record->type); }
-	inline void SetType(VehicleType type) { this->record->type = type; }
-
-protected:
-	RustPoolRecord<VehiclePool, Vehicle, OpenTTDVehicle, &openttd_rust_vehicle_record_delete> pool_record; ///< RAII pool binding and record lifetime owner.
-};
 
 /** Flags for goto depot commands. */
 enum class DepotCommandFlag : uint8_t {

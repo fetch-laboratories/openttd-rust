@@ -33,6 +33,7 @@
 #include "../core/string_consumer.hpp"
 #include "../vehicle_base.h"
 #include "../company_func.h"
+#include "../company_base.h"
 #include "../timer/timer.h"
 #include "../timer/timer_game_economy.h"
 #include "../timer/timer_game_tick.h"
