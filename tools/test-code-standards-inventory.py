@@ -1006,9 +1006,11 @@ void Moved(int a)
 }
 """
 
-    def missing(self, rust: str, shell: str | None = None) -> list[int]:
-        """The missing lines per row where the candidate holds these two files."""
-        files = {RUST: rust.encode()}
+    def missing(
+        self, rust: str, shell: str | None = None, other: str = ""
+    ) -> list[int]:
+        """The missing lines per row where the candidate holds these files."""
+        files = {RUST: rust.encode(), f"{INVENTORY.RUST}/other.rs": other.encode()}
         if shell is not None:
             files[self.CPP] = shell.encode()
         trees = {"head": files, "original": {self.CPP: self.ORIGINAL}}
@@ -1034,6 +1036,13 @@ void Moved(int a)
         # A string or an identifier with the same words is no comment.
         literal = 'const A: &str = "First the tiles that touch the coast";\n'
         self.assertEqual(self.missing(self.BODY + table + literal), [2])
+
+    def test_a_long_comment_in_another_rust_file_is_not_missing(self) -> None:
+        """#1340: `AfterLoadGame`'s comments moved to `animated_tile.rs`."""
+        long = "fn moved() {\n    // First the tiles that touch the coast.\n}\n"
+        short = "fn short() {\n    one(); // One tile\n    two(); // two tiles\n}\n"
+        self.assertEqual(self.missing(self.BODY, other=long), [2])
+        self.assertEqual(self.missing(self.BODY, other=short), [4])
 
     def test_a_reworded_comment_counts_through_the_difference_only(self) -> None:
         reworded = self.BODY.replace("    coast", "    // Coastal ones.\n    coast")
