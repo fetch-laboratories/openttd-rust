@@ -143,7 +143,6 @@ struct OpenTTDSharedServices {
 	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
 	/* NewGRF files and callbacks. */
 	void (*badge_list_assign)(std::vector<BadgeID> *, const BadgeID *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_assign);
-	void (*badge_list_push_back)(std::vector<BadgeID> *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_push_back);
 	uint8_t (*bridge_spec_ctrl_flags)(const BridgeSpec *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_ctrl_flags);
 	BridgeSpec *(*bridge_spec_get)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_get);
 	StringID *(*bridge_spec_material)(BridgeSpec *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_material);

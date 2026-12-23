@@ -378,10 +378,6 @@ pub struct Services {
     // NewGRF files and callbacks.
     /// `badges = std::vector<BadgeID>(ids, ids + count)`: a spec's native badge list assigned the list `ReadBadgeList` returned.
     pub badge_list_assign: extern "C" fn(*mut crate::newgrf_specs::BadgeList, *const u32, usize),
-    /// `badges.push_back(index)` of a spec's native badge list, for `FinaliseBadges`. It retires
-    /// as #1227's second to fourth PRs and #638 move the station, road stop, airport, airport
-    /// tile and object specs to Rust.
-    pub badge_list_push_back: extern "C" fn(*mut crate::newgrf_specs::BadgeList, u32),
     /// `BridgeSpec::ctrl_flags`.
     pub bridge_spec_ctrl_flags: extern "C" fn(*const crate::bridge::BridgeSpec) -> u8,
     /// `&_bridge[id]`, unchecked.
@@ -774,7 +770,6 @@ crate::abi::layouts! {
         vehicle_next,
         // NewGRF files and callbacks.
         badge_list_assign,
-        badge_list_push_back,
         bridge_spec_ctrl_flags,
         bridge_spec_get,
         bridge_spec_material,
@@ -992,7 +987,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.
         badge_list_assign: crate::test_tables::unreachable3,
-        badge_list_push_back: crate::test_tables::unreachable2,
         bridge_spec_ctrl_flags: crate::test_tables::unreachable1,
         bridge_spec_get: crate::test_tables::unreachable1,
         bridge_spec_material: crate::test_tables::unreachable1,

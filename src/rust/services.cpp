@@ -284,7 +284,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.vehicle_next = RustNextVehicle,
 	/* NewGRF files and callbacks. */
 	.badge_list_assign = [](std::vector<BadgeID> *badges, const BadgeID *ids, size_t count) noexcept { /* An empty Rust list hands over a dangling pointer: form no range from it. */ if (count == 0) { badges->clear(); } else { badges->assign(ids, ids + count); } },
-	.badge_list_push_back = [](std::vector<BadgeID> *badges, uint32_t index) noexcept { badges->push_back(BadgeID{index}); },
 	.bridge_spec_ctrl_flags = [](const BridgeSpec *bridge) noexcept { return bridge->ctrl_flags.base(); },
 	.bridge_spec_get = [](uint32_t id) noexcept { return &_bridge[id]; },
 	.bridge_spec_material = [](BridgeSpec *bridge) noexcept { return &bridge->material; },

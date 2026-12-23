@@ -287,7 +287,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     vehicle_next: unreachable1,
     // NewGRF files and callbacks.
     badge_list_assign: unreachable3,
-    badge_list_push_back: unreachable2,
     bridge_spec_ctrl_flags: unreachable1,
     bridge_spec_get: unreachable1,
     bridge_spec_material: unreachable1,
