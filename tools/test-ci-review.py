@@ -522,6 +522,12 @@ class BaseCoverageTests(BaseReviewRepo):
         foreign = self.add({"tools/mine.py": "a review fix\n"})
         self.refused(foreign, [merged, later, foreign])
 
+    def test_only_a_commit_of_cleanup_records_alone_needs_no_shared_file(self) -> None:
+        merged = self.base_merge({"tools/x.py": "base\n"})
+        records = {"migration/cleanup-records/b.json": "[]\n"}
+        mixed = self.add({**records, "docs/design/x.md": "words\n"})
+        self.refused(mixed, [merged, mixed])
+
     def pending(self, reviewed: str, named: list[str], *items: str) -> list[str]:
         ctx, _ = self.facts(reviewed, named, items)
         environment = {"GIT_DIR": str(self.repo / ".git")}

@@ -2486,15 +2486,12 @@ def is_adoption(commit: str, merges: list[str]) -> bool:
     before it, brought: it changes a non-docs file that merge's base side also
     changed, or only cleanup records, whose acceptances are checked apart. A
     review fix that shares such a file is the reviewer's to leave unnamed."""
-    paths = {
-        path
-        for path in changed_paths(f"{commit}^", commit)
-        if not preflight_stamp.inert(path)
-    }
-    if not merges or not paths:
+    changed = changed_paths(f"{commit}^", commit)
+    if not merges or not changed:
         return False
-    if all(path.startswith("migration/cleanup-records/") for path in paths):
+    if all(path.startswith("migration/cleanup-records/") for path in changed):
         return True
+    paths = {path for path in changed if not preflight_stamp.inert(path)}
     for merge in merges:
         fork = base_update.git(CHECKOUT, "merge-base", f"{merge}^1", f"{merge}^2")
         if paths & changed_paths(fork, f"{merge}^2"):
