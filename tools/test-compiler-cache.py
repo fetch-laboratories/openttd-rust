@@ -164,6 +164,23 @@ class CompileCheckCacheTests(unittest.TestCase):
                 (self.root / shadow).unlink()
                 self.assertEqual(self.compile(), (0, "hit"))
 
+    def test_a_header_shadowing_across_trees_is_compiled(self) -> None:
+        # As src/tests/ reaches tools/simulation/: no option or source names it.
+        self.write("src/tests/fixture.cpp", '#include "../../tools/sim/shared.h"\n')
+        self.write("tools/sim/shared.h", '#include "value.h"\nint used = value;\n')
+        command = ["g++", "-Isrc/core", "-fsyntax-only", "src/tests/fixture.cpp"]
+
+        def code() -> int:
+            argv, env = probe.cached(command, self.env, self.root)
+            return subprocess.run(
+                argv, cwd=self.root, env=env, capture_output=True
+            ).returncode
+
+        self.assertEqual((code(), code()), (0, 0))
+        self.assertIn("direct_cache_hit", self.log.read_text().splitlines())
+        self.write("tools/sim/value.h", "inline int other = 1;\n")
+        self.assertNotEqual(code(), 0)
+
     def test_a_warning_is_replayed_on_a_hit(self) -> None:
         self.write("tools/fixture.cpp", "int main() { int unused; }\n")
         command = ["g++", "-Wall", "-fsyntax-only", "tools/fixture.cpp"]

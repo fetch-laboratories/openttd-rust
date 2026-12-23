@@ -74,8 +74,8 @@ def include_folders(
     argv: Sequence[str], env: Mapping[str, str], cwd: Path
 ) -> set[Path]:
     """Every worktree folder a compile can include from: each include option's,
-    each include variable's, and its sources' own. One under src/ or tools/
-    stands for that whole tree, whose headers reach each other through `../`.
+    each include variable's, its sources' own, and the whole src/ and tools/
+    trees, whose files reach both through `../` in a header the compile reads.
     The pinned reference's sources never change, so its folders are left out."""
     named = [
         entry
@@ -91,13 +91,13 @@ def include_folders(
         elif argument.endswith(SOURCE_SUFFIXES):
             named.append(str(Path(argument).parent))
     root = ROOT.resolve()
-    folders = set()
+    folders = {root / "src", root / "tools"}
     for name in named:
         folder = (cwd / name).resolve()
         if not folder.is_relative_to(root) or folder.is_relative_to(REFERENCE):
             continue
-        top = folder.relative_to(root).parts[:1]
-        folders.add(root / top[0] if top in (("src",), ("tools",)) else folder)
+        if folder.relative_to(root).parts[:1] not in (("src",), ("tools",)):
+            folders.add(folder)
     return folders
 
 
