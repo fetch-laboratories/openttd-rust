@@ -104,7 +104,6 @@
 /* The native API exposes its existing frame; all scope selection is Rust-owned. */
 ScopeResolver *ResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t relative) { return RustResolverBaseScope(this, scope, relative); }
 
-OpenTTDIndustryBuilder *RustIndustryBuilderState() noexcept { return _industry_builder.owner.get(); }
 
 extern "C" uint64_t openttd_orders_tick_counter() noexcept
 {

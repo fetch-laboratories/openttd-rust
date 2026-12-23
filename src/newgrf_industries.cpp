@@ -44,7 +44,7 @@
 
 /* virtual */ uint32_t IndustriesScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
 {
-	return openttd_rust_industry_variable(&this->context, this->ro.CommonState(), variable, parameter, &available, RustIndustryBuilderState(), &GetIndustryResolverServices());
+	return openttd_rust_industry_variable(&this->context, this->ro.CommonState(), variable, parameter, &available, &GetIndustryResolverServices());
 }
 
 /* virtual */ uint32_t IndustriesScopeResolver::GetRandomBits() const

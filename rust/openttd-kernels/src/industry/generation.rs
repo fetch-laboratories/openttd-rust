@@ -8,7 +8,7 @@
 //! Initial industry probability, forced placement and weighted traversal, with scratch arrays
 //! on the invocation stack. Only progress cancellation returns early, to a native stack
 //! exception frame.
-use super::{Builder, Services, TYPES, place_industry};
+use super::{Services, TYPES, place_industry};
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
 use crate::industry_type::{IndustryID, IndustryType};
@@ -165,7 +165,6 @@ fn place_initial_industry(
     r#type: IndustryType,
     water: bool,
     try_hard: bool,
-    builder: *mut Builder,
     context: *mut GenerationContext,
     s: &Services,
     g: &GenerationServices,
@@ -180,7 +179,6 @@ fn place_initial_industry(
         r#type,
         IndustryAvailabilityCallType::IACT_MAPGENERATION,
         try_hard,
-        builder,
         s,
     );
     unsafe { (s.restore_company)(cur_company) };
@@ -190,18 +188,17 @@ fn place_initial_industry(
 /// As `generate_industries`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_generate_abi(
-    builder: *mut Builder,
     context: *mut GenerationContext,
     s: *const Services,
     g: *const GenerationServices,
 ) -> u8 {
-    u8::from(unsafe { generate_industries(builder, context, &*s, &*g) })
+    u8::from(unsafe { generate_industries(context, &*s, &*g) })
 }
 /// Original `GenerateIndustries`: this function will create random industries during game
 /// creation. It will scale the amount of industries by mapsize and difficulty level.
 ///
 /// # Safety
-/// Live builder and call-scoped native cancellation frame. Tables remain valid;
+/// Call-scoped native cancellation frame. Tables remain valid;
 /// cancellation callbacks catch only the named ordinary generation abort signal.
 // Keep the wanted-number services inside the source nonzero-total branch.
 #[allow(clippy::manual_checked_ops)]
@@ -210,7 +207,6 @@ pub unsafe extern "C" fn openttd_rust_industry_generate_abi(
     reason = "GenerateIndustries keeps the original's implicit C++ integer conversions"
 )]
 pub(crate) unsafe fn generate_industries(
-    builder: *mut Builder,
     context: *mut GenerationContext,
     s: &Services,
     g: &GenerationServices,
@@ -250,15 +246,8 @@ pub(crate) unsafe fn generate_industries(
             if p.force_one[usize::from(it)] {
                 native_assert!(s.assertions() => total_amount > 0);
                 total_amount = total_amount.wrapping_sub(1);
-                if !place_initial_industry(
-                    IndustryType::from_base(it),
-                    water,
-                    true,
-                    builder,
-                    context,
-                    s,
-                    g,
-                ) {
+                if !place_initial_industry(IndustryType::from_base(it), water, true, context, s, g)
+                {
                     return false;
                 }
             }
@@ -273,25 +262,21 @@ pub(crate) unsafe fn generate_industries(
                 native_assert!(s.assertions() => it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
             }
             native_assert!(s.assertions() => p.probs[usize::from(it.base())] > 0);
-            if !place_initial_industry(it, water, false, builder, context, s, g) {
+            if !place_initial_industry(it, water, false, context, s, g) {
                 return false;
             }
         }
     }
-    super::industry_build_data_reset(builder);
+    super::industry_build_data_reset();
     true
 }
 /// Original `CheckIndustries`: verify whether the generated industries are complete, and
-/// warn the user if not. The builder, tables and returned immutable specs remain live for
+/// warn the user if not. The tables and returned immutable specs remain live for
 /// this invocation.
-pub(crate) fn check_industries(
-    builder: *const super::Builder,
-    s: &Services,
-    g: &GenerationServices,
-) {
+pub(crate) fn check_industries(s: &Services, g: &GenerationServices) {
     let mut count = 0;
     for it in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
-        if super::get_industry_type_count(builder, IndustryType::from_base(it), s) > 0 {
+        if super::get_industry_type_count(IndustryType::from_base(it), s) > 0 {
             continue; // Types of existing industries can be skipped.
         }
         let mut force_at_least_one = false;
@@ -332,10 +317,7 @@ pub(crate) fn check_industries(
 mod tests {
     use super::*;
     use crate::cargo_type::CargoType;
-    use crate::industry::{
-        ConstructionServices, INDUSTRY_POOL, TransactionServices,
-        openttd_rust_industry_builder_destroy, openttd_rust_industry_builder_new, resolver,
-    };
+    use crate::industry::{ConstructionServices, INDUSTRY_POOL, TransactionServices, resolver};
     use crate::industrytype::{IndustrySpec, NativeVec};
     use crate::newgrf_callbacks::{CallbackID, IndustryCallbackMask, IndustryCallbackMasks};
     use crate::newgrf_commons::StandardSpriteGroup;
@@ -545,18 +527,14 @@ mod tests {
         crate::news_func::testing::take();
 
         for try_hard in [true, false] {
-            let builder = openttd_rust_industry_builder_new();
             assert!(place_initial_industry(
                 TEST_TYPE,
                 false,
                 try_hard,
-                builder,
                 ptr::null_mut(),
                 &services,
                 &generation,
             ));
-            // SAFETY: `builder` was created by `openttd_rust_industry_builder_new`.
-            unsafe { openttd_rust_industry_builder_destroy(builder) };
         }
 
         let expected = u32::from(IndustryAvailabilityCallType::IACT_MAPGENERATION.to_underlying());

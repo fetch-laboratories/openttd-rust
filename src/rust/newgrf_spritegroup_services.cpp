@@ -172,7 +172,6 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 		.global = &GetRustGlobalVariableServices(),
 		.house = &GetHouseResolverServices(),
 		.industry = &GetIndustryResolverServices(),
-		.industry_builder = RustIndustryBuilderState,
 		.native = [](const SpriteGroup *g, OpenTTDResolverObject *ro) noexcept { return WithResolver(ro, [&](ResolverObject &object) { return RustResult(static_cast<const NativeSpriteGroup *>(g)->Resolve(object)); }); },
 		.object = &GetRustObjectServices(),
 		.random_bits = [](const ScopeResolver *s) noexcept { return s->GetRandomBits(); },

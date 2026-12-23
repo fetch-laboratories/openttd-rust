@@ -416,6 +416,13 @@ impl PersistentStorageRef {
         unsafe { (*self.0.as_ptr()).base.grfid }
     }
 
+    /// `grfid = value`.
+    #[expect(unsafe_code, reason = "a store to a live storage")]
+    pub(crate) fn set_grfid(self, value: u32) {
+        // SAFETY: the handle's contract.
+        unsafe { (*self.0.as_ptr()).base.grfid = value };
+    }
+
     /// `StoreValue(pos, value)`.
     #[expect(unsafe_code, reason = "a field load or leaf call of a live storage")]
     pub(crate) fn store_value(self, pos: u32, value: i32) {

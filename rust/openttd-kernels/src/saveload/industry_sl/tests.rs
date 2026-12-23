@@ -1,12 +1,16 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `INDY` over the production industry pool: the pool's two refusals, and the layouts the
-//! original loaded differently, at versions 75, 160, 314 and 355.
+//! original loaded differently, at versions 75, 160, 314 and 355; and the refusals of the builder's
+//! two chunks.
 #![deny(unsafe_code)]
 
-use super::INDY;
+use super::{IBLD, INDY, ITBL};
 use crate::history_type::HISTORY_RECORDS;
 use crate::industry::record::fixture::TestIndustries;
-use crate::industry::{INDUSTRY_POOL, Industry};
+use crate::industry::{
+    INDUSTRY_POOL, Industry, industry_type_build_data, reset_industry_type_build_data, wanted_inds,
+};
+use crate::industry_type::IndustryType;
 use crate::newgrf_storage::{PersistentStorageRef, Services, test_storage};
 use crate::saveload::test_codec::{
     CH_ARRAY, CH_SPARSE_TABLE, CH_TABLE, FILE_STRUCT, FILE_U8, FILE_U16, FILE_U32, TestCodec,
@@ -80,8 +84,7 @@ extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
             new_storage: test_storage,
             ..Services::TEST_TABLE
         });
-        let mut table = crate::newgrf_spritegroup::TEST_TABLE.with_storage(storage);
-        table.industry_builder = crate::saveload::test_codec::test_builder;
+        let table = crate::newgrf_spritegroup::TEST_TABLE.with_storage(storage);
         Box::into_raw(Box::new(table)).expose_provenance()
     }))
 }
@@ -341,4 +344,88 @@ fn indy_assumes_the_valid_history_up_to_the_oldest_record() {
             (0, 0b10)
         ]
     );
+}
+
+/// `IBLD` holds no row or one: an empty array leaves the wanted industries alone, and a second row
+/// is refused after the first has loaded.
+#[test]
+#[expect(unsafe_code, reason = "reads and writes the builder's field")]
+fn ibld_accepts_an_empty_array_and_refuses_a_second_row() {
+    let _lock = lock();
+    let _industries = TestIndustries::new();
+    let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+    let header = [field(FILE_U32, b"wanted_inds"), vec![0]].concat();
+    let (first, second) = (0x0102_0304_u32.to_be_bytes(), 5_u32.to_be_bytes());
+    for (rows, wanted, error) in [
+        (&[][..], 77, None),
+        (&[&first[..]][..], 0x0102_0304, None),
+        (
+            &[&first[..], &second[..]][..],
+            0x0102_0304,
+            Some("Too many IBLD entries"),
+        ),
+    ] {
+        // SAFETY: The builder's field, under the test's lock.
+        unsafe { *wanted_inds() = 77 };
+        let loaded = codec.load(&IBLD, &array(CH_TABLE, Some(&header), rows));
+        assert_eq!(
+            loaded.status,
+            error.map_or(Ok(()), |_| Err(SL_STATUS_CORRUPT))
+        );
+        assert_eq!(loaded.error, error.unwrap_or("").as_bytes());
+        // SAFETY: As above.
+        assert_eq!(unsafe { *wanted_inds() }, wanted);
+    }
+}
+
+/// `ITBL` resets every entry before it reads the first row, so an entry the chunk does not name
+/// ends reset. An index at `NUM_INDUSTRYTYPES`, or a negative one as `uint`, is refused after the
+/// rows before it have loaded.
+#[test]
+#[expect(unsafe_code, reason = "reads and writes the builder's entries")]
+fn itbl_resets_unnamed_entries_and_refuses_an_index_out_of_range() {
+    let _lock = lock();
+    let _industries = TestIndustries::new();
+    let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+    let header = [
+        field(FILE_U32, b"probability"),
+        field(FILE_U8, b"min_number"),
+        field(FILE_U16, b"target_count"),
+        field(FILE_U16, b"max_wait"),
+        field(FILE_U16, b"wait_count"),
+        vec![0],
+    ]
+    .concat();
+    let row = |index: usize| [gamma(index), vec![0, 0, 1, 2, 1, 0, 3, 0, 4, 0, 5]].concat();
+    let entry = |it: u8| {
+        // SAFETY: The builder's entry, under the test's lock.
+        let e = unsafe { *industry_type_build_data(IndustryType::from_base(it)) };
+        (
+            e.probability,
+            e.min_number,
+            e.target_count,
+            e.max_wait,
+            e.wait_count,
+        )
+    };
+    let last = usize::from(IndustryType::NUM_INDUSTRYTYPES.base()) - 1;
+    for (index, refused) in [(last, false), (last + 1, true), (0x8000_0005, true)] {
+        // SAFETY: As above.
+        unsafe { (*industry_type_build_data(IndustryType::from_base(8))).probability = 99 };
+        let (first, second) = (row(2), row(index));
+        let loaded = codec.load(
+            &ITBL,
+            &array(CH_SPARSE_TABLE, Some(&header), &[&first, &second]),
+        );
+        if refused {
+            assert_eq!(loaded.status, Err(SL_STATUS_CORRUPT));
+            assert_eq!(loaded.error, b"Too many industry builder datas");
+        } else {
+            assert_eq!(loaded.status, Ok(()));
+            assert_eq!(entry(last as u8), (0x102, 1, 3, 4, 5));
+        }
+        assert_eq!(entry(2), (0x102, 1, 3, 4, 5));
+        assert_eq!(entry(8), (0, 0, 0, 1, 0));
+        reset_industry_type_build_data();
+    }
 }

@@ -1134,7 +1134,7 @@ bool AfterLoadGame()
 		for (Waypoint *wp : Waypoint::Iterate()) wp->build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
 		openttd_rust_afterload_engine_intro_dates(&GetRustEngineCapabilitiesServices());
 		for (Company *c : Company::Iterate())    c->Record().inaugurated_year += EconomyTime::ORIGINAL_BASE_YEAR;
-		for (Industry *i : _industry_pool.Iterate())  i->last_prod_year   += EconomyTime::ORIGINAL_BASE_YEAR;
+		openttd_rust_afterload_industry_prod_years();
 
 		for (Vehicle *v : Vehicle::Iterate()) {
 			v->SetDateOfLastService(v->GetDateOfLastService() + (EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR));
@@ -1145,22 +1145,7 @@ bool AfterLoadGame()
 	/* From 32 on we save the industry who made the farmland.
 	 *  To give this prettiness to old savegames, we remove all farmfields and
 	 *  plant new ones. */
-	if (IsSavegameVersionBefore(SLV_32)) {
-		for (const auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_CLEAR) && IsClearGround(t, CLEAR_FIELDS)) {
-				/* remove fields */
-				MakeClear(t, CLEAR_GRASS, 3);
-			}
-		}
-
-		for (Industry *i : _industry_pool.Iterate()) {
-			uint j;
-
-			if (GetIndustrySpec(i->type)->behaviour.Test(IndustryBehaviour::PlantOnBuild)) {
-				for (j = 0; j != 50; j++) PlantRandomFarmField(i);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_32)) openttd_rust_afterload_farm_fields(&GetIndustryRustServices());
 
 	/* Setting no refit flags to all orders in savegames from before refit in orders were added */
 	if (IsSavegameVersionBefore(SLV_36)) {
@@ -1318,10 +1303,8 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_70)) {
-		/* Added variables to support newindustries */
-		for (Industry *i : _industry_pool.Iterate()) i->founder = OWNER_NONE;
-	}
+	/* Added variables to support newindustries */
+	if (IsSavegameVersionBefore(SLV_70)) openttd_rust_afterload_industry_founders();
 
 	/* From version 82, old style canals (above sealevel (0), WATER owner) are no longer supported.
 	    Replace the owner for those by OWNER_NONE. */
@@ -1346,25 +1329,11 @@ bool AfterLoadGame()
 
 	/* At version 78, industry cargo types can be changed, and are stored with the industry. For older save versions
 	 * copy the IndustrySpec's cargo types over to the Industry. */
-	if (IsSavegameVersionBefore(SLV_78)) {
-		for (Industry *i : _industry_pool.Iterate()) {
-			const IndustrySpec *indsp = GetIndustrySpec(i->type);
-			for (uint j = 0; j < std::size(i->produced); j++) {
-				i->produced[j].cargo = indsp->produced_cargo[j];
-			}
-			for (uint j = 0; j < std::size(i->accepted); j++) {
-				i->accepted[j].cargo = indsp->accepts_cargo[j];
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_78)) openttd_rust_afterload_industry_cargo_types();
 
 	/* Industry cargo slots were fixed size before (and including) SLV_VEHICLE_ECONOMY_AGE (either 2/3 or 16/16),
 	 * after this they are dynamic. Trim excess slots. */
-	if (IsSavegameVersionBeforeOrAt(SLV_VEHICLE_ECONOMY_AGE)) {
-		for (Industry *i : _industry_pool.Iterate()) {
-			TrimIndustryAcceptedProduced(i);
-		}
-	}
+	if (IsSavegameVersionBeforeOrAt(SLV_VEHICLE_ECONOMY_AGE)) openttd_rust_afterload_industry_cargo_slots();
 
 	/* Before version 81, the density of grass was always stored as zero, and
 	 * grassy trees were always drawn fully grassy. Furthermore, trees on rough
@@ -1490,26 +1459,8 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_99)) {
-		for (auto t : Map::Iterate()) {
-			/* Set newly introduced WaterClass of industry tiles */
-			if (IsTileType(t, MP_STATION) && IsOilRig(t)) {
-				RaiseCorrupt(openttd_rust_afterload_set_water_class_depending_on_surroundings(&GetRustSharedServices(), TileIndex(t).base(), true));
-			}
-			if (IsTileType(t, MP_INDUSTRY)) {
-				if (GetIndustrySpec(GetIndustryType(t))->behaviour.Test(IndustryBehaviour::BuiltOnWater)) {
-					RaiseCorrupt(openttd_rust_afterload_set_water_class_depending_on_surroundings(&GetRustSharedServices(), TileIndex(t).base(), true));
-				} else {
-					SetWaterClass(t, WaterClass::Invalid);
-				}
-			}
-
-			/* Replace "house construction year" with "house age" */
-			if (IsTileType(t, MP_HOUSE) && IsHouseCompleted(t)) {
-				t.m5() = ClampTo<uint8_t>(TimerGameCalendar::year - (CalendarTime::ORIGINAL_BASE_YEAR + t.m5()));
-			}
-		}
-	}
+	/* The WaterClass of industry tiles, and "house age" instead of "house construction year". */
+	if (IsSavegameVersionBefore(SLV_99)) RaiseCorrupt(openttd_rust_afterload_industry_water_class_and_house_age(&GetRustSharedServices()));
 
 	/* Move the signal variant back up one bit for PBS. We don't convert the old PBS
 	 * format here, as an old layout wouldn't work properly anyway. To be safe, we
@@ -1844,7 +1795,7 @@ bool AfterLoadGame()
 	}
 
 	if (IsSavegameVersionBefore(SLV_152)) {
-		_industry_builder.Reset(); // Initialize industry build data.
+		openttd_rust_afterload_industry_build_data(); // Initialize industry build data.
 
 		/* The moment vehicles go from hidden to visible changed. This means
 		 * that vehicles don't always get visible anymore causing things to
@@ -2083,27 +2034,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_161)) {
 		/* Before savegame version 161, persistent storages were not stored in a pool. */
 
-		if (!IsSavegameVersionBefore(SLV_76)) {
-			for (Industry *ind : _industry_pool.Iterate()) {
-				assert(ind->psa != nullptr);
-
-				/* Check if the old storage was empty. */
-				bool is_empty = true;
-				for (uint i = 0; i < sizeof(ind->psa->Record().storage); i++) {
-					if (ind->psa->GetValue(i) != 0) {
-						is_empty = false;
-						break;
-					}
-				}
-
-				if (!is_empty) {
-					ind->psa->Record().base.grfid = _industry_mngr.mappings[ind->type].grfid;
-				} else {
-					delete ind->psa;
-					ind->psa = nullptr;
-				}
-			}
-		}
+		if (!IsSavegameVersionBefore(SLV_76)) openttd_rust_afterload_industry_storages(&GetRustSharedServices());
 
 		if (!IsSavegameVersionBefore(SLV_145)) {
 			for (Station *st : Station::Iterate()) {
@@ -2313,20 +2244,8 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_EXTEND_INDUSTRY_CARGO_SLOTS)) {
-		/* Make sure added industry cargo slots are cleared */
-		for (Industry *i : _industry_pool.Iterate()) {
-			/* Make sure last_cargo_accepted_at is copied to elements for every valid input cargo.
-			 * The loading routine should put the original singular value into the first array element. */
-			for (auto &a : i->accepted) {
-				if (IsValidCargoType(a.cargo)) {
-					a.last_accepted = GetAccepted(i, 0).last_accepted;
-				} else {
-					a.last_accepted = EconomyTime::MIN_DATE;
-				}
-			}
-		}
-	}
+	/* Make sure added industry cargo slots are cleared */
+	if (IsSavegameVersionBefore(SLV_EXTEND_INDUSTRY_CARGO_SLOTS)) openttd_rust_afterload_industry_last_accepted();
 
 	if (IsSavegameVersionBefore(SLV_SHIPS_STOP_IN_LOCKS)) {
 		/* Move ships from lock slope to upper or lower position. */
@@ -2410,12 +2329,7 @@ bool AfterLoadGame()
 	}
 
 	/* Make sure all industries exclusive supplier/consumer set correctly. */
-	if (IsSavegameVersionBefore(SLV_GS_INDUSTRY_CONTROL)) {
-		for (Industry *i : _industry_pool.Iterate()) {
-			i->exclusive_supplier = INVALID_OWNER;
-			i->exclusive_consumer = INVALID_OWNER;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_GS_INDUSTRY_CONTROL)) openttd_rust_afterload_industry_exclusivity();
 
 	if (IsSavegameVersionBefore(SLV_GROUP_REPLACE_WAGON_REMOVAL)) {
 		openttd_rust_afterload_group_replace_flags(&GetRustSharedServices());

@@ -152,8 +152,8 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     Entry::Rust(&super::industry_sl::INDY),
     Entry::Rust(&super::industry_sl::IIDS),
     Entry::Rust(&super::industry_sl::TIDS),
-    native_entry(*b"IBLD"),
-    native_entry(*b"ITBL"),
+    Entry::Rust(&super::industry_sl::IBLD),
+    Entry::Rust(&super::industry_sl::ITBL),
     // _economy_chunk_handlers
     Entry::Rust(&super::economy_sl::CAPY),
     Entry::Rust(&super::economy_sl::PRIC),

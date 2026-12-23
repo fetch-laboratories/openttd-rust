@@ -8,7 +8,7 @@
 //! Inline helpers of `town_map.h`: the house type, completion, protection and lift fields read
 //! and written in place through the shared map descriptor, and the house age through the
 //! typed house map services.
-use crate::bitmath_func::{gb, sb_u8, sb_u16};
+use crate::bitmath_func::{gb, has_bit, sb_u8, sb_u16};
 use crate::house_type::HouseID;
 use crate::map_func::World;
 use crate::services_assert::native_assert;
@@ -59,6 +59,13 @@ impl World<'_> {
         let mut m6 = Self::byte(self.types.m6(t));
         sb_u8(&mut m6, 2, 6, pos);
         let _ = self.types.set_m6(t, m6);
+    }
+
+    /// `IsHouseCompleted`: get the completion status of this house.
+    #[inline]
+    pub(crate) fn is_house_completed(&self, t: TileIndex) -> bool {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
+        has_bit(u32::from(Self::byte(self.types.m3(t))), 7)
     }
 
     /// `SetHouseCompleted`: mark this house as been completed.

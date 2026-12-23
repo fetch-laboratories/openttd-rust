@@ -1047,7 +1047,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     clock: ptr::null(),
     company: ptr::null(),
     engines: ptr::null(),
-    industry_builder: ptr::null_mut(),
     links: ptr::null(),
     network: ptr::null(),
     schedule: ptr::null(),

@@ -13,6 +13,9 @@ Industry *openttd_test_industry_new(const OpenTTDSharedServices *shared, uint32_
 void openttd_test_industry_default(Industry *industry);
 void openttd_test_industry_drop(Industry *industry);
 void openttd_test_industry_add_produced(Industry *industry, uint8_t cargo);
+void openttd_test_industry_register(uint8_t type, uint16_t id);
+void openttd_test_industry_unregister(uint8_t type, uint16_t id);
+uint32_t *openttd_test_industry_daily_counter();
 Subsidy *openttd_test_subsidy_new(const OpenTTDSharedServices *shared, uint8_t cargo_type, Source src, Source dst, uint16_t remaining);
 }
 /** The pool of industries. */
@@ -22,9 +25,9 @@ inline Industry *FixtureNewIndustry() { return openttd_test_industry_new(&GetRus
 /** `delete i`. */
 inline void FixtureDeleteIndustry(Industry *i) { openttd_rust_industry_delete(i); }
 /** `Industry::industries[type].insert(id)`. */
-inline void FixtureRegisterIndustry(IndustryType type, IndustryID id) { openttd_rust_industry_registry_insert(_industry_builder.owner.get(), type, id.base()); }
+inline void FixtureRegisterIndustry(IndustryType type, IndustryID id) { openttd_test_industry_register(type, id.base()); }
 /** `Industry::industries[type].erase(id)`. */
-inline void FixtureUnregisterIndustry(IndustryType type, IndustryID id) { openttd_rust_industry_registry_erase(_industry_builder.owner.get(), type, id.base()); }
+inline void FixtureUnregisterIndustry(IndustryType type, IndustryID id) { openttd_test_industry_unregister(type, id.base()); }
 /** Add a produced slot of @a cargo with nothing else set. */
 inline void FixtureAddProduced(Industry *i, CargoType cargo) { openttd_test_industry_add_produced(i, cargo); }
 /** `i->stations_near`. */

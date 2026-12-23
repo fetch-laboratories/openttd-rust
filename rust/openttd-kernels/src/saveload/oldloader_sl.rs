@@ -970,11 +970,7 @@ fn load_old_industry(ls: State, num: i32) -> Result<(), Threw> {
             (*i).random_colour = remap_tto_colour((*i).random_colour);
         }
 
-        industry_registry_insert(
-            (ls.shared().sprite_groups().industry_builder)(),
-            (*i).r#type,
-            (*i).index,
-        );
+        industry_registry_insert((*i).r#type, (*i).index);
     }
     Ok(())
 }

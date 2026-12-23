@@ -1102,6 +1102,32 @@ pub unsafe extern "C" fn openttd_test_industry_add_produced(
     // SAFETY: The module's contract: the fixture's live industry.
     unsafe { (*industry).produced.push(slot) };
 }
+/// `Industry::industries[type].insert(id)`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_industry_register(kind: u8, id: u16) {
+    crate::industry::industry_registry_insert(
+        crate::industry_type::IndustryType::from_base(kind),
+        crate::industry_type::IndustryID::from_base(id),
+    );
+}
+/// `Industry::industries[type].erase(id)`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_industry_unregister(kind: u8, id: u16) {
+    crate::industry::industry_registry_erase(
+        crate::industry_type::IndustryType::from_base(kind),
+        crate::industry_type::IndustryID::from_base(id),
+    );
+}
+/// `&_economy.industry_daily_change_counter`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_industry_daily_counter() -> *mut u32 {
+    crate::industry::daily_counter()
+}
+/// `&_industry_builder.wanted_inds`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_industry_wanted_inds() -> *mut u32 {
+    crate::industry::wanted_inds()
+}
 /// `new Subsidy(cargo_type, src, dst, remaining)`, in the production pool's lowest free slot.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_subsidy_new(
