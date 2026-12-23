@@ -160,7 +160,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     Entry::Rust(&super::economy_sl::CAPR),
     Entry::Rust(&super::economy_sl::ECMY),
     // _subsidy_chunk_handlers
-    native_entry(*b"SUBS"),
+    Entry::Rust(&super::subsidy_sl::SUBS),
     // _cargomonitor_chunk_handlers
     Entry::Rust(&super::cargomonitor_sl::CMDL),
     Entry::Rust(&super::cargomonitor_sl::CMPU),
