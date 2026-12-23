@@ -304,7 +304,9 @@ class BaseReviewTests(unittest.TestCase):
 
     def test_a_conflicted_merge_after_the_first_report_is_refused(self) -> None:
         merged = self.merge("tools/x.py", text="a\nMERGED\nc\n")
-        with self.assertRaisesRegex(ValueError, "no base review covers") as raised:
+        with self.assertRaisesRegex(
+            ValueError, "no base review or re-check covers"
+        ) as raised:
             self.check(self.reports())
         self.assertIn(f"{merged[:10]} in tools/x.py", str(raised.exception))
         self.assertIn(
@@ -2469,12 +2471,20 @@ class ReviewerTests(unittest.TestCase):
                 task,
             )
             # Its start counts before its report lands, and it is the last.
-            for done in (agents, agents + ["review-170-recheck-2"]):
-                code, out, err = self.run_reviewer(
-                    done, "recheck", "--commits", "c3", ledger=Path(directory)
-                )
-                self.assertEqual((code, out), (1, ""))
-                self.assertIn("a review after its 3 rounds", err)
+            code, out, err = self.run_reviewer(
+                agents, "recheck", "--commits", "c3", ledger=Path(directory)
+            )
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("has no report", err)
+            code, out, err = self.run_reviewer(
+                agents + ["review-170-recheck-2"],
+                "recheck",
+                "--commits",
+                "c3",
+                ledger=Path(directory),
+            )
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("a review after its 3 rounds", err)
 
     def test_a_note_after_the_disposition_still_calls_for_the_closure_check(
         self,
@@ -2587,8 +2597,9 @@ class ReviewerTests(unittest.TestCase):
     def test_a_records_review_judges_the_records_not_the_fixes(self) -> None:
         agents = ["review-170-behaviour", "review-170-porting", "review-170-recheck"]
         with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
             code, out, err = self.run_reviewer(
-                agents, "records", "--commits", "c1", "c2", ledger=Path(directory)
+                agents, "records", "--commits", "c1", "c2", ledger=root / "records"
             )
             self.assertEqual(code, 0, err)
             self.assertEqual(
@@ -2601,7 +2612,7 @@ class ReviewerTests(unittest.TestCase):
             )
             # A re-check also accepts every pending record and unsafe_code item.
             code, out, err = self.run_reviewer(
-                agents[:2], "recheck", "--commits", "c1", ledger=Path(directory)
+                agents[:2], "recheck", "--commits", "c1", ledger=root / "recheck"
             )
             self.assertEqual(code, 0, err)
             self.assertIn(
@@ -2611,7 +2622,7 @@ class ReviewerTests(unittest.TestCase):
             )
             # The other scoped reviews keep their review of the commits.
             code, out, err = self.run_reviewer(
-                agents, "base", "--commits", "c3", ledger=Path(directory)
+                agents, "base", "--commits", "c3", ledger=root / "base"
             )
             self.assertEqual(code, 0, err)
             self.assertTrue(
@@ -3351,8 +3362,96 @@ class ReviewGateTests(unittest.TestCase):
                                 pr=ReviewerFixture(extra=cast(Any, reports)),
                             )
                         self.assertEqual(code, 0, err)
-        self.assertEqual(named, {"behaviour", "porting", "recheck", "base", "records"})
+        self.assertEqual(
+            named, {"behaviour", "porting", "recheck", "base", "records", "simulation"}
+        )
         self.assertGreater(left, 0)
+
+    def test_enqueue_respects_in_flight_starts_and_partial_stage_one(self) -> None:
+        rows = [row(PREVIOUS, "Feature: A"), row(HEAD, "Fix: B")]
+        files = [{"filename": "rust/x.rs"}]
+        beh_start = [
+            {
+                "name": "review-170-behaviour",
+                "kind": "behaviour",
+                "at": "2026-11-12T01:00:00Z",
+            }
+        ]
+        both_starts = [
+            *beh_start,
+            {
+                "name": "review-170-porting",
+                "kind": "porting",
+                "at": "2026-11-12T01:01:00Z",
+            },
+        ]
+        recheck_start = [
+            {
+                "name": "review-170-recheck",
+                "kind": "recheck",
+                "at": "2026-11-12T03:00:00Z",
+            }
+        ]
+        # behaviour started in ledger, porting not started, plus a pending record:
+        # enqueue names only porting (never behaviour or premature records).
+        with (
+            patch.object(ci, "unreviewed_base_updates"),
+            patch.object(ci, "unaccepted_records", return_value=["growth x"]),
+            patch.object(ci, "changed_unsafe_since_review", return_value=("", [])),
+            self.assertRaises(ValueError) as raised,
+        ):
+            self.enqueue(files=files, rows=rows, reports=[], starts=beh_start)
+        text = str(raised.exception)
+        self.assertEqual(re.findall(r"ci\.py reviewer 170 (\w+)", text), ["porting"])
+        self.assertNotIn("--override", text)
+        # Both Stage-1 reviews in flight: wait for reports, no start or override.
+        with (
+            patch.object(ci, "unreviewed_base_updates"),
+            patch.object(ci, "unaccepted_records", return_value=["growth x"]),
+            patch.object(ci, "changed_unsafe_since_review", return_value=("", [])),
+            self.assertRaises(ValueError) as raised,
+        ):
+            self.enqueue(files=files, rows=rows, reports=[], starts=both_starts)
+        text = str(raised.exception)
+        self.assertEqual(re.findall(r"ci\.py reviewer 170 (\w+)", text), [])
+        self.assertIn("--release", text)
+        self.assertNotIn("--override", text)
+        # Re-check in flight after Stage-1 findings: wait for it, no override.
+        s1 = self.reports_of("behaviour!", "porting")
+        with (
+            patch.object(ci, "unreviewed_base_updates"),
+            patch.object(ci, "changed_unsafe_since_review", return_value=("", [])),
+            self.assertRaises(ValueError) as raised,
+        ):
+            self.enqueue(files=files, rows=rows, reports=s1, starts=recheck_start)
+        text = str(raised.exception)
+        self.assertEqual(re.findall(r"ci\.py reviewer 170 (\w+)", text), [])
+        self.assertIn("Started re-check awaiting a report: review-170-recheck", text)
+        self.assertNotIn("--override", text)
+
+    def test_accepted_recheck_with_post_recheck_commit_keeps_no_recheck_hint(
+        self,
+    ) -> None:
+        rows = [row(PREVIOUS, "Feature: A"), row(HEAD, "Fix: B")]
+        reports = self.reports_of("behaviour!", "recheck")
+        with (
+            patch.object(ci, "unreviewed_base_updates"),
+            self.assertRaises(ValueError) as raised,
+        ):
+            self.enqueue(rows=rows, reports=reports)
+        text = str(raised.exception)
+        self.assertNotIn("ci.py reviewer 170 recheck", text)
+        self.assertIn("--no-recheck", text)
+        self.assertIn("ci.py reviewer 170 simulation", text)
+        self.assertIn("ci.py enqueue 170 --override", text)
+
+    def test_duplicate_first_stage_counts_as_a_round(self) -> None:
+        self.assertEqual(review_start.rounds([]), 1)
+        self.assertEqual(review_start.rounds(["behaviour", "porting"]), 1)
+        self.assertEqual(review_start.rounds(["behaviour", "behaviour"]), 2)
+        self.assertEqual(
+            review_start.rounds(["behaviour", "porting", "behaviour", "recheck"]), 3
+        )
 
     def test_override_passes_each_review_check_and_never_ci(self) -> None:
         rows = [row(PREVIOUS, "Feature: A"), row(HEAD, "Fix: B")]
@@ -3401,6 +3500,14 @@ class ReviewGateTests(unittest.TestCase):
                         rows=rows, reports=reports, override="read it", quick=red
                     )
                 logged.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "--no-recheck requires"):
+                    harness.enqueue(
+                        rows=rows,
+                        reports=reports,
+                        no_recheck=" ",
+                        override="read it",
+                    )
+                logged.assert_not_called()
                 reported, _ = harness.enqueue(
                     rows=rows, reports=reports, override="read it", entry=self.ENTRY
                 )
@@ -3409,6 +3516,18 @@ class ReviewGateTests(unittest.TestCase):
                     "enqueue-override", "PR #170", HEAD, "read it"
                 )
                 self.assertIn(text, str(harness.printed.call_args_list))
+        # Local clone errors are never swallowed by --override.
+        with (
+            patch.object(
+                ci,
+                "unreviewed_base_updates",
+                side_effect=ValueError("Commit abc is not in this clone"),
+            ),
+            patch.object(ci.preflight_stamp, "log_override") as logged,
+            self.assertRaisesRegex(ValueError, "not in this clone"),
+        ):
+            EnqueueHarness().enqueue(rows=rows, reports=clean, override="read it")
+        logged.assert_not_called()
 
     def test_post_closure_changed_exempt_unsafe_refused_and_listed(self) -> None:
         site = "rust/foo.rs | fn f | allow unsafe_code"
@@ -3452,7 +3571,34 @@ class ReviewGateTests(unittest.TestCase):
                 "2026-11-12T04:00:00Z",
             ),
         ]
-        # Refused even after closure and even with --no-recheck; no override logged.
+        # Refused after closure (3 rounds used) even with --no-recheck; no override
+        # logged, and no fourth-round reviewer command is printed.
+        with (
+            patch.object(ci, "changed_exempt_unsafe_sites", return_value=[site]),
+            patch.object(ci.preflight_stamp, "log_override") as logged,
+            self.assertRaisesRegex(
+                ValueError,
+                f"(?s)exempt unsafe_code.*{re.escape(site)}.*"
+                r"a review after its 3 rounds.*ci\.py enqueue 170 --override",
+            ) as raised,
+        ):
+            self.enqueue(
+                files=files,
+                rows=rows,
+                reports=closure_reports,
+                no_recheck="cannot skip unsafe",
+            )
+        self.assertNotIn("ci.py reviewer 170 records", str(raised.exception))
+        logged.assert_not_called()
+        # With Round 3 still open (2 rounds used), enqueue still names records.
+        two_rounds = [
+            *closure_reports[:2],
+            comment(
+                3,
+                review(PREVIOUS, "/root/review-170-recheck", "Disposition: accepted"),
+                "2026-11-12T03:00:00Z",
+            ),
+        ]
         with (
             patch.object(ci, "changed_exempt_unsafe_sites", return_value=[site]),
             patch.object(ci.preflight_stamp, "log_override") as logged,
@@ -3466,7 +3612,7 @@ class ReviewGateTests(unittest.TestCase):
             self.enqueue(
                 files=files,
                 rows=rows,
-                reports=closure_reports,
+                reports=two_rounds,
                 no_recheck="cannot skip unsafe",
             )
         logged.assert_not_called()

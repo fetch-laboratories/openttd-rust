@@ -44,10 +44,21 @@ class ReviewDemand(ValueError):
     """What no review covers, the review kinds that would cover it, and
     `remedy`, the message's words on how to start one."""
 
-    def __init__(self, uncovered: str, kinds: tuple[str, ...], remedy: str) -> None:
+    def __init__(
+        self,
+        uncovered: str,
+        kinds: tuple[str, ...],
+        remedy: str,
+        *,
+        flag_remedy: str = "",
+        stage_one: bool = False,
+    ) -> None:
         super().__init__(uncovered + remedy)
         self.uncovered = uncovered
         self.kinds = kinds
+        self.remedy = remedy
+        self.flag_remedy = flag_remedy
+        self.stage_one = stage_one
 
 
 @dataclass
@@ -317,6 +328,7 @@ def stage_one_reports(
         f"{', '.join(missing)}{note}",
         tuple(missing),
         f"; start with {commands}",
+        stage_one=True,
     )
 
 
@@ -407,6 +419,10 @@ def review_gate(
         ("recheck",),
         f"; start one with python3 tools/ci.py reviewer {ctx.pr} recheck --commits "
         "<SHA ...>, or pass --no-recheck REASON for rule-exempt post-review fixes",
+        flag_remedy=(
+            "For rule-exempt post-review fixes, pass "
+            f"python3 tools/ci.py enqueue {ctx.pr} --no-recheck 'REASON'."
+        ),
     )
 
 

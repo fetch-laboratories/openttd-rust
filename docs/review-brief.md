@@ -38,7 +38,7 @@ Verify each changed body reaches what it uses per [porting](porting.md).
 
 Read only fixing commits (not the PR again) against the named reports ([review](workflow.md#review)), and the conflict resolutions of any base update since them. An accepted re-check or any closure check is the PR's last review (except, within the [three rounds](workflow.md#review), pending cleanup records or post-review changed `unsafe_code` items, which take a [records review](#a-records-review)).
 
-- State for each earlier finding whether its fixing commit resolves it or the implementer's citation allows it.
+- State for each earlier finding whether its fixing commit resolves it or the implementer's citation allows it. Name on the closing disposition line each base-update merge SHA whose conflict resolutions you read so `ci.py enqueue` credits the coverage.
 - Run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>`, which lists both pending JSON cleanup records and any exempt `#[expect(unsafe_code)]` items whose body changed since the last unsafe-reviewing report (`porting`, `recheck`, or accepted `records`). Judge each as in [a records review](#a-records-review), emitting a fenced `cleanup-acceptance` block (full 40-digit reviewed head SHA) for each pending JSON record that holds (exempt items need no fence).
 - Raise new Major findings only in lines changed by fixing commits, in judged pending records/changed `unsafe_code` items (including obligations Rust adds beyond the original), or for behaviour differences on producible game input anywhere.
 - Anything else is a non-blocking `Minor` note above the closing disposition (keeps acceptance; fixed without further review or recorded as residue) or dropped per [severity calibration](#severity-calibration).

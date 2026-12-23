@@ -799,6 +799,7 @@ class EnqueueWorld:
     retry: str | None = None
     no_recheck: str | None = None
     override: str | None = None
+    starts: list[Mapping[str, Any]] = field(default_factory=list)
     entry: dict[str, object] | None = None
     armed: dict[str, object] | None = None
     records: list[dict[str, Any]] = field(default_factory=list)
@@ -1010,18 +1011,26 @@ class EnqueueHarness:
             ),
             patch("builtins.print") as printed,
             patch.object(ci, "REQUESTS", Path(directory)),
+            patch.object(ci.review_start, "LEDGER", Path(directory) / "reviewers"),
             patch.object(ci.time, "sleep"),
             patch.object(ci.time, "monotonic", side_effect=itertools.count(0, 10)),
         ):
+            self.seed_directory(Path(directory), world)
             if not hasattr(ci.unreviewed_base_updates, "assert_called"):
                 stack.enter_context(patch.object(ci, "unreviewed_base_updates"))
             self.printed = printed
-            if world.recorded:
-                record = {"pr": 170, "head": HEAD, "run_id": 9}
-                (Path(directory) / "old.json").write_text(json.dumps(record))
             self.stamp = stamp
             self.overrides = Path(directory) / "overrides.log"
             return command()
+
+    def seed_directory(self, directory: Path, world: EnqueueWorld) -> None:
+        if world.starts:
+            ledger_dir = directory / "reviewers"
+            ledger_dir.mkdir(parents=True, exist_ok=True)
+            (ledger_dir / "170.json").write_text(json.dumps(world.starts))
+        if world.recorded:
+            record = {"pr": 170, "head": HEAD, "run_id": 9}
+            (directory / "old.json").write_text(json.dumps(record))
 
 
 def comment(number: int, body: str, at: str) -> review_report.Comment:

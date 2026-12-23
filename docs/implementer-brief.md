@@ -27,7 +27,7 @@ Where the plan includes a speed check, count instructions at base and head:
 
 ## Messaging root
 
-Send `t3_thread_send` to root's thread only when the queue merges or removes the PR (one line: PR, head, outcome), when `ci.py reviewer` prints a line for root, for a root-only question, or for a stop you cannot pass. Waiting turn ends do not reach root ([background jobs](team.md#background-jobs)). On a permanent stop, report what you delivered, what stays in C++, exact commands, limits and the next action.
+Send `t3_thread_send` to root's thread only when the queue merges or removes the PR (one line: PR, head, outcome), when `ci.py enqueue` stops at the review-round limit for root to read what is left, for a root-only question, or for a stop you cannot pass. Waiting turn ends do not reach root ([background jobs](team.md#background-jobs)). On a permanent stop, report what you delivered, what stays in C++, exact commands, limits and the next action.
 
 ## Starting reviewers
 
@@ -35,8 +35,8 @@ When [ready](#finishing-a-pass-or-port), start `ci.py request PR --profile nativ
 
 Use the `delegate_task` call printed by `python3 tools/ci.py reviewer PR KIND` verbatim so it uses the [role table](team.md#roles-and-models)'s review model and fixed message under [review](workflow.md#review). `KIND` is `behaviour`, `porting`, `recheck --commits <SHAs>`, or `base`/`simulation`/`records --commits <SHAs>`.
 
-`ci.py reviewer` enforces review limits. For a third non-base scoped review it prints a line for root: send it, wait for approval, record it in the status comment, and pass `--root approve --root-answer '<words>'`. Use `--again [NAME]` after a failed dispatch and `--release NAME` after an exit with no report.
+`ci.py reviewer` enforces the three-round and stage review limits ([ADR 0059](adr/0059-at-most-three-review-rounds.md)). `--override REASON` (logged; for root or an agent root authorizes) passes any limit. Use `--again [NAME]` after a failed dispatch and `--release NAME` after an exit with no report.
 
-`ci.py enqueue` enforces those review gates, acceptances, and post-review exempt `#[expect(unsafe_code)]` body edits (pass `--no-recheck REASON` only for rule-exempt fixes; changed exempt `unsafe_code` bodies still require `records --commits <SHAs>` at head, [integration](workflow.md#integration)).
+`ci.py enqueue` enforces those review gates, base-update coverage, acceptances, and post-review exempt `#[expect(unsafe_code)]` body edits, and only names a review that `ci.py reviewer` allows. Pass `--no-recheck REASON` only for rule-exempt fixes (changed exempt `unsafe_code` bodies still need a `records` review when a round remains, [integration](workflow.md#integration)); once all three rounds are used, root reads what is uncovered and queues with `--override REASON`.
 
 Each reviewer's final message (URL and disposition) wakes you. If a tool call is cancelled as that message arrives, read the message, rerun the call and continue unless told to stop ([spawning](team.md#spawning)).

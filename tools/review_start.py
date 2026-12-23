@@ -9,8 +9,8 @@ and refuses a review beyond what docs/workflow.md's Review gives a PR: a second
 whole-PR review of one kind, a second re-check after an accepted one, or any
 review after the third round (ADR 0059). The first stage is one round and each
 later review another. A re-check waits for every first-stage report, and a
-closure check for its re-check's. --override passes every limit, for root or an
-agent root has told to; it is logged with that agent's reason.
+closure check for its re-check's. --override passes any limit, logged with its
+reason.
 
 A start holds its place until its report lands: --again prints the same call
 for a dispatch that failed, and --release frees a start whose reviewer ended
@@ -64,7 +64,7 @@ PROVIDERS = {
 CELL = re.compile(r"`([^`]+)`,\s*([a-z]+)")
 HELP = """Print the delegate_task call that starts one reviewer of a PR, on the
 review row of docs/team.md with the fixed message of docs/implementer-brief.md,
-or refuse a review beyond the PR's limits (--override passes them, for root).
+or refuse a review beyond the PR's limits (--override passes any limit).
 KIND is behaviour or porting (the first stage), recheck, or a scoped review:
 base (a base update's conflicts), simulation (a CI-found simulation fix) or
 records (the acceptance of any pending cleanup record or unsafe_code item at the head)."""
@@ -141,33 +141,46 @@ def stage(pr: int, agent: str) -> str:
     return "scoped"
 
 
+def open_recheck_refusal(earlier: list[Review]) -> str | None:
+    """Why a re-check cannot start while an earlier re-check has no report."""
+    rechecks = [review for review in earlier if review.stage == "recheck"]
+    if not rechecks or rechecks[-1].url:
+        return None
+    return (
+        f"a closure check while the re-check {rechecks[-1].name} has no report: wait "
+        "for it, or free one that ended with none with --release NAME "
+        "(docs/workflow.md, Review)"
+    )
+
+
 def closure_refusal(earlier: list[Review]) -> str | None:
     """Why a PR that has had a re-check gets no further one, or None. A re-check
     that reported findings to remediate gets one closure check of the commits
     that answer it; that check, or an accepted re-check, is the last review
     (docs/workflow.md, Review)."""
+    if found := open_recheck_refusal(earlier):
+        return found
     rechecks = [review for review in earlier if review.stage == "recheck"]
-    if not rechecks:
+    if not rechecks or rechecks[-1].disposition == "findings to remediate":
         return None
-    last = rechecks[-1]
-    if not last.url:
-        reason = (
-            f"a closure check while the re-check {last.name} has no report: wait "
-            "for it, or free one that ended with none with --release NAME"
-        )
-    elif last.disposition != "findings to remediate":
-        reason = (
-            "a second re-check after an accepted one: it is the PR's last review. Queue"
-        )
-    else:
-        return None
-    return f"{reason} (docs/workflow.md, Review)"
+    return (
+        "a second re-check after an accepted one: it is the PR's last review. Queue "
+        "(docs/workflow.md, Review)"
+    )
 
 
 def rounds(stages: Iterable[str]) -> int:
-    """The review rounds these stages use; the first stage's place is kept even
-    before it starts, as every PR needs it (ADR 0059)."""
-    return 1 + sum(stage not in FIRST_STAGE for stage in stages)
+    """Review rounds used (ADR 0059): the first stage's parallel reviews
+    (at most one behaviour and one porting) are round 1; every other review is
+    another round. Round 1's slot is always reserved."""
+    seen_first: set[str] = set()
+    extra = 0
+    for item in stages:
+        if item in FIRST_STAGE and item not in seen_first:
+            seen_first.add(item)
+        else:
+            extra += 1
+    return 1 + extra
 
 
 def round_refusal(kind: str, earlier: list[Review]) -> str | None:
@@ -203,14 +216,17 @@ def refusal(
     `required` is the first stage the PR's shape needs: behaviour alone for a PR
     with no game code (docs/workflow.md, Review)."""
     stages = [review.stage for review in earlier]
-    if kind in ("behaviour", "porting") and kind in stages:
+    if kind in FIRST_STAGE and kind in stages:
         return (
             f"a second whole-PR {kind} review: a PR is reviewed whole, once, by "
             "one reviewer of each kind (docs/workflow.md, Review)"
         )
-    if found := recheck_open(kind, earlier) or round_refusal(kind, earlier):
-        return found
-    if kind == "recheck" and (found := closure_refusal(earlier)):
+    if found := (
+        recheck_open(kind, earlier)
+        or (kind == "recheck" and open_recheck_refusal(earlier))
+        or round_refusal(kind, earlier)
+        or (kind == "recheck" and closure_refusal(earlier))
+    ):
         return found
     reported = {r.stage for r in earlier if r.stage in FIRST_STAGE and r.url}
     if kind == "recheck" and (missing := [s for s in required if s not in reported]):
@@ -513,9 +529,10 @@ def read_reviews(repository: str, pr: int) -> Facts:
 
 def show(pr: int, facts: Facts) -> None:
     earlier = facts.earlier
+    used = rounds(r.stage for r in earlier) if earlier else 0
     print(
-        f"PR #{pr}, head {facts.head[:10]}: {len(earlier)} reviews; its first "
-        f"stage is {' and '.join(facts.required)}"
+        f"PR #{pr}, head {facts.head[:10]}: {len(earlier)} reviews ({used}/{ROUNDS} "
+        f"rounds); its first stage is {' and '.join(facts.required)}"
     )
     for review in earlier:
         where = review.url or "(started here, no report yet)"
@@ -543,7 +560,7 @@ def pass_limit(
     pr: int, start: str, head: str, reason: str | None, override: str | None
 ) -> None:
     """Refuse a start for `reason`, a limit's, unless `override` passes it: then
-    print the limit and log the override with the agent's own reason."""
+    print the limit and log the override with REASON."""
     if reason is None:
         return
     if override is None:
@@ -705,8 +722,8 @@ def register(commands: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--override",
         metavar="REASON",
-        help="start past every review limit; logged with your own reason. For root, "
-        "or an agent root has told to",
+        help="start past any review limit; logged with REASON. For root, or an "
+        "agent root authorizes",
     )
     parser.add_argument(
         "--again",
