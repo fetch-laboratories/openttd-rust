@@ -3,8 +3,8 @@
  * from external-GRF-free saves. Every transient spec/group is restored. */
 #ifdef WITH_RUST
 #include "tests/station_spatial_fixture.hpp"
-#include "session-fixture.hpp"
 #include "rust/landscape_generation_frame.hpp"
+extern "C" void openttd_test_tile_loop(const OpenTTDGenerationLoop *input);
 #else
 #include "landscape.h"
 extern TileIndex _cur_tileloop_tile;
@@ -33,10 +33,7 @@ static void HouseResolverTileLoop(TileIndex tile, const std::array<TileIndex, 4>
 	const auto saved_cursor = cursor;
 	cursor = tile.base();
 	RustGenerationLoop loop;
-	SessionFixture fixture;
-	fixture.shared.map = &_rust_map_statics;
-	fixture.loop = loop.view;
-	if (!fixture.Run(_game_mode)) std::abort();
+	openttd_test_tile_loop(&loop.view);
 #else
 	auto &cursor = _cur_tileloop_tile;
 	const auto saved_cursor = cursor;

@@ -13,7 +13,7 @@
 #include "../roadveh.h"
 #include "../station_func.h"
 #include "../industry.h"
-#include "industry_shell_services.h"
+#include "services_industry.h"
 #include "../waypoint_base.h"
 #include "../station_kdtree.h"
 #include "../town.h"
@@ -137,7 +137,6 @@ template <class TStation> inline const OpenTTDTownHandle * RustStationStationTow
 inline void RustStationStationViewInvalidate(BaseStation *st, int32_t data) noexcept { InvalidateWindowData(WC_STATION_VIEW, st->index, data); }
 inline void RustStationDeleteAirportStorage(BaseStation *st) noexcept { delete Station::From(st)->airport.psa; }
 inline Industry *RustStationAssociatedIndustry(BaseStation *st) noexcept { return Station::From(st)->industry; }
-inline BaseStation *RustIndustryNeutralBaseStation(Industry *industry) noexcept { return RustIndustryNeutralStation(industry); }
 inline void RustStationSetStationOwner(BaseStation *st, uint8_t owner) noexcept { st->owner = Owner(owner); }
 inline void RustStationSetFacilities(BaseStation *st, uint8_t facilities) noexcept { st->facilities = StationFacilities(facilities); }
 template <typename TStation>

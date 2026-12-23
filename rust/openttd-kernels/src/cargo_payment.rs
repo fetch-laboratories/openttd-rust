@@ -21,7 +21,8 @@ use crate::cargo_type::CargoType;
 use crate::cargopacket::CargoPacket;
 use crate::company_type::{CompanyID, Owner};
 use crate::economy_type::CargoPaymentID;
-use crate::industry_type::{Industry, IndustryID};
+use crate::industry::Industry;
+use crate::industry_type::IndustryID;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, CargoCallbackMask};
 use crate::pool::{PoolCore, PoolRecord, RecordPool};
@@ -255,7 +256,6 @@ fn deliver_goods_to_industry(
     let s = ctx.services;
     // SAFETY: The table names the immutable process-lifetime station and resolver tables.
     let (stations, resolver) = unsafe { (&*s.stations, &*s.resolver) };
-    let catchment = crate::station::Ctx::from_shared(ctx.shared);
     let mut num_pieces = num_pieces;
     let mut accepted = 0_u32;
 
@@ -272,8 +272,7 @@ fn deliver_goods_to_industry(
                 return true;
             }
 
-            let owner = (catchment.c.industry_owner)(ind);
-            let it = crate::industry::get_cargo_accepted(owner, cargo_type);
+            let it = crate::industry::get_cargo_accepted(ind, cargo_type);
             /* Check if matching cargo has been found */
             let Some(it) = it else {
                 return true;
@@ -281,12 +280,12 @@ fn deliver_goods_to_industry(
 
             /* Check if industry temporarily refuses acceptance */
             if crate::industry::resolver::industry_temporarily_refuses_cargo(
-                ind, owner, cargo_type, resolver,
+                ind, cargo_type, resolver,
             ) {
                 return true;
             }
 
-            let exclusive_supplier = crate::industry::exclusive_supplier(owner);
+            let exclusive_supplier = crate::industry::exclusive_supplier(ind);
             if exclusive_supplier != Owner::INVALID_OWNER
                 && exclusive_supplier != CompanyID::from_base((stations.station_owner)(st.base))
             {
@@ -298,7 +297,7 @@ fn deliver_goods_to_industry(
             // its only one and ends with the statement.
             crate::container_func::include(&mut *CARGO_DELIVERY_DESTINATIONS.get(), &ind);
 
-            let amount = crate::industry::accept_delivery(owner, it, num_pieces, || {
+            let amount = crate::industry::accept_delivery(ind, it, num_pieces, || {
                 crate::timer_game_common::economy_date()
             });
             num_pieces -= amount;
@@ -446,9 +445,6 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
 )]
 pub(crate) fn trigger_industry_production_of_deliveries(s: &Services) {
     // SAFETY: The table names the immutable process-lifetime tables.
-    let (resolver, shared) = unsafe { (&*s.resolver, &*s.shared) };
-    let catchment = crate::station::Ctx::from_shared(shared);
-    // SAFETY: As above.
     let subsidies = unsafe { &*(s.subsidies)() };
 
     /* Call the production machinery of industries */
@@ -458,13 +454,7 @@ pub(crate) fn trigger_industry_production_of_deliveries(s: &Services) {
     while let Some(iid) = unsafe { (&*CARGO_DELIVERY_DESTINATIONS.get()).get(index).copied() } {
         // SAFETY: A live industry of the list; no borrow of the list is alive across the call.
         unsafe {
-            crate::industry::trigger_industry_production(
-                iid,
-                (catchment.c.industry_owner)(iid),
-                (catchment.c.industry_id)(iid),
-                resolver,
-                &*subsidies.industry,
-            );
+            crate::industry::trigger_industry_production(iid, &*subsidies.industry);
         }
         index += 1;
     }

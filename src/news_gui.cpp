@@ -93,7 +93,7 @@ static TileIndex GetReferenceTile(const NewsReference &reference)
 		TileIndex operator()(const TileIndex &t) { return t; }
 		TileIndex operator()(const VehicleID) { return INVALID_TILE; }
 		TileIndex operator()(const StationID s) { return Station::Get(s)->xy; }
-		TileIndex operator()(const IndustryID i) { return Industry::Get(i)->location.tile + TileDiffXY(1, 1); }
+		TileIndex operator()(const IndustryID i) { return _industry_pool.Get(i.base())->location.tile + TileDiffXY(1, 1); }
 		TileIndex operator()(const TownID t) { return Town::Get(t)->xy; }
 		TileIndex operator()(const EngineID) { return INVALID_TILE; }
 	};
@@ -955,7 +955,7 @@ CommandCost CmdCustomNewsItem(DoCommandFlags flags, NewsType type, CompanyID com
 		bool operator()(const TileIndex t) { return IsValidTile(t); }
 		bool operator()(const VehicleID v) { return Vehicle::IsValidID(v); }
 		bool operator()(const StationID s) { return Station::IsValidID(s); }
-		bool operator()(const IndustryID i) { return Industry::IsValidID(i); }
+		bool operator()(const IndustryID i) { return _industry_pool.IsValidID(i.base()); }
 		bool operator()(const TownID t) { return Town::IsValidID(t); }
 		bool operator()(const EngineID e) { return Engine::IsValidID(e); }
 	};

@@ -194,6 +194,12 @@ pub(crate) fn get_fence(
 }
 
 impl World<'_> {
+    /// `SetIndustryIndexOfField`: set the industry (farm) that made the field.
+    /// Requires `IsClearGround(t, CLEAR_FIELDS)`.
+    pub(crate) fn set_industry_index_of_field(&self, t: TileIndex, i: IndustryID) {
+        native_assert!(self.assertions() => self.asserted(move |m| is_clear_ground(m, t, ClearGround::CLEAR_FIELDS)));
+        let _ = self.types.set_m2(t, i.base());
+    }
     /// `SetFence`: sets the type of fence (and whether there is one) for the given border.
     /// Requires `IsClearGround(t, CLEAR_FIELDS)`.
     #[allow(

@@ -114,8 +114,8 @@ struct GoalListWindow : public Window {
 				break;
 
 			case GT_INDUSTRY:
-				if (!Industry::IsValidID(s->dst)) return;
-				xy = Industry::Get(s->dst)->location.tile;
+				if (!_industry_pool.IsValidID(s->dst)) return;
+				xy = _industry_pool.Get(s->dst)->location.tile;
 				break;
 
 			case GT_TOWN:

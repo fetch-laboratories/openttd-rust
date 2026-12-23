@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Review root's work since the last steering commit; fix roadmap order, issues and PR comments. Causal diagnosis goes to [fathom](../fathom/SKILL.md), code to root's PRs. Stay within [navigate](../navigate/SKILL.md)'s goal and "Phases".
 
-Focus: $ARGUMENTS (Codex: text with `$steer`). Answer focused questions first, to cause, noting which of steps 2–3 still run.
+Focus: $ARGUMENTS (Codex: text with `$steer`). Answer focused questions first, to cause. A focus sets what comes first, never what is left out: steps 1 to 5 then run in full, and an earlier review the same day does not stand in for them. Before calling the review finished, check each numbered item below; the report names every one not done.
 
 Attribution: `Agent: /root/steering` per [AGENTS.md](../../../AGENTS.md#every-agent).
 
@@ -35,7 +35,7 @@ Done when every standing correction and tracking issue/ADR is listed.
 3. `python3 tools/port-metrics.py --whole-fork` (fork C++ fall; retired original C++ = ports' share, [cost](../../planning.md#cost-decisions)) and `python3 tools/code-standards-inventory.py`.
 4. Check `git worktree list`, disk use and `python3 docs/skills/steer/issues.py` (unplaced issues; exclusions without return condition).
 5. Post a brief status line and continue.
-6. Judge standing corrections (last 2 reviews) and non-steering rule edits (applied/slipped/reinterpreted/harmful, cost vs. catch, recurrence). Rule loosened without ADR = red flag.
+6. Judge standing corrections (last 2 reviews) and non-steering rule edits (applied/slipped/reinterpreted/harmful, cost vs. catch, recurrence). For each rule loosened or deleted, find the user's words or the measurement behind it, and check that a deleted decision still stands in a current doc.
 7. Check #1067: run each landed fix's command; close if held, send back with figures if failed.
 8. Trace problems to rule, roadmap or user message; route harmful `may change: user` ADRs to user ([ADRs](../../adr/README.md#changing-a-decision)).
 
@@ -55,9 +55,9 @@ Done when every standing correction and landed fix has a verdict.
 
 ## 3. Audit independently
 
-1. Launch fresh read-only audits per [role table](../../team.md#roles-and-models) against root's worktrees/branches/`.local/`, giving each `AGENTS.md` and the roadmap.
+1. Launch fresh read-only audits as Opus subagents (`claude-opus-5-6`; the user's instruction, not the review row of the role table) against root's worktrees/branches/`.local/`, giving each `AGENTS.md` and the roadmap. Cover at least: root's sessions and slot time; rule changes; CI, reviews and past fixes; code debt; open drafts, queue and roadmap; speed.
 2. Target highest cost/risk (blockers, process vs. port time, review vs. code, speed).
-3. **Fidelity audit** (line-by-line incl. `#ifndef WITH_RUST` fallbacks vs. [fidelity](../../porting.md#fidelity), [boundary](../../porting.md#boundary), [standards](../../porting.md#code-standards)) only when: (a) review rules/model/work kind changed (1–2 passes); (b) a phase's first 3 ports merged (provisional); (c) divergence hit `rust-migration` (touching passes). Report misses per 1k lines vs. prior.
+3. **Fidelity audit** (line-by-line vs. [fidelity](../../porting.md#fidelity), [boundary](../../porting.md#boundary), [standards](../../porting.md#code-standards)) only when: (a) review rules/model/work kind changed (1–2 passes); (b) a phase's first 3 ports merged (provisional); (c) divergence hit `rust-migration` (touching passes). Report misses per 1k lines vs. prior.
 4. Speed: callgrind counts (`.local/valgrind`) on play saves and `generate-tgp-256-1`, attributed by port; remeasure speed-parked PRs at head. Pair wall-clock medians with `ps -eo pid,pcpu,comm,args` and 1m load.
 5. Tag findings `REACHABLE-DIVERGENCE`, `UNREACHABLE`, `RULE-VIOLATION`, `COVERAGE-GAP`, `PERF` or `HURDLE` with Rust/original `file:line`; verify before acting.
 
@@ -77,6 +77,6 @@ Edit `docs/skills/start-development/SKILL.md` only for early stops, misreadings 
 
 ## 6. Report and hand off
 
-1. Report track, audit figures, changes (issues/ADRs/commit), cases (opened/started/judged), user ADRs returned and user-only needs.
+1. Report what was not done, track, audit figures, changes (issues/ADRs/commit), cases (opened/started/judged), user ADRs returned and user-only needs.
 2. If restarting: once `origin/rust-migration` has the commit, `t3_thread_launch` with previous root's `modelSelection` ([team](../../team.md#roles-and-models), plus user overrides), `workspaceStrategy: {type: "root"}`, title, stable `clientRequestId`, and `/start-development` (`$start-development`) + focus scope. Confirm via `t3_thread_read`; share `link`.
 3. Else ask user to run `start-development`; note if the prompt changed.

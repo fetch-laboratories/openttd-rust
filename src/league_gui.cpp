@@ -215,8 +215,8 @@ static void HandleLinkClick(Link link)
 			break;
 
 		case LT_INDUSTRY:
-			if (!Industry::IsValidID(link.target)) return;
-			xy = Industry::Get(link.target)->location.tile;
+			if (!_industry_pool.IsValidID(link.target)) return;
+			xy = _industry_pool.Get(link.target)->location.tile;
 			break;
 
 		case LT_TOWN:

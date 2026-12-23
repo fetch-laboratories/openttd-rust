@@ -13,6 +13,7 @@
 #include "league_cmd.h"
 #include "league_base.h"
 #include "industry.h"
+#include "industry-pool-fixture.hpp"
 #include "town.h"
 #include "vehicle_base.h"
 #include "network/network.h"
@@ -162,7 +163,7 @@ static bool ObjectivesScenario(std::span<std::string_view> args)
 	for (uint8_t kind = 0; kind <= 6; ++kind) {
 		uint32_t valid = 0;
 		if (kind == GT_TILE) valid = tile.base();
-		if (kind == GT_INDUSTRY) valid = (*Industry::Iterate().begin())->index.base();
+		if (kind == GT_INDUSTRY) valid = (*Industries().Iterate().begin())->index.base();
 		if (kind == GT_TOWN) valid = (*Town::Iterate().begin())->index.base();
 		if (kind == GT_COMPANY) valid = company.base();
 		if (kind == GT_STORY_PAGE) valid = page.base();

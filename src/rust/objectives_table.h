@@ -13,7 +13,6 @@ struct OpenTTDObjectivesServices {
 	const OpenTTDRoadCommandServices *road_commands;
 	const OpenTTDVehicleSchedulerServices *scheduler;
 	const OpenTTDSharedServices *shared;
-	bool (*industry_valid)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(industry_valid);
 	void (*question_show)(uint16_t, uint8_t, uint32_t, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(question_show);
 	void (*story_show)(uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(story_show);
 };

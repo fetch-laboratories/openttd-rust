@@ -68,7 +68,6 @@
 #include "rust/vehicle_services.h"
 #include "rust/company_services.h"
 #include "rust/settings_services.h"
-#include "rust/industry_shell_services.h"
 #include "rust/industry_resolver_ffi.h"
 #include "rust/vehicle_visits_ffi.h"
 #include "rust/services_station.h"

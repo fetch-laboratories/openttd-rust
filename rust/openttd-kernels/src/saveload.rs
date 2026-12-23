@@ -251,6 +251,8 @@ impl SaveLoadVersion {
     const SLV_55: Self = Self(55);
     /// 60    9874
     const SLV_60: Self = Self(60);
+    /// 61    9892
+    const SLV_61: Self = Self(61);
     /// 65   10210
     const SLV_65: Self = Self(65);
     /// 67   10236
@@ -263,8 +265,16 @@ impl SaveLoadVersion {
     const SLV_70: Self = Self(70);
     /// 71   10567
     const SLV_71: Self = Self(71);
+    /// 73   10903
+    const SLV_73: Self = Self(73);
+    /// 76   11139
+    const SLV_76: Self = Self(76);
+    /// 78   11176
+    const SLV_78: Self = Self(78);
     /// 80   11228
     const SLV_80: Self = Self(80);
+    /// 82   11410
+    const SLV_82: Self = Self(82);
     /// 83   11589
     const SLV_83: Self = Self(83);
     /// 84   11822
@@ -341,14 +351,24 @@ impl SaveLoadVersion {
     pub(crate) const SLV_192: Self = Self(192);
     /// 193   26802
     const SLV_193: Self = Self(193);
+    /// 197   27978 v1.8
+    const SLV_197: Self = Self(197);
     /// 199  PR#6802 Extend cargotypes to 64
     const SLV_EXTEND_CARGOTYPES: Self = Self(199);
     /// 201  PR#6885 Extend `NewGRF` persistent storages.
     const SLV_EXTEND_PERSISTENT_STORAGE: Self = Self(201);
+    /// 202  PR#6867 Increase industry cargo slots to 16 in, 16 out
+    const SLV_EXTEND_INDUSTRY_CARGO_SLOTS: Self = Self(202);
     /// 205  PR#7108 Livery storage change and group liveries.
     const SLV_GROUP_LIVERIES: Self = Self(205);
     /// 207  PR#7175 v1.9  Cargo monitor data packing fix to support 64 cargotypes.
     const SLV_FIX_CARGO_MONITOR: Self = Self(207);
+    /// 210  PR#7234 Company stations can serve industries with attached neutral stations.
+    const SLV_SERVE_NEUTRAL_INDUSTRIES: Self = Self(210);
+    /// 287  PR#7912 and PR#8115 GS industry control.
+    const SLV_GS_INDUSTRY_CONTROL: Self = Self(287);
+    /// 289  PR#8576 v1.11.0-RC1  Additional GS text for industries.
+    const SLV_INDUSTRY_TEXT: Self = Self(289);
     /// 293  PR#9374 Consistency in list length with `SL_STRUCT` / `SL_STRUCTLIST` /
     /// `SL_DEQUE` / `SL_REFLIST`.
     const SLV_SAVELOAD_LIST_LENGTH: Self = Self(293);
@@ -373,6 +393,8 @@ impl SaveLoadVersion {
     const SLV_EXTEND_ENTITY_MAPPING: Self = Self(311);
     /// 313  PR#10719 Add an unique ID to every savegame (used to deduplicate surveys).
     const SLV_SAVEGAME_ID: Self = Self(313);
+    /// 315  PR#10853 Industry accepts/produced data reorganised.
+    const SLV_INDUSTRY_CARGO_REORGANISE: Self = Self(315);
     /// 316  PR#11112 Rename days in transit to (cargo) periods in transit.
     const SLV_PERIODS_IN_TRANSIT_RENAME: Self = Self(316);
     /// 318  PR#11276 Remove `loaded_at_xy` variable from `CargoPacket`.
@@ -391,12 +413,16 @@ impl SaveLoadVersion {
     const SLV_AI_LOCAL_CONFIG: Self = Self(332);
     /// 336  PR#12297 Add per-company group numbers.
     pub(crate) const SLV_GROUP_NUMBERS: Self = Self(336);
+    /// 343  PR#10541 Industry production history.
+    const SLV_PRODUCTION_HISTORY: Self = Self(343);
     /// 350  PR#13499 Encoded String format changed.
     const SLV_ENCODED_STRING_FORMAT: Self = Self(350);
     /// 353  PR#14049 Fix encoding of negative parameters.
     const SLV_FIX_SCC_ENCODED_NEGATIVE: Self = Self(353);
     /// 354  PR#13948 Orders stored in `OrderList`, pool removed.
     const SLV_ORDERS_OWNED_BY_ORDERLIST: Self = Self(354);
+    /// 356  PR#14416 Store number of valid history records for industries.
+    const SLV_INDUSTRY_NUM_VALID_HISTORY: Self = Self(356);
     /// 357  PR#14321 Add per-industry history of cargo delivered and waiting.
     const SLV_INDUSTRY_ACCEPTED_HISTORY: Self = Self(357);
     /// Current savegame version of `OpenTTD`: `SAVEGAME_VERSION` in `saveload.cpp`, one below

@@ -5,6 +5,7 @@
 #include "newgrf_industries.h"
 #include "newgrf_airport.h"
 #include "industry.h"
+#include "industry-pool-fixture.hpp"
 #include "industrytype.h"
 #include "newgrf_industrytiles.h"
 #include "newgrf_config.h"
@@ -242,7 +243,7 @@ static bool StorageScenario(std::span<std::string_view> args)
 		fmt::print(stderr, "STORAGE load {} true\n", args[3]); std::fflush(stderr); std::_Exit(0);
 	}
 	Town *town = *Town::Iterate().begin();
-	Industry *industry = *Industry::Iterate().begin();
+	Industry *industry = *Industries().Iterate().begin();
 	Station *station = nullptr;
 	for (Station *st : Station::Iterate()) if (st->facilities.Test(StationFacility::Airport)) { station = st; break; }
 	Require(station != nullptr);

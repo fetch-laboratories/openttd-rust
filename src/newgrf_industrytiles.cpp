@@ -58,7 +58,7 @@ IndustryTileResolverObject::IndustryTileResolverObject(IndustryGfx gfx, TileInde
 	ind_scope(*this, tile, indus, indus->type),
 	gfx(gfx)
 {
-	openttd_rust_industry_tile_root(this->CommonState(), indus, gfx, &GetIndustryResolverServices());
+	openttd_rust_industry_tile_root(this->CommonState(), indus, gfx);
 }
 
 GrfSpecFeature IndustryTileResolverObject::GetFeature() const
@@ -143,7 +143,7 @@ bool TriggerIndustryTileAnimation(TileIndex tile, IndustryAnimationTrigger iat)
 
 bool TriggerIndustryAnimation(const Industry *ind, IndustryAnimationTrigger iat)
 {
-	return openttd_rust_industry_animate(ind->production_owner.get(), ind->index.base(), to_underlying(iat), Map::SizeX(), &GetIndustryRustServices());
+	return openttd_rust_industry_animate(ind, to_underlying(iat), Map::SizeX(), &GetIndustryRustServices());
 }
 
 
@@ -154,8 +154,8 @@ bool TriggerIndustryAnimation(const Industry *ind, IndustryAnimationTrigger iat)
  */
 void TriggerIndustryTileRandomisation(TileIndex tile, IndustryRandomTrigger trigger)
 {
-	Industry *ind = Industry::GetByTile(tile);
-	openttd_rust_industry_randomise_tile(tile.base(), to_underlying(trigger), ind, ind->production_owner.get(), &GetIndustryRustServices(), &GetIndustryLifecycleRustServices());
+	Industry *ind = GetIndustryByTile(tile);
+	openttd_rust_industry_randomise_tile(tile.base(), to_underlying(trigger), ind, &GetIndustryRustServices(), &GetIndustryLifecycleRustServices());
 }
 
 /**
@@ -165,22 +165,14 @@ void TriggerIndustryTileRandomisation(TileIndex tile, IndustryRandomTrigger trig
  */
 void TriggerIndustryRandomisation(Industry *ind, IndustryRandomTrigger trigger)
 {
-	openttd_rust_industry_randomise(ind, ind->production_owner.get(), ind->index.base(), to_underlying(trigger), Map::SizeX(), &GetIndustryRustServices(), &GetIndustryLifecycleRustServices());
+	openttd_rust_industry_randomise(ind, to_underlying(trigger), Map::SizeX(), &GetIndustryRustServices(), &GetIndustryLifecycleRustServices());
 }
 
-
-OpenTTDIndustryRandomisationSpec IndustryRandomisationSpec(uint32_t index) noexcept
-{
-	TileIndex tile(index);
-	assert(IsValidTile(tile) && IsTileType(tile, MP_INDUSTRY));
-	IndustryGfx gfx = GetIndustryGfx(tile);
-	return {gfx, RustSpecHasSpriteGroups(GetIndustryTileSpec(gfx))};
-}
 
 IndustryTileScopeResolver::IndustryTileScopeResolver(ResolverObject &ro, Industry *industry, TileIndex tile)
 	: ScopeResolver(ro)
 {
-	openttd_rust_industry_tile_scope_new(&this->context, industry, tile.base(), &GetIndustryResolverServices());
+	openttd_rust_industry_tile_scope_new(&this->context, industry, tile.base());
 }
 ScopeResolver *IndustryTileResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t)
 {

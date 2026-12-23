@@ -89,8 +89,11 @@ pub(crate) unsafe fn change_tile_owner(
                 );
             }
             TileType::MP_INDUSTRY => {
-                let owner = ((*s.industry).industry)(tile).owner;
-                industry::change_tile_owner_industry(owner, old_owner, new_owner);
+                let i = industry::get_by_tile(
+                    &crate::map_func::World::new(&*(*s.industry).shared).types,
+                    TileIndex::from_base(tile),
+                );
+                industry::change_tile_owner_industry(i, old_owner, new_owner);
             }
             TileType::MP_TUNNELBRIDGE => {
                 crate::tunnelbridge_cmd::change_tile_owner_tunnel_bridge(

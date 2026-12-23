@@ -28,7 +28,7 @@ ScriptCargoList_IndustryAccepting::ScriptCargoList_IndustryAccepting(IndustryID 
 {
 	if (!ScriptIndustry::IsValidIndustry(industry_id)) return;
 
-	const Industry *ind = ::Industry::Get(industry_id);
+	const Industry *ind = _industry_pool.Get(industry_id.base());
 	for (const auto &a : ind->accepted) {
 		if (::IsValidCargoType(a.cargo)) {
 			this->AddItem(a.cargo);
@@ -40,7 +40,7 @@ ScriptCargoList_IndustryProducing::ScriptCargoList_IndustryProducing(IndustryID 
 {
 	if (!ScriptIndustry::IsValidIndustry(industry_id)) return;
 
-	const Industry *ind = ::Industry::Get(industry_id);
+	const Industry *ind = _industry_pool.Get(industry_id.base());
 	for (const auto &p : ind->produced) {
 		if (::IsValidCargoType(p.cargo)) {
 			this->AddItem(p.cargo);

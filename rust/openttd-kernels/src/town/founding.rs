@@ -89,7 +89,6 @@ pub struct FoundingServices {
     pub set_result: extern "C" fn(*mut Frame, TownID),
     pub exchange_generating: extern "C" fn(bool) -> bool,
     pub clear_station_names: extern "C" fn(),
-    pub clear_industry_names: extern "C" fn(),
     pub update_station_coords: extern "C" fn(),
     pub cached_name: extern "C" fn(*const TownHandle) -> ByteSpan,
     pub set_progress: extern "C" fn(*mut Frame, u32) -> bool,
@@ -1035,7 +1034,7 @@ pub(crate) unsafe fn cmd_rename_town(
             false
         ));
         observed!((f.s.clear_station_names)());
-        observed!((f.s.clear_industry_names)());
+        observed!(crate::industry::clear_all_industry_cached_names());
         observed!((f.s.update_station_coords)());
     }
     observed!((f.cost.zero)(result));
@@ -1074,7 +1073,6 @@ crate::abi::layouts! {
         set_result,
         exchange_generating,
         clear_station_names,
-        clear_industry_names,
         update_station_coords,
         cached_name,
         set_progress,

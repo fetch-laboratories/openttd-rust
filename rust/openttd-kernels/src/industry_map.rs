@@ -1,7 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Accessors for industry tiles and the industry graphics identities (`industry_map.h`).
 #![allow(unsafe_code)]
-use crate::industry::tile::ShellHandle;
 use crate::industry_type::{IndustryGfx, IndustryID, IndustryType};
 use crate::services_assert::{native_assert, native_check};
 use crate::tile_type::{TileIndex, TileType};
@@ -27,31 +26,17 @@ impl crate::map_func::World<'_> {
 pub(crate) fn get_industry_gfx(shared: &crate::services::Services, t: TileIndex) -> IndustryGfx {
     IndustryGfx::from_base((shared.industry_gfx)(t.base()))
 }
-/// `Industry::GetByTile` (`industry.h`): get the industry of the given tile,
-/// `Industry::Get(GetIndustryIndex(tile))`. `GetIndustryIndex` holds the one tile-type
-/// assertion, which a reporting reader reports.
-pub(crate) fn get_industry_by_tile(
-    m: &crate::map_func::TileTypeAccess,
-    tile: TileIndex,
-    get: extern "C" fn(IndustryID) -> *mut ShellHandle,
-) -> *mut ShellHandle {
-    get(m
-        .with_native_assert(|m| get_industry_index(m, tile))
-        .expect("live map scalar"))
-}
 /// `GetIndustryType`: retrieve the type for this industry. Although it is called
 /// `IndustryType`, it is in fact an index in the `_industry_specs` array. The source asserts
 /// the tile type before and after its lookup.
 pub(crate) fn get_industry_type(
     m: &crate::map_func::TileTypeAccess,
     tile: TileIndex,
-    get: extern "C" fn(IndustryID) -> *mut ShellHandle,
-    owner: extern "C" fn(*mut ShellHandle) -> *mut crate::industry::Industry,
 ) -> IndustryType {
     native_assert!(m.read(tile) == TileType::MP_INDUSTRY);
-    let ind = get_industry_by_tile(m, tile, get);
+    let ind = crate::industry::get_by_tile(m, tile);
     native_check!(!ind.is_null());
-    crate::industry::industry_type(owner(ind))
+    crate::industry::industry_type(ind)
 }
 
 /// Indices into `table/industry_land.h::_industry_draw_tile_data`: gfx << 2 | stage (0 to 3).

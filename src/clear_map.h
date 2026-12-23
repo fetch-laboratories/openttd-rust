@@ -162,18 +162,6 @@ inline IndustryID GetIndustryIndexOfField(Tile t)
 	return(IndustryID) t.m2();
 }
 
-/**
- * Set the industry (farm) that made the field
- * @param t the field to get creating industry of
- * @param i the industry that made the field
- * @pre GetClearGround(t) == CLEAR_FIELDS
- */
-inline void SetIndustryIndexOfField(Tile t, IndustryID i)
-{
-	assert(GetClearGround(t) == CLEAR_FIELDS);
-	t.m2() = i.base();
-}
-
 
 /**
  * Is there a fence at the given border?

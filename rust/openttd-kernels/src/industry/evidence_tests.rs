@@ -45,7 +45,6 @@ struct Tile {
 struct World {
     /// A 3x2 industry with a 4-wide row stride; tile 3 lies outside the industry.
     tiles: [Tile; 7],
-    enabled: [bool; 7],
     trace: Vec<[u32; 4]>,
     rng: u32,
     mask: u32,
@@ -57,13 +56,11 @@ struct World {
     stage: u8,
     tick: u64,
     toffee: Vec<u8>,
-    /// Acceptance: the callback results, whether the amount callback rewrites the industry's
-    /// first accepted cargo, and the owner it rewrites: the address of the test's `Industry`
-    /// allocation, held as an integer since the world's `Mutex` static needs a `Send` value.
+    /// Acceptance: the callback results, and whether the amount callback rewrites the industry's
+    /// first accepted cargo.
     accept_result: u16,
     amount_result: u16,
     mutate_accepted: bool,
-    owner: usize,
 }
 
 /// Process-wide, as the probe's globals are; each test holds `GLOBAL_LOCK`.
@@ -79,11 +76,9 @@ fn record(entry: [u32; 4]) {
     with(|w| w.trace.push(entry));
 }
 
-/// The native `Industry` shell the probe's stubs pass through.
-static SHELL: u8 = 0;
-
-fn shell() -> *mut crate::industry::tile::ShellHandle {
-    (&raw const SHELL).cast_mut().cast()
+/// The fixture's one industry, index 0 of the pool.
+fn industry() -> *mut Industry {
+    INDUSTRY_POOL.get(IndustryID::from_base(0))
 }
 
 extern "C" fn random(_: *mut c_void) -> u32 {
@@ -115,16 +110,6 @@ extern "C" fn set_construction_stage(tile: u32, stage: u8) {
     record([10, tile, stage.into(), 0]);
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the fixture's gfx is its tile index"
-)]
-extern "C" fn randomisation_spec(tile: u32) -> RandomisationSpec {
-    RandomisationSpec {
-        gfx: tile as u16,
-        enabled: with(|w| w.enabled[tile as usize]),
-    }
-}
 extern "C" fn random_triggers(tile: u32) -> u8 {
     with(|w| w.tiles[tile as usize].triggers)
 }
@@ -162,34 +147,6 @@ extern "C" fn set_animation_loop(tile: u32, count: u8) {
 extern "C" fn toffee_offset(frame: u8) -> u8 {
     with(|w| w.toffee[usize::from(frame)])
 }
-extern "C" fn tile_industry(_: u32) -> TileIndustry {
-    TileIndustry {
-        shell: shell(),
-        owner: with(|w| w.owner) as *mut Industry,
-    }
-}
-/// `Industry::Get(index)` of the fixture's one industry. In the builtin cases it is the first
-/// stub `AnimateNewIndustryTile` reaches, through `Industry::GetByTile`, and records the
-/// custom animation there.
-extern "C" fn industry_by_id(index: IndustryID) -> *mut ShellHandle {
-    assert_eq!(index, IndustryID::from_base(0));
-    if with(|w| w.builtin) {
-        record([12, 2, 0, 0]);
-    }
-    shell()
-}
-/// The fixture's industry `Industry::index`.
-extern "C" fn industry_id(_: *mut ShellHandle) -> IndustryID {
-    IndustryID::from_base(0)
-}
-/// The fixture's industry's canonical owner.
-extern "C" fn industry_owner(_: *mut ShellHandle) -> *mut Industry {
-    with(|w| w.owner) as *mut Industry
-}
-/// `Industry::town`: the fixture's industry has none.
-extern "C" fn industry_town(_: *mut ShellHandle) -> *const crate::town_type::TownHandle {
-    ptr::null()
-}
 /// The root groups of the tile specs the fixture uses, one native header per gfx, which
 /// `resolver_group`, the answer of every native group, tells apart by their addresses.
 static ROOTS: [crate::newgrf_spritegroup::SpriteGroup; 7] =
@@ -219,9 +176,14 @@ unsafe extern "C" fn resolver_group(
     };
     assert_eq!(
         industry,
-        shell(),
-        "the resolver receives the industry shell"
+        self::industry(),
+        "the resolver receives the tile's industry"
     );
+    if callback == CallbackID::CBID_INDTILE_ANIMATION_SPEED {
+        // The builtin cases' custom animation: it fails, so the spec's speed decides.
+        record([12, tile, 0, 0]);
+        return ResolverResult::Monostate.into();
+    }
     if callback == CallbackID::CBID_INDTILE_ANIMATION_TRIGGER {
         // The animation trigger callback: recorded, and it fails as no `NewGRF` answers it.
         // SAFETY: The record being resolved.
@@ -246,17 +208,10 @@ unsafe extern "C" fn resolver_group(
         return ResolverResult::Monostate.into();
     }
     record([14, tile, callback.to_underlying().into(), 0]);
-    let (accept, amount, mutate, owner) = with(|w| {
-        (
-            w.accept_result,
-            w.amount_result,
-            w.mutate_accepted,
-            w.owner as *mut Industry,
-        )
-    });
+    let (accept, amount, mutate) = with(|w| (w.accept_result, w.amount_result, w.mutate_accepted));
     if callback == CallbackID::CBID_INDTILE_CARGO_ACCEPTANCE && mutate {
-        // SAFETY: The test's live owner; no view of its accepted list is held.
-        unsafe { (*accepted(owner, 0)).cargo = 63 };
+        // SAFETY: The test's live industry; no view of its accepted list is held.
+        unsafe { (*accepted(industry, 0)).cargo = CargoType::from_base(63) };
     }
     ResolverResult::CallbackResult(if callback == CallbackID::CBID_INDTILE_ACCEPT_CARGO {
         accept
@@ -315,7 +270,6 @@ fn restore_roots(first: u16, saved: Vec<*const crate::newgrf_spritegroup::Sprite
 
 /// `LifecycleServices` with the fixture's trigger and randomisation leaves.
 const LIFECYCLE: LifecycleServices = LifecycleServices {
-    randomisation_spec,
     random_triggers,
     set_random_triggers,
     random_bits,
@@ -358,16 +312,12 @@ fn tables() -> Tables {
     CATCHMENT_TABLE.store(
         Box::into_raw(Box::new(crate::station::CatchmentServices {
             shared,
-            industry_by_id,
-            industry_id,
-            industry_owner,
             ..CATCHMENT
         })),
         Ordering::SeqCst,
     );
     let resolver_services = leak(crate::industry::resolver::ResolverServices {
         shared,
-        town: industry_town,
         ..INDUSTRY_RESOLVER
     });
     RESOLVER.store(
@@ -384,7 +334,6 @@ fn tables() -> Tables {
     tiles.animation_loop = animation_loop;
     tiles.set_animation_loop = set_animation_loop;
     tiles.toffee_offset = toffee_offset;
-    tiles.industry = tile_industry;
     tiles.resolver = resolver;
     let tiles = leak(tiles);
     let mut animation = ANIMATION;
@@ -500,11 +449,10 @@ fn install_map(
 )]
 #[allow(
     unsafe_code,
-    reason = "writes and reads the industry owner's random word and runs the production entries"
+    reason = "writes and reads the industry's random word and runs the production entries"
 )]
 fn lifecycle_case(
     industries: &Services,
-    owner: *mut Industry,
     [seed, mask, variant]: [u32; 3],
     trigger: u8,
     operation: u8,
@@ -517,38 +465,37 @@ fn lifecycle_case(
                 triggers: (tile * 7 + variant) as u8,
                 bits: (tile * 23 + variant) as u8,
             };
-            w.enabled[tile as usize] = (variant >> (tile % 3)) & 1 != 0;
         }
     });
-    // The animation triggers of the tile specs the fixture's gfx leaf answers: gfx `tile`
-    // for each tile.
+    // The animation triggers of the tile specs the fixture's gfx leaf answers, gfx `tile` for
+    // each tile, and whether each has a sprite group.
     for tile in 0..7_u32 {
-        // SAFETY: Serialized by the lock; the caller restores the specs' triggers.
+        let enabled = (variant >> (tile % 3)) & 1 != 0;
+        let default = StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize;
+        // SAFETY: Serialized by the lock; the caller restores the specs' triggers and groups.
         unsafe {
-            (*get_industry_tile_spec(IndustryGfx::from_base(tile as u16)))
-                .animation
-                .triggers = (tile * 13 + variant) as u8;
+            let spec = get_industry_tile_spec(IndustryGfx::from_base(tile as u16));
+            (*spec).animation.triggers = (tile * 13 + variant) as u8;
+            // The groups gate the randomisations alone; every tile's animation callback resolves.
+            (*spec).grf_prop.props.spritegroups[default] = if enabled || operation >= 2 {
+                root(tile as u16)
+            } else {
+                ptr::null()
+            };
         }
     }
     // The map: the industry's tiles are industry 0's, except tile 1 and, in variant 7,
     // tile 4, which `TileBelongsToIndustry` rejects.
     let _map = install_map(|tile| tile != 1 && (variant != 7 || tile != 4));
-    // Production writes the random word through `owner`, so no reference to the owner's
-    // metadata lives across the call.
-    // SAFETY: The caller's live owner; a field-sized write with no live reference.
-    let random = unsafe {
-        let metadata = &raw mut (*owner).metadata;
-        ptr::addr_of_mut!((*metadata).random).write(seed as u16);
-        metadata
-    };
+    let i = industry();
+    // SAFETY: The live industry; a field-sized write with no live reference.
+    unsafe { (*i).random = seed as u16 };
     let mut result = true;
-    // SAFETY: The live owner and the fixture's tables; serialized by the lock.
+    // SAFETY: The live industry and the fixture's tables; serialized by the lock.
     unsafe {
         match operation {
             0 => trigger_industry_randomisation(
-                shell(),
-                owner,
-                IndustryID::from_base(0),
+                i,
                 IndustryRandomTrigger::from_underlying(trigger),
                 4,
                 industries,
@@ -557,8 +504,7 @@ fn lifecycle_case(
             1 => trigger_industry_tile_randomisation(
                 TileIndex::from_base(2),
                 IndustryRandomTrigger::from_underlying(trigger),
-                shell(),
-                owner,
+                i,
                 industries,
                 &LIFECYCLE,
             ),
@@ -579,8 +525,7 @@ fn lifecycle_case(
             }
             _ => {
                 result = trigger_industry_animation(
-                    owner,
-                    IndustryID::from_base(0),
+                    i,
                     IndustryAnimationTrigger::from_underlying(trigger),
                     4,
                     industries,
@@ -589,8 +534,8 @@ fn lifecycle_case(
         }
     }
     // Tiles the call changed, as index:triggers:bits.
-    // SAFETY: The caller's live owner; a field-sized read after the call returned.
-    let random = unsafe { ptr::addr_of!((*random).random).read() };
+    // SAFETY: The live industry; a field-sized read after the call returned.
+    let random = unsafe { (*i).random };
     let mut out = format!("{} {} {random}", u8::from(result), draws());
     with(|w| {
         for tile in 0..7_u32 {
@@ -607,18 +552,21 @@ fn lifecycle_case(
 }
 
 #[test]
-#[allow(
-    unsafe_code,
-    reason = "writes the industry owner's layout and destroys the owner"
-)]
+#[allow(unsafe_code, reason = "saves and restores the process-wide tile specs")]
 fn lifecycle_triggers_match_original() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let t = tables();
     let _scope = AnimationScope::new(t.animation);
     let sections = oracle::parse(ORACLE);
-    let owner = openttd_rust_industry_new();
-    with(|w| w.owner = owner as usize);
+    let industries = record::fixture::TestIndustries::new();
+    industries.add_at(0, |i| {
+        i.location = TileArea {
+            tile: TileIndex::from_base(0),
+            w: 3,
+            h: 2,
+        };
+    });
     let roots = install_roots(0..7);
     // SAFETY: Serialized by the lock; restored below.
     let saved_triggers: Vec<u8> = (0..7_u16)
@@ -628,11 +576,6 @@ fn lifecycle_triggers_match_original() {
                 .triggers
         })
         .collect();
-    // SAFETY: The live owner allocated above.
-    unsafe {
-        let metadata = &mut (*owner).metadata;
-        (metadata.tile, metadata.width, metadata.height) = (0, 3, 2);
-    }
     let mut cases = Vec::new();
     for seed in SEEDS {
         for mask in MASKS {
@@ -642,13 +585,8 @@ fn lifecycle_triggers_match_original() {
                         if operation != 2 && trigger >= 3 {
                             continue;
                         }
-                        let output = lifecycle_case(
-                            t.industries,
-                            owner,
-                            [seed, mask, variant],
-                            trigger,
-                            operation,
-                        );
+                        let output =
+                            lifecycle_case(t.industries, [seed, mask, variant], trigger, operation);
                         cases.push((
                             format!(
                                 "seed {seed} mask {mask} variant {variant} trigger {trigger} operation {operation}"
@@ -669,9 +607,6 @@ fn lifecycle_triggers_match_original() {
                 .triggers = triggers;
         };
     }
-    // SAFETY: The owner allocated above; no view of it remains.
-    unsafe { openttd_rust_industry_destroy(owner) };
-    with(|w| w.owner = 0);
     assert_eq!(oracle::check(&sections, "lifecycle", cases), 3136);
 }
 
@@ -742,7 +677,8 @@ fn builtin_case(
 }
 
 /// Make tile spec `gfx` animate through its custom path or its builtin one. A custom tile's
-/// spec stops `AnimateTile` at the speed gate: speed 1, odd tick.
+/// spec stops `AnimateTile` at the speed gate: speed 1, odd tick, after its speed callback, which
+/// records the custom animation.
 #[allow(
     unsafe_code,
     reason = "the process-wide spec table, serialized by the test lock"
@@ -755,8 +691,40 @@ fn set_builtin_spec(gfx: u16, custom: bool) {
     };
     let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
     // SAFETY: Serialized by the lock; the test restores the spec.
-    unsafe { ((*spec).animation.status, (*spec).animation.speed) = (status.to_underlying(), 1) };
+    unsafe {
+        ((*spec).animation.status, (*spec).animation.speed) = (status.to_underlying(), 1);
+        (*spec).callback_mask =
+            1 << crate::newgrf_callbacks::IndustryTileCallbackMask::AnimationSpeed.to_underlying();
+        let default = StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize;
+        (*spec).grf_prop.props.spritegroups[default] = root(0);
+    };
 }
+
+/// The ticks of the built-in animation corpus.
+const TICKS: [u64; 22] = [
+    0,
+    1,
+    2,
+    3,
+    7,
+    8,
+    1023,
+    1024,
+    1025,
+    1056,
+    1407,
+    1408,
+    1439,
+    1440,
+    1536,
+    1568,
+    1919,
+    1920,
+    1951,
+    1952,
+    2047,
+    u64::MAX,
+];
 
 #[test]
 #[allow(unsafe_code, reason = "reads and restores the process-wide tile specs")]
@@ -768,31 +736,10 @@ fn builtin_animation_matches_original() {
         0, 1, 3, 4, 5, 6, 7, 14, 23, 28, 39, 49, 50, 56, 69, 70, 96, 127, 128, 130, 191, 192, 194,
         195, 254, 255,
     ];
-    const TICKS: [u64; 22] = [
-        0,
-        1,
-        2,
-        3,
-        7,
-        8,
-        1023,
-        1024,
-        1025,
-        1056,
-        1407,
-        1408,
-        1439,
-        1440,
-        1536,
-        1568,
-        1919,
-        1920,
-        1951,
-        1952,
-        2047,
-        u64::MAX,
-    ];
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
+    let industries = record::fixture::TestIndustries::new();
+    industries.add_at(0, |_| ());
     let t = tables();
     let _scope = AnimationScope::new(t.animation);
     // Tile 2 is industry 0's.
@@ -802,12 +749,20 @@ fn builtin_animation_matches_original() {
     let toffee: Vec<u8> = (0..toffee_section.len())
         .map(|n| toffee_section.case(n).unwrap().parse().unwrap())
         .collect();
-    let saved: Vec<(u8, u8)> = GFXS
+    let default = StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize;
+    let saved: Vec<_> = GFXS
         .iter()
         .map(|&gfx| {
             let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
             // SAFETY: Serialized by the lock; each spec is restored below.
-            unsafe { ((*spec).animation.status, (*spec).animation.speed) }
+            unsafe {
+                (
+                    (*spec).animation.status,
+                    (*spec).animation.speed,
+                    (*spec).callback_mask,
+                    (*spec).grf_prop.props.spritegroups[default],
+                )
+            }
         })
         .collect();
     with(|w| (w.builtin, w.toffee) = (true, toffee.clone()));
@@ -849,10 +804,14 @@ fn builtin_animation_matches_original() {
             }
         }
     }
-    for (&gfx, &(status, speed)) in GFXS.iter().zip(&saved) {
+    for (&gfx, &(status, speed, mask, group)) in GFXS.iter().zip(&saved) {
         let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
         // SAFETY: Serialized by the lock.
-        unsafe { ((*spec).animation.status, (*spec).animation.speed) = (status, speed) };
+        unsafe {
+            ((*spec).animation.status, (*spec).animation.speed) = (status, speed);
+            (*spec).callback_mask = mask;
+            (*spec).grf_prop.props.spritegroups[default] = group;
+        };
     }
     with(|w| w.builtin = false);
     assert_eq!(oracle::check(&sections, "builtin", cases), 400_224);
@@ -862,11 +821,10 @@ fn builtin_animation_matches_original() {
 /// spec's flags, masks and accepted cargoes, `[accept, amounts]` the two callback results.
 #[allow(
     unsafe_code,
-    reason = "fills the industry owner's accepted list and the tile spec and runs the acceptance entry"
+    reason = "fills the industry's accepted list and the tile spec and runs the acceptance entry"
 )]
 fn acceptance_case(
     tiles: &TileServices,
-    owner: *mut Industry,
     file: *const crate::newgrf::GRFFile,
     [flags, pattern]: [u8; 2],
     [accept, amounts]: [u16; 2],
@@ -878,14 +836,13 @@ fn acceptance_case(
         w.trace.clear();
         (w.accept_result, w.amount_result, w.mutate_accepted) = (accept, amounts, mutation);
     });
-    // SAFETY: The live owner and spec; serialized by the lock.
+    // SAFETY: The live industry and spec; serialized by the lock.
     unsafe {
-        openttd_rust_industry_accepted_resize(owner, 4);
-        for (slot, cargo) in [2, 5, CargoType::INVALID_CARGO.base(), 2]
-            .into_iter()
-            .enumerate()
-        {
-            (*accepted(owner, slot)).cargo = cargo;
+        let i = industry();
+        (*i).accepted.clear();
+        for cargo in [2, 5, CargoType::INVALID_CARGO.base(), 2] {
+            (*i).accepted
+                .push(AcceptedCargo::new(CargoType::from_base(cargo)));
         }
         // Case bit 0 sets `AcceptsAllCargo`, bit 1 the `AcceptCargo` callback and bit 2 the
         // `CargoAcceptance` callback.
@@ -911,7 +868,7 @@ fn acceptance_case(
     let initial = u32::MAX - 4;
     let mut acceptance: CargoArray = [initial; 64];
     let mut always = CargoTypes::from_base(4);
-    // SAFETY: The fixture's tile, owner and tables.
+    // SAFETY: The fixture's tile, industry and tables.
     unsafe {
         add_accepted_cargo_industry(TileIndex::from_base(2), &mut acceptance, &mut always, tiles);
     }
@@ -947,10 +904,7 @@ fn acceptance_fixture_encodings_are_the_originals() {
 }
 
 #[test]
-#[allow(
-    unsafe_code,
-    reason = "saves and restores the tile spec and destroys the industry owner"
-)]
+#[allow(unsafe_code, reason = "saves and restores the tile spec")]
 fn tile_acceptance_matches_original() {
     /// The fixture's cargo translation: slot `n` is label `(n * 3 + 2) % 64 + 1`, which
     /// is cargo `(n * 3 + 2) % 64`; slot 31 is the invalid label.
@@ -979,8 +933,8 @@ fn tile_acceptance_matches_original() {
         .shared(&crate::test_tables::SHARED);
     // The tile spec's file: the fixture's cargo list at version 8.
     let file = crate::cargo_registry::test_label_file(&LABELS);
-    let owner = openttd_rust_industry_new();
-    with(|w| w.owner = owner as usize);
+    let industries = record::fixture::TestIndustries::new();
+    industries.add_at(0, |_| ());
     let spec = get_industry_tile_spec(IndustryGfx::from_base(2));
     // SAFETY: Serialized by the lock; restored below.
     let saved = unsafe {
@@ -1001,7 +955,6 @@ fn tile_acceptance_matches_original() {
                         for mutation in [false, true] {
                             let output = acceptance_case(
                                 t.tiles,
-                                owner,
                                 &raw const file,
                                 [flags, pattern],
                                 [accept, amounts],
@@ -1020,7 +973,7 @@ fn tile_acceptance_matches_original() {
             }
         }
     }
-    // SAFETY: Serialized by the lock; no view of the owner or spec remains.
+    // SAFETY: Serialized by the lock; no view of the spec remains.
     unsafe {
         (
             (*spec).accepts_cargo,
@@ -1029,9 +982,7 @@ fn tile_acceptance_matches_original() {
             (*spec).callback_mask,
             (*spec).grf_prop.props.grffile,
         ) = saved;
-        openttd_rust_industry_destroy(owner);
     }
-    with(|w| w.owner = 0);
     restore_roots(2, roots);
     assert_eq!(oracle::check(&sections, "acceptance", cases), 9216);
 }

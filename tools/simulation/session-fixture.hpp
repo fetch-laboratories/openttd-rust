@@ -134,7 +134,6 @@ struct SessionFixture {
 		companies.identity = &company_identity;
 		shared.company_identity = []() noexcept -> const OpenTTDCompanyIdentityServices * { return &active->company_identity; };
 		industries.shared = &shared;
-		industries.next_tick = [](uint32_t) noexcept { return OpenTTDIndustryEntry{}; };
 		world.industry = &industries;
 		clock.shared = &shared;
 		clock.using_wallclock_units = [](bool) noexcept { return true; };
@@ -226,13 +225,10 @@ struct SessionFixture {
 		return result;
 	}
 };
+extern "C" void openttd_test_station_tick(const OpenTTDStationServices *services, const OpenTTDStationLinks *links, const OpenTTDVehicleVisits *visits);
+/** OnTick_Station over the given tables. */
 inline void FixtureStationTick(const OpenTTDStationServices &services, const OpenTTDStationLinks &links, const OpenTTDVehicleVisits &visits)
 {
-	SessionFixture fixture;
-	auto station = services;
-	fixture.services.station = &station;
-	fixture.services.links = &links;
-	fixture.services.visits = &visits;
-	if (!fixture.Run(_game_mode)) std::abort();
+	openttd_test_station_tick(&services, &links, &visits);
 }
 #endif

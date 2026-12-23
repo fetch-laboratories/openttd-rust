@@ -466,15 +466,23 @@ pub(crate) mod testing {
         ScriptEventNewText(ScriptEvent, Vec<u8>),
     }
 
+    /// The text of a `GetString` call.
+    type Answer = fn() -> Vec<u8>;
     thread_local! {
         static EFFECTS: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
         static ON_ERROR_MESSAGE: std::cell::Cell<Option<fn()>> = const { std::cell::Cell::new(None) };
         static OBSERVER: std::cell::Cell<Option<fn(&Effect)>> = const { std::cell::Cell::new(None) };
+        static ANSWER: std::cell::Cell<Option<Answer>> = const { std::cell::Cell::new(None) };
     }
     /// Call `observe` with each of this thread's recorded effects as it is made, so a test
     /// can order them against its other recorders; `None` stops.
     pub(crate) fn observe(observe: Option<fn(&Effect)>) {
         OBSERVER.set(observe);
+    }
+    /// Have `answer` give the text of this thread's later `GetString` calls, asked as each
+    /// starts, in place of [`formatted`]; `None` stops.
+    pub(crate) fn answer_get_string(answer: Option<Answer>) {
+        ANSWER.set(answer);
     }
     /// Run `observe` as this thread's recording `ShowErrorMessage` receives each message,
     /// so a test sees state at the call itself; `None` stops.
@@ -612,7 +620,9 @@ pub(crate) mod testing {
         let descriptors = copied(args, count);
         if descriptors.iter().all(|d| d.kind == 1) {
             let params: Vec<u64> = descriptors.iter().map(|d| d.value).collect();
-            let text = formatted(string, &params);
+            let text = ANSWER
+                .get()
+                .map_or_else(|| formatted(string, &params), |answer| answer());
             push(Effect::GetString(string, params));
             sink(target, text.as_ptr(), text.len());
             return;

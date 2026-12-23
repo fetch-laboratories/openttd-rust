@@ -239,20 +239,41 @@ pub unsafe extern "C" fn openttd_rust_history_is_valid(
     u8::from(is_valid_history(mask, unsafe { &*hr }, age))
 }
 
-/// `GetHistory<Industry::ProducedHistory>` and `GetHistory<Industry::AcceptedHistory>` for
-/// C++; an age past the range takes the native `NOT_REACHED()`.
+/// `GetHistory<Industry::ProducedHistory>` for C++; an age past the range takes the native
+/// `NOT_REACHED()`.
 ///
 /// # Safety
 /// `history` is an initialized `HistoryData`, `result` writable (possibly an element of
 /// `history`) and `hr` a live range.
-#[allow(unsafe_code, reason = "reads the history and range C++ passes")]
+#[expect(unsafe_code, reason = "reads the history and range C++ passes")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_history_get_industry(
-    history: *const crate::industry::Pair,
+pub unsafe extern "C" fn openttd_rust_history_get_produced(
+    history: *const crate::industry::ProducedHistory,
     mask: u64,
     hr: *const HistoryRange,
     age: u32,
-    result: *mut crate::industry::Pair,
+    result: *mut crate::industry::ProducedHistory,
+) -> u8 {
+    // SAFETY: This function's contract.
+    match unsafe { get_history(history, mask, &*hr, age, result) } {
+        Some(is_valid) => u8::from(is_valid),
+        None => crate::services_assert::not_reached(),
+    }
+}
+
+/// `GetHistory<Industry::AcceptedHistory>` for C++; an age past the range takes the native
+/// `NOT_REACHED()`.
+///
+/// # Safety
+/// As [`openttd_rust_history_get_produced`].
+#[expect(unsafe_code, reason = "reads the history and range C++ passes")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_history_get_accepted(
+    history: *const crate::industry::AcceptedHistory,
+    mask: u64,
+    hr: *const HistoryRange,
+    age: u32,
+    result: *mut crate::industry::AcceptedHistory,
 ) -> u8 {
     // SAFETY: This function's contract.
     match unsafe { get_history(history, mask, &*hr, age, result) } {
@@ -265,7 +286,7 @@ pub unsafe extern "C" fn openttd_rust_history_get_industry(
 /// `NOT_REACHED()`.
 ///
 /// # Safety
-/// As [`openttd_rust_history_get_industry`].
+/// As [`openttd_rust_history_get_produced`].
 #[allow(unsafe_code, reason = "reads the history and range C++ passes")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_history_get_town(
@@ -291,7 +312,7 @@ mod comparison_tests {
     use super::{
         HistoryElement, HistoryRange, is_valid_history, rotate_history, update_valid_history,
     };
-    use crate::industry::Pair;
+    use crate::industry::{AcceptedHistory, ProducedHistory};
     use crate::oracle;
     use crate::town::SuppliedHistory;
 
@@ -458,18 +479,18 @@ mod comparison_tests {
     }
 
     fn production(o: &Sections<'_>, year: &HistoryRange) {
-        let mut produced = [Pair::default(); RECORDS];
-        let mut accepted = [Pair::default(); RECORDS];
+        let mut produced = [ProducedHistory::default(); RECORDS];
+        let mut accepted = [AcceptedHistory::default(); RECORDS];
         let mut supplied = [SuppliedHistory::default(); RECORDS];
         for i in 0..RECORDS {
             let n = u32::try_from(i).unwrap();
-            produced[i] = Pair {
-                first: u16::try_from(n * 37).unwrap(),
-                second: u16::try_from(n * 13).unwrap(),
+            produced[i] = ProducedHistory {
+                production: u16::try_from(n * 37).unwrap(),
+                transported: u16::try_from(n * 13).unwrap(),
             };
-            accepted[i] = Pair {
-                first: u16::try_from(n * 11).unwrap(),
-                second: u16::try_from(n * 17).unwrap(),
+            accepted[i] = AcceptedHistory {
+                accepted: u16::try_from(n * 11).unwrap(),
+                waiting: u16::try_from(n * 17).unwrap(),
             };
             supplied[i] = SuppliedHistory {
                 production: u32::MAX - n * 97,
@@ -480,8 +501,11 @@ mod comparison_tests {
         for month in 0..12 {
             set_month(month);
             for age in [0, 1, 4, 5, 23] {
-                let (mut p, mut a, mut t) =
-                    (Pair::default(), Pair::default(), SuppliedHistory::default());
+                let (mut p, mut a, mut t) = (
+                    ProducedHistory::default(),
+                    AcceptedHistory::default(),
+                    SuppliedHistory::default(),
+                );
                 let vp = u8::from(get(&produced, 4, year, age, &mut p).expect("in range"));
                 let va = u8::from(get(&accepted, 4, year, age, &mut a).expect("in range"));
                 let vt = u8::from(get(&supplied, 4, year, age, &mut t).expect("in range"));
@@ -489,7 +513,12 @@ mod comparison_tests {
                     format!("month {month} age {age}"),
                     format!(
                         "{vp} {} {} {va} {} {} {vt} {} {}",
-                        p.first, p.second, a.first, a.second, t.production, t.transported
+                        p.production,
+                        p.transported,
+                        a.accepted,
+                        a.waiting,
+                        t.production,
+                        t.transported
                     ),
                 ));
             }
@@ -503,7 +532,12 @@ mod comparison_tests {
                     let (p, a, t) = (p[i], a[i], t[i]);
                     format!(
                         "{} {} {} {} {} {}",
-                        p.first, p.second, a.first, a.second, t.production, t.transported
+                        p.production,
+                        p.transported,
+                        a.accepted,
+                        a.waiting,
+                        t.production,
+                        t.transported
                     )
                 })
                 .collect();
@@ -513,15 +547,15 @@ mod comparison_tests {
         oracle::check(o, "production-rotate", rotated);
 
         // Nested quarter rounding versus one flattened yearly reduction.
-        let mut grouped = [Pair::default(); RECORDS];
+        let mut grouped = [ProducedHistory::default(); RECORDS];
         for (i, value) in [0, 0, 2, 0, 0, 2, 0, 0, 2, 2, 2, 2].into_iter().enumerate() {
-            grouped[i + 1].first = value;
+            grouped[i + 1].production = value;
         }
         set_month(0);
-        let mut nested = Pair::default();
+        let mut nested = ProducedHistory::default();
         get(&grouped, u64::MAX, year, 0, &mut nested).expect("in range");
-        let flattened = <Pair as HistoryElement>::sum_history(&grouped[1..13]);
-        let grouping = format!("{} {}", nested.first, flattened.first);
+        let flattened = <ProducedHistory as HistoryElement>::sum_history(&grouped[1..13]);
+        let grouping = format!("{} {}", nested.production, flattened.production);
         oracle::check(o, "grouping", [("nested year 0".to_owned(), grouping)]);
     }
 
@@ -679,11 +713,11 @@ mod comparison_tests {
         }));
         // SAFETY: The leaked shared table and this thread's map statics live through the child.
         unsafe { crate::services_assert::bind_test_policy(check, shared) };
-        let history = [Pair::default(); RECORDS];
-        let mut result = Pair::default();
+        let history = [ProducedHistory::default(); RECORDS];
+        let mut result = ProducedHistory::default();
         // SAFETY: An initialized array, a distinct result and a static range.
         unsafe {
-            super::openttd_rust_history_get_industry(
+            super::openttd_rust_history_get_produced(
                 history.as_ptr(),
                 u64::MAX,
                 &raw const crate::history_type::HISTORY_MONTH,
