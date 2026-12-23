@@ -100,11 +100,6 @@ static RustRecordPoolBase _industry_pool_base(PoolType::Normal, openttd_rust_ind
 void ShowIndustryViewWindow(IndustryID industry);
 extern bool _ignore_industry_restrictions;
 
-#	define _industry_sound_ctr _industry_builder.sound_ctr
-#	define _industry_sound_tile reinterpret_cast<TileIndex &>(_industry_builder.sound_tile)
-
-IndustryBuildData _industry_builder; ///< In-game manager of industries.
-
 
 /**
  * Retrieve the type for this industry.  Although it is accessed by a tile,
@@ -347,12 +342,6 @@ bool IsTileForestIndustry(TileIndex tile)
 }
 
 
-void PlantRandomFarmField(const Industry *i)
-{
-	openttd_rust_industry_farm(i, &GetIndustryRustServices());
-}
-
-
 /**
  * Check the conditions of #CHECK_NOTHING (Always succeeds).
  * @return Succeeded or failed command.
@@ -440,19 +429,6 @@ CommandCost CmdIndustrySetText(DoCommandFlags flags, IndustryID ind_id, const En
 	return openttd_rust_industry_set_text_command(ind_id.base(), flags.base(), RustEncodedSpan(text), &GetRustSharedServices()) ? CommandCost() : CMD_ERROR;
 }
 
-/** Reset the entry. */
-void IndustryTypeBuildData::Reset()
-{
-	openttd_rust_industry_build_type_reset(reinterpret_cast<OpenTTDIndustryBuildFields *>(this));
-}
-
-/** Completely reset the industry build data. */
-void IndustryBuildData::Reset()
-{
-	openttd_rust_industry_build_reset(this->owner.get(), &GetIndustryRustServices());
-}
-
-
 /**
  * This function will create random industries during game creation.
  * It will scale the amount of industries by mapsize and difficulty level.
@@ -460,7 +436,7 @@ void IndustryBuildData::Reset()
 void GenerateIndustries()
 {
 	OpenTTDIndustryGenerationContext context;
-	if (!openttd_rust_industry_generate(RustIndustryBuilderState(), &context, &GetIndustryRustServices(), &GetIndustryGenerationServices())) std::rethrow_exception(context.cancellation);
+	if (!openttd_rust_industry_generate(&context, &GetIndustryRustServices(), &GetIndustryGenerationServices())) std::rethrow_exception(context.cancellation);
 }
 
 /**
@@ -489,7 +465,7 @@ void GenerateIndustries()
  * For small maps, it implies that less than one change per month is required, while on bigger maps,
  * it would be way more. The daily loop handles those changes.
  */
-static const OpenTTDClockIndustry clock_industry{RustIndustryBuilderState(), &GetIndustryRustServices()};
+static const OpenTTDClockIndustry clock_industry{&GetIndustryRustServices()};
 static const IntervalTimer<TimerGameEconomy> _economy_industries_daily({TimerGameEconomy::DAY, TimerGameEconomy::Priority::INDUSTRY}, RustClockCallback{openttd_rust_clock_industry_daily, &clock_industry});
 
 
@@ -498,10 +474,7 @@ static const IntervalTimer<TimerGameEconomy> _economy_industries_monthly({TimerG
 
 void InitializeIndustries()
 {
-	for (IndustryType type = 0; type < NUM_INDUSTRYTYPES; type++) RustIndustryRegistry{type}.clear();
-	_industry_sound_tile = TileIndex{};
-
-	_industry_builder.Reset();
+	openttd_rust_industry_initialize();
 }
 
 /**
@@ -567,15 +540,6 @@ extern const TileTypeProcs _tile_type_industry_procs = {
 	nullptr, // check_build_above_proc
 };
 
-
-/**
- * Remove unused industry accepted/produced slots -- entries after the last slot with valid cargo.
- * @param ind Industry to trim slots.
- */
-void TrimIndustryAcceptedProduced(Industry *ind)
-{
-	openttd_rust_industry_trim(ind);
-}
 
 /** Industry world services with immediate effects. Script event services only enqueue
 	* events; construction, landscape clearing and industry destruction can reenter Rust.
@@ -723,7 +687,6 @@ static OpenTTDIndustryTransactionContext GetIndustryTransactionContext()
 {
 	return {
 		.map = {Map::SizeX(), Map::SizeY(), to_underlying(_settings_game.game_creation.landscape)},
-		.builder = RustIndustryBuilderState(),
 		.production = &GetIndustryRustServices(),
 		.generation = &GetIndustryGenerationServices(),
 		.construction = &GetIndustryConstructionServices(),

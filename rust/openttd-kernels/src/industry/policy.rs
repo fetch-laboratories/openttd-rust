@@ -3,8 +3,7 @@
 //! retain formatting and publication. Industries, orders and specs remain live under the
 //! game-state mutex; every borrow of an industry ends before a resolver or presentation call.
 use super::{
-    AcceptedHistory, Builder, INDUSTRY_POOL, Industry, ProducedHistory, Services, produced,
-    produced_count,
+    AcceptedHistory, INDUSTRY_POOL, Industry, ProducedHistory, Services, produced, produced_count,
 };
 use crate::base_station_base::Station;
 use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
@@ -164,12 +163,10 @@ pub(crate) fn random_industry(s: &Services) -> Option<*mut Industry> {
     clippy::cast_possible_truncation,
     reason = "GetCurrentTotalNumberOfIndustries keeps the original's implicit C++ integer conversions"
 )]
-pub(super) fn total(builder: *const Builder) -> u32 {
-    unsafe {
-        (*builder).registry.iter().fold(0u32, |total, kinds| {
-            total.wrapping_add(u32::from(kinds.len() as u16))
-        })
-    }
+pub(super) fn total() -> u32 {
+    super::industry_types().fold(0u32, |total, it| {
+        total.wrapping_add(u32::from(super::industries_of_type_count(it) as u16))
+    })
 }
 /// Original `IsTileForestIndustry`: check whether the tile is a forest.
 pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {

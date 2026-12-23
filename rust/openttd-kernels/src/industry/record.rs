@@ -402,7 +402,8 @@ pub(crate) mod fixture {
         Industry::new(index, TileIndex::INVALID_TILE)
     }
 
-    /// The production pool's industries, which are cleaned when this is dropped.
+    /// The production pool's industries, which are cleaned when this is dropped, with the
+    /// builder that registers them.
     pub(crate) struct TestIndustries(&'static RecordPool<Industry>);
 
     impl TestIndustries {
@@ -427,6 +428,7 @@ pub(crate) mod fixture {
     impl Drop for TestIndustries {
         fn drop(&mut self) {
             self.0.clean();
+            crate::industry::initialize_industries();
         }
     }
 }
@@ -584,7 +586,7 @@ mod tests {
         }
         let history = industry.accepted[1].get_or_create_history();
         // SAFETY: The test's own industry, to which no reference is held.
-        unsafe { super::super::openttd_rust_industry_trim(&raw mut industry) };
+        unsafe { super::super::trim_industry_accepted_produced(&raw mut industry) };
         let accepted: Vec<_> = industry.accepted.iter().map(|a| a.cargo).collect();
         let produced: Vec<_> = industry.produced.iter().map(|p| p.cargo).collect();
         assert_eq!((accepted, produced), (vec![invalid, cargo], vec![cargo]));

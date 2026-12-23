@@ -829,7 +829,6 @@ impl ScopeResolver {
                     variable,
                     parameter,
                     available,
-                    (s.industry_builder)(),
                     &*s.industry,
                 ),
                 ScopeClass::INDUSTRY_TILE => crate::industry::resolver::industry_tile_get_variable(
@@ -2698,8 +2697,6 @@ pub struct Services {
     house: *const crate::town::resolver::ResolverServices,
     /// The industry resolver table.
     industry: *const crate::industry::resolver::ResolverServices,
-    /// The industry builder's state.
-    pub(crate) industry_builder: unsafe extern "C" fn() -> *mut crate::industry::Builder,
     /// The virtual `Resolve` of a native group, with the record's C++ object or its view.
     native: unsafe extern "C" fn(*const SpriteGroup, *mut ResolverObject) -> ResultValue,
     /// The object table.
@@ -3048,7 +3045,6 @@ crate::abi::layouts! {
         global,
         house,
         industry,
-        industry_builder,
         native,
         object,
         random_bits,
@@ -3078,9 +3074,7 @@ pub(crate) fn temp_store_lock() -> std::sync::MutexGuard<'static, ()> {
 /// `newgrf_spritegroup`'s tests and [`native_table`].
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = {
-    use crate::test_tables::{
-        unreachable0, unreachable1, unreachable2, unreachable3, unreachable4,
-    };
+    use crate::test_tables::{unreachable1, unreachable2, unreachable3, unreachable4};
     extern "C" fn active_profiler(_: *const GRFFile) -> *mut NewGRFProfiler {
         ptr::null_mut()
     }
@@ -3093,7 +3087,6 @@ pub(crate) const TEST_TABLE: Services = {
         global: ptr::null(),
         house: ptr::null(),
         industry: ptr::null(),
-        industry_builder: unreachable0,
         native: unreachable2,
         object: ptr::null(),
         random_bits: unreachable1,

@@ -2444,15 +2444,99 @@ def is_base_update_merge(row: CommitRow) -> bool:
     )
 
 
+def in_checkout(commit: str) -> bool:
+    return not base_update.git_bytes(
+        CHECKOUT, "cat-file", "-e", f"{commit}^{{commit}}"
+    ).returncode
+
+
+def changed_paths(before: str, after: str) -> set[str]:
+    """Paths that differ between two commits, both sides of a rename."""
+    names = base_update.git(
+        CHECKOUT, "diff", "--no-renames", "--name-only", "-z", before, after, "--"
+    )
+    return {name for name in names.split("\0") if name}
+
+
+def needs_no_review(row: CommitRow) -> bool:
+    """Whether a later commit leaves a review standing: a base merge, or a
+    non-merge commit of docs-only paths, which could go straight to the base."""
+    parents = row.get("parents", [])
+    if len(parents) != 1:
+        return is_base_update_merge(row)
+    parent = parents[0].get("sha", "")
+    if not all(map(in_checkout, (parent, row["sha"]))):
+        return False
+    return all(map(preflight_stamp.inert, changed_paths(parent, row["sha"])))
+
+
+@dataclass(frozen=True)
+class BaseCoverage:
+    """What one accepted base review covers besides conflicts: the base merges
+    and adoption commits its scope names."""
+
+    report: PostedReport
+    reviewed: str
+    merges: list[str]
+    adoptions: list[str]
+
+
+def is_adoption(commit: str, merges: list[str]) -> bool:
+    """Whether a commit moves the branch onto what one of `merges`, base merges
+    before it, brought: it changes a non-docs file that merge's base side also
+    changed, or only cleanup records, whose acceptances are checked apart. A
+    review fix that shares such a file is the reviewer's to leave unnamed."""
+    changed = changed_paths(f"{commit}^", commit)
+    if not merges or not changed:
+        return False
+    if all(path.startswith("migration/cleanup-records/") for path in changed):
+        return True
+    paths = {path for path in changed if not preflight_stamp.inert(path)}
+    for merge in merges:
+        fork = base_update.git(CHECKOUT, "merge-base", f"{merge}^1", f"{merge}^2")
+        if paths & changed_paths(fork, f"{merge}^2"):
+            return True
+    return False
+
+
+def base_coverage(
+    ctx: ReviewContext, reports: Sequence[PostedReport]
+) -> list[BaseCoverage]:
+    """What each accepted base review covers. A review whose commit is not one of
+    the PR's, or not in this clone, covers nothing."""
+    accepted = ci_review_gate.accepted_base_reports(ctx.pr, reports)
+    if not accepted:
+        return []
+    comparison = ctx.comparison or pr_comparison(ctx.repository, ctx.head)
+    if not comparison.complete:
+        return []
+    rows = {row["sha"]: row for row in comparison.rows}
+    found = []
+    for report in accepted:
+        reviewed = resolve_commit_sha(report.sha, comparison)
+        if reviewed not in rows or not in_checkout(reviewed):
+            continue
+        line = base_update.git(
+            CHECKOUT, "rev-list", "--first-parent", "--reverse", reviewed
+        ).split()
+        merges: list[str] = []
+        adoptions: list[str] = []
+        for sha in ci_review_gate.named_commits(report, comparison.rows, line):
+            if is_base_update_merge(rows[sha]):
+                merges.append(sha)
+            elif len(rows[sha]["parents"]) == 1 and is_adoption(sha, merges):
+                adoptions.append(sha)
+        found.append(BaseCoverage(report, reviewed, merges, adoptions))
+    return found
+
+
 def uncovered_after(
     sha: str,
     comparison: Comparison | None,
     covered_commits: set[str] | None = None,
 ) -> tuple[str | None, list[CommitRow]]:
     """Any coverage verification error, and substantive commits after `sha`."""
-    coverage = CommitCoverage(
-        comparison, covered_commits or set(), is_base_update_merge
-    )
+    coverage = CommitCoverage(comparison, covered_commits or set(), needs_no_review)
     return ci_review_gate.uncovered_after(sha, coverage)
 
 
@@ -2463,9 +2547,7 @@ def stage_one_issue(
     covered_commits: set[str] | None = None,
 ) -> str | None:
     """Why one Stage-1 report does not satisfy State A, or None."""
-    coverage = CommitCoverage(
-        comparison, covered_commits or set(), is_base_update_merge
-    )
+    coverage = CommitCoverage(comparison, covered_commits or set(), needs_no_review)
     return ci_review_gate.stage_one_issue(stage, report, coverage)
 
 
@@ -2475,9 +2557,7 @@ def recheck_issue(
     covered_commits: set[str] | None = None,
 ) -> str | None:
     """Why a single re-check does not satisfy State C, or None."""
-    coverage = CommitCoverage(
-        comparison, covered_commits or set(), is_base_update_merge
-    )
+    coverage = CommitCoverage(comparison, covered_commits or set(), needs_no_review)
     return ci_review_gate.recheck_issue(recheck, coverage)
 
 
@@ -2490,9 +2570,7 @@ def review_gate_reasons(
 ) -> list[str]:
     """Why the PR is in State D (needs a re-check or --no-recheck), or empty
     for States A (clean stage-1), B (closure check), or C (accepted re-check)."""
-    coverage = CommitCoverage(
-        comparison, covered_commits or set(), is_base_update_merge
-    )
+    coverage = CommitCoverage(comparison, covered_commits or set(), needs_no_review)
     return ci_review_gate.review_gate_reasons(
         required, stage_reports, rechecks, coverage
     )
@@ -2505,8 +2583,17 @@ def review_gate(
 ) -> bool:
     """Enforce Stage-1 presence and States A-D; return True when --no-recheck
     was required to pass State D."""
+    adopted = {
+        sha
+        for base in base_coverage(ctx, review_facts.reports)
+        for sha in base.adoptions
+    }
     return ci_review_gate.review_gate(
-        ctx, review_facts, no_recheck, is_base_merge=is_base_update_merge
+        ctx,
+        review_facts,
+        no_recheck,
+        needs_no_review=needs_no_review,
+        adopted=adopted,
     )
 
 
@@ -2702,9 +2789,63 @@ def changed_exempt_unsafe_sites(before_sha: str, head: str) -> list[str]:
     return parsed
 
 
+def same_items(questions: list[tuple[str, str, str]]) -> list[bool]:
+    """Whether each `(site, before, after)` names an item with equal code at both
+    commits, from one lint-policy.py process: it parses a file version once."""
+    script = Path(__file__).with_name("lint-policy.py")
+    done = subprocess.run(
+        [sys.executable, str(script), "--same-items"],
+        input=json.dumps(questions),
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode:
+        raise ValueError(
+            f"Comparing unsafe_code items failed (exit {done.returncode}); run git "
+            "fetch origin if a commit is missing from this clone: "
+            f"{(done.stderr or done.stdout).strip()[-2000:]}"
+        )
+    return json.loads(done.stdout)
+
+
+def judged_by_base_review(
+    ctx: ReviewContext, reports: Sequence[PostedReport], sites: list[str]
+) -> set[str]:
+    """The changed unsafe_code items an accepted base review judged as they are
+    at the head. The report lists the item; a commit it names and may cover
+    changed the item; and its code is equal there, at the reviewed commit and at
+    the head. The ends of the reviewed range alone would clear an item that only
+    an unnamed commit changed (#1340)."""
+    questions: list[tuple[str, str, str]] = []
+    claims: list[tuple[str, int, list[int]]] = []
+
+    def ask(site: str, before: str, after: str) -> int:
+        questions.append((site, before, after))
+        return len(questions) - 1
+
+    for base in base_coverage(ctx, reports):
+        commits = [*base.merges, *base.adoptions]
+        for site in sorted(base.report.unsafe_items.intersection(sites)):
+            for commit in commits:
+                changed = ask(site, f"{commit}^", commit)
+                equal = [
+                    ask(site, commit, base.reviewed),
+                    ask(site, base.reviewed, ctx.head),
+                ]
+                claims.append((site, changed, equal))
+    if not claims:
+        return set()
+    same = same_items(questions)
+    return {
+        site
+        for site, changed, equal in claims
+        if not same[changed] and all(same[index] for index in equal)
+    }
+
+
 def changed_unsafe_since_review(ctx: ReviewContext) -> tuple[str, list[str]]:
     """The latest unsafe-inspecting review SHA and any exempt unsafe_code sites
-    whose body changed between it and `ctx.head`."""
+    whose body changed between it and `ctx.head` and that no base review judged."""
     files = ctx.files if ctx.files is not None else pull_files(ctx.repository, ctx.pr)
     if not any(
         isinstance(name := item.get("filename"), str) and name.startswith("rust/")
@@ -2738,7 +2879,9 @@ def changed_unsafe_since_review(ctx: ReviewContext) -> tuple[str, list[str]]:
     latest_sha = resolve_commit_sha(latest.sha, ctx.comparison)
     if ctx.head.startswith(latest_sha):
         return latest_sha, []
-    return latest_sha, changed_exempt_unsafe_sites(latest_sha, ctx.head)
+    sites = changed_exempt_unsafe_sites(latest_sha, ctx.head)
+    judged = judged_by_base_review(ctx, reports, sites) if sites else set()
+    return latest_sha, [site for site in sites if site not in judged]
 
 
 def unreviewed_exempt_unsafe(ctx: ReviewContext) -> list[str]:

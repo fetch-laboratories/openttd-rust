@@ -14,44 +14,20 @@
 #include "company_type.h"
 #include "source_type.h"
 #include "subsidy_type.h"
-#include "core/pool_type.hpp"
+#include "rust/pool.hpp"
 #include "rust/subsidy_ffi.h"
+#include "abi-record-subsidy_base.h"
+/* Subsidy, a subsidy offered or awarded, is defined in Rust (subsidy_base.rs). */
 
-using SubsidyPool = Pool<Subsidy, SubsidyID, 1>;
-extern SubsidyPool _subsidy_pool;
+/** The pool with all subsidies: Rust's, read in place. */
+inline const RustPoolView<Subsidy, SubsidyID> _subsidy_pool{openttd_rust_subsidy_pool()};
 
-/** Struct about subsidies, offered and awarded */
-struct Subsidy : SubsidyPool::PoolItem<&_subsidy_pool> {
-	OpenTTDSubsidyState *rust_state = new (openttd_rust_subsidy_new(this->index.base())) OpenTTDSubsidyState{INVALID_CARGO, 0, CompanyID::Invalid(), {}, {}};
-	CargoType &cargo_type = this->rust_state->cargo_type;
-	uint16_t &remaining = this->rust_state->remaining;
-	CompanyID &awarded = this->rust_state->awarded;
-	Source &src = this->rust_state->src;
-	Source &dst = this->rust_state->dst;
-
-	/**
-	 * We need an (empty) constructor so struct isn't zeroed (as C++ standard states)
-	 */
-	Subsidy() { }
-	Subsidy(CargoType cargo_type, Source src, Source dst, uint16_t remaining) { this->cargo_type = cargo_type; this->remaining = remaining; this->src = src; this->dst = dst; }
-
-	/**
-	 * (Empty) destructor has to be defined else operator delete might be called with nullptr parameter
-	 */
-	~Subsidy() {
-		openttd_rust_subsidy_destroy(this->index.base(), this->rust_state);
-	}
-
-	/**
-	 * Tests whether this subsidy has been awarded to someone
-	 * @return is this subsidy awarded?
-	 */
-	inline bool IsAwarded() const
-	{
-		return this->awarded != CompanyID::Invalid();
-	}
-
-};
+/**
+ * Tests whether this subsidy has been awarded to someone
+ * @param s The subsidy.
+ * @return is this subsidy awarded?
+ */
+inline bool IsAwarded(const Subsidy *s) { return s->awarded != CompanyID::Invalid(); }
 
 /** Constants related to subsidies */
 static const uint SUBSIDY_OFFER_MONTHS         =  12; ///< Duration of subsidy offer

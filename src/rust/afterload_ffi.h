@@ -1,10 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, object, cargo payment, engine, group and order conversions, which AfterLoadGame calls behind each one's version gate (the group-number and order-backup ones test their own). */
+/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, industry, object, cargo payment, engine, group and order conversions, which AfterLoadGame calls behind each one's version gate (the group-number and order-backup ones test their own). */
 #ifndef RUST_AFTERLOAD_FFI_H
 #define RUST_AFTERLOAD_FFI_H
 #include "services_ffi.h"
 #include "town_ffi.h"
 struct OpenTTDEngineCapabilitiesServices;
+struct OpenTTDIndustryServices;
 struct OpenTTDOrdersLeaves;
 /* A conversion that reached SlErrorCorrupt returns its message, null otherwise; the caller raises it. */
 extern "C" {
@@ -17,6 +18,7 @@ void openttd_rust_afterload_convert_town_owner(const OpenTTDSharedServices *);
 void openttd_rust_afterload_engine_company_avail(const OpenTTDEngineCapabilitiesServices *);
 void openttd_rust_afterload_engine_flags(const OpenTTDEngineCapabilitiesServices *);
 void openttd_rust_afterload_engine_intro_dates(const OpenTTDEngineCapabilitiesServices *);
+void openttd_rust_afterload_farm_fields(const OpenTTDIndustryServices *);
 void openttd_rust_afterload_field_fences(const OpenTTDSharedServices *);
 void openttd_rust_afterload_group_numbers(const OpenTTDSharedServices *);
 void openttd_rust_afterload_group_replace_flags(const OpenTTDSharedServices *);
@@ -27,6 +29,15 @@ void openttd_rust_afterload_house_protection(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_type_to_m8(const OpenTTDSharedServices *);
 void openttd_rust_afterload_hq_bits(const OpenTTDSharedServices *);
 void openttd_rust_afterload_industry_animation_state(const OpenTTDSharedServices *);
+void openttd_rust_afterload_industry_build_data();
+void openttd_rust_afterload_industry_cargo_slots();
+void openttd_rust_afterload_industry_cargo_types();
+void openttd_rust_afterload_industry_exclusivity();
+void openttd_rust_afterload_industry_founders();
+void openttd_rust_afterload_industry_last_accepted();
+void openttd_rust_afterload_industry_prod_years();
+void openttd_rust_afterload_industry_storages(const OpenTTDSharedServices *);
+const char *openttd_rust_afterload_industry_water_class_and_house_age(const OpenTTDSharedServices *);
 void openttd_rust_afterload_make_cargo_payments(const OpenTTDSharedServices *);
 uint8_t openttd_rust_afterload_make_objects(const OpenTTDSharedServices *);
 void openttd_rust_afterload_depot_build_dates();
@@ -45,7 +56,6 @@ void openttd_rust_afterload_road_stop_owner(const OpenTTDSharedServices *);
 void openttd_rust_afterload_road_subtypes(const OpenTTDSharedServices *);
 const char *openttd_rust_afterload_road_type_bits(const OpenTTDSharedServices *, bool);
 void openttd_rust_afterload_semaphore_bit(const OpenTTDSharedServices *);
-const char *openttd_rust_afterload_set_water_class_depending_on_surroundings(const OpenTTDSharedServices *, uint32_t, bool);
 void openttd_rust_afterload_ship_depot_owner(const OpenTTDSharedServices *);
 void openttd_rust_afterload_sign_owners(const OpenTTDSharedServices *);
 void openttd_rust_afterload_signal_states(const OpenTTDSharedServices *);

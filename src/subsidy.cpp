@@ -18,7 +18,6 @@
 #include "window_func.h"
 #include "subsidy_base.h"
 #include "subsidy_func.h"
-#include "core/pool_func.hpp"
 #include "core/random_func.hpp"
 #include "core/container_func.hpp"
 #include "game/game.hpp"
@@ -42,21 +41,7 @@
 
 #include "safeguards.h"
 
-SubsidyPool _subsidy_pool("Subsidy"); ///< Pool for the subsidies.
-INSTANTIATE_POOL_METHODS(Subsidy)
-
-/**
- * Get the NewsReference for a subsidy Source.
- * @returns NewsReference.
- */
-NewsReference Source::GetNewsReference() const
-{
-	switch (this->type) {
-		case SourceType::Industry: return static_cast<IndustryID>(this->id);
-		case SourceType::Town: return static_cast<TownID>(this->id);
-		default: NOT_REACHED();
-	}
-}
+static RustRecordPoolBase _subsidy_pool_base(PoolType::Normal, openttd_rust_subsidy_pool());
 
 /**
  * Get the format string for a subsidy Source.
@@ -119,9 +104,6 @@ const OpenTTDSubsidyServices &GetRustSubsidyServices() noexcept
 		.set_source_flag = [](uint16_t town, PartOfSubsidy part) noexcept { Town::Get(town)->cache.part_of_subsidy.Set(part); },
 		.clear_source_flags = [](uint16_t town) noexcept { Town::Get(town)->cache.part_of_subsidy = {}; },
 		.valid_source = [](uint16_t town) noexcept { return Town::IsValidID(town); },
-		.can_allocate = []() noexcept { return Subsidy::CanAllocateItem(); },
-		.allocate = [](CargoType cargo, Source src, Source dst, uint16_t remaining) noexcept { return (new Subsidy(cargo, src, dst, remaining))->index.base(); },
-		.destroy = [](uint16_t id) noexcept { delete Subsidy::Get(id); },
 		.duration = OpenTTDSubsidyDuration,
 		.multiplier = RustSubsidyMultiplier,
 		.manual_pax = OpenTTDManualPassengerDistribution,

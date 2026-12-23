@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
@@ -95,6 +95,8 @@ class PostedReport:
     scope: str | None
     disposition: str = review_report.UNKNOWN
     url: str = ""
+    # The `unsafe_item` sites its cleanup-acceptance block lists at `sha`.
+    unsafe_items: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -109,11 +111,12 @@ class PrReviewFacts:
 
 @dataclass(frozen=True)
 class CommitCoverage:
-    """Comparison rows, simulation-covered commit SHAs, and the base-merge test."""
+    """Comparison rows, the commit SHAs scoped reviews cover, and the test for a
+    commit that needs no review: a base merge or a docs-only commit."""
 
     comparison: Comparison | None
     covered_commits: set[str]
-    is_base_merge: Callable[[CommitRow], bool]
+    needs_no_review: Callable[[CommitRow], bool]
 
 
 def cleaned_message(message: str) -> str:
@@ -182,6 +185,33 @@ def raw_reports(
     return found, posted
 
 
+def listed_unsafe_items(
+    items: Iterable[Mapping[str, Any]], reports: Iterable[review_report.ReviewReport]
+) -> dict[str, frozenset[str]]:
+    """The `{"kind": "unsafe_item", "site": ...}` entries of each report, by URL,
+    from the acceptance blocks whose `head` is its reviewed commit. A malformed
+    block lists nothing."""
+    bodies = {item.get("html_url"): item.get("body") or "" for item in items}
+    found = {}
+    for report in reports:
+        try:
+            blocks = cleanup_contract.acceptances(
+                bodies.get(report.url, ""), report.url
+            )
+        except cleanup_contract.ContractError:
+            continue
+        found[report.url] = frozenset(
+            cleanup_contract.folded_site(entry["site"])
+            for block in blocks
+            if report.sha and block["head"].startswith(report.sha)
+            for entry in block["accept"]
+            if isinstance(entry, dict)
+            and entry.get("kind") == "unsafe_item"
+            and isinstance(entry.get("site"), str)
+        )
+    return found
+
+
 def posted_reports(
     comments: Sequence[Mapping[str, Any]],
     reviews: Sequence[Mapping[str, Any]] = (),
@@ -223,6 +253,7 @@ def independent_reviews(
     reviews via review_start.reviews (one entry per reviewer name, earliest
     timestamp), rejecting reviews attributed to `pr_author`."""
     found, posted = raw_reports(comments, reviews, head)
+    listed = listed_unsafe_items((*comments, *reviews), found)
     by_url: dict[str, review_report.ReviewReport] = {}
     self_reviewed: list[review_report.ReviewReport] = []
     independent: list[review_report.ReviewReport] = []
@@ -246,6 +277,7 @@ def independent_reviews(
             by_url[review.url].scope,
             review.disposition,
             review.url,
+            listed.get(review.url, frozenset()),
         )
         for review in canonical
         if review.url is not None and review.url in by_url
@@ -298,7 +330,7 @@ def uncovered_after(
     substantive = [
         row
         for row in comparison.rows[at + 1 :]
-        if not coverage.is_base_merge(row)
+        if not coverage.needs_no_review(row)
         and row["sha"] not in coverage.covered_commits
     ]
     return None, substantive
@@ -393,10 +425,11 @@ def review_gate(
     review_facts: PrReviewFacts,
     no_recheck: str | None = None,
     *,
-    is_base_merge: Callable[[CommitRow], bool],
+    needs_no_review: Callable[[CommitRow], bool],
+    adopted: Set[str] = frozenset(),
 ) -> bool:
     """Enforce Stage-1 presence and States A-D; return True when --no-recheck
-    was required to pass State D."""
+    was required to pass State D. `adopted` are the commits base reviews cover."""
     if no_recheck is not None and not no_recheck.strip():
         raise ValueError("--no-recheck requires a non-empty REASON")
     required = required_stages(ctx)
@@ -407,7 +440,9 @@ def review_gate(
         if review_start.stage(ctx.pr, report.agent) == "recheck"
     ]
     covered_commits = simulation_covered(ctx.pr, review_facts.reports, ctx.comparison)
-    coverage = CommitCoverage(ctx.comparison, covered_commits, is_base_merge)
+    coverage = CommitCoverage(
+        ctx.comparison, covered_commits | adopted, needs_no_review
+    )
     reasons = review_gate_reasons(required, stage_reports, rechecks, coverage)
     if not reasons:
         return False
@@ -457,6 +492,32 @@ def covered(
         before = [m.sha for m in needing if line.index(m.sha) <= at]
         found |= set(before[-1:])
     return found
+
+
+def accepted_base_reports(
+    pr: int, reports: Sequence[PostedReport]
+) -> list[PostedReport]:
+    """The accepted base-update reviews among independent reports."""
+    return [
+        report
+        for report in reports
+        if report.disposition == "accepted"
+        and review_start.stage(pr, report.agent) == "base"
+    ]
+
+
+def named_commits(
+    report: PostedReport, rows: Sequence[CommitRow], line: Sequence[str]
+) -> list[str]:
+    """The PR commits on `line` that the report's scope names, oldest first.
+    `line` is the first-parent line up to its reviewed commit, so a later commit
+    is never named, and neither is one a short SHA leaves in doubt."""
+    named = set()
+    for sha in SHA.findall(report.scope or ""):
+        matches = [row["sha"] for row in rows if row["sha"].startswith(sha)]
+        if len(matches) == 1:
+            named.add(matches[0])
+    return [sha for sha in line if sha in named]
 
 
 def inspects_unsafe_code(pr: int, review: review_start.Review) -> bool:

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import cast
 from unittest.mock import patch
 
-from simulation import network_protocol
+from simulation import content_protocol, network_protocol
 from simulation.network_protocol import Peer, StepExpired
 
 # A stub peer: prints its lines, then sleeps and ignores every trigger.
@@ -341,6 +341,20 @@ class RetryTests(unittest.TestCase):
         ):
             with patch.object(network_protocol, "RACE_FILES", files):
                 self.assertIn(reason, network_protocol.connecter_differs() or "")
+
+    def test_content_protocol_orders_only_the_originals_connecter(self) -> None:
+        """#1340: its resolver wrapper goes when #730 ports the connecter."""
+        paths = (Path("build"), Path("folder"))
+        with patch.object(content_protocol, "console_adapter") as build:
+            content_protocol.adapter(*paths, {})
+            self.assertEqual(build.call_args.kwargs["wraps"], ("getaddrinfo",))
+            build.reset_mock()
+            with (
+                patch.object(network_protocol, "RACE_FILES", ("README.md",)),
+                self.assertRaisesRegex(RuntimeError, "README.md differs.*#730"),
+            ):
+                content_protocol.adapter(*paths, {})
+            build.assert_not_called()
 
 
 if __name__ == "__main__":

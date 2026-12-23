@@ -71,6 +71,7 @@ pub(crate) mod station_sl;
 pub(crate) mod storage_sl;
 pub(crate) mod story_sl;
 pub(crate) mod strings_sl;
+pub(crate) mod subsidy_sl;
 #[cfg(test)]
 pub(crate) mod test_codec;
 pub(crate) mod town_sl;
@@ -370,6 +371,8 @@ impl SaveLoadVersion {
     const SLV_GS_INDUSTRY_CONTROL: Self = Self(287);
     /// 289  PR#8576 v1.11.0-RC1  Additional GS text for industries.
     const SLV_INDUSTRY_TEXT: Self = Self(289);
+    /// 292  PR#9081 Configurable subsidy duration.
+    const SLV_CUSTOM_SUBSIDY_DURATION: Self = Self(292);
     /// 293  PR#9374 Consistency in list length with `SL_STRUCT` / `SL_STRUCTLIST` /
     /// `SL_DEQUE` / `SL_REFLIST`.
     const SLV_SAVELOAD_LIST_LENGTH: Self = Self(293);

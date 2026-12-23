@@ -32,7 +32,6 @@ struct OpenTTDSessionServices {
 	const OpenTTDClockServices *clock;
 	const OpenTTDCompanyServices *company;
 	const OpenTTDEngineLoadingServices *engines;
-	OpenTTDIndustryBuilder *industry_builder;
 	const OpenTTDStationLinks *links;
 	const OpenTTDNetworkFrameServices *network;
 	const OpenTTDScheduleServices *schedule;

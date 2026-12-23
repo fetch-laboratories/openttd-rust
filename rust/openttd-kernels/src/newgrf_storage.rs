@@ -2,10 +2,10 @@
 //! Functionality related to the temporary and persistent storage arrays for `NewGRFs`
 //! (`newgrf_storage.h`, `newgrf_storage.cpp`).
 //!
-//! A [`PersistentStorageArray`] is owned by its C++ shell, a `PersistentStorageArray`
-//! that keeps `grfid`, `feature` and `tile` and the `storage` reference the saver writes
-//! through, and lives from the shell's construction to its destruction. The C++ shell
-//! aliases `storage`, so Rust reaches an array only through a raw pointer, with
+//! A [`PersistentStorageArray`] is owned by its C++ shell, a `PersistentStorage` or
+//! an old 16-entry `PersistentStorageArray`, and lives from the shell's construction to its
+//! destruction. It holds `grfid`, `feature`, `tile` and `storage`, which C++ reads in
+//! place, so Rust reaches an array only through a raw pointer, with
 //! field-sized loads and stores. The mode flags and the set of changed arrays are
 //! game state, touched only under the game-state mutex. These statics have no
 //! destructor, so they outlive native global storage and pool destruction.
@@ -347,6 +347,15 @@ pub fn switch_mode(mode: PersistentStorageMode, ignore_prev_mode: bool) {
 #[derive(Clone, Copy)]
 pub(crate) struct PersistentStorageRef(NonNull<PersistentStorageArray<256>>);
 impl PersistentStorageRef {
+    /// The number of values. `SLV_161`'s loops run to `sizeof(storage)`, its size in bytes, and
+    /// `GetValue` returns 0 for every position from this one on.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the length of `PersistentStorageArray<int32_t, 256>`"
+    )]
+    pub(crate) const SIZE: u32 =
+        (std::mem::size_of::<[i32; 256]>() / std::mem::size_of::<i32>()) as u32;
+
     /// The storage of an array a leaf returns, or `None` for a null member.
     ///
     /// # Safety
@@ -414,6 +423,13 @@ impl PersistentStorageRef {
     pub(crate) fn grfid(self) -> u32 {
         // SAFETY: the handle's contract.
         unsafe { (*self.0.as_ptr()).base.grfid }
+    }
+
+    /// `grfid = value`.
+    #[expect(unsafe_code, reason = "a store to a live storage")]
+    pub(crate) fn set_grfid(self, value: u32) {
+        // SAFETY: the handle's contract.
+        unsafe { (*self.0.as_ptr()).base.grfid = value };
     }
 
     /// `StoreValue(pos, value)`.

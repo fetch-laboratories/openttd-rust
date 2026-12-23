@@ -20,24 +20,11 @@ extern "C" fn end_of_input(_: *mut c_void, _: *mut u8, _: usize, read: *mut usiz
     true
 }
 
-/// `RustIndustryBuilderState()` for the tests: one builder for the test binary.
-pub(crate) extern "C" fn test_builder() -> *mut crate::industry::Builder {
-    static BUILDER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    std::ptr::with_exposed_provenance_mut(
-        *BUILDER.get_or_init(|| {
-            crate::industry::openttd_rust_industry_builder_new().expose_provenance()
-        }),
-    )
-}
-
-/// `GetRustSpriteGroupServices()` for the tests: the test table with the test builder, made
-/// once for the test binary.
+/// `GetRustSpriteGroupServices()` for the tests: the test table, made once for the test binary.
 pub(crate) extern "C" fn test_sprite_groups() -> *const crate::newgrf_spritegroup::Services {
     static TABLE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     std::ptr::with_exposed_provenance(*TABLE.get_or_init(|| {
-        let mut table = crate::newgrf_spritegroup::TEST_TABLE;
-        table.industry_builder = test_builder;
-        Box::into_raw(Box::new(table)).expose_provenance()
+        Box::into_raw(Box::new(crate::newgrf_spritegroup::TEST_TABLE)).expose_provenance()
     }))
 }
 
@@ -88,8 +75,7 @@ impl TestCodec {
         *self.version = version.0;
     }
 
-    /// The services the chunks run with: memory input that ends, the shared test table and
-    /// the test industry builder.
+    /// The services the chunks run with: memory input that ends and the shared test table.
     pub(crate) fn services(&self) -> OpenTTDSaveLoadServices {
         OpenTTDSaveLoadServices {
             shared: &raw const *self.shared_services,

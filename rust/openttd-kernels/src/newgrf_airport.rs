@@ -210,7 +210,7 @@ impl AirportSpec {
         if r#type >= AirportTypes::NEW_AIRPORT_OFFSET.to_underlying() && !unsafe { (*r#as).enabled }
         {
             let airport_mngr = crate::override_manager::airport_mngr();
-            // SAFETY: `_airport_mngr` is the live registered manager.
+            // SAFETY: `_airport_mngr` is `override_manager`'s static `AIRPORT_MNGR`.
             if unsafe { (*airport_mngr).get_grfid(u16::from(r#type)) } == 0 {
                 return r#as;
             }

@@ -254,7 +254,7 @@ fn cargo_callbacks(
 /// construction) and initial random bits; `context` carries the transaction's services.
 ///
 /// # Safety
-/// Live newly allocated industry, builder and immutable request/spec/layout.
+/// Live newly allocated industry and immutable request/spec/layout.
 /// Resolver and world callbacks
 /// may reenter; raw scalar/slot access ends before every such call. Panics abort.
 #[allow(
@@ -286,8 +286,8 @@ pub(crate) unsafe fn do_create_new_industry(
         (*i).location.w = 1;
         (*i).location.h = 1;
         (*i).r#type = kind;
-        super::industry_registry_insert(context.builder, kind, id);
     }
+    super::industry_registry_insert(kind, id);
     let lists = unsafe {
         CargoLists {
             produced: (*indspec).produced_cargo,

@@ -25,31 +25,16 @@ struct Industry;
 struct RustPoolCore;
 typedef struct IndustryTileSpec OpenTTDIndustryTileSpec;
 struct IndustrySpec;
-typedef struct OpenTTDIndustryBuilder OpenTTDIndustryBuilder;
-typedef struct OpenTTDIndustryBuildFields {
-	uint32_t probability;
-	uint8_t min_number;
-	uint16_t target_count, max_wait, wait_count;
-} OpenTTDIndustryBuildFields;
-typedef struct OpenTTDIndustryBuilderFields {
-	OpenTTDIndustryBuildFields builddata[240];
-	uint32_t wanted_inds, daily_counter, daily_increment, sound_tile;
-	uint8_t sound_ctr;
-} OpenTTDIndustryBuilderFields;
-typedef struct OpenTTDIndustrySlots { void *data; size_t size; } OpenTTDIndustrySlots;
 RustPoolCore *openttd_rust_industry_pool(void);
 /* `delete industry`, for the scenario editor's remove-all button. */
 void openttd_rust_industry_delete(Industry *industry);
 /* Borrowed until the industry's name is cleared or filled again. */
 OpenTTDByteSpan openttd_rust_industry_cached_name(Industry *industry);
 void openttd_rust_industry_clear_cached_names(void);
-OpenTTDIndustrySlots openttd_rust_industry_registry_view(OpenTTDIndustryBuilder *owner, uint8_t type);
-void openttd_rust_industry_registry_insert(OpenTTDIndustryBuilder *owner, uint8_t type, uint16_t id);
-void openttd_rust_industry_registry_erase(OpenTTDIndustryBuilder *owner, uint8_t type, uint16_t id);
-void openttd_rust_industry_registry_clear(OpenTTDIndustryBuilder *owner, uint8_t type);
-OpenTTDIndustryBuilder *openttd_rust_industry_builder_new(void);
-void openttd_rust_industry_builder_destroy(OpenTTDIndustryBuilder *owner);
-OpenTTDIndustryBuilderFields *openttd_rust_industry_builder_fields(OpenTTDIndustryBuilder *owner);
+/* The number of industries of a type below NUM_INDUSTRYTYPES. */
+uint16_t openttd_rust_industry_type_count(uint8_t type);
+/* InitializeIndustries. */
+void openttd_rust_industry_initialize(void);
 
 /** Map facts constant for one entry; landscape is the original enum value. */
 typedef struct OpenTTDIndustryMap {
@@ -91,8 +76,8 @@ extern "C++" inline bool openttd_rust_industry_animate(const Industry *a0, uint8
 typedef struct OpenTTDIndustrySpecHandle OpenTTDIndustrySpecHandle;
 typedef struct OpenTTDIndustryGenerationContext OpenTTDIndustryGenerationContext;
 typedef struct OpenTTDIndustryGenerationServices OpenTTDIndustryGenerationServices;
-uint8_t openttd_rust_industry_generate_abi(OpenTTDIndustryBuilder *, OpenTTDIndustryGenerationContext *, const OpenTTDIndustryServices *, const OpenTTDIndustryGenerationServices *);
-extern "C++" inline bool openttd_rust_industry_generate(OpenTTDIndustryBuilder *a0, OpenTTDIndustryGenerationContext *a1, const OpenTTDIndustryServices *a2, const OpenTTDIndustryGenerationServices *a3) { return openttd_rust_industry_generate_abi(a0, a1, a2, a3) != 0; }
+uint8_t openttd_rust_industry_generate_abi(OpenTTDIndustryGenerationContext *, const OpenTTDIndustryServices *, const OpenTTDIndustryGenerationServices *);
+extern "C++" inline bool openttd_rust_industry_generate(OpenTTDIndustryGenerationContext *a0, const OpenTTDIndustryServices *a1, const OpenTTDIndustryGenerationServices *a2) { return openttd_rust_industry_generate_abi(a0, a1, a2) != 0; }
 typedef struct OpenTTDTownHandle OpenTTDTownHandle;
 typedef struct OpenTTDIndustryLayoutHandle OpenTTDIndustryLayoutHandle;
 typedef struct OpenTTDIndustryCargoLists { uint8_t produced[16], accepted[16]; } OpenTTDIndustryCargoLists;
@@ -106,9 +91,7 @@ typedef struct OpenTTDIndustryConstructionRequest {
 	uint8_t type, founder;
 } OpenTTDIndustryConstructionRequest;
 typedef struct OpenTTDIndustryConstructionServices OpenTTDIndustryConstructionServices;
-void openttd_rust_industry_farm(const Industry *industry, const OpenTTDIndustryServices *services);
 void openttd_rust_industry_recompute(Industry *industry);
-void openttd_rust_industry_build_type_reset(OpenTTDIndustryBuildFields *fields);
 /** Native stack cost operations consumed by industry policy. */
 #ifdef __cplusplus
 typedef class CommandCost OpenTTDIndustryCost;
@@ -125,8 +108,6 @@ uint8_t openttd_rust_industry_set_exclusivity_command_abi(uint16_t id, uint16_t 
 extern "C++" inline bool openttd_rust_industry_set_exclusivity_command(uint16_t a0, uint16_t a1, uint8_t a2, bool a3, const OpenTTDSharedServices *a4) { return openttd_rust_industry_set_exclusivity_command_abi(a0, a1, a2, a3, a4) != 0; }
 uint8_t openttd_rust_industry_set_text_command_abi(uint16_t id, uint16_t flags, OpenTTDByteSpan text, const OpenTTDSharedServices *);
 extern "C++" inline bool openttd_rust_industry_set_text_command(uint16_t a0, uint16_t a1, OpenTTDByteSpan a2, const OpenTTDSharedServices *a3) { return openttd_rust_industry_set_text_command_abi(a0, a1, a2, a3) != 0; }
-void openttd_rust_industry_build_reset(OpenTTDIndustryBuilder *builder, const OpenTTDIndustryServices *services);
-void openttd_rust_industry_trim(Industry *industry);
 struct OpenTTDIndustrySpecHandle;
 void openttd_rust_industry_production_callback(Industry *industry, int reason, const OpenTTDIndustryServices *services);
 /** Consumed immutable tile acceptance properties, not a live industry view. */
@@ -143,7 +124,6 @@ typedef struct OpenTTDIndustryTransactionServices OpenTTDIndustryTransactionServ
 /** Stack-only immutable service context; no live owner observation. */
 typedef struct OpenTTDIndustryTransactionContext {
 	OpenTTDIndustryMap map;
-	OpenTTDIndustryBuilder *builder;
 	const OpenTTDIndustryServices *production;
 	const OpenTTDIndustryGenerationServices *generation;
 	const OpenTTDIndustryConstructionServices *construction;

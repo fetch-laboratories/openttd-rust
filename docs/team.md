@@ -13,6 +13,8 @@ Specify model and effort from the table on every spawn; effort follows the role,
 | Routine runs, measurements and tracker edits | `claude-sonnet-5-5`, medium | `gpt-6.1-terra`, high |
 | [Fathom](skills/fathom/SKILL.md) | `claude-opus-5-5`, high | `claude-opus-5-5`, high |
 
+**Session override, 2026-12-23:** under a Claude Code root both review rows run on `claude-opus-5-6` at high effort for the rest of the session, by the user's decision: Codex usage is low, and sharing a model family with the implementer is accepted. It overrides the two rows, whose text four tests in `tools/test-ci-review.py` still pin. In the call `ci.py reviewer` prints, set `target` to `{"providerInstanceId": "claudeAgent", "model": "claude-opus-5-6", "options": {"effort": "high"}}` and the message's "on ... at high effort" to match, and nothing else. A planner names the same model for its plan's reviewer. Briefs, rounds and gates are unchanged. A root that starts a new session removes this paragraph and asks the user which model reviews.
+
 Under Claude Code, Opus handles code-touching work and Sonnet non-code work; under Codex, Sol handles substantive work and Terra bounded mechanical work. Pre-code plan reviews use the `Plan review` row (`high` for every plan, by the user's instruction) with [plan review brief](plan-review-brief.md); PR reviews use the `Independent review` row with [review brief](review-brief.md).
 
 ## Slots
@@ -29,7 +31,7 @@ Provisional, from the user's direction of 2026-12-23. It is for a large port on 
 - **Lead.** An ordinary implementer that owns the branch, the PR and one part. It first commits what the parts share (records, types, table headers), pushes it and tells root its SHA. It alone runs the native build, CTest, simulations, preflight, CI and reviews, on the joined tree.
 - **Partner.** Root starts one per remaining part once the shared commit is pushed. It works in its own worktree on `<lead's branch>-part-<n>`, edits only its part's files, and checks with `cargo check`, Clippy, the unit tests of its modules and single C++ objects; it starts no full build, preflight, simulation, CI run or reviewer. It pushes, names its head and what it did not check to the lead's thread, and is finished: its slot is free then, not at the merge.
 - **Joining.** The lead merges each part's branch as it arrives. A change a part needs outside its files goes to the lead as a message, not as an edit. Fixes after the join are the lead's alone.
-- **Judging it.** The lead records in its status comment the changed lines of each part, conflicts and rework at the join, and slot-minutes from dispatch to merge, partners included. After three such work orders root compares merged lines per running hour and per slot-minute with single-implementer ports of like size, and keeps, changes or drops this section.
+- **Judging it.** The lead records in its status comment the changed lines of each part, conflicts and rework at the join, and slot-minutes from dispatch to merge, partners included. After three such work orders root compares merged lines per running hour and per slot-minute with single-implementer ports of like size, and keeps, changes or drops this section. First result, #1355 (#635 PR 2, 3,195 changed lines, one partner): both parts were written in 22 minutes with no conflict, for at most 16 partner minutes; the other 150 minutes to the merge were builds, checks, reviews, one base update and the queue, which a partner does not shorten.
 
 ## Spawning
 

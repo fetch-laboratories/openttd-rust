@@ -31,6 +31,7 @@
 #include "../settings_type.h"
 #include "../table/strings.h"
 extern "C" int64_t openttd_test_industry_removal_cost(uint32_t);
+extern "C" uint32_t *openttd_test_industry_wanted_inds();
 static_assert(sizeof(CargoArray::value_type) == sizeof(uint32_t) && sizeof(CargoTypes) == sizeof(uint64_t));
 static_assert(std::is_trivially_destructible_v<TileArea>);
 static_assert(sizeof(IndustryID) == sizeof(uint16_t) && alignof(IndustryID) == alignof(uint16_t));
@@ -53,33 +54,13 @@ TEST_CASE("Industry - canonical native layouts")
 #	pragma GCC diagnostic pop
 #endif
 
-	REQUIRE(std::size(OpenTTDIndustryBuilderFields{}.builddata) == NUM_INDUSTRYTYPES);
 	REQUIRE(HISTORY_RECORDS == 61);
 	REQUIRE(sizeof(IndustryProducedHistory) == 4);
 	REQUIRE(sizeof(IndustryAcceptedHistory) == 4);
 	REQUIRE(sizeof(TimerGameEconomy::Year) == sizeof(int32_t));
 	REQUIRE(sizeof(TimerGameEconomy::Date) == sizeof(int32_t));
 	REQUIRE(sizeof(IndustryControlFlags) == sizeof(uint8_t));
-	REQUIRE(sizeof(IndustryTypeBuildData) == sizeof(OpenTTDIndustryBuildFields));
 }
-TEST_CASE("Industry - ascending type registry")
-{
-	RustIndustryBuilderOwner builder{openttd_rust_industry_builder_new(), openttd_rust_industry_builder_destroy};
-	for (uint16_t id : {9, 1, 9, 5}) openttd_rust_industry_registry_insert(builder.get(), 3, id);
-	const uint16_t expected[] = {1, 5, 9};
-	auto view = openttd_rust_industry_registry_view(builder.get(), 3);
-	CHECK(view.size == 3);
-	CHECK(std::equal(std::begin(expected), std::end(expected), static_cast<uint16_t *>(view.data)));
-	openttd_rust_industry_registry_erase(builder.get(), 3, 5);
-	openttd_rust_industry_registry_erase(builder.get(), 3, 99);
-	CHECK(openttd_rust_industry_registry_view(builder.get(), 3).size == 2);
-	CHECK(openttd_rust_industry_registry_view(builder.get(), 4).size == 0);
-	openttd_rust_industry_registry_insert(builder.get(), 3, 5);
-	CHECK(openttd_rust_industry_registry_view(builder.get(), 3).size == 3);
-	openttd_rust_industry_registry_clear(builder.get(), 3);
-	CHECK(openttd_rust_industry_registry_view(builder.get(), 3).size == 0);
-}
-
 TEST_CASE("Industry - native generation handoff retains named cancellation")
 {
 	OpenTTDIndustryGenerationContext context;
@@ -178,10 +159,8 @@ TEST_CASE("Industry - generation cancellation restores company before return")
 		F::draws = F::increases = F::sets = 0;
 		F::cancel_set = cancel_set;
 		F::cancel_increase = cancel_increase;
-		auto *builder = openttd_rust_industry_builder_new();
-		auto *fields = openttd_rust_industry_builder_fields(builder);
-		fields->wanted_inds = 123;
-		const bool complete = openttd_rust_industry_generate(builder, nullptr, &world, &generation);
+		*openttd_test_industry_wanted_inds() = 123;
+		const bool complete = openttd_rust_industry_generate(nullptr, &world, &generation);
 		CHECK(complete == (cancel_set == -1 && cancel_increase == -1));
 		CHECK(F::company == 9);
 		CHECK(F::draws == draws + 5U * created);
@@ -189,11 +168,10 @@ TEST_CASE("Industry - generation cancellation restores company before return")
 		for (const Industry *i : _industry_pool.Iterate()) CHECK(i->town == reinterpret_cast<Town *>(&F::town));
 		CHECK(F::increases == increases);
 		CHECK(F::sets == sets);
-		CHECK(fields->wanted_inds == (complete ? created << 16 : 123U));
-		openttd_rust_industry_builder_destroy(builder);
+		CHECK(*openttd_test_industry_wanted_inds() == (complete ? created << 16 : 123U));
 		/* The industries have no size: neither their tiles nor their town are reached again. */
 		openttd_rust_pool_clean(openttd_rust_industry_pool());
-		for (uint8_t type : {0, 1}) openttd_rust_industry_registry_clear(_industry_builder.owner.get(), type);
+		openttd_rust_industry_initialize();
 	}
 	std::copy(saved.begin(), saved.end(), openttd_rust_industry_specs());
 }
@@ -327,7 +305,7 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	costs.error = [](CommandCost *out, uint32_t message) noexcept { *out = CommandCost(message); };
 	OpenTTDIndustryTransactionContext context{
 		.map = {},
-		.builder = nullptr, .production = &production, .generation = &generation,
+		.production = &production, .generation = &generation,
 		.construction = &construction, .tiles = &tiles,
 		.command_checks = nullptr, .costs = &costs,
 		.transaction = &transaction,

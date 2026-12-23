@@ -13,7 +13,7 @@
 //! open/close and noise calculation, rail/road/airport/dock/oil-rig build and removal flows
 //! (`CmdBuildRailStation`, `CmdBuildRoadStop`, `CmdRemoveRoadStop`, `CmdBuildDock`,
 //! `CmdRemoveFromRailWaypoint`, `CmdRemoveFromRailStation`), docking-tile updates
-//! (`update_docking`, `remove_docking_tile`, `check_possible_docking`, `check_for_docking_tile`),
+//! (`update_station_docking_tiles`, `remove_docking_tile`, `check_possible_docking`, `check_for_docking_tile`),
 //! and tile callbacks (`clear_tile_station`, `terraform_tile_station`,
 //! `change_tile_owner_station`). Submodule `waypoint` owns waypoint command policy.
 //!

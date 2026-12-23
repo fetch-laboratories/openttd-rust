@@ -30,7 +30,7 @@
 //! `OpenTTDLinkGraphJobRecord` behind C++ shells in `src/linkgraph/{linkgraph,linkgraphjob}.h`);
 //! native C++ retains the `Station` and `Waypoint` shells, `GoodsEntry` data-container slots
 //! reached via `Links`, text effects, `LinkGraph`/`LinkGraphJob` C++ shells,
-//! the native `OrderList` pool, and vehicle shells.
+//! and vehicle shells.
 //!
 //! A record's address remains stable for the shell lifetime, including indexed loading and
 //! retired-station reuse. Each `QueueEntry` stays raw-owned without `&mut` or `Box` reborrows

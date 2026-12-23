@@ -19,7 +19,7 @@ Snapshot and counts at merge 277 (`860be5a5cd`, 2026-12-22). Zero rollbacks sinc
 | Exports / callback slots | 1,747 / 1,425 |
 
 - **Baselines (m275):** 14 shared-accessor hits, 37 rebound-callee, 0 orphan-export (baseline retired by #1297), 17 uncalled-member-export, 0 uncalled-free-function.
-- **Closed cleanup inventories (m277):** 94 missing comment lines (78 at m263; the 16 new are a counting error but for one lost comment, both on #1340), 407 bare-integer sites, 46 export-only >7-param functions, 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,896 rows / 5,240 diagnostics).
+- **Closed cleanup inventories (m277):** 41 missing comment lines (since #1356, which counts a comment that moved to another Rust file), 407 bare-integer sites, 46 export-only >7-param functions, 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,896 rows / 5,240 diagnostics).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -l`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); next all-member deep check runs at phase 2's exit ([deep checks](deep-checks.md#policy)).
 
@@ -78,24 +78,24 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 fills the slots ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
 Planned and reviewed, in dispatch order:
-1. The tools batch **#1340** (items 6 and 7 landed in #1353), in the next slot that frees ([answers](https://github.com/fetch-laboratories/openttd-rust/issues/1340#issuecomment-7957559446)).
-2. **#1349** (fewer C++ rebuilds from shared headers), once #1342 merges and before the ports that edit those headers ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1349)).
-3. **#1348** (local builds compile one Rust archive instead of two; about 150 lines, dropped if it misses its bar).
-4. **#656 PR 2b**, once #1342 merges; its second part waits for #1343 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8003601430)).
-5. **#565 PR 1** (the map's storage and chunks), waiting on nothing.
-6. **#635 PR 2** (subsidies and the industry builder): the first trial of [several implementers on one work order](team.md#several-implementers-on-one-work-order), a lead and one partner on the plan's two parts after its shared commit. Dispatched 2026-12-23.
+1. **#1349** (fewer C++ rebuilds from shared headers), dispatched 2026-12-23, before the ports that edit those headers ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1349)).
+2. **#1346** (remove the browser build, with the held Linux half of #1333), waiting on nothing, and before phase 4's first port. It changes `stdafx.h`, so every worktree recompiles its C++ once: merge it next to #1349, which has the same cost. Its five workflow files need root's reviewed bootstrap Full. The next stocktake counts about 300 original lines as retired that nothing ported.
+3. **#1348** (local builds compile one Rust archive instead of two; about 150 lines, dropped if it misses its bar), dispatched 2026-12-23.
+4. **#656 PR 2b**, once #1349 settles the vehicle record headers; its second part waits for #1343 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8003601430)).
+5. **#656 PRs 3 and 5a** (`VEHS` with the vehicle references; the constructor, destructor and dispatch bodies), two PRs at the same time once PR 2b merges, PR 3 first if one slot is free. Both also need #1343 in the base.
+6. **#565 PR 1** (the map's storage and chunks), waiting on nothing.
 7. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
 8. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
-9. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), once #1342 and #1341 merge: it shares 12 and 14 files with them.
+9. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), waiting on nothing.
 10. **#635 PR 3** (towns), once #1343 merges: the second trial of several implementers, three parts after a shared commit.
 11. **#634 PR 2b** (the rest of the station record), once #1343 merges and better after #656 PR 2b: the third trial, a lead and one partner. It can run beside #635 PR 3; not beside the script parts of #1345.
 
-Ready to plan now, in this order (each waits on nothing, or on one open draft whose plan is reviewed, [rule](team.md#ready-queue-and-pipelining)):
-1. **#1346** (remove the browser build, with the held Linux half of #1333), once #1340 is dispatched and before phase 4's first port.
+Ready to plan now: none. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
 Queued behind other work (plan when the predecessor is in review):
+- **#1357** (the next tools batch), after the stocktake that follows merge 287.
 - **#1351** (what `AfterLoadGame`, the old loader and persistent storage keep once the pools are gone), after #656 PR 4 and #634 PR 2b.
-- **#656 PRs 3 and 5** (planned together, as two PRs that run at the same time after PR 2b), **#656 PR 4**, **#634 PRs 3–5**, **#635 PRs 4 and 5** (PR 4 also waits on #634 PR 2b), **#907 PR 4** and **#1345 parts 2–5** (part 2 first; then 3, 4 with the cargo class, and 5 can run at the same time), each on the predecessor its issue's table names.
+- **#656 PR 5b** (the fixtures that drive vehicle shells; plan it when 5a is in review), **#656 PR 4**, **#634 PRs 3–5**, **#635 PRs 4 and 5** (PR 4 also waits on #634 PR 2b), **#907 PR 4** and **#1345 parts 2–5** (part 2 first; then 3, 4 with the cargo class, and 5 can run at the same time), each on the predecessor its issue's table names.
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave) and **#1347** (the bundled JSON library, 14,452 lines), with phase 4's owners when phase 4 is planned.
 
 Phase plans & standing maintenance:
@@ -107,19 +107,20 @@ Phase plans & standing maintenance:
 Steering 46 (2026-12-22, after merge 277), the full review that Steering 45 was not; findings and figures are in the [steering log](history/steering.md). Active actions for root on resume:
 
 1. **#1337 is merged** (merge 279).
-2. **Merge the drafts in the order #1341, #1342, #1343** (changed 2026-12-23: #1341 reached its re-check first, and #1342 still owes a base update). It saves one conflicting base update and its review.
+2. **#1343 is the last of the four drafts.** A draft stacks on the one before it instead of waiting for the merge: #1342 took its base update and re-check on #1341's branch while #1341 was in review, and #1343 did the same on #1342's.
 3. **Local compute is the largest cost:** 68% and 58% of slot time in the two port sessions. #1350 has merged: a warm full preflight took 139 s and 558 CPU-seconds, against a median of 485 s before. Each open draft takes the base before its next preflight. #1348 and #1349 are planned.
 4. **Two review rounds, three at most** ([ADR 0059](adr/0059-at-most-three-review-rounds.md), [rule](workflow.md#review)). Enforced by `ci.py reviewer` and `ci.py enqueue` (#1353).
 5. Fill slots under [ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md): two implementers unless the user lifts the limit for the session. Build-speed PRs count against it.
 6. Ask the user only what [who decides](../AGENTS.md#who-decides) names.
 
 Provisional for Steering 47 to judge:
+- **Review before the full checks** ([rule](implementer-brief.md#starting-reviewers), 2026-12-23): keep it if ports under it take one full preflight and one round of native builds after the first review, with no more review rounds than before. #1355 took 105 of its 172 minutes in two such rounds.
 - **#1350:** on its own tree at one load, an unchanged repeat of the probe step costs under half the CPU-seconds of an empty cache; over the first 20 full runs that reach the step at least 70% of its compiles are hits; and the first `evidence-rust` test in the Linux queue jobs (46 to 74 s now, limit 120 s) has a median under 45 s over five runs.
 - **#1170:** the passing preflight median is under 380 s over 30 runs (485 s now).
 - **#1277:** close it if none of the ten ports after #1340 merges takes a third records review, and no PR passes three rounds (8 of the last 20 ports did).
 - **Base-update reviews:** 0 of 10 found a Major. If the next 10 find none, narrow what triggers one.
 - **The build-speed exception:** what its PRs saved in CPU-seconds against the tooling lines and slot time they took.
-- **#736:** tracked `tools/` C++ (15,778) is below 12,000 once #634 PR 5, #635 PR 4 and #656 PR 5 merge. Those owners hold about 5,975 of its lines, so the earlier line of 15,432 would have passed with most of them kept.
+- **#736:** tracked `tools/` C++ (15,778) is below 12,000 once #634 PR 5, #635 PR 4 and #656 PR 5b merge. Those owners hold about 5,975 of its lines, so the earlier line of 15,432 would have passed with most of them kept.
 - **The 8,000-line question** is steering's own figure; correct it if it bites wrongly.
 - **Fidelity:** all 20 ports of merges 256 to 277 have been read. No further audit is due until an area's first ports merge, the review rules or model change, or a divergence reaches `rust-migration`.
 
@@ -128,7 +129,7 @@ Provisional for Steering 47 to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks; next at phase-2 exit), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #896 (paid CI spend, [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)), #710 and #724 (host reliability).
-- **Process & maintenance:** #1349 and #1348 (build speed), #1340 (tools batch for merges 276 to 287), #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates), #1058 (`CargoSpec::array`, planned as #638 PR 5).
+- **Process & maintenance:** #1349 and #1348 (build speed), #1357 (tools batch for merges 288 to 299), #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83) is deferred until near-full reproduction, when the first such improvement is accepted.
@@ -138,18 +139,15 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 280 (`5ea7a3eed8`, #1352: cached compile checks and unit tests without LTO, #1350). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 284 (`53ebbe1c39`, #1355: the subsidies and the industry builder, #635 PR 2). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
-| **#1342** (#656 PR 2a, vehicle records; worktree `t3-4baff89b-a73a22b049c21d68`) | Preflight, CTest, ABI probe and 10 scenarios passed at `0485551ffe`. Both first-round reviews reported findings; all seven are fixed at `33f32be84d`, whose C++ has never been built. `native` at the old head is unread | Second port to merge, after #1341. Finish the fixes, attribute the speed count, one re-check |
-| **#1341** (#1058, `CargoSpec`; worktree `t3-ed827834-aafbfac5bef88450`) | Preflight 61 of 61 and CTest pass at `ae2a5c4762`. No review round used and no speed result; `native` is unread. The bridge spec table is #1354 | First port to merge. One base update, then the re-check |
-| **#1343** (#634 PR 2a, shared station record; draft, head `db2d858ec7`, worktree `t3-9bca52d7-57fcf107d2823332`; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7952494199)) | Not touched in that session. Built on #1337's branch at `9a9ea7df5b`, now merged. 6,968 changed lines. The head's C++ has never been fully compiled and the scenarios have not run; its [status comment](https://github.com/fetch-laboratories/openttd-rust/pull/1343#issuecomment-7960884346) lists the open checks | Last to merge: it conflicts with #1341 in 13 files and #1342 in 14. Take the base after they merge, then check fixes, the native build and scenarios |
+| **#1343** (#634 PR 2a, shared station record; draft, head `db2d858ec7`, worktree `t3-9bca52d7-57fcf107d2823332`; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7952494199)) | Not touched in that session. Built on #1337's branch at `9a9ea7df5b`, now merged. 6,968 changed lines. The head's C++ has never been fully compiled and the scenarios have not run; its [status comment](https://github.com/fetch-laboratories/openttd-rust/pull/1343#issuecomment-7960884346) lists the open checks | Last to merge: it conflicts with #1341 (merged) in 13 files and #1342 in 14. Takes #1342's branch now, then check fixes, the native build and scenarios |
 | Waiting on the user | Nothing | The user dropped the browser build and approved [housekeeping](root-workflow.md#housekeeping) for every session on 2026-12-22 |
 | Platform cadence | Passed at merge 275 (run 51080623223) | Next at merge 285 ([every 10th](root-workflow.md#cadences)) |
 | Speed set & stocktake | Stocktake at merge 275; tip counted again at merge 277; anchors at m235 (`674fbd1dbc`) | Next stocktake after merge 287; no speed pass is owed |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
 - Speed & stocktake: `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
-- Open drafts: `finish-1341-base` (#1341's base count).
 - Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/steering-44/`, `.local/steering-46/`, `.local/retained-network-693`.

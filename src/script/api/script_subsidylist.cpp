@@ -15,5 +15,5 @@
 
 ScriptSubsidyList::ScriptSubsidyList(HSQUIRRELVM vm)
 {
-	ScriptList::FillList<Subsidy>(vm, this);
+	ScriptList::FillList(vm, this, _subsidy_pool.Iterate(), [](const Subsidy *) { return true; });
 }

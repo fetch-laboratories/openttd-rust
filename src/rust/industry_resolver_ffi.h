@@ -42,7 +42,7 @@ const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept;
 extern "C" {
 void openttd_rust_animate_industry(uint32_t);
 void openttd_rust_storage_industry(const OpenTTDStorageServices *, const OpenTTDIndustryResolverContext *, uint32_t, int32_t);
-uint32_t openttd_rust_industry_variable(const OpenTTDIndustryResolverContext *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *, OpenTTDIndustryBuilder *, const OpenTTDIndustryResolverServices *);
+uint32_t openttd_rust_industry_variable(const OpenTTDIndustryResolverContext *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *, const OpenTTDIndustryResolverServices *);
 uint32_t openttd_rust_industry_tile_variable(const OpenTTDIndustryResolverContext *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *, const OpenTTDIndustryResolverServices *);
 uint32_t openttd_rust_industry_resolver_random(const OpenTTDIndustryResolverContext *);
 uint32_t openttd_rust_industry_tile_random(const OpenTTDIndustryResolverContext *, const OpenTTDIndustryResolverServices *);

@@ -128,11 +128,7 @@ pub(super) unsafe fn industry_destruct(i: *mut Industry, s: &Services, w: &Lifec
         if !psa.is_null() {
             (s.shared().sprite_groups().storage().delete_storage)(psa);
         }
-        super::industry_registry_erase(
-            (s.shared().sprite_groups().industry_builder)(),
-            super::industry_type(i),
-            id,
-        );
+        super::industry_registry_erase(super::industry_type(i), id);
         crate::news_func::delete_industry_news(id);
         close_window_by_id(
             WindowClass::WC_INDUSTRY_VIEW,

@@ -3536,8 +3536,7 @@ pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
     }
 }
 
-/// `StartupEconomy`; `industry_builder` is the industry builder state, which
-/// `StartupIndustryDailyChanges` updates.
+/// `StartupEconomy`.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -3547,7 +3546,7 @@ pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
     unsafe_code,
     reason = "reads live settings catalog fields, writes Rust-owned static mut ECONOMY fields, and passes the caller's live writable industry builder to unsafe startup_industry_daily_changes"
 )]
-pub(crate) fn startup_economy(s: &Services, industry_builder: *mut crate::industry::Builder) {
+pub(crate) fn startup_economy(s: &Services) {
     let settings = s.shared.settings();
     let e = economy();
     // SAFETY: The catalog's addresses of live settings.
@@ -3582,14 +3581,10 @@ pub(crate) fn startup_economy(s: &Services, industry_builder: *mut crate::indust
     recompute_prices(s);
 
     // As we are starting a new game, initialize the counter too
-    // SAFETY: The live builder state the caller passes.
-    unsafe {
-        crate::industry::startup_industry_daily_changes(
-            industry_builder,
-            s.shared.map().log_x + s.shared.map_log_y(),
-            true,
-        );
-    }
+    crate::industry::startup_industry_daily_changes(
+        s.shared.map().log_x + s.shared.map_log_y(),
+        true,
+    );
 }
 
 /// `InitializeEconomy`: resets economy to initial values.

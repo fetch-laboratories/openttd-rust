@@ -877,8 +877,6 @@ impl ClockServices {
 /// The context of the industries' timers.
 #[repr(C)]
 pub struct ClockIndustry {
-    /// The industry builder.
-    pub builder: *mut crate::industry::Builder,
     /// The industry table.
     pub services: *const crate::industry::Services,
 }
@@ -908,7 +906,7 @@ pub unsafe extern "C" fn openttd_rust_clock_industry_daily(
     let c = unsafe { &*context.cast::<ClockIndustry>() };
     // SAFETY: The owner's entry, on the tables its registration names.
     unsafe {
-        crate::industry::economy_industries_daily(c.builder, c.services);
+        crate::industry::economy_industries_daily(c.services);
     }
     1
 }
@@ -923,7 +921,7 @@ pub unsafe extern "C" fn openttd_rust_clock_industry_monthly(
     let c = unsafe { &*context.cast::<ClockIndustry>() };
     // SAFETY: The owner's entry, on the tables its registration names.
     unsafe {
-        crate::industry::economy_industries_monthly(c.builder, c.services);
+        crate::industry::economy_industries_monthly(c.services);
     }
     1
 }
@@ -1074,7 +1072,7 @@ pub unsafe extern "C" fn openttd_rust_clock_company_yearly(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDClockIndustry" ["clocks"] => ClockIndustry { builder, services };
+    "OpenTTDClockIndustry" ["clocks"] => ClockIndustry { services };
     "OpenTTDClockTown" ["clocks"] => ClockTown { leaves, shared };
     "OpenTTDClockCompany" ["clocks"] => ClockCompany { services };
     "OpenTTDClockState" ["clocks"] => ClockState { calendar_year, calendar_date, economy_year, economy_date, days_since_last_month, calendar_date_fract, calendar_sub_date_fract, economy_date_fract, calendar_month, economy_month };

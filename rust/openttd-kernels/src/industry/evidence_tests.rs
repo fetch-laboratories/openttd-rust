@@ -27,6 +27,7 @@ use crate::test_tables::{
     ANIMATION, CATCHMENT, INDUSTRY_CONSTRUCTION, INDUSTRY_LIFECYCLE, INDUSTRY_RESOLVER,
     INDUSTRY_TILES, SHARED,
 };
+use std::ffi::c_void;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};

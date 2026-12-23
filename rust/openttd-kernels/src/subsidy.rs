@@ -5,9 +5,9 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Subsidy owners, route searches, expiry and delivery awards. Pool shells keep identity
-//! and allocation order; script events enqueue without entering a VM. Source arithmetic
-//! keeps its narrowing and wrapping.
+//! `subsidy.cpp`: route searches, expiry and delivery awards over the pool of
+//! [`crate::subsidy_base`], under its contract. Script events enqueue without entering a VM.
+//! Source arithmetic keeps its narrowing and wrapping.
 #![allow(
     unsafe_code,
     missing_docs,
@@ -21,7 +21,6 @@ use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TownProductionEffect, cargo_spec_get};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
-use crate::game_state::GameState;
 use crate::industry::INDUSTRY_POOL;
 use crate::industry_type::IndustryID;
 use crate::linkgraph_type::DistributionType;
@@ -34,7 +33,7 @@ use crate::station_type::StationID;
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringParameterData::{self, Integer};
 use crate::strings_type::{EncodedString, StringID};
-use crate::subsidy_type::{PartOfSubsidy, PartsOfSubsidy, SubsidyID};
+use crate::subsidy_type::{PartOfSubsidy, PartsOfSubsidy};
 use crate::table::strings::{
     STR_COMPANY_NAME, STR_NEWS_OFFER_OF_SUBSIDY_EXPIRED, STR_NEWS_SERVICE_SUBSIDY_AWARDED_HALF,
     STR_NEWS_SERVICE_SUBSIDY_OFFERED, STR_NEWS_SUBSIDY_WITHDRAWN_SERVICE,
@@ -46,31 +45,11 @@ use crate::{industry, services::Services as Shared, town};
 use crate::{
     subsidy_base::{
         SUBSIDY_CARGO_MIN_POPULATION, SUBSIDY_MAX_DISTANCE, SUBSIDY_MAX_PCT_TRANSPORTED,
-        SUBSIDY_OFFER_MONTHS, SUBSIDY_PAX_MIN_POPULATION, SUBSIDY_TOWN_CARGO_RADIUS,
+        SUBSIDY_OFFER_MONTHS, SUBSIDY_PAX_MIN_POPULATION, SUBSIDY_POOL, SUBSIDY_TOWN_CARGO_RADIUS,
+        Subsidy,
     },
     timer_game_calendar::CalendarTime,
 };
-use std::ptr;
-/// `Subsidy`'s fields, shared in place with the native pool shell.
-#[repr(C)]
-pub struct State {
-    /// Cargo type involved in this subsidy, `INVALID_CARGO` for invalid subsidy
-    pub cargo_type: CargoType,
-    /// Remaining months when this subsidy is valid
-    pub remaining: u16,
-    /// Subsidy is awarded to this company; `CompanyID::Invalid()` if it's not awarded to anyone
-    pub awarded: CompanyID,
-    /// Source of subsidised path
-    pub src: Source,
-    /// Destination of subsidised path
-    pub dst: Source,
-}
-impl State {
-    /// Tests whether this subsidy has been awarded to someone
-    fn is_awarded(&self) -> bool {
-        self.awarded != CompanyID::Invalid
-    }
-}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Cargo {
@@ -89,9 +68,6 @@ pub struct Services {
     pub clear_source_flags: extern "C" fn(TownID),
     /// `Town::IsValidID`.
     pub valid_source: extern "C" fn(TownID) -> bool,
-    pub can_allocate: extern "C" fn() -> bool,
-    pub allocate: extern "C" fn(u8, Source, Source, u16) -> u16,
-    pub destroy: extern "C" fn(u16),
     pub duration: extern "C" fn() -> u16,
     /// `_settings_game.difficulty.subsidy_multiplier`.
     pub multiplier: extern "C" fn() -> u8,
@@ -101,61 +77,10 @@ pub struct Services {
     /// `assert(t->cache.part_of_subsidy.Test(PartOfSubsidy::Destination))`.
     pub assert_destination: extern "C" fn(TownID),
 }
-struct RegistryState {
-    slots: [*mut State; SubsidyID::End.base() as usize],
-    limit: u16,
-}
-static OWNERS: GameState<RegistryState> = GameState::new(RegistryState {
-    slots: [ptr::null_mut(); SubsidyID::End.base() as usize],
-    limit: 0,
-});
-fn owner(id: SubsidyID) -> *mut State {
-    // SAFETY: Serialized native pool index; no registry borrow crosses callbacks.
-    unsafe { (*OWNERS.get()).slots[usize::from(id.base())] }
-}
-fn each(mut visit: impl FnMut(SubsidyID, *mut State)) {
-    let mut id = 0;
-    while id < unsafe { (*OWNERS.get()).limit } {
-        let state = owner(SubsidyID::from_base(id));
-        if !state.is_null() {
-            visit(SubsidyID::from_base(id), state);
-        }
-        id += 1;
-    }
-}
 /// `Industry::Get(index)->part_of_subsidy`.
 fn industry_part_of_subsidy(index: IndustryID) -> PartsOfSubsidy {
     // SAFETY: A live industry; one field-sized read.
     unsafe { (*INDUSTRY_POOL.get(index)).part_of_subsidy }
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_subsidy_new(id: u16) -> *mut State {
-    let state = Box::into_raw(Box::new(State {
-        cargo_type: CargoType::INVALID_CARGO,
-        remaining: 0,
-        awarded: CompanyID::Invalid,
-        src: Source::default(),
-        dst: Source::default(),
-    }));
-    // SAFETY: The constructing native pool shell owns this stable allocation.
-    unsafe {
-        (*OWNERS.get()).slots[usize::from(id)] = state;
-        (*OWNERS.get()).limit = (*OWNERS.get()).limit.max(id + 1);
-    }
-    state
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_subsidy_destroy(id: u16, state: *mut State) {
-    // SAFETY: Native pool destroys exactly once, after every scalar alias ends.
-    unsafe {
-        (*OWNERS.get()).slots[usize::from(id)] = ptr::null_mut();
-        while (*OWNERS.get()).limit > 0
-            && (*OWNERS.get()).slots[usize::from((*OWNERS.get()).limit - 1)].is_null()
-        {
-            (*OWNERS.get()).limit -= 1;
-        }
-        drop(Box::from_raw(state));
-    }
 }
 impl Services {
     /// `_settings_game.linkgraph.GetDistributionType(cargo_type) == DT_MANUAL`.
@@ -255,30 +180,32 @@ impl Services {
             // SAFETY: A live industry; one field-sized store.
             unsafe { (*i).part_of_subsidy = PartsOfSubsidy::EMPTY };
         }
-        each(|_, state| {
-            let (src, dst) = unsafe { ((*state).src, (*state).dst) };
+        for s in SUBSIDY_POOL.iter() {
+            // SAFETY: A live subsidy; field-sized reads.
+            let (src, dst) = unsafe { ((*s).src, (*s).dst) };
             self.set_part_of_subsidy_flag(src, PartOfSubsidy::Source);
             self.set_part_of_subsidy_flag(dst, PartOfSubsidy::Destination);
-        });
+        }
     }
     /// Check whether a specific subsidy already exists.
     fn check_subsidy_duplicate(cargo: CargoType, src: Source, dst: Source) -> bool {
-        let mut found = false;
-        each(|_, state| {
-            found |= unsafe {
-                (*state).cargo_type == cargo && (*state).src == src && (*state).dst == dst
-            };
-        });
-        found
+        SUBSIDY_POOL.iter().any(|s| {
+            // SAFETY: A live subsidy; the borrow ends with the comparison.
+            let s = unsafe { &*s };
+            s.cargo_type == cargo && s.src == src && s.dst == dst
+        })
     }
     /// Creates a subsidy with the given parameters.
     fn create_subsidy(&self, cargo_type: CargoType, src: Source, dst: Source) {
-        let id = SubsidyID::from_base((self.allocate)(
-            cargo_type.base(),
+        let s = SUBSIDY_POOL.allocate(self.shared(), |index| Subsidy {
+            cargo_type,
+            remaining: SUBSIDY_OFFER_MONTHS,
             src,
             dst,
-            SUBSIDY_OFFER_MONTHS,
-        ));
+            ..Subsidy::new(index)
+        });
+        // SAFETY: The new subsidy; one field-sized read.
+        let id = unsafe { (*s).index };
         let headline = get_encoded_string(STR_NEWS_SERVICE_SUBSIDY_OFFERED, &{
             let [name, src_format, src_id, dst_format, dst_id] =
                 Self::route_parameters(cargo_type, src, dst);
@@ -298,20 +225,19 @@ impl Services {
         clippy::cast_sign_loss,
         reason = "the int months are stored into the uint16_t remaining"
     )]
-    fn award_to(&self, id: SubsidyID, company: CompanyID) {
-        let state = owner(id);
+    fn award_to(&self, s: *mut Subsidy, company: CompanyID) {
         // This private callee is reached after the original IsAwarded test.
-        unsafe {
-            (*state).awarded = company;
-        }
+        // SAFETY: A live subsidy; one field-sized store.
+        unsafe { (*s).awarded = company };
         let remaining = i32::from((self.duration)()) * CalendarTime::MONTHS_IN_YEAR;
-        unsafe {
-            (*state).remaining = remaining as u16;
-        }
+        // SAFETY: As above.
+        unsafe { (*s).remaining = remaining as u16 };
         let company_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(company.base()))]);
 
         /* Add a news item */
-        let (cargo_type, src, dst) = unsafe { ((*state).cargo_type, (*state).src, (*state).dst) };
+        // SAFETY: The live subsidy; field-sized reads.
+        let (id, cargo_type, src, dst) =
+            unsafe { ((*s).index, (*s).cargo_type, (*s).src, (*s).dst) };
         let [name, src_format, src_id, dst_format, dst_id] =
             Self::route_parameters(cargo_type, src, dst);
         let duration = Integer(u64::from((self.duration)()));
@@ -340,7 +266,7 @@ impl Services {
     }
     /// Tries to create a passenger subsidy between two towns.
     fn find_subsidy_passenger_route(&self) -> bool {
-        if !(self.can_allocate)() {
+        if !SUBSIDY_POOL.can_allocate(1) {
             return false;
         }
         // Pick a random TPE_PASSENGER type
@@ -427,7 +353,7 @@ impl Services {
 
     /// Tries to create a cargo subsidy with a town as source.
     fn find_subsidy_town_cargo_route(&self, scratch: Cargo) -> bool {
-        if !(self.can_allocate)() {
+        if !SUBSIDY_POOL.can_allocate(1) {
             return false;
         }
         // Select a random town.
@@ -477,7 +403,7 @@ impl Services {
     }
     /// Tries to create a cargo subsidy with an industry as source.
     fn find_subsidy_industry_cargo_route(&self, scratch: Cargo) -> bool {
-        if !(self.can_allocate)() {
+        if !SUBSIDY_POOL.can_allocate(1) {
             return false;
         }
         // Select a random industry.
@@ -574,31 +500,24 @@ impl Services {
     /// try to create a new one.
     pub(crate) fn monthly(&self, scratch: Cargo) {
         let mut modified = false;
-        each(|id, state| {
-            let remaining = unsafe { (*state).remaining.wrapping_sub(1) };
-            unsafe {
-                (*state).remaining = remaining;
-            }
-            if remaining != 0 {
-                return;
-            }
-            let (cargo_type, src, dst) =
-                unsafe { ((*state).cargo_type, (*state).src, (*state).dst) };
-            if !unsafe { (*state).is_awarded() } {
-                let headline = get_encoded_string(
-                    STR_NEWS_OFFER_OF_SUBSIDY_EXPIRED,
-                    &Self::route_parameters(cargo_type, src, dst),
-                );
-                Self::add_news_item(&headline, src, dst);
-                crate::ai::broadcast_new_event(
-                    &ScriptEvent::subsidy_offer_expired(id),
-                    CompanyID::Invalid,
-                );
-                crate::game::new_event(&ScriptEvent::subsidy_offer_expired(id));
-            } else {
-                if unsafe { (*state).awarded }
-                    == CompanyID::from_base((self.shared().local_company)())
-                {
+        for s in SUBSIDY_POOL.iter() {
+            // SAFETY: A live subsidy; the borrow ends before the calls below.
+            let (id, cargo_type, src, dst, awarded) = unsafe {
+                let s = &mut *s;
+                s.remaining = s.remaining.wrapping_sub(1);
+                if s.remaining != 0 {
+                    continue;
+                }
+                (
+                    s.index,
+                    s.cargo_type,
+                    s.src,
+                    s.dst,
+                    s.is_awarded().then_some(s.awarded),
+                )
+            };
+            if let Some(awarded) = awarded {
+                if awarded == CompanyID::from_base((self.shared().local_company)()) {
                     let headline = get_encoded_string(
                         STR_NEWS_SUBSIDY_WITHDRAWN_SERVICE,
                         &Self::route_parameters(cargo_type, src, dst),
@@ -610,11 +529,23 @@ impl Services {
                     CompanyID::Invalid,
                 );
                 crate::game::new_event(&ScriptEvent::subsidy_expired(id));
+            } else {
+                let headline = get_encoded_string(
+                    STR_NEWS_OFFER_OF_SUBSIDY_EXPIRED,
+                    &Self::route_parameters(cargo_type, src, dst),
+                );
+                Self::add_news_item(&headline, src, dst);
+                crate::ai::broadcast_new_event(
+                    &ScriptEvent::subsidy_offer_expired(id),
+                    CompanyID::Invalid,
+                );
+                crate::game::new_event(&ScriptEvent::subsidy_offer_expired(id));
             }
-            (self.destroy)(id.base());
+            // SAFETY: The live subsidy the walk visits, not read after.
+            unsafe { SUBSIDY_POOL.delete(s) };
             modified = true;
             crate::witness::hit(crate::witness::SUBSIDY_EXPIRE);
-        });
+        }
         if modified {
             self.rebuild_subsidised_source_and_destination_cache();
         } else if (self.duration)() == 0 {
@@ -654,12 +585,15 @@ impl Services {
     /// type and id.
     pub(crate) fn delete_with(&self, source: Source) {
         let mut dirty = false;
-        each(|id, state| {
-            if unsafe { (*state).src == source || (*state).dst == source } {
-                (self.destroy)(id.base());
-                dirty = true;
+        for s in SUBSIDY_POOL.iter() {
+            // SAFETY: A live subsidy, not read after its deletion.
+            unsafe {
+                if (*s).src == source || (*s).dst == source {
+                    SUBSIDY_POOL.delete(s);
+                    dirty = true;
+                }
             }
-        });
+        }
         if dirty {
             (self.dirty)();
             self.rebuild_subsidised_source_and_destination_cache();
@@ -667,18 +601,19 @@ impl Services {
     }
     /// The subsidy part of `ChangeOwnershipOfCompanyItems` (`economy.cpp`).
     pub(crate) fn transfer(&self, old_owner: Owner, new_owner: Owner) {
-        each(|id, state| {
-            if unsafe { (*state).awarded } != old_owner {
-                return;
-            }
-            if new_owner == Owner::INVALID_OWNER {
-                (self.destroy)(id.base());
-            } else {
-                unsafe {
-                    (*state).awarded = new_owner;
+        for s in SUBSIDY_POOL.iter() {
+            // SAFETY: A live subsidy, not read after its deletion.
+            unsafe {
+                if (*s).awarded != old_owner {
+                    continue;
+                }
+                if new_owner == Owner::INVALID_OWNER {
+                    SUBSIDY_POOL.delete(s);
+                } else {
+                    (*s).awarded = new_owner;
                 }
             }
-        });
+        }
         if new_owner == Owner::INVALID_OWNER {
             self.rebuild_subsidised_source_and_destination_cache();
         }
@@ -714,14 +649,13 @@ impl Services {
         // SAFETY: The live station owner; immediate read.
         if !unsafe { crate::station::rect_is_empty(station_state) } {
             // Don't create the cache if there is no applicable subsidy with town as destination
-            let mut needed = false;
-            each(|_, state| {
-                needed |= unsafe {
-                    (*state).dst.r#type == SourceType::Town
-                        && (*state).cargo_type == cargo_type
-                        && (*state).src == src
-                        && (!(*state).is_awarded() || (*state).awarded == company)
-                };
+            let needed = SUBSIDY_POOL.iter().any(|s| {
+                // SAFETY: A live subsidy; the borrow ends with the comparison.
+                let s = unsafe { &*s };
+                s.dst.r#type == SourceType::Town
+                    && s.cargo_type == cargo_type
+                    && s.src == src
+                    && (!s.is_awarded() || s.awarded == company)
             });
             if needed {
                 let shared = self.shared();
@@ -743,18 +677,18 @@ impl Services {
         let mut subsidised = false;
         // Check if there's a (new) subsidy that applies. There can be more subsidies triggered by this delivery!
         // Think about the case that subsidies are A->B and A->C and station has both B and C in its catchment area
-        each(|id, state| {
-            let (applies, dst) = unsafe {
-                (
-                    (*state).cargo_type == cargo_type
-                        && (*state).src == src
-                        && (!(*state).is_awarded() || (*state).awarded == company),
-                    (*state).dst,
-                )
+        for s in SUBSIDY_POOL.iter() {
+            // SAFETY: A live subsidy; the borrow ends before the calls below.
+            let dst = unsafe {
+                let s = &*s;
+                if s.cargo_type != cargo_type
+                    || s.src != src
+                    || (s.is_awarded() && s.awarded != company)
+                {
+                    continue;
+                }
+                s.dst
             };
-            if !applies {
-                return;
-            }
             match dst.r#type {
                 SourceType::Industry => {
                     // SAFETY: The live station owner; each entry is copied before the award.
@@ -766,8 +700,8 @@ impl Services {
                                         .test(PartOfSubsidy::Destination)
                                 );
                                 subsidised = true;
-                                if !(*state).is_awarded() {
-                                    self.award_to(id, company);
+                                if !(*s).is_awarded() {
+                                    self.award_to(s, company);
                                 }
                             }
                             true
@@ -779,14 +713,15 @@ impl Services {
                     if towns_near[town_word(town)] & town_bit(town) != 0 {
                         (self.assert_destination)(town);
                         subsidised = true;
-                        if unsafe { !(*state).is_awarded() } {
-                            self.award_to(id, company);
+                        // SAFETY: The live subsidy; one field-sized read.
+                        if unsafe { !(*s).is_awarded() } {
+                            self.award_to(s, company);
                         }
                     }
                 }
                 _ => crate::services_assert::not_reached(),
             }
-        });
+        }
         subsidised
     }
 }
@@ -816,7 +751,7 @@ impl Services {
             src,
             dst,
         } = args;
-        if !(self.can_allocate)() {
+        if !SUBSIDY_POOL.can_allocate(1) {
             return false;
         }
         if CompanyID::from_base((self.shared().current_company)()) != Owner::OWNER_DEITY {
@@ -878,7 +813,6 @@ pub unsafe extern "C" fn openttd_rust_subsidy_check_abi(
 crate::abi::layouts! {
     fn abi_layout;
     "Source" ["probe"] => crate::source_type::Source { id, r#type => type, };
-    "OpenTTDSubsidyState" ["probe"] => State { cargo_type, remaining, awarded, src, dst, };
     "OpenTTDSubsidyCargo" ["probe"] => Cargo { data, };
     "OpenTTDSubsidyServices" ["probe"] => Services {
         shared,
@@ -888,9 +822,6 @@ crate::abi::layouts! {
         set_source_flag,
         clear_source_flags,
         valid_source,
-        can_allocate,
-        allocate,
-        destroy,
         duration,
         multiplier,
         manual_pax,
@@ -902,7 +833,7 @@ crate::abi::layouts! {
 
 #[cfg(test)]
 mod tests {
-    use super::{Services, Source, SubsidyID};
+    use super::{SUBSIDY_POOL, Services, Source, Subsidy};
     use crate::cargo_registry::TestCargoRegistry;
     use crate::cargo_type::CargoType;
     use crate::cargotype::CargoSpec;
@@ -911,6 +842,8 @@ mod tests {
     use crate::news_type::{AdviceType, NewsFlags, NewsReference, NewsStyle, NewsType};
     use crate::script_event_types::ScriptEvent;
     use crate::strings_type::StringID;
+    use crate::subsidy_base::fixture::TestSubsidies;
+    use crate::subsidy_type::SubsidyID;
     use crate::table::strings::{
         STR_COMPANY_NAME, STR_INDUSTRY_NAME, STR_NEWS_SERVICE_SUBSIDY_AWARDED_HALF,
         STR_NEWS_SERVICE_SUBSIDY_OFFERED, STR_TOWN_NAME,
@@ -932,9 +865,6 @@ mod tests {
                 )
             })
     }
-    extern "C" fn allocate(_: u8, _: Source, _: Source, _: u16) -> u16 {
-        41
-    }
     extern "C" fn ignore_flag(_: crate::town_type::TownID, _: crate::subsidy_type::PartOfSubsidy) {}
     extern "C" fn nothing() {}
     extern "C" fn duration() -> u16 {
@@ -953,9 +883,6 @@ mod tests {
             set_source_flag: ignore_flag,
             clear_source_flags: unreachable1,
             valid_source: unreachable1,
-            can_allocate: unreachable0,
-            allocate,
-            destroy: unreachable1,
             duration,
             multiplier,
             manual_pax: unreachable0,
@@ -985,9 +912,15 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let industries = crate::industry::record::fixture::TestIndustries::new();
         let src = industries.add_at(8, |_| ());
+        // The offer takes the lowest free slot.
+        let subsidies = TestSubsidies::new();
+        for taken in [0, 2] {
+            subsidies.add_at(taken, |_| ());
+        }
         let s = services();
         let _names = cargo_names(&[4]);
         take();
+        assert!(SUBSIDY_POOL.can_allocate(1));
         s.create_subsidy(
             CargoType::from_base(4),
             Source::industry(crate::industry_type::IndustryID::from_base(8)),
@@ -998,7 +931,18 @@ mod tests {
             unsafe { (*src).part_of_subsidy },
             super::PartsOfSubsidy::from_element(super::PartOfSubsidy::Source)
         );
-        let offer = ScriptEvent::subsidy_offer(SubsidyID::from_base(41));
+        let id = SubsidyID::from_base(1);
+        // SAFETY: The live offer, which nothing changes for the comparison.
+        let made = unsafe { &*SUBSIDY_POOL.get(id) };
+        assert!(
+            made.index == id
+                && made.cargo_type == CargoType::from_base(4)
+                && made.remaining == 12
+                && !made.is_awarded()
+                && made.src == Source::industry(crate::industry_type::IndustryID::from_base(8))
+                && made.dst == Source::town(crate::town_type::TownID::from_base(9))
+        );
+        let offer = ScriptEvent::subsidy_offer(id);
         assert_eq!(
             take(),
             [
@@ -1024,17 +968,20 @@ mod tests {
     /// parameters and the duration, then the award events.
     #[test]
     fn award_to_announces_the_original_news_and_events() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let s = services();
         let _names = cargo_names(&[5]);
         let id = SubsidyID::from_base(42);
-        let state = super::openttd_rust_subsidy_new(id.base());
-        unsafe {
-            (*state).cargo_type = CargoType::from_base(5);
-            (*state).src = Source::industry(crate::industry_type::IndustryID::from_base(8));
-            (*state).dst = Source::town(crate::town_type::TownID::from_base(9));
-        }
+        let subsidies = TestSubsidies::new();
+        let subsidy: *mut Subsidy = subsidies.add_at(id.base(), |s| {
+            s.cargo_type = CargoType::from_base(5);
+            s.src = Source::industry(crate::industry_type::IndustryID::from_base(8));
+            s.dst = Source::town(crate::town_type::TownID::from_base(9));
+        });
         take();
-        s.award_to(id, CompanyID::from_base(2));
+        s.award_to(subsidy, CompanyID::from_base(2));
         let name = formatted(STR_COMPANY_NAME.base(), &[2]);
         let awarded = ScriptEvent::subsidy_awarded(id);
         assert_eq!(
@@ -1058,10 +1005,10 @@ mod tests {
             ]
         );
         assert_eq!(
-            unsafe { ((*state).awarded, (*state).remaining) },
+            // SAFETY: The live subsidy; field-sized reads.
+            unsafe { ((*subsidy).awarded, (*subsidy).remaining) },
             (CompanyID::from_base(2), 24)
         );
-        unsafe { super::openttd_rust_subsidy_destroy(id.base(), state) };
     }
 
     /// The offer reaches the actual queues: one event for every AI company in turn, none for
@@ -1073,6 +1020,7 @@ mod tests {
         let _fixture = crate::ai::tests::Fixture::new();
         let industries = crate::industry::record::fixture::TestIndustries::new();
         industries.add_at(8, |_| ());
+        let _subsidies = TestSubsidies::new();
         let _registry = TestCargoRegistry::new();
         let ais = [
             crate::ai::tests::company(0, true),
@@ -1084,12 +1032,13 @@ mod tests {
             "no instance for a company that is not an AI"
         );
         let game = crate::game::tests::running();
+        assert!(SUBSIDY_POOL.can_allocate(1));
         services().create_subsidy(
             CargoType::from_base(4),
             Source::industry(crate::industry_type::IndustryID::from_base(8)),
             Source::town(crate::town_type::TownID::from_base(9)),
         );
-        let offer = ScriptEvent::subsidy_offer(SubsidyID::from_base(41));
+        let offer = ScriptEvent::subsidy_offer(SubsidyID::from_base(0));
         let created: Vec<usize> = take()
             .iter()
             .enumerate()
