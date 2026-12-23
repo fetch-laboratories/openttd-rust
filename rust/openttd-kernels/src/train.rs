@@ -17,7 +17,7 @@
     clippy::cast_sign_loss,
     clippy::too_many_lines
 )]
-use crate::base_station_base::{BaseStation, Station};
+use crate::base_station_base::{self, BaseStation, Station};
 use crate::company_type::Owner;
 use crate::direction_func::{
     axis_to_diag_dir, change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference,
@@ -48,7 +48,7 @@ use crate::signal_func::SigSegState;
 use crate::signal_type::SignalType;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::sprites::PAL_NONE;
-use crate::station_type::{StationHadVehicleOfType, StationID, StationType};
+use crate::station_type::{StationHadVehicleOfType, StationID};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{
@@ -4093,9 +4093,7 @@ impl Game<'_> {
                         .get_destination()
                         .to_station_id(),
                 );
-                // SAFETY: The shared table names the immutable station command table.
-                let commands = unsafe { &*(self.services.station_commands)() };
-                let tile = BaseStation::get_tile_area(st, StationType::Rail, commands).tile;
+                let tile = base_station_base::train_station(st).tile;
                 if tile != TileIndex::INVALID_TILE {
                     this.vehicle().set_dest_tile(tile);
                 }
