@@ -369,8 +369,7 @@ fn get_count_and_distance_of_closest_instance(
         // In either case, just do the regular var67
         witness::hit(witness::INDUSTRY_RESOLVER_COUNT);
         closest_dist = get_closest_industry(tile, industry_type, current, map);
-        let industries = industries_of_type_count(industry_type);
-        count = crate::math::clamp_to_u8(i64::from(industries as u16));
+        count = crate::math::clamp_to_u8(i64::from(super::get_industry_type_count(industry_type)));
     } else {
         // Count only those who match the same industry type and layout filter
         // Unfortunately, we have to do it manually

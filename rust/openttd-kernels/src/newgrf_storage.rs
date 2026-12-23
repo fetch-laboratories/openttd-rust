@@ -347,6 +347,15 @@ pub fn switch_mode(mode: PersistentStorageMode, ignore_prev_mode: bool) {
 #[derive(Clone, Copy)]
 pub(crate) struct PersistentStorageRef(NonNull<PersistentStorageArray<256>>);
 impl PersistentStorageRef {
+    /// The number of values. `SLV_161`'s loops run to `sizeof(storage)`, its size in bytes, and
+    /// `GetValue` returns 0 for every position from this one on.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the length of `PersistentStorageArray<int32_t, 256>`"
+    )]
+    pub(crate) const SIZE: u32 =
+        (std::mem::size_of::<[i32; 256]>() / std::mem::size_of::<i32>()) as u32;
+
     /// The storage of an array a leaf returns, or `None` for a null member.
     ///
     /// # Safety

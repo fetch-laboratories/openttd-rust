@@ -49,8 +49,8 @@ use crate::engine_type::{EngineFlag, EngineFlags};
 use crate::group::{GroupFlag, GroupFlags, GroupRef};
 use crate::house::{HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::industry::{self, INDUSTRY_POOL};
-use crate::industry_type::{IndustryGfx, IndustryType};
-use crate::industrytype::{IndustryBehaviour, IndustryBehaviours, get_industry_spec};
+use crate::industry_type::IndustryGfx;
+use crate::industrytype::{IndustryBehaviour, behaviour, get_industry_spec};
 use crate::map_func::{Map, World};
 use crate::math::clamp_to_u8;
 use crate::newgrf_storage::PersistentStorageRef;
@@ -2008,7 +2008,9 @@ fn farm_fields(industries: &industry::Services) {
 
     let map = industry::tick_map(industries);
     for i in INDUSTRY_POOL.iter() {
-        if behaviour(industry::industry_type(i)).test(IndustryBehaviour::PlantOnBuild) {
+        if behaviour(get_industry_spec(industry::industry_type(i)))
+            .test(IndustryBehaviour::PlantOnBuild)
+        {
             let index = industry::industry_index(i);
             for _ in 0..50 {
                 industry::plant_random_farm_field_with_settings(i, index, map, industries);
@@ -2022,13 +2024,6 @@ fn farm_fields(industries: &industry::Services) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_farm_fields(industries: &industry::Services) {
     farm_fields(industries);
-}
-
-/// `GetIndustrySpec(type)->behaviour`.
-#[expect(unsafe_code, reason = "one field-sized load of the spec")]
-fn behaviour(r#type: IndustryType) -> IndustryBehaviours {
-    // SAFETY: The spec storage's contract (`industrytype.rs`).
-    IndustryBehaviours::from_base(unsafe { (*get_industry_spec(r#type)).behaviour })
 }
 
 /// `SLV_70`: added variables to support newindustries.
@@ -2107,7 +2102,7 @@ fn industry_water_class_and_house_age(s: &Services) -> Result<(), &'static CStr>
         }
         if w.is_tile_type(t, TileType::MP_INDUSTRY) {
             let r#type = crate::industry_map::get_industry_type(m, t);
-            if behaviour(r#type).test(IndustryBehaviour::BuiltOnWater) {
+            if behaviour(get_industry_spec(r#type)).test(IndustryBehaviour::BuiltOnWater) {
                 set_water_class_depending_on_surroundings(s, &w, t, true)?;
             } else {
                 w.set_water_class(t, WaterClass::Invalid);
@@ -2157,7 +2152,7 @@ fn industry_storages(s: &Services) {
             };
 
             /* Check if the old storage was empty. */
-            let is_empty = (0..256).all(|i| storage.get_value(i) == 0);
+            let is_empty = (0..PersistentStorageRef::SIZE).all(|i| storage.get_value(i) == 0);
 
             if is_empty {
                 (s.sprite_groups().storage().delete_storage)(psa);
@@ -2181,16 +2176,19 @@ pub extern "C" fn openttd_rust_afterload_industry_storages(s: &Services) {
 #[expect(unsafe_code, reason = "field access of the live industries")]
 fn industry_last_accepted() {
     for i in INDUSTRY_POOL.iter() {
-        // SAFETY: A live item, which nothing else reaches while its slots are borrowed.
-        let accepted = unsafe { &mut (*i).accepted };
         /* Make sure last_cargo_accepted_at is copied to elements for every valid input cargo.
          * The loading routine should put the original singular value into the first array element. */
-        for n in 0..accepted.len() {
-            accepted[n].last_accepted = if is_valid_cargo_type(accepted[n].cargo) {
-                accepted[0].last_accepted
-            } else {
-                EconomyTime::MIN_DATE
-            };
+        for slot in 0..industry::accepted_count(i) {
+            let a = industry::accepted(i, slot);
+            // SAFETY: A live slot of a live item; field-sized accesses, and the shared accessor's
+            // borrow ends with its read.
+            unsafe {
+                (*a).last_accepted = if is_valid_cargo_type((*a).cargo) {
+                    (*industry::get_accepted(i, 0)).last_accepted
+                } else {
+                    EconomyTime::MIN_DATE
+                };
+            }
         }
     }
 }

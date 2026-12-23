@@ -22,7 +22,7 @@
     "kind": "growth",
     "reason": "AfterLoadGame calls each industry statement once at its old place, between conversions of records C++ still holds. C++ gets the subsidy pool's stable owner once, its delete for SLV_125, the old loader's subsidy chunk, InitializeIndustries and the count of a type's industries.",
     "retirement_condition": "The afterload exports when AfterLoadGame is Rust; subsidy_delete with SLV_125; the pool and the type count with the last C++ window or script that reads them; industry_initialize when InitializeGame is Rust; the loader export when the old loader's chunk tables are Rust.",
-    "retiring_owner": "#669 (AfterLoadGame, old loader, script API); #635 PR 4 (SLV_125); Phase 5 (subsidy and small map windows); Phase 4 (InitializeGame)"
+    "retiring_owner": "#669 (AfterLoadGame, old loader); #635 PR 4 (SLV_125); #635 PR 5 (the pool's and the type count's script readers); Phase 5 (subsidy and small map windows); Phase 4 (InitializeGame)"
   },
   {
     "added": {

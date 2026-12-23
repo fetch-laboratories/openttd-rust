@@ -276,7 +276,7 @@ pub(crate) unsafe fn generate_industries(
 pub(crate) fn check_industries(s: &Services, g: &GenerationServices) {
     let mut count = 0;
     for it in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
-        if super::get_industry_type_count(IndustryType::from_base(it), s) > 0 {
+        if super::get_industry_type_count(IndustryType::from_base(it)) > 0 {
             continue; // Types of existing industries can be skipped.
         }
         let mut force_at_least_one = false;

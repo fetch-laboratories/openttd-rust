@@ -370,7 +370,7 @@ fn produced(i: *mut Industry, slot: usize) -> *mut ProducedCargo {
     // original's subscript requires; the vector's borrow ends here.
     unsafe { (*i).produced.as_mut_ptr().add(slot) }
 }
-fn accepted(i: *mut Industry, slot: usize) -> *mut AcceptedCargo {
+pub(crate) fn accepted(i: *mut Industry, slot: usize) -> *mut AcceptedCargo {
     // SAFETY: A live industry under the game-state mutex, and `slot` is below the length, as the
     // original's subscript requires; the vector's borrow ends here.
     unsafe { (*i).accepted.as_mut_ptr().add(slot) }
@@ -379,7 +379,7 @@ fn produced_count(i: *mut Industry) -> usize {
     // SAFETY: A live industry under the game-state mutex; the vector's borrow ends here.
     unsafe { (*i).produced.len() }
 }
-fn accepted_count(i: *mut Industry) -> usize {
+pub(crate) fn accepted_count(i: *mut Industry) -> usize {
     // SAFETY: A live industry under the game-state mutex; the vector's borrow ends here.
     unsafe { (*i).accepted.len() }
 }
@@ -392,7 +392,7 @@ unsafe fn get_produced(i: *const Industry, slot: usize) -> *const ProducedCargo 
     produced.get(slot).map_or(&raw const EMPTY, ptr::from_ref)
 }
 /// `Industry::GetAccepted`. The shared empty slot is immutable, as in the header.
-unsafe fn get_accepted(i: *const Industry, slot: usize) -> *const AcceptedCargo {
+pub(crate) unsafe fn get_accepted(i: *const Industry, slot: usize) -> *const AcceptedCargo {
     struct Empty(AcceptedCargo);
     // SAFETY: immutable static, null history pointer; no mutation is exposed.
     unsafe impl Sync for Empty {}
@@ -829,7 +829,7 @@ fn check_industry_close_down_protection(o: Observation, s: &Services) -> bool {
         return false;
     }
     !o.behaviour.test(IndustryBehaviour::CanCloseLastInstance)
-        && get_industry_type_count(o.kind, s) <= 1
+        && get_industry_type_count(o.kind) <= 1
 }
 const PERCENT_TRANSPORTED_60: u32 = 153;
 const PERCENT_TRANSPORTED_80: u32 = 204;
@@ -1434,8 +1434,8 @@ fn setup_target_count(s: &Services) {
     clippy::cast_possible_truncation,
     reason = "GetIndustryTypeCount's static_cast<uint16_t> of the registry size"
 )]
-pub(crate) fn get_industry_type_count(it: IndustryType, s: &Services) -> u16 {
-    native_assert!(s.assertions() => it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
+pub(crate) fn get_industry_type_count(it: IndustryType) -> u16 {
+    native_assert!(it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
     industries_of_type_count(it) as u16
 }
 /// Try to place the industry in the game. Since there is no feedback why placement fails,
@@ -1454,7 +1454,7 @@ fn place_industry(
         let tile = world
             .dimensions
             .random_tile_seed(world.size_y(), s.shared().random());
-        // SAFETY: `builder` and `s` are live for the synchronous creation attempt.
+        // SAFETY: `s` is live for the synchronous creation attempt.
         let ind =
             unsafe { transaction::create_new_industry_with_services(tile, kind, creation_type, s) };
         if !ind.is_null() {
@@ -1483,21 +1483,21 @@ fn try_build_new_industry(s: &Services) {
     for it in industry_types() {
         let f = builddata(b, it);
         let difference =
-            unsafe { i32::from((*f).target_count) } - i32::from(get_industry_type_count(it, s));
+            unsafe { i32::from((*f).target_count) } - i32::from(get_industry_type_count(it));
         missing = missing.wrapping_add(difference);
         // This type may not be built now.
         if unsafe { (*f).wait_count > 0 } {
             continue;
         }
         if difference > 0 {
-            if i32::from(get_industry_type_count(it, s)) == 0
+            if i32::from(get_industry_type_count(it)) == 0
                 && unsafe { (*f).min_number > 0 }
                 // An industry that should exist at least once, is not available. Force it,
                 // trying the most needed one first.
                 && (forced_build == IndustryType::NUM_INDUSTRYTYPES
                     || difference
                         > unsafe { i32::from((*builddata(b, forced_build)).target_count) }
-                            - i32::from(get_industry_type_count(forced_build, s)))
+                            - i32::from(get_industry_type_count(forced_build)))
             {
                 forced_build = it;
             }
@@ -1527,7 +1527,7 @@ fn try_build_new_industry(s: &Services) {
                 // Type may not be built now.
                 if unsafe { (*f).wait_count == 0 } {
                     let difference = unsafe { i32::from((*f).target_count) }
-                        - i32::from(get_industry_type_count(it, s));
+                        - i32::from(get_industry_type_count(it));
                     // Too many of this kind.
                     if difference > 0 {
                         if count == 1 || r < difference as u32 {
@@ -1540,7 +1540,7 @@ fn try_build_new_industry(s: &Services) {
             }
             native_assert!(s.assertions() => it.base() < IndustryType::NUM_INDUSTRYTYPES.base()
                     && unsafe { (*builddata(b, it)).target_count }
-                        > get_industry_type_count(it, s));
+                        > get_industry_type_count(it));
             it
         } else {
             forced_build
