@@ -1872,7 +1872,13 @@ mod evidence_tests {
         &OBJECTIVES
     }
     extern "C" fn change_window_owner(old: Owner, new: Owner) {
-        trace(format!("window owner {} {}", old.base(), new.base()));
+        // The stations have their new owner by now.
+        let station = station_owner().base();
+        trace(format!(
+            "window owner {} {} station {station}",
+            old.base(),
+            new.base()
+        ));
     }
     extern "C" fn close_company_windows(c: CompanyID) {
         trace(format!("close windows {}", c.base()));
@@ -2126,7 +2132,9 @@ mod evidence_tests {
 
     /// The walk's calls of a takeover of company 1 by company 0 after its towns, in order.
     fn takeover_walk() -> Vec<String> {
-        ["window owner 1 0", "screen"].map(str::to_owned).to_vec()
+        ["window owner 1 0 station 0", "screen"]
+            .map(str::to_owned)
+            .to_vec()
     }
 
     /// Evidence 3: `DoAcquireCompany`, hostile and not: the merger news with both names and, when not
