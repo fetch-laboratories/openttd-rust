@@ -6,15 +6,16 @@
  */
 
 //! Industry initialization, tile planting and nearby-station policy. World callbacks can
-//! inspect partially initialized owners.
+//! inspect partially initialized industries.
 use super::{
-    Accepted, Industry, Produced, Services, SpecHandle, TransactionContext, accepted, fields,
-    produced,
+    AcceptedCargo, Industry, IndustryControlFlags, ProducedCargo, Services, SpecHandle,
+    TransactionContext, accepted, produced,
 };
 use crate::bitmath_func::gb;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::Owner;
+use crate::company_type::{CompanyID, Owner};
+use crate::gfx_type::Colours;
 use crate::newgrf_commons::error_unknown_callback_result;
 use crate::water_map::WaterClass;
 use crate::window_func::set_window_dirty;
@@ -34,7 +35,6 @@ use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::CALLBACK_FAILED;
 use crate::newgrf_callbacks::{CallbackID, IndustryCallbackMask, IndustryCallbackMasks};
 use crate::tile_type::TileIndex;
-use crate::tilearea::TileArea;
 
 /// One `IndustrySpec::layouts` entry, read in place.
 pub use crate::industrytype::Layout as LayoutHandle;
@@ -48,7 +48,6 @@ pub(crate) fn layout_tile(layout: *const LayoutHandle, n: usize) -> LayoutTile {
         gfx: tile.gfx,
     }
 }
-pub use crate::station_type::Station as StationHandle;
 #[repr(C)]
 pub struct CargoLists {
     pub produced: [u8; INDUSTRY_NUM_OUTPUTS],
@@ -69,7 +68,6 @@ pub struct ConstructionRequest {
     pub tile: u32,
     pub size_x: u32,
     pub size_y: u32,
-    pub id: u16,
     pub random_bits: u16,
     pub kind: u8,
     pub founder: u8,
@@ -77,7 +75,6 @@ pub struct ConstructionRequest {
 #[repr(C)]
 #[derive(Debug)]
 pub struct ConstructionServices {
-    pub set_town: unsafe extern "C" fn(*mut crate::industry::tile::ShellHandle, *const TownHandle),
     pub clear_tile: unsafe extern "C" fn(u32, u16),
     pub make_industry: unsafe extern "C" fn(u32, u16, u16, u32, u8),
     pub set_construction_counter: unsafe extern "C" fn(u32, u8),
@@ -86,36 +83,25 @@ pub struct ConstructionServices {
 }
 /// `PopulateStationsNearby`: populate an industry's list of nearby stations, and the
 /// stations' lists of nearby industries.
-fn populate(
-    industry: *mut crate::industry::tile::ShellHandle,
-    id: IndustryID,
-    owner: *mut Industry,
-    s: &Services,
-) {
+fn populate(i: *mut Industry, id: IndustryID, s: &Services) {
     let cc = crate::station::Ctx::from_shared(s.shared());
-    let neutral = (cc.c.industry_neutral)(industry);
+    let neutral = super::neutral_station(i);
     if !neutral.is_null() && !s.shared().settings().station_serve_neutral() {
         // Industry has a neutral station. Use it and ignore any other nearby stations.
-        // SAFETY: Live owners; immediate mutations.
+        // SAFETY: Live industry and station; immediate mutations.
         unsafe {
-            (*super::stations_near(owner)).insert(neutral, (cc.c.id)(neutral));
-            crate::station::set_neutral_industry((cc.c.owner)(neutral), industry, id);
+            (*super::stations_near(i)).insert(neutral, (cc.c.id)(neutral));
+            crate::station::set_neutral_industry((cc.c.owner)(neutral), i, id);
         }
         return;
     }
-    crate::station::for_all_stations_around_tiles(super::location(owner), &cc, |st, tile| {
+    crate::station::for_all_stations_around_tiles(super::location(i), &cc, |st, tile| {
         if !super::tile_belongs_to_industry(&crate::map_func::World::new(s.shared()), tile, id) {
             return false;
         }
-        // SAFETY: Live owner; immediate mutation.
-        unsafe { (*super::stations_near(owner)).insert(st.station, st.id) };
-        crate::station::add_industry_to_deliver(
-            st.station,
-            (cc.c.owner)(st.station),
-            industry,
-            tile,
-            &cc,
-        );
+        // SAFETY: A live industry; immediate mutation.
+        unsafe { (*super::stations_near(i)).insert(st.station, st.id) };
+        crate::station::add_industry_to_deliver(st.station, (cc.c.owner)(st.station), i, tile, &cc);
         false
     });
 }
@@ -123,8 +109,7 @@ fn populate(
 /// `DoCreateNewIndustry` calls.
 fn industry_callback(
     r: &super::resolver::ResolverServices,
-    industry: *mut crate::industry::tile::ShellHandle,
-    owner: *mut Industry,
+    i: *mut Industry,
     callback: CallbackID,
     param1: u32,
     param2: u32,
@@ -137,8 +122,8 @@ fn industry_callback(
             callback_param2: param2,
             ..super::resolver::IndustriesResolverArgs::new(
                 TileIndex::INVALID_TILE,
-                industry,
-                super::industry_type(owner),
+                i,
+                super::industry_type(i),
             )
         },
         crate::newgrf_spritegroup::RegisterSpan::EMPTY,
@@ -151,8 +136,7 @@ fn industry_callback(
     reason = "DoCreateNewIndustry's cargo-type callbacks keep the original's implicit C++ integer conversions"
 )]
 fn cargo_callbacks(
-    industry: *mut crate::industry::tile::ShellHandle,
-    owner: *mut Industry,
+    i: *mut Industry,
     indspec: *const SpecHandle,
     lists: &CargoLists,
     output: bool,
@@ -165,11 +149,12 @@ fn cargo_callbacks(
         CallbackID::CBID_INDUSTRY_INPUT_CARGO_TYPES
     };
     // Clear all input or output cargo types.
+    // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
     unsafe {
         if output {
-            (*owner).produced.clear();
+            (*i).produced.clear();
         } else {
-            (*owner).accepted.clear();
+            (*i).accepted.clear();
         }
     }
     // Query actual types.
@@ -187,7 +172,7 @@ fn cargo_callbacks(
         INDUSTRY_ORIGINAL_NUM_INPUTS
     };
     for j in 0..maxcargoes {
-        let res = industry_callback(r, industry, owner, callback, j as u32, 0);
+        let res = industry_callback(r, i, callback, j as u32, 0);
         if res == CALLBACK_FAILED || gb(u32::from(res), 0, 8) == u32::from(u8::MAX) {
             break;
         }
@@ -213,17 +198,14 @@ fn cargo_callbacks(
         if !is_valid_cargo_type(cargo) && !unlimited {
             // As slots are allocated as needed now, this means we do need to add a slot
             // for the invalid cargo.
+            // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
             unsafe {
                 if output {
-                    (*owner).produced.push(Produced {
-                        cargo: CargoType::INVALID_CARGO.base(),
-                        ..Produced::default()
-                    });
+                    (*i).produced
+                        .push(ProducedCargo::new(CargoType::INVALID_CARGO));
                 } else {
-                    (*owner).accepted.push(Accepted {
-                        cargo: CargoType::INVALID_CARGO.base(),
-                        ..Accepted::default()
-                    });
+                    (*i).accepted
+                        .push(AcceptedCargo::new(CargoType::INVALID_CARGO));
                 }
             }
             continue;
@@ -241,11 +223,12 @@ fn cargo_callbacks(
             };
             break;
         }
+        // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
         let duplicate = unsafe {
             if output {
-                (0..j).any(|n| (*produced(owner, n)).cargo == cargo.base())
+                (0..j).any(|n| (*produced(i, n)).cargo == cargo)
             } else {
-                (0..j).any(|n| (*accepted(owner, n)).cargo == cargo.base())
+                (0..j).any(|n| (*accepted(i, n)).cargo == cargo)
             }
         };
         if duplicate {
@@ -255,17 +238,12 @@ fn cargo_callbacks(
             };
             break;
         }
+        // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
         unsafe {
             if output {
-                (*owner).produced.push(Produced {
-                    cargo: cargo.base(),
-                    ..Produced::default()
-                });
+                (*i).produced.push(ProducedCargo::new(cargo));
             } else {
-                (*owner).accepted.push(Accepted {
-                    cargo: cargo.base(),
-                    ..Accepted::default()
-                });
+                (*i).accepted.push(AcceptedCargo::new(cargo));
             }
         }
     }
@@ -275,8 +253,8 @@ fn cargo_callbacks(
 /// construction) and initial random bits; `context` carries the transaction's services.
 ///
 /// # Safety
-/// Live newly allocated shell/owner, builder and immutable request/spec/layout.
-/// Native town/station relationships remain native. Resolver and world callbacks
+/// Live newly allocated industry, builder and immutable request/spec/layout.
+/// Resolver and world callbacks
 /// may reenter; raw scalar/slot access ends before every such call. Panics abort.
 #[allow(
     clippy::cast_possible_truncation,
@@ -287,8 +265,7 @@ fn cargo_callbacks(
     reason = "DoCreateNewIndustry is ported as the original's single body; its length is tracked in the Clippy debt ledger"
 )]
 pub(crate) unsafe fn do_create_new_industry(
-    industry: *mut crate::industry::tile::ShellHandle,
-    owner: *mut Industry,
+    i: *mut Industry,
     request: &ConstructionRequest,
     context: &TransactionContext,
 ) {
@@ -298,15 +275,16 @@ pub(crate) unsafe fn do_create_new_industry(
     let (tile, kind, id) = (
         TileIndex::from_base(req.tile),
         IndustryType::from_base(req.kind),
-        IndustryID::from_base(req.id),
+        super::industry_index(i),
     );
     let map = crate::map_func::Map::from_log_x(req.size_x.ilog2());
     let indspec = get_industry_spec(kind);
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
-        (*owner).metadata.tile = tile.base();
-        (*owner).metadata.width = 1;
-        (*owner).metadata.height = 1;
-        (*owner).metadata.kind = kind.base();
+        (*i).location.tile = tile;
+        (*i).location.w = 1;
+        (*i).location.h = 1;
+        (*i).r#type = kind;
         super::industry_registry_insert(context.builder, kind, id);
     }
     let lists = unsafe {
@@ -322,13 +300,14 @@ pub(crate) unsafe fn do_create_new_industry(
         }
     }
     for index in 0..produced_count {
+        // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
         unsafe {
-            (*owner).produced.push(Produced {
-                cargo: lists.produced[index],
-                ..Produced::default()
-            });
+            (*i).produced.push(ProducedCargo::new(CargoType::from_base(
+                lists.produced[index],
+            )));
         }
-        unsafe { (*produced(owner, index)).rate = (*indspec).production_rate[index] };
+        // SAFETY: A live slot of the industry under the game-state mutex; one field-sized store.
+        unsafe { (*produced(i, index)).rate = (*indspec).production_rate[index] };
     }
     let mut accepted_count = 0;
     for (index, cargo) in lists.accepted.iter().enumerate() {
@@ -337,46 +316,51 @@ pub(crate) unsafe fn do_create_new_industry(
         }
     }
     for index in 0..accepted_count {
+        // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
         unsafe {
-            (*owner).accepted.push(Accepted {
-                cargo: lists.accepted[index],
-                ..Accepted::default()
-            });
+            (*i).accepted.push(AcceptedCargo::new(CargoType::from_base(
+                lists.accepted[index],
+            )));
         }
     }
     let callbacks = IndustryCallbackMasks::from_base(unsafe { (*indspec).callback_mask });
     // Randomize initial production if non-original economy is used and there are no
     // production related callbacks.
     if !super::uses_original_economy(callbacks, prod.economy_type()) {
-        for slot in 0..super::produced_count(owner) {
+        for slot in 0..super::produced_count(i) {
             let random = prod.shared().random_range(256);
-            let p = produced(owner, slot);
+            let p = produced(i, slot);
             let rate = unsafe { u32::from((*p).rate) };
+            // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
             unsafe {
-                (*p).rate = ((random.wrapping_add(128)).wrapping_mul(rate) >> 8)
-                    .min(u32::from(u8::MAX)) as u8;
+                (*p).rate = crate::math::clamp_to_u8(i64::from(
+                    random.wrapping_add(128).wrapping_mul(rate) >> 8,
+                ));
             }
         }
     }
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
-        (cons.set_town)(industry, req.town);
-        (*owner).metadata.owner = Owner::OWNER_NONE.base();
+        (*i).town = req.town.cast_mut();
+        (*i).owner = Owner::OWNER_NONE;
     }
     let random = prod.shared().random() as u16;
-    let state = fields(owner);
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
-        (*owner).metadata.random_colour = gb(u32::from(random), 0, 4) as u8;
-        (*state).counter = gb(u32::from(random), 4, 12) as u16;
-        (*owner).metadata.random = req.random_bits;
-        (*state).was_cargo_delivered = 0;
+        (*i).random_colour = Colours::from_underlying(gb(u32::from(random), 0, 4) as u8);
+        (*i).counter = gb(u32::from(random), 4, 12) as u16;
+        (*i).random = req.random_bits;
+        (*i).was_cargo_delivered = 0;
     }
-    super::set_last_prod_year(owner, crate::timer_game_common::economy_year());
+    super::set_last_prod_year(i, crate::timer_game_common::economy_year());
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
-        (*owner).metadata.founder = req.founder;
-        (*state).ctlflags = 0;
+        (*i).founder = CompanyID::from_base(req.founder);
+        (*i).ctlflags = IndustryControlFlags::EMPTY;
     }
-    let date = crate::timer_game_common::calendar_date().base();
-    unsafe { (*owner).metadata.construction_date = date };
+    let date = crate::timer_game_common::calendar_date();
+    // SAFETY: A live industry under the game-state mutex; one field-sized store.
+    unsafe { (*i).construction_date = date };
     let construction_type = if (prod.environment().editor)() {
         IndustryConstructionType::ICT_SCENARIO_EDITOR
     } else if crate::genworld::generating() {
@@ -384,22 +368,22 @@ pub(crate) unsafe fn do_create_new_industry(
     } else {
         IndustryConstructionType::ICT_NORMAL_GAMEPLAY
     };
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
-        (*owner).metadata.construction_type = construction_type.to_underlying();
+        (*i).construction_type = construction_type.to_underlying();
         // Adding 1 here makes it conform to specs of var44 of varaction2 for industries:
         // 0 = created prior of newindustries, else chosen layout + 1.
-        (*owner).metadata.selected_layout = req.layout_index.wrapping_add(1) as u8;
-        (*owner).metadata.exclusive_supplier = Owner::INVALID_OWNER.base();
-        (*owner).metadata.exclusive_consumer = Owner::INVALID_OWNER.base();
-        (*state).prod_level = super::PRODLEVEL_DEFAULT;
+        (*i).selected_layout = req.layout_index.wrapping_add(1) as u8;
+        (*i).exclusive_supplier = Owner::INVALID_OWNER;
+        (*i).exclusive_consumer = Owner::INVALID_OWNER;
+        (*i).prod_level = super::PRODLEVEL_DEFAULT;
     }
     // Call callbacks after the regular fields got initialised.
     if callbacks.test(IndustryCallbackMask::ProdChangeBuild) {
         let random = prod.shared().random();
         let res = industry_callback(
             prod.resolver(),
-            industry,
-            owner,
+            i,
             CallbackID::CBID_INDUSTRY_PROD_CHANGE_BUILD,
             0,
             random,
@@ -408,10 +392,11 @@ pub(crate) unsafe fn do_create_new_industry(
             if (u16::from(super::PRODLEVEL_MINIMUM)..=u16::from(super::PRODLEVEL_MAXIMUM))
                 .contains(&res)
             {
+                // SAFETY: A live industry under the game-state mutex; no reference spans a call.
                 unsafe {
-                    (*state).prod_level = res as u8;
+                    (*i).prod_level = res as u8;
                 }
-                super::recompute_production_multipliers(owner, prod);
+                super::recompute_production_multipliers(i, prod);
             } else {
                 unsafe {
                     error_unknown_callback_result(
@@ -425,47 +410,54 @@ pub(crate) unsafe fn do_create_new_industry(
     }
     if crate::genworld::generating() {
         if callbacks.test(IndustryCallbackMask::Production256Ticks) {
-            super::industry_production_callback(industry, owner, 1, prod);
-            for slot in 0..super::produced_count(owner) {
-                let p = produced(owner, slot);
-                if is_valid_cargo_type(CargoType::from_base(unsafe { (*p).cargo })) {
+            super::industry_production_callback(i, 1, prod);
+            for slot in 0..super::produced_count(i) {
+                let p = produced(i, slot);
+                // SAFETY: A live slot of a live industry, under the game-state mutex; one
+                // field-sized load.
+                if is_valid_cargo_type(unsafe { (*p).cargo }) {
                     let waiting = unsafe { u32::from((*p).waiting) };
                     let production = unsafe { (prod.scale_cargo)(waiting.wrapping_mul(8)) };
+                    // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
                     unsafe {
-                        (*produced(owner, slot)).history[usize::from(LAST_MONTH)].first =
+                        (*produced(i, slot)).history[usize::from(LAST_MONTH)].production =
                             production as u16;
                     }
                 }
+                // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
                 unsafe {
-                    (*produced(owner, slot)).waiting = 0;
+                    (*produced(i, slot)).waiting = 0;
                 }
             }
         }
-        for slot in 0..super::produced_count(owner) {
-            let p = produced(owner, slot);
-            if is_valid_cargo_type(CargoType::from_base(unsafe { (*p).cargo })) {
+        for slot in 0..super::produced_count(i) {
+            let p = produced(i, slot);
+            // SAFETY: A live slot of a live industry, under the game-state mutex; one
+            // field-sized load.
+            if is_valid_cargo_type(unsafe { (*p).cargo }) {
                 let rate = unsafe { u32::from((*p).rate) };
                 let production = unsafe { (prod.scale_cargo)(rate.wrapping_mul(8)) };
-                let p = produced(owner, slot);
+                let p = produced(i, slot);
+                // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
                 unsafe {
-                    (*p).history[usize::from(LAST_MONTH)].first = (*p).history
+                    (*p).history[usize::from(LAST_MONTH)].production = (*p).history
                         [usize::from(LAST_MONTH)]
-                    .first
+                    .production
                     .wrapping_add(production as u16);
                 }
             }
         }
         let month = crate::timer_game_common::economy_month();
+        // SAFETY: A live industry under the game-state mutex; no reference spans a call.
         unsafe {
-            (*state).valid_history =
-                update_valid_history((*state).valid_history, &HISTORY_YEAR, u32::from(month));
+            (*i).valid_history =
+                update_valid_history((*i).valid_history, &HISTORY_YEAR, u32::from(month));
         }
     }
     if callbacks.test(IndustryCallbackMask::DecideColour) {
         let res = industry_callback(
             prod.resolver(),
-            industry,
-            owner,
+            i,
             CallbackID::CBID_INDUSTRY_DECIDE_COLOUR,
             0,
             0,
@@ -480,14 +472,17 @@ pub(crate) unsafe fn do_create_new_industry(
                     );
                 }
             }
-            unsafe { (*owner).metadata.random_colour = gb(u32::from(res), 0, 4) as u8 };
+            // SAFETY: The industry being made; one field-sized store.
+            unsafe {
+                (*i).random_colour = Colours::from_underlying(gb(u32::from(res), 0, 4) as u8);
+            }
         }
     }
     if callbacks.test(IndustryCallbackMask::InputCargoTypes) {
-        cargo_callbacks(industry, owner, indspec, &lists, false, prod.resolver());
+        cargo_callbacks(i, indspec, &lists, false, prod.resolver());
     }
     if callbacks.test(IndustryCallbackMask::OutputCargoTypes) {
-        cargo_callbacks(industry, owner, indspec, &lists, true, prod.resolver());
+        cargo_callbacks(i, indspec, &lists, true, prod.resolver());
     }
     // Plant the tiles.
     let count = unsafe { (*req.layout).len() };
@@ -498,9 +493,10 @@ pub(crate) unsafe fn do_create_new_industry(
                 .wrapping_add(map.diff(i32::from(it.x), i32::from(it.y)).cast_unsigned()),
         );
         if IndustryGfx::from_base(it.gfx) != IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
-            let mut location = super::location(owner);
+            let mut location = super::location(i);
             location.add(cur_tile, map);
-            set_location(owner, location);
+            // SAFETY: The live industry; one field-sized store.
+            unsafe { (*i).location = location };
             let world = crate::map_func::World::new(prod.shared());
             let wc = if world.is_water_tile(cur_tile) {
                 world.get_water_class(cur_tile)
@@ -548,7 +544,9 @@ pub(crate) unsafe fn do_create_new_industry(
         }
     }
     // Call callbacks after all tiles have been created.
-    super::lifecycle::tiles(super::location(owner), req.size_x, |cur_tile| unsafe {
+    // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
+    // held.
+    super::lifecycle::tiles(super::location(i), req.size_x, |cur_tile| unsafe {
         if super::tile_belongs_to_industry(
             &crate::map_func::World::new(prod.shared()),
             cur_tile,
@@ -564,7 +562,8 @@ pub(crate) unsafe fn do_create_new_industry(
             );
         }
     });
-    let kind = IndustryType::from_base(unsafe { (*owner).metadata.kind });
+    // SAFETY: A live industry under the game-state mutex; one field-sized load.
+    let kind = unsafe { (*i).r#type };
     let behaviour = IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour });
     if behaviour.test(IndustryBehaviour::PlantOnBuild) {
         let map = super::Map {
@@ -575,7 +574,7 @@ pub(crate) unsafe fn do_create_new_industry(
         for _ in 0..50 {
             // Only the shared service table is borrowed across map/RNG calls.
             // Initialization observes landscape at the original plant branches.
-            super::plant_random_farm_field(owner, id, map, prod, &|| {
+            super::plant_random_farm_field(i, id, map, prod, &|| {
                 prod.shared().settings().landscape()
             });
         }
@@ -587,15 +586,6 @@ pub(crate) unsafe fn do_create_new_industry(
         set_window_dirty(WindowClass::WC_BUILD_INDUSTRY, WindowNumber::from_base(0));
     }
     if !crate::genworld::generating() {
-        populate(industry, id, owner, prod);
-    }
-}
-/// Write `location` back to `Industry::location`.
-fn set_location(owner: *mut Industry, location: TileArea) {
-    // SAFETY: Live owner supplied by the caller's resolved shell; immediate writes.
-    unsafe {
-        (*owner).metadata.tile = location.tile.base();
-        (*owner).metadata.width = location.w;
-        (*owner).metadata.height = location.h;
+        populate(i, id, prod);
     }
 }

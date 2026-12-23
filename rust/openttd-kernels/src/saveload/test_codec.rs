@@ -21,7 +21,7 @@ extern "C" fn end_of_input(_: *mut c_void, _: *mut u8, _: usize, read: *mut usiz
 }
 
 /// `RustIndustryBuilderState()` for the tests: one builder for the test binary.
-extern "C" fn test_builder() -> *mut crate::industry::Builder {
+pub(crate) extern "C" fn test_builder() -> *mut crate::industry::Builder {
     static BUILDER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     std::ptr::with_exposed_provenance_mut(
         *BUILDER.get_or_init(|| {
@@ -32,7 +32,7 @@ extern "C" fn test_builder() -> *mut crate::industry::Builder {
 
 /// `GetRustSpriteGroupServices()` for the tests: the test table with the test builder, made
 /// once for the test binary.
-extern "C" fn test_sprite_groups() -> *const crate::newgrf_spritegroup::Services {
+pub(crate) extern "C" fn test_sprite_groups() -> *const crate::newgrf_spritegroup::Services {
     static TABLE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     std::ptr::with_exposed_provenance(*TABLE.get_or_init(|| {
         let mut table = crate::newgrf_spritegroup::TEST_TABLE;

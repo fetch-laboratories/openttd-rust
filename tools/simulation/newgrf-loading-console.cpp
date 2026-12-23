@@ -2,6 +2,7 @@
 /** @file newgrf-loading-console.cpp Production loading from deterministic on-disk GRFs. */
 #include "stdafx.h"
 #include "vehicle-record-fixture.hpp"
+#include "industry-pool-fixture.hpp"
 #include "engine-record-fixture.hpp"
 #include "console_internal.h"
 #ifndef WITH_RUST
@@ -316,7 +317,7 @@ static void Inspect(bool reload)
 	Require(graph->size == DSG_SIZE_DWORD && subroutine->adjusts[0].divmod_val == 1 && calculated->size == DSG_SIZE_WORD && calculated->ranges.empty() && calculated->default_result.calculated_result && real != nullptr && real->loaded.size() == 2 && real->loading.size() == 1 && calculated->error_group == real->loading[0] && subroutine->default_result.group == real->loading[0] && graph->default_result.group == nullptr && random != nullptr && random->groups.size() == 3 && random->triggers == 2, "action2-normalized-graph");
 	Require(Engine::Get(id)->DetermineCapacity(nullptr) == 55, "action2-file-capacity");
 	IndustryGfx gfx = FixtureOverrideGetID(_industile_mngr, 0, file->grfid);
-	Industry *context = *Industry::Iterate().begin();
+	Industry *context = *Industries().Iterate().begin();
 	IndustryTileResolverObject tile_resolver(gfx, context->location.tile, context);
 	const auto *layout = tile_resolver.Resolve<TileLayoutSpriteGroup>();
 	Require(layout != nullptr && layout->dts.seq.size() == 1 && layout->dts.registers.size() == 2, "action2-layout-parsed");
@@ -330,7 +331,7 @@ static void Inspect(bool reload)
 		Require(production != nullptr && production->version == variant && (variant != 0 || (production->subtract_input[0] == -2 && production->add_output[0] == 7)), "action2-production-parsed");
 		if (reload) {
 			bool found = false;
-			for (const Industry *industry : Industry::Iterate()) found |= industry->type == FixtureOverrideGetID(_industry_mngr, variant, file->grfid) && industry->produced[0].waiting >= 7;
+			for (const Industry *industry : Industries().Iterate()) found |= industry->type == FixtureOverrideGetID(_industry_mngr, variant, file->grfid) && industry->produced[0].waiting >= 7;
 			Require(found, "action2-industry-reload");
 		}
 	}
@@ -715,7 +716,7 @@ static void Action2Consumers()
 			if (!IsTileType(tile, MP_CLEAR) || GetTileSlope(tile) != SLOPE_FLAT || TileHeight(tile) == 0) continue;
 			auto cost = Command<CMD_BUILD_INDUSTRY>::Do(DoCommandFlag::Execute, tile, type, 0, true, 485 + variant);
 			if (!cost.Succeeded()) continue;
-			for (Industry *industry : Industry::Iterate()) {
+			for (Industry *industry : Industries().Iterate()) {
 				if (industry->type != type) continue;
 				auto before = industry->produced[0].waiting;
 				IndustryProductionCallback(industry, 1);

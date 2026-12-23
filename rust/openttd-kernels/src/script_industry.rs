@@ -8,11 +8,10 @@
 //! Class that handles all industry related functions (`script/api/script_industry.cpp`): the
 //! validity query the news wrapper uses.
 
+use crate::industry::INDUSTRY_POOL;
 use crate::industry_type::IndustryID;
-use crate::script_host::{self, Services};
 
 /// `ScriptIndustry::IsValidIndustry`: checks whether the given industry index is valid.
-pub(crate) fn is_valid_industry(s: &Services, industry_id: IndustryID) -> bool {
-    let objectives = script_host::objectives(s);
-    (objectives.industry_valid)(u32::from(industry_id.base()))
+pub(crate) fn is_valid_industry(industry_id: IndustryID) -> bool {
+    INDUSTRY_POOL.get_if_valid(industry_id).is_some()
 }

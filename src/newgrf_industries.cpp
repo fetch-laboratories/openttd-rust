@@ -29,7 +29,6 @@
 #include "rust/services_newgrf.h"
 #include "rust/services_cargo.h"
 #include "rust/services_map.h"
-#include "rust/industry_shell_services.h"
 #include "rust/industry_generation_adapter.hpp"
 #include "rust/town_services.h"
 #include "rust/environment_services.h"
@@ -60,7 +59,7 @@
 
 /* virtual */ void IndustriesScopeResolver::StorePSA(uint pos, int32_t value)
 {
-	openttd_rust_storage_industry(&GetIndustryResolverServices(), &GetRustStorageServices(), &this->context, pos, value);
+	openttd_rust_storage_industry(&GetRustStorageServices(), &this->context, pos, value);
 }
 
 /**
@@ -78,7 +77,7 @@ IndustriesResolverObject::IndustriesResolverObject(TileIndex tile, Industry *ind
 	: ResolverObject(openttd_rust_industry_grffile(type), callback, callback_param1, callback_param2),
 	industries_scope(*this, tile, indus, type, random_bits)
 {
-	openttd_rust_industry_resolver_root(this->CommonState(), indus, type, &GetIndustryResolverServices());
+	openttd_rust_industry_resolver_root(this->CommonState(), indus, type);
 }
 
 /**
@@ -136,7 +135,7 @@ uint32_t GetIndustryProbabilityCallback(IndustryType type, IndustryAvailabilityC
  */
 void IndustryProductionCallback(Industry *ind, int reason)
 {
-	openttd_rust_industry_production_callback(ind, ind->production_owner.get(), reason, &GetIndustryRustServices());
+	openttd_rust_industry_production_callback(ind, reason, &GetIndustryRustServices());
 }
 
 /**
@@ -148,14 +147,14 @@ void IndustryProductionCallback(Industry *ind, int reason)
  */
 bool IndustryTemporarilyRefusesCargo(Industry *ind, CargoType cargo_type)
 {
-	assert(ind->IsCargoAccepted(cargo_type));
-	return openttd_rust_industry_refuses(ind, ind->production_owner.get(), cargo_type, &GetIndustryResolverServices());
+	assert(IsCargoAccepted(ind, cargo_type));
+	return openttd_rust_industry_refuses(ind, cargo_type, &GetIndustryResolverServices());
 }
 
 IndustriesScopeResolver::IndustriesScopeResolver(ResolverObject &ro, TileIndex tile, Industry *industry, IndustryType type, uint32_t random_bits)
 	: ScopeResolver(ro)
 {
-	openttd_rust_industries_scope_new(&this->context, tile.base(), industry, type, random_bits, &GetIndustryResolverServices());
+	openttd_rust_industries_scope_new(&this->context, tile.base(), industry, type, random_bits);
 }
 ScopeResolver *IndustriesResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t)
 {
@@ -171,12 +170,9 @@ const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept
 		.shared = &GetRustSharedServices(),
 		.lifecycle = &GetIndustryLifecycleRustServices(),
 		.tile = &GetIndustryTileServices(),
-		.get = [](uint16_t id) noexcept -> OpenTTDIndustryResolverRef { Industry *i = RustIndustryByID(id); return {RustIndustryCanonicalOwner(i), OpenTTDIndustryTown(i)}; },
 		.clean_gfx = [](uint32_t tile) noexcept { return GetCleanIndustryGfx(TileIndex(tile)); },
 		.water_distance = RustClosestWaterDistance,
 		.town_id = RustTownAuthorityIndex,
-		.psa = [](Industry *industry) noexcept { return industry->psa == nullptr ? nullptr : industry->psa->record; },
-		.set_psa = [](Industry *industry, PersistentStorage *psa) noexcept { industry->psa = psa; },
 		.unhandled = [](uint8_t variable, bool tile, bool missing, uint16_t callback) noexcept {
 			if (missing) Debug(grf, 1, "Unhandled variable 0x{:X} (no available industry) in callback 0x{:x}", variable, callback);
 			else if (tile) Debug(grf, 1, "Unhandled industry tile variable 0x{:X}", variable);
@@ -184,7 +180,6 @@ const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept
 		},
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<IndustriesResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<IndustriesResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
-		.town = OpenTTDIndustryTownHandle,
 	};
 	return services;
 }

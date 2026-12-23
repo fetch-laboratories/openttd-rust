@@ -15,9 +15,14 @@ namespace RustHistory {
 /** Generic history elements retain the original templates; production owners specialize this. */
 template <typename T> struct Operations;
 
-struct IndustryOperations {
-	using Element = OpenTTDIndustryPair;
-	static constexpr auto Get = openttd_rust_history_get_industry;
+template <> struct Operations<IndustryAcceptedHistory> {
+	using Element = IndustryAcceptedHistory;
+	static constexpr auto Get = openttd_rust_history_get_accepted;
+};
+
+template <> struct Operations<IndustryProducedHistory> {
+	using Element = IndustryProducedHistory;
+	static constexpr auto Get = openttd_rust_history_get_produced;
 };
 
 struct TownOperations {

@@ -15,19 +15,19 @@
 
 ScriptIndustryList::ScriptIndustryList(HSQUIRRELVM vm)
 {
-	ScriptList::FillList<Industry>(vm, this);
+	ScriptList::FillList(vm, this, _industry_pool.Iterate(), [](const Industry *) { return true; });
 }
 
 ScriptIndustryList_CargoAccepting::ScriptIndustryList_CargoAccepting(CargoType cargo_type)
 {
-	ScriptList::FillList<Industry>(this,
-		[cargo_type](const Industry *i) { return i->IsCargoAccepted(cargo_type); }
+	ScriptList::FillList(this, _industry_pool.Iterate(),
+		[cargo_type](const Industry *i) { return ::IsCargoAccepted(i, cargo_type); }
 	);
 }
 
 ScriptIndustryList_CargoProducing::ScriptIndustryList_CargoProducing(CargoType cargo_type)
 {
-	ScriptList::FillList<Industry>(this,
-		[cargo_type](const Industry *i) { return i->IsCargoProduced(cargo_type); }
+	ScriptList::FillList(this, _industry_pool.Iterate(),
+		[cargo_type](const Industry *i) { return ::IsCargoProduced(i, cargo_type); }
 	);
 }

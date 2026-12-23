@@ -5,33 +5,25 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Industry metadata commands and native shell ownership changes.
-//! Lookups resolve once; command checks and writes follow the native source order.
-use super::{Industry, ShellHandle};
-use super::{IndustryControlFlag, IndustryControlFlags, PRODLEVEL_MAXIMUM, PRODLEVEL_MINIMUM};
+//! Industry metadata commands and tile ownership changes. Lookups resolve once; command checks
+//! and writes follow the native source order.
+use super::{INDUSTRY_POOL, Industry, IndustryControlFlag, IndustryControlFlags};
+use super::{PRODLEVEL_MAXIMUM, PRODLEVEL_MINIMUM};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::industry_type::IndustryID;
 use crate::news_func::add_industry_news_item;
 use crate::services::ByteSpan;
+use crate::services::Services as Shared;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringID, StringParameterData::Integer};
 use crate::table::strings::{STR_LAST_STRINGID, STR_TOWN_NAME};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct IndustryCommandServices {
-    pub shared: *const crate::services::Services,
-    pub get: unsafe extern "C" fn(u16) -> *mut ShellHandle,
-    pub owner: unsafe extern "C" fn(*mut ShellHandle) -> *mut Industry,
-}
 /// `_current_company == OWNER_DEITY`.
-fn deity(s: &IndustryCommandServices) -> bool {
-    // SAFETY: The shared table is immutable for the process lifetime.
-    crate::company_type::CompanyID::from_base((unsafe { &*s.shared }.current_company)())
-        == crate::company_type::Owner::OWNER_DEITY
+fn deity(s: &Shared) -> bool {
+    CompanyID::from_base((s.current_company)()) == Owner::OWNER_DEITY
 }
 /// `CmdIndustrySetFlags`'s arguments.
 #[derive(Clone, Copy)]
@@ -46,35 +38,34 @@ pub(crate) struct CmdIndustrySetFlags {
 pub(crate) fn cmd_industry_set_flags(
     flags: DoCommandFlags,
     args: CmdIndustrySetFlags,
-    s: &IndustryCommandServices,
+    s: &Shared,
 ) -> bool {
     if !deity(s) {
         return false;
     }
-    let ind = unsafe { (s.get)(args.ind_id.base()) };
-    if ind.is_null() {
+    let Some(i) = INDUSTRY_POOL.get_if_valid(args.ind_id) else {
         return false;
-    }
+    };
     if !args.ctlflags.is_valid() {
         return false;
     }
     if flags.test(DoCommandFlag::Execute) {
-        let owner = unsafe { (s.owner)(ind) };
+        // SAFETY: A live industry under the game-state mutex; no reference spans a call.
         unsafe {
-            (*owner).fields.ctlflags = args.ctlflags.base();
+            (*i).ctlflags = args.ctlflags;
         }
     }
     true
 }
 /// # Safety
-/// Live synchronous pool services; the owner is resolved only for an executing
+/// Live shared table; the industry is resolved once per
 /// command and no reference to its fields survives a callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_set_flags_command_abi(
     id: u16,
     flags: u16,
     value: u8,
-    services: *const IndustryCommandServices,
+    services: *const Shared,
 ) -> u8 {
     u8::from(cmd_industry_set_flags(
         DoCommandFlags::from_base(flags),
@@ -102,7 +93,7 @@ pub(crate) struct CmdIndustrySetProduction {
 pub(crate) fn cmd_industry_set_production(
     flags: DoCommandFlags,
     args: CmdIndustrySetProduction,
-    s: &IndustryCommandServices,
+    s: &Shared,
     production: &super::Services,
 ) -> bool {
     if !deity(s) {
@@ -111,34 +102,32 @@ pub(crate) fn cmd_industry_set_production(
     if args.prod_level < PRODLEVEL_MINIMUM || args.prod_level > PRODLEVEL_MAXIMUM {
         return false;
     }
-    let ind = unsafe { (s.get)(args.ind_id.base()) };
-    if ind.is_null() {
+    let Some(i) = INDUSTRY_POOL.get_if_valid(args.ind_id) else {
         return false;
-    }
+    };
     if flags.test(DoCommandFlag::Execute) {
-        let owner = unsafe { (s.owner)(ind) };
+        // SAFETY: A live industry under the game-state mutex; no reference spans a call.
         unsafe {
-            let ctlflags = IndustryControlFlags::from_base((*owner).fields.ctlflags);
-            (*owner).fields.ctlflags = ctlflags
-                .with(IndustryControlFlags::from_element(
-                    IndustryControlFlag::ExternalProdLevel,
-                ))
-                .base();
-            (*owner).fields.prod_level = args.prod_level;
+            let ctlflags = (*i).ctlflags;
+            (*i).ctlflags = ctlflags.with(IndustryControlFlags::from_element(
+                IndustryControlFlag::ExternalProdLevel,
+            ));
+            (*i).prod_level = args.prod_level;
         }
-        super::recompute_production_multipliers(owner, production);
+        super::recompute_production_multipliers(i, production);
 
         /* Show news message if requested. */
-        let current = unsafe { (*owner).fields.prod_level };
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
+        let current = unsafe { (*i).prod_level };
         if args.show_news && args.prod_level != current {
-            let nt = super::servicing_news_type(super::policy::servicing(ind, owner, production));
+            let nt = super::servicing_news_type(super::policy::servicing(i, production));
 
             /* Set parameters of news string */
             // SAFETY: The command's text argument lives through the synchronous command.
             let custom_news = unsafe { args.custom_news.bytes() };
-            let index = super::industry_index(ind, production);
+            let index = super::industry_index(i);
             let headline = if custom_news.is_empty() {
-                let spec = super::spec_of(owner);
+                let spec = super::spec_of(i);
                 let str = StringID::from_base(if args.prod_level > current {
                     unsafe { (*spec).production_up_text }
                 } else {
@@ -149,7 +138,7 @@ pub(crate) fn cmd_industry_set_production(
                         str,
                         &[
                             Integer(u64::from(STR_TOWN_NAME.base())),
-                            Integer(u64::from(super::town_index(ind, production).base())),
+                            Integer(u64::from(super::town_index(i, production).base())),
                             Integer(u64::from(unsafe { (*spec).name })),
                         ],
                     )
@@ -175,7 +164,7 @@ pub unsafe extern "C" fn openttd_rust_industry_set_production_command_abi(
     level: u8,
     show_news: bool,
     custom_news: ByteSpan,
-    services: *const IndustryCommandServices,
+    services: *const Shared,
     production: *const super::Services,
 ) -> u8 {
     u8::from(cmd_industry_set_production(
@@ -206,44 +195,43 @@ pub(crate) struct CmdIndustrySetExclusivity {
 pub(crate) fn cmd_industry_set_exclusivity(
     flags: DoCommandFlags,
     args: CmdIndustrySetExclusivity,
-    s: &IndustryCommandServices,
+    s: &Shared,
 ) -> bool {
     if !deity(s) {
         return false;
     }
-    let ind = unsafe { (s.get)(args.ind_id.base()) };
-    if ind.is_null() {
+    let Some(i) = INDUSTRY_POOL.get_if_valid(args.ind_id) else {
         return false;
-    }
+    };
     let company_id = args.company_id;
     if company_id != Owner::OWNER_NONE
         && company_id != Owner::INVALID_OWNER
         && company_id != Owner::OWNER_DEITY
-        && !crate::company_base::is_valid_id(unsafe { &*s.shared }, company_id)
+        && !crate::company_base::is_valid_id(s, company_id)
     {
         return false;
     }
     if flags.test(DoCommandFlag::Execute) {
-        let owner = unsafe { (s.owner)(ind) };
+        // SAFETY: A live industry under the game-state mutex; no reference spans a call.
         unsafe {
             if args.consumer {
-                (*owner).metadata.exclusive_consumer = company_id.base();
+                (*i).exclusive_consumer = company_id;
             } else {
-                (*owner).metadata.exclusive_supplier = company_id.base();
+                (*i).exclusive_supplier = company_id;
             }
         }
     }
     true
 }
 /// # Safety
-/// Synchronous native pool and company lookup; owner mutation has no reentry.
+/// Synchronous native company lookup; the mutation has no reentry.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_set_exclusivity_command_abi(
     id: u16,
     flags: u16,
     company: u8,
     consumer: bool,
-    services: *const IndustryCommandServices,
+    services: *const Shared,
 ) -> u8 {
     u8::from(cmd_industry_set_exclusivity(
         DoCommandFlags::from_base(flags),
@@ -268,19 +256,18 @@ pub(crate) struct CmdIndustrySetText {
 pub(crate) fn cmd_industry_set_text(
     flags: DoCommandFlags,
     args: CmdIndustrySetText,
-    s: &IndustryCommandServices,
+    s: &Shared,
 ) -> bool {
     if !deity(s) {
         return false;
     }
-    let ind = unsafe { (s.get)(args.ind_id.base()) };
-    if ind.is_null() {
+    let Some(i) = INDUSTRY_POOL.get_if_valid(args.ind_id) else {
         return false;
-    }
+    };
     if flags.test(DoCommandFlag::Execute) {
-        let owner = unsafe { (s.owner)(ind) };
+        // SAFETY: The caller's live tables and industry, to which no reference is held.
         unsafe {
-            super::set_text(owner, args.text);
+            super::set_text(i, args.text);
             invalidate_window_data(
                 WindowClass::WC_INDUSTRY_VIEW,
                 WindowNumber::from(args.ind_id),
@@ -293,13 +280,13 @@ pub(crate) fn cmd_industry_set_text(
 }
 /// # Safety
 /// Borrowed full encoded byte span remains live through this synchronous call.
-/// Native UI invalidation runs only after the owner text mutation ends.
+/// Native UI invalidation runs only after the text mutation ends.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_set_text_command_abi(
     id: u16,
     flags: u16,
     text: ByteSpan,
-    services: *const IndustryCommandServices,
+    services: *const Shared,
 ) -> u8 {
     u8::from(cmd_industry_set_text(
         DoCommandFlags::from_base(flags),
@@ -313,27 +300,27 @@ pub unsafe extern "C" fn openttd_rust_industry_set_text_command_abi(
 /// Original `ChangeTileOwner_Industry`, after its `Industry::GetByTile` lookup.
 ///
 /// # Safety
-/// Live owner, with no callbacks or surviving reference to metadata.
+/// Live industry, with no callbacks or surviving reference to metadata.
 pub(crate) unsafe fn change_tile_owner_industry(
-    owner: *mut Industry,
+    i: *mut Industry,
     old_owner: Owner,
     new_owner: Owner,
 ) {
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
         // If the founder merges, the industry was created by the merged company
-        if CompanyID::from_base((*owner).metadata.founder) == old_owner {
-            (*owner).metadata.founder = if new_owner == Owner::INVALID_OWNER {
+        if (*i).founder == old_owner {
+            (*i).founder = if new_owner == Owner::INVALID_OWNER {
                 Owner::OWNER_NONE
             } else {
                 new_owner
-            }
-            .base();
+            };
         }
-        if CompanyID::from_base((*owner).metadata.exclusive_supplier) == old_owner {
-            (*owner).metadata.exclusive_supplier = new_owner.base();
+        if (*i).exclusive_supplier == old_owner {
+            (*i).exclusive_supplier = new_owner;
         }
-        if CompanyID::from_base((*owner).metadata.exclusive_consumer) == old_owner {
-            (*owner).metadata.exclusive_consumer = new_owner.base();
+        if (*i).exclusive_consumer == old_owner {
+            (*i).exclusive_consumer = new_owner;
         }
     }
 }

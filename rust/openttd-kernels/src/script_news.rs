@@ -163,7 +163,7 @@ pub(crate) fn create(
             || (args.ref_type == NewsReferenceType::NR_STATION
                 && is_valid_station(shared, StationID::from_base(id16(reference))))
             || (args.ref_type == NewsReferenceType::NR_INDUSTRY
-                && is_valid_industry(s, IndustryID::from_base(id16(reference))))
+                && is_valid_industry(IndustryID::from_base(id16(reference))))
             || (args.ref_type == NewsReferenceType::NR_TOWN
                 && is_valid_town(s, TownID::from_base(id16(reference)))),
     ) {

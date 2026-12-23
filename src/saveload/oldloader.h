@@ -83,6 +83,7 @@ uint8_t OPENTTD_RUST_CALL OldChunkFrame(LoadgameState *ls, int num) noexcept
 }
 
 uint8_t ReadByte(LoadgameState &ls);
+Town *OPENTTD_RUST_CALL OldLoaderRemapTown(uint32_t old_town_index, uint32_t fallback) noexcept;
 bool LoadChunk(LoadgameState &ls, void *base, const OldChunks *chunks);
 
 bool LoadTTDMain(LoadgameState &ls);

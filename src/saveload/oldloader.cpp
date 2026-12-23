@@ -16,6 +16,7 @@
 
 #include "table/strings.h"
 
+#include "../rust/clock_ffi.h"
 #include "../rust/oldloader_table.h"
 #include "../rust/services_ffi.h"
 #include "../rust/service_table_check.hpp"
@@ -46,9 +47,11 @@ static uint8_t OPENTTD_RUST_CALL OldMainFrame(LoadgameState *ls) noexcept
 static const OpenTTDOldLoaderServices &GetRustOldLoaderServices() noexcept
 {
 	static const OpenTTDOldLoaderServices services{
+		.clock = &GetRustClockServices(),
 		.load_ttd_main = OldMainFrame<LoadTTDMain>,
 		.load_tto_main = OldMainFrame<LoadTTOMain>,
 		.map_allocate = RustMapAllocate,
+		.remap_town = OldLoaderRemapTown,
 		.savegame_type = &_savegame_type,
 		.shared = &GetRustSharedServices(),
 		.ttdp_version = &_ttdp_version,

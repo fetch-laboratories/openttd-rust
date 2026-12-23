@@ -608,7 +608,7 @@ struct GenerateLandscapeWindow : public Window {
 
 			case WID_GL_INDUSTRY_PULLDOWN:
 				strs = _num_inds;
-				d = GetStringBoundingBox(GetString(STR_NUM_CUSTOM_NUMBER, GetParamMaxValue(IndustryPool::MAX_SIZE)));
+				d = GetStringBoundingBox(GetString(STR_NUM_CUSTOM_NUMBER, GetParamMaxValue(IndustryID::End().base())));
 				break;
 
 			case WID_GL_TERRAIN_PULLDOWN:
@@ -985,7 +985,7 @@ struct GenerateLandscapeWindow : public Window {
 				break;
 
 			case WID_GL_INDUSTRY_PULLDOWN:
-				_settings_newgame.game_creation.custom_industry_number = Clamp(value, 1, IndustryPool::MAX_SIZE);
+				_settings_newgame.game_creation.custom_industry_number = Clamp(value, 1, IndustryID::End().base());
 				break;
 
 			case WID_GL_TERRAIN_PULLDOWN:

@@ -10,9 +10,7 @@
 #ifndef INDUSTRY_H
 #define INDUSTRY_H
 
-#include "core/flatset_type.hpp"
 #include "misc/history_type.hpp"
-#include "rust/history_adapter.hpp"
 #include "newgrf_storage.h"
 #include "subsidy_type.h"
 #include "industry_map.h"
@@ -21,12 +19,10 @@
 #include "station_base.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
-#	include "rust/industry_adapter.hpp"
-#	include "rust/station_catchment_ffi.h"
-
-
-typedef Pool<Industry, IndustryID, 64> IndustryPool;
-extern IndustryPool _industry_pool;
+#include "rust/industry_adapter.hpp"
+#include "rust/station_catchment_ffi.h"
+#include "rust/owned_bytes.h"
+#include "rust/pool.hpp"
 
 static const TimerGameEconomy::Year PROCESSING_INDUSTRY_ABANDONMENT_YEARS{5}; ///< If a processing industry doesn't produce for this many consecutive economy years, it may close.
 
@@ -59,243 +55,106 @@ enum class IndustryControlFlag : uint8_t {
 };
 using IndustryControlFlags = EnumBitSet<IndustryControlFlag, uint8_t, IndustryControlFlag::End>;
 
+#include "abi-record-industry_history.h"
+#include "abi-record-industry.h"
+#include "rust/history_adapter.hpp"
+/* Industry, the internal data of a functional industry, is defined in Rust (industry/record.rs). */
+
+/** The pool with all industries: Rust's, read in place. */
+inline const RustPoolView<Industry, IndustryID> _industry_pool{openttd_rust_industry_pool()};
+
+/** Percentage of the production that was transported, as a fraction of 255. */
+inline uint8_t PctTransported(const IndustryProducedHistory &history)
+{
+	if (history.production == 0) return 0;
+	return ClampTo<uint8_t>(history.transported * 256 / history.production);
+}
+
 /**
- * Defines the internal data of a functional industry.
+ * Safely get a produced cargo slot, or an empty data if the slot does not exist.
+ * @param i The industry.
+ * @param slot produced cargo slot to retrieve.
+ * @return the real slot, or an empty slot.
  */
-struct Industry : IndustryPool::PoolItem<&_industry_pool> {
-	struct ProducedHistory {
-		uint16_t production = 0; ///< Total produced
-		uint16_t transported = 0; ///< Total transported
+inline const IndustryProducedCargo &GetProduced(const Industry *i, size_t slot)
+{
+	static const IndustryProducedCargo empty{.cargo = INVALID_CARGO, .waiting = 0, .rate = 0, .history = {}};
+	return slot < i->produced.size() ? i->produced[slot] : empty;
+}
 
-		uint8_t PctTransported() const
-		{
-			if (this->production == 0) return 0;
-			return ClampTo<uint8_t>(this->transported * 256 / this->production);
-		}
-	};
-	struct ProducedCargo {
-		CargoType cargo = 0; ///< Cargo type
-		uint16_t waiting = 0; ///< Amount of cargo produced
-		uint8_t rate = 0; ///< Production rate
-		HistoryData<ProducedHistory> history{}; ///< History of cargo produced and transported for this month and 24 previous months
-	};
+/**
+ * Safely get an accepted cargo slot, or an empty data if the slot does not exist.
+ * @param i The industry.
+ * @param slot accepted cargo slot to retrieve.
+ * @return the real slot, or an empty slot.
+ */
+inline const IndustryAcceptedCargo &GetAccepted(const Industry *i, size_t slot)
+{
+	static const IndustryAcceptedCargo empty{.cargo = INVALID_CARGO, .waiting = 0, .accumulated_waiting = 0, .last_accepted = {}, .history = nullptr};
+	return slot < i->accepted.size() ? i->accepted[slot] : empty;
+}
 
-	struct AcceptedHistory {
-		uint16_t accepted = 0; /// Total accepted.
-		uint16_t waiting = 0; /// Average waiting.
-	};
+/**
+ * Get produced cargo slot for a specific cargo type.
+ * @param i The industry.
+ * @param cargo CargoType to find.
+ * @return Iterator pointing to produced cargo slot if it exists, or the end iterator.
+ */
+inline const IndustryProducedCargo *GetCargoProduced(const Industry *i, CargoType cargo)
+{
+	if (!IsValidCargoType(cargo)) return std::end(i->produced);
+	return std::ranges::find(i->produced, cargo, &IndustryProducedCargo::cargo);
+}
 
-	struct AcceptedCargo {
-		CargoType cargo = 0; ///< Cargo type
-		uint16_t waiting = 0; ///< Amount of cargo waiting to processed
-		uint32_t accumulated_waiting = 0; ///< Accumulated waiting total over the last month, used to calculate average.
-		TimerGameEconomy::Date last_accepted{}; ///< Last day cargo was accepted by this industry
-		RustIndustryHistory<HistoryData<AcceptedHistory>> history{};
-		///< History of accepted and waiting cargo.
+/**
+ * Get accepted cargo slot for a specific cargo type.
+ * @param i The industry.
+ * @param cargo CargoType to find.
+ * @return Iterator pointing to accepted cargo slot if it exists, or the end iterator.
+ */
+inline const IndustryAcceptedCargo *GetCargoAccepted(const Industry *i, CargoType cargo)
+{
+	if (!IsValidCargoType(cargo)) return std::end(i->accepted);
+	return std::ranges::find(i->accepted, cargo, &IndustryAcceptedCargo::cargo);
+}
 
-		/**
-		 * Get history data, creating it if necessary.
-		 * @return Accepted history data.
-		 */
-		inline HistoryData<AcceptedHistory> &GetOrCreateHistory()
-		{
-			openttd_rust_industry_history(this);
-			return *this->history;
-		}
-	};
+/** Test if the industry accepts any cargo. */
+inline bool IsCargoAccepted(const Industry *i) { return std::ranges::any_of(i->accepted, [](const auto &a) { return IsValidCargoType(a.cargo); }); }
 
-	using ProducedCargoes = RustIndustryVector<ProducedCargo, true>;
-	using AcceptedCargoes = RustIndustryVector<AcceptedCargo, false>;
-	RustIndustryOwner production_owner{openttd_rust_industry_new(), openttd_rust_industry_destroy};
-	OpenTTDIndustryMetadata &construction_fields = *openttd_rust_industry_metadata(this->production_owner.get());
-	OpenTTDIndustryMetadata &Metadata() const { return this->construction_fields; }
-	OpenTTDIndustryFields &ProductionFields() const { return *openttd_rust_industry_fields(this->production_owner.get()); }
+/** Test if the industry produces any cargo. */
+inline bool IsCargoProduced(const Industry *i) { return std::ranges::any_of(i->produced, [](const auto &p) { return IsValidCargoType(p.cargo); }); }
 
-	TileArea &location = *reinterpret_cast<TileArea *>(&this->Metadata().tile);
-	Town *town = nullptr; ///< Nearest town
-	Station *neutral_station = nullptr; ///< Associated neutral station
-	ValidHistoryMask &valid_history = *reinterpret_cast<ValidHistoryMask *>(&this->ProductionFields().valid_history);
-	ProducedCargoes produced{this->production_owner.get()};
-	AcceptedCargoes accepted{this->production_owner.get()};
-	uint8_t &prod_level = this->ProductionFields().prod_level;
-	uint16_t &counter = this->ProductionFields().counter;
+/** Test if the industry accepts a specific cargo. */
+inline bool IsCargoAccepted(const Industry *i, CargoType cargo) { return std::ranges::any_of(i->accepted, [&cargo](const auto &a) { return a.cargo == cargo; }); }
 
-	IndustryType &type = this->Metadata().type;
-	Owner &owner = *reinterpret_cast<Owner *>(&this->Metadata().owner);
-	Colours &random_colour = *reinterpret_cast<Colours *>(&this->Metadata().random_colour);
-	TimerGameEconomy::Year &last_prod_year = *reinterpret_cast<TimerGameEconomy::Year *>(&this->ProductionFields().last_prod_year);
-	uint8_t &was_cargo_delivered = this->ProductionFields().was_cargo_delivered;
-	IndustryControlFlags &ctlflags = *reinterpret_cast<IndustryControlFlags *>(&this->ProductionFields().ctlflags);
+/** Test if the industry produces a specific cargo. */
+inline bool IsCargoProduced(const Industry *i, CargoType cargo) { return std::ranges::any_of(i->produced, [&cargo](const auto &p) { return p.cargo == cargo; }); }
 
-	PartsOfSubsidy part_of_subsidy{}; ///< NOSAVE: is this industry a source/destination of a subsidy?
-	RustStationList<Station> stations_near{openttd_rust_industry_stations_near(production_owner.get())};
-	mutable std::string cached_name{}; ///< NOSAVE: Cache of the resolved name of the industry
+/**
+ * Get the industry of the given tile (Industry::GetByTile).
+ * @param tile the tile to get the industry from
+ * @pre IsTileType(t, MP_INDUSTRY)
+ * @return the industry
+ */
+inline Industry *GetIndustryByTile(TileIndex tile) { return _industry_pool.Get(GetIndustryIndex(tile).base()); }
 
-	Owner &founder = *reinterpret_cast<Owner *>(&this->Metadata().founder);
-	TimerGameCalendar::Date &construction_date = *reinterpret_cast<TimerGameCalendar::Date *>(&this->Metadata().construction_date);
-	uint8_t &construction_type = this->Metadata().construction_type;
-	uint8_t &selected_layout = this->Metadata().selected_layout;
-	Owner &exclusive_supplier = *reinterpret_cast<Owner *>(&this->Metadata().exclusive_supplier);
-	Owner &exclusive_consumer = *reinterpret_cast<Owner *>(&this->Metadata().exclusive_consumer);
-	bool HasText() const { return openttd_rust_industry_text(this->production_owner.get()).size != 0; }
-	EncodedString GetText() const
-	{
-		auto view = openttd_rust_industry_text(this->production_owner.get());
-		return EncodedString(std::string(reinterpret_cast<const char *>(view.data), view.size));
-	}
-	static OpenTTDByteSpan TextView(const EncodedString &value) { return {reinterpret_cast<const uint8_t *>(value.string.data()), value.string.size()}; }
-	void SetText(const EncodedString &value) { auto text = TextView(value); openttd_rust_industry_set_text(this->production_owner.get(), text.data, text.size); }
+/**
+ * Get the count of industries for this type.
+ * @param type IndustryType to query
+ * @pre type < NUM_INDUSTRYTYPES
+ */
+inline uint16_t GetIndustryTypeCount(IndustryType type)
+{
+	assert(type < NUM_INDUSTRYTYPES);
+	return static_cast<uint16_t>(RustIndustryRegistry{type}.size());
+}
 
-	uint16_t &random = this->Metadata().random;
-
-	PersistentStorage *psa = nullptr; ///< Persistent storage for NewGRF industries.
-
-	Industry(TileIndex tile = INVALID_TILE) { std::construct_at(&this->location, tile, 0, 0); }
-	/** Synchronous resolver shell; its Rust stack owner outlives this shell. */
-	explicit Industry(OpenTTDIndustry *borrowed) : production_owner(borrowed, [](OpenTTDIndustry *) {}) { std::construct_at(&this->location, INVALID_TILE, 0, 0); }
-	~Industry();
-
-	void RecomputeProductionMultipliers();
-
-	/**
-	 * Check if a given tile belongs to this industry.
-	 * @param tile The tile to check.
-	 * @return True if the tile is part of this industry.
-	 */
-	inline bool TileBelongsToIndustry(TileIndex tile) const
-	{
-		return IsTileType(tile, MP_INDUSTRY) && GetIndustryIndex(tile) == this->index;
-	}
-
-	/**
-	 * Safely get a produced cargo slot, or an empty data if the slot does not exist.
-	 * @param slot produced cargo slot to retrieve.
-	 * @return the real slot, or an empty slot.
-	 */
-	inline const ProducedCargo &GetProduced(size_t slot) const
-	{
-		static const ProducedCargo empty{INVALID_CARGO, 0, 0, {}};
-		return slot < this->produced.size() ? this->produced[slot] : empty;
-	}
-
-	/**
-	 * Safely get an accepted cargo slot, or an empty data if the slot does not exist.
-	 * @param slot accepted cargo slot to retrieve.
-	 * @return the real slot, or an empty slot.
-	 */
-	inline const AcceptedCargo &GetAccepted(size_t slot) const
-	{
-		static const AcceptedCargo empty{INVALID_CARGO, 0, 0, {}, {}};
-		return slot < this->accepted.size() ? this->accepted[slot] : empty;
-	}
-
-	/**
-	 * Get produced cargo slot for a specific cargo type.
-	 * @param cargo CargoType to find.
-	 * @return Iterator pointing to produced cargo slot if it exists, or the end iterator.
-	 */
-	inline ProducedCargoes::iterator GetCargoProduced(CargoType cargo)
-	{
-		if (!IsValidCargoType(cargo)) return std::end(this->produced);
-		return std::ranges::find(this->produced, cargo, &ProducedCargo::cargo);
-	}
-
-	/**
-	 * Get produced cargo slot for a specific cargo type (const-variant).
-	 * @param cargo CargoType to find.
-	 * @return Iterator pointing to produced cargo slot if it exists, or the end iterator.
-	 */
-	inline ProducedCargoes::const_iterator GetCargoProduced(CargoType cargo) const
-	{
-		if (!IsValidCargoType(cargo)) return std::end(this->produced);
-		return std::ranges::find(this->produced, cargo, &ProducedCargo::cargo);
-	}
-
-	/**
-	 * Get accepted cargo slot for a specific cargo type.
-	 * @param cargo CargoType to find.
-	 * @return Iterator pointing to accepted cargo slot if it exists, or the end iterator.
-	 */
-	inline AcceptedCargoes::iterator GetCargoAccepted(CargoType cargo)
-	{
-		if (!IsValidCargoType(cargo)) return std::end(this->accepted);
-		return std::ranges::find(this->accepted, cargo, &AcceptedCargo::cargo);
-	}
-
-	/**
-	 * Get accepted cargo slot for a specific cargo type (const-variant).
-	 * @param cargo CargoType to find.
-	 * @return Iterator pointing to accepted cargo slot if it exists, or the end iterator.
-	 */
-	inline AcceptedCargoes::const_iterator GetCargoAccepted(CargoType cargo) const
-	{
-		if (!IsValidCargoType(cargo)) return std::end(this->accepted);
-		return std::ranges::find(this->accepted, cargo, &AcceptedCargo::cargo);
-	}
-
-	/**
-	 * Test if this industry accepts any cargo.
-	 * @return true iff the industry accepts any cargo.
-	 */
-	bool IsCargoAccepted() const { return std::any_of(std::begin(this->accepted), std::end(this->accepted), [](const auto &a) { return IsValidCargoType(a.cargo); }); }
-
-	/**
-	 * Test if this industry produces any cargo.
-	 * @return true iff the industry produces any cargo.
-	 */
-	bool IsCargoProduced() const { return std::any_of(std::begin(this->produced), std::end(this->produced), [](const auto &p) { return IsValidCargoType(p.cargo); }); }
-
-	/**
-	 * Test if this industry accepts a specific cargo.
-	 * @param cargo Cargo type to test.
-	 * @return true iff the industry accepts the given cargo type.
-	 */
-	bool IsCargoAccepted(CargoType cargo) const { return std::any_of(std::begin(this->accepted), std::end(this->accepted), [&cargo](const auto &a) { return a.cargo == cargo; }); }
-
-	/**
-	 * Test if this industry produces a specific cargo.
-	 * @param cargo Cargo type to test.
-	 * @return true iff the industry produces the given cargo types.
-	 */
-	bool IsCargoProduced(CargoType cargo) const { return std::any_of(std::begin(this->produced), std::end(this->produced), [&cargo](const auto &p) { return p.cargo == cargo; }); }
-
-	/**
-	 * Get the industry of the given tile
-	 * @param tile the tile to get the industry from
-	 * @pre IsTileType(t, MP_INDUSTRY)
-	 * @return the industry
-	 */
-	static inline Industry *GetByTile(TileIndex tile)
-	{
-		return Industry::Get(GetIndustryIndex(tile));
-	}
-
-	static void PostDestructor(size_t index);
-
-	/**
-	 * Get the count of industries for this type.
-	 * @param type IndustryType to query
-	 * @pre type < NUM_INDUSTRYTYPES
-	 */
-	static inline uint16_t GetIndustryTypeCount(IndustryType type)
-	{
-		assert(type < NUM_INDUSTRYTYPES);
-		return static_cast<uint16_t>(std::size(industries[type]));
-	}
-
-	inline const std::string &GetCachedName() const
-	{
-		if (this->cached_name.empty()) this->FillCachedName();
-		return this->cached_name;
-	}
-
-	static std::array<RustIndustryRegistry, NUM_INDUSTRYTYPES> industries;
-
-private:
-	void FillCachedName() const;
-};
-
-void ClearAllIndustryCachedNames();
+/** The name of the industry, resolved when it is not cached. The view lasts until the names are cleared. */
+inline std::string_view GetIndustryCachedName(const Industry *i)
+{
+	auto name = openttd_rust_industry_cached_name(const_cast<Industry *>(i));
+	return {reinterpret_cast<const char *>(name.data), name.size};
+}
 
 void PlantRandomFarmField(const Industry *i);
 
@@ -344,9 +203,5 @@ enum IndustryDirectoryInvalidateWindowData : uint8_t {
 void TrimIndustryAcceptedProduced(Industry *ind);
 const OpenTTDIndustryServices &GetIndustryRustServices();
 const OpenTTDIndustryLifecycleServices &GetIndustryLifecycleRustServices();
-OpenTTDIndustryRandomisationSpec IndustryRandomisationSpec(uint32_t tile) noexcept;
-
-template <> struct RustHistory::Operations<Industry::ProducedHistory> : RustHistory::IndustryOperations {};
-template <> struct RustHistory::Operations<Industry::AcceptedHistory> : RustHistory::IndustryOperations {};
 
 #endif /* INDUSTRY_H */

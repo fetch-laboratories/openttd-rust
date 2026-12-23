@@ -113,7 +113,16 @@ static void Layout(const char *name, std::initializer_list<size_t> values)
 
 static void Layouts()
 {
+/* PersistentStorage derives from its pool item, so offsetof is conditionally supported; the base
+ * holds the index alone. */
+#if defined(__GNUC__)
+#	pragma GCC diagnostic push
+#	pragma GCC diagnostic ignored "-Winvalid-offsetof"
+#endif
 #include "abi-layouts.inc"
+#if defined(__GNUC__)
+#	pragma GCC diagnostic pop
+#endif
 
 	static_assert(std::is_same_v<decltype(OpenTTDAbiRecordFixture::tag), uint8_t>);
 	static_assert(std::is_same_v<decltype(OpenTTDAbiRecordFixture::value), uint32_t>);
@@ -319,11 +328,15 @@ static void History()
 	CHECK(openttd_rust_history_is_valid(bits | 2, &leaf, 0) == 1);
 	CHECK(openttd_rust_history_is_valid(bits, &wide, 62) == 1);
 	CHECK(openttd_rust_history_is_valid(bits & ~(UINT64_C(1) << 63), &wide, 62) == 0);
-	std::array<OpenTTDIndustryPair, HISTORY_RECORDS> industry{};
-	industry[1] = {17, 19}; industry[2] = {23, 29};
-	OpenTTDIndustryPair pair{};
-	CHECK(openttd_rust_history_get_industry(industry.data(), bits | 2, &parent, 0, &pair) == 1 && pair.first == 17 && pair.second == 19);
-	CHECK(openttd_rust_history_get_industry(industry.data(), bits | 2, &leaf, 1, &pair) == 0 && pair.first == 23 && pair.second == 29);
+	std::array<IndustryProducedHistory, HISTORY_RECORDS> produced{};
+	produced[1] = {17, 19}; produced[2] = {23, 29};
+	IndustryProducedHistory month{};
+	CHECK(openttd_rust_history_get_produced(produced.data(), bits | 2, &parent, 0, &month) == 1 && month.production == 17 && month.transported == 19);
+	CHECK(openttd_rust_history_get_produced(produced.data(), bits | 2, &leaf, 1, &month) == 0 && month.production == 23 && month.transported == 29);
+	std::array<IndustryAcceptedHistory, HISTORY_RECORDS> accepted{};
+	accepted[1] = {31, 37};
+	IndustryAcceptedHistory taken{};
+	CHECK(openttd_rust_history_get_accepted(accepted.data(), bits | 2, &parent, 0, &taken) == 1 && taken.accepted == 31 && taken.waiting == 37);
 	std::array<OpenTTDTownSuppliedHistory, HISTORY_RECORDS> town{};
 	town[1] = {41, 43};
 	OpenTTDTownSuppliedHistory supplied{};

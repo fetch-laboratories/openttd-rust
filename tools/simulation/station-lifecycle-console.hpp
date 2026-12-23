@@ -4,11 +4,12 @@
 #include "tests/station_spatial_fixture.hpp"
 #endif
 #include "vehicle-record-fixture.hpp"
+#include "industry-pool-fixture.hpp"
 #include "tree_map.h"
 #ifdef WITH_RUST
 #include "rust/ground_ffi.h"
-#include "../tools/simulation/session-fixture.hpp"
 #include "rust/landscape_generation_frame.hpp"
+extern "C" void openttd_test_tile_loop(const OpenTTDGenerationLoop *input);
 #else
 extern TileIndex _cur_tileloop_tile;
 #endif
@@ -56,9 +57,8 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	Backup<StringID> woods_name(woods->string_id, STR_SV_STNAME_FALLBACK);
 	build(at(22, 2), "forest", STR_SV_STNAME_FOREST);
 	woods_name.Restore(); _settings_game.game_creation.landscape = LandscapeType::Temperate;
-	StationNeed(Industry::CanAllocateItem(), __LINE__);
-	Industry *ind = new Industry(); ind->location = TileArea(at(12, 12), 2, 1); ind->town = ClosestTownFromTile(at(12, 12), UINT_MAX); ind->type = 0;
-	ind->produced.resize(1); ind->produced[0].cargo = GetCargoTypeByLabel(CT_COAL);
+	Industry *ind = FixtureNewIndustry(); ind->location = TileArea(at(12, 12), 2, 1); ind->town = ClosestTownFromTile(at(12, 12), UINT_MAX); ind->type = 0;
+	FixtureAddProduced(ind, GetCargoTypeByLabel(CT_COAL));
 	MakeIndustry(at(12, 12), ind->index, 0, 0, WaterClass::Invalid); MakeIndustry(at(13, 12), ind->index, 0, 0, WaterClass::Invalid);
 	auto *spec = const_cast<IndustrySpec *>(GetIndustrySpec(0));
 	Backup<StringID> station_name(spec->station_name, STR_UNDEFINED);
@@ -75,8 +75,7 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	build(at(17, 14), "industry-used", STR_SV_STNAME_TRANSFER);
 	for (Station *st : aliases) delete st;
 	station_name.Restore(); life.Restore();
-	StationNeed(Industry::CanAllocateItem(), __LINE__);
-	Industry *rig = new Industry(); rig->location = TileArea(at(24, 24), 1, 2); rig->town = ClosestTownFromTile(at(24, 24), UINT_MAX); rig->type = 5;
+	Industry *rig = FixtureNewIndustry(); rig->location = TileArea(at(24, 24), 1, 2); rig->town = ClosestTownFromTile(at(24, 24), UINT_MAX); rig->type = 5;
 	MakeIndustry(rig->location.tile, rig->index, GFX_OILRIG_1, 0, WaterClass::Sea);
 	MakeIndustry(at(24, 25), rig->index, GFX_OILRIG_1, 0, WaterClass::Sea); BuildOilRig(rig->location.tile);
 	StationNeed(rig->neutral_station != nullptr && rig->neutral_station->string_id == STR_SV_STNAME_OILFIELD && rig->neutral_station->indtype == IT_INVALID, __LINE__); rig->neutral_station->name = "Owner562 oilrig";
@@ -104,10 +103,7 @@ static void Station562TileLoop(TileIndex tile)
 	const auto saved_cursor = cursor;
 	cursor = tile.base();
 	RustGenerationLoop loop;
-	SessionFixture fixture;
-	fixture.shared.map = &_rust_map_statics;
-	fixture.loop = loop.view;
-	StationNeed(fixture.Run(_game_mode), __LINE__);
+	openttd_test_tile_loop(&loop.view);
 #else
 	auto &cursor = _cur_tileloop_tile;
 	const auto saved_cursor = cursor;

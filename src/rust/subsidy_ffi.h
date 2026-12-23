@@ -28,13 +28,10 @@ struct OpenTTDSubsidyServices {
 	const OpenTTDSharedServices * shared;
 	const OpenTTDTownLeaves * town;
 	const OpenTTDIndustryServices * industry;
-	OpenTTDIndustry *(*industry_owner)(void *) noexcept OPENTTD_SERVICE_DEFAULT(industry_owner);
-	uint16_t (*industry_id)(void *) noexcept OPENTTD_SERVICE_DEFAULT(industry_id);
-	uint32_t (*next_industry)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next_industry);
-	bool (*has_source_flag)(Source, PartOfSubsidy) noexcept OPENTTD_SERVICE_DEFAULT(has_source_flag);
-	void (*set_source_flag)(Source, PartOfSubsidy) noexcept OPENTTD_SERVICE_DEFAULT(set_source_flag);
-	void (*clear_source_flags)(Source) noexcept OPENTTD_SERVICE_DEFAULT(clear_source_flags);
-	bool (*valid_source)(Source) noexcept OPENTTD_SERVICE_DEFAULT(valid_source);
+	bool (*has_source_flag)(uint16_t town, PartOfSubsidy) noexcept OPENTTD_SERVICE_DEFAULT(has_source_flag);
+	void (*set_source_flag)(uint16_t town, PartOfSubsidy) noexcept OPENTTD_SERVICE_DEFAULT(set_source_flag);
+	void (*clear_source_flags)(uint16_t town) noexcept OPENTTD_SERVICE_DEFAULT(clear_source_flags);
+	bool (*valid_source)(uint16_t town) noexcept OPENTTD_SERVICE_DEFAULT(valid_source);
 	bool (*can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate);
 	uint16_t (*allocate)(CargoType, Source, Source, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(allocate);
 	void (*destroy)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(destroy);
@@ -45,7 +42,7 @@ struct OpenTTDSubsidyServices {
 	bool (*manual_pax)() noexcept OPENTTD_SERVICE_DEFAULT(manual_pax);
 	bool (*any_manual)() noexcept OPENTTD_SERVICE_DEFAULT(any_manual);
 	void (*dirty)() noexcept OPENTTD_SERVICE_DEFAULT(dirty);
-	void (*assert_destination)(Source) noexcept OPENTTD_SERVICE_DEFAULT(assert_destination);
+	void (*assert_destination)(uint16_t town) noexcept OPENTTD_SERVICE_DEFAULT(assert_destination);
 };
 extern "C" {
 OpenTTDSubsidyState *openttd_rust_subsidy_new(uint16_t);
