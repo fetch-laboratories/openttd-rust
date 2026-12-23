@@ -82,8 +82,8 @@ Planned and reviewed, in dispatch order:
 2. **#1346** (remove the browser build, with the held Linux half of #1333), waiting on nothing, and before phase 4's first port. It changes `stdafx.h`, so every worktree recompiles its C++ once: merge it next to #1349, which has the same cost. Its five workflow files need root's reviewed bootstrap Full. The next stocktake counts about 300 original lines as retired that nothing ported.
 3. **#1348** (local builds compile one Rust archive instead of two; about 150 lines, dropped if it misses its bar), dispatched 2026-12-23.
 4. **#656 PR 2b**, once #1349 settles the vehicle record headers; its second part waits for #1343 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8003601430)).
-5. **#565 PR 1** (the map's storage and chunks), waiting on nothing.
-6. **#635 PR 2** (subsidies and the industry builder): the first trial of [several implementers on one work order](team.md#several-implementers-on-one-work-order), a lead and one partner on the plan's two parts after its shared commit. Dispatched 2026-12-23.
+5. **#656 PRs 3 and 5a** (`VEHS` with the vehicle references; the constructor, destructor and dispatch bodies), two PRs at the same time once PR 2b merges, PR 3 first if one slot is free. Both also need #1343 in the base.
+6. **#565 PR 1** (the map's storage and chunks), waiting on nothing.
 7. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
 8. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
 9. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), waiting on nothing.
@@ -95,7 +95,7 @@ Ready to plan now: none. Refill from the list below as predecessors reach review
 Queued behind other work (plan when the predecessor is in review):
 - **#1357** (the next tools batch), after the stocktake that follows merge 287.
 - **#1351** (what `AfterLoadGame`, the old loader and persistent storage keep once the pools are gone), after #656 PR 4 and #634 PR 2b.
-- **#656 PRs 3 and 5** (being planned together, as two PRs that run at the same time after PR 2b), **#656 PR 4**, **#634 PRs 3–5**, **#635 PRs 4 and 5** (PR 4 also waits on #634 PR 2b), **#907 PR 4** and **#1345 parts 2–5** (part 2 first; then 3, 4 with the cargo class, and 5 can run at the same time), each on the predecessor its issue's table names.
+- **#656 PR 5b** (the fixtures that drive vehicle shells; plan it when 5a is in review), **#656 PR 4**, **#634 PRs 3–5**, **#635 PRs 4 and 5** (PR 4 also waits on #634 PR 2b), **#907 PR 4** and **#1345 parts 2–5** (part 2 first; then 3, 4 with the cargo class, and 5 can run at the same time), each on the predecessor its issue's table names.
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave) and **#1347** (the bundled JSON library, 14,452 lines), with phase 4's owners when phase 4 is planned.
 
 Phase plans & standing maintenance:
@@ -114,12 +114,13 @@ Steering 46 (2026-12-22, after merge 277), the full review that Steering 45 was 
 6. Ask the user only what [who decides](../AGENTS.md#who-decides) names.
 
 Provisional for Steering 47 to judge:
+- **Review before the full checks** ([rule](implementer-brief.md#starting-reviewers), 2026-12-23): keep it if ports under it take one full preflight and one round of native builds after the first review, with no more review rounds than before. #1355 took 105 of its 172 minutes in two such rounds.
 - **#1350:** on its own tree at one load, an unchanged repeat of the probe step costs under half the CPU-seconds of an empty cache; over the first 20 full runs that reach the step at least 70% of its compiles are hits; and the first `evidence-rust` test in the Linux queue jobs (46 to 74 s now, limit 120 s) has a median under 45 s over five runs.
 - **#1170:** the passing preflight median is under 380 s over 30 runs (485 s now).
 - **#1277:** close it if none of the ten ports after #1340 merges takes a third records review, and no PR passes three rounds (8 of the last 20 ports did).
 - **Base-update reviews:** 0 of 10 found a Major. If the next 10 find none, narrow what triggers one.
 - **The build-speed exception:** what its PRs saved in CPU-seconds against the tooling lines and slot time they took.
-- **#736:** tracked `tools/` C++ (15,778) is below 12,000 once #634 PR 5, #635 PR 4 and #656 PR 5 merge. Those owners hold about 5,975 of its lines, so the earlier line of 15,432 would have passed with most of them kept.
+- **#736:** tracked `tools/` C++ (15,778) is below 12,000 once #634 PR 5, #635 PR 4 and #656 PR 5b merge. Those owners hold about 5,975 of its lines, so the earlier line of 15,432 would have passed with most of them kept.
 - **The 8,000-line question** is steering's own figure; correct it if it bites wrongly.
 - **Fidelity:** all 20 ports of merges 256 to 277 have been read. No further audit is due until an area's first ports merge, the review rules or model change, or a divergence reaches `rust-migration`.
 
@@ -138,7 +139,7 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 283 (`5b3895dc83`, #1342: vehicle records own their allocations, #656 PR 2a). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 284 (`53ebbe1c39`, #1355: the subsidies and the industry builder, #635 PR 2). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
