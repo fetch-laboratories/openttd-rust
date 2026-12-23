@@ -77,24 +77,25 @@ Root's first actions:
 
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 fills the slots ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
-Planned and reviewed:
-1. **#1350** (build speed: cache preflight's probe compiles, unit tests without LTO, CPU-seconds in the run log), at once ([rule](planning.md#selection)).
-2. The tools batch **#1340**, in the first slot that frees after #1337 and #1350 (the limit of three review rounds, what a re-check and a base review cover, `content-protocol` misses, comments that no longer describe the code; [answers](https://github.com/fetch-laboratories/openttd-rust/issues/1340#issuecomment-7957559446)).
+Planned and reviewed, in dispatch order:
+1. **#1350** (build speed): dispatched.
+2. The tools batch **#1340**, in the first slot that frees after #1337 and #1350 ([answers](https://github.com/fetch-laboratories/openttd-rust/issues/1340#issuecomment-7957559446)).
+3. **#1349** (fewer C++ rebuilds from shared headers), once #1342 merges and before the ports that edit those headers ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1349)).
+4. **#656 PR 2b**, once #1342 merges; its second part waits for #1343 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8003601430)).
+5. **#565 PR 1** (the map's storage and chunks), waiting on nothing.
+6. **#635 PR 2** (subsidies and the industry builder), once #1337 merges.
+7. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
+8. **#635 PR 3** (towns), once #1343 merges: the first trial of [several implementers on one work order](team.md#several-implementers-on-one-work-order), three parts after a shared commit.
 
 Ready to plan now, in this order (each waits on nothing, or on one open draft whose plan is reviewed, [rule](team.md#ready-queue-and-pipelining)):
-1. **#1349** (fewer C++ rebuilds from shared headers, the largest cost in local builds); dispatch waits for #1342, which edits two of the headers.
-2. **#656 PR 2b**, behind #1342; it leads the longest chain.
-3. **#907 PR 3** (`PLYR` and the manager face), waiting on nothing.
-4. **#565 PR 1** (the map's storage and chunks; [split](https://github.com/fetch-laboratories/openttd-rust/issues/565#issuecomment-7962321414)), waiting on nothing.
-5. **#1345 part 1** (the engine script API), waiting on nothing; its cargo class waits on #1341.
-6. **#635 PRs 2 and 3** (subsidies with the industry builder; towns), behind #1337.
-7. **#634 PR 2b**, behind #1343.
-8. **#1348** (one Rust archive instead of two, incremental builds), after #1350; small.
-9. **#1346** (remove the browser build, with the held Linux half of #1333), once #1340 is dispatched and before phase 4's first port.
+1. **#1345 part 1** (the engine script API), waiting on nothing; its cargo class waits on #1341.
+2. **#634 PR 2b**, behind #1343.
+3. **#1348** (one Rust archive instead of two, incremental builds), after #1350; small.
+4. **#1346** (remove the browser build, with the held Linux half of #1333), once #1340 is dispatched and before phase 4's first port.
 
 Queued behind other work (plan when the predecessor is in review):
 - **#1351** (what `AfterLoadGame`, the old loader and persistent storage keep once the pools are gone), after #656 PR 4 and #634 PR 2b.
-- **#656 PRs 3–5**, **#634 PRs 3–5**, **#635 PR 4**, **#907 PR 4** and **#1345 parts 2–5**, each on the predecessor its issue's table names.
+- **#656 PRs 3 and 5** (planned together, as two PRs that run at the same time after PR 2b), **#656 PR 4**, **#634 PRs 3–5**, **#635 PRs 4 and 5** (PR 4 also waits on #634 PR 2b), **#907 PR 4** and **#1345 parts 2–5**, each on the predecessor its issue's table names.
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave) and **#1347** (the bundled JSON library, 14,452 lines), with phase 4's owners when phase 4 is planned.
 
 Phase plans & standing maintenance:
@@ -135,7 +136,7 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Running since 17:55Z on 2026-12-23, from merge 277. The user set no agent limit for this session beyond what the host carries, usually four implementers, and asked for [several implementers on one large work order](team.md#several-implementers-on-one-work-order) where that raises throughput; the first trial is #656 PR 2b. Live state is root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328); a new root resumes from `gh pr list` and each PR's status comment.
+Running since 17:55Z on 2026-12-23, from merge 277. The user set no agent limit for this session beyond what the host carries, usually four implementers, and asked for [several implementers on one large work order](team.md#several-implementers-on-one-work-order) where that raises throughput; the first trial is #635 PR 3. Live state is root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328); a new root resumes from `gh pr list` and each PR's status comment.
 
 | Work | State | Next action |
 | --- | --- | --- |
