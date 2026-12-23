@@ -1683,6 +1683,8 @@ unsafe fn vehicle_get_variable(
         }
 
         VehicleType::VEH_ROAD => {
+            // `RoadVehicle::From(v)`.
+            native_assert!(v.r#type() == VehicleType::VEH_ROAD);
             let rv = v.road();
             // SAFETY: A live road vehicle's state; each reader is one field-sized load.
             unsafe {
@@ -1706,16 +1708,17 @@ unsafe fn vehicle_get_variable(
             }
         }
 
-        VehicleType::VEH_AIRCRAFT => match variable.wrapping_sub(0x80) {
-            0x62 => return u32::from(map_aircraft_movement_state(s, v).0), // Current movement state
-            // Airport to which the action refers
-            0x63 => {
-                let a = crate::aircraft::Vehicle::without_index(v);
-                return u32::from(a.targetairport().base());
+        VehicleType::VEH_AIRCRAFT => {
+            // `Aircraft::From(v)`.
+            native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT);
+            let a = crate::aircraft::Vehicle::without_index(v);
+            match variable.wrapping_sub(0x80) {
+                0x62 => return u32::from(map_aircraft_movement_state(s, v).0), // Current movement state
+                0x63 => return u32::from(a.targetairport().base()), // Airport to which the action refers
+                0x66 => return u32::from(map_aircraft_movement_action(v).0), // Current movement action
+                _ => {}
             }
-            0x66 => return u32::from(map_aircraft_movement_action(v).0), // Current movement action
-            _ => {}
-        },
+        }
 
         _ => {}
     }
