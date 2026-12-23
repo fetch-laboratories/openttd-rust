@@ -798,6 +798,7 @@ class EnqueueWorld:
     jobs: list[ci_log.Job] | subprocess.CalledProcessError = field(default_factory=list)
     retry: str | None = None
     no_recheck: str | None = None
+    override: str | None = None
     entry: dict[str, object] | None = None
     armed: dict[str, object] | None = None
     records: list[dict[str, Any]] = field(default_factory=list)
@@ -856,6 +857,7 @@ class EnqueueHarness:
             pr=170,
             retry=world.retry,
             no_recheck=world.no_recheck,
+            override=world.override,
         )
         return self.within(world, lambda: ci.enqueue(args)), self.calls
 

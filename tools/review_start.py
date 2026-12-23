@@ -6,12 +6,11 @@ role table (Roles and models), worktree isolation and the fixed message of
 docs/implementer-brief.md. Before printing it, the command counts the PR's
 reviews, from the reports on GitHub and the starts it printed in this checkout,
 and refuses a review beyond what docs/workflow.md's Review gives a PR: a second
-whole-PR review of one kind, a re-check beyond the closure check that follows
-one with findings, or a third scoped review that is not a base update's. The
-first two are hard stage limits; the third prints the one line the implementer
-sends root, and root's approval, passed back with --root, lets that call
-through. A re-check waits for every first-stage report, and a closure check for
-its re-check's.
+whole-PR review of one kind, a second re-check after an accepted one, or any
+review after the third round (ADR 0059). The first stage is one round and each
+later review another. A re-check waits for every first-stage report, and a
+closure check for its re-check's. --override passes every limit, for root or an
+agent root has told to; it is logged with that agent's reason.
 
 A start holds its place until its report lands: --again prints the same call
 for a dispatch that failed, and --release frees a start whose reviewer ended
@@ -31,13 +30,14 @@ import json
 import os
 import re
 import sys
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import TypedDict
 
+import preflight_stamp
 import review_report
 import status_comment
 import validation_execution
@@ -50,8 +50,9 @@ REVIEW_ROW = "Independent review"
 KINDS = ("behaviour", "porting", "recheck", "base", "simulation", "records")
 # A scoped review's subject and the review it gets (docs/workflow.md, Review).
 SCOPED = {"base": "behaviour", "simulation": "behaviour", "records": "porting"}
-SCOPED_LIMIT = 2
 FIRST_STAGE = ("behaviour", "porting")
+# The first stage's parallel reviews are one round, each later review another.
+ROUNDS = 3
 GAME_CODE = ("src/", "rust/")
 # A first-stage name, including legacy numbered names.
 FIRST = re.compile(r"(behaviour|porting)(?:-\d+)?")
@@ -63,7 +64,7 @@ PROVIDERS = {
 CELL = re.compile(r"`([^`]+)`,\s*([a-z]+)")
 HELP = """Print the delegate_task call that starts one reviewer of a PR, on the
 review row of docs/team.md with the fixed message of docs/implementer-brief.md,
-or refuse a review beyond the PR's limits and print the line to send root.
+or refuse a review beyond the PR's limits (--override passes them, for root).
 KIND is behaviour or porting (the first stage), recheck, or a scoped review:
 base (a base update's conflicts), simulation (a CI-found simulation fix) or
 records (the acceptance of any pending cleanup record or unsafe_code item at the head)."""
@@ -140,13 +141,7 @@ def stage(pr: int, agent: str) -> str:
     return "scoped"
 
 
-@dataclass(frozen=True)
-class Refusal:
-    reason: str
-    fixed: bool  # a hard stage limit, which root's answer does not lift
-
-
-def closure_refusal(earlier: list[Review]) -> Refusal | None:
+def closure_refusal(earlier: list[Review]) -> str | None:
     """Why a PR that has had a re-check gets no further one, or None. A re-check
     that reported findings to remediate gets one closure check of the commits
     that answer it; that check, or an accepted re-check, is the last review
@@ -155,12 +150,7 @@ def closure_refusal(earlier: list[Review]) -> Refusal | None:
     if not rechecks:
         return None
     last = rechecks[-1]
-    if len(rechecks) >= 2:
-        reason = (
-            "a third re-check: the closure check is the PR's last review. "
-            "Fix what it reported or record it as residue, and queue"
-        )
-    elif not last.url:
+    if not last.url:
         reason = (
             f"a closure check while the re-check {last.name} has no report: wait "
             "for it, or free one that ended with none with --release NAME"
@@ -171,56 +161,62 @@ def closure_refusal(earlier: list[Review]) -> Refusal | None:
         )
     else:
         return None
-    return Refusal(f"{reason} (docs/workflow.md, Review)", True)
+    return f"{reason} (docs/workflow.md, Review)"
 
 
-def recheck_open(kind: str, earlier: list[Review]) -> Refusal | None:
+def rounds(stages: Iterable[str]) -> int:
+    """The review rounds these stages use; the first stage's place is kept even
+    before it starts, as every PR needs it (ADR 0059)."""
+    return 1 + sum(stage not in FIRST_STAGE for stage in stages)
+
+
+def round_refusal(kind: str, earlier: list[Review]) -> str | None:
+    """Why a review after the third round is refused, or None. A first-stage
+    review belongs to the first round whenever it starts."""
+    if kind in FIRST_STAGE or rounds(r.stage for r in earlier) < ROUNDS:
+        return None
+    return (
+        f"a review after its {ROUNDS} rounds ({', '.join(r.name for r in earlier)}): "
+        "fix the last findings, and root reads what is left (docs/workflow.md, Review)"
+    )
+
+
+def recheck_open(kind: str, earlier: list[Review]) -> str | None:
     """A records review while a re-check started here has no report: the re-check
     or closure check accepts the pending records itself (#1096, #1100, #1277).
     Simulation and base reviews read behaviour and are not held."""
     waiting = [r.name for r in earlier if r.stage == "recheck" and not r.url]
     if kind != "records" or not waiting:
         return None
-    return Refusal(
+    return (
         f"a records review while the re-check {', '.join(waiting)} has no report: "
         "the re-check or closure check accepts the pending records itself "
         "(docs/workflow.md, Review). Wait for its report, or free a re-check that "
-        "ended with none with --release NAME",
-        True,
+        "ended with none with --release NAME"
     )
 
 
 def refusal(
     pr: int, kind: str, earlier: list[Review], required: tuple[str, ...] = FIRST_STAGE
-) -> Refusal | None:
+) -> str | None:
     """Why one more review of this kind is beyond the PR's limits, or None.
     `required` is the first stage the PR's shape needs: behaviour alone for a PR
     with no game code (docs/workflow.md, Review)."""
     stages = [review.stage for review in earlier]
     if kind in ("behaviour", "porting") and kind in stages:
-        return Refusal(
+        return (
             f"a second whole-PR {kind} review: a PR is reviewed whole, once, by "
-            "one reviewer of each kind (docs/workflow.md, Review)",
-            True,
+            "one reviewer of each kind (docs/workflow.md, Review)"
         )
+    if found := recheck_open(kind, earlier) or round_refusal(kind, earlier):
+        return found
     if kind == "recheck" and (found := closure_refusal(earlier)):
         return found
     reported = {r.stage for r in earlier if r.stage in FIRST_STAGE and r.url}
     if kind == "recheck" and (missing := [s for s in required if s not in reported]):
-        return Refusal(
+        return (
             "a re-check before every first-stage report: it needs a "
-            f"{' and a '.join(missing)} report",
-            True,
-        )
-    if found := recheck_open(kind, earlier):
-        return found
-    scoped = [review.name for review in earlier if review.stage == "scoped"]
-    if kind in SCOPED and kind != "base" and len(scoped) >= SCOPED_LIMIT:
-        return Refusal(
-            f"a scoped review after {len(scoped)} others that are not a base "
-            f"update's ({', '.join(scoped)}): docs/workflow.md's Review gives a "
-            "series of them no end, so root decides whether it goes on",
-            False,
+            f"{' and a '.join(missing)} report"
         )
     return None
 
@@ -238,7 +234,7 @@ def past_limits(
     pr: int, earlier: list[Review], required: tuple[str, ...] = FIRST_STAGE
 ) -> list[str]:
     """Each review that started where this command refuses, the reviews before
-    it taken as they stood: what root had to answer first."""
+    it taken as they stood."""
     return [
         review.name
         for index, review in enumerate(earlier)
@@ -278,7 +274,6 @@ class LedgerEntry(TypedDict):
     kind: str
     at: str
     call: DelegateCall
-    root: NotRequired[str]
 
 
 class Head(TypedDict):
@@ -434,7 +429,8 @@ def message(url: str, start: Start, row: tuple[str, str]) -> str:
             f"Re-check PR {url} under `docs/review-brief.md`. {you} Check the fixing "
             f"commits {commits} against the findings in {' '.join(start.findings)}, "
             "and judge and accept every cleanup record and `unsafe_code` item still "
-            "pending at the reviewed head."
+            "pending at the reviewed head. Name on the closing line each base-update "
+            "merge whose conflict resolutions you read."
         )
     if start.kind == "records":
         # An acceptance, not a third review of the fixes (#1073).
@@ -447,28 +443,6 @@ def message(url: str, start: Start, row: tuple[str, str]) -> str:
     review = SCOPED.get(start.kind, start.kind)
     scope = f"the commits {commits}" if start.kind in SCOPED else "the whole PR"
     return f"Review PR {url} under `docs/review-brief.md` for {review}. {you} Review {scope}."
-
-
-def hours_since(at: str, now: datetime) -> float:
-    return (
-        now - datetime.fromisoformat(at.replace("Z", "+00:00"))
-    ).total_seconds() / 3600
-
-
-def root_line(
-    pr: int, head: str, asked: Start, reason: str, earlier: list[Review]
-) -> str:
-    now = datetime.now(timezone.utc)
-    names = ", ".join(review.name.removeprefix(f"review-{pr}-") for review in earlier)
-    since = (
-        f"; {hours_since(earlier[0].at, now):.1f} h since the first" if earlier else ""
-    )
-    return (
-        f"PR #{pr}, head {head[:10]}: a {asked.kind} review of "
-        f"{' '.join(asked.commits)} would be {reason}. Reviews so far: "
-        f"{len(earlier)} ({names}){since}. Approve it, or have what it would "
-        "review recorded as residue and the PR queued?"
-    )
 
 
 def pull(repository: str, pr: int) -> Pull:
@@ -550,7 +524,7 @@ def show(pr: int, facts: Facts) -> None:
     print(f"Past the limits: {len(past)}" + (f" ({', '.join(past)})" if past else ""))
     for kind in KINDS:
         found = refusal(pr, kind, earlier, facts.required)
-        print(f"  {kind}: " + (f"refused, {found.reason}" if found else "allowed"))
+        print(f"  {kind}: " + (f"refused, {found}" if found else "allowed"))
 
 
 def release(pr: int, name: str, earlier: list[Review]) -> None:
@@ -565,7 +539,26 @@ def release(pr: int, name: str, earlier: list[Review]) -> None:
     print(f"Released {name}: it counts for nothing now.")
 
 
-def again(pr: int, kind: str, earlier: list[Review], name: str | None) -> None:
+def pass_limit(
+    pr: int, start: str, head: str, reason: str | None, override: str | None
+) -> None:
+    """Refuse a start for `reason`, a limit's, unless `override` passes it: then
+    print the limit and log the override with the agent's own reason."""
+    if reason is None:
+        return
+    if override is None:
+        print(f"Not started: PR #{pr} asks for {reason}.", file=sys.stderr)
+        raise SystemExit(1)
+    log = preflight_stamp.log_override(
+        "reviewer-override", f"PR #{pr} {start}", head, override
+    )
+    print(f"Override, logged in {log}: PR #{pr} asks for {reason}.", file=sys.stderr)
+
+
+def again(
+    pr: int, kind: str, facts: Facts, name: str | None, override: str | None
+) -> None:
+    earlier = facts.earlier
     reported = {review.name for review in earlier if review.url}
     waiting = [
         entry
@@ -584,9 +577,13 @@ def again(pr: int, kind: str, earlier: list[Review], name: str | None) -> None:
             f"PR #{pr} has {len(waiting)} {kind} starts without a report ({names}); "
             "name the one whose dispatch failed: --again NAME"
         )
-    if kind == "recheck" and (found := source_refusal(waiting[0], earlier)):
-        print(f"Not started: PR #{pr} asks for {found.reason}.", file=sys.stderr)
-        raise SystemExit(1)
+    # A start printed again is held by an open re-check as a new one is.
+    found = (
+        source_refusal(waiting[0], earlier)
+        if kind == "recheck"
+        else recheck_open(kind, earlier)
+    )
+    pass_limit(pr, waiting[0]["name"], facts.head, found, override)
     print(json.dumps(waiting[0]["call"], indent=1))
     print(
         "The same start, again: pass it to delegate_task as written.", file=sys.stderr
@@ -596,7 +593,7 @@ def again(pr: int, kind: str, earlier: list[Review], name: str | None) -> None:
 REPORT_URL = re.compile(r"https://\S+?#(?:issuecomment|pullrequestreview)-\d+")
 
 
-def source_refusal(entry: LedgerEntry, earlier: list[Review]) -> Refusal | None:
+def source_refusal(entry: LedgerEntry, earlier: list[Review]) -> str | None:
     """Why a re-check start cannot be printed again, or None. Each report its
     message names must still be a review; a re-check's, which makes the start a
     closure check, must still report findings to remediate (docs/workflow.md,
@@ -605,60 +602,32 @@ def source_refusal(entry: LedgerEntry, earlier: list[Review]) -> Refusal | None:
     for url in REPORT_URL.findall(entry["call"]["task"]):
         source = current.get(url)
         if source is None:
-            return Refusal(
+            return (
                 f"a re-check whose source report {url} no longer records a "
-                f"disposition: start one anew, or --release {entry['name']}",
-                True,
+                f"disposition: start one anew, or --release {entry['name']}"
             )
         if source.stage == "recheck" and source.disposition != "findings to remediate":
-            return Refusal(
+            return (
                 "a second re-check after an accepted one: it is the PR's last "
-                "review. Queue (docs/workflow.md, Review)",
-                True,
+                "review. Queue (docs/workflow.md, Review)"
             )
         if source.stage not in ("recheck", *FIRST_STAGE):
-            return Refusal(
+            return (
                 f"a re-check whose source report {url} is now a {source.stage} "
                 "review, which a re-check does not follow: start one anew, or "
-                f"--release {entry['name']}",
-                True,
+                f"--release {entry['name']}"
             )
     return None
-
-
-def refuse(
-    pr: int, head: str, asked: Start, found: Refusal, earlier: list[Review]
-) -> None:
-    if found.fixed:
-        print(f"Not started: PR #{pr} asks for {found.reason}.", file=sys.stderr)
-        raise SystemExit(1)
-    line = root_line(pr, head, asked, found.reason, earlier)
-    print(
-        f"Not started: PR #{pr} asks for {found.reason}.\nSend root this line, "
-        "queued, and start no reviewer until it answers:\n\n"
-        + line
-        + "\n\nIf root approves it, run this command again with --root approve "
-        "--root-answer '<root's answer>'; otherwise do as it says. Put the answer "
-        "in the status comment.",
-        file=sys.stderr,
-    )
-    raise SystemExit(1)
 
 
 def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
     pr = args.pr
     with locked(pr):
         facts = read_reviews(repository, pr)
-        head, earlier = facts.head, facts.earlier
+        earlier = facts.earlier
         if args.again:
-            # A start printed again is held by an open re-check as a new one is.
-            found = recheck_open(kind, earlier)
-            if found:
-                print(
-                    f"Not started: PR #{pr} asks for {found.reason}.", file=sys.stderr
-                )
-                raise SystemExit(1)
-            again(pr, kind, earlier, None if args.again is True else args.again)
+            name = None if args.again is True else args.again
+            again(pr, kind, facts, name, args.override)
             return
         name = name_for(pr, kind, earlier)
         reported = [(r.stage, r.url) for r in earlier if r.url]
@@ -667,9 +636,9 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
             url for stage, url in reported if stage in FIRST_STAGE
         ]
         asked = Start(kind, name, args.commits or [], findings)
-        if found := refusal(pr, kind, earlier, facts.required):
-            if found.fixed or args.root != "approve":
-                refuse(pr, head, asked, found, earlier)
+        found = refusal(pr, kind, earlier, facts.required)
+        if found and args.override is None:
+            pass_limit(pr, name, facts.head, found, None)
         if kind == "recheck" and not findings:
             raise ValueError(
                 f"PR #{pr} has no first-stage report for a re-check to check"
@@ -688,8 +657,7 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
             "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "call": call,
         }
-        if args.root == "approve":
-            entry["root"] = args.root_answer
+        pass_limit(pr, name, facts.head, found, args.override)
         save(pr, [*started(pr), entry])
     print(json.dumps(call, indent=1))
     print(
@@ -708,8 +676,8 @@ def run(args: argparse.Namespace, repository: str) -> None:
         with locked(pr):
             release(pr, args.release, read_reviews(repository, pr).earlier)
         return
-    if args.root and not args.root_answer:
-        raise ValueError("--root approve takes root's words too: --root-answer TEXT")
+    if args.override is not None and not args.override.strip():
+        raise ValueError("--override requires a non-empty REASON")
     kind = args.kind
     if kind is None:
         raise ValueError("name the review's KIND, or pass --check or --release NAME")
@@ -735,12 +703,10 @@ def register(commands: argparse._SubParsersAction) -> None:
         help="the commits a re-check or scoped review reads",
     )
     parser.add_argument(
-        "--root",
-        choices=("approve",),
-        help="root approved this scoped review past the limit",
-    )
-    parser.add_argument(
-        "--root-answer", metavar="TEXT", help="root's answer, kept with the start"
+        "--override",
+        metavar="REASON",
+        help="start past every review limit; logged with your own reason. For root, "
+        "or an agent root has told to",
     )
     parser.add_argument(
         "--again",

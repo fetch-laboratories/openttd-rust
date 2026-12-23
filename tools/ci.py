@@ -111,6 +111,9 @@ from ci_review_gate import (
     ReviewContext as ReviewContext,
 )
 from ci_review_gate import (
+    ReviewDemand as ReviewDemand,
+)
+from ci_review_gate import (
     author_of as author_of,
 )
 from ci_review_gate import (
@@ -2149,6 +2152,7 @@ class GateOptions:
     """Optional overrides and preloaded discussion for `checked_gate`."""
 
     no_recheck: str | None = None
+    override: str | None = None
     discussion: Discussion | None = None
 
 
@@ -2181,9 +2185,9 @@ def checked_gate(
     pull: dict,
     read: PrRuns | None = None,
     options: GateOptions | None = None,
-) -> tuple[str, PrRuns, list[PostedReport], bool]:
+) -> tuple[str, PrRuns, list[PostedReport], list[str]]:
     """enqueue_checks, returning the head, runs, independent reports, and
-    whether --no-recheck was needed to pass State D."""
+    what --override or --no-recheck skipped."""
     options = options or GateOptions()
     head = pull_checks(pr, pull)
     quick = latest_quick(repository, head)
@@ -2216,14 +2220,70 @@ def checked_gate(
     review_facts = independent_reviews(
         pr, comments, reviews, head, author_of(pull.get("body") or "")
     )
-    unreviewed_base_updates(repository, pr, head, review_facts.reports)
-    missing_acceptances(repository, pr, pull, head)
     ctx = ReviewContext(
         repository, pr, pull, head, files, review_facts.reports, read.comparison
     )
-    used_no_recheck = review_gate(ctx, review_facts, options.no_recheck)
-    enforce_exempt_unsafe(ctx)
-    return head, read, review_facts.reports, used_no_recheck
+    skipped = review_demands(ctx, review_facts, options, (comments, reviews))
+    return head, read, review_facts.reports, skipped
+
+
+def review_demands(
+    ctx: ReviewContext,
+    review_facts: PrReviewFacts,
+    options: GateOptions,
+    discussion: Discussion,
+) -> list[str]:
+    """Refuse what no review covers, or return what an override skipped. The
+    refusal names a review only if `ci.py reviewer` would start it; otherwise
+    root reads what is left. The re-check comes first: it can cover the rest."""
+    skipped: list[str] = []
+    pending: list[ReviewDemand] = []
+
+    def recheck() -> None:
+        if review_gate(ctx, review_facts, options.no_recheck):
+            skipped.append("a re-check")
+
+    for check in (
+        recheck,
+        lambda: unreviewed_base_updates(
+            ctx.repository, ctx.pr, ctx.head, review_facts.reports
+        ),
+        lambda: missing_acceptances(
+            ctx.repository, ctx.pr, cast(dict, ctx.pull), ctx.head
+        ),
+        lambda: enforce_exempt_unsafe(ctx),
+    ):
+        try:
+            check()
+        except ReviewDemand as demand:
+            skipped.append(demand.uncovered)
+            pending.append(demand)
+        except ValueError as error:
+            if options.override is None:
+                raise
+            skipped.append(str(error))
+    if not pending or options.override is not None:
+        return skipped
+    found, posted = raw_reports(*discussion, ctx.head)
+    earlier = review_start.reviews(ctx.pr, found, review_start.started(ctx.pr), posted)
+    required = ci_review_gate.required_stages(ctx)
+    refused: list[str] = []
+    for demand in pending:
+        reasons = [
+            reason
+            for kind in demand.kinds
+            if (reason := review_start.refusal(ctx.pr, kind, earlier, required))
+        ]
+        if not reasons:
+            raise demand
+        refused += reasons
+    raise ValueError(
+        "\n".join(demand.uncovered for demand in pending)
+        + "\nci.py reviewer starts no review for this, as it would be "
+        + "; or ".join(dict.fromkeys(refused))
+        + ".\nOnce every started review has reported, root reads what is uncovered "
+        f"and queues it with python3 tools/ci.py enqueue {ctx.pr} --override 'REASON'"
+    )
 
 
 # The repository this checkout holds, where base updates are classified.
@@ -2428,7 +2488,7 @@ def unreviewed_base_updates(
     repository: str, pr: int, head: str, reports: list[PostedReport]
 ) -> None:
     """Refuse while a base update after the earliest review report resolved a
-    conflict that a `base` review report has not covered (docs/workflow.md#review)."""
+    conflict that no base review or re-check covers (docs/workflow.md#review)."""
     if not reports:
         return
     for commit in (head, reports[0].sha):
@@ -2444,15 +2504,17 @@ def unreviewed_base_updates(
     done = covered(pr, needing, line, reports)
     missing = [merge for merge in needing if merge.sha not in done]
     if missing:
-        raise ValueError(
+        raise ReviewDemand(
             f"PR #{pr} at {head} has {len(missing)} base update(s) with conflicts "
-            "after its first review that no base review covers; start one for each "
-            "(docs/workflow.md#review):\n"
+            "after its first review that no base review or re-check covers:\n"
             + "\n".join(
-                f"  {merge.sha[:10]} in {', '.join(base_update.review_files([merge])) or 'unparsed output'}: "
-                f"python3 tools/ci.py reviewer {pr} base --commits {merge.sha}"
+                f"  {merge.sha[:10]} in {', '.join(base_update.review_files([merge])) or 'unparsed output'}"
                 for merge in missing
-            )
+            ),
+            ("base",),
+            "\nHave one review name them all (docs/workflow.md#review): "
+            f"python3 tools/ci.py reviewer {pr} base --commits "
+            + " ".join(merge.sha for merge in missing),
         )
 
 
@@ -2579,13 +2641,13 @@ def enforce_exempt_unsafe(ctx: ReviewContext) -> None:
     latest_sha, sites = changed_unsafe_since_review(ctx)
     if not sites:
         return
-    raise ValueError(
+    raise ReviewDemand(
         f"PR #{ctx.pr} at {ctx.head} changed {len(sites)} exempt unsafe_code item(s) "
-        f"since {latest_sha[:10]}:\n"
-        + "\n".join(f"  {site}" for site in sites)
-        + "\nHave a records review accept them: "
+        f"since {latest_sha[:10]}:\n" + "\n".join(f"  {site}" for site in sites),
+        ("records",),
+        "\nHave a records review accept them: "
         f"python3 tools/ci.py reviewer {ctx.pr} records --commits "
-        f"{latest_sha[:10]}..{ctx.head[:10]}"
+        f"{latest_sha[:10]}..{ctx.head[:10]}",
     )
 
 
@@ -2625,10 +2687,14 @@ def unaccepted_records(repository: str, pr: int, body: str, head: str) -> list[s
 def missing_acceptances(repository: str, pr: int, pull: dict, head: str) -> None:
     """Refuse, naming each record the PR adds that no reviewer has accepted."""
     if missing := unaccepted_records(repository, pr, pull.get("body") or "", head):
-        raise ValueError(
+        raise ReviewDemand(
             f"PR #{pr} at {head} lacks {len(missing)} cleanup acceptance(s); have "
             "each accepted, or delete a record nothing uses:\n"
             + "\n".join(f"  {line}" for line in missing)
+            + "\nThe merge group reads each acceptance from the PR's comments and "
+            "refuses a record without one, whatever enqueue is told",
+            ("records",),
+            f"\nStart one: python3 tools/ci.py reviewer {pr} records --commits {head}",
         )
 
 
@@ -2674,15 +2740,30 @@ def enqueue(args: argparse.Namespace) -> str:
     no_recheck: str | None = args.no_recheck
     if no_recheck is not None and not no_recheck.strip():
         raise ValueError("--no-recheck requires a non-empty REASON")
+    override: str | None = args.override
+    if override is not None and not override.strip():
+        raise ValueError("--override requires a non-empty REASON")
     repository = repository_of(args.repo)
     pull = api(repository, f"pulls/{args.pr}")
-    head, read, reports, used_no_recheck = checked_gate(
-        repository, args.pr, pull, options=GateOptions(no_recheck=no_recheck)
+    head, read, reports, skipped = checked_gate(
+        repository,
+        args.pr,
+        pull,
+        options=GateOptions(no_recheck=no_recheck, override=override),
     )
     for line in found_by_lines(read.comparison, reports):
         print(line, flush=True)
     requeue_gate(repository, args.pr, head, args.retry)
-    if used_no_recheck and no_recheck is not None:
+    if skipped and override is not None:
+        log = preflight_stamp.log_override(
+            "enqueue-override", f"PR #{args.pr}", head, override
+        )
+        print(
+            f"Queueing PR #{args.pr} past its review checks, logged in {log}:\n"
+            + "\n".join(skipped),
+            flush=True,
+        )
+    elif skipped and no_recheck is not None:
         log = preflight_stamp.log_override(
             "no-recheck", f"PR #{args.pr}", head, no_recheck
         )
@@ -3257,6 +3338,12 @@ def pr_parsers(commands: argparse._SubParsersAction) -> None:
         "--no-recheck",
         metavar="REASON",
         help="queue after rule-exempt post-review fixes without a re-check; logged",
+    )
+    entered.add_argument(
+        "--override",
+        metavar="REASON",
+        help="pass every review check at this head, never CI; prints what it skips "
+        "and logs your own reason. For root, or an agent root has told to",
     )
     counted = commands.add_parser(
         "failures", help=f"count failed runs, leaving out {CONTROL} negative controls"

@@ -4,6 +4,7 @@
 import argparse
 import contextlib
 import io
+import itertools
 import json
 import os
 import re
@@ -23,6 +24,7 @@ from urllib.parse import unquote
 import annotation_check
 import ci
 import ci_log
+import preflight_stamp
 import review_report
 import review_report_comment
 import review_start
@@ -343,6 +345,17 @@ class BaseReviewTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, merged[:10]):
             self.check(reports)
+
+    def test_a_recheck_covers_the_merges_its_scope_names(self) -> None:
+        first = self.merge("tools/x.py", text="a\nMERGED\nc\n")
+        second = self.merge("tools/y.py", text="a\nMERGED\nc\n")
+        scoped = f"Disposition: accepted, re-check and base update {first[:10]}"
+        with self.assertRaisesRegex(ValueError, "1 base update") as raised:
+            self.check(self.reports((second, "review-170-recheck", scoped)))
+        self.assertIn(f"--commits {second}", str(raised.exception))
+        self.check(
+            self.reports((second, "review-170-recheck", f"{scoped} and {second[:10]}"))
+        )
 
     def test_a_stated_scope_covers_what_it_names_and_no_other(self) -> None:
         first = self.merge("tools/x.py", text="a\nMERGED\nc\n")
@@ -2450,7 +2463,8 @@ class ReviewerTests(unittest.TestCase):
                     "commits c1 c2 against the findings in "
                     f"{self.URL}#issuecomment-1002, and judge and accept every "
                     "cleanup record and `unsafe_code` item still pending at the "
-                    "reviewed head."
+                    "reviewed head. Name on the closing line each base-update merge "
+                    "whose conflict resolutions you read."
                 ),
                 task,
             )
@@ -2460,7 +2474,7 @@ class ReviewerTests(unittest.TestCase):
                     done, "recheck", "--commits", "c3", ledger=Path(directory)
                 )
                 self.assertEqual((code, out), (1, ""))
-                self.assertIn("a third re-check", err)
+                self.assertIn("a review after its 3 rounds", err)
 
     def test_a_note_after_the_disposition_still_calls_for_the_closure_check(
         self,
@@ -2667,87 +2681,54 @@ class ReviewerTests(unittest.TestCase):
                 "records",
                 "--commits",
                 "c3",
-                ledger=ledger,
+                ledger=ledger / "fresh",
             )
             self.assertEqual(code, 0, err)
 
-    def test_a_third_scoped_review_goes_to_root_first(self) -> None:
-        agents = [
+    def test_no_review_after_the_third_round_without_an_override(self) -> None:
+        """ADR 0059: the first stage is one round and any later review another."""
+        rounds = [
             "review-170-behaviour",
             "review-170-porting",
             "review-170-recheck",
-            "review-170-records-porting",
             "review-170-base-behaviour",
         ]
-        with tempfile.TemporaryDirectory() as directory:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(
+                preflight_stamp, "log_override", return_value=Path("overrides.log")
+            ) as logged,
+        ):
             ledger = Path(directory)
-            code, out, err = self.run_reviewer(
-                agents, "records", "--commits", "c1", ledger=ledger
-            )
-            self.assertEqual(code, 0, err)
-            self.assertIn(
-                "/root/review-170-records-porting-2,", json.loads(out)["task"]
-            )
-            # A base update's review does not count; the start above does.
-            code, out, err = self.run_reviewer(
-                agents, "records", "--commits", "c2", ledger=ledger
-            )
-            self.assertEqual(code, 1)
-            self.assertEqual(out, "")
-            self.assertIn("Send root this line", err)
-            self.assertIn(
-                f"PR #170, head {HEAD[:10]}: a records review of c2 would be a "
-                "scoped review after 2 others",
-                err,
-            )
-            self.assertIn(
-                "(behaviour, porting, recheck, records-porting, base-behaviour, records-porting-2)",
-                err,
-            )
-            self.assertEqual(len(json.loads((ledger / "170.json").read_text())), 1)
-            self.assertEqual(
-                self.run_reviewer(agents, "base", "--commits", "c2", ledger=ledger)[0],
-                0,
-            )
-            code, out, _ = self.run_reviewer(
-                agents,
-                "records",
-                "--commits",
-                "c2",
-                "--root",
-                "approve",
-                "--root-answer",
-                "one more, then residue",
-                ledger=ledger,
-            )
-            self.assertEqual(code, 0)
-            self.assertIn(
-                "/root/review-170-records-porting-3,", json.loads(out)["task"]
-            )
-            entries = json.loads((ledger / "170.json").read_text())
-            self.assertEqual(entries[-1]["root"], "one more, then residue")
-
-    def test_a_stage_limit_is_not_lifted_by_root(self) -> None:
-        agents = [
-            "review-170-behaviour",
-            "review-170-recheck",
-            "review-170-recheck-2",
-        ]
-        with tempfile.TemporaryDirectory() as directory:
-            code, out, err = self.run_reviewer(
-                agents,
-                "recheck",
-                "--commits",
-                "c",
-                "--root",
-                "approve",
-                "--root-answer",
-                "residue",
-                ledger=Path(directory),
-            )
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("a third re-check", err)
-        self.assertNotIn("Send root", err)
+            for kind in ("recheck", "base", "simulation", "records"):
+                with self.subTest(kind):
+                    code, out, err = self.run_reviewer(
+                        rounds, kind, "--commits", "c1", ledger=ledger
+                    )
+                    self.assertEqual((code, out), (1, ""))
+                    self.assertIn("a review after its 3 rounds", err)
+            logged.assert_not_called()
+            self.assertFalse((ledger / "170.json").exists())
+            # An override passes a stage limit as it passes the round limit.
+            for argv, name in (
+                (["records", "--commits", "c1"], "records-porting"),
+                (["behaviour"], "behaviour-2"),
+            ):
+                code, _, _ = self.run_reviewer(
+                    rounds, *argv, "--override", " ", ledger=ledger
+                )
+                self.assertEqual(code, 1)
+                code, out, err = self.run_reviewer(
+                    rounds, *argv, "--override", "a late fix", ledger=ledger
+                )
+                self.assertEqual(code, 0, err)
+                self.assertIn(f"/root/review-170-{name},", json.loads(out)["task"])
+                logged.assert_called_with(
+                    "reviewer-override",
+                    f"PR #170 review-170-{name}",
+                    HEAD,
+                    "a late fix",
+                )
 
     def test_a_re_check_waits_for_every_first_stage_report(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -2854,31 +2835,6 @@ class ReviewerTests(unittest.TestCase):
             )
             self.assertEqual(code, 0, err)
 
-    def test_root_must_approve_in_so_many_words(self) -> None:
-        agents = ["review-170-records-porting", "review-170-records-porting-2"]
-        with tempfile.TemporaryDirectory() as directory:
-            code, _, _ = self.run_reviewer(
-                agents,
-                "records",
-                "--commits",
-                "c",
-                "--root",
-                "record it as residue and queue",
-                ledger=Path(directory),
-            )
-            self.assertEqual(code, 2)
-            code, _, err = self.run_reviewer(
-                agents,
-                "records",
-                "--commits",
-                "c",
-                "--root",
-                "approve",
-                ledger=Path(directory),
-            )
-            self.assertEqual(code, 1)
-            self.assertIn("--root-answer", err)
-
     def test_an_ambiguous_retry_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             ledger = Path(directory)
@@ -2929,8 +2885,8 @@ class ReviewerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             _, out, _ = self.run_reviewer(chain, "--check", ledger=Path(directory))
             self.assertIn(
-                "Past the limits: 2 (review-170-records-porting-3, "
-                "review-170-records-porting-4)",
+                "Past the limits: 3 (review-170-records-porting-2, "
+                "review-170-records-porting-3, review-170-records-porting-4)",
                 out,
             )
             self.assertFalse((Path(directory) / "171.json").exists())
@@ -3307,6 +3263,152 @@ class ReviewGateTests(unittest.TestCase):
         logged.assert_called_once_with(
             "no-recheck", "PR #170", HEAD, "rule-exempt doc fix"
         )
+
+    # What each of enqueue's review checks raises, in place of its own reading.
+    DEMANDS: Mapping[str, dict[str, Any]] = {
+        "unreviewed_base_updates": {
+            "side_effect": ci.ReviewDemand(
+                "a merge", ("base",), "; ci.py reviewer 170 base"
+            )
+        },
+        "unaccepted_records": {"return_value": ["growth x"]},
+        "changed_unsafe_since_review": {"return_value": (BASE, ["f | unsafe_code"])},
+    }
+
+    def reports_of(self, *names: str) -> list[Mapping[str, Any]]:
+        """Reports at PREVIOUS in order; a name ending in `!` has findings."""
+        return [
+            comment(
+                n,
+                review(
+                    PREVIOUS,
+                    f"/root/review-170-{name.rstrip('!')}",
+                    "Disposition: "
+                    + ("findings to remediate" if name.endswith("!") else "accepted"),
+                ),
+                f"2026-11-12T0{n}:00:00Z",
+            )
+            for n, name in enumerate(names, 1)
+        ]
+
+    def test_enqueue_names_only_a_review_that_reviewer_starts(self) -> None:
+        """Every state of one to three rounds, with each check's demand: the
+        review enqueue names starts, or enqueue leaves the rest to root."""
+        rows = [row(PREVIOUS, "Feature: A"), row(HEAD, "Fix: B")]
+        later = ("recheck", "recheck!", "base-behaviour", "records-porting")
+        states = [
+            (
+                *first,
+                *(
+                    f"{name.rstrip('!')}-{n}{'!' * name.endswith('!')}"
+                    for n, name in enumerate(rest)
+                ),
+            )
+            for first in ((), ("behaviour",), ("behaviour!", "porting"))
+            for count in range(3)
+            for rest in itertools.product(later, repeat=count)
+        ]
+        named: set[str] = set()
+        left = 0
+        for state in states:
+            reports = self.reports_of(*state)
+            for check in (None, *self.DEMANDS):
+                demand = (
+                    patch.object(ci, check, **self.DEMANDS[check])
+                    if check
+                    else contextlib.nullcontext()
+                )
+                quiet = patch.object(ci, "unreviewed_base_updates")
+                unsafe = patch.object(
+                    ci, "changed_unsafe_since_review", return_value=("", [])
+                )
+                with self.subTest(state=state, check=check):
+                    with quiet, unsafe, demand:
+                        try:
+                            self.enqueue(
+                                files=[{"filename": "rust/x.rs"}],
+                                rows=rows,
+                                reports=reports,
+                                entry=self.ENTRY,
+                            )
+                            continue
+                        except ValueError as error:
+                            text = str(error)
+                    kinds = re.findall(r"ci\.py reviewer 170 (\w+)", text)
+                    if not kinds:
+                        self.assertIn("ci.py enqueue 170 --override", text)
+                        left += 1
+                    for kind in kinds:
+                        named.add(kind)
+                        argv = [kind] + ["--commits", "c"] * (
+                            kind not in review_start.FIRST_STAGE
+                        )
+                        with tempfile.TemporaryDirectory() as directory:
+                            code, _, err = ReviewerTests().run_reviewer(
+                                [],
+                                *argv,
+                                ledger=Path(directory),
+                                pr=ReviewerFixture(extra=cast(Any, reports)),
+                            )
+                        self.assertEqual(code, 0, err)
+        self.assertEqual(named, {"behaviour", "porting", "recheck", "base", "records"})
+        self.assertGreater(left, 0)
+
+    def test_override_passes_each_review_check_and_never_ci(self) -> None:
+        rows = [row(PREVIOUS, "Feature: A"), row(HEAD, "Fix: B")]
+        used = self.reports_of("behaviour!", "recheck!", "base-behaviour")
+        clean = [
+            comment(
+                1,
+                review(HEAD, "/root/review-170-behaviour", "Disposition: accepted"),
+                "2026-11-12T01:00:00Z",
+            )
+        ]
+        cases: tuple[tuple[str | None, list[Mapping[str, Any]], str], ...] = (
+            (None, used, "recheck reported findings"),
+            (None, [], "lacks required independent Stage-1"),
+            ("unreviewed_base_updates", clean, "a merge"),
+            ("unaccepted_records", clean, "growth x"),
+            ("changed_unsafe_since_review", clean, "f | unsafe_code"),
+        )
+        for check, reports, text in cases:
+            quiet = patch.object(ci, "unreviewed_base_updates")
+            demand = (
+                patch.object(ci, check, **self.DEMANDS[check])
+                if check
+                else contextlib.nullcontext()
+            )
+            harness = EnqueueHarness()
+            with (
+                self.subTest(text),
+                quiet,
+                demand,
+                patch.object(
+                    ci.preflight_stamp,
+                    "log_override",
+                    return_value=Path("overrides.log"),
+                ) as logged,
+            ):
+                with self.assertRaises(ValueError) as raised:
+                    harness.enqueue(rows=rows, reports=reports)
+                self.assertIn(text, str(raised.exception))
+                logged.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "non-empty REASON"):
+                    harness.enqueue(rows=rows, reports=reports, override=" ")
+                red = {**EnqueueHarness.QUICK, "conclusion": "failure"}
+                with self.assertRaisesRegex(ValueError, "is not green"):
+                    harness.enqueue(
+                        rows=rows, reports=reports, override="read it", quick=red
+                    )
+                logged.assert_not_called()
+                reported, _ = harness.enqueue(
+                    rows=rows, reports=reports, override="read it", entry=self.ENTRY
+                )
+                self.assertTrue(reported.startswith("queued"))
+                logged.assert_called_once_with(
+                    "enqueue-override", "PR #170", HEAD, "read it"
+                )
+                self.assertIn(text, str(harness.printed.call_args_list))
 
     def test_post_closure_changed_exempt_unsafe_refused_and_listed(self) -> None:
         site = "rust/foo.rs | fn f | allow unsafe_code"
