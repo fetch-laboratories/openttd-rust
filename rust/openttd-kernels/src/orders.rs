@@ -5358,10 +5358,14 @@ pub(crate) fn cmd_clone_order(
             }
 
             /* Trucks can't share orders with busses (and visa versa) */
-            if src.r#type() == VehicleType::VEH_ROAD
-                && crate::road_stop::is_bus(src) != crate::road_stop::is_bus(dst)
-            {
-                return crate::command_func::cmd_error(cost);
+            if src.r#type() == VehicleType::VEH_ROAD {
+                // `RoadVehicle::From(src)->IsBus() != RoadVehicle::From(dst)->IsBus()`.
+                native_assert!(src.r#type() == VehicleType::VEH_ROAD);
+                let src_is_bus = crate::road_stop::is_bus(src);
+                native_assert!(dst.r#type() == VehicleType::VEH_ROAD);
+                if src_is_bus != crate::road_stop::is_bus(dst) {
+                    return crate::command_func::cmd_error(cost);
+                }
             }
 
             // Each vehicle's `orders` is resolved once: nothing before the deletion below
