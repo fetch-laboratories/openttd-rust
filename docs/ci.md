@@ -38,7 +38,7 @@ Flags: `python3 tools/ci.py <cmd> --help`. Profile rules: [checks](workflow.md#c
 - `state` — show PR head, mergeability, runs, queue, reviews, and `enqueue` readiness (`status` alias).
 - `report` — post/replace/show a validated review report (header, attribution, disposition).
 - `reviewer` — print `delegate_task` for next reviewer; enforces the 3-round and stage limits under a lock (`--override REASON`, logged, passes any limit).
-- `acceptances` — list unaccepted cleanup records and post-review changed exempt `unsafe_code` items at head that no base review lists.
+- `acceptances` — list unaccepted cleanup records and post-review changed exempt `unsafe_code` items at head that no accepted [base review](review-brief.md#a-base-review) judged.
 - `enqueue` — queue PR once Quick, requested runs, required independent reviews (`--no-recheck REASON` for rule-exempt fixes; `--override REASON`, logged, passes all review checks while keeping CI mandatory), base-update coverage, acceptances, changed `unsafe_code` coverage, and mergeability pass (dispatches missing `Full validation`).
 - `queue-wait` — wait for queued PR merge/exit; disarms auto-merge if conflicted out of queue.
 - `failures` — count failed runs since `--since DATE`.
