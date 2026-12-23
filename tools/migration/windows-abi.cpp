@@ -16,6 +16,7 @@
 #include "industry.h"
 #include "misc/history_type.hpp"
 #include "table/strings.h"
+#include "cargotype.h"
 #include "rust/abi_ffi.h"
 #include "rust/auth_ffi.h"
 #include "rust/crypto_ffi.h"

@@ -18,8 +18,6 @@
 #include "ground_vehicle_ffi.h"
 #include "../safeguards.h"
 
-static uint64_t GroundCargoWeight(uint8_t cargo, uint32_t count) noexcept { return CargoSpec::Get(cargo)->WeightOfNUnits(count); }
-static uint64_t GroundTrainCargoWeight(uint8_t cargo, uint32_t count) noexcept { return CargoSpec::Get(cargo)->WeightOfNUnitsInTrain(count); }
 static uint32_t GroundSteepness(VehicleType type) noexcept { return type == VEH_TRAIN ? _settings_game.vehicle.train_slope_steepness : _settings_game.vehicle.roadveh_slope_steepness; }
 static void GroundViewport(OpenTTDVehicle *shell, bool force, bool delta) noexcept { Vehicle *v = VehicleOf(shell); if (v->GetType() == VEH_TRAIN) RustVehicleUpdateViewport(Train::From(v), force, delta); else RustVehicleUpdateViewport(RoadVehicle::From(v), force, delta); }
 
@@ -34,8 +32,6 @@ const OpenTTDGroundPhysicsServices &GetRustGroundPhysicsServices() noexcept
 		.assertions = false,
 #endif
 		.capabilities = &GetRustEngineCapabilitiesServices(),
-		.cargo_weight = GroundCargoWeight,
-		.train_cargo_weight = GroundTrainCargoWeight,
 		.rail_type = RustRailType,
 		.steepness = GroundSteepness,
 		.viewport = GroundViewport,

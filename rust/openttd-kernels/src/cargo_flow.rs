@@ -15,7 +15,7 @@
 //! address across later calls on the map. A reference to a node lasts only for the method or
 //! the borrow that made it. Callers serialise access: the game-state mutex for a station's
 //! flows, and the worker that owns a job's maps until the join.
-use crate::linkgraph_type::NodeID;
+use crate::linkgraph_type::{DistributionType, NodeID};
 use crate::services_assert::native_assert;
 use crate::station_type::StationID;
 use std::collections::BTreeMap;
@@ -1061,7 +1061,7 @@ unsafe fn apply_flows(
                 flow.swap_shares(new);
                 flows.erase(origin);
                 it = live.next(origin);
-            } else if (links.automatic_distribution)(cargo.base()) {
+            } else if stations.distribution_type(cargo) != DistributionType::DT_MANUAL {
                 // SAFETY: The station's flows, borrowed for this call.
                 let live = unsafe { &mut *geflows };
                 live.find_mut(origin).expect("iterated origin").invalidate();
@@ -1142,7 +1142,6 @@ mod tests {
     use crate::cargo_type::CargoType;
     use crate::linkgraph::job::{JobNode, LinkGraphJob};
     use crate::linkgraph::live::{self, LinkGraph};
-    use crate::linkgraph_type::DistributionType;
     use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, LinkGraphJobID};
     use crate::settings_type::LinkGraphSettings;
     use crate::station::BaseStation;
@@ -1306,7 +1305,6 @@ mod tests {
     thread_local! {
         static LIVE: Cell<[*mut FlowStatMap; STATIONS]> = const { Cell::new([std::ptr::null_mut(); STATIONS]) };
         static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
-        static MANUAL: Cell<bool> = const { Cell::new(false) };
         static CARGO_LIST: Cell<*mut crate::cargo_storage::CargoList> = const { Cell::new(std::ptr::null_mut()) };
         static OWNER: Cell<*mut crate::station_service::Service> = const { Cell::new(std::ptr::null_mut()) };
     }
@@ -1384,9 +1382,6 @@ mod tests {
     }
     extern "C" fn goods_entry(st: *mut BaseStation, _: u8) -> *const GoodsEntry {
         live(id(st)).cast_const().cast()
-    }
-    extern "C" fn automatic_distribution(_: u8) -> bool {
-        !MANUAL.get()
     }
     extern "C" fn cargo_owner(
         st: *mut BaseStation,
@@ -1508,6 +1503,36 @@ mod tests {
         }
         list
     }
+    /// Link graph settings for cargo 0, which has no class, so `distribution_default` decides.
+    fn distribution(manual: bool) -> crate::settings_type::LinkGraphSettings {
+        crate::settings_type::LinkGraphSettings {
+            recalc_time: 16,
+            recalc_interval: 8,
+            distribution_pax: DistributionType::DT_MANUAL,
+            distribution_mail: DistributionType::DT_MANUAL,
+            distribution_armoured: DistributionType::DT_MANUAL,
+            distribution_default: if manual {
+                DistributionType::DT_MANUAL
+            } else {
+                DistributionType::DT_ASYMMETRIC
+            },
+            accuracy: 16,
+            demand_size: 100,
+            demand_distance: 100,
+            short_path_saturation: 80,
+        }
+    }
+
+    /// The setting catalog naming `linkgraph` alone.
+    fn settings(
+        linkgraph: &crate::settings_type::LinkGraphSettings,
+    ) -> crate::settings_type::SettingAddresses {
+        crate::settings_type::SettingAddresses {
+            linkgraph,
+            ..crate::settings_type::SettingAddresses::NULL
+        }
+    }
+
     /// The native calls of the application, in order: under manual distribution, each of the
     /// two reroutes reads the station's flows once, for the packet it moves: first the packet
     /// for 106, then the one for 107, after origin 7's flow was erased.
@@ -1550,8 +1575,14 @@ mod tests {
         // Its lock also covers the economy date other tests set, which the job's constructor
         // reads.
         let _pool = crate::cargo_storage::tests::packets();
+        let _registry = crate::cargo_registry::TestCargoRegistry::new();
         for manual in [false, true] {
-            MANUAL.set(manual);
+            let linkgraph = distribution(manual);
+            let settings = settings(&linkgraph);
+            let shared = crate::services::Services {
+                settings: &raw const settings,
+                ..crate::test_tables::SHARED
+            };
             EVENTS.with(|events| events.borrow_mut().clear());
             crate::window_func::testing::take();
             crate::window_func::testing::observe(Some(window));
@@ -1583,11 +1614,11 @@ mod tests {
                 get: station_get,
                 is_station,
                 owner: station_owner,
+                shared: &raw const shared,
                 ..crate::test_tables::STATION_WORLD
             };
             let links = crate::station_service::Links {
                 graphs,
-                automatic_distribution,
                 goods_entry,
                 station_resolver: &raw const resolver,
                 ..crate::test_tables::STATION_LINKS

@@ -26,7 +26,6 @@ struct OpenTTDCompanyIdentityServices {
 	void (OPENTTD_RUST_CALL *admin_update)(const Company *c) noexcept OPENTTD_SERVICE_DEFAULT(admin_update);
 	void (OPENTTD_RUST_CALL *build_owner_legend)() noexcept OPENTTD_SERVICE_DEFAULT(build_owner_legend);
 	CompanyManagerFace * (OPENTTD_RUST_CALL *face)(Company *c) noexcept OPENTTD_SERVICE_DEFAULT(face);
-	bool (OPENTTD_RUST_CALL *is_freight)(uint8_t cargo_type) noexcept OPENTTD_SERVICE_DEFAULT(is_freight);
 	const OpenTTDObjectServices * (OPENTTD_RUST_CALL *objects)() noexcept OPENTTD_SERVICE_DEFAULT(objects);
 	const RustPoolDescriptor *const *pool; ///< `&_company_pool.descriptor`.
 };

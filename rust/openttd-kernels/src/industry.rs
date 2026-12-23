@@ -1241,7 +1241,9 @@ fn report_news_production_change_industry(
                 STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_SMOOTH
             },
             &[
-                Integer(u64::from((svc.shared().cargo_name)(cargo.base()))),
+                Integer(u64::from(
+                    crate::cargotype::cargo_spec_get(cargo).name().base(),
+                )),
                 Integer(u64::from(index.base())),
                 Integer(u64::from(percent.unsigned_abs())),
             ],
@@ -2715,11 +2717,7 @@ mod production_policy_tests {
     fn report_news_production_change_industry_follows_the_original() {
         use crate::news_func::testing::{Effect, Param, encoded, take};
         use crate::news_type::{AdviceType, NewsFlag, NewsFlags, NewsReference, NewsStyle};
-        extern "C" fn cargo_name(cargo: u8) -> u32 {
-            0x900 + u32::from(cargo)
-        }
         let shared = Box::leak(Box::new(crate::services::Services {
-            cargo_name,
             station_catchment: catchment,
             ..crate::services::fixture(ptr::null_mut(), random)
         }));
@@ -2731,6 +2729,13 @@ mod production_policy_tests {
         let owner = Box::into_raw(Box::new(record::fixture::industry(IndustryID::from_base(
             12,
         ))));
+        let named = |name| crate::cargotype::CargoSpec {
+            name: crate::strings_type::StringID::from_base(name),
+            ..crate::cargotype::CargoSpec::DEFAULT
+        };
+        let _registry = crate::cargo_registry::TestCargoRegistry::new()
+            .spec(3, named(0x903))
+            .spec(4, named(0x904));
         take();
         report_news_production_change_industry(owner, CargoType::from_base(3), 25, &services);
         report_news_production_change_industry(owner, CargoType::from_base(4), -40, &services);

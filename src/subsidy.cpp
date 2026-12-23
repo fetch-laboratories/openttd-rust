@@ -106,8 +106,6 @@ const OpenTTDSubsidyServices &GetRustSubsidyServices() noexcept
 		.valid_source = [](uint16_t town) noexcept { return Town::IsValidID(town); },
 		.duration = OpenTTDSubsidyDuration,
 		.multiplier = RustSubsidyMultiplier,
-		.cargo_valid = OpenTTDCargoSpecValid,
-		.manual = OpenTTDManualCargoDistribution,
 		.manual_pax = OpenTTDManualPassengerDistribution,
 		.any_manual = []() noexcept { return _settings_game.linkgraph.distribution_pax == DT_MANUAL || _settings_game.linkgraph.distribution_mail == DT_MANUAL || _settings_game.linkgraph.distribution_armoured == DT_MANUAL || _settings_game.linkgraph.distribution_default == DT_MANUAL; },
 		.dirty = []() noexcept { InvalidateWindowData(WC_SUBSIDIES_LIST, 0); },

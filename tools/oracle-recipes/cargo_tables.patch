@@ -1,0 +1,32 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,29 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Every original default cargo, and each climate's default cargo rows. */
++#include "stdafx.h"
++#include "landscape_type.h"
++#include "cargotype.h"
++#include <cstdio>
++#include <variant>
++#include "table/cargo_const.h"
++int main()
++{
++	for (size_t i = 0; i < std::size(_default_cargo); i++) {
++		const CargoSpec &cs = _default_cargo[i];
++		printf("cargo %zu %u %u %u %u", i, cs.label.base(), cs.bitnum, cs.legend_colour.p, cs.rating_colour.p);
++		printf(" %u %u %u %d %u %u", cs.weight, cs.multiplier, cs.classes.base(), cs.initial_payment, cs.transit_periods[0], cs.transit_periods[1]);
++		printf(" %d %u %u %u %u", cs.is_freight, cs.town_acceptance_effect, cs.town_production_effect, cs.town_production_multiplier, cs.callback_mask.base());
++		printf(" %u %u %u %u %u %u", cs.name, cs.name_single, cs.units_volume, cs.quantifier, cs.abbrev, cs.sprite);
++		printf(" %d %d %lld\n", cs.grffile != nullptr, cs.group != nullptr, static_cast<long long>(cs.current_payment));
++	}
++	for (size_t l = 0; l < std::size(_default_climate_cargo); l++) {
++		for (size_t slot = 0; slot < std::size(_default_climate_cargo[l]); slot++) {
++			const auto &cl = _default_climate_cargo[l][slot];
++			const CargoLabel *label = std::get_if<CargoLabel>(&cl);
++			/* The visitor of SetupCargoForClimate. */
++			size_t row = label == nullptr ? std::get<int>(cl) : std::ranges::find(_default_cargo, *label, &CargoSpec::label) - std::begin(_default_cargo);
++			printf("climate %zu %zu %zu\n", l, slot, row);
++		}
++	}
++	return 0;
++}

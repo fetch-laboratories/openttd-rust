@@ -13,6 +13,7 @@
 //! lists, the map and the vehicle hash stay native.
 #![allow(unsafe_code, clippy::many_single_char_names)]
 use crate::bitmath_func::{has_bit, sb, set_bit};
+use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
 use crate::direction_func::dir_to_diag_dir;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::Map;
@@ -44,8 +45,6 @@ pub struct RoadStopServices {
     pub primary: extern "C" fn(u32, RoadStopType) -> *mut RoadStop,
     /// The station's bus or truck stop list head.
     pub head: extern "C" fn(*mut BaseStation, bool) -> *mut RoadStop,
-    /// `RoadVehicle::IsBus`, preserving its front-engine assertion.
-    pub is_bus: extern "C" fn(VehicleRef) -> bool,
 }
 
 /// Map dimensions read at the entry's use.
@@ -58,9 +57,13 @@ fn table(s: &Services) -> &RoadStopServices {
     unsafe { &*(s.road_stops)() }
 }
 
-/// Canonical `RoadVehicle::IsBus` observation.
-pub(crate) fn is_bus(s: &Services, v: VehicleRef) -> bool {
-    (table(s).is_bus)(v)
+/// `RoadVehicle::IsBus`: check whether a roadvehicle is a bus.
+pub(crate) fn is_bus(v: VehicleRef) -> bool {
+    native_assert!(v.is_front_engine());
+    is_cargo_in_class(
+        v.cargo_type(),
+        CargoClasses::from_element(CargoClass::Passengers),
+    )
 }
 /// `Station::GetPrimaryRoadStop(const RoadVehicle *)`.
 pub(crate) fn primary_for_vehicle(
@@ -69,7 +72,7 @@ pub(crate) fn primary_for_vehicle(
     v: VehicleRef,
 ) -> *mut RoadStop {
     let stops = table(s);
-    let head = (stops.head)(station, !is_bus(s, v));
+    let head = (stops.head)(station, !is_bus(v));
     accessible(s, head, v)
 }
 /// `RoadStop::GetNextRoadStop`: get the next road stop accessible by this
@@ -750,7 +753,6 @@ crate::abi::layouts! {
     "OpenTTDRoadStopServices" ["probe"] => crate::road_stop::RoadStopServices {
         primary,
         head,
-        is_bus,
     };
 }
 
@@ -767,7 +769,6 @@ mod tests {
             RoadStopServices {
                 primary,
                 head: crate::test_tables::unreachable2,
-                is_bus: crate::test_tables::unreachable1,
             }
         };
     }

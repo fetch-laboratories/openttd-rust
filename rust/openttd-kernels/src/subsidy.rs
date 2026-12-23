@@ -17,11 +17,12 @@
     clippy::if_not_else
 )]
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
-use crate::cargotype::TownProductionEffect;
+use crate::cargotype::{TownProductionEffect, cargo_spec_get};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::industry::INDUSTRY_POOL;
 use crate::industry_type::IndustryID;
+use crate::linkgraph_type::DistributionType;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlags, NewsStyle, NewsType};
 use crate::script_event_types::ScriptEvent;
@@ -69,8 +70,6 @@ pub struct Services {
     pub duration: extern "C" fn() -> u16,
     /// `_settings_game.difficulty.subsidy_multiplier`.
     pub multiplier: extern "C" fn() -> u8,
-    pub cargo_valid: extern "C" fn(u8) -> bool,
-    pub manual: extern "C" fn(u8) -> bool,
     pub manual_pax: extern "C" fn() -> bool,
     pub any_manual: extern "C" fn() -> bool,
     pub dirty: extern "C" fn(),
@@ -83,16 +82,19 @@ fn industry_part_of_subsidy(index: IndustryID) -> PartsOfSubsidy {
     unsafe { (*INDUSTRY_POOL.get(index)).part_of_subsidy }
 }
 impl Services {
+    /// `_settings_game.linkgraph.GetDistributionType(cargo_type) == DT_MANUAL`.
+    fn manual(&self, cargo_type: CargoType) -> bool {
+        self.shared().settings().distribution_type(cargo_type) == DistributionType::DT_MANUAL
+    }
     /// `cs->name, src.GetFormat(), src.id, dst.GetFormat(), dst.id`, the route parameters of
     /// every subsidy headline.
     fn route_parameters(
-        &self,
         cargo_type: CargoType,
         src: Source,
         dst: Source,
     ) -> [StringParameterData<'static>; 5] {
         [
-            Integer(u64::from((self.shared().cargo_name)(cargo_type.base()))),
+            Integer(u64::from(cargo_spec_get(cargo_type).name().base())),
             Integer(u64::from(src.get_format().base())),
             Integer(u64::from(src.id.base())),
             Integer(u64::from(dst.get_format().base())),
@@ -205,7 +207,7 @@ impl Services {
         let id = unsafe { (*s).index };
         let headline = get_encoded_string(STR_NEWS_SERVICE_SUBSIDY_OFFERED, &{
             let [name, src_format, src_id, dst_format, dst_id] =
-                self.route_parameters(cargo_type, src, dst);
+                Self::route_parameters(cargo_type, src, dst);
             let duration = Integer(u64::from((self.duration)()));
             [name, src_format, src_id, dst_format, dst_id, duration]
         });
@@ -236,7 +238,7 @@ impl Services {
         let (id, cargo_type, src, dst) =
             unsafe { ((*s).index, (*s).cargo_type, (*s).src, (*s).dst) };
         let [name, src_format, src_id, dst_format, dst_id] =
-            self.route_parameters(cargo_type, src, dst);
+            Self::route_parameters(cargo_type, src, dst);
         let duration = Integer(u64::from((self.duration)()));
         let parameters = [
             StringParameterData::String(&company_name),
@@ -387,7 +389,7 @@ impl Services {
             cargo_type = CargoType::from_base(cargo_type.base() + 1);
         }
         // Avoid using invalid NewGRF cargoes.
-        if !(self.cargo_valid)(cargo_type.base()) || !(self.manual)(cargo_type.base()) {
+        if !cargo_spec_get(cargo_type).is_valid() || !self.manual(cargo_type) {
             return false;
         }
         // Quit if the percentage transported is large enough.
@@ -434,7 +436,7 @@ impl Services {
         if total == 0
             || trans > SUBSIDY_MAX_PCT_TRANSPORTED
             || !is_valid_cargo_type(cargo_type)
-            || !(self.manual)(cargo_type.base())
+            || !self.manual(cargo_type)
         {
             return false;
         }
@@ -517,7 +519,7 @@ impl Services {
                 if awarded == CompanyID::from_base((self.shared().local_company)()) {
                     let headline = get_encoded_string(
                         STR_NEWS_SUBSIDY_WITHDRAWN_SERVICE,
-                        &self.route_parameters(cargo_type, src, dst),
+                        &Self::route_parameters(cargo_type, src, dst),
                     );
                     Self::add_news_item(&headline, src, dst);
                 }
@@ -529,7 +531,7 @@ impl Services {
             } else {
                 let headline = get_encoded_string(
                     STR_NEWS_OFFER_OF_SUBSIDY_EXPIRED,
-                    &self.route_parameters(cargo_type, src, dst),
+                    &Self::route_parameters(cargo_type, src, dst),
                 );
                 Self::add_news_item(&headline, src, dst);
                 crate::ai::broadcast_new_event(
@@ -754,7 +756,7 @@ impl Services {
         if CompanyID::from_base((self.shared().current_company)()) != Owner::OWNER_DEITY {
             return false;
         }
-        if cargo_type >= CargoType::NUM_CARGO || !(self.cargo_valid)(cargo_type.base()) {
+        if cargo_type >= CargoType::NUM_CARGO || !cargo_spec_get(cargo_type).is_valid() {
             return false;
         }
         let valid_source = |source: Source| match source.r#type {
@@ -825,8 +827,6 @@ crate::abi::layouts! {
         valid_source,
         duration,
         multiplier,
-        cargo_valid,
-        manual,
         manual_pax,
         any_manual,
         dirty,
@@ -837,11 +837,14 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::{SUBSIDY_POOL, Services, Source, Subsidy};
+    use crate::cargo_registry::TestCargoRegistry;
     use crate::cargo_type::CargoType;
+    use crate::cargotype::CargoSpec;
     use crate::company_type::CompanyID;
     use crate::news_func::testing::{Effect, Param, encoded, formatted, take};
     use crate::news_type::{AdviceType, NewsFlags, NewsReference, NewsStyle, NewsType};
     use crate::script_event_types::ScriptEvent;
+    use crate::strings_type::StringID;
     use crate::subsidy_base::fixture::TestSubsidies;
     use crate::subsidy_type::SubsidyID;
     use crate::table::strings::{
@@ -851,8 +854,19 @@ mod tests {
     use crate::test_tables::{unreachable0, unreachable1, unreachable2};
     use std::ptr;
 
-    extern "C" fn cargo_name(cargo: u8) -> u32 {
-        0x300 + u32::from(cargo)
+    /// `CargoSpec::Get(cargo)->name` is `0x300 + cargo` for the cargoes the tests name.
+    fn cargo_names(cargoes: &[u8]) -> TestCargoRegistry {
+        cargoes
+            .iter()
+            .fold(TestCargoRegistry::new(), |registry, &cargo| {
+                registry.spec(
+                    cargo,
+                    CargoSpec {
+                        name: StringID::from_base(0x300 + u32::from(cargo)),
+                        ..CargoSpec::DEFAULT
+                    },
+                )
+            })
     }
     extern "C" fn ignore_flag(_: crate::town_type::TownID, _: crate::subsidy_type::PartOfSubsidy) {}
     extern "C" fn nothing() {}
@@ -863,10 +877,7 @@ mod tests {
         3
     }
     fn services() -> Services {
-        let shared = Box::leak(Box::new(crate::services::Services {
-            cargo_name,
-            ..crate::test_tables::SHARED
-        }));
+        let shared = Box::leak(Box::new(crate::test_tables::SHARED));
         Services {
             shared,
             town: ptr::null(),
@@ -877,8 +888,6 @@ mod tests {
             valid_source: unreachable1,
             duration,
             multiplier,
-            cargo_valid: unreachable1,
-            manual: unreachable1,
             manual_pax: unreachable0,
             any_manual: unreachable0,
             dirty: nothing,
@@ -912,6 +921,7 @@ mod tests {
             subsidies.add_at(taken, |_| ());
         }
         let s = services();
+        let _names = cargo_names(&[4]);
         take();
         assert!(SUBSIDY_POOL.can_allocate(1));
         s.create_subsidy(
@@ -965,6 +975,7 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let s = services();
+        let _names = cargo_names(&[5]);
         let id = SubsidyID::from_base(42);
         let subsidies = TestSubsidies::new();
         let subsidy: *mut Subsidy = subsidies.add_at(id.base(), |s| {
@@ -1013,6 +1024,7 @@ mod tests {
         let industries = crate::industry::record::fixture::TestIndustries::new();
         industries.add_at(8, |_| ());
         let _subsidies = TestSubsidies::new();
+        let _registry = TestCargoRegistry::new();
         let ais = [
             crate::ai::tests::company(0, true),
             crate::ai::tests::company(2, true),

@@ -91,6 +91,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.landscape = reinterpret_cast<const uint8_t *>(&_settings_game.game_creation.landscape),
 	.limits = &_settings_game.construction.limits,
 	.line_reverse_mode = &_settings_game.difficulty.line_reverse_mode,
+	.linkgraph = reinterpret_cast<const OpenTTDLinkGraphJobSettings *>(&_settings_game.linkgraph),
 	.loading_indicators = &_settings_client.gui.loading_indicators,
 	.lost_vehicle_warn = &_settings_client.gui.lost_vehicle_warn,
 	.map_height_limit = &_settings_game.construction.map_height_limit,
