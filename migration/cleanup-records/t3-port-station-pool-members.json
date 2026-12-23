@@ -1,0 +1,40 @@
+[
+  {
+    "added": {
+      "abi-record-base_station.h": 15
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Keeping the twelve members in the C++ shell behind 64 callback slots, which this change deletes, or a hand-written C++ struct, a second field list.",
+    "kind": "growth",
+    "reason": "OpenTTDBaseStation is the declared prefix of the station record that Rust allocates beside each Station and Waypoint shell. C++ reads and writes its members in place through BaseStation::Record().",
+    "retirement_condition": "When no C++ reads the station record.",
+    "retiring_owner": "#634 PR 4 (the save chunks, the afterload conversions and the old loader); #669 (the script API); phase 5 (the station, waypoint and list windows, the viewport and the shells)"
+  },
+  {
+    "added": {
+      "src/tests/landscape_tile_loop.cpp": 5
+    },
+    "counter": "tests_cpp",
+    "existing_alternatives": "The test's nested session started from the pbs.station double, a slot this change deletes. A Rust test would not cross the C++ session boundary the case observes.",
+    "kind": "growth",
+    "reason": "The nested session now starts from the water services getter, which the tile loop still calls, at a buoy tile that floods nothing. The visits and their order are unchanged.",
+    "retirement_condition": "With landscape_tile_loop.cpp.",
+    "retiring_owner": "#736 (the kept session fixtures); #565"
+  },
+  {
+    "added": {
+      "tools/migration/aircraft-boundary.hpp": 1,
+      "tools/migration/aircraft-range-company.cpp": 8,
+      "tools/migration/aircraft-range.cpp": 3,
+      "tools/migration/engine-pool.hpp": 18,
+      "tools/migration/windows-abi/aircraft.inc": 9,
+      "tools/simulation/session-fixture.hpp": 5
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "The probes stubbed the deleted station lookup slots with lambdas over opaque stand-ins; with the slots gone, the only route from an ID to a station is the pool descriptor the shared table carries. One shared descriptor type replaces a hand-built one in each probe.",
+    "kind": "growth",
+    "reason": "FixtureStationPool in engine-pool.hpp is a descriptor over a probe's own station records, for the aircraft, aircraft range and road probes. SessionFixture binds a pool of holes, so its station tiles resolve to no station as before. No line a fixture prints changes.",
+    "retirement_condition": "engine-pool.hpp retires with the last probe that includes it; the pool of holes with session-fixture.hpp.",
+    "retiring_owner": "#656 for the vehicle controller probes; #736's named consumers for the session fixture"
+  }
+]

@@ -904,7 +904,7 @@ impl Ctx<'_> {
     }
     /// `UpdateStationSignCoord`.
     fn update_station_sign_coord(&self, st: *mut BaseStation) {
-        // SAFETY: Live st; immediate reads.
+        // SAFETY: Live record; immediate reads.
         if unsafe { crate::station::rect_is_empty(st) } {
             return; // no tiles belong to this station
         }

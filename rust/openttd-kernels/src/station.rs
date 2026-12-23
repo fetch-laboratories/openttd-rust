@@ -347,7 +347,7 @@ impl IndustryList {
     }
 }
 
-/// Catchment st of one `BaseStation`, held by its record.
+/// Catchment state of one `BaseStation`, held by its record.
 #[derive(Default)]
 pub struct Catchment {
     tiles: BitmapTileArea,

@@ -28,7 +28,6 @@ extern "C" fn no_post(_: *mut c_void, _: usize) {}
 /// A station pool that the test makes stations in and deletes them from.
 struct LivePool(*mut PoolCore);
 
-#[expect(unsafe_code, reason = "drives the test's own pool")]
 impl LivePool {
     fn new() -> Self {
         Self(Box::into_raw(PoolCore::new(
@@ -49,15 +48,18 @@ impl LivePool {
             },
         )))
     }
+    #[expect(unsafe_code, reason = "drives the test's own pool")]
     fn view(&self) -> Pool {
         // SAFETY: The live pool's descriptor.
         unsafe { Pool::from_descriptor(PoolCore::descriptor(self.0)) }
     }
     /// The address of the slots, which moves when the pool grows past its capacity.
+    #[expect(unsafe_code, reason = "reads the test's own pool")]
     fn slots(&self) -> *const crate::pool::PoolSlot {
         // SAFETY: As `view`.
         unsafe { (*PoolCore::descriptor(self.0)).slots.as_slice().as_ptr() }
     }
+    #[expect(unsafe_code, reason = "drives the test's own pool")]
     fn create(&self, id: u16, facility: StationFacility) {
         let index = usize::from(id);
         // SAFETY: The live pool; the shell and the record are its own.
@@ -72,6 +74,7 @@ impl LivePool {
             PoolCore::bind_record(self.0, index, record.cast());
         }
     }
+    #[expect(unsafe_code, reason = "drives the test's own pool")]
     fn delete(&self, id: u16) {
         let record = BaseStation::get(&self.view(), StationID::from_base(id));
         // SAFETY: The live station, which nothing reads after this.

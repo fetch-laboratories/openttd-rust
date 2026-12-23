@@ -418,8 +418,10 @@ impl<const IS_WAYPOINT: bool> SpecializedStation<IS_WAYPOINT> {
     }
 
     /// `Get(index)`: the record at `index`. It asserts the pool's extent, not the type.
+    #[expect(unsafe_code, reason = "reads the live pool descriptor")]
     pub(crate) fn get(s: &(impl StationPoolSource + ?Sized), index: StationID) -> *mut BaseStation {
-        BaseStation::get(s, index)
+        // SAFETY: The process-lifetime descriptor, under the module's contract.
+        unsafe { s.station_pool().get(index) }
     }
 
     /// `GetIfValid(index)`: the station if the index is a valid index for this type, else null.
