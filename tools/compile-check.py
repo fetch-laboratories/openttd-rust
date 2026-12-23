@@ -30,9 +30,9 @@ through `clang++ -fsyntax-only -Wmissing-field-initializers` with the build's
 other flags (#933); any Clang diagnostic there fails the check, as CI's Clang
 annotation check would. Where `ccache` is installed, every compile but no link
 runs through it, in a cache of the check's own (`probe.cached`, #1350), so a
-repeat compiles only what changed; the `built in` line counts the jobs' hits and
-misses. Each child refuses to start any program but a compiler or a read of the
-repository and build, and a refusal fails the check.
+repeat compiles only what changed; the `built in` and `Clang pass` lines count
+their hits and misses. Each child refuses to start any program but a compiler or
+a read of the repository and build, and a refusal fails the check.
 """
 
 import argparse
@@ -505,7 +505,13 @@ def clang(
     result = subprocess.run(
         command, cwd=directory, env=env, capture_output=True, text=True
     )
-    return [line for line in result.stderr.splitlines() if DIAGNOSTIC.match(line)]
+    lines = result.stderr.splitlines()
+    found = [line for line in lines if DIAGNOSTIC.match(line)]
+    if result.returncode and not found:
+        # A failure without a source line, such as ccache's own, is no clean compile.
+        reason = lines[-1] if lines else "no output"
+        return [f"{entry['file']}: exit {result.returncode}: {reason}"]
+    return found
 
 
 def clang_pass(
@@ -647,7 +653,9 @@ def checked(base: str) -> int:
     env["CPATH"] = env.get("CPATH", "").replace(stale, str(fresh))
     env["PROBE_COMPILE_ONLY"] = str(fresh)
     statistics = OUT / "ccache.log"
+    clang_statistics = OUT / "clang-ccache.log"
     statistics.unlink(missing_ok=True)
+    clang_statistics.unlink(missing_ok=True)
     env["CCACHE_STATSLOG"] = linked["CCACHE_STATSLOG"] = str(statistics)
     for folder in ("logs", "clang", "adapters", "probes", "queues", "listings"):
         shutil.rmtree(OUT / folder, ignore_errors=True)
@@ -688,12 +696,14 @@ def checked(base: str) -> int:
     started = time.monotonic()
     named = [ROOT / path for path in paths] + [fresh / name for name in abi]
     touched = {path.resolve() for path in named}
+    env["CCACHE_STATSLOG"] = str(clang_statistics)
     diagnostics, checked, listed_fork = clang_pass(touched, fresh, env)
     for line in diagnostics:
         print(f"FAIL clang: {line}")
     elapsed = time.monotonic() - started
     print(
-        f"Clang pass: {checked} of {listed_fork} fork compiles read a touched file; {elapsed:.0f}s"
+        f"Clang pass: {checked} of {listed_fork} fork compiles read a touched file; "
+        f"{elapsed:.0f}s{cache_use(clang_statistics)}"
     )
     return 1 if failed or diagnostics else 0
 

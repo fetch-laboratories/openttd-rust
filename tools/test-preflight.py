@@ -2768,6 +2768,17 @@ class CompileCheckTests(unittest.TestCase):
                 self.assertIn("-Wmissing-field-initializers", warning)
                 untouched = check.clang_pass({out / "other.h"}, out)
                 self.assertEqual(untouched, ([], 0, 1))
+                if not shutil.which("ccache"):
+                    return
+                # A cache that cannot be written ends ccache before Clang runs.
+                (out / "file").write_text("")
+                env = dict(os.environ) | {"PROBE_COMPILE_ONLY": str(out)}
+                with (
+                    patch.object(check.migration, "COMMON_LOCAL", out / "file"),
+                    patch.object(check.migration, "LOCAL", out),
+                ):
+                    (failure,), _, _ = check.clang_pass({out / "services.h"}, out, env)
+                self.assertIn(f"{source}: exit 1: ccache: error:", failure)
 
     def test_comparisons_guard_their_runs_and_abi_is_always_regenerated(self) -> None:
         check = tool("compile-check")
