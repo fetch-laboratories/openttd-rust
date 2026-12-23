@@ -80,7 +80,8 @@ pub(crate) use shared_records;
 macro_rules! declared_prefix {
     ($name:ident { $field:ident : $record:ident }) => {
         const _: () = {
-            assert!(std::mem::offset_of!($name, $field) == 0);
+            // An array of the offset's length has the type of an empty one only at offset zero.
+            let _: [(); 0] = [(); std::mem::offset_of!($name, $field)];
             let _: fn(&$name) -> &$record = |value| &value.$field;
         };
     };

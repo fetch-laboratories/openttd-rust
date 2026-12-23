@@ -101,7 +101,7 @@ pub extern "C" fn openttd_rust_goods_convert_state(status: u8) -> u8 {
 
 /// The Rust-owned scalar fields of a `GoodsEntry`.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CargoFields {
     /// Max cargo from this station waiting at any station.
     pub max_waiting_cargo: u32,
@@ -141,6 +141,7 @@ impl Default for CargoFields {
     }
 }
 #[repr(C)]
+#[derive(Debug)]
 pub struct Fields {
     /// Bitmask of always accepted cargo types (by houses, HQs, industry tiles when industry doesn't accept cargo)
     pub always_accepted: u64,

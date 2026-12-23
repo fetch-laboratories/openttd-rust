@@ -19,7 +19,7 @@ use crate::tile_type::TileIndex;
 
 /// `OrthogonalTileArea`: a rectangle of tiles, laid out as the native struct.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct OrthogonalTileArea {
     /// The base tile of the area.
     pub tile: TileIndex,

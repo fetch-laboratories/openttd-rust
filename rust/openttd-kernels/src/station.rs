@@ -306,7 +306,7 @@ pub(crate) unsafe fn for_each_station(
 
 /// One `IndustryList` member.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct IndustryListEntry {
     /// `IndustryListEntry::distance`.
     pub distance: u32,
@@ -316,7 +316,7 @@ pub struct IndustryListEntry {
     pub id: IndustryID,
 }
 /// `IndustryList`: ordered by distance, then industry index.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct IndustryList(Vec<IndustryListEntry>);
 impl IndustryList {
     /// Set `insert`: an equal key is not inserted again.
@@ -348,7 +348,7 @@ impl IndustryList {
 }
 
 /// Catchment state of one `BaseStation`, held by its record.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Catchment {
     tiles: BitmapTileArea,
     industries_near: IndustryList,

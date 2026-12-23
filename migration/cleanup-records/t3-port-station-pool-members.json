@@ -28,13 +28,14 @@
       "tools/migration/aircraft-range.cpp": 3,
       "tools/migration/engine-pool.hpp": 18,
       "tools/migration/windows-abi/aircraft.inc": 9,
-      "tools/simulation/session-fixture.hpp": 5
+      "tools/simulation/session-fixture.hpp": 5,
+      "tools/simulation/station-lifecycle-console.hpp": 2
     },
     "counter": "tools_cpp",
     "existing_alternatives": "The probes stubbed the deleted station lookup slots with lambdas over opaque stand-ins; with the slots gone, the only route from an ID to a station is the pool descriptor the shared table carries. One shared descriptor type replaces a hand-built one in each probe.",
     "kind": "growth",
-    "reason": "FixtureStationPool in engine-pool.hpp is a descriptor over a probe's own station records, for the aircraft, aircraft range and road probes. SessionFixture binds a pool of holes, so its station tiles resolve to no station as before. No line a fixture prints changes.",
-    "retirement_condition": "engine-pool.hpp retires with the last probe that includes it; the pool of holes with session-fixture.hpp.",
-    "retiring_owner": "#656 for the vehicle controller probes; #736's named consumers for the session fixture"
+    "reason": "FixtureStationPool in engine-pool.hpp is a descriptor over a probe's own station records, for the aircraft, aircraft range and road probes. SessionFixture binds a pool of holes, so its station tiles resolve to no station as before. No line a fixture prints changes. station-lifecycle-console.hpp resolves the oil rig's neutral station once, since the industry holds its record in one game and its shell in the other.",
+    "retirement_condition": "engine-pool.hpp retires with the last probe that includes it; the pool of holes with session-fixture.hpp. The console goes with the station commands' facades.",
+    "retiring_owner": "#656 for the vehicle controller probes; #736's named consumers for the session fixture; #634 PR 5 for the station console"
   }
 ]

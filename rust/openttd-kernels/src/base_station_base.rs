@@ -53,6 +53,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// The members of `BaseStation` that both languages access in place, with
     /// `Waypoint::town_cn`: the prefix of [`BaseStation`].
+    #[derive(Debug)]
     "OpenTTDBaseStation" ["base_station"] => pub struct Members {
         /// The native shell, which owns and binds this record.
         pub shell: *mut BaseStationShell => "BaseStation *",
@@ -85,6 +86,7 @@ crate::abi::shared_records! {
 }
 
 /// `BaseStation`: the record of a station or a waypoint. C++ reads its declared prefix.
+#[derive(Debug)]
 #[repr(C)]
 pub struct BaseStation {
     members: Members,
