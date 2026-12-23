@@ -122,6 +122,7 @@ static bool CargoSpecClassSorter(const CargoSpec * const &a, const CargoSpec * c
 /** The sort of InitializeSortedCargoSpecs, for Rust. */
 void SortCargoSpecs(const CargoSpec **specs, size_t count) noexcept
 {
+	if (count == 0) return; // An empty Rust vector has no storage to form a range over.
 	std::sort(specs, specs + count, &CargoSpecClassSorter);
 }
 
