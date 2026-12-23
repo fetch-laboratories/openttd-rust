@@ -175,11 +175,15 @@ mod controller {
         text: std::ptr::null(),
         text_length: 0,
     };
+    const BUS_CARGO: u8 = 0;
+    const TRUCK_CARGO: u8 = 1;
     /// The default road type table's classification, `ROADTYPE_ROAD` a road type and
     /// `ROADTYPE_TRAM` a tram type, held under the game-state test lock until dropped,
-    /// which restores the previous masks.
+    /// which restores the previous masks. Of the fixture's cargoes, [`BUS_CARGO`] is passengers
+    /// and [`TRUCK_CARGO`] is mail.
     struct DefaultRoadTypes {
         saved: (RoadTypes, RoadTypes),
+        _registry: crate::cargo_registry::TestCargoRegistry,
         _guard: std::sync::MutexGuard<'static, ()>,
     }
     impl DefaultRoadTypes {
@@ -194,8 +198,15 @@ mod controller {
                     RoadType::ROADTYPE_TRAM,
                 )),
             );
+            let cargo = |class| crate::cargotype::CargoSpec {
+                classes: crate::cargotype::CargoClasses::from_element(class),
+                ..crate::cargotype::CargoSpec::DEFAULT
+            };
             Self {
                 saved,
+                _registry: crate::cargo_registry::TestCargoRegistry::new()
+                    .spec(BUS_CARGO, cargo(crate::cargotype::CargoClass::Passengers))
+                    .spec(TRUCK_CARGO, cargo(crate::cargotype::CargoClass::Mail)),
                 _guard: guard,
             }
         }
@@ -222,15 +233,11 @@ mod controller {
         }
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
-    extern "C" fn is_bus(_: VehicleRef) -> bool {
-        BUS.get()
-    }
     extern "C" fn road_stops() -> *const crate::road_stop::RoadStopServices {
         thread_local! {
             static STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
                 primary: crate::test_tables::unreachable2,
                 head: crate::test_tables::unreachable2,
-                is_bus,
             };
         }
         STOPS.with(std::ptr::from_ref)
@@ -296,6 +303,11 @@ mod controller {
                 (*record).owner = owner;
                 (*record).tile = TILE;
                 (*record).subtype = crate::ground_vehicle::set_front_engine(0);
+                (*record).cargo_type = crate::cargo_type::CargoType::from_base(if BUS.get() {
+                    BUS_CARGO
+                } else {
+                    TRUCK_CARGO
+                });
             }
             Self {
                 record,
@@ -720,7 +732,6 @@ mod controller {
             static STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
                 primary: bay_primary,
                 head: crate::test_tables::unreachable2,
-                is_bus,
             };
         }
         STOPS.with(std::ptr::from_ref)

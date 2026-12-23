@@ -9,7 +9,6 @@ add_files(
     autorail.h
     bridge_land.h
     build_industry.h
-    cargo_const.h
     clear_land.h
     company_face.h
     control_codes.h

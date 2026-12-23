@@ -638,7 +638,6 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
         f.jobs = jobs;
     });
     let schedule: &'static Services = Box::leak(Box::new(Services {
-        cargo: std::ptr::null(),
         destroy_job,
         graphs,
         job_pool: job_pool_slot.cast_const(),

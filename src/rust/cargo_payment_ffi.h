@@ -13,7 +13,6 @@
 struct OpenTTDVehicle;
 struct OpenTTDCompanyFinanceServices;
 struct OpenTTDVehicleServices;
-struct OpenTTDCargoRegistryServices;
 struct OpenTTDSubsidyServices;
 struct OpenTTDIndustryResolverServices;
 struct Station;
@@ -30,6 +29,6 @@ struct RustPoolCore *OPENTTD_RUST_CALL openttd_rust_cargo_payment_pool();
 void OPENTTD_RUST_CALL openttd_rust_cargo_payment_delete(CargoPayment *, const OpenTTDCargoServices *);
 /* For the consoles only: CargoPayment::PayFinalDelivery for a packet. */
 void OPENTTD_RUST_CALL openttd_rust_cargo_payment_final(const OpenTTDCargoStorageServices *, CargoPayment *, uint8_t, CargoPacket *, uint32_t, uint32_t);
-int64_t OPENTTD_RUST_CALL openttd_rust_cargo_income(const OpenTTDCargoServices *, uint32_t, uint32_t, uint16_t, uint8_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_cargo_income(uint32_t, uint32_t, uint16_t, uint8_t);
 }
 #endif /* RUST_CARGO_PAYMENT_FFI_H */

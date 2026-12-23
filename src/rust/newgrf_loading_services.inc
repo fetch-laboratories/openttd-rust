@@ -16,7 +16,6 @@
 #include "../sound_func.h"
 #include "../string_func.h"
 #include "services_newgrf.h"
-#include "cargo_registry_ffi.h"
 #include "environment_services.h"
 #include "services_map.h"
 #include "service_table_check.hpp"
@@ -31,7 +30,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 {
 	static const OpenTTDGrfLoadingServices services{
 		.airports = &GetAirportDefinitionServices(),
-		.cargo = &GetRustCargoRegistryServices(),
 		.clocks = &GetRustClockServices(),
 		.engine = &GetRustEngineLoadingServices(),
 		.engines = &EngineServices(),

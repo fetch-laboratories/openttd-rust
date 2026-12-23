@@ -9,7 +9,6 @@
 #include "services_cargo.h"
 inline void OPENTTD_RUST_CALL Identity_admin_update(const Company *c) noexcept { CompanyAdminUpdate(c); }
 inline CompanyManagerFace * OPENTTD_RUST_CALL Identity_face(Company *c) noexcept { return &c->face; }
-inline bool OPENTTD_RUST_CALL Identity_is_freight(uint8_t cargo_type) noexcept { return RustCargoSpec(cargo_type)->is_freight; }
 inline uint8_t OPENTTD_RUST_CALL Face_offset(const FaceVar *v) noexcept { return v->offset; }
 inline uint8_t OPENTTD_RUST_CALL Face_length(const FaceVar *v) noexcept { return v->length; }
 inline uint8_t OPENTTD_RUST_CALL Face_valid_values(const FaceVar *v) noexcept { return v->valid_values; }

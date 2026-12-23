@@ -2506,9 +2506,10 @@ mod evidence_tests {
             crate::economy_type::MIN_PRICE_MODIFIER,
         );
         crate::window_func::testing::take();
-        crate::cargo_registry::install_test_no_cargo();
-        recompute_prices(&s);
-        crate::cargo_registry::clear_test_labels();
+        {
+            let _no_cargo = crate::cargo_registry::TestCargoRegistry::new();
+            recompute_prices(&s);
+        }
         crate::window_func::testing::take();
         assert_eq!(
             (

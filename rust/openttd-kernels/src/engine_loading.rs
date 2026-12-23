@@ -940,7 +940,6 @@ fn defaultcargo_grf_or_grf(
 )]
 pub(crate) fn calculate_refit_masks(s: &Services) {
     let shared = s.shared();
-    let cargo_specs = crate::cargo_registry::services();
     let mut original_known_cargoes = CargoTypes::from_base(0);
     for cargo_type in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
         if is_default_cargo(cargo_type) {
@@ -1086,7 +1085,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
 
             if !unsafe { (*g).cargo_allowed }.none() {
                 // Build up the list of cargo types from the set cargo classes.
-                for cs in crate::cargotype::iterate(cargo_specs) {
+                for cs in crate::cargotype::iterate() {
                     if cs.classes().any(unsafe { (*g).cargo_allowed })
                         && cs.classes().all(unsafe { (*g).cargo_allowed_required })
                     {
@@ -1111,7 +1110,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                     .callback_mask()
                     .test(VehicleCallbackMask::CustomRefit)
             {
-                for cs in crate::cargotype::iterate(cargo_specs) {
+                for cs in crate::cargotype::iterate() {
                     let local_slot = file.cargo_map(cs.index());
                     let callback = crate::newgrf_vehicle::get_vehicle_callback(
                         s.resolver(),

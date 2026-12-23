@@ -406,7 +406,7 @@ pub(crate) fn determine_capacity(
 
 /// `CargoSpec::Get(cargo)->multiplier`.
 fn multiplier(cargo: CargoType) -> u16 {
-    cargo_spec_get(crate::cargo_registry::services(), cargo).multiplier()
+    cargo_spec_get(cargo).multiplier()
 }
 
 /// `Engine::GetDisplayDefaultCapacity`: determines the default cargo capacity of an engine

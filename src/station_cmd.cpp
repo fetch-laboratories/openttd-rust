@@ -82,7 +82,6 @@
 #include "rust/services_map.h"
 #include "rust/services_station.h"
 #include "rust/services_cargo.h"
-#include "rust/cargo_registry_ffi.h"
 #include "rust/settings_services.h"
 #include "rust/station_command_ffi.h"
 #include "rust/station_command_table.h"
@@ -269,12 +268,10 @@ static const OpenTTDStationServices _rust_station_services = {
 
 
 	.mark_tiles = RustStationMarkTilesDirty,
-	.cargo_registry = &GetRustCargoRegistryServices(),
 	.shared = &GetRustSharedServices(),
 };
 static const OpenTTDStationLinks _rust_station_links = {
 	.graphs = &GetRustLiveGraphServices(),
-	.automatic_distribution = OpenTTDAutomaticCargoDistribution,
 	.goods_entry = RustStationGoodsEntry,
 	.get_or_create_data_cargo = RustStationCargoOwner,
 	.station_resolver = &GetStationResolverServices(),

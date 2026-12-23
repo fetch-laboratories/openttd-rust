@@ -15,7 +15,6 @@ string is unused".
 import glob
 import os
 import re
-import subprocess
 import sys
 
 from enum import Enum
@@ -155,14 +154,8 @@ def scan_source_files(path, strings_found):
         if not new_path.endswith((".c", ".h", ".cpp", ".hpp", ".inc", ".ini", ".rs")):
             continue
 
-        # Most files we can just open, but some use magic, that requires the
-        # G++ preprocessor before we can make sense out of it.
-        if new_path == "src/table/cargo_const.h":
-            p = subprocess.run(["g++", "-E", "-DCHECK_UNUSED_STRINGS", new_path], stdout=subprocess.PIPE)
-            output = p.stdout.decode()
-        else:
-            with open(new_path) as fp:
-                output = fp.read()
+        with open(new_path) as fp:
+            output = fp.read()
 
         # Find all the string references.
         matches = re.findall(r"[^A-Z_](STR_[A-Z0-9_]*)", output)

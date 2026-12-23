@@ -13,7 +13,6 @@ struct OpenTTDIndustryDefinitionServices;
 struct OpenTTDAirportDefinitionServices;
 struct OpenTTDTypeRegistryServices;
 struct OpenTTDGenericServices;
-struct OpenTTDCargoRegistryServices;
 struct OpenTTDEngineServices;
 struct OpenTTDClockServices;
 struct OpenTTDCompanyFinanceServices;
@@ -23,7 +22,6 @@ struct alignas(16) TemporarySpriteFile {
 };
 struct OpenTTDGrfLoadingServices {
 	const OpenTTDAirportDefinitionServices *airports;
-	const OpenTTDCargoRegistryServices *cargo;
 	const OpenTTDClockServices *clocks;
 	const OpenTTDEngineLoadingServices *engine;
 	const OpenTTDEngineServices *engines;
