@@ -9,7 +9,6 @@ Every line of original C++ and fork-written C++ (glue, tools and tests) will ret
 - The user runs the project in sessions; measure pace per running hour ([cadences](docs/root-workflow.md#cadences)), not wall-clock days.
 - Standing user decisions live in [docs/adr/](docs/adr/README.md) (`may change: user`). Ask the user before reversing one (name the ADR, reason and cost) or raising paid CI cost ([ADR 0008](docs/adr/0008-paid-ci-cost-needs-approval.md)). All other rules live in mutable `docs/` and belong to agents.
 - A proposal that conflicts with an agent rule fits the rule, changes it in the same PR, or is dropped; it does not wait on the user or root.
-- Never quote or log the user's words in GitHub, docs, commits or tools; record the decision in your own words. No tool or rule waits for the user's approval of a routine step.
 - Attribution names who actually wrote something (an issue an agent wrote at the user's request is the agent's). Cite rules by link, not date.
 
 ## Every agent
