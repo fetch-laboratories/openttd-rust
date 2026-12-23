@@ -31,6 +31,7 @@
 #include "../settings_type.h"
 #include "../table/strings.h"
 extern "C" int64_t openttd_test_industry_removal_cost(uint32_t);
+extern "C" uint32_t *openttd_test_industry_wanted_inds();
 static_assert(sizeof(CargoArray::value_type) == sizeof(uint32_t) && sizeof(CargoTypes) == sizeof(uint64_t));
 static_assert(std::is_trivially_destructible_v<TileArea>);
 static_assert(sizeof(IndustryID) == sizeof(uint16_t) && alignof(IndustryID) == alignof(uint16_t));
