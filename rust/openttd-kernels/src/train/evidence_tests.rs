@@ -16,9 +16,10 @@
 //! The live services are the probe's and no more: the curve advantage, the viewport, the
 //! virtual tile, the vehicle records' tile links and map width, the acceleration model, a 256
 //! by 256 map and the movement table. Every other entry is an `unreachable` stub, so a call to
-//! any other service fails the test. The counters of `VehicleEnter_Track` show each tile entry
-//! and whether the vehicle's position update preceded it. They are process-wide, so every test
-//! that enters a rail tile holds `GLOBAL_LOCK`, as this one does.
+//! any other service fails the test. The counters of `VehicleEnter_Track` show each tile
+//! entry, whether the vehicle's position update preceded it and whether the vehicle was on the
+//! tile. They are process-wide, so every test that enters a rail tile holds `GLOBAL_LOCK`, as
+//! this one does.
 //!
 //! Each tile entry the original made was asserted to be on the entering vehicle's tile, so
 //! the expected entry tiles are decoded from the expected line. As in the probe, the map is
@@ -122,7 +123,7 @@ struct World {
     entries: Vec<TileIndex>,
     next_entry: usize,
     /// [`entry_counts`] at the last observation.
-    counts: [u64; 2],
+    counts: [u64; 3],
 }
 /// Process-wide, as the probe's globals are; the test holds `GLOBAL_LOCK`.
 static WORLD: GameState<World> = GameState::new(World {
@@ -133,7 +134,7 @@ static WORLD: GameState<World> = GameState::new(World {
     base: null_mut(),
     entries: Vec::new(),
     next_entry: 0,
-    counts: [0; 2],
+    counts: [0; 3],
 });
 /// `_settings_game.vehicle.train_acceleration_model`, read through the settings catalog.
 static MODEL: GameState<u8> = GameState::new(0);
@@ -195,11 +196,13 @@ extern "C" fn viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
 }
 /// Record the tile entries and the position update of vehicle `i` since the last observation,
 /// in their order: `VehicleEnter_Track`'s witnesses count its entries, and those that found
-/// the vehicle in the tile index, which `UpdatePosition` puts it in. Returns the rail tile
-/// entered and the next one, or `None` twice where the vehicle entered none.
+/// the vehicle in the tile index, which `UpdatePosition` puts it in. The third witness
+/// identifies the vehicle that entered: the only rail tile is the expected one, so an entry
+/// by a vehicle on its tile, where `i` is too, is `i`'s. Returns the rail tile entered and the
+/// next one, or `None` twice where the vehicle entered none.
 fn observe_entry(w: &mut World, i: usize) -> (Option<TileIndex>, Option<TileIndex>) {
     let counts = entry_counts();
-    let [entries, indexed] = [0, 1].map(|c| counts[c] - w.counts[c]);
+    let [entries, indexed, on_tile] = [0, 1, 2].map(|c| counts[c] - w.counts[c]);
     w.counts = counts;
     if indexed != 0 {
         observe_positions(w);
@@ -212,13 +215,24 @@ fn observe_entry(w: &mut World, i: usize) -> (Option<TileIndex>, Option<TileInde
         return (None, None);
     }
     let entered = w.entries.get(w.next_entry).copied();
+    assert_eq!(on_tile, entries, "a vehicle entered another vehicle's tile");
+    assert_eq!(
+        Some(VehicleRef::of(w.records[i]).tile()),
+        entered,
+        "the entry was another vehicle's"
+    );
     w.next_entry += 1;
     (entered, w.entries.get(w.next_entry).copied())
 }
-/// The counts of rail tile entries and of those by a vehicle in the tile index.
-fn entry_counts() -> [u64; 2] {
-    [witness::MOVE_RAIL_ENTER, witness::MOVE_RAIL_ENTER_INDEXED]
-        .map(|counter| witness::openttd_rust_witness_count(counter))
+/// The counts of rail tile entries, of those by a vehicle in the tile index and of those by a
+/// vehicle on the tile.
+fn entry_counts() -> [u64; 3] {
+    [
+        witness::MOVE_RAIL_ENTER,
+        witness::MOVE_RAIL_ENTER_INDEXED,
+        witness::MOVE_RAIL_ENTER_ON_TILE,
+    ]
+    .map(|counter| witness::openttd_rust_witness_count(counter))
 }
 /// The 16 vehicle records and the service tables.
 struct Fixture {

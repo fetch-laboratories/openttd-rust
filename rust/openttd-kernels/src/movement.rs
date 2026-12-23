@@ -1175,6 +1175,7 @@ impl MovementServices {
             w::MOVE_RAIL_ENTER_INDEXED,
             u64::from(!u.hash_tile_current().is_null()),
         );
+        w::add(w::MOVE_RAIL_ENTER_ON_TILE, u64::from(u.tile() == tile));
         let world = World::new(self.shared());
         /* This routine applies only to trains in depot tiles. */
         if u.r#type() != VehicleType::VEH_TRAIN || !world.is_rail_depot_tile(tile) {

@@ -261,6 +261,7 @@ witness_blocks! {
         MOVE_TRAIN_TUNNEL_EXIT_3 = 55 => "movement.train_tunnel_exit_3",
         MOVE_RAIL_ENTER = 56 => "movement.rail_enter",
         MOVE_RAIL_ENTER_INDEXED = 57 => "movement.rail_enter_indexed",
+        MOVE_RAIL_ENTER_ON_TILE = 58 => "movement.rail_enter_on_tile",
     }
     object {
         OBJECT_BUILD = 0 => "object.build",
