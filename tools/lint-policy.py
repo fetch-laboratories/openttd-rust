@@ -12,7 +12,7 @@ import tokenize
 import tomllib
 from collections import Counter
 from collections.abc import Container
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
 
@@ -448,16 +448,26 @@ def unchanged_scope(site: str, revision: str, current: str | None = None) -> boo
 COMMENTS = ("line_comment", "block_comment")
 
 
+@lru_cache(maxsize=8)
+def items_by_scope(path: str, text: str) -> dict[str, list[Node]]:
+    """Every item of the file by scope. One parse serves all the sites compared
+    in a file version: a parse per site made `ci.py state` take minutes."""
+    found: dict[str, list[Node]] = {}
+    for node in nodes(syntax_trees({path: text})[path]):
+        if node.type.endswith("_item"):
+            found.setdefault(item_scope(node), []).append(node)
+    return found
+
+
 def scope_code(path: str, text: str, scope: str) -> list[str] | None:
     """The tokens of the items the scope names, with their outer attributes,
     without comments: a reworded `SAFETY` line or `# Safety` section leaves the
     accepted body's argument where it was, and literals keep every byte."""
+    items = items_by_scope(path, text).get(scope, [])
+    if not items or scope == "module":
+        return None
     tokens: list[str] = []
-    found = False
-    for node in nodes(syntax_trees({path: text})[path]):
-        if not node.type.endswith("_item") or item_scope(node) != scope:
-            continue
-        found = True
+    for node in items:
         first = node
         while (previous := first.prev_named_sibling) is not None and previous.type in (
             "attribute_item",
@@ -468,7 +478,7 @@ def scope_code(path: str, text: str, scope: str) -> list[str] | None:
         while sibling is not None:
             tokens += code_tokens(sibling)
             sibling = None if sibling == node else sibling.next_sibling
-    return tokens if found and scope != "module" else None
+    return tokens
 
 
 def code_tokens(node: Node) -> list[str]:
