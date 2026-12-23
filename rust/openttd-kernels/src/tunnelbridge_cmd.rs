@@ -7,7 +7,7 @@
 
 //! The tunnel and bridge commands of `tunnelbridge_cmd.cpp`, with the tunnel/bridge clear,
 //! owner, terraform and build-above tile procs. The bridge specifications, the map writers
-//! without a Rust port, pools, company counters and every `CommandCost` stay native. Nested
+//! without a Rust port, pools and every `CommandCost` stay native. Nested
 //! commands run through their Rust owners and may reenter this module. No entry draws
 //! `Random`.
 //!

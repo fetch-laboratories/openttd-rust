@@ -1,8 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Types from `script/api/script_date.hpp`.
 
-/// `ScriptDate::Date`: date data type is an integer value. Use `ScriptDate::GetDate` to get
-/// the different parts of the date.
+/// `ScriptDate::Date`: date data type is an integer value. Use `ScriptDate::GetDate` to
+/// compose valid date values for a known year, month and day.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Date(i32);

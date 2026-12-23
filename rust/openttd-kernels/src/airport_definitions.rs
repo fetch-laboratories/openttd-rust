@@ -141,7 +141,7 @@ pub(crate) unsafe fn airport_change_info(
                         (*r#as).grf_prop.set_grf_file(Some(grffile));
                     }
                     /* override the default airport */
-                    // SAFETY: `_airport_mngr` is the live registered manager.
+                    // SAFETY: `_airport_mngr` is `override_manager`'s static `AIRPORT_MNGR`.
                     unsafe {
                         (*override_manager::airport_mngr()).add(
                             id as u16,
@@ -181,7 +181,7 @@ pub(crate) unsafe fn airport_change_info(
                             let local_tile_id = buf.read_word()?;
 
                             /* Read the ID from the _airporttile_mngr. */
-                            // SAFETY: `_airporttile_mngr` is the live registered manager.
+                            // SAFETY: `_airporttile_mngr` is `override_manager`'s static `AIRPORTTILE_MNGR`.
                             let tempid = unsafe {
                                 (*override_manager::airporttile_mngr())
                                     .get_id(local_tile_id, grffile.grfid())
@@ -324,7 +324,7 @@ fn define_airport_tile(grffile: GRFFileRef<'_>, id: u16, subs_id: u8) {
         (*tsp).grf_prop.set_grf_file(Some(grffile));
     }
     // pre-reserve the tile slot
-    // SAFETY: `_airporttile_mngr` is the live registered manager.
+    // SAFETY: `_airporttile_mngr` is `override_manager`'s static `AIRPORTTILE_MNGR`.
     unsafe {
         override_manager::airport_tile_add_entity_id(
             override_manager::airporttile_mngr(),
@@ -416,7 +416,7 @@ pub(crate) unsafe fn airport_tiles_change_info(
                     continue;
                 }
 
-                // SAFETY: `_airporttile_mngr` is the live registered manager.
+                // SAFETY: `_airporttile_mngr` is `override_manager`'s static `AIRPORTTILE_MNGR`.
                 unsafe {
                     (*override_manager::airporttile_mngr()).add(
                         id as u16,
@@ -497,7 +497,7 @@ pub(crate) unsafe fn reset_airports(s: *const Services) {
             }
         }
     }
-    // SAFETY: `_airport_mngr` is the live registered manager.
+    // SAFETY: `_airport_mngr` is `override_manager`'s static `AIRPORT_MNGR`.
     unsafe { (*override_manager::airport_mngr()).reset_override() };
 }
 
@@ -529,7 +529,7 @@ pub(crate) unsafe fn reset_airport_tiles(s: *const Services) {
     }
 
     /* Reset any overrides that have been set. */
-    // SAFETY: `_airporttile_mngr` is the live registered manager.
+    // SAFETY: `_airporttile_mngr` is `override_manager`'s static `AIRPORTTILE_MNGR`.
     unsafe { (*override_manager::airporttile_mngr()).reset_override() };
 }
 
