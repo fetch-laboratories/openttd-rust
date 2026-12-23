@@ -1132,7 +1132,7 @@ pub extern "C" fn openttd_test_industry_wanted_inds() -> *mut u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_subsidy_new(
     shared: *const Services,
-    cargo_type: u8,
+    cargo: u8,
     src: crate::source_type::Source,
     dst: crate::source_type::Source,
     remaining: u16,
@@ -1142,7 +1142,7 @@ pub unsafe extern "C" fn openttd_test_subsidy_new(
     crate::services_assert::native_assert!(fits);
     // SAFETY: The module's contract: the live shared table.
     pool.allocate(unsafe { &*shared }, |index| crate::subsidy_base::Subsidy {
-        cargo_type: crate::cargo_type::CargoType::from_base(cargo_type),
+        cargo_type: crate::cargo_type::CargoType::from_base(cargo),
         remaining,
         src,
         dst,
