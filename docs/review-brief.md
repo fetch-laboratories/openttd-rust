@@ -1,6 +1,6 @@
 # Review brief
 
-Your spawn message names the PR review: behaviour or porting (whole PR or named commits), re-check, or records review. Follow that section only; parallel behaviour and porting reviewers leave each other's section alone. Pre-code plan reviews follow the standalone [plan review brief](plan-review-brief.md).
+Your spawn message names the PR review: behaviour or porting (whole PR or named commits), re-check, base review, or records review. Follow that section only; parallel behaviour and porting reviewers leave each other's section alone. Pre-code plan reviews follow the standalone [plan review brief](plan-review-brief.md).
 
 ## Before reviewing
 
@@ -42,6 +42,13 @@ Read only fixing commits (not the PR again) against the named reports ([review](
 - Run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>`, which lists both pending JSON cleanup records and any exempt `#[expect(unsafe_code)]` items whose body changed since the last unsafe-reviewing report (`porting`, `recheck`, or accepted `records`). Judge each as in [a records review](#a-records-review), emitting a fenced `cleanup-acceptance` block (full 40-digit reviewed head SHA) for each pending JSON record that holds (exempt items need no fence).
 - Raise new Major findings only in lines changed by fixing commits, in judged pending records/changed `unsafe_code` items (including obligations Rust adds beyond the original), or for behaviour differences on producible game input anywhere.
 - Anything else is a non-blocking `Minor` note above the closing disposition (keeps acceptance; fixed without further review or recorded as residue) or dropped per [severity calibration](#severity-calibration).
+
+## A base review
+
+Covers a conflicting base update (`base` in your task): its conflict resolutions, and the commits named with it, as a behaviour reviewer would ([integration](workflow.md#integration)). `ci.py enqueue` counts only what the report states:
+
+- **Commits.** Name on the closing line the SHA of each merge whose resolutions you read and of each commit you read that moves the branch onto what a named merge brought (an adoption commit). It must sit after that merge, not after your reviewed commit, and change a file the merge's base side also changed, or only cleanup records. Leave out a review fix, even one that shares such a file: it needs a re-check.
+- **`unsafe_code` items.** Run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>` and judge the listed items the named commits changed as [a records review](#a-records-review) does. List each that holds in the report's `cleanup-acceptance` block, beside any JSON record, as `{"kind": "unsafe_item", "site": "<site as printed>"}`, with `head` the full reviewed SHA. An item you do not list stays pending, and so does one no named commit changed.
 
 ## A records review
 
@@ -92,7 +99,7 @@ Post one PR comment using the PR template's review skeleton, starting `Reviewed 
 - Re-check: one line per earlier finding (`resolved in <sha>`, or what remains).
 - One line per allowed recorded exception (exception and allowing source).
 - Behaviour/porting reviews name every changed body compared with its original (uncompared bodies are not reviewed; say so).
-- Porting, solo behaviour, re-check, closure check, base and records reviews accepting any pending non-exempt JSON cleanup record add the fenced `cleanup-acceptance` block ([cleanup records](rust-migration.md#cleanup-records)) to this same report (exempt `#[expect(unsafe_code)]` items are judged directly in the report with no fence).
+- Porting, solo behaviour, re-check, closure check, base and records reviews accepting any pending non-exempt JSON cleanup record add the fenced `cleanup-acceptance` block ([cleanup records](rust-migration.md#cleanup-records)) to this same report (exempt `#[expect(unsafe_code)]` items are judged directly in the report with no fence, except in [a base review](#a-base-review), which lists them).
 - End with the closing disposition line (must be the last non-empty, unfenced, non-attribution line for `ci.py report`): `accepted, <scope>` (no Major findings) or `findings to remediate, <scope>` (one or more Major findings), e.g. `accepted, whole PR porting` or `findings to remediate, whole PR behaviour`. Post when source review finishes; do not wait for CI.
 
 Final line: `PR <url>, head <SHA>, checks and reviews <state>`, then report URL and disposition (or job ID if waiting).

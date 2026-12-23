@@ -216,8 +216,8 @@ class FoundByReviewTests(unittest.TestCase):
         self.assertEqual(lines[1:], [f"  {'2' * 10} (no message)"])
 
 
-class BaseReviewTests(unittest.TestCase):
-    """enqueue refuses a conflicted base update with no base review (#1183 item 4)."""
+class BaseReviewRepo(unittest.TestCase):
+    """A branch and its base in a scratch repository that stands for this clone."""
 
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
@@ -285,6 +285,10 @@ class BaseReviewTests(unittest.TestCase):
         if branch == "base":
             self.ref("base")
         return sha
+
+
+class BaseReviewTests(BaseReviewRepo):
+    """enqueue refuses a conflicted base update with no base review (#1183 item 4)."""
 
     def reports(self, *rows: tuple[str, str, str]) -> list[ci.PostedReport]:
         """Reports of (reviewed commit, agent's last part, closing line), in order."""
@@ -389,6 +393,182 @@ class BaseReviewTests(unittest.TestCase):
         self.git("reset", "-q", "--hard", self.reviewed)
         self.merge("tools/x.py", branch="feature", text="a\nMERGED\nc\n")
         self.check(self.reports(), answer="diverged")
+
+
+class BaseCoverageTests(BaseReviewRepo):
+    """What an accepted base review covers besides conflicts (#1340)."""
+
+    ITEM = (
+        '#[expect(unsafe_code, reason = "a live record")]\n'
+        "fn {name}(p: *const u8) -> u8 {{ unsafe {{ *p.add({n}) }} }}\n"
+    )
+    PATH = "rust/a.rs"
+    SITE = f"{PATH} | fn read | allow unsafe_code"
+    OTHER = f"{PATH} | fn other | allow unsafe_code"
+
+    def text(self, read: int = 0, other: int = 0) -> str:
+        filler = "// Lines that keep the edits below in separate hunks.\n" * 8
+        return (
+            self.ITEM.format(name="read", n=read)
+            + filler
+            + self.ITEM.format(name="other", n=other)
+        )
+
+    def add(self, files: dict[str, str], title: str = "Fix: Adopt") -> str:
+        self.write(files)
+        return self.commit(title)
+
+    def base_merge(self, files: dict[str, str]) -> str:
+        """Merge a base that changed `files`, without a conflict."""
+        self.on("base", files, "base side")
+        self.git("merge", "-q", "--no-ff", "-m", "Update: Merge base", "base")
+        self.ref("base")
+        return self.git("rev-parse", "HEAD")
+
+    def comparison(self) -> ci.Comparison:
+        rows = []
+        for line in self.git(
+            "rev-list", "--reverse", "--topo-order", "--parents", "HEAD", "^base"
+        ).splitlines():
+            sha, *parents = line.split()
+            rows.append(
+                cast(
+                    ci.CommitRow,
+                    {
+                        "sha": sha,
+                        "commit": {"message": "x"},
+                        "parents": [{"sha": parent} for parent in parents],
+                    },
+                )
+            )
+        return ci.Comparison(rows, True)
+
+    def facts(
+        self,
+        reviewed: str,
+        named: list[str],
+        items: tuple[str, ...] = (),
+        disposition: str = "accepted",
+    ) -> tuple[ci.ReviewContext, ci.PrReviewFacts]:
+        """The branch at its head, whose first review accepted `self.start` and
+        whose base review read `reviewed` and names `named`."""
+        block = json.dumps(
+            {
+                "head": reviewed,
+                "accept": [{"kind": "unsafe_item", "site": site} for site in items],
+            }
+        )
+        closing = (
+            f"```cleanup-acceptance\n{block}\n```\n"
+            f"Disposition: {disposition}, base update {' '.join(named)}"
+        )
+        comments = [
+            comment(
+                n,
+                review(sha, f"/root/review-170-{name}", text),
+                f"2026-12-01T0{n}:00:00Z",
+            )
+            for n, (sha, name, text) in enumerate(
+                (
+                    (self.start, "behaviour", "Disposition: accepted"),
+                    (self.start, "porting", "Disposition: accepted"),
+                    (reviewed, "base-behaviour", closing),
+                ),
+                1,
+            )
+        ]
+        head = self.git("rev-parse", "HEAD")
+        found = ci.independent_reviews(170, comments, [], head, "/implementation")
+        files = [{"filename": self.PATH}]
+        ctx = ci.ReviewContext(
+            "example/fork", 170, PULL, head, files, found.reports, self.comparison()
+        )
+        return ctx, found
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.git("checkout", "-q", "base")
+        self.add({self.PATH: self.text(), "tools/x.py": "a\n"}, "base start")
+        self.git("checkout", "-q", "main")
+        self.git("reset", "-q", "--hard", "base")
+        self.ref("base")
+        self.start = self.add({"tools/mine.py": "mine\n"}, "Feature: Mine")
+
+    def gate(
+        self, reviewed: str, named: list[str], disposition: str = "accepted"
+    ) -> None:
+        ctx, found = self.facts(reviewed, named, disposition=disposition)
+        ci.review_gate(ctx, found)
+
+    def refused(self, reviewed: str, named: list[str], **options: str) -> None:
+        with self.assertRaisesRegex(ValueError, r"substantive commit\(s\)"):
+            self.gate(reviewed, named, **options)
+
+    def test_a_named_adoption_commit_and_a_docs_commit_are_covered(self) -> None:
+        merged = self.base_merge({"tools/x.py": "base\n"})
+        adopted = self.add({"tools/x.py": "adopted\n"})
+        records = self.add({"migration/cleanup-records/b.json": "[]\n"})
+        self.refused(records, [merged])
+        self.refused(records, [adopted, records])
+        self.gate(records, [merged[:10], adopted[:10], records[:10]])
+        self.add({"docs/design/x.md": "words\n"}, "Doc: Words")
+        self.gate(records, [merged, adopted, records])
+        self.refused(
+            records, [merged, adopted, records], disposition="findings to remediate"
+        )
+
+    def test_a_later_commit_and_one_foreign_to_the_merge_are_not(self) -> None:
+        merged = self.base_merge({"tools/x.py": "base\n"})
+        later = self.add({"tools/x.py": "later\n"})
+        self.refused(merged, [merged, later])
+        self.gate(later, [merged, later])
+        foreign = self.add({"tools/mine.py": "a review fix\n"})
+        self.refused(foreign, [merged, later, foreign])
+
+    def pending(self, reviewed: str, named: list[str], *items: str) -> list[str]:
+        ctx, _ = self.facts(reviewed, named, items)
+        environment = {"GIT_DIR": str(self.repo / ".git")}
+        with (
+            patch.dict(os.environ, environment),
+            patch.object(
+                ci, "changed_exempt_unsafe_sites", return_value=[self.SITE, self.OTHER]
+            ),
+        ):
+            return ci.changed_unsafe_since_review(ctx)[1]
+
+    def test_a_listed_item_a_named_merge_changed_is_judged(self) -> None:
+        merged = self.base_merge({self.PATH: self.text(read=1, other=1)})
+        self.assertEqual(self.pending(merged, [merged], self.SITE), [self.OTHER])
+        spelled = self.SITE.replace("allow", "expect")
+        self.assertEqual(self.pending(merged, [merged], spelled), [self.OTHER])
+        # An edit elsewhere in the file leaves it judged; one to the item does not.
+        self.add({self.PATH: self.text(read=1, other=2)})
+        self.assertEqual(self.pending(merged, [merged], self.SITE), [self.OTHER])
+        self.add({self.PATH: self.text(read=3, other=2)})
+        self.assertEqual(
+            self.pending(merged, [merged], self.SITE), [self.SITE, self.OTHER]
+        )
+
+    def test_a_listed_item_only_an_unnamed_merge_changed_is_not(self) -> None:
+        first = self.base_merge({self.PATH: self.text(other=1)})
+        second = self.base_merge({self.PATH: self.text(read=1, other=1)})
+        items = (self.SITE, self.OTHER)
+        self.assertEqual(self.pending(second, [first], *items), [self.SITE])
+        self.assertEqual(self.pending(second, [first, second], *items), [])
+
+    def test_an_item_in_a_file_the_merge_added_counts_as_changed(self) -> None:
+        self.git("rm", "-q", self.PATH)
+        self.start = self.commit("Feature: Without the file")
+        merged = self.git("rev-parse", "HEAD")
+        added = self.add({self.PATH: self.text(), "tools/x.py": "b\n"})
+        self.assertEqual(
+            self.pending(added, [merged, added], self.SITE), [self.SITE, self.OTHER]
+        )
+        merged = self.base_merge({"tools/x.py": "b\n"})
+        self.git("rm", "-q", self.PATH)
+        self.commit("Fix: Drop")
+        again = self.add({self.PATH: self.text(), "tools/x.py": "c\n"})
+        self.assertEqual(self.pending(again, [merged, again], self.SITE), [self.OTHER])
 
 
 def cadence_job(
@@ -2629,7 +2809,9 @@ class ReviewerTests(unittest.TestCase):
             self.assertTrue(
                 json.loads(out)["task"].endswith(
                     "Review the commits c3, and judge and accept any cleanup "
-                    "record still pending at the reviewed head."
+                    "record still pending at the reviewed head. Name on the closing "
+                    "line each commit you read, and list each `unsafe_code` item you "
+                    'judged as its section "A base review" says.'
                 ),
                 json.loads(out)["task"],
             )
@@ -3815,7 +3997,13 @@ class ReviewGateTests(unittest.TestCase):
                 self.assertEqual(
                     ci.unreviewed_exempt_unsafe(
                         ci.ReviewContext(
-                            "example/fork", 170, PULL, HEAD, files, facts.reports
+                            "example/fork",
+                            170,
+                            PULL,
+                            HEAD,
+                            files,
+                            facts.reports,
+                            ci.Comparison(rows, True),
                         )
                     ),
                     [f"changed unsafe_code since {PREVIOUS[:10]}: {site}"],

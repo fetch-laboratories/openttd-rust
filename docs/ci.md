@@ -38,7 +38,7 @@ Flags: `python3 tools/ci.py <cmd> --help`. Profile rules: [checks](workflow.md#c
 - `state` — show PR head, mergeability, runs, queue, reviews, and `enqueue` readiness (`status` alias).
 - `report` — post/replace/show a validated review report (header, attribution, disposition).
 - `reviewer` — print `delegate_task` for next reviewer; enforces the 3-round and stage limits under a lock (`--override REASON`, logged, passes any limit).
-- `acceptances` — list unaccepted cleanup records and post-review changed exempt `unsafe_code` items at head.
+- `acceptances` — list unaccepted cleanup records and post-review changed exempt `unsafe_code` items at head that no base review lists.
 - `enqueue` — queue PR once Quick, requested runs, required independent reviews (`--no-recheck REASON` for rule-exempt fixes; `--override REASON`, logged, passes all review checks while keeping CI mandatory), base-update coverage, acceptances, changed `unsafe_code` coverage, and mergeability pass (dispatches missing `Full validation`).
 - `queue-wait` — wait for queued PR merge/exit; disarms auto-merge if conflicted out of queue.
 - `failures` — count failed runs since `--since DATE`.
@@ -69,7 +69,7 @@ Paid Blacksmith ownership/spend: [ADR 0008](adr/0008-paid-ci-cost-needs-approval
 | Variable | Selects | Unset fallback |
 | --- | --- | --- |
 | `CI_LINUX_HEAVY` | Native build / platform ref | `ubuntu-24.04` |
-| `CI_LINUX_SIMULATION` | Simulation shards. Free since merge 265 to cut spend (#896). A trial on 2026-11-11 was undone the same day after network hangs in 3 of 11 free runs against 3 of 75 paid; since merge 265 `content-protocol` has missed in 2 of 28 inventories (#693, fix in #1340). If misses go on after #1340, tell the user and offer the paid runner | `ubuntu-24.04` |
+| `CI_LINUX_SIMULATION` | Simulation shards. Free since merge 265 to cut spend (#896). A trial on 2026-11-11 was undone the same day after network hangs in 3 of 11 free runs against 3 of 75 paid; since merge 265 `content-protocol` has missed in 2 of 28 inventories (#693, prevented in the fixture by #1340). If it still misses, tell the user and offer the paid runner | `ubuntu-24.04` |
 | `CI_LINUX_COMPARISONS` | Component comparisons | `ubuntu-24.04` |
 | `CI_LINUX_PLATFORM` | Linux Clang | `ubuntu-24.04` |
 | `CI_WINDOWS_HEAVY` | Windows | `windows-2022` |
