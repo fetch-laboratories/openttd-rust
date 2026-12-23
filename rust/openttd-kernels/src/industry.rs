@@ -637,7 +637,7 @@ fn trigger_industry_tick(i: *mut Industry, svc: &Services) {
 /// `OnTick_Industry`.
 ///
 /// # Safety
-/// Live builder and synchronous services; C++ supplies serial world
+/// Live synchronous services; C++ supplies serial world
 /// access and terminating noexcept environmental failures. No borrowed
 /// reference survives a service, including recursive production on construction.
 pub(crate) unsafe fn on_tick_industry(services: *const Services) {
@@ -1585,7 +1585,7 @@ fn try_build_new_industry(s: &Services) {
 /// changes.
 ///
 /// # Safety
-/// Live builder and original ordered daily timer invocation. The company services
+/// Original ordered daily timer invocation. The company services
 /// temporarily change and restore the original current company.
 pub(crate) unsafe fn economy_industries_daily(services: *const Services) {
     let s = unsafe { &*services };
@@ -1633,7 +1633,7 @@ pub(crate) unsafe fn economy_industries_daily(services: *const Services) {
 /// Every economy month handler for the industries (`_economy_industries_monthly`).
 ///
 /// # Safety
-/// Live builder and original ordered monthly invocation. Destruction happens only
+/// Original ordered monthly invocation. Destruction happens only
 /// after statistics and with all Rust borrows of the industry ended; next ID matches pool order.
 pub(crate) unsafe fn economy_industries_monthly(services: *const Services) {
     let s = unsafe { &*services };

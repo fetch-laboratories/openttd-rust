@@ -1,8 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `economy_sl.cpp`: code handling saving and loading of economy data. `ECMY`'s table
 //! addresses `_economy`, a Rust static (`company.rs`), and the industry builder's daily
-//! change counter, in the builder's Rust static (`industry.rs`). `CAPY`'s rows are the payment pool's records
-//! (`cargo_payment.rs`), which its table addresses in place between codec calls.
+//! change counter, in the builder's Rust static (`industry.rs`). `CAPY`'s rows are the payment
+//! pool's records (`cargo_payment.rs`), which its table addresses in place between codec calls.
 #![deny(unsafe_code)]
 
 use super::chunks::RustChunkHandler;
