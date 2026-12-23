@@ -1667,9 +1667,13 @@ impl OrderListRef {
     }
     /// `GetFirstSharedVehicle()`, dereferenced unchecked where the original reads it without a
     /// test: a list a vehicle holds has a first vehicle.
-    #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
+    #[expect(
+        unsafe_code,
+        reason = "the original dereferences the list's first vehicle"
+    )]
     fn first_shared_unchecked(self) -> VehicleRef {
-        VehicleRef::of(read_field!(self.0, first_shared))
+        // SAFETY: The list of a live vehicle, which has a first vehicle.
+        unsafe { self.get_first_shared_vehicle().unwrap_unchecked() }
     }
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     fn set_first_shared(self, v: *mut VehicleRecord) {
@@ -1697,7 +1701,7 @@ impl OrderListRef {
     )]
     fn remove_vehicle(self, v: VehicleRef) {
         self.set_num_vehicles(self.get_num_vehicles().wrapping_sub(1));
-        if v.0.as_ptr() == read_field!(self.0, first_shared) {
+        if self.get_first_shared_vehicle() == Some(v) {
             self.set_first_shared(read_field!(vehicle_orders(v), next_shared));
         }
     }
@@ -2354,10 +2358,11 @@ fn list_of(v: VehicleRef) -> OrderListRef {
 /// `v->PreviousShared()`, dereferenced unchecked where the original reads it without a test.
 #[expect(
     unsafe_code,
-    reason = "field-sized read of a vehicle's shared-order link"
+    reason = "the original dereferences the previous vehicle of the chain"
 )]
 fn previous_shared_of(v: VehicleRef) -> VehicleRef {
-    VehicleRef::of(read_field!(vehicle_orders(v), previous_shared))
+    // SAFETY: `v` is not the first of its chain, so it has a previous vehicle.
+    unsafe { previous_shared(v).unwrap_unchecked() }
 }
 
 /// `v->orders = list`.
