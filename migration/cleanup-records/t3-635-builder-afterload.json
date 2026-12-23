@@ -1,0 +1,49 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_afterload_farm_fields": 1,
+      "rust/expanded.rs | openttd_rust_afterload_industry_build_data": 1,
+      "rust/expanded.rs | openttd_rust_afterload_industry_cargo_slots": 1,
+      "rust/expanded.rs | openttd_rust_afterload_industry_cargo_types": 1,
+      "rust/expanded.rs | openttd_rust_afterload_industry_exclusivity": 1,
+      "rust/expanded.rs | openttd_rust_afterload_industry_founders": 1,
+      "rust/expanded.rs | openttd_rust_afterload_industry_last_accepted": 1,
+      "rust/expanded.rs | openttd_rust_afterload_industry_prod_years": 1,
+      "rust/expanded.rs | openttd_rust_afterload_industry_storages": 1,
+      "rust/expanded.rs | openttd_rust_afterload_industry_water_class_and_house_age": 1,
+      "rust/expanded.rs | openttd_rust_industry_initialize": 1,
+      "rust/expanded.rs | openttd_rust_industry_type_count": 1,
+      "rust/expanded.rs | openttd_rust_oldloader_load_old_subsidy": 1,
+      "rust/expanded.rs | openttd_rust_subsidy_delete": 1,
+      "rust/expanded.rs | openttd_rust_subsidy_pool": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "The exports this change deletes: the subsidy's new and destroy; the builder's new, destroy, fields, build_reset and build_type_reset; the registry's view, insert, erase and clear; the trim, the farm field and the water class conversion.",
+    "kind": "growth",
+    "reason": "AfterLoadGame calls each industry statement once at its old place, between conversions of records C++ still holds. C++ gets the subsidy pool's stable owner once, its delete for SLV_125, the old loader's subsidy chunk, InitializeIndustries and the count of a type's industries.",
+    "retirement_condition": "The afterload exports when AfterLoadGame is Rust; subsidy_delete with SLV_125; the pool and the type count with the last C++ window or script that reads them; industry_initialize when InitializeGame is Rust; the loader export when the old loader's chunk tables are Rust.",
+    "retiring_owner": "#669 (AfterLoadGame, old loader, script API); #635 PR 4 (SLV_125); Phase 5 (subsidy and small map windows); Phase 4 (InitializeGame)"
+  },
+  {
+    "added": {
+      "abi-record-subsidy_base.h": 9
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "A hand-written C++ struct beside Rust's record would be a second field list; a C++ shell would hold nothing but a record pointer.",
+    "kind": "growth",
+    "reason": "The generated declaration is C++'s Subsidy, which replaces the hand-written class and the five references into a boxed state, and lets the window, the scripts and SLV_125 read fields in place.",
+    "retirement_condition": "When no C++ reads a subsidy.",
+    "retiring_owner": "Phase 5 (subsidy window); #635 PR 4 (SLV_125); #635 PR 5 (script API)"
+  },
+  {
+    "added": {
+      "tools/simulation/industry-pool-fixture.hpp": 19
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "An #ifdef WITH_RUST at each pool call of the subsidy and town consoles. The consoles drive C++ command facades that a Rust test cannot reach.",
+    "kind": "growth",
+    "reason": "The two consoles run in both games, and the candidate's subsidy is a generated struct with no static members, so the header the industries use names the subsidy pool, making and deleting in both. Every line the consoles print is unchanged. The candidate side needs five native_test_support exports for what production C++ no longer does: openttd_test_subsidy_new, openttd_test_industry_register, openttd_test_industry_unregister and openttd_test_industry_daily_counter here, and openttd_test_industry_wanted_inds in src/tests/industry.cpp. The registry calls replace two production exports only fixtures used.",
+    "retirement_condition": "With the subsidy, town and industry consoles and the generation case of src/tests/industry.cpp.",
+    "retiring_owner": "#635 PR 4"
+  }
+]
