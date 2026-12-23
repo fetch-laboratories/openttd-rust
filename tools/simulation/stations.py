@@ -1164,8 +1164,8 @@ static bool StationCommands(std::span<std::string_view> args)
 			Order order; order.MakeGoToStation(id);
 			StationNeed(OrderList::CanAllocateItem(), __LINE__);
 			InsertOrder(bus, Order(order), 0);
-			bus->current_order = order;
-			bus->cur_implicit_order_index = bus->cur_real_order_index = 0;
+			FIXTURE_GET(bus, CurrentOrder, current_order) = order;
+			FIXTURE_CONSIST(bus, cur_implicit_order_index) = FIXTURE_CONSIST(bus, cur_real_order_index) = 0;
 			bus->SetDestTile(stop);
 			/* A cached route while en route, through the vehicle owner's public API. */
 			StationPathPush(bus, TRACKDIR_X_NE, FIXTURE_GET(bus, Tile, tile));

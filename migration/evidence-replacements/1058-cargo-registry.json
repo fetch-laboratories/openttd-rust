@@ -1,0 +1,14 @@
+[
+  {
+    "retires": [
+      "source:src/tests/cargo_registry.cpp",
+      "ctest:Cargo registry - reset and lookup are process-wide"
+    ],
+    "oracle": "Fork-only native case, absent from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. It set up the arctic and then the temperate climate, each on its own thread, and read cargo 11 from the test's thread: the label lookup, the climate label table, the cargo mask and IsDefaultCargo. The Rust test keeps both setups, all four reads and their expected values, through the exports C++ calls where C++ still reads them, and adds the spec's own label in CargoSpec::array. GetClimateDependentCargoTranslationTable had no other C++ caller and leaves with the case.",
+    "observations": {
+      "A climate set up on one thread is what another thread reads, for the label lookup, the climate label table, the mask, the default cargo test and the spec array, in two climates": [
+        "rust:lib:cargo_registry::tests::setup_and_lookup_are_process_wide"
+      ]
+    }
+  }
+]

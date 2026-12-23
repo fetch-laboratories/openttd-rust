@@ -15,30 +15,32 @@
 //!
 //! The live services are the probe's and no more: the curve advantage, the viewport, the
 //! virtual tile, the vehicle records' tile links and map width, the acceleration model, a 256
-//! by 256 map and the movement table's vehicle resolution. Every other entry is an
-//! `unreachable` stub, so a call to any other service fails the test.
+//! by 256 map and the movement table. Every other entry is an `unreachable` stub, so a call to
+//! any other service fails the test. The counters of `VehicleEnter_Track` show each tile
+//! entry, whether the vehicle's position update preceded it and whether the vehicle was on the
+//! tile. They are process-wide, so every test that enters a rail tile holds `GLOBAL_LOCK`, as
+//! this one does.
 //!
 //! Each tile entry the original made was asserted to be on the entering vehicle's tile, so
 //! the expected entry tiles are decoded from the expected line. As in the probe, the map is
 //! plain rail on the next expected entry tile only and clear elsewhere: an entry on any other
-//! tile skips the vehicle resolution and changes the recorded events.
+//! tile reaches no counter and changes the recorded events.
 #![deny(unsafe_code)]
 use super::{Handle, Leaves, get_curve_speed_limit, openttd_rust_train_reverse_swap};
 use crate::game_state::GameState;
-use crate::ground_vehicle::GroundState;
 use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
-use crate::movement::{MovementServices, MovementVehicle};
+use crate::movement::MovementServices;
 use crate::oracle;
 use crate::services::Services;
 use crate::settings_type::SettingAddresses;
 use crate::test_tables::{MOVEMENT, SHARED, TRAIN_LEAVES, VEHICLE};
 use crate::tile_type::TileIndex;
 use crate::track_type::TrackBits;
-use crate::train_state::{State, openttd_rust_train_state_destroy, openttd_rust_train_state_new};
 use crate::vehicle::occupancy::update_vehicle_tile_hash;
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
 use crate::vehicle_type::VehicleType;
+use crate::witness;
 use std::fmt::Write as _;
 use std::ptr::{self, null_mut};
 
@@ -120,6 +122,8 @@ struct World {
     /// The original's entry tiles for this trial, and the next one the candidate uses.
     entries: Vec<TileIndex>,
     next_entry: usize,
+    /// [`entry_counts`] at the last observation.
+    counts: [u64; 3],
 }
 /// Process-wide, as the probe's globals are; the test holds `GLOBAL_LOCK`.
 static WORLD: GameState<World> = GameState::new(World {
@@ -130,6 +134,7 @@ static WORLD: GameState<World> = GameState::new(World {
     base: null_mut(),
     entries: Vec::new(),
     next_entry: 0,
+    counts: [0; 3],
 });
 /// `_settings_game.vehicle.train_acceleration_model`, read through the settings catalog.
 static MODEL: GameState<u8> = GameState::new(0);
@@ -149,7 +154,7 @@ fn index(v: *const VehicleRecord) -> usize {
 /// Record `UpdatePosition` for each vehicle that entered the tile index since the last
 /// observation. Every trial starts with all vehicles outside the index, and the original
 /// updates a swapped vehicle's position once, between its tile entry and its viewport update,
-/// so each insertion is seen at the callback or the return that follows it.
+/// so each insertion is seen at the viewport callback or the return that follows it.
 fn observe_positions(w: &mut World) {
     for i in 0..VEHICLES {
         let indexed = !VehicleRef::of(w.records[i]).hash_tile_current().is_null();
@@ -177,19 +182,10 @@ extern "C" fn curve_speed(_: *const crate::rail::RailTypeInfo) -> u8 {
 extern "C" fn viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
     assert!(force_update && update_delta, "UpdateViewport(true, true)");
     let i = index(v.0.as_ptr());
-    with(|w| {
-        observe_positions(w);
-        w.events.push((2, i));
-    });
-}
-extern "C" fn resolve(v: VehicleRef) -> MovementVehicle {
-    let i = index(v.0.as_ptr());
     let (entered, next) = with(|w| {
-        observe_positions(w);
-        w.events.push((3, i));
-        let entered = w.entries.get(w.next_entry).copied();
-        w.next_entry += 1;
-        (entered, w.entries.get(w.next_entry).copied())
+        let entered = observe_entry(w, i);
+        w.events.push((2, i));
+        entered
     });
     if let Some(tile) = entered {
         set_kind(tile, 0);
@@ -197,18 +193,50 @@ extern "C" fn resolve(v: VehicleRef) -> MovementVehicle {
     if let Some(tile) = next {
         set_kind(tile, RAILWAY);
     }
-    MovementVehicle {
-        train: Handle::from_record(v.0.as_ptr()),
-        road: null_mut(),
-        kind: VehicleType::VEH_TRAIN,
-    }
 }
-
-/// The 16 vehicle records with their ground and train states, and the service tables.
+/// Record the tile entries and the position update of vehicle `i` since the last observation,
+/// in their order: `VehicleEnter_Track`'s witnesses count its entries, and those that found
+/// the vehicle in the tile index, which `UpdatePosition` puts it in. The third witness
+/// identifies the vehicle that entered: the only rail tile is the expected one, so an entry
+/// by a vehicle on its tile, where `i` is too, is `i`'s. Returns the rail tile entered and the
+/// next one, or `None` twice where the vehicle entered none.
+fn observe_entry(w: &mut World, i: usize) -> (Option<TileIndex>, Option<TileIndex>) {
+    let counts = entry_counts();
+    let [entries, indexed, on_tile] = [0, 1, 2].map(|c| counts[c] - w.counts[c]);
+    w.counts = counts;
+    if indexed != 0 {
+        observe_positions(w);
+    }
+    for _ in 0..entries {
+        w.events.push((3, i));
+    }
+    observe_positions(w);
+    if entries == 0 {
+        return (None, None);
+    }
+    let entered = w.entries.get(w.next_entry).copied();
+    assert_eq!(on_tile, entries, "a vehicle entered another vehicle's tile");
+    assert_eq!(
+        Some(VehicleRef::of(w.records[i]).tile()),
+        entered,
+        "the entry was another vehicle's"
+    );
+    w.next_entry += 1;
+    (entered, w.entries.get(w.next_entry).copied())
+}
+/// The counts of rail tile entries, of those by a vehicle in the tile index and of those by a
+/// vehicle on the tile.
+fn entry_counts() -> [u64; 3] {
+    [
+        witness::MOVE_RAIL_ENTER,
+        witness::MOVE_RAIL_ENTER_INDEXED,
+        witness::MOVE_RAIL_ENTER_ON_TILE,
+    ]
+    .map(|counter| witness::openttd_rust_witness_count(counter))
+}
+/// The 16 vehicle records and the service tables.
 struct Fixture {
     records: [*mut VehicleRecord; VEHICLES],
-    grounds: [*mut GroundState; VEHICLES],
-    states: [*mut State; VEHICLES],
     base: *mut [BaseTileLayout],
     extended: *mut [ExtendedTileLayout],
     vehicle: *mut VehicleServices,
@@ -222,8 +250,6 @@ impl Fixture {
     fn new() -> Self {
         let records =
             std::array::from_fn(|_| VehicleRecord::new(null_mut(), VehicleType::VEH_TRAIN));
-        let grounds = std::array::from_fn(|_| Box::into_raw(Box::new(GroundState::default())));
-        let states = std::array::from_fn(|_| openttd_rust_train_state_new());
         let base: Box<[BaseTileLayout]> = (0..MAP_SIZE)
             .map(|_| BaseTileLayout {
                 kind: 0,
@@ -266,10 +292,7 @@ impl Fixture {
             train_acceleration_model: MODEL.get().cast_const(),
             ..SettingAddresses::NULL
         }));
-        let movement = Box::into_raw(Box::new(MovementServices {
-            resolve,
-            ..MOVEMENT
-        }));
+        let movement = Box::into_raw(Box::new(MOVEMENT));
         let shared = Box::into_raw(Box::new(Services {
             movement,
             map: crate::map_func::fixture::statics(),
@@ -286,8 +309,6 @@ impl Fixture {
         });
         Self {
             records,
-            grounds,
-            states,
             base,
             extended,
             vehicle,
@@ -309,8 +330,6 @@ impl Fixture {
             // SAFETY: The fixture owns these allocations; no reference to them is live.
             unsafe {
                 let v = &mut *self.records[i];
-                v.train = self.states[i];
-                v.ground = self.grounds[i];
                 v.next = if i + 1 < t.count {
                     self.records[i + 1]
                 } else {
@@ -326,10 +345,10 @@ impl Fixture {
                 // Every second vehicle is a wagon.
                 v.subtype =
                     ((i % 2) << GroundVehicleSubtypeFlags::GVSF_WAGON.to_underlying()) as u8;
-                let ground = &mut *self.grounds[i];
+                let ground = &mut *v.ground;
                 ground.cache.cached_veh_length = t.lengths[i] as u8;
                 ground.flags = flags as u16;
-                let state = &mut *self.states[i];
+                let state = &mut *v.train;
                 state.track = TrackBits::from_underlying(track as u8);
                 state.cached_tilt = t.tilts[i];
                 state.cached_curve_speed_mod = t.curve_mods[i];
@@ -345,13 +364,13 @@ impl Fixture {
             unsafe {
                 let v = &*self.records[i];
                 [
-                    u32::from((*self.states[i]).track.to_underlying()),
+                    u32::from((*v.train).track.to_underlying()),
                     u32::from(v.direction.to_underlying()),
                     v.x_pos as u32,
                     v.y_pos as u32,
                     v.z_pos as u32,
                     v.tile.base(),
-                    u32::from((*self.grounds[i]).flags),
+                    u32::from((*v.ground).flags),
                     u32::from(v.vehstatus.base()),
                 ]
             }
@@ -359,10 +378,7 @@ impl Fixture {
     }
 
     fn head(&self) -> Handle {
-        Handle {
-            record: self.records[0],
-            owner: self.states[0],
-        }
+        Handle::from_record(self.records[0])
     }
 }
 impl Drop for Fixture {
@@ -375,10 +391,8 @@ impl Drop for Fixture {
         // SAFETY: Each allocation was made by `Fixture::new` and is released once; the
         // vehicles left the tile index after the last trial.
         unsafe {
-            for i in 0..VEHICLES {
-                VehicleRecord::delete(self.records[i]);
-                drop(Box::from_raw(self.grounds[i]));
-                openttd_rust_train_state_destroy(self.states[i]);
+            for record in self.records {
+                VehicleRecord::delete(record);
             }
             drop(Box::from_raw(self.base));
             drop(Box::from_raw(self.extended));
@@ -457,6 +471,7 @@ fn run() -> (Cases, Cases) {
     let swaps = &sections["swap"];
     assert_eq!(swaps.len(), TRIALS, "the oracle holds every swap trial");
     let fixture = Fixture::new();
+    witness::openttd_rust_witness_enable();
     let mut draws = Draws(130);
     let (mut curves, mut lines) = (Vec::new(), Vec::new());
     for trial in 0..TRIALS {
@@ -482,6 +497,7 @@ fn run() -> (Cases, Cases) {
             w.indexed = [false; VEHICLES];
             w.entries.clone_from(&entries);
             w.next_entry = 0;
+            w.counts = entry_counts();
         });
         // SAFETY: The fixture's tables and records are live for the call.
         unsafe {

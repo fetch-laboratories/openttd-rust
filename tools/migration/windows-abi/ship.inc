@@ -15,8 +15,8 @@
 #include "rust/vehicle_services_table.h"
 #include "abi-record-setting_addresses.h"
 
-/* Saves cannot observe NOSAVE rotation coordinates. Compare their full bit domain
- * with native C++ narrowing, and exercise real nested owner mutation in a callback. */
+/* Saves cannot observe NOSAVE rotation coordinates. Compare them with native C++ narrowing,
+ * and exercise real nested owner mutation in a callback. */
 struct ShipProbe {
 	OpenTTDVehicle record{};
 	ShipProbe() { record.type = VEH_SHIP; record.x_pos = 32768; record.y_pos = -32769; record.tick_counter = 255; record.running_ticks = 255; record.direction = DIR_NE; record.cur_speed = 33; }
@@ -42,19 +42,9 @@ static constexpr uint32_t SHIP_TILE = 10 + 200 * SHIP_MAP_WIDTH, SHIP_DEST = SHI
 static void ShipBoundary()
 {
 	BindVehicleWindows();
-	using Owner = std::unique_ptr<OpenTTDShipState, decltype(&openttd_rust_ship_state_destroy)>;
-	Owner state(openttd_rust_ship_state_new(), openttd_rust_ship_state_destroy);
-	CHECK(openttd_rust_ship_get_state(state.get()) == 0 && openttd_rust_ship_get_rotation(state.get()) == 255);
-	for (uint32_t value = 0; value <= UINT16_MAX; ++value) {
-		openttd_rust_ship_set_state(state.get(), static_cast<uint8_t>(value));
-		openttd_rust_ship_set_rotation(state.get(), static_cast<uint8_t>(value));
-		openttd_rust_ship_set_rotation_x(state.get(), static_cast<int16_t>(value));
-		openttd_rust_ship_set_rotation_y(state.get(), static_cast<int16_t>(value));
-		CHECK(openttd_rust_ship_get_state(state.get()) == static_cast<uint8_t>(value));
-		CHECK(openttd_rust_ship_get_rotation(state.get()) == static_cast<uint8_t>(value));
-		CHECK(openttd_rust_ship_get_rotation_x(state.get()) == static_cast<int16_t>(value));
-		CHECK(openttd_rust_ship_get_rotation_y(state.get()) == static_cast<int16_t>(value));
-	}
+	std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> states{openttd_rust_vehicle_record_new(nullptr, VEH_SHIP), openttd_rust_vehicle_record_delete};
+	OpenTTDShipState *state = states->ship;
+	CHECK(state->state == 0 && state->rotation == 255);
 	static OpenTTDVehicleMaintenanceServices ship_maintenance;
 	static OpenTTDVehicleServices ship_vehicle;
 	ship_vehicle.maintenance = &ship_maintenance;
@@ -67,13 +57,13 @@ static void ShipBoundary()
 	ship_probe.consist.current_order_time = -1;
 	ship_probe.record.consist = &ship_probe.consist;
 	ship_probe.record.shell = reinterpret_cast<OpenTTDVehicleShell *>(&ship_probe);
-	ship_probe.record.ship = state.get();
+	ship_probe.record.ship = state;
 	ship_probe.record.tile = SHIP_TILE;
 	/* A stale destination ahead of the ship: a search for it would not reverse. */
 	ship_probe.record.dest_tile = SHIP_TILE - 4;
 	ship_probe.record.first = shell;
-	openttd_rust_ship_set_state(state.get(), TRACK_BIT_X);
-	ship_probe.owner = state.get();
+	state->state = TRACK_BIT_X;
+	ship_probe.owner = state;
 	ship_probe.leaves = &leaves;
 	ship_probe.services = OpenTTDFixtureSharedServices(nullptr, ShipProbeUnused<uint32_t, void *>);
 
@@ -123,13 +113,13 @@ static void ShipBoundary()
 		CHECK(ship_probe.stage++ == 1 && v == &ship_probe.record && force_update && update_delta && ship_probe.record.dest_tile == SHIP_DEST);
 		CHECK(ship_probe.record.direction == DIR_SW && ship_probe.record.cur_speed == 0 && ship_probe.record.hash_tile_current != nullptr);
 		CHECK(openttd_rust_ship_path_size(openttd_rust_ship_state_path(ship_probe.owner)) == 0);
-		CHECK(openttd_rust_ship_get_rotation_x(ship_probe.owner) == static_cast<int16_t>(ship_probe.record.x_pos));
-		CHECK(openttd_rust_ship_get_rotation_y(ship_probe.owner) == static_cast<int16_t>(ship_probe.record.y_pos));
+		CHECK(ship_probe.owner->rotation_x_pos == static_cast<int16_t>(ship_probe.record.x_pos));
+		CHECK(ship_probe.owner->rotation_y_pos == static_cast<int16_t>(ship_probe.record.y_pos));
 		/* The outer call holds no Rust reference to this owner during nested mutation. */
 		openttd_rust_ship_path_push(openttd_rust_ship_state_path(ship_probe.owner), TRACKDIR_X_NE);
 		openttd_rust_ship_destination(&ship_probe.record, 17);
 		CHECK(ship_probe.record.dest_tile == 17 && openttd_rust_ship_path_size(openttd_rust_ship_state_path(ship_probe.owner)) == 0);
-		openttd_rust_ship_set_rotation(ship_probe.owner, 3);
+		ship_probe.owner->rotation = 3;
 	};
 	/* An active breakdown: HandleBreakdown counts the delay down after the tick's counters
 	 * advance, and the broken-down ship's tick ends there, before any order runs. */
@@ -146,9 +136,9 @@ static void ShipBoundary()
 	ship_vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &ship_resolver; };
 	ship_probe.record.breakdown_ctr = 1;
 	/* A cached path element, which the broken-down tick keeps and the reverse tick clears. */
-	openttd_rust_ship_path_push(openttd_rust_ship_state_path(state.get()), TRACKDIR_X_NE);
+	openttd_rust_ship_path_push(openttd_rust_ship_state_path(state), TRACKDIR_X_NE);
 	CHECK(openttd_rust_ship_tick(shell, &leaves, &ship_probe.services));
-	CHECK(openttd_rust_ship_path_size(openttd_rust_ship_state_path(state.get())) == 1 && openttd_rust_ship_path_get(openttd_rust_ship_state_path(state.get()), 0) == TRACKDIR_X_NE);
+	CHECK(openttd_rust_ship_path_size(openttd_rust_ship_state_path(state)) == 1 && openttd_rust_ship_path_get(openttd_rust_ship_state_path(state), 0) == TRACKDIR_X_NE);
 	/* The broken-down ship's tick ends before any position update, with its counters wrapped. */
 	CHECK(ship_probe.record.breakdown_delay == 4 && ship_probe.stage == 0 && ship_probe.record.hash_tile_current == nullptr);
 	CHECK(ship_probe.record.tick_counter == 0 && ship_probe.record.running_ticks == 0 && ship_probe.consist.current_order_time == 0);
@@ -158,7 +148,7 @@ static void ShipBoundary()
 	ship_probe.record.running_ticks = 255;
 	ship_probe.consist.current_order_time = -1;
 	CHECK(openttd_rust_ship_tick(shell, &leaves, &ship_probe.services));
-	CHECK(ship_probe.stage == 2 && openttd_rust_ship_get_rotation(state.get()) == 3);
+	CHECK(ship_probe.stage == 2 && state->rotation == 3);
 	openttd_rust_occupancy_update(nullptr, shell, true);
 
 	/* The depot search: no ship depot, then the ship's own tile as a depot of its owner. */
@@ -176,8 +166,6 @@ static void ShipBoundary()
 	CHECK(closest.found == 1 && closest.tile == SHIP_TILE && closest.destination == 0x1234 && closest.reverse == 0);
 	openttd_rust_pool_clean(openttd_rust_depot_pool());
 	openttd_rust_engine_destroy(std::exchange(ship_engine, nullptr));
-	state.reset(openttd_rust_ship_state_new());
-	CHECK(openttd_rust_ship_get_rotation_x(state.get()) == 0 && openttd_rust_ship_get_rotation(state.get()) == 255);
 	std::printf("ship scalar widths, native transient narrowing, the real reverse search, depot search and nested owner mutation passed\n");
 }
 ABI_PROBE(ShipBoundary);

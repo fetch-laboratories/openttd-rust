@@ -3,8 +3,18 @@
 #ifndef RUST_VEHICLE_RECORD_FFI_H
 #define RUST_VEHICLE_RECORD_FFI_H
 #include "call_ffi.h"
+#include <concepts>
 #include "abi-record-vehicle.h"
+/** Exact types only: #WindowNumber converts to any class, so a plain overload makes its comparisons ambiguous. */
+template <std::same_as<NewGRFCache> T>
+inline bool operator==(const T &a, const T &b)
+{
+	return a.position_consist_length == b.position_consist_length && a.position_same_id_length == b.position_same_id_length &&
+			a.consist_cargo_information == b.consist_cargo_information && a.company_information == b.company_information &&
+			a.position_in_vehicle == b.position_in_vehicle && a.cache_valid == b.cache_valid;
+}
 struct Vehicle;
+struct OpenTTDSharedServices;
 /** Canonical native identity of a live shared record; null stays null. */
 inline Vehicle *VehicleFromRecord(const OpenTTDVehicle *record) noexcept { return record == nullptr ? nullptr : reinterpret_cast<Vehicle *>(record->shell); }
 extern "C" {
@@ -12,6 +22,8 @@ extern "C" {
  * its whole base destructor; first points to the record itself. */
 OpenTTDVehicle *OPENTTD_RUST_CALL openttd_rust_vehicle_record_new(OpenTTDVehicleShell *, uint8_t type);
 void OPENTTD_RUST_CALL openttd_rust_vehicle_record_delete(OpenTTDVehicle *);
+/* Vehicle::ReleaseUnitNumber. */
+void openttd_rust_vehicle_release_unit_number(const OpenTTDSharedServices *, OpenTTDVehicle *);
 /* Vehicle::SetNext after its self-link assertion. */
 void OPENTTD_RUST_CALL openttd_rust_vehicle_set_next(OpenTTDVehicle *, OpenTTDVehicle *);
 /* Vehicle::ShiftDates. */

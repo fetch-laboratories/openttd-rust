@@ -1,6 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file vehicle_build_services.hpp Native pools, specification helpers and presentation leaves. */
-static uint16_t VehicleBuildFreeUnit(VehicleType type) noexcept { return GetFreeUnitNumber(type); }
 /* Road vehicle and aircraft construction leaves: shell allocation and field stores. */
 static void *VehicleConstructNewRoad(uint32_t tile) noexcept
 {
@@ -33,22 +32,6 @@ static void VehicleConstructAircraftPlace(void *aircraft, void *shadow, uint32_t
 	RustWriteVehicleStatus(v, {VehState::Hidden, VehState::Stopped, VehState::DefaultPalette});
 	RustWriteVehicleStatus(u, {VehState::Hidden, VehState::Unclickable, VehState::Shadow});
 }
-static void VehicleConstructAircraftProperties(void *aircraft, void *shadow, uint8_t acceleration, uint16_t engine, uint8_t subtype) noexcept
-{
-	Aircraft *v = static_cast<Aircraft *>(aircraft);
-	Aircraft *u = static_cast<Aircraft *>(shadow);
-	v->Record().acceleration = acceleration;
-	RustVehicleSetEngine(RustVehicle(u), engine);
-	RustVehicleSetSubtype(v, subtype);
-	RustVehicleSetSubtype(u, AIR_SHADOW);
-	v->vehicle_flags = {};
-}
-static void VehicleConstructServiceFlags(void *shell, bool prototype, bool percent) noexcept
-{
-	Vehicle *v = static_cast<Vehicle *>(shell);
-	if (prototype) v->vehicle_flags.Set(VehicleFlag::BuiltAsPrototype);
-	RustVehicleSetServiceIntervalIsPercent(v, percent);
-}
 static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noexcept
 {
 	static const OpenTTDVehicleConstructServices services{
@@ -56,8 +39,6 @@ static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noex
 		.new_road = VehicleConstructNewRoad,
 		.new_aircraft = VehicleConstructNewAircraft,
 		.aircraft_place = VehicleConstructAircraftPlace,
-		.aircraft_properties = VehicleConstructAircraftProperties,
-		.service_flags = VehicleConstructServiceFlags,
 	};
 	return services;
 }
@@ -74,11 +55,10 @@ const OpenTTDVehicleBuildServices &GetRustVehicleBuildServices() noexcept
 {
 	static const OpenTTDVehicleBuildServices services{
 		.refit = &GetRustVehicleRefitServices(), .mass = &GetVehicleMassServices(), .random = &GetRustRandomServices(),
-		.free_unit = VehicleBuildFreeUnit,
 		.construct = &GetVehicleConstructServices(), .rail = &GetRustRailConstructionServices(),
 		.new_ship = VehicleBuildNewShip,
 
-		.presentation = VehicleBuildPresentation, .use_unit = RustVehicleUseCurrentUnit,
+		.presentation = VehicleBuildPresentation,
 	};
 	return services;
 }

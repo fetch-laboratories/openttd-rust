@@ -631,10 +631,10 @@ mod tests {
     }
     /// A live record of `kind` and `subtype`, its own first part, with `cache` as its
     /// `vcache.cached_vis_effect`.
-    fn record(kind: VehicleType, subtype: u8, cache: &'static mut u8) -> VehicleRef {
+    fn record(kind: VehicleType, subtype: u8, cache: u8) -> VehicleRef {
         let v = VehicleRef::of(VehicleRecord::new(std::ptr::null_mut(), kind));
         v.set_subtype(subtype);
-        v.set_visual(cache);
+        v.set_cached_vis_effect(cache);
         v
     }
 
@@ -648,7 +648,7 @@ mod tests {
         let v = record(
             VehicleType::VEH_ROAD,
             1 << GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying(),
-            Box::leak(Box::new(0x40)),
+            0x40,
         );
         for smoke_amount in [0, 1, 2] {
             for status in [0, 1, 2, 16, 128] {
@@ -743,7 +743,7 @@ mod tests {
             show_newgrf_vehicle_error,
             ..crate::test_tables::VEHICLE
         };
-        let v = record(VehicleType::VEH_SHIP, 0, Box::leak(Box::new(0)));
+        let v = record(VehicleType::VEH_SHIP, 0, 0);
         v.set_engine_type(crate::engine_type::EngineID::from_base(7));
         // Bit 6 disables the effect, so no default applies; bit 7 is the powered-wagon bit.
         ANSWER.set(0xC0);

@@ -277,7 +277,6 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             let mut replace_when_old = false;
             let group_id = v.group_id();
             let new_engine = engine_replacement_for_company(
-                companies,
                 c,
                 v.engine_type(),
                 group_id,
@@ -659,7 +658,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     }
     // Don't warn if a replacement is active.
     let group_id = v.group_id();
-    if engine_has_replacement_for_company(companies, c, v.engine_type(), group_id) {
+    if engine_has_replacement_for_company(c, v.engine_type(), group_id) {
         return;
     }
 
@@ -875,7 +874,7 @@ mod tests {
     use crate::engine::Lifecycle;
     use crate::group_type::GroupID;
     use crate::news_func::testing::{Effect as News, Param, encoded};
-    use crate::orders::{Consist, Order};
+    use crate::orders::Order;
     use crate::test_tables::{
         CLOCK, COMMANDS, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, FLEET_TRANSACTIONS, SHARED,
         VEHICLE,
@@ -1050,16 +1049,6 @@ mod tests {
         TABLE.with(|t| ptr::from_ref(*t))
     }
 
-    // The group and renewal pools.
-    extern "C" fn no_group(_: GroupID) -> crate::fleet::GroupRecord {
-        crate::fleet::GroupRecord {
-            shell: ptr::null_mut(),
-            group: ptr::null_mut(),
-            statistics: ptr::null_mut(),
-            index: 0,
-        }
-    }
-
     use crate::test_kit::leak;
     fn capabilities() -> &'static crate::engine_capabilities::Services {
         let mut c = crate::engine_capabilities::test_table_with_shared(shared());
@@ -1134,10 +1123,7 @@ mod tests {
                 ..CLOCK
             }),
             company: companies(),
-            group: leak(fleet::GroupServices {
-                group_get_if_valid: no_group,
-                ..FLEET_GROUPS
-            }),
+            group: &FLEET_GROUPS,
             mark_dirty,
             shared: shared(),
             transaction: leak(fleet::transactions::Services {
@@ -1264,10 +1250,7 @@ mod tests {
     }
     fn companies() -> &'static Companies {
         identity_pool().identity(&Companies {
-            groups: leak(fleet::GroupServices {
-                group_get_if_valid: no_group,
-                ..FLEET_GROUPS
-            }),
+            groups: &FLEET_GROUPS,
             ..COMPANY_IDENTITY
         })
     }
@@ -1289,9 +1272,15 @@ mod tests {
         base: &'static crate::vehicle::VehicleServices,
         /// The evaluator's temporary store, which the price callback writes.
         _temp_store: std::sync::MutexGuard<'static, ()>,
+        /// The process-wide state, the group pool included.
+        _global: std::sync::MutexGuard<'static, ()>,
     }
     impl Fixture {
         fn new() -> Self {
+            // A renewal lookup reads the process-wide group pool, which must stay empty.
+            let global = crate::town::tests::GLOBAL_LOCK
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let temp_store = crate::newgrf_spritegroup::temp_store_lock();
             // Bind the recording window and news services.
             crate::window_func::testing::take();
@@ -1325,19 +1314,6 @@ mod tests {
             unsafe {
                 (*record).engine_type = OLD;
                 (*record).owner = CompanyID::from_base(0);
-                (*record).consist = Box::into_raw(Box::new(Consist {
-                    current_order_time: 0,
-                    lateness_counter: 0,
-                    timetable_start: 0,
-                    depot_unbunching_last_departure: 0,
-                    depot_unbunching_next_departure: 0,
-                    round_trip_time: 0,
-                    cur_real_order_index: 0,
-                    cur_implicit_order_index: 0,
-                    vehicle_flags: 0,
-                    service_interval: 0,
-                }));
-                (*record).orders = crate::orders::openttd_rust_vehicle_orders_new();
             }
             RECORD.set(record);
             Self {
@@ -1345,6 +1321,7 @@ mod tests {
                 engine,
                 base: leak(vehicles()),
                 _temp_store: temp_store,
+                _global: global,
             }
         }
         fn set_owner(&self, company: CompanyID) {
@@ -1357,7 +1334,7 @@ mod tests {
         fn order(&self, kind: OrderType) {
             // SAFETY: The fixture's order state.
             unsafe {
-                (*(*self.record).orders).current_order.write(Order {
+                (*(*self.record).orders).current_order = Order {
                     r#type: kind.to_underlying(),
                     flags: 0,
                     dest: 0,
@@ -1365,7 +1342,7 @@ mod tests {
                     wait_time: 0,
                     travel_time: 0,
                     max_speed: 0,
-                });
+                };
             }
         }
         /// Set the type, counter and tick of the record and the native delay, then break down.
@@ -1386,7 +1363,6 @@ mod tests {
             RECORD.set(ptr::null_mut());
             // SAFETY: Allocated by `new`; nothing refers to them any more.
             unsafe {
-                drop(Box::from_raw((*self.record).consist));
                 crate::vehicle_base::VehicleRecord::delete(self.record);
                 drop(Box::from_raw(self.engine));
             }

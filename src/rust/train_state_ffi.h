@@ -10,13 +10,4 @@
 #define RUST_TRAIN_STATE_FFI_H
 struct SpriteGroup;
 #include "abi-record-train_state.h"
-#include "call_ffi.h"
-extern "C" {
-/* One zero-created allocation per ordinary/indexed-load shell. Destroy exactly
- * once after PreDestructor, including pool cleanup. Game-thread scalar access;
- * no owner borrow across callbacks, panic/OOM abort. */
-OpenTTDTrainState *OPENTTD_RUST_CALL openttd_rust_train_state_new();
-void OPENTTD_RUST_CALL openttd_rust_train_state_destroy(OpenTTDTrainState *);
-
-}
 #endif /* RUST_TRAIN_STATE_FFI_H */

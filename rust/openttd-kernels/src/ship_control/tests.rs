@@ -103,27 +103,19 @@ fn shared() -> Services {
         ..crate::services::fixture(std::ptr::null_mut(), random)
     }
 }
-/// A ship record with a fresh owner on its `ship` link and a fresh consist, on `tile`.
+/// A fresh ship record on `tile`.
 #[allow(unsafe_code, reason = "stores to the test's fresh record")]
 fn ship(tile: TileIndex) -> Ship {
     let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_SHIP);
     // SAFETY: The test's fresh record.
-    unsafe {
-        (*record).ship = openttd_rust_ship_state_new();
-        (*record).consist = crate::orders::openttd_rust_consist_new();
-        (*record).tile = tile;
-    }
+    unsafe { (*record).tile = tile };
     Ship::from_vehicle(VehicleRef::of(record))
 }
 /// Free a ship of [`ship`].
-#[allow(unsafe_code, reason = "frees the test's record and owners")]
+#[allow(unsafe_code, reason = "frees the test's record")]
 fn free(v: Ship) {
-    // SAFETY: The test's record and owner, each freed once.
-    unsafe {
-        openttd_rust_ship_state_destroy(v.s.as_ptr());
-        crate::orders::openttd_rust_consist_delete((*v.v.0.as_ptr()).consist);
-        VehicleRecord::delete(v.v.0.as_ptr());
-    }
+    // SAFETY: The test's record, freed once.
+    unsafe { VehicleRecord::delete(v.v.0.as_ptr()) };
 }
 
 #[test]
@@ -237,8 +229,8 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
                 && v.cur_speed() == 0
                 && ship.path_empty()
                 // The `int16_t` narrowings of 70,000 and -40,000.
-                && read_field!(state, rotation_x_pos) == 4_464
-                && read_field!(state, rotation_y_pos) == 25_536,
+                && read_field!(state, fields.rotation_x_pos) == 4_464
+                && read_field!(state, fields.rotation_y_pos) == 25_536,
             "every write precedes the viewport call"
         );
         assert!(

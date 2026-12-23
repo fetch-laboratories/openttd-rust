@@ -11,19 +11,14 @@
 #include "services_ffi.h"
 #include "vehicle_ffi.h"
 #include "call_ffi.h"
+#include "abi-record-aircraft_state.h"
 struct OpenTTDAircraftLeaves;
 struct OpenTTDAircraftVehicle;
 const OpenTTDAircraftLeaves &GetRustAircraftLeaves() noexcept;
 struct Vehicle;
 OpenTTDAircraftVehicle RustAircraftVehicle(Vehicle *) noexcept;
-OpenTTDAircraftVehicle GetRustAircraftVehicle(OpenTTDVehicle *) noexcept;
 
 extern "C" {
-struct OpenTTDAircraftState {
-	uint32_t cached_max_range_sqr;
-	uint16_t cached_max_range, cache_padding, crashed_counter, targetairport;
-	uint8_t pos, previous_pos, state, last_direction, number_consecutive_turns, turn_counter, flags;
-};
 struct OpenTTDAircraftVehicle { OpenTTDVehicle *handle; OpenTTDAircraftState *state; uint32_t id; };
 struct OpenTTDAircraftMoving { int16_t x, y; uint16_t flags; uint8_t direction; };
 struct OpenTTDVehicleMassServices;
@@ -79,8 +74,6 @@ void OPENTTD_RUST_CALL openttd_rust_aircraft_order_location(const OpenTTDAircraf
 uint16_t OPENTTD_RUST_CALL openttd_rust_aircraft_closest_depot(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle);
 uint8_t OPENTTD_RUST_CALL openttd_test_aircraft_event(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle, bool);
 void OPENTTD_RUST_CALL openttd_rust_aircraft_release_blocks(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle);
-OpenTTDAircraftState *OPENTTD_RUST_CALL openttd_rust_aircraft_state_new();
-void OPENTTD_RUST_CALL openttd_rust_aircraft_state_destroy(OpenTTDAircraftState *);
 uint64_t *OPENTTD_RUST_CALL openttd_rust_airport_blocks_new();
 void OPENTTD_RUST_CALL openttd_rust_airport_blocks_destroy(uint64_t *);
 }

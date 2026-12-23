@@ -122,11 +122,15 @@ mod controller {
         text: std::ptr::null(),
         text_length: 0,
     };
+    const BUS_CARGO: u8 = 0;
+    const TRUCK_CARGO: u8 = 1;
     /// The default road type table's classification, `ROADTYPE_ROAD` a road type and
     /// `ROADTYPE_TRAM` a tram type, held under the game-state test lock until dropped,
-    /// which restores the previous masks.
+    /// which restores the previous masks. Of the fixture's cargoes, [`BUS_CARGO`] is passengers
+    /// and [`TRUCK_CARGO`] is mail.
     struct DefaultRoadTypes {
         saved: (RoadTypes, RoadTypes),
+        _registry: crate::cargo_registry::TestCargoRegistry,
         _guard: std::sync::MutexGuard<'static, ()>,
     }
     impl DefaultRoadTypes {
@@ -141,8 +145,15 @@ mod controller {
                     RoadType::ROADTYPE_TRAM,
                 )),
             );
+            let cargo = |class| crate::cargotype::CargoSpec {
+                classes: crate::cargotype::CargoClasses::from_element(class),
+                ..crate::cargotype::CargoSpec::DEFAULT
+            };
             Self {
                 saved,
+                _registry: crate::cargo_registry::TestCargoRegistry::new()
+                    .spec(BUS_CARGO, cargo(crate::cargotype::CargoClass::Passengers))
+                    .spec(TRUCK_CARGO, cargo(crate::cargotype::CargoClass::Mail)),
                 _guard: guard,
             }
         }
@@ -169,15 +180,11 @@ mod controller {
         }
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
-    extern "C" fn is_bus(_: VehicleRef) -> bool {
-        BUS.get()
-    }
     extern "C" fn road_stops() -> *const crate::road_stop::RoadStopServices {
         thread_local! {
             static STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
                 primary: crate::test_tables::unreachable2,
                 head: crate::test_tables::unreachable2,
-                is_bus,
             };
         }
         STOPS.with(std::ptr::from_ref)
@@ -201,7 +208,6 @@ mod controller {
     /// A road vehicle record of `owner`, its road owner and the tables of one entry.
     struct Fixture {
         record: *mut crate::vehicle_base::VehicleRecord,
-        state: Box<State>,
         leaves: &'static Leaves,
     }
     impl Fixture {
@@ -230,28 +236,30 @@ mod controller {
                 std::ptr::null_mut(),
                 crate::vehicle_type::VehicleType::VEH_ROAD,
             );
-            let mut state = Box::<State>::default();
-            // A road vehicle of `ROADTYPE`, powered on road.
-            state.fields.roadtype = ROADTYPE.get();
-            state.fields.compatible_roadtypes = RoadTypes::from_base(1);
-            // SAFETY: A fresh record; the fixture owns it and its road owner.
+            // SAFETY: A fresh record, which the fixture owns.
             unsafe {
-                (*record).road = &raw mut state.fields;
-                (*record).ground =
-                    Box::leak(Box::new(crate::ground_vehicle::GroundState::default()));
-                (*record).first = record.cast();
+                // A road vehicle of `ROADTYPE`, powered on road.
+                (*(*record).road).roadtype = ROADTYPE.get();
+                (*(*record).road).compatible_roadtypes = RoadTypes::from_base(1);
                 (*record).owner = owner;
                 (*record).tile = TILE;
                 (*record).subtype = crate::ground_vehicle::set_front_engine(0);
+                (*record).cargo_type = crate::cargo_type::CargoType::from_base(if BUS.get() {
+                    BUS_CARGO
+                } else {
+                    TRUCK_CARGO
+                });
             }
-            Self {
-                record,
-                state,
-                leaves,
-            }
+            Self { record, leaves }
         }
         fn part(&mut self) -> Part {
-            Part::new(VehicleRef::of(self.record.cast()), &raw mut *self.state)
+            let v = VehicleRef::of(self.record);
+            Part::new(v, v.road())
+        }
+        #[expect(unsafe_code, reason = "borrows the fixture's road state")]
+        fn state(&mut self) -> &mut crate::road::OpenTTDRoadState {
+            // SAFETY: The live record's own state; each borrow ends with its statement.
+            unsafe { &mut *(*self.record).road }
         }
         #[allow(unsafe_code, reason = "builds the entry's game over the leaked tables")]
         fn game(&self) -> Game<'static> {
@@ -596,12 +604,8 @@ mod controller {
             vehicle,
             ..*f.leaves
         }));
-        // SAFETY: The fixture's front record, with its `NewGRF` cache; its first link is
-        // broken.
-        unsafe {
-            (*f.record).grf_cache = Box::leak(Box::default());
-            (*f.record).first = std::ptr::null_mut();
-        }
+        // SAFETY: The fixture's front record; its first link is broken.
+        unsafe { (*f.record).first = std::ptr::null_mut() };
         let part = f.part();
         f.game().road_veh_update_cache(part, false);
     }
@@ -630,8 +634,6 @@ mod controller {
     struct Bay {
         stop: *mut RoadStop,
         station: *mut BaseStation,
-        orders: *mut crate::orders::VehicleOrders,
-        consist: *mut crate::orders::Consist,
     }
     thread_local! {
         static BAY: Cell<*const Bay> = const { Cell::new(std::ptr::null()) };
@@ -669,16 +671,12 @@ mod controller {
             static STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
                 primary: bay_primary,
                 head: crate::test_tables::unreachable2,
-                is_bus,
             };
         }
         STOPS.with(std::ptr::from_ref)
     }
     extern "C" fn tick_counter() -> u64 {
         0
-    }
-    extern "C" fn set_loading_finished(v: VehicleRef, finished: bool) {
-        assert_eq!((v.0.as_ptr(), finished), (RECORD.get().cast(), false));
     }
     extern "C" fn no_payment(_: VehicleRef) -> *mut CargoPayment {
         std::ptr::null_mut()
@@ -693,6 +691,12 @@ mod controller {
         // SAFETY: The payment `PrepareUnload` made.
         let (paid, station) = unsafe { ((*payment).front, (*payment).current_station) };
         assert_eq!((paid, station), (front, STATION));
+        // `PrepareUnload` has cleared the front's own flag by now.
+        assert!(
+            !VehicleRef::of(front)
+                .vehicle_flags()
+                .test(crate::base_consist::VehicleFlag::LoadingFinished)
+        );
     }
     /// `GetNextStoppingStation` reads the record's order list, which the fixture leaves unset.
     extern "C" fn order_leaves() -> *const crate::orders::Leaves {
@@ -825,27 +829,8 @@ mod controller {
         let stop = RoadStop::create(&SHARED, TILE);
         // SAFETY: The fresh stop.
         unsafe { (*stop).status = RoadStopStatusFlags::from_base(0xFF) };
-        let bay_owners = Bay {
-            stop,
-            station,
-            orders: crate::orders::openttd_rust_vehicle_orders_new(),
-            consist: crate::orders::openttd_rust_consist_new(),
-        };
+        let bay_owners = Bay { stop, station };
         BAY.set(&raw const bay_owners);
-        // SAFETY: The fresh order owner; its current order starts here.
-        unsafe {
-            (*bay_owners.orders)
-                .current_order
-                .write(crate::orders::Order {
-                    r#type: OrderType::OT_GOTO_STATION.to_underlying(),
-                    flags: 0,
-                    dest: STATION.base(),
-                    refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.base(),
-                    wait_time: 0,
-                    travel_time: 0,
-                    max_speed: u16::MAX,
-                });
-        }
 
         let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
             road_side: ROAD_SIDE.with(Cell::as_ptr).cast_const(),
@@ -868,10 +853,13 @@ mod controller {
                 })),
                 ..*f.game().vs
             }));
-        // SAFETY: The fixture's live record; the bodies read its order owners in place.
+        let v = VehicleRef::of(f.record);
+        v.set_vehicle_flag(crate::base_consist::VehicleFlag::LoadingFinished, true);
+        // SAFETY: The fixture's live record.
         unsafe {
-            (*f.record).orders = bay_owners.orders;
-            (*f.record).consist = bay_owners.consist;
+            let order = &mut (*(*f.record).orders).current_order;
+            order.r#type = OrderType::OT_GOTO_STATION.to_underlying();
+            order.dest = STATION.base();
         }
         let orders = Box::leak(Box::new(crate::orders::Leaves {
             base: vehicles,
@@ -900,7 +888,6 @@ mod controller {
             ..crate::test_tables::STATION_LINKS
         }));
         let loading = Box::leak(Box::new(crate::station_service::Loading {
-            set_loading_finished,
             cargo: Box::leak(Box::new(crate::cargo_storage::Services {
                 payment: Box::leak(Box::new(crate::cargo_payment::Services {
                     set_payment,
@@ -951,15 +938,14 @@ mod controller {
         unsafe {
             let r = &mut *f.record;
             r.shell = (&raw const SHELL).cast_mut().cast();
-            r.orders = bay_owners.orders;
             r.x_pos = 6;
             r.y_pos = 7;
             r.direction = crate::direction_type::Direction::DIR_NE;
         }
-        f.state.fields.state = crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying();
-        f.state.fields.frame = 20;
+        f.state().state = crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying();
+        f.state().frame = 20;
         BUS.set(true);
-        f.state.fields.roadtype = RoadType::ROADTYPE_ROAD;
+        f.state().roadtype = RoadType::ROADTYPE_ROAD;
         HAD.set(StationHadVehicleOfType::HVOT_BUS.to_underlying());
         LOADING_STATUS.set(None);
         take();
@@ -1014,7 +1000,7 @@ mod controller {
                 "the bay tile does not mark it busy again"
             );
             assert_eq!(
-                f.state.fields.state,
+                f.state().state,
                 crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()
                     | (1 << crate::roadveh::RoadVehicleStates::RVS_ENTERED_STOP.to_underlying())
             );
@@ -1025,7 +1011,7 @@ mod controller {
                 "PrepareUnload starts unloading at the first moment"
             );
             assert_eq!(
-                (*bay_owners.orders).current_order.assume_init_ref().r#type & 0x0F,
+                (*(*f.record).orders).current_order.r#type & 0x0F,
                 OrderType::OT_LOADING.to_underlying()
             );
             assert_eq!(
@@ -1047,8 +1033,6 @@ mod controller {
             crate::station_service::loading_vehicles_clear(bay_owners.station);
             RoadStop::delete(stop);
             CARGO_PAYMENT_POOL.clean();
-            crate::orders::openttd_rust_vehicle_orders_delete(bay_owners.orders);
-            crate::orders::openttd_rust_consist_delete(bay_owners.consist);
             crate::animated_tile::exchange(previous_animation);
             crate::newgrf_roadstop::exchange(previous_roadstops);
             crate::newgrf_airport::exchange(previous_stations);
@@ -1272,17 +1256,14 @@ mod controller {
             })),
             ..*f.leaves
         }));
-        let orders = crate::orders::openttd_rust_vehicle_orders_new();
+        // SAFETY: The fixture's live record.
+        let orders = unsafe { (*f.record).orders };
         SERVICE_ORDERS.set(orders);
         movement.orders = &crate::test_tables::ORDERS;
-        // SAFETY: The fixture's live record and its fresh order owner.
-        unsafe {
-            (*f.record).orders = orders;
-            (*f.record).shell = shell();
-            (*f.record).consist = crate::orders::openttd_rust_consist_new();
-        }
+        // SAFETY: As above.
+        unsafe { (*f.record).shell = shell() };
         BUS.set(true);
-        f.state.fields.roadtype = RoadType::ROADTYPE_ROAD;
+        f.state().roadtype = RoadType::ROADTYPE_ROAD;
         let v = VehicleRef::of(f.record);
         SERVICE_VEHICLE.set(Some((v, v.index(f.game().vs.newgrf()).base() as i32)));
         crate::window_func::testing::take();
@@ -1300,7 +1281,7 @@ mod controller {
                 r.dest_tile = TileIndex::from_base(42);
                 r.cur_speed = 0;
                 (*r.ground).flags = 0;
-                (*orders).current_order.write(crate::orders::Order {
+                (*orders).current_order = crate::orders::Order {
                     r#type: OrderType::OT_NOTHING.to_underlying(),
                     flags: 0,
                     dest: 0,
@@ -1308,9 +1289,9 @@ mod controller {
                     wait_time: 0,
                     travel_time: 0,
                     max_speed: 0,
-                });
+                };
             }
-            f.state.fields.state = Trackdir::TRACKDIR_X_NE.to_underlying();
+            f.state().state = Trackdir::TRACKDIR_X_NE.to_underlying();
             let part = f.part();
             f.game().check_if_road_veh_needs_service(part);
             // SAFETY: The fixture's live record.
@@ -1364,11 +1345,5 @@ mod controller {
         );
         assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
         crate::window_func::testing::observe(None);
-
-        // SAFETY: The owner created above, released once; the record forgets it first.
-        unsafe {
-            (*f.record).orders = std::ptr::null_mut();
-            crate::orders::openttd_rust_vehicle_orders_delete(orders);
-        }
     }
 }

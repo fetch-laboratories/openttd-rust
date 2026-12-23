@@ -16,6 +16,7 @@
 #include "industry.h"
 #include "misc/history_type.hpp"
 #include "table/strings.h"
+#include "cargotype.h"
 #include "rust/abi_ffi.h"
 #include "rust/auth_ffi.h"
 #include "rust/crypto_ffi.h"
@@ -57,6 +58,7 @@
 #include "object_base.h"
 #include "depot_base.h"
 #include "goal_base.h"
+#include "group.h"
 #include "league_base.h"
 #include "signs_base.h"
 #include "story_base.h"
@@ -177,7 +179,8 @@ static void Calls()
 		openttd_test_command_cost_error(&costs, reinterpret_cast<OpenTTDCommandCost *>(&error), 0x87654321);
 		CHECK(error == 0x87654321);
 	}
-	std::unique_ptr<OpenTTDRoadState, decltype(&openttd_rust_road_destroy)> road(openttd_rust_road_new(), openttd_rust_road_destroy);
+	std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> road_record{openttd_rust_vehicle_record_new(nullptr, VEH_ROAD), openttd_rust_vehicle_record_delete};
+	OpenTTDRoadState *road = road_record->road;
 	const auto check_road_field = [](auto &field) {
 		CHECK(field == 0);
 		field = static_cast<std::remove_reference_t<decltype(field)>>(UINT16_MAX);
@@ -190,21 +193,21 @@ static void Calls()
 	check_road_field(road->overtaking_ctr);
 	check_road_field(road->crashed_ctr);
 	check_road_field(road->reverse_ctr);
-	CHECK(openttd_rust_road_path_size(road.get()) == 0);
+	CHECK(openttd_rust_road_path_size(road) == 0);
 	const OpenTTDRoadPathElement road_path[] = {{255, UINT32_MAX}, {9, 123456}};
-	openttd_rust_road_path_replace(road.get(), road_path, 2);
+	openttd_rust_road_path_replace(road, road_path, 2);
 	OpenTTDRoadPathElement road_element{};
-	openttd_rust_road_path_get(road.get(), 1, &road_element);
+	openttd_rust_road_path_get(road, 1, &road_element);
 	CHECK(road_element.tile == 123456);
-	openttd_rust_road_path_push(road.get(), {6, 42});
-	openttd_rust_road_path_get(road.get(), 2, &road_element);
+	openttd_rust_road_path_push(road, {6, 42});
+	openttd_rust_road_path_get(road, 2, &road_element);
 	CHECK(road_element.trackdir == 6);
-	openttd_rust_road_path_pop(road.get());
-	CHECK(openttd_rust_road_path_size(road.get()) == 2);
-	openttd_rust_road_path_clear(road.get());
-	openttd_rust_road_path_replace(road.get(), nullptr, 0);
-	CHECK(openttd_rust_road_path_size(road.get()) == 0);
-	road.reset();
+	openttd_rust_road_path_pop(road);
+	CHECK(openttd_rust_road_path_size(road) == 2);
+	openttd_rust_road_path_clear(road);
+	openttd_rust_road_path_replace(road, nullptr, 0);
+	CHECK(openttd_rust_road_path_size(road) == 0);
+	road_record.reset();
 	const std::array<uint8_t, 8> bytes{0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE};
 	constexpr uint64_t bits = UINT64_C(0xFEDCBA9876543210);
 	auto le = openttd_rust_encode_uint_le(bits);

@@ -1107,13 +1107,13 @@ class RetryTests(unittest.TestCase):
             return json.dumps({"data": {"repository": {"pullRequest": pull}}})
 
         args = argparse.Namespace(
-            repo="example/fork", pr=170, retry=None, no_recheck=None
+            repo="example/fork", pr=170, retry=None, no_recheck=None, override=None
         )
         with (
             patch.object(ci.vcs, "gh", side_effect=fake),
             patch.object(ci, "api", return_value=PULL),
             patch.object(
-                ci, "checked_gate", return_value=(HEAD, ci.PrRuns([], []), [], False)
+                ci, "checked_gate", return_value=(HEAD, ci.PrRuns([], []), [], [])
             ),
             patch.object(ci, "requeue_gate"),
             patch.object(ci, "ensure_full_status", return_value=None),

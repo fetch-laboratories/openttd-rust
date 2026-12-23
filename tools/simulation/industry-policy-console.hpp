@@ -76,8 +76,8 @@ static bool IndustryPolicy(std::span<std::string_view> args)
 			IndustryPolicyRequire(OrderList::CanAllocateItem());
 			wide = new OrderList(std::move(entries), vehicle);
 			for (Vehicle *v : Vehicle::Iterate()) {
-				original_orders.emplace_back(v, v->orders);
-				v->orders = v == vehicle ? wide : nullptr;
+				original_orders.emplace_back(v, FIXTURE_GET(v, OrderList, orders));
+				FIXTURE_SET(v, OrderList, orders, v == vehicle ? wide : nullptr);
 			}
 		}
 		DeleteIndustryNews(ind->index);
@@ -96,7 +96,7 @@ static bool IndustryPolicy(std::span<std::string_view> args)
 			}
 		}
 		IndustryPolicyRequire(found);
-		for (const auto &[v, orders] : original_orders) v->orders = orders;
+		for (const auto &[v, orders] : original_orders) FIXTURE_SET(v, OrderList, orders, orders);
 		delete wide;
 		if (outcome == 2) fmt::print(stderr, "INDUSTRY-POLICY wide-orders true\n");
 		fmt::print(stderr, "INDUSTRY-POLICY servicing {} true\n", outcome);

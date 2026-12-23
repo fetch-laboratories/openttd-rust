@@ -34,17 +34,12 @@ struct OpenTTDVehicleConstructServices {
 	void *(*new_road)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_road);
 	void *(*new_aircraft)() noexcept OPENTTD_SERVICE_DEFAULT(new_aircraft);
 	void (*aircraft_place)(void *, void *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_place);
-	void (*aircraft_properties)(void *, void *, uint8_t, uint16_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_properties);
-	void (*service_flags)(void *, bool, bool) noexcept OPENTTD_SERVICE_DEFAULT(service_flags);
 };
 struct OpenTTDRailConstructionServices {
 	Train *(*train_if_valid)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(train_if_valid);
 	void *(*new_wagon)(uint32_t, const OpenTTDEngine *) noexcept OPENTTD_SERVICE_DEFAULT(new_wagon);
 	void *(*new_engine)(uint32_t, const OpenTTDEngine *) noexcept OPENTTD_SERVICE_DEFAULT(new_engine);
 	void *(*new_rear)(void *) noexcept OPENTTD_SERVICE_DEFAULT(new_rear);
-	void (*invalidate_grf)(void *) noexcept OPENTTD_SERVICE_DEFAULT(invalidate_grf);
-	void (*use_unit)(void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(use_unit);
-	void (*release_unit)(void *) noexcept OPENTTD_SERVICE_DEFAULT(release_unit);
 	void (*company_dirty)() noexcept OPENTTD_SERVICE_DEFAULT(company_dirty);
 	void (*depot_changed)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(depot_changed);
 };
@@ -53,12 +48,10 @@ struct OpenTTDVehicleBuildServices {
 	const OpenTTDVehicleRefitServices *refit;
 	const OpenTTDVehicleMassServices *mass;
 	const OpenTTDRandomServices *random;
-	uint16_t (*free_unit)(VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(free_unit);
 	const OpenTTDVehicleConstructServices *construct;
 	const OpenTTDRailConstructionServices *rail;
 	void *(*new_ship)() noexcept OPENTTD_SERVICE_DEFAULT(new_ship);
 	void (*presentation)(void *, VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(presentation);
-	void (*use_unit)(void *) noexcept OPENTTD_SERVICE_DEFAULT(use_unit);
 };
 struct OpenTTDVehicleCloneServices {
 	const OpenTTDVehicleBuildServices *build;

@@ -50,6 +50,7 @@ pub(crate) fn cmd_industry_set_flags(
         return false;
     }
     if flags.test(DoCommandFlag::Execute) {
+        // SAFETY: A live industry under the game-state mutex; no reference spans a call.
         unsafe {
             (*i).ctlflags = args.ctlflags;
         }
@@ -105,6 +106,7 @@ pub(crate) fn cmd_industry_set_production(
         return false;
     };
     if flags.test(DoCommandFlag::Execute) {
+        // SAFETY: A live industry under the game-state mutex; no reference spans a call.
         unsafe {
             let ctlflags = (*i).ctlflags;
             (*i).ctlflags = ctlflags.with(IndustryControlFlags::from_element(
@@ -210,6 +212,7 @@ pub(crate) fn cmd_industry_set_exclusivity(
         return false;
     }
     if flags.test(DoCommandFlag::Execute) {
+        // SAFETY: A live industry under the game-state mutex; no reference spans a call.
         unsafe {
             if args.consumer {
                 (*i).exclusive_consumer = company_id;
@@ -262,6 +265,7 @@ pub(crate) fn cmd_industry_set_text(
         return false;
     };
     if flags.test(DoCommandFlag::Execute) {
+        // SAFETY: The caller's live tables and industry, to which no reference is held.
         unsafe {
             super::set_text(i, args.text);
             invalidate_window_data(
@@ -302,6 +306,7 @@ pub(crate) unsafe fn change_tile_owner_industry(
     old_owner: Owner,
     new_owner: Owner,
 ) {
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
         // If the founder merges, the industry was created by the merged company
         if (*i).founder == old_owner {

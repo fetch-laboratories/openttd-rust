@@ -430,7 +430,6 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
     vli: VehicleListIdentifier,
     mut emit: F,
 ) -> bool {
-    let groups = s.groups;
     let vehicles = || crate::vehicle_base::vehicles(s.shared, s.vehicles.newgrf());
 
     match vli.r#type {
@@ -459,7 +458,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
             let mut v = Some(v);
             while let Some(u) = v {
                 emit(u);
-                v = crate::orders::next_shared(u, orders);
+                v = crate::orders::next_shared(u);
             }
         }
 
@@ -468,7 +467,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
                 if v.r#type() == vli.vtype
                     && v.is_primary_vehicle()
                     && v.owner() == vli.company
-                    && crate::fleet::group_is_in_group(groups, v.group_id(), vli.to_group_id())
+                    && crate::fleet::group_is_in_group(v.group_id(), vli.to_group_id())
                 {
                     emit(v);
                 }

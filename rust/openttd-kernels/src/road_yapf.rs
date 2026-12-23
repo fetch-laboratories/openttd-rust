@@ -468,7 +468,7 @@ impl<'a> CYapfRoad<'a> {
                 {
                     /* Destination station has at least 2 usable road stops, or first is a drive-through stop,
                      * trim end of path cache within a number of tiles of road stop tile area */
-                    let station_type = if crate::road_stop::is_bus(self.s, self.vehicle) {
+                    let station_type = if crate::road_stop::is_bus(self.vehicle) {
                         StationType::Bus
                     } else {
                         StationType::Truck
@@ -736,7 +736,7 @@ fn road_input(s: &Services, v: VehicleRef, trackdir: Trackdir) -> Input {
         occupied: occupied.cast_signed(),
         bay: bay.cast_signed(),
         curve: curve.cast_signed(),
-        bus: u8::from(crate::road_stop::is_bus(s, v)),
+        bus: u8::from(crate::road_stop::is_bus(v)),
         articulated: u8::from(v.has_articulated_part()),
         trackdir: trackdir.to_underlying(),
     }
@@ -896,7 +896,6 @@ mod tests {
         const STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
             primary: crate::test_tables::unreachable2,
             head: no_stop,
-            is_bus: crate::test_tables::const_true1,
         };
         &STOPS
     }
@@ -952,17 +951,15 @@ mod tests {
     /// A search for a road vehicle record that lives for the test process, whose current
     /// order's stored type byte is `order_type` and its destination `dest`: a road vehicle of
     /// `ROADTYPE_ROAD`, powered on road.
-    #[expect(
-        unsafe_code,
-        reason = "attaches the leaked order and road states to the live record"
-    )]
+    #[expect(unsafe_code, reason = "fills the fresh record")]
     fn search_to(s: &Services, input: Input, order_type: OrderType, dest: u16) -> CYapfRoad<'_> {
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_ROAD,
         );
-        let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
-            current_order: std::mem::MaybeUninit::new(crate::orders::Order {
+        // SAFETY: The record is live and owned by the search.
+        unsafe {
+            (*(*record).orders).current_order = crate::orders::Order {
                 r#type: order_type.to_underlying(),
                 flags: 0,
                 dest,
@@ -970,19 +967,12 @@ mod tests {
                 wait_time: 0,
                 travel_time: 0,
                 max_speed: 0,
-            }),
-            orders: ptr::null_mut(),
-            next_shared: ptr::null_mut(),
-            previous_shared: ptr::null_mut(),
-        }));
-        let road = Box::leak(Box::<crate::road::State>::default());
-        road.fields.roadtype = crate::road_type::RoadType::ROADTYPE_ROAD;
-        road.fields.compatible_roadtypes =
-            crate::road_type::RoadTypes::from_element(crate::road_type::RoadType::ROADTYPE_ROAD);
-        // SAFETY: The record is live and owned by the search.
-        unsafe {
-            (*record).orders = orders;
-            (*record).road = &raw mut road.fields;
+            };
+            let road = &mut *(*record).road;
+            road.roadtype = crate::road_type::RoadType::ROADTYPE_ROAD;
+            road.compatible_roadtypes = crate::road_type::RoadTypes::from_element(
+                crate::road_type::RoadType::ROADTYPE_ROAD,
+            );
         }
         CYapfRoad::new(
             s,
@@ -1056,23 +1046,9 @@ mod tests {
         }
     }
 
-    thread_local! {
-        static BUS: Cell<bool> = const { Cell::new(false) };
-        static ROAD_STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
-            primary: crate::test_tables::unreachable2,
-            head: crate::test_tables::unreachable2,
-            is_bus,
-        };
-    }
-    extern "C" fn is_bus(_: VehicleRef) -> bool {
-        BUS.get()
-    }
-    extern "C" fn road_stops() -> *const crate::road_stop::RoadStopServices {
-        ROAD_STOPS.with(ptr::from_ref)
-    }
-
     #[test]
     fn road_input_reads_each_setting_and_vehicle_fact_into_its_own_field() {
+        use crate::cargotype::{CargoClass, CargoClasses, CargoSpec};
         // Seven distinct settings, so a swapped pair fails, which the play
         // scenarios cannot show at default settings.
         let values = [101_u32, 102, 103, 104, 105, 106, 107];
@@ -1088,7 +1064,6 @@ mod tests {
         };
         let s = Services {
             settings: &raw const settings,
-            road_stops,
             ..shared()
         };
         let front = crate::vehicle_base::VehicleRecord::new(
@@ -1103,16 +1078,30 @@ mod tests {
         unsafe {
             (*front).tile = TileIndex::from_base(1111);
             (*front).dest_tile = TileIndex::from_base(2222);
+            // `RoadVehicle::IsBus` asserts the front engine.
+            (*front).subtype = crate::ground_vehicle::set_front_engine(0);
+            (*front).cargo_type = crate::cargo_type::CargoType::from_base(5);
             (*part).subtype = 1
                 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART
                     .to_underlying();
         }
         let v = VehicleRef(NonNull::new(front).unwrap());
+        let mut registry = crate::cargo_registry::TestCargoRegistry::new();
         for (bus, articulated, trackdir) in [
             (true, true, Trackdir::TRACKDIR_LEFT_S),
             (false, false, Trackdir::TRACKDIR_Y_NW),
         ] {
-            BUS.set(bus);
+            registry = registry.spec(
+                5,
+                CargoSpec {
+                    classes: CargoClasses::from_element(if bus {
+                        CargoClass::Passengers
+                    } else {
+                        CargoClass::Mail
+                    }),
+                    ..CargoSpec::DEFAULT
+                },
+            );
             // SAFETY: Both records are live and owned by this test.
             unsafe { (*front).next = if articulated { part } else { ptr::null_mut() } };
             let input = road_input(&s, v, trackdir);
@@ -1357,27 +1346,17 @@ mod tests {
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_ROAD,
         );
-        let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
-            current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-                max_speed: 40,
-                ..crate::orders::Order::default()
-            }),
-            orders: ptr::null_mut(),
-            next_shared: ptr::null_mut(),
-            previous_shared: ptr::null_mut(),
-        }));
         // SAFETY: The record is live and owned by the test.
         unsafe {
-            (*record).orders = orders;
+            (*(*record).orders).current_order.max_speed = 40;
             (*record).owner = crate::company_type::CompanyID::from_base(0);
             (*record).cached_max_speed = cached_max_speed;
+            let road = &mut *(*record).road;
+            road.roadtype = crate::road_type::RoadType::ROADTYPE_ROAD;
+            road.compatible_roadtypes = crate::road_type::RoadTypes::from_element(
+                crate::road_type::RoadType::ROADTYPE_ROAD,
+            );
         }
-        let road = Box::leak(Box::<crate::road::State>::default());
-        road.fields.roadtype = crate::road_type::RoadType::ROADTYPE_ROAD;
-        road.fields.compatible_roadtypes =
-            crate::road_type::RoadTypes::from_element(crate::road_type::RoadType::ROADTYPE_ROAD);
-        // SAFETY: As above.
-        unsafe { (*record).road = &raw mut road.fields };
         VehicleRef(NonNull::new(record).unwrap())
     }
     /// The native fixture's `Tile(t, MP_ROAD, m5)`: a road tile whose other fields are zero.

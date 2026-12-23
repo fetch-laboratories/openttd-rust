@@ -323,7 +323,7 @@ void SurveyCompanies(nlohmann::json &survey)
 		}
 
 		for (VehicleType type = VEH_BEGIN; type < VEH_COMPANY_END; type++) {
-			uint amount = c->group_all[type].num_vehicle;
+			uint amount = c->Record().group_all[type].num_vehicle;
 			company["vehicles"][_vehicle_type_to_string[type]] = amount;
 		}
 

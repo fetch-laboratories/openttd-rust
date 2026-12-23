@@ -310,6 +310,7 @@ fn get_closest_industry(
     map: crate::map_func::Map,
 ) -> u32 {
     let mut best_dist = u32::MAX;
+    // SAFETY: The live builder; each registry read copies out one value.
     for n in 0..unsafe { industries_of_type_count(builder, kind) } {
         let industry = unsafe { industries_of_type_at(builder, kind, n) };
         if industry == current.index() {
@@ -352,6 +353,7 @@ fn get_count_and_distance_of_closest_instance(
     } else {
         // current grf
         if grf_id == 0xFFFF_FFFF {
+            // SAFETY: The current industry, or its type's spec, lives for the call; one field-sized load.
             grf_id = unsafe {
                 (*get_industry_spec((*current.industry).r#type))
                     .grf_prop
@@ -386,6 +388,7 @@ fn get_count_and_distance_of_closest_instance(
         // Count only those who match the same industry type and layout filter
         // Unfortunately, we have to do it manually
         witness::hit(witness::INDUSTRY_RESOLVER_FILTERED_COUNT);
+        // SAFETY: The live builder; each registry read copies out one value.
         for n in 0..unsafe { industries_of_type_count(builder, industry_type) } {
             let industry = unsafe { industries_of_type_at(builder, industry_type, n) };
             if industry == current.index() {

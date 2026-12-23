@@ -3,7 +3,8 @@
 //! Canonical native allocations survive settings assignment. Raw field accesses are serialized by
 //! the game-state mutex and end before callbacks; values are reloaded at each source observation.
 //! Each `SettingAddresses` address names that canonical setting for the process.
-use crate::cargotype::{CargoClass, CargoClasses};
+use crate::cargo_type::CargoType;
+use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get};
 use crate::linkgraph_type::DistributionType;
 /// Native `SettingsProfile : uint8_t`: settings profiles and highscore tables. Every underlying
 /// byte remains valid.
@@ -86,6 +87,7 @@ crate::abi::shared_records! {
         pub landscape: *const u8,
         pub limits: *const ConstructionLimits,
         pub line_reverse_mode: *const bool,
+        pub linkgraph: *const LinkGraphSettings,
         pub loading_indicators: *const u8,
         pub lost_vehicle_warn: *const bool,
         pub map_height_limit: *const u8,
@@ -232,20 +234,36 @@ crate::abi::shared_records! {
     }
 }
 
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads of the settings, which C++ also reaches"
+)]
 impl LinkGraphSettings {
     /// `LinkGraphSettings::GetDistributionType`, over the classes of the cargo as the caller
     /// observed them: `IsCargoInClass` tests the cargo's classes.
     pub(crate) fn get_distribution_type(&self, classes: CargoClasses) -> DistributionType {
-        if classes.any(CargoClasses::from_element(CargoClass::Passengers)) {
-            return self.distribution_pax;
+        // SAFETY: The reference is a live record.
+        unsafe { Self::distribution_type_at(self, classes) }
+    }
+
+    /// [`Self::get_distribution_type`] of the settings at `this`, by one field-sized load.
+    ///
+    /// # Safety
+    /// `this` is a live record.
+    unsafe fn distribution_type_at(this: *const Self, classes: CargoClasses) -> DistributionType {
+        // SAFETY: The caller's contract.
+        unsafe {
+            if classes.any(CargoClasses::from_element(CargoClass::Passengers)) {
+                return (*this).distribution_pax;
+            }
+            if classes.any(CargoClasses::from_element(CargoClass::Mail)) {
+                return (*this).distribution_mail;
+            }
+            if classes.any(CargoClasses::from_element(CargoClass::Armoured)) {
+                return (*this).distribution_armoured;
+            }
+            (*this).distribution_default
         }
-        if classes.any(CargoClasses::from_element(CargoClass::Mail)) {
-            return self.distribution_mail;
-        }
-        if classes.any(CargoClasses::from_element(CargoClass::Armoured)) {
-            return self.distribution_armoured;
-        }
-        self.distribution_default
     }
 }
 
@@ -315,6 +333,37 @@ impl SettingAddresses {
     pub(crate) fn no_servicing_if_no_breakdowns(&self) -> bool {
         // SAFETY: As `road_side`.
         unsafe { self.no_servicing_if_no_breakdowns.read() }
+    }
+    /// `_settings_game.order.gradual_loading`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "a field-sized load through the setting's address"
+    )]
+    pub(crate) fn gradual_loading(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.gradual_loading.read() }
+    }
+    /// `_settings_game.order.improved_load`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "a field-sized load through the setting's address"
+    )]
+    pub(crate) fn improved_load(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.improved_load.read() }
+    }
+    /// `_settings_game.vehicle.freight_trains`; one field-sized load.
+    pub(crate) fn freight_trains(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.freight_trains.read() }
+    }
+    /// `_settings_game.linkgraph.GetDistributionType(cargo)`; one field-sized load of the
+    /// cargo's classes and one of the setting they select.
+    pub(crate) fn distribution_type(&self, cargo: CargoType) -> DistributionType {
+        // SAFETY: As `road_side`.
+        unsafe {
+            LinkGraphSettings::distribution_type_at(self.linkgraph, cargo_spec_get(cargo).classes())
+        }
     }
     /// `_settings_client.gui.loading_indicators`; one field-sized load.
     pub(crate) fn loading_indicators(&self) -> u8 {
@@ -862,6 +911,7 @@ impl SettingAddresses {
         landscape: std::ptr::null(),
         limits: std::ptr::null(),
         line_reverse_mode: std::ptr::null(),
+        linkgraph: std::ptr::null(),
         loading_indicators: std::ptr::null(),
         lost_vehicle_warn: std::ptr::null(),
         map_height_limit: std::ptr::null(),

@@ -26,6 +26,7 @@
 #include "../rust/station_resolver_table.h"
 #include "../rust/orders_table.h"
 #include "../rust/roadstop_resolver_ffi.h"
+#include "../base_consist.h"
 #include "../station_base.h"
 #include "../economy_base.h"
 #include "../newgrf_station.h"
@@ -269,17 +270,20 @@ TEST_CASE("Station service - direct prepare preserves native frames and same-own
 	REQUIRE(CanAllocateCargoPacket());
 	openttd_rust_vehicle_cargo_list_append(_station_loading_cargo, NewCargoPacket(1, 0, StationID::Invalid(), INVALID_TILE, 0), VehicleCargoList::MTA_KEEP);
 	loading.cargo_capacity = [](OpenTTDVehicle *) noexcept { return OpenTTDCargoCapacity{_station_loading_cargo}; };
-	loading.unload_type = [](OpenTTDVehicle *) noexcept -> uint8_t { return 0; };
-	loading.set_cargo_unloading = [](OpenTTDVehicle *, bool) noexcept {};
-	loading.set_loading_finished = [](OpenTTDVehicle *, bool) noexcept {};
 	loading.get_payment = [](OpenTTDVehicle *) noexcept { return _station_loading_probe->payment; };
 	OpenTTDVehicle record{};
 	record.shell = reinterpret_cast<OpenTTDVehicleShell *>(&probe.vehicle);
+	/* The default order unloads if possible; the vehicle has just finished loading elsewhere. */
 	record.orders = &orders;
+	OpenTTDConsistState consist{};
+	consist.vehicle_flags = VehicleFlags{VehicleFlag::LoadingFinished, VehicleFlag::StopLoading}.base();
+	record.consist = &consist;
 	record.cargo_cap = 1;
 	openttd_test_station_prepare(&record, &services, &loading, &links);
 	/* PrepareUnload starts unloading at the first moment. */
 	CHECK(record.load_unload_ticks == 1);
+	/* It has not finished loading here, and with its packet kept there is nothing to unload. */
+	CHECK(VehicleFlags{consist.vehicle_flags} == VehicleFlags{VehicleFlag::StopLoading});
 	/* The one packet is kept: nothing accepts it and the entry has no flows. */
 	CHECK((openttd_rust_cargo_list_count(_station_loading_cargo) == 1 && openttd_rust_cargo_list_action_count(_station_loading_cargo, VehicleCargoList::MTA_KEEP) == 1));
 	openttd_rust_cargo_list_destroy(_station_loading_cargo);

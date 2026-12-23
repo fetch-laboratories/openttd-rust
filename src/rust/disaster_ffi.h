@@ -12,14 +12,9 @@
 #include "aircraft_ffi.h"
 #include "road_ffi.h"
 #include "call_ffi.h"
+#include "abi-record-disaster_state.h"
 struct OpenTTDCompanyIdentityServices;
 struct OpenTTDIndustryServices;
-struct OpenTTDDisasterState {
-	uint32_t image_override;
-	uint32_t big_ufo_destroyer_target;
-	uint16_t state;
-	uint8_t flags;
-};
 struct OpenTTDDisasterServices {
 	const OpenTTDAircraftLeaves * aircraft;
 	OpenTTDVehicle *(OPENTTD_RUST_CALL *allocate)() noexcept OPENTTD_SERVICE_DEFAULT(allocate);
@@ -35,8 +30,6 @@ struct OpenTTDDisasterServices {
  * and serialized for the call; no exception crosses this boundary. */
 const OpenTTDDisasterServices &DisasterServices() noexcept;
 extern "C" {
-OpenTTDDisasterState *OPENTTD_RUST_CALL openttd_rust_disaster_state_create();
-void OPENTTD_RUST_CALL openttd_rust_disaster_state_destroy(OpenTTDDisasterState *);
 uint16_t *OPENTTD_RUST_CALL openttd_rust_disaster_delay();
 uint8_t OPENTTD_RUST_CALL openttd_rust_disaster_tick_abi(const OpenTTDDisasterServices *, OpenTTDVehicle *);
 extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_disaster_tick(const OpenTTDDisasterServices *a0, OpenTTDVehicle *a1) { return openttd_rust_disaster_tick_abi(a0, a1) != 0; }

@@ -12,8 +12,9 @@
 //! `order_backup.cpp`, `timetable_cmd.cpp`, the order and unbunching members of
 //! `vehicle.cpp` and `vehicle_base.h`, and `base_consist.cpp`. It also owns the records the
 //! C++ shells read in place: `Order`, an `OrderList`'s record (`OrderList`, with its orders
-//! in a `Vector`), the record of the old order pool (`OldOrderSaveLoadItem`), and the owners
-//! of `BaseConsist`'s members (`Consist`) and the vehicle's order members (`VehicleOrders`).
+//! in a `Vector`), the record of the old order pool (`OldOrderSaveLoadItem`), and
+//! `BaseConsist`'s members (`Consist`) and the vehicle's order members (`VehicleOrders`),
+//! which each vehicle's record allocates and frees. The shared-order chain links records.
 //!
 //! The order list pool is a `RustPool` whose slots hold each list's shell and record; the
 //! record is bound by the shell's constructor and retired by its destructor, and does not
@@ -86,7 +87,6 @@ use crate::window_func::{
 };
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
-use std::mem::MaybeUninit;
 use std::ptr;
 
 /// Opaque live native `OrderList` shell; never dereferenced by Rust.
@@ -142,8 +142,8 @@ crate::abi::shared_records! {
         pub num_manual_orders: u8,
         /// NOSAVE: Number of vehicles that share this order list.
         pub num_vehicles: u32,
-        /// NOSAVE: Pointer to the first vehicle in the shared order chain, a native shell.
-        pub first_shared: *mut OpenTTDVehicleShell => "Vehicle *",
+        /// NOSAVE: Pointer to the first vehicle in the shared order chain: its record.
+        pub first_shared: *mut VehicleRecord,
         /// NOSAVE: Total timetabled duration of the order list.
         pub timetable_duration: i32,
         /// NOSAVE: Total (timetabled or not) duration of the order list.
@@ -189,20 +189,20 @@ crate::abi::shared_records! {
         /// The interval for (automatic) servicing; either in days or %.
         pub service_interval: u16,
     }
-}
-
-/// `Vehicle`'s order members.
-#[repr(C)]
-pub struct VehicleOrders {
-    /// The current order (+ status, like: loading).
-    pub current_order: MaybeUninit<Order>,
-    /// Pointer to the order list for this vehicle: the record of a live `OrderList`, or null.
-    /// While a save loads it holds the reference number until pointer fixing.
-    pub orders: *mut OrderList,
-    /// Pointer to the next vehicle that shares the order: a native `Vehicle` shell or null.
-    pub next_shared: *mut OpenTTDVehicleShell,
-    /// Pointer to the previous vehicle that shares the order: a native `Vehicle` shell or null.
-    pub previous_shared: *mut OpenTTDVehicleShell,
+    /// `Vehicle`'s order members.
+    "OpenTTDVehicleOrderState" ["order"] => pub struct VehicleOrders {
+        /// The current order (+ status, like: loading). `Vehicle::Vehicle` starts the native
+        /// `Order`'s lifetime here, with the same defaults.
+        pub current_order: Order => "OrderStorage",
+        /// Pointer to the order list for this vehicle: the record of a live `OrderList`, or
+        /// null. While a save loads it holds the reference number until pointer fixing.
+        pub orders: *mut OrderList => "OrderListLink",
+        /// Pointer to the next vehicle that shares the order: its record, or null. While a
+        /// save loads it holds the reference number until pointer fixing.
+        pub next_shared: *mut VehicleRecord,
+        /// NOSAVE: Pointer to the previous vehicle that shares the order: its record, or null.
+        pub previous_shared: *mut VehicleRecord,
+    }
 }
 
 /// `OrderBackup`: data for backing up an order of a vehicle so it can be restored after a
@@ -479,7 +479,7 @@ impl Drop for Vector {
 
 impl Consist {
     /// `BaseConsist()`: the members' defaults.
-    const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             current_order_time: 0,
             lateness_counter: 0,
@@ -495,27 +495,21 @@ impl Consist {
     }
 }
 
+impl VehicleOrders {
+    /// The members' defaults.
+    pub(crate) fn new() -> Self {
+        Self {
+            current_order: Order::default(),
+            orders: ptr::null_mut(),
+            next_shared: ptr::null_mut(),
+            previous_shared: ptr::null_mut(),
+        }
+    }
+}
+
 // The owner exports. Each owner is a live, uniquely owned shell allocation: C++ deletes
 // each exactly once, after its last access, and frees no Rust allocation itself.
 
-/// The `BaseConsist` owner, with the members' defaults.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_consist_new() -> *mut Consist {
-    Box::into_raw(Box::new(Consist::new()))
-}
-/// Delete a `BaseConsist` owner.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and frees a Rust owner"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_consist_delete(p: *mut Consist) {
-    // SAFETY: C++ deletes each Rust-allocated owner exactly once, after its last access.
-    unsafe {
-        drop(Box::from_raw(p));
-    }
-}
 /// `BaseConsist::ResetDepotUnbunching` for the C++ callers.
 #[expect(unsafe_code, reason = "exports an unmangled unsafe C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -528,29 +522,6 @@ pub unsafe extern "C" fn openttd_rust_consist_reset(p: *mut Consist) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_consist_copy(p: *mut Consist, src: *const Consist) {
     ConsistRef(p).copy_consist_properties_from(ConsistRef(src.cast_mut()));
-}
-/// The vehicle's order members, with the current order uninitialised until C++ constructs it.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_orders_new() -> *mut VehicleOrders {
-    Box::into_raw(Box::new(VehicleOrders {
-        current_order: MaybeUninit::uninit(),
-        orders: ptr::null_mut(),
-        next_shared: ptr::null_mut(),
-        previous_shared: ptr::null_mut(),
-    }))
-}
-/// Delete a vehicle's order members.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and frees a Rust owner"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_orders_delete(p: *mut VehicleOrders) {
-    // SAFETY: C++ deletes each Rust-allocated owner exactly once, after its last access.
-    unsafe {
-        drop(Box::from_raw(p));
-    }
 }
 /// An `OrderList`'s record, with the members' defaults and no shell: the shell's
 /// constructor publishes itself and binds the record.
@@ -734,18 +705,6 @@ impl Leaves {
 /// `Vehicle::GetIfValid(index)`.
 pub(crate) fn vehicle_get_if_valid(index: VehicleID, s: &Leaves) -> Option<VehicleRef> {
     crate::vehicle_base::get_if_valid(s.scheduler().pool(), index)
-}
-
-/// The record of a live non-null vehicle shell.
-#[expect(unsafe_code, reason = "reads a live vehicle shell record")]
-fn record(shell: *mut OpenTTDVehicleShell, s: &Leaves) -> VehicleRef {
-    // SAFETY: Each caller passes a live non-null `Vehicle` shell of the serialized game.
-    unsafe { VehicleRef::from_shell(shell, s.base) }
-}
-
-/// The record of a vehicle shell, `None` for null.
-fn record_if(shell: *mut OpenTTDVehicleShell, s: &Leaves) -> Option<VehicleRef> {
-    (!shell.is_null()).then(|| record(shell, s))
 }
 
 /// The consist owner of a live vehicle record.
@@ -1696,15 +1655,21 @@ impl OrderListRef {
     }
     /// `OrderList::GetFirstSharedVehicle`: get the first vehicle of this vehicle chain.
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
-    pub(crate) fn get_first_shared_vehicle(self, s: &Leaves) -> Option<VehicleRef> {
-        record_if(read_field!(self.0, first_shared), s)
+    pub(crate) fn get_first_shared_vehicle(self) -> Option<VehicleRef> {
+        ptr::NonNull::new(read_field!(self.0, first_shared)).map(VehicleRef)
+    }
+    /// `GetFirstSharedVehicle()`, dereferenced unchecked where the original reads it without a
+    /// test: a list a vehicle holds has a first vehicle.
+    #[expect(
+        unsafe_code,
+        reason = "the original dereferences the list's first vehicle"
+    )]
+    fn first_shared_unchecked(self) -> VehicleRef {
+        // SAFETY: The list of a live vehicle, which has a first vehicle.
+        unsafe { self.get_first_shared_vehicle().unwrap_unchecked() }
     }
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
-    fn first_shared_shell(self) -> *mut OpenTTDVehicleShell {
-        read_field!(self.0, first_shared)
-    }
-    #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
-    fn set_first_shared(self, v: *mut OpenTTDVehicleShell) {
+    fn set_first_shared(self, v: *mut VehicleRecord) {
         write_field!(self.0, first_shared, v);
     }
     /// `OrderList::GetNumVehicles`: return the number of vehicles that share this orders list.
@@ -1723,14 +1688,10 @@ impl OrderListRef {
     }
     /// `OrderList::RemoveVehicle`: removes the vehicle from the shared order list. This is
     /// supposed to be called when the vehicle is still in the chain.
-    #[expect(
-        unsafe_code,
-        reason = "field-sized access to live list and vehicle order owners"
-    )]
     fn remove_vehicle(self, v: VehicleRef) {
         self.set_num_vehicles(self.get_num_vehicles().wrapping_sub(1));
-        if v.shell() == self.first_shared_shell() {
-            self.set_first_shared(read_field!(vehicle_orders(v), next_shared));
+        if self.get_first_shared_vehicle() == Some(v) {
+            self.set_first_shared(next_shared(v).map_or(ptr::null_mut(), |next| next.0.as_ptr()));
         }
     }
     /// `OrderList::GetTimetableTotalDuration`: gets the total duration of the vehicles
@@ -1931,7 +1892,7 @@ impl OrderBackupRef {
 fn new_order_list(v: VehicleRef, orders: impl FnOnce(OrderListRef), s: &Leaves) -> OrderListRef {
     let list = OrderListRef::of((s.allocate_list)());
     orders(list);
-    list.initialize(v, s);
+    list.initialize(v);
     list
 }
 
@@ -1939,8 +1900,8 @@ impl OrderListRef {
     /// `OrderList::Initialize`: recomputes everything. `v` is one of vehicle that is using
     /// this orderlist.
     #[expect(unsafe_code, reason = "field-sized write to a live order list owner")]
-    pub(crate) fn initialize(self, v: VehicleRef, s: &Leaves) {
-        self.set_first_shared(v.shell());
+    pub(crate) fn initialize(self, v: VehicleRef) {
+        self.set_first_shared(v.0.as_ptr());
 
         self.set_num_manual_orders(VehicleOrderID::from_base(0));
         self.set_num_vehicles(1);
@@ -1958,17 +1919,17 @@ impl OrderListRef {
 
         self.recalculate_timetable_duration();
 
-        let mut u = previous_shared(record(self.first_shared_shell(), s), s);
+        let mut u = previous_shared(self.first_shared_unchecked());
         while let Some(shared) = u {
             self.set_num_vehicles(self.get_num_vehicles().wrapping_add(1));
-            self.set_first_shared(shared.shell());
-            u = previous_shared(shared, s);
+            self.set_first_shared(shared.0.as_ptr());
+            u = previous_shared(shared);
         }
 
-        let mut u = next_shared(v, s);
+        let mut u = next_shared(v);
         while let Some(shared) = u {
             self.set_num_vehicles(self.get_num_vehicles().wrapping_add(1));
-            u = next_shared(shared, s);
+            u = next_shared(shared);
         }
     }
 
@@ -2277,11 +2238,11 @@ impl OrderListRef {
         native_assert!(self.timetable_duration() == check_timetable_duration);
         native_assert!(self.get_total_duration() == check_total_duration);
 
-        let mut v = self.get_first_shared_vehicle(s);
+        let mut v = self.get_first_shared_vehicle();
         while let Some(u) = v {
             check_num_vehicles = check_num_vehicles.wrapping_add(1);
             native_assert!(crate::vehicle_base::orders(u.0.as_ptr()) == self.0);
-            v = next_shared(u, s);
+            v = next_shared(u);
         }
         native_assert!(self.get_num_vehicles() == check_num_vehicles);
         crate::debug::debug!(
@@ -2344,10 +2305,10 @@ fn last_order_in(list: Option<OrderListRef>) -> Option<OrderRef> {
 
 /// `FirstShared()` of the vehicle `v` whose resolved list is `list`. With no list the
 /// original returns the stored `first` link as it is, null included.
-fn first_shared_in(list: Option<OrderListRef>, v: VehicleRef, s: &Leaves) -> Option<VehicleRef> {
+fn first_shared_in(list: Option<OrderListRef>, v: VehicleRef) -> Option<VehicleRef> {
     match list {
         None => v.first_link(),
-        Some(list) => list.get_first_shared_vehicle(s),
+        Some(list) => list.get_first_shared_vehicle(),
     }
 }
 
@@ -2371,10 +2332,11 @@ fn list_of(v: VehicleRef) -> OrderListRef {
 /// `v->PreviousShared()`, dereferenced unchecked where the original reads it without a test.
 #[expect(
     unsafe_code,
-    reason = "field-sized read of a vehicle's shared-order link"
+    reason = "the original dereferences the previous vehicle of the chain"
 )]
-fn previous_shared_of(v: VehicleRef, s: &Leaves) -> VehicleRef {
-    record(read_field!(vehicle_orders(v), previous_shared), s)
+fn previous_shared_of(v: VehicleRef) -> VehicleRef {
+    // SAFETY: `v` is not the first of its chain, so it has a previous vehicle.
+    unsafe { previous_shared(v).unwrap_unchecked() }
 }
 
 /// `v->orders = list`.
@@ -2395,8 +2357,8 @@ fn set_order_list(v: VehicleRef, list: Option<OrderListRef>) {
     unsafe_code,
     reason = "field-sized read of a vehicle's shared-order link"
 )]
-pub(crate) fn next_shared(v: VehicleRef, s: &Leaves) -> Option<VehicleRef> {
-    record_if(read_field!(vehicle_orders(v), next_shared), s)
+pub(crate) fn next_shared(v: VehicleRef) -> Option<VehicleRef> {
+    ptr::NonNull::new(read_field!(vehicle_orders(v), next_shared)).map(VehicleRef)
 }
 
 /// `Vehicle::PreviousShared`: get the previous vehicle of the shared vehicle chain.
@@ -2404,13 +2366,13 @@ pub(crate) fn next_shared(v: VehicleRef, s: &Leaves) -> Option<VehicleRef> {
     unsafe_code,
     reason = "field-sized read of a vehicle's shared-order link"
 )]
-pub(crate) fn previous_shared(v: VehicleRef, s: &Leaves) -> Option<VehicleRef> {
-    record_if(read_field!(vehicle_orders(v), previous_shared), s)
+pub(crate) fn previous_shared(v: VehicleRef) -> Option<VehicleRef> {
+    ptr::NonNull::new(read_field!(vehicle_orders(v), previous_shared)).map(VehicleRef)
 }
 
 /// `Vehicle::FirstShared`: get the first vehicle of this vehicle chain.
-pub(crate) fn first_shared(v: VehicleRef, s: &Leaves) -> Option<VehicleRef> {
-    first_shared_in(order_list(v), v, s)
+pub(crate) fn first_shared(v: VehicleRef) -> Option<VehicleRef> {
+    first_shared_in(order_list(v), v)
 }
 
 /// `Vehicle::GetNumOrders`: get the number of orders this vehicle has.
@@ -2675,9 +2637,9 @@ pub(crate) fn leave_unbunching_depot(v: VehicleRef, s: &Leaves) {
     let mut num_vehicles = 0i32;
     let mut total_travel_time = 0i32;
 
-    let mut u = first_shared_in(list, v, s);
+    let mut u = first_shared_in(list, v);
     while let Some(shared) = u {
-        u = next_shared(shared, s);
+        u = next_shared(shared);
         /* Ignore vehicles that are manually stopped or crashed. */
         if shared.vehstatus().any(
             VehStates::from_element(VehState::Stopped)
@@ -2699,9 +2661,9 @@ pub(crate) fn leave_unbunching_depot(v: VehicleRef, s: &Leaves) {
     let next_departure = (s.shared().tick_counter)().wrapping_add(separation as u64);
 
     /* Set the departure time of all vehicles that we share orders with. */
-    let mut u = first_shared_in(list, v, s);
+    let mut u = first_shared_in(list, v);
     while let Some(shared) = u {
-        u = next_shared(shared, s);
+        u = next_shared(shared);
         /* Ignore vehicles that are manually stopped or crashed. */
         if shared.vehstatus().any(
             VehStates::from_element(VehState::Stopped)
@@ -2800,12 +2762,12 @@ pub(crate) fn add_to_shared(v: VehicleRef, shared_chain: VehicleRef, s: &Leaves)
     };
 
     write_field!(orders, next_shared, read_field!(chain, next_shared));
-    write_field!(orders, previous_shared, shared_chain.shell());
+    write_field!(orders, previous_shared, shared_chain.0.as_ptr());
 
-    write_field!(chain, next_shared, v.shell());
+    write_field!(chain, next_shared, v.0.as_ptr());
 
-    if let Some(next) = next_shared(v, s) {
-        write_field!(vehicle_orders(next), previous_shared, v.shell());
+    if let Some(next) = next_shared(v) {
+        write_field!(vehicle_orders(next), previous_shared, v.0.as_ptr());
     }
 
     list.add_vehicle();
@@ -2825,7 +2787,7 @@ pub(crate) fn remove_from_shared(v: VehicleRef, s: &Leaves) {
     // `this->orders` is resolved once: removing the vehicle keeps the list, whose first
     // shared vehicle each `FirstShared()` below rereads.
     let list = list_of(v);
-    let first = || record(list.first_shared_shell(), s);
+    let first = || list.first_shared_unchecked();
     /* Remember if we were first and the old window number before RemoveVehicle()
      * as this changes first if needed. */
     let first_before = first();
@@ -2842,13 +2804,13 @@ pub(crate) fn remove_from_shared(v: VehicleRef, s: &Leaves) {
     if !were_first {
         /* We are not the first shared one, so only relink our previous one. */
         write_field!(
-            vehicle_orders(previous_shared_of(v, s)),
+            vehicle_orders(previous_shared_of(v)),
             next_shared,
             read_field!(orders, next_shared)
         );
     }
 
-    if let Some(next) = next_shared(v, s) {
+    if let Some(next) = next_shared(v) {
         write_field!(
             vehicle_orders(next),
             previous_shared,
@@ -3265,7 +3227,7 @@ pub(crate) fn insert_order(v: VehicleRef, new_o: Order, sel_ord: VehicleOrderID,
         }
     };
 
-    let first = record(list.first_shared_shell(), s);
+    let first = list.first_shared_unchecked();
     let mut u = Some(first);
     delete_order_warnings(first, s);
     while let Some(shared) = u {
@@ -3311,7 +3273,7 @@ pub(crate) fn insert_order(v: VehicleRef, new_o: Order, sel_ord: VehicleOrderID,
                 | (i32::from(sel_ord.base()) << 8),
             s,
         );
-        u = next_shared(shared, s);
+        u = next_shared(shared);
     }
 
     /* As we insert an order, the order to skip to will be 'wrong'. */
@@ -3381,7 +3343,7 @@ pub(crate) fn delete_order(v: VehicleRef, sel_ord: VehicleOrderID, s: &Leaves) {
     let list = list_of(v);
     list.delete_order_at(sel_ord);
 
-    let first = record(list.first_shared_shell(), s);
+    let first = list.first_shared_unchecked();
     let mut u = Some(first);
     delete_order_warnings(first, s);
     while let Some(shared) = u {
@@ -3440,7 +3402,7 @@ pub(crate) fn delete_order(v: VehicleRef, sel_ord: VehicleOrderID, s: &Leaves) {
                 | (i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.base()) << 8),
             s,
         );
-        u = next_shared(shared, s);
+        u = next_shared(shared);
     }
 
     /* As we delete an order, the order to skip to will be 'wrong'. */
@@ -3566,7 +3528,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
     let list = order_list(v);
 
     /* do nothing we we're not the first vehicle in a share-chain */
-    if first_shared_in(list, v, s) != Some(v) {
+    if first_shared_in(list, v) != Some(v) {
         return;
     }
 
@@ -3743,7 +3705,7 @@ pub(crate) fn remove_order_from_all_vehicles(
                 order.make_dummy();
                 order.set_travel_timetabled(travel_timetabled);
 
-                let mut w = list.get_first_shared_vehicle(s);
+                let mut w = list.get_first_shared_vehicle();
                 while let Some(shared) = w {
                     /* In GUI, simulate by removing the order and adding it back */
                     invalidate_vehicle_order(
@@ -3758,7 +3720,7 @@ pub(crate) fn remove_order_from_all_vehicles(
                             | i32::from(id.base()),
                         s,
                     );
-                    w = next_shared(shared, s);
+                    w = next_shared(shared);
                 }
             }
         }
@@ -4300,7 +4262,7 @@ pub(crate) fn cmd_insert_order(
                     get_vehicle_cannot_use_station_reason(v, st, s),
                 );
             }
-            let mut u = first_shared_in(list, v, s);
+            let mut u = first_shared_in(list, v);
             while let Some(shared) = u {
                 if !crate::vehicle_func::can_vehicle_use_station(shared, st, airports) {
                     return cost.error_extra(
@@ -4308,7 +4270,7 @@ pub(crate) fn cmd_insert_order(
                         get_vehicle_cannot_use_station_reason(shared, st, s),
                     );
                 }
-                u = next_shared(shared, s);
+                u = next_shared(shared);
             }
 
             /* Non stop only allowed for ground vehicles. */
@@ -4777,7 +4739,7 @@ pub(crate) fn cmd_move_order(
         list.move_order(moving_order, target_order);
 
         /* Update shared list */
-        let first = record(list.first_shared_shell(), s);
+        let first = list.first_shared_unchecked();
         let mut u = Some(first);
 
         delete_order_warnings(first, s);
@@ -4826,7 +4788,7 @@ pub(crate) fn cmd_move_order(
                 i32::from(moving_order.base()) | (i32::from(target_order.base()) << 8),
                 s,
             );
-            u = next_shared(shared, s);
+            u = next_shared(shared);
         }
 
         /* As we move an order, the order to skip to will be 'wrong'. */
@@ -5275,7 +5237,7 @@ pub(crate) fn cmd_modify_order(
 
         /* Update the windows and full load flags, also for vehicles that share the same order list */
         let list = deref_list(list, v);
-        let first = record(list.first_shared_shell(), s);
+        let first = list.first_shared_unchecked();
         let mut u = Some(first);
         delete_order_warnings(first, s);
         while let Some(shared) = u {
@@ -5305,7 +5267,7 @@ pub(crate) fn cmd_modify_order(
                 VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
                 s,
             );
-            u = next_shared(shared, s);
+            u = next_shared(shared);
         }
     }
 }
@@ -5367,11 +5329,14 @@ pub(crate) fn cmd_clone_order(
             }
 
             /* Trucks can't share orders with busses (and visa versa) */
-            if src.r#type() == VehicleType::VEH_ROAD
-                && crate::road_stop::is_bus(s.shared(), src)
-                    != crate::road_stop::is_bus(s.shared(), dst)
-            {
-                return crate::command_func::cmd_error(cost);
+            if src.r#type() == VehicleType::VEH_ROAD {
+                // `RoadVehicle::From(src)->IsBus() != RoadVehicle::From(dst)->IsBus()`.
+                native_assert!(src.r#type() == VehicleType::VEH_ROAD);
+                let src_is_bus = crate::road_stop::is_bus(src);
+                native_assert!(dst.r#type() == VehicleType::VEH_ROAD);
+                if src_is_bus != crate::road_stop::is_bus(dst) {
+                    return crate::command_func::cmd_error(cost);
+                }
             }
 
             // Each vehicle's `orders` is resolved once: nothing before the deletion below
@@ -5380,7 +5345,7 @@ pub(crate) fn cmd_clone_order(
             let dst_list = order_list(dst);
 
             /* Is the vehicle already in the shared list? */
-            if first_shared_in(src_list, src, s) == first_shared_in(dst_list, dst, s) {
+            if first_shared_in(src_list, src) == first_shared_in(dst_list, dst) {
                 return crate::command_func::cmd_error(cost);
             }
 
@@ -5626,7 +5591,7 @@ pub(crate) fn cmd_order_refit(
             );
         }
 
-        let mut u = first_shared_in(list, v, s);
+        let mut u = first_shared_in(list, v);
         while let Some(shared) = u {
             /* Update any possible open window of the vehicle */
             invalidate_vehicle_order(
@@ -5644,7 +5609,7 @@ pub(crate) fn cmd_order_refit(
             {
                 current_order(shared).set_refit(cargo);
             }
-            u = next_shared(shared, s);
+            u = next_shared(shared);
         }
     }
 }
@@ -5749,7 +5714,7 @@ fn change_timetable(
     list.update_total_duration(total_delta);
     list.update_timetable_duration(timetable_delta);
 
-    let mut u = list.get_first_shared_vehicle(s);
+    let mut u = list.get_first_shared_vehicle();
     while let Some(v) = u {
         if consist(v).cur_real_order_index() == order_number
             && v.current_order().equals(order.view())
@@ -5777,7 +5742,7 @@ fn change_timetable(
             WindowClass::WC_VEHICLE_TIMETABLE,
             WindowNumber::from(v.index(s.newgrf())),
         );
-        u = next_shared(v, s);
+        u = next_shared(v);
     }
 }
 
@@ -5935,10 +5900,10 @@ pub(crate) fn cmd_change_timetable(
         }
 
         /* Unbunching data is no longer valid for any vehicle in this shared order group. */
-        let mut u = first_shared_in(list, v, s);
+        let mut u = first_shared_in(list, v);
         while let Some(shared) = u {
             consist(shared).reset_depot_unbunching();
-            u = next_shared(shared, s);
+            u = next_shared(shared);
         }
     }
 }
@@ -6051,9 +6016,9 @@ pub(crate) fn cmd_set_vehicle_on_time(
     if flags.test(DoCommandFlag::Execute) {
         if apply_to_group {
             let mut most_late = 0i32;
-            let mut u = list.get_first_shared_vehicle(s);
+            let mut u = list.get_first_shared_vehicle();
             while let Some(shared) = u {
-                u = next_shared(shared, s);
+                u = next_shared(shared);
                 /* A vehicle can't be late if its timetable hasn't started. */
                 if !c.vehicle_flags().test(VehicleFlag::TimetableStarted) {
                     continue;
@@ -6068,9 +6033,9 @@ pub(crate) fn cmd_set_vehicle_on_time(
                 sc.reset_depot_unbunching();
             }
             if most_late > 0 {
-                let mut u = list.get_first_shared_vehicle(s);
+                let mut u = list.get_first_shared_vehicle();
                 while let Some(shared) = u {
-                    u = next_shared(shared, s);
+                    u = next_shared(shared);
                     /* A vehicle can't be late if its timetable hasn't started. */
                     if !c.vehicle_flags().test(VehicleFlag::TimetableStarted) {
                         continue;
@@ -6220,10 +6185,10 @@ pub(crate) fn cmd_set_timetable_start(
         let mut vehs: Vec<VehicleRef> = Vec::new();
 
         if timetable_all {
-            let mut w = list.get_first_shared_vehicle(s);
+            let mut w = list.get_first_shared_vehicle();
             while let Some(shared) = w {
                 vehs.push(shared);
-                w = next_shared(shared, s);
+                w = next_shared(shared);
             }
         } else {
             vehs.push(v);
@@ -6330,7 +6295,7 @@ pub(crate) fn cmd_autofill_timetable(
             );
         }
 
-        let mut v2 = list.get_first_shared_vehicle(s);
+        let mut v2 = list.get_first_shared_vehicle();
         while let Some(shared) = v2 {
             if shared != v {
                 let c2 = consist(shared);
@@ -6345,7 +6310,7 @@ pub(crate) fn cmd_autofill_timetable(
                 WindowClass::WC_VEHICLE_TIMETABLE,
                 WindowNumber::from(shared.index(s.newgrf())),
             );
-            v2 = next_shared(shared, s);
+            v2 = next_shared(shared);
         }
     }
 }
@@ -6519,13 +6484,13 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
         }
     }
 
-    let mut u = first_shared_in(list, v, s);
+    let mut u = first_shared_in(list, v);
     while let Some(shared) = u {
         set_window_dirty(
             WindowClass::WC_VEHICLE_TIMETABLE,
             WindowNumber::from(shared.index(s.newgrf())),
         );
-        u = next_shared(shared, s);
+        u = next_shared(shared);
     }
 }
 
@@ -6543,9 +6508,9 @@ fn order_backup_construct(ob: OrderBackupRef, v: VehicleRef, user: u32, s: &Leav
 
     /* If we have shared orders, store the vehicle we share the order with. */
     if list.is_some_and(OrderListRef::is_shared) {
-        let first = first_shared_in(list, v, s);
+        let first = first_shared_in(list, v);
         let clone = if first == Some(v) {
-            next_shared(v, s)
+            next_shared(v)
         } else {
             first
         };
@@ -6807,13 +6772,13 @@ pub(crate) fn order_backup_clear_group(group: GroupID) {
 /// `OrderBackup::ClearVehicle`: clear/update the (clone) vehicle from an order backup. If it
 /// is not possible to set another vehicle as clone "example", then this backed up order will
 /// be removed.
-pub(crate) fn order_backup_clear_vehicle(v: VehicleRef, s: &Leaves) {
+pub(crate) fn order_backup_clear_vehicle(v: VehicleRef) {
     for ob in iterate_order_backups() {
         if ob.clone_vehicle() == Some(v) {
             /* Get another item in the shared list. */
-            let first = first_shared(v, s);
+            let first = first_shared(v);
             let clone = if first == Some(v) {
-                next_shared(v, s)
+                next_shared(v)
             } else {
                 first
             };
@@ -7013,8 +6978,8 @@ pub extern "C" fn openttd_rust_order_distance(
 /// `OrderList::Initialize`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_init(list: *mut OrderList, v: VehicleRef, s: &'static Leaves) {
-    OrderListRef::of(list).initialize(v, s);
+pub extern "C" fn openttd_rust_list_init(list: *mut OrderList, v: VehicleRef) {
+    OrderListRef::of(list).initialize(v);
 }
 /// `OrderList::FreeChain`, which deletes the list unless `keep_orderlist` is set.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -7086,8 +7051,8 @@ pub extern "C" fn openttd_rust_delete_implicit(v: VehicleRef, s: &'static Leaves
 /// `Vehicle::LeaveUnbunchingDepot`, for the orders console's direct call of the Rust body.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_leave_unbunching(v: *mut OpenTTDVehicleShell, s: &'static Leaves) {
-    leave_unbunching_depot(record(v, s), s);
+pub extern "C" fn openttd_rust_leave_unbunching(v: VehicleRef, s: &'static Leaves) {
+    leave_unbunching_depot(v, s);
 }
 /// `Vehicle::IsWaitingForUnbunching`, after the facade's `assert(this->IsInDepot())`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -7488,18 +7453,8 @@ pub extern "C" fn openttd_rust_backup_tile_clear(tile: u32, from_gui: u8, s: &'s
 /// `OrderBackup::ClearVehicle`, after the facade's `assert(v != nullptr)`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_backup_vehicle_clear(v: VehicleRef, s: &'static Leaves) {
-    order_backup_clear_vehicle(v, s);
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDVehicleOrderState" ["probe"] => VehicleOrders {
-        current_order,
-        orders,
-        next_shared,
-        previous_shared,
-    };
+pub extern "C" fn openttd_rust_backup_vehicle_clear(v: VehicleRef) {
+    order_backup_clear_vehicle(v);
 }
 
 #[cfg(test)]

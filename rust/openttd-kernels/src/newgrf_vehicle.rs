@@ -24,10 +24,13 @@
 use crate::bitmath_func::{gb, has_bit, set_bit8, set_bit16};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::cargo_spec_get;
+use crate::company_identity::get_engine_livery;
+use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::direction_func::{change_dir_diff, dir_difference};
 use crate::direction_type::{DirDiff, Direction};
 use crate::engine_type::EngineID;
+use crate::livery::LIT_ALL;
 use crate::map_func::World;
 use crate::math::{clamp_to_i32, clamp_to_u8, clamp_to_u16};
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
@@ -64,54 +67,6 @@ crate::abi::shared_records! {
     }
 }
 
-/// `NewGRFCache`: cached often queried values common to all vehicles. One allocation per C++
-/// shell, which C++ aliases as `Vehicle::grf_cache` and the vehicle record's `grf_cache`
-/// member addresses.
-#[repr(C)]
-#[derive(Default)]
-pub struct NewGRFCache {
-    /* Values calculated when they are requested for the first time after invalidating the NewGRF cache. */
-    /// Cache for `NewGRF` var 40.
-    position_consist_length: u32,
-    /// Cache for `NewGRF` var 41.
-    position_same_id_length: u32,
-    /// Cache for `NewGRF` var 42. (Note: The cargotype is untranslated in the cache because the
-    /// accessing GRF is yet unknown.)
-    consist_cargo_information: u32,
-    /// Cache for `NewGRF` var 43.
-    company_information: u32,
-    /// Cache for `NewGRF` var 4D.
-    position_in_vehicle: u32,
-    /// Bitset that indicates which cache values are valid.
-    cache_valid: u8,
-}
-
-#[cfg(test)]
-impl NewGRFCache {
-    /// A cache whose `cache_valid` bits are `valid`, for tests that observe an invalidation.
-    pub(crate) fn with_valid(valid: u8) -> Self {
-        Self {
-            cache_valid: valid,
-            ..Self::default()
-        }
-    }
-    /// The cache's `cache_valid` bits.
-    pub(crate) fn valid(&self) -> u8 {
-        self.cache_valid
-    }
-}
-
-/// The shell's `NewGRFCache` and `vcache.cached_vis_effect`, one allocation. The first member
-/// is the `NewGRFCache` C++ aliases.
-#[repr(C)]
-#[derive(Default)]
-struct VehicleCacheOwner {
-    /// `Vehicle::grf_cache`.
-    grf: NewGRFCache,
-    /// `Vehicle::vcache.cached_vis_effect`.
-    visual_effect: u8,
-}
-
 /// The vehicle resolver table, which C++ fills. Each member reader is the one binding of a
 /// member of the C++ shell; Rust reads it through `VehicleRef`'s or `train::Handle`'s reader.
 #[repr(C)]
@@ -126,9 +81,6 @@ pub struct Services {
         unsafe extern "C" fn(*mut VehicleRecord) -> *const crate::cargo_storage::VehicleCargoList,
     /// The cargo storage table. C++ fills it at first use, as `aircraft`.
     pub(crate) cargo_storage: unsafe extern "C" fn() -> *const crate::cargo_storage::Services,
-    /// `GetEngineLivery(engine_type, company, parent_engine_type, v, LIT_ALL)`.
-    get_engine_livery:
-        unsafe extern "C" fn(u16, u8, u16, *mut VehicleRecord) -> *const crate::livery::Livery,
     /// `Vehicle::index`.
     pub(crate) index: unsafe extern "C" fn(*mut VehicleRecord) -> u32,
     /// The shared table.
@@ -158,12 +110,12 @@ impl Services {
     }
 }
 
-#[expect(unsafe_code, reason = "a field-sized load of the live record's link")]
 impl VehicleRef {
-    /// `Vehicle::grf_cache`: the shell's `NewGRFCache`, through the record's `grf_cache`
-    /// member, which the shell stores where it allocates the cache.
-    pub(crate) fn grf_cache(self) -> *mut NewGRFCache {
-        crate::raw_field::read_field!(self.0.as_ptr(), grf_cache)
+    /// `&Vehicle::grf_cache`, for its readers and writers in place.
+    #[expect(unsafe_code, reason = "addresses a field of the live record")]
+    pub(crate) fn grf_cache(self) -> *mut crate::vehicle_base::NewGRFCache {
+        // SAFETY: The module's live record; the address forms no reference.
+        unsafe { &raw mut (*self.0.as_ptr()).grf_cache }
     }
 }
 
@@ -614,55 +566,47 @@ pub(crate) unsafe fn vehicle_get_scope(
 /// `LiveryHelper`: determines the livery of an engine. This always uses dual company colours
 /// independent of GUI settings. So it is desync-safe. `engine` is the engine type and `v` the
 /// vehicle, `None` in purchase list; the livery to use is returned, or null.
-#[expect(unsafe_code, reason = "the livery slot reads the live vehicle's shell")]
+#[expect(unsafe_code, reason = "borrows the process-lifetime identity table")]
 fn livery_helper(
     s: &Services,
     engine: EngineID,
     v: Option<VehicleRef>,
 ) -> *const crate::livery::Livery {
     let shared = s.shared;
+    // SAFETY: `company_identity` returns the process-lifetime company identity table.
+    let identity = || unsafe { &*(shared.company_identity)() };
 
     match v {
         None => {
-            let company = (shared.current_company)();
-            if !crate::company_base::is_valid_id(
-                shared,
-                crate::company_type::CompanyID::from_base(company),
-            ) {
+            let company = CompanyID::from_base((shared.current_company)());
+            if !crate::company_base::is_valid_id(shared, company) {
                 return ptr::null();
             }
-            // SAFETY: The slot reads the engine and company the original passes.
-            unsafe {
-                (s.get_engine_livery)(
-                    engine.base(),
-                    company,
-                    EngineID::Invalid.base(),
-                    ptr::null_mut(),
-                )
-            }
+            get_engine_livery(
+                identity(),
+                engine,
+                company,
+                EngineID::Invalid,
+                None,
+                LIT_ALL,
+            )
         }
-        Some(v) if v.is_ground_vehicle() => {
-            // SAFETY: As above; `v` is a live ground vehicle.
-            unsafe {
-                (s.get_engine_livery)(
-                    v.engine_type().base(),
-                    v.owner().base(),
-                    v.gcache().first_engine().base(),
-                    v.0.as_ptr(),
-                )
-            }
-        }
-        Some(v) => {
-            // SAFETY: As above; `v` is a live vehicle.
-            unsafe {
-                (s.get_engine_livery)(
-                    v.engine_type().base(),
-                    v.owner().base(),
-                    EngineID::Invalid.base(),
-                    v.0.as_ptr(),
-                )
-            }
-        }
+        Some(v) if v.is_ground_vehicle() => get_engine_livery(
+            identity(),
+            v.engine_type(),
+            v.owner(),
+            v.gcache().first_engine(),
+            Some(v),
+            LIT_ALL,
+        ),
+        Some(v) => get_engine_livery(
+            identity(),
+            v.engine_type(),
+            v.owner(),
+            EngineID::Invalid,
+            Some(v),
+            LIT_ALL,
+        ),
     }
 }
 
@@ -709,20 +653,13 @@ fn max_element(values: &[u8]) -> usize {
 }
 
 /// `cs->weight`, as the original's `int` operand.
-fn weight(cs: crate::cargotype::CargoSpecRef<'_>) -> u32 {
+fn weight(cs: crate::cargotype::CargoSpecRef) -> u32 {
     u32::from(cs.weight())
-}
-
-/// `CargoSpec::Get(cargo_type)`.
-fn cargo_spec(cargo_type: CargoType) -> crate::cargotype::CargoSpecRef<'static> {
-    cargo_spec_get(crate::cargo_registry::services(), cargo_type)
 }
 
 /// `CargoSpec::Get(cargo_type)->classes.base()`, as the original's `int` operand.
 fn cargo_classes(cargo_type: CargoType) -> u16 {
-    cargo_spec_get(crate::cargo_registry::services(), cargo_type)
-        .classes()
-        .base()
+    cargo_spec_get(cargo_type).classes().base()
 }
 
 /// `object->ro.grffile`, which the original dereferences without a test.
@@ -947,11 +884,7 @@ unsafe fn vehicle_get_variable(
                         Some(grffile) if grffile.grf_version() >= 8 => {
                             grffile.cargo_map(CargoType::from_base(common_cargo_type))
                         }
-                        _ => cargo_spec_get(
-                            crate::cargo_registry::services(),
-                            CargoType::from_base(common_cargo_type),
-                        )
-                        .bitnum(),
+                        _ => cargo_spec_get(CargoType::from_base(common_cargo_type)).bitnum(),
                     }
                 };
 
@@ -1053,7 +986,7 @@ unsafe fn vehicle_get_variable(
              * cccc - the cargo class value of the cargo transported by the vehicle.
              */
             let cargo_type = v.cargo_type();
-            let cs = cargo_spec(cargo_type);
+            let cs = cargo_spec_get(cargo_type);
 
             /* Note:
              * For translating the cargo type we need to use the GRF which is resolving the variable, which
@@ -1750,6 +1683,8 @@ unsafe fn vehicle_get_variable(
         }
 
         VehicleType::VEH_ROAD => {
+            // `RoadVehicle::From(v)`.
+            native_assert!(v.r#type() == VehicleType::VEH_ROAD);
             let rv = v.road();
             // SAFETY: A live road vehicle's state; each reader is one field-sized load.
             unsafe {
@@ -1773,14 +1708,17 @@ unsafe fn vehicle_get_variable(
             }
         }
 
-        VehicleType::VEH_AIRCRAFT => match variable.wrapping_sub(0x80) {
-            0x62 => return u32::from(map_aircraft_movement_state(s, v).0), // Current movement state
-            // Airport to which the action refers
-            // SAFETY: A live aircraft's state; one field-sized load.
-            0x63 => return u32::from(unsafe { (*v.aircraft_state()).targetairport }),
-            0x66 => return u32::from(map_aircraft_movement_action(v).0), // Current movement action
-            _ => {}
-        },
+        VehicleType::VEH_AIRCRAFT => {
+            // `Aircraft::From(v)`.
+            native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT);
+            let a = crate::aircraft::Vehicle::without_index(v);
+            match variable.wrapping_sub(0x80) {
+                0x62 => return u32::from(map_aircraft_movement_state(s, v).0), // Current movement state
+                0x63 => return u32::from(a.targetairport().base()), // Airport to which the action refers
+                0x66 => return u32::from(map_aircraft_movement_action(v).0), // Current movement action
+                _ => {}
+            }
+        }
 
         _ => {}
     }
@@ -1842,7 +1780,7 @@ pub(crate) unsafe fn get_variable(
                 let e = engine();
                 let cargo_type = e.get_default_cargo_type();
                 if is_valid_cargo_type(cargo_type) {
-                    let cs = cargo_spec(cargo_type);
+                    let cs = cargo_spec_get(cargo_type);
                     // SAFETY: The module's contract.
                     let grffile = unsafe { ro_grffile(s, ro) };
                     return (u32::from(cs.classes().base()) << 16)
@@ -2291,7 +2229,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_scope_variable(
 /// `Vehicle::InvalidateNewGRFCache`: invalidates cached `NewGRF` variables.
 #[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) fn invalidate_newgrf_cache(v: VehicleRef) {
-    // SAFETY: The module's contract: the shell's cache, one field-sized store.
+    // SAFETY: The module's contract: the record's cache, one field-sized store.
     unsafe {
         (*v.grf_cache()).cache_valid = 0;
     }
@@ -2327,35 +2265,6 @@ pub unsafe extern "C" fn openttd_rust_vehicle_invalidate_newgrf_cache_of_chain(
     v: *mut VehicleRecord,
 ) {
     invalidate_newgrf_cache_of_chain(VehicleRef::of(v));
-}
-
-/// A new shell's `NewGRFCache` and visual effect, default-initialised.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_grf_cache_new() -> *mut NewGRFCache {
-    Box::into_raw(Box::<VehicleCacheOwner>::default()).cast()
-}
-
-/// The address of the visual effect of the cache `cache` allocated.
-///
-/// # Safety
-/// `cache` is a live allocation of [`openttd_rust_vehicle_grf_cache_new`].
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_visual_cache(cache: *mut NewGRFCache) -> *mut u8 {
-    // SAFETY: The caller's contract; the address forms no reference.
-    unsafe { &raw mut (*cache.cast::<VehicleCacheOwner>()).visual_effect }
-}
-
-/// Release the allocation of [`openttd_rust_vehicle_grf_cache_new`].
-///
-/// # Safety
-/// `cache` is a live allocation of [`openttd_rust_vehicle_grf_cache_new`], released once.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_grf_cache_delete(cache: *mut NewGRFCache) {
-    // SAFETY: The caller's contract.
-    drop(unsafe { Box::from_raw(cache.cast::<VehicleCacheOwner>()) });
 }
 
 /// `UsesWagonOverride`: check if a wagon is currently using a wagon override.
@@ -2843,24 +2752,21 @@ crate::abi::layouts! {
         capabilities,
         cargo,
         cargo_storage,
-        get_engine_livery,
         index,
         shared,
         vehicle,
     };
-    "NewGRFCache" ["vehicle_resolver"] => NewGRFCache { position_consist_length, position_same_id_length, consist_cargo_information, company_information, position_in_vehicle, cache_valid };
 }
 
 /// Test-only table with every leaf unreachable; its private fields keep it in this module.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = {
-    use crate::test_tables::{unreachable0, unreachable1, unreachable4};
+    use crate::test_tables::{unreachable0, unreachable1};
     Services {
         aircraft: unreachable0,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
         cargo: unreachable1,
         cargo_storage: unreachable0,
-        get_engine_livery: unreachable4,
         index: unreachable1,
         shared: &crate::test_tables::SHARED,
         vehicle: &crate::test_tables::VEHICLE,

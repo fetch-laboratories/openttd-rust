@@ -12,8 +12,6 @@
 #include "../town_map.h"
 #include "../road.h"
 #include "../roadveh.h"
-inline OpenTTDRoadState *RoadStateOf(const RoadVehicle *u) noexcept { return u == nullptr ? nullptr : u->GetRustState(); }
-inline bool RustRoadIsBus(const Vehicle *v) noexcept { return RoadVehicle::From(v)->IsBus(); }
 inline uint16_t RustRoadTypeMaxSpeed(RoadType type) noexcept { return GetRoadTypeInfo(type)->max_speed; }
 inline void RustSetTownIndex(uint32_t tile, uint16_t town) noexcept { SetTownIndex(TileIndex{tile}, TownID(town)); }
 

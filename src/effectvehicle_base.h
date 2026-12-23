@@ -23,28 +23,26 @@
  *  - bubbles (industry)
  */
 struct EffectVehicle final : public SpecializedVehicle<EffectVehicle, VEH_EFFECT> {
-	std::unique_ptr<OpenTTDEffectState, decltype(&openttd_rust_effect_destroy)> rust_state{openttd_rust_effect_new(), openttd_rust_effect_destroy};
-
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
-	EffectVehicle() : SpecializedVehicleBase() { this->record->effect = this->rust_state.get(); }
+	EffectVehicle() : SpecializedVehicleBase() {}
 	/** We want to 'destruct' the right class. */
 	virtual ~EffectVehicle() = default;
 
 	uint16_t GetAnimationState() const
 	{
-		return openttd_rust_effect_get_animation(this->rust_state.get());
+		return this->record->effect->animation_state;
 	}
 	uint8_t GetAnimationSubstate() const
 	{
-		return openttd_rust_effect_get_substate(this->rust_state.get());
+		return this->record->effect->animation_substate;
 	}
 	void SetAnimationState(uint16_t state)
 	{
-		openttd_rust_effect_set_animation(this->rust_state.get(), state);
+		this->record->effect->animation_state = state;
 	}
 	void SetAnimationSubstate(uint8_t state)
 	{
-		openttd_rust_effect_set_substate(this->rust_state.get(), state);
+		this->record->effect->animation_substate = state;
 	}
 
 	void UpdateDeltaXY() override;

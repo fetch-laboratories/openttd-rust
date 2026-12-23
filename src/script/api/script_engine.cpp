@@ -33,7 +33,7 @@
 	/* AIs have only access to engines they can purchase or still have in use.
 	 * Deity has access to all engined that will be or were available ever. */
 	::CompanyID company = ScriptObject::GetCompany();
-	return ScriptCompanyMode::IsDeity() || ::IsEngineBuildable(engine_id, e->Record().type, company) || ::Company::Get(company)->group_all[e->Record().type].GetNumEngines(engine_id) > 0;
+	return ScriptCompanyMode::IsDeity() || ::IsEngineBuildable(engine_id, e->Record().type, company) || ::openttd_rust_fleet_engine_count(&::Company::Get(company)->Record().group_all[e->Record().type], engine_id.base()) > 0;
 }
 
 /* static */ bool ScriptEngine::IsBuildable(EngineID engine_id)

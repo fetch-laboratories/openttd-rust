@@ -42,31 +42,18 @@ fn leaves(vehicle: crate::vehicle::VehicleServices) -> Leaves {
 
 /// A live aircraft record and state with the original constructor defaults,
 /// with a current order of `order_type`.
-#[expect(unsafe_code, reason = "binds the test vehicle's fresh order block")]
+#[expect(unsafe_code, reason = "writes the test vehicle's fresh record")]
 fn aircraft_with_order(order_type: crate::order_type::OrderType) -> Vehicle {
     let handle = crate::vehicle_base::VehicleRecord::new(
         std::ptr::null_mut(),
         crate::vehicle_type::VehicleType::VEH_AIRCRAFT,
     );
-    let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
-        current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-            r#type: order_type.to_underlying(),
-            flags: 0,
-            dest: 0,
-            refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.base(),
-            wait_time: 0,
-            travel_time: 0,
-            max_speed: u16::MAX,
-        }),
-        orders: std::ptr::null_mut(),
-        next_shared: std::ptr::null_mut(),
-        previous_shared: std::ptr::null_mut(),
-    }));
     // SAFETY: The record is live and owned by the test.
-    unsafe { (*handle).orders = orders };
+    unsafe { (*(*handle).orders).current_order.r#type = order_type.to_underlying() };
     Vehicle {
         handle: handle.cast(),
-        state: super::openttd_rust_aircraft_state_new(),
+        // SAFETY: As above.
+        state: unsafe { (*handle).aircraft },
         id: 17,
     }
 }
@@ -358,8 +345,6 @@ fn tick_times_a_normal_aircraft_only() {
     // SAFETY: The leaked tables outlive the test.
     let w = unsafe { World::<false>::new(&raw const leaves) };
     let v = aircraft();
-    // SAFETY: The test's fresh record; the consist lives for the test.
-    unsafe { (*v.base().0.as_ptr()).consist = crate::orders::openttd_rust_consist_new() };
     v.base()
         .set_subtype(super::AircraftSubType::AIR_AIRCRAFT.to_underlying());
     v.base()

@@ -8,7 +8,6 @@
 /** @file station_service_ffi.h Canonical Rust station service state and direct world leaves. */
 #ifndef RUST_STATION_SERVICE_FFI_H
 #define RUST_STATION_SERVICE_FFI_H
-struct OpenTTDCargoRegistryServices;
 #include <cstdint>
 #include <cstddef>
 #include "services_ffi.h"
@@ -40,20 +39,6 @@ struct OpenTTDStationFields {
  * Rust reads remaining counts directly; refresh after refit or reservation. */
 struct OpenTTDCargoCapacity {
 	const OpenTTDCargoList *owner;
-};
-struct OpenTTDLoadingWait {
-	int32_t lateness;
-	uint16_t wait;
-};
-/* Front order/settings stay unchanged during Reserve, refit and bounded
- * NewGRF/cargo callbacks. Captured after GetNextStoppingStation; StopLoading is
- * written only after the part loop. */
-struct OpenTTDLoadingControl {
-	uint8_t unload_type, load_type, refit_cargo;
-	bool refit, full_load, stop, gradual, improved;
-};
-struct OpenTTDLoadingPart {
-	bool unloading;
 };
 struct OpenTTDStationServices;
 struct OpenTTDStationLinks;

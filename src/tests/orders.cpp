@@ -10,7 +10,6 @@
 #include "../3rdparty/catch2/catch.hpp"
 #include "../order_base.h"
 #include "../base_station_base.h"
-#include "../base_consist.h"
 #include "../timer/timer_game_economy.h"
 #include "../rust/services_ffi.h"
 #include "../rust/shared_services_table.h"
@@ -45,12 +44,12 @@ struct LiveOrdersVehicle {
 		this->v = new Vehicle(VEH_ROAD);
 		SetBit(this->v->Record().subtype, GVSF_FRONT);
 		this->v->Record().owner = CompanyID(0).base();
-		this->v->orders = new OrderList(this->v);
+		this->v->SetOrderList(new OrderList(this->v));
 	}
 	~LiveOrdersVehicle()
 	{
-		delete this->v->orders;
-		this->v->orders = nullptr;
+		delete this->v->GetOrderList();
+		this->v->SetOrderList(nullptr);
 		delete this->v;
 	}
 	VehicleID Id() const { return this->v->index; }
@@ -143,25 +142,6 @@ TEST_CASE("Orders ownership - early validation and complete native error storage
 	}
 }
 
-TEST_CASE("Base consist copies preserve values with independent aliases")
-{
-	BaseConsist original;
-	original.name = "copy";
-	original.round_trip_time = 4200;
-	original.depot_unbunching_last_departure = 1700;
-	original.cur_real_order_index = 23;
-	original.vehicle_flags.Set(VehicleFlag::LoadingFinished);
-	BaseConsist copied(original);
-	CHECK(copied.round_trip_time == 4200);
-	CHECK(copied.depot_unbunching_last_departure == 1700);
-	CHECK(copied.cur_real_order_index == 23);
-	CHECK(copied.vehicle_flags == original.vehicle_flags);
-	CHECK(&copied.round_trip_time != &original.round_trip_time);
-	copied.round_trip_time = 1;
-	CHECK(original.round_trip_time == 4200);
-	copied = original;
-	CHECK(copied.round_trip_time == 4200);
-}
 TEST_CASE("Order list owners retire and reconstruct at a reused pool index")
 {
 	REQUIRE(OrderList::CanAllocateItem());

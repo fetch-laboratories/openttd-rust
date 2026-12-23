@@ -17,6 +17,7 @@
 //! call; services are `noexcept` and form no Rust borrow of a record.
 #![allow(unsafe_code)]
 use crate::bitmath_func::{clr_bit8, clr_bit16, has_bit, set_bit8, set_bit16};
+use crate::cargotype::cargo_spec_get;
 use crate::direction_func::{diag_dir_to_axis, dir_to_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::engine_type::{EngineID, VehicleAccelerationModel};
@@ -115,8 +116,8 @@ pub(crate) fn is_rear_dualheaded(subtype: u8) -> bool {
 crate::abi::shared_records! {
     fn abi_record;
     /// `GroundVehicleCache`: cached, frequently calculated values. All of these values except
-    /// `cached_slope_resistance` are set only for the first part of a vehicle. The native shell
-    /// aliases this allocation; `first_engine` crosses as the base integer of its `EngineID`.
+    /// `cached_slope_resistance` are set only for the first part of a vehicle;
+    /// `first_engine` crosses as the base integer of its `EngineID`.
     #[derive(Default, PartialEq, Eq)]
     "GroundVehicleCache" ["ground"] => pub struct GroundCache {
         /// Total weight of the consist (valid only for the first engine).
@@ -145,7 +146,7 @@ crate::abi::shared_records! {
         /// The last speed we did display, so we only have to redraw when this changes.
         pub last_speed: u16,
     }
-    /// One stable owner per native train or road vehicle shell: `gcache` and `gv_flags`.
+    /// The members `GroundVehicle` adds to a train or road vehicle: `gcache` and `gv_flags`.
     #[derive(Default)]
     "OpenTTDGroundState" ["ground"] => pub struct GroundState {
         pub cache: GroundCache,
@@ -166,22 +167,17 @@ pub unsafe extern "C" fn openttd_rust_ground_cache_equal(
     u8::from(unsafe { *a == *b })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ground_new() -> *mut GroundState {
-    Box::into_raw(Box::new(GroundState {
-        cache: GroundCache {
-            first_engine: EngineID::Invalid.base(),
-            ..GroundCache::default()
-        },
-        flags: 0,
-    }))
-}
-/// # Safety
-/// The shell transfers its sole live owner after its final native access.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ground_destroy(state: *mut GroundState) {
-    // SAFETY: exactly one matching allocation, no aliases remain in use.
-    drop(unsafe { Box::from_raw(state) });
+impl GroundState {
+    /// `GroundVehicle()`: the members' defaults.
+    pub(crate) fn new() -> Self {
+        Self {
+            cache: GroundCache {
+                first_engine: EngineID::Invalid.base(),
+                ..GroundCache::default()
+            },
+            flags: 0,
+        }
+    }
 }
 
 /// `GroundVehicleFlags`: ground vehicle flags, as bit positions in `gv_flags`.
@@ -241,7 +237,7 @@ impl Owner {
             }
         }
     }
-    /// The road shell owns separate stable road and ground allocations.
+    /// A road vehicle's record holds separate stable road and ground states.
     pub(crate) fn for_road(state: *mut GroundState, road: *mut crate::road::State) -> Self {
         Self {
             state,
@@ -267,10 +263,6 @@ pub struct Services {
     pub road: &'static crate::road::Leaves,
     pub assertions: bool,
     pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    /// `CargoSpec::Get(cargo)->WeightOfNUnits(n)`.
-    pub cargo_weight: extern "C" fn(u8, u32) -> u64,
-    /// `CargoSpec::Get(cargo)->WeightOfNUnitsInTrain(n)`.
-    pub train_cargo_weight: extern "C" fn(u8, u32) -> u64,
     pub rail_type: extern "C" fn(u32) -> RailType,
     pub steepness: extern "C" fn(VehicleType) -> u32,
     pub viewport: extern "C" fn(VehicleRef, bool, bool),
@@ -424,7 +416,9 @@ impl GroundVehicleType for Train {
         reason = "the uint16_t weight: `WeightOfNUnitsInTrain(...)` and `weight += GetVehicleProperty(...)`"
     )]
     fn get_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
-        let mut weight = (s.train_cargo_weight)(v.cargo_type().base(), s.stored_count(v)) as u16;
+        let mut weight = cargo_spec_get(v.cargo_type())
+            .weight_of_n_units_in_train(s.shared().settings(), s.stored_count(v))
+            as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = v.get_engine(s.vehicle);
@@ -451,8 +445,9 @@ impl GroundVehicleType for Train {
     )]
     fn get_max_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
         hit(witness::GROUND_FULL_WEIGHT);
-        let mut weight =
-            (s.train_cargo_weight)(v.cargo_type().base(), s.determine_capacity(v)) as u16;
+        let mut weight = cargo_spec_get(v.cargo_type())
+            .weight_of_n_units_in_train(s.shared().settings(), s.determine_capacity(v))
+            as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = v.get_engine(s.vehicle);
@@ -621,7 +616,7 @@ impl GroundVehicleType for RoadVehicle {
         reason = "the uint16_t weight: `WeightOfNUnits(...)` and `weight += GetVehicleProperty(...) / 4`"
     )]
     fn get_weight(s: &Services, v: VehicleRef, _: Owner) -> u16 {
-        let mut weight = (s.cargo_weight)(v.cargo_type().base(), s.stored_count(v)) as u16;
+        let mut weight = cargo_spec_get(v.cargo_type()).weight_of_n_units(s.stored_count(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = v.get_engine(s.vehicle);
@@ -645,7 +640,8 @@ impl GroundVehicleType for RoadVehicle {
     )]
     fn get_max_weight(s: &Services, v: VehicleRef, _: Owner) -> u16 {
         hit(witness::GROUND_FULL_WEIGHT);
-        let mut weight = (s.cargo_weight)(v.cargo_type().base(), s.determine_capacity(v)) as u16;
+        let mut weight =
+            cargo_spec_get(v.cargo_type()).weight_of_n_units(s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = v.get_engine(s.vehicle);
@@ -1461,7 +1457,7 @@ pub unsafe extern "C" fn openttd_rust_ground_acceleration_type(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGroundPhysicsServices" ["probe"] => crate::ground_vehicle::Services { vehicle, road, assertions, capabilities, cargo_weight, train_cargo_weight, rail_type, steepness, viewport, base_crash, };
+    "OpenTTDGroundPhysicsServices" ["probe"] => crate::ground_vehicle::Services { vehicle, road, assertions, capabilities, rail_type, steepness, viewport, base_crash, };
 }
 
 #[cfg(test)]
@@ -1564,11 +1560,10 @@ mod tests {
         }
     }
 
-    /// A road record whose `First()` is another record, with its ground owner.
+    /// A road record whose `First()` is another record.
     struct LaterPart {
         front: *mut crate::vehicle_base::VehicleRecord,
         part: *mut crate::vehicle_base::VehicleRecord,
-        ground: Box<GroundState>,
     }
     impl LaterPart {
         fn new() -> Self {
@@ -1580,21 +1575,19 @@ mod tests {
                 std::ptr::null_mut(),
                 VehicleType::VEH_ROAD,
             );
-            let mut ground = Box::<GroundState>::default();
             // SAFETY: both records are live and unshared.
             unsafe {
                 (*part).first = front;
-                (*part).ground = &raw mut *ground;
                 (*part).cached_max_speed = 77;
             }
-            Self {
-                front,
-                part,
-                ground,
-            }
+            Self { front, part }
         }
         fn v(&self) -> VehicleRef {
             VehicleRef::of(self.part)
+        }
+        fn cache(&self) -> &GroundCache {
+            // SAFETY: the live part's state; no write overlaps the test's read.
+            unsafe { &(*(*self.part).ground).cache }
         }
     }
     impl Drop for LaterPart {
@@ -1625,8 +1618,8 @@ mod tests {
         let v = part.v();
         GroundVehicle::<Fixed>::power_changed(s, v, Owner::of(v));
         assert_eq!(crate::services_assert::failure_count(), 1);
-        assert_eq!(part.ground.cache.cached_max_track_speed, 77);
-        assert_eq!(part.ground.cache.cached_air_drag, 0);
+        assert_eq!(part.cache().cached_max_track_speed, 77);
+        assert_eq!(part.cache().cached_air_drag, 0);
     }
 
     /// `CargoChanged` reports its own failed assertion, then `PowerChanged`'s, and writes the
@@ -1647,9 +1640,9 @@ mod tests {
         let v = part.v();
         GroundVehicle::<Fixed>::cargo_changed(s, v, Owner::of(v));
         assert_eq!(crate::services_assert::failure_count(), 2);
-        assert_eq!(part.ground.cache.cached_weight, 5);
-        assert_eq!(part.ground.cache.cached_slope_resistance, 5 * 2 * 100);
-        assert_eq!(part.ground.cache.cached_axle_resistance, 50);
+        assert_eq!(part.cache().cached_weight, 5);
+        assert_eq!(part.cache().cached_slope_resistance, 5 * 2 * 100);
+        assert_eq!(part.cache().cached_axle_resistance, 50);
     }
 
     /// `UpdateZPosition` asserts `z_pos == GetSlopePixelZ(x_pos, y_pos, true)`: a level part
@@ -1727,43 +1720,32 @@ mod tests {
         assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
-    /// `Owner::of` reads the ground, train and road owner links of the shared record, which
-    /// the native train and road vehicle constructors set.
+    /// `Owner::of` reads the ground, train and road states of the shared record.
     #[test]
     fn owner_of_reads_the_record_links_by_vehicle_type() {
-        let mut ground = GroundState::default();
-        let train = crate::train_state::openttd_rust_train_state_new();
         let record =
             crate::vehicle_base::VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_TRAIN);
-        // SAFETY: the record and owners are live and unshared for this test.
-        unsafe {
-            (*record).ground = &raw mut ground;
-            (*record).train = train;
-        }
+        // SAFETY: the test's live record.
+        let (ground, train) = unsafe { ((*record).ground, (*record).train) };
         let o = Owner::of(VehicleRef::of(record));
         assert_eq!(o.kind, VehicleType::VEH_TRAIN);
-        assert_eq!(o.state, &raw mut ground);
+        assert_eq!(o.state, ground);
         assert_eq!((o.train.record, o.train.owner), (record, train));
         assert!(o.road.is_null());
 
-        let mut road = crate::road::State::default();
         let road_record =
             crate::vehicle_base::VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_ROAD);
         // SAFETY: as above.
-        unsafe {
-            (*road_record).ground = &raw mut ground;
-            (*road_record).road = &raw mut road.fields;
-        }
+        let (ground, road) = unsafe { ((*road_record).ground, (*road_record).road) };
         let o = Owner::of(VehicleRef::of(road_record));
         assert_eq!(o.kind, VehicleType::VEH_ROAD);
-        assert_eq!(o.state, &raw mut ground);
-        assert_eq!(o.road, &raw mut road);
+        assert_eq!(o.state, ground);
+        assert_eq!(o.road, road.cast());
         assert!(o.train.record.is_null());
-        // SAFETY: each allocation is released once.
+        // SAFETY: each record is released once.
         unsafe {
             crate::vehicle_base::VehicleRecord::delete(record);
             crate::vehicle_base::VehicleRecord::delete(road_record);
-            crate::train_state::openttd_rust_train_state_destroy(train);
         }
     }
 }

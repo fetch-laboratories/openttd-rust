@@ -151,10 +151,10 @@ TEST_CASE("Vehicle maintenance - native scalar reads and stores")
 	DecreaseVehicleValue(v);
 	CHECK(v->GetValue() == 65280);
 	v->Record().breakdown_ctr = 3;
-	v->current_order.MakeLoading(false);
+	v->GetCurrentOrder().MakeLoading(false);
 	CHECK_FALSE(v->HandleBreakdown());
 	CHECK(v->Record().breakdown_ctr == 3);
-	v->current_order.MakeDummy();
+	v->GetCurrentOrder().MakeDummy();
 	CHECK_FALSE(v->HandleBreakdown());
 	CHECK(v->Record().breakdown_ctr == 2);
 	auto maintenance = _rust_vehicle_maintenance_services;

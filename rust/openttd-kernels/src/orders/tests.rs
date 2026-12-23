@@ -11,9 +11,9 @@ use super::{
     CmdBulkChangeTimetable, CmdInsertOrder, CmdSetVehicleOnTime, Consist, Leaves, Order,
     OrderBackup, OrderBackupID, OrderList, OrderView, VehicleOrders, change_timetable,
     check_orders, cmd_bulk_change_timetable, cmd_insert_order, cmd_set_vehicle_on_time,
-    current_order, free, is_waiting_for_unbunching, make_dummy, openttd_rust_consist_new,
-    openttd_rust_order_list_new, openttd_rust_order_vector_insert, openttd_rust_vehicle_orders_new,
-    order_condition_compare, process_conditional_order, remove_from_shared,
+    current_order, free, is_waiting_for_unbunching, make_dummy, openttd_rust_order_list_new,
+    openttd_rust_order_vector_insert, order_condition_compare, process_conditional_order,
+    remove_from_shared,
 };
 use crate::cargo_type::CargoType;
 use crate::command_type::DoCommandFlags;
@@ -162,16 +162,6 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
     })
 }
 static FAKE_COSTS: CommandCostServices = crate::test_kit::FAKE_COMMAND_COSTS;
-/// `Group::GetIfValid` over an empty group pool.
-extern "C" fn no_group(_: GroupID) -> crate::fleet::GroupRecord {
-    crate::fleet::GroupRecord {
-        shell: null_mut(),
-        group: null_mut(),
-        statistics: null_mut(),
-        index: 0,
-    }
-}
-
 /// Name the fixture vehicle `index`.
 pub(crate) fn set_name(index: usize, name: &[u8]) {
     NAMES.with_borrow_mut(|names| names[index] = name.to_vec());
@@ -313,10 +303,7 @@ pub(crate) fn leaves() -> Fixture {
     });
     let maintenance = leak(crate::vehicle::maintenance::Services {
         shared,
-        group: leak(crate::fleet::GroupServices {
-            group_get_if_valid: no_group,
-            ..crate::test_tables::FLEET_GROUPS
-        }),
+        group: &crate::test_tables::FLEET_GROUPS,
         ..crate::test_tables::MAINTENANCE
     });
     let base = leak(crate::vehicle::VehicleServices {
@@ -349,17 +336,9 @@ pub(crate) fn leaves() -> Fixture {
     }
 }
 
-/// `new (VehicleID(index)) Vehicle(kind)` in the fixture pool, a front engine of company 0
-/// with its consist and order owners.
-#[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
+/// `new (VehicleID(index)) Vehicle(kind)` in the fixture pool, a front engine of company 0.
 pub(crate) fn vehicle(index: usize, kind: VehicleType) -> VehicleRef {
     let record = VehicleRecord::new(ptr::without_provenance_mut(index + 1), kind);
-    // SAFETY: The fresh record has no other access in progress.
-    unsafe {
-        (*record).consist = openttd_rust_consist_new();
-        (*record).orders = openttd_rust_vehicle_orders_new();
-        (*record).first = record;
-    }
     POOL_OWNER.with_borrow_mut(|pool| {
         pool.as_mut().expect("fixture pool").insert(
             index,
@@ -385,16 +364,16 @@ pub(crate) fn share(vehicles: &[VehicleRef]) {
     // SAFETY: The fixture's live owners, with no other access live.
     unsafe {
         (*list).num_vehicles = u32::try_from(vehicles.len()).unwrap();
-        (*list).first_shared = vehicles[0].shell();
+        (*list).first_shared = vehicles[0].0.as_ptr();
         for (i, v) in vehicles.iter().enumerate() {
             let o = orders(*v);
             (*o).orders = list;
             (*o).previous_shared = if i == 0 {
                 null_mut()
             } else {
-                vehicles[i - 1].shell()
+                vehicles[i - 1].0.as_ptr()
             };
-            (*o).next_shared = vehicles.get(i + 1).map_or(null_mut(), |n| n.shell());
+            (*o).next_shared = vehicles.get(i + 1).map_or(null_mut(), |n| n.0.as_ptr());
         }
     }
 }
@@ -1170,7 +1149,7 @@ fn remove_from_shared_closes_or_renumbers_the_shared_orders_window() {
     assert!(INVALIDATED.with_borrow(Vec::is_empty));
     // SAFETY: The fixture's owners.
     unsafe {
-        assert_eq!((*LIST.get()).first_shared, second.shell());
+        assert_eq!((*LIST.get()).first_shared, second.0.as_ptr());
         assert!((*orders(second)).previous_shared.is_null());
         assert_eq!((*LIST.get()).num_vehicles, 2);
     }

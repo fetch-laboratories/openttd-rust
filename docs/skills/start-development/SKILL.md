@@ -17,7 +17,7 @@ Pursue a complete Rust rewrite through [goal and phases](../../planning.md#goal-
 
 1. Read [AGENTS.md](../../../AGENTS.md), [roadmap](../../roadmap.md), [team](../../team.md), [workflow](../../workflow.md), [planning](../../planning.md); apply "Phases" and "Latest steering actions" first.
 2. Run `python3 docs/skills/steer/issues.py`; place unplaced issues (user's included).
-3. Start the [routine agent](../../team.md#routine-agent).
+3. Start the [routine agent](../../team.md#routine-agent). Its housekeeping removes what the tool lists without asking; the user approved that for every session.
 4. Resume from `gh pr list` and status comments, then roadmap work order/checkpoint (GitHub wins when newer).
 
 ## Work loop (repeat indefinitely)
@@ -29,12 +29,12 @@ Handle finished work first, then planned work per [selection](../../planning.md#
 Follow [workflow](../../workflow.md), [cadences](../../root-workflow.md#cadences) and [automatic rollback](../../root-workflow.md#automatic-rollback-and-wind-down).
 
 ### 3. Plan more work
-Trigger next-phase planning (incl. pre-phase-4 Emscripten) per [goal and phases](../../planning.md#goal-and-phases), at phase exit, or on `issues.py` unplaced issues. Size/place per [selection](../../planning.md#selection), [placement](../../planning.md#issue-placement-and-deferral), "Phases" and [world-state](../../design/world-state.md) (routine agent counts). Queue in [ready queue](../../team.md#ready-queue-and-pipelining).
+Trigger next-phase planning per [goal and phases](../../planning.md#goal-and-phases), at phase exit, or on `issues.py` unplaced issues. Size/place per [selection](../../planning.md#selection), [placement](../../planning.md#issue-placement-and-deferral), "Phases" and [world-state](../../design/world-state.md) (routine agent counts). Queue in [ready queue](../../team.md#ready-queue-and-pipelining).
 
 ### 4. Refresh course and take stock
 - Before stocktakes/planning, `git fetch`; if `AGENTS.md`, routed docs, ADRs, "Phases" or "Latest steering actions" changed on `origin/rust-migration`, update, reread and apply first.
 - Every 12th merge ([stocktake](../../root-workflow.md#cadences)): update "Where the fork stands" with `port-metrics.py --whole-fork` and `code-standards-inventory.py` HEAD figures (series go in [steering log](../../history/steering.md) or commit body).
-- Rerun `issues.py`, run a [speed pass](../../speed.md#policy), and adjust if fork C++ stalls, residue grows, speed nears ceiling, or review stalls.
+- Rerun `issues.py`, profile the tip ([speed](../../speed.md#policy)), and adjust if fork C++ stalls, residue grows, speed nears ceiling, or review stalls.
 
 ### 5. Preserve checkpoint
 Push milestones; keep one status comment per task (state, next action).

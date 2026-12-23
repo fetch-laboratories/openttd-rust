@@ -273,8 +273,6 @@ pub struct Services {
     /// `_local_company = company`.
     pub set_local_company_id: extern "C" fn(u8),
     // Game state, read as values.
-    /// `CargoSpec::Get(cargo)->name`.
-    pub cargo_name: extern "C" fn(u8) -> u32,
     /// `EconomyIsInRecession()`.
     pub recession: extern "C" fn() -> bool,
     /// `TimerGameTick::counter`.
@@ -375,10 +373,6 @@ pub struct Services {
     // NewGRF files and callbacks.
     /// `badges = std::vector<BadgeID>(ids, ids + count)`: a spec's native badge list assigned the list `ReadBadgeList` returned.
     pub badge_list_assign: extern "C" fn(*mut crate::newgrf_specs::BadgeList, *const u32, usize),
-    /// `badges.push_back(index)` of a spec's native badge list, for `FinaliseBadges`. It retires
-    /// as #1227's second to fourth PRs and #638 move the station, road stop, airport, airport
-    /// tile and object specs to Rust.
-    pub badge_list_push_back: extern "C" fn(*mut crate::newgrf_specs::BadgeList, u32),
     /// `BridgeSpec::ctrl_flags`.
     pub bridge_spec_ctrl_flags: extern "C" fn(*const crate::bridge::BridgeSpec) -> u8,
     /// `&_bridge[id]`, unchecked.
@@ -457,6 +451,9 @@ pub struct Services {
     /// `LanguageMetadata::GetGenderIndex(gender_str)` of a non-null language.
     pub language_metadata_get_gender_index:
         extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
+    /// `std::sort(specs, specs + count, &CargoSpecClassSorter)`, which compares names by
+    /// `GetString` and can so read `_sorted_cargo_specs`.
+    pub sort_cargo_specs: extern "C" fn(*mut *const crate::cargotype::CargoSpec, usize),
     /// `target->data = source->data`: the native assignment, which counts the owners.
     pub sound_data_assign:
         extern "C" fn(*mut crate::sound_type::SoundEntry, *const crate::sound_type::SoundEntry),
@@ -683,7 +680,6 @@ crate::abi::layouts! {
         local_company,
         set_local_company_id,
         // Game state, read as values.
-        cargo_name,
         recession,
         tick_counter,
         // Map reads and writes.
@@ -735,7 +731,6 @@ crate::abi::layouts! {
         vehicle_next,
         // NewGRF files and callbacks.
         badge_list_assign,
-        badge_list_push_back,
         bridge_spec_ctrl_flags,
         bridge_spec_get,
         bridge_spec_material,
@@ -765,6 +760,7 @@ crate::abi::layouts! {
         get_language,
         language_metadata_get_case_index,
         language_metadata_get_gender_index,
+        sort_cargo_specs,
         sound_data_assign,
         sound_entries_construct,
         sound_entries_destroy,
@@ -868,9 +864,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn town_owner(_: *const crate::town_type::TownHandle) -> *mut crate::town::State {
         std::ptr::null_mut()
     }
-    extern "C" fn cargo_name(_: u8) -> u32 {
-        u32::MAX
-    }
     extern "C" fn current_company() -> u8 {
         u8::MAX
     }
@@ -901,7 +894,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         local_company: current_company,
         set_local_company_id: crate::test_tables::unreachable1,
         // Game state, read as values.
-        cargo_name,
         recession: flag0,
         tick_counter: tick0,
         // Map reads and writes.
@@ -953,7 +945,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.
         badge_list_assign: crate::test_tables::unreachable3,
-        badge_list_push_back: crate::test_tables::unreachable2,
         bridge_spec_ctrl_flags: crate::test_tables::unreachable1,
         bridge_spec_get: crate::test_tables::unreachable1,
         bridge_spec_material: crate::test_tables::unreachable1,
@@ -983,6 +974,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         get_language: crate::test_tables::unreachable1,
         language_metadata_get_case_index: crate::test_tables::unreachable3,
         language_metadata_get_gender_index: crate::test_tables::unreachable3,
+        sort_cargo_specs: crate::test_tables::unreachable2,
         sound_data_assign: crate::test_tables::unreachable2,
         sound_entries_construct: crate::test_tables::unreachable2,
         sound_entries_destroy: crate::test_tables::unreachable2,

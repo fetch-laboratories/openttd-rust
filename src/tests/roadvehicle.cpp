@@ -113,7 +113,8 @@ uint16_t BridgeSpeed(BridgeType type) noexcept { ++bridge_reads; CHECK(type == 9
 }
 TEST_CASE("Road max speed - front reversal, later curve assignment and hidden bridges")
 {
-	auto *front = openttd_rust_road_new(), *tail = openttd_rust_road_new();
+	const std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> front_states{openttd_rust_vehicle_record_new(nullptr, VEH_ROAD), openttd_rust_vehicle_record_delete}, tail_states{openttd_rust_vehicle_record_new(nullptr, VEH_ROAD), openttd_rust_vehicle_record_delete};
+	OpenTTDRoadState *front = front_states->road, *tail = tail_states->road;
 	OpenTTDVehicle record{}, tail_record{};
 	OpenTTDGroundState ground{};
 	OpenTTDVehicleOrderState orders{};
@@ -139,7 +140,7 @@ TEST_CASE("Road max speed - front reversal, later curve assignment and hidden br
 			r.order_max_speed = static_cast<uint16_t>(state * 257);
 			record.direction = 1;
 			record.vehstatus = static_cast<uint8_t>((hidden & 1) | 128);
-			ground.cache.cached_max_track_speed = r.max_track_speed; orders.current_order.max_speed = r.order_max_speed;
+			ground.cache.cached_max_track_speed = r.max_track_speed; orders.current_order.Get().max_speed = r.order_max_speed;
 			tail_record.direction = direction;
 			tail_record.vehstatus = static_cast<uint8_t>((hidden >> 1) | 64);
 			/* Pinned GetCurrentMaxSpeed loop: this->state, assignment (not min), then bridge. */
@@ -158,24 +159,6 @@ TEST_CASE("Road max speed - front reversal, later curve assignment and hidden br
 			CHECK(bridge_reads == reads);
 		}
 	}
-	openttd_rust_road_destroy(front); openttd_rust_road_destroy(tail);
-}
-TEST_CASE("Ground cache - canonical aliases on normal and indexed construction")
-{
-	static_assert(std::is_trivially_destructible_v<OpenTTDGroundState>);
-	auto check = [](auto *v) {
-		CHECK(&v->gcache == &v->rust_ground.state->cache);
-		CHECK(&v->gv_flags == &v->rust_ground.state->flags);
-		CHECK(v->gcache.first_engine == EngineID::Invalid().base());
-		v->gv_flags = 0x8003;
-		CHECK(v->rust_ground.state->flags == 0x8003);
-		v->gcache.last_speed = 65535;
-		CHECK(v->rust_ground.state->cache.last_speed == 65535);
-	};
-	REQUIRE(Vehicle::CanAllocateItem());
-	check(new RoadVehicle());
-	check(new (VehicleID(37)) Train());
-	_vehicle_pool.CleanPool();
 }
 TEST_CASE("Train record - native fields, canonical multihead links and indexed reuse")
 {
@@ -206,21 +189,16 @@ TEST_CASE("Vehicle resolver - boundary layouts and complete service table")
 #include "abi-layout-vehicle_resolver.inc"
 	CHECK(AbiServicesComplete(GetRustVehicleResolverServices()));
 }
-TEST_CASE("NewGRF cache - canonical native aliases, snapshots and indexed reuse")
+TEST_CASE("NewGRF cache - invalidation and indexed reuse")
 {
-	static_assert(std::is_trivially_destructible_v<NewGRFCache>);
 	auto check = [](Vehicle *v) {
-		CHECK(&v->grf_cache == v->rust_grf_cache.state);
-		CHECK(v->record->grf_cache == v->rust_grf_cache.state);
-		CHECK(v->grf_cache == NewGRFCache{});
-		v->grf_cache.consist_cargo_information = 0x12345678;
-		v->grf_cache.cache_valid = 31;
-		CHECK(v->rust_grf_cache.state->consist_cargo_information == 0x12345678);
-		NewGRFCache diagnostic = v->grf_cache;
+		NewGRFCache &cache = v->Record().grf_cache;
+		CHECK(cache == NewGRFCache{});
+		cache.consist_cargo_information = 0x12345678;
+		cache.cache_valid = 31;
 		v->InvalidateNewGRFCache();
-		CHECK(v->rust_grf_cache.state->cache_valid == 0);
-		CHECK(diagnostic.cache_valid == 31);
-		CHECK(v->grf_cache.consist_cargo_information == diagnostic.consist_cargo_information);
+		CHECK(cache.cache_valid == 0);
+		CHECK(cache.consist_cargo_information == 0x12345678);
 	};
 	REQUIRE(Vehicle::CanAllocateItem());
 	auto *v = new RoadVehicle();
@@ -246,11 +224,9 @@ TEST_CASE("Road tick prologue - actual scalar places and nonfront entry")
 	REQUIRE(Vehicle::CanAllocateItem());
 	auto *v = new RoadVehicle();
 	v->Record().subtype = 1 << GVSF_FRONT;
-	CHECK(v->record->ground == v->rust_ground.state);
 	CHECK(v->record->road == v->GetRustState());
-	CHECK(v->record->consist == v->rust_orders.get());
 	v->Record().running_ticks = UINT8_MAX;
-	v->current_order_time = INT32_MAX;
+	v->Record().consist->current_order_time = INT32_MAX;
 
 	v->Record().subtype = 0;
 	v->Record().tick_counter = UINT8_MAX;
@@ -258,7 +234,7 @@ TEST_CASE("Road tick prologue - actual scalar places and nonfront entry")
 	CHECK(openttd_rust_road_tick(RustVehicle(v), v->GetRustState(), &GetRustRoadLeaves(), nullptr));
 	CHECK(v->Record().tick_counter == 0);
 	CHECK(v->Record().running_ticks == UINT8_MAX);
-	CHECK(v->current_order_time == INT32_MAX);
+	CHECK(v->Record().consist->current_order_time == INT32_MAX);
 	_vehicle_pool.CleanPool();
 }
 TEST_CASE("Road links - ground owners follow the current consist")
@@ -271,7 +247,7 @@ TEST_CASE("Road links - ground owners follow the current consist")
 		front->SetNext(tail);
 		CHECK(front->record->next == tail->record);
 		CHECK(front->record->next->road == tail->GetRustState());
-		CHECK(front->record->next->ground == tail->rust_ground.state);
+		CHECK(&front->record->next->ground->cache == tail->GetGroundVehicleCache());
 		CHECK(static_cast<void *>(tail->record->ground) != static_cast<void *>(tail->record->road));
 	}
 	front->SetNext(nullptr);

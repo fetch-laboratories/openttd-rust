@@ -1452,70 +1452,62 @@ mod tests {
         // SAFETY: Test handles retain their exclusive stack Mock for each query.
         unsafe { &raw mut *(*shell.cast::<Mock>()).record }
     }
-    /// A train record and the owners it links, with a log of the recording services.
+    /// A train record, which the test leaks, with a log of the recording services.
     struct Mock {
-        record: Box<crate::vehicle_base::VehicleRecord>,
-        state: State,
+        record: &'static mut crate::vehicle_base::VehicleRecord,
         stop: u8,
         log: Vec<(&'static str, u32, u8)>,
-        ground: crate::ground_vehicle::GroundState,
-        consist: crate::orders::Consist,
-        orders: crate::orders::VehicleOrders,
     }
     impl Mock {
         fn new(stop: u8) -> Self {
-            Self {
-                // SAFETY: Transfer the private record allocation to this test owner.
-                record: unsafe {
-                    Box::from_raw(crate::vehicle_base::VehicleRecord::new(
-                        std::ptr::null_mut(),
-                        crate::vehicle_type::VehicleType::VEH_TRAIN,
-                    ))
-                },
-                state: State::default(),
+            // SAFETY: The fresh record and its states are exclusive to this test.
+            let record = unsafe {
+                &mut *crate::vehicle_base::VehicleRecord::new(
+                    std::ptr::null_mut(),
+                    crate::vehicle_type::VehicleType::VEH_TRAIN,
+                )
+            };
+            let mut mock = Self {
+                record,
                 stop,
                 log: Vec::new(),
-                ground: crate::ground_vehicle::GroundState {
-                    flags: 4,
-                    ..Default::default()
-                },
-                consist: crate::orders::Consist {
-                    current_order_time: 0,
-                    lateness_counter: 0,
-                    timetable_start: 0,
-                    depot_unbunching_last_departure: 0,
-                    depot_unbunching_next_departure: 0,
-                    round_trip_time: 0,
-                    cur_real_order_index: 254,
-                    cur_implicit_order_index: 0,
-                    vehicle_flags: 0,
-                    service_interval: 0,
-                },
-                orders: crate::orders::VehicleOrders {
-                    current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-                        r#type: 0x12,
-                        flags: 0x34,
-                        dest: 1,
-                        refit_cargo: 0x56,
-                        wait_time: 0,
-                        travel_time: 0x789a,
-                        max_speed: 0xbcde,
-                    }),
-                    orders: std::ptr::null_mut(),
-                    next_shared: std::ptr::null_mut(),
-                    previous_shared: std::ptr::null_mut(),
-                },
-            }
+            };
+            mock.ground().flags = 4;
+            mock.consist().cur_real_order_index = 254;
+            *mock.order() = crate::orders::Order {
+                r#type: 0x12,
+                flags: 0x34,
+                dest: 1,
+                refit_cargo: 0x56,
+                wait_time: 0,
+                travel_time: 0x789a,
+                max_speed: 0xbcde,
+            };
+            mock
+        }
+        fn ground(&mut self) -> &mut crate::ground_vehicle::GroundState {
+            // SAFETY: The record's own state; the caller's borrow ends before any callback.
+            unsafe { &mut *self.record.ground }
+        }
+        fn state(&mut self) -> &mut State {
+            // SAFETY: As `ground`.
+            unsafe { &mut *self.record.train }
+        }
+        fn consist(&mut self) -> &mut crate::orders::Consist {
+            // SAFETY: As `ground`.
+            unsafe { &mut *self.record.consist }
+        }
+        fn order(&mut self) -> &mut crate::orders::Order {
+            // SAFETY: As `ground`.
+            unsafe { &mut (*self.record.orders).current_order }
         }
         fn set_order_token(&mut self, token: u32) {
-            // SAFETY: The fixture initializes this Order before every access.
-            let order = unsafe { self.orders.current_order.assume_init_mut() };
+            let order = self.order();
             order.dest = u16::try_from(token & 0xffff).unwrap();
             order.wait_time = u16::try_from(token >> 16).unwrap();
         }
-        fn order_token(&self) -> u32 {
-            // SAFETY: The fixture initializes this Order before every access.
-            let order = unsafe { self.orders.current_order.assume_init_ref() };
+        fn order_token(&mut self) -> u32 {
+            let order = self.order();
             u32::from(order.dest) | (u32::from(order.wait_time) << 16)
         }
         /// The handle of the train part, standing on the line's first tile and facing
@@ -1525,16 +1517,12 @@ mod tests {
             self.record.last_station_visited = StationID::from_base(7);
             self.record.tile = index(0);
             self.record.direction = crate::direction_type::Direction::DIR_NE;
-            self.record.ground = &raw mut self.ground;
-            self.record.consist = &raw mut self.consist;
-            self.record.orders = &raw mut self.orders;
-            self.record.train = &raw mut self.state;
             self.record.owner = crate::company_type::CompanyID::from_base(0);
             self.record.shell = std::ptr::from_mut(self).cast();
-            self.state.track = TrackBits::TRACK_BIT_X;
+            self.state().track = TrackBits::TRACK_BIT_X;
             Handle {
                 record: &raw mut *self.record,
-                owner: &raw mut self.state,
+                owner: self.record.train,
             }
         }
     }
@@ -1853,7 +1841,7 @@ mod tests {
                 m.set_order_token(0x7654_3210);
                 m.record.dest_tile = TileIndex::from_base(42);
                 m.record.last_station_visited = StationID::from_base(8);
-                m.ground.flags &= !4;
+                m.ground().flags &= !4;
                 {
                     let mut inner = VehicleOrderSaver::new(&g, h);
                     m.set_order_token(3);
@@ -1864,7 +1852,7 @@ mod tests {
                     (
                         m.record.dest_tile.base(),
                         m.record.last_station_visited.base(),
-                        u8::from(m.ground.flags & 4 != 0),
+                        u8::from(m.ground().flags & 4 != 0),
                         m.order_token()
                     ),
                     (42, 8, 0, 0x7654_3210)
@@ -1879,7 +1867,7 @@ mod tests {
                 (
                     m.record.dest_tile.base(),
                     m.record.last_station_visited.base(),
-                    u8::from(m.ground.flags & 4 != 0),
+                    u8::from(m.ground().flags & 4 != 0),
                     m.order_token()
                 ),
                 (9, 7, 1, if explicit { 0x1357_2468 } else { 0x89ab_cdef })
@@ -1923,7 +1911,7 @@ mod tests {
         h.set_track(TrackBits::TRACK_BIT_UPPER);
         reserve_track_under_consist(&line.game(), h);
         assert_eq!(h.flags().base(), 7);
-        assert_eq!(m.state.wait_counter, 0);
+        assert_eq!(m.state().wait_counter, 0);
         assert_eq!(h.track(), TrackBits::TRACK_BIT_DEPOT);
     }
 
@@ -2085,7 +2073,7 @@ mod tests {
             let mut m = Mock::new(0);
             let h = m.handle();
             m.record.last_station_visited = STATION;
-            m.consist.cur_implicit_order_index = 3;
+            m.consist().cur_implicit_order_index = 3;
             let mut line = Line::new();
             (line.shared.station_pool, _) = crate::test_kit::TestStations::one(STATION, |st| {
                 crate::base_station_base::set_xy(st, TileIndex::from_base(1234));
@@ -2104,7 +2092,10 @@ mod tests {
                 location
             );
             assert_eq!(m.record.last_station_visited, StationID::Invalid);
-            assert_eq!((m.consist.cur_real_order_index, m.log.clone()), (real, log));
+            assert_eq!(
+                (m.consist().cur_real_order_index, m.log.clone()),
+                (real, log)
+            );
         }
     }
 }

@@ -878,6 +878,7 @@ impl Engine<'_> {
                 kind: kind.base(),
                 founder: candidate.founder.base(),
             };
+            // SAFETY: The caller's live tables and industry, to which no reference is held.
             unsafe {
                 super::do_create_new_industry(i, &request, self.context);
             };

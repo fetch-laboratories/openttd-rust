@@ -522,6 +522,7 @@ pub(crate) unsafe fn tile_loop(
         return;
     }
     let industry = super::get_by_tile(&world.types, tile);
+    // SAFETY: The caller's live tables and industry, to which no reference is held.
     unsafe {
         super::trigger_industry_tile_randomisation(
             tile,
@@ -541,6 +542,7 @@ pub(crate) unsafe fn tile_loop(
     // SAFETY: The live industry of the tile.
     if unsafe { super::transport_industry_goods(super::get_by_tile(&world.types, tile), prod) } {
         let industry = super::get_by_tile(&world.types, tile);
+        // SAFETY: The caller's live tables and industry, to which no reference is held.
         if !unsafe {
             super::trigger_industry_animation(
                 industry,
@@ -841,6 +843,7 @@ pub(crate) unsafe fn clear_tile_industry(
         return;
     }
     if flags.test(DoCommandFlag::Execute) {
+        // SAFETY: The caller's live tables and industry, to which no reference is held.
         unsafe {
             let index = super::industry_index(i);
             crate::ai::broadcast_new_event(

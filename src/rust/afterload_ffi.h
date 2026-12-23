@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, object, cargo payment, engine and order conversions, which AfterLoadGame calls behind each one's version gate (the order-backup one tests its own). */
+/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, object, cargo payment, engine, group and order conversions, which AfterLoadGame calls behind each one's version gate (the group-number and order-backup ones test their own). */
 #ifndef RUST_AFTERLOAD_FFI_H
 #define RUST_AFTERLOAD_FFI_H
 #include "services_ffi.h"
@@ -18,6 +18,8 @@ void openttd_rust_afterload_engine_company_avail(const OpenTTDEngineCapabilities
 void openttd_rust_afterload_engine_flags(const OpenTTDEngineCapabilitiesServices *);
 void openttd_rust_afterload_engine_intro_dates(const OpenTTDEngineCapabilitiesServices *);
 void openttd_rust_afterload_field_fences(const OpenTTDSharedServices *);
+void openttd_rust_afterload_group_numbers(const OpenTTDSharedServices *);
+void openttd_rust_afterload_group_replace_flags(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_animation_frame(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_construction_bits(const OpenTTDSharedServices *);
 void openttd_rust_afterload_fix_cargo_payments(const OpenTTDSharedServices *);

@@ -91,18 +91,17 @@ template <typename Check> void CheckEffectProtocol(Check check)
 	animation.shared = &animation_shared;
 	RustAnimationScope animation_scope(animation);
 
-	auto owner = std::unique_ptr<OpenTTDEffectState, decltype(&openttd_rust_effect_destroy)>(openttd_rust_effect_new(), openttd_rust_effect_destroy);
-	w.owner = owner.get();
+	std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> states{openttd_rust_vehicle_record_new(nullptr, VEH_EFFECT), openttd_rust_vehicle_record_delete};
+	OpenTTDEffectState *owner = w.owner = states->effect;
 	const OpenTTDEffectCreationServices creation{
 		.allocate = []() noexcept { auto &w = *effect_test_world; return OpenTTDEffectAllocation{&w.record, w.owner}; },
 		.shared = &services,
 		.vehicles = &vehicles,
 	};
 	const auto *previous_creation = openttd_rust_effect_bind(&creation);
-	check(openttd_rust_effect_get_animation(owner.get()) == 0 && openttd_rust_effect_get_substate(owner.get()) == 0);
-	openttd_rust_effect_set_animation(owner.get(), 65535);
-	openttd_rust_effect_set_substate(owner.get(), static_cast<uint8_t>(511));
-	check(openttd_rust_effect_get_substate(owner.get()) == 255);
+	check(owner->animation_state == 0 && owner->animation_substate == 0);
+	owner->animation_state = 65535;
+	owner->animation_substate = 255;
 	const std::array<uint32_t, 12> sprites{3708,3079,3073,3084,2040,3709,3737,3725,1416,4751,2040,2040};
 	const std::array<uint8_t, 12> progress{7,12,0,1,12,0,0,0,0,0,12,12};
 	auto run = [&](uint8_t init = 0) -> uint8_t {
@@ -111,7 +110,7 @@ template <typename Check> void CheckEffectProtocol(Check check)
 		w.record.progress = w.view.progress; w.record.subtype = w.view.subtype; w.record.spritenum = w.view.spritenum;
 		uint8_t alive = 1;
 		if (init != 0) check(openttd_rust_effect_create(w.view.x, w.view.y, w.view.z, w.view.subtype) == reinterpret_cast<OpenTTDEffectVehicle *>(&w));
-		else alive = openttd_rust_effect_run(owner.get(), &w.record, &vehicles, &services);
+		else alive = openttd_rust_effect_run(owner, &w.record, &vehicles, &services);
 		w.view.x = w.record.x_pos; w.view.y = w.record.y_pos; w.view.z = w.record.z_pos;
 		w.view.progress = w.record.progress; w.view.spritenum = w.record.spritenum;
 		return alive;
@@ -120,17 +119,17 @@ template <typename Check> void CheckEffectProtocol(Check check)
 		w.view = {13,-9,21,0,0,99,subtype,1};
 		check(run(1) == 1 && w.view.sprite == sprites[subtype] && w.view.progress == progress[subtype]);
 		check(w.view.x == 13 && w.view.y == -9 && w.view.z == 21);
-		check(openttd_rust_effect_get_animation(owner.get()) == (subtype < 8 ? 65535 : 0));
-		check(openttd_rust_effect_get_substate(owner.get()) == (subtype < 8 ? 255 : 0));
+		check(owner->animation_state == (subtype < 8 ? 65535 : 0));
+		check(owner->animation_substate == (subtype < 8 ? 255 : 0));
 		check(w.view.spritenum == (subtype == 9 ? 0 : 99));
 	}
 	check(w.draws == 1);
 	for (uint16_t duration : {uint16_t{0}, uint16_t{1}, uint16_t{65535}}) {
 		w.view = {0,0,0,3740,255,0,6,0};
-		openttd_rust_effect_set_animation(owner.get(), duration);
+		owner->animation_state = duration;
 		check(run() == (duration == 1 ? 0 : 1));
 		check(w.view.progress == 0 && w.view.sprite == 3737 && w.viewports == 1);
-		check(openttd_rust_effect_get_animation(owner.get()) == static_cast<uint16_t>(duration - 1));
+		check(owner->animation_state == static_cast<uint16_t>(duration - 1));
 	}
 	w.view = {0,0,0,UINT32_MAX,3,0,5,0};
 	check(run() == 1 && w.view.sprite == 0);
@@ -138,15 +137,15 @@ template <typename Check> void CheckEffectProtocol(Check check)
 	check(run() == 0); // Deletion occurs only after return.
 	for (uint32_t random : {0U, 682U, 683U, 65536U}) {
 		w.view = {10,20,180,4748,3,1,9,1}; w.random = random; w.draws = 0;
-		openttd_rust_effect_set_animation(owner.get(), 3);
+		owner->animation_state = 3;
 		check(run() == 1 && w.draws == 1);
 		const bool burst = random != 683;
 		check(w.view.spritenum == (burst ? 5 : 1));
 		check(w.sound == (burst ? 1 : 0));
-		check(w.view.z == 181 && openttd_rust_effect_get_animation(owner.get()) == 0);
+		check(w.view.z == 181 && owner->animation_state == 0);
 	}
 	w.view = {10,20,181,4748,3,1,9,1}; w.draws = 0;
-	openttd_rust_effect_set_animation(owner.get(), 3);
+	owner->animation_state = 3;
 	check(run() == 1 && w.draws == 0 && w.view.spritenum == 5 && w.sound == 1 && w.view.z == 182);
 	/* The tile is not an industry, an industry of other graphics, then the bubble catcher. */
 	for (uint32_t industry : {0U, 1U, 2U}) {
@@ -156,16 +155,15 @@ template <typename Check> void CheckEffectProtocol(Check check)
 		 * leaves the animated-tile list as it is. */
 		map.extended[64].m6 = to_underlying(AnimatedTileState::Deleted);
 		w.gfx = industry == 2 ? GFX_BUBBLE_CATCHER : GFX_BUBBLE_GENERATOR;
-		openttd_rust_effect_set_animation(owner.get(), 77);
+		owner->animation_state = 77;
 		const bool alive = run() == 1;
 		const auto state = static_cast<AnimatedTileState>(GB(map.extended[64].m6, 0, 2));
 		check(alive && w.queries == (industry == 0 ? 0 : 1) && w.sound == 2 && state == (industry == 2 ? AnimatedTileState::Animated : AnimatedTileState::Deleted));
-		check(openttd_rust_effect_get_animation(owner.get()) == 79 && w.view.sprite == 4758 && w.view.x == 10 && w.view.y == 20 && w.view.z == 100);
+		check(owner->animation_state == 79 && w.view.sprite == 4758 && w.view.x == 10 && w.view.y == 20 && w.view.z == 100);
 	}
 	w.view = {0,0,0,4757,3,5,9,0};
-	openttd_rust_effect_set_animation(owner.get(), 3);
+	owner->animation_state = 3;
 	check(run() == 0);
-	owner.reset();
 	openttd_rust_effect_bind(previous_creation);
 	effect_test_world = nullptr;
 }

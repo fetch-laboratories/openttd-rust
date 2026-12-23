@@ -54,7 +54,7 @@ void Aircraft::UpdateDeltaXY()
 
 		case AIR_AIRCRAFT:
 		case AIR_HELICOPTER:
-			switch (this->state) {
+			switch (this->Record().aircraft->state) {
 				default: break;
 				case ENDTAKEOFF:
 				case LANDING:
@@ -138,7 +138,7 @@ void GetRotorImage(const Aircraft *v, EngineImageType image_type, VehicleSpriteS
 	}
 
 	/* Return standard rotor sprites if there are no custom sprites for this helicopter */
-	result->Set(SPR_ROTOR_STOPPED + w->state);
+	result->Set(SPR_ROTOR_STOPPED + w->Record().aircraft->state);
 }
 
 static void GetAircraftIcon(EngineID engine, EngineImageType image_type, VehicleSpriteSeq *result)

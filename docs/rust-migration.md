@@ -34,7 +34,7 @@ Via `python3 tools/migration.py <cmd>` unless noted:
 | `tools/git_hooks.py install` | Install Git hooks. |
 
 - Run candidate with `./build-rust/openttd-rust -X`. `openttd-strgen` generates `table::strings`, checked against C++ `table/strings.h`.
-- Targets ([ADR 0044](adr/0044-supported-targets-no-releases.md)): Linux x86-64, Emscripten, [Windows MSVC](#windows-msvc); no cross-compilation.
+- Targets ([ADR 0044](adr/0044-supported-targets-no-releases.md)): Linux x86-64, [Windows MSVC](#windows-msvc); no cross-compilation. The Emscripten build is dropped and leaves with #1346.
 
 ### Quick cleanup checks
 
@@ -72,7 +72,7 @@ Length/nesting/complexity are unmeasured. Use `--write` on failing ratchets or `
 
 ## Compiler cache
 
-Cache outputs only when keys cover all inputs; never cache tests. Worktrees share `.local/reference/openttd`, `.local/build-reference`, `.local/compiler-cache/`; use a fresh build dir after configure-env changes. C++ tables for Rust live in narrow `src/rust/*_table.h` headers ([porting](porting.md#boundary)).
+Cache outputs only when keys cover all inputs; never cache tests. Worktrees share `.local/reference/openttd`, `.local/build-reference`, `.local/compiler-cache/`; use a fresh build dir after configure-env changes. Preflight's probe step (`tools/compile-check.py`) runs its compiles, never its links, through a cache of its own (role `check`) and prints the hits and misses; its key also covers the names of every header the compile could include, so a new shadowing header compiles again. C++ tables for Rust live in narrow `src/rust/*_table.h` headers ([porting](porting.md#boundary)).
 
 Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not rebuild `root-profile-*`.
 

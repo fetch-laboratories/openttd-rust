@@ -150,6 +150,7 @@ fn cargo_callbacks(
         CallbackID::CBID_INDUSTRY_INPUT_CARGO_TYPES
     };
     // Clear all input or output cargo types.
+    // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
     unsafe {
         if output {
             (*i).produced.clear();
@@ -198,6 +199,7 @@ fn cargo_callbacks(
         if !is_valid_cargo_type(cargo) && !unlimited {
             // As slots are allocated as needed now, this means we do need to add a slot
             // for the invalid cargo.
+            // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
             unsafe {
                 if output {
                     (*i).produced
@@ -222,6 +224,7 @@ fn cargo_callbacks(
             };
             break;
         }
+        // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
         let duplicate = unsafe {
             if output {
                 (0..j).any(|n| (*produced(i, n)).cargo == cargo)
@@ -236,6 +239,7 @@ fn cargo_callbacks(
             };
             break;
         }
+        // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
         unsafe {
             if output {
                 (*i).produced.push(ProducedCargo::new(cargo));
@@ -276,6 +280,7 @@ pub(crate) unsafe fn do_create_new_industry(
     );
     let map = crate::map_func::Map::from_log_x(req.size_x.ilog2());
     let indspec = get_industry_spec(kind);
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
         (*i).location.tile = tile;
         (*i).location.w = 1;
@@ -296,6 +301,7 @@ pub(crate) unsafe fn do_create_new_industry(
         }
     }
     for index in 0..produced_count {
+        // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
         unsafe {
             (*i).produced.push(ProducedCargo::new(CargoType::from_base(
                 lists.produced[index],
@@ -311,6 +317,7 @@ pub(crate) unsafe fn do_create_new_industry(
         }
     }
     for index in 0..accepted_count {
+        // SAFETY: A live industry under the game-state mutex; the slot borrows end here.
         unsafe {
             (*i).accepted.push(AcceptedCargo::new(CargoType::from_base(
                 lists.accepted[index],
@@ -325,6 +332,7 @@ pub(crate) unsafe fn do_create_new_industry(
             let random = prod.shared().random_range(256);
             let p = produced(i, slot);
             let rate = unsafe { u32::from((*p).rate) };
+            // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
             unsafe {
                 (*p).rate = crate::math::clamp_to_u8(i64::from(
                     random.wrapping_add(128).wrapping_mul(rate) >> 8,
@@ -332,11 +340,13 @@ pub(crate) unsafe fn do_create_new_industry(
             }
         }
     }
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
         (*i).town = req.town.cast_mut();
         (*i).owner = Owner::OWNER_NONE;
     }
     let random = prod.shared().random() as u16;
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
         (*i).random_colour = Colours::from_underlying(gb(u32::from(random), 0, 4) as u8);
         (*i).counter = gb(u32::from(random), 4, 12) as u16;
@@ -344,6 +354,7 @@ pub(crate) unsafe fn do_create_new_industry(
         (*i).was_cargo_delivered = 0;
     }
     super::set_last_prod_year(i, crate::timer_game_common::economy_year());
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
         (*i).founder = CompanyID::from_base(req.founder);
         (*i).ctlflags = IndustryControlFlags::EMPTY;
@@ -358,6 +369,7 @@ pub(crate) unsafe fn do_create_new_industry(
     } else {
         IndustryConstructionType::ICT_NORMAL_GAMEPLAY
     };
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
         (*i).construction_type = construction_type.to_underlying();
         // Adding 1 here makes it conform to specs of var44 of varaction2 for industries:
@@ -381,6 +393,7 @@ pub(crate) unsafe fn do_create_new_industry(
             if (u16::from(super::PRODLEVEL_MINIMUM)..=u16::from(super::PRODLEVEL_MAXIMUM))
                 .contains(&res)
             {
+                // SAFETY: A live industry under the game-state mutex; no reference spans a call.
                 unsafe {
                     (*i).prod_level = res as u8;
                 }
@@ -406,11 +419,13 @@ pub(crate) unsafe fn do_create_new_industry(
                 if is_valid_cargo_type(unsafe { (*p).cargo }) {
                     let waiting = unsafe { u32::from((*p).waiting) };
                     let production = unsafe { (prod.scale_cargo)(waiting.wrapping_mul(8)) };
+                    // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
                     unsafe {
                         (*produced(i, slot)).history[usize::from(LAST_MONTH)].production =
                             production as u16;
                     }
                 }
+                // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
                 unsafe {
                     (*produced(i, slot)).waiting = 0;
                 }
@@ -424,6 +439,7 @@ pub(crate) unsafe fn do_create_new_industry(
                 let rate = unsafe { u32::from((*p).rate) };
                 let production = unsafe { (prod.scale_cargo)(rate.wrapping_mul(8)) };
                 let p = produced(i, slot);
+                // SAFETY: A live, in-bounds slot of a live industry, under the game-state mutex.
                 unsafe {
                     (*p).history[usize::from(LAST_MONTH)].production = (*p).history
                         [usize::from(LAST_MONTH)]
@@ -433,6 +449,7 @@ pub(crate) unsafe fn do_create_new_industry(
             }
         }
         let month = crate::timer_game_common::economy_month();
+        // SAFETY: A live industry under the game-state mutex; no reference spans a call.
         unsafe {
             (*i).valid_history =
                 update_valid_history((*i).valid_history, &HISTORY_YEAR, u32::from(month));

@@ -697,7 +697,7 @@ static void NetworkAutoCleanCompanies()
 
 	if (_settings_client.network.autoclean_novehicles != 0) {
 		for (const Company *c : Company::Iterate()) {
-			if (std::any_of(std::begin(c->group_all), std::end(c->group_all), [](const GroupStatistics &gs) { return gs.num_vehicle != 0; })) has_vehicles.Set(c->index);
+			if (std::any_of(std::begin(c->Record().group_all), std::end(c->Record().group_all), [](const GroupStatistics &gs) { return gs.num_vehicle != 0; })) has_vehicles.Set(c->index);
 		}
 	}
 

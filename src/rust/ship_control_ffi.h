@@ -15,30 +15,16 @@ struct OpenTTDVehicleServices;
 struct OpenTTDOrdersClosest;
 struct OpenTTDShipPath;
 #include <cstdint>
-struct OpenTTDShipState;
+#include "abi-record-ship_state.h"
 struct OpenTTDShipLeaves {
 	void (*update_viewport)(OpenTTDVehicle *, bool, bool) noexcept OPENTTD_SERVICE_DEFAULT(update_viewport);
 	const OpenTTDVehicleServices *vehicle; ///< Base vehicle table, immutable for the process.
 };
 const OpenTTDShipLeaves &GetRustShipServices() noexcept;
 extern "C" {
-/* Game-thread shell ownership; new zeroes state/coordinates and sets INVALID_DIR.
- * Typed fields are state:u8, rotation:u8, rotation-x:i16, rotation-y:i16.
- * Accessors retain no borrow; callers narrow exactly like C++.
- * Modern/legacy staging commits partial loads on unwind outside Rust frames.
- * Panics/OOM abort. One destruction follows PreDestructor, including pool cleanup. */
 void openttd_rust_ship_control_reload_rotation();
-OpenTTDShipState *openttd_rust_ship_state_new();
-void openttd_rust_ship_state_destroy(OpenTTDShipState *);
+/** The path a ship's record holds, which lives as long as the record. */
 OpenTTDShipPath *openttd_rust_ship_state_path(OpenTTDShipState *);
-uint8_t openttd_rust_ship_get_state(const OpenTTDShipState *);
-void openttd_rust_ship_set_state(OpenTTDShipState *, uint8_t);
-uint8_t openttd_rust_ship_get_rotation(const OpenTTDShipState *);
-void openttd_rust_ship_set_rotation(OpenTTDShipState *, uint8_t);
-int16_t openttd_rust_ship_get_rotation_x(const OpenTTDShipState *);
-void openttd_rust_ship_set_rotation_x(OpenTTDShipState *, int16_t);
-int16_t openttd_rust_ship_get_rotation_y(const OpenTTDShipState *);
-void openttd_rust_ship_set_rotation_y(OpenTTDShipState *, int16_t);
 /* Plain synchronous calls over a live ship record. No entry task allocation or retained
  * world/owner borrow. Every service is noexcept; unexpected environmental exceptions terminate.
  * The selected services do not unwind through script VMs or save/load during play. */

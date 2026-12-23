@@ -3,6 +3,11 @@
 //! `Company` and `Group` hold.
 use crate::gfx_type::Colours;
 
+/// `LIT_COMPANY`: show the liveries of your own company.
+pub(crate) const LIT_COMPANY: u8 = 1;
+/// `LIT_ALL`: show the liveries of all companies.
+pub(crate) const LIT_ALL: u8 = 2;
+
 /// List of different livery schemes, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -10,7 +10,7 @@
 //! It also holds the ports of `road.h` and `road.cpp`: the road type information handle, the
 //! road costs and `CleanUpRoadBits`, with `availability`.
 //!
-//! Each entry receives a live vehicle record and the road owner its shell holds. Both stay
+//! Each entry receives a live vehicle record and the road state it holds. Both stay
 //! live and serialized by the game-state mutex for the synchronous call. Every field is
 //! read and written in place at the original's observation point, and no owner borrow spans
 //! a service that can reenter or mutate it.
@@ -486,7 +486,7 @@ pub struct PathElement {
     /// Tile for this element.
     pub tile: u32,
 }
-/// The Rust owner of one road vehicle shell: its scalar members and its cached path.
+/// The members `RoadVehicle` adds: its scalar members and its cached path.
 #[repr(C)]
 #[derive(Default)]
 pub struct State {
@@ -495,19 +495,6 @@ pub struct State {
     pub(crate) path: Vec<PathElement>,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_new() -> *mut State {
-    Box::into_raw(Box::default())
-}
-/// # Safety
-/// One shell transfers its live owner exactly once, after `PreDestructor`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_destroy(state: *mut State) {
-    // SAFETY: As this function's contract.
-    unsafe {
-        drop(Box::from_raw(state));
-    }
-}
 /// # Safety
 /// A live owner, not mutated during this accessor.
 #[unsafe(no_mangle)]
@@ -573,55 +560,55 @@ pub unsafe extern "C" fn openttd_rust_road_path_pop(state: *mut State) {
 
 /// `RoadVehicle::state`.
 /// # Safety
-/// The serialized native shell owns this live state for the scalar access.
+/// The serialized vehicle record owns this live state for the scalar access.
 pub(crate) unsafe fn state(s: *const State) -> u8 {
     read_field!(s, fields.state)
 }
 /// `RoadVehicle::IsInDepot`: reads only `state`.
 /// # Safety
-/// The serialized native shell owns this live state for the scalar access.
+/// The serialized vehicle record owns this live state for the scalar access.
 pub(crate) unsafe fn is_in_depot(s: *const State) -> bool {
     unsafe { state(s) == crate::roadveh::RoadVehicleStates::RVSB_IN_DEPOT.to_underlying() }
 }
 /// Store `RoadVehicle::state`.
 /// # Safety
-/// The serialized native shell owns this live state for the scalar access.
+/// The serialized vehicle record owns this live state for the scalar access.
 pub(crate) unsafe fn set_state(s: *mut State, state: u8) {
     write_field!(s, fields.state, state);
 }
 /// `RoadVehicle::frame`.
 /// # Safety
-/// The serialized native shell owns this live state for the scalar access.
+/// The serialized vehicle record owns this live state for the scalar access.
 pub(crate) unsafe fn frame(s: *const State) -> u8 {
     read_field!(s, fields.frame)
 }
 /// Store `RoadVehicle::frame`.
 /// # Safety
-/// The serialized native shell owns this live state for the scalar access.
+/// The serialized vehicle record owns this live state for the scalar access.
 pub(crate) unsafe fn set_frame(s: *mut State, frame: u8) {
     write_field!(s, fields.frame, frame);
 }
 /// `RoadVehicle::blocked_ctr`.
 /// # Safety
-/// The serialized native shell owns this live state for the scalar access.
+/// The serialized vehicle record owns this live state for the scalar access.
 pub(crate) unsafe fn blocked_ctr(s: *const State) -> u16 {
     read_field!(s, fields.blocked_ctr)
 }
 /// `RoadVehicle::overtaking`.
 /// # Safety
-/// The serialized native shell owns this live state for the scalar access.
+/// The serialized vehicle record owns this live state for the scalar access.
 pub(crate) unsafe fn overtaking(s: *const State) -> u8 {
     read_field!(s, fields.overtaking)
 }
 /// `RoadVehicle::overtaking_ctr`.
 /// # Safety
-/// The serialized native shell owns this live state for the scalar access.
+/// The serialized vehicle record owns this live state for the scalar access.
 pub(crate) unsafe fn overtaking_ctr(s: *const State) -> u8 {
     read_field!(s, fields.overtaking_ctr)
 }
 /// `RoadVehicle::crashed_ctr`.
 /// # Safety
-/// The serialized native shell owns this live state for the scalar access.
+/// The serialized vehicle record owns this live state for the scalar access.
 pub(crate) unsafe fn crashed_ctr(s: *const State) -> u16 {
     read_field!(s, fields.crashed_ctr)
 }
@@ -702,7 +689,7 @@ macro_rules! service {
     };
 }
 
-/// A road vehicle part: its live record and the live road owner its shell holds.
+/// A road vehicle part: its live record and the road state it holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Part {
     v: VehicleRef,
@@ -719,7 +706,7 @@ fn previous_part(prev: Option<Part>) -> Part {
 }
 impl Part {
     fn new(v: VehicleRef, s: *mut State) -> Self {
-        // SAFETY: Every road vehicle shell owns a non-null road owner.
+        // SAFETY: Every road vehicle's record holds its road state.
         Self {
             v,
             s: unsafe { NonNull::new_unchecked(s) },
@@ -1539,7 +1526,7 @@ impl<'a> Game<'a> {
     /// A road vehicle arrives at a station. If it is the first time, create a news item.
     #[inline]
     fn road_veh_arrives_at(&self, v: Part, st: StationHandle) {
-        if crate::road_stop::is_bus(self.ss, v.v) {
+        if crate::road_stop::is_bus(v.v) {
             /* Check if station was ever visited before */
             if self.had_vehicle_of_type(st) & StationHadVehicleOfType::HVOT_BUS
                 == StationHadVehicleOfType::HVOT_NONE
@@ -1878,7 +1865,7 @@ impl<'a> Game<'a> {
                 trackdirs = TrackdirBits::TRACKDIR_BIT_NONE;
             } else {
                 /* Our station */
-                let rstype = if crate::road_stop::is_bus(self.ss, v.v) {
+                let rstype = if crate::road_stop::is_bus(v.v) {
                     RoadStopType::Bus
                 } else {
                     RoadStopType::Truck
@@ -2698,7 +2685,7 @@ impl<'a> Game<'a> {
                     && v.v.owner() == self.world().owner(v.v.tile())
                     && !v.v.current_order().is_type(OrderType::OT_LEAVESTATION)
                     && self.world().get_road_stop_type(v.v.tile())
-                        == (if crate::road_stop::is_bus(self.ss, v.v) {
+                        == (if crate::road_stop::is_bus(v.v) {
                             RoadStopType::Bus
                         } else {
                             RoadStopType::Truck
@@ -2763,7 +2750,7 @@ impl<'a> Game<'a> {
                     self.world().get_station_index(v.v.tile()),
                 ) && v.v.owner() == self.world().owner(v.v.tile())
                     && self.world().get_road_stop_type(v.v.tile())
-                        == (if crate::road_stop::is_bus(self.ss, v.v) {
+                        == (if crate::road_stop::is_bus(v.v) {
                             RoadStopType::Bus
                         } else {
                             RoadStopType::Truck
@@ -3539,21 +3526,18 @@ mod tests;
 /// clears the cache and stores the tile.
 #[cfg(test)]
 mod set_dest_tile_tests {
-    use super::{
-        PathElement, openttd_rust_road_new, openttd_rust_road_path_push, set_road_dest_tile,
-    };
+    use super::{PathElement, openttd_rust_road_path_push, set_road_dest_tile};
     use crate::tile_type::TileIndex;
     use crate::vehicle::VehicleRef;
     use crate::vehicle_type::VehicleType;
 
     #[test]
     fn set_dest_tile_clears_the_path_only_for_a_new_destination() {
-        let state = openttd_rust_road_new();
         let record =
             crate::vehicle_base::VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_ROAD);
-        // SAFETY: The test's fresh record and road owner.
+        let state = VehicleRef::of(record).road();
+        // SAFETY: The test's fresh record and its road state.
         unsafe {
-            (*record).road = state.cast();
             openttd_rust_road_path_push(
                 state,
                 PathElement {
@@ -3569,11 +3553,8 @@ mod set_dest_tile_tests {
         assert_eq!((v.dest_tile(), path()), (TileIndex::from_base(42), 1));
         set_road_dest_tile(v, TileIndex::from_base(43));
         assert_eq!((v.dest_tile(), path()), (TileIndex::from_base(43), 0));
-        // SAFETY: The test's owners, deleted once.
-        unsafe {
-            crate::vehicle_base::VehicleRecord::delete(record);
-            super::openttd_rust_road_destroy(state);
-        }
+        // SAFETY: The test's record, deleted once.
+        unsafe { crate::vehicle_base::VehicleRecord::delete(record) };
     }
 }
 
@@ -3613,14 +3594,12 @@ mod map_context_tests {
             std::ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_ROAD,
         );
-        let mut state = State::default();
-        // SAFETY: The record, owner and tables remain live throughout this call. The
+        // SAFETY: The record and tables remain live throughout this call. The
         // original articulated branch reads no orders, ground or map.
         unsafe {
-            (*record).road = std::ptr::from_mut(&mut state.fields);
             (*record).tick_counter = u8::MAX;
             (*record).running_ticks = 7;
-            let part = Part::new(VehicleRef::of(record), std::ptr::from_mut(&mut state));
+            let part = Part::new(VehicleRef::of(record), VehicleRef::of(record).road());
             let game = Game::new(&raw const leaves);
             RECORD.set(record);
             let samples = sampling(tick_counter, || assert!(game.tick(part)));

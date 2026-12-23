@@ -20,12 +20,6 @@
 /* Keep native types and source observation points. Scaling may draw Random;
  * delivery may reenter owners, so callers end their owner access first.
  * Environmental failures terminate inside these noexcept leaves. */
-inline CargoSpec *RustCargoSpec(CargoType cargo) noexcept { return CargoSpec::Get(cargo); }
-inline uint16_t RustCargoSpecClasses(const CargoSpec *cs) noexcept { return cs->classes.base(); }
-inline uint32_t RustCargoSpecLabel(const CargoSpec *cs) noexcept { return cs->label.base(); }
-inline CargoType RustCargoSpecIndex(const CargoSpec *cs) noexcept { return cs->Index(); }
-inline uint8_t RustCargoSpecBitnum(const CargoSpec *cs) noexcept { return cs->bitnum; }
-inline StringID RustCargoName(CargoType cargo) noexcept { return RustCargoSpec(cargo)->name; }
 inline uint OpenTTDScaleCargo(uint amount, bool town) noexcept { return ScaleByCargoScale(amount, town); }
 inline OpenTTDNewGRFCargoLabel RustCargoLabel(const std::variant<CargoLabel, MixedCargoType> &label) noexcept
 {
@@ -34,5 +28,4 @@ inline OpenTTDNewGRFCargoLabel RustCargoLabel(const std::variant<CargoLabel, Mix
 /* Legacy tables specialize the shared meanings without another native copy. */
 inline uint OpenTTDScaleTownCargo(uint amount) noexcept { return OpenTTDScaleCargo(amount, true); }
 inline uint OpenTTDScaleIndustryCargo(uint amount) noexcept { return OpenTTDScaleCargo(amount, false); }
-inline bool OpenTTDCargoSpecValid(CargoType cargo) noexcept { return RustCargoSpec(cargo)->IsValid(); }
 #endif /* RUST_SERVICES_CARGO_H */

@@ -274,7 +274,7 @@ CommandCost CheckTileOwnership(TileIndex tile)
  */
 void ResetCompanyLivery(Company *c)
 {
-	openttd_rust_company_reset_livery(&GetRustCompanyIdentityServices(), c->record);
+	openttd_rust_company_reset_livery(c->record);
 }
 
 /**

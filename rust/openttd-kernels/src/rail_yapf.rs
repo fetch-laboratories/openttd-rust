@@ -2914,10 +2914,8 @@ mod tests {
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_TRAIN,
         );
-        let mut ground = crate::ground_vehicle::GroundState::default();
-        ground.cache.cached_total_length = 40;
         // SAFETY: The record is live and owned by this test process.
-        unsafe { (*record).ground = Box::leak(Box::new(ground)) };
+        unsafe { (*(*record).ground).cache.cached_total_length = 40 };
         Fixture {
             s,
             base: base.as_mut_ptr(),
@@ -3744,32 +3742,19 @@ mod tests {
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_TRAIN,
         );
-        let state = Box::leak(Box::new(crate::train_state::State {
-            track: TrackBits::TRACK_BIT_X,
-            compatible_railtypes: RailTypes::from_base(1),
-            railtypes: RailTypes::from_base(1),
-            ..Default::default()
-        }));
-        let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
-            current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-                max_speed: 100,
-                ..crate::orders::Order::default()
-            }),
-            orders: ptr::null_mut(),
-            next_shared: ptr::null_mut(),
-            previous_shared: ptr::null_mut(),
-        }));
         // SAFETY: The fresh record is exclusive to this test, which leaks it.
         unsafe {
             (*record).owner = crate::company_type::CompanyID::from_base(0);
             (*record).tile = TileIndex::from_base(PROBE_START);
-            (*record).ground = Box::leak(Box::default());
             (*record).x_pos = 32 * 16;
             (*record).y_pos = 32 * 16;
             (*record).dest_tile = TileIndex::from_base(PROBE_START - p.goal);
             (*record).cached_max_speed = 100;
-            (*record).orders = orders;
-            (*record).train = state;
+            (*(*record).orders).current_order.max_speed = 100;
+            let state = &mut *(*record).train;
+            state.track = TrackBits::TRACK_BIT_X;
+            state.compatible_railtypes = RailTypes::from_base(1);
+            state.railtypes = RailTypes::from_base(1);
             (*record).vehstatus =
                 crate::vehicle_base::VehStates::from_element(crate::vehicle_base::VehState::Hidden);
             // TRACK_X runs as TRACKDIR_X_NE.

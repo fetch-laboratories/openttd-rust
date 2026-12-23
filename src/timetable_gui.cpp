@@ -159,7 +159,7 @@ static void FillTimetableArrivalDepartureTable(const Vehicle *v, VehicleOrderID 
 			table[i].departure = sum;
 		}
 
-		i = v->orders->GetNext(i);
+		i = v->GetOrderList()->GetNext(i);
 	} while (i != start);
 
 	/* When loading at a scheduled station we still have to treat the
@@ -206,17 +206,17 @@ struct TimetableWindow : Window {
 	 */
 	static bool BuildArrivalDepartureList(const Vehicle *v, std::vector<TimetableArrivalDeparture> &table)
 	{
-		assert(v->vehicle_flags.Test(VehicleFlag::TimetableStarted));
+		assert(v->GetVehicleFlags().Test(VehicleFlag::TimetableStarted));
 
-		bool travelling = (!v->current_order.IsType(OT_LOADING) || v->current_order.GetNonStopType().None());
-		TimerGameTick::Ticks start_time = -v->current_order_time;
+		bool travelling = (!v->GetCurrentOrder().IsType(OT_LOADING) || v->GetCurrentOrder().GetNonStopType().None());
+		TimerGameTick::Ticks start_time = -v->Record().consist->current_order_time;
 
 		/* If arrival and departure times are in days, compensate for the current date_fract. */
 		if (_settings_client.gui.timetable_mode != TimetableMode::Seconds) start_time += TimerGameEconomy::date_fract;
 
-		FillTimetableArrivalDepartureTable(v, v->cur_real_order_index % v->GetNumOrders(), travelling, table, start_time);
+		FillTimetableArrivalDepartureTable(v, v->Record().consist->cur_real_order_index % v->GetNumOrders(), travelling, table, start_time);
 
-		return (travelling && v->lateness_counter < 0);
+		return (travelling && v->Record().consist->lateness_counter < 0);
 	}
 
 	void UpdateWidgetSize(WidgetID widget, Dimension &size, [[maybe_unused]] const Dimension &padding, [[maybe_unused]] Dimension &fill, [[maybe_unused]] Dimension &resize) override
@@ -359,9 +359,9 @@ struct TimetableWindow : Window {
 			this->SetWidgetDisabledState(WID_VT_CLEAR_SPEED, disable_speed);
 			this->SetWidgetDisabledState(WID_VT_SHARED_ORDER_LIST, !v->IsOrderListShared());
 
-			this->SetWidgetDisabledState(WID_VT_START_DATE, v->orders == nullptr);
-			this->SetWidgetDisabledState(WID_VT_RESET_LATENESS, v->orders == nullptr);
-			this->SetWidgetDisabledState(WID_VT_AUTOFILL, v->orders == nullptr);
+			this->SetWidgetDisabledState(WID_VT_START_DATE, v->GetOrderList() == nullptr);
+			this->SetWidgetDisabledState(WID_VT_RESET_LATENESS, v->GetOrderList() == nullptr);
+			this->SetWidgetDisabledState(WID_VT_AUTOFILL, v->GetOrderList() == nullptr);
 		} else {
 			this->DisableWidget(WID_VT_START_DATE);
 			this->DisableWidget(WID_VT_CHANGE_TIME);
@@ -373,7 +373,7 @@ struct TimetableWindow : Window {
 			this->DisableWidget(WID_VT_SHARED_ORDER_LIST);
 		}
 
-		this->SetWidgetLoweredState(WID_VT_AUTOFILL, v->vehicle_flags.Test(VehicleFlag::AutofillTimetable));
+		this->SetWidgetLoweredState(WID_VT_AUTOFILL, v->GetVehicleFlags().Test(VehicleFlag::AutofillTimetable));
 
 		this->DrawWidgets();
 	}
@@ -444,8 +444,8 @@ struct TimetableWindow : Window {
 
 			if (i % 2 == 0) {
 				DrawOrderString(v, &orders[order_id], order_id, tr.top, i == selected, true, tr.left, middle, tr.right);
-				if (v->orders->GetNext(order_id) == 0) final_order = true;
-				order_id = v->orders->GetNext(order_id);
+				if (v->GetOrderList()->GetNext(order_id) == 0) final_order = true;
+				order_id = v->GetOrderList()->GetNext(order_id);
 			} else {
 				TextColour colour;
 				std::string string = GetTimetableTravelString(orders[order_id], i, colour);
@@ -471,18 +471,18 @@ struct TimetableWindow : Window {
 		/* Arrival and departure times are handled in an all-or-nothing approach,
 		 * i.e. are only shown if we can calculate all times.
 		 * Excluding order lists with only one order makes some things easier. */
-		TimerGameTick::Ticks total_time = v->orders != nullptr ? v->orders->GetTimetableDurationIncomplete() : 0;
-		if (total_time <= 0 || v->GetNumOrders() <= 1 || !v->vehicle_flags.Test(VehicleFlag::TimetableStarted)) return;
+		TimerGameTick::Ticks total_time = v->GetOrderList() != nullptr ? v->GetOrderList()->GetTimetableDurationIncomplete() : 0;
+		if (total_time <= 0 || v->GetNumOrders() <= 1 || !v->GetVehicleFlags().Test(VehicleFlag::TimetableStarted)) return;
 
 		std::vector<TimetableArrivalDeparture> arr_dep(v->GetNumOrders());
-		const VehicleOrderID cur_order = v->cur_real_order_index % v->GetNumOrders();
+		const VehicleOrderID cur_order = v->Record().consist->cur_real_order_index % v->GetNumOrders();
 
 		VehicleOrderID early_id = BuildArrivalDepartureList(v, arr_dep) ? cur_order : (VehicleOrderID)INVALID_VEH_ORDER_ID;
 		int selected = this->sel_index;
 
 		Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
-		bool show_late = this->show_expected && VehicleIsAboveLatenessThreshold(v->lateness_counter, true);
-		TimerGameTick::Ticks offset = show_late ? 0 : -v->lateness_counter;
+		bool show_late = this->show_expected && VehicleIsAboveLatenessThreshold(v->Record().consist->lateness_counter, true);
+		TimerGameTick::Ticks offset = show_late ? 0 : -v->Record().consist->lateness_counter;
 
 		for (int i = this->vscroll->GetPosition(); i / 2 < v->GetNumOrders(); ++i) { // note: i is also incremented in the loop
 			/* Don't draw anything if it extends past the end of the window. */
@@ -540,7 +540,7 @@ struct TimetableWindow : Window {
 	std::string GetTimetableTotalTimeString(TimerGameTick::Ticks total_time) const
 	{
 		auto [str, value] = GetTimetableParameters(total_time);
-		if (!this->vehicle->orders->IsCompleteTimetable()) return GetString(STR_TIMETABLE_TOTAL_TIME_INCOMPLETE, str, value);
+		if (!this->vehicle->GetOrderList()->IsCompleteTimetable()) return GetString(STR_TIMETABLE_TOTAL_TIME_INCOMPLETE, str, value);
 		if (total_time % TicksPerTimetableUnit() == 0) return GetString(STR_TIMETABLE_TOTAL_TIME, str, value);
 		return GetString(STR_TIMETABLE_APPROX_TIME, str, value);
 	}
@@ -554,33 +554,33 @@ struct TimetableWindow : Window {
 		const Vehicle *v = this->vehicle;
 		Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
 
-		TimerGameTick::Ticks total_time = v->orders != nullptr ? v->orders->GetTimetableDurationIncomplete() : 0;
+		TimerGameTick::Ticks total_time = v->GetOrderList() != nullptr ? v->GetOrderList()->GetTimetableDurationIncomplete() : 0;
 		if (total_time != 0) {
 			DrawString(tr, GetTimetableTotalTimeString(total_time));
 		}
 		tr.top += GetCharacterHeight(FS_NORMAL);
 
 		/* Draw the lateness display, or indicate that the timetable has not started yet. */
-		if (v->timetable_start != 0) {
+		if (v->Record().consist->timetable_start != 0) {
 			/* We are running towards the first station so we can start the
 			 * timetable at the given time. */
 			if (_settings_client.gui.timetable_mode == TimetableMode::Seconds) {
 				/* Real time units use seconds relative to now. */
-				DrawString(tr, GetString(STR_TIMETABLE_STATUS_START_IN_SECONDS, static_cast<TimerGameTick::Ticks>(v->timetable_start - TimerGameTick::counter) / Ticks::TICKS_PER_SECOND));
+				DrawString(tr, GetString(STR_TIMETABLE_STATUS_START_IN_SECONDS, static_cast<TimerGameTick::Ticks>(v->Record().consist->timetable_start - TimerGameTick::counter) / Ticks::TICKS_PER_SECOND));
 			} else {
 				/* Other units use dates. */
-				DrawString(tr, GetString(STR_TIMETABLE_STATUS_START_AT_DATE, STR_JUST_DATE_TINY, GetDateFromStartTick(v->timetable_start)));
+				DrawString(tr, GetString(STR_TIMETABLE_STATUS_START_AT_DATE, STR_JUST_DATE_TINY, GetDateFromStartTick(v->Record().consist->timetable_start)));
 			}
-		} else if (!v->vehicle_flags.Test(VehicleFlag::TimetableStarted)) {
+		} else if (!v->GetVehicleFlags().Test(VehicleFlag::TimetableStarted)) {
 			/* We aren't running on a timetable yet. */
 			DrawString(tr, STR_TIMETABLE_STATUS_NOT_STARTED);
-		} else if (!VehicleIsAboveLatenessThreshold(abs(v->lateness_counter), false)) {
+		} else if (!VehicleIsAboveLatenessThreshold(abs(v->Record().consist->lateness_counter), false)) {
 			/* We are on time. */
 			DrawString(tr, STR_TIMETABLE_STATUS_ON_TIME);
 		} else {
 			/* We are late. */
-			auto [str, value] = GetTimetableParameters(abs(v->lateness_counter));
-			DrawString(tr, GetString(v->lateness_counter < 0 ? STR_TIMETABLE_STATUS_EARLY : STR_TIMETABLE_STATUS_LATE, str, value));
+			auto [str, value] = GetTimetableParameters(abs(v->Record().consist->lateness_counter));
+			DrawString(tr, GetString(v->Record().consist->lateness_counter < 0 ? STR_TIMETABLE_STATUS_EARLY : STR_TIMETABLE_STATUS_LATE, str, value));
 		}
 	}
 
@@ -714,7 +714,7 @@ struct TimetableWindow : Window {
 				break;
 
 			case WID_VT_AUTOFILL: { // Autofill the timetable.
-				Command<CMD_AUTOFILL_TIMETABLE>::Post(STR_ERROR_CAN_T_TIMETABLE_VEHICLE, v->index, !v->vehicle_flags.Test(VehicleFlag::AutofillTimetable), _ctrl_pressed);
+				Command<CMD_AUTOFILL_TIMETABLE>::Post(STR_ERROR_CAN_T_TIMETABLE_VEHICLE, v->index, !v->GetVehicleFlags().Test(VehicleFlag::AutofillTimetable), _ctrl_pressed);
 				break;
 			}
 

@@ -19,7 +19,17 @@ Under Claude Code, Opus handles code-touching work and Sonnet non-code work; und
 
 At most two implementers run at once ([ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)); only the user lifts this cap for a session, and no agent asks to raise it. An implementer holds its slot from dispatch until merge or stop (including CI/review/queue waits) with no new work meanwhile. A running profile counts as one; reviews, planning, research, and fathom agents (with their PRs) do not.
 
-When the cap is lifted, run at most five agents besides root on this host (4 cores, 8 threads) (every implementer, planner, routine or fathom agent counts, and a deep check counts as one; two build slots share full preflights/builds, #1178). Space build-running agent starts (implementer, fathom, profile) at least 10 minutes apart, and start or resume the next only when one exits/stops and `/proc/pressure/cpu` 5-min stall share is under 40%. Planners and read/count/wait-only agents start no build and need no spacing. Root times a gap with one background timer (`sleep SECONDS`, held like any [background job](#background-jobs)) and dispatches when it ends: a timer for a rule stated in minutes is not a wait on a job.
+When the cap is lifted, run at most four building agents on this host (4 cores, 8 threads), or the number the user gives: each implementer, [partner](#several-implementers-on-one-work-order), fathom, profile or deep check counts as one, and two build slots share full preflights/builds (#1178). Planners, reviewers and routine agents do not count. Space build-running agent starts (implementer, fathom, profile) at least 10 minutes apart, and start or resume the next only when one exits/stops and `/proc/pressure/cpu` 5-min stall share is under 40%. Planners and read/count/wait-only agents start no build and need no spacing. Root times a gap with one background timer (`sleep SECONDS`, held like any [background job](#background-jobs)) and dispatches when it ends: a timer for a rule stated in minutes is not a wait on a job.
+
+### Several implementers on one work order
+
+Provisional, from the user's direction of 2026-12-23. It is for a large port on a chain that other PRs wait on, where one implementer sets the pace of the whole chain. The host has no idle CPU with four building agents, so the gain must come from writing code side by side, never from building it twice.
+
+- **When.** The cap is lifted, the plan has [parallel parts](planner-brief.md#the-plan), and a slot is free that no independent ready port could use better. At most one lead and two partners per work order. Until three such orders are judged, an order whose reviewed plan names parts gets its partners ahead of independent ports, so that the trial yields figures.
+- **Lead.** An ordinary implementer that owns the branch, the PR and one part. It first commits what the parts share (records, types, table headers), pushes it and tells root its SHA. It alone runs the native build, CTest, simulations, preflight, CI and reviews, on the joined tree.
+- **Partner.** Root starts one per remaining part once the shared commit is pushed. It works in its own worktree on `<lead's branch>-part-<n>`, edits only its part's files, and checks with `cargo check`, Clippy, the unit tests of its modules and single C++ objects; it starts no full build, preflight, simulation, CI run or reviewer. It pushes, names its head and what it did not check to the lead's thread, and is finished: its slot is free then, not at the merge.
+- **Joining.** The lead merges each part's branch as it arrives. A change a part needs outside its files goes to the lead as a message, not as an edit. Fixes after the join are the lead's alone.
+- **Judging it.** The lead records in its status comment the changed lines of each part, conflicts and rework at the join, and slot-minutes from dispatch to merge, partners included. After three such work orders root compares merged lines per running hour and per slot-minute with single-implementer ports of like size, and keeps, changes or drops this section.
 
 ## Spawning
 
@@ -27,6 +37,8 @@ When the cap is lifted, run at most five agents besides root on this host (4 cor
   > Plan the roadmap's ready-queue entry <entry name> (<issue URL>) under `docs/planner-brief.md`. You are <name>, on <model> at <effort> effort. Root's thread is <thread ID>.
 - Implementer (adding only facts not in the plan or docs, e.g. base changes since planning):
   > Implement the roadmap's ready-queue entry <entry name> (<issue URL>) under `docs/implementer-brief.md`. You are <name>, on <model> at <effort> effort. Complete the whole task. Root's thread is <thread ID>.
+- Partner (`isolation: "worktree"`):
+  > Implement part <n> of <entry name> (<issue URL>) as a partner under `docs/team.md#several-implementers-on-one-work-order` and `docs/implementer-brief.md`. Start your branch from <SHA>. You are <name>, on <model> at <effort> effort. The lead's thread is <thread ID>; root's thread is <thread ID>.
 - [Fathom](skills/fathom/SKILL.md) (separate thread via `t3_thread_launch`, without waiting): role-table model/effort as `modelSelection`, `workspaceStrategy: {type: "root"}`, case-naming title, stable `clientRequestId`, prompt `/fathom <case issue URL>`.
 - Name each fresh agent for its task; its name is its attribution. The spawn message supplies the child's model and effort (hosts do not report them); reviewers always run on their role-table row (`Plan review` or `Independent review`), never the parent's model.
 - Do not message agents started by an earlier root (their turn ends wake that thread); resume unfinished work with a fresh agent taking over via `ci.py comment PR --agent PATH --take-over COMMENT_ID`.
@@ -48,7 +60,7 @@ When the cap is lifted, run at most five agents besides root on this host (4 cor
 
 ### Review loop
 
-See [review](workflow.md#review). Root reads dispositions, not diffs, and resolves only implementer/reviewer disagreements, unanswered policy questions, or scoped reviews escalated by `ci.py reviewer`.
+See [review](workflow.md#review). Root reads dispositions, not diffs, and resolves only implementer/reviewer disagreements, unanswered policy questions, or PRs that reach the review-round limit with items left uncovered.
 
 ### Ready queue and pipelining
 
@@ -56,7 +68,7 @@ See [review](workflow.md#review). Root reads dispositions, not diffs, and resolv
   - Multi-PR trackers (e.g. #669, #716) use sub-issues: `gh api repos/{owner}/{repo}/issues/<tracker>/sub_issues -F sub_issue_id=$(gh api repos/{owner}/{repo}/issues/<new issue> -q .id)`.
 - Refill when no entry can go to the next freeing slot (an entry qualifies if it waits only on that slot's PR; provisional). Commit as docs-only editing only that section; if the [merge queue is nonempty](workflow.md#change-types), hold locally and track state in root's #3 status comment.
 - **Plans.** Once an entry waits on nothing (or one PR with a reviewed plan), root spawns a [planner](planner-brief.md) (`isolation: "worktree"`) regardless of free slots. The planner writes the plan below root's line and runs [plan review](planner-brief.md#plan-review) with its own reviewer (never the PR's later reviewer). Root settles open questions and dispatches when the predecessor merges.
-- **File sets.** Before starting, the implementer checks overlap against open PRs via `python3 tools/retrospective.py readiness <PR> <open PRs>` and logs it in the status comment; root brokers no file reservations. Mechanically merging files (`lib.rs` module lists, `migration/*-debt.json`, `migration/harness-inventory.json`, generated registries) are exempt.
+- **File sets.** Before starting, the implementer checks overlap against open PRs via `python3 tools/retrospective.py readiness <PR> <open PRs>` and logs it in the status comment; root brokers no file reservations, but when open PRs conflict it sets their merge order in the roadmap's checkpoint, the order that needs the fewest conflicting base updates. Mechanically merging files (`lib.rs` module lists, `migration/*-debt.json`, `migration/harness-inventory.json`, generated registries) are exempt.
 
 ### Routine agent
 

@@ -171,12 +171,6 @@ impl Context<'_> {
 pub(crate) mod native_test_support;
 
 #[repr(C)]
-pub struct MovementVehicle {
-    pub train: crate::train::Handle,
-    pub road: *mut crate::road::State,
-    pub kind: crate::vehicle_type::VehicleType,
-}
-#[repr(C)]
 pub struct MovementServices {
     pub shared: *const Services,
     pub orders: *const crate::orders::Leaves,
@@ -184,7 +178,6 @@ pub struct MovementServices {
     pub vehicle: *const crate::vehicle::VehicleServices,
     pub tunnel_bridge: *const crate::tunnelbridge_cmd::TunnelBridgeServices,
     pub road_type_speed: extern "C" fn(crate::road_type::RoadType) -> u16,
-    pub resolve: extern "C" fn(crate::vehicle::VehicleRef) -> MovementVehicle,
     pub objects: *const crate::objects::ObjectServices,
     pub town: *const crate::town::Leaves,
     pub industry_tiles: *const crate::industry::TileServices,
@@ -1172,15 +1165,20 @@ impl MovementServices {
     // and every chain shell used by the original subsequent tile/window stores.
     unsafe fn vehicle_enter_track(
         &self,
-        h: &MovementVehicle,
         u: VehicleRef,
         tile: TileIndex,
         x: i32,
         y: i32,
     ) -> VehicleEnterTileStates {
+        w::hit(w::MOVE_RAIL_ENTER);
+        w::add(
+            w::MOVE_RAIL_ENTER_INDEXED,
+            u64::from(!u.hash_tile_current().is_null()),
+        );
+        w::add(w::MOVE_RAIL_ENTER_ON_TILE, u64::from(u.tile() == tile));
         let world = World::new(self.shared());
         /* This routine applies only to trains in depot tiles. */
-        if h.kind != VehicleType::VEH_TRAIN || !world.is_rail_depot_tile(tile) {
+        if u.r#type() != VehicleType::VEH_TRAIN || !world.is_rail_depot_tile(tile) {
             return VehicleEnterTileStates::from_base(0);
         }
 
@@ -1195,12 +1193,13 @@ impl MovementServices {
         }
 
         let v = u;
+        let train = crate::train::Handle::from_vehicle(v);
         let direction = v.direction();
 
         /* Leaving depot? */
         if direction == diag_dir_to_dir(dir) {
             /* Calculate the point where the following wagon should be activated. */
-            let length = h.train.calc_next_vehicle_offset();
+            let length = train.calc_next_vehicle_offset();
 
             let enter = FRACTCOORDS_ENTER[usize::from(dir.to_underlying())];
             let fract_coord_leave = (i32::from(enter & 0x0F) // x
@@ -1221,14 +1220,14 @@ impl MovementServices {
                     } else {
                         TrackBits::TRACK_BIT_Y
                     };
-                    (self.resolve)(next).train.set_track(track);
+                    crate::train::Handle::from_vehicle(next).set_track(track);
                 }
             }
         } else if FRACTCOORDS_ENTER[usize::from(dir.to_underlying())] == fract_coord {
             /* Entering depot. */
             w::hit(w::MOVE_TRAIN_DEPOT_ENTER_0 + usize::from(dir.to_underlying()));
             native_assert!(diag_dir_to_dir(reverse_diag_dir(dir)) == direction);
-            h.train.set_track(TrackBits::TRACK_BIT_DEPOT);
+            train.set_track(TrackBits::TRACK_BIT_DEPOT);
             v.set_hidden(true);
             v.set_direction(reverse_dir(direction));
             if v.next().is_none() {
@@ -1248,19 +1247,16 @@ impl MovementServices {
         VehicleEnterTileStates::from_base(0)
     }
     /// `VehicleEnter_Road`.
-    unsafe fn vehicle_enter_road(
-        &self,
-        h: &MovementVehicle,
-        v: VehicleRef,
-        tile: TileIndex,
-    ) -> VehicleEnterTileStates {
+    unsafe fn vehicle_enter_road(&self, v: VehicleRef, tile: TileIndex) -> VehicleEnterTileStates {
         let world = World::new(self.shared());
         if world.get_road_tile_type(tile) == RoadTileType::Depot {
-            if h.kind != VehicleType::VEH_ROAD {
+            if v.r#type() != VehicleType::VEH_ROAD {
                 return VehicleEnterTileStates::from_base(0);
             }
 
-            let rv = h.road;
+            // `RoadVehicle::From(v)`.
+            native_assert!(v.r#type() == VehicleType::VEH_ROAD);
+            let rv = v.road();
             if unsafe { crate::road::frame(rv) } == RVC_DEPOT_STOP_FRAME {
                 let dir = world.get_road_depot_direction(tile);
                 if ROADVEH_ENTER_DEPOT_DIR[usize::from(dir.to_underlying())]
@@ -1297,13 +1293,12 @@ impl MovementServices {
     /// `VehicleEnter_Station`.
     unsafe fn vehicle_enter_station(
         &self,
-        h: &MovementVehicle,
         v: VehicleRef,
         tile: TileIndex,
         mut x: i32,
         mut y: i32,
     ) -> VehicleEnterTileStates {
-        if h.kind == VehicleType::VEH_TRAIN {
+        if v.r#type() == VehicleType::VEH_TRAIN {
             let station_id = World::new(self.shared()).get_station_index(tile);
             if !should_stop_at_station(v, station_id) {
                 return VehicleEnterTileStates::from_base(0);
@@ -1317,7 +1312,7 @@ impl MovementServices {
                 self.shared(),
                 station_id,
                 tile,
-                h.train,
+                crate::train::Handle::from_vehicle(v),
             );
 
             /* Stop whenever that amount of station ahead + the distance from the
@@ -1363,8 +1358,10 @@ impl MovementServices {
                     }
                 }
             }
-        } else if h.kind == VehicleType::VEH_ROAD {
-            let rv = h.road;
+        } else if v.r#type() == VehicleType::VEH_ROAD {
+            // `RoadVehicle::From(v)`.
+            native_assert!(v.r#type() == VehicleType::VEH_ROAD);
+            let rv = v.road();
             let state = unsafe { crate::road::state(rv) };
             if state < RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()
                 && !is_reversing_road_trackdir(Trackdir::from_underlying(state))
@@ -1412,7 +1409,6 @@ impl MovementServices {
     /// `VehicleEnter_TunnelBridge`.
     unsafe fn vehicle_enter_tunnel_bridge(
         &self,
-        h: &MovementVehicle,
         v: VehicleRef,
         tile: TileIndex,
         x: i32,
@@ -1444,8 +1440,8 @@ impl MovementServices {
         let visibility_frame = TUNNEL_VISIBILITY_FRAME[usize::from(dir.to_underlying())];
 
         if world.is_tunnel(tile) {
-            if h.kind == VehicleType::VEH_TRAIN {
-                let t = h.train;
+            if v.r#type() == VehicleType::VEH_TRAIN {
+                let t = crate::train::Handle::from_vehicle(v);
 
                 if t.track() != TrackBits::TRACK_BIT_WORMHOLE && dir == vdir {
                     if v.is_front_engine() && frame == TUNNEL_SOUND_FRAME {
@@ -1493,8 +1489,10 @@ impl MovementServices {
                         VehicleEnterTileState::EnteredWormhole,
                     );
                 }
-            } else if h.kind == VehicleType::VEH_ROAD {
-                let rv = h.road;
+            } else if v.r#type() == VehicleType::VEH_ROAD {
+                // `RoadVehicle::From(v)`.
+                native_assert!(v.r#type() == VehicleType::VEH_ROAD);
+                let rv = v.road();
 
                 /* Enter tunnel? */
                 if unsafe { crate::road::state(rv) }
@@ -1541,11 +1539,11 @@ impl MovementServices {
             }
         } else {
             // IsBridge(tile)
-            if h.kind != VehicleType::VEH_SHIP {
+            if v.r#type() != VehicleType::VEH_SHIP {
                 /* modify speed of vehicle */
                 let mut spd = (self.tunnel_bridge().speed)(world.get_bridge_type(tile));
 
-                if h.kind == VehicleType::VEH_ROAD {
+                if v.r#type() == VehicleType::VEH_ROAD {
                     if spd > u16::MAX / 2 {
                         w::hit(w::MOVE_BRIDGE_SPEED_NARROW);
                     }
@@ -1560,18 +1558,21 @@ impl MovementServices {
                 if frame != TILE_SIZE as u8 - 1 {
                     return VehicleEnterTileStates::from_base(0);
                 }
-                match h.kind {
+                match v.r#type() {
                     VehicleType::VEH_TRAIN => {
                         w::hit(w::MOVE_TRAIN_BRIDGE_ENTER);
-                        h.train.set_track(TrackBits::TRACK_BIT_WORMHOLE);
+                        crate::train::Handle::from_vehicle(v)
+                            .set_track(TrackBits::TRACK_BIT_WORMHOLE);
                         Self::prepare_to_enter_bridge(v);
                     }
 
                     VehicleType::VEH_ROAD => {
                         w::hit(w::MOVE_ROAD_BRIDGE_ENTER);
+                        // `RoadVehicle::From(v)`.
+                        native_assert!(v.r#type() == VehicleType::VEH_ROAD);
                         unsafe {
                             crate::road::set_state(
-                                h.road,
+                                v.road(),
                                 RoadVehicleStates::RVSB_WORMHOLE.to_underlying(),
                             );
                         }
@@ -1591,10 +1592,11 @@ impl MovementServices {
                 );
             } else if vdir == reverse_diag_dir(dir) {
                 v.set_tile(tile);
-                match h.kind {
+                match v.r#type() {
                     VehicleType::VEH_TRAIN => {
-                        if h.train.track() == TrackBits::TRACK_BIT_WORMHOLE {
-                            h.train.set_track(diag_dir_to_diag_track_bits(vdir));
+                        let t = crate::train::Handle::from_vehicle(v);
+                        if t.track() == TrackBits::TRACK_BIT_WORMHOLE {
+                            t.set_track(diag_dir_to_diag_track_bits(vdir));
                             w::hit(w::MOVE_TRAIN_BRIDGE_EXIT);
                             return VehicleEnterTileStates::from_element(
                                 VehicleEnterTileState::EnteredWormhole,
@@ -1603,15 +1605,18 @@ impl MovementServices {
                     }
 
                     VehicleType::VEH_ROAD => {
-                        if unsafe { crate::road::state(h.road) }
+                        // `RoadVehicle::From(v)`.
+                        native_assert!(v.r#type() == VehicleType::VEH_ROAD);
+                        let rv = v.road();
+                        if unsafe { crate::road::state(rv) }
                             == RoadVehicleStates::RVSB_WORMHOLE.to_underlying()
                         {
                             unsafe {
                                 crate::road::set_state(
-                                    h.road,
+                                    rv,
                                     diag_dir_to_diag_trackdir(vdir).to_underlying(),
                                 );
-                                crate::road::set_frame(h.road, 0);
+                                crate::road::set_frame(rv, 0);
                             }
                             w::hit(w::MOVE_ROAD_BRIDGE_EXIT);
                             return VehicleEnterTileStates::from_element(
@@ -1661,13 +1666,12 @@ impl MovementServices {
         ) {
             return VehicleEnterTileStates::from_base(0);
         }
-        let h = (self.resolve)(v);
         unsafe {
             match kind {
-                TileType::MP_RAILWAY => self.vehicle_enter_track(&h, v, tile, x, y),
-                TileType::MP_ROAD => self.vehicle_enter_road(&h, v, tile),
-                TileType::MP_STATION => self.vehicle_enter_station(&h, v, tile, x, y),
-                _ => self.vehicle_enter_tunnel_bridge(&h, v, tile, x, y),
+                TileType::MP_RAILWAY => self.vehicle_enter_track(v, tile, x, y),
+                TileType::MP_ROAD => self.vehicle_enter_road(v, tile),
+                TileType::MP_STATION => self.vehicle_enter_station(v, tile, x, y),
+                _ => self.vehicle_enter_tunnel_bridge(v, tile, x, y),
             }
         }
     }
@@ -1762,11 +1766,6 @@ pub(crate) fn should_stop_at_station(v: VehicleRef, station: StationID) -> bool 
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDMovementVehicle" ["landscape"] => MovementVehicle {
-        train,
-        road,
-        kind,
-    };
     "OpenTTDMovementServices" ["landscape"] => MovementServices {
         shared,
         orders,
@@ -1774,7 +1773,6 @@ crate::abi::layouts! {
         vehicle,
         tunnel_bridge,
         road_type_speed,
-        resolve,
         objects,
         town,
         industry_tiles,

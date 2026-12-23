@@ -17,8 +17,8 @@
 //! - a nested table literal follows the same rules;
 //! - a scalar or pointer is zero, `false` or null. A test that reads one sets it.
 //!
-//! Nine modules define their own manual `TEST_TABLE` beside their tables' private fields:
-//! `crate::engine_capabilities`, `crate::town::resolver`, `crate::cargo_registry`,
+//! Eight modules define their own manual `TEST_TABLE` beside their tables' private fields:
+//! `crate::engine_capabilities`, `crate::town::resolver`,
 //! `crate::newgrf_loading`, `crate::newgrf_vehicle`, `crate::newgrf`,
 //! `crate::linkgraph_schedule`, `crate::newgrf_spritegroup` and `crate::engine_loading`.
 
@@ -157,8 +157,6 @@ pub(crate) const GROUND_VEHICLE: crate::ground_vehicle::Services =
         road: &ROAD_LEAVES,
         assertions: false,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
-        cargo_weight: unreachable2,
-        train_cargo_weight: unreachable2,
         rail_type: unreachable1,
         steepness: unreachable1,
         viewport: unreachable3,
@@ -236,7 +234,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     local_company: unreachable0,
     set_local_company_id: unreachable1,
     // Game state, read as values.
-    cargo_name: unreachable1,
     recession: unreachable0,
     tick_counter: unreachable0,
     // Map reads and writes.
@@ -288,7 +285,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     vehicle_next: unreachable1,
     // NewGRF files and callbacks.
     badge_list_assign: unreachable3,
-    badge_list_push_back: unreachable2,
     bridge_spec_ctrl_flags: unreachable1,
     bridge_spec_get: unreachable1,
     bridge_spec_material: unreachable1,
@@ -318,6 +314,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     get_language: unreachable1,
     language_metadata_get_case_index: unreachable3,
     language_metadata_get_gender_index: unreachable3,
+    sort_cargo_specs: unreachable2,
     sound_data_assign: unreachable2,
     sound_entries_construct: unreachable2,
     sound_entries_destroy: unreachable2,
@@ -629,7 +626,6 @@ pub(crate) const MOVEMENT: crate::movement::MovementServices = crate::movement::
     vehicle: ptr::null(),
     tunnel_bridge: ptr::null(),
     road_type_speed: unreachable1,
-    resolve: unreachable1,
     objects: ptr::null(),
     town: ptr::null(),
     industry_tiles: ptr::null(),
@@ -664,13 +660,6 @@ pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::Group
     selection: unreachable0,
     shared: ptr::null(),
     vehicles: &VEHICLE,
-    group_can_allocate: unreachable0,
-    group_delete: unreachable1,
-    group_get: unreachable1,
-    group_get_if_valid: unreachable1,
-    group_new: unreachable2,
-    next_group: unreachable1,
-    group_statistics_get: unreachable3,
     renew_delete: unreachable1,
     renew_new: unreachable0,
     renew_new_at: unreachable1,
@@ -725,7 +714,6 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
         admin_update: unreachable1,
         build_owner_legend: unreachable0,
         face: unreachable1,
-        is_freight: unreachable1,
         objects: unreachable0,
         pool: NO_COMPANIES,
     };
@@ -750,23 +738,18 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     company_admin_remove: unreachable2,
     delete_company: unreachable1,
     draw_string_company_colour: unreachable1,
-    group_all: unreachable2,
-    group_default: unreachable2,
     network_admin_company_new: unreachable1,
     network_clients_to_spectators: unreachable1,
     network_server: unreachable0,
     new_competitor_timeout_has_fired: unreachable0,
     new_competitor_timeout_reset: unreachable1,
     parse_company_manager_face: unreachable1,
-    release_free_group: unreachable2,
     send_company_manager_face: unreachable1,
     set_default_company_settings: unreachable2,
     show_buy_company_dialog: unreachable2,
     show_company_finances: unreachable1,
     snd_play_fx: unreachable1,
     sync_company_settings: unreachable1,
-    use_free_group: unreachable1,
-    use_free_unit: unreachable2,
 };
 
 /// `crate::packet::Services` with every callback unreachable.
@@ -1027,7 +1010,6 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
 pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::Services {
     feeder_animation: unreachable5,
     finance: ptr::null(),
-    registry: ptr::null(),
     resolver: ptr::null(),
     set_payment: unreachable2,
     shared: ptr::null(),
@@ -1265,7 +1247,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         remove_stop_tile_data: unreachable2,
         close_stop_inspect: unreachable1,
         set_road_waypoint_area: unreachable2,
-        road_vehicle_owner: unreachable1,
         order_station_location: unreachable2,
         aircraft: ptr::null(),
         airport_runtime: ptr::null(),
@@ -1280,7 +1261,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         make_airport: unreachable5,
         airport_area: unreachable1,
         town_view_dirty: unreachable1,
-        aircraft_vehicle: unreachable1,
         delete_airport_storage: unreachable1,
         clear_airport: unreachable1,
         clear: ptr::null(),
@@ -1375,24 +1355,16 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
     environment: crate::services::EnvironmentServices::TEST_TABLE,
     delete_station: unreachable1,
     mark_tiles: unreachable2,
-    cargo_registry: ptr::null(),
     shared: ptr::null(),
 };
 
 /// `crate::station_service::Loading` with every callback unreachable.
 pub(crate) const STATION_LOADING: crate::station_service::Loading =
     crate::station_service::Loading {
-        control: unreachable1,
-        part: unreachable1,
-        wait_observation: unreachable1,
         cargo_capacity: unreachable1,
-        unload_type: unreachable1,
         station_length_penalty: unreachable0,
         vehicle: ptr::null(),
         cargo: ptr::null(),
-        set_cargo_unloading: unreachable2,
-        set_loading_finished: unreachable2,
-        set_stop: unreachable2,
         fill_percent_te_id: unreachable1,
         show_filling_percent: unreachable5,
         update_filling_percent: unreachable3,
@@ -1402,7 +1374,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
 /// `crate::station_service::Links` with every callback unreachable.
 pub(crate) const STATION_LINKS: crate::station_service::Links = crate::station_service::Links {
     graphs: &LINK_GRAPHS,
-    automatic_distribution: unreachable1,
     goods_entry: unreachable2,
     get_or_create_data_cargo: unreachable2,
     station_resolver: ptr::null(),
@@ -1512,8 +1483,6 @@ pub(crate) const SUBSIDY: crate::subsidy::Services = crate::subsidy::Services {
     destroy: unreachable1,
     duration: unreachable0,
     multiplier: unreachable0,
-    cargo_valid: unreachable1,
-    manual: unreachable1,
     manual_pax: unreachable0,
     any_manual: unreachable0,
     dirty: unreachable0,

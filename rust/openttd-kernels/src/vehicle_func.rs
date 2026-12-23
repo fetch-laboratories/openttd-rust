@@ -2,6 +2,7 @@
 //! Shared vehicle helpers from `vehicle_func.h` and `vehicle.cpp`.
 //!
 //! Provides `VEHICLE_PROFIT_MIN_AGE`, the custom sprite numbers, `IsCompanyBuildableVehicleType`,
+//! `GetFreeUnitNumber`,
 //! both `CanVehicleUseStation` overloads (`vehicle.cpp`), `GetNewVehiclePosResult`, and the loops
 //! over `VehiclesOnTile` and `VehiclesNearTileXY`.
 //!
@@ -9,6 +10,8 @@
 //! cannot delete the current shell, and no owner reference spans a visitor.
 use crate::airport::AirportFTAClassFlag;
 use crate::base_station_base::{self, BaseStation};
+use crate::company::CompanyRef;
+use crate::company_type::CompanyID;
 use crate::engine_type::{AircraftSubTypeBits, EngineID};
 use crate::map_func::Map;
 use crate::services_assert::native_assert;
@@ -37,6 +40,27 @@ impl CustomVehicleSpriteNum {
     /// Vehicle sprite from `NewGRF` with reverse driving direction (from
     /// articulation callback).
     pub const CUSTOM_VEHICLE_SPRITENUM_REVERSED: Self = Self(0xfe);
+}
+
+/// `GetFreeUnitNumber`: get an unused unit number for a vehicle (if allowed). Returns an unused
+/// unit number for the given type of vehicle if it is allowed to build one, else `UINT16_MAX`.
+pub(crate) fn get_free_unit_number(s: &crate::services::Services, r#type: VehicleType) -> u16 {
+    /* Check whether it is allowed to build another vehicle. */
+    let settings = s.settings();
+    let max_veh = match r#type {
+        VehicleType::VEH_TRAIN => settings.max_trains(),
+        VehicleType::VEH_ROAD => settings.max_roadveh(),
+        VehicleType::VEH_SHIP => settings.max_ships(),
+        VehicleType::VEH_AIRCRAFT => settings.max_aircraft(),
+        _ => crate::services_assert::not_reached(),
+    };
+
+    let c = CompanyRef::get(s, CompanyID::from_base((s.current_company)()));
+    if c.group_all(r#type).num_vehicle() >= max_veh {
+        return u16::MAX; // Currently already at the limit, no room to make a new one.
+    }
+
+    c.freeunits(r#type).next_id()
 }
 
 /// `CanVehicleUseStation(EngineID, const Station *)`: can this station be used
@@ -204,4 +228,53 @@ pub(crate) fn has_vehicle_near_tile_xy(
         unsafe { it.advance() };
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings_type::SettingAddresses;
+    use crate::test_kit::{TestCompanies, company_identity, install_company_identity, leak};
+
+    /// `GetFreeUnitNumber`: each type has its own limit, count and numbers. A company below the
+    /// limit gets its lowest free number and one at the limit `UINT16_MAX`, though a number is
+    /// free; neither reserves a number.
+    #[test]
+    fn free_unit_number_stops_at_the_types_limit() {
+        extern "C" fn current_company() -> u8 {
+            1
+        }
+        let mut companies = TestCompanies::new();
+        let c = companies.add(CompanyID::from_base(1), |_| {});
+        let _identity =
+            install_company_identity(companies.identity(&crate::test_tables::COMPANY_IDENTITY));
+        let limits = [2_u16, 3, 4, 5];
+        let shared = crate::services::Services {
+            company_identity,
+            current_company,
+            settings: leak(SettingAddresses {
+                max_trains: &raw const limits[0],
+                max_roadveh: &raw const limits[1],
+                max_ships: &raw const limits[2],
+                max_aircraft: &raw const limits[3],
+                ..SettingAddresses::NULL
+            }),
+            ..crate::test_tables::SHARED
+        };
+        let types = [
+            VehicleType::VEH_TRAIN,
+            VehicleType::VEH_ROAD,
+            VehicleType::VEH_SHIP,
+            VehicleType::VEH_AIRCRAFT,
+        ];
+        for (r#type, limit) in types.into_iter().zip(limits) {
+            c.freeunits(r#type).use_id(1);
+            c.group_all(r#type).set_num_vehicle(limit - 1);
+            assert_eq!(get_free_unit_number(&shared, r#type), 2);
+            assert_eq!(c.freeunits(r#type).next_id(), 2);
+            c.group_all(r#type).set_num_vehicle(limit);
+            assert_eq!(get_free_unit_number(&shared, r#type), u16::MAX);
+            assert_eq!(c.freeunits(r#type).next_id(), 2);
+        }
+    }
 }

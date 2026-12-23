@@ -175,8 +175,8 @@ void UpdateOldAircraft()
 		 * skip those */
 		if (a->IsNormalAircraft()) {
 			/* airplane in terminal stopped doesn't hurt anyone, so goto next */
-			if (a->GetVehStatus().Test(VehState::Stopped) && a->state == 0) {
-				a->state = HANGAR;
+			if (a->GetVehStatus().Test(VehState::Stopped) && a->Record().aircraft->state == 0) {
+				a->Record().aircraft->state = HANGAR;
 				continue;
 			}
 
@@ -184,11 +184,11 @@ void UpdateOldAircraft()
 			a->SetVehStatus(a->GetVehStatus().Reset(VehState::Stopped)); // make airplane moving
 			UpdateAircraftCache(a);
 			a->Record().cur_speed = a->Record().cached_max_speed; // so aircraft don't have zero speed while in air
-			if (!a->current_order.IsType(OT_GOTO_STATION) && !a->current_order.IsType(OT_GOTO_DEPOT)) {
+			if (!a->GetCurrentOrder().IsType(OT_GOTO_STATION) && !a->GetCurrentOrder().IsType(OT_GOTO_DEPOT)) {
 				/* reset current order so aircraft doesn't have invalid "station-only" order */
-				a->current_order.MakeDummy();
+				a->GetCurrentOrder().MakeDummy();
 			}
-			a->state = FLYING;
+			a->Record().aircraft->state = FLYING;
 			AircraftNextAirportPos_and_Order(a); // move it to the entry point of the airport
 			GetNewVehiclePosResult gp = GetNewVehiclePos(a);
 			a->SetTile(TileIndex{}); // aircraft in air is tile=0
@@ -206,7 +206,7 @@ void UpdateOldAircraft()
 	for (Station *st : Station::Iterate()) {
 		for (auto iter = st->loading_vehicles.begin(); iter != st->loading_vehicles.end(); /* nothing */) {
 			Vehicle *v = *iter;
-			if (v->GetType() == VEH_AIRCRAFT && !v->current_order.IsType(OT_LOADING)) {
+			if (v->GetType() == VEH_AIRCRAFT && !v->GetCurrentOrder().IsType(OT_LOADING)) {
 				iter = st->loading_vehicles.erase(iter);
 				DeleteCargoPayment(v->cargo_payment);
 			} else {
@@ -258,7 +258,7 @@ void AfterLoadVehiclesPhase1(bool part_of_load)
 	for (Vehicle *v : Vehicle::Iterate()) {
 		/* Reinstate the previous pointer */
 		if (v->Next() != nullptr) v->Next()->Record().previous = v->record;
-		if (v->NextShared() != nullptr) v->NextShared()->previous_shared = v;
+		if (v->NextShared() != nullptr) v->NextShared()->Record().orders->previous_shared = v->record;
 
 		if (part_of_load) v->fill_percent_te_id = INVALID_TE_ID;
 		v->Record().first = nullptr;
@@ -278,7 +278,7 @@ void AfterLoadVehiclesPhase1(bool part_of_load)
 
 		for (Vehicle *v : Vehicle::Iterate()) {
 			if (
-				IsSavegameVersionBefore(SLV_105) ? v->old_orders != 0 : v->orders != nullptr
+				IsSavegameVersionBefore(SLV_105) ? v->old_orders != 0 : v->GetOrderList() != nullptr
 			) {
 				if (IsSavegameVersionBefore(SLV_105)) { // Pre-105 didn't save an OrderList
 					if (mapping[v->old_orders] == nullptr) {
@@ -292,17 +292,17 @@ void AfterLoadVehiclesPhase1(bool part_of_load)
 						for (const OldOrderSaveLoadItem *old_order = GetOldOrder(v->old_orders); old_order != nullptr; old_order = GetOldOrder(old_order->next)) {
 							orders.push_back(std::move(old_order->order));
 						}
-						v->orders = mapping[v->old_orders] = new OrderList(std::move(orders), v);
+						v->SetOrderList(mapping[v->old_orders] = new OrderList(std::move(orders), v));
 					} else {
-						v->orders = mapping[v->old_orders];
+						v->SetOrderList(mapping[v->old_orders]);
 						/* For old games (case a) we must create the shared vehicle chain */
 						if (IsSavegameVersionBefore(SLV_5, 2)) {
-							v->AddToShared(v->orders->GetFirstSharedVehicle());
+							v->AddToShared(v->GetOrderList()->GetFirstSharedVehicle());
 						}
 					}
 				} else { // OrderList was saved as such, only recalculate not saved values
 					if (v->PreviousShared() == nullptr) {
-						v->orders->Initialize(v);
+						v->GetOrderList()->Initialize(v);
 					}
 				}
 			}
@@ -322,14 +322,14 @@ void AfterLoadVehiclesPhase1(bool part_of_load)
 		if (IsSavegameVersionBefore(SLV_105)) {
 			/* Before 105 there was no order for shared orders, thus it messed up horribly */
 			for (Vehicle *v : Vehicle::Iterate()) {
-				if (v->First() != v || v->orders != nullptr || v->previous_shared != nullptr || v->next_shared == nullptr) continue;
+				if (v->First() != v || v->GetOrderList() != nullptr || v->PreviousShared() != nullptr || v->NextShared() == nullptr) continue;
 
 				/* As above, allocating OrderList here is safe. */
 				assert(OrderList::CanAllocateItem());
-				v->orders = new OrderList();
-				v->orders->Record().first_shared = v;
-				for (Vehicle *u = v; u != nullptr; u = u->next_shared) {
-					u->orders = v->orders;
+				v->SetOrderList(new OrderList());
+				v->GetOrderList()->Record().first_shared = v->record;
+				for (Vehicle *u = v; u != nullptr; u = u->NextShared()) {
+					u->SetOrderList(v->GetOrderList());
 				}
 			}
 		}
@@ -354,7 +354,7 @@ void AfterLoadVehiclesPhase1(bool part_of_load)
 			/* In some old savegames there might be some "crap" stored. */
 			for (Vehicle *v : Vehicle::Iterate()) {
 				if (!v->IsPrimaryVehicle() && v->GetType() != VEH_DISASTER) {
-					v->current_order.Free();
+					v->GetCurrentOrder().Free();
 					v->Record().unitnumber = 0;
 				}
 			}
@@ -402,9 +402,9 @@ void AfterLoadVehiclesPhase1(bool part_of_load)
 			/* Convert timetable start from a date to an absolute tick in TimerGameTick::counter. */
 			for (Vehicle *v : Vehicle::Iterate()) {
 				/* If the start date is 0, the vehicle is not waiting to start and can be ignored. */
-				if (v->timetable_start == 0) continue;
+				if (v->Record().consist->timetable_start == 0) continue;
 
-				v->timetable_start = GetStartTickFromDate(TimerGameEconomy::Date(v->timetable_start));
+				v->Record().consist->timetable_start = GetStartTickFromDate(TimerGameEconomy::Date(v->Record().consist->timetable_start));
 			}
 		}
 
@@ -431,7 +431,7 @@ void AfterLoadVehiclesPhase2(bool part_of_load)
 			case VEH_TRAIN: {
 				Train *t = Train::From(v);
 				if (t->IsFrontEngine() || t->IsFreeWagon()) {
-					t->gcache.last_speed = t->Record().cur_speed; // update displayed train speed
+					t->Record().ground->cache.last_speed = t->Record().cur_speed; // update displayed train speed
 					t->ConsistChanged(CCF_SAVELOAD);
 				}
 				break;
@@ -440,7 +440,7 @@ void AfterLoadVehiclesPhase2(bool part_of_load)
 			case VEH_ROAD: {
 				RoadVehicle *rv = RoadVehicle::From(v);
 				if (rv->IsFrontEngine()) {
-					rv->gcache.last_speed = rv->Record().cur_speed; // update displayed road vehicle speed
+					rv->Record().ground->cache.last_speed = rv->Record().cur_speed; // update displayed road vehicle speed
 
 					rv->SetRoadType(Engine::Get(rv->GetEngineType())->VehInfo<RoadVehicleInfo>().roadtype);
 					rv->SetCompatibleRoadTypes(GetRoadTypeInfo(rv->GetRoadType())->powered_roadtypes);
@@ -519,7 +519,7 @@ void AfterLoadVehiclesPhase2(bool part_of_load)
 
 			case VEH_DISASTER: {
 				auto *dv = DisasterVehicle::From(v);
-				if (dv->Record().subtype == ST_SMALL_UFO && dv->State() != 0) {
+				if (dv->Record().subtype == ST_SMALL_UFO && dv->Record().disaster->state != 0) {
 					RoadVehicle *u = RoadVehicle::GetIfValid(v->GetDestTile().base());
 					if (u != nullptr && u->IsFrontEngine()) {
 						/* Delete UFO targetting a vehicle which is already a target. */
@@ -538,7 +538,7 @@ void AfterLoadVehiclesPhase2(bool part_of_load)
 		}
 
 		if (part_of_load && v->Record().unitnumber != 0) {
-			Company::Get(v->GetOwner())->freeunits[v->GetType()].UseID(v->Record().unitnumber);
+			openttd_rust_free_unit_use(&Company::Get(v->GetOwner())->Record().freeunits[v->GetType()], v->Record().unitnumber);
 		}
 
 		v->UpdateDeltaXY();
@@ -568,7 +568,7 @@ void FixupTrainLengths()
 				Train *next = u->Next();
 
 				/* Try to pull the vehicle half its length forward. */
-				int diff = (VEHICLE_LENGTH - u->gcache.cached_veh_length) / 2;
+				int diff = (VEHICLE_LENGTH - u->Record().ground->cache.cached_veh_length) / 2;
 				int done;
 				for (done = 0; done < diff; done++) {
 					if (!TrainController(u, next, false)) break;
@@ -713,33 +713,33 @@ public:
 		    SLE_CONDVARNAME(Vehicle, Record().tick_counter, "tick_counter", SLE_UINT8, SL_MIN_VERSION, SL_MAX_VERSION),
 		SLE_CONDVARNAME(Vehicle, Record().running_ticks, "running_ticks", SLE_UINT8,                   SLV_88, SL_MAX_VERSION),
 
-		    SLE_VAR(Vehicle, cur_implicit_order_index,  SLE_UINT8),
-		SLE_CONDVAR(Vehicle, cur_real_order_index,  SLE_UINT8,                  SLV_158, SL_MAX_VERSION),
+		    SLE_VARNAME(Vehicle, Record().consist->cur_implicit_order_index, "cur_implicit_order_index", SLE_UINT8),
+		SLE_CONDVARNAME(Vehicle, Record().consist->cur_real_order_index, "cur_real_order_index", SLE_UINT8,                  SLV_158, SL_MAX_VERSION),
 
 		/* This next line is for version 4 and prior compatibility.. it temporarily reads
 		type and flags (which were both 4 bits) into type. Later on this is
 		converted correctly */
-		SLE_CONDVAR(Vehicle, current_order.type,    SLE_UINT8,                    SL_MIN_VERSION,   SLV_5),
-		SLE_CONDVAR(Vehicle, current_order.dest,    SLE_FILE_U8  | SLE_VAR_U16,   SL_MIN_VERSION,   SLV_5),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().type, "current_order.type", SLE_UINT8,                    SL_MIN_VERSION,   SLV_5),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().dest, "current_order.dest", SLE_FILE_U8  | SLE_VAR_U16,   SL_MIN_VERSION,   SLV_5),
 
 		/* Orders for version 5 and on */
-		SLE_CONDVAR(Vehicle, current_order.type,    SLE_UINT8,                    SLV_5, SL_MAX_VERSION),
-		SLE_CONDVAR(Vehicle, current_order.flags,   SLE_UINT8,                    SLV_5, SL_MAX_VERSION),
-		SLE_CONDVAR(Vehicle, current_order.dest,    SLE_UINT16,                   SLV_5, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().type, "current_order.type", SLE_UINT8,                    SLV_5, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().flags, "current_order.flags", SLE_UINT8,                    SLV_5, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().dest, "current_order.dest", SLE_UINT16,                   SLV_5, SL_MAX_VERSION),
 
 		/* Refit in current order */
-		SLE_CONDVAR(Vehicle, current_order.refit_cargo,   SLE_UINT8,             SLV_36, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().refit_cargo, "current_order.refit_cargo", SLE_UINT8,             SLV_36, SL_MAX_VERSION),
 
 		/* Timetable in current order */
-		SLE_CONDVAR(Vehicle, current_order.wait_time,     SLE_UINT16,            SLV_67, SL_MAX_VERSION),
-		SLE_CONDVAR(Vehicle, current_order.travel_time,   SLE_UINT16,            SLV_67, SL_MAX_VERSION),
-		SLE_CONDVAR(Vehicle, current_order.max_speed,     SLE_UINT16,           SLV_174, SL_MAX_VERSION),
-		SLE_CONDVAR(Vehicle, timetable_start,       SLE_FILE_I32 | SLE_VAR_U64, SLV_129, SLV_TIMETABLE_START_TICKS),
-		SLE_CONDVAR(Vehicle, timetable_start,       SLE_UINT64,                 SLV_TIMETABLE_START_TICKS, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().wait_time, "current_order.wait_time", SLE_UINT16,            SLV_67, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().travel_time, "current_order.travel_time", SLE_UINT16,            SLV_67, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, GetCurrentOrder().max_speed, "current_order.max_speed", SLE_UINT16,           SLV_174, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, Record().consist->timetable_start, "timetable_start", SLE_FILE_I32 | SLE_VAR_U64, SLV_129, SLV_TIMETABLE_START_TICKS),
+		SLE_CONDVARNAME(Vehicle, Record().consist->timetable_start, "timetable_start", SLE_UINT64,                 SLV_TIMETABLE_START_TICKS, SL_MAX_VERSION),
 
 		SLE_CONDVARNAME(Vehicle, old_orders, "orders", SLE_FILE_U16 | SLE_VAR_U32, SL_MIN_VERSION, SLV_69),
 		SLE_CONDVARNAME(Vehicle, old_orders, "orders", SLE_UINT32,                 SLV_69, SLV_105),
-		SLE_CONDREF(Vehicle, orders,                REF_ORDERLIST,              SLV_105, SL_MAX_VERSION),
+		SLE_GENERAL_NAME(SL_REF, "orders", Vehicle, Record().orders->orders, REF_ORDERLIST, 0, SLV_105, SL_MAX_VERSION, 0),
 
 		SLE_CONDVARNAME(Vehicle, Record().age, "age",                   SLE_FILE_U16 | SLE_VAR_I32,   SL_MIN_VERSION,  SLV_31),
 		SLE_CONDVARNAME(Vehicle, Record().age, "age",                   SLE_INT32,                   SLV_31, SL_MAX_VERSION),
@@ -749,9 +749,9 @@ public:
 		SLE_CONDVARNAME(Vehicle, Record().date_of_last_service, "date_of_last_service",  SLE_FILE_U16 | SLE_VAR_I32,   SL_MIN_VERSION,  SLV_31),
 		SLE_CONDVARNAME(Vehicle, Record().date_of_last_service, "date_of_last_service",  SLE_INT32,                   SLV_31, SL_MAX_VERSION),
 		SLE_CONDVARNAME(Vehicle, Record().date_of_last_service_newgrf, "date_of_last_service_newgrf", SLE_INT32,             SLV_NEWGRF_LAST_SERVICE, SL_MAX_VERSION),
-		SLE_CONDVARNAME(Vehicle, rust_orders->service_interval, "service_interval",      SLE_UINT16,                   SL_MIN_VERSION,  SLV_31),
-		SLE_CONDVARNAME(Vehicle, rust_orders->service_interval, "service_interval",      SLE_FILE_U32 | SLE_VAR_U16,  SLV_31, SLV_180),
-		SLE_CONDVARNAME(Vehicle, rust_orders->service_interval, "service_interval",      SLE_UINT16,                 SLV_180, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, Record().consist->service_interval, "service_interval",      SLE_UINT16,                   SL_MIN_VERSION,  SLV_31),
+		SLE_CONDVARNAME(Vehicle, Record().consist->service_interval, "service_interval",      SLE_FILE_U32 | SLE_VAR_U16,  SLV_31, SLV_180),
+		SLE_CONDVARNAME(Vehicle, Record().consist->service_interval, "service_interval",      SLE_UINT16,                 SLV_180, SL_MAX_VERSION),
 		    SLE_CONDVARNAME(Vehicle, Record().reliability, "reliability",           SLE_UINT16, SL_MIN_VERSION, SL_MAX_VERSION),
 		    SLE_CONDVARNAME(Vehicle, Record().reliability_spd_dec, "reliability_spd_dec",   SLE_UINT16, SL_MIN_VERSION, SL_MAX_VERSION),
 		    SLE_CONDVARNAME(Vehicle, Record().breakdown_ctr, "breakdown_ctr", SLE_UINT8, SL_MIN_VERSION, SL_MAX_VERSION),
@@ -763,8 +763,8 @@ public:
 
 		    SLE_CONDVARNAME(Vehicle, Record().load_unload_ticks, "load_unload_ticks",     SLE_UINT16, SL_MIN_VERSION, SL_MAX_VERSION),
 		SLEG_CONDVAR("cargo_paid_for", _cargo_paid_for, SLE_UINT16,              SLV_45, SL_MAX_VERSION),
-		SLE_CONDVAR(Vehicle, vehicle_flags,         SLE_FILE_U8 | SLE_VAR_U16,   SLV_40, SLV_180),
-		SLE_CONDVAR(Vehicle, vehicle_flags,         SLE_UINT16,                 SLV_180, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, Record().consist->vehicle_flags, "vehicle_flags", SLE_FILE_U8 | SLE_VAR_U16,   SLV_40, SLV_180),
+		SLE_CONDVARNAME(Vehicle, Record().consist->vehicle_flags, "vehicle_flags", SLE_UINT16,                 SLV_180, SL_MAX_VERSION),
 
 		SLE_CONDVARNAME(Vehicle, Record().profit_this_year, "profit_this_year",      SLE_FILE_I32 | SLE_VAR_I64,   SL_MIN_VERSION,  SLV_65),
 		SLE_CONDVARNAME(Vehicle, Record().profit_this_year, "profit_this_year",      SLE_INT64,                   SLV_65, SL_MAX_VERSION),
@@ -779,17 +779,17 @@ public:
 		SLE_CONDVARNAME(Vehicle, Record().random_bits, "random_bits",           SLE_UINT16,                   SLV_EXTEND_VEHICLE_RANDOM, SL_MAX_VERSION),
 		SLE_CONDVARNAME(Vehicle, Record().waiting_random_triggers, "waiting_triggers", SLE_UINT8, SLV_2, SL_MAX_VERSION),
 
-		SLE_CONDREF(Vehicle, next_shared,           REF_VEHICLE,                  SLV_2, SL_MAX_VERSION),
+		SLE_GENERAL_NAME(SL_REF, "next_shared", Vehicle, Record().orders->next_shared, REF_VEHICLE_RECORD, 0, SLV_2, SL_MAX_VERSION, 0),
 		SLE_CONDVARNAME(Vehicle, Record().group_id, "group_id",              SLE_UINT16,                  SLV_60, SL_MAX_VERSION),
 
-		SLE_CONDVAR(Vehicle, current_order_time,    SLE_FILE_U32 | SLE_VAR_I32,  SLV_67, SLV_TIMETABLE_TICKS_TYPE),
-		SLE_CONDVAR(Vehicle, current_order_time,    SLE_INT32,                   SLV_TIMETABLE_TICKS_TYPE, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, Record().consist->current_order_time, "current_order_time", SLE_FILE_U32 | SLE_VAR_I32,  SLV_67, SLV_TIMETABLE_TICKS_TYPE),
+		SLE_CONDVARNAME(Vehicle, Record().consist->current_order_time, "current_order_time", SLE_INT32,                   SLV_TIMETABLE_TICKS_TYPE, SL_MAX_VERSION),
 		SLE_CONDVARNAME(Vehicle, Record().last_loading_tick, "last_loading_tick",     SLE_UINT64,                   SLV_LAST_LOADING_TICK, SL_MAX_VERSION),
-		SLE_CONDVAR(Vehicle, lateness_counter,      SLE_INT32,                   SLV_67, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, Record().consist->lateness_counter, "lateness_counter", SLE_INT32,                   SLV_67, SL_MAX_VERSION),
 
-		SLE_CONDVAR(Vehicle, depot_unbunching_last_departure, SLE_UINT64,        SLV_DEPOT_UNBUNCHING, SL_MAX_VERSION),
-		SLE_CONDVAR(Vehicle, depot_unbunching_next_departure, SLE_UINT64,        SLV_DEPOT_UNBUNCHING, SL_MAX_VERSION),
-		SLE_CONDVAR(Vehicle, round_trip_time,       SLE_INT32,                   SLV_DEPOT_UNBUNCHING, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, Record().consist->depot_unbunching_last_departure, "depot_unbunching_last_departure", SLE_UINT64,        SLV_DEPOT_UNBUNCHING, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, Record().consist->depot_unbunching_next_departure, "depot_unbunching_next_departure", SLE_UINT64,        SLV_DEPOT_UNBUNCHING, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Vehicle, Record().consist->round_trip_time, "round_trip_time", SLE_INT32,                   SLV_DEPOT_UNBUNCHING, SL_MAX_VERSION),
 	};
 
 	static inline const SaveLoadCompatTable compat_description = _vehicle_common_sl_compat;
@@ -827,7 +827,7 @@ public:
 		 SLE_CONDVARNAME(Train, GetRustState()->flags, "flags", SLE_FILE_U8  | SLE_VAR_U16,   SLV_2,  SLV_100),
 		 SLE_CONDVARNAME(Train, GetRustState()->flags, "flags", SLE_UINT16,                 SLV_100, SL_MAX_VERSION),
 		 SLE_CONDVARNAME(Train, GetRustState()->wait_counter, "wait_counter", SLE_UINT16,                 SLV_136, SL_MAX_VERSION),
-		 SLE_CONDVAR(Train, gv_flags,            SLE_UINT16,                 SLV_139, SL_MAX_VERSION),
+		 SLE_CONDVARNAME(Train, Record().ground->flags, "gv_flags", SLE_UINT16,                 SLV_139, SL_MAX_VERSION),
 	};
 	static inline const SaveLoadCompatTable compat_description = _vehicle_train_sl_compat;
 
@@ -882,7 +882,7 @@ public:
 		SLEG_CONDVECTOR("path.td",   PathTrackdirs(),         SLE_UINT8,                  SLV_ROADVEH_PATH_CACHE, SLV_PATH_CACHE_FORMAT),
 		SLEG_CONDVECTOR("path.tile", PathTiles(),       SLE_UINT32,                 SLV_ROADVEH_PATH_CACHE, SLV_PATH_CACHE_FORMAT),
 		SLEG_CONDSTRUCTLIST("path", SlVehicleRoadVehPath, SLV_PATH_CACHE_FORMAT, SL_MAX_VERSION),
-		  SLE_CONDVAR(RoadVehicle, gv_flags,             SLE_UINT16,                 SLV_139, SL_MAX_VERSION),
+		  SLE_CONDVARNAME(RoadVehicle, Record().ground->flags, "gv_flags", SLE_UINT16,                 SLV_139, SL_MAX_VERSION),
 	};
 	static inline const SaveLoadCompatTable compat_description = _vehicle_roadveh_sl_compat;
 
@@ -939,17 +939,19 @@ public:
 	static inline const SaveLoadCompatTable compat_description = {};
 	void Save(Ship *s) const override
 	{
-		SlSetStructListLength(s->path.size());
-		for (size_t i = 0; i < s->path.size(); ++i) {
-			auto item = s->path.at(i);
+		const ShipPathCache path = s->GetPath();
+		SlSetStructListLength(path.size());
+		for (size_t i = 0; i < path.size(); ++i) {
+			auto item = path.at(i);
 			SlObject(&item, this->GetDescription());
 		}
 	}
 	void Load(Ship *s) const override
 	{
 		size_t count = SlGetStructListLength(UINT32_MAX);
+		ShipPathCache path = s->GetPath();
 		while (count-- > 0) {
-			s->path.push_back(ShipPathElement{});
+			path.push_back(ShipPathElement{});
 			/* Commit the staged byte even if the C++ save loader throws. No
 			 * save operation crosses a Rust frame or retains a Rust vector view. */
 			struct Stage {
@@ -957,7 +959,7 @@ public:
 				size_t index;
 				ShipPathElement item;
 				~Stage() { this->path.set(this->index, this->item); }
-			} stage{s->path, s->path.size() - 1, {}};
+			} stage{path, path.size() - 1, {}};
 			SlObject(&stage.item, this->GetLoadDescription());
 		}
 	}
@@ -992,7 +994,7 @@ public:
 		if (IsSavegameVersionBefore(SLV_PATH_CACHE_FORMAT)) {
 			/* Path cache is now taken from back instead of front, so needs reversing. */
 			Ship *s = static_cast<Ship *>(v);
-			for (auto it = ship_path_td.rbegin(); it != ship_path_td.rend(); ++it) s->path.push_back(*it);
+			for (auto it = ship_path_td.rbegin(); it != ship_path_td.rend(); ++it) s->GetPath().push_back(*it);
 		}
 	}
 
@@ -1008,20 +1010,20 @@ class SlVehicleAircraft : public DefaultSaveLoadHandler<SlVehicleAircraft, Vehic
 public:
 	static inline const SaveLoad description[] = {
 		 SLEG_STRUCT("common", SlVehicleCommon),
-		     SLE_VAR(Aircraft, crashed_counter,       SLE_UINT16),
-		     SLE_VAR(Aircraft, pos,                   SLE_UINT8),
+		     SLE_VARNAME(Aircraft, Record().aircraft->crashed_counter, "crashed_counter", SLE_UINT16),
+		     SLE_VARNAME(Aircraft, Record().aircraft->pos, "pos", SLE_UINT8),
 
-		 SLE_CONDVAR(Aircraft, targetairport,         SLE_FILE_U8  | SLE_VAR_U16,   SL_MIN_VERSION, SLV_5),
-		 SLE_CONDVAR(Aircraft, targetairport,         SLE_UINT16,                   SLV_5, SL_MAX_VERSION),
+		 SLE_CONDVARNAME(Aircraft, Record().aircraft->targetairport, "targetairport", SLE_FILE_U8  | SLE_VAR_U16,   SL_MIN_VERSION, SLV_5),
+		 SLE_CONDVARNAME(Aircraft, Record().aircraft->targetairport, "targetairport", SLE_UINT16,                   SLV_5, SL_MAX_VERSION),
 
-		     SLE_VAR(Aircraft, state,                 SLE_UINT8),
+		     SLE_VARNAME(Aircraft, Record().aircraft->state, "state", SLE_UINT8),
 
-		 SLE_CONDVAR(Aircraft, previous_pos,          SLE_UINT8,                    SLV_2, SL_MAX_VERSION),
-		 SLE_CONDVAR(Aircraft, last_direction,        SLE_UINT8,                    SLV_2, SL_MAX_VERSION),
-		 SLE_CONDVAR(Aircraft, number_consecutive_turns, SLE_UINT8,                 SLV_2, SL_MAX_VERSION),
+		 SLE_CONDVARNAME(Aircraft, Record().aircraft->previous_pos, "previous_pos", SLE_UINT8,                    SLV_2, SL_MAX_VERSION),
+		 SLE_CONDVARNAME(Aircraft, Record().aircraft->last_direction, "last_direction", SLE_UINT8,                    SLV_2, SL_MAX_VERSION),
+		 SLE_CONDVARNAME(Aircraft, Record().aircraft->number_consecutive_turns, "number_consecutive_turns", SLE_UINT8,                 SLV_2, SL_MAX_VERSION),
 
-		 SLE_CONDVAR(Aircraft, turn_counter,          SLE_UINT8,                  SLV_136, SL_MAX_VERSION),
-		 SLE_CONDVAR(Aircraft, flags,                 SLE_UINT8,                  SLV_167, SL_MAX_VERSION),
+		 SLE_CONDVARNAME(Aircraft, Record().aircraft->turn_counter, "turn_counter", SLE_UINT8,                  SLV_136, SL_MAX_VERSION),
+		 SLE_CONDVARNAME(Aircraft, Record().aircraft->flags, "flags", SLE_UINT8,                  SLV_167, SL_MAX_VERSION),
 	};
 	static inline const SaveLoadCompatTable compat_description = _vehicle_aircraft_sl_compat;
 
@@ -1113,20 +1115,20 @@ public:
 
 		    SLE_CONDVARNAME(Vehicle, Record().owner, "owner", SLE_UINT8, SL_MIN_VERSION, SL_MAX_VERSION),
 		    SLE_CONDVARNAME(Vehicle, Record().vehstatus, "vehstatus", SLE_UINT8, SL_MIN_VERSION, SL_MAX_VERSION),
-		SLE_CONDVARNAME(DisasterVehicle, State(), "current_order.dest", SLE_FILE_U8 | SLE_VAR_U16, SL_MIN_VERSION,         SLV_5),
-		SLE_CONDVARNAME(DisasterVehicle, State(), "current_order.dest", SLE_UINT16,                SLV_5,                  SLV_DISASTER_VEH_STATE),
-		SLE_CONDVARNAME(DisasterVehicle, State(), "state",                       SLE_UINT16,                SLV_DISASTER_VEH_STATE, SL_MAX_VERSION),
+		SLE_CONDVARNAME(DisasterVehicle, Record().disaster->state, "current_order.dest", SLE_FILE_U8 | SLE_VAR_U16, SL_MIN_VERSION,         SLV_5),
+		SLE_CONDVARNAME(DisasterVehicle, Record().disaster->state, "current_order.dest", SLE_UINT16,                SLV_5,                  SLV_DISASTER_VEH_STATE),
+		SLE_CONDVARNAME(DisasterVehicle, Record().disaster->state, "state",                       SLE_UINT16,                SLV_DISASTER_VEH_STATE, SL_MAX_VERSION),
 
 		    SLE_VAR(Vehicle, sprite_cache.sprite_seq.seq[0].sprite, SLE_FILE_U16 | SLE_VAR_U32),
 		SLE_CONDVARNAME(Vehicle, Record().age, "age",                   SLE_FILE_U16 | SLE_VAR_I32,   SL_MIN_VERSION,  SLV_31),
 		SLE_CONDVARNAME(Vehicle, Record().age, "age",                   SLE_INT32,                   SLV_31, SL_MAX_VERSION),
 		    SLE_CONDVARNAME(Vehicle, Record().tick_counter, "tick_counter", SLE_UINT8, SL_MIN_VERSION, SL_MAX_VERSION),
 
-		SLE_CONDVARNAME(DisasterVehicle, ImageOverride(), "image_override",            SLE_FILE_U16 | SLE_VAR_U32,   SL_MIN_VERSION, SLV_191),
-		SLE_CONDVARNAME(DisasterVehicle, ImageOverride(), "image_override",            SLE_UINT32,                 SLV_191, SL_MAX_VERSION),
-		SLE_CONDVARNAME(DisasterVehicle, DestroyerTarget(), "big_ufo_destroyer_target",  SLE_FILE_U16 | SLE_VAR_U32,   SL_MIN_VERSION, SLV_191),
-		SLE_CONDVARNAME(DisasterVehicle, DestroyerTarget(), "big_ufo_destroyer_target",  SLE_UINT32,                 SLV_191, SL_MAX_VERSION),
-		SLE_CONDVARNAME(DisasterVehicle, Flags(), "flags",                     SLE_UINT8,                  SLV_194, SL_MAX_VERSION),
+		SLE_CONDVARNAME(DisasterVehicle, Record().disaster->image_override, "image_override",            SLE_FILE_U16 | SLE_VAR_U32,   SL_MIN_VERSION, SLV_191),
+		SLE_CONDVARNAME(DisasterVehicle, Record().disaster->image_override, "image_override",            SLE_UINT32,                 SLV_191, SL_MAX_VERSION),
+		SLE_CONDVARNAME(DisasterVehicle, Record().disaster->big_ufo_destroyer_target, "big_ufo_destroyer_target",  SLE_FILE_U16 | SLE_VAR_U32,   SL_MIN_VERSION, SLV_191),
+		SLE_CONDVARNAME(DisasterVehicle, Record().disaster->big_ufo_destroyer_target, "big_ufo_destroyer_target",  SLE_UINT32,                 SLV_191, SL_MAX_VERSION),
+		SLE_CONDVARNAME(DisasterVehicle, Record().disaster->flags, "flags",                     SLE_UINT8,                  SLV_194, SL_MAX_VERSION),
 	};
 
 	static inline const SaveLoadCompatTable compat_description = _vehicle_disaster_sl_compat;
@@ -1215,8 +1217,8 @@ struct VEHSChunkHandler : ChunkHandler {
 			if (IsSavegameVersionBefore(SLV_5)) {
 				/* Convert the current_order.type (which is a mix of type and flags, because
 				 *  in those versions, they both were 4 bits big) to type and flags */
-				v->current_order.flags = GB(v->current_order.type, 4, 4);
-				v->current_order.type &= 0x0F;
+				v->GetCurrentOrder().flags = GB(v->GetCurrentOrder().type, 4, 4);
+				v->GetCurrentOrder().type &= 0x0F;
 			}
 
 			/* Advanced vehicle lists got added */

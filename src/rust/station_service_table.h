@@ -12,7 +12,6 @@ struct OpenTTDStationServices {
 
 
 	void (*mark_tiles)(OpenTTDBaseStation *, bool) noexcept OPENTTD_SERVICE_DEFAULT(mark_tiles);
-	const OpenTTDCargoRegistryServices *cargo_registry;
 	const OpenTTDSharedServices *shared;
 };
 
@@ -21,7 +20,6 @@ struct OpenTTDStationResolverServices;
 struct OpenTTDVehicleResolverServices;
 struct OpenTTDStationLinks {
 	const OpenTTDLiveGraphServices *graphs;
-	bool (*automatic_distribution)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(automatic_distribution);
 	const GoodsEntry *(*goods_entry)(OpenTTDBaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(goods_entry);
 	OpenTTDCargoList *(*get_or_create_data_cargo)(OpenTTDBaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_or_create_data_cargo);
 	const OpenTTDStationResolverServices *station_resolver;

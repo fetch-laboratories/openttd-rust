@@ -326,7 +326,7 @@ struct DepotWindow : Window {
 		/* Sum the length of the dragged selection. */
 		uint length = 0;
 		for (Train *u = Train::Get(this->sel); u != nullptr; u = _cursor.vehchain ? u->Next() : (u->HasArticulatedPart() ? u->GetNextArticulatedPart() : nullptr)) {
-			length += u->gcache.cached_veh_length;
+			length += u->Record().ground->cache.cached_veh_length;
 		}
 
 		return length;
@@ -357,7 +357,7 @@ struct DepotWindow : Window {
 				DrawTrainImage(u, image.Indent(x_space, rtl), this->sel, EIT_IN_DEPOT, free_wagon ? 0 : this->hscroll->GetPosition(), this->vehicle_over);
 
 				/* Length of consist in tiles with 1 fractional digit (rounded up) */
-				uint length = u->gcache.cached_total_length + this->CountDraggedLength(u);
+				uint length = u->Record().ground->cache.cached_total_length + this->CountDraggedLength(u);
 				Rect count = text.WithWidth(this->count_width - WidgetDimensions::scaled.hsep_normal, !rtl);
 				DrawString(count.left, count.right, count.bottom - GetCharacterHeight(FS_SMALL) + 1,
 						GetString(STR_JUST_DECIMAL, CeilDiv(length * 10, TILE_SIZE), 1),

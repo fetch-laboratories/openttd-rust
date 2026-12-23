@@ -27,15 +27,6 @@ enum AccelStatus : uint8_t {
 #include "abi-record-ground.h"
 
 extern "C" uint8_t openttd_rust_ground_cache_equal(const GroundVehicleCache *, const GroundVehicleCache *);
-extern "C" OpenTTDGroundState *openttd_rust_ground_new();
-extern "C" void openttd_rust_ground_destroy(OpenTTDGroundState *);
-struct GroundStateOwner {
-	OpenTTDGroundState *state;
-	GroundStateOwner() : state(openttd_rust_ground_new()) {}
-	GroundStateOwner(const GroundStateOwner &) = delete;
-	GroundStateOwner &operator=(const GroundStateOwner &) = delete;
-	~GroundStateOwner() { openttd_rust_ground_destroy(this->state); }
-};
 
 /** Ground vehicle flags. */
 enum GroundVehicleFlags : uint8_t {
@@ -67,16 +58,12 @@ enum GroundVehicleFlags : uint8_t {
  */
 template <class T, VehicleType Type>
 struct GroundVehicle : public SpecializedVehicle<T, Type> {
-	GroundStateOwner rust_ground;
-	GroundVehicleCache &gcache = this->rust_ground.state->cache;
-	uint16_t &gv_flags = this->rust_ground.state->flags;
-
 	typedef GroundVehicle<T, Type> GroundVehicleBase; ///< Our type
 
 	/**
 	 * The constructor at SpecializedVehicle must be called.
 	 */
-	GroundVehicle() : SpecializedVehicle<T, Type>() { this->record->ground = this->rust_ground.state; }
+	GroundVehicle() : SpecializedVehicle<T, Type>() {}
 
 	void PowerChanged();
 	void CargoChanged();

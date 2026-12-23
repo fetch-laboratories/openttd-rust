@@ -140,3 +140,31 @@ fn company_info_packs_owner_ai_and_colours() {
     assert_eq!(info(3, Some(&livery(7, 4))), 3 | (7 << 24) | (4 << 28));
     assert_eq!(info(1, Some(&livery(7, 4))), 1 | (7 << 24) | (4 << 28));
 }
+
+/// `FreeUnitIDGenerator`: numbers start at 1, the lowest released one comes first, the bitmap
+/// grows past its first element, and the invalid numbers 0 and `UINT16_MAX` are returned and
+/// ignored.
+#[test]
+fn free_unit_numbers_reuse_the_lowest() {
+    let mut units = FreeUnitIDGenerator::default();
+    assert_eq!(units.next_id(), 1);
+    assert_eq!((units.use_id(0), units.use_id(u16::MAX)), (0, u16::MAX));
+    units.release_id(0);
+    units.release_id(u16::MAX);
+    assert!(units.used_bitmap.is_empty());
+    let word = u16::try_from(usize::BITS).unwrap();
+    for number in 1..=word {
+        assert_eq!(units.next_id(), number);
+        assert_eq!(units.use_id(number), number);
+    }
+    assert_eq!(units.used_bitmap.len(), 1);
+    assert_eq!(units.next_id(), word + 1);
+    units.use_id(3 * word);
+    assert_eq!(units.used_bitmap.len(), 3);
+    assert_eq!(units.next_id(), word + 1);
+    units.release_id(word);
+    units.release_id(5);
+    assert_eq!(units.next_id(), 5);
+    units.use_id(5);
+    assert_eq!(units.next_id(), word);
+}

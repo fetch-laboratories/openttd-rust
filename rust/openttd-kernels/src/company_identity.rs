@@ -1,9 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The company identity bodies of `company_cmd.cpp`: colours, names, presidents, liveries and
-//! their four commands, with `GetEngineLiveryScheme` of `vehicle.cpp`.
+//! their four commands, with `GetEngineLiveryScheme` and `GetEngineLivery` of `vehicle.cpp`.
 //!
-//! `Company` stays a native record, reached through one slot per member. A company, livery,
-//! group or vehicle pointer is a live native record, serialized by the game-state mutex for
+//! A company, livery, group or vehicle pointer is a live record, serialized by the game-state mutex for
 //! the synchronous call; each field access is one field-sized load or store at its
 //! observation point. A name span a slot returns ends before the next call that can change
 //! that name.
@@ -16,7 +15,9 @@ use crate::company_type::{
 };
 use crate::engine_type::EngineID;
 use crate::gfx_type::Colours;
-use crate::livery::{LiveryFlag, LiveryFlags, LiveryScheme};
+use crate::group::GroupRef;
+use crate::group_type::GroupID;
+use crate::livery::{LIT_ALL, LIT_COMPANY, Livery, LiveryFlag, LiveryFlags, LiveryScheme};
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsStyle, NewsType};
 use crate::raw_field::{read_field, write_field};
@@ -61,8 +62,6 @@ pub struct Services {
     pub build_owner_legend: extern "C" fn() -> (),
     /// `&Company::face`.
     pub face: extern "C" fn(*mut OpenTTDCompany) -> *mut CompanyManagerFace,
-    /// `CargoSpec::Get(cargo_type)->is_freight`.
-    pub is_freight: extern "C" fn(crate::cargo_type::CargoType) -> bool,
     /// The object table, resolved at the call: its initialiser reaches this table.
     pub objects: extern "C" fn() -> *const crate::objects::ObjectServices,
     /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
@@ -344,7 +343,7 @@ pub(crate) fn generate_president_name(s: &Services, c: CompanyRef) {
 /// Reset the livery schemes to the company's primary colour.
 /// This is used on loading games without livery information and on new company start up.
 #[allow(unsafe_code)] // The group table's iteration and the field-sized livery stores.
-pub(crate) fn reset_company_livery(s: &Services, c: CompanyRef) {
+pub(crate) fn reset_company_livery(c: CompanyRef) {
     for scheme in LiveryScheme::range(LiveryScheme::LS_BEGIN, LiveryScheme::LS_END) {
         let l = c.livery(scheme);
         // `in_use.Reset()`, through one field-sized load and store.
@@ -355,7 +354,7 @@ pub(crate) fn reset_company_livery(s: &Services, c: CompanyRef) {
         write_field!(l, colour2, c.colour());
     }
 
-    for g in crate::fleet::groups(s.groups) {
+    for g in GroupRef::iterate() {
         if g.owner() == c.index() {
             let l = g.livery();
             // `g->livery.in_use.Reset()`, through one field-sized load and store.
@@ -763,7 +762,7 @@ pub(crate) fn get_engine_livery_scheme(
             }
             native_assert!(is_valid_cargo_type(cargo_type));
             if e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
-                if (s.is_freight)(cargo_type) {
+                if crate::cargotype::cargo_spec_get(cargo_type).is_freight() {
                     LiveryScheme::LS_FREIGHT_WAGON
                 } else if parent_engine_type == EngineID::Invalid {
                     LiveryScheme::LS_PASSENGER_WAGON_STEAM
@@ -891,8 +890,8 @@ pub(crate) fn get_engine_livery_scheme(
 /// `ResetCompanyLivery`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // Export attribute only.
-pub extern "C" fn openttd_rust_company_reset_livery(s: &Services, c: CompanyRef) {
-    reset_company_livery(s, c);
+pub extern "C" fn openttd_rust_company_reset_livery(c: CompanyRef) {
+    reset_company_livery(c);
 }
 
 /// `UpdateCompanyLiveries`.
@@ -991,6 +990,78 @@ pub unsafe extern "C" fn openttd_rust_president_rename(
     );
 }
 
+/// Determines the livery for a vehicle. `engine_type` is the engine of the vehicle, `company`
+/// its owner, `parent_engine_type` the engine of the front vehicle, `EngineID::Invalid` if the
+/// vehicle is at front itself, `v` the vehicle, `None` if in purchase list etc., and
+/// `livery_setting` the livery settings to use for acquiring the livery information. Returns
+/// the livery to use, live as long as the group or company that holds it.
+#[expect(unsafe_code, reason = "field-sized loads of live liveries")]
+pub(crate) fn get_engine_livery(
+    s: &Services,
+    engine_type: EngineID,
+    company: CompanyID,
+    parent_engine_type: EngineID,
+    v: Option<VehicleRef>,
+    livery_setting: u8,
+) -> *mut Livery {
+    let c = CompanyRef::get(s, company);
+    let mut scheme = LiveryScheme::LS_DEFAULT;
+    // `livery.in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary})`.
+    let in_use = |livery: *mut Livery| {
+        read_field!(livery, in_use).any(
+            LiveryFlags::from_element(LiveryFlag::Primary)
+                | LiveryFlags::from_element(LiveryFlag::Secondary),
+        )
+    };
+
+    if livery_setting == LIT_ALL
+        || (livery_setting == LIT_COMPANY
+            && company == CompanyID::from_base((s.shared.local_company)()))
+    {
+        if let Some(v) = v
+            && let Some(mut g) = GroupRef::get_if_valid(v.first().group_id())
+        {
+            // Traverse parents until we find a livery or reach the top
+            while !in_use(g.livery()) && g.parent() != GroupID::Invalid {
+                g = GroupRef::get(g.parent());
+            }
+            if in_use(g.livery()) {
+                return g.livery();
+            }
+        }
+
+        // The default livery is always available for use, but its in_use flag determines
+        // whether any _other_ liveries are in use.
+        if in_use(c.livery(LiveryScheme::LS_DEFAULT)) {
+            // Determine the livery scheme to use
+            scheme = get_engine_livery_scheme(s, engine_type, parent_engine_type, v);
+        }
+    }
+
+    c.livery(scheme)
+}
+
+/// `GetEngineLivery`, with a null `v` for none.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_livery(
+    s: &Services,
+    engine_type: u16,
+    company: u8,
+    parent_engine_type: u16,
+    v: *mut VehicleRecord,
+    livery_setting: u8,
+) -> *const Livery {
+    get_engine_livery(
+        s,
+        EngineID::from_base(engine_type),
+        CompanyID::from_base(company),
+        EngineID::from_base(parent_engine_type),
+        std::ptr::NonNull::new(v).map(VehicleRef),
+        livery_setting,
+    )
+}
+
 /// `GetEngineLiveryScheme`, with a null `v` for none.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // Export attribute only.
@@ -1026,7 +1097,6 @@ crate::abi::layouts! {
         admin_update,
         build_owner_legend,
         face,
-        is_freight,
         objects,
         pool,
     };

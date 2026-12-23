@@ -45,14 +45,6 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_road_turn_abi(OpenTTDVehicle *, OpenTTDRo
 extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_road_turn(OpenTTDVehicle *a0, OpenTTDRoadState *a1, uint16_t a2, const OpenTTDRoadLeaves *a3) { return openttd_rust_road_turn_abi(a0, a1, a2, a3) != 0; }
 uint8_t OPENTTD_RUST_CALL openttd_rust_road_trackdir(OpenTTDVehicle *, OpenTTDRoadState *, const OpenTTDRoadLeaves *);
 void OPENTTD_RUST_CALL openttd_rust_road_find_closest_depot(OpenTTDVehicle *, OpenTTDRoadState *, const OpenTTDRoadLeaves *, OpenTTDOrdersClosest *);
-/* Each ordinary or indexed-load shell owns one zero-created state, destroyed once after
- * PreDestructor, also during pool cleanup. The generated fields are the allocation's
- * canonical prefix; its path remains private to Rust.
- * Save/load stages fields and path outside Rust frames and commits partial loads on unwind.
- * Path access has std::vector's index/nonempty preconditions; replacement copies in forward order,
- * with a null input allowed for zero count. */
-OpenTTDRoadState *OPENTTD_RUST_CALL openttd_rust_road_new();
-void OPENTTD_RUST_CALL openttd_rust_road_destroy(OpenTTDRoadState *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_road_stop_frame(uint32_t);
 size_t OPENTTD_RUST_CALL openttd_rust_road_path_size(const OpenTTDRoadState *);
 void OPENTTD_RUST_CALL openttd_rust_road_path_get(const OpenTTDRoadState *, size_t, OpenTTDRoadPathElement *);

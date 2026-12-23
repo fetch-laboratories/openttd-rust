@@ -102,7 +102,7 @@ crate::abi::layouts! {
     };
     "TemporarySpriteFile" ["grf_loading"] => TemporarySpriteFile { storage };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
-        airports, cargo, clocks, engine, engines, finance,
+        airports, clocks, engine, engines, finance,
         generic, global, houses, industry, objects, stations, text, types,
         dup_sprite, get_container_version, get_grf_sprite_offset, get_pos, load_next_sprite,
         read_block, read_byte, read_dword, read_grf_sprite_offsets, read_word, seek_to,
@@ -334,8 +334,6 @@ static GRF_LINE_TO_ACTION6_SPRITE_OVERRIDE: GameState<BTreeMap<GRFLocation, Vec<
 pub struct Services {
     /// The airport definitions' table.
     pub(crate) airports: *const crate::airport_definitions::Services,
-    /// The cargo registry's table.
-    cargo: *const crate::cargo_registry::Services,
     /// The clock table.
     clocks: &'static crate::timer_game_common::ClockServices,
     /// The engine loading table.
@@ -491,7 +489,7 @@ impl Services {
         unsafe_code,
         reason = "the process-lifetime table the loader table names"
     )]
-    pub(crate) fn shared(&self) -> &crate::services::Services {
+    pub(crate) fn shared(&self) -> &'static crate::services::Services {
         // SAFETY: The engine-loading table and its shared table are process-lifetime.
         unsafe { &*(*self.engine).shared }
     }
@@ -544,16 +542,6 @@ impl Services {
     pub(crate) fn types(&self) -> &'static crate::type_registry::Services {
         // SAFETY: The module's contract: the table is process-lifetime.
         unsafe { &*self.types }
-    }
-
-    /// The cargo registry's table.
-    #[expect(
-        unsafe_code,
-        reason = "the process-lifetime table the loader table names"
-    )]
-    pub(crate) fn cargo(&self) -> &'static crate::cargo_registry::Services {
-        // SAFETY: The module's contract: the table is process-lifetime.
-        unsafe { &*self.cargo }
     }
 }
 
@@ -866,7 +854,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     reset_new_grf_errors();
 
     // Set up the default cargo types
-    crate::cargo_registry::setup_cargo_for_climate(s.cargo(), s.shared().settings().landscape());
+    crate::cargo_registry::setup_cargo_for_climate(s.shared(), s.shared().settings().landscape());
 
     // Reset misc GRF features and train list display variables
     crate::newgrf::set_misc_grf_features(GrfMiscBits::from_base(0));
@@ -949,7 +937,7 @@ fn initialize_patch_flags(s: &Services) {
             | (1 << 0x08)                                             // mammothtrains
             | (1 << 0x09)                                             // trainrefit
             | (0 << 0x0B)                                             // subsidiaries
-            | (u32::from(settings.gradual_loading.read()) << 0x0C)    // gradualloading
+            | (u32::from(settings.gradual_loading()) << 0x0C)    // gradualloading
             | (1 << 0x12)                                             // unifiedmaglevmode - set bit 0 mode. Not relevant to OTTD
             | (1 << 0x13)                                             // unifiedmaglevmode - set bit 1 mode
             | (1 << 0x14)                                             // bridgespeedlimits
@@ -996,7 +984,7 @@ fn initialize_patch_flags(s: &Services) {
             | (1 << 0x05)                                             // resolutionwidth
             | (1 << 0x06)                                             // resolutionheight
             | (1 << 0x07)                                             // newindustries
-            | (u32::from(settings.improved_load.read()) << 0x08)      // fifoloading
+            | (u32::from(settings.improved_load()) << 0x08)      // fifoloading
             | (0 << 0x09)                                             // townroadbranchprob
             | (0 << 0x0A)                                             // tempsnowline
             | (1 << 0x0B)                                             // newcargo
@@ -3016,7 +3004,7 @@ fn after_load_grfs(s: &Services) {
     finalise_badges(s);
 
     // Polish cargoes
-    crate::cargo_registry::finalise_cargo_array(s.cargo());
+    crate::cargo_registry::finalise_cargo_array();
 
     // Pre-calculate all refit masks after loading GRF files.
     crate::engine_loading::calculate_refit_masks(engine);
@@ -3037,7 +3025,7 @@ fn after_load_grfs(s: &Services) {
     // Add all new objects to the object array.
     finalise_objects_array(s);
 
-    crate::cargo_registry::initialize_sorted_cargo_specs(s.cargo());
+    crate::cargo_registry::initialize_sorted_cargo_specs(s.shared());
 
     // Sort the list of industry types.
     (s.sort_industries)();
@@ -3405,7 +3393,6 @@ pub extern "C" fn openttd_rust_grf_load(s: &Services, load_index: SpriteID, num_
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
     airports: std::ptr::null(),
-    cargo: std::ptr::null(),
     clocks: &crate::test_tables::CLOCK,
     engine: std::ptr::null(),
     engines: std::ptr::null(),

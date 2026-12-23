@@ -6,6 +6,7 @@
 #![allow(clippy::many_single_char_names, clippy::too_many_lines)]
 use super::{CommonServices, TransactionServices, build, construct, refit};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company::CompanyRef;
 use crate::company_type::CompanyID;
 use crate::engine::Lifecycle;
 use crate::engine_type::EngineID;
@@ -25,6 +26,7 @@ use crate::tile_type::TILE_SIZE;
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
+use crate::vehicle_func::get_free_unit_number;
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
@@ -45,9 +47,6 @@ pub struct Services {
     pub new_wagon: extern "C" fn(u32, *const Lifecycle) -> *mut (),
     pub new_engine: extern "C" fn(u32, *const Lifecycle) -> *mut (),
     pub new_rear: extern "C" fn(*mut ()) -> *mut (),
-    pub invalidate_grf: extern "C" fn(*mut ()),
-    pub use_unit: extern "C" fn(*mut (), u16),
-    pub release_unit: extern "C" fn(*mut ()),
     pub company_dirty: extern "C" fn(),
     pub depot_changed: extern "C" fn(u32),
 }
@@ -444,11 +443,13 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         Ctx::vref(v).set_build_year(crate::timer_game_common::calendar_year());
         (x.c.vehicles.write_sprite_seq)(Ctx::vref(v), crate::sprites::SPR_IMG_QUERY);
         Ctx::vref(v).set_random_bits(x.t.shared.random() as u16);
-        (k.service_flags)(
-            Ctx::sh(v),
-            crate::vehicle::EngineRef::of(e)
-                .flags()
-                .test(crate::engine_type::EngineFlag::ExclusivePreview),
+        if crate::vehicle::EngineRef::of(e)
+            .flags()
+            .test(crate::engine_type::EngineFlag::ExclusivePreview)
+        {
+            Ctx::vref(v).set_vehicle_flag(crate::base_consist::VehicleFlag::BuiltAsPrototype, true);
+        }
+        Ctx::vref(v).set_service_interval_is_percent(
             x.t.interval_is_percent(CompanyID::from_base(company)),
         );
         Ctx::vref(v).set_group_id(crate::group_type::GroupID::DEFAULT_GROUP);
@@ -612,9 +613,8 @@ fn check_new_train(x: Ctx, original_dst: R, dst: R, original_src: R, src: R) -> 
     }
     /* Get a free unit number and check whether it's within the bounds.
      * There will always be a maximum of one new train. */
-    // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-    if (x.b.free_unit)(crate::vehicle_type::VehicleType::VEH_TRAIN)
-        <= unsafe { x.t.shared.settings().max_trains.read() }
+    if get_free_unit_number(x.t.shared, VehicleType::VEH_TRAIN)
+        <= x.t.shared.settings().max_trains()
     {
         return None;
     }
@@ -652,7 +652,7 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
     t = x.next(t);
     x.set_next(prev, ptr::null_mut());
     /* Make sure the cache is cleared. */
-    (x.s.invalidate_grf)(Ctx::sh(head));
+    crate::newgrf_vehicle::invalidate_newgrf_cache(Ctx::vref(head));
     while !t.is_null() {
         allowed_len -= i32::from(x.length(t));
         let next = x.next(t);
@@ -667,7 +667,7 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
             cache.set_first_engine(crate::engine_type::EngineID::Invalid);
             /* We don't want the cache to interfere. head's cache is cleared before
              * the loop and after each callback does not need to be cleared here. */
-            (x.s.invalidate_grf)(Ctx::sh(t));
+            crate::newgrf_vehicle::invalidate_newgrf_cache(Ctx::vref(t));
             let mut regs100 = MaybeUninit::<i32>::uninit();
             let callback = crate::newgrf_vehicle::get_vehicle_callback_parent(
                 x.c.vehicles.newgrf(),
@@ -686,8 +686,8 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
             /* Restore original first_engine data */
             Ctx::vref(t).gcache().set_first_engine(first_engine);
             /* We do not want to remember any cached variables from the test run */
-            (x.s.invalidate_grf)(Ctx::sh(t));
-            (x.s.invalidate_grf)(Ctx::sh(head));
+            crate::newgrf_vehicle::invalidate_newgrf_cache(Ctx::vref(t));
+            crate::newgrf_vehicle::invalidate_newgrf_cache(Ctx::vref(head));
             if callback != CALLBACK_FAILED {
                 /* A failing callback means everything is okay */
                 let mut error = STR_NULL;
@@ -835,12 +835,14 @@ fn normalise_train_head(x: Ctx, head: R) {
         VehicleViewWidgets::WID_VV_REFIT.to_underlying(),
     );
     /* If we don't have a unit number yet, set one. */
-    if Ctx::vref(head).unitnumber() != 0 {
+    let head = Ctx::vref(head);
+    if head.unitnumber() != 0 {
         return;
     }
-    (x.s.use_unit)(
-        Ctx::sh(head),
-        (x.b.free_unit)(crate::vehicle_type::VehicleType::VEH_TRAIN),
+    head.set_unitnumber(
+        CompanyRef::get(x.t.shared, head.owner())
+            .freeunits(head.r#type())
+            .use_id(get_free_unit_number(x.t.shared, VehicleType::VEH_TRAIN)),
     );
 }
 /// `new_head->orders = old->orders`.
@@ -1102,7 +1104,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         }
         /* Remove stuff not valid anymore for non-front engines. */
         delete_orders(x, src);
-        (s.release_unit)(Ctx::sh(src));
+        Ctx::vref(src).release_unit_number(x.t.shared);
         (x.t.clear_name)(Ctx::sh(src));
     }
     /* We weren't a front engine but are becoming one. So
@@ -1295,6 +1297,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRailConstructionServices" ["probe"] => Services {
         train_if_valid, new_wagon, new_engine, new_rear,
-        invalidate_grf, use_unit, release_unit, company_dirty, depot_changed,
+        company_dirty, depot_changed,
     };
 }

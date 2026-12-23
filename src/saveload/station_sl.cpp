@@ -65,7 +65,7 @@ void MoveBuoysToWaypoints()
 		VehicleType vt = v->GetType();
 		if (vt != VEH_SHIP && vt != VEH_TRAIN) continue;
 
-		UpdateWaypointOrder(v->current_order);
+		UpdateWaypointOrder(v->GetCurrentOrder());
 	}
 
 	/* Now make the stations waypoints */

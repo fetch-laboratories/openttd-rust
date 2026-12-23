@@ -32,11 +32,11 @@ TEST_CASE("Train reservation - native front-engine assertion precedes depot retu
 		map.record.subtype = front ? 1 : 0;
 		map.record.tile = 23;
 		map.record.direction = DIR_NE;
-		(map.state.get())->track = TRACK_BIT_X;
+		map.state->track = TRACK_BIT_X;
 		_reservation_assert_failures = 0;
 		/* A null table replaces only the failure entry. */
 		openttd_rust_assert_bind([](const char *, size_t, const char *, size_t, uint32_t) noexcept { ++_reservation_assert_failures; }, nullptr);
-		openttd_rust_train_reservation_free({map.Vehicle(), map.state.get()}, &map.train, &map.shared);
+		openttd_rust_train_reservation_free({map.Vehicle(), map.state}, &map.train, &map.shared);
 		openttd_rust_assert_bind(RustAssertFailed, &GetRustSharedServices());
 		CHECK(_reservation_assert_failures == unsigned(_reservation_asserts && !front));
 	}
@@ -51,8 +51,8 @@ TEST_CASE("Train speed - depot break and wormhole limits")
 	map.record.tile = 23;
 	ground.cache.cached_max_track_speed = 200;
 	map.record.cur_speed = 100;
-	map.order_state.current_order.max_speed = 160;
-	const OpenTTDTrainHandle handle{map.Vehicle(), map.state.get()};
+	map.order_state.current_order.Get().max_speed = 160;
+	const OpenTTDTrainHandle handle{map.Vehicle(), map.state};
 	map.state->cached_max_curve_speed = 180;
 	uint8_t acceleration = 0;
 	OpenTTDSettingAddresses settings{};

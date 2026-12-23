@@ -644,29 +644,6 @@ mod payment {
         static CATCHMENT: Cell<*const crate::station::CatchmentServices> = const { Cell::new(std::ptr::null()) };
         /// `_settings_game.economy.feeder_payment_share`.
         static FEEDER_PAYMENT_SHARE: Cell<u8> = const { Cell::new(100) };
-        /// The spec's `transit_periods`.
-        static TRANSIT_PERIODS: Cell<[u8; 2]> = const { Cell::new([0, 0]) };
-    }
-    extern "C" fn registry_spec(_: u8) -> *const crate::cargotype::CargoSpec {
-        std::ptr::null()
-    }
-    /// A valid spec.
-    extern "C" fn bitnum(_: *const crate::cargotype::CargoSpec) -> u8 {
-        0
-    }
-    /// The profit callback is enabled.
-    extern "C" fn callback_mask(_: *const crate::cargotype::CargoSpec) -> u8 {
-        crate::newgrf_callbacks::CargoCallbackMasks::from_element(
-            crate::newgrf_callbacks::CargoCallbackMask::ProfitCalc,
-        )
-        .base()
-    }
-    /// Payment 1024 and the profit callback answering 7: `1024 * 7 * pieces / 8192`.
-    extern "C" fn current_payment(_: *const crate::cargotype::CargoSpec) -> i64 {
-        1024
-    }
-    extern "C" fn transit_periods(_: *const crate::cargotype::CargoSpec) -> *const [u8; 2] {
-        TRANSIT_PERIODS.with(Cell::as_ptr)
     }
     #[expect(
         unsafe_code,
@@ -694,17 +671,6 @@ mod payment {
         crate::newgrf_spritegroup::native_table(callback);
     extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
         &CALLBACK_TABLE
-    }
-    extern "C" fn grffile(_: *const crate::cargotype::CargoSpec) -> *const crate::newgrf::GRFFile {
-        std::ptr::null()
-    }
-    extern "C" fn group(
-        _: *const crate::cargotype::CargoSpec,
-    ) -> *const crate::newgrf_spritegroup::SpriteGroup {
-        crate::newgrf_spritegroup::native_group()
-    }
-    extern "C" fn town_acceptance_effect(_: *const crate::cargotype::CargoSpec) -> u8 {
-        0
     }
     extern "C" fn subsidies() -> *const crate::subsidy::Services {
         SUBSIDIES.get()
@@ -740,6 +706,7 @@ mod payment {
         Services,
         *mut CargoPayment,
         *mut crate::vehicle_base::VehicleRecord,
+        crate::cargo_registry::TestCargoRegistry,
     ) {
         INCOME.with(|calls| calls.borrow_mut().clear());
         DELIVERY.set(false);
@@ -780,17 +747,22 @@ mod payment {
                 .finances(),
         );
         TOWN.set(crate::town::openttd_rust_town_new());
-        let mut registry = crate::cargo_registry::TEST_TABLE;
-        registry.spec = registry_spec;
-        registry.bitnum = bitnum;
-        registry.callback_mask = callback_mask;
-        registry.current_payment = current_payment;
-        registry.transit_periods = transit_periods;
-        registry.shared = shared;
-        registry.grffile = grffile;
-        registry.group = group;
-        registry.town_acceptance_effect = town_acceptance_effect;
-        let registry: &'static _ = Box::leak(Box::new(registry));
+        // A valid spec with payment 1024 and the profit callback, which answers 7:
+        // `1024 * 7 * pieces / 8192`.
+        let registry = crate::cargo_registry::TestCargoRegistry::new()
+            .shared(shared)
+            .spec(
+                0,
+                crate::cargotype::CargoSpec {
+                    bitnum: 0,
+                    callback_mask: crate::newgrf_callbacks::CargoCallbackMasks::from_element(
+                        crate::newgrf_callbacks::CargoCallbackMask::ProfitCalc,
+                    ),
+                    group: crate::newgrf_spritegroup::native_group(),
+                    current_payment: 1024,
+                    ..crate::cargotype::CargoSpec::DEFAULT
+                },
+            );
         let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
             pool: companies.slot(),
             ..crate::test_tables::FINANCE
@@ -807,7 +779,6 @@ mod payment {
         }));
         let payment: &'static _ = Box::leak(Box::new(crate::cargo_payment::Services {
             finance,
-            registry,
             resolver,
             shared,
             stations,
@@ -834,6 +805,7 @@ mod payment {
             },
             state,
             front,
+            registry,
         )
     }
     /// The finances' delivered count of cargo 0.
@@ -854,7 +826,7 @@ fn stage_order_and_payment_getter_reentry() {
     let industries = crate::industry::record::fixture::TestIndustries::new();
     industries.add_at(9, |_| ());
     let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
-    let (service, state, front) = payment::fixture(&services());
+    let (service, state, front, _registry) = payment::fixture(&services());
     let veh = list(true);
     let st = list(false);
     payment::LIST.set(veh);
@@ -1037,7 +1009,7 @@ fn merge_age_invalidation_and_pool_failure_fallback() {
 fn all_forced_unloading_selectors() {
     let _pool = packets();
     let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
-    let (s, state, front) = payment::fixture(&services());
+    let (s, state, front, _registry) = payment::fixture(&services());
     for (unload_type, action) in [
         (OrderUnloadType::NoUnload, MoveToAction::MTA_KEEP),
         (OrderUnloadType::Unload, MoveToAction::MTA_DELIVER),
@@ -1116,7 +1088,6 @@ struct Part {
     id: u8,
     list: *mut CargoList,
     record: *mut crate::vehicle_base::VehicleRecord,
-    train: *mut crate::train_state::TrainState,
 }
 /// The part whose record is `v`, borrowed only for the caller's synchronous scope.
 ///
@@ -1161,7 +1132,7 @@ fn capacity_services(s: &Services) -> crate::newgrf_vehicle::Services {
     crate::newgrf_vehicle::test_table_with_members(crate::test_tables::unreachable1, capacity_owner)
         .with_cargo_storage(capacity_storage)
 }
-/// Owns a heap-allocated [`Part`] and its linked `CargoList`, `VehicleRecord`, and `TrainState`
+/// Owns a heap-allocated [`Part`] and its linked `CargoList` and `VehicleRecord`
 /// via raw pointers so moving the wrapper does not alias the shell pointer published in the record.
 struct OwnedPart(*mut Part);
 
@@ -1213,16 +1184,13 @@ impl Drop for OwnedPart {
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
     fn drop(&mut self) {
-        // SAFETY: `self.0` owns live `Part`, `CargoList`, `VehicleRecord`, and `TrainState`
-        // allocations. Reclaim `train` and `self.0` only after `VehicleRecord::delete` destroys
-        // the record referencing them.
+        // SAFETY: `self.0` owns live `Part`, `CargoList` and `VehicleRecord` allocations.
+        // Reclaim `self.0` only after `VehicleRecord::delete` destroys the record referencing it.
         unsafe {
             let list = (*self.0).list;
             let record = (*self.0).record;
-            let train = (*self.0).train;
             clean(list);
             crate::vehicle_base::VehicleRecord::delete(record);
-            drop(Box::from_raw(train));
             drop(Box::from_raw(self.0));
         }
     }
@@ -1232,24 +1200,19 @@ impl Drop for OwnedPart {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn part(cap: u16) -> OwnedPart {
-    let train = Box::into_raw(Box::default());
     let ptr = Box::into_raw(Box::new(Part {
         id: 0,
         list: list(true),
         record: std::ptr::null_mut(),
-        train,
     }));
     let record = crate::vehicle_base::VehicleRecord::new(
         ptr.cast(),
         crate::vehicle_type::VehicleType::VEH_TRAIN,
     );
     VehicleRef::of(record).set_cargo_cap(cap);
-    // SAFETY: `ptr`, `record`, and `train` were just allocated and remain exclusively owned by
-    // the returned `OwnedPart`.
-    unsafe {
-        (*ptr).record = record;
-        (*record).train = train;
-    }
+    // SAFETY: `ptr` and `record` were just allocated and remain exclusively owned by the
+    // returned `OwnedPart`.
+    unsafe { (*ptr).record = record };
     OwnedPart(ptr)
 }
 #[expect(
@@ -1318,7 +1281,7 @@ fn capacity_autoreplace_single_engine_skips_foreign_parts_in_order() {
         link(parts);
         let (front, rear) = (parts[0].record(), parts[4].record());
         // SAFETY: `front` and `rear` are live records in `parts`, and `(*front).train` points to
-        // its raw-owned `TrainState`.
+        // its live `TrainState`.
         unsafe { (*(*front).train).other_multiheaded_part = rear };
         articulate(&parts[1]);
         articulate(&parts[3]);
