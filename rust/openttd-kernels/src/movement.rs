@@ -1253,6 +1253,8 @@ impl MovementServices {
                 return VehicleEnterTileStates::from_base(0);
             }
 
+            // `RoadVehicle::From(v)`.
+            native_assert!(v.r#type() == VehicleType::VEH_ROAD);
             let rv = v.road();
             if unsafe { crate::road::frame(rv) } == RVC_DEPOT_STOP_FRAME {
                 let dir = world.get_road_depot_direction(tile);
@@ -1356,6 +1358,8 @@ impl MovementServices {
                 }
             }
         } else if v.r#type() == VehicleType::VEH_ROAD {
+            // `RoadVehicle::From(v)`.
+            native_assert!(v.r#type() == VehicleType::VEH_ROAD);
             let rv = v.road();
             let state = unsafe { crate::road::state(rv) };
             if state < RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()
@@ -1485,6 +1489,8 @@ impl MovementServices {
                     );
                 }
             } else if v.r#type() == VehicleType::VEH_ROAD {
+                // `RoadVehicle::From(v)`.
+                native_assert!(v.r#type() == VehicleType::VEH_ROAD);
                 let rv = v.road();
 
                 /* Enter tunnel? */
@@ -1561,6 +1567,8 @@ impl MovementServices {
 
                     VehicleType::VEH_ROAD => {
                         w::hit(w::MOVE_ROAD_BRIDGE_ENTER);
+                        // `RoadVehicle::From(v)`.
+                        native_assert!(v.r#type() == VehicleType::VEH_ROAD);
                         unsafe {
                             crate::road::set_state(
                                 v.road(),
@@ -1596,6 +1604,8 @@ impl MovementServices {
                     }
 
                     VehicleType::VEH_ROAD => {
+                        // `RoadVehicle::From(v)`.
+                        native_assert!(v.r#type() == VehicleType::VEH_ROAD);
                         let rv = v.road();
                         if unsafe { crate::road::state(rv) }
                             == RoadVehicleStates::RVSB_WORMHOLE.to_underlying()
