@@ -101,7 +101,7 @@ int RoadVehicle::GetDisplayImageWidth(Point *offset) const
 		offset->x = ScaleSpriteTrad(reference_width) / 2;
 		offset->y = 0;
 	}
-	return ScaleSpriteTrad(this->gcache.cached_veh_length * reference_width / VEHICLE_LENGTH);
+	return ScaleSpriteTrad(this->Record().ground->cache.cached_veh_length * reference_width / VEHICLE_LENGTH);
 }
 
 static void GetRoadVehIcon(EngineID engine, EngineImageType image_type, VehicleSpriteSeq *result)
@@ -262,7 +262,7 @@ void RoadVehicle::UpdateDeltaXY()
 			{ 1, -1}, // DIR_W
 		};
 
-		int half_shorten = (VEHICLE_LENGTH - this->gcache.cached_veh_length) / 2;
+		int half_shorten = (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length) / 2;
 
 		/* For all straight directions, move the bound box to the centre of the vehicle, but keep the size. */
 		this->bounds.offset.x -= half_shorten * _sign_table[DirToDiagDir(this->GetDirection())].x;
@@ -273,27 +273,27 @@ void RoadVehicle::UpdateDeltaXY()
 				/* Shorten southern corner of the bounding box according the vehicle length. */
 			case DIR_NE:
 				this->bounds.origin.x = -3;
-				this->bounds.extent.x = this->gcache.cached_veh_length;
+				this->bounds.extent.x = this->Record().ground->cache.cached_veh_length;
 				this->bounds.offset.x = 1;
 				break;
 
 			case DIR_NW:
 				this->bounds.origin.y = -3;
-				this->bounds.extent.y = this->gcache.cached_veh_length;
+				this->bounds.extent.y = this->Record().ground->cache.cached_veh_length;
 				this->bounds.offset.y = 1;
 				break;
 
 				/* Move northern corner of the bounding box down according to vehicle length. */
 			case DIR_SW:
-				this->bounds.origin.x = -3 + (VEHICLE_LENGTH - this->gcache.cached_veh_length);
-				this->bounds.extent.x = this->gcache.cached_veh_length;
-				this->bounds.offset.x = 1 - (VEHICLE_LENGTH - this->gcache.cached_veh_length);
+				this->bounds.origin.x = -3 + (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length);
+				this->bounds.extent.x = this->Record().ground->cache.cached_veh_length;
+				this->bounds.offset.x = 1 - (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length);
 				break;
 
 			case DIR_SE:
-				this->bounds.origin.y = -3 + (VEHICLE_LENGTH - this->gcache.cached_veh_length);
-				this->bounds.extent.y = this->gcache.cached_veh_length;
-				this->bounds.offset.y = 1 - (VEHICLE_LENGTH - this->gcache.cached_veh_length);
+				this->bounds.origin.y = -3 + (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length);
+				this->bounds.extent.y = this->Record().ground->cache.cached_veh_length;
+				this->bounds.offset.y = 1 - (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length);
 				break;
 
 			default:

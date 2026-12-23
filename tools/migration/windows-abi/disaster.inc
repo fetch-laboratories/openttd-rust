@@ -40,7 +40,6 @@ static std::string DisasterCoalHeadline()
 static void (*AbiNewsGetString)(uint32_t string, const OpenTTDRustEncodedParameter *args, OpenTTDStringParameterSlot *slots, size_t count, OpenTTDRustStringSink sink, void *target) noexcept = nullptr;
 static void Disasters()
 {
-	using StateOwner = std::unique_ptr<OpenTTDDisasterState, decltype(&openttd_rust_disaster_state_destroy)>;
 	DisasterProbe probe;
 	_disaster_probe = &probe;
 	OpenTTDSharedServices shared = OpenTTDFixtureSharedServices(&probe, DisasterProbeRandom);
@@ -57,15 +56,15 @@ static void Disasters()
 	OpenTTDDisasterServices services{};
 	services.shared = &shared;
 	services.vehicles = &vehicles;
-	StateOwner state(openttd_rust_disaster_state_create(), openttd_rust_disaster_state_destroy);
-	probe.record.disaster = state.get();
-	auto *address = state.get(); state->state = 65535; state->flags = 0xAB; state->image_override = UINT32_MAX;
+	const std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> states{openttd_rust_vehicle_record_new(nullptr, VEH_DISASTER), openttd_rust_vehicle_record_delete};
+	OpenTTDDisasterState *state = probe.record.disaster = states->disaster;
+	state->state = 65535; state->flags = 0xAB; state->image_override = UINT32_MAX;
 	uint16_t *delay = openttd_rust_disaster_delay(); *delay = 0;
 	openttd_rust_clock_disaster_daily(&services, nullptr); CHECK(*delay == 65535 && probe.draws == 0);
 	*delay = 1; probe.random = 511;
 	openttd_rust_clock_disaster_daily(&services, nullptr); CHECK(*delay == 1241 && probe.draws == 1);
 	probe.random = 0;
-	CHECK(delay == openttd_rust_disaster_delay() && state.get() == address && state->state == 65535 && state->flags == 0xAB && state->image_override == UINT32_MAX);
+	CHECK(delay == openttd_rust_disaster_delay() && state->state == 65535 && state->flags == 0xAB && state->image_override == UINT32_MAX);
 	CHECK(!openttd_rust_disaster_tick(&services, &probe.record));
 	CHECK(probe.record.age == 8881 && probe.record.tick_counter == 0 && probe.deletes == 1 && probe.draws == 1);
 

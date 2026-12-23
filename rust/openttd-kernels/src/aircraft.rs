@@ -196,22 +196,52 @@ const AIRPORT_TERMINAL_MAPPING: [MovementTerminalMapping; 11] = [
     },
 ];
 
-/// The Rust-owned fields of `Aircraft`, at their original widths. `cache_padding` keeps the
-/// layout of `AircraftCache` before the scalar fields.
-#[repr(C)]
-pub struct AircraftState {
-    pub cached_max_range_sqr: u32,
-    pub cached_max_range: u16,
-    pub cache_padding: u16,
-    pub crashed_counter: u16,
-    pub targetairport: u16,
-    pub pos: u8,
-    pub previous_pos: u8,
-    pub state: u8,
-    pub last_direction: u8,
-    pub number_consecutive_turns: u8,
-    pub turn_counter: u8,
-    pub flags: u8,
+crate::abi::shared_records! {
+    fn abi_record;
+    /// The members `Aircraft` adds to `Vehicle`, `AircraftCache`'s first.
+    "OpenTTDAircraftState" ["aircraft_state"] => pub struct AircraftState {
+        /// `acache.cached_max_range_sqr`: cached squared maximum range.
+        pub cached_max_range_sqr: u32,
+        /// `acache.cached_max_range`: cached maximum range.
+        pub cached_max_range: u16,
+        /// Timer for handling crash animations.
+        pub crashed_counter: u16,
+        /// Airport to go to next.
+        pub targetairport: StationID,
+        /// Next desired position of the aircraft.
+        pub pos: u8,
+        /// Previous desired position of the aircraft.
+        pub previous_pos: u8,
+        /// State of the airport. @see `AirportMovementStates`
+        pub state: u8,
+        pub last_direction: Direction,
+        /// Protection to prevent the aircraft of making a lot of turns in order to reach a
+        /// specific point.
+        pub number_consecutive_turns: u8,
+        /// Ticks between each turn to prevent > 45 degree turns.
+        pub turn_counter: u8,
+        /// Aircraft flags. @see `AirVehicleFlags`
+        pub flags: u8,
+    }
+}
+
+impl AircraftState {
+    /// `Aircraft()`: the members' defaults.
+    pub(crate) const fn new() -> Self {
+        Self {
+            cached_max_range_sqr: 0,
+            cached_max_range: 0,
+            crashed_counter: 0,
+            targetairport: StationID::Invalid,
+            pos: 0,
+            previous_pos: 0,
+            state: 0,
+            last_direction: Direction::INVALID_DIR,
+            number_consecutive_turns: 0,
+            turn_counter: 0,
+            flags: 0,
+        }
+    }
 }
 
 /// A live aircraft handle: its vehicle record, its aircraft state (null for a disaster
@@ -226,16 +256,15 @@ pub struct Vehicle {
 
 /// One accessor pair for each field of `AircraftState`.
 macro_rules! aircraft_fields {
-    ($($(#[$doc:meta])* $field:ident, $set:ident: $ty:ty => $wrap:expr, $raw:expr;)*) => {
+    ($($(#[$doc:meta])* $field:ident, $set:ident: $ty:ty;)*) => {
         impl Vehicle {
             $(
                 $(#[$doc])*
                 pub(crate) fn $field(self) -> $ty {
-                    let raw = crate::raw_field::read_field!(self.state, $field);
-                    $wrap(raw)
+                    crate::raw_field::read_field!(self.state, $field)
                 }
                 pub(crate) fn $set(self, value: $ty) {
-                    crate::raw_field::write_field!(self.state, $field, $raw(value));
+                    crate::raw_field::write_field!(self.state, $field, value);
                 }
             )*
         }
@@ -243,28 +272,28 @@ macro_rules! aircraft_fields {
 }
 aircraft_fields! {
     /// `pos`: next desired position of the aircraft.
-    pos, set_pos: u8 => std::convert::identity, std::convert::identity;
+    pos, set_pos: u8;
     /// `previous_pos`: previous desired position of the aircraft.
-    previous_pos, set_previous_pos: u8 => std::convert::identity, std::convert::identity;
+    previous_pos, set_previous_pos: u8;
     /// `state`: state of the airport, see `AirportMovementStates`.
-    state, set_state: u8 => std::convert::identity, std::convert::identity;
+    state, set_state: u8;
     /// `targetairport`: airport to go to next.
-    targetairport, set_targetairport: StationID => StationID::from_base, |s: StationID| s.base();
+    targetairport, set_targetairport: StationID;
     /// `last_direction`.
-    last_direction, set_last_direction: Direction => Direction::from_underlying, |d: Direction| d.to_underlying();
+    last_direction, set_last_direction: Direction;
     /// `number_consecutive_turns`: protection to prevent the aircraft of making a lot of
     /// turns in order to reach a specific point.
-    number_consecutive_turns, set_number_consecutive_turns: u8 => std::convert::identity, std::convert::identity;
+    number_consecutive_turns, set_number_consecutive_turns: u8;
     /// `turn_counter`: ticks between each turn to prevent > 45 degree turns.
-    turn_counter, set_turn_counter: u8 => std::convert::identity, std::convert::identity;
+    turn_counter, set_turn_counter: u8;
     /// `flags`: aircraft flags, see `AirVehicleFlags`.
-    flags, set_flags: u8 => std::convert::identity, std::convert::identity;
+    flags, set_flags: u8;
     /// `crashed_counter`: timer for handling crash animations.
-    crashed_counter, set_crashed_counter: u16 => std::convert::identity, std::convert::identity;
+    crashed_counter, set_crashed_counter: u16;
     /// `acache.cached_max_range`: cached maximum range.
-    cached_max_range, set_cached_max_range: u16 => std::convert::identity, std::convert::identity;
+    cached_max_range, set_cached_max_range: u16;
     /// `acache.cached_max_range_sqr`: cached squared maximum range.
-    cached_max_range_sqr, set_cached_max_range_sqr: u32 => std::convert::identity, std::convert::identity;
+    cached_max_range_sqr, set_cached_max_range_sqr: u32;
 }
 impl Vehicle {
     /// `RustAircraftVehicle(v)` over the live aircraft record `v` at pool index `id`: the
@@ -275,6 +304,11 @@ impl Vehicle {
             state: v.aircraft_state(),
             id: id.base(),
         }
+    }
+    /// The handle of the live aircraft `v` for the members of its state alone, where the
+    /// caller has no `VehicleID` at hand and none is read.
+    pub(crate) fn without_index(v: VehicleRef) -> Self {
+        Self::of(v, VehicleID::Invalid)
     }
     /// `Aircraft::From(v)`: the handle of a vehicle that is an aircraft, at pool index `id`,
     /// with `Aircraft::From`'s type assertion.
@@ -3295,18 +3329,14 @@ pub(crate) const fn is_normal_aircraft(subtype: u8) -> bool {
 /// `GetTargetAirportIfValid` of the live aircraft `v`, for callers outside the controller:
 /// returns the aircraft's target station if `v->targetairport` is a valid station with an
 /// airport, null if invalid. The controller's method counts each leaf call for its witness.
-#[allow(
-    unsafe_code,
-    reason = "a field-sized load of the live aircraft's state and its leaves"
-)]
+#[allow(unsafe_code, reason = "calls the aircraft table's station leaf")]
 pub(crate) fn get_target_airport_if_valid(leaves: &Leaves, v: VehicleRef) -> *const Station {
     target_airport_if_valid(
         || native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT),
         || {
-            // SAFETY: A live aircraft's state; one field-sized load.
-            let targetairport = unsafe { (*v.aircraft_state()).targetairport };
+            let targetairport = Vehicle::without_index(v).targetairport();
             // SAFETY: `Station::GetIfValid` takes any ID.
-            unsafe { (leaves.station)(targetairport) }
+            unsafe { (leaves.station)(targetairport.base()) }
         },
         |st| leaves.airport_tile(st),
     )
@@ -3338,33 +3368,6 @@ pub(crate) fn speed_old_units(speed: u32) -> u32 {
     (speed.cast_signed().wrapping_mul(10) / 128).cast_unsigned()
 }
 
-/// Allocate the canonical private state once for every ordinary/indexed aircraft shell.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_aircraft_state_new() -> *mut AircraftState {
-    Box::into_raw(Box::new(AircraftState {
-        cached_max_range_sqr: 0,
-        cached_max_range: 0,
-        cache_padding: 0,
-        crashed_counter: 0,
-        targetairport: StationID::Invalid.base(),
-        pos: 0,
-        previous_pos: 0,
-        state: 0,
-        last_direction: Direction::INVALID_DIR.to_underlying(),
-        number_consecutive_turns: 0,
-        turn_counter: 0,
-        flags: 0,
-    }))
-}
-/// Destroy the sole owner after the C++ shell's `PreDestructor` and scalar aliases end.
-/// # Safety
-/// The allocation is live, uniquely owned, and no scalar access remains active.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_state_destroy(state: *mut AircraftState) {
-    unsafe {
-        drop(Box::from_raw(state));
-    }
-}
 /// Allocate the station airport's canonical mask, independently of service ownership.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_airport_blocks_new() -> *mut AirportBlocks {
@@ -3738,20 +3741,6 @@ crate::abi::layouts! {
         y,
         flags,
         direction,
-    };
-    "OpenTTDAircraftState" ["probe"] => AircraftState {
-        cached_max_range_sqr,
-        cached_max_range,
-        cache_padding,
-        crashed_counter,
-        targetairport,
-        pos,
-        previous_pos,
-        state,
-        last_direction,
-        number_consecutive_turns,
-        turn_counter,
-        flags,
     };
     "OpenTTDAircraftVehicle" ["probe"] => Vehicle {
         handle,

@@ -334,6 +334,24 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.no_servicing_if_no_breakdowns.read() }
     }
+    /// `_settings_game.order.gradual_loading`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "a field-sized load through the setting's address"
+    )]
+    pub(crate) fn gradual_loading(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.gradual_loading.read() }
+    }
+    /// `_settings_game.order.improved_load`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "a field-sized load through the setting's address"
+    )]
+    pub(crate) fn improved_load(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.improved_load.read() }
+    }
     /// `_settings_game.vehicle.freight_trains`; one field-sized load.
     pub(crate) fn freight_trains(&self) -> u8 {
         // SAFETY: As `road_side`.

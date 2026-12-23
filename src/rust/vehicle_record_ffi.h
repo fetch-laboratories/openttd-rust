@@ -3,7 +3,16 @@
 #ifndef RUST_VEHICLE_RECORD_FFI_H
 #define RUST_VEHICLE_RECORD_FFI_H
 #include "call_ffi.h"
+#include <concepts>
 #include "abi-record-vehicle.h"
+/** Exact types only: #WindowNumber converts to any class, so a plain overload makes its comparisons ambiguous. */
+template <std::same_as<NewGRFCache> T>
+inline bool operator==(const T &a, const T &b)
+{
+	return a.position_consist_length == b.position_consist_length && a.position_same_id_length == b.position_same_id_length &&
+			a.consist_cargo_information == b.consist_cargo_information && a.company_information == b.company_information &&
+			a.position_in_vehicle == b.position_in_vehicle && a.cache_valid == b.cache_valid;
+}
 struct Vehicle;
 struct OpenTTDSharedServices;
 /** Canonical native identity of a live shared record; null stays null. */

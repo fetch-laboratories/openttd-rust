@@ -67,54 +67,6 @@ crate::abi::shared_records! {
     }
 }
 
-/// `NewGRFCache`: cached often queried values common to all vehicles. One allocation per C++
-/// shell, which C++ aliases as `Vehicle::grf_cache` and the vehicle record's `grf_cache`
-/// member addresses.
-#[repr(C)]
-#[derive(Default)]
-pub struct NewGRFCache {
-    /* Values calculated when they are requested for the first time after invalidating the NewGRF cache. */
-    /// Cache for `NewGRF` var 40.
-    position_consist_length: u32,
-    /// Cache for `NewGRF` var 41.
-    position_same_id_length: u32,
-    /// Cache for `NewGRF` var 42. (Note: The cargotype is untranslated in the cache because the
-    /// accessing GRF is yet unknown.)
-    consist_cargo_information: u32,
-    /// Cache for `NewGRF` var 43.
-    company_information: u32,
-    /// Cache for `NewGRF` var 4D.
-    position_in_vehicle: u32,
-    /// Bitset that indicates which cache values are valid.
-    cache_valid: u8,
-}
-
-#[cfg(test)]
-impl NewGRFCache {
-    /// A cache whose `cache_valid` bits are `valid`, for tests that observe an invalidation.
-    pub(crate) fn with_valid(valid: u8) -> Self {
-        Self {
-            cache_valid: valid,
-            ..Self::default()
-        }
-    }
-    /// The cache's `cache_valid` bits.
-    pub(crate) fn valid(&self) -> u8 {
-        self.cache_valid
-    }
-}
-
-/// The shell's `NewGRFCache` and `vcache.cached_vis_effect`, one allocation. The first member
-/// is the `NewGRFCache` C++ aliases.
-#[repr(C)]
-#[derive(Default)]
-struct VehicleCacheOwner {
-    /// `Vehicle::grf_cache`.
-    grf: NewGRFCache,
-    /// `Vehicle::vcache.cached_vis_effect`.
-    visual_effect: u8,
-}
-
 /// The vehicle resolver table, which C++ fills. Each member reader is the one binding of a
 /// member of the C++ shell; Rust reads it through `VehicleRef`'s or `train::Handle`'s reader.
 #[repr(C)]
@@ -158,12 +110,12 @@ impl Services {
     }
 }
 
-#[expect(unsafe_code, reason = "a field-sized load of the live record's link")]
 impl VehicleRef {
-    /// `Vehicle::grf_cache`: the shell's `NewGRFCache`, through the record's `grf_cache`
-    /// member, which the shell stores where it allocates the cache.
-    pub(crate) fn grf_cache(self) -> *mut NewGRFCache {
-        crate::raw_field::read_field!(self.0.as_ptr(), grf_cache)
+    /// `&Vehicle::grf_cache`, for its readers and writers in place.
+    #[expect(unsafe_code, reason = "addresses a field of the live record")]
+    pub(crate) fn grf_cache(self) -> *mut crate::vehicle_base::NewGRFCache {
+        // SAFETY: The module's live record; the address forms no reference.
+        unsafe { &raw mut (*self.0.as_ptr()).grf_cache }
     }
 }
 
@@ -1731,6 +1683,8 @@ unsafe fn vehicle_get_variable(
         }
 
         VehicleType::VEH_ROAD => {
+            // `RoadVehicle::From(v)`.
+            native_assert!(v.r#type() == VehicleType::VEH_ROAD);
             let rv = v.road();
             // SAFETY: A live road vehicle's state; each reader is one field-sized load.
             unsafe {
@@ -1754,14 +1708,17 @@ unsafe fn vehicle_get_variable(
             }
         }
 
-        VehicleType::VEH_AIRCRAFT => match variable.wrapping_sub(0x80) {
-            0x62 => return u32::from(map_aircraft_movement_state(s, v).0), // Current movement state
-            // Airport to which the action refers
-            // SAFETY: A live aircraft's state; one field-sized load.
-            0x63 => return u32::from(unsafe { (*v.aircraft_state()).targetairport }),
-            0x66 => return u32::from(map_aircraft_movement_action(v).0), // Current movement action
-            _ => {}
-        },
+        VehicleType::VEH_AIRCRAFT => {
+            // `Aircraft::From(v)`.
+            native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT);
+            let a = crate::aircraft::Vehicle::without_index(v);
+            match variable.wrapping_sub(0x80) {
+                0x62 => return u32::from(map_aircraft_movement_state(s, v).0), // Current movement state
+                0x63 => return u32::from(a.targetairport().base()), // Airport to which the action refers
+                0x66 => return u32::from(map_aircraft_movement_action(v).0), // Current movement action
+                _ => {}
+            }
+        }
 
         _ => {}
     }
@@ -2272,7 +2229,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_scope_variable(
 /// `Vehicle::InvalidateNewGRFCache`: invalidates cached `NewGRF` variables.
 #[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) fn invalidate_newgrf_cache(v: VehicleRef) {
-    // SAFETY: The module's contract: the shell's cache, one field-sized store.
+    // SAFETY: The module's contract: the record's cache, one field-sized store.
     unsafe {
         (*v.grf_cache()).cache_valid = 0;
     }
@@ -2308,35 +2265,6 @@ pub unsafe extern "C" fn openttd_rust_vehicle_invalidate_newgrf_cache_of_chain(
     v: *mut VehicleRecord,
 ) {
     invalidate_newgrf_cache_of_chain(VehicleRef::of(v));
-}
-
-/// A new shell's `NewGRFCache` and visual effect, default-initialised.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_grf_cache_new() -> *mut NewGRFCache {
-    Box::into_raw(Box::<VehicleCacheOwner>::default()).cast()
-}
-
-/// The address of the visual effect of the cache `cache` allocated.
-///
-/// # Safety
-/// `cache` is a live allocation of [`openttd_rust_vehicle_grf_cache_new`].
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_visual_cache(cache: *mut NewGRFCache) -> *mut u8 {
-    // SAFETY: The caller's contract; the address forms no reference.
-    unsafe { &raw mut (*cache.cast::<VehicleCacheOwner>()).visual_effect }
-}
-
-/// Release the allocation of [`openttd_rust_vehicle_grf_cache_new`].
-///
-/// # Safety
-/// `cache` is a live allocation of [`openttd_rust_vehicle_grf_cache_new`], released once.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_grf_cache_delete(cache: *mut NewGRFCache) {
-    // SAFETY: The caller's contract.
-    drop(unsafe { Box::from_raw(cache.cast::<VehicleCacheOwner>()) });
 }
 
 /// `UsesWagonOverride`: check if a wagon is currently using a wagon override.
@@ -2828,7 +2756,6 @@ crate::abi::layouts! {
         shared,
         vehicle,
     };
-    "NewGRFCache" ["vehicle_resolver"] => NewGRFCache { position_consist_length, position_same_id_length, consist_cargo_information, company_information, position_in_vehicle, cache_valid };
 }
 
 /// Test-only table with every leaf unreachable; its private fields keep it in this module.

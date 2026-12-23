@@ -518,10 +518,6 @@ mod pool {
                 .cast::<crate::vehicle_base::VehicleRecord>();
             PoolCore::retire_record(pool(), index);
             if !KEEPS_RECORDS.get() {
-                let owner = (*record).effect;
-                if !owner.is_null() {
-                    crate::effect::openttd_rust_effect_destroy(owner);
-                }
                 VehicleRecord::delete(record);
             }
             PoolCore::free_item(pool(), SIZE, index);
@@ -570,18 +566,14 @@ mod pool {
         TestPool { core, previous }
     }
     /// `new (VehicleID(index)) EffectVehicle()` of type `EV_BREAKDOWN_SMOKE`: shell, then its
-    /// fresh canonical record and its owner, with a `progress` whose next tick reads the
+    /// fresh canonical record, with a `progress` whose next tick reads the
     /// sprite. Its `animation_state` 0 survives `BreakdownSmokeTick`.
-    #[expect(
-        unsafe_code,
-        reason = "allocates the effect owner and initializes the fresh VehicleRecord"
-    )]
+    #[expect(unsafe_code, reason = "initializes the fresh VehicleRecord")]
     fn new_vehicle(index: usize) -> *mut Shell {
         let shell = new_vehicle_of(index, VehicleType::VEH_EFFECT);
         let fresh = record(index);
         // SAFETY: The fresh record.
         unsafe {
-            (*fresh).effect = crate::effect::openttd_rust_effect_new();
             (*fresh).progress = 7;
         }
         VehicleRef::of(fresh).set_subtype(
@@ -593,7 +585,7 @@ mod pool {
     #[expect(unsafe_code, reason = "sets animation_state on the live effect owner")]
     fn expire(index: usize) {
         // SAFETY: The live effect's owner.
-        unsafe { crate::effect::openttd_rust_effect_set_animation((*record(index)).effect, 1) };
+        unsafe { (*(*record(index)).effect).animation_state = 1 };
     }
     /// `new (VehicleID(index)) Vehicle(kind)`.
     #[expect(
@@ -666,7 +658,7 @@ mod pool {
         // SAFETY: The expired effect's live owner and record.
         let (animation_state, progress) = unsafe {
             (
-                crate::effect::openttd_rust_effect_get_animation((*vehicle.0.as_ptr()).effect),
+                (*(*vehicle.0.as_ptr()).effect).animation_state,
                 (*vehicle.0.as_ptr()).progress,
             )
         };
@@ -1357,10 +1349,7 @@ mod pool {
     }
     /// A road vehicle part at `index` that is not a front engine, with engine number `engine`,
     /// its road and ground owners and the day counter `day_counter`.
-    #[expect(
-        unsafe_code,
-        reason = "allocates road and ground owners and initializes the fresh record"
-    )]
+    #[expect(unsafe_code, reason = "initializes the fresh record")]
     fn road_part(
         index: usize,
         engine: crate::engine_type::EngineID,
@@ -1368,11 +1357,8 @@ mod pool {
     ) -> *mut VehicleRecord {
         new_vehicle_of(index, VehicleType::VEH_ROAD);
         let part = record(index);
-        // SAFETY: The fresh record; the owners and the cache live for the isolated child.
+        // SAFETY: The fresh record.
         unsafe {
-            (*part).grf_cache = Box::leak(Box::default());
-            (*part).road = road::openttd_rust_road_new().cast();
-            (*part).ground = ground_vehicle::openttd_rust_ground_new();
             (*part).engine_type = engine;
             (*part).day_counter = day_counter;
         }
@@ -1532,19 +1518,12 @@ mod pool {
     /// vehicle of `kind` with `subtype` at index 0 reaches its handler's first leaf, which
     /// `vehicle` names. That leaf ends the child through the native assertion policy, so the
     /// handler goes no further than it.
-    #[expect(unsafe_code, reason = "allocates the ground owner on record 0")]
     fn day_arm(kind: VehicleType, subtype: u8, calendar: bool, vehicle: VehicleServices) {
         let _pool = new_pool();
         in_normal_play(0);
         new_vehicle_of(0, kind);
         let v = record(0);
         VehicleRef::of(v).set_subtype(subtype);
-        // SAFETY: The fresh record; its ground owner, which the 32-day callback's resolver
-        // reads, lives for the isolated child. No handler reaches a controller owner before
-        // the leaf that ends the child.
-        unsafe {
-            (*v).ground = ground_vehicle::openttd_rust_ground_new();
-        }
         if !calendar {
             // `EconomyAgeVehicle` takes the economy age to `VEHICLE_PROFIT_MIN_AGE + 1`.
             VehicleRef::of(v).set_economy_age(crate::vehicle_func::VEHICLE_PROFIT_MIN_AGE);

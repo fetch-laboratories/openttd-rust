@@ -173,7 +173,7 @@ static void GetRotorOverrideSprite(EngineID engine, const struct Aircraft *v, En
 	bool rotor_in_gui = image_type != EIT_ON_MAP;
 	VehicleResolverObject object(engine, v, VehicleResolverObject::WO_SELF, rotor_in_gui, CBID_NO_CALLBACK);
 	result->Clear();
-	uint rotor_pos = v == nullptr || rotor_in_gui ? 0 : v->Next()->Next()->state;
+	uint rotor_pos = v == nullptr || rotor_in_gui ? 0 : v->Next()->Next()->Record().aircraft->state;
 
 	bool sprite_stack = e->Record().info.misc_flags.Test(EngineMiscFlag::SpriteStack);
 	uint max_stack = sprite_stack ? static_cast<uint>(std::size(result->seq)) : 1;

@@ -59,37 +59,16 @@ void GetAircraftFlightLevelBounds(const Vehicle *v, int *min, int *max);
 template <class T>
 int GetAircraftFlightLevel(T *v, bool takeoff = false);
 
-/** Variables that are cached to improve performance and such. */
-struct AircraftCache {
-	uint32_t cached_max_range_sqr = 0; ///< Cached squared maximum range.
-	uint16_t cached_max_range = 0; ///< Cached maximum range.
-};
-
-static_assert(sizeof(AircraftCache) == 8 && alignof(AircraftCache) == alignof(uint32_t) && offsetof(AircraftCache, cached_max_range) == 4);
-static_assert(sizeof(StationID) == 2 && alignof(StationID) == alignof(uint16_t) && sizeof(Direction) == 1);
-static_assert(std::is_trivially_destructible_v<StationID> && std::is_trivially_destructible_v<Direction> && std::is_trivially_destructible_v<AircraftCache>);
-
 /**
  * Aircraft, helicopters, rotors and their shadows belong to this class.
  */
 struct Aircraft final : public SpecializedVehicle<Aircraft, VEH_AIRCRAFT> {
-	std::unique_ptr<OpenTTDAircraftState, decltype(&openttd_rust_aircraft_state_destroy)> rust_state{openttd_rust_aircraft_state_new(), openttd_rust_aircraft_state_destroy};
-	uint16_t &crashed_counter = this->rust_state->crashed_counter;
-	uint8_t &pos = this->rust_state->pos;
-	uint8_t &previous_pos = this->rust_state->previous_pos;
-	/* Start the typed C++ lifetimes in fixed Rust storage before publishing aliases.
-	 * Defaults match the original fields. Rust accesses only the corresponding raw
-	 * primitive bytes; trivial C++ lifetimes end when rust_state frees the allocation. */
-	StationID &targetairport = *new (std::addressof(this->rust_state->targetairport)) StationID{StationID::Invalid()};
-	uint8_t &state = this->rust_state->state;
-	Direction &last_direction = *new (std::addressof(this->rust_state->last_direction)) Direction{INVALID_DIR};
-	uint8_t &number_consecutive_turns = this->rust_state->number_consecutive_turns;
-	uint8_t &turn_counter = this->rust_state->turn_counter;
-	uint8_t &flags = this->rust_state->flags;
-	AircraftCache &acache = *new (std::addressof(this->rust_state->cached_max_range_sqr)) AircraftCache{};
+	/** Airport to go to next. */
+	StationID GetTargetAirport() const { return StationID{this->record->aircraft->targetairport}; }
+	void SetTargetAirport(StationID station) { this->record->aircraft->targetairport = station.base(); }
 
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
-	Aircraft() : SpecializedVehicleBase() { this->record->aircraft = this->rust_state.get(); }
+	Aircraft() : SpecializedVehicleBase() {}
 	/** We want to 'destruct' the right class. */
 	virtual ~Aircraft() { this->PreDestructor(); }
 
@@ -134,7 +113,7 @@ struct Aircraft final : public SpecializedVehicle<Aircraft, VEH_AIRCRAFT> {
 	 */
 	uint16_t GetRange() const
 	{
-		return this->acache.cached_max_range;
+		return this->record->aircraft->cached_max_range;
 	}
 };
 

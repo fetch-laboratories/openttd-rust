@@ -1,9 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file newgrf_vehicle_ffi.h The Rust vehicle scope record, the shell's NewGRF cache and the vehicle resolver exports C++ calls. */
+/** @file newgrf_vehicle_ffi.h The Rust vehicle scope record and the vehicle resolver exports C++ calls. */
 #ifndef RUST_NEWGRF_VEHICLE_FFI_H
 #define RUST_NEWGRF_VEHICLE_FFI_H
 #include "../engine_type.h"
-struct NewGRFCache;
 struct OpenTTDVehicle;
 struct OpenTTDResolverObject;
 struct OpenTTDVehicleResolverServices;
@@ -13,9 +12,6 @@ struct SpriteGroup;
 #include "abi-record-vehicle_resolver.h"
 const OpenTTDVehicleResolverServices &GetRustVehicleResolverServices() noexcept;
 extern "C" {
-NewGRFCache *openttd_rust_vehicle_grf_cache_new();
-void openttd_rust_vehicle_grf_cache_delete(NewGRFCache *);
-uint8_t *openttd_rust_vehicle_visual_cache(NewGRFCache *);
 void openttd_rust_vehicle_invalidate_newgrf_cache(const OpenTTDVehicle *);
 void openttd_rust_vehicle_invalidate_newgrf_cache_of_chain(const OpenTTDVehicle *);
 void openttd_rust_vehicle_grf_fill(const OpenTTDVehicleResolverServices *, const OpenTTDVehicle *);

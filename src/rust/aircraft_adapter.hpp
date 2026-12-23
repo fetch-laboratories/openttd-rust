@@ -144,8 +144,8 @@ const OpenTTDAircraftLeaves &GetRustAircraftLeaves() noexcept { return _aircraft
 void SetAircraftPosition(Aircraft *v, int x, int y, int z) { openttd_rust_aircraft_position(&_aircraft_leaves, RustAircraftVehicle(v), x, y, z); }
 void UpdateAircraftCache(Aircraft *v, bool update_range) { openttd_rust_aircraft_cache(&_aircraft_leaves, RustAircraftVehicle(v), update_range); }
 void GetAircraftFlightLevelBounds(const Vehicle *v, int *min, int *max) { openttd_rust_aircraft_flight_bounds(&_aircraft_leaves, RustAircraftVehicle(const_cast<Vehicle *>(v)), min, max); }
-static uint8_t &GetFlightFlags(Aircraft *v) { return v->flags; }
-static uint8_t &GetFlightFlags(DisasterVehicle *v) { return v->Flags(); }
+static uint8_t &GetFlightFlags(Aircraft *v) { return v->Record().aircraft->flags; }
+static uint8_t &GetFlightFlags(DisasterVehicle *v) { return v->Record().disaster->flags; }
 template <class T> int GetAircraftFlightLevel(T *v, bool takeoff) { return openttd_rust_aircraft_flight_level(&_aircraft_leaves, RustAircraftVehicle(v), &GetFlightFlags(v), takeoff); }
 template int GetAircraftFlightLevel(DisasterVehicle *v, bool takeoff);
 template int GetAircraftFlightLevel(Aircraft *v, bool takeoff);
@@ -161,7 +161,7 @@ ClosestDepot Aircraft::FindClosestDepot()
 Station *GetTargetAirportIfValid(const Aircraft *v)
 {
 	assert(v->GetType() == VEH_AIRCRAFT);
-	Station *st = RustStationIfValid<Station *>(v->targetairport.base());
+	Station *st = RustStationIfValid<Station *>(v->Record().aircraft->targetairport);
 	return st == nullptr || RustStationAirportTile(st) == INVALID_TILE.base() ? nullptr : st;
 }
 void ReleaseAircraftAirportBlocks(const Aircraft *v) { openttd_rust_aircraft_release_blocks(&_aircraft_leaves, RustAircraftVehicle(const_cast<Aircraft *>(v))); }

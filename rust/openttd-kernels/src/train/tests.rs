@@ -39,10 +39,9 @@ mod handle_tests {
                 kind,
             ))
         };
-        let owner = std::ptr::NonNull::<crate::train_state::TrainState>::dangling().as_ptr();
         let train = record(VehicleType::VEH_TRAIN);
         // SAFETY: The test's fresh record, which it leaks.
-        unsafe { (*train.0.as_ptr()).train = owner };
+        let owner = unsafe { (*train.0.as_ptr()).train };
         let handle = super::super::Handle::from_vehicle(train);
         assert_eq!((handle.record, handle.owner), (train.0.as_ptr(), owner));
         assert_eq!(FAILED.load(Ordering::Relaxed), 0);
@@ -205,30 +204,11 @@ mod bodies {
                 std::ptr::null_mut(),
                 VehicleType::VEH_TRAIN,
             );
-            let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
-                current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-                    r#type: OrderType::OT_NOTHING.to_underlying(),
-                    flags: 0,
-                    dest: 0,
-                    refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.base(),
-                    wait_time: 0,
-                    travel_time: 0,
-                    max_speed: u16::MAX,
-                }),
-                orders: std::ptr::null_mut(),
-                next_shared: std::ptr::null_mut(),
-                previous_shared: std::ptr::null_mut(),
-            }));
-            // SAFETY: A fresh record; the test owns it and the owners it links.
+            // SAFETY: A fresh record, which the test owns.
             unsafe {
-                (*record).train = crate::train_state::openttd_rust_train_state_new();
-                (*record).ground =
-                    Box::leak(Box::new(crate::ground_vehicle::GroundState::default()));
-                (*record).first = record;
                 (*record).owner = owner;
                 (*record).tile = TILE;
                 (*record).subtype = subtype;
-                (*record).orders = orders;
                 (*record).direction = crate::direction_type::Direction::DIR_NE;
             }
             Self {
@@ -283,9 +263,8 @@ mod bodies {
             i64::from(v.tick_counter()) * 1_000 + i64::from(v.current_order_time())
         }
         let f = Fixture::new(LOCAL, front_engine(), &SHARED, &VEHICLE);
-        // SAFETY: The fixture's fresh record; the consist lives for the test.
+        // SAFETY: The fixture's fresh record.
         unsafe {
-            (*f.record).consist = crate::orders::openttd_rust_consist_new();
             (*f.record).vehstatus = crate::vehicle_base::VehStates::from_element(VehState::Stopped);
         }
         RECORD.set(f.record);
@@ -371,10 +350,10 @@ mod bodies {
         );
         // SAFETY: The fixture's live record and order.
         unsafe {
-            let order = (*(*f.record).orders).current_order.as_mut_ptr();
-            (*order).r#type = OrderType::OT_GOTO_STATION.to_underlying()
+            let order = &mut (*(*f.record).orders).current_order;
+            order.r#type = OrderType::OT_GOTO_STATION.to_underlying()
                 | (OrderStopLocation::End.to_underlying() << 4);
-            (*order).dest = STATION.base();
+            order.dest = STATION.base();
             crate::services_assert::bind_test_policy(no_assertion, f.shared);
         }
         f.game().get_train_stop_location(STATION, TILE, f.train());
@@ -784,11 +763,7 @@ mod bodies {
         ) -> Handle {
             // SAFETY: The test's live record and its owners.
             unsafe {
-                if (*record).train.is_null() {
-                    (*record).train = crate::train_state::openttd_rust_train_state_new();
-                    (*record).ground =
-                        Box::leak(Box::new(crate::ground_vehicle::GroundState::default()));
-                    (*record).first = record;
+                if (*record).owner == CompanyID::INVALID_OWNER {
                     (*record).owner = LOCAL;
                     (*record).direction = crate::direction_type::Direction::DIR_NE;
                 }
@@ -1054,8 +1029,7 @@ mod bodies {
                 TRAIN.set(f.record);
                 // SAFETY: The fixture's record; `ResetDepotUnbunching` writes its consist.
                 unsafe {
-                    let consist = crate::orders::openttd_rust_consist_new();
-                    (*f.record).consist = consist;
+                    let consist = (*f.record).consist;
                     (*consist).depot_unbunching_last_departure = 1;
                     (*consist).depot_unbunching_next_departure = 2;
                     (*consist).round_trip_time = 3;
@@ -1102,7 +1076,6 @@ mod bodies {
                     new_wagon: crate::test_tables::unreachable2,
                     new_engine: crate::test_tables::unreachable2,
                     new_rear: crate::test_tables::unreachable1,
-                    invalidate_grf: crate::test_tables::unreachable1,
                     company_dirty: crate::test_tables::unreachable0,
                     depot_changed: crate::test_tables::unreachable1,
                 }));
@@ -1409,9 +1382,6 @@ mod bodies {
             );
             // SAFETY: The fresh record and the fixture's head, linked as `Next()`.
             unsafe {
-                (*second).train = crate::train_state::openttd_rust_train_state_new();
-                (*second).ground =
-                    Box::leak(Box::new(crate::ground_vehicle::GroundState::default()));
                 (*second).first = c.f.record;
                 (*second).tile = TILE;
                 (*c.f.record).next = second;

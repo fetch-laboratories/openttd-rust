@@ -1,0 +1,20 @@
+[
+  {
+    "retires": [
+      "ctest:Base consist copies preserve values with independent aliases",
+      "ctest:Ground cache - canonical aliases on normal and indexed construction",
+      "ctest:NewGRF cache - canonical native aliases, snapshots and indexed reuse",
+      "ctest:Vehicle visual cache - canonical alias and independent value copies"
+    ],
+    "oracle": "The pinned original's member initialisers in vehicle_base.h, base_consist.h, ground_vehicle.hpp, train.h, roadveh.h, aircraft.h, ship.h and disaster_vehicle.h. The retired cases also observed the addresses of stored aliases and the copies of BaseConsist and VehicleCache; those types, the aliases and the copies are gone, and no caller but the cases copied a BaseConsist whole. The native case 'NewGRF cache - invalidation and indexed reuse' keeps the invalidation and the fresh cache at a reused index. CopyConsistPropertiesFrom, which was not one of their subjects, runs in the scenario fleet-replace.",
+    "observations": {
+      "each vehicle starts with the original's defaults in its consist, orders, caches and the members of its type": [
+        "rust:lib:vehicle_base::record_tests::a_new_record_holds_the_original_defaults_of_the_moved_members",
+        "rust:lib:vehicle_base::record_tests::a_new_record_holds_the_states_of_its_type_with_their_original_defaults"
+      ],
+      "each state is freed once with its record": [
+        "rust:lib:vehicle_base::record_tests::a_deleted_record_frees_each_of_its_states_once"
+      ]
+    }
+  }
+]

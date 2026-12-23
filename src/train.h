@@ -84,107 +84,102 @@ struct TrainCache {
  * 'Train' is either a loco or a wagon.
  */
 struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
-	/* Canonical allocation destructs after PreDestructor, also on pool cleanup
-	 * and indexed-load destruction. The train state, the sprite override cache
-	 * included, is the Rust owner's. */
-	std::unique_ptr<OpenTTDTrainState, decltype(&openttd_rust_train_state_destroy)> rust_state{openttd_rust_train_state_new(), openttd_rust_train_state_destroy};
-
 	/** Cached wagon override spritegroup. */
-	const SpriteGroup *GetCachedOverride() const { return this->rust_state->cached_override; }
-	void SetCachedOverride(const SpriteGroup *group) { this->rust_state->cached_override = group; }
+	const SpriteGroup *GetCachedOverride() const { return this->record->train->cached_override; }
+	void SetCachedOverride(const SpriteGroup *group) { this->record->train->cached_override = group; }
 
 	/** Native facade over the canonical NOSAVE multihead record link. */
-	Train *GetOtherMultiheadedPart() const { return static_cast<Train *>(VehicleFromRecord(this->rust_state->other_multiheaded_part)); }
-	void SetOtherMultiheadedPart(Train *part) { this->rust_state->other_multiheaded_part = part == nullptr ? nullptr : part->record; }
+	Train *GetOtherMultiheadedPart() const { return static_cast<Train *>(VehicleFromRecord(this->record->train->other_multiheaded_part)); }
+	void SetOtherMultiheadedPart(Train *part) { this->record->train->other_multiheaded_part = part == nullptr ? nullptr : part->record; }
 
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
-	Train() : GroundVehicleBase() { this->record->train = this->rust_state.get(); }
+	Train() : GroundVehicleBase() {}
 	/** We want to 'destruct' the right class. */
 	virtual ~Train() { this->PreDestructor(); }
 
-	OpenTTDTrainState *GetRustState() const { return this->rust_state.get(); }
+	OpenTTDTrainState *GetRustState() const { return this->record->train; }
 
 	VehicleRailFlags GetTrainFlags() const
 	{
-		return VehicleRailFlags(this->rust_state->flags);
+		return VehicleRailFlags(this->record->train->flags);
 	}
 	void SetTrainFlags(VehicleRailFlags value)
 	{
-		this->rust_state->flags = value.base();
+		this->record->train->flags = value.base();
 	}
 
 	uint16_t GetCrashAnimPos() const
 	{
-		return this->rust_state->crash_anim_pos;
+		return this->record->train->crash_anim_pos;
 	}
 	void SetCrashAnimPos(uint16_t value)
 	{
-		this->rust_state->crash_anim_pos = value;
+		this->record->train->crash_anim_pos = value;
 	}
 
 	uint16_t GetWaitCounter() const
 	{
-		return this->rust_state->wait_counter;
+		return this->record->train->wait_counter;
 	}
 	void SetWaitCounter(uint16_t value)
 	{
-		this->rust_state->wait_counter = value;
+		this->record->train->wait_counter = value;
 	}
 
 	RailTypes GetCompatibleRailTypes() const
 	{
-		return RailTypes(this->rust_state->compatible_railtypes);
+		return RailTypes(this->record->train->compatible_railtypes);
 	}
 	void SetCompatibleRailTypes(RailTypes value)
 	{
-		this->rust_state->compatible_railtypes = value.base();
+		this->record->train->compatible_railtypes = value.base();
 	}
 
 	RailTypes GetRailTypes() const
 	{
-		return RailTypes(this->rust_state->railtypes);
+		return RailTypes(this->record->train->railtypes);
 	}
 	void SetRailTypes(RailTypes value)
 	{
-		this->rust_state->railtypes = value.base();
+		this->record->train->railtypes = value.base();
 	}
 
 	TrackBits GetTrack() const
 	{
-		return static_cast<TrackBits>(this->rust_state->track);
+		return static_cast<TrackBits>(this->record->train->track);
 	}
 	void SetTrack(TrackBits value)
 	{
-		this->rust_state->track = value;
+		this->record->train->track = value;
 	}
 
 	TrainForceProceeding GetForceProceed() const
 	{
-		return static_cast<TrainForceProceeding>(this->rust_state->force_proceed);
+		return static_cast<TrainForceProceeding>(this->record->train->force_proceed);
 	}
 	void SetForceProceed(TrainForceProceeding value)
 	{
-		this->rust_state->force_proceed = value;
+		this->record->train->force_proceed = value;
 	}
 
 	bool GetCachedTilt() const
 	{
-		return this->rust_state->cached_tilt;
+		return this->record->train->cached_tilt;
 	}
 
 	uint8_t GetUserDefData() const
 	{
-		return this->rust_state->user_def_data;
+		return this->record->train->user_def_data;
 	}
 
 	int16_t GetCachedCurveSpeedMod() const
 	{
-		return this->rust_state->cached_curve_speed_mod;
+		return this->record->train->cached_curve_speed_mod;
 	}
 
 	uint16_t GetCachedMaxCurveSpeed() const
 	{
-		return this->rust_state->cached_max_curve_speed;
+		return this->record->train->cached_max_curve_speed;
 	}
 
 	void SetTrainFlag(VehicleRailFlag flag, bool value = true) { this->SetTrainFlags(this->GetTrainFlags().Set(flag, value)); }
@@ -206,7 +201,7 @@ struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 	void PlayLeaveStationSound(bool force = false) const override;
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
-	int GetDisplaySpeed() const override { return this->gcache.last_speed; }
+	int GetDisplaySpeed() const override { return this->Record().ground->cache.last_speed; }
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed; }
 	Money GetRunningCost() const override;
 	int GetCursorImageOffset() const;
@@ -260,7 +255,7 @@ struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 		 * longer than the part after the center. This means we have to round up the
 		 * length of the next vehicle but may not round the length of the current
 		 * vehicle. */
-		return this->gcache.cached_veh_length / 2 + (this->Next() != nullptr ? this->Next()->gcache.cached_veh_length + 1 : 0) / 2;
+		return this->Record().ground->cache.cached_veh_length / 2 + (this->Next() != nullptr ? this->Next()->Record().ground->cache.cached_veh_length + 1 : 0) / 2;
 	}
 
 	/**

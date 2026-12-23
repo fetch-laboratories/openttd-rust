@@ -48,7 +48,7 @@ static const Order *ResolveOrder(VehicleID vehicle_id, ScriptOrder::OrderPositio
 {
 	const Vehicle *v = ::Vehicle::Get(vehicle_id);
 	if (order_position == ScriptOrder::ORDER_CURRENT) {
-		const Order *order = &v->current_order;
+		const Order *order = &v->GetCurrentOrder();
 		if (order->GetType() == OT_GOTO_DEPOT && !order->GetDepotOrderType().Test(OrderDepotTypeFlag::PartOfOrders)) return order;
 		order_position = ScriptOrder::ResolveOrderPosition(vehicle_id, order_position);
 		if (order_position == ScriptOrder::ORDER_INVALID) return nullptr;
@@ -153,7 +153,7 @@ static ScriptOrder::OrderPosition RealOrderPositionToScriptOrderPosition(Vehicle
 	if (!ScriptVehicle::IsPrimaryVehicle(vehicle_id)) return false;
 	if (GetOrderCount(vehicle_id) == 0) return false;
 
-	const Order *order = &::Vehicle::Get(vehicle_id)->current_order;
+	const Order *order = &::Vehicle::Get(vehicle_id)->GetCurrentOrder();
 	if (order->GetType() != OT_GOTO_DEPOT) return true;
 	return order->GetDepotOrderType().Test(OrderDepotTypeFlag::PartOfOrders);
 }
@@ -166,7 +166,7 @@ static ScriptOrder::OrderPosition RealOrderPositionToScriptOrderPosition(Vehicle
 	if (num_manual_orders == 0) return ORDER_INVALID;
 
 	if (order_position == ORDER_CURRENT) {
-		int cur_order_pos = ::Vehicle::Get(vehicle_id)->cur_real_order_index;
+		int cur_order_pos = ::Vehicle::Get(vehicle_id)->Record().consist->cur_real_order_index;
 		OrderPosition order_pos = ::RealOrderPositionToScriptOrderPosition(vehicle_id, cur_order_pos);
 		assert(order_pos < num_manual_orders);
 		return order_pos;

@@ -93,7 +93,7 @@ struct AttachmentObserver : FixtureNativeSpriteGroup {
 		const Train *self = Train::From(FIXTURE_RESOLVER_VEHICLE(object, self_scope)), *head = Train::From(FIXTURE_RESOLVER_VEHICLE(object, parent_scope));
 		++this->calls;
 		this->valid &= self->Next() == nullptr && self->Previous() == nullptr && self->First() == self;
-		this->valid &= EngineID(self->gcache.first_engine) == EngineID::Invalid() && self->grf_cache.cache_valid == 0 && head->grf_cache.cache_valid == 0;
+		this->valid &= EngineID(self->GetGroundVehicleCache()->first_engine) == EngineID::Invalid() && FIXTURE_FIELD(self, grf_cache).cache_valid == 0 && FIXTURE_FIELD(head, grf_cache).cache_valid == 0;
 		bool available = true;
 		uint length = 0;
 		for (const Train *part = head; part != nullptr; part = part->Next()) ++length;
@@ -144,12 +144,12 @@ static void AttachmentCallbacks(Train *head)
 		grf.grf_version = c.version; result->result = c.result;
 		for (DoCommandFlags flags : {DoCommandFlags{}, DoCommandFlags{DoCommandFlag::Execute}}) {
 			Train *wagon = head->GetNextVehicle();
-			EngineID first = EngineID(wagon->gcache.first_engine);
+			EngineID first = EngineID(wagon->GetGroundVehicleCache()->first_engine);
 			observer->calls = 0; observer->valid = true;
 			SavedRandomSeeds before, after; SaveRandomSeeds(&before);
 			CommandCost cost = Command<CMD_MOVE_RAIL_VEHICLE>::Do(flags, wagon->index, head->Last()->index, false);
 			SaveRandomSeeds(&after);
-			bool restored = wagon->First() == head && EngineID(wagon->gcache.first_engine) == first;
+			bool restored = wagon->First() == head && EngineID(wagon->GetGroundVehicleCache()->first_engine) == first;
 			bool outcome = c.error == STR_NULL ? cost.Succeeded() : cost.Failed() && cost.GetErrorMessage() == c.error;
 			fmt::print(stderr, "FLEET attachment {} {} {} {} {} {} {} {}\n", c.version, c.result, flags.Test(DoCommandFlag::Execute), outcome, observer->calls, observer->valid, restored, SameRandom(before, after));
 		}
@@ -165,26 +165,26 @@ static void AttachmentCallbacks(Train *head)
 template <class T, class Info>
 static void GroundPhysicsProbe(T *v, Info &info)
 {
-	Backup<GroundVehicleCache> cache(v->gcache);
-	Backup<uint16_t> flags(v->gv_flags), speed(FIXTURE_FIELD(v, cur_speed)), maximum(FIXTURE_CACHE(v, cached_max_speed));
+	Backup<GroundVehicleCache> cache(*v->GetGroundVehicleCache());
+	Backup<uint16_t> flags(v->GetGroundVehicleFlags()), speed(FIXTURE_FIELD(v, cur_speed)), maximum(FIXTURE_CACHE(v, cached_max_speed));
 	Backup<uint8_t> subspeed(FIXTURE_FIELD(v, subspeed)), progress(FIXTURE_FIELD(v, progress)), drag(info.air_drag);
 	Backup<FIXTURE_FIELD_TYPE(v, vehstatus)> status(FIXTURE_FIELD(v, vehstatus));
 	uint cases = 0;
 	for (uint8_t air : {0, 1, 255}) for (uint16_t max : {0, 10, 11, 2048}) {
 		drag.Change(air); maximum.Change(max); v->PowerChanged();
-		fmt::print(stderr, "FLEET ground-drag {} {} {} {}\n", FIXTURE_GET(v, Type, type), air, max, v->gcache.cached_air_drag);
+		fmt::print(stderr, "FLEET ground-drag {} {} {} {}\n", FIXTURE_GET(v, Type, type), air, max, v->GetGroundVehicleCache()->cached_air_drag);
 		++cases;
 	}
 	maximum.Restore(); drag.Restore();
 	for (uint16_t spd : {0, 1, 65535}) for (bool brake : {false, true}) for (uint16_t slope : {0, 1, 2}) {
 		speed.Change(spd); subspeed.Change(255); progress.Change(19);
 		status.Change(FixtureRaw(brake ? VehStates{VehState::Stopped} : VehStates{})); flags.Change(slope);
-		v->gcache.cached_weight = 8000000;
-		v->gcache.cached_power = 8000000; // Kickoff narrows watts through std::min<int>.
-		v->gcache.cached_max_te = UINT32_MAX;
-		v->gcache.cached_axle_resistance = uint16_t(10U * v->gcache.cached_weight);
-		v->gcache.cached_air_drag = 4096;
-		v->gcache.cached_slope_resistance = 800000000;
+		v->GetGroundVehicleCache()->cached_weight = 8000000;
+		v->GetGroundVehicleCache()->cached_power = 8000000; // Kickoff narrows watts through std::min<int>.
+		v->GetGroundVehicleCache()->cached_max_te = UINT32_MAX;
+		v->GetGroundVehicleCache()->cached_axle_resistance = uint16_t(10U * v->GetGroundVehicleCache()->cached_weight);
+		v->GetGroundVehicleCache()->cached_air_drag = 4096;
+		v->GetGroundVehicleCache()->cached_slope_resistance = 800000000;
 		int acceleration = v->GetAcceleration();
 		int distance = 0;
 		if constexpr (std::is_same_v<T, Train>) distance = v->UpdateSpeed();
@@ -688,13 +688,17 @@ static void ResolverAircraft(Aircraft *v)
 	const Station *st = GetTargetAirportIfValid(v);
 	if (st == nullptr) FixtureAbort(__LINE__);
 	const AirportFTAClass *airport = st->airport.GetFTA();
+#ifdef WITH_RUST
+	Backup<uint8_t> state(v->Record().aircraft->state), pos(v->Record().aircraft->pos);
+#else
 	Backup<uint8_t> state(v->state), pos(v->pos);
-	Backup<Order> order(v->current_order);
+#endif
+	Backup<Order> order(FIXTURE_GET(v, CurrentOrder, current_order));
 	VehicleResolverObject ro(FIXTURE_GET(v, EngineType, engine_type), v, VehicleResolverObject::WO_NONE);
 	uint64_t digest = 0;
 	uint count = 0;
 	for (bool loading : {false, true}) {
-		if (loading) v->current_order.MakeLoading(false); else v->current_order.MakeGoToDepot(DepotID(0), OrderDepotTypeFlags{});
+		if (loading) FIXTURE_GET(v, CurrentOrder, current_order).MakeLoading(false); else FIXTURE_GET(v, CurrentOrder, current_order).MakeGoToDepot(DepotID(0), OrderDepotTypeFlags{});
 		for (uint p = 0; p < airport->nofelements; ++p) for (uint s = 0; s < 256; ++s) {
 			state.Change(s); pos.Change(p);
 			bool available = true;
@@ -716,9 +720,9 @@ static void ResolverRealBoundaries(Train *v, Engine *engine)
 	if (v->cargo.TotalCount() != 0 || !FixtureCanAllocateGroups(7)) FixtureAbort(__LINE__);
 	FixtureEngineBackup<decltype(EngineBindings(engine).grf_prop.spritegroups)> sprites(EngineBindings(engine).grf_prop.spritegroups);
 	Backup<uint16_t> capacity(FIXTURE_FIELD(v, cargo_cap));
-	Backup<Order> order(v->First()->current_order);
+	Backup<Order> order(FIXTURE_GET(v->First(), CurrentOrder, current_order));
 	const uint16_t original_capacity = FIXTURE_FIELD(v, cargo_cap);
-	const Order original_order = v->First()->current_order;
+	const Order original_order = FIXTURE_GET(v->First(), CurrentOrder, current_order);
 	Backup<Randomizer> interactive(_interactive_random);
 	_interactive_random.SetSeed(12345);
 	SavedRandomSeeds before, after;
@@ -738,10 +742,10 @@ static void ResolverRealBoundaries(Train *v, Engine *engine)
 		fmt::print(stderr, "FLEET resolver-real-purchase {} {}\n", mask, GetEngineProperty(FIXTURE_GET(v, EngineType, engine_type), PROP_TRAIN_SPEED, 17));
 		/* 0: moving, 1: loading, 2: both disabled, 3/4: only one disabled. */
 		for (uint state = 0; state < 5; ++state) {
-			if (state == 0) v->First()->current_order.MakeDummy(); else v->First()->current_order.MakeLoading(false);
-			if (state == 2 || state == 3) v->First()->current_order.SetLoadType(OrderLoadType::NoLoad);
-			if (state == 2 || state == 4) v->First()->current_order.SetUnloadType(OrderUnloadType::NoUnload);
-			fmt::print(stderr, "FLEET resolver-real-order {} {} {} {}\n", mask, state, to_underlying(v->First()->current_order.GetLoadType()), to_underlying(v->First()->current_order.GetUnloadType()));
+			if (state == 0) FIXTURE_GET(v->First(), CurrentOrder, current_order).MakeDummy(); else FIXTURE_GET(v->First(), CurrentOrder, current_order).MakeLoading(false);
+			if (state == 2 || state == 3) FIXTURE_GET(v->First(), CurrentOrder, current_order).SetLoadType(OrderLoadType::NoLoad);
+			if (state == 2 || state == 4) FIXTURE_GET(v->First(), CurrentOrder, current_order).SetUnloadType(OrderUnloadType::NoUnload);
+			fmt::print(stderr, "FLEET resolver-real-order {} {} {} {}\n", mask, state, to_underlying(FIXTURE_GET(v->First(), CurrentOrder, current_order).GetLoadType()), to_underlying(FIXTURE_GET(v->First(), CurrentOrder, current_order).GetUnloadType()));
 			for (auto [cap, count] : {std::pair{0, 0}, {0, 1}, {8, 0}, {8, 1}, {8, 2}, {8, 3}, {8, 5}, {8, 6}, {8, 7}, {8, 8}, {8, 9}}) {
 				capacity.Change(cap);
 				if (count != 0) {
@@ -760,7 +764,7 @@ static void ResolverRealBoundaries(Train *v, Engine *engine)
 	for (auto *group : loaded) FixtureDelete(group);
 	for (auto *group : loading) FixtureDelete(group);
 	SaveRandomSeeds(&after);
-	fmt::print(stderr, "FLEET resolver-real-restored {} {} {} {} {} {}\n", roots_restored && v->cargo.TotalCount() == 0 && FIXTURE_FIELD(v, cargo_cap) == original_capacity && v->First()->current_order.Equals(original_order), SameRandom(before, after), after.random.state[0], after.random.state[1], after.interactive_random.state[0], after.interactive_random.state[1]);
+	fmt::print(stderr, "FLEET resolver-real-restored {} {} {} {} {} {}\n", roots_restored && v->cargo.TotalCount() == 0 && FIXTURE_FIELD(v, cargo_cap) == original_capacity && FIXTURE_GET(v->First(), CurrentOrder, current_order).Equals(original_order), SameRandom(before, after), after.random.state[0], after.random.state[1], after.interactive_random.state[0], after.interactive_random.state[1]);
 	interactive.Restore();
 }
 /* Override registration order is observable: a default entry can win before a
@@ -769,7 +773,7 @@ static void ResolverRealBoundaries(Train *v, Engine *engine)
 static void ResolverOverrideOrder(Train *wagon)
 {
 	Engine *engine = Engine::Get(FIXTURE_GET(wagon, EngineType, engine_type));
-	if (EngineID(wagon->gcache.first_engine) == EngineID::Invalid() || !FixtureCanAllocateGroups(3)) FixtureAbort(__LINE__);
+	if (EngineID(wagon->GetGroundVehicleCache()->first_engine) == EngineID::Invalid() || !FixtureCanAllocateGroups(3)) FixtureAbort(__LINE__);
 	FixtureEngineBackup<decltype(EngineBindings(engine).overrides)> overrides(EngineBindings(engine).overrides);
 	FixtureEngineBackup<decltype(EngineBindings(engine).grf_prop.spritegroups)> sprites(EngineBindings(engine).grf_prop.spritegroups);
 	Backup<CargoType> cargo(FIXTURE_FIELD(wagon, cargo_type));
@@ -784,7 +788,7 @@ static void ResolverOverrideOrder(Train *wagon)
 	auto *ordinary = FixtureNew<CallbackResultSpriteGroup>(523);
 	FixtureClearEngineSprites(engine);
 	FixtureSetEngineSprite(engine, CargoGRFFileProps::SG_DEFAULT, FixtureBase(ordinary));
-	std::array<EngineID, 2> matching{EngineID::Invalid(), EngineID(wagon->gcache.first_engine)};
+	std::array<EngineID, 2> matching{EngineID::Invalid(), EngineID(wagon->GetGroundVehicleCache()->first_engine)};
 	std::array<EngineID, 1> rejected{EngineID::Invalid()};
 	for (uint test = 0; test < 6; ++test) {
 		FixtureClearEngineOverrides(engine);
@@ -880,13 +884,13 @@ static void ResolverProbe()
 		VehicleResolverObject ro(FIXTURE_GET(v, EngineType, engine_type), v, VehicleResolverObject::WO_NONE);
 		bool available = true;
 		uint32_t translated = ro.self_scope.GetVariable(0x42, 0, available);
-		NewGRFCache before = v->grf_cache;
+		NewGRFCache before = FIXTURE_FIELD(v, grf_cache);
 		uint32_t hit = ro.self_scope.GetVariable(0x42, 0, available);
 		uint16_t callback = GetVehicleCallback(CBID_VEHICLE_MODIFY_PROPERTY, 0, 0, FIXTURE_GET(v, EngineType, engine_type), v);
 		fmt::print(stderr, "FLEET resolver-cache {} {} {} {} {}\n", available, translated, before.consist_cargo_information, hit == translated, callback == (translated & 0x7FFF));
 		ro.grffile = nullptr;
 		uint32_t untranslated = ro.self_scope.GetVariable(0x42, 0, available);
-		fmt::print(stderr, "FLEET resolver-translation {} {}\n", untranslated, v->grf_cache == before);
+		fmt::print(stderr, "FLEET resolver-translation {} {}\n", untranslated, FIXTURE_FIELD(v, grf_cache) == before);
 		FixtureGRFFile caller;
 		caller.grf_version = 7;
 		for (uint i = 0; i < NUM_CARGO; ++i) caller.cargo_map[i] = i;
@@ -894,7 +898,7 @@ static void ResolverProbe()
 		uint32_t version7 = ro.self_scope.GetVariable(0x42, 0, available);
 		caller.grf_version = 8;
 		uint32_t version8 = ro.self_scope.GetVariable(0x42, 0, available);
-		fmt::print(stderr, "FLEET resolver-caller-grf {} {} {}\n", version7 == untranslated, version8 != translated, v->grf_cache == before);
+		fmt::print(stderr, "FLEET resolver-caller-grf {} {} {}\n", version7 == untranslated, version8 != translated, FIXTURE_FIELD(v, grf_cache) == before);
 		FixtureEngineBackup<decltype(EngineBindings(e).badges)> badges(EngineBindings(e).badges, std::vector<BadgeID>{BadgeID(0x12345678)});
 		FixtureAssign(caller.badge_list, {BadgeID(0x12345678)});
 		uint32_t badge_count = ro.self_scope.GetVariable(0x64, 0, available);
@@ -995,9 +999,9 @@ static void ResolverProbe()
 		auto *real = FixtureNew<RealSpriteGroup>();
 		FixtureAssign(real->loaded, {FixtureBase(low), FixtureBase(high)}); FixtureAssign(real->loading, {FixtureBase(high), FixtureBase(low)});
 		FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, FixtureBase(real));
-		Backup<Order> order(v->current_order);
+		Backup<Order> order(FIXTURE_GET(v, CurrentOrder, current_order));
 		for (bool loading : {false, true}) {
-			if (loading) v->current_order.MakeLoading(false); else v->current_order.MakeDummy();
+			if (loading) FIXTURE_GET(v, CurrentOrder, current_order).MakeLoading(false); else FIXTURE_GET(v, CurrentOrder, current_order).MakeDummy();
 			fmt::print(stderr, "FLEET resolver-real {} {}\n", loading, GetVehicleCallback(CBID_VEHICLE_MODIFY_PROPERTY, 0, 0, FIXTURE_GET(v, EngineType, engine_type), v));
 		}
 		fmt::print(stderr, "FLEET resolver-purchase-real {}\n", GetEngineProperty(FIXTURE_GET(v, EngineType, engine_type), PROP_TRAIN_SPEED, 17) == 11);
@@ -1023,7 +1027,7 @@ static void ResolverProbe()
 		fmt::print(stderr, "FLEET resolver-trigger {} {}\n", to_underlying(trigger), !SameRandom(before, after));
 		uint index = 0;
 		for (Train *u = v; u != nullptr; u = u->Next()) {
-			fmt::print(stderr, "FLEET resolver-random {} {} {} {} {}\n", to_underlying(trigger), index++, FIXTURE_FIELD(u, random_bits), FIXTURE_GET(u, WaitingRandomTriggers, waiting_random_triggers).base(), u->grf_cache.cache_valid);
+			fmt::print(stderr, "FLEET resolver-random {} {} {} {} {}\n", to_underlying(trigger), index++, FIXTURE_FIELD(u, random_bits), FIXTURE_GET(u, WaitingRandomTriggers, waiting_random_triggers).base(), FIXTURE_FIELD(u, grf_cache).cache_valid);
 		}
 	}
 	/* NewCargo propagates AnyNewCargo; its waiting bit must have been consumed. */
@@ -1038,7 +1042,7 @@ static void ResolverProbe()
 	fmt::print(stderr, "FLEET resolver-zero-reseed {} {}\n", bits == FIXTURE_FIELD(v, random_bits), !SameRandom(before, after));
 	FIXTURE_SET(v, WaitingRandomTriggers, waiting_random_triggers, VehicleRandomTriggers(0x10));
 	FillNewGRFVehicleCache(v);
-	NewGRFCache cache = v->grf_cache;
+	NewGRFCache cache = FIXTURE_FIELD(v, grf_cache);
 	VehicleID id = v->index;
 	uint8_t waiting = FIXTURE_GET(v, WaitingRandomTriggers, waiting_random_triggers).base();
 	bits = FIXTURE_FIELD(v, random_bits);
@@ -1048,7 +1052,7 @@ static void ResolverProbe()
 	sprites.Trash(); file.Trash();
 	ReloadNewGRFData();
 	v = Train::Get(id); e = Engine::Get(FIXTURE_GET(v, EngineType, engine_type));
-	fmt::print(stderr, "FLEET resolver-grf-reload {} {} {} {}\n", cache.cache_valid == 31, bits == FIXTURE_FIELD(v, random_bits), waiting == FIXTURE_GET(v, WaitingRandomTriggers, waiting_random_triggers).base(), v->grf_cache.cache_valid);
+	fmt::print(stderr, "FLEET resolver-grf-reload {} {} {} {}\n", cache.cache_valid == 31, bits == FIXTURE_FIELD(v, random_bits), waiting == FIXTURE_GET(v, WaitingRandomTriggers, waiting_random_triggers).base(), FIXTURE_FIELD(v, grf_cache).cache_valid);
 	FixtureEngineBackup<decltype(EngineBindings(e).grf_prop.spritegroups)> reinstalled(EngineBindings(e).grf_prop.spritegroups);
 	Backup<const GRFFile *> refile(EngineBindings(e).grf_prop.grffile, &grf);
 	if (!FixtureCanAllocateGroups()) FixtureAbort(__LINE__);
@@ -1111,17 +1115,17 @@ static void VisualEffectProbe()
 	for (RoadVehicle *u : RoadVehicle::Iterate()) if (u->IsPrimaryVehicle() && u->Next() == nullptr) { v = u; break; }
 	if (v == nullptr) FixtureAbort(__LINE__);
 	Engine *e = Engine::Get(FIXTURE_GET(v, EngineType, engine_type));
-	fmt::print(stderr, "FLEET effect-load-cache {}\n", v->vcache.cached_vis_effect);
+	fmt::print(stderr, "FLEET effect-load-cache {}\n", FIXTURE_CACHE(v, cached_vis_effect));
 	FixtureEngineBackup<FixtureEngineGRFProps> props(EngineBindings(e).grf_prop);
 	Backup<VehicleCallbackMasks> mask(EngineFields(e).info.callback_mask);
 	Backup<uint8_t> smoke(_settings_game.vehicle.smoke_amount, 2);
 	Backup<bool> sound(_settings_client.sound.vehicle, true);
-	Backup<VehicleCache> cache(v->vcache);
+	Backup<uint8_t> cache(FIXTURE_CACHE(v, cached_vis_effect));
 	Backup<FIXTURE_FIELD_TYPE(v, vehstatus)> status(FIXTURE_FIELD(v, vehstatus), FixtureRaw(VehStates{}));
 	Backup<uint16_t> speed(FIXTURE_FIELD(v, cur_speed), 2);
 	Backup<uint8_t> tick(FIXTURE_FIELD(v, tick_counter), 0);
 	Backup<FIXTURE_FIELD_TYPE(v, direction)> direction(FIXTURE_FIELD(v, direction), FixtureRaw(DIR_NE));
-	Backup<uint8_t> length(v->gcache.cached_veh_length, 5);
+	Backup<uint8_t> length(v->GetGroundVehicleCache()->cached_veh_length, 5);
 	Backup<FIXTURE_FIELD_TYPE(v, tile)> tile(FIXTURE_FIELD(v, tile));
 	for (uint32_t index = 0; index < Map::Size(); ++index) { TileIndex t{index}; if (IsTileType(t, MP_CLEAR) && !IsBridgeAbove(t)) { tile.Change(FixtureRaw(t)); break; } }
 	Backup<int> x(FIXTURE_FIELD(v, x_pos), TileX(FIXTURE_GET(v, Tile, tile)) * TILE_SIZE + 8), y(FIXTURE_FIELD(v, y_pos), TileY(FIXTURE_GET(v, Tile, tile)) * TILE_SIZE + 8), z(FIXTURE_FIELD(v, z_pos), 30);
@@ -1150,14 +1154,14 @@ static void VisualEffectProbe()
 		std::set<VehicleID> before;
 		for (const EffectVehicle *u : EffectVehicle::Iterate()) before.insert(u->index);
 		FleetUpdateVisualEffect(v);
-		VehicleCache copied(v->vcache);
-		v->vcache.cached_vis_effect = 0x42;
-		bool independent = copied.cached_vis_effect == 0x41;
-		v->vcache = copied;
+		const uint8_t copied = FIXTURE_CACHE(v, cached_vis_effect);
+		FIXTURE_CACHE(v, cached_vis_effect) = 0x42;
+		bool independent = copied == 0x41;
+		FIXTURE_CACHE(v, cached_vis_effect) = copied;
 		auto expected = _random; expected.Next();
 		uint old_sound = observer->sound, old_spawn = observer->spawn;
 		FleetShowVisualEffect(v);
-		fmt::print(stderr, "FLEET effect-emission {} cache {} independent {} callbacks {} sound {} rng {}\n", result, v->vcache.cached_vis_effect, independent, observer->spawn - old_spawn, observer->sound - old_sound, _random.state[0] == expected.state[0] && _random.state[1] == expected.state[1]);
+		fmt::print(stderr, "FLEET effect-emission {} cache {} independent {} callbacks {} sound {} rng {}\n", result, FIXTURE_CACHE(v, cached_vis_effect), independent, observer->spawn - old_spawn, observer->sound - old_sound, _random.state[0] == expected.state[0] && _random.state[1] == expected.state[1]);
 		uint count = 0;
 		for (const EffectVehicle *u : EffectVehicle::Iterate()) if (!before.contains(u->index)) {
 			++count;
@@ -1194,7 +1198,7 @@ static void VisualEffectProbe()
 	for (const char *label : {"steam", "diesel", "electric", "steam-tick", "electric-tick", "diesel-top"}) {
 		const std::string_view name(label);
 		const uint8_t model = name.starts_with("steam") ? 1 : name.starts_with("diesel") ? 2 : 3;
-		v->vcache.cached_vis_effect = (model << VE_TYPE_START) | VE_OFFSET_CENTRE;
+		FIXTURE_CACHE(v, cached_vis_effect) = (model << VE_TYPE_START) | VE_OFFSET_CENTRE;
 		FIXTURE_FIELD(v, tick_counter) = name.ends_with("tick") ? 1 : 0;
 		FIXTURE_FIELD(v, cur_speed) = name.ends_with("top") ? v->GetCurrentMaxSpeed() : 2;
 		SetRandomSeed(8);
@@ -1213,11 +1217,11 @@ static void VisualEffectProbe()
 	}
 	for (uint16_t callback : {uint16_t(CALLBACK_FAILED), uint16_t(0), uint16_t(0xFF), uint16_t(0x80), uint16_t(0x141), uint16_t(0xC1)}) {
 		observer->visual = callback;
-		v->vcache.cached_vis_effect = 0x41;
+		FIXTURE_CACHE(v, cached_vis_effect) = 0x41;
 		SavedRandomSeeds before, after; SaveRandomSeeds(&before);
 		FleetUpdateVisualEffect(v, callback != 0xC1);
 		SaveRandomSeeds(&after);
-		fmt::print(stderr, "FLEET effect-cache {} {} rng {}\n", callback, v->vcache.cached_vis_effect, SameRandom(before, after));
+		fmt::print(stderr, "FLEET effect-cache {} {} rng {}\n", callback, FIXTURE_CACHE(v, cached_vis_effect), SameRandom(before, after));
 	}
 	default_visual.Restore();
 	FixturePopBack(_grfconfig);
@@ -1261,8 +1265,8 @@ static void VisualTrainProbe()
 	if (track == INVALID_TILE) FixtureAbort(__LINE__);
 	Backup<FIXTURE_FIELD_TYPE(v, tile)> tile(FIXTURE_FIELD(v, tile), FixtureRaw(track));
 	Backup<int> x(FIXTURE_FIELD(v, x_pos), TileX(track) * TILE_SIZE + 8), y(FIXTURE_FIELD(v, y_pos), TileY(track) * TILE_SIZE + 8), z(FIXTURE_FIELD(v, z_pos), GetSlopePixelZ(TileX(track) * TILE_SIZE + 8, TileY(track) * TILE_SIZE + 8, true));
-	std::vector<std::pair<Train *, VehicleCache>> caches;
-	for (Train *t = v; t != nullptr; t = t->Next()) { caches.emplace_back(t, t->vcache); t->vcache.cached_vis_effect = 0x40; }
+	std::vector<std::pair<Train *, uint8_t>> caches;
+	for (Train *t = v; t != nullptr; t = t->Next()) { caches.emplace_back(t, FIXTURE_CACHE(t, cached_vis_effect)); FIXTURE_CACHE(t, cached_vis_effect) = 0x40; }
 	Engine *e = Engine::Get(FIXTURE_GET(v, EngineType, engine_type));
 	FixtureEngineBackup<FixtureEngineGRFProps> props(EngineBindings(e).grf_prop);
 	Backup<VehicleCallbackMasks> mask(EngineFields(e).info.callback_mask);
@@ -1273,7 +1277,7 @@ static void VisualTrainProbe()
 	Backup<uint16_t> speed(FIXTURE_FIELD(v, cur_speed), 2);
 	Backup<uint8_t> tick(FIXTURE_FIELD(v, tick_counter), 0);
 	Backup<FIXTURE_FIELD_TYPE(v, direction)> direction(FIXTURE_FIELD(v, direction), FixtureRaw(DIR_NE));
-	Backup<uint8_t> length(v->gcache.cached_veh_length, 5);
+	Backup<uint8_t> length(v->GetGroundVehicleCache()->cached_veh_length, 5);
 	const auto flags = VisualTrainFlags(v);
 	const auto rail = VisualTrainRail(v);
 	FixtureGRFFile grf; grf.grf_version = 8;
@@ -1289,7 +1293,7 @@ static void VisualTrainProbe()
 	FixtureClearEngineSprites(e); FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, observer);
 	for (const char *label : {"stock-flipped", "reversing", "unpowered", "advanced-flipped", "advanced-center"}) {
 		const std::string_view name(label);
-		v->vcache.cached_vis_effect = name.starts_with("advanced") ? 0x41 : 0x11;
+		FIXTURE_CACHE(v, cached_vis_effect) = name.starts_with("advanced") ? 0x41 : 0x11;
 		VisualTrainState(v, VehicleRailFlags{flags}.Set(VehicleRailFlag::Flipped).Set(VehicleRailFlag::Reversing, name == "reversing"), name == "unpowered" ? RailTypes{} : rail);
 		program->adjusts.back().and_mask = name == "advanced-center" ? 0x2001 : 1;
 		SetRandomSeed(8); auto expected = _random;
@@ -1309,14 +1313,14 @@ static void VisualTrainProbe()
 	for (uint8_t kind : {uint8_t(EC_STEAM), uint8_t(EC_DIESEL), uint8_t(EC_ELECTRIC), uint8_t(EC_MONORAIL), uint8_t(255)}) {
 		e->VehInfo<RailVehicleInfo>().engclass = static_cast<EngineClass>(kind); e->VehInfo<RailVehicleInfo>().railveh_type = RAILVEH_SINGLEHEAD; e->VehInfo<RailVehicleInfo>().visual_effect = VE_DEFAULT;
 		FleetUpdateVisualEffect(v);
-		fmt::print(stderr, "FLEET effect-train-default {} {}\n", kind, v->vcache.cached_vis_effect);
+		fmt::print(stderr, "FLEET effect-train-default {} {}\n", kind, FIXTURE_CACHE(v, cached_vis_effect));
 	}
 	e->VehInfo<RailVehicleInfo>().railveh_type = RAILVEH_WAGON; e->VehInfo<RailVehicleInfo>().engclass = EC_STEAM;
-	FleetUpdateVisualEffect(v); fmt::print(stderr, "FLEET effect-train-wagon {}\n", v->vcache.cached_vis_effect);
+	FleetUpdateVisualEffect(v); fmt::print(stderr, "FLEET effect-train-wagon {}\n", FIXTURE_CACHE(v, cached_vis_effect));
 	VisualTrainState(v, flags, rail);
 	tile.Restore(); x.Restore(); y.Restore(); z.Restore();
 	props.Restore(); mask.Restore(); info.Restore(); smoke.Restore(); sound.Restore(); status.Restore(); speed.Restore(); tick.Restore(); direction.Restore(); length.Restore();
-	for (auto &[t, cache] : caches) t->vcache = cache;
+	for (auto &[t, cache] : caches) FIXTURE_CACHE(t, cached_vis_effect) = cache;
 	FixtureDelete(program); delete observer;
 	fmt::print(stderr, "FLEET effect-train-checkpoint complete\n");
 }
@@ -1501,7 +1505,7 @@ static bool FleetScenario(std::span<std::string_view> args)
 			const Train *t = Train::GetIfValid(id);
 			if (t == nullptr) { fmt::print(stderr, "FLEET rail {} gone\n", name); return; }
 			t = t->First();
-			fmt::print(stderr, "FLEET rail {} head {} unit {} group {} orders {} length {} front {} money {} chain {}\n", name, t->index, FIXTURE_FIELD(t, unitnumber), FIXTURE_GET(t, GroupID, group_id).base(), t->GetNumOrders(), t->gcache.cached_total_length, t->IsFrontEngine(), CompanyMoney(Company::Get(_current_company)), chain(id));
+			fmt::print(stderr, "FLEET rail {} head {} unit {} group {} orders {} length {} front {} money {} chain {}\n", name, t->index, FIXTURE_FIELD(t, unitnumber), FIXTURE_GET(t, GroupID, group_id).base(), t->GetNumOrders(), t->GetGroundVehicleCache()->cached_total_length, t->IsFrontEngine(), CompanyMoney(Company::Get(_current_company)), chain(id));
 		};
 		SavedRandomSeeds before, after;
 		/* The second free wagon joins the first; a new engine with free vehicles takes the chain. */
@@ -1596,7 +1600,7 @@ static bool FleetScenario(std::span<std::string_view> args)
 	if (args[1] == "drain" || args[1] == "drain-cash") {
 		/* Typed inputs on an ordinary save: a running vehicle past renewal age, autorenew on, and for the cash case only the reserve. */
 		Vehicle *v = Vehicle::Get(VehicleID(12));
-		if (FIXTURE_GET(v, Type, type) != VEH_ROAD || FIXTURE_GET(v, VehStatus, vehstatus).Test(VehState::Stopped) || !v->current_order.IsType(OT_GOTO_DEPOT) || FIXTURE_GET(v, Owner, owner) != _local_company) FixtureAbort(__LINE__);
+		if (FIXTURE_GET(v, Type, type) != VEH_ROAD || FIXTURE_GET(v, VehStatus, vehstatus).Test(VehState::Stopped) || !FIXTURE_GET(v, CurrentOrder, current_order).IsType(OT_GOTO_DEPOT) || FIXTURE_GET(v, Owner, owner) != _local_company) FixtureAbort(__LINE__);
 		Company *c = Company::Get(FIXTURE_GET(v, Owner, owner));
 		CompanyMembers(c).settings.engine_renew = true;
 		FIXTURE_SET(v, Age, age, TimerGameCalendar::Date(FIXTURE_GET(v, MaxAge, max_age).base() + 366));
@@ -1710,7 +1714,7 @@ static bool FleetScenario(std::span<std::string_view> args)
 		VehicleID free_engine = build(engine);
 		Checked("free-chain", Command<CMD_MOVE_RAIL_VEHICLE>::Do(DoCommandFlag::Execute, free_engine, free_head, false));
 		for (VehicleID id : {train, free_engine}) FIXTURE_SET(Vehicle::Get(id), Age, age, TimerGameCalendar::Date(FIXTURE_GET(Vehicle::Get(id), MaxAge, max_age).base() + 366));
-		uint16_t old_length = Train::Get(train)->gcache.cached_total_length;
+		uint16_t old_length = Train::Get(train)->GetGroundVehicleCache()->cached_total_length;
 		fmt::print(stderr, "FLEET wagons-input {} {}\n", moved.size() + 1, old_length);
 		auto [group_cost, group] = Command<CMD_CREATE_GROUP>::Do(DoCommandFlag::Execute, VEH_TRAIN, GroupID::Invalid());
 		Checked("wagon-group", group_cost);
@@ -1744,7 +1748,7 @@ static bool FleetScenario(std::span<std::string_view> args)
 		for (const Train *u = replaced; u != nullptr; u = u->GetNextUnit()) if (u->IsWagon()) ++wagons;
 		uint now = 0;
 		for (const Vehicle *u : Vehicle::Iterate()) if (FIXTURE_GET(u, Type, type) == VEH_TRAIN && FIXTURE_GET(u, Owner, owner) == _current_company) ++now;
-		fmt::print(stderr, "FLEET wagons-replaced {} {} {} {} {} {}\n", chain_rng, !Vehicle::IsValidID(original), FIXTURE_GET(replaced, EngineType, engine_type) == multihead, wagons, replaced->gcache.cached_total_length <= old_length, static_cast<int>(now) - static_cast<int>(vehicles));
+		fmt::print(stderr, "FLEET wagons-replaced {} {} {} {} {} {}\n", chain_rng, !Vehicle::IsValidID(original), FIXTURE_GET(replaced, EngineType, engine_type) == multihead, wagons, replaced->GetGroundVehicleCache()->cached_total_length <= old_length, static_cast<int>(now) - static_cast<int>(vehicles));
 	} else {
 		Company *c = Company::Get(FIXTURE_GET(v, Owner, owner));
 		/* Typed inputs: old-enough actual command-built vehicles, carrying cargo. */

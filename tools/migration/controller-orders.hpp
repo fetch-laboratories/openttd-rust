@@ -14,7 +14,7 @@
  * members to `vehicle` and supply the observable native effects; none replaces
  * ProcessOrders with a test callback. */
 struct ControllerOrders {
-	std::unique_ptr<OpenTTDVehicleOrderState, decltype(&openttd_rust_vehicle_orders_delete)> vehicle{openttd_rust_vehicle_orders_new(), openttd_rust_vehicle_orders_delete};
+	std::unique_ptr<OpenTTDVehicleOrderState> vehicle = std::make_unique<OpenTTDVehicleOrderState>();
 	std::unique_ptr<OpenTTDOrderListRecord, decltype(&openttd_rust_order_list_delete)> list{openttd_rust_order_list_new(), openttd_rust_order_list_delete};
 	OpenTTDConsistState consist{};
 	OpenTTDStationCommandServices commands{};
@@ -23,7 +23,7 @@ struct ControllerOrders {
 	/** The list holds `order`, by default a station order. */
 	explicit ControllerOrders(const OpenTTDVehicleServices *base, OpenTTDOrder order = {.type = 1, .flags = 0, .dest = 1, .refit_cargo = 254, .wait_time = 0, .travel_time = 0, .max_speed = UINT16_MAX})
 	{
-		vehicle->current_order = {.type = 0, .flags = 0, .dest = 0, .refit_cargo = 254, .wait_time = 0, .travel_time = 0, .max_speed = UINT16_MAX};
+		vehicle->current_order.Get() = {.type = 0, .flags = 0, .dest = 0, .refit_cargo = 254, .wait_time = 0, .travel_time = 0, .max_speed = UINT16_MAX};
 		vehicle->orders.record = list.get();
 		list->num_manual_orders = 1;
 		list->num_vehicles = 1;

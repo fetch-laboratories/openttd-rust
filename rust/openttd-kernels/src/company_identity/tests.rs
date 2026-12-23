@@ -398,16 +398,16 @@ fn rename_president_resets_and_refuses_a_taken_name() {
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
-    static CACHES: RefCell<Vec<crate::newgrf_vehicle::NewGRFCache>> = const { RefCell::new(Vec::new()) };
     /// Whether each step of the vehicle iteration traces the caches' bits.
     static TRACE_ITERATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 /// The vehicles' cache bits, in index order.
 fn cache_bits() -> String {
-    CACHES.with(|c| {
-        c.borrow()
+    VEHICLES.with(|v| {
+        v.borrow()
             .iter()
-            .map(|cache| cache.valid().to_string())
+            // SAFETY: The fixture's live records; each read copies one field.
+            .map(|v| unsafe { (*v.grf_cache()).cache_valid }.to_string())
             .collect::<Vec<_>>()
             .join(" ")
     })
@@ -469,20 +469,13 @@ fn vehicles(owners: &[CompanyID]) {
                 crate::vehicle_type::VehicleType::VEH_TRAIN,
             );
             // SAFETY: The fixture's own new record.
-            unsafe { (*record).owner = owner };
+            unsafe {
+                (*record).owner = owner;
+                (*record).grf_cache.cache_valid = ALL_VALID;
+            }
             VehicleRef(std::ptr::NonNull::new(record.cast()).unwrap())
         })
         .collect();
-    CACHES.with(|c| {
-        *c.borrow_mut() = (0..owners.len())
-            .map(|_| crate::newgrf_vehicle::NewGRFCache::with_valid(ALL_VALID))
-            .collect();
-        // Each record addresses its cache, as the shell's `grf_cache` member does.
-        for (i, record) in records.iter().enumerate() {
-            // SAFETY: The fixture's own new record; the cache vector is not resized again.
-            unsafe { (*record.0.as_ptr()).grf_cache = c.borrow_mut().as_mut_ptr().add(i) };
-        }
-    });
     VEHICLES.with(|v| *v.borrow_mut() = records);
 }
 

@@ -12,7 +12,7 @@ static void *RailNewWagon(uint32_t tile_index, const OpenTTDEngine *engine) noex
 	v->Record().spritenum = rvi->image_index;
 
 	RustVehicleSetEngine(RustVehicle(v), e->index.base());
-	RustGroundSetFirstEngine(&v->gcache, EngineID::Invalid()); // needs to be set before first callback
+	RustGroundSetFirstEngine(&v->Record().ground->cache, EngineID::Invalid()); // needs to be set before first callback
 
 	DiagDirection dir = RustRailDepotDirection(tile.base());
 
@@ -75,7 +75,7 @@ static void *RailNewEngine(uint32_t tile_index, const OpenTTDEngine *engine) noe
 	v->SetLastLoadingStation(StationID::Invalid());
 
 	RustVehicleSetEngine(RustVehicle(v), e->index.base());
-	RustGroundSetFirstEngine(&v->gcache, EngineID::Invalid()); // needs to be set before first callback
+	RustGroundSetFirstEngine(&v->Record().ground->cache, EngineID::Invalid()); // needs to be set before first callback
 
 	v->Record().reliability = e->Record().reliability;
 	v->Record().reliability_spd_dec = e->Record().reliability_spd_dec;
@@ -124,7 +124,6 @@ const OpenTTDRailConstructionServices &GetRustRailConstructionServices() noexcep
 		.new_wagon = RailNewWagon,
 		.new_engine = RailNewEngine,
 		.new_rear = RailNewRear,
-		.invalidate_grf = RustOpaqueVehicleInvoke<RustVehicleInvalidateNewGRFCache>,
 		.company_dirty = RailCompanyDirty,
 		.depot_changed = RailDepotChanged,
 	};

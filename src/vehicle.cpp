@@ -292,13 +292,32 @@ BaseVehicle::~BaseVehicle() = default;
 Vehicle::Vehicle(VehicleType type) : BaseVehicle(type, this, this->index)
 {
 	this->pool_record.PublishShell(this);
-	this->record->consist    = this->rust_orders.get();
-	this->record->orders     = this->rust_order_state.get();
-	this->record->visual     = &this->vcache.cached_vis_effect;
-	this->record->grf_cache  = this->rust_grf_cache.state;
+	/* Start the order's lifetime in the record's storage, with the defaults it already holds. */
+	new (this->record->orders->current_order.bytes) Order{};
 	this->coord.left         = INVALID_COORD;
 	this->sprite_cache.old_coord.left = INVALID_COORD;
 	this->fill_percent_te_id = INVALID_TE_ID;
+}
+
+/**
+ * Copy properties of other consist.
+ * @param src Source for copying
+ */
+void Vehicle::CopyConsistPropertiesFrom(const Vehicle *src)
+{
+	if (this == src) return;
+
+	this->name = src->name;
+
+	openttd_rust_consist_copy(this->record->consist, src->record->consist);
+}
+
+/**
+ * Resets all the data used for depot unbunching.
+ */
+void Vehicle::ResetDepotUnbunching()
+{
+	openttd_rust_consist_reset(this->record->consist);
 }
 
 VehiclesOnTile::Iterator::Iterator(TileIndex tile) : cursor(openttd_rust_occupancy_on_tile(&GetRustSharedServices(), tile.base())) {}
@@ -474,10 +493,10 @@ void Vehicle::HandlePathfindingResult(bool path_found)
 {
 	if (path_found) {
 		/* Route found, is the vehicle marked with "lost" flag? */
-		if (!this->vehicle_flags.Test(VehicleFlag::PathfinderLost)) return;
+		if (!this->GetVehicleFlags().Test(VehicleFlag::PathfinderLost)) return;
 
 		/* Clear the flag as the PF's problem was solved. */
-		this->vehicle_flags.Reset(VehicleFlag::PathfinderLost);
+		this->SetVehicleFlags(this->GetVehicleFlags().Reset(VehicleFlag::PathfinderLost));
 		SetWindowWidgetDirty(WC_VEHICLE_VIEW, this->index, WID_VV_START_STOP);
 		InvalidateWindowClassesData(GetWindowClassForVehicleType(this->GetType()));
 		/* Delete the news item. */
@@ -486,10 +505,10 @@ void Vehicle::HandlePathfindingResult(bool path_found)
 	}
 
 	/* Were we already lost? */
-	if (this->vehicle_flags.Test(VehicleFlag::PathfinderLost)) return;
+	if (this->GetVehicleFlags().Test(VehicleFlag::PathfinderLost)) return;
 
 	/* It is first time the problem occurred, set the "lost" flag. */
-	this->vehicle_flags.Set(VehicleFlag::PathfinderLost);
+	this->SetVehicleFlags(this->GetVehicleFlags().Set(VehicleFlag::PathfinderLost));
 	SetWindowWidgetDirty(WC_VEHICLE_VIEW, this->index, WID_VV_START_STOP);
 	InvalidateWindowClassesData(GetWindowClassForVehicleType(this->GetType()));
 
@@ -1191,15 +1210,15 @@ CommandCost Vehicle::SendToDepot(DoCommandFlags flags, DepotCommandFlags command
 	/* No matter why we're headed to the depot, unbunching data is no longer valid. */
 	if (flags.Test(DoCommandFlag::Execute)) this->ResetDepotUnbunching();
 
-	if (this->current_order.IsType(OT_GOTO_DEPOT)) {
-		bool halt_in_depot = this->current_order.GetDepotActionType().Test(OrderDepotActionFlag::Halt);
+	if (this->GetCurrentOrder().IsType(OT_GOTO_DEPOT)) {
+		bool halt_in_depot = this->GetCurrentOrder().GetDepotActionType().Test(OrderDepotActionFlag::Halt);
 		if (command.Test(DepotCommandFlag::Service) == halt_in_depot) {
 			/* We called with a different DEPOT_SERVICE setting.
 			 * Now we change the setting to apply the new one and let the vehicle head for the same depot.
 			 * Note: the if is (true for requesting service == true for ordered to stop in depot)          */
 			if (flags.Test(DoCommandFlag::Execute)) {
-				this->current_order.SetDepotOrderType({});
-				this->current_order.SetDepotActionType(halt_in_depot ? OrderDepotActionFlags{} : OrderDepotActionFlag::Halt);
+				this->GetCurrentOrder().SetDepotOrderType({});
+				this->GetCurrentOrder().SetDepotActionType(halt_in_depot ? OrderDepotActionFlags{} : OrderDepotActionFlag::Halt);
 				SetWindowWidgetDirty(WC_VEHICLE_VIEW, this->index, WID_VV_START_STOP);
 			}
 			return CommandCost();
@@ -1209,14 +1228,14 @@ CommandCost Vehicle::SendToDepot(DoCommandFlags flags, DepotCommandFlags command
 		if (flags.Test(DoCommandFlag::Execute)) {
 			/* If the orders to 'goto depot' are in the orders list (forced servicing),
 			 * then skip to the next order; effectively cancelling this forced service */
-			if (this->current_order.GetDepotOrderType().Test(OrderDepotTypeFlag::PartOfOrders)) this->IncrementRealOrderIndex();
+			if (this->GetCurrentOrder().GetDepotOrderType().Test(OrderDepotTypeFlag::PartOfOrders)) this->IncrementRealOrderIndex();
 
 			if (this->IsGroundVehicle()) {
 				uint16_t &gv_flags = this->GetGroundVehicleFlags();
 				SetBit(gv_flags, GVF_SUPPRESS_IMPLICIT_ORDERS);
 			}
 
-			this->current_order.MakeDummy();
+			this->GetCurrentOrder().MakeDummy();
 			SetWindowWidgetDirty(WC_VEHICLE_VIEW, this->index, WID_VV_START_STOP);
 		}
 		return CommandCost();
@@ -1227,7 +1246,7 @@ CommandCost Vehicle::SendToDepot(DoCommandFlags flags, DepotCommandFlags command
 	if (!closest_depot.found) return CommandCost(no_depot[this->GetType()]);
 
 	if (flags.Test(DoCommandFlag::Execute)) {
-		if (this->current_order.IsType(OT_LOADING)) this->LeaveStation();
+		if (this->GetCurrentOrder().IsType(OT_LOADING)) this->LeaveStation();
 
 		if (this->IsGroundVehicle() && this->GetNumManualOrders() > 0) {
 			uint16_t &gv_flags = this->GetGroundVehicleFlags();
@@ -1235,8 +1254,8 @@ CommandCost Vehicle::SendToDepot(DoCommandFlags flags, DepotCommandFlags command
 		}
 
 		this->SetDestTile(closest_depot.location);
-		this->current_order.MakeGoToDepot(closest_depot.destination.ToDepotID(), {});
-		if (!command.Test(DepotCommandFlag::Service)) this->current_order.SetDepotActionType(OrderDepotActionFlag::Halt);
+		this->GetCurrentOrder().MakeGoToDepot(closest_depot.destination.ToDepotID(), {});
+		if (!command.Test(DepotCommandFlag::Service)) this->GetCurrentOrder().SetDepotActionType(OrderDepotActionFlag::Halt);
 		SetWindowWidgetDirty(WC_VEHICLE_VIEW, this->index, WID_VV_START_STOP);
 
 		/* If there is no depot in front and the train is not already reversing, reverse automatically (trains only) */
@@ -1246,7 +1265,7 @@ CommandCost Vehicle::SendToDepot(DoCommandFlags flags, DepotCommandFlags command
 
 		if (this->GetType() == VEH_AIRCRAFT) {
 			Aircraft *a = Aircraft::From(this);
-			if (a->state == FLYING && a->targetairport != closest_depot.destination) {
+			if (a->Record().aircraft->state == FLYING && a->GetTargetAirport() != closest_depot.destination) {
 				/* The aircraft is now heading for a different hangar than the next in the orders */
 				AircraftNextAirportPos_and_Order(a);
 			}
@@ -1389,9 +1408,9 @@ GroundVehicleCache *Vehicle::GetGroundVehicleCache()
 {
 	assert(this->IsGroundVehicle());
 	if (this->GetType() == VEH_TRAIN) {
-		return &Train::From(this)->gcache;
+		return &Train::From(this)->Record().ground->cache;
 	} else {
-		return &RoadVehicle::From(this)->gcache;
+		return &RoadVehicle::From(this)->Record().ground->cache;
 	}
 }
 
@@ -1404,9 +1423,9 @@ const GroundVehicleCache *Vehicle::GetGroundVehicleCache() const
 {
 	assert(this->IsGroundVehicle());
 	if (this->GetType() == VEH_TRAIN) {
-		return &Train::From(this)->gcache;
+		return &Train::From(this)->Record().ground->cache;
 	} else {
-		return &RoadVehicle::From(this)->gcache;
+		return &RoadVehicle::From(this)->Record().ground->cache;
 	}
 }
 
@@ -1419,9 +1438,9 @@ uint16_t &Vehicle::GetGroundVehicleFlags()
 {
 	assert(this->IsGroundVehicle());
 	if (this->GetType() == VEH_TRAIN) {
-		return Train::From(this)->gv_flags;
+		return Train::From(this)->Record().ground->flags;
 	} else {
-		return RoadVehicle::From(this)->gv_flags;
+		return RoadVehicle::From(this)->Record().ground->flags;
 	}
 }
 
@@ -1434,9 +1453,9 @@ const uint16_t &Vehicle::GetGroundVehicleFlags() const
 {
 	assert(this->IsGroundVehicle());
 	if (this->GetType() == VEH_TRAIN) {
-		return Train::From(this)->gv_flags;
+		return Train::From(this)->Record().ground->flags;
 	} else {
-		return RoadVehicle::From(this)->gv_flags;
+		return RoadVehicle::From(this)->Record().ground->flags;
 	}
 }
 

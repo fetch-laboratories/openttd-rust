@@ -97,89 +97,85 @@ using RoadVehPathCache = std::vector<RoadVehPathElement>;
  * Buses, trucks and trams belong to this class.
  */
 struct RoadVehicle final : public GroundVehicle<RoadVehicle, VEH_ROAD> {
-	/* The shell owns one canonical allocation; members destruct after PreDestructor,
-	 * including its early return during pool cleanup and indexed-load destruction. */
-	std::unique_ptr<OpenTTDRoadState, decltype(&openttd_rust_road_destroy)> rust_state{openttd_rust_road_new(), openttd_rust_road_destroy};
-
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
-	RoadVehicle() : GroundVehicleBase() { this->record->road = this->rust_state.get(); }
+	RoadVehicle() : GroundVehicleBase() {}
 	/** We want to 'destruct' the right class. */
 	virtual ~RoadVehicle() { this->PreDestructor(); }
 
-	OpenTTDRoadState *GetRustState() const { return this->rust_state.get(); }
+	OpenTTDRoadState *GetRustState() const { return this->record->road; }
 
 	/** NOSAVE: Roadtype of this vehicle. */
-	RoadType GetRoadType() const { return static_cast<RoadType>(this->rust_state->roadtype); }
-	void SetRoadType(RoadType roadtype) { this->rust_state->roadtype = roadtype; }
+	RoadType GetRoadType() const { return static_cast<RoadType>(this->record->road->roadtype); }
+	void SetRoadType(RoadType roadtype) { this->record->road->roadtype = roadtype; }
 	/** NOSAVE: Roadtypes this consist is powered on. */
-	RoadTypes GetCompatibleRoadTypes() const { return RoadTypes{this->rust_state->compatible_roadtypes}; }
-	void SetCompatibleRoadTypes(RoadTypes roadtypes) { this->rust_state->compatible_roadtypes = roadtypes.base(); }
+	RoadTypes GetCompatibleRoadTypes() const { return RoadTypes{this->record->road->compatible_roadtypes}; }
+	void SetCompatibleRoadTypes(RoadTypes roadtypes) { this->record->road->compatible_roadtypes = roadtypes.base(); }
 
 	/** NOSAVE: Disaster vehicle targetting this vehicle. */
-	VehicleID GetDisasterVehicle() const { return VehicleID{this->rust_state->disaster_vehicle}; }
-	void SetDisasterVehicle(VehicleID value) { this->rust_state->disaster_vehicle = value.base(); }
+	VehicleID GetDisasterVehicle() const { return VehicleID{this->record->road->disaster_vehicle}; }
+	void SetDisasterVehicle(VehicleID value) { this->record->road->disaster_vehicle = value.base(); }
 
 	uint8_t GetState() const
 	{
-		return this->rust_state->state;
+		return this->record->road->state;
 	}
 	void SetState(uint8_t value)
 	{
-		this->rust_state->state = value;
+		this->record->road->state = value;
 	}
 
 	uint8_t GetFrame() const
 	{
-		return this->rust_state->frame;
+		return this->record->road->frame;
 	}
 	void SetFrame(uint8_t value)
 	{
-		this->rust_state->frame = value;
+		this->record->road->frame = value;
 	}
 
 	uint16_t GetBlockedCounter() const
 	{
-		return this->rust_state->blocked_ctr;
+		return this->record->road->blocked_ctr;
 	}
 	void SetBlockedCounter(uint16_t value)
 	{
-		this->rust_state->blocked_ctr = value;
+		this->record->road->blocked_ctr = value;
 	}
 
 	uint8_t GetOvertaking() const
 	{
-		return this->rust_state->overtaking;
+		return this->record->road->overtaking;
 	}
 	void SetOvertaking(uint8_t value)
 	{
-		this->rust_state->overtaking = value;
+		this->record->road->overtaking = value;
 	}
 
 	uint8_t GetOvertakingCounter() const
 	{
-		return this->rust_state->overtaking_ctr;
+		return this->record->road->overtaking_ctr;
 	}
 	void SetOvertakingCounter(uint8_t value)
 	{
-		this->rust_state->overtaking_ctr = value;
+		this->record->road->overtaking_ctr = value;
 	}
 
 	uint16_t GetCrashedCounter() const
 	{
-		return this->rust_state->crashed_ctr;
+		return this->record->road->crashed_ctr;
 	}
 	void SetCrashedCounter(uint16_t value)
 	{
-		this->rust_state->crashed_ctr = value;
+		this->record->road->crashed_ctr = value;
 	}
 
 	uint8_t GetReverseCounter() const
 	{
-		return this->rust_state->reverse_ctr;
+		return this->record->road->reverse_ctr;
 	}
 	void SetReverseCounter(uint8_t value)
 	{
-		this->rust_state->reverse_ctr = value;
+		this->record->road->reverse_ctr = value;
 	}
 
 	RoadVehPathCache CopyPath() const
@@ -189,7 +185,7 @@ struct RoadVehicle final : public GroundVehicle<RoadVehicle, VEH_ROAD> {
 		path.reserve(size);
 		for (size_t i = 0; i < size; ++i) {
 			OpenTTDRoadPathElement element;
-			openttd_rust_road_path_get(this->rust_state.get(), i, &element);
+			openttd_rust_road_path_get(this->record->road, i, &element);
 			path.emplace_back(static_cast<Trackdir>(element.trackdir), TileIndex(element.tile));
 		}
 		return path;
@@ -199,29 +195,29 @@ struct RoadVehicle final : public GroundVehicle<RoadVehicle, VEH_ROAD> {
 		std::vector<OpenTTDRoadPathElement> elements;
 		elements.reserve(path.size());
 		for (const auto &element : path) elements.push_back({static_cast<uint8_t>(element.trackdir), element.tile.base()});
-		openttd_rust_road_path_replace(this->rust_state.get(), elements.data(), elements.size());
+		openttd_rust_road_path_replace(this->record->road, elements.data(), elements.size());
 	}
 	void ClearPath()
 	{
-		openttd_rust_road_path_clear(this->rust_state.get());
+		openttd_rust_road_path_clear(this->record->road);
 	}
 	size_t PathSize() const
 	{
-		return openttd_rust_road_path_size(this->rust_state.get());
+		return openttd_rust_road_path_size(this->record->road);
 	}
 	RoadVehPathElement PathBack() const
 	{
 		OpenTTDRoadPathElement element;
-		openttd_rust_road_path_get(this->rust_state.get(), this->PathSize() - 1, &element);
+		openttd_rust_road_path_get(this->record->road, this->PathSize() - 1, &element);
 		return {static_cast<Trackdir>(element.trackdir), TileIndex(element.tile)};
 	}
 	void PathPush(Trackdir trackdir, TileIndex tile)
 	{
-		openttd_rust_road_path_push(this->rust_state.get(), {static_cast<uint8_t>(trackdir), tile.base()});
+		openttd_rust_road_path_push(this->record->road, {static_cast<uint8_t>(trackdir), tile.base()});
 	}
 	void PathPop()
 	{
-		openttd_rust_road_path_pop(this->rust_state.get());
+		openttd_rust_road_path_pop(this->record->road);
 	}
 
 	friend struct GroundVehicle<RoadVehicle, VEH_ROAD>; // GroundVehicle needs to use the acceleration functions defined at RoadVehicle.
@@ -231,7 +227,7 @@ struct RoadVehicle final : public GroundVehicle<RoadVehicle, VEH_ROAD> {
 	ExpensesType GetExpenseType(bool income) const override { return income ? EXPENSES_ROADVEH_REVENUE : EXPENSES_ROADVEH_RUN; }
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
-	int GetDisplaySpeed() const override { return this->gcache.last_speed / 2; }
+	int GetDisplaySpeed() const override { return this->Record().ground->cache.last_speed / 2; }
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed / 2; }
 	Money GetRunningCost() const override;
 	int GetDisplayImageWidth(Point *offset = nullptr) const;

@@ -46,6 +46,7 @@
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss
 )]
+use crate::base_consist::VehicleFlag;
 use crate::base_station_base::xy;
 use crate::bitmath_func::{clr_bit64, gb, has_bit, has_bit64, set_bit64};
 use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
@@ -456,26 +457,6 @@ pub struct StationExclusivity {
 #[repr(C)]
 pub struct CargoCapacity {
     pub(crate) owner: *const crate::cargo_storage::VehicleCargoList,
-}
-#[repr(C)]
-pub struct LoadingControl {
-    pub(crate) unload_type: u8,
-    pub(crate) load_type: u8,
-    pub(crate) refit_cargo: u8,
-    pub(crate) refit: bool,
-    pub(crate) full_load: bool,
-    pub(crate) stop: bool,
-    pub(crate) gradual: bool,
-    pub(crate) improved: bool,
-}
-#[repr(C)]
-pub struct LoadingPart {
-    pub(crate) unloading: bool,
-}
-#[repr(C)]
-pub struct LoadingWait {
-    pub(crate) lateness: i32,
-    pub(crate) wait: u16,
 }
 #[repr(C)]
 pub struct World {
@@ -1452,9 +1433,8 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                         }
                         // SAFETY: A live order list has a first shared vehicle, which the
                         // original pushes unchecked.
-                        vehicles.push(unsafe {
-                            list.get_first_shared_vehicle(orders).unwrap_unchecked()
-                        });
+                        vehicles
+                            .push(unsafe { list.get_first_shared_vehicle().unwrap_unchecked() });
                     }
                     // The ground vehicle table, through the vehicle resolver's scheduler.
                     let physics = unsafe { &*l.vehicle_resolver }
@@ -1480,7 +1460,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                             updated = true;
                             break;
                         }
-                        let next_shared = crate::orders::next_shared(v, orders);
+                        let next_shared = crate::orders::next_shared(v);
                         if let Some(next_shared) = next_shared {
                             vehicles[iter] = next_shared;
                             iter += 1;
@@ -1663,24 +1643,17 @@ pub struct Loading {
     /// The canonical cargo-list services for in-place vehicle list operations.
     pub(crate) cargo: *const crate::cargo_storage::Services,
     pub(crate) cargo_capacity: extern "C" fn(VehicleRef) -> CargoCapacity,
-    pub(crate) control: extern "C" fn(VehicleRef) -> LoadingControl,
     /// `&front->fill_percent_te_id`, for immediate access only.
     pub(crate) fill_percent_te_id: extern "C" fn(VehicleRef) -> *mut crate::texteff::TextEffectID,
     /// `v->cargo_payment`, which `cargo_payment::Services::set_payment` stores.
     pub(crate) get_payment: extern "C" fn(VehicleRef) -> *mut CargoPayment,
-    pub(crate) part: extern "C" fn(VehicleRef) -> LoadingPart,
-    pub(crate) set_cargo_unloading: extern "C" fn(VehicleRef, bool),
-    pub(crate) set_loading_finished: extern "C" fn(VehicleRef, bool),
-    pub(crate) set_stop: extern "C" fn(VehicleRef, bool),
     /// `ShowFillingPercent(x, y, z, percent, colour)`.
     pub(crate) show_filling_percent:
         extern "C" fn(i32, i32, i32, u8, u32) -> crate::texteff::TextEffectID,
     pub(crate) station_length_penalty: extern "C" fn() -> bool,
-    pub(crate) unload_type: extern "C" fn(VehicleRef) -> u8,
     /// `UpdateFillingPercent(te_id, percent, colour)`.
     pub(crate) update_filling_percent: extern "C" fn(crate::texteff::TextEffectID, u8, u32),
     pub(crate) vehicle: *const crate::vehicle::VehicleServices,
-    pub(crate) wait_observation: extern "C" fn(VehicleRef) -> LoadingWait,
 }
 
 /// `v->cargo`: the vehicle's Rust-owned cargo list, resolved once per vehicle entry. Its
@@ -1804,7 +1777,6 @@ fn may_load_under_exclusive_rights(st: LoadingStation, v: VehicleRef, w: &World)
 fn reserve_consist(
     st: LoadingStation,
     u: VehicleRef,
-    control: &LoadingControl,
     mut consist_capleft: Option<&mut CargoArray>,
     next_station: &[StationID],
     c: &LoadingContext<'_>,
@@ -1813,7 +1785,8 @@ fn reserve_consist(
     /* If there is a cargo payment not all vehicles of the consist have tried to do the refit.
      * In that case, only reserve if it's a fixed refit and the equivalent of "articulated chain"
      * a vehicle belongs to already has the right cargo. */
-    let must_reserve = !control.refit || (l.get_payment)(u).is_null();
+    let order = u.current_order();
+    let must_reserve = !order.is_refit() || (l.get_payment)(u).is_null();
     let map = crate::map_func::World::new(unsafe { &*w.shared });
     let mut current = Some(u);
     while let Some(v) = current {
@@ -1832,7 +1805,7 @@ fn reserve_consist(
                 || !crate::ground_vehicle::is_rear_dualheaded(v.subtype()))
                 && (kind != VehicleType::VEH_AIRCRAFT
                     || crate::aircraft::is_normal_aircraft(v.subtype()))
-                && (must_reserve || CargoType::from_base(control.refit_cargo) == v.cargo_type())
+                && (must_reserve || order.refit_cargo() == v.cargo_type())
         };
         if reserve {
             // `ReserveCargoAction`.
@@ -1862,7 +1835,6 @@ fn reserve_consist(
 /// This is only about loading speed. The free capacity is ignored.
 fn get_load_amount(
     v: VehicleRef,
-    gradual_loading: bool,
     l: &Loading,
     vehicle_grf: &crate::newgrf_vehicle::Services,
     shared: &crate::services::Services,
@@ -1877,7 +1849,7 @@ fn get_load_amount(
     if air_mail {
         load_amount = ceil_div(load_amount, 4);
     }
-    if gradual_loading {
+    if shared.settings().gradual_loading() {
         let mut cb_load_amount = crate::newgrf_callbacks::CALLBACK_FAILED;
         if e.get_grf(shared)
             .is_some_and(|file| file.grf_version() >= 8)
@@ -2187,7 +2159,7 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links:
         loading_vehicles_push_back(curr_station.state, front_v.shell());
     }
     /* At this moment loading cannot be finished */
-    (l.set_loading_finished)(front_v, false);
+    front_v.set_vehicle_flag(VehicleFlag::LoadingFinished, false);
     /* Start unloading at the first possible moment */
     front_v.set_load_unload_ticks(1);
     native_assert!((l.get_payment)(front_v).is_null());
@@ -2204,9 +2176,7 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links:
     let payment = CargoPayment::create(l.storage().shared(), front_v);
     (l.storage().payment().set_payment)(front_v.0.as_ptr(), payment);
     let next_station = get_next_stopping_station(front_v);
-    if !has_orders(front_v)
-        || OrderUnloadType::from_underlying((l.unload_type)(front_v)) != OrderUnloadType::NoUnload
-    {
+    if !has_orders(front_v) || front_v.current_order().unload_type() != OrderUnloadType::NoUnload {
         let mut current = Some(front_v);
         while let Some(v) = current {
             let observed = (l.cargo_capacity)(v);
@@ -2225,7 +2195,7 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links:
                                 .test(GoodsState::Acceptance),
                             current_station: front_v.last_station_visited(),
                             next_station: &next_station,
-                            unload_type: OrderUnloadType::from_underlying((l.unload_type)(front_v)),
+                            unload_type: front_v.current_order().unload_type(),
                             ge,
                             cargo: cargo_type,
                             payment,
@@ -2234,7 +2204,7 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links:
                     );
                 }
                 if cargo.unload_count() > 0 {
-                    (l.set_cargo_unloading)(v, true);
+                    v.set_vehicle_flag(VehicleFlag::CargoUnloading, true);
                 }
             }
             current = v.next();
@@ -2284,22 +2254,23 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     let st = (w.station)(front.last_station_visited().base());
     let next_station = get_next_stopping_station(front);
     let next_station = next_station.as_slice();
-    let control = (l.control)(front);
-    let use_autorefit =
-        control.refit && CargoType::from_base(control.refit_cargo) == CargoType::CARGO_AUTO_REFIT;
+    // The front's order and the settings, read in place where the original reads them.
+    let order = front.current_order();
+    // SAFETY: The immutable shared table outlives the entry.
+    let settings = unsafe { &*w.shared }.settings();
+    let use_autorefit = order.is_refit() && order.refit_cargo() == CargoType::CARGO_AUTO_REFIT;
     let mut consist_capleft: CargoArray = [0; CargoType::NUM_CARGO.base() as usize];
-    if if control.improved && use_autorefit {
+    if if settings.improved_load() && use_autorefit {
         (l.get_payment)(front).is_null()
     } else {
-        control.full_load
+        order.is_full_load()
     } {
-        if control.full_load {
+        if order.is_full_load() {
             crate::witness::hit(crate::witness::STATION_FULL_LOAD_RESERVE);
         }
         reserve_consist(
             st,
             front,
-            &control,
             (use_autorefit && front.load_unload_ticks() != 0).then_some(&mut consist_capleft),
             next_station,
             c,
@@ -2317,7 +2288,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     } {
         /* The train reversed in the station. Take the "easy" way
          * out and let the train just leave as it always did. */
-        (l.set_loading_finished)(front, true);
+        front.set_vehicle_flag(VehicleFlag::LoadingFinished, true);
         front.set_load_unload_ticks(1);
         return;
     }
@@ -2349,26 +2320,19 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             current = v.next();
             continue;
         }
-        let part = (l.part)(v);
         artic_part = artic_part.wrapping_add(1);
         let v_cargo = l.cargo_list(v);
         let mut cargo = v.cargo_type();
         let mut ge = unsafe { cp(state, cargo) };
-        if part.unloading
-            && OrderUnloadType::from_underlying(control.unload_type) != OrderUnloadType::NoUnload
+        if v.vehicle_flags().test(VehicleFlag::CargoUnloading)
+            && order.unload_type() != OrderUnloadType::NoUnload
         {
             let cargo_count = v_cargo.unload_count();
-            let mut amount_unloaded = if control.gradual {
+            let mut amount_unloaded = if settings.gradual_loading() {
                 if cargo_count > 0 {
                     crate::witness::hit(crate::witness::STATION_GRADUAL_UNLOAD);
                 }
-                cargo_count.min(get_load_amount(
-                    v,
-                    control.gradual,
-                    l,
-                    vehicle_grf,
-                    unsafe { &*w.shared },
-                ))
+                cargo_count.min(get_load_amount(v, l, vehicle_grf, unsafe { &*w.shared }))
             } else {
                 cargo_count
             };
@@ -2377,9 +2341,8 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             {
                 crate::witness::hit(crate::witness::STATION_REJECTED_DELIVERY);
                 /* The station does not accept our goods anymore. */
-                let unload_type = OrderUnloadType::from_underlying(control.unload_type);
-                if unload_type == OrderUnloadType::Transfer
-                    || unload_type == OrderUnloadType::Unload
+                if order.unload_type() == OrderUnloadType::Transfer
+                    || order.unload_type() == OrderUnloadType::Unload
                 {
                     /* Transfer instead of delivering. */
                     v_cargo.reassign(
@@ -2463,30 +2426,30 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                     (&raw mut (*state).fields.time_since_unload).write(0);
                 }
             }
-            if control.gradual && remaining {
+            if settings.gradual_loading() && remaining {
                 completely_emptied = false;
             } else {
                 /* We have finished unloading (cargo count == 0) */
-                (l.set_cargo_unloading)(v, false);
+                v.set_vehicle_flag(VehicleFlag::CargoUnloading, false);
             }
             current = v.next();
             continue;
         }
         /* Do not pick up goods when we have no-load set or loading is stopped. */
-        if OrderLoadType::from_underlying(control.load_type) == OrderLoadType::NoLoad
-            || control.stop
+        if order.load_type() == OrderLoadType::NoLoad
+            || front.vehicle_flags().test(VehicleFlag::StopLoading)
         {
             current = v.next();
             continue;
         }
         /* This order has a refit, if this is the first vehicle part carrying cargo and the whole vehicle is empty, try refitting. */
-        if control.refit && artic_part == 1 {
+        if order.is_refit() && artic_part == 1 {
             handle_station_refit(
                 v,
                 &mut consist_capleft,
                 st,
                 next_station,
-                CargoType::from_base(control.refit_cargo),
+                order.refit_cargo(),
                 c,
             );
             cargo = v.cargo_type();
@@ -2535,14 +2498,9 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                         crate::vehicle_type::VehicleRandomTrigger::NewCargo,
                     );
                 }
-                if control.gradual {
-                    cap_left = cap_left.min(get_load_amount(
-                        v,
-                        control.gradual,
-                        l,
-                        vehicle_grf,
-                        unsafe { &*w.shared },
-                    ));
+                if settings.gradual_loading() {
+                    cap_left =
+                        cap_left.min(get_load_amount(v, l, vehicle_grf, unsafe { &*w.shared }));
                 }
                 let list = c.station_cargo(st, cargo);
                 // SAFETY: The station's and the vehicle's live lists.
@@ -2663,9 +2621,9 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         // SAFETY: The front's payment, null or live, not read after.
         unsafe { CargoPayment::delete(payment, l.storage().payment()) };
     }
-    (l.set_stop)(front, false);
+    front.set_vehicle_flag(VehicleFlag::StopLoading, false);
     if anything_loaded || anything_unloaded {
-        if control.gradual {
+        if settings.gradual_loading() {
             /* The time it takes to load one 'slice' of cargo or passengers depends
              * on the vehicle type - the values here are those found in TTDPatch */
             const GRADUAL_LOADING_WAIT_TIME: [i32; 4] = [40, 20, 10, 20];
@@ -2677,23 +2635,20 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         if !anything_unloaded
             && full_load_amount == 0
             && reservation_left == 0
-            && !control.full_load
-            && {
-                let observed = (l.wait_observation)(front);
-                front.current_order_time()
-                    >= i32::from(observed.wait)
-                        .wrapping_sub(observed.lateness)
-                        .max(0)
-            }
+            && !order.is_full_load()
+            && front.current_order_time()
+                >= i32::from(order.timetabled_wait())
+                    .wrapping_sub(front.lateness_counter())
+                    .max(0)
         {
-            (l.set_stop)(front, true);
+            front.set_vehicle_flag(VehicleFlag::StopLoading, true);
         }
         update_load_unload_ticks(front, st, new_load_unload_ticks, w, l);
     } else {
         update_load_unload_ticks(front, st, 20, w, l); // We need the ticks for link refreshing.
         let mut finished_loading = true;
-        if control.full_load {
-            if OrderLoadType::from_underlying(control.load_type) == OrderLoadType::FullLoadAny {
+        if order.is_full_load() {
+            if order.load_type() == OrderLoadType::FullLoadAny {
                 /* if the aircraft carries passengers and is NOT full, then
                  * continue loading, no matter how much mail is in */
                 if (front.r#type() == VehicleType::VEH_AIRCRAFT
@@ -2719,7 +2674,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 refresh_links(front, true, true, c.visits);
             }
         }
-        (l.set_loading_finished)(front, finished_loading);
+        front.set_vehicle_flag(VehicleFlag::LoadingFinished, finished_loading);
     }
     /* Calculate the loading indicator fill percent and display
      * In the Game Menu do not display indicators
@@ -2907,23 +2862,6 @@ crate::abi::layouts! {
     "OpenTTDCargoCapacity" ["probe"] => CargoCapacity {
         owner,
     };
-    "OpenTTDLoadingWait" ["probe"] => LoadingWait {
-        lateness,
-        wait,
-    };
-    "OpenTTDLoadingControl" ["probe"] => LoadingControl {
-        unload_type,
-        load_type,
-        refit_cargo,
-        refit,
-        full_load,
-        stop,
-        gradual,
-        improved,
-    };
-    "OpenTTDLoadingPart" ["probe"] => LoadingPart {
-        unloading,
-    };
     "OpenTTDStationCargo" ["station_service"] => CargoFields {
         max_waiting_cargo,
         status,
@@ -2967,19 +2905,12 @@ crate::abi::layouts! {
     };
     "OpenTTDStationLoading" ["probe"] => Loading {
         cargo_capacity,
-        control,
         fill_percent_te_id,
         get_payment,
-        part,
-        set_cargo_unloading,
-        set_loading_finished,
-        set_stop,
         show_filling_percent,
         station_length_penalty,
-        unload_type,
         update_filling_percent,
         vehicle,
-        wait_observation,
     };
 }
 

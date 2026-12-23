@@ -19,9 +19,8 @@
 //!    `v->state` variable. Each achieved sub-target will increase this value, and the last
 //!    one will remove the disaster itself
 //!
-//! Each native `DisasterVehicle` shell owns one [`State`], allocated with the shell and freed
-//! by its destructor, and its record's `disaster` link names it. An entry's record and
-//! `State` are live and serialized by the game-state mutex for the call. Every field is
+//! Each disaster vehicle's record owns one [`State`] through its `disaster` link, allocated
+//! and freed with the record. An entry's record and `State` are live and serialized by the game-state mutex for the call. Every field is
 //! read and written in place at the original's observation point, no reference into a
 //! record or an owner lives across a service, and a deleted vehicle's handle is not used
 //! again: each `delete v; return false;` of the original is
@@ -94,26 +93,36 @@ use std::ptr::NonNull;
 #[allow(non_upper_case_globals, reason = "the original's name")]
 static mut _disaster_delay: u16 = 0;
 
-/// The members `DisasterVehicle` adds to `Vehicle` (`disaster_vehicle.h`), which the C++
-/// shell's references and save/load read in place.
-#[repr(C)]
-#[allow(
-    clippy::struct_field_names,
-    reason = "the member DisasterVehicle::state"
-)]
-pub struct State {
-    /// Override for the default disaster vehicle sprite.
-    pub image_override: SpriteID,
-    /// The big UFO that this destroyer is supposed to bomb.
-    pub big_ufo_destroyer_target: u32,
-    /// Action stage of the disaster vehicle.
-    pub state: u16,
-    /// Flags about the state of the vehicle, @see `AirVehicleFlags`
-    pub flags: u8,
+crate::abi::shared_records! {
+    fn abi_record;
+    /// The members `DisasterVehicle` adds to `Vehicle` (`disaster_vehicle.h`).
+    "OpenTTDDisasterState" ["disaster_state"] => pub struct DisasterState {
+        /// Override for the default disaster vehicle sprite.
+        pub image_override: SpriteID,
+        /// The big UFO that this destroyer is supposed to bomb.
+        pub big_ufo_destroyer_target: u32,
+        /// Action stage of the disaster vehicle.
+        pub state: u16,
+        /// Flags about the state of the vehicle, @see `AirVehicleFlags`
+        pub flags: u8,
+    }
+}
+/// The state a disaster vehicle's record holds.
+pub type State = DisasterState;
+
+impl State {
+    /// `DisasterVehicle()`: the members' defaults.
+    pub(crate) const fn new() -> Self {
+        Self {
+            image_override: 0,
+            big_ufo_destroyer_target: VehicleID::Invalid.base(),
+            state: 0,
+            flags: 0,
+        }
+    }
 }
 
-/// `DisasterVehicle *`: the shared record of one disaster vehicle and the owner its shell
-/// holds.
+/// `DisasterVehicle *`: the shared record of one disaster vehicle and the state it holds.
 #[derive(Clone, Copy)]
 pub(crate) struct DisasterVehicle {
     pub(crate) v: VehicleRef,
@@ -125,7 +134,7 @@ impl DisasterVehicle {
     /// `DisasterVehicle` member's `this` is.
     #[allow(unsafe_code)]
     fn of(v: VehicleRef) -> Self {
-        // SAFETY: Every disaster shell's constructor links its non-null owner.
+        // SAFETY: Every disaster vehicle's record holds its state.
         Self {
             v,
             s: unsafe { NonNull::new_unchecked(v.disaster()) },
@@ -1848,27 +1857,6 @@ pub(crate) fn release_disaster_vehicle(t: &Tables<'_>, v: DisasterVehicle) {
     reset_age(v.v);
 }
 
-/// Allocate the owner of one native shell, with the member defaults.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_disaster_state_create() -> *mut State {
-    Box::into_raw(Box::new(State {
-        image_override: 0,
-        big_ufo_destroyer_target: VehicleID::Invalid.base(),
-        state: 0,
-        flags: 0,
-    }))
-}
-/// # Safety
-/// `state` is its live allocation with no remaining native alias use or Rust borrow.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_disaster_state_destroy(state: *mut State) {
-    // SAFETY: As this function's contract.
-    unsafe {
-        drop(Box::from_raw(state));
-    }
-}
 /// The address of `_disaster_delay`, which the modern and legacy save descriptors share.
 pub(crate) fn disaster_delay_storage() -> *mut u16 {
     &raw mut _disaster_delay
@@ -1906,12 +1894,6 @@ pub unsafe extern "C" fn openttd_rust_disaster_release_vehicle(s: *const Service
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDDisasterState" ["probe"] => State {
-        image_override,
-        big_ufo_destroyer_target,
-        state,
-        flags,
-    };
     "OpenTTDDisasterServices" ["probe"] => Services {
         aircraft,
         allocate,

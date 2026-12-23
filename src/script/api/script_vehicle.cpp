@@ -359,7 +359,7 @@
 	if (v->Record().breakdown_ctr != 0) return ScriptVehicle::VS_BROKEN;
 	if (v->IsStoppedInDepot()) return ScriptVehicle::VS_IN_DEPOT;
 	if (vehstatus.Test(::VehState::Stopped)) return ScriptVehicle::VS_STOPPED;
-	if (v->current_order.IsType(OT_LOADING)) return ScriptVehicle::VS_AT_STATION;
+	if (v->GetCurrentOrder().IsType(OT_LOADING)) return ScriptVehicle::VS_AT_STATION;
 	return ScriptVehicle::VS_RUNNING;
 }
 
@@ -463,7 +463,7 @@
 	if (!IsPrimaryVehicle(vehicle_id)) return false;
 
 	const Vehicle *v = ::Vehicle::Get(vehicle_id);
-	return v->orders != nullptr && v->orders->GetNumVehicles() > 1;
+	return v->GetOrderList() != nullptr && v->GetOrderList()->GetNumVehicles() > 1;
 }
 
 /* static */ SQInteger ScriptVehicle::GetReliability(VehicleID vehicle_id)
@@ -480,5 +480,5 @@
 
 	const ::Vehicle *v = ::Vehicle::Get(vehicle_id);
 	if (v->GetType() != VEH_AIRCRAFT) return 0;
-	return ::Aircraft::From(v)->acache.cached_max_range_sqr;
+	return ::Aircraft::From(v)->Record().aircraft->cached_max_range_sqr;
 }

@@ -7,8 +7,7 @@
 
 //! Handling of trains (`train_cmd.cpp`) and the `Train` members of `train.h`.
 //!
-//! A train part is a [`Handle`]: its canonical vehicle record and the train owner its native
-//! shell holds. Both are live for the synchronous entry that resolved them, and deletion
+//! A train part is a [`Handle`]: its canonical vehicle record and the train state it holds. Both are live for the synchronous entry that resolved them, and deletion
 //! invalidates both. Fields are read and written field-sized at the original's observation
 //! points; no Rust reference into a record or owner crosses a callback.
 #![allow(

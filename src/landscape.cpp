@@ -744,7 +744,6 @@ const OpenTTDMovementServices _rust_movement_services{
 	.vehicle = &GetRustVehicleServices(),
 	.tunnel_bridge = &GetRustTunnelBridgeServices(),
 	.road_type_speed = RustRoadTypeMaxSpeed,
-	.resolve = RustMovementResolve,
 	.objects = &GetRustObjectServices(),
 	.town = &GetRustTownServices(),
 	.industry_tiles = &GetIndustryTileServices(),

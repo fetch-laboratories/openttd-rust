@@ -346,7 +346,7 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	 * Get the first vehicle of this vehicle chain.
 	 * @return the first vehicle of the chain.
 	 */
-	inline Vehicle *GetFirstSharedVehicle() const { return this->record->first_shared; }
+	inline Vehicle *GetFirstSharedVehicle() const { return VehicleFromRecord(this->record->first_shared); }
 
 	/**
 	 * Return the number of vehicles that share this orders list

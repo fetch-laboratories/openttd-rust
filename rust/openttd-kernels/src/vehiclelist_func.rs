@@ -30,11 +30,7 @@ pub(crate) fn find_vehicles_with_order(
         /* We assume all vehicles sharing an order list match the condition. */
         // SAFETY: A live order list has a first shared vehicle, which the original passes on
         // unchecked.
-        let mut v = unsafe {
-            orderlist
-                .get_first_shared_vehicle(orders)
-                .unwrap_unchecked()
-        };
+        let mut v = unsafe { orderlist.get_first_shared_vehicle().unwrap_unchecked() };
         if !veh_pred(v) {
             continue;
         }
@@ -48,7 +44,7 @@ pub(crate) fn find_vehicles_with_order(
             /* An order matches, we can add all shared vehicles to the list. */
             loop {
                 veh_func(v);
-                match crate::orders::next_shared(v, orders) {
+                match crate::orders::next_shared(v) {
                     Some(next) => v = next,
                     None => break,
                 }

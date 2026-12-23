@@ -2790,15 +2790,9 @@ mod evidence_tests {
         drop(world);
     }
 
-    /// A takeover vehicle the test owns: its record, consist and `NewGRF` cache.
-    type Part = (
-        *mut crate::vehicle_base::VehicleRecord,
-        Box<crate::orders::Consist>,
-        Box<crate::newgrf_vehicle::NewGRFCache>,
-    );
     thread_local! {
         /// A takeover's vehicles, whose native shells carry their pool index.
-        static SHELLS: RefCell<Vec<Part>> = const { RefCell::new(Vec::new()) };
+        static SHELLS: RefCell<Vec<*mut crate::vehicle_base::VehicleRecord>> = const { RefCell::new(Vec::new()) };
     }
     fn shell_index(shell: *mut ()) -> usize {
         shell.addr() - 1
@@ -2820,7 +2814,7 @@ mod evidence_tests {
         shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
     ) -> *mut crate::vehicle_base::VehicleRecord {
         trace(format!("resolve {}", shell_index(shell.cast())));
-        SHELLS.with_borrow(|s| s[shell_index(shell.cast())].0.cast())
+        SHELLS.with_borrow(|s| s[shell_index(shell.cast())])
     }
     /// The vehicle's stored service interval, traced with the current company where its
     /// details window is marked dirty, after the store.
@@ -2833,7 +2827,7 @@ mod evidence_tests {
             let id = id.base();
             SHELLS.with_borrow(|shells| {
                 let v = crate::vehicle::VehicleRef(
-                    std::ptr::NonNull::new(shells[id as usize].0).unwrap(),
+                    std::ptr::NonNull::new(shells[id as usize]).unwrap(),
                 );
                 trace(format!(
                     "interval {id} {} current {}",
@@ -2910,7 +2904,7 @@ mod evidence_tests {
         >::new(count);
         SHELLS.with_borrow(|shells| {
             for (id, part) in shells.iter().enumerate() {
-                pool.push(std::ptr::without_provenance_mut(id + 1), part.0);
+                pool.push(std::ptr::without_provenance_mut(id + 1), *part);
             }
         });
         let pool_view = crate::test_kit::ScopedTls::set(&TAKEOVER_POOL_VIEW, pool.descriptor());
@@ -2987,22 +2981,14 @@ mod evidence_tests {
                 std::ptr::without_provenance_mut(id + 1),
                 crate::vehicle_type::VehicleType::VEH_ROAD,
             );
-            // SAFETY: Plain integer records.
-            let mut consist: Box<crate::orders::Consist> = Box::new(unsafe { std::mem::zeroed() });
-            if custom {
-                consist.vehicle_flags =
-                    1 << crate::base_consist::VehicleFlag::ServiceIntervalIsCustom.to_underlying();
-            }
-            write_field!(v, consist, &raw mut *consist);
+            crate::vehicle::VehicleRef::of(v).set_service_interval_is_custom(custom);
             write_field!(v, owner, owner);
             write_field!(
                 v,
                 subtype,
                 1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying()
             );
-            let mut cache: Box<crate::newgrf_vehicle::NewGRFCache> = Box::default();
-            write_field!(v, grf_cache, &raw mut *cache);
-            s.push((v, consist, cache));
+            s.push(v);
             VEHICLES.with_borrow_mut(|all| all.push(v));
         });
     }
@@ -3021,8 +3007,7 @@ mod evidence_tests {
             ) = effect
             {
                 SHELLS.with_borrow(|shells| {
-                    let v =
-                        crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0].0).unwrap());
+                    let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0]).unwrap());
                     trace(format!(
                         "details custom {} percent {}",
                         v.service_interval_is_custom(),
@@ -3036,7 +3021,7 @@ mod evidence_tests {
         world.groups.clear();
         road_vehicle(CompanyID::from_base(1), true);
         SHELLS.with_borrow(|shells| {
-            let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0].0).unwrap());
+            let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0]).unwrap());
             v.set_service_interval_is_percent(true);
         });
         let takeover = takeover_services();
@@ -3153,7 +3138,7 @@ mod evidence_tests {
                     .into_iter()
                     .enumerate()
             {
-                let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[i].0).unwrap());
+                let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[i]).unwrap());
                 assert_eq!(v.service_interval_is_custom(), custom, "vehicle {i}");
                 assert_eq!(v.service_interval_is_percent(), percent, "vehicle {i}");
             }
@@ -3161,7 +3146,7 @@ mod evidence_tests {
         SHELLS.with_borrow(|shells| {
             for (i, owner) in [0, 0, 2, 0].into_iter().enumerate() {
                 assert_eq!(
-                    read_field!(shells[i].0, owner),
+                    read_field!(shells[i], owner),
                     CompanyID::from_base(owner),
                     "vehicle {i}"
                 );

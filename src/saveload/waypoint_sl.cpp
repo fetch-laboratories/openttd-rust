@@ -155,7 +155,7 @@ void MoveWaypointsToBaseStations()
 	for (Vehicle *v : Vehicle::Iterate()) {
 		if (v->GetType() != VEH_TRAIN) continue;
 
-		UpdateWaypointOrder(v->current_order);
+		UpdateWaypointOrder(v->GetCurrentOrder());
 	}
 
 	ResetOldWaypoints();

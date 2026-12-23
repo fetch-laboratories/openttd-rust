@@ -104,5 +104,5 @@ CommandCost CmdClearOrderBackup(DoCommandFlags flags, TileIndex tile, ClientID u
  */
 /* static */ void OrderBackup::ClearVehicle(const Vehicle *v)
 {
-	assert(v != nullptr); openttd_rust_backup_vehicle_clear(RustVehicle(v), &GetRustOrdersLeaves());
+	assert(v != nullptr); openttd_rust_backup_vehicle_clear(RustVehicle(v));
 }
