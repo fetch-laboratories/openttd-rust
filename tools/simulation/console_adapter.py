@@ -57,21 +57,24 @@ def console_adapter(
         "-I" + str(folder),
         "-I" + str(Path(__file__).resolve().parent),
     ]
+    import probe
+
+    directory = Path(entry["directory"])
     if os.environ.get("PROBE_COMPILE_ONLY"):
         # Preflight's compile check (#923): the adapter source alone, not linked.
-        import probe
-
         command = probe.compile_only(compile_args)
         if command is None:
             raise RuntimeError(f"not a compile command: {compile_args[0]}")
-        subprocess.run(command, cwd=entry["directory"], env=env, check=True)
+        command, compile_env = probe.cached(command, env, directory)
+        subprocess.run(command, cwd=directory, env=compile_env, check=True)
         return folder / f"openttd-{kind}"
     # Preflight's adapter build (#1072) needs CI's diagnostics and symbol
     # resolution, not debug info: dropping it leaves both unchanged.
     checking = bool(os.environ.get("ADAPTER_BUILD_CHECK"))
     if checking:
         compile_args.append("-g0")
-    subprocess.run(compile_args, cwd=entry["directory"], env=env, check=True)
+    compile_args, compile_env = probe.cached(compile_args, env, directory)
+    subprocess.run(compile_args, cwd=directory, env=compile_env, check=True)
     target = link_target(build)
     link_args = link_line(build, env)
     binary = folder / f"openttd-{kind}"
