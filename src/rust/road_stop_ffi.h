@@ -21,7 +21,6 @@ struct OpenTTDRoadState;
 struct OpenTTDRoadStopServices {
 	RoadStop *(*primary)(uint32_t, RoadStopType) noexcept OPENTTD_SERVICE_DEFAULT(primary);
 	RoadStop *(*head)(BaseStation *, bool) noexcept OPENTTD_SERVICE_DEFAULT(head);
-	bool (*is_bus)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(is_bus);
 };
 const OpenTTDRoadStopServices &GetRustRoadStopServices() noexcept;
 extern "C" {

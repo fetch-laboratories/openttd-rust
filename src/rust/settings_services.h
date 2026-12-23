@@ -47,8 +47,6 @@ inline bool RustStationDistantJoin() noexcept { return _settings_game.station.di
 inline bool RustExtraDynamite() noexcept { return _settings_game.construction.extra_dynamite; }
 inline uint16_t OpenTTDSubsidyDuration() noexcept { return _settings_game.difficulty.subsidy_duration; }
 inline uint8_t RustSubsidyMultiplier() noexcept { return _settings_game.difficulty.subsidy_multiplier; }
-inline bool OpenTTDManualCargoDistribution(CargoType cargo) noexcept { return _settings_game.linkgraph.GetDistributionType(cargo) == DT_MANUAL; }
-inline bool OpenTTDAutomaticCargoDistribution(CargoType cargo) noexcept { return !OpenTTDManualCargoDistribution(cargo); }
 inline bool OpenTTDManualPassengerDistribution() noexcept { return _settings_game.linkgraph.distribution_pax == DT_MANUAL; }
 inline bool OpenTTDFundRoads() noexcept { return _settings_game.economy.fund_roads; }
 inline bool OpenTTDFundBuildings() noexcept { return _settings_game.economy.fund_buildings; }

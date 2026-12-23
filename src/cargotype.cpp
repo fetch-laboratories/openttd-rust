@@ -17,18 +17,13 @@
 
 #include "table/sprites.h"
 #include "table/strings.h"
-#include "table/cargo_const.h"
 
 #include "rust/cargo_registry_ffi.h"
-#include "rust/cargo_registry_table.h"
-#include "rust/services_cargo.h"
-#include "newgrf.h"
-#include "newgrf_spritegroup.h"
 
 #include "safeguards.h"
 
-CargoSpec CargoSpec::array[NUM_CARGO];
-std::array<std::span<const CargoSpec *>, NUM_TPE> CargoSpec::town_production_cargoes{};
+CargoSpec (&CargoSpec::array)[NUM_CARGO] = *reinterpret_cast<CargoSpec (*)[NUM_CARGO]>(openttd_rust_cargo_specs());
+RustVector<const CargoSpec *> (&CargoSpec::town_production_cargoes)[NUM_TPE] = openttd_rust_cargo_spec_lists()->town_production_cargoes;
 CargoTypes &_cargo_mask = *openttd_rust_cargo_mask();
 CargoTypes &_standard_cargo_mask = *openttd_rust_standard_cargo_mask();
 
@@ -38,17 +33,7 @@ CargoTypes &_standard_cargo_mask = *openttd_rust_standard_cargo_mask();
  */
 void SetupCargoForClimate(LandscapeType l)
 {
-	openttd_rust_cargo_setup(&GetRustCargoRegistryServices(), to_underlying(l));
-}
-
-/**
- * Get default climate-dependent cargo translation table for a NewGRF, used if the NewGRF does not provide its own.
- * @return Default translation table for GRF version.
- */
-std::span<const CargoLabel> GetClimateDependentCargoTranslationTable()
-{
-	auto labels = openttd_rust_cargo_climate_labels();
-	return {reinterpret_cast<const CargoLabel *>(labels.data), labels.size};
+	openttd_rust_cargo_setup(&GetRustSharedServices(), to_underlying(l));
 }
 
 /**
@@ -102,8 +87,8 @@ SpriteID CargoSpec::GetCargoIcon() const
 }
 
 std::span<uint8_t, NUM_CARGO> _sorted_cargo_types{openttd_rust_cargo_reverse(), NUM_CARGO};
-std::span<const CargoSpec *> _sorted_cargo_specs;
-std::span<const CargoSpec *> _sorted_standard_cargo_specs; ///< Standard cargo specifications sorted alphabetically by name.
+RustVector<const CargoSpec *> &_sorted_cargo_specs = openttd_rust_cargo_spec_lists()->sorted_cargo_specs;
+std::span<const CargoSpec *> &_sorted_standard_cargo_specs = openttd_rust_cargo_spec_lists()->sorted_standard_cargo_specs; ///< Standard cargo specifications sorted alphabetically by name.
 
 /** Sort cargo specifications by their name. */
 static bool CargoSpecNameSorter(const CargoSpec * const &a, const CargoSpec * const &b)
@@ -134,10 +119,17 @@ static bool CargoSpecClassSorter(const CargoSpec * const &a, const CargoSpec * c
 	return res < 0;
 }
 
+/** The sort of InitializeSortedCargoSpecs, for Rust. */
+void SortCargoSpecs(const CargoSpec **specs, size_t count) noexcept
+{
+	if (count == 0) return; // An empty Rust vector has no storage to form a range over.
+	std::sort(specs, specs + count, &CargoSpecClassSorter);
+}
+
 /** Initialize the list of sorted cargo specifications. */
 void InitializeSortedCargoSpecs()
 {
-	openttd_rust_cargo_sort(&GetRustCargoRegistryServices());
+	openttd_rust_cargo_sort(&GetRustSharedServices());
 }
 
 uint64_t CargoSpec::WeightOfNUnitsInTrain(uint32_t n) const
@@ -179,79 +171,3 @@ std::optional<std::string> BuildCargoAcceptanceString(const CargoArray &acceptan
 
 	return std::nullopt;
 }
-
-const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept
-{
-	static_assert(sizeof(CargoLabel) == sizeof(uint32_t) && alignof(CargoLabel) == alignof(uint32_t));
-	static const OpenTTDCargoRegistryServices services{
-		.shared = &GetRustSharedServices(),
-
-		.spec = RustCargoSpec,
-		.copy_default_cargo = [](CargoSpec *insert, uint8_t climate, uint8_t slot) noexcept {
-			std::visit([insert](const auto &entry) {
-				if constexpr (std::is_same_v<std::decay_t<decltype(entry)>, int>) {
-					/* Copy the default cargo by index. */
-					*insert = _default_cargo[entry];
-				} else {
-					/* Search for label in default cargo types and copy if found. */
-					auto found = std::ranges::find(_default_cargo, entry, &CargoSpec::label);
-					/* Index or label is invalid, this should not happen. */
-					if (found == std::end(_default_cargo)) NOT_REACHED();
-					*insert = *found;
-				}
-			}, _default_climate_cargo[climate][slot]);
-		},
-		.fill_default = [](uint8_t first) noexcept { std::fill(RustCargoSpec(first), RustCargoSpec(0) + CargoSpec::GetArraySize(), CargoSpec{}); },
-
-		.bitnum = RustCargoSpecBitnum,
-		.callback_mask = [](const CargoSpec *cs) noexcept { return cs->callback_mask.base(); },
-		.classes = RustCargoSpecClasses,
-		.current_payment = [](const CargoSpec *cs) noexcept { return cs->current_payment.base(); },
-		.grffile = [](const CargoSpec *cs) noexcept { return cs->grffile; },
-		.group = [](const CargoSpec *cs) noexcept { return cs->group; },
-		.index = RustCargoSpecIndex,
-		.initial_payment = [](const CargoSpec *cs) noexcept { return cs->initial_payment; },
-		.label = RustCargoSpecLabel,
-		.multiplier = [](const CargoSpec *cs) noexcept { return cs->multiplier; },
-		.town_acceptance_effect = [](const CargoSpec *cs) noexcept -> uint8_t { return cs->town_acceptance_effect; },
-		.town_production_effect = [](const CargoSpec *cs) noexcept -> uint8_t { return cs->town_production_effect; },
-		.town_production_multiplier = [](const CargoSpec *cs) noexcept { return cs->town_production_multiplier; },
-		.transit_periods = [](const CargoSpec *cs) noexcept -> const uint8_t * { return cs->transit_periods; },
-		.weight = [](const CargoSpec *cs) noexcept { return cs->weight; },
-
-		.set_abbrev = [](CargoSpec *cs, uint32_t abbrev) noexcept { cs->abbrev = abbrev; },
-		.set_bitnum = [](CargoSpec *cs, uint8_t v) noexcept { cs->bitnum = v; },
-		.set_callback_mask = [](CargoSpec *cs, uint8_t v) noexcept { cs->callback_mask = static_cast<CargoCallbackMasks>(v); },
-		.set_classes = [](CargoSpec *cs, uint16_t v) noexcept { cs->classes = CargoClasses{v}; },
-		.set_current_payment = [](CargoSpec *cs, int64_t payment) noexcept { cs->current_payment = payment; },
-		.set_grffile = [](CargoSpec *cs, const GRFFile *grffile) noexcept { cs->grffile = grffile; },
-		.set_group = [](CargoSpec *cs, const SpriteGroup *group) noexcept { cs->group = group; },
-		.set_initial_payment = [](CargoSpec *cs, int32_t v) noexcept { cs->initial_payment = v; },
-		.set_is_freight = [](CargoSpec *cs, bool v) noexcept { cs->is_freight = v; },
-		.set_label = [](CargoSpec *cs, uint32_t v) noexcept { cs->label = CargoLabel{v}; },
-		.set_legend_colour = [](CargoSpec *cs, uint8_t v) noexcept { cs->legend_colour = PixelColour{v}; },
-		.set_multiplier = [](CargoSpec *cs, uint16_t v) noexcept { cs->multiplier = v; },
-		.set_name = [](CargoSpec *cs, uint32_t name) noexcept { cs->name = name; },
-		.set_name_single = [](CargoSpec *cs, uint32_t name_single) noexcept { cs->name_single = name_single; },
-		.set_quantifier = [](CargoSpec *cs, uint32_t quantifier) noexcept { cs->quantifier = quantifier; },
-		.set_rating_colour = [](CargoSpec *cs, uint8_t v) noexcept { cs->rating_colour = PixelColour{v}; },
-		.set_sprite = [](CargoSpec *cs, SpriteID v) noexcept { cs->sprite = v; },
-		.set_town_acceptance_effect = [](CargoSpec *cs, uint8_t v) noexcept { cs->town_acceptance_effect = static_cast<TownAcceptanceEffect>(v); },
-		.set_town_production_effect = [](CargoSpec *cs, uint8_t effect) noexcept { cs->town_production_effect = static_cast<TownProductionEffect>(effect); },
-		.set_town_production_multiplier = [](CargoSpec *cs, uint16_t v) noexcept { cs->town_production_multiplier = v; },
-		.set_transit_periods = [](CargoSpec *cs, size_t index, uint8_t v) noexcept { cs->transit_periods[index] = v; },
-		.set_units_volume = [](CargoSpec *cs, uint32_t units_volume) noexcept { cs->units_volume = units_volume; },
-		.set_weight = [](CargoSpec *cs, uint8_t v) noexcept { cs->weight = v; },
-
-		.set_sorted_cargo_specs = [](const CargoSpec **data, size_t count) noexcept { _sorted_cargo_specs = {data, count}; },
-		.set_sorted_standard_cargo_specs = [](const CargoSpec **data, size_t count) noexcept { _sorted_standard_cargo_specs = {data, count}; },
-		.set_town_production_cargoes = [](uint8_t tpe, const CargoSpec **data, size_t count) noexcept { CargoSpec::town_production_cargoes[tpe] = {data, count}; },
-		.sort = [](const CargoSpec **data, size_t count) noexcept { std::sort(data, data + count, &CargoSpecClassSorter); },
-
-	};
-	return services;
-}
-
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDCargoRegistryServices.hpp"
-bool CheckAbi_cargo_registry() { return AbiServicesComplete(GetRustCargoRegistryServices()); }

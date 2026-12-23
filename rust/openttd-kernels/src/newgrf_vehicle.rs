@@ -653,20 +653,13 @@ fn max_element(values: &[u8]) -> usize {
 }
 
 /// `cs->weight`, as the original's `int` operand.
-fn weight(cs: crate::cargotype::CargoSpecRef<'_>) -> u32 {
+fn weight(cs: crate::cargotype::CargoSpecRef) -> u32 {
     u32::from(cs.weight())
-}
-
-/// `CargoSpec::Get(cargo_type)`.
-fn cargo_spec(cargo_type: CargoType) -> crate::cargotype::CargoSpecRef<'static> {
-    cargo_spec_get(crate::cargo_registry::services(), cargo_type)
 }
 
 /// `CargoSpec::Get(cargo_type)->classes.base()`, as the original's `int` operand.
 fn cargo_classes(cargo_type: CargoType) -> u16 {
-    cargo_spec_get(crate::cargo_registry::services(), cargo_type)
-        .classes()
-        .base()
+    cargo_spec_get(cargo_type).classes().base()
 }
 
 /// `object->ro.grffile`, which the original dereferences without a test.
@@ -891,11 +884,7 @@ unsafe fn vehicle_get_variable(
                         Some(grffile) if grffile.grf_version() >= 8 => {
                             grffile.cargo_map(CargoType::from_base(common_cargo_type))
                         }
-                        _ => cargo_spec_get(
-                            crate::cargo_registry::services(),
-                            CargoType::from_base(common_cargo_type),
-                        )
-                        .bitnum(),
+                        _ => cargo_spec_get(CargoType::from_base(common_cargo_type)).bitnum(),
                     }
                 };
 
@@ -997,7 +986,7 @@ unsafe fn vehicle_get_variable(
              * cccc - the cargo class value of the cargo transported by the vehicle.
              */
             let cargo_type = v.cargo_type();
-            let cs = cargo_spec(cargo_type);
+            let cs = cargo_spec_get(cargo_type);
 
             /* Note:
              * For translating the cargo type we need to use the GRF which is resolving the variable, which
@@ -1788,7 +1777,7 @@ pub(crate) unsafe fn get_variable(
                 let e = engine();
                 let cargo_type = e.get_default_cargo_type();
                 if is_valid_cargo_type(cargo_type) {
-                    let cs = cargo_spec(cargo_type);
+                    let cs = cargo_spec_get(cargo_type);
                     // SAFETY: The module's contract.
                     let grffile = unsafe { ro_grffile(s, ro) };
                     return (u32::from(cs.classes().base()) << 16)

@@ -9,6 +9,7 @@ const OpenTTDStorageServices &GetRustStorageServices() noexcept
 {
 	static const OpenTTDStorageServices services{
 		.can_allocate_item = []() noexcept -> uint8_t { return PersistentStorage::CanAllocateItem(); },
+		.delete_storage = [](PersistentStorage *storage) noexcept { delete storage; },
 		.new_storage = [](uint32_t grfid, uint8_t feature, uint32_t tile) noexcept { return (new PersistentStorage(grfid, static_cast<GrfSpecFeature>(feature), TileIndex{tile}))->record; },
 		.new_storage_at = [](uint32_t index) noexcept { return (new (PersistentStorageID(index)) PersistentStorage(0, GSF_INVALID, TileIndex{}))->record; },
 		.pool = &_persistent_storage_pool.descriptor,

@@ -20,6 +20,7 @@ struct DisasterProbe {
 	std::vector<uint32_t> script{};
 	size_t scripted = 0;
 };
+extern "C" Industry *openttd_test_industry_new_at(uint16_t index, uint32_t tile);
 static DisasterProbe *_disaster_probe = nullptr;
 static int _disaster_town = 0;
 static uint32_t DisasterProbeRandom(void *context) noexcept
@@ -79,21 +80,17 @@ static void Disasters()
 	CHECK(probe.record.tick_counter == 2 && probe.viewports == 1 && probe.draws == 1 && probe.deletes == 1);
 
 	/* Coal mine subsidence reaches DisasterClearSquare through the daily entry. The
-	 * industry is one Rust owner of type 0 at tile 0, whose town is town 3. */
+	 * industry is industry 7 of the pool, of type 0 at tile 0, whose town is town 3. */
 	disasters = true;
-	static OpenTTDIndustry *const coal_mine = openttd_rust_industry_new();
-	openttd_rust_industry_metadata(coal_mine)->tile = 0;
-	openttd_rust_industry_metadata(coal_mine)->type = 0;
+	Industry *const coal_mine = openttd_test_industry_new_at(7, 0);
+	CHECK(coal_mine->index.base() == 7 && coal_mine->type == 0 && coal_mine->location.tile.base() == 0);
+	coal_mine->town = reinterpret_cast<Town *>(&_disaster_town);
 	static OpenTTDIndustryTransactionServices transaction{};
 	static OpenTTDIndustryResolverServices industry_resolver{};
-	industry_resolver.town = [](Industry *) noexcept { return reinterpret_cast<const OpenTTDTownHandle *>(&_disaster_town); };
 	industry_resolver.town_id = [](const OpenTTDTownHandle *town) noexcept { CHECK(town == reinterpret_cast<const OpenTTDTownHandle *>(&_disaster_town)); return uint16_t{3}; };
 	OpenTTDIndustryServices industries{};
 	industries.resolver = &industry_resolver;
 	industries.transaction = &transaction;
-	industries.next_tick = [](uint32_t from) noexcept {
-		return from <= 7 ? OpenTTDIndustryEntry{.industry = _disaster_probe, .owner = coal_mine, .id = 7} : OpenTTDIndustryEntry{.industry = nullptr, .owner = nullptr, .id = 0xFFFF};
-	};
 	services.industry = &industries;
 	/* The target's type 0 can cause subsidence; Rust reads the spec record. */
 	openttd_rust_industry_specs()[0].behaviour = IndustryBehaviours{IndustryBehaviour::CanSubsidence};

@@ -1443,7 +1443,6 @@ impl VehicleCargoList {
                     let share = unsafe {
                         crate::cargo_payment::pay_transfer(
                             args.payment,
-                            s.payment(),
                             s.shared(),
                             args.cargo,
                             cp,

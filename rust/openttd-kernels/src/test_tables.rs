@@ -17,8 +17,8 @@
 //! - a nested table literal follows the same rules;
 //! - a scalar or pointer is zero, `false` or null. A test that reads one sets it.
 //!
-//! Nine modules define their own manual `TEST_TABLE` beside their tables' private fields:
-//! `crate::engine_capabilities`, `crate::town::resolver`, `crate::cargo_registry`,
+//! Eight modules define their own manual `TEST_TABLE` beside their tables' private fields:
+//! `crate::engine_capabilities`, `crate::town::resolver`,
 //! `crate::newgrf_loading`, `crate::newgrf_vehicle`, `crate::newgrf`,
 //! `crate::linkgraph_schedule`, `crate::newgrf_spritegroup` and `crate::engine_loading`.
 
@@ -157,8 +157,6 @@ pub(crate) const GROUND_VEHICLE: crate::ground_vehicle::Services =
         road: &ROAD_LEAVES,
         assertions: false,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
-        cargo_weight: unreachable2,
-        train_cargo_weight: unreachable2,
         rail_type: unreachable1,
         steepness: unreachable1,
         viewport: unreachable3,
@@ -236,7 +234,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     local_company: unreachable0,
     set_local_company_id: unreachable1,
     // Game state, read as values.
-    cargo_name: unreachable1,
     recession: unreachable0,
     tick_counter: unreachable0,
     // Map reads and writes.
@@ -290,7 +287,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     vehicle_next: unreachable1,
     // NewGRF files and callbacks.
     badge_list_assign: unreachable3,
-    badge_list_push_back: unreachable2,
     bridge_spec_ctrl_flags: unreachable1,
     bridge_spec_get: unreachable1,
     bridge_spec_material: unreachable1,
@@ -320,6 +316,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     get_language: unreachable1,
     language_metadata_get_case_index: unreachable3,
     language_metadata_get_gender_index: unreachable3,
+    sort_cargo_specs: unreachable2,
     sound_data_assign: unreachable2,
     sound_entries_construct: unreachable2,
     sound_entries_destroy: unreachable2,
@@ -536,11 +533,6 @@ pub(crate) const CATCHMENT: crate::station::CatchmentServices = crate::station::
     radius_facilities: unreachable1,
     modified_catchment: unreachable0,
     spread: unreachable0,
-    industry_by_id: unreachable1,
-    industry_id: unreachable1,
-    industry_owner: unreachable1,
-    industry_neutral: unreachable1,
-    next_industry: unreachable1,
 };
 
 /// `crate::newgrf_roadstop::Services` with every callback unreachable.
@@ -595,9 +587,7 @@ pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
         completed: unreachable1,
         set_completed: unreachable1,
         reset_construction: unreachable1,
-        industry: unreachable1,
         toffee_offset: unreachable1,
-        transport: unreachable1,
         resolver: unreachable0,
     };
 
@@ -733,7 +723,6 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
         admin_update: unreachable1,
         build_owner_legend: unreachable0,
         face: unreachable1,
-        is_freight: unreachable1,
         objects: unreachable0,
         pool: NO_COMPANIES,
     };
@@ -1023,7 +1012,6 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
     road_commands: &crate::road_cmd::RoadCommandServices::TEST_TABLE,
     scheduler: &crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,
     shared: &SHARED,
-    industry_valid: unreachable1,
     question_show: unreachable4,
     story_show: unreachable2,
 };
@@ -1032,7 +1020,6 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
 pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::Services {
     feeder_animation: unreachable5,
     finance: ptr::null(),
-    registry: ptr::null(),
     resolver: ptr::null(),
     set_payment: unreachable2,
     shared: ptr::null(),
@@ -1220,8 +1207,6 @@ pub(crate) const TOWN_COMMANDS: crate::town::commands::CommandServices =
         station_activity_owner: unreachable1,
         local_company: unreachable0,
         next_waypoint: unreachable1,
-        next_industry: unreachable1,
-        industry_town_by_tile: unreachable1,
         remove_town_sign: unreachable1,
         delete_town: unreachable1,
         cleaning_pool: unreachable0,
@@ -1312,17 +1297,13 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         docking_clear: unreachable1,
         docking_area: unreachable1,
         make_dock: unreachable5,
-        neutral_for_tile: unreachable1,
-        associate_industry: unreachable2,
+        set_associated_industry: unreachable2,
         make_oilrig: unreachable3,
         set_station_owner: unreachable2,
         set_airport_kind_rotation: unreachable3,
         set_facilities: unreachable2,
         set_build_date: unreachable2,
         associated_industry: unreachable1,
-        industry_neutral: unreachable1,
-        clear_industry_neutral: unreachable1,
-        industry_area: unreachable1,
         autoslope_axis: unreachable4,
         station_list_classes_invalidate: unreachable0,
         clear_cached_name: unreachable1,
@@ -1360,30 +1341,19 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
         shared: ptr::null(),
         lifecycle: ptr::null(),
         tile: ptr::null(),
-        get: unreachable1,
         clean_gfx: unreachable1,
         water_distance: unreachable2,
         town_id: unreachable1,
-        psa: unreachable1,
-        set_psa: unreachable2,
         unhandled: unreachable4,
         existing_town: unreachable1,
         make_town: unreachable3,
-        town: unreachable1,
     };
 
 /// `crate::industry::LifecycleServices` with every callback unreachable.
 pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
     crate::industry::LifecycleServices {
-        neutral_station: unreachable1,
-        cleanup_tile: unreachable1,
         restoration: ptr::null(),
-        clear_docking: unreachable1,
-        industry_field: unreachable2,
-        disassociate_field: unreachable1,
-        delete_storage: unreachable1,
         subsidies: unreachable0,
-        randomisation_spec: unreachable1,
         random_triggers: unreachable1,
         set_random_triggers: unreachable2,
         random_bits: unreachable1,
@@ -1393,7 +1363,6 @@ pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
 /// `crate::industry::ConstructionServices` with every callback unreachable.
 pub(crate) const INDUSTRY_CONSTRUCTION: crate::industry::ConstructionServices =
     crate::industry::ConstructionServices {
-        set_town: unreachable2,
         clear_tile: unreachable2,
         make_industry: unreachable5,
         set_construction_counter: unreachable2,
@@ -1436,7 +1405,6 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
     delete_station: unreachable1,
     station_list_invalidation: unreachable2,
     mark_tiles: unreachable2,
-    cargo_registry: ptr::null(),
     shared: ptr::null(),
 };
 
@@ -1456,7 +1424,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
 /// `crate::station_service::Links` with every callback unreachable.
 pub(crate) const STATION_LINKS: crate::station_service::Links = crate::station_service::Links {
     graphs: &LINK_GRAPHS,
-    automatic_distribution: unreachable1,
     goods_entry: unreachable2,
     get_or_create_data_cargo: unreachable2,
     station_resolver: ptr::null(),
@@ -1557,9 +1524,6 @@ pub(crate) const SUBSIDY: crate::subsidy::Services = crate::subsidy::Services {
     shared: ptr::null(),
     town: ptr::null(),
     industry: ptr::null(),
-    industry_owner: unreachable1,
-    industry_id: unreachable1,
-    next_industry: unreachable1,
     has_source_flag: unreachable2,
     set_source_flag: unreachable2,
     clear_source_flags: unreachable1,
@@ -1569,8 +1533,6 @@ pub(crate) const SUBSIDY: crate::subsidy::Services = crate::subsidy::Services {
     destroy: unreachable1,
     duration: unreachable0,
     multiplier: unreachable0,
-    cargo_valid: unreachable1,
-    manual: unreachable1,
     manual_pax: unreachable0,
     any_manual: unreachable0,
     dirty: unreachable0,

@@ -22,7 +22,6 @@ struct OpenTTDTownLeaves;
 struct OpenTTDStationServices;
 struct OpenTTDVehicleVisits;
 struct OpenTTDStationService;
-struct OpenTTDIndustry;
 struct OpenTTDTownState;
 
 /** Layout of the canonical rectangle aliased by the native StationRect facade. */
@@ -54,11 +53,6 @@ struct OpenTTDStationCatchmentServices {
 	OpenTTDStationRadiusFacilities (*radius_facilities)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(radius_facilities);
 	bool (*modified_catchment)() noexcept OPENTTD_SERVICE_DEFAULT(modified_catchment);
 	uint8_t (*spread)() noexcept OPENTTD_SERVICE_DEFAULT(spread);
-	Industry *(*industry_by_id)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(industry_by_id);
-	uint16_t (*industry_id)(Industry *) noexcept OPENTTD_SERVICE_DEFAULT(industry_id);
-	OpenTTDIndustry *(*industry_owner)(Industry *) noexcept OPENTTD_SERVICE_DEFAULT(industry_owner);
-	BaseStation *(*industry_neutral)(Industry *) noexcept OPENTTD_SERVICE_DEFAULT(industry_neutral);
-	Industry *(*next_industry)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next_industry);
 };
 const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcept;
 
@@ -67,7 +61,6 @@ OpenTTDIndustryListView openttd_rust_station_industries_near(OpenTTDStationServi
 OpenTTDStationRect *openttd_rust_station_rect(OpenTTDStationService *);
 struct OpenTTDBitmapTileArea *openttd_rust_station_catchment_tiles(OpenTTDStationService *);
 OpenTTDStationList *openttd_rust_town_stations_near(OpenTTDTownState *);
-OpenTTDStationList *openttd_rust_industry_stations_near(OpenTTDIndustry *);
 uint8_t openttd_rust_station_rect_empty_abi(const OpenTTDStationRect *);
 extern "C++" inline bool openttd_rust_station_rect_empty(const OpenTTDStationRect *a0) { return openttd_rust_station_rect_empty_abi(a0) != 0; }
 uint8_t openttd_rust_station_rect_pt_in_extended_rect_abi(const OpenTTDStationRect *, int32_t, int32_t, int32_t);

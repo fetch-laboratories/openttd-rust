@@ -34,7 +34,7 @@ Via `python3 tools/migration.py <cmd>` unless noted:
 | `tools/git_hooks.py install` | Install Git hooks. |
 
 - Run candidate with `./build-rust/openttd-rust -X`. `openttd-strgen` generates `table::strings`, checked against C++ `table/strings.h`.
-- Targets ([ADR 0044](adr/0044-supported-targets-no-releases.md)): Linux x86-64, Emscripten, [Windows MSVC](#windows-msvc); no cross-compilation.
+- Targets ([ADR 0044](adr/0044-supported-targets-no-releases.md)): Linux x86-64, [Windows MSVC](#windows-msvc); no cross-compilation. The Emscripten build is dropped and leaves with #1346.
 
 ### Quick cleanup checks
 

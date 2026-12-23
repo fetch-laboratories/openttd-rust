@@ -235,6 +235,11 @@ def engine_tables(lines: Sequence[str]) -> list[str]:
     return section("engine", streams(lines)["engine"])
 
 
+def cargo_tables(lines: Sequence[str]) -> list[str]:
+    s = streams(lines)
+    return [row for name in ("cargo", "climate") for row in section(name, s[name])]
+
+
 def std_sort(lines: Sequence[str]) -> list[str]:
     """Each kind of keys' cases: a case's length, then its sorted IDs in rows of 16."""
     return [row for name, rows in streams(lines).items() for row in section(name, rows)]
@@ -270,6 +275,18 @@ RECIPE: dict[str, Recipe] = {
             ),
         ),
         flags=("-DUNIX", "-DFMT_HEADER_ONLY", "-Wno-multichar"),
+    ),
+    "cargo_tables": Recipe(
+        oracle="table/cargo_const-oracle.txt",
+        fixture=None,
+        convert=cargo_tables,
+        # The original's strgen wrote table/strings.h into the reference build.
+        flags=(
+            "-DUNIX",
+            "-DFMT_HEADER_ONLY",
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated"),
+        ),
     ),
     "std_sort": Recipe(
         oracle="std_sort/order-oracle.txt",

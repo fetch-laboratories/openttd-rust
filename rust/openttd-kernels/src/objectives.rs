@@ -54,7 +54,6 @@ pub struct Services {
     /// The shared table.
     pub shared: &'static crate::services::Services,
     /// `Industry::IsValidID(index)`, with the full `uint32_t` the callers pass.
-    pub industry_valid: extern "C" fn(u32) -> bool,
     /// `ShowGoalQuestion(id, type, button_mask, question)`.
     pub question_show: extern "C" fn(u16, GoalQuestionType, u32, ByteSpan),
     /// `ShowStoryBook(company, page_id, true)`.
@@ -68,7 +67,6 @@ crate::abi::layouts! {
         road_commands,
         scheduler,
         shared,
-        industry_valid,
         question_show,
         story_show,
     };
@@ -195,7 +193,7 @@ pub(crate) fn is_valid_goal_destination(
         }
 
         GoalType::GT_INDUSTRY => {
-            if !(s.industry_valid)(dest) {
+            if !crate::industry::is_valid_id(dest) {
                 return false;
             }
         }
@@ -1160,7 +1158,7 @@ pub(crate) fn is_valid_link(s: &Services, link: Link) -> bool {
     match link.r#type {
         LinkType::LT_NONE => link.target == 0,
         LinkType::LT_TILE => is_valid_tile(s, TileIndex::from_base(link.target)),
-        LinkType::LT_INDUSTRY => (s.industry_valid)(link.target),
+        LinkType::LT_INDUSTRY => crate::industry::is_valid_id(link.target),
         LinkType::LT_TOWN => town_is_valid_u32(s, link.target),
         LinkType::LT_COMPANY => company_is_valid_u32(s, link.target),
         LinkType::LT_STORY_PAGE => StoryPageRef::get_if_valid(link.target).is_some(),

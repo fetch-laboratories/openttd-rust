@@ -670,7 +670,7 @@ impl MapSpriteGroupHandler for CargoMapSpriteGroupHandler<'_> {
                 local_id
             );
         } else {
-            let cs = cargo_spec_get(self.s.cargo(), CargoType::from_base(local_id as u8));
+            let cs = cargo_spec_get(CargoType::from_base(local_id as u8));
             cs.set_grffile(cur_grffile(self.s).as_ptr());
             cs.set_group(group);
         }

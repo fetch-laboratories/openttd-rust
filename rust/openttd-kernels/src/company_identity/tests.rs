@@ -750,32 +750,23 @@ fn set_company_manager_face_style_asserts_its_spec() {
     set_company_manager_face_style(&faces, std::ptr::null_mut(), 4);
 }
 
-// Cargo 3 is passengers and cargo 4 is goods; each spec pointer is its cargo plus one, which
-// no stub reads through.
-extern "C" fn livery_cargo_spec(cargo: u8) -> *const crate::cargotype::CargoSpec {
-    std::ptr::without_provenance(usize::from(cargo) + 1)
-}
-extern "C" fn livery_cargo_classes(cs: *const crate::cargotype::CargoSpec) -> u16 {
-    use crate::cargotype::{CargoClass, CargoClasses};
-    match cs.addr() - 1 {
-        3 => CargoClasses::from_element(CargoClass::Passengers).base(),
-        _ => CargoClasses::from_element(CargoClass::PieceGoods).base(),
-    }
-}
-
 /// `GetEngineLiveryScheme` chooses the passenger or freight livery of a ship, bus and tram by
 /// `IsCargoInClass(cargo_type, CargoClass::Passengers)` on the engine's default cargo, which
-/// it reads through the cargo registry's `classes` member; `GetEngineLivery` gives that
+/// it reads in `CargoSpec::array`; `GetEngineLivery` gives that
 /// scheme's livery once the company's default livery is in use, and the default one before.
 #[test]
-fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
+fn engine_livery_scheme_reads_the_cargo_classes() {
+    use crate::cargotype::{CargoClass, CargoClasses, CargoSpec};
     use crate::engine_type::{EngineMiscFlag, EngineMiscFlags};
     use crate::vehicle_type::VehicleType;
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    let mut registry = crate::cargo_registry::TEST_TABLE;
-    registry.spec = livery_cargo_spec;
-    registry.classes = livery_cargo_classes;
-    crate::cargo_registry::install_test_table(registry);
+    let spec = |class| CargoSpec {
+        classes: CargoClasses::from_element(class),
+        ..CargoSpec::DEFAULT
+    };
+    let _registry = crate::cargo_registry::TestCargoRegistry::new()
+        .spec(3, spec(CargoClass::Passengers))
+        .spec(4, spec(CargoClass::PieceGoods));
     let mut caps = crate::engine_capabilities::test_table_with_shared(&SHARED);
     let mut vehicles = crate::test_tables::VEHICLE;
     vehicles.newgrf = newgrf;
@@ -821,7 +812,6 @@ fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
     let in_use = LiveryFlags::from_element(LiveryFlag::Primary);
     write_field!(default, in_use, in_use);
     assert_eq!(livery(), c.livery(LiveryScheme::LS_FREIGHT_TRAM));
-    crate::cargo_registry::clear_test_labels();
     assert_eq!(
         schemes,
         [

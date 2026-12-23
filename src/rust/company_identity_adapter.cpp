@@ -56,7 +56,6 @@ const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept
 	.admin_update = Identity_admin_update,
 	.build_owner_legend = Identity_build_owner_legend,
 	.face = Identity_face,
-	.is_freight = Identity_is_freight,
 	.objects = []() noexcept { return &GetRustObjectServices(); },
 	.pool = &_company_pool.descriptor,
 	};

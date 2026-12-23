@@ -469,7 +469,7 @@ impl<'a> CYapfRoad<'a> {
                 {
                     /* Destination station has at least 2 usable road stops, or first is a drive-through stop,
                      * trim end of path cache within a number of tiles of road stop tile area */
-                    let station_type = if crate::road_stop::is_bus(self.s, self.vehicle) {
+                    let station_type = if crate::road_stop::is_bus(self.vehicle) {
                         StationType::Bus
                     } else {
                         StationType::Truck
@@ -737,7 +737,7 @@ fn road_input(s: &Services, v: VehicleRef, trackdir: Trackdir) -> Input {
         occupied: occupied.cast_signed(),
         bay: bay.cast_signed(),
         curve: curve.cast_signed(),
-        bus: u8::from(crate::road_stop::is_bus(s, v)),
+        bus: u8::from(crate::road_stop::is_bus(v)),
         articulated: u8::from(v.has_articulated_part()),
         trackdir: trackdir.to_underlying(),
     }
@@ -1023,23 +1023,9 @@ mod tests {
         }
     }
 
-    thread_local! {
-        static BUS: Cell<bool> = const { Cell::new(false) };
-        static ROAD_STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
-            primary: crate::test_tables::unreachable2,
-            head: crate::test_tables::unreachable2,
-            is_bus,
-        };
-    }
-    extern "C" fn is_bus(_: VehicleRef) -> bool {
-        BUS.get()
-    }
-    extern "C" fn road_stops() -> *const crate::road_stop::RoadStopServices {
-        ROAD_STOPS.with(ptr::from_ref)
-    }
-
     #[test]
     fn road_input_reads_each_setting_and_vehicle_fact_into_its_own_field() {
+        use crate::cargotype::{CargoClass, CargoClasses, CargoSpec};
         // Seven distinct settings, so a swapped pair fails, which the play
         // scenarios cannot show at default settings.
         let values = [101_u32, 102, 103, 104, 105, 106, 107];
@@ -1055,7 +1041,6 @@ mod tests {
         };
         let s = Services {
             settings: &raw const settings,
-            road_stops,
             ..shared()
         };
         let front = crate::vehicle_base::VehicleRecord::new(
@@ -1070,16 +1055,30 @@ mod tests {
         unsafe {
             (*front).tile = TileIndex::from_base(1111);
             (*front).dest_tile = TileIndex::from_base(2222);
+            // `RoadVehicle::IsBus` asserts the front engine.
+            (*front).subtype = crate::ground_vehicle::set_front_engine(0);
+            (*front).cargo_type = crate::cargo_type::CargoType::from_base(5);
             (*part).subtype = 1
                 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART
                     .to_underlying();
         }
         let v = VehicleRef(NonNull::new(front).unwrap());
+        let mut registry = crate::cargo_registry::TestCargoRegistry::new();
         for (bus, articulated, trackdir) in [
             (true, true, Trackdir::TRACKDIR_LEFT_S),
             (false, false, Trackdir::TRACKDIR_Y_NW),
         ] {
-            BUS.set(bus);
+            registry = registry.spec(
+                5,
+                CargoSpec {
+                    classes: CargoClasses::from_element(if bus {
+                        CargoClass::Passengers
+                    } else {
+                        CargoClass::Mail
+                    }),
+                    ..CargoSpec::DEFAULT
+                },
+            );
             // SAFETY: Both records are live and owned by this test.
             unsafe { (*front).next = if articulated { part } else { ptr::null_mut() } };
             let input = road_input(&s, v, trackdir);

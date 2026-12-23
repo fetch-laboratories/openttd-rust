@@ -1857,17 +1857,13 @@ mod evidence_tests {
         thread_local! {
             static TABLE: &'static crate::subsidy::Services = leak(crate::subsidy::Services {
                 shared: shared(),
-                next_industry,
                 clear_source_flags,
                 ..SUBSIDY
             });
         }
         TABLE.with(|t| *t)
     }
-    extern "C" fn next_industry(_: u32) -> u32 {
-        u32::MAX
-    }
-    extern "C" fn clear_source_flags(_: crate::source_type::Source) {}
+    extern "C" fn clear_source_flags(_: crate::town_type::TownID) {}
     extern "C" fn settings() -> &'static crate::settings_table::Services {
         &SETTINGS
     }
@@ -2510,9 +2506,10 @@ mod evidence_tests {
             crate::economy_type::MIN_PRICE_MODIFIER,
         );
         crate::window_func::testing::take();
-        crate::cargo_registry::install_test_no_cargo();
-        recompute_prices(&s);
-        crate::cargo_registry::clear_test_labels();
+        {
+            let _no_cargo = crate::cargo_registry::TestCargoRegistry::new();
+            recompute_prices(&s);
+        }
         crate::window_func::testing::take();
         assert_eq!(
             (

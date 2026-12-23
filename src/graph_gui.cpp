@@ -1697,9 +1697,9 @@ struct IndustryProductionGraphWindow : BaseCargoGraphWindow {
 		this->draw_dates = !TimerGameEconomy::UsingWallclockUnits();
 		this->ranges = RANGE_LABELS;
 
-		const Industry *i = Industry::Get(window_number);
-		if (!i->IsCargoProduced()) this->masked_range = (1U << 0) | (1U << 1);
-		if (!i->IsCargoAccepted()) this->masked_range = (1U << 2) | (1U << 3);
+		const Industry *i = _industry_pool.Get(window_number);
+		if (!IsCargoProduced(i)) this->masked_range = (1U << 0) | (1U << 1);
+		if (!IsCargoAccepted(i)) this->masked_range = (1U << 2) | (1U << 3);
 
 		this->InitializeWindow(window_number);
 	}
@@ -1714,7 +1714,7 @@ struct IndustryProductionGraphWindow : BaseCargoGraphWindow {
 	CargoTypes GetCargoTypes(WindowNumber window_number) const override
 	{
 		CargoTypes cargo_types{};
-		const Industry *i = Industry::Get(window_number);
+		const Industry *i = _industry_pool.Get(window_number);
 		for (const auto &a : i->accepted) {
 			if (IsValidCargoType(a.cargo)) SetBit(cargo_types, a.cargo);
 		}
@@ -1754,7 +1754,7 @@ struct IndustryProductionGraphWindow : BaseCargoGraphWindow {
 		this->year = yr;
 		this->month = mo;
 
-		const Industry *i = Industry::Get(this->window_number);
+		const Industry *i = _industry_pool.Get(this->window_number);
 
 		this->data.clear();
 		for (const auto &p : i->produced) {
@@ -1775,8 +1775,8 @@ struct IndustryProductionGraphWindow : BaseCargoGraphWindow {
 			transported.dash = 2;
 
 			FillFromHistory<GRAPH_NUM_MONTHS>(p.history, i->valid_history, *this->scales[this->selected_scale].history_range,
-				Filler{{produced}, &Industry::ProducedHistory::production},
-				Filler{{transported}, &Industry::ProducedHistory::transported});
+				Filler{{produced}, &IndustryProducedHistory::production},
+				Filler{{transported}, &IndustryProducedHistory::transported});
 		}
 
 		for (const auto &a : i->accepted) {
@@ -1797,9 +1797,9 @@ struct IndustryProductionGraphWindow : BaseCargoGraphWindow {
 			waiting.range_bit = 3;
 			waiting.dash = 4;
 
-			FillFromHistory<GRAPH_NUM_MONTHS>(a.history.get(), i->valid_history, *this->scales[this->selected_scale].history_range,
-				Filler{{accepted}, &Industry::AcceptedHistory::accepted},
-				Filler{{waiting}, &Industry::AcceptedHistory::waiting});
+			FillFromHistory<GRAPH_NUM_MONTHS>(a.history, i->valid_history, *this->scales[this->selected_scale].history_range,
+				Filler{{accepted}, &IndustryAcceptedHistory::accepted},
+				Filler{{waiting}, &IndustryAcceptedHistory::waiting});
 		}
 
 		this->SetDirty();

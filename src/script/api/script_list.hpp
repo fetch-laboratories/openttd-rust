@@ -61,9 +61,14 @@ protected:
 	template <typename T, class ItemValid, class ItemFilter>
 	static void FillList(ScriptList *list, ItemValid item_valid, ItemFilter item_filter)
 	{
-		for (const T *item : T::Iterate()) {
+		ScriptList::FillList(list, T::Iterate(), [&](const T *item) { return item_valid(item) && item_filter(item); });
+	}
+
+	template <class Items, class ItemValid>
+	static void FillList(ScriptList *list, Items items, ItemValid item_valid)
+	{
+		for (const auto *item : items) {
 			if (!item_valid(item)) continue;
-			if (!item_filter(item)) continue;
 			list->AddItem(GetRawIndex(item->index));
 		}
 	}

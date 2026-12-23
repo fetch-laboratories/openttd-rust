@@ -47,6 +47,7 @@ use crate::disaster_vehicle::DisasterSubType;
 use crate::effect::{create_effect_vehicle_above, create_effect_vehicle_rel};
 use crate::effectvehicle_func::EffectVehicleType;
 use crate::gfx_type::SpriteID;
+use crate::industry::{INDUSTRY_POOL, Industry};
 use crate::industry_type::IndustryID;
 use crate::industrytype::{IndustryBehaviour, behaviour, get_industry_spec};
 use crate::map_func::{Map, World};
@@ -327,21 +328,6 @@ impl<'a> Tables<'a> {
     /// runs, as the pool iterator does.
     fn iterate(&self, kind: Option<VehicleType>) -> impl Iterator<Item = VehicleRef> + use<'_, 'a> {
         vehicles_of(self.shared, self.newgrf(), kind)
-    }
-    /// `Industry::Get(index)`: the industry's shell, through the pool's asserting lookup.
-    #[allow(unsafe_code)]
-    fn industry_get(&self, index: u32) -> *mut crate::industry::tile::ShellHandle {
-        // SAFETY: The industry table names the process-lifetime transaction table.
-        unsafe { ((*self.industry().transaction).industry)(index) }
-    }
-    /// The Rust owner of a live industry shell.
-    fn industry_owner(
-        &self,
-        shell: *mut crate::industry::tile::ShellHandle,
-    ) -> *mut crate::industry::Industry {
-        (crate::station::Ctx::from_shared(self.shared)
-            .c
-            .industry_owner)(shell)
     }
 }
 
@@ -915,11 +901,20 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
     true
 }
 
+/// `Industry::Get(v->dest_tile.base())`: the industry whose index an aircraft's destination holds.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the disaster stores an IndustryID in its TileIndex"
+)]
+fn industry_get(dest_tile: TileIndex) -> *mut Industry {
+    INDUSTRY_POOL.get(IndustryID::from_base(dest_tile.base() as u16))
+}
+
 /// `DestructIndustry`.
 #[allow(unsafe_code)]
-fn destruct_industry(t: &Tables<'_>, i: *mut crate::industry::tile::ShellHandle) {
+fn destruct_industry(t: &Tables<'_>, i: *mut Industry) {
     let world = t.world();
-    let index = crate::industry::industry_index(i, t.industry());
+    let index = crate::industry::industry_index(i);
     // SAFETY: The industry table names the process-lifetime resolver table.
     let tiles = unsafe { (*t.industry().resolver).tile() };
     for tile in Map::iterate(world.types.count()) {
@@ -973,9 +968,9 @@ fn disaster_tick_aircraft(
 
     if v.state() == 2 {
         if gb(u32::from(v.v.tick_counter()), 0, 2) == 0 {
-            let i = t.industry_get(v.v.dest_tile().base()); // Industry destructor calls ReleaseDisastersTargetingIndustry, so this is valid
-            // SAFETY: The owner of an industry `Industry::Get` or the industry walk returned.
-            let location = unsafe { crate::industry::location_tile(t.industry_owner(i)) };
+            let i = industry_get(v.v.dest_tile()); // Industry destructor calls ReleaseDisastersTargetingIndustry, so this is valid
+            // SAFETY: An industry `Industry::Get` or the industry walk returned.
+            let location = unsafe { crate::industry::location_tile(i) };
             let x = map.tile_x(location) * TILE_SIZE;
             let y = map.tile_y(location) * TILE_SIZE;
             let r = t.shared.random();
@@ -996,7 +991,7 @@ fn disaster_tick_aircraft(
             v.set_state(2);
             reset_age(v.v);
 
-            let i = t.industry_get(v.v.dest_tile().base()); // Industry destructor calls ReleaseDisastersTargetingIndustry, so this is valid
+            let i = industry_get(v.v.dest_tile()); // Industry destructor calls ReleaseDisastersTargetingIndustry, so this is valid
             destruct_industry(t, i);
 
             add_industry_news_item(
@@ -1007,12 +1002,12 @@ fn disaster_tick_aircraft(
                     ))],
                 ),
                 NewsType::Accident,
-                crate::industry::industry_index(i, t.industry()),
+                crate::industry::industry_index(i),
             );
             if t.shared.settings().disaster_sound() {
                 (t.shared.play_sound)(
-                    // SAFETY: The owner of an industry `Industry::Get` or the industry walk returned.
-                    unsafe { crate::industry::location_tile(t.industry_owner(i)) }.base(),
+                    // SAFETY: An industry `Industry::Get` or the industry walk returned.
+                    unsafe { crate::industry::location_tile(i) }.base(),
                     SoundID::from(SoundFx::SND_12_EXPLOSION).base(),
                 );
             }
@@ -1036,7 +1031,7 @@ fn disaster_tick_aircraft(
         v.v.set_dest_tile(TileIndex::from_base(u32::from(ind.base())));
 
         if crate::industrytype::behaviour(get_industry_spec(crate::industry::industry_type(
-            t.industry_owner(t.industry_get(u32::from(ind.base()))),
+            INDUSTRY_POOL.get(ind),
         )))
         .test(behaviour)
         {
@@ -1468,23 +1463,6 @@ fn disaster_small_ufo_init(t: &Tables<'_>) {
     set_next(v, u);
 }
 
-/// `for (Industry *i : Industry::Iterate())`: each industry's shell and owner, in pool
-/// order.
-#[allow(unsafe_code)]
-fn industries<'a>(t: &Tables<'a>) -> impl Iterator<Item = crate::industry::Entry> + use<'a> {
-    let services = t.industry();
-    let mut from = u32::from(IndustryID::Begin.base());
-    std::iter::from_fn(move || {
-        // SAFETY: The process-lifetime industry table's walk.
-        let e = unsafe { (services.next_tick)(from) };
-        if e.industry.is_null() {
-            return None;
-        }
-        from = u32::from(e.id) + 1;
-        Some(e)
-    })
-}
-
 /// `Disaster_Airplane_Init`: combat airplane which destroys an oil refinery
 #[allow(
     clippy::many_single_char_names,
@@ -1496,10 +1474,10 @@ fn disaster_airplane_init(t: &Tables<'_>) {
         return;
     }
 
-    let mut found: Option<crate::industry::Entry> = None;
+    let mut found: Option<*mut Industry> = None;
 
-    for i in industries(t) {
-        if behaviour(get_industry_spec(crate::industry::industry_type(i.owner)))
+    for i in INDUSTRY_POOL.iter() {
+        if behaviour(get_industry_spec(crate::industry::industry_type(i)))
             .test(IndustryBehaviour::AirplaneAttacks)
             && (found.is_none() || crate::random_func::chance16(t.shared, 1, 2))
         {
@@ -1514,9 +1492,8 @@ fn disaster_airplane_init(t: &Tables<'_>) {
 
     /* Start from the bottom (south side) of the map */
     let x = ((map.size_x() + 9) * TILE_SIZE - 1) as i32;
-    // SAFETY: The owner of an industry `Industry::Get` or the industry walk returned.
-    let y = (map.tile_y(unsafe { crate::industry::location_tile(found.owner) }) * TILE_SIZE + 37)
-        as i32;
+    // SAFETY: An industry `Industry::Get` or the industry walk returned.
+    let y = (map.tile_y(unsafe { crate::industry::location_tile(found) }) * TILE_SIZE + 37) as i32;
 
     let v = disaster_vehicle_new(
         t,
@@ -1548,10 +1525,10 @@ fn disaster_helicopter_init(t: &Tables<'_>) {
         return;
     }
 
-    let mut found: Option<crate::industry::Entry> = None;
+    let mut found: Option<*mut Industry> = None;
 
-    for i in industries(t) {
-        if behaviour(get_industry_spec(crate::industry::industry_type(i.owner)))
+    for i in INDUSTRY_POOL.iter() {
+        if behaviour(get_industry_spec(crate::industry::industry_type(i)))
             .test(IndustryBehaviour::ChopperAttacks)
             && (found.is_none() || crate::random_func::chance16(t.shared, 1, 2))
         {
@@ -1565,9 +1542,8 @@ fn disaster_helicopter_init(t: &Tables<'_>) {
     let map = t.world().dimensions;
 
     let x = -16 * TILE_SIZE as i32;
-    // SAFETY: The owner of an industry `Industry::Get` or the industry walk returned.
-    let y = (map.tile_y(unsafe { crate::industry::location_tile(found.owner) }) * TILE_SIZE + 37)
-        as i32;
+    // SAFETY: An industry `Industry::Get` or the industry walk returned.
+    let y = (map.tile_y(unsafe { crate::industry::location_tile(found) }) * TILE_SIZE + 37) as i32;
 
     let v = disaster_vehicle_new(
         t,
@@ -1683,8 +1659,8 @@ fn disaster_coal_mine_init(t: &Tables<'_>) {
     let mut index = gb(t.shared.random(), 0, 4) as i32;
 
     for _m in 0..15 {
-        for i in industries(t) {
-            if behaviour(get_industry_spec(crate::industry::industry_type(i.owner)))
+        for i in INDUSTRY_POOL.iter() {
+            if behaviour(get_industry_spec(crate::industry::industry_type(i)))
                 .test(IndustryBehaviour::CanSubsidence)
                 && {
                     index -= 1;
@@ -1697,18 +1673,18 @@ fn disaster_coal_mine_init(t: &Tables<'_>) {
                     &get_encoded_string(
                         STR_NEWS_DISASTER_COAL_MINE_SUBSIDENCE,
                         &[Integer(u64::from(
-                            crate::industry::town_index(i.industry, t.industry()).base(),
+                            crate::industry::town_index(i, t.industry()).base(),
                         ))],
                     ),
                     NewsType::Accident,
-                    // SAFETY: The owner of an industry `Industry::Get` or the industry walk returned.
-                    unsafe { crate::industry::location_tile(i.owner) } + map.diff(1, 1),
+                    // SAFETY: An industry `Industry::Get` or the industry walk returned.
+                    unsafe { crate::industry::location_tile(i) } + map.diff(1, 1),
                     StationID::Invalid,
                 ); // keep the news, even when the mine closes
 
                 {
-                    // SAFETY: The owner of an industry `Industry::Get` or the industry walk returned.
-                    let mut tile = unsafe { crate::industry::location_tile(i.owner) };
+                    // SAFETY: An industry `Industry::Get` or the industry walk returned.
+                    let mut tile = unsafe { crate::industry::location_tile(i) };
                     let step = map.tile_offs_by_diag_dir(DiagDirection::from_underlying(gb(
                         t.shared.random(),
                         0,

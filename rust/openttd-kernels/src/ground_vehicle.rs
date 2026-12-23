@@ -17,6 +17,7 @@
 //! call; services are `noexcept` and form no Rust borrow of a record.
 #![allow(unsafe_code)]
 use crate::bitmath_func::{clr_bit8, clr_bit16, has_bit, set_bit8, set_bit16};
+use crate::cargotype::cargo_spec_get;
 use crate::direction_func::{diag_dir_to_axis, dir_to_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::engine_type::{EngineID, VehicleAccelerationModel};
@@ -262,10 +263,6 @@ pub struct Services {
     pub road: &'static crate::road::Leaves,
     pub assertions: bool,
     pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    /// `CargoSpec::Get(cargo)->WeightOfNUnits(n)`.
-    pub cargo_weight: extern "C" fn(u8, u32) -> u64,
-    /// `CargoSpec::Get(cargo)->WeightOfNUnitsInTrain(n)`.
-    pub train_cargo_weight: extern "C" fn(u8, u32) -> u64,
     pub rail_type: extern "C" fn(u32) -> RailType,
     pub steepness: extern "C" fn(VehicleType) -> u32,
     pub viewport: extern "C" fn(VehicleRef, bool, bool),
@@ -419,7 +416,9 @@ impl GroundVehicleType for Train {
         reason = "the uint16_t weight: `WeightOfNUnitsInTrain(...)` and `weight += GetVehicleProperty(...)`"
     )]
     fn get_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
-        let mut weight = (s.train_cargo_weight)(v.cargo_type().base(), s.stored_count(v)) as u16;
+        let mut weight = cargo_spec_get(v.cargo_type())
+            .weight_of_n_units_in_train(s.shared().settings(), s.stored_count(v))
+            as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = v.get_engine(s.vehicle);
@@ -446,8 +445,9 @@ impl GroundVehicleType for Train {
     )]
     fn get_max_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
         hit(witness::GROUND_FULL_WEIGHT);
-        let mut weight =
-            (s.train_cargo_weight)(v.cargo_type().base(), s.determine_capacity(v)) as u16;
+        let mut weight = cargo_spec_get(v.cargo_type())
+            .weight_of_n_units_in_train(s.shared().settings(), s.determine_capacity(v))
+            as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = v.get_engine(s.vehicle);
@@ -616,7 +616,7 @@ impl GroundVehicleType for RoadVehicle {
         reason = "the uint16_t weight: `WeightOfNUnits(...)` and `weight += GetVehicleProperty(...) / 4`"
     )]
     fn get_weight(s: &Services, v: VehicleRef, _: Owner) -> u16 {
-        let mut weight = (s.cargo_weight)(v.cargo_type().base(), s.stored_count(v)) as u16;
+        let mut weight = cargo_spec_get(v.cargo_type()).weight_of_n_units(s.stored_count(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = v.get_engine(s.vehicle);
@@ -640,7 +640,8 @@ impl GroundVehicleType for RoadVehicle {
     )]
     fn get_max_weight(s: &Services, v: VehicleRef, _: Owner) -> u16 {
         hit(witness::GROUND_FULL_WEIGHT);
-        let mut weight = (s.cargo_weight)(v.cargo_type().base(), s.determine_capacity(v)) as u16;
+        let mut weight =
+            cargo_spec_get(v.cargo_type()).weight_of_n_units(s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = v.get_engine(s.vehicle);
@@ -1456,7 +1457,7 @@ pub unsafe extern "C" fn openttd_rust_ground_acceleration_type(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGroundPhysicsServices" ["probe"] => crate::ground_vehicle::Services { vehicle, road, assertions, capabilities, cargo_weight, train_cargo_weight, rail_type, steepness, viewport, base_crash, };
+    "OpenTTDGroundPhysicsServices" ["probe"] => crate::ground_vehicle::Services { vehicle, road, assertions, capabilities, rail_type, steepness, viewport, base_crash, };
 }
 
 #[cfg(test)]

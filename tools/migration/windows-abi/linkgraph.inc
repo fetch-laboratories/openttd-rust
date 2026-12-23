@@ -1,18 +1,15 @@
 #pragma once
 #include "rust/cargo_registry_ffi.h"
-#include "rust/cargo_registry_table.h"
 #include "rust/linkgraph_schedule_table.h"
 #include "rust/shared_services_table.h"
 
 static void LinkGraphJob()
 {
-	/* The job reads its cargo's classes through the cargo table. */
-	static const int cargo_spec = 0;
-	static const OpenTTDCargoRegistryServices cargo{
-		.shared = nullptr,
-		.spec = [](uint8_t cargo) noexcept { CHECK(cargo == 0); return const_cast<CargoSpec *>(reinterpret_cast<const CargoSpec *>(&cargo_spec)); },
-		.classes = [](const CargoSpec *cs) noexcept -> uint16_t { CHECK(cs == reinterpret_cast<const CargoSpec *>(&cargo_spec)); return 1; },
-	};
+	/* The job reads its cargo's classes in Rust's array: only cargo 0 has a class, and only
+	 * passengers are not distributed manually, so another slot gives other flows. */
+	OpenTTDCargoSpec &cargo = *openttd_rust_cargo_specs();
+	const CargoClasses classes = cargo.classes;
+	cargo.classes = CargoClass::Passengers;
 	static const OpenTTDSharedServices shared{
 		.context = nullptr,
 		.snow_line_support = {},
@@ -20,7 +17,6 @@ static void LinkGraphJob()
 		.map_max_y = []() noexcept -> uint32_t { return 127; },
 	};
 	static const OpenTTDScheduleServices services{
-		.cargo = &cargo,
 		.graphs = nullptr,
 		.job_pool = nullptr,
 		.shared = &shared,
@@ -32,7 +28,7 @@ static void LinkGraphJob()
 	graph->nodes[1].demand = 1; graph->nodes[1].station = 24; graph->nodes[1].xy = 132;
 	auto *edge = openttd_rust_live_node_append_edge(graph, 0);
 	edge->capacity = 20; edge->dest_node = 1;
-	OpenTTDLinkGraphJobSettings settings{60, 4, 1, 1, 1, 1, 2, 100, 100, 80};
+	OpenTTDLinkGraphJobSettings settings{60, 4, 1, 0, 0, 0, 2, 100, 100, 80};
 	auto *job = openttd_rust_linkgraph_job_new(graph, &settings);
 	job->join_date = 59;
 	openttd_rust_schedule_run(&services, job);
@@ -52,6 +48,7 @@ static void LinkGraphJob()
 	CHECK(!job->completed.load(std::memory_order_acquire) && job->nodes.empty());
 	openttd_rust_linkgraph_job_delete(job);
 	openttd_rust_live_graph_delete(graph);
+	cargo.classes = classes;
 	std::printf("linkgraph private job snapshot/results and pre-start cancellation passed\n");
 }
 ABI_PROBE(LinkGraphJob);

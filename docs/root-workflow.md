@@ -29,7 +29,7 @@ Queue nothing until lifted. Confirmed regressions also trigger [automatic rollba
 | Session start | [Routine agent](team.md#routine-agent) | [Housekeeping](#housekeeping) |
 | Every 5th merge | Routine agent; root decides | Report `python3 tools/ci.py cadence` and run housekeeping. A failed push `Quick validation` [stops merges](#merge-stops). |
 | Every 10th merge | Routine agent; root decides | `gh workflow run ci-build.yml --ref rust-migration`; `red` [stops merges](#merge-stops). Every 5th until merge 265; halved to cut paid minutes, since all 12 failures in December were macOS jobs that no longer run (#896). |
-| Every 12th merge | Root | Stocktake ([`/start-development` step 4](skills/start-development/SKILL.md)): `retrospective.py stocktake START END`, `found-by PR...`, pace/running hr (`git log --all --format=%at`), background tip profile ([speed](speed.md#instruction-projections)), `docs/skills/steer/issues.py` last line verbatim (claim exclusions re-checked only if read), `code-standards-inventory.py` totals, next [tools batch](planning.md#selection) (check #939). |
+| Every 12th merge | Root | Stocktake ([`/start-development` step 4](skills/start-development/SKILL.md)): `retrospective.py stocktake START END`, `found-by PR...`, pace/running hr (`git log --all --format=%at`), background tip profile ([speed](speed.md#instruction-projections)), `docs/skills/steer/issues.py` last line verbatim (claim exclusions re-checked only if read), `code-standards-inventory.py` totals, next [tools batch](planning.md#selection). |
 | Phase-2 exit | Root | All-member deep check ([deep checks](deep-checks.md#policy)) |
 
 ## CI administration
@@ -51,7 +51,7 @@ Queue nothing until lifted. Confirmed regressions also trigger [automatic rollba
 
 ### Housekeeping
 
-`python3 tools/housekeeping.py` lists stale worktrees and `.local` output; `--apply` removes listed `remove` entries. The routine agent runs dry run then `--apply` unasked (no extra conditions) and reports removed items, `kept:` lines and free space.
+`python3 tools/housekeeping.py` lists stale worktrees and `.local` output; `--apply` removes listed `remove` entries. The routine agent runs dry run then `--apply` unasked (no extra conditions). The user approved this for every session and every list on 2026-12-22, agents' scratch files in merged worktrees included ("yes! i already approved it once!"), so do not narrow the run to a report or ask again. It reports removed items, `kept:` lines and free space.
 
 - Protect an entry by full folder name in the roadmap (or open issue/PR body) or a lock note naming its issue/PR; removing the name or closing/merging releases it.
 

@@ -6,13 +6,5 @@
 #include "../newgrf_industrytiles.h"
 #include "services_ffi.h"
 #include "../industry_map.h"
-template <typename ID> inline Industry *RustIndustryByID(ID id) noexcept { return Industry::Get(id); }
-inline Industry *RustIndustryByTile(uint32_t tile) noexcept { return Industry::GetByTile(TileIndex{tile}); }
-inline Industry *OpenTTDNextIndustry(uint32_t from) noexcept { auto range = Industry::Iterate(from); return range.empty() ? nullptr : *range.begin(); }
-inline Town *OpenTTDIndustryTown(const Industry *industry) noexcept { return industry->town; }
-inline const OpenTTDTownHandle *OpenTTDIndustryTownHandle(Industry *industry) noexcept { return reinterpret_cast<const OpenTTDTownHandle *>(OpenTTDIndustryTown(industry)); }
-inline Town *OpenTTDIndustryTownByTile(uint32_t tile) noexcept { return OpenTTDIndustryTown(RustIndustryByTile(tile)); }
-template <class Handle> inline uint16_t RustIndustryID(Handle industry) noexcept { return static_cast<Industry *>(industry)->index.base(); }
-inline uint16_t RustIndustryTileIndex(uint32_t tile) noexcept { return GetIndustryIndex(TileIndex{tile}).base(); }
 inline void RustResetIndustryConstruction(uint32_t tile) noexcept { ResetIndustryConstructionStage(TileIndex{tile}); }
 #endif /* RUST_SERVICES_INDUSTRY_H */

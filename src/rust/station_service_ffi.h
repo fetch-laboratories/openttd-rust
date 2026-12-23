@@ -8,7 +8,6 @@
 /** @file station_service_ffi.h Canonical Rust station service state and direct world leaves. */
 #ifndef RUST_STATION_SERVICE_FFI_H
 #define RUST_STATION_SERVICE_FFI_H
-struct OpenTTDCargoRegistryServices;
 #include <cstdint>
 #include <cstddef>
 #include "services_ffi.h"

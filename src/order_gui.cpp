@@ -413,7 +413,7 @@ static Order GetOrderCmdFromTile(const Vehicle *v, TileIndex tile)
 		if (IsTileType(tile, MP_STATION)) {
 			st = Station::GetByTile(tile);
 		} else {
-			const Industry *in = Industry::GetByTile(tile);
+			const Industry *in = GetIndustryByTile(tile);
 			st = in->neutral_station;
 		}
 		if (st != nullptr && (st->owner == _local_company || st->owner == OWNER_NONE)) {

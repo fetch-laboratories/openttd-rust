@@ -515,6 +515,22 @@ pub(crate) fn sleg_var(name: &'static [u8], address: *mut c_void, conv: VarTypes
     )
 }
 
+/// `SLEG_CONDARR`: the global array of `length` elements at `address`, saved between `from` and
+/// `to`.
+pub(crate) fn sleg_condarr(
+    name: &'static [u8],
+    address: *mut c_void,
+    conv: VarTypes,
+    length: u16,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    let mut sld = sleg_condvar(name, address, conv, from, to);
+    sld.base.cmd = SaveLoadType::SL_ARR;
+    sld.base.length = length;
+    sld
+}
+
 /// `SLEG_ARR`: the global array of `length` elements at `address`, saved in every version.
 pub(crate) fn sleg_arr(
     name: &'static [u8],
@@ -522,10 +538,14 @@ pub(crate) fn sleg_arr(
     conv: VarTypes,
     length: u16,
 ) -> SaveLoad {
-    let mut sld = sleg_var(name, address, conv);
-    sld.base.cmd = SaveLoadType::SL_ARR;
-    sld.base.length = length;
-    sld
+    sleg_condarr(
+        name,
+        address,
+        conv,
+        length,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    )
 }
 
 /// `SLEG_SSTR`: the global string at `address`, a `Vec<u8>`, saved in every version.

@@ -61,7 +61,6 @@ struct OpenTTDTownFoundingServices {
 	void (*set_result)(OpenTTDTownFoundingFrame *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_result);
 	bool (*exchange_generating)(bool) noexcept OPENTTD_SERVICE_DEFAULT(exchange_generating);
 	void (*clear_station_names)() noexcept OPENTTD_SERVICE_DEFAULT(clear_station_names);
-	void (*clear_industry_names)() noexcept OPENTTD_SERVICE_DEFAULT(clear_industry_names);
 	void (*update_station_coords)() noexcept OPENTTD_SERVICE_DEFAULT(update_station_coords);
 	OpenTTDByteSpan (*cached_name)(const Town *) noexcept OPENTTD_SERVICE_DEFAULT(cached_name);
 	bool (*set_progress)(OpenTTDTownFoundingFrame *, uint) noexcept OPENTTD_SERVICE_DEFAULT(set_progress);

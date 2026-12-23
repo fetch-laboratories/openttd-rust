@@ -5363,8 +5363,7 @@ pub(crate) fn cmd_clone_order(
 
             /* Trucks can't share orders with busses (and visa versa) */
             if src.r#type() == VehicleType::VEH_ROAD
-                && crate::road_stop::is_bus(s.shared(), src)
-                    != crate::road_stop::is_bus(s.shared(), dst)
+                && crate::road_stop::is_bus(src) != crate::road_stop::is_bus(dst)
             {
                 return crate::command_func::cmd_error(cost);
             }

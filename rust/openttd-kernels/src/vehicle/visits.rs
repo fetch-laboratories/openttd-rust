@@ -680,11 +680,7 @@ impl Refresher {
                     witness::hit(witness::VISITS_AUTOREFIT);
                     let backup = self.clone();
                     for cargo in 0..CargoType::NUM_CARGO.base() {
-                        if crate::cargotype::cargo_spec_get(
-                            crate::cargo_registry::services(),
-                            CargoType::from_base(cargo),
-                        )
-                        .is_valid()
+                        if crate::cargotype::cargo_spec_get(CargoType::from_base(cargo)).is_valid()
                             && self.handle_refit(CargoType::from_base(cargo), s)
                         {
                             self.refresh_links(cur, next, flags, num_hops, seen_hops, s);

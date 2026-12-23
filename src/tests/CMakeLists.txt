@@ -4,7 +4,6 @@ add_test_files(
     abi_layout.hpp
     bitmath_func.cpp
     company_economy.cpp
-    cargo_registry.cpp
     follower_probe.hpp
     newgrf_loading.cpp
     effectvehicle.cpp

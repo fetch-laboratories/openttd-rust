@@ -2,6 +2,7 @@
 /** @file industry-policy-console.hpp Industry timer consequences on real pool shells. */
 #include "company_type.h"
 #include "vehicle-record-fixture.hpp"
+#include "industry-pool-fixture.hpp"
 #include "economy_type.h"
 #include "news_gui.h"
 #include "news_func.h"
@@ -23,8 +24,8 @@ static void IndustryPolicyRequire(bool ok) { if (!ok) std::abort(); }
 static void IndustryPolicyObserve()
 {
 	uint forests = 0, others = 0;
-	for (const Industry *ind : Industry::Iterate()) {
-		for (TileIndex tile : TileArea{ind->location}) if (IsTileType(tile, MP_INDUSTRY) && Industry::GetByTile(tile) == ind) {
+	for (const Industry *ind : Industries().Iterate()) {
+		for (TileIndex tile : TileArea{ind->location}) if (IsTileType(tile, MP_INDUSTRY) && GetIndustryByTile(tile) == ind) {
 			if (IsTileForestIndustry(tile)) ++forests; else ++others;
 		}
 		fmt::print(stderr, "INDUSTRY-POLICY industry {} {} {}", ind->index.base(), ind->prod_level, ind->valid_history);
@@ -51,7 +52,7 @@ static bool IndustryPolicy(std::span<std::string_view> args)
 	for (uint outcome = 0; outcome < 3; ++outcome) {
 		local.Change(outcome == 2 ? FIXTURE_GET(vehicle, Owner, owner) : CompanyID{OWNER_NONE});
 		Industry *ind = nullptr;
-		for (Industry *candidate : Industry::Iterate()) {
+		for (Industry *candidate : Industries().Iterate()) {
 			const auto *spec = GetIndustrySpec(candidate->type);
 			if (candidate->produced.empty() || !IsValidCargoType(candidate->produced[0].cargo) || candidate->produced[0].cargo == GetCargoTypeByLabel(CT_PASSENGERS) ||
 #ifdef WITH_RUST
@@ -60,18 +61,18 @@ static bool IndustryPolicy(std::span<std::string_view> args)
 				!spec->IsRawIndustry() || spec->UsesOriginalEconomy()
 #endif
 				) continue;
-			if (candidate->stations_near.empty() == (outcome == 0)) { ind = candidate; break; }
+			if (FixtureStationsNear(candidate).empty() == (outcome == 0)) { ind = candidate; break; }
 		}
 		IndustryPolicyRequire(ind != nullptr);
 		ind->ctlflags.Set(IndustryControlFlag::NoClosure);
 		FIXTURE_FIELD(vehicle, cargo_type) = ind->produced[0].cargo;
-		if (outcome != 0) vehicle->GetOrder(0)->MakeGoToStation((*ind->stations_near.begin())->index);
+		if (outcome != 0) vehicle->GetOrder(0)->MakeGoToStation((*FixtureStationsNear(ind).begin())->index);
 		std::vector<std::pair<Vehicle *, OrderList *>> original_orders;
 		OrderList *wide = nullptr;
 		if (outcome == 2) {
 			/* Orders() retains entries beyond the uint8 GetNumOrders() count in loaded lists. */
 			std::vector<Order> entries(257);
-			entries.back().MakeGoToStation((*ind->stations_near.begin())->index);
+			entries.back().MakeGoToStation((*FixtureStationsNear(ind).begin())->index);
 			IndustryPolicyRequire(OrderList::CanAllocateItem());
 			wide = new OrderList(std::move(entries), vehicle);
 			for (Vehicle *v : Vehicle::Iterate()) {

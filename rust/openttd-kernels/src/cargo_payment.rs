@@ -21,7 +21,8 @@ use crate::cargo_type::CargoType;
 use crate::cargopacket::CargoPacket;
 use crate::company_type::{CompanyID, Owner};
 use crate::economy_type::CargoPaymentID;
-use crate::industry_type::{Industry, IndustryID};
+use crate::industry::Industry;
+use crate::industry_type::IndustryID;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, CargoCallbackMask};
 use crate::pool::{PoolCore, PoolRecord, RecordPool};
@@ -39,7 +40,6 @@ pub struct Services {
     /// `ShowFeederIncomeAnimation`.
     pub(crate) feeder_animation: extern "C" fn(i32, i32, i32, i64, i64),
     pub(crate) finance: *const crate::company::FinanceServices,
-    pub(crate) registry: *const crate::cargo_registry::Services,
     pub(crate) resolver: *const crate::industry::resolver::ResolverServices,
     /// `v->cargo_payment = payment`: the store into the vehicle's C++ shell, until the member
     /// moves with the vehicle.
@@ -131,7 +131,6 @@ fn big_mul_s(a: i32, b: i32, shift: u8) -> i32 {
 
 /// `GetTransportedGoodsIncome`: the income for `num_pieces` of `cargo_type` carried `dist` in
 /// `transit_periods`.
-#[allow(unsafe_code, reason = "reads the process-lifetime registry table")]
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
@@ -139,7 +138,6 @@ fn big_mul_s(a: i32, b: i32, shift: u8) -> i32 {
     reason = "the original's `int` and `uint` conversions of `GB(callback, 0, 14)`, `result * num_pieces`, `dist * time_factor * num_pieces` and `BigMulS`' `int32_t` payment"
 )]
 pub(crate) fn get_transported_goods_income(
-    s: &Services,
     num_pieces: u32,
     dist: u32,
     transit_periods: u16,
@@ -150,8 +148,7 @@ pub(crate) fn get_transported_goods_income(
     const TIME_FACTOR_FRAC_BITS: u8 = 4;
     const TIME_FACTOR_FRAC: i32 = 1 << TIME_FACTOR_FRAC_BITS;
 
-    // SAFETY: The table names the immutable process-lifetime registry table.
-    let cs = crate::cargotype::cargo_spec_get(unsafe { &*s.registry }, cargo_type);
+    let cs = crate::cargotype::cargo_spec_get(cargo_type);
     if !cs.is_valid() {
         /* User changed newgrfs and some vehicle still carries some cargo which is no longer available. */
         return 0;
@@ -259,7 +256,6 @@ fn deliver_goods_to_industry(
     let s = ctx.services;
     // SAFETY: The table names the immutable process-lifetime station and resolver tables.
     let (stations, resolver) = unsafe { (&*s.stations, &*s.resolver) };
-    let catchment = crate::station::Ctx::from_shared(ctx.shared);
     let mut num_pieces = num_pieces;
     let mut accepted = 0_u32;
 
@@ -276,8 +272,7 @@ fn deliver_goods_to_industry(
                 return true;
             }
 
-            let owner = (catchment.c.industry_owner)(ind);
-            let it = crate::industry::get_cargo_accepted(owner, cargo_type);
+            let it = crate::industry::get_cargo_accepted(ind, cargo_type);
             /* Check if matching cargo has been found */
             let Some(it) = it else {
                 return true;
@@ -285,12 +280,12 @@ fn deliver_goods_to_industry(
 
             /* Check if industry temporarily refuses acceptance */
             if crate::industry::resolver::industry_temporarily_refuses_cargo(
-                ind, owner, cargo_type, resolver,
+                ind, cargo_type, resolver,
             ) {
                 return true;
             }
 
-            let exclusive_supplier = crate::industry::exclusive_supplier(owner);
+            let exclusive_supplier = crate::industry::exclusive_supplier(ind);
             if exclusive_supplier != Owner::INVALID_OWNER
                 && exclusive_supplier != CompanyID::from_base((stations.station_owner)(st.base))
             {
@@ -302,7 +297,7 @@ fn deliver_goods_to_industry(
             // its only one and ends with the statement.
             crate::container_func::include(&mut *CARGO_DELIVERY_DESTINATIONS.get(), &ind);
 
-            let amount = crate::industry::accept_delivery(owner, it, num_pieces, || {
+            let amount = crate::industry::accept_delivery(ind, it, num_pieces, || {
                 crate::timer_game_common::economy_date()
             });
             num_pieces -= amount;
@@ -369,7 +364,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
 
     let s = ctx.services;
     // SAFETY: The table names the immutable process-lifetime tables.
-    let (stations, finance, registry) = unsafe { (&*s.stations, &*s.finance, &*s.registry) };
+    let (stations, finance) = unsafe { (&*s.stations, &*s.finance) };
     let st = (stations.station)(dest.base());
     let finances = crate::company::finances_if_valid(finance, company);
 
@@ -407,14 +402,14 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
     unsafe { crate::company::record_delivery(finances, cargo_type, accepted_total) };
 
     /* Increase town's counter for town effects */
-    let cs = crate::cargotype::cargo_spec_get(registry, cargo_type);
+    let cs = crate::cargotype::cargo_spec_get(cargo_type);
     let town = (ctx.shared.town_owner)((s.station_town)(st.native));
     // SAFETY: The station's live town.
     unsafe { crate::town::add_received(town, cs.town_acceptance_effect(), accepted_total) };
 
     /* Determine profit */
     let mut profit =
-        get_transported_goods_income(s, accepted_total, distance, periods_in_transit, cargo_type);
+        get_transported_goods_income(accepted_total, distance, periods_in_transit, cargo_type);
 
     /* Update the cargo monitor. */
     crate::cargomonitor::add_cargo_delivery(
@@ -450,9 +445,6 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
 )]
 pub(crate) fn trigger_industry_production_of_deliveries(s: &Services) {
     // SAFETY: The table names the immutable process-lifetime tables.
-    let (resolver, shared) = unsafe { (&*s.resolver, &*s.shared) };
-    let catchment = crate::station::Ctx::from_shared(shared);
-    // SAFETY: As above.
     let subsidies = unsafe { &*(s.subsidies)() };
 
     /* Call the production machinery of industries */
@@ -462,13 +454,7 @@ pub(crate) fn trigger_industry_production_of_deliveries(s: &Services) {
     while let Some(iid) = unsafe { (&*CARGO_DELIVERY_DESTINATIONS.get()).get(index).copied() } {
         // SAFETY: A live industry of the list; no borrow of the list is alive across the call.
         unsafe {
-            crate::industry::trigger_industry_production(
-                iid,
-                (catchment.c.industry_owner)(iid),
-                (catchment.c.industry_id)(iid),
-                resolver,
-                &*subsidies.industry,
-            );
+            crate::industry::trigger_industry_production(iid, &*subsidies.industry);
         }
         index += 1;
     }
@@ -594,7 +580,6 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
 )]
 pub(crate) unsafe fn pay_transfer(
     payment: *mut CargoPayment,
-    s: &Services,
     shared: &crate::services::Services,
     cargo: CargoType,
     cp: *const CargoPacket,
@@ -614,7 +599,6 @@ pub(crate) unsafe fn pay_transfer(
     let profit = feeder_share
         .saturating_neg()
         .saturating_add(get_transported_goods_income(
-            s,
             count,
             distance,
             periods_in_transit,
@@ -749,21 +733,15 @@ pub unsafe extern "C" fn openttd_rust_cargo_payment_final(
     }
 }
 /// `GetTransportedGoodsIncome`, for its C++ callers.
-///
-/// # Safety
-/// `s` is the live payment table.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's table")]
-pub unsafe extern "C" fn openttd_rust_cargo_income(
-    s: *const Services,
+#[expect(unsafe_code, reason = "the exported symbol")]
+pub extern "C" fn openttd_rust_cargo_income(
     num_pieces: u32,
     dist: u32,
     transit_periods: u16,
     cargo_type: u8,
 ) -> i64 {
-    // SAFETY: The caller's process-lifetime table.
     get_transported_goods_income(
-        unsafe { &*s },
         num_pieces,
         dist,
         transit_periods,
@@ -776,7 +754,6 @@ crate::abi::layouts! {
     "OpenTTDCargoServices" ["probe"] => Services {
         feeder_animation,
         finance,
-        registry,
         resolver,
         set_payment,
         shared,
@@ -793,9 +770,8 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod income_tests {
     use super::*;
-    use crate::cargotype::CargoSpec;
+    use crate::cargotype::{CargoSpec, INVALID_CARGO_BITNUM, cargo_spec_get};
     use crate::oracle;
-    use crate::test_tables::CARGO;
     use std::cell::Cell;
     use std::ptr;
 
@@ -819,37 +795,24 @@ mod income_tests {
     const SHARES: [u8; 4] = [0, 75, 100, 255];
 
     thread_local! {
-        /// The fixture's spec: payment, valid, transit periods; its profit callback is enabled.
-        static SPEC: Cell<(i64, u8, u8, u8)> = const { Cell::new((0, 0, 0, 0)) };
-        /// The spec's `transit_periods` member, which its reader addresses.
-        static TRANSIT_PERIODS: Cell<[u8; 2]> = const { Cell::new([0, 0]) };
         static CALLBACK: Cell<u16> = const { Cell::new(0) };
         static CALLS: Cell<u32> = const { Cell::new(0) };
         /// The last callback's `var18`; like the fixture's global, never reset.
         static ARGUMENT: Cell<u32> = const { Cell::new(0) };
         static SHARE: Cell<u8> = const { Cell::new(0) };
     }
-    extern "C" fn registry_spec(_: u8) -> *const CargoSpec {
-        ptr::null()
-    }
-    extern "C" fn bitnum(_: *const CargoSpec) -> u8 {
-        if SPEC.get().1 == 0 {
-            crate::cargotype::INVALID_CARGO_BITNUM
-        } else {
-            0
-        }
-    }
-    extern "C" fn callback_mask(_: *const CargoSpec) -> u8 {
-        crate::newgrf_callbacks::CargoCallbackMasks::from_element(CargoCallbackMask::ProfitCalc)
-            .base()
-    }
-    extern "C" fn current_payment(_: *const CargoSpec) -> i64 {
-        SPEC.get().0
-    }
-    extern "C" fn transit_periods(_: *const CargoSpec) -> *const [u8; 2] {
-        let (_, _, periods1, periods2) = SPEC.get();
-        TRANSIT_PERIODS.set([periods1, periods2]);
-        TRANSIT_PERIODS.with(Cell::as_ptr)
+    /// `CargoSpec::Get(0)`: the profit callback is enabled.
+    fn set_spec(bitnum: u8, current_payment: i64, transit_periods: [u8; 2]) {
+        cargo_spec_get(CargoType::from_base(0)).assign(CargoSpec {
+            bitnum,
+            transit_periods,
+            callback_mask: crate::newgrf_callbacks::CargoCallbackMasks::from_element(
+                CargoCallbackMask::ProfitCalc,
+            ),
+            group: crate::newgrf_spritegroup::native_group(),
+            current_payment,
+            ..CargoSpec::DEFAULT
+        });
     }
     /// The profit callback's group, answering `CALLBACK`.
     #[allow(unsafe_code, reason = "a load from the evaluating record")]
@@ -872,13 +835,6 @@ mod income_tests {
     extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
         &CALLBACK_TABLE
     }
-    extern "C" fn grffile(_: *const CargoSpec) -> *const crate::newgrf::GRFFile {
-        std::ptr::null()
-    }
-    extern "C" fn group(_: *const CargoSpec) -> *const crate::newgrf_spritegroup::SpriteGroup {
-        crate::newgrf_spritegroup::native_group()
-    }
-
     /// Split a case index of nested loops into its digits, innermost loop first.
     fn digits<const N: usize>(mut index: usize, radices: [usize; N]) -> [usize; N] {
         radices.map(|radix| {
@@ -889,11 +845,7 @@ mod income_tests {
     }
 
     /// Income for each case of the fixture's nested domain: (inputs, "income calls argument").
-    #[allow(
-        unsafe_code,
-        reason = "the fixture builds, reads or frees raw payments, packets and records"
-    )]
-    fn income_cases(s: &Services) -> Vec<(String, String)> {
+    fn income_cases() -> Vec<(String, String)> {
         let radices = [
             CALLBACKS.len(),
             PERIODS.len(),
@@ -915,9 +867,8 @@ mod income_tests {
                 let (p1, p2, payment) = (PERIODS1[p1], PERIODS2[p2], PAYMENTS[payment]);
                 CALLBACK.set(callback);
                 CALLS.set(0);
-                SPEC.set((payment, 1, p1, p2));
-                // SAFETY: The test's live services.
-                let income = unsafe { openttd_rust_cargo_income(s, pieces, distance, periods, 0) };
+                set_spec(0, payment, [p1, p2]);
+                let income = openttd_rust_cargo_income(pieces, distance, periods, 0);
                 (
                     format!(
                         "payment {payment} periods {p1}/{p2} pieces {pieces} distance {distance} transit {periods} callback {callback:#x}"
@@ -976,7 +927,7 @@ mod income_tests {
 
     /// `PayTransfer` of 65535 of a 65535-piece packet, distance 250 and 45 periods, with the
     /// income loop's last spec: (inputs, "profit `visual_transfer` calls argument").
-    fn transfer_cases(s: &Services) -> Vec<(String, String)> {
+    fn transfer_cases() -> Vec<(String, String)> {
         extern "C" fn draw(_: *mut std::ffi::c_void) -> u32 {
             0
         }
@@ -1000,13 +951,7 @@ mod income_tests {
         (0..radices.iter().product())
             .map(|index| {
                 let [share, feeder, initial] = digits(index, radices);
-                transfer_case(
-                    s,
-                    &shared,
-                    EXTREMES[initial],
-                    EXTREMES[feeder],
-                    SHARES[share],
-                )
+                transfer_case(&shared, EXTREMES[initial], EXTREMES[feeder], SHARES[share])
             })
             .collect()
     }
@@ -1015,7 +960,6 @@ mod income_tests {
         reason = "the fixture builds, reads or frees raw payments, packets and records"
     )]
     fn transfer_case(
-        s: &Services,
         shared: &crate::services::Services,
         initial: i64,
         feeder: i64,
@@ -1043,7 +987,6 @@ mod income_tests {
         let profit = unsafe {
             pay_transfer(
                 &raw mut payment,
-                s,
                 shared,
                 CargoType::from_base(0),
                 &raw const packet,
@@ -1067,34 +1010,20 @@ mod income_tests {
         (inputs, output)
     }
 
-    #[allow(
-        unsafe_code,
-        reason = "the fixture builds, reads or frees raw payments, packets and records"
-    )]
     #[test]
     fn income_and_transfer_match_original() {
         let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
-        let mut registry = crate::cargo_registry::TEST_TABLE;
-        registry.spec = registry_spec;
-        registry.bitnum = bitnum;
-        registry.callback_mask = callback_mask;
-        registry.current_payment = current_payment;
-        registry.transit_periods = transit_periods;
         let shared = crate::services::Services {
             sprite_groups,
             ..crate::test_tables::SHARED
         };
-        registry.shared = &raw const shared;
-        registry.grffile = grffile;
-        registry.group = group;
-        let mut s = CARGO;
-        s.registry = &raw const registry;
+        let _registry = crate::cargo_registry::TestCargoRegistry::new().shared(&raw const shared);
         let sections = oracle::parse(ORACLE);
 
         // The cases run in the fixture's order: its callback argument and spec carry over.
         // Each column is then compared in its own stored order.
-        let income = income_cases(&s);
-        let transfer = transfer_cases(&s);
+        let income = income_cases();
+        let transfer = transfer_cases();
         let income_order = Some([3, 6, 0, 1, 2, 4, 5]);
         let var18_order = Some([5, 4, 3, 6, 1, 2, 0]);
         for (name, cases, order, fields) in [
@@ -1111,12 +1040,9 @@ mod income_tests {
         }
         assert_eq!(income.len(), 185_220);
         assert_eq!(transfer.len(), 64);
-        let (payment, _, periods1, periods2) = SPEC.get();
-        SPEC.set((payment, 0, periods1, periods2));
+        cargo_spec_get(CargoType::from_base(0)).set_bitnum(INVALID_CARGO_BITNUM);
         CALLS.set(0);
-        // SAFETY: The test's live services.
-        let income =
-            unsafe { openttd_rust_cargo_income(&raw const s, u32::MAX, u32::MAX, 65535, 0) };
+        let income = openttd_rust_cargo_income(u32::MAX, u32::MAX, 65535, 0);
         let invalid = [(
             "invalid spec, pieces and distance UINT32_MAX, transit 65535".to_owned(),
             format!("{income} {}", CALLS.get()),

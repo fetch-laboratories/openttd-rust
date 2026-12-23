@@ -94,8 +94,7 @@ unsafe fn get_refit_cost_factor(
     let e = crate::engine_capabilities::get(s.capabilities, engine_type);
     /* Is this vehicle a NewGRF vehicle? */
     if let Some(grffile) = e.get_grf(s.common.base.shared) {
-        let cs =
-            crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), new_cargo_type);
+        let cs = crate::cargotype::cargo_spec_get(new_cargo_type);
         let local = grffile.cargo_map(new_cargo_type);
         let param =
             (u32::from(cs.classes().base()) << 16) | (u32::from(subtype) << 8) | u32::from(local);

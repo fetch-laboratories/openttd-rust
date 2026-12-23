@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
 //! them, and converting the TTD and TTO map arrays; with `LoadOldOrder`,
-//! `LoadOldCustomString`, `LoadTTDPatchExtraChunks` and the engine procedures.
+//! `LoadOldCustomString`, `LoadOldIndustry`, `LoadTTDPatchExtraChunks` and the engine procedures.
 //!
 //! The engines are read into the staging of `engine_sl` or, for TTO, into [`OLD_ENGINES`],
 //! from which `FixTTOEngines` fills the staging. No address of a staged engine is kept across
@@ -26,11 +26,21 @@ use super::oldloader::{
 use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
 use super::strings_sl::{copy_from_old_name, remap_old_string_id};
 use crate::bitmath_func::{gb, gb_u8, has_bit, sb_u16};
+use crate::cargo_type::CargoType;
 use crate::company_type::{CompanyID, CompanyMask, Owner};
 use crate::debug::debug;
 use crate::engine::{ENGINE_COUNTS, Lifecycle, calc_engine_reliability, startup_one_engine};
 use crate::engine_type::{EngineFlag, EngineFlags, EngineID};
 use crate::game_state::GameState;
+use crate::gfx_type::Colours;
+use crate::history_type::{LAST_MONTH, THIS_MONTH};
+use crate::industry::{
+    AcceptedCargo, INDUSTRY_POOL, Industry, ProducedCargo, delete_industry,
+    industry_registry_insert, industry_services,
+};
+use crate::industry_type::{
+    INDUSTRY_ORIGINAL_NUM_INPUTS, INDUSTRY_ORIGINAL_NUM_OUTPUTS, IndustryID, IndustryType,
+};
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::map_func::{Map, World};
 use crate::order_type::OrderType;
@@ -42,6 +52,7 @@ use crate::timer_game_calendar::{
     CalendarDate, CalendarTime, CalendarYear, convert_date_to_ymd, convert_ymd_to_date,
 };
 use crate::timer_game_common::{calendar_date, set_calendar_date};
+use crate::timer_game_economy::EconomyYear;
 use crate::vehicle::EngineRef;
 use crate::vehicle_type::VehicleType;
 
@@ -806,6 +817,168 @@ fn load_old_engine(ls: State, num: i32) -> Result<(), Threw> {
     Ok(())
 }
 
+/// `_old_produced`: old save games always have 3 input and 2 output slots per industry. A field
+/// one row does not read keeps the value of the row before it. `_old_accepted` holds only defaults,
+/// as no row reads any part of it.
+static OLD_PRODUCED: GameState<[ProducedCargo; INDUSTRY_ORIGINAL_NUM_OUTPUTS]> =
+    GameState::new([const { ProducedCargo::new(CargoType::from_base(0)) }; 2]);
+
+/// `RemapTTOColour`.
+fn remap_tto_colour(tto: Colours) -> Colours {
+    /// Lossy remapping of TTO colours to TTD colours. `SVXConverter` uses the same conversion.
+    const TTO_COLOUR_REMAP: [Colours; 16] = [
+        Colours::COLOUR_DARK_BLUE,
+        Colours::COLOUR_GREY,
+        Colours::COLOUR_YELLOW,
+        Colours::COLOUR_RED,
+        Colours::COLOUR_PURPLE,
+        Colours::COLOUR_DARK_GREEN,
+        Colours::COLOUR_ORANGE,
+        Colours::COLOUR_PALE_GREEN,
+        Colours::COLOUR_BLUE,
+        Colours::COLOUR_GREEN,
+        Colours::COLOUR_CREAM,
+        Colours::COLOUR_BROWN,
+        Colours::COLOUR_WHITE,
+        Colours::COLOUR_LIGHT_BLUE,
+        Colours::COLOUR_MAUVE,
+        Colours::COLOUR_PINK,
+    ];
+
+    TTO_COLOUR_REMAP
+        .get(usize::from(tto.to_underlying()))
+        .copied()
+        .unwrap_or(Colours::COLOUR_GREY) // this shouldn't happen
+}
+
+/// `LoadOldIndustry`: the `industry_chunk` fields in their order, with the TTD and TTO
+/// alternatives. A read that throws leaves the fields read before it.
+#[expect(
+    unsafe_code,
+    reason = "fills the industry in place, and calls the native town lookup"
+)]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "IndustryID(num) converts the int to uint16_t"
+)]
+fn load_old_industry(ls: State, num: i32) -> Result<(), Threw> {
+    let tto = ls.savegame_type() == SavegameType::SGT_TTO;
+    let Ok(i) = INDUSTRY_POOL.allocate_at(IndustryID::from_base(num as u16), |index| {
+        Industry::new(index, TileIndex::INVALID_TILE)
+    }) else {
+        return Err(Threw);
+    };
+    let old_produced = OLD_PRODUCED.get();
+
+    // SAFETY: The new industry and the serialized loader's static; each statement's accesses end
+    // before the next read, which reaches neither.
+    let town_index = unsafe {
+        (*i).location.tile = TileIndex::from_base(u32::from(read_uint16(ls)?));
+        let town_index = read_uint32(ls)?;
+        (*i).location.w = u16::from(ls.read_byte()?);
+        (*i).location.h = u16::from(ls.read_byte()?);
+        for _ in 0..2 {
+            ls.read_byte()?; // used to be industry's produced_cargo
+        }
+
+        for slot in 0..INDUSTRY_ORIGINAL_NUM_OUTPUTS {
+            (*old_produced)[slot].waiting = if tto {
+                u16::from(ls.read_byte()?)
+            } else {
+                read_uint16(ls)?
+            };
+        }
+        for slot in 0..INDUSTRY_ORIGINAL_NUM_OUTPUTS {
+            (*old_produced)[slot].rate = ls.read_byte()?;
+        }
+
+        for _ in 0..3 {
+            ls.read_byte()?; // used to be industry's accepts_cargo
+        }
+
+        (*i).prod_level = ls.read_byte()?;
+
+        for month in [THIS_MONTH, LAST_MONTH].map(usize::from) {
+            for slot in 0..INDUSTRY_ORIGINAL_NUM_OUTPUTS {
+                (*old_produced)[slot].history[month].production = read_uint16(ls)?;
+            }
+            for slot in 0..INDUSTRY_ORIGINAL_NUM_OUTPUTS {
+                (*old_produced)[slot].history[month].transported = read_uint16(ls)?;
+            }
+            if month == usize::from(THIS_MONTH) {
+                for _ in 0..2 {
+                    ls.read_byte()?; // last_month_pct_transported, now computed on the fly
+                }
+            }
+        }
+
+        (*i).r#type = IndustryType::from_base(ls.read_byte()?);
+        if tto {
+            (*i).counter = u16::from(ls.read_byte()?);
+        }
+        (*i).owner = Owner::from_base(ls.read_byte()?);
+        (*i).random_colour = Colours::from_underlying(ls.read_byte()?);
+        if !tto {
+            (*i).last_prod_year = EconomyYear::from_base(i32::from(ls.read_byte()?));
+            (*i).counter = read_uint16(ls)?;
+            (*i).was_cargo_delivered = ls.read_byte()?;
+
+            for _ in 0..9 {
+                ls.read_byte()?; // Random junk at the end of this chunk
+            }
+        }
+        town_index
+    };
+
+    // SAFETY: The loaded industry, reached by no call below but its own deletion; the town lookup
+    // rebuilds the town tree at most, and the builder holds for the process.
+    unsafe {
+        let tile = (*i).location.tile;
+        if tile == TileIndex::from_base(0) {
+            delete_industry(i, industry_services());
+            return Ok(());
+        }
+
+        /* Copy data from old fixed arrays to industry. */
+        for _ in 0..INDUSTRY_ORIGINAL_NUM_INPUTS {
+            (*i).accepted
+                .push(AcceptedCargo::new(CargoType::from_base(0)));
+        }
+        for p in &*old_produced {
+            (*i).produced.push(p.clone());
+        }
+
+        (*i).town = (ls.services().remap_town)(town_index, tile.base());
+
+        if tto {
+            let mut kind = (*i).r#type.base();
+            if kind > 0x06 {
+                kind = kind.wrapping_add(1); // Printing Works were added
+            }
+            if kind == 0x0A {
+                kind = 0x12; // Iron Ore Mine has different ID
+            }
+            (*i).r#type = IndustryType::from_base(kind);
+
+            (*i).last_prod_year = crate::timer_game_economy::convert_date_to_ymd(
+                &*ls.services().clock,
+                crate::timer_game_common::economy_date(),
+            )
+            .year;
+
+            (*i).random_colour = remap_tto_colour((*i).random_colour);
+        }
+
+        industry_registry_insert(
+            (ls.shared().sprite_groups().industry_builder)(),
+            (*i).r#type,
+            (*i).index,
+        );
+    }
+    Ok(())
+}
+
 /// `LoadOldEngineName`.
 fn load_old_engine_name(ls: State, num: i32) -> Result<(), Threw> {
     let e = get_temp_data_engine(EngineID::from_base(num as u16));
@@ -919,6 +1092,16 @@ pub extern "C" fn openttd_rust_oldloader_load_old_engine(
     load_old_engine(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
 }
 
+/// `LoadOldIndustry`, the `main_chunk` procedure; `num` is the industry's index.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_industry(
+    ls: *mut LoadgameState,
+    num: i32,
+) -> OldChunkStatus {
+    load_old_industry(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
 /// `LoadOldEngineName`, the `main_chunk` procedure; `num` is the engine's index.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -982,7 +1165,9 @@ mod tests {
         let services = OldLoaderServices {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
+            clock: std::ptr::null(),
             map_allocate: unused_allocate,
+            remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::from_ref(map.shared()),
             ttdp_version: &raw mut ttdp_version,
@@ -1024,7 +1209,9 @@ mod tests {
         let services = OldLoaderServices {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
+            clock: std::ptr::null(),
             map_allocate: unused_allocate,
+            remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             // The map outlives the load.
             shared: std::ptr::from_ref(map.shared()),
@@ -1100,7 +1287,9 @@ mod tests {
             let services = OldLoaderServices {
                 load_ttd_main: unused_main,
                 load_tto_main: unused_main,
+                clock: std::ptr::null(),
                 map_allocate: unused_allocate,
+                remap_town: crate::test_tables::unreachable2,
                 savegame_type: &raw mut savegame_type,
                 shared: std::ptr::null(),
                 ttdp_version: &raw mut ttdp_version,
@@ -1150,7 +1339,9 @@ mod tests {
         let services = OldLoaderServices {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
+            clock: std::ptr::null(),
             map_allocate: unused_allocate,
+            remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::null(),
             ttdp_version: &raw mut ttdp_version,
@@ -1385,5 +1576,148 @@ mod tests {
         let bus = get_temp_data_engine(EngineID::from_base(116));
         assert_eq!(bus.r#type(), VehicleType::VEH_ROAD);
         assert_eq!(bus.grf_prop().local_id(), 0);
+    }
+
+    /// The tables a deletion reads: an industry of no size reaches nothing else in them.
+    fn deletion_table(
+        shared: &'static crate::services::Services,
+    ) -> &'static crate::animated_tile::Services {
+        crate::test_kit::leak(crate::animated_tile::Services {
+            industries: crate::test_kit::leak(crate::industry::Services {
+                shared,
+                resolver: crate::test_kit::leak(crate::industry::resolver::ResolverServices {
+                    lifecycle: &crate::test_tables::INDUSTRY_LIFECYCLE,
+                    ..crate::test_tables::INDUSTRY_RESOLVER
+                }),
+                ..crate::industry::Services::TEST_TABLE
+            }),
+            ..crate::test_tables::ANIMATION
+        })
+    }
+
+    /// An industry of a TTO savegame, of town 7.
+    fn tto_industry([waiting, r#type, colour]: [u8; 3], tile: u16) -> Vec<u8> {
+        let mut data = tile.to_le_bytes().to_vec();
+        data.extend(7_u32.to_le_bytes()); // town
+        data.extend([0, 3, 0xEE, 0xEE]); // w, h, produced_cargo
+        data.extend([waiting, waiting + 1, 31, 32]); // waiting, rate
+        data.extend([0xEE, 0xEE, 0xEE, 16]); // accepts_cargo, prod_level
+        for word in [41_u16, 42, 51, 52] {
+            data.extend(word.to_le_bytes()); // this month
+        }
+        data.extend([0xEE; 2]);
+        for word in [61_u16, 62, 71, 72] {
+            data.extend(word.to_le_bytes()); // last month
+        }
+        data.extend([r#type, 77, 16, colour]); // type, counter, owner, colour
+        data
+    }
+
+    /// `LoadOldIndustry` of a TTO savegame: byte-wide waiting cargo, the types above 6 moved up
+    /// for the printing works and iron ore mines given their own, the production year of the
+    /// current economy date and the remapped colour. A record without a tile leaves no industry,
+    /// but its arrays are staged for the next one all the same.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the loaded industries")]
+    fn tto_industries_remap_type_year_and_colour() {
+        extern "C" fn calendar_units(_: bool) -> bool {
+            false
+        }
+        extern "C" fn remap_town(town: u32, fallback: u32) -> *mut crate::town_type::TownHandle {
+            std::ptr::without_provenance_mut((town * 1000 + fallback) as usize)
+        }
+        extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
+            unreachable!()
+        }
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _codec = super::super::test_codec::TestCodec::new(
+            super::super::SaveLoadVersion::SAVEGAME_VERSION,
+        );
+        crate::window_func::testing::take();
+        let _industries = crate::industry::record::fixture::TestIndustries::new();
+        let shared = crate::test_kit::leak(crate::services::Services {
+            sprite_groups: super::super::test_codec::test_sprite_groups,
+            ..crate::services::fixture(std::ptr::null_mut(), no_random)
+        });
+        let previous = crate::animated_tile::exchange(deletion_table(shared));
+        let clock = crate::timer_game_common::ClockServices {
+            using_wallclock_units: calendar_units,
+            ..crate::test_tables::CLOCK
+        };
+        let mut savegame_type = SavegameType::SGT_TTO;
+        let mut ttdp_version = 0;
+        let services = OldLoaderServices {
+            load_ttd_main: unused_main,
+            load_tto_main: unused_main,
+            clock: &raw const clock,
+            map_allocate: unused_allocate,
+            remap_town,
+            savegame_type: &raw mut savegame_type,
+            shared,
+            ttdp_version: &raw mut ttdp_version,
+        };
+        let year = crate::timer_game_economy::convert_date_to_ymd(
+            &clock,
+            crate::timer_game_common::economy_date(),
+        )
+        .year;
+        // Each record's tile, waiting cargo, type and colour.
+        let cases: [(u16, u8, u8, u8); 6] = [
+            (300, 5, 6, 0),
+            (301, 6, 7, 3),
+            // The original adds one first, so its type 9 becomes 10 and then the iron ore mine.
+            (302, 7, 9, 15),
+            (0, 99, 4, 1),
+            (303, 8, 10, 16),
+            (304, 9, 255, 1),
+        ];
+        for (num, (tile, waiting, r#type, colour)) in cases.into_iter().enumerate() {
+            let mut data = tto_industry([waiting, r#type, colour], tile);
+            let length = data.len() as u32;
+            data.push(0xEE);
+            let mut state = reading(&services, &data);
+            assert_eq!(
+                openttd_rust_oldloader_load_old_industry(&raw mut state, num as i32),
+                OLD_CHUNK_DONE
+            );
+            assert_eq!(state.total_read, length);
+        }
+        crate::animated_tile::exchange(previous);
+        let loaded: Vec<_> = INDUSTRY_POOL
+            .iter()
+            .map(|i| {
+                // SAFETY: A live item, which nothing changes for the borrow.
+                let i = unsafe { &*i };
+                assert_eq!((i.location.h, i.prod_level, i.counter), (3, 16, 77));
+                assert_eq!((i.last_prod_year, i.accepted.len()), (year, 3));
+                assert_eq!(
+                    i.town.addr(),
+                    7000 + i.location.tile.base() as usize,
+                    "the town of the record or the closest to the tile"
+                );
+                let p = &i.produced[1];
+                assert_eq!((i.produced.len(), p.rate), (2, 32));
+                let month = |n: usize| (p.history[n].production, p.history[n].transported);
+                assert_eq!([month(0), month(1)], [(42, 52), (62, 72)]);
+                (
+                    i.index.base(),
+                    i.produced[0].waiting,
+                    i.r#type.base(),
+                    i.random_colour,
+                )
+            })
+            .collect();
+        assert_eq!(
+            loaded,
+            [
+                (0, 5, 6, Colours::COLOUR_DARK_BLUE),
+                (1, 6, 8, Colours::COLOUR_RED),
+                (2, 7, 18, Colours::COLOUR_PINK),
+                (4, 8, 11, Colours::COLOUR_GREY),
+                (5, 9, 0, Colours::COLOUR_GREY),
+            ]
+        );
     }
 }

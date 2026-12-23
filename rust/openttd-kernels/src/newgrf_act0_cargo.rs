@@ -5,7 +5,6 @@
 //! specs are `CargoSpec::array`'s (`cargotype.rs`), which lives for the process.
 use crate::cargo_registry::{
     build_cargo_label_map, cargo_mask_clr_bit, cargo_mask_set_bit, get_cargo_translation_table,
-    services,
 };
 use crate::cargo_type::{CargoLabel, CargoType};
 use crate::cargotype::{
@@ -58,7 +57,7 @@ fn maybe_install_fallback_cargo_label(
 fn add_cargo_string(
     grffile: GRFFileRef<'_>,
     source: GRFStringID,
-    cs: CargoSpecRef<'_>,
+    cs: CargoSpecRef,
     call: fn(&Shared, *mut c_void, StringID),
 ) {
     add_string_for_mapping_func(
@@ -72,8 +71,8 @@ fn add_cargo_string(
 }
 
 /// The spec a cargo string mapping captured.
-fn captured(capture: *mut c_void) -> CargoSpecRef<'static> {
-    CargoSpecRef::of(services(), capture.cast_const().cast())
+fn captured(capture: *mut c_void) -> CargoSpecRef {
+    CargoSpecRef::of(capture.cast_const().cast())
 }
 
 /// `cs->name = str`.
@@ -144,7 +143,7 @@ pub(crate) fn cargo_reserve_info(
     }
 
     for id in first..last {
-        let cs = cargo_spec_get(services(), CargoType::from_base(id as u8));
+        let cs = cargo_spec_get(CargoType::from_base(id as u8));
 
         match prop {
             // Bit number of cargo

@@ -37,7 +37,7 @@ python3 tools/migration.py deep --continue --jobs 4   # while exit status is 3
 | `migration.py simulate --threaded` | Road Opus and Padhattan 2000 only; no SDL determinism, interactive RNG, or Rust race-freedom claim. |
 | `migration.py build --tsan` / `simulate --tsan --threaded` | Rust is uninstrumented; reference-only findings may reflect accesses moved to Rust. |
 | `migration.py simulate --multiplayer` | Spectator networking and server unpause only (no client build commands, release-version, or arbitrary NewGRF interop). |
-| `migration.py build --sanitize` / `simulate --sanitize NAME\|--all` | Linux only; precompiled stdlib is uninstrumented. |
+| `migration.py build --sanitize` / `simulate --sanitize [NAME...]` | Linux only; no name runs every scenario; precompiled stdlib is uninstrumented. |
 
 - Common sanitizer reports are recorded as original behavior; candidate-only reports fail; reference-only reports are recorded. UBSan suppressions (`tools/simulation/ubsan-suppressions.txt`) name the scenario and original site.
 - Known original memory stops (`REFERENCE_STOPS` in `tools/simulation/sanitizers.py`) skip original comparison: they must fail reference with the recorded proof while passing candidate in both roles cleanly, and are listed in `sanitizers.reference_stops` (never reported upstream).

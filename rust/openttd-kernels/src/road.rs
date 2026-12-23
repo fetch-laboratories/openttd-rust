@@ -1527,7 +1527,7 @@ impl<'a> Game<'a> {
     /// A road vehicle arrives at a station. If it is the first time, create a news item.
     #[inline]
     fn road_veh_arrives_at(&self, v: Part, st: StationHandle) {
-        if crate::road_stop::is_bus(self.ss, v.v) {
+        if crate::road_stop::is_bus(v.v) {
             /* Check if station was ever visited before */
             if self.had_vehicle_of_type(st) & StationHadVehicleOfType::HVOT_BUS
                 == StationHadVehicleOfType::HVOT_NONE
@@ -1866,7 +1866,7 @@ impl<'a> Game<'a> {
                 trackdirs = TrackdirBits::TRACKDIR_BIT_NONE;
             } else {
                 /* Our station */
-                let rstype = if crate::road_stop::is_bus(self.ss, v.v) {
+                let rstype = if crate::road_stop::is_bus(v.v) {
                     RoadStopType::Bus
                 } else {
                     RoadStopType::Truck
@@ -2686,7 +2686,7 @@ impl<'a> Game<'a> {
                     && v.v.owner() == self.world().owner(v.v.tile())
                     && !v.v.current_order().is_type(OrderType::OT_LEAVESTATION)
                     && self.world().get_road_stop_type(v.v.tile())
-                        == (if crate::road_stop::is_bus(self.ss, v.v) {
+                        == (if crate::road_stop::is_bus(v.v) {
                             RoadStopType::Bus
                         } else {
                             RoadStopType::Truck
@@ -2751,7 +2751,7 @@ impl<'a> Game<'a> {
                     self.world().get_station_index(v.v.tile()),
                 ) && v.v.owner() == self.world().owner(v.v.tile())
                     && self.world().get_road_stop_type(v.v.tile())
-                        == (if crate::road_stop::is_bus(self.ss, v.v) {
+                        == (if crate::road_stop::is_bus(v.v) {
                             RoadStopType::Bus
                         } else {
                             RoadStopType::Truck

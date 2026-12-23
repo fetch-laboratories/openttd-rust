@@ -7,7 +7,7 @@ use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::{CargoClass, CargoClasses};
 use crate::company_type::CompanyID;
 use crate::house::HouseZone;
-use crate::industry_map::{get_industry_by_tile, get_industry_type};
+use crate::industry_map::get_industry_type;
 use crate::industry_type::IndustryType;
 use crate::industrytype::{IndustryLifeType, IndustryLifeTypes};
 use crate::landscape_type::LandscapeType;
@@ -116,14 +116,13 @@ fn count_map_square_around(
     num
 }
 /// `CMSAMine`: whether the tile is a mine.
-fn cmsa_mine(tile: TileIndex, m: &TileTypeAccess, s: &Services) -> bool {
+fn cmsa_mine(tile: TileIndex, m: &TileTypeAccess) -> bool {
     /* No industry */
     if m.read(tile) != TileType::MP_INDUSTRY {
         return false;
     }
-    let shell = get_industry_by_tile(m, tile, s.catchment.industry_by_id);
-    let owner = (s.catchment.industry_owner)(shell);
-    let kind = crate::industry::industry_type(owner);
+    let ind = crate::industry::get_by_tile(m, tile);
+    let kind = crate::industry::industry_type(ind);
     /* No extractive industry */
     if !IndustryLifeTypes::from_base(unsafe { (*Services::spec(kind)).life_type })
         .test(IndustryLifeType::Extractive)
@@ -131,18 +130,16 @@ fn cmsa_mine(tile: TileIndex, m: &TileTypeAccess, s: &Services) -> bool {
         return false;
     }
     let mut result = false;
-    crate::industry::for_each_cargo_produced(owner, |cargo| {
+    crate::industry::for_each_cargo_produced(ind, |cargo| {
         /* The industry extracts something non-liquid, i.e. no oil or plastic, so it is a mine.
          * Also the production of passengers and mail is ignored. */
         if !result
             && is_valid_cargo_type(cargo)
-            && !crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), cargo)
-                .classes()
-                .any(
-                    CargoClasses::from_element(CargoClass::Liquid)
-                        .with(CargoClasses::from_element(CargoClass::Passengers))
-                        .with(CargoClasses::from_element(CargoClass::Mail)),
-                )
+            && !crate::cargotype::cargo_spec_get(cargo).classes().any(
+                CargoClasses::from_element(CargoClass::Liquid)
+                    .with(CargoClasses::from_element(CargoClass::Passengers))
+                    .with(CargoClasses::from_element(CargoClass::Mail)),
+            )
         {
             result = true;
         }
@@ -231,12 +228,7 @@ pub(crate) fn generate_station_name(
             continue;
         }
         /* If the station name is undefined it means that it doesn't name a station */
-        let indtype = get_industry_type(
-            &m,
-            indtile,
-            s.catchment.industry_by_id,
-            s.catchment.industry_owner,
-        );
+        let indtype = get_industry_type(&m, indtile);
         let indsp = Services::spec(indtype);
         if unsafe { (*indsp).station_name } == STR_UNDEFINED.base() {
             continue;
@@ -271,7 +263,7 @@ pub(crate) fn generate_station_name(
     }
     /* check mine? */
     if sni.is_available(STR_SV_STNAME_MINES)
-        && count_map_square_around(tile, map, size_y, freeform, |at| cmsa_mine(at, &m, s)) >= 2
+        && count_map_square_around(tile, map, size_y, freeform, |at| cmsa_mine(at, &m)) >= 2
     {
         return STR_SV_STNAME_MINES;
     }
@@ -296,9 +288,10 @@ pub(crate) fn generate_station_name(
     if sni.is_available(STR_SV_STNAME_WOODS)
         && (count_map_square_around(tile, map, size_y, freeform, |at| cmsa_tree(at, &m)) >= 8
             || count_map_square_around(tile, map, size_y, freeform, |at| {
-                crate::industry::policy::is_tile_forest_industry(at, unsafe {
-                    &*crate::animated_tile::services().industries
-                })
+                crate::industry::policy::is_tile_forest_industry(
+                    at,
+                    crate::industry::industry_services(),
+                )
             }) >= 2)
     {
         return if s.shared.settings().landscape() == LandscapeType::Tropic {

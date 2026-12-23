@@ -536,7 +536,7 @@ public:
 					DrawString(tr, indsp->name, selected ? TC_WHITE : TC_ORANGE);
 					GfxFillRect(icon, selected ? PC_WHITE : PC_BLACK);
 					GfxFillRect(icon.Shrink(WidgetDimensions::scaled.bevel), indsp->map_colour);
-					DrawString(tr, GetString(STR_JUST_COMMA, Industry::GetIndustryTypeCount(type)), TC_BLACK, SA_RIGHT, false, FS_SMALL);
+					DrawString(tr, GetString(STR_JUST_COMMA, GetIndustryTypeCount(type)), TC_BLACK, SA_RIGHT, false, FS_SMALL);
 
 					text = text.Translate(0, this->resize.step_height);
 					icon = icon.Translate(0, this->resize.step_height);
@@ -615,7 +615,7 @@ public:
 	{
 		if (!confirmed) return;
 
-		for (Industry *industry : Industry::Iterate()) delete industry;
+		for (Industry *industry : _industry_pool.Iterate()) openttd_rust_industry_delete(industry);
 
 		/* Clear farmland. */
 		for (const auto tile : Map::Iterate()) {
@@ -814,10 +814,10 @@ public:
 
 		this->InitNested(window_number);
 		NWidgetViewport *nvp = this->GetWidget<NWidgetViewport>(WID_IV_VIEWPORT);
-		nvp->InitializeViewport(this, Industry::Get(window_number)->location.GetCenterTile(), ScaleZoomGUI(ZoomLevel::Industry));
+		nvp->InitializeViewport(this, _industry_pool.Get(window_number)->location.GetCenterTile(), ScaleZoomGUI(ZoomLevel::Industry));
 
-		const Industry *i = Industry::Get(window_number);
-		if (!i->IsCargoProduced() && !i->IsCargoAccepted()) this->DisableWidget(WID_IV_GRAPH);
+		const Industry *i = _industry_pool.Get(window_number);
+		if (!IsCargoProduced(i) && !IsCargoAccepted(i)) this->DisableWidget(WID_IV_GRAPH);
 
 		this->InvalidateData();
 	}
@@ -858,7 +858,7 @@ public:
 		DrawSprite(icon, PAL_NONE, CentreBounds(ir.left, ir.right, d.width), CentreBounds(ir.top, ir.bottom, this->cargo_icon_size.height));
 	}
 
-	std::string GetAcceptedCargoString(const Industry::AcceptedCargo &ac, const CargoSuffix &suffix) const
+	std::string GetAcceptedCargoString(const IndustryAcceptedCargo &ac, const CargoSuffix &suffix) const
 	{
 		auto params = MakeParameters(CargoSpec::Get(ac.cargo)->name, ac.cargo, ac.waiting, suffix.text);
 		switch (suffix.display) {
@@ -878,7 +878,7 @@ public:
 	int DrawInfo(const Rect &r)
 	{
 		bool rtl = _current_text_dir == TD_RTL;
-		Industry *i = Industry::Get(this->window_number);
+		Industry *i = _industry_pool.Get(this->window_number);
 		const IndustrySpec *ind = GetIndustrySpec(i->type);
 		Rect ir = r.Shrink(WidgetDimensions::scaled.framerect);
 		bool first = true;
@@ -907,7 +907,7 @@ public:
 			DrawCargoIcon(ir, a.cargo);
 
 			CargoSuffix suffix;
-			GetCargoSuffix(CARGOSUFFIX_IN, CST_VIEW, i, i->type, ind, a.cargo, &a - i->accepted.data(), suffix);
+			GetCargoSuffix(CARGOSUFFIX_IN, CST_VIEW, i, i->type, ind, a.cargo, &a - i->accepted.begin(), suffix);
 			/* if the industry is not stockpiling then don't show amount in the acceptance display. */
 			if (!stockpiling && suffix.display == CSD_CARGO_AMOUNT_TEXT) suffix.display = CSD_CARGO_TEXT;
 			if (!stockpiling && suffix.display == CSD_CARGO_AMOUNT) suffix.display = CSD_CARGO;
@@ -933,13 +933,13 @@ public:
 			DrawCargoIcon(ir, p.cargo);
 
 			CargoSuffix suffix;
-			GetCargoSuffix(CARGOSUFFIX_OUT, CST_VIEW, i, i->type, ind, p.cargo, &p - i->produced.data(), suffix);
+			GetCargoSuffix(CARGOSUFFIX_OUT, CST_VIEW, i, i->type, ind, p.cargo, &p - i->produced.begin(), suffix);
 
 			DrawString(ir.Indent(label_indent + (this->editable == EA_RATE ? SETTING_BUTTON_WIDTH + WidgetDimensions::scaled.hsep_normal : 0), rtl).Translate(0, text_y_offset),
-				GetString(STR_INDUSTRY_VIEW_TRANSPORTED, p.cargo, p.history[LAST_MONTH].production, suffix.text, ToPercent8(p.history[LAST_MONTH].PctTransported())));
+				GetString(STR_INDUSTRY_VIEW_TRANSPORTED, p.cargo, p.history[LAST_MONTH].production, suffix.text, ToPercent8(PctTransported(p.history[LAST_MONTH]))));
 			/* Let's put out those buttons.. */
 			if (this->editable == EA_RATE) {
-				DrawArrowButtons(ir.Indent(label_indent, rtl).WithWidth(SETTING_BUTTON_WIDTH, rtl).left, ir.top + button_y_offset, COLOUR_YELLOW, (this->clicked_line == IL_RATE1 + (&p - i->produced.data())) ? this->clicked_button : 0,
+				DrawArrowButtons(ir.Indent(label_indent, rtl).WithWidth(SETTING_BUTTON_WIDTH, rtl).left, ir.top + button_y_offset, COLOUR_YELLOW, (this->clicked_line == IL_RATE1 + (&p - i->produced.begin())) ? this->clicked_button : 0,
 						p.rate > 0, p.rate < 255);
 			}
 			ir.top += line_height;
@@ -979,9 +979,9 @@ public:
 			}
 		}
 
-		if (i->HasText()) {
+		if (!i->text.empty()) {
 			ir.top += WidgetDimensions::scaled.vsep_wide;
-			ir.top = DrawStringMultiLine(ir, i->GetText().GetDecodedString(), TC_BLACK);
+			ir.top = DrawStringMultiLine(ir, i->text.GetDecodedString(), TC_BLACK);
 		}
 
 		/* Return required bottom position, the last pixel row plus some padding. */
@@ -1004,7 +1004,7 @@ public:
 	{
 		switch (widget) {
 			case WID_IV_INFO: {
-				Industry *i = Industry::Get(this->window_number);
+				Industry *i = _industry_pool.Get(this->window_number);
 				InfoLine line = IL_NONE;
 
 				switch (this->editable) {
@@ -1086,7 +1086,7 @@ public:
 			}
 
 			case WID_IV_GOTO: {
-				Industry *i = Industry::Get(this->window_number);
+				Industry *i = _industry_pool.Get(this->window_number);
 				if (_ctrl_pressed) {
 					ShowExtraViewportWindow(i->location.GetCenterTile());
 				} else {
@@ -1096,7 +1096,7 @@ public:
 			}
 
 			case WID_IV_DISPLAY: {
-				Industry *i = Industry::Get(this->window_number);
+				Industry *i = _industry_pool.Get(this->window_number);
 				ShowIndustryCargoesWindow(i->type);
 				break;
 			}
@@ -1120,7 +1120,7 @@ public:
 			NWidgetViewport *nvp = this->GetWidget<NWidgetViewport>(WID_IV_VIEWPORT);
 			nvp->UpdateViewportCoordinates(this);
 
-			ScrollWindowToTile(Industry::Get(this->window_number)->location.GetCenterTile(), this, true); // Re-center viewport.
+			ScrollWindowToTile(_industry_pool.Get(this->window_number)->location.GetCenterTile(), this, true); // Re-center viewport.
 		}
 	}
 
@@ -1136,7 +1136,7 @@ public:
 	{
 		if (!str.has_value() || str->empty()) return;
 
-		Industry *i = Industry::Get(this->window_number);
+		Industry *i = _industry_pool.Get(this->window_number);
 		auto value = ParseInteger(*str, 10, true);
 		if (!value.has_value()) return;
 		switch (this->editbox_line) {
@@ -1162,7 +1162,7 @@ public:
 	void OnInvalidateData([[maybe_unused]] int data = 0, [[maybe_unused]] bool gui_scope = true) override
 	{
 		if (!gui_scope) return;
-		const Industry *i = Industry::Get(this->window_number);
+		const Industry *i = _industry_pool.Get(this->window_number);
 		if (IsProductionAlterable(i)) {
 			const IndustrySpec *ind = GetIndustrySpec(i->type);
 			this->editable = UsesOriginalEconomy(ind) ? EA_MULTIPLIER : EA_RATE;
@@ -1185,7 +1185,7 @@ public:
 static void UpdateIndustryProduction(Industry *i)
 {
 	const IndustrySpec *indspec = GetIndustrySpec(i->type);
-	if (UsesOriginalEconomy(indspec)) i->RecomputeProductionMultipliers();
+	if (UsesOriginalEconomy(indspec)) openttd_rust_industry_recompute(i);
 
 	for (auto &p : i->produced) {
 		if (IsValidCargoType(p.cargo)) {
@@ -1286,11 +1286,11 @@ static bool CargoFilter(const Industry * const *industry, const std::pair<CargoT
 			break;
 
 		case CargoFilterCriteria::CF_NONE:
-			accepted_cargo_matches = !(*industry)->IsCargoAccepted();
+			accepted_cargo_matches = !IsCargoAccepted(*industry);
 			break;
 
 		default:
-			accepted_cargo_matches = (*industry)->IsCargoAccepted(accepted_cargo);
+			accepted_cargo_matches = IsCargoAccepted(*industry, accepted_cargo);
 			break;
 	}
 
@@ -1302,11 +1302,11 @@ static bool CargoFilter(const Industry * const *industry, const std::pair<CargoT
 			break;
 
 		case CargoFilterCriteria::CF_NONE:
-			produced_cargo_matches = !(*industry)->IsCargoProduced();
+			produced_cargo_matches = !IsCargoProduced(*industry);
 			break;
 
 		default:
-			produced_cargo_matches = (*industry)->IsCargoProduced(produced_cargo);
+			produced_cargo_matches = IsCargoProduced(*industry, produced_cargo);
 			break;
 	}
 
@@ -1428,15 +1428,15 @@ protected:
 	{
 		if (this->industries.NeedRebuild()) {
 			this->industries.clear();
-			this->industries.reserve(Industry::GetNumItems());
+			this->industries.reserve(_industry_pool.GetNumItems());
 
-			for (const Industry *i : Industry::Iterate()) {
+			for (const Industry *i : _industry_pool.Iterate()) {
 				if (this->string_filter.IsEmpty()) {
 					this->industries.push_back(i);
 					continue;
 				}
 				this->string_filter.ResetState();
-				this->string_filter.AddLine(i->GetCachedName());
+				this->string_filter.AddLine(GetIndustryCachedName(i));
 				if (this->string_filter.GetState()) this->industries.push_back(i);
 			}
 
@@ -1461,10 +1461,10 @@ protected:
 	 * @param p industry produced cargo
 	 * @return percents of cargo transported, or -1 if industry doesn't use this cargo slot
 	 */
-	static inline int GetCargoTransportedPercentsIfValid(const Industry::ProducedCargo &p)
+	static inline int GetCargoTransportedPercentsIfValid(const IndustryProducedCargo &p)
 	{
 		if (!IsValidCargoType(p.cargo)) return -1;
-		return ToPercent8(p.history[LAST_MONTH].PctTransported());
+		return ToPercent8(PctTransported(p.history[LAST_MONTH]));
 	}
 
 	/**
@@ -1502,7 +1502,7 @@ protected:
 	/** Sort industries by name */
 	static bool IndustryNameSorter(const Industry * const &a, const Industry * const &b, const CargoType &)
 	{
-		int r = StrNaturalCompare(a->GetCachedName(), b->GetCachedName()); // Sort by name (natural sorting).
+		int r = StrNaturalCompare(GetIndustryCachedName(a), GetIndustryCachedName(b)); // Sort by name (natural sorting).
 		if (r == 0) return a->index < b->index;
 		return r < 0;
 	}
@@ -1532,8 +1532,8 @@ protected:
 				if (IsValidCargoType(pb.cargo)) prod_b += pb.history[LAST_MONTH].production;
 			}
 		} else {
-			if (auto ita = a->GetCargoProduced(filter); ita != std::end(a->produced)) prod_a = ita->history[LAST_MONTH].production;
-			if (auto itb = b->GetCargoProduced(filter); itb != std::end(b->produced)) prod_b = itb->history[LAST_MONTH].production;
+			if (auto ita = GetCargoProduced(a, filter); ita != std::end(a->produced)) prod_a = ita->history[LAST_MONTH].production;
+			if (auto itb = GetCargoProduced(b, filter); itb != std::end(b->produced)) prod_b = itb->history[LAST_MONTH].production;
 		}
 		int r = prod_a - prod_b;
 
@@ -1582,7 +1582,7 @@ protected:
 			if (!IsValidCargoType(itp->cargo)) continue;
 			CargoSuffix cargo_suffix;
 			GetCargoSuffix(CARGOSUFFIX_OUT, CST_DIR, i, i->type, indsp, itp->cargo, itp - std::begin(i->produced), cargo_suffix);
-			cargos.emplace_back(itp->cargo, itp->history[LAST_MONTH].production, ToPercent8(itp->history[LAST_MONTH].PctTransported()), std::move(cargo_suffix.text));
+			cargos.emplace_back(itp->cargo, itp->history[LAST_MONTH].production, ToPercent8(PctTransported(itp->history[LAST_MONTH])), std::move(cargo_suffix.text));
 		}
 
 		switch (static_cast<IndustryDirectoryWindow::SorterType>(this->industries.SortType())) {
@@ -1671,7 +1671,7 @@ public:
 	{
 		switch (widget) {
 			case WID_ID_CAPTION:
-				return GetString(STR_INDUSTRY_DIRECTORY_CAPTION, this->vscroll->GetCount(), Industry::GetNumItems());
+				return GetString(STR_INDUSTRY_DIRECTORY_CAPTION, this->vscroll->GetCount(), _industry_pool.GetNumItems());
 
 			case WID_ID_DROPDOWN_CRITERIA:
 				return GetString(IndustryDirectoryWindow::sorter_names[this->industries.SortType()]);
