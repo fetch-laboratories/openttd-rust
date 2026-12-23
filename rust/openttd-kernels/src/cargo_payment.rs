@@ -855,10 +855,6 @@ mod income_tests {
     }
 
     /// Income for each case of the fixture's nested domain: (inputs, "income calls argument").
-    #[allow(
-        unsafe_code,
-        reason = "the fixture builds, reads or frees raw payments, packets and records"
-    )]
     fn income_cases() -> Vec<(String, String)> {
         let radices = [
             CALLBACKS.len(),
@@ -1024,10 +1020,6 @@ mod income_tests {
         (inputs, output)
     }
 
-    #[allow(
-        unsafe_code,
-        reason = "the fixture builds, reads or frees raw payments, packets and records"
-    )]
     #[test]
     fn income_and_transfer_match_original() {
         let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
