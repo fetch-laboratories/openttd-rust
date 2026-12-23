@@ -37,13 +37,13 @@ PBS_TRIGGER_WRAPPER(_Z23TriggerStationAnimationP11BaseStationN10StrongType7Typed
 extern "C" decltype(openttd_rust_station_randomisation) __real_openttd_rust_station_randomisation;
 extern "C" void openttd_rust_station_randomisation(OpenTTDBaseStation *st, uint32_t tile, uint8_t trigger, uint8_t cargo)
 {
-	if (_pbs_trace != nullptr) _pbs_trace->emplace_back(0, tile, st->index);
+	if (_pbs_trace != nullptr) _pbs_trace->emplace_back(0, tile, st->index.base());
 	__real_openttd_rust_station_randomisation(st, tile, trigger, cargo);
 }
 extern "C" decltype(openttd_rust_trigger_station) __real_openttd_rust_trigger_station;
 extern "C" void openttd_rust_trigger_station(OpenTTDBaseStation *st, uint32_t tile, uint8_t trigger, uint8_t cargo)
 {
-	if (_pbs_trace != nullptr) _pbs_trace->emplace_back(1, tile, st->index);
+	if (_pbs_trace != nullptr) _pbs_trace->emplace_back(1, tile, st->index.base());
 	__real_openttd_rust_trigger_station(st, tile, trigger, cargo);
 }
 #endif

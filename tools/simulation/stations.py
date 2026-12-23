@@ -605,7 +605,7 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 	StationNeed(root() == 13, __LINE__);
 	if (!waypoint) {
 		Station *station = Station::From(st);
-		for (CargoType c : {1, 0}) { StationNeed(FixtureCanAllocatePackets(), __LINE__); station->goods[c].GetOrCreateData().cargo.Append(FixtureNewPacket(st->index, 7, Source{st->town->index, SourceType::Town}), StationID::Invalid()); }
+		for (CargoType c : {1, 0}) { StationNeed(FixtureCanAllocatePackets(), __LINE__); station->goods[c].GetOrCreateData().cargo.Append(FixtureNewPacket(st->index, 7, Source{FIXTURE_FIELD(st, town)->index, SourceType::Town}), StationID::Invalid()); }
 		StationNeed(root() == 17, __LINE__);
 		station->goods[0].GetData().cargo.Truncate(); StationNeed(root() == 23, __LINE__);
 		station->goods[1].GetData().cargo.Truncate(); StationNeed(root() == 13, __LINE__);
@@ -621,10 +621,10 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 	FixturePush(parent->adjusts, {.operation = DSGA_OP_RST, .type = DSGA_TYPE_NONE, .variable = 0x80, .and_mask = UINT32_MAX});
 	FixturePush(parent->adjusts, {.operation = DSGA_OP_STO, .type = DSGA_TYPE_NONE, .variable = 0x1A, .and_mask = 0x100});
 	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_PURCHASE, parent); FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, parent);
-	Town *own = st->town, *other = nullptr;
+	Town *own = FIXTURE_FIELD(st, town), *other = nullptr;
 	for (Town *t : Town::Iterate()) if (other == nullptr && t != ClosestTownFromTile(tile, UINT_MAX)) other = t;
 	StationNeed(other != nullptr, __LINE__);
-	st->town = other;
+	FIXTURE_FIELD(st, town) = other;
 	std::array<int32_t, 2> parent_registers{};
 	for (BaseStation *owner : {st, static_cast<BaseStation *>(nullptr)}) {
 		std::array<int32_t, 1> reg{0x5A5A5A5A};
@@ -633,7 +633,7 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 		fmt::print(stderr, "STCMD resolver-parent-town {} {} {} {}\n", waypoint, owner != nullptr, result, reg[0]);
 	}
 	StationNeed(parent_registers[0] != parent_registers[1], __LINE__);
-	st->town = own;
+	FIXTURE_FIELD(st, town) = own;
 	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_PURCHASE, f.purchase); FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
 	FixtureDelete(parent);
 	fmt::print(stderr, "STCMD resolver-parent-towns {} station tile\n", waypoint);
@@ -673,7 +673,7 @@ static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
 	spec->cargo_triggers = 3; RoadStopUpdateCachedTriggers(st); TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::NewCargo, 2);
 	StationNeed(st->waiting_random_triggers.None() && std::ranges::equal(_random.state, before.state), __LINE__);
 	if (!waypoint) {
-		auto &cargo = Station::From(st)->goods[1].GetOrCreateData().cargo; StationNeed(FixtureCanAllocatePackets(), __LINE__); cargo.Append(FixtureNewPacket(st->index, 1, Source{st->town->index, SourceType::Town}), StationID::Invalid());
+		auto &cargo = Station::From(st)->goods[1].GetOrCreateData().cargo; StationNeed(FixtureCanAllocatePackets(), __LINE__); cargo.Append(FixtureNewPacket(st->index, 1, Source{FIXTURE_FIELD(st, town)->index, SourceType::Town}), StationID::Invalid());
 		TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::CargoTaken, 0);
 		StationNeed(st->waiting_random_triggers.Test(StationRandomTrigger::CargoTaken) && std::ranges::equal(_random.state, before.state), __LINE__); cargo.Truncate();
 	}
@@ -759,8 +759,8 @@ static void StationWaypoints(TileIndex origin, Company *company, DoCommandFlags 
 		check("wp-long-name", Command<CMD_RENAME_WAYPOINT>::Do(test, id, std::string(32, 'x')), false);
 		check("wp-move", std::get<0>(Command<CMD_MOVE_WAYPOINT_NAME>::Do(exec, id, rail + step)));
 		check("wp-move-outside", std::get<0>(Command<CMD_MOVE_WAYPOINT_NAME>::Do(test, id, at(30, 30))), false);
-		Owner owner = wp->owner; wp->owner = OWNER_NONE;
-		check("wp-neutral-rename", Command<CMD_RENAME_WAYPOINT>::Do(test, id, "Neutral")); wp->owner = owner;
+		Owner owner = FIXTURE_FIELD(wp, owner); FIXTURE_FIELD(wp, owner) = OWNER_NONE;
+		check("wp-neutral-rename", Command<CMD_RENAME_WAYPOINT>::Do(test, id, "Neutral")); FIXTURE_FIELD(wp, owner) = owner;
 		check("wp-reset", Command<CMD_RENAME_WAYPOINT>::Do(exec, id, ""));
 		check("wp-rename", Command<CMD_RENAME_WAYPOINT>::Do(exec, id, name));
 		for (uint i = 0; i < 3; ++i) check("wp-remove", Command<CMD_REMOVE_FROM_RAIL_WAYPOINT>::Do(exec, rail + i * step, rail + i * step, true));
@@ -920,7 +920,7 @@ static void CatchmentDump(const char *label)
 			BitmapTileIterator it(st->catchment_tiles);
 			for (TileIndex t = it; t != INVALID_TILE; t = ++it) { hash = hash * 1000003 + t.base(); ++count; }
 		}
-		fmt::print(stderr, "STCMD catchment {} station {} rect {} {} {} {} empty {} radius {} area {} {} {} tiles {} {}", label, st->index.base(), st->rect.left, st->rect.top, st->rect.right, st->rect.bottom, st->rect.IsEmpty(), st->GetCatchmentRadius(), area.tile.base(), area.w, area.h, count, hash);
+		fmt::print(stderr, "STCMD catchment {} station {} rect {} {} {} {} empty {} radius {} area {} {} {} tiles {} {}", label, st->index.base(), FIXTURE_FIELD(st, rect).left, FIXTURE_FIELD(st, rect).top, FIXTURE_FIELD(st, rect).right, FIXTURE_FIELD(st, rect).bottom, FIXTURE_FIELD(st, rect).IsEmpty(), st->GetCatchmentRadius(), area.tile.base(), area.w, area.h, count, hash);
 		for (const auto &entry : st->industries_near) fmt::print(stderr, " ind {}:{}", entry.industry->index.base(), entry.distance);
 		fmt::print(stderr, "\n");
 	}
@@ -1063,12 +1063,12 @@ static void StationCatchmentInspect(const DoCommandFlags &exec)
 {
 	CatchmentDump("reloaded");
 	Station *found = nullptr;
-	for (Station *st : Station::Iterate()) if (found == nullptr && st->facilities.Test(StationFacility::Train)) found = st;
+	for (Station *st : Station::Iterate()) if (found == nullptr && FIXTURE_FIELD(st, facilities).Test(StationFacility::Train)) found = st;
 	StationNeed(found != nullptr, __LINE__);
-	TileIndex t = found->train_station.tile;
+	TileIndex t = FIXTURE_FIELD(found, train_station).tile;
 	StationCost("catchment-reload-remove", Command<CMD_REMOVE_FROM_RAIL_STATION>::Do(exec, t, t, true));
 	CatchmentDump("reloaded-mutated");
-	CatchmentCargo("reloaded", found->xy, 1, 1, 4);
+	CatchmentCargo("reloaded", FIXTURE_FIELD(found, xy), 1, 1, 4);
 }
 // OWNER399
 static bool StationCommands(std::span<std::string_view> args)
@@ -1144,7 +1144,7 @@ static bool StationCommands(std::span<std::string_view> args)
 		StationNeed(found != nullptr, __LINE__);
 		StationCost("reload-name", Command<CMD_RENAME_STATION>::Do(exec, found->index, "Reloaded station"));
 		UpdateStationDockingTiles(found);
-		fmt::print(stderr, "STCMD reloaded {} {}\n", found->index.base(), found->facilities.base());
+		fmt::print(stderr, "STCMD reloaded {} {}\n", found->index.base(), FIXTURE_FIELD(found, facilities).base());
 	} else {
 		TileIndex origin = StationPatch();
 		auto tile = [origin](int x, int y) { return origin + TileDiffXY(x, y); };
@@ -1331,10 +1331,10 @@ static bool StationCommands(std::span<std::string_view> args)
 		StationID other = GetStationIndex(tile(7, 1));
 		StationCost("rename-duplicate", Command<CMD_RENAME_STATION>::Do(test, other, "Migration station"));
 		/* Mixed ownership reaches the original accumulated-error/partial effects. */
-		Station::Get(other)->owner = OWNER_NONE;
+		FIXTURE_FIELD(Station::Get(other), owner) = OWNER_NONE;
 		StationCost("rail-partial-test", CmdRemoveFromRailStation(test, tile(1, 1), tile(7, 1), true));
 		StationCost("rail-partial", CmdRemoveFromRailStation(exec, tile(1, 1), tile(7, 1), true));
-		Station::Get(other)->owner = company->index;
+		FIXTURE_FIELD(Station::Get(other), owner) = company->index;
 		StationCost("clear-rail", Command<CMD_LANDSCAPE_CLEAR>::Do(exec, tile(7, 1)));
 		StationCost("rail-delete", Command<CMD_REMOVE_FROM_RAIL_STATION>::Do(exec, tile(1, 2), tile(3, 4), true));
 		StationCost("rail-reuse", rail(exec, tile(1, 1), StationID::Invalid(), 1, 2));

@@ -875,8 +875,8 @@ mod controller {
             ..crate::vehicle_transactions::refit::Services::TEST_TABLE
         }));
         let station = Box::leak(Box::new(crate::station_service::World {
-            shared,
             mark_tiles,
+            shared,
             ..crate::test_tables::STATION_WORLD
         }));
         let links = Box::leak(Box::new(crate::station_service::Links {

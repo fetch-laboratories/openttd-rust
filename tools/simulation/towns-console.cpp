@@ -455,7 +455,7 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	if (!Station::CanAllocateItem()) std::abort();
 	Station *station = new Station(town->xy);
 #ifdef WITH_RUST
-	openttd_test_station_insert(&GetRustSharedServices(), station);
+	openttd_test_station_insert(&GetRustSharedServices(), &station->Record());
 #else
 	_station_kdtree.Insert(station->index);
 #endif
@@ -477,7 +477,7 @@ static bool CommandsScenario(std::span<std::string_view> args)
 		stations[i] = new Station(i < 2 ? town->xy : neighbour->xy);
 
 #ifdef WITH_RUST
-	openttd_test_station_insert(&GetRustSharedServices(), stations[i]);
+	openttd_test_station_insert(&GetRustSharedServices(), &stations[i]->Record());
 #else
 	_station_kdtree.Insert(stations[i]->index);
 #endif
@@ -563,7 +563,7 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	if (!Station::CanAllocateItem()) std::abort();
 	Station *veto = new Station(target->xy);
 #ifdef WITH_RUST
-	openttd_test_station_insert(&GetRustSharedServices(), veto);
+	openttd_test_station_insert(&GetRustSharedServices(), &veto->Record());
 #else
 	_station_kdtree.Insert(veto->index);
 #endif

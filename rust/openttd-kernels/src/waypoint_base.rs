@@ -63,6 +63,10 @@ impl DefaultName for WaypointRef {
         // SAFETY: The process-lifetime descriptor, under the module's contract.
         unsafe { world.shared.station_pool().pool_size() }
     }
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "`MakeDefaultName` passes its loop index, below the pool's size, to `Waypoint::GetIfValid`, which takes a `StationID`"
+    )]
     fn get_if_valid(world: &World<'_>, index: usize) -> Option<Self> {
         let wp = Waypoint::get_if_valid(world.shared, StationID::from_base(index as u16));
         (!wp.is_null()).then_some(Self(wp))

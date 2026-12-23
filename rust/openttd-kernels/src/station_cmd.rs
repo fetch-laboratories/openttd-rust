@@ -157,7 +157,6 @@ impl CommandServicesTable {
     }
     /// `&Station::From(st)->airport`, in place.
     pub(crate) fn airport_area_of(&self, st: *mut BaseStation) -> *mut TileArea {
-        // SAFETY: The command table names the static station services.
         (self.airport_area)(Station::from(st))
     }
 }

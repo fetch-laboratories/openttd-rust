@@ -193,7 +193,7 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 		saved.push_back({near, raw.type(), raw.height(), raw.m1(), raw.m3(), raw.m4(), raw.m5(), raw.m6(), raw.m7(), raw.m2(), raw.m8()});
 		Station *station = new Station(near);
 #ifdef WITH_RUST
-	openttd_test_station_insert(&GetRustSharedServices(), station);
+	openttd_test_station_insert(&GetRustSharedServices(), &station->Record());
 #else
 	_station_kdtree.Insert(station->index);
 #endif

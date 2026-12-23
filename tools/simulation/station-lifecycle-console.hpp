@@ -24,7 +24,7 @@ static Station *Station562New(TileIndex tile, const std::string &label)
 	StationNeed(Station::CanAllocateItem(), __LINE__);
 	Station *st = new Station(tile);
 #ifdef WITH_RUST
-	openttd_test_station_insert(&GetRustSharedServices(), st);
+	openttd_test_station_insert(&GetRustSharedServices(), &st->Record());
 #else
 	_station_kdtree.Insert(st->index);
 #endif
@@ -78,8 +78,10 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	Industry *rig = FixtureNewIndustry(); rig->location = TileArea(at(24, 24), 1, 2); rig->town = ClosestTownFromTile(at(24, 24), UINT_MAX); rig->type = 5;
 	MakeIndustry(rig->location.tile, rig->index, GFX_OILRIG_1, 0, WaterClass::Sea);
 	MakeIndustry(at(24, 25), rig->index, GFX_OILRIG_1, 0, WaterClass::Sea); BuildOilRig(rig->location.tile);
-	StationNeed(rig->neutral_station != nullptr && FIXTURE_FIELD(rig->neutral_station, string_id) == STR_SV_STNAME_OILFIELD && rig->neutral_station->indtype == IT_INVALID, __LINE__); rig->neutral_station->name = "Owner562 oilrig";
-	fmt::print(stderr, "STCMD owner562-name oilrig {} {} {}\n", rig->neutral_station->index.base(), FIXTURE_FIELD(rig->neutral_station, string_id), rig->neutral_station->indtype);
+	StationNeed(rig->neutral_station != nullptr, __LINE__);
+	Station *neutral = Station::From(rig->neutral_station);
+	StationNeed(FIXTURE_FIELD(neutral, string_id) == STR_SV_STNAME_OILFIELD && neutral->indtype == IT_INVALID, __LINE__); neutral->name = "Owner562 oilrig";
+	fmt::print(stderr, "STCMD owner562-name oilrig {} {} {}\n", neutral->index.base(), FIXTURE_FIELD(neutral, string_id), neutral->indtype);
 	/* Exhaust every default suffix using real station records, including forest aliasing. */
 	for (Town *town : Town::Iterate()) for (StringID name = STR_SV_STNAME; name < STR_SV_STNAME_FALLBACK; ++name) {
 		Station *st = Station562New(origin, "Owner562 seed"); FIXTURE_FIELD(st, town) = town; FIXTURE_FIELD(st, string_id) = name; seeds.push_back(st);

@@ -23,7 +23,7 @@ static std::vector<Station *> Station602Visit(const char *phase, TileIndex tile,
 {
 	std::vector<Station *> visits;
 #ifdef WITH_RUST
-	openttd_test_station_radius(&GetRustSharedServices(), tile.base(), radius, &visits, [](void *context, BaseStation *st) { static_cast<std::vector<Station *> *>(context)->push_back(Station::From(st)); });
+	openttd_test_station_radius(&GetRustSharedServices(), tile.base(), radius, &visits, [](void *context, OpenTTDBaseStation *st) { static_cast<std::vector<Station *> *>(context)->push_back(Station::From(st)); });
 #else
 	ForAllStationsRadius(tile, radius, [&](Station *st) { visits.push_back(st); });
 #endif
@@ -48,7 +48,7 @@ static void Station602Rating(TileIndex tile, uint radius, int amount)
 static RoadStop *Station602Primary(Station *st, RoadVehicle *v)
 {
 #ifdef WITH_RUST
-	return openttd_test_station_primary_stop(&GetRustSharedServices(), st, RustVehicle(v));
+	return openttd_test_station_primary_stop(&GetRustSharedServices(), &st->Record(), RustVehicle(v));
 #else
 	return st->GetPrimaryRoadStop(v);
 #endif
@@ -181,7 +181,7 @@ static void Station602Rail(TileIndex tile, DoCommandFlags exec)
 			SetStationTileBlocked(start + 2 * TileOffsByAxis(axis), incompatible);
 			for (uint8_t mode = 0; mode < 3; ++mode) {
 #ifdef WITH_RUST
-				auto area = openttd_test_station_rail_area(&GetRustSharedServices(), st, middle.base(), mode);
+				auto area = openttd_test_station_rail_area(&GetRustSharedServices(), &st->Record(), middle.base(), mode);
 				fmt::print(stderr, "STCMD spatial602-rail {} {} {} {} {} {}\n", axis, incompatible, mode, area.tile, area.w, area.h);
 #else
 				auto area = GetRailTileArea(st, middle, static_cast<TriggerArea>(mode));
@@ -197,7 +197,7 @@ static void Station602Rail(TileIndex tile, DoCommandFlags exec)
 	StationNeed(Command<CMD_BUILD_RAIL_WAYPOINT>::Do(exec, way, AXIS_X, 1, 1, STAT_CLASS_WAYP, 0, NEW_STATION, true).Succeeded(), __LINE__);
 	Waypoint *wp = Waypoint::GetByTile(way);
 #ifdef WITH_RUST
-	auto area = openttd_test_station_rail_area(&GetRustSharedServices(), wp, INVALID_TILE.base(), 2);
+	auto area = openttd_test_station_rail_area(&GetRustSharedServices(), &wp->Record(), INVALID_TILE.base(), 2);
 	fmt::print(stderr, "STCMD spatial602-waypoint {} {} {}\n", area.tile, area.w, area.h);
 #else
 	auto area = GetRailTileArea(wp, INVALID_TILE, static_cast<TriggerArea>(2));
@@ -389,7 +389,7 @@ static void Station602Fixture(TileIndex origin, DoCommandFlags exec, bool reload
 		fmt::print(stderr, "STCMD spatial602-collisions {} {}\n", collision.Failed(), waypoint_collision.Failed()); delete wp;
 		for (auto [phase, to] : {std::pair{"move-unchanged", old}, std::pair{"move-away", old + TileDiffXY(2, 0)}, std::pair{"move-back", old}}) {
 #ifdef WITH_RUST
-			openttd_test_station_move_sign(&GetRustSharedServices(), moving, to.base());
+			openttd_test_station_move_sign(&GetRustSharedServices(), &moving->Record(), to.base());
 #else
 			moving->MoveSign(to);
 #endif
