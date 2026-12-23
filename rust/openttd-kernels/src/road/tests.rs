@@ -379,7 +379,7 @@ mod controller {
     /// company and `AccidentOther` otherwise; then the station ratings around, which
     /// each effect still sees unchanged. Each case runs in a child, for its station index.
     #[test]
-    #[allow(unsafe_code, reason = "indexes the child's station")]
+    #[expect(unsafe_code, reason = "indexes the child's station")]
     fn road_veh_crash_reports_events_then_news_before_the_ratings() {
         const NAME: &str =
             "road::tests::controller::road_veh_crash_reports_events_then_news_before_the_ratings";

@@ -171,33 +171,106 @@ pub unsafe extern "C" fn openttd_rust_base_station_delete(st: *mut BaseStation) 
     unsafe { drop(Box::from_raw(st)) };
 }
 
-/// The accessors of the members in the declared prefix, named after them.
-macro_rules! members {
-    ($($get:ident $(, $set:ident)?: $type:ty;)*) => {$(
-        #[doc = concat!("`st->", stringify!($get), "`.")]
-        #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-        pub(crate) fn $get(st: *const BaseStation) -> $type {
-            read_field!(st, members.$get)
-        }
-        $(
-            #[doc = concat!("`st->", stringify!($get), " = value`.")]
-            #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-            pub(crate) fn $set(st: *mut BaseStation, value: $type) {
-                write_field!(st, members.$get, value);
-            }
-        )?
-    )*};
+/// `st->index`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn index(st: *const BaseStation) -> StationID {
+    read_field!(st, members.index)
 }
-members! {
-    index: StationID;
-    xy, set_xy: TileIndex;
-    string_id, set_string_id: StringID;
-    owner, set_owner: CompanyID;
-    facilities, set_facilities: StationFacilities;
-    build_date, set_build_date: CalendarDate;
-    train_station, set_train_station: TileArea;
-    delete_ctr, set_delete_ctr: u8;
-    town_cn, set_town_cn: u16;
+
+/// `st->xy`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn xy(st: *const BaseStation) -> TileIndex {
+    read_field!(st, members.xy)
+}
+
+/// `st->xy = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_xy(st: *mut BaseStation, value: TileIndex) {
+    write_field!(st, members.xy, value);
+}
+
+/// `st->string_id`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn string_id(st: *const BaseStation) -> StringID {
+    read_field!(st, members.string_id)
+}
+
+/// `st->string_id = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_string_id(st: *mut BaseStation, value: StringID) {
+    write_field!(st, members.string_id, value);
+}
+
+/// `st->owner`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn owner(st: *const BaseStation) -> CompanyID {
+    read_field!(st, members.owner)
+}
+
+/// `st->owner = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_owner(st: *mut BaseStation, value: CompanyID) {
+    write_field!(st, members.owner, value);
+}
+
+/// `st->facilities`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn facilities(st: *const BaseStation) -> StationFacilities {
+    read_field!(st, members.facilities)
+}
+
+/// `st->facilities = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_facilities(st: *mut BaseStation, value: StationFacilities) {
+    write_field!(st, members.facilities, value);
+}
+
+/// `st->build_date`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn build_date(st: *const BaseStation) -> CalendarDate {
+    read_field!(st, members.build_date)
+}
+
+/// `st->build_date = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_build_date(st: *mut BaseStation, value: CalendarDate) {
+    write_field!(st, members.build_date, value);
+}
+
+/// `st->train_station`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn train_station(st: *const BaseStation) -> TileArea {
+    read_field!(st, members.train_station)
+}
+
+/// `st->train_station = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_train_station(st: *mut BaseStation, value: TileArea) {
+    write_field!(st, members.train_station, value);
+}
+
+/// `st->delete_ctr`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn delete_ctr(st: *const BaseStation) -> u8 {
+    read_field!(st, members.delete_ctr)
+}
+
+/// `st->delete_ctr = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_delete_ctr(st: *mut BaseStation, value: u8) {
+    write_field!(st, members.delete_ctr, value);
+}
+
+/// `st->town_cn`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn town_cn(st: *const BaseStation) -> u16 {
+    read_field!(st, members.town_cn)
+}
+
+/// `st->town_cn = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_town_cn(st: *mut BaseStation, value: u16) {
+    write_field!(st, members.town_cn, value);
 }
 
 /// `st->facilities.Set(facilities)`.

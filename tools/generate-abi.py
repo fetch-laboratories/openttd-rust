@@ -952,6 +952,22 @@ def _register_type(
         type_map[key] = info
 
 
+def _register_prefixes(
+    type_map: dict[tuple[str, str], TypeInfo],
+    ambiguous: set[tuple[str, str]],
+    module_entries: list[tuple[str, str, str]],
+) -> None:
+    """A pointer to a record's Rust extension is a pointer to the record in C++."""
+    for module, _, code in module_entries:
+        for extension, record in DECLARED_PREFIX.findall(code):
+            info = type_map.get((module, record))
+            if info is None or info.kind != "record":
+                raise ValueError(f"declared prefix is no record: {module}::{record}")
+            _register_type(
+                type_map, ambiguous, (module, extension), info._replace(kind="prefix")
+            )
+
+
 def _build_abi_index(
     sources: list[tuple[Path, str]],
     root: Path,
@@ -996,15 +1012,7 @@ def _build_abi_index(
             (module, rust),
             TypeInfo(cpp, "table", f"abi-table-{group}.h"),
         )
-    # A pointer to a record's Rust extension is a pointer to the record in C++.
-    for module, _, code in module_entries:
-        for extension, record in DECLARED_PREFIX.findall(code):
-            info = type_map.get((module, record))
-            if info is None or info.kind != "record":
-                raise ValueError(f"declared prefix is no record: {module}::{record}")
-            _register_type(
-                type_map, ambiguous, (module, extension), info._replace(kind="prefix")
-            )
+    _register_prefixes(type_map, ambiguous, module_entries)
     primary = set(type_map)
     native_tags = _read_native_tags(root)
     for decl in declared:
