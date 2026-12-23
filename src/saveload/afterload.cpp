@@ -1654,7 +1654,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_125)) {
 		/* Convert old subsidies */
-		for (Subsidy *s : Subsidy::Iterate()) {
+		for (Subsidy *s : _subsidy_pool.Iterate()) {
 			if (s->remaining < 12) {
 				/* Converting nonawarded subsidy */
 				s->remaining = 12 - s->remaining; // convert "age" to "remaining"
@@ -1707,7 +1707,7 @@ bool AfterLoadGame()
 				}
 			}
 			/* Awarded non-town subsidy or invalid source/destination, invalidate */
-			delete s;
+			openttd_rust_subsidy_delete(s);
 		}
 	}
 

@@ -1,9 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file industry-pool-fixture.hpp Industries under one name in both games: the original's pool items, or the candidate's Rust records. */
+/** @file industry-pool-fixture.hpp Industries and subsidies under one name in both games: the original's pool items, or the candidate's Rust records. */
 #ifndef INDUSTRY_POOL_FIXTURE_HPP
 #define INDUSTRY_POOL_FIXTURE_HPP
 
 #include "industry.h"
+#include "subsidy_base.h"
 
 #ifdef WITH_RUST
 #include "rust/services_ffi.h"
@@ -12,6 +13,7 @@ Industry *openttd_test_industry_new(const OpenTTDSharedServices *shared, uint32_
 void openttd_test_industry_default(Industry *industry);
 void openttd_test_industry_drop(Industry *industry);
 void openttd_test_industry_add_produced(Industry *industry, uint8_t cargo);
+Subsidy *openttd_test_subsidy_new(const OpenTTDSharedServices *shared, uint8_t cargo_type, Source src, Source dst, uint16_t remaining);
 }
 /** The pool of industries. */
 inline const auto &Industries() { return _industry_pool; }
@@ -27,6 +29,14 @@ inline void FixtureUnregisterIndustry(IndustryType type, IndustryID id) { opentt
 inline void FixtureAddProduced(Industry *i, CargoType cargo) { openttd_test_industry_add_produced(i, cargo); }
 /** `i->stations_near`. */
 inline RustStationList<Station> FixtureStationsNear(const Industry *i) { return RustStationList<Station>(&i->stations_near); }
+/** The pool of subsidies. */
+inline const auto &Subsidies() { return _subsidy_pool; }
+/** `Subsidy::CanAllocateItem()`. */
+inline bool FixtureCanAllocateSubsidy() { return openttd_rust_pool_can_allocate(openttd_rust_subsidy_pool(), 1) != 0; }
+/** `new Subsidy(cargo_type, src, dst, remaining)`. */
+inline Subsidy *FixtureNewSubsidy(CargoType cargo_type, Source src, Source dst, uint16_t remaining) { return openttd_test_subsidy_new(&GetRustSharedServices(), cargo_type, src, dst, remaining); }
+/** `delete s`. */
+inline void FixtureDeleteSubsidy(Subsidy *s) { openttd_rust_subsidy_delete(s); }
 /** An industry outside the pool. */
 struct FixtureIndustry : Industry {
 	FixtureIndustry() { openttd_test_industry_default(this); }
@@ -53,6 +63,17 @@ inline void FixtureUnregisterIndustry(IndustryType type, IndustryID id) { Indust
 inline void FixtureAddProduced(Industry *i, CargoType cargo) { i->produced.emplace_back().cargo = cargo; }
 inline const auto &FixtureStationsNear(const Industry *i) { return i->stations_near; }
 using FixtureIndustry = Industry;
+struct FixtureSubsidyPool {
+	static auto Iterate() { return Subsidy::Iterate(); }
+	static Subsidy *Get(size_t index) { return Subsidy::Get(index); }
+	static bool IsValidID(size_t index) { return Subsidy::IsValidID(index); }
+	static size_t GetNumItems() { return Subsidy::GetNumItems(); }
+};
+inline FixtureSubsidyPool Subsidies() { return {}; }
+inline bool FixtureCanAllocateSubsidy() { return Subsidy::CanAllocateItem(); }
+inline Subsidy *FixtureNewSubsidy(CargoType cargo_type, Source src, Source dst, uint16_t remaining) { return new Subsidy(cargo_type, src, dst, remaining); }
+inline void FixtureDeleteSubsidy(Subsidy *s) { delete s; }
+inline bool IsAwarded(const Subsidy *s) { return s->IsAwarded(); }
 inline Industry *GetIndustryByTile(TileIndex tile) { return Industry::GetByTile(tile); }
 inline uint16_t GetIndustryTypeCount(IndustryType type) { return Industry::GetIndustryTypeCount(type); }
 #endif

@@ -45,6 +45,8 @@ struct OpenTTDSubsidyServices {
 	void (*assert_destination)(uint16_t town) noexcept OPENTTD_SERVICE_DEFAULT(assert_destination);
 };
 extern "C" {
+struct RustPoolCore *openttd_rust_subsidy_pool();
+void openttd_rust_subsidy_delete(Subsidy *);
 OpenTTDSubsidyState *openttd_rust_subsidy_new(uint16_t);
 void openttd_rust_subsidy_destroy(uint16_t, OpenTTDSubsidyState *);
 void openttd_rust_subsidy_rebuild(const OpenTTDSubsidyServices *);

@@ -1102,6 +1102,27 @@ pub unsafe extern "C" fn openttd_test_industry_add_produced(
     // SAFETY: The module's contract: the fixture's live industry.
     unsafe { (*industry).produced.push(slot) };
 }
+/// `new Subsidy(cargo_type, src, dst, remaining)`, in the production pool's lowest free slot.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_subsidy_new(
+    shared: *const Services,
+    cargo_type: u8,
+    src: crate::source_type::Source,
+    dst: crate::source_type::Source,
+    remaining: u16,
+) -> *mut crate::subsidy_base::Subsidy {
+    let pool = &crate::subsidy_base::SUBSIDY_POOL;
+    let fits = pool.can_allocate(1);
+    crate::services_assert::native_assert!(fits);
+    // SAFETY: The module's contract: the live shared table.
+    pool.allocate(unsafe { &*shared }, |index| crate::subsidy_base::Subsidy {
+        cargo_type: crate::cargo_type::CargoType::from_base(cargo_type),
+        remaining,
+        src,
+        dst,
+        ..crate::subsidy_base::Subsidy::new(index)
+    })
+}
 /// `RunTileLoop` over a fixture's own tables.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_tile_loop(input: *const crate::landscape_generation::Loop) {
