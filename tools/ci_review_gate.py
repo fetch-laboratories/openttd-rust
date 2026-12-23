@@ -40,6 +40,27 @@ class CommitRow(TypedDict):
     parents: list[CommitParent]
 
 
+class ReviewDemand(ValueError):
+    """What no review covers, the review kinds that would cover it, and
+    `remedy`, the message's words on how to start one."""
+
+    def __init__(
+        self,
+        uncovered: str,
+        kinds: tuple[str, ...],
+        remedy: str,
+        *,
+        flag_remedy: str = "",
+        stage_one: bool = False,
+    ) -> None:
+        super().__init__(uncovered + remedy)
+        self.uncovered = uncovered
+        self.kinds = kinds
+        self.remedy = remedy
+        self.flag_remedy = flag_remedy
+        self.stage_one = stage_one
+
+
 @dataclass
 class Comparison:
     """One read of `compare/BASE...HEAD`: the PR's commit rows, oldest first,
@@ -302,9 +323,12 @@ def stage_one_reports(
     commands = "; ".join(
         f"python3 tools/ci.py reviewer {pr} {stage}" for stage in missing
     )
-    raise ValueError(
+    raise ReviewDemand(
         f"PR #{pr} lacks required independent Stage-1 review report(s): "
-        f"{', '.join(missing)}{note}; start with {commands}"
+        f"{', '.join(missing)}{note}",
+        tuple(missing),
+        f"; start with {commands}",
+        stage_one=True,
     )
 
 
@@ -358,6 +382,12 @@ def review_gate_reasons(
     return [*stage_issues, issue] if issue else []
 
 
+def required_stages(ctx: ReviewContext) -> tuple[str, ...]:
+    """The first stage the PR's changed files need."""
+    names = [item.get("filename") for item in (ctx.files or ())]
+    return review_start.first_stage([n for n in names if isinstance(n, str)])
+
+
 def review_gate(
     ctx: ReviewContext,
     review_facts: PrReviewFacts,
@@ -369,12 +399,7 @@ def review_gate(
     was required to pass State D."""
     if no_recheck is not None and not no_recheck.strip():
         raise ValueError("--no-recheck requires a non-empty REASON")
-    filenames = [
-        name
-        for item in (ctx.files or ())
-        if isinstance(name := item.get("filename"), str)
-    ]
-    required = review_start.first_stage(filenames)
+    required = required_stages(ctx)
     stage_reports = stage_one_reports(ctx.pr, required, review_facts)
     rechecks = [
         report
@@ -388,11 +413,16 @@ def review_gate(
         return False
     if no_recheck is not None:
         return True
-    raise ValueError(
+    raise ReviewDemand(
         f"PR #{ctx.pr} at {ctx.head} needs a re-check before queueing: "
-        + "; ".join(reasons)
-        + f"; start one with python3 tools/ci.py reviewer {ctx.pr} recheck --commits "
-        "<SHA ...>, or pass --no-recheck REASON for rule-exempt post-review fixes"
+        + "; ".join(reasons),
+        ("recheck",),
+        f"; start one with python3 tools/ci.py reviewer {ctx.pr} recheck --commits "
+        "<SHA ...>, or pass --no-recheck REASON for rule-exempt post-review fixes",
+        flag_remedy=(
+            "For rule-exempt post-review fixes, pass "
+            f"python3 tools/ci.py enqueue {ctx.pr} --no-recheck 'REASON'."
+        ),
     )
 
 
@@ -407,16 +437,19 @@ def covered(
     line: list[str],
     reports: list[PostedReport],
 ) -> set[str]:
-    """The merges a base report covers. A report that states a scope with SHAs
-    covers the merges it names and no other, whatever its reviewed commit; one
-    that names none covers the merge its reviewed commit is, or the nearest
+    """The merges a base report or a re-check covers. A report that states a scope
+    with SHAs covers the merges it names and no other, whatever its reviewed
+    commit; a base report that names none covers the merge its reviewed commit is, or the nearest
     merge needing review before that commit on the first-parent line."""
     found: set[str] = set()
     for report in reports:
-        if review_start.stage(pr, report.agent) != "base":
+        stage = review_start.stage(pr, report.agent)
+        if stage not in ("base", "recheck"):
             continue
         if named := SHA.findall(report.scope or ""):
             found |= {m.sha for m in needing if any(m.sha.startswith(n) for n in named)}
+            continue
+        if stage == "recheck":
             continue
         at = next((i for i, sha in enumerate(line) if sha.startswith(report.sha)), None)
         if at is None:

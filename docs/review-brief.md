@@ -38,7 +38,7 @@ Verify each changed body reaches what it uses per [porting](porting.md).
 
 Read only fixing commits (not the PR again) against the named reports ([review](workflow.md#review)), and the conflict resolutions of any base update since them. An accepted re-check or any closure check is the PR's last review (except, within the [three rounds](workflow.md#review), pending cleanup records or post-review changed `unsafe_code` items, which take a [records review](#a-records-review)).
 
-- State for each earlier finding whether its fixing commit resolves it or the implementer's citation allows it.
+- State for each earlier finding whether its fixing commit resolves it or the implementer's citation allows it. Name on the closing disposition line each base-update merge SHA whose conflict resolutions you read so `ci.py enqueue` credits the coverage.
 - Run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>`, which lists both pending JSON cleanup records and any exempt `#[expect(unsafe_code)]` items whose body changed since the last unsafe-reviewing report (`porting`, `recheck`, or accepted `records`). Judge each as in [a records review](#a-records-review), emitting a fenced `cleanup-acceptance` block (full 40-digit reviewed head SHA) for each pending JSON record that holds (exempt items need no fence).
 - Raise new Major findings only in lines changed by fixing commits, in judged pending records/changed `unsafe_code` items (including obligations Rust adds beyond the original), or for behaviour differences on producible game input anywhere.
 - Anything else is a non-blocking `Minor` note above the closing disposition (keeps acceptance; fixed without further review or recorded as residue) or dropped per [severity calibration](#severity-calibration).
@@ -92,7 +92,7 @@ Post one PR comment using the PR template's review skeleton, starting `Reviewed 
 - Re-check: one line per earlier finding (`resolved in <sha>`, or what remains).
 - One line per allowed recorded exception (exception and allowing source).
 - Behaviour/porting reviews name every changed body compared with its original (uncompared bodies are not reviewed; say so).
-- Porting, solo behaviour, re-check, closure check and records reviews accepting any pending non-exempt JSON cleanup record add the fenced `cleanup-acceptance` block ([cleanup records](rust-migration.md#cleanup-records)) to this same report (exempt `#[expect(unsafe_code)]` items are judged directly in the report with no fence).
+- Porting, solo behaviour, re-check, closure check, base and records reviews accepting any pending non-exempt JSON cleanup record add the fenced `cleanup-acceptance` block ([cleanup records](rust-migration.md#cleanup-records)) to this same report (exempt `#[expect(unsafe_code)]` items are judged directly in the report with no fence).
 - End with the closing disposition line (must be the last non-empty, unfenced, non-attribution line for `ci.py report`): `accepted, <scope>` (no Major findings) or `findings to remediate, <scope>` (one or more Major findings), e.g. `accepted, whole PR porting` or `findings to remediate, whole PR behaviour`. Post when source review finishes; do not wait for CI.
 
 Final line: `PR <url>, head <SHA>, checks and reviews <state>`, then report URL and disposition (or job ID if waiting).

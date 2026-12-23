@@ -60,7 +60,7 @@ Provisional, from the user's direction of 2026-12-23. It is for a large port on 
 
 ### Review loop
 
-See [review](workflow.md#review). Root reads dispositions, not diffs, and resolves only implementer/reviewer disagreements, unanswered policy questions, or scoped reviews escalated by `ci.py reviewer`.
+See [review](workflow.md#review). Root reads dispositions, not diffs, and resolves only implementer/reviewer disagreements, unanswered policy questions, or PRs that reach the review-round limit with items left uncovered.
 
 ### Ready queue and pipelining
 
