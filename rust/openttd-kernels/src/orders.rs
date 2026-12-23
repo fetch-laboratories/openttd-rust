@@ -1695,14 +1695,10 @@ impl OrderListRef {
     }
     /// `OrderList::RemoveVehicle`: removes the vehicle from the shared order list. This is
     /// supposed to be called when the vehicle is still in the chain.
-    #[expect(
-        unsafe_code,
-        reason = "field-sized access to live list and vehicle order owners"
-    )]
     fn remove_vehicle(self, v: VehicleRef) {
         self.set_num_vehicles(self.get_num_vehicles().wrapping_sub(1));
         if self.get_first_shared_vehicle() == Some(v) {
-            self.set_first_shared(read_field!(vehicle_orders(v), next_shared));
+            self.set_first_shared(next_shared(v).map_or(ptr::null_mut(), |next| next.0.as_ptr()));
         }
     }
     /// `OrderList::GetTimetableTotalDuration`: gets the total duration of the vehicles
