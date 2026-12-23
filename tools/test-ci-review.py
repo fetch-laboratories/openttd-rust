@@ -2620,9 +2620,21 @@ class ReviewerTests(unittest.TestCase):
                 "pending at the reviewed head.",
                 json.loads(out)["task"],
             )
-            # The other scoped reviews keep their review of the commits.
+            # A base review also accepts pending cleanup records; simulation
+            # reviews keep their commit-only prompt.
             code, out, err = self.run_reviewer(
                 agents, "base", "--commits", "c3", ledger=root / "base"
+            )
+            self.assertEqual(code, 0, err)
+            self.assertTrue(
+                json.loads(out)["task"].endswith(
+                    "Review the commits c3, and judge and accept any cleanup "
+                    "record still pending at the reviewed head."
+                ),
+                json.loads(out)["task"],
+            )
+            code, out, err = self.run_reviewer(
+                agents, "simulation", "--commits", "c3", ledger=root / "simulation"
             )
             self.assertEqual(code, 0, err)
             self.assertTrue(
@@ -3426,8 +3438,144 @@ class ReviewGateTests(unittest.TestCase):
             self.enqueue(files=files, rows=rows, reports=s1, starts=recheck_start)
         text = str(raised.exception)
         self.assertEqual(re.findall(r"ci\.py reviewer 170 (\w+)", text), [])
-        self.assertIn("Started re-check awaiting a report: review-170-recheck", text)
+        self.assertIn("Started review(s) awaiting a report: review-170-recheck", text)
         self.assertNotIn("--override", text)
+        # In-flight base review covers base demand: enqueue waits instead of
+        # recommending a duplicate start that would consume the final round.
+        accepted = self.reports_of("behaviour", "porting")
+        base_start = [
+            {
+                "name": "review-170-base-behaviour",
+                "kind": "base",
+                "at": "2026-11-12T04:00:00Z",
+            }
+        ]
+        with (
+            patch.object(
+                ci,
+                "unreviewed_base_updates",
+                **self.DEMANDS["unreviewed_base_updates"],
+            ),
+            patch.object(ci, "changed_unsafe_since_review", return_value=("", [])),
+            self.assertRaises(ValueError) as raised,
+        ):
+            self.enqueue(
+                files=files,
+                rows=[row(PREVIOUS, "Feature: A")],
+                reports=accepted,
+                starts=base_start,
+            )
+        text = str(raised.exception)
+        self.assertEqual(re.findall(r"ci\.py reviewer 170 (\w+)", text), [])
+        self.assertIn(
+            "Started review(s) awaiting a report: review-170-base-behaviour", text
+        )
+        self.assertNotIn("--override", text)
+
+    def test_final_round_base_review_clears_both_base_and_cleanup_acceptance(
+        self,
+    ) -> None:
+        """Round 3 base review after an accepted re-check covers both the
+        conflicted merge and a pending JSON cleanup record without needing
+        a fourth round or an override."""
+        record = {
+            "kind": "growth",
+            "counter": "tools_cpp",
+            "added": {"tools/x.cpp": 1},
+            "existing_alternatives": "none",
+            "reason": "test",
+            "retiring_owner": "#736",
+            "retirement_condition": "retired",
+        }
+        prior = self.reports_of("behaviour!", "porting", "recheck")
+        rows = [
+            row(PREVIOUS, "Feature: A"),
+            row(HEAD, "Update: Merge rust-migration", parents=2),
+        ]
+        base_demand = ci.ReviewDemand(
+            f"PR #170 at {HEAD} has 1 base update(s) with conflicts",
+            ("base",),
+            f"\nHave one review name them all: python3 tools/ci.py reviewer 170 base --commits {HEAD}",
+        )
+        with (
+            patch.object(ci, "is_base_update_merge", return_value=True),
+            patch.object(ci, "unreviewed_base_updates", side_effect=base_demand),
+            patch.object(ci, "changed_unsafe_since_review", return_value=("", [])),
+            self.assertRaises(ValueError) as raised,
+        ):
+            self.enqueue(
+                files=[{"filename": "rust/x.rs"}],
+                rows=rows,
+                reports=prior,
+                records=[record],
+            )
+        text = str(raised.exception)
+        self.assertEqual(re.findall(r"ci\.py reviewer 170 (\w+)", text), ["base"])
+        self.assertIn("lacks 1 cleanup acceptance", text)
+        # The base review accepts the pending record in its report; the second
+        # enqueue passes with no fourth round and no override.
+        fence = (
+            "```cleanup-acceptance\n"
+            + json.dumps(
+                {
+                    "head": HEAD,
+                    "accept": [
+                        {
+                            "kind": "growth",
+                            "counter": "tools_cpp",
+                            "added": {"tools/x.cpp": 1},
+                        }
+                    ],
+                }
+            )
+            + "\n```"
+        )
+        base_report = comment(
+            4,
+            review(
+                HEAD,
+                "/root/review-170-base-behaviour",
+                f"{fence}\nDisposition: accepted, base behaviour for {HEAD[:10]}",
+            ),
+            "2026-11-12T04:00:00Z",
+        )
+        merge = ci.base_update.Merge(HEAD, [], ci.base_update.NEEDS_REVIEW, [])
+        self.assertEqual(
+            ci.covered(170, [merge], [HEAD], ci.posted_reports([base_report])),
+            {HEAD},
+        )
+        with (
+            patch.object(ci, "is_base_update_merge", return_value=True),
+            patch.object(ci, "unreviewed_base_updates"),
+            patch.object(ci, "changed_unsafe_since_review", return_value=("", [])),
+        ):
+            reported, _ = self.enqueue(
+                files=[{"filename": "rust/x.rs"}],
+                rows=rows,
+                reports=[*prior, base_report],
+                records=[record],
+                comments=[{"body": base_report["body"]}],
+                entry=self.ENTRY,
+            )
+        self.assertTrue(reported.startswith("queued"))
+
+    def test_tools_only_pr_refuses_porting_after_three_rounds(self) -> None:
+        agents = [
+            "review-170-behaviour",
+            "review-170-recheck",
+            "review-170-recheck-2",
+        ]
+        tools_only = ReviewerFixture(files=("tools/ci.py",))
+        with tempfile.TemporaryDirectory() as directory:
+            code, out, err = ReviewerTests().run_reviewer(
+                agents, "porting", ledger=Path(directory), pr=tools_only
+            )
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("a review after its 3 rounds", err)
+        # On a tools-only PR, an unrequired porting review counts as a round.
+        self.assertEqual(
+            review_start.rounds(["behaviour", "porting"], ("behaviour",)), 2
+        )
 
     def test_accepted_recheck_with_post_recheck_commit_keeps_no_recheck_hint(
         self,
@@ -3500,11 +3648,13 @@ class ReviewGateTests(unittest.TestCase):
                         rows=rows, reports=reports, override="read it", quick=red
                     )
                 logged.assert_not_called()
-                with self.assertRaisesRegex(ValueError, "--no-recheck requires"):
+                with self.assertRaisesRegex(
+                    ValueError, "either --no-recheck or --override"
+                ):
                     harness.enqueue(
                         rows=rows,
                         reports=reports,
-                        no_recheck=" ",
+                        no_recheck="doc fix",
                         override="read it",
                     )
                 logged.assert_not_called()

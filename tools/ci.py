@@ -2189,6 +2189,8 @@ def checked_gate(
     """enqueue_checks, returning the head, runs, independent reports, and
     what --override or --no-recheck skipped."""
     options = options or GateOptions()
+    if options.no_recheck is not None and options.override is not None:
+        raise ValueError("pass either --no-recheck or --override, not both")
     if options.no_recheck is not None and not options.no_recheck.strip():
         raise ValueError("--no-recheck requires a non-empty REASON")
     if options.override is not None and not options.override.strip():
@@ -2322,11 +2324,17 @@ def review_demands_error(
     """Build the refusal for uncovered demands against `review_start.refusal`."""
     if stage_one := next((d for d in pending if d.stage_one), None):
         return stage_one_demand_error(ctx.pr, stage_one, earlier, required)
-    if open_rechecks := [r.name for r in earlier if r.stage == "recheck" and not r.url]:
+    needed_kinds = {kind for demand in pending for kind in demand.kinds}
+    if open_covering := [
+        r.name
+        for r in earlier
+        if not r.url
+        and (r.stage == "recheck" or review_start.kind_of(ctx.pr, r) in needed_kinds)
+    ]:
         return ValueError(
             "\n".join(demand.uncovered for demand in pending)
-            + f"\nStarted re-check awaiting a report: {', '.join(open_rechecks)}. "
-            "Wait for it, or free one that ended with none with "
+            + f"\nStarted review(s) awaiting a report: {', '.join(open_covering)}. "
+            "Wait for them, or free one that ended with none with "
             f"python3 tools/ci.py reviewer {ctx.pr} --release NAME."
         )
     refused: list[tuple[ReviewDemand, list[str]]] = []
@@ -2843,9 +2851,11 @@ def merge_pull(repository: str, pr: int, head: str) -> None:
 def enqueue(args: argparse.Namespace) -> str:
     """Queue a PR whose head has green Quick and requested runs; report the entry."""
     no_recheck: str | None = args.no_recheck
+    override: str | None = getattr(args, "override", None)
+    if no_recheck is not None and override is not None:
+        raise ValueError("pass either --no-recheck or --override, not both")
     if no_recheck is not None and not no_recheck.strip():
         raise ValueError("--no-recheck requires a non-empty REASON")
-    override: str | None = getattr(args, "override", None)
     if override is not None and not override.strip():
         raise ValueError("--override requires a non-empty REASON")
     repository = repository_of(args.repo)

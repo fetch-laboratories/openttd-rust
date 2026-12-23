@@ -92,7 +92,7 @@ Post one PR comment using the PR template's review skeleton, starting `Reviewed 
 - Re-check: one line per earlier finding (`resolved in <sha>`, or what remains).
 - One line per allowed recorded exception (exception and allowing source).
 - Behaviour/porting reviews name every changed body compared with its original (uncompared bodies are not reviewed; say so).
-- Porting, solo behaviour, re-check, closure check and records reviews accepting any pending non-exempt JSON cleanup record add the fenced `cleanup-acceptance` block ([cleanup records](rust-migration.md#cleanup-records)) to this same report (exempt `#[expect(unsafe_code)]` items are judged directly in the report with no fence).
+- Porting, solo behaviour, re-check, closure check, base and records reviews accepting any pending non-exempt JSON cleanup record add the fenced `cleanup-acceptance` block ([cleanup records](rust-migration.md#cleanup-records)) to this same report (exempt `#[expect(unsafe_code)]` items are judged directly in the report with no fence).
 - End with the closing disposition line (must be the last non-empty, unfenced, non-attribution line for `ci.py report`): `accepted, <scope>` (no Major findings) or `findings to remediate, <scope>` (one or more Major findings), e.g. `accepted, whole PR porting` or `findings to remediate, whole PR behaviour`. Post when source review finishes; do not wait for CI.
 
 Final line: `PR <url>, head <SHA>, checks and reviews <state>`, then report URL and disposition (or job ID if waiting).

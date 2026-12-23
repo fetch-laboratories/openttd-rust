@@ -169,24 +169,26 @@ def closure_refusal(earlier: list[Review]) -> str | None:
     )
 
 
-def rounds(stages: Iterable[str]) -> int:
-    """Review rounds used (ADR 0059): the first stage's parallel reviews
-    (at most one behaviour and one porting) are round 1; every other review is
-    another round. Round 1's slot is always reserved."""
+def rounds(stages: Iterable[str], required: tuple[str, ...] = FIRST_STAGE) -> int:
+    """Review rounds used (ADR 0059): the PR's required first-stage reviews
+    (at most one of each) are round 1; every other review is another round.
+    Round 1's slot is always reserved."""
     seen_first: set[str] = set()
     extra = 0
     for item in stages:
-        if item in FIRST_STAGE and item not in seen_first:
+        if item in required and item not in seen_first:
             seen_first.add(item)
         else:
             extra += 1
     return 1 + extra
 
 
-def round_refusal(kind: str, earlier: list[Review]) -> str | None:
-    """Why a review after the third round is refused, or None. A first-stage
-    review belongs to the first round whenever it starts."""
-    if kind in FIRST_STAGE or rounds(r.stage for r in earlier) < ROUNDS:
+def round_refusal(
+    kind: str, earlier: list[Review], required: tuple[str, ...] = FIRST_STAGE
+) -> str | None:
+    """Why a review after the third round is refused, or None. A required
+    first-stage review belongs to the first round whenever it starts."""
+    if kind in required or rounds((r.stage for r in earlier), required) < ROUNDS:
         return None
     return (
         f"a review after its {ROUNDS} rounds ({', '.join(r.name for r in earlier)}): "
@@ -224,7 +226,7 @@ def refusal(
     if found := (
         recheck_open(kind, earlier)
         or (kind == "recheck" and open_recheck_refusal(earlier))
-        or round_refusal(kind, earlier)
+        or round_refusal(kind, earlier, required)
         or (kind == "recheck" and closure_refusal(earlier))
     ):
         return found
@@ -456,6 +458,12 @@ def message(url: str, start: Start, row: tuple[str, str]) -> str:
             "change and any other cleanup record or `unsafe_code` item still pending "
             "at the reviewed head."
         )
+    if start.kind == "base":
+        return (
+            f"Review PR {url} under `docs/review-brief.md` for behaviour. {you} "
+            f"Review the commits {commits}, and judge and accept any cleanup "
+            "record still pending at the reviewed head."
+        )
     review = SCOPED.get(start.kind, start.kind)
     scope = f"the commits {commits}" if start.kind in SCOPED else "the whole PR"
     return f"Review PR {url} under `docs/review-brief.md` for {review}. {you} Review {scope}."
@@ -529,7 +537,7 @@ def read_reviews(repository: str, pr: int) -> Facts:
 
 def show(pr: int, facts: Facts) -> None:
     earlier = facts.earlier
-    used = rounds(r.stage for r in earlier) if earlier else 0
+    used = rounds((r.stage for r in earlier), facts.required) if earlier else 0
     print(
         f"PR #{pr}, head {facts.head[:10]}: {len(earlier)} reviews ({used}/{ROUNDS} "
         f"rounds); its first stage is {' and '.join(facts.required)}"
