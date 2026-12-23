@@ -1031,6 +1031,7 @@ mod tests {
     #[expect(unsafe_code, reason = "pops the test hosts' queues")]
     fn the_offer_reaches_each_ai_queue_and_the_game_script() {
         let _fixture = crate::ai::tests::Fixture::new();
+        let _registry = TestCargoRegistry::new();
         let ais = [
             crate::ai::tests::company(0, true),
             crate::ai::tests::company(2, true),
