@@ -9,6 +9,9 @@
 #include "timer/timer_manager.h"
 #include "timer/timer_window.h"
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <netdb.h>
 #include <thread>
 
 static std::string Hex(std::string_view text)
@@ -66,9 +69,35 @@ struct ProbeCallback : ContentCallback {
 	}
 };
 
+/* TCPConnecter::CheckActivity stores Status::Resolving after it has started the resolver
+ * thread. A resolver that finishes first has its Status::Connecting overwritten, and the
+ * connecter never connects (#693). The game thread stores inside NetworkBackgroundLoop,
+ * so a resolver waits here until a call that ended after it started. */
+static std::mutex _pump_mutex;
+static std::condition_variable _pump_ended;
+static uint64_t _pumps; ///< Ended NetworkBackgroundLoop calls, under the mutex.
+static const std::thread::id _game_thread = std::this_thread::get_id();
+
+extern "C" int __real_getaddrinfo(const char *, const char *, const addrinfo *, addrinfo **);
+extern "C" int __wrap_getaddrinfo(const char *node, const char *service, const addrinfo *hints, addrinfo **res)
+{
+	if (std::this_thread::get_id() != _game_thread) {
+		/* Bounded, as a connecter's destructor joins its resolver on the game thread. */
+		std::unique_lock lock(_pump_mutex);
+		bool ordered = _pump_ended.wait_for(lock, std::chrono::seconds(2), [entered = _pumps]() { return _pumps > entered; });
+		fmt::print(stderr, "RESOLVE {}\n", ordered ? "ordered" : "expired");
+	}
+	return __real_getaddrinfo(node, service, hints, res);
+}
+
 static void Pump()
 {
 	NetworkBackgroundLoop();
+	{
+		std::lock_guard lock(_pump_mutex);
+		_pumps++;
+	}
+	_pump_ended.notify_all();
 	TimerManager<TimerWindow>::Elapsed(std::chrono::milliseconds(10));
 	std::this_thread::sleep_for(std::chrono::milliseconds(10));
 }

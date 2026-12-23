@@ -17,7 +17,7 @@ import threading
 from pathlib import Path
 from typing import Any, cast
 
-from . import core
+from . import core, network_protocol
 from .console_adapter import console_adapter, prepared_console
 
 NAME = "content-protocol"
@@ -458,12 +458,21 @@ LIBRARY_STATES = [
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
+    """The console with `getaddrinfo` wrapped, so that no resolver finishes before
+    the game thread has stored `Status::Resolving` (#693). That race is the
+    original connecter's, so the wrapper goes when #730 ports it."""
+    if reason := network_protocol.connecter_differs():
+        raise RuntimeError(
+            f"{NAME} orders the original connecter's threads, and {reason}: remove "
+            "the getaddrinfo wrapper with the port of the connecter (#730)"
+        )
     return console_adapter(
         build,
         folder,
         env,
         core.ROOT / "tools/simulation/content_protocol-console.cpp",
         "content_protocol",
+        wraps=("getaddrinfo",),
     )
 
 
