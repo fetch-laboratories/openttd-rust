@@ -28,8 +28,11 @@ source newer than the candidate game: build again before trusting that result. W
 fork sources under tools/ and src/tests/ that read a touched file also run
 through `clang++ -fsyntax-only -Wmissing-field-initializers` with the build's
 other flags (#933); any Clang diagnostic there fails the check, as CI's Clang
-annotation check would. Each child refuses to start any program but a compiler
-or a read of the repository and build, and a refusal fails the check.
+annotation check would. Where `ccache` is installed, every compile but no link
+runs through it, in a cache of the check's own (`probe.cached`, #1350), so a
+repeat compiles only what changed; the `built in` line counts the jobs' hits and
+misses. Each child refuses to start any program but a compiler or a read of the
+repository and build, and a refusal fails the check.
 """
 
 import argparse
@@ -45,6 +48,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -200,6 +204,7 @@ NO_FIXTURE = {"generator-comparison"}
 ALLOWED = re.compile(
     r"^((c|g|clang)\+\+|gcc|cc|clang|git|nm|ninja|ar|objcopy|readelf)(-[0-9.]+)?$"
 )
+COMPILERS = re.compile(r"^((c|g|clang)\+\+|gcc|cc|clang)(-[0-9.]+)?$")
 RAN = 4
 # A comparison stopped at a generated input no compile-only step writes (#933).
 MISSING = 5
@@ -215,6 +220,17 @@ def comparisons() -> list[Path]:
     ]
 
 
+def allowed(argv: list[str]) -> bool:
+    """Whether a compile-only check may start this command: ccache only to run
+    a compiler, and ninja only for its read-only tools."""
+    program = Path(argv[0]).name if argv else ""
+    if program == "ccache":
+        return bool(argv[1:]) and bool(COMPILERS.match(Path(argv[1]).name))
+    if program.startswith("ninja") and "-t" not in argv:
+        return False
+    return bool(ALLOWED.match(program))
+
+
 def guard() -> None:
     """Refuse to start any program a compile-only check must not run (#923)."""
 
@@ -226,8 +242,7 @@ def guard() -> None:
         argv = arguments[1]
         argv = [argv] if isinstance(argv, (str, bytes, os.PathLike)) else argv
         argv = [str(part) for part in argv] if isinstance(argv, list | tuple) else []
-        name = Path(argv[0]).name if argv else ""
-        if not ALLOWED.match(name) or (name.startswith("ninja") and "-t" not in argv):
+        if not allowed(argv):
             print(f"compile-only: refused to run {argv[:1]}", file=sys.stderr)
             raise SystemExit(RAN)
 
@@ -387,8 +402,7 @@ def _run_queued_compile(
     log: Path,
     env: dict[str, str],
 ) -> tuple[str, int, Path]:
-    program = Path(argv[0]).name if argv else ""
-    if not ALLOWED.match(program) or (program.startswith("ninja") and "-t" not in argv):
+    if not allowed(argv):
         log.write_text(f"compile-only: refused to run {argv[:1]}\n")
         return name, RAN, log
     with migration.candidate_lock(BUILD, shared=True), log.open("wb") as handle:
@@ -464,7 +478,13 @@ DIAGNOSTIC = re.compile(r"^\S+:\d+:\d+: (warning|error): ")
 GCC_ONLY = {"-flifetime-dse=1", "-Wno-redundant-move"}
 
 
-def clang(entry: dict[str, str], fresh: Path, touched: set[Path]) -> list[str] | None:
+def clang(
+    entry: dict[str, str],
+    fresh: Path,
+    touched: set[Path],
+    env: dict[str, str] | None = None,
+    listings: dict[Path, list[str]] | None = None,
+) -> list[str] | None:
     """Clang's diagnostics for one build compile, or None when it reads no touched file."""
     argv = probe.compile_only(shlex.split(entry["command"]), str(fresh)) or []
     source = Path(entry["file"]).resolve().relative_to(ROOT)
@@ -479,13 +499,18 @@ def clang(entry: dict[str, str], fresh: Path, touched: set[Path]) -> list[str] |
     if not touched & {(directory / path).resolve() for path in read}:
         return None
     extra = ["-Wmissing-field-initializers", "-Wno-unknown-warning-option"]
+    command, env = probe.cached(
+        [*command, *extra], env or dict(os.environ), directory, listings
+    )
     result = subprocess.run(
-        [*command, *extra], cwd=directory, capture_output=True, text=True
+        command, cwd=directory, env=env, capture_output=True, text=True
     )
     return [line for line in result.stderr.splitlines() if DIAGNOSTIC.match(line)]
 
 
-def clang_pass(touched: set[Path], fresh: Path) -> tuple[list[str], int, int]:
+def clang_pass(
+    touched: set[Path], fresh: Path, env: dict[str, str] | None = None
+) -> tuple[list[str], int, int]:
     """Diagnostics, compiles checked and fork compiles listed (#933)."""
     fork = [
         entry
@@ -493,8 +518,11 @@ def clang_pass(touched: set[Path], fresh: Path) -> tuple[list[str], int, int]:
         if Path(entry["file"]).resolve().is_relative_to(ROOT / "tools")
         or Path(entry["file"]).resolve().is_relative_to(ROOT / "src/tests")
     ]
+    listings: dict[Path, list[str]] = {}
     with ThreadPoolExecutor(workers()) as pool:
-        results = list(pool.map(lambda entry: clang(entry, fresh, touched), fork))
+        results = list(
+            pool.map(lambda entry: clang(entry, fresh, touched, env, listings), fork)
+        )
     checked = [lines for lines in results if lines is not None]
     return (
         sorted({line for lines in checked for line in lines}),
@@ -543,11 +571,15 @@ def _run_jobs(
         name, command = job
         return run(name, command, linked if adapter_job(name) else env)
 
+    # Every comparison has written its generated files by now.
+    listings: dict[Path, list[str]] = {}
+
     def execute_queued(
         job: tuple[str, list[str], str | None, Path],
     ) -> tuple[str, int, Path]:
         name, argv, cwd, log = job
-        return _run_queued_compile(name, argv, cwd, log, env)
+        argv, cache_env = probe.cached(argv, env, Path(cwd or ROOT), listings)
+        return _run_queued_compile(name, argv, cwd, log, cache_env)
 
     with ThreadPoolExecutor(workers()) as pool:
         direct_futures = [pool.submit(execute_direct, job) for job in direct_jobs]
@@ -558,6 +590,24 @@ def _run_jobs(
             + [future.result() for future in queued_futures]
         )
     return results, direct_jobs
+
+
+def cache_use(log: Path) -> str:
+    """The hits and misses ccache logged, with anything else it counted, such
+    as a failed compile, which it never stores."""
+    if not log.is_file():
+        return ""
+    counts = Counter(
+        line for line in log.read_text().splitlines() if not line.startswith("#")
+    )
+    hits = counts.pop("direct_cache_hit", 0) + counts.pop("preprocessed_cache_hit", 0)
+    misses = counts.pop("cache_miss", 0)
+    others = "".join(
+        f", {count} {name}"
+        for name, count in sorted(counts.items())
+        if not name.startswith(("direct_", "preprocessed_", "local_storage_"))
+    )
+    return f"; ccache: {hits} hits, {misses} misses{others}"
 
 
 def checked(base: str) -> int:
@@ -596,7 +646,10 @@ def checked(base: str) -> int:
     linked["ADAPTER_BUILD_CHECK"] = "1"
     env["CPATH"] = env.get("CPATH", "").replace(stale, str(fresh))
     env["PROBE_COMPILE_ONLY"] = str(fresh)
-    for folder in ("logs", "clang", "adapters", "probes", "queues"):
+    statistics = OUT / "ccache.log"
+    statistics.unlink(missing_ok=True)
+    env["CCACHE_STATSLOG"] = linked["CCACHE_STATSLOG"] = str(statistics)
+    for folder in ("logs", "clang", "adapters", "probes", "queues", "listings"):
         shutil.rmtree(OUT / folder, ignore_errors=True)
         (OUT / folder).mkdir()
     started = time.monotonic()
@@ -618,7 +671,9 @@ def checked(base: str) -> int:
     for name, code, log in failed:
         print(f"FAIL {labels.get(code, 'error')}: {name}; see {log}")
     elapsed = time.monotonic() - started
-    print(f"{total - len(failed)}/{total} built in {elapsed:.0f}s")
+    print(
+        f"{total - len(failed)}/{total} built in {elapsed:.0f}s{cache_use(statistics)}"
+    )
     if any(adapter_job(name) for name, _command in direct_jobs) and (
         newer := newer_than_build(paths)
     ):
@@ -633,7 +688,7 @@ def checked(base: str) -> int:
     started = time.monotonic()
     named = [ROOT / path for path in paths] + [fresh / name for name in abi]
     touched = {path.resolve() for path in named}
-    diagnostics, checked, listed_fork = clang_pass(touched, fresh)
+    diagnostics, checked, listed_fork = clang_pass(touched, fresh, env)
     for line in diagnostics:
         print(f"FAIL clang: {line}")
     elapsed = time.monotonic() - started
