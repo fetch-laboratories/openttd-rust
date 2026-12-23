@@ -223,7 +223,6 @@ const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcep
 {
 	static const OpenTTDStationLifecycleServices services{
 		.catchment = &GetRustStationCatchmentServices(),
-		.cleaning_pool = []() noexcept { return Station::CleaningPool(); },
 		.industry_type = RustStationIndustryType,
 		.remove_sign = [](uint16_t id) noexcept { _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(StationID{id})); },
 		.set_industry_type = RustStationSetIndustryType,

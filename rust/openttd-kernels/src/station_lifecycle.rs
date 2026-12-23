@@ -3,7 +3,7 @@
 //! identities and unmoved fields. All calls run under the game-state mutex; raw
 //! field accesses and owner borrows end before a service can reenter an owner.
 #![allow(unsafe_code, clippy::cast_possible_truncation, clippy::too_many_lines)]
-use crate::base_station_base::{self, BaseStation, Station};
+use crate::base_station_base::{self, BaseStation, Station, StationPoolSource};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::{CargoClass, CargoClasses};
 use crate::company_type::CompanyID;
@@ -45,7 +45,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     "OpenTTDStationLifecycleServices" ["station_lifecycle"] => pub struct Services {
         pub catchment: &'static crate::station::CatchmentServices = &crate::test_tables::CATCHMENT,
-        pub cleaning_pool: extern "C" fn() -> bool,
         pub industry_type: extern "C" fn(*mut BaseStation) -> u8,
         pub remove_sign: extern "C" fn(StationID),
         pub set_industry_type: extern "C" fn(*mut BaseStation, u8),
@@ -508,7 +507,9 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     let c = s.commands();
     let w = unsafe { &*c.station };
     let links = unsafe { &*c.links };
-    if (s.cleaning_pool)() {
+    // SAFETY: The process-lifetime descriptor, under the game-state mutex.
+    let cleaning = unsafe { s.shared.station_pool().cleaning() };
+    if cleaning {
         for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
             let list = links.station_cargo(st, cargo);
             if !list.is_null() {
