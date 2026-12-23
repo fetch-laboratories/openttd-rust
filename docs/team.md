@@ -8,12 +8,12 @@ Specify model and effort from the table on every spawn; effort follows the role,
 | --- | --- | --- |
 | Implementation and fixes | `claude-opus-5-6`, medium | `gpt-6.1-sol`, high |
 | Planning | `claude-opus-5-6`, medium | `gpt-6-astra`, high |
-| Plan review | `claude-opus-5-6`, high | `gpt-6.3-astra`, high |
-| Independent review | `claude-opus-5-6`, high | `gpt-6.2-sol`, high |
+| Plan review | `gpt-6.3-astra`, high | `gpt-6.3-astra`, high |
+| Independent review | `gpt-6.2-sol`, high | `gpt-6.2-sol`, high |
 | Routine runs, measurements and tracker edits | `claude-sonnet-5-5`, medium | `gpt-6.1-terra`, high |
 | [Fathom](skills/fathom/SKILL.md) | `claude-opus-5-5`, high | `claude-opus-5-5`, high |
 
-Both review rows run on Opus under a Claude Code root for the rest of the session of 2026-12-23, by the user's decision: Codex usage is low, and sharing a model family with the implementer is accepted. Briefs, rounds and gates are unchanged. A root that starts a new session asks the user whether to go back to `gpt-6.3-astra` for plan review and `gpt-6.2-sol` for independent review.
+**Session override, 2026-12-23:** under a Claude Code root both review rows run on `claude-opus-5-6` at high effort for the rest of the session, by the user's decision: Codex usage is low, and sharing a model family with the implementer is accepted. It overrides the two rows, whose text four tests in `tools/test-ci-review.py` still pin. In the call `ci.py reviewer` prints, set `target` to `{"providerInstanceId": "claudeAgent", "model": "claude-opus-5-6", "options": {"effort": "high"}}` and the message's "on ... at high effort" to match, and nothing else. A planner names the same model for its plan's reviewer. Briefs, rounds and gates are unchanged. A root that starts a new session removes this paragraph and asks the user which model reviews.
 
 Under Claude Code, Opus handles code-touching work and Sonnet non-code work; under Codex, Sol handles substantive work and Terra bounded mechanical work. Pre-code plan reviews use the `Plan review` row (`high` for every plan, by the user's instruction) with [plan review brief](plan-review-brief.md); PR reviews use the `Independent review` row with [review brief](review-brief.md).
 
