@@ -110,9 +110,9 @@ impl Services {
     }
 }
 
-#[expect(unsafe_code, reason = "addresses a field of the live record")]
 impl VehicleRef {
     /// `&Vehicle::grf_cache`, for its readers and writers in place.
+    #[expect(unsafe_code, reason = "addresses a field of the live record")]
     pub(crate) fn grf_cache(self) -> *mut crate::vehicle_base::NewGRFCache {
         // SAFETY: The module's live record; the address forms no reference.
         unsafe { &raw mut (*self.0.as_ptr()).grf_cache }

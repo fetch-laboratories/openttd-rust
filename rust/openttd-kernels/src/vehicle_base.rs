@@ -599,6 +599,7 @@ impl VehicleRecord {
     /// Allocate `shell`'s record with the original member and constructor defaults, with its
     /// consist, its order members and the state of the type `kind`; `first` points to the
     /// record itself. The record owns each state it points at until [`Self::delete`].
+    #[expect(unsafe_code, reason = "writes a field of the record it allocated")]
     pub(crate) fn new(shell: *mut OpenTTDVehicleShell, kind: VehicleType) -> *mut Self {
         fn state<T>(present: bool, new: impl FnOnce() -> T) -> *mut T {
             if present {
@@ -708,6 +709,7 @@ impl VehicleRecord {
     /// # Safety
     /// `record` comes from `VehicleRecord::new`, holds the states made with it and is released
     /// once.
+    #[expect(unsafe_code, reason = "frees the record and the states it owns")]
     pub(crate) unsafe fn delete(record: *mut Self) {
         /// # Safety
         /// `state` is null or the live box [`VehicleRecord::new`] made, which nothing uses again.
@@ -1175,11 +1177,13 @@ impl crate::vehicle::VehicleRef {
 
     /// `Vehicle::current_order`: the current order (+ status, like: loading),
     /// read in place.
+    #[expect(unsafe_code, reason = "views the live record's current order")]
     pub(crate) fn current_order(self) -> crate::orders::OrderView<'static> {
         // SAFETY: The record's current order, initialised with the record.
         unsafe { crate::orders::OrderView::of(self.current_order_pointer()) }
     }
     /// `&Vehicle::current_order`, for its writers.
+    #[expect(unsafe_code, reason = "addresses the live record's current order")]
     pub(crate) fn current_order_pointer(self) -> *mut crate::orders::Order {
         let orders = read_field!(self.0.as_ptr(), orders);
         // SAFETY: The record's live order members; the address forms no reference.
@@ -1761,6 +1765,7 @@ mod record_tests {
     /// `colourmap` `PAL_NONE` (0), and every other one is zero, the consist's interval
     /// included.
     #[test]
+    #[expect(unsafe_code, reason = "reads and releases the test's own record")]
     fn a_new_record_holds_the_original_defaults_of_the_moved_members() {
         let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_TRAIN);
         let v = VehicleRef::of(record);
@@ -1839,6 +1844,7 @@ mod record_tests {
         VehicleType::VEH_INVALID,
     ];
     /// The states a record points at, by member name.
+    #[expect(unsafe_code, reason = "borrows the test's live record")]
     fn states(record: *const VehicleRecord) -> [(&'static str, *const u8); 9] {
         // SAFETY: The test's live record.
         let r = unsafe { &*record };
@@ -1860,6 +1866,7 @@ mod record_tests {
     /// `aircraft.h`, `ship.h`, `disaster_vehicle.h`): those that are not zero are
     /// checked here, where no building or loading has overwritten them.
     #[test]
+    #[expect(unsafe_code, reason = "reads and releases the test's own records")]
     fn a_new_record_holds_the_states_of_its_type_with_their_original_defaults() {
         for kind in KINDS {
             let record = VehicleRecord::new(std::ptr::null_mut(), kind);
@@ -1912,6 +1919,7 @@ mod record_tests {
     /// Deleting a record frees each state it holds once: a forgotten one would only leak, which
     /// no scenario or sanitizer run reports.
     #[test]
+    #[expect(unsafe_code, reason = "releases the test's own records")]
     fn a_deleted_record_frees_each_of_its_states_once() {
         for kind in KINDS {
             for watched in 0..9 {
