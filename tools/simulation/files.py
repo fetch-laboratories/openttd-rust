@@ -222,7 +222,9 @@ CASES = (
             "work/baseset/one/two/deep.obg": SET % (b"Deep", b"DEEP"),
             "work/baseset/all.tar": MEMBERS,
             "work/baseset/same.TAR": member("a.obg", SET % (b"First", b"FRST")),
-            "home/.openttd/baseset/same.TAR": member("a.obg", SET % (b"Second", b"2ND ")),
+            "home/.openttd/baseset/same.TAR": member(
+                "a.obg", SET % (b"Second", b"2ND ")
+            ),
             "work/data/old.tar": member("old.obg", SET % (b"Old", b"OLD ")),
             "work/gm/music.tar": member("songs.obm", b"[metadata]\n"),
             "work/baseset/truncated.tar": MEMBERS[:700],
@@ -285,7 +287,9 @@ class Observation:
     tree: list[str]
 
 
-def observe(case: Case, run: Path, binary: Path, timeout: int, env: dict[str, str]) -> Observation:
+def observe(
+    case: Case, run: Path, binary: Path, timeout: int, env: dict[str, str]
+) -> Observation:
     """Start the game in its tree: its exit, its debug lines and base sets, and the tree
     it leaves, with the folders replaced by names."""
     lay_out(case, run, binary)
@@ -331,7 +335,11 @@ def kept(lines: list[str]) -> list[str]:
 
 
 def run_case(
-    case: Case, binaries: dict[str, Path], folder: Path, timeout: int, env: dict[str, str]
+    case: Case,
+    binaries: dict[str, Path],
+    folder: Path,
+    timeout: int,
+    env: dict[str, str],
 ) -> tuple[int, list[str]]:
     """Both games on one case: the lines of the original, and every departure."""
     seen = {
