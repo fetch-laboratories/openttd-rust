@@ -42,7 +42,7 @@ use crate::livery::{Livery, LiveryFlag, LiveryFlags, LiveryScheme};
 use crate::map_func::{Map, World};
 use crate::math::is_inside_mm;
 use crate::raw_field::{read_field, write_field};
-use crate::road_type::{ROADTRAMTYPES, RoadType};
+use crate::road_type::{ROADTRAMTYPES, RoadTramType, RoadType};
 use crate::services::{ByteSpan, Services};
 use crate::station_type::{StationFacility, StationType};
 use crate::strings_func::get_string_tab;
@@ -181,10 +181,210 @@ pub(crate) fn convert_from_old_company_manager_face(face: u32) -> CompanyManager
     cmf
 }
 
-/// `AfterLoadCompanyStats`: rebuilding of company statistics after loading a savegame.
+/// The map walk of `AfterLoadCompanyStats`, which adds to the infrastructure of live companies.
 ///
 /// The walk calls nothing that allocates the map or changes the company pool, so one `World`
 /// and one view of the pool serve it.
+struct InfrastructureWalk<'a> {
+    companies: crate::company_base::Pool,
+    world: World<'a>,
+}
+
+#[expect(
+    unsafe_code,
+    reason = "field-sized additions to live companies' records"
+)]
+impl InfrastructureWalk<'_> {
+    /// `&Company::GetIfValid(owner)->infrastructure`.
+    fn company(&self, owner: Owner) -> Option<*mut CompanyInfrastructure> {
+        CompanyRef::get_if_valid(&self.companies, owner).map(CompanyRef::infrastructure)
+    }
+
+    /// Iterate all present road types as each can have a different owner.
+    fn road_types(&self, tile: TileIndex) -> impl Iterator<Item = (RoadTramType, RoadType)> {
+        ROADTRAMTYPES
+            .into_iter()
+            .map(move |rtt| (rtt, self.world.get_road_type(tile, rtt)))
+            .filter(|&(_, rt)| rt != RoadType::INVALID_ROADTYPE)
+    }
+
+    /// Count a canal on a water or object tile.
+    fn canal(&self, tile: TileIndex) {
+        if self.world.get_water_class(tile) == WaterClass::Canal
+            && let Some(c) = self.company(self.world.owner(tile))
+        {
+            // SAFETY: A valid company's live record.
+            unsafe { CompanyInfrastructure::add_water(c, 1) };
+        }
+    }
+
+    /// Count the track and the signals of a rail tile.
+    fn rail_tile(&self, tile: TileIndex) {
+        let w = &self.world;
+        if let Some(c) = self.company(w.owner(tile)) {
+            let mut pieces = 1;
+            if w.is_plain_rail(tile) {
+                let bits = w.get_track_bits(tile);
+                pieces = bits.to_underlying().count_ones();
+                if tracks_overlap(bits) {
+                    pieces *= pieces;
+                }
+            }
+            // SAFETY: As `canal`; a rail tile's type is below `RAILTYPE_END`.
+            unsafe { CompanyInfrastructure::add_rail(c, w.get_rail_type(tile), pieces) };
+
+            if w.has_signals(tile) {
+                let signals = w.get_present_signals(tile).count_ones();
+                // SAFETY: As `canal`.
+                unsafe { CompanyInfrastructure::add_signal(c, signals) };
+            }
+        }
+    }
+
+    /// Count the road, and the rail of a level crossing, of a road tile.
+    fn road_tile(&self, tile: TileIndex) {
+        let w = &self.world;
+        if w.is_level_crossing(tile)
+            && let Some(c) = self.company(w.owner(tile))
+        {
+            let rt = w.get_rail_type(tile);
+            // SAFETY: As `canal`.
+            unsafe {
+                CompanyInfrastructure::add_rail(c, rt, LEVELCROSSING_TRACKBIT_FACTOR);
+            }
+        }
+
+        for (rtt, rt) in self.road_types(tile) {
+            let owner = if w.is_road_depot(tile) {
+                w.owner(tile)
+            } else {
+                w.get_road_owner(tile, rtt)
+            };
+            if let Some(c) = self.company(owner) {
+                /* A level crossings and depots have two road bits. */
+                let bits = if w.is_normal_road(tile) {
+                    w.get_road_bits(tile, rtt).to_underlying().count_ones()
+                } else {
+                    2
+                };
+                // SAFETY: As `canal`; a present road type is below `ROADTYPE_END`.
+                unsafe { CompanyInfrastructure::add_road(c, rt, bits) };
+            }
+        }
+    }
+
+    /// Count a station tile, with its rail, road or canal.
+    fn station_tile(&self, tile: TileIndex) {
+        let w = &self.world;
+        let c = self.company(w.owner(tile));
+        let station_type = w.get_station_type(tile);
+        if let Some(c) = c
+            && station_type != StationType::Airport
+            && !w.is_buoy(tile)
+        {
+            // SAFETY: As `canal`.
+            unsafe { CompanyInfrastructure::add_station(c, 1) };
+        }
+
+        match station_type {
+            StationType::Rail | StationType::RailWaypoint => {
+                if let Some(c) = c
+                    && !w.is_station_tile_blocked(tile)
+                {
+                    // SAFETY: As `canal`.
+                    unsafe { CompanyInfrastructure::add_rail(c, w.get_rail_type(tile), 1) };
+                }
+            }
+
+            StationType::Bus | StationType::Truck | StationType::RoadWaypoint => {
+                for (rtt, rt) in self.road_types(tile) {
+                    if let Some(c) = self.company(w.get_road_owner(tile, rtt)) {
+                        // A road stop has two road bits.
+                        // SAFETY: As `canal`.
+                        unsafe { CompanyInfrastructure::add_road(c, rt, 2) };
+                    }
+                }
+            }
+
+            StationType::Dock | StationType::Buoy => {
+                if w.get_water_class(tile) == WaterClass::Canal
+                    && let Some(c) = c
+                {
+                    // SAFETY: As `canal`.
+                    unsafe { CompanyInfrastructure::add_water(c, 1) };
+                }
+            }
+
+            _ => {}
+        }
+    }
+
+    /// Count a ship depot, a lock and a canal; the canal is counted as on an object tile.
+    fn water_tile(&self, tile: TileIndex) {
+        let w = &self.world;
+        if (w.is_ship_depot(tile) || w.is_lock(tile))
+            && let Some(c) = self.company(w.owner(tile))
+        {
+            if w.is_ship_depot(tile) {
+                // SAFETY: As `canal`.
+                unsafe { CompanyInfrastructure::add_water(c, LOCK_DEPOT_TILE_FACTOR) };
+            }
+            if w.is_lock(tile) && w.get_lock_part(tile) == LockPart::Middle {
+                /* The middle tile specifies the owner of the lock. */
+                // SAFETY: As `canal`.
+                unsafe { CompanyInfrastructure::add_water(c, 3 * LOCK_DEPOT_TILE_FACTOR) };
+                return; // do not count the middle tile as canal
+            }
+        }
+        self.canal(tile);
+    }
+
+    /// Count the length of a tunnel or bridge.
+    fn tunnel_bridge_tile(&self, tile: TileIndex) {
+        let w = &self.world;
+        /* Only count the tunnel/bridge if we're on the northern end tile. */
+        let other_end = w.get_other_tunnel_bridge_end(tile);
+        if tile < other_end {
+            /* Count each tunnel/bridge TUNNELBRIDGE_TRACKBIT_FACTOR times to simulate
+             * the higher structural maintenance needs, and don't forget the end tiles. */
+            let len = get_tunnel_bridge_length(w.dimensions, tile, other_end)
+                .wrapping_add(2)
+                .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR);
+
+            match w.get_tunnel_bridge_transport_type(tile) {
+                TransportType::TRANSPORT_RAIL => {
+                    if let Some(c) = self.company(w.owner(tile)) {
+                        let rt = w.get_rail_type(tile);
+                        // SAFETY: As `canal`.
+                        unsafe { CompanyInfrastructure::add_rail(c, rt, len) };
+                    }
+                }
+
+                TransportType::TRANSPORT_ROAD => {
+                    for (rtt, rt) in self.road_types(tile) {
+                        if let Some(c) = self.company(w.get_road_owner(tile, rtt)) {
+                            // A full diagonal road has two road bits.
+                            let bits = len.wrapping_mul(2);
+                            // SAFETY: As `canal`.
+                            unsafe { CompanyInfrastructure::add_road(c, rt, bits) };
+                        }
+                    }
+                }
+
+                TransportType::TRANSPORT_WATER => {
+                    if let Some(c) = self.company(w.owner(tile)) {
+                        // SAFETY: As `canal`.
+                        unsafe { CompanyInfrastructure::add_water(c, len) };
+                    }
+                }
+
+                _ => {}
+            }
+        }
+    }
+}
+
+/// `AfterLoadCompanyStats`: rebuilding of company statistics after loading a savegame.
 #[expect(
     unsafe_code,
     reason = "field-sized additions to live companies' records"
@@ -213,183 +413,18 @@ fn after_load_company_stats(s: &Services) {
         }
     }
 
-    let w = &World::new(s);
-    let company =
-        |owner: Owner| CompanyRef::get_if_valid(&companies, owner).map(CompanyRef::infrastructure);
-    /* Iterate all present road types as each can have a different owner. */
-    let road_types = |tile: TileIndex| {
-        ROADTRAMTYPES
-            .into_iter()
-            .map(move |rtt| (rtt, w.get_road_type(tile, rtt)))
-            .filter(|&(_, rt)| rt != RoadType::INVALID_ROADTYPE)
+    let walk = InfrastructureWalk {
+        companies,
+        world: World::new(s),
     };
-    let canal = |tile: TileIndex| {
-        if w.get_water_class(tile) == WaterClass::Canal
-            && let Some(c) = company(w.owner(tile))
-        {
-            // SAFETY: As above.
-            unsafe { CompanyInfrastructure::add_water(c, 1) };
-        }
-    };
-    for tile in Map::iterate(w.types.count()) {
-        match w.kind(tile) {
-            TileType::MP_RAILWAY => {
-                if let Some(c) = company(w.owner(tile)) {
-                    let mut pieces = 1;
-                    if w.is_plain_rail(tile) {
-                        let bits = w.get_track_bits(tile);
-                        pieces = bits.to_underlying().count_ones();
-                        if tracks_overlap(bits) {
-                            pieces *= pieces;
-                        }
-                    }
-                    // SAFETY: As above; a rail tile's type is below `RAILTYPE_END`.
-                    unsafe { CompanyInfrastructure::add_rail(c, w.get_rail_type(tile), pieces) };
-
-                    if w.has_signals(tile) {
-                        let signals = w.get_present_signals(tile).count_ones();
-                        // SAFETY: As above.
-                        unsafe { CompanyInfrastructure::add_signal(c, signals) };
-                    }
-                }
-            }
-
-            TileType::MP_ROAD => {
-                if w.is_level_crossing(tile)
-                    && let Some(c) = company(w.owner(tile))
-                {
-                    let rt = w.get_rail_type(tile);
-                    // SAFETY: As above.
-                    unsafe {
-                        CompanyInfrastructure::add_rail(c, rt, LEVELCROSSING_TRACKBIT_FACTOR);
-                    }
-                }
-
-                for (rtt, rt) in road_types(tile) {
-                    let owner = if w.is_road_depot(tile) {
-                        w.owner(tile)
-                    } else {
-                        w.get_road_owner(tile, rtt)
-                    };
-                    if let Some(c) = company(owner) {
-                        /* A level crossings and depots have two road bits. */
-                        let bits = if w.is_normal_road(tile) {
-                            w.get_road_bits(tile, rtt).to_underlying().count_ones()
-                        } else {
-                            2
-                        };
-                        // SAFETY: As above; a present road type is below `ROADTYPE_END`.
-                        unsafe { CompanyInfrastructure::add_road(c, rt, bits) };
-                    }
-                }
-            }
-
-            TileType::MP_STATION => {
-                let c = company(w.owner(tile));
-                let station_type = w.get_station_type(tile);
-                if let Some(c) = c
-                    && station_type != StationType::Airport
-                    && !w.is_buoy(tile)
-                {
-                    // SAFETY: As above.
-                    unsafe { CompanyInfrastructure::add_station(c, 1) };
-                }
-
-                match station_type {
-                    StationType::Rail | StationType::RailWaypoint => {
-                        if let Some(c) = c
-                            && !w.is_station_tile_blocked(tile)
-                        {
-                            // SAFETY: As above.
-                            unsafe { CompanyInfrastructure::add_rail(c, w.get_rail_type(tile), 1) };
-                        }
-                    }
-
-                    StationType::Bus | StationType::Truck | StationType::RoadWaypoint => {
-                        for (rtt, rt) in road_types(tile) {
-                            if let Some(c) = company(w.get_road_owner(tile, rtt)) {
-                                // A road stop has two road bits.
-                                // SAFETY: As above.
-                                unsafe { CompanyInfrastructure::add_road(c, rt, 2) };
-                            }
-                        }
-                    }
-
-                    StationType::Dock | StationType::Buoy => {
-                        if w.get_water_class(tile) == WaterClass::Canal
-                            && let Some(c) = c
-                        {
-                            // SAFETY: As above.
-                            unsafe { CompanyInfrastructure::add_water(c, 1) };
-                        }
-                    }
-
-                    _ => {}
-                }
-            }
-
-            TileType::MP_WATER => {
-                if (w.is_ship_depot(tile) || w.is_lock(tile))
-                    && let Some(c) = company(w.owner(tile))
-                {
-                    if w.is_ship_depot(tile) {
-                        // SAFETY: As above.
-                        unsafe { CompanyInfrastructure::add_water(c, LOCK_DEPOT_TILE_FACTOR) };
-                    }
-                    if w.is_lock(tile) && w.get_lock_part(tile) == LockPart::Middle {
-                        /* The middle tile specifies the owner of the lock. */
-                        // SAFETY: As above.
-                        unsafe { CompanyInfrastructure::add_water(c, 3 * LOCK_DEPOT_TILE_FACTOR) };
-                        continue; // do not count the middle tile as canal
-                    }
-                }
-                canal(tile);
-            }
-
-            TileType::MP_OBJECT => canal(tile),
-
-            TileType::MP_TUNNELBRIDGE => {
-                /* Only count the tunnel/bridge if we're on the northern end tile. */
-                let other_end = w.get_other_tunnel_bridge_end(tile);
-                if tile < other_end {
-                    /* Count each tunnel/bridge TUNNELBRIDGE_TRACKBIT_FACTOR times to simulate
-                     * the higher structural maintenance needs, and don't forget the end tiles. */
-                    let len = get_tunnel_bridge_length(w.dimensions, tile, other_end)
-                        .wrapping_add(2)
-                        .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR);
-
-                    match w.get_tunnel_bridge_transport_type(tile) {
-                        TransportType::TRANSPORT_RAIL => {
-                            if let Some(c) = company(w.owner(tile)) {
-                                let rt = w.get_rail_type(tile);
-                                // SAFETY: As above.
-                                unsafe { CompanyInfrastructure::add_rail(c, rt, len) };
-                            }
-                        }
-
-                        TransportType::TRANSPORT_ROAD => {
-                            for (rtt, rt) in road_types(tile) {
-                                if let Some(c) = company(w.get_road_owner(tile, rtt)) {
-                                    // A full diagonal road has two road bits.
-                                    let bits = len.wrapping_mul(2);
-                                    // SAFETY: As above.
-                                    unsafe { CompanyInfrastructure::add_road(c, rt, bits) };
-                                }
-                            }
-                        }
-
-                        TransportType::TRANSPORT_WATER => {
-                            if let Some(c) = company(w.owner(tile)) {
-                                // SAFETY: As above.
-                                unsafe { CompanyInfrastructure::add_water(c, len) };
-                            }
-                        }
-
-                        _ => {}
-                    }
-                }
-            }
-
+    for tile in Map::iterate(walk.world.types.count()) {
+        match walk.world.kind(tile) {
+            TileType::MP_RAILWAY => walk.rail_tile(tile),
+            TileType::MP_ROAD => walk.road_tile(tile),
+            TileType::MP_STATION => walk.station_tile(tile),
+            TileType::MP_WATER => walk.water_tile(tile),
+            TileType::MP_OBJECT => walk.canal(tile),
+            TileType::MP_TUNNELBRIDGE => walk.tunnel_bridge_tile(tile),
             _ => {}
         }
     }
@@ -1049,6 +1084,212 @@ static COMPANY_SL_COMPAT: [SaveLoadCompat; 36] = [
     slc_var(b"liveries"),
 ];
 
+/// `_company_desc` from `money` on, over the company; [`CompanyRow::description`] holds the
+/// members before it.
+static COMPANY_DESC: [SaveLoad; 33] = [
+    /* money was changed to a 64 bit field in savegame version 1. */
+    sle_condvar(
+        b"money",
+        offset_of!(Company, finances.money),
+        VarTypes::SLE_VAR_I64.or(VarTypes::SLE_FILE_I32),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_1,
+    ),
+    sle_condvar(
+        b"money",
+        offset_of!(Company, finances.money),
+        VarTypes::SLE_INT64,
+        SaveLoadVersion::SLV_1,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"current_loan",
+        offset_of!(Company, finances.current_loan),
+        VarTypes::SLE_VAR_I64.or(VarTypes::SLE_FILE_I32),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_65,
+    ),
+    sle_condvar(
+        b"current_loan",
+        offset_of!(Company, finances.current_loan),
+        VarTypes::SLE_INT64,
+        SaveLoadVersion::SLV_65,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"max_loan",
+        offset_of!(Company, finances.max_loan),
+        VarTypes::SLE_INT64,
+        SaveLoadVersion::SLV_MAX_LOAN_FOR_COMPANY,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_var(b"colour", offset_of!(Company, colour), VarTypes::SLE_UINT8),
+    sle_var(
+        b"money_fraction",
+        offset_of!(Company, finances.money_fraction),
+        VarTypes::SLE_UINT8,
+    ),
+    sle_var(
+        b"block_preview",
+        offset_of!(Company, finances.block_preview),
+        VarTypes::SLE_UINT8,
+    ),
+    sle_condvar(
+        b"location_of_HQ",
+        offset_of!(Company, location_of_hq),
+        VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_U32),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_6,
+    ),
+    sle_condvar(
+        b"location_of_HQ",
+        offset_of!(Company, location_of_hq),
+        VarTypes::SLE_UINT32,
+        SaveLoadVersion::SLV_6,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"last_build_coordinate",
+        offset_of!(Company, last_build_coordinate),
+        VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_U32),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_6,
+    ),
+    sle_condvar(
+        b"last_build_coordinate",
+        offset_of!(Company, last_build_coordinate),
+        VarTypes::SLE_UINT32,
+        SaveLoadVersion::SLV_6,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"inaugurated_year",
+        offset_of!(Company, inaugurated_year),
+        VarTypes::SLE_FILE_U8.or(VarTypes::SLE_VAR_I32),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_31,
+    ),
+    sle_condvar(
+        b"inaugurated_year",
+        offset_of!(Company, inaugurated_year),
+        VarTypes::SLE_INT32,
+        SaveLoadVersion::SLV_31,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"inaugurated_year_calendar",
+        offset_of!(Company, inaugurated_year_calendar),
+        VarTypes::SLE_INT32,
+        SaveLoadVersion::SLV_COMPANY_INAUGURATED_PERIOD_V2,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"num_valid_stat_ent",
+        offset_of!(Company, finances.num_valid_stat_ent),
+        VarTypes::SLE_UINT8,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH,
+    ),
+    sle_var(
+        b"months_of_bankruptcy",
+        offset_of!(Company, finances.months_of_bankruptcy),
+        VarTypes::SLE_UINT8,
+    ),
+    sle_condvar(
+        b"bankrupt_asked",
+        offset_of!(Company, finances.bankrupt_asked),
+        VarTypes::SLE_FILE_U8.or(VarTypes::SLE_VAR_U16),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_104,
+    ),
+    sle_condvar(
+        b"bankrupt_asked",
+        offset_of!(Company, finances.bankrupt_asked),
+        VarTypes::SLE_UINT16,
+        SaveLoadVersion::SLV_104,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_var(
+        b"bankrupt_timeout",
+        offset_of!(Company, finances.bankrupt_timeout),
+        VarTypes::SLE_INT16,
+    ),
+    sle_condvar(
+        b"bankrupt_value",
+        offset_of!(Company, finances.bankrupt_value),
+        VarTypes::SLE_VAR_I64.or(VarTypes::SLE_FILE_I32),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_65,
+    ),
+    sle_condvar(
+        b"bankrupt_value",
+        offset_of!(Company, finances.bankrupt_value),
+        VarTypes::SLE_INT64,
+        SaveLoadVersion::SLV_65,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    /* yearly expenses was changed to 64-bit in savegame version 2. */
+    sle_condarr(
+        b"yearly_expenses",
+        offset_of!(Company, finances.yearly_expenses),
+        VarTypes::SLE_FILE_I32.or(VarTypes::SLE_VAR_I64),
+        3 * 13,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_2,
+    ),
+    sle_condarr(
+        b"yearly_expenses",
+        offset_of!(Company, finances.yearly_expenses),
+        VarTypes::SLE_INT64,
+        3 * 13,
+        SaveLoadVersion::SLV_2,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"is_ai",
+        offset_of!(Company, is_ai),
+        VarTypes::SLE_BOOL,
+        SaveLoadVersion::SLV_2,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"terraform_limit",
+        offset_of!(Company, finances.terraform_limit),
+        VarTypes::SLE_UINT32,
+        SaveLoadVersion::SLV_156,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"clear_limit",
+        offset_of!(Company, finances.clear_limit),
+        VarTypes::SLE_UINT32,
+        SaveLoadVersion::SLV_156,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"tree_limit",
+        offset_of!(Company, finances.tree_limit),
+        VarTypes::SLE_UINT32,
+        SaveLoadVersion::SLV_175,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sleg_struct(b"settings", &SL_COMPANY_SETTINGS),
+    sleg_condstruct(
+        b"old_ai",
+        &SL_COMPANY_OLD_AI,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_107,
+    ),
+    sleg_struct(b"cur_economy", &SL_COMPANY_ECONOMY),
+    sleg_structlist(b"old_economy", &SL_COMPANY_OLD_ECONOMY),
+    sleg_condstructlist(
+        b"liveries",
+        &SL_COMPANY_LIVERIES,
+        SaveLoadVersion::SLV_34,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+];
+
 /// The strings of the company row being saved or loaded, which the row's table addresses: the
 /// codec reads and writes them as `Vec<u8>`s, and the record holds none.
 struct CompanyRow {
@@ -1075,10 +1316,10 @@ impl CompanyRow {
         }
     }
 
-    /// `_company_desc`, over the company and this row's strings.
-    fn description(&self) -> [SaveLoad; 43] {
+    /// `_company_desc`, over the company and this row's strings, which its first members hold.
+    fn description(&self) -> Vec<SaveLoad> {
         let [name, president_name] = self.names.addresses();
-        [
+        let strings = [
             sle_var(b"name_2", offset_of!(Company, name_2), VarTypes::SLE_UINT32),
             sle_var(
                 b"name_1",
@@ -1134,208 +1375,11 @@ impl CompanyRow {
                 SaveLoadVersion::SLV_FACE_STYLES,
                 SaveLoadVersion::SL_MAX_VERSION,
             ),
-            /* money was changed to a 64 bit field in savegame version 1. */
-            sle_condvar(
-                b"money",
-                offset_of!(Company, finances.money),
-                VarTypes::SLE_VAR_I64.or(VarTypes::SLE_FILE_I32),
-                SaveLoadVersion::SL_MIN_VERSION,
-                SaveLoadVersion::SLV_1,
-            ),
-            sle_condvar(
-                b"money",
-                offset_of!(Company, finances.money),
-                VarTypes::SLE_INT64,
-                SaveLoadVersion::SLV_1,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sle_condvar(
-                b"current_loan",
-                offset_of!(Company, finances.current_loan),
-                VarTypes::SLE_VAR_I64.or(VarTypes::SLE_FILE_I32),
-                SaveLoadVersion::SL_MIN_VERSION,
-                SaveLoadVersion::SLV_65,
-            ),
-            sle_condvar(
-                b"current_loan",
-                offset_of!(Company, finances.current_loan),
-                VarTypes::SLE_INT64,
-                SaveLoadVersion::SLV_65,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sle_condvar(
-                b"max_loan",
-                offset_of!(Company, finances.max_loan),
-                VarTypes::SLE_INT64,
-                SaveLoadVersion::SLV_MAX_LOAN_FOR_COMPANY,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sle_var(b"colour", offset_of!(Company, colour), VarTypes::SLE_UINT8),
-            sle_var(
-                b"money_fraction",
-                offset_of!(Company, finances.money_fraction),
-                VarTypes::SLE_UINT8,
-            ),
-            sle_var(
-                b"block_preview",
-                offset_of!(Company, finances.block_preview),
-                VarTypes::SLE_UINT8,
-            ),
-            sle_condvar(
-                b"location_of_HQ",
-                offset_of!(Company, location_of_hq),
-                VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_U32),
-                SaveLoadVersion::SL_MIN_VERSION,
-                SaveLoadVersion::SLV_6,
-            ),
-            sle_condvar(
-                b"location_of_HQ",
-                offset_of!(Company, location_of_hq),
-                VarTypes::SLE_UINT32,
-                SaveLoadVersion::SLV_6,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sle_condvar(
-                b"last_build_coordinate",
-                offset_of!(Company, last_build_coordinate),
-                VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_U32),
-                SaveLoadVersion::SL_MIN_VERSION,
-                SaveLoadVersion::SLV_6,
-            ),
-            sle_condvar(
-                b"last_build_coordinate",
-                offset_of!(Company, last_build_coordinate),
-                VarTypes::SLE_UINT32,
-                SaveLoadVersion::SLV_6,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sle_condvar(
-                b"inaugurated_year",
-                offset_of!(Company, inaugurated_year),
-                VarTypes::SLE_FILE_U8.or(VarTypes::SLE_VAR_I32),
-                SaveLoadVersion::SL_MIN_VERSION,
-                SaveLoadVersion::SLV_31,
-            ),
-            sle_condvar(
-                b"inaugurated_year",
-                offset_of!(Company, inaugurated_year),
-                VarTypes::SLE_INT32,
-                SaveLoadVersion::SLV_31,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sle_condvar(
-                b"inaugurated_year_calendar",
-                offset_of!(Company, inaugurated_year_calendar),
-                VarTypes::SLE_INT32,
-                SaveLoadVersion::SLV_COMPANY_INAUGURATED_PERIOD_V2,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sle_condvar(
-                b"num_valid_stat_ent",
-                offset_of!(Company, finances.num_valid_stat_ent),
-                VarTypes::SLE_UINT8,
-                SaveLoadVersion::SL_MIN_VERSION,
-                SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH,
-            ),
-            sle_var(
-                b"months_of_bankruptcy",
-                offset_of!(Company, finances.months_of_bankruptcy),
-                VarTypes::SLE_UINT8,
-            ),
-            sle_condvar(
-                b"bankrupt_asked",
-                offset_of!(Company, finances.bankrupt_asked),
-                VarTypes::SLE_FILE_U8.or(VarTypes::SLE_VAR_U16),
-                SaveLoadVersion::SL_MIN_VERSION,
-                SaveLoadVersion::SLV_104,
-            ),
-            sle_condvar(
-                b"bankrupt_asked",
-                offset_of!(Company, finances.bankrupt_asked),
-                VarTypes::SLE_UINT16,
-                SaveLoadVersion::SLV_104,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sle_var(
-                b"bankrupt_timeout",
-                offset_of!(Company, finances.bankrupt_timeout),
-                VarTypes::SLE_INT16,
-            ),
-            sle_condvar(
-                b"bankrupt_value",
-                offset_of!(Company, finances.bankrupt_value),
-                VarTypes::SLE_VAR_I64.or(VarTypes::SLE_FILE_I32),
-                SaveLoadVersion::SL_MIN_VERSION,
-                SaveLoadVersion::SLV_65,
-            ),
-            sle_condvar(
-                b"bankrupt_value",
-                offset_of!(Company, finances.bankrupt_value),
-                VarTypes::SLE_INT64,
-                SaveLoadVersion::SLV_65,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            /* yearly expenses was changed to 64-bit in savegame version 2. */
-            sle_condarr(
-                b"yearly_expenses",
-                offset_of!(Company, finances.yearly_expenses),
-                VarTypes::SLE_FILE_I32.or(VarTypes::SLE_VAR_I64),
-                3 * 13,
-                SaveLoadVersion::SL_MIN_VERSION,
-                SaveLoadVersion::SLV_2,
-            ),
-            sle_condarr(
-                b"yearly_expenses",
-                offset_of!(Company, finances.yearly_expenses),
-                VarTypes::SLE_INT64,
-                3 * 13,
-                SaveLoadVersion::SLV_2,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sle_condvar(
-                b"is_ai",
-                offset_of!(Company, is_ai),
-                VarTypes::SLE_BOOL,
-                SaveLoadVersion::SLV_2,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sle_condvar(
-                b"terraform_limit",
-                offset_of!(Company, finances.terraform_limit),
-                VarTypes::SLE_UINT32,
-                SaveLoadVersion::SLV_156,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sle_condvar(
-                b"clear_limit",
-                offset_of!(Company, finances.clear_limit),
-                VarTypes::SLE_UINT32,
-                SaveLoadVersion::SLV_156,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sle_condvar(
-                b"tree_limit",
-                offset_of!(Company, finances.tree_limit),
-                VarTypes::SLE_UINT32,
-                SaveLoadVersion::SLV_175,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-            sleg_struct(b"settings", &SL_COMPANY_SETTINGS),
-            sleg_condstruct(
-                b"old_ai",
-                &SL_COMPANY_OLD_AI,
-                SaveLoadVersion::SL_MIN_VERSION,
-                SaveLoadVersion::SLV_107,
-            ),
-            sleg_struct(b"cur_economy", &SL_COMPANY_ECONOMY),
-            sleg_structlist(b"old_economy", &SL_COMPANY_OLD_ECONOMY),
-            sleg_condstructlist(
-                b"liveries",
-                &SL_COMPANY_LIVERIES,
-                SaveLoadVersion::SLV_34,
-                SaveLoadVersion::SL_MAX_VERSION,
-            ),
-        ]
+        ];
+        strings
+            .into_iter()
+            .chain(COMPANY_DESC.iter().map(SaveLoad::copy))
+            .collect()
     }
 
     /// `SlObject(c, slt)` of a row being saved.
