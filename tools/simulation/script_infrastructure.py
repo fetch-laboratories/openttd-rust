@@ -18,17 +18,6 @@ from typing import Any, NotRequired
 from . import core
 
 AI_FOLDER = "script-infrastructure-ai"
-# The probe files both scripts get, beside their own `main.nut`: the shared helpers with the
-# infrastructure records, then one file per group of API classes. `main.nut` requires them and
-# calls each file's entry; the file's records go in `REQUIRED`.
-PROBES = (
-    "probe.nut",
-    "engines.nut",
-    "vehicles.nut",
-    "orders.nut",
-    "towns.nut",
-    "industries.nut",
-)
 CONSOLE = ["start_ai MigrationInfra", "unpause"]
 # The per-tile sweeps need many opcodes; a larger budget and the fastest AI
 # speed finish them in fewer ticks than the default limits.
@@ -101,8 +90,10 @@ def install(scenario: dict[str, Any], run_dir: Path) -> None:
         for folder in (source / kind).iterdir():
             target = run_dir / kind / folder.name
             shutil.copytree(folder, target)
-            for probe in PROBES:
-                shutil.copy(source / probe, target / probe)
+            # The probe files both scripts get beside their own `main.nut`, which requires them.
+            for probe in sorted(source.glob("*.nut")):
+                if probe.name != "fatal.nut":
+                    shutil.copy(probe, target / probe.name)
             if scenario.get("script_road_fatal"):
                 shutil.copy(source / "fatal.nut", target / "main.nut")
 
@@ -291,6 +282,82 @@ VEHICLE_RECORDS = (
     r"ai\.exec vehicle\.list hangar 1: (\d+) \| 1: \1$",
     r"gs\.company\.exec vehicle\.list hangar 1: (\d+) \| 1: \1$",
 )
+# The group, cargo, company and object type API (#1345): what every role prints before and after
+# its commands, and the end of the commands.
+COMPANY_REQUIRED = tuple(
+    f"{{who}}{after} {name} "
+    for after in ("", ".after")
+    for name in (
+        "group -1",
+        "group.wagon-removal",
+        "company -1",
+        "company 15",
+        "company.quarters 254",
+        "company.own",
+        "cargo -1",
+        "cargo 64",
+        "cargo.list industry",
+        "cargo.list station",
+        "object.types",
+        "object.list",
+        "object.resolve",
+    )
+)
+# The commands that must have succeeded in both company roles.
+COMPANIES_SUCCEEDED = (
+    "company-bus-default",
+    "company-bus-primary",
+    "company-gender-back",
+    "company-gender-other",
+    "company-hq",
+    "company-loan-decrease",
+    "company-loan-increase",
+    "company-loan-minimum",
+    "company-loan-same",
+    "company-name",
+    "company-name-back",
+    "company-president",
+    "company-president-back",
+    "company-primary",
+    "company-renew",
+    "company-secondary",
+    "group-create-below",
+    "group-create-child",
+    "group-create-top",
+    "group-delete-below",
+    "group-delete-top",
+    "group-move",
+    "group-move-default",
+    "group-name",
+    "group-parent",
+    "group-primary",
+    "group-protect",
+    "group-replace",
+    "group-secondary",
+    "group-stop",
+    "group-wagon-removal-changed",
+    "group-wagon-removal-restored",
+    "group-wagon-removal-same",
+    "object-build",
+)
+# What the commands left: names too long for a command plan's inline bytes, the deity's maximum
+# loan rounded down and reset, and a monitor query for a town.
+COMPANY_RECORDS = (
+    *(
+        pattern
+        for who in (r"ai", r"gs\.company")
+        for pattern in (
+            rf"{who}\.exec after\.group-name \d+ 1. name=Thirty-one characters in a name ",
+            rf"{who}\.exec after\.company-name 0 .* name=Thirty-one characters in a name/",
+            rf"{who}\.exec after\.company-president 0 .*/Thirty-one characters in a name:",
+        )
+    ),
+    r"gs\.deity\.exec max-loan\.123456 120000$",
+    r"gs\.deity\.exec max-loan\.2000000000 2000000000$",
+    r"gs\.deity monitors ",
+    r"gs\.company monitors ",
+    r"gs\.invalid monitors ",
+)
 # The order commands (#1345) that must have succeeded in both company roles, whatever the
 # others gave.
 ORDERS_SUCCEEDED = (
@@ -383,6 +450,35 @@ SUCCEEDED = {
     ),
     "gs.company": ("town-action-0", "town-action-4"),
 }
+# The station API (#1345): both ends of the swept IDs and airport types, and each kind of list,
+# in every role.
+STATIONS = (
+    "{who}.after station -1 ",
+    "{who}.after station 24 ",
+    "{who}.after station.cargo 0 ",
+    "{who}.after station.cargo-lists 0 ",
+    "{who}.after station.tile-lists 0 ",
+    "{who}.after station.tiles ",
+    "{who}.after airport.type -1 ",
+    "{who}.after airport.type 256 ",
+    "{who}.after station.list type ",
+    "{who}.after station.list vehicle ",
+    "{who}.after station.list depot ",
+    "{who}.after station.industry -1 ",
+    "{who}.exec cmd.station-remove-road ",
+)
+# What the station commands leave in both company roles: the airport closed, then open, and a
+# station and a waypoint with each name, the longest of them through the plan's spill vector.
+STATIONS_CHANGED = (
+    r"{who}\.exec station\.closed 110 .* closed=1 ",
+    r"{who}\.exec station\.opened 110 .* closed=0 ",
+    r"{who}\.exec station\.named station short station {who}\.exec ",
+    r"{who}\.exec station\.named station long {who}\.exec s+ ",
+    r"{who}\.exec station\.named station wide \S{{31}} ",
+    r"{who}\.exec station\.named waypoint short waypoint {who}\.exec ",
+    r"{who}\.exec station\.named waypoint long {who}\.exec w+ ",
+    r"{who}\.exec station\.named waypoint wide \S{{31}} ",
+)
 COMMAND = re.compile(r"(\S+) cmd\.(\S+) (\d+) err=(\S+) cost=\S+ ticks=(\d+)$")
 
 
@@ -404,6 +500,7 @@ def missing(records: list[str]) -> list[str]:
         for pattern in VEHICLE_RECORDS
         if not any(re.match(pattern, r) for r in records)
     ]
+    problems += missing_companies(records)
     problems += orders(records)
     problems += [
         problem for who in ("ai", "gs.company") for problem in company(records, who)
@@ -421,7 +518,50 @@ def missing(records: list[str]) -> list[str]:
         for part in ("town", "industry")
         if not any(r.startswith(f"{who}.exec {part}.commands-done ") for r in records)
     ]
+    problems += stations(records)
     return problems
+
+
+def stations(records: list[str]) -> list[str]:
+    """The station API records a role lacks."""
+    problems: list[str] = [
+        prefix.format(who=who)
+        for who in WHO
+        for prefix in STATIONS
+        if not any(r.startswith(prefix.format(who=who)) for r in records)
+    ]
+    problems += [
+        pattern
+        for who in ("ai", "gs.company")
+        for pattern in (
+            changed.replace("{who}", re.escape(who)).format()
+            for changed in STATIONS_CHANGED
+        )
+        if not any(re.match(pattern, r) for r in records)
+    ]
+    return problems
+
+
+def missing_companies(records: list[str]) -> list[str]:
+    """The records and commands of `companies.nut` that are absent."""
+    problems = [
+        prefix.format(who=who)
+        for who in WHO
+        for prefix in COMPANY_REQUIRED
+        if not any(r.startswith(prefix.format(who=who)) for r in records)
+    ]
+    problems += [
+        pattern
+        for pattern in COMPANY_RECORDS
+        if not any(re.match(pattern, r) for r in records)
+    ]
+    commands = {m.group(1, 2, 3) for r in records if (m := COMMAND.match(r))}
+    return problems + [
+        f"{who} {name} succeeded"
+        for who in ("ai", "gs.company")
+        for name in COMPANIES_SUCCEEDED
+        if (f"{who}.exec", name, "1") not in commands
+    ]
 
 
 def orders(records: list[str]) -> list[str]:

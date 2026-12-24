@@ -108,17 +108,6 @@ inline void ScaleAllCompanyManagerFaceBits(CompanyManagerFace &cmf, FaceVars var
 }
 
 /**
- * Make a random new face without changing the face style.
- * @param cmf The company manager's face to write the bits to
- * @param vars The face variables.
- * @param randomizer The source of random to use for creating the manager face
- */
-inline void RandomiseCompanyManagerFaceBits(CompanyManagerFace &cmf, FaceVars vars, Randomizer &randomizer)
-{
-	openttd_rust_face_random_bits(&cmf, {vars.data(), vars.size()}, &randomizer);
-}
-
-/**
  * Set a company face style.
  * Changes both the style index and the label.
  * @param cmf The CompanyManagerFace to change.

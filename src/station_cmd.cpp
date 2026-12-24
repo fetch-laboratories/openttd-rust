@@ -389,19 +389,6 @@ CommandCost CmdRemoveFromRoadWaypoint(DoCommandFlags flags, TileIndex start, Til
 }
 
 /**
- * Get a possible noise reduction factor based on distance from town center.
- * The further you get, the less noise you generate.
- * So all those folks at city council can now happily slee...  work in their offices
- * @param as airport information
- * @param distance minimum distance between town and airport
- * @return the noise that will be generated, according to distance
- */
-uint8_t GetAirportNoiseLevelForDistance(const AirportSpec *as, uint distance)
-{
-	return openttd_rust_station_airport_noise(&GetRustStationCommandServices(), as, distance);
-}
-
-/**
  * Finds the town nearest to given airport. Based on minimal manhattan distance to any airport's tile.
  * If two towns have the same distance, town with lower index is returned.
  * @param as airport's description

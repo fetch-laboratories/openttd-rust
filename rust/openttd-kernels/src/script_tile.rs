@@ -79,6 +79,12 @@ impl TransportType {
     /// Tile with road.
     pub const TRANSPORT_ROAD: Self =
         Self(crate::transport_type::TransportType::TRANSPORT_ROAD.to_underlying() as i32);
+    /// Tile with navigable waterways.
+    pub const TRANSPORT_WATER: Self =
+        Self(crate::transport_type::TransportType::TRANSPORT_WATER.to_underlying() as i32);
+    /// Tile with airport.
+    pub const TRANSPORT_AIR: Self =
+        Self(crate::transport_type::TransportType::TRANSPORT_AIR.to_underlying() as i32);
 }
 
 /// `ScriptTile::BuildType`: get the base cost for building/clearing several things.

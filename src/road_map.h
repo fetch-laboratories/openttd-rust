@@ -144,21 +144,6 @@ inline RoadType GetRoadType(Tile t, RoadTramType rtt)
 	return (rtt == RTT_TRAM) ? GetRoadTypeTram(t) : GetRoadTypeRoad(t);
 }
 
-/**
- * Get the present road types of a tile.
- * @param t The tile to query.
- * @return Present road types.
- */
-inline RoadTypes GetPresentRoadTypes(Tile t)
-{
-	RoadTypes result{};
-	if (MayHaveRoad(t)) {
-		if (GetRoadTypeRoad(t) != INVALID_ROADTYPE) result.Set(GetRoadTypeRoad(t));
-		if (GetRoadTypeTram(t) != INVALID_ROADTYPE) result.Set(GetRoadTypeTram(t));
-	}
-	return result;
-}
-
 inline bool HasRoadTypeRoad(Tile t)
 {
 	return GetRoadTypeRoad(t) != INVALID_ROADTYPE;

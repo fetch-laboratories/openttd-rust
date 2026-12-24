@@ -40,7 +40,7 @@ use crate::script_host::ScriptObject;
 
 /// The bytes a [`CommandPlan`] holds in place: the longest packed argument tuple without a
 /// string fits.
-const COMMAND_PLAN_CAPACITY: usize = 32;
+pub(crate) const COMMAND_PLAN_CAPACITY: usize = 32;
 
 crate::abi::service_table! {
     fn abi_service_table;

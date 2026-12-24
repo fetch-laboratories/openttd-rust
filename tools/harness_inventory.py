@@ -11,6 +11,10 @@ Native CTest case names are read from the registered src/tests sources at the
 tree and at --base-ref: a case that disappears needs a ctest: record naming it
 exactly, unless a source: record retires its whole file, and a new ctest: record
 names a case that exists at --base-ref and no longer exists in the tree (#856).
+
+A comparison that keeps running after part of it transferred prints fewer cases: its
+recorded line may shrink only where a `case:DRIVER: LINE` record names the base's
+exact line (#1345).
 """
 
 import argparse
@@ -228,6 +232,16 @@ def retirements(ref: str | None = None) -> set[str]:
         if path.endswith(".json")
         for record in json.loads(git("show", f"{ref}:{path}"))
         for item in record["retires"]
+    }
+
+
+def unretired_cases(
+    comparisons: Mapping[str, list[str]], retired: set[str]
+) -> dict[str, list[str]]:
+    """The base's case lines but those a case: record names exactly."""
+    return {
+        driver: [line for line in lines if f"case:{driver}: {line}" not in retired]
+        for driver, lines in comparisons.items()
     }
 
 
@@ -468,7 +482,9 @@ def main() -> int:
     )
     if base_case_errors:
         print(f"note: {len(base_case_errors)} unparsed TEST_CASE names at the base")
-    found += case_errors(base["comparisons"], expected["comparisons"])
+    found += case_errors(
+        unretired_cases(base["comparisons"], retirements()), expected["comparisons"]
+    )
     found += [f"scenario key read by no tool: {key}" for key in unread]
     for line in removals(recorded, base):
         print(f"recorded removal: {line}")

@@ -41,23 +41,23 @@ class CrashLogUnix : public CrashLog {
 	/** Signal that has been thrown. */
 	int signum;
 
-	void SurveyCrash(nlohmann::json &survey) const override
+	void SurveyCrash(JsonRef survey) const override
 	{
 		survey["id"] = signum;
 		survey["reason"] = strsignal(signum);
 	}
 
-	void SurveyStacktrace([[maybe_unused]] nlohmann::json &survey) const override
+	void SurveyStacktrace([[maybe_unused]] JsonRef survey) const override
 	{
 #if defined(__GLIBC__)
 		void *trace[64];
 		int trace_size = backtrace(trace, lengthof(trace));
 
-		survey = nlohmann::json::array();
+		survey.SetArray();
 
 		char **messages = backtrace_symbols(trace, trace_size);
 		for (int i = 0; i < trace_size; i++) {
-			survey.push_back(messages[i]);
+			survey.Append() = messages[i];
 		}
 		free(messages);
 #endif

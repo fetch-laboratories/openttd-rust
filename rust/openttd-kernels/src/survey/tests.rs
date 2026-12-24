@@ -1,0 +1,86 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+//! Expectations follow `survey.cpp`; those of the memory text are the original expression's
+//! own results.
+
+use super::*;
+use crate::company_type::CompanyID;
+use crate::industrytype::NativeVec;
+use crate::test_kit::TestCompanies;
+
+fn text(value: &Value) -> String {
+    let text = value.dump(-1).expect("nothing here fails to dump");
+    String::from_utf8(text).expect("a dump is UTF-8")
+}
+
+#[test]
+fn memory_is_rounded_up_and_loses_its_high_bits() {
+    for (memory, expected) in [
+        (0, "0 MiB"),
+        (1024, "4 MiB"),
+        (64 << 20, "64 MiB"),
+        ((64 << 20) + 1024, "128 MiB"),
+        (512 << 20, "512 MiB"),
+        ((512 << 20) + 1024, "1 GiB"),
+        (16_751_108_096, "16 GiB"),
+        (4 << 40, "0 MiB"),
+        ((4 << 40) + (100 << 20), "128 MiB"),
+        (u64::MAX, "0 MiB"),
+    ] {
+        assert_eq!(survey_memory_to_text(memory), expected, "{memory}");
+    }
+}
+
+#[test]
+fn a_human_company_has_every_vehicle_type_and_infrastructure_count() {
+    let mut companies = TestCompanies::new();
+    let c = companies.add(CompanyID::from_base(3), |c| {
+        for (r#type, count) in c.group_all.iter_mut().zip([5, 6, 7, 65535]) {
+            r#type.num_vehicle = count;
+        }
+        c.infrastructure.rail[0] = 10;
+        c.infrastructure.rail[1] = u32::MAX;
+        c.infrastructure.signal = 11;
+        c.infrastructure.water = 12;
+        c.infrastructure.station = 13;
+        c.infrastructure.airport = 14;
+    });
+    let mut survey = Value::Null;
+    survey_company(&mut survey, c, std::ptr::null());
+    assert_eq!(
+        text(&survey),
+        concat!(
+            r#"{"infrastructure":{"airport":14,"rail":9,"road":0,"signal":11,"station":13,"#,
+            r#""tram":0,"water":12},"type":"human","#,
+            r#""vehicles":{"aircraft":65535,"roadveh":6,"ship":7,"train":5}}"#,
+        )
+    );
+}
+
+#[test]
+fn dates_are_padded_and_count_months_from_one() {
+    assert_eq!(format_date(1950, 0, 1, 0), "1950-01-01 (0)");
+    assert_eq!(format_date(7, 11, 31, 73), "0007-12-31 (73)");
+    assert_eq!(format_date(5_000_000, 8, 9, 5), "5000000-09-09 (5)");
+}
+
+#[test]
+fn a_grf_shows_its_id_in_file_order() {
+    let mut config = GRFConfig::new(NativeVec::new());
+    config.ident.grfid = 0x0403_0201;
+    config.ident.md5sum = std::array::from_fn(|i| 0xF8_u8.wrapping_add(i.to_le_bytes()[0]));
+    config.status = GRFStatus::GCS_NOT_FOUND;
+    config.palette = 0x1D;
+    config.flags.set(GRFConfigFlag::Static);
+    config.param.push(0);
+    config.param.push(u32::MAX);
+    let mut survey = Value::Null;
+    survey_grf(&mut survey, &config);
+    assert_eq!(
+        text(&survey),
+        concat!(
+            r#"{"01020304":{"blitter":"32bpp","is_static":true,"#,
+            r#""md5sum":"F8F9FAFBFCFDFEFF0001020304050607","palette":"any","#,
+            r#""parameters":[0,4294967295],"status":"not found"}}"#,
+        )
+    );
+}

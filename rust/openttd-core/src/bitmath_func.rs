@@ -31,7 +31,8 @@ pub fn clr_bit(value: &mut u32, bit: u8) -> u32 {
 
 /// `HasExactlyOneBit`: tests whether `value` has exactly 1 bit set.
 #[must_use]
-pub const fn has_exactly_one_bit(value: u8) -> bool {
+pub fn has_exactly_one_bit(value: impl Into<u32>) -> bool {
+    let value = value.into();
     value != 0 && value & value.wrapping_sub(1) == 0
 }
 

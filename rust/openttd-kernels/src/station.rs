@@ -1005,6 +1005,14 @@ pub(crate) unsafe fn get_acceptance_around_station(
     }
     acceptance
 }
+/// `st->catchment_tiles.tile == INVALID_TILE`: whether the station has no catchment.
+/// # Safety
+/// `st` is a live station.
+#[expect(unsafe_code, reason = "a field-sized load of the live catchment")]
+pub(crate) unsafe fn catchment_is_empty(st: *mut BaseStation) -> bool {
+    // SAFETY: The caller's contract.
+    unsafe { (*catchment(st)).tiles.area.tile == TileIndex::INVALID_TILE }
+}
 /// Visit each tile of a live catchment by explicit bitmap iteration.
 /// # Safety
 /// `st` is a live station whose catchment the visits do not reset.
