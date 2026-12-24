@@ -25,8 +25,8 @@
 //! `always_accepts`, and `activity`. `LinkGraph` and `LinkGraphJob` storage is Rust-owned
 //! (`RustPool`-backed `OpenTTDLiveGraph` in `crate::linkgraph::live` and
 //! `OpenTTDLinkGraphJobRecord` behind C++ shells in `src/linkgraph/{linkgraph,linkgraphjob}.h`);
-//! native C++ retains the `Station` and `Waypoint` shells, the `GoodsEntry` data containers
-//! reached via `Links`, text effects and `LinkGraph`/`LinkGraphJob` C++ shells.
+//! native C++ retains the `Station` and `Waypoint` shells, text effects and
+//! `LinkGraph`/`LinkGraphJob` C++ shells. The station record owns each `GoodsEntry`'s data.
 //!
 //! A record's address remains stable for the shell lifetime, including indexed loading and
 //! retired-station reuse. Each `QueueEntry` stays raw-owned without `&mut` or `Box` reborrows
@@ -1857,6 +1857,7 @@ fn show_or_update_filling_percent(
 )]
 pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading) {
     let curr_station = Station::get(w.shared(), front_v.last_station_visited());
+    // SAFETY: `Station::get` returned a live station, and no queue node is borrowed here.
     unsafe {
         loading_vehicles_push_back(curr_station, front_v.0.as_ptr());
     }
