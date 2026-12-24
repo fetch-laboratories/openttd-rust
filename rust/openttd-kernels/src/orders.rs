@@ -3101,10 +3101,10 @@ pub(crate) fn get_location(
     match order.get_type() {
         OrderType::OT_GOTO_WAYPOINT | OrderType::OT_GOTO_STATION | OrderType::OT_IMPLICIT => {
             if airport && v.r#type() == VehicleType::VEH_AIRCRAFT {
-                return TileIndex::from_base((s.station_commands().airport_tile)(Station::get(
+                return crate::station_base::Airport::tile(Station::get(
                     s.shared(),
                     order.get_destination().to_station_id(),
-                )));
+                ));
             }
             base_station_base::xy(BaseStation::get(
                 s.shared(),
@@ -4164,12 +4164,13 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
     update_order_dest(v, list, order, 0, false, s) && may_reverse
 }
 
-/// `Station::Get(st)->ship_station.tile`, read in place through the station command table's
-/// `ship_station` accessor.
+/// `Station::Get(st)->ship_station.tile`.
 #[expect(unsafe_code, reason = "field-sized read of a ship station area")]
 fn ship_station_tile(st: StationID, s: &Leaves) -> TileIndex {
-    let area = (s.station_commands().ship_station_area)(Station::get(s.shared(), st));
-    read_field!(area, tile)
+    read_field!(
+        base_station_base::ship_station(Station::get(s.shared(), st)),
+        tile
+    )
 }
 
 /// `CmdInsertOrder`'s arguments.

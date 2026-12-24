@@ -378,7 +378,7 @@ impl Ctx<'_> {
             if is_in_use(wp)
                 || base_station_base::string_id(wp) != str
                 || base_station_base::owner(wp) != cid
-                || (self.s.road_waypoint)(wp) != is_road
+                || crate::waypoint_base::is_road(wp) != is_road
             {
                 continue;
             }
@@ -777,7 +777,7 @@ impl Ctx<'_> {
         }
         if !wp.is_null() {
             /* Reuse an existing waypoint. */
-            if !(self.s.road_waypoint)(wp) {
+            if !crate::waypoint_base::is_road(wp) {
                 return crate::command_func::cmd_error(cost);
             }
             if base_station_base::owner(wp) != (self.shared.current_company)() {
@@ -801,7 +801,7 @@ impl Ctx<'_> {
         }
         if wp.is_null() {
             wp = (self.s.new_waypoint)(start_tile.base());
-            (self.s.set_road_waypoint)(wp);
+            crate::waypoint_base::set_road(wp);
         } else if !is_in_use(wp) {
             /* Move existing (recently deleted) waypoint to the new location */
             base_station_base::set_xy(wp, start_tile);
@@ -813,15 +813,11 @@ impl Ctx<'_> {
         if !roadstopspec.is_null() {
             /* Include this road stop spec's animation trigger bitmask
              * in the station's cached copy. */
-            let roadstops = crate::newgrf_roadstop::services();
-            roadstops.set_cached_roadstop_anim_triggers(
+            base_station_base::set_cached_roadstop_anim_triggers(
                 wp,
-                roadstops
-                    .cached_roadstop_anim_triggers(wp)
-                    .with(crate::raw_field::read_field!(
-                        roadstopspec,
-                        animation.triggers
-                    )),
+                base_station_base::cached_roadstop_anim_triggers(wp).with(
+                    crate::raw_field::read_field!(roadstopspec, animation.triggers),
+                ),
             );
         }
         base_station_base::set_delete_ctr(wp, 0);
@@ -864,7 +860,7 @@ impl Ctx<'_> {
             if crate::station_map::is_road_waypoint_tile(tile, self.shared) {
                 self.remove_road_waypoint_stop(ret, tile, flags, replacement_spec_index);
             }
-            self.area_add((self.s.road_waypoint_tile_area)(wp), cur_tile);
+            self.area_add(base_station_base::road_waypoint_area(wp), cur_tile);
             self.before_add_tile(ret, wp, cur_tile, StationRectMode::ADD_TRY);
             /* Update company infrastructure counts. If the current tile is a normal road tile, remove the old
              * bits first. */

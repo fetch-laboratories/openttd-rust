@@ -18,22 +18,12 @@
 #include "cargo_payment_ffi.h"
 struct OpenTTDBaseStation;
 extern "C" uint64_t openttd_rust_station_acceptance_mask(OpenTTDBaseStation *);
-struct OpenTTDStationCargo {
-	uint32_t max_waiting_cargo;
-	uint8_t status, time_since_pickup, rating, last_speed, last_age, amount_fract;
-};
-struct OpenTTDStationFields {
-	uint64_t always_accepted;
-	uint8_t time_since_load, time_since_unload, last_vehicle_type;
-};
 /* Each BaseStation shell owns one stable record (`base_station_base.rs`), created for ordinary and
- * indexed allocation and destroyed after its derived shell and cargo storage; facade references,
- * saving and legacy loading alias its scalars. Cargo status is a native EnumBitSet<uint8_t> that Rust reads only as bytes.
+ * indexed allocation and destroyed after its derived shell and cargo storage.
  * Queue nodes keep std::list identity and erase semantics; the save facade loads into a call-local
  * std::list. Cargo Stage/Unload can reenter payment, delivery and industry owners.
  * Queue reads require live entries and erase requires an entry from that owner; with_* callbacks
- * run once while native iterator frames live. GRF/engine handles keep their registry lifetime,
- * and native scalar aliases cannot overlap Rust references during world callbacks. */
+ * run once while native iterator frames live. GRF/engine handles keep their registry lifetime. */
 struct OpenTTDStationServices;
 struct OpenTTDStationLinks;
 struct OpenTTDStationLoading;
@@ -45,8 +35,6 @@ extern "C" {
 uint8_t openttd_rust_goods_convert_state(uint8_t status);
 OpenTTDBaseStation *openttd_rust_base_station_new();
 void openttd_rust_base_station_delete(OpenTTDBaseStation *);
-OpenTTDStationFields *openttd_rust_station_service_fields(OpenTTDBaseStation *);
-OpenTTDStationCargo *openttd_rust_station_service_cargo(OpenTTDBaseStation *, uint8_t);
 size_t openttd_rust_station_queue_size(const OpenTTDBaseStation *);
 void openttd_rust_station_queue_push(OpenTTDBaseStation *, OpenTTDVehicle *);
 void openttd_rust_station_queue_remove(OpenTTDBaseStation *, OpenTTDVehicle *);

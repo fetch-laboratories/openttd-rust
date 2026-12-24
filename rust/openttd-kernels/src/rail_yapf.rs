@@ -505,8 +505,6 @@ impl<T: Types<PfDestination = Self>> PfDestination<T> for CYapfDestinationTileOr
             }
             pf.dest.dest_tile = calc_closest_station_tile(
                 pf.s,
-                // SAFETY: The shared table returns the static station command table.
-                unsafe { &*(pf.s.station_commands)() },
                 &pf.world,
                 order.get_destination().to_station_id(),
                 v.tile(),

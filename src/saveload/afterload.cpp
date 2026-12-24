@@ -52,6 +52,7 @@
 #include "../subsidy_base.h"
 #include "../subsidy_func.h"
 #include "../newgrf.h"
+#include "../newgrf_airport.h"
 #include "../newgrf_station.h"
 #include "../engine_func.h"
 #include "../rail_gui.h"
@@ -186,9 +187,9 @@ static void InitializeWindowsAndCaches()
 		}
 	}
 	for (Station *s : Station::Iterate()) {
-		if (s->airport.psa != nullptr) {
-			s->airport.psa->Record().base.feature = GSF_AIRPORTS;
-			s->airport.psa->Record().base.tile = s->airport.tile.base();
+		if (s->Record().airport.psa != nullptr) {
+			s->Record().airport.psa->Record().base.feature = GSF_AIRPORTS;
+			s->Record().airport.psa->Record().base.tile = s->Record().airport.tile.base();
 		}
 	}
 	for (Town *t : _town_pool.Iterate()) {
@@ -581,7 +582,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_106)) {
 		/* no station is determined by 'tile == INVALID_TILE' now (instead of '0') */
 		for (Station *st : Station::Iterate()) {
-			if (st->airport.tile       == 0) st->airport.tile = INVALID_TILE;
+			if (st->Record().airport.tile       == 0) st->Record().airport.tile = INVALID_TILE;
 			if (st->Record().train_station.tile == 0) st->Record().train_station.tile   = INVALID_TILE;
 		}
 
@@ -784,7 +785,7 @@ bool AfterLoadGame()
 							RoadStop *rs = NewRoadStop(t);
 
 							RoadStop **head =
-								IsTruckStop(t) ? &st->truck_stops : &st->bus_stops;
+								IsTruckStop(t) ? &st->Record().truck_stops : &st->Record().bus_stops;
 							*head = rs;
 						}
 						break;
@@ -795,7 +796,7 @@ bool AfterLoadGame()
 						 * DeleteOilRig asserts on the correct type, and
 						 * setting it unconditionally does not hurt.
 						 */
-						Station::GetByTile(t)->airport.type = AT_OILRIG;
+						Station::GetByTile(t)->Record().airport.type = AT_OILRIG;
 
 						/* Very old savegames sometimes have phantom oil rigs, i.e.
 						 * an oil rig which got shut down, but not completely removed from
@@ -1107,7 +1108,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_26)) {
 		for (Station *st : Station::Iterate()) {
-			st->last_vehicle_type = VEH_INVALID;
+			st->Record().last_vehicle_type = VEH_INVALID;
 		}
 	}
 
@@ -1301,9 +1302,10 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_74)) {
 		for (Station *st : Station::Iterate()) {
-			for (GoodsEntry &ge : st->goods) {
+			for (CargoType cargo = 0; cargo < NUM_CARGO; ++cargo) {
+				OpenTTDGoodsEntry &ge = st->Record().goods[cargo];
 				ge.last_speed = 0;
-				if (ge.AvailableCount() != 0) ge.status.Set(GoodsEntry::State::Rating);
+				if (st->goods[cargo].AvailableCount() != 0) ge.status.Set(GoodsEntry::State::Rating);
 			}
 		}
 	}
@@ -1465,7 +1467,7 @@ bool AfterLoadGame()
 		/* Station can get named based on an industry type, but the current ones
 		 * are not, so mark them as if they are not named by an industry. */
 		for (Station *st : Station::Iterate()) {
-			st->indtype = IT_INVALID;
+			st->Record().indtype = IT_INVALID;
 		}
 	}
 
@@ -1694,17 +1696,17 @@ bool AfterLoadGame()
 	/* Oilrig was moved from id 15 to 9. */
 	if (IsSavegameVersionBefore(SLV_139)) {
 		for (Station *st : Station::Iterate()) {
-			if (st->airport.tile != INVALID_TILE && st->airport.type == 15) {
-				st->airport.type = AT_OILRIG;
+			if (st->Record().airport.tile != INVALID_TILE && st->Record().airport.type == 15) {
+				st->Record().airport.type = AT_OILRIG;
 			}
 		}
 	}
 
 	if (IsSavegameVersionBefore(SLV_140)) {
 		for (Station *st : Station::Iterate()) {
-			if (st->airport.tile != INVALID_TILE) {
-				st->airport.w = st->airport.GetSpec()->size_x;
-				st->airport.h = st->airport.GetSpec()->size_y;
+			if (st->Record().airport.tile != INVALID_TILE) {
+				st->Record().airport.w = GetStationAirportSpec(st)->size_x;
+				st->Record().airport.h = GetStationAirportSpec(st)->size_y;
 			}
 		}
 	}
@@ -1722,7 +1724,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_145)) {
 		for (Station *st : Station::Iterate()) {
-			if (st->Record().facilities.Test(StationFacility::Airport)) st->airport.rotation = DIR_N;
+			if (st->Record().facilities.Test(StationFacility::Airport)) st->Record().airport.rotation = DIR_N;
 		}
 	}
 
@@ -2014,22 +2016,22 @@ bool AfterLoadGame()
 		if (!IsSavegameVersionBefore(SLV_145)) {
 			for (Station *st : Station::Iterate()) {
 				if (!st->Record().facilities.Test(StationFacility::Airport)) continue;
-				assert(st->airport.psa != nullptr);
+				assert(st->Record().airport.psa != nullptr);
 
 				/* Check if the old storage was empty. */
 				bool is_empty = true;
-				for (uint i = 0; i < sizeof(st->airport.psa->Record().storage); i++) {
-					if (st->airport.psa->GetValue(i) != 0) {
+				for (uint i = 0; i < sizeof(st->Record().airport.psa->Record().storage); i++) {
+					if (st->Record().airport.psa->GetValue(i) != 0) {
 						is_empty = false;
 						break;
 					}
 				}
 
 				if (!is_empty) {
-					st->airport.psa->Record().base.grfid = _airport_mngr.mappings[st->airport.type].grfid;
+					st->Record().airport.psa->Record().base.grfid = _airport_mngr.mappings[st->Record().airport.type].grfid;
 				} else {
-					delete st->airport.psa;
-					st->airport.psa = nullptr;
+					delete st->Record().airport.psa;
+					st->Record().airport.psa = nullptr;
 
 				}
 			}
@@ -2270,13 +2272,13 @@ bool AfterLoadGame()
 		for (Station *st : Station::Iterate()) {
 			if (IsTileType(st->Record().xy, MP_STATION) && IsOilRig(st->Record().xy)) {
 				/* Industry tile is always adjacent during construction by TileDiffXY(0, 1) */
-				st->industry = GetIndustryByTile(st->Record().xy + TileDiffXY(0, 1));
-				st->industry->neutral_station = st->record;
+				st->Record().industry = GetIndustryByTile(st->Record().xy + TileDiffXY(0, 1));
+				st->Record().industry->neutral_station = st->record;
 			}
 		}
 	} else {
 		/* Link neutral station back to industry, as this is not saved. */
-		for (Industry *ind : _industry_pool.Iterate()) if (ind->neutral_station != nullptr) Station::From(ind->neutral_station->shell)->industry = ind;
+		for (Industry *ind : _industry_pool.Iterate()) if (ind->neutral_station != nullptr) Station::From(ind->neutral_station->shell)->Record().industry = ind;
 	}
 
 	if (IsSavegameVersionBefore(SLV_TREES_WATER_CLASS)) openttd_rust_afterload_tree_water_class(&GetRustSharedServices());
@@ -2291,7 +2293,7 @@ bool AfterLoadGame()
 			}
 			/* Add docks and oilrigs to Station::ship_station. */
 			if (IsTileType(t, MP_STATION)) {
-				if (IsDock(t) || IsOilRig(t)) Station::GetByTile(t)->ship_station.Add(t);
+				if (IsDock(t) || IsOilRig(t)) Station::GetByTile(t)->Record().ship_station.Add(t);
 			}
 		}
 	}
@@ -2299,7 +2301,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_REPAIR_OBJECT_DOCKING_TILES)) {
 		/* Placing objects on docking tiles was not updating adjacent station's docking tiles. */
 		for (Station *st : Station::Iterate()) {
-			if (st->ship_station.tile != INVALID_TILE) UpdateStationDockingTiles(st);
+			if (st->Record().ship_station.tile != INVALID_TILE) UpdateStationDockingTiles(st);
 		}
 	}
 

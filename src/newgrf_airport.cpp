@@ -32,15 +32,12 @@
 const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 {
 	static const OpenTTDAirportResolverServices services{
-		.airport_psa = RustStationAirportPSA,
 		.dummy_fta = RustDummyAirportFTA(),
 		.dummy_spec = &_dummy_airport_spec,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<AirportResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.fta_heading = RustAirportLayoutHeading,
 		.fta_position = [](const AirportFTAClass *fta, uint32_t index) noexcept { return fta->layout[index].position; },
-		.layout = RustStationAirportLayout,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<AirportResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
-		.set_airport_psa = RustStationSetAirportPSA,
 		.shared = &GetRustSharedServices(),
 		.storage = &GetRustStorageServices(),
 		.vehicles = &GetRustVehicleServices(),

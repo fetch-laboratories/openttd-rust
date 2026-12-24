@@ -382,7 +382,7 @@
 
 	int num = 0;
 	for (const Station *st : Station::Iterate()) {
-		if (st->Record().town == t && st->Record().facilities.Test(StationFacility::Airport) && st->airport.type != AT_OILRIG) num++;
+		if (st->Record().town == t && st->Record().facilities.Test(StationFacility::Airport) && st->Record().airport.type != AT_OILRIG) num++;
 	}
 	return std::max(0, 2 - num);
 }

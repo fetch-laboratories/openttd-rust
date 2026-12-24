@@ -693,24 +693,16 @@ fn ship_accelerate(t: &Tables<'_>, v: VehicleRef) -> u32 {
 }
 
 /// `ShipArrivesAt`: ship arrives at a dock. If it is the first time, send out a news item.
-#[allow(unsafe_code)]
 fn ship_arrives_at(t: &Tables<'_>, v: VehicleRef, st: *mut BaseStation) {
     let index = base_station_base::index(st);
-    // The live station's field, resolved in this serialized entry; byte-sized loads and
-    // stores below.
-    let had_vehicle_of_type = (t.ss.station_had_vehicle_of_type_field)(st);
     /* Check if station was ever visited before */
-    // SAFETY: As `had_vehicle_of_type`.
-    if StationHadVehicleOfType::from_underlying(unsafe { *had_vehicle_of_type })
-        & StationHadVehicleOfType::HVOT_SHIP
+    if base_station_base::had_vehicle_of_type(st) & StationHadVehicleOfType::HVOT_SHIP
         == StationHadVehicleOfType::HVOT_NONE
     {
-        // SAFETY: As `had_vehicle_of_type`.
-        unsafe {
-            *had_vehicle_of_type = (StationHadVehicleOfType::from_underlying(*had_vehicle_of_type)
-                | StationHadVehicleOfType::HVOT_SHIP)
-                .to_underlying();
-        };
+        base_station_base::set_had_vehicle_of_type(
+            st,
+            base_station_base::had_vehicle_of_type(st) | StationHadVehicleOfType::HVOT_SHIP,
+        );
 
         add_vehicle_news_item(
             &get_encoded_string(
@@ -1128,15 +1120,14 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                             && t.world().is_docking_tile(gp.new_tile)
                         {
                             /* Process station in the orderlist. */
-                            let runtime = crate::newgrf_airport::runtime();
                             let st = Station::get(
                                 t.ss,
                                 v.v.current_order().get_destination().to_station_id(),
                             );
-                            let commands = runtime.commands();
                             let index = base_station_base::index(st);
                             // SAFETY: The live station's docking area, read in place.
-                            let docking_station = unsafe { *(commands.docking_area)(st) };
+                            let docking_station =
+                                unsafe { *base_station_base::docking_station(st) };
                             if docking_station.contains(gp.new_tile, t.map())
                                 && is_ship_destination_tile(t.world(), gp.new_tile, index)
                             {

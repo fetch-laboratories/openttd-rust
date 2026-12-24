@@ -189,12 +189,12 @@ void CheckCaches()
 		/* Check docking tiles */
 		TileArea ta;
 		std::map<TileIndex, bool> docking_tiles;
-		for (TileIndex tile : st->docking_station) {
+		for (TileIndex tile : st->Record().docking_station) {
 			ta.Add(tile);
 			docking_tiles[tile] = IsDockingTile(tile);
 		}
 		UpdateStationDockingTiles(st);
-		if (ta.tile != st->docking_station.tile || ta.w != st->docking_station.w || ta.h != st->docking_station.h) {
+		if (ta.tile != st->Record().docking_station.tile || ta.w != st->Record().docking_station.w || ta.h != st->Record().docking_station.h) {
 			Debug(desync, 2, "warning: station docking mismatch: station {}, company {}", st->index, st->Record().owner);
 		}
 		for (TileIndex tile : ta) {

@@ -9,10 +9,10 @@
 //! topology and occupancy. A stop is a [`RoadStop`] record of the road stop pool
 //! (`roadstop_base.rs`), live from its creation to its deletion; the `BaseEntry` stop of a
 //! drive-through line owns the [`Entries`] every stop of the line points at. The game-state
-//! mutex serialises every access, and each reads or writes one field. The heads of the stop
-//! lists, the map and the vehicle hash stay native.
+//! mutex serialises every access, and each reads or writes one field.
 #![allow(unsafe_code, clippy::many_single_char_names)]
 use crate::base_station_base::BaseStation;
+use crate::base_station_base::Station;
 use crate::bitmath_func::{has_bit, sb, set_bit};
 use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
 use crate::direction_func::dir_to_diag_dir;
@@ -28,6 +28,7 @@ use crate::roadstop_base::{
 use crate::roadveh::RoadVehicleStates;
 use crate::services::Services;
 use crate::services_assert::native_assert;
+use crate::station_base::get_primary_road_stop;
 use crate::station_type::RoadStopType;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::vehicle::VehicleRef;
@@ -38,23 +39,9 @@ use crate::vehicle_type::VehicleType;
 #[allow(clippy::cast_possible_truncation)] // TILE_SIZE is 16.
 const TILE_UNITS: u16 = TILE_SIZE as u16;
 
-/// Native road stop services, reached through the shared table.
-#[repr(C)]
-pub struct RoadStopServices {
-    /// `Station::GetByTile(tile)->GetPrimaryRoadStop(type)`.
-    pub primary: extern "C" fn(u32, RoadStopType) -> *mut RoadStop,
-    /// The station's bus or truck stop list head.
-    pub head: extern "C" fn(*mut BaseStation, bool) -> *mut RoadStop,
-}
-
 /// Map dimensions read at the entry's use.
 fn map(s: &Services) -> Map {
     s.map()
-}
-
-fn table(s: &Services) -> &RoadStopServices {
-    // SAFETY: The shared table returns a static immutable table.
-    unsafe { &*(s.road_stops)() }
 }
 
 /// `RoadVehicle::IsBus`: check whether a roadvehicle is a bus.
@@ -65,21 +52,18 @@ pub(crate) fn is_bus(v: VehicleRef) -> bool {
         CargoClasses::from_element(CargoClass::Passengers),
     )
 }
-/// `Station::GetPrimaryRoadStop(type)`, with the truck stops for `truck`.
-pub(crate) fn primary_road_stop(
-    s: &Services,
-    station: *mut BaseStation,
-    truck: bool,
-) -> *mut RoadStop {
-    (table(s).head)(station, truck)
-}
 /// `Station::GetPrimaryRoadStop(const RoadVehicle *)`.
 pub(crate) fn primary_for_vehicle(
     s: &Services,
     station: *mut BaseStation,
     v: VehicleRef,
 ) -> *mut RoadStop {
-    let head = primary_road_stop(s, station, !is_bus(v));
+    let r#type = if is_bus(v) {
+        RoadStopType::Bus
+    } else {
+        RoadStopType::Truck
+    };
+    let head = get_primary_road_stop(station, r#type);
     accessible(s, head, v)
 }
 /// `RoadStop::GetNextRoadStop`: get the next road stop accessible by this
@@ -194,13 +178,14 @@ pub(crate) fn is_drive_through_road_stop_continuation(
 
 /// `RoadStop::GetByTile`: find a roadstop at given tile.
 pub(crate) fn get_by_tile(s: &Services, tile: TileIndex, kind: RoadStopType) -> *mut RoadStop {
-    let mut rs = (table(s).primary)(tile.base(), kind);
+    let world = World::new(s);
+    let mut rs = get_primary_road_stop(Station::get_by_tile(&world, tile), kind);
     loop {
         if xy(rs) == tile {
             return rs;
         }
         let next = next(rs);
-        native_assert!(World::new(s).assertions() => !next.is_null());
+        native_assert!(world.assertions() => !next.is_null());
         rs = next;
     }
 }
@@ -755,37 +740,10 @@ fn after_load_road_stops(s: &Services) {
     }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRoadStopServices" ["probe"] => crate::road_stop::RoadStopServices {
-        primary,
-        head,
-    };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::map_func::fixture::TestMap;
-    use std::cell::Cell;
-
-    thread_local! {
-        /// The head of the station's bus stops.
-        static HEAD: Cell<*mut RoadStop> = const { Cell::new(std::ptr::null_mut()) };
-        static STOPS: RoadStopServices = const {
-            RoadStopServices {
-                primary,
-                head: crate::test_tables::unreachable2,
-            }
-        };
-    }
-    extern "C" fn primary(_: u32, kind: RoadStopType) -> *mut RoadStop {
-        assert_eq!(kind, RoadStopType::Bus);
-        HEAD.get()
-    }
-    extern "C" fn road_stops() -> *const RoadStopServices {
-        STOPS.with(std::ptr::from_ref)
-    }
 
     /// Cleaning the pool frees a drive-through line's shared entries with the line's one
     /// `BaseEntry` stop, wherever it sits among the deleted. A freed index is then reused by a
@@ -796,7 +754,11 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         assert_eq!(ROADSTOP_POOL.num_items(), 0);
-        let mut map = TestMap::new(6, 6).with_shared(|s| s.road_stops = road_stops);
+        let (station_pool, station) = crate::test_kit::TestStations::one(
+            crate::station_type::StationID::from_base(0),
+            |_| (),
+        );
+        let mut map = TestMap::new(6, 6).with_shared(|s| s.station_pool = station_pool);
         // Two drive-through bus stops of station 0 along the X axis.
         let tiles = [5 + 64 * 5, 6 + 64 * 5].map(TileIndex::from_base);
         for tile in tiles {
@@ -817,7 +779,7 @@ mod tests {
             } else {
                 [tiles[1], tiles[0]].map(|tile| RoadStop::create(s, tile))
             };
-            HEAD.set(stops[0]);
+            crate::base_station_base::set_bus_stops(station, stops[0]);
             set_next(stops[0], stops[1]);
             for stop in stops {
                 make_drive_through(s, stop);

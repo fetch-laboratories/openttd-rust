@@ -8,10 +8,11 @@
 //! The base station record of `base_station_base.h` and the station pool's statics.
 //!
 //! [`BaseStation`] is one Rust allocation beside each native `Station` or `Waypoint` shell: the
-//! members the two kinds share, which C++ reads in place, then the cargo service state only Rust
-//! reaches. The first member of the shell's `BaseStation` creates it, binds it at the shell's
-//! pool index and frees it after every other member, so an ID resolves to a live record with
-//! loads alone from the start of construction to the end of destruction, in cleaning too.
+//! members of `BaseStation`, `Station` and `Waypoint` that both languages read in place, then the
+//! loading queue and the catchment, which only Rust reaches. The first member of the shell's
+//! `BaseStation` creates it, binds it at the shell's pool index and frees it after every other
+//! member, so an ID resolves to a live record with loads alone from the start of construction to
+//! the end of destruction, in cleaning too.
 //!
 //! A record pointer is a live record, serialized by the game-state mutex for the synchronous
 //! call. Each member access is one field-sized load or store at the original's observation
@@ -20,20 +21,32 @@
 //! One pool serves stations and waypoints: [`BaseStation`]'s statics take both,
 //! [`Station`]'s and [`Waypoint`]'s only their own kind.
 
+use crate::cargo_type::{CargoType, CargoTypes};
 use crate::company_type::{CompanyID, Owner};
+use crate::industry::Industry;
+use crate::industry_type::IndustryType;
 use crate::map_func::World;
 use crate::pool::{PoolId, TypedPool};
 use crate::raw_field::{read_field, write_field};
+use crate::roadstop_base::RoadStop;
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::station::{Catchment, StationRect};
-use crate::station_service::{CargoFields, Fields, QueueEntry};
-use crate::station_type::{BaseStationShell, StationFacilities, StationFacility, StationID};
+use crate::station_base::{Airport, GoodsEntry};
+use crate::station_service::QueueEntry;
+use crate::station_type::{
+    BaseStationShell, StationAnimationTriggers, StationFacilities, StationFacility,
+    StationHadVehicleOfType, StationID, StationRandomTriggers,
+};
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarDate;
 use crate::town_type::TownHandle;
+use crate::vehicle_type::VehicleType;
+
+/// `NUM_CARGO`, as the bound of `Station::goods`.
+const NUM_CARGO: usize = CargoType::NUM_CARGO.base() as usize;
 
 /// Native `StationRect::StationRectMode`, retaining the original byte domain.
 #[repr(transparent)]
@@ -51,8 +64,9 @@ impl StationRectMode {
 
 crate::abi::shared_records! {
     fn abi_record;
-    /// The members of `BaseStation` that both languages access in place, with
-    /// `Waypoint::town_cn`: the prefix of [`BaseStation`].
+    /// The members of `BaseStation`, `Station` and `Waypoint` that both languages access in
+    /// place: the prefix of [`BaseStation`]. A waypoint leaves `Station`'s at their defaults, and
+    /// a station `Waypoint`'s.
     #[derive(Debug)]
     "OpenTTDBaseStation" ["base_station"] => pub struct Members {
         /// The native shell, which owns and binds this record.
@@ -79,9 +93,60 @@ crate::abi::shared_records! {
         pub delete_ctr: u8,
         /// NOSAVE: Station spread out rectangle maintained by `StationRect::xxx()` functions.
         pub rect: StationRect => "StationRect",
-        /// `Waypoint::town_cn`: the N-1th waypoint for this town (consecutive number). Unused in
-        /// a station.
+        /// Random bits assigned to this station
+        pub random_bits: u16,
+        /// Waiting triggers (`NewGRF`), shared by all station parts/tiles, road stops, ...
+        /// essentially useless and broken by design.
+        pub waiting_random_triggers: StationRandomTriggers => "StationRandomTriggers",
+        /// NOSAVE: Combined animation trigger bitmask, used to determine if trigger processing
+        /// should happen.
+        pub cached_anim_triggers: StationAnimationTriggers => "StationAnimationTriggers",
+        /// NOSAVE: Combined animation trigger bitmask for road stops, used to determine if
+        /// trigger processing should happen.
+        pub cached_roadstop_anim_triggers: StationAnimationTriggers => "StationAnimationTriggers",
+        /// NOSAVE: Combined cargo trigger bitmask
+        pub cached_cargo_triggers: CargoTypes => "CargoTypes",
+        /// NOSAVE: Combined cargo trigger bitmask for road stops
+        pub cached_roadstop_cargo_triggers: CargoTypes => "CargoTypes",
+        /// `Station::bus_stops`: all the road stops. While a save loads it holds the reference
+        /// number until pointer fixing.
+        pub bus_stops: *mut RoadStop => "RoadStop *",
+        /// `Station::bus_station`: tile area the bus 'station' part covers.
+        pub bus_station: TileArea => "TileArea",
+        /// `Station::truck_stops`: all the truck stops, as `bus_stops`.
+        pub truck_stops: *mut RoadStop => "RoadStop *",
+        /// `Station::truck_station`: tile area the truck 'station' part covers.
+        pub truck_station: TileArea => "TileArea",
+        /// `Station::airport`: tile area the airport covers.
+        pub airport: Airport,
+        /// `Station::ship_station`: tile area the ship 'station' part covers.
+        pub ship_station: TileArea => "TileArea",
+        /// `Station::docking_station`: tile area the docking tiles cover.
+        pub docking_station: TileArea => "TileArea",
+        /// `Station::indtype`: industry type to get the name from.
+        pub indtype: IndustryType => "IndustryType",
+        /// `Station::had_vehicle_of_type`.
+        pub had_vehicle_of_type: StationHadVehicleOfType => "StationHadVehicleOfType",
+        /// `Station::time_since_load`.
+        pub time_since_load: u8,
+        /// `Station::time_since_unload`.
+        pub time_since_unload: u8,
+        /// `Station::last_vehicle_type`.
+        pub last_vehicle_type: u8,
+        /// `Station::always_accepted`: bitmask of always accepted cargo types (by houses, HQs,
+        /// industry tiles when industry doesn't accept cargo).
+        pub always_accepted: CargoTypes => "CargoTypes",
+        /// `Station::goods`: goods at this station. The cargo and flow data stay in the shell.
+        pub goods: [GoodsEntry; NUM_CARGO],
+        /// `Station::industry`: NOSAVE: associated industry for neutral stations. (Rebuilt on
+        /// load from Industry->st)
+        pub industry: *mut Industry => "Industry *",
+        /// `Waypoint::town_cn`: the N-1th waypoint for this town (consecutive number).
         pub town_cn: u16,
+        /// `Waypoint::waypoint_flags`: waypoint flags, see `WaypointFlags`.
+        pub waypoint_flags: u16,
+        /// `Waypoint::road_waypoint_area`: tile area the road waypoint part covers.
+        pub road_waypoint_area: TileArea => "TileArea",
     }
 }
 
@@ -89,11 +154,7 @@ crate::abi::shared_records! {
 #[derive(Debug)]
 #[repr(C)]
 pub struct BaseStation {
-    members: Members,
-    /// The station-level service scalars.
-    pub(crate) fields: Fields,
-    /// The Rust-owned part of `Station::goods`.
-    pub(crate) cargo: [CargoFields; crate::cargo_type::CargoType::NUM_CARGO.base() as usize],
+    pub(crate) members: Members,
     /// `Station::loading_vehicles`. Each entry is raw-owned: native iterators retain raw
     /// pointers, so even a temporary `Box` or `&mut` reborrow on a surviving entry would
     /// invalidate them.
@@ -106,6 +167,7 @@ crate::abi::declared_prefix!(BaseStation { members: Members });
 impl Default for BaseStation {
     /// The original's member initialisers, with no shell and the invalid index.
     fn default() -> Self {
+        let no_area = TileArea::new(TileIndex::INVALID_TILE, 0, 0);
         Self {
             members: Members {
                 shell: std::ptr::null_mut(),
@@ -116,14 +178,34 @@ impl Default for BaseStation {
                 owner: Owner::INVALID_OWNER,
                 facilities: StationFacilities::EMPTY,
                 build_date: CalendarDate::from_base(0),
-                train_station: TileArea::new(TileIndex::INVALID_TILE, 0, 0),
+                train_station: no_area,
                 delete_ctr: 0,
                 rect: StationRect::default(),
+                random_bits: 0,
+                waiting_random_triggers: StationRandomTriggers::EMPTY,
+                cached_anim_triggers: StationAnimationTriggers::EMPTY,
+                cached_roadstop_anim_triggers: StationAnimationTriggers::EMPTY,
+                cached_cargo_triggers: CargoTypes::from_base(0),
+                cached_roadstop_cargo_triggers: CargoTypes::from_base(0),
+                bus_stops: std::ptr::null_mut(),
+                bus_station: no_area,
+                truck_stops: std::ptr::null_mut(),
+                truck_station: no_area,
+                airport: Airport::default(),
+                ship_station: no_area,
+                docking_station: no_area,
+                indtype: IndustryType::IT_INVALID,
+                had_vehicle_of_type: StationHadVehicleOfType::HVOT_NONE,
+                time_since_load: 255,
+                time_since_unload: 255,
+                last_vehicle_type: VehicleType::VEH_INVALID.to_underlying(),
+                always_accepted: CargoTypes::from_base(0),
+                goods: [GoodsEntry::default(); NUM_CARGO],
+                industry: std::ptr::null_mut(),
                 town_cn: 0,
+                waypoint_flags: 0,
+                road_waypoint_area: no_area,
             },
-            fields: Fields::default(),
-            cargo: [CargoFields::default();
-                crate::cargo_type::CargoType::NUM_CARGO.base() as usize],
             queue: Vec::new(),
             catchment: Catchment::default(),
         }
@@ -303,6 +385,191 @@ pub(crate) fn set_town(st: *mut BaseStation, value: *const TownHandle) {
 pub(crate) fn rect(st: *mut BaseStation) -> *mut StationRect {
     // SAFETY: The module's contract: a live record; no reference is created.
     unsafe { &raw mut (*st).members.rect }
+}
+
+/// `st->random_bits`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn random_bits(st: *const BaseStation) -> u16 {
+    read_field!(st, members.random_bits)
+}
+
+/// `st->random_bits = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_random_bits(st: *mut BaseStation, value: u16) {
+    write_field!(st, members.random_bits, value);
+}
+
+/// `st->waiting_random_triggers`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn waiting_random_triggers(st: *const BaseStation) -> StationRandomTriggers {
+    read_field!(st, members.waiting_random_triggers)
+}
+
+/// `st->waiting_random_triggers = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_waiting_random_triggers(st: *mut BaseStation, value: StationRandomTriggers) {
+    write_field!(st, members.waiting_random_triggers, value);
+}
+
+/// `st->cached_anim_triggers`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn cached_anim_triggers(st: *const BaseStation) -> StationAnimationTriggers {
+    read_field!(st, members.cached_anim_triggers)
+}
+
+/// `st->cached_anim_triggers = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_cached_anim_triggers(st: *mut BaseStation, value: StationAnimationTriggers) {
+    write_field!(st, members.cached_anim_triggers, value);
+}
+
+/// `st->cached_roadstop_anim_triggers`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn cached_roadstop_anim_triggers(st: *const BaseStation) -> StationAnimationTriggers {
+    read_field!(st, members.cached_roadstop_anim_triggers)
+}
+
+/// `st->cached_roadstop_anim_triggers = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_cached_roadstop_anim_triggers(
+    st: *mut BaseStation,
+    value: StationAnimationTriggers,
+) {
+    write_field!(st, members.cached_roadstop_anim_triggers, value);
+}
+
+/// `st->cached_cargo_triggers`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn cached_cargo_triggers(st: *const BaseStation) -> CargoTypes {
+    read_field!(st, members.cached_cargo_triggers)
+}
+
+/// `st->cached_cargo_triggers = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_cached_cargo_triggers(st: *mut BaseStation, value: CargoTypes) {
+    write_field!(st, members.cached_cargo_triggers, value);
+}
+
+/// `st->cached_roadstop_cargo_triggers`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn cached_roadstop_cargo_triggers(st: *const BaseStation) -> CargoTypes {
+    read_field!(st, members.cached_roadstop_cargo_triggers)
+}
+
+/// `st->cached_roadstop_cargo_triggers = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_cached_roadstop_cargo_triggers(st: *mut BaseStation, value: CargoTypes) {
+    write_field!(st, members.cached_roadstop_cargo_triggers, value);
+}
+
+/// `st->bus_stops = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_bus_stops(st: *mut BaseStation, value: *mut RoadStop) {
+    write_field!(st, members.bus_stops, value);
+}
+
+/// `&st->bus_station`, for immediate access only.
+#[expect(unsafe_code, reason = "the address of a member of the live record")]
+pub(crate) fn bus_station(st: *mut BaseStation) -> *mut TileArea {
+    // SAFETY: The module's contract: a live record; no reference is created.
+    unsafe { &raw mut (*st).members.bus_station }
+}
+
+/// `st->truck_stops = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_truck_stops(st: *mut BaseStation, value: *mut RoadStop) {
+    write_field!(st, members.truck_stops, value);
+}
+
+/// `&st->truck_station`, for immediate access only.
+#[expect(unsafe_code, reason = "the address of a member of the live record")]
+pub(crate) fn truck_station(st: *mut BaseStation) -> *mut TileArea {
+    // SAFETY: The module's contract: a live record; no reference is created.
+    unsafe { &raw mut (*st).members.truck_station }
+}
+
+/// `&st->ship_station`, for immediate access only.
+#[expect(unsafe_code, reason = "the address of a member of the live record")]
+pub(crate) fn ship_station(st: *mut BaseStation) -> *mut TileArea {
+    // SAFETY: The module's contract: a live record; no reference is created.
+    unsafe { &raw mut (*st).members.ship_station }
+}
+
+/// `&st->docking_station`, for immediate access only.
+#[expect(unsafe_code, reason = "the address of a member of the live record")]
+pub(crate) fn docking_station(st: *mut BaseStation) -> *mut TileArea {
+    // SAFETY: The module's contract: a live record; no reference is created.
+    unsafe { &raw mut (*st).members.docking_station }
+}
+
+/// `st->indtype`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn indtype(st: *const BaseStation) -> IndustryType {
+    read_field!(st, members.indtype)
+}
+
+/// `st->indtype = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_indtype(st: *mut BaseStation, value: IndustryType) {
+    write_field!(st, members.indtype, value);
+}
+
+/// `st->had_vehicle_of_type`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn had_vehicle_of_type(st: *const BaseStation) -> StationHadVehicleOfType {
+    read_field!(st, members.had_vehicle_of_type)
+}
+
+/// `st->had_vehicle_of_type = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_had_vehicle_of_type(st: *mut BaseStation, value: StationHadVehicleOfType) {
+    write_field!(st, members.had_vehicle_of_type, value);
+}
+
+/// `st->industry`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn industry(st: *const BaseStation) -> *mut Industry {
+    read_field!(st, members.industry)
+}
+
+/// `st->industry = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_industry(st: *mut BaseStation, value: *mut Industry) {
+    write_field!(st, members.industry, value);
+}
+
+/// `st->waypoint_flags`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn waypoint_flags(st: *const BaseStation) -> u16 {
+    read_field!(st, members.waypoint_flags)
+}
+
+/// `st->waypoint_flags = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_waypoint_flags(st: *mut BaseStation, value: u16) {
+    write_field!(st, members.waypoint_flags, value);
+}
+
+/// `&st->road_waypoint_area`, for immediate access only.
+#[expect(unsafe_code, reason = "the address of a member of the live record")]
+pub(crate) fn road_waypoint_area(st: *mut BaseStation) -> *mut TileArea {
+    // SAFETY: The module's contract: a live record; no reference is created.
+    unsafe { &raw mut (*st).members.road_waypoint_area }
+}
+
+/// `&st->goods[cargo]`, for immediate access only.
+#[expect(
+    unsafe_code,
+    reason = "the address of a member of the live record, at a cargo below `NUM_CARGO`"
+)]
+pub(crate) fn goods(st: *mut BaseStation, cargo: CargoType) -> *mut GoodsEntry {
+    // SAFETY: The module's contract: a live record; no reference is created. As the original's,
+    // the callers' cargoes are below `NUM_CARGO`.
+    unsafe {
+        (&raw mut (*st).members.goods)
+            .cast::<GoodsEntry>()
+            .add(usize::from(cargo.base()))
+    }
 }
 
 /// `BaseStation::IsInUse`: check whether the base station currently is in use;

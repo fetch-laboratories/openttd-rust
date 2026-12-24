@@ -38,7 +38,8 @@ from cleanup_contract import (
 )
 from code_lines import persist_repo_masks, without_comments
 from rust_syntax import Node, nodes, syntax_trees
-from vcs import git, merge_base
+from stacked_base import gate_base
+from vcs import git
 
 ROOT = Path(__file__).resolve().parents[1]
 # --same-item's status for an item whose text differs between the two commits.
@@ -918,7 +919,7 @@ def main() -> int:
     if (status := _dispatch_mode(args)) is not None:
         return status
     _persist_masks()
-    args.base_ref = merge_base(args.base_ref, run=git, announce=True)
+    args.base_ref = gate_base(args.base_ref, run=git, announce=True)
     # Quick runs lint policy on every change, so every record file is validated
     # here even when no gate needs its records.
     tracked(args.base_ref)

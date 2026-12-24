@@ -6,7 +6,6 @@ openttd_rust_auth_handler_receive_enable | #730 network: tests/network_connectio
 openttd_rust_auth_handler_receive_request | #730 network: tests/network_connection.cpp calls ReceiveRequest
 openttd_rust_backup_clear_user | #736 order fixtures: orders-console.cpp calls OrderBackup::ResetOfUser
 openttd_rust_delete_implicit | #736 order fixtures: orders-console.cpp calls Vehicle::DeleteUnreachedImplicitOrders
-openttd_rust_goods_convert_state | #634 station pools: tests/station_service.cpp and station-resolver-console.hpp call GoodsEntry::ConvertState
 openttd_rust_industry_resolver_town | #635 industry pools and #1351 storage: industries-console.cpp and storage-console.inc call IndustriesResolverObject::GetTown
 openttd_rust_list_insert | #736 order fixtures: tests/orders.cpp and orders-console.cpp call OrderList::InsertOrderAt
 openttd_rust_order_implicit | #736 order fixtures: orders-console.cpp calls Order::MakeImplicit
