@@ -136,8 +136,6 @@ bool SetNonBlocking([[maybe_unused]] SOCKET d)
 #if defined(_WIN32)
 	u_long nonblocking = 1;
 	return ioctlsocket(d, FIONBIO, &nonblocking) == 0;
-#elif defined __EMSCRIPTEN__
-	return true;
 #else
 	int nonblocking = 1;
 	return ioctl(d, FIONBIO, &nonblocking) == 0;
@@ -151,13 +149,9 @@ bool SetNonBlocking([[maybe_unused]] SOCKET d)
  */
 bool SetNoDelay([[maybe_unused]] SOCKET d)
 {
-#ifdef __EMSCRIPTEN__
-	return true;
-#else
 	int flags = 1;
 	/* The (const char *) cast is needed for windows */
 	return setsockopt(d, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&flags), sizeof(flags)) == 0;
-#endif
 }
 
 /**

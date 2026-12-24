@@ -161,31 +161,6 @@ struct DrawPixelInfo {
 	ZoomLevel zoom;
 };
 
-/** Packed colour union to access the alpha, red, green, and blue channels from a 32 bit number for Emscripten build. */
-union ColourRGBA {
-	uint32_t data; ///< Conversion of the channel information to a 32 bit number.
-	struct {
-		uint8_t r, g, b, a; ///< colour channels as used in browsers
-	};
-
-	/**
-	 * Create a new colour.
-	 * @param r The channel for the red colour.
-	 * @param g The channel for the green colour.
-	 * @param b The channel for the blue colour.
-	 * @param a The channel for the alpha/transparency.
-	 */
-	constexpr ColourRGBA(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 0xFF) : r(r), g(g), b(b), a(a) { }
-
-	/**
-	 * Create a new colour.
-	 * @param data The colour in the correct packed format.
-	 */
-	constexpr ColourRGBA(uint data = 0) : data(data) { }
-
-	bool operator==(const ColourRGBA &other) const { return this->data == other.data; };
-};
-
 /** Packed colour union to access the alpha, red, green, and blue channels from a 32 bit number for big-endian systems. */
 union ColourARGB {
 	uint32_t data; ///< Conversion of the channel information to a 32 bit number.
@@ -236,11 +211,7 @@ union ColourBGRA {
 	bool operator==(const ColourBGRA &other) const { return this->data == other.data; };
 };
 
-#if defined(__EMSCRIPTEN__)
-using Colour = ColourRGBA;
-#else
 using Colour = std::conditional_t<std::endian::native == std::endian::little, ColourBGRA, ColourARGB>;
-#endif /* defined(__EMSCRIPTEN__) */
 
 static_assert(sizeof(Colour) == sizeof(uint32_t));
 

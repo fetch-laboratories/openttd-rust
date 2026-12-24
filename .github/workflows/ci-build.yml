@@ -72,16 +72,6 @@ jobs:
     if: inputs.checkout-ref == '' && github.event_name != 'workflow_dispatch'
     uses: ./.github/workflows/ci-policy.yml
 
-  emscripten:
-    needs: policy
-    if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || needs.policy.outputs.covered == 'true') && inputs.profile != 'native' }}
-    name: Emscripten
-
-    uses: ./.github/workflows/ci-emscripten.yml
-    with:
-      checkout-ref: ${{ inputs.checkout-ref }}
-      cache-only: ${{ inputs.checkout-ref == '' && github.event_name == 'push' && github.ref == 'refs/heads/rust-migration' && needs.policy.outputs.covered == 'true' }}
-
   linux:
     needs: policy
     if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || needs.policy.outputs.covered == 'true') }}
@@ -240,12 +230,11 @@ jobs:
     name: Check Annotations
     needs:
     - platform-reference
-    - emscripten
     - linux
     - windows
     - rust-32bit
 
-    if: always() && (inputs.checkout-ref != '' || ((github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && (needs.windows.result != 'skipped' || needs.linux.result != 'skipped' || needs.emscripten.result != 'skipped' || needs.platform-reference.result != 'skipped' || needs.rust-32bit.result != 'skipped')))
+    if: always() && (inputs.checkout-ref != '' || ((github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && (needs.windows.result != 'skipped' || needs.linux.result != 'skipped' || needs.platform-reference.result != 'skipped' || needs.rust-32bit.result != 'skipped')))
 
     runs-on: ubuntu-latest
 
@@ -268,7 +257,7 @@ jobs:
 
   complete:
     if: always() && inputs.checkout-ref != ''
-    needs: [emscripten, linux, windows, rust-32bit, check_annotations]
+    needs: [linux, windows, rust-32bit, check_annotations]
     runs-on: ubuntu-latest
     outputs:
       validated: ${{ steps.complete.outputs.validated }}
@@ -284,7 +273,7 @@ jobs:
         results = json.loads(os.environ['RESULTS'])
         required = ['linux', 'check_annotations', 'rust-32bit']
         if os.environ['PROFILE'] in ('platform', 'full'):
-            required += ['emscripten', 'windows']
+            required.append('windows')
         elif os.environ['PROFILE'] != 'native':
             raise SystemExit('Unsupported platform profile')
         failed = [job for job in required if results.get(job, {}).get('result') != 'success']

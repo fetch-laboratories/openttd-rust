@@ -57,9 +57,8 @@ BASELINE = "tools/orphan-export-baseline.txt"
 UNCALLED = "tools/uncalled-export-baseline.txt"
 UNCALLED_FUNCTIONS = "tools/uncalled-function-baseline.txt"
 UNCALLED_FREE = "tools/uncalled-free-function-baseline.txt"
-# Called by name from outside C++: Windows starts the program at WinMain, and
-# os/emscripten/pre.js calls em_openttd_add_server.
-ENTRY_POINTS = {"WinMain", "em_openttd_add_server"}
+# Called by name from outside C++: Windows starts the program at WinMain.
+ENTRY_POINTS = {"WinMain"}
 # src/tests/service_tables.cpp calls each CheckAbi_<unit> by token pasting.
 ABI_CHECK = re.compile(r"CheckAbi_\w+")
 # Called from pinned original bodies that a comparison adapter extracts at run time

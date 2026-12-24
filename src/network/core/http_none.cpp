@@ -6,7 +6,7 @@
  */
 
 /**
- * @file http_emscripten.cpp Emscripten-based implementation for HTTP requests.
+ * @file http_none.cpp No-op implementation for HTTP requests, for builds without an HTTP library.
  */
 
 #include "../../stdafx.h"

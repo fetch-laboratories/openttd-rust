@@ -29,10 +29,6 @@
 #include <iconv.h>
 #endif /* WITH_ICONV */
 
-#ifdef __EMSCRIPTEN__
-#	include <emscripten.h>
-#endif
-
 #ifdef __APPLE__
 #	include <sys/mount.h>
 #elif (defined(_POSIX_VERSION) && _POSIX_VERSION >= 200112L) || defined(__GLIBC__)
@@ -220,13 +216,7 @@ std::optional<std::string> GetClipboardContents()
 #endif
 
 
-#if defined(__EMSCRIPTEN__)
-void OSOpenBrowser(const std::string &url)
-{
-	/* Implementation in pre.js */
-	EM_ASM({ if (window["openttd_open_url"]) window.openttd_open_url($0, $1) }, url.data(), url.size());
-}
-#elif !defined( __APPLE__)
+#if !defined(__APPLE__)
 void OSOpenBrowser(const std::string &url)
 {
 	pid_t child_pid = fork();
