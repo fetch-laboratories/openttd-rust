@@ -32,6 +32,8 @@
 
 #include "table/strings.h"
 
+#include "../../rust/fileio_ffi.h"
+
 #include "../../safeguards.h"
 
 static bool _has_console;
@@ -238,10 +240,14 @@ char *getcwd(char *buf, size_t size)
 
 extern std::string _config_file;
 
+/** Store a search path; an empty one tells that there is no such path. */
+static void SetSearchpath(Searchpath sp, std::string_view path)
+{
+	openttd_rust_set_searchpath(sp, FileSpan(path));
+}
+
 void DetermineBasePaths(std::string_view exe)
 {
-	extern std::array<std::string, NUM_SEARCHPATHS> _searchpaths;
-
 	wchar_t path[MAX_PATH];
 #ifdef WITH_PERSONAL_DIR
 	if (SUCCEEDED(SHGetFolderPath(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, path))) {
@@ -249,13 +255,13 @@ void DetermineBasePaths(std::string_view exe)
 		AppendPathSeparator(tmp);
 		tmp += PERSONAL_DIR;
 		AppendPathSeparator(tmp);
-		_searchpaths[SP_PERSONAL_DIR] = tmp;
+		SetSearchpath(SP_PERSONAL_DIR, tmp);
 
 		tmp += "content_download";
 		AppendPathSeparator(tmp);
-		_searchpaths[SP_AUTODOWNLOAD_PERSONAL_DIR] = tmp;
+		SetSearchpath(SP_AUTODOWNLOAD_PERSONAL_DIR, tmp);
 	} else {
-		_searchpaths[SP_PERSONAL_DIR].clear();
+		SetSearchpath(SP_PERSONAL_DIR, {});
 	}
 
 	if (SUCCEEDED(SHGetFolderPath(nullptr, CSIDL_COMMON_DOCUMENTS, nullptr, SHGFP_TYPE_CURRENT, path))) {
@@ -263,13 +269,13 @@ void DetermineBasePaths(std::string_view exe)
 		AppendPathSeparator(tmp);
 		tmp += PERSONAL_DIR;
 		AppendPathSeparator(tmp);
-		_searchpaths[SP_SHARED_DIR] = tmp;
+		SetSearchpath(SP_SHARED_DIR, tmp);
 	} else {
-		_searchpaths[SP_SHARED_DIR].clear();
+		SetSearchpath(SP_SHARED_DIR, {});
 	}
 #else
-	_searchpaths[SP_PERSONAL_DIR].clear();
-	_searchpaths[SP_SHARED_DIR].clear();
+	SetSearchpath(SP_PERSONAL_DIR, {});
+	SetSearchpath(SP_SHARED_DIR, {});
 #endif
 
 	if (_config_file.empty()) {
@@ -277,43 +283,43 @@ void DetermineBasePaths(std::string_view exe)
 		getcwd(cwd, lengthof(cwd));
 		std::string cwd_s(cwd);
 		AppendPathSeparator(cwd_s);
-		_searchpaths[SP_WORKING_DIR] = cwd_s;
+		SetSearchpath(SP_WORKING_DIR, cwd_s);
 	} else {
 		/* Use the folder of the config file as working directory. */
 		wchar_t config_dir[MAX_PATH];
 		convert_to_fs(_config_file, path);
 		if (!GetFullPathName(path, static_cast<DWORD>(std::size(config_dir)), config_dir, nullptr)) {
 			Debug(misc, 0, "GetFullPathName failed ({})", GetLastError());
-			_searchpaths[SP_WORKING_DIR].clear();
+			SetSearchpath(SP_WORKING_DIR, {});
 		} else {
 			std::string tmp(FS2OTTD(config_dir));
 			auto pos = tmp.find_last_of(PATHSEPCHAR);
 			if (pos != std::string::npos) tmp.erase(pos + 1);
 
-			_searchpaths[SP_WORKING_DIR] = tmp;
+			SetSearchpath(SP_WORKING_DIR, tmp);
 		}
 	}
 
 	if (!GetModuleFileName(nullptr, path, static_cast<DWORD>(std::size(path)))) {
 		Debug(misc, 0, "GetModuleFileName failed ({})", GetLastError());
-		_searchpaths[SP_BINARY_DIR].clear();
+		SetSearchpath(SP_BINARY_DIR, {});
 	} else {
 		wchar_t exec_dir[MAX_PATH];
 		convert_to_fs(exe, path);
 		if (!GetFullPathName(path, static_cast<DWORD>(std::size(exec_dir)), exec_dir, nullptr)) {
 			Debug(misc, 0, "GetFullPathName failed ({})", GetLastError());
-			_searchpaths[SP_BINARY_DIR].clear();
+			SetSearchpath(SP_BINARY_DIR, {});
 		} else {
 			std::string tmp(FS2OTTD(exec_dir));
 			auto pos = tmp.find_last_of(PATHSEPCHAR);
 			if (pos != std::string::npos) tmp.erase(pos + 1);
 
-			_searchpaths[SP_BINARY_DIR] = tmp;
+			SetSearchpath(SP_BINARY_DIR, tmp);
 		}
 	}
 
-	_searchpaths[SP_INSTALLATION_DIR].clear();
-	_searchpaths[SP_APPLICATION_BUNDLE_DIR].clear();
+	SetSearchpath(SP_INSTALLATION_DIR, {});
+	SetSearchpath(SP_APPLICATION_BUNDLE_DIR, {});
 }
 
 

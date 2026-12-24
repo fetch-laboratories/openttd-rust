@@ -22,6 +22,7 @@ use std::mem::MaybeUninit;
 
 use crate::bitmath_func::gb;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
+use crate::fileio_func::tar::tar_scanner_do_scan;
 use crate::fileio_func::{TarScannerMode, TarScannerModes};
 use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
@@ -391,7 +392,7 @@ pub(crate) fn initialize(unwind: *mut ScriptUnwind) -> Unwound {
     // SAFETY: As above.
     if unsafe { (*core).scanner_info.is_null() } {
         let sc = services().scanner();
-        (sc.tar_scan)(TarScannerModes::from_element(TarScannerMode::AI));
+        tar_scanner_do_scan(TarScannerModes::from_element(TarScannerMode::AI));
         // SAFETY: As above; the leaf stores the new shell in the slot before it scans.
         completed((sc.ai_scanner_info_new)(unwind, unsafe {
             &raw mut (*core).scanner_info
@@ -489,7 +490,7 @@ pub(crate) fn reset_config(unwind: *mut ScriptUnwind) -> Unwound {
 #[expect(unsafe_code, reason = "the process-wide core")]
 pub(crate) fn rescan(unwind: *mut ScriptUnwind) -> Unwound {
     let sc = services().scanner();
-    (sc.tar_scan)(TarScannerModes::from_element(TarScannerMode::AI));
+    tar_scanner_do_scan(TarScannerModes::from_element(TarScannerMode::AI));
 
     let core = CORE.get();
     // SAFETY: The module's contract; each slot is read before its leaf.

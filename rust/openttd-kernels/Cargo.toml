@@ -23,5 +23,8 @@ workspace = true
 openttd-core = { workspace = true }
 openttd-crypto = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
 [build-dependencies]
 openttd-strgen = { workspace = true }

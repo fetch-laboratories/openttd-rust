@@ -11,6 +11,7 @@
 #define RANDOM_ACCESS_FILE_TYPE_H
 
 #include "fileio_type.h"
+#include "rust/random_access_file_ffi.h"
 
 /**
  * A file from which bytes, words and double words are read in (potentially) a random order.
@@ -19,44 +20,31 @@
  * the graphics but also the sounds. This also ties into the spritecache as it uses these
  * files to load the sprites from when needed.
  */
-class RandomAccessFile {
-	/** The number of bytes to allocate for the buffer. */
-	static constexpr int BUFFER_SIZE = 512;
-
-	std::string filename;            ///< Full name of the file; relative path to subdir plus the extension of the file.
-	std::string simplified_filename; ///< Simplified lowercase name of the file; only the name, no path or extension.
-
-	std::optional<FileHandle> file_handle; ///< File handle of the open file.
-	size_t pos;                      ///< Position in the file of the end of the read buffer.
-	size_t start_pos; ///< Start position of file. May be non-zero if file is within a tar file.
-	size_t end_pos; ///< End position of file.
-
-	uint8_t *buffer;                    ///< Current position within the local buffer.
-	uint8_t *buffer_end;                ///< Last valid byte of buffer.
-	uint8_t buffer_start[BUFFER_SIZE];  ///< Local buffer when read from file.
-
+class RandomAccessFile : protected OpenTTDRandomAccessFile {
 public:
 	RandomAccessFile(std::string_view filename, Subdirectory subdir);
 	RandomAccessFile(const RandomAccessFile&) = delete;
 	void operator=(const RandomAccessFile&) = delete;
 
-	virtual ~RandomAccessFile() = default;
+	~RandomAccessFile() { openttd_rust_random_access_file_close(this); }
 
-	const std::string &GetFilename() const;
-	const std::string &GetSimplifiedFilename() const;
+	/** Get the filename of the opened file with the path from the SubDirectory and the extension. */
+	std::string_view GetFilename() const { return RustBytesView(this->filename); }
+	/** Get the simplified filename of the opened file: its name without the SubDirectory or extension in lower case. */
+	std::string_view GetSimplifiedFilename() const { return RustBytesView(this->simplified_filename); }
 
-	size_t GetPos() const;
+	size_t GetPos() const { return openttd_rust_random_access_file_get_pos(*this); }
 	size_t GetStartPos() const { return this->start_pos; }
 	size_t GetEndPos() const { return this->end_pos; }
-	void SeekTo(size_t pos, int mode);
-	bool AtEndOfFile() const;
+	void SeekTo(size_t pos, int mode) { openttd_rust_random_access_file_seek_to(*this, pos, mode); }
+	bool AtEndOfFile() const { return openttd_rust_random_access_file_at_end(*this) != 0; }
 
-	uint8_t ReadByte();
-	uint16_t ReadWord();
-	uint32_t ReadDword();
+	uint8_t ReadByte() { return openttd_rust_random_access_file_read_byte(*this); }
+	uint16_t ReadWord() { return openttd_rust_random_access_file_read_word(*this); }
+	uint32_t ReadDword() { return openttd_rust_random_access_file_read_dword(*this); }
 
-	void ReadBlock(void *ptr, size_t size);
-	void SkipBytes(size_t n);
+	void ReadBlock(void *ptr, size_t size) { openttd_rust_random_access_file_read_block(*this, static_cast<uint8_t *>(ptr), size); }
+	void SkipBytes(size_t n) { openttd_rust_random_access_file_skip_bytes(*this, n); }
 };
 
 #endif /* RANDOM_ACCESS_FILE_TYPE_H */

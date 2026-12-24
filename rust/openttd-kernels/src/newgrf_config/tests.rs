@@ -5,7 +5,7 @@
 //! uses and empties them again before it returns.
 use super::*;
 use crate::newgrf_text_type::GRFText;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
 
 /// A config of `grfid` whose checksum is `md5` repeated, at `version`.
 fn config(grfid: u32, md5: u8, version: u32) -> GRFConfig {

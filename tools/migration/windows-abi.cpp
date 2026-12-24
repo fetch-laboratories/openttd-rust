@@ -37,6 +37,8 @@
 #include "rust/ffi.h"
 #include "rust/history_ffi.h"
 #include "rust/generic_ffi.h"
+#include "random_access_file_type.h"
+#include "rust/fileio_ffi.h"
 #include "rust/math_ffi.h"
 #include "rust/orders_ffi.h"
 #include "rust/packet_ffi.h"

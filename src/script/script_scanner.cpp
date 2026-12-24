@@ -18,7 +18,6 @@
 
 #include "../network/network_content.h"
 #include "../3rdparty/md5/md5.h"
-#include "../tar_type.h"
 #include "../ai/ai_scanner.hpp"
 #include "../game/game_scanner.hpp"
 #include "../fileio_func.h"
@@ -142,19 +141,16 @@ static void ScriptChecksum(uint8_t subdir, OpenTTDByteSpan tar_file, OpenTTDByte
 	Subdirectory dir = static_cast<Subdirectory>(subdir);
 	ScriptFileChecksumCreator checksum(dir);
 	std::string_view tar_filename(reinterpret_cast<const char *>(tar_file.data), tar_file.size);
-	TarList::iterator iter;
-	if (!tar_filename.empty() && (iter = _tar_list[dir].find(tar_filename)) != _tar_list[dir].end()) {
+	std::optional<std::vector<std::string>> tar_files;
+	if (!tar_filename.empty() && (tar_files = GetTarFiles(dir, tar_filename)).has_value()) {
 		/* The main script is in a tar file, so find all files that
 		 * are in the same tar and add them to the MD5 checksumming. */
-		for (const auto &tar : _tar_filelist[dir]) {
-			/* Not in the same tar. */
-			if (tar.second.tar_filename != iter->first) continue;
-
+		for (const std::string &name : *tar_files) {
 			/* Check the extension. */
-			auto ext = tar.first.rfind('.');
-			if (ext == std::string_view::npos || !StrEqualsIgnoreCase(tar.first.substr(ext), ".nut")) continue;
+			auto ext = name.rfind('.');
+			if (ext == std::string_view::npos || !StrEqualsIgnoreCase(name.substr(ext), ".nut")) continue;
 
-			checksum.AddFile(tar.first, 0, iter->first);
+			checksum.AddFile(name, 0, {});
 		}
 	} else {
 		/* There'll always be at least 1 path separator character in a script
@@ -210,14 +206,11 @@ const OpenTTDScriptScannerServices &GetRustScriptScannerServices() noexcept
 		},
 		.scanner_delete = [](ScriptScanner *scanner) noexcept { delete scanner; },
 		.script_checksum = ScriptChecksum,
-		.tar_scan = [](uint8_t modes) noexcept { TarScanner::DoScan(TarScanner::Modes{modes}); },
 	};
 	return services;
 }
 
 bool CheckAbi_script_scanner() { return AbiServicesComplete(GetRustScriptScannerServices()); }
-
-static_assert(to_underlying(TarScanner::Mode::AI) == 2 && to_underlying(TarScanner::Mode::Game) == 4);
 
 bool ScriptScanner::HasScript(const ContentInfo &ci, bool md5sum)
 {

@@ -11,7 +11,6 @@
 #include "../strgen/strgen.h"
 #include "../debug.h"
 #include "../fileio_func.h"
-#include "../tar_type.h"
 #include "../script/squirrel_class.hpp"
 #include "../strings_func.h"
 #include "game_text.hpp"
@@ -221,14 +220,11 @@ static std::shared_ptr<GameStrings> LoadTranslations()
 		std::string ldir = basename + "lang" PATHSEP;
 
 		const std::string tar_filename{info->GetTarFile()};
-		TarList::iterator iter;
-		if (!tar_filename.empty() && (iter = _tar_list[GAME_DIR].find(tar_filename)) != _tar_list[GAME_DIR].end()) {
+		std::optional<std::vector<std::string>> tar_files;
+		if (!tar_filename.empty() && (tar_files = GetTarFiles(GAME_DIR, tar_filename)).has_value()) {
 			/* The main script is in a tar file, so find all files that
 			 * are in the same tar and add them to the langfile scanner. */
-			for (const auto &[name, entry] : _tar_filelist[GAME_DIR]) {
-				/* Not in the same tar. */
-				if (entry.tar_filename != iter->first) continue;
-
+			for (const std::string &name : *tar_files) {
 				/* Check the path and extension. */
 				if (!name.starts_with(ldir)) continue;
 				if (!name.ends_with(".txt")) continue;

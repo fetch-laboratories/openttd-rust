@@ -181,9 +181,8 @@ static bool ExtractDownload(const ContentInfo &ci)
 	Subdirectory sd = GetContentInfoSubDir(ci.type);
 	if (sd == NO_DIRECTORY) NOT_REACHED();
 
-	TarScanner ts;
 	std::string fname = GetFullFilename(ci, false);
-	ts.AddFile(sd, fname);
+	TarScanner::AddFile(sd, fname);
 
 	if (ci.type == CONTENT_TYPE_BASE_MUSIC) {
 		/* Music can't be in a tar. So extract the tar! */

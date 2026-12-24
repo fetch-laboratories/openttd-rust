@@ -29,7 +29,7 @@ fn upper(byte: u8, signed_char: bool) -> c_int {
 }
 
 #[allow(unsafe_code)] // All u8 values are in tolower's specified domain.
-fn lower(byte: u8) -> u8 {
+pub(crate) fn lower(byte: u8) -> u8 {
     // SAFETY: Every input is representable as unsigned char, matching C++.
     let mapped = unsafe { tolower(c_int::from(byte)) };
     // C++ narrows the result to char; retain the low byte rather than validate it.
@@ -109,7 +109,7 @@ fn str_contains_ignore_case(left: &[u8], right: &[u8], signed_char: bool) -> boo
 }
 
 /// `strtolower`: lowercase bytes from the original offset, reporting any change.
-fn strtolower(bytes: &mut [u8], offset: usize) -> bool {
+pub(crate) fn strtolower(bytes: &mut [u8], offset: usize) -> bool {
     let mut changed = false;
     for byte in &mut bytes[offset..] {
         let mapped = lower(*byte);

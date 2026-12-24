@@ -682,7 +682,6 @@ pub(crate) mod tests {
                 rescan_dir: unreachable2,
                 scanner_delete: unreachable1,
                 script_checksum: unreachable4,
-                tar_scan: unreachable1,
             }));
             let command: &'static _ = Box::leak(Box::new(crate::services::CommandServices {
                 company: company_table,

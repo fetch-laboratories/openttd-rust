@@ -43,7 +43,6 @@
 #include "../industry.h"
 #include "../bridge_map.h"
 #include "services_rail.h"
-#include "rail_yapf_ffi.h"
 #include "services_newgrf.h"
 #include "../newgrf_canal.h"
 #include "../rail.h"
@@ -267,7 +266,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.bad_variant_access = RustBadVariantAccess,
 	.fatal_error = RustFatalError,
 	.not_reached = RustNotReached,
-	.yapf_rail_dump_state = YapfRailDumpState,
 };
 
 /* Rust's native_assert! follows this game's assert policy at build time (cargo feature native-assert). */

@@ -15,6 +15,8 @@
 use crate::base_bitset_type;
 use crate::bitmath_func::{gb, sb, sb_u8};
 use crate::debug::{Bytes, debug};
+use crate::fileio_func::fio_check_file_exists;
+use crate::fileio_func::scan::{FileScanner, Scan, ScanFailed, report};
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
@@ -26,6 +28,8 @@ use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
+use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(test)]
 mod tests;
@@ -988,7 +992,7 @@ pub(crate) fn fill_grf_details(
     subdir: Subdirectory,
 ) -> bool {
     // SAFETY: The module's contract; the borrow ends with the call, which reads no config.
-    if !s.exists(unsafe { &(*config).filename }, subdir) {
+    if !fio_check_file_exists(unsafe { &(*config).filename }, subdir) {
         // SAFETY: As above.
         unsafe { (*config).status = GRFStatus::GCS_NOT_FOUND };
         return false;
@@ -1037,7 +1041,7 @@ pub(crate) fn fill_grf_details(
 /// `GRFFileScanner::AddFile`: scan one file found by the scanner and add its config to
 /// `_all_grfs` unless the same GRF is there already; `num_scanned` counts it either way.
 /// `exit_game` is `_exit_game` at entry. Returns whether the config was added.
-pub(crate) fn add_file(
+fn add_file(
     s: &crate::newgrf_loading::Services,
     filename: &[u8],
     num_scanned: &mut u32,
@@ -1454,26 +1458,57 @@ pub extern "C" fn openttd_rust_update_newgrf_config_palette(s: &crate::services:
     update_newgrf_config_palette(s);
 }
 
-/// `GRFFileScanner::AddFile` with the filename past the base path, the scanner's count and
-/// `_exit_game`, which the facade reads on entry.
+/// `GRFFileScanner`: helper for scanning for files with GRF as extension.
+struct GRFFileScanner<'a> {
+    services: &'a crate::newgrf_loading::Services,
+    /// The number of GRFs we have scanned.
+    num_scanned: u32,
+    /// `_exit_game`, read for each file.
+    exit_game: &'a AtomicBool,
+}
+
+impl FileScanner for GRFFileScanner<'_> {
+    fn add_file(
+        &mut self,
+        _subdir: Subdirectory,
+        filename: &[u8],
+        basepath_length: usize,
+        _tar_filename: &[u8],
+    ) -> ControlFlow<(), bool> {
+        ControlFlow::Continue(add_file(
+            self.services,
+            &filename[basepath_length..],
+            &mut self.num_scanned,
+            self.exit_game.load(Ordering::SeqCst),
+        ))
+    }
+}
+
+/// `GRFFileScanner::DoScan` after its skip flag: scan for GRFs, and store the number scanned in
+/// `num_scanned`. Returns the number added; duplicate `NewGRFs` and base sets are ignored in it.
 ///
 /// # Safety
-/// `filename` views live bytes and `num_scanned` names the scanner's live count.
+/// `num_scanned` is writable.
 #[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes and count")]
-pub unsafe extern "C" fn openttd_rust_grf_scanner_add_file(
+#[expect(unsafe_code, reason = "export that stores the caller's count")]
+pub unsafe extern "C" fn openttd_rust_grf_file_scanner_scan(
     s: &crate::newgrf_loading::Services,
-    filename: ByteSpan,
+    exit_game: &AtomicBool,
     num_scanned: *mut u32,
-    exit_game: bool,
-) -> u8 {
-    // SAFETY: This function's contract; the filename is copied before any call.
-    let filename = unsafe { filename.bytes() };
-    // SAFETY: As above.
-    u8::from(add_file(
-        s,
-        filename,
-        unsafe { &mut *num_scanned },
+    failed: ScanFailed,
+    target: *mut std::ffi::c_void,
+) -> u32 {
+    let mut scanner = GRFFileScanner {
+        services: s,
+        num_scanned: 0,
         exit_game,
-    ))
+    };
+    let mut scan = Scan {
+        scanner: &mut scanner,
+        extension: b".grf",
+    };
+    let result = scan.scan(Subdirectory::NEWGRF_DIR, true, true);
+    // SAFETY: This function's contract.
+    unsafe { num_scanned.write(scanner.num_scanned) };
+    report(result, failed, target)
 }

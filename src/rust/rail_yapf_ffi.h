@@ -9,11 +9,8 @@
 #ifndef OPENTTD_RUST_RAIL_YAPF_FFI_H
 #define OPENTTD_RUST_RAIL_YAPF_FFI_H
 #include <stdint.h>
-#include "byte_span_ffi.h"
 extern "C" {
 /* The entry runs synchronously under the game-state mutex. */
 void openttd_rust_rail_invalidate(uint32_t tile, uint8_t track);
 }
-/** The rail search's DumpState after its two DumpBase calls: writes their texts into yapf1.txt and yapf2.txt. */
-void YapfRailDumpState(OpenTTDByteSpan dmp1, OpenTTDByteSpan dmp2) noexcept;
 #endif

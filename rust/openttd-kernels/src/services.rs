@@ -428,10 +428,6 @@ pub struct Services {
     pub fatal_error: extern "C" fn(*const u8, usize),
     /// Native `NOT_REACHED`.
     pub not_reached: crate::services_assert::NotReached,
-    /// The rail search's `DumpState` after its two `DumpBase` calls: writes
-    /// the two texts into `yapf1.txt` and `yapf2.txt`. File access is C++'s
-    /// until the port of `fileio.cpp` retires it.
-    pub yapf_rail_dump_state: unsafe extern "C" fn(ByteSpan, ByteSpan),
 }
 /// `GetFoundationSlope` result: height and slope after the tile's foundation.
 #[repr(C)]
@@ -661,7 +657,6 @@ crate::abi::layouts! {
         bad_variant_access,
         fatal_error,
         not_reached,
-        yapf_rail_dump_state,
     };
     "OpenTTDByteSpan" ["industry"] => ByteSpan {
         data,
@@ -835,7 +830,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         bad_variant_access: crate::test_tables::unreachable0,
         fatal_error: crate::test_tables::unreachable2,
         not_reached: crate::test_tables::unreachable3,
-        yapf_rail_dump_state: crate::test_tables::unreachable2,
     }
 }
 

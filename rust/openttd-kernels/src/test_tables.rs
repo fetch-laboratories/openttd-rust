@@ -311,7 +311,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     bad_variant_access: unreachable0,
     fatal_error: unreachable2,
     not_reached: unreachable3,
-    yapf_rail_dump_state: unreachable2,
 };
 
 /// `crate::services::CommandCostServices` with every callback unreachable.

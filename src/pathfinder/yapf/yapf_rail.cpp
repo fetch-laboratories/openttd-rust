@@ -10,21 +10,10 @@
 #include "../../stdafx.h"
 
 #include "yapf.h"
-#include "../../fileio_type.h"
 
 #include "../../safeguards.h"
 
 #include "../../rust/rail_yapf_ffi.h"
-
-void YapfRailDumpState(OpenTTDByteSpan dmp1, OpenTTDByteSpan dmp2) noexcept
-{
-	auto f1 = FileHandle::Open("yapf1.txt"sv, "wt");
-	auto f2 = FileHandle::Open("yapf2.txt"sv, "wt");
-	assert(f1.has_value());
-	assert(f2.has_value());
-	fwrite(dmp1.data, 1, dmp1.size, *f1);
-	fwrite(dmp2.data, 1, dmp2.size, *f2);
-}
 
 void YapfNotifyTrackLayoutChange(TileIndex tile, Track track)
 {

@@ -22,6 +22,7 @@ use crate::debug::{Bytes, debug, grf_msg};
 use crate::engine::{ENGINE_COUNTS, ENGINE_OFFSETS};
 use crate::engine_capabilities::iterate_type;
 use crate::engine_type::EngineMiscFlag;
+use crate::fileio_func::fio_check_file_exists;
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
 use crate::gfx_type::{FontSize, SpriteID};
@@ -42,10 +43,12 @@ use crate::road_type::{RoadTramType, RoadType, RoadTypeLabel};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::sprite_file_type::SpriteFile;
+use crate::sprite_file_type::SpriteFileRef;
 use crate::sprites::{
     SPR_2CCMAP_BASE, SPR_FLAT_GRASS_TILE, SPR_ORIGINALSHORE_START, SPR_ROAD_DEPOT, SPR_SHORE_BASE,
     SPR_SLOPES_BASE, SPR_TRAMWAY_DEPOT_NO_TRACK, SPR_TRAMWAY_DEPOT_WITH_TRACK,
 };
+use crate::stdio::{SEEK_CUR, SEEK_SET};
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_NEWGRF_ERROR_FORCEFULLY_DISABLED, STR_NEWGRF_ERROR_GRM_FAILED, STR_NEWGRF_ERROR_MSG_FATAL,
@@ -57,14 +60,8 @@ use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_economy::EconomyYear;
 use crate::vehicle_type::VehicleType;
 use std::collections::BTreeMap;
-use std::ffi::c_int;
 use std::mem::MaybeUninit;
 use std::ptr::{self, NonNull};
-
-/// `SEEK_SET` (`<cstdio>`), the origin `SpriteFile::SeekTo` takes.
-const SEEK_SET: c_int = 0;
-/// `SEEK_CUR` (`<cstdio>`).
-const SEEK_CUR: c_int = 1;
 
 /// `GrfProcessingState`: temporary data during loading of GRFs. The private `spritesets` is
 /// [`SPRITESETS`], because C++ views this record's fields in place.
@@ -104,10 +101,9 @@ crate::abi::layouts! {
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         airports, clocks, engine, engines, finance,
         generic, global, houses, industry, objects, stations, text, types,
-        dup_sprite, get_container_version, get_grf_sprite_offset, get_pos, load_next_sprite,
-        read_block, read_byte, read_dword, read_grf_sprite_offsets, read_word, seek_to,
-        set_unicode_glyph, skip_bytes, skip_sprite_data,
-        calc_grf_md5sum, close_temporary, exists, game_loop_pause, open_cached,
+        dup_sprite, get_container_version, get_grf_sprite_offset, load_next_sprite,
+        read_grf_sprite_offsets, set_unicode_glyph, skip_sprite_data,
+        calc_grf_md5sum, close_temporary, game_loop_pause, open_cached,
         open_temporary, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt, set_tick_counter,
         add_badge_classes_to_configuration,
@@ -365,26 +361,12 @@ pub struct Services {
     pub(crate) get_container_version: extern "C" fn(*const SpriteFile) -> u8,
     /// `GetGRFSpriteOffset(id)` (`spritecache.cpp`).
     pub(crate) get_grf_sprite_offset: extern "C" fn(u32) -> usize,
-    /// `SpriteFile::GetPos`.
-    pub(crate) get_pos: extern "C" fn(*const SpriteFile) -> usize,
     /// `LoadNextSprite(load_index, file, file_sprite_id)` (`spritecache.cpp`).
     pub(crate) load_next_sprite: extern "C" fn(SpriteID, *mut SpriteFile, u32) -> bool,
-    /// `SpriteFile::ReadBlock`.
-    read_block: extern "C" fn(*mut SpriteFile, *mut u8, usize),
-    /// `SpriteFile::ReadByte`.
-    pub(crate) read_byte: extern "C" fn(*mut SpriteFile) -> u8,
-    /// `SpriteFile::ReadDword`.
-    pub(crate) read_dword: extern "C" fn(*mut SpriteFile) -> u32,
     /// `ReadGRFSpriteOffsets` (`spritecache.cpp`).
     read_grf_sprite_offsets: extern "C" fn(*mut SpriteFile),
-    /// `SpriteFile::ReadWord`.
-    pub(crate) read_word: extern "C" fn(*mut SpriteFile) -> u16,
-    /// `SpriteFile::SeekTo`.
-    seek_to: extern "C" fn(*mut SpriteFile, usize, c_int),
     /// `SetUnicodeGlyph(size, key, sprite)` (`fontcache/spritefontcache.cpp`).
     pub(crate) set_unicode_glyph: extern "C" fn(FontSize, u32, SpriteID),
-    /// `SpriteFile::SkipBytes`.
-    pub(crate) skip_bytes: extern "C" fn(*mut SpriteFile, usize),
     /// `SkipSpriteData` (`spritecache.cpp`).
     pub(crate) skip_sprite_data: extern "C" fn(*mut SpriteFile, u8, u16) -> bool,
 
@@ -395,8 +377,6 @@ pub struct Services {
     /// The destructor of the `std::optional<SpriteFile>` in `storage`, which `open_temporary`
     /// filled.
     close_temporary: extern "C" fn(*mut TemporarySpriteFile),
-    /// `FioCheckFileExists(filename, subdir)` (`fileio.cpp`).
-    exists: extern "C" fn(*const u8, usize, Subdirectory) -> bool,
     /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
     game_loop_pause: extern "C" fn(),
     /// `OpenCachedSpriteFile(filename, subdir, palette_remap)` (`spritecache.cpp`).
@@ -446,11 +426,6 @@ pub struct TemporarySpriteFile {
 }
 
 impl Services {
-    /// `FioCheckFileExists(filename, subdir)`.
-    pub(crate) fn exists(&self, filename: &[u8], subdir: Subdirectory) -> bool {
-        (self.exists)(filename.as_ptr(), filename.len(), subdir)
-    }
-
     /// `CalcGRFMD5Sum(config, subdir)`: the file named by the config's filename is read and
     /// its digest stored in the config's `ident.md5sum`. Whether the sum was computed.
     #[expect(unsafe_code, reason = "a live config (the module's contract)")]
@@ -1113,21 +1088,21 @@ fn cfg_apply(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
     let gps = cur_gps();
     // Preload the next sprite
     // SAFETY: The module's contract.
-    let file = unsafe { (*gps).file };
-    let pos = (s.get_pos)(file);
-    let num = if (s.get_container_version)(file) >= 2 {
-        (s.read_dword)(file)
+    let file = SpriteFileRef::new(unsafe { (*gps).file });
+    let pos = file.get_pos();
+    let num = if (s.get_container_version)(file.as_ptr()) >= 2 {
+        file.read_dword()
     } else {
-        u32::from((s.read_word)(file))
+        u32::from(file.read_word())
     };
-    let r#type = (s.read_byte)(file);
+    let r#type = file.read_byte();
 
     // Check if the sprite is a pseudo sprite. We can't operate on real sprites.
     if r#type != 0xFF {
         grf_msg!(2, "CfgApply: Ignoring (next sprite is real, unsupported)");
 
         // Reset the file position to the start of the next sprite
-        (s.seek_to)(file, pos, SEEK_SET);
+        file.seek_to(pos, SEEK_SET);
         return Ok(());
     }
 
@@ -1146,11 +1121,11 @@ fn cfg_apply(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
     // Load new sprite data if it hasn't already been loaded.
     if preload_sprite.is_empty() {
         preload_sprite.resize(num as usize, 0);
-        (s.read_block)(file, preload_sprite.as_mut_ptr(), num as usize);
+        file.read_block(preload_sprite);
     }
 
     // Reset the file position to the start of the next sprite
-    (s.seek_to)(file, pos, SEEK_SET);
+    file.seek_to(pos, SEEK_SET);
 
     // Now perform the Action 0x06 on our data.
     loop {
@@ -1478,7 +1453,7 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
             choice.nfo_line
         );
         // SAFETY: The module's contract; each access ends with its statement.
-        (s.seek_to)(unsafe { (*gps).file }, choice.pos, SEEK_SET);
+        SpriteFileRef::new(unsafe { (*gps).file }).seek_to(choice.pos, SEEK_SET);
         // SAFETY: The module's contract; the access ends with its statement.
         unsafe { (*gps).nfo_line = choice.nfo_line };
         return Ok(());
@@ -2374,7 +2349,7 @@ fn define_goto_label(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteR
     let label = GRFLabel {
         label: nfo_label,
         nfo_line: unsafe { (*gps).nfo_line },
-        pos: (s.get_pos)(unsafe { (*gps).file }),
+        pos: SpriteFileRef::new(unsafe { (*gps).file }).get_pos(),
     };
     unsafe { &mut *LABELS.get() }
         .entry(cur_grffile(s).as_ptr() as usize)
@@ -2542,14 +2517,14 @@ fn decode_special_sprite(s: &Services, allocator: &mut Vec<u8>, num: u32, stage:
         grf_msg!(7, "DecodeSpecialSprite: Using preloaded pseudo sprite data");
 
         // Skip the real (original) content of this action.
-        (s.seek_to)(unsafe { (*gps).file }, num as usize, SEEK_CUR);
+        SpriteFileRef::new(unsafe { (*gps).file }).seek_to(num as usize, SEEK_CUR);
         data
     } else {
         // No preloaded sprite to work with; read the pseudo sprite content.
         if allocator.len() < num as usize {
             allocator.resize(num as usize, 0);
         }
-        (s.read_block)(unsafe { (*gps).file }, allocator.as_mut_ptr(), num as usize);
+        SpriteFileRef::new(unsafe { (*gps).file }).read_block(&mut allocator[..num as usize]);
         allocator.as_ptr()
     };
 
@@ -2631,7 +2606,8 @@ fn load_new_grf_file_from_file(
         Bytes(unsafe { filename_view(config).bytes() })
     );
 
-    let grf_container_version = (s.get_container_version)(file);
+    let file = SpriteFileRef::new(file);
+    let grf_container_version = (s.get_container_version)(file.as_ptr());
     if grf_container_version == 0 {
         debug!(grf, 7, "LoadNewGRFFile: Custom .grf has invalid format");
         return;
@@ -2640,17 +2616,17 @@ fn load_new_grf_file_from_file(
     if stage == GrfLoadingStage::GLS_INIT || stage == GrfLoadingStage::GLS_ACTIVATION {
         // We need the sprite offsets in the init stage for NewGRF sounds and in the activation
         // stage for real sprites.
-        (s.read_grf_sprite_offsets)(file);
+        (s.read_grf_sprite_offsets)(file.as_ptr());
     } else {
         // Skip sprite section offset if present.
         if grf_container_version >= 2 {
-            (s.read_dword)(file);
+            file.read_dword();
         }
     }
 
     if grf_container_version >= 2 {
         // Read compression value.
-        let compression = (s.read_byte)(file);
+        let compression = file.read_byte();
         if compression != 0 {
             debug!(grf, 7, "LoadNewGRFFile: Unsupported compression format");
             return;
@@ -2661,14 +2637,14 @@ fn load_new_grf_file_from_file(
     // TTDPatches and George's longvehicles don't neither, apparently.
     let read_num = || {
         if grf_container_version >= 2 {
-            (s.read_dword)(file)
+            file.read_dword()
         } else {
-            u32::from((s.read_word)(file))
+            u32::from(file.read_word())
         }
     };
     let mut num = read_num();
-    if num == 4 && (s.read_byte)(file) == 0xFF {
-        (s.read_dword)(file);
+    if num == 4 && file.read_byte() == 0xFF {
+        file.read_dword();
     } else {
         debug!(grf, 7, "LoadNewGRFFile: Custom .grf has invalid format");
         return;
@@ -2683,7 +2659,7 @@ fn load_new_grf_file_from_file(
         if num == 0 {
             break;
         }
-        let r#type = (s.read_byte)(file);
+        let r#type = file.read_byte();
         unsafe { (*gps).nfo_line = (*gps).nfo_line.wrapping_add(1) };
 
         if r#type == 0xFF {
@@ -2704,7 +2680,7 @@ fn load_new_grf_file_from_file(
 
                 continue;
             }
-            (s.skip_bytes)(file, num as usize);
+            file.skip_bytes(num as usize);
         } else {
             if unsafe { (*gps).skip_sprites } == 0 {
                 grf_msg!(0, "LoadNewGRFFile: Unexpected sprite, disabling");
@@ -2714,10 +2690,10 @@ fn load_new_grf_file_from_file(
 
             if grf_container_version >= 2 && r#type == 0xFD {
                 // Reference to data section. Container version >= 2 only.
-                (s.skip_bytes)(file, num as usize);
+                file.skip_bytes(num as usize);
             } else {
-                (s.skip_bytes)(file, 7);
-                (s.skip_sprite_data)(file, r#type, num.wrapping_sub(8) as u16);
+                file.skip_bytes(7);
+                (s.skip_sprite_data)(file.as_ptr(), r#type, num.wrapping_sub(8) as u16);
             }
         }
 
@@ -3270,7 +3246,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                 Subdirectory::NEWGRF_DIR
             };
             // SAFETY: The module's contract; the access ends with its statement.
-            if !s.exists(unsafe { filename_view(c).bytes() }, subdir) {
+            if !fio_check_file_exists(unsafe { filename_view(c).bytes() }, subdir) {
                 debug!(
                     grf,
                     0,
@@ -3403,21 +3379,13 @@ pub(crate) const TEST_TABLE: Services = Services {
     dup_sprite: crate::test_tables::unreachable2,
     get_container_version: crate::test_tables::unreachable1,
     get_grf_sprite_offset: crate::test_tables::unreachable1,
-    get_pos: crate::test_tables::unreachable1,
     load_next_sprite: crate::test_tables::unreachable3,
-    read_block: crate::test_tables::unreachable3,
-    read_byte: crate::test_tables::unreachable1,
-    read_dword: crate::test_tables::unreachable1,
     read_grf_sprite_offsets: crate::test_tables::unreachable1,
-    read_word: crate::test_tables::unreachable1,
-    seek_to: crate::test_tables::unreachable3,
     set_unicode_glyph: crate::test_tables::unreachable3,
-    skip_bytes: crate::test_tables::unreachable2,
     skip_sprite_data: crate::test_tables::unreachable3,
 
     calc_grf_md5sum: crate::test_tables::unreachable4,
     close_temporary: crate::test_tables::unreachable1,
-    exists: crate::test_tables::unreachable3,
     game_loop_pause: crate::test_tables::unreachable0,
     open_cached: crate::test_tables::unreachable4,
     open_temporary: crate::test_tables::unreachable5,

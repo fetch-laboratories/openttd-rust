@@ -245,6 +245,7 @@ mod rail_cmd;
 mod rail_map;
 pub mod rail_type;
 pub mod rail_yapf;
+mod random_access_file_type;
 mod random_func;
 mod raw_field;
 mod road;
@@ -367,6 +368,7 @@ mod subsidy;
 mod subsidy_base;
 pub mod subsidy_type;
 pub mod table;
+mod tar_type;
 mod tcp_content_type;
 pub mod tcp_game;
 #[cfg(test)]

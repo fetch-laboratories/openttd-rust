@@ -110,7 +110,7 @@ public:
 
 	bool WriteCrashDump() override
 	{
-		return google_breakpad::ExceptionHandler::WriteMinidump(OTTD2FS(_personal_dir), MinidumpCallback, this);
+		return google_breakpad::ExceptionHandler::WriteMinidump(OTTD2FS(RustBytesView(_personal_dir)), MinidumpCallback, this);
 	}
 #endif
 

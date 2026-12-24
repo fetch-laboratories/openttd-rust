@@ -22,7 +22,6 @@
 #include "settings_type.h"
 #include "string_func.h"
 #include "strings_func.h"
-#include "tar_type.h"
 #include <sys/stat.h>
 #include <charconv>
 #include <filesystem>
@@ -499,8 +498,8 @@ std::tuple<FiosType, std::string> FiosGetHeightmapListCallback(SaveLoadOperation
 
 	if (type == FIOS_TYPE_INVALID) return { FIOS_TYPE_INVALID, {} };
 
-	TarFileList::iterator it = _tar_filelist[SCENARIO_DIR].find(file);
-	if (it != _tar_filelist[SCENARIO_DIR].end()) {
+	auto tar_filename = GetTarOfFile(SCENARIO_DIR, file);
+	if (tar_filename.has_value()) {
 		/* If the file is in a tar and that tar is not in a heightmap
 		 * directory we are for sure not supposed to see it.
 		 * Examples of this are pngs part of documentation within
@@ -510,7 +509,7 @@ std::tuple<FiosType, std::string> FiosGetHeightmapListCallback(SaveLoadOperation
 		for (Searchpath sp : _valid_searchpaths) {
 			std::string buf = FioGetDirectory(sp, HEIGHTMAP_DIR);
 
-			if (it->second.tar_filename.starts_with(buf)) {
+			if (tar_filename->starts_with(buf)) {
 				match = true;
 				break;
 			}
