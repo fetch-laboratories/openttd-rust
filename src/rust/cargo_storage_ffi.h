@@ -23,25 +23,24 @@ struct OpenTTDCargoSource {
 /* List handles are opaque owners. A list node holds a packet of Rust's pool, or while a save loads the
  * reference number that pointer fixing resolves. Payments run in Rust and may reenter list getters; raw
  * owner accesses end before them, and metadata writes keep their source order. Next-hop buffers borrow the
- * caller's StationID span for one call. Handles are live and serially accessed, and create/destroy match
- * once. */
+ * caller's StationID span for one call. Handles are live and serially accessed. */
 struct CargoPacket;
-struct GoodsEntry;
+struct OpenTTDGoodsEntry;
 struct OpenTTDCargoServices;
 struct OpenTTDSharedServices;
 struct OpenTTDCargoStorageServices {
-	OpenTTDCargoFlowMap *(*flow_map)(const GoodsEntry *) noexcept OPENTTD_SERVICE_DEFAULT(flow_map);
 	const OpenTTDCargoServices *payment;
 	const OpenTTDSharedServices *shared;
 };
 extern "C" {
+OpenTTDCargoList *openttd_rust_goods_entry_cargo(const OpenTTDGoodsEntry *);
+OpenTTDCargoFlowMap *openttd_rust_goods_entry_flows(const OpenTTDGoodsEntry *);
+void openttd_rust_goods_entry_create_data(OpenTTDGoodsEntry *);
 struct RustPoolCore *openttd_rust_cargo_packet_pool();
 CargoPacket *openttd_rust_cargo_packet_new(const OpenTTDSharedServices *, uint16_t count, uint16_t periods_in_transit, uint16_t first_station, uint32_t source_xy, int64_t feeder_share);
 void openttd_rust_cargo_packet_after_load(const OpenTTDSharedServices *);
 void openttd_rust_cargo_packet_update_loading_tile(CargoPacket *, const OpenTTDCargoStorageServices *, uint32_t);
 uint32_t openttd_rust_cargo_packet_distance(const CargoPacket *, const OpenTTDCargoStorageServices *, uint32_t);
-OpenTTDCargoList *openttd_rust_cargo_list_new();
-void openttd_rust_cargo_list_destroy(OpenTTDCargoList *);
 void openttd_rust_cargo_list_clear(OpenTTDCargoList *);
 uint32_t openttd_rust_cargo_list_count(const OpenTTDCargoList *);
 uint32_t openttd_rust_cargo_list_reserved(const OpenTTDCargoList *);

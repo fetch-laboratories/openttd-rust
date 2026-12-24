@@ -11,13 +11,13 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 {
 	Station *st = nullptr; Waypoint *wp = nullptr;
 	if (reloaded) {
-		for (Station *candidate : Station::Iterate()) if (candidate->name == "Resolver station") st = candidate;
-		for (Waypoint *candidate : Waypoint::Iterate()) if (candidate->name == "Resolver waypoint") wp = candidate;
+		for (Station *candidate : Station::Iterate()) if (FIXTURE_NAME(candidate) == "Resolver station") st = candidate;
+		for (Waypoint *candidate : Waypoint::Iterate()) if (FIXTURE_NAME(candidate) == "Resolver waypoint") wp = candidate;
 		StationNeed(st != nullptr && wp != nullptr, __LINE__);
 	} else {
 		TileIndex tile = origin + TileDiffXY(2, 2), waytile = origin + TileDiffXY(6, 6);
 		StationNeed(Command<CMD_BUILD_RAIL_STATION>::Do(exec, tile, RAILTYPE_RAIL, AXIS_X, 2, 3, STAT_CLASS_DFLT, 0, NEW_STATION, true).Succeeded(), __LINE__);
-		st = Station::GetByTile(tile); st->name = "Resolver station";
+		st = Station::GetByTile(tile); FixtureSetName(st, "Resolver station");
 		_settings_game.station.station_spread = 32;
 		StationNeed(Command<CMD_BUILD_ROAD_STOP>::Do(exec, origin + TileDiffXY(8, 2), 1, 1, RoadStopType::Truck, false, DIAGDIR_NE, ROADTYPE_ROAD, ROADSTOP_CLASS_DFLT, 0, st->index, true).Succeeded(), __LINE__);
 		StationNeed(Command<CMD_BUILD_ROAD_STOP>::Do(exec, origin + TileDiffXY(10, 2), 1, 1, RoadStopType::Bus, false, DIAGDIR_NE, ROADTYPE_ROAD, ROADSTOP_CLASS_DFLT, 0, st->index, true).Succeeded(), __LINE__);
@@ -25,16 +25,16 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 
 		StationNeed(Command<CMD_BUILD_SINGLE_RAIL>::Do(exec, waytile, RAILTYPE_RAIL, TRACK_X, false).Succeeded(), __LINE__);
 		StationNeed(Command<CMD_BUILD_RAIL_WAYPOINT>::Do(exec, waytile, AXIS_X, 1, 1, STAT_CLASS_WAYP, 0, StationID::Invalid(), false).Succeeded(), __LINE__);
-		wp = Waypoint::GetByTile(waytile); wp->name = "Resolver waypoint";
+		wp = Waypoint::GetByTile(waytile); FixtureSetName(wp, "Resolver waypoint");
 		StationNeed(FixtureCanAllocatePackets(2), __LINE__);
-		st->goods[0].GetOrCreateData().cargo.Append(FixtureNewPacket(4133, 5, st->index, tile, 0), StationID::Invalid());
-		st->goods[1].GetOrCreateData().cargo.Append(FixtureNewPacket(9, 13, st->index, tile, 0), StationID::Invalid());
+		FIXTURE_NEW_CARGO(st, 0).Append(FixtureNewPacket(4133, 5, st->index, tile, 0), StationID::Invalid());
+		FIXTURE_NEW_CARGO(st, 1).Append(FixtureNewPacket(9, 13, st->index, tile, 0), StationID::Invalid());
 	}
 	TileIndex tile = FIXTURE_FIELD(st, train_station).tile, waytile = FIXTURE_FIELD(wp, train_station).tile;
 	FIXTURE_FIELD(st, truck_stops)->status.Reset(RoadStopStatusFlag::Bay0Free);
 	FIXTURE_FIELD(st, airport).blocks.Set({AirportBlock::Term1, AirportBlock::RunwayIn, AirportBlock::AirportClosed});
 
-	fmt::print(stderr, "STCMD resolver-reconstruction {} {} {} {}\n", reloaded, st->index.base(), st->goods[0].TotalCount(), st->goods[0].GetData().cargo.PeriodsInTransit());
+	fmt::print(stderr, "STCMD resolver-reconstruction {} {} {} {}\n", reloaded, st->index.base(), FIXTURE_TOTAL_COUNT(st, 0), FIXTURE_CARGO(st, 0).PeriodsInTransit());
 	FixtureGRFFile file; file.grfid = 0x52533939; file.grf_version = 8;
 	FixtureStationSpec spec{}; spec.grf_prop.grffile = &file; spec.grf_prop.grfid = file.grfid; spec.grf_prop.local_id = 19;
 	StationNeed(FixtureCanAllocateGroups(6), __LINE__);
@@ -62,8 +62,8 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	/* Every variable is observed natively for availability and through actual
 	 * deterministic Action2 for callback/register results, including deprecated
 	 * cargo encodings and unavailable branches. Associations are transient. */
-	st->speclist.resize(2); st->speclist[1] = {&spec, file.grfid, 19};
-	wp->speclist.resize(2); wp->speclist[1] = {&spec, file.grfid, 19};
+	FixtureVectorResize(FIXTURE_FIELD(st, speclist), 2); FIXTURE_FIELD(st, speclist)[1] = {&spec, file.grfid, 19};
+	FixtureVectorResize(FIXTURE_FIELD(wp, speclist), 2); FIXTURE_FIELD(wp, speclist)[1] = {&spec, file.grfid, 19};
 	for (TileIndex t : FIXTURE_FIELD(st, train_station)) if (st->TileBelongsToRailStation(t)) SetCustomStationSpecIndex(t, 1);
 	SetCustomStationSpecIndex(waytile, 1);
 	FixtureAssign(file.cargo_list, {CargoSpec::Get(0)->label, CargoSpec::Get(1)->label});
@@ -195,7 +195,7 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	auto *random = FixtureNew<RandomizedSpriteGroup>(); random->var_scope = VSG_SCOPE_SELF;
 	random->triggers = 1; random->lowest_randbit = 0; FixtureAssign(random->groups, {FixtureBase(result), FixtureBase(result)});
 	FixtureClearSpriteGroups(spec); FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, random); spec.cargo_triggers = 1;
-	st->speclist.resize(2); st->speclist[1] = {&spec, file.grfid, 19};
+	FixtureVectorResize(FIXTURE_FIELD(st, speclist), 2); FIXTURE_FIELD(st, speclist)[1] = {&spec, file.grfid, 19};
 	uint count = 0;
 	for (TileIndex t : FIXTURE_FIELD(st, train_station)) if (st->TileBelongsToRailStation(t)) { SetCustomStationSpecIndex(t, 1); ++count; }
 	FIXTURE_FIELD(st, cached_cargo_triggers) = 1;
@@ -236,8 +236,8 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	TriggerStationRandomisation(st, tile, StationRandomTrigger::CargoTaken, 63);
 	fmt::print(stderr, "STCMD resolver-rng empty {} {} {} {}\n", FIXTURE_FIELD(st, waiting_random_triggers).base(), FIXTURE_FIELD(st, random_bits), _random.state[0], _random.state[1]);
 	for (TileIndex t : FIXTURE_FIELD(st, train_station)) if (st->TileBelongsToRailStation(t)) SetCustomStationSpecIndex(t, 0);
-	SetCustomStationSpecIndex(waytile, 0); wp->speclist.clear(); StationUpdateCachedTriggers(wp);
-	st->speclist.clear(); StationUpdateCachedTriggers(st);
+	SetCustomStationSpecIndex(waytile, 0); FixtureVectorResize(FIXTURE_FIELD(wp, speclist), 0); StationUpdateCachedTriggers(wp);
+	FixtureVectorResize(FIXTURE_FIELD(st, speclist), 0); StationUpdateCachedTriggers(st);
 	/* Saved random/waiting/cargo fields persist; local Action2 programs and spec
 	 * associations are removed before save and reconstructed by resolver-inspect. */
 	FixtureDelete(real); FixtureDelete(other); FixtureDelete(upper); FixtureDelete(random); FixtureDelete(det); FixtureDelete(result);
@@ -333,17 +333,17 @@ static void StationDefinitionMissing()
 {
 	uint count = 0;
 	for (BaseStation *st : BaseStation::Iterate()) {
-		if (!st->name.starts_with("Definitions ")) continue;
-		for (const auto &slot : st->speclist) if (slot.grfid != 0) {
+		if (!FIXTURE_NAME(st).starts_with("Definitions ")) continue;
+		for (const auto &slot : FIXTURE_FIELD(st, speclist)) if (slot.grfid != 0) {
 			StationNeed(slot.spec == nullptr && slot.grfid == StationDefinitionID(), __LINE__);
 			fmt::print(stderr, "STCMD definitions-identity missing-rail {} {} {}\n", st->index.base(), slot.grfid, slot.localidx);
 		}
-		for (const auto &slot : st->roadstop_speclist) if (slot.grfid != 0) {
+		for (const auto &slot : FIXTURE_FIELD(st, roadstop_speclist)) if (slot.grfid != 0) {
 			StationNeed(slot.spec == nullptr && slot.grfid == StationDefinitionID(), __LINE__);
 			fmt::print(stderr, "STCMD definitions-identity missing-road {} {} {}\n", st->index.base(), slot.grfid, slot.localidx);
 		}
 		StationNeed(FIXTURE_FIELD(st, cached_anim_triggers).None() && FIXTURE_FIELD(st, cached_cargo_triggers) == 0 && FIXTURE_FIELD(st, cached_roadstop_anim_triggers).None() && FIXTURE_FIELD(st, cached_roadstop_cargo_triggers) == 0, __LINE__);
-		if (st->name == "Definitions station") {
+		if (FIXTURE_NAME(st) == "Definitions station") {
 			FixtureStationSpec spec{};
 			auto next = AllocateSpecToStation(&spec, st);
 			StationNeed(next.has_value() && *next == 3, __LINE__);
@@ -450,7 +450,7 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		auto build = [&](DoCommandFlags flags, TileIndex tile, const StationSpec *spec, StationID join) { return Command<CMD_BUILD_RAIL_STATION>::Do(flags, tile, RAILTYPE_RAIL, AXIS_X, 1, 2, spec->class_index, spec->index, join, true); };
 		auto price = checked("definition-rail-test", build(test, at(2, 2), rail, NEW_STATION));
 		StationNeed(price == checked("definition-rail-exec", build(exec, at(2, 2), rail, NEW_STATION)), __LINE__);
-		station = Station::GetByTile(at(2, 2)); station->name = "Definitions station";
+		station = Station::GetByTile(at(2, 2)); FixtureSetName(station, "Definitions station");
 		checked("definition-second", build(exec, at(2, 3), extra, station->index));
 		checked("definition-same-new-slot", build(exec, at(2, 4), rail, station->index));
 		StationNeed(GetCustomStationSpecIndex(at(2, 4)) == 3, __LINE__);
@@ -458,11 +458,11 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		checked("definition-reuse", build(exec, at(2, 5), extra, station->index));
 		StationNeed(GetCustomStationSpecIndex(at(2, 5)) == 2, __LINE__);
 		checked("definition-remove-high", Command<CMD_REMOVE_FROM_RAIL_STATION>::Do(exec, at(2, 4), at(3, 4), true));
-		StationNeed(station->speclist.size() == 3, __LINE__);
+		StationNeed(FIXTURE_FIELD(station, speclist).size() == 3, __LINE__);
 		checked("definition-way-track", Command<CMD_BUILD_SINGLE_RAIL>::Do(exec, at(8, 2), RAILTYPE_RAIL, TRACK_X, false));
 		auto build_way = [&](DoCommandFlags flags) { return Command<CMD_BUILD_RAIL_WAYPOINT>::Do(flags, at(8, 2), AXIS_X, 1, 1, way->class_index, way->index, NEW_STATION, true); };
 		price = checked("definition-way-test", build_way(test)); StationNeed(price == checked("definition-way-exec", build_way(exec)), __LINE__);
-		waypoint = Waypoint::GetByTile(at(8, 2)); waypoint->name = "Definitions waypoint";
+		waypoint = Waypoint::GetByTile(at(8, 2)); FixtureSetName(waypoint, "Definitions waypoint");
 		/* A two-tile waypoint of the spec's custom layout for two platforms of one tile, whose pieces differ from the default ones (2, 0),
 		 * under a bridge that the spec allows above the custom pieces 0 and 6 but not above piece 2. The bridge check reads the pieces of the
 		 * same layout: three platforms, which have no custom layout, take the default pieces (0, 2, 0) and fail under the bridge. */
@@ -477,7 +477,7 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		fmt::print(stderr, "STCMD definitions-way-layout {} {}\n", GetStationGfx(at(20, 2)), GetStationGfx(at(20, 3)));
 		auto build_stop = [&](DoCommandFlags flags) { return Command<CMD_BUILD_ROAD_STOP>::Do(flags, at(12, 2), 1, 1, RoadStopType::Bus, false, DIAGDIR_NE, ROADTYPE_ROAD, road->class_index, road->index, NEW_STATION, true); };
 		price = checked("definition-road-test", build_stop(test)); StationNeed(price == checked("definition-road-exec", build_stop(exec)), __LINE__);
-		stop = Station::GetByTile(at(12, 2)); stop->name = "Definitions stop";
+		stop = Station::GetByTile(at(12, 2)); FixtureSetName(stop, "Definitions stop");
 		/* RoadStopSpec::GetClearCost with the clear multiplier the file loads (property 0x15), not the
 		 * default 16. The removal is tested only, so the stop stays for the lines below. */
 		StationNeed(road->clear_cost_multiplier != 16, __LINE__);
@@ -485,26 +485,26 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		checked("definition-road-track", Command<CMD_BUILD_ROAD>::Do(exec, at(16, 2), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
 		auto build_roadway = [&](DoCommandFlags flags) { return Command<CMD_BUILD_ROAD_WAYPOINT>::Do(flags, at(16, 2), AXIS_X, 1, 1, roadway->class_index, roadway->index, NEW_STATION, true); };
 		price = checked("definition-roadway-test", build_roadway(test)); StationNeed(price == checked("definition-roadway-exec", build_roadway(exec)), __LINE__);
-		roadpoint = Waypoint::GetByTile(at(16, 2)); roadpoint->name = "Definitions roadpoint";
+		roadpoint = Waypoint::GetByTile(at(16, 2)); FixtureSetName(roadpoint, "Definitions roadpoint");
 	} else {
 		for (Station *st : Station::Iterate()) {
-			if (st->name == "Definitions station") station = st;
-			if (st->name == "Definitions stop") stop = st;
+			if (FIXTURE_NAME(st) == "Definitions station") station = st;
+			if (FIXTURE_NAME(st) == "Definitions stop") stop = st;
 		}
 		for (Waypoint *wp : Waypoint::Iterate()) {
-			if (wp->name == "Definitions waypoint") waypoint = wp;
-			if (wp->name == "Definitions roadpoint") roadpoint = wp;
+			if (FIXTURE_NAME(wp) == "Definitions waypoint") waypoint = wp;
+			if (FIXTURE_NAME(wp) == "Definitions roadpoint") roadpoint = wp;
 		}
 	}
 	StationNeed(station != nullptr && stop != nullptr && waypoint != nullptr && roadpoint != nullptr, __LINE__);
 	for (BaseStation *st : {static_cast<BaseStation *>(station), static_cast<BaseStation *>(waypoint)}) {
-		for (const auto &slot : st->speclist) if (slot.grfid != 0) {
+		for (const auto &slot : FIXTURE_FIELD(st, speclist)) if (slot.grfid != 0) {
 			StationNeed(slot.spec == StationClass::GetByGrf(slot.grfid, slot.localidx), __LINE__);
 			fmt::print(stderr, "STCMD definitions-identity rail {} {} {} {} {} {}\n", st->index.base(), slot.grfid, slot.localidx, slot.spec->index, FIXTURE_FIELD(st, cached_anim_triggers).base(), FIXTURE_FIELD(st, cached_cargo_triggers));
 		}
 	}
 	for (BaseStation *st : {static_cast<BaseStation *>(stop), static_cast<BaseStation *>(roadpoint)}) {
-		for (const auto &slot : st->roadstop_speclist) if (slot.grfid != 0) {
+		for (const auto &slot : FIXTURE_FIELD(st, roadstop_speclist)) if (slot.grfid != 0) {
 			StationNeed(slot.spec == RoadStopClass::GetByGrf(slot.grfid, slot.localidx), __LINE__);
 			fmt::print(stderr, "STCMD definitions-identity road {} {} {} {} {} {}\n", st->index.base(), slot.grfid, slot.localidx, slot.spec->index, FIXTURE_FIELD(st, cached_roadstop_anim_triggers).base(), FIXTURE_FIELD(st, cached_roadstop_cargo_triggers));
 		}
@@ -524,7 +524,7 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		const NewGRFSpriteLayout &custom = rail->renderdata[0];
 		const DrawTileSeqStruct *stored = std::to_address(custom.seq.begin());
 		const TileIndex drawn = FIXTURE_FIELD(station, train_station).tile;
-		StationNeed(GetStationIndex(drawn) == station->index && GetStationGfx(drawn) == 0 && station->speclist[GetCustomStationSpecIndex(drawn)].spec == rail, __LINE__);
+		StationNeed(GetStationIndex(drawn) == station->index && GetStationGfx(drawn) == 0 && FIXTURE_FIELD(station, speclist)[GetCustomStationSpecIndex(drawn)].spec == rail, __LINE__);
 		std::vector<std::string> draws;
 		_definition_spans.clear();
 		_definition_draws = &draws;

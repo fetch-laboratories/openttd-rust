@@ -63,7 +63,7 @@ static void ReservedDeparture()
 	for (Vehicle *u : Vehicle::Iterate()) {
 		if (!u->IsPrimaryVehicle() || !FIXTURE_GET(u, CurrentOrder, current_order).IsType(OT_LOADING) || FIXTURE_FIELD(u, cargo_cap) < FIXTURE_GET(u, Cargo, cargo).TotalCount() + 7) continue;
 		Station *st = Station::Get(FIXTURE_GET(u, LastStationVisited, last_station_visited));
-		auto &cargo = st->goods[FIXTURE_FIELD(u, cargo_type)].GetOrCreateData().cargo;
+		auto &&cargo = FIXTURE_NEW_CARGO(st, FIXTURE_FIELD(u, cargo_type));
 		if (!FixtureCanAllocatePackets()) std::abort();
 		cargo.Append(FixtureNewPacket(7, 3, st->index, FIXTURE_FIELD(st, xy), Money(133)), StationID::Invalid());
 		const std::array<StationID, 1> next{StationID::Invalid()};

@@ -117,7 +117,7 @@ static void Station602Triggers(Station *st, Axis axis)
 	/* TriggerStationAnimation passes random bits in var10; var18 is the trigger. */
 	FixtureAssign(animation->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = 0x7F}});
 	auto *random = FixtureNew<RandomizedSpriteGroup>(); random->var_scope = VSG_SCOPE_SELF; random->lowest_randbit = 16; FixtureAssign(random->groups, {FixtureBase(result), FixtureBase(result)});
-	st->speclist.resize(2); st->speclist[1] = {&spec, file.grfid, 0};
+	FixtureVectorResize(FIXTURE_FIELD(st, speclist), 2); FIXTURE_FIELD(st, speclist)[1] = {&spec, file.grfid, 0};
 	TileIndex start = FIXTURE_FIELD(st, train_station).tile, middle = start + TileOffsByAxis(axis), end = start + 2 * TileOffsByAxis(axis);
 	for (TileIndex t : FIXTURE_FIELD(st, train_station)) SetCustomStationSpecIndex(t, 1);
 	for (bool blocked : {false, true}) for (uint8_t mode = 0; mode < 3; ++mode) {
@@ -167,7 +167,7 @@ static void Station602Triggers(Station *st, Axis axis)
 	}
 	SetStationTileBlocked(end, false);
 	for (TileIndex t : FIXTURE_FIELD(st, train_station)) SetCustomStationSpecIndex(t, 0);
-	st->speclist.clear(); StationUpdateCachedTriggers(st);
+	FixtureVectorResize(FIXTURE_FIELD(st, speclist), 0); StationUpdateCachedTriggers(st);
 	FixtureDelete(random); FixtureDelete(animation); FixtureDelete(result);
 }
 static void Station602Rail(TileIndex tile, DoCommandFlags exec)
@@ -175,7 +175,7 @@ static void Station602Rail(TileIndex tile, DoCommandFlags exec)
 	for (Axis axis : {AXIS_X, AXIS_Y}) {
 		TileIndex start = tile + TileDiffXY(8 * axis, 0);
 		StationNeed(Command<CMD_BUILD_RAIL_STATION>::Do(exec, start, RAILTYPE_RAIL, axis, 2, 3, STAT_CLASS_DFLT, 0, NEW_STATION, true).Succeeded(), __LINE__);
-		Station *st = Station::GetByTile(start); st->name = fmt::format("Spatial602 rail {}", axis);
+		Station *st = Station::GetByTile(start); FixtureSetName(st, fmt::format("Spatial602 rail {}", axis));
 		TileIndex middle = start + TileOffsByAxis(axis);
 		for (bool incompatible : {false, true}) {
 			SetStationTileBlocked(start + 2 * TileOffsByAxis(axis), incompatible);
@@ -277,7 +277,7 @@ extern "C" void __wrap__Z16SndPlayVehicleFxtPK7Vehicle(SoundID sound, const Vehi
 static void Station602Crash(bool reload)
 {
 	if (reload) {
-		Station *st = nullptr; for (Station *s : Station::Iterate()) if (s->name == "Spatial602 crash") st = s;
+		Station *st = nullptr; for (Station *s : Station::Iterate()) if (FIXTURE_NAME(s) == "Spatial602 crash") st = s;
 		fmt::print(stderr, "STCMD spatial602-crash-reload-state {} {} {}\n", st != nullptr, st == nullptr ? -1 : FIXTURE_FIELD(st, goods)[0].rating, FIXTURE_GET(RoadVehicle::Get(VehicleID(21)), VehStatus, vehstatus).Test(VehState::Crashed));
 		StationNeed(st != nullptr && FIXTURE_FIELD(st, goods)[0].rating == 40 && FIXTURE_GET(RoadVehicle::Get(VehicleID(21)), VehStatus, vehstatus).Test(VehState::Crashed), __LINE__);
 		fmt::print(stderr, "STCMD spatial602-crash-reload {}\n", FIXTURE_FIELD(st, goods)[0].rating); return;
@@ -351,7 +351,7 @@ static void Station602Fixture(TileIndex origin, DoCommandFlags exec, bool reload
 			seeds.push_back(st);
 		}
 	} else {
-		for (Station *st : Station::Iterate()) if (st->name == "Spatial602 seed") seeds.push_back(st);
+		for (Station *st : Station::Iterate()) if (FIXTURE_NAME(st) == "Spatial602 seed") seeds.push_back(st);
 		StationNeed(!seeds.empty(), __LINE__); origin = FIXTURE_FIELD(seeds.front(), xy);
 	}
 	Station602Rebuild();
@@ -408,7 +408,7 @@ static void Station602Fixture(TileIndex origin, DoCommandFlags exec, bool reload
 	}
 	if (reload) for (Axis axis : {AXIS_X, AXIS_Y}) {
 		Station *found = nullptr;
-		for (Station *st : Station::Iterate()) if (st->name == fmt::format("Spatial602 rail {}", axis)) found = st;
+		for (Station *st : Station::Iterate()) if (FIXTURE_NAME(st) == fmt::format("Spatial602 rail {}", axis)) found = st;
 		StationNeed(found != nullptr, __LINE__); Station602Triggers(found, axis);
 	}
 	Station602Crash(reload);

@@ -18,6 +18,7 @@ use crate::map_func::TileTypeAccess;
 use crate::math::is_inside_mm;
 use crate::road_map::Roadside;
 use crate::services::Services as Shared;
+use crate::station_base::GoodsEntry;
 use crate::station_cmd::StationNaming;
 use crate::station_type::{
     AirportAnimationTrigger, StationAnimationTrigger, StationFacilities, StationFacility,
@@ -505,10 +506,10 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     let cleaning = unsafe { s.shared.station_pool().cleaning() };
     if cleaning {
         for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
-            let list = links.station_cargo(st, cargo);
+            let list = GoodsEntry::cargo(base_station_base::goods(st, cargo));
             if !list.is_null() {
                 // SAFETY: The goods entry's live list; no other reference covers it.
-                unsafe { (*list.cast_mut()).on_clean_pool() };
+                unsafe { (*list).on_clean_pool() };
             }
         }
         return;
@@ -543,8 +544,8 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         while node < unsafe { &*graph }.size().base() {
             let other_id = unsafe { &*graph }.nodes[usize::from(node)].station;
             let other = Station::get(s.shared, other_id);
-            let goods = (links.goods_entry)(other, cargo);
-            let flows = (storage.flow_map)(goods);
+            let flows =
+                GoodsEntry::flows(base_station_base::goods(other, CargoType::from_base(cargo)));
             if !flows.is_null() {
                 unsafe { &mut *flows }.erase(id);
                 let destination = crate::station_base::goods_node(st, CargoType::from_base(cargo));
@@ -621,15 +622,11 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     /* Remove all news items */
     crate::news_func::delete_station_news(id);
     for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
-        let list = links.station_cargo(st, cargo);
+        let list = GoodsEntry::cargo(base_station_base::goods(st, cargo));
         if !list.is_null() {
+            // SAFETY: The goods entry's live list, which no reference covers.
             unsafe {
-                crate::cargo_storage::StationCargoList::truncate(
-                    list.cast_mut(),
-                    storage,
-                    u32::MAX,
-                    None,
-                );
+                crate::cargo_storage::StationCargoList::truncate(list, storage, u32::MAX, None);
             }
         }
     }

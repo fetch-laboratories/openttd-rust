@@ -172,13 +172,13 @@ void CheckCaches()
 	for (Industry *ind : _industry_pool.Iterate()) old_industry_stations_near.push_back(copy_stations(RustStationList<Station>(&ind->stations_near)));
 
 	std::vector<IndustriesNear> old_station_industries_near;
-	for (Station *st : Station::Iterate()) old_station_industries_near.push_back(copy_industries(st->industries_near));
+	for (Station *st : Station::Iterate()) old_station_industries_near.push_back(copy_industries(GetStationIndustriesNear(st)));
 
 	for (Station *st : Station::Iterate()) {
-		for (GoodsEntry &ge : st->goods) {
-			if (!ge.HasData()) continue;
+		for (const OpenTTDGoodsEntry &ge : st->Record().goods) {
+			if (!HasData(ge)) continue;
 
-			StationCargoList &cargo_list = ge.GetData().cargo;
+			StationCargoList cargo_list = GetCargo(ge);
 			[[maybe_unused]] const auto a = cargo_list.PeriodsInTransit();
 			[[maybe_unused]] const auto b = cargo_list.TotalCount();
 			cargo_list.InvalidateCache();
@@ -209,7 +209,7 @@ void CheckCaches()
 	/* Check industries_near */
 	i = 0;
 	for (Station *st : Station::Iterate()) {
-		if (copy_industries(st->industries_near) != old_station_industries_near[i]) {
+		if (copy_industries(GetStationIndustriesNear(st)) != old_station_industries_near[i]) {
 			Debug(desync, 2, "warning: station industries near mismatch: station {}", st->index);
 		}
 		i++;

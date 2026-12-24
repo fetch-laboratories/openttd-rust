@@ -49,7 +49,7 @@ use crate::raw_field::read_field;
 use crate::services::{CommandCost, Services as Shared};
 use crate::services_assert::native_assert;
 use crate::slope_type::{Corner, Slope};
-use crate::station_base::{Airport, get_primary_road_stop};
+use crate::station_base::{Airport, GoodsEntry, get_primary_road_stop};
 use crate::strings_type::StringID;
 
 use crate::station_map::get_custom_station_spec_index;
@@ -512,9 +512,6 @@ impl CachedVariable {
 pub struct Services {
     /// The cargo storage table, for the cargo lists.
     pub(crate) cargo: *const crate::cargo_storage::Services,
-    /// `st->goods[cargo].GetData().cargo`, or null where the goods entry has no data.
-    pub(crate) cargo_owner:
-        extern "C" fn(*mut BaseStation, u8) -> *const crate::cargo_storage::StationCargoList,
     /// `StationResolverObject::town_scope` of a C++ object: its scope, or null.
     existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     /// `GetStationTileRandomBits`.
@@ -523,33 +520,20 @@ pub struct Services {
     make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
     /// The shared table.
     shared: *const Shared,
-    /// `BaseStation::speclist[index].grfid`.
-    pub(crate) speclist_grfid: extern "C" fn(*const BaseStation, usize) -> u32,
-    /// `BaseStation::speclist[index].localidx`.
-    pub(crate) speclist_localidx: extern "C" fn(*const BaseStation, usize) -> u16,
 }
 
 #[cfg(test)]
 impl Services {
-    /// A table whose cargo storage is `cargo` and whose cargo lists `cargo_owner` answers; its
+    /// A table whose cargo storage is `cargo`; its
     /// other entries terminate.
-    pub(crate) fn cargo_fixture(
-        cargo: *const crate::cargo_storage::Services,
-        cargo_owner: extern "C" fn(
-            *mut BaseStation,
-            u8,
-        ) -> *const crate::cargo_storage::StationCargoList,
-    ) -> Self {
-        use crate::test_tables::{unreachable1, unreachable2, unreachable3};
+    pub(crate) fn cargo_fixture(cargo: *const crate::cargo_storage::Services) -> Self {
+        use crate::test_tables::{unreachable1, unreachable3};
         Self {
             cargo,
-            cargo_owner,
             existing_town: unreachable1,
             get_station_tile_random_bits: unreachable1,
             make_town: unreachable3,
             shared: ptr::null(),
-            speclist_grfid: unreachable2,
-            speclist_localidx: unreachable2,
         }
     }
 }
@@ -596,15 +580,8 @@ pub(crate) fn commands(shared: &Shared) -> &crate::station_cmd::CommandServicesT
 
 /// `st->goods[cargo].TotalCount()`: the amount of cargo waiting at `st`, or 0 where the goods
 /// entry has no data. The road-stop resolver reads it too.
-#[expect(unsafe_code, reason = "the goods entry's live cargo list")]
 pub(crate) fn cargo_count(st: *mut BaseStation, cargo: CargoType) -> u32 {
-    let list = (services().cargo_owner)(st, cargo.base());
-    if list.is_null() {
-        0
-    } else {
-        // SAFETY: A goods entry's list lives while its station does.
-        unsafe { (*list).total_count() }
-    }
+    GoodsEntry::total_count(base_station_base::goods(st, cargo))
 }
 
 /// `BaseStation::TileBelongsToRailStation` of one station, with the virtual call's choice of
@@ -998,10 +975,11 @@ pub(crate) unsafe fn get_variable(
             }
             let commands = commands(shared);
 
-            let grfid = (s.speclist_grfid)(
-                st,
-                usize::from(get_custom_station_spec_index(commands, this_tile)),
-            );
+            let grfid = base_station_base::speclist(st)
+                .get(usize::from(get_custom_station_spec_index(
+                    commands, this_tile,
+                )))
+                .grfid;
             let perpendicular =
                 world.get_rail_station_axis(this_tile) != world.get_rail_station_axis(nearby_tile);
             let same_station =
@@ -1013,8 +991,8 @@ pub(crate) unsafe fn get_variable(
             if is_custom_station_spec_index(commands, nearby_tile) {
                 let base = BaseStation::get_by_tile(&world, nearby_tile);
                 let index = usize::from(get_custom_station_spec_index(commands, nearby_tile));
-                let sm_grfid = (s.speclist_grfid)(base, index);
-                let sm_localidx = (s.speclist_localidx)(base, index);
+                let sm_grfid = base_station_base::speclist(base).get(index).grfid;
+                let sm_localidx = base_station_base::speclist(base).get(index).localidx;
                 res |= 1 << if sm_grfid == grfid { 8 } else { 9 }
                     | u32::from(crate::math::clamp_to_u8(i64::from(sm_localidx)));
             }
@@ -1035,10 +1013,12 @@ pub(crate) unsafe fn get_variable(
             }
 
             let base = BaseStation::get_by_tile(&world, nearby_tile);
-            (s.speclist_grfid)(
-                base,
-                usize::from(get_custom_station_spec_index(commands, nearby_tile)),
-            )
+            base_station_base::speclist(base)
+                .get(usize::from(get_custom_station_spec_index(
+                    commands,
+                    nearby_tile,
+                )))
+                .grfid
         }
 
         // 16 bit Station ID of nearby tiles
@@ -1054,15 +1034,16 @@ pub(crate) unsafe fn get_variable(
                 return 0xFFFE;
             }
 
-            let grfid = (s.speclist_grfid)(
-                st,
-                usize::from(get_custom_station_spec_index(commands, this_tile)),
-            );
+            let grfid = base_station_base::speclist(st)
+                .get(usize::from(get_custom_station_spec_index(
+                    commands, this_tile,
+                )))
+                .grfid;
 
             let base = BaseStation::get_by_tile(&world, nearby_tile);
             let index = usize::from(get_custom_station_spec_index(commands, nearby_tile));
-            if (s.speclist_grfid)(base, index) == grfid {
-                return u32::from((s.speclist_localidx)(base, index));
+            if base_station_base::speclist(base).get(index).grfid == grfid {
+                return u32::from(base_station_base::speclist(base).get(index).localidx);
             }
 
             0xFFFE
@@ -1165,7 +1146,6 @@ unsafe fn station_get_newgrf_variable(
     available: *mut bool,
 ) -> u32 {
     use crate::base_station_base::goods;
-    use crate::station_base::GoodsEntry;
     use crate::station_base::goods_entry::State;
     use crate::station_service::acceptance_mask;
     let s = services();
@@ -1221,7 +1201,7 @@ unsafe fn station_get_newgrf_variable(
             };
         }
         // `const GoodsEntry *ge = &this->goods[cargo]`, resolved by the cases that read its
-        // members; the cargo list's cases reach it through `cargo_owner`.
+        // members. The cargo list's cases read its data.
         let ge = || goods(st, cargo);
 
         match variable {
@@ -1308,7 +1288,7 @@ fn stop_status(st: *mut BaseStation, r#type: RoadStopType) -> u32 {
 /// `ge->HasData() ? ge->GetData().cargo.PeriodsInTransit() : 0`.
 #[expect(unsafe_code, reason = "the goods entry's live cargo list")]
 fn periods_in_transit(st: *mut BaseStation, cargo: CargoType) -> u32 {
-    let list = (services().cargo_owner)(st, cargo.base());
+    let list = GoodsEntry::cargo(base_station_base::goods(st, cargo));
     if list.is_null() {
         0
     } else {
@@ -1320,8 +1300,7 @@ fn periods_in_transit(st: *mut BaseStation, cargo: CargoType) -> u32 {
 /// `(g->HasData() ? g->GetData().cargo.GetFirstStation() : StationID::Invalid())`.
 #[expect(unsafe_code, reason = "the goods entry's live cargo list")]
 fn first_station(st: *mut BaseStation, cargo: CargoType) -> crate::station_type::StationID {
-    let s = services();
-    let list = (s.cargo_owner)(st, cargo.base());
+    let list = GoodsEntry::cargo(base_station_base::goods(st, cargo));
     if list.is_null() {
         crate::station_type::StationID::Invalid
     } else {
@@ -1955,8 +1934,27 @@ pub extern "C" fn openttd_rust_station_slope_check(
 }
 
 /// `GetStationSpec`: the station spec of a custom station tile, or null.
-fn get_station_spec(shared: &Shared, t: TileIndex) -> *const StationSpec {
-    (commands(shared).rail_spec)(t.base())
+pub(crate) fn get_station_spec(shared: &Shared, t: TileIndex) -> *const StationSpec {
+    let commands = commands(shared);
+    if !is_custom_station_spec_index(commands, t) {
+        return ptr::null();
+    }
+
+    let st = BaseStation::get_by_tile(&World::new(shared), t);
+    let specindex = usize::from(get_custom_station_spec_index(commands, t));
+    let list = base_station_base::speclist(st);
+    if specindex < list.size() {
+        list.get(specindex).spec
+    } else {
+        ptr::null()
+    }
+}
+
+/// [`get_station_spec`], for C++'s drawing code and inspection window.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_station_spec(t: u32) -> *const StationSpec {
+    get_station_spec(services().shared(), TileIndex::from_base(t))
 }
 
 /// `AnimateStationTile`: animate the custom station tile `tile`.
@@ -2228,13 +2226,10 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationResolverServices" ["station_service"] => Services {
         cargo,
-        cargo_owner,
         existing_town,
         get_station_tile_random_bits,
         make_town,
         shared,
-        speclist_grfid,
-        speclist_localidx,
     };
 }
 

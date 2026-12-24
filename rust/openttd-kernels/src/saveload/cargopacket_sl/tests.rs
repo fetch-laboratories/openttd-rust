@@ -4,11 +4,9 @@
 #![deny(unsafe_code)]
 
 use super::{CAPA, after_load};
-use crate::base_station_base::BaseStation;
-use crate::cargo_storage::tests::{Packets, list, packets};
-use crate::cargo_storage::{
-    CargoList, StationCargoList, openttd_rust_cargo_list_destroy, openttd_rust_cargo_list_insert,
-};
+use crate::cargo_storage::tests::{Packets, packets};
+use crate::cargo_storage::{CargoList, openttd_rust_cargo_list_insert};
+use crate::cargo_type::CargoType;
 use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket, MoveToAction};
 use crate::map_func::fixture::TestMap;
 use crate::raw_field::{read_field, write_field};
@@ -18,8 +16,8 @@ use crate::saveload::test_codec::{
 use crate::saveload::{
     SL_STATUS_CORRUPT, SLRefType, SaveLoadAction, SaveLoadVersion, int_to_reference,
 };
+use crate::station_base::GoodsEntry;
 use crate::station_type::StationID;
-use crate::test_kit::leak;
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
@@ -167,18 +165,6 @@ thread_local! {
         const { Cell::new(ptr::null()) };
 }
 
-extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
-    CATCHMENT.get()
-}
-/// Only cargo 2 has data at the station.
-extern "C" fn station_cargo(st: *mut BaseStation, cargo: u8) -> *const StationCargoList {
-    assert_eq!(crate::base_station_base::index(st), StationID::from_base(5));
-    if cargo == 2 {
-        StationCargoList::of(STATION_LIST.get())
-    } else {
-        ptr::null()
-    }
-}
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     (from == 0).then(|| VehicleRef::of(VEHICLE.get()))
 }
@@ -215,28 +201,12 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
     write_field!(vehicle, tile, VEHICLE_TILE);
     write_field!(vehicle, index, crate::vehicle_type::VehicleID::from_base(0));
     VEHICLE.set(vehicle);
-    STATION_LIST.set(list(false));
-
-    let resolver = leak(crate::newgrf_station::Services::cargo_fixture(
-        ptr::null(),
-        station_cargo,
-    ));
-    let links = leak(crate::station_service::Links {
-        station_resolver: resolver,
-        vehicle_resolver: leak(crate::newgrf_vehicle::TEST_TABLE),
-        ..crate::test_tables::STATION_LINKS
-    });
-    CATCHMENT.set(leak(crate::station::CatchmentServices {
-        visits: leak(crate::vehicle::visits::Services {
-            links,
-            ..crate::test_tables::VISITS
-        }),
-        ..crate::test_tables::CATCHMENT
-    }));
     let mut stations = crate::test_kit::TestStations::new();
-    stations.add(StationID::from_base(5), |st| {
+    // Only cargo 2 has data at the station.
+    let st = stations.add(StationID::from_base(5), |st| {
         crate::base_station_base::set_xy(st, STATION_XY);
     });
+    let ge = crate::base_station_base::goods(st, CargoType::from_base(2));
     stations.add(StationID::from_base(6), |st| {
         crate::base_station_base::add_facilities(
             st,
@@ -247,7 +217,6 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
     });
     let shared = crate::services::Services {
         map: crate::map_func::fixture::statics(),
-        station_catchment,
         station_pool: stations.slot(),
         vehicle_next,
         ..crate::test_tables::SHARED
@@ -263,7 +232,7 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
     unsafe {
         let (vehicle_list, station_list) = (
             VehicleRef::of(vehicle).cargo().cast::<CargoList>(),
-            STATION_LIST.get(),
+            GoodsEntry::get_or_create_cargo(ge).cast::<CargoList>(),
         );
         for cp in &made[..2] {
             openttd_rust_cargo_list_insert(vehicle_list, 0, *cp);
@@ -292,7 +261,7 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
             (fields.count, fields.cargo_periods_in_transit)
         });
         let actions = (*vehicle_list).fields.action_counts;
-        openttd_rust_cargo_list_destroy(station_list);
+        GoodsEntry::clear_data(ge);
         VehicleRecord::delete(vehicle);
         drop(codec);
         (packets, caches, actions)

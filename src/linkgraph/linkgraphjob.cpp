@@ -40,20 +40,8 @@ void LinkGraphJob::JoinThread()
 	}
 }
 
-/** GoodsEntry::ClearData, for the job's application. */
-static void GoodsEntryClearData(GoodsEntry *ge) noexcept { ge->ClearData(); }
-
-/** GoodsEntry::GetData().IsEmpty(), for the job's application. */
-static bool GoodsEntryDataIsEmpty(const GoodsEntry *ge) noexcept { return ge->GetData().IsEmpty(); }
-
-/** &GoodsEntry::GetOrCreateData().flows, for the job's application. */
-static OpenTTDCargoFlowMap *GoodsEntryGetOrCreateDataFlows(GoodsEntry *ge) noexcept { return ge->GetOrCreateData().flows.RustState(); }
-
 /** The publication's table; Rust reads the job pool's cleaning state and the abort flag. */
 static const OpenTTDCargoFlowServices _cargo_flow_services = {
-	.clear_data = GoodsEntryClearData,
-	.data_is_empty = GoodsEntryDataIsEmpty,
-	.get_or_create_data_flows = GoodsEntryGetOrCreateDataFlows,
 	.job_pool = &_link_graph_job_pool.descriptor,
 	.links = &GetRustStationLinks(),
 	.stations = &GetRustStationServices(),
@@ -72,7 +60,3 @@ LinkGraphJob::~LinkGraphJob()
 static_assert(DT_MANUAL == 0 && DT_ASYMMETRIC == 1 && DT_SYMMETRIC == 2);
 static_assert(StationID::Invalid().base() == UINT16_MAX);
 static_assert(Ticks::DAY_TICKS == 74);
-
-#include "../rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDCargoFlowServices.hpp"
-bool CheckAbi_linkgraphjob() { return AbiServicesComplete(_cargo_flow_services); }
