@@ -151,9 +151,6 @@ private:
 	Iterator start;
 };
 
-uint CountVehiclesInChain(const Vehicle *v);
-uint8_t CalcPercentVehicleFilled(const Vehicle *v, StringID *colour);
-
 void VehicleLengthChanged(const Vehicle *u);
 
 void ResetVehicleHash();
@@ -166,22 +163,10 @@ void ViewportAddVehicles(DrawPixelInfo *dpi);
 void ShowNewGrfVehicleError(EngineID engine, StringID part1, StringID part2, GRFBug bug_type, bool critical);
 CommandCost TunnelBridgeIsFree(TileIndex tile, TileIndex endtile, const Vehicle *ignore = nullptr);
 
-void DecreaseVehicleValue(Vehicle *v);
-void EconomyAgeVehicle(Vehicle *v);
-void AgeVehicle(Vehicle *v);
 
 void VehicleEnterDepot(Vehicle *v);
 
 bool CanBuildVehicleInfrastructure(VehicleType type, uint8_t subtype = 0);
-
-/** Position information of a vehicle after it moved */
-struct GetNewVehiclePosResult {
-	int x, y;  ///< x and y position of the vehicle after moving
-	TileIndex old_tile; ///< Current tile of the vehicle
-	TileIndex new_tile; ///< Tile of the vehicle after moving
-};
-
-GetNewVehiclePosResult GetNewVehiclePos(const Vehicle *v);
 
 /**
  * Is the given vehicle type buildable by a company?

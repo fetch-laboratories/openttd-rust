@@ -1073,17 +1073,6 @@ static void GetTileDesc_Track(TileIndex tile, TileDesc &td)
 }
 
 
-/**
- * Compute number of ticks when next wagon will leave a depot.
- * Negative means next wagon should have left depot n ticks before.
- * @param v vehicle outside (leaving) the depot
- * @return number of ticks when the next wagon will leave
- */
-int TicksToLeaveDepot(const Train *v)
-{
-	return openttd_rust_movement_depot_ticks(&GetRustMovementServices(), TrainHandle(v));
-}
-
 
 /* Rust owns the rail track, depot and signal commands and the rail clear,
  * owner, terraform and build-above tile procs (rail_cmd.rs). Map, pools, company

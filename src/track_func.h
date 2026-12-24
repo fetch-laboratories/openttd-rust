@@ -451,15 +451,4 @@ inline bool TrackOverlapsTracks(TrackBits tracks, Track track)
 	return TracksOverlap(tracks | TrackToTrackBits(track));
 }
 
-/**
- * Checks whether the trackdir means that we are reversing.
- * @param dir the trackdir to check
- * @return true if it is a reversing road trackdir
- */
-inline bool IsReversingRoadTrackdir(Trackdir dir)
-{
-	assert(IsValidTrackdirForRoadVehicle(dir));
-	return (dir & 0x07) >= 6;
-}
-
 #endif /* TRACK_FUNC_H */

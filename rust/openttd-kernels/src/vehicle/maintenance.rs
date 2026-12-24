@@ -712,42 +712,6 @@ entry!(
 
 // The C++ facades' entries. Each takes a live shell's record and the live vehicle table.
 
-/// `AgeVehicle`.
-/// # Safety
-/// `base` is the live vehicle table.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_age(v: VehicleRef, base: *const VehicleServices) {
-    age_vehicle(v, unsafe { &*base });
-}
-/// `DecreaseVehicleValue`.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_decrease_value(v: VehicleRef) {
-    decrease_vehicle_value(v);
-}
-/// `EconomyAgeVehicle`.
-/// # Safety
-/// `base` is the live vehicle table.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_economy_age(
-    v: VehicleRef,
-    base: *const VehicleServices,
-) {
-    economy_age_vehicle(v, unsafe { &*base });
-}
-/// `Vehicle::HandleBreakdown`.
-/// # Safety
-/// `base` is the live vehicle table.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_handle_breakdown_abi(
-    v: VehicleRef,
-    base: *const VehicleServices,
-) -> u8 {
-    u8::from(handle_breakdown(v, unsafe { &*base }))
-}
 /// `Vehicle::NeedsAutomaticServicing`.
 /// # Safety
 /// `base` is the live vehicle table.
@@ -1412,6 +1376,11 @@ mod tests {
         }
         assert!(f.breakdown(VehicleType::VEH_TRAIN, 1, 4, 3));
         assert_eq!(native().breakdown_delay, 2);
+        // A road vehicle does so every second tick.
+        for (tick, left) in [(2, 4), (3, 5)] {
+            assert!(f.breakdown(VehicleType::VEH_ROAD, 1, tick, 5));
+            assert_eq!(native().breakdown_delay, left, "road tick {tick}");
+        }
         // A road vehicle's last delay ends the breakdown.
         assert!(f.breakdown(VehicleType::VEH_ROAD, 1, 2, 1));
         assert_eq!((v.breakdown_ctr(), native().breakdown_delay), (0, 0));

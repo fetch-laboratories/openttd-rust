@@ -74,12 +74,6 @@ use std::ptr::NonNull;
 /// Max distance in tiles (as the crow flies) to search for depots when user clicks "go to depot".
 const MAX_SHIP_DEPOT_SEARCH_DISTANCE: u32 = 80;
 
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ship_control_reload_rotation() {
-    crate::witness::hit(crate::witness::SHIP_ROTATION_RELOAD);
-}
-
 crate::abi::shared_records! {
     fn abi_record;
     /// The scalar members of `Ship`. This is the first member of the stable allocation; the
@@ -116,16 +110,6 @@ impl ShipState {
             path: ShipPathCache::default(),
         }
     }
-}
-/// The owner's cached path, which only the kept native probe reaches this way.
-///
-/// # Safety
-/// A live owner; the path lives as long as the owner.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_state_path(state: *mut ShipState) -> *mut ShipPathCache {
-    // SAFETY: As this function's contract; no reference is formed.
-    unsafe { std::ptr::addr_of_mut!((*state).path) }
 }
 /// A ship: its live record and the live ship owner its record names.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -164,15 +148,15 @@ impl Ship {
         read_field!(self.s.as_ptr(), fields.rotation)
     }
     #[allow(unsafe_code)]
-    fn set_rotation(self, rotation: Direction) {
+    pub(crate) fn set_rotation(self, rotation: Direction) {
         write_field!(self.s.as_ptr(), fields.rotation, rotation);
     }
     #[allow(unsafe_code)]
-    fn set_rotation_x_pos(self, rotation_x_pos: i16) {
+    pub(crate) fn set_rotation_x_pos(self, rotation_x_pos: i16) {
         write_field!(self.s.as_ptr(), fields.rotation_x_pos, rotation_x_pos);
     }
     #[allow(unsafe_code)]
-    fn set_rotation_y_pos(self, rotation_y_pos: i16) {
+    pub(crate) fn set_rotation_y_pos(self, rotation_y_pos: i16) {
         write_field!(self.s.as_ptr(), fields.rotation_y_pos, rotation_y_pos);
     }
     /// `f` over `Ship::path`, which `f` holds the only reference to for its call: it calls
@@ -1420,18 +1404,6 @@ pub(crate) fn find_closest_depot(t: &Tables<'_>, v: Ship) -> ClosestDepot {
 // The C++ shell's entries. SAFETY for each: the caller holds the game-state mutex and passes
 // a live ship record and the immutable process-lifetime tables.
 
-/// `Ship::Tick` for the kept native fixture `tools/migration/windows-abi/ship.inc`; it leaves
-/// with that fixture.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_tick_abi(
-    v: VehicleRef,
-    leaves: *const Leaves,
-    shared: *const Services,
-) -> u8 {
-    // SAFETY: As the entries' contract.
-    u8::from(scheduler_tick(v, unsafe { &*leaves }, unsafe { &*shared }))
-}
 /// `Ship::GetRunningCost`: the ship's yearly running cost.
 #[expect(
     clippy::cast_sign_loss,
@@ -1473,31 +1445,6 @@ pub unsafe extern "C" fn openttd_rust_ship_cache(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_ship_destination(v: VehicleRef, tile: u32) {
     set_dest_tile(Ship::of(v), TileIndex::from_base(tile));
-}
-/// `Ship::FindClosestDepot`, written to `closest`.
-///
-/// # Safety
-/// As the entries' contract; `closest` is a writable record.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_find_depot(
-    v: VehicleRef,
-    leaves: *const Leaves,
-    shared: *const Services,
-    closest: *mut crate::vehicle_base::Closest,
-) {
-    // SAFETY: As this function's contract.
-    let t = unsafe { Tables::new(&*leaves, &*shared) };
-    let result = find_closest_depot(&t, Ship::of(v));
-    // SAFETY: As this function's contract.
-    unsafe {
-        closest.write(crate::vehicle_base::Closest {
-            tile: result.location.base(),
-            destination: result.destination.base(),
-            reverse: u8::from(result.reverse),
-            found: u8::from(result.found),
-        });
-    };
 }
 
 crate::abi::layouts! {

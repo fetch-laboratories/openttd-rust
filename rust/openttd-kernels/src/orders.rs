@@ -923,6 +923,11 @@ impl OrderView<'_> {
     pub(crate) fn as_ptr(self) -> *const Order {
         self.0
     }
+    /// `Order::flags`, for the conversion of an old savegame's order.
+    #[expect(unsafe_code, reason = "field-sized read of a live order")]
+    pub(crate) fn flags(self) -> u8 {
+        read_field!(self.0, flags)
+    }
     /// `Order::IsType`: check whether this order is of the given type.
     #[inline]
     pub(crate) fn is_type(self, r#type: OrderType) -> bool {
@@ -1273,6 +1278,10 @@ impl OrderRef {
         write_field!(self.0, r#type, OrderType::OT_NOTHING.to_underlying());
         write_field!(self.0, flags, 0);
         write_field!(self.0, dest, 0);
+    }
+    /// `Order::flags = 0`, for the conversion of an old savegame's order.
+    pub(crate) fn clear_flags(self) {
+        write_field!(self.0, flags, 0);
     }
     /// `Order::MakeGoToStation`: makes this order a Go To Station order.
     pub(crate) fn make_go_to_station(self, destination: StationID) {
@@ -1869,10 +1878,22 @@ impl OrderBackupRef {
 
 /// `new OrderList()` followed by the constructor's body: `orders` in place and
 /// `Initialize(v)`.
-fn new_order_list(v: VehicleRef, orders: impl FnOnce(OrderListRef), s: &Leaves) -> OrderListRef {
+pub(crate) fn new_order_list(
+    v: VehicleRef,
+    orders: impl FnOnce(OrderListRef),
+    s: &Leaves,
+) -> OrderListRef {
     let list = OrderListRef::of((s.allocate_list)());
     orders(list);
     list.initialize(v);
+    list
+}
+
+/// `new OrderList()` with only `first_shared` set, to `v`: the empty list that
+/// `AfterLoadVehiclesPhase1` makes for vehicles that share none. Its `num_vehicles` stays 0.
+pub(crate) fn new_shared_order_list(v: VehicleRef, s: &Leaves) -> OrderListRef {
+    let list = OrderListRef::of((s.allocate_list)());
+    list.set_first_shared(v.0.as_ptr());
     list
 }
 
@@ -2324,7 +2345,7 @@ fn previous_shared_of(v: VehicleRef) -> VehicleRef {
     unsafe_code,
     reason = "field-sized write of a vehicle's order list pointer"
 )]
-fn set_order_list(v: VehicleRef, list: Option<OrderListRef>) {
+pub(crate) fn set_order_list(v: VehicleRef, list: Option<OrderListRef>) {
     write_field!(
         vehicle_orders(v),
         orders,
@@ -6871,12 +6892,6 @@ pub extern "C" fn openttd_rust_order_waypoint(p: *mut Order, destination: u16) {
 pub extern "C" fn openttd_rust_order_loading(p: *mut Order, ordered: u8) {
     order_mut(p).make_loading(ordered != 0);
 }
-/// `Order::MakeDummy`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_dummy(p: *mut Order) {
-    order_mut(p).make_dummy();
-}
 /// `Order::MakeConditional`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -6888,12 +6903,6 @@ pub extern "C" fn openttd_rust_order_conditional(p: *mut Order, order: u8) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_order_implicit(p: *mut Order, destination: u16) {
     order_mut(p).make_implicit(StationID::from_base(destination));
-}
-/// `Order::SetRefit`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_refit(p: *mut Order, cargo: u8) {
-    order_mut(p).set_refit(CargoType::from_base(cargo));
 }
 /// `Order::Equals`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -6938,16 +6947,6 @@ pub extern "C" fn openttd_rust_order_distance(
 pub extern "C" fn openttd_rust_list_init(list: *mut OrderList, v: VehicleRef) {
     OrderListRef::of(list).initialize(v);
 }
-/// `OrderList::FreeChain`, which deletes the list unless `keep_orderlist` is set.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_free(
-    list: *mut OrderList,
-    keep_orderlist: u8,
-    s: &'static Leaves,
-) {
-    OrderListRef::of(list).free_chain(keep_orderlist != 0, s);
-}
 /// `OrderList::GetNextStoppingStation`, appending to the C++ vector `next_station`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -6989,16 +6988,6 @@ pub extern "C" fn openttd_rust_list_complete(list: *mut OrderList) -> u8 {
     u8::from(OrderListRef::of(list).is_complete_timetable())
 }
 
-/// `Vehicle::AddToShared`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_add_shared(
-    v: VehicleRef,
-    shared_chain: VehicleRef,
-    s: &'static Leaves,
-) {
-    add_to_shared(v, shared_chain, s);
-}
 /// `Vehicle::DeleteUnreachedImplicitOrders`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -7028,12 +7017,6 @@ pub extern "C" fn openttd_rust_increment_implicit(v: VehicleRef, s: &'static Lea
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_increment_real(v: VehicleRef, s: &'static Leaves) {
     increment_real_order_index(v, s);
-}
-/// `Vehicle::UpdateRealOrderIndex`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_update_real(v: VehicleRef) {
-    update_real_order_index(v);
 }
 /// `InsertOrder`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

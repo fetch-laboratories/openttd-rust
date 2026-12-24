@@ -66,6 +66,20 @@ pub(crate) fn set_engine(mut subtype: u8) -> u8 {
         GroundVehicleSubtypeFlags::GVSF_ENGINE.to_underlying(),
     )
 }
+/// `ClearEngine`: clear engine status.
+pub(crate) fn clear_engine(mut subtype: u8) -> u8 {
+    clr_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_ENGINE.to_underlying(),
+    )
+}
+/// `ClearMultiheaded`: clear multiheaded engine property.
+pub(crate) fn clear_multiheaded(mut subtype: u8) -> u8 {
+    clr_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_MULTIHEADED.to_underlying(),
+    )
+}
 /// `SetWagon`: set a vehicle to be a wagon.
 pub(crate) fn set_wagon(mut subtype: u8) -> u8 {
     set_bit8(
@@ -1407,13 +1421,6 @@ pub(crate) fn do_update_speed(v: VehicleRef, accel: u32, min_speed: i32, max_spe
 pub unsafe extern "C" fn openttd_rust_ground_power_changed(s: *const Services, v: VehicleRef) {
     // SAFETY: immutable native table lives for the synchronous entry.
     power_changed(unsafe { &*s }, v);
-}
-/// # Safety
-/// Services and shell must remain live under the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ground_cargo_changed(s: *const Services, v: VehicleRef) {
-    // SAFETY: immutable native table lives for the synchronous entry.
-    cargo_changed(unsafe { &*s }, v);
 }
 /// # Safety
 /// Services and shell must remain live under the game-state mutex.

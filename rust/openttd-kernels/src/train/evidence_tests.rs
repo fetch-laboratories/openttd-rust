@@ -10,8 +10,7 @@
 //!
 //! - `get_curve_speed_limit`, the crate function `settings_table.rs` calls, for the curve
 //!   limit.
-//! - The export `openttd_rust_train_reverse_swap`, which the native caller links, for the
-//!   reversal.
+//! - `reverse_train_swap_veh`, the crate function `FixupTrainLengths` calls, for the reversal.
 //!
 //! The live services are the probe's and no more: the curve advantage, the viewport, the
 //! virtual tile, the vehicle records' tile links and map width, the acceleration model, a 256
@@ -26,7 +25,7 @@
 //! plain rail on the next expected entry tile only and clear elsewhere: an entry on any other
 //! tile reaches no counter and changes the recorded events.
 #![deny(unsafe_code)]
-use super::{Handle, Leaves, get_curve_speed_limit, openttd_rust_train_reverse_swap};
+use super::{Handle, Leaves, get_curve_speed_limit, reverse_train_swap_veh};
 use crate::game_state::GameState;
 use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
 use crate::movement::MovementServices;
@@ -500,15 +499,8 @@ fn run() -> (Cases, Cases) {
             w.counts = entry_counts();
         });
         // SAFETY: The fixture's tables and records are live for the call.
-        unsafe {
-            openttd_rust_train_reverse_swap(
-                fixture.head(),
-                t.l as i32,
-                t.r as i32,
-                fixture.leaves,
-                fixture.shared,
-            );
-        }
+        let (leaves, shared) = unsafe { (&*fixture.leaves, &*fixture.shared) };
+        reverse_train_swap_veh(leaves, shared, fixture.head(), t.l as i32, t.r as i32);
         for &tile in &entries {
             set_kind(tile, 0);
         }

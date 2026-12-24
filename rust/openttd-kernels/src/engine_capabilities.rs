@@ -150,7 +150,10 @@ pub(crate) fn iterate(s: &(impl EnginePoolSource + ?Sized)) -> impl Iterator<Ite
 }
 
 /// `Engine::IterateType(vt)`: each engine of vehicle type `vt`, as [`iterate`] visits them.
-pub(crate) fn iterate_type(s: &Services, vt: VehicleType) -> impl Iterator<Item = EngineRef> + '_ {
+pub(crate) fn iterate_type(
+    s: &(impl EnginePoolSource + ?Sized),
+    vt: VehicleType,
+) -> impl Iterator<Item = EngineRef> {
     iterate(s).filter(move |e| e.r#type() == vt)
 }
 

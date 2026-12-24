@@ -687,8 +687,13 @@ static void ResolverVariables(Vehicle *v)
  * loading/depot order branches, through the original vehicle variable API. */
 static void ResolverAircraft(Aircraft *v)
 {
+#ifdef WITH_RUST
+	const Station *st = Station::GetIfValid(v->Record().aircraft->targetairport);
+	if (st == nullptr || st->Record().airport.tile == INVALID_TILE) FixtureAbort(__LINE__);
+#else
 	const Station *st = GetTargetAirportIfValid(v);
 	if (st == nullptr) FixtureAbort(__LINE__);
+#endif
 	const AirportFTAClass *airport = FIXTURE_AIRPORT_SPEC(st)->fsm;
 #ifdef WITH_RUST
 	Backup<uint8_t> state(v->Record().aircraft->state), pos(v->Record().aircraft->pos);

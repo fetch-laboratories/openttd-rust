@@ -14,9 +14,6 @@
 #include "engine_type.h"
 #include "vehicle_type.h"
 
-bool RoadVehLeaveDepot(RoadVehicle *v, bool first);
-bool IndividualRoadVehicleController(RoadVehicle *v, const RoadVehicle *prev);
-
 CommandCost CmdBuildRoadVehicle(DoCommandFlags flags, TileIndex tile, const Engine *e, Vehicle **v);
 
 CommandCost CmdTurnRoadVeh(DoCommandFlags flags, VehicleID veh_id);

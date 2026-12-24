@@ -16,7 +16,6 @@ struct OpenTTDEngineCapabilitiesServices;
 #include "vehicle_ffi.h"
 #include "services_ffi.h"
 struct OpenTTDVehicleServices;
-struct OpenTTDOrdersClosest;
 struct OpenTTDVehicleBuildServices;
 struct OpenTTDCommandCost;
 struct OpenTTDGroundPhysicsServices;
@@ -37,9 +36,7 @@ void openttd_rust_train_consist_changed(OpenTTDTrainHandle, uint8_t, const OpenT
 int32_t openttd_rust_train_current_max_speed(OpenTTDTrainHandle, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 int32_t openttd_rust_train_update_speed(OpenTTDTrainHandle, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 uint8_t openttd_rust_train_trackdir(OpenTTDTrainHandle, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
-void openttd_rust_train_reverse_swap(OpenTTDTrainHandle, int32_t, int32_t, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 void openttd_rust_train_update_crossing(uint32_t, uint8_t, uint8_t, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
-uint8_t openttd_rust_train_controller(OpenTTDTrainHandle, OpenTTDTrainHandle, uint8_t, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 void openttd_rust_train_reverse_direction(const OpenTTDVehicleBuildServices *, OpenTTDCommandCost *, uint16_t, uint32_t, bool, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 void openttd_rust_train_force_proceed(const OpenTTDVehicleBuildServices *, OpenTTDCommandCost *, uint16_t, uint32_t, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 }

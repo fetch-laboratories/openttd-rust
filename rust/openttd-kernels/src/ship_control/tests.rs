@@ -252,13 +252,7 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
     v.v.set_x_pos(70_000);
     v.v.set_y_pos(-40_000);
     v.set_state(TrackBits::TRACK_BIT_X);
-    // SAFETY: The test's live owner.
-    unsafe {
-        crate::ship_yapf::openttd_rust_ship_path_push(
-            openttd_rust_ship_state_path(v.s.as_ptr()),
-            Trackdir::TRACKDIR_X_NE.to_underlying(),
-        );
-    }
+    v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
 
     let t = Tables::new(&leaves, &s);
     reverse_ship_into_trackdir(&t, v, Trackdir::TRACKDIR_LOWER_E);
@@ -326,4 +320,285 @@ fn tick_times_the_controller() {
     );
     assert_eq!((v.v.tick_counter(), v.v.running_ticks()), (1, 0));
     free(v);
+}
+
+/// `ReverseShip` turns the ship about where it is: the speed and the path cleared and both
+/// rotation coordinates narrowed from the position, all before the position update and the one
+/// viewport call. Saves do not hold the rotation coordinates.
+#[test]
+#[expect(unsafe_code, reason = "reads the test's live owner")]
+fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
+    static FAILED: AtomicU32 = AtomicU32::new(0);
+    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        FAILED.fetch_add(1, Ordering::Relaxed);
+    }
+    if crate::services_assert::isolate_test_check(
+        "ship_control::tests::reverse_ship_turns_about_and_remembers_its_narrowed_position",
+        record_failure,
+    ) {
+        return;
+    }
+    #[cfg(test)]
+    thread_local! {
+        static VIEWPORTS: Cell<u32> = const { Cell::new(0) };
+    }
+    extern "C" fn update_viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
+        let ship = Ship::of(v);
+        assert!(force_update && update_delta);
+        assert_eq!((v.direction(), v.cur_speed()), (Direction::DIR_SW, 0));
+        assert!(ship.path_empty());
+        let state = ship.s.as_ptr();
+        assert_eq!(
+            (
+                read_field!(state, fields.rotation_x_pos),
+                read_field!(state, fields.rotation_y_pos)
+            ),
+            // The `int16_t` narrowings of 32,768 and -32,769.
+            (-32_768, 32_767)
+        );
+        assert!(
+            !v.hash_tile_current().is_null(),
+            "after the position update"
+        );
+        VIEWPORTS.set(VIEWPORTS.get() + 1);
+    }
+    let _map = install_map();
+    let s = shared();
+    let leaves = Leaves {
+        update_viewport,
+        ..crate::test_tables::SHIP_LEAVES
+    };
+    let v = ship(TileIndex::from_base(6));
+    v.v.set_direction(Direction::DIR_NE);
+    v.v.set_cur_speed(33);
+    v.v.set_x_pos(32_768);
+    v.v.set_y_pos(-32_769);
+    v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
+    reverse_ship(&Tables::new(&leaves, &s), v);
+    assert_eq!(VIEWPORTS.get(), 1);
+    assert_eq!(FAILED.load(Ordering::Relaxed), 0);
+    crate::vehicle::occupancy::update_vehicle_tile_hash(v.v, std::ptr::null_mut());
+    free(v);
+}
+
+/// A broken-down ship's tick wraps its counters and counts the breakdown down, and ends before
+/// any order or position update: the cached path stays.
+#[test]
+fn a_broken_down_ship_keeps_its_path() {
+    let _map = install_map();
+    let s = shared();
+    let leaves = crate::test_tables::SHIP_LEAVES;
+    let v = ship(TileIndex::from_base(0));
+    v.v.set_tick_counter(u8::MAX);
+    v.v.set_running_ticks(u8::MAX);
+    v.v.set_current_order_time(-1);
+    v.v.set_breakdown_ctr(1);
+    v.v.set_breakdown_delay(5);
+    v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
+    assert!(tick(&Tables::new(&leaves, &s), v));
+    assert_eq!(
+        (
+            v.v.tick_counter(),
+            v.v.running_ticks(),
+            v.v.current_order_time()
+        ),
+        (0, 0, 0)
+    );
+    assert_eq!(v.v.breakdown_delay(), 4);
+    assert!(v.v.hash_tile_current().is_null());
+    assert_eq!(
+        v.with_path(|path| path.0.clone()),
+        [Trackdir::TRACKDIR_X_NE]
+    );
+    free(v);
+}
+
+/// A tile of [`sea`] whose index exceeds 65,535.
+const SEA_TILE: TileIndex = TileIndex::from_base(10 + 200 * 512);
+/// A sea of 512 by 256 tiles, whose shared table reaches the fixture's water regions and the
+/// ship search's curve penalties.
+fn sea() -> crate::map_func::fixture::TestMap {
+    extern "C" fn water() -> *const crate::water::WaterServices {
+        #[cfg(test)]
+        thread_local! {
+            static WATER: crate::water::WaterServices = crate::water::fixture();
+        }
+        WATER.with(std::ptr::from_ref)
+    }
+    let mut map = crate::map_func::fixture::TestMap::new(9, 8);
+    map.fill_tile_type(TileType::MP_WATER);
+    // The void border of a map with freeform edges, which holds no neighbours.
+    for i in 0..512 {
+        for (x, y) in [(i, 0), (i, 255), (0, i / 2), (511, i / 2)] {
+            map.set_tile_type(TileIndex::from_base(x + y * 512), TileType::MP_VOID);
+        }
+    }
+    map.with_shared(|s| {
+        s.water_services = water;
+        s.settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
+            ship_curve45_penalty: &20,
+            ship_curve90_penalty: &100,
+            ..crate::settings_type::SettingAddresses::NULL
+        }));
+        s.movement = Box::leak(Box::new(crate::movement::MovementServices {
+            shared: Box::leak(Box::new(*s)),
+            ..crate::test_tables::MOVEMENT
+        }));
+    })
+}
+
+/// A ship engine of speed 100.
+fn ship_engine() -> crate::engine::Lifecycle {
+    let mut engine = crate::engine::Lifecycle::default();
+    engine.r#type = VehicleType::VEH_SHIP;
+    engine.vehicle_info_type = VehicleType::VEH_SHIP;
+    engine.vehicle_info = crate::engine::records::VehicleInfo {
+        ship: crate::engine::records::ShipVehicleInfo {
+            image_index: 0,
+            cost_factor: 0,
+            running_cost: 0,
+            acceleration: 1,
+            max_speed: 100,
+            capacity: 0,
+            sfx: 0,
+            old_refittable: false,
+            visual_effect: 0,
+            ocean_speed_frac: 0,
+            canal_speed_frac: 0,
+        },
+    };
+    engine
+}
+
+/// A ship without an order takes the depot order of its list, whose depot lies behind it. The
+/// search from the order's destination, not from the stale one ahead, answers "reverse", so the
+/// ship turns about and its tick ends there.
+#[test]
+fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
+    use crate::vehicle::lifecycle::tests::tables;
+    #[cfg(test)]
+    thread_local! {
+        static ORDERS: Cell<*const crate::orders::Leaves> = const { Cell::new(std::ptr::null()) };
+        static INVALIDATED: Cell<u32> = const { Cell::new(0) };
+    }
+    extern "C" fn orders() -> *const crate::orders::Leaves {
+        ORDERS.get()
+    }
+    /// `VIWD_MODIFY_ORDERS`, with the order taken and the destination still the old one.
+    extern "C" fn invalidate_vehicle_order(v: *mut VehicleRecord, data: i32) {
+        let v = VehicleRef::of(v);
+        assert_eq!((v.dest_tile(), data), (SEA_TILE - 4, -2));
+        assert!(v.current_order().is_type(OrderType::OT_GOTO_DEPOT));
+        INVALIDATED.set(INVALIDATED.get() + 1);
+    }
+    if crate::services_assert::isolate_test_record(
+        "ship_control::tests::a_new_order_to_a_tile_behind_the_ship_reverses_it",
+    ) {
+        return;
+    }
+    let map = sea();
+    let shared: &'static Services = Box::leak(Box::new(*map.shared()));
+    let vehicles = Box::leak(Box::new(VehicleServices {
+        engine_pool: crate::test_kit::TestEngines::one(
+            tables::PLAIN_ENGINE,
+            Box::leak(Box::new(ship_engine())),
+        ),
+        orders,
+        ..crate::test_tables::VEHICLE
+    }));
+    ORDERS.set(Box::leak(Box::new(crate::orders::Leaves {
+        base: vehicles,
+        invalidate_vehicle_order,
+        scheduler: Box::leak(Box::new(crate::vehicle::scheduler::SchedulerServices {
+            shared,
+            vehicle: vehicles,
+            ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+        })),
+        ..crate::test_tables::ORDERS
+    })));
+    // The search reads the engine through the movement table's vehicle table.
+    let shared: &'static Services = Box::leak(Box::new(Services {
+        movement: Box::leak(Box::new(crate::movement::MovementServices {
+            shared,
+            vehicle: vehicles,
+            ..crate::test_tables::MOVEMENT
+        })),
+        ..*shared
+    }));
+    let leaves = Leaves {
+        update_viewport: crate::test_tables::noop3,
+        vehicle: vehicles,
+    };
+    let depots = crate::depot_base::fixture::TestDepots::new();
+    depots.add_at(0x1234, |depot| depot.xy = SEA_TILE + 4);
+    let v = ship(SEA_TILE);
+    v.v.set_engine_type(tables::PLAIN_ENGINE);
+    v.v.set_direction(Direction::DIR_NE);
+    v.v.set_cur_speed(33);
+    v.v.set_dest_tile(SEA_TILE - 4);
+    v.set_state(TrackBits::TRACK_BIT_X);
+    v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
+    tables::one_order(
+        v.v,
+        crate::orders::Order::new(
+            OrderType::OT_GOTO_DEPOT.to_underlying(),
+            0,
+            DestinationID::from_base(0x1234),
+        ),
+    );
+    // Bind the recording window table.
+    crate::window_func::testing::take();
+    assert!(tick(&Tables::new(&leaves, shared), v));
+    assert_eq!((v.v.dest_tile(), INVALIDATED.get()), (SEA_TILE + 4, 1));
+    assert_eq!((v.v.direction(), v.v.cur_speed()), (Direction::DIR_SW, 0));
+    assert!(v.path_empty());
+    assert_eq!(crate::services_assert::failure_count(), 0);
+}
+
+/// `Ship::FindClosestDepot` on a sea of 512 by 256 tiles, whose tile indices exceed 65,535: a depot whose
+/// tile is no ship depot is none, nor is another company's, and the ship's own tile is one once
+/// it is a ship depot of its owner.
+#[test]
+#[expect(unsafe_code, reason = "stores to the child's depot")]
+fn find_closest_depot_takes_only_a_ship_depot_of_the_owner() {
+    if crate::services_assert::isolate_test_record(
+        "ship_control::tests::find_closest_depot_takes_only_a_ship_depot_of_the_owner",
+    ) {
+        return;
+    }
+    let tile = SEA_TILE;
+    let map = sea();
+    let leaves = crate::test_tables::SHIP_LEAVES;
+    let t = Tables::new(&leaves, map.shared());
+    let v = ship(tile);
+    v.v.set_owner(crate::company_type::CompanyID::from_base(3));
+    let depots = crate::depot_base::fixture::TestDepots::new();
+    let depot = depots.add_at(0x1234, |depot| depot.xy = tile + 4);
+    assert!(!find_closest_depot(&t, v).found);
+    // SAFETY: The child's one live depot.
+    unsafe { (*depot.0).xy = tile };
+    for (owner, found) in [(2, false), (3, true)] {
+        // `MakeShipDepot`'s south part along the Y axis.
+        let world = World::new(map.shared());
+        let _ = world.types.set_m1(tile, owner);
+        let _ = world.types.set_m5(
+            tile,
+            crate::water_map::WaterTileType::Depot.to_underlying() << 4
+                | crate::direction_type::Axis::AXIS_Y.to_underlying() << 1
+                | crate::water_map::DepotPart::South.to_underlying(),
+        );
+        let closest = find_closest_depot(&t, v);
+        assert_eq!(closest.found, found, "owner {owner}");
+        if found {
+            assert_eq!(
+                (
+                    closest.location,
+                    closest.destination.base(),
+                    closest.reverse
+                ),
+                (tile, 0x1234, false)
+            );
+        }
+    }
+    assert_eq!(crate::services_assert::failure_count(), 0);
 }
