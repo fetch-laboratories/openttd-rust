@@ -1297,6 +1297,17 @@ class PushGrowthTests(unittest.TestCase):
             code = GROWTH.main()
         return code, out.getvalue()
 
+    def test_the_growth_gate_turns_the_store_on(self) -> None:
+        """#1371: main reaches enable() before it measures."""
+        with (
+            patch.object(sys, "argv", ["growth-ratchet.py"]),
+            patch.object(GROWTH.stacked_base, "gate_base", return_value="HEAD"),
+            patch.object(GROWTH.METRICS, "persist"),
+            patch.object(GROWTH.commit_cache, "enable", side_effect=SystemExit("on")),
+            self.assertRaisesRegex(SystemExit, "on"),
+        ):
+            GROWTH.main()
+
     def test_the_growth_gate_reads_a_commit_once(self) -> None:
         """#1371: a later run takes both results from the store."""
         head = git("rev-parse", "HEAD").strip()

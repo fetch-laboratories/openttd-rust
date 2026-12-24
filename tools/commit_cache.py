@@ -2,7 +2,7 @@
 
 `result` returns what `compute` read from a commit, from `.local/commit-results`
 when an earlier call stored it. An entry's name covers the commit, the calling
-scripts with every project module they import, the parsers' and Python's versions
+scripts with the project modules they import, the parsers' and Python's versions
 and the Git settings that a tree or diff is read with. Its digest covers that
 name and the whole value, so a damaged, partial or misnamed entry is computed
 again. A cache that cannot be read, locked or written costs time, never a result.
@@ -36,31 +36,41 @@ def enable() -> None:
     FOLDER = Path(common.strip()).parent / ".local/commit-results"
 
 
-def imported(path: Path) -> Iterable[Path]:
-    """The files under tools/ that a script imports, inside functions too."""
-    for node in ast.walk(ast.parse(path.read_text())):
+def imported(path: Path, inside: bool) -> Iterable[Path]:
+    """The files under tools/ that a module imports, `inside` functions too."""
+    tree = ast.parse(path.read_text())
+    for node in ast.walk(tree) if inside else tree.body:
+        folder = TOOLS
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names = [node.module, *(f"{node.module}.{a.name}" for a in node.names)]
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                folder = path.parents[node.level - 1]
+            prefix = f"{node.module}." if node.module else ""
+            names = [prefix + alias.name for alias in node.names]
         else:
             continue
         for name in names:
-            module = TOOLS.joinpath(*name.split("."))
-            yield from filter(
-                Path.is_file, (module.with_suffix(".py"), module / "__init__.py")
-            )
+            module = folder.joinpath(*name.split("."))
+            for part in (module, *module.parents):
+                if part == TOOLS:
+                    break
+                files = part.with_suffix(".py"), part / "__init__.py"
+                yield from filter(Path.is_file, files)
 
 
 def sources(scripts: Iterable[str]) -> list[Path]:
-    """The scripts under tools/ and every project module they import, directly or not."""
+    """The scripts under tools/ and every project module that loading them or running
+    their own functions imports. A module that they call into and that imports more
+    inside the called function must be named as a script too."""
+    named = {TOOLS / name for name in scripts}
     found: set[Path] = set()
-    waiting = [TOOLS / name for name in scripts]
+    waiting = list(named)
     while waiting:
         path = waiting.pop()
         if path not in found:
             found.add(path)
-            waiting += imported(path)
+            waiting += imported(path, inside=path in named)
     return sorted(found)
 
 

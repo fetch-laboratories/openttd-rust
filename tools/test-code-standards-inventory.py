@@ -1021,6 +1021,10 @@ void Moved(int a)
             patch.object(INVENTORY, "baseline_commit", return_value="original"),
         ):
             pairs, rows = INVENTORY.missing_rows("head", None, set())
+            self.assertEqual(
+                INVENTORY.missing_rows("head", {RUST}, set()), (pairs, rows)
+            )
+            self.assertEqual(INVENTORY.missing_rows("head", set(), set()), (0, []))
         self.assertEqual(pairs, 1)
         return [row.amount for row in rows]
 
@@ -1093,6 +1097,31 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
         # The store's notice goes to standard error.
         rows = [line for line in printed if "result from the cache" not in line]
         return "\n".join(rows).splitlines()
+
+    def test_only_compare_stores_results_under_every_source(self) -> None:
+        events: list[str] = []
+        cache = INVENTORY.commit_cache
+        with (
+            patch("sys.argv", ["inventory", "--compare", "origin"]),
+            patch.object(cache, "enable", side_effect=lambda: events.append("on")),
+            patch.object(
+                INVENTORY, "compare", side_effect=lambda *_: events.append("compare")
+            ),
+            patch.object(
+                INVENTORY, "gate", side_effect=lambda *_: events.append("gate")
+            ),
+        ):
+            INVENTORY.main()
+            with patch("sys.argv", ["inventory", "--gate", "origin"]):
+                INVENTORY.main()
+        self.assertEqual(events, ["on", "compare", "gate"])
+        with patch.object(cache, "result") as result:
+            INVENTORY.kept("head", "name", str)
+        _, scripts, parsers, *_ = result.call_args.args
+        self.assertEqual(
+            set(scripts), {"code-standards-inventory.py", "generate-abi.py"}
+        )
+        self.assertEqual(len(parsers), 3)
 
     def test_a_stored_tree_gives_the_same_rows_for_any_files(self) -> None:
         """#1371: whole-tree results are read once, then serve any selection."""

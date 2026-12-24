@@ -38,7 +38,9 @@ class CommitCacheTests(unittest.TestCase):
         self.folder = self.root / ".local/commit-results"
         (self.tools / "package").mkdir(parents=True)
         self.write(SCRIPT, "def f():\n    import direct\n")
-        self.write("direct.py", "from package import inner\n")
+        self.write(
+            "direct.py", "from package import inner\ndef f():\n    import other\n"
+        )
         self.write("package/__init__.py", "")
         self.write("package/inner.py", "")
         self.write("other.py", "")
@@ -120,6 +122,24 @@ class CommitCacheTests(unittest.TestCase):
         self.assertTrue(self.computes())
         self.git("config", "core.autocrlf", "input")
         self.assertTrue(self.computes())
+        self.write("package/inner.py", "import nested.deep.leaf\nfrom . import near\n")
+        self.write("package/near.py", "from .last import name\n")
+        self.write("package/last.py", "")
+        (self.tools / "nested/deep").mkdir(parents=True)
+        self.write("nested/deep/leaf.py", "")
+        self.write("nested/__init__.py", "")
+        self.assertTrue(self.computes())
+        self.write("nested/__init__.py", "# changed\n")
+        self.assertTrue(self.computes())
+        self.write("package/last.py", "# changed\n")
+        self.assertTrue(self.computes())
+        run = vcs.git
+
+        def newer(*arguments: str, cwd: Path = self.root) -> str:
+            return "2" if arguments == ("--version",) else run(*arguments, cwd=cwd)
+
+        with patch.object(vcs, "git", newer):
+            self.assertTrue(self.computes())
         keys = set()
         for version in ("1", "2"):
             commit_cache.tool_key.cache_clear()
