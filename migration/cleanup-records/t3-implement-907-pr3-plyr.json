@@ -1,0 +1,45 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_after_load_company_stats": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_faces": 1,
+      "rust/expanded.rs | openttd_rust_company_allow_list_contains": 1,
+      "rust/expanded.rs | openttd_rust_face_count": 1,
+      "rust/expanded.rs | openttd_rust_face_parse_code": 1,
+      "rust/expanded.rs | openttd_rust_face_vars": 1,
+      "rust/expanded.rs | openttd_rust_load_check_companies": 1,
+      "rust/expanded.rs | openttd_rust_load_check_companies_clear": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "openttd_rust_face_scale_bits and openttd_rust_face_set_bits, which no C++ needs any more, are deleted. The bodies were C++ functions behind the 21 callback slots this change deletes; no existing export runs or returns any of them.",
+    "kind": "growth",
+    "reason": "Unported C++ calls each Rust body that replaces a C++ one: AfterLoadGame and CheckCaches the statistics rebuild, AfterLoadGame the face conversions, the network code and the console the allow list's membership test, the face window and script_company.cpp the style count, variables and code parser, and the savegame window the previewed companies and their clear.",
+    "retirement_condition": "When the named C++ callers are Rust.",
+    "retiring_owner": "openttd_rust_after_load_company_stats, openttd_rust_afterload_company_faces: the port of AfterLoadGame and CheckCaches (#907 PR 4 for the company conversions). openttd_rust_company_allow_list_contains: #730. openttd_rust_face_count, openttd_rust_face_vars: #1345 and the phase 5 face window. openttd_rust_face_parse_code, openttd_rust_load_check_companies, openttd_rust_load_check_companies_clear: phase 5 (company_gui.cpp, fios_gui.cpp)."
+  },
+  {
+    "added": {
+      "abi-record-company_face.h": 26,
+      "abi-record-company_manager_face.h": 6,
+      "abi-record-company_record.h": 7
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "The hand-written FaceVar, FaceSpec, CompanyManagerFace and OpenTTDFaceVars declarations, the face service table and CompanyProperties, all deleted here.",
+    "kind": "growth",
+    "reason": "The generated C++ declarations of the face variables, the manager face and the previewed company, which Rust now defines once, and of the company record's new members face and allow_list. C++ windows, news items and network code read them in place and copy a face by value.",
+    "retirement_condition": "When no C++ reads a manager face, a face variable, a company's allow list or a previewed company.",
+    "retiring_owner": "#730 (the allow list); #1345 (script_company.cpp); phase 5 (the company, error, news and savegame windows)"
+  },
+  {
+    "added": {
+      "tools/simulation/company-control-console.inc": 5,
+      "tools/simulation/network_protocol-console.cpp": 5
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "CompanyMembers of vehicle-record-fixture.hpp reaches the member, and is used, but a std::string and a Rust byte vector print and compare through different functions.",
+    "kind": "growth",
+    "reason": "Both fixtures compile against the original and the candidate, whose allow list is now a member of the Rust record: each gets one helper that reads a key, or tests for one, on either side. No printed line changes.",
+    "retirement_condition": "When each fixture is retired or no longer builds against the original.",
+    "retiring_owner": "#736 (company-control-console.inc); #730 (network_protocol-console.cpp)"
+  }
+]
