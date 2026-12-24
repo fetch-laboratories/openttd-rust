@@ -192,7 +192,7 @@ pub(crate) fn rebind(st: *mut BaseStation) {
     }
 }
 
-/// [`allocate`], for the C++ save code (#634).
+/// [`allocate`], for the station console.
 ///
 /// # Safety
 /// `spec` and `st` are null or live.
@@ -205,21 +205,7 @@ pub unsafe extern "C" fn openttd_rust_station_spec_allocate(
     allocate(spec, st)
 }
 
-/// [`assign`], for the C++ save code (#634).
-///
-/// # Safety
-/// `spec` and `st` are live.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_spec_assign(
-    spec: *const StationSpec,
-    st: *mut BaseStation,
-    index: u8,
-) {
-    assign(spec, st, index);
-}
-
-/// [`cache`], for the C++ save code (#634).
+/// [`cache`], for the station consoles.
 ///
 /// # Safety
 /// `st` is live.
@@ -227,14 +213,4 @@ pub unsafe extern "C" fn openttd_rust_station_spec_assign(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_spec_cache(st: *mut BaseStation) {
     cache(st);
-}
-
-/// [`rebind`], for the C++ save code (#634).
-///
-/// # Safety
-/// `st` is live.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_spec_rebind(st: *mut BaseStation) {
-    rebind(st);
 }

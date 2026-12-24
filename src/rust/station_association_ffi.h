@@ -8,8 +8,6 @@
 struct OpenTTDBaseStation;
 extern "C" {
 OpenTTDStationSpecIndex openttd_rust_station_spec_allocate(const StationSpec *, OpenTTDBaseStation *);
-void openttd_rust_station_spec_assign(const StationSpec *, OpenTTDBaseStation *, uint8_t);
 void openttd_rust_station_spec_cache(OpenTTDBaseStation *);
-void openttd_rust_station_spec_rebind(OpenTTDBaseStation *);
 }
 #endif

@@ -311,6 +311,9 @@ pub struct CommandServicesTable {
     pub make_buoy: extern "C" fn(u32, u16, crate::water_map::WaterClass),
     pub make_rail_waypoint: extern "C" fn(u32, u8, u16, u8, u8, crate::rail_type::RailType),
     pub new_waypoint: extern "C" fn(u32) -> *mut BaseStation,
+    // The same allocations at a free index, for loading saves.
+    pub new_station_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
+    pub new_waypoint_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
 }
 // Call-local helper contexts contain the original inputs and live native result
 // slots. Mutable terrain/station scratch is reborrowed for one helper invocation;
@@ -1136,7 +1139,7 @@ impl Ctx<'_> {
             }
         } else {
             /* allocate and initialize new station */
-            if !BaseStation::can_allocate_item(self.shared) {
+            if !BaseStation::can_allocate_item(self.shared, 1) {
                 out.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
                 return st;
             }
@@ -2405,15 +2408,16 @@ pub unsafe extern "C" fn openttd_rust_station_build_rail(
         },
     );
 }
-/// # Safety
-/// Native tables, tile and optional immutable station spec are valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_set_rail_flags(
-    s: *const CommandServicesTable,
-    tile: u32,
+/// `SetRailStationTileFlags(tile, statspec)`, whose `spec` is null or live, under the module's
+/// contract.
+#[expect(unsafe_code, reason = "builds the command context over the live table")]
+pub(crate) fn set_rail_station_tile_flags(
+    s: &CommandServicesTable,
+    tile: TileIndex,
     spec: *const StationSpec,
 ) {
-    unsafe { Ctx::new(s) }.set_rail_station_tile_flags(TileIndex::from_base(tile), spec);
+    // SAFETY: The caller's live table.
+    unsafe { Ctx::new(s) }.set_rail_station_tile_flags(tile, spec);
 }
 
 /// `CmdRemoveFromRailStation` and `CmdRemoveFromRailWaypoint`'s arguments.
@@ -5374,7 +5378,7 @@ impl Ctx<'_> {
     /// `BuildOilRig`.
     fn build_oil_rig(&self, ret: Cost<'_>, tile: TileIndex) {
         crate::witness::hit(crate::witness::STATION_CMD_BUILD_OILRIG);
-        if !BaseStation::can_allocate_item(self.shared) {
+        if !BaseStation::can_allocate_item(self.shared, 1) {
             debug!(
                 misc,
                 0,
@@ -5539,6 +5543,12 @@ pub unsafe extern "C" fn openttd_rust_station_build_dock(
     );
 }
 
+/// `UpdateStationDockingTiles`: `st` is a live station, under the module's contract.
+#[expect(unsafe_code, reason = "builds the command context over the live table")]
+pub(crate) fn update_station_docking_tiles(s: &CommandServicesTable, st: *mut BaseStation) {
+    // SAFETY: The caller's live table.
+    unsafe { Ctx::new(s) }.update_station_docking_tiles(st);
+}
 /// # Safety
 /// Tables and the station shell remain live; no owner borrow spans reentry.
 #[unsafe(no_mangle)]
@@ -6228,6 +6238,8 @@ crate::abi::layouts! {
         make_buoy,
         make_rail_waypoint,
         new_waypoint,
+        new_station_at,
+        new_waypoint_at,
     };
     "OpenTTDStationArea" ["probe"] => TileArea {
         tile,

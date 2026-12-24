@@ -1,17 +1,17 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
 //! them, and converting the TTD and TTO map arrays; with `LoadOldOrder`,
-//! `LoadOldCustomString`, `LoadOldIndustry`, `LoadOldSubsidy`, `LoadTTDPatchExtraChunks`,
+//! `LoadOldCustomString`, `LoadOldStation`, `LoadOldIndustry`, `LoadOldSubsidy`, `LoadTTDPatchExtraChunks`,
 //! `LoadOldVehicle`, `FixOldVehicles` and the engine procedures.
 //!
 //! The engines are read into the staging of `engine_sl` or, for TTO, into [`OLD_ENGINES`],
 //! from which `FixTTOEngines` fills the staging. No address of a staged engine is kept across
 //! a call that can append to the staging.
 //!
-//! A vehicle's record is live from its allocation on, and its fields are read and written in
+//! A station's or vehicle's record is live from its allocation on, and its fields are read and written in
 //! place between the reads of the file.
 //!
-//! The map, order, custom string, engine, vehicle and extra chunk procedures stand in the native
+//! The map, order, custom string, engine, station, vehicle and extra chunk procedures stand in the native
 //! `main_chunk` as their own exports. `LoadTTDMain` and `LoadTTOMain`, which are still native,
 //! call `FixTTDMapArray`, `FixTTOMapArray`, `FixTTOEngines` and `FixOldVehicles` through
 //! their exports where the original calls them. Each body reads and writes the map through
@@ -28,11 +28,13 @@ use super::oldloader::{
     State, Threw, read_uint16, read_uint32,
 };
 use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
+use super::station_sl::new_station_at;
 use super::strings_sl::{copy_from_old_name, remap_old_string_id};
 use super::vehicle_sl::{append_packet, new_vehicle_at};
-use crate::base_station_base::{self, Station};
-use crate::bitmath_func::{clr_bit8, gb, gb_u8, has_bit, sb_u16, set_bit8};
-use crate::cargo_storage::CargoPacket;
+use crate::airport::{AirportBlock, AirportBlocks};
+use crate::base_station_base::{self, BaseStation, Station};
+use crate::bitmath_func::{clr_bit8, gb, gb_u8, gb_u16, has_bit, sb_u16, set_bit8};
+use crate::cargo_storage::{CargoPacket, StationCargoList};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargopacket::CARGOPACKET_POOL;
 use crate::company_type::{CompanyID, CompanyMask, Owner};
@@ -54,7 +56,8 @@ use crate::industry_type::{
 };
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::map_func::{Map, World};
-use crate::math::is_inside_mm;
+use crate::math::{is_inside_bs, is_inside_mm};
+use crate::newgrf_station::commands;
 use crate::order_type::{OrderType, VehicleOrderID};
 use crate::orders::{consist, make_dummy};
 use crate::raw_field::{read_field, write_field};
@@ -63,12 +66,13 @@ use crate::roadveh::RoadVehicleStates;
 use crate::services::{ByteSpan, Services};
 use crate::ship_control::Ship;
 use crate::source_type::SourceID;
-use crate::station_type::StationID;
+use crate::station_base::{Airport, GoodsEntry, goods_entry};
+use crate::station_type::{StationFacilities, StationHadVehicleOfType, StationID};
 use crate::strings_type::StringID;
 use crate::subsidy_base::{SUBSIDY_POOL, Subsidy};
 use crate::subsidy_type::SubsidyID;
 use crate::table::strings::{
-    STR_SV_AIRCRAFT_NAME, STR_SV_EMPTY, STR_SV_ROAD_VEHICLE_NAME, STR_SV_SHIP_NAME,
+    STR_SV_AIRCRAFT_NAME, STR_SV_EMPTY, STR_SV_ROAD_VEHICLE_NAME, STR_SV_SHIP_NAME, STR_SV_STNAME,
     STR_SV_TRAIN_NAME,
 };
 use crate::tile_map::set_tile_type;
@@ -839,6 +843,182 @@ fn load_old_engine(ls: State, num: i32) -> Result<(), Threw> {
 
     if ls.savegame_type() != SavegameType::SGT_TTO {
         read_uint16(ls)?; // railtype + junk
+    }
+    Ok(())
+}
+
+/// `goods_chunk` and `LoadOldGood`: the goods entry `num` of the new station `st`.
+#[expect(
+    unsafe_code,
+    reason = "fills the live station's goods entry and its packets in place"
+)]
+fn load_old_good(ls: State, st: *mut BaseStation, num: u8) -> Result<(), Threw> {
+    /* for TTO games, 12th (num == 11) goods entry is created in the Station constructor */
+    if ls.savegame_type() == SavegameType::SGT_TTO && num == 11 {
+        return Ok(());
+    }
+
+    let ge = base_station_base::goods(st, CargoType::from_base(num));
+
+    let waiting_acceptance = read_uint16(ls)?;
+    write_field!(ge, time_since_pickup, ls.read_byte()?);
+    write_field!(ge, rating, ls.read_byte()?);
+    let cargo_source = ls.read_byte()?;
+    let cargo_periods = ls.read_byte()?;
+    write_field!(ge, last_speed, ls.read_byte()?);
+    write_field!(ge, last_age, ls.read_byte()?);
+
+    let mut status = GoodsEntry::status(ge);
+    status.set_to(
+        goods_entry::State::Acceptance,
+        has_bit(waiting_acceptance, 15),
+    );
+    status.set_to(goods_entry::State::Rating, cargo_source != 0xFF);
+    crate::station_service::set_goods_status(ge, status);
+
+    let count = gb_u16(waiting_acceptance, 0, 12);
+    if count != 0 && CARGOPACKET_POOL.can_allocate(1) {
+        let source = if cargo_source == 0xFF {
+            StationID::Invalid
+        } else {
+            StationID::from_base(u16::from(cargo_source))
+        };
+        let cp = CargoPacket::create_loaded(
+            ls.shared(),
+            count,
+            u16::from(cargo_periods),
+            source,
+            TileIndex::INVALID_TILE,
+            0,
+        );
+        // SAFETY: The live entry's list, and a new packet that no list holds.
+        unsafe {
+            StationCargoList::append(GoodsEntry::get_or_create_cargo(ge), cp, StationID::Invalid);
+        }
+    }
+    Ok(())
+}
+
+/// What a row of `station_chunk` stores outside the station, all of which every row reads.
+struct OldStation {
+    /// `_old_town_index`.
+    town_index: u32,
+    /// `_old_string_id`.
+    string_id: u16,
+}
+
+/// `station_chunk`: the fields of the new station `st` in their order, with the TTD and TTO
+/// alternatives. A read that throws leaves the fields read before it.
+#[expect(unsafe_code, reason = "fills the live station in place")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "had_vehicle_of_type is an OC_FILE_U16 | OC_VAR_U8"
+)]
+fn load_old_station_row(ls: State, st: *mut BaseStation) -> Result<OldStation, Threw> {
+    let tto = ls.savegame_type() == SavegameType::SGT_TTO;
+    let read_tile = || read_uint16(ls).map(|tile| TileIndex::from_base(u32::from(tile)));
+    let read_blocks = || read_uint16(ls).map(|blocks| AirportBlocks::from_base(u64::from(blocks)));
+
+    base_station_base::set_xy(st, read_tile()?);
+    let town_index = read_uint32(ls)?;
+
+    skip(ls, 4)?; // bus/lorry tile
+    write_field!(st, members.train_station.tile, read_tile()?);
+    write_field!(st, members.airport.tile, read_tile()?);
+    skip(ls, 2)?; // dock tile
+    write_field!(st, members.train_station.w, u16::from(ls.read_byte()?));
+
+    skip(ls, 1)?; // sort-index, no longer in use
+    skip(ls, 2)?; // sign-width, no longer in use
+
+    let string_id = read_uint16(ls)?;
+
+    skip(ls, 4)?; // sign left/top, no longer in use
+
+    base_station_base::set_had_vehicle_of_type(
+        st,
+        StationHadVehicleOfType::from_underlying(read_uint16(ls)? as u8),
+    );
+
+    for num in 0..12 {
+        load_old_good(ls, st, num)?;
+    }
+
+    write_field!(st, members.time_since_load, ls.read_byte()?);
+    write_field!(st, members.time_since_unload, ls.read_byte()?);
+    base_station_base::set_delete_ctr(st, ls.read_byte()?);
+    base_station_base::set_owner(st, Owner::from_base(ls.read_byte()?));
+    base_station_base::set_facilities(st, StationFacilities::from_base(ls.read_byte()?));
+    if tto {
+        Airport::set_blocks(st, read_blocks()?);
+    } else {
+        Airport::set_type(st, ls.read_byte()?);
+    }
+    skip(ls, 3)?; // bus/truck status, blocked months, no longer in use
+    if !tto {
+        skip(ls, 1)?; // unknown
+        Airport::set_blocks(st, read_blocks()?);
+        skip(ls, 2)?; // last_vehicle. now last_vehicle_type
+        skip(ls, 4)?; // junk at end of chunk
+    }
+    Ok(OldStation {
+        town_index,
+        string_id,
+    })
+}
+
+/// `LoadOldStation`: the station `num`, which goes again without a tile.
+#[expect(
+    unsafe_code,
+    reason = "reads the process-lifetime station table's address"
+)]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "StationID(num) converts the int to uint16_t"
+)]
+fn load_old_station(ls: State, num: i32) -> Result<(), Threw> {
+    let shared = ls.shared();
+    let Ok(st) = new_station_at(shared, StationID::from_base(num as u16)) else {
+        return Err(Threw);
+    };
+
+    let row = load_old_station_row(ls, st)?;
+
+    let xy = base_station_base::xy(st);
+    if xy == TileIndex::from_base(0) {
+        // SAFETY: The command table names the process-lifetime station table.
+        let stations = unsafe { &*commands(shared).station };
+        (stations.delete_station)(st);
+        return Ok(());
+    }
+
+    base_station_base::set_town(st, (ls.services().remap_town)(row.town_index, xy.base()));
+
+    let string_id = u32::from(row.string_id);
+    if ls.savegame_type() == SavegameType::SGT_TTO {
+        base_station_base::set_string_id(
+            st,
+            StringID::from_base(if is_inside_bs(string_id as usize, 0x180F, 32) {
+                STR_SV_STNAME.base() + (string_id - 0x180F) // automatic name
+            } else {
+                string_id + 0x2800 // custom name
+            }),
+        );
+
+        let blocks = Airport::blocks(st);
+        Airport::set_type(
+            st,
+            if blocks.test(AirportBlock::from_underlying(8)) {
+                1 // large airport
+            } else if blocks.test(AirportBlock::from_underlying(6)) {
+                3 // oil rig
+            } else {
+                0 // small airport
+            },
+        );
+    } else {
+        base_station_base::set_string_id(st, remap_old_string_id(StringID::from_base(string_id)));
     }
     Ok(())
 }
@@ -1638,6 +1818,16 @@ pub extern "C" fn openttd_rust_oldloader_load_old_industry(
     num: i32,
 ) -> OldChunkStatus {
     load_old_industry(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
+/// `LoadOldStation`, the `main_chunk` procedure; `num` is the station's index.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_station(
+    ls: *mut LoadgameState,
+    num: i32,
+) -> OldChunkStatus {
+    load_old_station(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
 }
 
 /// `LoadOldSubsidy`, the `main_chunk` procedure; `num` is the subsidy's index.

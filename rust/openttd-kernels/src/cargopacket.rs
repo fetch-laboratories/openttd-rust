@@ -158,7 +158,7 @@ impl CargoPacket {
 }
 
 /// `new CargoPacket(count, periods_in_transit, first_station, source_xy, feeder_share)`, for
-/// the C++ loaders of stations.
+/// the console fixtures.
 ///
 /// # Safety
 /// `shared` is the live shared table.

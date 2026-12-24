@@ -35,7 +35,10 @@ thread_local! {
 
 /// `NewVehicleAt`: a production record at `index`.
 #[expect(unsafe_code, reason = "writes the fresh record's index")]
-extern "C" fn new_vehicle_at(kind: VehicleType, index: VehicleID) -> *mut VehicleRecord {
+pub(in super::super) extern "C" fn new_vehicle_at(
+    kind: VehicleType,
+    index: VehicleID,
+) -> *mut VehicleRecord {
     let slot = index.base() as usize;
     let shell = ptr::without_provenance_mut(slot + 1);
     let record = VehicleRecord::new(shell, kind);
@@ -88,7 +91,7 @@ impl Vehicles {
     }
 
     /// The codec's services over the fixture pool.
-    fn services(&self, codec: &TestCodec) -> OpenTTDSaveLoadServices {
+    pub(in super::super) fn services(&self, codec: &TestCodec) -> OpenTTDSaveLoadServices {
         OpenTTDSaveLoadServices {
             orders: leak(Leaves {
                 scheduler: self.scheduler,

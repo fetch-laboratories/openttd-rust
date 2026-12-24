@@ -42,7 +42,6 @@
 #include "../openttd.h"
 #include <thread>
 #include "abi_layout.hpp"
-#include "../rust/station_queue_save.hpp"
 #include "../rust/services_ffi.h"
 #include "../rust/shared_services_table.h"
 #include "../rust/vehicle_services_table.h"
@@ -246,7 +245,7 @@ TEST_CASE("Station service - loading facade keeps list node identity")
 	REQUIRE(Vehicle::CanAllocateItem(3));
 	const struct Shells { ~Shells() { _vehicle_pool.CleanPool(); } } shells;
 	Vehicle *a = new Vehicle(VEH_EFFECT), *b = new Vehicle(VEH_EFFECT), *c = new Vehicle(VEH_EFFECT);
-	for (Vehicle *v : {a, b, a, c}) queue.push_back(v);
+	for (Vehicle *v : {a, b, a, c}) openttd_rust_station_queue_push(owner.get(), v->record);
 	auto retained = queue.begin();
 	++retained;
 	auto duplicate = retained;
@@ -261,7 +260,7 @@ TEST_CASE("Station service - loading facade keeps list node identity")
 	queue.remove(b);
 	CHECK(retained == duplicate);
 	CHECK(*retained == a);
-	queue.push_back(a);
+	openttd_rust_station_queue_push(owner.get(), a->record);
 	queue.remove(a);
 	REQUIRE(queue.size() == 1);
 	CHECK(queue.front() == c);
@@ -269,65 +268,6 @@ TEST_CASE("Station service - loading facade keeps list node identity")
 	CHECK(queue.empty());
 }
 
-TEST_CASE("Station service - loading save staging retains partial and nested effects")
-{
-	std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> owner(openttd_rust_base_station_new(), openttd_rust_base_station_delete);
-	std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> nested_owner(openttd_rust_base_station_new(), openttd_rust_base_station_delete);
-	RustStationLoadingQueue queue(owner.get()), nested(nested_owner.get());
-	REQUIRE(Vehicle::CanAllocateItem(2));
-	const struct Shells { ~Shells() { _vehicle_pool.CleanPool(); } } shells;
-	Vehicle *a = new Vehicle(VEH_EFFECT), *b = new Vehicle(VEH_EFFECT);
-	queue.push_back(a);
-	queue.push_back(b);
-	nested.push_back(b);
-	{
-		RustStationLoadingQueueSaveScope save(owner.get(), false);
-		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(*owner));
-		CHECK(*list == std::list<void *>{a->record, b->record});
-		list->clear();
-	}
-	CHECK(queue.size() == 2);
-	/* SlRefList clears storage and appends the next default entry before
-	 * reading its reference. A failure therefore retains that null entry. */
-	try {
-		RustStationLoadingQueueSaveScope load(owner.get(), true);
-		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(*owner));
-		list->clear();
-		list->push_back(a->record);
-		list->emplace_back();
-		throw 1;
-	} catch (int) {}
-	CHECK(std::vector<Vehicle *>(queue.begin(), queue.end()) == std::vector<Vehicle *>{a, nullptr});
-	/* Until the pointers are fixed an entry is a reference number, which a scope copies
-	 * without reading through it. */
-	{
-		OpenTTDVehicle *const reference = reinterpret_cast<OpenTTDVehicle *>(size_t{1});
-		openttd_rust_station_queue_push(nested_owner.get(), reference);
-		RustStationLoadingQueueSaveScope fix(nested_owner.get(), true);
-		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(*nested_owner));
-		CHECK(*list == std::list<void *>{b->record, reference});
-		list->pop_back();
-	}
-	CHECK(nested.size() == 1);
-	/* A later nested error keeps each fixed prefix and restores the outer
-	 * descriptor's context before it unwinds. */
-	try {
-		RustStationLoadingQueueSaveScope fix(owner.get(), true);
-		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(*owner));
-		list->front() = b->record;
-		try {
-			RustStationLoadingQueueSaveScope inner(nested_owner.get(), true);
-			auto *inner_list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(*nested_owner));
-			inner_list->front() = a->record;
-			CHECK(RustStationLoadingQueueSaveScope::Address(*owner) == list);
-			throw 2;
-		} catch (int) {}
-		CHECK(nested.front() == a);
-		CHECK(RustStationLoadingQueueSaveScope::Address(*owner) == list);
-		throw 3;
-	} catch (int) {}
-	CHECK(std::vector<Vehicle *>(queue.begin(), queue.end()) == std::vector<Vehicle *>{b, nullptr});
-}
 TEST_CASE("Station service - indexed shells, retirement and pool reuse")
 {
 	MockEnvironment::Instance();
