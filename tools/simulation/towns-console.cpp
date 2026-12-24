@@ -630,7 +630,7 @@ static bool TownsScenario(std::span<std::string_view> args)
 	const uint expected_id = Towns().GetNumItems();
 	auto [editor, editor_money, editor_id] = CmdFoundTown(DoCommandFlag::Execute, TileIndex{}, TSZ_SMALL, false, TL_3X3_GRID, true, 0, "Editor town");
 	Cost("editor", editor, editor_money, editor_id); fmt::print(stderr, "TOWN reuse {}\n", editor.Succeeded() && editor_id.base() == expected_id);
-	fmt::print(stderr, "TOWN generate {}\n", GenerateTowns(TL_RANDOM, 2));
+	fmt::print(stderr, "TOWN generate {}\n", GenerateTowns(TL_RANDOM, 30));
 	Randomizer names = _random; uint32_t parts = 0; const bool named = GenerateTownName(names, &parts);
 	fmt::print(stderr, "TOWN name-generated {} {} {} {}\n", named, parts, names.state[0], names.state[1]);
 	{
