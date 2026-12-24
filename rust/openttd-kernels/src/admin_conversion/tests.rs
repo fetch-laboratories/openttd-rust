@@ -4,19 +4,22 @@
 
 use super::*;
 
-const NO_ANSWER: (u64, &[u8]) = (0, b"");
+/// The integer and the string that a call of the VM gives.
+type Answer = (u64, &'static [u8]);
 
-const fn typed(r#type: u64) -> (u64, &'static [u8]) {
+const NO_ANSWER: Answer = (0, b"");
+
+const fn typed(r#type: u64) -> Answer {
     (r#type, b"")
 }
 
-const INTEGER: (u64, &[u8]) = typed(0x0500_0002);
-const BOOL: (u64, &[u8]) = typed(0x0100_0008);
-const NULL: (u64, &[u8]) = typed(0x0100_0001);
-const STRING: (u64, &[u8]) = typed(0x0800_0010);
-const TABLE: (u64, &[u8]) = typed(0x0A00_0020);
-const ARRAY: (u64, &[u8]) = typed(0x0800_0040);
-const CLOSURE: (u64, &[u8]) = typed(0x0800_0100);
+const INTEGER: Answer = typed(0x0500_0002);
+const BOOL: Answer = typed(0x0100_0008);
+const NULL: Answer = typed(0x0100_0001);
+const STRING: Answer = typed(0x0800_0010);
+const TABLE: Answer = typed(0x0A00_0020);
+const ARRAY: Answer = typed(0x0800_0040);
+const CLOSURE: Answer = typed(0x0800_0100);
 
 /// The kind, integer and string of an action.
 type Call = (u8, i64, &'static [u8]);
@@ -29,7 +32,7 @@ fn assert_call(action: AdminAction, expected: Call) {
 }
 
 /// Run a conversion to JSON: each call it makes, and the answer to it.
-fn make_json(index: i64, depth: i32, script: &[(u8, i64, (u64, &[u8]))]) -> MakeJson {
+fn make_json(index: i64, depth: i32, script: &[(u8, i64, Answer)]) -> MakeJson {
     let mut engine = MakeJson::new(index, depth);
     let mut answer = NO_ANSWER;
     for &(kind, value, next) in script {
