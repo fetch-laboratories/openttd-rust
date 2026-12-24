@@ -76,8 +76,7 @@ impl CargoPacket {
         }
     }
 }
-/// The cached fields of a cargo list, as the save code reads and writes them.
-#[repr(C)]
+/// The cached fields of a cargo list, which the vehicle table saves in part.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Fields {
     pub(crate) cargo_periods_in_transit: u64,
@@ -1110,6 +1109,19 @@ impl VehicleCargoList {
     /// `Packets()`: the packets in list order.
     pub(crate) fn packets(&self) -> impl Iterator<Item = *mut CargoPacket> + '_ {
         self.0.packets()
+    }
+    /// `packets = packets`, from the save code; the cached fields stay.
+    pub(crate) fn import_packets(&mut self, packets: impl Iterator<Item = *mut CargoPacket>) {
+        self.0.clear();
+        for cp in packets {
+            self.push_back(cp);
+        }
+    }
+    /// `&action_counts`, for the save code.
+    #[expect(unsafe_code, reason = "addresses the caller's list")]
+    pub(crate) fn action_counts_address(this: *mut Self) -> *mut u32 {
+        // SAFETY: The caller's live list; no reference is formed.
+        unsafe { (&raw mut (*this).0.fields.action_counts).cast() }
     }
     /// `packets.push_back(cp)`.
     fn push_back(&mut self, cp: *mut CargoPacket) {
@@ -2416,13 +2428,6 @@ crate::abi::layouts! {
         id,
         r#type => type,
     };
-    "OpenTTDCargoListFields" ["probe"] => Fields {
-        cargo_periods_in_transit,
-        feeder_share,
-        count,
-        reserved_count,
-        action_counts,
-    };
     "OpenTTDCargoStorageServices" ["probe"] => Services {
         payment,
         shared,
@@ -2466,26 +2471,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_distance(
 pub unsafe extern "C" fn openttd_rust_cargo_list_clear(l: *mut CargoList) {
     // SAFETY: The caller's live list.
     unsafe { (*l).on_clean_pool() };
-}
-/// `CargoList::Export`: the cached fields, for the save code.
-///
-/// # Safety
-/// `l` is a live list and `out` a writable record.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_export(l: *const CargoList, out: *mut Fields) {
-    // SAFETY: The caller's live list and output.
-    unsafe { out.write((*l).fields) };
-}
-/// `CargoList::ImportMeta`: the cached fields, from the save code.
-///
-/// # Safety
-/// `l` is a live list and `input` a live record.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_import(l: *mut CargoList, input: *const Fields) {
-    // SAFETY: The caller's live list and input.
-    unsafe { (*l).fields = *input };
 }
 // Count readers read only the cached fields they need. All arithmetic follows the original
 // unsigned widths, including metadata loaded from saves.

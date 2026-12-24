@@ -1,0 +1,28 @@
+[
+  {
+    "retires": [
+      "ctest:Road vehicles - canonical path, nested save staging and indexed pool reuse",
+      "ctest:Effect vehicles - zero construction, nested save staging and pool cleanup"
+    ],
+    "oracle": "The member initialisers of the pinned original's roadveh.h and effectvehicle_base.h, and the load handlers of its vehicle_sl.cpp and oldloader_sl.cpp, which read each member into the vehicle in place. The retired cases observed the fork's C++ staging classes, which held copies of the Rust state while the C++ codec ran, their nesting, and the C++ path accessors. Those are gone: the Rust tables address the state itself, so there is no copy to nest or restore. The original has none either.",
+    "observations": {
+      "a new road or effect vehicle starts with the original's defaults, at a given index too": [
+        "rust:lib:vehicle_base::record_tests::a_new_record_holds_the_states_of_its_type_with_their_original_defaults",
+        "rust:lib:saveload::vehicle_sl::tests::road_path_vectors_load_reversed_and_unequal_ones_are_ignored"
+      ],
+      "each scalar member of the road and effect states takes its own value from a load": [
+        "rust:lib:saveload::oldloader_sl::tests::ttd_vehicles_load_and_convert",
+        "rust:lib:saveload::oldloader_sl::tests::tto_vehicles_load_and_convert"
+      ],
+      "a road path loads into its own vehicle alone, with each trackdir and tile in order": [
+        "rust:lib:saveload::vehicle_sl::tests::road_path_vectors_load_reversed_and_unequal_ones_are_ignored"
+      ],
+      "a load that fails keeps the effect members, the road state and the path elements it read": [
+        "rust:lib:saveload::vehicle_sl::tests::a_failed_load_keeps_what_it_read"
+      ],
+      "a deleted vehicle's states are freed once": [
+        "rust:lib:vehicle_base::record_tests::a_deleted_record_frees_each_of_its_states_once"
+      ]
+    }
+  }
+]
