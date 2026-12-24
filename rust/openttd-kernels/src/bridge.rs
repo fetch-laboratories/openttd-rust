@@ -11,16 +11,23 @@
 //! The exports at the end are the shims `tunnelbridge_cmd.cpp` calls. The shared service table
 //! one of them takes is the immutable process-lifetime table the native facade supplies.
 //!
-//! `BridgeSpec` stays a C++ record of `_bridge`, a static array that lives for the process,
-//! until its storage port (#1354), and is written through [`BridgeSpecRef`]. A sprite table
-//! entry's address is live until that table is resized.
-use crate::bridge_type::BridgePillarFlags;
+//! `_bridge` is a process-wide static, which C++ reads in place through a reference bound at
+//! startup. `NewGRF` loading alone changes it, outside the game loop and command execution. An
+//! element never moves: the string mappings of Action 0 hold the addresses of its names until
+//! `FinaliseStringMapping`. [`BridgeSpecRef`] reaches each member by one field-sized raw load or
+//! store, and a reference to `sprite_table` lives only inside one accessor call.
+use crate::bridge_type::{BridgePillarFlags, BridgeType, NUM_BRIDGE_MIDDLE_PIECES};
 use crate::direction_type::Axis;
-use crate::gfx_type::PalSpriteID;
+use crate::game_state::GameState;
+use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID};
+use crate::industrytype::NativeVec;
+use crate::raw_field::{read_field, write_field};
 use crate::services::Services;
+use crate::services_assert::native_assert;
 use crate::slope_func::{flattening_foundation, has_slope_highest_corner, inclined_foundation};
 use crate::slope_type::{Foundation, Slope};
 use crate::strings_type::StringID;
+use crate::table::bridge_land::ORIG_BRIDGE;
 use crate::timer_game_calendar::CalendarYear;
 
 /// Maximal number of available bridge specs.
@@ -29,11 +36,14 @@ pub(crate) const MAX_BRIDGES: u32 = 13;
 /// Number of sprites there are per bridge piece.
 pub(crate) const SPRITES_PER_BRIDGE_PIECE: u8 = 32;
 
-/// `BridgeSpec`: struct containing information about a single bridge type. Stored in C++.
-#[repr(C)]
-pub struct BridgeSpec {
-    _private: [u8; 0],
-}
+/// `AXIS_END`, as the bound of a C array.
+pub(crate) const AXIS_END: usize = Axis::AXIS_END.to_underlying() as usize;
+/// `NUM_BRIDGE_MIDDLE_PIECES`, as the bound of a C array.
+pub(crate) const MIDDLE_PIECES: usize = NUM_BRIDGE_MIDDLE_PIECES as usize;
+
+/// `BridgeMiddlePillarFlags`: container for bridge pillar flags for each axis of each bridge
+/// middle piece.
+pub type BridgeMiddlePillarFlags = [[BridgePillarFlags; AXIS_END]; MIDDLE_PIECES];
 
 /// `BridgeSpec::ControlFlag`: internal flags about each `BridgeSpec`.
 #[repr(transparent)]
@@ -51,118 +61,222 @@ impl ControlFlag {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ControlFlags(u8);
 crate::strong_typedef_type::impl_base!(ControlFlags, u8);
-impl ControlFlags {
-    /// `BaseBitSet::Test`: whether the flag is set.
-    #[must_use]
-    pub const fn test(self, flag: ControlFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, flag.0)
-    }
+crate::base_bitset_type::impl_enum_bitset!(ControlFlags, ControlFlag, u8; EMPTY, test, set_mut, reset_mut);
 
-    /// `BaseBitSet::Set`: set the flag.
-    pub const fn set(&mut self, flag: ControlFlag) {
-        self.0 = crate::base_bitset_type::set_u8(self.0, flag.0);
-    }
-
-    /// `BaseBitSet::Reset`: clear the flag.
-    pub const fn reset(&mut self, flag: ControlFlag) {
-        self.0 = crate::base_bitset_type::reset_u8(self.0, flag.0);
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `BridgeSpec`: struct containing information about a single bridge type.
+    #[derive(Clone)]
+    "BridgeSpec" ["bridge_spec"] => pub struct BridgeSpec {
+        /// The year where it becomes available.
+        pub avail_year: CalendarYear => "TimerGameCalendar::Year",
+        /// The minimum length (not counting start and end tile).
+        pub min_length: u8,
+        /// The maximum length (not counting start and end tile).
+        pub max_length: u16,
+        /// The price multiplier.
+        pub price: u16,
+        /// Maximum travel speed (1 unit = 1/1.6 mph = 1 km-ish/h).
+        pub speed: u16,
+        /// The sprite which is used in the GUI.
+        pub sprite: SpriteID,
+        /// The palette which is used in the GUI.
+        pub pal: PaletteID,
+        /// The string that contains the bridge description.
+        pub material: StringID => "StringID",
+        /// Description of the bridge, when built for road or rail.
+        pub transport_name: [StringID; 2] => "StringID[2]",
+        /// Table of sprites for drawing the bridge.
+        pub sprite_table: NativeVec<NativeVec<PalSpriteID>> => "RustVector<RustVector<PalSpriteID>>",
+        /// Bit 0 set: disable drawing of far pillars.
+        pub flags: u8,
+        /// Control flags.
+        pub ctrl_flags: ControlFlags => "BridgeSpecControlFlags",
+        /// Bridge pillar flags.
+        pub pillar_flags: BridgeMiddlePillarFlags => "BridgeMiddlePillarFlags",
     }
 }
 
-/// `&_bridge[id]`, with the shared table whose slots write its members.
+impl BridgeSpec {
+    /// `BridgeSpec{}`.
+    const DEFAULT: Self = Self {
+        avail_year: CalendarYear::from_base(0),
+        min_length: 0,
+        max_length: 0,
+        price: 0,
+        speed: 0,
+        sprite: 0,
+        pal: 0,
+        material: StringID::from_base(0),
+        transport_name: [StringID::from_base(0); 2],
+        sprite_table: NativeVec::new(),
+        flags: 0,
+        ctrl_flags: ControlFlags::EMPTY,
+        pillar_flags: [[BridgePillarFlags::EMPTY; AXIS_END]; MIDDLE_PIECES],
+    };
+}
+
+/// `_bridge`: the specification of all bridges.
+static BRIDGE: GameState<[BridgeSpec; MAX_BRIDGES as usize]> =
+    GameState::new([const { BridgeSpec::DEFAULT }; MAX_BRIDGES as usize]);
+
+/// `_bridge`, to which C++ binds a reference; stable for the process.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_bridge_specs() -> *mut BridgeSpec {
+    BRIDGE.get().cast()
+}
+
+/// `ResetBridges`: reset the data been eventually changed by the grf loaded.
+#[expect(unsafe_code, reason = "assigns each element of the static")]
+pub(crate) fn reset_bridges() {
+    for (id, spec) in (0..).zip(ORIG_BRIDGE) {
+        // SAFETY: An element of the static, which always holds a value and to which no
+        // reference is live (the module contract); the assignment drops its sprite tables.
+        unsafe { *bridge_spec(id).0 = spec };
+    }
+}
+
+/// A `BridgeSpec *`: an element of `_bridge`, which lives for the process, so that a handle may
+/// be kept across any call. What a member holds is read again at each call.
 #[derive(Clone, Copy)]
-pub(crate) struct BridgeSpecRef<'a> {
-    shared: &'a Services,
-    bridge: *mut BridgeSpec,
+pub(crate) struct BridgeSpecRef(*mut BridgeSpec);
+
+/// `&_bridge[id]`, which the original takes without a check.
+pub(crate) fn bridge_spec(id: u32) -> BridgeSpecRef {
+    BridgeSpecRef(BRIDGE.get().cast::<BridgeSpec>().wrapping_add(id as usize))
 }
 
-/// `&_bridge[id]`, which the original takes once for each ID of the property's loop.
-pub(crate) fn bridge_spec(shared: &Services, id: u32) -> BridgeSpecRef<'_> {
-    BridgeSpecRef {
-        shared,
-        bridge: (shared.bridge_spec_get)(id),
+/// `GetBridgeSpec`: get the specification of a bridge type.
+pub(crate) fn get_bridge_spec(i: BridgeType) -> BridgeSpecRef {
+    native_assert!(i < MAX_BRIDGES);
+    bridge_spec(i)
+}
+
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec, and the reference to its sprite tables (the module contract)"
+)]
+impl BridgeSpecRef {
+    /// `BridgeSpec::avail_year`: the year where it becomes available.
+    pub(crate) fn avail_year(self) -> CalendarYear {
+        read_field!(self.0, avail_year)
     }
-}
 
-impl BridgeSpecRef<'_> {
-    /// Store `avail_year`: the year where it becomes available.
+    /// Store `BridgeSpec::avail_year`: the year where it becomes available.
     pub(crate) fn set_avail_year(self, avail_year: CalendarYear) {
-        (self.shared.bridge_spec_set_avail_year)(self.bridge, avail_year.base());
+        write_field!(self.0, avail_year, avail_year);
     }
 
-    /// Store `min_length`: the minimum length (not counting start and end tile).
+    /// `BridgeSpec::min_length`: the minimum length (not counting start and end tile).
+    pub(crate) fn min_length(self) -> u8 {
+        read_field!(self.0, min_length)
+    }
+
+    /// Store `BridgeSpec::min_length`: the minimum length (not counting start and end tile).
     pub(crate) fn set_min_length(self, min_length: u8) {
-        (self.shared.bridge_spec_set_min_length)(self.bridge, min_length);
+        write_field!(self.0, min_length, min_length);
     }
 
-    /// Store `max_length`: the maximum length (not counting start and end tile).
+    /// `BridgeSpec::max_length`: the maximum length (not counting start and end tile).
+    pub(crate) fn max_length(self) -> u16 {
+        read_field!(self.0, max_length)
+    }
+
+    /// Store `BridgeSpec::max_length`: the maximum length (not counting start and end tile).
     pub(crate) fn set_max_length(self, max_length: u16) {
-        (self.shared.bridge_spec_set_max_length)(self.bridge, max_length);
+        write_field!(self.0, max_length, max_length);
     }
 
-    /// Store `price`: the price multiplier.
+    /// `BridgeSpec::price`: the price multiplier.
+    pub(crate) fn price(self) -> u16 {
+        read_field!(self.0, price)
+    }
+
+    /// Store `BridgeSpec::price`: the price multiplier.
     pub(crate) fn set_price(self, price: u16) {
-        (self.shared.bridge_spec_set_price)(self.bridge, price);
+        write_field!(self.0, price, price);
     }
 
-    /// Store `speed`: maximum travel speed (1 unit = 1/1.6 mph = 1 km-ish/h).
+    /// `BridgeSpec::speed`: maximum travel speed (1 unit = 1/1.6 mph = 1 km-ish/h).
+    pub(crate) fn speed(self) -> u16 {
+        read_field!(self.0, speed)
+    }
+
+    /// Store `BridgeSpec::speed`: maximum travel speed (1 unit = 1/1.6 mph = 1 km-ish/h).
     pub(crate) fn set_speed(self, speed: u16) {
-        (self.shared.bridge_spec_set_speed)(self.bridge, speed);
+        write_field!(self.0, speed, speed);
     }
 
-    /// `&material`: the string that contains the bridge description.
+    /// Store `BridgeSpec::flags`: bit 0 set: disable drawing of far pillars.
+    pub(crate) fn set_flags(self, flags: u8) {
+        write_field!(self.0, flags, flags);
+    }
+
+    /// `BridgeSpec::ctrl_flags`: control flags.
+    pub(crate) fn ctrl_flags(self) -> ControlFlags {
+        read_field!(self.0, ctrl_flags)
+    }
+
+    /// Store `BridgeSpec::ctrl_flags`: control flags.
+    pub(crate) fn set_ctrl_flags(self, ctrl_flags: ControlFlags) {
+        write_field!(self.0, ctrl_flags, ctrl_flags);
+    }
+
+    /// `&BridgeSpec::material`: the string that contains the bridge description.
     pub(crate) fn material(self) -> *mut StringID {
-        (self.shared.bridge_spec_material)(self.bridge)
+        // SAFETY: The module contract: a place in a live element.
+        unsafe { &raw mut (*self.0).material }
     }
 
-    /// `&transport_name[index]`: description of the bridge, when built for road or rail.
+    /// `&BridgeSpec::transport_name[index]`: description of the bridge, when built for road or
+    /// rail.
     pub(crate) fn transport_name(self, index: usize) -> *mut StringID {
-        (self.shared.bridge_spec_transport_name)(self.bridge, index)
+        // SAFETY: As for `material`.
+        unsafe { &raw mut (*self.0).transport_name[index] }
     }
 
+    /// Store `BridgeSpec::pillar_flags[piece][axis]`: bridge pillar flags.
+    pub(crate) fn set_pillar_flags(self, piece: usize, axis: Axis, flags: BridgePillarFlags) {
+        let axis = usize::from(axis.to_underlying());
+        write_field!(self.0, pillar_flags[piece][axis], flags);
+    }
+
+    /// Run `f` on `BridgeSpec::sprite_table`: table of sprites for drawing the bridge.
+    fn with_sprite_table<R>(
+        self,
+        f: impl FnOnce(&mut NativeVec<NativeVec<PalSpriteID>>) -> R,
+    ) -> R {
+        // SAFETY: The module contract: the one reference to the member, which ends with the call
+        // of an accessor below.
+        f(unsafe { &mut (*self.0).sprite_table })
+    }
+}
+
+impl BridgeSpecRef {
     /// `sprite_table.size()`.
     pub(crate) fn sprite_table_size(self) -> usize {
-        (self.shared.bridge_spec_sprite_table_size)(self.bridge)
+        self.with_sprite_table(|table| table.len())
     }
 
     /// `sprite_table.resize(size)`.
     pub(crate) fn sprite_table_resize(self, size: usize) {
-        (self.shared.bridge_spec_sprite_table_resize)(self.bridge, size);
+        self.with_sprite_table(|table| table.resize_with(size, NativeVec::new));
     }
 
     /// `sprite_table[piece].empty()`.
     pub(crate) fn sprite_table_empty(self, piece: usize) -> bool {
-        (self.shared.bridge_spec_sprite_table_empty)(self.bridge, piece)
+        self.with_sprite_table(|table| table[piece].is_empty())
     }
 
     /// `sprite_table[piece].resize(size)`.
     pub(crate) fn sprite_table_piece_resize(self, piece: usize, size: usize) {
-        (self.shared.bridge_spec_sprite_table_piece_resize)(self.bridge, piece, size);
+        self.with_sprite_table(|table| table[piece].resize(size, PalSpriteID::default()));
     }
 
     /// `&sprite_table[piece][sprite]`, live until the table is resized.
     pub(crate) fn sprite_table_entry(self, piece: usize, sprite: usize) -> *mut PalSpriteID {
-        (self.shared.bridge_spec_sprite_table_entry)(self.bridge, piece, sprite)
-    }
-
-    /// Store `flags`: bit 0 set: disable drawing of far pillars.
-    pub(crate) fn set_flags(self, flags: u8) {
-        (self.shared.bridge_spec_set_flags)(self.bridge, flags);
-    }
-
-    /// `ctrl_flags`: control flags.
-    pub(crate) fn ctrl_flags(self) -> ControlFlags {
-        ControlFlags::from_base((self.shared.bridge_spec_ctrl_flags)(self.bridge))
-    }
-
-    /// Store `ctrl_flags`.
-    pub(crate) fn set_ctrl_flags(self, ctrl_flags: ControlFlags) {
-        (self.shared.bridge_spec_set_ctrl_flags)(self.bridge, ctrl_flags.base());
-    }
-
-    /// Store `pillar_flags[piece][axis]`: bridge pillar flags.
-    pub(crate) fn set_pillar_flags(self, piece: usize, axis: Axis, flags: BridgePillarFlags) {
-        (self.shared.bridge_spec_set_pillar_flags)(self.bridge, piece, axis, flags.base());
+        self.with_sprite_table(|table| &raw mut table[piece][sprite])
     }
 }
 

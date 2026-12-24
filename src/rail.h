@@ -305,18 +305,6 @@ inline const RailTypeInfo *GetRailTypeInfo(RailType railtype)
 }
 
 /**
- * Returns all compatible railtypes for a set of railtypes.
- * @param railtypes Set of railtypes to get the compatible railtypes from.
- * @return Union of all compatible railtypes.
- */
-inline RailTypes GetAllCompatibleRailTypes(RailTypes railtypes)
-{
-	RailTypes compatible{};
-	for (RailType rt : railtypes) compatible.Set(GetRailTypeInfo(rt)->compatible_railtypes);
-	return compatible;
-}
-
-/**
  * Returns all powered railtypes for a set of railtypes.
  * @param railtypes Set of railtypes to get the powered railtypes from.
  * @return Union of all powered railtypes.
@@ -345,18 +333,6 @@ inline RailTypes GetAllPoweredRailTypes(RailTypes railtypes)
 inline bool IsCompatibleRail(RailType enginetype, RailType tiletype)
 {
 	return GetRailTypeInfo(enginetype)->compatible_railtypes.Test(tiletype);
-}
-
-/**
- * Checks if an engine of the given RailTypes can drive on a tile with a given
- * RailType.
- * @param  enginetype The RailTypes of the engine we are considering.
- * @param  tiletype   The RailType of the tile we are considering.
- * @return Whether the engine can drive on this tile.
- */
-inline bool IsCompatibleRail(RailTypes enginetype, RailType tiletype)
-{
-	return GetAllCompatibleRailTypes(enginetype).Test(tiletype);
 }
 
 /**

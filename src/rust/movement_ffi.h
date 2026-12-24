@@ -23,13 +23,11 @@ struct OpenTTDIndustryTileServices;
 struct OpenTTDObjectServices;
 struct OpenTTDTownLeaves;
 struct OpenTTDTrainServices;
-struct OpenTTDTunnelBridgeServices;
 struct OpenTTDMovementServices {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDOrdersLeaves *orders;
 	const OpenTTDTrainServices *train;
 	const OpenTTDVehicleServices *vehicle;
-	const OpenTTDTunnelBridgeServices *tunnel_bridge;
 	uint16_t (*road_type_speed)(RoadType) noexcept OPENTTD_SERVICE_DEFAULT(road_type_speed);
 	const OpenTTDObjectServices *objects;
 	const OpenTTDTownLeaves *town;

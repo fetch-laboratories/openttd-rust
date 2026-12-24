@@ -386,14 +386,14 @@ pub(crate) fn get_translated_house_id(hid: HouseID) -> HouseID {
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{EMPTY, HouseSpec, NativeVec, SPECS};
-    use std::sync::{Mutex, MutexGuard, PoisonError};
+    use crate::test_kit::{FixtureGuard, FixtureLock};
 
-    static LOCK: Mutex<()> = Mutex::new(());
+    static LOCK: FixtureLock = FixtureLock::new();
 
     /// The installed specs; the statics' previous contents come back on drop.
     pub(crate) struct Specs {
         saved: Option<(NativeVec<HouseSpec>, HouseSpec)>,
-        _lock: MutexGuard<'static, ()>,
+        _lock: FixtureGuard,
     }
     #[expect(
         unsafe_code,
@@ -402,7 +402,7 @@ pub(crate) mod fixture {
     impl Specs {
         /// Install `specs` as `_house_specs`, with `HouseSpec{}` as the empty spec.
         pub(crate) fn install(specs: Vec<HouseSpec>) -> Self {
-            let lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+            let lock = LOCK.lock();
             // SAFETY: The lock serializes every test access to the statics.
             let saved = unsafe {
                 (

@@ -107,7 +107,6 @@ fn services(shared: &Services) -> MovementServices {
         orders: ptr::null(),
         train: ptr::null(),
         vehicle: ptr::null(),
-        tunnel_bridge: ptr::null(),
         road_type_speed: speed,
         objects: ptr::null(),
         town: ptr::null(),

@@ -32,6 +32,7 @@ public:
 	static const bool SORT_DESCENDING = false;
 
 private:
+	friend class ScriptEngine; ///< GetAllRailTypes fills the list it creates.
 	std::unique_ptr<OpenTTDScriptList, decltype(&openttd_rust_list_destroy)> owner; ///< Rust storage/order/live cursor.
 
 protected:

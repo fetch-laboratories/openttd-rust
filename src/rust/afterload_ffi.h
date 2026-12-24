@@ -17,10 +17,10 @@ enum : uint8_t {
 };
 /* A conversion that reached SlErrorCorrupt returns its message, null otherwise; the caller raises it. */
 extern "C" {
-/* AfterLoadCompanyStats, which the cache check calls too. */
-void openttd_rust_after_load_company_stats(const OpenTTDSharedServices *);
 void openttd_rust_after_load_stations(const OpenTTDSharedServices *);
 void openttd_rust_move_buoys_to_waypoints(const OpenTTDOrdersLeaves *);
+/* AfterLoadCompanyStats, which the cache check calls too. */
+void openttd_rust_after_load_company_stats(const OpenTTDSharedServices *);
 void openttd_rust_afterload_airport_animation_frame(const OpenTTDSharedServices *);
 void openttd_rust_afterload_airport_rotation(const OpenTTDSharedServices *);
 void openttd_rust_afterload_airport_sizes(const OpenTTDSharedServices *);

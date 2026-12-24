@@ -289,6 +289,163 @@ fn invalid_running_class_wagon_price_and_range() {
     );
 }
 
+/// Engine 123 of `kind` with `vehicle_info`, for the display queries.
+fn displayed(kind: VehicleType, vehicle_info: VehicleInfo) -> (&'static Services, EngineRef) {
+    let mut record = Lifecycle::default();
+    record.r#type = kind;
+    record.vehicle_info_type = kind;
+    record.vehicle_info = vehicle_info;
+    property_table(record)
+}
+
+/// The engines of the display query tests, each with its own table.
+struct Displayed {
+    single: (&'static Services, EngineRef),
+    multi: (&'static Services, EngineRef),
+    road: (&'static Services, EngineRef),
+    ship: (&'static Services, EngineRef),
+    aircraft: (&'static Services, EngineRef),
+}
+
+impl Displayed {
+    fn new() -> Self {
+        let rail = |railveh_type: RailVehicleTypes| {
+            displayed(
+                VehicleType::VEH_TRAIN,
+                VehicleInfo {
+                    rail: RailVehicleInfo {
+                        railveh_type: railveh_type.to_underlying(),
+                        max_speed: 161,
+                        power: 1001,
+                        weight: 47,
+                        tractive_effort: 77,
+                        ..RailVehicleInfo::default()
+                    },
+                },
+            )
+        };
+        let road = RoadVehicleInfo {
+            max_speed: 113,
+            power: 12,
+            weight: 43,
+            tractive_effort: 77,
+            ..RoadVehicleInfo::default()
+        };
+        let ship = ShipVehicleInfo {
+            max_speed: 49,
+            ..ShipVehicleInfo::default()
+        };
+        let aircraft = AircraftVehicleInfo {
+            max_speed: 945,
+            ..AircraftVehicleInfo::default()
+        };
+        Self {
+            single: rail(RailVehicleTypes::RAILVEH_SINGLEHEAD),
+            multi: rail(RailVehicleTypes::RAILVEH_MULTIHEAD),
+            road: displayed(VehicleType::VEH_ROAD, VehicleInfo { road }),
+            ship: displayed(VehicleType::VEH_SHIP, VehicleInfo { ship }),
+            aircraft: displayed(VehicleType::VEH_AIRCRAFT, VehicleInfo { aircraft }),
+        }
+    }
+}
+
+/// `query` of the engine asks for `properties` in order, and gives `expected` for a failed
+/// callback and for the answers 0 and 75.
+fn check_display(
+    query: fn(&Services, EngineRef) -> u32,
+    (s, e): (&'static Services, EngineRef),
+    properties: &[PropertyID],
+    expected: [u32; 3],
+) {
+    reach(s);
+    asked();
+    let properties: Vec<_> = properties
+        .iter()
+        .map(|p| (123, u32::from(p.to_underlying()), 0))
+        .collect();
+    for (answer, expected) in [CALLBACK_FAILED, 0, 75].into_iter().zip(expected) {
+        ANSWER.set(answer);
+        assert_eq!(query(s, e), expected, "answer {answer}");
+        assert_eq!(asked(), properties);
+    }
+}
+
+/// Callbacks resolve through `s`, not through the last [`property_table`] made.
+fn reach(s: &'static Services) {
+    RESOLVER.set(leak(
+        crate::newgrf_vehicle::TEST_TABLE
+            .with_capabilities(s)
+            .with_sprite_groups(sprite_groups),
+    ));
+}
+
+/// `Engine::GetDisplayMaxSpeed`: a road vehicle's callback speed is doubled and its plain speed
+/// halved, a ship's halved, an aircraft's callback speed scaled by 128 / 10 and its plain speed
+/// kept. A callback speed of zero is no answer for a road vehicle or an aircraft.
+#[test]
+fn display_max_speed_scales_the_callback_result_or_the_property() {
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let _lock = crate::newgrf_spritegroup::temp_store_lock();
+    let e = Displayed::new();
+    let check = |e, property, expected| {
+        check_display(get_display_max_speed, e, &[property], expected);
+    };
+    check(e.single, PropertyID::PROP_TRAIN_SPEED, [161, 0, 75]);
+    check(e.road, PropertyID::PROP_ROADVEH_SPEED, [56, 56, 150]);
+    check(e.ship, PropertyID::PROP_SHIP_SPEED, [24, 0, 37]);
+    check(e.aircraft, PropertyID::PROP_AIRCRAFT_SPEED, [945, 945, 960]);
+}
+
+/// `Engine::GetPower` is in tens for a road vehicle and the property of both heads for a
+/// multihead engine; `Engine::GetDisplayWeight` is in quarters for a road vehicle and doubled
+/// for a multihead engine.
+#[test]
+fn power_and_display_weight_scale_the_callback_result_or_the_property() {
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let _lock = crate::newgrf_spritegroup::temp_store_lock();
+    let e = Displayed::new();
+    let power = |e, property, expected| check_display(get_power, e, &[property], expected);
+    power(e.single, PropertyID::PROP_TRAIN_POWER, [1001, 0, 75]);
+    power(e.multi, PropertyID::PROP_TRAIN_POWER, [1001, 0, 75]);
+    power(e.road, PropertyID::PROP_ROADVEH_POWER, [120, 0, 750]);
+    let weight =
+        |e, property, expected| check_display(get_display_weight, e, &[property], expected);
+    weight(e.single, PropertyID::PROP_TRAIN_WEIGHT, [47, 0, 75]);
+    weight(e.multi, PropertyID::PROP_TRAIN_WEIGHT, [94, 0, 150]);
+    weight(e.road, PropertyID::PROP_ROADVEH_WEIGHT, [10, 0, 18]);
+}
+
+/// `Engine::GetDisplayMaxTractiveEffort` multiplies 9800, the displayed weight and the
+/// coefficient, wrapping in the original's `uint`, and divides by 256.
+#[test]
+fn display_max_tractive_effort_wraps_its_product() {
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let _lock = crate::newgrf_spritegroup::temp_store_lock();
+    let e = Displayed::new();
+    let rail = [
+        PropertyID::PROP_TRAIN_WEIGHT,
+        PropertyID::PROP_TRAIN_TRACTIVE_EFFORT,
+    ];
+    let road = [
+        PropertyID::PROP_ROADVEH_WEIGHT,
+        PropertyID::PROP_ROADVEH_TRACTIVE_EFFORT,
+    ];
+    let query = get_display_max_tractive_effort;
+    // 9800 * 47 * 77 / 256 and 9800 * 75 * 75 / 256.
+    check_display(query, e.single, &rail, [138_539, 0, 215_332]);
+    // 9800 * 94 * 77 / 256 and 9800 * 150 * 75 / 256.
+    check_display(query, e.multi, &rail, [277_079, 0, 430_664]);
+    // 9800 * 10 * 77 / 256 and 9800 * 18 * 75 / 256.
+    check_display(query, e.road, &road, [29_476, 0, 51_679]);
+
+    let (s, single) = e.single;
+    reach(s);
+    ANSWER.set(32767);
+    let exact = 9800_u64 * 32767 * 32767;
+    assert_eq!(u64::from(query(s, single)), (exact % (1 << 32)) / 256);
+    asked();
+}
+
 /// `Engine::GetLifeLengthInDays` is `(years + extension) * 366` in
 /// wrapping 32-bit arithmetic.
 #[test]

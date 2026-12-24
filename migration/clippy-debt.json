@@ -544,7 +544,6 @@
     "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_platform_length | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_shared_tile_type | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_station_insert | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
-    "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_station_modify_rating | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_station_move_sign | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_station_next_stop | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_station_primary_stop | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],

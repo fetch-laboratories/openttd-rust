@@ -1239,7 +1239,7 @@ mod tests {
         /// The road `MarkDirty` reads.
         _map: crate::map_func::fixture::TestMap,
         /// The evaluator's temporary store, which the price callback writes.
-        _temp_store: std::sync::MutexGuard<'static, ()>,
+        _temp_store: crate::test_kit::FixtureGuard,
         /// The process-wide state, the group pool included.
         _global: std::sync::MutexGuard<'static, ()>,
     }
@@ -1443,6 +1443,7 @@ mod tests {
         assert!(!f.breakdown(VehicleType::VEH_AIRCRAFT, 2, 2, 5));
         assert!(v.vehstatus().test(VehState::AircraftBroken));
         assert_eq!(native().breakdowns_since_last_service, 4);
+        assert_eq!((v.breakdown_ctr(), native().breakdown_delay), (1, 5));
 
         // A counting-down vehicle waits while loading, then counts.
         f.order(OrderType::OT_LOADING);

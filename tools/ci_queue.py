@@ -11,7 +11,7 @@ query($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) {
       state
       mergeCommit { oid }
-      mergeQueueEntry { state position }
+      mergeQueueEntry { state position headCommit { oid } }
       autoMergeRequest { enabledAt }
       mergeable
     }
@@ -20,13 +20,13 @@ query($owner: String!, $name: String!, $number: Int!) {
 """
 
 # The queue of a branch, whatever PR is asking. The queue may hold more entries
-# than the page of ten asked for, so totalCount and not the page says whether it
+# than the page asked for, so totalCount and not the page says whether it
 # is empty.
 BASE_QUEUE = """
 query($owner: String!, $name: String!, $branch: String!) {
   repository(owner: $owner, name: $name) {
     mergeQueue(branch: $branch) {
-      entries(first: 10) {
+      entries(first: 50) {
         totalCount
         nodes { state position pullRequest { number } }
       }
@@ -43,6 +43,8 @@ class Commit(TypedDict):
 class QueueEntry(TypedDict):
     state: str
     position: int
+    # The merge group built for it, which QUEUE_STATE alone asks for.
+    headCommit: NotRequired[Commit | None]
 
 
 class QueueMember(QueueEntry):
@@ -75,8 +77,8 @@ class QueueState(TypedDict):
 
 
 class QueueConflict(ValueError):
-    """An armed PR out of the queue conflicts with its base: GitHub will not
-    queue it, and a queue-wait would run to its timeout."""
+    """A PR conflicts with its base or a PR queued ahead of it: GitHub will not
+    merge it, and a queue-wait would run to its timeout."""
 
 
 class QueueRun(TypedDict):
@@ -125,4 +127,17 @@ def conflicting(pull: QueueState) -> bool:
         and not pull["mergeQueueEntry"]
         and pull["autoMergeRequest"]
         and pull.get("mergeable") == "CONFLICTING"
+    )
+
+
+def unmergeable(pull: QueueState) -> bool:
+    """A queued PR that GitHub cannot merge behind those ahead of it, so it built
+    no merge group. One whose group failed also reads UNMERGEABLE for a moment
+    before GitHub removes it, but has the group's commit."""
+    entry = pull["mergeQueueEntry"]
+    return bool(
+        pull["state"] == "OPEN"
+        and entry
+        and entry["state"] == "UNMERGEABLE"
+        and not entry.get("headCommit")
     )

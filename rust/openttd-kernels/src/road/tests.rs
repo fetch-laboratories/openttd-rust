@@ -648,7 +648,7 @@ mod controller {
         }
         LEAVES.with(|leaves| std::ptr::from_ref(*leaves))
     }
-    /// `BeginLoading`'s `RoadVehicle::MarkDirty`, after its orders, unload preparation, window
+    /// `RoadVehicle::MarkDirty`'s `UpdateViewport(true, false)` in `BeginLoading`, after its orders, unload preparation, window
     /// invalidation and `Station::MarkTilesDirty`: the first after `PrepareUnload` has linked the
     /// payment it made and cleared the front's flag.
     #[expect(

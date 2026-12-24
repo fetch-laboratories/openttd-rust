@@ -19,8 +19,9 @@ fn fixture_shared() -> Services {
 }
 
 /// Serializes the tests that touch process-wide game state: the town owners and index,
-/// the road and tram masks, the price table and the rating-test flag.
-pub(crate) static GLOBAL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// the road and tram masks, the price table and the rating-test flag. A test takes it before
+/// any fixture's lock.
+pub(crate) static GLOBAL_LOCK: crate::test_kit::OuterLock = crate::test_kit::OuterLock::new();
 
 #[test]
 #[expect(

@@ -43,6 +43,10 @@ use crate::tile_type::{TileIndex, TileType};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadType(i32);
+impl RoadType {
+    /// Invalid `RoadType`.
+    pub const ROADTYPE_INVALID: Self = Self(-1);
+}
 
 /// `ScriptRoad::RoadTramTypes`: road/tram types, over the enum's fixed `uint8_t`.
 #[repr(transparent)]
@@ -167,7 +171,12 @@ pub(crate) fn is_road_type_available(
 
 /// `ScriptRoad::GetCurrentRoadType`: get the current `RoadType`.
 pub(crate) fn get_current_road_type() -> RoadType {
-    RoadType(i32::from(script_host::get_road_type().to_underlying()))
+    script_road_type(script_host::get_road_type())
+}
+
+/// `(ScriptRoad::RoadType)road_type`: the game's `RoadType` as the script's.
+pub(crate) fn script_road_type(road_type: GameRoadType) -> RoadType {
+    RoadType(i32::from(road_type.to_underlying()))
 }
 
 /// `ScriptRoad::SetCurrentRoadType`: set the `RoadType` for all further `Build*Road` calls.

@@ -176,7 +176,6 @@ pub struct MovementServices {
     pub orders: *const crate::orders::Leaves,
     pub train: *const crate::train::Leaves,
     pub vehicle: *const crate::vehicle::VehicleServices,
-    pub tunnel_bridge: *const crate::tunnelbridge_cmd::TunnelBridgeServices,
     pub road_type_speed: extern "C" fn(crate::road_type::RoadType) -> u16,
     pub objects: *const crate::objects::ObjectServices,
     pub town: *const crate::town::Leaves,
@@ -196,7 +195,6 @@ impl MovementServices {
         pub(crate) fn shared -> Services;
         pub(crate) fn train -> crate::train::Leaves;
         pub(crate) fn vehicle -> crate::vehicle::VehicleServices;
-        pub(crate) fn tunnel_bridge -> crate::tunnelbridge_cmd::TunnelBridgeServices;
         fn objects -> crate::objects::ObjectServices;
         fn town -> crate::town::Leaves;
         fn industry_tiles -> crate::industry::TileServices;
@@ -1552,7 +1550,7 @@ impl MovementServices {
             // IsBridge(tile)
             if v.r#type() != VehicleType::VEH_SHIP {
                 /* modify speed of vehicle */
-                let mut spd = (self.tunnel_bridge().speed)(world.get_bridge_type(tile));
+                let mut spd = crate::bridge::get_bridge_spec(world.get_bridge_type(tile)).speed();
 
                 if v.r#type() == VehicleType::VEH_ROAD {
                     if spd > u16::MAX / 2 {
@@ -1767,7 +1765,6 @@ crate::abi::layouts! {
         orders,
         train,
         vehicle,
-        tunnel_bridge,
         road_type_speed,
         objects,
         town,

@@ -1707,15 +1707,6 @@ pub extern "C" fn openttd_rust_fleet_statistics_get(
     )
     .0
 }
-/// `GroupStatistics::GetNumEngines` of live statistics.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_engine_count(
-    stats: *const GroupStatistics,
-    engine: u16,
-) -> u16 {
-    GroupStatisticsRef(stats.cast_mut()).get_num_engines(EngineID::from_base(engine))
-}
 // The bodies' C++ callers.
 
 /// `UpdateGroupChildren`.

@@ -244,7 +244,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
 
 /// Serializes the tests that touch the process-wide pending map.
 #[cfg(test)]
-pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) static TEST_LOCK: crate::test_kit::FixtureLock = crate::test_kit::FixtureLock::new();
 
 #[cfg(test)]
 mod tests {
@@ -253,7 +253,7 @@ mod tests {
     #[test]
     #[allow(unsafe_code)] // The process-wide pending map, under the module contract.
     fn pending_iteration_observes_later_insertions_and_overwrites() {
-        let _guard = TEST_LOCK.lock().unwrap();
+        let _guard = TEST_LOCK.lock();
         // This test retains no pending-map entry while reentering insertion.
         // SAFETY: Serialized by `TEST_LOCK`; no map borrow is held across the calls.
         unsafe { openttd_rust_fleet_pending_clear() };

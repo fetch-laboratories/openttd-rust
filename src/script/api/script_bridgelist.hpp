@@ -20,7 +20,7 @@
  */
 class ScriptBridgeList : public ScriptList {
 public:
-	ScriptBridgeList() { openttd_rust_script_bridge_list(&GetRustTunnelBridgeServices(), this->GetRustListOwner()); }
+	ScriptBridgeList() { openttd_rust_script_bridge_list(this->GetRustListOwner()); }
 };
 
 /**
@@ -33,7 +33,7 @@ public:
 	/**
 	 * @param length The length of the bridge you want to build.
 	 */
-	ScriptBridgeList_Length(SQInteger length) { openttd_rust_script_bridge_list_length(&GetRustScriptHostServices(), &GetRustTunnelBridgeServices(), this->GetRustListOwner(), length); }
+	ScriptBridgeList_Length(SQInteger length) { openttd_rust_script_bridge_list_length(&GetRustScriptHostServices(), this->GetRustListOwner(), length); }
 };
 
 #endif /* SCRIPT_BRIDGELIST_HPP */

@@ -9,12 +9,7 @@
 
 #include "../../stdafx.h"
 #include "script_event_types.hpp"
-#include "script_vehicle.hpp"
-#include "script_log.hpp"
 #include "../../strings_func.h"
-#include "../../settings_type.h"
-#include "../../engine_base.h"
-#include "../../articulated_vehicles.h"
 #include "../../string_func.h"
 #include "../../economy_cmd.h"
 #include "../../engine_cmd.h"
@@ -26,12 +21,6 @@
 
 #include "../../safeguards.h"
 
-bool ScriptEventEnginePreview::IsEngineValid() const
-{
-	const Engine *e = ::Engine::GetIfValid(this->engine);
-	return e != nullptr && e->IsEnabled();
-}
-
 std::optional<std::string> ScriptEventEnginePreview::GetName()
 {
 	if (!this->IsEngineValid()) return std::nullopt;
@@ -39,83 +28,14 @@ std::optional<std::string> ScriptEventEnginePreview::GetName()
 	return ::StrMakeValid(::GetString(STR_ENGINE_NAME, this->engine), {});
 }
 
-CargoType ScriptEventEnginePreview::GetCargoType()
-{
-	if (!this->IsEngineValid()) return INVALID_CARGO;
-	CargoArray cap = ::GetCapacityOfArticulatedParts(this->engine);
-
-	auto it = std::max_element(std::cbegin(cap), std::cend(cap));
-	if (*it == 0) return INVALID_CARGO;
-
-	return CargoType(std::distance(std::cbegin(cap), it));
-}
-
-int32_t ScriptEventEnginePreview::GetCapacity()
-{
-	if (!this->IsEngineValid()) return -1;
-	const Engine *e = ::Engine::Get(this->engine);
-	switch (e->Record().type) {
-		case VEH_ROAD:
-		case VEH_TRAIN: {
-			CargoArray capacities = GetCapacityOfArticulatedParts(this->engine);
-			for (uint &cap : capacities) {
-				if (cap != 0) return cap;
-			}
-			return -1;
-		}
-
-		case VEH_SHIP:
-		case VEH_AIRCRAFT:
-			return e->GetDisplayDefaultCapacity();
-
-		default: NOT_REACHED();
-	}
-}
-
-int32_t ScriptEventEnginePreview::GetMaxSpeed()
-{
-	if (!this->IsEngineValid()) return -1;
-	const Engine *e = ::Engine::Get(this->engine);
-	int32_t max_speed = e->GetDisplayMaxSpeed(); // km-ish/h
-	if (e->Record().type == VEH_AIRCRAFT) max_speed /= _settings_game.vehicle.plane_speed;
-	return max_speed;
-}
-
-Money ScriptEventEnginePreview::GetPrice()
-{
-	if (!this->IsEngineValid()) return -1;
-	return ::Engine::Get(this->engine)->GetCost();
-}
-
-Money ScriptEventEnginePreview::GetRunningCost()
-{
-	if (!this->IsEngineValid()) return -1;
-	return ::Engine::Get(this->engine)->GetRunningCost();
-}
-
-int32_t ScriptEventEnginePreview::GetVehicleType()
-{
-	if (!this->IsEngineValid()) return ScriptVehicle::VT_INVALID;
-	switch (::Engine::Get(this->engine)->Record().type) {
-		case VEH_ROAD:     return ScriptVehicle::VT_ROAD;
-		case VEH_TRAIN:    return ScriptVehicle::VT_RAIL;
-		case VEH_SHIP:     return ScriptVehicle::VT_WATER;
-		case VEH_AIRCRAFT: return ScriptVehicle::VT_AIR;
-		default: NOT_REACHED();
-	}
-}
-
 bool ScriptEventEnginePreview::AcceptPreview()
 {
-	EnforceCompanyModeValid(false);
-	if (!this->IsEngineValid()) return false;
-	return ScriptObject::Command<CMD_WANT_ENGINE_PREVIEW>::Do(this->engine);
+	return ScriptObject::DoPlanned<CMD_WANT_ENGINE_PREVIEW>(nullptr, &openttd_rust_script_engine_preview_accept, this->engine.base());
 }
 
 bool ScriptEventCompanyAskMerger::AcceptMerger()
 {
-	EnforceCompanyModeValid(false);
-	return ScriptObject::Command<CMD_BUY_COMPANY>::Do(ScriptCompany::FromScriptCompanyID(this->owner), false);
+	return ScriptObject::DoPlanned<CMD_BUY_COMPANY>(nullptr, &openttd_rust_script_event_accept_merger, static_cast<int32_t>(this->owner));
 }
 
 ScriptEventAdminPort::ScriptEventAdminPort(const std::string &json) :

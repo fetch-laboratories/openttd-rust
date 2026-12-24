@@ -37,16 +37,6 @@
 
 
 /**
- * Does a NewGRF report that this should be an articulated vehicle?
- * @param engine_type The engine to check.
- * @return True iff the articulated engine callback flag is set.
- */
-bool IsArticulatedEngine(EngineID engine_type)
-{
-	return openttd_rust_articulated_is(&GetRustEngineCapabilitiesServices(), engine_type.base());
-}
-
-/**
  * Count the number of articulated parts of an engine.
  * @param engine_type The engine to get the number of parts of.
  * @param purchase_window Whether we are in the scope of the purchase window or not, i.e. whether we cannot allocate vehicles.

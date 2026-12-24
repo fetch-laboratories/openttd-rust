@@ -18,6 +18,7 @@
     clippy::too_many_lines
 )]
 use crate::base_station_base::{self, BaseStation, Station};
+use crate::bridge::get_bridge_spec;
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{
     axis_to_diag_dir, change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference,
@@ -1246,7 +1247,7 @@ impl Game<'_> {
     /// `Train::GetCurrentMaxSpeed`: calculates the maximum speed of the vehicle under its
     /// current conditions.
     fn get_current_max_speed(&self, this: Handle) -> i32 {
-        // No call below writes the front's cache (the platform and bridge bindings only read),
+        // No call below writes the front's cache (the platform and bridge spec lookups only read),
         // so the original's two reads of `gcache.cached_max_track_speed` share this one.
         let cached_max_track_speed = i32::from(this.vehicle().gcache().cached_max_track_speed());
         let mut max_speed = if self.train_acceleration_model() == AccelerationModel::AM_ORIGINAL {
@@ -1296,9 +1297,9 @@ impl Game<'_> {
             if u.track() == TrackBits::TRACK_BIT_WORMHOLE
                 && !u.vehicle().vehstatus().test(VehState::Hidden)
             {
-                max_speed = max_speed.min(i32::from((self.services.bridge_speed)(
-                    u.vehicle().tile().base(),
-                )));
+                max_speed = max_speed.min(i32::from(
+                    get_bridge_spec(self.world().get_bridge_type(u.vehicle().tile())).speed(),
+                ));
             }
             u = u.next();
         }

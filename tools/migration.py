@@ -23,7 +23,15 @@ from typing import Any, Protocol
 import evidence_replacements
 import vcs
 from simulation.configuration import Configuration, configure
-from validation_execution import SLOT_VARIABLE, Slot, file_lock, run_logged
+from validation_execution import (
+    SLOT_VARIABLE,
+    Request,
+    Slot,
+    file_lock,
+    holders,
+    run_logged,
+    waiters,
+)
 from validation_execution import build_slot as slot_lock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -478,11 +486,32 @@ BUILD_SLOTS = "build-slots"
 
 
 @contextmanager
-def build_slot(command: str) -> Generator[Slot | None, None, None]:
+def build_slot(
+    command: str,
+    *,
+    preflight: bool = False,
+    since: float | None = None,
+    was_reviewed: bool = False,
+    lane: Path | None = None,
+) -> Generator[Slot | None, None, None]:
     """Hold one of the clone's build slots, labelled with the command and this
-    worktree; taken before any build lock, so the order is the same everywhere."""
-    with slot_lock(COMMON_LOCAL / BUILD_SLOTS, label=f"{command} in {ROOT}") as slot:
+    worktree; taken before any build lock, so the order is the same everywhere.
+    PREFLIGHT marks a full one, SINCE is when its wait began, WAS_REVIEWED is
+    what an earlier wait knew of its pull request, and LANE is the folder of the
+    lane it takes instead when that is free first."""
+    with slot_lock(
+        COMMON_LOCAL / BUILD_SLOTS,
+        label=f"{command} in {ROOT}",
+        request=slot_request(preflight, since, was_reviewed)._replace(lane=lane),
+    ) as slot:
         yield slot
+
+
+def slot_request(
+    preflight: bool, since: float | None = None, was_reviewed: bool = False
+) -> Request:
+    reviewed = [sys.executable, str(Path(__file__).resolve()), "slots", "--reviewed"]
+    return Request(preflight, since, reviewed, was_reviewed, weigh=True)
 
 
 def slot_environment(env: Mapping[str, str]) -> dict[str, str]:
@@ -949,6 +978,72 @@ def command_exec(argv: list[str]) -> int:
     return 0  # os.execvpe does not return.
 
 
+SLOTS_USAGE = "python3 tools/migration.py slots"
+
+
+def _run_line(label: str, since: float) -> str:
+    """A holder's or waiter's command, branch and minutes, from its label."""
+    command, _, worktree = label.partition(" in ")
+    try:
+        branch = vcs.git(
+            "rev-parse", "--abbrev-ref", "HEAD", cwd=Path(worktree)
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        branch = "unknown branch"
+    minutes = (time.time() - since) / 60
+    return f"{minutes:4.0f} min  {command:<24} {branch}  ({worktree})"
+
+
+def pull_request_reviewed() -> bool:
+    """Whether this branch's open pull request is out of draft or has every
+    review it needs accepted."""
+    import review_start
+
+    branch = git("symbolic-ref", "--quiet", "--short", "HEAD")
+    found = json.loads(
+        vcs.gh("pr", "list", "--head", branch, "--json", "number,isDraft", cwd=ROOT)
+    )
+    if not found:
+        return False
+    if not found[0]["isDraft"]:
+        return True
+    repository = json.loads(
+        vcs.gh("repo", "view", "--json", "nameWithOwner", cwd=ROOT)
+    )["nameWithOwner"]
+    facts = review_start.read_reviews(repository, found[0]["number"])
+    return review_start.all_accepted(facts.earlier, facts.required)
+
+
+def command_slots(argv: list[str]) -> int:
+    """Print who holds and who waits for the clone's build slots."""
+    parser = argparse.ArgumentParser(prog="migration.py slots", usage=SLOTS_USAGE)
+    # A waiter asks this of its own branch: 0 for yes, 1 for no, 2 for unknown.
+    parser.add_argument("--reviewed", action="store_true", help=argparse.SUPPRESS)
+    if parser.parse_args(argv).reviewed:
+        try:
+            return int(not pull_request_reviewed())
+        except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+            return 2
+    directory = COMMON_LOCAL / BUILD_SLOTS
+    for folder, title in (
+        (directory, "Build slots"),
+        (directory / "early-rust", "Early Rust checks"),
+    ):
+        print(f"{title}, held:")
+        for path in sorted(folder.glob("build-slot-*.lock")):
+            for owner in holders(path):
+                print(
+                    f"  {path.stem[-1]}. {_run_line(owner['label'], owner['started_at'])}"
+                )
+    print("Waiting, first served first:")
+    for place, waiter in enumerate(waiters(directory), 1):
+        notes = "" if waiter.unreviewed else "  reviewed"
+        notes += "  in its early Rust checks" * waiter.busy
+        print(f"  {place}. {_run_line(waiter.label, waiter.since)}{notes}")
+    print("Waiters of a worktree without this queue are not listed.")
+    return 0
+
+
 FMT_USAGE = "python3 tools/migration.py fmt [--check | --fix]"
 
 
@@ -1197,6 +1292,7 @@ AGENT_COMMANDS: dict[str, Callable[[list[str]], int]] = {
     "exec": command_exec,
     "fmt": command_fmt,
     "original": command_original,
+    "slots": command_slots,
 }
 AGENT_EPILOG = f"""\
 These take their own arguments, come first and take none of the options above:
@@ -1206,6 +1302,8 @@ These take their own arguments, come first and take none of the options above:
       format the Rust workspace and Quick's Python scope at the pinned versions
   {ORIGINAL_USAGE}
       read the pinned original from any worktree
+  {SLOTS_USAGE}
+      list the runs that hold and wait for this clone's build slots
 """
 
 
