@@ -78,13 +78,13 @@ typedef struct OpenTTDIndustryGenerationContext OpenTTDIndustryGenerationContext
 typedef struct OpenTTDIndustryGenerationServices OpenTTDIndustryGenerationServices;
 uint8_t openttd_rust_industry_generate_abi(OpenTTDIndustryGenerationContext *, const OpenTTDIndustryServices *, const OpenTTDIndustryGenerationServices *);
 extern "C++" inline bool openttd_rust_industry_generate(OpenTTDIndustryGenerationContext *a0, const OpenTTDIndustryServices *a1, const OpenTTDIndustryGenerationServices *a2) { return openttd_rust_industry_generate_abi(a0, a1, a2) != 0; }
-typedef struct OpenTTDTownHandle OpenTTDTownHandle;
+struct Town;
 typedef struct OpenTTDIndustryLayoutHandle OpenTTDIndustryLayoutHandle;
 typedef struct OpenTTDIndustryCargoLists { uint8_t produced[16], accepted[16]; } OpenTTDIndustryCargoLists;
 typedef struct OpenTTDIndustryLayoutTile { int16_t x, y; uint16_t gfx; } OpenTTDIndustryLayoutTile;
 typedef struct OpenTTDIndustryConstructionRequest {
 	const OpenTTDIndustryLayoutHandle *layout;
-	const OpenTTDTownHandle *town;
+	const Town *town;
 	size_t layout_index;
 	uint32_t tile, size_x, size_y;
 	uint16_t random_bits;

@@ -42,8 +42,6 @@ use crate::window_type::{WindowClass, WindowNumber};
 /// The tables and the native `Company` members the identity bodies use.
 #[repr(C)]
 pub struct Services {
-    /// The town table, for `Town::index`.
-    pub authority: &'static crate::town::AuthorityServices,
     /// The engine capabilities table, for engines, cargo classes and the vehicle table.
     pub capabilities: *const crate::engine_capabilities::Services,
     /// The command table, for the nested `CMD_RENAME_COMPANY`.
@@ -231,14 +229,12 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
 
     let t =
         crate::town::spatial::closest_town_from_tile(s.shared, c.last_build_coordinate(), u32::MAX);
-    let town = (s.shared.town_owner)(t);
-    let simulation = crate::town::simulation(town);
 
     // The original's labels: the first candidate is the town's name when it has a
     // generated one; a failure at `verify_name` goes to `bad_town_name`.
-    let townnametype = u32::from(read_field!(simulation, townnametype));
-    // SAFETY: The module contract: the closest town's owner is live.
-    let mut candidate = (unsafe { crate::town::names::town_name(town) }.size == 0
+    let townnametype = u32::from(read_field!(t, townnametype));
+    // SAFETY: The module contract: the closest town is live.
+    let mut candidate = (unsafe { crate::town::names::town_name(t) }.size == 0
         && crate::math::is_inside_mm(
             townnametype as usize,
             SPECSTR_TOWNNAME_START.base() as usize,
@@ -249,7 +245,7 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
             StringID::from_base(
                 townnametype - SPECSTR_TOWNNAME_START.base() + SPECSTR_COMPANY_NAME_START.base(),
             ),
-            read_field!(simulation, townnameparts),
+            read_field!(t, townnameparts),
         )
     });
     let (str, strp, name) = 'set_name: loop {
@@ -292,7 +288,7 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
             STR_NEWS_COMPANY_LAUNCH_DESCRIPTION,
             &[
                 StringParameterData::String(&company_name),
-                Integer(u64::from(s.authority.index(t).base())),
+                Integer(u64::from(crate::town::index(t).base())),
             ],
         );
         add_news_item(&AddNewsItemArgs {
@@ -558,10 +554,9 @@ pub(crate) fn cmd_set_company_colour(
         );
 
         // Company colour data is indirectly cached.
-        let resolver = s.capabilities().vehicles.newgrf();
         let mut from = 0;
         while let Some(v) = (s.shared.vehicle_next)(from) {
-            from = v.index(resolver).base() + 1;
+            from = v.index().base() + 1;
             if v.owner() == s.current_company() {
                 crate::newgrf_vehicle::invalidate_newgrf_cache(v);
             }
@@ -1087,7 +1082,6 @@ mod tests;
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCompanyIdentityServices" ["company_economy"] => Services {
-        authority,
         capabilities,
         commands,
         faces,

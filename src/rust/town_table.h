@@ -5,17 +5,12 @@
 #include "service_defaults.hpp"
 #include "environment_table.h"
 #include "town_ffi.h"
-struct OpenTTDTownAuthorityServices {
-	uint16_t (*town_index)(const OpenTTDTownHandle *) noexcept OPENTTD_SERVICE_DEFAULT(town_index);
-};
 struct OpenTTDTownLeaves {
 	const OpenTTDSharedServices *shared;
 	uint32_t (*map_log_x)() noexcept OPENTTD_SERVICE_DEFAULT(map_log_x);
 	OpenTTDEnvironmentServices environment;
 	uint8_t (*climate)() noexcept OPENTTD_SERVICE_DEFAULT(climate);
 	OpenTTDTownRoadChoice (*road_info)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(road_info);
-	void (*dirty_authority)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(dirty_authority);
-	void (*dirty_town)(uint32_t town) noexcept OPENTTD_SERVICE_DEFAULT(dirty_town);
 	int64_t (*terraform_price)() noexcept OPENTTD_SERVICE_DEFAULT(terraform_price);
 	void (*set_road_town)(uint32_t tile, uint32_t town) noexcept OPENTTD_SERVICE_DEFAULT(set_road_town);
 	uint32_t (*exchange_company)(uint32_t company) noexcept OPENTTD_SERVICE_DEFAULT(exchange_company);

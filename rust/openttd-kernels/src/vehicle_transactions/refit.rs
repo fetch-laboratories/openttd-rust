@@ -2,7 +2,7 @@
 //! Deferred refit computation and commit. Active frames are owned by their stack
 //! transaction; only cleared inactive frames remain in process-wide scratch.
 #![allow(clippy::too_many_lines, clippy::many_single_char_names)]
-use super::{CommonServices, SelectionServices, vehicle_set};
+use super::{CommonServices, vehicle_set};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_func::get_price;
@@ -49,7 +49,6 @@ crate::abi::service_table! {
         pub common: &'static CommonServices = &crate::test_tables::VEHICLE_COMMON,
         pub road: &'static crate::road::Leaves = &crate::test_tables::ROAD_LEAVES,
         pub road_ground: &'static crate::vehicle::GroundServices = &crate::test_tables::ROAD_GROUND,
-        pub selection: &'static SelectionServices = &crate::test_tables::VEHICLE_SELECTION,
         pub ship: &'static crate::ship_control::Leaves = &crate::test_tables::SHIP_LEAVES,
         pub train: &'static crate::train::Leaves = &crate::test_tables::TRAIN_LEAVES,
     }
@@ -177,8 +176,8 @@ pub(super) unsafe fn get_refit_cost(
     automatic
 }
 /// `if (v->cargo.TotalCount() > cap) v->cargo.Truncate(v->cargo.TotalCount() - cap)`.
-unsafe fn truncate(s: &Services, v: VehicleRef, cap: u16) {
-    let owner = v.cargo(s.common.vehicles.newgrf());
+unsafe fn truncate(v: VehicleRef, cap: u16) {
+    let owner = v.cargo();
     if unsafe { (*owner).total_count() } > u32::from(cap) {
         let amount = unsafe { (*owner).total_count() }.wrapping_sub(u32::from(cap));
         unsafe {
@@ -234,21 +233,15 @@ unsafe fn refit_vehicle(
     );
     let c = s.common;
     let b = c.base;
-    let newgrf = c.vehicles.newgrf();
     (b.cost.expense_money)(cost, handle.get_expense_type(false).to_underlying(), 0);
     let mut total = Capacity::default();
     let mut mail_total = 0_u32;
     let mut vehicles_to_refit = Vec::new();
     let mut v = handle;
     if !only {
-        vehicle_set(
-            s.selection,
-            handle,
-            if count == 0 { u8::MAX } else { count },
-            |id| {
-                crate::container_func::include(&mut vehicles_to_refit, &id);
-            },
-        );
+        vehicle_set(handle, if count == 0 { u8::MAX } else { count }, |id| {
+            crate::container_func::include(&mut vehicles_to_refit, &id);
+        });
         /* In this case, we need to check the whole chain. */
         v = v.first();
     }
@@ -263,7 +256,7 @@ unsafe fn refit_vehicle(
                 actual_subtype = subtype;
             }
             if v.r#type() == VehicleType::VEH_TRAIN
-                && !vehicles_to_refit.contains(&v.index(newgrf))
+                && !vehicles_to_refit.contains(&v.index())
                 && !only
             {
                 break 'visit;
@@ -388,7 +381,7 @@ unsafe fn refit_vehicle(
             } else {
                 0
             });
-            unsafe { truncate(s, u, u.refit_cap()) };
+            unsafe { truncate(u, u.refit_cap()) };
             u.set_cargo_type(CargoType::from_base(cargo));
             u.set_cargo_cap(result.capacity as u16);
             u.set_cargo_subtype(result.subtype);
@@ -399,7 +392,7 @@ unsafe fn refit_vehicle(
                 let w = w.expect("aircraft has a mail shadow");
                 w.set_refit_cap(w.refit_cap().min(result.mail_capacity as u16));
                 w.set_cargo_cap(result.mail_capacity as u16);
-                unsafe { truncate(s, w, w.refit_cap()) };
+                unsafe { truncate(w, w.refit_cap()) };
             }
         }
     }
@@ -451,7 +444,6 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return Capacity::default();
     };
-    let v: *mut () = record.shell().cast();
     /* Don't allow disasters and sparks and such to be refitted.
      * We cannot check for IsPrimaryVehicle as autoreplace also refits in free wagon chains. */
     let kind = record.r#type();
@@ -460,7 +452,6 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         return Capacity::default();
     }
     let front_handle = record.first();
-    let front: *mut () = front_handle.shell().cast();
     unsafe {
         b.commands
             .ownership(cost, front_handle.owner(), TileIndex::from_base(0));
@@ -472,7 +463,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     let free_wagon = kind == VehicleType::VEH_TRAIN
         && crate::ground_vehicle::is_free_wagon(front_handle.subtype());
     /* Don't allow shadows and such to be refitted. */
-    if v != front && matches!(kind, VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT) {
+    if record != front_handle && matches!(kind, VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT) {
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return Capacity::default();
     }
@@ -570,10 +561,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
                 unsafe {
                     crate::aircraft::update_aircraft_cache(
                         s.aircraft,
-                        crate::aircraft::Vehicle::from_vehicle(
-                            record,
-                            record.index(c.vehicles.newgrf()),
-                        ),
+                        crate::aircraft::Vehicle::from_vehicle(record),
                         true,
                     );
                 }
@@ -584,7 +572,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         if !free_wagon {
             invalidate_window_data(
                 WindowClass::WC_VEHICLE_DETAILS,
-                WindowNumber::from(front_handle.index(b.groups.vehicles.newgrf())),
+                WindowNumber::from(front_handle.index()),
                 0,
                 false,
             );

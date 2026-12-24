@@ -2904,11 +2904,9 @@ mod tests {
             read_train_on_res: unreachable1,
             write_train_on_res: unreachable2,
             assertions: true,
-            handle: unreachable1,
             rail90: crate::test_tables::unreachable3,
             blocking: unreachable2,
             has_pbs: unreachable2,
-            index: unreachable1,
         })));
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
@@ -3607,9 +3605,6 @@ mod tests {
                 w.get_signal_type(tile, crate::track_func::trackdir_to_track(td)),
             )
     }
-    extern "C" fn probe_handle(_: *const crate::services::Train) -> crate::train::Handle {
-        unreachable!("the probe's searches name their train")
-    }
     extern "C" fn probe_rail90(_: u8, _: u8, def: bool) -> bool {
         def
     }
@@ -3727,7 +3722,6 @@ mod tests {
             try_track: probe_try_track,
             unreserve_track: probe_unreserve,
             show_reservation: crate::test_tables::const_false0,
-            handle: probe_handle,
             rail90: probe_rail90,
             blocking: probe_not_blocking,
             has_pbs: probe_has_pbs,

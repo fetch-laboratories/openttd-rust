@@ -40,19 +40,17 @@ fn gui_and_game_threads_share_original_globals() {
     let ids = openttd_rust_town_global_id_counts();
     // SAFETY: Serialized by the lock; sized above and not resized until the end.
     let classes = unsafe { (*BUILDING_COUNTS.get()).classes.as_mut_ptr() };
-    let mut owner = State {
-        id_counts: vec![0; 4096],
-        class_counts: vec![0; 16],
-        ..State::default()
-    };
-    owner.simulation.ratings[0] = 77;
+    let mut owner = Town::default();
+    owner.cache.building_counts.id_count.resize(4096, 0);
+    owner.cache.building_counts.class_count.resize(16, 0);
+    owner.ratings[0] = 77;
     let address = (&raw mut owner) as usize;
     assert!(!generating_exchange(true));
     clear_house_candidates();
     add_house_candidate(110, 1);
     set_town_rating_test_mode(&fixture_shared(), true);
     let (id_pointer, class_pointer, rating) = std::thread::spawn(move || {
-        let owner = address as *mut State;
+        let owner = address as *mut Town;
         assert!(generating_exchange(false));
         assert_eq!(take_house_candidate(0), (110, 1));
         add_house_candidate(4095, 1);
@@ -65,16 +63,10 @@ fn gui_and_game_threads_share_original_globals() {
             // SAFETY: Serialized access; same process-wide test scratch.
             let test = unsafe { &mut *RATING_TEST.get() };
             assert_eq!(test.depth, 1);
-            test.ratings.insert(42, -99);
+            test.ratings.insert(address, -99);
         };
         // SAFETY: The parent does not touch its live owner until this join.
-        let rating = unsafe {
-            get_rating(
-                owner,
-                std::ptr::without_provenance(42),
-                CompanyID::from_base(0),
-            )
-        };
+        let rating = unsafe { get_rating(owner, CompanyID::from_base(0)) };
         (
             openttd_rust_town_global_id_counts().data as usize,
             // SAFETY: The parent does not touch the counts until this join.
@@ -93,29 +85,16 @@ fn gui_and_game_threads_share_original_globals() {
     unsafe {
         assert_eq!(*ids.data.cast::<u32>().add(110), 1);
         assert_eq!(*classes.add(15), 1);
-        assert_eq!(
-            get_rating(
-                &raw const owner,
-                std::ptr::without_provenance(42),
-                CompanyID::from_base(0)
-            ),
-            -99
-        );
+        assert_eq!(get_rating(&raw const owner, CompanyID::from_base(0)), -99);
         decrease_building(&raw mut owner, 110, 15);
         assert_eq!(*ids.data.cast::<u32>().add(110), 0);
         assert_eq!(*classes.add(15), 0);
     }
-    assert_eq!(owner.id_counts[110], 0);
+    assert_eq!(owner.cache.building_counts.id_count[110], 0);
     set_town_rating_test_mode(&fixture_shared(), false);
     assert_eq!(
         // SAFETY: Test scratch is disabled; the live owner's rating is restored.
-        unsafe {
-            get_rating(
-                &raw const owner,
-                std::ptr::without_provenance(42),
-                CompanyID::from_base(0),
-            )
-        },
+        unsafe { get_rating(&raw const owner, CompanyID::from_base(0),) },
         77
     );
     // SAFETY: Serialized by the lock; the views above are no longer used.

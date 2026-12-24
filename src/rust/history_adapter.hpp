@@ -25,8 +25,8 @@ template <> struct Operations<IndustryProducedHistory> {
 	static constexpr auto Get = openttd_rust_history_get_produced;
 };
 
-struct TownOperations {
-	using Element = OpenTTDTownSuppliedHistory;
+template <> struct Operations<TownSuppliedHistory> {
+	using Element = TownSuppliedHistory;
 	static constexpr auto Get = openttd_rust_history_get_town;
 };
 

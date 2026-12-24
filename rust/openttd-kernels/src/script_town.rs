@@ -8,16 +8,10 @@
 //! Class that handles all town related functions (`script/api/script_town.cpp`): the validity
 //! query the news wrapper uses.
 
-use crate::script_host::Services;
+use crate::town::record::TOWN_POOL;
 use crate::town_type::TownID;
 
 /// `ScriptTown::IsValidTown`: checks whether the given town index is valid.
-#[expect(
-    unsafe_code,
-    reason = "the road command table the shared table returns"
-)]
-pub(crate) fn is_valid_town(s: &Services, town_id: TownID) -> bool {
-    // SAFETY: The shared table names the process-lifetime road command table.
-    let road = unsafe { &*(s.command.shared.road_commands)() };
-    (road.town_valid)(town_id.base())
+pub(crate) fn is_valid_town(town_id: TownID) -> bool {
+    TOWN_POOL.get_if_valid(town_id).is_some()
 }

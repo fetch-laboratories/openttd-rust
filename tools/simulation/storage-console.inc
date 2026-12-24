@@ -243,7 +243,7 @@ static bool StorageScenario(std::span<std::string_view> args)
 		}
 		fmt::print(stderr, "STORAGE load {} true\n", args[3]); std::fflush(stderr); std::_Exit(0);
 	}
-	Town *town = *Town::Iterate().begin();
+	Town *town = *Towns().Iterate().begin();
 	Industry *industry = *Industries().Iterate().begin();
 	Station *station = nullptr;
 	for (Station *st : Station::Iterate()) if (FIXTURE_FIELD(st, facilities).Test(StationFacility::Airport)) { station = st; break; }

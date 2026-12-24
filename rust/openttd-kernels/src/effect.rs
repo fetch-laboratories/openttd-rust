@@ -132,16 +132,16 @@ impl EffectVehicle {
         self.record.set_spritenum(sprite);
     }
     /// `sprite_cache.sprite_seq.seq[0].sprite`.
-    fn first_sprite(self, t: &Tables) -> SpriteID {
-        (t.vehicles.first_sprite)(self.record)
+    fn first_sprite(self) -> SpriteID {
+        self.record.first_sprite()
     }
     /// `sprite_cache.sprite_seq.seq[0].sprite = sprite`.
-    fn set_first_sprite(self, t: &Tables, sprite: SpriteID) {
-        (t.vehicles.write_first_sprite)(self.record, sprite);
+    fn set_first_sprite(self, sprite: SpriteID) {
+        self.record.set_first_sprite(sprite);
     }
     /// `sprite_cache.sprite_seq.Set(sprite)`.
-    fn set_sprite_seq(self, t: &Tables, sprite: SpriteID) {
-        (t.vehicles.write_sprite_seq)(self.record, sprite);
+    fn set_sprite_seq(self, sprite: SpriteID) {
+        self.record.set_sprite_seq(sprite);
     }
     /// `UpdatePositionAndViewport()`.
     fn update_position_and_viewport(self, t: &Tables) {
@@ -156,9 +156,9 @@ impl EffectVehicle {
             self.record.y_pos().cast_unsigned(),
         )
     }
-    /// The effect vehicle's native shell.
-    pub(crate) fn shell(self) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
-        self.record.shell()
+    /// The effect vehicle's record.
+    pub(crate) fn vehicle(self) -> VehicleRef {
+        self.record
     }
     /// `EffectVehicle::Tick`.
     fn tick(self, t: &Tables) -> bool {
@@ -169,19 +169,19 @@ impl EffectVehicle {
 /// `IncrementSprite`: increment the sprite unless it has reached the end of the animation.
 /// `last` is the last sprite of the animation. Returns true if the sprite was incremented,
 /// false if the end was reached.
-fn increment_sprite(v: EffectVehicle, t: &Tables, last: SpriteID) -> bool {
-    let sprite = v.first_sprite(t);
+fn increment_sprite(v: EffectVehicle, last: SpriteID) -> bool {
+    let sprite = v.first_sprite();
     if sprite == last {
         return false;
     }
-    v.set_first_sprite(t, sprite.wrapping_add(1));
+    v.set_first_sprite(sprite.wrapping_add(1));
     true
 }
 
 /// `ChimneySmokeInit`.
 fn chimney_smoke_init(v: EffectVehicle, t: &Tables) {
     let r = t.shared.random();
-    v.set_sprite_seq(t, SPR_CHIMNEY_SMOKE_0 + gb(r, 0, 3));
+    v.set_sprite_seq(SPR_CHIMNEY_SMOKE_0 + gb(r, 0, 3));
     v.record.set_progress(gb(r, 16, 3) as u8);
 }
 
@@ -197,8 +197,8 @@ fn chimney_smoke_tick(v: EffectVehicle, t: &Tables) -> bool {
             return false;
         }
 
-        if !increment_sprite(v, t, SPR_CHIMNEY_SMOKE_7) {
-            v.set_sprite_seq(t, SPR_CHIMNEY_SMOKE_0);
+        if !increment_sprite(v, SPR_CHIMNEY_SMOKE_7) {
+            v.set_sprite_seq(SPR_CHIMNEY_SMOKE_0);
         }
         v.record.set_progress(7);
         v.update_position_and_viewport(t);
@@ -208,8 +208,8 @@ fn chimney_smoke_tick(v: EffectVehicle, t: &Tables) -> bool {
 }
 
 /// `SteamSmokeInit`.
-fn steam_smoke_init(v: EffectVehicle, t: &Tables) {
-    v.set_sprite_seq(t, SPR_STEAM_SMOKE_0);
+fn steam_smoke_init(v: EffectVehicle, _: &Tables) {
+    v.set_sprite_seq(SPR_STEAM_SMOKE_0);
     v.record.set_progress(12);
 }
 
@@ -226,7 +226,7 @@ fn steam_smoke_tick(v: EffectVehicle, t: &Tables) -> bool {
     }
 
     if (progress & 0xF) == 4 {
-        if !increment_sprite(v, t, SPR_STEAM_SMOKE_4) {
+        if !increment_sprite(v, SPR_STEAM_SMOKE_4) {
             return false;
         }
         moved = true;
@@ -240,8 +240,8 @@ fn steam_smoke_tick(v: EffectVehicle, t: &Tables) -> bool {
 }
 
 /// `DieselSmokeInit`.
-fn diesel_smoke_init(v: EffectVehicle, t: &Tables) {
-    v.set_sprite_seq(t, SPR_DIESEL_SMOKE_0);
+fn diesel_smoke_init(v: EffectVehicle, _: &Tables) {
+    v.set_sprite_seq(SPR_DIESEL_SMOKE_0);
     v.record.set_progress(0);
 }
 
@@ -254,7 +254,7 @@ fn diesel_smoke_tick(v: EffectVehicle, t: &Tables) -> bool {
         v.record.set_z_pos(v.record.z_pos().wrapping_add(1));
         v.update_position_and_viewport(t);
     } else if (progress & 7) == 1 {
-        if !increment_sprite(v, t, SPR_DIESEL_SMOKE_5) {
+        if !increment_sprite(v, SPR_DIESEL_SMOKE_5) {
             return false;
         }
         v.update_position_and_viewport(t);
@@ -264,8 +264,8 @@ fn diesel_smoke_tick(v: EffectVehicle, t: &Tables) -> bool {
 }
 
 /// `ElectricSparkInit`.
-fn electric_spark_init(v: EffectVehicle, t: &Tables) {
-    v.set_sprite_seq(t, SPR_ELECTRIC_SPARK_0);
+fn electric_spark_init(v: EffectVehicle, _: &Tables) {
+    v.set_sprite_seq(SPR_ELECTRIC_SPARK_0);
     v.record.set_progress(1);
 }
 
@@ -277,7 +277,7 @@ fn electric_spark_tick(v: EffectVehicle, t: &Tables) -> bool {
     } else {
         v.record.set_progress(0);
 
-        if !increment_sprite(v, t, SPR_ELECTRIC_SPARK_5) {
+        if !increment_sprite(v, SPR_ELECTRIC_SPARK_5) {
             return false;
         }
         v.update_position_and_viewport(t);
@@ -287,8 +287,8 @@ fn electric_spark_tick(v: EffectVehicle, t: &Tables) -> bool {
 }
 
 /// `SmokeInit`.
-fn smoke_init(v: EffectVehicle, t: &Tables) {
-    v.set_sprite_seq(t, SPR_SMOKE_0);
+fn smoke_init(v: EffectVehicle, _: &Tables) {
+    v.set_sprite_seq(SPR_SMOKE_0);
     v.record.set_progress(12);
 }
 
@@ -305,7 +305,7 @@ fn smoke_tick(v: EffectVehicle, t: &Tables) -> bool {
     }
 
     if (progress & 0xF) == 4 {
-        if !increment_sprite(v, t, SPR_SMOKE_4) {
+        if !increment_sprite(v, SPR_SMOKE_4) {
             return false;
         }
         moved = true;
@@ -319,8 +319,8 @@ fn smoke_tick(v: EffectVehicle, t: &Tables) -> bool {
 }
 
 /// `ExplosionLargeInit`.
-fn explosion_large_init(v: EffectVehicle, t: &Tables) {
-    v.set_sprite_seq(t, SPR_EXPLOSION_LARGE_0);
+fn explosion_large_init(v: EffectVehicle, _: &Tables) {
+    v.set_sprite_seq(SPR_EXPLOSION_LARGE_0);
     v.record.set_progress(0);
 }
 
@@ -329,7 +329,7 @@ fn explosion_large_tick(v: EffectVehicle, t: &Tables) -> bool {
     let progress = v.record.progress().wrapping_add(1);
     v.record.set_progress(progress);
     if (progress & 3) == 0 {
-        if !increment_sprite(v, t, SPR_EXPLOSION_LARGE_F) {
+        if !increment_sprite(v, SPR_EXPLOSION_LARGE_F) {
             return false;
         }
         v.update_position_and_viewport(t);
@@ -339,8 +339,8 @@ fn explosion_large_tick(v: EffectVehicle, t: &Tables) -> bool {
 }
 
 /// `BreakdownSmokeInit`.
-fn breakdown_smoke_init(v: EffectVehicle, t: &Tables) {
-    v.set_sprite_seq(t, SPR_BREAKDOWN_SMOKE_0);
+fn breakdown_smoke_init(v: EffectVehicle, _: &Tables) {
+    v.set_sprite_seq(SPR_BREAKDOWN_SMOKE_0);
     v.record.set_progress(0);
 }
 
@@ -349,8 +349,8 @@ fn breakdown_smoke_tick(v: EffectVehicle, t: &Tables) -> bool {
     let progress = v.record.progress().wrapping_add(1);
     v.record.set_progress(progress);
     if (progress & 7) == 0 {
-        if !increment_sprite(v, t, SPR_BREAKDOWN_SMOKE_3) {
-            v.set_sprite_seq(t, SPR_BREAKDOWN_SMOKE_0);
+        if !increment_sprite(v, SPR_BREAKDOWN_SMOKE_3) {
+            v.set_sprite_seq(SPR_BREAKDOWN_SMOKE_0);
         }
         v.update_position_and_viewport(t);
     }
@@ -365,8 +365,8 @@ fn breakdown_smoke_tick(v: EffectVehicle, t: &Tables) -> bool {
 }
 
 /// `ExplosionSmallInit`.
-fn explosion_small_init(v: EffectVehicle, t: &Tables) {
-    v.set_sprite_seq(t, SPR_EXPLOSION_SMALL_0);
+fn explosion_small_init(v: EffectVehicle, _: &Tables) {
+    v.set_sprite_seq(SPR_EXPLOSION_SMALL_0);
     v.record.set_progress(0);
 }
 
@@ -375,7 +375,7 @@ fn explosion_small_tick(v: EffectVehicle, t: &Tables) -> bool {
     let progress = v.record.progress().wrapping_add(1);
     v.record.set_progress(progress);
     if (progress & 3) == 0 {
-        if !increment_sprite(v, t, SPR_EXPLOSION_SMALL_B) {
+        if !increment_sprite(v, SPR_EXPLOSION_SMALL_B) {
             return false;
         }
         v.update_position_and_viewport(t);
@@ -385,8 +385,8 @@ fn explosion_small_tick(v: EffectVehicle, t: &Tables) -> bool {
 }
 
 /// `BulldozerInit`.
-fn bulldozer_init(v: EffectVehicle, t: &Tables) {
-    v.set_sprite_seq(t, SPR_BULLDOZER_NE);
+fn bulldozer_init(v: EffectVehicle, _: &Tables) {
+    v.set_sprite_seq(SPR_BULLDOZER_NE);
     v.record.set_progress(0);
     v.set_animation_state(0);
     v.set_animation_substate(0);
@@ -454,7 +454,7 @@ fn bulldozer_tick(v: EffectVehicle, t: &Tables) -> bool {
     if (progress & 7) == 0 {
         let b = &BULLDOZER_MOVEMENT[usize::from(v.animation_state())];
 
-        v.set_sprite_seq(t, SPR_BULLDOZER_NE + SpriteID::from(b.image));
+        v.set_sprite_seq(SPR_BULLDOZER_NE + SpriteID::from(b.image));
 
         let inc = &INC_BY_DIR[usize::from(b.direction)];
         v.record
@@ -479,8 +479,8 @@ fn bulldozer_tick(v: EffectVehicle, t: &Tables) -> bool {
 }
 
 /// `BubbleInit`.
-fn bubble_init(v: EffectVehicle, t: &Tables) {
-    v.set_sprite_seq(t, SPR_BUBBLE_GENERATE_0);
+fn bubble_init(v: EffectVehicle, _: &Tables) {
+    v.set_sprite_seq(SPR_BUBBLE_GENERATE_0);
     v.set_spritenum(0);
     v.record.set_progress(0);
 }
@@ -665,8 +665,8 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
 
     let mut spritenum = v.spritenum();
     if spritenum == 0 {
-        let sprite = v.first_sprite(t).wrapping_add(1);
-        v.set_first_sprite(t, sprite);
+        let sprite = v.first_sprite().wrapping_add(1);
+        v.set_first_sprite(sprite);
         if sprite < SPR_BUBBLE_GENERATE_3 {
             v.update_position_and_viewport(t);
             return true;
@@ -730,7 +730,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
         .set_y_pos(v.record.y_pos().wrapping_add(i32::from(b.y)));
     v.record
         .set_z_pos(v.record.z_pos().wrapping_add(i32::from(b.z)));
-    v.set_sprite_seq(t, SPR_BUBBLE_0 + SpriteID::from(b.image));
+    v.set_sprite_seq(SPR_BUBBLE_0 + SpriteID::from(b.image));
 
     v.update_position_and_viewport(t);
 
@@ -898,10 +898,6 @@ pub(crate) fn create_effect_vehicle_rel(
     )
 }
 
-/// The shell of a created effect vehicle, or null.
-fn shell_or_null(v: Option<EffectVehicle>) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
-    v.map_or(std::ptr::null_mut(), EffectVehicle::shell)
-}
 /// `CreateEffectVehicle`, for `src/effectvehicle.cpp`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
@@ -910,13 +906,9 @@ pub extern "C" fn openttd_rust_effect_create(
     y: i32,
     z: i32,
     r#type: u8,
-) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
-    shell_or_null(create_effect_vehicle(
-        x,
-        y,
-        z,
-        EffectVehicleType::from_underlying(r#type),
-    ))
+) -> Option<VehicleRef> {
+    create_effect_vehicle(x, y, z, EffectVehicleType::from_underlying(r#type))
+        .map(EffectVehicle::vehicle)
 }
 /// `CreateEffectVehicleAbove`, for `src/effectvehicle.cpp`.
 #[allow(unsafe_code)]
@@ -926,13 +918,9 @@ pub extern "C" fn openttd_rust_effect_create_above(
     y: i32,
     z: i32,
     r#type: u8,
-) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
-    shell_or_null(create_effect_vehicle_above(
-        x,
-        y,
-        z,
-        EffectVehicleType::from_underlying(r#type),
-    ))
+) -> Option<VehicleRef> {
+    create_effect_vehicle_above(x, y, z, EffectVehicleType::from_underlying(r#type))
+        .map(EffectVehicle::vehicle)
 }
 /// `CreateEffectVehicleRel`, for `src/effectvehicle.cpp`.
 #[allow(unsafe_code)]
@@ -943,14 +931,9 @@ pub extern "C" fn openttd_rust_effect_create_rel(
     y: i32,
     z: i32,
     r#type: u8,
-) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
-    shell_or_null(create_effect_vehicle_rel(
-        v,
-        x,
-        y,
-        z,
-        EffectVehicleType::from_underlying(r#type),
-    ))
+) -> Option<VehicleRef> {
+    create_effect_vehicle_rel(v, x, y, z, EffectVehicleType::from_underlying(r#type))
+        .map(EffectVehicle::vehicle)
 }
 
 /// `EffectVehicle::Tick`, for the scheduler's dispatch over a live effect vehicle: where the
@@ -1025,8 +1008,6 @@ mod tests {
         sounds: Vec<u16>,
         /// The number of random draws.
         draws: u32,
-        /// The first sprite the record holds.
-        sprite: SpriteID,
     }
     thread_local! {
         static OBSERVED: RefCell<Observed> = RefCell::default();
@@ -1050,12 +1031,6 @@ mod tests {
     }
     extern "C" fn viewport(_: VehicleRef) {}
     extern "C" fn update_delta(_: VehicleRef) {}
-    extern "C" fn first_sprite(_: VehicleRef) -> SpriteID {
-        observe(|o| o.sprite)
-    }
-    extern "C" fn write_sprite(_: VehicleRef, sprite: SpriteID) {
-        observe(|o| o.sprite = sprite);
-    }
     extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
         &crate::newgrf_vehicle::TEST_TABLE
     }
@@ -1109,12 +1084,9 @@ mod tests {
             vehicles: Box::leak(Box::new(VehicleServices {
                 base_viewport: viewport,
                 can_allocate: crate::test_tables::unreachable1,
-                first_sprite,
                 newgrf: resolver,
                 play_sound,
                 update_delta,
-                write_first_sprite: write_sprite,
-                write_sprite_seq: write_sprite,
                 ..crate::test_tables::VEHICLE
             })),
             shared: Box::leak(Box::new(shared)),
@@ -1159,8 +1131,8 @@ mod tests {
                     o.sounds,
                     [SoundID::from(SoundFx::SND_31_BUBBLE_GENERATOR_SUCCESS).base()]
                 );
-                assert_eq!(o.sprite, SPR_BUBBLE_0 + 0xA);
             });
+            assert_eq!(v.record.first_sprite(), SPR_BUBBLE_0 + 0xA);
             assert_eq!(v.animation_state(), 79);
             assert_eq!(
                 (v.record.x_pos(), v.record.y_pos(), v.record.z_pos()),
@@ -1254,8 +1226,7 @@ mod tests {
             return;
         }
         let t = tables(None);
-        let shell = std::ptr::dangling_mut::<crate::vehicle_base::OpenTTDVehicleShell>();
-        let record = VehicleRecord::new(shell, VehicleType::VEH_EFFECT);
+        let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_EFFECT);
         ALLOCATED.store(record, std::sync::atomic::Ordering::Relaxed);
         let owner = VehicleRef::of(record).effect();
         OWNER.store(owner, std::sync::atomic::Ordering::Relaxed);
@@ -1269,7 +1240,7 @@ mod tests {
         }));
         openttd_rust_effect_bind(creation);
         let v = create_effect_vehicle(1, 2, 3, EffectVehicleType::EV_ELECTRIC_SPARK).unwrap();
-        assert_eq!(v.shell(), shell);
+        assert_eq!(v.vehicle(), VehicleRef::of(record));
         v.set_animation_state(0xBEEF);
         v.set_animation_substate(0xA5);
         // SAFETY: The owner the allocation returned, live for the rest of the test.

@@ -22,7 +22,6 @@ struct DisasterProbe {
 };
 extern "C" Industry *openttd_test_industry_new_at(uint16_t index, uint32_t tile);
 static DisasterProbe *_disaster_probe = nullptr;
-static int _disaster_town = 0;
 static uint32_t DisasterProbeRandom(void *context) noexcept
 {
 	auto *p = static_cast<DisasterProbe *>(context);
@@ -72,9 +71,8 @@ static void Disasters()
 	static OpenTTDFixtureMap map{6, 4096};
 	shared.map = &map.statics;
 
-	vehicles.base_viewport = [](OpenTTDVehicle *v) noexcept { auto *p = reinterpret_cast<DisasterProbe *>(v->shell); CHECK(p->record.hash_tile_current != nullptr); p->viewports++; };
-	vehicles.first_sprite = [](OpenTTDVehicle *) noexcept { return 3904U; };
-	vehicles.write_first_sprite = [](OpenTTDVehicle *, uint32_t image) noexcept { CHECK(image == 3902); };
+	vehicles.base_viewport = [](OpenTTDVehicle *v) noexcept { auto *p = reinterpret_cast<DisasterProbe *>(v->shell); CHECK(p->record.hash_tile_current != nullptr && p->record.sprite_seq.seq[0].sprite == 3902); p->viewports++; };
+	probe.record.sprite_seq.seq[0].sprite = 3904;
 	probe.record.tick_counter = 1; probe.record.subtype = 8;
 	CHECK(openttd_rust_disaster_tick(&services, &probe.record));
 	CHECK(probe.record.tick_counter == 2 && probe.viewports == 1 && probe.draws == 1 && probe.deletes == 1);
@@ -84,10 +82,10 @@ static void Disasters()
 	disasters = true;
 	Industry *const coal_mine = openttd_test_industry_new_at(7, 0);
 	CHECK(coal_mine->index.base() == 7 && coal_mine->type == 0 && coal_mine->location.tile.base() == 0);
-	coal_mine->town = reinterpret_cast<Town *>(&_disaster_town);
+	coal_mine->town = openttd_rust_town_new_at(3);
+	CHECK(coal_mine->town != nullptr);
 	static OpenTTDIndustryTransactionServices transaction{};
 	static OpenTTDIndustryResolverServices industry_resolver{};
-	industry_resolver.town_id = [](const OpenTTDTownHandle *town) noexcept { CHECK(town == reinterpret_cast<const OpenTTDTownHandle *>(&_disaster_town)); return uint16_t{3}; };
 	OpenTTDIndustryServices industries{};
 	industries.resolver = &industry_resolver;
 	industries.transaction = &transaction;
@@ -144,6 +142,8 @@ static void Disasters()
 		openttd_rust_clock_disaster_daily(&services, nullptr);
 		CHECK(probe.draws == 2 && probe.deletes == 1 && probe.viewports == 1);
 	}
+	/* The later probes start from an empty town pool. */
+	openttd_rust_pool_clean(openttd_rust_town_pool());
 	_disaster_probe = nullptr;
 	std::printf("disaster_private_counter_direct_rng_delete_rotor_subsidence_capacity passed\n");
 }

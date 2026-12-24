@@ -169,9 +169,7 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	leaves.fta_blocks = [](const void *) noexcept { return uint64_t{1} << 30; };
 	leaves.fta_position = leaves.fta_next_position = leaves.fta_heading = [](const void *) noexcept { return uint8_t{0}; };
 	leaves.airport_blocks = [](const OpenTTDBaseStation *) noexcept { return &fixture->blocks; };
-	/* Part IDs come from the resolver: the aircraft is 17, its shadow 18. */
 	static OpenTTDVehicleResolverServices resolver{};
-	resolver.index = [](OpenTTDVehicle *v) noexcept -> uint32_t { return v == &fixture->record ? 17 : 18; };
 	auto &capabilities = AircraftTestCapabilities(vehicle, shared);
 	resolver.capabilities = &capabilities;
 	resolver.shared = &shared;
@@ -204,7 +202,6 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	leaves.airport_entry = [](const void *, uint8_t) noexcept { return uint8_t{0}; };
 	leaves.viewport = [](OpenTTDAircraftVehicle) noexcept {};
 	vehicle.base_viewport = [](OpenTTDVehicle *) noexcept {};
-	leaves.copy_sprite = [](OpenTTDVehicle *, OpenTTDVehicle *) noexcept {};
 
 	leaves.helipads = [](const void *) noexcept { return uint8_t{0}; };
 	leaves.airport_flags = [](const void *) noexcept { return uint8_t{1}; };
@@ -221,6 +218,7 @@ int main()
 		f.state->cached_max_range_sqr = range; f.state->state = state; f.state->flags = flag; f.state->targetairport = 0;
 		messages = {}; AircraftEventHandler(&f.aircraft, 0); auto expected = messages;
 		fixture = &f;
+		f.record.index = 17; f.shadow.index = 18;
 		f.record.type = 3; f.record.subtype = 2; f.record.z_pos = 1; f.record.cached_max_speed = 100; f.record.vehstatus = f.aircraft.vehstatus.value;
 		f.shadow.type = 3; f.shadow.subtype = 4; f.record.next = &f.shadow;
 		f.record.first = f.shadow.first = &f.record;
@@ -229,7 +227,7 @@ int main()
 		const auto leaves = RangeLeaves();
 		f.record.orders = range_orders->vehicle.get();
 		f.record.consist = &range_orders->consist;
-		openttd_test_aircraft_event(&leaves, {&f.record, f.state, 17}, false);
+		openttd_test_aircraft_event(&leaves, {&f.record, f.state}, false);
 		if ((f.state->flags & 1) != (f.aircraft.flags & 1) || f.messages != expected) { std::fprintf(stderr, "range mismatch range=%u dest=%u state=%u flags=%u validity=%u\n", range, destination, state, flag, validity); return 1; }
 		openttd_rust_occupancy_update(nullptr, &f.record, true);
 		openttd_rust_occupancy_update(nullptr, &fixture->shadow, true);

@@ -38,15 +38,14 @@ use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
 use std::ptr;
 
-/// A nullable canonical record; native shell leaves receive `Ctx::sh`.
+/// A nullable canonical record.
 type R = *mut VehicleRecord;
 
 #[repr(C)]
 pub struct Services {
-    pub train_if_valid: extern "C" fn(u32) -> *mut (),
-    pub new_wagon: extern "C" fn(u32, *const Lifecycle) -> *mut (),
-    pub new_engine: extern "C" fn(u32, *const Lifecycle) -> *mut (),
-    pub new_rear: extern "C" fn(*mut ()) -> *mut (),
+    pub new_wagon: extern "C" fn(u32, *const Lifecycle) -> VehicleRef,
+    pub new_engine: extern "C" fn(u32, *const Lifecycle) -> VehicleRef,
+    pub new_rear: extern "C" fn(VehicleRef) -> VehicleRef,
     pub company_dirty: extern "C" fn(),
     pub depot_changed: extern "C" fn(u32),
 }
@@ -86,14 +85,6 @@ impl Ctx {
             g: c.base.groups,
             w: c.transactions,
         }
-    }
-    /// Native shell of a nullable record, for shell-keyed leaves.
-    fn sh(v: R) -> *mut () {
-        VehicleRef::shell_from_record(v).cast()
-    }
-    /// Canonical record of a nullable shell returned by a native leaf.
-    fn rec(self, shell: *mut ()) -> R {
-        (self.c.vehicles.record_from_shell)(shell.cast())
     }
     fn subtype(self, v: R) -> u8 {
         read_field!(v, subtype)
@@ -161,7 +152,7 @@ impl Ctx {
         unsafe { crate::vehicle_base::set_next(v, next) };
     }
     fn id(self, v: R) -> VehicleID {
-        Self::vref(v).index(self.g.vehicles.newgrf())
+        Self::vref(v).index()
     }
     fn engine(self, v: R) -> EngineID {
         Self::vref(v).engine_type()
@@ -171,7 +162,7 @@ impl Ctx {
     }
     /// `Train::GetIfValid`.
     fn train(self, id: VehicleID) -> R {
-        self.rec((self.s.train_if_valid)(id.base()))
+        crate::train::get_if_valid(id, self.c.orders).record
     }
     fn consist_changed(self, v: R) {
         crate::train::consist_changed(
@@ -292,7 +283,7 @@ unsafe fn cmd_build_rail_wagon(
     if flags.test(DoCommandFlag::Execute) {
         let a = x.b.construct.articulated;
         // The native allocation clears gcache.first_engine: needs to be set before first callback.
-        v = x.rec((x.s.new_wagon)(tile.base(), e));
+        v = (x.s.new_wagon)(tile.base(), e).0.as_ptr();
         Ctx::vref(v).set_random_bits(x.t.shared.random() as u16);
         Ctx::vref(v).set_group_id(crate::group_type::GroupID::DEFAULT_GROUP);
         x.reverse_on_build(v);
@@ -345,10 +336,10 @@ unsafe fn cmd_build_rail_wagon(
 pub(crate) unsafe fn normalize_train_veh_in_depot(
     b: &'static build::Services,
     out: *mut CommandCost,
-    u: *mut (),
+    u: VehicleRef,
 ) {
     let x = Ctx::new(b);
-    let u = x.rec(u);
+    let u = u.0.as_ptr();
     native_assert!(x.is_engine(u));
     for vehicle in get_free_wagons_in_depot(x, x.tile(u)) {
         if !unsafe {
@@ -372,7 +363,7 @@ pub(crate) unsafe fn normalize_train_veh_in_depot(
 /// `AddRearEngineToMultiheadedTrain`: build the rear engine of a multiheaded train.
 fn add_rear_engine_to_multiheaded_train(x: Ctx, v: R) {
     let a = x.b.construct.articulated;
-    let u = x.rec((x.s.new_rear)(Ctx::sh(v)));
+    let u = (x.s.new_rear)(Ctx::vref(v)).0.as_ptr();
     Ctx::vref(u).set_random_bits(x.t.shared.random() as u16);
     x.set_subtype(v, gv::set_multiheaded);
     x.set_subtype(u, gv::set_multiheaded);
@@ -402,7 +393,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
     out: *mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdBuildRailVehicle,
-) -> *mut () {
+) -> Option<VehicleRef> {
     let CmdBuildRailVehicle { tile, e } = cmd;
     let x = Ctx::new(b);
     let s = x.s;
@@ -410,7 +401,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         .rail_veh_info()
         .railveh_type();
     if kind == RailVehicleTypes::RAILVEH_WAGON {
-        return Ctx::sh(unsafe {
+        return VehicleRef::of_nullable(unsafe {
             cmd_build_rail_wagon(x, out, flags, CmdBuildRailWagon { tile, e })
         });
     }
@@ -420,7 +411,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
     if !crate::rail::has_power_on_rail_types(x.t.shared, railtypes, tiletype) {
         crate::command_func::cmd_error(crate::services::Cost(out, x.t.cost));
-        return ptr::null_mut();
+        return None;
     }
     let mut v = ptr::null_mut();
     if flags.test(DoCommandFlag::Execute) {
@@ -428,7 +419,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         let a = k.articulated;
         let company = (x.t.shared.current_company)();
         // The native allocation clears gcache.first_engine: needs to be set before first callback.
-        v = x.rec((s.new_engine)(tile.base(), e));
+        v = (s.new_engine)(tile.base(), e).0.as_ptr();
         Ctx::vref(v).set_max_age(crate::engine_capabilities::get_life_length_in_days(
             x.r.capabilities,
             crate::vehicle::EngineRef::of(e),
@@ -441,7 +432,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         Ctx::vref(v).set_date_of_last_service(crate::timer_game_common::economy_date());
         Ctx::vref(v).set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
         Ctx::vref(v).set_build_year(crate::timer_game_common::calendar_year());
-        (x.c.vehicles.write_sprite_seq)(Ctx::vref(v), crate::sprites::SPR_IMG_QUERY);
+        Ctx::vref(v).set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
         Ctx::vref(v).set_random_bits(x.t.shared.random() as u16);
         if crate::vehicle::EngineRef::of(e)
             .flags()
@@ -468,7 +459,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         unsafe { super::articulated::check_consistency_of_articulated_vehicle(a, Ctx::vref(v)) };
     }
     (x.t.cost.zero)(out);
-    Ctx::sh(v)
+    VehicleRef::of_nullable(v)
 }
 
 /// `FindGoodVehiclePos`: find a free wagon chain in the depot whose engines
@@ -1100,12 +1091,12 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
             if !crate::vehicle_base::orders(src_head).is_null() {
                 add_to_shared(x, src_head, src);
             }
-            (x.w.copy_vehicle_config_and_statistics)(Ctx::vref(src_head), Ctx::vref(src));
+            Ctx::vref(src_head).copy_vehicle_config_and_statistics(Ctx::vref(src), x.t.shared);
         }
         /* Remove stuff not valid anymore for non-front engines. */
         delete_orders(x, src);
         Ctx::vref(src).release_unit_number(x.t.shared);
-        (x.t.clear_name)(Ctx::sh(src));
+        Ctx::vref(src).set_name(crate::services::ByteSpan::EMPTY);
     }
     /* We weren't a front engine but are becoming one. So
      * we should be put in the default group. */
@@ -1156,7 +1147,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
 /// Arguments of `CmdSellRailWagon`.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdSellRailWagon {
-    pub t: *mut (),
+    pub t: VehicleRef,
     /// False sells only the dragged wagon/engine and any belonging rear engines.
     /// True sells the vehicle and all following vehicles; when dragging a wagon,
     /// do not delete a rear engine belonging to a preceding front engine.
@@ -1186,7 +1177,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
     let x = Ctx::new(b);
     let s = x.s;
     let cost = x.t.cost;
-    let v = x.first_engine_part(x.rec(t));
+    let v = x.first_engine_part(t.0.as_ptr());
     let first = x.first(v);
     if x.is_rear(v) {
         return (cost.error)(out, STR_ERROR_REAR_ENGINE_FOLLOW_FRONT.base());
@@ -1248,7 +1239,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
             add_to_shared(x, new_head, first);
             delete_orders(x, first);
             /* Copy other important data from the front engine */
-            (x.w.copy_vehicle_config_and_statistics)(Ctx::vref(new_head), Ctx::vref(first));
+            Ctx::vref(new_head).copy_vehicle_config_and_statistics(Ctx::vref(first), x.t.shared);
         }
         x.count_vehicle(new_head, 1); // after copying over the profit, if required
     } else if Ctx::vref(v).is_primary_vehicle() && backup_order {
@@ -1296,7 +1287,7 @@ pub unsafe extern "C" fn openttd_rust_train_move(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRailConstructionServices" ["probe"] => Services {
-        train_if_valid, new_wagon, new_engine, new_rear,
+        new_wagon, new_engine, new_rear,
         company_dirty, depot_changed,
     };
 }

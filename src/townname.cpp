@@ -31,7 +31,7 @@
  */
 TownNameParams::TownNameParams(const Town *t)
 {
-	openttd_rust_town_name_params_for_town(this, t->growth_owner.get());
+	openttd_rust_town_name_params_for_town(this, t);
 }
 
 
@@ -93,23 +93,6 @@ TownNames::TownNames() : owner(openttd_rust_town_names_new()) {}
 TownNames::~TownNames() { openttd_rust_town_names_destroy(this->owner); }
 void TownNames::clear() { openttd_rust_town_names_clear(this->owner); }
 void TownNames::insert(std::string_view name) { openttd_rust_town_names_insert(this->owner, {reinterpret_cast<const uint8_t *>(name.data()), name.size()}); }
-const OpenTTDTownNameServices &GetRustTownNameServices() noexcept
-{
-	static const OpenTTDTownNameServices services{
-		.next = [](uint from) noexcept -> OpenTTDTownRef {
-			for (Town *town : Town::Iterate(from)) return {.shell = town, .state = town->growth_owner.get(), .id = town->index.base()};
-			return {.shell = nullptr, .state = nullptr, .id = TownID::Invalid().base()};
-		},
-		.render = [](OpenTTDTownNameFrame *frame, const TownNameParams *params, uint32_t seed, bool other) noexcept -> OpenTTDByteSpan {
-			auto &text = other ? frame->other : frame->candidate;
-			text = GetTownName(params, seed);
-			return {reinterpret_cast<const uint8_t *>(text.data()), text.size()};
-		},
-		.shared = &GetRustSharedServices(),
-	};
-	return services;
-}
-
 /**
  * Verifies the town name is valid and unique.
  * @param r random bits
@@ -119,8 +102,7 @@ const OpenTTDTownNameServices &GetRustTownNameServices() noexcept
  */
 bool VerifyTownName(uint32_t r, const TownNameParams *par, TownNames *town_names)
 {
-	OpenTTDTownNameFrame frame;
-	return openttd_rust_town_verify_name(&GetRustTownNameServices(), &frame, r, par, town_names == nullptr ? nullptr : town_names->owner);
+	return openttd_rust_town_verify_name(&GetRustSharedServices(), r, par, town_names == nullptr ? nullptr : town_names->owner);
 }
 
 
@@ -134,8 +116,7 @@ bool VerifyTownName(uint32_t r, const TownNameParams *par, TownNames *town_names
 bool GenerateTownName(Randomizer &randomizer, uint32_t *townnameparts, TownNames *town_names)
 {
 	TownNameParams par(_settings_game.game_creation.town_name);
-	OpenTTDTownNameFrame frame;
-	return openttd_rust_town_generate_name(&GetRustTownNameServices(), &frame, &randomizer, townnameparts, &par, town_names == nullptr ? nullptr : town_names->owner);
+	return openttd_rust_town_generate_name(&GetRustSharedServices(), &randomizer, townnameparts, &par, town_names == nullptr ? nullptr : town_names->owner);
 }
 
 
@@ -157,7 +138,3 @@ void GenerateTownNameString(StringBuilder &builder, size_t lang, uint32_t seed)
 	const char *data = openttd_rust_townname_data(result.get(), &length);
 	builder.Put(std::string_view(data, length));
 }
-
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDTownNameServices.hpp"
-bool CheckAbi_townname() { return AbiServicesComplete(GetRustTownNameServices()); }

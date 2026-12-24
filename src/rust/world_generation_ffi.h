@@ -16,7 +16,7 @@ struct OpenTTDWorldSetupFrame;
 struct OpenTTDSessionServices;
 struct OpenTTDSessionFrame;
 struct OpenTTDWorldLandscape { OpenTTDGenerationFrame *frame; const OpenTTDHeightmapInput *decoder; };
-struct OpenTTDWorldTown { OpenTTDTownFoundingFrame *frame; OpenTTDTownNameFrame *names; const OpenTTDRoadCommandContext *road; };
+struct OpenTTDWorldTown { OpenTTDTownFoundingFrame *frame; const OpenTTDRoadCommandContext *road; };
 struct OpenTTDWorldObject { OpenTTDCommandCost *out, *tmp, *aux; };
 /* All calls are serialized by the game-state mutex. Progress may yield; no map
  * descriptor or owner borrow spans it. Ordinary native exceptions stay in the

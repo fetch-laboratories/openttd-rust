@@ -11,7 +11,8 @@
 //! own; every input state comes from the fixture's earlier steps.
 #![deny(unsafe_code)]
 
-use super::house::{HouseEntry, HouseLoopTile};
+use super::house::HouseLoopTile;
+use super::record::fixture::TestTowns;
 use super::*;
 use crate::road_type::RoadTypes;
 use crate::services::{CommandCost, CommandCostStorage};
@@ -21,7 +22,6 @@ use crate::test_tables::{
     MOVEMENT, SHARED, TOWN_LEAVES, const_default0, const_default1, const_false0, const_true1,
     noop1, noop2,
 };
-use crate::town_type::TownHandle;
 use crate::window_func::testing::Effect;
 use std::cell::{Cell, RefCell};
 use std::ptr;
@@ -32,7 +32,6 @@ struct World {
     population: u32,
     draws: u32,
     company: u32,
-    owner_reads: u32,
     map_reads: u32,
     square_clears: u32,
     house_callback: bool,
@@ -52,14 +51,14 @@ struct World {
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static WORLD: RefCell<World> = RefCell::new(World::default());
-    static OWNER: Cell<*mut State> = const { Cell::new(ptr::null_mut()) };
+    static OWNER: Cell<*mut Town> = const { Cell::new(ptr::null_mut()) };
     /// `_settings_client.gui.population_in_label`.
     static LABEL: Cell<bool> = const { Cell::new(true) };
 }
 fn with<R>(f: impl FnOnce(&mut World) -> R) -> R {
     WORLD.with(|world| f(&mut world.borrow_mut()))
 }
-fn owner() -> *mut State {
+fn owner() -> *mut Town {
     OWNER.get()
 }
 
@@ -119,10 +118,6 @@ extern "C" fn road_info(_: u8) -> RoadChoice {
         town_build: false,
     }
 }
-extern "C" fn town_owner_by_id(_: u32) -> *mut State {
-    with(|w| w.owner_reads += 1);
-    owner()
-}
 extern "C" fn exchange_company(company: u32) -> u32 {
     with(|w| std::mem::replace(&mut w.company, company))
 }
@@ -168,29 +163,22 @@ fn unmake_houses() {
     unsafe_code,
     reason = "reads population from the fixture's live owner pointer"
 )]
-extern "C" fn update_virt(town: *mut TownHandle) {
+extern "C" fn update_virt(town: *mut Town) {
     // SAFETY: The fixture's live owner; no other borrow spans this leaf.
-    let population = unsafe { (*owner()).simulation.population };
+    let population = unsafe { (*owner()).cache.population };
     with(|w| w.population = population);
     with(|w| w.presentation.push(Presentation::UpdateVirtCoord(town)));
-}
-/// The fixture town's native shell, which `Town::Get` returns for every ID.
-fn town_shell() -> *mut TownHandle {
-    ptr::without_provenance_mut(0x7A0)
 }
 /// A native presentation call or a square clear, in the order the code under test made
 /// it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Presentation {
     Window(crate::window_func::testing::Effect),
-    UpdateVirtCoord(*mut TownHandle),
+    UpdateVirtCoord(*mut Town),
     ClearSquare(u32),
 }
 fn window_call(effect: &crate::window_func::testing::Effect) {
     with(|w| w.presentation.push(Presentation::Window(*effect)));
-}
-extern "C" fn next_town(_: u32) -> u32 {
-    u32::MAX
 }
 extern "C" fn no_bridge(_: u32, _: u32, _: u32, _: u32, _: u32) -> bool {
     false
@@ -314,22 +302,6 @@ extern "C" fn landscape_add(cost: *mut CommandCost, other: *mut CommandCost) {
     add(cost, other);
 }
 
-/// House 2 is an unpopulated, completed old 1x1 house; its rebuild reaches
-/// `TryBuildTownHouse`.
-extern "C" fn house_entry(_: u32) -> HouseEntry {
-    HouseEntry {
-        town: house_town(0),
-        house: 2,
-    }
-}
-extern "C" fn house_town(_: u32) -> TownRef {
-    with(|w| w.owner_reads += 1);
-    TownRef {
-        shell: ptr::null_mut(),
-        state: owner(),
-        id: TownID::from_base(0),
-    }
-}
 extern "C" fn loop_tile(_: u32) -> HouseLoopTile {
     HouseLoopTile {
         age: 255,
@@ -365,7 +337,7 @@ extern "C" fn evaluate(
         with(|w| w.animations += 1);
     } else {
         // SAFETY: The fixture's live owner; no other borrow spans this callback.
-        unsafe { (*owner()).growth.flags = 0x88 };
+        unsafe { (*owner()).flags = TownFlags::from_base(0x88) };
     }
     crate::newgrf_spritegroup::ResolverResult::Monostate.into()
 }
@@ -382,29 +354,8 @@ extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
     table
 }
 
-extern "C" fn no_town_shell(_: u32) -> *mut TownHandle {
-    town_shell()
-}
 extern "C" fn no_road_bits(_: u32, _: u8, _: bool) -> u8 {
     0
-}
-extern "C" fn one_town() -> usize {
-    1
-}
-extern "C" fn first_town(from: u32) -> u32 {
-    if from == 0 { 0 } else { u32::MAX }
-}
-extern "C" fn no_next_town(_: u32) -> u32 {
-    u32::MAX
-}
-extern "C" fn town_owner(_: *const TownHandle) -> *mut State {
-    with(|w| w.owner_reads += 1);
-    owner()
-}
-/// `town_owner` for the house resolver of an animation callback, which the fixture's read
-/// counts, written for the entries under test, leave out.
-extern "C" fn resolver_town_owner(_: *const TownHandle) -> *mut State {
-    owner()
 }
 extern "C" fn second_tick() -> u64 {
     1
@@ -427,10 +378,17 @@ thread_local! {
     static WATER_TABLE: Cell<*const crate::water::WaterServices> = const { Cell::new(ptr::null()) };
     static REGIONS: Cell<*mut crate::water_regions::Regions> = const { Cell::new(ptr::null_mut()) };
 }
-/// The synthetic map has no docking tiles and no water neighbours.
+/// The synthetic map has no docking tiles and no water neighbours. A cleared house tile becomes
+/// clear ground in the map.
 extern "C" fn make_clear(tile: u32, _: crate::clear_map::ClearGround, _: u32) {
     with(|w| w.square_clears += 1);
     with(|w| w.presentation.push(Presentation::ClearSquare(tile)));
+    let tile = TileIndex::from_base(tile);
+    with_map(|map| {
+        if map.is_tile_type(tile, TileType::MP_HOUSE) {
+            crate::tile_map::set_tile_type(map, tile, TileType::MP_CLEAR, || false);
+        }
+    });
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     WATER_TABLE.get()
@@ -445,14 +403,15 @@ extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServ
     LANDSCAPE_TABLE.get()
 }
 
-/// The fixture's town: 5 house IDs, 2 classes, centred on tile 2080 with radii of 100.
-fn fixture_owner() -> *mut State {
-    let mut owner = Box::new(State::default());
-    owner.id_counts = vec![0; 5];
-    owner.class_counts = vec![0; 2];
-    owner.simulation.xy = 2080;
-    owner.simulation.radius = [100; 5];
-    let owner = Box::into_raw(owner);
+/// The fixture's town, in slot 0: 5 house IDs, 2 classes, centred on tile 2080 with radii of
+/// 100.
+fn fixture_owner(towns: &TestTowns) -> *mut Town {
+    let owner = towns.add_at(0, |t| {
+        t.cache.building_counts.id_count.resize(5, 0);
+        t.cache.building_counts.class_count.resize(2, 0);
+        t.xy = TileIndex::from_base(2080);
+        t.cache.squared_town_zone_radius = [100; 5];
+    });
     OWNER.set(owner);
     WORLD.with(|w| {
         *w.borrow_mut() = World {
@@ -477,7 +436,7 @@ fn install_water(regions: *mut crate::water_regions::Regions) {
 }
 
 /// `OpenTTDFixtureSharedServices` with the fixture's overrides: flat, empty ground without
-/// roads, depots, bridges or stations, and no town yet.
+/// roads, depots, bridges or stations.
 fn fixture_services() -> *mut Services {
     /// The game loop runs the tile loop as `OWNER_NONE`, which may delete town houses.
     extern "C" fn owner_none() -> u8 {
@@ -494,7 +453,6 @@ fn fixture_services() -> *mut Services {
         population_in_label: LABEL.with(Cell::as_ptr),
         ..crate::settings_type::SettingAddresses::NULL
     });
-    services.town_by_id = no_town_shell;
 
     services.road_bits = no_road_bits;
     services.tile_slope = const_default1;
@@ -510,10 +468,7 @@ fn fixture_services() -> *mut Services {
     services.type_availability = road_types;
     services.station_catchment = station_catchment;
     services.map = crate::map_func::fixture::statics();
-    services.town_count = const_default0;
-    services.town_next_id = next_town;
     services.tile_valid = const_true1;
-    services.town_owner_by_id = town_owner_by_id;
     let services = Box::into_raw(Box::new(services));
     SHARED_TABLE.set(services);
     // No stations exist, so placed houses find no nearby station.
@@ -587,13 +542,8 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     let mut houses = crate::town::house::HouseServices::TEST_TABLE;
     houses.cost = costs;
     houses.commands = commands;
-    houses.authority = leak(AuthorityServices {
-        town_index: const_default1,
-    });
-    houses.entry = house_entry;
     houses.loop_tile = loop_tile;
     houses.completed = const_true1;
-    houses.town = house_town;
     houses.cargogen_mode = const_default0;
     houses.place_houses = place_houses;
     let mut leaves = TOWN_LEAVES;
@@ -603,8 +553,6 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     leaves.environment.freeform_edges = const_false0;
     leaves.climate = const_default0;
     leaves.road_info = road_info;
-    leaves.dirty_authority = noop1;
-    leaves.dirty_town = noop1;
     leaves.terraform_price = const_default0;
     leaves.set_road_town = noop2;
     leaves.exchange_company = exchange_company;
@@ -639,13 +587,8 @@ fn install_callbacks(
         }
     }
     if !services.is_null() {
-        // SAFETY: The test's own services, complete before this copy; the resolver reads
-        // no member the checks later replace but `town_owner`, which the copy sets.
-        callbacks.shared = ptr::from_ref(leak(Services {
-            town_owner: resolver_town_owner,
-            ..unsafe { services.read() }
-        }))
-        .cast_mut();
+        // SAFETY: The test's own services, complete before this copy.
+        callbacks.shared = ptr::from_ref(leak(unsafe { services.read() })).cast_mut();
     }
     let mut animation = ANIMATION;
     animation.shared = services;
@@ -726,7 +669,7 @@ fn a_panic_after_install_callbacks_restores_the_registries() {
     unsafe_code,
     reason = "restores simulation radii on the fixture's live owner pointer"
 )]
-fn check_expansions(owner: *mut State, expand: impl Fn(u8)) {
+fn check_expansions(owner: *mut Town, expand: impl Fn(u8)) {
     let counts = || with(|w| (w.roads, w.draws, w.company));
 
     // town_protocol.hpp:301: buildings only.
@@ -738,7 +681,7 @@ fn check_expansions(owner: *mut State, expand: impl Fn(u8)) {
     // town_protocol.hpp:308: expansion updates radii; restore the isolated setup. A failing
     // clear makes each of the 25 growth attempts clear 13 tiles, with no further draw.
     // SAFETY: The fixture's live owner; no borrow spans this write.
-    unsafe { (*owner).simulation.radius = [100; 5] };
+    unsafe { (*owner).cache.squared_town_zone_radius = [100; 5] };
     with(|w| {
         w.clears = 0;
         w.clear_fails = true;
@@ -758,29 +701,32 @@ fn check_expansions(owner: *mut State, expand: impl Fn(u8)) {
     unsafe_code,
     reason = "reads and mutates the fixture owner and invokes house::tile_loop with raw pointers"
 )]
-fn check_rebuilds(owner: *mut State, leaves: &Leaves, services: *const Services) {
+fn check_rebuilds(owner: *mut Town, leaves: &Leaves, services: *const Services) {
     with(|w| w.presentation.clear());
     LABEL.set(false);
     let rebuild = move || {
+        // House 2 is an unpopulated, completed old 1x1 house; its rebuild reaches
+        // `TryBuildTownHouse`.
+        with_map(|map| {
+            let tile = TileIndex::from_base(2080);
+            crate::tile_map::set_tile_type(map, tile, TileType::MP_HOUSE, || false);
+            map.set_house_type(tile, 2);
+        });
         // SAFETY: The fixture's live owner; no borrow spans these writes.
         unsafe {
-            (*owner).simulation.time_until_rebuild = 1;
-            (*owner).simulation.num_houses += 1;
-            (*owner).growth.flags |= 1;
+            (*owner).time_until_rebuild = 1;
+            (*owner).cache.num_houses += 1;
+            (*owner).flags.set(TownFlag::IsGrowing);
         }
-        with(|w| (w.owner_reads, w.map_reads) = (0, 0));
+        with(|w| w.map_reads = 0);
         // SAFETY: Live fixture tables and owner.
         unsafe { house::tile_loop(leaves, services, TileIndex::from_base(2080)) };
-        assert_eq!(
-            with(|w| (w.owner_reads, w.map_reads)),
-            (1, 1),
-            "rebuild: reads"
-        );
+        assert_eq!(with(|w| w.map_reads), 1, "rebuild: map reads");
     };
     with(|w| w.house_callback = true);
     sync_specs();
     // SAFETY: The fixture's live owner; no borrow spans this write.
-    unsafe { (&mut (*owner).id_counts)[0] = u16::MAX };
+    unsafe { (&mut (*owner).cache.building_counts.id_count)[0] = u16::MAX };
     rebuild();
     assert_eq!(
         with(|w| (w.writes.len(), w.draws, w.company)),
@@ -789,13 +735,13 @@ fn check_rebuilds(owner: *mut State, leaves: &Leaves, services: *const Services)
     );
     assert_eq!(
         // SAFETY: The fixture's live owner; no borrow spans this read.
-        unsafe { (*owner).simulation.time_until_rebuild },
+        unsafe { (*owner).time_until_rebuild },
         0xCD + 192
     );
     // SAFETY: As above.
     unsafe {
-        (&mut (*owner).id_counts)[0] = 0;
-        (&mut (*owner).class_counts)[1] = u16::MAX;
+        (&mut (*owner).cache.building_counts.id_count)[0] = 0;
+        (&mut (*owner).cache.building_counts.class_count)[1] = u16::MAX;
     }
     with(|w| w.house_class = 1);
     sync_specs();
@@ -806,15 +752,15 @@ fn check_rebuilds(owner: *mut State, leaves: &Leaves, services: *const Services)
         "full class: writes, draws"
     );
     // SAFETY: As above.
-    unsafe { (&mut (*owner).class_counts)[1] = 0 };
+    unsafe { (&mut (*owner).cache.building_counts.class_count)[1] = 0 };
     with(|w| w.house_class = 0);
     sync_specs();
     rebuild();
     // SAFETY: As above.
-    let (houses, flags) = unsafe { ((*owner).simulation.num_houses, (*owner).growth.flags) };
+    let (houses, flags) = unsafe { ((*owner).cache.num_houses, (*owner).flags) };
     assert_eq!(
         (houses, with(|w| (w.writes.len(), w.animations)), flags),
-        (1, (1, 1), 0x88),
+        (1, (1, 1), TownFlags::from_base(0x88)),
         "rebuilt: houses, (writes, animations), growth flags"
     );
     // Three house removals and the rebuilt house's clear of the cleared ground.
@@ -862,7 +808,7 @@ fn check_rebuilds(owner: *mut State, leaves: &Leaves, services: *const Services)
     unsafe_code,
     reason = "rebinds fixture services, calls placement exports, and reads the fixture owner"
 )]
-fn check_placement(owner: *mut State, leaves: &Leaves, services: *mut Services) {
+fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
     with(|w| w.presentation.clear());
     LABEL.set(true);
     with(|w| {
@@ -877,13 +823,9 @@ fn check_placement(owner: *mut State, leaves: &Leaves, services: *mut Services) 
     let mut cost = false;
     // SAFETY: The test's own services; no table reads them during these writes.
     unsafe {
-        (*services).town_count = one_town;
-        (*services).town_next_id = first_town;
-        (*services).town_owner_by_id = town_owner_by_id;
         spatial::openttd_rust_town_rebuild_index(services);
-        (*services).town_owner = town_owner;
     }
-    with(|w| (w.owner_reads, w.map_reads) = (0, 0));
+    with(|w| w.map_reads = 0);
     // SAFETY: Live fixture tables, owner and cost.
     unsafe {
         house::openttd_rust_house_place(
@@ -897,14 +839,7 @@ fn check_placement(owner: *mut State, leaves: &Leaves, services: *mut Services) 
             false,
         );
     }
-    // One owner read for the placed house's town, and four by `ClosestTownFromTile`'s
-    // nearest-town search over the one town's position: `Town::Get(id)` through the one
-    // binding of `OpenTTDTownOwnerByID`, which the fixture counts.
-    assert_eq!(
-        with(|w| (w.owner_reads, w.map_reads)),
-        (5, 1),
-        "placement: reads"
-    );
+    assert_eq!(with(|w| w.map_reads), 1, "placement: map reads");
     assert_eq!(
         (cost, with(|w| (w.landscape_clears, w.clears, w.animations))),
         (true, (4, 4, 4)),
@@ -917,7 +852,12 @@ fn check_placement(owner: *mut State, leaves: &Leaves, services: *mut Services) 
         "placement: (tile, house) writes"
     );
     // SAFETY: The fixture's live owner; no borrow spans these reads.
-    let (houses, ids) = unsafe { ((*owner).simulation.num_houses, (*owner).id_counts.clone()) };
+    let (houses, ids) = unsafe {
+        (
+            (*owner).cache.num_houses,
+            (*owner).cache.building_counts.id_count.clone(),
+        )
+    };
     assert_eq!(
         (with(|w| w.population), houses),
         (10, 2),
@@ -935,7 +875,7 @@ fn check_placement(owner: *mut State, leaves: &Leaves, services: *mut Services) 
                 0,
                 false
             )),
-            Presentation::UpdateVirtCoord(town_shell()),
+            Presentation::UpdateVirtCoord(owner),
             Presentation::Window(Effect::InvalidateWindowData(
                 WindowClass::WC_TOWN_DIRECTORY,
                 WindowNumber::from_base(0),
@@ -949,10 +889,10 @@ fn check_placement(owner: *mut State, leaves: &Leaves, services: *mut Services) 
         ],
         "placement: ChangePopulation presentation"
     );
-    assert_eq!(ids, [1; 5], "placement: house id counts");
+    assert_eq!(ids[..], [1; 5], "placement: house id counts");
 }
 
-/// A skipped builtin lift tick observes neither owner nor map (`town_protocol.hpp` lines 347
+/// A skipped builtin lift tick does not read the map (`town_protocol.hpp` lines 347
 /// to 352); the lift observation stays unreachable, so an eager read fails.
 #[expect(
     unsafe_code,
@@ -961,7 +901,7 @@ fn check_placement(owner: *mut State, leaves: &Leaves, services: *mut Services) 
 fn check_skipped_lift(leaves: &Leaves, services: *mut Services) {
     // SAFETY: The test's own services; no table reads them during this write.
     unsafe { (*services).tick_counter = second_tick };
-    with(|w| (w.owner_reads, w.map_reads) = (0, 0));
+    with(|w| w.map_reads = 0);
     // `AnimateTile_Town` reads `GetHouseType` of a house tile: the fixture's centre becomes
     // house 2 in the map for the call, as `MakeHouseTile` leaves it, and then clear again.
     let tile = TileIndex::from_base(2080);
@@ -981,16 +921,11 @@ fn check_skipped_lift(leaves: &Leaves, services: *mut Services) {
             .types
             .set_m8(tile, made.1.expect("a tile of the fixture map"));
     });
-    assert_eq!(
-        with(|w| (w.owner_reads, w.map_reads)),
-        (0, 0),
-        "skipped lift: reads"
-    );
+    assert_eq!(with(|w| w.map_reads), 0, "skipped lift: map reads");
 }
 
 /// D1 observation 4 (`town_protocol.hpp` lines 353 to 361): ordinary growth binds its town
-/// before walking the road; construction triggers reuse that context rather than resolve the
-/// owner again.
+/// before walking the road; construction triggers reuse that context.
 #[expect(
     unsafe_code,
     reason = "sets road_bits and borrows the fixture Services record through its raw pointer"
@@ -1013,14 +948,14 @@ fn check_bound_growth(services: *mut Services, expand: impl Fn(u8)) {
         w.writes.clear();
         w.animations = 0;
         w.house_count = 1;
-        (w.owner_reads, w.map_reads) = (0, 0);
+        w.map_reads = 0;
     });
     sync_specs();
     expand(1);
     assert_eq!(
-        with(|w| (w.writes.len(), w.animations, w.owner_reads, w.map_reads)),
-        (1, 1, 1, 1),
-        "bound growth: writes, animations, owner reads, map reads"
+        with(|w| (w.writes.len(), w.animations, w.map_reads)),
+        (1, 1, 1),
+        "bound growth: writes, animations, map reads"
     );
 }
 
@@ -1085,7 +1020,8 @@ fn protocol_checks(assertions: bool) {
     if !assertions {
         crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
     }
-    let owner = fixture_owner();
+    let towns = TestTowns::new();
+    let owner = fixture_owner(&towns);
     SPECS.with(|specs| {
         *specs.borrow_mut() = Some(crate::house::fixture::Specs::install(fixture_specs()));
     });
@@ -1100,7 +1036,7 @@ fn protocol_checks(assertions: bool) {
         engine.build_road = build_road;
         let t = TownID::from_base(0);
         engine
-            .bind(t)
+            .bind(owner)
             .expand_town(t, 1, TownExpandModes::from_base(modes));
     };
 
@@ -1121,8 +1057,7 @@ fn protocol_checks(assertions: bool) {
     unsafe {
         let counts = &mut *BUILDING_COUNTS.get();
         (counts.ids, counts.classes) = saved_counts;
-        (*services).town_count = const_default0;
-        (*services).town_next_id = no_next_town;
+        drop(towns);
         spatial::openttd_rust_town_rebuild_index(services);
         drop(Box::from_raw(regions));
     }
@@ -1131,6 +1066,4 @@ fn protocol_checks(assertions: bool) {
     crate::timer_game_common::set_calendar_date(saved_date);
     crate::command::openttd_rust_command_leave();
     OWNER.set(ptr::null_mut());
-    // SAFETY: Created by `fixture_owner`; no table or index refers to it any more.
-    drop(unsafe { Box::from_raw(owner) });
 }

@@ -17,7 +17,6 @@ struct OpenTTDObjectHiddenArea { size_t index; uint32_t first_tile; };
 #include "company_ffi.h"
 #include "town_ffi.h"
 #include "cargo_storage_ffi.h"
-struct OpenTTDTownAuthorityServices;
 struct OpenTTDWaterRestorationServices;
 struct ObjectSpec;
 struct Object;
@@ -34,7 +33,6 @@ struct OpenTTDCmdBuildObjectArea;
 struct OpenTTDBuildObjectCosts;
 struct OpenTTDBuildObjectAreaCosts;
 struct OpenTTDObjectServices {
-	const OpenTTDTownAuthorityServices *authority;
 	const OpenTTDCommandServices *command;
 	const OpenTTDCompanyServices *company;
 	const OpenTTDCommandCostServices *cost;

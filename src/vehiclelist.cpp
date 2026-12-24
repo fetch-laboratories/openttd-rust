@@ -17,7 +17,7 @@
 #include "rust/vehicle_transaction_ffi.h"
 #include "rust/vehicle_services.h"
 static void SelectionListClear(void *list) noexcept { static_cast<VehicleList *>(list)->clear(); }
-static void SelectionListPush(void *list, void *v) noexcept { static_cast<VehicleList *>(list)->push_back(static_cast<Vehicle *>(v)); }
+static void SelectionListPush(void *list, OpenTTDVehicle *v) noexcept { static_cast<VehicleList *>(list)->push_back(VehicleOf(v)); }
 const OpenTTDVehicleSelectionServices &GetRustVehicleSelectionServices() noexcept
 {
 	static const OpenTTDVehicleSelectionServices services{

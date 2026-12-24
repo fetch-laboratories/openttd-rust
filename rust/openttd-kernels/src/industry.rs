@@ -1173,7 +1173,7 @@ fn change_industry_production_news(i: *mut Industry, str: StringID, closeit: boo
     /* Set parameters of news string */
     // SAFETY: The live spec of the industry's type; one field-sized load.
     let name = || Integer(u64::from(unsafe { (*spec_of(i)).name }));
-    let town = || Integer(u64::from(town_index(i, svc).base()));
+    let town = || Integer(u64::from(town_index(i).base()));
     let headline = if str > STR_LAST_STRINGID {
         get_encoded_string(
             str,
@@ -1219,9 +1219,9 @@ pub(crate) fn industry_index(i: *const Industry) -> IndustryID {
     unsafe { (*i).index }
 }
 /// `i->town->index` of a live industry.
-pub(crate) fn town_index(i: *const Industry, svc: &Services) -> crate::town_type::TownID {
+pub(crate) fn town_index(i: *const Industry) -> crate::town_type::TownID {
     // SAFETY: A live industry; one field-sized read.
-    resolver::index(unsafe { (*i).town }, svc.resolver())
+    crate::town::index(unsafe { (*i).town })
 }
 /// Original `ReportNewsProductionChangeIndustry`: report news that industry production has
 /// changed significantly. `percent` is the percentage of change (>0 means increase, <0 means
@@ -1563,7 +1563,7 @@ fn try_build_new_industry(s: &Services) {
                 (*f).max_wait = (u32::from((*f).max_wait) + 2).min(1000) as u16;
             }
         } else {
-            advertise(ind, s);
+            advertise(ind);
             unsafe {
                 // Reduce waiting time of the industry type.
                 (*f).max_wait = ((*f).max_wait / 2).max(1);
@@ -2391,9 +2391,6 @@ crate::abi::layouts! {
         kinds,
     };
     "OpenTTDIndustryTransactionServices" ["industry"] => crate::industry::TransactionServices {
-        population,
-        town_position,
-
         set_company,
         ignore_restrictions,
         local_company,
@@ -2766,13 +2763,9 @@ mod production_policy_tests {
         drop(unsafe { Box::from_raw(owner) });
     }
 
-    /// The tables the news of an industry reach: its town's index (5) through the resolver
-    /// table.
+    /// The tables the news of an industry reach.
     fn news_services() -> Services {
         use crate::test_tables::{unreachable1, unreachable3, unreachable4};
-        extern "C" fn town_id(_: *const crate::town_type::TownHandle) -> u16 {
-            5
-        }
         crate::map_func::fixture::set(
             crate::map_func::TileTypeAllocation {
                 base: ptr::null(),
@@ -2797,14 +2790,11 @@ mod production_policy_tests {
             lifecycle: ptr::null(),
             tile: ptr::null(),
             clean_gfx: unreachable1,
-            town_id,
             unhandled: unreachable4,
             existing_town: unreachable1,
             make_town: unreachable3,
         }));
         s.transaction = Box::leak(Box::new(TransactionServices {
-            population: unreachable1,
-            town_position: unreachable1,
             set_company: unreachable1,
             ignore_restrictions: crate::test_tables::unreachable0,
             local_company: crate::test_tables::unreachable0,
@@ -2861,7 +2851,9 @@ mod production_policy_tests {
         let mut industry = record::fixture::industry(IndustryID::from_base(12));
         industry.r#type = kind;
         industry.location.tile = TileIndex::from_base(0x500);
-        industry.town = ptr::dangling_mut();
+        industry.town = Box::leak(Box::new(crate::town::record::fixture::town(
+            crate::town_type::TownID::from_base(5),
+        )));
         (Box::into_raw(Box::new(industry)), saved)
     }
     fn restore_spec(kind: IndustryType, saved: (u32, u32)) {
@@ -2892,9 +2884,9 @@ mod production_policy_tests {
             (0x0800, vec![Param::N(0x77), Param::N(5)]),
         ] {
             let (owner, saved) = news_industry(IndustryType::from_base(201), text);
-            let s = news_services();
+            let _services = news_services();
             take();
-            policy::advertise(owner, &s);
+            policy::advertise(owner);
             let event = ScriptEvent::industry_open(IndustryID::from_base(12));
             assert_eq!(
                 take(),

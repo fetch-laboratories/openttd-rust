@@ -9,6 +9,7 @@
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../industry.h"
+#include "../town.h"
 #include "abi_layout.hpp"
 #include "fixture_map.hpp"
 #include "../rust/industry_generation_adapter.hpp"
@@ -79,7 +80,7 @@ struct IndustryGenerationFixture {
 	static inline uint8_t company;
 	static inline uint32_t draws, increases, sets;
 	static inline int cancel_set, cancel_increase;
-	static inline int town; ///< The address of the one town.
+	static inline Town *town; ///< The one town.
 
 	static OpenTTDIndustryServices World()
 	{
@@ -91,9 +92,6 @@ struct IndustryGenerationFixture {
 		static auto shared = GetRustSharedServices();
 		shared.random = [](void *) noexcept -> uint32_t { ++draws; return 0; };
 		shared.town_index = [](uint32_t) noexcept -> uint16_t { return 0; };
-		shared.town_by_id = [](uint32_t) noexcept -> OpenTTDTownHandle * {
-			return reinterpret_cast<OpenTTDTownHandle *>(&town);
-		};
 		/* A map of land alone, so that the land proportion scales nothing. */
 		static OpenTTDMapStorage map;
 		map = _rust_map;
@@ -146,7 +144,8 @@ TEST_CASE("Industry - generation cancellation restores company before return")
 	/* Normal density selects the generation cancellation cases; the custom count is unused. */
 	AutoRestoreBackup density(_settings_game.difficulty.industry_density, uint8_t{4});
 	AutoRestoreBackup custom(_settings_game.game_creation.custom_industry_number, uint16_t{0});
-	REQUIRE(_industry_pool.GetNumItems() == 0);
+	REQUIRE((_industry_pool.GetNumItems() == 0 && _town_pool.GetNumItems() == 0));
+	F::town = MakeTownAtIndex(TownID(0));
 	const auto world = F::World();
 	const auto generation = F::Generation();
 	/* Borrowed views replace the owned specs only for this test; the originals return untouched. */
@@ -169,7 +168,7 @@ TEST_CASE("Industry - generation cancellation restores company before return")
 		CHECK(F::company == 9);
 		CHECK(F::draws == draws + 5U * created);
 		CHECK(_industry_pool.GetNumItems() == created);
-		for (const Industry *i : _industry_pool.Iterate()) CHECK(i->town == reinterpret_cast<Town *>(&F::town));
+		for (const Industry *i : _industry_pool.Iterate()) CHECK(i->town == F::town);
 		CHECK(F::increases == increases);
 		CHECK(F::sets == sets);
 		CHECK(*openttd_test_industry_wanted_inds() == (complete ? created << 16 : 123U));
@@ -177,6 +176,7 @@ TEST_CASE("Industry - generation cancellation restores company before return")
 		openttd_rust_pool_clean(openttd_rust_industry_pool());
 		openttd_rust_industry_initialize();
 	}
+	openttd_rust_pool_clean(openttd_rust_town_pool());
 	std::copy(saved.begin(), saved.end(), openttd_rust_industry_specs());
 }
 
@@ -282,8 +282,8 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	tile_spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(shape));
 	tile_spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(shape));
 	tile_spec->grf_prop.grffile = &tile_file;
-	/* Tile 123 is the map's only clear tile, so ClosestTownFromTile counts the towns once
-	 * there; a lookup of any other tile takes the house branch, which the fixture refuses. */
+	/* Tile 123 is the map's only clear tile, so ClosestTownFromTile finds that there
+	 * are no towns; a lookup of any other tile takes the house branch, which the fixture refuses. */
 	const OpenTTDFixtureMap map{Map::LogX(), Map::Size()};
 	for (uint32_t t = 0; t < map.size; t++) map.base[t].type = MP_HOUSE << 4;
 	map.base[123].type = MP_CLEAR << 4;
@@ -291,7 +291,7 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	shared.town_index = [](uint32_t) noexcept -> uint16_t { CHECK(false); return 0; };
 	static const OpenTTDMovementServices movement{};
 	shared.movement = &movement;
-	shared.town_count = []() noexcept -> size_t { trace.push_back(2); return 0; };
+	REQUIRE(_town_pool.GetNumItems() == 0);
 	/* Both checks reach the one shared binding: the location check with its spec's file, the shape check with its tile spec's. */
 	shared.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t, const int32_t *callback, size_t count, const GRFFile *grffile, StringID default_error) noexcept {
 		CHECK(count == 16); CHECK(default_error == STR_ERROR_SITE_UNSUITABLE);
@@ -320,7 +320,7 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 		openttd_rust_industry_location_check(&cost, 123, 7, 258, 0x12345678, 0xABCD, 2, 2, &context);
 		CHECK(cost.Succeeded());
 		CHECK(cost.GetCost() == (callback == 0xFFFF ? 0 : 789));
-		CHECK(trace == (callback == 0xFFFF ? std::vector<uint8_t>{2, 3} : std::vector<uint8_t>{2, 3, 4}));
+		CHECK(trace == (callback == 0xFFFF ? std::vector<uint8_t>{3} : std::vector<uint8_t>{3, 4}));
 		/* The shape check reads tile 456's slope in place: a north corner two above the
 		 * rest is steep (16), as the refused-slope test distinguishes. */
 		static OpenTTDFixtureMap slope_map{6, 4096};

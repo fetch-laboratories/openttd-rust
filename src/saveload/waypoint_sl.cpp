@@ -213,7 +213,7 @@ struct CHKPChunkHandler : ChunkHandler {
 				wp.town = ClosestTownFromTile(wp.xy, UINT_MAX);
 			} else if (IsSavegameVersionBefore(SLV_122)) {
 				/* Only for versions 12 .. 122 */
-				if (!Town::IsValidID(wp.town_index)) {
+				if (!_town_pool.IsValidID(wp.town_index.base())) {
 					/* Upon a corrupted waypoint we'll likely get here. The next step will be to
 					 * loop over all Ptrs procs to nullptr the pointers. However, we don't know
 					 * whether we're in the nullptr or "normal" Ptrs proc. So just clear the list
@@ -222,7 +222,7 @@ struct CHKPChunkHandler : ChunkHandler {
 					_old_waypoints.clear();
 					SlErrorCorrupt("Referencing invalid Town");
 				}
-				wp.town = Town::Get(wp.town_index);
+				wp.town = _town_pool.Get(wp.town_index.base());
 			}
 			if (IsSavegameVersionBefore(SLV_84)) {
 				wp.name = CopyFromOldName(wp.string_id);

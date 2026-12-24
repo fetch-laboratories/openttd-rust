@@ -64,7 +64,6 @@ use crate::tile_type::{TILE_HEIGHT, TileIndex};
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_economy::EconomyTime;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
-use crate::town_type::TownID;
 use crate::witness;
 use std::{ffi::c_void, ptr};
 
@@ -99,7 +98,6 @@ pub struct ResolverServices {
     pub lifecycle: *const LifecycleServices,
     pub tile: *const TileServices,
     pub clean_gfx: unsafe extern "C" fn(u32) -> u16,
-    pub town_id: unsafe extern "C" fn(*const crate::town_type::TownHandle) -> u16,
     pub unhandled: unsafe extern "C" fn(u8, bool, bool, u16),
     /// `IndustriesResolverObject::town_scope.has_value()` of a C++-built object: the scope, or
     /// null.
@@ -158,14 +156,10 @@ unsafe fn psa(industry: *const Industry) -> Option<PersistentStorageRef> {
     // SAFETY: the caller's contract.
     unsafe { PersistentStorageRef::of_shell((*industry).psa) }
 }
-/// `Town::xy`, read from the town's Rust owner.
-fn xy(town: *const TownHandle, s: &ResolverServices) -> TileIndex {
-    // SAFETY: `town` is the resolved industry's live town; the owner outlives this read.
-    unsafe { crate::town::position((s.shared().town_owner)(town)) }
-}
-/// `Town::index`.
-pub(crate) fn index(town: *const TownHandle, s: &ResolverServices) -> TownID {
-    TownID::from_base(unsafe { (s.town_id)(town.cast()) })
+/// `Town::xy`.
+fn xy(town: *const TownHandle) -> TileIndex {
+    // SAFETY: `town` is the resolved industry's live town; one field-sized read.
+    unsafe { crate::town::position(town) }
 }
 
 /// `MapNewGRFIndustryType`: map the GRF local type `grf_type` of the GRF `grf_id` to an
@@ -444,7 +438,7 @@ pub(crate) fn industries_get_variable(
             0x80 => return c.tile().base(),
             0x81 => return gb(c.tile().base(), 8, 8),
             // Pointer to the town the industry is associated with
-            0x82 => return u32::from(index(c.town, s).base()),
+            0x82 => return u32::from(crate::town::index(c.town).base()),
             // not supported
             0x83..=0x85 => debug!(grf, 0, "NewGRFs shouldn't be doing pointer magic"),
             // Number of the layout
@@ -461,12 +455,9 @@ pub(crate) fn industries_get_variable(
             // Town zone
             0x88 => {
                 return u32::from(
+                    // SAFETY: The scope's town is live, as the original reads it unchecked.
                     unsafe {
-                        crate::town::get_town_radius_group(
-                            (s.shared().town_owner)(c.town),
-                            c.tile(),
-                            s.shared().map(),
-                        )
+                        crate::town::get_town_radius_group(c.town, c.tile(), s.shared().map())
                     }
                     .to_underlying(),
                 );
@@ -475,7 +466,7 @@ pub(crate) fn industries_get_variable(
             0x89 => {
                 return s
                     .map()
-                    .distance_manhattan(xy(c.town, s), c.tile())
+                    .distance_manhattan(xy(c.town), c.tile())
                     .min(u32::from(u8::MAX));
             }
             // Lowest height of the tile
@@ -502,7 +493,7 @@ pub(crate) fn industries_get_variable(
             0x8D => {
                 return s
                     .map()
-                    .distance_square(xy(c.town, s), c.tile())
+                    .distance_square(xy(c.town), c.tile())
                     .min(u32::from(u16::MAX));
             }
             // 32 random bits
@@ -646,13 +637,13 @@ pub(crate) fn industries_get_variable(
                 true,
                 Axis::INVALID_AXIS,
             );
-            let town = (s.shared().town_owner)(c.town);
+            let town = c.town;
             (u32::from(
                 unsafe { crate::town::get_town_radius_group(town, tile, s.shared().map()) }
                     .to_underlying(),
             ) << 16)
                 | s.map()
-                    // SAFETY: `town` is the resolved industry's live town owner.
+                    // SAFETY: `town` is the resolved industry's live town.
                     .distance_manhattan(tile, unsafe { crate::town::position(town) })
                     .min(u32::from(u16::MAX))
         }
@@ -665,7 +656,7 @@ pub(crate) fn industries_get_variable(
                 true,
                 Axis::INVALID_AXIS,
             );
-            s.map().distance_square(tile, xy(c.town, s))
+            s.map().distance_square(tile, xy(c.town))
         }
         // Count of industry, distance of closest instance
         // 68 is the same as 67, but with a filtering on selected layout
@@ -729,7 +720,7 @@ pub(crate) fn industries_get_variable(
         0x80 => unsafe { super::location_tile(i) }.base(),
         0x81 => gb(unsafe { super::location_tile(i) }.base(), 8, 8),
         // Pointer to the town the industry is associated with
-        0x82 => u32::from(index(c.town, s).base()),
+        0x82 => u32::from(crate::town::index(c.town).base()),
         // not supported
         0x83..=0x85 => {
             debug!(grf, 0, "NewGRFs shouldn't be doing pointer magic");
@@ -865,14 +856,9 @@ pub(crate) fn industry_tile_get_variable(
         0x42 => {
             let town = crate::town::spatial::closest_town_from_tile(s.shared(), c.tile(), u32::MAX);
             u32::from(
-                unsafe {
-                    crate::town::get_town_radius_group(
-                        (s.shared().town_owner)(town),
-                        c.tile(),
-                        s.shared().map(),
-                    )
-                }
-                .to_underlying(),
+                // SAFETY: The closest town of a tile is live; the original reads it unchecked.
+                unsafe { crate::town::get_town_radius_group(town, c.tile(), s.shared().map()) }
+                    .to_underlying(),
             )
         }
         // Relative position
@@ -1937,7 +1923,6 @@ crate::abi::layouts! {
         lifecycle,
         tile,
         clean_gfx,
-        town_id,
         unhandled,
         existing_town,
         make_town,
@@ -1960,18 +1945,6 @@ mod tests {
     static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
-    }
-
-    /// Two towns, any non-null addresses.
-    static TOWNS: [u8; 2] = [0; 2];
-    fn town_handle(town: usize) -> *mut crate::town_type::TownHandle {
-        (&raw const TOWNS[town]).cast_mut().cast()
-    }
-    extern "C" fn town_owner(_: *const crate::town_type::TownHandle) -> *mut crate::town::State {
-        ptr::null_mut()
-    }
-    extern "C" fn town_index(_: *const crate::town_type::TownHandle) -> u16 {
-        7
     }
 
     /// The sprite-group table the test's resolver table returns, over that resolver table.
@@ -2011,20 +1984,10 @@ mod tests {
                 .spritegroups[default] = &raw const root.base;
         }
         let shared = Box::leak(Box::new(crate::services::Services {
-            town_owner,
             sprite_groups: common,
             ..crate::test_tables::SHARED
         }));
-        // `TownScope::new` reads the town's owner and index through the house table.
-        let authority = Box::leak(Box::new(crate::town::AuthorityServices { town_index }));
-        let houses = Box::leak(Box::new(crate::town::house::HouseServices {
-            authority,
-            ..crate::town::house::HouseServices::TEST_TABLE
-        }));
-        let towns = Box::leak(Box::new(crate::town::Leaves {
-            houses,
-            ..crate::test_tables::TOWN_LEAVES
-        }));
+        let towns: *const crate::town::Leaves = ptr::null();
         let house_table = Box::leak(Box::new(crate::town::resolver::town_scope_table(
             towns, shared,
         )));
@@ -2040,12 +2003,17 @@ mod tests {
             )),
             Ordering::SeqCst,
         );
+        let towns = [0, 1].map(|index| {
+            ptr::from_mut(Box::leak(Box::new(crate::town::record::fixture::town(
+                crate::town_type::TownID::from_base(index),
+            ))))
+        });
         for (index, readonly) in [
             (IndustryID::from_base(4), false),
             (IndustryID::Invalid, true),
         ] {
             let mut indus = industry(index);
-            indus.town = town_handle(0);
+            indus.town = towns[0];
             indus.r#type = IndustryType::from_base(3);
             let indus = &raw mut indus;
             let mut object = IndustriesResolverObject::new(
@@ -2060,7 +2028,7 @@ mod tests {
             let first = ptr::from_ref(object.town_scope.as_ref().expect("the held town scope"));
             // SAFETY: The live local industry, which the object holds by address.
             unsafe {
-                (*indus).town = town_handle(1);
+                (*indus).town = towns[1];
                 (*indus).index = if readonly {
                     IndustryID::from_base(4)
                 } else {
@@ -2070,7 +2038,7 @@ mod tests {
             assert_eq!(object.resolve_callback(RegisterSpan::EMPTY), 0);
             let held = object.town_scope.as_ref().expect("the held town scope");
             assert_eq!(ptr::from_ref(held), first);
-            assert_eq!((held.town(), held.readonly()), (town_handle(0), readonly));
+            assert_eq!((held.town(), held.readonly()), (towns[0], readonly));
         }
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);
     }

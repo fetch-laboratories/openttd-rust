@@ -25,7 +25,7 @@ static struct AircraftBoundaryProbe {
 	OpenTTDVehicleRefitServices refit{};
 	OpenTTDVehicleVisits visits{};
 	uint64_t blocks = UINT64_MAX;
-	unsigned orders = 0, deleted = 0, moves = 0;
+	unsigned orders = 0, deleted = 0, moves = 0, shadow_moves = 0;
 	OpenTTDConsistState consist{};
 
 
@@ -48,8 +48,9 @@ static void AircraftDirectBoundary()
 	p.record.consist = &p.consist;
 	p.record.shell = reinterpret_cast<OpenTTDVehicleShell *>(&p.record);
 	p.record.type = 3;
+	p.record.index = 17;
 	p.record.z_pos = 1;
-	p.shadow.type = 3; p.shadow.subtype = 4; p.record.next = &p.shadow;
+	p.shadow.type = 3; p.shadow.subtype = 4; p.shadow.index = 18; p.record.next = &p.shadow;
 	p.shadow.shell = reinterpret_cast<OpenTTDVehicleShell *>(&p.shadow);
 	p.leaves = AircraftTestLeaves(p.vehicle_services, p.shared_services);
 	auto &vehicle = p.vehicle_services;
@@ -71,8 +72,8 @@ static void AircraftDirectBoundary()
 	p.refit.common = &p.common;
 	p.visits.refit = &p.refit;
 	vehicle.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &aircraft_probe.order_owner->services; };
-	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicleShell *shell, int32_t reason) noexcept {
-		CHECK(static_cast<void *>(shell) == aircraft_probe.vehicle.handle && reason == -2);
+	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicle *record, int32_t reason) noexcept {
+		CHECK(record == aircraft_probe.vehicle.handle && reason == -2);
 		auto v = aircraft_probe.vehicle;
 		CHECK(aircraft_probe.live);
 		aircraft_probe.orders++;
@@ -108,9 +109,8 @@ static void AircraftDirectBoundary()
 	}>(shared, engine_record);
 	p.record.subtype = 2;
 	p.states = openttd_rust_vehicle_record_new(nullptr, VEH_AIRCRAFT);
-	p.vehicle = {&p.record, p.states->aircraft, 17};
+	p.vehicle = {&p.record, p.states->aircraft};
 	p.record.aircraft = p.shadow.aircraft = p.vehicle.state;
-	resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 18; };
 	CHECK(openttd_test_aircraft_event(&leaves, p.vehicle, false));
 	CHECK(p.orders == 1 && p.vehicle.state->pos == 19 && p.vehicle.state->cached_max_range == 41 && p.vehicle.state->cached_max_range_sqr == 1681);
 	CHECK(p.record.cached_max_speed == 2560 && p.record.cached_cargo_age_period == 71 && p.shadow.cached_cargo_age_period == 71);
@@ -128,7 +128,7 @@ static void AircraftDirectBoundary()
 	auto second = p.order_owner->OrderAt(0);
 	openttd_rust_order_vector_insert(&p.order_owner->list->orders, 1, &second);
 	p.order_owner->vehicle->current_order.Get().type = 0;
-	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicleShell *, int32_t reason) noexcept {
+	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicle *, int32_t reason) noexcept {
 		CHECK(reason == -2 || reason == 0);
 		if (reason == -2) aircraft_probe.order_owner->vehicle->current_order.Get().type = 5;
 		if (reason == 0) {
@@ -164,7 +164,7 @@ static void AircraftDirectBoundary()
 	p.record.subtype = 0; p.record.type = 4; p.record.direction = 4; p.record.z_pos = 0; p.record.cached_max_speed = 1;
 	uint8_t disaster_flags = 0;
 	int32_t min = 0, max = 0;
-	OpenTTDAircraftVehicle disaster{&p.record, nullptr, 81};
+	OpenTTDAircraftVehicle disaster{&p.record, nullptr};
 	openttd_rust_aircraft_flight_bounds(&leaves, disaster, &min, &max);
 	CHECK(min == 30 && max == 270);
 	CHECK(openttd_rust_aircraft_flight_level(&leaves, disaster, &disaster_flags, false) == 1 && disaster_flags == 4);
@@ -184,8 +184,9 @@ static void AircraftPhaseBoundary()
 	p.record.consist = &p.consist;
 	p.record.shell = reinterpret_cast<OpenTTDVehicleShell *>(&p.record);
 	p.record.type = 3;
+	p.record.index = 17;
 	p.record.z_pos = 1;
-	p.shadow.type = 3; p.shadow.subtype = 4; p.record.next = &p.shadow;
+	p.shadow.type = 3; p.shadow.subtype = 4; p.shadow.index = 18; p.record.next = &p.shadow;
 	p.shadow.shell = reinterpret_cast<OpenTTDVehicleShell *>(&p.shadow);
 	p.leaves = AircraftTestLeaves(p.vehicle_services, p.shared_services);
 	auto &v = p.vehicle_services;
@@ -194,15 +195,14 @@ static void AircraftPhaseBoundary()
 	static OpenTTDFixtureMap map{6, 4096};
 	s.map = &map.statics;
 	const std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> states{openttd_rust_vehicle_record_new(nullptr, VEH_AIRCRAFT), openttd_rust_vehicle_record_delete};
-	p.vehicle = {&p.record, states->aircraft, 17};
+	p.vehicle = {&p.record, states->aircraft};
 
 	p.record.tick_counter = 7;
 	p.consist.current_order_time = 40;
-	p.shadow.next = &p.rotor; p.rotor.type = 3; p.rotor.subtype = 6; p.rotor.vehstatus = 1;
+	p.shadow.next = &p.rotor; p.rotor.type = 3; p.rotor.subtype = 6; p.rotor.index = 19; p.rotor.vehstatus = 1;
 	p.rotor.shell = reinterpret_cast<OpenTTDVehicleShell *>(&p.rotor);
 	p.record.aircraft = p.shadow.aircraft = p.rotor.aircraft = states->aircraft;
 	static OpenTTDVehicleResolverServices resolver{};
-	resolver.index = [](OpenTTDVehicle *record) noexcept -> uint32_t { return record == &aircraft_probe.shadow ? 18 : 19; };
 	resolver.capabilities = &AircraftTestCapabilities(v, s);
 	resolver.shared = &s;
 	resolver.vehicle = &v;
@@ -211,7 +211,7 @@ static void AircraftPhaseBoundary()
 	p.order_owner = std::make_unique<ControllerOrders>(&v);
 	p.record.orders = p.order_owner->vehicle.get();
 	v.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &aircraft_probe.order_owner->services; };
-	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicleShell *, int32_t reason) noexcept { CHECK(reason == -2); aircraft_probe.orders++; aircraft_probe.order_owner->vehicle->current_order.Get().type = 4; };
+	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicle *, int32_t reason) noexcept { CHECK(reason == -2); aircraft_probe.orders++; aircraft_probe.order_owner->vehicle->current_order.Get().type = 4; };
 	v.visits = []() noexcept -> const OpenTTDVehicleVisits * { return nullptr; };
 	CHECK(openttd_rust_aircraft_tick(&leaves, p.vehicle));
 	CHECK(p.record.tick_counter == 8 && p.record.running_ticks == 1 && p.orders == 2 && p.consist.current_order_time == 41);
@@ -241,13 +241,20 @@ static void AircraftPhaseBoundary()
 	static OpenTTDMovementServices movement{};
 	movement.shared = &movement_world;
 	s.movement = &movement;
-	leaves.copy_sprite = [](OpenTTDVehicle *, OpenTTDVehicle *) noexcept {};
-	v.base_viewport = [](OpenTTDVehicle *) noexcept {};
+	/* SetAircraftPosition copies the active sprites to the shadow, without their palettes, before
+	 * it updates the shadow's viewport. */
+	p.record.sprite_seq = {{{{1001, 51}, {1002, 52}, {1003, 53}}}, 2};
+	p.shadow.sprite_seq = {{{{2001, 61}, {2002, 62}, {2003, 63}}}, 3};
+	v.base_viewport = [](OpenTTDVehicle *vehicle) noexcept {
+		if (vehicle != &aircraft_probe.shadow) return;
+		CHECK((vehicle->sprite_seq.count == 2 && vehicle->sprite_seq.seq[0] == PalSpriteID{1001, 0} && vehicle->sprite_seq.seq[1] == PalSpriteID{1002, 0} && vehicle->sprite_seq.seq[2] == PalSpriteID{2003, 63}));
+		aircraft_probe.shadow_moves++;
+	};
 	CHECK(openttd_test_aircraft_event(&leaves, p.vehicle, false));
 	CHECK(p.moves == 1 && p.record.x_pos == 1 && p.record.y_pos == 0 && p.record.progress == 1);
 	p.record.subtype = 2; p.record.z_pos = 1;
 	openttd_rust_aircraft_position(&leaves, p.vehicle, 1, 0, 1);
-	CHECK(p.moves == 2 && p.record.z_pos == 25);
+	CHECK(p.moves == 2 && p.shadow_moves == 2 && p.record.z_pos == 25);
 	openttd_rust_occupancy_update(nullptr, p.vehicle.handle, true);
 	openttd_rust_occupancy_update(nullptr, &aircraft_probe.shadow, true);
 	std::printf("aircraft rotor/order/loading phases and post-dirty motion mutation passed\n"); _vehicle_start_stop_dirty = nullptr;

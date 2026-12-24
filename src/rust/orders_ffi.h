@@ -98,7 +98,6 @@ void openttd_rust_backup_tile_clear(uint32_t, uint8_t, const OpenTTDOrdersLeaves
 void openttd_rust_backup_vehicle_clear(OpenTTDVehicle *);
 uint64_t openttd_rust_orders_start_tick(int32_t, const OpenTTDOrdersLeaves *);
 int32_t openttd_rust_orders_start_date(uint64_t, const OpenTTDOrdersLeaves *);
-void openttd_rust_consist_copy(OpenTTDConsistState *, const OpenTTDConsistState *);
 void openttd_rust_consist_reset(OpenTTDConsistState *);
 OpenTTDOrderListRecord *openttd_rust_order_list_new();
 void openttd_rust_order_list_delete(OpenTTDOrderListRecord *);

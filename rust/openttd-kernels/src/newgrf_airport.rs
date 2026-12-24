@@ -1251,16 +1251,10 @@ impl AirportTileScopeResolver {
             0x42 => {
                 let town =
                     crate::town::spatial::closest_town_from_tile(shared, this_tile, u32::MAX);
-                // SAFETY: The town's live owner.
+                // SAFETY: The closest town is live.
                 u32::from(
-                    unsafe {
-                        crate::town::get_town_radius_group(
-                            (shared.town_owner)(town),
-                            this_tile,
-                            shared.map(),
-                        )
-                    }
-                    .to_underlying(),
+                    unsafe { crate::town::get_town_radius_group(town, this_tile, shared.map()) }
+                        .to_underlying(),
                 )
             }
 

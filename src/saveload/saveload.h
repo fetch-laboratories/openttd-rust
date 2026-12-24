@@ -614,10 +614,10 @@ public:
 
 /** Type of reference (#SLE_REF, #SLE_CONDREF). */
 enum SLRefType : uint8_t {
-	REF_VEHICLE        =  1, ///< Load/save a reference to a vehicle.
+	REF_VEHICLE        =  1, ///< Load/save a reference to a vehicle, held as its shared record.
 	REF_STATION        =  2, ///< Load/save a reference to a station.
 	REF_TOWN           =  3, ///< Load/save a reference to a town.
-	REF_VEHICLE_OLD    =  4, ///< Load/save an old-style reference to a vehicle (for pre-4.4 savegames).
+	REF_VEHICLE_OLD    =  4, ///< Load/save an old-style reference to a vehicle (for pre-4.4 savegames), held as its shared record.
 	REF_ROADSTOPS      =  5, ///< Load/save a reference to a bus/truck stop.
 	REF_ENGINE_RENEWS  =  6, ///< Load/save a reference to an engine renewal (autoreplace).
 	REF_CARGO_PACKET   =  7, ///< Load/save a reference to a cargo packet.
@@ -625,8 +625,6 @@ enum SLRefType : uint8_t {
 	REF_STORAGE        =  9, ///< Load/save a reference to a persistent storage.
 	REF_LINK_GRAPH     = 10, ///< Load/save a reference to a link graph.
 	REF_LINK_GRAPH_JOB = 11, ///< Load/save a reference to a link graph job.
-	REF_VEHICLE_RECORD = 12, ///< Internal: a vehicle reference held as its shared record, encoded as #REF_VEHICLE.
-	REF_VEHICLE_RECORD_OLD = 13, ///< Internal: a vehicle record reference encoded as #REF_VEHICLE_OLD.
 };
 
 /**

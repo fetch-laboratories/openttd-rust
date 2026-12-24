@@ -673,8 +673,6 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 static const OpenTTDIndustryTransactionServices &GetIndustryTransactionServices()
 {
 	static const OpenTTDIndustryTransactionServices services = {
-		.population = [](const OpenTTDTownHandle *town) noexcept -> uint32_t { return reinterpret_cast<const Town *>(town)->cache.population; },
-		.town_position = OpenTTDTownTile,
 		.set_company = [](uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); },
 		.ignore_restrictions = []() noexcept -> bool { return _ignore_industry_restrictions; },
 		.local_company = []() noexcept -> bool { return IsLocalCompany(); },

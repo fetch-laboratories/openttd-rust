@@ -1123,19 +1123,13 @@ impl ResolverObject {
     /// # Safety
     /// The module's contract, and `group` is a `RealSpriteGroup`.
     #[expect(unsafe_code, reason = "the module's contract")]
-    unsafe fn resolve_real(
-        s: &Services,
-        ro: *mut Self,
-        group: *const SpriteGroup,
-    ) -> *const SpriteGroup {
+    unsafe fn resolve_real(ro: *mut Self, group: *const SpriteGroup) -> *const SpriteGroup {
         // SAFETY: The module's contract.
         unsafe {
             match (*ro).scopes.resolver_class {
-                ResolverClass::VEHICLE => crate::newgrf_vehicle::resolve_real(
-                    &*s.vehicle,
-                    (*ro).scopes.self_scope.data.vehicle,
-                    group,
-                ),
+                ResolverClass::VEHICLE => {
+                    crate::newgrf_vehicle::resolve_real((*ro).scopes.self_scope.data.vehicle, group)
+                }
                 ResolverClass::STATION => {
                     crate::newgrf_station::StationResolverObject::resolve_real(
                         (*ro).scopes.self_scope.data.station,
@@ -2673,7 +2667,7 @@ unsafe fn resolve_real_sprite_group(
     ro: *mut ResolverObject,
 ) -> ResolverResult {
     // SAFETY: The module's contract.
-    unsafe { SpriteGroup::resolve(s, ResolverObject::resolve_real(s, ro, group), ro, false) }
+    unsafe { SpriteGroup::resolve(s, ResolverObject::resolve_real(ro, group), ro, false) }
 }
 
 /// The sprite-group table: the profiler, the bindings of a C++-built object, the unported

@@ -24,7 +24,7 @@ pub struct Services {
 unsafe fn sell(s: &Services, out: *mut CommandCost, flags: DoCommandFlags, v: VehicleRef) {
     let c = s.build.refit.common;
     let b = c.base;
-    let id = v.index(b.groups.vehicles.newgrf());
+    let id = v.index();
     crate::command::command_do(
         b.commands,
         Cost(out, b.cost),
@@ -55,7 +55,7 @@ unsafe fn copy_group(
 ) {
     let b = s.build.refit.common.base;
     let group_id = old.group_id();
-    let veh_id = new.index(b.groups.vehicles.newgrf());
+    let veh_id = new.index();
     crate::command::command_do(
         b.commands,
         Cost(out, b.cost),
@@ -95,7 +95,6 @@ unsafe fn orders(
         crate::tile_type::TileIndex::from_base(0),
         flags,
         |flags| {
-            let base = c.orders.base;
             crate::orders::cmd_clone_order(
                 c.orders,
                 Cost(out, b.cost),
@@ -106,8 +105,8 @@ unsafe fn orders(
                     } else {
                         CloneOptions::CO_COPY
                     },
-                    veh_dst: new.index(base.newgrf()),
-                    veh_src: old.index(base.newgrf()),
+                    veh_dst: new.index(),
+                    veh_src: old.index(),
                 },
             );
         },
@@ -293,10 +292,10 @@ unsafe fn cmd_clone_vehicle(
                             part,
                             flags,
                             super::rail::CmdMoveRailVehicle {
-                                src_veh: w.index(newgrf),
+                                src_veh: w.index(),
                                 dest_veh: w_rear
                                     .unwrap_or_else(|| crate::services_assert::not_reached())
-                                    .index(newgrf),
+                                    .index(),
                                 move_chain: true,
                             },
                         )
@@ -340,7 +339,7 @@ unsafe fn cmd_clone_vehicle(
     };
     if flags.test(DoCommandFlag::Execute) && v_front.r#type() == VehicleType::VEH_TRAIN {
         /* for trains this needs to be the front engine due to the callback function */
-        new_veh_id = built(w_front).index(newgrf).base();
+        new_veh_id = built(w_front).index().base();
     }
     if flags.test(DoCommandFlag::Execute) {
         /* Cloned vehicles belong to the same group */
@@ -364,7 +363,7 @@ unsafe fn cmd_clone_vehicle(
                 /* Find out what's the best sub type */
                 let subtype = (c.transactions.get_best_fitting_sub_type)(v, cw, v.cargo_type());
                 if cw.cargo_type() != v.cargo_type() || cw.cargo_subtype() != subtype {
-                    let id = cw.index(newgrf);
+                    let id = cw.index();
                     let cargo = v.cargo_type();
                     crate::command::command_do(
                         b.commands,
@@ -456,14 +455,9 @@ unsafe fn cmd_clone_vehicle(
             return invalid;
         }
         /* Now clone the vehicle's name, if it has one. */
-        if (b.name)(v_front.shell().cast()).size != 0 {
+        if v_front.name().size != 0 {
             unsafe {
-                super::clone_name::clone_name(
-                    c,
-                    s.parse_suffix,
-                    v_front.shell().cast(),
-                    w_front.shell().cast(),
-                );
+                super::clone_name::clone_name(c, s.parse_suffix, v_front, w_front);
             };
         }
         /* Since we can't estimate the cost of cloning a vehicle accurately we must

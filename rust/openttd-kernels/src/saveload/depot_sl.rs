@@ -14,10 +14,11 @@ use super::object::sl_object;
 use super::staged_texts::StagedTexts;
 use super::{
     ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
-    iterate_array, set_array_index, shared_services, version_before,
+    iterate_array, set_array_index, version_before,
 };
 use crate::depot_base::{DEPOT_POOL, Depot, DepotRef, iterate_depots};
 use crate::depot_type::DepotID;
+use crate::town::record::TOWN_POOL;
 use std::cell::Cell;
 use std::mem::offset_of;
 use std::ptr;
@@ -150,18 +151,14 @@ impl RustChunkHandler for DeptChunkHandler {
         Ok(())
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the reference number `load` stored is a uint16_t"
-    )]
     fn fix_pointers(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let (name, town_index) = (depot_name(), Cell::new(0));
         let description = depot_desc(name.addresses(), town_index.as_ptr());
         for depot in iterate_depots() {
             sl_object(services, depot.0.cast(), &description)?;
             if version_before(SaveLoadVersion::SLV_141) {
-                let town = depot.town().addr() as u32;
-                depot.set_town((shared_services(services).town_by_id)(town));
+                let town = depot.town().addr();
+                depot.set_town(TOWN_POOL.get_at(town));
             }
         }
         Ok(())

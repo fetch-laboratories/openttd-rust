@@ -35,15 +35,6 @@ inline bool OpenTTDEditor() noexcept { return _game_mode == GM_EDITOR; }
 inline LandscapeType OpenTTDLandscape() noexcept { return _settings_game.game_creation.landscape; }
 /* One byte conversion at the FFI boundary; the native service keeps its enum. */
 inline uint8_t OpenTTDLandscapeValue() noexcept { return to_underlying(OpenTTDLandscape()); }
-struct OpenTTDTownState;
-struct OpenTTDTownRef;
-struct OpenTTDTownHandle;
-struct Town;
-inline uint16_t RustTownAuthorityIndex(const OpenTTDTownHandle *town) noexcept { return reinterpret_cast<const Town *>(town)->index.base(); }
-inline uint32_t OpenTTDTownTile(const OpenTTDTownHandle *town) noexcept { return reinterpret_cast<const Town *>(town)->xy.base(); }
-Town *OpenTTDTownShellByID(uint32_t id) noexcept;
-OpenTTDTownState *OpenTTDTownOwnerByID(uint32_t id) noexcept;
-OpenTTDTownRef OpenTTDTownResolveByID(uint32_t id) noexcept;
 inline bool OpenTTDExchangeGeneratingWorld(bool value) noexcept { return std::exchange(_generating_world, value); }
 void OpenTTDAssertTownGenerationContext() noexcept;
 #endif /* RUST_ENVIRONMENT_SERVICES_H */

@@ -118,7 +118,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.objectives = GetRustObjectivesServices,
 		.settings = GetRustSettingServices,
 		.station_lifecycle = RustStationLifecycleServices,
-		.subsidies = RustSubsidyServices,
 		.allocate_company = Co_allocate_company,
 		.allow_list_add = Co_allow_list_add,
 		.allow_list_remove = Co_allow_list_remove,

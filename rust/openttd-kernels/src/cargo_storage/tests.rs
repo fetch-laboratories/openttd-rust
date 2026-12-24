@@ -15,7 +15,6 @@ use std::cell::{Cell, RefCell};
 use std::sync::MutexGuard;
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static CAPACITY_CALLS: RefCell<Vec<(&'static str, u8)>> = const { RefCell::new(Vec::new()) };
     /// The raw draws `random_range` scales, in order; zero once they run out.
     static DRAWS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
@@ -636,10 +635,9 @@ mod payment {
         pub(super) static LIST: Cell<*mut CargoList> = const { Cell::new(std::ptr::null_mut()) };
         /// Each income callback: final delivery, pieces, the list's total at the call.
         pub(super) static INCOME: RefCell<Vec<(bool, u32, u32)>> = const { RefCell::new(Vec::new()) };
-        /// Whether the final delivery reached its station's town.
-        pub(super) static DELIVERY: Cell<bool> = const { Cell::new(false) };
         static FINANCES: Cell<*mut crate::company::Finances> = const { Cell::new(std::ptr::null_mut()) };
-        static TOWN: Cell<*mut crate::town::State> = const { Cell::new(std::ptr::null_mut()) };
+        /// The station's town.
+        static TOWN: Cell<*mut crate::town::Town> = const { Cell::new(std::ptr::null_mut()) };
         static SUBSIDIES: Cell<*const crate::subsidy::Services> = const { Cell::new(std::ptr::null()) };
         static CATCHMENT: Cell<*const crate::station::CatchmentServices> = const { Cell::new(std::ptr::null()) };
         /// `_settings_game.economy.feeder_payment_share`.
@@ -663,7 +661,7 @@ mod payment {
         INCOME.with(|calls| {
             calls
                 .borrow_mut()
-                .push((DELIVERY.get(), (var18 >> 16) & 0xFF, total));
+                .push((delivered_to_town(), (var18 >> 16) & 0xFF, total));
         });
         crate::newgrf_spritegroup::ResolverResult::CallbackResult(7).into()
     }
@@ -675,21 +673,16 @@ mod payment {
     extern "C" fn subsidies() -> *const crate::subsidy::Services {
         SUBSIDIES.get()
     }
-    extern "C" fn no_source_flag(
-        _: crate::town_type::TownID,
-        _: crate::subsidy_type::PartOfSubsidy,
-    ) -> bool {
-        false
-    }
     extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
     }
-    extern "C" fn town_owner(_: *const crate::town_type::TownHandle) -> *mut crate::town::State {
-        DELIVERY.set(true);
-        TOWN.get()
-    }
-    extern "C" fn town_id(_: *const crate::town_type::TownHandle) -> u16 {
-        0
+    /// Whether the final delivery reached its station's town.
+    #[expect(unsafe_code, reason = "reads the fixture's town")]
+    pub(super) fn delivered_to_town() -> bool {
+        // SAFETY: The fixture's leaked town; the borrow ends with the walk.
+        unsafe { &(*TOWN.get()).received }
+            .iter()
+            .any(|r| r.new_act != 0)
     }
 
     /// The storage table `s` with the payment's tables and the shared table the transfer
@@ -709,7 +702,7 @@ mod payment {
         crate::cargo_registry::TestCargoRegistry,
     ) {
         INCOME.with(|calls| calls.borrow_mut().clear());
-        DELIVERY.set(false);
+        TOWN.set(Box::into_raw(Box::default()));
         let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses {
             feeder_payment_share: FEEDER_PAYMENT_SHARE.with(Cell::as_ptr),
             ..crate::settings_type::SettingAddresses::NULL
@@ -717,11 +710,10 @@ mod payment {
         let mut shared = crate::services::fixture(std::ptr::null_mut(), draw);
         shared.settings = settings;
         shared.station_catchment = station_catchment;
-        shared.town_owner = town_owner;
         shared.sprite_groups = sprite_groups;
         let (station_pool, station) =
             crate::test_kit::TestStations::one(StationID::from_base(200), |st| {
-                crate::base_station_base::set_town(st, std::ptr::dangling());
+                crate::base_station_base::set_town(st, TOWN.get());
             });
         // SAFETY: `station` is the live station record created directly above.
         unsafe {
@@ -736,7 +728,6 @@ mod payment {
         })));
         SUBSIDIES.set(Box::leak(Box::new(crate::subsidy::Services {
             shared,
-            has_source_flag: no_source_flag,
             ..crate::test_tables::SUBSIDY
         })));
         // Company 0, whose finances the delivery counts.
@@ -746,7 +737,6 @@ mod payment {
                 .add(crate::company_type::CompanyID::from_base(0), |_| {})
                 .finances(),
         );
-        TOWN.set(crate::town::openttd_rust_town_new());
         // A valid spec with payment 1024 and the profit callback, which answers 7:
         // `1024 * 7 * pieces / 8192`.
         let registry = crate::cargo_registry::TestCargoRegistry::new()
@@ -770,7 +760,6 @@ mod payment {
         let resolver: &'static _ =
             Box::leak(Box::new(crate::industry::resolver::ResolverServices {
                 shared,
-                town_id,
                 ..crate::test_tables::INDUSTRY_RESOLVER
             }));
         let payment: &'static _ = Box::leak(Box::new(crate::cargo_payment::Services {
@@ -860,7 +849,7 @@ fn stage_order_and_payment_getter_reentry() {
         assert_eq!(fields(veh).feeder_share, 7);
         assert_eq!((*state).visual_transfer, 7);
         // A transfer delivers nothing.
-        assert!(!payment::DELIVERY.get());
+        assert!(!payment::delivered_to_town());
         assert!(crate::cargo_payment::cargo_delivery_destinations_is_empty());
         assert_eq!(
             VehicleCargoList::unload(
@@ -1078,38 +1067,6 @@ fn truncate_fills_the_per_source_map() {
     }
 }
 
-/// One train part: its shell-side cargo fields and its canonical record.
-struct Part {
-    id: u8,
-    list: *mut CargoList,
-    record: *mut crate::vehicle_base::VehicleRecord,
-}
-/// The part whose record is `v`, borrowed only for the caller's synchronous scope.
-///
-/// The caller must ensure no write to the `Part` occurs while the returned reference is live.
-#[expect(
-    unsafe_code,
-    reason = "the fixture builds, reads or frees raw lists, packets and records"
-)]
-unsafe fn part_of<'a>(v: *mut crate::vehicle_base::VehicleRecord) -> &'a Part {
-    // SAFETY: `v` belongs to a live `OwnedPart` whose raw heap pointer is stored as its shell,
-    // and the caller limits this borrow to a synchronous read with no concurrent writes.
-    unsafe { &*VehicleRef::of(v).shell().cast::<Part>() }
-}
-/// `v->cargo`, the read the typed path makes once for each part it visits.
-#[expect(
-    unsafe_code,
-    reason = "the fixture builds, reads or frees raw lists, packets and records"
-)]
-unsafe extern "C" fn capacity_owner(
-    v: *mut crate::vehicle_base::VehicleRecord,
-) -> *const VehicleCargoList {
-    // SAFETY: the caller guarantees `v` is a live record created by `part`, and this borrow
-    // ends before returning with no concurrent writes.
-    let part = unsafe { part_of(v) };
-    CAPACITY_CALLS.with(|calls| calls.borrow_mut().push(("read", part.id)));
-    vehicle(part.list)
-}
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static STORAGE: Cell<*const Services> = const { Cell::new(std::ptr::null()) };
@@ -1121,55 +1078,29 @@ thread_local! {
 unsafe extern "C" fn capacity_storage() -> *const Services {
     STORAGE.get()
 }
-/// The vehicle resolver the two autoreplace bodies read `v->cargo` and the storage through.
+/// The vehicle resolver the two autoreplace bodies read the storage through.
 fn capacity_services(s: &Services) -> crate::newgrf_vehicle::Services {
     STORAGE.set(s);
-    crate::newgrf_vehicle::test_table_with_members(crate::test_tables::unreachable1, capacity_owner)
-        .with_cargo_storage(capacity_storage)
+    crate::newgrf_vehicle::TEST_TABLE.with_cargo_storage(capacity_storage)
 }
-/// Owns a heap-allocated [`Part`] and its linked `CargoList` and `VehicleRecord`
-/// via raw pointers so moving the wrapper does not alias the shell pointer published in the record.
-struct OwnedPart(*mut Part);
+/// One train part: a vehicle record of its own, with the cargo list the record holds.
+struct OwnedPart(*mut crate::vehicle_base::VehicleRecord);
 
 impl OwnedPart {
-    #[expect(
-        unsafe_code,
-        reason = "the fixture builds, reads or frees raw lists, packets and records"
-    )]
     fn list(&self) -> *mut CargoList {
-        // SAFETY: `self.0` stays live until `Drop` with no concurrent writes.
-        unsafe { (*self.0).list }
+        self.head().cargo().cast()
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "the fixture builds, reads or frees raw lists, packets and records"
-    )]
     fn record(&self) -> *mut crate::vehicle_base::VehicleRecord {
-        // SAFETY: `self.0` stays live until `Drop` with no concurrent writes.
-        unsafe { (*self.0).record }
+        self.0
     }
 
     fn head(&self) -> VehicleRef {
         VehicleRef::of(self.record())
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "the fixture builds, reads or frees raw lists, packets and records"
-    )]
-    fn set_id(&self, id: u8) {
-        // SAFETY: `self.0` stays live until `Drop`, with no active shared borrow.
-        unsafe { (*self.0).id = id };
-    }
-
-    #[expect(
-        unsafe_code,
-        reason = "the fixture builds, reads or frees raw lists, packets and records"
-    )]
     fn set_cargo(&self, cargo: u8) {
-        // SAFETY: `self.0` stays live until `Drop`, with no active shared borrow.
-        VehicleRef::of(unsafe { (*self.0).record }).set_cargo_type(CargoType::from_base(cargo));
+        self.head().set_cargo_type(CargoType::from_base(cargo));
     }
 }
 
@@ -1179,36 +1110,17 @@ impl Drop for OwnedPart {
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
     fn drop(&mut self) {
-        // SAFETY: `self.0` owns live `Part`, `CargoList` and `VehicleRecord` allocations.
-        // Reclaim `self.0` only after `VehicleRecord::delete` destroys the record referencing it.
-        unsafe {
-            let list = (*self.0).list;
-            let record = (*self.0).record;
-            clean(list);
-            crate::vehicle_base::VehicleRecord::delete(record);
-            drop(Box::from_raw(self.0));
-        }
+        // SAFETY: The part's own record, released once.
+        unsafe { crate::vehicle_base::VehicleRecord::delete(self.0) };
     }
 }
-#[expect(
-    unsafe_code,
-    reason = "the fixture builds, reads or frees raw lists, packets and records"
-)]
 fn part(cap: u16) -> OwnedPart {
-    let ptr = Box::into_raw(Box::new(Part {
-        id: 0,
-        list: list(true),
-        record: std::ptr::null_mut(),
-    }));
     let record = crate::vehicle_base::VehicleRecord::new(
-        ptr.cast(),
+        std::ptr::null_mut(),
         crate::vehicle_type::VehicleType::VEH_TRAIN,
     );
     VehicleRef::of(record).set_cargo_cap(cap);
-    // SAFETY: `ptr` and `record` were just allocated and remain exclusively owned by the
-    // returned `OwnedPart`.
-    unsafe { (*ptr).record = record };
-    OwnedPart(ptr)
+    OwnedPart(record)
 }
 #[expect(
     unsafe_code,
@@ -1222,10 +1134,7 @@ fn link(parts: &[OwnedPart]) {
 }
 fn articulate(part: &OwnedPart) {
     let v = part.head();
-    v.set_subtype(crate::base_bitset_type::set_u8(
-        v.subtype(),
-        crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.to_underlying(),
-    ));
+    v.set_subtype(crate::ground_vehicle::set_articulated_part(v.subtype()));
 }
 fn front_engine(part: &OwnedPart) {
     let v = part.head();
@@ -1281,12 +1190,6 @@ fn capacity_autoreplace_single_engine_skips_foreign_parts_in_order() {
         articulate(&parts[1]);
         articulate(&parts[3]);
     }
-    for (index, entry) in source.iter().enumerate() {
-        entry.set_id(u8::try_from(index).unwrap() + 1);
-    }
-    for (index, entry) in destination.iter().enumerate() {
-        entry.set_id(u8::try_from(index).unwrap() + 11);
-    }
     // SAFETY: every part in `source` and `destination` owns live records and lists until dropped.
     unsafe {
         for (index, entry) in source.iter().enumerate() {
@@ -1295,7 +1198,6 @@ fn capacity_autoreplace_single_engine_skips_foreign_parts_in_order() {
                 cargo(1, u16::try_from(index).unwrap() + 10, 0),
             );
         }
-        CAPACITY_CALLS.with(|calls| calls.borrow_mut().clear());
         assert!(!transfer_cargo(
             source[0].head(),
             destination[0].head(),
@@ -1316,13 +1218,6 @@ fn capacity_autoreplace_single_engine_skips_foreign_parts_in_order() {
                 .collect::<Vec<_>>(),
             [1, 1, 0, 0, 1]
         );
-        // Foreign engines skip to after their last articulated part: 3 skips 4, 13 skips 14.
-        CAPACITY_CALLS.with(|calls| {
-            assert_eq!(
-                calls.borrow().iter().map(|&(_, id)| id).collect::<Vec<_>>(),
-                [1, 11, 2, 11, 12, 3, 5, 11, 12, 13, 15]
-            );
-        });
     }
 }
 

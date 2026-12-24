@@ -202,12 +202,6 @@ impl ByteSpan {
 
 pub(crate) use crate::game_state::{ffi_slice, ffi_slice_mut};
 
-/// Opaque native `Train` shell; never dereferenced in Rust.
-#[repr(C)]
-pub struct Train {
-    _private: [u8; 0],
-}
-
 crate::abi::service_table! {
     fn abi_service_table;
     /// Canonical immutable world settings shared by owner tables.
@@ -352,17 +346,6 @@ pub struct Services {
     pub station_had_vehicle_of_type_field: extern "C" fn(*mut BaseStation) -> *mut u8,
     /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
     pub station_pool: *const *const crate::pool::PoolDescriptor,
-    // Towns.
-    /// `Town::Get(id)`, as its shell.
-    pub town_by_id: extern "C" fn(u32) -> *mut crate::town_type::TownHandle,
-    /// `Town::GetNumItems()`.
-    pub town_count: extern "C" fn() -> usize,
-    /// The ID of the first town of `Town::Iterate(from)`, or `u32::MAX` past the end.
-    pub town_next_id: extern "C" fn(u32) -> u32,
-    /// The Rust owner of a live town shell.
-    pub town_owner: extern "C" fn(*const crate::town_type::TownHandle) -> *mut crate::town::State,
-    /// `Town::Get(id)`'s Rust owner.
-    pub town_owner_by_id: extern "C" fn(u32) -> *mut crate::town::State,
     // Vehicles.
     /// The first vehicle of `Vehicle::Iterate(from)`, or none past the end.
     pub vehicle_next: extern "C" fn(u32) -> Option<crate::vehicle::VehicleRef>,
@@ -693,12 +676,6 @@ crate::abi::layouts! {
         // Stations and waypoints.
         station_had_vehicle_of_type_field,
         station_pool,
-        // Towns.
-        town_by_id,
-        town_count,
-        town_next_id,
-        town_owner,
-        town_owner_by_id,
         // Vehicles.
         vehicle_next,
         // NewGRF files and callbacks.
@@ -800,9 +777,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn tile(_: u32) {}
     extern "C" fn tile_offset(_: u32, _: i32) {}
     extern "C" fn zone(_: u32, _: u8) {}
-    extern "C" fn word(_: u32) -> u32 {
-        0
-    }
     extern "C" fn index(_: u32) -> u16 {
         0
     }
@@ -811,9 +785,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     }
     extern "C" fn flag0() -> bool {
         false
-    }
-    extern "C" fn count0() -> usize {
-        0
     }
     extern "C" fn tick0() -> u64 {
         0
@@ -829,9 +800,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn set_three(_: u32, _: u8, _: u8) {}
     extern "C" fn two_types(_: u8, _: u8) -> bool {
         false
-    }
-    extern "C" fn town_owner(_: *const crate::town_type::TownHandle) -> *mut crate::town::State {
-        std::ptr::null_mut()
     }
     extern "C" fn current_company() -> u8 {
         u8::MAX
@@ -902,12 +870,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         // Stations and waypoints.
         station_pool: crate::test_tables::NO_STATIONS,
         station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
-        // Towns.
-        town_by_id: crate::test_tables::unreachable1,
-        town_count: count0,
-        town_next_id: word,
-        town_owner,
-        town_owner_by_id: crate::test_tables::unreachable1,
         // Vehicles.
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.

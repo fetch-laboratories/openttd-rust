@@ -34,6 +34,7 @@ use crate::game_state::GameState;
 use crate::services_assert::{native_assert, native_check};
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_type::StringID;
+use crate::town::record::TOWN_POOL;
 use std::ffi::c_void;
 
 pub(crate) mod ai_sl;
@@ -466,10 +467,6 @@ impl SLRefType {
     const REF_LINK_GRAPH: Self = Self(10);
     /// Load/save a reference to a link graph job.
     const REF_LINK_GRAPH_JOB: Self = Self(11);
-    /// Fork kind: a reference held as a `VehicleRecord`, encoded as `REF_VEHICLE`.
-    const REF_VEHICLE_RECORD: Self = Self(12);
-    /// Fork kind: a reference held as a `VehicleRecord`, encoded as `REF_VEHICLE_OLD`.
-    const REF_VEHICLE_RECORD_OLD: Self = Self(13);
 }
 
 /// `VarTypes` in `saveload.h`: the general bitmasked magic type that tells us certain
@@ -655,19 +652,14 @@ pub struct OpenTTDSaveLoadServices {
     pub finish: extern "C" fn(filter: *mut c_void) -> bool,
     /// Pool references: `index` returns `obj->index`; `get` returns `T::Get(index)` when
     /// `T::IsValidID(index)`, otherwise null.
-    /// The orders table, whose pool resolves `REF_ORDERLIST` and whose leaf saves it.
+    /// The orders table, whose pool resolves `REF_ORDERLIST` and whose leaf saves it, and whose
+    /// scheduler's vehicle pool resolves `REF_VEHICLE`.
     pub orders: *const crate::orders::Leaves,
     pub persistent_storage_get: extern "C" fn(index: usize) -> *mut c_void,
     pub persistent_storage_index: extern "C" fn(obj: *const c_void) -> u32,
     /// The link graph schedule table, whose pools resolve `REF_LINK_GRAPH` and
     /// `REF_LINK_GRAPH_JOB` and whose leaves the link graph chunks call.
     pub schedule: *const crate::linkgraph_schedule::Services,
-    pub town_get: extern "C" fn(index: usize) -> *mut c_void,
-    pub town_index: extern "C" fn(obj: *const c_void) -> u32,
-    pub vehicle_get: extern "C" fn(index: usize) -> *mut c_void,
-    pub vehicle_index: extern "C" fn(obj: *const c_void) -> u32,
-    /// The record of the live vehicle at `index`, or null.
-    pub vehicle_record_get: extern "C" fn(index: usize) -> *mut c_void,
     /// `std::string` at `ptr`: `resize(length)`, then `data()`.
     pub string_resize: extern "C" fn(ptr: *mut c_void, length: usize, data: *mut *mut u8) -> bool,
     /// Replay the native diagnostic logs and assertions of an encoded fix against the
@@ -1662,10 +1654,10 @@ fn reference_to_int(
     }
 
     let index = match rt {
-        SLRefType::REF_VEHICLE_RECORD_OLD | SLRefType::REF_VEHICLE_RECORD => {
-            // SAFETY: A non-null record reference is a live record of a live shell.
-            let shell = unsafe { (*obj.cast::<crate::vehicle_base::VehicleRecord>()).shell };
-            return (services.vehicle_index)(shell.cast()) as usize + 1;
+        // Old vehicles we save as new ones.
+        SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE => {
+            let v = crate::vehicle::VehicleRef::of(obj.cast_mut().cast());
+            return v.index().base() as usize + 1;
         }
         SLRefType::REF_ORDERLIST => {
             return usize::from(
@@ -1674,12 +1666,12 @@ fn reference_to_int(
                     .base(),
             ) + 1;
         }
-        // Old vehicles we save as new ones.
-        SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE => services.vehicle_index,
         SLRefType::REF_STATION => {
             return usize::from(base_station_base::index(obj.cast()).base()) + 1;
         }
-        SLRefType::REF_TOWN => services.town_index,
+        SLRefType::REF_TOWN => {
+            return usize::from(crate::town::index(obj.cast()).base()) + 1;
+        }
         SLRefType::REF_ROADSTOPS => {
             // SAFETY: A non-null road stop reference is a live record.
             let index = unsafe { (*obj.cast::<crate::roadstop_base::RoadStop>()).index };
@@ -1734,19 +1726,6 @@ fn int_to_reference(
 ) -> Result<*mut c_void, OpenTTDRustSaveLoadStatus> {
     native_assert!(action() == SaveLoadAction::SLA_PTRS);
 
-    // Record references follow the vehicle encoding, then resolve to the shell's record.
-    let record = matches!(
-        rt,
-        SLRefType::REF_VEHICLE_RECORD | SLRefType::REF_VEHICLE_RECORD_OLD
-    );
-    if record {
-        rt = if rt == SLRefType::REF_VEHICLE_RECORD {
-            SLRefType::REF_VEHICLE
-        } else {
-            SLRefType::REF_VEHICLE_OLD
-        };
-    }
-
     // After version 4.3 REF_VEHICLE_OLD is saved as REF_VEHICLE, and should be loaded like
     // that.
     if rt == SLRefType::REF_VEHICLE_OLD && !version_before_minor(SaveLoadVersion::SLV_4, 4) {
@@ -1769,6 +1748,22 @@ fn int_to_reference(
         index = index.wrapping_sub(1);
     }
 
+    if rt == SLRefType::REF_VEHICLE || rt == SLRefType::REF_VEHICLE_OLD {
+        // `Vehicle::IsValidID(index) ? Vehicle::Get(index) : nullptr` on the full-width index,
+        // resolved to the vehicle's record.
+        // SAFETY: The scheduler table's process-lifetime pool descriptor; nothing mutates the
+        // pool while the pointers are fixed.
+        let record = unsafe {
+            order_sl::orders(services)
+                .scheduler()
+                .pool()
+                .resolve_saveload_record(index.wrapping_add(1))
+        };
+        return match record {
+            Ok(record) => Ok(record.cast()),
+            Err(_) => Err(corrupt("Referencing invalid Vehicle")),
+        };
+    }
     if rt == SLRefType::REF_ORDERLIST {
         // `OrderList::IsValidID(index) ? OrderList::Get(index) : nullptr` on the full-width
         // index, resolved to the list's record.
@@ -1838,12 +1833,10 @@ fn int_to_reference(
             .map(<*mut BaseStation>::cast::<c_void>)
             .map_err(|_index| corrupt("Referencing invalid Station".to_owned()));
     }
+    if rt == SLRefType::REF_TOWN {
+        return record_reference(&TOWN_POOL, index);
+    }
     let (get, kind) = match rt {
-        SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE if record => {
-            (services.vehicle_record_get, "Vehicle")
-        }
-        SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE => (services.vehicle_get, "Vehicle"),
-        SLRefType::REF_TOWN => (services.town_get, "Town"),
         SLRefType::REF_STORAGE => (services.persistent_storage_get, "PersistentStorage"),
         _ => not_reached(services),
     };
@@ -2671,11 +2664,6 @@ crate::abi::layouts! {
         persistent_storage_get,
         persistent_storage_index,
         schedule,
-        town_get,
-        town_index,
-        vehicle_get,
-        vehicle_index,
-        vehicle_record_get,
         string_resize,
         replay_encoded,
         string_length_check,
@@ -2806,11 +2794,6 @@ mod tests {
         persistent_storage_get: unused_get,
         persistent_storage_index: unused_index,
         schedule: std::ptr::null(),
-        town_get: unused_get,
-        town_index: unused_index,
-        vehicle_get: unused_get,
-        vehicle_index: unused_index,
-        vehicle_record_get: unused_get,
         string_resize: unused_resize,
         replay_encoded: unused_replay,
         string_length_check: within_length,

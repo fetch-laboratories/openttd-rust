@@ -16,26 +16,25 @@
 //! `house_get_variable`, `house_get_debug_id`, `house_get_scope`, `town_get_scope`, and
 //! `get_simple_house_callback`.
 //!
-//! `ResolverServices` references `Leaves`, `Services`, `newgrf_storage::Services`,
-//! `super::commands::CommandServices` (for town `psa_list`), and native readers (`larger_towns`,
+//! `ResolverServices` references `Leaves`, `Services`, `newgrf_storage::Services`, and native readers (`larger_towns`,
 //! `stage`, `age`, `random_bits`, `random_triggers`), backing the `extern "C"` exports
 //! (`openttd_rust_house_*`, `openttd_rust_town_variable`, `openttd_rust_town_scope*`).
 //! `HouseSpec` (`crate::house` / `crate::house_definition`) and `GRFFile` (`crate::newgrf`)
-//! records live in Rust and are viewed in place by C++; town shells and `psa_list` backing
-//! storage, packed house tile fields, and C++-built resolver objects hosting optional town scopes
+//! records live in Rust and are viewed in place by C++; the storages of a town's `psa_list`, packed house tile fields, and C++-built resolver objects hosting optional town scopes
 //! (bridged via `NativeTownHolder`) stay native.
 //!
 //! Access is serialized by the game-state mutex. `REGISTRY` must be installed on house reset
 //! before any callback and must reference an immutable process-lifetime table. `CLASSES` borrows
-//! end before any resize or callback; `ro.grffile`, `TownHandle`, and `State` pointers must stay
+//! end before any resize or callback; `ro.grffile`, and `Town` pointers must stay
 //! live for the active resolution, and no borrow survives `Action2` evaluation or `psa_list`
 //! access.
-use super::{BUILDING_COUNTS, Leaves, State, house};
+use super::{BUILDING_COUNTS, Leaves, TOWN_POOL, Town, house};
 use crate::cargo_type::{CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::debug::debug;
 use crate::direction_type::Axis;
 use crate::game_state::GameState;
 use crate::history_type::{LAST_MONTH, THIS_MONTH};
+use crate::industrytype::NativeVec;
 use crate::map_func::Map;
 use crate::map_func::World;
 use crate::math::{clamp_to_u8, clamp_to_u16};
@@ -49,7 +48,6 @@ use crate::newgrf_spritegroup::{
 use crate::newgrf_storage::{self, PersistentStorageRef};
 use crate::services::Services;
 use crate::tile_type::{TileIndex, TileType};
-use crate::town_type::TownHandle;
 use std::{cell::OnceCell, ffi::c_void};
 
 use crate::bitmath_func::gb;
@@ -66,9 +64,7 @@ use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TownScope {
-    town: *mut TownHandle,
-    owner: *mut State,
-    id: u16,
+    town: *mut Town,
     readonly: bool,
 }
 /// `HouseScopeResolver`: scope resolver for houses.
@@ -95,8 +91,6 @@ pub struct ResolverServices {
     pub(crate) towns: *const Leaves,
     pub(crate) shared: *const Services,
     storage: *const newgrf_storage::Services,
-    /// The town command table, which holds the town's `psa_list`.
-    commands: *const super::commands::CommandServices,
     larger_towns: extern "C" fn() -> u8,
     stage: extern "C" fn(u32) -> u8,
     age: extern "C" fn(u32) -> i32,
@@ -109,7 +103,6 @@ pub(crate) const TEST_TABLE: ResolverServices = ResolverServices {
     towns: std::ptr::null(),
     shared: std::ptr::null(),
     storage: std::ptr::null(),
-    commands: std::ptr::null(),
     larger_towns: crate::test_tables::unreachable0,
     stage: crate::test_tables::unreachable1,
     age: crate::test_tables::unreachable1,
@@ -146,17 +139,18 @@ impl ResolverServices {
     /// The storage of `t->psa_list` whose `grfid` is `grfid`: the list's size is read
     /// once, as the original's range-for reads it, and for each element the element
     /// and then its `grfid`, up to the first match.
-    fn find_psa(&self, t: *mut TownHandle, grfid: u32) -> Option<PersistentStorageRef> {
-        // SAFETY: the town command table lives for the process.
-        let commands = unsafe { &*self.commands };
-        for index in 0..(commands.storage_count)(t) {
-            // SAFETY: each element of a live town's list is a live storage.
-            let it = unsafe { PersistentStorageRef::of_live((commands.psa_list)(t, index)) };
-            if it.grfid() == grfid {
-                return Some(it);
-            }
+    ///
+    /// # Safety
+    /// `t` is a live town.
+    unsafe fn find_psa(t: *const Town, grfid: u32) -> Option<PersistentStorageRef> {
+        // SAFETY: The caller's contract; the reads change nothing, and each element of a live
+        // town's list is a live storage, never null.
+        unsafe {
+            let (list, count) = NativeVec::raw_parts(&raw const (*t).psa_list);
+            (0..count)
+                .map(|index| PersistentStorageRef::of_shell(*list.add(index)).unwrap_unchecked())
+                .find(|it| it.grfid() == grfid)
         }
-        None
     }
 }
 /// Makes class IDs unique to each GRF file (`HouseClassMapping`).
@@ -208,21 +202,16 @@ pub(crate) fn allocate_house_class_id(grf_class_id: u8, grfid: u32) -> HouseClas
     }
 }
 /// Initialise building counts for a town (`InitializeBuildingCounts(Town *)`).
-unsafe fn initialize_counts(owner: *mut State, specs: usize, classes: usize) {
+unsafe fn initialize_counts(owner: *mut Town, specs: usize, classes: usize) {
     let owner = unsafe { &mut *owner };
-    owner.id_counts.clear();
-    owner.class_counts.clear();
-    owner.id_counts.resize(specs, 0);
-    owner.class_counts.resize(classes, 0);
+    owner.cache.building_counts.id_count.clear();
+    owner.cache.building_counts.class_count.clear();
+    owner.cache.building_counts.id_count.resize(specs, 0);
+    owner.cache.building_counts.class_count.resize(classes, 0);
 }
 /// Initialise global building counts and all town building counts
 /// (`InitializeBuildingCounts()`), or only `owner`'s counts when it is not null.
-pub(crate) unsafe fn initialize_building_counts(
-    l: &Leaves,
-    s: &Services,
-    owner: *mut State,
-    specs: usize,
-) {
+pub(crate) unsafe fn initialize_building_counts(owner: *mut Town, specs: usize) {
     let classes = unsafe { (*CLASSES.get()).len() };
     if !owner.is_null() {
         unsafe { initialize_counts(owner, specs, classes) };
@@ -235,18 +224,19 @@ pub(crate) unsafe fn initialize_building_counts(
         counts.ids.resize(specs, 0);
         counts.classes.resize(classes, 0);
     };
-    for id in super::iterate(|from| l.next_town(from)) {
-        let owner = (s.town_owner_by_id)(u32::from(id.base()));
-        unsafe { initialize_counts(owner, specs, classes) };
+    for t in TOWN_POOL.iter() {
+        // SAFETY: The pool's live town, to which no reference is held.
+        unsafe { initialize_counts(t, specs, classes) };
     }
 }
 /// `GetNumHouses`: direct canonical counts; all four `ClampTo<uint8_t>` precede packing.
-unsafe fn get_num_houses(owner: *const State, house_id: HouseID, class_id: HouseClassID) -> u32 {
+unsafe fn get_num_houses(owner: *const Town, house_id: HouseID, class_id: HouseClassID) -> u32 {
+    // SAFETY: The caller's live town; the borrow ends with the block.
     let (town_id_count, town_class_count) = unsafe {
         let state = &*owner;
         (
-            state.id_counts[usize::from(house_id)],
-            state.class_counts[usize::from(class_id)],
+            state.cache.building_counts.id_count[usize::from(house_id)],
+            state.cache.building_counts.class_count[usize::from(class_id)],
         )
     };
     let (map_id_count, map_class_count) = unsafe {
@@ -263,7 +253,7 @@ unsafe fn get_num_houses(owner: *const State, house_id: HouseID, class_id: House
 }
 /// `TownHistoryHelper`: lookup is performed after the shared label translation.
 unsafe fn town_history_helper(
-    owner: *const State,
+    owner: *const Town,
     cargo: CargoType,
     period: u8,
     transported: bool,
@@ -314,8 +304,8 @@ pub(crate) unsafe fn town_get_variable(
             grfid = grffile.grfid();
         }
 
-        return s
-            .find_psa(scope.town, grfid)
+        // SAFETY: The scope's live town.
+        return unsafe { ResolverServices::find_psa(scope.town, grfid) }
             .map_or(0, |it| it.get_value(parameter) as u32);
     }
     // Larger towns.
@@ -323,7 +313,8 @@ pub(crate) unsafe fn town_get_variable(
         if (s.larger_towns)() == 0 {
             return 2;
         }
-        return u32::from(unsafe { (*scope.owner).simulation.larger_town });
+        // SAFETY: The town record's contract: a live town; one field-sized read.
+        return u32::from(unsafe { (*scope.town).larger_town });
     }
     // Passenger and mail production and transport, this and last month.
     if (0xBA..=0xC9).contains(&variable) {
@@ -333,9 +324,10 @@ pub(crate) unsafe fn town_get_variable(
         } else {
             CargoLabel::CT_MAIL
         });
+        // SAFETY: The scope's live town; the call reads its rows only.
         let value = unsafe {
             town_history_helper(
-                scope.owner,
+                scope.town,
                 cargo,
                 if index < 8 { THIS_MONTH } else { LAST_MONTH },
                 index & 4 != 0,
@@ -349,43 +341,44 @@ pub(crate) unsafe fn town_get_variable(
         } else {
             CargoLabel::CT_MAIL
         });
-        return u32::from(unsafe { super::get_percent_transported(scope.owner, cargo) });
+        // SAFETY: The scope's live town; the call reads its rows only.
+        return u32::from(unsafe { super::get_percent_transported(scope.town, cargo) });
     }
+    // SAFETY: The scope's live town; the borrow spans field reads only.
     let value = unsafe {
-        let state = &*scope.owner;
+        let state = &*scope.town;
         match variable {
             // Town index.
-            0x41 => u32::from(scope.id),
+            0x41 => u32::from(state.index.base()),
             // Town properties.
-            0x80 => state.simulation.xy,
-            0x81 => gb(state.simulation.xy, 8, 8),
+            0x80 => state.xy.base(),
+            0x81 => gb(state.xy.base(), 8, 8),
             0x82 | 0x83 => {
-                u32::from(clamp_to_u16(i64::from(state.simulation.population)))
-                    >> (8 * (variable & 1))
+                u32::from(clamp_to_u16(i64::from(state.cache.population))) >> (8 * (variable & 1))
             }
-            0x8A => (i32::from(state.growth.counter) / TOWN_GROWTH_TICKS).cast_unsigned(),
+            0x8A => (i32::from(state.grow_counter) / TOWN_GROWTH_TICKS).cast_unsigned(),
             // In original game, 0x92 and 0x93 are one word.
-            0x92 => u32::from(state.growth.flags),
+            0x92 => u32::from(state.flags.base()),
             0x93 => 0,
             // Squared zone radii from `HouseZone::TownEdge` to `HouseZone::TownCentre`.
             0x94..=0x9D => {
                 u32::from(clamp_to_u16(i64::from(
-                    state.simulation.radius
+                    state.cache.squared_town_zone_radius
                         [usize::from(HouseZone::TownEdge.to_underlying() + (variable - 0x94) / 2)],
                 ))) >> (8 * (variable & 1))
             }
             0x9E..=0xAD => {
-                let rating = state.simulation.ratings[usize::from((variable - 0x9E) / 2)];
+                let rating = state.ratings[usize::from((variable - 0x9E) / 2)];
                 if variable & 1 == 0 {
                     rating as u32
                 } else {
                     u32::from((rating as u16) >> 8)
                 }
             }
-            0xAE => u32::from(state.simulation.have_ratings),
-            0xB2 => u32::from(state.simulation.statues),
-            0xB6 => u32::from(clamp_to_u16(i64::from(state.simulation.num_houses))),
-            0xB9 => (i32::from(state.growth.rate) / TOWN_GROWTH_TICKS).cast_unsigned(),
+            0xAE => u32::from(state.have_ratings.base()),
+            0xB2 => u32::from(state.statues.base()),
+            0xB6 => u32::from(clamp_to_u16(i64::from(state.cache.num_houses))),
+            0xB9 => (i32::from(state.growth_rate) / TOWN_GROWTH_TICKS).cast_unsigned(),
             0xCC..=0xD3 => {
                 let index = variable - 0xCC;
                 let effect = if index & 2 == 0 {
@@ -393,7 +386,7 @@ pub(crate) unsafe fn town_get_variable(
                 } else {
                     TownAcceptanceEffect::TAE_WATER
                 };
-                let received = state.simulation.received[usize::from(effect.to_underlying())];
+                let received = state.received[usize::from(effect.to_underlying())];
                 let value = if index < 4 {
                     received.new_act
                 } else {
@@ -401,8 +394,8 @@ pub(crate) unsafe fn town_get_variable(
                 };
                 u32::from(value) >> (8 * (index & 1))
             }
-            0xD4 => u32::from(state.growth.road),
-            0xD5 => u32::from(state.growth.funding),
+            0xD4 => u32::from(state.road_build_months),
+            0xD5 => u32::from(state.fund_buildings_months),
             _ => {
                 // End the canonical borrow before diagnostics below.
                 debug!(grf, 1, "Unhandled town variable 0x{:X}", variable);
@@ -465,7 +458,8 @@ pub(crate) unsafe fn town_store_psa(
     }
 
     /* Check if the storage exists. */
-    if let Some(it) = s.find_psa(scope.town, grfid) {
+    // SAFETY: The scope's live town.
+    if let Some(it) = unsafe { ResolverServices::find_psa(scope.town, grfid) } {
         it.store_value(pos, value);
         return;
     }
@@ -475,11 +469,11 @@ pub(crate) unsafe fn town_store_psa(
     let storage = unsafe { &*s.storage };
     native_assert!(PersistentStorageRef::can_allocate_item(storage));
     // SAFETY: a town scope with a town has its live owner.
-    let xy = unsafe { super::position(scope.owner) };
+    let xy = unsafe { super::position(scope.town) };
     let psa = PersistentStorageRef::new(storage, grfid, GrfSpecFeature::GSF_FAKE_TOWNS, xy);
     psa.store_value(pos, value);
-    // SAFETY: the town command table lives for the process.
-    (unsafe { &*s.commands }.psa_list_push)(scope.town, psa.shell());
+    // SAFETY: The scope's live town, to whose list no reference is held.
+    unsafe { (*scope.town).psa_list.push(psa.shell()) };
 }
 /// `GetHouseRandomTriggers`.
 pub(super) fn get_house_random_triggers(s: &ResolverServices, t: TileIndex) -> HouseRandomTriggers {
@@ -699,8 +693,8 @@ pub(crate) unsafe fn house_get_variable(
         0x42 => {
             let map = map();
             u32::from(
-                unsafe { super::get_town_radius_group(scope.town.owner, tile, map) }
-                    .to_underlying(),
+                // SAFETY: The scope's live town.
+                unsafe { super::get_town_radius_group(scope.town.town, tile, map) }.to_underlying(),
             )
         }
         // Terrain type.
@@ -710,9 +704,10 @@ pub(crate) unsafe fn house_get_variable(
             crate::newgrf_commons::TileContext::TCX_NORMAL,
         ),
         // Number of this type of building on the map.
+        // SAFETY: The scope's live town and the storage's spec; field reads.
         0x44 => unsafe {
             get_num_houses(
-                scope.town.owner,
+                scope.town.town,
                 scope.house_id,
                 (*HouseSpec::get(scope.house_id)).class_id,
             )
@@ -732,9 +727,10 @@ pub(crate) unsafe fn house_get_variable(
         // Building counts for old houses with id = parameter.
         0x60 => {
             if parameter < u32::from(NEW_HOUSE_OFFSET) {
+                // SAFETY: The scope's live town and the storage's spec; field reads.
                 unsafe {
                     get_num_houses(
-                        scope.town.owner,
+                        scope.town.town,
                         parameter as HouseID,
                         (*HouseSpec::get(parameter as HouseID)).class_id,
                     )
@@ -758,9 +754,7 @@ pub(crate) unsafe fn house_get_variable(
                 0
             } else {
                 // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-                unsafe {
-                    get_num_houses(scope.town.owner, house, (*HouseSpec::get(house)).class_id)
-                }
+                unsafe { get_num_houses(scope.town.town, house, (*HouseSpec::get(house)).class_id) }
             }
         }
         // Land info for nearby tiles.
@@ -919,10 +913,10 @@ unsafe fn acceptance_history(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDHouseCallbackArgs" ["probe"] => CallbackArgs { town, watched_cargo_triggers, param1, param2, tile, view, house_id, callback, initial_random_bits, not_yet_constructed };
-    "OpenTTDTownScope" ["probe"] => TownScope { town, owner, id, readonly };
+    "OpenTTDTownScope" ["probe"] => TownScope { town, readonly };
     "OpenTTDHouseScope" ["probe"] => HouseScope { town, watched_cargo_triggers, tile, view, house_id, initial_random_bits, not_yet_constructed };
     "OpenTTDHouseResolverServices" ["probe"] => ResolverServices {
-        towns, shared, storage, commands, larger_towns, stage, age, random_bits,
+        towns, shared, storage, larger_towns, stage, age, random_bits,
         random_triggers, };
 }
 
@@ -949,7 +943,7 @@ pub(super) fn services<'a>() -> &'a ResolverServices {
 #[derive(Clone, Copy)]
 pub struct CallbackArgs {
     /// %Town containing the house.
-    town: *mut TownHandle,
+    town: *mut Town,
     /// Cargo types that triggered the watched cargo callback.
     watched_cargo_triggers: u64,
     /// First parameter (var 10) of the callback.
@@ -972,7 +966,7 @@ pub struct CallbackArgs {
 impl CallbackArgs {
     /// The constructor's arguments with its defaults: no callback, no parameters, a
     /// constructed house, no random bits, no watched cargo and view 0.
-    const fn new(house_id: HouseID, tile: TileIndex, town: *mut TownHandle) -> Self {
+    const fn new(house_id: HouseID, tile: TileIndex, town: *mut Town) -> Self {
         Self {
             town,
             watched_cargo_triggers: 0,
@@ -1009,27 +1003,11 @@ impl TownScope {
     /// `TownScopeResolver::TownScopeResolver`: resolver of a town scope; `t` is the %Town of
     /// the scope and `readonly` whether the scope may not change persistent storage of the
     /// town.
-    pub(crate) fn new(t: *mut TownHandle, readonly: bool) -> Self {
-        let s = services();
-        Self {
-            town: t,
-            owner: if t.is_null() {
-                std::ptr::null_mut()
-            } else {
-                (s.shared().town_owner)(t)
-            },
-            // SAFETY: The town tables live for the process.
-            id: if t.is_null() {
-                0
-            } else {
-                unsafe { &*(*(*s.towns).houses).authority }.index(t).base()
-            },
-            readonly,
-        }
+    pub(crate) fn new(t: *mut Town, readonly: bool) -> Self {
+        Self { town: t, readonly }
     }
 }
-/// [`TEST_TABLE`] over the town tables `towns` and the shared table `shared`, which
-/// `TownScope::new` reads.
+/// [`TEST_TABLE`] over the town tables `towns` and the shared table `shared`.
 #[cfg(test)]
 pub(crate) const fn town_scope_table(
     towns: *const Leaves,
@@ -1044,7 +1022,7 @@ pub(crate) const fn town_scope_table(
 #[cfg(test)]
 impl TownScope {
     /// The scope's town.
-    pub(crate) const fn town(&self) -> *mut TownHandle {
+    pub(crate) const fn town(&self) -> *mut Town {
         self.town
     }
     /// Whether the scope may not change persistent storage of the town.
@@ -1060,7 +1038,7 @@ pub(crate) trait TownHolder {
     /// `town_scope.has_value()`, and the scope if it has one.
     fn existing(&mut self) -> Option<Self::Scope>;
     /// `town_scope.emplace(*this, t, readonly)`.
-    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> Self::Scope;
+    fn emplace(&mut self, t: *mut Town, readonly: bool) -> Self::Scope;
 }
 /// The optional of a Rust-built object.
 pub(crate) struct RustTownHolder(*mut Option<TownScope>);
@@ -1086,7 +1064,7 @@ impl TownHolder for RustTownHolder {
             )
         })
     }
-    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> ScopeResolver {
+    fn emplace(&mut self, t: *mut Town, readonly: bool) -> ScopeResolver {
         let town = TownScope::new(t, readonly);
         // SAFETY: As `existing`.
         let town = unsafe { (*self.0).insert(town) };
@@ -1106,14 +1084,14 @@ pub(crate) struct NativeTownHolder {
     /// `town_scope.has_value() ? &*town_scope : nullptr`.
     existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     /// `&town_scope.emplace(*this, t, readonly)`.
-    make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
+    make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
 }
 impl NativeTownHolder {
     /// The holder of the C++ object `ro`, through its feature's two bindings.
     pub(crate) const fn new(
         ro: *mut c_void,
         existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-        make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
+        make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
     ) -> Self {
         Self {
             ro,
@@ -1129,14 +1107,14 @@ impl TownHolder for NativeTownHolder {
         let town = unsafe { (self.existing_town)(self.ro) };
         (!town.is_null()).then_some(town)
     }
-    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> *mut c_void {
+    fn emplace(&mut self, t: *mut Town, readonly: bool) -> *mut c_void {
         // SAFETY: A live C++ object and town.
         unsafe { (self.make_town)(self.ro, t, readonly) }
     }
 }
 /// `TownScopeResolver::TownScopeResolver`, for the C++ scope's constructor.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_scope_new(t: *mut TownHandle, readonly: bool) -> TownScope {
+pub extern "C" fn openttd_rust_town_scope_new(t: *mut Town, readonly: bool) -> TownScope {
     TownScope::new(t, readonly)
 }
 impl HouseScope {
@@ -1144,7 +1122,7 @@ impl HouseScope {
     pub(crate) fn new(
         house_id: HouseID,
         tile: TileIndex,
-        town: *mut TownHandle,
+        town: *mut Town,
         not_yet_constructed: bool,
         initial_random_bits: u8,
         watched_cargo_triggers: CargoTypes,
@@ -1166,7 +1144,7 @@ impl HouseScope {
 pub extern "C" fn openttd_rust_house_scope_new(
     house_id: u16,
     tile: u32,
-    town: *mut TownHandle,
+    town: *mut Town,
     not_yet_constructed: bool,
     initial_random_bits: u8,
     watched_cargo_triggers: u64,
@@ -1286,11 +1264,7 @@ impl HouseResolverObject {
     }
     /// The object of `DoTriggerHouseRandomisation`: `HouseResolverObject object(hid, tile,
     /// town, CBID_RANDOM_TRIGGER)`.
-    pub(super) fn random_trigger(
-        house_id: HouseID,
-        tile: TileIndex,
-        town: *mut TownHandle,
-    ) -> Self {
+    pub(super) fn random_trigger(house_id: HouseID, tile: TileIndex, town: *mut Town) -> Self {
         Self::new(&CallbackArgs {
             callback: CallbackID::CBID_RANDOM_TRIGGER.to_underlying(),
             ..CallbackArgs::new(house_id, tile, town)
@@ -1355,7 +1329,7 @@ pub(super) unsafe fn get_house_callback(
     param1: u32,
     param2: u32,
     house_id: HouseID,
-    town: *mut TownHandle,
+    town: *mut Town,
     tile: TileIndex,
     not_yet_constructed: bool,
 ) -> u16 {
@@ -1376,13 +1350,12 @@ pub(super) unsafe fn get_house_callback(
 /// # Safety
 /// `town` is a live town.
 pub(super) unsafe fn allow_construction(
-    town: crate::town_type::TownID,
+    town: *mut Town,
     tile: TileIndex,
     hs: *const HouseSpec,
     house: HouseID,
     random_bits: u8,
 ) -> bool {
-    let town = (services().shared().town_by_id)(u32::from(town.base()));
     let result = get_house_callback_args(
         &CallbackArgs {
             callback: CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION.to_underlying(),
@@ -1486,7 +1459,7 @@ pub(crate) unsafe fn get_simple_house_callback(
     param1: u32,
     param2: u32,
     spec: *const HouseSpec,
-    town: *mut TownHandle,
+    town: *mut Town,
     tile: TileIndex,
     extra_data: CargoTypes,
 ) -> u16 {
@@ -1508,7 +1481,7 @@ pub(crate) struct HouseAnimationBase;
 
 impl crate::newgrf_animation_base::AnimationBase for HouseAnimationBase {
     type Tspec = HouseSpec;
-    type Tobj = TownHandle;
+    type Tobj = Town;
     type Textra = CargoTypes;
     type Tframehelper = crate::newgrf_animation_base::TileAnimationFrameAnimationHelper;
     type CallbackMasks = HouseCallbackMasks;
@@ -1528,7 +1501,7 @@ impl crate::newgrf_animation_base::AnimationBase for HouseAnimationBase {
         param1: u32,
         param2: u32,
         spec: *const HouseSpec,
-        obj: *mut TownHandle,
+        obj: *mut Town,
         tile: TileIndex,
         extra_data: CargoTypes,
     ) -> u16 {
@@ -1566,45 +1539,18 @@ impl crate::newgrf_animation_base::AnimationBase for HouseAnimationBase {
 #[cfg(test)]
 mod tests {
     use super::{
-        ResolverObject, ResolverServices, TEST_TABLE, TownScope, town_get_variable, town_store_psa,
+        NativeVec, PersistentStorageRef, ResolverObject, ResolverServices, TEST_TABLE, TileIndex,
+        Town, TownScope, town_get_variable, town_store_psa,
     };
     use crate::newgrf::GrfSpecFeature;
     use crate::newgrf_spritegroup::set_register;
     use crate::newgrf_storage::evidence_tests::fixture;
     use crate::newgrf_storage::{PersistentStorageArray, openttd_rust_storage256_get};
-    use std::cell::RefCell;
+    use crate::town_type::TownID;
     use std::ffi::c_void;
     use std::ptr;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    thread_local! {
-        static PSA_LIST: RefCell<Vec<*mut PersistentStorageArray<256>>> =
-            const { RefCell::new(Vec::new()) };
-        /// The value at position 0 of each storage when it was appended.
-        static PUSHED_VALUES: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
-    }
-    extern "C" fn storage_count(_: *mut crate::town_type::TownHandle) -> usize {
-        PSA_LIST.with(|l| l.borrow().len())
-    }
-    extern "C" fn psa_list(
-        _: *mut crate::town_type::TownHandle,
-        index: usize,
-    ) -> *mut PersistentStorageArray<256> {
-        PSA_LIST.with(|l| l.borrow()[index])
-    }
-    #[allow(unsafe_code, reason = "a load of a live stand-in storage")]
-    extern "C" fn psa_list_push(
-        _: *mut crate::town_type::TownHandle,
-        shell: *mut crate::newgrf_storage::PersistentStorage,
-    ) {
-        let array = fixture::array_of(shell);
-        PUSHED_VALUES.with(|v| {
-            // SAFETY: the storage the body just created.
-            let value = unsafe { openttd_rust_storage256_get(array, 0) };
-            v.borrow_mut().push(value);
-        });
-        PSA_LIST.with(|l| l.borrow_mut().push(array));
-    }
     static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
@@ -1615,7 +1561,7 @@ mod tests {
     /// foreign GRFID in register `0x100` store nothing. Otherwise a write goes to the
     /// storage with the file's GRFID among several, or creates one with that GRFID,
     /// `GSF_FAKE_TOWNS` and the town's tile, even for a zero value, and appends it to
-    /// `psa_list` after the store. The read takes the GRFID in register `0x100`, or the
+    /// `psa_list`. The read takes the GRFID in register `0x100`, or the
     /// file's for `0xFFFFFFFF`, and reads zero without a file or a matching storage.
     #[test]
     #[allow(
@@ -1629,21 +1575,13 @@ mod tests {
             return;
         }
         let shared = Box::leak(Box::new(crate::test_tables::SHARED));
-        let commands = Box::leak(Box::new(crate::town::commands::CommandServices {
-            storage_count,
-            psa_list,
-            psa_list_push,
-            ..crate::test_tables::TOWN_COMMANDS
-        }));
         let s = ResolverServices {
             shared,
             storage: &raw const fixture::STORAGE.0,
-            commands,
             ..TEST_TABLE
         };
-        let owner = crate::town::openttd_rust_town_new();
-        // SAFETY: a live owner.
-        unsafe { (*owner).simulation.xy = 0x0304 };
+        let mut town = Town::new(TownID::from_base(0), TileIndex::from_base(0x0304));
+        let t = &raw mut town;
         let (own, other) = (0x3931_2345_u32, 0x3935_4321_u32);
         let own_record = crate::newgrf::GRFFile {
             grfid: own,
@@ -1651,12 +1589,7 @@ mod tests {
         };
         let own_file: *const c_void = (&raw const own_record).cast();
         let no_file: *const c_void = ptr::null();
-        let scope = |readonly| TownScope {
-            town: ptr::dangling_mut(),
-            owner,
-            id: 0,
-            readonly,
-        };
+        let scope = |readonly| TownScope { town: t, readonly };
         let record = |file: &*const c_void| {
             ResolverObject::new(
                 file.cast(),
@@ -1686,7 +1619,11 @@ mod tests {
             };
             (value, available)
         };
-        let count = || PSA_LIST.with(|l| l.borrow().len());
+        // SAFETY: the live town; the copy ends the borrow.
+        let list = || unsafe { (*t).psa_list.to_vec() };
+        let count = || list().len();
+        // SAFETY: as above.
+        let set_list = |list: Vec<_>| unsafe { (*t).psa_list = NativeVec::from_vec(list) };
 
         set_register(0x100, -1);
         store(&own_file, true, 0, 7);
@@ -1703,32 +1640,27 @@ mod tests {
             GrfSpecFeature::GSF_FAKE_TOWNS.to_underlying(),
             crate::tile_type::TileIndex::from_base(0),
         );
-        PSA_LIST.with(|l| l.borrow_mut().push(foreign));
+        let shell = |array: *mut PersistentStorageArray<256>| {
+            // SAFETY: a live storage's array.
+            unsafe { PersistentStorageRef::of_live(array) }.shell()
+        };
+        set_list(vec![shell(foreign)]);
         set_register(0x100, -1);
         store(&own_file, false, 256, 0);
         assert_eq!(
             fixture::created(),
             [(own, GrfSpecFeature::GSF_FAKE_TOWNS.to_underlying(), 0x0304)]
         );
-        assert_eq!(
-            (count(), PUSHED_VALUES.with(|v| v.borrow().clone())),
-            (2, vec![0])
-        );
+        assert_eq!(count(), 2);
         set_register(0x100, own.cast_signed());
         store(&own_file, false, 0, 77);
         set_register(0x100, -1);
         store(&own_file, false, 1, 78);
         assert_eq!(fixture::created(), []);
-        let mine = PSA_LIST.with(|l| l.borrow()[1]);
+        let mine = fixture::array_of(list()[1]);
         // SAFETY: both storages live for the process.
         let get = |array, pos| unsafe { openttd_rust_storage256_get(array, pos) };
         assert_eq!((get(mine, 0), get(mine, 1), get(foreign, 0)), (77, 78, 0));
-        // A created storage is appended after its store.
-        PSA_LIST.with(|l| l.borrow_mut().clear());
-        store(&own_file, false, 0, 5);
-        assert_eq!(PUSHED_VALUES.with(|v| v.borrow().clone()), [0, 5]);
-        PSA_LIST.with(|l| *l.borrow_mut() = vec![foreign, mine]);
-
         // SAFETY: the foreign storage is live.
         unsafe { crate::newgrf_storage::openttd_rust_storage256_store(foreign, 0, 99) };
         assert_eq!(read(&own_file), (77, true));

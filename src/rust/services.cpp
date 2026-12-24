@@ -9,7 +9,7 @@
 #include "../stdafx.h"
 #include "cargo_registry_ffi.h"
 #include "command_post_ffi.h"
-#include "town_services.h"
+#include "environment_services.h"
 #include "services_ffi.h"
 #include "environment_table.h"
 #include "shared_services_table.h"
@@ -89,7 +89,6 @@
 #include "../newgrf_airporttiles.h"
 #include "../newgrf_roadstop.h"
 #include "../newgrf_station.h"
-#include "environment_services.h"
 #include "type_availability_ffi.h"
 #include "services_station.h"
 #include "services_landscape.h"
@@ -128,11 +127,6 @@ static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 
 
 static uint32_t SharedRandom(void *) noexcept { return Random(); }
-Town *OpenTTDTownShellByID(uint32_t id) noexcept
-{
-	return Town::Get(TownID(id));
-}
-
 void OpenTTDAssertTownGenerationContext() noexcept { assert(_game_mode == GM_EDITOR || _generating_world); }
 
 static int32_t SharedTileZ(uint32_t tile) noexcept { return RustTileZ(TileIndex{tile}); }
@@ -145,28 +139,11 @@ static void SharedSetTropicZone(uint32_t tile, uint8_t zone) noexcept { SetTropi
 static uint16_t MapSvcDepotIndex(uint32_t tile) noexcept { return GetDepotIndex(TileIndex(tile)).base(); }
 static uint16_t MapSvcBridgeSpeed(uint32_t tile) noexcept { return RustBridgeSpecSpeed(RustBridgeType(tile)); }
 
-static OpenTTDTownState *SharedTownOwner(const OpenTTDTownHandle *town) noexcept
-{
-	return reinterpret_cast<const Town *>(town)->growth_owner.get();
-}
-
-OpenTTDTownState *OpenTTDTownOwnerByID(uint32_t id) noexcept
-{
-	return SharedTownOwner(reinterpret_cast<const OpenTTDTownHandle *>(OpenTTDTownShellByID(id)));
-}
-
-OpenTTDTownRef OpenTTDTownResolveByID(uint32_t id) noexcept
-{
-	Town *t = OpenTTDTownShellByID(id);
-	return {.shell = t, .state = SharedTownOwner(reinterpret_cast<const OpenTTDTownHandle *>(t)), .id = static_cast<uint16_t>(id)};
-}
-
 static bool Shared_tile_valid(uint32_t tile) noexcept { return IsValidTile(TileIndex{tile}); }
 static int32_t Shared_tile_max_z(uint32_t tile) noexcept { return OpenTTDTileMaxZ(TileIndex{tile}); }
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
 
-static size_t SharedTownCount() noexcept { return Town::GetNumItems(); }
 static bool SharedRecession() noexcept { return EconomyIsInRecession(); }
 
 /** Stateless STL permutation primitive; storage and tree control flow belong to Rust. */
@@ -254,12 +231,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	/* Stations and waypoints. */
 	.station_had_vehicle_of_type_field = StationHadVehicleOfTypeField,
 	.station_pool = &_station_pool.descriptor,
-	/* Towns. */
-	.town_by_id = [](uint32_t id) noexcept { return reinterpret_cast<OpenTTDTownHandle *>(OpenTTDTownShellByID(id)); },
-	.town_count = SharedTownCount,
-	.town_next_id = OpenTTDNextTownID,
-	.town_owner = SharedTownOwner,
-	.town_owner_by_id = OpenTTDTownOwnerByID,
 	/* Vehicles. */
 	.vehicle_next = RustNextVehicle,
 	/* NewGRF files and callbacks. */

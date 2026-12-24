@@ -5,19 +5,12 @@
 
 #include "environment_services.h"
 #include "services_station.h"
-#include "vehicle_services.h"
 
 /** Index of a pool item, for ReferenceToInt. */
 template <typename T>
 inline uint32_t RustSaveReferenceIndex(const void *obj) noexcept
 {
-	if constexpr (std::is_same_v<T, Vehicle>) {
-		return RustVehicleIndexOpaque(obj);
-	} else if constexpr (std::is_same_v<T, Town>) {
-		return RustTownAuthorityIndex(static_cast<const OpenTTDTownHandle *>(obj));
-	} else {
-		return static_cast<const T *>(obj)->index.base();
-	}
+	return static_cast<const T *>(obj)->index.base();
 }
 
 /** Pool item at an index, or nullptr when the index is invalid, for IntToReference. */
@@ -25,18 +18,7 @@ template <typename T>
 inline void *RustSaveReferenceGet(size_t index) noexcept
 {
 	if (!T::IsValidID(index)) return nullptr;
-	/* Validate the full size_t index before narrowing it for shared accessors. */
-	if constexpr (std::is_same_v<T, Town>) {
-		return OpenTTDTownShellByID(static_cast<uint32_t>(index));
-	} else {
-		return T::Get(index);
-	}
-}
-
-/** Canonical record of the vehicle at an index, or nullptr when the index is invalid. */
-inline void *RustSaveReferenceVehicleRecord(size_t index) noexcept
-{
-	return RustVehicle(static_cast<Vehicle *>(RustSaveReferenceGet<Vehicle>(index)));
+	return T::Get(index);
 }
 
 #endif /* RUST_SERVICES_SAVELOAD_H */

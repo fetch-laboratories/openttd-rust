@@ -26,12 +26,9 @@ struct OpenTTDTreeLoopSettings {
  * caller rethrows it. */
 struct OpenTTDCommandCost;
 struct OpenTTDCommandServices;
-struct OpenTTDTownLeaves;
-struct OpenTTDTownAuthorityServices;
 struct OpenTTDTreeServices {
 	void (*add_count)(uint32_t tile, int32_t count) noexcept OPENTTD_SERVICE_DEFAULT(add_count);
 	void (*add_growth)(uint32_t tile, int32_t growth) noexcept OPENTTD_SERVICE_DEFAULT(add_growth);
-	const OpenTTDTownAuthorityServices *authority;
 	float (*cos)(float) noexcept OPENTTD_SERVICE_DEFAULT(cos);
 	void (*make_clear)(uint32_t tile, uint8_t ground, uint32_t density) noexcept OPENTTD_SERVICE_DEFAULT(make_clear);
 	void (*make_tree)(uint32_t tile, uint8_t type, uint32_t count, uint8_t growth, uint8_t ground, uint32_t density) noexcept OPENTTD_SERVICE_DEFAULT(make_tree);
@@ -40,7 +37,6 @@ struct OpenTTDTreeServices {
 	void (*set_ground_density)(uint32_t tile, uint8_t ground, uint32_t density) noexcept OPENTTD_SERVICE_DEFAULT(set_ground_density);
 	void (*set_growth)(uint32_t tile, uint8_t growth) noexcept OPENTTD_SERVICE_DEFAULT(set_growth);
 	float (*sin)(float) noexcept OPENTTD_SERVICE_DEFAULT(sin);
-	const OpenTTDTownLeaves *town;
 };
 
 struct OpenTTDWorldServices;

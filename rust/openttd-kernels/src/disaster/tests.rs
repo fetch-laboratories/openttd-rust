@@ -32,11 +32,8 @@ extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
 }
 #[cfg(test)]
 thread_local! {
-    static RESOLVER: &'static crate::newgrf_vehicle::Services = {
-        let mut resolver = crate::newgrf_vehicle::TEST_TABLE;
-        resolver.index = vehicle_id;
-        leak(resolver)
-    };
+    static RESOLVER: &'static crate::newgrf_vehicle::Services =
+        leak(crate::newgrf_vehicle::TEST_TABLE);
     static POST: &'static crate::command_post::Services = leak(crate::command_post::Services {
         command: commands,
         ..crate::test_tables::COMMAND_POST
@@ -45,14 +42,10 @@ thread_local! {
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     RESOLVER.with(|r| *r)
 }
-extern "C" fn vehicle_id(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-    0
-}
 
 use crate::test_kit::leak;
 
-/// The vehicle table whose resolver reads `age` and `v->index` (0), and whose maintenance
-/// table stores `age`.
+/// The vehicle table of the disaster vehicles.
 fn vehicles() -> &'static crate::vehicle::VehicleServices {
     leak(crate::vehicle::VehicleServices {
         newgrf,
@@ -109,9 +102,11 @@ fn submarine_services() -> &'static Services {
 }
 
 /// A disaster vehicle record, which the test leaks.
+#[expect(unsafe_code, reason = "writes the test vehicle's fresh record")]
 fn disaster_vehicle() -> DisasterVehicle {
     let record =
         crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_DISASTER);
+    crate::raw_field::write_field!(record, index, crate::vehicle_type::VehicleID::from_base(0));
     DisasterVehicle::of(VehicleRef::of(record))
 }
 

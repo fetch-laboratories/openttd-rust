@@ -620,6 +620,25 @@ class PolicyTests(unittest.TestCase):
                 ["rust/x.rs | module | allow warnings"],
             )
 
+    def test_suppression_names_the_shared_record_it_is_on(self) -> None:
+        source = (
+            "shared_records! { fn layout;\n"
+            "    /// A record.\n"
+            '    #[expect(clippy::x, reason = "its name")]\n'
+            "    #[derive(Clone)]\n"
+            '    "Town" ["town"] => pub struct Town {\n'
+            "        #[allow(clippy::y)]\n"
+            "        pub index: u16,\n"
+            "    }\n}\n"
+        )
+        self.assertEqual(
+            list(POLICY.rust_suppressions("rust/x.rs", source)),
+            [
+                "rust/x.rs | struct Town | allow clippy::x",
+                "rust/x.rs | module | allow clippy::y",
+            ],
+        )
+
     def test_suppression_cannot_move_between_named_rust_targets(self) -> None:
         import migration
 

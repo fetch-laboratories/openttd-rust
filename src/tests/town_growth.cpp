@@ -5,84 +5,40 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file town_growth.cpp Narrow owner/legacy staging gaps outside semantic console scenarios. */
+/** @file town_growth.cpp The cache snapshot, raw flags and legacy growth conversion that stay native. */
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../town.h"
+#include "../town_cache_snapshot.h"
 #include "../safeguards.h"
 
-TEST_CASE("Town lifecycle - canonical metadata, histories and descriptor aliases")
+TEST_CASE("Town cache - a snapshot keeps the values it copied")
 {
-	REQUIRE(Town::GetNumItems() == 0);
-	auto *a = new (TownID(17)) Town(TileIndex{41});
-	new (TownID(19)) Town();
-	CHECK(a->xy == TileIndex{41});
-	CHECK(a->exclusivity == CompanyID::Invalid());
-	a->cache.population = 999;
-	a->ratings[CompanyID(2)] = -123;
-	a->received[TAE_FOOD].old_act = 65535;
-	a->goal[TAE_WATER] = TOWN_GROWTH_DESERT;
-	a->noise_reached = 77;
-	a->townnamegrfid = 0xFFFFFFFF; a->townnametype = 0xFFFF; a->townnameparts = 0x80000001;
-	CHECK(openttd_rust_town_simulation(a->growth_owner.get())->townnameparts == 0x80000001);
-	CHECK(openttd_rust_town_simulation(a->growth_owner.get())->population == 999);
-	CHECK(openttd_rust_town_simulation(a->growth_owner.get())->ratings[2] == -123);
-	CHECK(std::addressof(a->xy) == std::addressof(a->simulation.xy));
-	CHECK(std::addressof(a->ratings) == std::addressof(a->simulation.ratings));
-	CHECK(std::addressof(a->received) == std::addressof(a->simulation.received));
-	CHECK(std::addressof(a->townnameparts) == std::addressof(a->simulation.townnameparts));
-	a->GetOrCreateCargoSupplied(5).history[THIS_MONTH].production = 123;
-	a->GetOrCreateCargoSupplied(2).history[LAST_MONTH].transported = 77;
-	const auto view = openttd_rust_town_supplied_view(a->growth_owner.get());
-	REQUIRE(view.size == 2);
-	const auto *slots = static_cast<const OpenTTDTownSupplied *>(view.data);
-	CHECK((slots[0].cargo == 2 && slots[0].history[LAST_MONTH].transported == 77));
-	CHECK((slots[1].cargo == 5 && slots[1].history[THIS_MONTH].production == 123));
-	CHECK(a->GetOrCreateCargoSupplied(5).history[THIS_MONTH].production == 123);
-	CHECK(a->GetCargoSupplied(2)->history[LAST_MONTH].transported == 77);
-	CHECK(a->GetCargoSupplied(3) == a->supplied.end());
-	CHECK(a->GetCargoSupplied(INVALID_CARGO) == a->supplied.end());
-	const auto snapshot = a->CopyTownCache();
-	a->cache.population = 1000;
-	CHECK((snapshot.population == 999 && snapshot != a->cache));
-	_town_pool.CleanPool();
-	a = new (TownID(17)) Town();
-	CHECK((a->supplied.empty() && a->cache.population == 0));
-	_town_pool.CleanPool();
+	REQUIRE(_town_pool.GetNumItems() == 0);
+	Town *t = MakeTownAtIndex(TownID(17));
+	t->cache.population = 999;
+	const TownCacheSnapshot snapshot(t->cache);
+	CHECK(snapshot == TownCacheSnapshot(t->cache));
+	t->cache.population = 1000;
+	CHECK((snapshot.population == 999 && snapshot != TownCacheSnapshot(t->cache)));
+	openttd_rust_pool_clean(openttd_rust_town_pool());
 }
 
-TEST_CASE("Town growth - indexed construction, descriptor aliases and pool reuse")
+TEST_CASE("Town growth - raw flags and the conversion of legacy counters")
 {
-	REQUIRE(Town::GetNumItems() == 0);
-	auto *a = new (TownID(17)) Town();
-	auto *b = new (TownID(19)) Town();
-	CHECK(static_cast<uint16_t>(a->grow_counter) == 0);
-	CHECK(static_cast<uint16_t>(a->growth_rate) == 0);
-	CHECK(a->flags.base() == 0);
-	a->grow_counter = 65535; a->growth_rate = 0x8005;
-	a->flags.Set(TownFlag::HasChurch);
-	CHECK(std::addressof(a->grow_counter) == std::addressof(a->growth.counter));
-	CHECK(std::addressof(a->growth_rate) == std::addressof(a->growth.rate));
-	CHECK(std::addressof(a->flags) == std::addressof(a->growth.flags));
-	b->grow_counter = 37;
+	REQUIRE(_town_pool.GetNumItems() == 0);
+	Town *a = MakeTownAtIndex(TownID(17));
+	Town *b = MakeTownAtIndex(TownID(19));
 	b->flags = TownFlags(0xFA);
-	CHECK(openttd_rust_town_growth(b->growth_owner.get())->counter == 37);
-	CHECK(openttd_rust_town_growth(b->growth_owner.get())->flags == 0xFA);
-	a->grow_counter = 61;
+	CHECK(b->flags.base() == 0xFA);
+	a->grow_counter = 61; a->growth_rate = 0x8005;
 	/* The pre-SLV165 adapter's high bit is preserved before conversion, including
 	 * the disabled sentinel. Widths/narrowing are the original CITY/TTD descriptors. */
 	if (a->growth_rate & 0x8000) a->flags.Set(TownFlag::CustomGrowth);
 	a->growth_rate = TownTicksToGameTicks(a->growth_rate & ~0x8000);
 	a->grow_counter = TownTicksToGameTicks(a->grow_counter) + a->index.base() % Ticks::TOWN_GROWTH_TICKS;
 	CHECK(a->flags.Test(TownFlag::CustomGrowth));
-	CHECK(static_cast<uint16_t>(a->growth_rate) == 419);
-	CHECK(static_cast<uint16_t>(a->grow_counter) == 4356);
-	_town_pool.CleanPool(); // Town::~Town's early return must still destroy its owner member.
-	a = new (TownID(17)) Town();
-	CHECK(static_cast<uint16_t>(a->grow_counter) == 0);
-	CHECK(static_cast<uint16_t>(a->growth_rate) == 0);
-	CHECK(static_cast<uint8_t>(a->fund_buildings_months) == 0);
-	CHECK(static_cast<uint8_t>(a->road_build_months) == 0);
-	CHECK(a->flags.base() == 0);
-	_town_pool.CleanPool();
+	CHECK(a->growth_rate == 419);
+	CHECK(a->grow_counter == 4356);
+	openttd_rust_pool_clean(openttd_rust_town_pool());
 }

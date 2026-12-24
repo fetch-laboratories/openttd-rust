@@ -103,7 +103,7 @@ static void RaiseCorrupt(const char *message)
 /* since savegame version 4.1, exclusive transport rights are stored at towns */
 static void UpdateExclusiveRights()
 {
-	for (Town *t : Town::Iterate()) {
+	for (Town *t : _town_pool.Iterate()) {
 		t->exclusivity = CompanyID::Invalid();
 	}
 }
@@ -191,7 +191,7 @@ static void InitializeWindowsAndCaches()
 			s->airport.psa->Record().base.tile = s->airport.tile.base();
 		}
 	}
-	for (Town *t : Town::Iterate()) {
+	for (Town *t : _town_pool.Iterate()) {
 		for (auto &it : t->psa_list) {
 			it->Record().base.feature = GSF_FAKE_TOWNS;
 			it->Record().base.tile = t->xy.base();
@@ -569,8 +569,8 @@ bool AfterLoadGame()
 			if (!st->name.empty()) st->Record().string_id = STR_SV_STNAME_FALLBACK;
 		}
 
-		for (Town *t : Town::Iterate()) {
-			t->name = CopyFromOldName(t->townnametype);
+		for (Town *t : _town_pool.Iterate()) {
+			RustBytesAssign(t->name, CopyFromOldName(t->townnametype));
 			if (!t->name.empty()) t->townnametype = SPECSTR_TOWNNAME_START + _settings_game.game_creation.town_name;
 		}
 	}
@@ -720,7 +720,7 @@ bool AfterLoadGame()
 	ClearOldOrders();
 
 	/* make sure there is a town in the game */
-	if (_game_mode == GM_NORMAL && Town::GetNumItems() == 0) {
+	if (_game_mode == GM_NORMAL && _town_pool.GetNumItems() == 0) {
 		SetSaveLoadError(STR_ERROR_NO_TOWN_IN_SCENARIO);
 		/* Restore the signals */
 		ResetSignalHandlers();
@@ -734,7 +734,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_87)) openttd_rust_afterload_update_void_tiles(&GetRustSharedServices());
 
 	/* Fix the cache for cargo payments. */
-	openttd_rust_afterload_fix_cargo_payments(&GetRustSharedServices());
+	openttd_rust_afterload_fix_cargo_payments();
 
 
 	if (IsSavegameVersionBefore(SLV_WATER_TILE_TYPE)) {
@@ -851,7 +851,7 @@ bool AfterLoadGame()
 	/* From version 9.0, we update the max passengers of a town (was sometimes negative
 	 *  before that. */
 	if (IsSavegameVersionBefore(SLV_9)) {
-		for (Town *t : Town::Iterate()) UpdateTownMaxPass(t);
+		for (Town *t : _town_pool.Iterate()) UpdateTownMaxPass(t);
 	}
 
 	/* From version 16.0, we included autorenew on engines, which are now saved, but
@@ -1248,7 +1248,7 @@ bool AfterLoadGame()
 	 * fast was added in version 54. From version 56 this is now saved in the
 	 * town as cities can be built specifically in the scenario editor. */
 	if (IsSavegameVersionBefore(SLV_56)) {
-		for (Town *t : Town::Iterate()) {
+		for (Town *t : _town_pool.Iterate()) {
 			if (_settings_game.economy.larger_towns != 0 && (t->index % _settings_game.economy.larger_towns) == 0) {
 				t->larger_town = true;
 			}
@@ -1505,7 +1505,7 @@ bool AfterLoadGame()
 
 		openttd_rust_afterload_engine_company_avail(&GetRustEngineCapabilitiesServices());
 
-		for (Town *t : Town::Iterate()) {
+		for (Town *t : _town_pool.Iterate()) {
 			if (t->have_ratings.base() == 0xFF) t->have_ratings.Set();
 			for (uint i = 8; i != MAX_COMPANIES; i++) t->ratings[i] = RATING_INITIAL;
 		}
@@ -1528,7 +1528,7 @@ bool AfterLoadGame()
 
 		/* Initialize layout of all towns. Older versions were using different
 		 * generator for random town layout, use it if needed. */
-		for (Town *t : Town::Iterate()) {
+		for (Town *t : _town_pool.Iterate()) {
 			if (_settings_game.economy.town_layout != TL_RANDOM) {
 				t->layout = _settings_game.economy.town_layout;
 				continue;
@@ -1618,14 +1618,14 @@ bool AfterLoadGame()
 					case TAE_MAIL:
 						/* Town -> Town */
 						s->src.type = s->dst.type = SourceType::Town;
-						if (Town::IsValidID(s->src.ToTownID()) && Town::IsValidID(s->dst.ToTownID())) continue;
+						if (_town_pool.IsValidID(s->src.ToTownID().base()) && _town_pool.IsValidID(s->dst.ToTownID().base())) continue;
 						break;
 					case TAE_GOODS:
 					case TAE_FOOD:
 						/* Industry -> Town */
 						s->src.type = SourceType::Industry;
 						s->dst.type = SourceType::Town;
-						if (_industry_pool.IsValidID(s->src.ToIndustryID().base()) && Town::IsValidID(s->dst.ToTownID())) continue;
+						if (_industry_pool.IsValidID(s->src.ToIndustryID().base()) && _town_pool.IsValidID(s->dst.ToTownID().base())) continue;
 						break;
 					default:
 						/* Industry -> Industry */
@@ -2065,7 +2065,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_164) && !IsSavegameVersionBefore(SLV_32)) openttd_rust_afterload_field_fences(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_165)) {
-		for (Town *t : Town::Iterate()) {
+		for (Town *t : _town_pool.Iterate()) {
 			/* Set the default cargo requirement for town growth */
 			switch (_settings_game.game_creation.landscape) {
 				case LandscapeType::Arctic:
@@ -2229,7 +2229,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_198)) {
 		/* Convert towns growth_rate and grow_counter to ticks */
-		for (Town *t : Town::Iterate()) {
+		for (Town *t : _town_pool.Iterate()) {
 			/* 0x8000 = TOWN_GROWTH_RATE_CUSTOM previously */
 			if (t->growth_rate & 0x8000) t->flags.Set(TownFlag::CustomGrowth);
 			if (t->growth_rate != TOWN_GROWTH_RATE_NONE) {

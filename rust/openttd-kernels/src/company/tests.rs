@@ -1684,7 +1684,7 @@ mod evidence_tests {
     use crate::news_func::testing::{Effect, Param, company_news_name, encoded};
     use crate::test_tables::{
         COMMANDS, COMPANY, COMPANY_IDENTITY, FLEET_GROUPS, MOVEMENT, OBJECTIVES, SETTINGS, SHARED,
-        STATION_COMMANDS, STATION_WORLD, SUBSIDY, VEHICLE,
+        STATION_COMMANDS, STATION_WORLD, VEHICLE,
     };
     use std::cell::{Cell, RefCell};
 
@@ -1696,7 +1696,6 @@ mod evidence_tests {
         static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
         static CURRENT: Cell<u8> = const { Cell::new(0) };
         static LOCAL: Cell<u8> = const { Cell::new(0) };
-        static TOWNS: RefCell<Vec<*mut crate::town::State>> = const { RefCell::new(Vec::new()) };
         /// The one station's record, in the pool [`station_pool`] gives.
         static STATION: Cell<*mut crate::base_station_base::BaseStation> = const { Cell::new(std::ptr::null_mut()) };
         /// The vehicle pool: each record, null once destroyed.
@@ -1751,13 +1750,6 @@ mod evidence_tests {
     extern "C" fn admin_update(c: *mut OpenTTDCompany) {
         trace(format!("admin {}", index(c).base()));
     }
-    extern "C" fn town_next_id(from: u32) -> u32 {
-        let count = TOWNS.with_borrow(Vec::len) as u32;
-        if from < count { from } else { u32::MAX }
-    }
-    extern "C" fn town_owner_by_id(id: u32) -> *mut crate::town::State {
-        TOWNS.with_borrow(|t| t[id as usize])
-    }
     extern "C" fn vehicle_next(from: u32) -> Option<crate::vehicle::VehicleRef> {
         VEHICLES.with_borrow(|v| {
             v.iter()
@@ -1766,12 +1758,8 @@ mod evidence_tests {
                 .map(|&p| crate::vehicle::VehicleRef(std::ptr::NonNull::new(p.cast()).unwrap()))
         })
     }
-    unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-        VEHICLES.with_borrow(|all| all.iter().position(|&p| p.cast() == v).unwrap() as u32)
-    }
     extern "C" fn destroy_vehicle(v: crate::vehicle::VehicleRef) {
-        // SAFETY: A live record of the fixture's pool.
-        let id = unsafe { vehicle_id(v.0.as_ptr()) };
+        let id = v.index().base();
         trace(format!("destroy vehicle {id}"));
         // `delete v` of a head frees its chain: each part leaves the pool.
         let mut part = v.0.as_ptr().cast::<crate::vehicle_base::VehicleRecord>();
@@ -1844,8 +1832,7 @@ mod evidence_tests {
         std::ptr::from_ref(&TABLE)
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
-        const TABLE: crate::newgrf_vehicle::Services =
-            crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
+        const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
         std::ptr::from_ref(&TABLE)
     }
     extern "C" fn fleet_company() -> *const Services {
@@ -1854,17 +1841,6 @@ mod evidence_tests {
         }
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
-    extern "C" fn subsidies() -> *const crate::subsidy::Services {
-        thread_local! {
-            static TABLE: &'static crate::subsidy::Services = leak(crate::subsidy::Services {
-                shared: shared(),
-                clear_source_flags,
-                ..SUBSIDY
-            });
-        }
-        TABLE.with(|t| *t)
-    }
-    extern "C" fn clear_source_flags(_: crate::town_type::TownID) {}
     extern "C" fn settings() -> &'static crate::settings_table::Services {
         &SETTINGS
     }
@@ -1907,8 +1883,6 @@ mod evidence_tests {
             static TABLE: &'static crate::services::Services = leak(crate::services::Services {
                 current_company,
                 local_company,
-                town_next_id,
-                town_owner_by_id,
                 vehicle_next,
                 screen_dirty,
                 company_identity,
@@ -1958,7 +1932,6 @@ mod evidence_tests {
                 admin_update,
                 ..COMPANY_IDENTITY
             }),
-            subsidies,
             settings,
             objectives,
             change_window_owner,
@@ -1972,7 +1945,7 @@ mod evidence_tests {
 
     /// The world's records, owned for one test; dropped in place.
     struct World {
-        towns: Vec<crate::town::State>,
+        towns: crate::town::record::fixture::TestTowns,
         /// Group 0, a train group of company 1 with number 3, and the pool it is alone in.
         group: crate::group::GroupRef,
         groups: crate::group::fixture::TestGroups,
@@ -2002,7 +1975,7 @@ mod evidence_tests {
             }
             let groups = crate::group::fixture::TestGroups::new();
             let world = Self {
-                towns: Vec::new(),
+                towns: crate::town::record::fixture::TestTowns::new(),
                 group: groups.add(|g| {
                     g.owner = CompanyID::from_base(1);
                     g.vehicle_type = crate::vehicle_type::VehicleType::VEH_TRAIN;
@@ -2023,13 +1996,30 @@ mod evidence_tests {
             world
         }
         fn town(&mut self, have: u16, ratings: [i16; 3], exclusivity: u8, counter: u8) {
-            let mut t = crate::town::State::default();
-            t.simulation.have_ratings = have;
-            t.simulation.ratings[..3].copy_from_slice(&ratings);
-            t.simulation.exclusivity = exclusivity;
-            t.simulation.exclusive_counter = counter;
-            self.towns.push(t);
-            TOWNS.set(self.towns.iter_mut().map(|t| &raw mut *t).collect());
+            let index = crate::town::record::TOWN_POOL.num_items() as u16;
+            self.towns.add_at(index, |t| {
+                t.have_ratings = CompanyMask::from_base(have);
+                t.ratings[..3].copy_from_slice(&ratings);
+                t.exclusivity = CompanyID::from_base(exclusivity);
+                t.exclusive_counter = counter;
+            });
+        }
+        /// Each town's ratings mask, first two ratings, exclusivity and its counter.
+        fn town_rights() -> Vec<(u16, i16, i16, u8, u8)> {
+            crate::town::record::TOWN_POOL
+                .iter()
+                .map(|t| {
+                    // SAFETY: A live town, which nothing changes during the read.
+                    let t = unsafe { &*t };
+                    (
+                        t.have_ratings.base(),
+                        t.ratings[0],
+                        t.ratings[1],
+                        t.exclusivity.base(),
+                        t.exclusive_counter,
+                    )
+                })
+                .collect()
         }
     }
     impl Drop for World {
@@ -2039,7 +2029,6 @@ mod evidence_tests {
             crate::window_func::testing::observe(None);
             crate::window_func::testing::take();
             FINANCES.set([std::ptr::null_mut(); COUNT]);
-            TOWNS.set(Vec::new());
             for v in VEHICLES.take() {
                 if !v.is_null() {
                     // SAFETY: Created by the test; no access is live.
@@ -2343,21 +2332,8 @@ mod evidence_tests {
             CompanyID::from_base(1),
             CompanyID::from_base(0),
         );
-        let towns: Vec<_> = world
-            .towns
-            .iter()
-            .map(|t| {
-                (
-                    t.simulation.have_ratings,
-                    t.simulation.ratings[0],
-                    t.simulation.ratings[1],
-                    t.simulation.exclusivity,
-                    t.simulation.exclusive_counter,
-                )
-            })
-            .collect();
         assert_eq!(
-            towns,
+            World::town_rights(),
             [(0b001, 500, initial, 0, 3), (0b001, 700, initial, 2, 5)]
         );
         assert_eq!(
@@ -2387,12 +2363,13 @@ mod evidence_tests {
         let mut world = World::new();
         world.town(0b010, [0, 500, 0], 1, 3);
         world.town(0b011, [100, 700, 0], 2, 5);
-        let parts = [0, 1].map(|_| {
+        let parts = [0, 1].map(|index| {
             let v = crate::vehicle_base::VehicleRecord::new(
                 std::ptr::null_mut(),
                 crate::vehicle_type::VehicleType::VEH_TRAIN,
             );
             write_field!(v, owner, CompanyID::from_base(1));
+            write_field!(v, index, crate::vehicle_type::VehicleID::from_base(index));
             v
         });
         // SAFETY: Both records are the test's own.
@@ -2406,21 +2383,8 @@ mod evidence_tests {
             CompanyID::from_base(1),
             Owner::INVALID_OWNER,
         );
-        let towns: Vec<_> = world
-            .towns
-            .iter()
-            .map(|t| {
-                (
-                    t.simulation.have_ratings,
-                    t.simulation.ratings[0],
-                    t.simulation.ratings[1],
-                    t.simulation.exclusivity,
-                    t.simulation.exclusive_counter,
-                )
-            })
-            .collect();
         assert_eq!(
-            towns,
+            World::town_rights(),
             [
                 (0b000, 0, initial, CompanyID::Invalid.base(), 0),
                 (0b001, 100, initial, 2, 5)
@@ -2791,9 +2755,6 @@ mod evidence_tests {
         /// A takeover's vehicles, whose native shells carry their pool index.
         static SHELLS: RefCell<Vec<*mut crate::vehicle_base::VehicleRecord>> = const { RefCell::new(Vec::new()) };
     }
-    fn shell_index(shell: *mut ()) -> usize {
-        shell.addr() - 1
-    }
     thread_local! {
         /// The takeover's vehicle pool descriptor, whose address the scheduler table names.
         static TAKEOVER_POOL_VIEW: Cell<*const crate::pool::PoolDescriptor> =
@@ -2806,12 +2767,6 @@ mod evidence_tests {
     }
     extern "C" fn never(_: crate::vehicle::VehicleRef) -> bool {
         false
-    }
-    extern "C" fn record_from_shell(
-        shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
-    ) -> *mut crate::vehicle_base::VehicleRecord {
-        trace(format!("resolve {}", shell_index(shell.cast())));
-        SHELLS.with_borrow(|s| s[shell_index(shell.cast())])
     }
     /// The vehicle's stored service interval, traced with the current company where its
     /// details window is marked dirty, after the store.
@@ -2871,7 +2826,6 @@ mod evidence_tests {
         let vehicles = leak(crate::vehicle::VehicleServices {
             newgrf: takeover_newgrf,
             destroy: destroy_vehicle,
-            record_from_shell,
             orders: takeover_orders,
             maintenance: leak(crate::vehicle::maintenance::Services {
                 ..crate::test_tables::MAINTENANCE
@@ -2964,7 +2918,7 @@ mod evidence_tests {
     extern "C" fn takeover_newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
             static TABLE: &'static crate::newgrf_vehicle::Services = {
-                let table = crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
+                let table = crate::newgrf_vehicle::TEST_TABLE;
                 Box::leak(Box::new(table))
             };
         }
@@ -2980,6 +2934,9 @@ mod evidence_tests {
             );
             crate::vehicle::VehicleRef::of(v).set_service_interval_is_custom(custom);
             write_field!(v, owner, owner);
+            // The vehicle's place in the walk, which `VEHICLES` gives it below.
+            let index = VEHICLES.with_borrow(Vec::len);
+            write_field!(v, index, crate::vehicle_base::pool_id(index));
             write_field!(
                 v,
                 subtype,

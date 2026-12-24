@@ -29,7 +29,7 @@ use crate::pool::{PoolDescriptor, PoolId};
 use crate::services_assert::native_assert;
 use crate::timer_game_tick::DAY_TICKS;
 use crate::vehicle_base::{Pool, VehState, VehStates};
-use crate::vehicle_type::{VehicleID, VehicleType};
+use crate::vehicle_type::VehicleType;
 use crate::{
     aircraft, cargo_storage, disaster, effect, fleet, ground_vehicle, newgrf_vehicle, road,
     road_cmd, services, session, ship_control, station_service, timer_game_common, train,
@@ -163,7 +163,7 @@ fn resolver<const COUNTED: bool>(vs: &VehicleServices) -> &'static newgrf_vehicl
 
 /// `v->Tick()`: the virtual's dispatch; true when the vehicle survives. Other types keep the
 /// base class's `return true;`.
-fn tick(tables: &Tables, s: &SchedulerServices, v: VehicleRef, id: VehicleID) -> bool {
+fn tick(tables: &Tables, s: &SchedulerServices, v: VehicleRef) -> bool {
     match v.r#type() {
         VehicleType::VEH_TRAIN => train::tick(
             train::Handle::from_record(v.0.as_ptr()),
@@ -172,7 +172,7 @@ fn tick(tables: &Tables, s: &SchedulerServices, v: VehicleRef, id: VehicleID) ->
         ),
         VehicleType::VEH_ROAD => road::tick(v, s.road(), tables.road_slot),
         VehicleType::VEH_SHIP => ship_control::scheduler_tick(v, s.ship(), s.shared()),
-        VehicleType::VEH_AIRCRAFT => aircraft::tick(s.aircraft(), aircraft::Vehicle::of(v, id)),
+        VehicleType::VEH_AIRCRAFT => aircraft::tick(s.aircraft(), aircraft::Vehicle::of(v)),
         VehicleType::VEH_EFFECT => effect::tick(v, s.vehicle(), s.shared()),
         VehicleType::VEH_DISASTER => disaster::scheduler_tick(s.disaster(), v),
         _ => true,
@@ -180,7 +180,7 @@ fn tick(tables: &Tables, s: &SchedulerServices, v: VehicleRef, id: VehicleID) ->
 }
 /// `v->OnNewCalendarDay()`: the virtual's dispatch. Effect and disaster vehicles keep the base
 /// class's empty body.
-fn on_new_calendar_day(s: &SchedulerServices, v: VehicleRef, id: VehicleID) {
+fn on_new_calendar_day(s: &SchedulerServices, v: VehicleRef) {
     match v.r#type() {
         VehicleType::VEH_TRAIN => train::on_new_calendar_day(
             train::Handle::from_record(v.0.as_ptr()),
@@ -190,14 +190,14 @@ fn on_new_calendar_day(s: &SchedulerServices, v: VehicleRef, id: VehicleID) {
         VehicleType::VEH_ROAD => road::on_new_calendar_day(v, s.road()),
         VehicleType::VEH_SHIP => ship_control::on_new_calendar_day(v, s.ship()),
         VehicleType::VEH_AIRCRAFT => {
-            aircraft::on_new_calendar_day(s.aircraft(), aircraft::Vehicle::of(v, id));
+            aircraft::on_new_calendar_day(s.aircraft(), aircraft::Vehicle::of(v));
         }
         _ => {}
     }
 }
 /// `v->OnNewEconomyDay()`: the virtual's dispatch. Effect and disaster vehicles keep the base
 /// class's empty body.
-fn on_new_economy_day(s: &SchedulerServices, v: VehicleRef, id: VehicleID) {
+fn on_new_economy_day(s: &SchedulerServices, v: VehicleRef) {
     match v.r#type() {
         VehicleType::VEH_TRAIN => train::on_new_economy_day(
             train::Handle::from_record(v.0.as_ptr()),
@@ -207,7 +207,7 @@ fn on_new_economy_day(s: &SchedulerServices, v: VehicleRef, id: VehicleID) {
         VehicleType::VEH_ROAD => road::on_new_economy_day(v, s.road()),
         VehicleType::VEH_SHIP => ship_control::on_new_economy_day(v, s.ship(), s.shared()),
         VehicleType::VEH_AIRCRAFT => {
-            aircraft::on_new_economy_day(s.aircraft(), aircraft::Vehicle::of(v, id));
+            aircraft::on_new_economy_day(s.aircraft(), aircraft::Vehicle::of(v));
         }
         _ => {}
     }
@@ -232,7 +232,7 @@ fn run_vehicle_calendar_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
             if COUNTED {
                 crate::witness::hit(crate::witness::VEHICLE_DAYS);
             }
-            on_new_calendar_day(s, v, id);
+            on_new_calendar_day(s, v);
         }
         i += DAY_TICKS as usize;
     }
@@ -309,7 +309,7 @@ fn run_economy_vehicle_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
             }
 
             // This is called once per day for each vehicle, but not in the first tick of the day
-            on_new_economy_day(s, v, id);
+            on_new_economy_day(s, v);
         }
         i += DAY_TICKS as usize;
     }
@@ -343,10 +343,9 @@ fn load_stations<const COUNTED: bool>(tables: &Tables) {
     }
 }
 
-/// The cargo ageing of a transport vehicle that survived its `Tick`. `newgrf` is the vehicle
-/// resolver, whose slot reads the vehicle's cargo list.
+/// The cargo ageing of a transport vehicle that survived its `Tick`.
 #[allow(unsafe_code)]
-fn age_cargo<const COUNTED: bool>(newgrf: &newgrf_vehicle::Services, v: VehicleRef) {
+fn age_cargo<const COUNTED: bool>(v: VehicleRef) {
     if load!(COUNTED, v.cached_cargo_age_period()) != 0 {
         let counter =
             load!(COUNTED, v.cargo_age_counter()).min(load!(COUNTED, v.cached_cargo_age_period()));
@@ -357,7 +356,7 @@ fn age_cargo<const COUNTED: bool>(newgrf: &newgrf_vehicle::Services, v: VehicleR
             if COUNTED {
                 crate::witness::hit(crate::witness::VEHICLE_CARGO_OWNER);
             }
-            let cargo = svc!(COUNTED, VehicleRef::cargo, v, newgrf);
+            let cargo = load!(COUNTED, v.cargo());
             if COUNTED {
                 crate::witness::hit(crate::witness::VEHICLE_CARGO_AGES);
             }
@@ -373,11 +372,7 @@ fn age_cargo<const COUNTED: bool>(newgrf: &newgrf_vehicle::Services, v: VehicleR
 
 /// The loop body of [`call_vehicle_ticks`] after `v->Tick()` returned true: its
 /// `switch (v->type)`.
-fn after_tick<const COUNTED: bool>(
-    vs: &VehicleServices,
-    newgrf: &newgrf_vehicle::Services,
-    v: VehicleRef,
-) {
+fn after_tick<const COUNTED: bool>(vs: &VehicleServices, v: VehicleRef) {
     if COUNTED {
         crate::witness::hit(crate::witness::VEHICLE_POST_TICK);
     }
@@ -403,7 +398,7 @@ fn after_tick<const COUNTED: bool>(
     }
     let front = load!(COUNTED, v.first());
 
-    age_cargo::<COUNTED>(newgrf, v);
+    age_cargo::<COUNTED>(v);
 
     // Do not play any sound when crashed
     if load!(COUNTED, front.vehstatus()).test(VehState::Crashed) {
@@ -547,7 +542,6 @@ fn call_vehicle_ticks<const COUNTED: bool>(tables: &Tables) {
     }
 
     let vs = s.vehicle();
-    let newgrf = resolver::<COUNTED>(vs);
     let pool = s.pool();
     // `Vehicle::Iterate()`: each step rereads the pool's extent and slot, so a vehicle that
     // `Tick` allocates ahead of the walk, past the old extent included, is visited this tick.
@@ -566,7 +560,7 @@ fn call_vehicle_ticks<const COUNTED: bool>(tables: &Tables) {
         }
 
         // Vehicle could be deleted in this tick
-        if !tick(tables, s, v, id) {
+        if !tick(tables, s, v) {
             // `Vehicle::Get` also asserts `vehicle_index < first_unused`, where
             // `TypedPool::shell` returns null instead. That assertion holds: the walk yielded
             // the index below `first_unused`, `FreeItem` never lowers it, and `CleanPool` does
@@ -581,7 +575,7 @@ fn call_vehicle_ticks<const COUNTED: bool>(tables: &Tables) {
         // `Tick` can delete or allocate vehicles, so the slot is read again.
         native_assert!(unsafe { pool.shell(vehicle_index) } == shell);
 
-        after_tick::<COUNTED>(vs, newgrf, v);
+        after_tick::<COUNTED>(vs, v);
     }
 
     // SAFETY: No pool or record borrow survives into the fleet commands.

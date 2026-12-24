@@ -56,9 +56,6 @@ impl Services {
     fn commands(&self) -> &crate::station_cmd::CommandServicesTable {
         unsafe { &*(self.shared.station_commands)() }
     }
-    fn vehicle_resolver(&self) -> &crate::newgrf_vehicle::Services {
-        unsafe { &*((*self.commands().vehicle).newgrf)() }
-    }
     fn map_access(&self) -> TileTypeAccess {
         crate::map_func::World::new(self.shared).types
     }
@@ -261,7 +258,8 @@ pub(crate) fn generate_station_name(
         return STR_SV_STNAME_MINES;
     }
     /* check close enough to town to get central as name? */
-    let town_xy = unsafe { crate::town::position((s.shared.town_owner)(town)) };
+    // SAFETY: The caller's live town; one field-sized read.
+    let town_xy = unsafe { crate::town::position(town) };
     if map.distance_max(tile, town_xy) < 8 {
         if sni.is_available(STR_SV_STNAME) {
             return STR_SV_STNAME;
@@ -468,7 +466,8 @@ pub(crate) unsafe fn tile_loop_station(
             let new_zone = if t.is_null() {
                 HouseZone::TownEdge
             } else {
-                unsafe { crate::town::get_town_radius_group((s.shared.town_owner)(t), tile, map) }
+                // SAFETY: `t` is not null, so a live town.
+                unsafe { crate::town::get_town_radius_group(t, tile, map) }
             };
             /* Adjust road ground type depending on 'new_zone' */
             let new_rs = if new_zone == HouseZone::TownEdge {
@@ -526,12 +525,8 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         if front.is_null() {
             break;
         }
-        let vehicle = unsafe {
-            VehicleRef::from_shell(
-                crate::station_service::loading_vehicles_value(front),
-                visits.vehicles(),
-            )
-        };
+        let vehicle =
+            VehicleRef::of(unsafe { crate::station_service::loading_vehicles_value(front) });
         crate::vehicle::visits::leave_station(vehicle, visits);
     }
     let id = base_station_base::index(st);
@@ -591,10 +586,9 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         }
     }
     let vehicles = unsafe { &*c.vehicle };
-    let resolver = s.vehicle_resolver();
     let mut from = VehicleID::from_base(0);
     while let Some(v) = (s.shared.vehicle_next)(from.base()) {
-        from = VehicleID::from_base(v.index(resolver).base().wrapping_add(1));
+        from = VehicleID::from_base(v.index().base().wrapping_add(1));
         /* Forget about this station if this station is removed */
         if v.last_station_visited() == id {
             v.set_last_station_visited(StationID::Invalid);

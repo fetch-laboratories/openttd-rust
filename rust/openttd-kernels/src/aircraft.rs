@@ -19,6 +19,7 @@ use crate::airport::{
 };
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::bitmath_func::{clr_bit8, gb, has_bit, set_bit8};
+use crate::cargo_storage::VehicleCargoList;
 use crate::company_type::Owner;
 use crate::direction_func::{
     change_diag_dir, change_dir, diag_dir_difference, dir_difference, dir_to_diag_dir,
@@ -243,14 +244,13 @@ impl AircraftState {
     }
 }
 
-/// A live aircraft handle: its vehicle record, its aircraft state (null for a disaster
-/// vehicle in the flight helpers) and, for a front aircraft, its `VehicleID`.
+/// A live aircraft handle: its vehicle record and its aircraft state (null for a disaster
+/// vehicle in the flight helpers).
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Vehicle {
     pub handle: *mut VehicleRecord,
     pub state: *mut AircraftState,
-    pub id: u32,
 }
 
 /// One accessor pair for each field of `AircraftState`.
@@ -295,25 +295,19 @@ aircraft_fields! {
     cached_max_range_sqr, set_cached_max_range_sqr: u32;
 }
 impl Vehicle {
-    /// `RustAircraftVehicle(v)` over the live aircraft record `v` at pool index `id`: the
-    /// record, its aircraft state and its `VehicleID`.
-    pub(crate) fn of(v: VehicleRef, id: VehicleID) -> Self {
+    /// `RustAircraftVehicle(v)` over the live aircraft record `v`: the record and its aircraft
+    /// state.
+    pub(crate) fn of(v: VehicleRef) -> Self {
         Self {
             handle: v.0.as_ptr(),
             state: v.aircraft_state(),
-            id: id.base(),
         }
     }
-    /// The handle of the live aircraft `v` for the members of its state alone, where the
-    /// caller has no `VehicleID` at hand and none is read.
-    pub(crate) fn without_index(v: VehicleRef) -> Self {
-        Self::of(v, VehicleID::Invalid)
-    }
-    /// `Aircraft::From(v)`: the handle of a vehicle that is an aircraft, at pool index `id`,
-    /// with `Aircraft::From`'s type assertion.
-    pub(crate) fn from_vehicle(v: VehicleRef, id: VehicleID) -> Self {
+    /// `Aircraft::From(v)`: the handle of a vehicle that is an aircraft, with
+    /// `Aircraft::From`'s type assertion.
+    pub(crate) fn from_vehicle(v: VehicleRef) -> Self {
         native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT);
-        Self::of(v, id)
+        Self::of(v)
     }
     fn base(self) -> VehicleRef {
         // SAFETY: Every entry receives a live, non-null vehicle record.
@@ -321,15 +315,7 @@ impl Vehicle {
     }
     /// `v->index`.
     fn index(self) -> VehicleID {
-        VehicleID::from_base(self.id)
-    }
-    /// The aircraft that starts an iteration before the pool's first.
-    fn invalid() -> Self {
-        Self {
-            handle: std::ptr::null_mut(),
-            state: std::ptr::null_mut(),
-            id: VehicleID::Invalid.base(),
-        }
+        self.base().index()
     }
 }
 
@@ -382,8 +368,6 @@ pub struct Leaves {
     pub airport_type: unsafe extern "C" fn(*const BaseStation) -> u8,
     /// `st->airport.w`.
     pub airport_width: unsafe extern "C" fn(*const BaseStation) -> u8,
-    /// `u->sprite_cache.sprite_seq.CopyWithoutPalette(v->sprite_cache.sprite_seq)`.
-    pub copy_sprite: unsafe extern "C" fn(VehicleRef, VehicleRef),
     /// `AirportFTA::blocks`.
     pub fta_blocks: unsafe extern "C" fn(*const c_void) -> AirportBlocks,
     /// `AirportFTA::heading`.
@@ -400,8 +384,6 @@ pub struct Leaves {
     pub mass: *const crate::vehicle_transactions::mass::Services,
     /// `AirportFTAClass::MovingData(position)`, with its assertion.
     pub moving: unsafe extern "C" fn(*const c_void, u8) -> AirportMovingData,
-    /// The next aircraft of the pool after a `VehicleID`.
-    pub next_aircraft: unsafe extern "C" fn(u32) -> Vehicle,
     /// `&apc->layout[position]`.
     pub node: unsafe extern "C" fn(*const c_void, u8) -> *const c_void,
     /// `st->airport.rotation`.
@@ -413,8 +395,6 @@ pub struct Leaves {
     pub shared: *const Services,
     /// `AirportFTAClass::terminals[index]`.
     pub terminal_count: unsafe extern "C" fn(*const c_void, u32) -> u8,
-    /// `v->cargo.Truncate()`.
-    pub truncate_cargo: unsafe extern "C" fn(VehicleRef),
     /// `GetRotorImage` into a new rotor sprite.
     pub update_rotor_image: unsafe extern "C" fn(Vehicle),
     pub vehicle: *const VehicleServices,
@@ -1013,7 +993,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let day_counter = b.day_counter().wrapping_add(1);
         b.set_day_counter(day_counter);
         if day_counter & 7 == 0 {
-            maintenance::decrease_vehicle_value(b, self.vs);
+            maintenance::decrease_vehicle_value(b);
         }
 
         crate::orders::check_orders(b, self.vs.orders());
@@ -1140,7 +1120,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         safe_y = crate::math::clamp(u.y_pos(), 0, max_y);
         u.set_z_pos(self.get_slope_pixel_z(safe_x, safe_y));
-        Self::call(|| unsafe { (self.leaves.copy_sprite)(u, b) }); // the shadow is never coloured
+        u.copy_sprite_seq_without_palette(b); // the shadow is never coloured
 
         self.update_position_and_viewport(u);
 
@@ -2136,8 +2116,11 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         let victims = self.crash(v, false);
 
-        Self::call(|| unsafe { (self.leaves.truncate_cargo)(b) });
-        Self::call(|| unsafe { (self.leaves.truncate_cargo)(next_part(b)) });
+        // SAFETY: The live cargo lists of the aircraft and its shadow.
+        unsafe {
+            VehicleCargoList::truncate(b.cargo(), u32::MAX);
+            VehicleCargoList::truncate(next_part(b).cargo(), u32::MAX);
+        }
         let st = self.get_target_airport_if_valid(v);
         let vt = self.map.tile_virt_xy_clamped_to_map(b.x_pos(), b.y_pos());
 
@@ -3193,6 +3176,11 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         )
     }
 
+    /// `Aircraft::Iterate()`.
+    fn aircraft(&self) -> impl Iterator<Item = Vehicle> + '_ {
+        crate::vehicle_base::vehicles_of(self.ss, Some(VehicleType::VEH_AIRCRAFT)).map(Vehicle::of)
+    }
+
     /// Original `UpdateAirplanesOnNewStation`: updates the status of the Aircraft heading
     /// or in the station.
     fn update_airplanes_on_new_station(&self, index: StationID) {
@@ -3205,12 +3193,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             self.airport_rotation(st)
         };
 
-        let mut v = Vehicle::invalid();
-        loop {
-            v = Self::call(|| unsafe { (self.leaves.next_aircraft)(v.id) });
-            if v.handle.is_null() {
-                break;
-            }
+        for v in self.aircraft() {
             if !is_normal_aircraft(v.base().subtype()) || v.targetairport() != index {
                 continue;
             }
@@ -3249,12 +3232,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// `Station::~Station`'s loop: normal aircraft targeting the station lose their target.
     fn station_removed(&self, index: StationID) {
-        let mut a = Vehicle::invalid();
-        loop {
-            a = Self::call(|| unsafe { (self.leaves.next_aircraft)(a.id) });
-            if a.handle.is_null() {
-                break;
-            }
+        for a in self.aircraft() {
             if !is_normal_aircraft(a.base().subtype()) {
                 continue;
             }
@@ -3313,7 +3291,7 @@ pub(crate) fn get_target_airport_if_valid(leaves: &Leaves, v: VehicleRef) -> *co
     target_airport_if_valid(
         || native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT),
         || {
-            let targetairport = Vehicle::without_index(v).targetairport();
+            let targetairport = Vehicle::of(v).targetairport();
             // SAFETY: The aircraft table names the immutable shared table.
             let shared = unsafe { &*leaves.shared };
             Station::get_if_valid(shared, targetairport).cast_const()
@@ -3692,7 +3670,6 @@ crate::abi::layouts! {
         airport_tile,
         airport_type,
         airport_width,
-        copy_sprite,
         fta_blocks,
         fta_heading,
         fta_next,
@@ -3701,14 +3678,12 @@ crate::abi::layouts! {
         helipads,
         mass,
         moving,
-        next_aircraft,
         node,
         rotation,
         rotor_image,
         rotor_image_if_changed,
         shared,
         terminal_count,
-        truncate_cargo,
         update_rotor_image,
         vehicle,
         vehicle_crash,
@@ -3723,6 +3698,5 @@ crate::abi::layouts! {
     "OpenTTDAircraftVehicle" ["probe"] => Vehicle {
         handle,
         state,
-        id,
     };
 }

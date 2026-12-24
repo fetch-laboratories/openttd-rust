@@ -330,7 +330,7 @@ static bool DefinitionScenario(std::span<std::string_view> args)
 	} else {
 		DefinitionProperties(); DefinitionTrace("saved");
 		uint moving = 0;
-		for (const Vehicle *vehicle : Vehicle::Iterate()) if (vehicle->name.starts_with("Type registry ")) { TypeRequire(!vehicle->IsInDepot(), "definitions-movement"); ++moving; }
+		for (const Vehicle *vehicle : Vehicle::Iterate()) if (FIXTURE_GET(vehicle, Name, name).starts_with("Type registry ")) { TypeRequire(!vehicle->IsInDepot(), "definitions-movement"); ++moving; }
 		TypeRequire(moving == 3, "definitions-file-loaded-save");
 		std::vector<std::pair<TileIndex, RailTypeLabel>> rails;
 		std::vector<std::tuple<TileIndex, RoadTypeLabel, RoadTypeLabel>> roads;

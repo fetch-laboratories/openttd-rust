@@ -26,7 +26,6 @@ struct OpenTTDEngineServices;
 struct OpenTTDObjectivesServices;
 struct OpenTTDSettingServices;
 struct OpenTTDStationLifecycleServices;
-struct OpenTTDSubsidyServices;
 struct OpenTTDTileOwnerContext;
 struct OpenTTDVehicle;
 struct StoryPage;

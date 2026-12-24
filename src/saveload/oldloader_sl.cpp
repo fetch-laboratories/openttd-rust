@@ -35,6 +35,7 @@
 #include "table/strings.h"
 #include "../table/townname.h"
 
+#include "../rust/town_command_ffi.h"
 #include "../rust/tree_counter.h"
 #include "../rust/disaster_counter.h"
 #include "../rust/engine_ffi.h"
@@ -89,7 +90,7 @@ static uint32_t RemapOldTownName(uint32_t townnameparts, uint8_t old_town_name_t
 static void FixOldTowns()
 {
 	/* Convert town-names if needed */
-	for (Town *town : Town::Iterate()) {
+	for (Town *town : _town_pool.Iterate()) {
 		if (IsInsideMM(town->townnametype, 0x20C1, 0x20C3)) {
 			town->townnametype = SPECSTR_TOWNNAME_START + _settings_game.game_creation.town_name;
 			town->townnameparts = RemapOldTownName(town->townnameparts, _settings_game.game_creation.town_name);
@@ -124,7 +125,7 @@ void FixOldVehicles(LoadgameState &ls)
 		/* Vehicle-subtype is different in TTD(Patch) */
 		if (v->GetType() == VEH_EFFECT) v->Record().subtype = v->Record().subtype >> 1;
 
-		v->name = CopyFromOldName(ls.vehicle_names[v->index.base()]);
+		v->SetName(CopyFromOldName(ls.vehicle_names[v->index.base()]));
 
 		/* We haven't used this bit for stations for ages */
 		if (v->GetType() == VEH_ROAD) {
@@ -197,7 +198,7 @@ static uint16_t _old_string_id_2;
 static Town *RemapTown(TileIndex fallback)
 {
 	/* In some cases depots, industries and stations could refer to a missing town. */
-	Town *t = Town::GetIfValid(RemapTownIndex(_old_town_index));
+	Town *t = _town_pool.GetIfValid(RemapTownIndex(_old_town_index));
 	if (t == nullptr) {
 		/* In case the town that was referred to does not exist, find the closest.
 		 * However, this needs the kd-tree to be present. */
@@ -214,8 +215,8 @@ Town *OPENTTD_RUST_CALL OldLoaderRemapTown(uint32_t old_town_index, uint32_t fal
 	return RemapTown(TileIndex{fallback});
 }
 
-static std::array<Town::SuppliedHistory, 2> _old_pass_supplied{};
-static std::array<Town::SuppliedHistory, 2> _old_mail_supplied{};
+static std::array<TownSuppliedHistory, 2> _old_pass_supplied{};
+static std::array<TownSuppliedHistory, 2> _old_mail_supplied{};
 
 static const OldChunks town_chunk[] = {
 	OCL_SVAR(   OC_TILE, Town, xy ),
@@ -270,7 +271,7 @@ static const OldChunks town_chunk[] = {
 
 static bool LoadOldTown(LoadgameState &ls, int num)
 {
-	Town *t = new (TownID(num)) Town();
+	Town *t = MakeTownAtIndex(TownID(num));
 	{
 		if (!LoadChunk(ls, t, town_chunk)) return false;
 	}
@@ -281,14 +282,14 @@ static bool LoadOldTown(LoadgameState &ls, int num)
 			t->townnametype = t->townnametype == 0x10B6 ? 0x20C1 : t->townnametype + 0x2A00;
 		}
 		/* Passengers and mail were always treated as slots 0 and 2 in older saves. */
-		auto &pass = t->supplied.emplace_back(0);
+		auto &pass = *openttd_rust_town_supplied_emplace_back(t, 0);
 		pass.history[LAST_MONTH] = _old_pass_supplied[LAST_MONTH];
 		pass.history[THIS_MONTH] = _old_pass_supplied[THIS_MONTH];
-		auto &mail = t->supplied.emplace_back(2);
+		auto &mail = *openttd_rust_town_supplied_emplace_back(t, 2);
 		mail.history[LAST_MONTH] = _old_mail_supplied[LAST_MONTH];
 		mail.history[THIS_MONTH] = _old_mail_supplied[THIS_MONTH];
 	} else {
-		delete t;
+		openttd_rust_town_delete(t, &GetRustTownCommandServices());
 	}
 
 	return true;
@@ -756,7 +757,7 @@ static const OldChunks vehicle_chunk[] = {
 
 	OCL_SVAR(  OC_UINT8, Vehicle, Record().owner ),
 	OCL_SVAR(   OC_TILE, Vehicle, Record().tile ),
-	OCL_SVAR( OC_FILE_U16 | OC_VAR_U32, Vehicle, sprite_cache.sprite_seq.seq[0].sprite ),
+	OCL_SVAR( OC_FILE_U16 | OC_VAR_U32, Vehicle, Record().sprite_seq.seq[0].sprite ),
 
 	OCL_NULL( 8 ),        ///< Vehicle sprite box, calculated automatically
 
@@ -849,7 +850,7 @@ bool LoadOldVehicle(LoadgameState &ls, int num)
 			if (v == nullptr) continue;
 			v->Record().refit_cap = v->Record().cargo_cap;
 
-			SpriteID sprite = v->sprite_cache.sprite_seq.seq[0].sprite;
+			SpriteID sprite = v->Record().sprite_seq.seq[0].sprite;
 			/* no need to override other sprites */
 			if (IsInsideMM(sprite, 1460, 1465)) {
 				sprite += 580; // aircraft smoke puff
@@ -860,7 +861,7 @@ bool LoadOldVehicle(LoadgameState &ls, int num)
 			} else if (IsInsideMM(sprite, 2516, 2539)) {
 				sprite += 1385; // rotor or disaster-related vehicles
 			}
-			v->sprite_cache.sprite_seq.seq[0].sprite = sprite;
+			v->Record().sprite_seq.seq[0].sprite = sprite;
 
 			switch (v->GetType()) {
 				case VEH_TRAIN: {
@@ -949,7 +950,7 @@ bool LoadOldVehicle(LoadgameState &ls, int num)
 		if (_cargo_count != 0 && CanAllocateCargoPacket()) {
 			StationID source =    (_cargo_source == 0xFF) ? StationID::Invalid() : StationID{_cargo_source};
 			TileIndex source_xy = (source != StationID::Invalid()) ? Station::Get(source)->Record().xy : (TileIndex)0;
-			v->cargo.Append(NewCargoPacket(_cargo_count, _cargo_periods, source, source_xy, 0));
+			v->GetCargo().Append(NewCargoPacket(_cargo_count, _cargo_periods, source, source_xy, 0));
 		}
 	}
 

@@ -24,7 +24,6 @@
 #include "../debug.h"
 #include "../station_base.h"
 #include "../thread.h"
-#include "../town.h"
 #include "../network/network.h"
 #include "../window_func.h"
 #include "../strings_func.h"
@@ -132,7 +131,7 @@ static OpenTTDRustSaveLoadCodec &_codec = [] () -> OpenTTDRustSaveLoadCodec & {
 	static_assert(SLF_ALLOW_CONTROL == 1 << 8 && SLF_ALLOW_NEWLINE == 1 << 9 && SLF_REPLACE_TABCRLF == 1 << 10);
 	static_assert(SL_VAR == 0 && SL_STRUCT == 2 && SL_STDSTR == 4 && SL_DEQUE == 6 && SL_STRUCTLIST == 9 && SL_NULL == 11 && SL_REFVECTOR == 12);
 	static_assert(SLE_FILE_STRUCT == 11 && SLE_FILE_HAS_LENGTH_FIELD == 1 << 4 && CH_TYPE_MASK == 0xf && CH_READONLY == 0x10);
-	static_assert(REF_VEHICLE == 1 && REF_LINK_GRAPH_JOB == 11 && REF_VEHICLE_RECORD == 12 && REF_VEHICLE_RECORD_OLD == 13 && sizeof(size_t) == sizeof(void *));
+	static_assert(REF_VEHICLE == 1 && REF_LINK_GRAPH_JOB == 11 && sizeof(size_t) == sizeof(void *));
 	OpenTTDRustSaveLoadCodec &codec = *openttd_rust_saveload_codec();
 	codec.version = reinterpret_cast<uint16_t *>(&_sl_version);
 	codec.minor_version = &_sl_minor_version;
@@ -271,11 +270,6 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.persistent_storage_get = &RustSaveReferenceGet<PersistentStorage>,
 	.persistent_storage_index = &RustSaveReferenceIndex<PersistentStorage>,
 	.schedule = &LinkGraphSchedule::services,
-	.town_get = &RustSaveReferenceGet<Town>,
-	.town_index = &RustSaveReferenceIndex<Town>,
-	.vehicle_get = &RustSaveReferenceGet<Vehicle>,
-	.vehicle_index = &RustSaveReferenceIndex<Vehicle>,
-	.vehicle_record_get = &RustSaveReferenceVehicleRecord,
 	.string_resize = [](void *ptr, size_t length, uint8_t **data) noexcept {
 		return SlNativeFrame([&] {
 			std::string &str = *static_cast<std::string *>(ptr);
