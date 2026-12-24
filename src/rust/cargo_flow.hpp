@@ -66,7 +66,7 @@ public:
 	const SharesView *GetShares() const { return &this->view; }
 };
 
-/** A view of the flows a goods entry's data holds, or one owned map for the script list comparison. */
+/** A view of the flows a goods entry's data holds. The owned form is for script-list-comparison.cpp alone and goes with it (#1345). */
 class FlowStatMap {
 	OpenTTDCargoFlowMap *state;
 	bool owned;
