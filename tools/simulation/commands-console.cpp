@@ -12,6 +12,15 @@
 #include "object_base.h"
 #include "object_map.h"
 #include "saveload/saveload.h"
+#include "signal_func.h"
+#include "console_func.h"
+#include "ground_vehicle.hpp"
+#include "string_func.h"
+#include "cargo-pool-fixture.hpp"
+#include "vehicle-record-fixture.hpp"
+#include <charconv>
+#include <fstream>
+#include <sstream>
 /** A company's members: the candidate's record, the reference's company. */
 #ifdef WITH_RUST
 template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
@@ -160,9 +169,87 @@ static bool CommandsScenario([[maybe_unused]] std::span<std::string_view> args)
 	std::fflush(stderr);
 	return true;
 }
+/* Command steps (#736): a scenario module lists commands with fixed inputs, and both games run them
+ * through Command<>::Do. A step is one line of a file in the run's folder:
+ *   do COMMAND FLAGS COMPANY ARGUMENTS   the arguments in hexadecimal, as the network serializes them
+ *   chain VEHICLE                        print the vehicle's whole chain
+ *   age VEHICLE                          make it a year older than its maximum age
+ *   cargo VEHICLE AMOUNT STATION         load a packet and make the amount its refit capacity
+ *   console LINE                         run a console line
+ */
+template <Commands Cmd>
+static void StepCommand(DoCommandFlags flags, std::span<const uint8_t> data)
+{
+	auto result = std::apply([flags](const auto &...args) { return Command<Cmd>::Do(flags, args...); }, EndianBufferReader::ToValue<typename CommandTraits<Cmd>::Args>(data));
+	const CommandCost *cost;
+	std::vector<uint8_t> rest;
+	if constexpr (std::is_same_v<decltype(result), CommandCost>) {
+		cost = &result;
+	} else {
+		cost = &std::get<0>(result);
+		rest = std::apply([](const auto &, const auto &...values) { return EndianBufferWriter<>::FromValue(std::tie(values...)); }, result);
+	}
+	if (flags.Test(DoCommandFlag::Execute)) UpdateSignalsInBuffer(); // As a posted command does.
+	fmt::print(stderr, "STEP {} {} {} {} {} {} rng {} {} {} {}\n", GetCommandName(Cmd), flags.base(), cost->Succeeded(), cost->GetCost(), cost->GetErrorMessage(), rest.empty() ? "-" : FormatArrayAsHex(rest),
+		_random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
+}
+static constexpr auto _step_commands = []<size_t... Tindices>(std::index_sequence<Tindices...>) {
+	return std::array{&StepCommand<static_cast<Commands>(Tindices)>...};
+}(std::make_index_sequence<CMD_END>{});
+
+static void StepChain(uint32_t id)
+{
+	const Vehicle *v = Vehicle::GetIfValid(id);
+	if (v == nullptr) { fmt::print(stderr, "STEP chain {} gone\n", id); return; }
+	v = v->First();
+	fmt::print(stderr, "STEP chain {} head {} unit {} group {} orders {} shared {} length {} age {}\n", id, v->index, FIXTURE_FIELD(v, unitnumber), FIXTURE_GET(v, GroupID, group_id), v->GetNumOrders(), v->IsOrderListShared(),
+		v->IsGroundVehicle() ? v->GetGroundVehicleCache()->cached_total_length : 0, FIXTURE_GET(v, Age, age).base());
+	for (; v != nullptr; v = v->Next()) {
+		fmt::print(stderr, "STEP part {} subtype {} engine {} cargo {} {} {} capacity {} {} sprite {} z {} bits {} status {}\n", v->index, FIXTURE_FIELD(v, subtype), FIXTURE_GET(v, EngineType, engine_type), FIXTURE_FIELD(v, cargo_type), FIXTURE_FIELD(v, cargo_subtype), FIXTURE_GET(v, Cargo, cargo).TotalCount(),
+			FIXTURE_FIELD(v, cargo_cap), FIXTURE_FIELD(v, refit_cap), FIXTURE_FIELD(v, spritenum), FIXTURE_FIELD(v, z_pos), FIXTURE_FIELD(v, random_bits), FIXTURE_GET(v, VehStatus, vehstatus).base());
+	}
+}
+
+static bool CommandSteps(std::span<std::string_view> args)
+{
+	if (args.size() != 2) return false;
+	std::ifstream steps(fmt::format("{}/{}", std::getenv("HOME"), args[1]));
+	CommandNeed(steps.good(), __LINE__);
+	for (std::string line; std::getline(steps, line);) {
+		std::istringstream in(line);
+		std::string step;
+		uint32_t id = 0;
+		in >> step;
+		if (step == "console") { IConsoleCmdExec(line.substr(step.size() + 1)); continue; }
+		in >> id;
+		CommandNeed(!in.fail(), __LINE__);
+		if (step == "chain") { StepChain(id); continue; }
+		if (step == "do") {
+			uint flags, company;
+			std::string text;
+			in >> flags >> company >> text;
+			CommandNeed(id < CMD_END && company < MAX_COMPANIES && text.size() % 2 == 0, __LINE__);
+			std::vector<uint8_t> data(text.size() / 2);
+			for (size_t i = 0; i < data.size(); ++i) CommandNeed(std::from_chars(&text[i * 2], &text[i * 2] + 2, data[i], 16).ptr == &text[i * 2] + 2, __LINE__);
+			AutoRestoreBackup<CompanyID> current(_current_company, CompanyID(company));
+			_step_commands[id](DoCommandFlags(flags), data);
+			continue;
+		}
+		Vehicle *v = Vehicle::Get(VehicleID(id));
+		if (step == "age") { FIXTURE_FIELD(v, age) = FIXTURE_FIELD(v, max_age) + 366; continue; }
+		uint amount, station;
+		in >> amount >> station;
+		CommandNeed(step == "cargo" && !in.fail() && FixtureCanAllocatePackets(), __LINE__);
+		FIXTURE_GET(v, Cargo, cargo).Append(FixtureNewPacket(amount, 3, StationID(station), FIXTURE_GET(v, Tile, tile), Money(133)));
+		FIXTURE_FIELD(v, refit_cap) = amount;
+	}
+	std::fflush(stderr);
+	return true;
+}
 extern "C" void __real__Z22IConsoleStdLibRegisterv();
 extern "C" void __wrap__Z22IConsoleStdLibRegisterv()
 {
 	__real__Z22IConsoleStdLibRegisterv();
 	IConsole::CmdRegister("command_scenario", CommandsScenario);
+	IConsole::CmdRegister("command_steps", CommandSteps);
 }

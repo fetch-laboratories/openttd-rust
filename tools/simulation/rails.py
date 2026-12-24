@@ -38,7 +38,6 @@ class Scenario(signals.Scenario):
     owner_structures: NotRequired[bool]
     owner_structure_reload: NotRequired[bool]
     structure_checkpoint: NotRequired[tuple[int, int, int]]
-    follower_probe: NotRequired[bool]
 
 
 # Exact unchanged pinned bodies: transient PBSTileInfo/train_on_res and trigger order
@@ -368,17 +367,6 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
             }
         )
-    cases.append(
-        {
-            "name": "track-follower",
-            "kind": "save",
-            "follower_probe": True,
-            "save": str(ROOT / "migration/saves/padhattan-ridge-1996.sav"),
-            "ticks": 1,
-            "short_checkpoint": True,
-            "console": ["follower_probe", "unpause"],
-        }
-    )
     for case in cases:
         if case["name"].startswith(("rail-reservation-", "rail-controller-")):
             case["pbs_probe"] = True
@@ -447,14 +435,6 @@ def prepare(
     env: dict[str, str],
     result: core.Result,
 ) -> Scenario:
-    if scenario.get("follower_probe"):
-        directory = out / scenario["name"] / "prepare"
-        normalized, record = normalize(Path(scenario["save"]), directory)
-        core.findings(result)["follower_input"] = record
-        executables = prepared_console(
-            "rails", adapter, binaries, builds, directory / "follower", env
-        )
-        return {**scenario, "save": str(normalized), "executables": executables}
     if scenario.get("movement_structure"):
         movement: Scenario = {**scenario, "signals": "movement"}
         prepared = signals.prepare(

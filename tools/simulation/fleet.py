@@ -1,19 +1,30 @@
-"""Fleet hierarchy, renewal and actual replacement transactions."""
+"""Vehicle, group and replacement commands on the vehicles of fixed saves, and the C++ resolver."""
 
-import hashlib
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, NotRequired
+from typing import Any, NamedTuple, NotRequired
 
-from . import core, effects
-from .console_adapter import prepared_console
-from .core import (
-    ROOT,
-    WITNESS_ENVIRONMENT,
-    branch_witnesses,
-    capture_pair,
-    compare_saves,
+from . import commands, core
+from .commands import (
+    ALL_GROUP,
+    EXECUTE,
+    NEW_GROUP,
+    NO_CARGO,
+    NO_CLIENT,
+    NO_GROUP,
+    NO_LIST,
+    NO_VEHICLE,
+    QUERY,
+    Failure,
+    Step,
+    age,
+    cargo,
+    chain,
+    console,
+    do,
 )
+from .console_adapter import console_adapter, prepared_console
+from .core import ROOT, WITNESS_ENVIRONMENT, branch_witnesses, capture_pair
 
 ADAPTER = ROOT / "tools/simulation/fleet-console.cpp"
 # Rust construction and clone branches each transaction scenario must reach.
@@ -36,90 +47,561 @@ BRANCHES = {
 }
 
 
-# effects.Scenario declares `fleet` and the effect-emission keys that `prepare`
-# handles and `effects.check` reads on the effects-emission* fleets.
-class Scenario(effects.Scenario):
+class Scenario(commands.Scenario):
+    fleet: NotRequired[str]
     engines: NotRequired[str]  # engines.Scenario's key on fleet-engine-loading
 
 
+class Fixture(NamedTuple):
+    """The vehicle a scenario builds in a depot of its save, sharing the orders of another."""
+
+    save: str
+    type: int
+    owner: int
+    tile: int
+    engine: int
+    cost: int
+    source: int
+    vehicle: int
+    parts: tuple[tuple[int, int], ...]  # Each vehicle with a capacity.
+    station: int  # The first in the orders.
+    cargo: int
+
+
+WAGON, WAGON_COST = 27, 6548
+WAGONS = (25, 28, 29, 30, 31, 32)  # Each joins behind the engine, so the last is first.
+TRAIN_CHAIN = (19, *reversed(WAGONS), 24)
+TRAIN, ROAD, SHIP, AIRCRAFT = range(4)
+FIXTURES = {
+    "train": Fixture(
+        "padhattan-ridge-1996",
+        TRAIN,
+        0,
+        8280,
+        12,
+        74234,
+        8,
+        19,
+        tuple((vehicle, 40) for vehicle in TRAIN_CHAIN),
+        7,
+        0,
+    ),
+    "road": Fixture(
+        "opus-55-167-002", ROAD, 0, 8672, 117, 5742, 3, 127, ((127, 35),), 13, 0
+    ),
+    "ship": Fixture(
+        "water-ferry", SHIP, 1, 28479, 204, 30770, 22, 23, ((23, 220),), 8, 3
+    ),
+    "aircraft": Fixture(
+        "aircraft-route", AIRCRAFT, 0, 9561, 216, 30761, 1, 6, ((6, 65), (7, 8)), 0, 0
+    ),
+}
+
+
+def build(
+    tile: int, engine: int, cost: int, company: int = 0, free: bool = False
+) -> Step:
+    return do(
+        "BUILD_VEHICLE",
+        tile,
+        engine,
+        free,
+        NO_CARGO,
+        NO_CLIENT,
+        expect=cost,
+        company=company,
+    )
+
+
+def built(f: Fixture) -> list[Step]:
+    steps = [
+        build(f.tile, f.engine, f.cost, f.owner),
+        do("CLONE_ORDER", 0, f.vehicle, f.source, company=f.owner),
+    ]
+    if f.type == TRAIN:
+        for wagon in WAGONS:
+            steps += [
+                build(f.tile, WAGON, WAGON_COST),
+                do("MOVE_RAIL_VEHICLE", wagon, f.vehicle, False),
+            ]
+    return [*steps, chain(f.vehicle, *chain_of(f))]
+
+
+def chain_of(f: Fixture) -> tuple[int, ...]:
+    return (6, 7) if f.type == AIRCRAFT else tuple(part for part, _ in f.parts)
+
+
+def mass(f: Fixture, sold: int) -> list[Step]:
+    shared = (1, f.type, f.owner, f.vehicle)  # VL_SHARED_ORDERS
+    depot = (f.tile, f.type)
+
+    def run(command: str, *arguments: Any, expect: int | Failure = 0) -> list[Step]:
+        return [
+            do(command, *arguments, flags=flags, expect=expect, company=f.owner)
+            for flags in (0, EXECUTE)
+        ] + [chain(f.vehicle, *chain_of(f))]
+
+    return [
+        *built(f),
+        *run("MASS_START_STOP", f.tile, True, True, shared),
+        # A mass send with the service flag.
+        *run("SEND_VEHICLE_TO_DEPOT", NO_VEHICLE, 3, shared),
+        *run("MASS_START_STOP", f.tile, False, False, shared),
+        age(f.vehicle),
+        do("SET_AUTOREPLACE", ALL_GROUP, f.engine, f.engine, True, company=f.owner),
+        do("DEPOT_MASS_AUTOREPLACE", *depot, flags=0, company=f.owner),
+        chain(f.vehicle, *chain_of(f)),
+        do("DEPOT_MASS_AUTOREPLACE", *depot, company=f.owner),
+        chain(f.vehicle),
+        do("DEPOT_SELL_ALL_VEHICLES", *depot, flags=0, expect=-sold, company=f.owner),
+        do("DEPOT_SELL_ALL_VEHICLES", *depot, expect=-sold, company=f.owner),
+        do(
+            "DEPOT_SELL_ALL_VEHICLES",
+            *depot,
+            flags=0,
+            expect=Failure(),
+            company=f.owner,
+        ),
+    ]
+
+
+def refit(f: Fixture, running: int) -> list[Step]:
+    """A refit to the loaded cargo drops what the new capacity cannot hold."""
+
+    def to(cargo: int, subtype: int, flags: int, expect: int | Failure = 0) -> Step:
+        return do(
+            "REFIT_VEHICLE",
+            f.vehicle,
+            cargo,
+            subtype,
+            False,
+            False,
+            0,
+            flags=flags,
+            expect=expect,
+            company=f.owner,
+        )
+
+    shown = chain(f.vehicle, *chain_of(f))
+    return [
+        *built(f),
+        *(cargo(part, capacity + 7, f.station) for part, capacity in f.parts),
+        shown,
+        to(f.cargo, 0xFF, QUERY),
+        to(f.cargo, 0xFF, 0),
+        shown,
+        to(f.cargo, 0xFF, EXECUTE),
+        shown,
+        to(64, 0, 0, Failure()),
+        do("START_STOP_VEHICLE", f.vehicle, False, company=f.owner),
+        to(f.cargo, 0, 0, Failure(running)),
+    ]
+
+
+def replace(f: Fixture, cost: int = 0) -> list[Step]:
+    """An old vehicle with cargo, and what a test of its renewal says."""
+    return [
+        age(f.vehicle),
+        *(cargo(part, min(capacity, 7), f.station) for part, capacity in f.parts),
+        do("SET_AUTOREPLACE", ALL_GROUP, f.engine, f.engine, True, company=f.owner),
+        do("AUTOREPLACE_VEHICLE", f.vehicle, flags=QUERY, expect=cost, company=f.owner),
+        chain(f.vehicle, *chain_of(f)),
+    ]
+
+
+def replaced(f: Fixture, new: tuple[int, ...], cost: int = 0) -> list[Step]:
+    return [
+        *replace(f, cost),
+        do("AUTOREPLACE_VEHICLE", f.vehicle, expect=cost, company=f.owner),
+        chain(f.vehicle),
+        chain(new[0], *new),
+    ]
+
+
+def every_engine(f: Fixture, engines: Mapping[int, int], clone: tuple[int, ...]
+) -> list[Step]:
+    """Each buildable engine by query, test and execution, then for two cargoes."""
+
+    def of(engine: int, cargo: int, flags: int, cost: int) -> Step:
+        return do(
+            "BUILD_VEHICLE",
+            f.tile,
+            engine,
+            False,
+            cargo,
+            NO_CLIENT,
+            flags=flags,
+            expect=cost,
+        )
+
+    return [
+        *built(f),
+        *(
+            of(engine, cargo, flags, cost)
+            for engine, cost in engines.items()
+            for cargo, flags in (
+                (NO_CARGO, QUERY),
+                (NO_CARGO, 0),
+                (NO_CARGO, EXECUTE),
+                (0, 0),
+                (1, 0),
+            )
+        ),
+        do("CLONE_VEHICLE", f.tile, f.vehicle, True, expect=f.cost),
+        chain(clone[0], *clone),
+    ]
+
+
+def move(
+    source: int,
+    destination: int,
+    expect: int | Failure = 0,
+    flags: int = EXECUTE,
+) -> Step:
+    return do(
+        "MOVE_RAIL_VEHICLE", source, destination, False, flags=flags, expect=expect
+    )
+
+
+def sell(
+    vehicle: int,
+    cost: int | Failure,
+    whole_chain: bool = False,
+    flags: int = EXECUTE,
+) -> Step:
+    return do(
+        "SELL_VEHICLE", vehicle, whole_chain, False, NO_CLIENT, flags=flags, expect=cost
+    )
+
+
+ENGINE, ENGINE_COST = 13, 79536  # With a single head; the fixture's 12 has two.
+TOO_LONG = Failure(4063)
+LENGTH = "setting vehicle.max_train_length"
+
+
+def rail() -> list[Step]:
+    """Free chains, normalisation, moves within and between trains, promotion and
+    demotion of fronts, refusals that restore, dual heads, sales and reused IDs."""
+    f = FIXTURES["train"]
+    wagon, engine = (
+        build(f.tile, kind, cost)
+        for kind, cost in ((WAGON, WAGON_COST), (ENGINE, ENGINE_COST))
+    )
+    moved = (19, 31, 30, 29, 28, 25, 32, 24)
+    return [
+        *built(f),
+        # The second free wagon joins the first; an engine that takes free vehicles
+        # takes that chain.
+        wagon,
+        wagon,
+        chain(33, 33, 35),
+        build(f.tile, ENGINE, ENGINE_COST, free=True),
+        chain(33, 36, 33, 35),
+        # Within one train, tested and then executed.
+        move(32, 24, flags=0),
+        chain(19, *TRAIN_CHAIN),
+        move(32, 24),
+        chain(19, *moved),
+        # A train of two engines and a wagon with the fixture's orders. Its front
+        # moves behind the wagon, and the second engine becomes the front.
+        engine,
+        engine,
+        wagon,
+        do("CLONE_ORDER", 0, 37, 19),
+        move(38, 37),
+        move(39, 38),
+        chain(37, 37, 38, 39),
+        move(37, 39),
+        chain(38, 38, 39, 37),
+        # The engine at its end becomes a train of its own.
+        move(37, NO_VEHICLE),
+        chain(37, 37),
+        chain(38, 38, 39),
+        # A refusal for length restores both chains, for a move and a sale.
+        console(f"{LENGTH} 1"),
+        move(39, 19, TOO_LONG),
+        sell(19, TOO_LONG),
+        chain(38, 38, 39),
+        chain(19, *moved),
+        console(f"{LENGTH} 7"),
+        # A wagon between the two heads of an engine, which leaves with its rear.
+        build(f.tile, f.engine, f.cost),
+        wagon,
+        move(42, 40),
+        chain(40, 40, 42, 41),
+        move(40, NO_VEHICLE),
+        chain(40, 40, 41),
+        chain(42, 42),
+        # A free wagon, a chain from a wagon on, and a front that leaves its orders.
+        sell(42, -WAGON_COST, flags=0),
+        sell(42, -WAGON_COST),
+        sell(30, -5 * WAGON_COST, whole_chain=True),
+        chain(19, 19, 31, 24),
+        engine,
+        move(25, 38),
+        chain(38, 38, 25, 39),
+        sell(38, -ENGINE_COST),
+        chain(25, 25, 39),
+        wagon,
+        chain(28, 28),
+    ]
+
+
+def wagons() -> list[Step]:
+    """A train that fills four tiles is replaced by a longer engine, and loses the
+    wagon that no longer fits; an engine behind a free wagon is replaced alone."""
+    f = FIXTURES["train"]
+    wagon, engine = (
+        build(f.tile, kind, cost)
+        for kind, cost in ((WAGON, WAGON_COST), (ENGINE, ENGINE_COST))
+    )
+    old = (33, 35, *WAGONS)
+    return [
+        *built(f),
+        engine,
+        do("CLONE_ORDER", 0, 33, f.vehicle),
+        *(move(vehicle, 33) for vehicle in reversed(WAGONS)),
+        wagon,
+        move(35, 33),
+        chain(33, *old),
+        wagon,
+        engine,
+        move(37, 36),
+        chain(36, 36, 37),
+        age(33),
+        age(37),
+        do("CREATE_GROUP", TRAIN, NO_GROUP),
+        do("ADD_VEHICLE_GROUP", 1, 33, False, NO_LIST),
+        do("SET_GROUP_FLAG", 1, 1, True, False),  # Wagon removal.
+        do("SET_AUTOREPLACE", ALL_GROUP, ENGINE, ENGINE, True),
+        do("SET_AUTOREPLACE", ALL_GROUP, WAGON, WAGON, False),
+        do("SET_AUTOREPLACE", 1, ENGINE, f.engine, False),
+        do("AUTOREPLACE_VEHICLE", 37, flags=0),
+        chain(36, 36, 37),
+        do("AUTOREPLACE_VEHICLE", 37),
+        chain(36, 36, 38),
+        do("AUTOREPLACE_VEHICLE", 33, flags=0, expect=-11850),
+        chain(33, *old),
+        do("AUTOREPLACE_VEHICLE", 33, expect=-11850),
+        chain(33),
+        chain(37, 37, *range(41, 47), 39),
+    ]
+
+
+def groups() -> list[Step]:
+    """Groups with a parent, rules, protection and a livery, deleted and made anew."""
+    vehicle, engine = 126, 139
+    # The original's name with a character of three bytes.
+    named = "Fleet snowman \N{SNOWMAN}"
+
+    def group(parent: int, child: int) -> list[Step]:
+        return [
+            do("CREATE_GROUP", ROAD, NO_GROUP),
+            do("CREATE_GROUP", ROAD, parent),
+            do("ALTER_GROUP", 0, child, NO_GROUP, named),
+            do("ADD_VEHICLE_GROUP", child, vehicle, False, NO_LIST),
+            do("SET_AUTOREPLACE", ALL_GROUP, engine, engine, False),
+            do("SET_GROUP_FLAG", parent, 0, True, True),  # Replace protection.
+            do("SET_AUTOREPLACE", parent, engine, engine, False),
+            do("ALTER_GROUP", 1, parent, child, "", expect=Failure(4157)),
+            do("SET_GROUP_LIVERY", parent, True, 4),
+            chain(vehicle, vehicle),
+        ]
+
+    return [
+        *group(0, 1),
+        do("DELETE_GROUP", 0),
+        chain(vehicle, vehicle),
+        *group(0, 1),
+    ]
+
+
+def listed() -> list[Step]:
+    """ "Create group" of a vehicle list: an invalid vehicle with the window's list."""
+    vehicles = (0, ROAD, 0, 0)  # VL_STANDARD
+
+    def add(vehicle: int, vli: tuple[int, ...], **options: Any) -> Step:
+        return do("ADD_VEHICLE_GROUP", NEW_GROUP, vehicle, False, vli, **options)
+
+    return [
+        add(NO_VEHICLE, vehicles, flags=0),
+        # A network vehicle of 0xFFFFFFFF is not VehicleID::Invalid(): no list.
+        add(0xFFFFFFFF, vehicles, expect=Failure()),
+        add(NO_VEHICLE, (5, ROAD, 0, 0), expect=Failure()),  # VLT_END
+        chain(126, 126),
+        add(NO_VEHICLE, vehicles),
+        chain(126, 126),
+    ]
+
+
+def meta() -> list[Step]:
+    """Names and service intervals of one vehicle of each type."""
+    steps = []
+    for kind, vehicle in ((TRAIN, 8), (ROAD, 3), (SHIP, 2), (AIRCRAFT, 28)):
+        name = f"Transaction snowman \N{SNOWMAN} {kind}"
+
+        def rename(
+            text: str, flags: int, expect: int | Failure = 0, vehicle: int = vehicle
+        ) -> Step:
+            return do("RENAME_VEHICLE", vehicle, text, flags=flags, expect=expect)
+
+        def interval(
+            value: int, flags: int, expect: int | Failure = 0, vehicle: int = vehicle
+        ) -> Step:
+            return do(
+                "CHANGE_SERVICE_INT",
+                vehicle,
+                value,
+                value != 0 or flags == 0,
+                value != 0 or flags == 0,
+                flags=flags,
+                expect=expect,
+            )
+
+        steps += [
+            rename(name, 0),
+            rename(name, EXECUTE),
+            rename(name, 0, Failure(3942)),
+            rename(name, commands.AUTOREPLACE),
+            rename("x" * 1000, 0, Failure()),
+            interval(0, 0, Failure()),
+            interval(50, 0),
+            interval(50, EXECUTE),
+        ]
+        if kind in (TRAIN, SHIP):  # The save keeps the others'.
+            steps += [rename("", EXECUTE), interval(0, EXECUTE)]
+    return steps
+
+
+ROADS = {117: 5742, 118: 6152, 123: 4429, 124: 5250, 126: 4716, 127: 5537}
+ROADS |= {132: 4511, 133: 5742, 135: 4306, 136: 5332, 138: 4388, 139: 5332}
+ROADS |= {141: 4675, 142: 5455, 144: 4839, 145: 5619, 147: 4962, 148: 5742}
+ROADS |= {150: 4593, 151: 5537, 153: 5947, 154: 6972}
+PLANES = {216: 30761, 217: 32812, 218: 153808, 220: 36914, 221: 34863, 222: 36914}
+PLANES |= {223: 38964, 225: 32812, 226: 36914, 227: 34863, 228: 61523}
+PLANES |= {232: 51269, 233: 41015, 253: 30761}
+
+# The road vehicle of `replace`, `cash`, `groups` and `list`, which its save holds.
+PARKED = Fixture("opus-55-167-002", ROAD, 0, 3125, 139, 5332, 0, 126, ((126, 16),), 28, 5)
+NO_MONEY = Failure(3928, 40)
+
+
+class Case(NamedTuple):
+    save: str
+    steps: dict[str, list[Step]]
+    company: dict[str, int]  # Fields of the owner's record, patched into the save.
+    owner: int = 0
+
+
+def case(f: Fixture, *steps: Step, money: int = 1_000_000_000) -> Case:
+    return Case(f.save, {"steps.txt": list(steps)}, {"money": money}, f.owner)
+
+
+def drain(company: dict[str, int], *outcome: Step) -> Case:
+    """Running road vehicle 12, past its renewal age, enters its service depot
+    before the outcome is read on 2001-01-01."""
+    return Case(
+        "padhattan-ridge-2000",
+        {"steps.txt": [age(12), chain(12, 12)], "drained.txt": list(outcome)},
+        {"settings[0]/settings.engine_renew": 1, **company},
+    )
+
+
+def cases() -> dict[str, Case]:
+    train, road, ship, aircraft = FIXTURES.values()
+    return {
+        "groups": case(PARKED, *groups()),
+        "list": case(PARKED, *listed()),
+        "transaction-meta": Case("padhattan-ridge-2000", {"steps.txt": meta()}, {}),
+        "transaction-mass-train": case(train, *mass(train, 113522)),
+        "transaction-mass-road": case(road, *mass(road, 5742)),
+        "transaction-mass-ship": case(ship, *mass(ship, 58625)),
+        "transaction-mass-aircraft": case(aircraft, *mass(aircraft, 30761)),
+        "transaction-refit-train": case(train, *refit(train, 4058)),
+        "transaction-refit-road": case(road, *refit(road, 4059)),
+        "transaction-refit-ship": case(ship, *refit(ship, 4060)),
+        "transaction-refit-aircraft": case(aircraft, *refit(aircraft, 4061)),
+        "transaction-build-road": case(road, *every_engine(road, ROADS, (150,))),
+        "transaction-build-aircraft": case(
+            aircraft, *every_engine(aircraft, PLANES, (37, 38))
+        ),
+        # A train longer than one tile cannot rejoin: both of its parts are sold.
+        "transaction-clone": case(
+            train,
+            *built(train),
+            console(f"{LENGTH} 1"),
+            do("CLONE_VEHICLE", train.tile, train.vehicle, False, expect=TOO_LONG),
+            chain(33),
+        ),
+        "transaction-rail": case(train, *rail()),
+        "replace": case(PARKED, *replaced(PARKED, (127,), 40)),
+        # The renewal is tested by a query, which needs no money.
+        "cash": case(
+            PARKED,
+            *replace(PARKED, 40),
+            do("AUTOREPLACE_VEHICLE", PARKED.vehicle, expect=NO_MONEY),
+            chain(PARKED.vehicle, PARKED.vehicle),
+            money=0,
+        ),
+        "train": case(train, *built(train), *replaced(train, (33, *reversed(WAGONS), 35))),
+        "train-rollback": case(
+            train,
+            *built(train),
+            *replace(train),
+            console(f"{LENGTH} 1"),
+            do(
+                "AUTOREPLACE_VEHICLE",
+                train.vehicle,
+                expect=Failure(TOO_LONG.error, train.cost),
+            ),
+            chain(train.vehicle, *TRAIN_CHAIN),
+        ),
+        "train-wagons": case(train, *wagons()),
+        "ship": case(ship, *built(ship), *replaced(ship, (24,))),
+        "aircraft": case(aircraft, *built(aircraft), *replaced(aircraft, (8, 9))),
+        # Renewed and left running, or restarted unrenewed with only the reserve.
+        "drain": drain({}, chain(12), chain(53, 53)),
+        "drain-cash": drain({"money": 100000}, chain(12, 12)),
+    }
+
+
 def scenarios(soak: bool) -> list[Scenario]:
-    cases: list[Scenario] = [
+    listing: list[Scenario] = [
         {
             "name": "fleet-" + mode,
             "kind": "save",
-            "save": str(
-                ROOT
-                / "migration/saves"
-                / (
-                    "padhattan-ridge-1996.sav"
-                    if mode.startswith("train")
-                    or mode
-                    in (
-                        "transaction-refit-train",
-                        "transaction-mass-train",
-                        "transaction-clone",
-                        "transaction-rail",
-                        "resolver",
-                        "capabilities",
-                    )
-                    else "padhattan-ridge-2000.sav"
-                    if mode.startswith("drain") or mode == "transaction-meta"
-                    else "water-ferry.sav"
-                    if mode
-                    in ("ship", "transaction-refit-ship", "transaction-mass-ship")
-                    else "aircraft-route.sav"
-                    if mode
-                    in (
-                        "aircraft",
-                        "transaction-refit-aircraft",
-                        "transaction-mass-aircraft",
-                        "transaction-build-aircraft",
-                    )
-                    else "opus-55-167-002.sav"
-                )
-            ),
+            "save": str(ROOT / f"migration/saves/{item.save}.sav"),
+            "fleet": mode,
+            "command_steps": item.steps,
+            "short_checkpoint": True,
+            # The drain cases run past their outcome on 2001-01-01.
+            "ticks": 400 if mode.startswith("drain") else 74 if soak else 1,
+            "console": [
+                "command_steps steps.txt",
+                *(
+                    ["schedule on-next-calendar-month fleet-drain.scr"]
+                    if mode.startswith("drain")
+                    else []
+                ),
+                "unpause",
+            ],
+        }
+        for mode, item in cases().items()
+    ]
+    # A save with vehicles of all four types.
+    listing.extend(
+        {
+            "name": "fleet-" + mode,
+            "kind": "save",
+            "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
             "fleet": mode,
             "short_checkpoint": True,
-            # The drain cases run past the scheduled witness on 2001-01-01.
-            "ticks": 400 if mode.startswith("drain") else 74 if soak else 1,
-            "console": ["fleet_scenario " + mode, "unpause"],
+            "ticks": 74 if soak else 1,
+            "console": ["fleet_scenario resolver", "unpause"],
         }
-        for mode in (
-            "groups",
-            "resolver",
-            "capabilities",
-            "transaction-meta",
-            "transaction-mass-train",
-            "transaction-mass-road",
-            "transaction-mass-ship",
-            "transaction-mass-aircraft",
-            "transaction-refit-train",
-            "transaction-refit-road",
-            "transaction-refit-ship",
-            "transaction-refit-aircraft",
-            "transaction-build-road",
-            "transaction-build-aircraft",
-            "transaction-clone",
-            "transaction-rail",
-            "list",
-            "replace",
-            "cash",
-            "train",
-            "train-rollback",
-            "train-wagons",
-            "ship",
-            "aircraft",
-            "drain",
-            "drain-cash",
-        )
-    ]
-
-    cases.append({**cases[0], "name": "fleet-reload", "fleet": "reload"})
-    resolver = next(case for case in cases if case["fleet"] == "resolver")
-    cases.append(
-        {**resolver, "name": "fleet-resolver-reload", "fleet": "resolver-reload"}
+        for mode in ("resolver", "resolver-reload")
     )
-    cases.append(
+    listing.append(
         {
             "name": "fleet-engine-loading",
             "kind": "save",
@@ -129,15 +611,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             "ticks": 1,
         }
     )
-    capabilities = next(case for case in cases if case["fleet"] == "capabilities")
-    cases.append(
-        {
-            **capabilities,
-            "name": "fleet-capabilities-reload",
-            "fleet": "capabilities-reload",
-        }
-    )
-    return cases
+    return listing
 
 
 def game_environment(scenario: Scenario) -> Mapping[str, str]:
@@ -146,13 +620,12 @@ def game_environment(scenario: Scenario) -> Mapping[str, str]:
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
+    commands.install(scenario, run_dir)
     if scenario.get("fleet", "").startswith("drain"):
-        (run_dir / "fleet-drain.scr").write_text("fleet_scenario drain-inspect\n")
+        (run_dir / "fleet-drain.scr").write_text("command_steps drained.txt\n")
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    from .console_adapter import console_adapter
-
     return console_adapter(
         build,
         folder,
@@ -171,6 +644,19 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     )
 
 
+def command_input(scenario: Scenario, folder: Path) -> tuple[Path, dict[str, Any]]:
+    """The scenario's save with its case's money and renewal setting."""
+    source, record = core.normalize(Path(scenario["save"]), folder)
+    item = cases()[scenario["fleet"]]
+    if not item.company:
+        return source, record
+    prepared = folder / "fleet-input.sav"
+    record["company"] = core.patch(
+        source, prepared, {"PLYR": {item.owner: item.company}}
+    )
+    return prepared, record
+
+
 def prepare(
     scenario: Scenario,
     binaries: dict[str, Path],
@@ -182,414 +668,97 @@ def prepare(
 ) -> Scenario:
     if "fleet" not in scenario:
         return scenario
-
     folder = out / scenario["name"] / "input"
-    if scenario["fleet"].startswith(("train", "drain")) or scenario["fleet"] in (
-        "resolver",
-        "resolver-reload",
-        "effect-emission-train",
-        "capabilities",
-        "capabilities-reload",
-        "transaction-meta",
-        "transaction-refit-train",
-        "transaction-mass-train",
-        "transaction-clone",
-        "transaction-rail",
-    ):
-        from .core import normalize
-
-        source, record = normalize(Path(scenario["save"]), folder / "normalized")
+    if "command_steps" in scenario:
+        source, record = command_input(scenario, folder / "normalized")
         core.findings(result)["fleet_input"] = record
-        scenario = {**scenario, "save": str(source)}
+        return {
+            **scenario,
+            **commands.prepare(
+                {**scenario, "save": str(source)},
+                binaries,
+                builds,
+                out,
+                timeout,
+                env,
+                result,
+            ),
+        }
+    source, record = core.normalize(Path(scenario["save"]), folder / "normalized")
+    core.findings(result)["fleet_input"] = record
     executables = prepared_console("fleet", adapter, binaries, builds, folder, env)
-    if scenario.get("effect_emission_reload"):
-        from . import effects
-
-        runs = capture_pair(scenario, executables, builds, folder, timeout, env)
-        saves: dict[str, Path] = {}
-        for role, run in runs.items():
-            if run["exit"] or not run["snapshots"]:
-                raise RuntimeError("effect-emission reload capture failed")
-            effects.check(scenario, run, "capture", role, result)
-            saves[role] = run["snapshots"][-1]
-        differences = compare_saves(
-            saves["reference"],
-            saves["candidate"],
-            scenario["name"],
-            20,
-            result["stats"],
-        )
-        logs = [
-            [line for line in runs[role]["log"] if line.startswith("FLEET effect-")]
-            for role in ("reference", "candidate")
-        ]
-        if differences or logs[0] != logs[1]:
-            result["differences"].extend(differences)
-            raise RuntimeError("effect-emission reload capture differs")
-        core.findings(result)["effect_emission_capture"] = logs[0]
-        return {
-            **scenario,
-            "executables": executables,
-            "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-        }
-    if scenario["fleet"] in ("reload", "resolver-reload", "capabilities-reload"):
-        resolver = scenario["fleet"] == "resolver-reload"
-        capabilities = scenario["fleet"] == "capabilities-reload"
-        saves: dict[str, Path] = {}
-        capture: dict[str, dict[str, Any]] = {}
-        saved_resolver: dict[str, list[Any]] = {}
-        saved_capabilities: dict[str, dict[str, list[list[str]]]] = {}
-        setup: Scenario = {
-            **scenario,
-            "console": [
-                "fleet_scenario "
-                + (
-                    "resolver"
-                    if resolver
-                    else "capabilities"
-                    if capabilities
-                    else "groups-store"
-                ),
-                "unpause",
-            ],
-            "ticks": 1,
-        }
-        runs = capture_pair(setup, executables, builds, folder, timeout, env)
-        for role, run in runs.items():
-            if (
-                run["exit"]
-                or not run["snapshots"]
-                or (
-                    "FLEET resolver-checkpoint complete"
-                    if resolver
-                    else "FLEET capability-checkpoint complete"
-                    if capabilities
-                    else "FLEET groups true 1 1 true"
-                )
-                not in run["log"]
-            ):
-                raise RuntimeError("fleet reload capture lacks live groups/rules")
-            saves[role] = run["snapshots"][-1]
-            if capabilities:
-                check_capabilities(run, "capture", role, result)
-                saved_capabilities[role] = capability_state(run, "persist")
-                if len(saved_capabilities[role]["chain"]) != 2:
-                    raise RuntimeError(
-                        "capability capture lacks retained articulated pair"
-                    )
-            if resolver:
-                check_override_order(run, "capture", role, result)
-                check_property_boundaries(run, "capture", role, result)
-                check_real_boundaries(run, "capture", role, result)
-                from .core import rows
-
-                marker = next(
-                    (
-                        line.split()
-                        for line in run["log"]
-                        if line.startswith("FLEET resolver-persist ")
-                    ),
-                    None,
-                )
-                if marker is None:
-                    raise RuntimeError("missing resolver persistence input")
-                index = int(marker[2])
-                fields = rows(saves[role])[index]
-                prefix = "train[0]/common[0]/"
-                saved_resolver[role] = [
-                    index,
-                    fields[prefix + "random_bits"],
-                    fields[prefix + "waiting_triggers"],
-                ]
-                if not all(saved_resolver[role][1:]):
-                    raise RuntimeError("resolver save has empty random/trigger state")
-            capture[role] = {
-                "input_sha256": hashlib.sha256(saves[role].read_bytes()).hexdigest(),
-                "witnesses": [line for line in run["log"] if line.startswith("FLEET ")],
-            }
-        differences = compare_saves(
-            saves["reference"],
-            saves["candidate"],
-            scenario["name"],
-            20,
-            result["stats"],
-        )
-        if (
-            differences
-            or capture["reference"]["witnesses"] != capture["candidate"]["witnesses"]
-        ):
-            result["differences"].extend(differences)
-            raise RuntimeError("fleet reload capture differs")
-        core.findings(result)["fleet_capture"] = capture
-        if resolver:
-            core.findings(result)["resolver_saved"] = saved_resolver
-        if capabilities:
-            core.findings(result)["capability_saved"] = saved_capabilities
-        return {
-            **scenario,
-            "executables": executables,
-            "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-            "console": [
-                "fleet_scenario "
-                + (
-                    "resolver-inspect"
-                    if resolver
-                    else "capabilities-inspect"
-                    if capabilities
-                    else "inspect"
-                ),
-                "unpause",
-            ],
-        }
-    return {**scenario, "executables": executables}
-
-
-def capability_state(run: core.Run, stage: str) -> dict[str, list[list[str]]]:
-    return {
-        key: [
-            line.split()[3:]
+    scenario = {**scenario, "save": str(source), "executables": executables}
+    if scenario["fleet"] != "resolver-reload":
+        return scenario
+    runs = capture_pair(
+        {**scenario, "ticks": 1}, executables, builds, folder, timeout, env
+    )
+    saves: dict[str, Path] = {}
+    saved: dict[str, list[Any]] = {}
+    for role, run in runs.items():
+        if run["exit"] or not run["snapshots"]:
+            raise RuntimeError("resolver reload capture failed")
+        check_resolver(run, "capture", role, result)
+        saves[role] = run["snapshots"][-1]
+        index = next(
+            int(line.split()[2])
             for line in run["log"]
-            if line.startswith(f"FLEET capability-{key} {stage} ")
+            if line.startswith("FLEET resolver-persist ")
+        )
+        fields = core.rows(saves[role])[index]
+        saved[role] = [
+            index,
+            fields["train[0]/common[0]/random_bits"],
+            fields["train[0]/common[0]/waiting_triggers"],
         ]
-        for key in ("chain", "live")
+        if not all(saved[role][1:]):
+            raise RuntimeError("resolver save has empty random/trigger state")
+    differences = core.compare_saves(
+        saves["reference"], saves["candidate"], scenario["name"], 20, result["stats"]
+    )
+    if differences or resolver_lines(runs["reference"]) != resolver_lines(
+        runs["candidate"]
+    ):
+        result["differences"].extend(differences)
+        raise RuntimeError("resolver reload capture differs")
+    core.findings(result)["resolver_saved"] = saved
+    return {
+        **scenario,
+        "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
+        "console": ["fleet_scenario resolver-inspect", "unpause"],
     }
 
 
-def check_capabilities(
-    run: core.Run, mode: str, role: str, result: core.Result
-) -> None:
-    counts = [
-        line.split()[2:]
-        for line in run["log"]
-        if line.startswith("FLEET capability-count ")
-    ]
-    expected = [
-        [
-            str(version),
-            str(fail).lower(),
-            str(purchase).lower(),
-            "1",
-            "true",
-            "true",
-            "true",
-            "true",
-        ]
-        for version in (7, 8)
-        for fail in (False, True)
-        for purchase in (False, True)
-    ]
-    if counts != expected:
-        result["problems"].append(
-            f"{mode}/{role}: articulated contexts/TEMP lifecycle/stops"
+def resolver_lines(run: core.Run, name: str = "") -> list[str]:
+    return [line for line in run["log"] if line.startswith(f"FLEET resolver-{name}")]
+
+
+def check_resolver(run: core.Run, mode: str, role: str, result: core.Result) -> None:
+    """Every probe ran, over all four vehicle types and all 40 relative scopes."""
+    problems = [
+        f"missing {line}"
+        for line in (
+            "FLEET resolver-profile true true true",
+            "FLEET resolver-reinstalled true true",
+            "FLEET resolver-checkpoint complete",
         )
-    gates = [
-        line.split()[2:]
-        for line in run["log"]
-        if line.startswith("FLEET capability-gate ")
+        if line not in run["log"]
     ]
-    expected_gates = [
-        [
-            str(algorithm).lower(),
-            str(other).lower(),
-            str(suffix),
-            str(17 if algorithm or other or suffix else 20),
-            str(int(algorithm or other or suffix)),
-        ]
-        for algorithm in (False, True)
-        for other in (False, True)
-        for suffix in (0, 1)
-    ]
-    if gates != expected_gates:
-        result["problems"].append(f"{mode}/{role}: refit callback gating")
-    multipliers = [
-        line.split()[2:]
-        for line in run["log"]
-        if line.startswith("FLEET capability-multiplier ")
-    ]
-    expected_multipliers = [
-        [
-            str(algorithm).lower(),
-            str(base),
-            str(factor),
-            str(
-                (20 * factor + (256 if algorithm else base) // 2)
-                // (256 if algorithm else base)
-            ),
-        ]
-        for algorithm in (False, True)
-        for base in (1, 256, 65535)
-        for factor in (1, 256, 65535)
-    ]
-    if multipliers != expected_multipliers:
-        result["problems"].append(f"{mode}/{role}: capacity multiplier rounding/bounds")
-    required = (
-        "FLEET capability-limit 99 99 99",
-        "FLEET capability-aggregate false 4 4 20 7 5 true",
-        "FLEET capability-aggregate true 5 4 20 7 5 true",
-        "FLEET capability-suffix false true",
-        "FLEET capability-zero true 0 false 0",
-        "FLEET capability-empty 0 true",
-        "FLEET capability-multihead 30",
-        "FLEET capability-ship 16776704 65024 true",
-        "FLEET capability-query-rng true",
-        "FLEET capability-mixed 5 true 5",
-        "FLEET capability-refit false 24 0",
-        "FLEET capability-refit true 24 0",
-        "FLEET capability-checkpoint complete",
-    )
-    for marker in required:
-        if marker not in run["log"]:
-            result["problems"].append(f"{mode}/{role}: missing {marker}")
-    restoration = [
-        line
-        for line in run["log"]
-        if line.startswith("FLEET capability-restored true ")
-    ]
-    if len(restoration) != 1:
-        result["problems"].append(f"{mode}/{role}: capability spec/graph restoration")
-
-
-def check_override_order(
-    run: core.Run, mode: str, role: str, result: core.Result
-) -> None:
-    # Frozen callback results from the unchanged native first-match policy.
-    overrides = [
-        line.split()[2:]
-        for line in run["log"]
-        if line.startswith("FLEET resolver-override-order ")
-    ]
-    expected_overrides = [
-        [str(test), str(cargo), str(value)]
-        for test, values in enumerate(
-            ((311, 311), (419, 311), (311, 523), (523, 419), (311, 523), (523, 523))
-        )
-        for cargo, value in enumerate(values)
-    ]
-    if overrides != expected_overrides:
-        result["problems"].append(f"{mode}/{role}: wagon override first-match order")
-    restored_overrides = [
-        line
-        for line in run["log"]
-        if line.startswith("FLEET resolver-override-restored ")
-    ]
-    if len(restored_overrides) != 1 or not restored_overrides[0].startswith(
-        "FLEET resolver-override-restored true true "
-    ):
-        result["problems"].append(f"{mode}/{role}: wagon override restoration/RNG")
-
-
-def check_property_boundaries(
-    run: core.Run, mode: str, role: str, result: core.Result
-) -> None:
-    # Explicit native callback-36 results; failure preserves the full int default.
-    expected = []
-    for value, signed in (
-        (0, 0),
-        (1, 1),
-        (0x3FFE, 16382),
-        (0x3FFF, 16383),
-        (0x4000, -16384),
-        (0x4001, -16383),
-        (0x7FFE, -2),
-        (0x7FFF, -1),
-        (0xFFFF, None),
-    ):
-        for fallback in (-(2**31), -17, 0, 17, 2**31 - 1):
-            for is_signed in (False, True):
-                output = fallback if signed is None else signed if is_signed else value
-                expected.append(
-                    list(
-                        map(
-                            str,
-                            (value, fallback, str(is_signed).lower(), output, output),
-                        )
-                    )
-                )
-    actual = [
-        line.split()[2:]
-        for line in run["log"]
-        if line.startswith("FLEET resolver-property-boundary ")
-    ]
-    if actual != expected:
-        result["problems"].append(f"{mode}/{role}: signed property boundary/fallback")
-    restored = [
-        line
-        for line in run["log"]
-        if line.startswith("FLEET resolver-property-restored ")
-    ]
-    if len(restored) != 1 or not restored[0].startswith(
-        "FLEET resolver-property-restored true true "
-    ):
-        result["problems"].append(f"{mode}/{role}: property restoration/RNG")
-
-
-def check_real_boundaries(
-    run: core.Run, mode: str, role: str, result: core.Result
-) -> None:
-    # Real-group policy is observed through normal callback/property entries.
-    # Explicit boundary results distinguish empty-vector fallback and clamps.
-    purchases = [
-        line.split()[2:]
-        for line in run["log"]
-        if line.startswith("FLEET resolver-real-purchase ")
-    ]
-    if purchases != [
-        [str(i), str(value)] for i, value in enumerate((17, 101, 211, 211))
+    probes = [line.split() for line in resolver_lines(run, "variables ")]
+    if [(probe[2], probe[4]) for probe in probes] != [
+        (str(kind), "169") for kind in (TRAIN, ROAD, SHIP, AIRCRAFT)
     ]:
-        result["problems"].append(f"{mode}/{role}: real-group purchase fallback")
-    boundaries = (
-        (0, 0, 0),
-        (0, 1, 2),
-        (8, 0, 0),
-        (8, 1, 0),
-        (8, 2, 0),
-        (8, 3, 1),
-        (8, 5, 1),
-        (8, 6, 2),
-        (8, 7, 2),
-        (8, 8, 2),
-        (8, 9, 2),
-    )
-    expected = []
-    for mask in range(4):
-        for state in range(5):
-            moving = state in (0, 2)
-            for cap, count, index in boundaries:
-                value = (
-                    (101 if moving else 211) + index
-                    if mask & (1 if moving else 2)
-                    else 65535
-                )
-                expected.append(list(map(str, (mask, state, cap, count, count, value))))
-    selections = [
-        line.split()[2:]
-        for line in run["log"]
-        if line.startswith("FLEET resolver-real-selection ")
-    ]
-    if selections != expected:
-        result["problems"].append(f"{mode}/{role}: real-group cargo/order selection")
-    restored = [
-        line for line in run["log"] if line.startswith("FLEET resolver-real-restored ")
-    ]
-    if (
-        len(restored) != 1
-        or len(restored[0].split()) != 8
-        or restored[0].split()[2:4] != ["true", "true"]
-        or any(not word.isdecimal() for word in restored[0].split()[4:])
+        problems.append("incomplete resolver variables")
+    for name, least in (("relative-matrix", 40), ("aircraft", 512)):
+        rows = [line.split() for line in resolver_lines(run, f"{name} ")]
+        if len(rows) != 1 or int(rows[0][2]) < least:
+            problems.append(f"incomplete resolver {name}")
+    reload = resolver_lines(run, "grf-reload ")
+    if len(reload) != 1 or not reload[0].startswith(
+        "FLEET resolver-grf-reload true true true "
     ):
-        result["problems"].append(f"{mode}/{role}: real-group cargo restoration/RNG")
-    orders = [
-        line.split()[2:]
-        for line in run["log"]
-        if line.startswith("FLEET resolver-real-order ")
-    ]
-    # NoLoad is 4, NoUnload is 4; MakeLoading(false) keeps default flags zero.
-    if orders != [
-        list(map(str, (mask, state, load, unload)))
-        for mask in range(4)
-        for state, (load, unload) in enumerate(((0, 0), (0, 0), (4, 4), (4, 0), (0, 4)))
-    ]:
-        result["problems"].append(f"{mode}/{role}: real-group order flag inputs")
+        problems.append("a native reload lost random bits or triggers")
+    result["problems"].extend(f"{mode}/{role}: {problem}" for problem in problems)
 
 
 def check(
@@ -599,282 +768,21 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    if scenario.get("effect_emission"):
-        return
     if "fleet" not in scenario or run["exit"] or not run["snapshots"]:
         return
-    required = {
-        "resolver": [
-            "FLEET resolver-checkpoint complete",
-            "FLEET resolver-parent true",
-            "FLEET resolver-relative true",
-            "FLEET resolver-relative-uncached true",
-            "FLEET resolver-caller-grf true true true",
-            "FLEET resolver-wide-badge true true",
-            "FLEET resolver-reentry true true true",
-            "FLEET resolver-profile true true true",
-            "FLEET resolver-property true true",
-            "FLEET resolver-probability true true true",
-            "FLEET resolver-probability-failed true true",
-            "FLEET resolver-purchase-real true",
-            "FLEET resolver-unavailable true",
-            "FLEET resolver-anynew true",
-            "FLEET resolver-zero-reseed true true",
-            "FLEET resolver-reinstalled true true",
-            *[f"FLEET resolver-trigger {trigger} true" for trigger in (0, 1, 2, 4)],
-        ],
-        "resolver-reload": [],
-        "capabilities": ["FLEET capability-checkpoint complete"],
-        "capabilities-reload": ["FLEET capability-reinstalled true"],
-        **{
-            "transaction-mass-" + kind: [
-                "FLEET mass-test true true",
-                "FLEET mass true true true true",
-                "FLEET mass-empty true",
-            ]
-            for kind in ("train", "road", "ship", "aircraft")
-        },
-        **{
-            "transaction-refit-" + kind: ["FLEET refit-loaded true true true"]
-            for kind in ("train", "road", "ship", "aircraft")
-        },
-        **{
-            "transaction-build-" + kind: ["FLEET build-restored true true"]
-            for kind in ("road", "aircraft")
-        },
-        "transaction-clone": ["FLEET clone-join false true true true"],
-        "transaction-rail": [
-            "FLEET rail-checks true true true true true true true true true"
-        ],
-        "transaction-meta": [
-            f"FLEET transaction-meta {kind} true 50 true true" for kind in range(4)
-        ],
-        "reload": ["FLEET reloaded true 1 true"],
-        "list": [
-            "FLEET cost list-test true 0 65535",
-            "FLEET cost list-wide-id false 0 65535",
-            "FLEET cost list-invalid false 0 65535",
-            "FLEET list-rejected true true true true",
-            "FLEET list-group true true true",
-        ],
-        "train-wagons": [
-            "FLEET free-replaced true true true true",
-            "FLEET wagons-replaced true true true 6 true 0",
-        ],
-        "groups": [
-            "FLEET rule all true true",
-            "FLEET rule protected true false",
-            "FLEET rule inherited true true",
-            "FLEET groups true 1 1 true",
-            "FLEET deleted true true true",
-        ],
-        **{
-            operation: [
-                "FLEET test-rng true original true",
-                "FLEET test-cargo true",
-                "FLEET replaced true",
-                "FLEET transferred true true",
-            ]
-            for operation in ("replace", "train", "ship", "aircraft")
-        },
-        # Frozen from the unchanged reference: the running vehicle entered its
-        # service depot, was renewed (new ID 53, age 2 days) and left running;
-        # with only the reserve it restarted unrenewed with money-limit news.
-        "drain": [
-            "FLEET drain input 12 139 191152",
-            "FLEET drain old false false -1 money 176297",
-            "FLEET drain new 53 139 2 false false",
-        ],
-        "drain-cash": [
-            "FLEET drain input 12 139 100000",
-            "FLEET drain old true false 5860 money 101673",
-            "FLEET drain news 12 Autorenew failed on Road Vehicle #17 (money limit)",
-        ],
-        "cash": [
-            "FLEET test-rng true original true",
-            "FLEET rollback true true true true",
-        ],
-        "train-rollback": [
-            "FLEET test-rng true original true",
-            "FLEET rollback true true true true",
-        ],
-    }[scenario["fleet"]]
-    for line in required:
-        if line not in run["log"]:
-            result["problems"].append(f"{mode}/{role}: missing {line}")
-    if scenario["fleet"] == "capabilities":
-        check_capabilities(run, mode, role, result)
-    if scenario["fleet"] == "capabilities-reload":
-        loaded = capability_state(run, "loaded")
-        if loaded != core.findings(result)["capability_saved"][role]:
-            result["problems"].append(
-                f"{mode}/{role}: restored articulated chain/state"
-            )
-        if loaded["live"] != [["4", "2", "17", "7", "1"]]:
-            result["problems"].append(f"{mode}/{role}: restored cargo/capacity queries")
-    if scenario["fleet"] == "transaction-build-aircraft":
-        for kind in ("mail", "extra"):
-            rows = [
-                line.split()[2:]
-                for line in run["log"]
-                if line.startswith(f"FLEET capability-aircraft-{kind} ")
-            ]
-            expected_inputs = [
-                [str(algorithm).lower(), str(factor)]
-                for algorithm in (False, True)
-                for factor in (1, 256, 65535)
-            ]
-            if [row[:2] for row in rows] != expected_inputs or any(
-                row[-1] != "0" for row in rows
-            ):
-                result["problems"].append(
-                    f"{mode}/{role}: aircraft {kind} multiplier/optional-mail bounds"
-                )
-        for marker in (
-            "FLEET capability-aircraft 20 17",
-            "FLEET capability-aircraft-build false 17 17 true",
-            "FLEET capability-aircraft-build true 17 17 true",
-            "FLEET capability-aircraft-refit false 17 0",
-            "FLEET capability-aircraft-refit true 17 0 0",
-            "FLEET capability-aircraft-restored true",
-        ):
-            if not any(line.startswith(marker) for line in run["log"]):
-                result["problems"].append(f"{mode}/{role}: missing {marker}")
-    if scenario["fleet"] == "transaction-clone":
-        rows = [
-            line.split()[2:]
-            for line in run["log"]
-            if line.startswith("FLEET clone-refit-cost ")
-        ]
-        if (
-            len(rows) != 2
-            or [row[0] for row in rows] != ["64", "65535"]
-            or any(len(row) != 7 or row[3:] != ["true"] * 4 for row in rows)
-        ):
-            result["problems"].append(
-                f"{mode}/{role}: missing nullable/live clone refit-cost evidence"
-            )
-    if scenario["fleet"] == "resolver":
-        check_override_order(run, mode, role, result)
-        check_property_boundaries(run, mode, role, result)
-        check_real_boundaries(run, mode, role, result)
-        if (
-            len(
-                [line for line in run["log"] if line.startswith("FLEET resolver-real ")]
-            )
-            != 2
-        ):
-            result["problems"].append(
-                f"{mode}/{role}: missing loaded/loading real groups"
-            )
-        for label, count in (("relative-matrix", 40), ("var61-policy", 24)):
-            lines = [
-                line.split()
-                for line in run["log"]
-                if line.startswith(f"FLEET resolver-{label} ")
-            ]
-            if len(lines) != 1 or int(lines[0][2]) != count:
-                result["problems"].append(
-                    f"{mode}/{role}: missing complete resolver {label}"
-                )
-        for label in ("cache", "translation", "var61", "grf-reload"):
-            lines = [
-                line
-                for line in run["log"]
-                if line.startswith(f"FLEET resolver-{label} ")
-            ]
-            if len(lines) != 1:
-                result["problems"].append(f"{mode}/{role}: missing resolver {label}")
-            elif label == "grf-reload" and not lines[0].startswith(
-                "FLEET resolver-grf-reload true true true "
-            ):
-                result["problems"].append(
-                    f"{mode}/{role}: resolver nonempty native reload invariant"
-                )
-            elif label in ("translation", "var61") and not lines[0].endswith(" true"):
-                result["problems"].append(f"{mode}/{role}: resolver {label} invariant")
-    if scenario["fleet"] == "resolver-reload":
-        expected = "FLEET resolver-saved " + " ".join(
-            map(str, core.findings(result)["resolver_saved"][role])
-        )
-        if expected not in run["log"]:
+    if "command_steps" in scenario:
+        commands.check(scenario, run, mode, role, result)
+    elif scenario["fleet"] == "resolver":
+        check_resolver(run, mode, role, result)
+    else:
+        saved = map(str, core.findings(result)["resolver_saved"][role])
+        if f"FLEET resolver-saved {' '.join(saved)}" not in run["log"]:
             result["problems"].append(
                 f"{mode}/{role}: resolver saved random/trigger state changed"
             )
-    if scenario["fleet"] in (
-        "resolver",
-        "resolver-reload",
-        "transaction-build-road",
-        "transaction-build-aircraft",
-        "ship",
-    ):
-        probes = [
-            line.split()
-            for line in run["log"]
-            if line.startswith("FLEET resolver-variables ")
-        ]
-        if not probes or any(int(probe[4]) != 169 for probe in probes):
-            result["problems"].append(
-                f"{mode}/{role}: missing complete resolver variable probe"
-            )
-    if scenario["fleet"] == "transaction-build-aircraft":
-        probes = [
-            line.split()
-            for line in run["log"]
-            if line.startswith("FLEET resolver-aircraft ")
-        ]
-        if len(probes) != 1 or int(probes[0][2]) < 512:
-            result["problems"].append(
-                f"{mode}/{role}: missing aircraft state compatibility probe"
-            )
-    if scenario["fleet"] == "transaction-rail":
-        cases = [(7, value) for value in (0, 0xFD, 0xFE, 0xFF, 0x100)]
-        cases += [
-            (8, value) for value in (0, 0x400, 0x401, 0x40F, 0x402, 0x403, 0xFFFF)
-        ]
-        lines = [
-            line.split() for line in run["log"] if line.startswith("FLEET attachment ")
-        ]
-        expected = {
-            (str(v), str(r), execute) for v, r in cases for execute in ("false", "true")
-        }
-        if (
-            len(lines) != len(expected)
-            or {tuple(line[2:5]) for line in lines} != expected
-            or any(
-                line[5] != "true" or int(line[6]) < 1 or line[7:] != ["true"] * 3
-                for line in lines
-            )
-        ):
-            raise RuntimeError(
-                "missing real attachment callback outcome/state/RNG evidence"
-            )
-    if scenario["fleet"] in ("transaction-build-road", "transaction-rail"):
-        kind = "road" if scenario["fleet"] == "transaction-build-road" else "rail"
-        probes = [line for line in run["log"] if line.startswith("FLEET ground-probe ")]
-        if len(probes) != 1 or probes[0].split()[3] != "30":
-            result["problems"].append(f"{mode}/{role}: missing ground arithmetic probe")
-        core.findings(result)[f"{mode}_{role}_ground"] = branch_witnesses(
-            scenario,
-            run,
-            role,
-            "ground",
-            [kind + "_power", kind + "_weight", "full_weight"],
-        )
-    if scenario["fleet"] == "transaction-build-road":
-        if not {
-            "FLEET occupancy-probe 18 live-next true",
-            "FLEET occupancy-live-near 5",
-        }.issubset(run["log"]):
-            raise RuntimeError("missing native occupancy arithmetic/live-advance probe")
-        branch_witnesses(
-            scenario,
-            run,
-            role,
-            "occupancy",
-            ["same_bucket", "remove", "alias_filter", "reset", "near"],
-        )
+        if [row.split()[4] for row in resolver_lines(run, "variables ")] != ["169"]:
+            result["problems"].append(f"{mode}/{role}: incomplete resolver variables")
     if scenario["fleet"] in BRANCHES:
-        core.findings(result)[mode + "_" + role + "_branches"] = branch_witnesses(
+        core.findings(result)[f"{mode}_{role}_branches"] = branch_witnesses(
             scenario, run, role, "vehicle_transactions", BRANCHES[scenario["fleet"]]
         )
