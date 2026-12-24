@@ -1854,7 +1854,7 @@ public:
 	{
 		bool default_added = false;
 		for (const Waypoint *wp : Waypoint::Iterate()) {
-			if (wp->Record().owner != _local_company || HasBit(wp->waypoint_flags, WPF_ROAD)) continue;
+			if (wp->Record().owner != _local_company || HasBit(wp->Record().waypoint_flags, WPF_ROAD)) continue;
 			if (!default_added && StationUsesDefaultType(wp)) {
 				items.insert({0, 0, STAT_CLASS_WAYP, 0});
 				default_added = true;

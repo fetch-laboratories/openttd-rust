@@ -35,6 +35,7 @@ struct OpenTTDCompanyRecord;
 struct OpenTTDBaseStation;
 OpenTTDCompanyRecord *AircraftRangeAiCompany();
 OpenTTDBaseStation *AircraftRangeStation(uint16_t id);
+void AircraftRangeAirport(OpenTTDBaseStation *record, uint32_t tile);
 
 static constexpr uint32_t INVALID_TILE = UINT32_MAX;
 static constexpr uint8_t ENDTAKEOFF = 12, HELIENDLANDING = 18, VAF_DEST_TOO_FAR = 0, _local_company = 0, _plane_speed = 1;
@@ -93,10 +94,14 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	auto leaves = AircraftTestLeaves(vehicle, shared);
 	static OpenTTDFixtureMap map{6, 4096};
 	shared.map = &map.statics;
-	/* The valid stations' records, each at the ID of its reference station. */
+	/* The valid stations' records, each at the ID of its reference station and with its airport
+	 * tile, which the cases vary. */
 	static const std::array<OpenTTDBaseStation *, 2> station_records{AircraftRangeStation(0), AircraftRangeStation(1)};
 	static FixtureStationPool station_pool;
-	for (uint16_t id = 0; id < 2; id++) station_pool.Put(id, valid[id] ? station_records[id] : nullptr);
+	for (uint16_t id = 0; id < 2; id++) {
+		AircraftRangeAirport(station_records[id], stations[id].airport.tile);
+		station_pool.Put(id, valid[id] ? station_records[id] : nullptr);
+	}
 	shared.station_pool = &station_pool.address;
 	leaves.airport_tile = [](const OpenTTDBaseStation *s) noexcept { return stations[s == station_records[1] ? 1 : 0].airport.tile; };
 	vehicle.maintenance = &maintenance;

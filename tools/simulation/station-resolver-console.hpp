@@ -31,8 +31,8 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 		st->goods[1].GetOrCreateData().cargo.Append(FixtureNewPacket(9, 13, st->index, tile, 0), StationID::Invalid());
 	}
 	TileIndex tile = FIXTURE_FIELD(st, train_station).tile, waytile = FIXTURE_FIELD(wp, train_station).tile;
-	st->truck_stops->status.Reset(RoadStopStatusFlag::Bay0Free);
-	st->airport.blocks.Set({AirportBlock::Term1, AirportBlock::RunwayIn, AirportBlock::AirportClosed});
+	FIXTURE_FIELD(st, truck_stops)->status.Reset(RoadStopStatusFlag::Bay0Free);
+	FIXTURE_FIELD(st, airport).blocks.Set({AirportBlock::Term1, AirportBlock::RunwayIn, AirportBlock::AirportClosed});
 
 	fmt::print(stderr, "STCMD resolver-reconstruction {} {} {} {}\n", reloaded, st->index.base(), st->goods[0].TotalCount(), st->goods[0].GetData().cargo.PeriodsInTransit());
 	FixtureGRFFile file; file.grfid = 0x52533939; file.grf_version = 8;
@@ -81,10 +81,10 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	};
 	for (uint8_t version : {6, 7, 8}) for (uint8_t status : {0, 1, 2, 0x3C, 0x3F}) {
 		file.grf_version = version;
-		auto &ge = st->goods[0]; ge.status = GoodsEntry::States(status); ge.time_since_pickup = 27; ge.rating = 123;
+		auto &ge = FIXTURE_FIELD(st, goods)[0]; ge.status = GoodsEntry::States(status); ge.time_since_pickup = 27; ge.rating = 123;
 		ge.last_speed = status == 0 ? 0 : 77; ge.last_age = 11;
 		variables("station", st, tile, INVALID_AXIS);
-		fmt::print(stderr, "STCMD resolver-state {} {}\n", status, ge.ConvertState());
+		fmt::print(stderr, "STCMD resolver-state {} {}\n", status, FIXTURE_CONVERT_STATE(st, 0));
 	}
 	variables("waypoint", wp, waytile, INVALID_AXIS);
 	variables("purchase", nullptr, INVALID_TILE, INVALID_AXIS);
@@ -198,43 +198,43 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	st->speclist.resize(2); st->speclist[1] = {&spec, file.grfid, 19};
 	uint count = 0;
 	for (TileIndex t : FIXTURE_FIELD(st, train_station)) if (st->TileBelongsToRailStation(t)) { SetCustomStationSpecIndex(t, 1); ++count; }
-	st->cached_cargo_triggers = 1;
+	FIXTURE_FIELD(st, cached_cargo_triggers) = 1;
 	auto expected = _random; for (uint i = 0; i < count + 1; ++i) expected.Next();
 	TriggerStationRandomisation(st, tile, StationRandomTrigger::NewCargo, 0);
 	StationNeed(_random.state[0] == expected.state[0] && _random.state[1] == expected.state[1], __LINE__);
-	fmt::print(stderr, "STCMD resolver-rng lower {} {} {} {}\n", count, st->waiting_random_triggers.base(), _random.state[0], _random.state[1]);
+	fmt::print(stderr, "STCMD resolver-rng lower {} {} {} {}\n", count, FIXTURE_FIELD(st, waiting_random_triggers).base(), _random.state[0], _random.state[1]);
 	/* Upper-only, combined, trigger mismatch, cached-mask exits and CargoTaken
 	 * all-empty gating. Ordered per-tile bits and final consumed-trigger removal
 	 * are observable, including publication before each common resolution. */
 	for (uint8_t bit : {0, 16, 17}) for (auto trigger : {StationRandomTrigger::NewCargo, StationRandomTrigger::CargoTaken, StationRandomTrigger::VehicleArrives, StationRandomTrigger::VehicleDeparts, StationRandomTrigger::VehicleLoads, StationRandomTrigger::PathReservation}) {
 		random->lowest_randbit = bit; random->triggers = 1U << to_underlying(trigger);
 		for (CargoTypes mask : {CargoTypes{0}, CargoTypes{1}, CargoTypes{2}, CargoTypes{1} << 63}) {
-			spec.cargo_triggers = mask; st->cached_cargo_triggers = mask;
+			spec.cargo_triggers = mask; FIXTURE_FIELD(st, cached_cargo_triggers) = mask;
 			TriggerStationRandomisation(st, tile, trigger, 0);
-			fmt::print(stderr, "STCMD resolver-rng cases {} {} {} {} {} {} {}", bit, to_underlying(trigger), mask, st->waiting_random_triggers.base(), st->random_bits, _random.state[0], _random.state[1]);
+			fmt::print(stderr, "STCMD resolver-rng cases {} {} {} {} {} {} {}", bit, to_underlying(trigger), mask, FIXTURE_FIELD(st, waiting_random_triggers).base(), FIXTURE_FIELD(st, random_bits), _random.state[0], _random.state[1]);
 			for (TileIndex t : FIXTURE_FIELD(st, train_station)) if (st->TileBelongsToRailStation(t)) fmt::print(stderr, " {}:{}", t.base(), GetStationTileRandomBits(t));
 			fmt::print(stderr, "\n");
 		}
 	}
 	/* ALL consumes a previously waiting CargoTaken together with NewCargo. */
-	random->cmp_mode = RSG_CMP_ALL; random->triggers = 3; random->lowest_randbit = 0; spec.cargo_triggers = 1; st->cached_cargo_triggers = 1;
+	random->cmp_mode = RSG_CMP_ALL; random->triggers = 3; random->lowest_randbit = 0; spec.cargo_triggers = 1; FIXTURE_FIELD(st, cached_cargo_triggers) = 1;
 	TriggerStationRandomisation(st, tile, StationRandomTrigger::NewCargo, 0);
-	StationNeed(st->waiting_random_triggers.None(), __LINE__);
-	fmt::print(stderr, "STCMD resolver-rng all {} {} {}\n", st->random_bits, _random.state[0], _random.state[1]); random->cmp_mode = RSG_CMP_ANY;
+	StationNeed(FIXTURE_FIELD(st, waiting_random_triggers).None(), __LINE__);
+	fmt::print(stderr, "STCMD resolver-rng all {} {} {}\n", FIXTURE_FIELD(st, random_bits), _random.state[0], _random.state[1]); random->cmp_mode = RSG_CMP_ANY;
 	/* Nested lower/upper groups combine masks in one resolution. */
 	auto *upper = FixtureNew<RandomizedSpriteGroup>(); upper->var_scope = VSG_SCOPE_SELF; upper->triggers = 1; upper->lowest_randbit = 16; FixtureAssign(upper->groups, {FixtureBase(result), FixtureBase(result)});
-	random->lowest_randbit = 0; random->triggers = 1; FixtureAssign(random->groups, {FixtureBase(upper), FixtureBase(upper)}); spec.cargo_triggers = 1; st->cached_cargo_triggers = 1;
+	random->lowest_randbit = 0; random->triggers = 1; FixtureAssign(random->groups, {FixtureBase(upper), FixtureBase(upper)}); spec.cargo_triggers = 1; FIXTURE_FIELD(st, cached_cargo_triggers) = 1;
 	TriggerStationRandomisation(st, tile, StationRandomTrigger::NewCargo, INVALID_CARGO);
-	fmt::print(stderr, "STCMD resolver-rng combined {} {} {} {}\n", st->random_bits, GetStationTileRandomBits(tile), _random.state[0], _random.state[1]);
+	fmt::print(stderr, "STCMD resolver-rng combined {} {} {} {}\n", FIXTURE_FIELD(st, random_bits), GetStationTileRandomBits(tile), _random.state[0], _random.state[1]);
 	FixtureAssign(random->groups, {FixtureBase(result), FixtureBase(result)}); random->lowest_randbit = 17;
 	/* Waypoints use the same runtime without station cargo ownership. */
-	random->triggers = 4; wp->cached_cargo_triggers = 1;
+	random->triggers = 4; FIXTURE_FIELD(wp, cached_cargo_triggers) = 1;
 	TriggerStationRandomisation(wp, waytile, StationRandomTrigger::VehicleArrives, INVALID_CARGO);
-	fmt::print(stderr, "STCMD resolver-rng waypoint {} {} {} {} {}\n", wp->waiting_random_triggers.base(), wp->random_bits, GetStationTileRandomBits(waytile), _random.state[0], _random.state[1]);
+	fmt::print(stderr, "STCMD resolver-rng waypoint {} {} {} {} {}\n", FIXTURE_FIELD(wp, waiting_random_triggers).base(), FIXTURE_FIELD(wp, random_bits), GetStationTileRandomBits(waytile), _random.state[0], _random.state[1]);
 	/* A cargo absent from the station admits CargoTaken and its whole-area draw. */
-	random->triggers = 2; spec.cargo_triggers = CargoTypes{1} << 63; st->cached_cargo_triggers = spec.cargo_triggers;
+	random->triggers = 2; spec.cargo_triggers = CargoTypes{1} << 63; FIXTURE_FIELD(st, cached_cargo_triggers) = spec.cargo_triggers;
 	TriggerStationRandomisation(st, tile, StationRandomTrigger::CargoTaken, 63);
-	fmt::print(stderr, "STCMD resolver-rng empty {} {} {} {}\n", st->waiting_random_triggers.base(), st->random_bits, _random.state[0], _random.state[1]);
+	fmt::print(stderr, "STCMD resolver-rng empty {} {} {} {}\n", FIXTURE_FIELD(st, waiting_random_triggers).base(), FIXTURE_FIELD(st, random_bits), _random.state[0], _random.state[1]);
 	for (TileIndex t : FIXTURE_FIELD(st, train_station)) if (st->TileBelongsToRailStation(t)) SetCustomStationSpecIndex(t, 0);
 	SetCustomStationSpecIndex(waytile, 0); wp->speclist.clear(); StationUpdateCachedTriggers(wp);
 	st->speclist.clear(); StationUpdateCachedTriggers(st);
@@ -342,7 +342,7 @@ static void StationDefinitionMissing()
 			StationNeed(slot.spec == nullptr && slot.grfid == StationDefinitionID(), __LINE__);
 			fmt::print(stderr, "STCMD definitions-identity missing-road {} {} {}\n", st->index.base(), slot.grfid, slot.localidx);
 		}
-		StationNeed(st->cached_anim_triggers.None() && st->cached_cargo_triggers == 0 && st->cached_roadstop_anim_triggers.None() && st->cached_roadstop_cargo_triggers == 0, __LINE__);
+		StationNeed(FIXTURE_FIELD(st, cached_anim_triggers).None() && FIXTURE_FIELD(st, cached_cargo_triggers) == 0 && FIXTURE_FIELD(st, cached_roadstop_anim_triggers).None() && FIXTURE_FIELD(st, cached_roadstop_cargo_triggers) == 0, __LINE__);
 		if (st->name == "Definitions station") {
 			FixtureStationSpec spec{};
 			auto next = AllocateSpecToStation(&spec, st);
@@ -500,13 +500,13 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 	for (BaseStation *st : {static_cast<BaseStation *>(station), static_cast<BaseStation *>(waypoint)}) {
 		for (const auto &slot : st->speclist) if (slot.grfid != 0) {
 			StationNeed(slot.spec == StationClass::GetByGrf(slot.grfid, slot.localidx), __LINE__);
-			fmt::print(stderr, "STCMD definitions-identity rail {} {} {} {} {} {}\n", st->index.base(), slot.grfid, slot.localidx, slot.spec->index, st->cached_anim_triggers.base(), st->cached_cargo_triggers);
+			fmt::print(stderr, "STCMD definitions-identity rail {} {} {} {} {} {}\n", st->index.base(), slot.grfid, slot.localidx, slot.spec->index, FIXTURE_FIELD(st, cached_anim_triggers).base(), FIXTURE_FIELD(st, cached_cargo_triggers));
 		}
 	}
 	for (BaseStation *st : {static_cast<BaseStation *>(stop), static_cast<BaseStation *>(roadpoint)}) {
 		for (const auto &slot : st->roadstop_speclist) if (slot.grfid != 0) {
 			StationNeed(slot.spec == RoadStopClass::GetByGrf(slot.grfid, slot.localidx), __LINE__);
-			fmt::print(stderr, "STCMD definitions-identity road {} {} {} {} {} {}\n", st->index.base(), slot.grfid, slot.localidx, slot.spec->index, st->cached_roadstop_anim_triggers.base(), st->cached_roadstop_cargo_triggers);
+			fmt::print(stderr, "STCMD definitions-identity road {} {} {} {} {} {}\n", st->index.base(), slot.grfid, slot.localidx, slot.spec->index, FIXTURE_FIELD(st, cached_roadstop_anim_triggers).base(), FIXTURE_FIELD(st, cached_roadstop_cargo_triggers));
 		}
 	}
 	uint occupied = 0;
@@ -545,7 +545,7 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		StationNeed(_definition_spans.size() == 2 && _definition_spans[0] == stored && _definition_spans[1] == stored, __LINE__);
 	}
 	StationResolverObject rail_query(rail, station, FIXTURE_FIELD(station, train_station).tile);
-	RoadStopResolverObject road_query(road, stop, stop->bus_stops->xy, ROADTYPE_ROAD, StationType::Bus, 0);
+	RoadStopResolverObject road_query(road, stop, FIXTURE_FIELD(stop, bus_stops)->xy, ROADTYPE_ROAD, StationType::Bus, 0);
 	for (CargoType cargo : {CargoGRFFileProps::SG_DEFAULT, CargoType{0}}) {
 		rail_query.root_spritegroup = FixtureGetSpriteGroup(*rail, cargo);
 		road_query.root_spritegroup = FixtureGetSpriteGroup(*road, cargo);
@@ -554,6 +554,6 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		fmt::print(stderr, "STCMD definitions-callbacks {} {} {}\n", cargo, r, b);
 	}
 	TriggerStationRandomisation(station, FIXTURE_FIELD(station, train_station).tile, StationRandomTrigger::NewCargo, 0);
-	TriggerRoadStopRandomisation(stop, stop->bus_stops->xy, StationRandomTrigger::NewCargo, 0);
-	fmt::print(stderr, "STCMD definitions-rng {} {} {} {} {}\n", reload, _random.state[0], _random.state[1], station->waiting_random_triggers.base(), stop->waiting_random_triggers.base());
+	TriggerRoadStopRandomisation(stop, FIXTURE_FIELD(stop, bus_stops)->xy, StationRandomTrigger::NewCargo, 0);
+	fmt::print(stderr, "STCMD definitions-rng {} {} {} {} {}\n", reload, _random.state[0], _random.state[1], FIXTURE_FIELD(station, waiting_random_triggers).base(), FIXTURE_FIELD(stop, waiting_random_triggers).base());
 }
