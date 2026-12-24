@@ -1122,7 +1122,7 @@ mod tests {
     }
 
     /// Bind the process-wide creation table to `t`, with room in the pool.
-    fn bind_creation(t: Tables<'static>) {
+    fn bind_creation(t: &Tables<'static>) {
         openttd_rust_effect_bind(Box::leak(Box::new(CreationServices {
             shared: t.shared,
             vehicles: Box::leak(Box::new(VehicleServices {
@@ -1151,7 +1151,7 @@ mod tests {
         ) {
             return;
         }
-        bind_creation(tables(None));
+        bind_creation(&tables(None));
         let record = allocate_next();
         let owner = record.effect();
         let v = create_effect_vehicle(1, 2, 3, EffectVehicleType::EV_ELECTRIC_SPARK).unwrap();
@@ -1176,7 +1176,7 @@ mod tests {
         ) {
             return;
         }
-        bind_creation(tables(None));
+        bind_creation(&tables(None));
         let create = |r#type: u8| {
             let record = allocate_next();
             record.set_spritenum(99);
@@ -1249,7 +1249,7 @@ mod tests {
         // The tile the clamped query reads, the map's (0, 63), is the only raised one: its
         // north corner is one level up.
         map.set_height(TileIndex::from_base(63 * 64), 1);
-        bind_creation(tables_over_the_map());
+        bind_creation(&tables_over_the_map());
         allocate_next();
         let v = create_effect_vehicle(40, 50, 60, EffectVehicleType::EV_CHIMNEY_SMOKE).unwrap();
         allocate_next();
