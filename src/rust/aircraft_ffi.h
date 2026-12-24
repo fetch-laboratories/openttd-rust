@@ -27,7 +27,7 @@ struct OpenTTDVehicleMassServices;
  * No borrow survives a callback, including reentry and PreDestructor deletion.
  * All native services are noexcept; environmental failures and Rust panics abort.
  * Flight helpers accept actual Vehicle identity, with null state for disasters.
- * Station and AirportFTAClass fields cross one typed leaf per field. */
+ * AirportFTAClass fields cross one typed leaf per field. */
 struct OpenTTDAircraftLeaves {
 	uint8_t (OPENTTD_RUST_CALL *airport_delta_z)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(airport_delta_z);
 	uint8_t (OPENTTD_RUST_CALL *airport_elements)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(airport_elements);

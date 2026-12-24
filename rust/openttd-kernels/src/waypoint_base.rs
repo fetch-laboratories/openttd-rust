@@ -10,7 +10,7 @@
 //! A waypoint is a live `base_station_base.rs` record, under that module's contract.
 
 use crate::base_station_base::{self, BaseStation, StationPoolSource, Waypoint};
-use crate::bitmath_func::has_bit;
+use crate::bitmath_func::{has_bit, set_bit16};
 use crate::map_func::World;
 use crate::services::Services;
 use crate::station_type::{StationFacility, StationID, StationType};
@@ -43,18 +43,29 @@ impl Waypoint {
     }
 }
 
-/// `WaypointFlags::WPF_ROAD`: this is a road waypoint.
-const WPF_ROAD: u8 = 0;
+/// Native `WaypointFlags`: flags for `Waypoint::waypoint_flags`, each a bit position.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WaypointFlags(u8);
+crate::enum_type::impl_underlying!(WaypointFlags, u8; to_underlying);
+impl WaypointFlags {
+    /// This is a road waypoint
+    pub(crate) const WPF_ROAD: Self = Self(0);
+}
 
 /// `HasBit(wp->waypoint_flags, WPF_ROAD)`.
 pub(crate) fn is_road(wp: *const BaseStation) -> bool {
-    has_bit(base_station_base::waypoint_flags(wp), WPF_ROAD)
+    has_bit(
+        base_station_base::waypoint_flags(wp),
+        WaypointFlags::WPF_ROAD.to_underlying(),
+    )
 }
 
 /// `SetBit(wp->waypoint_flags, WPF_ROAD)`.
 pub(crate) fn set_road(wp: *mut BaseStation) {
-    let flags = base_station_base::waypoint_flags(wp);
-    base_station_base::set_waypoint_flags(wp, flags | 1 << WPF_ROAD);
+    let mut flags = base_station_base::waypoint_flags(wp);
+    set_bit16(&mut flags, WaypointFlags::WPF_ROAD.to_underlying());
+    base_station_base::set_waypoint_flags(wp, flags);
 }
 
 /// A live waypoint's record, as `MakeDefaultName` takes a `Waypoint *`.

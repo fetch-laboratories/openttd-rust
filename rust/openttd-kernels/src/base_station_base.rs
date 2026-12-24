@@ -9,9 +9,10 @@
 //!
 //! [`BaseStation`] is one Rust allocation beside each native `Station` or `Waypoint` shell: the
 //! members of `BaseStation`, `Station` and `Waypoint` that both languages read in place, then the
-//! loading queue and the catchment, which only Rust reaches. The first member of the shell's `BaseStation` creates it, binds it at the shell's
-//! pool index and frees it after every other member, so an ID resolves to a live record with
-//! loads alone from the start of construction to the end of destruction, in cleaning too.
+//! loading queue and the catchment, which only Rust reaches. The first member of the shell's
+//! `BaseStation` creates it, binds it at the shell's pool index and frees it after every other
+//! member, so an ID resolves to a live record with loads alone from the start of construction to
+//! the end of destruction, in cleaning too.
 //!
 //! A record pointer is a live record, serialized by the game-state mutex for the synchronous
 //! call. Each member access is one field-sized load or store at the original's observation

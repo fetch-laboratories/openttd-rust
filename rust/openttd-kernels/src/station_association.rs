@@ -110,10 +110,7 @@ pub(crate) fn cache(native: *const Services, st: *mut BaseStation) {
         // SAFETY: As above.
         let cargo = unsafe { (*spec).cargo_triggers };
         let cached = base_station_base::cached_cargo_triggers(st);
-        base_station_base::set_cached_cargo_triggers(
-            st,
-            CargoTypes::from_base(cached.base() | cargo.base()),
-        );
+        base_station_base::set_cached_cargo_triggers(st, cached | cargo);
     }
 }
 /// `AssignSpecToStation`: assign a previously allocated `StationSpec` spec

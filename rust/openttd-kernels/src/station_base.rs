@@ -274,6 +274,13 @@ impl Airport {
         write_field!(st, members.airport.blocks, value);
     }
 
+    /// `st->airport.Clear()`, which is `TileArea::Clear`: the other members keep their values.
+    pub(crate) fn clear(st: *mut BaseStation) {
+        let mut area = Self::area(st);
+        area.clear();
+        Self::set_area(st, area);
+    }
+
     /// `st->airport.blocks.Set(set)`.
     pub(crate) fn add_blocks(st: *const BaseStation, set: AirportBlocks) {
         Self::set_blocks(st.cast_mut(), *Self::blocks(st).set(set));
@@ -418,7 +425,8 @@ pub(crate) fn airport_has_hangar(
 }
 
 /// The members of `struct Airport` that its hangar bodies read besides the spec: the airport's
-/// northern tile and its rotation. A body reads both once per entry, before it walks the depots of a spec the module's contract describes.
+/// northern tile and its rotation. A body reads both once per entry, before it walks the depots
+/// of a spec the module's contract describes.
 #[derive(Clone, Copy)]
 pub(crate) struct AirportHangars {
     /// The top-most tile of the airport.

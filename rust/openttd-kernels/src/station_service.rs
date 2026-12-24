@@ -100,10 +100,9 @@ pub extern "C" fn openttd_rust_goods_convert_state(status: u8) -> u8 {
 /// # Safety
 /// Live serialized station owner; no callback occurs during these accesses.
 pub(crate) unsafe fn always_accepts(st: *const BaseStation, cargo: CargoType) -> bool {
-    has_bit64(
-        unsafe { (*st).members.always_accepted }.base(),
-        cargo.base(),
-    )
+    // SAFETY: This function's contract; a field-sized load.
+    let always_accepted = unsafe { (*st).members.always_accepted };
+    has_bit64(always_accepted.base(), cargo.base())
 }
 /// `DeliverGoods`'s `status.Set({EverAccepted, CurrentMonth, AcceptedBigtick})`.
 ///
@@ -111,11 +110,11 @@ pub(crate) unsafe fn always_accepts(st: *const BaseStation, cargo: CargoType) ->
 /// Live serialized station owner and valid cargo slot.
 pub(crate) unsafe fn record_delivery(st: *mut BaseStation, cargo: CargoType) {
     let ge = goods(st, cargo);
-    let mut status = unsafe { (*ge).status };
+    let mut status = GoodsEntry::status(ge);
     status.set(GoodsState::EverAccepted);
     status.set(GoodsState::CurrentMonth);
     status.set(GoodsState::AcceptedBigtick);
-    unsafe { (&raw mut (*ge).status).write(status) };
+    set_goods_status(ge, status);
 }
 /// Clear every goods rating at the failed-bribe point, without crossing back
 /// into the native station shell.
@@ -347,7 +346,9 @@ impl World {
 // Field-sized operations avoid owner borrows while C++ aliases are live. A copied
 // observation is used only up to the next original write/observation point.
 /// `ge->status = status`.
-unsafe fn set_goods_status(ge: *mut GoodsEntry, status: GoodsStates) {
+#[expect(unsafe_code, reason = "a field-sized store to the live goods entry")]
+fn set_goods_status(ge: *mut GoodsEntry, status: GoodsStates) {
+    // SAFETY: The module's contract: an entry of a live, serialized station record.
     unsafe { (&raw mut (*ge).status).write(status) };
 }
 /// `GoodsEntry::HasRating()` of a live station owner.
@@ -486,7 +487,7 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
         let ge = goods(st, cargo);
         let mut status = GoodsEntry::status(ge);
         status.set_to(GoodsState::Acceptance, amt >= 8);
-        unsafe { set_goods_status(ge, status) };
+        set_goods_status(ge, status);
         unsafe {
             live::station_demand(st, cargo, amt / 8, w.graphs);
         }
@@ -568,7 +569,9 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
     const WAITING_CARGO_CUT_FACTOR: u32 = 1 << 6;
     const MAX_WAITING_CARGO: u32 = 1 << 15;
     let mut waiting_changed = false;
+    // SAFETY: The module's contract: the live, serialized station record; no reference is created.
     byte_inc_sat(unsafe { &raw mut (*st).members.time_since_load });
+    // SAFETY: The module's contract: the live, serialized station record; no reference is created.
     byte_inc_sat(unsafe { &raw mut (*st).members.time_since_unload });
     for cs in crate::cargotype::iterate() {
         let cargo = cs.index();
@@ -578,21 +581,23 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
             /* Slowly increase the rating back to its original level in the case we
              *  didn't deliver cargo yet to this station. This happens when a bribe
              *  failed while you didn't moved that cargo yet to a station. */
-            unsafe {
-                if (*ge).rating < INITIAL_STATION_RATING {
-                    (&raw mut (*ge).rating).write((*ge).rating + 1);
-                }
+            let rating = GoodsEntry::rating(ge);
+            if rating < INITIAL_STATION_RATING {
+                // SAFETY: The module's contract; a field-sized store.
+                unsafe { (&raw mut (*ge).rating).write(rating + 1) };
             }
             /* Nothing else to do with this cargo. */
             continue;
         }
+        // SAFETY: The module's contract: the live, serialized station record; no reference is created.
         byte_inc_sat(unsafe { &raw mut (*ge).time_since_pickup });
         /* If this cargo hasn't been picked up in a long time, get rid of it. */
-        if unsafe { (*ge).time_since_pickup } == 255 && w.selectgoods() {
+        if GoodsEntry::time_since_pickup(ge) == 255 && w.selectgoods() {
+            let mut status = GoodsEntry::status(ge);
+            status.reset(GoodsState::Rating);
+            set_goods_status(ge, status);
+            // SAFETY: The module's contract; a field-sized store, then the live station and tables.
             unsafe {
-                let mut status = GoodsEntry::status(ge);
-                status.reset(GoodsState::Rating);
-                set_goods_status(ge, status);
                 (&raw mut (*ge).last_speed).write(0);
                 truncate_cargo(st, cargo, u32::MAX, w, l);
             }
@@ -640,6 +645,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
                     | (u32::from(clamp_to_u8(i64::from(last_speed))) << 24)
             };
             /* Convert to the 'old' vehicle types */
+            // SAFETY: The module's contract: the live, serialized station record; a field-sized load.
             let last_vehicle_type =
                 VehicleType::from_underlying(unsafe { (*st).members.last_vehicle_type });
             let var10 = if last_vehicle_type == VehicleType::VEH_INVALID {
@@ -668,7 +674,8 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
             if b >= 0 {
                 rating += b >> 2;
             }
-            let mut waittime = unsafe { (*ge).time_since_pickup };
+            let mut waittime = GoodsEntry::time_since_pickup(ge);
+            // SAFETY: The module's contract: the live, serialized station record; a field-sized load.
             if VehicleType::from_underlying(unsafe { (*st).members.last_vehicle_type })
                 == VehicleType::VEH_SHIP
             {
@@ -800,7 +807,7 @@ pub(crate) unsafe fn station_monthly_loop(w: &World) {
             let mut status = GoodsEntry::status(ge);
             status.set_to(GoodsState::LastMonth, status.test(GoodsState::CurrentMonth));
             status.reset(GoodsState::CurrentMonth);
-            unsafe { set_goods_status(ge, status) };
+            set_goods_status(ge, status);
         }
     }
 }
@@ -850,7 +857,7 @@ unsafe fn update_station_waiting(
         crate::station_cmd::station_list_invalidation(st, 0);
         let mut status = GoodsEntry::status(ge);
         status.set(GoodsState::Rating);
-        unsafe { set_goods_status(ge, status) };
+        set_goods_status(ge, status);
     }
     let xy = base_station_base::xy(st);
     crate::newgrf_station::trigger_station_randomisation(
@@ -942,7 +949,7 @@ pub(crate) unsafe fn move_goods_to_station(
     }
     let w = unsafe { &*world };
     // `st->goods[cargo].rating`, through the owner resolved once per station.
-    let rating = |st| u32::from(unsafe { (*goods(st, cargo)).rating });
+    let rating = |st| u32::from(GoodsEntry::rating(goods(st, cargo)));
     let mut first_station = None;
     // The station, its company and its share of the cargo.
     let mut used_stations: Vec<(*mut BaseStation, Owner, u32)> = Vec::new();
@@ -1125,6 +1132,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
         }
         let node = goods_node(from, cargo);
         let mut to_remove = Vec::new();
+        // SAFETY: The live graph `station_graph` returned; the borrow ends in this statement.
         let count = unsafe { &*lg }.nodes[usize::from(node.base())].edges.len();
         for index in 0..count {
             let (destination, dest_node, last_update) = {
@@ -1206,6 +1214,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                         {
                             refresh_links(v, false, false, visits); // Don't allow merging. Otherwise lg might get deleted.
                         }
+                        // SAFETY: The live graph `station_graph` returned; the borrow ends in this statement.
                         if unsafe { &*lg }.nodes[usize::from(node.base())].edges[index]
                             .last_update()
                             == date
@@ -1241,10 +1250,12 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     }
                 }
             } else {
+                // SAFETY: The live graph `station_graph` returned; the borrow ends in this statement.
                 let unrestricted = unsafe { &*lg }.nodes[usize::from(node.base())].edges[index]
                     .last_unrestricted_update;
                 if unrestricted != EconomyTime::INVALID_DATE && date - unrestricted > timeout {
                     crate::witness::hit(crate::witness::STATION_STALE_RESTRICT);
+                    // SAFETY: The live graph `station_graph` returned; the borrow ends in this statement.
                     unsafe { &mut *lg }.nodes[usize::from(node.base())].edges[index].restrict();
                     let to_index = base_station_base::index(to);
                     let ge = (l.goods_entry)(from, cargo.base());
@@ -1256,10 +1267,12 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                         reroute_cargo(from, cargo, to_index, base_station_base::index(from), l);
                     }
                 } else {
+                    // SAFETY: The live graph `station_graph` returned; the borrow ends in this statement.
                     let restricted = unsafe { &*lg }.nodes[usize::from(node.base())].edges[index]
                         .last_restricted_update;
                     if restricted != EconomyTime::INVALID_DATE && date - restricted > timeout {
                         crate::witness::hit(crate::witness::STATION_STALE_RELEASE);
+                        // SAFETY: The live graph `station_graph` returned; the borrow ends in this statement.
                         unsafe { &mut *lg }.nodes[usize::from(node.base())].edges[index].release();
                     }
                 }
@@ -1267,6 +1280,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
         }
         /* Remove dead edges. */
         for r in to_remove {
+            // SAFETY: The live graph `station_graph` returned; the borrow ends in this statement.
             unsafe { &mut *lg }.nodes[usize::from(node.base())].remove_edge(r);
         }
         let date = crate::timer_game_common::economy_date();
@@ -1310,7 +1324,7 @@ unsafe fn station_handle_big_tick(st: *mut BaseStation, w: &World) -> bool {
             let ge = goods(st, cargo);
             let mut status = GoodsEntry::status(ge);
             status.reset(GoodsState::AcceptedBigtick);
-            unsafe { set_goods_status(ge, status) };
+            set_goods_status(ge, status);
         }
     }
     if !base_station_base::facilities(st).test(StationFacility::Waypoint) {
@@ -2099,12 +2113,11 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 if !goods_entry::has_rating(GoodsEntry::status(ge)) {
                     /* Upon transferring cargo, make sure the station has a rating. Fake a pickup for the
                      * first unload to prevent the cargo from quickly decaying after the initial drop. */
-                    unsafe {
-                        (&raw mut (*ge).time_since_pickup).write(0);
-                        let mut status = GoodsEntry::status(ge);
-                        status.set(GoodsState::Rating);
-                        set_goods_status(ge, status);
-                    }
+                    // SAFETY: The module's contract; a field-sized store.
+                    unsafe { (&raw mut (*ge).time_since_pickup).write(0) };
+                    let mut status = GoodsEntry::status(ge);
+                    status.set(GoodsState::Rating);
+                    set_goods_status(ge, status);
                 }
             }
             crate::witness::hit(crate::witness::STATION_UNLOAD_CARGO);
@@ -2130,6 +2143,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 anything_unloaded = true;
                 new_load_unload_ticks = new_load_unload_ticks.wrapping_add(amount_unloaded as i32);
                 /* Deliver goods to the station */
+                // SAFETY: The module's contract: the live, serialized station record; a field-sized store.
                 unsafe {
                     (&raw mut (*st).members.time_since_unload).write(0);
                 }
@@ -2243,6 +2257,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 if loaded > 0 {
                     completely_emptied = false;
                     anything_loaded = true;
+                    // SAFETY: The module's contract: the live, serialized station record; field-sized stores.
                     unsafe {
                         (&raw mut (*st).members.time_since_load).write(0);
                         (&raw mut (*st).members.last_vehicle_type)

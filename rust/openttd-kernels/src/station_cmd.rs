@@ -676,13 +676,16 @@ impl<'a> Ctx<'a> {
         Airport::set_area(st, area);
     }
     /// `*area = value` for a station area.
+    #[expect(unsafe_code, reason = "a store to a live station area")]
     fn set_area(area: *mut TileArea, value: TileArea) {
         // SAFETY: The accessor addresses a live station area; nothing else borrows it.
         unsafe { area.write(value) };
     }
     /// `TileArea::Clear` on a station area.
+    #[expect(unsafe_code, reason = "a store to a live station area")]
     fn area_clear(area: *mut TileArea) {
-        Self::set_area(area, TileArea::new(TileIndex::INVALID_TILE, 0, 0));
+        // SAFETY: As `set_area`.
+        unsafe { (*area).clear() };
     }
     fn map(&self) -> Map {
         if let Some(map) = self.map.get() {
@@ -4740,7 +4743,7 @@ impl Ctx<'_> {
             /* Clear the persistent storage. */
             (self.shared.sprite_groups().storage().delete_storage)(Airport::psa(st));
             self.after_remove_rect(st, airport);
-            Airport::set_area(st, TileArea::new(TileIndex::INVALID_TILE, 0, 0));
+            Airport::clear(st);
             base_station_base::reset_facilities(
                 st,
                 StationFacilities::from_element(StationFacility::Airport),

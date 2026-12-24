@@ -568,6 +568,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
             }
             node += 1;
         }
+        // SAFETY: The station's live graph; no borrow of it is held.
         unsafe {
             crate::linkgraph::live::LinkGraph::remove_node(
                 graph,

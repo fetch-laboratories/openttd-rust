@@ -348,7 +348,7 @@ fn set_rotor_state(u: VehicleRef, state: HelicopterRotorStates) {
 }
 
 /// The C++ leaves of the aircraft controller: shared operations and the fields of the
-/// station and `AirportFTAClass` records, which C++ stores.
+/// `AirportFTAClass` records, which C++ stores.
 #[repr(C)]
 pub struct Leaves {
     /// `AirportFTAClass::delta_z`.

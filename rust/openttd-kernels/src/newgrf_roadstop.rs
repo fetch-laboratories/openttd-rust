@@ -1585,10 +1585,8 @@ pub(crate) fn road_stop_update_cached_triggers(st: *mut BaseStation) {
         );
         base_station_base::set_cached_roadstop_cargo_triggers(
             st,
-            CargoTypes::from_base(
-                base_station_base::cached_roadstop_cargo_triggers(st).base()
-                    | read_field!(spec, cargo_triggers).base(),
-            ),
+            base_station_base::cached_roadstop_cargo_triggers(st)
+                | read_field!(spec, cargo_triggers),
         );
     }
 }
