@@ -288,10 +288,6 @@ impl<'a> Tables<'a> {
             crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
     }
-    /// `v->index`.
-    fn index(&self, v: VehicleRef) -> crate::vehicle_type::VehicleID {
-        v.index()
-    }
     /// The company table, through base maintenance.
     #[allow(unsafe_code)]
     fn company(&self) -> &crate::company::Services {
@@ -548,7 +544,7 @@ pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves, shared: &Servic
 
     set_window_dirty(
         WindowClass::WC_VEHICLE_DETAILS,
-        WindowNumber::from(t.index(v.v)),
+        WindowNumber::from(v.v.index()),
     );
     /* we need this for the profit */
     set_window_classes_dirty(WindowClass::WC_SHIPS_LIST);
@@ -726,14 +722,14 @@ fn ship_arrives_at(t: &Tables<'_>, v: VehicleRef, st: *mut BaseStation) {
             } else {
                 NewsType::ArrivalOther
             },
-            t.index(v),
+            v.index(),
             index,
         );
         crate::ai::new_event(
             v.owner(),
-            &ScriptEvent::station_first_vehicle(index, t.index(v)),
+            &ScriptEvent::station_first_vehicle(index, v.index()),
         );
-        crate::game::new_event(&ScriptEvent::station_first_vehicle(index, t.index(v)));
+        crate::game::new_event(&ScriptEvent::station_first_vehicle(index, v.index()));
     }
 }
 

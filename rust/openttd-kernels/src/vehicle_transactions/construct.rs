@@ -203,8 +203,8 @@ pub(crate) unsafe fn cmd_build_aircraft(
 
     v.set_tile(tile);
     let map = crate::map_func::World::new(b.shared).dimensions;
-    let x = (map.tile_x(tile) * TILE_SIZE + 5) as i32;
-    let y = (map.tile_y(tile) * TILE_SIZE + 3) as i32;
+    let x = (map.tile_x(tile) * TILE_SIZE + 5).cast_signed();
+    let y = (map.tile_y(tile) * TILE_SIZE + 3).cast_signed();
     u.set_x_pos(x);
     v.set_x_pos(x);
     u.set_y_pos(y);

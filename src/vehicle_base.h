@@ -627,8 +627,6 @@ public:
 	}
 
 
-	void ReleaseUnitNumber();
-
 
 	bool HandleBreakdown();
 

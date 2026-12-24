@@ -80,8 +80,6 @@ extern "C" {
  * its whole base destructor; first points to the record itself. */
 OpenTTDVehicle *OPENTTD_RUST_CALL openttd_rust_vehicle_record_new(OpenTTDVehicleShell *, uint8_t type);
 void OPENTTD_RUST_CALL openttd_rust_vehicle_record_delete(OpenTTDVehicle *);
-/* Vehicle::ReleaseUnitNumber. */
-void openttd_rust_vehicle_release_unit_number(const OpenTTDSharedServices *, OpenTTDVehicle *);
 /* Vehicle::SetNext after its self-link assertion. */
 void OPENTTD_RUST_CALL openttd_rust_vehicle_set_next(OpenTTDVehicle *, OpenTTDVehicle *);
 /* Vehicle::ShiftDates. */

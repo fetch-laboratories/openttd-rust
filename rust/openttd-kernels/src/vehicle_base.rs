@@ -818,16 +818,6 @@ pub unsafe extern "C" fn openttd_rust_vehicle_shift_dates(v: *mut VehicleRecord,
     crate::vehicle::VehicleRef::of(v).shift_dates(EconomyDate::from_base(interval));
 }
 
-/// `Vehicle::ReleaseUnitNumber` for the native facade.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_release_unit_number(
-    s: &crate::services::Services,
-    v: crate::vehicle::VehicleRef,
-) {
-    v.release_unit_number(s);
-}
-
 /// `Vehicle::SetNext` for the native facade.
 ///
 /// # Safety
@@ -1327,6 +1317,16 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn is_engine_countable(self, groups: &crate::fleet::GroupServices) -> bool {
         (groups.is_engine_countable)(self)
     }
+    /// `Vehicle::CopyConsistPropertiesFrom`: copy properties of other consist.
+    pub(crate) fn copy_consist_properties_from(self, src: Self) {
+        if self == src {
+            return;
+        }
+
+        self.set_name(src.name());
+
+        crate::orders::consist(self).copy_consist_properties_from(crate::orders::consist(src));
+    }
     /// `Vehicle::ReleaseUnitNumber`: release the vehicle's unit number.
     pub(crate) fn release_unit_number(
         self,
@@ -1716,16 +1716,6 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn set_name(self, text: ByteSpan) {
         // SAFETY: The live record's name, and the caller's readable text, which may alias it.
         unsafe { crate::owned_bytes::assign(&raw mut (*self.0.as_ptr()).name, text) };
-    }
-    /// `Vehicle::CopyConsistPropertiesFrom`: copy properties of other consist.
-    pub(crate) fn copy_consist_properties_from(self, src: Self) {
-        if self == src {
-            return;
-        }
-
-        self.set_name(src.name());
-
-        crate::orders::consist(self).copy_consist_properties_from(crate::orders::consist(src));
     }
     /// `Vehicle::CopyVehicleConfigAndStatistics`: copy certain configurations and statistics of
     /// a vehicle after successful autoreplace/renew. The function shall copy everything that

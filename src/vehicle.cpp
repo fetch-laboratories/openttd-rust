@@ -1153,14 +1153,6 @@ void Vehicle::LeaveStation()
 
 
 /**
- * Release the vehicle's unit number.
- */
-void Vehicle::ReleaseUnitNumber()
-{
-	openttd_rust_vehicle_release_unit_number(&GetRustSharedServices(), RustVehicle(this));
-}
-
-/**
  * Handle the loading of the vehicle; when not it skips through dummy
  * orders and does nothing in all other cases.
  * @param mode is the non-first call for this vehicle in this tick?

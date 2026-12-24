@@ -1806,7 +1806,6 @@ pub(crate) unsafe fn startup_disasters(s: *const Services) {
 /// `ReleaseDisastersTargetingIndustry`: marks all disasters targeting the deleted industry
 /// `i` in such a way they won't call `Industry::Get(v->dest_tile)` on invalid industry
 /// anymore.
-#[allow(unsafe_code)]
 pub(crate) fn release_disasters_targeting_industry(shared: &Shared, i: IndustryID) {
     for v in vehicles_of(shared, Some(VehicleType::VEH_DISASTER)) {
         let v = DisasterVehicle::of(v);

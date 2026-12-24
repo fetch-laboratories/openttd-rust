@@ -941,10 +941,6 @@ impl<'a> Game<'a> {
         // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
         unsafe { self.ss.settings().roadveh_queue.read() }
     }
-    /// `v->index`.
-    fn index(&self, v: VehicleRef) -> VehicleID {
-        v.index()
-    }
     /// `GetTileTrackStatus(tile, TRANSPORT_ROAD, GetRoadTramType(v->roadtype))`.
     fn get_road_vehicle_track_status(&self, v: VehicleRef, tile: TileIndex) -> TrackStatus {
         let rtt = get_road_tram_type(v.roadtype());
@@ -1305,7 +1301,7 @@ impl<'a> Game<'a> {
 
         let crashed = || {
             ScriptEvent::vehicle_crashed(
-                self.index(v.v),
+                v.v.index(),
                 v.v.tile(),
                 CrashReason::CRASH_RV_LEVEL_CROSSING,
                 victims,
@@ -1413,10 +1409,7 @@ impl<'a> Game<'a> {
         /* We 'return' the closest vehicle, in distance and then VehicleID as tie-breaker. */
         let diff = x_diff.wrapping_abs().wrapping_add(y_diff.wrapping_abs()) as u32;
         if diff > rvf.best_diff
-            || (diff == rvf.best_diff
-                && rvf
-                    .best
-                    .is_some_and(|best| self.index(v) > self.index(best)))
+            || (diff == rvf.best_diff && rvf.best.is_some_and(|best| v.index() > best.index()))
         {
             return;
         }
@@ -1546,16 +1539,16 @@ impl<'a> Game<'a> {
                     } else {
                         NewsType::ArrivalOther
                     },
-                    self.index(v.v),
+                    v.v.index(),
                     st.index(),
                 );
                 crate::ai::new_event(
                     v.v.owner(),
-                    &ScriptEvent::station_first_vehicle(st.index(), self.index(v.v)),
+                    &ScriptEvent::station_first_vehicle(st.index(), v.v.index()),
                 );
                 crate::game::new_event(&ScriptEvent::station_first_vehicle(
                     st.index(),
-                    self.index(v.v),
+                    v.v.index(),
                 ));
             }
         } else {
@@ -1578,16 +1571,16 @@ impl<'a> Game<'a> {
                     } else {
                         NewsType::ArrivalOther
                     },
-                    self.index(v.v),
+                    v.v.index(),
                     st.index(),
                 );
                 crate::ai::new_event(
                     v.v.owner(),
-                    &ScriptEvent::station_first_vehicle(st.index(), self.index(v.v)),
+                    &ScriptEvent::station_first_vehicle(st.index(), v.v.index()),
                 );
                 crate::game::new_event(&ScriptEvent::station_first_vehicle(
                     st.index(),
-                    self.index(v.v),
+                    v.v.index(),
                 ));
             }
         }
