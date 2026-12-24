@@ -14,12 +14,10 @@
 #include "call_ffi.h"
 #include "abi-record-disaster_state.h"
 struct OpenTTDCompanyIdentityServices;
-struct OpenTTDIndustryServices;
 struct OpenTTDDisasterServices {
 	const OpenTTDAircraftLeaves * aircraft;
 	const OpenTTDEnvironmentServices * environment;
 	const OpenTTDCompanyIdentityServices * identity;
-	const OpenTTDIndustryServices * industry;
 	const OpenTTDRoadLeaves * road;
 	const OpenTTDVehicleSchedulerServices * scheduler;
 	const OpenTTDSharedServices * shared;

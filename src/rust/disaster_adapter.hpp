@@ -20,7 +20,6 @@ static const OpenTTDDisasterServices _disaster_services{
 	.aircraft = &GetRustAircraftLeaves(),
 	.environment = &GetRustEnvironmentServices(),
 	.identity = &GetRustCompanyIdentityServices(),
-	.industry = &GetIndustryRustServices(),
 	.road = &GetRustRoadLeaves(),
 	.scheduler = &GetRustVehicleSchedulerServices(),
 	.shared = &GetRustSharedServices(),

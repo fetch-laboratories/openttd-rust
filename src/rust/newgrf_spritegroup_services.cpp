@@ -8,7 +8,6 @@
 #include "newgrf_global_ffi.h"
 #include "settings_services.h"
 #include "services_rail.h"
-#include "services_industry.h"
 #include "environment_services.h"
 #include "services_newgrf.h"
 #include "../newgrf_engine.h"

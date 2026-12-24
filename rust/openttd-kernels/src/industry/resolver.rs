@@ -98,7 +98,6 @@ pub struct ResolverServices {
     pub shared: *const crate::services::Services,
     pub lifecycle: *const LifecycleServices,
     pub tile: *const TileServices,
-    pub clean_gfx: unsafe extern "C" fn(u32) -> u16,
     pub unhandled: unsafe extern "C" fn(u8, bool, bool, u16),
     /// `IndustriesResolverObject::town_scope.has_value()` of a C++-built object: the scope, or
     /// null.
@@ -118,9 +117,6 @@ impl ResolverServices {
     pub(crate) fn lifecycle(&self) -> &LifecycleServices {
         unsafe { &*self.lifecycle }
     }
-    pub(crate) fn tile(&self) -> &TileServices {
-        unsafe { &*self.tile }
-    }
     fn map(&self) -> crate::map_func::Map {
         self.shared().map()
     }
@@ -134,7 +130,7 @@ impl ResolverServices {
     }
     /// `GetCleanIndustryGfx`.
     fn get_clean_industry_gfx(&self, tile: TileIndex) -> IndustryGfx {
-        IndustryGfx::from_base(unsafe { (self.clean_gfx)(tile.base()) })
+        crate::map_func::World::new(self.shared()).get_clean_industry_gfx(tile)
     }
     /// `GetClosestWaterDistance`.
     fn get_closest_water_distance(&self, tile: TileIndex, water: bool) -> u32 {
@@ -146,7 +142,7 @@ impl ResolverServices {
     }
     /// `GetIndustryRandomBits`.
     fn get_industry_random_bits(&self, tile: TileIndex) -> u8 {
-        unsafe { (self.lifecycle().random_bits)(tile.base()) }
+        crate::map_func::World::new(self.shared()).get_industry_random_bits(tile)
     }
 }
 /// `industry->psa`.
@@ -842,7 +838,10 @@ pub(crate) fn industry_tile_get_variable(
         // Construction state of the tile: a value between 0 and 3
         0x40 => {
             if s.is_industry_tile(c.tile()) {
-                u32::from(unsafe { (s.tile().construction_stage)(c.tile().base()) })
+                u32::from(
+                    crate::map_func::World::new(s.shared())
+                        .get_industry_construction_stage(c.tile()),
+                )
             } else {
                 0
             }
@@ -889,16 +888,9 @@ pub(crate) fn industry_tile_get_variable(
         ),
         // Animation stage of nearby tiles
         0x61 => {
-            let tile = get_nearby_tile(
-                &World::new(s.shared()),
-                parameter as u8,
-                c.tile(),
-                true,
-                Axis::INVALID_AXIS,
-            );
-            if s.is_industry_tile(tile)
-                && super::get_by_tile(&World::new(s.shared()).types, tile) == c.industry
-            {
+            let world = World::new(s.shared());
+            let tile = get_nearby_tile(&world, parameter as u8, c.tile(), true, Axis::INVALID_AXIS);
+            if s.is_industry_tile(tile) && super::get_by_tile(&world.types, tile) == c.industry {
                 u32::from(s.get_animation_frame(tile))
             } else {
                 u32::MAX
@@ -918,7 +910,7 @@ pub(crate) fn industry_tile_get_variable(
             s,
         ),
         0x7A => {
-            let gfx = crate::industry_map::get_industry_gfx(s.shared(), c.tile());
+            let gfx = crate::map_func::World::new(s.shared()).get_industry_gfx(c.tile());
             let badges = unsafe { (*get_industry_tile_spec(gfx)).badges.badge_view() };
             badges.get_badge_variable_result(s.resolver_grffile(ro), parameter)
         }
@@ -1057,7 +1049,11 @@ impl ResolverContext {
         if self.index() == IndustryID::Invalid {
             0
         } else {
-            u32::from(unsafe { ((*s.lifecycle).random_triggers)(self.tile().base()) })
+            u32::from(
+                crate::map_func::World::new(s.shared())
+                    .get_industry_random_triggers(self.tile())
+                    .base(),
+            )
         }
     }
     /// `IndustriesScopeResolver::IndustriesScopeResolver`: scope resolver for industries.
@@ -1923,7 +1919,6 @@ crate::abi::layouts! {
         shared,
         lifecycle,
         tile,
-        clean_gfx,
         unhandled,
         existing_town,
         make_town,

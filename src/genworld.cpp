@@ -62,7 +62,6 @@
 #include "rust/environment_services.h"
 #include "rust/presentation_services.h"
 #include "rust/newgrf_storage_ffi.h"
-#include "rust/services_map.h"
 #include "rust/service_table_check.hpp"
 #include "rust/town_data_table.h"
 #include "abi-visit-OpenTTDTownDataServices.hpp"

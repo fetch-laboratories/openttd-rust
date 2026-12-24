@@ -6,7 +6,7 @@
  */
 
 //! Industry destruction and tile and parent trigger traversal. Station deletion, cargo
-//! invalidation and resolver calls can revisit Rust; map storage stays native.
+//! invalidation and resolver calls can revisit Rust.
 use super::resolver::IndustryAnimationBase;
 use super::{Industry, Services, TileArea};
 use crate::clear_map::{ClearGround, ClearTile};
@@ -30,12 +30,7 @@ use std::ptr;
 
 #[repr(C)]
 pub struct LifecycleServices {
-    pub restoration: *const crate::water::RestorationServices,
     pub subsidies: extern "C" fn() -> *const crate::subsidy::Services,
-    pub random_triggers: unsafe extern "C" fn(u32) -> u8,
-    pub set_random_triggers: unsafe extern "C" fn(u32, u8),
-    pub random_bits: unsafe extern "C" fn(u32) -> u8,
-    pub set_random_bits: unsafe extern "C" fn(u32, u8),
 }
 
 /// `for (TileIndex tile : area)`, through the shared orthogonal tile iterator. The map
@@ -75,7 +70,6 @@ pub(super) unsafe fn industry_destruct(i: *mut Industry, s: &Services, w: &Lifec
                 crate::water::make_water_keeping_class(
                     shared,
                     &*(shared.water_services)(),
-                    &*w.restoration,
                     tile_cur,
                     Owner::OWNER_NONE,
                 );
@@ -168,12 +162,11 @@ unsafe fn do_trigger_industry_tile_randomisation(
     trigger: IndustryRandomTrigger,
     ind: *mut Industry,
     s: &Services,
-    w: &LifecycleServices,
 ) -> u32 {
     let map = crate::map_func::World::new(s.shared());
     native_assert!(map.is_valid_tile(tile) && map.is_tile_type(tile, TileType::MP_INDUSTRY));
 
-    let gfx = crate::industry_map::get_industry_gfx(s.shared(), tile);
+    let gfx = map.get_industry_gfx(tile);
     let itspec = crate::industrytype::get_industry_tile_spec(gfx);
 
     // SAFETY: The tile spec array is live; an immediate read.
@@ -187,28 +180,26 @@ unsafe fn do_trigger_industry_tile_randomisation(
             ..super::resolver::IndustryTileResolverArgs::new(gfx, tile, ind)
         },
     );
-    let waiting_random_triggers =
-        IndustryRandomTriggers::from_base(unsafe { (w.random_triggers)(tile.base()) })
-            .with(IndustryRandomTriggers::from_element(trigger));
-    unsafe { (w.set_random_triggers)(tile.base(), waiting_random_triggers.base()) }; // store now for var 5F
+    let waiting_random_triggers = map
+        .get_industry_random_triggers(tile)
+        .with(IndustryRandomTriggers::from_element(trigger));
+    map.set_industry_random_triggers(tile, waiting_random_triggers); // store now for var 5F
     object.set_waiting_random_triggers(waiting_random_triggers);
 
     object.resolve_rerandomisation();
 
     // Store remaining triggers.
     let waiting_random_triggers = waiting_random_triggers & !object.get_used_random_triggers();
-    unsafe { (w.set_random_triggers)(tile.base(), waiting_random_triggers.base()) };
+    map.set_industry_random_triggers(tile, waiting_random_triggers);
 
     // Rerandomise tile bits
     let new_random_bits = s.shared().random() as u8;
-    let mut random_bits = unsafe { (w.random_bits)(tile.base()) };
+    let mut random_bits = map.get_industry_random_bits(tile);
     let own = object.reseed(VarSpriteGroupScope::VSG_SCOPE_SELF);
     random_bits &= !(own as u8);
     random_bits |= new_random_bits & own as u8;
-    unsafe {
-        (w.set_random_bits)(tile.base(), random_bits);
-        (s.shared().mark_dirty)(tile.base());
-    }
+    map.set_industry_random_bits(tile, random_bits);
+    (s.shared().mark_dirty)(tile.base());
 
     object.reseed(VarSpriteGroupScope::VSG_SCOPE_PARENT)
 }
@@ -239,11 +230,10 @@ pub(crate) unsafe fn trigger_industry_tile_randomisation(
     trigger: IndustryRandomTrigger,
     i: *mut Industry,
     s: &Services,
-    w: &LifecycleServices,
 ) {
     // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
     // held.
-    let reseed_industry = unsafe { do_trigger_industry_tile_randomisation(tile, trigger, i, s, w) };
+    let reseed_industry = unsafe { do_trigger_industry_tile_randomisation(tile, trigger, i, s) };
     // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
     // held.
     unsafe { do_reseed_industry(i, reseed_industry, s) };
@@ -258,7 +248,6 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise_tile(
     trigger: u8,
     i: *mut Industry,
     services: *const Services,
-    lifecycle: *const LifecycleServices,
 ) {
     // SAFETY: The caller's live tables and industry, to which no reference is held.
     unsafe {
@@ -267,7 +256,6 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise_tile(
             IndustryRandomTrigger::from_underlying(trigger),
             i,
             &*services,
-            &*lifecycle,
         );
     }
 }
@@ -280,7 +268,6 @@ pub(crate) unsafe fn trigger_industry_randomisation(
     trigger: IndustryRandomTrigger,
     size_x: u32,
     s: &Services,
-    w: &LifecycleServices,
 ) {
     let id = super::industry_index(i);
     let mut reseed_industry = 0;
@@ -288,7 +275,7 @@ pub(crate) unsafe fn trigger_industry_randomisation(
     // held.
     tiles(super::location(i), size_x, |tile| unsafe {
         if super::tile_belongs_to_industry(&crate::map_func::World::new(s.shared()), tile, id) {
-            reseed_industry |= do_trigger_industry_tile_randomisation(tile, trigger, i, s, w);
+            reseed_industry |= do_trigger_industry_tile_randomisation(tile, trigger, i, s);
         }
     });
     // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
@@ -305,7 +292,6 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise(
     trigger: u8,
     size_x: u32,
     services: *const Services,
-    lifecycle: *const LifecycleServices,
 ) {
     // SAFETY: The caller's live tables and industry, to which no reference is held.
     unsafe {
@@ -314,7 +300,6 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise(
             IndustryRandomTrigger::from_underlying(trigger),
             size_x,
             &*services,
-            &*lifecycle,
         );
     }
 }
@@ -326,9 +311,8 @@ unsafe fn do_trigger_industry_tile_animation(
     var18_extra: u32,
     s: &Services,
 ) -> bool {
-    let itspec = crate::industrytype::get_industry_tile_spec(
-        crate::industry_map::get_industry_gfx(s.shared(), tile),
-    );
+    let world = crate::map_func::World::new(s.shared());
+    let itspec = crate::industrytype::get_industry_tile_spec(world.get_industry_gfx(tile));
     // SAFETY: The tile spec array is live; one field-sized read.
     if !IndustryAnimationTriggers::from_base(unsafe { (*itspec).animation.triggers }).test(iat) {
         return false;
@@ -336,7 +320,7 @@ unsafe fn do_trigger_industry_tile_animation(
     IndustryAnimationBase::change_animation_frame(
         CallbackID::CBID_INDTILE_ANIMATION_TRIGGER,
         itspec.cast_const().cast(),
-        super::get_by_tile(&crate::map_func::World::new(s.shared()).types, tile),
+        super::get_by_tile(&world.types, tile),
         tile,
         random,
         u32::from(iat.to_underlying()) | var18_extra,

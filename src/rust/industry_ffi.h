@@ -41,10 +41,6 @@ typedef struct OpenTTDIndustryMap {
 	uint32_t size_x, size_y;
 	uint8_t landscape;
 } OpenTTDIndustryMap;
-/** Snow and ground for clear tiles; ground and grown (at least TreeGrowthStage::Grown) for tree tiles; no height. */
-typedef struct OpenTTDIndustryFarmTile {
-	uint8_t type, snow, ground, grown;
-} OpenTTDIndustryFarmTile;
 #ifdef __cplusplus
 #	define OPENTTD_INDUSTRY_NOEXCEPT noexcept
 #else
@@ -62,11 +58,9 @@ IndustrySpec *openttd_rust_industry_specs();
 IndustryTileSpec *openttd_rust_industry_tile_specs();
 
 
-/** Minimal destruction map facts, queried at the original observation point. */
-struct OpenTTDWaterRestorationServices;
 struct OpenTTDIndustryLifecycleServices;
-void openttd_rust_industry_randomise_tile(uint32_t, uint8_t, Industry *, const OpenTTDIndustryServices *, const OpenTTDIndustryLifecycleServices *);
-void openttd_rust_industry_randomise(Industry *, uint8_t, uint32_t, const OpenTTDIndustryServices *, const OpenTTDIndustryLifecycleServices *);
+void openttd_rust_industry_randomise_tile(uint32_t, uint8_t, Industry *, const OpenTTDIndustryServices *);
+void openttd_rust_industry_randomise(Industry *, uint8_t, uint32_t, const OpenTTDIndustryServices *);
 uint8_t openttd_rust_industry_animate_tile_abi(uint32_t, uint8_t, uint32_t, const OpenTTDIndustryServices *);
 extern "C++" inline bool openttd_rust_industry_animate_tile(uint32_t a0, uint8_t a1, uint32_t a2, const OpenTTDIndustryServices *a3) { return openttd_rust_industry_animate_tile_abi(a0, a1, a2, a3) != 0; }
 uint8_t openttd_rust_industry_animate_abi(const Industry *, uint8_t, uint32_t, const OpenTTDIndustryServices *);

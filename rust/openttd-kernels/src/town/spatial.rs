@@ -118,14 +118,13 @@ pub(crate) fn closest_town_from_tile_in(
     tile: TileIndex,
     threshold: u32,
 ) -> *const Town {
-    let s = world.shared;
     match world.kind(tile) {
         TileType::MP_ROAD => {
             if world.is_road_depot(tile) {
                 return calc_closest_town_from_tile_in(world.dimensions, tile, threshold);
             }
             if !world.has_town_owned_road(tile) {
-                let tid = TownID::from_base((s.town_index)(tile.base()));
+                let tid = world.get_town_index(tile);
                 if tid == TownID::Invalid {
                     // In the case we are generating "many random towns", this value may be
                     // TownID::Invalid().

@@ -34,7 +34,6 @@
 #include "rust/station_command_ffi.h"
 #include "rust/services_cargo.h"
 #include "rust/orders_ffi.h"
-#include "rust/services_industry.h"
 #include "rust/industry_ffi.h"
 #include "rust/settings_services.h"
 #include "rust/airport_resolver_ffi.h"

@@ -112,14 +112,7 @@ pub(crate) fn script_vehicle_list_depot(s: &Services, tile: TileIndex, list: &mu
         return;
     }
 
-    let depot_index = || {
-        DestinationID::from(crate::depot_type::DepotID::from_base((s
-            .command
-            .shared
-            .depot_index)(
-            tile.base()
-        )))
-    };
+    let depot_index = || DestinationID::from(world.get_depot_index(tile));
     let (r#type, dest) = match world.kind(tile) {
         TileType::MP_STATION => {
             // Aircraft

@@ -305,14 +305,8 @@ pub struct ObjectServices {
     pub company: *const crate::company::Services,
     /// The command result table.
     pub cost: *const CommandCostServices,
-    /// `GetObjectRandomBits(tile)`.
-    pub get_object_random_bits: extern "C" fn(TileIndex) -> u8,
-    /// `MakeObject(tile, owner, index, wc, random)`.
-    pub make_object: extern "C" fn(TileIndex, Owner, ObjectID, WaterClass, u8),
     /// The resolver table.
     pub resolver: *const ResolverServices,
-    /// The water restoration table.
-    pub restoration: *const crate::water::RestorationServices,
     /// The shared table.
     pub shared: *const Services,
     /// The town table, for the house table's cargo scale.
@@ -643,7 +637,7 @@ pub(crate) fn build_object(
         }
         let remove = map.is_docking_tile(t);
         let index = o.index();
-        (s.make_object)(t, owner, index, wc, c.shared.random().to_le_bytes()[0]);
+        map.make_object(t, owner, index, wc, c.shared.random().to_le_bytes()[0]);
         if remove {
             // SAFETY: The station table is live.
             unsafe { crate::station_cmd::remove_docking_tile((c.shared.station_commands)(), t) };
@@ -1412,13 +1406,7 @@ fn really_clear_object_tile(c: Ctx<'_>, o: ObjectRef) {
 
         // SAFETY: the getter lends the process-lifetime water table.
         let water = unsafe { &*(c.shared.water_services)() };
-        crate::water::make_water_keeping_class(
-            c.shared,
-            water,
-            table(c.s.restoration),
-            tile_cur,
-            map.owner(tile_cur),
-        );
+        crate::water::make_water_keeping_class(c.shared, water, tile_cur, map.owner(tile_cur));
     }
     o.delete();
     crate::witness::hit(crate::witness::OBJECT_REMOVE);
@@ -2483,7 +2471,7 @@ impl ObjectResolverArgs {
 pub(crate) fn get_random_bits(s: &ObjectServices, scope: &ObjectScope) -> u32 {
     let map = Ctx::new(s).map();
     if map.is_valid_tile(scope.tile) && map.is_tile_type(scope.tile, TileType::MP_OBJECT) {
-        u32::from((s.get_object_random_bits)(scope.tile))
+        u32::from(map.get_object_random_bits(scope.tile))
     } else {
         0
     }
@@ -2790,7 +2778,7 @@ pub(crate) unsafe fn get_variable(
             if map.is_tile_type(tile, TileType::MP_OBJECT)
                 && ObjectRef::get_by_tile(&map, tile).0 == scope.obj
             {
-                u32::from((s.get_object_random_bits)(tile))
+                u32::from(map.get_object_random_bits(tile))
             } else {
                 0
             }
@@ -3199,10 +3187,7 @@ crate::abi::layouts! {
         command,
         company,
         cost,
-        get_object_random_bits,
-        make_object,
         resolver,
-        restoration,
         shared,
         towns,
     };

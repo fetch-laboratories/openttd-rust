@@ -6,8 +6,10 @@
  */
 
 //! Map related accessors for depots (`depot_map.h`), as `World` methods over the shared map
-//! descriptor. `GetDepotIndex` stays the typed `depot_index` map service (#565).
+//! descriptor.
+use crate::depot_type::DepotID;
 use crate::map_func::World;
+use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
 use crate::transport_type::TransportType;
 use crate::vehicle_type::VehicleType;
@@ -50,6 +52,17 @@ impl World<'_> {
             || self.is_road_depot_tile(tile)
             || self.is_ship_depot_tile(tile)
             || crate::station_map::is_hangar_tile_in(self, tile, crate::newgrf_airport::runtime())
+    }
+
+    /// `GetDepotIndex`: get the index of which depot is attached to the tile. Requires
+    /// `IsRailDepotTile(t) || IsRoadDepotTile(t) || IsShipDepotTile(t)`.
+    #[inline]
+    pub(crate) fn get_depot_index(&self, t: TileIndex) -> DepotID {
+        /* Hangars don't have a Depot class, thus store no DepotID. */
+        native_assert!(self.assertions() => self.is_rail_depot_tile(t)
+            || self.is_road_depot_tile(t)
+            || self.is_ship_depot_tile(t));
+        DepotID::from_base(Self::word(self.types.m2(t)))
     }
 
     /// `GetDepotVehicleType`: get the type of vehicles that can use a depot. Requires

@@ -24,14 +24,11 @@
 
 #include "table/strings.h"
 
-#include "rust/services_industry.h"
 #include "rust/industry_resolver_ffi.h"
 #include "rust/services_newgrf.h"
 #include "rust/services_cargo.h"
-#include "rust/services_map.h"
 #include "rust/industry_generation_adapter.hpp"
 #include "rust/environment_services.h"
-#include "rust/tile_animation_services.h"
 #include "newgrf_industrytiles.h"
 #include "rust/company_services.h"
 #include "safeguards.h"
@@ -164,7 +161,6 @@ const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept
 		.shared = &GetRustSharedServices(),
 		.lifecycle = &GetIndustryLifecycleRustServices(),
 		.tile = &GetIndustryTileServices(),
-		.clean_gfx = [](uint32_t tile) noexcept { return GetCleanIndustryGfx(TileIndex(tile)); },
 		.unhandled = [](uint8_t variable, bool tile, bool missing, uint16_t callback) noexcept {
 			if (missing) Debug(grf, 1, "Unhandled variable 0x{:X} (no available industry) in callback 0x{:x}", variable, callback);
 			else if (tile) Debug(grf, 1, "Unhandled industry tile variable 0x{:X}", variable);

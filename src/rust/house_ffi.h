@@ -15,12 +15,6 @@
 struct Town;
 struct OpenTTDCommandServices;
 
-/** Narrow observations, acquired only at the phase that uses these fields. */
-struct OpenTTDHouseLoopTile { uint8_t age; bool completed, lift_has_destination; };
-struct OpenTTDHouseLift { uint8_t position, destination; bool has_destination; };
-struct OpenTTDHouseConstruction { uint16_t house; uint8_t tick; bool completed; };
-struct OpenTTDHouseCache { uint16_t house, town; bool completed; };
-struct OpenTTDHouseAge { uint8_t age; bool completed; };
 struct OpenTTDHouseServices;
 /* Resolver and AnimationBase services live beside their native templates. */
 

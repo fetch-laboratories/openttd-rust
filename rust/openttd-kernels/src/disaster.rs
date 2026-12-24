@@ -197,8 +197,6 @@ pub struct Services {
     pub environment: *const crate::services::EnvironmentServices,
     /// The company identity table, immutable for the process.
     pub identity: *const crate::company_identity::Services,
-    /// The industry production table, immutable for the process.
-    pub industry: *const crate::industry::Services,
     /// The road vehicle controller's table, immutable for the process.
     pub road: *const crate::road::Leaves,
     /// The vehicle scheduler's table, whose descriptor names the vehicle pool.
@@ -256,12 +254,6 @@ impl<'a> Tables<'a> {
     fn identity(&self) -> &'a crate::company_identity::Services {
         // SAFETY: As `aircraft`.
         unsafe { &*self.s.identity }
-    }
-    /// The industry production table.
-    #[allow(unsafe_code)]
-    fn industry(&self) -> &'a crate::industry::Services {
-        // SAFETY: As `aircraft`.
-        unsafe { &*self.s.industry }
     }
     /// The road vehicle controller's table.
     #[allow(unsafe_code)]
@@ -883,11 +875,9 @@ fn industry_get(dest_tile: TileIndex) -> *mut Industry {
 fn destruct_industry(t: &Tables<'_>, i: *mut Industry) {
     let world = t.world();
     let index = crate::industry::industry_index(i);
-    // SAFETY: The industry table names the process-lifetime resolver table.
-    let tiles = unsafe { (*t.industry().resolver).tile() };
     for tile in Map::iterate(world.types.count()) {
         if crate::industry::tile_belongs_to_industry(&world, tile, index) {
-            tiles.reset_industry_construction_stage(tile);
+            world.reset_industry_construction_stage(tile);
             (t.shared.mark_dirty)(tile.base());
         }
     }
@@ -1832,7 +1822,6 @@ crate::abi::layouts! {
         aircraft,
         environment,
         identity,
-        industry,
         road,
         scheduler,
         shared,
