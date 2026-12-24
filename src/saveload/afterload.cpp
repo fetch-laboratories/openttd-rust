@@ -516,18 +516,18 @@ bool AfterLoadGame()
 	 * savegames simplifies the code. */
 	if (IsSavegameVersionBefore(SLV_2)) {
 		for (Station *st : Station::Iterate()) {
-			st->train_station.w = st->train_station.h = 0;
+			st->Record().train_station.w = st->Record().train_station.h = 0;
 		}
 		for (auto t : Map::Iterate()) {
 			if (!IsTileType(t, MP_STATION)) continue;
 			if (t.m5() > 7) continue; // is it a rail station tile?
 			Station *st = Station::Get(t.m2());
-			assert(st->train_station.tile != 0);
-			int dx = TileX(t) - TileX(st->train_station.tile);
-			int dy = TileY(t) - TileY(st->train_station.tile);
+			assert(st->Record().train_station.tile != 0);
+			int dx = TileX(t) - TileX(st->Record().train_station.tile);
+			int dy = TileY(t) - TileY(st->Record().train_station.tile);
 			assert(dx >= 0 && dy >= 0);
-			st->train_station.w = static_cast<uint16_t>(std::max<uint>(st->train_station.w, dx + 1));
-			st->train_station.h = static_cast<uint16_t>(std::max<uint>(st->train_station.h, dy + 1));
+			st->Record().train_station.w = static_cast<uint16_t>(std::max<uint>(st->Record().train_station.w, dx + 1));
+			st->Record().train_station.h = static_cast<uint16_t>(std::max<uint>(st->Record().train_station.h, dy + 1));
 		}
 	}
 
@@ -562,9 +562,9 @@ bool AfterLoadGame()
 		}
 
 		for (Station *st : Station::Iterate()) {
-			st->name = CopyFromOldName(st->string_id);
+			st->name = CopyFromOldName(st->Record().string_id);
 			/* generating new name would be too much work for little effect, use the station name fallback */
-			if (!st->name.empty()) st->string_id = STR_SV_STNAME_FALLBACK;
+			if (!st->name.empty()) st->Record().string_id = STR_SV_STNAME_FALLBACK;
 		}
 
 		for (Town *t : Town::Iterate()) {
@@ -580,7 +580,7 @@ bool AfterLoadGame()
 		/* no station is determined by 'tile == INVALID_TILE' now (instead of '0') */
 		for (Station *st : Station::Iterate()) {
 			if (st->airport.tile       == 0) st->airport.tile = INVALID_TILE;
-			if (st->train_station.tile == 0) st->train_station.tile   = INVALID_TILE;
+			if (st->Record().train_station.tile == 0) st->Record().train_station.tile   = INVALID_TILE;
 		}
 
 		/* the same applies to Company::location_of_HQ */
@@ -755,10 +755,10 @@ bool AfterLoadGame()
 				BaseStation *bst = BaseStation::GetByTile(t);
 
 				/* Sanity check */
-				if (!IsBuoy(t) && bst->owner != GetTileOwner(t)) SlErrorCorrupt("Wrong owner for station tile");
+				if (!IsBuoy(t) && bst->Record().owner != GetTileOwner(t)) SlErrorCorrupt("Wrong owner for station tile");
 
 				/* Set up station spread */
-				bst->rect.BeforeAddTile(t, StationRect::ADD_FORCE);
+				bst->Record().rect.BeforeAddTile(t, StationRect::ADD_FORCE);
 
 				/* Waypoints don't have road stops/oil rigs in the old format */
 				if (!Station::IsExpected(bst)) break;
@@ -1130,8 +1130,8 @@ bool AfterLoadGame()
 		TimerGameEconomy::date += EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
 		TimerGameEconomy::year += EconomyTime::ORIGINAL_BASE_YEAR;
 
-		for (Station *st : Station::Iterate())   st->build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
-		for (Waypoint *wp : Waypoint::Iterate()) wp->build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
+		for (Station *st : Station::Iterate())   st->Record().build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
+		for (Waypoint *wp : Waypoint::Iterate()) wp->Record().build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
 		openttd_rust_afterload_engine_intro_dates(&GetRustEngineCapabilitiesServices());
 		for (Company *c : Company::Iterate())    c->Record().inaugurated_year += EconomyTime::ORIGINAL_BASE_YEAR;
 		openttd_rust_afterload_industry_prod_years();
@@ -1195,7 +1195,7 @@ bool AfterLoadGame()
 	 * be OWNER_NONE. So replace OWNER_NONE with OWNER_WATER. */
 	if (IsSavegameVersionBefore(SLV_46)) {
 		for (Waypoint *wp : Waypoint::Iterate()) {
-			if (wp->facilities.Test(StationFacility::Dock) && IsTileOwner(wp->xy, OWNER_NONE) && TileHeight(wp->xy) == 0) SetTileOwner(wp->xy, OWNER_WATER);
+			if (wp->Record().facilities.Test(StationFacility::Dock) && IsTileOwner(wp->Record().xy, OWNER_NONE) && TileHeight(wp->Record().xy) == 0) SetTileOwner(wp->Record().xy, OWNER_WATER);
 		}
 	}
 
@@ -1418,7 +1418,7 @@ bool AfterLoadGame()
 				if (IsBuoyTile(t)) {
 					/* reset buoy owner to OWNER_NONE in the station struct
 					 * (even if it is owned by active company) */
-					Waypoint::GetByTile(t)->owner = OWNER_NONE;
+					Waypoint::GetByTile(t)->Record().owner = OWNER_NONE;
 				}
 			} else if (IsTileType(t, MP_ROAD)) {
 				/* works for all RoadTileType */
@@ -1548,7 +1548,7 @@ bool AfterLoadGame()
 		 * The conversion affects oil rigs and buoys too, but it doesn't matter as
 		 * they have st->owner == OWNER_NONE already. */
 		for (Station *st : Station::Iterate()) {
-			if (!Company::IsValidID(st->owner)) st->owner = OWNER_NONE;
+			if (!Company::IsValidID(st->Record().owner)) st->Record().owner = OWNER_NONE;
 		}
 	}
 
@@ -1591,14 +1591,14 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_124) && !IsSavegameVersionBefore(SLV_1)) {
 		/* The train station tile area was added, but for really old (TTDPatch) it's already valid. */
 		for (Waypoint *wp : Waypoint::Iterate()) {
-			if (wp->facilities.Test(StationFacility::Train)) {
-				wp->train_station.tile = wp->xy;
-				wp->train_station.w = 1;
-				wp->train_station.h = 1;
+			if (wp->Record().facilities.Test(StationFacility::Train)) {
+				wp->Record().train_station.tile = wp->Record().xy;
+				wp->Record().train_station.w = 1;
+				wp->Record().train_station.h = 1;
 			} else {
-				wp->train_station.tile = INVALID_TILE;
-				wp->train_station.w = 0;
-				wp->train_station.h = 0;
+				wp->Record().train_station.tile = INVALID_TILE;
+				wp->Record().train_station.w = 0;
+				wp->Record().train_station.h = 0;
 			}
 		}
 	}
@@ -1643,12 +1643,12 @@ bool AfterLoadGame()
 						/* Town -> Town */
 						const Station *ss = Station::GetIfValid(s->src.id);
 						const Station *sd = Station::GetIfValid(s->dst.id);
-						if (ss != nullptr && sd != nullptr && ss->owner == sd->owner &&
-								Company::IsValidID(ss->owner)) {
+						if (ss != nullptr && sd != nullptr && ss->Record().owner == sd->Record().owner &&
+								Company::IsValidID(ss->Record().owner)) {
 							s->src.type = s->dst.type = SourceType::Town;
-							s->src.SetIndex(ss->town->index);
-							s->dst.SetIndex(sd->town->index);
-							s->awarded = ss->owner;
+							s->src.SetIndex(ss->Record().town->index);
+							s->dst.SetIndex(sd->Record().town->index);
+							s->awarded = ss->Record().owner;
 							continue;
 						}
 						break;
@@ -1741,7 +1741,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_145)) {
 		for (Station *st : Station::Iterate()) {
-			if (st->facilities.Test(StationFacility::Airport)) st->airport.rotation = DIR_N;
+			if (st->Record().facilities.Test(StationFacility::Airport)) st->airport.rotation = DIR_N;
 		}
 	}
 
@@ -1785,13 +1785,7 @@ bool AfterLoadGame()
 		 * renumber those. First set all affected waypoints to the
 		 * highest possible number to get them numbered in the
 		 * order they have in the pool. */
-		for (Waypoint *wp : Waypoint::Iterate()) {
-			if (!wp->name.empty()) wp->town_cn = UINT16_MAX;
-		}
-
-		for (Waypoint *wp : Waypoint::Iterate()) {
-			if (!wp->name.empty()) MakeDefaultName(wp);
-		}
+		openttd_rust_afterload_waypoint_names(&GetRustSharedServices());
 	}
 
 	if (IsSavegameVersionBefore(SLV_152)) {
@@ -2038,7 +2032,7 @@ bool AfterLoadGame()
 
 		if (!IsSavegameVersionBefore(SLV_145)) {
 			for (Station *st : Station::Iterate()) {
-				if (!st->facilities.Test(StationFacility::Airport)) continue;
+				if (!st->Record().facilities.Test(StationFacility::Airport)) continue;
 				assert(st->airport.psa != nullptr);
 
 				/* Check if the old storage was empty. */
@@ -2293,15 +2287,15 @@ bool AfterLoadGame()
 
 		/* Link oil rigs to their industry and back. */
 		for (Station *st : Station::Iterate()) {
-			if (IsTileType(st->xy, MP_STATION) && IsOilRig(st->xy)) {
+			if (IsTileType(st->Record().xy, MP_STATION) && IsOilRig(st->Record().xy)) {
 				/* Industry tile is always adjacent during construction by TileDiffXY(0, 1) */
-				st->industry = GetIndustryByTile(st->xy + TileDiffXY(0, 1));
-				st->industry->neutral_station = st;
+				st->industry = GetIndustryByTile(st->Record().xy + TileDiffXY(0, 1));
+				st->industry->neutral_station = st->record;
 			}
 		}
 	} else {
 		/* Link neutral station back to industry, as this is not saved. */
-		for (Industry *ind : _industry_pool.Iterate()) if (ind->neutral_station != nullptr) ind->neutral_station->industry = ind;
+		for (Industry *ind : _industry_pool.Iterate()) if (ind->neutral_station != nullptr) Station::From(ind->neutral_station->shell)->industry = ind;
 	}
 
 	if (IsSavegameVersionBefore(SLV_TREES_WATER_CLASS)) openttd_rust_afterload_tree_water_class(&GetRustSharedServices());

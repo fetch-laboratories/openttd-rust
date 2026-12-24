@@ -796,13 +796,6 @@ extern "C" fn company() -> *const crate::company::Services {
     };
     &COMPANY
 }
-extern "C" fn waypoint(_: u16) -> *mut crate::station::BaseStation {
-    ptr::NonNull::dangling().as_ptr()
-}
-extern "C" fn no_facilities(_: *mut crate::station::BaseStation) -> u8 {
-    0
-}
-
 /// Order entries write the original's `CommandCost` at their returns: `CMD_ERROR` as
 /// `CommandCost(INVALID_STRING_ID)` (`CmdBulkChangeTimetable` of a vehicle outside the
 /// pool), a single string (`CmdSetVehicleOnTime` before the timetable starts) and
@@ -818,14 +811,26 @@ fn order_errors_construct_the_original_command_costs() {
             company,
             ..crate::test_tables::COMMANDS
         }),
-        station: leak(crate::station_service::World {
-            facilities: no_facilities,
-            ..crate::test_tables::STATION_WORLD
-        }),
         ..crate::test_tables::STATION_COMMANDS
     });
+    let (station_pool, _) = crate::test_kit::TestStations::one(StationID::from_base(0), |st| {
+        use crate::station_type::{StationFacilities, StationFacility};
+        crate::base_station_base::add_facilities(
+            st,
+            StationFacilities::from_element(StationFacility::Waypoint),
+        );
+    });
     let s = leak(Leaves {
-        waypoint_get_if_valid: waypoint,
+        base: leak(crate::vehicle::VehicleServices {
+            maintenance: leak(crate::vehicle::maintenance::Services {
+                shared: leak(crate::services::Services {
+                    station_pool,
+                    ..*base.shared()
+                }),
+                ..*base.maintenance()
+            }),
+            ..*base.base
+        }),
         station_commands,
         ..*base
     });

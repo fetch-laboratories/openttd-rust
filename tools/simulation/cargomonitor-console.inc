@@ -41,13 +41,13 @@ static MonitorSite FindMonitorSite(CargoType pax)
 static void MonitorDeliver(const MonitorSite &site, CargoType cargo, Source src, uint count, uint repeat = 1)
 {
 	if (!FixtureCanAllocatePackets() || !FixtureCanAllocatePayment()) FixtureAbort(__LINE__);
-	CargoPacket *cp = FixtureNewPacket(site.st->index, UINT16_MAX, src); FixtureLoadPacket(cp, site.st->xy);
+	CargoPacket *cp = FixtureNewPacket(site.st->index, UINT16_MAX, src); FixtureLoadPacket(cp, FIXTURE_FIELD(site.st, xy));
 	CargoPayment *payment = FixtureNewPayment(site.front);
 #ifdef WITH_RUST
 	/* CargoPayment::PayFinalDelivery, whose body is Rust's. */
-	for (uint n = 0; n < repeat; ++n) openttd_rust_cargo_payment_final(CargoStorageServices(), payment, cargo, cp, count, site.st->xy.base());
+	for (uint n = 0; n < repeat; ++n) openttd_rust_cargo_payment_final(CargoStorageServices(), payment, cargo, cp, count, FIXTURE_FIELD(site.st, xy).base());
 #else
-	for (uint n = 0; n < repeat; ++n) payment->PayFinalDelivery(cargo, cp, count, site.st->xy);
+	for (uint n = 0; n < repeat; ++n) payment->PayFinalDelivery(cargo, cp, count, FIXTURE_FIELD(site.st, xy));
 #endif
 	payment->route_profit = payment->visual_profit = payment->visual_transfer = 0; FixtureDeletePayment(payment); FixtureDeletePacket(cp);
 }
@@ -63,13 +63,13 @@ static bool MonitorScenario(std::span<std::string_view> args)
 	Station *st = site.st;
 	Backup<FIXTURE_FIELD_TYPE(site.front, last_station_visited)> last(FIXTURE_FIELD(site.front, last_station_visited), FixtureRaw(st->index));
 	CompanyID company = FIXTURE_GET(site.front, Owner, owner);
-	auto town = EncodeCargoTownMonitor(company, pax, st->town->index);
-	Source source{st->town->index, SourceType::Town};
+	auto town = EncodeCargoTownMonitor(company, pax, FIXTURE_FIELD(st, town)->index);
+	Source source{FIXTURE_FIELD(st, town)->index, SourceType::Town};
 	ClearCargoPickupMonitoring(); ClearCargoDeliveryMonitoring();
 	Industry *i = site.near, *j = site.far;
-	auto town_cargo = EncodeCargoTownMonitor(company, site.accepted, st->town->index);
+	auto town_cargo = EncodeCargoTownMonitor(company, site.accepted, FIXTURE_FIELD(st, town)->index);
 	auto industry = EncodeCargoIndustryMonitor(company, site.accepted, i->index), other = EncodeCargoIndustryMonitor(company, site.accepted, j->index);
-	bool good = DecodeMonitorCompany(industry) == company && DecodeMonitorCargoType(industry) == site.accepted && DecodeMonitorIndustry(industry) == i->index && DecodeMonitorTown(town) == st->town->index;
+	bool good = DecodeMonitorCompany(industry) == company && DecodeMonitorCargoType(industry) == site.accepted && DecodeMonitorIndustry(industry) == i->index && DecodeMonitorTown(town) == FIXTURE_FIELD(st, town)->index;
 	good &= GetPickupAmount(town, false) == 0 && GetDeliveryAmount(town, true) == 0 && GetPickupAmount(town, true) == 0;
 	/* Industry cargo reaches the listed industry only and credits the supplier's
 	 * pickup; the station's remainder delivery adds zero. */
@@ -83,7 +83,7 @@ static bool MonitorScenario(std::span<std::string_view> args)
 	GetPickupAmount(town, true); GetDeliveryAmount(town, true);
 	MonitorDeliver(site, pax, source, 9);
 	good &= GetPickupAmount(town, true) == 9 && GetDeliveryAmount(town, true) == 9 && GetDeliveryAmount(industry, true) == 0;
-	for (Source src : {Source{Source::Invalid, SourceType::Town}, Source{st->town->index, SourceType::Headquarters}}) {
+	for (Source src : {Source{Source::Invalid, SourceType::Town}, Source{FIXTURE_FIELD(st, town)->index, SourceType::Headquarters}}) {
 		MonitorDeliver(site, pax, src, 9);
 		good &= GetPickupAmount(town, true) == 0 && GetDeliveryAmount(town, true) == 9 && GetDeliveryAmount(industry, true) == 0;
 	}

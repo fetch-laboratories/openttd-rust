@@ -500,6 +500,34 @@ class GeneratedAbiTests(unittest.TestCase):
                 with self.subTest(header=header):
                     self.assertEqual(generate(header, "T"), written)
 
+    def test_a_pointer_to_a_records_extension_is_a_pointer_to_the_record(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "rust/openttd-kernels/src/probe.rs"
+            source.parent.mkdir(parents=True)
+            record = (
+                "shared_records! { fn abi_record;\n"
+                '"Record" ["probe"] => pub struct Members {\npub id: u16,\n    }\n}\n'
+            )
+
+            def generate(record: str, argument: str) -> str:
+                source.write_text(
+                    'layouts! { "Other" ["probe"] => Other {}; }\n'
+                    f"{record}"
+                    "pub struct Whole { members: Members, queue: Vec<u8> }\n"
+                    "declared_prefix!(Whole { members: Members });\n"
+                    "service_table! { fn abi_service_table;\n"
+                    '"Table" ["table"] => pub struct Services {\n'
+                    f'pub visit: extern "C" fn({argument}),\n    }}\n}}\n'
+                )
+                return "".join(GENERATOR["generate"](root).values())
+
+            self.assertIn("(*visit)(Record *)", generate(record, "*mut Whole"))
+            with self.assertRaisesRegex(ValueError, "only a pointer to Whole"):
+                generate(record, "Whole")
+            with self.assertRaisesRegex(ValueError, "declared prefix is no record"):
+                generate("", "*mut Whole")
+
     def test_shared_record_scalar_wrappers_resolve_in_the_record_module(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

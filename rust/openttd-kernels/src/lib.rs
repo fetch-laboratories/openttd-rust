@@ -414,6 +414,7 @@ mod water;
 mod water_cmd;
 mod water_map;
 mod water_regions;
+mod waypoint_base;
 mod widget_parser;
 mod widget_type;
 mod widgets;

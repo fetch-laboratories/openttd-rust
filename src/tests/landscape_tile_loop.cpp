@@ -118,12 +118,18 @@ TEST_CASE("Session tile fixtures restore storage mode across nested entries")
 	static bool nested;
 	nested = false;
 	SessionFixture fixture;
-	fixture.pbs.station = [](uint32_t) noexcept -> BaseStation * {
-		if (nested) return nullptr;
+	/* Buoys of no water class flood nothing; the tile loop fetches the water table for each. */
+	for (uint32_t t = 0; t < fixture.map.size; t++) {
+		fixture.map.base[t].m1 = to_underlying(WaterClass::Invalid) << 5;
+		fixture.map.extended[t].m6 = to_underlying(StationType::Buoy) << 3;
+	}
+	static const OpenTTDWaterGroundServices water{};
+	fixture.shared.water_services = []() noexcept -> const OpenTTDWaterGroundServices * {
+		if (nested) return &water;
 		nested = true;
 		SessionFixture inner;
 		CHECK(inner.Run());
-		return nullptr;
+		return &water;
 	};
 	CHECK(fixture.Run());
 	CHECK(nested);

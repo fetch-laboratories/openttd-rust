@@ -13,6 +13,7 @@
 //! the map descriptor once, at entry: no service it calls loads, resets or
 //! yields the map, or reenters the search or the road vehicle owner.
 #![allow(unsafe_code)]
+use crate::base_station_base::{BaseStation, Station};
 use crate::bitmath_func::{find_first_bit, kill_first_bit_u16};
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
@@ -360,13 +361,11 @@ impl<'a> CYapfRoad<'a> {
         unsafe { &*(self.s.station_commands)() }
     }
     /// `GetDestinationStation`.
-    fn get_destination_station(&self) -> *mut crate::station::BaseStation {
+    fn get_destination_station(&self) -> *mut BaseStation {
         if self.dest_station == StationID::Invalid {
             return std::ptr::null_mut();
         }
-        // SAFETY: The shared table returns the static catchment table.
-        let catchment = unsafe { &*(self.s.station_catchment)() };
-        (catchment.station_if_valid)(self.dest_station)
+        Station::get_if_valid(self.s, self.dest_station)
     }
     /// `PfDetectDestinationTile`.
     #[inline]
@@ -477,7 +476,7 @@ impl<'a> CYapfRoad<'a> {
                         StationType::Truck
                     };
                     let mut non_cached_area: TileArea =
-                        (self.station_commands().tile_area)(st, station_type.to_underlying());
+                        Station::get_tile_area(st, station_type, self.station_commands());
                     non_cached_area.expand(
                         YAPF_ROADVEH_PATH_CACHE_DESTINATION_LIMIT,
                         self.world.dimensions,
@@ -846,40 +845,65 @@ mod tests {
     }
 
     thread_local! {
-        static CATCHMENT: crate::station::CatchmentServices = crate::station::CatchmentServices {
-            station_if_valid: no_station,
-            ..crate::test_tables::CATCHMENT
-        };
         static STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
             crate::station_cmd::CommandServicesTable {
-                tile_area: absent_area,
+                road_waypoint_tile_area: absent_area,
+                stop_area: absent_stop_area,
                 ..crate::test_tables::STATION_COMMANDS
             };
+        /// The pool of the stations below, their signs at tile 7 and without a tile area:
+        /// station 0, which has no road stop, and a waypoint.
+        static STATIONS: *const *const crate::pool::PoolDescriptor = {
+            use crate::base_station_base::{add_facilities, set_xy};
+            use crate::station_type::{StationFacilities, StationFacility};
+            let stations = Box::leak(Box::new(crate::test_kit::TestStations::new()));
+            for (id, facility) in [
+                (STATION, StationFacility::BusStop),
+                (WAYPOINT, StationFacility::Waypoint),
+            ] {
+                stations.add(id, |st| {
+                    set_xy(st, TileIndex::from_base(7));
+                    add_facilities(st, StationFacilities::from_element(facility));
+                });
+            }
+            stations.slot()
+        };
     }
-    extern "C" fn no_station(
-        _: crate::station_type::StationID,
-    ) -> *mut crate::station::BaseStation {
+    const STATION: crate::station_type::StationID = crate::station_type::StationID::from_base(0);
+    const WAYPOINT: crate::station_type::StationID =
+        crate::station_type::StationID::from_base(4321);
+    extern "C" fn absent_area(
+        wp: *mut crate::base_station_base::BaseStation,
+    ) -> *mut crate::tilearea::TileArea {
+        assert_eq!(crate::base_station_base::index(wp), WAYPOINT);
+        absent_stop_area(wp, false)
+    }
+    extern "C" fn absent_stop_area(
+        _: *mut crate::base_station_base::BaseStation,
+        _: bool,
+    ) -> *mut crate::tilearea::TileArea {
+        Box::into_raw(Box::new(crate::tilearea::TileArea::new(
+            TileIndex::INVALID_TILE,
+            0,
+            0,
+        )))
+    }
+    extern "C" fn no_stop(
+        _: *mut crate::base_station_base::BaseStation,
+        _: bool,
+    ) -> *mut crate::roadstop_base::RoadStop {
         ptr::null_mut()
     }
-    extern "C" fn absent_area(
-        _: *const crate::station::BaseStation,
-        _: u8,
-    ) -> crate::tilearea::TileArea {
-        crate::tilearea::TileArea::new(TileIndex::INVALID_TILE, 0, 0)
-    }
-    extern "C" fn some_station(_: u16) -> *mut crate::station::BaseStation {
-        NonNull::dangling().as_ptr()
-    }
-    fn station_sign(_: *const crate::station::BaseStation) -> TileIndex {
-        TileIndex::from_base(7)
+    extern "C" fn no_road_stops() -> *const crate::road_stop::RoadStopServices {
+        const STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
+            primary: crate::test_tables::unreachable2,
+            head: no_stop,
+        };
+        &STOPS
     }
     extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
         STATION_COMMANDS.with(ptr::from_ref)
     }
-    extern "C" fn catchment() -> *const crate::station::CatchmentServices {
-        CATCHMENT.with(ptr::from_ref)
-    }
-
     /// A 64 by 64 map with an empty allocation, with recorded native
     /// assertions. The tables live for the test process.
     fn shared() -> Services {
@@ -893,15 +917,14 @@ mod tests {
             6,
         );
         crate::services_assert::clear_failures();
-        crate::base_station_base::testing::set_xy(station_sign);
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));
         let s = Services {
             movement,
-            base_station: some_station,
+            road_stops: no_road_stops,
             station_commands,
-            station_catchment: catchment,
+            station_pool: STATIONS.with(|pool| *pool),
             ..crate::services::fixture(ptr::null_mut(), unexpected_random)
         };
         movement.shared = Box::leak(Box::new(s));
@@ -947,6 +970,9 @@ mod tests {
                 travel_time: 0,
                 max_speed: 0,
             };
+            // The pathfinder runs for the front of a road vehicle.
+            (*record).subtype =
+                1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying();
             let road = &mut *(*record).road;
             road.roadtype = crate::road_type::RoadType::ROADTYPE_ROAD;
             road.compatible_roadtypes = crate::road_type::RoadTypes::from_element(
@@ -1220,29 +1246,16 @@ mod tests {
         shared();
     }
 
-    thread_local! {
-        static ASKED_STATION: Cell<Option<u16>> = const { Cell::new(None) };
-    }
-    extern "C" fn asked_station(id: u16) -> *mut crate::station::BaseStation {
-        ASKED_STATION.set(Some(id));
-        NonNull::dangling().as_ptr()
-    }
-
     /// `SetDestination` reads the live order: a waypoint order, whose stored type byte carries
     /// a flag above the type bits, selects the waypoint of its destination as a road-waypoint
     /// destination, at the tile `CalcClosestStationTile` gives for an absent area (the sign).
     #[test]
     fn a_waypoint_order_selects_its_waypoint_as_the_destination() {
-        let s = Services {
-            base_station: asked_station,
-            ..shared()
-        };
-        ASKED_STATION.set(None);
+        let s = shared();
         let waypoint =
             OrderType::from_underlying(OrderType::OT_GOTO_WAYPOINT.to_underlying() | 0x40);
         let mut pf = search_to(&s, input(), waypoint, 4321);
         pf.set_destination();
-        assert_eq!(ASKED_STATION.get(), Some(4321));
         assert_eq!(
             pf.dest_station,
             crate::station_type::StationID::from_base(4321)

@@ -390,7 +390,7 @@ impl<'a> House<'a> {
         // membership and traversal resumes after the visited station.
         unsafe {
             crate::station::for_each_station(list, |near| {
-                let st = (c.c.owner)(near.station);
+                let st = near.station;
                 let mut covers_area = crate::station::tile_is_in_catchment(st, tile, &c);
                 if flags.any(BuildingFlags::BUILDING_2_TILES_Y) {
                     covers_area |= crate::station::tile_is_in_catchment(st, below, &c);

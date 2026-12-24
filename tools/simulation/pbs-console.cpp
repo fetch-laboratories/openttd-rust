@@ -35,13 +35,13 @@ PBS_TRIGGER_WRAPPER(_Z23TriggerStationAnimationP11BaseStationN10StrongType7Typed
  * body's native facade and the Rust caller, forwarding every typed argument. These
  * strong definitions replace the weakened Rust symbols; see console_adapter.py. */
 extern "C" decltype(openttd_rust_station_randomisation) __real_openttd_rust_station_randomisation;
-extern "C" void openttd_rust_station_randomisation(BaseStation *st, uint32_t tile, uint8_t trigger, uint8_t cargo)
+extern "C" void openttd_rust_station_randomisation(OpenTTDBaseStation *st, uint32_t tile, uint8_t trigger, uint8_t cargo)
 {
 	if (_pbs_trace != nullptr) _pbs_trace->emplace_back(0, tile, st->index.base());
 	__real_openttd_rust_station_randomisation(st, tile, trigger, cargo);
 }
 extern "C" decltype(openttd_rust_trigger_station) __real_openttd_rust_trigger_station;
-extern "C" void openttd_rust_trigger_station(BaseStation *st, uint32_t tile, uint8_t trigger, uint8_t cargo)
+extern "C" void openttd_rust_trigger_station(OpenTTDBaseStation *st, uint32_t tile, uint8_t trigger, uint8_t cargo)
 {
 	if (_pbs_trace != nullptr) _pbs_trace->emplace_back(1, tile, st->index.base());
 	__real_openttd_rust_trigger_station(st, tile, trigger, cargo);
@@ -218,13 +218,13 @@ static bool FollowerProbe([[maybe_unused]] std::span<std::string_view> args)
 	clear(); MakeRailBridgeRamp(old, Owner(0), 0, DIAGDIR_NE, RAILTYPE_RAIL); MakeRailBridgeRamp(tile - 2, Owner(0), 0, DIAGDIR_SW, RAILTYPE_RAIL);
 	for (TileIndex t = tile; t > tile - 2; --t) SetBridgeMiddle(t, AXIS_X);
 	FollowerCase("bridge_skip", ft, old, TRACKDIR_X_NE, true, 0);
-	Station *station = nullptr; for (Station *s : Station::Iterate()) if (s->facilities.Test(StationFacility::Train)) { station = s; break; }
+	Station *station = nullptr; for (Station *s : Station::Iterate()) if (FIXTURE_FIELD(s, facilities).Test(StationFacility::Train)) { station = s; break; }
 	PbsRequire(station != nullptr);
 	rail(); for (uint i = 0; i < 3; ++i) MakeRailStation(tile - i, Owner(0), station->index, AXIS_X, 0, RAILTYPE_RAIL);
 	FollowerCase("platform_skip", ft, old, TRACKDIR_X_NE, true, 0);
 #ifdef WITH_RUST
-	const uint full_length = openttd_test_platform_length(&GetRustSharedServices(), station, (tile - 1).base(), 0, false);
-	const uint remaining_length = openttd_test_platform_length(&GetRustSharedServices(), station, (tile - 1).base(), DIAGDIR_NE, true);
+	const uint full_length = openttd_test_platform_length(&GetRustSharedServices(), station->record, (tile - 1).base(), 0, false);
+	const uint remaining_length = openttd_test_platform_length(&GetRustSharedServices(), station->record, (tile - 1).base(), DIAGDIR_NE, true);
 #else
 	const uint full_length = station->GetPlatformLength(tile - 1);
 	const uint remaining_length = station->GetPlatformLength(tile - 1, DIAGDIR_NE);

@@ -259,10 +259,10 @@ impl DepotRef {
 }
 
 impl DefaultName for DepotRef {
-    fn pool_size() -> usize {
+    fn pool_size(_: &World<'_>) -> usize {
         DEPOT_POOL.pool_size()
     }
-    fn get_if_valid(index: usize) -> Option<Self> {
+    fn get_if_valid(_: &World<'_>, index: usize) -> Option<Self> {
         Self::get_if_valid(Depot::id(index))
     }
     fn xy(self) -> TileIndex {
@@ -280,7 +280,7 @@ impl DefaultName for DepotRef {
     fn set_town_cn(self, town_cn: u16) {
         self.set_town_cn(town_cn);
     }
-    fn is_name_empty(self) -> bool {
+    fn is_name_empty(self, _: &World<'_>) -> bool {
         self.name().size == 0
     }
     /// `Depot::IsOfType`: is the "type" of depot the same as the given depot, i.e. are both a

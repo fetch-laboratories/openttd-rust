@@ -20,6 +20,7 @@ use crate::tilearea::{OrthogonalTileIterator, TileArea};
 
 /// `BitmapTileArea`: the inherited `TileArea` followed by one bit per tile.
 #[repr(C)]
+#[derive(Debug)]
 pub struct BitmapTileArea {
     /// Inherited live geometry, aliased by native `TileArea` readers.
     pub area: TileArea,

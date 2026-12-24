@@ -46,17 +46,22 @@
 
 /** The pool of stations. */
 StationPool _station_pool("Station");
-INSTANTIATE_POOL_METHODS(Station)
 
+
+BaseStation::BaseStation(TileIndex tile) : record(_station_pool, this->index.base(), this, openttd_rust_base_station_new())
+{
+	this->record->index = this->index;
+	this->record->xy = tile;
+}
 
 BaseStation::~BaseStation()
 {
 	if (CleaningPool()) return;
 
-	CloseWindowById(WC_TRAINS_LIST,   VehicleListIdentifier(VL_STATION_LIST, VEH_TRAIN,    this->owner, this->index).ToWindowNumber());
-	CloseWindowById(WC_ROADVEH_LIST,  VehicleListIdentifier(VL_STATION_LIST, VEH_ROAD,     this->owner, this->index).ToWindowNumber());
-	CloseWindowById(WC_SHIPS_LIST,    VehicleListIdentifier(VL_STATION_LIST, VEH_SHIP,     this->owner, this->index).ToWindowNumber());
-	CloseWindowById(WC_AIRCRAFT_LIST, VehicleListIdentifier(VL_STATION_LIST, VEH_AIRCRAFT, this->owner, this->index).ToWindowNumber());
+	CloseWindowById(WC_TRAINS_LIST,   VehicleListIdentifier(VL_STATION_LIST, VEH_TRAIN,    this->Record().owner, this->index).ToWindowNumber());
+	CloseWindowById(WC_ROADVEH_LIST,  VehicleListIdentifier(VL_STATION_LIST, VEH_ROAD,     this->Record().owner, this->index).ToWindowNumber());
+	CloseWindowById(WC_SHIPS_LIST,    VehicleListIdentifier(VL_STATION_LIST, VEH_SHIP,     this->Record().owner, this->index).ToWindowNumber());
+	CloseWindowById(WC_AIRCRAFT_LIST, VehicleListIdentifier(VL_STATION_LIST, VEH_AIRCRAFT, this->Record().owner, this->index).ToWindowNumber());
 
 	this->sign.MarkDirty();
 }
@@ -80,7 +85,7 @@ Station::Station(TileIndex tile) :
  */
 Station::~Station()
 {
-	openttd_rust_station_destruct(&GetRustStationLifecycleServices(), this);
+	openttd_rust_station_destruct(&GetRustStationLifecycleServices(), this->record);
 }
 
 
@@ -134,7 +139,7 @@ void BaseStation::RemoveRoadStopTileData(TileIndex tile)
  */
 void Station::MarkTilesDirty(bool cargo_change) const
 {
-	if (this->train_station.tile == INVALID_TILE) return;
+	if (this->Record().train_station.tile == INVALID_TILE) return;
 
 	/* cargo_change is set if we're refreshing the tiles due to cargo moving
 	 * around. */
@@ -145,7 +150,7 @@ void Station::MarkTilesDirty(bool cargo_change) const
 		if (this->speclist.empty()) return;
 	}
 
-	for (TileIndex tile : this->train_station) {
+	for (TileIndex tile : this->Record().train_station) {
 		if (this->TileBelongsToRailStation(tile)) {
 			MarkTileDirtyByTile(tile);
 		}
@@ -155,7 +160,7 @@ void Station::MarkTilesDirty(bool cargo_change) const
 
 uint Station::GetCatchmentRadius() const
 {
-	return openttd_rust_station_catchment_radius(const_cast<Station *>(this), &GetRustStationCatchmentServices());
+	return openttd_rust_station_catchment_radius(this->record, &GetRustStationCatchmentServices());
 }
 
 
@@ -196,17 +201,7 @@ const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcep
 		.town = &GetRustTownServices(),
 		.station = &GetRustStationServices(),
 		.visits = &GetRustVehicleVisits(),
-		.station_count = []() noexcept -> size_t { return Station::GetNumItems(); },
-		.station_if_valid = RustStationIfValid<BaseStation *>,
-		.next_station = RustNextStation<BaseStation *>,
-		.owner = RustStationServiceOwner,
-		.station_owner = RustStationServiceByID,
-		.id = RustBaseStationID<BaseStation>,
 		.associated_industry = RustStationAssociatedIndustry,
-		.radius_facilities = [](BaseStation *handle) noexcept -> OpenTTDStationRadiusFacilities {
-			const Station *st = Station::From(handle);
-			return {st->bus_stops != nullptr, st->truck_stops != nullptr, RustStationTrainTile(st), RustStationShipTile(st), RustStationAirportTile(st)};
-		},
 		.modified_catchment = RustModifiedCatchment,
 		.spread = RustStationSpread,
 	};
@@ -228,7 +223,6 @@ const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcep
 {
 	static const OpenTTDStationLifecycleServices services{
 		.catchment = &GetRustStationCatchmentServices(),
-		.cleaning_pool = []() noexcept { return Station::CleaningPool(); },
 		.industry_type = RustStationIndustryType,
 		.remove_sign = [](uint16_t id) noexcept { _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(StationID{id})); },
 		.set_industry_type = RustStationSetIndustryType,

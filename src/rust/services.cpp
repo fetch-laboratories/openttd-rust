@@ -128,11 +128,6 @@ static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 
 
 static uint32_t SharedRandom(void *) noexcept { return Random(); }
-const OpenTTDStationService *OpenTTDStationActivityOwner(const OpenTTDStation *station) noexcept
-{
-	return RustStationServiceOwner(StationOf(station));
-}
-
 Town *OpenTTDTownShellByID(uint32_t id) noexcept
 {
 	return Town::Get(TownID(id));
@@ -173,12 +168,6 @@ static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noex
 
 static size_t SharedTownCount() noexcept { return Town::GetNumItems(); }
 static bool SharedRecession() noexcept { return EconomyIsInRecession(); }
-static void SharedForEachStation(void *context, void (*visit)(void *, const OpenTTDStation *, OpenTTDStationService *, uint16_t)) noexcept
-{
-	for (Station *st : Station::Iterate()) {
-		visit(context, RustStation(st), RustStationServiceOwner(st), RustBaseStationID(st));
-	}
-}
 
 /** Stateless STL permutation primitive; storage and tree control flow belong to Rust. */
 static size_t RustKdtreePartition(OpenTTDKdtreeKey *keys, size_t count) noexcept
@@ -201,7 +190,7 @@ static void RustBadVariantAccess() noexcept
 }
 
 /** `&st->had_vehicle_of_type` of a resolved station, as its base byte's address. */
-static uint8_t *StationHadVehicleOfTypeField(Station *st) noexcept { return reinterpret_cast<uint8_t *>(&st->had_vehicle_of_type); }
+static uint8_t *StationHadVehicleOfTypeField(OpenTTDBaseStation *st) noexcept { return reinterpret_cast<uint8_t *>(&Station::From(st->shell)->had_vehicle_of_type); }
 
 constinit const OpenTTDSharedServices _rust_shared_services{
 	/* The entry's context and random draw. */
@@ -263,10 +252,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.set_road_bits = Shared_set_road_bits,
 	.set_road_directions = Shared_set_road_directions,
 	/* Stations and waypoints. */
-	.base_station = [](uint16_t station) noexcept { return BaseStation::Get(StationID(station)); },
-	.for_each_station = SharedForEachStation,
 	.station_had_vehicle_of_type_field = StationHadVehicleOfTypeField,
-	.waypoint_is_single_tile = RustWaypointSingleTile,
+	.station_pool = &_station_pool.descriptor,
 	/* Towns. */
 	.town_by_id = [](uint32_t id) noexcept { return reinterpret_cast<OpenTTDTownHandle *>(OpenTTDTownShellByID(id)); },
 	.town_count = SharedTownCount,
@@ -414,7 +401,6 @@ const OpenTTDLiveGraphServices &GetRustLiveGraphServices() noexcept
 {
 	static const OpenTTDLiveGraphServices services{
 		.pool = &_link_graph_pool.descriptor,
-		.station_id = RustBaseStationID<const BaseStation>,
 		.delete_graph = LiveGraphDelete,
 		.graph_id = RustStationLinkGraphIndex,
 		.node = RustStationLinkGraphNode,

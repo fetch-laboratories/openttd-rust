@@ -87,10 +87,7 @@ enum RoadStopView : uint8_t {
 struct RoadStopScopeResolver : public ScopeResolver {
 	mutable OpenTTDRoadStopScopeResolver state; ///< The Rust scope record, which holds the scope's members.
 
-	RoadStopScopeResolver(ResolverObject &ro, BaseStation *st, const RoadStopSpec *roadstopspec, TileIndex tile, RoadType roadtype, StationType type, uint8_t view = 0)
-		: ScopeResolver(ro), state{tile, st, roadstopspec, CargoType{}, type, view, roadtype}
-	{
-	}
+	RoadStopScopeResolver(ResolverObject &ro, BaseStation *st, const RoadStopSpec *roadstopspec, TileIndex tile, RoadType roadtype, StationType type, uint8_t view = 0);
 
 	uint32_t GetRandomBits() const override;
 	uint32_t GetRandomTriggers() const override;

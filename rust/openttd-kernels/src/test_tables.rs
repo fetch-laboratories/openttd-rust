@@ -271,10 +271,8 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     set_road_bits: unreachable3,
     set_road_directions: unreachable2,
     // Stations and waypoints.
-    base_station: unreachable1,
-    for_each_station: unreachable2,
+    station_pool: NO_STATIONS,
     station_had_vehicle_of_type_field: unreachable1,
-    waypoint_is_single_tile: unreachable1,
     // Towns.
     town_by_id: unreachable1,
     town_count: unreachable0,
@@ -390,7 +388,6 @@ pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices {
     try_track: unreachable2,
     unreserve_track: unreachable2,
     show_reservation: unreachable0,
-    station: unreachable1,
     read_train_on_res: unreachable1,
     write_train_on_res: unreachable2,
     assertions: false,
@@ -426,7 +423,7 @@ pub(crate) extern "C" fn command_name(_: u8) -> crate::services::ByteSpan {
     crate::services::ByteSpan::of(b"CmdFixture")
 }
 
-/// An empty company pool, never written, behind a `Sync` wrapper for its raw pointers.
+/// An empty pool, never written, behind a `Sync` wrapper for its raw pointers.
 struct EmptyPool(crate::pool::PoolDescriptor);
 #[expect(unsafe_code, reason = "shares the never-written empty descriptor")]
 // SAFETY: The descriptor is empty and nothing writes it; readers only load its counts.
@@ -454,6 +451,9 @@ unsafe impl Sync for EmptyPoolBinding {}
 static EMPTY_POOL_BINDING: EmptyPoolBinding = EmptyPoolBinding(&raw const EMPTY_POOL.0);
 /// The tables' default company pool: no companies.
 const NO_COMPANIES: *const *const crate::pool::PoolDescriptor = &raw const EMPTY_POOL_BINDING.0;
+/// The tables' default station pool: no stations.
+pub(crate) const NO_STATIONS: *const *const crate::pool::PoolDescriptor =
+    &raw const EMPTY_POOL_BINDING.0;
 
 /// `crate::company::FinanceServices` with every callback unreachable.
 pub(crate) const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
@@ -521,14 +521,7 @@ pub(crate) const CATCHMENT: crate::station::CatchmentServices = crate::station::
     town: ptr::null(),
     station: ptr::null(),
     visits: ptr::null(),
-    station_count: unreachable0,
-    station_if_valid: unreachable1,
-    next_station: unreachable1,
-    owner: unreachable1,
-    station_owner: unreachable1,
-    id: unreachable1,
     associated_industry: unreachable1,
-    radius_facilities: unreachable1,
     modified_catchment: unreachable0,
     spread: unreachable0,
 };
@@ -615,8 +608,6 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
     rotor_image: unreachable1,
     rotor_image_if_changed: unreachable1,
     shared: ptr::null(),
-    station: unreachable1,
-    station_owner: unreachable1,
     terminal_count: unreachable2,
     truncate_cargo: unreachable1,
     update_rotor_image: unreachable1,
@@ -750,7 +741,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     network_server: unreachable0,
     new_competitor_timeout_has_fired: unreachable0,
     new_competitor_timeout_reset: unreachable1,
-    next_waypoint: unreachable1,
     parse_company_manager_face: unreachable1,
     send_company_manager_face: unreachable1,
     set_default_company_settings: unreachable2,
@@ -1021,8 +1011,6 @@ pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::S
     resolver: ptr::null(),
     set_payment: unreachable2,
     shared: ptr::null(),
-    station_town: unreachable1,
-    stations: ptr::null(),
     subsidies: unreachable0,
     vehicles: ptr::null(),
 };
@@ -1194,15 +1182,9 @@ pub(crate) const TOWN_COMMANDS: crate::town::commands::CommandServices =
         bribe: unreachable0,
         invalidate_view: unreachable1,
         clock: ptr::null(),
-        next_station: unreachable1,
-        station_town: unreachable1,
-        station_owner: unreachable1,
-        station_airport: unreachable1,
         airport_type: unreachable1,
         airport_tile: unreachable1,
-        station_activity_owner: unreachable1,
         local_company: unreachable0,
-        next_waypoint: unreachable1,
         remove_town_sign: unreachable1,
         delete_town: unreachable1,
         cleaning_pool: unreachable0,
@@ -1225,26 +1207,19 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         authority: ptr::null(),
         spread: unreachable0,
         default_bridge_info: unreachable1,
-        tile_area: unreachable2,
         rail_spec: unreachable1,
         links: ptr::null(),
-        base_move_sign: unreachable2,
-        waypoint_move_sign: unreachable2,
         virtual_coord: unreachable1,
         catchment_dirty: unreachable0,
-        facility_widget: unreachable2,
-        station_available: unreachable0,
         new_station: unreachable1,
-        set_town: unreachable2,
         lifecycle: ptr::null(),
-        have_rating: unreachable2,
         road_waypoint: unreachable1,
+        is_name_empty: unreachable1,
         name_equals: unreachable3,
         set_name: unreachable3,
         flip_airport_closed: unreachable1,
         distant_join: unreachable0,
         rail_association: ptr::null(),
-        set_train_area: unreachable2,
         last_train: unreachable1,
         train: ptr::null(),
         custom_rail_index: unreachable1,
@@ -1253,7 +1228,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         set_custom_rail_index: unreachable2,
         set_random_bits: unreachable2,
         set_tile_flags: unreachable4,
-        reset_facilities: unreachable2,
         orders_dirty: unreachable0,
         vehicle: ptr::null(),
         stop_on_town_road: unreachable0,
@@ -1274,7 +1248,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         iterator_tile: unreachable1,
         iterator_next: unreachable1,
         town_max_noise: unreachable1,
-        station_town: unreachable1,
         airport_tile: unreachable1,
         airport_type: unreachable1,
         airport_rotation: unreachable1,
@@ -1282,7 +1255,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         set_airport_details: unreachable4,
         make_airport: unreachable5,
         airport_area: unreachable1,
-        station_view_invalidate: unreachable2,
         town_view_dirty: unreachable1,
         delete_airport_storage: unreachable1,
         clear_airport: unreachable1,
@@ -1295,10 +1267,7 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         make_dock: unreachable5,
         set_associated_industry: unreachable2,
         make_oilrig: unreachable3,
-        set_station_owner: unreachable2,
         set_airport_kind_rotation: unreachable3,
-        set_facilities: unreachable2,
-        set_build_date: unreachable2,
         associated_industry: unreachable1,
         autoslope_axis: unreachable4,
         station_list_classes_invalidate: unreachable0,
@@ -1308,14 +1277,7 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         make_rail_waypoint: unreachable6,
         new_waypoint: unreachable1,
         road_waypoint_tile_area: unreachable1,
-        set_facility_bits: unreachable2,
-        set_location: unreachable2,
         set_road_waypoint: unreachable1,
-        set_string_id: unreachable2,
-        string_id: unreachable1,
-        waypoint_available: unreachable0,
-        waypoint_default_name: unreachable1,
-        waypoint_view_invalidate: unreachable1,
     };
 
 /// `crate::disaster::Services` with every callback unreachable.
@@ -1371,7 +1333,6 @@ pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves::TEST_TAB
 /// `crate::linkgraph::live::Services` with every callback unreachable.
 pub(crate) const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgraph::live::Services {
     pool: ptr::null(),
-    station_id: unreachable1,
     delete_graph: unreachable1,
     graph_id: unreachable2,
     node: unreachable2,
@@ -1384,21 +1345,9 @@ pub(crate) const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgrap
 
 /// `crate::station_service::World` with every callback unreachable.
 pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_service::World {
-    as_station: unreachable1,
     graphs: &LINK_GRAPHS,
-    station: unreachable1,
-    station_owner: unreachable1,
-    station_exclusivity: unreachable1,
-    get: unreachable1,
-    owner: unreachable1,
-    pool_size: unreachable0,
     environment: crate::services::EnvironmentServices::TEST_TABLE,
-    facilities: unreachable1,
-    is_station: unreachable1,
-    town_statue: unreachable1,
-    rating_redraw: unreachable2,
     delete_station: unreachable1,
-    station_list_invalidation: unreachable2,
     mark_tiles: unreachable2,
     shared: ptr::null(),
 };

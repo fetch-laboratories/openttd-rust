@@ -135,7 +135,7 @@ bool DrawNewAirportTile(TileInfo *ti, Station *st, const AirportTileSpec *airts)
 
 	auto processor = ProcessRegisters(*group, object, nullptr);
 	auto dts = processor.GetLayout();
-	AirportDrawTileLayout(ti, dts, Company::Get(st->owner)->Record().colour);
+	AirportDrawTileLayout(ti, dts, Company::Get(st->Record().owner)->Record().colour);
 	return true;
 }
 
@@ -148,10 +148,10 @@ void AnimateAirportTile(TileIndex tile)
 
 bool TriggerAirportTileAnimation(Station *st, TileIndex tile, AirportAnimationTrigger trigger)
 {
-	return openttd_rust_trigger_airport_tile(st, tile.base(), to_underlying(trigger));
+	return openttd_rust_trigger_airport_tile(st->record, tile.base(), to_underlying(trigger));
 }
 
 bool TriggerAirportAnimation(Station *st, AirportAnimationTrigger trigger, CargoType cargo_type)
 {
-	return openttd_rust_trigger_airport(st, to_underlying(trigger), cargo_type);
+	return openttd_rust_trigger_airport(st->record, to_underlying(trigger), cargo_type);
 }

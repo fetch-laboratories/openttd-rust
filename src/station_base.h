@@ -381,22 +381,22 @@ public:
 
 	IndustryType indtype = IT_INVALID; ///< Industry type to get the name from
 
-	BitmapTileArea catchment_tiles{openttd_rust_station_catchment_tiles(this->rust_service.get())};
+	BitmapTileArea catchment_tiles{openttd_rust_station_catchment_tiles(this->record)};
 
 	StationHadVehicleOfType had_vehicle_of_type{};
 
-	RustStationLoadingQueue loading_vehicles{this->rust_service.get()};
-	uint8_t &time_since_load = openttd_rust_station_service_fields(this->rust_service.get())->time_since_load;
-	uint8_t &time_since_unload = openttd_rust_station_service_fields(this->rust_service.get())->time_since_unload;
-	uint8_t &last_vehicle_type = openttd_rust_station_service_fields(this->rust_service.get())->last_vehicle_type;
-	CargoTypes &always_accepted = openttd_rust_station_service_fields(this->rust_service.get())->always_accepted;
-	template <size_t... I> static std::array<GoodsEntry, NUM_CARGO> MakeGoods(OpenTTDStationService *state, std::index_sequence<I...>)
+	RustStationLoadingQueue loading_vehicles{this->record};
+	uint8_t &time_since_load = openttd_rust_station_service_fields(this->record)->time_since_load;
+	uint8_t &time_since_unload = openttd_rust_station_service_fields(this->record)->time_since_unload;
+	uint8_t &last_vehicle_type = openttd_rust_station_service_fields(this->record)->last_vehicle_type;
+	CargoTypes &always_accepted = openttd_rust_station_service_fields(this->record)->always_accepted;
+	template <size_t... I> static std::array<GoodsEntry, NUM_CARGO> MakeGoods(OpenTTDBaseStation *state, std::index_sequence<I...>)
 	{
 		return {{GoodsEntry(openttd_rust_station_service_cargo(state, I))...}};
 	}
-	std::array<GoodsEntry, NUM_CARGO> goods = MakeGoods(this->rust_service.get(), std::make_index_sequence<NUM_CARGO>{});
+	std::array<GoodsEntry, NUM_CARGO> goods = MakeGoods(this->record, std::make_index_sequence<NUM_CARGO>{});
 
-	RustIndustryList industries_near{this->rust_service.get()};
+	RustIndustryList industries_near{this->record};
 	Industry *industry = nullptr; ///< NOSAVE: Associated industry for neutral stations. (Rebuilt on load from Industry->st)
 
 	Station(TileIndex tile = INVALID_TILE);
@@ -431,8 +431,6 @@ public:
 		return IsAirportTile(tile) && GetStationIndex(tile) == this->index;
 	}
 
-
-	TileArea GetTileArea(StationType type) const override;
 };
 
 /** Iterator to iterate over all tiles belonging to an airport. */

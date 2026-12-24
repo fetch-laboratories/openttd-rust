@@ -60,6 +60,9 @@ TRANSPARENT = re.compile(
 )
 ALIAS = re.compile(r"\btype\s+(\w+)\s*=\s*([\w:]+)\s*;")
 USE = re.compile(r"^\s*(?:pub(?:\s*\([^)]*\))?\s+)?use\s+([^;]+);", re.M)
+DECLARED_PREFIX = re.compile(
+    r"\bdeclared_prefix!\s*[({]\s*(\w+)\s*\{\s*\w+\s*:\s*(\w+)\s*,?\s*\}\s*[)}]"
+)
 OPAQUE = re.compile(r"pub\s+struct\s+(\w+)\s*\{\s*_private:\s*\[u8;\s*0\],?\s*\}")
 
 
@@ -949,6 +952,22 @@ def _register_type(
         type_map[key] = info
 
 
+def _register_prefixes(
+    type_map: dict[tuple[str, str], TypeInfo],
+    ambiguous: set[tuple[str, str]],
+    module_entries: list[tuple[str, str, str]],
+) -> None:
+    """A pointer to a record's Rust extension is a pointer to the record in C++."""
+    for module, _, code in module_entries:
+        for extension, record in DECLARED_PREFIX.findall(code):
+            info = type_map.get((module, record))
+            if info is None or info.kind != "record":
+                raise ValueError(f"declared prefix is no record: {module}::{record}")
+            _register_type(
+                type_map, ambiguous, (module, extension), info._replace(kind="prefix")
+            )
+
+
 def _build_abi_index(
     sources: list[tuple[Path, str]],
     root: Path,
@@ -993,6 +1012,7 @@ def _build_abi_index(
             (module, rust),
             TypeInfo(cpp, "table", f"abi-table-{group}.h"),
         )
+    _register_prefixes(type_map, ambiguous, module_entries)
     primary = set(type_map)
     native_tags = _read_native_tags(root)
     for decl in declared:
@@ -1240,6 +1260,8 @@ class _TypeLowerer:
             return self.pointer_target(pointer[2], module, pointer[1] == "const")[0]
         info = self.resolve_type(module, rust)
         if info is not None:
+            if info.kind == "prefix":
+                raise ValueError(f"only a pointer to {rust} crosses to C++")
             if info.header:
                 self.includes.add(info.header)
             return info.cpp

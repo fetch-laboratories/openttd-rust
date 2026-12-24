@@ -10,7 +10,7 @@
 #define OPENTTD_RUST_PBS_FFI_H
 #include "services_ffi.h"
 #include "train_ffi.h"
-struct BaseStation;
+struct OpenTTDBaseStation;
 enum TrackBits : uint8_t;
 struct OpenTTDPbsTrainOutput;
 /** `PBSTileInfo` as the PBS entries return it, with a train beside it. */
@@ -27,7 +27,6 @@ struct OpenTTDPbsServices {
 	bool (*try_track)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(try_track);
 	void (*unreserve_track)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(unreserve_track);
 	bool (*show_reservation)() noexcept OPENTTD_SERVICE_DEFAULT(show_reservation);
-	BaseStation * (*station)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(station);
 
 	OpenTTDTrainHandle (*read_train_on_res)(const OpenTTDPbsTrainOutput *) noexcept OPENTTD_SERVICE_DEFAULT(read_train_on_res);
 	void (*write_train_on_res)(OpenTTDPbsTrainOutput *, OpenTTDTrainHandle) noexcept OPENTTD_SERVICE_DEFAULT(write_train_on_res);

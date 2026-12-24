@@ -14,6 +14,7 @@
 //! Safety contract: a table and the statics it points at outlive every entry; the
 //! game-state mutex is held for the entry; and a pointer a slot takes or returns names a
 //! live native object for the call. Each `SAFETY` line below cites this contract.
+use crate::base_station_base::BaseStation;
 use crate::company_type::Owner;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
@@ -347,16 +348,10 @@ pub struct Services {
     /// `SetDisallowedRoadDirections(tile, drd)`.
     pub set_road_directions: extern "C" fn(u32, u8),
     // Stations and waypoints.
-    /// `BaseStation::Get(station)`.
-    pub base_station: extern "C" fn(u16) -> *mut crate::station::BaseStation,
-    /// `for (Station *st : Station::Iterate())`, visiting each station with its
-    /// canonical service owner and index. Visits may reenter but never add or
-    /// delete a station.
-    pub for_each_station: extern "C" fn(*mut c_void, StationVisitor),
     /// `&st->had_vehicle_of_type` of a resolved `Station *`, as its base byte's address.
-    pub station_had_vehicle_of_type_field: extern "C" fn(*mut crate::station::Station) -> *mut u8,
-    /// `Waypoint::Get(waypoint)->IsSingleTile()`.
-    pub waypoint_is_single_tile: extern "C" fn(u16) -> bool,
+    pub station_had_vehicle_of_type_field: extern "C" fn(*mut BaseStation) -> *mut u8,
+    /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
+    pub station_pool: *const *const crate::pool::PoolDescriptor,
     // Towns.
     /// `Town::Get(id)`, as its shell.
     pub town_by_id: extern "C" fn(u32) -> *mut crate::town_type::TownHandle,
@@ -505,13 +500,6 @@ pub struct Services {
     /// until the port of `fileio.cpp` retires it.
     pub yapf_rail_dump_state: unsafe extern "C" fn(ByteSpan, ByteSpan),
 }
-/// Station visitor: context, station, its service owner and its index.
-pub type StationVisitor = unsafe extern "C" fn(
-    *mut c_void,
-    *const crate::station::Station,
-    *mut crate::station_service::Service,
-    u16,
-);
 /// `GetFoundationSlope` result: height and slope after the tile's foundation.
 #[repr(C)]
 pub struct FoundationSlope {
@@ -571,31 +559,6 @@ impl Services {
     #[must_use]
     pub fn random_range(&self, limit: u32) -> u32 {
         crate::random_func::scale_to_limit(self.random(), limit)
-    }
-    /// Visit every station in pool order. No owner reference spans a visit.
-    pub(crate) fn for_each_station<
-        F: FnMut(*const crate::station::Station, *mut crate::station_service::Service, u16),
-    >(
-        &self,
-        mut visit: F,
-    ) {
-        #[allow(
-            unsafe_code,
-            reason = "the native visit's trampoline calls the closure through its context"
-        )]
-        unsafe extern "C" fn invoke<
-            F: FnMut(*const crate::station::Station, *mut crate::station_service::Service, u16),
-        >(
-            context: *mut c_void,
-            station: *const crate::station::Station,
-            service: *mut crate::station_service::Service,
-            id: u16,
-        ) {
-            // SAFETY: The context is `visit`, whose only borrow this trampoline holds for
-            // the call.
-            unsafe { (&mut *context.cast::<F>())(station, service, id) }
-        }
-        (self.for_each_station)(std::ptr::from_mut(&mut visit).cast(), invoke::<F>);
     }
 }
 crate::abi::layouts! {
@@ -728,10 +691,8 @@ crate::abi::layouts! {
         set_road_bits,
         set_road_directions,
         // Stations and waypoints.
-        base_station,
-        for_each_station,
         station_had_vehicle_of_type_field,
-        waypoint_is_single_tile,
+        station_pool,
         // Towns.
         town_by_id,
         town_count,
@@ -851,9 +812,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn flag0() -> bool {
         false
     }
-    extern "C" fn word0() -> u32 {
-        0
-    }
     extern "C" fn count0() -> usize {
         0
     }
@@ -878,7 +836,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn current_company() -> u8 {
         u8::MAX
     }
-    extern "C" fn for_each_station(_: *mut c_void, _: StationVisitor) {}
     Services {
         // The entry's context and random draw.
         context,
@@ -943,10 +900,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_road_bits: set_three,
         set_road_directions: zone,
         // Stations and waypoints.
-        base_station: crate::test_tables::unreachable1,
-        for_each_station,
+        station_pool: crate::test_tables::NO_STATIONS,
         station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
-        waypoint_is_single_tile: crate::test_tables::unreachable1,
         // Towns.
         town_by_id: crate::test_tables::unreachable1,
         town_count: count0,

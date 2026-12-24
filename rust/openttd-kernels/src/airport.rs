@@ -7,6 +7,7 @@
 
 //! `airport.h` and `airport.cpp` values and helpers. `services.cpp` asserts every value.
 
+use crate::base_station_base::Station;
 use crate::direction_type::{DirDiff, Direction};
 use crate::services_assert::native_assert;
 use crate::tile_type::{TILE_SIZE, TileIndex};
@@ -375,7 +376,7 @@ pub(crate) fn get_vehicle_pos_on_build(
     hangar_tile: TileIndex,
     s: &crate::newgrf_airport::Services,
 ) -> u8 {
-    let st = crate::station_map::station_get_by_tile(hangar_tile, s).cast();
+    let st = Station::get_by_tile(&crate::map_func::World::new(s.shared()), hangar_tile);
     let (airport, spec) = crate::station_base::AirportHangars::of_station(st, s);
     // SAFETY: A slot of the static array or the dummy constant, which no call below changes.
     let r#as = unsafe { &*spec };

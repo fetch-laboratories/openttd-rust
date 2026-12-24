@@ -30,9 +30,11 @@
 #include "rust/vehicle_services_table.h"
 #include "rust/window_ffi.h"
 
-/* The company record stays opaque here; aircraft-range-company.cpp builds it. */
+/* The company and station records stay opaque here; aircraft-range-company.cpp builds them. */
 struct OpenTTDCompanyRecord;
+struct OpenTTDBaseStation;
 OpenTTDCompanyRecord *AircraftRangeAiCompany();
+OpenTTDBaseStation *AircraftRangeStation(uint16_t id);
 
 static constexpr uint32_t INVALID_TILE = UINT32_MAX;
 static constexpr uint8_t ENDTAKEOFF = 12, HELIENDLANDING = 18, VAF_DEST_TOO_FAR = 0, _local_company = 0, _plane_speed = 1;
@@ -91,9 +93,12 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	auto leaves = AircraftTestLeaves(vehicle, shared);
 	static OpenTTDFixtureMap map{6, 4096};
 	shared.map = &map.statics;
-	leaves.station = [](uint16_t id) noexcept -> const OpenTTDStation * { return reinterpret_cast<const OpenTTDStation *>(Station::GetIfValid(id)); };
-	AircraftTestAirportServices().get_station = [](uint16_t id) noexcept { return reinterpret_cast<Station *>(Station::GetIfValid(id)); };
-	leaves.airport_tile = [](const OpenTTDStation *s) noexcept { return reinterpret_cast<const Station *>(s)->airport.tile; };
+	/* The valid stations' records, each at the ID of its reference station. */
+	static const std::array<OpenTTDBaseStation *, 2> station_records{AircraftRangeStation(0), AircraftRangeStation(1)};
+	static FixtureStationPool station_pool;
+	for (uint16_t id = 0; id < 2; id++) station_pool.Put(id, valid[id] ? station_records[id] : nullptr);
+	shared.station_pool = &station_pool.address;
+	leaves.airport_tile = [](const OpenTTDBaseStation *s) noexcept { return stations[s == station_records[1] ? 1 : 0].airport.tile; };
 	vehicle.maintenance = &maintenance;
 	range_orders = std::make_unique<ControllerOrders>(&vehicle);
 	/* Matching current/list station orders take the ordinary unchanged-order
@@ -154,8 +159,8 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	openttd_rust_script_event_bind(&events);
 	openttd_rust_script_instance_bind(&instances);
 	AircraftTestAirportFsm(&fixture->blocks);
-	leaves.rotation = [](const OpenTTDStation *) noexcept { return uint8_t{0}; };
-	leaves.airport_width = leaves.airport_height = [](const OpenTTDStation *) noexcept { return uint8_t{7}; };
+	leaves.rotation = [](const OpenTTDBaseStation *) noexcept { return uint8_t{0}; };
+	leaves.airport_width = leaves.airport_height = [](const OpenTTDBaseStation *) noexcept { return uint8_t{7}; };
 	AircraftTestAirportServices().dummy_fta = reinterpret_cast<const AirportFTAClass *>(&fixture->blocks);
 	leaves.airport_elements = [](const void *) noexcept { return uint8_t{1}; };
 	leaves.moving = [](const void *, uint8_t) noexcept { return OpenTTDAircraftMoving{0, 0, 16, 0}; };
@@ -163,7 +168,7 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	leaves.fta_next = [](const void *) noexcept -> const void * { return nullptr; };
 	leaves.fta_blocks = [](const void *) noexcept { return uint64_t{1} << 30; };
 	leaves.fta_position = leaves.fta_next_position = leaves.fta_heading = [](const void *) noexcept { return uint8_t{0}; };
-	leaves.airport_blocks = [](const OpenTTDStation *) noexcept { return &fixture->blocks; };
+	leaves.airport_blocks = [](const OpenTTDBaseStation *) noexcept { return &fixture->blocks; };
 	/* Part IDs come from the resolver: the aircraft is 17, its shadow 18. */
 	static OpenTTDVehicleResolverServices resolver{};
 	resolver.index = [](OpenTTDVehicle *v) noexcept -> uint32_t { return v == &fixture->record ? 17 : 18; };
@@ -200,7 +205,6 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	leaves.viewport = [](OpenTTDAircraftVehicle) noexcept {};
 	vehicle.base_viewport = [](OpenTTDVehicle *) noexcept {};
 	leaves.copy_sprite = [](OpenTTDVehicle *, OpenTTDVehicle *) noexcept {};
-	leaves.station_owner = [](const OpenTTDStation *) noexcept { return uint8_t{0}; };
 
 	leaves.helipads = [](const void *) noexcept { return uint8_t{0}; };
 	leaves.airport_flags = [](const void *) noexcept { return uint8_t{1}; };

@@ -30,7 +30,6 @@ const OpenTTDPbsServices &GetPbsServices() noexcept
 		.try_track = [](uint32_t t, uint8_t track) noexcept { return TryReserveTrack(TileIndex{t}, static_cast<Track>(track)); },
 		.unreserve_track = [](uint32_t t, uint8_t track) noexcept { UnreserveTrack(TileIndex{t}, static_cast<Track>(track)); },
 		.show_reservation = RustShowTrackReservation,
-		.station = RustBaseStationByTile,
 
 		.read_train_on_res = [](const OpenTTDPbsTrainOutput *slot) noexcept -> OpenTTDTrainHandle { return {RustVehicle(*reinterpret_cast<Vehicle *const *>(slot)), nullptr}; },
 		.write_train_on_res = [](OpenTTDPbsTrainOutput *slot, OpenTTDTrainHandle v) noexcept { *reinterpret_cast<Vehicle **>(slot) = static_cast<Train *>(VehicleFromRecord(v.record)); },

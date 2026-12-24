@@ -149,7 +149,7 @@ fn allocation(log_x: u32, log_y: u32) -> (Vec<BaseTileLayout>, Vec<ExtendedTileL
 
 #[test]
 fn extreme_coordinates_match_original() {
-    let mut shared = crate::services::fixture(ptr::null_mut(), random);
+    let shared = crate::services::fixture(ptr::null_mut(), random);
     let movement = services(&shared);
     let mut oracle = rows(include_str!("coordinate-oracle.txt"));
     let mut cases = 0;

@@ -15,6 +15,7 @@
 //! address across later calls on the map. A reference to a node lasts only for the method or
 //! the borrow that made it. Callers serialise access: the game-state mutex for a station's
 //! flows, and the worker that owns a job's maps until the join.
+use crate::base_station_base::Station;
 use crate::linkgraph_type::{DistributionType, NodeID};
 use crate::services_assert::native_assert;
 use crate::station_type::StationID;
@@ -991,7 +992,7 @@ unsafe fn apply_flows(
         edge_begin += from.edges.len();
 
         // The station can have been deleted. Remove all flows originating from it then.
-        let st = stations.station_if_valid(station);
+        let st = Station::get_if_valid(stations.shared(), station);
         if st.is_null() {
             erase_flows(job, size, station);
             continue;
@@ -1019,7 +1020,7 @@ unsafe fn apply_flows(
             }
             let dest_id = edge.dest_node;
             let to = snapshot.nodes[usize::from(dest_id.base())].station;
-            let st2 = stations.station_if_valid(to);
+            let st2 = Station::get_if_valid(stations.shared(), to);
             // SAFETY: The live graph, which no station leaf changes.
             let live_edge = || unsafe { &*lg }.nodes[usize::from(node_id.base())].edge(dest_id);
             if st2.is_null()
@@ -1080,9 +1081,7 @@ unsafe fn apply_flows(
                 for &via in shares.get_shares().values() {
                     // SAFETY: The live station, its tables and no borrow of its flows.
                     unsafe {
-                        crate::station_service::reroute_cargo(
-                            st, cargo, via, station, stations, links,
-                        );
+                        crate::station_service::reroute_cargo(st, cargo, via, station, links);
                     }
                 }
             }
@@ -1139,12 +1138,12 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base_station_base::BaseStation;
     use crate::cargo_type::CargoType;
     use crate::linkgraph::job::{JobNode, LinkGraphJob};
     use crate::linkgraph::live::{self, LinkGraph};
     use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, LinkGraphJobID};
     use crate::settings_type::LinkGraphSettings;
-    use crate::station::BaseStation;
     use crate::station_base::GoodsEntry;
     use crate::test_kit::TestPool;
     use crate::timer_game_economy::EconomyDate;
@@ -1306,7 +1305,6 @@ mod tests {
         static LIVE: Cell<[*mut FlowStatMap; STATIONS]> = const { Cell::new([std::ptr::null_mut(); STATIONS]) };
         static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
         static CARGO_LIST: Cell<*mut crate::cargo_storage::CargoList> = const { Cell::new(std::ptr::null_mut()) };
-        static OWNER: Cell<*mut crate::station_service::Service> = const { Cell::new(std::ptr::null_mut()) };
     }
     fn record(event: Event) {
         EVENTS.with(|events| events.borrow_mut().push(event));
@@ -1360,19 +1358,16 @@ mod tests {
             record(Event::Window(cls, number, data, gui_scope));
         }
     }
-    /// Station `id` is the address `id + 1`; station 102 was deleted.
-    extern "C" fn station_get(id: u16) -> *mut BaseStation {
-        if id == 102 {
-            std::ptr::null_mut()
-        } else {
-            std::ptr::without_provenance_mut(usize::from(id) + 1)
+    /// Stations 100 to 103, of which 102 was deleted.
+    fn stations() -> crate::test_kit::TestStations {
+        let mut stations = crate::test_kit::TestStations::new();
+        for id in [100, 101, 103] {
+            stations.add(StationID::from_base(id), |_| ());
         }
+        stations
     }
     fn id(st: *mut BaseStation) -> StationID {
-        StationID::from_base(u16::try_from(st.addr() - 1).unwrap())
-    }
-    extern "C" fn is_station(_: *mut BaseStation) -> bool {
-        true
+        crate::base_station_base::index(st)
     }
     extern "C" fn graph_id(_: *mut BaseStation, _: u8) -> u16 {
         42
@@ -1393,10 +1388,6 @@ mod tests {
             std::ptr::null()
         }
     }
-    extern "C" fn station_owner(_: *mut BaseStation) -> *mut crate::station_service::Service {
-        OWNER.get()
-    }
-
     /// A pool descriptor with 43 slots (`first_unused == 43`), holding `graph` at index 42
     /// (or a freed in-range slot at index 42 when `graph` is null, modelling a merged graph).
     fn graph_pool(graph: *mut LinkGraph) -> TestPool<LinkGraphID, LinkGraph, std::ffi::c_void> {
@@ -1579,10 +1570,6 @@ mod tests {
         for manual in [false, true] {
             let linkgraph = distribution(manual);
             let settings = settings(&linkgraph);
-            let shared = crate::services::Services {
-                settings: &raw const settings,
-                ..crate::test_tables::SHARED
-            };
             EVENTS.with(|events| events.borrow_mut().clear());
             crate::window_func::testing::take();
             crate::window_func::testing::observe(Some(window));
@@ -1594,7 +1581,12 @@ mod tests {
             ]);
             let list = station_list();
             CARGO_LIST.set(list);
-            OWNER.set(crate::station_service::create());
+            let live_stations = stations();
+            let shared = crate::services::Services {
+                settings: &raw const settings,
+                station_pool: live_stations.slot(),
+                ..crate::test_tables::SHARED
+            };
             let storage = crate::cargo_storage::Services {
                 flow_map,
                 ..crate::cargo_storage::tests::services()
@@ -1611,9 +1603,6 @@ mod tests {
             let graphs = graph_services(&pool);
             let stations = crate::station_service::World {
                 graphs,
-                get: station_get,
-                is_station,
-                owner: station_owner,
                 shared: &raw const shared,
                 ..crate::test_tables::STATION_WORLD
             };
@@ -1671,7 +1660,6 @@ mod tests {
                 drop(Box::from_raw(job));
                 drop(Box::from_raw(graph));
                 crate::cargo_storage::tests::clean(list);
-                crate::station_service::destroy(OWNER.get());
                 for map in LIVE.get() {
                     drop(Box::from_raw(map));
                 }

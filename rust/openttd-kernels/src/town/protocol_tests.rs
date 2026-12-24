@@ -519,7 +519,6 @@ fn fixture_services() -> *mut Services {
     // No stations exist, so placed houses find no nearby station.
     let mut catchment = CATCHMENT;
     catchment.shared = services;
-    catchment.station_count = const_default0;
     CATCHMENT_TABLE.set(leak(catchment));
 
     services

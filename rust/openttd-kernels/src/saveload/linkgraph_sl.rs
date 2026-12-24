@@ -22,6 +22,7 @@ use super::{
     ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
     get_struct_list_length, iterate_array, set_array_index, set_struct_list_length, version_before,
 };
+use crate::base_station_base::{self, Station};
 use crate::game_state::GameState;
 use crate::linkgraph::job::LinkGraphJob;
 use crate::linkgraph::live::{BaseEdge, BaseNode, LinkGraph};
@@ -517,9 +518,9 @@ pub(crate) fn after_load_link_graphs(
             for node_id in 0..unsafe { (*lg).size().base() } {
                 // SAFETY: As above.
                 let station: StationID = unsafe { (&(*lg).nodes)[usize::from(node_id)].station };
-                let st = stations.station_if_valid(station);
+                let st = Station::get_if_valid(stations.shared(), station);
                 if !st.is_null() {
-                    let xy = crate::base_station_base::xy(st);
+                    let xy = base_station_base::xy(st);
                     // SAFETY: As above; no call lies inside this borrow.
                     unsafe { (&mut (*lg).nodes)[usize::from(node_id)].update_location(xy) };
                 }

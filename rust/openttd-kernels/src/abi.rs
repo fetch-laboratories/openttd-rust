@@ -74,6 +74,20 @@ macro_rules! shared_records {
 }
 pub(crate) use shared_records;
 
+/// State that `$name`, a `#[repr(C)]` struct of the same module, starts with `$field`, the
+/// `shared_records!` record C++ declares: Rust alone knows what follows it. In the generated
+/// tables and records a pointer to `$name` is a pointer to that record.
+macro_rules! declared_prefix {
+    ($name:ident { $field:ident : $record:ident }) => {
+        const _: () = {
+            // An array of the offset's length has the type of an empty one only at offset zero.
+            let _: [(); 0] = [(); std::mem::offset_of!($name, $field)];
+            let _: fn(&$name) -> &$record = |value| &value.$field;
+        };
+    };
+}
+pub(crate) use declared_prefix;
+
 /// Default test-table value for a `service_table!` field without an explicit `= expr`.
 ///
 /// Using a trait rather than token-matching `$type` keeps `service_table!` at O(1) macro depth

@@ -13,6 +13,7 @@
 //! original's observation points, and no Rust reference into a record or owner crosses a
 //! callback.
 #![allow(unsafe_code, clippy::too_many_lines)]
+use crate::base_station_base::{self, Station};
 use crate::bitmath_func::{assign_bit16, has_bit};
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
@@ -28,7 +29,7 @@ use crate::rail_type::{RailType, RailTypes};
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::signal_type::{SignalState, SignalType};
-use crate::station_type::{StationFacilities, StationFacility, StationID};
+use crate::station_type::{StationFacility, StationID};
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::{
     diagdir_reaches_trackdirs, diagdir_reaches_tracks, find_first_track, find_first_trackdir,
@@ -145,17 +146,6 @@ impl<'a> Game<'a> {
     /// `v->IncrementRealOrderIndex()`.
     fn increment_real_order_index(&self, v: Handle) {
         crate::orders::increment_real_order_index(v.vehicle(), self.vs.orders());
-    }
-    /// `Station::Get(station)`, resolving both the station and its base, with the station
-    /// table that resolved it.
-    fn station_get(
-        &self,
-        station: StationID,
-    ) -> (
-        crate::station_service::LoadingStation,
-        &'a crate::station_service::World,
-    ) {
-        crate::train::station_lookup(self.services, station)
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
     fn set_start_stop_dirty(&self, v: Handle) {
@@ -1361,14 +1351,14 @@ fn get_order_station_location(g: &Game, this: Handle, station: StationID) -> Til
         this.vehicle().set_last_station_visited(StationID::Invalid);
     }
 
-    let (st, stations) = g.station_get(station);
-    if !StationFacilities::from_base((stations.facilities)(st.base)).test(StationFacility::Train) {
+    let st = Station::get(g.services, station);
+    if !base_station_base::facilities(st).test(StationFacility::Train) {
         /* The destination station has no trainstation tiles. */
         g.increment_real_order_index(this);
         return TileIndex::from_base(0);
     }
 
-    crate::base_station_base::xy(st.base)
+    base_station_base::xy(st)
 }
 
 /// `Train::ReserveTrackUnderConsist`: tries to reserve track under whole train consist.
@@ -2063,52 +2053,14 @@ mod tests {
         assert_eq!(m.order_token(), 1);
     }
 
-    thread_local! {
-        static STATION_LOOKUPS: Cell<u32> = const { Cell::new(0) };
-        static FACILITIES: Cell<u8> = const { Cell::new(0) };
-    }
-    /// The base station the recording table resolves.
-    const BASE: *mut crate::station::BaseStation = std::ptr::dangling_mut();
     const STATION: StationID = StationID::from_base(5);
-    extern "C" fn station(id: u16) -> crate::station_service::LoadingStation {
-        assert_eq!(id, STATION.base(), "Station::Get(station)");
-        STATION_LOOKUPS.set(STATION_LOOKUPS.get() + 1);
-        crate::station_service::LoadingStation {
-            native: std::ptr::dangling_mut(),
-            base: BASE,
-            state: std::ptr::null_mut(),
-        }
-    }
-    extern "C" fn facilities(st: *mut crate::station::BaseStation) -> u8 {
-        assert_eq!(st, BASE);
-        FACILITIES.get()
-    }
-    extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
-        thread_local! {
-            static TABLE: &'static crate::station::CatchmentServices = Box::leak(Box::new(
-                crate::station::CatchmentServices {
-                    station: Box::leak(Box::new(crate::station_service::World {
-                        station,
-                        facilities,
-                        ..crate::test_tables::STATION_WORLD
-                    })),
-                    ..crate::test_tables::CATCHMENT
-                },
-            ));
-        }
-        TABLE.with(|t| std::ptr::from_ref(*t))
-    }
 
     /// `Train::GetOrderStationLocation` forgets a last visit to the station and resolves
-    /// it once: a station with train facilities gives its `xy`; one without advances the
+    /// it: a station with train facilities gives its `xy`; one without advances the
     /// real order index, which without manual orders returns it to the first order and
     /// invalidates the order window, and gives tile 0.
     #[test]
-    fn get_order_station_location_resolves_the_station_once() {
-        crate::base_station_base::testing::set_xy(|st| {
-            assert_eq!(st, BASE.cast_const());
-            TileIndex::from_base(1234)
-        });
+    fn get_order_station_location_resolves_the_station() {
         for (train_facility, location, real, log) in [
             (true, TileIndex::from_base(1234), 254, vec![]),
             (
@@ -2123,19 +2075,22 @@ mod tests {
             m.record.last_station_visited = STATION;
             m.consist().cur_implicit_order_index = 3;
             let mut line = Line::new();
-            line.shared.station_catchment = station_catchment;
-            line.vehicle.orders = orders_table;
-            STATION_LOOKUPS.set(0);
-            FACILITIES.set(if train_facility {
-                1 << StationFacility::Train.to_underlying()
-            } else {
-                0
+            (line.shared.station_pool, _) = crate::test_kit::TestStations::one(STATION, |st| {
+                crate::base_station_base::set_xy(st, TileIndex::from_base(1234));
+                if train_facility {
+                    crate::base_station_base::add_facilities(
+                        st,
+                        crate::station_type::StationFacilities::from_element(
+                            StationFacility::Train,
+                        ),
+                    );
+                }
             });
+            line.vehicle.orders = orders_table;
             assert_eq!(
                 get_order_station_location(&line.game(), h, STATION),
                 location
             );
-            assert_eq!(STATION_LOOKUPS.get(), 1);
             assert_eq!(m.record.last_station_visited, StationID::Invalid);
             assert_eq!(
                 (m.consist().cur_real_order_index, m.log.clone()),

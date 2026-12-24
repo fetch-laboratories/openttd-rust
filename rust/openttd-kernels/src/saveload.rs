@@ -27,6 +27,7 @@
     clippy::cast_sign_loss
 )]
 
+use crate::base_station_base::{self, BaseStation, Station};
 use crate::bitmath_func::{gb, has_bit};
 use crate::debug::debug;
 use crate::game_state::GameState;
@@ -661,8 +662,6 @@ pub struct OpenTTDSaveLoadServices {
     /// The link graph schedule table, whose pools resolve `REF_LINK_GRAPH` and
     /// `REF_LINK_GRAPH_JOB` and whose leaves the link graph chunks call.
     pub schedule: *const crate::linkgraph_schedule::Services,
-    pub station_get: extern "C" fn(index: usize) -> *mut c_void,
-    pub station_index: extern "C" fn(obj: *const c_void) -> u32,
     pub town_get: extern "C" fn(index: usize) -> *mut c_void,
     pub town_index: extern "C" fn(obj: *const c_void) -> u32,
     pub vehicle_get: extern "C" fn(index: usize) -> *mut c_void,
@@ -1677,7 +1676,9 @@ fn reference_to_int(
         }
         // Old vehicles we save as new ones.
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE => services.vehicle_index,
-        SLRefType::REF_STATION => services.station_index,
+        SLRefType::REF_STATION => {
+            return usize::from(base_station_base::index(obj.cast()).base()) + 1;
+        }
         SLRefType::REF_TOWN => services.town_index,
         SLRefType::REF_ROADSTOPS => {
             // SAFETY: A non-null road stop reference is a live record.
@@ -1831,12 +1832,17 @@ fn int_to_reference(
         };
         return record.map_err(|_index| corrupt(format!("Referencing invalid {kind}")));
     }
+    if rt == SLRefType::REF_STATION {
+        // The whole index is tested before it narrows to a `StationID`.
+        return Station::resolve_saveload_ref(shared_services(services), index.wrapping_add(1))
+            .map(<*mut BaseStation>::cast::<c_void>)
+            .map_err(|_index| corrupt("Referencing invalid Station".to_owned()));
+    }
     let (get, kind) = match rt {
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE if record => {
             (services.vehicle_record_get, "Vehicle")
         }
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE => (services.vehicle_get, "Vehicle"),
-        SLRefType::REF_STATION => (services.station_get, "Station"),
         SLRefType::REF_TOWN => (services.town_get, "Town"),
         SLRefType::REF_STORAGE => (services.persistent_storage_get, "PersistentStorage"),
         _ => not_reached(services),
@@ -2674,8 +2680,6 @@ crate::abi::layouts! {
         persistent_storage_get,
         persistent_storage_index,
         schedule,
-        station_get,
-        station_index,
         town_get,
         town_index,
         vehicle_get,
@@ -2811,8 +2815,6 @@ mod tests {
         persistent_storage_get: unused_get,
         persistent_storage_index: unused_index,
         schedule: std::ptr::null(),
-        station_get: unused_get,
-        station_index: unused_index,
         town_get: unused_get,
         town_index: unused_index,
         vehicle_get: unused_get,

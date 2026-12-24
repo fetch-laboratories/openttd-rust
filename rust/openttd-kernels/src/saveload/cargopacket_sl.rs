@@ -13,13 +13,13 @@ use super::{
     ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
     set_array_index, version_before,
 };
+use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_storage::{StationCargoList, VehicleCargoList};
 use crate::cargo_type::CargoType;
 use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket, CargoPacketID};
 use crate::map_func::World;
 use crate::raw_field::{read_field, write_field};
 use crate::services::Services;
-use crate::station::BaseStation;
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 use std::mem::offset_of;
@@ -174,7 +174,6 @@ impl RustChunkHandler for CapaChunkHandler {
 /// The station tables `after_load` reads the stations and vehicles through.
 struct AfterLoad<'a> {
     shared: &'a Services,
-    catchment: &'a crate::station::CatchmentServices,
     links: &'a crate::station_service::Links,
     vehicles: &'a crate::newgrf_vehicle::Services,
 }
@@ -189,7 +188,6 @@ impl<'a> AfterLoad<'a> {
             let links = (*catchment.visits).links;
             Self {
                 shared,
-                catchment,
                 links,
                 vehicles: &*links.vehicle_resolver,
             }
@@ -206,8 +204,7 @@ impl<'a> AfterLoad<'a> {
     /// `for (Station *st : Station::Iterate()) for (GoodsEntry &ge : st->goods)`, each entry's
     /// station and `ge.GetData().cargo`, without the entries that have no data.
     fn for_each_goods_entry(&self, mut body: impl FnMut(*mut BaseStation, *mut StationCargoList)) {
-        let mut st = (self.catchment.next_station)(u32::from(StationID::Begin.base()));
-        while !st.is_null() {
+        for st in Station::iterate(self.shared) {
             for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
                 let list = self.links.station_cargo(st, cargo).cast_mut();
                 if list.is_null() {
@@ -215,14 +212,13 @@ impl<'a> AfterLoad<'a> {
                 }
                 body(st, list);
             }
-            st = (self.catchment.next_station)(u32::from((self.catchment.id)(st).base()) + 1);
         }
     }
 
     /// `Station::IsValidID(id) ? Station::Get(id)->xy`, `None` where there is no station.
     fn station_xy(&self, id: StationID) -> Option<TileIndex> {
-        let st = (self.catchment.station_if_valid)(id);
-        (!st.is_null()).then(|| crate::base_station_base::xy(st))
+        let st = Station::get_if_valid(self.shared, id);
+        (!st.is_null()).then(|| base_station_base::xy(st))
     }
 }
 
@@ -257,7 +253,7 @@ fn after_load(shared: &Services) {
         s.for_each_goods_entry(|st, list| {
             // SAFETY: The goods entry's live list, which the body does not change.
             for cp in unsafe { &*list }.packets() {
-                set_source(cp, crate::base_station_base::xy(st));
+                set_source(cp, base_station_base::xy(st));
             }
         });
     }
@@ -266,7 +262,7 @@ fn after_load(shared: &Services) {
         /* CargoPacket's source should be either StationID::Invalid() or a valid station */
         for cp in CARGOPACKET_POOL.iter() {
             let first_station = StationID::from_base(read_field!(cp, first_station));
-            if (s.catchment.station_if_valid)(first_station).is_null() {
+            if !Station::is_valid_id(shared, first_station) {
                 write_field!(cp, first_station, StationID::Invalid.base());
             }
         }
@@ -314,7 +310,7 @@ fn estimate_travelled(s: &AfterLoad<'_>) {
     /* Update the cargo-traveled in stations as if they arrived from the source tile. */
     s.for_each_goods_entry(|st, list| {
         let map = World::new(s.shared).dimensions;
-        let xy = crate::base_station_base::xy(st);
+        let xy = base_station_base::xy(st);
         // SAFETY: The goods entry's live list, which the body does not change.
         for cp in unsafe { &*list }.packets() {
             let source_xy = TileIndex::from_base(read_field!(cp, source_xy));

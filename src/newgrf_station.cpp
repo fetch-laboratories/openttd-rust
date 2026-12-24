@@ -51,7 +51,6 @@ const OpenTTDCargoStorageServices *CargoStorageServices();
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 {
 	static const OpenTTDStationResolverServices services{
-		.build_date = RustStationBuildDate<BaseStation>,
 		.cached_anim_triggers = RustStationCachedAnimTriggers,
 		.cached_cargo_triggers = RustStationCachedCargoTriggers,
 		.cargo = CargoStorageServices(),
@@ -59,13 +58,13 @@ const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<StationResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.get_station_tile_random_bits = RustStationTileRandomBits,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<StationResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
-		.random_bits = RustStationRandomBits<BaseStation>,
+		.random_bits = RustStationRandomBits,
 		.set_random_bits = RustStationSetRandomBits,
 		.set_waiting_random_triggers = RustStationSetWaitingTriggers,
 		.shared = &GetRustSharedServices(),
 		.speclist_grfid = RustStationSlotGRFID,
 		.speclist_localidx = RustStationSlotLocalID,
-		.waiting_random_triggers = RustStationWaitingTriggers<BaseStation>,
+		.waiting_random_triggers = RustStationWaitingTriggers,
 	};
 
 	return services;
@@ -120,6 +119,12 @@ uint8_t GoodsEntry::ConvertState() const
 
 
 /* Station Resolver Functions */
+StationScopeResolver::StationScopeResolver(ResolverObject &ro, const StationSpec *statspec, BaseStation *st, TileIndex tile)
+	: ScopeResolver(ro), tile(state.tile), statspec(state.statspec), cargo_type(state.cargo_type), axis(state.axis)
+{
+	openttd_rust_station_scope_new(&this->state, statspec, StationRecordOrNull(st), tile.base());
+}
+
 /* virtual */ uint32_t StationScopeResolver::GetRandomBits() const
 {
 	return openttd_rust_station_random_bits(&this->state);
@@ -237,7 +242,7 @@ SpriteID GetCustomStationFoundationRelocation(const StationSpec *statspec, BaseS
 
 uint16_t GetStationCallback(CallbackID callback, uint32_t param1, uint32_t param2, const StationSpec *statspec, BaseStation *st, TileIndex tile, std::span<int32_t> regs100)
 {
-	return openttd_rust_station_callback(callback, param1, param2, statspec, st, tile.base(), regs100.data(), regs100.size());
+	return openttd_rust_station_callback(callback, param1, param2, statspec, StationRecordOrNull(st), tile.base(), regs100.data(), regs100.size());
 }
 
 /**
@@ -266,7 +271,7 @@ CommandCost PerformStationTileSlopeCheck(TileIndex north_tile, TileIndex cur_til
  */
 std::optional<uint8_t> AllocateSpecToStation(const StationSpec *spec, BaseStation *st)
 {
-	auto index = openttd_rust_station_spec_allocate(&GetStationAssociationServices(), spec, st);
+	auto index = openttd_rust_station_spec_allocate(&GetStationAssociationServices(), spec, StationRecordOrNull(st));
 	return index.valid ? std::optional<uint8_t>{index.value} : std::nullopt;
 }
 
@@ -278,7 +283,7 @@ std::optional<uint8_t> AllocateSpecToStation(const StationSpec *spec, BaseStatio
  */
 void AssignSpecToStation(const StationSpec *spec, BaseStation *st, uint8_t specindex)
 {
-	openttd_rust_station_spec_assign(&GetStationAssociationServices(), spec, st, specindex);
+	openttd_rust_station_spec_assign(&GetStationAssociationServices(), spec, st->record, specindex);
 }
 
 
@@ -378,7 +383,7 @@ void AnimateStationTile(TileIndex tile)
 
 void TriggerStationAnimation(BaseStation *st, TileIndex trigger_tile, StationAnimationTrigger trigger, CargoType cargo_type)
 {
-	openttd_rust_trigger_station(st, trigger_tile.base(), to_underlying(trigger), cargo_type);
+	openttd_rust_trigger_station(st->record, trigger_tile.base(), to_underlying(trigger), cargo_type);
 }
 
 /**
@@ -390,7 +395,7 @@ void TriggerStationAnimation(BaseStation *st, TileIndex trigger_tile, StationAni
  */
 void TriggerStationRandomisation(BaseStation *st, TileIndex trigger_tile, StationRandomTrigger trigger, CargoType cargo_type)
 {
-	openttd_rust_station_randomisation(st, trigger_tile.base(), static_cast<uint8_t>(trigger), cargo_type);
+	openttd_rust_station_randomisation(st->record, trigger_tile.base(), static_cast<uint8_t>(trigger), cargo_type);
 }
 
 /**
@@ -399,5 +404,5 @@ void TriggerStationRandomisation(BaseStation *st, TileIndex trigger_tile, Statio
  */
 void StationUpdateCachedTriggers(BaseStation *st)
 {
-	openttd_rust_station_spec_cache(&GetStationAssociationServices(), st);
+	openttd_rust_station_spec_cache(&GetStationAssociationServices(), st->record);
 }
