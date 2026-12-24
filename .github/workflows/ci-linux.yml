@@ -152,6 +152,14 @@ jobs:
     - name: Restore the dependency manifest
       run: mv vcpkg-disabled.json vcpkg.json
 
+    # CTest's evidence-rust tests run `cargo test` in build/cargo, and nothing has built the
+    # crate's tests there yet. Building them here keeps the compile outside CTest's 120 s
+    # limit, which it shares with the tests (#1333).
+    - name: Build the Rust tests CTest runs
+      if: ${{ !inputs.cache-only }}
+      timeout-minutes: 10
+      run: python3 tools/evidence_replacements.py --build-rust --target-dir "$GITHUB_WORKSPACE/build/cargo"
+
     - name: Test
       if: ${{ !inputs.cache-only }}
       run: |

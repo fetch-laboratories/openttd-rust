@@ -3473,7 +3473,7 @@ def request_parser(commands: argparse._SubParsersAction) -> None:
         "--profile",
         choices=PROFILES,
         default="rust",
-        help="full gates Windows x64, GCC SDL2 and Emscripten; platform diagnoses the whole matrix",
+        help="full gates Windows x64, Linux and 32-bit Rust; platform diagnoses the whole matrix",
     )
     submit.add_argument("--repo")
     submit.add_argument("--request-file", type=Path)

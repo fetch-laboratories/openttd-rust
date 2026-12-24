@@ -26,7 +26,7 @@ jobs:
           const caches = await github.paginate(github.rest.actions.getActionsCacheList, {
             ...context.repo, per_page: 100
           });
-          const owned = key => /^(compiler-v\d+-|ccache-(linux|macos|msvc|emscripten)-v\d+-|vcpkg-bin-|setup-uv-2-)/.test(key);
+          const owned = key => /^(compiler-v\d+-|ccache-(linux|macos|msvc)-v\d+-|vcpkg-bin-|setup-uv-2-)/.test(key);
           const prefixOf = key => key.startsWith('setup-uv-2-')
             ? key.replace(/-[0-9a-f]{64}(-.+)?$/, '$1')
             : key.replace(/-[0-9a-f]{40}$/, '');
