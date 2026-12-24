@@ -1509,6 +1509,26 @@ class HousekeepingTests(unittest.TestCase):
         for path in keep_files:
             self.assertNotIn(path, items)
 
+    def test_commit_results_keep_the_most_recently_used(self) -> None:
+        folder = self.top / "local-results/commit-results"
+        now = time.time()
+        old = now - 2 * housekeeping.RUNNING_SECONDS
+        files = []
+        for idx, stamp in enumerate((old, old + 1, old + 2, now - 60, now - 50)):
+            suffix = ("json", "lock", "json.123")[idx % 3]
+            files.append(write(folder / f"{idx}.{suffix}", "{}"))
+            os.utime(files[-1], (stamp, stamp))
+
+        def removed(keep: int) -> set[Path]:
+            with patch.object(housekeeping, "COMMIT_RESULTS_KEEP", keep):
+                items = housekeeping.plan_local(folder.parent, now)
+            self.assertNotIn(folder, [item.path for item in items if item.remove])
+            return {item.path for item in items if item.remove}
+
+        self.assertEqual(removed(3), set(files[:2]))
+        # One used within the last 12 hours stays, however many there are.
+        self.assertEqual(removed(0), set(files[:3]))
+
     def test_preflight_prunes_only_old_push_dirs_beyond_keep(self) -> None:
         local = self.top / "local-preflight"
         folder = local / "preflight"
