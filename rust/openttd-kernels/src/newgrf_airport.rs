@@ -1313,7 +1313,7 @@ impl AirportTileScopeResolver {
         }) | if tile == TileIndex::INVALID_TILE {
             0
         } else {
-            u32::from((station.get_station_tile_random_bits)(tile.base())) << 16
+            u32::from(World::new(station.shared()).get_station_tile_random_bits(tile)) << 16
         }
     }
 }

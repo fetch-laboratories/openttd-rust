@@ -3,7 +3,6 @@
 #include "service_table_check.hpp"
 #include "command_services.h"
 #include "services_station.h"
-#include "services_industry.h"
 #include "environment_services.h"
 #include "network_frame_ffi.h"
 #include "engine_loading_ffi.h"

@@ -20,7 +20,6 @@
 #include "roadveh.h"
 #include "pathfinder/yapf/yapf_cache.h"
 #include "newgrf_sound.h"
-#include "autoslope.h"
 #include "tunnelbridge_map.h"
 #include "strings_func.h"
 #include "timer/timer_game_calendar.h"
@@ -53,7 +52,6 @@
 #include "rust/road_command_services.h"
 #include "rust/services_rail.h"
 #include "rust/settings_services.h"
-#include "rust/services_bridge.h"
 #include "rust/services_viewport.h"
 
 #include "safeguards.h"
@@ -73,13 +71,6 @@ const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept
 		.rail = &GetRustRailCommandServices(),
 		.road = &GetRustRoadCommandServices(),
 		.water = &GetRustWaterCommandServices(),
-
-		.make_aqueduct = [](uint32_t t, uint8_t o, DiagDirection d) noexcept -> void { MakeAqueductBridgeRamp(TileIndex{t}, Owner{o}, d); },
-		.make_rail_bridge = [](uint32_t t, uint8_t o, BridgeType b, DiagDirection d, RailType rt) noexcept -> void { MakeRailBridgeRamp(TileIndex{t}, Owner{o}, b, d, rt); },
-		.make_rail_tunnel = [](uint32_t t, uint8_t o, DiagDirection d, RailType rt) noexcept -> void { MakeRailTunnel(TileIndex{t}, Owner{o}, d, rt); },
-		.make_road_bridge = [](uint32_t t, uint8_t o, uint8_t road, uint8_t tram, BridgeType b, DiagDirection d, RoadType rt, RoadType tt) noexcept -> void { MakeRoadBridgeRamp(TileIndex{t}, Owner{o}, Owner{road}, Owner{tram}, b, d, rt, tt); },
-		.make_road_tunnel = [](uint32_t t, uint8_t o, DiagDirection d, RoadType rt, RoadType tt) noexcept -> void { MakeRoadTunnel(TileIndex{t}, Owner{o}, d, rt, tt); },
-		.set_middle = [](uint32_t t, Axis a) noexcept -> void { SetBridgeMiddle(TileIndex{t}, a); },
 	};
 	return services;
 }
@@ -994,16 +985,6 @@ static void GetTileDesc_TunnelBridge(TileIndex tile, TileDesc &td)
 }
 
 
-const OpenTTDTunnelServices &GetRustTunnelGroundServices() noexcept
-{
-	static const OpenTTDTunnelServices services{
-		.snow_or_desert = RustTunnelSnowOrDesert,
-		.set_snow_or_desert = [](uint32_t t, bool value) noexcept { SetTunnelBridgeSnowOrDesert(TileIndex{t}, value); },
-	};
-	return services;
-}
-
-
 /**
  * Helper to prepare the ground vehicle when entering a bridge. This get called
  * when entering the bridge, at the last frame of travel on the bridge head.
@@ -1064,10 +1045,4 @@ extern const TileTypeProcs _tile_type_tunnelbridge_procs = {
 	CheckBuildAbove_TunnelBridge, // check_build_above_proc
 };
 
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDTunnelBridgeServices.hpp"
-bool CheckAbi_tunnelbridge_cmd()
-{
-	return AbiServicesComplete(GetRustTunnelBridgeServices());
-}
 static_assert(std::is_same_v<BridgeType, uint32_t>);
