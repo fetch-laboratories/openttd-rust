@@ -329,14 +329,14 @@ def lifecycle_check(lines: list[str]) -> None:
                 )
             if kind == 8 and (mode, height) != (3, 78):
                 raise RuntimeError(f"failed heightmap fallback height changed: {row}")
+            if kind >= 16 and (mode, height) != (3, 78):
+                raise RuntimeError(f"heightmap world height changed: {row}")
             if kind == 10 and height != 30:
                 raise RuntimeError(f"original automatic height changed: {row}")
         if kind == 14 and (active_mode != "0" or company != local):
             raise RuntimeError(
                 "nondedicated abortion did not enter the intro company context"
             )
-            if kind >= 16 and (mode, height) != (3, 78):
-                raise RuntimeError(f"heightmap world height changed: {row}")
         if (kind in (8, 9, 10, 12, 13) or kind >= 16) and int(warmup) != 1280:
             raise RuntimeError("nonempty generation skipped tile warm-up")
         if kind == 12 and not 0 < int(script) < 2500:

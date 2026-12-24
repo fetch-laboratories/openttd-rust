@@ -5,13 +5,17 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The price of a tunnel by its length.
+//! The price of a tunnel by its length, and building a bridge above a tunnel or bridge head.
 use super::{CmdBuildTunnel, Ctx};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::testing::set_price;
+use crate::company_type::CompanyID;
+use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::Price;
 use crate::landscape_cmd::fixture::Commands;
 use crate::rail_type::{RailType, RailTypes};
+use crate::slope_type::{Foundation, Slope};
+use crate::table::strings::STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST;
 use crate::test_kit::{FakeCost, TestStations};
 use crate::tile_type::TileIndex;
 use crate::transport_type::TransportType;
@@ -84,5 +88,48 @@ fn a_longer_tunnel_costs_a_smaller_share_more_per_tile() {
         let state = cost.state();
         assert!(state.succeeded(), "{length}: {:?}", state.error);
         assert_eq!(state.cost, price, "{length}");
+    }
+}
+
+/// `CheckBuildAbove_TunnelBridge`: a bridge may pass over a tunnel head at any height and
+/// along either axis, and over a bridge head only across it and above its bridge. Else the head
+/// must be cleared, which `Auto` refuses.
+#[test]
+fn a_bridge_passes_over_a_tunnel_head_and_across_a_lower_bridge() {
+    extern "C" fn no_foundation(f: Foundation, slope: Slope) -> crate::services::FoundationSlope {
+        assert_eq!(f, Foundation::FOUNDATION_NONE);
+        crate::services::FoundationSlope { z: 0, slope }
+    }
+    let stations = TestStations::new();
+    let c = Commands::new((7, 6), &stations, |s| s.apply_foundation = no_foundation);
+    let (tunnel, bridge) = (at(20, 20), at(30, 20));
+    let (owner, rail) = (CompanyID::from_base(0), RailType::RAILTYPE_RAIL);
+    // On flat land at height 0 the bridge itself is at height 1.
+    c.map.with_world(|w| {
+        w.make_rail_tunnel(tunnel, owner, DiagDirection::DIAGDIR_NE, rail);
+        w.make_rail_bridge_ramp(bridge, owner, 0, DiagDirection::DIAGDIR_NE, rail);
+    });
+    for (tile, axis, height, free) in [
+        (tunnel, Axis::AXIS_X, 0, true),
+        (tunnel, Axis::AXIS_Y, 0, true),
+        (bridge, Axis::AXIS_Y, 2, true),
+        (bridge, Axis::AXIS_Y, 1, false),
+        (bridge, Axis::AXIS_X, 2, false),
+    ] {
+        let cost = FakeCost::new();
+        Ctx::new(c.tunnel_bridge).check_build_above_tunnel_bridge(
+            cost.cost(),
+            tile,
+            DoCommandFlags::from_element(DoCommandFlag::Auto),
+            axis,
+            height,
+        );
+        let state = cost.state();
+        assert_eq!(state.succeeded(), free, "{tile:?} {axis:?} {height}");
+        if free {
+            assert_eq!(state.cost, 0);
+        } else {
+            assert_eq!(state.error, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+        }
     }
 }
