@@ -8,18 +8,13 @@
 //! The ship pathfinding (`pathfinder/yapf/yapf_ship.cpp`) and its water region
 //! search (`yapf_ship_regions.cpp`), over YAPF's main loop (`yapf_base.rs`),
 //! tile origin (`yapf_common.rs`) and node list (`nodelist.rs`); and the
-//! ship's path cache, which the ship's Rust state holds and only a native probe
-//! reaches through the exports.
+//! ship's path cache, which the ship's Rust state holds.
 //!
 //! Each entry is a synchronous call under the game-state mutex. A search loads
 //! the map descriptor and resolves the water region owner once, at entry, and
 //! forms `&mut Regions` only for the length of each `water_regions` call. No
 //! service a search calls loads, resets or yields the map, replaces the region
 //! owner, or reenters the search, the path cache or the ship controller.
-//!
-//! The path-cache contract of the exports: each cache pointer comes from
-//! `openttd_rust_ship_state_path` of a live ship owner and is exclusive for the
-//! call; an index is below the cache's size.
 use crate::base_station_base::BaseStation;
 use crate::bitmath_func::has_bit;
 use crate::direction_func::{diag_dir_difference, reverse_diag_dir};
@@ -1127,36 +1122,6 @@ pub(crate) fn find_water_region_path(
     path
 }
 
-/// `ShipPathCache::size` for the kept native probe.
-///
-/// # Safety
-/// `p` meets the module's path-cache contract.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export that borrows its path cache")]
-pub unsafe extern "C" fn openttd_rust_ship_path_size(p: *const ShipPathCache) -> usize {
-    // SAFETY: The path-cache contract of this function.
-    unsafe { &*p }.0.len()
-}
-/// `ShipPathCache::at` for the kept native probe.
-///
-/// # Safety
-/// `p` meets the module's path-cache contract.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export that borrows its path cache")]
-pub unsafe extern "C" fn openttd_rust_ship_path_get(p: *const ShipPathCache, index: usize) -> u8 {
-    // SAFETY: The path-cache contract of this function.
-    unsafe { &*p }.0[index].to_underlying()
-}
-/// `ShipPathCache::push_back` for the kept native probe.
-///
-/// # Safety
-/// `p` meets the module's path-cache contract.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export that borrows its path cache")]
-pub unsafe extern "C" fn openttd_rust_ship_path_push(p: *mut ShipPathCache, td: u8) {
-    // SAFETY: The path-cache contract of this function.
-    unsafe { &mut *p }.0.push(Trackdir::from_underlying(td));
-}
 #[cfg(test)]
 mod tests {
     use super::{CYapfShip, CYapfShipNode, Input, ShipPathCache, Vehicle, Yapf, ship_input};

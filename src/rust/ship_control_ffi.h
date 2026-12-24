@@ -12,8 +12,6 @@
 #include "services_ffi.h"
 struct OpenTTDVehicle;
 struct OpenTTDVehicleServices;
-struct OpenTTDOrdersClosest;
-struct OpenTTDShipPath;
 #include <cstdint>
 #include "abi-record-ship_state.h"
 struct OpenTTDShipLeaves {
@@ -23,16 +21,11 @@ struct OpenTTDShipLeaves {
 const OpenTTDShipLeaves &GetRustShipServices() noexcept;
 extern "C" {
 void openttd_rust_ship_control_reload_rotation();
-/** The path a ship's record holds, which lives as long as the record. */
-OpenTTDShipPath *openttd_rust_ship_state_path(OpenTTDShipState *);
 /* Plain synchronous calls over a live ship record. No entry task allocation or retained
  * world/owner borrow. Every service is noexcept; unexpected environmental exceptions terminate.
  * The selected services do not unwind through script VMs or save/load during play. */
-uint8_t openttd_rust_ship_tick_abi(OpenTTDVehicle *, const OpenTTDShipLeaves *, const OpenTTDSharedServices *);
-extern "C++" inline bool openttd_rust_ship_tick(OpenTTDVehicle *a0, const OpenTTDShipLeaves *a1, const OpenTTDSharedServices *a2) { return openttd_rust_ship_tick_abi(a0, a1, a2) != 0; }
 void openttd_rust_ship_cache(OpenTTDVehicle *, const OpenTTDShipLeaves *, const OpenTTDSharedServices *);
 int64_t openttd_rust_ship_running_cost(const OpenTTDVehicleServices *, OpenTTDVehicle *);
 void openttd_rust_ship_destination(OpenTTDVehicle *, uint32_t);
-void openttd_rust_ship_find_depot(OpenTTDVehicle *, const OpenTTDShipLeaves *, const OpenTTDSharedServices *, OpenTTDOrdersClosest *);
 }
 #endif

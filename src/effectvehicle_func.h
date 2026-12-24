@@ -29,8 +29,6 @@ enum EffectVehicleType : uint8_t {
 	EV_END
 };
 
-EffectVehicle *CreateEffectVehicle(int x, int y, int z, EffectVehicleType type);
 EffectVehicle *CreateEffectVehicleAbove(int x, int y, int z, EffectVehicleType type);
-EffectVehicle *CreateEffectVehicleRel(const Vehicle *v, int x, int y, int z, EffectVehicleType type);
 
 #endif /* EFFECTVEHICLE_FUNC_H */

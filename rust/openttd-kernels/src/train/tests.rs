@@ -335,6 +335,69 @@ mod bodies {
         f.game().get_train_stop_location(STATION, TILE, f.train());
     }
 
+    /// `Train::GetCurrentMaxSpeed` outside a station. Under realistic acceleration the first
+    /// part in a depot ends the loop with a limit of 61; a visible part in a wormhole takes the
+    /// bridge's speed; the order's speed of 160 limits the rest. The original model starts from
+    /// the track speed of 200, the realistic one from the curve speed of 180.
+    #[test]
+    fn current_max_speed_in_a_depot_and_on_a_bridge() {
+        const BRIDGE_TYPE: u8 = 9;
+        thread_local! {
+            static MODEL: Cell<u8> = const { Cell::new(0) };
+        }
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let bridge = crate::bridge::bridge_spec(u32::from(BRIDGE_TYPE));
+        let bridge_speed = bridge.speed();
+        bridge.set_speed(90);
+        let settings = crate::settings_type::SettingAddresses {
+            train_acceleration_model: MODEL.with(Cell::as_ptr).cast_const(),
+            ..crate::settings_type::SettingAddresses::NULL
+        };
+        let f = Fixture::new(
+            LOCAL,
+            front_engine(),
+            &Services {
+                settings: &raw const settings,
+                ..SHARED
+            },
+            &VEHICLE,
+        );
+        let mut map = crate::map_func::fixture::TestMap::new(6, 6);
+        // A bridge head: the bridge bit of `m5`, and the type in bits 2 to 5 of `m6`.
+        map.set_tile_type(TILE, TileType::MP_TUNNELBRIDGE);
+        map.set_m5(TILE, 1 << 7);
+        map.set_m6(TILE, BRIDGE_TYPE << 2);
+        let v = f.train();
+        v.vehicle().gcache().set_cached_max_track_speed(200);
+        v.vehicle().set_cur_speed(100);
+        v.set_cached_max_curve_speed(180);
+        crate::orders::current_order(v.vehicle()).set_max_speed(160);
+        for (model, in_depot) in [(0, 160), (1, 61)] {
+            MODEL.set(model);
+            for (track, hidden, speed) in [
+                (TrackBits::TRACK_BIT_X, false, 160),
+                (TrackBits::TRACK_BIT_WORMHOLE, true, 160),
+                (TrackBits::TRACK_BIT_WORMHOLE, false, 90),
+                (TrackBits::TRACK_BIT_DEPOT, false, in_depot),
+            ] {
+                v.set_track(track);
+                v.vehicle().set_vehstatus(if hidden {
+                    VehStates::from_element(VehState::Hidden)
+                } else {
+                    VehStates::default()
+                });
+                assert_eq!(
+                    f.game().get_current_max_speed(v),
+                    speed,
+                    "model {model}, track {track:?}, hidden {hidden}"
+                );
+            }
+        }
+        bridge.set_speed(bridge_speed);
+    }
+
     /// `new ScriptEventStationFirstVehicle(st->index, v->index)`, field by field.
     const FIRST_VEHICLE: ScriptEvent = ScriptEvent {
         r#type: ScriptEventType::ET_STATION_FIRST_VEHICLE,

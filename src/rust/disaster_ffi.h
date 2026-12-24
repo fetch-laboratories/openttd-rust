@@ -30,7 +30,5 @@ struct OpenTTDDisasterServices {
 const OpenTTDDisasterServices &DisasterServices() noexcept;
 extern "C" {
 uint16_t *OPENTTD_RUST_CALL openttd_rust_disaster_delay();
-uint8_t OPENTTD_RUST_CALL openttd_rust_disaster_tick_abi(const OpenTTDDisasterServices *, OpenTTDVehicle *);
-extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_disaster_tick(const OpenTTDDisasterServices *a0, OpenTTDVehicle *a1) { return openttd_rust_disaster_tick_abi(a0, a1) != 0; }
 }
 #endif

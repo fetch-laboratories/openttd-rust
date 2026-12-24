@@ -110,15 +110,6 @@ public:
 		this->record->train->flags = value.base();
 	}
 
-	uint16_t GetCrashAnimPos() const
-	{
-		return this->record->train->crash_anim_pos;
-	}
-	void SetCrashAnimPos(uint16_t value)
-	{
-		this->record->train->crash_anim_pos = value;
-	}
-
 	uint16_t GetWaitCounter() const
 	{
 		return this->record->train->wait_counter;

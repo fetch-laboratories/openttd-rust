@@ -887,18 +887,6 @@ pub(crate) fn create_effect_vehicle_rel(
     )
 }
 
-/// `CreateEffectVehicle`, for `src/effectvehicle.cpp`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_effect_create(
-    x: i32,
-    y: i32,
-    z: i32,
-    r#type: u8,
-) -> Option<VehicleRef> {
-    create_effect_vehicle(x, y, z, EffectVehicleType::from_underlying(r#type))
-        .map(EffectVehicle::vehicle)
-}
 /// `CreateEffectVehicleAbove`, for `src/effectvehicle.cpp`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
@@ -909,19 +897,6 @@ pub extern "C" fn openttd_rust_effect_create_above(
     r#type: u8,
 ) -> Option<VehicleRef> {
     create_effect_vehicle_above(x, y, z, EffectVehicleType::from_underlying(r#type))
-        .map(EffectVehicle::vehicle)
-}
-/// `CreateEffectVehicleRel`, for `src/effectvehicle.cpp`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_effect_create_rel(
-    v: VehicleRef,
-    x: i32,
-    y: i32,
-    z: i32,
-    r#type: u8,
-) -> Option<VehicleRef> {
-    create_effect_vehicle_rel(v, x, y, z, EffectVehicleType::from_underlying(r#type))
         .map(EffectVehicle::vehicle)
 }
 
@@ -936,36 +911,6 @@ pub(crate) fn tick(v: VehicleRef, vehicles: &VehicleServices, shared: &Services)
     false
 }
 
-/// `EffectVehicle::Tick` for the vehicle whose record holds `owner`, over the given tables, for the
-/// kept native fixture `src/tests/effect_protocol.hpp`, whose record is not in the pool.
-/// Returns 0 where the original deletes the effect, which the caller then does.
-///
-/// # Safety
-/// `owner` is the live state `record` holds, and both tables are live.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_effect_run(
-    owner: *mut State,
-    record: VehicleRef,
-    vehicles: *const VehicleServices,
-    shared: *const Services,
-) -> u8 {
-    // SAFETY: The caller's live tables.
-    let t = unsafe {
-        Tables {
-            vehicles: &*vehicles,
-            shared: &*shared,
-        }
-    };
-    u8::from(
-        EffectVehicle {
-            record,
-            owner: StateRef(owner),
-        }
-        .tick(&t),
-    )
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDEffectCreationServices" ["probe"] => CreationServices {
@@ -977,7 +922,8 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
+    use crate::animated_tile_map::AnimatedTileState;
+    use crate::map_func::fixture::TestMap;
     use crate::vehicle_base::VehicleRecord;
     use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
@@ -991,11 +937,14 @@ mod tests {
         sounds: Vec<u16>,
         /// The number of random draws.
         draws: u32,
+        /// The number of viewport updates.
+        viewports: u32,
     }
     thread_local! {
         static OBSERVED: RefCell<Observed> = RefCell::default();
         static RANDOM: Cell<u32> = const { Cell::new(0) };
         static AMBIENT: Cell<bool> = const { Cell::new(false) };
+        static GFX: Cell<IndustryGfx> = const { Cell::new(IndustryGfx::GFX_BUBBLE_GENERATOR) };
     }
     fn observe<R>(f: impl FnOnce(&mut Observed) -> R) -> R {
         OBSERVED.with(|o| f(&mut o.borrow_mut()))
@@ -1007,12 +956,14 @@ mod tests {
     }
     extern "C" fn industry_gfx(tile: u32) -> u16 {
         observe(|o| o.industry_gfx.push(tile));
-        IndustryGfx::GFX_BUBBLE_GENERATOR.base()
+        GFX.get().base()
     }
     extern "C" fn play_sound(_: VehicleRef, sound: u16) {
         observe(|o| o.sounds.push(sound));
     }
-    extern "C" fn viewport(_: VehicleRef) {}
+    extern "C" fn viewport(_: VehicleRef) {
+        observe(|o| o.viewports += 1);
+    }
     extern "C" fn update_delta(_: VehicleRef) {}
     extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
         &crate::newgrf_vehicle::TEST_TABLE
@@ -1021,42 +972,16 @@ mod tests {
     /// A 64 by 64 map of clear tiles, installed for this thread, with `industry` the one
     /// industry tile, and the tables a procedure calls over it.
     fn tables(industry: Option<u32>) -> Tables<'static> {
-        const SIZE: u32 = 64 * 64;
-        let base: &'static mut [BaseTileLayout] = Box::leak(
-            (0..SIZE)
-                .map(|tile| BaseTileLayout {
-                    r#type: if Some(tile) == industry {
-                        TileType::MP_INDUSTRY.to_underlying() << 4
-                    } else {
-                        TileType::MP_CLEAR.to_underlying() << 4
-                    },
-                    height: 0,
-                    m2: 0,
-                    m1: 0,
-                    m3: 0,
-                    m4: 0,
-                    m5: 0,
-                })
-                .collect(),
-        );
-        let extended: &'static mut [ExtendedTileLayout] = Box::leak(
-            (0..SIZE)
-                .map(|_| ExtendedTileLayout {
-                    m6: 0,
-                    m7: 0,
-                    m8: 0,
-                })
-                .collect(),
-        );
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
-                count: SIZE,
-                assertions: true,
-            },
-            6,
-        );
+        let mut map = TestMap::new(6, 6);
+        if let Some(tile) = industry {
+            map.set_tile_type(TileIndex::from_base(tile), TileType::MP_INDUSTRY);
+        }
+        // The map stays this thread's for the rest of the test.
+        std::mem::forget(map);
+        tables_over_the_map()
+    }
+    /// The tables a procedure calls over this thread's map.
+    fn tables_over_the_map() -> Tables<'static> {
         let mut settings = crate::settings_type::SettingAddresses::NULL;
         settings.ambient = AMBIENT.with(Cell::as_ptr);
         let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
@@ -1079,22 +1004,25 @@ mod tests {
     /// A bubble at (`x`, `y`, `z`) at a progress that moves it on this tick, whose next
     /// movement entry is `_bubble_movement[spritenum - 1][animation_state + 1]`.
     fn bubble(x: i32, y: i32, z: i32, spritenum: u8, animation_state: u16) -> EffectVehicle {
-        let record = VehicleRef::of(VehicleRecord::new(
+        let v = effect(EffectVehicleType::EV_BUBBLE, SPR_BUBBLE_0, 3);
+        v.record.set_x_pos(x);
+        v.record.set_y_pos(y);
+        v.record.set_z_pos(z);
+        v.record.set_spritenum(spritenum);
+        v.set_animation_state(animation_state);
+        v
+    }
+    /// An effect of the given type at `sprite` and `progress`, whose test leaks it, with
+    /// nothing observed yet.
+    fn effect(r#type: EffectVehicleType, sprite: SpriteID, progress: u8) -> EffectVehicle {
+        let v = EffectVehicle::of(VehicleRef::of(VehicleRecord::new(
             std::ptr::null_mut(),
             VehicleType::VEH_EFFECT,
-        ));
-        record.set_subtype(EffectVehicleType::EV_BUBBLE.to_underlying());
-        record.set_x_pos(x);
-        record.set_y_pos(y);
-        record.set_z_pos(z);
-        record.set_progress(3);
-        record.set_spritenum(spritenum);
+        )));
+        v.record.set_subtype(r#type.to_underlying());
+        v.set_sprite_seq(sprite);
+        v.record.set_progress(progress);
         observe(|o| *o = Observed::default());
-        let v = EffectVehicle {
-            record,
-            owner: StateRef(record.effect()),
-        };
-        v.set_animation_state(animation_state);
         v
     }
 
@@ -1188,6 +1116,24 @@ mod tests {
         assert!(create_effect_vehicle(1, 2, 3, EffectVehicleType::EV_ELECTRIC_SPARK).is_none());
     }
 
+    /// Bind the process-wide creation table to `t`, with room in the pool.
+    fn bind_creation(t: Tables<'static>) {
+        openttd_rust_effect_bind(Box::leak(Box::new(CreationServices {
+            shared: t.shared,
+            vehicles: Box::leak(Box::new(VehicleServices {
+                can_allocate,
+                new_vehicle,
+                ..*t.vehicles
+            })),
+        })));
+    }
+    /// A fresh record, which the next creation returns and the test leaks.
+    fn allocate_next() -> VehicleRef {
+        let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_EFFECT);
+        ALLOCATED.store(record, std::sync::atomic::Ordering::Relaxed);
+        VehicleRef::of(record)
+    }
+
     /// `SetAnimationState` and `SetAnimationSubstate` on a created effect write the state
     /// the new vehicle's record holds, which C++ reads in place. Binds the process-wide creation table,
     /// so it runs in a child process.
@@ -1200,26 +1146,237 @@ mod tests {
         ) {
             return;
         }
-        let t = tables(None);
-        let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_EFFECT);
-        ALLOCATED.store(record, std::sync::atomic::Ordering::Relaxed);
-        let owner = VehicleRef::of(record).effect();
-        let creation: &'static CreationServices = Box::leak(Box::new(CreationServices {
-            shared: t.shared,
-            vehicles: Box::leak(Box::new(VehicleServices {
-                can_allocate,
-                new_vehicle,
-                ..*t.vehicles
-            })),
-        }));
-        openttd_rust_effect_bind(creation);
+        bind_creation(tables(None));
+        let record = allocate_next();
+        let owner = record.effect();
         let v = create_effect_vehicle(1, 2, 3, EffectVehicleType::EV_ELECTRIC_SPARK).unwrap();
-        assert_eq!(v.vehicle(), VehicleRef::of(record));
+        assert_eq!(v.vehicle(), record);
         v.set_animation_state(0xBEEF);
         v.set_animation_substate(0xA5);
         // SAFETY: The owner the allocation returned, live for the rest of the test.
         let (animation_state, animation_substate) =
             unsafe { ((*owner).animation_state, (*owner).animation_substate) };
         assert_eq!((animation_state, animation_substate), (0xBEEF, 0xA5));
+    }
+
+    /// Each `_effect_init_procs` entry of `effectvehicle.cpp`: the first sprite and `progress`
+    /// of the twelve types, the members an init leaves alone, and the position as given. Only
+    /// the chimney smoke draws: bits 0 to 2 choose its sprite and bits 16 to 18 its progress.
+    /// Binds the process-wide creation table, so it runs in a child process.
+    #[test]
+    fn create_effect_vehicle_initialises_each_type_as_the_original() {
+        if crate::services_assert::isolate_test_check(
+            "effect::tests::create_effect_vehicle_initialises_each_type_as_the_original",
+            unused_check,
+        ) {
+            return;
+        }
+        bind_creation(tables(None));
+        let create = |r#type: u8| {
+            let record = allocate_next();
+            record.set_spritenum(99);
+            let v = EffectVehicle::of(record);
+            v.set_animation_state(u16::MAX);
+            v.set_animation_substate(u8::MAX);
+            observe(|o| *o = Observed::default());
+            let created = create_effect_vehicle(13, -9, 21, EffectVehicleType::from_underlying(r#type));
+            assert_eq!(created.unwrap().vehicle(), record);
+            v
+        };
+        RANDOM.set(u32::MAX);
+        for (r#type, (sprite, progress)) in (0_u8..).zip([
+            (3708, 7),
+            (3079, 12),
+            (3073, 0),
+            (3084, 1),
+            (2040, 12),
+            (3709, 0),
+            (3737, 0),
+            (3725, 0),
+            (1416, 0),
+            (4751, 0),
+            (2040, 12),
+            (2040, 12),
+        ]) {
+            let v = create(r#type);
+            assert_eq!(
+                (v.first_sprite(), v.record.progress()),
+                (sprite, progress),
+                "type {type}"
+            );
+            assert_eq!(
+                (v.record.x_pos(), v.record.y_pos(), v.record.z_pos()),
+                (13, -9, 21)
+            );
+            assert_eq!(v.record.tile(), TileIndex::from_base(0));
+            // Only the bulldozer sets its animation, and only the bubble its `spritenum`.
+            let animation = if r#type == 8 { (0, 0) } else { (u16::MAX, u8::MAX) };
+            assert_eq!((v.animation_state(), v.animation_substate()), animation);
+            assert_eq!(v.spritenum(), if r#type == 9 { 0 } else { 99 });
+            observe(|o| {
+                assert_eq!((o.draws, o.viewports), (u32::from(r#type == 0), 1));
+            });
+        }
+        RANDOM.set(0x0005_0002);
+        let v = create(EffectVehicleType::EV_CHIMNEY_SMOKE.to_underlying());
+        assert_eq!((v.first_sprite(), v.record.progress()), (3703, 5));
+    }
+
+    /// `CreateEffectVehicleRel` adds the offsets to the vehicle's position.
+    /// `CreateEffectVehicleAbove` clamps only the coordinates of its terrain query: the effect
+    /// keeps the ones it was given. Binds the process-wide creation table, so it runs in a child
+    /// process.
+    #[test]
+    fn relative_effects_offset_the_vehicle_and_effects_above_clamp_only_the_terrain_query() {
+        if crate::services_assert::isolate_test_check(
+            "effect::tests::relative_effects_offset_the_vehicle_and_effects_above_clamp_only_the_terrain_query",
+            unused_check,
+        ) {
+            return;
+        }
+        let position = |v: EffectVehicle| (v.record.x_pos(), v.record.y_pos(), v.record.z_pos());
+        let mut map = TestMap::new(6, 6);
+        // The tile the clamped query reads, the map's (0, 63), is the only raised one: its
+        // north corner is one level up.
+        map.set_height(TileIndex::from_base(63 * 64), 1);
+        bind_creation(tables_over_the_map());
+        allocate_next();
+        let v = create_effect_vehicle(40, 50, 60, EffectVehicleType::EV_CHIMNEY_SMOKE).unwrap();
+        allocate_next();
+        let relative =
+            create_effect_vehicle_rel(v.vehicle(), -4, 5, -6, EffectVehicleType::EV_ELECTRIC_SPARK);
+        assert_eq!(position(relative.unwrap()), (36, 55, 54));
+        assert_eq!(position(v), (40, 50, 60));
+        allocate_next();
+        let above = create_effect_vehicle_above(-9, 2000, 17, EffectVehicleType::EV_ELECTRIC_SPARK);
+        assert_eq!(position(above.unwrap()), (-9, 2000, 8 + 17));
+    }
+
+    /// `IncrementSprite` changes only the first sprite of the sequence, and the breakdown
+    /// smoke's wrap replaces the sequence by the first one, keeping the palette of its slot.
+    /// The smoke ends when its duration reaches zero, which a duration of zero passes.
+    #[test]
+    fn breakdown_smoke_steps_its_first_sprite_and_ends_with_its_duration() {
+        use crate::gfx_type::PalSpriteID;
+        let t = tables(None);
+        let v = effect(EffectVehicleType::EV_BREAKDOWN_SMOKE, 3738, 7);
+        v.set_animation_state(3);
+        set_sequence(
+            v,
+            &[
+                PalSpriteID { sprite: 3738, pal: 17 },
+                PalSpriteID { sprite: 3740, pal: 19 },
+            ],
+        );
+        assert!(v.tick(&t));
+        assert_eq!(sequence(v), (2, PalSpriteID { sprite: 3739, pal: 17 }));
+        v.set_first_sprite(3740);
+        v.record.set_progress(15);
+        assert!(v.tick(&t));
+        assert_eq!(sequence(v), (1, PalSpriteID { sprite: 3737, pal: 0 }));
+
+        for (duration, alive, left) in [(0, true, u16::MAX), (1, false, 0), (u16::MAX, true, 65534)] {
+            let v = effect(EffectVehicleType::EV_BREAKDOWN_SMOKE, 3740, u8::MAX);
+            v.set_animation_state(duration);
+            assert_eq!(v.tick(&t), alive, "duration {duration}");
+            assert_eq!((v.record.progress(), v.first_sprite()), (0, 3737));
+            assert_eq!(v.animation_state(), left);
+            observe(|o| assert_eq!(o.viewports, 1));
+        }
+    }
+    /// Store `seq` in the effect's sprite sequence.
+    #[expect(unsafe_code, reason = "stores to the test's own record")]
+    fn set_sequence(v: EffectVehicle, seq: &[crate::gfx_type::PalSpriteID]) {
+        // SAFETY: The test's live record; no reference to it lives here.
+        unsafe {
+            let mut sprites = (*v.record.0.as_ptr()).sprite_seq;
+            sprites.seq[..seq.len()].copy_from_slice(seq);
+            sprites.count = seq.len() as u32;
+            (*v.record.0.as_ptr()).sprite_seq = sprites;
+        }
+    }
+    /// The length of the effect's sprite sequence and its first sprite.
+    #[expect(unsafe_code, reason = "reads the test's own record")]
+    fn sequence(v: EffectVehicle) -> (u32, crate::gfx_type::PalSpriteID) {
+        // SAFETY: The test's live record.
+        let sprites = unsafe { (*v.record.0.as_ptr()).sprite_seq };
+        (sprites.count, sprites.seq[0])
+    }
+
+    /// A large explosion ends at its last sprite, and only there: the increment wraps.
+    #[test]
+    fn large_explosion_ends_after_its_last_sprite() {
+        let t = tables(None);
+        for (sprite, next) in [(u32::MAX, Some(0)), (3723, Some(3724)), (3724, None)] {
+            let v = effect(EffectVehicleType::EV_EXPLOSION_LARGE, sprite, 3);
+            assert_eq!(v.tick(&t).then(|| v.first_sprite()), next, "sprite {sprite}");
+        }
+    }
+
+    /// At `ME(1)` of a floating bubble, `z_pos > 180` bursts it without a draw; otherwise it
+    /// bursts with a chance of 1 in 96 over the low 16 bits of one draw. A burst plays the
+    /// generator's failure; without one the bubble floats on. At `ME(0)` the bubble ends.
+    #[test]
+    fn floating_bubble_bursts_above_180_or_by_chance() {
+        AMBIENT.set(true);
+        let t = tables(None);
+        let fail = SoundID::from(SoundFx::SND_2F_BUBBLE_GENERATOR_FAIL).base();
+        for (z, random, draws, burst) in [
+            (180, 0, 1, true),
+            (180, 682, 1, true),
+            (180, 683, 1, false),
+            (180, 65536, 1, true),
+            (181, 683, 0, true),
+        ] {
+            RANDOM.set(random);
+            let v = bubble(10, 20, z, 1, 3);
+            assert!(v.tick(&t));
+            observe(|o| {
+                assert_eq!(o.draws, draws, "z {z}, random {random}");
+                assert_eq!(o.sounds, if burst { vec![fail] } else { vec![] });
+            });
+            assert_eq!(v.spritenum(), if burst { 5 } else { 1 }, "z {z}, random {random}");
+            assert_eq!((v.record.z_pos(), v.animation_state()), (z + 1, 0));
+        }
+        assert!(!bubble(0, 0, 0, 5, 3).tick(&t));
+    }
+
+    /// At `ME(2)` a bubble over the bubble catcher starts its animation, and over an industry
+    /// tile of other graphics it does not. The tile's state is `Deleted`, so that starting it
+    /// leaves the process-wide list as it is.
+    #[test]
+    fn absorbed_bubble_animates_only_the_bubble_catcher() {
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let tile = TileIndex::from_base(64);
+        let mut map = TestMap::new(6, 6);
+        map.set_tile_type(tile, TileType::MP_INDUSTRY);
+        let t = tables_over_the_map();
+        let animation = Box::leak(Box::new(crate::animated_tile::Services {
+            shared: Box::leak(Box::new(Services {
+                mark_dirty: crate::test_tables::noop1,
+                ..*t.shared
+            })),
+            ..crate::test_tables::ANIMATION
+        }));
+        let previous = crate::animated_tile::exchange(animation);
+        let state = |set: Option<AnimatedTileState>| {
+            let world = crate::map_func::World::new(t.shared);
+            if let Some(state) = set {
+                world.set_animated_tile_state(tile, state);
+            }
+            world.get_animated_tile_state(tile)
+        };
+        for (gfx, animated) in [
+            (IndustryGfx::GFX_BUBBLE_GENERATOR, AnimatedTileState::Deleted),
+            (IndustryGfx::GFX_BUBBLE_CATCHER, AnimatedTileState::Animated),
+        ] {
+            GFX.set(gfx);
+            state(Some(AnimatedTileState::Deleted));
+            assert!(bubble(10, 20, 100, 6, 77).tick(&t));
+            assert_eq!(state(None), animated, "graphics {}", gfx.base());
+        }
+        crate::animated_tile::exchange(previous);
     }
 }

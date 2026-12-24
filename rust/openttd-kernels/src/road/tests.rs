@@ -988,8 +988,6 @@ mod controller {
             companies.identity(&crate::test_tables::COMPANY_IDENTITY)
         };
         static SERVICE_PENALTY: Cell<u32> = const { Cell::new(0) };
-        static SERVICE_ORDERS: Cell<*mut crate::orders::VehicleOrders> =
-            const { Cell::new(std::ptr::null_mut()) };
     }
     extern "C" fn service_depot_index(tile: u32) -> u16 {
         assert_eq!(tile, SERVICE_DEPOT.get().base());
@@ -1049,6 +1047,87 @@ mod controller {
             crate::ground_vehicle::GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying()
         ));
         DEPOT_ORDERS.set(DEPOT_ORDERS.get() + 1);
+    }
+
+    /// A road vehicle of company 0, which services its road vehicles every day, over this
+    /// thread's map, with the tables `CheckIfRoadVehNeedsService` reaches. Each order it is
+    /// given is observed by [`service_start_stop_dirty`].
+    fn service_fixture() -> Fixture {
+        /* The pf.yapf road settings the search reads, at their defaults. */
+        let yapf = Box::leak(Box::new([10_000_u32, 200, 300, 800, 800, 1500, 100]));
+        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
+            maximum_go_to_depot_penalty: SERVICE_PENALTY.with(Cell::as_ptr).cast_const(),
+            max_search_nodes: &raw const yapf[0],
+            road_slope_penalty: &raw const yapf[1],
+            road_crossing_penalty: &raw const yapf[2],
+            road_stop_penalty: &raw const yapf[3],
+            road_stop_occupied_penalty: &raw const yapf[4],
+            road_stop_bay_occupied_penalty: &raw const yapf[5],
+            road_curve_penalty: &raw const yapf[6],
+            no_servicing_if_no_breakdowns: Box::leak(Box::new(false)),
+            vehicle_breakdowns: Box::leak(Box::new(0)),
+            ..crate::settings_type::SettingAddresses::NULL
+        }));
+        let movement = Box::leak(Box::new(crate::movement::MovementServices {
+            road_type_speed: service_road_type_speed,
+            ..crate::test_tables::MOVEMENT
+        }));
+        let shared: &'static crate::services::Services =
+            Box::leak(Box::new(crate::services::Services {
+                map: crate::map_func::fixture::statics(),
+                settings,
+                movement,
+                depot_index: service_depot_index,
+                ..SHARED
+            }));
+        movement.shared = shared;
+        let mut f = Fixture::new(CompanyID::from_base(0), shared);
+        let commands = Box::leak(Box::new(crate::services::CommandServices {
+            company: service_company,
+            ..crate::test_tables::COMMANDS
+        }));
+        let transactions = Box::leak(Box::new(crate::fleet::transactions::Services {
+            commands,
+            ..crate::test_tables::FLEET_TRANSACTIONS
+        }));
+        let maintenance = Box::leak(Box::new(crate::vehicle::maintenance::Services {
+            clock: Box::leak(Box::new(crate::timer_game_common::ClockServices {
+                using_wallclock_units: service_wallclock,
+                ..crate::test_tables::CLOCK
+            })),
+            company: SERVICE_IDENTITY.with(|i| *i),
+            shared,
+            transaction: transactions,
+            ..crate::test_tables::MAINTENANCE
+        }));
+        crate::timer_game_common::set_economy_date(
+            crate::timer_game_economy::EconomyDate::from_base(1),
+        );
+        movement.vehicle = f.leaves.vehicle;
+        /* IsChainInDepot reads the map through the ground services' shared table. */
+        let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
+            capabilities: Box::leak(Box::new(
+                crate::engine_capabilities::test_table_with_shared(shared),
+            )),
+            ..GROUND_VEHICLE
+        }));
+        f.leaves = Box::leak(Box::new(Leaves {
+            ground: Box::leak(Box::new(GroundServices { physics })),
+            vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
+                maintenance,
+                orders: service_orders,
+                ..*f.game().vs
+            })),
+            ..*f.leaves
+        }));
+        movement.orders = &crate::test_tables::ORDERS;
+        BUS.set(true);
+        f.state().roadtype = RoadType::ROADTYPE_ROAD;
+        let v = VehicleRef::of(f.record);
+        SERVICE_VEHICLE.set(Some((v, v.index().base() as i32)));
+        crate::window_func::testing::take();
+        crate::window_func::testing::observe(Some(service_start_stop_dirty));
+        f
     }
 
     /// `CheckIfRoadVehNeedsService` (`roadveh_cmd.cpp`) of a stopped bus due for service
@@ -1118,83 +1197,7 @@ mod controller {
         };
         install(&base);
 
-        /* The pf.yapf road settings the search reads, at their defaults. */
-        let yapf = [10_000_u32, 200, 300, 800, 800, 1500, 100];
-        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            maximum_go_to_depot_penalty: SERVICE_PENALTY.with(Cell::as_ptr).cast_const(),
-            max_search_nodes: &raw const yapf[0],
-            road_slope_penalty: &raw const yapf[1],
-            road_crossing_penalty: &raw const yapf[2],
-            road_stop_penalty: &raw const yapf[3],
-            road_stop_occupied_penalty: &raw const yapf[4],
-            road_stop_bay_occupied_penalty: &raw const yapf[5],
-            road_curve_penalty: &raw const yapf[6],
-            no_servicing_if_no_breakdowns: Box::leak(Box::new(false)),
-            vehicle_breakdowns: Box::leak(Box::new(0)),
-            ..crate::settings_type::SettingAddresses::NULL
-        }));
-        let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            road_type_speed: service_road_type_speed,
-            ..crate::test_tables::MOVEMENT
-        }));
-        let shared: &'static crate::services::Services =
-            Box::leak(Box::new(crate::services::Services {
-                map: crate::map_func::fixture::statics(),
-                settings,
-                movement,
-                depot_index: service_depot_index,
-                ..SHARED
-            }));
-        movement.shared = shared;
-        let mut f = Fixture::new(CompanyID::from_base(0), shared);
-        let commands = Box::leak(Box::new(crate::services::CommandServices {
-            company: service_company,
-            ..crate::test_tables::COMMANDS
-        }));
-        let transactions = Box::leak(Box::new(crate::fleet::transactions::Services {
-            commands,
-            ..crate::test_tables::FLEET_TRANSACTIONS
-        }));
-        let maintenance = Box::leak(Box::new(crate::vehicle::maintenance::Services {
-            clock: Box::leak(Box::new(crate::timer_game_common::ClockServices {
-                using_wallclock_units: service_wallclock,
-                ..crate::test_tables::CLOCK
-            })),
-            company: SERVICE_IDENTITY.with(|i| *i),
-            shared,
-            transaction: transactions,
-            ..crate::test_tables::MAINTENANCE
-        }));
-        crate::timer_game_common::set_economy_date(
-            crate::timer_game_economy::EconomyDate::from_base(1),
-        );
-        movement.vehicle = f.leaves.vehicle;
-        /* IsChainInDepot reads the map through the ground services' shared table. */
-        let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
-            capabilities: Box::leak(Box::new(
-                crate::engine_capabilities::test_table_with_shared(shared),
-            )),
-            ..GROUND_VEHICLE
-        }));
-        f.leaves = Box::leak(Box::new(Leaves {
-            ground: Box::leak(Box::new(GroundServices { physics })),
-            vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
-                maintenance,
-                orders: service_orders,
-                ..*f.game().vs
-            })),
-            ..*f.leaves
-        }));
-        // SAFETY: The fixture's live record.
-        let orders = unsafe { (*f.record).orders };
-        SERVICE_ORDERS.set(orders);
-        movement.orders = &crate::test_tables::ORDERS;
-        BUS.set(true);
-        f.state().roadtype = RoadType::ROADTYPE_ROAD;
-        let v = VehicleRef::of(f.record);
-        SERVICE_VEHICLE.set(Some((v, v.index().base() as i32)));
-        crate::window_func::testing::take();
-        crate::window_func::testing::observe(Some(service_start_stop_dirty));
+        let mut f = service_fixture();
 
         /* A stopped vehicle with no order heading north-east, due for service. */
         let day = |f: &mut Fixture, penalty: u32| {
@@ -1208,7 +1211,7 @@ mod controller {
                 r.dest_tile = TileIndex::from_base(42);
                 r.cur_speed = 0;
                 (*r.ground).flags = 0;
-                (*orders).current_order = crate::orders::Order {
+                (*r.orders).current_order = crate::orders::Order {
                     r#type: OrderType::OT_NOTHING.to_underlying(),
                     flags: 0,
                     dest: 0,
@@ -1272,5 +1275,389 @@ mod controller {
         );
         assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
         crate::window_func::testing::observe(None);
+    }
+
+    /// `CheckIfRoadVehNeedsService` of a chain on a depot tile. While the front moves, or a
+    /// part is still outside, the vehicle gets an order to that depot, at distance zero, which
+    /// clears its path. Only a stationary chain wholly in the depot is serviced there.
+    #[test]
+    #[expect(unsafe_code, reason = "stores to and reads the fixture's two records")]
+    fn only_a_stationary_chain_wholly_in_the_depot_is_serviced() {
+        /* The search statics and the dates are process-wide, and the ground vehicle accessors
+         * check through the process-wide native policy: run in a child process. */
+        if crate::services_assert::isolate_test_check(
+            "road::tests::controller::only_a_stationary_chain_wholly_in_the_depot_is_serviced",
+            record_check,
+        ) {
+            return;
+        }
+        const DEPOT: TileIndex = TileIndex::from_base(3091);
+        const IN_DEPOT: u8 = 254; // `RVSB_IN_DEPOT`
+        let _types = DefaultRoadTypes::new();
+        let mut map = crate::map_func::fixture::TestMap::new(6, 6);
+        map.set_tile_type(DEPOT, crate::tile_type::TileType::MP_ROAD);
+        map.set_m5(
+            DEPOT,
+            crate::road_map::RoadTileType::Depot.to_underlying() << 6,
+        );
+        let f = service_fixture();
+        let engine = Box::leak(Box::new(crate::engine::Lifecycle::default()));
+        engine.reliability = 0x9876;
+        let f = Fixture {
+            leaves: Box::leak(Box::new(Leaves {
+                vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
+                    engine_pool: crate::test_kit::TestEngines::one(
+                        crate::engine_type::EngineID::from_base(0),
+                        engine,
+                    ),
+                    ..*f.game().vs
+                })),
+                ..*f.leaves
+            })),
+            record: f.record,
+        };
+        crate::timer_game_common::set_economy_date(
+            crate::timer_game_economy::EconomyDate::from_base(0x0102_0304),
+        );
+        crate::timer_game_common::set_calendar_date(
+            crate::timer_game_calendar::CalendarDate::from_base(-0x1_2345),
+        );
+        SERVICE_PENALTY.set(300);
+        SERVICE_DEPOT.set(DEPOT);
+        let front = VehicleRef::of(f.record);
+        let tail = VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
+            std::ptr::null_mut(),
+            crate::vehicle_type::VehicleType::VEH_ROAD,
+        ));
+        tables::link(front, tail);
+        for (speed, tail_state, serviced) in
+            [(5, IN_DEPOT, false), (0, 1, false), (0, IN_DEPOT, true)]
+        {
+            DEPOT_ORDERS.set(0);
+            for (v, state) in [(front, IN_DEPOT), (tail, tail_state)] {
+                v.set_tile(DEPOT);
+                v.set_cur_speed(speed);
+                v.set_date_of_last_service(crate::timer_game_economy::EconomyDate::from_base(0));
+                v.set_date_of_last_service_newgrf(
+                    crate::timer_game_calendar::CalendarDate::from_base(7),
+                );
+                v.set_breakdowns_since_last_service(5);
+                v.set_reliability(0x1234);
+                v.set_breakdown_chance(12);
+                // SAFETY: The live record's own road state.
+                unsafe { (*v.road()).fields.state = state };
+            }
+            front.set_dest_tile(TileIndex::from_base(42));
+            // SAFETY: The front's live order and road states.
+            unsafe {
+                (*(*f.record).orders).current_order = crate::orders::Order::default();
+                (*front.road()).path = vec![PathElement { trackdir: 10, tile: 10815 }];
+            }
+            f.game().check_if_road_veh_needs_service(Part::of(front));
+            let case = format!("speed {speed}, tail state {tail_state}");
+            for v in [front, tail] {
+                assert_eq!(
+                    (
+                        v.date_of_last_service().base(),
+                        v.date_of_last_service_newgrf().base(),
+                        v.breakdowns_since_last_service(),
+                        v.reliability(),
+                        v.breakdown_chance(),
+                    ),
+                    if serviced {
+                        (0x0102_0304, -0x1_2345, 0, 0x9876, 3)
+                    } else {
+                        (0, 7, 5, 0x1234, 12)
+                    },
+                    "{case}"
+                );
+            }
+            assert_eq!(DEPOT_ORDERS.get(), u32::from(!serviced), "{case}");
+            // SAFETY: The front's live road state.
+            let path = unsafe { (&(*front.road()).path).len() };
+            assert_eq!(
+                (front.dest_tile(), path),
+                if serviced {
+                    (TileIndex::from_base(42), 1)
+                } else {
+                    (DEPOT, 0)
+                },
+                "{case}"
+            );
+        }
+        assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
+        crate::window_func::testing::observe(None);
+    }
+
+    /// `RoadVehicle::Tick` of a front engine wraps `tick_counter`, `running_ticks` and
+    /// `current_order_time`, a stopped one without counting a running tick. A breakdown under
+    /// way ends the controller after them.
+    #[test]
+    fn a_front_engine_s_tick_wraps_its_counters() {
+        let map = crate::map_func::fixture::TestMap::new(6, 6);
+        let mut f = Fixture::new(LOCAL, map.shared());
+        let v = VehicleRef::of(f.record);
+        v.set_breakdown_ctr(1);
+        for (status, running) in [
+            (VehStates::default(), 0),
+            (VehStates::from_element(VehState::Stopped), u8::MAX),
+        ] {
+            v.set_vehstatus(status);
+            v.set_tick_counter(u8::MAX);
+            v.set_running_ticks(u8::MAX);
+            v.set_current_order_time(i32::MAX);
+            v.set_breakdown_delay(5);
+            let part = f.part();
+            assert!(f.game().tick(part));
+            assert_eq!(
+                (v.tick_counter(), v.running_ticks(), v.current_order_time()),
+                (0, running, i32::MIN)
+            );
+            assert_eq!(v.breakdown_delay(), 4);
+        }
+    }
+
+    thread_local! {
+        /// The property callback's answers for the length of the front and of the part behind
+        /// it, and for the speed.
+        static ANSWERS: Cell<[u16; 3]> = const { Cell::new([0; 3]) };
+        static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> =
+            const { Cell::new(std::ptr::null()) };
+        static LENGTH_CHANGED: Cell<u32> = const { Cell::new(0) };
+    }
+    extern "C" fn cache_resolver() -> *const crate::newgrf_vehicle::Services {
+        RESOLVER.get()
+    }
+    extern "C" fn length_changed(_: VehicleRef) {
+        LENGTH_CHANGED.set(LENGTH_CHANGED.get() + 1);
+    }
+    #[expect(unsafe_code, reason = "reads the evaluating record")]
+    extern "C" fn answer_property(
+        _: *const crate::newgrf_spritegroup::SpriteGroup,
+        ro: *mut crate::newgrf_spritegroup::ResolverObject,
+    ) -> crate::newgrf_spritegroup::ResultValue {
+        use crate::newgrf_spritegroup::ResolverResult;
+        // SAFETY: The evaluator passes its live vehicle record.
+        let (property, engine) = unsafe {
+            (
+                (*ro).callback_param1,
+                crate::newgrf_vehicle::test_self_scope(ro).self_type.base(),
+            )
+        };
+        let [front, part, speed] = ANSWERS.get();
+        let answer = match property {
+            0x15 => speed,
+            // The cargo age period always keeps the engine's.
+            0x22 => crate::newgrf_callbacks::CALLBACK_FAILED,
+            0x23 if engine == 0 => front,
+            0x23 => part,
+            _ => panic!("property {property:#x}"),
+        };
+        if answer == crate::newgrf_callbacks::CALLBACK_FAILED {
+            return ResolverResult::Monostate.into();
+        }
+        ResolverResult::CallbackResult(answer).into()
+    }
+    extern "C" fn property_groups() -> *const crate::newgrf_spritegroup::Services {
+        thread_local! {
+            static TABLE: &'static crate::newgrf_spritegroup::Services =
+                Box::leak(Box::new(crate::newgrf_spritegroup::native_table(answer_property)));
+        }
+        TABLE.with(|t| std::ptr::from_ref(*t))
+    }
+
+    /// `RoadVehUpdateCache` with version 8 engines. A failed length callback takes the
+    /// engine's `shorten_factor`; a result of 8 or more reports the unknown result once, for
+    /// the file of that part's engine, and is clamped to 7. A failed speed callback takes the
+    /// engine's speed, and an answer is in units of 2 km-ish/h, stored in halves. Each part
+    /// keeps its engine's cargo age period. `VehicleLengthChanged` runs only under
+    /// `same_length`, for each part whose length changed.
+    #[test]
+    #[expect(unsafe_code, reason = "a field-sized store to the fixture's record")]
+    fn update_cache_takes_the_callback_results_or_the_engine_s_properties() {
+        const FAILED: u16 = crate::newgrf_callbacks::CALLBACK_FAILED;
+        const PART_FILE: u32 = 0x5241_4232;
+        let engine = |grfid, shorten_factor, max_speed, cargo_age_period| {
+            let mut file = crate::newgrf::GRFFile::new();
+            file.grfid = grfid;
+            file.grf_version = 8;
+            let mut engine = crate::engine::Lifecycle::default();
+            engine.r#type = VehicleType::VEH_ROAD;
+            engine.vehicle_info_type = VehicleType::VEH_ROAD;
+            engine.vehicle_info = crate::engine::records::VehicleInfo {
+                road: crate::engine::records::RoadVehicleInfo {
+                    shorten_factor,
+                    max_speed,
+                    visual_effect: 0x40, // `VE_DISABLE_EFFECT`
+                    ..Default::default()
+                },
+            };
+            engine.info.cargo_age_period = cargo_age_period;
+            engine.bindings.grf_prop.grfid = grfid;
+            engine.bindings.grf_prop.grffile = std::ptr::from_ref(Box::leak(Box::new(file))).cast();
+            engine
+        };
+        // The report looks its config up by the part's engine: the front's file has none.
+        crate::newgrf_commons::callback_tests::with_config(
+            PART_FILE,
+            crate::newgrf_config::GRFBugs::EMPTY,
+            || {
+                use crate::newgrf_commons::callback_tests::reports;
+                let _store = crate::newgrf_spritegroup::temp_store_lock();
+                let map = crate::map_func::fixture::TestMap::new(6, 6);
+                let mut engines = crate::test_kit::TestEngines::new();
+                for (id, engine) in [
+                    (0, engine(0x5241_4231, 2, 99, 29)),
+                    (9, engine(PART_FILE, 4, 50, 31)),
+                ] {
+                    let engine = engines.add(crate::engine_type::EngineID::from_base(id), engine);
+                    crate::newgrf_vehicle::give_test_group(engine.0.as_ptr());
+                }
+                let mut f = Fixture::new(LOCAL, map.shared());
+                RESOLVER.set(Box::leak(Box::new(
+                    crate::newgrf_vehicle::TEST_TABLE
+                        .with_capabilities(Box::leak(Box::new(
+                            crate::engine_capabilities::test_table_with_shared(f.game().ss)
+                                .with_pool(engines.slot()),
+                        )))
+                        .with_sprite_groups(property_groups),
+                )));
+                f.leaves = Box::leak(Box::new(Leaves {
+                    vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
+                        engine_pool: engines.slot(),
+                        length_changed,
+                        newgrf: cache_resolver,
+                        ..VEHICLE
+                    })),
+                    ..*f.leaves
+                }));
+                let front = VehicleRef::of(f.record);
+                let part = VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
+                    std::ptr::null_mut(),
+                    VehicleType::VEH_ROAD,
+                ));
+                tables::link(front, part);
+                // SAFETY: The fixture's live front record.
+                unsafe { (*f.record).first = f.record };
+                front.set_engine_type(crate::engine_type::EngineID::from_base(0));
+                part.set_engine_type(crate::engine_type::EngineID::from_base(9));
+                let mut update = |answers, same_length| {
+                    ANSWERS.set(answers);
+                    LENGTH_CHANGED.set(0);
+                    let v = f.part();
+                    f.game().road_veh_update_cache(v, same_length);
+                    (
+                        (
+                            front.gcache().cached_veh_length(),
+                            part.gcache().cached_veh_length(),
+                            front.gcache().cached_total_length(),
+                        ),
+                        front.cached_max_speed(),
+                        LENGTH_CHANGED.get(),
+                    )
+                };
+                assert_eq!(update([FAILED, 9, FAILED], true), ((6, 1, 7), 99, 2));
+                assert_eq!(reports(), [(0x11, 9)]);
+                assert_eq!(update([0, 3, 20], false), ((8, 5, 13), 80, 0));
+                assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, 0));
+                assert_eq!(update([0, 7, 20], true), ((8, 1, 9), 80, 1));
+                assert_eq!(reports(), []);
+                assert_eq!(
+                    [front, part].map(VehicleRef::cached_cargo_age_period),
+                    [29, 31]
+                );
+                assert_eq!(
+                    [front, part].map(|v| v.gcache().first_engine().base()),
+                    [u16::MAX, 0]
+                );
+            },
+        );
+    }
+
+    /// `RoadVehicle::GetCurrentMaxSpeed` of a front and one part behind it, over both
+    /// acceleration models, every state of each part, the visibility of each and the part's
+    /// direction, against the original's loop: the reversal test reads the front's state for
+    /// every part and ends the loop, a later curve replaces the limit instead of lowering it,
+    /// and only a visible part in the wormhole takes the bridge's.
+    #[test]
+    fn current_max_speed_follows_the_original_loop_over_every_state() {
+        const BRIDGE_TYPE: u8 = 9;
+        const WORMHOLE: u8 = 0xFF; // `RVSB_WORMHOLE`
+        thread_local! {
+            static MODEL: Cell<u8> = const { Cell::new(0) };
+        }
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let bridge = crate::bridge::bridge_spec(u32::from(BRIDGE_TYPE));
+        let bridge_speed = bridge.speed();
+        bridge.set_speed(37);
+        let mut map = crate::map_func::fixture::TestMap::new(6, 6);
+        // A bridge head: the bridge bit of `m5`, and the type in bits 2 to 5 of `m6`.
+        map.set_tile_type(TILE, crate::tile_type::TileType::MP_TUNNELBRIDGE);
+        map.set_m5(TILE, 1 << 7);
+        map.set_m6(TILE, BRIDGE_TYPE << 2);
+        let settings = crate::settings_type::SettingAddresses {
+            roadveh_acceleration_model: MODEL.with(Cell::as_ptr).cast_const(),
+            ..crate::settings_type::SettingAddresses::NULL
+        };
+        let map = map.with_shared(|shared| shared.settings = &raw const settings);
+        let mut f = Fixture::new(LOCAL, map.shared());
+        let front = f.part();
+        let mut g = Fixture::new(LOCAL, map.shared());
+        let part = g.part();
+        tables::link(front.v, part.v);
+        let vehstatus = |hidden| {
+            if hidden {
+                VehStates::from_element(VehState::Hidden)
+            } else {
+                VehStates::default()
+            }
+        };
+        for (model, state) in (0..2).flat_map(|m| (0..=u8::MAX).map(move |s| (m, s))) {
+            MODEL.set(model);
+            front.set_state(state);
+            // `uint16_t` members, spread over their range by the two states.
+            let order = u16::from(state) * 257;
+            crate::orders::current_order(front.v).set_max_speed(order);
+            for part_state in 0..=u8::MAX {
+                part.set_state(part_state);
+                let track = u16::from(part_state) * 257;
+                front.v.gcache().set_cached_max_track_speed(track);
+                for case in 0..8_u8 {
+                    let hidden = [case & 1 != 0, case & 2 != 0];
+                    let direction = case >> 2;
+                    front.v.set_vehstatus(vehstatus(hidden[0]));
+                    part.v.set_vehstatus(vehstatus(hidden[1]));
+                    front.v.set_direction(Direction::DIR_NE);
+                    part.v.set_direction(Direction::from_underlying(direction));
+
+                    let track = i32::from(track);
+                    let mut expected = track;
+                    for (state_of_part, hidden, direction) in
+                        [(state, hidden[0], 1), (part_state, hidden[1], direction)]
+                    {
+                        if model == 1 {
+                            // `IsReversingRoadTrackdir` of the front's state.
+                            if state <= 0x0F && state & 7 >= 6 {
+                                expected = track / 2;
+                                break;
+                            } else if direction & 1 == 0 {
+                                expected = track * 3 / 4;
+                            }
+                        }
+                        if state_of_part == WORMHOLE && !hidden {
+                            expected = expected.min(37 * 2);
+                        }
+                    }
+                    assert_eq!(
+                        super::super::current_max_speed(map.shared(), front.v),
+                        expected.min(i32::from(order) * 2),
+                        "model {model}, states {state} and {part_state}, case {case}"
+                    );
+                }
+            }
+        }
+        bridge.set_speed(bridge_speed);
     }
 }

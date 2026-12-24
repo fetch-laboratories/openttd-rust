@@ -804,7 +804,7 @@ pub struct LabelObject<T> {
 }
 
 #[cfg(test)]
-mod callback_tests {
+pub(crate) mod callback_tests {
     use crate::industrytype::NativeVec;
     use crate::newgrf::{GRFFile, GRFFileRef};
     use crate::newgrf_callbacks::CallbackID;
@@ -815,7 +815,7 @@ mod callback_tests {
     /// Run `f` with the current config list holding one config of `grfid`, named by its
     /// file `grf-<grfid in hex>`, with `bugs`; the config's bugs after `f`.
     #[expect(unsafe_code, reason = "the test's own live config")]
-    fn with_config(grfid: u32, bugs: GRFBugs, f: impl FnOnce()) -> GRFBugs {
+    pub(crate) fn with_config(grfid: u32, bugs: GRFBugs, f: impl FnOnce()) -> GRFBugs {
         let _guard = crate::town::tests::GLOBAL_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -837,7 +837,7 @@ mod callback_tests {
 
     /// The callback and result of each `ErrorUnknownCallbackResult` report, read from its
     /// second debug line's `GetString` of `STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT`.
-    fn reports() -> Vec<(u64, u64)> {
+    pub(crate) fn reports() -> Vec<(u64, u64)> {
         take()
             .into_iter()
             .filter_map(|effect| match effect {

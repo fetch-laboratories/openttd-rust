@@ -3252,16 +3252,6 @@ pub(crate) unsafe fn invalidate_target(leaves: *const Leaves, station: StationID
         w.station_removed(station);
     });
 }
-/// `AircraftEventHandler`, for the native test entry.
-/// # Safety
-/// As `update_aircraft_cache`.
-#[cfg(feature = "native-test-support")]
-pub(crate) unsafe fn event(leaves: *const Leaves, id: Vehicle, pass: bool) -> bool {
-    crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
-    with_world!(leaves, |w| {
-        w.aircraft_event_handler(id, u32::from(pass))
-    })
-}
 
 /* The exports below share one contract.
  * # Safety
@@ -3273,15 +3263,6 @@ pub(crate) unsafe fn event(leaves: *const Leaves, id: Vehicle, pass: bool) -> bo
 /// returns before it counts an entry.
 pub(crate) fn tick(leaves: &Leaves, id: Vehicle) -> bool {
     with_world!(leaves, |w| { w.tick(id) })
-}
-/// `Aircraft::Tick` for the kept native fixture `tools/migration/windows-abi/aircraft.inc`; it
-/// leaves with that fixture.
-/// # Safety
-/// See the shared export contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_tick_abi(leaves: *const Leaves, id: Vehicle) -> u8 {
-    // SAFETY: As the shared export contract.
-    u8::from(tick(unsafe { &*leaves }, id))
 }
 /// `Aircraft::OnNewCalendarDay`, for the scheduler's dispatch over a live aircraft.
 pub(crate) fn on_new_calendar_day(leaves: &Leaves, id: Vehicle) {
@@ -3346,7 +3327,7 @@ pub(crate) fn get_aircraft_flight_level_bounds(
 /// # Safety
 /// `flags` addresses a live, initialized and writable flags byte that nothing else reads or
 /// writes during the call. In the game it is the `flags` member of `v`'s aircraft or disaster
-/// owner; the native ABI probe supplies a byte of its own.
+/// owner.
 pub(crate) unsafe fn get_aircraft_flight_level(
     leaves: &Leaves,
     v: VehicleRef,

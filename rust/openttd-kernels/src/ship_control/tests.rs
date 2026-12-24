@@ -252,13 +252,7 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
     v.v.set_x_pos(70_000);
     v.v.set_y_pos(-40_000);
     v.set_state(TrackBits::TRACK_BIT_X);
-    // SAFETY: The test's live owner.
-    unsafe {
-        crate::ship_yapf::openttd_rust_ship_path_push(
-            openttd_rust_ship_state_path(v.s.as_ptr()),
-            Trackdir::TRACKDIR_X_NE.to_underlying(),
-        );
-    }
+    v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
 
     let t = Tables::new(&leaves, &s);
     reverse_ship_into_trackdir(&t, v, Trackdir::TRACKDIR_LOWER_E);

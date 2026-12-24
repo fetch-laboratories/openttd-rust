@@ -971,27 +971,6 @@ pub extern "C" fn openttd_rust_water_regions() -> *mut Regions {
     unsafe { *WATER_REGIONS.get() }
 }
 
-/// An owner for a probe's map of `size_x` by `size_y` tiles.
-/// # Safety
-/// `shared` is the live shared services table.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_water_new(
-    shared: *const Services,
-    size_x: u32,
-    size_y: u32,
-) -> *mut Regions {
-    let world = World::new(unsafe { &*shared });
-    Box::into_raw(Box::new(Regions::allocate(&world, size_x, size_y)))
-}
-
-/// Destroy an owner from [`openttd_rust_water_new`].
-/// # Safety
-/// `owner` came from [`openttd_rust_water_new`] and is destroyed once.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_water_destroy(owner: *mut Regions) {
-    drop(unsafe { Box::from_raw(owner) });
-}
-
 /// `InvalidateWaterRegion`.
 /// # Safety
 /// As the module contract.

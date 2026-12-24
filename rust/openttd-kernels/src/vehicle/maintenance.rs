@@ -712,42 +712,6 @@ entry!(
 
 // The C++ facades' entries. Each takes a live shell's record and the live vehicle table.
 
-/// `AgeVehicle`.
-/// # Safety
-/// `base` is the live vehicle table.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_age(v: VehicleRef, base: *const VehicleServices) {
-    age_vehicle(v, unsafe { &*base });
-}
-/// `DecreaseVehicleValue`.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_decrease_value(v: VehicleRef) {
-    decrease_vehicle_value(v);
-}
-/// `EconomyAgeVehicle`.
-/// # Safety
-/// `base` is the live vehicle table.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_economy_age(
-    v: VehicleRef,
-    base: *const VehicleServices,
-) {
-    economy_age_vehicle(v, unsafe { &*base });
-}
-/// `Vehicle::HandleBreakdown`.
-/// # Safety
-/// `base` is the live vehicle table.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_handle_breakdown_abi(
-    v: VehicleRef,
-    base: *const VehicleServices,
-) -> u8 {
-    u8::from(handle_breakdown(v, unsafe { &*base }))
-}
 /// `Vehicle::NeedsAutomaticServicing`.
 /// # Safety
 /// `base` is the live vehicle table.
