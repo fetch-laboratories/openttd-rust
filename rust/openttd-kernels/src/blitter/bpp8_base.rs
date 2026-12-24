@@ -79,7 +79,6 @@ impl<T: Sprites8bpp> SpriteEncoder for Blitter8bppBase<T> {
     }
 }
 
-#[expect(unsafe_code, reason = "reads and writes the screen in place")]
 impl<T: Sprites8bpp> Blitter for Blitter8bppBase<T> {
     fn screen_depth(&self) -> u8 {
         8
@@ -89,6 +88,7 @@ impl<T: Sprites8bpp> Blitter for Blitter8bppBase<T> {
         T::draw(bp, mode, zoom);
     }
 
+    #[expect(unsafe_code, reason = "recolours the screen in place")]
     fn draw_colour_mapping_rect(
         &self,
         dst: *mut c_void,
@@ -121,11 +121,13 @@ impl<T: Sprites8bpp> Blitter for Blitter8bppBase<T> {
         pixel(video, x, y, screen_pitch()).cast()
     }
 
+    #[expect(unsafe_code, reason = "writes the screen in place")]
     fn set_pixel(&self, video: *mut c_void, x: i32, y: i32, colour: PixelColour) {
         // SAFETY: The contract of `blitter`.
         unsafe { *pixel(video, x, y, screen_pitch()) = colour.p };
     }
 
+    #[expect(unsafe_code, reason = "writes the screen in place")]
     fn draw_line(&self, line: &Line) {
         let pitch = screen_pitch();
         draw_line_generic(line, |x, y| {
@@ -135,6 +137,7 @@ impl<T: Sprites8bpp> Blitter for Blitter8bppBase<T> {
         });
     }
 
+    #[expect(unsafe_code, reason = "writes the screen in place")]
     fn draw_rect(&self, video: *mut c_void, width: i32, mut height: i32, colour: PixelColour) {
         let pitch = screen_pitch() as isize;
         let mut p = video.cast::<u8>();
@@ -171,6 +174,7 @@ impl<T: Sprites8bpp> Blitter for Blitter8bppBase<T> {
         copy_rows(src, (dst.cast(), dst_pitch), width, height);
     }
 
+    #[expect(unsafe_code, reason = "moves the screen's pixels")]
     #[expect(
         clippy::cast_sign_loss,
         reason = "`MovePixels` takes the `int` sizes as `size_t`"

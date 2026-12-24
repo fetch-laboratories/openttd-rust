@@ -100,9 +100,11 @@ macro_rules! colour {
         /// 32 bit number; `ColourBGRA` on little-endian and `ColourARGB` on big-endian hosts.
         #[repr(C, align(4))]
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-        #[expect(missing_docs, reason = "the colour channels")]
         pub struct Colour {
-            $(pub $channel: u8,)+
+            $(
+                #[doc = concat!("The `", stringify!($channel), "` channel.")]
+                pub $channel: u8,
+            )+
         }
 
         impl Colour {
@@ -165,14 +167,20 @@ pub struct Palette {
 /// `DrawPixelInfo`: data about how and where to blit pixels.
 #[repr(C)]
 #[derive(Clone, Debug)]
-#[expect(missing_docs, reason = "the original names its fields alone")]
 pub struct DrawPixelInfo {
+    /// The buffer's first pixel.
     pub dst_ptr: *mut std::ffi::c_void,
+    /// The left of the area.
     pub left: i32,
+    /// The top of the area.
     pub top: i32,
+    /// The width of the area.
     pub width: i32,
+    /// The height of the area.
     pub height: i32,
+    /// Pixels from row to row.
     pub pitch: i32,
+    /// The zoom level.
     pub zoom: ZoomLevel,
 }
 
