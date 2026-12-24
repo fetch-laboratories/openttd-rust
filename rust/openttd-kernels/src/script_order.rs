@@ -1233,22 +1233,22 @@ fn make_go_to_depot(
     order_flags: ScriptOrderFlags,
     order: &mut Order,
 ) -> bool {
-    let mut odtf = OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::PartOfOrders);
+    let mut depot_order_type = OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::PartOfOrders);
     if order_flags.any(ScriptOrderFlags::OF_SERVICE_IF_NEEDED) {
-        odtf = odtf.set(OrderDepotTypeFlag::Service);
+        depot_order_type = depot_order_type.set(OrderDepotTypeFlag::Service);
     }
 
-    let mut odaf = OrderDepotActionFlags::EMPTY;
+    let mut action = OrderDepotActionFlags::EMPTY;
     if order_flags.any(ScriptOrderFlags::OF_STOP_IN_DEPOT) {
-        odaf = odaf.set(OrderDepotActionFlag::Halt);
+        action = action.set(OrderDepotActionFlag::Halt);
     }
     if order_flags.any(ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT) {
-        odaf = odaf.set(OrderDepotActionFlag::NearestDepot);
+        action = action.set(OrderDepotActionFlag::NearestDepot);
     }
 
-    let mut onsf = OrderNonStopFlags::EMPTY;
+    let mut non_stop_type = OrderNonStopFlags::EMPTY;
     if order_flags.any(ScriptOrderFlags::OF_NON_STOP_INTERMEDIATE) {
-        onsf = OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate);
+        non_stop_type = OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate);
     }
     let destination = if order_flags.any(ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT) {
         DestinationID::from(DepotID::Invalid)
@@ -1269,9 +1269,13 @@ fn make_go_to_depot(
             DestinationID::from_base((s.command.shared.depot_index)(destination.base()))
         }
     };
-    order
-        .edit()
-        .make_go_to_depot(destination, odtf, onsf, odaf, CargoType::CARGO_NO_REFIT);
+    order.edit().make_go_to_depot(
+        destination,
+        depot_order_type,
+        non_stop_type,
+        action,
+        CargoType::CARGO_NO_REFIT,
+    );
     true
 }
 
