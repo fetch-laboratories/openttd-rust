@@ -285,19 +285,6 @@ public:
 	}
 
 	/**
-	 * Scales the given value by the map size, where the given value is
-	 * for a 256 by 256 map.
-	 * @param n the value to scale
-	 * @return the scaled size
-	 */
-	static inline uint ScaleBySize(uint n)
-	{
-		/* Subtract 12 from shift in order to prevent integer overflow
-		 * for large values of n. It's safe since the min mapsize is 64x64. */
-		return CeilDiv(n << (Map::LogX() + Map::LogY() - 12), 1 << 4);
-	}
-
-	/**
 	 * Scales the given value by the maps circumference, where the given
 	 * value is for a 256 by 256 map
 	 * @param n the value to scale

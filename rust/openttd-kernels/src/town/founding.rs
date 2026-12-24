@@ -66,7 +66,6 @@ pub struct FoundingServices {
     pub allocate: extern "C" fn(Tile) -> TownRef,
     pub resolve: extern "C" fn(TownID) -> TownRef,
     pub can_allocate: extern "C" fn() -> bool,
-    pub scale_size: extern "C" fn(u32) -> u32,
     pub found_setting: extern "C" fn() -> TownFounding,
     pub layout_setting: extern "C" fn() -> TownLayout,
     pub initial_city_size: extern "C" fn() -> u8,
@@ -508,7 +507,8 @@ impl<'a> Founding<'a> {
         }
         // SAFETY: The setting's domain is the array's; the original indexes it unchecked.
         let value = unsafe { *NUM_INITIAL_TOWNS.get_unchecked(usize::from(number_towns)) };
-        observed!((self.s.scale_size)(value))
+        let size_y = crate::map_func::World::new(self.shared).size_y();
+        observed!(self.map().scale_by_size(size_y, value))
     }
     unsafe fn generate_town_name(
         &self,
@@ -1048,7 +1048,6 @@ crate::abi::layouts! {
         allocate,
         resolve,
         can_allocate,
-        scale_size,
         found_setting,
         layout_setting,
         initial_city_size,

@@ -38,7 +38,6 @@ struct OpenTTDTownFoundingServices {
 	OpenTTDTownRef (*allocate)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(allocate);
 	OpenTTDTownRef (*resolve)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(resolve);
 	bool (*can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate);
-	uint (*scale_size)(uint) noexcept OPENTTD_SERVICE_DEFAULT(scale_size);
 	TownFounding (*found_setting)() noexcept OPENTTD_SERVICE_DEFAULT(found_setting);
 	TownLayout (*layout_setting)() noexcept OPENTTD_SERVICE_DEFAULT(layout_setting);
 	uint8_t (*initial_city_size)() noexcept OPENTTD_SERVICE_DEFAULT(initial_city_size);

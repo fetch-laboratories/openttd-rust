@@ -44,7 +44,6 @@ inline uint32_t OpenTTDTownTile(const OpenTTDTownHandle *town) noexcept { return
 Town *OpenTTDTownShellByID(uint32_t id) noexcept;
 OpenTTDTownState *OpenTTDTownOwnerByID(uint32_t id) noexcept;
 OpenTTDTownRef OpenTTDTownResolveByID(uint32_t id) noexcept;
-inline uint OpenTTDMapScaleSize(uint n) noexcept { return Map::ScaleBySize(n); }
 inline bool OpenTTDExchangeGeneratingWorld(bool value) noexcept { return std::exchange(_generating_world, value); }
 void OpenTTDAssertTownGenerationContext() noexcept;
 #endif /* RUST_ENVIRONMENT_SERVICES_H */
