@@ -1512,6 +1512,7 @@ mod tests {
             }
             crate::window_func::testing::observe(None);
 
+            // SAFETY: Station 100's live flow map, which nothing changes until it is cleared below.
             let live0 = unsafe { &*GoodsEntry::flows(entry(100)) };
             // Origin 1's only share went to deleted station 102.
             assert!(live0.find(StationID::from_base(1)).is_none());
@@ -1523,6 +1524,7 @@ mod tests {
                     .is_none()
             );
             assert!(
+                // SAFETY: Station 101's live flow map, borrowed for this read.
                 unsafe { &*GoodsEntry::flows(entry(101)) }
                     .find(StationID::from_base(102))
                     .is_some()
@@ -1551,6 +1553,7 @@ mod tests {
                 ))
             );
 
+            // SAFETY: The fixture's own records, each freed once, after their last borrow.
             unsafe {
                 drop(pool);
                 drop(jobs);

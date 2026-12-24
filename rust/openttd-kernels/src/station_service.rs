@@ -845,7 +845,7 @@ unsafe fn update_station_waiting(
             storage.shared().random_range(limit)
         })
     };
-    let list = GoodsEntry::get_or_create_cargo(goods(Station::from(st), cargo));
+    let list = GoodsEntry::get_or_create_cargo(ge);
     let packet = CargoPacket::create(storage.shared(), index, amount as u16, source);
     // SAFETY: The goods entry's live list and the new packet, which no list holds.
     unsafe { StationCargoList::append(list, packet, next) };
@@ -1851,6 +1851,10 @@ fn show_or_update_filling_percent(
     }
 }
 /// `PrepareUnload`: prepare the vehicle to be unloaded.
+#[expect(
+    unsafe_code,
+    reason = "stages the live vehicles' lists over the station's entries"
+)]
 pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading) {
     let curr_station = Station::get(w.shared(), front_v.last_station_visited());
     unsafe {
@@ -2053,7 +2057,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                     let cargo_cap = u32::from(v.cargo_cap());
                     if cargo_cap < new_remaining {
                         /* Return some of the reserved cargo to not overload the vehicle. */
-                        let list = GoodsEntry::get_or_create_cargo(goods(st, cargo));
+                        let list = GoodsEntry::get_or_create_cargo(ge);
                         // SAFETY: The vehicle's and the station's live lists.
                         unsafe {
                             VehicleCargoList::return_(
@@ -2097,7 +2101,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             if map.types.assertions() {
                 native_check!(!payment.is_null());
             }
-            let list = GoodsEntry::get_or_create_cargo(goods(st, cargo));
+            let list = GoodsEntry::get_or_create_cargo(ge);
             // SAFETY: The vehicle's and the station's live lists and the vehicle's payment.
             amount_unloaded = unsafe {
                 VehicleCargoList::unload(
@@ -2183,7 +2187,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             /* If there's goods waiting at the station, and the vehicle
              * has capacity for it, load it on the vehicle. */
             if (v_cargo.action_count(MoveToAction::MTA_LOAD) > 0
-                || GoodsEntry::available_count(goods(st, cargo)) > 0)
+                || GoodsEntry::available_count(ge) > 0)
                 && may_load_under_exclusive_rights(st, v)
             {
                 if v_cargo.stored_count() == 0 {
@@ -2197,7 +2201,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                     cap_left =
                         cap_left.min(get_load_amount(v, l, vehicle_grf, unsafe { &*w.shared }));
                 }
-                let list = GoodsEntry::get_or_create_cargo(goods(st, cargo));
+                let list = GoodsEntry::get_or_create_cargo(ge);
                 // SAFETY: The station's and the vehicle's live lists.
                 let loaded = unsafe {
                     StationCargoList::load(

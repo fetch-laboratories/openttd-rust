@@ -516,7 +516,9 @@ pub unsafe extern "C" fn openttd_test_station_prepare(
     world: *const crate::station_service::World,
     loading: *const crate::station_service::Loading,
 ) {
-    crate::station_service::prepare_unload(front, unsafe { &*world }, unsafe { &*loading });
+    // SAFETY: The module's contract: live tables, not mutated during the call.
+    let (world, loading) = unsafe { (&*world, &*loading) };
+    crate::station_service::prepare_unload(front, world, loading);
 }
 /// `delete cp`, for the consoles' packets no list holds.
 ///
