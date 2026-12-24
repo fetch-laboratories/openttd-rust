@@ -2832,6 +2832,89 @@ mod tests {
         );
     }
 
+    /// `FixTTDDepots` deletes a depot from index 252 on whose tile is no depot or is another
+    /// depot's, and leaves a valid one and every depot below 252.
+    #[test]
+    fn invalid_depots_from_252_on_are_deleted() {
+        use crate::test_kit::leak;
+        use crate::test_tables as tables;
+        extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
+            COMMANDS.get()
+        }
+        extern "C" fn no_vehicle_walk(_: u32) -> Option<VehicleRef> {
+            unreachable!("an invalid depot clears no order")
+        }
+        #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+        thread_local! {
+            static COMMANDS: std::cell::Cell<*const crate::station_cmd::CommandServicesTable> =
+                const { std::cell::Cell::new(std::ptr::null()) };
+            static ORDERS: std::cell::Cell<*const crate::orders::Leaves> =
+                const { std::cell::Cell::new(std::ptr::null()) };
+        }
+        extern "C" fn orders_leaves() -> *const crate::orders::Leaves {
+            ORDERS.get()
+        }
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let fixture = crate::orders::tests::leaves();
+        let depots = crate::depot_base::fixture::TestDepots::new();
+        let mut map = TestMap::new(2, 2);
+        let tile = TileIndex::from_base;
+        for (index, depot) in [(5, 253), (6, 253)] {
+            map.set_tile_type(tile(index), TileType::MP_RAILWAY);
+            map.set_m5(tile(index), 0xC0);
+            map.set_m2(tile(index), depot);
+        }
+        let airport = crate::newgrf_airport::Services::with_shared(map.shared());
+        let saved = crate::newgrf_airport::exchange(&raw const airport);
+        let orders = crate::depot_base::fixture::orders_over(&map, &fixture, no_vehicle_walk);
+        ORDERS.set(orders);
+        let vehicle = leak(crate::vehicle::VehicleServices {
+            orders: orders_leaves,
+            ..*orders.base
+        });
+        let shared = Services {
+            station_commands,
+            ..*orders.shared()
+        };
+        let rail = leak(crate::rail_cmd::RailCommandServices {
+            shared: orders.shared(),
+            rail: leak(tables::RAIL_MAP),
+            cost: leak(tables::COMMAND_COSTS),
+            command: leak(tables::COMMANDS),
+            signal: std::ptr::null(),
+            train: leak(crate::train::Leaves {
+                vehicle,
+                ..tables::TRAIN_LEAVES
+            }),
+            crossing_with_competitor: tables::unreachable0,
+            make_crossing: tables::unreachable9,
+            make_road: tables::unreachable2,
+        });
+        COMMANDS.set(leak(crate::station_cmd::CommandServicesTable {
+            rail,
+            ..tables::STATION_COMMANDS
+        }));
+        for (index, xy) in [(251, 2), (252, 2), (253, 5), (254, 6)] {
+            depots.add_at(index, |d| d.xy = tile(xy));
+        }
+        let (mut savegame_type, mut ttdp_version) = (SavegameType::SGT_TTD, 0);
+        let services = OldLoaderServices {
+            load_ttd_main: unused_main,
+            load_tto_main: unused_main,
+            clock: std::ptr::null(),
+            savegame_type: &raw mut savegame_type,
+            shared: &raw const shared,
+            town_commands: std::ptr::null(),
+            ttdp_version: &raw mut ttdp_version,
+        };
+        let mut state = reading(&services, &[0]);
+        openttd_rust_oldloader_fix_ttd_depots(&raw mut state);
+        crate::newgrf_airport::exchange(saved);
+        assert!(iterate_depots().map(|d| d.index().base()).eq([251, 253]));
+    }
+
     /// The tables a deletion reads: an industry of no size reaches nothing else in them.
     fn deletion_table(
         shared: &'static crate::services::Services,

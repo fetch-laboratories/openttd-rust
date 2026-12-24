@@ -45,7 +45,7 @@
     "reason": "The kept generation test makes its town through native_test_support's openttd_test_town_new_at, whose declaration is one line, now that the production export that made a town at an index is gone.",
     "existing_alternatives": "Keeping the production export for a test alone.",
     "retirement_condition": "With the native industry generation test.",
-    "retiring_owner": "#635 PR 6 (the industry fixtures)"
+    "retiring_owner": "phase 5 (the native industry generation callbacks)"
   },
   {
     "kind": "growth",
@@ -58,6 +58,6 @@
     "reason": "One line each: the declaration of openttd_test_town_new_at, which replaces a deleted production export; the candidate's DeleteDepot, with its orders table, which leaves src/ with its last game caller; and the candidate's RebuildTownCaches, which was a one-line wrapper in the deleted town_sl.cpp.",
     "existing_alternatives": "Keeping the three wrappers in the game for the fixtures alone.",
     "retirement_condition": "With the founding probe, the depot fixture's consoles and the house resolver console.",
-    "retiring_owner": "#635 PR 6 (the town and house consoles); #736 (the others)"
+    "retiring_owner": "phase 5 (the house resolver shells and their console); #635 PR 6 (the depot fixture, with the town console); #736 (the founding probe)"
   }
 ]

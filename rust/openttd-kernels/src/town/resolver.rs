@@ -16,8 +16,8 @@
 //! `house_get_variable`, `house_get_debug_id`, `house_get_scope`, `town_get_scope`, and
 //! `get_simple_house_callback`.
 //!
-//! `ResolverServices` references `Leaves`, `Services`, `newgrf_storage::Services`, and native readers (
-//! `stage`, `age`, `random_bits`, `random_triggers`), backing the `extern "C"` exports
+//! `ResolverServices` references `Leaves`, `Services`, `newgrf_storage::Services`, and native readers
+//! (`stage`, `age`, `random_bits`, `random_triggers`), backing the `extern "C"` exports
 //! (`openttd_rust_house_*`, `openttd_rust_town_variable`, `openttd_rust_town_scope*`).
 //! `HouseSpec` (`crate::house` / `crate::house_definition`) and `GRFFile` (`crate::newgrf`)
 //! records live in Rust and are viewed in place by C++; the storages of a town's `psa_list`, packed house tile fields, and C++-built resolver objects hosting optional town scopes
