@@ -368,7 +368,7 @@ def missing(records: list[str]) -> list[str]:
 
 def stations(records: list[str]) -> list[str]:
     """The station API records a role lacks."""
-    problems = [
+    problems: list[str] = [
         prefix.format(who=who)
         for who in WHO
         for prefix in STATIONS
