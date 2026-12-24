@@ -174,7 +174,7 @@ impl Services {
         self.within_subsidy_distance(Self::source_tile(src), Self::source_tile(dst))
     }
     /// Perform a full rebuild of the subsidies cache.
-    fn rebuild_subsidised_source_and_destination_cache(&self) {
+    fn rebuild_subsidised_source_and_destination_cache() {
         for t in TOWN_POOL.iter() {
             // SAFETY: A live town; one field-sized store.
             unsafe { (*t).cache.part_of_subsidy = PartsOfSubsidy::EMPTY };
@@ -543,7 +543,7 @@ impl Services {
             crate::witness::hit(crate::witness::SUBSIDY_EXPIRE);
         }
         if modified {
-            self.rebuild_subsidised_source_and_destination_cache();
+            Self::rebuild_subsidised_source_and_destination_cache();
         } else if (self.duration)() == 0 {
             // If subsidy duration is set to 0, subsidies are disabled, so bail out.
             return;
@@ -592,10 +592,14 @@ impl Services {
         }
         if dirty {
             (self.dirty)();
-            self.rebuild_subsidised_source_and_destination_cache();
+            Self::rebuild_subsidised_source_and_destination_cache();
         }
     }
     /// The subsidy part of `ChangeOwnershipOfCompanyItems` (`economy.cpp`).
+    #[expect(
+        clippy::unused_self,
+        reason = "the company table's `subsidies` slot, whose C++ side stays, reaches the body"
+    )]
     pub(crate) fn transfer(&self, old_owner: Owner, new_owner: Owner) {
         for s in SUBSIDY_POOL.iter() {
             // SAFETY: A live subsidy, not read after its deletion.
@@ -611,7 +615,7 @@ impl Services {
             }
         }
         if new_owner == Owner::INVALID_OWNER {
-            self.rebuild_subsidised_source_and_destination_cache();
+            Self::rebuild_subsidised_source_and_destination_cache();
         }
     }
     /// Tests whether given delivery is subsidised and possibly awards the subsidy to delivering
@@ -722,8 +726,8 @@ impl Services {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_subsidy_rebuild(s: *const Services) {
-    unsafe { &*s }.rebuild_subsidised_source_and_destination_cache();
+pub unsafe extern "C" fn openttd_rust_subsidy_rebuild(_: *const Services) {
+    Services::rebuild_subsidised_source_and_destination_cache();
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_subsidy_delete_with(s: *const Services, source: Source) {

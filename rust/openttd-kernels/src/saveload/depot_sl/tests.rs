@@ -137,10 +137,6 @@ fn town_references_are_indices_plus_one_over_the_live_pool() {
         let fixed = TestCodec::read_with(&services, SaveLoadAction::SLA_PTRS, &[], |services| {
             let t = int_to_reference(services, reference, SLRefType::REF_TOWN)?;
             resolved.set(Some(t.cast::<Town>()));
-            assert_eq!(
-                reference_to_int(services, t, SLRefType::REF_TOWN),
-                reference
-            );
             Ok(())
         });
         assert_eq!(resolved.get(), expected, "reference {reference}");
@@ -148,5 +144,12 @@ fn town_references_are_indices_plus_one_over_the_live_pool() {
             assert_eq!(fixed.status, Err(SL_STATUS_CORRUPT));
             assert_eq!(fixed.error, b"Referencing invalid Town");
         }
+        let Some(t) = expected else { continue };
+        let (saved, _) = codec.write(|services| {
+            let number = reference_to_int(services, t.cast_const().cast(), SLRefType::REF_TOWN);
+            assert_eq!(number, reference);
+            Ok(())
+        });
+        assert_eq!(saved, Ok(()));
     }
 }
