@@ -342,15 +342,12 @@ pub(crate) fn get_monthly_maintenance_cost(r#type: AirportType) -> i64 {
 }
 
 /// `ScriptAirport::GetAirportNumHelipads`: get the number of helipads of this airport type.
-#[expect(
-    unsafe_code,
-    reason = "a field-sized load of a spec slot, and the leaf that reads its state machine"
-)]
+#[expect(unsafe_code, reason = "a field-sized load of a spec slot")]
 pub(crate) fn get_airport_num_helipads(r#type: AirportType) -> i64 {
     get_information(r#type).map_or(-1, |r#as| {
+        // The constant state machine of a live spec.
         let fsm = read_field!(r#as, fsm);
-        // SAFETY: The constant state machine of a live spec.
-        i64::from(unsafe { (newgrf_airport::runtime().aircraft().helipads)(fsm) })
+        i64::from(newgrf_airport::runtime().aircraft().num_helipads(fsm))
     })
 }
 
