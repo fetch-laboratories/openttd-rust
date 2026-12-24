@@ -1,12 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `CITY` over the production town pool: the pool's two refusals, the check of the name
-//! generator, and the lists of a file before `SLV_TOWN_SUPPLY_HISTORY`.
+//! generator, the two strings, and the lists of a file before `SLV_TOWN_SUPPLY_HISTORY`.
 #![deny(unsafe_code)]
 
 use super::CITY;
 use crate::saveload::test_codec::{
-    CH_SPARSE_TABLE, CH_TABLE, FILE_STRUCT, FILE_U16, FILE_U32, Loaded, TestCodec, array, field,
-    gamma,
+    CH_SPARSE_TABLE, CH_TABLE, FILE_STRING, FILE_STRUCT, FILE_U16, FILE_U32, Loaded, TestCodec,
+    array, field, gamma,
 };
 use crate::saveload::{SL_STATUS_CORRUPT, SaveLoadVersion};
 use crate::town::record::fixture::TestTowns;
@@ -115,6 +115,43 @@ fn city_refuses_an_unknown_name_generator() {
             [(r#type, 0b10)]
         );
     }
+}
+
+/// A town's own name and the text a Game Script gave it, whose control codes stay: a newline and
+/// the introducer of an encoded string (`SCC_ENCODED`, U+E028). A town without them has neither.
+#[test]
+fn city_reads_the_name_and_the_text() {
+    let _lock = lock();
+    let header = [
+        field(FILE_U16, b"townnametype"),
+        field(FILE_STRING, b"name"),
+        field(FILE_STRING, b"text"),
+        vec![0],
+    ]
+    .concat();
+    let (name, text) = ("Ærø", "a\n\u{E028}41");
+    let row = |name: &str, text: &str| {
+        [
+            0x20C0_u16.to_be_bytes().to_vec(),
+            gamma(name.len()),
+            name.as_bytes().to_vec(),
+            gamma(text.len()),
+            text.as_bytes().to_vec(),
+        ]
+        .concat()
+    };
+    let _towns = TestTowns::new();
+    let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+    let rows = [row(name, text), row("", "")];
+    let loaded = codec.load(
+        &CITY,
+        &array(CH_TABLE, Some(&header), &[&rows[0], &rows[1]]),
+    );
+    assert_eq!((loaded.status, loaded.unread), (Ok(()), 0));
+    assert_eq!(
+        towns(|t| (t.name.as_slice().to_vec(), t.text.as_slice().to_vec())),
+        [(name.into(), text.into()), (vec![], vec![])]
+    );
 }
 
 /// Version 357 stores the lengths of the supplied and received lists. A supplied statistic whose

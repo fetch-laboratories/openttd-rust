@@ -44,6 +44,8 @@ struct World {
     animations: u32,
     landscape_clears: u32,
     house_count: u32,
+    /// The owner's houses and zone radii at the last clear.
+    seen: (u32, [u32; 5]),
     /// The houses made, as (tile, house), each seen at the redraw that follows it.
     writes: Vec<(u32, u32)>,
     presentation: Vec<Presentation>,
@@ -323,7 +325,13 @@ extern "C" fn landscape_mark_dirty(tile: u32) {
 }
 /// The landscape command's one `cost.AddCost(clear_tile_proc(...))` per clear: count each
 /// clear (a placement's tests apart, which clear no square) and apply its result.
+#[expect(unsafe_code, reason = "reads the fixture's live owner")]
 extern "C" fn landscape_add(cost: *mut CommandCost, other: *mut CommandCost) {
+    // SAFETY: The fixture's live owner; two field-sized reads.
+    let seen = unsafe {
+        let cache = &raw const (*owner()).cache;
+        ((*cache).num_houses, (*cache).squared_town_zone_radius)
+    };
     with(|w| {
         let cleared_square = CLEARED_SQUARE.take();
         if w.placing && !cleared_square {
@@ -331,6 +339,7 @@ extern "C" fn landscape_add(cost: *mut CommandCost, other: *mut CommandCost) {
         } else {
             w.clears += 1;
         }
+        w.seen = seen;
     });
     add(cost, other);
 }
@@ -689,6 +698,46 @@ fn check_expansions(owner: *mut Town, expand: impl Fn(u8)) {
     with(|w| w.clear_fails = false);
 }
 
+/// `CmdExpandTown` with an amount of 0, as the scenario editor's buttons send it: one draw below
+/// a tenth of the houses, plus 3, counts as houses while the town takes ten times as many
+/// growth steps. Each step clears 13 tiles in vain, as above. The draw 0xABCDEF01 is 2 below 4.
+#[expect(unsafe_code, reason = "sets and restores the owner's cache")]
+fn check_random_expansion(owner: *mut Town, expand: impl FnOnce()) {
+    // SAFETY: The fixture's live owner; no borrow spans these accesses, nor those below.
+    let saved = unsafe {
+        let saved = (
+            (*owner).cache.num_houses,
+            (*owner).cache.squared_town_zone_radius,
+        );
+        (*owner).cache.num_houses = 40;
+        saved
+    };
+    let draws = with(|w| {
+        w.clears = 0;
+        w.clear_fails = true;
+        std::mem::take(&mut w.draws)
+    });
+    expand();
+    assert_eq!(
+        with(|w| (w.draws, w.clears, w.seen, w.company)),
+        (1, (2 + 3) * 10 * 13, (45, [81, 0, 25, 0, 9]), 7),
+        "random amount: draws, clears, houses and radii meanwhile, company"
+    );
+    with(|w| {
+        w.clear_fails = false;
+        w.draws = draws;
+    });
+    // SAFETY: As above.
+    unsafe {
+        let cache = &raw mut (*owner).cache;
+        assert_eq!(
+            ((*cache).num_houses, (*cache).squared_town_zone_radius),
+            (40, [81, 0, 16, 0, 4])
+        );
+        ((*cache).num_houses, (*cache).squared_town_zone_radius) = saved;
+    }
+}
+
 /// A growing town rebuilds the expired house: one draw, clear, then `TryBuildTownHouse`
 /// (`town_protocol.hpp` lines 311 to 327).
 #[expect(
@@ -1016,16 +1065,18 @@ fn protocol_checks(assertions: bool) {
     let leaves = fixture_leaves(services);
     let (resolver, animation) = install_callbacks(services, leaves);
     let restore = RestoreCallbacks(resolver, animation);
-    let expand = |modes: u8| {
+    let expand_by = |amount: u32, modes: u8| {
         let mut engine = engine(leaves, services);
         engine.build_road = build_road;
         let t = TownID::from_base(0);
         engine
             .bind(owner)
-            .expand_town(t, 1, TownExpandModes::from_base(modes));
+            .expand_town(t, amount, TownExpandModes::from_base(modes));
     };
+    let expand = |modes: u8| expand_by(1, modes);
 
     check_expansions(owner, expand);
+    check_random_expansion(owner, || expand_by(0, 2));
     reset_map();
     check_rebuilds(owner, leaves, services);
     reset_map();
