@@ -1633,11 +1633,9 @@ fn decide_price_scope(file: GRFFileRef<'_>) {
     }
 }
 
-/// The global-variable table: the C++ global `GetGlobalVariable` reads.
+/// The global-variable table: what `GetGlobalVariable` reads.
 #[repr(C)]
 pub struct Services {
-    /// `_openttd_newgrf_version`.
-    openttd_newgrf_version: extern "C" fn() -> u32,
     /// The shared table.
     pub(crate) shared: *const Shared,
 }
@@ -1651,7 +1649,7 @@ impl Services {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGlobalVariableServices" ["storage"] => Services { openttd_newgrf_version, shared };
+    "OpenTTDGlobalVariableServices" ["storage"] => Services { shared };
 }
 
 /// `HasGrfMiscBit`: check for grf miscellaneous bits.
@@ -1822,7 +1820,7 @@ pub(crate) fn get_global_variable(
         }
 
         // OpenTTD version
-        0x21 => (s.openttd_newgrf_version)(),
+        0x21 => crate::rev::revision(s.shared()).newgrf_version,
 
         // difficulty level
         0x22 => u32::from(SettingsProfile::SP_CUSTOM.to_underlying()),
@@ -1917,7 +1915,6 @@ pub(crate) fn get_active_cargo_label(label: CargoLabelChoice) -> CargoLabel {
 /// Test-only global-variable table with every leaf unreachable; its private fields keep it here.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
-    openttd_newgrf_version: crate::test_tables::unreachable0,
     shared: std::ptr::null(),
 };
 

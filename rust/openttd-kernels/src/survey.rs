@@ -1,6 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `survey.cpp`: functions to survey the current game, for the crash log and the network
-//! survey. Here are the bodies whose state is in Rust; `survey.cpp` keeps the others.
+//! survey, with `SurveyGamelog` of `crashlog.cpp`. Here are the bodies whose state is in Rust;
+//! C++ keeps the others.
 //!
 //! Contract: every entry runs under the game-state mutex or in the crash handler, on a live
 //! null value that nothing else accesses.
@@ -174,6 +175,17 @@ fn survey_game_script(survey: &mut Value) {
     *survey = script_name(info);
 }
 
+/// `SurveyGamelog`: writes the gamelog data to the buffer, as an array of its lines.
+fn survey_gamelog(survey: &mut Value) {
+    *survey = Value::Array(Vec::new());
+
+    crate::gamelog::print(|s| {
+        if let Value::Array(lines) = survey {
+            lines.push(Value::String(s.to_vec()));
+        }
+    });
+}
+
 /// `SurveyMemoryToText`: change the bytes of memory into a textual version rounded up to the
 /// biggest unit.
 ///
@@ -223,6 +235,17 @@ pub unsafe extern "C" fn openttd_rust_survey_companies(
 pub unsafe extern "C" fn openttd_rust_survey_game_script(survey: *mut Value) {
     // SAFETY: The module's contract.
     survey_game_script(unsafe { &mut *survey });
+}
+
+/// `SurveyGamelog`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_gamelog(survey: *mut Value) {
+    // SAFETY: The module's contract.
+    survey_gamelog(unsafe { &mut *survey });
 }
 
 /// `SurveyGrfs`.

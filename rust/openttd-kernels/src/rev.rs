@@ -1,0 +1,55 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+//! `rev.h`: the revision dependent variables. The build writes their values into the generated
+//! `rev.cpp`, which C++ compiles; the shared table's `revision` returns the one record of them,
+//! constant for the process.
+
+use crate::bitmath_func::has_bit;
+use crate::services::{ByteSpan, Services};
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// The variables of `rev.h` that Rust reads.
+    "OpenTTDRevision" ["rev"] => pub struct Revision {
+        /// `_openttd_newgrf_version`: the `NewGRF` revision of `OpenTTD`.
+        pub newgrf_version: u32,
+        /// `_openttd_revision`: the text version of `OpenTTD`'s revision.
+        pub revision: ByteSpan => "OpenTTDByteSpan",
+        /// `_openttd_revision_hash`: the git revision hash of this version.
+        pub revision_hash: ByteSpan => "OpenTTDByteSpan",
+        /// `_openttd_revision_modified`: 0 means no modification, 1 is for unknown state
+        /// (compiling from sources without any version control software) and 2 is for modified
+        /// revision.
+        pub revision_modified: u8,
+    }
+}
+
+/// The running game's revision.
+#[expect(
+    unsafe_code,
+    reason = "a reference to the process-lifetime revision record"
+)]
+pub(crate) fn revision(s: &Services) -> &'static Revision {
+    // SAFETY: The shared table's contract: the slot returns a constant that lives for the
+    // process.
+    unsafe { &*(s.revision)() }
+}
+
+#[expect(unsafe_code, reason = "the bytes of process-lifetime constants")]
+impl Revision {
+    /// `_openttd_revision`.
+    pub(crate) fn revision(&self) -> &'static [u8] {
+        // SAFETY: The span names a string constant that lives for the process.
+        unsafe { self.revision.bytes() }
+    }
+
+    /// `_openttd_revision_hash`.
+    pub(crate) fn revision_hash(&self) -> &'static [u8] {
+        // SAFETY: As `revision`.
+        unsafe { self.revision_hash.bytes() }
+    }
+
+    /// `IsReleasedVersion`: is this version a release version?
+    pub(crate) const fn is_released_version(&self) -> bool {
+        has_bit(self.newgrf_version, 19)
+    }
+}

@@ -32,6 +32,7 @@ use crate::direction_type::Axis;
 use crate::economy_type::MAX_INFLATION;
 use crate::error::{WarningLevel, show_error_message};
 use crate::fileio_type::AbstractFileType;
+use crate::gamelog;
 use crate::genworld::WorldServices;
 use crate::industry::INDUSTRY_POOL;
 use crate::linkgraph_type::DistributionType;
@@ -39,8 +40,8 @@ use crate::map_func::{Map, World};
 use crate::math::clamp;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_config::{
-    GRFConfigFlag, GRFIdentifier, GRFListCompatibility, GRFStatus, grfconfig,
-    is_good_grf_config_list, list_at, list_len,
+    GRFConfigFlag, GRFListCompatibility, GRFStatus, grfconfig, is_good_grf_config_list, list_at,
+    list_len,
 };
 use crate::newgrf_storage::PersistentStorageRef;
 use crate::object_base::OBJECT_POOL;
@@ -100,20 +101,6 @@ crate::abi::service_table! {
         pub date_addresses: *const DateAddresses,
         /// `DeleteInvalidEngineNews()`.
         pub delete_invalid_engine_news: extern "C" fn(),
-        /// `_gamelog.GRFAddList(_grfconfig)`.
-        pub gamelog_grf_add_list: extern "C" fn(),
-        /// `_gamelog.GRFCompatible(newg)`.
-        pub gamelog_grf_compatible: extern "C" fn(newg: *const GRFIdentifier),
-        /// `_gamelog.GRFRemove(grfid)`.
-        pub gamelog_grf_remove: extern "C" fn(grfid: u32),
-        /// `_gamelog.Oldver()`.
-        pub gamelog_oldver: extern "C" fn(),
-        /// `_gamelog.PrintDebug(level)`.
-        pub gamelog_print_debug: extern "C" fn(level: i32),
-        /// `_gamelog.TestMode()`.
-        pub gamelog_test_mode: extern "C" fn(),
-        /// `_gamelog.TestRevision()`.
-        pub gamelog_test_revision: extern "C" fn(),
         /// `InvalidateAllPickerWindows()`.
         pub invalidate_all_picker_windows: extern "C" fn(),
         /// `&_settings_newgame.difficulty.competitors_interval`.
@@ -808,15 +795,15 @@ fn deduce_competitor_timeout(a: &Services) {
 
 /// Tell the gamelog which `NewGRF`s of the savegame are missing or replaced.
 #[expect(unsafe_code, reason = "field-sized loads of the live configs")]
-fn log_grf_changes(a: &Services) {
+fn log_grf_changes(s: &Shared) {
     for index in 0..list_len(grfconfig()) {
         let c = list_at(grfconfig(), index);
         // SAFETY: A live config of the list, which the gamelog's calls do not change.
         unsafe {
             if (*c).status == GRFStatus::GCS_NOT_FOUND {
-                (a.gamelog_grf_remove)((*c).ident.grfid);
+                gamelog::grf_remove(s, (*c).ident.grfid);
             } else if (*c).flags.test(GRFConfigFlag::Compatible) {
-                (a.gamelog_grf_compatible)(&raw const (*c).ident);
+                gamelog::grf_compatible(s, (*c).ident);
             }
         }
     }
@@ -865,11 +852,12 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_98) {
-        (a.gamelog_oldver)();
+        // SAFETY: The module's contract: the process-lifetime global's address.
+        gamelog::oldver(s, unsafe { a.savegame_type.read() });
     }
 
-    (a.gamelog_test_revision)();
-    (a.gamelog_test_mode)();
+    gamelog::test_revision(s);
+    gamelog::test_mode(s);
 
     crate::town::spatial::rebuild_town_kdtree(s);
     crate::station::spatial::rebuild_station_kdtree(s);
@@ -881,7 +869,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     crate::fleet::update_group_children();
 
     if version_before(SaveLoadVersion::SLV_98) {
-        (a.gamelog_grf_add_list)();
+        gamelog::grf_add_list(s, grfconfig());
     }
 
     if version_before(SaveLoadVersion::SLV_119) {
@@ -976,7 +964,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
     /* Check if all NewGRFs are present, we are very strict in MP mode */
     let gcf_res = is_good_grf_config_list(grfconfig());
-    log_grf_changes(a);
+    log_grf_changes(s);
 
     if a.networking() && gcf_res != GRFListCompatibility::GLC_ALL_GOOD {
         return Err(Failure::ReturnFalse(
@@ -1908,7 +1896,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     crate::saveload::company_sl::after_load_company_stats(s);
     super::after_load_story_book();
 
-    (a.gamelog_print_debug)(1);
+    gamelog::print_debug(1);
 
     initialize_windows_and_caches(a);
     /* Restore the signals */

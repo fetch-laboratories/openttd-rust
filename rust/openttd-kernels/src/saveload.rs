@@ -52,6 +52,7 @@ pub(crate) mod descriptor;
 pub(crate) mod economy_sl;
 pub(crate) mod engine_sl;
 pub(crate) mod game_sl;
+pub(crate) mod gamelog_sl;
 pub(crate) mod goal_sl;
 pub(crate) mod group_sl;
 pub(crate) mod header;
@@ -114,6 +115,8 @@ impl SavegameType {
     pub(crate) const SGT_TTDP1: Self = Self(1);
     /// TTDP savegame in new format (data at SE border)
     pub(crate) const SGT_TTDP2: Self = Self(2);
+    /// OTTD savegame
+    pub(crate) const SGT_OTTD: Self = Self(3);
     /// TTO savegame
     pub(crate) const SGT_TTO: Self = Self(4);
     /// broken savegame (used internally)
@@ -215,6 +218,7 @@ impl SaveLoadType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SaveLoadVersion(u16);
+crate::enum_type::impl_underlying!(SaveLoadVersion, u16; to_underlying);
 impl SaveLoadVersion {
     /// First savegame version.
     const SL_MIN_VERSION: Self = Self(0);
@@ -660,6 +664,8 @@ impl SaveLoadVersion {
     const SLV_DISASTER_VEH_STATE: Self = Self(312);
     /// 313  PR#10719 Add an unique ID to every savegame (used to deduplicate surveys).
     pub(crate) const SLV_SAVEGAME_ID: Self = Self(313);
+    /// 314  PR#10801 Use `std::string` in gamelog.
+    const SLV_STRING_GAMELOG: Self = Self(314);
     /// 315  PR#10853 Industry accepts/produced data reorganised.
     const SLV_INDUSTRY_CARGO_REORGANISE: Self = Self(315);
     /// 316  PR#11112 Rename days in transit to (cargo) periods in transit.
@@ -1288,6 +1294,13 @@ fn set_version(version: SaveLoadVersion) {
 fn version() -> SaveLoadVersion {
     // SAFETY: Native code points the codec at `_sl_version` before any save or load.
     SaveLoadVersion(unsafe { *shared(|s| s.version) })
+}
+
+/// `(uint32_t)_sl_version << 8 | _sl_minor_version`.
+pub(crate) fn version_with_minor() -> u32 {
+    // SAFETY: As `version`, also for `_sl_minor_version`.
+    let minor_version = unsafe { *shared(|s| s.minor_version) };
+    u32::from(version().0) << 8 | u32::from(minor_version)
 }
 
 /// `std::make_unique<ReadBuffer>(filter)`.
