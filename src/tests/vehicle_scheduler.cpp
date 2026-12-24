@@ -23,6 +23,7 @@
 #include "../rust/company_adapter.h"
 #include "../rust/company_identity_ffi.h"
 #include "../rust/session_ffi.h"
+#include "../rust/orders_table.h"
 #include "../rust/vehicle_services_table.h"
 #include "../safeguards.h"
 
@@ -197,6 +198,14 @@ TEST_CASE("Vehicle maintenance - native scalar reads and stores")
 	CHECK_FALSE(openttd_rust_vehicle_handle_breakdown(RustVehicle(v), &base));
 	CHECK(v->Record().breakdown_delay == 4);
 	CHECK(v->Record().breakdown_ctr == 1);
+	/* Its start marks the aircraft dirty, which this base shell has no sprite for. */
+	static auto aircraft = GetRustAircraftLeaves();
+	aircraft.viewport = aircraft.rotor_image = [](OpenTTDAircraftVehicle) noexcept {};
+	static auto scheduler = GetRustVehicleSchedulerServices();
+	scheduler.aircraft = &aircraft;
+	static auto orders = *base.orders();
+	orders.scheduler = &scheduler;
+	base.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &orders; };
 	v->Record().breakdown_ctr = 2;
 	CHECK_FALSE(openttd_rust_vehicle_handle_breakdown(RustVehicle(v), &base));
 	CHECK(v->Record().breakdown_ctr == 1);
