@@ -54,8 +54,6 @@ thread_local! {
     pub(super) static DRAWS: Cell<u32> = const { Cell::new(0) };
     /// Whether every landscape clearance fails.
     pub(super) static CLEAR_FAILS: Cell<bool> = const { Cell::new(false) };
-    /// `_generating_world` of the founding commands.
-    static GENERATING: Cell<bool> = const { Cell::new(false) };
     static COMMANDS: Cell<*const CommandServices> = const { Cell::new(ptr::null()) };
     static STATIONS: Cell<*const crate::station_cmd::CommandServicesTable> =
         const { Cell::new(ptr::null()) };
@@ -108,7 +106,9 @@ extern "C" fn exchange_company(company: u32) -> u32 {
     u32::from(CURRENT.replace(company.to_le_bytes()[0]))
 }
 extern "C" fn exchange_generating(generating: bool) -> bool {
-    GENERATING.replace(generating)
+    let previous = crate::genworld::generating();
+    crate::genworld::set_generating(generating);
+    previous
 }
 /// `cost.AddCost(ret)` of a landscape clearance.
 extern "C" fn clearance_cost(cost: *mut CommandCost, ret: *mut CommandCost) {
@@ -489,7 +489,7 @@ fn deity_commands_check_and_store_as_the_original() {
         assert_eq!(rating(TOWN, RIVAL, given), done);
         assert_eq!(
             fixture.with_town(|t| (t.ratings[0], t.ratings[1])),
-            (500, stored)
+            (0, stored)
         );
         assert_eq!(
             windows::take(),

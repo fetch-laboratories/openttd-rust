@@ -1055,17 +1055,20 @@ fn protocol_checks(assertions: bool) {
     OWNER.set(ptr::null_mut());
 }
 
-/// `HouseSpec::Get(2)` of the fixture with `group` as its one group, a file of version 8, a
+/// A house of a file, the first past the original ones: only those run `NewHouseTileLoop`.
+const GRF_HOUSE: HouseID = crate::house::NEW_HOUSE_OFFSET;
+
+/// The spec of [`GRF_HOUSE`] with `group` as its one group, a file of version 8, a
 /// processing time of 5 and `mask` as its callbacks.
-#[expect(unsafe_code, reason = "changes the installed spec of the fixture")]
+#[expect(unsafe_code, reason = "changes the installed spec of the house")]
 fn install_house_group(
     group: *const crate::newgrf_spritegroup::SpriteGroup,
     mask: crate::newgrf_callbacks::HouseCallbackMasks,
 ) {
     let mut file = crate::newgrf::GRFFile::new();
     file.grf_version = 8;
-    let hs = HouseSpec::get(2);
-    // SAFETY: The spec the fixture installed, which no reference reaches.
+    let hs = HouseSpec::get(GRF_HOUSE);
+    // SAFETY: The spec the test installed, which no reference reaches.
     unsafe {
         (*hs)
             .grf_prop
@@ -1100,14 +1103,20 @@ fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
     let saved_counts = unsafe {
         let counts = &mut *BUILDING_COUNTS.get();
         let saved = (counts.ids.clone(), counts.classes.clone());
-        counts.ids.resize(saved.0.len().max(5), 0);
+        counts
+            .ids
+            .resize(saved.0.len().max(usize::from(GRF_HOUSE) + 1), 0);
         counts.classes.resize(saved.1.len().max(2), 0);
         saved
     };
     let map = crate::map_func::fixture::TestMap::new(6, 6);
     let towns = TestTowns::new();
     let owner = fixture_owner(&towns);
-    let specs = crate::house::fixture::Specs::install(fixture_specs());
+    // The single-tile house 2 of the fixture, as a file's.
+    let mut specs = fixture_specs();
+    specs.resize(usize::from(GRF_HOUSE), HouseSpec::EMPTY);
+    specs.push(specs[2].clone());
+    let specs = crate::house::fixture::Specs::install(specs);
     let regions = Box::into_raw(Box::new(crate::water_regions::Regions::new(64, 64)));
     install_water(regions);
     let services = fixture_services();
@@ -1119,10 +1128,13 @@ fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
     unsafe {
         (*owner).time_until_rebuild = u16::MAX;
         (*owner).cache.num_houses = 1;
+        let ids = &mut (*owner).cache.building_counts.id_count;
+        ids.resize(usize::from(GRF_HOUSE) + 1, 0);
     }
     let run = |time, bits| {
         make_old_house();
         with_map(|m| {
+            m.set_house_type(tile, GRF_HOUSE);
             m.set_house_processing_time(tile, time);
             m.set_house_random_bits(tile, bits);
         });

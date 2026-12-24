@@ -631,6 +631,8 @@ mod tests {
             shared,
             ..crate::test_tables::CATCHMENT
         }));
+        crate::window_func::testing::take();
+        crate::news_func::testing::take();
         let (mut services, mut generation) = make_placement_services(shared);
         (services.company_none, services.restore_company) = (become_none, become_again);
         (generation.set_progress, generation.increase_progress) = (set_total, increase);

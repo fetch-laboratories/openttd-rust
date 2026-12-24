@@ -3131,6 +3131,12 @@ impl Services {
         }
     }
 
+    /// This table over the global variable table `global`, which variables below 0x40 read, for
+    /// tests outside this module.
+    pub(crate) const fn with_global(self, global: *const crate::newgrf::Services) -> Self {
+        Self { global, ..self }
+    }
+
     /// This table over the industry resolver table `industry`, for tests outside this
     /// module.
     pub(crate) const fn with_industry(

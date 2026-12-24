@@ -185,7 +185,7 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
     );
     assert_eq!((TOWN_POOL.num_items(), DRAWS.get()), (1, 20));
     assert_eq!(CURRENT.get(), COMPANY.base());
-    assert!(!generating_exchange(false));
+    assert!(!generating_exchange(false) && !crate::genworld::generating());
 }
 
 /// `GenerateTownName` tries 1000 names: the last of them if it alone is new, and none, with

@@ -209,7 +209,9 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
         ..tables::INDUSTRY_RESOLVER
     });
     GROUPS.set(leak(
-        newgrf_spritegroup::native_table(answer).with_industry(resolver),
+        newgrf_spritegroup::native_table(answer)
+            .with_industry(resolver)
+            .with_global(leak(crate::newgrf::TEST_TABLE)),
     ));
     let end = newgrf_spritegroup::native_group();
     let own = VarSpriteGroupScope::VSG_SCOPE_SELF;
