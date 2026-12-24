@@ -1757,7 +1757,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
         /* Fix articulated road vehicles.
          * Some curves were shorter than other curves.
          * Now they have the same length, but that means that trailing articulated parts will
-         * take longer to go through the curve than the parts in front which already left the courve.
+         * take longer to go through the curve than the parts in front which already left the curve.
          * So, make articulated parts catch up. */
         vehicles::articulated_curves(vs, frame.road);
     }
