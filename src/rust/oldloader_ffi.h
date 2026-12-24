@@ -27,7 +27,6 @@ void OPENTTD_RUST_CALL openttd_rust_oldloader_save_game_name(void *file, void (O
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_read_byte(LoadgameState *ls, uint8_t *value);
 /* The LoadChunk facade's body: an OPENTTD_RUST_OLD_CHUNK_* status. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_chunk(LoadgameState *ls, void *base, const OldChunks *chunks);
-void OPENTTD_RUST_CALL openttd_rust_oldloader_read_ttdpatch_flags(LoadgameState *ls);
 void OPENTTD_RUST_CALL openttd_rust_oldloader_fix_ttd_map_array(LoadgameState *ls);
 /* 1 when converted, 0 when FixTTOMapArray returns false. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_fix_tto_map_array(LoadgameState *ls);
@@ -40,6 +39,10 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_engine_name(LoadgameSt
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_industry(LoadgameState *ls, int num);
 /* main_chunk's subsidy procedure, with no native frame. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_subsidy(LoadgameState *ls, int num);
+/* main_chunk's vehicle procedure, with no native frame. */
+uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_vehicle(LoadgameState *ls, int num);
+/* FixOldVehicles. */
+void OPENTTD_RUST_CALL openttd_rust_oldloader_fix_old_vehicles(LoadgameState *ls);
 /* main_chunk's map procedures, with no native frame. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_order(LoadgameState *ls, int num);
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_map_part1(LoadgameState *ls, int num);

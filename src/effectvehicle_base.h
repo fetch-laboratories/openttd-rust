@@ -40,35 +40,9 @@ struct EffectVehicle final : public SpecializedVehicle<EffectVehicle, VEH_EFFECT
 	{
 		this->record->effect->animation_state = state;
 	}
-	void SetAnimationSubstate(uint8_t state)
-	{
-		this->record->effect->animation_substate = state;
-	}
 
 	void UpdateDeltaXY() override;
 	TransparencyOption GetTransparencyOption() const;
 };
 
-/** Stack-only serialization staging; nested boundaries restore their predecessor.
- * Private bytes remain owned by Rust. Partial loads are committed on unwind too. */
-class EffectVehicleAnimationScope {
-	static inline EffectVehicleAnimationScope *active = nullptr;
-	EffectVehicleAnimationScope *previous;
-	EffectVehicle *vehicle;
-	bool loading;
-	uint16_t animation_state;
-	uint8_t animation_substate;
-public:
-	EffectVehicleAnimationScope(EffectVehicle *v, bool loading) : previous(active), vehicle(v), loading(loading), animation_state(v->GetAnimationState()), animation_substate(v->GetAnimationSubstate()) { active = this; }
-	~EffectVehicleAnimationScope()
-	{
-		if (this->loading) {
-			this->vehicle->SetAnimationState(this->animation_state);
-			this->vehicle->SetAnimationSubstate(this->animation_substate);
-		}
-		active = this->previous;
-	}
-	static uint16_t &State() { return active->animation_state; }
-	static uint8_t &Substate() { return active->animation_substate; }
-};
 #endif /* EFFECTVEHICLE_BASE_H */

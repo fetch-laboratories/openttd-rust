@@ -28,8 +28,8 @@ use crate::openttd::GameMode;
 use crate::pool::{PoolDescriptor, PoolId};
 use crate::services_assert::native_assert;
 use crate::timer_game_tick::DAY_TICKS;
-use crate::vehicle_base::{Pool, VehState, VehStates};
-use crate::vehicle_type::VehicleType;
+use crate::vehicle_base::{Pool, VehState, VehStates, VehicleRecord};
+use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::{
     aircraft, cargo_storage, disaster, effect, fleet, ground_vehicle, newgrf_vehicle, road,
     road_cmd, services, session, ship_control, station_service, timer_game_common, train,
@@ -44,6 +44,9 @@ crate::abi::service_table! {
         pub aircraft: *const aircraft::Leaves,
         /// The disaster vehicle table, immutable for the process.
         pub disaster: *const disaster::Services,
+        /// `new (VehicleID(index)) T()` for the class of the vehicle type: the new vehicle's
+        /// record. The caller has raised the pool's two errors, after which it cannot fail.
+        pub new_vehicle_at: extern "C" fn(VehicleType, VehicleID) -> *mut VehicleRecord,
         /// `&_vehicle_pool.descriptor`: the vehicle pool's descriptor, Rust's own record.
         pub pool: *const *const PoolDescriptor,
         /// The road vehicle controller's table, immutable for the process.
