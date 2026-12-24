@@ -49,7 +49,6 @@ struct OpenTTDTownFoundingServices {
 	void (*money_deficit)(OpenTTDTownFoundingFrame *, const OpenTTDCommandCost *) noexcept OPENTTD_SERVICE_DEFAULT(money_deficit);
 	void (*set_result)(OpenTTDTownFoundingFrame *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_result);
 	bool (*exchange_generating)(bool) noexcept OPENTTD_SERVICE_DEFAULT(exchange_generating);
-	void (*clear_station_names)() noexcept OPENTTD_SERVICE_DEFAULT(clear_station_names);
 	void (*update_station_coords)() noexcept OPENTTD_SERVICE_DEFAULT(update_station_coords);
 	bool (*set_progress)(OpenTTDTownFoundingFrame *, uint) noexcept OPENTTD_SERVICE_DEFAULT(set_progress);
 	bool (*increase_progress)(OpenTTDTownFoundingFrame *) noexcept OPENTTD_SERVICE_DEFAULT(increase_progress);

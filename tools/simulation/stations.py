@@ -580,9 +580,9 @@ static RoadResolverFixture &RoadResolverSpecs(bool waypoint)
 }
 static void RoadResolverState(const char *label, BaseStation *st)
 {
-	fmt::print(stderr, "STCMD resolver-state {} {} {} {} {} {} rng {} {}\n", label, st->index.base(), st->roadstop_speclist.size(), FIXTURE_FIELD(st, cached_roadstop_anim_triggers).base(), FIXTURE_FIELD(st, cached_roadstop_cargo_triggers), FIXTURE_FIELD(st, waiting_random_triggers).base(), _random.state[0], _random.state[1]);
-	for (size_t i = 0; i < st->roadstop_speclist.size(); i++) { const auto &slot = st->roadstop_speclist[i]; fmt::print(stderr, "STCMD resolver-slot {} {} {} {} {}\n", label, i, slot.spec != nullptr, slot.grfid, slot.localidx); }
-	for (const auto &data : st->custom_roadstop_tile_data) fmt::print(stderr, "STCMD resolver-tile {} {} {} {} {}\n", label, data.tile.base(), GetCustomRoadStopSpecIndex(data.tile), st->GetRoadStopRandomBits(data.tile), st->GetRoadStopAnimationFrame(data.tile));
+	fmt::print(stderr, "STCMD resolver-state {} {} {} {} {} {} rng {} {}\n", label, st->index.base(), FIXTURE_FIELD(st, roadstop_speclist).size(), FIXTURE_FIELD(st, cached_roadstop_anim_triggers).base(), FIXTURE_FIELD(st, cached_roadstop_cargo_triggers), FIXTURE_FIELD(st, waiting_random_triggers).base(), _random.state[0], _random.state[1]);
+	for (size_t i = 0; i < FIXTURE_FIELD(st, roadstop_speclist).size(); i++) { const auto &slot = FIXTURE_FIELD(st, roadstop_speclist)[i]; fmt::print(stderr, "STCMD resolver-slot {} {} {} {} {}\n", label, i, slot.spec != nullptr, slot.grfid, slot.localidx); }
+	for (const auto &data : FIXTURE_FIELD(st, custom_roadstop_tile_data)) fmt::print(stderr, "STCMD resolver-tile {} {} {} {} {}\n", label, data.tile.base(), GetCustomRoadStopSpecIndex(data.tile), FixtureRoadStopRandomBits(st, data.tile), FixtureRoadStopAnimationFrame(st, data.tile));
 }
 static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 {
@@ -605,10 +605,10 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 	StationNeed(root() == 13, __LINE__);
 	if (!waypoint) {
 		Station *station = Station::From(st);
-		for (CargoType c : {1, 0}) { StationNeed(FixtureCanAllocatePackets(), __LINE__); station->goods[c].GetOrCreateData().cargo.Append(FixtureNewPacket(st->index, 7, Source{FIXTURE_FIELD(st, town)->index, SourceType::Town}), StationID::Invalid()); }
+		for (CargoType c : {1, 0}) { StationNeed(FixtureCanAllocatePackets(), __LINE__); FIXTURE_NEW_CARGO(station, c).Append(FixtureNewPacket(st->index, 7, Source{FIXTURE_FIELD(st, town)->index, SourceType::Town}), StationID::Invalid()); }
 		StationNeed(root() == 17, __LINE__);
-		station->goods[0].GetData().cargo.Truncate(); StationNeed(root() == 23, __LINE__);
-		station->goods[1].GetData().cargo.Truncate(); StationNeed(root() == 13, __LINE__);
+		FIXTURE_CARGO(station, 0).Truncate(); StationNeed(root() == 23, __LINE__);
+		FIXTURE_CARGO(station, 1).Truncate(); StationNeed(root() == 13, __LINE__);
 	}
 	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, nullptr); StationNeed(root() == 1, __LINE__);
 	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
@@ -655,14 +655,14 @@ static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
 		publication->default_result.group = mask == 1 ? FixtureBase(lower) : FixtureBase(upper);
 		FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, publication);
 		FIXTURE_FIELD(st, waiting_random_triggers) = {}; FIXTURE_FIELD(st, random_bits) = 0xA55A;
-		StationNeed(std::ranges::any_of(st->custom_roadstop_tile_data, [tile](const auto &data) { return data.tile == tile; }), __LINE__);
-		for (auto &data : st->custom_roadstop_tile_data) if (data.tile == tile) data.random_bits = 0x69;
+		StationNeed(std::ranges::any_of(FIXTURE_FIELD(st, custom_roadstop_tile_data), [tile](const auto &data) { return data.tile == tile; }), __LINE__);
+		for (auto &data : FIXTURE_FIELD(st, custom_roadstop_tile_data)) if (data.tile == tile) data.random_bits = 0x69;
 		RoadStopUpdateCachedTriggers(st);
 		RoadStopResolverObject object(spec, st, tile, INVALID_ROADTYPE, GetStationType(tile), GetStationGfx(tile), CBID_RANDOM_TRIGGER); object.SetWaitingRandomTriggers(StationRandomTriggers(1 << to_underlying(trigger))); object.ResolveRerandomisation();
 		uint32_t expected_mask = (mask & 1 ? 8 : 0) | (mask & 2 ? 1 << 18 : 0);
 		StationNeed(object.GetReseedSum() == expected_mask && object.GetUsedRandomTriggers().Test(trigger), __LINE__);
 		Randomizer interactive = _interactive_random; Randomizer unarmed = _random; TriggerRoadStopRandomisation(st, tile, trigger, INVALID_CARGO);
-		StationNeed(std::ranges::equal(_random.state, unarmed.state) && std::ranges::equal(_interactive_random.state, interactive.state) && FIXTURE_FIELD(st, waiting_random_triggers).Test(trigger) && FIXTURE_FIELD(st, random_bits) == 0xA55A && st->GetRoadStopRandomBits(tile) == 0x69, __LINE__);
+		StationNeed(std::ranges::equal(_random.state, unarmed.state) && std::ranges::equal(_interactive_random.state, interactive.state) && FIXTURE_FIELD(st, waiting_random_triggers).Test(trigger) && FIXTURE_FIELD(st, random_bits) == 0xA55A && FixtureRoadStopRandomBits(st, tile) == 0x69, __LINE__);
 		ResolverObject registers(&f.file); StationNeed(registers.GetRegister(0x105) == (1 << to_underlying(trigger)) && registers.GetRegister(0x106) == CBID_NO_CALLBACK, __LINE__);
 		fmt::print(stderr, "STCMD resolver-unarmed {} {} {} no-reseed waiting-retained published\n", waypoint, mask, to_underlying(trigger));
 		fmt::print(stderr, "STCMD resolver-mask {} {} {} {} {} {}\n", waypoint, mask, to_underlying(trigger), object.GetReseedSum(), object.GetUsedRandomTriggers().base(), object.roadstop_scope.GetRandomBits());
@@ -673,7 +673,7 @@ static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
 	spec->cargo_triggers = 3; RoadStopUpdateCachedTriggers(st); TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::NewCargo, 2);
 	StationNeed(FIXTURE_FIELD(st, waiting_random_triggers).None() && std::ranges::equal(_random.state, before.state), __LINE__);
 	if (!waypoint) {
-		auto &cargo = Station::From(st)->goods[1].GetOrCreateData().cargo; StationNeed(FixtureCanAllocatePackets(), __LINE__); cargo.Append(FixtureNewPacket(st->index, 1, Source{FIXTURE_FIELD(st, town)->index, SourceType::Town}), StationID::Invalid());
+		auto &&cargo = FIXTURE_NEW_CARGO(Station::From(st), 1); StationNeed(FixtureCanAllocatePackets(), __LINE__); cargo.Append(FixtureNewPacket(st->index, 1, Source{FIXTURE_FIELD(st, town)->index, SourceType::Town}), StationID::Invalid());
 		TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::CargoTaken, 0);
 		StationNeed(FIXTURE_FIELD(st, waiting_random_triggers).Test(StationRandomTrigger::CargoTaken) && std::ranges::equal(_random.state, before.state), __LINE__); cargo.Truncate();
 	}
@@ -690,28 +690,28 @@ static void StationRoadResolver(TileIndex tile, bool waypoint, DoCommandFlags te
 	auto remove = [&](TileIndex t) { return waypoint ? Command<CMD_REMOVE_FROM_ROAD_WAYPOINT>::Do(exec, t, t) : Command<CMD_REMOVE_ROAD_STOP>::Do(exec, t, 1, 1, RoadStopType::Bus, false); };
 	StationNeed(build(test, f.indices[0], 2, NEW_STATION).Succeeded() && !IsAnyRoadStopTile(tile), __LINE__);
 	StationNeed(build(exec, f.indices[0], 2, NEW_STATION).Succeeded(), __LINE__);
-	BaseStation *st = BaseStation::GetByTile(tile); StationID id = st->index; st->name = waypoint ? "Owner410 waypoint" : "Owner410 stop";
-	StationNeed(st->roadstop_speclist.size() == 2 && GetCustomRoadStopSpecIndex(tile) == 1 && GetCustomRoadStopSpecIndex(tile + step) == 1, __LINE__);
+	BaseStation *st = BaseStation::GetByTile(tile); StationID id = st->index; FixtureSetName(st, waypoint ? "Owner410 waypoint" : "Owner410 stop");
+	StationNeed(FIXTURE_FIELD(st, roadstop_speclist).size() == 2 && GetCustomRoadStopSpecIndex(tile) == 1 && GetCustomRoadStopSpecIndex(tile + step) == 1, __LINE__);
 	AssignSpecToRoadStop(nullptr, st, 0); DeallocateSpecFromRoadStop(st, 0);
 	SetCustomRoadStopSpecIndex(tile, 63); StationNeed(GetRoadStopSpec(tile) == nullptr, __LINE__); SetCustomRoadStopSpecIndex(tile, 1);
 	RoadResolverState("assigned", st); RoadResolverQueries(st, tile, waypoint); RoadResolverRandom(st, tile, waypoint);
-	StationNeed(remove(tile).Succeeded() && st->roadstop_speclist[1].spec == &f.specs[0], __LINE__);
-	StationNeed(build(test, f.indices[1], 1, id).Succeeded() && st->roadstop_speclist.size() == 2, __LINE__);
+	StationNeed(remove(tile).Succeeded() && FIXTURE_FIELD(st, roadstop_speclist)[1].spec == &f.specs[0], __LINE__);
+	StationNeed(build(test, f.indices[1], 1, id).Succeeded() && FIXTURE_FIELD(st, roadstop_speclist).size() == 2, __LINE__);
 	StationNeed(build(exec, f.indices[1], 1, id).Succeeded() && GetCustomRoadStopSpecIndex(tile) == 2, __LINE__);
-	StationNeed(remove(tile).Succeeded() && st->roadstop_speclist.size() == 2, __LINE__);
+	StationNeed(remove(tile).Succeeded() && FIXTURE_FIELD(st, roadstop_speclist).size() == 2, __LINE__);
 	/* Missing-GRF slots remain occupied, while a genuine hole can be reused. */
-	st->roadstop_speclist.resize(4); st->roadstop_speclist[3].grfid = 0xDEAD410;
+	FixtureVectorResize(FIXTURE_FIELD(st, roadstop_speclist), 4); FIXTURE_FIELD(st, roadstop_speclist)[3].grfid = 0xDEAD410;
 	StationNeed(AllocateSpecToRoadStop(&f.specs[2], st) == 2, __LINE__); AssignSpecToRoadStop(&f.specs[2], st, 2);
 	StationNeed(AllocateSpecToRoadStop(&f.specs[2], st) == 2 && AllocateSpecToRoadStop(&f.specs[3], st) == 4, __LINE__);
-	DeallocateSpecFromRoadStop(st, 2); StationNeed(st->roadstop_speclist.size() == 4 && AllocateSpecToRoadStop(&f.specs[3], st) == 2, __LINE__);
+	DeallocateSpecFromRoadStop(st, 2); StationNeed(FIXTURE_FIELD(st, roadstop_speclist).size() == 4 && AllocateSpecToRoadStop(&f.specs[3], st) == 2, __LINE__);
 	AssignSpecToRoadStop(&f.specs[2], st, 4); StationNeed(AllocateSpecToRoadStop(&f.specs[2], st) == 4, __LINE__);
 	AssignSpecToRoadStop(&f.specs[2], st, 2); StationNeed(AllocateSpecToRoadStop(&f.specs[2], st) == 2, __LINE__);
-	DeallocateSpecFromRoadStop(st, 2); DeallocateSpecFromRoadStop(st, 4); StationNeed(st->roadstop_speclist.size() == 4, __LINE__);
-	for (uint8_t index = 2; index < 63; index++) { st->roadstop_speclist.resize(index + 1); st->roadstop_speclist[index].grfid = 0xDEAD410; }
+	DeallocateSpecFromRoadStop(st, 2); DeallocateSpecFromRoadStop(st, 4); StationNeed(FIXTURE_FIELD(st, roadstop_speclist).size() == 4, __LINE__);
+	for (uint8_t index = 2; index < 63; index++) { FixtureVectorResize(FIXTURE_FIELD(st, roadstop_speclist), index + 1); FIXTURE_FIELD(st, roadstop_speclist)[index].grfid = 0xDEAD410; }
 	StationNeed(!AllocateSpecToRoadStop(&f.specs[3], st).has_value() && build(test, f.indices[3], 1, id).Failed() && !IsAnyRoadStopTile(tile), __LINE__);
 	for (uint8_t index = 62; index > 1; index--) DeallocateSpecFromRoadStop(st, index);
-	StationNeed(st->roadstop_speclist.size() == 2 && AllocateSpecToRoadStop(nullptr, st) == 0 && AllocateSpecToRoadStop(&f.specs[0], nullptr) == 1, __LINE__);
-	StationNeed(remove(tile + step).Succeeded() && st->roadstop_speclist.empty() && FIXTURE_FIELD(st, cached_roadstop_anim_triggers).None() && FIXTURE_FIELD(st, cached_roadstop_cargo_triggers) == 0, __LINE__);
+	StationNeed(FIXTURE_FIELD(st, roadstop_speclist).size() == 2 && AllocateSpecToRoadStop(nullptr, st) == 0 && AllocateSpecToRoadStop(&f.specs[0], nullptr) == 1, __LINE__);
+	StationNeed(remove(tile + step).Succeeded() && FIXTURE_FIELD(st, roadstop_speclist).empty() && FIXTURE_FIELD(st, cached_roadstop_anim_triggers).None() && FIXTURE_FIELD(st, cached_roadstop_cargo_triggers) == 0, __LINE__);
 	StationNeed(build(exec, f.indices[0], 2, id).Succeeded(), __LINE__);
 	RoadResolverState("lifecycle", st);
 	fmt::print(stderr, "STCMD resolver-lifecycle {} test execute reuse full partial clear shrink\n", waypoint);
@@ -719,14 +719,14 @@ static void StationRoadResolver(TileIndex tile, bool waypoint, DoCommandFlags te
 static void StationRoadResolverReload(bool waypoint)
 {
 	BaseStation *st = nullptr;
-	for (BaseStation *candidate : BaseStation::Iterate()) if (candidate->name == (waypoint ? "Owner410 waypoint" : "Owner410 stop")) st = candidate;
-	StationNeed(st != nullptr && st->roadstop_speclist.size() == 2, __LINE__);
-	StationNeed(st->roadstop_speclist[1].spec == nullptr && st->roadstop_speclist[1].grfid == (waypoint ? 0x41000002U : 0x41000001U), __LINE__);
+	for (BaseStation *candidate : BaseStation::Iterate()) if (FIXTURE_NAME(candidate) == (waypoint ? "Owner410 waypoint" : "Owner410 stop")) st = candidate;
+	StationNeed(st != nullptr && FIXTURE_FIELD(st, roadstop_speclist).size() == 2, __LINE__);
+	StationNeed(FIXTURE_FIELD(st, roadstop_speclist)[1].spec == nullptr && FIXTURE_FIELD(st, roadstop_speclist)[1].grfid == (waypoint ? 0x41000002U : 0x41000001U), __LINE__);
 	StationNeed(FIXTURE_FIELD(st, cached_roadstop_anim_triggers).None() && FIXTURE_FIELD(st, cached_roadstop_cargo_triggers) == 0, __LINE__);
 	RoadResolverState("missing-reload", st);
 	auto &f = RoadResolverSpecs(waypoint); AssignSpecToRoadStop(&f.specs[0], st, 1); RoadStopUpdateCachedTriggers(st);
 	StationNeed(FIXTURE_FIELD(st, cached_roadstop_anim_triggers).Test(StationAnimationTrigger::Built) && FIXTURE_FIELD(st, cached_roadstop_cargo_triggers) == 3, __LINE__);
-	RoadResolverState("reattached-cache", st); RoadResolverQueries(st, st->custom_roadstop_tile_data.front().tile, waypoint);
+	RoadResolverState("reattached-cache", st); RoadResolverQueries(st, FIXTURE_FIELD(st, custom_roadstop_tile_data).front().tile, waypoint);
 	fmt::print(stderr, "STCMD resolver-reload {} missing reattached cache\n", waypoint);
 }
 
@@ -766,7 +766,7 @@ static void StationWaypoints(TileIndex origin, Company *company, DoCommandFlags 
 		for (uint i = 0; i < 3; ++i) check("wp-remove", Command<CMD_REMOVE_FROM_RAIL_WAYPOINT>::Do(exec, rail + i * step, rail + i * step, true));
 		check("wp-remove-distant", Command<CMD_REMOVE_FROM_RAIL_WAYPOINT>::Do(exec, distant, distant, true));
 		check("wp-reuse", build(exec, rail, width, height, StationID::Invalid(), false));
-		StationNeed(GetStationIndex(rail) == id && Waypoint::Get(id)->name == name, __LINE__);
+		StationNeed(GetStationIndex(rail) == id && FIXTURE_NAME(Waypoint::Get(id)) == name, __LINE__);
 		for (uint i = 0; i < 3; ++i) check("wp-road", Command<CMD_BUILD_ROAD>::Do(exec, road + i * step, axis == AXIS_X ? ROAD_X : ROAD_Y, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
 		auto build_road = [&](DoCommandFlags f, TileIndex t, uint8_t w, uint8_t h, StationID join, bool adjacent) { return Command<CMD_BUILD_ROAD_WAYPOINT>::Do(f, t, axis, w, h, ROADSTOP_CLASS_WAYP, 0, join, adjacent); };
 		check("wp-road-test", build_road(test, road, width, height, NEW_STATION, true));
@@ -914,14 +914,14 @@ static void StationGraphs()
 static void CatchmentDump(const char *label)
 {
 	for (const Station *st : Station::Iterate()) {
-		const TileArea &area = st->catchment_tiles;
+		const TileArea &area = FIXTURE_CATCHMENT_TILES(st);
 		uint64_t hash = 0; uint count = 0;
 		if (area.w != 0 && area.h != 0) {
-			BitmapTileIterator it(st->catchment_tiles);
+			const BitmapTileArea &tiles = FIXTURE_CATCHMENT_TILES(st); BitmapTileIterator it(tiles);
 			for (TileIndex t = it; t != INVALID_TILE; t = ++it) { hash = hash * 1000003 + t.base(); ++count; }
 		}
 		fmt::print(stderr, "STCMD catchment {} station {} rect {} {} {} {} empty {} radius {} area {} {} {} tiles {} {}", label, st->index.base(), FIXTURE_FIELD(st, rect).left, FIXTURE_FIELD(st, rect).top, FIXTURE_FIELD(st, rect).right, FIXTURE_FIELD(st, rect).bottom, FIXTURE_FIELD(st, rect).IsEmpty(), st->GetCatchmentRadius(), area.tile.base(), area.w, area.h, count, hash);
-		for (const auto &entry : st->industries_near) fmt::print(stderr, " ind {}:{}", entry.industry->index.base(), entry.distance);
+		for (const auto &entry : FIXTURE_INDUSTRIES_NEAR(st)) fmt::print(stderr, " ind {}:{}", entry.industry->index.base(), entry.distance);
 		fmt::print(stderr, "\n");
 	}
 	for (const Town *t : Towns().Iterate()) {
@@ -1024,7 +1024,7 @@ static void StationCatchmentFixture(TileIndex origin, const DoCommandFlags &test
 		const Station *st = Station::Get(station);
 		bool industry_near = false, delivers = false;
 		for (const Station *s : FixtureStationsNear(built)) industry_near |= s == st;
-		for (const auto &entry : st->industries_near) delivers |= entry.industry == built;
+		for (const auto &entry : FIXTURE_INDUSTRIES_NEAR(st)) delivers |= entry.industry == built;
 		StationNeed(industry_near && delivers, __LINE__);
 	}
 	CatchmentDump("industry");
@@ -1130,7 +1130,7 @@ static bool StationCommands(std::span<std::string_view> args)
 	if (args[1] == "waypoints-inspect") {
 		StationRoadResolverReload(true);
 		uint found = 0;
-		for (Waypoint *wp : Waypoint::Iterate()) if (wp->name.starts_with("Migration ")) { ++found; StationCost("wp-reload-name", Command<CMD_RENAME_WAYPOINT>::Do(test, wp->index, wp->name)); }
+		for (Waypoint *wp : Waypoint::Iterate()) if (FIXTURE_NAME(wp).starts_with("Migration ")) { ++found; StationCost("wp-reload-name", Command<CMD_RENAME_WAYPOINT>::Do(test, wp->index, std::string(FIXTURE_NAME(wp)))); }
 		StationNeed(found == 4, __LINE__); fmt::print(stderr, "STCMD complete\n"); current.Restore(); return true;
 	}
 	if (args[1] == "road-stops-inspect") {
@@ -1140,7 +1140,7 @@ static bool StationCommands(std::span<std::string_view> args)
 	if (args[1] == "catchment-inspect") { StationCatchmentInspect(exec); fmt::print(stderr, "STCMD complete\n"); current.Restore(); return true; }
 	if (args[1] == "inspect") {
 		Station *found = nullptr;
-		for (Station *st : Station::Iterate()) if (st->name == "Migration station") found = st;
+		for (Station *st : Station::Iterate()) if (FIXTURE_NAME(st) == "Migration station") found = st;
 		StationNeed(found != nullptr, __LINE__);
 		StationCost("reload-name", Command<CMD_RENAME_STATION>::Do(exec, found->index, "Reloaded station"));
 		UpdateStationDockingTiles(found);

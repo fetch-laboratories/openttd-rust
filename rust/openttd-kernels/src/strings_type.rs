@@ -24,6 +24,12 @@ pub const SPECSTR_TOWNNAME_END: StringID =
 /// transport".
 pub const SPECSTR_COMPANY_NAME_START: StringID = StringID(0x70EA);
 
+/// `SPECSTR_COMPANY_NAME_END`.
+pub const SPECSTR_COMPANY_NAME_END: StringID =
+    StringID(SPECSTR_COMPANY_NAME_START.0 + BUILTIN_TOWNNAME_GENERATOR_COUNT);
+
+/// `SPECSTR_SILLY_NAME`: special string for silly company names.
+pub const SPECSTR_SILLY_NAME: StringID = StringID(0x70E5);
 /// `SPECSTR_ANDCO_NAME`: special string for Surname & Co company names.
 pub const SPECSTR_ANDCO_NAME: StringID = StringID(0x70E6);
 /// `SPECSTR_PRESIDENT_NAME`: special string for the president's name.

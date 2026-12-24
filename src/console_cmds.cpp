@@ -2065,39 +2065,46 @@ enum ConNetworkAuthorizedKeyAction : uint8_t {
 	CNAKA_REMOVE,
 };
 
-static void PerformNetworkAuthorizedKeyAction(std::string_view name, NetworkAuthorizedKeys *authorized_keys, ConNetworkAuthorizedKeyAction action, const std::string &authorized_key, CompanyID company = CompanyID::Invalid())
+static void PerformNetworkAuthorizedKeyAction(std::string_view name, NetworkAuthorizedKeys *authorized_keys, ConNetworkAuthorizedKeyAction action, const std::string &authorized_key, const Company *c = nullptr)
 {
+	/* A company's keys are its allow list, which only its command changes. */
+	auto contains = [&]() { return c != nullptr ? c->AllowsPublicKey(authorized_key) : authorized_keys->Contains(authorized_key); };
+
 	switch (action) {
 		case CNAKA_LIST:
 			IConsolePrint(CC_WHITE, "The authorized keys for {} are:", name);
-			for (auto &ak : *authorized_keys) IConsolePrint(CC_INFO, "  {}", ak);
+			if (c != nullptr) {
+				for (const auto &ak : c->Record().allow_list) IConsolePrint(CC_INFO, "  {}", RustBytesView(ak));
+			} else {
+				for (auto &ak : *authorized_keys) IConsolePrint(CC_INFO, "  {}", ak);
+			}
 			return;
 
 		case CNAKA_ADD:
-			if (authorized_keys->Contains(authorized_key)) {
+			if (contains()) {
 				IConsolePrint(CC_WARNING, "Not added {} to {} as it already exists.", authorized_key, name);
 				return;
 			}
 
-			if (company == CompanyID::Invalid()) {
+			if (c == nullptr) {
 				authorized_keys->Add(authorized_key);
 			} else {
-				AutoRestoreBackup backup(_current_company, company);
+				AutoRestoreBackup backup(_current_company, c->index);
 				Command<CMD_COMPANY_ALLOW_LIST_CTRL>::Post(CALCA_ADD, authorized_key);
 			}
 			IConsolePrint(CC_INFO, "Added {} to {}.", authorized_key, name);
 			return;
 
 		case CNAKA_REMOVE:
-			if (!authorized_keys->Contains(authorized_key)) {
+			if (!contains()) {
 				IConsolePrint(CC_WARNING, "Not removed {} from {} as it does not exist.", authorized_key, name);
 				return;
 			}
 
-			if (company == CompanyID::Invalid()) {
+			if (c == nullptr) {
 				authorized_keys->Remove(authorized_key);
 			} else {
-				AutoRestoreBackup backup(_current_company, company);
+				AutoRestoreBackup backup(_current_company, c->index);
 				Command<CMD_COMPANY_ALLOW_LIST_CTRL>::Post(CALCA_REMOVE, authorized_key);
 			}
 			IConsolePrint(CC_INFO, "Removed {} from {}.", authorized_key, name);
@@ -2159,7 +2166,7 @@ static bool ConNetworkAuthorizedKey(std::span<std::string_view> argv)
 	std::string_view type = argv[2];
 	if (StrEqualsIgnoreCase(type, "all")) {
 		for (auto [name, authorized_keys] : _console_cmd_authorized_keys) PerformNetworkAuthorizedKeyAction(name, authorized_keys, action, authorized_key);
-		for (Company *c : Company::Iterate()) PerformNetworkAuthorizedKeyAction(fmt::format("company:{}", c->index + 1), &c->allow_list, action, authorized_key, c->index);
+		for (Company *c : Company::Iterate()) PerformNetworkAuthorizedKeyAction(fmt::format("company:{}", c->index + 1), nullptr, action, authorized_key, c);
 		return true;
 	}
 
@@ -2171,7 +2178,7 @@ static bool ConNetworkAuthorizedKey(std::span<std::string_view> argv)
 			return false;
 		}
 
-		PerformNetworkAuthorizedKeyAction(type, &c->allow_list, action, authorized_key, c->index);
+		PerformNetworkAuthorizedKeyAction(type, nullptr, action, authorized_key, c);
 		return true;
 	}
 

@@ -301,7 +301,8 @@ static bool LoadOldGood(LoadgameState &ls, int num)
 	ge->status.Set(GoodsEntry::State::Acceptance, HasBit(_waiting_acceptance, 15));
 	ge->status.Set(GoodsEntry::State::Rating, _cargo_source != 0xFF);
 	if (GB(_waiting_acceptance, 0, 12) != 0 && CanAllocateCargoPacket()) {
-		st->goods[num].GetOrCreateData().cargo.Append(NewCargoPacket(GB(_waiting_acceptance, 0, 12), _cargo_periods, (_cargo_source == 0xFF) ? StationID::Invalid() : StationID{_cargo_source}, INVALID_TILE, 0),
+		openttd_rust_goods_entry_create_data(ge);
+		GetCargo(*ge).Append(NewCargoPacket(GB(_waiting_acceptance, 0, 12), _cargo_periods, (_cargo_source == 0xFF) ? StationID::Invalid() : StationID{_cargo_source}, INVALID_TILE, 0),
 				StationID::Invalid());
 	}
 
@@ -437,7 +438,7 @@ static bool LoadOldCompanyEconomy(LoadgameState &ls, int)
 static const OldChunks _company_chunk[] = {
 	OCL_VAR ( OC_UINT16,   1, &_old_string_id ),
 	OCL_SVAR( OC_UINT32, Company, Record().name_2 ),
-	OCL_SVAR( OC_UINT32, Company, face.bits ),
+	OCL_SVAR( OC_UINT32, Company, Record().face.bits ),
 	OCL_VAR ( OC_UINT16,   1, &_old_string_id_2 ),
 	OCL_SVAR( OC_UINT32, Company, Record().president_name_2 ),
 
@@ -490,9 +491,9 @@ static bool LoadOldCompany(LoadgameState &ls, int num)
 
 	if (_savegame_type == SGT_TTO) {
 		/* adjust manager's face */
-		if (HasBit(c->face.bits, 27) && GB(c->face.bits, 26, 1) == GB(c->face.bits, 19, 1)) {
+		if (HasBit(c->Record().face.bits, 27) && GB(c->Record().face.bits, 26, 1) == GB(c->Record().face.bits, 19, 1)) {
 			/* if face would be black in TTD, adjust tie colour and thereby face colour */
-			ClrBit(c->face.bits, 27);
+			ClrBit(c->Record().face.bits, 27);
 		}
 
 		/* Company name */

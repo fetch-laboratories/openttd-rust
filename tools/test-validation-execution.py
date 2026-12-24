@@ -10,6 +10,7 @@ import os
 import queue
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import IO, Any, cast
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import validation_execution
 from simulation import configuration, core, game
@@ -30,6 +31,9 @@ from validation_execution import file_lock, run_logged
 import migration
 
 TOOLS = Path(__file__).resolve().parent
+
+# These tests hold slots of their own: the agent's scope keeps its CPU weight.
+os.environ[validation_execution.WEIGHT_VARIABLE] = "0"
 
 
 def running(pid: int) -> bool:
@@ -502,11 +506,268 @@ class BuildSlotTests(unittest.TestCase):
         cast(IO[str], first.stdin).close()
         self.assertEqual(first.wait(timeout=10), 0)
         deadline = time.monotonic() + LINE_SECONDS
-        lines = [self.line(third, deadline) for _ in range(2)]
-        while lines[-1].startswith("third run: waiting"):
+        lines = [self.line(third, deadline)]
+        while not lines[-1].startswith("held "):  # any number of waiting lines
             lines.append(self.line(third, deadline))
         self.assertTrue(any("third run: got build-slot-" in line for line in lines))
-        self.assertTrue(lines[-1].startswith("held "))
+
+    def waiting(self, count: int) -> list[str]:
+        """The labels of the live waiters in order, once there are COUNT."""
+        deadline = time.monotonic() + LINE_SECONDS
+        while len(found := validation_execution.waiters(self.slots)) != count:
+            self.assertLess(time.monotonic(), deadline, found)
+            time.sleep(0.02)
+        return [waiter.label for waiter in found]
+
+    def queued(
+        self, label: str, request: str, lane: Path | None = None
+    ) -> subprocess.Popen[str]:
+        """A process that waits for a slot, or the lane if given one, with the
+        given Request arguments, prints `held` once it has it and holds it
+        until its input ends."""
+        code = (
+            "import sys; from pathlib import Path\n"
+            "from validation_execution import Request, build_slot\n"
+            "lane = Path(sys.argv[3]) if sys.argv[3:] else None\n"
+            "with build_slot(sys.argv[1], label=sys.argv[2], heartbeat=60, "
+            f"request=Request({request})._replace(lane=lane)):\n"
+            "    print('held', flush=True); sys.stdin.read()\n"
+        )
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                code,
+                str(self.slots),
+                label,
+                *([str(lane)] if lane else []),
+            ],
+            cwd=TOOLS,
+            env=self.environment,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        self.addCleanup(self.end, process)
+        return process
+
+    def test_waiters_are_served_reviewed_then_preflights_then_the_longest(
+        self,
+    ) -> None:
+        holders = [self.holder("first"), self.holder("second")]
+        for holder in holders:
+            self.line(holder)
+        yes, no = (
+            f"reviewed=[{sys.executable!r}, '-c', 'raise SystemExit({code})']"
+            for code in (0, 1)
+        )
+        waiting = {
+            label: self.queued(label, request)
+            for label, request in (
+                ("new build", "since=300"),
+                ("old build", f"since=100, {no}"),
+                ("new preflight", "True, 400"),
+                ("old preflight", "True, 200"),
+                ("reviewed build", f"since=500, {yes}"),
+                ("killed", "True, 1"),
+            )
+        }
+        self.waiting(6)
+        waiting["killed"].kill()
+        waiting["killed"].wait()
+        order = [
+            "reviewed build",
+            "old preflight",
+            "new preflight",
+            "old build",
+            "new build",
+        ]
+        deadline = time.monotonic() + LINE_SECONDS
+        while self.waiting(5) != order:  # until the review's answer is in
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.02)
+        # One slot goes round, and each holder is the next in order.
+        cast(IO[str], holders[0].stdin).close()
+        holders[0].wait(LINE_SECONDS)
+        for index, label in enumerate(order):
+            self.assertEqual(self.waiting(4 - index), order[index + 1 :])
+            output = cast(IO[str], waiting[label].stdout)
+            # A wait of under a second prints nothing before it.
+            self.assertIn("held\n", iter(output.readline, ""))
+            self.end(waiting[label])
+
+    def test_the_lane_serves_the_same_order_and_a_busy_run_keeps_its_place(
+        self,
+    ) -> None:
+        def turn(
+            pid: int, preflight: bool, reviewed: bool, lane: bool
+        ) -> validation_execution._Turn:
+            request = validation_execution.Request(preflight, float(pid))
+            made = validation_execution._Turn(self.slots, str(pid), request, lane)
+            made.waiter = made.waiter._replace(pid=pid, unreviewed=not reviewed)
+            made.join()
+            self.addCleanup(made.leave)
+            return made
+
+        plain = turn(1, True, False, True)
+        reviewed = turn(2, True, True, True)
+        build = turn(3, False, False, False)
+        everyone = (plain, reviewed, build)
+        self.assertEqual([t.first() for t in everyone], [False, True, False])
+        self.assertEqual([t.first_in_lane() for t in everyone[:2]], [False, True])
+        reviewed.start_lane()
+        # The next preflight may have a free slot; the build leaves it.
+        self.assertEqual([t.first() for t in everyone], [True, True, False])
+        plain.leave()
+        self.assertFalse(build.first())
+        reviewed.leave()
+        self.assertTrue(build.first())
+
+    def test_a_free_lane_waits_for_the_first_waiter(self) -> None:
+        for holder in (self.holder("first"), self.holder("second")):
+            self.line(holder)
+        turn = validation_execution._Turn(
+            self.slots, "ahead", validation_execution.Request(True, 1.0), lane=True
+        )
+        turn.join()
+        self.addCleanup(turn.leave)
+        lane = self.slots / "lane"
+        behind = self.queued("behind", "True, 2", lane)
+        self.assertEqual(self.waiting(2), ["ahead", "behind"])
+        time.sleep(0.5)  # many polls of a free lane
+        self.assertFalse(self.locked(lane / "build-slot-1.lock"))
+        turn.leave()
+        output = cast(IO[str], behind.stdout)
+        self.assertIn("held\n", iter(output.readline, ""))
+        self.assertTrue(self.locked(lane / "build-slot-1.lock"))
+
+    def test_a_waiter_takes_the_lane_or_a_slot_whichever_is_free_first(self) -> None:
+        holders = [self.holder("first"), self.holder("second")]
+        for holder in holders:
+            self.line(holder)
+        lane = self.slots / "lane"
+
+        def hold() -> contextlib.AbstractContextManager[
+            validation_execution.Slot | None
+        ]:
+            os.environ.pop(validation_execution.SLOT_VARIABLE, None)
+            return validation_execution.build_slot(
+                self.slots, label="x", request=validation_execution.Request(lane=lane)
+            )
+
+        with patch.dict(os.environ, self.environment, clear=True):
+            with hold() as slot:
+                self.assertTrue(cast(validation_execution.Slot, slot).lane)
+                self.assertFalse(cast(validation_execution.Slot, slot).reviewed)
+                (waiter,) = validation_execution.waiters(self.slots)
+                self.assertTrue(waiter.busy)
+                self.assertTrue(waiter.unreviewed)
+            # What an earlier wait knew of the review places this one, and comes back.
+            known = validation_execution.Request(was_reviewed=True, lane=lane)
+            os.environ.pop(validation_execution.SLOT_VARIABLE, None)
+            with validation_execution.build_slot(
+                self.slots, label="x", request=known
+            ) as slot:
+                self.assertTrue(cast(validation_execution.Slot, slot).reviewed)
+                (waiter,) = validation_execution.waiters(self.slots)
+                self.assertFalse(waiter.unreviewed)
+            self.assertEqual(validation_execution.waiters(self.slots), [])
+            cast(IO[str], holders[0].stdin).close()
+            holders[0].wait(LINE_SECONDS)
+            with hold() as slot:
+                self.assertFalse(cast(validation_execution.Slot, slot).lane)
+                self.assertEqual(validation_execution.waiters(self.slots), [])
+
+    def test_a_run_overtaken_as_it_locks_a_slot_gives_it_back(self) -> None:
+        answers = [True, False, True, True]
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            patch.object(validation_execution._Turn, "first", side_effect=answers),
+            patch.object(
+                validation_execution,
+                "_acquire_first",
+                side_effect=validation_execution._acquire_first,
+            ) as acquired,
+            validation_execution.build_slot(self.slots, label="x"),
+        ):
+            self.assertEqual(acquired.call_count, 2)
+
+    def test_a_run_that_cannot_wait_leaves_a_free_slot_to_an_earlier_waiter(
+        self,
+    ) -> None:
+        request = validation_execution.Request
+        turn = validation_execution._Turn(self.slots, "waiter", request(True, 1.0))
+        turn.waiter = turn.waiter._replace(pid=1)  # another process's
+        turn.join()
+        self.addCleanup(turn.leave)
+        with patch.dict(os.environ, self.environment, clear=True):
+            for asked, taken in ((request(True), False), (request(True, 0.5), True)):
+                with validation_execution.try_build_slot(
+                    self.slots, label="now", request=asked
+                ) as slot:
+                    self.assertEqual(slot is not None, taken)
+
+    def test_a_holder_raises_its_scopes_weight_until_no_run_there_holds(self) -> None:
+        name = "t3code-claude-1a2b.scope"
+        group = self.slots / "cgroup"
+        request = validation_execution.Request(weigh=True)
+        environment = {
+            key: value
+            for key, value in self.environment.items()
+            if key != validation_execution.WEIGHT_VARIABLE
+        }
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch.object(validation_execution, "CGROUP", group),
+            patch.object(validation_execution, "set_weight") as weight,
+        ):
+
+            def hold(
+                asked: validation_execution.Request = request,
+            ) -> contextlib.AbstractContextManager[validation_execution.Slot | None]:
+                os.environ.pop(validation_execution.SLOT_VARIABLE, None)
+                return validation_execution.build_slot(
+                    self.slots, label="x", request=asked
+                )
+
+            for line in (
+                "0::/user.slice/app-1.scope\n",
+                f"4:cpu:/{name}\n0::/{name}\n",  # not cgroup v2 alone
+            ):
+                group.write_text(line)
+                with hold():
+                    pass
+            group.write_text(f"0::/agents.slice/{name}\n")
+            with hold(validation_execution.Request()):
+                pass
+            with patch.dict(os.environ, {validation_execution.WEIGHT_VARIABLE: "0"}):
+                with hold():
+                    pass
+            weight.assert_not_called()
+            # Two runs of one agent: the first to end leaves the weight.
+            with hold():
+                with hold():
+                    pass
+                self.assertNotIn(call(name, ""), weight.mock_calls)
+            raised = call(name, validation_execution.WEIGHT)
+            self.assertEqual(weight.mock_calls, [raised, raised, call(name, "")])
+            # A killed holder's weight is unset by the slot's next holder.
+            weight.reset_mock()
+            record = self.slots / "build-slot-1.lock.holders/killed.json"
+            record.write_text(
+                json.dumps(
+                    {
+                        "pid": 2**22 + 1,
+                        "host": socket.gethostname(),
+                        "label": "killed",
+                        "mode": "exclusive",
+                        "started_at": 1.0,
+                        "scope": "t3code-claude-dead.scope",
+                    }
+                )
+            )
+            with hold(validation_execution.Request()):
+                weight.assert_called_once_with("t3code-claude-dead.scope", "")
 
     def test_a_lone_run_prints_nothing_and_waits_nothing(self) -> None:
         output = io.StringIO()

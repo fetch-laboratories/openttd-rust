@@ -19,6 +19,7 @@ import argparse
 import contextlib
 import ctypes
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -30,7 +31,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Collection, Generator
+from collections.abc import Callable, Collection, Generator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -94,6 +95,8 @@ JOBS = min(4, max(1, (os.cpu_count() or 2) // 2))
 TIMINGS = "preflight/timings.json"
 # One line per full run on this host, read by --runs: what steering counts (#1069).
 RUNS = "preflight/runs.jsonl"
+# Each step's last result by head, merge base and step list (#1383).
+RESULTS = Path("preflight/results")
 # Guards printing and the set of running step processes.
 PRINTING = threading.Lock()
 ACTIVE: set[subprocess.Popen[bytes]] = set()
@@ -937,14 +940,82 @@ def summary(
     return 1 if failed else 0
 
 
-def stamp(options: argparse.Namespace, base: str, head: str, warning: str) -> str:
-    """Record a pass stamp for a complete clean run, or say why there is none."""
-    if options.step:
-        return "no stamp: --step ran a subset"
+class Results:
+    """What each step last did at one head, merge base and step list (#1383).
+
+    A full run starts them anew. A --step run at the same head replaces those of
+    the steps it runs, so that rerunning the failed ones completes the stamp. A
+    clean tree at one commit fixes every script the steps run, and the worktree
+    is part of the key, through the commands' paths and its own. A changed
+    build-rust voids nothing: only the probe step reads it."""
+
+    def __init__(self, base: str, head: str, steps: list[Step]) -> None:
+        listed = [[step.name, step.command, step.env] for step in steps]
+        text = json.dumps([base, head, str(migration.ROOT), listed])
+        name = f"{hashlib.sha256(text.encode()).hexdigest()}.json"
+        self.path = migration.COMMON_LOCAL / RESULTS / name
+        self.names = [step.name for step in steps]
+        self.head = head
+
+    def start(self, chosen: list[Step], run: str, anew: bool, warning: str) -> None:
+        """Leave the steps of a run as not passed, should it be cut short. Only a
+        clean tree at the head can give a result (WARNING says it is not), or
+        take one."""
+        self.run = run
+        self.clean = not warning and self.head == revision("HEAD")
+        if self.clean:
+            self.update({step.name: False for step in chosen}, run, anew)
+
+    def finish(self, chosen: list[Step], verdicts: Verdicts, warning: str) -> None:
+        if self.clean and not warning and self.head == revision("HEAD"):
+            unpassed = {*verdicts.failed, *verdicts.stopped}
+            passed = {step.name: step.name not in unpassed for step in chosen}
+            self.update(passed, self.run, anew=False)
+
+    def update(self, found: Mapping[str, bool], run: str, anew: bool) -> None:
+        """Replace the results of the steps in FOUND, and with ANEW all of them."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with file_lock(self.path.with_suffix(".lock"), label="preflight results"):
+            kept = {} if anew else self.read()
+            kept |= {name: [passed, run] for name, passed in found.items()}
+            temporary = self.path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(kept) + "\n")
+            os.replace(temporary, self.path)
+
+    def read(self) -> dict[str, list[Any]]:
+        try:
+            return json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def missing(self) -> list[str]:
+        """The steps whose latest result is no pass."""
+        found = self.read()
+        return [name for name in self.names if not found.get(name, [False])[0]]
+
+    def sources(self) -> str:
+        """Which run each step's result came from, a line a run."""
+        runs: dict[str, list[str]] = {}
+        for name, (_, run) in self.read().items():
+            runs.setdefault(run, []).append(name)
+        return "\n".join(
+            f"from run {run}: "
+            + (f"{len(names)} steps" if len(names) > 5 else ", ".join(names))
+            for run, names in sorted(runs.items())
+        )
+
+
+def stamp(
+    options: argparse.Namespace, base: str, head: str, warning: str, results: Results
+) -> str:
+    """Record a pass stamp once every step has passed at this clean head, or say
+    why there is none."""
     if warning:
         return "no stamp: tracked files differ from HEAD"
     if head != revision("HEAD"):
         return "no stamp: --head is not the checked-out commit"
+    if missing := results.missing():
+        return f"no stamp: not passed at this head: {', '.join(missing)}"
     on_branch = subprocess.run(
         ["git", "merge-base", "--is-ancestor", base, PROTECTED],
         cwd=migration.ROOT,
@@ -954,7 +1025,8 @@ def stamp(options: argparse.Namespace, base: str, head: str, warning: str) -> st
     if on_branch.returncode:
         return f"no stamp: base {base[:10]} is not on {PROTECTED}"
     path = preflight_stamp.record(base, head)
-    return f"stamp: recorded {path.name} for this tree against base {base[:10]}"
+    recorded = f"stamp: recorded {path.name} for this tree against base {base[:10]}"
+    return f"{results.sources()}\n{recorded}" if options.step else recorded
 
 
 def fast(options: argparse.Namespace) -> int:
@@ -1053,29 +1125,34 @@ def _execute_early_rust(
     logs: Path,
     base: str | None,
 ) -> tuple[Verdicts, float, int]:
-    """Run RUST_CHECKS under one dedicated early-rust slot while both build
-    slots are busy, so a Rust failure does not wait behind two full builds
-    (#1170). Bounded to 2 threads while overlapping the two build slots."""
+    """Run a full run that found no free build slot. It waits for a slot and for
+    the one lane of early Rust checks, and takes the first it gets. In the lane
+    it runs RUST_CHECKS alone, so a Rust failure does not wait behind two full
+    builds (#1170), bounded to 2 threads as it overlaps both; it keeps its place
+    among the waiters for a slot, which it takes for the other steps."""
+    since = time.time()
     rust_idx = next(i for i, step in enumerate(chosen) if step.name == RUST_CHECKS)
-    early_dir = migration.COMMON_LOCAL / migration.BUILD_SLOTS / "early-rust"
-    with validation_execution.build_slot(
-        early_dir, label=f"preflight rust checks in {migration.ROOT}", slots=1
-    ) as held:
-        early_waited = held.waited if held else 0
+    lane = migration.COMMON_LOCAL / migration.BUILD_SLOTS / "early-rust"
+    with migration.build_slot("preflight", preflight=True, lane=lane) as held:
+        waited = held.waited if held else 0
         started = time.monotonic()
-        env = _step_env(base) | {"CARGO_BUILD_JOBS": "2", "RUST_TEST_THREADS": "2"}
+        env = _step_env(base)
+        if held is None or not held.lane:
+            verdicts = _run_batch(options, list(enumerate(chosen)), env, logs)
+            return verdicts, time.monotonic() - started, waited
+        env |= {"CARGO_BUILD_JOBS": "2", "RUST_TEST_THREADS": "2"}
         rust_verdict = _run_batch(options, [(rust_idx, chosen[rust_idx])], env, logs)
     elapsed = time.monotonic() - started
     if rust_verdict.failed:
         stopped = [step.name for i, step in enumerate(chosen) if i != rust_idx]
-        return Verdicts(rust_verdict.failed, stopped), elapsed, early_waited
+        return Verdicts(rust_verdict.failed, stopped), elapsed, waited
     remaining_indexed = [(i, step) for i, step in enumerate(chosen) if i != rust_idx]
     remaining = [step for _, step in remaining_indexed]
-    with slot(options, remaining) as build_waited:
+    with slot(options, remaining, since, held.reviewed) as build_waited:
         rest_started = time.monotonic()
         rest_verdict = _run_batch(options, remaining_indexed, _step_env(base), logs)
         elapsed += time.monotonic() - rest_started
-    return rest_verdict, elapsed, early_waited + build_waited
+    return rest_verdict, elapsed, waited + build_waited
 
 
 def execute(
@@ -1106,6 +1183,7 @@ def execute(
         with validation_execution.try_build_slot(
             migration.COMMON_LOCAL / migration.BUILD_SLOTS,
             label=f"preflight in {migration.ROOT}",
+            request=migration.slot_request(preflight=True),
         ) as immediate:
             if immediate is not None:
                 started = time.monotonic()
@@ -1199,13 +1277,25 @@ def needs_slot(options: argparse.Namespace, chosen: list[Step]) -> bool:
 
 
 @contextlib.contextmanager
-def slot(options: argparse.Namespace, chosen: list[Step]) -> Generator[int, None, None]:
+def slot(
+    options: argparse.Namespace,
+    chosen: list[Step],
+    since: float | None = None,
+    was_reviewed: bool = False,
+) -> Generator[int, None, None]:
     """Hold a build slot for the run if it needs one, whose descriptor every
-    step inherits; yields the whole seconds waited."""
+    step inherits; yields the whole seconds waited. SINCE and WAS_REVIEWED
+    are when a run that did its Rust checks first began to wait, and what it
+    then knew of its pull request."""
     if not needs_slot(options, chosen):
         yield 0
         return
-    with migration.build_slot("preflight") as held:
+    with migration.build_slot(
+        "preflight",
+        preflight=not options.step,
+        since=since,
+        was_reviewed=was_reviewed,
+    ) as held:
         yield held.waited if held else 0
 
 
@@ -1227,22 +1317,27 @@ def check(options: argparse.Namespace) -> int:
         if PROBES in names and not options.stale_build and (reason := stale(base)):
             print(f"refused before any step: {reason}; --stale-build runs anyway")
             return 1
-        if COMMITS in names:
-            hooks = hooks_checkout(options.hooks.resolve() if options.hooks else None)
-            steps.insert(0, commit_step(base, head, hooks))
+        supplied = options.hooks.resolve() if options.hooks else None
+        checkout = hooks_checkout if COMMITS in names else lambda hooks: hooks
+        # The list is a full run's, whichever steps this one runs.
+        hooks = checkout(supplied) or pinned_hooks()
+        steps.insert(0, commit_step(base, head, hooks))
         if warning := uncommitted():
             print(warning, flush=True)
         logs = migration.LOCAL / "preflight" / time.strftime("%Y%m%d-%H%M%S")
         logs.mkdir(parents=True, exist_ok=True)
         chosen = [step for step in steps if step.name in names]
         started = time.monotonic()
+        results = Results(base, head, steps)
+        results.start(chosen, logs.name, not options.step, warning)
         verdicts = execute(options, chosen, logs, head, base)
         if options.jobs != 1:
             prune_timings(known)
         # A step can change tracked files; the summary describes the end state too.
         warning = warning or uncommitted()
-        if not verdicts.failed:
-            print(stamp(options, base, head, warning), flush=True)
+        results.finish(chosen, verdicts, warning)
+        if options.step or not verdicts.failed:
+            print(stamp(options, base, head, warning, results), flush=True)
     except (
         OSError,
         ValueError,

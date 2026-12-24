@@ -79,7 +79,6 @@ pub struct FoundingServices {
     pub money_deficit: extern "C" fn(*mut Frame, *const CommandCost),
     pub set_result: extern "C" fn(*mut Frame, TownID),
     pub exchange_generating: extern "C" fn(bool) -> bool,
-    pub clear_station_names: extern "C" fn(),
     pub update_station_coords: extern "C" fn(),
     pub set_progress: extern "C" fn(*mut Frame, u32) -> bool,
     pub increase_progress: extern "C" fn(*mut Frame) -> bool,
@@ -1028,7 +1027,9 @@ pub(crate) unsafe fn cmd_rename_town(
             TownDirectoryInvalidateWindowData::TDIWD_FORCE_RESORT.to_underlying(),
             false
         ));
-        observed!((f.s.clear_station_names)());
+        observed!(crate::base_station_base::clear_all_station_cached_names(
+            f.shared
+        ));
         observed!(crate::industry::clear_all_industry_cached_names());
         observed!((f.s.update_station_coords)());
     }
@@ -1056,7 +1057,6 @@ crate::abi::layouts! {
         money_deficit,
         set_result,
         exchange_generating,
-        clear_station_names,
         update_station_coords,
         set_progress,
         increase_progress,

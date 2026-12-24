@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Tests of the filtered pool statics over a pool that grows and frees.
+//! Tests of the filtered pool statics over a pool that grows and frees, and of road stop tile data.
 use super::*;
 use crate::pool::{NativeOps, PoolConfig, PoolCore};
 use std::ffi::c_void;
@@ -53,11 +53,11 @@ impl LivePool {
         // SAFETY: The live pool's descriptor.
         unsafe { Pool::from_descriptor(PoolCore::descriptor(self.0)) }
     }
-    /// The address of the slots, which moves when the pool grows past its capacity.
+    /// The number of slots, which the pool raises when it grows.
     #[expect(unsafe_code, reason = "reads the test's own pool")]
-    fn slots(&self) -> *const crate::pool::PoolSlot {
+    fn slot_count(&self) -> usize {
         // SAFETY: As `view`.
-        unsafe { (*PoolCore::descriptor(self.0)).slots.as_slice().as_ptr() }
+        unsafe { (*PoolCore::descriptor(self.0)).slots.as_slice().len() }
     }
     #[expect(unsafe_code, reason = "drives the test's own pool")]
     fn create(&self, id: u16, facility: StationFacility) {
@@ -129,9 +129,54 @@ fn filtered_iteration_reads_the_live_pool_at_each_step() {
         pool.delete(4);
         pool.create(4, StationFacility::Train);
         pool.delete(5);
-        let before = pool.slots();
+        assert!(pool.slot_count() <= usize::from(GROWN));
         pool.create(GROWN, StationFacility::Train);
-        assert_ne!(pool.slots(), before, "the slots moved during the walk");
+        assert!(
+            pool.slot_count() > usize::from(GROWN),
+            "the pool grew during the walk"
+        );
     }
     assert_eq!(visits, [0, 2, 3, 4, GROWN]);
+}
+
+/// `BaseStation::SetRoadStopTileData` and `RemoveRoadStopTileData` (`station.cpp`) over one
+/// station: a setter reports whether the value changed, a tile's first data does so unless it is
+/// zero, both values of a tile share its element, and removal moves the last element into the
+/// removed one's place.
+#[test]
+fn road_stop_tile_data_reports_changes_and_swaps_the_last_into_a_removed_place() {
+    let mut stations = crate::test_kit::TestStations::new();
+    let st = stations.add(StationID::from_base(3), |_| ());
+    let tile = TileIndex::from_base;
+    let data = || {
+        let list = custom_roadstop_tile_data(st);
+        (0..list.size())
+            .map(|i| list.get(i))
+            .map(|d| (d.tile.base(), d.random_bits, d.animation_frame))
+            .collect::<Vec<_>>()
+    };
+
+    // A first zero is stored and is no change.
+    assert!(!set_road_stop_animation_frame(st, tile(10), 0));
+    assert!(set_road_stop_animation_frame(st, tile(11), 7));
+    assert!(!set_road_stop_animation_frame(st, tile(11), 7));
+    assert!(set_road_stop_animation_frame(st, tile(10), 9));
+    set_road_stop_random_bits(st, tile(10), 0xA5);
+    set_road_stop_random_bits(st, tile(12), 0x5A);
+    assert!(set_road_stop_animation_frame(st, tile(13), 1));
+    assert_eq!(
+        data(),
+        [(10, 0xA5, 9), (11, 0, 7), (12, 0x5A, 0), (13, 0, 1)]
+    );
+    assert_eq!(get_road_stop_random_bits(st, tile(12)), 0x5A);
+    assert_eq!(get_road_stop_animation_frame(st, tile(12)), 0);
+    assert_eq!(get_road_stop_animation_frame(st, tile(11)), 7);
+    assert_eq!(get_road_stop_random_bits(st, tile(99)), 0);
+
+    // A middle one, an absent one, then the last.
+    remove_road_stop_tile_data(st, tile(11));
+    assert_eq!(data(), [(10, 0xA5, 9), (13, 0, 1), (12, 0x5A, 0)]);
+    remove_road_stop_tile_data(st, tile(11));
+    remove_road_stop_tile_data(st, tile(12));
+    assert_eq!(data(), [(10, 0xA5, 9), (13, 0, 1)]);
 }

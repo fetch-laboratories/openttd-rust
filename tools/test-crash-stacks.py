@@ -15,8 +15,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import crash_stacks
+import validation_execution
 
 import migration
+
+# These tests take a build slot: the agent's scope keeps its CPU weight.
+os.environ[validation_execution.WEIGHT_VARIABLE] = "0"
 
 SCRIPT = Path(__file__).with_name("crash_stacks.py")
 KILL = (

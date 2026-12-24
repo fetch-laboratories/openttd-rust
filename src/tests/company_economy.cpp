@@ -21,8 +21,6 @@
 #include "../rust/company_identity_ffi.h"
 #include "../rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDCompanyIdentityServices.hpp"
-#include "abi-visit-OpenTTDFaceServices.hpp"
-#include "../company_manager_face.h"
 #include <thread>
 #include "../rust/tile_owner_services.h"
 #include "../rust/command_services.h"
@@ -51,7 +49,6 @@ TEST_CASE("Company economy - canonical owner layouts")
 #include "abi-layout-company_economy.inc"
 #include "abi-layout-fleet.inc"
 	CHECK(AbiServicesComplete(GetRustCompanyIdentityServices()));
-	CHECK(AbiServicesComplete(GetRustFaceServices()));
 }
 
 /* Native owned-by error encodings; the first playable company, service intervals and the
@@ -113,25 +110,13 @@ TEST_CASE("Company control - company or client service-interval defaults")
 	}
 }
 
-TEST_CASE("Company identity - process-wide colour alias and face bit truncation")
+TEST_CASE("Company identity - process-wide colour alias")
 {
 	AutoRestoreBackup<Colours> colour(_company_colours[CompanyID(0)], _company_colours[CompanyID(0)]);
 	CHECK(reinterpret_cast<uint8_t *>(&_company_colours[CompanyID(0)]) == openttd_rust_company_colours());
 	std::thread worker([] { _company_colours[CompanyID(0)] = COLOUR_RED; });
 	worker.join();
 	CHECK(openttd_rust_company_colours()[0] == COLOUR_RED);
-
-	FaceVar var{.type = FaceVarType::Sprite, .position = 0, .offset = 3, .length = 5, .valid_values = 6, .data = SpriteID(0)};
-	CompanyManagerFace face{0, UINT32_MAX, {}};
-	CHECK(var.GetBits(face) == 31);
-	CHECK(var.ScaleBits(31) == 5);
-	var.ChangeBits(face, 0);
-	CHECK(var.GetBits(face) == 1);
-	face.bits = UINT32_MAX;
-	var.ChangeBits(face, 127);
-	CHECK(var.GetBits(face) == 4);
-	var.SetBits(face, 2);
-	CHECK(var.GetBits(face) == 2);
 }
 
 /* Semantic saves cannot witness a server-posted deletion. These fixtures copy the

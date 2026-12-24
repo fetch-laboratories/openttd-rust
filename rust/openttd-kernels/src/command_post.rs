@@ -1,7 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The commands Rust posts: `Command<cmd>::Post` of `CMD_PAUSE`, `CMD_SET_COMPANY_COLOUR`,
 //! `CMD_COMPANY_CTRL` and `CMD_CLEAR_ORDER_BACKUP`, each an argument struct posted through
-//! [`crate::command::internal_post`], and the table of the posts.
+//! [`crate::command::internal_post`], the one `SendNet`, of `CMD_SET_COMPANY_MANAGER_FACE`,
+//! and the table of the posts.
 //!
 //! The tables live for the process; each procedure is synchronous, and no borrow of company or
 //! world state crosses a native call or a procedure that can delete a company.
@@ -10,14 +11,15 @@ use crate::command_func::cmd_error;
 use crate::command_type::{Commands, DoCommandFlags};
 use crate::company::CmdCompanyCtrl;
 use crate::company_identity::CmdSetCompanyColour;
-use crate::company_type::{CompanyCtrlAction, CompanyID, CompanyRemoveReason};
+use crate::company_type::{CompanyCtrlAction, CompanyID, CompanyManagerFace, CompanyRemoveReason};
 use crate::endian_buffer::EndianBufferWriter;
 use crate::gfx_type::Colours;
 use crate::network_type::ClientID;
 use crate::openttd::PauseMode;
 use crate::orders::CmdClearOrderBackup;
-use crate::services::{CommandServices, Cost};
+use crate::services::{ByteSpan, CommandServices, Cost};
 use crate::session::CmdPause;
+use crate::table::strings::STR_NULL;
 use crate::tile_type::TileIndex;
 
 /// The tables the posts read.
@@ -62,21 +64,46 @@ impl PostedCommand for CmdPause {
     }
 }
 
+/// The company table the posts reach.
+#[expect(unsafe_code, reason = "the process-lifetime company table")]
+pub(crate) fn company(shared: &crate::services::Services) -> &'static crate::company::Services {
+    let command = ((shared.command_post)().command)();
+    // SAFETY: The getter returns the process-lifetime company table.
+    unsafe { &*(command.company)() }
+}
+
 /// `Command<CMD_SET_COMPANY_COLOUR>::Post(LS_DEFAULT, primary, colour)`.
-#[allow(unsafe_code, reason = "the process-lifetime company table")]
 pub(crate) fn colour(shared: &crate::services::Services, primary: bool, colour: Colours) -> bool {
     let p = (shared.command_post)();
-    // SAFETY: The getter returns the process-lifetime company table.
-    let company = unsafe { &*((p.command)().company)() };
     crate::command::internal_post(
         p,
-        company.identity,
+        company(shared).identity,
         CmdSetCompanyColour {
             scheme: crate::livery::LiveryScheme::LS_DEFAULT,
             primary,
             colour,
         },
     )
+}
+
+/// `Command<CMD_SET_COMPANY_MANAGER_FACE>::SendNet(STR_NULL, company, cmf.style, cmf.bits)`:
+/// send the command without testing it locally.
+pub(crate) fn send_company_manager_face(
+    shared: &crate::services::Services,
+    company: CompanyID,
+    cmf: &CompanyManagerFace,
+) {
+    let data = EndianBufferWriter::from_value(|w| {
+        w.write_u32(cmf.style).write_u32(cmf.bits);
+    });
+    crate::network_command::send_command(
+        ((shared.command_post)().network)(),
+        Commands::CMD_SET_COMPANY_MANAGER_FACE,
+        STR_NULL,
+        std::ptr::null(),
+        company,
+        ByteSpan::of(&data),
+    );
 }
 
 impl PostedCommand for CmdSetCompanyColour {

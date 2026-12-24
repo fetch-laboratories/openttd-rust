@@ -24,11 +24,14 @@ use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 use crate::company_base::CompanyPoolSource;
+use crate::company_manager_face::{
+    parse_company_manager_face_code, randomise_company_manager_face,
+};
 /// Opaque native `Company`, valid while its pool shell lives.
 pub use crate::company_type::OpenTTDCompany;
 use crate::company_type::{
-    CompanyAllowListCtrlAction, CompanyCtrlAction, CompanyID, CompanyMask, CompanyRemoveReason,
-    MAX_COMPANIES, MAX_HISTORY_QUARTERS, Owner,
+    CompanyAllowListCtrlAction, CompanyCtrlAction, CompanyID, CompanyManagerFace, CompanyMask,
+    CompanyRemoveReason, MAX_COMPANIES, MAX_HISTORY_QUARTERS, Owner,
 };
 use crate::economy_type::{
     ExpensesType, INITIAL_LOAN, LOAN_INTERVAL, MAX_INFLATION, MAX_LOAN_LIMIT, MAX_PRICE_MODIFIER,
@@ -250,10 +253,6 @@ pub struct Services {
     /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
     /// `company`: the new company's bound record.
     pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut crate::company_base::Company,
-    /// `c->allow_list.Add(public_key)`.
-    pub allow_list_add: extern "C" fn(*mut OpenTTDCompany, ByteSpan) -> bool,
-    /// `c->allow_list.Remove(public_key)`.
-    pub allow_list_remove: extern "C" fn(*mut OpenTTDCompany, ByteSpan) -> bool,
     /// `ChangeWindowOwner(old_owner, new_owner)`.
     pub change_window_owner: extern "C" fn(Owner, Owner),
     /// `CloseCompanyWindows(company)`.
@@ -262,6 +261,8 @@ pub struct Services {
     pub close_construction_windows: extern "C" fn(),
     /// `CompanyAdminRemove(company_id, reason)`.
     pub company_admin_remove: extern "C" fn(CompanyID, CompanyRemoveReason),
+    /// `_company_manager_face`: the setting's bytes, borrowed until it changes.
+    pub company_manager_face: extern "C" fn() -> ByteSpan,
     /// `delete c`.
     pub delete_company: extern "C" fn(*mut OpenTTDCompany),
     /// `GetDrawStringCompanyColour(company)`.
@@ -276,12 +277,6 @@ pub struct Services {
     pub new_competitor_timeout_has_fired: extern "C" fn() -> bool,
     /// `_new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks})`.
     pub new_competitor_timeout_reset: extern "C" fn(u32),
-    /// `ParseCompanyManagerFaceCode(_company_manager_face)` stored in `c->face`; whether it
-    /// parsed.
-    pub parse_company_manager_face: extern "C" fn(*mut OpenTTDCompany) -> bool,
-    /// `Command<CMD_SET_COMPANY_MANAGER_FACE>::SendNet(STR_NULL, c->index, ...)` of the parsed
-    /// `_company_manager_face`, when it is set and parses.
-    pub send_company_manager_face: extern "C" fn(*mut OpenTTDCompany),
     /// `SetDefaultCompanySettings(company)`, writing the defaults into `settings`, the
     /// company's record's settings Rust resolved.
     pub set_default_company_settings:
@@ -525,6 +520,98 @@ impl CompanyRef {
         // SAFETY: As `set_name`.
         unsafe { crate::owned_bytes::assign(&raw mut (*self.0).president_name, text) };
     }
+    /// `edit(c->face)`: `edit` reaches no company but through the face it borrows.
+    pub(crate) fn edit_face<R>(self, edit: impl FnOnce(&mut CompanyManagerFace) -> R) -> R {
+        // SAFETY: As `finances`; the borrow ends with `edit`, which calls nothing that can
+        // reach the record.
+        edit(unsafe { &mut (*self.0).face })
+    }
+    /// `c->allow_list.emplace_back(key)`, of a key a savegame holds.
+    pub(crate) fn push_allow_list(self, key: Vec<u8>) {
+        self.edit_allow_list(|keys| keys.push(crate::industrytype::NativeVec::from_vec(key)));
+    }
+    /// `c->allow_list.size()`.
+    pub(crate) fn allow_list_len(self) -> usize {
+        self.edit_allow_list(|keys| keys.len())
+    }
+    /// `key = c->allow_list[index]`, for the codec, in the storage `key` has.
+    pub(crate) fn copy_allow_list_key(self, index: usize, key: &mut Vec<u8>) {
+        self.edit_allow_list(|keys| {
+            key.clear();
+            key.extend_from_slice(&keys[index]);
+        });
+    }
+    /// `edit(c->allow_list)`, as [`Self::edit_face`].
+    fn edit_allow_list<R>(self, edit: impl FnOnce(&mut AllowList) -> R) -> R {
+        // SAFETY: As `edit_face`.
+        edit(unsafe { &mut (*self.0).allow_list })
+    }
+}
+
+/// A company's `allow_list`: the hexadecimal public keys, compared case insensitively.
+type AllowList = crate::industrytype::NativeVec<crate::industrytype::NativeVec<u8>>;
+
+/// `FindKey`: the location of `key` in `keys`.
+fn find_key(keys: &AllowList, key: &[u8]) -> Option<usize> {
+    keys.iter()
+        .position(|value| crate::byte_strings::native_str_equals_ignore_case(value, key))
+}
+
+/// `NetworkAuthorizedKeys`' members, for the allow list.
+#[expect(unsafe_code, reason = "reads the live record's list")]
+impl CompanyRef {
+    /// `c->allow_list.Contains(key)`: check whether the given key is contained in these
+    /// authorized keys.
+    pub(crate) fn allow_list_contains(self, key: &[u8]) -> bool {
+        // SAFETY: As `edit_face`, with a shared borrow.
+        find_key(unsafe { &(*self.0).allow_list }, key).is_some()
+    }
+    /// `c->allow_list.Add(key)`: add the given key to the authorized keys, when it is not
+    /// already contained. Returns `true` when the key was added, `false` when the key already
+    /// existed or the key was empty.
+    pub(crate) fn allow_list_add(self, key: &[u8]) -> bool {
+        if key.is_empty() {
+            return false;
+        }
+
+        self.edit_allow_list(|keys| {
+            if find_key(keys, key).is_some() {
+                return false;
+            }
+
+            keys.push(crate::industrytype::NativeVec::from_vec(key.to_vec()));
+            true
+        })
+    }
+    /// `c->allow_list.Remove(key)`: remove the given key from the authorized keys, when it
+    /// exists. Returns `true` when the key was removed, `false` when the key did not exist.
+    pub(crate) fn allow_list_remove(self, key: &[u8]) -> bool {
+        self.edit_allow_list(|keys| {
+            let Some(index) = find_key(keys, key) else {
+                return false;
+            };
+
+            keys.edit(|keys| keys.remove(index));
+            true
+        })
+    }
+}
+
+/// `c->allow_list.Contains(key)` for the native network code.
+///
+/// # Safety
+/// `key` is readable for its length.
+#[unsafe(no_mangle)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and reads the caller's key"
+)]
+pub unsafe extern "C" fn openttd_rust_company_allow_list_contains(
+    c: CompanyRef,
+    key: ByteSpan,
+) -> u8 {
+    // SAFETY: The caller's contract.
+    u8::from(c.allow_list_contains(unsafe { key.bytes() }))
 }
 
 /// A span over a record's name bytes, live until the next assignment of that name.
@@ -1210,6 +1297,14 @@ pub extern "C" fn openttd_rust_company_check_tile_ownership(
     check_tile_ownership(s, Cost(out, s.cost), tile);
 }
 
+/// `ParseCompanyManagerFaceCode(_company_manager_face)`: the favourite company manager face,
+/// when one is set and its code is valid.
+#[expect(unsafe_code, reason = "reads the setting's native bytes")]
+fn favourite_face(s: &Services) -> Option<CompanyManagerFace> {
+    // SAFETY: The setting's live bytes; nothing changes it before the parse returns.
+    parse_company_manager_face_code(unsafe { (s.company_manager_face)().bytes() })
+}
+
 /// `DoStartupNewCompany`: create a new company and sets all company variables default values.
 /// `is_ai` is an AI company?, `company` the `CompanyID` to use for the new company. Returns the
 /// record of the company created, or null; `Err` when `AI::StartNew` raised into `unwind`,
@@ -1273,15 +1368,18 @@ pub(crate) fn do_startup_new_company(
     // selected, choose it. Otherwise, use a random face. In a network game, we'll choose the
     // favourite face later in `cmd_company_ctrl` to sync it to all clients.
     let mut randomise_face = true;
-    if !is_ai && !(s.finance.networking)() && (s.parse_company_manager_face)(c.company()) {
+    if !is_ai
+        && !(s.finance.networking)()
+        && let Some(cmf) = favourite_face(s)
+    {
         randomise_face = false;
+        c.edit_face(|face| *face = cmf);
     }
     if randomise_face {
-        crate::company_manager_face::randomise_company_manager_face(
-            s.identity.faces,
-            (s.identity.face)(c.company()),
-            s.identity.randomizer,
-        );
+        c.edit_face(|face| {
+            s.identity
+                .with_randomizer(|r| randomise_company_manager_face(face, r));
+        });
     }
 
     (s.set_default_company_settings)(c.index(), c.settings());
@@ -1805,7 +1903,9 @@ pub(crate) fn cmd_company_ctrl(
                         // over the network, only the client knows its configuration and we are
                         // currently in the execution of a command, we have to circumvent the
                         // normal ::Post logic for commands and just send the command.
-                        (s.send_company_manager_face)(c.company());
+                        if let Some(cmf) = favourite_face(s) {
+                            crate::command_post::send_company_manager_face(s.shared, index, &cmf);
+                        }
 
                         // Now that we have a new company, broadcast our company settings to
                         // all clients so everything is in sync
@@ -1962,14 +2062,13 @@ pub extern "C" fn openttd_rust_company_control(
 
 /// `ExecuteAllowListCtrlAction`.
 fn execute_allow_list_ctrl_action(
-    s: &Services,
     action: CompanyAllowListCtrlAction,
-    c: *mut OpenTTDCompany,
-    public_key: ByteSpan,
+    c: CompanyRef,
+    public_key: &[u8],
 ) -> bool {
     match action {
-        CompanyAllowListCtrlAction::CALCA_ADD => (s.allow_list_add)(c, public_key),
-        CompanyAllowListCtrlAction::CALCA_REMOVE => (s.allow_list_remove)(c, public_key),
+        CompanyAllowListCtrlAction::CALCA_ADD => c.allow_list_add(public_key),
+        CompanyAllowListCtrlAction::CALCA_REMOVE => c.allow_list_remove(public_key),
         _ => not_reached(),
     }
 }
@@ -1985,6 +2084,7 @@ pub(crate) struct CmdCompanyAllowListCtrlArgs {
 
 /// `CmdCompanyAllowListCtrl`: add or remove the given public key to the allow list of this
 /// company.
+#[expect(unsafe_code, reason = "reads the command's borrowed key")]
 pub(crate) fn cmd_company_allow_list_ctrl(
     s: &Services,
     out: Cost<'_>,
@@ -2013,7 +2113,8 @@ pub(crate) fn cmd_company_allow_list_ctrl(
     }
 
     if flags.test(DoCommandFlag::Execute)
-        && execute_allow_list_ctrl_action(s, action, c.company(), public_key)
+        // SAFETY: The command's borrowed argument.
+        && execute_allow_list_ctrl_action(action, c, unsafe { public_key.bytes() })
     {
         invalidate_window_data(
             WindowClass::WC_CLIENT_LIST,
@@ -4219,12 +4320,11 @@ crate::abi::layouts! {
         settings,
         station_lifecycle,
         allocate_company,
-        allow_list_add,
-        allow_list_remove,
         change_window_owner,
         close_company_windows,
         close_construction_windows,
         company_admin_remove,
+        company_manager_face,
         delete_company,
         draw_string_company_colour,
         network_admin_company_new,
@@ -4232,8 +4332,6 @@ crate::abi::layouts! {
         network_server,
         new_competitor_timeout_has_fired,
         new_competitor_timeout_reset,
-        parse_company_manager_face,
-        send_company_manager_face,
         set_default_company_settings,
         show_buy_company_dialog,
         show_company_finances,

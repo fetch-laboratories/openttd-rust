@@ -31,7 +31,6 @@ struct BridgeableTileInfo;
 struct OrthogonalTileArea;
 struct OpenTTDStationArea { uint32_t tile; uint16_t w, h; };
 struct OpenTTDStationBridgeInfo { const BridgeableTileInfo *data; size_t size; };
-struct OpenTTDStationAssociationServices;
 struct OpenTTDStationLifecycleServices;
 struct RoadStop;
 struct OpenTTDAirportResolverServices;

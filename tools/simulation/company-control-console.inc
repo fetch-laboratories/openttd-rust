@@ -53,10 +53,19 @@ extern "C" CommandCost __wrap__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFla
 	}
 	return __real__Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb(flags, id, interval, custom, percent);
 }
+/** The key at `i` of the company's allow list. */
+static std::string_view CompanyControlKey(const Company *c, size_t i)
+{
+#ifdef WITH_RUST
+	return RustBytesView(CompanyMembers(c).allow_list[i]);
+#else
+	return c->allow_list[i];
+#endif
+}
 static void CompanyControlInspect()
 {
-	for (const Company *c : Company::Iterate()) for (size_t i = 0; i < c->allow_list.size(); ++i) {
-		fmt::print(stderr, "COMPANY-CONTROL key {} {} {}\n", c->index.base(), i, c->allow_list[i]);
+	for (const Company *c : Company::Iterate()) for (size_t i = 0; i < CompanyMembers(c).allow_list.size(); ++i) {
+		fmt::print(stderr, "COMPANY-CONTROL key {} {} {}\n", c->index.base(), i, CompanyControlKey(c, i));
 	}
 }
 static void CompanyControlProbe()
@@ -94,7 +103,7 @@ static void CompanyControlProbe()
 	}
 	_local_company = CompanyID(0);
 	Company *company = Company::Get(_current_company);
-	if (!company->allow_list.empty()) FixtureAbort(__LINE__);
+	if (!CompanyMembers(company).allow_list.empty()) FixtureAbort(__LINE__);
 	const std::string key(64, 'a'), upper(64, 'A'), missing(64, 'b'), nonhex(64, 'z');
 	auto command = [&](std::string_view name, bool execute, CompanyAllowListCtrlAction action, const std::string &value, bool success, bool changed) {
 		_company_control_events.clear(); _company_control_capture = true;
@@ -102,7 +111,7 @@ static void CompanyControlProbe()
 		_company_control_capture = false;
 		const std::vector<std::string_view> expected = changed ? std::vector<std::string_view>{"data", "dirty"} : std::vector<std::string_view>{};
 		if (cost.Succeeded() != success || _company_control_events != expected) FixtureAbort(__LINE__);
-		fmt::print(stderr, "COMPANY-CONTROL allow {} {} {} {}\n", name, cost.Succeeded(), cost.GetErrorMessage(), company->allow_list.size());
+		fmt::print(stderr, "COMPANY-CONTROL allow {} {} {} {}\n", name, cost.Succeeded(), cost.GetErrorMessage(), CompanyMembers(company).allow_list.size());
 	};
 	_current_company = COMPANY_SPECTATOR;
 	command("company", true, CALCA_ADD, key, false, false);
@@ -120,7 +129,7 @@ static void CompanyControlProbe()
 	command("remove-missing", true, CALCA_REMOVE, key, true, false);
 	command("restore", true, CALCA_ADD, upper, true, true);
 	command("nonhex", true, CALCA_ADD, nonhex, true, true);
-	if (company->allow_list.size() != 2 || company->allow_list[0] != upper || company->allow_list[1] != nonhex) FixtureAbort(__LINE__);
+	if (CompanyMembers(company).allow_list.size() != 2 || CompanyControlKey(company, 0) != upper || CompanyControlKey(company, 1) != nonhex) FixtureAbort(__LINE__);
 	SaveRandomSeeds(&after);
 	if (!SameRandom(before, after)) FixtureAbort(__LINE__);
 	fmt::print(stderr, "COMPANY-CONTROL complete rng-unchanged true\n");

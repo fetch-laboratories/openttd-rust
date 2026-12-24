@@ -45,6 +45,7 @@ pub(crate) mod cargomonitor_sl;
 pub(crate) mod cargopacket_sl;
 pub(crate) mod cheat_sl;
 pub(crate) mod chunks;
+pub(crate) mod company_sl;
 pub(crate) mod containers;
 pub(crate) mod depot_sl;
 pub(crate) mod descriptor;
@@ -215,6 +216,8 @@ pub struct SaveLoadVersion(u16);
 impl SaveLoadVersion {
     /// First savegame version.
     const SL_MIN_VERSION: Self = Self(0);
+    /// 1.0 0.1.x, 0.2.x
+    const SLV_1: Self = Self(1);
     /// 2.0         0.3.0
     const SLV_2: Self = Self(2);
     /// 4.0     1
@@ -241,6 +244,13 @@ impl SaveLoadVersion {
     /// 11.0  2033
     /// 11.1  2041
     const SLV_11: Self = Self(11);
+    /// 13.1 2080 0.4.0, 0.4.0.1
+    const SLV_13: Self = Self(13);
+    /// 16.0 2817
+    /// 16.1 3155
+    const SLV_16: Self = Self(16);
+    /// 19 3396
+    const SLV_19: Self = Self(19);
     /// 20    3403
     const SLV_20: Self = Self(20);
     /// 25    4259
@@ -249,6 +259,8 @@ impl SaveLoadVersion {
     const SLV_26: Self = Self(26);
     /// 31    5999
     const SLV_31: Self = Self(31);
+    /// 34 6455
+    const SLV_34: Self = Self(34);
     /// 35    6602
     const SLV_35: Self = Self(35);
     /// 36    6624
@@ -265,6 +277,8 @@ impl SaveLoadVersion {
     const SLV_45: Self = Self(45);
     /// 46    8705
     const SLV_46: Self = Self(46);
+    /// 49 8969
+    pub(crate) const SLV_49: Self = Self(49);
     /// 51    8978
     const SLV_51: Self = Self(51);
     /// 55    9638
@@ -277,6 +291,8 @@ impl SaveLoadVersion {
     const SLV_60: Self = Self(60);
     /// 61    9892
     const SLV_61: Self = Self(61);
+    /// 63 9956
+    const SLV_63: Self = Self(63);
     /// 65   10210
     const SLV_65: Self = Self(65);
     /// 67   10236
@@ -303,8 +319,12 @@ impl SaveLoadVersion {
     const SLV_83: Self = Self(83);
     /// 84   11822
     const SLV_84: Self = Self(84);
+    /// 85 11874
+    const SLV_85: Self = Self(85);
     /// 88   12134
     const SLV_88: Self = Self(88);
+    /// 94 12816
+    const SLV_94: Self = Self(94);
     /// 100   13952
     const SLV_100: Self = Self(100);
     /// 101   14233
@@ -315,10 +335,14 @@ impl SaveLoadVersion {
     const SLV_104: Self = Self(104);
     /// 105   14803
     const SLV_105: Self = Self(105);
+    /// 107 15027
+    const SLV_107: Self = Self(107);
     /// 108   15045
     const SLV_108: Self = Self(108);
     /// 109   15075
     const SLV_109: Self = Self(109);
+    /// 112 15290
+    const SLV_112: Self = Self(112);
     /// 120   16439
     const SLV_120: Self = Self(120);
     /// 121   16694
@@ -349,6 +373,8 @@ impl SaveLoadVersion {
     const SLV_152: Self = Self(152);
     /// 155   21453
     const SLV_155: Self = Self(155);
+    /// 156 21728
+    const SLV_156: Self = Self(156);
     /// 157   21862
     const SLV_157: Self = Self(157);
     /// 158   21933
@@ -363,6 +389,8 @@ impl SaveLoadVersion {
     const SLV_167: Self = Self(167);
     /// 169  23816
     const SLV_169: Self = Self(169);
+    /// 170 23826
+    const SLV_170: Self = Self(170);
     /// 171   23835
     const SLV_171: Self = Self(171);
     /// 172   23947
@@ -477,24 +505,34 @@ impl SaveLoadVersion {
     const SLV_ECONOMY_DATE: Self = Self(326);
     /// 328  PR#11428 Add `sub_date_fract` to measure calendar days.
     const SLV_CALENDAR_SUB_DATE_FRACT: Self = Self(328);
+    /// 330 PR#11224 Separate max loan for each company.
+    const SLV_MAX_LOAN_FOR_COMPANY: Self = Self(330);
     /// 331  PR#11945 Allow unbunching shared order vehicles at a depot.
     const SLV_DEPOT_UNBUNCHING: Self = Self(331);
     /// 332  PR#12003 Config of running AI is stored inside Company.
     const SLV_AI_LOCAL_CONFIG: Self = Self(332);
     /// 334  PR#12141 v14.0 Add vehicle age in economy year, for profit stats minimum age
     const SLV_VEHICLE_ECONOMY_AGE: Self = Self(334);
+    /// 335 PR#12337 Saving of list of client keys that are allowed to join this company.
+    const SLV_COMPANY_ALLOW_LIST: Self = Self(335);
     /// 336  PR#12297 Add per-company group numbers.
     pub(crate) const SLV_GROUP_NUMBERS: Self = Self(336);
+    /// 341 PR#12908 Fixed savegame format for saving of list of client keys that are allowed to join this company.
+    const SLV_COMPANY_ALLOW_LIST_V2: Self = Self(341);
     /// 343  PR#10541 Industry production history.
     const SLV_PRODUCTION_HISTORY: Self = Self(343);
     /// 346  PR#12345 Vehicle path cache format changed.
     const SLV_PATH_CACHE_FORMAT: Self = Self(346);
+    /// 349 PR#13448 Fix savegame storage for company inaugurated year in wallclock mode.
+    const SLV_COMPANY_INAUGURATED_PERIOD_V2: Self = Self(349);
     /// 350  PR#13499 Encoded String format changed.
     const SLV_ENCODED_STRING_FORMAT: Self = Self(350);
     /// 353  PR#14049 Fix encoding of negative parameters.
     const SLV_FIX_SCC_ENCODED_NEGATIVE: Self = Self(353);
     /// 354  PR#13948 Orders stored in `OrderList`, pool removed.
     const SLV_ORDERS_OWNED_BY_ORDERLIST: Self = Self(354);
+    /// 355 PR#14319 Addition of face styles, replacing gender and ethnicity.
+    pub(crate) const SLV_FACE_STYLES: Self = Self(355);
     /// 356  PR#14416 Store number of valid history records for industries.
     const SLV_INDUSTRY_NUM_VALID_HISTORY: Self = Self(356);
     /// 357  PR#14321 Add per-industry history of cargo delivered and waiting.

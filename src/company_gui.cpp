@@ -1136,13 +1136,13 @@ void DrawCompanyManagerFace(const CompanyManagerFace &cmf, Colours colour, const
 		if (vars[var].type != FaceVarType::Palette) continue;
 
 		PaletteID pal = PAL_NONE;
-		switch (vars[var].GetBits(cmf)) {
+		switch (GetFaceVarBits(vars[var], cmf)) {
 			default: NOT_REACHED();
 			case 0: pal = PALETTE_TO_BROWN; break;
 			case 1: pal = PALETTE_TO_BLUE;  break;
 			case 2: pal = PALETTE_TO_GREEN; break;
 		}
-		for (uint8_t affected_var : SetBitIterator(std::get<uint64_t>(vars[var].data))) {
+		for (uint8_t affected_var : SetBitIterator(vars[var].data.affected_vars)) {
 			palettes[affected_var] = pal;
 		}
 	}
@@ -1156,7 +1156,7 @@ void DrawCompanyManagerFace(const CompanyManagerFace &cmf, Colours colour, const
 
 		auto it = palettes.find(var);
 		PaletteID pal = (it == std::end(palettes)) ? PAL_NONE : it->second;
-		DrawSprite(vars[var].GetSprite(cmf), pal, x, y);
+		DrawSprite(GetFaceVarSprite(vars[var], cmf), pal, x, y);
 	}
 }
 
@@ -1247,7 +1247,7 @@ public:
 		this->FinishInitNested(parent->window_number);
 		this->parent = parent;
 		this->owner = this->window_number;
-		this->face = Company::Get(this->window_number)->face;
+		this->face = Company::Get(this->window_number)->Record().face;
 
 		this->UpdateData();
 	}
@@ -1355,7 +1355,7 @@ public:
 					Rect br = ir.CentreToHeight(SETTING_BUTTON_HEIGHT).WithWidth(SETTING_BUTTON_WIDTH, rtl);
 					Rect tr = ir.Shrink(RectPadding::zero, WidgetDimensions::scaled.matrix).CentreToHeight(GetCharacterHeight(FS_NORMAL)).Indent(SETTING_BUTTON_WIDTH + WidgetDimensions::scaled.hsep_wide, rtl);
 
-					uint val = vars[var].GetBits(this->face);
+					uint val = GetFaceVarBits(vars[var], this->face);
 					if (facevar.type == FaceVarType::Toggle) {
 						DrawBoolButton(br.left, br.top, COLOUR_YELLOW, COLOUR_GREY, val == 1, true);
 						DrawString(tr, GetString(STR_FACE_SETTING_TOGGLE, facevar.name, val == 1 ? STR_FACE_YES : STR_FACE_NO), TC_WHITE);
@@ -1457,14 +1457,14 @@ public:
 
 				if (facevar.type == FaceVarType::Toggle) {
 					if (!IsInsideBS(pt.x, br.left, SETTING_BUTTON_WIDTH)) break;
-					facevar.ChangeBits(this->face, 1);
+					ChangeFaceVarBits(facevar, this->face, 1);
 					this->UpdateData();
 				} else {
 					if (IsInsideBS(pt.x, br.left, SETTING_BUTTON_WIDTH / 2)) {
-						facevar.ChangeBits(this->face, -1);
+						ChangeFaceVarBits(facevar, this->face, -1);
 						this->click_state = 1;
 					} else if (IsInsideBS(pt.x, br.left + SETTING_BUTTON_WIDTH / 2, SETTING_BUTTON_WIDTH / 2)) {
-						facevar.ChangeBits(this->face, 1);
+						ChangeFaceVarBits(facevar, this->face, 1);
 						this->click_state = 2;
 					} else {
 						break;
@@ -2105,7 +2105,7 @@ struct CompanyWindow : Window
 		const Company *c = Company::Get(this->window_number);
 		switch (widget) {
 			case WID_C_FACE:
-				DrawCompanyManagerFace(c->face, c->Record().colour, r);
+				DrawCompanyManagerFace(c->Record().face, c->Record().colour, r);
 				break;
 
 			case WID_C_FACE_TITLE:
@@ -2360,7 +2360,7 @@ struct BuyCompanyWindow : Window {
 		switch (widget) {
 			case WID_BC_FACE: {
 				const Company *c = Company::Get(this->window_number);
-				DrawCompanyManagerFace(c->face, c->Record().colour, r);
+				DrawCompanyManagerFace(c->Record().face, c->Record().colour, r);
 				break;
 			}
 

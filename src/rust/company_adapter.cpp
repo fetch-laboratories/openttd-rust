@@ -13,7 +13,6 @@
 #include "../company_cmd.h"
 #include "../company_func.h"
 #include "../company_gui.h"
-#include "../company_manager_face.h"
 #include "../economy_func.h"
 #include "../network/network.h"
 #include "../network/network_admin.h"
@@ -47,7 +46,6 @@
 
 extern void CompanyAdminRemove(CompanyID, CompanyRemoveReason);
 extern TimeoutTimer<TimerGameTick> _new_competitor_timeout;
-extern std::string _company_manager_face;
 
 /* Constants Rust names as its own definitions. */
 static_assert(Ticks::DAY_TICKS == 74 && Ticks::TICKS_PER_SECOND == 37);
@@ -85,25 +83,6 @@ static OpenTTDCompanyRecord *Co_allocate_company(uint8_t company, bool is_ai) no
 	if (CompanyID(company) == CompanyID::Invalid()) return (new Company(STR_SV_UNNAMED, is_ai))->record;
 	return (new (CompanyID(company)) Company(STR_SV_UNNAMED, is_ai))->record;
 }
-static bool Co_allow_list_add(Company *c, OpenTTDByteSpan key) noexcept { return c->allow_list.Add({reinterpret_cast<const char *>(key.data), key.size}); }
-static bool Co_allow_list_remove(Company *c, OpenTTDByteSpan key) noexcept { return c->allow_list.Remove({reinterpret_cast<const char *>(key.data), key.size}); }
-static bool Co_parse_company_manager_face(Company *c) noexcept
-{
-	if (_company_manager_face.empty()) return false;
-	auto cmf = ParseCompanyManagerFaceCode(_company_manager_face);
-	if (!cmf.has_value()) return false;
-	c->face = std::move(*cmf);
-	return true;
-}
-static void Co_send_company_manager_face(Company *c) noexcept
-{
-	if (!_company_manager_face.empty()) {
-		auto cmf = ParseCompanyManagerFaceCode(_company_manager_face);
-		if (cmf.has_value()) {
-			Command<CMD_SET_COMPANY_MANAGER_FACE>::SendNet(STR_NULL, c->index, cmf->style, cmf->bits);
-		}
-	}
-}
 
 const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 {
@@ -119,12 +98,11 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.settings = GetRustSettingServices,
 		.station_lifecycle = RustStationLifecycleServices,
 		.allocate_company = Co_allocate_company,
-		.allow_list_add = Co_allow_list_add,
-		.allow_list_remove = Co_allow_list_remove,
 		.change_window_owner = [](uint8_t old_owner, uint8_t new_owner) noexcept { ChangeWindowOwner(CompanyID(old_owner), CompanyID(new_owner)); },
 		.close_company_windows = [](uint8_t company) noexcept { CloseCompanyWindows(CompanyID(company)); },
 		.close_construction_windows = []() noexcept { CloseConstructionWindows(); },
 		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },
+		.company_manager_face = []() noexcept { return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(_company_manager_face.data()), _company_manager_face.size()}; },
 		.delete_company = [](Company *c) noexcept { delete c; },
 		.draw_string_company_colour = [](uint8_t company) noexcept { return static_cast<uint16_t>(GetDrawStringCompanyColour(CompanyID(company))); },
 		.network_admin_company_new = [](Company *c) noexcept { NetworkAdminCompanyNew(c); },
@@ -132,8 +110,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.network_server = RustNetworkServer,
 		.new_competitor_timeout_has_fired = []() noexcept { return _new_competitor_timeout.HasFired(); },
 		.new_competitor_timeout_reset = [](uint32_t ticks) noexcept { _new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks}); },
-		.parse_company_manager_face = Co_parse_company_manager_face,
-		.send_company_manager_face = Co_send_company_manager_face,
 		.set_default_company_settings = [](uint8_t company, CompanySettings *settings) noexcept { SetDefaultCompanySettings(CompanyID(company), settings); },
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
