@@ -1837,7 +1837,7 @@ mod tests {
                 });
                 let accelerations = [0, 1, 2].map(|slope| {
                     Owner::of(v).set_gv_flags(slope);
-                    get_acceleration(s, v)
+                    get_acceleration_owned(s, v, Owner::of(v))
                 });
                 assert_eq!(accelerations, expected, "{kind:?} {speed} {braking}");
             }
