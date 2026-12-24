@@ -3432,8 +3432,8 @@ pub(crate) fn set_flight_position(leaves: &Leaves, v: Vehicle, x: i32, y: i32) {
     get_aircraft_flight_level_bounds(leaves, b, Some(&mut min_level), None);
     b.set_z_pos(min_level);
     // SAFETY: The flags of the live aircraft's own state.
-    let z = unsafe { get_aircraft_flight_level(leaves, b, &raw mut (*v.state).flags, false) };
-    set_aircraft_position(leaves, v, x, y, z);
+    let level = unsafe { get_aircraft_flight_level(leaves, b, &raw mut (*v.state).flags, false) };
+    set_aircraft_position(leaves, v, x, y, level);
 }
 /// `AircraftLeaveHangar`, for the Rust callers.
 pub(crate) fn aircraft_leave_hangar(leaves: &Leaves, id: Vehicle, exit_dir: Direction) {

@@ -13,7 +13,7 @@ use super::Corrupt;
 use crate::aircraft::{self, AircraftSubType};
 use crate::airport::AirportMovementStates;
 use crate::base_consist::VehicleFlag;
-use crate::bitmath_func::{has_bit, sb_u8};
+use crate::bitmath_func::{clr_bit16, has_bit, sb_u8, set_bit16};
 use crate::cargo_type::CargoType;
 use crate::direction_func::{
     axis_to_direction, diag_dir_to_axis, diag_dir_to_dir, dir_to_diag_dir, reverse_diag_dir,
@@ -66,19 +66,14 @@ use crate::water_map::LockPart;
 /// `TILE_UNIT_MASK` over the original's `int` coordinates.
 const UNIT_MASK: i32 = TILE_UNIT_MASK.cast_signed();
 
-/// `T::Iterate()` for the class of the vehicle type `kind`.
-fn of_type(s: &Services, kind: VehicleType) -> impl Iterator<Item = VehicleRef> + '_ {
-    vehicles_of(s, Some(kind))
-}
-
 /// `Train::Iterate()`.
 fn trains(s: &Services) -> impl Iterator<Item = Handle> + '_ {
-    of_type(s, VehicleType::VEH_TRAIN).map(Handle::from_vehicle)
+    vehicles_of(s, Some(VehicleType::VEH_TRAIN)).map(Handle::from_vehicle)
 }
 
 /// `RoadVehicle::Iterate()`.
 fn road_vehicles(s: &Services) -> impl Iterator<Item = Part> + '_ {
-    of_type(s, VehicleType::VEH_ROAD).map(Part::of)
+    vehicles_of(s, Some(VehicleType::VEH_ROAD)).map(Part::of)
 }
 
 /// `f` over each order of each order list, in pool order.
@@ -114,12 +109,11 @@ fn vehicles_on_bridges(s: &Services) -> Result<(), &'static std::ffi::CStr> {
             if dir != dir_to_diag_dir(v.direction()) {
                 continue;
             }
-            let last = TILE_SIZE.cast_signed() - 1;
             let at_end = match dir {
-                DiagDirection::DIAGDIR_NE => v.x_pos() & 0xF == 0,
-                DiagDirection::DIAGDIR_SE => v.y_pos() & 0xF == last,
-                DiagDirection::DIAGDIR_SW => v.x_pos() & 0xF == last,
-                DiagDirection::DIAGDIR_NW => v.y_pos() & 0xF == 0,
+                DiagDirection::DIAGDIR_NE => subtile(v.x_pos()) == 0,
+                DiagDirection::DIAGDIR_SE => subtile(v.y_pos()) == TILE_END,
+                DiagDirection::DIAGDIR_SW => subtile(v.x_pos()) == TILE_END,
+                DiagDirection::DIAGDIR_NW => subtile(v.y_pos()) == 0,
                 _ => return Err(c"Invalid vehicle direction"),
             };
             if !at_end {
@@ -175,7 +169,7 @@ pub extern "C" fn openttd_rust_afterload_rail_types(vs: &VehicleServices) -> u8 
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_wait_for_slot(s: &Services) {
     const OLD_VS_WAIT_FOR_SLOT: VehStates = VehStates::from_base(0x40);
-    for rv in of_type(s, VehicleType::VEH_ROAD) {
+    for rv in vehicles_of(s, Some(VehicleType::VEH_ROAD)) {
         rv.set_vehstatus(VehStates::from_base(
             rv.vehstatus().base() & !OLD_VS_WAIT_FOR_SLOT.base(),
         ));
@@ -227,7 +221,7 @@ pub extern "C" fn openttd_rust_afterload_paid_for_flag(s: &Services) {
 
 /// The aircraft that are not a shadow or a rotor, as `subtype <= AIR_AIRCRAFT` selects them.
 fn planes(s: &Services) -> impl Iterator<Item = VehicleRef> + '_ {
-    of_type(s, VehicleType::VEH_AIRCRAFT)
+    vehicles_of(s, Some(VehicleType::VEH_AIRCRAFT))
         .filter(|v| v.subtype() <= AircraftSubType::AIR_AIRCRAFT.to_underlying())
 }
 
@@ -357,7 +351,7 @@ pub extern "C" fn openttd_rust_afterload_profit_fract(s: &Services) {
 /// `SLV_62`: remove all trams from savegames without tram support.
 /// There would be trams without tram track under causing crashes sooner or later.
 fn delete_trams(vs: &VehicleServices) {
-    for v in of_type(vs.scheduler().shared(), VehicleType::VEH_ROAD) {
+    for v in vehicles_of(vs.scheduler().shared(), Some(VehicleType::VEH_ROAD)) {
         if v.first() == v
             && v.get_engine(vs)
                 .info()
@@ -404,7 +398,7 @@ pub extern "C" fn openttd_rust_afterload_reserve_train_tracks(vs: &VehicleServic
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_aircraft_part_engines(s: &Services) {
-    for a in of_type(s, VehicleType::VEH_AIRCRAFT) {
+    for a in vehicles_of(s, Some(VehicleType::VEH_AIRCRAFT)) {
         if !aircraft::is_normal_aircraft(a.subtype()) {
             a.set_engine_type(a.first().engine_type());
         }
@@ -414,7 +408,7 @@ pub extern "C" fn openttd_rust_afterload_aircraft_part_engines(s: &Services) {
 /// `SLV_121`: delete small ufos heading for non-existing vehicles.
 fn delete_ufos(vs: &VehicleServices) {
     let c = vs.scheduler();
-    for v in of_type(c.shared(), VehicleType::VEH_DISASTER) {
+    for v in vehicles_of(c.shared(), Some(VehicleType::VEH_DISASTER)) {
         if v.subtype() == 2 /* ST_SMALL_UFO */ && DisasterVehicle::of(v).state() != 0 {
             let u = get_if_valid(c.pool(), VehicleID::from_base(v.dest_tile().base()));
             if !u.is_some_and(|u| u.r#type() == VehicleType::VEH_ROAD && u.is_front_engine()) {
@@ -456,7 +450,7 @@ fn wait_counters(s: &Services) {
             v.load_unload_ticks()
         }
     };
-    for a in of_type(s, VehicleType::VEH_AIRCRAFT) {
+    for a in vehicles_of(s, Some(VehicleType::VEH_AIRCRAFT)) {
         aircraft::Vehicle::of(a).set_turn_counter(ticks(a) as u8);
     }
 
@@ -481,7 +475,7 @@ fn aircraft_without_airport(vs: &VehicleServices) {
     let c = vs.scheduler();
     let leaves = c.aircraft();
     let flying = AirportMovementStates::FLYING.to_underlying();
-    for v in of_type(c.shared(), VehicleType::VEH_AIRCRAFT) {
+    for v in vehicles_of(c.shared(), Some(VehicleType::VEH_AIRCRAFT)) {
         if !aircraft::is_normal_aircraft(v.subtype()) {
             continue;
         }
@@ -596,14 +590,11 @@ fn vehicles_in_tunnels(s: &Services) {
 }
 
 /// `TILE_SIZE - 1`, in the `uint8_t` of a frame.
+#[expect(clippy::cast_possible_truncation, reason = "15 fits the uint8_t frame")]
 const TILE_END: u8 = TILE_UNIT_MASK as u8;
 
 /// `position & TILE_UNIT_MASK`, in the `uint8_t` the original stores it in.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the masked value is below TILE_SIZE"
-)]
+#[expect(clippy::cast_sign_loss, reason = "the masked value is below TILE_SIZE")]
 const fn subtile(position: i32) -> u8 {
     (position & UNIT_MASK) as u8
 }
@@ -692,13 +683,17 @@ pub extern "C" fn openttd_rust_afterload_consistent_partial_z(s: &Services) {
 
 /// `FixVehicleInclination`: fixes inclination of a vehicle. Older `OpenTTD` versions didn't
 /// update the bits correctly. `dir` is the vehicle's direction, or `INVALID_DIR` if it can be
-/// ignored. Returns the inclination bits to set.
+/// ignored. Returns the inclination bit to set, if any.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "uint8_t entry_z and middle_z store GetSlopePixelZ's int"
 )]
-fn fix_vehicle_inclination(s: &Services, v: VehicleRef, dir: Direction) -> u16 {
+fn fix_vehicle_inclination(
+    s: &Services,
+    v: VehicleRef,
+    dir: Direction,
+) -> Option<GroundVehicleFlags> {
     /* Compute place where this vehicle entered the tile */
     let mut entry_x = v.x_pos();
     let mut entry_y = v.y_pos();
@@ -720,22 +715,40 @@ fn fix_vehicle_inclination(s: &Services, v: VehicleRef, dir: Direction) -> u16 {
 
     /* middle_z == entry_z, no height change. */
     if middle_z == entry_z {
-        return 0;
+        return None;
     }
 
     /* middle_z < entry_z, we are going downwards. */
     if middle_z < entry_z {
-        return GOING_DOWN;
+        return Some(GroundVehicleFlags::GVF_GOINGDOWN_BIT);
     }
 
     /* middle_z > entry_z, we are going upwards. */
-    GOING_UP
+    Some(GroundVehicleFlags::GVF_GOINGUP_BIT)
 }
 
-/// `1U << GVF_GOINGUP_BIT`.
-const GOING_UP: u16 = 1 << GroundVehicleFlags::GVF_GOINGUP_BIT.to_underlying();
-/// `1U << GVF_GOINGDOWN_BIT`.
-const GOING_DOWN: u16 = 1 << GroundVehicleFlags::GVF_GOINGDOWN_BIT.to_underlying();
+/// `ground->flags |= FixVehicleInclination(v, dir)`.
+fn set_inclination(s: &Services, v: VehicleRef, dir: Direction) {
+    if let Some(bit) = fix_vehicle_inclination(s, v, dir) {
+        let mut flags = v.get_ground_vehicle_flags();
+        set_bit16(&mut flags, bit.to_underlying());
+        v.set_ground_vehicle_flags(flags);
+    }
+}
+
+/// `ClrBit` of both inclination bits in `ground->flags`.
+fn clear_inclination(v: VehicleRef) {
+    let mut flags = v.get_ground_vehicle_flags();
+    clr_bit16(
+        &mut flags,
+        GroundVehicleFlags::GVF_GOINGUP_BIT.to_underlying(),
+    );
+    clr_bit16(
+        &mut flags,
+        GroundVehicleFlags::GVF_GOINGDOWN_BIT.to_underlying(),
+    );
+    v.set_ground_vehicle_flags(flags);
+}
 
 /// The train arm of [`vehicle_inclination`].
 fn train_inclination(s: &Services, t: Handle) {
@@ -748,8 +761,7 @@ fn train_inclination(s: &Services, t: Handle) {
 
     /* Clear both bits first. */
     let v = t.vehicle();
-    let flags = v.get_ground_vehicle_flags() & !(GOING_UP | GOING_DOWN);
-    v.set_ground_vehicle_flags(flags);
+    clear_inclination(v);
 
     /* Crashed vehicles can't be going up/down. */
     if v.vehstatus().test(VehState::Crashed) {
@@ -761,14 +773,13 @@ fn train_inclination(s: &Services, t: Handle) {
         return;
     }
 
-    v.set_ground_vehicle_flags(flags | fix_vehicle_inclination(s, v, v.direction()));
+    set_inclination(s, v, v.direction());
 }
 
 /// The road vehicle arm of [`vehicle_inclination`].
 fn road_vehicle_inclination(s: &Services, rv: Part) {
     let v = rv.v;
-    let flags = v.get_ground_vehicle_flags() & !(GOING_UP | GOING_DOWN);
-    v.set_ground_vehicle_flags(flags);
+    clear_inclination(v);
 
     /* Crashed vehicles can't be going up/down. */
     if v.vehstatus().test(VehState::Crashed) {
@@ -809,7 +820,7 @@ fn road_vehicle_inclination(s: &Services, rv: Part) {
         dir = Direction::INVALID_DIR;
     }
 
-    v.set_ground_vehicle_flags(flags | fix_vehicle_inclination(s, v, dir));
+    set_inclination(s, v, dir);
 }
 
 /// `SLV_158`: the inclination bits of the ground vehicles, the height of those on a bridge
@@ -909,7 +920,7 @@ fn articulated_curves(vs: &VehicleServices, road: *mut CommandSlot) {
     let c = vs.scheduler();
     let roadside = c.shared().settings().road_side() == 1;
     let mut skip_frames: Vec<u32> = Vec::new();
-    for v in of_type(c.shared(), VehicleType::VEH_ROAD) {
+    for v in vehicles_of(c.shared(), Some(VehicleType::VEH_ROAD)) {
         if !v.is_front_engine() {
             continue;
         }
@@ -975,7 +986,7 @@ pub extern "C" fn openttd_rust_afterload_articulated_curves(
 /// `SLV_SHIPS_STOP_IN_LOCKS`: move ships from lock slope to upper or lower position.
 fn ships_in_locks(s: &Services) {
     let w = World::new(s);
-    for ship in of_type(s, VehicleType::VEH_SHIP) {
+    for ship in vehicles_of(s, Some(VehicleType::VEH_SHIP)) {
         /* Suitable tile? */
         let tile = ship.tile();
         if !w.is_tile_type(tile, TileType::MP_WATER)
@@ -1005,14 +1016,14 @@ fn ships_in_locks(s: &Services) {
         let slopediagdir = get_inclined_slope_direction(w.tile_slope(tile));
 
         /* Heading up slope == passed half way */
-        let z = if (shipdiagdir == slopediagdir) == second_half {
+        let z_pos = if (shipdiagdir == slopediagdir) == second_half {
             /* On top half of lock */
             w.tile_max_z(tile)
         } else {
             /* On lower half of lock */
             w.tile_z(tile)
         };
-        ship.set_z_pos(z * TILE_HEIGHT.cast_signed());
+        ship.set_z_pos(z_pos * TILE_HEIGHT.cast_signed());
     }
 }
 
@@ -1052,10 +1063,10 @@ pub extern "C" fn openttd_rust_afterload_last_loading_tick(s: &Services) {
 ///
 /// Teleport road vehicles to the nearest depot.
 fn teleport_road_vehicles(vs: &VehicleServices) {
-    let c = vs.scheduler();
-    let s = c.shared();
-    let w = World::new(s);
-    for rv in of_type(s, VehicleType::VEH_ROAD) {
+    let scheduler = vs.scheduler();
+    let shared = scheduler.shared();
+    let w = World::new(shared);
+    for rv in vehicles_of(shared, Some(VehicleType::VEH_ROAD)) {
         /* Ignore trailers of articulated vehicles. */
         if rv.is_articulated_part() {
             continue;
@@ -1077,7 +1088,7 @@ fn teleport_road_vehicles(vs: &VehicleServices) {
             continue;
         }
 
-        let closest_depot = crate::road::find_closest_depot(rv, c.road());
+        let closest_depot = crate::road::find_closest_depot(rv, scheduler.road());
 
         /* Try to find a depot with a distance limit of 512 tiles (Manhattan distance). */
         let map = w.dimensions;
@@ -1090,14 +1101,14 @@ fn teleport_road_vehicles(vs: &VehicleServices) {
                 let x = (map.tile_x(location) * TILE_SIZE + TILE_SIZE / 2).cast_signed();
                 let y = (map.tile_y(location) * TILE_SIZE + TILE_SIZE / 2).cast_signed();
                 u.set_xy(x, y);
-                u.set_z_pos(get_slope_pixel_z(s, x, y, true));
+                u.set_z_pos(get_slope_pixel_z(shared, x, y, true));
 
                 u.set_hidden(true);
                 Part::of(u).set_state(RoadVehicleStates::RVSB_IN_DEPOT.to_underlying());
                 update_position(u, map);
                 part = u.next();
             }
-            crate::road::road_veh_leave_depot(c.road(), rv, false);
+            crate::road::road_veh_leave_depot(scheduler.road(), rv, false);
         }
     }
 }
@@ -1122,7 +1133,7 @@ pub extern "C" fn openttd_rust_afterload_newgrf_last_service(s: &Services) {
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_ship_acceleration(vs: &VehicleServices) {
-    for ship in of_type(vs.scheduler().shared(), VehicleType::VEH_SHIP) {
+    for ship in vehicles_of(vs.scheduler().shared(), Some(VehicleType::VEH_SHIP)) {
         if ship.acceleration() == 0 {
             ship.set_acceleration(ship.get_engine(vs).ship_veh_info().acceleration());
         }
@@ -1134,7 +1145,7 @@ pub extern "C" fn openttd_rust_afterload_ship_acceleration(vs: &VehicleServices)
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_road_cargo_changed(vs: &VehicleServices) {
     let c = vs.scheduler();
-    for rv in of_type(c.shared(), VehicleType::VEH_ROAD) {
+    for rv in vehicles_of(c.shared(), Some(VehicleType::VEH_ROAD)) {
         if rv.is_front_engine() {
             crate::ground_vehicle::cargo_changed(c.train().physics, rv);
         }
