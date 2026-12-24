@@ -1435,7 +1435,7 @@ pub extern "C" fn openttd_rust_afterload_animation_frame_to_m7(s: &Services) {
 /// Fix the cache for cargo payments.
 #[expect(unsafe_code, reason = "a C ABI export over the live payments")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_fix_cargo_payments(_: &Services) {
+pub extern "C" fn openttd_rust_afterload_fix_cargo_payments() {
     for cp in CARGO_PAYMENT_POOL.iter() {
         let front = VehicleRef::of(read_field!(cp, front));
         front.set_cargo_payment(cp);
