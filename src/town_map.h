@@ -86,60 +86,6 @@ inline bool IsHouseProtected(Tile t)
 }
 
 /**
- * Set a house as protected from removal by towns.
- * @param t The tile.
- * @param house_protected Whether the house is protected from the town upgrading it.
- */
-inline void SetHouseProtected(Tile t, bool house_protected)
-{
-	assert(IsTileType(t, MP_HOUSE));
-	SB(t.m3(), 5, 1, house_protected ? 1 : 0);
-}
-
-/**
- * Check if the lift of this animated house has a destination
- * @param t the tile
- * @return has destination
- */
-inline bool LiftHasDestination(Tile t)
-{
-	return HasBit(t.m7(), 0);
-}
-
-/**
- * Set the new destination of the lift for this animated house, and activate
- * the LiftHasDestination bit.
- * @param t the tile
- * @param dest new destination
- */
-inline void SetLiftDestination(Tile t, uint8_t dest)
-{
-	SetBit(t.m7(), 0);
-	SB(t.m7(), 1, 3, dest);
-}
-
-/**
- * Get the current destination for this lift
- * @param t the tile
- * @return destination
- */
-inline uint8_t GetLiftDestination(Tile t)
-{
-	return GB(t.m7(), 1, 3);
-}
-
-/**
- * Stop the lift of this animated house from moving.
- * Clears the first 4 bits of m7 at once, clearing the LiftHasDestination bit
- * and the destination.
- * @param t the tile
- */
-inline void HaltLift(Tile t)
-{
-	SB(t.m7(), 0, 4, 0);
-}
-
-/**
  * Get the position of the lift on this animated house
  * @param t the tile
  * @return position, from 0 to 36
@@ -158,17 +104,6 @@ inline bool IsHouseCompleted(Tile t)
 {
 	assert(IsTileType(t, MP_HOUSE));
 	return HasBit(t.m3(), 7);
-}
-
-/**
- * Mark this house as been completed
- * @param t the tile
- * @param status
- */
-inline void SetHouseCompleted(Tile t, bool status)
-{
-	assert(IsTileType(t, MP_HOUSE));
-	SB(t.m3(), 7, 1, !!status);
 }
 
 /**
@@ -199,49 +134,6 @@ inline uint8_t GetHouseBuildingStage(Tile t)
 }
 
 /**
- * Gets the construction stage of a house
- * @param t the tile of the house to get the construction stage of
- * @pre IsTileType(t, MP_HOUSE)
- * @return the construction stage of the house
- */
-inline uint8_t GetHouseConstructionTick(Tile t)
-{
-	assert(IsTileType(t, MP_HOUSE));
-	return IsHouseCompleted(t) ? 0 : GB(t.m5(), 0, 3);
-}
-
-/**
- * Sets the increment stage of a house
- * It is working with the whole counter + stage 5 bits, making it
- * easier to work:  the wraparound is automatic.
- * @param t the tile of the house to increment the construction stage of
- * @pre IsTileType(t, MP_HOUSE)
- */
-inline void IncHouseConstructionTick(Tile t)
-{
-	assert(IsTileType(t, MP_HOUSE));
-	AB(t.m5(), 0, 5, 1);
-
-	if (GB(t.m5(), 3, 2) == TOWN_HOUSE_COMPLETED) {
-		/* House is now completed.
-		 * Store the year of construction as well, for newgrf house purpose */
-		SetHouseCompleted(t, true);
-	}
-}
-
-/**
- * Sets the age of the house to zero.
- * Needs to be called after the house is completed. During construction stages the map space is used otherwise.
- * @param t the tile of this house
- * @pre IsTileType(t, MP_HOUSE) && IsHouseCompleted(t)
- */
-inline void ResetHouseAge(Tile t)
-{
-	assert(IsTileType(t, MP_HOUSE) && IsHouseCompleted(t));
-	t.m5() = 0;
-}
-
-/**
  * Increments the age of the house.
  * @param t the tile of this house
  * @pre IsTileType(t, MP_HOUSE)
@@ -250,18 +142,6 @@ inline void IncrementHouseAge(Tile t)
 {
 	assert(IsTileType(t, MP_HOUSE));
 	if (IsHouseCompleted(t) && t.m5() < 0xFF) t.m5()++;
-}
-
-/**
- * Get the age of the house
- * @param t the tile of this house
- * @pre IsTileType(t, MP_HOUSE)
- * @return year
- */
-inline TimerGameCalendar::Year GetHouseAge(Tile t)
-{
-	assert(IsTileType(t, MP_HOUSE));
-	return TimerGameCalendar::Year{IsHouseCompleted(t) ? t.m5() : 0};
 }
 
 /**
@@ -338,45 +218,6 @@ inline void SetHouseProcessingTime(Tile t, uint8_t time)
 {
 	assert(IsTileType(t, MP_HOUSE));
 	SB(t.m6(), 2, 6, time);
-}
-
-/**
- * Decrease the amount of time remaining before the tile loop processes this tile.
- * @param t the house tile
- * @pre IsTileType(t, MP_HOUSE)
- */
-inline void DecHouseProcessingTime(Tile t)
-{
-	assert(IsTileType(t, MP_HOUSE));
-	t.m6() -= 1 << 2;
-}
-
-/**
- * Make the tile a house.
- * @param t tile index
- * @param tid Town index
- * @param counter of construction step
- * @param stage of construction (used for drawing)
- * @param type of house.  Index into house specs array
- * @param random_bits required for newgrf houses
- * @param house_protected Whether the house is protected from the town upgrading it.
- * @pre IsTileType(t, MP_CLEAR)
- */
-inline void MakeHouseTile(Tile t, TownID tid, uint8_t counter, uint8_t stage, HouseID type, uint8_t random_bits, bool house_protected)
-{
-	assert(IsTileType(t, MP_CLEAR));
-
-	SetTileType(t, MP_HOUSE);
-	t.m1() = random_bits;
-	t.m2() = tid.base();
-	t.m3() = 0;
-	SetHouseType(t, type);
-	SetHouseCompleted(t, stage == TOWN_HOUSE_COMPLETED);
-	t.m5() = IsHouseCompleted(t) ? 0 : (stage << 3 | counter);
-	SetHouseProtected(t, house_protected);
-	SetAnimationFrame(t, 0);
-	SetHouseProcessingTime(t, GetHouseSpec(type)->processing_time);
-	SB(t.m8(), 12, 4, 0);
 }
 
 #endif /* TOWN_MAP_H */

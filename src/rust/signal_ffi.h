@@ -29,7 +29,6 @@ struct OpenTTDSignalSnapshot {
 
 struct OpenTTDSignalContext {
 	const OpenTTDSharedServices *shared;
-	const OpenTTDRailMapServices *rail;
 	const OpenTTDSignalServices *native;
 };
 OpenTTDSignalContext GetRustSignalContext() noexcept;
@@ -49,10 +48,10 @@ struct OpenTTDSignalSetTrace {
 extern "C" {
 void openttd_rust_signal_workset_probe(OpenTTDSignalSetTrace *);
 void openttd_rust_signal_inspect(OpenTTDSignalSnapshot *);
-void openttd_rust_signal_flush(const OpenTTDSharedServices *, const OpenTTDRailMapServices *, const OpenTTDSignalServices *);
-void openttd_rust_signal_add_track(const OpenTTDSharedServices *, const OpenTTDRailMapServices *, const OpenTTDSignalServices *, uint32_t, uint8_t, uint8_t);
-void openttd_rust_signal_add_side(const OpenTTDSharedServices *, const OpenTTDRailMapServices *, const OpenTTDSignalServices *, uint32_t, uint8_t, uint8_t);
-uint8_t openttd_rust_signal_segment(const OpenTTDSharedServices *, const OpenTTDRailMapServices *, const OpenTTDSignalServices *, uint32_t, uint8_t, uint8_t);
-void openttd_rust_signal_both(const OpenTTDSharedServices *, const OpenTTDRailMapServices *, const OpenTTDSignalServices *, uint32_t, uint8_t, uint8_t);
+void openttd_rust_signal_flush(const OpenTTDSharedServices *, const OpenTTDSignalServices *);
+void openttd_rust_signal_add_track(const OpenTTDSharedServices *, const OpenTTDSignalServices *, uint32_t, uint8_t, uint8_t);
+void openttd_rust_signal_add_side(const OpenTTDSharedServices *, const OpenTTDSignalServices *, uint32_t, uint8_t, uint8_t);
+uint8_t openttd_rust_signal_segment(const OpenTTDSharedServices *, const OpenTTDSignalServices *, uint32_t, uint8_t, uint8_t);
+void openttd_rust_signal_both(const OpenTTDSharedServices *, const OpenTTDSignalServices *, uint32_t, uint8_t, uint8_t);
 }
 #endif /* RUST_SIGNAL_FFI_H */

@@ -56,20 +56,6 @@ inline bool HasTunnelBridgeSnowOrDesert(Tile t)
 }
 
 /**
- * Tunnel: Places this tunnel entrance in a snowy or desert area, or takes it out of there.
- * Bridge: Sets whether the bridge ramp lies in a snow or desert area.
- * @param t the tunnel entrance / bridge ramp tile
- * @param snow_or_desert is the entrance/ramp in snow or desert (true), when
- *                       not in snow and not in desert false
- * @pre IsTileType(t, MP_TUNNELBRIDGE)
- */
-inline void SetTunnelBridgeSnowOrDesert(Tile t, bool snow_or_desert)
-{
-	assert(IsTileType(t, MP_TUNNELBRIDGE));
-	SB(t.m7(), 5, 1, snow_or_desert);
-}
-
-/**
  * Determines type of the wormhole and returns its other end
  * @param t one end
  * @pre IsTileType(t, MP_TUNNELBRIDGE)

@@ -507,8 +507,6 @@ pub struct Services {
     pub(crate) cargo: *const crate::cargo_storage::Services,
     /// `StationResolverObject::town_scope` of a C++ object: its scope, or null.
     existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    /// `GetStationTileRandomBits`.
-    pub(crate) get_station_tile_random_bits: extern "C" fn(u32) -> u8,
     /// `StationResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
     make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
     /// The shared table.
@@ -524,7 +522,6 @@ impl Services {
         Self {
             cargo,
             existing_town: unreachable1,
-            get_station_tile_random_bits: unreachable1,
             make_town: unreachable3,
             shared: ptr::null(),
         }
@@ -2212,7 +2209,6 @@ crate::abi::layouts! {
     "OpenTTDStationResolverServices" ["station_service"] => Services {
         cargo,
         existing_town,
-        get_station_tile_random_bits,
         make_town,
         shared,
     };

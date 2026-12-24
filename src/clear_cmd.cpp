@@ -144,18 +144,6 @@ static void DrawTile_Clear(TileInfo *ti)
 
 
 
-const OpenTTDClearServices &GetRustClearServices() noexcept
-{
-	static const OpenTTDClearServices services{
-		.set_counter = [](uint32_t t, uint32_t c) noexcept { RustSetClearCounter(Tile{TileIndex{t}}, c); },
-		.clear_snow = [](uint32_t t) noexcept { ClearSnow(TileIndex{t}); },
-		.make_clear = RustMakeClear,
-		.set_field = [](uint32_t t, uint32_t f) noexcept { SetFieldType(TileIndex{t}, f); },
-	};
-	return services;
-}
-
-
 static void GetTileDesc_Clear(TileIndex tile, TileDesc &td)
 {
 	/* Each pair holds a normal and a snowy ClearGround description. */

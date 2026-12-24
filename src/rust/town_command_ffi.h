@@ -7,7 +7,6 @@
 #include "../object_type.h"
 struct OpenTTDObjectServices;
 struct OpenTTDSubsidyServices;
-struct OpenTTDRailMapServices;
 struct OpenTTDBaseStation;
 /** All entries are synchronous/noexcept. Towns are borrowed only until deletion;
  * no borrow crosses commands, storage destruction, news or event enqueue.
@@ -15,7 +14,6 @@ struct OpenTTDBaseStation;
 struct OpenTTDClockServices;
 struct OpenTTDTownCommandServices {
 	const OpenTTDTownFoundingServices *founding;
-	const OpenTTDRailMapServices *rail;
 	const OpenTTDObjectServices *objects;
 	const OpenTTDSubsidyServices *subsidies;
 	bool (*fund_roads)() noexcept OPENTTD_SERVICE_DEFAULT(fund_roads);

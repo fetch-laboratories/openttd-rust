@@ -12,7 +12,6 @@ use crate::map_func::fixture::{TestMap, statics};
 use crate::order_type::{DestinationID, OrderListID};
 use crate::orders::{NativeOrderList, Order, OrderList, OrderListRef, openttd_rust_order_list_new};
 use crate::raw_field::write_field;
-use crate::station_type::StationType;
 use crate::test_kit::{TestPool, TestStations, leak};
 use crate::town::record::fixture::TestTowns;
 use crate::vehicle::VehicleRef;

@@ -38,10 +38,6 @@ struct OpenTTDHouseResolverServices {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDStorageServices *storage;
 	uint8_t (*larger_towns)() noexcept OPENTTD_SERVICE_DEFAULT(larger_towns);
-	uint8_t (*stage)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(stage);
-	int32_t (*age)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(age);
-	uint8_t (*random_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(random_bits);
-	uint8_t (*random_triggers)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(random_triggers);
 };
 const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept;
 extern "C" {

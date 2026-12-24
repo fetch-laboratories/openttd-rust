@@ -25,7 +25,6 @@
 static const OpenTTDAnimationServices &GetRustAnimationServices() noexcept
 {
 	static const OpenTTDAnimationServices services{
-		.construction = &GetIndustryConstructionServices(),
 		.industries = &GetIndustryRustServices(),
 		.industry_tiles = &GetIndustryTileServices(),
 		.shared = &GetRustSharedServices(),

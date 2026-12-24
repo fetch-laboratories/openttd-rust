@@ -134,8 +134,6 @@ impl crate::engine::bindings::CargoGrfPropsSpec for RoadStopSpec {
 pub struct Services {
     /// `RoadStopResolverObject::town_scope` of a C++ object: its scope, or null.
     pub(crate) existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    /// `IsCustomRoadStopSpecIndex`.
-    pub(crate) is_custom_road_stop_spec_index: extern "C" fn(u32) -> bool,
     /// `RoadStopResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
     pub(crate) make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
     /// The shared table.
@@ -1556,7 +1554,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRoadStopResolverServices" ["roadstop_resolver"] => Services {
         existing_town,
-        is_custom_road_stop_spec_index,
         make_town,
         shared,
     };

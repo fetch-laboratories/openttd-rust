@@ -34,8 +34,7 @@ struct EffectTestWorld {
 	OpenTTDVehicle record{};
 	OpenTTDEffectState *owner = nullptr;
 	EffectTestWorld() { this->record.shell = reinterpret_cast<OpenTTDVehicleShell *>(this); this->record.type = VEH_EFFECT; }
-	uint32_t random = UINT32_MAX, draws = 0, queries = 0, viewports = 0;
-	IndustryGfx gfx = 0; ///< The industry graphics under the bubble.
+	uint32_t random = UINT32_MAX, draws = 0, viewports = 0;
 	uint8_t sound = 0; ///< Last sound played: 1 fail, 2 success, or 0 for none.
 };
 static inline EffectTestWorld *effect_test_world;
@@ -71,7 +70,6 @@ template <typename Check> void CheckEffectProtocol(Check check)
 	/* A 64 by 64 map; the bubble at (10, 20) is over tile TileVirtXY(10, 20) == 64. */
 	OpenTTDFixtureMap map{6, 4096};
 	services.map = &map.statics;
-	services.industry_gfx = [](uint32_t) noexcept { effect_test_world->queries++; return effect_test_world->gfx; };
 	OpenTTDSettingAddresses settings{};
 	settings.ambient = &w.view.ambient;
 	services.settings = &settings;
@@ -138,20 +136,26 @@ template <typename Check> void CheckEffectProtocol(Check check)
 	w.view = {10,20,181,4748,3,1,9,1}; w.draws = 0;
 	owner->animation_state = 3;
 	check(run() == 1 && w.draws == 0 && w.view.spritenum == 5 && w.sound == 1 && w.view.z == 182);
-	/* The tile is not an industry, an industry of other graphics, then the bubble catcher. */
+	/* The tile is not an industry, an industry of other graphics, then the bubble catcher.
+	 * No NewGRF replaces either graphics. */
+	IndustryTileSpec *specs = openttd_rust_industry_tile_specs();
+	const uint16_t saved_overrides[]{specs[GFX_BUBBLE_GENERATOR].grf_prop.override_id, specs[GFX_BUBBLE_CATCHER].grf_prop.override_id};
+	specs[GFX_BUBBLE_GENERATOR].grf_prop.override_id = specs[GFX_BUBBLE_CATCHER].grf_prop.override_id = INVALID_INDUSTRYTILE;
 	for (uint32_t industry : {0U, 1U, 2U}) {
-		w.view = {10,20,100,4748,3,6,9,1}; w.queries = 0;
+		w.view = {10,20,100,4748,3,6,9,1};
 		map.base[64].type = (industry == 0 ? MP_CLEAR : MP_INDUSTRY) << 4;
 		/* The animated-tile state in the low bits of m6: Deleted, so starting the animation
 		 * leaves the animated-tile list as it is. */
 		map.extended[64].m6 = to_underlying(AnimatedTileState::Deleted);
-		w.gfx = industry == 2 ? GFX_BUBBLE_CATCHER : GFX_BUBBLE_GENERATOR;
+		map.base[64].m5 = industry == 2 ? GFX_BUBBLE_CATCHER : GFX_BUBBLE_GENERATOR;
 		owner->animation_state = 77;
 		const bool alive = run() == 1;
 		const auto state = static_cast<AnimatedTileState>(GB(map.extended[64].m6, 0, 2));
-		check(alive && w.queries == (industry == 0 ? 0 : 1) && w.sound == 2 && state == (industry == 2 ? AnimatedTileState::Animated : AnimatedTileState::Deleted));
+		check(alive && w.sound == 2 && state == (industry == 2 ? AnimatedTileState::Animated : AnimatedTileState::Deleted));
 		check(owner->animation_state == 79 && w.view.sprite == 4758 && w.view.x == 10 && w.view.y == 20 && w.view.z == 100);
 	}
+	specs[GFX_BUBBLE_GENERATOR].grf_prop.override_id = saved_overrides[0];
+	specs[GFX_BUBBLE_CATCHER].grf_prop.override_id = saved_overrides[1];
 	w.view = {0,0,0,4757,3,5,9,0};
 	owner->animation_state = 3;
 	check(run() == 0);

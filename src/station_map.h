@@ -447,18 +447,6 @@ inline bool CanStationTileHaveWires(Tile t)
 }
 
 /**
- * Set the catenary wires state of the rail station
- * @pre HasStationRail(t)
- * @param t the station tile
- * @param b the catenary wires state
- */
-inline void SetStationTileHaveWires(Tile t, bool b)
-{
-	assert(HasStationRail(t));
-	AssignBit(t.m3(), 1, b);
-}
-
-/**
  * Can tile \a t have catenary pylons?
  * @pre HasStationRail(t)
  * @param t Tile to check
@@ -468,18 +456,6 @@ inline bool CanStationTileHavePylons(Tile t)
 {
 	assert(HasStationRail(t));
 	return HasBit(t.m3(), 2);
-}
-
-/**
- * Set the catenary pylon state of the rail station
- * @pre HasStationRail(t)
- * @param t the station tile
- * @param b the catenary pylons state
- */
-inline void SetStationTileHavePylons(Tile t, bool b)
-{
-	assert(HasStationRail(t));
-	AssignBit(t.m3(), 2, b);
 }
 
 /**
@@ -624,18 +600,6 @@ inline uint GetCustomStationSpecIndex(Tile t)
 }
 
 /**
- * Is there a custom road stop spec on this tile?
- * @param t Tile to query
- * @pre IsAnyRoadStopTile(t)
- * @return True if this station is part of a newgrf station.
- */
-inline bool IsCustomRoadStopSpecIndex(Tile t)
-{
-	assert(IsAnyRoadStopTile(t));
-	return GB(t.m8(), 0, 6) != 0;
-}
-
-/**
  * Set the custom road stop spec for this tile.
  * @param t Tile to set the stationspec of.
  * @param specindex The new spec.
@@ -726,22 +690,6 @@ inline void MakeRailStation(Tile t, Owner o, StationID sid, Axis a, uint8_t sect
 }
 
 /**
- * Make the given tile a rail waypoint tile.
- * @param t the tile to make a rail waypoint
- * @param o the owner of the waypoint
- * @param sid the waypoint to which this tile belongs
- * @param a the axis of this tile
- * @param section the StationGfx to be used for this tile
- * @param rt the railtype of this tile
- */
-inline void MakeRailWaypoint(Tile t, Owner o, StationID sid, Axis a, uint8_t section, RailType rt)
-{
-	MakeStation(t, o, sid, StationType::RailWaypoint, section + a);
-	SetRailType(t, rt);
-	SetRailStationReservation(t, false);
-}
-
-/**
  * Make the given tile a roadstop tile.
  * @param t the tile to make a roadstop
  * @param o the owner of the roadstop
@@ -777,58 +725,6 @@ inline void MakeDriveThroughRoadStop(Tile t, Owner station, Owner road, Owner tr
 	SetRoadTypes(t, road_rt, tram_rt);
 	SetRoadOwner(t, RTT_ROAD, road);
 	SetRoadOwner(t, RTT_TRAM, tram);
-}
-
-/**
- * Make the given tile an airport tile.
- * @param t the tile to make a airport
- * @param o the owner of the airport
- * @param sid the station to which this tile belongs
- * @param section the StationGfx to be used for this tile
- * @param wc the type of water on this tile
- */
-inline void MakeAirport(Tile t, Owner o, StationID sid, uint8_t section, WaterClass wc)
-{
-	MakeStation(t, o, sid, StationType::Airport, section, wc);
-}
-
-/**
- * Make the given tile a buoy tile.
- * @param t the tile to make a buoy
- * @param sid the station to which this tile belongs
- * @param wc the type of water on this tile
- */
-inline void MakeBuoy(Tile t, StationID sid, WaterClass wc)
-{
-	/* Make the owner of the buoy tile the same as the current owner of the
-	 * water tile. In this way, we can reset the owner of the water to its
-	 * original state when the buoy gets removed. */
-	MakeStation(t, GetTileOwner(t), sid, StationType::Buoy, 0, wc);
-}
-
-/**
- * Make the given tile a dock tile.
- * @param t the tile to make a dock
- * @param o the owner of the dock
- * @param sid the station to which this tile belongs
- * @param d the direction of the dock
- * @param wc the type of water on this tile
- */
-inline void MakeDock(Tile t, Owner o, StationID sid, DiagDirection d, WaterClass wc)
-{
-	MakeStation(t, o, sid, StationType::Dock, d);
-	MakeStation(TileIndex(t) + TileOffsByDiagDir(d), o, sid, StationType::Dock, GFX_DOCK_BASE_WATER_PART + DiagDirToAxis(d), wc);
-}
-
-/**
- * Make the given tile an oilrig tile.
- * @param t the tile to make an oilrig
- * @param sid the station to which this tile belongs
- * @param wc the type of water on this tile
- */
-inline void MakeOilrig(Tile t, StationID sid, WaterClass wc)
-{
-	MakeStation(t, OWNER_NONE, sid, StationType::Oilrig, 0, wc);
 }
 
 #endif /* STATION_MAP_H */

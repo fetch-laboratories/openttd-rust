@@ -21,8 +21,8 @@
 //! `OnceCell<crate::map_func::World<'_>>`. The `extern "C"` exports are
 //! `openttd_rust_signal_flush`, `openttd_rust_signal_add_track`, `openttd_rust_signal_add_side`,
 //! `openttd_rust_signal_segment`, `openttd_rust_signal_both`, `openttd_rust_signal_inspect`, and
-//! `openttd_rust_signal_workset_probe`. Canonical rail map storage (accessed via
-//! `World`), train occupancy/command callbacks, and tile dirtying stay native.
+//! `openttd_rust_signal_workset_probe`. The rail map is read and written
+//! in place through `World`; train occupancy/command callbacks and tile dirtying stay native.
 //!
 //! `STATE` is accessed only through `access(...)` under the game-state mutex. Occupancy queries
 //! and tile dirtying callbacks can reenter signal updates, so every work-set borrow ends before
@@ -36,7 +36,7 @@ use crate::direction_type::DiagDirection;
 use crate::game_state::GameState;
 use crate::map_type::TileIndexDiff;
 use crate::rail_map::is_pbs_signal;
-use crate::services::{RailMapServices, Services};
+use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::signal_func::SigSegState;
 use crate::signal_type::{SignalState, SignalType};
@@ -961,16 +961,10 @@ fn reset_sets() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_signal_flush(
     shared: *const Services,
-    rail: *const RailMapServices,
     native: *const SignalServices,
 ) {
     crate::witness::hit(crate::witness::SIGNAL_ENTRIES);
-    Context {
-        shared,
-        rail,
-        native,
-    }
-    .update_signals_in_buffer();
+    Context { shared, native }.update_signals_in_buffer();
 }
 /// `AddTrackToSignalBuffer`: queue both ends of a track and preserve the 64-entry forced flush.
 /// # Safety
@@ -978,19 +972,13 @@ pub unsafe extern "C" fn openttd_rust_signal_flush(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_signal_add_track(
     shared: *const Services,
-    rail: *const RailMapServices,
     native: *const SignalServices,
     tile: u32,
     track: u8,
     owner: u8,
 ) {
     crate::witness::hit(crate::witness::SIGNAL_ENTRIES);
-    Context {
-        shared,
-        rail,
-        native,
-    }
-    .add_track_to_signal_buffer(
+    Context { shared, native }.add_track_to_signal_buffer(
         TileIndex::from_base(tile),
         Track::from_underlying(track),
         CompanyID::from_base(owner),
@@ -1002,19 +990,13 @@ pub unsafe extern "C" fn openttd_rust_signal_add_track(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_signal_add_side(
     shared: *const Services,
-    rail: *const RailMapServices,
     native: *const SignalServices,
     tile: u32,
     side: u8,
     owner: u8,
 ) {
     crate::witness::hit(crate::witness::SIGNAL_ENTRIES);
-    Context {
-        shared,
-        rail,
-        native,
-    }
-    .add_side_to_signal_buffer(
+    Context { shared, native }.add_side_to_signal_buffer(
         TileIndex::from_base(tile),
         DiagDirection::from_underlying(side),
         CompanyID::from_base(owner),
@@ -1027,19 +1009,13 @@ pub unsafe extern "C" fn openttd_rust_signal_add_side(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_signal_segment(
     shared: *const Services,
-    rail: *const RailMapServices,
     native: *const SignalServices,
     tile: u32,
     side: u8,
     owner: u8,
 ) -> u8 {
     crate::witness::hit(crate::witness::SIGNAL_ENTRIES);
-    let state = Context {
-        shared,
-        rail,
-        native,
-    }
-    .update_signals_on_segment(
+    let state = Context { shared, native }.update_signals_on_segment(
         TileIndex::from_base(tile),
         DiagDirection::from_underlying(side),
         CompanyID::from_base(owner),
@@ -1054,19 +1030,13 @@ pub unsafe extern "C" fn openttd_rust_signal_segment(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_signal_both(
     shared: *const Services,
-    rail: *const RailMapServices,
     native: *const SignalServices,
     tile: u32,
     track: u8,
     owner: u8,
 ) {
     crate::witness::hit(crate::witness::SIGNAL_ENTRIES);
-    Context {
-        shared,
-        rail,
-        native,
-    }
-    .set_signals_on_both_dir(
+    Context { shared, native }.set_signals_on_both_dir(
         TileIndex::from_base(tile),
         Track::from_underlying(track),
         CompanyID::from_base(owner),
@@ -1177,7 +1147,6 @@ crate::abi::layouts! {
     };
     "OpenTTDSignalContext" ["probe"] => Context {
         shared,
-        rail,
         native,
     };
 }
@@ -1189,8 +1158,6 @@ crate::abi::layouts! {
 pub struct Context {
     /// Existing canonical shared map operations.
     pub shared: *const Services,
-    /// Canonical rail-map observations.
-    pub rail: *const RailMapServices,
     /// Occupancy and source assertions.
     pub native: *const SignalServices,
 }
@@ -1244,7 +1211,6 @@ pub(crate) fn context(shared: &Services) -> Context {
     let command = ((shared.command_post)().command)();
     Context {
         shared,
-        rail: command.rail_map,
         native: command.signals,
     }
 }
@@ -1380,14 +1346,12 @@ mod tests {
     use std::cell::Cell;
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    /// `GetRustSignalContext` is `{&GetRustSharedServices(), &GetRustRailMapServices(),
-    /// &GetRustSignalServices()}`; the Rust context takes the caller's shared table and the
-    /// rail map and signal tables the command services name, each from its own source.
+    /// `GetRustSignalContext` is `{&GetRustSharedServices(), &GetRustSignalServices()}`; the
+    /// Rust context takes the caller's shared table and the signal table the command services
+    /// name.
     #[test]
     fn context_takes_each_table_from_its_source() {
         thread_local! {
-            static RAIL_MAP: &'static RailMapServices =
-                Box::leak(Box::new(crate::test_tables::RAIL_MAP));
             static SIGNALS: &'static SignalServices =
                 Box::leak(Box::new(crate::test_tables::SIGNALS));
             static POST: &'static crate::command_post::Services =
@@ -1397,7 +1361,6 @@ mod tests {
                 }));
             static COMMANDS: &'static crate::services::CommandServices =
                 Box::leak(Box::new(crate::services::CommandServices {
-                    rail_map: RAIL_MAP.with(|t| *t),
                     signals: SIGNALS.with(|t| *t),
                     ..crate::test_tables::COMMANDS
                 }));
@@ -1414,7 +1377,6 @@ mod tests {
         };
         let context = context(&shared);
         assert_eq!(context.shared, &raw const shared);
-        assert_eq!(context.rail, std::ptr::from_ref(RAIL_MAP.with(|t| *t)));
         assert_eq!(context.native, std::ptr::from_ref(SIGNALS.with(|t| *t)));
     }
 
@@ -1439,7 +1401,6 @@ mod tests {
         native.assertions = true;
         let context = Context {
             shared: &raw const shared,
-            rail: &crate::test_tables::RAIL_MAP,
             native: &raw const native,
         };
         access(|s| {
@@ -1594,7 +1555,6 @@ mod tests {
             COMPANY_READS.set(0);
             let signals = Context {
                 shared: &raw const shared,
-                rail: &crate::test_tables::RAIL_MAP,
                 native: &raw const native,
             }
             .signals()

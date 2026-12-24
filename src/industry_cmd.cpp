@@ -25,7 +25,6 @@
 #include "newgrf_cargo.h"
 #include "newgrf_debug.h"
 #include "newgrf_industrytiles.h"
-#include "autoslope.h"
 #include "water.h"
 #include "strings_func.h"
 #include "window_func.h"
@@ -54,7 +53,6 @@
 #include "table/strings.h"
 #include "table/industry_land.h"
 
-#include "rust/services_industry.h"
 #include "rust/industry_generation_adapter.hpp"
 #include "rust/subsidy_ffi.h"
 #include "rust/landscape_loop_ffi.h"
@@ -68,8 +66,6 @@
 #include "rust/industry_lifecycle_table.h"
 #include "rust/industry_table.h"
 #include "rust/command_cost_native_services.h"
-#include "rust/services_map.h"
-#include "rust/tile_animation_services.h"
 #include "rust/orders_ffi.h"
 #include "rust/session_ffi.h"
 const OpenTTDIndustryConstructionServices &GetIndustryConstructionServices();
@@ -79,7 +75,6 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 static const OpenTTDIndustryTransactionServices &GetIndustryTransactionServices();
 static OpenTTDIndustryTransactionContext GetIndustryTransactionContext();
 
-#include "rust/services_water.h"
 #include "rust/settings_services.h"
 #include "rust/services_landscape.h"
 #include "rust/command_services.h"
@@ -315,8 +310,6 @@ const OpenTTDIndustryLoopServices &GetRustIndustryLoopServices() noexcept
 {
 	static const OpenTTDIndustryLoopServices services{
 		.production = &GetIndustryRustServices(),
-		.construction = &GetIndustryConstructionServices(),
-		.lifecycle = &GetIndustryLifecycleRustServices(),
 		.tiles = &GetIndustryTileServices(),
 		.generation = &GetIndustryGenerationServices(),
 	};
@@ -546,33 +539,10 @@ static const OpenTTDIndustryServices _industry_services = {
 	.construction = &GetIndustryConstructionServices(),
 	.directory_dirty = [](uint8_t reason) noexcept { InvalidateWindowData(WC_INDUSTRY_DIRECTORY, 0, reason); },
 	.environment = &GetRustEnvironmentServices(),
-	.farm_tile = [](uint32_t index) noexcept -> OpenTTDIndustryFarmTile {
-		TileIndex tile(index);
-		const auto type = SharedTileType(index);
-		switch (type) {
-			case MP_CLEAR: return {MP_CLEAR, RustSnowTile(index), static_cast<uint8_t>(RustClearGround(Tile{tile})), 0};
-			case MP_TREES: return {MP_TREES, 0, static_cast<uint8_t>(RustTreeGround(Tile{tile})), GetTreeGrowth(tile) >= TreeGrowthStage::Grown};
-			default: return {type, 0, 0, 0};
-		}
-	},
-	.fence_wanted = [](uint32_t index, uint8_t side) noexcept -> bool {
-		TileIndex index_tile{index};
-		Tile tile{index_tile};
-		auto dir = static_cast<DiagDirection>(side);
-		if (!RustClearFieldTile(tile)) return false;
-		Tile neighbour{index_tile + TileOffsByDiagDir(dir)};
-		return !RustClearFieldTile(neighbour) || RustFieldFence(neighbour, ReverseDiagDir(dir)) == 0;
-	},
 	.harvest = [](uint32_t tile) noexcept {
 		if (_settings_client.sound.ambient) RustPlayTileSound(tile, SND_38_LUMBER_MILL_1);
 		AutoRestoreBackup<CompanyID> current(_current_company, OWNER_NONE);
 		Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, TileIndex(tile));
-	},
-	.make_field = [](uint32_t index, uint8_t field_type, uint8_t counter, uint16_t industry) noexcept {
-		TileIndex tile(index);
-		MakeField(tile, field_type, IndustryID(industry));
-		RustSetClearCounter(Tile{tile}, counter);
-		MarkTileDirtyByTile(tile);
 	},
 	.resolver = &GetIndustryResolverServices(),
 	.restore_company = [](uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); },
@@ -585,12 +555,7 @@ const OpenTTDIndustryServices &GetIndustryRustServices() { return _industry_serv
 /** Packed map, resolver and shared station/cargo services only.
  * Destruction may reenter; Rust holds no industry or registry borrow across a slot. */
 static const OpenTTDIndustryLifecycleServices _industry_lifecycle_services = {
-	.restoration = &GetRustWaterRestorationServices(),
 	.subsidies = RustSubsidyServices,
-	.random_triggers = [](uint32_t tile) noexcept -> uint8_t { return GetIndustryRandomTriggers(TileIndex(tile)).base(); },
-	.set_random_triggers = [](uint32_t tile, uint8_t bits) noexcept { SetIndustryRandomTriggers(TileIndex(tile), IndustryRandomTriggers(bits)); },
-	.random_bits = [](uint32_t tile) noexcept -> uint8_t { return GetIndustryRandomBits(TileIndex(tile)); },
-	.set_random_bits = [](uint32_t tile, uint8_t bits) noexcept { SetIndustryRandomBits(TileIndex(tile), bits); },
 
 };
 const OpenTTDIndustryLifecycleServices &GetIndustryLifecycleRustServices() { return _industry_lifecycle_services; }
@@ -615,10 +580,6 @@ const OpenTTDIndustryConstructionServices &GetIndustryConstructionServices()
 {
 	static const OpenTTDIndustryConstructionServices services = {
 		.clear_tile = [](uint32_t tile, uint16_t flags) noexcept { Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlags{flags}, TileIndex(tile)); },
-		.make_industry = [](uint32_t tile, uint16_t industry, uint16_t gfx, uint32_t random, uint8_t water) noexcept { MakeIndustry(TileIndex(tile), IndustryID(industry), gfx, random, static_cast<WaterClass>(water)); },
-		.set_construction_counter = [](uint32_t tile, uint8_t counter) noexcept { SetIndustryConstructionCounter(TileIndex(tile), counter); },
-		.set_construction_stage = [](uint32_t tile, uint8_t stage) noexcept { SetIndustryConstructionStage(TileIndex(tile), stage); },
-		.translated_gfx = [](uint16_t gfx) noexcept -> uint16_t { return GetTranslatedIndustryTileID(gfx); },
 	};
 	return services;
 }
@@ -627,15 +588,6 @@ const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept
 {
 	static const OpenTTDIndustryTileServices services = {
 		.shared = &GetRustSharedServices(),
-		.set_gfx = [](uint32_t tile, uint16_t gfx) noexcept { SetIndustryGfx(TileIndex(tile), gfx); },
-		.animation_loop = [](uint32_t tile) noexcept -> uint8_t { return GetIndustryAnimationLoop(TileIndex(tile)); },
-		.set_animation_loop = [](uint32_t tile, uint8_t value) noexcept { SetIndustryAnimationLoop(TileIndex(tile), value); },
-
-		.construction_counter = [](uint32_t tile) noexcept -> uint8_t { return GetIndustryConstructionCounter(TileIndex(tile)); },
-		.construction_stage = [](uint32_t tile) noexcept -> uint8_t { return GetIndustryConstructionStage(TileIndex(tile)); },
-		.completed = [](uint32_t tile) noexcept -> bool { return IsIndustryCompleted(TileIndex(tile)); },
-		.set_completed = [](uint32_t tile) noexcept { SetIndustryCompleted(TileIndex(tile)); },
-		.reset_construction = RustResetIndustryConstruction,
 		.toffee_offset = [](uint8_t frame) noexcept -> uint8_t { return _industry_anim_offs_toffee[frame]; },
 		.resolver = []() noexcept { return &GetIndustryResolverServices(); },
 	};

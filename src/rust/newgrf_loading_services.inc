@@ -17,7 +17,6 @@
 #include "../string_func.h"
 #include "services_newgrf.h"
 #include "environment_services.h"
-#include "services_map.h"
 #include "service_table_check.hpp"
 #include "../video/video_driver.hpp"
 /** Each parser catches exactly the DecodeSpecialSprite domain, retaining partial effects. */

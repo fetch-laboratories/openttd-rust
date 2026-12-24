@@ -15,7 +15,6 @@
 #include "newgrf_debug.h"
 #include "newgrf_railtype.h"
 #include "train.h"
-#include "autoslope.h"
 #include "water.h"
 #include "tunnelbridge_map.h"
 #include "vehicle_func.h"
@@ -960,17 +959,6 @@ void DrawTrainDepotSprite(int x, int y, int dir, RailType railtype)
 }
 
 
-const OpenTTDRailServices &GetRustRailGroundServices() noexcept
-{
-	static const OpenTTDRailServices services{
-		.tracks = RustRailTracks,
-		.ground = RustRailGround,
-		.set_ground = RustSetRailGroundTyped,
-	};
-	return services;
-}
-
-
 static bool ClickTile_Track(TileIndex tile)
 {
 	if (!IsRailDepot(tile)) return false;
@@ -1090,7 +1078,6 @@ int TicksToLeaveDepot(const Train *v)
  * counters and command results use typed native services. */
 #include "rust/rail_command_ffi.h"
 #include "rust/train_ffi.h"
-#include "rust/services_water.h"
 #include "rust/services_newgrf.h"
 #include "rust/command_cost_services.h"
 #include "rust/company_services.h"
@@ -1107,27 +1094,15 @@ static_assert(LEVELCROSSING_TRACKBIT_FACTOR == 2 && TUNNELBRIDGE_TRACKBIT_FACTOR
 static_assert(OWNER_WATER.base() == 0x11 && OWNER_DEITY.base() == 0x12 && OT_LOADING == 3 && SIGTYPE_LAST == 5);
 static_assert(FOUNDATION_RAIL_W == 10 && FOUNDATION_RAIL_N == 13 && FOUNDATION_INVALID == 0xFF);
 
-static void RailMakeRoad(uint32_t tile, OpenTTDCrossingRoad r) noexcept
-{
-	MakeRoadNormal(TileIndex{tile}, r.bits, r.road_type, r.tram_type, TownID(r.town), Owner(r.road_owner), Owner(r.tram_owner));
-}
-static void RailMakeCrossing(uint32_t tile, uint8_t road, uint8_t tram, uint8_t rail, uint8_t axis, uint8_t rt, uint8_t road_rt, uint8_t tram_rt, uint16_t town) noexcept
-{
-	MakeRoadCrossing(TileIndex{tile}, Owner(road), Owner(tram), Owner(rail), static_cast<Axis>(axis), static_cast<RailType>(rt), static_cast<RoadType>(road_rt), static_cast<RoadType>(tram_rt), TownID(town));
-}
-
 const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept
 {
 	static const OpenTTDRailCommandServices services{
 		.shared = &GetRustSharedServices(),
-		.rail = &GetRustRailMapServices(),
 		.cost = &GetRustCommandCostServices(),
 		.command = &GetRustCommandServices(),
 		.signal = &GetRustSignalServices(),
 		.train = &GetTrainServices(),
 		.crossing_with_competitor = RustCrossingWithCompetitor,
-		.make_crossing = RailMakeCrossing,
-		.make_road = RailMakeRoad,
 	};
 	return services;
 }

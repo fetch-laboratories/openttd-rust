@@ -32,8 +32,6 @@ struct FollowerFixture {
 	OpenTTDVehicleOrderState order_state{};
 	OpenTTDGroundPhysicsServices physics{};
 	OpenTTDTrainServices train{};
-	OpenTTDRailMapServices rail{};
-	OpenTTDRailServices ground{};
 	OpenTTDPbsServices pbs{};
 	std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> train_record{openttd_rust_vehicle_record_new(nullptr, VEH_TRAIN), openttd_rust_vehicle_record_delete};
 	OpenTTDTrainState *state = train_record->train;
@@ -63,11 +61,9 @@ struct FollowerFixture {
 		movement.road_type_speed = [](RoadType) noexcept -> uint16_t { return 0; };
 		order_state.current_order.Get().max_speed = 40;
 		movement.orders = &orders;
-		ground.tracks = [](uint32_t t) noexcept { return static_cast<TrackBits>(active->tiles.base[t].m5 & 63); };
-		rail.rail_reservation = [](uint32_t t) noexcept { return static_cast<TrackBits>(active->tiles.base[t].m2 & 63); };
 		shared.rail_type_max_speed = [](const RailTypeInfo *) noexcept -> uint16_t { return 0; };
 		train.physics = &physics; train.vehicle = &vehicle;
-		pbs.shared = &shared; pbs.rail = &rail; pbs.train = &train;
+		pbs.shared = &shared; pbs.train = &train;
 		pbs.rail90 = [](uint8_t, uint8_t, bool def) noexcept { return def; };
 		/* The rail type is the stand-in record's address; each is compatible with itself. */
 		shared.rail_type_info = [](RailType type) noexcept { return reinterpret_cast<const RailTypeInfo *>(static_cast<uintptr_t>(type)); };

@@ -127,23 +127,6 @@ inline RoadBits GetAllRoadBits(Tile tile)
 	return GetRoadBits(tile, RTT_ROAD) | GetRoadBits(tile, RTT_TRAM);
 }
 
-/**
- * Set the present road bits for a specific road type.
- * @param t  The tile to change.
- * @param r  The new road bits.
- * @param rt Road type.
- * @pre IsNormalRoad(t)
- */
-inline void SetRoadBits(Tile t, RoadBits r, RoadTramType rtt)
-{
-	assert(IsNormalRoad(t)); // XXX incomplete
-	if (rtt == RTT_TRAM) {
-		SB(t.m3(), 0, 4, r);
-	} else {
-		SB(t.m5(), 0, 4, r);
-	}
-}
-
 inline RoadType GetRoadTypeRoad(Tile t)
 {
 	assert(MayHaveRoad(t));
@@ -258,18 +241,6 @@ inline DisallowedRoadDirections GetDisallowedRoadDirections(Tile t)
 {
 	assert(IsNormalRoad(t));
 	return (DisallowedRoadDirections)GB(t.m5(), 4, 2);
-}
-
-/**
- * Sets the disallowed directions
- * @param t   the tile to set the directions for
- * @param drd the disallowed directions
- */
-inline void SetDisallowedRoadDirections(Tile t, DisallowedRoadDirections drd)
-{
-	assert(IsNormalRoad(t));
-	assert(drd < DRD_END);
-	SB(t.m5(), 4, 2, drd);
 }
 
 /**
@@ -403,15 +374,6 @@ inline void BarCrossing(Tile t)
 inline bool IsOnSnowOrDesert(Tile t)
 {
 	return HasBit(t.m7(), 5);
-}
-
-/**
- * Toggle the snow/desert state of a road tile.
- * @param t The tile to change.
- */
-inline void ToggleSnowOrDesert(Tile t)
-{
-	ToggleBit(t.m7(), 5);
 }
 
 
@@ -593,17 +555,6 @@ inline void MakeRoadCrossing(Tile t, Owner road, Owner tram, Owner rail, Axis ro
 	t.m8() = INVALID_ROADTYPE << 6 | rat;
 	SetRoadTypes(t, road_rt, tram_rt);
 	SetRoadOwner(t, RTT_TRAM, tram);
-}
-
-/**
- * Sets the exit direction of a road depot.
- * @param tile Tile of the depot.
- * @param dir  Direction of the depot exit.
- */
-inline void SetRoadDepotExitDirection(Tile tile, DiagDirection dir)
-{
-	assert(IsRoadDepotTile(tile));
-	SB(tile.m5(), 0, 2, dir);
 }
 
 /**

@@ -41,7 +41,6 @@ use std::cell::OnceCell;
 #[repr(C)]
 pub struct CommandServices {
     pub founding: *const FoundingServices,
-    pub rail: *const crate::services::RailMapServices,
     pub objects: *const ObjectServices,
     pub subsidies: *const crate::subsidy::Services,
     pub fund_roads: extern "C" fn() -> bool,
@@ -1303,7 +1302,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTownCommandServices" ["probe"] => crate::town::commands::CommandServices {
         founding,
-        rail,
         objects,
         subsidies,
         fund_roads,
@@ -1323,9 +1321,7 @@ crate::abi::layouts! {
 pub(super) mod fixture {
     use super::{CommandServices, FoundingServices, Services};
     use crate::test_kit::leak;
-    use crate::test_tables::{
-        self as tables, unreachable0, unreachable1, unreachable2, unreachable9,
-    };
+    use crate::test_tables::{self as tables, unreachable0, unreachable1, unreachable2};
     use std::cell::Cell;
     use std::ptr;
 
@@ -1366,14 +1362,11 @@ pub(super) mod fixture {
         let cost = leak(tables::COMMAND_COSTS);
         let rail = leak(crate::rail_cmd::RailCommandServices {
             shared,
-            rail: leak(tables::RAIL_MAP),
             cost,
             command: leak(tables::COMMANDS),
             signal: ptr::null(),
             train: leak(tables::TRAIN_LEAVES),
             crossing_with_competitor: unreachable0,
-            make_crossing: unreachable9,
-            make_road: unreachable2,
         });
         ROAD.set(leak(crate::road_cmd::RoadCommandServices {
             rail_commands: rail,
@@ -1402,7 +1395,6 @@ pub(super) mod fixture {
         });
         leak(CommandServices {
             founding,
-            rail: ptr::null(),
             objects: ptr::null(),
             subsidies: leak(tables::SUBSIDY),
             fund_roads: unreachable0,

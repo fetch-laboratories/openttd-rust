@@ -63,8 +63,6 @@ pub extern "C" fn openttd_rust_tile_loop_cursor() -> *mut u32 {
 #[derive(Clone, Copy)]
 pub struct IndustryServices {
     pub production: *const industry::Services,
-    pub construction: *const industry::ConstructionServices,
-    pub lifecycle: *const industry::LifecycleServices,
     pub tiles: *const industry::TileServices,
     pub generation: *const industry::GenerationServices,
 }
@@ -73,11 +71,8 @@ pub struct IndustryServices {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct GroundServices {
-    pub clear: *const ground::ClearServices,
-    pub rail: *const ground::RailServices,
     pub road: *const ground::RoadServices,
     pub road_command: *const crate::road_cmd::CommandContext,
-    pub tunnel: *const ground::TunnelServices,
     pub water: *const water::WaterServices,
     pub climate: crate::landscape_type::LandscapeType,
     pub editor: bool,
@@ -277,11 +272,8 @@ unsafe fn run_batch<const AMBIENT: bool>(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDGroundLoopServices" ["landscape"] => GroundServices {
-        clear,
-        rail,
         road,
         road_command,
-        tunnel,
         water,
         climate,
         editor,
@@ -289,8 +281,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryLoopServices" ["landscape"] => IndustryServices {
         production,
-        construction,
-        lifecycle,
         tiles,
         generation,
     };
@@ -481,17 +471,12 @@ mod comparison_tests {
             trees: ptr::null(),
             industry: IndustryServices {
                 production: ptr::null(),
-                construction: ptr::null(),
-                lifecycle: ptr::null(),
                 tiles: ptr::null(),
                 generation: ptr::null(),
             },
             ground: GroundServices {
-                clear: ptr::null(),
-                rail: ptr::null(),
                 road: ptr::null(),
                 road_command: ptr::null(),
-                tunnel: ptr::null(),
                 water: ptr::null(),
                 climate: crate::landscape_type::LandscapeType::from_underlying(0),
                 editor: false,
@@ -827,17 +812,12 @@ mod comparison_tests {
                 trees: t::services(),
                 industry: IndustryServices {
                     production: ptr::null(),
-                    construction: ptr::null(),
-                    lifecycle: ptr::null(),
                     tiles: ptr::null(),
                     generation: ptr::null(),
                 },
                 ground: GroundServices {
-                    clear: ptr::null(),
-                    rail: ptr::null(),
                     road: ptr::null(),
                     road_command: ptr::null(),
-                    tunnel: ptr::null(),
                     water: ptr::null(),
                     climate: crate::landscape_type::LandscapeType::from_underlying(0),
                     editor: false,

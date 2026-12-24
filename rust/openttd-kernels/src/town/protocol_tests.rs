@@ -17,9 +17,8 @@ use crate::road_type::RoadTypes;
 use crate::services::{CommandCost, CommandCostStorage};
 use crate::test_kit::leak;
 use crate::test_tables::{
-    ANIMATION, CATCHMENT, CLEAR_GROUND, COMMAND_COSTS, COMMANDS, LANDSCAPE, LANDSCAPE_TILES,
-    MOVEMENT, SHARED, TOWN_LEAVES, const_default0, const_default1, const_false0, const_true1,
-    noop1, noop2,
+    ANIMATION, CATCHMENT, COMMAND_COSTS, COMMANDS, LANDSCAPE, LANDSCAPE_TILES, MOVEMENT, SHARED,
+    TOWN_LEAVES, const_default0, const_default1, const_false0,
 };
 use crate::window_func::testing::Effect;
 use std::cell::{Cell, RefCell};

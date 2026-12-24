@@ -65,7 +65,6 @@
 #include "rust/environment_services.h"
 
 #include "rust/movement_ffi.h"
-#include "rust/services_map.h"
 #include "rust/services_movement.h"
 #include "rust/train_ffi.h"
 #include "rust/services_station.h"
@@ -668,7 +667,7 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 		.shared = &GetRustSharedServices(),
 		.trees = &GetRustTreeServices(),
 		.industry = GetRustIndustryLoopServices(),
-		.ground = {.clear = &GetRustClearServices(), .rail = &GetRustRailGroundServices(), .road = &GetRustRoadGroundServices(), .road_command = road, .tunnel = &GetRustTunnelGroundServices(), .water = &GetRustWaterGroundServices(), .climate = OpenTTDLandscape(), .editor = OpenTTDEditor(), .rebuild = _settings_game.economy.mod_road_rebuild},
+		.ground = { .road = &GetRustRoadGroundServices(), .road_command = road, .water = &GetRustWaterGroundServices(), .climate = OpenTTDLandscape(), .editor = OpenTTDEditor(), .rebuild = _settings_game.economy.mod_road_rebuild},
 		.town = &GetRustTownServices(),
 		.station = &GetRustStationLifecycleServices(),
 		.objects = &GetRustObjectServices(),
@@ -689,7 +688,6 @@ const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() n
 {
 	static const OpenTTDLandscapeGenerationServices services{
 		.shared = &GetRustSharedServices(),
-		.clear = &GetRustClearServices(),
 		.trees = &GetRustTreeServices(),
 		.landscape_commands = &GetRustLandscapeCommandServices(),
 		.water_commands = &GetRustWaterCommandServices(),
@@ -720,17 +718,11 @@ static_assert(SPR_MAPGEN_BEGIN == 4845 && TILE_UPDATE_FREQUENCY == 256);
 #include "abi-visit-OpenTTDLandscapeGenerationServices.hpp"
 #include "abi-visit-OpenTTDHeightmapInput.hpp"
 #include "abi-visit-OpenTTDMovementServices.hpp"
-#include "abi-visit-OpenTTDClearServices.hpp"
-#include "abi-visit-OpenTTDRailServices.hpp"
-#include "abi-visit-OpenTTDRoadGroundServices.hpp"
-#include "abi-visit-OpenTTDTunnelServices.hpp"
 #include "abi-visit-OpenTTDWaterGroundServices.hpp"
 bool CheckAbi_landscape()
 {
 	RustHeightmapInput heightmap;
 	return AbiServicesComplete(GetRustLandscapeGenerationServices()) && AbiServicesComplete(heightmap.view) &&
-		AbiServicesComplete(GetRustClearServices()) && AbiServicesComplete(GetRustRailGroundServices()) &&
-		AbiServicesComplete(GetRustRoadGroundServices()) && AbiServicesComplete(GetRustTunnelGroundServices()) &&
 		AbiServicesComplete(GetRustWaterGroundServices()) &&
 		AbiServicesComplete(GetRustMovementServices());
 }

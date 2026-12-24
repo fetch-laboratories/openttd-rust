@@ -28,7 +28,6 @@
 #include "newgrf_canal.h" /* For the buoy */
 #include "pathfinder/yapf/yapf_cache.h"
 #include "road_internal.h" /* For drawing catenary/checking road removal */
-#include "autoslope.h"
 #include "water.h"
 #include "tilehighlight_func.h"
 #include "strings_func.h"
@@ -79,7 +78,6 @@
 #include <bitset>
 
 #include "rust/vehicle_services.h"
-#include "rust/services_map.h"
 #include "rust/services_station.h"
 #include "rust/services_cargo.h"
 #include "rust/settings_services.h"
@@ -89,11 +87,9 @@
 #include "rust/tile_owner_services.h"
 #include "rust/command_services.h"
 #include "rust/presentation_services.h"
-#include "rust/tile_animation_services.h"
 #include "rust/settings_services.h"
 #include "rust/environment_services.h"
 #include "rust/environment_table.h"
-#include "rust/services_water.h"
 #include "rust/company_services.h"
 #include "rust/services_road.h"
 #include "rust/vehicle_visits_ffi.h"

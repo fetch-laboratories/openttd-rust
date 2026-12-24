@@ -13,7 +13,6 @@
 #include "services_cargo.h"
 #include "engine_services.h"
 #include "services_rail.h"
-#include "services_map.h"
 #include "road_ffi.h"
 #include "ground_vehicle_ffi.h"
 #include "../safeguards.h"
@@ -32,7 +31,6 @@ const OpenTTDGroundPhysicsServices &GetRustGroundPhysicsServices() noexcept
 		.assertions = false,
 #endif
 		.capabilities = &GetRustEngineCapabilitiesServices(),
-		.rail_type = RustRailType,
 		.steepness = GroundSteepness,
 		.viewport = GroundViewport,
 	};

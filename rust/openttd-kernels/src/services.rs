@@ -124,8 +124,6 @@ pub struct CommandServices {
     pub infrastructure_dirty: extern "C" fn(u8),
     /// `GetRustLandscapeCommandServices`: the landscape command table.
     pub landscape_commands: extern "C" fn() -> *const crate::landscape_cmd::LandscapeServices,
-    /// `GetRustRailMapServices()`: the rail map table, for `UpdateSignalsInBuffer`.
-    pub rail_map: &'static RailMapServices,
     /// `GetRustSharedServices()`: the shared table.
     pub shared: &'static Services,
     /// `_shift_pressed`.
@@ -272,29 +270,6 @@ pub struct Services {
     /// `ApplyFoundationToSlope`, returning the height added and the modified slope.
     pub apply_foundation:
         extern "C" fn(crate::slope_type::Foundation, crate::slope_type::Slope) -> FoundationSlope,
-    /// `ClearBridgeMiddle`.
-    pub clear_bridge_middle: extern "C" fn(u32),
-    /// `GetDepotIndex`.
-    pub depot_index: extern "C" fn(u32) -> u16,
-    /// `GetIndustryGfx`, with its tile-type assertion and its translation through the
-    /// industry tile overrides, which have no Rust port (#565).
-    pub industry_gfx: extern "C" fn(u32) -> u16,
-    /// `MakeShore`.
-    pub make_shore: extern "C" fn(u32),
-    /// `MakeSnow(tile, density)`.
-    pub make_snow: extern "C" fn(u32, u32),
-    /// `SetTropicZone`.
-    pub set_tropic_zone: extern "C" fn(u32, u8),
-    /// `GetTileMaxZ(tile)`.
-    pub tile_max_z: extern "C" fn(u32) -> i32,
-    /// `GetTileSlope`.
-    pub tile_slope: extern "C" fn(u32) -> u8,
-    /// `IsValidTile(tile)`.
-    pub tile_valid: extern "C" fn(u32) -> bool,
-    /// `GetTileZ`.
-    pub tile_z: extern "C" fn(u32) -> i32,
-    /// `GetTownIndex(tile)`.
-    pub town_index: extern "C" fn(u32) -> u16,
     // Rail types.
     /// `RailTypeInfo::acceleration_type`.
     pub rail_type_acceleration_type: extern "C" fn(*const crate::rail::RailTypeInfo) -> u8,
@@ -327,15 +302,8 @@ pub struct Services {
     pub rail_type_max_speed: extern "C" fn(*const crate::rail::RailTypeInfo) -> u16,
     /// `RailTypeInfo::powered_railtypes`.
     pub rail_type_powered_railtypes: extern "C" fn(*const crate::rail::RailTypeInfo) -> u64,
-    // Road.
-    /// `GetAnyRoadBits(tile, rtt, straight_tunnel_bridge_entrance)`.
-    pub road_bits: extern "C" fn(u32, u8, bool) -> u8,
     /// `HasPowerOnRoad(enginetype, tiletype)`.
     pub road_powered: extern "C" fn(u8, u8) -> bool,
-    /// `SetRoadBits(tile, r, rtt)`.
-    pub set_road_bits: extern "C" fn(u32, u8, u8),
-    /// `SetDisallowedRoadDirections(tile, drd)`.
-    pub set_road_directions: extern "C" fn(u32, u8),
     // Stations and waypoints.
     /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
     pub station_pool: *const *const crate::pool::PoolDescriptor,
@@ -512,21 +480,6 @@ crate::abi::layouts! {
         save,
         set_seed,
     };
-    "OpenTTDRailMapServices" ["probe"] => RailMapServices {
-        cycle_signal_side,
-        depot_reserved,
-        ground,
-        make_rail_depot,
-        make_rail_normal,
-        rail_reservation,
-        set_depot_exit,
-        set_has_signals,
-        set_present_signals,
-        set_signal_state,
-        set_signal_type,
-        set_track_bits,
-        signal_variant,
-    };
     "OpenTTDCommandServices" ["probe"] => crate::services::CommandServices {
         command_flags,
         command_name,
@@ -539,7 +492,6 @@ crate::abi::layouts! {
         finance,
         infrastructure_dirty,
         landscape_commands,
-        rail_map,
         shared,
         shift_pressed,
         signals,
@@ -590,17 +542,6 @@ crate::abi::layouts! {
         tick_counter,
         // Map reads and writes.
         apply_foundation,
-        clear_bridge_middle,
-        depot_index,
-        industry_gfx,
-        make_shore,
-        make_snow,
-        set_tropic_zone,
-        tile_max_z,
-        tile_slope,
-        tile_valid,
-        tile_z,
-        town_index,
         // Rail types.
         rail_type_acceleration_type,
         rail_type_badges,
@@ -616,11 +557,7 @@ crate::abi::layouts! {
         rail_type_maintenance_multiplier,
         rail_type_max_speed,
         rail_type_powered_railtypes,
-        // Road.
-        road_bits,
         road_powered,
-        set_road_bits,
-        set_road_directions,
         // Stations and waypoints.
         station_pool,
         // Vehicles.
@@ -687,39 +624,19 @@ const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
         station_serve_neutral: &false,
         ..crate::settings_type::SettingAddresses::NULL
     };
-/// Standalone test table: map predicates return zero and writes do nothing.
+/// Standalone test table: queries return zero and writes do nothing.
 #[cfg(test)]
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
 pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) -> Services {
-    extern "C" fn byte(_: u32) -> u8 {
-        0
-    }
-    extern "C" fn flag(_: u32) -> bool {
-        false
-    }
-    extern "C" fn short(_: u32) -> u16 {
-        0
-    }
-    extern "C" fn height(_: u32) -> i32 {
-        0
-    }
     extern "C" fn tile(_: u32) {}
     extern "C" fn tile_offset(_: u32, _: i32) {}
-    extern "C" fn zone(_: u32, _: u8) {}
-    extern "C" fn index(_: u32) -> u16 {
-        0
-    }
-    extern "C" fn bits(_: u32, _: u8, _: bool) -> u8 {
-        0
-    }
     extern "C" fn flag0() -> bool {
         false
     }
     extern "C" fn tick0() -> u64 {
         0
     }
-    extern "C" fn make_snow(_: u32, _: u32) {}
     extern "C" fn play_sound(_: u32, _: u16) {}
     extern "C" fn apply_foundation(
         _: crate::slope_type::Foundation,
@@ -727,7 +644,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     ) -> FoundationSlope {
         FoundationSlope { z: 0, slope }
     }
-    extern "C" fn set_three(_: u32, _: u8, _: u8) {}
     extern "C" fn two_types(_: u8, _: u8) -> bool {
         false
     }
@@ -764,17 +680,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         tick_counter: tick0,
         // Map reads and writes.
         apply_foundation,
-        clear_bridge_middle: tile,
-        depot_index: short,
-        industry_gfx: crate::test_tables::unreachable1,
-        make_shore: tile,
-        make_snow,
-        set_tropic_zone: zone,
-        tile_max_z: height,
-        tile_slope: byte,
-        tile_valid: flag,
-        tile_z: height,
-        town_index: index,
         // Rail types.
         rail_type_acceleration_type: crate::test_tables::unreachable1,
         rail_type_badges: crate::test_tables::unreachable1,
@@ -791,10 +696,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         rail_type_max_speed: crate::test_tables::unreachable1,
         rail_type_powered_railtypes: crate::test_tables::unreachable1,
         // Road.
-        road_bits: bits,
         road_powered: two_types,
-        set_road_bits: set_three,
-        set_road_directions: zone,
         // Stations and waypoints.
         station_pool: crate::test_tables::NO_STATIONS,
         // Vehicles.
@@ -857,38 +759,6 @@ pub struct RandomServices {
     pub save: unsafe extern "C" fn() -> RandomSeeds,
     /// Original `SetRandomSeed` operation.
     pub set_seed: unsafe extern "C" fn(u32),
-}
-
-/// Canonical shared rail/signal map operations; pointers remain immutable for the call.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct RailMapServices {
-    /// `CycleSignalSide(t, track)`.
-    pub cycle_signal_side: extern "C" fn(u32, u8),
-    /// `HasDepotReservation(t)`.
-    pub depot_reserved: extern "C" fn(u32) -> bool,
-    /// `GetRustRailGroundServices()`: the rail ground table.
-    pub ground: *const crate::ground::RailServices,
-    /// `MakeRailDepot(tile, owner, depot_id, dir, rail_type)`.
-    pub make_rail_depot: extern "C" fn(u32, u8, u16, u8, u8),
-    /// `MakeRailNormal(t, o, b, r)`.
-    pub make_rail_normal: extern "C" fn(u32, u8, u8, u8),
-    /// `GetRailReservationTrackBits(t)`.
-    pub rail_reservation: extern "C" fn(u32) -> crate::track_type::TrackBits,
-    /// `SetRailDepotExitDirection(tile, dir)`.
-    pub set_depot_exit: extern "C" fn(u32, u8),
-    /// `SetHasSignals(tile, signals)`.
-    pub set_has_signals: extern "C" fn(u32, bool),
-    /// `SetPresentSignals(tile, signals)`.
-    pub set_present_signals: extern "C" fn(u32, u8),
-    /// `SetSignalStateByTrackdir(tile, trackdir, state)`.
-    pub set_signal_state: extern "C" fn(u32, u8, u8) -> (),
-    /// `SetSignalType(t, track, s)`.
-    pub set_signal_type: extern "C" fn(u32, u8, u8),
-    /// `SetTrackBits(t, b)`.
-    pub set_track_bits: extern "C" fn(u32, u8),
-    /// `GetSignalVariant(t, track)`.
-    pub signal_variant: extern "C" fn(u32, u8) -> crate::signal_type::SignalVariant,
 }
 
 /// A live native `CommandCost` borrowed for the synchronous entry.

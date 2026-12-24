@@ -6,9 +6,8 @@
  */
 
 //! The tunnel and bridge commands of `tunnelbridge_cmd.cpp`, with the tunnel/bridge clear,
-//! owner, terraform and build-above tile procs. The map writers without a
-//! Rust port, pools and every `CommandCost` stay native. Nested
-//! commands run through their Rust owners and may reenter this module. No entry draws
+//! owner, terraform and build-above tile procs. Every
+//! `CommandCost` stays native. Nested commands run through their Rust owners and may reenter this module. No entry draws
 //! `Random`.
 //!
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
@@ -103,19 +102,6 @@ pub struct TunnelBridgeServices {
     pub road: *const RoadCommandServices,
     /// The water command table, for `CheckBuildAbove_Water`.
     pub water: *const crate::water_cmd::WaterCommandServices,
-
-    /// `MakeAqueductBridgeRamp(t, o, d)`.
-    pub make_aqueduct: extern "C" fn(u32, u8, DiagDirection),
-    /// `MakeRailBridgeRamp(t, o, bridgetype, d, railtype)`.
-    pub make_rail_bridge: extern "C" fn(u32, u8, u32, DiagDirection, RailType),
-    /// `MakeRailTunnel(t, o, d, r)`.
-    pub make_rail_tunnel: extern "C" fn(u32, u8, DiagDirection, RailType),
-    /// `MakeRoadBridgeRamp(t, o, owner_road, owner_tram, bridgetype, d, road_rt, tram_rt)`.
-    pub make_road_bridge: extern "C" fn(u32, u8, u8, u8, u32, DiagDirection, RoadType, RoadType),
-    /// `MakeRoadTunnel(t, o, d, road_rt, tram_rt)`.
-    pub make_road_tunnel: extern "C" fn(u32, u8, DiagDirection, RoadType, RoadType),
-    /// `SetBridgeMiddle(t, a)`.
-    pub set_middle: extern "C" fn(u32, Axis),
 }
 
 /// `CmdBuildBridge`'s parameters.
@@ -439,7 +425,6 @@ impl<'a> Ctx<'a> {
     fn add_side_to_signal_buffer(&self, tile: TileIndex, side: DiagDirection, owner: Owner) {
         crate::signal::Context {
             shared: self.rail.shared,
-            rail: self.rail.rail,
             native: self.rail.signal,
         }
         .add_side_to_signal_buffer(tile, side, owner);
@@ -2182,12 +2167,6 @@ crate::abi::layouts! {
         rail,
         road,
         water,
-        make_aqueduct,
-        make_rail_bridge,
-        make_rail_tunnel,
-        make_road_bridge,
-        make_road_tunnel,
-        set_middle,
     };
 }
 

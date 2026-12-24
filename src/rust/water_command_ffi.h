@@ -20,10 +20,7 @@ enum Axis : uint8_t;
 struct OpenTTDWaterCommandServices {
 	const OpenTTDCommandServices *command;
 	const OpenTTDCommandCostServices *cost;
-	void (*make_depot)(uint32_t, uint8_t, uint16_t, DepotPart, Axis, WaterClass) noexcept OPENTTD_SERVICE_DEFAULT(make_depot);
-	void (*make_lock)(uint32_t, uint8_t, DiagDirection, WaterClass, WaterClass, WaterClass) noexcept OPENTTD_SERVICE_DEFAULT(make_lock);
 	const OpenTTDRailCommandServices *rail;
-	OpenTTDWaterRestorationServices restoration;
 	const OpenTTDSharedServices *shared;
 	const OpenTTDWaterGroundServices *water;
 };

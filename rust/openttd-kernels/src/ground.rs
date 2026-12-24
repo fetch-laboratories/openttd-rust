@@ -183,43 +183,9 @@ pub(crate) fn hit(branch: Witness) {
     crate::witness::hit(crate::witness::LANDSCAPE + branch as usize);
 }
 
-/// Native leaves of `clear_map.h` writes.
-#[repr(C)]
-pub struct ClearServices {
-    /// `SetClearCounter`.
-    pub set_counter: extern "C" fn(u32, u32),
-    /// `ClearSnow`.
-    pub clear_snow: extern "C" fn(u32),
-    /// `MakeClear`.
-    pub make_clear: extern "C" fn(u32, ClearGround, u32),
-    /// `SetFieldType`.
-    pub set_field: extern "C" fn(u32, u32),
-}
-/// Native railway map leaves.
-#[repr(C)]
-pub struct RailServices {
-    /// `GetTrackBits`.
-    pub tracks: extern "C" fn(u32) -> TrackBits,
-    /// `GetRailGroundType`.
-    pub ground: extern "C" fn(u32) -> RailGroundType,
-    /// `SetRailGroundType`.
-    pub set_ground: extern "C" fn(u32, RailGroundType),
-}
-/// Native tunnel/bridge map leaves.
-#[repr(C)]
-pub struct TunnelServices {
-    /// `HasTunnelBridgeSnowOrDesert`.
-    pub snow_or_desert: extern "C" fn(u32) -> bool,
-    /// `SetTunnelBridgeSnowOrDesert`.
-    pub set_snow_or_desert: extern "C" fn(u32, bool),
-}
 /// Native road map leaves and the town table.
 #[repr(C)]
 pub struct RoadServices {
-    /// `IsOnSnowOrDesert`.
-    pub snow_or_desert: extern "C" fn(u32) -> bool,
-    /// `ToggleSnowOrDesert`.
-    pub toggle_snow_or_desert: extern "C" fn(u32),
     pub town: *const crate::town::Leaves,
 }
 
@@ -275,10 +241,6 @@ impl<'a> TileLoop<'a> {
     }
     fn s(&self) -> &Services {
         self.world.shared
-    }
-    fn clear(&self) -> &ClearServices {
-        // SAFETY: the batch's table is immutable and lives for the process.
-        unsafe { &*self.ground.clear }
     }
     /// `TileIndex + TileOffsByDiagDir(dir)`.
     fn neighbour(&self, tile: TileIndex, dir: DiagDirection) -> TileIndex {
@@ -982,24 +944,7 @@ pub(crate) unsafe fn abi_calls(calls: *const ABICalls) -> u8 {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRoadGroundServices" ["landscape"] => RoadServices {
-        snow_or_desert,
-        toggle_snow_or_desert,
         town,
-    };
-    "OpenTTDClearServices" ["landscape"] => ClearServices {
-        set_counter,
-        clear_snow,
-        make_clear,
-        set_field,
-    };
-    "OpenTTDRailServices" ["landscape"] => RailServices {
-        tracks,
-        ground,
-        set_ground,
-    };
-    "OpenTTDTunnelServices" ["landscape"] => TunnelServices {
-        snow_or_desert,
-        set_snow_or_desert,
     };
     "OpenTTDGroundABICalls" ["landscape"] => ABICalls {
         foundation,
@@ -1070,11 +1015,8 @@ mod tests {
     }
 
     const NO_TABLES: crate::tile_loop::GroundServices = crate::tile_loop::GroundServices {
-        clear: std::ptr::null(),
-        rail: std::ptr::null(),
         road: std::ptr::null(),
         road_command: std::ptr::null(),
-        tunnel: std::ptr::null(),
         water: std::ptr::null(),
         climate: LandscapeType::Temperate,
         editor: false,

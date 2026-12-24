@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Handling of tree tiles (`tree_cmd.cpp`). Tiles stay in the native map arrays, which these
-//! functions read in place through a `World` view; the `tree_map.h` writers stay native leaves.
+//! Handling of tree tiles (`tree_cmd.cpp`). These functions read and write the map in place
+//! through a `World` view.
 //! Flooding, the `NewGRF` ambient callback and the nested landscape clear may reenter tree
 //! entries but cannot reset or load the map, so a view lives for its entry. A world-generation
 //! progress update yields the game-state mutex: generation builds a new view after each one. A

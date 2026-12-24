@@ -8,10 +8,10 @@
 //! world around the production entries. Each stub records its call as `kind:a:b:c` in call order, with the kinds the
 //! oracle header lists, and a draw as its kind alone: the draws are the fixture's linear
 //! congruential generator, so a draw's value follows from the seed and the draw count.
-//! The resolver, cargo translation and map leaves stand in for the native ones as the probe's
-//! do, and the probe's animation callback is recorded at the resolver; the tests prove the
-//! Rust decisions, the order
-//! of their leaf calls and draws, and the values they write.
+//! The resolver and cargo translation leaves stand in for the native ones as the probe's do,
+//! and the probe's animation callback is recorded at the resolver. The probe's map leaves
+//! logged each write; here the map itself is compared at each remaining call. The tests prove
+//! the Rust decisions, the order of their leaf calls and draws, and the values they write.
 #![deny(unsafe_code)]
 use super::*;
 use crate::animated_tile_map::AnimatedTileState;
@@ -23,9 +23,7 @@ use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_commons::StandardSpriteGroup;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
 use crate::oracle;
-use crate::test_tables::{
-    ANIMATION, CATCHMENT, INDUSTRY_CONSTRUCTION, INDUSTRY_RESOLVER, INDUSTRY_TILES, SHARED,
-};
+use crate::test_tables::{ANIMATION, CATCHMENT, INDUSTRY_RESOLVER, INDUSTRY_TILES, SHARED};
 use std::ffi::c_void;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
@@ -327,7 +325,6 @@ fn tables() -> Tables {
     let mut animation = ANIMATION;
     animation.shared = shared;
     animation.industries = industries;
-    animation.construction = leak(INDUSTRY_CONSTRUCTION);
     animation.industry_tiles = tiles;
     Tables {
         industries,

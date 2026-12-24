@@ -18,19 +18,14 @@ struct OpenTTDStationLifecycleServices;
 /* Only existing tables consumed by the industry tile loop; borrowed for a batch. */
 struct OpenTTDIndustryLoopServices {
 	const OpenTTDIndustryServices *production;
-	const OpenTTDIndustryConstructionServices *construction;
-	const OpenTTDIndustryLifecycleServices *lifecycle;
 	const OpenTTDIndustryTileServices *tiles;
 	const OpenTTDIndustryGenerationServices *generation;
 };
 /* Configuration is invariant under the same serialized callback proof as the
  * existing tree settings. */
 struct OpenTTDGroundLoopServices {
-	const OpenTTDClearServices *clear;
-	const OpenTTDRailServices *rail;
 	const OpenTTDRoadGroundServices *road;
 	const OpenTTDRoadCommandContext *road_command;
-	const OpenTTDTunnelServices *tunnel;
 	const OpenTTDWaterGroundServices *water;
 	LandscapeType climate;
 	bool editor;

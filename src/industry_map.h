@@ -81,17 +81,6 @@ inline bool IsIndustryCompleted(Tile t)
 IndustryType GetIndustryType(Tile tile);
 
 /**
- * Set if the industry that owns the tile as under construction or not
- * @param tile the tile to query
- * @pre IsTileType(tile, MP_INDUSTRY)
- */
-inline void SetIndustryCompleted(Tile tile)
-{
-	assert(IsTileType(tile, MP_INDUSTRY));
-	SetBit(tile.m1(), 7);
-}
-
-/**
  * Returns the industry construction stage of the specified tile
  * @param tile the tile to query
  * @pre IsTileType(tile, MP_INDUSTRY)
@@ -101,18 +90,6 @@ inline uint8_t GetIndustryConstructionStage(Tile tile)
 {
 	assert(IsTileType(tile, MP_INDUSTRY));
 	return IsIndustryCompleted(tile) ? (uint8_t)INDUSTRY_COMPLETED : GB(tile.m1(), 0, 2);
-}
-
-/**
- * Sets the industry construction stage of the specified tile
- * @param tile the tile to query
- * @param value the new construction stage
- * @pre IsTileType(tile, MP_INDUSTRY)
- */
-inline void SetIndustryConstructionStage(Tile tile, uint8_t value)
-{
-	assert(IsTileType(tile, MP_INDUSTRY));
-	SB(tile.m1(), 0, 2, value);
 }
 
 /**
@@ -151,67 +128,6 @@ inline void SetIndustryGfx(Tile t, IndustryGfx gfx)
 	assert(IsTileType(t, MP_INDUSTRY));
 	t.m5() = GB(gfx, 0, 8);
 	SB(t.m6(), 2, 1, GB(gfx, 8, 1));
-}
-
-/**
- * Returns this industry tile's construction counter value
- * @param tile the tile to query
- * @pre IsTileType(tile, MP_INDUSTRY)
- * @return the construction counter
- */
-inline uint8_t GetIndustryConstructionCounter(Tile tile)
-{
-	assert(IsTileType(tile, MP_INDUSTRY));
-	return GB(tile.m1(), 2, 2);
-}
-
-/**
- * Sets this industry tile's construction counter value
- * @param tile the tile to query
- * @param value the new value for the construction counter
- * @pre IsTileType(tile, MP_INDUSTRY)
- */
-inline void SetIndustryConstructionCounter(Tile tile, uint8_t value)
-{
-	assert(IsTileType(tile, MP_INDUSTRY));
-	SB(tile.m1(), 2, 2, value);
-}
-
-/**
- * Reset the construction stage counter of the industry,
- * as well as the completion bit.
- * In fact, it is the same as restarting construction from the ground up.
- * @param tile the tile to query
- * @pre IsTileType(tile, MP_INDUSTRY)
- */
-inline void ResetIndustryConstructionStage(Tile tile)
-{
-	assert(IsTileType(tile, MP_INDUSTRY));
-	SB(tile.m1(), 0, 4, 0);
-	SB(tile.m1(), 7, 1, 0);
-}
-
-/**
- * Get the animation loop number
- * @param tile the tile to get the animation loop number of
- * @pre IsTileType(tile, MP_INDUSTRY)
- */
-inline uint8_t GetIndustryAnimationLoop(Tile tile)
-{
-	assert(IsTileType(tile, MP_INDUSTRY));
-	return tile.m4();
-}
-
-/**
- * Set the animation loop number
- * @param tile the tile to set the animation loop number of
- * @param count the new animation frame number
- * @pre IsTileType(tile, MP_INDUSTRY)
- */
-inline void SetIndustryAnimationLoop(Tile tile, uint8_t count)
-{
-	assert(IsTileType(tile, MP_INDUSTRY));
-	tile.m4() = count;
 }
 
 /**

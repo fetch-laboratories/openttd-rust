@@ -7,7 +7,6 @@
 #include "town_ffi.h"
 #include "industry_ffi.h"
 struct OpenTTDAnimationServices {
-	const OpenTTDIndustryConstructionServices *construction;
 	const OpenTTDIndustryServices *industries;
 	const OpenTTDIndustryTileServices *industry_tiles;
 	const OpenTTDSharedServices *shared;

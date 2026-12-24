@@ -58,7 +58,6 @@
 
 #include "table/strings.h"
 
-#include "rust/services_industry.h"
 #include "rust/station_loading_table.h"
 #include "rust/cargo_payment_table.h"
 #include "rust/services_cargo.h"

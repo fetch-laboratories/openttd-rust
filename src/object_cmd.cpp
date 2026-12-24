@@ -17,7 +17,6 @@
 #include "town.h"
 #include "bridge_map.h"
 #include "genworld.h"
-#include "autoslope.h"
 #include "clear_func.h"
 #include "water.h"
 #include "window_func.h"
@@ -310,10 +309,7 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 		.command = &GetRustCommandServices(),
 		.company = &GetRustCompanyServices(),
 		.cost = &GetRustCommandCostServices(),
-		.get_object_random_bits = [](uint32_t tile) noexcept { return GetObjectRandomBits(TileIndex{tile}); },
-		.make_object = [](uint32_t tile, uint8_t owner, uint32_t index, WaterClass wc, uint8_t random) noexcept { MakeObject(TileIndex{tile}, Owner{owner}, ObjectID{index}, wc, random); },
 		.resolver = &GetObjectResolverServices(),
-		.restoration = &GetRustWaterRestorationServices(),
 		.shared = &GetRustSharedServices(),
 		.towns = &GetRustTownServices(),
 	};
@@ -321,6 +317,5 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 }
 
 #include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDObjectServices.hpp"
 #include "abi-visit-OpenTTDObjectResolverServices.hpp"
-bool CheckAbi_object_cmd() { return AbiServicesComplete(GetRustObjectServices()) && AbiServicesComplete(*GetRustObjectServices().resolver); }
+bool CheckAbi_object_cmd() { return AbiServicesComplete(*GetRustObjectServices().resolver); }

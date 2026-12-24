@@ -33,14 +33,11 @@ thread_local! {
         RefCell::new(crate::water_regions::Regions::new(64, 64));
     static WATER: &'static crate::water::WaterServices = leak(crate::water::WaterServices {
         aircraft: ptr::null(),
-        clear: ptr::null(),
         commands: ptr::null(),
         company: ptr::null(),
         cost: ptr::null(),
-        rail: ptr::null(),
         rail_commands: ptr::null(),
         road: ptr::null(),
-        set_tree_ground: unreachable3,
         signal_context: unreachable0,
         train: ptr::null(),
         vehicles: ptr::null(),
@@ -118,9 +115,6 @@ fn industries(shared: &crate::services::Services) -> &'static crate::animated_ti
             shared,
             resolver: leak(resolver::ResolverServices {
                 lifecycle: leak(LifecycleServices {
-                    restoration: leak(crate::water::RestorationServices {
-                        make_river: unreachable2,
-                    }),
                     subsidies,
                     ..crate::test_tables::INDUSTRY_LIFECYCLE
                 }),

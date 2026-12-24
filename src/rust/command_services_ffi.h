@@ -15,7 +15,6 @@
 struct OpenTTDCompanyFinanceServices;
 struct OpenTTDCompanyServices;
 struct OpenTTDLandscapeCommandServices;
-struct OpenTTDRailMapServices;
 struct OpenTTDSharedServices;
 struct OpenTTDSignalServices;
 struct OpenTTDCommandServices {
@@ -30,7 +29,6 @@ struct OpenTTDCommandServices {
 	const OpenTTDCompanyFinanceServices *finance;
 	void (*infrastructure_dirty)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(infrastructure_dirty);
 	const OpenTTDLandscapeCommandServices *(*landscape_commands)() noexcept OPENTTD_SERVICE_DEFAULT(landscape_commands);
-	const OpenTTDRailMapServices *rail_map;
 	const OpenTTDSharedServices *shared;
 	bool (*shift_pressed)() noexcept OPENTTD_SERVICE_DEFAULT(shift_pressed);
 	const OpenTTDSignalServices *signals;

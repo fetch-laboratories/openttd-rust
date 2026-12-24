@@ -356,9 +356,6 @@ mod tests {
     extern "C" fn zero_random(_: *mut c_void) -> u32 {
         0
     }
-    extern "C" fn town_index(_: u32) -> u16 {
-        0
-    }
     extern "C" fn catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
     }
@@ -497,7 +494,6 @@ mod tests {
             settings: &SETTINGS,
             station_catchment: catchment,
             sprite_groups,
-            town_index,
             ..crate::services::fixture(ptr::null_mut(), zero_random)
         });
         CATCHMENT.set(crate::test_kit::leak(crate::station::CatchmentServices {

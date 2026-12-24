@@ -74,7 +74,6 @@ add_files(
     autoreplace_gui.cpp
     autoreplace_gui.h
     autoreplace_type.h
-    autoslope.h
     base_consist.h
     base_media_base.h
     base_media_func.h

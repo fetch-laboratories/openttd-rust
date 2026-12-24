@@ -307,8 +307,6 @@ pub struct ObjectServices {
     pub cost: *const CommandCostServices,
     /// The resolver table.
     pub resolver: *const ResolverServices,
-    /// The water restoration table.
-    pub restoration: *const crate::water::RestorationServices,
     /// The shared table.
     pub shared: *const Services,
     /// The town table, for the house table's cargo scale.
@@ -1408,13 +1406,7 @@ fn really_clear_object_tile(c: Ctx<'_>, o: ObjectRef) {
 
         // SAFETY: the getter lends the process-lifetime water table.
         let water = unsafe { &*(c.shared.water_services)() };
-        crate::water::make_water_keeping_class(
-            c.shared,
-            water,
-            table(c.s.restoration),
-            tile_cur,
-            map.owner(tile_cur),
-        );
+        crate::water::make_water_keeping_class(c.shared, water, tile_cur, map.owner(tile_cur));
     }
     o.delete();
     crate::witness::hit(crate::witness::OBJECT_REMOVE);
@@ -3196,7 +3188,6 @@ crate::abi::layouts! {
         company,
         cost,
         resolver,
-        restoration,
         shared,
         towns,
     };

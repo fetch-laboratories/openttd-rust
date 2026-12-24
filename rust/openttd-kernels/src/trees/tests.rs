@@ -153,9 +153,6 @@ pub(crate) fn tree(
         b.m5 = ((count - 1) << 6) | growth.to_underlying();
     });
 }
-fn tree_ground(tile: TileIndex) -> TreeGround {
-    TreeGround::from_underlying(u8::try_from((fields(tile).m2 >> 6) & 7).unwrap())
-}
 pub(crate) fn growth(tile: TileIndex) -> TreeGrowthStage {
     TreeGrowthStage::from_underlying(fields(tile).m5 & 7)
 }

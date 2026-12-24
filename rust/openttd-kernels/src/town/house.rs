@@ -20,14 +20,11 @@
 //! `crate::newgrf_animation_base::AnimationBase` in Rust; branch coverage reports through
 //! `crate::witness::HOUSE*`.
 //!
-//! Narrow `#[repr(C)]` observation structs (`HouseLoopTile`, `HouseLift`, `HouseConstruction`,
-//! `HouseCache`, `HouseAge`) snapshot map fields at their original read points.
-//! `HouseServices` supplies typed native accessors for house tile fields,
-//! settings (`cargogen_mode`, `place_houses`), and shared cost/command tables.
+//! House tile fields are read and written in place through `map_func::World`. `HouseServices`
+//! supplies settings (`cargogen_mode`, `place_houses`) and the shared cost/command tables.
 //! Call-local `StationFinder<'a>` lazily caches `crate::station::StationFinder` and
 //! `crate::station::Ctx<'a>` in `RefCell`/`OnceCell` for a single tile-loop call. `HouseSpec`
-//! records live in Rust (`crate::house` and `crate::house_definition`, viewed in place by C++),
-//! while packed house map fields stay native.
+//! records live in Rust (`crate::house` and `crate::house_definition`, viewed in place by C++).
 //!
 //! There are no module-level mutable statics. Every entry runs synchronously under the game-state
 //! mutex with immutable `Leaves`, `Services`, and `HouseServices` tables, and no owner or map
@@ -342,7 +339,7 @@ impl<'a> House<'a> {
     fn do_clear_town_house_helper(&self, tile: TileIndex, town: *mut Town, house: HouseID) {
         // SAFETY: One field-sized load of the spec.
         let class = unsafe { (*HouseSpec::get(house)).class_id };
-        // SAFETY: Live owner; count access ends before the map services below.
+        // SAFETY: Live owner; count access ends before the map writes below.
         unsafe { super::decrease_building(town, house, class) };
         crate::ground::do_clear_square(tile, self.s);
         delete_newgrf_inspect_window(GrfSpecFeature::GSF_HOUSES, tile.base());

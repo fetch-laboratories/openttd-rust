@@ -23,7 +23,6 @@ use crate::direction_type::{Axis, DiagDirection};
 use crate::engine_type::{EngineID, VehicleAccelerationModel};
 use crate::map_func::World;
 use crate::newgrf_properties::PropertyID;
-use crate::rail_type::RailType;
 use crate::raw_field::{read_field, write_field};
 use crate::services_assert::native_assert;
 use crate::tile_type::{TILE_SIZE, TILE_UNIT_MASK};
@@ -277,7 +276,6 @@ pub struct Services {
     pub road: &'static crate::road::Leaves,
     pub assertions: bool,
     pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    pub rail_type: extern "C" fn(u32) -> RailType,
     pub steepness: extern "C" fn(VehicleType) -> u32,
     pub viewport: extern "C" fn(VehicleRef, bool, bool),
 }
@@ -1456,7 +1454,7 @@ pub unsafe extern "C" fn openttd_rust_ground_acceleration_type(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGroundPhysicsServices" ["probe"] => crate::ground_vehicle::Services { vehicle, road, assertions, capabilities, rail_type, steepness, viewport, };
+    "OpenTTDGroundPhysicsServices" ["probe"] => crate::ground_vehicle::Services { vehicle, road, assertions, capabilities, steepness, viewport, };
 }
 
 #[cfg(test)]

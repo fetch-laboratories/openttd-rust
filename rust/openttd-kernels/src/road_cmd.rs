@@ -6,8 +6,7 @@
  */
 
 //! The road commands of `road_cmd.cpp`, with the road clear, owner, terraform and
-//! build-above tile procs. Map writers without a Rust port, pools, company counters and
-//! every `CommandCost` stay native. Nested commands run here under `command::nested` and
+//! build-above tile procs. Every `CommandCost` stays native. Nested commands run here under `command::nested` and
 //! may reenter this module. No entry draws `Random`.
 //!
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
@@ -153,18 +152,12 @@ crate::abi::service_table! {
     /// Immutable native service table: the native callees of the road commands that have no
     /// Rust port.
     "OpenTTDRoadCommandServices" ["road_command"] => pub struct RoadCommandServices {
-        /// `SetRoadDepotExitDirection`.
-        pub depot_exit: extern "C" fn(u32, u8),
         /// `_settings_game.construction.extra_dynamite`.
         pub extra_dynamite: extern "C" fn() -> bool,
-        /// `MakeRoadDepot(tile, owner, depot, dir, rt)`.
-        pub make_depot: extern "C" fn(u32, u8, u16, u8, u8),
         /// The ground vehicle table, for `CargoChanged` and `delete v`.
         pub physics: &'static crate::ground_vehicle::Services = &crate::test_tables::GROUND_VEHICLE,
         /// The rail command table, shared with the road commands.
         pub rail_commands: *const RailCommandServices,
-        /// `SetTownIndex`.
-        pub set_town: extern "C" fn(u32, u16),
     }
 }
 

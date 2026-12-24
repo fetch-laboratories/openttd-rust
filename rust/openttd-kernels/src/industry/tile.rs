@@ -10,9 +10,7 @@
 // Retain the original tick masks for source comparison.
 #![allow(clippy::verbose_bit_mask)]
 use super::resolver::IndustryAnimationBase;
-use super::{
-    ConstructionServices, Industry, IndustryCost, IndustryCostServices, Services, SpecHandle,
-};
+use super::{Industry, IndustryCost, IndustryCostServices, Services, SpecHandle};
 use crate::animated_tile::add_animated_tile;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
@@ -309,12 +307,7 @@ pub extern "C" fn openttd_rust_animate_industry(tile: u32) {
     });
 }
 /// `AnimateTile_Industry`.
-pub(crate) fn animate_tile_industry(
-    tile: TileIndex,
-    s: &Services,
-    c: &ConstructionServices,
-    t: &TileServices,
-) {
+pub(crate) fn animate_tile_industry(tile: TileIndex, s: &Services, t: &TileServices) {
     let gfx = t.get_industry_gfx(tile);
     if AnimationStatus::from_underlying(unsafe { (*get_industry_tile_spec(gfx)).animation.status })
         != AnimationStatus::NoAnimation
@@ -494,8 +487,7 @@ pub(crate) unsafe fn tile_loop(
     map: crate::map_func::Map,
     services: &crate::tile_loop::IndustryServices,
 ) {
-    let (prod, cons) = unsafe { (&*services.production, &*services.construction) };
-    let (life, tiles) = unsafe { (&*services.lifecycle, &*services.tiles) };
+    let (prod, tiles) = unsafe { (&*services.production, &*services.tiles) };
     let generation = unsafe { &*services.generation };
     let world = crate::map_func::World::new(prod.shared());
     if world.is_tile_on_water(tile) {

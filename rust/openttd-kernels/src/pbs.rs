@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! PBS support routines (`pbs.cpp`, `pbs.h`). Map arrays and native shells stay
-//! canonical; the native leaves in [`PbsServices`] reach the fields still stored
+//! PBS support routines (`pbs.cpp`, `pbs.h`). The map is read and
+//! written in place; [`PbsServices`] reaches the train table and the operations still
 //! in C++. No world reference survives a call.
 // The `switch` cases keep the original's `if` inside each `case`.
 #![allow(unsafe_code, clippy::collapsible_match)]
@@ -19,7 +19,7 @@ use crate::direction_type::DiagDirection;
 use crate::follow_track::CFollowTrackT;
 use crate::map_func::World;
 use crate::rail_type::RailTypes;
-use crate::services::{RailMapServices, Services};
+use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::signal_type::SignalType;
 use crate::station_type::StationAnimationTrigger;
@@ -41,19 +41,12 @@ use crate::vehicle_base::VehState;
 #[repr(C)]
 pub struct PbsServices {
     pub shared: *const Services,
-    pub rail: *const RailMapServices,
     pub train: *const crate::train::Leaves,
-    pub depot_bits: extern "C" fn(u32) -> TrackBits,
-    pub try_track: extern "C" fn(u32, u8) -> bool,
-    pub unreserve_track: extern "C" fn(u32, u8) -> (),
     pub show_reservation: extern "C" fn() -> bool,
-
     pub read_train_on_res: extern "C" fn(*const TrainOutput) -> Handle,
     pub write_train_on_res: extern "C" fn(*mut TrainOutput, Handle),
     pub assertions: bool,
     pub rail90: extern "C" fn(u8, u8, bool) -> bool,
-    pub blocking: extern "C" fn(u32, u8) -> bool,
-    pub has_pbs: extern "C" fn(u32, u8) -> bool,
 }
 
 /// The end of a followed reservation (`pbs.h`).
@@ -940,19 +933,12 @@ crate::abi::layouts! {
     };
     "OpenTTDPbsServices" ["probe"] => PbsServices {
         shared,
-        rail,
         train,
-        depot_bits,
-        try_track,
-        unreserve_track,
         show_reservation,
-
         read_train_on_res,
         write_train_on_res,
         assertions,
         rail90,
-        blocking,
-        has_pbs,
     };
 }
 

@@ -113,7 +113,6 @@ struct Engine<'a> {
     context: &'a TransactionContext,
     coordinates: OnceCell<crate::map_func::Map>,
     s: &'a Services,
-    c: &'a ConstructionServices,
     cost: crate::services::Cost<'a>,
     x: &'a TransactionServices,
     /// The entry's map view, for the height reads of the platform and terraform checks.
@@ -911,7 +910,6 @@ unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost)
             context,
             coordinates: OnceCell::new(),
             s,
-            c: &*context.construction,
             cost,
             x: &*context.transaction,
             world: crate::map_func::World::new(s.shared()),
@@ -1213,7 +1211,6 @@ pub(super) unsafe fn create_new_industry_with_services(
                 coordinates: OnceCell::new(),
                 s,
                 // SAFETY: Process-lifetime tables supplied through `Services`.
-                c: &*s.construction,
                 cost,
                 // SAFETY: Process-lifetime tables supplied through `Services`.
                 x: &*s.transaction,

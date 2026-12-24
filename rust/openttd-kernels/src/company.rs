@@ -2931,7 +2931,6 @@ pub(crate) fn change_ownership_of_company_items(
         let commands = s.identity.commands;
         let signals = crate::signal::Context {
             shared: commands.shared,
-            rail: commands.rail_map,
             native: commands.signals,
         };
         if new_owner != Owner::INVALID_OWNER {

@@ -3046,14 +3046,11 @@ mod tests {
         static WATER: crate::game_state::GameState<crate::water::WaterServices> =
             crate::game_state::GameState::new(crate::water::WaterServices {
                 aircraft: std::ptr::null(),
-                clear: std::ptr::null(),
                 commands: std::ptr::null(),
                 company: std::ptr::null(),
                 cost: std::ptr::null(),
-                rail: std::ptr::null(),
                 rail_commands: std::ptr::null(),
                 road: std::ptr::null(),
-                set_tree_ground: crate::test_tables::unreachable3,
                 signal_context: crate::test_tables::unreachable0,
                 train: std::ptr::null(),
                 vehicles: std::ptr::null(),
@@ -3270,7 +3267,6 @@ mod tests {
 
         let map = old_objects();
         let animated = crate::animated_tile::Services {
-            construction: std::ptr::null(),
             industries: std::ptr::null(),
             industry_tiles: std::ptr::null(),
             shared: map.shared(),

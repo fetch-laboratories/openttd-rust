@@ -91,7 +91,6 @@ struct IndustryGenerationFixture {
 		};
 		static auto shared = GetRustSharedServices();
 		shared.random = [](void *) noexcept -> uint32_t { ++draws; return 0; };
-		shared.town_index = [](uint32_t) noexcept -> uint16_t { return 0; };
 		/* A map of land alone, so that the land proportion scales nothing. */
 		static OpenTTDMapStorage map;
 		map = _rust_map;
@@ -283,12 +282,11 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	tile_spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(shape));
 	tile_spec->grf_prop.grffile = &tile_file;
 	/* Tile 123 is the map's only clear tile, so ClosestTownFromTile finds that there
-	 * are no towns; a lookup of any other tile takes the house branch, which the fixture refuses. */
+	 * are no towns; a lookup of any other tile takes the house branch, whose town index 0 names no town. */
 	const OpenTTDFixtureMap map{Map::LogX(), Map::Size()};
 	for (uint32_t t = 0; t < map.size; t++) map.base[t].type = MP_HOUSE << 4;
 	map.base[123].type = MP_CLEAR << 4;
 	shared.map = &map.statics;
-	shared.town_index = [](uint32_t) noexcept -> uint16_t { CHECK(false); return 0; };
 	static const OpenTTDMovementServices movement{};
 	shared.movement = &movement;
 	REQUIRE(_town_pool.GetNumItems() == 0);

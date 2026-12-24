@@ -14,7 +14,6 @@
 #include "pathfinder/follow_track.hpp"
 
 #include "rust/pbs_ffi.h"
-#include "rust/services_map.h"
 #include "rust/services_rail.h"
 #include "rust/services_station.h"
 
@@ -24,11 +23,7 @@ const OpenTTDPbsServices &GetPbsServices() noexcept
 {
 	static const OpenTTDPbsServices s{
 		.shared = &GetRustSharedServices(),
-		.rail = &GetRustRailMapServices(),
 		.train = &GetTrainServices(),
-		.depot_bits = [](uint32_t t) noexcept { return GetDepotReservationTrackBits(TileIndex{t}); },
-		.try_track = [](uint32_t t, uint8_t track) noexcept { return TryReserveTrack(TileIndex{t}, static_cast<Track>(track)); },
-		.unreserve_track = [](uint32_t t, uint8_t track) noexcept { UnreserveTrack(TileIndex{t}, static_cast<Track>(track)); },
 		.show_reservation = RustShowTrackReservation,
 
 		.read_train_on_res = [](const OpenTTDPbsTrainOutput *slot) noexcept -> OpenTTDTrainHandle { return {RustVehicle(*reinterpret_cast<Vehicle *const *>(slot)), nullptr}; },
@@ -39,8 +34,6 @@ const OpenTTDPbsServices &GetPbsServices() noexcept
 		.assertions = false,
 #endif
 		.rail90 = RustRail90Disallowed,
-		.blocking = RustOnewaySignalBlocking,
-		.has_pbs = RustHasPbsSignal,
 	};
 	return s;
 }

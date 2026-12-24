@@ -167,23 +167,6 @@ inline uint GetTreeCount(Tile t)
 }
 
 /**
- * Add a amount to the tree-count value of a tile with trees.
- *
- * This function add a value to the tree-count value of a tile. This
- * value may be negative to reduce the tree-counter. If the resulting
- * value reach 0 it doesn't get converted to a "normal" tile.
- *
- * @param t The tile to change the tree amount
- * @param c The value to add (or reduce) on the tree-count value
- * @pre Tile must be of type MP_TREES
- */
-inline void AddTreeCount(Tile t, int c)
-{
-	assert(IsTileType(t, MP_TREES)); // XXX incomplete
-	t.m5() += c << 6;
-}
-
-/**
  * Returns the tree growth stage.
  *
  * This function returns the tree growth stage of a tile with trees.
@@ -196,21 +179,6 @@ inline TreeGrowthStage GetTreeGrowth(Tile t)
 {
 	assert(IsTileType(t, MP_TREES));
 	return static_cast<TreeGrowthStage>(GB(t.m5(), 0, 3));
-}
-
-/**
- * Add a value to the tree growth stage.
- *
- * This function adds a value to the tree grow stage of a tile.
- *
- * @param t The tile to add the value on
- * @param a The value to add on the tree growth stage
- * @pre Tile must be of type MP_TREES
- */
-inline void AddTreeGrowth(Tile t, int a)
-{
-	assert(IsTileType(t, MP_TREES)); // XXX incomplete
-	t.m5() += a;
 }
 
 /**

@@ -18,7 +18,6 @@ use crate::fileio_type::DetailedFileType;
 use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, GenWorldMode, GenWorldProgress, LandscapeGenerator,
 };
-use crate::ground::ClearServices;
 use crate::heightmap::{HeightmapRotation, Input, MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS};
 use crate::landscape::TILE_UPDATE_FREQUENCY;
 use crate::landscape_type::LandscapeType;
@@ -74,8 +73,6 @@ pub struct LoopStorage {
 pub struct GenerationServices {
     /// The shared table.
     pub shared: *const Services,
-    /// `MakeClear`, a native map writer.
-    pub clear: *const ClearServices,
     /// `PlaceTree`'s tables.
     pub trees: *const crate::trees::TreeServices,
     /// `CMD_TERRAFORM_LAND`'s tables.
@@ -2069,7 +2066,7 @@ crate::abi::layouts! {
     "OpenTTDGenerationLoop" ["landscape"] => crate::landscape_generation::Loop {settings,services,};
     "OpenTTDGenerationLoopStorage" ["landscape"] => crate::landscape_generation::LoopStorage {storage,};
     "OpenTTDLandscapeGenerationServices" ["landscape"] => crate::landscape_generation::GenerationServices {
-        shared, clear, trees, landscape_commands, water_commands, set_progress, increase_progress, begin_loop, end_loop, terrain_template, file_to_saveload_detailed,
+        shared, trees, landscape_commands, water_commands, set_progress, increase_progress, begin_loop, end_loop, terrain_template, file_to_saveload_detailed,
     };
 }
 

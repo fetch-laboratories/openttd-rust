@@ -8,8 +8,6 @@
 /** @file station_command_services.hpp Native leaves for station construction. */
 #ifndef RUST_STATION_COMMAND_SERVICES_HPP
 #define RUST_STATION_COMMAND_SERVICES_HPP
-#include "services_map.h"
-#include "services_industry.h"
 #include "services_rail.h"
 #include "company_services.h"
 #include "station_command_table.h"
@@ -31,38 +29,19 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.lifecycle = &GetRustStationLifecycleServices(),
 		.distant_join = RustStationDistantJoin,
 		.train = &GetTrainServices(),
-
-		.custom_rail_index = RustCustomStationIndex,
-		.make_rail_station = [](uint32_t tile, uint8_t owner, uint16_t id, uint8_t axis, uint8_t gfx, uint8_t rt) noexcept { MakeRailStation(TileIndex{tile}, Owner(owner), StationID(id), static_cast<Axis>(axis), gfx, static_cast<RailType>(rt)); },
 		.close_station_inspect = RustStationCloseInspect,
-		.set_custom_rail_index = [](uint32_t tile, uint8_t index) noexcept { SetCustomStationSpecIndex(TileIndex{tile}, index); },
-		.set_random_bits = [](uint32_t tile, uint8_t bits) noexcept { SetStationTileRandomBits(TileIndex{tile}, bits); },
-		.set_tile_flags = [](uint32_t tile, bool blocked, bool pylons, bool wires) noexcept { SetStationTileBlocked(TileIndex{tile}, blocked); SetStationTileHavePylons(TileIndex{tile}, pylons); SetStationTileHaveWires(TileIndex{tile}, wires); },
 		.orders_dirty = []() noexcept { SetWindowClassesDirty(WC_VEHICLE_ORDERS); },
 		.vehicle = &GetRustVehicleServices(),
 				.stop_on_town_road = RustStationStopOnTownRoad,
 		.stop_on_competitor_road = RustStationStopOnCompetitorRoad,
-		.make_drive_stop = [](uint32_t tile, uint8_t owner, uint8_t road, uint8_t tram, uint16_t id, uint8_t type, uint8_t road_rt, uint8_t tram_rt, uint8_t axis) noexcept { MakeDriveThroughRoadStop(TileIndex{tile}, Owner(owner), Owner(road), Owner(tram), StationID(id), static_cast<StationType>(type), static_cast<RoadType>(road_rt), static_cast<RoadType>(tram_rt), static_cast<Axis>(axis)); },
-		.make_bay_stop = [](uint32_t tile, uint8_t owner, uint16_t id, uint8_t type, uint8_t road_rt, uint8_t tram_rt, uint8_t dir) noexcept { MakeRoadStop(TileIndex{tile}, Owner(owner), StationID(id), static_cast<RoadStopType>(type), static_cast<RoadType>(road_rt), static_cast<RoadType>(tram_rt), static_cast<DiagDirection>(dir)); },
-		.set_custom_road_index = [](uint32_t tile, uint8_t index) noexcept { SetCustomRoadStopSpecIndex(TileIndex{tile}, index); },
-		.custom_road_index = RustCustomRoadStopIndex,
 		.close_stop_inspect = RustRoadStopCloseInspect,
 		.aircraft = &GetRustAircraftLeaves(),
 		.airport_runtime = &GetAirportResolverServices(),
 		.iterator_tile = [](TileIterator *it) noexcept { return (**it).base(); },
 		.iterator_next = [](TileIterator *it) noexcept { ++(*it); },
 		.airport_airplanes = [](const AirportFTAClass *fta) noexcept { return fta->flags.Test(AirportFTAClass::Flag::Airplanes); },
-		.make_airport = [](uint32_t tile, uint8_t owner, uint16_t id, uint8_t gfx, uint8_t water) noexcept { MakeAirport(Tile{TileIndex{tile}}, Owner(owner), StationID(id), gfx, static_cast<WaterClass>(water)); },
 		.town_view_dirty = [](const Town *town) noexcept { SetWindowDirty(WC_TOWN_VIEW, town->index); },
-		.clear = &GetRustClearServices(),
-		.restoration = &GetRustWaterRestorationServices(),
-
-		.make_dock = [](uint32_t tile, uint8_t owner, uint16_t id, uint8_t dir, uint8_t water) noexcept { MakeDock(TileIndex{tile}, Owner(owner), StationID(id), static_cast<DiagDirection>(dir), static_cast<WaterClass>(water)); },
-		.make_oilrig = [](uint32_t tile, uint16_t id, uint8_t water) noexcept { MakeOilrig(TileIndex{tile}, StationID(id), static_cast<WaterClass>(water)); },
-		.autoslope_axis = [](uint32_t tile, int32_t z, uint8_t slope, uint8_t axis) noexcept { return AutoslopeCheckForAxis(TileIndex{tile}, z, static_cast<Slope>(slope), static_cast<Axis>(axis)); },
 			.station_list_classes_invalidate = RustStationListClassesInvalidate,
-		.make_buoy = RustMakeBuoy,
-		.make_rail_waypoint = RustMakeRailWaypoint,
 		.new_waypoint = [](uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new Waypoint(TileIndex{tile}))->record; },
 		.new_station_at = [](uint16_t index, uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new (StationID(index)) Station(TileIndex{tile}))->record; },
 		.new_waypoint_at = [](uint16_t index, uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new (StationID(index)) Waypoint(TileIndex{tile}))->record; },

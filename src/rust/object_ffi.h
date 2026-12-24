@@ -17,7 +17,6 @@ struct OpenTTDObjectHiddenArea { size_t index; uint32_t first_tile; };
 #include "company_ffi.h"
 #include "town_ffi.h"
 #include "cargo_storage_ffi.h"
-struct OpenTTDWaterRestorationServices;
 struct ObjectSpec;
 struct Object;
 struct OpenTTDCompanyRecord;
@@ -36,10 +35,7 @@ struct OpenTTDObjectServices {
 	const OpenTTDCommandServices *command;
 	const OpenTTDCompanyServices *company;
 	const OpenTTDCommandCostServices *cost;
-	uint8_t (*get_object_random_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_object_random_bits);
-	void (*make_object)(uint32_t, uint8_t, uint32_t, WaterClass, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_object);
 	const OpenTTDObjectResolverServices *resolver;
-	const OpenTTDWaterRestorationServices *restoration;
 	const OpenTTDSharedServices *shared;
 	const OpenTTDTownLeaves *towns;
 };

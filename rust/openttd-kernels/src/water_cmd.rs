@@ -49,7 +49,7 @@ use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tilearea::TileIterator;
 use crate::town::make_default_name;
 use crate::viewport_func::TILE_HEIGHT_STEP;
-use crate::water::{Flood, RIVER_OFFSET_DESERT_DISTANCE, RestorationServices, WaterServices};
+use crate::water::{Flood, RIVER_OFFSET_DESERT_DISTANCE, WaterServices};
 use crate::water_map::{DepotPart, LockPart, WaterClass, WaterTileType, is_valid_water_class};
 use crate::witness as w;
 
@@ -62,8 +62,6 @@ pub struct WaterCommandServices {
     pub cost: *const CommandCostServices,
     /// The rail command table, for the orders table a depot's deletion takes.
     pub rail: *const RailCommandServices,
-    /// The restored water classes' map writers.
-    pub restoration: RestorationServices,
     /// The shared table.
     pub shared: *const Services,
     /// The water table, for `MakeWaterKeepingClass` and the dirty and non-flooding marks.
@@ -157,7 +155,6 @@ impl CompanyGet {
 
 /// One synchronous water command entry: its tables and map descriptor.
 struct Ctx<'a> {
-    a: &'a WaterCommandServices,
     shared: &'a Services,
     cost: &'a CommandCostServices,
     command: &'a CommandServices,
@@ -178,7 +175,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: native immutable process-lifetime tables.
         let shared = unsafe { &*a.shared };
         Self {
-            a,
             shared,
             cost: unsafe { &*a.cost },
             command: unsafe { &*a.command },
@@ -293,13 +289,7 @@ impl<'a> Ctx<'a> {
     }
     /// `MakeWaterKeepingClass`.
     fn make_water_keeping_class(&self, tile: TileIndex, o: Owner) {
-        crate::water::make_water_keeping_class(
-            self.shared,
-            self.water,
-            &self.a.restoration,
-            tile,
-            o,
-        );
+        crate::water::make_water_keeping_class(self.shared, self.water, tile, o);
     }
     /// `CheckTileOwnership(tile)` into `out`.
     fn check_tile_ownership(&self, out: Cost<'_>, tile: TileIndex) {
@@ -1265,7 +1255,6 @@ crate::abi::layouts! {
         command,
         cost,
         rail,
-        restoration,
         shared,
         water,
     };

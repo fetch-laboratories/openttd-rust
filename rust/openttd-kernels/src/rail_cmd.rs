@@ -6,8 +6,8 @@
  */
 
 //! The rail track, depot and signal commands of `rail_cmd.cpp`, with the rail clear, owner,
-//! terraform and build-above tile procs. Map writers and every
-//! `CommandCost` stay native. Nested commands run here under `command::nested` and may
+//! terraform and build-above tile procs. Every
+//! `CommandCost` stays native. Nested commands run here under `command::nested` and may
 //! reenter this module. No entry draws `Random`.
 //!
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
@@ -48,9 +48,7 @@ use crate::road::road_no_level_crossing;
 use crate::road_map::{MakeRoadCrossing, MakeRoadNormal};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::script_object::PackCommand;
-use crate::services::{
-    CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services,
-};
+use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::native_assert;
 use crate::signal_func::{signal_against_trackdir, signal_along_trackdir, signal_on_track};
 use crate::signal_type::{SignalType, SignalVariant};
@@ -91,32 +89,12 @@ use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
 
-/// `MakeRoadNormal`'s arguments when a level crossing is removed. `MakeRoadNormal` stays a
-/// native map writer; class types cross as their base integers.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct CrossingRoad {
-    /// `GetCrossingRoadBits`.
-    pub bits: RoadBits,
-    /// `GetRoadTypeRoad`.
-    pub road_type: RoadType,
-    /// `GetRoadTypeTram`.
-    pub tram_type: RoadType,
-    /// `GetTownIndex`.
-    pub town: u16,
-    /// `GetRoadOwner(RTT_ROAD)`.
-    pub road_owner: u8,
-    /// `GetRoadOwner(RTT_TRAM)`.
-    pub tram_owner: u8,
-}
-
 /// Immutable native service table: the native callees of the rail commands that have no
 /// Rust port, and those of the road, tunnel, water, depot and station commands that share
 /// the table.
 #[repr(C)]
 pub struct RailCommandServices {
     pub shared: *const Services,
-    pub rail: *const RailMapServices,
     pub cost: *const CommandCostServices,
     pub command: *const CommandServices,
     /// Signal-buffer occupancy and assertion services (`_signal_services`).
@@ -125,10 +103,6 @@ pub struct RailCommandServices {
     pub train: *const crate::train::Leaves,
     /// `construction.crossing_with_competitor`.
     pub crossing_with_competitor: extern "C" fn() -> bool,
-    /// `MakeRoadCrossing(tile, road, tram, rail, road_axis, railtype, road_rt, tram_rt, town)`.
-    pub make_crossing: extern "C" fn(u32, u8, u8, u8, u8, u8, u8, u8, u16),
-    /// `MakeRoadNormal(tile, bits, road_rt, tram_rt, town, road_owner, tram_owner)`.
-    pub make_road: extern "C" fn(u32, CrossingRoad),
 }
 
 impl RailCommandServices {
@@ -494,7 +468,6 @@ impl<'a> Ctx<'a> {
     fn signals(&self) -> crate::signal::Context {
         crate::signal::Context {
             shared: self.s.shared,
-            rail: self.s.rail,
             native: self.s.signal,
         }
     }
@@ -3537,22 +3510,11 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRailCommandServices" ["probe"] => RailCommandServices {
         shared,
-        rail,
         cost,
         command,
         signal,
         train,
         crossing_with_competitor,
-        make_crossing,
-        make_road,
-    };
-    "OpenTTDCrossingRoad" ["probe"] => CrossingRoad {
-        bits,
-        road_type,
-        tram_type,
-        town,
-        road_owner,
-        tram_owner,
     };
 }
 

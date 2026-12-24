@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Shared `station_map.h` helpers for live map fields and remaining typed services.
+//! Shared `station_map.h` helpers over live map fields.
 use crate::base_station_base::Station;
 use crate::bitmath_func::{assign_bit8, gb, gb_u8, has_bit, sb, sb_u8, sb_u16, toggle_bit};
 use crate::company_type::Owner;
@@ -131,27 +131,6 @@ pub(crate) fn is_rail_waypoint_tile(tile: TileIndex, s: &Services) -> bool {
 #[inline(always)]
 pub(crate) fn is_road_waypoint_tile(tile: TileIndex, s: &Services) -> bool {
     crate::map_func::World::new(s).is_road_waypoint_tile(tile)
-}
-
-/// `GetCustomStationSpecIndex`: the index of the custom station spec of a rail station or
-/// rail waypoint tile, through the station command table `s` (#565).
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the binding returns the uint8_t m4 field widened to uint32_t"
-)]
-pub(crate) fn get_custom_station_spec_index(
-    s: &crate::station_cmd::CommandServicesTable,
-    t: TileIndex,
-) -> u8 {
-    (s.custom_rail_index)(t.base()) as u8
-}
-/// `GetCustomRoadStopSpecIndex`: the index of the custom road stop spec of a road stop tile,
-/// through the station command table `s` (#565).
-pub(crate) fn get_custom_road_stop_spec_index(
-    s: &crate::station_cmd::CommandServicesTable,
-    t: TileIndex,
-) -> u32 {
-    (s.custom_road_index)(t.base())
 }
 
 /// `GetAirportGfx`: get the station graphics of this airport tile.

@@ -18,19 +18,4 @@ void InitDepotWindowBlockSizes();
 
 void DeleteDepotHighlightOfVehicle(const Vehicle *v);
 
-/**
- * Find out if the slope of the tile is suitable to build a depot of given direction
- * @param direction The direction in which the depot's exit points
- * @param tileh The slope of the tile in question
- * @return true if the construction is possible
- */
-inline bool CanBuildDepotByTileh(DiagDirection direction, Slope tileh)
-{
-	assert(tileh != SLOPE_FLAT);
-	Slope entrance_corners = InclinedSlope(direction);
-	/* For steep slopes both entrance corners must be raised (i.e. neither of them is the lowest corner),
-	 * For non-steep slopes at least one corner must be raised. */
-	return IsSteepSlope(tileh) ? (tileh & entrance_corners) == entrance_corners : (tileh & entrance_corners) != 0;
-}
-
 #endif /* DEPOT_FUNC_H */

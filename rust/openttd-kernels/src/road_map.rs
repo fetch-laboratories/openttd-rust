@@ -720,25 +720,6 @@ impl World<'_> {
     }
 }
 
-/// `GetAnyRoadBits` (`road_map.cpp`): returns the `RoadBits` on an arbitrary tile, through
-/// the native body. The road vehicle controller, the station and tunnel-bridge headers it
-/// reads stay with that body until its port (#565).
-#[inline]
-pub(crate) fn get_any_road_bits(
-    shared: &crate::services::Services,
-    tile: TileIndex,
-    rtt: RoadTramType,
-    straight_tunnel_bridge_entrance: bool,
-) -> RoadBits {
-    // The native body's road stop and road transport assertions hold by `MayHaveRoad`, which
-    // it checks first.
-    RoadBits::from_underlying((shared.road_bits)(
-        tile.base(),
-        u8::from(rtt.to_underlying()),
-        straight_tunnel_bridge_entrance,
-    ))
-}
-
 /// `IsValidDisallowedRoadDirections`: checks if a `DisallowedRoadDirections` is valid.
 #[inline]
 pub(crate) fn is_valid_disallowed_road_directions(drt: DisallowedRoadDirections) -> bool {

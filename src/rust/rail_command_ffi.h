@@ -19,19 +19,13 @@
  * uint8_t, DepotID uint16_t, TownID uint16_t; enums as their uint8_t value. No entry draws
  * Random. */
 struct OpenTTDTrainServices;
-enum RoadBits : uint8_t;
-enum RoadType : uint8_t;
-struct OpenTTDCrossingRoad { RoadBits bits; RoadType road_type, tram_type; uint16_t town; uint8_t road_owner, tram_owner; };
 struct OpenTTDRailCommandServices {
 	const OpenTTDSharedServices *shared;
-	const OpenTTDRailMapServices *rail;
 	const OpenTTDCommandCostServices *cost;
 	const OpenTTDCommandServices *command;
 	const OpenTTDSignalServices *signal;
 	const OpenTTDTrainServices *train;
 	bool (*crossing_with_competitor)() noexcept OPENTTD_SERVICE_DEFAULT(crossing_with_competitor);
-	void (*make_crossing)(uint32_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(make_crossing);
-	void (*make_road)(uint32_t, OpenTTDCrossingRoad) noexcept OPENTTD_SERVICE_DEFAULT(make_road);
 };
 const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept;
 

@@ -99,18 +99,6 @@ inline uint GetClearCounter(Tile t)
 	return GB(t.m5(), 5, 3);
 }
 
-/**
- * Sets the counter used to advance to the next clear density/field type.
- * @param t the tile to set the counter of
- * @param c the amount to set the counter to
- * @pre IsTileType(t, MP_CLEAR)
- */
-inline void SetClearCounter(Tile t, uint c)
-{
-	assert(IsTileType(t, MP_CLEAR)); // XXX incomplete
-	SB(t.m5(), 5, 3, c);
-}
-
 
 /**
  * Sets ground type and density in one go, also sets the counter to 0
@@ -136,18 +124,6 @@ inline uint GetFieldType(Tile t)
 {
 	assert(GetClearGround(t) == CLEAR_FIELDS);
 	return GB(t.m3(), 0, 4);
-}
-
-/**
- * Set the field type (production stage) of the field
- * @param t the field to get the type of
- * @param f the field type
- * @pre GetClearGround(t) == CLEAR_FIELDS
- */
-inline void SetFieldType(Tile t, uint f)
-{
-	assert(GetClearGround(t) == CLEAR_FIELDS); // XXX incomplete
-	SB(t.m3(), 0, 4, f);
 }
 
 /**
@@ -205,26 +181,6 @@ inline void MakeClear(Tile t, ClearGround g, uint density)
 
 
 /**
- * Make a (farm) field tile.
- * @param t          the tile to make a farm field
- * @param field_type the 'growth' level of the field
- * @param industry   the industry this tile belongs to
- */
-inline void MakeField(Tile t, uint field_type, IndustryID industry)
-{
-	SetTileType(t, MP_CLEAR);
-	t.m1() = 0;
-	SetTileOwner(t, OWNER_NONE);
-	t.m2() = industry.base();
-	t.m3() = field_type;
-	t.m4() = 0 << 5 | 0 << 2;
-	SetClearGroundDensity(t, CLEAR_FIELDS, 3);
-	SB(t.m6(), 2, 6, 0);
-	t.m7() = 0;
-	t.m8() = 0;
-}
-
-/**
  * Make a snow tile.
  * @param t the tile to make snowy
  * @param density The density of snowiness.
@@ -239,18 +195,6 @@ inline void MakeSnow(Tile t, uint density = 0)
 	} else {
 		SetClearDensity(t, density);
 	}
-}
-
-/**
- * Clear the snow from a tile and return it to its previous type.
- * @param t the tile to clear of snow
- * @pre IsSnowTile(t)
- */
-inline void ClearSnow(Tile t)
-{
-	assert(IsSnowTile(t));
-	ClrBit(t.m3(), 4);
-	SetClearDensity(t, 3);
 }
 
 #endif /* CLEAR_MAP_H */

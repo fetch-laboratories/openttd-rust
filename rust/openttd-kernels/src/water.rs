@@ -7,8 +7,7 @@
 
 //! The flooding half of `water_cmd.cpp`: `MakeWaterKeepingClass`, `TileLoop_Water` with
 //! the flooding and drying of its neighbours, the flooding of vehicles, and the dirty and
-//! non-flooding marks around a water tile. Map writers without a Rust port, the pools and
-//! every `CommandCost` stay native; nested commands run under `command::with_cost` and may
+//! non-flooding marks around a water tile. Every `CommandCost` stays native; nested commands run under `command::with_cost` and may
 //! reenter any owner.
 //!
 //! Every entry holds the game-state mutex and is given the water table, whose nested tables
@@ -24,7 +23,7 @@ use crate::direction_func::reverse_dir;
 use crate::direction_type::{DiagDirection, Direction, Directions};
 use crate::effect::create_effect_vehicle_rel;
 use crate::effectvehicle_func::EffectVehicleType;
-use crate::ground::{ClearServices, RailServices, Witness, hit};
+use crate::ground::{Witness, hit};
 use crate::map_func::{World, tile_index_diff_c_by_dir};
 use crate::news_func::add_tile_news_item;
 use crate::news_type::NewsType;
@@ -57,8 +56,6 @@ pub const RIVER_OFFSET_DESERT_DISTANCE: u32 = 5;
 pub struct WaterServices {
     /// The aircraft table, for `Aircraft::Crash` and `AirportFTAClass::delta_z`.
     pub aircraft: *const crate::aircraft::Leaves,
-    /// The clear map leaves, for `MakeClear`.
-    pub clear: *const ClearServices,
     /// The command table, for `Command<CMD_LANDSCAPE_CLEAR>::Do` and
     /// `DirtyCompanyInfrastructureWindows`.
     pub commands: *const CommandServices,
@@ -66,14 +63,10 @@ pub struct WaterServices {
     pub company: *const crate::company::Services,
     /// The command result table.
     pub cost: *const CommandCostServices,
-    /// The rail map leaves, for `SetRailGroundType`.
-    pub rail: *const RailServices,
     /// The rail command table, for `FloodHalftile`.
     pub rail_commands: *const crate::rail_cmd::RailCommandServices,
     /// The road vehicle table, for `RoadVehicle::Crash`.
     pub road: *const crate::road::Leaves,
-    /// `SetTreeGroundDensity`.
-    pub set_tree_ground: extern "C" fn(u32, TreeGround, u32),
     /// The signal update context, for `UpdateSignalsInBuffer`.
     pub signal_context: extern "C" fn() -> crate::signal::Context,
     /// The train table, for `Train::Crash`.
@@ -90,14 +83,6 @@ pub struct WaterServices {
     reason = "the water table's nested process-lifetime tables and the water region owner"
 )]
 impl WaterServices {
-    fn rail(&self) -> &RailServices {
-        // SAFETY: the native table names its immutable process-lifetime tables.
-        unsafe { &*self.rail }
-    }
-    pub(crate) fn clear(&self) -> &ClearServices {
-        // SAFETY: as `rail`.
-        unsafe { &*self.clear }
-    }
     fn vehicles(&self) -> &VehicleServices {
         // SAFETY: as `rail`.
         unsafe { &*self.vehicles }
@@ -180,13 +165,6 @@ impl WaterServices {
     }
 }
 
-/// Native packed-map leaves of the restored water classes.
-#[repr(C)]
-pub struct RestorationServices {
-    /// `MakeRiver(tile, random_bits)`.
-    pub make_river: extern "C" fn(u32, u8),
-}
-
 /// `MakeWaterKeepingClass`: makes a tile canal or water depending on the surroundings.
 #[allow(
     clippy::cast_possible_truncation,
@@ -195,7 +173,6 @@ pub struct RestorationServices {
 pub(crate) fn make_water_keeping_class(
     s: &Services,
     water: &WaterServices,
-    r: &RestorationServices,
     tile: TileIndex,
     o: Owner,
 ) {
@@ -262,12 +239,10 @@ pub extern "C" fn openttd_rust_water_restore(
     owner: u8,
     s: &Services,
     water: &WaterServices,
-    r: &RestorationServices,
 ) {
     make_water_keeping_class(
         s,
         water,
-        r,
         TileIndex::from_base(tile),
         CompanyID::from_base(owner),
     );
@@ -799,21 +774,15 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDWaterGroundServices" ["landscape"] => WaterServices {
         aircraft,
-        clear,
         commands,
         company,
         cost,
-        rail,
         rail_commands,
         road,
-        set_tree_ground,
         signal_context,
         train,
         vehicles,
         water_regions,
-    };
-    "OpenTTDWaterRestorationServices" ["common"] => RestorationServices {
-        make_river,
     };
 }
 
@@ -870,12 +839,7 @@ pub(crate) fn fixture() -> WaterServices {
     extern "C" fn unused0<R>() -> R {
         panic!("unexpected water fixture service");
     }
-    extern "C" fn unused3<A, B, C, R>(_: A, _: B, _: C) -> R {
-        panic!("unexpected water fixture service");
-    }
     WaterServices {
-        rail: std::ptr::null(),
-        clear: std::ptr::null(),
         vehicles: std::ptr::null(),
         commands: std::ptr::null(),
         cost: std::ptr::null(),
@@ -885,7 +849,6 @@ pub(crate) fn fixture() -> WaterServices {
         road: std::ptr::null(),
         aircraft: std::ptr::null(),
         signal_context: unused0,
-        set_tree_ground: unused3,
         water_regions: fixture_water_regions,
     }
 }

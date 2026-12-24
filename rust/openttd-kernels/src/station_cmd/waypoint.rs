@@ -1035,16 +1035,9 @@ impl Ctx<'_> {
             /* We have to set the water tile's state to the same state as before the
              * buoy was placed. Otherwise one could plant a buoy on a canal edge,
              * remove it and flood the land (if the canal edge is at level 0) */
-            // SAFETY: the getters lend the process-lifetime water and restoration tables.
-            let (water, restoration) =
-                unsafe { (&*(self.shared.water_services)(), &*self.s.restoration) };
-            crate::water::make_water_keeping_class(
-                self.shared,
-                water,
-                restoration,
-                tile,
-                world.owner(tile),
-            );
+            // SAFETY: the getter lends the process-lifetime water table.
+            let water = unsafe { &*(self.shared.water_services)() };
+            crate::water::make_water_keeping_class(self.shared, water, tile, world.owner(tile));
             self.after_remove_tile(wp, tile);
             (self.s.virtual_coord)(wp);
             base_station_base::set_delete_ctr(wp, 0);

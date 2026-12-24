@@ -30,7 +30,6 @@
 #include "newgrf_debug.h"
 #include "newgrf_house.h"
 #include "newgrf_text.h"
-#include "autoslope.h"
 #include "tunnelbridge_map.h"
 #include "strings_func.h"
 #include "window_func.h"
@@ -50,19 +49,16 @@
 #include "rust/environment_table.h"
 #include "rust/services_cargo.h"
 #include "rust/services_newgrf.h"
-#include "rust/tile_animation_services.h"
 #include "rust/services_station.h"
 #include "rust/services_landscape.h"
 #include "rust/settings_services.h"
 #include "rust/town_founding_ffi.h"
-#include "rust/services_map.h"
 #include "rust/generation_services.hpp"
 #include "rust/house_ffi.h"
 #include "rust/town_command_ffi.h"
 #include "rust/town_table.h"
 #include "rust/session_ffi.h"
 #include "rust/services_object.h"
-#include "rust/services_industry.h"
 #include "rust/presentation_services.h"
 #include "rust/services_rail.h"
 #include "rust/type_availability_services.h"
@@ -271,19 +267,11 @@ static int64_t RustTown_terraform_price() noexcept
 {
 	return _price[PR_TERRAFORM];
 }
-static void RustTown_set_road_town(uint32_t tile, uint32_t town) noexcept
-{
-	SetRoadOwner(TileIndex{tile}, RTT_ROAD, OWNER_TOWN); RustSetTownIndex(tile, static_cast<uint16_t>(town));
-}
 static uint32_t RustTown_exchange_company(uint32_t company) noexcept
 {
 	auto old = OpenTTDCurrentCompany();
 	OpenTTDSetCurrentCompany(CompanyID(company));
 	return old.base();
-}
-static void RustTown_make_house(uint32_t tile, uint32_t town, uint32_t house, uint32_t construction) noexcept
-{
-	MakeHouseTile(TileIndex{tile}, TownID(town), construction & 0xFF, (construction >> 8) & 0xFF, house, (construction >> 16) & 0xFF, construction >> 24);
 }
 
 static bool RustTown_build_bridge(uint32_t tile, uint32_t end, uint32_t bridge, uint32_t road_type, uint32_t execute) noexcept
@@ -303,55 +291,14 @@ static bool RustTown_build_tunnel(uint32_t tile, uint32_t road_type, uint32_t ex
 static_assert(NEW_HOUSE_OFFSET == 110 && HOUSE_NUM_ACCEPTS == 16 && MP_HOUSE == 3 && TOWN_PRODUCTION_DIVISOR == 256);
 static_assert(OWNER_WATER.base() == 0x11 && CALLBACK_HOUSEPRODCARGO_END == 0x20FF && TOWN_COUNCIL_PERMISSIVE == 3);
 static_assert(RATING_MAXIMUM == 1000 && RATING_HOUSE_MINIMUM == -1000 && PH_ALLOWED_CONSTRUCTED == 2 && EXPENSES_CONSTRUCTION == 0);
-/* Canonical packed-map readers shared by the narrow phase observations below. */
-static uint16_t RustHouseType(uint32_t tile) noexcept { return GetHouseType(TileIndex{tile}); }
-static bool RustHouseCompleted(uint32_t tile) noexcept { return IsHouseCompleted(TileIndex{tile}); }
-static bool RustHouseLiftHasDestination(uint32_t tile) noexcept { return LiftHasDestination(TileIndex{tile}); }
-static OpenTTDHouseLoopTile RustHouseLoopTile(uint32_t tile) noexcept
-{
-	return {.age = static_cast<uint8_t>(RustHouseAge(tile)), .completed = RustHouseCompleted(tile), .lift_has_destination = RustHouseLiftHasDestination(tile)};
-}
-static OpenTTDHouseLift RustHouseLift(uint32_t tile) noexcept
-{
-	return {.position = GetLiftPosition(TileIndex{tile}), .destination = GetLiftDestination(TileIndex{tile}), .has_destination = RustHouseLiftHasDestination(tile)};
-}
-static OpenTTDHouseConstruction RustHouseConstruction(uint32_t tile) noexcept
-{
-	return {.house = RustHouseType(tile), .tick = GetHouseConstructionTick(TileIndex{tile}), .completed = RustHouseCompleted(tile)};
-}
-static OpenTTDHouseCache RustHouseCache(uint32_t tile) noexcept
-{
-	return {.house = RustHouseType(tile), .town = GetRustSharedServices().town_index(tile), .completed = RustHouseCompleted(tile)};
-}
-static OpenTTDHouseAge RustHouseAgeObservation(uint32_t tile) noexcept
-{
-	return {.age = static_cast<uint8_t>(RustHouseAge(tile)), .completed = RustHouseCompleted(tile)};
-}
 static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 {
 	static const OpenTTDHouseServices services{
-		.age = RustHouseAgeObservation,
-		.cache = RustHouseCache,
 		.cargogen_mode = OpenTTDTownCargoGenMode,
 		.commands = &GetRustCommandServices(),
-		.completed = RustHouseCompleted,
-		.construction = RustHouseConstruction,
 		.cost = &GetRustCommandCostServices(),
-		.dec_processing = [](uint32_t tile) noexcept { DecHouseProcessingTime(TileIndex{tile}); },
-		.halt_lift = [](uint32_t tile) noexcept { HaltLift(TileIndex{tile}); },
-		.inc_construction = [](uint32_t tile) noexcept { IncHouseConstructionTick(TileIndex{tile}); },
-		.is_protected = [](uint32_t tile) noexcept { return IsHouseProtected(TileIndex{tile}); },
-		.lift = RustHouseLift,
-		.loop_tile = RustHouseLoopTile,
 		.place_houses = OpenTTDPlaceHouses,
-		.processing = [](uint32_t tile) noexcept -> uint8_t { return GetHouseProcessingTime(TileIndex{tile}); },
-		.reset_age = [](uint32_t tile) noexcept { ResetHouseAge(TileIndex{tile}); },
 		.scale_cargo = OpenTTDScaleTownCargo,
-		.set_age = [](uint32_t tile, uint8_t age) noexcept { Tile(TileIndex{tile}).m5() = age; },
-		.set_lift_destination = [](uint32_t tile, uint8_t destination) noexcept { SetLiftDestination(TileIndex{tile}, destination); },
-		.set_processing = [](uint32_t tile, uint8_t time) noexcept { SetHouseProcessingTime(TileIndex{tile}, time); },
-		.set_random_bits = [](uint32_t tile, uint8_t bits) noexcept { SetHouseRandomBits(TileIndex{tile}, bits); },
-		.set_random_triggers = [](uint32_t tile, uint8_t triggers) noexcept { SetHouseRandomTriggers(TileIndex{tile}, HouseRandomTriggers{triggers}); },
 	};
 	return services;
 }
@@ -359,15 +306,12 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 {
 	static const OpenTTDTownLeaves services{
 		.shared = &GetRustSharedServices(),
-		.map_log_x = OpenTTDMapLogX,
 		.environment = GetRustEnvironmentServices(),
 		.climate = OpenTTDLandscapeValue,
 		.road_info = RustTownRoadInfo,
 
 		.terraform_price = RustTown_terraform_price,
-		.set_road_town = RustTown_set_road_town,
 		.exchange_company = RustTown_exchange_company,
-		.make_house = RustTown_make_house,
 
 		.update_virt = [](Town *t) noexcept { UpdateTownVirtCoord(t); },
 		.build_bridge = RustTown_build_bridge,
@@ -533,7 +477,6 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 {
 	static const OpenTTDTownCommandServices services{
 		.founding = &GetRustTownFoundingServices(),
-		.rail = &GetRustRailMapServices(),
 		.objects = &GetRustObjectServices(),
 		.subsidies = &GetRustSubsidyServices(),
 		.fund_roads = OpenTTDFundRoads,

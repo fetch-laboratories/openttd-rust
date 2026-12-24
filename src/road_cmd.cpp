@@ -16,7 +16,6 @@
 #include "pathfinder/yapf/yapf_cache.h"
 #include "depot_base.h"
 #include "newgrf.h"
-#include "autoslope.h"
 #include "tunnelbridge_map.h"
 #include "strings_func.h"
 #include "vehicle_func.h"
@@ -870,8 +869,6 @@ const OpenTTDRoadGroundServices &GetRustRoadGroundServices() noexcept
 {
 	static_assert(SND_21_ROAD_WORKS == 31 && OWNER_TOWN.base() == 15);
 	static const OpenTTDRoadGroundServices services{
-		.snow_or_desert = RustRoadSnowOrDesert,
-		.toggle_snow_or_desert = [](uint32_t t) noexcept { ToggleSnowOrDesert(TileIndex{t}); },
 		.town = &GetRustTownServices(),
 	};
 	return services;
@@ -999,12 +996,9 @@ static_assert(FOUNDATION_NONE == 0 && FOUNDATION_LEVELED == 1 && FOUNDATION_INCL
 const OpenTTDRoadCommandServices &GetRustRoadCommandServices() noexcept
 {
 	static const OpenTTDRoadCommandServices services{
-		.depot_exit = [](uint32_t tile, uint8_t dir) noexcept { SetRoadDepotExitDirection(TileIndex{tile}, static_cast<DiagDirection>(dir)); },
 		.extra_dynamite = RustExtraDynamite,
-		.make_depot = [](uint32_t tile, uint8_t owner, uint16_t depot, uint8_t dir, uint8_t rt) noexcept { MakeRoadDepot(TileIndex{tile}, Owner(owner), DepotID(depot), static_cast<DiagDirection>(dir), static_cast<RoadType>(rt)); },
 		.physics = &GetRustGroundPhysicsServices(),
 		.rail_commands = &GetRustRailCommandServices(),
-		.set_town = RustSetTownIndex,
 	};
 	return services;
 }

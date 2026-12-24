@@ -6,7 +6,7 @@
  */
 
 //! Industry destruction and tile and parent trigger traversal. Station deletion, cargo
-//! invalidation and resolver calls can revisit Rust; map storage stays native.
+//! invalidation and resolver calls can revisit Rust.
 use super::resolver::IndustryAnimationBase;
 use super::{Industry, Services, TileArea};
 use crate::clear_map::{ClearGround, ClearTile};
@@ -30,7 +30,6 @@ use std::ptr;
 
 #[repr(C)]
 pub struct LifecycleServices {
-    pub restoration: *const crate::water::RestorationServices,
     pub subsidies: extern "C" fn() -> *const crate::subsidy::Services,
 }
 
@@ -71,7 +70,6 @@ pub(super) unsafe fn industry_destruct(i: *mut Industry, s: &Services, w: &Lifec
                 crate::water::make_water_keeping_class(
                     shared,
                     &*(shared.water_services)(),
-                    &*w.restoration,
                     tile_cur,
                     Owner::OWNER_NONE,
                 );
@@ -250,7 +248,6 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise_tile(
     trigger: u8,
     i: *mut Industry,
     services: *const Services,
-    lifecycle: *const LifecycleServices,
 ) {
     // SAFETY: The caller's live tables and industry, to which no reference is held.
     unsafe {
@@ -295,7 +292,6 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise(
     trigger: u8,
     size_x: u32,
     services: *const Services,
-    lifecycle: *const LifecycleServices,
 ) {
     // SAFETY: The caller's live tables and industry, to which no reference is held.
     unsafe {

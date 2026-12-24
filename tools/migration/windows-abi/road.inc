@@ -520,11 +520,11 @@ static void RoadServiceBoundary()
 	static OpenTTDFixtureMap service_map{6, 4096};
 	service_map.base[probe.tile].type = MP_ROAD << 4;
 	service_map.base[probe.tile].m5 = 2 << 6; // ROAD_TILE_DEPOT
+	service_map.base[probe.tile].m2 = 55; // Its depot index.
 	t.shared.map = &service_map.statics;
 	static OpenTTDEngineCapabilitiesServices service_capabilities{};
 	service_capabilities.shared = &t.shared;
 	t.physics.capabilities = &service_capabilities;
-	t.shared.depot_index = [](uint32_t tile) noexcept -> uint16_t { CHECK(tile == road_service_probe->tile); return 55; };
 	_vehicle_start_stop_dirty = [](int32_t number) noexcept {
 		const OpenTTDVehicle *v = RoadServiceHandle(0);
 		CHECK(number == 0 && (v->ground->flags & (1 << GVF_SUPPRESS_IMPLICIT_ORDERS)) != 0);

@@ -2463,7 +2463,6 @@ crate::abi::layouts! {
         increase_progress,
     };
     "OpenTTDIndustryLifecycleServices" ["industry"] => crate::industry::LifecycleServices {
-        restoration,
         subsidies,
 
     };

@@ -46,7 +46,6 @@
 #include "rust/vehicle_refit_ffi.h"
 #include "rust/engine_services.h"
 #include "rust/services_cargo.h"
-#include "rust/services_map.h"
 #include "rust/settings_services.h"
 #include "rust/command_cost_services.h"
 #include "rust/vehicle_services.h"
