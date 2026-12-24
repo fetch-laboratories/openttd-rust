@@ -551,6 +551,21 @@ pub extern "C" fn openttd_rust_afterload_rail_ground_bits(s: &Services) {
     rail_ground_bits(s);
 }
 
+/// The transport type of a tunnel or bridge head, whose bits an "old" bridge, of a save before
+/// `SLV_42`, has elsewhere; none for the middle part of an old bridge.
+fn old_tunnel_bridge_transport_type(
+    w: &World<'_>,
+    t: TileIndex,
+    old_bridge: bool,
+) -> Option<TransportType> {
+    if old_bridge && w.is_bridge(t) {
+        let m5 = World::byte(w.types.m5(t));
+        /* Middle part of "old" bridges */
+        return (!has_bit(m5, 6)).then(|| TransportType::from_underlying(gb_u8(m5, 1, 2)));
+    }
+    Some(w.get_tunnel_bridge_transport_type(t))
+}
+
 /// `SLV_61`: added the `RoadType`. `old_bridge` is `IsSavegameVersionBefore(SLV_42)`.
 /// Returns `Invalid road tile type` as the error where the original raised it.
 fn road_type_bits(s: &Services, old_bridge: bool) -> Result<(), &'static CStr> {
@@ -598,14 +613,8 @@ fn road_type_bits(s: &Services, old_bridge: bool) -> Result<(), &'static CStr> {
             }
 
             TileType::MP_TUNNELBRIDGE => {
-                /* Middle part of "old" bridges */
-                if old_bridge && w.is_bridge(t) && has_bit(World::byte(m.m5(t)), 6) {
+                let Some(transport) = old_tunnel_bridge_transport_type(&w, t, old_bridge) else {
                     continue;
-                }
-                let transport = if old_bridge && w.is_bridge(t) {
-                    TransportType::from_underlying(gb_u8(World::byte(m.m5(t)), 1, 2))
-                } else {
-                    w.get_tunnel_bridge_transport_type(t)
                 };
                 if transport == TransportType::TRANSPORT_ROAD {
                     set_pre_nrt_road(t);
@@ -2439,6 +2448,10 @@ pub extern "C" fn openttd_rust_afterload_town_max_pass(leaves: &TownLeaves) {
 /// tunnels and bridges moved. `fix_roadtypes` is `!IsSavegameVersionBefore(SLV_61)`, and
 /// `old_bridge` is `IsSavegameVersionBefore(SLV_42)`. Returns `Invalid road tile type` as the
 /// error where the original raised it.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the bridge type is in the lower byte of m2"
+)]
 fn road_owners(s: &Services, fix_roadtypes: bool, old_bridge: bool) -> Result<(), &'static CStr> {
     let w = World::new(s);
     let m = &w.types;
@@ -2515,13 +2528,8 @@ fn road_owners(s: &Services, fix_roadtypes: bool, old_bridge: bool) -> Result<()
             }
 
             TileType::MP_TUNNELBRIDGE => {
-                if old_bridge && w.is_bridge(t) && has_bit(World::byte(m.m5(t)), 6) {
+                let Some(transport) = old_tunnel_bridge_transport_type(&w, t, old_bridge) else {
                     continue;
-                }
-                let transport = if old_bridge && w.is_bridge(t) {
-                    TransportType::from_underlying(gb_u8(World::byte(m.m5(t)), 1, 2))
-                } else {
-                    w.get_tunnel_bridge_transport_type(t)
                 };
                 if transport == TransportType::TRANSPORT_ROAD {
                     if fix_roadtypes {
@@ -2537,7 +2545,7 @@ fn road_owners(s: &Services, fix_roadtypes: bool, old_bridge: bool) -> Result<()
                     };
                     sb_m3(t, 4, 4, tram_owner.base()); // tram owner
                 }
-                sb_m6(t, 2, 4, gb_u16(World::word(m.m2(t)), 4, 4) as u8); // bridge type
+                sb_m6(t, 2, 4, gb_u8(World::word(m.m2(t)) as u8, 4, 4)); // bridge type
                 sb_m7(t, 5, 1, gb_u8(World::byte(m.m4(t)), 7, 1)); // snow/desert
 
                 let _ = m.set_m2(t, 0);
@@ -2632,10 +2640,6 @@ pub extern "C" fn openttd_rust_afterload_town_ratings() {
 /// different generator for random town layout, use it if needed. The C++ caller converts
 /// `town_layout` first.
 #[expect(unsafe_code, reason = "field access of the live towns")]
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the hash modulo 6 fits the original's uint8_t"
-)]
 fn town_layouts(s: &Services) {
     let map = s.map();
     for t in TOWN_POOL.iter() {
@@ -4016,11 +4020,11 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the test's live town")]
     fn town_goals_follow_the_climate_and_its_cargoes() {
+        const WINTER: u32 = 0xFFFF_FFFE;
+        const DESERT: u32 = 0xFFFF_FFFF;
         let _guard = crate::town::tests::GLOBAL_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        const WINTER: u32 = 0xFFFF_FFFE;
-        const DESERT: u32 = 0xFFFF_FFFF;
         for (landscape, effects, water, food) in [
             (LandscapeType::Temperate, &[4, 5][..], 0, 0),
             (LandscapeType::Arctic, &[4, 5], 0, WINTER),

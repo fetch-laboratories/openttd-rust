@@ -10,7 +10,7 @@ use crate::saveload::test_codec::{
 };
 use crate::saveload::{SL_STATUS_CORRUPT, SaveLoadVersion};
 use crate::town::record::fixture::TestTowns;
-use crate::town::record::{TOWN_POOL, Town};
+use crate::town::record::{SuppliedHistory, TOWN_POOL, Town};
 use std::sync::MutexGuard;
 
 fn lock() -> MutexGuard<'static, ()> {
@@ -167,7 +167,11 @@ fn city_reads_list_lengths_and_skips_empty_statistics() {
                 .supplied
                 .iter()
                 .map(|s| {
-                    assert!(s.history[2..].iter().all(|h| *h == Default::default()));
+                    assert!(
+                        s.history[2..]
+                            .iter()
+                            .all(|h| *h == SuppliedHistory::default())
+                    );
                     let month = |n: usize| (s.history[n].production, s.history[n].transported);
                     (s.cargo.base(), month(0), month(1))
                 })

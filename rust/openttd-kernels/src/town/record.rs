@@ -31,7 +31,6 @@ use crate::subsidy_type::PartsOfSubsidy;
 use crate::tile_type::TileIndex;
 use crate::town_type::{TownID, TownLayout, TransportedCargoStat};
 use crate::viewport_type::TrackedViewportSign;
-use std::ptr;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -422,6 +421,7 @@ mod tests {
     use crate::window_func::testing as windows;
     use crate::window_type::{WindowClass, WindowNumber};
     use std::cell::RefCell;
+    use std::ptr;
 
     fn lock() -> std::sync::MutexGuard<'static, ()> {
         crate::town::tests::GLOBAL_LOCK

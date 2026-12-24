@@ -1305,16 +1305,6 @@ void SlObject(void *object, const SaveLoadTable &slt);
 
 bool SaveloadCrashWithMissingNewGRFs();
 
-/**
- * Read in bytes from the file/data structure but don't do
- * anything with them, discarding them in effect
- * @param length The amount of bytes that is being treated this way
- */
-inline void SlSkipBytes(size_t length)
-{
-	for (; length != 0; length--) SlReadByte();
-}
-
 extern std::string _savegame_format;
 extern bool _do_autosave;
 
