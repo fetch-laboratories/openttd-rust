@@ -90,18 +90,19 @@ fn parse_picks_the_number_type() {
         parse(b"9223372036854775808"),
         Some(Value::NumberUnsigned(9_223_372_036_854_775_808))
     ));
-    for (text, expected) in [
-        (&b"-0.0"[..], -0.0),
-        (b"1e5", 100_000.0),
-        (b"1e-400", 0.0),
-        (b"18446744073709551616", 18_446_744_073_709_551_616.0),
-        (b"-9223372036854775809", -9_223_372_036_854_775_808.0),
+    for text in [
+        &b"-0.0"[..],
+        b"1e5",
+        b"1e-400",
+        b"18446744073709551616",
+        b"-9223372036854775809",
     ] {
         let value = parse(text);
-        let Some(Value::NumberFloat(number)) = &value else {
-            panic!("{} is a float", text.escape_ascii());
-        };
-        assert_eq!(number.to_bits(), f64::to_bits(expected));
+        assert!(
+            matches!(value, Some(Value::NumberFloat)),
+            "{}",
+            text.escape_ascii()
+        );
     }
 }
 

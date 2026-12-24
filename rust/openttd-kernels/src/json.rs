@@ -58,8 +58,9 @@ pub enum Value {
     NumberInteger(i64),
     /// Number value (unsigned integer).
     NumberUnsigned(u64),
-    /// Number value (floating-point).
-    NumberFloat(f64),
+    /// Number value (floating-point). Which one is not kept: no caller reads it, and the
+    /// writer refuses it (#1347).
+    NumberFloat,
     /// String value.
     String(Vec<u8>),
     /// Array (ordered collection of values).
@@ -93,7 +94,7 @@ impl Value {
         match self {
             Self::Null => "null",
             Self::Boolean(_) => "boolean",
-            Self::NumberInteger(_) | Self::NumberUnsigned(_) | Self::NumberFloat(_) => "number",
+            Self::NumberInteger(_) | Self::NumberUnsigned(_) | Self::NumberFloat => "number",
             Self::String(_) => "string",
             Self::Array(_) => "array",
             Self::Object(_) => "object",
@@ -154,7 +155,7 @@ impl Value {
             Self::Boolean(false) => out.extend_from_slice(b"false"),
             Self::NumberInteger(value) => out.extend_from_slice(value.to_string().as_bytes()),
             Self::NumberUnsigned(value) => out.extend_from_slice(value.to_string().as_bytes()),
-            Self::NumberFloat(_) => return Err(DumpError::Float),
+            Self::NumberFloat => return Err(DumpError::Float),
             Self::String(value) => dump_escaped(out, value)?,
             Self::Array(elements) if elements.is_empty() => out.extend_from_slice(b"[]"),
             Self::Object(members) if members.is_empty() => out.extend_from_slice(b"{}"),
@@ -548,7 +549,7 @@ impl Lexer<'_> {
             return Some(Value::NumberUnsigned(value));
         }
         let value: f64 = number.parse().ok()?;
-        value.is_finite().then_some(Value::NumberFloat(value))
+        value.is_finite().then_some(Value::NumberFloat)
     }
 
     /// At least one decimal digit.

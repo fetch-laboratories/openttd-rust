@@ -159,6 +159,49 @@ impl MakeJson {
         action
     }
 
+    /// The switch over what `sq_gettype` returned.
+    fn typed(&mut self, response: u64) -> Option<AdminAction> {
+        let index = self.index(self.open.len() + 1);
+        let r#type = u32::try_from(response).map(SQObjectType::from_underlying);
+        let (step, action) = match r#type {
+            Ok(r#type @ SQObjectType::OT_INTEGER) => (
+                MakeStep::Scalar(r#type),
+                AdminAction::with(GET_INTEGER, index),
+            ),
+            Ok(r#type @ SQObjectType::OT_STRING) => (
+                MakeStep::Scalar(r#type),
+                AdminAction::with(GET_STRING, index),
+            ),
+            Ok(r#type @ SQObjectType::OT_BOOL) => {
+                (MakeStep::Scalar(r#type), AdminAction::with(GET_BOOL, index))
+            }
+            Ok(SQObjectType::OT_ARRAY) => {
+                self.enter(Value::Array(Vec::new()));
+                (MakeStep::Loop, AdminAction::of(PUSH_NULL))
+            }
+            Ok(SQObjectType::OT_TABLE) => {
+                self.enter(Value::Object(BTreeMap::new()));
+                (MakeStep::Loop, AdminAction::of(PUSH_NULL))
+            }
+            Ok(SQObjectType::OT_NULL) => {
+                self.step = MakeStep::Return(Some(Value::Null));
+                return None;
+            }
+            _ => (
+                MakeStep::Return(None),
+                AdminAction::log_error("You tried to send an unsupported type. No data sent."),
+            ),
+        };
+        Some(self.then(step, action))
+    }
+
+    /// Start the loop over an array or a table.
+    fn enter(&mut self, json: Value) {
+        let key = Vec::new();
+        self.open.push(OpenContainer { json, key });
+        self.depth = self.depth.wrapping_add(1);
+    }
+
     fn advance(&mut self, response: u64, bytes: &[u8]) -> AdminAction {
         loop {
             match std::mem::replace(&mut self.step, MakeStep::Enter) {
@@ -176,42 +219,9 @@ impl MakeJson {
                     return self.then(MakeStep::Typed, AdminAction::with(GET_TYPE, index));
                 }
                 MakeStep::Typed => {
-                    let index = self.index(self.open.len() + 1);
-                    let r#type = u32::try_from(response).map(SQObjectType::from_underlying);
-                    let json = match r#type {
-                        Ok(r#type @ SQObjectType::OT_INTEGER) => {
-                            let step = MakeStep::Scalar(r#type);
-                            return self.then(step, AdminAction::with(GET_INTEGER, index));
-                        }
-                        Ok(r#type @ SQObjectType::OT_STRING) => {
-                            let step = MakeStep::Scalar(r#type);
-                            return self.then(step, AdminAction::with(GET_STRING, index));
-                        }
-                        Ok(r#type @ SQObjectType::OT_BOOL) => {
-                            let step = MakeStep::Scalar(r#type);
-                            return self.then(step, AdminAction::with(GET_BOOL, index));
-                        }
-                        Ok(SQObjectType::OT_ARRAY) => Value::Array(Vec::new()),
-                        Ok(SQObjectType::OT_TABLE) => Value::Object(BTreeMap::new()),
-                        Ok(SQObjectType::OT_NULL) => {
-                            self.step = MakeStep::Return(Some(Value::Null));
-                            continue;
-                        }
-                        _ => {
-                            return self.then(
-                                MakeStep::Return(None),
-                                AdminAction::log_error(
-                                    "You tried to send an unsupported type. No data sent.",
-                                ),
-                            );
-                        }
-                    };
-                    self.open.push(OpenContainer {
-                        json,
-                        key: Vec::new(),
-                    });
-                    self.depth = self.depth.wrapping_add(1);
-                    return self.then(MakeStep::Loop, AdminAction::of(PUSH_NULL));
+                    if let Some(action) = self.typed(response) {
+                        return action;
+                    }
                 }
                 MakeStep::Scalar(r#type) => {
                     self.step = MakeStep::Return(Some(match r#type {
@@ -226,7 +236,8 @@ impl MakeJson {
                 }
                 MakeStep::Next => {
                     if response == 0 {
-                        return self.then(MakeStep::IteratorPopped(true), AdminAction::with(POP, 1));
+                        return self
+                            .then(MakeStep::IteratorPopped(true), AdminAction::with(POP, 1));
                     }
                     if let Some(OpenContainer {
                         json: Value::Object(_),
@@ -363,7 +374,7 @@ impl GetObject {
                 return self.then(ReadStep::Loop, AdminAction::of(NEW_ARRAY));
             }
             // These types are not supported by Squirrel.
-            Value::NumberFloat(_) => {
+            Value::NumberFloat => {
                 self.open.clear();
                 // Rewind the stack, removing anything that might be left on top.
                 return self.then(ReadStep::Rewound, AdminAction::with(SET_TOP, self.top));
