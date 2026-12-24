@@ -1262,8 +1262,6 @@ crate::abi::layouts! {
         bribe,
         invalidate_view,
         clock,
-
-
         local_company,
         remove_town_sign,
         assertions,

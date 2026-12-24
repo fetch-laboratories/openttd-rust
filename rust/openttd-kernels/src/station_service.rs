@@ -352,76 +352,13 @@ unsafe fn set_goods_status(ge: *mut GoodsEntry, status: GoodsStates) {
 }
 /// `GoodsEntry::HasRating()` of a live station owner.
 pub(crate) fn has_rating(st: *mut BaseStation, cargo: CargoType) -> bool {
-    // SAFETY: scalar read of the live serialized owner; no borrow survives.
-    unsafe { GoodsEntry::has_rating(goods(st, cargo)) }
-}
-/// The members and methods of a live `GoodsEntry` that the `NewGRF` station variables read,
-/// each a field-sized load through the entry's pointer.
-impl GoodsEntry {
-    /// `GoodsEntry::status`.
-    ///
-    /// # Safety
-    /// `ge` is a live goods entry.
-    pub(crate) unsafe fn status(ge: *const Self) -> GoodsStates {
-        unsafe { (&raw const (*ge).status).read() }
-    }
-    /// `GoodsEntry::time_since_pickup`.
-    ///
-    /// # Safety
-    /// As [`Self::status`].
-    pub(crate) unsafe fn time_since_pickup(ge: *const Self) -> u8 {
-        unsafe { (&raw const (*ge).time_since_pickup).read() }
-    }
-    /// `GoodsEntry::rating`.
-    ///
-    /// # Safety
-    /// As [`Self::status`].
-    pub(crate) unsafe fn rating(ge: *const Self) -> u8 {
-        unsafe { (&raw const (*ge).rating).read() }
-    }
-    /// `GoodsEntry::last_speed`.
-    ///
-    /// # Safety
-    /// As [`Self::status`].
-    pub(crate) unsafe fn last_speed(ge: *const Self) -> u8 {
-        unsafe { (&raw const (*ge).last_speed).read() }
-    }
-    /// `GoodsEntry::last_age`.
-    ///
-    /// # Safety
-    /// As [`Self::status`].
-    pub(crate) unsafe fn last_age(ge: *const Self) -> u8 {
-        unsafe { (&raw const (*ge).last_age).read() }
-    }
-    /// `GoodsEntry::HasVehicleEverTriedLoading`.
-    ///
-    /// # Safety
-    /// As [`Self::status`].
-    pub(crate) unsafe fn has_vehicle_ever_tried_loading(ge: *const Self) -> bool {
-        has_vehicle_ever_tried_loading(unsafe { Self::last_speed(ge) })
-    }
-    /// `GoodsEntry::HasRating`.
-    ///
-    /// # Safety
-    /// As [`Self::status`].
-    pub(crate) unsafe fn has_rating(ge: *const Self) -> bool {
-        goods_entry::has_rating(unsafe { Self::status(ge) })
-    }
-    /// `GoodsEntry::ConvertState`.
-    ///
-    /// # Safety
-    /// As [`Self::status`].
-    pub(crate) unsafe fn convert_state(ge: *const Self) -> u8 {
-        convert_state(unsafe { Self::status(ge) })
-    }
+    GoodsEntry::has_rating(goods(st, cargo))
 }
 /// `GetAcceptanceMask`: get a mask of the cargo types that the station accepts.
 pub(crate) unsafe fn acceptance_mask(st: *mut BaseStation) -> CargoTypes {
     let mut mask = 0;
     for cargo in 0..CargoType::NUM_CARGO.base() {
-        if unsafe { GoodsEntry::status(goods(st, CargoType::from_base(cargo))) }
-            .test(GoodsState::Acceptance)
-        {
+        if GoodsEntry::status(goods(st, CargoType::from_base(cargo))).test(GoodsState::Acceptance) {
             set_bit64(&mut mask, cargo);
         }
     }
@@ -547,7 +484,7 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
             amt = 0;
         }
         let ge = goods(st, cargo);
-        let mut status = unsafe { GoodsEntry::status(ge) };
+        let mut status = GoodsEntry::status(ge);
         status.set_to(GoodsState::Acceptance, amt >= 8);
         unsafe { set_goods_status(ge, status) };
         unsafe {
@@ -590,7 +527,7 @@ unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, w: &World) {
     let mut cargoes = CargoTypes::from_base(0);
     for cargo_type in 0..CargoType::NUM_CARGO.base() {
         let cargo_type = CargoType::from_base(cargo_type);
-        if unsafe { GoodsEntry::status(goods(st, cargo_type)) }.test(GoodsState::AcceptedBigtick) {
+        if GoodsEntry::status(goods(st, cargo_type)).test(GoodsState::AcceptedBigtick) {
             cargoes.set_bit(cargo_type);
         }
     }
@@ -637,7 +574,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
         let cargo = cs.index();
         let ge = goods(st, cargo);
         /* The station might not currently be moving this cargo. */
-        if !goods_entry::has_rating(unsafe { GoodsEntry::status(ge) }) {
+        if !goods_entry::has_rating(GoodsEntry::status(ge)) {
             /* Slowly increase the rating back to its original level in the case we
              *  didn't deliver cargo yet to this station. This happens when a bribe
              *  failed while you didn't moved that cargo yet to a station. */
@@ -860,7 +797,7 @@ pub(crate) unsafe fn station_monthly_loop(w: &World) {
     for st in Station::iterate(w.shared()) {
         for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
             let ge = goods(st, cargo);
-            let mut status = unsafe { GoodsEntry::status(ge) };
+            let mut status = GoodsEntry::status(ge);
             status.set_to(GoodsState::LastMonth, status.test(GoodsState::CurrentMonth));
             status.reset(GoodsState::CurrentMonth);
             unsafe { set_goods_status(ge, status) };
@@ -909,9 +846,9 @@ unsafe fn update_station_waiting(
     unsafe {
         live::station_supply(st, cargo, amount, w.graphs, visits.schedule);
     }
-    if !goods_entry::has_rating(unsafe { GoodsEntry::status(ge) }) {
+    if !goods_entry::has_rating(GoodsEntry::status(ge)) {
         crate::station_cmd::station_list_invalidation(st, 0);
-        let mut status = unsafe { GoodsEntry::status(ge) };
+        let mut status = GoodsEntry::status(ge);
         status.set(GoodsState::Rating);
         unsafe { set_goods_status(ge, status) };
     }
@@ -963,7 +900,6 @@ fn can_move_goods_to_station(
     if owner != Owner::OWNER_NONE && exclusive_to_other(st, owner) {
         return false;
     }
-    // SAFETY: scalar reads of the live serialized owner; no borrow survives.
     let ge = goods(st, cargo);
     /* Lowest possible rating, better not to give cargo anymore. */
     if unsafe { (*ge).rating } == 0 {
@@ -1372,7 +1308,7 @@ unsafe fn station_handle_big_tick(st: *mut BaseStation, w: &World) -> bool {
         unsafe { trigger_watched_cargo_callbacks(st, w) };
         for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
             let ge = goods(st, cargo);
-            let mut status = unsafe { GoodsEntry::status(ge) };
+            let mut status = GoodsEntry::status(ge);
             status.reset(GoodsState::AcceptedBigtick);
             unsafe { set_goods_status(ge, status) };
         }
@@ -2108,7 +2044,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             } else {
                 cargo_count
             };
-            if !unsafe { GoodsEntry::status(ge) }.test(GoodsState::Acceptance)
+            if !GoodsEntry::status(ge).test(GoodsState::Acceptance)
                 && v_cargo.action_count(MoveToAction::MTA_DELIVER) > 0
             {
                 crate::witness::hit(crate::witness::STATION_REJECTED_DELIVERY);
@@ -2160,7 +2096,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             if v_cargo.action_count(MoveToAction::MTA_TRANSFER) > 0 {
                 /* Mark the station dirty if we transfer, but not if we only deliver. */
                 dirty_station = true;
-                if !goods_entry::has_rating(unsafe { GoodsEntry::status(ge) }) {
+                if !goods_entry::has_rating(GoodsEntry::status(ge)) {
                     /* Upon transferring cargo, make sure the station has a rating. Fake a pickup for the
                      * first unload to prevent the cargo from quickly decaying after the initial drop. */
                     unsafe {
@@ -2611,7 +2547,7 @@ unsafe fn load_unload_station_queue(
 pub(crate) unsafe fn modify_rating(st: *mut BaseStation, amount: i32) {
     for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
         let ge = goods(st, cargo);
-        if unsafe { GoodsEntry::status(ge) }.any() {
+        if GoodsEntry::status(ge).any() {
             unsafe {
                 (&raw mut (*ge).rating)
                     .write(clamp_to_u8(i64::from((*ge).rating) + i64::from(amount)));

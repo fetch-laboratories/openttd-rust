@@ -3232,7 +3232,6 @@ impl Ctx<'_> {
     /// `FindRoadStopSpot` and `*currstop = road_stop`: append `road_stop` to the
     /// station's truck or bus stop list.
     fn find_road_stop_spot_insert(
-        &self,
         st: *mut BaseStation,
         truck_station: bool,
         road_stop: *mut RoadStop,
@@ -3524,7 +3523,7 @@ impl Ctx<'_> {
             }
             let road_stop = RoadStop::create(self.shared, cur_tile);
             /* Insert into linked list of RoadStops. */
-            self.find_road_stop_spot_insert(st, is_truck_stop, road_stop);
+            Self::find_road_stop_spot_insert(st, is_truck_stop, road_stop);
             self.area_add(stop_area(st, is_truck_stop), cur_tile);
             /* Initialize an empty station. */
             crate::station_lifecycle::add_facility(

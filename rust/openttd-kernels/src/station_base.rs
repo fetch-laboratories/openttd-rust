@@ -171,6 +171,55 @@ impl Default for GoodsEntry {
     }
 }
 
+/// The members and methods of a live station's goods entry, each a field-sized load through the
+/// entry's pointer.
+impl GoodsEntry {
+    /// `GoodsEntry::status`.
+    #[expect(unsafe_code, reason = "a field-sized load of the live goods entry")]
+    pub(crate) fn status(ge: *const Self) -> goods_entry::States {
+        read_field!(ge, status)
+    }
+
+    /// `GoodsEntry::time_since_pickup`.
+    #[expect(unsafe_code, reason = "a field-sized load of the live goods entry")]
+    pub(crate) fn time_since_pickup(ge: *const Self) -> u8 {
+        read_field!(ge, time_since_pickup)
+    }
+
+    /// `GoodsEntry::rating`.
+    #[expect(unsafe_code, reason = "a field-sized load of the live goods entry")]
+    pub(crate) fn rating(ge: *const Self) -> u8 {
+        read_field!(ge, rating)
+    }
+
+    /// `GoodsEntry::last_speed`.
+    #[expect(unsafe_code, reason = "a field-sized load of the live goods entry")]
+    pub(crate) fn last_speed(ge: *const Self) -> u8 {
+        read_field!(ge, last_speed)
+    }
+
+    /// `GoodsEntry::last_age`.
+    #[expect(unsafe_code, reason = "a field-sized load of the live goods entry")]
+    pub(crate) fn last_age(ge: *const Self) -> u8 {
+        read_field!(ge, last_age)
+    }
+
+    /// `GoodsEntry::HasVehicleEverTriedLoading`.
+    pub(crate) fn has_vehicle_ever_tried_loading(ge: *const Self) -> bool {
+        has_vehicle_ever_tried_loading(Self::last_speed(ge))
+    }
+
+    /// `GoodsEntry::HasRating`.
+    pub(crate) fn has_rating(ge: *const Self) -> bool {
+        goods_entry::has_rating(Self::status(ge))
+    }
+
+    /// `GoodsEntry::ConvertState`.
+    pub(crate) fn convert_state(ge: *const Self) -> u8 {
+        goods_entry::convert_state(Self::status(ge))
+    }
+}
+
 impl Default for Airport {
     /// `Airport()` and the member initialisers.
     fn default() -> Self {

@@ -1064,7 +1064,6 @@ impl Yapf for YapfShipRegions<'_> {
 /// `FindWaterRegionPath`: finds a path at the water region level. Note that
 /// the starting region is always included if the path was found. Returns a
 /// path of water region patches, or an empty vector if no path was found.
-#[allow(unsafe_code, reason = "borrows the static station command table")]
 pub(crate) fn find_water_region_path(
     v: &Vehicle<'_>,
     start_tile: TileIndex,

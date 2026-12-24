@@ -150,9 +150,7 @@ static void AircraftDirectBoundary()
 	CHECK(openttd_test_aircraft_event(&leaves, p.vehicle, true));
 	CHECK(p.consist.cur_real_order_index == 1 && p.consist.cur_implicit_order_index == 1);
 	shared.station_pool = AircraftStationPool(TileIndex{7}, 0, AirportBlocks{UINT64_MAX});
-	leaves.airport_tile = [](const OpenTTDBaseStation *) noexcept { return uint32_t{7}; };
 	AircraftTestAirportFsm(&aircraft_probe);
-	leaves.airport_blocks = [](const OpenTTDBaseStation *) noexcept { CHECK(aircraft_probe.live); return reinterpret_cast<uint64_t *>(&AircraftStation()->airport.blocks); };
 	leaves.node = [](const void *ap, uint8_t) noexcept -> const void * { return ap; };
 	leaves.fta_blocks = [](const void *) noexcept { return uint64_t{1} << 9; };
 	vehicle.destroy = [](OpenTTDVehicle * handle) noexcept {
@@ -235,7 +233,6 @@ static void AircraftPhaseBoundary()
 	p.order_owner->vehicle->current_order.Get() = p.order_owner->OrderAt(0);
 	p.vehicle.state->state = 14; p.vehicle.state->targetairport = 7;
 	s.station_pool = AircraftStationPool(TileIndex{0}, 8, {});
-	leaves.airport_tile = [](const OpenTTDBaseStation *) noexcept { return uint32_t{0}; }; leaves.rotation = [](const OpenTTDBaseStation *) noexcept { return uint8_t{0}; }; leaves.airport_width = leaves.airport_height = [](const OpenTTDBaseStation *) noexcept { return uint8_t{8}; };
 	AircraftTestAirportFsm(&aircraft_probe);
 	leaves.moving = [](const void *, uint8_t) noexcept { return OpenTTDAircraftMoving{16, 0, 16, 0}; };
 	s.map_max_x = s.map_max_y = []() noexcept { return uint32_t{63}; };

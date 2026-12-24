@@ -576,9 +576,8 @@ impl LinkGraph {
         let cargo = unsafe { (*graph).cargo };
         let xy = base_station_base::xy(st);
         let index = base_station_base::index(st);
-        // SAFETY: The live station's record; one field-sized read of its goods entry.
         let acceptance =
-            unsafe { crate::station_base::GoodsEntry::status(base_station_base::goods(st, cargo)) }
+            crate::station_base::GoodsEntry::status(base_station_base::goods(st, cargo))
                 .test(crate::station_base::goods_entry::State::Acceptance);
 
         // SAFETY: The module's contract; no call lies inside this borrow.
@@ -823,8 +822,7 @@ pub unsafe extern "C" fn openttd_rust_live_graph_add_station(
     unsafe { LinkGraph::add_node(graph, st.cast_mut()) }.base()
 }
 
-/// Typed native leaves over the graph pool and the station goods entries' membership fields,
-/// which C++ stores.
+/// Typed native leaves over the graph pool.
 #[repr(C)]
 pub struct Services {
     /// The live graph pool's descriptor.

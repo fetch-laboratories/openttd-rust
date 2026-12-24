@@ -1603,8 +1603,6 @@ pub extern "C" fn openttd_rust_roadstop_cache(st: *mut BaseStation) {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRoadStopResolverServices" ["roadstop_resolver"] => Services {
-
-
         custom_roadstop_tile_data_size,
         custom_roadstop_tile_data_tile,
         existing_town,
@@ -1618,8 +1616,6 @@ crate::abi::layouts! {
         roadstop_speclist_resize,
         roadstop_speclist_size,
         roadstop_speclist_spec,
-
-
         set_road_stop_animation_frame,
         set_road_stop_random_bits,
         set_roadstop_speclist,

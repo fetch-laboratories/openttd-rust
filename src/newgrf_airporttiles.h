@@ -17,6 +17,7 @@
 #include "newgrf_callbacks.h"
 #include "newgrf_commons.h"
 #include "newgrf_spritegroup.h"
+#include "newgrf_airport.h"
 #include "station_base.h"
 
 /** Scope resolver for handling the tiles of an airport. */

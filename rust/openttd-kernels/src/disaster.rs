@@ -586,7 +586,6 @@ fn increment_tick_counter(v: VehicleRef) -> u8 {
     clippy::many_single_char_names,
     reason = "DisasterTick_Zeppeliner's v, x, y, z and r"
 )]
-#[allow(unsafe_code)]
 fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
     increment_tick_counter(v.v);
     let world = t.world();

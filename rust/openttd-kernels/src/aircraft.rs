@@ -1369,8 +1369,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             if airport_tile != TileIndex::INVALID_TILE {
                 tile = airport_tile;
                 rotation = Airport::rotation(st);
-                size_x = u32::from(Airport::area(st).w);
-                size_y = u32::from(Airport::area(st).h);
+                let area = Airport::area(st);
+                size_x = u32::from(area.w);
+                size_y = u32::from(area.h);
             } else {
                 tile = base_station_base::xy(st);
             }
@@ -3486,15 +3487,10 @@ pub unsafe extern "C" fn openttd_rust_aircraft_release_blocks(leaves: *const Lea
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDAircraftLeaves" ["probe"] => Leaves {
-
         airport_delta_z,
         airport_elements,
         airport_entry,
         airport_flags,
-
-
-
-
         fta_blocks,
         fta_heading,
         fta_next,
@@ -3504,7 +3500,6 @@ crate::abi::layouts! {
         mass,
         moving,
         node,
-
         rotor_image,
         rotor_image_if_changed,
         shared,

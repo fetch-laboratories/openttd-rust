@@ -1216,7 +1216,6 @@ crate::abi::layouts! {
         town,
         station,
         visits,
-
         modified_catchment,
         spread,
     };

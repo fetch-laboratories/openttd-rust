@@ -50,11 +50,12 @@ use crate::services::{CommandCost, Services as Shared};
 use crate::services_assert::native_assert;
 use crate::slope_type::{Corner, Slope};
 use crate::station_base::{Airport, get_primary_road_stop};
-use crate::station_type::RoadStopType;
 use crate::strings_type::StringID;
 
 use crate::station_map::get_custom_station_spec_index;
-use crate::station_type::{StationAnimationTrigger, StationRandomTrigger, StationRandomTriggers};
+use crate::station_type::{
+    RoadStopType, StationAnimationTrigger, StationRandomTrigger, StationRandomTriggers,
+};
 use crate::table::strings::{
     STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION, STR_STATION_CLASS_DFLT, STR_STATION_CLASS_WAYP,
 };
@@ -1223,46 +1224,43 @@ unsafe fn station_get_newgrf_variable(
         // members; the cargo list's cases reach it through `cargo_owner`.
         let ge = || goods(st, cargo);
 
-        // SAFETY: Field-sized loads from the live goods entry.
-        unsafe {
-            match variable {
-                0x60 => return cargo_count(st, cargo).min(4095),
-                0x61 => {
-                    let ge = ge();
-                    return if GoodsEntry::has_vehicle_ever_tried_loading(ge) {
-                        u32::from(GoodsEntry::time_since_pickup(ge))
-                    } else {
-                        0
-                    };
-                }
-                0x62 => {
-                    let ge = ge();
-                    return if GoodsEntry::has_rating(ge) {
-                        u32::from(GoodsEntry::rating(ge))
-                    } else {
-                        0xFFFF_FFFF
-                    };
-                }
-                0x63 => return periods_in_transit(st, cargo),
-                0x64 => {
-                    let ge = ge();
-                    return if GoodsEntry::has_vehicle_ever_tried_loading(ge) {
-                        u32::from(GoodsEntry::last_speed(ge))
-                            | (u32::from(GoodsEntry::last_age(ge)) << 8)
-                    } else {
-                        0xFF00
-                    };
-                }
-                0x65 => {
-                    return if GoodsEntry::status(ge()).test(State::Acceptance) {
-                        1 << 3
-                    } else {
-                        0
-                    };
-                }
-                0x69 => return u32::from(GoodsEntry::convert_state(ge())),
-                _ => {}
+        match variable {
+            0x60 => return cargo_count(st, cargo).min(4095),
+            0x61 => {
+                let ge = ge();
+                return if GoodsEntry::has_vehicle_ever_tried_loading(ge) {
+                    u32::from(GoodsEntry::time_since_pickup(ge))
+                } else {
+                    0
+                };
             }
+            0x62 => {
+                let ge = ge();
+                return if GoodsEntry::has_rating(ge) {
+                    u32::from(GoodsEntry::rating(ge))
+                } else {
+                    0xFFFF_FFFF
+                };
+            }
+            0x63 => return periods_in_transit(st, cargo),
+            0x64 => {
+                let ge = ge();
+                return if GoodsEntry::has_vehicle_ever_tried_loading(ge) {
+                    u32::from(GoodsEntry::last_speed(ge))
+                        | (u32::from(GoodsEntry::last_age(ge)) << 8)
+                } else {
+                    0xFF00
+                };
+            }
+            0x65 => {
+                return if GoodsEntry::status(ge()).test(State::Acceptance) {
+                    1 << 3
+                } else {
+                    0
+                };
+            }
+            0x69 => return u32::from(GoodsEntry::convert_state(ge())),
+            _ => {}
         }
     }
 
@@ -1272,27 +1270,24 @@ unsafe fn station_get_newgrf_variable(
         // `const GoodsEntry *g = &this->goods[...]`, resolved by the cases that read its
         // members. Four bits are a cargo below `NUM_CARGO`.
         let g = || goods(st, cargo);
-        // SAFETY: Field-sized loads from the live goods entry.
-        unsafe {
-            // The three bits leave no other value.
-            return match gb(u32::from(variable - 0x8C), 0, 3) {
-                0 => cargo_count(st, cargo),
-                1 => {
-                    gb(cargo_count(st, cargo).min(4095), 0, 4)
-                        | if GoodsEntry::status(g()).test(State::Acceptance) {
-                            1 << 7
-                        } else {
-                            0
-                        }
-                }
-                2 => u32::from(GoodsEntry::time_since_pickup(g())),
-                3 => u32::from(GoodsEntry::rating(g())),
-                4 => u32::from(first_station(st, cargo).base()),
-                5 => periods_in_transit(st, cargo),
-                6 => u32::from(GoodsEntry::last_speed(g())),
-                _ => u32::from(GoodsEntry::last_age(g())),
-            };
-        }
+        // The three bits leave no other value.
+        return match gb(u32::from(variable - 0x8C), 0, 3) {
+            0 => cargo_count(st, cargo),
+            1 => {
+                gb(cargo_count(st, cargo).min(4095), 0, 4)
+                    | if GoodsEntry::status(g()).test(State::Acceptance) {
+                        1 << 7
+                    } else {
+                        0
+                    }
+            }
+            2 => u32::from(GoodsEntry::time_since_pickup(g())),
+            3 => u32::from(GoodsEntry::rating(g())),
+            4 => u32::from(first_station(st, cargo).base()),
+            5 => periods_in_transit(st, cargo),
+            6 => u32::from(GoodsEntry::last_speed(g())),
+            _ => u32::from(GoodsEntry::last_age(g())),
+        };
     }
 
     // SAFETY: The caller's contract.
@@ -2232,20 +2227,14 @@ pub extern "C" fn openttd_rust_station_randomisation(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationResolverServices" ["station_service"] => Services {
-
-
         cargo,
         cargo_owner,
         existing_town,
         get_station_tile_random_bits,
         make_town,
-
-
-
         shared,
         speclist_grfid,
         speclist_localidx,
-
     };
 }
 

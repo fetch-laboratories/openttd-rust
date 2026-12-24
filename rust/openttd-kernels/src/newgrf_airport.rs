@@ -1782,15 +1782,12 @@ crate::abi::layouts! {
     "AirportTileTable" ["airport_spec"] => AirportTileTable { ti, gfx };
     "HangarTileTable" ["airport_spec"] => HangarTileTable { ti, dir, hangar_num };
     "OpenTTDAirportResolverServices" ["probe"] => Services {
-
         dummy_fta,
         dummy_spec,
         existing_town,
         fta_heading,
         fta_position,
-
         make_town,
-
         shared,
         storage,
         vehicles,

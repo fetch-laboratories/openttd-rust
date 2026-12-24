@@ -13,6 +13,7 @@
 #include "../../station_base.h"
 #include "../../town.h"
 #include "../../landscape_cmd.h"
+#include "../../newgrf_airport.h"
 #include "../../station_cmd.h"
 
 #include "../../safeguards.h"

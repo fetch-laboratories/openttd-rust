@@ -13,9 +13,8 @@
 #include "core/flatset_type.hpp"
 #include "core/random_func.hpp"
 #include "base_station_base.h"
-#include "newgrf_airport.h"
 #include "cargopacket.h"
-#include "newgrf_storage.h"
+#include "rust/airport_resolver_ffi.h"
 #include "bitmap_type.h"
 #include "rust/station_queue.hpp"
 
@@ -175,7 +174,7 @@ inline TileArea GetStationAirportArea(const Station *st)
 }
 
 /** The AirportSpec of a station's airport, or the dummy AirportSpec if there is no airport. */
-inline const AirportSpec *GetStationAirportSpec(const Station *st) { return openttd_rust_station_airport_get_spec(st->record); }
+inline const AirportSpec *GetStationAirportSpec(const Station *st) { return openttd_rust_station_airport_get_spec(&st->Record()); }
 
 /**
  * Get the first tile of the given hangar of a station's airport.
@@ -184,7 +183,7 @@ inline const AirportSpec *GetStationAirportSpec(const Station *st) { return open
  * @pre hangar_num < GetStationNumHangars(st).
  * @return A tile with the given hangar.
  */
-inline TileIndex GetStationHangarTile(const Station *st, uint hangar_num) { return TileIndex{openttd_rust_station_airport_get_hangar_tile(st->record, hangar_num)}; }
+inline TileIndex GetStationHangarTile(const Station *st, uint hangar_num) { return TileIndex{openttd_rust_station_airport_get_hangar_tile(&st->Record(), hangar_num)}; }
 
 /**
  * Get the hangar number of the hangar at a specific tile of a station's airport.
@@ -193,10 +192,10 @@ inline TileIndex GetStationHangarTile(const Station *st, uint hangar_num) { retu
  * @pre IsHangarTile(tile).
  * @return The hangar number of the hangar at the given tile.
  */
-inline uint GetStationHangarNum(const Station *st, TileIndex tile) { return openttd_rust_station_airport_get_hangar_num(st->record, tile.base()); }
+inline uint GetStationHangarNum(const Station *st, TileIndex tile) { return openttd_rust_station_airport_get_hangar_num(&st->Record(), tile.base()); }
 
 /** Get the number of hangars on a station's airport. */
-inline uint GetStationNumHangars(const Station *st) { return openttd_rust_station_airport_get_num_hangars(st->record); }
+inline uint GetStationNumHangars(const Station *st) { return openttd_rust_station_airport_get_num_hangars(&st->Record()); }
 
 /** Iterator to iterate over all tiles belonging to an airport. */
 class AirportTileIterator : public OrthogonalTileIterator {

@@ -646,7 +646,6 @@ crate::abi::layouts! {
         movement,
         pbs_services,
         road_commands,
-
         settings,
         snow_line_support,
         station_catchment,
@@ -697,7 +696,6 @@ crate::abi::layouts! {
         set_road_bits,
         set_road_directions,
         // Stations and waypoints.
-
         station_pool,
         // Vehicles.
         vehicle_next,

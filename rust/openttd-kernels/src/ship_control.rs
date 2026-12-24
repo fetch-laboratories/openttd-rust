@@ -693,7 +693,6 @@ fn ship_accelerate(t: &Tables<'_>, v: VehicleRef) -> u32 {
 }
 
 /// `ShipArrivesAt`: ship arrives at a dock. If it is the first time, send out a news item.
-#[allow(unsafe_code)]
 fn ship_arrives_at(t: &Tables<'_>, v: VehicleRef, st: *mut BaseStation) {
     let index = base_station_base::index(st);
     /* Check if station was ever visited before */

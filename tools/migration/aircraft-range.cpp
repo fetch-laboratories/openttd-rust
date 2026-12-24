@@ -103,7 +103,6 @@ static OpenTTDAircraftLeaves RangeLeaves()
 		station_pool.Put(id, valid[id] ? station_records[id] : nullptr);
 	}
 	shared.station_pool = &station_pool.address;
-	leaves.airport_tile = [](const OpenTTDBaseStation *s) noexcept { return stations[s == station_records[1] ? 1 : 0].airport.tile; };
 	vehicle.maintenance = &maintenance;
 	range_orders = std::make_unique<ControllerOrders>(&vehicle);
 	/* Matching current/list station orders take the ordinary unchanged-order
@@ -164,8 +163,6 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	openttd_rust_script_event_bind(&events);
 	openttd_rust_script_instance_bind(&instances);
 	AircraftTestAirportFsm(&fixture->blocks);
-	leaves.rotation = [](const OpenTTDBaseStation *) noexcept { return uint8_t{0}; };
-	leaves.airport_width = leaves.airport_height = [](const OpenTTDBaseStation *) noexcept { return uint8_t{7}; };
 	AircraftTestAirportServices().dummy_fta = reinterpret_cast<const AirportFTAClass *>(&fixture->blocks);
 	leaves.airport_elements = [](const void *) noexcept { return uint8_t{1}; };
 	leaves.moving = [](const void *, uint8_t) noexcept { return OpenTTDAircraftMoving{0, 0, 16, 0}; };
@@ -173,7 +170,6 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	leaves.fta_next = [](const void *) noexcept -> const void * { return nullptr; };
 	leaves.fta_blocks = [](const void *) noexcept { return uint64_t{1} << 30; };
 	leaves.fta_position = leaves.fta_next_position = leaves.fta_heading = [](const void *) noexcept { return uint8_t{0}; };
-	leaves.airport_blocks = [](const OpenTTDBaseStation *) noexcept { return &fixture->blocks; };
 	static OpenTTDVehicleResolverServices resolver{};
 	auto &capabilities = AircraftTestCapabilities(vehicle, shared);
 	resolver.capabilities = &capabilities;
