@@ -36,7 +36,7 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 {
 	std::vector<Station *> seeds;
 	/* Reserve only the central names so the neighbourhood cases reach their predicates. */
-	for (Town *town : Town::Iterate()) for (StringID name : {STR_SV_STNAME, STR_SV_STNAME_CENTRAL}) {
+	for (Town *town : Towns().Iterate()) for (StringID name : {STR_SV_STNAME, STR_SV_STNAME_CENTRAL}) {
 		Station *st = Station562New(origin, "Owner562 seed"); FIXTURE_FIELD(st, town) = town; FIXTURE_FIELD(st, string_id) = name; seeds.push_back(st);
 	}
 	auto at = [origin](int x, int y) { return origin + TileDiffXY(x, y); };
@@ -69,7 +69,7 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	/* An industry name already used in the town suppresses mines and oilfield. */
 	Station *used = Station562New(at(18, 14), "Owner562 used-industry"); used->indtype = 0; FIXTURE_FIELD(used, town) = ClosestTownFromTile(at(17, 14), UINT_MAX); seeds.push_back(used);
 	std::vector<Station *> aliases;
-	for (Town *town : Town::Iterate()) for (StringID name = STR_SV_STNAME; name < STR_SV_STNAME_FALLBACK; ++name) if (name != STR_SV_STNAME_TRANSFER) {
+	for (Town *town : Towns().Iterate()) for (StringID name = STR_SV_STNAME; name < STR_SV_STNAME_FALLBACK; ++name) if (name != STR_SV_STNAME_TRANSFER) {
 		Station *st = Station562New(origin, "Owner562 seed"); FIXTURE_FIELD(st, town) = town; FIXTURE_FIELD(st, string_id) = name; aliases.push_back(st);
 	}
 	build(at(17, 14), "industry-used", STR_SV_STNAME_TRANSFER);
@@ -83,7 +83,7 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	StationNeed(FIXTURE_FIELD(neutral, string_id) == STR_SV_STNAME_OILFIELD && neutral->indtype == IT_INVALID, __LINE__); neutral->name = "Owner562 oilrig";
 	fmt::print(stderr, "STCMD owner562-name oilrig {} {} {}\n", neutral->index.base(), FIXTURE_FIELD(neutral, string_id), neutral->indtype);
 	/* Exhaust every default suffix using real station records, including forest aliasing. */
-	for (Town *town : Town::Iterate()) for (StringID name = STR_SV_STNAME; name < STR_SV_STNAME_FALLBACK; ++name) {
+	for (Town *town : Towns().Iterate()) for (StringID name = STR_SV_STNAME; name < STR_SV_STNAME_FALLBACK; ++name) {
 		Station *st = Station562New(origin, "Owner562 seed"); FIXTURE_FIELD(st, town) = town; FIXTURE_FIELD(st, string_id) = name; seeds.push_back(st);
 	}
 	build(at(26, 12), "exhausted", STR_SV_STNAME_FALLBACK);

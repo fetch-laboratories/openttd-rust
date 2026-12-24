@@ -138,7 +138,7 @@ pub(crate) fn cmd_industry_set_production(
                         str,
                         &[
                             Integer(u64::from(STR_TOWN_NAME.base())),
-                            Integer(u64::from(super::town_index(i, production).base())),
+                            Integer(u64::from(super::town_index(i).base())),
                             Integer(u64::from(unsafe { (*spec).name })),
                         ],
                     )

@@ -63,7 +63,7 @@ crate::abi::shared_records! {
         pub xy: TileIndex => "TileIndex",
         /// Default name (town area) of station.
         pub string_id: StringID => "StringID",
-        /// The town this station is associated with: its native shell. While a save loads it
+        /// The town this station is associated with. While a save loads it
         /// holds the reference number until pointer fixing.
         pub town: *mut TownHandle => "Town *",
         /// The owner of this station.

@@ -583,7 +583,7 @@ mod index_tests {
             let base: &'static mut [BaseTileLayout] = Box::leak(
                 (0..SIZE)
                     .map(|tile| BaseTileLayout {
-                        kind: 0,
+                        r#type: 0,
                         height: u8::from(
                             [
                                 TILE.base(),

@@ -199,6 +199,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.town_cargo_scale = &_settings_game.economy.town_cargo_scale,
 	.town_council_tolerance = &_settings_game.difficulty.town_council_tolerance,
 	.town_growth_rate = &_settings_game.economy.town_growth_rate,
+	.town_noise_population = _settings_game.economy.town_noise_population,
 	.train_acceleration_model = &_settings_game.vehicle.train_acceleration_model,
 	.train_signal_side = &_settings_game.construction.train_signal_side,
 	.tree_placer = &_settings_game.game_creation.tree_placer,

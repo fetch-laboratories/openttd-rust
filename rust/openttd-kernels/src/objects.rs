@@ -299,8 +299,6 @@ pub(crate) fn restore_after_tunnel(hidden: HiddenArea) {
 /// The native leaves of the object bodies.
 #[repr(C)]
 pub struct ObjectServices {
-    /// The town authority table, for `_cheats.magic_bulldozer.value` and `Town::index`.
-    pub authority: *const crate::town::AuthorityServices,
     /// The command table.
     pub command: *const CommandServices,
     /// The company table.
@@ -317,7 +315,7 @@ pub struct ObjectServices {
     pub restoration: *const crate::water::RestorationServices,
     /// The shared table.
     pub shared: *const Services,
-    /// The town table, for `SetWindowDirty(WC_TOWN_AUTHORITY, ...)`.
+    /// The town table, for the house table's cargo scale.
     pub towns: *const crate::town::Leaves,
 }
 
@@ -338,6 +336,13 @@ struct Ctx<'a> {
     s: &'a ObjectServices,
     /// The shared table.
     shared: &'a Services,
+}
+/// `SetWindowDirty(WC_TOWN_AUTHORITY, t->index)`.
+fn dirty_town_authority(t: *const TownHandle) {
+    crate::window_func::set_window_dirty(
+        crate::window_type::WindowClass::WC_TOWN_AUTHORITY,
+        crate::window_type::WindowNumber::from(crate::town::index(t)),
+    );
 }
 
 impl<'a> Ctx<'a> {
@@ -360,10 +365,6 @@ impl<'a> Ctx<'a> {
     fn company(self) -> &'a crate::company::Services {
         table(self.s.company)
     }
-    /// The town authority table.
-    fn authority(self) -> &'a crate::town::AuthorityServices {
-        table(self.s.authority)
-    }
     /// A native command result.
     fn cost(self, slot: *mut CommandCost) -> Cost<'a> {
         Cost(slot, table(self.s.cost))
@@ -376,18 +377,11 @@ impl<'a> Ctx<'a> {
     fn company_get(self, index: CompanyID) -> crate::company::CompanyRef {
         crate::company::CompanyRef::get(self.company().identity, index)
     }
-    /// `SetWindowDirty(WC_TOWN_AUTHORITY, t->index)`.
-    fn dirty_town_authority(self, t: *mut TownHandle) {
-        let index = self.authority().index(t);
-        (table(self.s.towns).dirty_authority)(u32::from(index.base()));
-    }
     /// `&t->statues` of the town `t`.
-    #[allow(unsafe_code, reason = "the address of a live town owner's field")]
-    fn statues(self, t: *mut TownHandle) -> *mut crate::company_type::CompanyMask {
-        let fields = crate::town::simulation((self.shared.town_owner)(t));
-        // SAFETY: `fields` addresses the live town owner's simulation fields; `CompanyMask` is
-        // its transparent `uint16_t`.
-        unsafe { ptr::addr_of_mut!((*fields).statues).cast() }
+    #[allow(unsafe_code, reason = "the address of a live town's field")]
+    fn statues(t: *mut TownHandle) -> *mut crate::company_type::CompanyMask {
+        // SAFETY: The live town; no reference is formed.
+        unsafe { &raw mut (*t).statues }
     }
 }
 
@@ -962,7 +956,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     if !OBJECT_POOL.can_allocate(1) {
         return cost.error(STR_ERROR_TOO_MANY_OBJECTS);
     }
-    if (c.shared.town_count)() == 0 {
+    if crate::town::record::TOWN_POOL.num_items() == 0 {
         return cost.error(STR_ERROR_MUST_FOUND_TOWN_FIRST);
     }
 
@@ -1539,9 +1533,9 @@ fn clear_tile_object(
 
         ObjectType::OBJECT_STATUE if flags.test(DoCommandFlag::Execute) => {
             let town = o.town();
-            let statues = c.statues(town);
+            let statues = Ctx::statues(town);
             store(statues, *load(statues).reset(map.owner(tile)));
-            c.dirty_town_authority(town);
+            dirty_town_authority(town);
         }
 
         _ => {}
@@ -2097,7 +2091,7 @@ pub(crate) fn change_tile_owner_object(
         }
     } else if r#type == ObjectType::OBJECT_STATUE {
         let t = ObjectRef::get_by_tile(&map, tile).town();
-        let statues = c.statues(t);
+        let statues = Ctx::statues(t);
         store(statues, *load(statues).reset(old_owner));
         if new_owner != Owner::INVALID_OWNER && !load(statues).test(new_owner) {
             // Transfer ownership to the new company
@@ -2107,7 +2101,7 @@ pub(crate) fn change_tile_owner_object(
             do_clear = true;
         }
 
-        c.dirty_town_authority(t);
+        dirty_town_authority(t);
     } else {
         do_clear = true;
     }
@@ -2745,12 +2739,11 @@ pub(crate) unsafe fn get_variable(
 
         // Get town zone and Manhattan distance of closest town
         0x45 => {
-            let town = (c.shared.town_owner)(t);
             // SAFETY: A live town, which the object or the closest-town search gives.
             let (zone, xy) = unsafe {
                 (
-                    crate::town::get_town_radius_group(town, scope.tile, map.dimensions),
-                    crate::town::position(town),
+                    crate::town::get_town_radius_group(t, scope.tile, map.dimensions),
+                    crate::town::position(t),
                 )
             };
             u32::from(zone.to_underlying()) << 16
@@ -2762,7 +2755,7 @@ pub(crate) unsafe fn get_variable(
         // Get square of Euclidean distance of closest town
         0x46 => {
             // SAFETY: As above.
-            let xy = unsafe { crate::town::position((c.shared.town_owner)(t)) };
+            let xy = unsafe { crate::town::position(t) };
             map.dimensions.distance_square(scope.tile, xy)
         }
 
@@ -3203,7 +3196,6 @@ crate::abi::layouts! {
         make_town,
     };
     "OpenTTDObjectServices" ["landscape"] => ObjectServices {
-        authority,
         command,
         company,
         cost,

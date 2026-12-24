@@ -34,6 +34,7 @@ use crate::game_state::GameState;
 use crate::services_assert::{native_assert, native_check};
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_type::StringID;
+use crate::town::record::TOWN_POOL;
 use std::ffi::c_void;
 
 pub(crate) mod ai_sl;
@@ -57,6 +58,7 @@ pub(crate) mod industry_sl;
 pub(crate) mod labelmaps_sl;
 pub(crate) mod league_sl;
 pub(crate) mod linkgraph_sl;
+pub(crate) mod map_sl;
 pub(crate) mod misc_sl;
 pub(crate) mod newgrf_sl;
 pub(crate) mod object;
@@ -255,6 +257,8 @@ impl SaveLoadVersion {
     const SLV_37: Self = Self(37);
     /// 40    7326
     const SLV_40: Self = Self(40);
+    /// 42    7573
+    const SLV_42: Self = Self(42);
     /// 44    8144
     const SLV_44: Self = Self(44);
     /// 45    8501
@@ -724,8 +728,6 @@ pub struct OpenTTDSaveLoadServices {
     /// The link graph schedule table, whose pools resolve `REF_LINK_GRAPH` and
     /// `REF_LINK_GRAPH_JOB` and whose leaves the link graph chunks call.
     pub schedule: *const crate::linkgraph_schedule::Services,
-    pub town_get: extern "C" fn(index: usize) -> *mut c_void,
-    pub town_index: extern "C" fn(obj: *const c_void) -> u32,
     /// `std::string` at `ptr`: `resize(length)`, then `data()`.
     pub string_resize: extern "C" fn(ptr: *mut c_void, length: usize, data: *mut *mut u8) -> bool,
     /// Replay the native diagnostic logs and assertions of an encoded fix against the
@@ -760,6 +762,10 @@ pub struct OpenTTDSaveLoadServices {
     pub descriptor_stride: usize,
     /// `&_load_check_data.grfconfig`, the preview's `NewGRF` list, which C++ still stores.
     pub load_check_grfconfig: *mut crate::newgrf_config::GRFConfigList,
+    /// `&_load_check_data.map_size_x`, the preview's map size, which C++ still stores.
+    pub load_check_map_size_x: *mut u32,
+    /// `&_load_check_data.map_size_y`.
+    pub load_check_map_size_y: *mut u32,
     /// `&_sl_native_exception`, the slot of a native frame's exception until the facade
     /// rethrows it; a script's `Save` frame catches into it.
     pub native_exception: *mut crate::script_instance::ScriptUnwind,
@@ -1090,6 +1096,20 @@ fn get_field_length() -> usize {
 fn shared_services(services: &OpenTTDSaveLoadServices) -> &crate::services::Services {
     // SAFETY: `shared` is the process-wide shared table, live for the whole program.
     unsafe { &*services.shared }
+}
+
+/// `SlCopy(values, values.size(), conv)` over `uint8_t` values; the callers' `conv` has the
+/// memory type `SLE_VAR_U8`.
+fn copy_u8(services: &OpenTTDSaveLoadServices, values: &mut [u8], conv: VarType) -> Status {
+    // SAFETY: `values` holds `values.len()` values of the memory type of `conv`.
+    unsafe { copy(services, values.as_mut_ptr().cast(), values.len(), conv) }
+}
+
+/// `SlCopy(values, values.size(), conv)` over `uint16_t` values; the callers' `conv` has the
+/// memory type `SLE_VAR_U16`.
+fn copy_u16(services: &OpenTTDSaveLoadServices, values: &mut [u16], conv: VarType) -> Status {
+    // SAFETY: `values` holds `values.len()` values of the memory type of `conv`.
+    unsafe { copy(services, values.as_mut_ptr().cast(), values.len(), conv) }
 }
 
 /// `SlCopy(values, values.size(), conv)` over `uint32_t` values; the callers' `conv` has the
@@ -1717,7 +1737,9 @@ fn reference_to_int(
         SLRefType::REF_STATION => {
             return usize::from(base_station_base::index(obj.cast()).base()) + 1;
         }
-        SLRefType::REF_TOWN => services.town_index,
+        SLRefType::REF_TOWN => {
+            return usize::from(crate::town::index(obj.cast()).base()) + 1;
+        }
         SLRefType::REF_ROADSTOPS => {
             // SAFETY: A non-null road stop reference is a live record.
             let index = unsafe { (*obj.cast::<crate::roadstop_base::RoadStop>()).index };
@@ -1879,8 +1901,10 @@ fn int_to_reference(
             .map(<*mut BaseStation>::cast::<c_void>)
             .map_err(|_index| corrupt("Referencing invalid Station".to_owned()));
     }
+    if rt == SLRefType::REF_TOWN {
+        return record_reference(&TOWN_POOL, index);
+    }
     let (get, kind) = match rt {
-        SLRefType::REF_TOWN => (services.town_get, "Town"),
         SLRefType::REF_STORAGE => (services.persistent_storage_get, "PersistentStorage"),
         _ => not_reached(services),
     };
@@ -2389,15 +2413,6 @@ pub unsafe extern "C" fn openttd_rust_saveload_iterate_array(
     }))
 }
 
-/// `SlSetLength`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_set_length(
-    services: &OpenTTDSaveLoadServices,
-    length: usize,
-) {
-    set_length(services, length);
-}
-
 /// `ReadValue`.
 ///
 /// # Safety
@@ -2717,8 +2732,6 @@ crate::abi::layouts! {
         persistent_storage_get,
         persistent_storage_index,
         schedule,
-        town_get,
-        town_index,
         string_resize,
         replay_encoded,
         string_length_check,
@@ -2734,6 +2747,8 @@ crate::abi::layouts! {
         descriptor_name,
         descriptor_stride,
         load_check_grfconfig,
+        load_check_map_size_x,
+        load_check_map_size_y,
         native_exception,
         handler_compat_description,
         handler_description,
@@ -2847,8 +2862,6 @@ mod tests {
         persistent_storage_get: unused_get,
         persistent_storage_index: unused_index,
         schedule: std::ptr::null(),
-        town_get: unused_get,
-        town_index: unused_index,
         string_resize: unused_resize,
         replay_encoded: unused_replay,
         string_length_check: within_length,
@@ -2864,6 +2877,8 @@ mod tests {
         descriptor_name: 0,
         descriptor_stride: 0,
         load_check_grfconfig: std::ptr::null_mut(),
+        load_check_map_size_x: std::ptr::null_mut(),
+        load_check_map_size_y: std::ptr::null_mut(),
         native_exception: std::ptr::null_mut(),
         handler_compat_description: unused_compat,
         handler_description: unused_description,

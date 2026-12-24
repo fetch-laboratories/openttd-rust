@@ -11,23 +11,17 @@
 #define TOWN_H
 
 #include "misc/history_type.hpp"
-#include "rust/history_adapter.hpp"
 #include "viewport_type.h"
 #include "timer/timer_game_tick.h"
 #include "town_map.h"
 #include "subsidy_type.h"
 #include "newgrf_storage.h"
 #include "cargotype.h"
-#include "rust/town_owner.hpp"
+#include "house.h"
+#include "rust/town_ffi.h"
 #include "rust/station_catchment_ffi.h"
-
-template <typename T>
-struct BuildingCounts {
-	std::vector<T> id_count{};
-	std::vector<T> class_count{};
-
-	auto operator<=>(const BuildingCounts &) const = default;
-};
+#include "rust/owned_bytes.h"
+#include "rust/pool.hpp"
 
 static const uint CUSTOM_TOWN_NUMBER_DIFFICULTY  = 4; ///< value for custom town number in difficulty settings
 static const uint CUSTOM_TOWN_MAX_NUMBER = 5000;  ///< this is the maximum number of towns a user can specify in customisation
@@ -36,9 +30,6 @@ static const uint TOWN_GROWTH_WINTER = 0xFFFFFFFE; ///< The town only needs this
 static const uint TOWN_GROWTH_DESERT = 0xFFFFFFFF; ///< The town needs the cargo for growth when on desert (any amount)
 static const uint16_t TOWN_GROWTH_RATE_NONE = 0xFFFF; ///< Special value for Town::growth_rate to disable town growth.
 static const uint16_t MAX_TOWN_GROWTH_TICKS = 930; ///< Max amount of original town ticks that still fit into uint16_t, about equal to UINT16_MAX / TOWN_GROWTH_TICKS but slightly less to simplify calculations
-
-typedef Pool<Town, TownID, 64> TownPool;
-extern TownPool _town_pool;
 
 /** Flags controlling various town behaviours. */
 enum class TownFlag : uint8_t {
@@ -50,247 +41,87 @@ enum class TownFlag : uint8_t {
 
 using TownFlags = EnumBitSet<TownFlag, uint8_t>;
 
-/** Trivial native object over the Rust allocation. Its fields have canonical
- * Rust storage; references below preserve native readers and save adapters. */
-struct TownSimulationFields {
-	ValidHistoryMask valid_history = 0;
-	TileIndex xy = INVALID_TILE;
-	uint32_t num_houses = 0, population = 0;
-	std::array<uint32_t, NUM_HOUSE_ZONES> radius{};
-	std::array<uint32_t, NUM_TAE> goal{};
-	TypedIndexContainer<std::array<int16_t, MAX_COMPANIES>, CompanyID> ratings{};
-	std::array<TransportedCargoStat<uint16_t>, NUM_TAE> received{};
-	uint16_t noise_reached = 0, time_until_rebuild = 0;
-	CompanyMask statues{}, have_ratings{};
-	TypedIndexContainer<std::array<uint8_t, MAX_COMPANIES>, CompanyID> unwanted{};
-	CompanyID exclusivity = CompanyID::Invalid();
-	uint8_t exclusive_counter = 0;
-	bool larger_town = false;
-	TownLayout layout{};
-	uint32_t townnamegrfid = 0;
-	uint16_t townnametype = 0;
-	uint32_t townnameparts = 0;
-};
-static_assert(sizeof(TownSimulationFields) == sizeof(OpenTTDTownSimulationFields));
-static_assert(alignof(TownSimulationFields) == alignof(OpenTTDTownSimulationFields));
-#define CHECK_TOWN_FIELD(field) static_assert(offsetof(TownSimulationFields, field) == offsetof(OpenTTDTownSimulationFields, field))
-CHECK_TOWN_FIELD(valid_history); CHECK_TOWN_FIELD(xy); CHECK_TOWN_FIELD(num_houses); CHECK_TOWN_FIELD(population);
-CHECK_TOWN_FIELD(radius); CHECK_TOWN_FIELD(goal); CHECK_TOWN_FIELD(ratings); CHECK_TOWN_FIELD(received);
-CHECK_TOWN_FIELD(noise_reached); CHECK_TOWN_FIELD(time_until_rebuild); CHECK_TOWN_FIELD(statues); CHECK_TOWN_FIELD(have_ratings);
-CHECK_TOWN_FIELD(unwanted); CHECK_TOWN_FIELD(exclusivity); CHECK_TOWN_FIELD(exclusive_counter); CHECK_TOWN_FIELD(larger_town); CHECK_TOWN_FIELD(layout);
-CHECK_TOWN_FIELD(townnamegrfid); CHECK_TOWN_FIELD(townnametype); CHECK_TOWN_FIELD(townnameparts);
-#undef CHECK_TOWN_FIELD
+#include "abi-record-town_history.h"
+#include "abi-record-town.h"
+#include "rust/history_adapter.hpp"
+/* Town, the town data structure, is defined in Rust (town/record.rs). */
 
-struct TownGrowthFields {
-	uint16_t counter = 0, rate = 0;
-	uint8_t funding = 0, road = 0;
-	TownFlags flags{};
-};
-static_assert(sizeof(TownGrowthFields) == sizeof(OpenTTDTownGrowthFields));
-static_assert(alignof(TownGrowthFields) == alignof(OpenTTDTownGrowthFields));
-#define CHECK_TOWN_GROWTH_FIELD(field) static_assert(offsetof(TownGrowthFields, field) == offsetof(OpenTTDTownGrowthFields, field))
-CHECK_TOWN_GROWTH_FIELD(counter); CHECK_TOWN_GROWTH_FIELD(rate); CHECK_TOWN_GROWTH_FIELD(funding); CHECK_TOWN_GROWTH_FIELD(road); CHECK_TOWN_GROWTH_FIELD(flags);
-#undef CHECK_TOWN_GROWTH_FIELD
+/** The pool with all towns: Rust's, read in place. */
+inline const RustPoolView<Town, TownID> _town_pool{openttd_rust_town_pool()};
 
-/** Data structure with cached data of towns. */
-struct TownCache {
-	uint32_t num_houses = 0; ///< Amount of houses
-	uint32_t population = 0; ///< Current population of people
-	TrackedViewportSign sign{}; ///< Location of name sign, UpdateVirtCoord updates this
-	PartsOfSubsidy part_of_subsidy{}; ///< Is this town a source/destination of a subsidy?
-	std::array<uint32_t, NUM_HOUSE_ZONES> squared_town_zone_radius{}; ///< UpdateTownRadius updates this given the house count
-	BuildingCounts<uint16_t> building_counts{}; ///< The number of each type of building in the town
+/** Percentage of the supply that was transported, as a fraction of 255. */
+inline uint8_t PctTransported(const TownSuppliedHistory &history)
+{
+	if (history.production == 0) return 0;
+	return ClampTo<uint8_t>(history.transported * 256 / history.production);
+}
 
-	auto operator<=>(const TownCache &) const = default;
-};
+/**
+ * Get the supplied cargo slot of a town for a specific cargo type.
+ * @param t The town.
+ * @param cargo CargoType to find.
+ * @return Iterator pointing to the supplied cargo slot if it exists, or the end iterator.
+ */
+inline const TownSuppliedCargo *GetCargoSupplied(const Town *t, CargoType cargo)
+{
+	if (!IsValidCargoType(cargo)) return std::end(t->supplied);
+	auto it = std::ranges::lower_bound(t->supplied, cargo, std::less{}, &TownSuppliedCargo::cargo);
+	return it == std::end(t->supplied) || it->cargo != cargo ? std::end(t->supplied) : it;
+}
 
-/** Cache facade preserves canonical scalar addresses; only the presentation and
- * nearby-station caches remain native. Debug cache snapshots copy their values. */
-struct RustTownCache {
-	uint32_t &num_houses, &population;
-	TrackedViewportSign sign{};
-	PartsOfSubsidy part_of_subsidy{};
-	std::array<uint32_t, NUM_HOUSE_ZONES> &squared_town_zone_radius;
-	RustTownBuildingCounts<uint16_t> building_counts;
-	explicit RustTownCache(TownSimulationFields &fields, OpenTTDTownState *owner) : num_houses(fields.num_houses), population(fields.population), squared_town_zone_radius(fields.radius), building_counts(owner) {}
-	TownCache Snapshot() const
-	{
-		TownCache snapshot{num_houses, population, sign, part_of_subsidy, squared_town_zone_radius};
-		snapshot.building_counts.id_count.assign(building_counts.id_count.begin(), building_counts.id_count.end());
-		snapshot.building_counts.class_count.assign(building_counts.class_count.begin(), building_counts.class_count.end());
-		return snapshot;
+/** Get the percentage of the last month's supply of a cargo that was transported, as a fraction of 255. */
+inline uint8_t GetPercentTransported(const Town *t, CargoType cargo_type)
+{
+	auto it = GetCargoSupplied(t, cargo_type);
+	return it == std::end(t->supplied) ? 0 : PctTransported(it->history[LAST_MONTH]);
+}
+
+/**
+ * Calculate the max town noise.
+ * The value is counted using the population divided by the content of the
+ * entry in town_noise_population corresponding to the town's tolerance.
+ * @param t The town.
+ * @return the maximum noise level the town will tolerate.
+ */
+inline uint16_t MaxTownNoise(const Town *t)
+{
+	if (t->cache.population == 0) return 0; // no population? no noise
+
+	/* 3 is added (the noise of the lowest airport), so the  user can at least build a small airfield. */
+	return ClampTo<uint16_t>((t->cache.population / _settings_game.economy.town_noise_population[_settings_game.difficulty.town_council_tolerance]) + 3);
+}
+
+/** The name of the town: its custom name, or its generated name, resolved when it is not cached. The view lasts until either changes. */
+inline std::string_view GetTownCachedName(const Town *t)
+{
+	auto name = openttd_rust_town_cached_name(const_cast<Town *>(t));
+	return {reinterpret_cast<const char *>(name.data), name.size};
+}
+
+/**
+ * Get the town of the given tile (Town::GetByTile).
+ * @param tile the tile to get the town from, a house or a road
+ * @return the town
+ */
+inline Town *GetTownByTile(TileIndex tile) { return _town_pool.Get(GetTownIndex(tile).base()); }
+
+/** Make the town a savegame holds in slot @a index, or raise the pool's corrupt-save error. */
+inline Town *MakeTownAtIndex(TownID index)
+{
+	Town *t = openttd_rust_town_new_at(index.base());
+	if (t == nullptr) {
+		if (index >= TownID::End()) SlErrorCorruptFmt("Town index {} out of range ({})", index.base(), TownID::End().base());
+		SlErrorCorruptFmt("Town index {} already in use", index.base());
 	}
-	bool operator==(const TownCache &other) const { return this->Snapshot() == other; }
-	friend bool operator==(const TownCache &other, const RustTownCache &cache) { return cache == other; }
-};
+	return t;
+}
 
-/** Town data structure. */
-struct Town : TownPool::PoolItem<&_town_pool> {
-	RustTownOwner growth_owner{openttd_rust_town_new()};
-	TownGrowthFields &growth = *new (openttd_rust_town_growth(growth_owner.get())) TownGrowthFields();
-	TownSimulationFields &simulation = *new (openttd_rust_town_simulation(growth_owner.get())) TownSimulationFields();
-	TileIndex &xy = simulation.xy;
-	RustTownCache cache{simulation, growth_owner.get()};
-
-	/* Town name */
-	uint32_t &townnamegrfid = simulation.townnamegrfid;
-	uint16_t &townnametype = simulation.townnametype;
-	uint32_t &townnameparts = simulation.townnameparts;
-	mutable std::string custom_name_cache{}; ///< Presentation only: preserves custom-name reference identity.
-	RustTownName name{growth_owner.get(), custom_name_cache};
-	mutable std::string cached_name{}; ///< NOSAVE: Cache of the resolved name of the town, if not using a custom town name
-
-	TownFlags &flags = growth.flags;
-
-	uint16_t &noise_reached = simulation.noise_reached;
-
-	CompanyMask &statues = simulation.statues;
-
-	/* Company ratings. */
-	CompanyMask &have_ratings = simulation.have_ratings;
-	TypedIndexContainer<std::array<uint8_t, MAX_COMPANIES>, CompanyID> &unwanted = simulation.unwanted;
-	CompanyID &exclusivity = simulation.exclusivity;
-	uint8_t &exclusive_counter = simulation.exclusive_counter;
-	TypedIndexContainer<std::array<int16_t, MAX_COMPANIES>, CompanyID> &ratings = simulation.ratings;
-
-	struct SuppliedHistory {
-		uint32_t production = 0; ///< Total produced
-		uint32_t transported = 0; ///< Total transported
-
-		uint8_t PctTransported() const
-		{
-			return openttd_rust_town_percent_transported(reinterpret_cast<const OpenTTDTownSuppliedHistory *>(this));
-		}
-	};
-
-	struct SuppliedCargo {
-		CargoType cargo = INVALID_CARGO;
-		HistoryData<SuppliedHistory> history{};
-
-		SuppliedCargo() = default;
-		SuppliedCargo(CargoType cargo) : cargo(cargo) {}
-	};
-
-	static_assert(sizeof(SuppliedHistory) == sizeof(OpenTTDTownSuppliedHistory));
-	static_assert(alignof(SuppliedHistory) == alignof(OpenTTDTownSuppliedHistory));
-	static_assert(offsetof(SuppliedHistory, production) == offsetof(OpenTTDTownSuppliedHistory, production));
-	static_assert(offsetof(SuppliedHistory, transported) == offsetof(OpenTTDTownSuppliedHistory, transported));
-	static_assert(HISTORY_RECORDS == 61 && sizeof(SuppliedCargo) == sizeof(OpenTTDTownSupplied));
-	static_assert(alignof(SuppliedCargo) == alignof(OpenTTDTownSupplied));
-	static_assert(offsetof(SuppliedCargo, cargo) == offsetof(OpenTTDTownSupplied, cargo));
-	static_assert(offsetof(SuppliedCargo, history) == offsetof(OpenTTDTownSupplied, history));
-	using SuppliedCargoes = RustTownSupplied<SuppliedCargo>;
-
-	SuppliedCargoes supplied{growth_owner.get()};
-	std::array<TransportedCargoStat<uint16_t>, NUM_TAE> &received = simulation.received;
-	std::array<uint32_t, NUM_TAE> &goal = simulation.goal;
-	ValidHistoryMask &valid_history = simulation.valid_history;
-
-	bool HasText() const { return openttd_rust_town_text(this->growth_owner.get()).size != 0; }
-	EncodedString GetText() const
-	{
-		auto view = openttd_rust_town_text(this->growth_owner.get());
-		return EncodedString(std::string(reinterpret_cast<const char *>(view.data), view.size));
-	}
-	static OpenTTDByteSpan TextView(const EncodedString &value) { return {reinterpret_cast<const uint8_t *>(value.string.data()), value.string.size()}; }
-	void SetText(const EncodedString &value) { openttd_rust_town_set_text(this->growth_owner.get(), TextView(value)); }
-
-	inline SuppliedCargo &GetOrCreateCargoSupplied(CargoType cargo)
-	{
-		assert(IsValidCargoType(cargo));
-		auto result = openttd_rust_town_supplied_entry(this->growth_owner.get(), cargo);
-		auto *entry = reinterpret_cast<SuppliedCargo *>(result.entry);
-		if (result.created) new (entry) SuppliedCargo(cargo);
-		return *entry;
-	}
-
-	inline SuppliedCargoes::const_iterator GetCargoSupplied(CargoType cargo) const
-	{
-		if (!IsValidCargoType(cargo)) return std::end(this->supplied);
-		return this->supplied.data() + openttd_rust_town_supplied_find(this->growth_owner.get(), cargo);
-	}
-
-	inline uint8_t GetPercentTransported(CargoType cargo_type) const
-	{
-		auto it = this->GetCargoSupplied(cargo_type);
-		if (it == std::end(this->supplied)) return 0;
-
-		return it->history[LAST_MONTH].PctTransported();
-	}
-
-	RustStationList<Station> stations_near{openttd_rust_town_stations_near(growth_owner.get())};
-
-	uint16_t &time_until_rebuild = simulation.time_until_rebuild;
-
-	uint16_t &grow_counter = growth.counter;
-	uint16_t &growth_rate = growth.rate;
-	uint8_t &fund_buildings_months = growth.funding;
-	uint8_t &road_build_months = growth.road;
-
-	bool &larger_town = simulation.larger_town;
-	TownLayout &layout = simulation.layout;
-
-	bool show_zone = false; ///< NOSAVE: mark town to show the local authority zone in the viewports
-
-	std::vector<PersistentStorage *> psa_list{};
-
-	/**
-	 * Creates a new town.
-	 * @param tile center tile of the town
-	 */
-	Town(TileIndex tile = INVALID_TILE)
-	{ this->xy = tile; }
-
-	TownCache CopyTownCache() const
-	{
-		return this->cache.Snapshot();
-	}
-
-	/** Destroy the town. */
-	~Town();
-
-
-	/**
-	 * Calculate the max town noise.
-	 * The value is counted using the population divided by the content of the
-	 * entry in town_noise_population corresponding to the town's tolerance.
-	 * @return the maximum noise level the town will tolerate.
-	 */
-	inline uint16_t MaxTownNoise() const
-	{
-		if (this->cache.population == 0) return 0; // no population? no noise
-
-		/* 3 is added (the noise of the lowest airport), so the  user can at least build a small airfield. */
-		return ClampTo<uint16_t>((this->cache.population / _settings_game.economy.town_noise_population[_settings_game.difficulty.town_council_tolerance]) + 3);
-	}
-
-	void UpdateVirtCoord();
-
-	inline const std::string &GetCachedName() const
-	{
-		const auto custom_name = this->name.View();
-		if (!custom_name.empty()) {
-			return this->custom_name_cache;
-		}
-		if (this->cached_name.empty()) this->FillCachedName();
-		return this->cached_name;
-	}
-
-	static inline Town *GetByTile(TileIndex tile)
-	{
-		return Town::Get(GetTownIndex(tile));
-	}
-
-	static void PostDestructor(size_t index);
-
-private:
-	void FillCachedName() const;
-};
+void UpdateTownVirtCoord(Town *t);
 
 uint32_t GetWorldPopulation();
 
 void UpdateAllTownVirtCoords();
-void ClearAllTownCachedNames();
+inline void ClearAllTownCachedNames() { openttd_rust_town_clear_cached_names(); }
 void ShowTownViewWindow(TownID town);
 void ExpandTown(Town *t);
 
@@ -371,7 +202,5 @@ inline uint16_t TownTicksToGameTicks(uint16_t ticks)
 
 RoadType GetTownRoadType();
 std::span<const DrawBuildingsTileStruct> GetTownDrawTileData();
-
-template <> struct RustHistory::Operations<Town::SuppliedHistory> : RustHistory::TownOperations {};
 
 #endif /* TOWN_H */

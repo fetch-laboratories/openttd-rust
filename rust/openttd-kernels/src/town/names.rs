@@ -5,28 +5,18 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Name validation/retry policy; native resolvers retain language/NewGRF handling.
+//! Town names (`townname.cpp`): generation, validation and retry policy. C++'s language code
+//! formats the built-in names (`get_string`).
 use super::founding::observed;
-use super::{State, TownRef};
-use crate::services::ByteSpan;
+use super::{TOWN_POOL, Town};
+use crate::industrytype::NativeVec;
+use crate::services::{ByteSpan, Services};
+use crate::strings_func::get_string;
+use crate::strings_type::{StringID, StringParameterData::Integer};
 use crate::town_type::MAX_LENGTH_TOWN_NAME_CHARS;
+use crate::townname_type::TownNameParams;
 use crate::witness as w;
 
-#[repr(C)]
-pub struct NameFrame {
-    _private: [u8; 0],
-}
-#[repr(C)]
-pub struct NameServices {
-    pub next: extern "C" fn(u32) -> TownRef,
-    pub render: extern "C" fn(
-        *mut NameFrame,
-        *const crate::townname_type::TownNameParams,
-        u32,
-        bool,
-    ) -> ByteSpan,
-    pub shared: *const crate::services::Services,
-}
 /// Read a `ByteSpan` as a byte slice.
 ///
 /// # Safety
@@ -35,36 +25,20 @@ pub(super) unsafe fn bytes<'a>(value: ByteSpan) -> &'a [u8] {
     // SAFETY: Producer guarantees readable bytes and full byte count.
     unsafe { value.bytes() }
 }
-/// # Safety
-/// The owner is live and serialized by the game mutex. Returned bytes remain valid until its next name mutation or destruction.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_name(state: *const State) -> ByteSpan {
-    unsafe { town_name(state) }
-}
 /// `Town::name`: the town's custom name, empty when it has none.
 /// # Safety
-/// The owner is live and serialized by the game mutex. Returned bytes remain valid until its next name mutation or destruction.
-pub(crate) unsafe fn town_name(state: *const State) -> ByteSpan {
-    // SAFETY: Native shell supplies its live owner, serialized by the game mutex.
-    ByteSpan::of(unsafe { &(*state).name })
-}
-/// # Safety
-/// The owner is live and exclusively mutable; input bytes are readable for this call and may alias the current name.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_set_name(state: *mut State, text: ByteSpan) {
-    unsafe { set_town_name(state, text) };
+/// The town is live. The returned view lasts until its next name mutation or destruction.
+pub(crate) unsafe fn town_name(t: *const Town) -> ByteSpan {
+    // SAFETY: The caller's contract.
+    ByteSpan::of(unsafe { &(*t).name })
 }
 /// `t->name = text`: set the town's custom name.
 /// # Safety
 /// The owner is live and exclusively mutable; input bytes are readable for this call and may alias the current name.
-pub(crate) unsafe fn set_town_name(state: *mut State, text: ByteSpan) {
-    // Copy before replacing: native assignment may pass a view of this same name.
+pub(crate) unsafe fn set_town_name(state: *mut Town, text: ByteSpan) {
     w::hit(w::TOWN_NAME_SET);
-    let name = unsafe { bytes(text) }.to_vec();
-    // SAFETY: No owner reference survives allocation or another callback.
-    unsafe {
-        (*state).name = name;
-    }
+    // SAFETY: The caller's contract; the assignment allows a view of this same name.
+    unsafe { NativeVec::assign(&raw mut (*state).name, text.data, text.size) };
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_town_names_new() -> *mut crate::townname_type::TownNames {
@@ -106,61 +80,61 @@ pub unsafe extern "C" fn openttd_rust_town_names_clear(
 }
 /// Verifies this custom name is unique. Only custom names are checked
 /// (`town_cmd.cpp::IsUniqueTownName`). Return true if the name is unique.
-pub(super) unsafe fn is_unique_town_name(s: &NameServices, name: ByteSpan) -> bool {
-    for town in super::iterate_refs(|from| observed!((s.next)(from))) {
-        // SAFETY: Iteration supplies a live owner; borrow ends before next callback.
-        let equal = unsafe { !(*town.state).name.is_empty() && (*town.state).name == bytes(name) };
-        if equal {
-            return false;
-        }
-    }
-    true
+pub(super) unsafe fn is_unique_town_name(name: ByteSpan) -> bool {
+    // SAFETY: Each live town's name is read while nothing changes it; `name` is readable.
+    TOWN_POOL.iter().all(|t| unsafe {
+        let custom = bytes(town_name(t));
+        custom.is_empty() || custom != bytes(name)
+    })
 }
-/// `townname.cpp::GetTownName`: render the specified parameters and encoded parts.
-unsafe fn get_town_name(
-    s: &NameServices,
-    frame: *mut NameFrame,
-    params: &crate::townname_type::TownNameParams,
-    seed: u32,
-    other: bool,
-    text: &mut Vec<u8>,
-) -> ByteSpan {
+/// `townname.cpp::GetTownName`: the town name for the given parameters and parts.
+#[expect(
+    unsafe_code,
+    reason = "reads the town-name list under the game-state mutex"
+)]
+fn get_town_name(params: &TownNameParams, townnameparts: u32) -> Vec<u8> {
     if params.grfid == 0 {
-        return observed!((s.render)(frame, params, seed, other));
+        return observed!(get_string(
+            StringID::from_base(u32::from(params.r#type)),
+            [Integer(u64::from(townnameparts))]
+        ));
     }
-    text.clear();
+    let mut text = Vec::new();
+    // SAFETY: The caller holds the game-state mutex, which serializes the town-name list.
     unsafe {
         crate::newgrf_townname::grf_town_name_generate(
             &mut |part| text.extend_from_slice(part),
             params.grfid,
             params.r#type,
-            seed,
+            townnameparts,
         );
     }
-    ByteSpan {
-        data: text.as_ptr(),
-        size: text.len(),
-    }
+    text
+}
+/// `townname.cpp::GetTownName`: the generated name of the given town.
+/// # Safety
+/// `t` is a live town.
+#[expect(unsafe_code, reason = "field loads of the live town")]
+pub(super) unsafe fn get_town_name_of(t: *const Town) -> Vec<u8> {
+    // SAFETY: The caller's contract; the borrow ends before the generator runs.
+    let (params, townnameparts) = unsafe { (TownNameParams::from_town(&*t), (*t).townnameparts) };
+    get_town_name(&params, townnameparts)
 }
 
 /// Verifies the town name is valid and unique (`townname.cpp::VerifyTownName`).
 /// `seed` holds the random bits; `names`, when present, checks a generated name's
 /// uniqueness against the set. Return true iff the name is valid and unique.
 pub(super) unsafe fn verify_town_name(
-    s: &NameServices,
-    frame: *mut NameFrame,
+    s: &Services,
     seed: u32,
-    params: *const crate::townname_type::TownNameParams,
+    params: *const TownNameParams,
     names: *mut crate::townname_type::TownNames,
 ) -> bool {
-    let mut candidate_text = Vec::new();
-    let mut other_text = Vec::new();
-    let candidate = unsafe { get_town_name(s, frame, &*params, seed, false, &mut candidate_text) };
+    // SAFETY: The caller's live parameters.
+    let candidate = get_town_name(unsafe { &*params }, seed);
     // Check size and width.
-    if observed!((unsafe { &*s.shared }.utf8_length)(
-        candidate.data,
-        candidate.size
-    )) >= MAX_LENGTH_TOWN_NAME_CHARS as usize
+    if observed!((s.utf8_length)(candidate.as_ptr(), candidate.len()))
+        >= MAX_LENGTH_TOWN_NAME_CHARS as usize
     {
         return false;
     }
@@ -168,26 +142,25 @@ pub(super) unsafe fn verify_town_name(
         // SAFETY: Invocation-local scratch. Like std::set::find, rejected names
         // allocate no additional buffer; an accepted name alone becomes owned.
         unsafe {
-            if (*names).contains(bytes(candidate)) {
+            if (*names).contains(&candidate) {
                 return false;
             }
-            (*names).insert(bytes(candidate).to_vec());
+            (*names).insert(candidate);
         }
         return true;
     }
-    for town in super::iterate_refs(|from| observed!((s.next)(from))) {
+    for t in TOWN_POOL.iter() {
         // We cannot just compare the numbers: several numbers may map to one name.
-        // SAFETY: Short canonical name observation before resolver reentry.
-        let custom = unsafe { town_name(town.state) };
-        let other = if custom.size == 0 {
-            let params = unsafe { crate::townname_type::TownNameParams::from_town(&*town.state) };
-            let seed = unsafe { (*town.state).simulation.townnameparts };
-            unsafe { get_town_name(s, frame, &params, seed, true, &mut other_text) }
-        } else {
-            custom
+        // SAFETY: A live town; the view of its custom name ends with the comparison, and none is
+        // held across the generator.
+        let duplicate = unsafe {
+            if (*t).name.is_empty() {
+                get_town_name_of(t) == candidate
+            } else {
+                bytes(town_name(t)) == candidate
+            }
         };
-        // Native candidate and other-name rendering have distinct stack strings.
-        if unsafe { bytes(candidate) == bytes(other) } {
+        if duplicate {
             w::hit(w::TOWN_NAME_DUPLICATE);
             return false;
         }
@@ -198,8 +171,7 @@ pub(super) unsafe fn verify_town_name(
 /// If a name is generated, it is stored in `result`; `names`, when present, checks
 /// its uniqueness against the set. Return true iff a name was generated.
 pub(super) unsafe fn generate_town_name(
-    s: &NameServices,
-    frame: *mut NameFrame,
+    s: &Services,
     random: *mut crate::random_func::Randomizer,
     result: *mut u32,
     params: *const crate::townname_type::TownNameParams,
@@ -212,8 +184,8 @@ pub(super) unsafe fn generate_town_name(
     for _ in 0..1000 {
         // SAFETY: The caller's live randomizer, which nothing else draws from during the call.
         let seed = unsafe { &mut *random }.next();
-        // SAFETY: Call-local frames/scratch; successful seeds alone update output.
-        if unsafe { verify_town_name(s, frame, seed, params, names) } {
+        // SAFETY: Call-local scratch; successful seeds alone update output.
+        if unsafe { verify_town_name(s, seed, params, names) } {
             unsafe {
                 result.write(seed);
             }
@@ -226,46 +198,38 @@ pub(super) unsafe fn generate_town_name(
 }
 
 /// # Safety
-/// Tables, rendering frame and parameters remain live. Optional scratch is exclusively owned; rendering frames keep candidate and other bytes distinct.
+/// The table and parameters remain live. Optional scratch is exclusively owned.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_verify_name_abi(
-    s: *const NameServices,
-    frame: *mut NameFrame,
+    s: *const Services,
     seed: u32,
     params: *const crate::townname_type::TownNameParams,
     names: *mut crate::townname_type::TownNames,
 ) -> u8 {
-    u8::from(unsafe { verify_town_name(&*s, frame, seed, params, names) })
+    // SAFETY: This function's contract.
+    u8::from(unsafe { verify_town_name(&*s, seed, params, names) })
 }
 /// # Safety
-/// Tables, frames, Randomizer and output remain live and writable as applicable. Optional scratch is exclusive; rejected seeds leave output untouched.
+/// The table, Randomizer and output remain live and writable as applicable. Optional scratch is exclusive; rejected seeds leave output untouched.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_generate_name_abi(
-    s: *const NameServices,
-    frame: *mut NameFrame,
+    s: *const Services,
     random: *mut crate::random_func::Randomizer,
     result: *mut u32,
     params: *const crate::townname_type::TownNameParams,
     names: *mut crate::townname_type::TownNames,
 ) -> u8 {
-    u8::from(unsafe { generate_town_name(&*s, frame, random, result, params, names) })
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDTownNameServices" ["probe"] => NameServices {
-        next,
-        render,
-        shared,
-    };
+    // SAFETY: This function's contract.
+    u8::from(unsafe { generate_town_name(&*s, random, result, params, names) })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::town_type::TownID;
     #[test]
     fn canonical_name_retains_all_bytes_and_self_assignment() {
-        let mut owner = State::default();
+        let mut owner = super::super::record::fixture::town(TownID::from_base(0));
         let input: Vec<u8> = (0..=255).collect();
         unsafe {
             set_town_name(
@@ -286,7 +250,7 @@ mod tests {
                     size: 0,
                 },
             );
-            assert_eq!(owner.name, [] as [u8; 0]);
+            assert!(owner.name.is_empty());
         }
     }
 }

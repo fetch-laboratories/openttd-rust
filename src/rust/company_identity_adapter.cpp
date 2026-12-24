@@ -46,7 +46,6 @@ const OpenTTDFaceServices &GetRustFaceServices() noexcept
 const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept
 {
 	static const OpenTTDCompanyIdentityServices services{
-	.authority = &GetRustTownAuthorityServices(),
 	.capabilities = &GetRustEngineCapabilitiesServices(),
 	.commands = &GetRustCommandServices(),
 	.faces = &GetRustFaceServices(),

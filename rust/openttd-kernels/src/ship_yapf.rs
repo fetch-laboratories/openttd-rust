@@ -1199,7 +1199,7 @@ mod tests {
         let base = Box::leak(
             (0..64 * 64)
                 .map(|_| crate::map_func::BaseTileLayout {
-                    kind: crate::tile_type::TileType::MP_WATER.to_underlying() << 4,
+                    r#type: crate::tile_type::TileType::MP_WATER.to_underlying() << 4,
                     height: 0,
                     m2: 0,
                     m1: 0,

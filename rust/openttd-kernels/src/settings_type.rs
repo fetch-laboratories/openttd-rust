@@ -195,6 +195,8 @@ crate::abi::shared_records! {
         pub town_cargo_scale: *const u16,
         pub town_council_tolerance: *const u8,
         pub town_growth_rate: *const u8,
+        /// The four elements, indexed by `town_council_tolerance`.
+        pub town_noise_population: *const u16,
         pub train_acceleration_model: *const u8,
         pub train_signal_side: *const u8,
         pub tree_placer: *const u8,
@@ -1019,6 +1021,7 @@ impl SettingAddresses {
         town_cargo_scale: std::ptr::null(),
         town_council_tolerance: std::ptr::null(),
         town_growth_rate: std::ptr::null(),
+        town_noise_population: std::ptr::null(),
         train_acceleration_model: std::ptr::null(),
         train_signal_side: std::ptr::null(),
         tree_placer: std::ptr::null(),

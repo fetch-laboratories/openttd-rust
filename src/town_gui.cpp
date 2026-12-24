@@ -110,7 +110,7 @@ private:
 public:
 	TownAuthorityWindow(WindowDesc &desc, WindowNumber window_number) : Window(desc)
 	{
-		this->town = Town::Get(window_number);
+		this->town = _town_pool.Get(window_number);
 		this->enabled_actions = GetEnabledActions();
 
 		auto realtime = TimerGameEconomy::UsingWallclockUnits();
@@ -355,7 +355,7 @@ public:
 	{
 		this->CreateNestedTree();
 
-		this->town = Town::Get(window_number);
+		this->town = _town_pool.Get(window_number);
 
 		this->FinishInitNested(window_number);
 
@@ -369,7 +369,7 @@ public:
 
 	void Close([[maybe_unused]] int data = 0) override
 	{
-		SetViewportCatchmentTown(Town::Get(this->window_number), false);
+		SetViewportCatchmentTown(_town_pool.Get(this->window_number), false);
 		this->Window::Close();
 	}
 
@@ -402,7 +402,7 @@ public:
 		for (auto tpe : {TPE_PASSENGERS, TPE_MAIL}) {
 			for (const CargoSpec *cs : CargoSpec::town_production_cargoes[tpe]) {
 				CargoType cargo_type = cs->Index();
-				auto it = this->town->GetCargoSupplied(cargo_type);
+				auto it = GetCargoSupplied(this->town, cargo_type);
 				if (it == std::end(this->town->supplied)) {
 					DrawString(tr, GetString(str_last_period, 1ULL << cargo_type, 0, 0));
 				} else {
@@ -463,12 +463,12 @@ public:
 
 		/* only show the town noise, if the noise option is activated. */
 		if (_settings_game.economy.station_noise_level) {
-			DrawString(tr, GetString(STR_TOWN_VIEW_NOISE_IN_TOWN, this->town->noise_reached, this->town->MaxTownNoise()));
+			DrawString(tr, GetString(STR_TOWN_VIEW_NOISE_IN_TOWN, this->town->noise_reached, MaxTownNoise(this->town)));
 			tr.top += GetCharacterHeight(FS_NORMAL);
 		}
 
-		if (this->town->HasText()) {
-			tr.top = DrawStringMultiLine(tr, this->town->GetText().GetDecodedString(), TC_BLACK);
+		if (!this->town->text.empty()) {
+			tr.top = DrawStringMultiLine(tr, this->town->text.GetDecodedString(), TC_BLACK);
 		}
 	}
 
@@ -492,7 +492,7 @@ public:
 				break;
 
 			case WID_TV_CATCHMENT:
-				SetViewportCatchmentTown(Town::Get(this->window_number), !this->IsWidgetLowered(WID_TV_CATCHMENT));
+				SetViewportCatchmentTown(_town_pool.Get(this->window_number), !this->IsWidgetLowered(WID_TV_CATCHMENT));
 				break;
 
 			case WID_TV_EXPAND: // expand town - only available on Scenario editor
@@ -551,8 +551,8 @@ public:
 
 		if (_settings_game.economy.station_noise_level) aimed_height += GetCharacterHeight(FS_NORMAL);
 
-		if (this->town->HasText()) {
-			aimed_height += GetStringHeight(this->town->GetText().GetDecodedString(), width - WidgetDimensions::scaled.framerect.Horizontal());
+		if (!this->town->text.empty()) {
+			aimed_height += GetStringHeight(this->town->text.GetDecodedString(), width - WidgetDimensions::scaled.framerect.Horizontal());
 		}
 
 		return aimed_height;
@@ -739,15 +739,15 @@ private:
 	{
 		if (this->towns.NeedRebuild()) {
 			this->towns.clear();
-			this->towns.reserve(Town::GetNumItems());
+			this->towns.reserve(_town_pool.GetNumItems());
 
-			for (const Town *t : Town::Iterate()) {
+			for (const Town *t : _town_pool.Iterate()) {
 				if (this->string_filter.IsEmpty()) {
 					this->towns.push_back(t);
 					continue;
 				}
 				this->string_filter.ResetState();
-				this->string_filter.AddLine(t->GetCachedName());
+				this->string_filter.AddLine(GetTownCachedName(t));
 				if (this->string_filter.GetState()) this->towns.push_back(t);
 			}
 
@@ -762,7 +762,7 @@ private:
 	/** Sort by town name */
 	static bool TownNameSorter(const Town * const &a, const Town * const &b, const bool &)
 	{
-		return StrNaturalCompare(a->GetCachedName(), b->GetCachedName()) < 0; // Sort by name (natural sorting).
+		return StrNaturalCompare(GetTownCachedName(a), GetTownCachedName(b)) < 0; // Sort by name (natural sorting).
 	}
 
 	/** Sort by population (default descending, as big towns are of the most interest). */
@@ -818,7 +818,7 @@ public:
 	{
 		switch (widget) {
 			case WID_TD_CAPTION:
-				return GetString(STR_TOWN_DIRECTORY_CAPTION, this->vscroll->GetCount(), Town::GetNumItems());
+				return GetString(STR_TOWN_DIRECTORY_CAPTION, this->vscroll->GetCount(), _town_pool.GetNumItems());
 
 			case WID_TD_WORLD_POPULATION:
 				return GetString(STR_TOWN_POPULATION, GetWorldPopulation());
@@ -1065,7 +1065,7 @@ void CcFoundTown(Commands, const CommandCost &result, TileIndex tile)
 
 void CcFoundRandomTown(Commands, const CommandCost &result, Money, TownID town_id)
 {
-	if (result.Succeeded()) ScrollMainWindowToTile(Town::Get(town_id)->xy);
+	if (result.Succeeded()) ScrollMainWindowToTile(_town_pool.Get(town_id.base())->xy);
 }
 
 static constexpr std::initializer_list<NWidgetPart> _nested_found_town_widgets = {
@@ -1263,7 +1263,7 @@ public:
 				break;
 
 			case WID_TF_EXPAND_ALL_TOWNS:
-				for (Town *t : Town::Iterate()) {
+				for (Town *t : _town_pool.Iterate()) {
 					Command<CMD_EXPAND_TOWN>::Do(DoCommandFlag::Execute, t->index, 0, FoundTownWindow::expand_modes);
 				}
 				break;

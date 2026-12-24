@@ -38,6 +38,18 @@ pub struct TrackedViewportSign {
     /// Are the sign data valid for use with the `_viewport_sign_kdtree`?
     pub kdtree_valid: bool,
 }
+impl TrackedViewportSign {
+    /// The members' defaults.
+    pub(crate) const fn new() -> Self {
+        Self {
+            center: 0,
+            top: 0,
+            width_normal: 0,
+            width_small: 0,
+            kdtree_valid: false,
+        }
+    }
+}
 
 crate::abi::layouts! {
     fn abi_layout;

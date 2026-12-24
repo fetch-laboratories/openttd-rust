@@ -65,8 +65,6 @@ struct OpenTTDSaveLoadServices {
 	void *(*persistent_storage_get)(size_t index);
 	uint32_t (*persistent_storage_index)(const void *obj);
 	const struct OpenTTDScheduleServices *schedule; ///< The link graph schedule table, whose pools resolve REF_LINK_GRAPH and REF_LINK_GRAPH_JOB and whose leaves the link graph chunks call.
-	void *(*town_get)(size_t index);
-	uint32_t (*town_index)(const void *obj);
 	bool (*string_resize)(void *ptr, size_t length, uint8_t **data);
 	bool (*replay_encoded)(const uint8_t *input, size_t length, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics); ///< The native diagnostic logs and assertions of an encoded fix of input.
 	bool (*string_length_check)(size_t length); ///< std::string::resize(length)'s length_error when length exceeds max_size().
@@ -86,6 +84,8 @@ struct OpenTTDSaveLoadServices {
 	size_t descriptor_name;
 	size_t descriptor_stride;
 	RustVector<struct GRFConfig *> *load_check_grfconfig; ///< &_load_check_data.grfconfig, the preview's NewGRF list.
+	uint32_t *load_check_map_size_x; ///< &_load_check_data.map_size_x, the preview's map size.
+	uint32_t *load_check_map_size_y; ///< &_load_check_data.map_size_y.
 	struct ScriptUnwind *native_exception; ///< &_sl_native_exception, where a script's Save frame keeps its exception.
 
 	/* SaveLoadHandler frames on sld->handler. */

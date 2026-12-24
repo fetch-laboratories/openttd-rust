@@ -72,7 +72,8 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{DiagonalTileArea, OrthogonalTileArea, TileIterator};
-use crate::town::{RatedTown, RatingChange, TownRatingCheckType, make_default_name};
+use crate::town::record::TOWN_POOL;
+use crate::town::{RatingChange, TownRatingCheckType, make_default_name};
 use crate::town_type::TownHandle;
 use crate::town_type::{
     RATING_ROAD_DOWN_STEP_EDGE, RATING_ROAD_DOWN_STEP_INNER, RATING_ROAD_MINIMUM, TownID,
@@ -152,8 +153,6 @@ crate::abi::service_table! {
     /// Immutable native service table: the native callees of the road commands that have no
     /// Rust port.
     "OpenTTDRoadCommandServices" ["road_command"] => pub struct RoadCommandServices {
-        /// The local authority table.
-        pub authority: *const crate::town::AuthorityServices,
         /// `SetRoadDepotExitDirection`.
         pub depot_exit: extern "C" fn(u32, u8),
         /// `_settings_game.construction.extra_dynamite`.
@@ -166,10 +165,6 @@ crate::abi::service_table! {
         pub rail_commands: *const RailCommandServices,
         /// `SetTownIndex`.
         pub set_town: extern "C" fn(u32, u16),
-        /// The town table.
-        pub town: *const crate::town::Leaves,
-        /// `Town::IsValidID`.
-        pub town_valid: extern "C" fn(u16) -> bool,
     }
 }
 
@@ -399,9 +394,6 @@ impl CompanyRef {
     }
 }
 
-/// A town's owner, resolved at its first access in the entry.
-type TownOwner = std::cell::OnceCell<*mut crate::town::State>;
-
 /// `CanConvertUnownedRoadType`: checks the tile and returns whether the current player is
 /// allowed to convert the roadtype to another roadtype without taking ownership.
 fn can_convert_unowned_road_type(owner: Owner, rtt: RoadTramType) -> bool {
@@ -416,17 +408,15 @@ struct Ctx<'a> {
     rail: &'a RailMapServices,
     cost: &'a CommandCostServices,
     command: &'a CommandServices,
-    town: &'a crate::town::Leaves,
-    authority: &'a crate::town::AuthorityServices,
     train: &'a crate::train::Leaves,
     world: World<'a>,
 }
 
 /// The entry's tables, and the operations whose native contracts hold for the synchronous
-/// entry: company counters, scratch results, the town owner and the nested rail command.
+/// entry: company counters, scratch results, towns and the nested rail command.
 #[allow(
     unsafe_code,
-    reason = "the native tables, company infrastructure, town owners and scratch results of the synchronous entry"
+    reason = "the native tables, company infrastructure, towns and scratch results of the synchronous entry"
 )]
 impl<'a> Ctx<'a> {
     /// The entry's context over the road command table and the tables it names.
@@ -441,8 +431,6 @@ impl<'a> Ctx<'a> {
             rail: unsafe { &*r.rail },
             cost: unsafe { &*r.cost },
             command: unsafe { &*r.command },
-            town: unsafe { &*s.town },
-            authority: unsafe { &*s.authority },
             train: unsafe { &*r.train },
             world: World::new(shared),
         }
@@ -467,49 +455,26 @@ impl<'a> Ctx<'a> {
         // SAFETY: the command table lends the immutable process-lifetime company table.
         unsafe { &*(self.command.company)() }
     }
-    /// `CheckforTownRating(flags, t, type)` into `out`; `owner` holds `t`'s owner once it
-    /// resolves.
+    /// `CheckforTownRating(flags, t, type)` into `out`.
     fn check_for_town_rating(
         &self,
         out: Cost<'_>,
         flags: DoCommandFlags,
         t: *const TownHandle,
         kind: TownRatingCheckType,
-        owner: &TownOwner,
     ) {
         // SAFETY: `t` is a live native town or null; the tables and `out` are live.
         unsafe {
-            crate::town::check_for_town_rating_resolving(
-                self.authority,
-                self.shared,
-                self.cost,
-                out.0,
-                flags,
-                crate::town::ResolvingTown { town: t, owner },
-                kind,
-            );
+            crate::town::check_for_town_rating(self.shared, self.cost, out.0, flags, t, kind);
         }
     }
-    /// `ChangeTownRating(t, add, max, flags)` of the live town `t`, whose owner resolves at
-    /// its first access in the entry.
-    fn change_town_rating(
-        &self,
-        t: *const TownHandle,
-        owner: &TownOwner,
-        add: i32,
-        max: i32,
-        flags: DoCommandFlags,
-    ) {
-        // SAFETY: the owner's access ends before the dirty-window service.
+    /// `ChangeTownRating(t, add, max, flags)` of the live town `t`.
+    fn change_town_rating(&self, t: *const TownHandle, add: i32, max: i32, flags: DoCommandFlags) {
+        // SAFETY: the town's access ends before the dirty-window service.
         unsafe {
             crate::town::change_town_rating(
-                self.town,
                 self.shared,
-                RatedTown {
-                    state: *owner.get_or_init(|| (self.shared.town_owner)(t)),
-                    id: self.authority.index(t),
-                    shell: t,
-                },
+                t.cast_mut(),
                 RatingChange {
                     company: self.current_company(),
                     add,
@@ -521,14 +486,13 @@ impl<'a> Ctx<'a> {
         }
     }
     /// `DistanceSquare(tile, town->xy) > town->cache.squared_town_zone_radius[to_underlying(HouseZone::TownEdge)]`
-    /// of the live town `town`, whose owner resolves here.
+    /// of the live town `town`.
     fn is_beyond_town_edge(&self, tile: TileIndex, town: *const TownHandle) -> bool {
-        let owner = (self.shared.town_owner)(town);
-        // SAFETY: the live town's owner; the two field reads end here.
+        // SAFETY: the live town; the two field reads end here.
         let (xy, radius) = unsafe {
             (
-                crate::town::position(owner),
-                crate::town::squared_town_zone_radius(owner, HouseZone::TownEdge),
+                crate::town::position(town),
+                crate::town::squared_town_zone_radius(town, HouseZone::TownEdge),
             )
         };
         self.map().distance_square(tile, xy) > radius
@@ -762,8 +726,7 @@ impl<'a> Ctx<'a> {
 
         /* check if you're allowed to remove the street owned by a town
          * removal allowance depends on difficulty setting */
-        let owner = TownOwner::new();
-        self.check_for_town_rating(out, flags, t, TownRatingCheckType::RoadRemove, &owner);
+        self.check_for_town_rating(out, flags, t, TownRatingCheckType::RoadRemove);
         if out.failed() {
             return;
         }
@@ -812,12 +775,12 @@ impl<'a> Ctx<'a> {
                 return (self.cost.error_param)(
                     out.0,
                     STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
-                    u64::from(self.authority.index(t).base()),
+                    u64::from(crate::town::index(t).base()),
                 );
             }
             rating_decrease = RATING_ROAD_DOWN_STEP_INNER;
         }
-        self.change_town_rating(t, &owner, rating_decrease, RATING_ROAD_MINIMUM, flags);
+        self.change_town_rating(t, rating_decrease, RATING_ROAD_MINIMUM, flags);
 
         out.zero();
     }
@@ -1068,7 +1031,7 @@ impl<'a> Ctx<'a> {
                                     if town.is_null() {
                                         TownID::Invalid
                                     } else {
-                                        self.authority.index(town)
+                                        crate::town::index(town)
                                     },
                                 );
                             }
@@ -1303,7 +1266,7 @@ impl<'a> Ctx<'a> {
         /* Road pieces are max 4 bitset values (NE, NW, SE, SW) and town can only be non-zero
          * if a non-company is building the road */
         if (self.company_is_valid_id(company) && town_id != TownID::Invalid)
-            || (company == Owner::OWNER_TOWN && !(self.s.town_valid)(town_id.base()))
+            || (company == Owner::OWNER_TOWN && TOWN_POOL.get_if_valid(town_id).is_none())
             || (company == Owner::OWNER_DEITY && town_id != TownID::Invalid)
         {
             return cmd_error(cost);
@@ -1314,7 +1277,7 @@ impl<'a> Ctx<'a> {
             town_id = if town.is_null() {
                 TownID::Invalid
             } else {
-                self.authority.index(town)
+                crate::town::index(town)
             };
 
             if company == Owner::OWNER_DEITY {
@@ -2367,7 +2330,7 @@ impl<'a> Ctx<'a> {
                     let town =
                         crate::town::spatial::calc_closest_town_from_tile(self.shared, t, u32::MAX);
                     if !town.is_null() {
-                        tid = self.authority.index(town);
+                        tid = crate::town::index(town);
                     }
                 }
                 self.set_town_index(t, tid);
@@ -2731,7 +2694,6 @@ impl<'a> Ctx<'a> {
                         } else {
                             TownRatingCheckType::RoadRemove
                         },
-                        &TownOwner::new(),
                     );
                     if ret.failed() {
                         error.take(ret);

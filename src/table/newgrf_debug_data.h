@@ -206,7 +206,7 @@ class NIHHouse : public NIHelper {
 	uint Resolve(uint index, uint var, uint param, bool &avail) const override
 	{
 		TileIndex tile{index};
-		HouseResolverObject ro(GetHouseType(tile), tile, Town::GetByTile(tile));
+		HouseResolverObject ro(GetHouseType(tile), tile, GetTownByTile(tile));
 		return ro.GetScope(VSG_SCOPE_SELF)->GetVariable(var, param, avail);
 	}
 };
@@ -579,9 +579,9 @@ static const NIVariable _niv_towns[] = {
 };
 
 class NIHTown : public NIHelper {
-	bool IsInspectable(uint index) const override        { return Town::IsValidID(index); }
+	bool IsInspectable(uint index) const override        { return _town_pool.IsValidID(index); }
 	uint GetParent(uint) const override                  { return UINT32_MAX; }
-	const void *GetInstance(uint index)const override    { return Town::Get(index); }
+	const void *GetInstance(uint index)const override    { return _town_pool.Get(index); }
 	const void *GetSpec(uint) const override             { return nullptr; }
 	std::string GetName(uint index) const override       { return GetString(STR_TOWN_NAME, index); }
 	uint32_t GetGRFID(uint) const override               { return 0; }
@@ -590,13 +590,13 @@ class NIHTown : public NIHelper {
 
 	uint Resolve(uint index, uint var, uint param, bool &avail) const override
 	{
-		TownResolverObject ro(nullptr, Town::Get(index), true);
+		TownResolverObject ro(nullptr, _town_pool.Get(index), true);
 		return ro.GetScope(VSG_SCOPE_SELF)->GetVariable(var, param, avail);
 	}
 
 	const std::span<int32_t> GetPSA(uint index, uint32_t grfid) const override
 	{
-		Town *t = Town::Get(index);
+		Town *t = _town_pool.Get(index);
 
 		for (const auto &it : t->psa_list) {
 			if (it->Record().base.grfid == grfid) return it->Record().storage;

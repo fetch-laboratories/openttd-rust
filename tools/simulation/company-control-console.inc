@@ -4,6 +4,7 @@
 #include "vehicle-record-fixture.hpp"
 #include "network/network_type.h"
 #include "town.h"
+#include "industry-pool-fixture.hpp"
 #include "window_func.h"
 
 static bool _company_control_capture = false, _company_control_transfer = false;
@@ -81,7 +82,7 @@ static void CompanyControlProbe()
 		fmt::print(stderr, "COMPANY-CONTROL local {} {}\n", target.base(), switching);
 	}
 	_company_control_coloured = nullptr;
-	const Town *town = *Town::Iterate().begin();
+	const Town *town = *Towns().Iterate().begin();
 	for (CompanyID observer : {CompanyID(0), COMPANY_SPECTATOR}) {
 		_local_company = observer;
 		for (Owner owner : {CompanyID(0), CompanyID(1), OWNER_NONE, OWNER_TOWN}) {

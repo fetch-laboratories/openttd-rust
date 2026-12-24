@@ -17,7 +17,6 @@ use crate::test_tables::{SHARED, TOWN_LEAVES};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::ptr;
 
 const ORACLE: &str = include_str!("tunnel-oracle.txt");
 const TOWN: u32 = 17;
@@ -103,11 +102,7 @@ extern "C" fn road_info(id: u8) -> RoadChoice {
 }
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static OWNER: RefCell<State> = RefCell::new(State::default());
-}
-extern "C" fn town_owner_by_id(id: u32) -> *mut State {
-    assert_eq!(id, TOWN);
-    OWNER.with(RefCell::as_ptr)
+    static OWNER: RefCell<Town> = RefCell::new(Town::default());
 }
 extern "C" fn build_tunnel(tile: u32, road_type: u32, execute: u32) -> bool {
     trace([5, 0, tile, road_type, execute, 0, 0]);
@@ -122,10 +117,6 @@ extern "C" fn build_tunnel(tile: u32, road_type: u32, execute: u32) -> bool {
 extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     with(|w| w.draws += 1);
     0
-}
-extern "C" fn town_by_id(id: u32) -> *mut crate::town_type::TownHandle {
-    assert_eq!(id, TOWN);
-    ptr::NonNull::dangling().as_ptr()
 }
 extern "C" fn tile_valid(id: u32) -> bool {
     at(id).valid
@@ -193,7 +184,7 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
                 m8: 0,
             });
             base.resize_with(1 << 20, || crate::map_func::BaseTileLayout {
-                kind: TileType::MP_CLEAR.to_underlying() << 4,
+                r#type: TileType::MP_CLEAR.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -203,7 +194,7 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
             });
         }
         for index in written.drain(..) {
-            base[index as usize].kind = TileType::MP_CLEAR.to_underlying() << 4;
+            base[index as usize].r#type = TileType::MP_CLEAR.to_underlying() << 4;
             base[index as usize].m5 = 0;
             extended[index as usize].m6 = 0;
         }
@@ -211,7 +202,7 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
             let Some(fields) = base.get_mut(index as usize) else {
                 continue;
             };
-            fields.kind = tile.kind.to_underlying() << 4;
+            fields.r#type = tile.kind.to_underlying() << 4;
             if tile.kind == TileType::MP_ROAD {
                 let road_tile_type = if tile.stop == 3 {
                     crate::road_map::RoadTileType::Depot
@@ -255,22 +246,20 @@ fn run(world: World) -> String {
     install_map(&world.tiles);
     WORLD.with(|slot| *slot.borrow_mut() = Some(world));
     OWNER.with(|owner| {
-        *owner.borrow_mut() = State::default();
-        owner.borrow_mut().simulation.population = population;
+        *owner.borrow_mut() = Town::default();
+        owner.borrow_mut().cache.population = population;
     });
     let mut leaves = TOWN_LEAVES;
     leaves.map_log_x = map_log_x;
     leaves.road_info = road_info;
     leaves.build_tunnel = build_tunnel;
     let mut services = SHARED;
-    services.town_owner_by_id = town_owner_by_id;
     services.map = crate::map_func::fixture::statics();
     services.settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
         allow_town_level_crossings: Box::leak(Box::new(with(|w| w.allow_crossings))),
         ..crate::settings_type::SettingAddresses::NULL
     }));
     services.random = random;
-    services.town_by_id = town_by_id;
     services.tile_valid = tile_valid;
     services.tile_slope = tile_slope;
     services.tile_z = tile_z;
@@ -278,11 +267,13 @@ fn run(world: World) -> String {
     let mut engine = engine(&raw const leaves, &raw const services);
     engine.build_road = build_road;
     let t = TownID::from_base(TOWN as u16);
-    let result = engine.bind(t).grow_town_with_tunnel(
-        t,
-        TileIndex::from_base(START),
-        DiagDirection::from_underlying(direction as u8),
-    );
+    let result = engine
+        .bind(OWNER.with(RefCell::as_ptr))
+        .grow_town_with_tunnel(
+            t,
+            TileIndex::from_base(START),
+            DiagDirection::from_underlying(direction as u8),
+        );
     let world = WORLD.with(|slot| slot.borrow_mut().take().expect("fixture world"));
     let mut text = format!("{} {} {}", u8::from(result), world.effects, world.draws);
     for entry in &world.trace {

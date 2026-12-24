@@ -49,8 +49,6 @@ enum class RoadTileType : uint8_t;
  * mark_dirty is MarkTileDirtyByTile and industry_gfx GetIndustryGfx. */
 enum Foundation : uint8_t;
 enum DiagDirection : uint8_t;
-struct OpenTTDTownHandle; // Opaque native Town shell; never dereferenced in Rust.
-struct OpenTTDTownState;
 struct OpenTTDVehicle;
 enum RoadType : uint8_t;
 enum RoadBits : uint8_t;
@@ -74,7 +72,7 @@ struct OpenTTDSharedServices {
 	/* Tables of other owners. */
 	const OpenTTDCommandPostServices &(*command_post)() noexcept OPENTTD_SERVICE_DEFAULT(command_post);
 	const OpenTTDCompanyIdentityServices *(*company_identity)() noexcept OPENTTD_SERVICE_DEFAULT(company_identity);
-	const OpenTTDMapStatics *map = nullptr;
+	OpenTTDMapStorage *map = nullptr;
 	const OpenTTDMovementServices *movement = nullptr;
 	const OpenTTDPbsServices *(*pbs_services)(const OpenTTDSharedServices *) noexcept OPENTTD_SERVICE_DEFAULT(pbs_services);
 	const OpenTTDRoadCommandServices *(*road_commands)() noexcept OPENTTD_SERVICE_DEFAULT(road_commands);
@@ -100,8 +98,6 @@ struct OpenTTDSharedServices {
 	uint16_t (*industry_gfx)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(industry_gfx);
 	void (*make_shore)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(make_shore);
 	void (*make_snow)(uint32_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(make_snow);
-	uint32_t (*map_max_x)() noexcept OPENTTD_SERVICE_DEFAULT(map_max_x);
-	uint32_t (*map_max_y)() noexcept OPENTTD_SERVICE_DEFAULT(map_max_y);
 	void (*set_tropic_zone)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_tropic_zone);
 	int32_t (*tile_max_z)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(tile_max_z);
 	uint8_t (*tile_slope)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(tile_slope);
@@ -131,12 +127,6 @@ struct OpenTTDSharedServices {
 	/* Stations and waypoints. */
 	uint8_t *(*station_had_vehicle_of_type_field)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_had_vehicle_of_type_field);
 	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
-	/* Towns. */
-	OpenTTDTownHandle *(*town_by_id)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(town_by_id);
-	size_t (*town_count)() noexcept OPENTTD_SERVICE_DEFAULT(town_count);
-	uint32_t (*town_next_id)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(town_next_id);
-	OpenTTDTownState *(*town_owner)(const OpenTTDTownHandle *) noexcept OPENTTD_SERVICE_DEFAULT(town_owner);
-	OpenTTDTownState *(*town_owner_by_id)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(town_owner_by_id);
 	/* Vehicles. */
 	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
 	/* NewGRF files and callbacks. */
@@ -256,7 +246,6 @@ inline OpenTTDSharedServices OpenTTDFixtureSharedServices(void *context, uint32_
 		.recession = OpenTTDFixtureMapService<bool>,
 		.tick_counter = OpenTTDFixtureMapService<uint64_t>,
 		.industry_gfx = OpenTTDAbortService<uint16_t (*)(uint32_t) noexcept>::Call,
-		.town_count = OpenTTDFixtureMapService<size_t>,
 	};
 }
 #endif /* RUST_SHARED_SERVICES_TABLE_H */

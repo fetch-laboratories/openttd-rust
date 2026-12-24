@@ -1042,7 +1042,7 @@ mod tests {
         let base: &'static mut [BaseTileLayout] = Box::leak(
             (0..SIZE)
                 .map(|tile| BaseTileLayout {
-                    kind: if Some(tile) == industry {
+                    r#type: if Some(tile) == industry {
                         TileType::MP_INDUSTRY.to_underlying() << 4
                     } else {
                         TileType::MP_CLEAR.to_underlying() << 4

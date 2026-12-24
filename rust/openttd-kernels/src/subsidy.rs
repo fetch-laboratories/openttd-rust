@@ -40,6 +40,8 @@ use crate::table::strings::{
 };
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
+use crate::town::Town;
+use crate::town::record::TOWN_POOL;
 use crate::town_type::TownID;
 use crate::{industry, services::Services as Shared, town};
 use crate::{
@@ -60,27 +62,23 @@ pub struct Services {
     pub shared: *const crate::services::Services,
     pub town: *const crate::town::Leaves,
     pub industry: *const crate::industry::Services,
-    /// `Town::cache.part_of_subsidy.Test(part)`; an industry's flags are read in its record.
-    pub has_source_flag: extern "C" fn(TownID, PartOfSubsidy) -> bool,
-    /// `Town::cache.part_of_subsidy.Set(part)`.
-    pub set_source_flag: extern "C" fn(TownID, PartOfSubsidy),
-    /// `Town::cache.part_of_subsidy = {}`.
-    pub clear_source_flags: extern "C" fn(TownID),
-    /// `Town::IsValidID`.
-    pub valid_source: extern "C" fn(TownID) -> bool,
     pub duration: extern "C" fn() -> u16,
     /// `_settings_game.difficulty.subsidy_multiplier`.
     pub multiplier: extern "C" fn() -> u8,
     pub manual_pax: extern "C" fn() -> bool,
     pub any_manual: extern "C" fn() -> bool,
     pub dirty: extern "C" fn(),
-    /// `assert(t->cache.part_of_subsidy.Test(PartOfSubsidy::Destination))`.
-    pub assert_destination: extern "C" fn(TownID),
 }
 /// `Industry::Get(index)->part_of_subsidy`.
 fn industry_part_of_subsidy(index: IndustryID) -> PartsOfSubsidy {
     // SAFETY: A live industry; one field-sized read.
     unsafe { (*INDUSTRY_POOL.get(index)).part_of_subsidy }
+}
+/// `Town::Get(index)->cache.part_of_subsidy`.
+#[expect(unsafe_code, reason = "one field-sized load of the live town")]
+fn town_part_of_subsidy(index: TownID) -> PartsOfSubsidy {
+    // SAFETY: A live town; one field-sized read.
+    unsafe { (*TOWN_POOL.get(index)).cache.part_of_subsidy }
 }
 impl Services {
     /// `_settings_game.linkgraph.GetDistributionType(cargo_type) == DT_MANUAL`.
@@ -124,20 +122,18 @@ impl Services {
     }
     /// The `Town::xy` or `Industry::location.tile` of a source, as `CheckSubsidyDistance`
     /// reads it.
-    fn source_tile(&self, source: Source) -> TileIndex {
+    fn source_tile(source: Source) -> TileIndex {
         // SAFETY: The live town or industry the source names; one field-sized load.
         unsafe {
             if source.r#type == SourceType::Town {
-                town::position((self.shared().town_owner_by_id)(u32::from(
-                    source.to_town_id().base(),
-                )))
+                town::position(TOWN_POOL.get(source.to_town_id()))
             } else {
                 industry::location_tile(INDUSTRY_POOL.get(source.to_industry_id()))
             }
         }
     }
     /// Sets a flag indicating that given town/industry is part of subsidised route.
-    fn set_part_of_subsidy_flag(&self, source: Source, flag: PartOfSubsidy) {
+    fn set_part_of_subsidy_flag(source: Source, flag: PartOfSubsidy) {
         match source.r#type {
             SourceType::Industry => {
                 let i = INDUSTRY_POOL.get(source.to_industry_id());
@@ -148,15 +144,24 @@ impl Services {
                         .with(PartsOfSubsidy::from_element(flag));
                 }
             }
-            SourceType::Town => (self.set_source_flag)(source.to_town_id(), flag),
+            SourceType::Town => {
+                let t = TOWN_POOL.get(source.to_town_id());
+                // SAFETY: A live town; one field-sized load and store.
+                unsafe {
+                    (*t).cache.part_of_subsidy = (*t)
+                        .cache
+                        .part_of_subsidy
+                        .with(PartsOfSubsidy::from_element(flag));
+                }
+            }
             _ => crate::services_assert::not_reached(),
         }
     }
     /// `i->part_of_subsidy.Test(flag)` or `t->cache.part_of_subsidy.Test(flag)` of `source`.
-    fn has_part_of_subsidy_flag(&self, source: Source, flag: PartOfSubsidy) -> bool {
+    fn has_part_of_subsidy_flag(source: Source, flag: PartOfSubsidy) -> bool {
         match source.r#type {
             SourceType::Industry => industry_part_of_subsidy(source.to_industry_id()).test(flag),
-            SourceType::Town => (self.has_source_flag)(source.to_town_id(), flag),
+            SourceType::Town => town_part_of_subsidy(source.to_town_id()).test(flag),
             _ => crate::services_assert::not_reached(),
         }
     }
@@ -167,14 +172,13 @@ impl Services {
     }
     /// Checks if the source and destination of a subsidy are inside the distance limit.
     fn check_subsidy_distance(&self, src: Source, dst: Source) -> bool {
-        self.within_subsidy_distance(self.source_tile(src), self.source_tile(dst))
+        self.within_subsidy_distance(Self::source_tile(src), Self::source_tile(dst))
     }
     /// Perform a full rebuild of the subsidies cache.
-    fn rebuild_subsidised_source_and_destination_cache(&self) {
-        let mut id = (self.shared().town_next_id)(0);
-        while id != u32::MAX {
-            (self.clear_source_flags)(TownID::from_base(id as u16));
-            id = (self.shared().town_next_id)(id + 1);
+    fn rebuild_subsidised_source_and_destination_cache() {
+        for t in TOWN_POOL.iter() {
+            // SAFETY: A live town; one field-sized store.
+            unsafe { (*t).cache.part_of_subsidy = PartsOfSubsidy::EMPTY };
         }
         for i in INDUSTRY_POOL.iter() {
             // SAFETY: A live industry; one field-sized store.
@@ -183,8 +187,8 @@ impl Services {
         for s in SUBSIDY_POOL.iter() {
             // SAFETY: A live subsidy; field-sized reads.
             let (src, dst) = unsafe { ((*s).src, (*s).dst) };
-            self.set_part_of_subsidy_flag(src, PartOfSubsidy::Source);
-            self.set_part_of_subsidy_flag(dst, PartOfSubsidy::Destination);
+            Self::set_part_of_subsidy_flag(src, PartOfSubsidy::Source);
+            Self::set_part_of_subsidy_flag(dst, PartOfSubsidy::Destination);
         }
     }
     /// Check whether a specific subsidy already exists.
@@ -213,8 +217,8 @@ impl Services {
             [name, src_format, src_id, dst_format, dst_id, duration]
         });
         Self::add_news_item(&headline, src, dst);
-        self.set_part_of_subsidy_flag(src, PartOfSubsidy::Source);
-        self.set_part_of_subsidy_flag(dst, PartOfSubsidy::Destination);
+        Self::set_part_of_subsidy_flag(src, PartOfSubsidy::Source);
+        Self::set_part_of_subsidy_flag(dst, PartOfSubsidy::Destination);
         crate::ai::broadcast_new_event(&ScriptEvent::subsidy_offer(id), CompanyID::Invalid);
         crate::game::new_event(&ScriptEvent::subsidy_offer(id));
         (self.dirty)();
@@ -275,23 +279,24 @@ impl Services {
         let r = self.shared().random_range(passengers.len() as u32);
         let cargo_type = passengers.get(r as usize).index();
         let src = town::spatial::get_random_town(unsafe { &*self.shared });
+        // SAFETY: A random town is live, as the original reads it unchecked; field reads.
         if unsafe {
-            town::population(src.state) < SUBSIDY_PAX_MIN_POPULATION
-                || town::get_percent_transported(src.state, cargo_type)
-                    > SUBSIDY_MAX_PCT_TRANSPORTED
+            town::population(src) < SUBSIDY_PAX_MIN_POPULATION
+                || town::get_percent_transported(src, cargo_type) > SUBSIDY_MAX_PCT_TRANSPORTED
         } {
             return false;
         }
         let dst = town::spatial::get_random_town(unsafe { &*self.shared });
-        if unsafe { town::population(dst.state) < SUBSIDY_PAX_MIN_POPULATION }
-            || src.shell == dst.shell
-        {
+        // SAFETY: As for `src`.
+        if unsafe { town::population(dst) < SUBSIDY_PAX_MIN_POPULATION } || src == dst {
             return false;
         }
-        let a = Source::town(src.id);
-        let b = Source::town(dst.id);
-        let from = unsafe { town::position(src.state) };
-        let to = unsafe { town::position(dst.state) };
+        let a = Source::town(town::index(src));
+        let b = Source::town(town::index(dst));
+        // SAFETY: The live town picked above; one field-sized read.
+        let from = unsafe { town::position(src) };
+        // SAFETY: The live town picked above; one field-sized read.
+        let to = unsafe { town::position(dst) };
         if !self.within_subsidy_distance(from, to)
             || Self::check_subsidy_duplicate(cargo_type, a, b)
         {
@@ -303,7 +308,7 @@ impl Services {
     /// Adds the produced (`AddProducedCargo`) or accepted (`AddAcceptedCargo`) cargo of the
     /// houses in `TileArea(xy, 1, 1).Expand(SUBSIDY_TOWN_CARGO_RADIUS)` to a fresh
     /// `CargoArray`.
-    fn scan(&self, scratch: Cargo, owner: *const town::State, accepted: bool) {
+    fn scan(&self, scratch: Cargo, t: *const Town, accepted: bool) {
         for c in 0..usize::from(CargoType::NUM_CARGO.base()) {
             // SAFETY: Native outer frame owns one actual CargoArray and exposes its
             // own data() address. Only immediate scalar accesses cross that view.
@@ -312,7 +317,8 @@ impl Services {
             }
         }
         let shared = self.shared();
-        let xy = unsafe { town::position(owner) };
+        // SAFETY: The town record's contract: a live town; one field-sized read.
+        let xy = unsafe { town::position(t) };
         let world = crate::map_func::World::new(shared);
         let map = world.dimensions;
         let mut area = crate::tilearea::TileArea {
@@ -325,17 +331,16 @@ impl Services {
             if !world.is_tile_type(tile, TileType::MP_HOUSE) {
                 continue;
             }
+            // SAFETY: The loop's house tile, the outer frame's array and the live tables.
             unsafe {
                 if accepted {
-                    let house = &*(*self.town).houses;
-                    let entry = (house.entry)(tile.base());
                     let mut always = CargoTypes::from_base(0);
                     town::house::add_accepted_cargo_of_house(
                         self.town,
                         self.shared,
                         tile,
-                        entry.house,
-                        entry.town.shell,
+                        world.get_house_type(tile),
+                        town::record::get_by_tile(&world, tile),
                         &mut *scratch.data.cast::<CargoArray>(),
                         &mut always,
                     );
@@ -358,11 +363,13 @@ impl Services {
         }
         // Select a random town.
         let src = town::spatial::get_random_town(unsafe { &*self.shared });
-        if unsafe { town::population(src.state) < SUBSIDY_CARGO_MIN_POPULATION } {
+        // SAFETY: A random town is live, as the original reads it unchecked; one field-sized
+        // read.
+        if unsafe { town::population(src) < SUBSIDY_CARGO_MIN_POPULATION } {
             return false;
         }
         // Calculate the produced cargo of houses around town center.
-        self.scan(scratch, src.state, false);
+        self.scan(scratch, src, false);
         // Passenger subsidies are not handled here.
         let passengers =
             crate::cargo_registry::town_production_cargoes(TownProductionEffect::TPE_PASSENGERS);
@@ -394,12 +401,11 @@ impl Services {
             return false;
         }
         // Quit if the percentage transported is large enough.
-        if unsafe {
-            town::get_percent_transported(src.state, cargo_type) > SUBSIDY_MAX_PCT_TRANSPORTED
-        } {
+        // SAFETY: The live town picked above; the call reads its rows only.
+        if unsafe { town::get_percent_transported(src, cargo_type) > SUBSIDY_MAX_PCT_TRANSPORTED } {
             return false;
         }
-        self.find_subsidy_cargo_destination(scratch, cargo_type, Source::town(src.id))
+        self.find_subsidy_cargo_destination(scratch, cargo_type, Source::town(town::index(src)))
     }
     /// Tries to create a cargo subsidy with an industry as source.
     fn find_subsidy_industry_cargo_route(&self, scratch: Cargo) -> bool {
@@ -459,12 +465,12 @@ impl Services {
             // Select a random town.
             let dst_town = town::spatial::get_random_town(unsafe { &*self.shared });
             // Calculate cargo acceptance of houses around town center.
-            self.scan(scratch, dst_town.state, true);
+            self.scan(scratch, dst_town, true);
             // Check if the town can accept this cargo.
             if unsafe { scratch.data.add(usize::from(cargo_type.base())).read() < 8 } {
                 return false;
             }
-            Source::town(dst_town.id)
+            Source::town(town::index(dst_town))
         } else {
             // Select a random industry.
             let Some(dst_ind) = industry::random_industry(self.industry()) else {
@@ -547,7 +553,7 @@ impl Services {
             crate::witness::hit(crate::witness::SUBSIDY_EXPIRE);
         }
         if modified {
-            self.rebuild_subsidised_source_and_destination_cache();
+            Self::rebuild_subsidised_source_and_destination_cache();
         } else if (self.duration)() == 0 {
             // If subsidy duration is set to 0, subsidies are disabled, so bail out.
             return;
@@ -596,11 +602,11 @@ impl Services {
         }
         if dirty {
             (self.dirty)();
-            self.rebuild_subsidised_source_and_destination_cache();
+            Self::rebuild_subsidised_source_and_destination_cache();
         }
     }
     /// The subsidy part of `ChangeOwnershipOfCompanyItems` (`economy.cpp`).
-    pub(crate) fn transfer(&self, old_owner: Owner, new_owner: Owner) {
+    pub(crate) fn transfer(old_owner: Owner, new_owner: Owner) {
         for s in SUBSIDY_POOL.iter() {
             // SAFETY: A live subsidy, not read after its deletion.
             unsafe {
@@ -615,7 +621,7 @@ impl Services {
             }
         }
         if new_owner == Owner::INVALID_OWNER {
-            self.rebuild_subsidised_source_and_destination_cache();
+            Self::rebuild_subsidised_source_and_destination_cache();
         }
     }
     /// Tests whether given delivery is subsidised and possibly awards the subsidy to delivering
@@ -631,7 +637,7 @@ impl Services {
         // If the source isn't subsidised, don't continue
         if !src.is_valid()
             || src.r#type > SourceType::Town
-            || !self.has_part_of_subsidy_flag(src, PartOfSubsidy::Source)
+            || !Self::has_part_of_subsidy_flag(src, PartOfSubsidy::Source)
         {
             return false;
         }
@@ -667,7 +673,7 @@ impl Services {
                             return;
                         }
                         let town = TownID::from_base((shared.town_index)(tile.base()));
-                        if (self.has_source_flag)(town, PartOfSubsidy::Destination) {
+                        if town_part_of_subsidy(town).test(PartOfSubsidy::Destination) {
                             towns_near[town_word(town)] |= town_bit(town);
                         }
                     });
@@ -711,7 +717,7 @@ impl Services {
                 SourceType::Town => {
                     let town = dst.to_town_id();
                     if towns_near[town_word(town)] & town_bit(town) != 0 {
-                        (self.assert_destination)(town);
+                        native_assert!(town_part_of_subsidy(town).test(PartOfSubsidy::Destination));
                         subsidised = true;
                         // SAFETY: The live subsidy; one field-sized read.
                         if unsafe { !(*s).is_awarded() } {
@@ -726,8 +732,8 @@ impl Services {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_subsidy_rebuild(s: *const Services) {
-    unsafe { &*s }.rebuild_subsidised_source_and_destination_cache();
+pub unsafe extern "C" fn openttd_rust_subsidy_rebuild() {
+    Services::rebuild_subsidised_source_and_destination_cache();
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_subsidy_delete_with(s: *const Services, source: Source) {
@@ -761,7 +767,7 @@ impl Services {
             return false;
         }
         let valid_source = |source: Source| match source.r#type {
-            SourceType::Town => (self.valid_source)(source.to_town_id()),
+            SourceType::Town => TOWN_POOL.get_if_valid(source.to_town_id()).is_some(),
             SourceType::Industry => INDUSTRY_POOL
                 .get_if_valid(source.to_industry_id())
                 .is_some(),
@@ -818,16 +824,11 @@ crate::abi::layouts! {
         shared,
         town,
         industry,
-        has_source_flag,
-        set_source_flag,
-        clear_source_flags,
-        valid_source,
         duration,
         multiplier,
         manual_pax,
         any_manual,
         dirty,
-        assert_destination,
     };
 }
 
@@ -848,7 +849,7 @@ mod tests {
         STR_COMPANY_NAME, STR_INDUSTRY_NAME, STR_NEWS_SERVICE_SUBSIDY_AWARDED_HALF,
         STR_NEWS_SERVICE_SUBSIDY_OFFERED, STR_TOWN_NAME,
     };
-    use crate::test_tables::{unreachable0, unreachable1, unreachable2};
+    use crate::test_tables::unreachable0;
     use std::ptr;
 
     /// `CargoSpec::Get(cargo)->name` is `0x300 + cargo` for the cargoes the tests name.
@@ -865,7 +866,6 @@ mod tests {
                 )
             })
     }
-    extern "C" fn ignore_flag(_: crate::town_type::TownID, _: crate::subsidy_type::PartOfSubsidy) {}
     extern "C" fn nothing() {}
     extern "C" fn duration() -> u16 {
         2
@@ -879,16 +879,11 @@ mod tests {
             shared,
             town: ptr::null(),
             industry: ptr::null(),
-            has_source_flag: unreachable2,
-            set_source_flag: ignore_flag,
-            clear_source_flags: unreachable1,
-            valid_source: unreachable1,
             duration,
             multiplier,
             manual_pax: unreachable0,
             any_manual: unreachable0,
             dirty: nothing,
-            assert_destination: unreachable1,
         }
     }
     fn subsidy_news(headline: Vec<u8>) -> Effect {
@@ -912,6 +907,8 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let industries = crate::industry::record::fixture::TestIndustries::new();
         let src = industries.add_at(8, |_| ());
+        let towns = crate::town::record::fixture::TestTowns::new();
+        let dst = towns.add_at(9, |_| ());
         // The offer takes the lowest free slot.
         let subsidies = TestSubsidies::new();
         for taken in [0, 2] {
@@ -930,6 +927,11 @@ mod tests {
             // SAFETY: The live industry; one field-sized read.
             unsafe { (*src).part_of_subsidy },
             super::PartsOfSubsidy::from_element(super::PartOfSubsidy::Source)
+        );
+        assert_eq!(
+            // SAFETY: The live town; one field-sized read.
+            unsafe { (*dst).cache.part_of_subsidy },
+            super::PartsOfSubsidy::from_element(super::PartOfSubsidy::Destination)
         );
         let id = SubsidyID::from_base(1);
         // SAFETY: The live offer, which nothing changes for the comparison.
@@ -1020,6 +1022,8 @@ mod tests {
         let _fixture = crate::ai::tests::Fixture::new();
         let industries = crate::industry::record::fixture::TestIndustries::new();
         industries.add_at(8, |_| ());
+        let towns = crate::town::record::fixture::TestTowns::new();
+        towns.add_at(9, |_| ());
         let _subsidies = TestSubsidies::new();
         let _registry = TestCargoRegistry::new();
         let ais = [

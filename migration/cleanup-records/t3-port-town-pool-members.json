@@ -1,0 +1,40 @@
+[
+  {
+    "added": {
+      "abi-record-setting_addresses.h": 1,
+      "abi-record-town.h": 53,
+      "abi-record-town_history.h": 5
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "A hand-written C++ class beside Rust's record would be a second field list; a C++ shell would hold nothing but a record pointer. The setting's address follows the other economy settings of the catalog.",
+    "kind": "growth",
+    "reason": "The generated declaration is C++'s Town. It replaces the hand-written class, its two field structs, their layout assertions and about 25 references into a boxed state, and lets the windows, CITY, AfterLoadGame, the old loader and the scripts read fields in place. The catalog's new address, town_noise_population, lets Rust compute Town::MaxTownNoise without a service.",
+    "retirement_condition": "The records when no C++ reads a town; the address when the settings are Rust.",
+    "retiring_owner": "#635 PR 4 (CITY, old loader, AfterLoadGame); #635 PR 5 (script API); Phase 5 (windows and drawing); Phase 4 (settings)"
+  },
+  {
+    "added": {
+      "tools/simulation/industry-pool-fixture.hpp": 27,
+      "tools/simulation/towns-console.cpp": 6
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "An #ifdef WITH_RUST at each pool call of eleven console files. The consoles drive C++ command facades and resolver shells that a Rust test cannot reach.",
+    "kind": "growth",
+    "reason": "Both games build the consoles, and the candidate's town is a generated struct with no static members, so the header the industries and subsidies use names the town pool, making, deleting, supplied cargo and the town functions in both. The towns console appends a storage to a town's list, which only the original's list can do itself. No printed line changes. The candidate side needs two native_test_support exports for what production C++ no longer does: openttd_test_town_new and openttd_test_town_supplied_entry.",
+    "retirement_condition": "With the town, industry and subsidy consoles that use the header.",
+    "retiring_owner": "#635 PR 4"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/town/record.rs | struct Town | allow clippy::struct_field_names",
+    "before": 0,
+    "after": 1,
+    "reason": "Town's member larger_town keeps the original's name (town.h), and the generated C++ declaration takes its names from the record, so CITY, AfterLoadGame, the old loader and the windows read it by that name.",
+    "source_contract": "An expect on the one struct: clippy::struct_field_names reports a field whose name ends with the struct's name. It changes no code.",
+    "existing_alternatives": "Renaming the member in Rust would rename it in the generated C++ declaration and in every C++ reader; the shared_records macro has no separate C++ field name.",
+    "retiring_owner": "Phase 5, the last C++ reader of the record",
+    "retirement_condition": "When no C++ reads a town and the member can be renamed, or the lint stops reporting it.",
+    "operation": "Declare Town's member larger_town."
+  }
+]

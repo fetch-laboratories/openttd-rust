@@ -1046,14 +1046,14 @@ static TileHighlightType GetTileHighlightType(TileIndex t)
 		if (IsTileType(t, MP_HOUSE)) {
 			if (GetTownIndex(t) == _viewport_highlight_town->index) {
 				TileHighlightType type = THT_RED;
-				for (const Station *st : _viewport_highlight_town->stations_near) {
+				for (const Station *st : RustStationList<Station>(&_viewport_highlight_town->stations_near)) {
 					if (st->Record().owner != _current_company) continue;
 					if (st->TileIsInCatchment(t)) return THT_BLUE;
 				}
 				return type;
 			}
 		} else if (IsTileType(t, MP_STATION)) {
-			for (const Station *st : _viewport_highlight_town->stations_near) {
+			for (const Station *st : RustStationList<Station>(&_viewport_highlight_town->stations_near)) {
 				if (st->Record().owner != _current_company) continue;
 				if (GetStationIndex(t) == st->index) return THT_WHITE;
 			}
@@ -1091,7 +1091,7 @@ static void HighlightTownLocalAuthorityTiles(const TileInfo *ti)
 
 	/* Tile belongs to town regardless of distance from town. */
 	if (GetTileType(ti->tile) == MP_HOUSE) {
-		if (!Town::GetByTile(ti->tile)->show_zone) return;
+		if (!GetTownByTile(ti->tile)->show_zone) return;
 
 		DrawTileSelectionRect(ti, PALETTE_CRASH);
 		return;
@@ -1099,7 +1099,7 @@ static void HighlightTownLocalAuthorityTiles(const TileInfo *ti)
 
 	/* If the closest town in the highlighted list is far, we can stop searching. */
 	TownID tid = _town_local_authority_kdtree.FindNearest(TileX(ti->tile), TileY(ti->tile));
-	Town *closest_highlighted_town = Town::Get(tid);
+	Town *closest_highlighted_town = _town_pool.Get(tid.base());
 
 	if (DistanceManhattan(ti->tile, closest_highlighted_town->xy) >= _settings_game.economy.dist_local_authority) return;
 
@@ -1488,7 +1488,7 @@ static void ViewportAddKdtreeSigns(DrawPixelInfo *dpi)
 
 			case ViewportSignKdtreeItem::VKI_TOWN:
 				if (!show_towns) break;
-				towns.push_back(Town::Get(std::get<TownID>(item.id)));
+				towns.push_back(_town_pool.Get(std::get<TownID>(item.id).base()));
 				break;
 
 			case ViewportSignKdtreeItem::VKI_SIGN: {
@@ -2331,7 +2331,7 @@ static bool CheckClickOnViewportSign(const Viewport &vp, int x, int y)
 
 			case ViewportSignKdtreeItem::VKI_TOWN:
 				if (!show_towns) break;
-				t = Town::Get(std::get<TownID>(item.id));
+				t = _town_pool.Get(std::get<TownID>(item.id).base());
 				if (CheckClickOnViewportSign(vp, x, y, &t->cache.sign)) last_t = t;
 				break;
 
@@ -2407,7 +2407,7 @@ ViewportSignKdtreeItem ViewportSignKdtreeItem::MakeTown(TownID id)
 	item.type = VKI_TOWN;
 	item.id = id;
 
-	const Town *town = Town::Get(id);
+	const Town *town = _town_pool.Get(id.base());
 	assert(town->cache.sign.kdtree_valid);
 	item.center = town->cache.sign.center;
 	item.top = town->cache.sign.top;
@@ -2441,7 +2441,7 @@ void RebuildViewportKdtree()
 	_viewport_sign_maxwidth = 0;
 
 	std::vector<ViewportSignKdtreeItem> items;
-	items.reserve(BaseStation::GetNumItems() + Town::GetNumItems() + _sign_pool.GetNumItems());
+	items.reserve(BaseStation::GetNumItems() + _town_pool.GetNumItems() + _sign_pool.GetNumItems());
 
 	for (const Station *st : Station::Iterate()) {
 		if (st->sign.kdtree_valid) items.push_back(ViewportSignKdtreeItem::MakeStation(st->index));
@@ -2451,7 +2451,7 @@ void RebuildViewportKdtree()
 		if (wp->sign.kdtree_valid) items.push_back(ViewportSignKdtreeItem::MakeWaypoint(wp->index));
 	}
 
-	for (const Town *town : Town::Iterate()) {
+	for (const Town *town : _town_pool.Iterate()) {
 		if (town->cache.sign.kdtree_valid) items.push_back(ViewportSignKdtreeItem::MakeTown(town->index));
 	}
 

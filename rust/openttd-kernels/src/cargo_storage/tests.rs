@@ -635,10 +635,9 @@ mod payment {
         pub(super) static LIST: Cell<*mut CargoList> = const { Cell::new(std::ptr::null_mut()) };
         /// Each income callback: final delivery, pieces, the list's total at the call.
         pub(super) static INCOME: RefCell<Vec<(bool, u32, u32)>> = const { RefCell::new(Vec::new()) };
-        /// Whether the final delivery reached its station's town.
-        pub(super) static DELIVERY: Cell<bool> = const { Cell::new(false) };
         static FINANCES: Cell<*mut crate::company::Finances> = const { Cell::new(std::ptr::null_mut()) };
-        static TOWN: Cell<*mut crate::town::State> = const { Cell::new(std::ptr::null_mut()) };
+        /// The station's town.
+        static TOWN: Cell<*mut crate::town::Town> = const { Cell::new(std::ptr::null_mut()) };
         static SUBSIDIES: Cell<*const crate::subsidy::Services> = const { Cell::new(std::ptr::null()) };
         static CATCHMENT: Cell<*const crate::station::CatchmentServices> = const { Cell::new(std::ptr::null()) };
         /// `_settings_game.economy.feeder_payment_share`.
@@ -662,7 +661,7 @@ mod payment {
         INCOME.with(|calls| {
             calls
                 .borrow_mut()
-                .push((DELIVERY.get(), (var18 >> 16) & 0xFF, total));
+                .push((delivered_to_town(), (var18 >> 16) & 0xFF, total));
         });
         crate::newgrf_spritegroup::ResolverResult::CallbackResult(7).into()
     }
@@ -674,21 +673,16 @@ mod payment {
     extern "C" fn subsidies() -> *const crate::subsidy::Services {
         SUBSIDIES.get()
     }
-    extern "C" fn no_source_flag(
-        _: crate::town_type::TownID,
-        _: crate::subsidy_type::PartOfSubsidy,
-    ) -> bool {
-        false
-    }
     extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
     }
-    extern "C" fn town_owner(_: *const crate::town_type::TownHandle) -> *mut crate::town::State {
-        DELIVERY.set(true);
-        TOWN.get()
-    }
-    extern "C" fn town_id(_: *const crate::town_type::TownHandle) -> u16 {
-        0
+    /// Whether the final delivery reached its station's town.
+    #[expect(unsafe_code, reason = "reads the fixture's town")]
+    pub(super) fn delivered_to_town() -> bool {
+        // SAFETY: The fixture's leaked town; the borrow ends with the walk.
+        unsafe { &(*TOWN.get()).received }
+            .iter()
+            .any(|r| r.new_act != 0)
     }
 
     /// The storage table `s` with the payment's tables and the shared table the transfer
@@ -708,7 +702,7 @@ mod payment {
         crate::cargo_registry::TestCargoRegistry,
     ) {
         INCOME.with(|calls| calls.borrow_mut().clear());
-        DELIVERY.set(false);
+        TOWN.set(Box::into_raw(Box::default()));
         let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses {
             feeder_payment_share: FEEDER_PAYMENT_SHARE.with(Cell::as_ptr),
             ..crate::settings_type::SettingAddresses::NULL
@@ -716,11 +710,10 @@ mod payment {
         let mut shared = crate::services::fixture(std::ptr::null_mut(), draw);
         shared.settings = settings;
         shared.station_catchment = station_catchment;
-        shared.town_owner = town_owner;
         shared.sprite_groups = sprite_groups;
         let (station_pool, station) =
             crate::test_kit::TestStations::one(StationID::from_base(200), |st| {
-                crate::base_station_base::set_town(st, std::ptr::dangling());
+                crate::base_station_base::set_town(st, TOWN.get());
             });
         // SAFETY: `station` is the live station record created directly above.
         unsafe {
@@ -735,7 +728,6 @@ mod payment {
         })));
         SUBSIDIES.set(Box::leak(Box::new(crate::subsidy::Services {
             shared,
-            has_source_flag: no_source_flag,
             ..crate::test_tables::SUBSIDY
         })));
         // Company 0, whose finances the delivery counts.
@@ -745,7 +737,6 @@ mod payment {
                 .add(crate::company_type::CompanyID::from_base(0), |_| {})
                 .finances(),
         );
-        TOWN.set(crate::town::openttd_rust_town_new());
         // A valid spec with payment 1024 and the profit callback, which answers 7:
         // `1024 * 7 * pieces / 8192`.
         let registry = crate::cargo_registry::TestCargoRegistry::new()
@@ -769,7 +760,6 @@ mod payment {
         let resolver: &'static _ =
             Box::leak(Box::new(crate::industry::resolver::ResolverServices {
                 shared,
-                town_id,
                 ..crate::test_tables::INDUSTRY_RESOLVER
             }));
         let payment: &'static _ = Box::leak(Box::new(crate::cargo_payment::Services {
@@ -859,7 +849,7 @@ fn stage_order_and_payment_getter_reentry() {
         assert_eq!(fields(veh).feeder_share, 7);
         assert_eq!((*state).visual_transfer, 7);
         // A transfer delivers nothing.
-        assert!(!payment::DELIVERY.get());
+        assert!(!payment::delivered_to_town());
         assert!(crate::cargo_payment::cargo_delivery_destinations_is_empty());
         assert_eq!(
             VehicleCargoList::unload(
