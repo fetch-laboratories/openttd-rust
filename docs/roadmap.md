@@ -78,20 +78,20 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 fills the slots ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
 Planned and reviewed, in dispatch order:
-1. **#1371** (parse a commit's tree once for the whole-tree gates), no separate plan, dispatched 2026-12-24.
-2. **#656 PR 5a** (the constructor, destructor and dispatch bodies), dispatched 2026-12-24.
-3. **#656 PRs 4 and 5b** (the vehicle afterload conversions, with one partner; the fixtures that drive vehicle shells), both dispatched 2026-12-24: PR 4 is #1379, PR 5b stacks on #1366. #1351 waits on PR 4.
-4. **#1345 part 2** (the vehicle script API; 3,000 to 3,600 changed lines), dispatched 2026-12-24; it runs beside the open vehicle and station PRs, and parts 3 to 5 wait on it.
-5. **#634 PRs 3 and 4** (names, spec lists and `GoodsEntry::data`; the save chunks and conversions), stacked: PR 3 dispatched 2026-12-24 on #1364, PR 4 from PR 3's shared commit joined with #1365, PR 3 merging first.
-6. **#635 PR 5** (the script API for towns, industries and subsidies), dispatched 2026-12-24 on #1364; **#635 PR 4** (`CITY`, the old loader's towns, the town conversions), from the accepted heads of #1364 and #1365 joined.
-7. **#565 PR 2** (127 tile and map services; about 4,800 changed lines, a lead and one partner), from the heads of #1364, #1366, #1369 and #1373, better with #1375. After it the map meets phase 2's exit criterion.
+1. **#656 PR 5a** (the constructor, destructor and dispatch bodies), dispatched 2026-12-24.
+2. **#656 PRs 4 and 5b** (the vehicle afterload conversions, with one partner; the fixtures that drive vehicle shells), both dispatched 2026-12-24: PR 4 is #1379, PR 5b stacks on #1366. #1351 waits on PR 4.
+3. **#1345 part 2** (the vehicle script API; 3,000 to 3,600 changed lines), dispatched 2026-12-24; it runs beside the open vehicle and station PRs, and parts 3 to 5 wait on it.
+4. **#634 PRs 3 and 4** (names, spec lists and `GoodsEntry::data`; the save chunks and conversions), stacked: PR 3 dispatched 2026-12-24 on #1364, PR 4 from PR 3's shared commit joined with #1365, PR 3 merging first.
+5. **#635 PR 4** (`CITY`, the old loader's towns, the town conversions), dispatched 2026-12-24 on #1379's head; it merges after #1379.
+6. **#907 PR 4** (the old loader's companies, the company loops, `SLV_87`; 1,300 to 1,800 changed lines; closes #907), from #635 PR 4's head after its first review; merges after it and before #1351.
+7. **#565 PR 2** (127 tile and map services; about 4,800 changed lines, a lead and one partner), dispatched 2026-12-24 on #1375's head. After it the map meets phase 2's exit criterion.
 
 Ready to plan now: none. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
 Queued behind other work (plan when the predecessor is in review):
 - **#565 PR 3** (the 11 fixture files #736 gives the map; the last map PR), after PR 2.
-- **#1351** (what `AfterLoadGame`, the old loader and persistent storage keep once the pools are gone), after #656 PR 4 and #634 PR 2b.
-- **#656 PR 5c** (the consoles that run in both games, after PRs 4 and 5b), **#634 PR 5** (plan it when PR 3 is in review; its body needs room first), **#635 PR 6** (the town and industry fixtures of #736; plan it when PR 5 is in review), **#907 PR 4** and **#1345 parts 2–5** (part 2 first; then 3, 4 with the cargo class, and 5 can run at the same time), each on the predecessor its issue's table names.
+- **#1351** (what `AfterLoadGame`, the old loader and persistent storage keep once the pools are gone), after #907 PR 4, the last of the ports whose conversions its sequence calls.
+- **#656 PR 5c** (the consoles that run in both games, after PRs 4 and 5b), **#634 PR 5** (plan it when PR 3 is in review; its body needs room first), **#635 PR 6** (the town and industry fixtures of #736; plan it when PR 5 is in review) and **#1345 parts 3–5** (after part 2: 3, 4 with the cargo class, and 5 can run at the same time), each on the predecessor its issue's table names.
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave) and **#1347** (the bundled JSON library, 14,452 lines), with phase 4's owners when phase 4 is planned.
 
 Phase plans & standing maintenance:
@@ -125,7 +125,7 @@ Provisional for Steering 47 to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks; next at phase-2 exit), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #896 (paid CI spend, [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)), #710 and #724 (host reliability).
-- **Process & maintenance:** #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates). For the next tools batch, no issue yet: `ci.py queue-wait` and the other waits retry a dropped connection (one timeout ended the wait for #1385 while it was still queued); why bare-integer sites (405 to 442) and missing comment lines (41 to 53) rose from merge 287 to 299.
+- **Process & maintenance:** #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates). For the next tools batch, no issue yet: `ci.py queue-wait` and the other waits retry a dropped connection (one timeout ended the wait for #1385 while it was still queued); why bare-integer sites (405 to 442) and missing comment lines (41 to 53) rose from merge 287 to 299; the scratch-pool gate of `code-standards-inventory.py` accepts a static that the original has too, by name, so that `OldOrderPool` (`order_sl.rs`) and `OldWaypoints` (`waypoint_sl.rs`) need no type alias to pass it; a preflight's parallel steps share one Cargo folder, and #1372's first run failed on a library that was gone from it.
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83) is deferred until near-full reproduction, when the first such improvement is accepted.
@@ -135,7 +135,7 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 302 (`01af620372`, #1374: the company chunk, the manager face and the allow list, #907 PR 3). Merges 299 to 301: #1381 (`enqueue` refuses a PR that conflicts with a queued one; the flaky pool test), #1373 (station names, spec lists and goods data, #634 PR 3) and #1385 (a rerun of the failed preflight steps completes the stamp). Merges 294 to 297: #1377 (a stacked PR may queue behind the one it stacks on), #1369 (bridge specifications), #1370 (tools batch) and #1368 (the engine script API). Merge order of the stacked ports, which conflict with each other: #1366 (#656 PR 5a), #1375 (#634 PR 4), #1379 (#656 PR 4); each takes the ones before it in one update. Also open: #1372 (#635 PR 5), which merges cleanly with those, #1386 (#1345 part 2, after #1366 and #1372), #1387 (#656 PR 5b, after #1366 and #1375), and the tools PR #1384. Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 304 (`db52edb319`, #1384: the whole-tree gates parse a commit once, #1371). Merges 299 to 303: #1372 (the script API for towns, industries and subsidies, #635 PR 5), #1374 (the company chunk, the manager face and the allow list, #907 PR 3), #1381 (`enqueue` refuses a PR that conflicts with a queued one; the flaky pool test), #1373 (station names, spec lists and goods data, #634 PR 3) and #1385 (a rerun of the failed preflight steps completes the stamp). Merges 294 to 297: #1377 (a stacked PR may queue behind the one it stacks on), #1369 (bridge specifications), #1370 (tools batch) and #1368 (the engine script API). Merge order of the stacked ports, which conflict with each other: #1366 (#656 PR 5a), #1375 (#634 PR 4), #1379 (#656 PR 4); each takes the ones before it in one update. Also open: #1386 (#1345 part 2, after #1366), #1387 (#656 PR 5b, after #1366 and #1375). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
