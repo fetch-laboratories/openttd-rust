@@ -164,7 +164,7 @@ static bool ObjectivesScenario(std::span<std::string_view> args)
 		uint32_t valid = 0;
 		if (kind == GT_TILE) valid = tile.base();
 		if (kind == GT_INDUSTRY) valid = (*Industries().Iterate().begin())->index.base();
-		if (kind == GT_TOWN) valid = (*Town::Iterate().begin())->index.base();
+		if (kind == GT_TOWN) valid = (*Towns().Iterate().begin())->index.base();
 		if (kind == GT_COMPANY) valid = company.base();
 		if (kind == GT_STORY_PAGE) valid = page.base();
 		for (uint32_t dest : {valid, UINT32_MAX, valid + 0x10000U}) {

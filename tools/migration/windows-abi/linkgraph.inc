@@ -10,11 +10,11 @@ static void LinkGraphJob()
 	OpenTTDCargoSpec &cargo = *openttd_rust_cargo_specs();
 	const CargoClasses classes = cargo.classes;
 	cargo.classes = CargoClass::Passengers;
+	static const OpenTTDFixtureMap map{7, 128 * 128};
 	static const OpenTTDSharedServices shared{
 		.context = nullptr,
+		.map = &map.statics,
 		.snow_line_support = {},
-		.map_max_x = []() noexcept -> uint32_t { return 127; },
-		.map_max_y = []() noexcept -> uint32_t { return 127; },
 	};
 	static const OpenTTDScheduleServices services{
 		.graphs = nullptr,

@@ -56,11 +56,11 @@ use crate::table::strings::{
     STR_ERROR_TUNNEL_TOO_LONG, STR_ERROR_UNABLE_TO_EXCAVATE_LAND,
 };
 use crate::tile_type::{TileIndex, TileType};
-use crate::town::{RatedTown, RatingChange, TownRatingCheckType};
+use crate::town::{RatingChange, TownRatingCheckType};
 use crate::town_type::TownHandle;
 use crate::town_type::{
     RATING_MAXIMUM, RATING_TUNNEL_BRIDGE_DOWN_STEP, RATING_TUNNEL_BRIDGE_MINIMUM,
-    RATING_TUNNEL_BRIDGE_UP_STEP, TownID,
+    RATING_TUNNEL_BRIDGE_UP_STEP,
 };
 use crate::track_func::{axis_to_track, diag_dir_to_diag_track};
 use crate::train::Handle;
@@ -191,9 +191,6 @@ impl CompanyGet {
     }
 }
 
-/// A town's owner, resolved at its first access in the entry.
-type TownOwner = std::cell::OnceCell<*mut crate::town::State>;
-
 /// One synchronous tunnel/bridge command entry: its tables and map descriptor.
 struct Ctx<'a> {
     s: &'a TunnelBridgeServices,
@@ -202,18 +199,16 @@ struct Ctx<'a> {
     shared: &'a Services,
     cost: &'a CommandCostServices,
     command: &'a CommandServices,
-    town: &'a crate::town::Leaves,
-    authority: &'a crate::town::AuthorityServices,
     company: &'a crate::company::Services,
     world: World<'a>,
 }
 
 /// The entry's tables, and the operations whose native contracts hold for the synchronous
-/// entry: company counters, scratch results, town owners and the nested commands of other
+/// entry: company counters, scratch results, towns and the nested commands of other
 /// owners.
 #[allow(
     unsafe_code,
-    reason = "the native tables, company infrastructure, town owners and scratch results of the synchronous entry"
+    reason = "the native tables, company infrastructure, towns and scratch results of the synchronous entry"
 )]
 impl<'a> Ctx<'a> {
     /// The entry's context over the tunnel/bridge table and the tables it names.
@@ -229,8 +224,6 @@ impl<'a> Ctx<'a> {
             shared,
             cost: unsafe { &*rail.cost },
             command: unsafe { &*rail.command },
-            town: unsafe { &*road.town },
-            authority: unsafe { &*road.authority },
             company: unsafe { &*s.company },
             world: World::new(shared),
         }
@@ -255,69 +248,38 @@ impl<'a> Ctx<'a> {
         // SAFETY: the company is live and serialized.
         unsafe { CompanyInfrastructure::add_water(c, delta) };
     }
-    /// `town->xy` of the live town owner `owner`.
-    fn xy(owner: *const crate::town::State) -> TileIndex {
-        // SAFETY: the live town's owner; the field read ends here.
-        unsafe { crate::town::position(owner) }
+    /// `town->xy` of the live town `t`.
+    fn xy(t: *const TownHandle) -> TileIndex {
+        // SAFETY: the live town; the field read ends here.
+        unsafe { crate::town::position(t) }
     }
-    /// `town->cache.squared_town_zone_radius[to_underlying(zone)]` of the live town owner
-    /// `owner`.
-    fn squared_town_zone_radius(owner: *const crate::town::State, zone: HouseZone) -> u32 {
-        // SAFETY: the live town's owner; the field read ends here.
-        unsafe { crate::town::squared_town_zone_radius(owner, zone) }
+    /// `town->cache.squared_town_zone_radius[to_underlying(zone)]` of the live town
+    /// `t`.
+    fn squared_town_zone_radius(t: *const TownHandle, zone: HouseZone) -> u32 {
+        // SAFETY: the live town; the field read ends here.
+        unsafe { crate::town::squared_town_zone_radius(t, zone) }
     }
-    /// `CheckforTownRating(flags, t, type)` into `out`; `owner` holds `t`'s owner once it
-    /// resolves.
+    /// `CheckforTownRating(flags, t, type)` into `out`.
     fn check_for_town_rating(
         &self,
         out: Cost<'_>,
         flags: DoCommandFlags,
         t: *const TownHandle,
         kind: TownRatingCheckType,
-        owner: &TownOwner,
     ) {
         w::hit(w::TB_TOWN_RATING);
         // SAFETY: `t` is a live native town or null; the tables and `out` are live.
         unsafe {
-            crate::town::check_for_town_rating_resolving(
-                self.authority,
-                self.shared,
-                self.cost,
-                out.0,
-                flags,
-                crate::town::ResolvingTown { town: t, owner },
-                kind,
-            );
+            crate::town::check_for_town_rating(self.shared, self.cost, out.0, flags, t, kind);
         }
     }
-    /// `ChangeTownRating(t, add, max, flags)` of the town `t`, live or null, whose owner
-    /// resolves at its first access in the entry.
-    fn change_town_rating(
-        &self,
-        t: *const TownHandle,
-        owner: &TownOwner,
-        add: i32,
-        max: i32,
-        flags: DoCommandFlags,
-    ) {
-        // SAFETY: the owner's access ends before the dirty-window service.
+    /// `ChangeTownRating(t, add, max, flags)` of the town `t`, live or null.
+    fn change_town_rating(&self, t: *const TownHandle, add: i32, max: i32, flags: DoCommandFlags) {
+        // SAFETY: the town's access ends before the dirty-window service.
         unsafe {
             crate::town::change_town_rating(
-                self.town,
                 self.shared,
-                RatedTown {
-                    state: if t.is_null() {
-                        std::ptr::null_mut()
-                    } else {
-                        *owner.get_or_init(|| (self.shared.town_owner)(t))
-                    },
-                    id: if t.is_null() {
-                        TownID::Invalid
-                    } else {
-                        self.authority.index(t)
-                    },
-                    shell: t,
-                },
+                t.cast_mut(),
                 RatingChange {
                     company: self.current_company(),
                     add,
@@ -749,11 +711,10 @@ impl<'a> Ctx<'a> {
             company = Owner::OWNER_TOWN;
 
             /* If we are not within a town, we are not owned by the town */
-            if town.is_null() || {
-                let owner = (self.shared.town_owner)(town);
-                self.map().distance_square(tile_start, Self::xy(owner))
-                    > Self::squared_town_zone_radius(owner, HouseZone::TownEdge)
-            } {
+            if town.is_null()
+                || self.map().distance_square(tile_start, Self::xy(town))
+                    > Self::squared_town_zone_radius(town, HouseZone::TownEdge)
+            {
                 company = Owner::OWNER_NONE;
             }
         }
@@ -887,16 +848,10 @@ impl<'a> Ctx<'a> {
                         return self.command_cost_with_param(
                             cost,
                             STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS,
-                            u64::from(self.authority.index(t).base()),
+                            u64::from(crate::town::index(t).base()),
                         );
                     }
-                    self.change_town_rating(
-                        t,
-                        &TownOwner::new(),
-                        RATING_TUNNEL_BRIDGE_UP_STEP,
-                        RATING_MAXIMUM,
-                        flags,
-                    );
+                    self.change_town_rating(t, RATING_TUNNEL_BRIDGE_UP_STEP, RATING_MAXIMUM, flags);
                 }
             }
 
@@ -1299,11 +1254,10 @@ impl<'a> Ctx<'a> {
             company = Owner::OWNER_TOWN;
 
             /* If we are not within a town, we are not owned by the town */
-            if town.is_null() || {
-                let owner = (self.shared.town_owner)(town);
-                self.map().distance_square(start_tile, Self::xy(owner))
-                    > Self::squared_town_zone_radius(owner, HouseZone::TownEdge)
-            } {
+            if town.is_null()
+                || self.map().distance_square(start_tile, Self::xy(town))
+                    > Self::squared_town_zone_radius(town, HouseZone::TownEdge)
+            {
                 company = Owner::OWNER_NONE;
             }
         }
@@ -1600,7 +1554,6 @@ impl<'a> Ctx<'a> {
         BUILD_TUNNEL_ENDTILE.store(endtile.base(), Ordering::Relaxed);
 
         let mut t = std::ptr::null();
-        let town_owner = TownOwner::new();
         if self.world.is_tile_owner(tile, Owner::OWNER_TOWN)
             && crate::session::game_mode() != GameMode::GM_EDITOR
         {
@@ -1608,13 +1561,7 @@ impl<'a> Ctx<'a> {
 
             /* Check if you are allowed to remove the tunnel owned by a town
              * Removal depends on difficulty settings */
-            self.check_for_town_rating(
-                ret,
-                flags,
-                t,
-                TownRatingCheckType::TunnelBridgeRemove,
-                &town_owner,
-            );
+            self.check_for_town_rating(ret, flags, t, TownRatingCheckType::TunnelBridgeRemove);
             if ret.failed() {
                 return cost.take(ret);
             }
@@ -1627,7 +1574,6 @@ impl<'a> Ctx<'a> {
         {
             self.change_town_rating(
                 t,
-                &town_owner,
                 RATING_TUNNEL_BRIDGE_DOWN_STEP,
                 RATING_TUNNEL_BRIDGE_MINIMUM,
                 flags,
@@ -1734,7 +1680,6 @@ impl<'a> Ctx<'a> {
         let delta = self.map().tile_offs_by_diag_dir(direction);
 
         let mut t = std::ptr::null();
-        let town_owner = TownOwner::new();
         if self.world.is_tile_owner(tile, Owner::OWNER_TOWN)
             && crate::session::game_mode() != GameMode::GM_EDITOR
         {
@@ -1742,13 +1687,7 @@ impl<'a> Ctx<'a> {
 
             /* Check if you are allowed to remove the bridge owned by a town
              * Removal depends on difficulty settings */
-            self.check_for_town_rating(
-                ret,
-                flags,
-                t,
-                TownRatingCheckType::TunnelBridgeRemove,
-                &town_owner,
-            );
+            self.check_for_town_rating(ret, flags, t, TownRatingCheckType::TunnelBridgeRemove);
             if ret.failed() {
                 return cost.take(ret);
             }
@@ -1761,7 +1700,6 @@ impl<'a> Ctx<'a> {
         {
             self.change_town_rating(
                 t,
-                &town_owner,
                 RATING_TUNNEL_BRIDGE_DOWN_STEP,
                 RATING_TUNNEL_BRIDGE_MINIMUM,
                 flags,

@@ -155,9 +155,6 @@ mod tests {
         let name = unsafe { d.name().bytes() };
         format!("{} {}", String::from_utf8_lossy(name), d.town_cn())
     }
-    extern "C" fn no_towns() -> usize {
-        0
-    }
     extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
         size
     }
@@ -179,7 +176,7 @@ mod tests {
     fn services() -> &'static Services {
         let base: Box<[BaseTileLayout]> = (0..4)
             .map(|i| BaseTileLayout {
-                kind: if i == XY {
+                r#type: if i == XY {
                     TileType::MP_ROAD.to_underlying() << 4
                 } else {
                     0
@@ -214,7 +211,6 @@ mod tests {
                 current_company,
                 local_company,
                 utf8_length,
-                town_count: no_towns,
                 ..crate::test_tables::SHARED
             }));
         COMPANY.with(|c| {

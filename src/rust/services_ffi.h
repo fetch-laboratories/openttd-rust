@@ -9,7 +9,7 @@
 #ifndef RUST_SERVICES_FFI_H
 #define RUST_SERVICES_FFI_H
 #include "byte_span_ffi.h"
-#include "../tile_storage_type.h"
+#include "abi-record-map.h"
 #include "../newgrf_badge_type.h"
 #include <cstdint>
 #include <cstddef>
@@ -27,22 +27,10 @@ struct OpenTTDEconomyDate { int32_t value; };
 static_assert(std::is_trivially_copyable_v<OpenTTDCalendarDate> && std::is_standard_layout_v<OpenTTDCalendarDate>);
 static_assert(std::is_trivially_copyable_v<OpenTTDEconomyDate> && std::is_standard_layout_v<OpenTTDEconomyDate>);
 
-/* Addresses of the canonical Tile and Map statics. Rust loads them at entry
- * instead of calling; only field-sized raw reads follow, ending before a map
- * reset or mutex yield. C++ owns allocation, construction, reset and every write. */
-struct OpenTTDMapStatics {
-	const std::unique_ptr<TileBaseStorage[]> *base;
-	const std::unique_ptr<TileExtendedStorage[]> *extended;
-	const uint32_t *size;
-	const uint32_t *log_x;
-	const uint32_t *log_y;
-	bool assertions;
-};
 /* Rust's TileAdd projects native _DEBUG at build time (cargo feature native-debug). */
 #if defined(_DEBUG) != defined(OPENTTD_RUST_NATIVE_DEBUG)
 #	error "The Rust archive's native-debug feature must match this configuration's _DEBUG"
 #endif
-extern const OpenTTDMapStatics _rust_map_statics;
 
 enum Slope : uint8_t;
 /** Pool ID and its coordinate on the dimension being split. */

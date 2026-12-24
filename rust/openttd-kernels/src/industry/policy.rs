@@ -201,11 +201,11 @@ pub unsafe extern "C" fn openttd_rust_industry_forest_abi(tile: u32, s: *const S
 }
 /// Original `AdvertiseIndustryOpening`: the news item and script events announcing a new
 /// industry.
-pub(super) fn advertise(ind: *mut Industry, s: &Services) {
+pub(super) fn advertise(ind: *mut Industry) {
     let ind_spc = super::spec_of(ind);
     let index = super::industry_index(ind);
     let (text, name) = unsafe { ((*ind_spc).new_industry_text, (*ind_spc).name) };
-    let town = Integer(u64::from(super::town_index(ind, s).base()));
+    let town = Integer(u64::from(super::town_index(ind).base()));
     let headline = if StringID::from_base(text) > STR_LAST_STRINGID {
         get_encoded_string(
             StringID::from_base(text),

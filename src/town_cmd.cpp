@@ -59,8 +59,8 @@
 #include "rust/generation_services.hpp"
 #include "rust/house_ffi.h"
 #include "rust/town_command_ffi.h"
-#include "rust/town_services.h"
 #include "rust/town_table.h"
+#include "rust/session_ffi.h"
 #include "rust/services_object.h"
 #include "rust/services_industry.h"
 #include "rust/presentation_services.h"
@@ -93,42 +93,13 @@
 
 #include "safeguards.h"
 
-/* Initialize the town-pool */
-TownPool _town_pool("Town");
-INSTANTIATE_POOL_METHODS(Town)
+/** The place of the pool of towns in PoolBase::Clean. */
+static RustRecordPoolBase _town_pool_base(PoolType::Normal, openttd_rust_town_pool());
 
 void RebuildTownKdtree()
 {
 	openttd_rust_town_rebuild_index(&GetRustSharedServices());
 }
-
-/** Set if a town is being generated. */
-
-/**
- * Check if a town 'owns' a bridge.
- * Bridges do not directly have an owner, so we check the tiles adjacent to the bridge ends.
- * If either adjacent tile belongs to the town then it will be assumed that the town built
- * the bridge.
- * @param tile The bridge tile to test
- * @param t The town we are interested in
- * @return true If town 'owns' a bridge.
- */
-Town::~Town()
-{
-	openttd_rust_town_destruct(&GetRustTownCommandServices(), {.shell = this, .state = this->growth_owner.get(), .id = this->index.base()});
-}
-void Town::PostDestructor(size_t) { openttd_rust_town_post_destruct(&GetRustTownCommandServices()); }
-
-/**
- * Assign the town layout.
- * @param layout The desired layout. If TL_RANDOM, we pick one based on TileHash.
- */
-
-void Town::FillCachedName() const
-{
-	this->cached_name = GetTownName(this);
-}
-
 
 static void TownDrawHouseLift(const TileInfo *ti)
 {
@@ -188,51 +159,42 @@ static void DrawTile_Town(TileInfo *ti)
 
 
 /** Resize the sign (label) of the town after it changes population. */
-void Town::UpdateVirtCoord()
+void UpdateTownVirtCoord(Town *t)
 {
-	Point pt = RemapCoords2(TileX(this->xy) * TILE_SIZE, TileY(this->xy) * TILE_SIZE);
+	Point pt = RemapCoords2(TileX(t->xy) * TILE_SIZE, TileY(t->xy) * TILE_SIZE);
 
-	if (this->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(this->index));
+	if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index));
 
 	std::string town_string;
-	if (this->larger_town) {
-		town_string = GetString(_settings_client.gui.population_in_label ? STR_VIEWPORT_TOWN_CITY_POP : STR_VIEWPORT_TOWN_CITY, this->index, this->cache.population);
+	if (t->larger_town) {
+		town_string = GetString(_settings_client.gui.population_in_label ? STR_VIEWPORT_TOWN_CITY_POP : STR_VIEWPORT_TOWN_CITY, t->index, t->cache.population);
 	} else {
-		town_string = GetString(_settings_client.gui.population_in_label ? STR_VIEWPORT_TOWN_POP : STR_TOWN_NAME, this->index, this->cache.population);
+		town_string = GetString(_settings_client.gui.population_in_label ? STR_VIEWPORT_TOWN_POP : STR_TOWN_NAME, t->index, t->cache.population);
 	}
 
-	this->cache.sign.UpdatePosition(pt.x, pt.y - 24 * ZOOM_BASE,
+	t->cache.sign.UpdatePosition(pt.x, pt.y - 24 * ZOOM_BASE,
 		town_string,
-		GetString(STR_TOWN_NAME, this->index, this->cache.population)
+		GetString(STR_TOWN_NAME, t->index, t->cache.population)
 );
 
-	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeTown(this->index));
+	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeTown(t->index));
 
-	SetWindowDirty(WC_TOWN_VIEW, this->index);
+	SetWindowDirty(WC_TOWN_VIEW, t->index);
 }
 
 /** Update the virtual coords needed to draw the town sign for all towns. */
 void UpdateAllTownVirtCoords()
 {
-	for (Town *t : Town::Iterate()) {
-		t->UpdateVirtCoord();
+	for (Town *t : _town_pool.Iterate()) {
+		UpdateTownVirtCoord(t);
 	}
 }
-
-/** Clear the cached_name of all towns. */
-void ClearAllTownCachedNames()
-{
-	for (Town *t : Town::Iterate()) {
-		t->cached_name.clear();
-	}
-}
-
 
 /**
  * Get the total population, the sum of all towns in the world.
  * @return The calculated population of the world
  */
-uint32_t GetWorldPopulation() { return openttd_rust_town_world_population(&GetRustTownServices()); }
+uint32_t GetWorldPopulation() { return openttd_rust_town_world_population(); }
 
 static void AddProducedCargo_Town(TileIndex tile, CargoArray &produced)
 {
@@ -267,7 +229,7 @@ static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 	td.town_can_upgrade = !IsHouseProtected(tile);
 
 	std::array<int32_t, 1> regs100;
-	uint16_t callback_res = GetHouseCallback(CBID_HOUSE_CUSTOM_NAME, house_completed ? 1 : 0, 0, house, Town::GetByTile(tile), tile, regs100);
+	uint16_t callback_res = GetHouseCallback(CBID_HOUSE_CUSTOM_NAME, house_completed ? 1 : 0, 0, house, GetTownByTile(tile), tile, regs100);
 	if (callback_res != CALLBACK_FAILED && callback_res != 0x400) {
 		StringID new_name = STR_NULL;
 		if (callback_res == 0x40F) {
@@ -305,10 +267,6 @@ static OpenTTDTownRoadChoice RustTownRoadInfo(uint8_t id) noexcept
 	const auto *rti = GetRoadTypeInfo(static_cast<RoadType>(id));
 	return {.introduction_date = RustRoadTypeIntroductionDate(rti), .max_speed = rti->max_speed, .town_build = RustRoadTypeTownBuild(rti)};
 }
-static void RustTown_dirty_town(uint32_t town) noexcept
-{
-	SetWindowDirty(WC_TOWN_VIEW, TownID(town));
-}
 static int64_t RustTown_terraform_price() noexcept
 {
 	return _price[PR_TERRAFORM];
@@ -328,10 +286,6 @@ static void RustTown_make_house(uint32_t tile, uint32_t town, uint32_t house, ui
 	MakeHouseTile(TileIndex{tile}, TownID(town), construction & 0xFF, (construction >> 8) & 0xFF, house, (construction >> 16) & 0xFF, construction >> 24);
 }
 
-uint32_t OpenTTDNextTownID(uint32_t from) noexcept
-{
-	{ auto range = Town::Iterate(from); auto it = range.begin(); return it == range.end() ? UINT32_MAX : (*it)->index.base(); }
-}
 static bool RustTown_build_bridge(uint32_t tile, uint32_t end, uint32_t bridge, uint32_t road_type, uint32_t execute) noexcept
 {
 	auto flags = CommandFlagsToDCFlags(GetCommandFlags<CMD_BUILD_BRIDGE>());
@@ -345,7 +299,6 @@ static bool RustTown_build_tunnel(uint32_t tile, uint32_t road_type, uint32_t ex
 	return Command<CMD_BUILD_TUNNEL>::Do(flags, TileIndex{tile}, TRANSPORT_ROAD, static_cast<RoadType>(road_type)).Succeeded();
 }
 /* Thin FFI conversion facades over the shared station observations. */
-static void RustTownDirtyAuthority(uint32_t town) noexcept { SetWindowDirty(WC_TOWN_AUTHORITY, TownID(town)); }
 
 static_assert(NEW_HOUSE_OFFSET == 110 && HOUSE_NUM_ACCEPTS == 16 && MP_HOUSE == 3 && TOWN_PRODUCTION_DIVISOR == 256);
 static_assert(OWNER_WATER.base() == 0x11 && CALLBACK_HOUSEPRODCARGO_END == 0x20FF && TOWN_COUNCIL_PERMISSIVE == 3);
@@ -354,14 +307,6 @@ static_assert(RATING_MAXIMUM == 1000 && RATING_HOUSE_MINIMUM == -1000 && PH_ALLO
 static uint16_t RustHouseType(uint32_t tile) noexcept { return GetHouseType(TileIndex{tile}); }
 static bool RustHouseCompleted(uint32_t tile) noexcept { return IsHouseCompleted(TileIndex{tile}); }
 static bool RustHouseLiftHasDestination(uint32_t tile) noexcept { return LiftHasDestination(TileIndex{tile}); }
-static OpenTTDTownRef RustHouseTown(uint32_t tile) noexcept
-{
-	return OpenTTDTownResolveByID(GetRustSharedServices().town_index(tile));
-}
-static OpenTTDHouseEntry RustHouseEntry(uint32_t tile) noexcept
-{
-	return {.town = RustHouseTown(tile), .house = RustHouseType(tile)};
-}
 static OpenTTDHouseLoopTile RustHouseLoopTile(uint32_t tile) noexcept
 {
 	return {.age = static_cast<uint8_t>(RustHouseAge(tile)), .completed = RustHouseCompleted(tile), .lift_has_destination = RustHouseLiftHasDestination(tile)};
@@ -386,7 +331,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 {
 	static const OpenTTDHouseServices services{
 		.age = RustHouseAgeObservation,
-		.authority = &GetRustTownAuthorityServices(),
 		.cache = RustHouseCache,
 		.cargogen_mode = OpenTTDTownCargoGenMode,
 		.commands = &GetRustCommandServices(),
@@ -394,7 +338,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.construction = RustHouseConstruction,
 		.cost = &GetRustCommandCostServices(),
 		.dec_processing = [](uint32_t tile) noexcept { DecHouseProcessingTime(TileIndex{tile}); },
-		.entry = RustHouseEntry,
 		.halt_lift = [](uint32_t tile) noexcept { HaltLift(TileIndex{tile}); },
 		.inc_construction = [](uint32_t tile) noexcept { IncHouseConstructionTick(TileIndex{tile}); },
 		.is_protected = [](uint32_t tile) noexcept { return IsHouseProtected(TileIndex{tile}); },
@@ -409,7 +352,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.set_processing = [](uint32_t tile, uint8_t time) noexcept { SetHouseProcessingTime(TileIndex{tile}, time); },
 		.set_random_bits = [](uint32_t tile, uint8_t bits) noexcept { SetHouseRandomBits(TileIndex{tile}, bits); },
 		.set_random_triggers = [](uint32_t tile, uint8_t triggers) noexcept { SetHouseRandomTriggers(TileIndex{tile}, HouseRandomTriggers{triggers}); },
-		.town = RustHouseTown,
 	};
 	return services;
 }
@@ -421,15 +363,13 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 		.environment = GetRustEnvironmentServices(),
 		.climate = OpenTTDLandscapeValue,
 		.road_info = RustTownRoadInfo,
-		.dirty_authority = RustTownDirtyAuthority,
-		.dirty_town = RustTown_dirty_town,
 
 		.terraform_price = RustTown_terraform_price,
 		.set_road_town = RustTown_set_road_town,
 		.exchange_company = RustTown_exchange_company,
 		.make_house = RustTown_make_house,
 
-		.update_virt = [](Town *town) noexcept { town->UpdateVirtCoord(); },
+		.update_virt = [](Town *t) noexcept { UpdateTownVirtCoord(t); },
 		.build_bridge = RustTown_build_bridge,
 		.build_tunnel = RustTown_build_tunnel,
 		.houses = &GetRustHouseServices(),
@@ -449,7 +389,7 @@ RoadType GetTownRoadType() { return static_cast<RoadType>(openttd_rust_town_road
  * Update the cached town zone radii of a town, based on the number of houses.
  * @param t The town to update.
  */
-void UpdateTownRadius(Town *t) { openttd_rust_town_update_radius(t->growth_owner.get()); }
+void UpdateTownRadius(Town *t) { openttd_rust_town_update_radius(t); }
 
 /**
  * Update the maximum amount of monthly passengers and mail for a town, based on its population.
@@ -457,7 +397,7 @@ void UpdateTownRadius(Town *t) { openttd_rust_town_update_radius(t->growth_owner
  */
 void UpdateTownMaxPass(Town *t)
 {
-	openttd_rust_town_update_max_pass(&GetRustTownServices(), t->growth_owner.get());
+	openttd_rust_town_update_max_pass(&GetRustTownServices(), t);
 }
 
 
@@ -473,21 +413,14 @@ void UpdateTownMaxPass(Town *t)
  * @param manual Was the town placed manually?
  */
 static_assert(TAE_FOOD == 5 && TAE_WATER == 4 && OWNER_DEITY.base() == 0x12);
-static_assert(EXPENSES_OTHER == 12 && TownPool::MAX_SIZE == 64000);
+static_assert(EXPENSES_OTHER == 12 && TownID::End().base() == 64000);
 static_assert(INVALID_STRING_ID == 0xFFFF && MAX_LENGTH_TOWN_NAME_CHARS == 32);
 const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 {
 	static const OpenTTDTownFoundingServices services{
 		.shared = &GetRustSharedServices(),
 		.growth = &GetRustTownServices(),
-		.names = &GetRustTownNameServices(),
 		.cost = &GetRustCommandCostServices(),
-		.allocate = [](uint32_t tile) noexcept -> OpenTTDTownRef { Town *t = new Town(TileIndex(tile)); return {.shell = t, .state = t->growth_owner.get(), .id = t->index.base()}; },
-		.resolve = [](uint16_t id) noexcept -> OpenTTDTownRef { Town *t = Town::GetIfValid(TownID(id)); return {.shell = t, .state = t == nullptr ? nullptr : t->growth_owner.get(), .id = id}; },
-		.can_allocate = []() noexcept { return Town::CanAllocateItem(); },
-		.water_distance = RustClosestWaterDistance,
-		.scale_size = OpenTTDMapScaleSize,
-		.scale_land = OpenTTDMapScaleLandProportion,
 		.found_setting = OpenTTDTownFoundingSetting,
 		.layout_setting = OpenTTDTownLayoutSetting,
 		.initial_city_size = OpenTTDInitialCitySize,
@@ -495,21 +428,16 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.custom_number = OpenTTDCustomTownNumber,
 		.larger_towns = OpenTTDLargerTowns,
 		.name_style = OpenTTDTownNameStyle,
-		.prepare_rename = [](Town *town) noexcept { town->cached_name.clear(); },
-		.name_changed = [](Town *town, OpenTTDByteSpan name) noexcept { town->custom_name_cache.assign(reinterpret_cast<const char *>(name.data), name.size); },
 		.directory_rebuild = []() noexcept { InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD); },
-		.update_noise = []() noexcept { UpdateAirportsNoise(); },
-		.delete_town = [](uint16_t id) noexcept { [[maybe_unused]] CommandCost rc = Command<CMD_DELETE_TOWN>::Do(DoCommandFlag::Execute, TownID(id)); assert(rc.Succeeded()); },
 		.assert_random_context = OpenTTDAssertTownGenerationContext,
-		.assert_allocation = []() noexcept { assert(Town::CanAllocateItem()); },
 		.initialize_cost = [](OpenTTDCommandCost *cost, int multiplier) noexcept { auto *native = reinterpret_cast<CommandCost *>(cost); *native = CommandCost(EXPENSES_OTHER, _price[PR_BUILD_TOWN]); native->MultiplyCost(multiplier); },
 		.command = &GetRustCommandServices(),
+		.commands = []() noexcept { return &GetRustTownCommandServices(); },
 		.money_deficit = [](OpenTTDTownFoundingFrame *frame, const OpenTTDCommandCost *cost) noexcept { frame->extra_money = reinterpret_cast<const CommandCost *>(cost)->GetCost(); },
 		.set_result = [](OpenTTDTownFoundingFrame *frame, uint16_t id) noexcept { frame->town_id = TownID(id); },
 		.exchange_generating = OpenTTDExchangeGeneratingWorld,
 		.clear_station_names = []() noexcept { ClearAllStationCachedNames(); },
 		.update_station_coords = []() noexcept { UpdateAllStationVirtCoords(); },
-		.cached_name = [](const Town *town) noexcept -> OpenTTDByteSpan { const auto &name = town->GetCachedName(); return {reinterpret_cast<const uint8_t *>(name.data()), name.size()}; },
 		.set_progress = [](OpenTTDTownFoundingFrame *frame, uint total) noexcept { return RunGenerationProgress(frame, [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
 		.increase_progress = [](OpenTTDTownFoundingFrame *frame) noexcept { return RunGenerationProgress(frame, [] { RustIncreaseGeneratingWorldProgress(GWP_TOWN); }); },
 		.random = &_random,
@@ -522,7 +450,7 @@ std::tuple<CommandCost, Money, TownID> CmdFoundTown(DoCommandFlags flags, TileIn
 	OpenTTDTownFoundingFrame frame;
 	CommandCost cost;
 	RustRoadCommandContext road;
-	openttd_rust_town_found(&GetRustTownFoundingServices(), &road.view, &frame, &frame.names, RustCommandCost(&cost), tile.base(), size, city, layout, random_location, townnameparts, {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.base());
+	openttd_rust_town_found(&GetRustTownFoundingServices(), &road.view, &frame, RustCommandCost(&cost), tile.base(), size, city, layout, random_location, townnameparts, {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.base());
 	return {std::move(cost), frame.extra_money, frame.town_id};
 }
 uint GetDefaultTownsForMapSize()
@@ -534,7 +462,7 @@ bool GenerateTowns(TownLayout layout, std::optional<uint> number)
 	OpenTTDTownFoundingFrame frame;
 	bool result;
 	RustRoadCommandContext road;
-	if (!openttd_rust_town_generate(&GetRustTownFoundingServices(), &road.view, &frame, &frame.names, layout, number.has_value(), number.value_or(0), &result)) std::rethrow_exception(frame.cancellation);
+	if (!openttd_rust_town_generate(&GetRustTownFoundingServices(), &road.view, &frame, layout, number.has_value(), number.value_or(0), &result)) std::rethrow_exception(frame.cancellation);
 	return result;
 }
 
@@ -553,7 +481,7 @@ HouseZones GetClimateMaskForLandscape()
  */
 HouseZone GetTownRadiusGroup(const Town *t, TileIndex tile)
 {
-	return static_cast<HouseZone>(openttd_rust_town_radius_group(t->growth_owner.get(), &GetRustSharedServices(), tile.base()));
+	return static_cast<HouseZone>(openttd_rust_town_radius_group(t, &GetRustSharedServices(), tile.base()));
 }
 
 
@@ -622,13 +550,6 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 		.airport_tile = RustStationAirportTile,
 		.local_company = RustIsLocalCompany,
 		.remove_town_sign = [](Town *t) noexcept { if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index)); },
-		.delete_town = [](Town *town) noexcept { delete town; },
-		.cleaning_pool = []() noexcept { return Town::CleaningPool(); },
-		.storage_count = RustTownStorageCount<Town>,
-		.psa_list = [](Town *town, size_t index) noexcept { return town->psa_list[index]->record; },
-		.psa_list_push = [](Town *town, PersistentStorage *psa) noexcept { town->psa_list.push_back(psa); },
-		.delete_storage = [](Town *town, size_t index) noexcept { delete town->psa_list[index]; },
-		.clear_storage = [](Town *town) noexcept { town->psa_list.clear(); },
 #ifdef WITH_ASSERT
 		.assertions = true,
 #else
@@ -655,7 +576,7 @@ CommandCost CmdTownCargoGoal(DoCommandFlags flags, TownID town_id, TownAcceptanc
 CommandCost CmdTownSetText(DoCommandFlags flags, TownID town_id, const EncodedString &text)
 {
 	CommandCost result;
-	openttd_rust_town_text_command(&GetRustTownCommandServices(), RustCommandCost(&result), flags.base(), town_id.base(), Town::TextView(text));
+	openttd_rust_town_text_command(&GetRustTownCommandServices(), RustCommandCost(&result), flags.base(), town_id.base(), RustEncodedSpan(text));
 	return result;
 }
 
@@ -724,7 +645,7 @@ CommandCost CmdDeleteTown(DoCommandFlags flags, TownID town_id)
 uint8_t GetTownActionCost(TownAction action) { return openttd_rust_town_action_cost(to_underlying(action)); }
 TownActions GetMaskOfTownActions(CompanyID cid, const Town *t)
 {
-	return TownActions(openttd_rust_town_action_mask(&GetRustTownCommandServices(), cid.base(), {.shell = const_cast<Town *>(t), .state = t->growth_owner.get(), .id = t->index.base()}));
+	return TownActions(openttd_rust_town_action_mask(&GetRustTownCommandServices(), cid.base(), t));
 }
 
 /**
@@ -750,18 +671,10 @@ CommandCost CmdDoTownAction(DoCommandFlags flags, TownID town_id, TownAction act
  * @param flags Command flags. DoCommandFlag::NoTestTownRating is tested.
  * @return Succeeded or failed command.
  */
-const OpenTTDTownAuthorityServices &GetRustTownAuthorityServices() noexcept
-{
-	static const OpenTTDTownAuthorityServices services{
-		.town_index = RustTownAuthorityIndex,
-	};
-	return services;
-}
-
 CommandCost CheckIfAuthorityAllowsNewStation(TileIndex tile, DoCommandFlags flags)
 {
 	CommandCost result;
-	openttd_rust_town_authority_station(&GetRustTownAuthorityServices(), &GetRustSharedServices(), &GetRustCommandCostServices(), RustCommandCost(&result), tile.base(), flags.Test(DoCommandFlag::NoTestTownRating));
+	openttd_rust_town_authority_station(&GetRustSharedServices(), &GetRustCommandCostServices(), RustCommandCost(&result), tile.base(), flags.Test(DoCommandFlag::NoTestTownRating));
 	return result;
 }
 
@@ -775,7 +688,7 @@ CommandCost CheckIfAuthorityAllowsNewStation(TileIndex tile, DoCommandFlags flag
  */
 Town *CalcClosestTownFromTile(TileIndex tile, uint threshold)
 {
-	return const_cast<Town *>(reinterpret_cast<const Town *>(openttd_rust_town_calc_closest(&GetRustSharedServices(), tile.base(), threshold)));
+	return openttd_rust_town_calc_closest(&GetRustSharedServices(), tile.base(), threshold);
 }
 
 /**
@@ -788,15 +701,13 @@ Town *CalcClosestTownFromTile(TileIndex tile, uint threshold)
  */
 Town *ClosestTownFromTile(TileIndex tile, uint threshold)
 {
-	return const_cast<Town *>(reinterpret_cast<const Town *>(openttd_rust_town_closest(&GetRustSharedServices(), tile.base(), threshold)));
+	return openttd_rust_town_closest(&GetRustSharedServices(), tile.base(), threshold);
 }
 
 void SetTownRatingTestMode(bool mode) { openttd_rust_town_rating_test(&GetRustSharedServices(), mode); }
 void ChangeTownRating(Town *t, int add, int max, DoCommandFlags flags)
 {
-	openttd_rust_town_change_rating(&GetRustTownServices(), &GetRustSharedServices(), t == nullptr ? nullptr : t->growth_owner.get(),
-		t == nullptr ? TownID::Invalid().base() : t->index.base(), reinterpret_cast<uintptr_t>(t), _current_company.base(), add, max,
-		flags.base());
+	openttd_rust_town_change_rating(&GetRustSharedServices(), t, _current_company.base(), add, max, flags.base());
 }
 
 /**
@@ -809,7 +720,7 @@ void ChangeTownRating(Town *t, int add, int max, DoCommandFlags flags)
 CommandCost CheckforTownRating(DoCommandFlags flags, Town *t, TownRatingCheckType type)
 {
 	CommandCost result;
-	openttd_rust_town_authority_remove(&GetRustTownAuthorityServices(), &GetRustSharedServices(), &GetRustCommandCostServices(), RustCommandCost(&result), reinterpret_cast<const OpenTTDTownHandle *>(t), flags.Test(DoCommandFlag::NoTestTownRating), to_underlying(type));
+	openttd_rust_town_authority_remove(&GetRustSharedServices(), &GetRustCommandCostServices(), RustCommandCost(&result), t, flags.Test(DoCommandFlag::NoTestTownRating), to_underlying(type));
 	return result;
 }
 
@@ -846,7 +757,6 @@ std::span<const DrawBuildingsTileStruct> GetTownDrawTileData()
 #include "abi-visit-OpenTTDTownLeaves.hpp"
 #include "abi-visit-OpenTTDTownCommandServices.hpp"
 #include "abi-visit-OpenTTDTownFoundingServices.hpp"
-#include "abi-visit-OpenTTDTownAuthorityServices.hpp"
 #include "abi-visit-OpenTTDHouseServices.hpp"
 #include "abi-visit-OpenTTDHouseResolverServices.hpp"
 #include "abi-visit-OpenTTDEnvironmentServices.hpp"
@@ -855,6 +765,5 @@ bool CheckAbi_town_cmd()
 	return AbiServicesComplete(GetRustTownCommandServices()) && AbiServicesComplete(GetRustTownServices().environment) &&
 		AbiServicesComplete(GetRustTownServices()) &&
 		AbiServicesComplete(GetRustTownFoundingServices()) &&
-		AbiServicesComplete(GetRustTownAuthorityServices()) &&
 		AbiServicesComplete(*GetRustTownServices().houses) && AbiServicesComplete(GetHouseResolverServices());
 }

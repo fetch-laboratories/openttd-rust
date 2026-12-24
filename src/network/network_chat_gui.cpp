@@ -273,7 +273,7 @@ private:
 				suggestions.push_back(ci->client_name);
 			}
 		}
-		for (const Town *t : Town::Iterate()) {
+		for (const Town *t : _town_pool.Iterate()) {
 			/* Get the town-name via the string-system */
 			std::string town_name = GetString(STR_TOWN_NAME, t->index);
 			if (town_name.starts_with(query)) {

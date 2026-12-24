@@ -25,7 +25,7 @@ use crate::follow_track::{CFollowTrackT as State, get_speed_limit};
 use crate::genworld::GWAbortProc;
 use crate::heightmap::Input as HeightmapInput;
 use crate::landscape_generation::{Frame as GenerationFrame, GenerationServices};
-use crate::map_func::{MapStatics, TileTypeAccess, World};
+use crate::map_func::{MapStorage, TileTypeAccess, World};
 use crate::movement::native_test_support::{MapLeafOracle, map_read_probe};
 use crate::pbs::Pbs;
 use crate::rail_type::RailTypes;
@@ -104,10 +104,10 @@ pub extern "C" fn openttd_test_industry_removal_cost(multiplier: u32) -> i64 {
 /// assertions are on.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_shared_tile_type(
-    statics: *const MapStatics,
+    statics: *const MapStorage,
     tile: u32,
 ) -> u8 {
-    unsafe { TileTypeAccess::raw((*statics).load().0) }
+    unsafe { TileTypeAccess::raw(MapStorage::load(statics).0) }
         .read(TileIndex::from_base(tile))
         .to_underlying()
 }
@@ -123,14 +123,14 @@ pub unsafe extern "C" fn openttd_test_shared_tile_type(
 /// cannot reset, load or yield.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_map_read_probe(
-    statics: *const MapStatics,
+    statics: *const MapStorage,
     shared: *const Services,
     tile: u32,
     mutate: extern "C" fn(u32),
     observe: extern "C" fn(u32, *mut MapLeafOracle),
 ) -> u8 {
     let s = unsafe { &*shared };
-    let (allocation, dimensions) = unsafe { (*statics).load() };
+    let (allocation, dimensions) = unsafe { MapStorage::load(statics) };
     let world = World {
         types: unsafe { TileTypeAccess::raw(allocation) },
         shared: s,
@@ -313,7 +313,7 @@ pub unsafe extern "C" fn openttd_test_follower_speed(
     tile: u32,
 ) -> i32 {
     get_speed_limit(
-        unsafe { &*s },
+        &World::new(unsafe { &*s }),
         TransportType::from_underlying(mode),
         std::ptr::NonNull::new(v).map(VehicleRef),
         TileIndex::from_base(tile),
@@ -1001,6 +1001,36 @@ pub unsafe extern "C" fn openttd_test_grf_text_wrapper_list(
 ) -> *const crate::newgrf_text_type::GRFTextList {
     // SAFETY: The module's contract: the wrapper is live for the call.
     unsafe { &*text }.list().cast_const()
+}
+
+/// `new Town(tile)`, for the consoles and Catch2 tests.
+#[expect(
+    unsafe_code,
+    reason = "the export and the process-lifetime shared table"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_town_new(
+    shared: *const crate::services::Services,
+    tile: u32,
+) -> *mut crate::town::Town {
+    let pool = &crate::town::TOWN_POOL;
+    let fits = pool.can_allocate(1);
+    crate::services_assert::native_assert!(fits);
+    // SAFETY: The module's contract: the process-lifetime shared table.
+    pool.allocate(unsafe { &*shared }, |index| {
+        crate::town::Town::new(index, TileIndex::from_base(tile))
+    })
+}
+
+/// `t->GetOrCreateCargoSupplied(cargo)`, for the consoles and Catch2 tests.
+#[expect(unsafe_code, reason = "the export and the fixture's live town")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_town_supplied_entry(
+    t: *mut crate::town::Town,
+    cargo: u8,
+) -> *mut crate::town::SuppliedCargo {
+    // SAFETY: The module's contract: the fixture's live town.
+    unsafe { crate::town::supplied_entry(t, crate::cargo_type::CargoType::from_base(cargo)) }
 }
 
 /// `*spec = StationSpec()` for a fixture's own storage, which holds no spec yet.

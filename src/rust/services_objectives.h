@@ -18,7 +18,6 @@ inline const OpenTTDObjectivesServices &GetRustObjectivesServices() noexcept
 {
 	static const OpenTTDObjectivesServices services{
 		.company = &GetRustCompanyServices(),
-		.road_commands = &GetRustRoadCommandServices(),
 		.scheduler = &GetRustVehicleSchedulerServices(),
 		.shared = &GetRustSharedServices(),
 		.question_show = [](uint16_t id, uint8_t type, uint32_t button_mask, OpenTTDByteSpan question) noexcept { ShowGoalQuestion(id, GoalQuestionType(type), button_mask, RustEncodedString(question)); },

@@ -885,16 +885,15 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
         let mut grp = HouseZone::TownEdge;
 
         if !t.is_null() {
-            let town = (s.town_owner)(t);
             // SAFETY: the closest town is live; each read is one field-sized load.
             unsafe {
-                grp = crate::town::get_town_radius_group(town, tile, w.dimensions);
+                grp = crate::town::get_town_radius_group(t, tile, w.dimensions);
 
                 /* Show an animation to indicate road work */
-                if crate::town::road_build_months(town) != 0
+                if crate::town::road_build_months(t) != 0
                     && (w
                         .dimensions
-                        .distance_manhattan(crate::town::position(town), tile)
+                        .distance_manhattan(crate::town::position(t), tile)
                         < 8
                         || grp != HouseZone::TownEdge)
                     && w.is_normal_road(tile)
@@ -1034,7 +1033,7 @@ mod tests {
         fn new(kind: TileType) -> Self {
             let mut tiles: Vec<_> = (0..64 * 64)
                 .map(|_| BaseTileLayout {
-                    kind: kind.to_underlying() << 4,
+                    r#type: kind.to_underlying() << 4,
                     height: 0,
                     m1: 0,
                     m2: 0,
@@ -1160,7 +1159,7 @@ mod tests {
         crate::services_assert::clear_failures();
         let mut map = Map::new(TileType::MP_CLEAR);
         for tile in &mut map.tiles {
-            tile.kind |= TropicZone::TROPICZONE_DESERT.to_underlying();
+            tile.r#type |= TropicZone::TROPICZONE_DESERT.to_underlying();
         }
         let tile = TileIndex::from_base(17 * 64 + 17);
         let c = tile_loop(shared(), LandscapeType::Tropic);

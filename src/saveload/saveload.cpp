@@ -24,7 +24,6 @@
 #include "../debug.h"
 #include "../station_base.h"
 #include "../thread.h"
-#include "../town.h"
 #include "../network/network.h"
 #include "../window_func.h"
 #include "../strings_func.h"
@@ -271,8 +270,6 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.persistent_storage_get = &RustSaveReferenceGet<PersistentStorage>,
 	.persistent_storage_index = &RustSaveReferenceIndex<PersistentStorage>,
 	.schedule = &LinkGraphSchedule::services,
-	.town_get = &RustSaveReferenceGet<Town>,
-	.town_index = &RustSaveReferenceIndex<Town>,
 	.string_resize = [](void *ptr, size_t length, uint8_t **data) noexcept {
 		return SlNativeFrame([&] {
 			std::string &str = *static_cast<std::string *>(ptr);
@@ -313,6 +310,8 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.descriptor_name = SL_DESCRIPTOR_NAME,
 	.descriptor_stride = sizeof(SaveLoad),
 	.load_check_grfconfig = &_load_check_data.grfconfig,
+	.load_check_map_size_x = &_load_check_data.map_size_x,
+	.load_check_map_size_y = &_load_check_data.map_size_y,
 	.native_exception = reinterpret_cast<ScriptUnwind *>(&_sl_native_exception),
 
 	.handler_compat_description = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadCompatTable *table) noexcept {
@@ -367,7 +366,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 {
 	/* These define the chunks */
 	extern const ChunkHandlerTable _gamelog_chunk_handlers;
-	extern const ChunkHandlerTable _map_chunk_handlers;
 	extern const ChunkHandlerTable _setting_chunk_handlers;
 	extern const ChunkHandlerTable _company_chunk_handlers;
 	extern const ChunkHandlerTable _veh_chunk_handlers;
@@ -379,7 +377,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	/** The native chunks. */
 	static const ChunkHandlerTable _chunk_handler_tables[] = {
 		_gamelog_chunk_handlers,
-		_map_chunk_handlers,
 		_setting_chunk_handlers,
 		_veh_chunk_handlers,
 		_waypoint_chunk_handlers,
@@ -533,16 +530,6 @@ int SlIterateArray()
 }
 
 /**
- * Sets the length of either a RIFF object or the number of items in an array.
- * This lets us load an object or an array of arbitrary size
- * @param length The length of the sought object/array
- */
-void SlSetLength(size_t length)
-{
-	openttd_rust_saveload_set_length(&_sl_services, length);
-}
-
-/**
  * Return a signed-long version of the value of a setting
  * @param ptr pointer to the variable
  * @param conv type of variable, can be a non-clean
@@ -643,15 +630,6 @@ std::vector<SaveLoad> SlCompatTableHeader(const SaveLoadTable &slt, const SaveLo
 	std::string key;
 	SlRaise(openttd_rust_saveload_compat_table_header(&_sl_services, slt.data(), slt.size(), slct.data(), slct.size(), &saveloads, &key));
 	return saveloads;
-}
-
-/**
- * Save or Load (a list of) global variables.
- * @param slt The SaveLoad table with objects to save/load.
- */
-void SlGlobList(const SaveLoadTable &slt)
-{
-	SlObject(nullptr, slt);
 }
 
 /** ScriptInstance::SaveEmpty: store a value as an empty savegame. */

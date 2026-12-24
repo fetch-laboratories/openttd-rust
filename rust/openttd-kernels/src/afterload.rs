@@ -81,6 +81,8 @@ use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_economy::EconomyTime;
 use crate::town::DefaultName;
+use crate::town::record::TOWN_POOL;
+use crate::town_type::TownID;
 use crate::track_type::{Track, TrackBits};
 use crate::transport_type::TransportType;
 use crate::tree_map::TreeGround;
@@ -199,22 +201,22 @@ fn move_height_level(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
-        let _ = m.set_height(t, gb_u8(World::byte(m.kind(t)), 0, 4));
-        let mut kind = World::byte(m.kind(t));
+        let _ = m.set_height(t, gb_u8(World::byte(m.r#type(t)), 0, 4));
+        let mut kind = World::byte(m.r#type(t));
         sb_u8(&mut kind, 0, 2, gb_u8(World::byte(m.m6(t)), 0, 2));
         let _ = m.set_kind(t, kind);
         let mut m6 = World::byte(m.m6(t));
         sb_u8(&mut m6, 0, 2, 0);
         let _ = m.set_m6(t, m6);
         if may_have_bridge_above(&w, t) {
-            let mut kind = World::byte(m.kind(t));
+            let mut kind = World::byte(m.r#type(t));
             sb_u8(&mut kind, 2, 2, gb_u8(World::byte(m.m6(t)), 6, 2));
             let _ = m.set_kind(t, kind);
             let mut m6 = World::byte(m.m6(t));
             sb_u8(&mut m6, 6, 2, 0);
             let _ = m.set_m6(t, m6);
         } else {
-            let mut kind = World::byte(m.kind(t));
+            let mut kind = World::byte(m.r#type(t));
             sb_u8(&mut kind, 2, 2, 0);
             let _ = m.set_kind(t, kind);
         }
@@ -1507,7 +1509,7 @@ fn make_objects(s: &Services, pool: &RecordPool<Object>) -> bool {
             continue;
         }
 
-        if (s.town_count)() == 0 {
+        if TOWN_POOL.num_items() == 0 {
             /* No towns, so remove all objects! */
             crate::ground::do_clear_square(t, s);
         } else {
@@ -1538,7 +1540,7 @@ fn make_objects(s: &Services, pool: &RecordPool<Object>) -> bool {
                 o.set_location(TileArea::new(t, size, size));
                 o.set_build_date(crate::timer_game_common::calendar_date());
                 o.set_town(if r#type == ObjectType::OBJECT_STATUE {
-                    (s.town_by_id)(u32::from(World::word(m.m2(t))))
+                    TOWN_POOL.get(TownID::from_base(World::word(m.m2(t))))
                 } else {
                     crate::town::spatial::calc_closest_town_from_tile(s, t, u32::MAX).cast_mut()
                 });
@@ -2250,7 +2252,7 @@ mod tests {
         let base: Box<[BaseTileLayout]> = tiles
             .iter()
             .map(|&(kind, m2, m3, m4, m5)| BaseTileLayout {
-                kind: kind.to_underlying() << 4,
+                r#type: kind.to_underlying() << 4,
                 height: 0,
                 m2,
                 m1: 0,
@@ -2353,15 +2355,12 @@ mod tests {
     use crate::object_base::{Object, ObjectRef};
     use crate::object_type::ObjectType;
     use crate::pool::RecordPool;
-    use crate::town_type::{TownHandle, TownID};
+    use crate::town::record::fixture::TestTowns;
+    use crate::town_type::TownID;
     use std::cell::{Cell, RefCell};
 
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
-        /// `Town::GetNumItems()`.
-        static TOWNS: Cell<usize> = const { Cell::new(0) };
-        /// The two fixture towns' tiles.
-        static TOWN_STATES: RefCell<[crate::town::State; 2]> = RefCell::new(Default::default());
         /// The tiles `MakeClear` cleared.
         static CLEARED: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
         /// The number of `Random` draws.
@@ -2369,16 +2368,6 @@ mod tests {
         /// The fixture map's water regions.
         static REGIONS: RefCell<crate::water_regions::Regions> =
             RefCell::new(crate::water_regions::Regions::new(64, 64));
-    }
-    extern "C" fn town_count() -> usize {
-        TOWNS.get()
-    }
-    /// `Town::Get(id)`: a distinct address for each town, which nothing reads.
-    extern "C" fn town_by_id(id: u32) -> *mut TownHandle {
-        std::ptr::without_provenance_mut(id as usize + 1)
-    }
-    extern "C" fn town_owner_by_id(id: u32) -> *mut crate::town::State {
-        TOWN_STATES.with_borrow_mut(|states| &raw mut states[id as usize])
     }
     /// The draws 0xF5, 0xF6 and so on, whose low nibbles are 5, 6 and so on.
     extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
@@ -2444,9 +2433,6 @@ mod tests {
             s.company_identity = company_identity;
             s.mark_dirty = mark_dirty;
             s.random = random;
-            s.town_by_id = town_by_id;
-            s.town_count = town_count;
-            s.town_owner_by_id = town_owner_by_id;
             s.water_services = water_services;
         });
         for (tile, r#type, offset, m2) in [
@@ -2480,36 +2466,43 @@ mod tests {
         })
     }
     /// Each object's tile, width, height and town.
-    fn made(pool: &RecordPool<Object>) -> Vec<(u32, u16, u16, usize)> {
+    fn made(pool: &RecordPool<Object>) -> Vec<(u32, u16, u16, u16)> {
         pool.iter()
             .map(ObjectRef)
             .map(|o| {
                 let ta = o.location();
-                (ta.tile.base(), ta.w, ta.h, o.town().addr())
+                (
+                    ta.tile.base(),
+                    ta.w,
+                    ta.h,
+                    crate::town::index(o.town()).base(),
+                )
             })
             .collect()
     }
     /// The two towns: town 1 beside the objects, town 0 far from them.
-    struct Towns(crate::services::Services);
+    struct Towns {
+        shared: crate::services::Services,
+        _towns: TestTowns,
+    }
     impl Towns {
         fn new(map: &TestMap) -> Self {
-            TOWN_STATES.with_borrow_mut(|states| {
-                states[0].simulation.xy = 64 * 60 + 60;
-                states[1].simulation.xy = 64 * 2 + 20;
-            });
-            TOWNS.set(2);
-            for id in 0..2 {
+            let towns = TestTowns::new();
+            for (id, tile) in [(0, 64 * 60 + 60), (1, 64 * 2 + 20)] {
+                towns.add_at(id, |t| t.xy = TileIndex::from_base(tile));
                 crate::town::spatial::insert(map.shared(), TownID::from_base(id));
             }
-            Self(*map.shared())
+            Self {
+                shared: *map.shared(),
+                _towns: towns,
+            }
         }
     }
     impl Drop for Towns {
         fn drop(&mut self) {
             for id in 0..2 {
-                crate::town::spatial::remove(&self.0, TownID::from_base(id));
+                crate::town::spatial::remove(&self.shared, TownID::from_base(id));
             }
-            TOWNS.set(0);
         }
     }
 
@@ -2531,7 +2524,7 @@ mod tests {
         assert!(make_objects(map.shared(), &pool));
         assert_eq!(
             made(&pool),
-            [(STATUE, 1, 1, 1), (HQ, 2, 2, 2), (TRANSMITTER, 1, 1, 2)]
+            [(STATUE, 1, 1, 0), (HQ, 2, 2, 1), (TRANSMITTER, 1, 1, 1)]
         );
         let today = crate::timer_game_common::calendar_date();
         for o in pool.iter().map(ObjectRef) {
@@ -2609,7 +2602,7 @@ mod tests {
         let towns = Towns::new(&map);
         let pool = RecordPool::small(2);
         assert!(!make_objects(map.shared(), &pool));
-        assert_eq!(made(&pool), [(STATUE, 1, 1, 1), (HQ, 2, 2, 2)]);
+        assert_eq!(made(&pool), [(STATUE, 1, 1, 0), (HQ, 2, 2, 1)]);
         assert_eq!(tile_fields(&map, HQ + 1).0, 1);
         assert_eq!(tile_fields(&map, TRANSMITTER), (0, 0b1010, 0, 0b1100_0011));
         // The HQ's tiles below its first row come after the tile that did not fit.

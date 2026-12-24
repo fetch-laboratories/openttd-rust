@@ -274,7 +274,7 @@ static void AirportDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 	if (!reload) {
 		TileIndex at = origin + TileDiffXY(2, 2), destination = origin + TileDiffXY(18, 18);
 		_settings_game.economy.station_noise_level = true;
-		Town *town = ClosestTownFromTile(at, UINT_MAX); auto old_noise = town->noise_reached; town->noise_reached = town->MaxTownNoise();
+		Town *town = ClosestTownFromTile(at, UINT_MAX); auto old_noise = town->noise_reached; town->noise_reached = MaxTownNoise(town);
 		auto refused = Command<CMD_BUILD_AIRPORT>::Do(test, at, type, 0, NEW_STATION, true); StationCost("airport-def-noise", refused);
 		StationNeed(refused.Failed() && refused.GetErrorMessage() == STR_ERROR_LOCAL_AUTHORITY_REFUSES_NOISE, __LINE__); town->noise_reached = old_noise;
 		_settings_game.economy.station_noise_level = false;

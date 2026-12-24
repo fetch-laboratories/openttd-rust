@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Remaining town policies over canonical owners and shared native operations.
-use super::{Leaves, State};
+use super::{Leaves, Town};
 use crate::cargotype::{CargoSpec, CargoSpecRef, TownAcceptanceEffect, TownProductionEffect};
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
@@ -19,7 +19,7 @@ use crate::{cargo_registry, services::Services};
 
 /// Update the maximum amount of monthly passengers and mail for a town, based on its
 /// population (`UpdateTownMaxPass`).
-pub(crate) fn update_town_max_pass(leaves: &Leaves, owner: *mut State) {
+pub(crate) fn update_town_max_pass(leaves: &Leaves, owner: *mut Town) {
     for (effect, shift) in [
         (TownProductionEffect::TPE_PASSENGERS, 3),
         (TownProductionEffect::TPE_MAIL, 4),
@@ -33,9 +33,10 @@ pub(crate) fn update_town_max_pass(leaves: &Leaves, owner: *mut State) {
                 let cargo = town_production_cargoes.get(i).index();
                 // GetOrCreateCargoSupplied can relocate the vector; no borrow spans scaling.
                 let entry = unsafe { super::supplied_entry(owner, cargo) };
+                // SAFETY: The live row just found or inserted; no insertion since.
                 unsafe {
-                    (*entry.entry).history[usize::from(crate::history_type::LAST_MONTH)]
-                        .production = production;
+                    (*entry).history[usize::from(crate::history_type::LAST_MONTH)].production =
+                        production;
                 }
             }
             i += 1;
@@ -110,13 +111,13 @@ pub(crate) fn get_removal_cost(factor: u8) -> i64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_update_max_pass(
     leaves: *const Leaves,
-    owner: *mut State,
+    owner: *mut Town,
 ) {
     update_town_max_pass(unsafe { &*leaves }, owner);
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_radius_group(
-    owner: *const State,
+    owner: *const Town,
     s: *const Services,
     tile: u32,
 ) -> u8 {

@@ -55,9 +55,6 @@ pub struct ConflictKinds {
 }
 #[repr(C)]
 pub struct TransactionServices {
-    pub population: unsafe extern "C" fn(*const TownHandle) -> u32,
-    pub town_position: unsafe extern "C" fn(*const TownHandle) -> u32,
-    pub edge_distance: unsafe extern "C" fn(u32, u8) -> u32,
     pub set_company: unsafe extern "C" fn(u8),
     pub ignore_restrictions: unsafe extern "C" fn() -> bool,
     pub local_company: unsafe extern "C" fn() -> bool,
@@ -198,9 +195,8 @@ impl Engine<'_> {
         if map.size_y > 256 {
             maxdist_y = maxdist_y.wrapping_mul(map.size_y / 256);
         }
-        let distance = |dir: DiagDirection| unsafe {
-            (self.x.edge_distance)(tile.base(), dir.to_underlying())
-        };
+        let world = crate::map_func::World::new(self.s.shared());
+        let distance = |dir| world.distance_from_edge_dir(tile, dir);
         distance(DiagDirection::DIAGDIR_NE) < maxdist_x
             || distance(DiagDirection::DIAGDIR_NW) < maxdist_y
             || distance(DiagDirection::DIAGDIR_SW) < maxdist_x
@@ -346,16 +342,15 @@ impl Engine<'_> {
     ) -> bool {
         if IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour })
             .test(IndustryBehaviour::Town1200More)
-            && unsafe { (self.x.population)(t) } < 1200
+            // SAFETY: The town record's contract: a live town; one field-sized read.
+            && unsafe { crate::town::population(t) } < 1200
         {
             return self.fail(STR_ERROR_CAN_ONLY_BE_BUILT_IN_TOWNS_WITH_POPULATION_OF_1200);
         }
         if IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour })
             .test(IndustryBehaviour::OnlyNearTown)
-            && self.distance_max(
-                TileIndex::from_base(unsafe { (self.x.town_position)(t) }),
-                tile,
-            ) > 9
+            // SAFETY: The town record's contract: a live town; one field-sized read.
+            && self.distance_max(unsafe { crate::town::position(t) }, tile) > 9
         {
             return self.fail(STR_ERROR_CAN_ONLY_BE_BUILT_NEAR_TOWN_CENTER);
         }
@@ -1123,7 +1118,7 @@ pub(crate) unsafe fn cmd_build_industry(
         }
     }
     if flags.test(DoCommandFlag::Execute) && !ind.is_null() && !e.editor() {
-        super::advertise(ind, e.s);
+        super::advertise(ind);
     }
     let construction = unsafe {
         super::get_construction_cost(
