@@ -834,7 +834,7 @@ pub extern "C" fn openttd_rust_after_load_vehicles_phase2(
     message(after_load_vehicles_phase2(vs, part_of_load != 0))
 }
 
-/// Swap start<>end, start+1<>end-1, ... of the train `u`.
+/// `FixupTrainLengths`'s two loops that turn the train `u` around.
 #[expect(
     clippy::cast_possible_wrap,
     reason = "the original's `int` of the number of vehicles"
@@ -908,6 +908,7 @@ fn fixup_train_length(vs: &VehicleServices, v: Handle) {
             let old_tfp = u.force_proceed();
             u.set_force_proceed(TrainForceProceeding::TFP_SIGNAL);
 
+            /* Swap start<>end, start+1<>end-1, ... */
             swap_train(vs, u);
 
             /* We moved the first vehicle which is now the last. Move it back to the
@@ -924,6 +925,7 @@ fn fixup_train_length(vs: &VehicleServices, v: Handle) {
                 moved += 1;
             }
 
+            /* Swap start<>end, start+1<>end-1, ... again. */
             swap_train(vs, u);
 
             u.set_force_proceed(old_tfp);
