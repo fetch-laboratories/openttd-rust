@@ -13,6 +13,7 @@
 #include "script_object.hpp"
 #include "../../cargotype.h"
 #include "../../linkgraph/linkgraph_type.h"
+#include "../../rust/script_company_ffi.h"
 
 /**
  * Class that handles all cargo related functions.
@@ -80,14 +81,14 @@ public:
 	 * @param cargo_type The cargo to check.
 	 * @return True if and only if the cargo type is valid.
 	 */
-	static bool IsValidCargo(CargoType cargo_type);
+	static bool IsValidCargo(CargoType cargo_type) { return openttd_rust_script_cargo_is_valid_cargo(cargo_type) != 0; }
 
 	/**
 	 * Checks whether the given town effect type is valid.
 	 * @param towneffect_type The town effect to check.
 	 * @return True if and only if the town effect type is valid.
 	 */
-	static bool IsValidTownEffect(TownEffect towneffect_type);
+	static bool IsValidTownEffect(TownEffect towneffect_type) { return openttd_rust_script_cargo_is_valid_town_effect(static_cast<int32_t>(towneffect_type)) != 0; }
 
 	/**
 	 * Get the name of the cargo type.
@@ -122,7 +123,7 @@ public:
 	 * @pre ScriptCargo::IsValidCargo(cargo_type).
 	 * @return True if and only if the cargo is freight.
 	 */
-	static bool IsFreight(CargoType cargo_type);
+	static bool IsFreight(CargoType cargo_type) { return openttd_rust_script_cargo_is_freight(cargo_type) != 0; }
 
 	/**
 	 * Check if this cargo is in the requested cargo class.
@@ -131,7 +132,7 @@ public:
 	 * @param cargo_class The class to check for.
 	 * @return True if and only if the cargo is in the cargo class.
 	 */
-	static bool HasCargoClass(CargoType cargo_type, CargoClass cargo_class);
+	static bool HasCargoClass(CargoType cargo_type, CargoClass cargo_class) { return openttd_rust_script_cargo_has_cargo_class(cargo_type, static_cast<uint16_t>(cargo_class)) != 0; }
 
 	/**
 	 * Get the effect this cargo has on a town.
@@ -139,7 +140,7 @@ public:
 	 * @pre ScriptCargo::IsValidCargo(cargo_type).
 	 * @return The effect this cargo has on a town, or TE_NONE if it has no effect.
 	 */
-	static TownEffect GetTownEffect(CargoType cargo_type);
+	static TownEffect GetTownEffect(CargoType cargo_type) { return static_cast<TownEffect>(openttd_rust_script_cargo_town_effect(cargo_type)); }
 
 	/**
 	 * Get the income for transporting a piece of cargo over the
@@ -152,14 +153,14 @@ public:
 	 *                        The max value of this variable is 637. Any value higher returns the same as 637 would.
 	 * @return The amount of money that would be earned by this trip.
 	 */
-	static Money GetCargoIncome(CargoType cargo_type, SQInteger distance, SQInteger days_in_transit);
+	static Money GetCargoIncome(CargoType cargo_type, SQInteger distance, SQInteger days_in_transit) { return openttd_rust_script_cargo_income(cargo_type, distance, days_in_transit); }
 
 	/**
 	 * Get the cargo distribution type for a cargo.
 	 * @param cargo_type The cargo to check on.
 	 * @return The cargo distribution type for the given cargo.
 	 */
-	static DistributionType GetDistributionType(CargoType cargo_type);
+	static DistributionType GetDistributionType(CargoType cargo_type) { return static_cast<DistributionType>(openttd_rust_script_cargo_distribution_type(&GetRustScriptHostServices(), cargo_type)); }
 
 	/**
 	 * Get the weight in tonnes for the given amount of
@@ -170,7 +171,7 @@ public:
 	 * @pre ScriptCargo::IsValidCargo(cargo_type).
 	 * @return The weight in tonnes for that quantity of cargo.
 	 */
-	static SQInteger GetWeight(CargoType cargo_type, SQInteger amount);
+	static SQInteger GetWeight(CargoType cargo_type, SQInteger amount) { return openttd_rust_script_cargo_weight(cargo_type, amount); }
 };
 
 #endif /* SCRIPT_CARGO_HPP */

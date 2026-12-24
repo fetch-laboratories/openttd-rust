@@ -27,7 +27,7 @@ use crate::vehicle_type::VehicleType;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GroupFlag(u8);
-crate::enum_type::impl_underlying!(GroupFlag, u8; from_underlying);
+crate::enum_type::impl_underlying!(GroupFlag, u8);
 
 impl GroupFlag {
     /// If set, the global autoreplace has no effect on the group

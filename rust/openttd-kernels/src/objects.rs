@@ -25,6 +25,7 @@ use crate::company_base::{CompanyInfrastructure, get_company_recolour_offset};
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::economy_type::Price;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::game_state::GameState;
 use crate::genworld::GenWorldProgress;
 use crate::livery::LiveryScheme;
@@ -45,6 +46,7 @@ use crate::object_map::{get_object_index, get_object_type, is_object_type, is_ob
 use crate::object_type::{ObjectAnimationTrigger, ObjectID, ObjectType};
 use crate::openttd::GameMode;
 use crate::raw_field::read_field;
+use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, native_check};
 use crate::slope_type::{Foundation, Slope};
@@ -394,7 +396,7 @@ fn build_object_limit(company: crate::company::CompanyRef) -> *mut u32 {
 
 /// `_object_mngr.GetID(grf_local_id, grfid)`.
 #[allow(unsafe_code, reason = "the native manager's live owner")]
-fn object_mngr_get_id(grf_local_id: u16, grfid: u32) -> u16 {
+pub(crate) fn object_mngr_get_id(grf_local_id: u16, grfid: u32) -> u16 {
     // SAFETY: The manager's owner lives for the process.
     unsafe { (*crate::override_manager::object_mngr()).get_id(grf_local_id, grfid) }
 }
@@ -897,6 +899,15 @@ impl<'a> Costs<'a> {
 /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)`, into `out`.
 fn landscape_clear(c: Ctx<'_>, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
     crate::landscape_cmd::clear_command(c.commands(), out.0, tile, flags);
+}
+
+impl PackCommand for CmdBuildObject {
+    const PACKED_SIZE: usize = 7;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u16(self.r#type.base())
+            .write_u8(self.view);
+    }
 }
 
 /// `CmdBuildObject`: build an object object. `flags` is the type of operation; the result is
