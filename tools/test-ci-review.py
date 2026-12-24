@@ -922,6 +922,7 @@ class StateTests(unittest.TestCase):
             patch.object(ci, "api", side_effect=github.api),
             patch.object(ci, "gh", side_effect=github.gh),
             patch.object(ci, "added_records", return_value=github.world.records),
+            patch.object(ci, "stacked_on", return_value=([], set())),
             # Its fixtures' commits are in no clone; EnqueueTests read them.
             patch.object(ci, "unreviewed_base_updates"),
             patch(
@@ -3273,6 +3274,36 @@ class ReviewGateTests(unittest.TestCase):
             entry=self.ENTRY,
         )
         self.assertTrue(reported.startswith("queued"))
+
+    def test_a_stack_queues_only_behind_its_queued_lower_pr(self) -> None:
+        behaviour = comment(
+            1,
+            review(PREVIOUS, "/root/review-170-behaviour", "Disposition: accepted"),
+            "2026-11-12T03:00:00Z",
+        )
+        stack = {
+            "rows": [row(PREVIOUS, "Feature: Own"), row(HEAD, "Feature: Lower")],
+            "reports": [behaviour],
+            "entry": self.ENTRY,
+        }
+        for lower, refused in ((set(), "commit\\(s\\) after behaviour"), ({HEAD}, "")):
+            with (
+                self.subTest(refused=refused),
+                patch.object(ci, "stacked_on", return_value=([169], lower)),
+                self.assertRaisesRegex(ValueError, refused)
+                if refused
+                else contextlib.nullcontext(),
+            ):
+                reported, _ = self.enqueue(**stack)
+                self.assertTrue(reported.startswith("queued"))
+        error = ValueError("contains commits of #169")
+        for override in (None, "root read it"):
+            with (
+                self.subTest(override=override),
+                patch.object(ci, "stacked_on", side_effect=error),
+                self.assertRaisesRegex(ValueError, "contains commits of #169"),
+            ):
+                self.enqueue(**stack, override=override)
 
     def test_self_review_rejected_and_cannot_be_overridden(self) -> None:
         own = comment(

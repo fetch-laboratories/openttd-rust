@@ -5,7 +5,8 @@ from collections.abc import Callable, Iterable
 from functools import partial
 from pathlib import Path
 
-from vcs import git, merge_base
+from stacked_base import gate_base
+from vcs import git
 
 
 def main(
@@ -22,7 +23,7 @@ def main(
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--base-ref", default="origin/rust-migration")
     args = parser.parse_args()
-    args.base_ref = merge_base(args.base_ref, run=partial(git, cwd=root), announce=True)
+    args.base_ref = gate_base(args.base_ref, run=partial(git, cwd=root), announce=True)
     files = {
         str(p.relative_to(root)): p.read_text()
         for folder in folders
