@@ -36,10 +36,6 @@
 #	endif
 #endif
 
-#ifdef __EMSCRIPTEN__
-#	include <emscripten.h>
-#endif
-
 #include "../safeguards.h"
 
 extern bool HasScenario(const ContentInfo &ci, bool md5sum);
@@ -195,9 +191,6 @@ static bool ExtractDownload(const ContentInfo &ci)
 		FioRemove(fname);
 	}
 
-#ifdef __EMSCRIPTEN__
-	EM_ASM(if (window["openttd_syncfs"]) openttd_syncfs());
-#endif
 	return true;
 }
 

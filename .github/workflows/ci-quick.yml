@@ -125,11 +125,10 @@ jobs:
       env:
         DEBIAN_FRONTEND: noninteractive
         PACKAGES: valgrind
-        RECOMMENDS: 'false'
       run: |
         # A mirror can stall without failing: on 2026-11-24 GitHub's hosted runners
         # installed from us-east-2.ec2.archive.ubuntu.com in a median 5.1 minutes, the
-        # longest 20.2, while Emscripten's jobs on the same pool, pointed at Azure, took
+        # longest 20.2, while other jobs on the same pool, pointed at Azure, took
         # at most 0.2. Azure and Canonical's archive have each stalled before too (#858,
         # #833, #841). The first two attempts get 60 seconds per command, and each failed
         # attempt moves to a host not yet tried: the configured mirror (a mirror list's
@@ -143,11 +142,8 @@ jobs:
         sudo=$(command -v sudo || true)
         read -r -a packages <<< "$PACKAGES"
         options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-        install=(install -y)
-        if [ "$RECOMMENDS" != true ]; then
-          # Recommended desktop packages (GTK, Vulkan drivers) only slow every job.
-          install+=(--no-install-recommends)
-        fi
+        # Recommended desktop packages (GTK, Vulkan drivers) only slow every job.
+        install=(install -y --no-install-recommends)
         $sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
         shopt -s nullglob
         files=(/etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list)

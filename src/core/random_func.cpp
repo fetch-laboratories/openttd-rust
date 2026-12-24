@@ -27,8 +27,6 @@
 /* No includes required. */
 #elif defined(__GLIBC__) && ((__GLIBC__ > 2) || ((__GLIBC__ == 2) && (__GLIBC_MINOR__ >= 25)))
 #	include <sys/random.h>
-#elif defined(__EMSCRIPTEN__)
-#	include <emscripten.h>
 #endif
 
 #include "../safeguards.h"
@@ -102,20 +100,6 @@ void RandomBytesWithFallback(std::span<uint8_t> buf)
 #elif defined(__GLIBC__) && ((__GLIBC__ > 2) || ((__GLIBC__ == 2) && (__GLIBC_MINOR__ >= 25)))
 	auto res = getrandom(buf.data(), buf.size(), 0);
 	if (res > 0 && static_cast<size_t>(res) == buf.size()) return;
-#elif defined(__EMSCRIPTEN__)
-	auto res = EM_ASM_INT({
-		var buf = $0;
-		var bytes = $1;
-
-		var crypto = window.crypto;
-		if (crypto === undefined || crypto.getRandomValues === undefined) {
-			return -1;
-		}
-
-		crypto.getRandomValues(Module.HEAPU8.subarray(buf, buf + bytes));
-		return 1;
-	}, buf.data(), buf.size());
-	if (res > 0) return;
 #else
 #	warning "No cryptographically-strong random generator available; using a fallback instead"
 #endif

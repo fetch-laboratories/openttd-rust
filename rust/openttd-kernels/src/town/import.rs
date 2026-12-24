@@ -119,11 +119,11 @@ impl ImportServices {
                 let rotated_x = (-y_proportion).mul_add(max_x, 1.0);
                 #[cfg(not(target_arch = "aarch64"))]
                 let rotated_x = 1.0 - y_proportion * max_x;
-                // Emscripten and AArch64 clamp the original negative float-to-uint conversion to zero.
-                #[cfg(any(target_os = "emscripten", target_arch = "aarch64"))]
+                // AArch64 clamps the original negative float-to-uint conversion to zero.
+                #[cfg(target_arch = "aarch64")]
                 let tile_x = rotated_x as u32;
                 // x86 compilers truncate through a signed integer, retaining the low 32 bits.
-                #[cfg(not(any(target_os = "emscripten", target_arch = "aarch64")))]
+                #[cfg(not(target_arch = "aarch64"))]
                 let tile_x = (rotated_x as i64) as u32;
                 map.tile_xy(tile_x, (x_proportion * max_y) as u32)
             }

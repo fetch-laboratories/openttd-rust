@@ -53,6 +53,18 @@ class WindowsTargetTests(unittest.TestCase):
                 migration.rust_configuration(Path("build"))
 
 
+class CrossTargetTests(unittest.TestCase):
+    def test_the_browser_toolchain_is_refused_as_any_other_cross_target(self) -> None:
+        script = Path(__file__).parents[1] / "cmake/Rust.cmake"
+        # The variables emsdk's toolchain file sets; EMSCRIPTEN once passed this check.
+        options = ["-DCMAKE_SYSTEM_NAME=Emscripten", "-DEMSCRIPTEN=ON"]
+        result = subprocess.run(
+            ["cmake", *options, "-P", str(script)], capture_output=True, text=True
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("requires a supported native target", result.stderr)
+
+
 class WindowsLinkTests(unittest.TestCase):
     def test_native_group_in_nested_response_files(self) -> None:
         with tempfile.TemporaryDirectory(prefix="Rust link ") as directory:

@@ -92,20 +92,9 @@ impl TextColour {
     pub const TC_LIGHT_BLUE: Self = Self(0x0D);
 }
 
-/// `Colour` channels: `ColourRGBA` under Emscripten, otherwise `ColourBGRA` on
-/// little-endian and `ColourARGB` on big-endian hosts.
-#[cfg(target_os = "emscripten")]
-#[repr(C, align(4))]
-#[derive(Clone, Copy)]
-pub(crate) struct Colour {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
-    pub a: u8,
-}
-/// `Colour` channels: `ColourRGBA` under Emscripten, otherwise `ColourBGRA` on
-/// little-endian and `ColourARGB` on big-endian hosts.
-#[cfg(all(not(target_os = "emscripten"), target_endian = "little"))]
+/// `Colour` channels: `ColourBGRA` on little-endian and `ColourARGB` on
+/// big-endian hosts.
+#[cfg(target_endian = "little")]
 #[repr(C, align(4))]
 #[derive(Clone, Copy)]
 pub(crate) struct Colour {
@@ -114,9 +103,9 @@ pub(crate) struct Colour {
     pub r: u8,
     pub a: u8,
 }
-/// `Colour` channels: `ColourRGBA` under Emscripten, otherwise `ColourBGRA` on
-/// little-endian and `ColourARGB` on big-endian hosts.
-#[cfg(all(not(target_os = "emscripten"), target_endian = "big"))]
+/// `Colour` channels: `ColourBGRA` on little-endian and `ColourARGB` on
+/// big-endian hosts.
+#[cfg(target_endian = "big")]
 #[repr(C, align(4))]
 #[derive(Clone, Copy)]
 pub(crate) struct Colour {

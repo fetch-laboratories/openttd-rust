@@ -81,16 +81,6 @@ class PolicyTests(unittest.TestCase):
                     )
                     self.assertEqual(selected, expected)
                 self.assertEqual(evaluate(jobs["rust-32bit"]["if"], **contexts), rust32)
-                self.assertEqual(
-                    evaluate(jobs["emscripten"]["if"], **contexts),
-                    # A covered push refreshes the Emscripten compiler cache.
-                    bool(
-                        checkout
-                        and profile != "native"
-                        or heavy == "true"
-                        or covered == "true"
-                    ),
-                )
 
     def test_quick_uses_no_local_action(self) -> None:
         """On a pull request Quick checks out the PR head, and a branch older
@@ -315,7 +305,7 @@ class PolicyTests(unittest.TestCase):
     def test_platform_cache_refresh_is_only_a_covered_protected_push(self) -> None:
         build = workflow("ci-build.yml")["jobs"]
         protected = "refs/heads/rust-migration"
-        for name in ("emscripten", "linux", "windows"):
+        for name in ("linux", "windows"):
             # A covered push runs the cached builds only to refresh their caches.
             outputs = {"heavy": "false", "covered": "true"}
             runs_covered = evaluate(
@@ -733,37 +723,36 @@ class PolicyTests(unittest.TestCase):
             )
             self.assertEqual(looks, covered_push == "true" and saved != "true")
 
-    def test_windows_builds_the_rust_tests_before_ctest_limits_them(self) -> None:
-        """CTest's 120 s limit covers no Cargo build: a bounded step before it builds
-        them, in the directory the workspace tests already built in (#1333)."""
-        target = "x86_64-pc-windows-msvc"
+    def recorded_commands(
+        self,
+        name: str,
+        selected: tuple[str, ...],
+        commands: tuple[str, ...],
+        variables: dict[str, str],
+    ) -> list[list[str]]:
+        """Run the selected steps of a platform's job on stubs of `commands`, with
+        W: as github.workspace: each call's step time limit, CARGO_TARGET_DIR, CARGO_BUILD_TARGET and command line."""
         recorder = """#!/bin/sh
 printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(basename "$0") $*" >> "$LOG"
 """
-        ran: list[list[str]] = []
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             stubs, log = root / "stubs", root / "log"
             for folder in (stubs, root / "build"):
                 folder.mkdir()
-            for command in ("cl.exe", "cargo", "python", "ctest"):
+            for command in commands:
                 (stubs / command).write_text(recorder)
                 (stubs / command).chmod(0o755)
-            for step in job("ci-windows.yml", "windows")["steps"]:
-                name = step.get("name")
-                if name not in (
-                    "Rust checks for actual selected target",
-                    "Build the Rust tests CTest runs",
-                    "Test",
-                ):
+            for step in job(f"ci-{name}.yml", name)["steps"]:
+                if step.get("name") not in selected:
                     continue
-                self.assertTrue(runs(step, False, {}), name)
+                self.assertTrue(runs(step, False, {}), step["name"])
                 environment = {
                     key: cast(
                         str,
                         evaluate(value, interpolate=True, github={"workspace": "W:"}),
                     )
-                    for key, value in step["env"].items()
+                    for key, value in step.get("env", {}).items()
                 }
                 subprocess.run(
                     ["bash", "--noprofile", "--norc", "-eo", "pipefail"],
@@ -773,13 +762,28 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                     check=True,
                     env={
                         "PATH": f"{stubs}:{os.environ['PATH']}",
-                        "RUST_TARGET": target,
                         "LOG": str(log),
                         "STEP": str(step.get("timeout-minutes", "")),
                     }
+                    | variables
                     | environment,
                 )
-            ran = [line.split("|", 3) for line in log.read_text().splitlines()]
+            return [line.split("|", 3) for line in log.read_text().splitlines()]
+
+    def test_windows_builds_the_rust_tests_before_ctest_limits_them(self) -> None:
+        """CTest's 120 s limit covers no Cargo build: a bounded step before it builds
+        them, in the directory the workspace tests already built in (#1333)."""
+        target = "x86_64-pc-windows-msvc"
+        ran = self.recorded_commands(
+            "windows",
+            (
+                "Rust checks for actual selected target",
+                "Build the Rust tests CTest runs",
+                "Test",
+            ),
+            ("cl.exe", "cargo", "python", "ctest"),
+            {"RUST_TARGET": target},
+        )
         commands = [command for *_, command in ran]
         workspace = commands.index(f"cargo test --workspace --locked --target {target}")
         build = commands.index("python tools/evidence_replacements.py --build-rust")
@@ -791,6 +795,28 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
         self.assertEqual(ran[build][:3], ["10", "W:\\target", target])
         self.assertEqual(ran[limited][:3], ["", "W:\\target", target])
 
+    def test_linux_builds_the_rust_tests_before_ctest_limits_them(self) -> None:
+        """The bounded step builds them in the directory that CTest's evidence-rust
+        tests name, the CMake build directory's cargo (#1333)."""
+        ran = self.recorded_commands(
+            "linux",
+            ("Build the Rust tests CTest runs", "Test"),
+            ("python3", "ctest", "git", "nproc"),
+            {"GITHUB_WORKSPACE": "/w"},
+        )
+        calls = [(limit, command.split()) for limit, _, _, command in ran]
+        build = next(n for n, (_, command) in enumerate(calls) if "python3" in command)
+        limited = next(n for n, (_, command) in enumerate(calls) if "ctest" in command)
+        self.assertLess(build, limited)
+        self.assertEqual(
+            calls[build],
+            (
+                "10",
+                "python3 tools/evidence_replacements.py --build-rust"
+                " --target-dir /w/build/cargo".split(),
+            ),
+        )
+
     def test_cache_refresh_skips_exactly_the_test_and_evidence_steps(self) -> None:
         windows = {
             "Build the Rust tests CTest runs",
@@ -801,8 +827,7 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
             "Retain native Windows Rust and test evidence",
         }
         for filename, name, skipped in (
-            ("ci-emscripten.yml", "emscripten", {"Test Rust ABI"}),
-            ("ci-linux.yml", "linux", {"Test"}),
+            ("ci-linux.yml", "linux", {"Build the Rust tests CTest runs", "Test"}),
             ("ci-windows.yml", "windows", windows),
         ):
             steps = job(filename, name)["steps"]
@@ -855,7 +880,7 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
     ) -> None:
         dispatch = "workflow_dispatch"
         for filename, names in (
-            ("ci-build.yml", ("emscripten", "linux", "windows", "rust-32bit")),
+            ("ci-build.yml", ("linux", "windows", "rust-32bit")),
             ("rust-migration.yml", ("build", "comparisons", "simulation")),
         ):
             jobs = workflow(filename)["jobs"]
@@ -932,9 +957,9 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
         self,
     ) -> None:
         jobs = workflow("ci-build.yml")["jobs"]
-        for platform in ("emscripten", "linux", "windows"):
+        for platform in ("linux", "windows"):
             self.assertNotIn(f"annotations_{platform}", jobs)
-        deps = ["platform-reference", "emscripten", "linux", "windows", "rust-32bit"]
+        deps = ["platform-reference", "linux", "windows", "rust-32bit"]
         annotations = jobs["check_annotations"]
         self.assertEqual(annotations["needs"], deps)
         all_skipped = {name: {"result": "skipped"} for name in deps}
@@ -961,8 +986,8 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
         run = jobs["complete"]["steps"][0]["run"]
         script = run.split("<<'PY'\n", 1)[1].rsplit("PY\n", 1)[0]
         for profile, platforms in (
-            ("full", ["linux", "emscripten", "windows"]),
-            ("platform", ["linux", "emscripten", "windows"]),
+            ("full", ["linux", "windows"]),
+            ("platform", ["linux", "windows"]),
             ("native", ["linux"]),
         ):
             required = ["check_annotations", *platforms, "rust-32bit"]

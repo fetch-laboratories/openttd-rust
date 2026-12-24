@@ -26,23 +26,18 @@ import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFESTS = "migration/evidence-replacements/*.json"
 NATIVE_SUFFIXES = {".cpp", ".cc", ".cxx", ".h", ".hpp", ".inc"}
 
 
-class _RequiredReplacement(TypedDict):
+class Replacement(TypedDict):
     retires: list[str]
     oracle: str
     observations: dict[str, list[str]]
-
-
-# total=False keeps the configure-time import working on Python 3.10, which
-# lacks typing.NotRequired (Emscripten's container).
-class Replacement(_RequiredReplacement, total=False):
-    platform: str
+    platform: NotRequired[str]
 
 
 PLATFORMS = {
@@ -332,9 +327,8 @@ def main() -> None:
         build_rust(cargo=args.cargo, target_dir=args.target_dir)
     else:
         records = load()
-        # Quick CI validates default scenario membership against the live harness.
-        # CMake's Emscripten host uses Python 3.10, so configuration must not import
-        # the Python 3.11 simulation runtime.
+        # Configuring does not import the simulation runtime: Quick CI validates
+        # default scenario membership against the live harness.
         found = errors(records, None)
         if found:
             sys.exit("\n".join(found))

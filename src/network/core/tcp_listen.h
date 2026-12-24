@@ -79,9 +79,6 @@ public:
 			socklen_t sin_len = sizeof(sin);
 			SOCKET s = accept(ls, (struct sockaddr*)&sin, &sin_len);
 			if (s == INVALID_SOCKET) return s;
-#ifdef __EMSCRIPTEN__
-			sin_len = FixAddrLenForEmscripten(sin);
-#endif
 			SetNonBlocking(s); // XXX error handling?
 			address = NetworkAddress(sin, sin_len);
 			Debug(net, 3, "[{}] Client connected from {} on frame {}", Tsocket::GetName(), address.GetHostname(), _frame_counter);
