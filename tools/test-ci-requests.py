@@ -90,6 +90,11 @@ class RequestTests(unittest.TestCase):
                     command(args)
             gh.assert_not_called()
         self.assertEqual(self.stamp.call_args.args, (170, HEAD, None))
+        args.unstamped = "root: a seeded control"
+        with self.assertRaisesRegex(ValueError, "no preflight stamp"):
+            with patch.object(ci, "api", return_value=PULL):
+                ci.ready(args)
+        self.assertEqual(self.stamp.call_args.args, (170, HEAD, args.unstamped))
 
     def ready(
         self,
@@ -107,7 +112,7 @@ class RequestTests(unittest.TestCase):
                 return {"workflow_runs": runs or []}
             return {"check_runs": quick}
 
-        args = argparse.Namespace(repo="example/fork", pr=170)
+        args = argparse.Namespace(repo="example/fork", pr=170, unstamped=None)
         with (
             patch.object(ci, "api", side_effect=answers),
             patch.object(
@@ -2651,7 +2656,7 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
     def ready(self, **options: object) -> list[tuple[str, ...]]:
         """Run ready on an EnqueueWorld of `options`; return its writes."""
         world = EnqueueWorld(**cast(dict[str, Any], options))
-        args = argparse.Namespace(repo="example/fork", pr=170)
+        args = argparse.Namespace(repo="example/fork", pr=170, unstamped=None)
         self.within(world, lambda: ci.ready(args))
         return self.calls
 

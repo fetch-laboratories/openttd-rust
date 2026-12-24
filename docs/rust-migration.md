@@ -48,6 +48,7 @@ Via `python3 tools/migration.py <cmd>` unless noted:
 | `lint-policy.py` | Weaker lint config, new `allow`/`expect`, `noqa`. |
 | `growth-ratchet.py` | Tools/test C++, exports, or callback growth. |
 | `code-standards-inventory.py --gate` | New raw calls, `execute: bool`, `GameState<Vec<...>>`, >7-arg cmds in `rust/*/src/`. |
+| `windows-check.py` | `cargo check` for Windows, in preflight only when a line under a platform `cfg` changed. |
 | `check-rust-workspace.py` | Hygiene (`M-*`); `--feature-powerset` for features. |
 | `update-third-party-notices.py --check` | Stale `rust/THIRD_PARTY_NOTICES.txt` (`--write`). |
 

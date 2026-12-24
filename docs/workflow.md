@@ -31,7 +31,7 @@ The implementer takes its own PR through review and the merge queue; root watche
 - Every PR needs one passing CI `native` run for `enqueue`: `python3 tools/ci.py request PR --profile native --wait` in background (exit 2 = still running; resume with `ci.py wait PR`). Record passing run and head in the status comment.
 - Do not request a second `native` after one passes; later fixes/base updates queue on `Quick validation` (queue Full runs every `native` job; [jobs and profiles](ci.md#jobs-and-profiles)). Use `--diagnose RUN` only for a failed Full.
 - On a failed newest run, `enqueue`/`state` prints failed jobs/steps and `gh run rerun RUN --failed`. It is a setup failure if every non-completion failed job (ignore `Require every native job`, `complete`, `Publish validation result`) failed before build/test (for `Run ./.github/actions/native-environment`, verify install/download failure via `gh run view --job JOB --log-failed`). Rerun once, wait via `ci.py wait --run RUN --complete`, and queue; a second setup failure or any build/test failure needs diagnosis.
-- Mark ready with `python3 tools/ci.py ready PR --wait` (background; resume with `wait PR --quick`). Use `wait --complete` before reruns and `wait --run RUN` for unrecorded runs.
+- Mark ready with `python3 tools/ci.py ready PR --wait` (background; resume with `wait PR --quick`). Root may mark a head without a stamp with `--unstamped REASON` (logged). Use `wait --complete` before reruns and `wait --run RUN` for unrecorded runs.
 
 ### Review
 

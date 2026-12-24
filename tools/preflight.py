@@ -53,6 +53,9 @@ COMMITS = "Check introduced commits with the pinned inherited checker"
 # It also builds the probes scenarios compile (#1104); the name stays, as the
 # step's timings in .local/preflight/timings.json are read by it.
 PROBES = "Compile comparison probes, and compile and link runtime adapters"
+# No Quick step: Windows compiles in CI's own job, which only the merge group and a
+# requested Full run (#1411).
+WINDOWS = "Type-check changed platform code for Windows"
 # Quick's `run:` steps that preflight does not run. Steps that `uses:` an action
 # (checkouts, setup-uv) are skipped too: they only prepare the runner.
 SKIPPED = {
@@ -1307,6 +1310,8 @@ def check(options: argparse.Namespace) -> int:
         steps = workflow_steps(yaml.safe_load(WORKFLOW.read_text()), base)
         probes = ["python3", "tools/compile-check.py", "--base", base]
         steps.append(Step(PROBES, probes))
+        windows = ["python3", "tools/windows-check.py", "--base", base]
+        steps.append(Step(WINDOWS, windows))
         known = frozenset({COMMITS, *(step.name for step in steps)})
         names = selected([COMMITS] + [step.name for step in steps], options.step)
         if options.list:
