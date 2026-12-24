@@ -36,19 +36,6 @@ std::unique_ptr<const Tcont> CargoList<Tinst, Tcont>::Packets() const
 	return result;
 }
 template <class Tinst, class Tcont>
-void CargoList<Tinst, Tcont>::ImportPackets(const Tcont &packets)
-{
-	openttd_rust_cargo_list_clear(this->state);
-	if constexpr (std::is_same_v<Tinst, VehicleCargoList>) {
-		for (CargoPacket *cp : packets) openttd_rust_cargo_list_insert(this->state, 0, cp);
-	} else {
-		for (auto &pair : packets) {
-			openttd_rust_cargo_list_insert(this->state, pair.first.base(), nullptr);
-			for (CargoPacket *cp : pair.second) openttd_rust_cargo_list_insert(this->state, pair.first.base(), cp);
-		}
-	}
-}
-template <class Tinst, class Tcont>
 void CargoList<Tinst, Tcont>::InvalidateCache() { openttd_rust_cargo_list_rebuild(this->state); }
 
 StationID VehicleCargoList::GetFirstStation() const { return StationID(openttd_rust_cargo_list_first(this->state)); }

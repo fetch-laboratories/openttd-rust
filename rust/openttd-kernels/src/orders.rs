@@ -1657,7 +1657,7 @@ impl OrderListRef {
         unsafe_code,
         reason = "the original dereferences the list's first vehicle"
     )]
-    fn first_shared_unchecked(self) -> VehicleRef {
+    pub(crate) fn first_shared_unchecked(self) -> VehicleRef {
         // SAFETY: The list of a live vehicle, which has a first vehicle.
         unsafe { self.get_first_shared_vehicle().unwrap_unchecked() }
     }

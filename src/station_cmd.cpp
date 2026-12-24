@@ -272,16 +272,6 @@ static std::span<const BridgeableTileInfo> GetStationBridgeableTileInfo(StationT
 
 
 /**
- * Set rail station tile flags for the given tile.
- * @param tile Tile to set flags on.
- * @param statspec Statspec of the tile.
- */
-void SetRailStationTileFlags(TileIndex tile, const StationSpec *statspec)
-{
-	openttd_rust_station_set_rail_flags(&GetRustStationCommandServices(), tile.base(), statspec);
-}
-
-/**
  * Build rail station
  * @param flags operation to perform
  * @param tile_org northern most position of station dragging/placement

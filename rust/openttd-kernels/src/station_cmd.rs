@@ -2409,15 +2409,16 @@ pub unsafe extern "C" fn openttd_rust_station_build_rail(
         },
     );
 }
-/// # Safety
-/// Native tables, tile and optional immutable station spec are valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_set_rail_flags(
-    s: *const CommandServicesTable,
-    tile: u32,
+/// `SetRailStationTileFlags(tile, statspec)`, whose `spec` is null or live, under the module's
+/// contract.
+#[expect(unsafe_code, reason = "builds the command context over the live table")]
+pub(crate) fn set_rail_station_tile_flags(
+    s: &CommandServicesTable,
+    tile: TileIndex,
     spec: *const StationSpec,
 ) {
-    unsafe { Ctx::new(s) }.set_rail_station_tile_flags(TileIndex::from_base(tile), spec);
+    // SAFETY: The caller's live table.
+    unsafe { Ctx::new(s) }.set_rail_station_tile_flags(tile, spec);
 }
 
 /// `CmdRemoveFromRailStation` and `CmdRemoveFromRailWaypoint`'s arguments.

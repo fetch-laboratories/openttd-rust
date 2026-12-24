@@ -348,7 +348,7 @@ impl World {
 // observation is used only up to the next original write/observation point.
 /// `ge->status = status`.
 #[expect(unsafe_code, reason = "a field-sized store to the live goods entry")]
-fn set_goods_status(ge: *mut GoodsEntry, status: GoodsStates) {
+pub(crate) fn set_goods_status(ge: *mut GoodsEntry, status: GoodsStates) {
     // SAFETY: The module's contract: an entry of a live, serialized station record.
     unsafe { (&raw mut (*ge).status).write(status) };
 }

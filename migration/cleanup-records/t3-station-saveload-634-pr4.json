@@ -1,0 +1,14 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | station_cmd::CommandServicesTable.new_station_at": 1,
+      "rust/expanded.rs | station_cmd::CommandServicesTable.new_waypoint_at": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "A Rust allocation, which needs the C++ Station and Waypoint classes and their constructors and virtuals gone; the existing new_station and new_waypoint slots, which take a free index of the pool and not a given one.",
+    "kind": "growth",
+    "reason": "The two slots execute the original statements `new (StationID(index)) Station()` and `new (StationID(index)) Waypoint(xy)` of STNSChunkHandler::Load, STNNChunkHandler::Load, LoadOldStation and MoveBuoysToWaypoints over the still C++ shell classes.",
+    "retirement_condition": "When the C++ station and waypoint shells go.",
+    "retiring_owner": "phase 5 (the station and waypoint shells)"
+  }
+]

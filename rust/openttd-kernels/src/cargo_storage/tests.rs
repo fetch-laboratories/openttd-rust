@@ -153,6 +153,24 @@ pub(crate) unsafe fn clean(list: *mut CargoList) {
         drop(Box::from_raw(list));
     }
 }
+/// Link `cp` with `key` in `list`, leaving the cached fields: `packets.push_back(cp)` for a
+/// vehicle list and `packets.Insert(key, cp)` for a station list, or the key alone for a null
+/// `cp`.
+///
+/// # Safety
+/// `list` is a live list; `cp` is not read.
+#[expect(unsafe_code, reason = "edits the fixture's raw list")]
+pub(crate) unsafe fn link_packet(list: *mut CargoList, key: u16, cp: *mut CargoPacket) {
+    let key = StationID::from_base(key);
+    // SAFETY: The caller's live list.
+    match unsafe { CargoList::typed(list) } {
+        Typed::Vehicle(list) => unsafe { (*list).push_back(cp) },
+        Typed::Station(list) if cp.is_null() => unsafe {
+            (*list).0.keys.insert(key);
+        },
+        Typed::Station(list) => unsafe { (*list).insert(key, cp) },
+    }
+}
 /// `StationCargoList::Append`, for another module's fixture.
 #[expect(
     unsafe_code,
@@ -1143,20 +1161,20 @@ fn destination_count_keeps_empty_imported_keys() {
     // SAFETY: `st` is a live station list owned by this test until cleaned at the end.
     unsafe {
         let st = list(false);
-        openttd_rust_cargo_list_insert(st, 100, std::ptr::null_mut());
-        openttd_rust_cargo_list_insert(st, 200, std::ptr::null_mut());
-        openttd_rust_cargo_list_insert(st, 100, std::ptr::null_mut());
-        assert_eq!(openttd_rust_cargo_list_key_count(st), 2);
+        link_packet(st, 100, std::ptr::null_mut());
+        link_packet(st, 200, std::ptr::null_mut());
+        link_packet(st, 100, std::ptr::null_mut());
+        assert_eq!((*station(st)).map_size(), 2);
         assert_eq!(openttd_rust_cargo_list_count(st), 0);
         assert!(!(*station(st)).has_cargo_for(&[]));
         assert!(
             (*station(st)).has_cargo_for(&[StationID::from_base(200), StationID::from_base(100)])
         );
-        openttd_rust_cargo_list_insert(st, StationID::Invalid.base(), std::ptr::null_mut());
-        assert_eq!(openttd_rust_cargo_list_key_count(st), 3);
+        link_packet(st, StationID::Invalid.base(), std::ptr::null_mut());
+        assert_eq!((*station(st)).map_size(), 3);
         assert!((*station(st)).has_cargo_for(&[]));
         openttd_rust_cargo_list_clear(st);
-        assert_eq!(openttd_rust_cargo_list_key_count(st), 0);
+        assert_eq!((*station(st)).map_size(), 0);
         clean(st);
     }
 }

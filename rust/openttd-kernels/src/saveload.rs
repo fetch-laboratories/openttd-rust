@@ -218,6 +218,8 @@ impl SaveLoadVersion {
     const SL_MIN_VERSION: Self = Self(0);
     /// 2.0         0.3.0
     const SLV_2: Self = Self(2);
+    /// 3.x         lost
+    const SLV_3: Self = Self(3);
     /// 4.0     1
     /// 4.1   122 0.3.3, 0.3.4
     /// 4.2  1222 0.3.5
@@ -242,12 +244,16 @@ impl SaveLoadVersion {
     /// 11.0  2033
     /// 11.1  2041
     const SLV_11: Self = Self(11);
+    /// 14.0  2441
+    const SLV_14: Self = Self(14);
     /// 20    3403
     const SLV_20: Self = Self(20);
     /// 25    4259
     const SLV_25: Self = Self(25);
     /// 26    4466
     const SLV_26: Self = Self(26);
+    /// 27    4757
+    const SLV_27: Self = Self(27);
     /// 31    5999
     const SLV_31: Self = Self(31);
     /// 35    6602
@@ -270,6 +276,8 @@ impl SaveLoadVersion {
     const SLV_51: Self = Self(51);
     /// 55    9638
     const SLV_55: Self = Self(55);
+    /// 57    9691
+    const SLV_57: Self = Self(57);
     /// 58    9762
     const SLV_58: Self = Self(58);
     /// 59    9779
@@ -312,6 +320,8 @@ impl SaveLoadVersion {
     const SLV_101: Self = Self(101);
     /// 102   14332
     const SLV_102: Self = Self(102);
+    /// 103   14598
+    const SLV_103: Self = Self(103);
     /// 104   14735
     const SLV_104: Self = Self(104);
     /// 105   14803
@@ -324,10 +334,18 @@ impl SaveLoadVersion {
     const SLV_120: Self = Self(120);
     /// 121   16694
     const SLV_121: Self = Self(121);
+    /// 122   16855
+    const SLV_122: Self = Self(122);
+    /// 123   16909
+    const SLV_123: Self = Self(123);
+    /// 124   16993
+    const SLV_124: Self = Self(124);
     /// 125   17113
     const SLV_125: Self = Self(125);
     /// 126   17433
     const SLV_126: Self = Self(126);
+    /// 127   17439
+    const SLV_127: Self = Self(127);
     /// 129   18292
     const SLV_129: Self = Self(129);
     /// 131   18481
@@ -336,14 +354,20 @@ impl SaveLoadVersion {
     const SLV_136: Self = Self(136);
     /// 139   19346
     const SLV_139: Self = Self(139);
+    /// 140   19382
+    const SLV_140: Self = Self(140);
     /// 141   19799
     const SLV_141: Self = Self(141);
     /// 142   20003
     const SLV_142: Self = Self(142);
     /// 144   20334
     const SLV_144: Self = Self(144);
+    /// 145   20376
+    const SLV_145: Self = Self(145);
     /// 148   20659
     const SLV_148: Self = Self(148);
+    /// 150   20857
+    const SLV_150: Self = Self(150);
     /// 151   20918
     const SLV_151: Self = Self(151);
     /// 152   21171
@@ -382,6 +406,8 @@ impl SaveLoadVersion {
     const SLV_181: Self = Self(181);
     /// 182   25115 FS#5492, r25259, r25296 Goal status
     const SLV_182: Self = Self(182);
+    /// 183   25363 Cargodist
+    const SLV_183: Self = Self(183);
     /// 185   25620 Storybooks
     const SLV_185: Self = Self(185);
     /// 186   25833 Objects storage
@@ -418,6 +444,8 @@ impl SaveLoadVersion {
     const SLV_SERVE_NEUTRAL_INDUSTRIES: Self = Self(210);
     /// 211  PR#7261 Add path cache for road vehicles.
     const SLV_ROADVEH_PATH_CACHE: Self = Self(211);
+    /// 216  PR#7380 Multiple docks per station.
+    const SLV_MULTITILE_DOCKS: Self = Self(216);
     /// 287  PR#7912 and PR#8115 GS industry control.
     const SLV_GS_INDUSTRY_CONTROL: Self = Self(287);
     /// 288  PR#8591 Desync safe motion counter
@@ -441,6 +469,8 @@ impl SaveLoadVersion {
     const SLV_U64_TICK_COUNTER: Self = Self(300);
     /// 301  PR#9693 Store tick of last loading for vehicles.
     const SLV_LAST_LOADING_TICK: Self = Self(301);
+    /// 303  PR#10144 NewGRF road stops.
+    const SLV_NEWGRF_ROAD_STOPS: Self = Self(303);
     /// 304  PR#10314 Explicitly store link graph edges destination, PR#10471 `int64_t` instead
     /// of `uint64_t` league rating
     const SLV_LINKGRAPH_EDGES: Self = Self(304);
@@ -486,6 +516,10 @@ impl SaveLoadVersion {
     const SLV_VEHICLE_ECONOMY_AGE: Self = Self(334);
     /// 336  PR#12297 Add per-company group numbers.
     pub(crate) const SLV_GROUP_NUMBERS: Self = Self(336);
+    /// 338  PR#12572 Road waypoints
+    const SLV_ROAD_WAYPOINTS: Self = Self(338);
+    /// 340  PR#12883 Move storage of road stop tile data, also save for road waypoints.
+    const SLV_ROAD_STOP_TILE_DATA: Self = Self(340);
     /// 343  PR#10541 Industry production history.
     const SLV_PRODUCTION_HISTORY: Self = Self(343);
     /// 346  PR#12345 Vehicle path cache format changed.

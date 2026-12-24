@@ -15,6 +15,7 @@
 #include "sprite-group-fixture.hpp"
 #include <span>
 #ifdef WITH_RUST
+#include "rust/station_association_ffi.h"
 extern "C" {
 void openttd_test_station_spec_default(StationSpec *);
 void openttd_test_station_spec_drop(StationSpec *);
@@ -37,6 +38,15 @@ struct FixtureRoadStopSpec : RoadStopSpec {
 	FixtureRoadStopSpec(const FixtureRoadStopSpec &) = delete;
 	FixtureRoadStopSpec &operator=(const FixtureRoadStopSpec &) = delete;
 };
+/** `AllocateSpecToStation(spec, st)`, whose callers are Rust. */
+inline std::optional<uint8_t> AllocateSpecToStation(const StationSpec *spec, BaseStation *st)
+{
+	auto index = openttd_rust_station_spec_allocate(spec, st->record);
+	return index.valid ? std::optional<uint8_t>{index.value} : std::nullopt;
+}
+/** `StationUpdateCachedTriggers(st)` and `RoadStopUpdateCachedTriggers(st)`, whose callers are Rust. */
+inline void StationUpdateCachedTriggers(BaseStation *st) { openttd_rust_station_spec_cache(st->record); }
+inline void RoadStopUpdateCachedTriggers(BaseStation *st) { openttd_rust_roadstop_cache(st->record); }
 /** `spec.grf_prop.SetSpriteGroup(cargo, group)`. */
 template <typename Spec, typename G> inline void FixtureSetSpriteGroup(Spec &spec, CargoType cargo, const G *group) { openttd_test_grf_props_sprite(&spec.grf_prop, cargo, FixtureBase(group)); }
 template <typename Spec> inline void FixtureSetSpriteGroup(Spec &spec, CargoType cargo, std::nullptr_t) { openttd_test_grf_props_sprite(&spec.grf_prop, cargo, nullptr); }

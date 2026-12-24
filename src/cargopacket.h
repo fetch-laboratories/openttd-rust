@@ -53,7 +53,6 @@ public:
 	OpenTTDCargoList *RustOwner() const { return this->state; }
 	void OnCleanPool();
 	std::unique_ptr<const Tcont> Packets() const;
-	void ImportPackets(const Tcont &packets);
 	uint PeriodsInTransit() const { return openttd_rust_cargo_list_periods(this->state); }
 	void InvalidateCache();
 };
@@ -76,10 +75,8 @@ public:
 	explicit StationCargoList(OpenTTDCargoList *state) : CargoList(state) {}
 	void Append(CargoPacket *cp, StationID next);
 	StationID GetFirstStation() const;
-	size_t MapSize() const { return openttd_rust_cargo_list_key_count(this->state); }
 	uint AvailableCount() const { return openttd_rust_cargo_list_count(this->state); }
 	uint ReservedCount() const { return openttd_rust_cargo_list_reserved(this->state); }
-	void SetReservedCount(uint count) { openttd_rust_cargo_list_set_reserved(this->state, count); }
 	uint TotalCount() const { return openttd_rust_cargo_list_station_total(this->state); }
 	uint Truncate(uint amount = UINT_MAX);
 };

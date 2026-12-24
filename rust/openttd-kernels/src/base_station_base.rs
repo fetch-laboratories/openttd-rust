@@ -862,6 +862,14 @@ pub(crate) fn set_name(st: *mut BaseStation, text: ByteSpan) {
     unsafe { NativeVec::assign(name(st).0, text.data, text.size) };
 }
 
+/// `text = st->name`, into the save code's own string.
+#[expect(unsafe_code, reason = "borrows the live record's bytes")]
+pub(crate) fn copy_name(st: *const BaseStation, text: &mut Vec<u8>) {
+    text.clear();
+    // SAFETY: The module's contract; the borrow ends here.
+    text.extend_from_slice(unsafe { &*name(st).0 }.as_slice());
+}
+
 /// `st->name.clear()`.
 pub(crate) fn clear_name(st: *mut BaseStation) {
     name(st).clear();
@@ -927,51 +935,6 @@ pub(crate) fn clear_all_station_cached_names(s: &(impl StationPoolSource + ?Size
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_clear_cached_names(s: &Services) {
     clear_all_station_cached_names(s);
-}
-
-/// `st->speclist = items`, for the C++ save code (#634).
-///
-/// # Safety
-/// `st` is a live record, and `items` is readable for `count` elements.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_speclist_assign(
-    st: *mut BaseStation,
-    items: *const SpecMapping<StationSpec>,
-    count: usize,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { NativeVec::assign(speclist(st).0, items, count) };
-}
-
-/// `st->roadstop_speclist = items`, for the C++ save code (#634).
-///
-/// # Safety
-/// `st` is a live record, and `items` is readable for `count` elements.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_roadstop_speclist_assign(
-    st: *mut BaseStation,
-    items: *const SpecMapping<RoadStopSpec>,
-    count: usize,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { NativeVec::assign(roadstop_speclist(st).0, items, count) };
-}
-
-/// `st->custom_roadstop_tile_data = items`, for the C++ save code (#634).
-///
-/// # Safety
-/// `st` is a live record, and `items` is readable for `count` elements.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_roadstop_tile_data_assign(
-    st: *mut BaseStation,
-    items: *const RoadStopTileData,
-    count: usize,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { NativeVec::assign(custom_roadstop_tile_data(st).0, items, count) };
 }
 
 /// `BaseStation::IsInUse`: check whether the base station currently is in use;

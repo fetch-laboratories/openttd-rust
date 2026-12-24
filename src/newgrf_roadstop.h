@@ -132,7 +132,6 @@ const RoadStopSpec *GetRoadStopSpec(TileIndex t);
 std::optional<uint8_t> AllocateSpecToRoadStop(const RoadStopSpec *spec, BaseStation *st);
 void AssignSpecToRoadStop(const RoadStopSpec *spec, BaseStation *st, uint8_t specindex);
 void DeallocateSpecFromRoadStop(BaseStation *st, uint8_t specindex);
-void RoadStopUpdateCachedTriggers(BaseStation *st);
 
 /**
  * Test if a RoadStopClass is the waypoint class.
