@@ -62,7 +62,7 @@ Changed bodies call each callee through its single shared binding, even while a 
   - *Allowed:* the single shared typed field accessor of an unmoved C++ record (with a growth record naming the retiring owner), regardless of caller count. Multi-field or caller-shaped readers remain a fault.
 - **Rust→C++→Rust bounce:** a C++ forwarding body or virtual whose overrides only call Rust exports (dispatch on type in Rust and drop overrides once C++ callers retire). Calling unported original C++ that later reaches Rust storage is not a bounce.
 - **Moved field behind a service**, or a Rust-called service routed through `Record()`.
-- **Hot-path or per-call allocation** absent in the original, including a process-wide scratch pool (`GameState<Vec<...>>`) replacing a local container.
+- **Hot-path or per-call allocation** absent in the original, including a process-wide scratch pool (`GameState<Vec<...>>`) replacing a local container. The original's own static vector gets an `ORIGINAL_STATICS` entry in `code-standards-inventory.py`.
   - *Allowed* where the original allocates per call (e.g., YAPF node list / open-list heap): clear scratch on entry and comment the original container + measured allocation cost.
 - **Opcode dispatch** (`mode` parameter switching between operations) or whole-record copies.
 - **Resolving an owner per field** instead of once per entry.
@@ -79,7 +79,7 @@ Changed bodies call each callee through its single shared binding, even while a 
 
 - Simulation Rust accesses map arrays in place through `map_func::World` ([world state](design/world-state.md)).
 - Prove descriptor validity once per interval (not per entry): `Map::Allocate` and mutex yields (generation progress, GRF scanning) run outside the game loop and commands; re-prove if a change adds a reset or yield there. Raw field loads take no Rust references and end before any callback that can load, reset or yield.
-- Preserve native assertions on shared header helpers without calling the C++ accessor: use `native_assert!` where C++ evaluates the predicate only in asserting builds, `native_check!` where Rust evaluates it in every build (reporting the call site's file/line/predicate; never pass the assertion as a parameter). Call in-place Rust accessors wherever they exist; leave unported map services to #565.
+- Preserve native assertions on shared header helpers without calling the C++ accessor: use `native_assert!` where C++ evaluates the predicate only in asserting builds, `native_check!` where Rust evaluates it in every build (reporting the call site's file/line/predicate; never pass the assertion as a parameter). Every map helper has an in-place `World` method; add no service that reads or writes the map.
 - Repeated tile reads under one precondition may check it once (without asserting) and do field-sized loads from that proof until any write to what the precondition reads or any unproven call (list calls in the window in a comment). A failed check proves nothing: fall back to the asserting accessor.
 
 ## Evidence

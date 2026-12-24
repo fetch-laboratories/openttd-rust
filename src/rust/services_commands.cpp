@@ -99,7 +99,6 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 		.finance = &GetRustCompanyFinanceServices(),
 		.infrastructure_dirty = RustInfrastructureDirty,
 		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },
-		.rail_map = &GetRustRailMapServices(),
 		.shared = &GetRustSharedServices(),
 		.shift_pressed = CommandShiftPressed,
 		.signals = &GetRustSignalServices(),

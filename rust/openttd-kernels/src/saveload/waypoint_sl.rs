@@ -26,6 +26,7 @@ use crate::base_station_base::{self, BaseStation, StationRectMode};
 use crate::bitmath_func::{gb_u8, has_bit};
 use crate::company_type::Owner;
 use crate::debug::debug;
+use crate::direction_type::Axis;
 use crate::game_state::GameState;
 use crate::map_func::{Map, World};
 use crate::newgrf_class::ClassSpec;
@@ -91,16 +92,13 @@ impl OldWaypoint {
     }
 }
 
-/// `std::vector<OldWaypoint>`: the original's process-wide list, which `CHKP` fills and
-/// `AfterLoadGame` empties, not a per-call scratch container.
-type OldWaypoints = Vec<OldWaypoint>;
-
-/// Temporary array with old waypoints.
-static OLD_WAYPOINTS: GameState<OldWaypoints> = GameState::new(Vec::new());
+/// Temporary array with old waypoints. The original's process-wide list, which `CHKP` fills
+/// and `AfterLoadGame` empties, not a per-call scratch container.
+static OLD_WAYPOINTS: GameState<Vec<OldWaypoint>> = GameState::new(Vec::new());
 
 /// Run `f` on the old waypoints. `f` calls nothing that reaches them again.
 #[expect(unsafe_code, reason = "borrows the process-wide list")]
-fn with_old_waypoints<R>(f: impl FnOnce(&mut OldWaypoints) -> R) -> R {
+fn with_old_waypoints<R>(f: impl FnOnce(&mut Vec<OldWaypoint>) -> R) -> R {
     // SAFETY: The module's contract: serialized, and the only borrow until `f` returns.
     f(unsafe { &mut *OLD_WAYPOINTS.get() })
 }
@@ -222,11 +220,11 @@ fn make_waypoint(w: &World<'_>, wp: &OldWaypoint, t: TileIndex) -> *mut BaseStat
     let reserved = !version_before(SaveLoadVersion::SLV_100) && has_bit(m5, 4);
 
     /* The tile really has our waypoint, so reassign the map array */
-    (s.make_rail_waypoint)(
-        t.base(),
-        w.owner(t).base(),
-        base_station_base::index(new_wp).base(),
-        gb_u8(m5, 0, 1),
+    w.make_rail_waypoint(
+        t,
+        w.owner(t),
+        base_station_base::index(new_wp),
+        Axis::from_underlying(gb_u8(m5, 0, 1)),
         0,
         w.get_rail_type(t),
     );
@@ -243,7 +241,7 @@ fn make_waypoint(w: &World<'_>, wp: &OldWaypoint, t: TileIndex) -> *mut BaseStat
         if specindex.valid {
             crate::station_association::assign(wp.spec, new_wp, specindex.value);
         }
-        (s.set_custom_rail_index)(t.base(), if specindex.valid { specindex.value } else { 0 });
+        w.set_custom_station_spec_index(t, if specindex.valid { specindex.value } else { 0 });
     }
     // SAFETY: The new live record, which nothing else borrows for the call.
     unsafe { &mut *base_station_base::rect(new_wp) }.before_add_tile(

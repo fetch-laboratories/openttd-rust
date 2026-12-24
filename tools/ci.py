@@ -24,6 +24,7 @@ import base_update
 import ci_log
 import ci_review_gate
 import cleanup_contract
+import joined_check
 import preflight_stamp
 import review_report
 import review_report_comment
@@ -269,6 +270,20 @@ TRANSIENT = re.compile(
     r"\bHTTP 50[234]\b|\b50[234] (?:Bad Gateway|Service Unavailable|Gateway Time-?out)"
     r"|Bad credentials \(HTTP 401\)"
 )
+# What gh prints when the connection fails before GitHub answers: Go's network
+# errors, and gh's own `error connecting to api.github.com`.
+DROPPED = re.compile(
+    r"\bdial tcp\b|\bi/o timeout\b|\bTLS handshake timeout\b|\bno such host\b"
+    r"|\bconnection (?:refused|reset by peer|timed out)\b|\bbroken pipe\b"
+    r"|\bnetwork is unreachable\b|\bunexpected EOF\b|: EOF\b"
+    r"|\berror connecting to \S+|\bcontext deadline exceeded\b"
+)
+# A command that waits tries a read this many times, with pauses of three minutes
+# in all, because its caller would only start it again (#1411).
+WAIT_ATTEMPTS = 8
+LONGEST_PAUSE = 60
+# How often a read is tried now: main() raises it for a waiting command.
+attempts_now = READ_ATTEMPTS
 # gh api flags that make a request other than a GET.
 WRITES = ("-X", "--method", "-f", "--raw-field", "-F", "--field", "--input")
 
@@ -287,14 +302,17 @@ def read_only(args: tuple[str, ...]) -> bool:
 
 
 def transient(error: subprocess.CalledProcessError) -> bool:
-    """A gateway error or a false 401, which GitHub returns now and then."""
-    return bool(TRANSIENT.search(f"{error.stderr or ''} {error.output or ''}"))
+    """A gateway error or a false 401, which GitHub returns now and then, or a
+    connection that failed. gh's own message is on stderr; an answer is not."""
+    return bool(
+        TRANSIENT.search(f"{error.stderr or ''} {error.output or ''}")
+        or DROPPED.search(error.stderr or "")
+    )
 
 
 def gh(*args: str) -> str:
-    """Run gh; a read that fails with HTTP 502, 503, 504 or a `Bad credentials`
-    401 is tried again."""
-    attempts = READ_ATTEMPTS if read_only(args) else 1
+    """Run gh; a read that fails with a transient() error is tried again."""
+    attempts = attempts_now if read_only(args) else 1
     for attempt in range(1, attempts + 1):
         try:
             return vcs.gh(*args, capture_stderr=True).strip()
@@ -307,7 +325,7 @@ def gh(*args: str) -> str:
                 file=sys.stderr,
                 flush=True,
             )
-            time.sleep(RETRY_PAUSE * attempt)
+            time.sleep(min(RETRY_PAUSE * 2 ** (attempt - 1), LONGEST_PAUSE))
     raise AssertionError("unreachable")
 
 
@@ -1619,10 +1637,11 @@ def dequeue(repository: str, pr: int) -> None:
     gh("api", "graphql", "-f", f"query={DEQUEUE}", "-f", f"id={node}")
 
 
-def queue_clash(repository: str, pr: int, head: str) -> str | None:
-    """Why the head cannot merge behind the PRs queued ahead of it, with what to
-    do, or None. GitHub's mergeability compares with the protected branch alone
-    (#1380)."""
+def queued_ahead(
+    repository: str, pr: int
+) -> tuple[stacked_base.Remote, list[tuple[int, str]]]:
+    """The PRs queued ahead of this one with their heads, in queue order, and the
+    remote they were read from."""
     try:
         queue = branch_queue(repository, PROTECTED_REF)
     except QueueUnread as error:
@@ -1630,11 +1649,16 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
     entries = sorted(queue.entries, key=lambda entry: entry["position"])
     numbers = [entry["number"] for entry in entries]
     ahead = numbers[: numbers.index(pr)] if pr in numbers else numbers
-    if not ahead:
-        return None
+    remote = stacked_base.read_remote(partial(vcs.git, cwd=CHECKOUT))
+    return remote, [(n, remote.pulls[n]) for n in ahead if n in remote.pulls]
+
+
+def queue_clash(repository: str, pr: int, head: str) -> str | None:
+    """Why the head cannot merge behind the PRs queued ahead of it, with what to
+    do, or None. GitHub's mergeability compares with the protected branch alone
+    (#1380)."""
+    remote, heads = queued_ahead(repository, pr)
     run = partial(vcs.git, cwd=CHECKOUT)
-    remote = stacked_base.read_remote(run)
-    heads = [(n, remote.pulls[n]) for n in ahead if n in remote.pulls]
     found = stacked_base.queue_clash(run, remote.tip, head, heads)
     if found is None:
         return None
@@ -1649,9 +1673,23 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
     )
 
 
+def clone_local() -> Path:
+    """The `.local` that every worktree of the clone shares."""
+    return preflight_stamp.common_local().parent
+
+
+def build_clash(repository: str, pr: int, head: str) -> str | None:
+    """Why the head's Rust does not compile on the protected branch behind the PRs
+    queued ahead, or None."""
+    remote, heads = queued_ahead(repository, pr)
+    return joined_check.refusal(CHECKOUT, clone_local(), head, remote.tip, heads)
+
+
 def refuse_clash(repository: str, pr: int, head: str) -> None:
     if reason := queue_clash(repository, pr, head):
         raise ValueError(reason)
+    if reason := build_clash(repository, pr, head):
+        raise ValueError(f"PR #{pr}: {reason}")
 
 
 def leave_clash(repository: str, pr: int) -> QueueConflict:
@@ -3169,8 +3207,10 @@ def enqueue(args: argparse.Namespace) -> str:
     # The base can move during the reads and the wait; --match-head-commit sees
     # only the head.
     pull_checks(args.pr, still_at(repository, args.pr, head))
-    refuse_clash(repository, args.pr, head)
-    merge_pull(repository, args.pr, head)
+    # Held until the PR is queued, so that of two PRs one sees the other ahead.
+    with joined_check.locked(clone_local(), args.pr):
+        refuse_clash(repository, args.pr, head)
+        merge_pull(repository, args.pr, head)
     state = queue_state(repository, args.pr)
     if entry := state["mergeQueueEntry"]:
         return entry_text(entry)
@@ -3772,6 +3812,9 @@ def main() -> int:
     pr_parsers(commands)
     cadence_parser(commands)
     args = parser.parse_args()
+    global attempts_now
+    waits = args.command in WAITS and getattr(args, "wait", True)
+    attempts_now = WAIT_ATTEMPTS if waits else READ_ATTEMPTS
     try:
         dispatch(args)
         return 0
@@ -3792,6 +3835,8 @@ def main() -> int:
         if isinstance(error, subprocess.CalledProcessError) and error.stderr:
             print(error.stderr.strip(), file=sys.stderr)
         return 1
+    finally:
+        attempts_now = READ_ATTEMPTS
 
 
 if __name__ == "__main__":

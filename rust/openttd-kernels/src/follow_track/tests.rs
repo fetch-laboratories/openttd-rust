@@ -39,19 +39,6 @@ extern "C" fn rail_type_info(rail_type: RailType) -> *const crate::rail::RailTyp
 extern "C" fn compatible(info: *const crate::rail::RailTypeInfo) -> u64 {
     1 << info.addr()
 }
-/// `GetRailReservationTrackBits`: the track, from 1, in `m2`; only track X is reserved here.
-#[expect(unsafe_code, reason = "reads the test's live PBS table")]
-extern "C" fn rail_reservation(tile: u32) -> TrackBits {
-    // SAFETY: The fixture's leaked tables.
-    let w = World::new(unsafe { &*(*PBS.get()).shared });
-    match w.types.m2(TileIndex::from_base(tile)).expect("a map tile") >> 8 {
-        0 => TrackBits::TRACK_BIT_NONE,
-        track => {
-            assert_eq!(track, 1);
-            TrackBits::TRACK_BIT_X
-        }
-    }
-}
 extern "C" fn no_limit(_: RoadType) -> u16 {
     0
 }
@@ -237,10 +224,6 @@ impl Fixture {
         });
         PBS.set(leak(crate::pbs::PbsServices {
             shared: s,
-            rail: leak(crate::services::RailMapServices {
-                rail_reservation,
-                ..crate::test_tables::RAIL_MAP
-            }),
             rail90,
             ..crate::test_tables::PBS
         }));

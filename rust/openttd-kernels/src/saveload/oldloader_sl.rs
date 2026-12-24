@@ -866,7 +866,7 @@ fn fix_ttd_depots(ls: State) {
     let w = World::new(s);
     for d in iterate_depots().filter(|d| d.index().base() >= 252) {
         let xy = d.xy();
-        if !w.is_depot_tile(xy) || DepotID::from_base((s.depot_index)(xy.base())) != d.index() {
+        if !w.is_depot_tile(xy) || w.get_depot_index(xy) != d.index() {
             /* Workaround for SVXConverter bug, depots 252-255 could be invalid */
             d.delete(orders_services(s));
         }
@@ -3131,7 +3131,6 @@ mod tests {
         };
         let rail = leak(crate::rail_cmd::RailCommandServices {
             shared: orders.shared(),
-            rail: leak(tables::RAIL_MAP),
             cost: leak(tables::COMMAND_COSTS),
             command: leak(tables::COMMANDS),
             signal: std::ptr::null(),
@@ -3140,8 +3139,6 @@ mod tests {
                 ..tables::TRAIN_LEAVES
             }),
             crossing_with_competitor: tables::unreachable0,
-            make_crossing: tables::unreachable9,
-            make_road: tables::unreachable2,
         });
         COMMANDS.set(leak(crate::station_cmd::CommandServicesTable {
             rail,

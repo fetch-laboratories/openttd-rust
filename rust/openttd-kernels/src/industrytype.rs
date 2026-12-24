@@ -567,6 +567,42 @@ pub(crate) fn get_industry_tile_spec(gfx: IndustryGfx) -> *mut IndustryTileSpec 
         IndustryGfx::NUM_INDUSTRYTILES.base(),
     )
 }
+/// `GetTranslatedIndustryTileID`: do industry gfx ID translation for `NewGRFs`. Returns the
+/// tile's override gfx where it has one, otherwise the gfx itself.
+#[expect(unsafe_code, reason = "one field-sized load of a spec")]
+pub(crate) fn get_translated_industry_tile_id(gfx: IndustryGfx) -> IndustryGfx {
+    /* the 0xFF should be GFX_WATERTILE_SPECIALCHECK but for reasons of include mess,
+     * we'll simplify the writing.
+     * Basically, the first test is required since the GFX_WATERTILE_SPECIALCHECK value
+     * will never be assigned as a tile index and is only required in order to do some
+     * tests while building the industry (as in WATER REQUIRED */
+    if gfx == IndustryGfx::from_base(0xFF) {
+        return gfx;
+    }
+    native_check!(gfx < IndustryGfx::NUM_INDUSTRYTILES);
+    let it = get_industry_tile_spec(gfx);
+    // SAFETY: `it` is a slot of the static array; one field-sized load.
+    let override_id = IndustryGfx::from_base(unsafe { (*it).grf_prop.override_id });
+    if override_id == IndustryGfx::INVALID_INDUSTRYTILE {
+        gfx
+    } else {
+        override_id
+    }
+}
+/// Give every tile spec `INVALID_INDUSTRYTILE` as its override, as `ResetIndustries` leaves
+/// them, for a test that holds `town::tests::GLOBAL_LOCK` and reads a tile's gfx: the test
+/// process's specs start zeroed, and no test sets an override.
+#[cfg(test)]
+pub(crate) fn clear_test_overrides() {
+    for gfx in 0..IndustryGfx::NUM_INDUSTRYTILES.base() {
+        // SAFETY: Slots of the static array, serialized by the test lock.
+        unsafe {
+            (*get_industry_tile_spec(IndustryGfx::from_base(gfx)))
+                .grf_prop
+                .override_id = IndustryGfx::INVALID_INDUSTRYTILE.base();
+        };
+    }
+}
 /// `IndustrySpec::behaviour`, as its `IndustryBehaviours` wrapper.
 pub(crate) fn behaviour(spec: *const IndustrySpec) -> IndustryBehaviours {
     // SAFETY: Callers pass a spec from `GetIndustrySpec`, live for the process.

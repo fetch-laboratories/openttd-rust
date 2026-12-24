@@ -6,6 +6,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -388,6 +389,20 @@ class ReplacementTests(unittest.TestCase):
         ):
             er.build_rust()
         self.assertEqual(stopped.exception.code, 101)
+
+    def test_cargo_reads_the_drivers_dependency_sources(self) -> None:
+        """A `ctest` outside the driver's environment shares its target folder,
+        where another CARGO_HOME compiles every dependency again (#1411)."""
+        import migration
+
+        driver = {"CARGO_HOME": "/driver/cargo", "RUSTUP_HOME": "/driver/rustup"}
+        with (
+            patch.object(migration, "environment", return_value=driver),
+            patch.dict(os.environ, {"CARGO_HOME": "/home/x/.cargo", "KEPT": "1"}),
+        ):
+            _, env = er.cargo_test(Path("/r"), "cargo", None)
+        self.assertEqual({k: env[k] for k in driver}, driver)
+        self.assertEqual(env["KEPT"], "1")
 
     def test_linux_only_records_register_rust_checks_only_on_linux(self) -> None:
         record = self.record()

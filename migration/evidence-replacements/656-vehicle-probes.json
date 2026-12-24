@@ -22,7 +22,7 @@
       "The bubble's burst by height or by one draw, its sounds, its end, and the animation of the bubble catcher alone": [
         "rust:lib:effect::tests::floating_bubble_bursts_above_180_or_by_chance",
         "rust:lib:effect::tests::absorbed_bubble_animates_only_the_bubble_catcher",
-        "rust:lib:effect::tests::bubble_tick_asks_for_the_industry_graphics_of_its_own_industry_tile"
+        "rust:lib:effect::tests::bubble_tick_animates_the_catcher_of_its_own_industry_tile"
       ]
     }
   },

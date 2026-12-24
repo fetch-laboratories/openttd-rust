@@ -9,7 +9,7 @@ import os
 import subprocess
 import tempfile
 import unittest
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
@@ -462,8 +462,14 @@ class EnqueueTests(Stack):
             alone = ci.added_records("example/fork", upper)
         self.assertEqual((both, alone), ([below, own], [own]))
 
-    def clash(self, head: str, queue: list[int], pr: int = 9) -> str | None:
-        """ci.queue_clash for a PR at `head`, with the PRs in `queue` queued."""
+    def clash(
+        self,
+        head: str,
+        queue: list[int],
+        pr: int = 9,
+        check: Callable[[str, int, str], str | None] = ci.queue_clash,
+    ) -> str | None:
+        """`check` for a PR at `head`, with the PRs in `queue` queued."""
         entries: list[ci.QueueMember] = [
             {"state": "QUEUED", "position": place, "number": number}
             for place, number in enumerate(queue, 1)
@@ -473,7 +479,7 @@ class EnqueueTests(Stack):
             patch.object(ci, "branch_queue", return_value=found),
             patch.object(ci, "CHECKOUT", self.root),
         ):
-            return ci.queue_clash("example/fork", pr, head)
+            return check("example/fork", pr, head)
 
     def test_a_pr_that_conflicts_with_a_queued_one_names_it_and_the_files(
         self,
@@ -504,6 +510,24 @@ class EnqueueTests(Stack):
         # Clean beside each queued PR, and once it holds the queued one.
         self.assertIsNone(self.clash(self.commit("own", self.base), [1, 2, 3]))
         self.assertIsNone(self.clash(self.commit("shared", queued, "both"), [1, 2, 3]))
+
+    def test_the_compile_check_gets_the_queue_ahead_in_order(self) -> None:
+        heads = [self.commit(name, self.base) for name in ("one", "two", "own")]
+        for number, sha in enumerate(heads, 1):
+            self.pull(number, sha)
+        with (
+            patch.object(ci, "clone_local", return_value=self.root),
+            patch.object(ci.joined_check, "refusal", return_value="why") as refusal,
+        ):
+            reason = self.clash(heads[2], [2, 1, 3, 4], 3, ci.build_clash)
+            self.assertEqual(reason, "why")
+            self.clash(heads[2], [3, 1], 3, ci.build_clash)
+        given = (self.root, self.root, heads[2], self.base)
+        ahead = [(2, heads[1]), (1, heads[0])]
+        self.assertEqual(
+            [call.args for call in refusal.call_args_list],
+            [(*given, ahead), (*given, [])],
+        )
 
     def test_a_git_failure_is_no_conflict(self) -> None:
         own = self.commit("own", self.base)

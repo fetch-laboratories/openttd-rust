@@ -715,8 +715,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
         let world = crate::map_func::World::new(t.shared);
         let tile = v.tile_virt_xy(&world);
         if world.is_tile_type(tile, TileType::MP_INDUSTRY)
-            && crate::industry_map::get_industry_gfx(t.shared, tile)
-                == IndustryGfx::GFX_BUBBLE_CATCHER
+            && world.get_industry_gfx(tile) == IndustryGfx::GFX_BUBBLE_CATCHER
         {
             crate::animated_tile::add_animated_tile(tile, true);
         }
@@ -940,8 +939,8 @@ mod tests {
     /// What one test's services observed.
     #[derive(Default)]
     struct Observed {
-        /// The tiles `industry_gfx` was asked for.
-        industry_gfx: Vec<u32>,
+        /// The tiles marked dirty.
+        dirty: Vec<u32>,
         /// The sounds `play_sound` played.
         sounds: Vec<u16>,
         /// The number of random draws.
@@ -953,7 +952,6 @@ mod tests {
         static OBSERVED: RefCell<Observed> = RefCell::default();
         static RANDOM: Cell<u32> = const { Cell::new(0) };
         static AMBIENT: Cell<bool> = const { Cell::new(false) };
-        static GFX: Cell<IndustryGfx> = const { Cell::new(IndustryGfx::GFX_BUBBLE_GENERATOR) };
     }
     fn observe<R>(f: impl FnOnce(&mut Observed) -> R) -> R {
         OBSERVED.with(|o| f(&mut o.borrow_mut()))
@@ -963,9 +961,8 @@ mod tests {
         observe(|o| o.draws += 1);
         RANDOM.get()
     }
-    extern "C" fn industry_gfx(tile: u32) -> u16 {
-        observe(|o| o.industry_gfx.push(tile));
-        GFX.get().base()
+    extern "C" fn mark_dirty(tile: u32) {
+        observe(|o| o.dirty.push(tile));
     }
     extern "C" fn play_sound(_: VehicleRef, sound: u16) {
         observe(|o| o.sounds.push(sound));
@@ -979,11 +976,19 @@ mod tests {
     }
 
     /// A 64 by 64 map of clear tiles, installed for this thread, with `industry` the one
-    /// industry tile, and the tables a procedure calls over it.
+    /// industry tile, a bubble catcher, and the tables a procedure calls over it. Every tile
+    /// holds the catcher's gfx, so that only the tile's type tells the catcher.
     fn tables(industry: Option<u32>) -> Tables<'static> {
         let mut map = TestMap::new(6, 6);
+        let catcher = u8::try_from(IndustryGfx::GFX_BUBBLE_CATCHER.base()).unwrap();
         if let Some(tile) = industry {
             map.set_tile_type(TileIndex::from_base(tile), TileType::MP_INDUSTRY);
+        }
+        for tile in 0..64 * 64 {
+            let tile = TileIndex::from_base(tile);
+            map.set_m5(tile, catcher);
+            // An animation start leaves the process-wide list as it is.
+            map.set_m6(tile, AnimatedTileState::Deleted.to_underlying());
         }
         // The map stays this thread's for the rest of the test.
         std::mem::forget(map);
@@ -995,7 +1000,7 @@ mod tests {
         settings.ambient = AMBIENT.with(Cell::as_ptr);
         let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
         shared.map = crate::map_func::fixture::statics();
-        shared.industry_gfx = industry_gfx;
+        shared.mark_dirty = mark_dirty;
         shared.settings = Box::leak(Box::new(settings));
         // `GetSlopePixelZ` reaches the map through the movement table's shared one.
         shared.movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -1041,17 +1046,36 @@ mod tests {
     }
 
     /// At the absorber's `ME(2)` entry, the catcher test reads the tile of (`x_pos`,
-    /// `y_pos`) and asks for its graphics only when that tile is an industry. (0x35, 0x52)
-    /// is on tile (3, 5), index 323; its transpose (5, 3) is index 197.
+    /// `y_pos`) and starts its animation only when that tile is an industry with the catcher's
+    /// graphics. (0x35, 0x52) is on tile (3, 5), index 323; its transpose (5, 3) is index 197.
     #[test]
-    fn bubble_tick_asks_for_the_industry_graphics_of_its_own_industry_tile() {
+    fn bubble_tick_animates_the_catcher_of_its_own_industry_tile() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::industrytype::clear_test_overrides();
         AMBIENT.set(true);
-        for (industry, asked) in [(None, vec![]), (Some(197), vec![]), (Some(323), vec![323])] {
+        for (industry, animated) in [(None, vec![]), (Some(197), vec![]), (Some(323), vec![323])] {
             let t = tables(industry);
+            let animation = crate::animated_tile::Services {
+                shared: t.shared,
+                ..crate::test_tables::ANIMATION
+            };
+            let previous = crate::animated_tile::exchange(&raw const animation);
             let v = bubble(0x35, 0x52, 100, 6, 77);
             assert!(bubble_tick(v, &t));
+            crate::animated_tile::exchange(previous);
+            let state = |tile| {
+                crate::map_func::World::new(t.shared)
+                    .get_animated_tile_state(TileIndex::from_base(tile))
+            };
+            assert_eq!(
+                state(323) == AnimatedTileState::Animated,
+                !animated.is_empty()
+            );
+            assert_eq!(state(197), AnimatedTileState::Deleted);
             observe(|o| {
-                assert_eq!(o.industry_gfx, asked);
+                assert_eq!(o.dirty, animated);
                 assert_eq!(
                     o.sounds,
                     [SoundID::from(SoundFx::SND_31_BUBBLE_GENERATOR_SUCCESS).base()]
@@ -1401,6 +1425,7 @@ mod tests {
         let _lock = crate::town::tests::GLOBAL_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::industrytype::clear_test_overrides();
         let tile = TileIndex::from_base(64);
         let mut map = TestMap::new(6, 6);
         map.set_tile_type(tile, TileType::MP_INDUSTRY);
@@ -1427,7 +1452,7 @@ mod tests {
             ),
             (IndustryGfx::GFX_BUBBLE_CATCHER, AnimatedTileState::Animated),
         ] {
-            GFX.set(gfx);
+            crate::map_func::World::new(t.shared).set_industry_gfx(tile, gfx);
             state(Some(AnimatedTileState::Deleted));
             assert!(bubble(10, 20, 100, 6, 77).tick(&t));
             assert_eq!(state(None), animated, "graphics {}", gfx.base());

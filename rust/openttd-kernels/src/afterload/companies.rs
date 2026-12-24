@@ -367,7 +367,6 @@ pub extern "C" fn openttd_rust_afterload_scenario_company_years(s: &Services) {
 /// `FixOwnerOfRailTrack`: tries to change owner of this rail tile to a valid owner. In very old
 /// versions it could happen that a rail track had an invalid owner. When conversion isn't
 /// possible, track is removed.
-#[expect(unsafe_code, reason = "the process-lifetime water table")]
 fn fix_owner_of_rail_track(s: &Services, w: &World<'_>, t: TileIndex) {
     native_assert!(w.assertions() => !is_valid_id(s, w.owner(t))
         && (w.is_level_crossing_tile(t) || w.is_plain_rail_tile(t)));
@@ -422,9 +421,7 @@ fn fix_owner_of_rail_track(s: &Services, w: &World<'_>, t: TileIndex) {
     }
 
     /* if it's not a crossing, make it clean land */
-    // SAFETY: The shared table's process-lifetime water table.
-    let clear = unsafe { &*(s.water_services)() }.clear();
-    (clear.make_clear)(t.base(), ClearGround::CLEAR_GRASS, 0);
+    w.make_clear(t, ClearGround::CLEAR_GRASS, 0);
 }
 
 /// `ChangeTileOwner(t, o, INVALID_OWNER)`, run as `o`.

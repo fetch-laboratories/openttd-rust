@@ -19,7 +19,7 @@ use crate::services_assert::native_assert;
 use crate::tile_cmd::may_animate_tile;
 use crate::tile_type::{TileIndex, TileType};
 use crate::{
-    industry::{ConstructionServices, Services as Industries, TileServices},
+    industry::{Services as Industries, TileServices},
     services::Services as Shared,
     town::Leaves,
 };
@@ -28,8 +28,6 @@ use std::mem::MaybeUninit;
 /// The native tables `AnimateTile` hands to the tile types' animation procs.
 #[repr(C)]
 pub struct Services {
-    /// `AnimateTile_Industry`'s construction table.
-    pub construction: *const ConstructionServices,
     /// `AnimateTile_Industry`'s industry table.
     pub industries: *const Industries,
     /// `AnimateTile_Industry`'s tile table.
@@ -262,12 +260,7 @@ pub(crate) fn animate_tile(a: &Services, map: &World<'_>, tile: TileIndex) {
         TileType::MP_HOUSE => unsafe { crate::town::house::animate(a.town, a.shared, tile) },
         // SAFETY: The installed table points at the process-lifetime industry tables.
         TileType::MP_INDUSTRY => unsafe {
-            crate::industry::tile::animate_tile_industry(
-                tile,
-                &*a.industries,
-                &*a.construction,
-                &*a.industry_tiles,
-            );
+            crate::industry::tile::animate_tile_industry(tile, &*a.industries, &*a.industry_tiles);
         },
         TileType::MP_OBJECT => crate::objects::animate_tile_object(tile),
         TileType::MP_STATION => crate::station_lifecycle::animate_tile_station(map, tile),
@@ -333,7 +326,6 @@ pub extern "C" fn openttd_rust_animation_afterload_set_state() {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDAnimationServices" ["probe"] => Services {
-        construction,
         industries,
         industry_tiles,
         shared,
