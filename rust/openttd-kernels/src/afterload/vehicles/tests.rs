@@ -105,6 +105,9 @@ fn small_ufos_without_a_road_vehicle_to_head_for_are_deleted() {
         ..tables::Parts::new(shared, slot)
     });
 
+    // A deletion closes the vehicle's news and windows; this binds their recording tables.
+    crate::news_func::testing::take();
+    crate::window_func::testing::take();
     openttd_rust_afterload_delete_ufos(vs);
 
     assert_eq!(DESTROYED.take(), expected);
