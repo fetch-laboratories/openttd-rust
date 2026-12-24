@@ -156,44 +156,20 @@ impl Services {
         // SAFETY: The module's contract: C++ binds the process-lifetime table.
         unsafe { &*self.session }
     }
-    /// The shared table.
-    fn shared(&self) -> &Shared {
-        self.session().shared()
-    }
     /// The base vehicle table.
     fn vehicles(&self) -> &VehicleServices {
         // SAFETY: As `session`.
         unsafe { &*self.vehicles }
-    }
-    /// The orders' table.
-    fn orders(&self) -> &Leaves {
-        self.vehicles().orders()
     }
     /// The world generation's table.
     fn world(&self) -> &WorldServices {
         // SAFETY: As `session`.
         unsafe { &*(self.session().world)() }
     }
-    /// The engine queries' table.
-    fn capabilities(&self) -> &crate::engine_capabilities::Services {
-        self.session().engines().capabilities
-    }
     /// The towns' table.
     fn town(&self) -> &crate::town::Leaves {
         // SAFETY: As `session`.
         unsafe { &*self.session().town }
-    }
-    /// `_networking`.
-    fn networking(&self) -> bool {
-        (self.session().company().finance.networking)()
-    }
-    /// `_network_server`.
-    fn network_server(&self) -> bool {
-        (self.session().company().network_server)()
-    }
-    /// `_network_dedicated`.
-    fn network_dedicated(&self) -> bool {
-        (self.world().dedicated)()
     }
     /// `StartupEngines()`.
     fn startup_engines(&self) {
@@ -207,6 +183,32 @@ impl Services {
             crate::vehicle::occupancy::reset_vehicle_tile_hash(&self.vehicles().scheduler().pool());
         }
         (self.reset_vehicle_viewport_hash)();
+    }
+}
+impl Services {
+    /// The shared table.
+    fn shared(&self) -> &Shared {
+        self.session().shared()
+    }
+    /// The orders' table.
+    fn orders(&self) -> &Leaves {
+        self.vehicles().orders()
+    }
+    /// The engine queries' table.
+    fn capabilities(&self) -> &crate::engine_capabilities::Services {
+        self.session().engines().capabilities
+    }
+    /// `_networking`.
+    fn networking(&self) -> bool {
+        (self.session().company().finance.networking)()
+    }
+    /// `_network_server`.
+    fn network_server(&self) -> bool {
+        (self.session().company().network_server)()
+    }
+    /// `_network_dedicated`.
+    fn network_dedicated(&self) -> bool {
+        (self.world().dedicated)()
     }
 }
 
@@ -506,8 +508,7 @@ fn force_old_behaviour(settings: &SettingAddresses) {
     }
 }
 
-/// `SLV_58` and `SLV_160`: setting difficulty `industry_density` other than zero get bumped to
-/// +1, since a new option (very low, then minimal, at position 1) has been added.
+/// The `industry_density` statement of `SLV_58` and `SLV_160`.
 fn bump_industry_density(settings: &SettingAddresses) {
     if settings.industry_density() > 0 {
         settings.set_industry_density(settings.industry_density().wrapping_add(1));
@@ -540,12 +541,13 @@ fn convert_reverse_at_signals(settings: &SettingAddresses) {
     );
 }
 
-/// `SLV_164`: this triggers only when old snow lines were copied into the `snow_line_height`.
+/// `SLV_164`'s snow line.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "`/=` of TILE_HEIGHT converts back to the uint8_t setting"
 )]
 fn convert_snow_line_height(settings: &SettingAddresses) {
+    /* This triggers only when old snow_lines were copied into the snow_line_height. */
     if version_before(SaveLoadVersion::SLV_164)
         && u32::from(settings.snow_line_height()) >= MIN_SNOWLINE_HEIGHT * TILE_HEIGHT
     {
@@ -680,14 +682,15 @@ fn convert_map_rail_types(s: &Shared, min_rail: RailType) {
     }
 }
 
-/// `SLV_126`: recompute inflation based on old unround loan limit.
+/// `SLV_126`'s inflation.
 #[expect(unsafe_code, reason = "field-sized loads of the serialized economy")]
 #[expect(
     clippy::cast_sign_loss,
     reason = "the int64_t quotient is stored into the uint64_t aimed_inflation"
 )]
 fn recompute_inflation(settings: &SettingAddresses) {
-    /* Note: Max loan is 500000. With an inflation of 4% across 170 years
+    /* Recompute inflation based on old unround loan limit
+     * Note: Max loan is 500000. With an inflation of 4% across 170 years
      *       that results in a max loan of about 0.7 * 2^31.
      *       So taking the 16 bit fractional part into account there are plenty of bits left
      *       for unmodified savegames ...
@@ -1315,6 +1318,8 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_58) {
+        /* Setting difficulty industry_density other than zero get bumped to +1
+         * since a new option (very low at position 1) has been added */
         bump_industry_density(settings);
 
         /* Same goes for number of towns, although no test is needed, just an increment */
@@ -1659,6 +1664,8 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_160) {
+        /* Setting difficulty industry_density other than zero get bumped to +1
+         * since a new option (minimal at position 1) has been added */
         bump_industry_density(settings);
     }
 
