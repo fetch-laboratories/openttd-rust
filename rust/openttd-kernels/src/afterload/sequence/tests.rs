@@ -146,6 +146,26 @@ extern "C" fn random(_: *mut c_void) -> u32 {
 /// The raw bytes of a tile: type, `m1` to `m8`.
 type Raw = (u8, u8, u16, u8, u8, u8, u8, u8, u16);
 
+/// A town in the town index until it is dropped, which must be before its record is.
+struct IndexedTown {
+    shared: crate::services::Services,
+    id: TownID,
+}
+impl IndexedTown {
+    fn new(shared: &crate::services::Services, id: TownID) -> Self {
+        crate::town::spatial::insert(shared, id);
+        Self {
+            shared: *shared,
+            id,
+        }
+    }
+}
+impl Drop for IndexedTown {
+    fn drop(&mut self) {
+        crate::town::spatial::remove(&self.shared, self.id);
+    }
+}
+
 /// `SLV_42` over one tile per arm: what an old bridge's middle part carried, the terrain under
 /// it, with one draw for a canal and none elsewhere, and the four directions of a ramp.
 #[test]
@@ -165,7 +185,7 @@ fn an_old_bridge_leaves_what_was_under_it() {
     let tile = |index: u32| TileIndex::from_base(64 * 10 + 10 + 3 * index);
     let towns = TestTowns::new();
     towns.add_at(5, |t| t.xy = tile(1));
-    crate::town::spatial::rebuild_town_kdtree(map.shared());
+    let _indexed = IndexedTown::new(map.shared(), TownID::from_base(5));
     DRAWS.set(0);
 
     /* `m1`, `m5` and the tile that is left; every tile starts with 0x2C in `m3`, 0xFF in `m6` and
