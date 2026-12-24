@@ -49,8 +49,6 @@ enum class RoadTileType : uint8_t;
  * mark_dirty is MarkTileDirtyByTile and industry_gfx GetIndustryGfx. */
 enum Foundation : uint8_t;
 enum DiagDirection : uint8_t;
-struct OpenTTDTownHandle; // Opaque native Town shell; never dereferenced in Rust.
-struct OpenTTDTownState;
 struct OpenTTDVehicle;
 enum RoadType : uint8_t;
 enum RoadBits : uint8_t;
@@ -131,12 +129,6 @@ struct OpenTTDSharedServices {
 	/* Stations and waypoints. */
 	uint8_t *(*station_had_vehicle_of_type_field)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_had_vehicle_of_type_field);
 	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
-	/* Towns. */
-	OpenTTDTownHandle *(*town_by_id)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(town_by_id);
-	size_t (*town_count)() noexcept OPENTTD_SERVICE_DEFAULT(town_count);
-	uint32_t (*town_next_id)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(town_next_id);
-	OpenTTDTownState *(*town_owner)(const OpenTTDTownHandle *) noexcept OPENTTD_SERVICE_DEFAULT(town_owner);
-	OpenTTDTownState *(*town_owner_by_id)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(town_owner_by_id);
 	/* Vehicles. */
 	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
 	/* NewGRF files and callbacks. */
@@ -256,7 +248,6 @@ inline OpenTTDSharedServices OpenTTDFixtureSharedServices(void *context, uint32_
 		.recession = OpenTTDFixtureMapService<bool>,
 		.tick_counter = OpenTTDFixtureMapService<uint64_t>,
 		.industry_gfx = OpenTTDAbortService<uint16_t (*)(uint32_t) noexcept>::Call,
-		.town_count = OpenTTDFixtureMapService<size_t>,
 	};
 }
 #endif /* RUST_SHARED_SERVICES_TABLE_H */

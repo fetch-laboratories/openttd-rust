@@ -439,3 +439,167 @@ pub(crate) mod fixture {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::fixture::TestTowns;
+    use super::*;
+    use crate::news_func::testing as news;
+    use crate::strings_type::SPECSTR_TOWNNAME_START;
+    use crate::window_func::testing as windows;
+    use crate::window_type::{WindowClass, WindowNumber};
+    use std::cell::RefCell;
+
+    fn lock() -> std::sync::MutexGuard<'static, ()> {
+        crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// `GetOrCreateCargoSupplied` keeps the rows sorted by cargo and returns the row it finds,
+    /// and `CITY`'s `emplace_back` appends.
+    #[test]
+    #[expect(unsafe_code, reason = "reads and writes the test's own town")]
+    fn supplied_cargo_stays_sorted_and_is_found_or_absent() {
+        let cargo = CargoType::from_base;
+        let mut town = fixture::town(TownID::from_base(17));
+        let t = &raw mut town;
+        // SAFETY: The test's own town, to which no reference is held at any call.
+        unsafe {
+            (*crate::town::supplied_entry(t, cargo(5))).history[0].production = 123;
+            (*crate::town::supplied_entry(t, cargo(2))).history[1].transported = 77;
+            let rows: Vec<_> = (&(*t).supplied)
+                .iter()
+                .map(|s| (s.cargo, s.history[0].production, s.history[1].transported))
+                .collect();
+            assert_eq!(rows, [(cargo(2), 0, 77), (cargo(5), 123, 0)]);
+            let found = crate::town::supplied_entry(t, cargo(5));
+            assert_eq!((*found).history[0].production, 123);
+            assert_eq!((&(*t).supplied).len(), 2);
+            assert_eq!(crate::town::find_supplied(t, cargo(2)), 0);
+            assert_eq!(crate::town::find_supplied(t, cargo(3)), 2);
+            let last = openttd_rust_town_supplied_emplace_back(t, 0);
+            assert_eq!((*last).cargo, cargo(0));
+            assert_eq!((&(*t).supplied)[2].cargo, cargo(0));
+        }
+    }
+
+    /// A custom name wins over the generated one and formats nothing. Without one, the first
+    /// read generates the name, the second reads the cache, and clearing the caches makes the
+    /// next read generate again.
+    #[test]
+    #[expect(unsafe_code, reason = "reads and renames the pool's town")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the uint16_t town name type (townname.cpp)"
+    )]
+    fn a_custom_name_wins_and_a_generated_name_is_cached_until_cleared() {
+        let _lock = lock();
+        news::take();
+        let id = SPECSTR_TOWNNAME_START.base();
+        // SAFETY (each call): the pool's live town, to which no reference is held.
+        let name = |t| news::bytes(unsafe { openttd_rust_town_cached_name(t) });
+        let towns = TestTowns::new();
+        let t = towns.add_at(17, |t| {
+            t.townnametype = id as u16;
+            t.townnameparts = 0x8000_0001;
+            t.name = NativeVec::from_vec(b"A\0B".to_vec());
+        });
+        assert_eq!((name(t), news::take()), (b"A\0B".to_vec(), vec![]));
+        // SAFETY: As above.
+        unsafe { (*t).name = NativeVec::new() };
+        let generated = news::formatted(id, &[0x8000_0001]);
+        let formatting = vec![news::Effect::GetString(id, vec![0x8000_0001])];
+        assert_eq!(name(t), generated);
+        assert_eq!(news::take(), formatting);
+        assert_eq!((name(t), news::take()), (generated.clone(), vec![]));
+        openttd_rust_town_clear_cached_names();
+        assert_eq!(name(t), generated);
+        assert_eq!(news::take(), formatting);
+    }
+
+    /// `~Town` runs while its slot is live and deletes the town's storages, and `PostDestructor` once it is free. The next town
+    /// takes the lowest free slot with the members' defaults. Cleaning the pool runs neither.
+    #[test]
+    #[expect(unsafe_code, reason = "deletes and reads the pool's towns")]
+    fn deletion_frees_the_slot_before_the_post_destructor_and_cleaning_runs_neither() {
+        thread_local! {
+            /// Each call, and whether town 1 is in the pool then.
+            static LIVE: RefCell<Vec<(&'static str, bool)>> = const { RefCell::new(Vec::new()) };
+        }
+        fn record(call: &'static str) {
+            LIVE.with_borrow_mut(|l| l.push((call, is_valid_id(1))));
+        }
+        extern "C" fn directory_rebuild() {
+            record("PostDestructor");
+        }
+        extern "C" fn delete_storage(psa: *mut PersistentStorage) {
+            record(if psa.addr() == 8 {
+                "delete 8"
+            } else {
+                "delete 16"
+            });
+        }
+        let _lock = lock();
+        let map = crate::map_func::fixture::TestMap::new(6, 6);
+        let commands = crate::town::commands::fixture::deletion_commands(
+            map.shared(),
+            directory_rebuild,
+            delete_storage,
+        );
+        let towns = TestTowns::new();
+        for index in 0..3 {
+            towns.add_at(index, |t| {
+                t.grow_counter = index;
+                t.psa_list = NativeVec::from_vec([8, 16].map(ptr::without_provenance_mut).to_vec());
+            });
+        }
+        windows::take();
+        windows::observe(Some(|_| record("~Town")));
+        // SAFETY: A live town, not read after.
+        unsafe { delete_town(TOWN_POOL.get(TownID::from_base(1)), commands) };
+        windows::observe(None);
+        assert_eq!(
+            LIVE.take(),
+            [
+                ("~Town", true),
+                ("~Town", true),
+                ("delete 8", true),
+                ("delete 16", true),
+                ("~Town", true),
+                ("PostDestructor", false)
+            ]
+        );
+        let town = WindowNumber::from_base(1);
+        assert_eq!(
+            windows::take(),
+            [
+                windows::Effect::CloseWindowById(WindowClass::WC_TOWN_VIEW, town, true, 0),
+                windows::Effect::CloseWindowById(WindowClass::WC_TOWN_CARGO_GRAPH, town, true, 0),
+                windows::Effect::DeleteNewGRFInspectWindow(
+                    crate::newgrf::GrfSpecFeature::GSF_FAKE_TOWNS,
+                    1
+                ),
+            ]
+        );
+
+        let tile = TileIndex::from_base(41);
+        assert!(TOWN_POOL.can_allocate(1));
+        let t = TOWN_POOL.allocate(map.shared(), |index| Town::new(index, tile));
+        // SAFETY: The new town, which nothing changes for the borrow.
+        let t = unsafe { &*t };
+        assert_eq!((t.index.base(), t.xy, t.grow_counter), (1, tile, 0));
+        assert_eq!(
+            (t.exclusivity, t.flags),
+            (CompanyID::Invalid, TownFlags::EMPTY)
+        );
+        assert_eq!(
+            (t.supplied.len(), t.psa_list.len(), t.ratings),
+            (0, 0, [0; 15])
+        );
+
+        drop(towns);
+        assert_eq!(TOWN_POOL.num_items(), 0);
+        assert_eq!((windows::take(), LIVE.take()), (vec![], vec![]));
+    }
+}

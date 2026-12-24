@@ -24,16 +24,11 @@ struct OpenTTDSubsidyServices {
 	const OpenTTDSharedServices * shared;
 	const OpenTTDTownLeaves * town;
 	const OpenTTDIndustryServices * industry;
-	bool (*has_source_flag)(uint16_t town, PartOfSubsidy) noexcept OPENTTD_SERVICE_DEFAULT(has_source_flag);
-	void (*set_source_flag)(uint16_t town, PartOfSubsidy) noexcept OPENTTD_SERVICE_DEFAULT(set_source_flag);
-	void (*clear_source_flags)(uint16_t town) noexcept OPENTTD_SERVICE_DEFAULT(clear_source_flags);
-	bool (*valid_source)(uint16_t town) noexcept OPENTTD_SERVICE_DEFAULT(valid_source);
 	uint16_t (*duration)() noexcept OPENTTD_SERVICE_DEFAULT(duration);
 	uint8_t (*multiplier)() noexcept OPENTTD_SERVICE_DEFAULT(multiplier);
 	bool (*manual_pax)() noexcept OPENTTD_SERVICE_DEFAULT(manual_pax);
 	bool (*any_manual)() noexcept OPENTTD_SERVICE_DEFAULT(any_manual);
 	void (*dirty)() noexcept OPENTTD_SERVICE_DEFAULT(dirty);
-	void (*assert_destination)(uint16_t town) noexcept OPENTTD_SERVICE_DEFAULT(assert_destination);
 };
 extern "C" {
 struct RustPoolCore *openttd_rust_subsidy_pool();

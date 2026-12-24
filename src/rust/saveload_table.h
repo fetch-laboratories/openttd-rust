@@ -65,8 +65,6 @@ struct OpenTTDSaveLoadServices {
 	void *(*persistent_storage_get)(size_t index);
 	uint32_t (*persistent_storage_index)(const void *obj);
 	const struct OpenTTDScheduleServices *schedule; ///< The link graph schedule table, whose pools resolve REF_LINK_GRAPH and REF_LINK_GRAPH_JOB and whose leaves the link graph chunks call.
-	void *(*town_get)(size_t index);
-	uint32_t (*town_index)(const void *obj);
 	void *(*vehicle_get)(size_t index);
 	uint32_t (*vehicle_index)(const void *obj);
 	void *(*vehicle_record_get)(size_t index);

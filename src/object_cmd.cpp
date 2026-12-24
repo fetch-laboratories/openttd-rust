@@ -307,7 +307,6 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 	static_assert(sizeof(ObjectFlags) == sizeof(uint16_t) && sizeof(ObjectCallbackMasks) == sizeof(uint8_t) && sizeof(ObjectAnimationTriggers) == sizeof(uint16_t) && sizeof(LandscapeTypes) == sizeof(uint8_t));
 	static_assert(sizeof(TimerGameCalendar::Date) == sizeof(int32_t) && sizeof(ObjectID) == sizeof(uint32_t) && sizeof(ObjectType) == sizeof(uint16_t));
 	static const OpenTTDObjectServices services{
-		.authority = &GetRustTownAuthorityServices(),
 		.command = &GetRustCommandServices(),
 		.company = &GetRustCompanyServices(),
 		.cost = &GetRustCommandCostServices(),

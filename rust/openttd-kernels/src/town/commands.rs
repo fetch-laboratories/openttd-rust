@@ -1230,6 +1230,118 @@ crate::abi::layouts! {
     };
 }
 
+/// The tables a town's deletion reads.
+#[cfg(test)]
+pub(super) mod fixture {
+    use super::{CommandServices, FoundingServices, Services};
+    use crate::test_kit::leak;
+    use crate::test_tables::{
+        self as tables, unreachable0, unreachable1, unreachable2, unreachable9,
+    };
+    use std::cell::Cell;
+    use std::ptr;
+
+    thread_local! {
+        static ROAD: Cell<*const crate::road_cmd::RoadCommandServices> =
+            const { Cell::new(ptr::null()) };
+        static GROUPS: Cell<*const crate::newgrf_spritegroup::Services> =
+            const { Cell::new(ptr::null()) };
+    }
+    extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
+        GROUPS.get()
+    }
+    extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices {
+        ROAD.get()
+    }
+
+    /// The town command table over the map of `shared`, with `PostDestructor`'s first call and
+    /// `delete` of a storage.
+    /// Every table is leaked.
+    pub(in crate::town) fn deletion_commands(
+        shared: &Services,
+        directory_rebuild: extern "C" fn(),
+        delete_storage: extern "C" fn(*mut crate::newgrf_storage::PersistentStorage),
+    ) -> &'static CommandServices {
+        GROUPS.set(leak(crate::newgrf_spritegroup::TEST_TABLE.with_storage(
+            leak(crate::newgrf_storage::Services {
+                delete_storage,
+                ..crate::newgrf_storage::Services::TEST_TABLE
+            }),
+        )));
+        let shared = leak(Services {
+            road_commands,
+            screen_dirty: tables::noop0,
+            sprite_groups,
+            ..*shared
+        });
+        let growth = leak(tables::TOWN_LEAVES);
+        let cost = leak(tables::COMMAND_COSTS);
+        let rail = leak(crate::rail_cmd::RailCommandServices {
+            shared,
+            rail: leak(tables::RAIL_MAP),
+            cost,
+            command: leak(tables::COMMANDS),
+            signal: ptr::null(),
+            train: leak(tables::TRAIN_LEAVES),
+            crossing_with_competitor: unreachable0,
+            make_crossing: unreachable9,
+            make_road: unreachable2,
+        });
+        ROAD.set(leak(crate::road_cmd::RoadCommandServices {
+            authority: leak(tables::TOWN_AUTHORITY),
+            rail_commands: rail,
+            town: growth,
+            ..crate::road_cmd::RoadCommandServices::TEST_TABLE
+        }));
+        let founding = leak(FoundingServices {
+            shared,
+            growth,
+            cost,
+            water_distance: unreachable2,
+            scale_size: unreachable1,
+            scale_land: unreachable1,
+            found_setting: unreachable0,
+            layout_setting: unreachable0,
+            initial_city_size: unreachable0,
+            town_density: unreachable0,
+            custom_number: unreachable0,
+            larger_towns: unreachable0,
+            name_style: unreachable0,
+            directory_rebuild,
+            update_noise: unreachable0,
+            delete_town: unreachable1,
+            assert_random_context: unreachable0,
+            initialize_cost: unreachable2,
+            command: ptr::null(),
+            money_deficit: unreachable2,
+            set_result: unreachable2,
+            exchange_generating: unreachable1,
+            clear_station_names: unreachable0,
+            update_station_coords: unreachable0,
+            set_progress: unreachable2,
+            increase_progress: unreachable1,
+            random: ptr::null_mut(),
+        });
+        leak(CommandServices {
+            founding,
+            rail: ptr::null(),
+            objects: ptr::null(),
+            subsidies: leak(tables::SUBSIDY),
+            fund_roads: unreachable0,
+            fund_buildings: unreachable0,
+            exclusive_rights: unreachable0,
+            bribe: unreachable0,
+            invalidate_view: unreachable1,
+            clock: ptr::null(),
+            airport_type: unreachable1,
+            airport_tile: unreachable1,
+            local_company: unreachable0,
+            remove_town_sign: unreachable1,
+            assertions: true,
+        })
+    }
+}
+
 #[cfg(test)]
 mod news_tests {
     use super::{CompanyID, TownID, town_action_buy_rights_news, town_action_road_rebuild_news};

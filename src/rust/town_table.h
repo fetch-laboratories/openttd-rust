@@ -5,9 +5,6 @@
 #include "service_defaults.hpp"
 #include "environment_table.h"
 #include "town_ffi.h"
-struct OpenTTDTownAuthorityServices {
-	uint16_t (*town_index)(const OpenTTDTownHandle *) noexcept OPENTTD_SERVICE_DEFAULT(town_index);
-};
 struct OpenTTDTownLeaves {
 	const OpenTTDSharedServices *shared;
 	uint32_t (*map_log_x)() noexcept OPENTTD_SERVICE_DEFAULT(map_log_x);

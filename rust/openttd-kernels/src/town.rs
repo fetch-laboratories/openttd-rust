@@ -8,22 +8,17 @@
 //! Town state ownership, growth simulation, authority checks, and ratings (`src/town_cmd.cpp`,
 //! `src/town.h`, and delivery hooks from `src/economy.cpp`).
 //!
-//! Per-town `State` (referenced via `*mut Town::state`) owns `name`, `text`, `SimulationFields`
-//! (`valid_history`, `xy`, `num_houses`, `population`, `radius`, `goal`, `ratings`, `received`,
-//! `noise_reached`, `time_until_rebuild`, `statues`, `have_ratings`, `unwanted`, `exclusivity`,
-//! `exclusive_counter`, `larger_town`, `layout`, and town name fields), `supplied: Vec<Supplied>`,
-//! `id_counts: Vec<u16>`, `class_counts: Vec<u16>`, `GrowthFields`, and
-//! `stations_near: crate::station::StationList`. Process-wide `GameState` statics hold
-//! `GENERATING_TOWN`, `BUILDING_COUNTS` (`GlobalCounts`), `HOUSE_CANDIDATES` (fixed
-//! `NUM_HOUSES`-slot `MaybeUninit` scratch), and `RATING_TEST` (nested depth plus `BTreeMap`).
+//! Each town is one [`Town`] record in [`TOWN_POOL`] (`record`), with no C++ shell. Process-wide
+//! `GameState` statics hold `GENERATING_TOWN`, `BUILDING_COUNTS` (`GlobalCounts`),
+//! `HOUSE_CANDIDATES` (fixed `NUM_HOUSES`-slot `MaybeUninit` scratch), and `RATING_TEST` (nested
+//! depth plus a `BTreeMap` keyed by the town's address).
 //!
 //! Core types and entry points cover `TownFlag`/`TownFlags`, `TownCouncilAttitudes`,
-//! `TownRatingCheckType`, `TownAction`/`TownActions`, `Slots`, `SuppliedEntry`,
-//! `AuthorityServices`, `Leaves`, `RoadChoice`, `CommandResult`, `BuildTownHouse`, `Engine<'_>`,
-//! `ResolvingTown<'_>`, `RatedTown`, `RatingChange`, authority checks
-//! (`check_if_authority_allows_new_station`, `check_for_town_rating`), rating test mode and
-//! mutations (`set_town_rating_test_mode`, `change_town_rating`), simulation loops (`tick_all`,
-//! `economy_towns_monthly`), town road-type and population/transported queries, and
+//! `TownRatingCheckType`, `TownAction`/`TownActions`, `Leaves`, `RoadChoice`, `CommandResult`,
+//! `BuildTownHouse`, `Engine<'_>`, `RatingChange`, authority checks
+//! (`check_if_authority_allows_new_station`, `check_for_town_rating`, `max_town_noise`), rating
+//! test mode and mutations (`set_town_rating_test_mode`, `change_town_rating`), simulation loops
+//! (`tick_all`, `economy_towns_monthly`), town road-type and population/transported queries, and
 //! `extern "C"` exports (`openttd_rust_town_*` and `openttd_test_town_stations`).
 //!
 //! Submodules:
@@ -31,17 +26,17 @@
 //! - `founding`: town founding, placement, and map generation.
 //! - `house`: house lifecycle, tile loop, clearing, terraforming, cargo, placement, and caches.
 //! - `import`: `LoadTownData` ordered validation and partial import.
-//! - `names`: town name validation and retry policy.
+//! - `names`: town name generation, validation and retry policy.
 //! - `policy`: remaining town policies such as `update_town_max_pass`.
+//! - `record`: the town record, its pool, deletion and name cache.
 //! - `resolver`: town and house `NewGRF` scope/resolver objects, house class IDs, and
 //!   `HouseAnimationBase`.
 //! - `spatial`: simulation town kd-tree index (`GameState<Kdtree<TownID>>`).
 //!
-//! Town shells and pool, canonical tile map storage, shared caches, and language/file/JSON I/O
-//! remain native behind `Leaves` and `AuthorityServices`. Every entry is serialized by the
-//! game-state mutex; `State` pointers stay live for the shell lifetime, `Slots` views end before
-//! any vector resize, `OnceCell` caches inside `Engine<'_>`/`ResolvingTown<'_>` are entry-local,
-//! and commands and `NewGRF` callbacks run directly only after all private-state borrows end.
+//! Drawing, the town signs, packed house tile fields, and language/file/JSON I/O remain native
+//! behind `Leaves`. Every entry is serialized by the game-state mutex; `Slots` views end before
+//! any vector resize, the `OnceCell` cache inside `Engine<'_>` is entry-local, and commands and
+//! `NewGRF` callbacks run directly only after all borrows of a record end.
 #![allow(
     unsafe_code,
     missing_docs,
@@ -706,6 +701,32 @@ pub(crate) fn council_tolerance(s: &Services) -> u8 {
 pub(crate) fn authority_distance(s: &Services) -> u8 {
     // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
     unsafe { s.settings().dist_local_authority.read() }
+}
+
+/// `Town::MaxTownNoise`: calculate the max town noise.
+/// The value is counted using the population divided by the content of the
+/// entry in `town_noise_population` corresponding to the town's tolerance.
+/// Return the maximum noise level the town will tolerate.
+/// # Safety
+/// `t` is a live town.
+pub(crate) unsafe fn max_town_noise(s: &Services, t: *const Town) -> u16 {
+    // SAFETY: The caller's contract; one field-sized load.
+    let population = unsafe { population(t) };
+    if population == 0 {
+        return 0; // no population? no noise
+    }
+
+    // SAFETY: The catalog addresses the process-wide array, which the tolerance indexes.
+    let town_noise_population = unsafe {
+        s.settings()
+            .town_noise_population
+            .add(usize::from(council_tolerance(s)))
+            .read()
+    };
+    /* 3 is added (the noise of the lowest airport), so the user can at least build a small airfield. */
+    clamp_to_u16(i64::from(
+        (population / u32::from(town_noise_population)).wrapping_add(3),
+    ))
 }
 
 /// `CheckIfAuthorityAllowsNewStation`: checks whether the local authority allows

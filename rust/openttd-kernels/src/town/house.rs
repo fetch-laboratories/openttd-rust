@@ -21,13 +21,13 @@
 //! `crate::witness::HOUSE*`.
 //!
 //! Narrow `#[repr(C)]` observation structs (`HouseLoopTile`, `HouseLift`, `HouseConstruction`,
-//! `HouseCache`, `HouseAge`, `HouseEntry`) snapshot map fields at their original read points.
+//! `HouseCache`, `HouseAge`) snapshot map fields at their original read points.
 //! `HouseServices` supplies typed native accessors for house tile fields,
 //! settings (`cargogen_mode`, `place_houses`), and shared cost/command tables.
 //! Call-local `StationFinder<'a>` lazily caches `crate::station::StationFinder` and
 //! `crate::station::Ctx<'a>` in `RefCell`/`OnceCell` for a single tile-loop call. `HouseSpec`
 //! records live in Rust (`crate::house` and `crate::house_definition`, viewed in place by C++),
-//! while packed house map fields and town/house C++ pool shells stay native.
+//! while packed house map fields stay native.
 //!
 //! There are no module-level mutable statics. Every entry runs synchronously under the game-state
 //! mutex with immutable `Leaves`, `Services`, and `HouseServices` tables, and no owner or map

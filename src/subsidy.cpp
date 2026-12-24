@@ -100,16 +100,11 @@ const OpenTTDSubsidyServices &GetRustSubsidyServices() noexcept
 {
 	static const OpenTTDSubsidyServices services = {
 		.shared = &GetRustSharedServices(), .town = &GetRustTownServices(), .industry = &GetIndustryRustServices(),
-		.has_source_flag = [](uint16_t town, PartOfSubsidy part) noexcept { return Town::Get(town)->cache.part_of_subsidy.Test(part); },
-		.set_source_flag = [](uint16_t town, PartOfSubsidy part) noexcept { Town::Get(town)->cache.part_of_subsidy.Set(part); },
-		.clear_source_flags = [](uint16_t town) noexcept { Town::Get(town)->cache.part_of_subsidy = {}; },
-		.valid_source = [](uint16_t town) noexcept { return Town::IsValidID(town); },
 		.duration = OpenTTDSubsidyDuration,
 		.multiplier = RustSubsidyMultiplier,
 		.manual_pax = OpenTTDManualPassengerDistribution,
 		.any_manual = []() noexcept { return _settings_game.linkgraph.distribution_pax == DT_MANUAL || _settings_game.linkgraph.distribution_mail == DT_MANUAL || _settings_game.linkgraph.distribution_armoured == DT_MANUAL || _settings_game.linkgraph.distribution_default == DT_MANUAL; },
 		.dirty = []() noexcept { InvalidateWindowData(WC_SUBSIDIES_LIST, 0); },
-		.assert_destination = [](uint16_t town) noexcept { assert(Town::Get(town)->cache.part_of_subsidy.Test(PartOfSubsidy::Destination)); },
 	};
 	return services;
 }
