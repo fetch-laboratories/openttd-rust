@@ -39,7 +39,6 @@ struct OpenTTDStationCatchmentServices {
 	const OpenTTDTownLeaves *town;
 	const OpenTTDStationServices *station;
 	const OpenTTDVehicleVisits *visits;
-	bool (*modified_catchment)() noexcept OPENTTD_SERVICE_DEFAULT(modified_catchment);
 	uint8_t (*spread)() noexcept OPENTTD_SERVICE_DEFAULT(spread);
 };
 const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcept;

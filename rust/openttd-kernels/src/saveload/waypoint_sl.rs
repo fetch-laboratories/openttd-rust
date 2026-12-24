@@ -22,6 +22,7 @@ use super::{
     ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
     iterate_array, shared_services, version_before,
 };
+use crate::afterload::sequence::Failure;
 use crate::base_station_base::{self, BaseStation, StationRectMode};
 use crate::bitmath_func::{gb_u8, has_bit};
 use crate::company_type::Owner;
@@ -37,7 +38,7 @@ use crate::rail_map::RailTileType;
 use crate::services::{ByteSpan, Services};
 use crate::station_type::{StationFacilities, StationFacility, StationID};
 use crate::strings_type::StringID;
-use crate::table::strings::STR_SV_STNAME_WAYPOINT;
+use crate::table::strings::{STR_ERROR_TOO_MANY_STATIONS_LOADING, STR_SV_STNAME_WAYPOINT};
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarDate;
 use crate::town::Town;
@@ -121,15 +122,6 @@ fn update_waypoint_order(old_waypoints: &[OldWaypoint], o: OrderRef) {
         o.set_destination(wp.new_index.into());
         return;
     }
-}
-
-/// The error at which `MoveWaypointsToBaseStations` stops.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MoveError {
-    /// `SlError(STR_ERROR_TOO_MANY_STATIONS_LOADING)`.
-    TooManyStations,
-    /// `SlErrorCorrupt("Waypoint with invalid tile")`.
-    InvalidTile,
 }
 
 /// Find each old waypoint's custom spec, and before `SLV_17` write its index to the map.
@@ -260,19 +252,19 @@ fn convert(
     s: &Services,
     orders: &Leaves,
     old_waypoints: &mut [OldWaypoint],
-) -> Result<(), MoveError> {
+) -> Result<(), Failure> {
     let w = World::new(s);
     find_specs(&w, old_waypoints);
 
     if !BaseStation::can_allocate_item(s, old_waypoints.len()) {
-        return Err(MoveError::TooManyStations);
+        return Err(Failure::Error(STR_ERROR_TOO_MANY_STATIONS_LOADING));
     }
 
     /* All saveload conversions have been done. Create the new waypoints! */
     for wp in &mut *old_waypoints {
         let t = find_tile(&w, wp);
         if t == TileIndex::INVALID_TILE {
-            return Err(MoveError::InvalidTile);
+            return Err(Failure::Corrupt(c"Waypoint with invalid tile"));
         }
         wp.new_index = base_station_base::index(make_waypoint(&w, wp, t));
     }
@@ -301,28 +293,13 @@ fn convert(
 /// `MoveWaypointsToBaseStations`: perform all steps to upgrade from the old waypoints to the
 /// new version that uses station. This includes some old saveload mechanics. An error leaves
 /// the old waypoints in the list.
-fn move_waypoints_to_base_stations(s: &Services, orders: &Leaves) -> Result<(), MoveError> {
+pub(crate) fn move_waypoints_to_base_stations(s: &Services, orders: &Leaves) -> Result<(), Failure> {
     let mut old_waypoints = with_old_waypoints(std::mem::take);
     let result = convert(s, orders, &mut old_waypoints);
     if result.is_err() {
         with_old_waypoints(|list| *list = old_waypoints);
     }
     result
-}
-
-/// [`move_waypoints_to_base_stations`] for `AfterLoadGame`: an
-/// `OPENTTD_RUST_MOVE_WAYPOINTS_*` result, whose error the caller raises.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_move_waypoints_to_base_stations(
-    s: &Services,
-    orders: &Leaves,
-) -> u8 {
-    match move_waypoints_to_base_stations(s, orders) {
-        Ok(()) => 0,
-        Err(MoveError::TooManyStations) => 1,
-        Err(MoveError::InvalidTile) => 2,
-    }
 }
 
 /// `ResetOldWaypoints`.

@@ -543,7 +543,6 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     let mut houses = crate::town::house::HouseServices::TEST_TABLE;
     houses.cost = costs;
     houses.commands = commands;
-    houses.cargogen_mode = const_default0;
     houses.place_houses = place_houses;
     let mut leaves = TOWN_LEAVES;
     leaves.shared = services;

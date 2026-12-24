@@ -30,13 +30,10 @@ inline void RustNetworkSetLastJoined(OpenTTDByteSpan connection) noexcept
 }
 inline bool RustNetworkAdminAuthenticationConfigured() noexcept { return _settings_client.network.AdminAuthenticationConfigured(); }
 inline uint8_t OpenTTDInitialCitySize() noexcept { return _settings_game.economy.initial_city_size; }
-inline uint8_t OpenTTDTownDensity() noexcept { return _settings_game.difficulty.number_towns; }
 inline uint16_t OpenTTDCustomTownNumber() noexcept { return _settings_newgame.game_creation.custom_town_number; }
 inline bool RustCrossingWithCompetitor() noexcept { return _settings_game.construction.crossing_with_competitor; }
-inline uint8_t OpenTTDTownCargoGenMode() noexcept { return _settings_game.economy.town_cargogen_mode; }
 inline uint8_t OpenTTDPlaceHouses() noexcept { return _settings_game.economy.place_houses; }
 inline uint8_t RustStationSpread() noexcept { return _settings_game.station.station_spread; }
-inline bool RustModifiedCatchment() noexcept { return _settings_game.station.modified_catchment; }
 inline bool RustStationStopOnTownRoad() noexcept { return _settings_game.construction.road_stop_on_town_road; }
 inline bool RustStationStopOnCompetitorRoad() noexcept { return _settings_game.construction.road_stop_on_competitor_road; }
 inline bool RustStationDistantJoin() noexcept { return _settings_game.station.distant_join_stations; }

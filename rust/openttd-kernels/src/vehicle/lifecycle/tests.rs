@@ -177,7 +177,6 @@ pub(crate) mod tables {
         leak(crate::train::Leaves {
             physics: leak(crate::ground_vehicle::Services {
                 capabilities,
-                steepness: tt::const_default1,
                 vehicle: leak(VehicleServices {
                     engine_pool: pool,
                     newgrf: plain_newgrf,

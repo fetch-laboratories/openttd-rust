@@ -35,7 +35,6 @@ struct OpenTTDTownFoundingServices {
 	const OpenTTDTownLeaves *growth;
 	const OpenTTDCommandCostServices *cost;
 	uint8_t (*initial_city_size)() noexcept OPENTTD_SERVICE_DEFAULT(initial_city_size);
-	uint8_t (*town_density)() noexcept OPENTTD_SERVICE_DEFAULT(town_density);
 	uint16_t (*custom_number)() noexcept OPENTTD_SERVICE_DEFAULT(custom_number);
 	void (*directory_rebuild)() noexcept OPENTTD_SERVICE_DEFAULT(directory_rebuild);
 	void (*assert_random_context)() noexcept OPENTTD_SERVICE_DEFAULT(assert_random_context);

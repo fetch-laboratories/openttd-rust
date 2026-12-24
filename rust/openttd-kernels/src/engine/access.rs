@@ -565,6 +565,11 @@ impl RailVehicleInfoRef {
     pub(crate) fn railtypes(self) -> RailTypes {
         RailTypes::from_base(read_field!(self.0, railtypes))
     }
+    /// `RailVehicleInfo::intended_railtypes`: intended railtypes, regardless of elrail being
+    /// enabled or disabled.
+    pub(crate) fn intended_railtypes(self) -> RailTypes {
+        RailTypes::from_base(read_field!(self.0, intended_railtypes))
+    }
     /// `RailVehicleInfo::max_speed`: maximum speed (1 unit = 1/1.6 mph = 1 km-ish/h).
     pub(crate) fn max_speed(self) -> u16 {
         read_field!(self.0, max_speed)

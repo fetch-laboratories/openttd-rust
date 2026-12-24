@@ -9,7 +9,6 @@
 //! its version gate there, under the parent's contract. No reference to a vehicle, an order or
 //! the map spans a call that deletes a vehicle or moves one.
 
-use super::Corrupt;
 use crate::aircraft::{self, AircraftSubType};
 use crate::airport::AirportMovementStates;
 use crate::base_consist::VehicleFlag;
@@ -97,7 +96,7 @@ fn slope_z_under(s: &Services, v: VehicleRef) -> i32 {
 }
 
 /// `SLV_42`: vehicles on a bridge.
-fn vehicles_on_bridges(s: &Services) -> Result<(), &'static std::ffi::CStr> {
+pub(super) fn vehicles_on_bridges(s: &Services) -> Result<(), &'static std::ffi::CStr> {
     let w = World::new(s);
     for v in vehicles(s) {
         if !v.is_ground_vehicle() {
@@ -134,16 +133,9 @@ fn vehicles_on_bridges(s: &Services) -> Result<(), &'static std::ffi::CStr> {
     Ok(())
 }
 
-/// [`vehicles_on_bridges`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_vehicles_on_bridges(s: &Services) -> Corrupt {
-    super::corrupt(vehicles_on_bridges(s))
-}
-
 /// `SLV_24`: elrails got added in rev 24. Gives each train its engine's rail types; returns
 /// the lowest rail type `AfterLoadGame` then converts on the map.
-fn rail_types(vs: &VehicleServices) -> RailType {
+pub(super) fn rail_types(vs: &VehicleServices) -> RailType {
     let mut min_rail = RailType::RAILTYPE_ELECTRIC;
 
     for v in trains(vs.scheduler().shared()) {
@@ -157,17 +149,8 @@ fn rail_types(vs: &VehicleServices) -> RailType {
     min_rail
 }
 
-/// [`rail_types`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_rail_types(vs: &VehicleServices) -> u8 {
-    rail_types(vs).to_underlying()
-}
-
 /// `SLV_25`: remove obsolete `VS_WAIT_FOR_SLOT` state from road vehicles.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_wait_for_slot(s: &Services) {
+pub(super) fn wait_for_slot(s: &Services) {
     const OLD_VS_WAIT_FOR_SLOT: VehStates = VehStates::from_base(0x40);
     for rv in vehicles_of(s, Some(VehicleType::VEH_ROAD)) {
         rv.set_vehstatus(rv.vehstatus().without(OLD_VS_WAIT_FOR_SLOT));
@@ -176,9 +159,7 @@ pub extern "C" fn openttd_rust_afterload_wait_for_slot(s: &Services) {
 
 /// `SLV_31`: time starts at 0 instead of 1920. Account for this in older games by adding an
 /// offset, here to each vehicle's last service and build year.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_vehicle_years(s: &Services) {
+pub(super) fn vehicle_years(s: &Services) {
     for v in vehicles(s) {
         v.set_date_of_last_service(
             v.date_of_last_service() + EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR,
@@ -189,7 +170,7 @@ pub extern "C" fn openttd_rust_afterload_vehicle_years(s: &Services) {
 
 /// `SLV_36`: setting no refit flags to all orders in savegames from before refit in orders
 /// were added.
-fn no_refit(s: &Leaves) {
+pub(super) fn no_refit(s: &Leaves) {
     for_each_order(s, |order| order.set_refit(CargoType::CARGO_NO_REFIT));
 
     for v in vehicles(s.shared()) {
@@ -197,21 +178,12 @@ fn no_refit(s: &Leaves) {
     }
 }
 
-/// [`no_refit`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_no_refit(s: &Leaves) {
-    no_refit(s);
-}
-
 /// `SLV_45`: originally just the fact that some cargo had been paid for was
 /// stored to stop people cheating and cashing in several times. This
 /// wasn't enough though as it was cleared when the vehicle started
 /// loading again, even if it didn't actually load anything, so now the
 /// amount that has been paid is stored.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_paid_for_flag(s: &Services) {
+pub(super) fn paid_for_flag(s: &Services) {
     for v in vehicles(s) {
         v.set_vehicle_flag(VehicleFlag::from_underlying(2), false);
     }
@@ -229,9 +201,7 @@ fn set_engine_acceleration(vs: &VehicleServices, v: VehicleRef) {
 }
 
 /// `SLV_50`: aircraft units changed from 8 mph to 1 km-ish/h.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_aircraft_speed(vs: &VehicleServices) {
+pub(super) fn aircraft_speed(vs: &VehicleServices) {
     for v in planes(vs.scheduler().shared()) {
         // `cur_speed *= 128` stores into the `uint16_t` before `cur_speed /= 10` reads it.
         v.set_cur_speed(v.cur_speed().wrapping_mul(128) / 10);
@@ -240,9 +210,7 @@ pub extern "C" fn openttd_rust_afterload_aircraft_speed(vs: &VehicleServices) {
 }
 
 /// `SLV_69`: in some old savegames a bit was cleared when it should not be cleared.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_drive_through_state(s: &Services) {
+pub(super) fn drive_through_state(s: &Services) {
     for rv in road_vehicles(s) {
         let mut state = rv.state();
         if state == 250 || state == 251 {
@@ -252,7 +220,7 @@ pub extern "C" fn openttd_rust_afterload_drive_through_state(s: &Services) {
 }
 
 /// `SLV_93`: rework of orders.
-fn convert_orders(s: &Leaves, savegame_type: SavegameType) {
+pub(super) fn convert_orders(s: &Leaves, savegame_type: SavegameType) {
     let shared = s.shared();
     for_each_order(s, |o| convert_from_old_savegame(o, shared, savegame_type));
 
@@ -281,16 +249,8 @@ fn convert_orders(s: &Leaves, savegame_type: SavegameType) {
     }
 }
 
-/// [`convert_orders`]'s export, behind its version gate in `AfterLoadGame`; `savegame_type` is
-/// `_savegame_type`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_convert_orders(s: &Leaves, savegame_type: u8) {
-    convert_orders(s, SavegameType::from_underlying(savegame_type));
-}
-
 /// `SLV_94`: unload and transfer are now mutual exclusive.
-fn unload_transfer(s: &Leaves) {
+pub(super) fn unload_transfer(s: &Leaves) {
     let convert = |order: OrderRef| {
         // 3 used to mean transfer and don't load.
         if order.view().unload_type() == OrderUnloadType::from_underlying(3) {
@@ -305,16 +265,9 @@ fn unload_transfer(s: &Leaves) {
     }
 }
 
-/// [`unload_transfer`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_unload_transfer(s: &Leaves) {
-    unload_transfer(s);
-}
-
 /// `SLV_DEPOT_UNBUNCHING`: `OrderDepotActionFlags` were moved, instead of starting at bit 4
 /// they now start at bit 3.
-fn depot_action_bits(s: &Leaves) {
+pub(super) fn depot_action_bits(s: &Leaves) {
     let convert = |order: OrderRef| {
         if order.view().is_type(OrderType::OT_GOTO_DEPOT) {
             order.set_depot_action_type(OrderDepotActionFlags::from_base(
@@ -329,17 +282,8 @@ fn depot_action_bits(s: &Leaves) {
     }
 }
 
-/// [`depot_action_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_depot_action_bits(s: &Leaves) {
-    depot_action_bits(s);
-}
-
 /// `SLV_88`: profits are now with 8 bit fract.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_profit_fract(s: &Services) {
+pub(super) fn profit_fract(s: &Services) {
     for v in vehicles(s) {
         v.set_profit_this_year(v.profit_this_year() << 8);
         v.set_profit_last_year(v.profit_last_year() << 8);
@@ -349,7 +293,7 @@ pub extern "C" fn openttd_rust_afterload_profit_fract(s: &Services) {
 
 /// `SLV_62`: remove all trams from savegames without tram support.
 /// There would be trams without tram track under causing crashes sooner or later.
-fn delete_trams(vs: &VehicleServices) {
+pub(super) fn delete_trams(vs: &VehicleServices) {
     for v in vehicles_of(vs.scheduler().shared(), Some(VehicleType::VEH_ROAD)) {
         if v.first() == v
             && v.get_engine(vs)
@@ -372,18 +316,8 @@ fn delete_trams(vs: &VehicleServices) {
     }
 }
 
-/// [`delete_trams`]'s export, behind its version gate in `AfterLoadGame`, which has
-/// initialised the statistics pool before.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_delete_trams(vs: &VehicleServices) {
-    delete_trams(vs);
-}
-
 /// `SLV_101`: reserve all tracks trains are currently on.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_reserve_train_tracks(vs: &VehicleServices) {
+pub(super) fn reserve_train_tracks(vs: &VehicleServices) {
     let c = vs.scheduler();
     let game = crate::train_reservation::Game::new(c.train(), c.shared());
     for t in trains(c.shared()) {
@@ -394,9 +328,7 @@ pub extern "C" fn openttd_rust_afterload_reserve_train_tracks(vs: &VehicleServic
 }
 
 /// `SLV_104`: set `engine_type` of shadow and rotor.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_aircraft_part_engines(s: &Services) {
+pub(super) fn aircraft_part_engines(s: &Services) {
     for a in vehicles_of(s, Some(VehicleType::VEH_AIRCRAFT)) {
         if !aircraft::is_normal_aircraft(a.subtype()) {
             a.set_engine_type(a.first().engine_type());
@@ -405,7 +337,7 @@ pub extern "C" fn openttd_rust_afterload_aircraft_part_engines(s: &Services) {
 }
 
 /// `SLV_121`: delete small ufos heading for non-existing vehicles.
-fn delete_ufos(vs: &VehicleServices) {
+pub(super) fn delete_ufos(vs: &VehicleServices) {
     let c = vs.scheduler();
     for v in vehicles_of(c.shared(), Some(VehicleType::VEH_DISASTER)) {
         if v.subtype() == 2 /* ST_SMALL_UFO */ && DisasterVehicle::of(v).state() != 0 {
@@ -417,18 +349,9 @@ fn delete_ufos(vs: &VehicleServices) {
     }
 }
 
-/// [`delete_ufos`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_delete_ufos(vs: &VehicleServices) {
-    delete_ufos(vs);
-}
-
 /// `SLV_131`: the behaviour of `force_proceed` has been changed. Now
 /// it counts signals instead of some random time out.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_force_proceed(s: &Services) {
+pub(super) fn force_proceed(s: &Services) {
     for t in trains(s) {
         if t.force_proceed() != TrainForceProceeding::TFP_NONE {
             t.set_force_proceed(TrainForceProceeding::TFP_STUCK);
@@ -441,7 +364,7 @@ pub extern "C" fn openttd_rust_afterload_force_proceed(s: &Services) {
     clippy::cast_possible_truncation,
     reason = "a->turn_counter stores the uint16_t load_unload_ticks into a uint8_t"
 )]
-fn wait_counters(s: &Services) {
+pub(super) fn wait_counters(s: &Services) {
     let ticks = |v: VehicleRef| {
         if v.current_order().is_type(OrderType::OT_LOADING) {
             0
@@ -458,19 +381,12 @@ fn wait_counters(s: &Services) {
     }
 }
 
-/// [`wait_counters`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_wait_counters(s: &Services) {
-    wait_counters(s);
-}
-
 /// `SLV_146`: in old versions it was possible to remove an airport while a plane was
 /// taking off or landing. This gives all kind of problems when building
 /// another airport in the same station so we don't allow that anymore.
 /// For old savegames with such aircraft we just throw them in the air and
 /// treat the aircraft like they were flying already.
-fn aircraft_without_airport(vs: &VehicleServices) {
+pub(super) fn aircraft_without_airport(vs: &VehicleServices) {
     let c = vs.scheduler();
     let leaves = c.aircraft();
     let flying = AirportMovementStates::FLYING.to_underlying();
@@ -491,17 +407,10 @@ fn aircraft_without_airport(vs: &VehicleServices) {
     }
 }
 
-/// [`aircraft_without_airport`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_aircraft_without_airport(vs: &VehicleServices) {
-    aircraft_without_airport(vs);
-}
-
 /// `SLV_152`: the moment vehicles go from hidden to visible changed. This means
 /// that vehicles don't always get visible anymore causing things to
 /// get messed up just after loading the savegame. This fixes that.
-fn vehicles_in_tunnels(s: &Services) {
+pub(super) fn vehicles_in_tunnels(s: &Services) {
     let w = World::new(s);
     for v in vehicles(s) {
         /* Not all vehicle types can be inside a tunnel. Furthermore,
@@ -598,15 +507,8 @@ const fn subtile(position: i32) -> u8 {
     (position & UNIT_MASK) as u8
 }
 
-/// [`vehicles_in_tunnels`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_vehicles_in_tunnels(s: &Services) {
-    vehicles_in_tunnels(s);
-}
-
 /// `SLV_153`: set `RVS_ENTERED_STOP` of the road vehicles in a road stop.
-fn road_stop_entered(s: &Services) {
+pub(super) fn road_stop_entered(s: &Services) {
     for rv in road_vehicles(s) {
         let mut state = rv.state();
         if state == RoadVehicleStates::RVSB_IN_DEPOT.to_underlying()
@@ -641,17 +543,8 @@ fn road_stop_entered(s: &Services) {
     }
 }
 
-/// [`road_stop_entered`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_road_stop_entered(s: &Services) {
-    road_stop_entered(s);
-}
-
 /// `SLV_156`: the train's pathfinder lost flag got moved.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_pathfinder_lost_flag(s: &Services) {
+pub(super) fn pathfinder_lost_flag(s: &Services) {
     let old = VehicleRailFlag::from_underlying(5);
     for t in trains(s) {
         if t.flags().test(old) {
@@ -668,9 +561,7 @@ pub extern "C" fn openttd_rust_afterload_pathfinder_lost_flag(s: &Services) {
 ///
 /// This needs to be before `SLV_158`, because that performs asserts using
 /// `GetSlopePixelZ` which internally uses `GetPartialPixelZ`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_consistent_partial_z(s: &Services) {
+pub(super) fn consistent_partial_z(s: &Services) {
     let w = World::new(s);
     for v in vehicles(s) {
         if v.is_ground_vehicle() && tile_under(&w, v) == v.tile() {
@@ -824,7 +715,7 @@ fn road_vehicle_inclination(s: &Services, rv: Part) {
 
 /// `SLV_158`: the inclination bits of the ground vehicles, the height of those on a bridge
 /// head, and each primary vehicle's `cur_real_order_index`.
-fn vehicle_inclination(vs: &VehicleServices) {
+pub(super) fn vehicle_inclination(vs: &VehicleServices) {
     let s = vs.scheduler().shared();
     let w = World::new(s);
     for v in vehicles(s) {
@@ -875,36 +766,19 @@ fn vehicle_inclination(vs: &VehicleServices) {
     }
 }
 
-/// [`vehicle_inclination`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_vehicle_inclination(vs: &VehicleServices) {
-    vehicle_inclination(vs);
-}
-
 /// `SLV_159`: the `max_train_length` setting that fits every train, from its value now.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "std::max<uint8_t> converts each train's uint length"
 )]
-fn max_train_length(s: &Services, max_train_length: u8) -> u8 {
+pub(super) fn max_train_length(s: &Services, max_train_length: u8) -> u8 {
     trains(s).fold(max_train_length, |max, t| {
         max.max(ceil_div(u32::from(t.cached_total_length()), TILE_SIZE) as u8)
     })
 }
 
-/// [`max_train_length`]'s export, behind its version gate in `AfterLoadGame`, which stores
-/// the result.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_max_train_length(s: &Services, length: u8) -> u8 {
-    max_train_length(s, length)
-}
-
 /// `SLV_182`: aircraft acceleration variable was bonkers.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_aircraft_acceleration(vs: &VehicleServices) {
+pub(super) fn aircraft_acceleration(vs: &VehicleServices) {
     for v in planes(vs.scheduler().shared()) {
         set_engine_acceleration(vs, v);
     }
@@ -915,7 +789,7 @@ pub extern "C" fn openttd_rust_afterload_aircraft_acceleration(vs: &VehicleServi
 /// Now they have the same length, but that means that trailing articulated parts will
 /// take longer to go through the curve than the parts in front which already left the curve.
 /// So, make articulated parts catch up. `road` is the caller's native command slot.
-fn articulated_curves(vs: &VehicleServices, road: *mut CommandSlot) {
+pub(super) fn articulated_curves(vs: &VehicleServices, road: *mut CommandSlot) {
     let c = vs.scheduler();
     let roadside = c.shared().settings().road_side() == 1;
     let mut skip_frames: Vec<u32> = Vec::new();
@@ -972,18 +846,8 @@ fn articulated_curves(vs: &VehicleServices, road: *mut CommandSlot) {
     }
 }
 
-/// [`articulated_curves`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_articulated_curves(
-    vs: &VehicleServices,
-    road: *mut CommandSlot,
-) {
-    articulated_curves(vs, road);
-}
-
 /// `SLV_SHIPS_STOP_IN_LOCKS`: move ships from lock slope to upper or lower position.
-fn ships_in_locks(s: &Services) {
+pub(super) fn ships_in_locks(s: &Services) {
     let w = World::new(s);
     for ship in vehicles_of(s, Some(VehicleType::VEH_SHIP)) {
         /* Suitable tile? */
@@ -1026,19 +890,12 @@ fn ships_in_locks(s: &Services) {
     }
 }
 
-/// [`ships_in_locks`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_ships_in_locks(s: &Services) {
-    ships_in_locks(s);
-}
-
 /// `SLV_LAST_LOADING_TICK`: use current order time to approximate last loading time.
 #[expect(
     clippy::cast_sign_loss,
     reason = "the original converts current_order_time to uint64_t"
 )]
-fn last_loading_tick(s: &Services) {
+pub(super) fn last_loading_tick(s: &Services) {
     let counter = (s.tick_counter)();
     for v in vehicles(s) {
         let current_order_time = v.current_order_time() as u64;
@@ -1050,18 +907,11 @@ fn last_loading_tick(s: &Services) {
     }
 }
 
-/// [`last_loading_tick`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_last_loading_tick(s: &Services) {
-    last_loading_tick(s);
-}
-
 /// `SLV_MULTITRACK_LEVEL_CROSSINGS`: road vehicles stopped on multitrack level crossings need
 /// teleporting to a depot to avoid crashing into the side of the train they're waiting for.
 ///
 /// Teleport road vehicles to the nearest depot.
-fn teleport_road_vehicles(vs: &VehicleServices) {
+pub(super) fn teleport_road_vehicles(vs: &VehicleServices) {
     let scheduler = vs.scheduler();
     let shared = scheduler.shared();
     let w = World::new(shared);
@@ -1112,26 +962,15 @@ fn teleport_road_vehicles(vs: &VehicleServices) {
     }
 }
 
-/// [`teleport_road_vehicles`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_teleport_road_vehicles(vs: &VehicleServices) {
-    teleport_road_vehicles(vs);
-}
-
 /// `SLV_NEWGRF_LAST_SERVICE`: set service date provided to `NewGRF`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_newgrf_last_service(s: &Services) {
+pub(super) fn newgrf_last_service(s: &Services) {
     for v in vehicles(s) {
         v.set_date_of_last_service_newgrf(CalendarDate::from_base(v.date_of_last_service().base()));
     }
 }
 
 /// `SLV_SHIP_ACCELERATION`: `NewGRF` acceleration information was added to ships.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_ship_acceleration(vs: &VehicleServices) {
+pub(super) fn ship_acceleration(vs: &VehicleServices) {
     for ship in vehicles_of(vs.scheduler().shared(), Some(VehicleType::VEH_SHIP)) {
         if ship.acceleration() == 0 {
             ship.set_acceleration(ship.get_engine(vs).ship_veh_info().acceleration());
@@ -1140,9 +979,7 @@ pub extern "C" fn openttd_rust_afterload_ship_acceleration(vs: &VehicleServices)
 }
 
 /// `InitializeWindowsAndCaches`'s road vehicle statement: `CargoChanged` of each front engine.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_road_cargo_changed(vs: &VehicleServices) {
+pub(super) fn road_cargo_changed(vs: &VehicleServices) {
     let c = vs.scheduler();
     for rv in vehicles_of(c.shared(), Some(VehicleType::VEH_ROAD)) {
         if rv.is_front_engine() {
@@ -1154,9 +991,7 @@ pub extern "C" fn openttd_rust_afterload_road_cargo_changed(vs: &VehicleServices
 /// `CheckGroundVehiclesAtCorrectZ`: check whether the ground vehicles are at the correct
 /// Z-coordinate. When they are not, this will cause all kinds of problems later on as the
 /// vehicle might not get onto bridges and so on.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_check_ground_vehicle_z(s: &Services) {
+pub(super) fn check_ground_vehicle_z(s: &Services) {
     let w = World::new(s);
     for v in vehicles(s) {
         if v.is_ground_vehicle() {

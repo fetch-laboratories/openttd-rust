@@ -4287,11 +4287,6 @@ pub(crate) fn check_trains_lengths(vs: &VehicleServices) {
         }
     }
 }
-/// [`check_trains_lengths`]'s export, for `InitializeWindowsAndCaches` and `ReloadNewGRFData`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_check_trains_lengths(vs: &VehicleServices) {
-    check_trains_lengths(vs);
-}
 
 /// `Train::ConsistChanged`.
 /// # Safety

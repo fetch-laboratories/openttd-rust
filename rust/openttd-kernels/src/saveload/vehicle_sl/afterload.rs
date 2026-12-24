@@ -18,7 +18,6 @@
 use super::super::misc_sl::age_cargo_skip_counter;
 use super::super::order_sl::get_old_order;
 use super::super::{SaveLoadVersion, version_before, version_before_minor};
-use crate::afterload::{Corrupt, corrupt};
 use crate::aircraft::{self, AircraftSubType};
 use crate::airport::{AirportBlocks, AirportMovementStates};
 use crate::base_station_base::Station;
@@ -76,7 +75,7 @@ fn edit_subtype(v: VehicleRef, set: impl FnOnce(u8) -> u8) {
 
 /// `ConnectMultiheadedTrains`: link front and rear multiheaded engines to each other. This is
 /// done when loading a savegame.
-fn connect_multiheaded_trains(vs: &VehicleServices) {
+pub(crate) fn connect_multiheaded_trains(vs: &VehicleServices) {
     for v in iterate_vehicles(vs, Some(VehicleType::VEH_TRAIN)) {
         v.set_other_multiheaded_part(None);
     }
@@ -163,17 +162,10 @@ fn connect_multiheaded_parts(v: VehicleRef) {
     }
 }
 
-/// [`connect_multiheaded_trains`]'s export.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_connect_multiheaded_trains(vs: &VehicleServices) {
-    connect_multiheaded_trains(vs);
-}
-
 /// `ConvertOldMultiheadToNew`: converts all trains to the new subtype format introduced in
 /// savegame 16.2. It also links multiheaded engines or make them forget they are multiheaded if
 /// no suitable partner is found.
-fn convert_old_multihead_to_new(vs: &VehicleServices) -> Conversion {
+pub(crate) fn convert_old_multihead_to_new(vs: &VehicleServices) -> Conversion {
     for t in iterate_vehicles(vs, Some(VehicleType::VEH_TRAIN)) {
         // indicates that it's the old format and needs to be converted in the next loop
         edit_subtype(t, |mut subtype| set_bit8(&mut subtype, 7));
@@ -231,19 +223,12 @@ fn convert_old_multihead_to_new(vs: &VehicleServices) -> Conversion {
     Ok(())
 }
 
-/// [`convert_old_multihead_to_new`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_convert_old_multihead_to_new(vs: &VehicleServices) -> Corrupt {
-    corrupt(convert_old_multihead_to_new(vs))
-}
-
 /// `UpdateOldAircraft`: need to be called to load aircraft from old version.
 #[expect(
     unsafe_code,
     reason = "the helicopter's rotor, the stations' queues and the vehicles' payments"
 )]
-fn update_old_aircraft(vs: &VehicleServices) {
+pub(crate) fn update_old_aircraft(vs: &VehicleServices) {
     let shared = vs.scheduler().shared();
     let leaves = vs.scheduler().aircraft();
     let map = World::new(shared).dimensions;
@@ -311,13 +296,6 @@ fn update_old_aircraft(vs: &VehicleServices) {
             }
         }
     }
-}
-
-/// [`update_old_aircraft`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_update_old_aircraft(vs: &VehicleServices) {
-    update_old_aircraft(vs);
 }
 
 /// `CheckValidVehicles`: check all vehicles to ensure their engine type is valid for the
@@ -539,7 +517,7 @@ fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
     unsafe_code,
     reason = "field-sized stores to the live vehicles' records"
 )]
-fn after_load_vehicles_phase1(vs: &VehicleServices, part_of_load: bool) -> Conversion {
+pub(crate) fn after_load_vehicles_phase1(vs: &VehicleServices, part_of_load: bool) -> Conversion {
     for v in iterate_vehicles(vs, None) {
         /* Reinstate the previous pointer */
         if let Some(next) = v.next() {
@@ -583,16 +561,6 @@ fn after_load_vehicles_phase1(vs: &VehicleServices, part_of_load: bool) -> Conve
 
     check_valid_vehicles(vs);
     Ok(())
-}
-
-/// [`after_load_vehicles_phase1`]'s export.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_after_load_vehicles_phase1(
-    vs: &VehicleServices,
-    part_of_load: u8,
-) -> Corrupt {
-    corrupt(after_load_vehicles_phase1(vs, part_of_load != 0))
 }
 
 /// `AfterLoadVehiclesPhase2`'s caches of a road vehicle's front `rv` and its parts.
@@ -675,7 +643,7 @@ fn delete_ufo_of_a_taken_target(vs: &VehicleServices, v: VehicleRef) -> bool {
     clippy::cast_possible_wrap,
     reason = "`trip_occupancy = CalcPercentVehicleFilled(..)` converts uint8_t to int8_t"
 )]
-fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: bool) -> Conversion {
+pub(crate) fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: bool) -> Conversion {
     let scheduler = vs.scheduler();
     let shared = scheduler.shared();
     let w = World::new(shared);
@@ -779,16 +747,6 @@ fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: bool) -> Conve
     Ok(())
 }
 
-/// [`after_load_vehicles_phase2`]'s export.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_after_load_vehicles_phase2(
-    vs: &VehicleServices,
-    part_of_load: u8,
-) -> Corrupt {
-    corrupt(after_load_vehicles_phase2(vs, part_of_load != 0))
-}
-
 /// `FixupTrainLengths`'s two loops that turn the train `u` around.
 #[expect(
     clippy::cast_possible_wrap,
@@ -812,7 +770,7 @@ fn swap_train(vs: &VehicleServices, u: Handle) {
 ///
 /// Vehicle center was moved from 4 units behind the front to half the length behind the front.
 /// Move vehicles so they end up on the same spot.
-fn fixup_train_lengths(vs: &VehicleServices) {
+pub(crate) fn fixup_train_lengths(vs: &VehicleServices) {
     let (leaves, shared) = (vs.scheduler().train(), vs.scheduler().shared());
     for v in iterate_vehicles(vs, None) {
         if v.r#type() == VehicleType::VEH_TRAIN && v.is_primary_vehicle() {
@@ -917,13 +875,6 @@ fn fixup_train_length(vs: &VehicleServices, v: Handle) {
             }
         }
     }
-}
-
-/// [`fixup_train_lengths`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fixup_train_lengths(vs: &VehicleServices) {
-    fixup_train_lengths(vs);
 }
 
 #[cfg(test)]

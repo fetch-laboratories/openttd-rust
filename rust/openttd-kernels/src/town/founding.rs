@@ -65,7 +65,6 @@ pub struct FoundingServices {
     pub growth: *const Leaves,
     pub cost: *const CommandCostServices,
     pub initial_city_size: extern "C" fn() -> u8,
-    pub town_density: extern "C" fn() -> u8,
     pub custom_number: extern "C" fn() -> u16,
     pub directory_rebuild: extern "C" fn(),
     pub assert_random_context: extern "C" fn(),
@@ -529,7 +528,7 @@ impl<'a> Founding<'a> {
     /// Calculate the map-size-scaled town density, or return the custom newgame count.
     fn get_default_towns_for_map_size(&self) -> u32 {
         const NUM_INITIAL_TOWNS: [u32; 4] = [5, 11, 23, 46]; // Very low, low, normal, high.
-        let number_towns = observed!((self.s.town_density)());
+        let number_towns = observed!(self.shared.settings().number_towns());
         if u32::from(number_towns) == super::CUSTOM_TOWN_NUMBER_DIFFICULTY {
             return u32::from(observed!((self.s.custom_number)()));
         }
@@ -879,7 +878,7 @@ pub(crate) unsafe fn generate_towns(
     let mut current_number = 0_u32;
     let mut total = if let Some(number) = number {
         number
-    } else if u32::from(observed!((f.s.town_density)())) == super::CUSTOM_TOWN_NUMBER_DIFFICULTY {
+    } else if u32::from(observed!(f.shared.settings().number_towns())) == super::CUSTOM_TOWN_NUMBER_DIFFICULTY {
         f.get_default_towns_for_map_size()
     } else {
         let towns = f
@@ -1067,7 +1066,6 @@ crate::abi::layouts! {
         growth,
         cost,
         initial_city_size,
-        town_density,
         custom_number,
         directory_rebuild,
         assert_random_context,

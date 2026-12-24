@@ -243,6 +243,8 @@ pub struct WorldServices {
     pub hide_windows: extern "C" fn(),
     /// `InteractiveRandom`.
     pub interactive_random: extern "C" fn() -> u32,
+    /// `GfxLoadSprites`.
+    pub load_sprites: extern "C" fn(),
     /// `HasModalProgress`.
     pub modal: extern "C" fn() -> bool,
     /// `SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0)`.
@@ -298,8 +300,6 @@ pub struct WorldServices {
     pub landscape_begin: extern "C" fn(*mut Frame) -> LandscapeCall,
     /// Release `GenerateLandscape`'s storage, moving its exception to the frame.
     pub landscape_end: extern "C" fn(*mut Frame) -> bool,
-    /// `GfxLoadSprites`, in the setup frame.
-    pub load_sprites: extern "C" fn(*mut SetupFrame) -> bool,
     /// Build `GenerateObjects`' results in the frame.
     pub object_begin: extern "C" fn(*mut Frame) -> ObjectCall,
     /// Release `GenerateObjects`' results.
@@ -830,9 +830,7 @@ pub(crate) fn generate_world(
         }
 
         /* Load the right landscape stuff, and the NewGRFs! */
-        if !(s.load_sprites)(setup) {
-            break 'setup false;
-        }
+        (s.load_sprites)();
         crate::type_registry::set_current_rail_type_label_list();
         crate::type_registry::set_current_road_type_label_list();
         // SAFETY: The module's contract; the counts are the process-wide ones.
@@ -1005,6 +1003,7 @@ crate::abi::layouts! {
         exit_game,
         hide_windows,
         interactive_random,
+        load_sprites,
         modal,
         place_cursor,
         prepare_progress,
@@ -1033,7 +1032,6 @@ crate::abi::layouts! {
         initialize,
         landscape_begin,
         landscape_end,
-        load_sprites,
         object_begin,
         object_end,
         restore_company,
