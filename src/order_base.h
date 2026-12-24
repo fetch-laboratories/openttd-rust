@@ -57,7 +57,8 @@ struct Order : OpenTTDOrder {
 	void MakeGoToDepot(DestinationID destination, OrderDepotTypeFlags order, OrderNonStopFlags non_stop_type = OrderNonStopFlag::NoIntermediate, OrderDepotActionFlags action = {}, CargoType cargo = CARGO_NO_REFIT);
 	void MakeGoToWaypoint(StationID destination);
 	void MakeLoading(bool ordered);
-	void MakeDummy();
+	/** Makes this order a Dummy order. */
+	inline void MakeDummy() { this->type = OT_DUMMY; this->flags = 0; }
 	void MakeConditional(VehicleOrderID order);
 	void MakeImplicit(StationID destination);
 
@@ -104,8 +105,6 @@ struct Order : OpenTTDOrder {
 	 * @return the cargo type.
 	 */
 	inline CargoType GetRefitCargo() const { return this->refit_cargo; }
-
-	void SetRefit(CargoType cargo);
 
 	/**
 	 * Is this order a OrderLoadType::FullLoad or OrderLoadType::FullLoadAny?
@@ -223,16 +222,12 @@ struct Order : OpenTTDOrder {
 	}
 
 	bool Equals(const Order &other) const;
-
-	void ConvertFromOldSavegame();
 };
 
 static_assert(sizeof(Order) == sizeof(OpenTTDOrder) && alignof(Order) == alignof(OpenTTDOrder));
 static_assert(std::is_trivially_copyable_v<Order> && std::is_trivially_destructible_v<Order>);
 
 #include "abi-record-old_order.h"
-
-OldOrderSaveLoadItem *GetOldOrder(size_t pool_index);
 
 void InsertOrder(Vehicle *v, Order &&new_o, VehicleOrderID sel_ord);
 
@@ -393,8 +388,6 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	 * @param delta By how many ticks has the total duration changed
 	 */
 	void UpdateTotalDuration(TimerGameTick::Ticks delta) { this->record->total_duration += delta; }
-
-	void FreeChain(bool keep_orderlist = false);
 };
 
 inline OrderListLink::operator OrderList *() const noexcept { return this->record == nullptr ? nullptr : this->record->shell; }

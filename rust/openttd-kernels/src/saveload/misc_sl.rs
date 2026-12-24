@@ -94,6 +94,13 @@ pub extern "C" fn openttd_rust_saved_scrollpos() -> *mut SavedScrollPosition {
     SAVED_SCROLLPOS.get()
 }
 
+/// `_age_cargo_skip_counter`, for the Rust conversions.
+#[expect(unsafe_code, reason = "a field-sized read of the serialized counter")]
+pub(super) fn age_cargo_skip_counter() -> u8 {
+    // SAFETY: The process-wide counter, which only a load writes, on the loading thread.
+    unsafe { AGE_CARGO_SKIP_COUNTER.get().read() }
+}
+
 /// `_age_cargo_skip_counter`, which C++ aliases in place.
 #[expect(unsafe_code, reason = "exports the storage under its C name")]
 #[unsafe(no_mangle)]

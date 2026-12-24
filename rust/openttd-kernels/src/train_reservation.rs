@@ -1385,18 +1385,6 @@ pub unsafe extern "C" fn openttd_rust_train_reservation_free(
     free_train_track_reservation(&entry_game!(leaves, services), v);
 }
 
-/// `Train::ReserveTrackUnderConsist`.
-/// # Safety
-/// As [`openttd_rust_train_reservation_free`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_reservation_reserve_under(
-    v: Handle,
-    leaves: *const crate::train::Leaves,
-    services: *const Services,
-) {
-    reserve_track_under_consist(&entry_game!(leaves, services), v);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

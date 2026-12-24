@@ -5,7 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map, station, industry, object, cargo payment, engine, company, group and order conversions of `AfterLoadGame`
+//! The map, station, industry, object, cargo payment, engine, company, group, order and (in
+//! [`vehicles`]) vehicle conversions of `AfterLoadGame`
 //! (`saveload/afterload.cpp`): code updating the map array, the objects, the cargo payments,
 //! the engine pool, the groups, the industries and the orders of an old savegame after it is loaded.
 //!
@@ -32,6 +33,8 @@
 //! The station ones read and write the station records in place (`base_station_base.rs`); the oil
 //! rig, docking tile and acceptance ones run the station commands' bodies.
 //! Planting fields draws random numbers and clears tiles, so no reference to an industry spans it.
+
+pub(crate) mod vehicles;
 
 use std::ffi::{CStr, c_char};
 
@@ -113,7 +116,12 @@ use crate::water_map::{WaterClass, WaterTileType};
 use crate::waypoint_base::WaypointRef;
 
 /// An `SlErrorCorrupt` message the C++ caller raises; null where the conversion finished.
-type Corrupt = *const c_char;
+pub(crate) type Corrupt = *const c_char;
+
+/// The boundary form of a conversion's result.
+pub(crate) fn corrupt(result: Result<(), &'static CStr>) -> Corrupt {
+    result.map_or_else(CStr::as_ptr, |()| std::ptr::null())
+}
 
 /// `MayHaveBridgeAbove`: checks for the possibility that a bridge may be on this tile. These
 /// are in fact all the tile types on which a bridge can be found. Returns true if a bridge

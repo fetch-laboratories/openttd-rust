@@ -88,7 +88,6 @@ void OPENTTD_RUST_CALL openttd_rust_company_record_delete(OpenTTDCompanyRecord *
 const RustVector<OpenTTDLoadCheckCompany> *openttd_rust_load_check_companies(); ///< The companies of the savegame being previewed.
 void openttd_rust_load_check_companies_clear();
 uint8_t openttd_rust_company_allow_list_contains(const OpenTTDCompanyRecord *, OpenTTDByteSpan);
-void openttd_rust_free_unit_use(FreeUnitIDGenerator *, uint16_t);
 }
 
 /**

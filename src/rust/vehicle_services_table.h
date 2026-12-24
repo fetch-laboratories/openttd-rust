@@ -18,7 +18,9 @@ struct OpenTTDVehicleServices {
 	void (*delete_group_highlight)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(delete_group_highlight);
 	void (OPENTTD_RUST_CALL *destroy)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(destroy);
 	const RustPoolDescriptor *const *engine_pool; ///< `&_engine_pool.descriptor`.
+	void (*get_image)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(get_image);
 	void (OPENTTD_RUST_CALL *length_changed)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(length_changed);
+	void (*load_viewport)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(load_viewport);
 	const OpenTTDVehicleMaintenanceServices *maintenance;
 	void (*mark_all_viewports_dirty)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(mark_all_viewports_dirty);
 	OpenTTDVehicle *(*new_vehicle)(VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(new_vehicle);

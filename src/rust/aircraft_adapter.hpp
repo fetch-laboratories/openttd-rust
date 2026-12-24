@@ -107,19 +107,4 @@ static const OpenTTDAircraftLeaves _aircraft_leaves{
 };
 const OpenTTDAircraftLeaves &GetRustAircraftLeaves() noexcept { return _aircraft_leaves; }
 
-void SetAircraftPosition(Aircraft *v, int x, int y, int z) { openttd_rust_aircraft_position(&_aircraft_leaves, RustAircraftVehicle(v), x, y, z); }
 void UpdateAircraftCache(Aircraft *v, bool update_range) { openttd_rust_aircraft_cache(&_aircraft_leaves, RustAircraftVehicle(v), update_range); }
-void GetAircraftFlightLevelBounds(const Vehicle *v, int *min, int *max) { openttd_rust_aircraft_flight_bounds(&_aircraft_leaves, RustAircraftVehicle(const_cast<Vehicle *>(v)), min, max); }
-static uint8_t &GetFlightFlags(Aircraft *v) { return v->Record().aircraft->flags; }
-static uint8_t &GetFlightFlags(DisasterVehicle *v) { return v->Record().disaster->flags; }
-template <class T> int GetAircraftFlightLevel(T *v, bool takeoff) { return openttd_rust_aircraft_flight_level(&_aircraft_leaves, RustAircraftVehicle(v), &GetFlightFlags(v), takeoff); }
-template int GetAircraftFlightLevel(DisasterVehicle *v, bool takeoff);
-template int GetAircraftFlightLevel(Aircraft *v, bool takeoff);
-void AircraftNextAirportPos_and_Order(Aircraft *v) { openttd_rust_aircraft_next_airport(&_aircraft_leaves, RustAircraftVehicle(v)); }
-void AircraftLeaveHangar(Aircraft *v, Direction exit_dir) { openttd_rust_aircraft_leave_hangar(&_aircraft_leaves, RustAircraftVehicle(v), exit_dir); }
-Station *GetTargetAirportIfValid(const Aircraft *v)
-{
-	assert(v->GetType() == VEH_AIRCRAFT);
-	Station *st = Station::GetIfValid(v->Record().aircraft->targetairport);
-	return st == nullptr || st->Record().airport.tile == INVALID_TILE ? nullptr : st;
-}

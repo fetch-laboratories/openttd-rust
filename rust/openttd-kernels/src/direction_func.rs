@@ -109,6 +109,12 @@ pub fn diag_dir_to_dir(dir: DiagDirection) -> Direction {
     native_assert!(is_valid_diag_direction(dir));
     Direction::from_underlying(dir.to_underlying().wrapping_mul(2).wrapping_add(1))
 }
+/// `AxisToDirection`: converts an `Axis` to a `Direction`, the one pointed to south.
+#[must_use]
+pub fn axis_to_direction(a: Axis) -> Direction {
+    native_assert!(is_valid_axis(a));
+    Direction::from_underlying(5_u8.wrapping_sub(2_u8.wrapping_mul(a.to_underlying())))
+}
 /// `XYNSToDiagDir`: convert an axis and a flag for north/south into a `DiagDirection`.
 /// `ns` is north (0) or south (1).
 #[allow(
