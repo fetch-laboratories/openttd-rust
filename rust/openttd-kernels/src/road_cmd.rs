@@ -72,9 +72,9 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{DiagonalTileArea, OrthogonalTileArea, TileIterator};
+use crate::town::Town;
 use crate::town::record::TOWN_POOL;
 use crate::town::{RatingChange, TownRatingCheckType, make_default_name};
-use crate::town_type::TownHandle;
 use crate::town_type::{
     RATING_ROAD_DOWN_STEP_EDGE, RATING_ROAD_DOWN_STEP_INNER, RATING_ROAD_MINIMUM, TownID,
 };
@@ -458,7 +458,7 @@ impl<'a> Ctx<'a> {
         &self,
         out: Cost<'_>,
         flags: DoCommandFlags,
-        t: *const TownHandle,
+        t: *const Town,
         kind: TownRatingCheckType,
     ) {
         // SAFETY: `t` is a live native town or null; the tables and `out` are live.
@@ -467,7 +467,7 @@ impl<'a> Ctx<'a> {
         }
     }
     /// `ChangeTownRating(t, add, max, flags)` of the live town `t`.
-    fn change_town_rating(&self, t: *const TownHandle, add: i32, max: i32, flags: DoCommandFlags) {
+    fn change_town_rating(&self, t: *const Town, add: i32, max: i32, flags: DoCommandFlags) {
         // SAFETY: the town's access ends before the dirty-window service.
         unsafe {
             crate::town::change_town_rating(
@@ -485,7 +485,7 @@ impl<'a> Ctx<'a> {
     }
     /// `DistanceSquare(tile, town->xy) > town->cache.squared_town_zone_radius[to_underlying(HouseZone::TownEdge)]`
     /// of the live town `town`.
-    fn is_beyond_town_edge(&self, tile: TileIndex, town: *const TownHandle) -> bool {
+    fn is_beyond_town_edge(&self, tile: TileIndex, town: *const Town) -> bool {
         // SAFETY: the live town; the two field reads end here.
         let (xy, radius) = unsafe {
             (

@@ -21,7 +21,7 @@ use crate::raw_field::{read_field, write_field};
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarDate;
-use crate::town_type::TownHandle;
+use crate::town::Town;
 use std::ptr;
 
 crate::abi::shared_records! {
@@ -34,7 +34,7 @@ crate::abi::shared_records! {
         pub r#type: ObjectType,
         /// Town the object is built in: its native shell. While a save loads it holds the
         /// reference number until pointer fixing.
-        pub town: *mut TownHandle => "Town *",
+        pub town: *mut Town => "Town *",
         /// Location of the object.
         pub location: TileArea => "TileArea",
         /// Date of construction.
@@ -134,11 +134,11 @@ impl ObjectRef {
         write_field!(self.0, r#type, value);
     }
     /// `town`.
-    pub(crate) fn town(self) -> *mut TownHandle {
+    pub(crate) fn town(self) -> *mut Town {
         read_field!(self.0, town)
     }
     /// `town = value`.
-    pub(crate) fn set_town(self, value: *mut TownHandle) {
+    pub(crate) fn set_town(self, value: *mut Town) {
         write_field!(self.0, town, value);
     }
     /// `location`.

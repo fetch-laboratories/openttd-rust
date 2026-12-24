@@ -26,7 +26,7 @@ use crate::services::{ByteSpan, Services};
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarDate;
 use crate::town::DefaultName;
-use crate::town_type::TownHandle;
+use crate::town::Town;
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
 use crate::window_func::close_window_by_id;
@@ -45,7 +45,7 @@ crate::abi::shared_records! {
         pub xy: TileIndex => "TileIndex",
         /// Town the depot is named after: its native shell. While a save loads it holds the
         /// reference number until pointer fixing.
-        pub town: *mut TownHandle => "Town *",
+        pub town: *mut Town => "Town *",
         /// Custom name; empty for the default one.
         pub name: NativeVec<u8> => "RustVector<uint8_t>",
         /// Date of construction
@@ -229,11 +229,11 @@ impl DepotRef {
         read_field!(self.0, xy)
     }
     /// `town`.
-    pub(crate) fn town(self) -> *mut TownHandle {
+    pub(crate) fn town(self) -> *mut Town {
         read_field!(self.0, town)
     }
     /// `town = value`.
-    pub(crate) fn set_town(self, value: *mut TownHandle) {
+    pub(crate) fn set_town(self, value: *mut Town) {
         write_field!(self.0, town, value);
     }
     /// `name`, until it is assigned or the depot deleted.
@@ -267,10 +267,10 @@ impl DefaultName for DepotRef {
     fn xy(self) -> TileIndex {
         self.xy()
     }
-    fn town(self) -> *mut TownHandle {
+    fn town(self) -> *mut Town {
         self.town()
     }
-    fn set_town(self, town: *mut TownHandle) {
+    fn set_town(self, town: *mut Town) {
         self.set_town(town);
     }
     fn town_cn(self) -> u16 {

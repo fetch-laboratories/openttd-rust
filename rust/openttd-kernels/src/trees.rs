@@ -44,7 +44,7 @@ use crate::table::strings::{
     STR_ERROR_TREE_PLANT_LIMIT_REACHED, STR_ERROR_TREE_WRONG_TERRAIN_FOR_TREE_TYPE,
 };
 use crate::tile_type::{TileIndex, TileType, TropicZone};
-use crate::town_type::TownHandle;
+use crate::town::Town;
 use crate::tree_land::{TREE_BASE_BY_LANDSCAPE, TREE_COUNT_BY_LANDSCAPE};
 use crate::tree_map::{
     TREE_COUNT_RAINFOREST, TREE_COUNT_SUB_ARCTIC, TREE_COUNT_SUB_TROPICAL, TREE_COUNT_TEMPERATE,
@@ -226,7 +226,7 @@ impl Trees<'_> {
         (self.s.mark_dirty)(tile.base());
     }
     /// `ChangeTownRating(t, add, max, flags)` for `_current_company`; `t` is not null.
-    fn change_town_rating(&self, t: *const TownHandle, add: i32, max: i32, flags: DoCommandFlags) {
+    fn change_town_rating(&self, t: *const Town, add: i32, max: i32, flags: DoCommandFlags) {
         // SAFETY: The tables are live for the entry and the town is live; its access ends
         // before the native window invalidation.
         unsafe {

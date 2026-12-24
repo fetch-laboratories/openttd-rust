@@ -34,7 +34,7 @@ use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarDate;
 use crate::timer_game_economy::{EconomyDate, EconomyYear};
-use crate::town_type::TownHandle;
+use crate::town::Town;
 use crate::window_func::{invalidate_window_data, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ptr;
@@ -92,7 +92,7 @@ crate::abi::shared_records! {
         pub location: TileArea => "TileArea",
         /// Nearest town. While a save loads it holds the reference number
         /// until pointer fixing.
-        pub town: *mut TownHandle => "Town *",
+        pub town: *mut Town => "Town *",
         /// Associated neutral station, or the reference number as `town`.
         pub neutral_station: *mut BaseStation => "OpenTTDBaseStation *",
         /// Mask of valid history records.

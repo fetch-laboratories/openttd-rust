@@ -39,8 +39,9 @@ use crate::strings_type::StringID;
 use crate::table::strings::STR_SV_STNAME_WAYPOINT;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarDate;
+use crate::town::Town;
 use crate::town::record::TOWN_POOL;
-use crate::town_type::{TownHandle, TownID};
+use crate::town_type::TownID;
 use crate::vehicle_base::vehicles;
 use crate::vehicle_type::VehicleType;
 use std::mem::offset_of;
@@ -54,7 +55,7 @@ struct OldWaypoint {
     xy: TileIndex,
     town_index: TownID,
     /// The town; its reference number between loading and pointer fixing.
-    town: *mut TownHandle,
+    town: *mut Town,
     town_cn: u16,
     string_id: StringID,
     name: Vec<u8>,

@@ -60,8 +60,8 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{TileArea, TileIterator};
+use crate::town::Town;
 use crate::town::resolver::{RustTownHolder, TownHolder};
-use crate::town_type::TownHandle;
 use crate::water_map::WaterClass;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
@@ -326,7 +326,7 @@ pub struct ResolverServices {
     pub existing_town: extern "C" fn(*mut NativeResolverObject) -> *mut NativeScopeResolver,
     /// `town_scope.emplace(*this, t, readonly)` of a C++-built `ObjectResolverObject`.
     pub make_town:
-        extern "C" fn(*mut NativeResolverObject, *mut TownHandle, bool) -> *mut NativeScopeResolver,
+        extern "C" fn(*mut NativeResolverObject, *mut Town, bool) -> *mut NativeScopeResolver,
 }
 
 /// The tables the object bodies share.
@@ -338,7 +338,7 @@ struct Ctx<'a> {
     shared: &'a Services,
 }
 /// `SetWindowDirty(WC_TOWN_AUTHORITY, t->index)`.
-fn dirty_town_authority(t: *const TownHandle) {
+fn dirty_town_authority(t: *const Town) {
     crate::window_func::set_window_dirty(
         crate::window_type::WindowClass::WC_TOWN_AUTHORITY,
         crate::window_type::WindowNumber::from(crate::town::index(t)),
@@ -379,7 +379,7 @@ impl<'a> Ctx<'a> {
     }
     /// `&t->statues` of the town `t`.
     #[allow(unsafe_code, reason = "the address of a live town's field")]
-    fn statues(t: *mut TownHandle) -> *mut crate::company_type::CompanyMask {
+    fn statues(t: *mut Town) -> *mut crate::company_type::CompanyMask {
         // SAFETY: The live town; no reference is formed.
         unsafe { &raw mut (*t).statues }
     }
@@ -554,7 +554,7 @@ pub(crate) fn build_object(
     r#type: ObjectType,
     tile: TileIndex,
     owner: Owner,
-    town: *mut TownHandle,
+    town: *mut Town,
     view: u8,
 ) {
     let c = Ctx::new(s);
@@ -669,7 +669,7 @@ pub unsafe extern "C" fn openttd_rust_object_build(
     r#type: ObjectType,
     tile: TileIndex,
     owner: Owner,
-    town: *mut TownHandle,
+    town: *mut Town,
     view: u8,
 ) {
     // SAFETY: The caller passes the installed table.
@@ -2653,7 +2653,7 @@ pub(crate) unsafe fn get_variable(
 
     // We get the town from the object, or we calculate the closest
     // town if we need to when there's no object.
-    let mut t: *const TownHandle = ptr::null();
+    let mut t: *const Town = ptr::null();
 
     let unhandled = || {
         debug!(grf, 1, "Unhandled object variable 0x{:X}", variable);
@@ -2913,7 +2913,7 @@ impl TownHolder for NativeObjectTownHolder<'_> {
         let town = (self.r.existing_town)(self.ro);
         (!town.is_null()).then_some(town)
     }
-    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> *mut NativeScopeResolver {
+    fn emplace(&mut self, t: *mut Town, readonly: bool) -> *mut NativeScopeResolver {
         (self.r.make_town)(self.ro, t, readonly)
     }
 }

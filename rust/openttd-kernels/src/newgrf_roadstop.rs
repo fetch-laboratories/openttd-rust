@@ -58,8 +58,8 @@ use crate::station_type::{
 use crate::table::strings::{STR_STATION_CLASS_DFLT, STR_STATION_CLASS_WAYP};
 use crate::tile_type::TileIndex;
 use crate::timer_game_common::calendar_date;
+use crate::town::Town;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
-use crate::town_type::TownHandle;
 use std::{ffi::c_void, ptr};
 
 /// Maximum number of parts per station.
@@ -138,7 +138,7 @@ pub struct Services {
     /// `IsCustomRoadStopSpecIndex`.
     pub(crate) is_custom_road_stop_spec_index: extern "C" fn(u32) -> bool,
     /// `RoadStopResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
-    pub(crate) make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
+    pub(crate) make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
     /// The shared table.
     pub(crate) shared: *const Shared,
 }
@@ -275,7 +275,7 @@ pub unsafe extern "C" fn openttd_rust_roadstop_random_triggers(
 
 /// `st->town`, or `ClosestTownFromTile(tile, UINT_MAX)` where there is no station: the town
 /// variables `0x45` and `0x46` read.
-fn variable_town(shared: &Shared, st: *mut BaseStation, tile: TileIndex) -> *const TownHandle {
+fn variable_town(shared: &Shared, st: *mut BaseStation, tile: TileIndex) -> *const Town {
     if st.is_null() {
         crate::town::spatial::closest_town_from_tile(shared, tile, u32::MAX)
     } else {
@@ -849,7 +849,7 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     let shared = services().shared();
     // SAFETY: The caller's contract.
     let (st, tile) = unsafe { ((*roadstop_scope).st, (*roadstop_scope).tile) };
-    let t: *mut TownHandle = if st.is_null() {
+    let t: *mut Town = if st.is_null() {
         crate::town::spatial::closest_town_from_tile(shared, tile, u32::MAX).cast_mut()
     } else {
         base_station_base::town(st).cast_mut()

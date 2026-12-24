@@ -17,7 +17,7 @@ use crate::station_type::{StationFacility, StationID, StationType};
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
 use crate::town::DefaultName;
-use crate::town_type::TownHandle;
+use crate::town::Town;
 
 impl Waypoint {
     /// `Waypoint::GetTileArea`: get the tile area for a given station type.
@@ -96,10 +96,10 @@ impl DefaultName for WaypointRef {
     fn xy(self) -> TileIndex {
         base_station_base::xy(self.0)
     }
-    fn town(self) -> *mut TownHandle {
+    fn town(self) -> *mut Town {
         base_station_base::town(self.0).cast_mut()
     }
-    fn set_town(self, town: *mut TownHandle) {
+    fn set_town(self, town: *mut Town) {
         base_station_base::set_town(self.0, town);
     }
     fn town_cn(self) -> u16 {

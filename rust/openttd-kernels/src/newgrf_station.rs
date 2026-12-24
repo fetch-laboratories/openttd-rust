@@ -63,8 +63,8 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_common::calendar_date;
+use crate::town::Town;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
-use crate::town_type::TownHandle;
 use std::{ffi::c_void, ptr};
 
 /// Maximum number of parts per station.
@@ -517,7 +517,7 @@ pub struct Services {
     /// `GetStationTileRandomBits`.
     pub(crate) get_station_tile_random_bits: extern "C" fn(u32) -> u8,
     /// `StationResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
-    make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
+    make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
     /// The shared table.
     shared: *const Shared,
 }
@@ -1636,7 +1636,7 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     let shared = services().shared();
     // SAFETY: The caller's contract.
     let (st, tile) = unsafe { ((*station_scope).st, (*station_scope).tile) };
-    let mut t: *mut TownHandle = ptr::null_mut();
+    let mut t: *mut Town = ptr::null_mut();
     if !st.is_null() {
         t = base_station_base::town(st).cast_mut();
     } else if tile != TileIndex::INVALID_TILE {

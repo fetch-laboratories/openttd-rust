@@ -76,7 +76,7 @@ pub(crate) use tile::{
 pub use tile::{TileAcceptance, TilePolicyServices, TileServices, TileSpec};
 mod construction;
 pub use construction::{
-    CargoLists, ConstructionRequest, ConstructionServices, LayoutHandle, LayoutTile, TownHandle,
+    CargoLists, ConstructionRequest, ConstructionServices, LayoutHandle, LayoutTile,
 };
 pub(crate) use construction::{do_create_new_industry, layout_tile};
 mod generation;
@@ -109,7 +109,7 @@ pub(crate) fn neutral_station(i: *const Industry) -> *mut BaseStation {
     unsafe { (*i).neutral_station }
 }
 /// `Industry::town`.
-pub(crate) fn town(i: *const Industry) -> *mut TownHandle {
+pub(crate) fn town(i: *const Industry) -> *mut Town {
     // SAFETY: A live industry; one field-sized read.
     unsafe { (*i).town }
 }
@@ -322,6 +322,7 @@ use crate::clear_map::ClearGround;
 use crate::direction_func::{diag_dir_to_axis, other_axis};
 use crate::direction_type::DiagDirection;
 use crate::landscape_type::LandscapeType;
+use crate::town::Town;
 use crate::tree_map::TreeGround;
 /// `Industry::type`.
 pub(crate) fn industry_type(i: *const Industry) -> IndustryType {

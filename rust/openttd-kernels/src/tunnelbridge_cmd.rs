@@ -58,8 +58,8 @@ use crate::table::strings::{
     STR_ERROR_TUNNEL_TOO_LONG, STR_ERROR_UNABLE_TO_EXCAVATE_LAND,
 };
 use crate::tile_type::{TileIndex, TileType};
+use crate::town::Town;
 use crate::town::{RatingChange, TownRatingCheckType};
-use crate::town_type::TownHandle;
 use crate::town_type::{
     RATING_MAXIMUM, RATING_TUNNEL_BRIDGE_DOWN_STEP, RATING_TUNNEL_BRIDGE_MINIMUM,
     RATING_TUNNEL_BRIDGE_UP_STEP,
@@ -235,13 +235,13 @@ impl<'a> Ctx<'a> {
         unsafe { CompanyInfrastructure::add_water(c, delta) };
     }
     /// `town->xy` of the live town `t`.
-    fn xy(t: *const TownHandle) -> TileIndex {
+    fn xy(t: *const Town) -> TileIndex {
         // SAFETY: the live town; the field read ends here.
         unsafe { crate::town::position(t) }
     }
     /// `town->cache.squared_town_zone_radius[to_underlying(zone)]` of the live town
     /// `t`.
-    fn squared_town_zone_radius(t: *const TownHandle, zone: HouseZone) -> u32 {
+    fn squared_town_zone_radius(t: *const Town, zone: HouseZone) -> u32 {
         // SAFETY: the live town; the field read ends here.
         unsafe { crate::town::squared_town_zone_radius(t, zone) }
     }
@@ -250,7 +250,7 @@ impl<'a> Ctx<'a> {
         &self,
         out: Cost<'_>,
         flags: DoCommandFlags,
-        t: *const TownHandle,
+        t: *const Town,
         kind: TownRatingCheckType,
     ) {
         w::hit(w::TB_TOWN_RATING);
@@ -260,7 +260,7 @@ impl<'a> Ctx<'a> {
         }
     }
     /// `ChangeTownRating(t, add, max, flags)` of the town `t`, live or null.
-    fn change_town_rating(&self, t: *const TownHandle, add: i32, max: i32, flags: DoCommandFlags) {
+    fn change_town_rating(&self, t: *const Town, add: i32, max: i32, flags: DoCommandFlags) {
         // SAFETY: the town's access ends before the dirty-window service.
         unsafe {
             crate::town::change_town_rating(
@@ -468,11 +468,11 @@ impl<'a> Ctx<'a> {
         crate::road_cmd::update_company_road_infrastructure(self.road, rt, o, count);
     }
     /// `CalcClosestTownFromTile(tile)`.
-    fn calc_closest_town_from_tile(&self, tile: TileIndex) -> *const TownHandle {
+    fn calc_closest_town_from_tile(&self, tile: TileIndex) -> *const Town {
         crate::town::spatial::calc_closest_town_from_tile(self.shared, tile, u32::MAX)
     }
     /// `ClosestTownFromTile(tile, threshold)`.
-    fn closest_town_from_tile(&self, tile: TileIndex, threshold: u32) -> *const TownHandle {
+    fn closest_town_from_tile(&self, tile: TileIndex, threshold: u32) -> *const Town {
         crate::town::spatial::closest_town_from_tile(self.shared, tile, threshold)
     }
     /// `ApplyFoundationToSlope(f, s)`: the height change, with `s` the slope on top of the

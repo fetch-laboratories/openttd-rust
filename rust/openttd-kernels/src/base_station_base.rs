@@ -46,7 +46,7 @@ use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarDate;
-use crate::town_type::TownHandle;
+use crate::town::Town;
 use crate::vehicle_type::VehicleType;
 
 /// `NUM_CARGO`, as the bound of `Station::goods`.
@@ -137,7 +137,7 @@ crate::abi::shared_records! {
         pub string_id: StringID => "StringID",
         /// The town this station is associated with. While a save loads it
         /// holds the reference number until pointer fixing.
-        pub town: *mut TownHandle => "Town *",
+        pub town: *mut Town => "Town *",
         /// Custom name
         pub name: NativeVec<u8> => "RustVector<uint8_t>",
         /// NOSAVE: Cache of the resolved name of the station, if not using a custom name
@@ -451,13 +451,13 @@ pub(crate) fn reset_facilities(st: *mut BaseStation, value: StationFacilities) {
 
 /// `st->town`.
 #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-pub(crate) fn town(st: *const BaseStation) -> *const TownHandle {
+pub(crate) fn town(st: *const BaseStation) -> *const Town {
     read_field!(st, members.town)
 }
 
 /// `st->town = value`.
 #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-pub(crate) fn set_town(st: *mut BaseStation, value: *const TownHandle) {
+pub(crate) fn set_town(st: *mut BaseStation, value: *const Town) {
     write_field!(st, members.town, value.cast_mut());
 }
 
