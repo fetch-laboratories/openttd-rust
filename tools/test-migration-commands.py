@@ -632,6 +632,50 @@ class SimulateSelectionTests(unittest.TestCase):
             migration.run_listing(["simulate", "", "--list"])
         self.assertIn("empty scenario selector", errors.getvalue())
 
+    def test_only_ordinary_local_builds_share_the_test_archive(self) -> None:
+        cases = (
+            # A sanitized build shares too: only these three inputs decide.
+            ("build", False, {}, "ON"),
+            ("simulate", False, {}, "ON"),
+            ("build", True, {}, "OFF"),
+            ("tools", False, {}, "OFF"),
+            ("build", False, {"GITHUB_ACTIONS": "true"}, "OFF"),
+        )
+        for action, instruction_mode, variables, value in cases:
+            with (
+                self.subTest(action, instruction_mode=instruction_mode, **variables),
+                mock.patch.dict(os.environ, variables),
+            ):
+                if not variables:
+                    os.environ.pop("GITHUB_ACTIONS", None)
+                self.assertEqual(
+                    migration.shared_test_archive_option(action, instruction_mode),
+                    f"-D{migration.SHARED_TEST_ARCHIVE}={value}",
+                )
+
+    def test_the_test_archive_follows_the_configured_mode(self) -> None:
+        """A tree built before #1348 keeps its old separate archive on disk."""
+        configuration = {"target": "t", "archive_name": "libopenttd_kernels.a"}
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory).resolve()
+            configuration["target_dir"] = str(build / "cargo")
+            for name in ("cargo", "cargo-native-test-support"):
+                archive = build / name / "t/release/libopenttd_kernels.a"
+                archive.parent.mkdir(parents=True)
+                archive.write_bytes(name.encode())
+            for value, expected in (
+                ("ON", "cargo"),
+                ("OFF", "cargo-native-test-support"),
+            ):
+                (build / "CMakeCache.txt").write_text(
+                    f"{migration.SHARED_TEST_ARCHIVE}:BOOL={value}\n"
+                )
+                with mock.patch.object(
+                    migration, "rust_configuration", return_value=configuration
+                ):
+                    found = migration.rust_test_archive(build)
+                self.assertEqual(found.read_bytes(), expected.encode())
+
     def test_build_targets_keeps_native_test_support_for_sanitized_candidates(
         self,
     ) -> None:

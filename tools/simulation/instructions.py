@@ -208,6 +208,11 @@ TEST_GIT_ENTRIES = (
     r"//Details about finding Git\nFIND_PACKAGE_MESSAGE_DETAILS_Git:INTERNAL=[^\n]*\n",
     r"//ADVANCED property for variable: GIT_EXECUTABLE\nGIT_EXECUTABLE-ADVANCED:INTERNAL=1\n",
 )
+# An instruction build keeps a separate test archive, so its game is the anchored
+# one. A shared archive (ON) is a different game and keeps its entry (#1348).
+SEPARATE_TEST_ARCHIVE_ENTRY = (
+    r"(?://[^\n]*\n)+OPTION_RUST_SHARED_TEST_ARCHIVE:BOOL=OFF\n\n"
+)
 # FindPkgConfig's pkg_get_variable overwrites this scratch cache entry on every
 # query (features, prefix, etc.). Actual package paths/flags stay in their own
 # entries and linked library bytes are hashed separately. Retain the quiet
@@ -226,7 +231,7 @@ def anchored_cache(text: str) -> str:
         text,
         flags=re.M,
     )
-    for entry in TEST_GIT_ENTRIES:
+    for entry in (*TEST_GIT_ENTRIES, SEPARATE_TEST_ARCHIVE_ENTRY):
         text = re.sub(entry, "", text)
     if "\nOPTION_RUST:" not in text:
         text = re.sub(

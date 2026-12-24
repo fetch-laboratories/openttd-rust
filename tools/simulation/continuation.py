@@ -366,9 +366,9 @@ def link_inputs(build: Path) -> list[Path]:
         for path in (resolved / "openttd-rust", resolved / "openttd")
         if path.is_file()
     ][:1]
-    for target in (None, resolved / "cargo-native-test-support"):
+    for locate in (migration.rust_archive, migration.rust_test_archive):
         with contextlib.suppress(Exception):  # a tree without Rust has none
-            found.append(migration.rust_archive(resolved, target_dir=target))
+            found.append(locate(resolved))
     if (resolved / "build.ninja").is_file():
         for argument in console_adapter.link_line(resolved):
             path = (resolved / argument).resolve()

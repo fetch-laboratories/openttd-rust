@@ -2247,6 +2247,9 @@ class CompileCheckTests(unittest.TestCase):
                         patch.object(
                             migration, "rust_archive", return_value=Path("/rust.a")
                         ),
+                        patch.object(
+                            migration, "rust_test_archive", return_value=Path("/t.a")
+                        ),
                         patch.object(subprocess, "run", side_effect=ran),
                         patch.object(check, "BUILD", build),
                         patch.object(check, "OUT", Path(d) / "out"),

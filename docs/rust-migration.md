@@ -86,7 +86,7 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 
 ## Platform linkage
 
-`rust_archive(build)` (`tools/migration.py`) locates the archive; `tools/check-rust-platform.py` checks linkage and refusals.
+`rust_archive(build)` (`tools/migration.py`) locates the archive; `tools/check-rust-platform.py` checks linkage and refusals. Local builds link the game and the test programs with one Rust archive (`OPTION_RUST_SHARED_TEST_ARCHIVE`); instruction builds and CI compile a separate one for the test programs, which `rust_test_archive(build)` finds in either mode.
 
 ### Emscripten
 

@@ -89,9 +89,7 @@ def console_adapter(
         import migration
 
         archive = migration.rust_archive(build)
-        support = migration.rust_archive(
-            build, target_dir=build / "cargo-native-test-support"
-        )
+        support = migration.rust_test_archive(build)
         archive_args = [arg for arg in link_args if (build / arg).resolve() == archive]
         if len(archive_args) != 1:
             raise RuntimeError("expected one production Rust archive in fixture link")
