@@ -60,7 +60,7 @@ StringID Source::GetFormat() const
 /** Perform a full rebuild of the subsidies cache. */
 void RebuildSubsidisedSourceAndDestinationCache()
 {
-	openttd_rust_subsidy_rebuild(&GetRustSubsidyServices());
+	openttd_rust_subsidy_rebuild();
 }
 
 

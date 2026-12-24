@@ -309,7 +309,6 @@ pub struct CommandServicesTable {
     pub airport_runtime: *const crate::newgrf_airport::Services,
     pub iterator_tile: extern "C" fn(*mut TileIterator) -> u32,
     pub iterator_next: extern "C" fn(*mut TileIterator),
-    pub town_max_noise: extern "C" fn(*const crate::town_type::TownHandle) -> u16,
     pub airport_tile: extern "C" fn(*const BaseStation) -> u32,
     pub airport_type: extern "C" fn(*const BaseStation) -> u8,
     /// `Station::airport.rotation`.
@@ -4427,8 +4426,9 @@ impl Ctx<'_> {
             // `nearest` is read only with the setting on: with no towns the original
             // returns the estimate without dereferencing it.
             let noise_reached = Self::noise_reached(nearest);
+            // SAFETY: The airport's live nearest town.
             if u32::from(unsafe { noise_reached.read() }) + newnoise_level
-                > u32::from((self.s.town_max_noise)(nearest))
+                > u32::from(unsafe { crate::town::max_town_noise(self.shared, nearest) })
             {
                 authority_refuse_message = STR_ERROR_LOCAL_AUTHORITY_REFUSES_NOISE;
                 authority_refuse_town = nearest;
@@ -6272,7 +6272,6 @@ crate::abi::layouts! {
         airport_runtime,
         iterator_tile,
         iterator_next,
-        town_max_noise,
         airport_tile,
         airport_type,
         airport_rotation,

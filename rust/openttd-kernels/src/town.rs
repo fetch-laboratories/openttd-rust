@@ -220,12 +220,10 @@ pub struct TownActions(u8);
 crate::strong_typedef_type::impl_base!(TownActions, u8; base);
 crate::base_bitset_type::impl_enum_bitset!(TownActions, TownAction, u8; EMPTY, set_mut, test);
 
-pub(crate) use record::{SuppliedCargo, SuppliedHistory, TOWN_POOL, Town, index};
-/// The record under its former names, until every file calls it [`Town`].
-pub type State = Town;
 use crate::game_state::GameState;
 use crate::raw_field::{read_field, write_field};
 use crate::table::strings::STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS;
+pub(crate) use record::{SuppliedCargo, SuppliedHistory, TOWN_POOL, Town, index};
 use std::{cell::OnceCell, ffi::c_void};
 
 /// `t->received[effect].new_act += amount` (`economy.cpp`'s `DeliverGoods`).
@@ -678,18 +676,6 @@ pub struct RoadChoice {
     pub introduction_date: crate::timer_game_calendar::CalendarDate,
     pub max_speed: u16,
     pub town_build: bool,
-}
-/// Narrow authority settings are read only at their source short-circuit points.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct AuthorityServices {
-    pub town_index: extern "C" fn(*const Town) -> u16,
-}
-impl AuthorityServices {
-    /// `t->index` of the live town `town`.
-    pub(crate) fn index(&self, town: *const Town) -> TownID {
-        TownID::from_base((self.town_index)(town))
-    }
 }
 
 /// `_settings_game.difficulty.town_council_tolerance`, from the settings catalog.
@@ -3295,7 +3281,6 @@ pub(crate) unsafe fn get_percent_transported(state: *const Town, cargo_type: Car
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDTownAuthorityServices" ["probe"] => AuthorityServices { town_index };
     "OpenTTDTownRoadChoice" ["probe"] => RoadChoice {
         introduction_date,
         max_speed,

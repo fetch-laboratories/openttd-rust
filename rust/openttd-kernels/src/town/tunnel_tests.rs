@@ -17,7 +17,6 @@ use crate::test_tables::{SHARED, TOWN_LEAVES};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::ptr;
 
 const ORACLE: &str = include_str!("tunnel-oracle.txt");
 const TOWN: u32 = 17;
@@ -118,10 +117,6 @@ extern "C" fn build_tunnel(tile: u32, road_type: u32, execute: u32) -> bool {
 extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     with(|w| w.draws += 1);
     0
-}
-extern "C" fn town_by_id(id: u32) -> *mut Town {
-    assert_eq!(id, TOWN);
-    ptr::NonNull::dangling().as_ptr()
 }
 extern "C" fn tile_valid(id: u32) -> bool {
     at(id).valid
@@ -265,7 +260,6 @@ fn run(world: World) -> String {
         ..crate::settings_type::SettingAddresses::NULL
     }));
     services.random = random;
-    services.town_by_id = town_by_id;
     services.tile_valid = tile_valid;
     services.tile_slope = tile_slope;
     services.tile_z = tile_z;

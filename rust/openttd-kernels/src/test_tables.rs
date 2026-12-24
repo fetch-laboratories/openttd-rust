@@ -276,11 +276,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     station_pool: NO_STATIONS,
     station_had_vehicle_of_type_field: unreachable1,
     // Towns.
-    town_by_id: unreachable1,
-    town_count: unreachable0,
-    town_next_id: unreachable1,
-    town_owner: unreachable1,
-    town_owner_by_id: unreachable1,
     // Vehicles.
     vehicle_next: unreachable1,
     // NewGRF files and callbacks.
@@ -694,11 +689,6 @@ pub(crate) const FACES: crate::company_manager_face::Services =
         valid_values: unreachable1,
         vars: unreachable1,
     };
-
-/// `crate::town::AuthorityServices` with every callback unreachable.
-pub(crate) const TOWN_AUTHORITY: crate::town::AuthorityServices = crate::town::AuthorityServices {
-    town_index: unreachable1,
-};
 
 /// `crate::company_identity::Services` with every callback unreachable.
 pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
@@ -1219,7 +1209,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         airport_runtime: ptr::null(),
         iterator_tile: unreachable1,
         iterator_next: unreachable1,
-        town_max_noise: unreachable1,
         airport_tile: unreachable1,
         airport_type: unreachable1,
         airport_rotation: unreachable1,

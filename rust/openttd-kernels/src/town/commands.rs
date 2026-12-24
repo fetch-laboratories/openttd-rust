@@ -1288,7 +1288,6 @@ pub(super) mod fixture {
             make_road: unreachable2,
         });
         ROAD.set(leak(crate::road_cmd::RoadCommandServices {
-            authority: leak(tables::TOWN_AUTHORITY),
             rail_commands: rail,
             town: growth,
             ..crate::road_cmd::RoadCommandServices::TEST_TABLE

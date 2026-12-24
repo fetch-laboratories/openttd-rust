@@ -726,7 +726,7 @@ impl Services {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_subsidy_rebuild(_: *const Services) {
+pub unsafe extern "C" fn openttd_rust_subsidy_rebuild() {
     Services::rebuild_subsidised_source_and_destination_cache();
 }
 #[unsafe(no_mangle)]
