@@ -192,9 +192,14 @@ class HousekeepingTests(unittest.TestCase):
         item = next(i for i in items if i.path == tree)
         self.assertFalse(item.remove, item.reason)
         self.assertIn("active", item.reason)
-        self.age(tree, housekeeping.RUNNING_SECONDS + 60)
-        items = housekeeping.plan_worktrees(self.main, entries, pr_state)
-        self.assertTrue(next(i for i in items if i.path == tree).remove)
+        for seconds, removable in (
+            (housekeeping.TASK_ACTIVE_SECONDS - 60, False),
+            (housekeeping.TASK_ACTIVE_SECONDS + 60, True),
+        ):
+            self.age(tree, seconds)
+            items = housekeeping.plan_worktrees(self.main, entries, pr_state)
+            item = next(i for i in items if i.path == tree)
+            self.assertEqual(item.remove, removable, item.reason)
 
     def test_recent_completed_tasks_bypass_only_activity_fallback(self) -> None:
         merged = self.review_checkout("recent-merged", "merged")
