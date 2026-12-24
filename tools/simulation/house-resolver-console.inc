@@ -5,9 +5,11 @@
 #include "tests/station_spatial_fixture.hpp"
 #include "rust/landscape_generation_frame.hpp"
 extern "C" void openttd_test_tile_loop(const OpenTTDGenerationLoop *input);
+static void RebuildTownCaches() { openttd_rust_house_rebuild_caches(&GetRustTownServices(), &GetRustSharedServices()); }
 #else
 #include "landscape.h"
 extern TileIndex _cur_tileloop_tile;
+extern void RebuildTownCaches();
 #endif
 #include "newgrf_house.h"
 #include "grf-file-fixture.hpp"
@@ -15,7 +17,6 @@ extern TileIndex _cur_tileloop_tile;
 #include "vehicle-record-fixture.hpp"
 #include "newgrf_town.h"
 #include "station_map.h"
-extern void RebuildTownCaches();
 /* One scheduler batch from `tile` with every tile but the house's four `parts` void in
  * both games: TileLoopNorth recurses to the other three parts, where the original asserts a
  * house tile. Void tiles flood no neighbour above sea level and draw no random bits. */

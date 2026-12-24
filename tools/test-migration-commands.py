@@ -494,6 +494,7 @@ class BuildSlotOrderTests(unittest.TestCase):
                 cache_executable=None,
                 instruction_mode=False,
                 select_role=mock.Mock(),
+                choose_jobs=mock.Mock(side_effect=lambda: events.append("jobs")),
                 run=mock.Mock(side_effect=lambda name, _: events.append(name)),
                 simulate_args=[],
             ),
@@ -504,7 +505,7 @@ class BuildSlotOrderTests(unittest.TestCase):
         ):
             with self.assertRaises(RuntimeError):
                 migration.build_games(execution)
-        self.assertEqual(events, ["enter slot", "enter lock"])
+        self.assertEqual(events, ["enter slot", "jobs", "enter lock"])
         events.clear()
         with (
             mock.patch.object(migration, "build_slot", recorded("slot")),
@@ -519,7 +520,9 @@ class BuildSlotOrderTests(unittest.TestCase):
             mock.patch.object(migration, "simulate_command", return_value=["sim"]),
         ):
             migration.command_simulate(execution)
-        self.assertEqual(events, ["enter slot", "build", "leave slot", "simulate"])
+        self.assertEqual(
+            events, ["enter slot", "jobs", "build", "leave slot", "simulate"]
+        )
 
 
 class SlotsCommandTests(unittest.TestCase):

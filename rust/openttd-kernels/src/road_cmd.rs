@@ -72,9 +72,9 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{DiagonalTileArea, OrthogonalTileArea, TileIterator};
+use crate::town::Town;
 use crate::town::record::TOWN_POOL;
 use crate::town::{RatingChange, TownRatingCheckType, make_default_name};
-use crate::town_type::TownHandle;
 use crate::town_type::{
     RATING_ROAD_DOWN_STEP_EDGE, RATING_ROAD_DOWN_STEP_INNER, RATING_ROAD_MINIMUM, TownID,
 };
@@ -163,8 +163,6 @@ crate::abi::service_table! {
         pub physics: &'static crate::ground_vehicle::Services = &crate::test_tables::GROUND_VEHICLE,
         /// The rail command table, shared with the road commands.
         pub rail_commands: *const RailCommandServices,
-        /// `SetTownIndex`.
-        pub set_town: extern "C" fn(u32, u16),
     }
 }
 
@@ -460,7 +458,7 @@ impl<'a> Ctx<'a> {
         &self,
         out: Cost<'_>,
         flags: DoCommandFlags,
-        t: *const TownHandle,
+        t: *const Town,
         kind: TownRatingCheckType,
     ) {
         // SAFETY: `t` is a live native town or null; the tables and `out` are live.
@@ -469,7 +467,7 @@ impl<'a> Ctx<'a> {
         }
     }
     /// `ChangeTownRating(t, add, max, flags)` of the live town `t`.
-    fn change_town_rating(&self, t: *const TownHandle, add: i32, max: i32, flags: DoCommandFlags) {
+    fn change_town_rating(&self, t: *const Town, add: i32, max: i32, flags: DoCommandFlags) {
         // SAFETY: the town's access ends before the dirty-window service.
         unsafe {
             crate::town::change_town_rating(
@@ -487,7 +485,7 @@ impl<'a> Ctx<'a> {
     }
     /// `DistanceSquare(tile, town->xy) > town->cache.squared_town_zone_radius[to_underlying(HouseZone::TownEdge)]`
     /// of the live town `town`.
-    fn is_beyond_town_edge(&self, tile: TileIndex, town: *const TownHandle) -> bool {
+    fn is_beyond_town_edge(&self, tile: TileIndex, town: *const Town) -> bool {
         // SAFETY: the live town; the two field reads end here.
         let (xy, radius) = unsafe {
             (
@@ -564,10 +562,6 @@ impl<'a> Ctx<'a> {
     /// `SetDisallowedRoadDirections`.
     fn set_disallowed_road_directions(&self, tile: TileIndex, drd: DisallowedRoadDirections) {
         (self.shared.set_road_directions)(tile.base(), drd.to_underlying());
-    }
-    /// `SetTownIndex`.
-    fn set_town_index(&self, tile: TileIndex, index: TownID) {
-        (self.s.set_town)(tile.base(), index.base());
     }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
@@ -1026,7 +1020,7 @@ impl<'a> Ctx<'a> {
                                     tile,
                                     u32::MAX,
                                 );
-                                self.set_town_index(
+                                self.world.set_town_index(
                                     tile,
                                     if town.is_null() {
                                         TownID::Invalid
@@ -1688,7 +1682,7 @@ impl<'a> Ctx<'a> {
                         self.world.set_road_type(tile, rtt, rt);
                         self.world.set_road_owner(tile, rtt, company);
                         if rtt == RoadTramType::RTT_ROAD {
-                            self.set_town_index(tile, town_id);
+                            self.world.set_town_index(tile, town_id);
                         }
                     }
                     if rttype != RoadTileType::Crossing {
@@ -2333,7 +2327,7 @@ impl<'a> Ctx<'a> {
                         tid = crate::town::index(town);
                     }
                 }
-                self.set_town_index(t, tid);
+                self.world.set_town_index(t, tid);
             }
         }
     }

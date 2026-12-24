@@ -1004,7 +1004,6 @@ const OpenTTDRoadCommandServices &GetRustRoadCommandServices() noexcept
 		.make_depot = [](uint32_t tile, uint8_t owner, uint16_t depot, uint8_t dir, uint8_t rt) noexcept { MakeRoadDepot(TileIndex{tile}, Owner(owner), DepotID(depot), static_cast<DiagDirection>(dir), static_cast<RoadType>(rt)); },
 		.physics = &GetRustGroundPhysicsServices(),
 		.rail_commands = &GetRustRailCommandServices(),
-		.set_town = RustSetTownIndex,
 	};
 	return services;
 }

@@ -13,5 +13,4 @@ add_files(
     saveload_filter.h
     saveload_internal.h
     settings_sl.cpp
-    town_sl.cpp
 )

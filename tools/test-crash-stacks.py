@@ -145,6 +145,7 @@ class CrashStackTests(unittest.TestCase):
             instruction_mode=False,
             run=run,
             select_role=lambda role: {},
+            choose_jobs=lambda: None,
         )
         with (
             patch.object(migration, "clippy_command", return_value=["clippy"]),

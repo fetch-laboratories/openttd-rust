@@ -127,13 +127,12 @@ pub struct OldLoaderServices {
     pub load_ttd_main: extern "C" fn(ls: *mut LoadgameState) -> OldChunkStatus,
     /// `LoadTTOMain` in its frame.
     pub load_tto_main: extern "C" fn(ls: *mut LoadgameState) -> OldChunkStatus,
-    /// `RemapTown(fallback)` with `_old_town_index = old_town_index`: the town's native shell.
-    pub remap_town:
-        extern "C" fn(old_town_index: u32, fallback: u32) -> *mut crate::town_type::TownHandle,
     /// `&_savegame_type`.
     pub savegame_type: *mut SavegameType,
     /// The shared services.
     pub shared: *const crate::services::Services,
+    /// The town command table, for the deletion of a town.
+    pub town_commands: *const crate::town::commands::CommandServices,
     /// `&_ttdp_version`.
     pub ttdp_version: *mut u32,
 }
@@ -144,9 +143,9 @@ crate::abi::layouts! {
         clock,
         load_ttd_main,
         load_tto_main,
-        remap_town,
         savegame_type,
         shared,
+        town_commands,
         ttdp_version,
     };
 }
@@ -818,9 +817,9 @@ mod tests {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
             clock: std::ptr::null(),
-            remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::null(),
+            town_commands: std::ptr::null(),
             ttdp_version: &raw mut ttdp_version,
         };
         let mut state = LoadgameState {
