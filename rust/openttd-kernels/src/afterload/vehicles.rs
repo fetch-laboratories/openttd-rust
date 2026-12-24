@@ -13,7 +13,7 @@ use super::Corrupt;
 use crate::aircraft::{self, AircraftSubType};
 use crate::airport::AirportMovementStates;
 use crate::base_consist::VehicleFlag;
-use crate::bitmath_func::{clr_bit16, has_bit, sb_u8, set_bit16};
+use crate::bitmath_func::{clr_bit16, has_bit, sb_u8, set_bit8, set_bit16};
 use crate::cargo_type::CargoType;
 use crate::direction_func::{
     axis_to_direction, diag_dir_to_axis, diag_dir_to_dir, dir_to_diag_dir, reverse_diag_dir,
@@ -170,9 +170,7 @@ pub extern "C" fn openttd_rust_afterload_rail_types(vs: &VehicleServices) -> u8 
 pub extern "C" fn openttd_rust_afterload_wait_for_slot(s: &Services) {
     const OLD_VS_WAIT_FOR_SLOT: VehStates = VehStates::from_base(0x40);
     for rv in vehicles_of(s, Some(VehicleType::VEH_ROAD)) {
-        rv.set_vehstatus(VehStates::from_base(
-            rv.vehstatus().base() & !OLD_VS_WAIT_FOR_SLOT.base(),
-        ));
+        rv.set_vehstatus(rv.vehstatus().without(OLD_VS_WAIT_FOR_SLOT));
     }
 }
 
@@ -246,8 +244,9 @@ pub extern "C" fn openttd_rust_afterload_aircraft_speed(vs: &VehicleServices) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_drive_through_state(s: &Services) {
     for rv in road_vehicles(s) {
-        if rv.state() == 250 || rv.state() == 251 {
-            rv.set_state(rv.state() | (1 << 2));
+        let mut state = rv.state();
+        if state == 250 || state == 251 {
+            rv.set_state(set_bit8(&mut state, 2));
         }
     }
 }
@@ -552,7 +551,7 @@ fn vehicles_in_tunnels(s: &Services) {
             v.set_tile(vtile);
         } else if dir == reverse_diag_dir(vdir) {
             // Leaving tunnel
-            hidden = frame < TILE_END + 1 - visibility_frame;
+            hidden = u32::from(frame) < TILE_SIZE - u32::from(visibility_frame);
             /* v->tile changes at the moment when the vehicle leaves the tunnel. */
             v.set_tile(if hidden {
                 w.get_other_tunnel_bridge_end(vtile)

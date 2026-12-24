@@ -25,8 +25,9 @@ use crate::base_station_base::Station;
 use crate::bitmath_func::{clr_bit8, has_bit, set_bit8};
 use crate::cargo_payment::CargoPayment;
 use crate::company::{CompanyRef, company_service_interval};
+use crate::disaster::DisasterVehicle;
 use crate::disaster_vehicle::DisasterSubType;
-use crate::engine_capabilities::{get_pool_size, iterate};
+use crate::engine_capabilities::{get_pool_size, iterate_type};
 use crate::engine_type::{EngineID, RailVehicleTypes};
 use crate::ground_vehicle::{
     clear_engine, clear_multiheaded, is_engine, is_free_wagon, is_multiheaded,
@@ -332,8 +333,8 @@ fn check_valid_vehicles(vs: &VehicleServices) {
         VehicleType::VEH_AIRCRAFT,
     ]
     .map(|kind| {
-        iterate(vs)
-            .find(|e| e.r#type() == kind)
+        iterate_type(vs, kind)
+            .next()
             .map_or(EngineID::Invalid, crate::vehicle::EngineRef::index)
     });
 
@@ -639,11 +640,11 @@ fn update_road_vehicle(vs: &VehicleServices, w: &World<'_>, rv: VehicleRef) -> C
 /// vehicle is already a target.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to the live disaster and road vehicles' owners"
+    reason = "field-sized access to the live road vehicle's owner"
 )]
 fn delete_ufo_of_a_taken_target(vs: &VehicleServices, v: VehicleRef) -> bool {
     if v.subtype() != DisasterSubType::ST_SMALL_UFO.to_underlying()
-        || read_field!(v.disaster(), state) == 0
+        || DisasterVehicle::of(v).state() == 0
     {
         return false;
     }
