@@ -6,9 +6,11 @@ import io
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
 from pathlib import Path
@@ -35,6 +37,7 @@ if "--format" in args and args[args.index("--format") + 1] == "json":
 exact = "--exact" in args
 skips = [args[i + 1] for i, a in enumerate(args) if a == "--skip"]
 values = {args[i + 1] for i, a in enumerate(args) if a in ("--skip", "--test-threads", "--format", "--color")}
+args = [a.split("=")[0] if a.startswith("--format=") else a for a in args]
 filters = [a for a in args if not a.startswith("-") and a not in values]
 ignored_only = "--ignored" in args
 with_ignored = ignored_only or "--include-ignored" in args
@@ -60,6 +63,9 @@ for name in names:
     elif what == "segv":
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         os.kill(os.getpid(), signal.SIGSEGV)
+    elif what == "sleep":
+        import time
+        time.sleep(30)
     elif what == "fail":
         failed += 1
         print(f"output of {name}: assertion failed")
@@ -90,11 +96,17 @@ class TestProcessesTests(unittest.TestCase):
         return path
 
     def run_runner(
-        self, tests: dict[str, str], *args: str, folder: str = "deps"
+        self,
+        tests: dict[str, str],
+        *args: str,
+        folder: str = "deps",
+        extra: dict[str, str] | None = None,
     ) -> tuple[int, str, list[dict]]:
         """Run the runner in a process of its own, as Cargo does."""
         env = os.environ | {"FAKE_TESTS": json.dumps(tests), "FAKE_LOG": str(self.log)}
+        env |= extra or {}
         env.pop("CRASH_STACKS_DIR", None)
+        self.log.touch()
         done = subprocess.run(
             [sys.executable, str(SCRIPT), str(self.binary(folder)), *args],
             capture_output=True,
@@ -183,14 +195,84 @@ class TestProcessesTests(unittest.TestCase):
         for folder, args in (
             ("release", ()),  # A binary that is not a test binary.
             ("deps", ("a::one", "--exact")),  # One test selected.
-            ("deps", ("--format", "json")),  # An argument not known here.
             ("deps", ("--list",)),
+            ("deps", ("--help",)),
         ):
             with self.subTest(folder=folder, args=args):
                 self.log.unlink(missing_ok=True)
                 _, shown, calls = self.run_runner(tests, *args, folder=folder)
                 self.assertEqual(calls[-1]["args"], list(args))
                 self.assertNotIn("each in a process of its own", shown)
+
+    def test_capture_and_format_options_keep_a_process_a_test(self) -> None:
+        tests = {"a::one": "ok", "a::two": "ok", "a::three": "ok"}
+        for args in (("--no-capture",), ("--format=terse", "--show-output")):
+            with self.subTest(args=args):
+                self.log.unlink(missing_ok=True)
+                code, shown, calls = self.run_runner(tests, *args)
+                self.assertEqual(code, 0, shown)
+                runs = self.runs(calls)
+                self.assertEqual(len({run["pid"] for run in runs}), 3)
+                self.assertIn("each in a process of its own", shown)
+
+    def test_an_unknown_argument_is_refused_unless_asked_for_in_process(self) -> None:
+        tests = {"a::one": "ok", "a::two": "ok"}
+        code, shown, calls = self.run_runner(tests, "--format", "json")
+        self.assertEqual((code, calls), (2, []))
+        self.assertIn("OPENTTD_TEST_IN_PROCESS=1", shown)
+        code, shown, calls = self.run_runner(
+            tests, "--format", "json", extra={"OPENTTD_TEST_IN_PROCESS": "1"}
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[-1]["args"], ["--format", "json"])
+
+    def test_a_signal_starts_no_further_test_and_ends_the_running_one(self) -> None:
+        tests = {"a::one": "sleep", "a::two": "ok", "a::three": "ok"}
+        env = os.environ | {"FAKE_TESTS": json.dumps(tests), "FAKE_LOG": str(self.log)}
+        env.pop("CRASH_STACKS_DIR", None)
+        self.log.touch()
+        for number, status in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+            with self.subTest(signal=number):
+                self.log.write_text("")
+                runner = subprocess.Popen(
+                    [
+                        sys.executable,
+                        str(SCRIPT),
+                        str(self.binary()),
+                        "--test-threads",
+                        "1",
+                    ],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    env=env,
+                )
+                deadline = time.monotonic() + 20
+                while not any(
+                    "a::one" in line for line in self.log.read_text().splitlines()
+                ):
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.05)
+                (sleeper,) = self.runs(
+                    [json.loads(line) for line in self.log.read_text().splitlines()]
+                )
+                runner.send_signal(number)
+                shown, _ = runner.communicate(timeout=20)
+                self.assertEqual(runner.returncode, status, shown)
+                self.assertIn("no further test started", shown)
+                calls = [json.loads(x) for x in self.log.read_text().splitlines()]
+                self.assertEqual(
+                    [run["args"][1] for run in self.runs(calls)], ["a::one"]
+                )
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(sleeper["pid"], 0)
+
+    def test_the_default_worker_count_follows_the_cores_allowed(self) -> None:
+        with (
+            patch.dict(os.environ, {"RUST_TEST_THREADS": ""}),
+            patch.object(test_processes.os, "sched_getaffinity", return_value={0, 3}),
+        ):
+            self.assertEqual(test_processes.workers(test_processes.Plan()), 2)
 
     def test_plan_reads_libtest_arguments(self) -> None:
         found = test_processes.plan(
@@ -203,6 +285,8 @@ class TestProcessesTests(unittest.TestCase):
         self.assertIsNone(test_processes.plan(["--test-threads", "0"]))
         self.assertIsNone(test_processes.plan(["--skip"]))
         self.assertIsNone(test_processes.plan(["--bench"]))
+        self.assertIsNone(test_processes.plan(["--format", "json"]))
+        self.assertIsNone(test_processes.plan(["-Z", "unstable-options"]))
         with patch.dict(os.environ, {"RUST_TEST_THREADS": "5"}):
             self.assertEqual(test_processes.workers(test_processes.Plan()), 5)
 

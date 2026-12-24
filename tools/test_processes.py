@@ -16,22 +16,27 @@ hand, outside Cargo, runs its tests as threads as before.
 
 For a test binary (Cargo writes those to a `deps` folder) the script lists the
 selected tests with libtest's own filters, runs each with `--exact NAME`, and
-prints libtest's lines and summary, `test result: ...` included. Anything else
-runs unchanged: another binary, a run that selects one test or none, or
-arguments this script does not know, which libtest then reads as before.
+prints libtest's lines and summary, `test result: ...` included. These run
+unchanged: another binary, a run that selects one test or none, and `--list`
+or `--help`. An argument this script does not know would put several tests in
+one process again, so the script refuses it, unless OPENTTD_TEST_IN_PROCESS=1
+asks for the binary unchanged. Ctrl-C or SIGTERM starts no further test and
+stops the running ones.
 
 With CRASH_STACKS_DIR set (`tools/migration.py rust-checks`), a test that dies
 by a signal prints every thread's stack (`crash_stacks.py`, Linux only). Its
 status is never changed: a failure stays a failure, and nothing is retried.
 """
 
+import contextlib
 import os
 import re
 import signal
 import subprocess
 import sys
+import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,11 +49,17 @@ FAILED_STATUS = 101
 SELECTING = frozenset({"--exact", "--ignored", "--include-ignored", "--skip"})
 IGNORED = frozenset({"--ignored", "--include-ignored"})
 # Arguments each test's process takes as the whole run would.
-PASSED = frozenset({"--nocapture", "--show-output", "--color"})
+PASSED = frozenset({"--nocapture", "--no-capture", "--show-output", "--color"})
 QUIET = frozenset({"-q", "--quiet"})
 # Arguments followed by a value, alone or after `=`.
-VALUED = frozenset({"--skip", "--color", "--test-threads"})
+VALUED = frozenset({"--skip", "--color", "--test-threads", "--format"})
 THREADS = "--test-threads"
+# Arguments that run no test: the binary reads them unchanged.
+NO_TESTS = frozenset({"--list", "--help", "-h"})
+# Set to 1, it runs a binary with arguments not known here unchanged.
+IN_PROCESS = "OPENTTD_TEST_IN_PROCESS"
+# Exit status of a run stopped by a signal: 128 + the signal.
+STOPPED = {signal.SIGINT: 130, signal.SIGTERM: 143}
 SUMMARY = re.compile(
     r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored;", re.M
 )
@@ -101,8 +112,13 @@ def take(found: Plan, name: str, value: str, tokens: list[str]) -> bool:
     if name == THREADS:
         found.workers = int(value) if value.isdigit() else 0
         return found.workers > 0
+    if name == "--format":
+        found.quiet = value == "terse"
+        return value in ("pretty", "terse")
     if name in QUIET:
         found.quiet = True
+    elif name == "--test":
+        pass  # Run the tests, as without it.
     elif name in SELECTING or not name.startswith("-"):  # Or a name filter.
         found.select += tokens
         found.ignored |= name in IGNORED
@@ -117,7 +133,52 @@ def workers(found: Plan) -> int:
     if found.workers:
         return found.workers
     given = os.environ.get("RUST_TEST_THREADS", "")
-    return int(given) if given.isdigit() and int(given) > 0 else os.cpu_count() or 1
+    if given.isdigit() and int(given) > 0:
+        return int(given)
+    # The cores this process may use, as libtest counts them.
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0)) or 1
+    return os.cpu_count() or 1
+
+
+class Stop:
+    """Whether a signal stopped the run, and the test processes still running."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.signal: int | None = None
+        self.running: set[subprocess.Popen[str]] = set()
+
+    def start(self, command: list[str]) -> subprocess.Popen[str] | None:
+        """A test's process, or None once the run has stopped."""
+        with self.lock:
+            if self.signal is not None:
+                return None
+            process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+            )
+            self.running.add(process)
+            return process
+
+    def finished(self, process: subprocess.Popen[str]) -> None:
+        with self.lock:
+            self.running.discard(process)
+
+    def stop(self, number: int) -> None:
+        """Start no further test, and end the running ones."""
+        with self.lock:
+            self.signal = number
+            running = list(self.running)
+        for process in running:
+            process.terminate()
+
+
+class Stopped(Exception):
+    """A signal stopped the run."""
 
 
 def listed(binary: str, select: Sequence[str]) -> list[str] | None:
@@ -141,19 +202,21 @@ def crash_reporting() -> bool:
     return bool(os.environ.get("CRASH_STACKS_DIR")) and sys.platform == "linux"
 
 
-def run_one(binary: str, name: str, found: Plan, cores: Path | None) -> Outcome:
+def run_one(
+    binary: str, name: str, found: Plan, cores: Path | None, stop: Stop
+) -> Outcome | None:
+    """The test's outcome, or None when the run stopped before or during it."""
     command = [binary, "--exact", name, THREADS, "1", *found.passed]
     if found.ignored:
         command.append("--include-ignored")
     started = time.time()
-    process = subprocess.Popen(
-        command,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        errors="replace",
-    )
+    process = stop.start(command)
+    if process is None:
+        return None
     output, _ = process.communicate()
+    stop.finished(process)
+    if stop.signal is not None:
+        return None
     code = process.returncode
     if code < 0:
         output += (
@@ -205,15 +268,19 @@ def run_tests(binary: str, names: list[str], found: Plan) -> list[Outcome]:
         crash_stacks.raise_core_limit()
     cores = prepared[0] if prepared else None
     outcomes: list[Outcome] = []
+    stop = Stop()
+    pool = ThreadPoolExecutor(workers(found))
     try:
-        with ThreadPoolExecutor(workers(found)) as pool:
+        with stopping(stop):
             futures = [
-                pool.submit(run_one, binary, name, found, cores) for name in names
+                pool.submit(run_one, binary, name, found, cores, stop) for name in names
             ]
             for future in as_completed(futures):
-                outcomes.append(future.result())
-                show(outcomes[-1], found)
+                if (outcome := future.result()) is not None:
+                    outcomes.append(outcome)
+                    show(outcome, found)
     finally:
+        pool.shutdown(wait=True, cancel_futures=True)
         if prepared is not None:
             import crash_stacks
 
@@ -221,6 +288,22 @@ def run_tests(binary: str, names: list[str], found: Plan) -> list[Outcome]:
     if found.quiet:
         print()
     return outcomes
+
+
+@contextlib.contextmanager
+def stopping(stop: Stop) -> Iterator[None]:
+    """On SIGINT or SIGTERM, stop the run, then raise Stopped."""
+
+    def handle(number: int, _frame: object) -> None:
+        stop.stop(number)
+        raise Stopped(number)
+
+    previous = {number: signal.signal(number, handle) for number in STOPPED}
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 def summarize(outcomes: list[Outcome], filtered: int, seconds: float) -> int:
@@ -252,7 +335,12 @@ def run_all(binary: str, names: list[str], total: int, found: Plan) -> int:
         f"{workers(found)} at a time"
     )
     start = time.monotonic()
-    outcomes = run_tests(binary, names, found)
+    try:
+        outcomes = run_tests(binary, names, found)
+    except Stopped as stopped:
+        (number,) = stopped.args
+        print(f"\nstopped by {signal_name(number)}; no further test started")
+        return STOPPED[number]
     return summarize(outcomes, total - len(names), time.monotonic() - start)
 
 
@@ -272,9 +360,21 @@ def main(argv: Sequence[str]) -> int:
         print("usage: test_processes.py BINARY [ARGUMENTS...]", file=sys.stderr)
         return 2
     binary, args = argv[0], list(argv[1:])
-    found = plan(args) if is_test_binary(binary) else None
-    names = listed(binary, found.select) if found else None
-    if found is None or names is None or len(names) < 2:
+    if not is_test_binary(binary) or NO_TESTS & set(args):
+        return unchanged([binary, *args])
+    found = plan(args)
+    if found is None:
+        if os.environ.get(IN_PROCESS) == "1":
+            return unchanged([binary, *args])
+        print(
+            f"test_processes.py: an argument in {args} is not known here, and "
+            "running it unchanged would put several tests in one process "
+            f"(#1440); set {IN_PROCESS}=1 to run the binary unchanged",
+            file=sys.stderr,
+        )
+        return 2
+    names = listed(binary, found.select)
+    if names is None or len(names) < 2:
         return unchanged([binary, *args])
     total = listed(binary, ["--include-ignored"] if found.ignored else [])
     return run_all(binary, names, len(total or names), found)
