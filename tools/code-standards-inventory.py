@@ -1024,6 +1024,11 @@ class OriginalStatic:
 # so whoever renames, moves or retires the static edits the entry (#1411).
 ORIGINAL_STATICS = (
     OriginalStatic(
+        f"{RUST}/blitter/bpp8_optimized.rs",
+        "TEMP_BUFFER",
+        "src/blitter/8bpp_optimized.cpp: Encode's static temp_buffer",
+    ),
+    OriginalStatic(
         f"{RUST}/saveload/waypoint_sl.rs",
         "OLD_WAYPOINTS",
         "src/saveload/waypoint_sl.cpp: _old_waypoints",

@@ -24,6 +24,7 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 /* Every production unit that defines CheckAbi_<unit>() for its callback tables. */
 #define OPENTTD_ABI_CHECKED_UNITS(X) \
 	X(animated_tile) \
+	X(blitter) \
 	X(industry_cmd) \
 	X(town_cmd) \
 	X(station_cmd) \

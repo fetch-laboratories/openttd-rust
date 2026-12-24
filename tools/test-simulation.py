@@ -3394,13 +3394,15 @@ class DrawingWorkloadTests(unittest.TestCase):
     def test_images_compare_byte_for_byte_and_require_equal_graphics(self) -> None:
         from simulation import drawing
 
-        scenario = dict(draw=True)
+        scenario = dict(draw=True, name=drawing.NAME)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for role in ("reference", "candidate"):
                 (root / role / "baseset").mkdir(parents=True)
                 (root / role / "baseset/opengfx.grf").write_bytes(b"gfx")
                 (root / role / "screenshot").mkdir()
+                loaded = f"Successfully loaded blitter '{drawing.BLITTER}'"
+                (root / role / "stderr.log").write_text(f"dbg: [driver:1] {loaded}\n")
             builds = {role: root / role for role in ("reference", "candidate")}
             save = simulate.ROOT / "migration/saves/padhattan-ridge-1996.sav"
             prepared = drawing.prepare(

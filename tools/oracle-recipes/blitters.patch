@@ -1,0 +1,379 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,376 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Original-only observations of the blitters, their sprite encoders and the colour functions of palette.cpp. */
++#include "stdafx.h"
++#include "blitter/factory.hpp"
++#include "gfx_func.h"
++#include "palette_func.h"
++#include "settings_type.h"
++#include "spritecache.h"
++#include "string_func.h"
++#include "zoom_func.h"
++#include "table/palettes.h"
++#include <algorithm>
++#include <cctype>
++#include <cstdio>
++#include <string>
++#include <vector>
++
++/* The state and the services that the compiled blitters and palette.cpp use. */
++DrawPixelInfo _screen;
++bool _screen_disable_anim;
++ClientSettings _settings_client;
++GameSettings _settings_game;
++class AIConfig {};
++class GameConfig {};
++ScriptConfigSettings::ScriptConfigSettings() {}
++ScriptConfigSettings::~ScriptConfigSettings() {}
++int _debug_driver_level;
++void DebugPrint(std::string_view, int, std::string &&) {}
++void NOT_REACHED(const std::source_location) { abort(); }
++void AssertFailedError(std::string_view expression, const std::source_location location)
++{
++	fprintf(stderr, "%s:%u: %s\n", location.file_name(), (unsigned)location.line(), std::string(expression).c_str());
++	abort();
++}
++bool StrEqualsIgnoreCase(std::string_view a, std::string_view b)
++{
++	return std::ranges::equal(a, b, [](char x, char y) { return toupper(x) == toupper(y); });
++}
++/** The recolour sprite of a palette: 256 colours after the first byte. */
++void *GetRawSprite(SpriteID sprite, SpriteType, SpriteAllocator *, SpriteEncoder *)
++{
++	static uint8_t table[257];
++	for (uint i = 0; i < 256; i++) table[i + 1] = i * 37 + sprite;
++	return table;
++}
++
++/** Generator of every input; the test runs the same one. */
++struct Input {
++	uint32_t state;
++	explicit Input(uint32_t seed) : state(seed * 2654435761U | 1) {}
++	uint32_t Next()
++	{
++		this->state ^= this->state << 13;
++		this->state ^= this->state >> 17;
++		this->state ^= this->state << 5;
++		return this->state;
++	}
++	void Fill(std::vector<uint8_t> &bytes) { for (uint8_t &b : bytes) b = this->Next() >> 11; }
++};
++
++/** FNV-1a of 64 bits. */
++struct Digest {
++	uint64_t value = 0xCBF29CE484222325;
++	void Byte(uint8_t b) { this->value = (this->value ^ b) * 0x100000001B3; }
++	void Bytes(const void *data, size_t size) { for (size_t i = 0; i < size; i++) this->Byte(static_cast<const uint8_t *>(data)[i]); }
++	void Number(int64_t n) { for (uint i = 0; i < 8; i++) this->Byte(static_cast<uint64_t>(n) >> (i * 8)); }
++};
++
++enum Shape { OPAQUE, MIXED, REMAP, CLEAR, RUNS };
++struct Shaped { const char *name; Shape shape; uint width, height; };
++static const Shaped SPRITES[] = {
++	{"opaque", OPAQUE, 64, 31}, {"mixed", MIXED, 64, 33}, {"remap", REMAP, 65, 32}, {"clear", CLEAR, 17, 9},
++	{"runs", RUNS, 3580, 2}, {"longest", RUNS, 65535, 1},
++	{"w1", MIXED, 1, 9}, {"w2", REMAP, 2, 9}, {"w3", MIXED, 3, 9}, {"w4", REMAP, 4, 9}, {"w5", MIXED, 5, 9},
++	{"w6", REMAP, 6, 9}, {"w7", MIXED, 7, 9}, {"w8", REMAP, 8, 9}, {"w9", MIXED, 9, 9}, {"w17", REMAP, 17, 11}, {"w300", MIXED, 300, 7},
++};
++/** Lengths of the runs of RUNS, coloured and transparent in turn, on both sides of what one count holds. */
++static const uint RUN_LENGTHS[] = {255, 255, 256, 256, 257, 257, 1, 1, 510, 510, 511, 511};
++
++static bool RunIsColoured(uint x)
++{
++	x %= 3580;
++	uint run = 0;
++	while (x >= RUN_LENGTHS[run]) x -= RUN_LENGTHS[run++];
++	return run % 2 == 0;
++}
++
++static SpriteLoader::CommonPixel MakePixel(Shape shape, Input &input, uint x)
++{
++	uint32_t colour = input.Next(), kind = input.Next();
++	SpriteLoader::CommonPixel p;
++	p.r = colour; p.g = colour >> 8; p.b = colour >> 16; p.a = 255; p.m = colour >> 24;
++	switch (shape) {
++		case OPAQUE: break;
++		case MIXED:
++			if ((kind & 0x300) == 0) p.a = kind;
++			if ((kind & 0xC00) == 0) p = {};
++			if ((kind & 0x3000) == 0) p.m = 0;
++			break;
++		case REMAP:
++			p.m |= 1;
++			if ((kind & 0x300) == 0) p.r = p.g = p.b = 0;
++			if ((kind & 0xC00) == 0) p.a = kind;
++			break;
++		case CLEAR: p = {}; break;
++		case RUNS: if (RunIsColoured(x)) { p.m |= 1; } else { p = {}; } break;
++	}
++	return p;
++}
++
++/** A generated sprite with different pixels at each zoom level. */
++struct Collection {
++	std::vector<SpriteLoader::CommonPixel> pixels[6];
++	SpriteLoader::SpriteCollection sprites;
++	explicit Collection(uint index)
++	{
++		const Shaped &s = SPRITES[index];
++		Input input(index + 1);
++		for (ZoomLevel zoom = ZoomLevel::Begin; zoom != ZoomLevel::End; zoom++) {
++			auto &data = this->pixels[to_underlying(zoom)];
++			auto &sprite = this->sprites[zoom];
++			sprite.width = UnScaleByZoom(s.width, zoom);
++			sprite.height = UnScaleByZoom(s.height, zoom);
++			sprite.x_offs = -static_cast<int>(index) * 3 - 1;
++			sprite.y_offs = index * 5 + 2;
++			sprite.colours = SpriteComponents{SpriteComponent::RGB, SpriteComponent::Alpha, SpriteComponent::Palette};
++			for (uint i = 0; i < static_cast<uint>(sprite.width) * sprite.height; i++) data.push_back(MakePixel(s.shape, input, i % sprite.width));
++			sprite.data = data.data();
++		}
++	}
++};
++
++/** Zeroed memory, as the sprite cache allocates it. */
++class VectorAllocator : public SpriteAllocator {
++public:
++	std::vector<uint64_t> memory;
++	size_t size = 0;
++protected:
++	void *AllocatePtr(size_t size) override
++	{
++		this->memory.assign(size / 8 + 1, 0);
++		this->size = size;
++		return this->memory.data();
++	}
++};
++
++static void SetZoomRange(ZoomLevel min, ZoomLevel max)
++{
++	_settings_client.gui.zoom_min = min;
++	_settings_client.gui.zoom_max = max;
++}
++
++static const char *const MODES[] = {"normal", "colour", "transparent", "transparent-remap", "crash", "black"};
++
++static void Encodes(Blitter *blitter, const char *name)
++{
++	static const struct { SpriteType type; ZoomLevel min, max; } CASES[] = {
++		{SpriteType::Font, ZoomLevel::Min, ZoomLevel::Max}, {SpriteType::Normal, ZoomLevel::Min, ZoomLevel::Max},
++		{SpriteType::Normal, ZoomLevel::In2x, ZoomLevel::Out2x}, {SpriteType::Normal, ZoomLevel::Normal, ZoomLevel::Normal},
++	};
++	for (uint index = 0; index < std::size(SPRITES); index++) {
++		const Collection collection(index);
++		printf("encode-%s %s", name, SPRITES[index].name);
++		for (const auto &c : CASES) {
++			SetZoomRange(c.min, c.max);
++			VectorAllocator allocator;
++			const Sprite *sprite = blitter->Encode(c.type, collection.sprites, allocator);
++			Digest digest;
++			for (int field : {sprite->height + 0, sprite->width + 0, sprite->x_offs + 0, sprite->y_offs + 0}) digest.Number(field);
++			digest.Bytes(sprite->data, allocator.size - sizeof(Sprite));
++			printf(" %zu:%016llx", allocator.size, (unsigned long long)digest.value);
++		}
++		printf("\n");
++	}
++}
++
++static void Draws(Blitter *blitter, const char *name)
++{
++	const uint bytes = blitter->GetScreenDepth() / 8;
++	uint8_t remap[256];
++	for (uint i = 0; i < 256; i++) remap[i] = i * 73 + 41;
++	SetZoomRange(ZoomLevel::Min, ZoomLevel::Max);
++	for (uint index = 0; index < std::size(SPRITES); index++) {
++		const Collection collection(index);
++		VectorAllocator allocator;
++		const Sprite *sprite = blitter->Encode(SpriteType::Normal, collection.sprites, allocator);
++		for (uint mode = 0; mode < std::size(MODES); mode++) {
++			printf("draw-%s %s %s", name, SPRITES[index].name, MODES[mode]);
++			for (ZoomLevel zoom = ZoomLevel::Begin; zoom != ZoomLevel::End; zoom++) {
++				const int width = collection.sprites[zoom].width, height = collection.sprites[zoom].height;
++				Digest digest;
++				/* No clip, then left, top, right, and all sides. */
++				for (uint sides : {0, 1, 2, 4, 15}) {
++					const int left = (sides & 1) != 0 ? std::min(3, (width - 1) / 2) : 0;
++					const int top = (sides & 2) != 0 ? std::min(2, (height - 1) / 2) : 0;
++					const int right = (sides & 4) != 0 ? std::min(3, (width - 1) / 2) : 0;
++					const int bottom = (sides & 8) != 0 ? std::min(2, (height - 1) / 2) : 0;
++					const int pitch = width + 11;
++					std::vector<uint8_t> screen(pitch * (height + 4) * bytes);
++					Input(mode * 64 + sides + 7).Fill(screen);
++					Blitter::BlitterParams bp;
++					bp.sprite = sprite->data;
++					bp.remap = mode == 0 || mode == 5 ? nullptr : remap;
++					bp.skip_left = left;
++					bp.skip_top = top;
++					bp.width = width - left - right;
++					bp.height = height - top - bottom;
++					bp.sprite_width = sprite->width;
++					bp.sprite_height = sprite->height;
++					bp.left = 5 + left;
++					bp.top = 2 + top;
++					bp.dst = screen.data();
++					bp.pitch = pitch;
++					blitter->Draw(&bp, static_cast<BlitterMode>(mode), zoom);
++					digest.Bytes(screen.data(), screen.size());
++				}
++				printf(" %016llx", (unsigned long long)digest.value);
++			}
++			printf("\n");
++		}
++	}
++}
++
++/** The screen of the other calls: 48 pixels from row to row, of which 40 are visible, and 30 rows. */
++struct Screen {
++	std::vector<uint8_t> pixels;
++	explicit Screen(Blitter *blitter, uint seed) : pixels(48 * 30 * std::max(1, blitter->GetScreenDepth() / 8))
++	{
++		Input(seed).Fill(this->pixels);
++		_screen.dst_ptr = this->pixels.data();
++		_screen.pitch = 48;
++		_screen.width = 40;
++		_screen.height = 30;
++	}
++	void *At(int x, int y) { return this->pixels.data() + (x + y * 48) * this->pixels.size() / (48 * 30); }
++};
++
++static const int LINES[][4] = {
++	{5, 5, 30, 12}, {30, 12, 5, 5}, {5, 20, 30, 9}, {30, 9, 5, 20}, {10, 3, 17, 27}, {17, 27, 10, 3}, {17, 3, 10, 27}, {10, 27, 17, 3},
++	{4, 8, 33, 8}, {33, 8, 4, 8}, {9, 2, 9, 25}, {9, 25, 9, 2}, {6, 6, 20, 20}, {20, 6, 6, 20}, {12, 12, 12, 12}, {-3, 4, -3, 4},
++	{-25, -9, 60, 41}, {60, 41, -25, -9}, {-9, -70, 50, 90}, {50, 90, -9, -70}, {-20, 10, -4, 12}, {41, 3, 90, 9}, {3, -40, 9, -2}, {8, 31, 9, 80}, {-1000, 5, 1000, 25}, {7, -2000, 25, 1500},
++};
++
++static void Calls(Blitter *blitter, const char *name)
++{
++	auto print = [&](const std::string &call, const Digest &digest) { printf("call-%s %s %016llx\n", name, call.c_str(), (unsigned long long)digest.value); };
++
++	printf("call-%s traits %d %d %d %d %u %s\n", name, blitter->GetScreenDepth(), blitter->Is32BppSupported(), to_underlying(blitter->UsePaletteAnimation()), blitter->NeedsAnimationBuffer(), blitter->GetSpriteAlignment(), std::string(blitter->GetName()).c_str());
++	printf("call-%s sizes %zu %zu %zu\n", name, blitter->BufferSize(0, 9), blitter->BufferSize(13, 7), blitter->BufferSize(65535, 65537));
++
++	printf("call-%s move-to", name);
++	for (auto [x, y] : {std::pair{0, 0}, {3, 4}, {-2, 5}, {7, -1}}) {
++		Screen screen(blitter, 1);
++		void *at = blitter->MoveTo(screen.At(20, 10), x, y);
++		if (at == nullptr) { printf(" null"); } else { printf(" %td", static_cast<uint8_t *>(at) - static_cast<uint8_t *>(screen.At(20, 10))); }
++	}
++	printf("\n");
++
++	for (uint i = 0; i < std::size(LINES); i++) {
++		const auto &l = LINES[i];
++		Digest digest;
++		for (int width : {1, 2, 3, 5, 8}) {
++			for (int dash : {0, 1, 3, 5}) {
++				Screen screen(blitter, i * 32 + width);
++				blitter->DrawLine(screen.At(0, 0), l[0], l[1], l[2], l[3], 40, 30, PixelColour(i * 9 + width), width, dash);
++				digest.Bytes(screen.pixels.data(), screen.pixels.size());
++			}
++		}
++		print("line-" + std::to_string(i), digest);
++	}
++
++	for (auto [width, height] : {std::pair{1, 1}, {7, 3}, {33, 1}, {2, 19}}) {
++		const std::string size = std::to_string(width) + "x" + std::to_string(height);
++		Digest rect;
++		{
++			Screen screen(blitter, width);
++			blitter->DrawRect(screen.At(4, 5), width, height, PixelColour(0xB7));
++			rect.Bytes(screen.pixels.data(), screen.pixels.size());
++		}
++		print("rect-" + size, rect);
++		for (PaletteID pal : {802, 803, 775}) {
++			Screen screen(blitter, pal);
++			blitter->DrawColourMappingRect(screen.At(4, 5), width, height, pal);
++			Digest mapping;
++			mapping.Bytes(screen.pixels.data(), screen.pixels.size());
++			print("mapping-" + size + "-" + std::to_string(pal), mapping);
++		}
++	}
++
++	{
++		Screen screen(blitter, 77);
++		for (int i = 0; i < 25; i++) blitter->SetPixel(screen.At(2, 1), i + 3, i, PixelColour(i * 11));
++		Digest digest;
++		digest.Bytes(screen.pixels.data(), screen.pixels.size());
++		print("pixels", digest);
++	}
++
++	for (auto [width, height] : {std::pair{1, 4}, {3, 5}, {8, 1}, {13, 9}, {0, 3}, {5, 0}}) {
++		const std::string size = std::to_string(width) + "x" + std::to_string(height);
++		Screen screen(blitter, width + 90);
++		std::vector<uint8_t> buffer(1024, 0x5A);
++		blitter->CopyToBuffer(screen.At(6, 7), buffer.data(), width, height);
++		Digest to, from, image;
++		to.Bytes(buffer.data(), buffer.size());
++		print("copy-to-" + size, to);
++		blitter->CopyFromBuffer(screen.At(11, 9), buffer.data(), width, height);
++		from.Bytes(screen.pixels.data(), screen.pixels.size());
++		print("copy-from-" + size, from);
++		std::ranges::fill(buffer, 0xA5);
++		blitter->CopyImageToBuffer(screen.At(6, 7), buffer.data(), width, height, 60);
++		image.Bytes(buffer.data(), buffer.size());
++		print("copy-image-" + size, image);
++	}
++
++	for (int scroll_y : {-4, 0, 5}) {
++		for (int scroll_x : {-7, 0, 6}) {
++			Screen screen(blitter, 200);
++			int left = 3, top = 2, width = 30, height = 21;
++			blitter->ScrollBuffer(screen.At(0, 0), left, top, width, height, scroll_x, scroll_y);
++			Digest digest;
++			digest.Bytes(screen.pixels.data(), screen.pixels.size());
++			print("scroll:" + std::to_string(scroll_x) + ":" + std::to_string(scroll_y) + " " + std::to_string(left) + " " + std::to_string(top) + " " + std::to_string(width) + " " + std::to_string(height), digest);
++		}
++	}
++
++	{
++		Screen screen(blitter, 300);
++		blitter->PaletteAnimate(_palette);
++		blitter->PostResize();
++		Digest digest;
++		digest.Bytes(screen.pixels.data(), screen.pixels.size());
++		print("palette-animate", digest);
++	}
++}
++
++static void Colours_()
++{
++	printf("palette %d %d", _palette.first_dirty, _palette.count_dirty);
++	for (const Colour &c : _palette.palette) printf(" %08x", c.data);
++	printf("\n");
++	/* Every key of the lookup table, with different bits below it. */
++	for (uint b = 0; b < 64; b++) {
++		Digest digest;
++		for (uint g = 0; g < 64; g++) {
++			for (uint r = 0; r < 64; r++) digest.Byte(GetNearestColourIndex(r << 2 | (g & 3), g << 2 | (b & 3), b << 2 | (r & 3)));
++		}
++		printf("nearest %u %016llx\n", b, (unsigned long long)digest.value);
++	}
++	printf("reshade");
++	for (uint b = 0; b < 256; b++) printf(" %u", GetNearestColourReshadeIndex(255 - b));
++	printf("\n");
++	for (int brightness = 0; brightness < 256; brightness++) {
++		Digest digest;
++		for (uint r = 0; r < 256; r += 17) {
++			for (uint g = 0; g < 256; g += 17) {
++				for (uint b = 0; b < 256; b += 17) {
++					Colour c = ReallyAdjustBrightness(Colour(r, g, b, r ^ b), brightness);
++					digest.Byte(c.r); digest.Byte(c.g); digest.Byte(c.b); digest.Byte(c.a);
++				}
++			}
++		}
++		printf("brightness %d %016llx\n", brightness, (unsigned long long)digest.value);
++	}
++}
++
++int main()
++{
++	for (const char *name : {"null", "8bpp-simple", "8bpp-optimized"}) {
++		Blitter *blitter = BlitterFactory::SelectBlitter(name);
++		Encodes(blitter, name);
++		if (blitter->GetScreenDepth() != 0) Draws(blitter, name);
++		Calls(blitter, name);
++	}
++	Colours_();
++	return 0;
++}

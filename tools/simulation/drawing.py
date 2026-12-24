@@ -18,8 +18,9 @@ Scenario = dict[str, Any]
 
 NAME = "draw-padhattan-ridge-1996-giant"
 BLITTER = "32bpp-optimized"
-# Every blitter that draws without OpenGL, by scenario name. NAME is a speed anchor and
-# keeps its name.
+# Every blitter that draws without OpenGL, by scenario name. NAME is a speed anchor, whose
+# identity covers its name and every key of its scenario: neither may change, so the blitter
+# is no key.
 BLITTERS = {
     NAME: BLITTER,
     **{
@@ -47,7 +48,6 @@ def scenarios(soak: bool) -> list[Scenario]:
             "name": name,
             "kind": "save",
             "draw": True,
-            "blitter": blitter,
             "save": str(ROOT / "migration/saves/padhattan-ridge-1996.sav"),
             "settings": {"misc": {"screenshot_format": "bmp"}},
             "console": ["screenshot giant drawing", "exit"],
@@ -55,12 +55,15 @@ def scenarios(soak: bool) -> list[Scenario]:
             "ticks": 1,
             "short_checkpoint": True,
         }
-        for name, blitter in BLITTERS.items()
+        for name in BLITTERS
     ]
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    return ["-b", scenario["blitter"]] if scenario.get("draw") else []
+    # The driver messages name the blitter that `check_blitter` expects.
+    if not scenario.get("draw"):
+        return []
+    return ["-b", BLITTERS[scenario["name"]], "-d", "driver=1"]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
@@ -104,6 +107,14 @@ def image(run: dict[str, Any], mode: str, role: str) -> Path:
     return images[0]
 
 
+def check_blitter(scenario: Scenario, run: dict[str, Any]) -> None:
+    """The name comes from the blitter object: the registry's kind and the class that C++
+    constructs for it must agree, which equal images of two blitters cannot show."""
+    expected = f"Successfully loaded blitter '{BLITTERS[scenario['name']]}'"
+    if expected not in (run["dir"] / "stderr.log").read_text(errors="replace"):
+        raise RuntimeError(f"{scenario['name']}: no message {expected!r}")
+
+
 def check(
     scenario: Scenario,
     run: dict[str, Any],
@@ -114,6 +125,7 @@ def check(
     """Compare the candidate's image with the sibling reference run's, byte for byte."""
     if not scenario.get("draw"):
         return
+    check_blitter(scenario, run)
     path = image(run, mode, role)
     if role == "reference":
         return

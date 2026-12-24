@@ -23,6 +23,7 @@ static_assert(std::is_same_v<std::underlying_type_t<LandscapeType>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<EconomyType>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<ParticipateSurvey>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<ServerGameType>, uint8_t>);
+static_assert(std::is_same_v<std::underlying_type_t<ZoomLevel>, int8_t>);
 static_assert(LS_DEFAULT == 0);
 static_assert(sizeof(BorderFlags) == sizeof(uint8_t));
 static_assert(sizeof(TimerGameCalendar::Year) == sizeof(int32_t));
@@ -219,4 +220,6 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.wait_oneway_signal = &_settings_game.pf.wait_oneway_signal,
 	.wait_twoway_signal = &_settings_game.pf.wait_twoway_signal,
 	.water_borders = reinterpret_cast<const uint8_t *>(&_settings_game.game_creation.water_borders),
+	.zoom_max = reinterpret_cast<const int8_t *>(&_settings_client.gui.zoom_max),
+	.zoom_min = reinterpret_cast<const int8_t *>(&_settings_client.gui.zoom_min),
 };

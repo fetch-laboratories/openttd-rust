@@ -1,5 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Shared graphics constants from `gfx_type.h`.
+//! Shared graphics types and constants from `gfx_type.h`.
+use crate::zoom_type::ZoomLevel;
 
 /// The number of a sprite, without mapping bits and colourtables.
 pub type SpriteID = u32;
@@ -92,27 +93,109 @@ impl TextColour {
     pub const TC_LIGHT_BLUE: Self = Self(0x0D);
 }
 
-/// `Colour` channels: `ColourBGRA` on little-endian and `ColourARGB` on
-/// big-endian hosts.
-#[cfg(target_endian = "little")]
-#[repr(C, align(4))]
-#[derive(Clone, Copy)]
-pub(crate) struct Colour {
-    pub b: u8,
-    pub g: u8,
-    pub r: u8,
-    pub a: u8,
+/// Declare `Colour` with its channels in the order they have in memory.
+macro_rules! colour {
+    ($($channel:ident),+) => {
+        /// `Colour`: packed colour to access the alpha, red, green, and blue channels from a
+        /// 32 bit number; `ColourBGRA` on little-endian and `ColourARGB` on big-endian hosts.
+        #[repr(C, align(4))]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        #[expect(missing_docs, reason = "the colour channels")]
+        pub struct Colour {
+            $(pub $channel: u8,)+
+        }
+
+        impl Colour {
+            /// `Colour(data)`: the colour in the correct packed format.
+            #[must_use]
+            pub const fn from_data(data: u32) -> Self {
+                let [$($channel),+] = data.to_ne_bytes();
+                Self { $($channel),+ }
+            }
+
+            /// `data`: conversion of the channel information to a 32 bit number.
+            #[must_use]
+            pub const fn data(self) -> u32 {
+                u32::from_ne_bytes([$(self.$channel),+])
+            }
+        }
+    };
 }
-/// `Colour` channels: `ColourBGRA` on little-endian and `ColourARGB` on
-/// big-endian hosts.
+#[cfg(target_endian = "little")]
+colour!(b, g, r, a);
 #[cfg(target_endian = "big")]
-#[repr(C, align(4))]
-#[derive(Clone, Copy)]
-pub(crate) struct Colour {
-    pub a: u8,
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
+colour!(a, r, g, b);
+
+impl Colour {
+    /// `Colour(r, g, b, a)`.
+    #[must_use]
+    pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Self {
+        let mut colour = Self::from_data(0);
+        (colour.r, colour.g, colour.b, colour.a) = (r, g, b, a);
+        colour
+    }
+}
+
+/// `PixelColour`: an 8bpp pixel, as an index of the palette.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PixelColour {
+    /// Palette index.
+    pub p: u8,
+}
+
+/// `PALETTE_ANIM_SIZE`: number of animated colours.
+pub const PALETTE_ANIM_SIZE: u8 = 28;
+/// `PALETTE_ANIM_START`: index in the `_palettes` array from which all animations are taking
+/// places (`table/palettes.h`).
+pub const PALETTE_ANIM_START: u8 = 227;
+
+/// `Palette`: information about the currently used palette.
+#[repr(C)]
+#[derive(Clone, Debug)]
+pub struct Palette {
+    /// Current palette. Entry 0 has to be always fully transparent!
+    pub palette: [Colour; 256],
+    /// The first dirty element.
+    pub first_dirty: i32,
+    /// The number of dirty elements.
+    pub count_dirty: i32,
+}
+
+/// `DrawPixelInfo`: data about how and where to blit pixels.
+#[repr(C)]
+#[derive(Clone, Debug)]
+#[expect(missing_docs, reason = "the original names its fields alone")]
+pub struct DrawPixelInfo {
+    pub dst_ptr: *mut std::ffi::c_void,
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+    pub pitch: i32,
+    pub zoom: ZoomLevel,
+}
+
+/// `SpriteType`: types of sprites that might be loaded.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpriteType(u8);
+crate::enum_type::impl_underlying!(SpriteType, u8);
+#[expect(
+    non_upper_case_globals,
+    reason = "`SpriteType`'s enumerators (gfx_type.h)"
+)]
+impl SpriteType {
+    /// The most basic (normal) sprite
+    pub const Normal: Self = Self(0);
+    /// Special sprite for the map generator
+    pub const MapGen: Self = Self(1);
+    /// A sprite used for fonts
+    pub const Font: Self = Self(2);
+    /// Recolour sprite
+    pub const Recolour: Self = Self(3);
+    /// Pseudosprite or other unusable sprite, used only internally
+    pub const Invalid: Self = Self(4);
 }
 
 /// `PalSpriteID`: combination of a palette sprite and a 'real' sprite.
@@ -127,5 +210,7 @@ pub struct PalSpriteID {
 
 crate::abi::layouts! {
     fn abi_layout;
+    "DrawPixelInfo" ["blitter"] => DrawPixelInfo { dst_ptr, left, top, width, height, pitch, zoom, };
     "PalSpriteID" ["sprite"] => PalSpriteID { sprite, pal };
+    "Palette" ["blitter"] => Palette { palette, first_dirty, count_dirty, };
 }

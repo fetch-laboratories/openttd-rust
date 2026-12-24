@@ -7,12 +7,6 @@ add_files(
     32bpp_optimized.hpp
     32bpp_simple.cpp
     32bpp_simple.hpp
-    8bpp_base.cpp
-    8bpp_base.hpp
-    8bpp_optimized.cpp
-    8bpp_optimized.hpp
-    8bpp_simple.cpp
-    8bpp_simple.hpp
     CONDITION NOT OPTION_DEDICATED
 )
 
@@ -41,7 +35,6 @@ add_files(
 add_files(
     base.hpp
     common.hpp
+    factory.cpp
     factory.hpp
-    null.cpp
-    null.hpp
 )

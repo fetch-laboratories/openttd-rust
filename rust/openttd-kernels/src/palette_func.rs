@@ -9,6 +9,9 @@
 
 use crate::gfx_type::Colours;
 
+/// `DEFAULT_BRIGHTNESS`.
+pub const DEFAULT_BRIGHTNESS: i32 = 128;
+
 /// `IsValidColours`: checks if a `Colours` value is valid.
 pub(crate) fn is_valid_colours(colours: Colours) -> bool {
     colours < Colours::COLOUR_END
