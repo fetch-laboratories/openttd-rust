@@ -32,18 +32,6 @@ inline void InitializeOldNames() { openttd_rust_old_names_initialize(); }
 inline StringID RemapOldStringID(StringID s) { return openttd_rust_old_string_remap(s); }
 
 /**
- * Copy and convert old custom names to UTF-8.
- * @param id the StringID of the custom name to clone.
- * @return the clones custom name.
- */
-inline std::string CopyFromOldName(StringID id)
-{
-	std::string result;
-	openttd_rust_old_name_copy(id, &result, [](void *result, const uint8_t *data, size_t length) noexcept { static_cast<std::string *>(result)->assign(reinterpret_cast<const char *>(data), length); });
-	return result;
-}
-
-/**
  * Free the memory of the old names array.
  * Should be called once the old names have all been converted.
  */

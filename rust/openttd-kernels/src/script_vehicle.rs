@@ -1452,4 +1452,4 @@ pub extern "C" fn openttd_rust_script_vehicle_maximum_order_distance(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
