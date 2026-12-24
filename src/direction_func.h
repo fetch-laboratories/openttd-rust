@@ -59,40 +59,6 @@ inline Direction ReverseDir(Direction d)
 
 
 /**
- * Calculate the difference between two directions
- *
- * @param d0 The first direction as the base
- * @param d1 The second direction as the offset from the base
- * @return The difference how the second direction drifts of the first one.
- */
-inline DirDiff DirDifference(Direction d0, Direction d1)
-{
-	assert(IsValidDirection(d0));
-	assert(IsValidDirection(d1));
-	/* Cast to uint so compiler can use bitmask. If the difference is negative
-	 * and we used int instead of uint, further "+ 8" would have to be added. */
-	return static_cast<DirDiff>((static_cast<uint>(d0) - static_cast<uint>(d1)) % 8);
-}
-
-/**
- * Change a direction by a given difference
- *
- * This functions returns a new direction of the given direction
- * which is rotated by the given difference.
- *
- * @param d The direction to get a new direction from
- * @param delta The offset/drift applied to the direction
- * @return The new direction
- */
-inline Direction ChangeDir(Direction d, DirDiff delta)
-{
-	assert(IsValidDirection(d));
-	/* Cast to uint so compiler can use bitmask. Result can never be negative. */
-	return static_cast<Direction>((static_cast<uint>(d) + static_cast<uint>(delta)) % 8);
-}
-
-
-/**
  * Returns the reverse direction of the given DiagDirection
  *
  * @param d The DiagDirection to get the reverse from

@@ -15,15 +15,12 @@ struct OpenTTDResolverObject;
  * and AirportTileScopeResolver embed them. Calls hold the game-state mutex. */
 #include "abi-record-airport_resolver.h"
 struct OpenTTDAirportResolverServices {
-	OpenTTDPersistentStorage *(*airport_psa)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_psa);
 	const AirportFTAClass *dummy_fta;
 	const AirportSpec *dummy_spec;
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	uint8_t (*fta_heading)(const AirportFTAClass *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(fta_heading);
 	uint8_t (*fta_position)(const AirportFTAClass *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(fta_position);
-	uint8_t (*layout)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(layout);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
-	void (*set_airport_psa)(OpenTTDBaseStation *, PersistentStorage *) noexcept OPENTTD_SERVICE_DEFAULT(set_airport_psa);
 	const OpenTTDSharedServices *shared;
 	const OpenTTDStorageServices *storage;
 	const OpenTTDVehicleServices *vehicles;
@@ -37,7 +34,10 @@ uint8_t openttd_rust_can_vehicle_use_station_abi(const OpenTTDVehicle *, const O
 extern "C++" inline bool openttd_rust_can_vehicle_use_station(const OpenTTDVehicle *a0, const OpenTTDBaseStation *a1, const OpenTTDAirportResolverServices *a2) { return openttd_rust_can_vehicle_use_station_abi(a0, a1, a2) != 0; }
 uint8_t openttd_rust_is_hangar_abi(uint32_t, const OpenTTDAirportResolverServices *);
 extern "C++" inline bool openttd_rust_is_hangar(uint32_t a0, const OpenTTDAirportResolverServices *a1) { return openttd_rust_is_hangar_abi(a0, a1) != 0; }
-const AirportSpec *openttd_rust_airport_get_spec(uint32_t, uint8_t, const OpenTTDAirportResolverServices *);
+const AirportSpec *openttd_rust_station_airport_get_spec(const OpenTTDBaseStation *);
+uint32_t openttd_rust_station_airport_get_hangar_tile(const OpenTTDBaseStation *, uint32_t);
+uint32_t openttd_rust_station_airport_get_hangar_num(const OpenTTDBaseStation *, uint32_t);
+uint32_t openttd_rust_station_airport_get_num_hangars(const OpenTTDBaseStation *);
 const AirportSpec *openttd_rust_airport_spec(uint8_t);
 uint8_t openttd_rust_airport_available_abi(const AirportSpec *, const OpenTTDAirportResolverServices *);
 extern "C++" inline bool openttd_rust_airport_available(const AirportSpec *a0, const OpenTTDAirportResolverServices *a1) { return openttd_rust_airport_available_abi(a0, a1) != 0; }

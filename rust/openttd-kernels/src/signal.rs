@@ -1443,7 +1443,7 @@ mod tests {
     fn empty_flush_and_queue_only_entries_leave_map_metadata_unused() {
         let _lock = LOCK.lock().unwrap();
         let mut shared = crate::test_tables::SHARED;
-        shared.map = std::ptr::null();
+        shared.map = std::ptr::null_mut();
         let mut native = crate::test_tables::SIGNALS;
         native.assertions = true;
         let context = Context {
@@ -1593,7 +1593,7 @@ mod tests {
         }
         let _lock = LOCK.lock().unwrap();
         let mut shared = crate::test_tables::SHARED;
-        shared.map = std::ptr::null();
+        shared.map = std::ptr::null_mut();
         shared.company_identity = invalid_company;
         let mut native = crate::test_tables::SIGNALS;
         reset_sets();

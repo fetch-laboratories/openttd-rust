@@ -12,7 +12,11 @@
 
 #include "core/pool_type.hpp"
 #include "rust/pool.hpp"
+#include "airport.h"
+#include "cargo_type.h"
 #include "command_type.h"
+#include "industry_type.h"
+#include "linkgraph/linkgraph_type.h"
 #include "viewport_type.h"
 #include "station_map.h"
 #include "timer/timer_game_calendar.h"
@@ -49,6 +53,8 @@ struct StationRect : public Rect {
 	CommandCost BeforeAddRect(TileIndex tile, int w, int h, StationRectMode mode);
 };
 
+struct PersistentStorage;
+
 #include "abi-record-base_station.h"
 
 /**
@@ -58,7 +64,7 @@ struct StationRect : public Rect {
 struct BaseStation : StationPool::PoolItem<&_station_pool> {
 	RustPoolRecord<StationPool, BaseStation, OpenTTDBaseStation, &openttd_rust_base_station_delete> record; ///< The record, bound at #index; it outlives every other member.
 
-	/** The shared members, read and written in place. */
+	/** The members of the station, waypoint, airport and goods entries, read and written in place. */
 	OpenTTDBaseStation &Record() { return *this->record; }
 	const OpenTTDBaseStation &Record() const { return *this->record; }
 
@@ -70,14 +76,6 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 
 	std::vector<SpecMapping<StationSpec>> speclist{}; ///< List of rail station specs of this station.
 	std::vector<SpecMapping<RoadStopSpec>> roadstop_speclist{}; ///< List of road stop specs of this station
-
-
-	uint16_t random_bits = 0; ///< Random bits assigned to this station
-	StationRandomTriggers waiting_random_triggers; ///< Waiting triggers (NewGRF), shared by all station parts/tiles, road stops, ... essentially useless and broken by design.
-	StationAnimationTriggers cached_anim_triggers; ///< NOSAVE: Combined animation trigger bitmask, used to determine if trigger processing should happen.
-	StationAnimationTriggers cached_roadstop_anim_triggers; ///< NOSAVE: Combined animation trigger bitmask for road stops, used to determine if trigger processing should happen.
-	CargoTypes cached_cargo_triggers{}; ///< NOSAVE: Combined cargo trigger bitmask
-	CargoTypes cached_roadstop_cargo_triggers{}; ///< NOSAVE: Combined cargo trigger bitmask for road stops
 
 
 	std::vector<RoadStopTileData> custom_roadstop_tile_data{}; ///< List of custom road stop tile data

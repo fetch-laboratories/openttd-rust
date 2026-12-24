@@ -13,11 +13,8 @@
 #include "core/flatset_type.hpp"
 #include "core/random_func.hpp"
 #include "base_station_base.h"
-#include "newgrf_airport.h"
 #include "cargopacket.h"
-#include "industry_type.h"
-#include "linkgraph/linkgraph_type.h"
-#include "newgrf_storage.h"
+#include "rust/airport_resolver_ffi.h"
 #include "bitmap_type.h"
 #include "rust/station_queue.hpp"
 
@@ -27,52 +24,12 @@ static const uint8_t MAX_STATION_RATING = 255;
 #include "rust/cargo_flow.hpp"
 
 /**
- * Stores station stats for a single cargo.
+ * The cargo packets and flows of a single cargo at a station. The other station stats for
+ * the cargo are in the station record's `goods` (`station_base.rs`).
  */
 struct GoodsEntry {
-	/** Status of this cargo for the station. */
-	enum class State : uint8_t {
-		/**
-		 * Set when the station accepts the cargo currently for final deliveries.
-		 * It is updated every STATION_ACCEPTANCE_TICKS ticks by checking surrounding tiles for acceptance >= 8/8.
-		 */
-		Acceptance = 0,
-
-		/**
-		 * This indicates whether a cargo has a rating at the station.
-		 * Set when cargo was ever waiting at the station.
-		 * It is set when cargo supplied by surrounding tiles is moved to the station, or when
-		 * arriving vehicles unload/transfer cargo without it being a final delivery.
-		 *
-		 * This flag is cleared after 255 * STATION_RATING_TICKS of not having seen a pickup.
-		 */
-		Rating = 1,
-
-		/**
-		 * Set when a vehicle ever delivered cargo to the station for final delivery.
-		 * This flag is never cleared.
-		 */
-		EverAccepted = 2,
-
-		/**
-		 * Set when cargo was delivered for final delivery last month.
-		 * This flag is set to the value of State::CurrentMonth at the start of each month.
-		 */
-		LastMonth = 3,
-
-		/**
-		 * Set when cargo was delivered for final delivery this month.
-		 * This flag is reset on the beginning of every month.
-		 */
-		CurrentMonth = 4,
-
-		/**
-		 * Set when cargo was delivered for final delivery during the current STATION_ACCEPTANCE_TICKS interval.
-		 * This flag is reset every STATION_ACCEPTANCE_TICKS ticks.
-		 */
-		AcceptedBigtick = 5,
-	};
-	using States = EnumBitSet<State, uint8_t>;
+	using State = GoodsEntryState; ///< Status of this cargo for the station.
+	using States = GoodsEntryStates;
 
 	struct GoodsEntryData {
 		StationCargoList cargo{}; ///< The cargo packets of cargo waiting in this station
@@ -83,39 +40,6 @@ struct GoodsEntry {
 			return this->cargo.TotalCount() == 0 && this->flows.empty();
 		}
 	};
-
-	uint &max_waiting_cargo;
-	States &status;
-	uint8_t &time_since_pickup, &rating, &last_speed, &last_age, &amount_fract;
-	/* Native typed status aliases the Rust-owned byte; start its object lifetime. */
-	GoodsEntry(OpenTTDStationCargo *cargo) : max_waiting_cargo(cargo->max_waiting_cargo),
-		status(*::new (static_cast<void *>(&cargo->status)) States), time_since_pickup(cargo->time_since_pickup),
-		rating(cargo->rating), last_speed(cargo->last_speed), last_age(cargo->last_age), amount_fract(cargo->amount_fract)
-	{
-		static_assert(sizeof(States) == sizeof(uint8_t));
-		static_assert(alignof(States) == alignof(uint8_t));
-		static_assert(std::is_trivially_copyable_v<States>);
-	}
-
-	NodeID node = INVALID_NODE; ///< ID of node in link graph referring to this goods entry.
-	LinkGraphID link_graph = LinkGraphID::Invalid(); ///< Link graph this station belongs to.
-
-
-	/**
-	 * Reports whether a vehicle has ever tried to load the cargo at this station.
-	 * This does not imply that there was cargo available for loading. Refer to GoodsEntry::State::Rating for that.
-	 * @return true if vehicle tried to load.
-	 */
-	bool HasVehicleEverTriedLoading() const { return this->last_speed != 0; }
-
-	/**
-	 * Does this cargo have a rating at this station?
-	 * @return true if the cargo has a rating, i.e. cargo has been moved to the station.
-	 */
-	inline bool HasRating() const
-	{
-		return this->status.Test(GoodsEntry::State::Rating);
-	}
 
 	/**
 	 * Test if this goods entry has optional cargo packet/flow data.
@@ -160,8 +84,6 @@ struct GoodsEntry {
 		return *this->data;
 	}
 
-	uint8_t ConvertState() const;
-
 	/**
 	 * Returns sum of cargo still available for loading at the station.
 	 * (i.e. not counting cargo which is already reserved for loading)
@@ -186,218 +108,29 @@ private:
 	std::unique_ptr<GoodsEntryData> data = nullptr; ///< Optional cargo packet and flow data.
 };
 
-/** All airport-related information. Only valid if tile != INVALID_TILE. */
-#include "rust/aircraft_ffi.h"
-static_assert(sizeof(AirportBlocks) == sizeof(uint64_t) && alignof(AirportBlocks) == alignof(uint64_t));
-static_assert(std::is_trivially_destructible_v<AirportBlocks>);
-struct Airport : public TileArea {
-	Airport() : TileArea(INVALID_TILE, 0, 0) {}
-
-	std::unique_ptr<uint64_t, decltype(&openttd_rust_airport_blocks_destroy)> rust_blocks{openttd_rust_airport_blocks_new(), openttd_rust_airport_blocks_destroy};
-	/* Begin the trivial bitset's lifetime in its canonical allocation. Rust reads
-	 * and writes only its raw uint64 representation; allocation release ends it. */
-	AirportBlocks &blocks = *new (this->rust_blocks.get()) AirportBlocks{};
-	uint8_t type = 0; ///< Type of this airport, @see AirportTypes
-	uint8_t layout = 0; ///< Airport layout number.
-	Direction rotation = INVALID_DIR; ///< How this airport is rotated.
-
-	PersistentStorage *psa = nullptr; ///< Persistent storage for NewGRF airports.
-
-	/**
-	 * Get the AirportSpec that from the airport type of this airport. If there
-	 * is no airport (\c tile == INVALID_TILE) then return the dummy AirportSpec.
-	 * @return The AirportSpec for this airport.
-	 */
-	const AirportSpec *GetSpec() const
-	{
-		return openttd_rust_airport_get_spec(this->tile.base(), this->type, &GetAirportResolverServices());
-	}
-
-	/**
-	 * Get the finite-state machine for this airport or the finite-state machine
-	 * for the dummy airport in case this isn't an airport.
-	 * @pre this->type < NEW_AIRPORT_OFFSET.
-	 * @return The state machine for this airport.
-	 */
-	const AirportFTAClass *GetFTA() const
-	{
-		return this->GetFTA(this->GetSpec());
-	}
-
-	const AirportFTAClass *GetFTA(const AirportSpec *as) const
-	{
-		return as->fsm;
-	}
-
-	/** Check if this airport has at least one hangar. */
-	inline bool HasHangar() const
-	{
-		return this->HasHangar(this->GetSpec());
-	}
-
-	inline bool HasHangar(const AirportSpec *as) const
-	{
-		return !as->depots.empty();
-	}
-
-	/**
-	 * Add the tileoffset to the base tile of this airport but rotate it first.
-	 * The base tile is the northernmost tile of this airport. This function
-	 * helps to make sure that getting the tile of a hangar works even for
-	 * rotated airport layouts without requiring a rotated array of hangar tiles.
-	 * @param tidc The tilediff to add to the airport tile.
-	 * @return The tile of this airport plus the rotated offset.
-	 */
-	inline TileIndex GetRotatedTileFromOffset(TileIndexDiffC tidc) const
-	{
-		return this->GetRotatedTileFromOffset(tidc, this->GetSpec());
-	}
-
-	inline TileIndex GetRotatedTileFromOffset(TileIndexDiffC tidc, const AirportSpec *as) const
-	{
-		switch (this->rotation) {
-			case DIR_N: return this->tile + ToTileIndexDiff(tidc);
-
-			case DIR_E: return this->tile + TileDiffXY(tidc.y, as->size_x - 1 - tidc.x);
-
-			case DIR_S: return this->tile + TileDiffXY(as->size_x - 1 - tidc.x, as->size_y - 1 - tidc.y);
-
-			case DIR_W: return this->tile + TileDiffXY(as->size_y - 1 - tidc.y, tidc.x);
-
-			default: NOT_REACHED();
-		}
-	}
-
-	/**
-	 * Get the first tile of the given hangar.
-	 * @param hangar_num The hangar to get the location of.
-	 * @pre hangar_num < GetNumHangars().
-	 * @return A tile with the given hangar.
-	 */
-	inline TileIndex GetHangarTile(uint hangar_num) const
-	{
-		return this->GetHangarTile(hangar_num, this->GetSpec());
-	}
-
-	inline TileIndex GetHangarTile(uint hangar_num, const AirportSpec *as) const
-	{
-		for (const auto &depot : as->depots) {
-			if (depot.hangar_num == hangar_num) {
-				return this->GetRotatedTileFromOffset(depot.ti, as);
-			}
-		}
-		NOT_REACHED();
-	}
-
-	/**
-	 * Get the exit direction of the hangar at a specific tile.
-	 * @param tile The tile to query.
-	 * @pre IsHangarTile(tile).
-	 * @return The exit direction of the hangar, taking airport rotation into account.
-	 */
-	inline Direction GetHangarExitDirection(TileIndex tile) const
-	{
-		return this->GetHangarExitDirection(tile, this->GetSpec());
-	}
-
-	inline Direction GetHangarExitDirection(TileIndex tile, const AirportSpec *as) const
-	{
-		const HangarTileTable *htt = GetHangarDataByTile(tile, as);
-		return ChangeDir(htt->dir, DirDifference(this->rotation, as->layouts[0].rotation));
-	}
-
-	/**
-	 * Get the hangar number of the hangar at a specific tile.
-	 * @param tile The tile to query.
-	 * @pre IsHangarTile(tile).
-	 * @return The hangar number of the hangar at the given tile.
-	 */
-	inline uint GetHangarNum(TileIndex tile) const
-	{
-		return this->GetHangarNum(tile, this->GetSpec());
-	}
-
-	inline uint GetHangarNum(TileIndex tile, const AirportSpec *as) const
-	{
-		const HangarTileTable *htt = GetHangarDataByTile(tile, as);
-		return htt->hangar_num;
-	}
-
-	/** Get the number of hangars on this airport. */
-	inline uint GetNumHangars() const
-	{
-		return this->GetNumHangars(this->GetSpec());
-	}
-
-	inline uint GetNumHangars(const AirportSpec *as) const
-	{
-		uint num = 0;
-		uint counted = 0;
-		for (const auto &depot : as->depots) {
-			if (!HasBit(counted, depot.hangar_num)) {
-				num++;
-				SetBit(counted, depot.hangar_num);
-			}
-		}
-		return num;
-	}
-
-private:
-	/**
-	 * Retrieve hangar information of a hangar at a given tile.
-	 * @param tile %Tile containing the hangar.
-	 * @return The requested hangar information.
-	 * @pre The \a tile must be at a hangar tile at an airport.
-	 */
-	inline const HangarTileTable *GetHangarDataByTile(TileIndex tile, const AirportSpec *as) const
-	{
-		for (const auto &depot : as->depots) {
-			if (this->GetRotatedTileFromOffset(depot.ti, as) == tile) {
-				return &depot;
-			}
-		}
-		NOT_REACHED();
-	}
-};
-
+/**
+ * Does this cargo have a rating at this station?
+ * @param ge The record of the cargo at the station.
+ * @return true if the cargo has a rating, i.e. cargo has been moved to the station.
+ */
+inline bool HasRating(const OpenTTDGoodsEntry &ge)
+{
+	return ge.status.Test(GoodsEntry::State::Rating);
+}
 
 /** Station data structure */
 struct Station final : SpecializedStation<Station, false> {
 public:
 	RoadStop *GetPrimaryRoadStop(RoadStopType type) const
 	{
-		return type == RoadStopType::Bus ? bus_stops : truck_stops;
+		return type == RoadStopType::Bus ? this->Record().bus_stops : this->Record().truck_stops;
 	}
-
-
-	RoadStop *bus_stops = nullptr; ///< All the road stops
-	TileArea bus_station{}; ///< Tile area the bus 'station' part covers
-	RoadStop *truck_stops = nullptr; ///< All the truck stops
-	TileArea truck_station{}; ///< Tile area the truck 'station' part covers
-
-	Airport airport{}; ///< Tile area the airport covers
-	TileArea ship_station{}; ///< Tile area the ship 'station' part covers
-	TileArea docking_station{}; ///< Tile area the docking tiles cover
-
-	IndustryType indtype = IT_INVALID; ///< Industry type to get the name from
 
 	BitmapTileArea catchment_tiles{openttd_rust_station_catchment_tiles(this->record)};
-
-	StationHadVehicleOfType had_vehicle_of_type{};
-
 	RustStationLoadingQueue loading_vehicles{this->record};
-	uint8_t &time_since_load = openttd_rust_station_service_fields(this->record)->time_since_load;
-	uint8_t &time_since_unload = openttd_rust_station_service_fields(this->record)->time_since_unload;
-	uint8_t &last_vehicle_type = openttd_rust_station_service_fields(this->record)->last_vehicle_type;
-	CargoTypes &always_accepted = openttd_rust_station_service_fields(this->record)->always_accepted;
-	template <size_t... I> static std::array<GoodsEntry, NUM_CARGO> MakeGoods(OpenTTDBaseStation *state, std::index_sequence<I...>)
-	{
-		return {{GoodsEntry(openttd_rust_station_service_cargo(state, I))...}};
-	}
-	std::array<GoodsEntry, NUM_CARGO> goods = MakeGoods(this->record, std::make_index_sequence<NUM_CARGO>{});
+	std::array<GoodsEntry, NUM_CARGO> goods{};
 
 	RustIndustryList industries_near{this->record};
-	Industry *industry = nullptr; ///< NOSAVE: Associated industry for neutral stations. (Rebuilt on load from Industry->st)
 
 	Station(TileIndex tile = INVALID_TILE);
 	~Station();
@@ -433,6 +166,37 @@ public:
 
 };
 
+/** The tile area of a station's airport. */
+inline TileArea GetStationAirportArea(const Station *st)
+{
+	const OpenTTDAirport &airport = st->Record().airport;
+	return TileArea(airport.tile, airport.w, airport.h);
+}
+
+/** The AirportSpec of a station's airport, or the dummy AirportSpec if there is no airport. */
+inline const AirportSpec *GetStationAirportSpec(const Station *st) { return openttd_rust_station_airport_get_spec(&st->Record()); }
+
+/**
+ * Get the first tile of the given hangar of a station's airport.
+ * @param st The station.
+ * @param hangar_num The hangar to get the location of.
+ * @pre hangar_num < GetStationNumHangars(st).
+ * @return A tile with the given hangar.
+ */
+inline TileIndex GetStationHangarTile(const Station *st, uint hangar_num) { return TileIndex{openttd_rust_station_airport_get_hangar_tile(&st->Record(), hangar_num)}; }
+
+/**
+ * Get the hangar number of the hangar at a specific tile of a station's airport.
+ * @param st The station.
+ * @param tile The tile to query.
+ * @pre IsHangarTile(tile).
+ * @return The hangar number of the hangar at the given tile.
+ */
+inline uint GetStationHangarNum(const Station *st, TileIndex tile) { return openttd_rust_station_airport_get_hangar_num(&st->Record(), tile.base()); }
+
+/** Get the number of hangars on a station's airport. */
+inline uint GetStationNumHangars(const Station *st) { return openttd_rust_station_airport_get_num_hangars(&st->Record()); }
+
 /** Iterator to iterate over all tiles belonging to an airport. */
 class AirportTileIterator : public OrthogonalTileIterator {
 private:
@@ -443,7 +207,7 @@ public:
 	 * Construct the iterator.
 	 * @param st Station the airport is part of.
 	 */
-	AirportTileIterator(const Station *st) : OrthogonalTileIterator(st->airport), st(st)
+	AirportTileIterator(const Station *st) : OrthogonalTileIterator(GetStationAirportArea(st)), st(st)
 	{
 		if (!st->TileBelongsToAirport(this->tile)) ++(*this);
 	}

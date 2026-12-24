@@ -383,7 +383,8 @@ mod comparison_tests {
             // SAFETY: The LFSR successor stays inside the live allocation.
             unsafe {
                 let cell = TILES.get().add(next as usize);
-                (*cell).kind = (NATIVE_TYPES[((next + 1) & 3) as usize] << 4) | ((*cell).kind & 15);
+                (*cell).r#type =
+                    (NATIVE_TYPES[((next + 1) & 3) as usize] << 4) | ((*cell).r#type & 15);
             }
         }
         let nest = RUN.with(|run| {
@@ -419,32 +420,15 @@ mod comparison_tests {
             }
         }
     }
-    /// `BaseStation::cached_anim_triggers`, which the tile loop of a rail station tile reads once
-    /// for the station of the tile: the visit of the walk's next tile. No trigger is set.
-    extern "C" fn station_triggers(_: *mut crate::base_station_base::BaseStation) -> u16 {
+    thread_local! {
+        static WATER: crate::water::WaterServices = crate::water::fixture();
+    }
+    /// `GetRustWaterServices`, which the tile loop of a buoy fetches once before
+    /// `TileLoop_Water`: the visit of the walk's next tile. Its water class floods nothing.
+    extern "C" fn station_water() -> *const crate::water::WaterServices {
         // Each handler visits with the kind it handles, so a misdispatched tile changes the hash.
         visit(NEXT.get(), TileType::MP_STATION.to_underlying());
-        0
-    }
-    /// The station resolver table over `shared`, installed until dropped.
-    struct StationTriggers(*const crate::newgrf_station::Services);
-    impl StationTriggers {
-        #[expect(unsafe_code, reason = "exchanges the process-wide table")]
-        fn install(shared: &'static crate::services::Services) -> Self {
-            let table = Box::leak(Box::new(crate::newgrf_station::Services::trigger_fixture(
-                shared,
-                station_triggers,
-            )));
-            // SAFETY: The leaked table; the caller holds the game-state test lock.
-            Self(unsafe { crate::newgrf_station::openttd_rust_station_resolver_exchange(table) })
-        }
-    }
-    impl Drop for StationTriggers {
-        #[expect(unsafe_code, reason = "restores the process-wide table")]
-        fn drop(&mut self) {
-            // SAFETY: As `install`; the lock is still held.
-            unsafe { crate::newgrf_station::openttd_rust_station_resolver_exchange(self.0) };
-        }
+        WATER.with(ptr::from_ref)
     }
     /// `Random`, which the object tile loop draws once for each headquarters tile: the visit of
     /// the walk's next tile, the only one of the headquarters ([`expect`]). The types are past
@@ -470,6 +454,7 @@ mod comparison_tests {
         let mut shared = SHARED;
         shared.tick_counter = tick_counter;
         shared.random = object_random;
+        shared.water_services = station_water;
         // The tiles' station indices, which [`expect`] sets.
         let mut stations = crate::test_kit::TestStations::new();
         for id in [0, 1] {
@@ -481,9 +466,7 @@ mod comparison_tests {
             ..crate::test_tables::MOVEMENT
         };
         shared.movement = Box::leak(Box::new(movement));
-        // The station table holds `&'static` shared services, as the native facade does.
         let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
-        let _triggers = StationTriggers::install(shared);
         let mut station = crate::station_lifecycle::Services::TEST_TABLE;
         station.shared = shared;
         let mut objects = OBJECTS;
@@ -549,11 +532,11 @@ mod comparison_tests {
         })
     }
 
-    /// Raw station tiles store `StationType::Rail` in m6 bits 3..6, as `GetStationType` reads them.
-    fn rail_station_tiles(size: u32) -> Vec<ExtendedTileLayout> {
+    /// Raw station tiles store `StationType::Buoy` in m6 bits 3..6, as `GetStationType` reads them.
+    fn buoy_tiles(size: u32) -> Vec<ExtendedTileLayout> {
         (0..size)
             .map(|_| ExtendedTileLayout {
-                m6: crate::station_type::StationType::Rail.to_underlying() << 3,
+                m6: crate::station_type::StationType::Buoy.to_underlying() << 3,
                 m7: 0,
                 m8: 0,
             })
@@ -564,10 +547,10 @@ mod comparison_tests {
     fn map_tiles(size: u32) -> Vec<BaseTileLayout> {
         (0..size)
             .map(|tile| BaseTileLayout {
-                kind: (NATIVE_TYPES[(tile % 4) as usize] << 4) | (tile & 15) as u8,
+                r#type: (NATIVE_TYPES[(tile % 4) as usize] << 4) | (tile & 15) as u8,
                 height: 0,
                 m2: 1,
-                // `WaterClass::Invalid`: the fixture's objects stand on land.
+                // `WaterClass::Invalid`: the fixture's objects and buoys stand on land.
                 m1: 3 << 5,
                 m3: 0,
                 m4: 0,
@@ -581,7 +564,7 @@ mod comparison_tests {
         let size = 1_u32 << (log_x + log_y);
         let mut tiles = map_tiles(size);
         TILES.set(tiles.as_mut_ptr());
-        let extended = rail_station_tiles(size);
+        let extended = buoy_tiles(size);
         EXTENDED.set(extended.as_ptr());
         let mut cases = Vec::new();
         for tick in [0, 1, 255, 256, u64::MAX] {
@@ -606,7 +589,7 @@ mod comparison_tests {
     #[test]
     fn tile_type_reader_without_storage_panics() {
         let mut tiles = map_tiles(4096);
-        let extended = rail_station_tiles(4096);
+        let extended = buoy_tiles(4096);
         let allocation = TileTypeAllocation {
             base: tiles.as_mut_ptr(),
             extended: extended.as_ptr(),
@@ -675,10 +658,10 @@ mod comparison_tests {
         // allocation.
         let mut tiles: Vec<_> = (0..4096_u32)
             .map(|tile| BaseTileLayout {
-                kind: NATIVE_TYPES[(tile % 4) as usize] << 4,
+                r#type: NATIVE_TYPES[(tile % 4) as usize] << 4,
                 height: 0,
                 m2: 1,
-                // `WaterClass::Invalid`: the fixture's objects stand on land.
+                // `WaterClass::Invalid`: the fixture's objects and buoys stand on land.
                 m1: 3 << 5,
                 m3: 0,
                 m4: 0,
@@ -686,7 +669,7 @@ mod comparison_tests {
             })
             .collect();
         TILES.set(tiles.as_mut_ptr());
-        let extended = rail_station_tiles(4096);
+        let extended = buoy_tiles(4096);
         EXTENDED.set(extended.as_ptr());
         RUN.with(|run| {
             let mut run = run.borrow_mut();
@@ -775,7 +758,7 @@ mod comparison_tests {
         let size = 1 << 12;
         let mut tiles = map_tiles(size);
         TILES.set(tiles.as_mut_ptr());
-        let extended = rail_station_tiles(size);
+        let extended = buoy_tiles(size);
         EXTENDED.set(extended.as_ptr());
         for (tick, start, failures) in [(1, 0, &[0][..]), (256, 0, &[0]), (256, 1, &[])] {
             FAILED_AT.with(|failed| failed.borrow_mut().clear());
@@ -796,7 +779,7 @@ mod comparison_tests {
     /// A loaded cursor past the map, which the original's loader keeps, fails
     /// `GetTileType`'s native assertion in `RunTileLoop`, and the station tile loop's
     /// `GetStationIndex` and `GetStationType` each fail it again, all before the station's
-    /// triggers are read; a returning handler reads the padded tile.
+    /// visit; a returning handler reads the padded tile.
     #[test]
     fn cursor_past_the_map_fails_the_tile_type_assertion() {
         if crate::services_assert::isolate_test_check(
@@ -808,12 +791,17 @@ mod comparison_tests {
         // Backing arrays twice the map's size: the original reads past `Map::Size()`.
         let mut tiles = map_tiles(2 << 12);
         TILES.set(tiles.as_mut_ptr());
-        let extended = rail_station_tiles(2 << 12);
+        let extended = buoy_tiles(2 << 12);
         EXTENDED.set(extended.as_ptr());
         FAILED_AT.with(|failed| failed.borrow_mut().clear());
         // Tile 4100 is a station tile; the LFSR's next tile is back on the map.
         batch(6, 6, 1, 4100);
-        assert_eq!(FAILED_AT.with(|failed| failed.borrow().clone()), [0, 0, 0]);
+        // The water loop of the buoy fails its own reads of the tile after the visit.
+        let before_the_visit = FAILED_AT.with(|failed| {
+            let failed = failed.borrow();
+            failed.iter().take_while(|&&visits| visits == 0).count()
+        });
+        assert_eq!(before_the_visit, 3);
         TILES.set(ptr::null_mut());
     }
 

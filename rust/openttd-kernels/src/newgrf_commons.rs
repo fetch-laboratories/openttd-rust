@@ -1229,8 +1229,8 @@ mod terrain_tests {
         let mut tropic = map(3, &TROPIC, &SNOW_LINE);
         let tile_one = TileIndex::from_base(1);
         let tile_house = TileIndex::from_base(HOUSE);
-        let kind_one = tropic.with_world(|w| w.types.kind(tile_one).expect("tile 1"));
-        let kind_house = tropic.with_world(|w| w.types.kind(tile_house).expect("house tile"));
+        let kind_one = tropic.with_world(|w| w.types.r#type(tile_one).expect("tile 1"));
+        let kind_house = tropic.with_world(|w| w.types.r#type(tile_house).expect("house tile"));
         tropic.set_kind(tile_one, kind_one | 1);
         tropic.set_kind(tile_house, kind_house | 2);
         let zones: Vec<(u32, u32)> = terrain(&tropic, TileContext::TCX_NORMAL)
@@ -1311,7 +1311,7 @@ mod tests {
     fn get_nearby_tile_matches_the_original() {
         let mut base: Vec<BaseTileLayout> = (0..4096)
             .map(|_| BaseTileLayout {
-                kind: TileType::MP_CLEAR.to_underlying() << 4,
+                r#type: TileType::MP_CLEAR.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -1328,9 +1328,9 @@ mod tests {
             })
             .collect();
         // A rail station (type 0) with graphics 0, axis X.
-        base[1300].kind = TileType::MP_STATION.to_underlying() << 4;
+        base[1300].r#type = TileType::MP_STATION.to_underlying() << 4;
         // A rail waypoint (type 7) with graphics 1, axis Y.
-        base[1950].kind = TileType::MP_STATION.to_underlying() << 4;
+        base[1950].r#type = TileType::MP_STATION.to_underlying() << 4;
         base[1950].m5 = 1;
         extended[1950].m6 = 7 << 3;
         let allocation = TileTypeAllocation {

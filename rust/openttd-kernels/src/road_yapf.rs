@@ -223,7 +223,8 @@ impl<'a> CYapfRoad<'a> {
         /* height of the center of the current tile */
         let x1 = (map.tile_x(tile) * TILE_SIZE).cast_signed();
         let y1 = (map.tile_y(tile) * TILE_SIZE).cast_signed();
-        let z1 = movement.get_slope_pixel_z(
+        let z1 = movement.get_slope_pixel_z_in(
+            &self.world,
             x1 + (TILE_SIZE / 2).cast_signed(),
             y1 + (TILE_SIZE / 2).cast_signed(),
             true,
@@ -232,7 +233,8 @@ impl<'a> CYapfRoad<'a> {
         /* height of the center of the next tile */
         let x2 = (map.tile_x(next_tile) * TILE_SIZE).cast_signed();
         let y2 = (map.tile_y(next_tile) * TILE_SIZE).cast_signed();
-        let z2 = movement.get_slope_pixel_z(
+        let z2 = movement.get_slope_pixel_z_in(
+            &self.world,
             x2 + (TILE_SIZE / 2).cast_signed(),
             y2 + (TILE_SIZE / 2).cast_signed(),
             true,
@@ -319,7 +321,6 @@ impl<'a> CYapfRoad<'a> {
             };
             self.dest_tile = calc_closest_station_tile(
                 self.s,
-                self.station_commands(),
                 &self.world,
                 self.dest_station,
                 self.vehicle.tile(),
@@ -332,7 +333,6 @@ impl<'a> CYapfRoad<'a> {
             self.station_type = StationType::RoadWaypoint;
             self.dest_tile = calc_closest_station_tile(
                 self.s,
-                self.station_commands(),
                 &self.world,
                 self.dest_station,
                 self.vehicle.tile(),
@@ -353,10 +353,6 @@ impl<'a> CYapfRoad<'a> {
                 ),
             );
         }
-    }
-    fn station_commands(&self) -> &'a crate::station_cmd::CommandServicesTable {
-        // SAFETY: The shared table returns the static station command table.
-        unsafe { &*(self.s.station_commands)() }
     }
     /// `GetDestinationStation`.
     fn get_destination_station(&self) -> *mut BaseStation {
@@ -473,8 +469,7 @@ impl<'a> CYapfRoad<'a> {
                     } else {
                         StationType::Truck
                     };
-                    let mut non_cached_area: TileArea =
-                        Station::get_tile_area(st, station_type, self.station_commands());
+                    let mut non_cached_area: TileArea = Station::get_tile_area(st, station_type);
                     non_cached_area.expand(
                         YAPF_ROADVEH_PATH_CACHE_DESTINATION_LIMIT,
                         self.world.dimensions,
@@ -625,7 +620,7 @@ impl Yapf for CYapfRoad<'_> {
             });
             let max_veh_speed = display_max_speed.min(i32::from(order_max_speed) * 2);
             let max_speed = get_speed_limit_with_road(
-                self.s,
+                &self.world,
                 TransportType::TRANSPORT_ROAD,
                 Some(self.vehicle),
                 f.old_tile,
@@ -843,12 +838,6 @@ mod tests {
     }
 
     thread_local! {
-        static STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
-            crate::station_cmd::CommandServicesTable {
-                road_waypoint_tile_area: absent_area,
-                stop_area: absent_stop_area,
-                ..crate::test_tables::STATION_COMMANDS
-            };
         /// The pool of the stations below, their signs at tile 7 and without a tile area:
         /// station 0, which has no road stop, and a waypoint.
         static STATIONS: *const *const crate::pool::PoolDescriptor = {
@@ -870,38 +859,6 @@ mod tests {
     const STATION: crate::station_type::StationID = crate::station_type::StationID::from_base(0);
     const WAYPOINT: crate::station_type::StationID =
         crate::station_type::StationID::from_base(4321);
-    extern "C" fn absent_area(
-        wp: *mut crate::base_station_base::BaseStation,
-    ) -> *mut crate::tilearea::TileArea {
-        assert_eq!(crate::base_station_base::index(wp), WAYPOINT);
-        absent_stop_area(wp, false)
-    }
-    extern "C" fn absent_stop_area(
-        _: *mut crate::base_station_base::BaseStation,
-        _: bool,
-    ) -> *mut crate::tilearea::TileArea {
-        Box::into_raw(Box::new(crate::tilearea::TileArea::new(
-            TileIndex::INVALID_TILE,
-            0,
-            0,
-        )))
-    }
-    extern "C" fn no_stop(
-        _: *mut crate::base_station_base::BaseStation,
-        _: bool,
-    ) -> *mut crate::roadstop_base::RoadStop {
-        ptr::null_mut()
-    }
-    extern "C" fn no_road_stops() -> *const crate::road_stop::RoadStopServices {
-        const STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
-            primary: crate::test_tables::unreachable2,
-            head: no_stop,
-        };
-        &STOPS
-    }
-    extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
-        STATION_COMMANDS.with(ptr::from_ref)
-    }
     /// A 64 by 64 map with an empty allocation, with recorded native
     /// assertions. The tables live for the test process.
     fn shared() -> Services {
@@ -920,8 +877,6 @@ mod tests {
         }));
         let s = Services {
             movement,
-            road_stops: no_road_stops,
-            station_commands,
             station_pool: STATIONS.with(|pool| *pool),
             ..crate::services::fixture(ptr::null_mut(), unexpected_random)
         };
@@ -1188,7 +1143,7 @@ mod tests {
         // A zeroed 64 by 64 map: every tile is `MP_CLEAR`.
         let base: Vec<_> = (0..4096)
             .map(|_| BaseTileLayout {
-                kind: 0,
+                r#type: 0,
                 height: 0,
                 m2: 0,
                 m1: 0,

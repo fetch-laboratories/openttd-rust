@@ -8,21 +8,12 @@
 /** @file road_stop_ffi.h Road stops, their pool, bays, entrance status and drive-through entries, owned by Rust. */
 #ifndef RUST_ROAD_STOP_FFI_H
 #define RUST_ROAD_STOP_FFI_H
-#include "service_defaults.hpp"
 #include <cstdint>
 #include "services_ffi.h"
 #include "vehicle_ffi.h"
 
 struct RoadStop;
-struct OpenTTDBaseStation;
-enum class RoadStopType : uint8_t;
 struct OpenTTDRoadState;
-/* Typed noexcept services; none reenters a road stop, runs scripts or throws. */
-struct OpenTTDRoadStopServices {
-	RoadStop *(*primary)(uint32_t, RoadStopType) noexcept OPENTTD_SERVICE_DEFAULT(primary);
-	RoadStop *(*head)(OpenTTDBaseStation *, bool) noexcept OPENTTD_SERVICE_DEFAULT(head);
-};
-const OpenTTDRoadStopServices &GetRustRoadStopServices() noexcept;
 extern "C" {
 struct RustPoolCore *openttd_rust_road_stop_pool();
 RoadStop *openttd_rust_road_stop_new(const OpenTTDSharedServices *, uint32_t);

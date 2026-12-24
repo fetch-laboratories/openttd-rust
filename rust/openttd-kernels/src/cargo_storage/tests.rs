@@ -62,7 +62,7 @@ fn while_full<T>(operation: impl FnOnce() -> T) -> T {
     result
 }
 /// A goods entry is its flows in these fixtures; null has no data.
-extern "C" fn flow_map(ge: *const GoodsEntry) -> *mut FlowStatMap {
+extern "C" fn flow_map(ge: *const GoodsEntryShell) -> *mut FlowStatMap {
     ge.cast_mut().cast()
 }
 fn flow_fixture(via: u16) -> *mut FlowStatMap {
@@ -716,10 +716,7 @@ mod payment {
                 crate::base_station_base::set_town(st, TOWN.get());
             });
         // SAFETY: `station` is the live station record created directly above.
-        unsafe {
-            (*crate::station_service::openttd_rust_station_service_fields(station))
-                .always_accepted = 1;
-        }
+        unsafe { (*station).members.always_accepted = crate::cargo_type::CargoTypes::from_base(1) };
         shared.station_pool = station_pool;
         let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
         CATCHMENT.set(Box::leak(Box::new(crate::station::CatchmentServices {

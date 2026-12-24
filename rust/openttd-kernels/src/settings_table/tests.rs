@@ -19,7 +19,7 @@ fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
     use crate::tile_type::TileType;
     let base: Vec<_> = (0..16_u32)
         .map(|index| BaseTileLayout {
-            kind: TileType::MP_CLEAR.to_underlying() << 4,
+            r#type: TileType::MP_CLEAR.to_underlying() << 4,
             height: if index == 9 { 5 } else { 2 },
             m2: 0,
             m1: 0,

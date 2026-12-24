@@ -10,7 +10,6 @@ struct OpenTTDSharedServices;
 struct OpenTTDStationResolverServices;
 struct OpenTTDStationSpecVacancy { const StationSpec *spec; uint32_t grfid; };
 struct OpenTTDStationAssociationServices {
-	void (*rail_triggers)(OpenTTDBaseStation *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(rail_triggers);
 	const OpenTTDStationResolverServices *resolver;
 	const OpenTTDSharedServices *shared;
 	size_t (*count)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(count);
@@ -20,8 +19,6 @@ struct OpenTTDStationAssociationServices {
 	void (*clear)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(clear);
 	void (*set_slot)(OpenTTDBaseStation *, uint8_t, const StationSpec *, uint32_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_slot);
 	void (*rebind)(OpenTTDBaseStation *, size_t, const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(rebind);
-	void (*set_cached)(OpenTTDBaseStation *, uint16_t, uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_cached);
-	void (*set_cached_cargo)(OpenTTDBaseStation *, uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_cached_cargo);
 };
 const OpenTTDStationAssociationServices &GetStationAssociationServices() noexcept;
 extern "C" {

@@ -14,16 +14,14 @@
 extern "C" {
 #endif
 typedef struct OpenTTDWaterRegions OpenTTDWaterRegions;
-/* One map-lifetime owner, replaced at Map::Allocate and destroyed once. Each call
- * holds the owner only until it returns. */
+/* An owner for a probe's own map, destroyed once. Each call holds its owner only until it returns. */
 OpenTTDWaterRegions *OPENTTD_RUST_CALL openttd_rust_water_new(const struct OpenTTDSharedServices *, uint32_t, uint32_t);
 void OPENTTD_RUST_CALL openttd_rust_water_destroy(OpenTTDWaterRegions *);
 void OPENTTD_RUST_CALL openttd_rust_water_invalidate(OpenTTDWaterRegions *, const struct OpenTTDSharedServices *, uint32_t);
 void OPENTTD_RUST_CALL openttd_rust_water_print_debug_info(OpenTTDWaterRegions *, const struct OpenTTDSharedServices *, uint32_t);
 #ifdef __cplusplus
+/* The current map's owner, which Map::Allocate replaces; null before the first. */
+OpenTTDWaterRegions *OPENTTD_RUST_CALL openttd_rust_water_regions() noexcept;
 }
-#endif
-#ifdef __cplusplus
-OpenTTDWaterRegions *GetRustWaterRegions() noexcept;
 #endif
 #endif /* OPENTTD_RUST_WATER_REGIONS_FFI_H */

@@ -1,0 +1,44 @@
+[
+  {
+    "from": "rust/openttd-kernels/src/map_func.rs | impl MapStatics > fn load | allow clippy::inline_always",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/map_func.rs | impl MapStorage > fn load | allow clippy::inline_always",
+    "tool": "rust"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | _rust_map": 1,
+      "rust/expanded.rs | openttd_rust_map_allocate": 1,
+      "rust/expanded.rs | openttd_rust_water_regions": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "A getter returning the record's address, as openttd_rust_saved_scrollpos does, which would add a load to every tile access of the C++ drawing code. No existing export allocates the map or names the water regions' owner, which C++ held before.",
+    "kind": "growth",
+    "reason": "_rust_map is the map's storage, which the inline accessors of Tile and Map read and write in place. openttd_rust_map_allocate is Map::Allocate for InitializeGame and the native tests. openttd_rust_water_regions is the owner's address for the water service table and the two C++ facades of water_regions.cpp.",
+    "retirement_condition": "When no C++ reads a tile or a map dimension, no C++ calls Map::Allocate, and no C++ calls or fills a table with the water regions.",
+    "retiring_owner": "openttd_rust_map_allocate: phase 4 (InitializeGame, misc.cpp). _rust_map and openttd_rust_water_regions: phase 5 (the map headers of drawing and GUI code, misc_gui.cpp)."
+  },
+  {
+    "added": {
+      "abi-record-map.h": 29
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "The hand-written tile_storage_type.h and the OpenTTDMapStatics table of addresses, both deleted here.",
+    "kind": "growth",
+    "reason": "The generated C++ declaration of the map's record and its two tile records, which Rust now defines once and C++ reads and writes in place.",
+    "retirement_condition": "When no C++ reads a tile or a map dimension.",
+    "retiring_owner": "Phase 5 (the map headers of drawing and GUI code)"
+  },
+  {
+    "added": {
+      "src/tests/fixture_map.hpp": 3,
+      "src/tests/industry.cpp": 3
+    },
+    "counter": "tests_cpp",
+    "existing_alternatives": "The fixture's separate size and logarithms and the stubbed land-proportion slot, both of which this change removes.",
+    "kind": "growth",
+    "reason": "OpenTTDFixtureMap fills the one record its tables name instead of a table of addresses. The industry generation fixture runs over a copy of the map's record whose land count is its size, so that the ported land proportion scales nothing, as its deleted stub did.",
+    "retirement_condition": "fixture_map.hpp with the last fixture that includes it; the industry lines with that file.",
+    "retiring_owner": "#736 (the kept fixtures); #635 (src/tests/industry.cpp)"
+  }
+]

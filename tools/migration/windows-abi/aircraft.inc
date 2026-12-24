@@ -24,21 +24,32 @@ static struct AircraftBoundaryProbe {
 	OpenTTDVehicleCommonServices common{};
 	OpenTTDVehicleRefitServices refit{};
 	OpenTTDVehicleVisits visits{};
-	uint64_t blocks = UINT64_MAX;
 	unsigned orders = 0, deleted = 0, moves = 0, shadow_moves = 0;
 	OpenTTDConsistState consist{};
 
 
 	bool live = true;
 } aircraft_probe;
-/** The pool of station 7, the airport that both probes' aircraft target. */
-static const RustPoolDescriptor *const *AircraftStationPool()
+/** Station 7, the airport that both probes' aircraft target. */
+static OpenTTDBaseStation *AircraftStation()
+{
+	static const std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> station{openttd_rust_base_station_new(), openttd_rust_base_station_delete};
+	return station.get();
+}
+/** The pool of station 7, whose record gets an airport of type 0 with these members. */
+static const RustPoolDescriptor *const *AircraftStationPool(TileIndex tile, uint8_t size, AirportBlocks blocks)
 {
 	static FixtureStationPool stations;
-	static const std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> station{openttd_rust_base_station_new(), openttd_rust_base_station_delete};
+	OpenTTDBaseStation *station = AircraftStation();
 	station->index = StationID(7);
 	station->facilities = StationFacility::Airport;
-	stations.Put(7, station.get());
+	OpenTTDAirport &airport = station->airport;
+	airport.tile = tile;
+	airport.w = airport.h = size;
+	airport.type = 0;
+	airport.rotation = DIR_N;
+	airport.blocks = blocks;
+	stations.Put(7, station);
 	return &stations.address;
 }
 static void AircraftDirectBoundary()
@@ -138,10 +149,8 @@ static void AircraftDirectBoundary()
 	};
 	CHECK(openttd_test_aircraft_event(&leaves, p.vehicle, true));
 	CHECK(p.consist.cur_real_order_index == 1 && p.consist.cur_implicit_order_index == 1);
-	shared.station_pool = AircraftStationPool();
-	leaves.airport_tile = [](const OpenTTDBaseStation *) noexcept { return uint32_t{7}; };
+	shared.station_pool = AircraftStationPool(TileIndex{7}, 0, AirportBlocks{UINT64_MAX});
 	AircraftTestAirportFsm(&aircraft_probe);
-	leaves.airport_blocks = [](const OpenTTDBaseStation *) noexcept { CHECK(aircraft_probe.live); return &aircraft_probe.blocks; };
 	leaves.node = [](const void *ap, uint8_t) noexcept -> const void * { return ap; };
 	leaves.fta_blocks = [](const void *) noexcept { return uint64_t{1} << 9; };
 	vehicle.destroy = [](OpenTTDVehicle * handle) noexcept {
@@ -149,7 +158,7 @@ static void AircraftDirectBoundary()
 		auto v = aircraft_probe.vehicle;
 		CHECK(aircraft_probe.live && v.state->crashed_counter == 10002);
 		openttd_rust_aircraft_release_blocks(&aircraft_probe.leaves, v);
-		CHECK((aircraft_probe.blocks & ((uint64_t{1} << 8) | (uint64_t{1} << 9) | (uint64_t{1} << 29))) == 0);
+		CHECK((AircraftStation()->airport.blocks.base() & ((uint64_t{1} << 8) | (uint64_t{1} << 9) | (uint64_t{1} << 29))) == 0);
 		openttd_rust_vehicle_record_delete(aircraft_probe.states);
 		aircraft_probe.live = false;
 		aircraft_probe.deleted++;
@@ -160,7 +169,6 @@ static void AircraftDirectBoundary()
 	CHECK(!openttd_test_aircraft_event(&leaves, p.vehicle, false));
 	CHECK(!p.live && p.deleted == 1);
 	/* A disaster has its own flags and no Aircraft state, even with subtype zero. */
-	shared.map_max_x = shared.map_max_y = []() noexcept { return uint32_t{63}; };
 
 	p.record.subtype = 0; p.record.type = 4; p.record.direction = 4; p.record.z_pos = 0; p.record.cached_max_speed = 1;
 	uint8_t disaster_flags = 0;
@@ -223,11 +231,9 @@ static void AircraftPhaseBoundary()
 	p.record.subtype = 2;
 	p.order_owner->vehicle->current_order.Get() = p.order_owner->OrderAt(0);
 	p.vehicle.state->state = 14; p.vehicle.state->targetairport = 7;
-	s.station_pool = AircraftStationPool();
-	leaves.airport_tile = [](const OpenTTDBaseStation *) noexcept { return uint32_t{0}; }; leaves.rotation = [](const OpenTTDBaseStation *) noexcept { return uint8_t{0}; }; leaves.airport_width = leaves.airport_height = [](const OpenTTDBaseStation *) noexcept { return uint8_t{8}; };
+	s.station_pool = AircraftStationPool(TileIndex{0}, 8, {});
 	AircraftTestAirportFsm(&aircraft_probe);
 	leaves.moving = [](const void *, uint8_t) noexcept { return OpenTTDAircraftMoving{16, 0, 16, 0}; };
-	s.map_max_x = s.map_max_y = []() noexcept { return uint32_t{63}; };
 	static constexpr uint8_t plane_speed = 1;
 	static const OpenTTDSettingAddresses settings = [] { OpenTTDSettingAddresses a{}; a.plane_speed = &plane_speed; return a; }();
 	s.settings = &settings;
@@ -266,11 +272,10 @@ static void AircraftOwnership()
 {
 	const std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> states{openttd_rust_vehicle_record_new(nullptr, VEH_AIRCRAFT), openttd_rust_vehicle_record_delete};
 	OpenTTDAircraftState *state = states->aircraft;
-	std::unique_ptr<uint64_t, decltype(&openttd_rust_airport_blocks_destroy)> airport{openttd_rust_airport_blocks_new(), openttd_rust_airport_blocks_destroy};
-	CHECK(state->targetairport == 65535 && state->last_direction == 255 && state->cached_max_range_sqr == 0 && *airport == 0);
-	uint8_t &position = state->pos; uint16_t &counter = state->crashed_counter; uint64_t &blocks = *airport;
-	position = 255; counter = 65535; blocks = UINT64_MAX; state->cached_max_range = 65535; state->cached_max_range_sqr = UINT32_MAX;
-	CHECK(state->pos == 255 && state->crashed_counter == 65535 && *airport == UINT64_MAX && state->cached_max_range == 65535 && state->cached_max_range_sqr == UINT32_MAX);
+	CHECK(state->targetairport == 65535 && state->last_direction == 255 && state->cached_max_range_sqr == 0);
+	uint8_t &position = state->pos; uint16_t &counter = state->crashed_counter;
+	position = 255; counter = 65535; state->cached_max_range = 65535; state->cached_max_range_sqr = UINT32_MAX;
+	CHECK(state->pos == 255 && state->crashed_counter == 65535 && state->cached_max_range == 65535 && state->cached_max_range_sqr == UINT32_MAX);
 	std::printf("aircraft_airport_canonical_scalar_lifetime passed\n");
 }
 ABI_PROBE(AircraftDirectBoundary);

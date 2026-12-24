@@ -605,7 +605,7 @@ extern "C" fn map_town_index(tile: u32) -> u16 {
 fn house_map() -> (Vec<crate::map_func::BaseTileLayout>, TestTowns) {
     let mut base: Vec<_> = (0..4096)
         .map(|_| crate::map_func::BaseTileLayout {
-            kind: 0,
+            r#type: 0,
             height: 0,
             m2: 0,
             m1: 0,
@@ -614,7 +614,7 @@ fn house_map() -> (Vec<crate::map_func::BaseTileLayout>, TestTowns) {
             m5: 0,
         })
         .collect();
-    base[5].kind = crate::tile_type::TileType::MP_HOUSE.to_underlying() << 4;
+    base[5].r#type = crate::tile_type::TileType::MP_HOUSE.to_underlying() << 4;
     crate::map_func::fixture::set(
         crate::map_func::TileTypeAllocation {
             base: base.as_ptr(),
