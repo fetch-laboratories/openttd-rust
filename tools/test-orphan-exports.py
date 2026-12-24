@@ -443,7 +443,6 @@ class OrphanTests(unittest.TestCase):
             "Dead": "src/a.cpp:1",
             "CheckAbi_ship_cmd": "src/ship_cmd.cpp:9",
             "WinMain": "src/os/windows/win32_main.cpp:47",
-            "em_openttd_add_server": "src/network/network.cpp:1012",
         }
         self.assertEqual(ORPHANS.refused_uncalled(found), {"Dead": "src/a.cpp:1"})
 

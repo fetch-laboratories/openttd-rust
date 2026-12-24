@@ -2372,7 +2372,7 @@ class AnnotationCheckTests(unittest.TestCase):
         """Run 45903829551: one check's API error left a failure annotation that the
         later checks counted. Every annotation check is skipped, and named."""
         names = [
-            "platform / Check emscripten annotations",
+            "platform / Check windows annotations",
             "Check linux annotations",
             "platform / Check Annotations",
         ]

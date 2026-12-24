@@ -13,9 +13,6 @@
 #include "string_func.h"
 #include "fileio_func.h"
 #include <fstream>
-#ifdef __EMSCRIPTEN__
-#	include <emscripten.h>
-#endif
 
 #if (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 199309L) || (defined(_XOPEN_SOURCE) && _XOPEN_SOURCE >= 500)
 # include <unistd.h>
@@ -93,10 +90,6 @@ bool IniFile::SaveToDisk(const std::string &filename)
 	if (ec) {
 		Debug(misc, 0, "Renaming {} to {} failed; configuration not saved: {}", file_new, filename, ec.message());
 	}
-
-#ifdef __EMSCRIPTEN__
-	EM_ASM(if (window["openttd_syncfs"]) openttd_syncfs());
-#endif
 
 	return true;
 }

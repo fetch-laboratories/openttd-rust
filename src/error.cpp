@@ -50,7 +50,7 @@ void RustAssertFailed([[maybe_unused]] const char *expression, [[maybe_unused]] 
 	_wassert(std::wstring(text.begin(), text.end()).c_str(), std::wstring(path.begin(), path.end()).c_str(), line);
 #	elif defined(__APPLE__)
 	__assert_rtn(nullptr, path.c_str(), static_cast<int>(line), text.c_str());
-#	elif defined(__GLIBC__) || defined(__linux__) || defined(__EMSCRIPTEN__)
+#	elif defined(__GLIBC__) || defined(__linux__)
 	__assert_fail(text.c_str(), path.c_str(), line, nullptr);
 #	else
 	AssertFailedAt(text, line, path);

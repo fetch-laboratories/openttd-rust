@@ -60,9 +60,6 @@
 #include "../rust/services_saveload.h"
 
 #include <atomic>
-#ifdef __EMSCRIPTEN__
-#	include <emscripten.h>
-#endif
 
 #ifdef WITH_LZO
 #include <lzo/lzo1x.h>
@@ -1265,10 +1262,6 @@ static void SaveFileDone()
 
 	InvalidateWindowData(WC_STATUS_BAR, 0, SBI_SAVELOAD_FINISH);
 	_sl.saveinprogress = false;
-
-#ifdef __EMSCRIPTEN__
-	EM_ASM(if (window["openttd_syncfs"]) openttd_syncfs());
-#endif
 }
 
 /** Set the error message from outside of the actual loading/saving of the game (AfterLoadGame and friends) */
