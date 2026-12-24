@@ -8,7 +8,8 @@
 //! The ship pathfinding (`pathfinder/yapf/yapf_ship.cpp`) and its water region
 //! search (`yapf_ship_regions.cpp`), over YAPF's main loop (`yapf_base.rs`),
 //! tile origin (`yapf_common.rs`) and node list (`nodelist.rs`); and the
-//! ship's path cache, which the C++ `Ship` shell holds through `ShipPathCache`.
+//! ship's path cache, which the ship's Rust state holds and only a native probe
+//! reaches through the exports.
 //!
 //! Each entry is a synchronous call under the game-state mutex. A search loads
 //! the map descriptor and resolves the water region owner once, at entry, and
@@ -72,7 +73,7 @@ const MAX_NUMBER_OF_NODES: i32 = 65536;
 /// `ShipPathCache`: the trackdirs a ship follows before it searches again, last
 /// first. The original's `ShipPathElement` holds only its trackdir.
 #[derive(Default)]
-pub struct ShipPathCache(Vec<Trackdir>);
+pub struct ShipPathCache(pub(crate) Vec<Trackdir>);
 impl ShipPathCache {
     /// `empty`.
     pub(crate) fn empty(&self) -> bool {
@@ -1134,7 +1135,7 @@ pub(crate) fn find_water_region_path(
     path
 }
 
-/// `ShipPathCache::size` for C++.
+/// `ShipPathCache::size` for the kept native probe.
 ///
 /// # Safety
 /// `p` meets the module's path-cache contract.
@@ -1144,7 +1145,7 @@ pub unsafe extern "C" fn openttd_rust_ship_path_size(p: *const ShipPathCache) ->
     // SAFETY: The path-cache contract of this function.
     unsafe { &*p }.0.len()
 }
-/// `ShipPathCache::at` for C++.
+/// `ShipPathCache::at` for the kept native probe.
 ///
 /// # Safety
 /// `p` meets the module's path-cache contract.
@@ -1154,17 +1155,7 @@ pub unsafe extern "C" fn openttd_rust_ship_path_get(p: *const ShipPathCache, ind
     // SAFETY: The path-cache contract of this function.
     unsafe { &*p }.0[index].to_underlying()
 }
-/// `ShipPathCache::set` for C++.
-///
-/// # Safety
-/// `p` meets the module's path-cache contract.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export that borrows its path cache")]
-pub unsafe extern "C" fn openttd_rust_ship_path_set(p: *mut ShipPathCache, index: usize, td: u8) {
-    // SAFETY: The path-cache contract of this function.
-    unsafe { &mut *p }.0[index] = Trackdir::from_underlying(td);
-}
-/// `ShipPathCache::push_back` for C++.
+/// `ShipPathCache::push_back` for the kept native probe.
 ///
 /// # Safety
 /// `p` meets the module's path-cache contract.
@@ -1716,47 +1707,6 @@ mod tests {
         fn get(&self, name: usize) -> u64 {
             let i = Self::NAMES.iter().position(|&n| n == name).unwrap();
             witness::openttd_rust_witness_count(name) - self.0[i]
-        }
-    }
-
-    /// The path a ship owner holds, through the exports `ship.h` calls from save
-    /// and load: push, size and get, and save/load's staging write of one
-    /// element by index, which changes only that element.
-    #[test]
-    #[expect(unsafe_code, reason = "calls the path exports on a live ship owner")]
-    fn the_ship_owner_holds_its_path_through_the_save_load_exports() {
-        use super::{
-            openttd_rust_ship_path_get, openttd_rust_ship_path_push, openttd_rust_ship_path_set,
-            openttd_rust_ship_path_size,
-        };
-        let record = crate::vehicle_base::VehicleRecord::new(
-            ptr::null_mut(),
-            crate::vehicle_type::VehicleType::VEH_SHIP,
-        );
-        // SAFETY: The record is live until it is deleted below, and the path is
-        // its own, which no other reference reaches.
-        unsafe {
-            let path = crate::ship_control::openttd_rust_ship_state_path((*record).ship);
-            openttd_rust_ship_path_push(path, 255);
-            openttd_rust_ship_path_push(path, 13);
-            assert_eq!(openttd_rust_ship_path_size(path), 2);
-            assert_eq!(
-                (
-                    openttd_rust_ship_path_get(path, 0),
-                    openttd_rust_ship_path_get(path, 1)
-                ),
-                (255, 13)
-            );
-            openttd_rust_ship_path_set(path, 0, 2);
-            assert_eq!(openttd_rust_ship_path_size(path), 2);
-            assert_eq!(
-                (
-                    openttd_rust_ship_path_get(path, 0),
-                    openttd_rust_ship_path_get(path, 1)
-                ),
-                (2, 13)
-            );
-            crate::vehicle_base::VehicleRecord::delete(record);
         }
     }
 

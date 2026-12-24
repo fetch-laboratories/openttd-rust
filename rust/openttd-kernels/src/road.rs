@@ -691,7 +691,7 @@ macro_rules! service {
 
 /// A road vehicle part: its live record and the road state it holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Part {
+pub(crate) struct Part {
     v: VehicleRef,
     s: NonNull<State>,
 }
@@ -714,7 +714,7 @@ impl Part {
     }
     /// The road vehicle record `v` with the road owner its record names.
     #[inline]
-    fn of(v: VehicleRef) -> Self {
+    pub(crate) fn of(v: VehicleRef) -> Self {
         Self::new(v, v.road())
     }
     /// `RoadVehicle::Next`.
@@ -733,7 +733,7 @@ impl Part {
         crate::ground_vehicle::Owner::for_road(self.v.ground(), self.s.as_ptr())
     }
     /// `RoadVehicle::state`, through the shared field accessor.
-    fn state(self) -> u8 {
+    pub(crate) fn state(self) -> u8 {
         // SAFETY: A live serialized road owner; one scalar read.
         unsafe { state(self.s.as_ptr()) }
     }
@@ -742,7 +742,7 @@ impl Part {
         // SAFETY: A live serialized road owner; one scalar read.
         unsafe { is_in_depot(self.s.as_ptr()) }
     }
-    fn set_state(self, value: u8) {
+    pub(crate) fn set_state(self, value: u8) {
         // SAFETY: A live serialized road owner; one scalar store.
         unsafe { set_state(self.s.as_ptr(), value) }
     }
@@ -750,7 +750,7 @@ impl Part {
         // SAFETY: A live serialized road owner; one scalar read.
         unsafe { frame(self.s.as_ptr()) }
     }
-    fn set_frame(self, value: u8) {
+    pub(crate) fn set_frame(self, value: u8) {
         // SAFETY: A live serialized road owner; one scalar store.
         unsafe { set_frame(self.s.as_ptr(), value) }
     }
@@ -758,34 +758,34 @@ impl Part {
         // SAFETY: A live serialized road owner; one scalar read.
         unsafe { blocked_ctr(self.s.as_ptr()) }
     }
-    fn set_blocked_ctr(self, blocked_ctr: u16) {
+    pub(crate) fn set_blocked_ctr(self, blocked_ctr: u16) {
         write_field!(self.s.as_ptr(), fields.blocked_ctr, blocked_ctr);
     }
     fn overtaking(self) -> u8 {
         // SAFETY: A live serialized road owner; one scalar read.
         unsafe { overtaking(self.s.as_ptr()) }
     }
-    fn set_overtaking(self, overtaking: u8) {
+    pub(crate) fn set_overtaking(self, overtaking: u8) {
         write_field!(self.s.as_ptr(), fields.overtaking, overtaking);
     }
     fn overtaking_ctr(self) -> u8 {
         // SAFETY: A live serialized road owner; one scalar read.
         unsafe { overtaking_ctr(self.s.as_ptr()) }
     }
-    fn set_overtaking_ctr(self, overtaking_ctr: u8) {
+    pub(crate) fn set_overtaking_ctr(self, overtaking_ctr: u8) {
         write_field!(self.s.as_ptr(), fields.overtaking_ctr, overtaking_ctr);
     }
     fn crashed_ctr(self) -> u16 {
         // SAFETY: A live serialized road owner; one scalar read.
         unsafe { crashed_ctr(self.s.as_ptr()) }
     }
-    fn set_crashed_ctr(self, crashed_ctr: u16) {
+    pub(crate) fn set_crashed_ctr(self, crashed_ctr: u16) {
         write_field!(self.s.as_ptr(), fields.crashed_ctr, crashed_ctr);
     }
     fn reverse_ctr(self) -> u8 {
         read_field!(self.s.as_ptr(), fields.reverse_ctr)
     }
-    fn set_reverse_ctr(self, reverse_ctr: u8) {
+    pub(crate) fn set_reverse_ctr(self, reverse_ctr: u8) {
         write_field!(self.s.as_ptr(), fields.reverse_ctr, reverse_ctr);
     }
     /// `path.empty()`.

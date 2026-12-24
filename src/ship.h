@@ -15,35 +15,13 @@
 
 void GetShipSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
 
-/** Element of the ShipPathCache. */
-struct ShipPathElement {
-	Trackdir trackdir = INVALID_TRACKDIR; ///< Trackdir for this element.
-
-	constexpr ShipPathElement() {}
-	constexpr ShipPathElement(Trackdir trackdir) : trackdir(trackdir) {}
-};
-
 #include "rust/ship_yapf_ffi.h"
 #include "rust/ship_control_ffi.h"
-/** A view of the cached path that the ship's Rust owner holds, for save/load. */
-class ShipPathCache {
-	OpenTTDShipPath *owner;
-public:
-	explicit ShipPathCache(OpenTTDShipPath *owner) : owner(owner) {}
-	ShipPathCache(const ShipPathCache &) = delete;
-	ShipPathCache &operator=(const ShipPathCache &) = delete;
-	size_t size() const { return openttd_rust_ship_path_size(this->owner); }
-	ShipPathElement at(size_t index) const { return static_cast<Trackdir>(openttd_rust_ship_path_get(this->owner, index)); }
-	void set(size_t index, ShipPathElement element) { openttd_rust_ship_path_set(this->owner, index, element.trackdir); }
-	void push_back(ShipPathElement element) { openttd_rust_ship_path_push(this->owner, element.trackdir); }
-};
-
 /**
  * All ships have this type.
  */
 struct Ship final : public SpecializedVehicle<Ship, VEH_SHIP> {
 	OpenTTDShipState *GetRustState() const { return this->record->ship; }
-	ShipPathCache GetPath() const { return ShipPathCache(openttd_rust_ship_state_path(this->GetRustState())); } ///< Cached path.
 	TrackBits GetState() const
 	{
 		return static_cast<TrackBits>(this->GetRustState()->state);
@@ -100,21 +78,4 @@ struct Ship final : public SpecializedVehicle<Ship, VEH_SHIP> {
 	void SetDestTile(TileIndex tile) override;
 };
 
-/** Nested save staging exists only during save/load. */
-class ShipStateScope {
-	static inline ShipStateScope *active = nullptr;
-	ShipStateScope *previous;
-	Ship *ship;
-	bool loading;
-	uint8_t state, rotation;
-public:
-	ShipStateScope(Ship *s, bool loading) : previous(active), ship(s), loading(loading), state(s->GetState()), rotation(s->GetRotation()) { active = this; }
-	~ShipStateScope()
-	{
-		if (this->loading) { this->ship->SetState(static_cast<TrackBits>(state)); this->ship->SetRotation(static_cast<Direction>(rotation)); }
-		active = this->previous;
-	}
-	static uint8_t &State() { return active->state; }
-	static uint8_t &Rotation() { return active->rotation; }
-};
 #endif /* SHIP_H */

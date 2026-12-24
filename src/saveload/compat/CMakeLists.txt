@@ -3,5 +3,4 @@ add_files(
     settings_sl_compat.h
     station_sl_compat.h
     town_sl_compat.h
-    vehicle_sl_compat.h
 )

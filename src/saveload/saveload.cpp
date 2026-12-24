@@ -367,7 +367,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	/* These define the chunks */
 	extern const ChunkHandlerTable _gamelog_chunk_handlers;
 	extern const ChunkHandlerTable _setting_chunk_handlers;
-	extern const ChunkHandlerTable _veh_chunk_handlers;
 	extern const ChunkHandlerTable _waypoint_chunk_handlers;
 	extern const ChunkHandlerTable _town_chunk_handlers;
 	extern const ChunkHandlerTable _station_chunk_handlers;
@@ -377,7 +376,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	static const ChunkHandlerTable _chunk_handler_tables[] = {
 		_gamelog_chunk_handlers,
 		_setting_chunk_handlers,
-		_veh_chunk_handlers,
 		_waypoint_chunk_handlers,
 		_town_chunk_handlers,
 		_station_chunk_handlers,

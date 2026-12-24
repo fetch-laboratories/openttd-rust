@@ -74,10 +74,12 @@ pub(crate) mod station_sl;
 pub(crate) mod storage_sl;
 pub(crate) mod story_sl;
 pub(crate) mod strings_sl;
+mod struct_vector;
 pub(crate) mod subsidy_sl;
 #[cfg(test)]
 pub(crate) mod test_codec;
 pub(crate) mod town_sl;
+pub(crate) mod vehicle_sl;
 pub(crate) mod water_regions_sl;
 
 use chunks::{Chunk, ChunkHandler};
@@ -231,6 +233,10 @@ impl SaveLoadVersion {
     /// 6.0  1721
     /// 6.1  1768
     const SLV_6: Self = Self(6);
+    /// 7.0  1770
+    const SLV_7: Self = Self(7);
+    /// 8.0  1786
+    const SLV_8: Self = Self(8);
     /// 9.0  1909
     const SLV_9: Self = Self(9);
     /// 10.0  2030
@@ -245,6 +251,8 @@ impl SaveLoadVersion {
     const SLV_16: Self = Self(16);
     /// 19 3396
     const SLV_19: Self = Self(19);
+    /// 20    3403
+    const SLV_20: Self = Self(20);
     /// 25    4259
     const SLV_25: Self = Self(25);
     /// 26    4466
@@ -253,10 +261,14 @@ impl SaveLoadVersion {
     const SLV_31: Self = Self(31);
     /// 34 6455
     const SLV_34: Self = Self(34);
+    /// 35    6602
+    const SLV_35: Self = Self(35);
     /// 36    6624
     const SLV_36: Self = Self(36);
     /// 37    7182
     const SLV_37: Self = Self(37);
+    /// 40    7326
+    const SLV_40: Self = Self(40);
     /// 42    7573
     const SLV_42: Self = Self(42);
     /// 44    8144
@@ -267,10 +279,14 @@ impl SaveLoadVersion {
     const SLV_46: Self = Self(46);
     /// 49 8969
     pub(crate) const SLV_49: Self = Self(49);
+    /// 51    8978
+    const SLV_51: Self = Self(51);
     /// 55    9638
     const SLV_55: Self = Self(55);
-    /// 58 9762
+    /// 58    9762
     const SLV_58: Self = Self(58);
+    /// 59    9779
+    const SLV_59: Self = Self(59);
     /// 60    9874
     const SLV_60: Self = Self(60);
     /// 61    9892
@@ -305,9 +321,11 @@ impl SaveLoadVersion {
     const SLV_84: Self = Self(84);
     /// 85 11874
     const SLV_85: Self = Self(85);
+    /// 88   12134
+    const SLV_88: Self = Self(88);
     /// 94 12816
     const SLV_94: Self = Self(94);
-    /// 100 13952
+    /// 100   13952
     const SLV_100: Self = Self(100);
     /// 101   14233
     const SLV_101: Self = Self(101);
@@ -315,6 +333,8 @@ impl SaveLoadVersion {
     const SLV_102: Self = Self(102);
     /// 104   14735
     const SLV_104: Self = Self(104);
+    /// 105   14803
+    const SLV_105: Self = Self(105);
     /// 107 15027
     const SLV_107: Self = Self(107);
     /// 108   15045
@@ -331,8 +351,14 @@ impl SaveLoadVersion {
     const SLV_125: Self = Self(125);
     /// 126   17433
     const SLV_126: Self = Self(126);
+    /// 129   18292
+    const SLV_129: Self = Self(129);
+    /// 131   18481
+    const SLV_131: Self = Self(131);
     /// 136   18764
     const SLV_136: Self = Self(136);
+    /// 139   19346
+    const SLV_139: Self = Self(139);
     /// 141   19799
     const SLV_141: Self = Self(141);
     /// 142   20003
@@ -343,18 +369,24 @@ impl SaveLoadVersion {
     const SLV_148: Self = Self(148);
     /// 151   20918
     const SLV_151: Self = Self(151);
+    /// 152   21171
+    const SLV_152: Self = Self(152);
     /// 155   21453
     const SLV_155: Self = Self(155);
     /// 156 21728
     const SLV_156: Self = Self(156);
     /// 157   21862
     const SLV_157: Self = Self(157);
+    /// 158   21933
+    const SLV_158: Self = Self(158);
     /// 161   22567
     const SLV_161: Self = Self(161);
     /// 162   22713
     const SLV_162: Self = Self(162);
     /// 164   23290
     const SLV_164: Self = Self(164);
+    /// 167   23504
+    const SLV_167: Self = Self(167);
     /// 169  23816
     const SLV_169: Self = Self(169);
     /// 170 23826
@@ -363,6 +395,8 @@ impl SaveLoadVersion {
     const SLV_171: Self = Self(171);
     /// 172   23947
     const SLV_172: Self = Self(172);
+    /// 174   23973   1.2.x
+    const SLV_174: Self = Self(174);
     /// 175   24136
     const SLV_175: Self = Self(175);
     /// 176   24446
@@ -389,6 +423,8 @@ impl SaveLoadVersion {
     pub(crate) const SLV_192: Self = Self(192);
     /// 193   26802
     const SLV_193: Self = Self(193);
+    /// 194   26881 v1.5
+    const SLV_194: Self = Self(194);
     /// 197   27978 v1.8
     const SLV_197: Self = Self(197);
     /// 199  PR#6802 Extend cargotypes to 64
@@ -397,14 +433,22 @@ impl SaveLoadVersion {
     const SLV_EXTEND_PERSISTENT_STORAGE: Self = Self(201);
     /// 202  PR#6867 Increase industry cargo slots to 16 in, 16 out
     const SLV_EXTEND_INDUSTRY_CARGO_SLOTS: Self = Self(202);
+    /// 203  PR#7072 Add path cache for ships
+    const SLV_SHIP_PATH_CACHE: Self = Self(203);
+    /// 204  PR#7065 Add extra rotation stages for ships.
+    const SLV_SHIP_ROTATION: Self = Self(204);
     /// 205  PR#7108 Livery storage change and group liveries.
     const SLV_GROUP_LIVERIES: Self = Self(205);
     /// 207  PR#7175 v1.9  Cargo monitor data packing fix to support 64 cargotypes.
     const SLV_FIX_CARGO_MONITOR: Self = Self(207);
     /// 210  PR#7234 Company stations can serve industries with attached neutral stations.
     const SLV_SERVE_NEUTRAL_INDUSTRIES: Self = Self(210);
+    /// 211  PR#7261 Add path cache for road vehicles.
+    const SLV_ROADVEH_PATH_CACHE: Self = Self(211);
     /// 287  PR#7912 and PR#8115 GS industry control.
     const SLV_GS_INDUSTRY_CONTROL: Self = Self(287);
+    /// 288  PR#8591 Desync safe motion counter
+    const SLV_VEH_MOTION_COUNTER: Self = Self(288);
     /// 289  PR#8576 v1.11.0-RC1  Additional GS text for industries.
     const SLV_INDUSTRY_TEXT: Self = Self(289);
     /// 292  PR#9081 Configurable subsidy duration.
@@ -422,6 +466,8 @@ impl SaveLoadVersion {
     const SLV_LINKGRAPH_TRAVEL_TIME: Self = Self(297);
     /// 300  PR#10035 Make tick counter 64bit to avoid wrapping.
     const SLV_U64_TICK_COUNTER: Self = Self(300);
+    /// 301  PR#9693 Store tick of last loading for vehicles.
+    const SLV_LAST_LOADING_TICK: Self = Self(301);
     /// 304  PR#10314 Explicitly store link graph edges destination, PR#10471 `int64_t` instead
     /// of `uint64_t` league rating
     const SLV_LINKGRAPH_EDGES: Self = Self(304);
@@ -429,30 +475,44 @@ impl SaveLoadVersion {
     const SLV_MORE_CARGO_AGE: Self = Self(307);
     /// 309  PR#10653 Removal of individual AI start dates and added a generic one.
     const SLV_AI_START_DATE: Self = Self(309);
+    /// 310  PR#10701 Extend vehicle random bits.
+    const SLV_EXTEND_VEHICLE_RANDOM: Self = Self(310);
     /// 311  PR#10672 Extend entity mapping range.
     const SLV_EXTEND_ENTITY_MAPPING: Self = Self(311);
+    /// 312  PR#10798 Explicit storage of disaster vehicle state.
+    const SLV_DISASTER_VEH_STATE: Self = Self(312);
     /// 313  PR#10719 Add an unique ID to every savegame (used to deduplicate surveys).
     const SLV_SAVEGAME_ID: Self = Self(313);
     /// 315  PR#10853 Industry accepts/produced data reorganised.
     const SLV_INDUSTRY_CARGO_REORGANISE: Self = Self(315);
     /// 316  PR#11112 Rename days in transit to (cargo) periods in transit.
     const SLV_PERIODS_IN_TRANSIT_RENAME: Self = Self(316);
+    /// 317  PR#11124 Added stable `date_of_last_service` to avoid `NewGRF` trouble.
+    const SLV_NEWGRF_LAST_SERVICE: Self = Self(317);
     /// 318  PR#11276 Remove `loaded_at_xy` variable from `CargoPacket`.
     const SLV_REMOVE_LOADED_AT_XY: Self = Self(318);
     /// 319  PR#11283 `CargoPacket` now tracks how far it travelled inside a vehicle.
     const SLV_CARGO_TRAVELLED: Self = Self(319);
     /// 320  PR#11346 Add cheat to fix station ratings at 100%.
     const SLV_STATION_RATING_CHEAT: Self = Self(320);
+    /// 321  PR#11468 Convert timetable start from a date to ticks.
+    const SLV_TIMETABLE_START_TICKS: Self = Self(321);
     /// 322  PR#11557 Fix for missing convert timetable start from a date to ticks.
     const SLV_TIMETABLE_START_TICKS_FIX: Self = Self(322);
+    /// 323  PR#11435 Convert timetable current order time to ticks.
+    const SLV_TIMETABLE_TICKS_TYPE: Self = Self(323);
     /// 326  PR#10700 Split calendar and economy timers and dates.
     const SLV_ECONOMY_DATE: Self = Self(326);
     /// 328  PR#11428 Add `sub_date_fract` to measure calendar days.
     const SLV_CALENDAR_SUB_DATE_FRACT: Self = Self(328);
     /// 330 PR#11224 Separate max loan for each company.
     const SLV_MAX_LOAN_FOR_COMPANY: Self = Self(330);
+    /// 331  PR#11945 Allow unbunching shared order vehicles at a depot.
+    const SLV_DEPOT_UNBUNCHING: Self = Self(331);
     /// 332  PR#12003 Config of running AI is stored inside Company.
     const SLV_AI_LOCAL_CONFIG: Self = Self(332);
+    /// 334  PR#12141 v14.0 Add vehicle age in economy year, for profit stats minimum age
+    const SLV_VEHICLE_ECONOMY_AGE: Self = Self(334);
     /// 335 PR#12337 Saving of list of client keys that are allowed to join this company.
     const SLV_COMPANY_ALLOW_LIST: Self = Self(335);
     /// 336  PR#12297 Add per-company group numbers.
@@ -461,6 +521,8 @@ impl SaveLoadVersion {
     const SLV_COMPANY_ALLOW_LIST_V2: Self = Self(341);
     /// 343  PR#10541 Industry production history.
     const SLV_PRODUCTION_HISTORY: Self = Self(343);
+    /// 346  PR#12345 Vehicle path cache format changed.
+    const SLV_PATH_CACHE_FORMAT: Self = Self(346);
     /// 349 PR#13448 Fix savegame storage for company inaugurated year in wallclock mode.
     const SLV_COMPANY_INAUGURATED_PERIOD_V2: Self = Self(349);
     /// 350  PR#13499 Encoded String format changed.
@@ -475,6 +537,8 @@ impl SaveLoadVersion {
     const SLV_INDUSTRY_NUM_VALID_HISTORY: Self = Self(356);
     /// 357  PR#14321 Add per-industry history of cargo delivered and waiting.
     const SLV_INDUSTRY_ACCEPTED_HISTORY: Self = Self(357);
+    /// 362  PR#14357 Train engines can have multiple railtypes.
+    const SLV_ENGINE_MULTI_RAILTYPE: Self = Self(362);
     /// Current savegame version of `OpenTTD`: `SAVEGAME_VERSION` in `saveload.cpp`, one below
     /// `SL_MAX_VERSION` (363).
     pub(crate) const SAVEGAME_VERSION: Self = Self(362);

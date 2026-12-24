@@ -81,6 +81,4 @@ void ConnectMultiheadedTrains();
 extern SavegameType _savegame_type;
 extern uint32_t _ttdp_version;
 
-Order UnpackOldOrder(uint16_t packed);
-
 #endif /* SAVELOAD_INTERNAL_H */
