@@ -108,6 +108,7 @@ RoadTypes GetCompanyRoadTypes(CompanyID company, bool introduces = true);
 RoadTypes GetRoadTypes(bool introduces);
 RoadTypes AddDateIntroducedRoadTypes(RoadTypes current, TimerGameCalendar::Date date);
 
+void UpdateLevelCrossing(TileIndex tile, bool sound = true, bool force_bar = false);
 
 struct TileInfo;
 enum class Roadside : uint8_t;
