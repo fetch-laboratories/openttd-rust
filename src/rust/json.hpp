@@ -4,6 +4,7 @@
 #define RUST_JSON_HPP
 #include "byte_span_ffi.h"
 #include "call_ffi.h"
+#include "string_services.h"
 
 /** A JSON value. */
 struct OpenTTDRustJson;
@@ -41,12 +42,6 @@ inline OpenTTDByteSpan RustJsonSpan(std::string_view text)
 inline std::string_view RustJsonText(OpenTTDByteSpan span)
 {
 	return {reinterpret_cast<const char *>(span.data), span.size};
-}
-
-/** The sink of the entries that write a text: append to the std::string \a target. */
-inline void OPENTTD_RUST_CALL RustJsonSink(void *target, const uint8_t *bytes, size_t length) noexcept
-{
-	static_cast<std::string *>(target)->append(reinterpret_cast<const char *>(bytes), length);
 }
 
 /** Throw an error whose \a message ends with the type of \a value. */
@@ -163,7 +158,7 @@ public:
 	std::string Dump(int indent) const
 	{
 		std::string text;
-		if (openttd_rust_json_dump(this->value, indent, RustJsonSink, &text) == 0) throw JsonError(text);
+		if (openttd_rust_json_dump(this->value, indent, RustStringAppend, &text) == 0) throw JsonError(text);
 		return text;
 	}
 };

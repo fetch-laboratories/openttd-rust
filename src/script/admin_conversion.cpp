@@ -93,7 +93,7 @@ std::optional<std::string> ScriptAdminMakeJSON(HSQUIRRELVM vm, SQInteger index, 
 	if (!RunAdminConversion(engine, vm)) return std::nullopt;
 
 	std::string text;
-	if (openttd_rust_admin_conversion_dump(engine.get(), RustJsonSink, &text) == 0) throw JsonError(text);
+	if (openttd_rust_admin_conversion_dump(engine.get(), RustStringAppend, &text) == 0) throw JsonError(text);
 	return text;
 }
 
