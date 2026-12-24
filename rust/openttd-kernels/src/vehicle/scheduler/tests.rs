@@ -668,16 +668,8 @@ mod pool {
         base_viewport: viewport,
         destroy: destroy_effect,
         newgrf: resolver,
-        record_from_shell,
         ..VEHICLE
     };
-    #[expect(unsafe_code, reason = "reads Shell::index of a live shell")]
-    extern "C" fn record_from_shell(
-        shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
-    ) -> *mut VehicleRecord {
-        // SAFETY: The station's queue holds this test's live shells.
-        record(unsafe { (*shell.cast::<Shell>()).index })
-    }
     #[expect(
         unsafe_code,
         reason = "reads Shell::index through the live VehicleRecord's shell pointer"
@@ -908,12 +900,12 @@ mod pool {
         let _pool = new_pool();
         GROWTH.set(usize::MAX);
         MUTATE.set(false);
-        let shell = new_vehicle(0);
+        new_vehicle(0);
         VehicleRef::of(record(0)).set_load_unload_ticks(2);
         let (stations, _) = crate::test_kit::TestStations::one(
             crate::station_type::StationID::from_base(5),
             |st| {
-                crate::station_service::fixture::queue(st, shell.cast());
+                crate::station_service::fixture::queue(st, record(0));
             },
         );
         STATION_POOL.set(stations);

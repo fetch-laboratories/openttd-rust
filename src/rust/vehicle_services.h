@@ -35,8 +35,6 @@ inline Vehicle *VehicleOf(OpenTTDVehicle *v) noexcept { return Vehicle::FromReco
 inline const Vehicle *VehicleOf(const OpenTTDVehicle *v) noexcept { return Vehicle::FromRecord(v); }
 
 inline void RustGroundSetFirstEngine(GroundVehicleCache *cache, EngineID engine) noexcept { cache->first_engine = engine.base(); }
-/** `&v->fill_percent_te_id`, for immediate access only. */
-inline TextEffectID *RustVehicleFillPercentTeId(OpenTTDVehicle *v) noexcept { return &v->fill_percent_te_id; }
 inline void RustVehicleInvalidateDepotTile(TileIndex tile) noexcept { InvalidateWindowData(WC_VEHICLE_DEPOT, tile); }
 inline void RustVehicleInvalidateDepot(const Vehicle *v) noexcept { RustVehicleInvalidateDepotTile(v->GetTile()); }
 template <class T> inline void RustVehicleUpdateViewport(T *v, bool update_delta, bool force) noexcept { v->UpdateViewport(update_delta, force); }
@@ -70,12 +68,6 @@ inline uint32_t RustVehicleBaseCrash(OpenTTDVehicle *v, bool flooded) noexcept {
 inline uint8_t RustVehicleOwner(const Vehicle *v) noexcept { return v->GetOwner().base(); }
 inline void RustWriteVehicleStatus(Vehicle *v, VehStates status) noexcept { v->SetVehStatus(status); }
 inline void RustWriteVehicleTile(Vehicle *v, TileIndex tile) noexcept { v->SetTile(tile); }
-template <typename Handle> inline uint32_t RustVehicleIndex(Handle v) noexcept
-{
-	if constexpr (std::is_same_v<std::remove_cv_t<std::remove_pointer_t<Handle>>, OpenTTDVehicle>) return VehicleOf(v)->index.base();
-	else return static_cast<const Vehicle *>(static_cast<const void *>(v))->index.base();
-}
-inline uint32_t RustVehicleIndexOpaque(const void *v) noexcept { return RustVehicleIndex(v); }
 inline void RustVehicleSetEngine(OpenTTDVehicle *v, uint16_t engine) noexcept { VehicleOf(v)->SetEngineType(EngineID(engine)); }
 inline void RustVehicleSetOwner(OpenTTDVehicle *v, uint8_t owner) noexcept { VehicleOf(v)->SetOwner(Owner(owner)); }
 inline uint16_t RustVehicleEngineID(const Vehicle *v) noexcept { return v->GetEngineType().base(); }
@@ -88,9 +80,6 @@ inline void RustWriteVehicleY(Vehicle *v, int32_t y) noexcept { v->Record().y_po
 inline void RustWriteVehicleZ(Vehicle *v, int32_t z) noexcept { v->Record().z_pos = z; }
 
 
-/** Base vehicle cargo and articulated fields shared by loading and link refresh. */
-inline CargoPayment *RustVehicleGetPayment(OpenTTDVehicle *handle) noexcept { return handle->cargo_payment; }
-inline void OPENTTD_RUST_CALL RustVehicleSetPayment(OpenTTDVehicle *handle, CargoPayment *payment) noexcept { handle->cargo_payment = payment; }
 
 
 

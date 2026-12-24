@@ -104,8 +104,6 @@ static void OPENTTD_RUST_CALL VehicleSvcDestroy(OpenTTDVehicle *v) noexcept { de
 
 static_assert(AIR_SHADOW == 4);
 
-static OpenTTDVehicle *VehicleRecordFromShell(void *shell) noexcept { return shell == nullptr ? nullptr : static_cast<Vehicle *>(shell)->record; }
-
 constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.base_viewport = VehicleSvcBaseViewport,
 	.can_allocate = RustVehicleCanAllocate,
@@ -119,7 +117,6 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.play_leave_station_sound = RustVehiclePlayLeaveSound,
 	.play_sound = VehicleSvcPlaySound,
 	.play_vehicle_sound = VehicleSvcPlayVehicleSound,
-	.record_from_shell = VehicleRecordFromShell,
 	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, GRFBug bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), bug, critical); },
 	.update_delta = RustVehicleUpdateDelta<OpenTTDVehicle *>,
 	.visits = RustVehicleVisits,

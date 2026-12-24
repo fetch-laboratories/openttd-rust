@@ -2787,9 +2787,6 @@ mod evidence_tests {
         /// A takeover's vehicles, whose native shells carry their pool index.
         static SHELLS: RefCell<Vec<*mut crate::vehicle_base::VehicleRecord>> = const { RefCell::new(Vec::new()) };
     }
-    fn shell_index(shell: *mut ()) -> usize {
-        shell.addr() - 1
-    }
     thread_local! {
         /// The takeover's vehicle pool descriptor, whose address the scheduler table names.
         static TAKEOVER_POOL_VIEW: Cell<*const crate::pool::PoolDescriptor> =
@@ -2802,12 +2799,6 @@ mod evidence_tests {
     }
     extern "C" fn never(_: crate::vehicle::VehicleRef) -> bool {
         false
-    }
-    extern "C" fn record_from_shell(
-        shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
-    ) -> *mut crate::vehicle_base::VehicleRecord {
-        trace(format!("resolve {}", shell_index(shell.cast())));
-        SHELLS.with_borrow(|s| s[shell_index(shell.cast())])
     }
     /// The vehicle's stored service interval, traced with the current company where its
     /// details window is marked dirty, after the store.
@@ -2867,7 +2858,6 @@ mod evidence_tests {
         let vehicles = leak(crate::vehicle::VehicleServices {
             newgrf: takeover_newgrf,
             destroy: destroy_vehicle,
-            record_from_shell,
             orders: takeover_orders,
             maintenance: leak(crate::vehicle::maintenance::Services {
                 ..crate::test_tables::MAINTENANCE

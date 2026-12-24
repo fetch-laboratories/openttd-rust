@@ -177,7 +177,6 @@ pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::Vehi
     play_leave_station_sound: unreachable1,
     play_sound: unreachable2,
     play_vehicle_sound: unreachable2,
-    record_from_shell: unreachable1,
     show_newgrf_vehicle_error: unreachable5,
     update_delta: unreachable1,
     visits: unreachable0,

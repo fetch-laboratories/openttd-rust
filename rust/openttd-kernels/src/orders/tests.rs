@@ -67,11 +67,6 @@ fn slot(index: usize) -> PoolSlot {
     assert!(index < SLOTS);
     POOL_OWNER.with_borrow(|pool| pool.as_ref().expect("fixture pool").slot(index))
 }
-extern "C" fn record_from_shell(
-    shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
-) -> *mut VehicleRecord {
-    slot(shell.addr() - 1).record.cast()
-}
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
     ptr::from_ref(&TABLE)
@@ -132,14 +127,6 @@ static FAKE_COSTS: CommandCostServices = crate::test_kit::FAKE_COMMAND_COSTS;
 /// Name the fixture vehicle `index`.
 pub(crate) fn set_name(index: usize, name: &[u8]) {
     VehicleRef::of(slot(index).record.cast()).set_name(ByteSpan::of(name));
-}
-/// `v->index` of a fixture vehicle's shell, for the codec's reference saving.
-pub(crate) extern "C" fn shell_index(shell: *const c_void) -> u32 {
-    u32::try_from(shell.addr() - 1).unwrap()
-}
-/// The record of the fixture vehicle `index`, for the codec's pointer fixing.
-pub(crate) extern "C" fn record_at(index: usize) -> *mut c_void {
-    slot(index).record
 }
 
 /// `_networking` and `_network_server` for the orders tables this thread's fixtures make.
@@ -274,7 +261,6 @@ pub(crate) fn leaves() -> Fixture {
     let base = leak(crate::vehicle::VehicleServices {
         maintenance,
         newgrf,
-        record_from_shell,
         ..crate::test_tables::VEHICLE
     });
     let leaves = leak(Leaves {
