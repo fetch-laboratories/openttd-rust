@@ -103,7 +103,9 @@ def compile_errors(repository: Path, commit: str, folder: Path) -> str | None:
     tree = check_out(repository, commit, folder)
     env = migration.environment() | {"CARGO_TARGET_DIR": str(folder / "target")}
     log = folder / "check.log"
-    with log.open("w") as output:
+    # The queue waits for this compile, which takes no build slot.
+    slots = migration.COMMON_LOCAL / migration.BUILD_SLOTS
+    with validation_execution.weighted(slots), log.open("w") as output:
         code = subprocess.run(
             [*COMMAND, "--message-format", "short"],
             cwd=tree,

@@ -104,6 +104,13 @@ pub(crate) fn instance(company: CompanyID) -> *mut Host {
     unsafe { (*slot(company)).instance }
 }
 
+/// `AI::GetInfo`: the info of `company`'s running AI, or null.
+#[expect(unsafe_code, reason = "reads the process-wide core")]
+pub(crate) fn get_info(company: CompanyID) -> *mut Info {
+    // SAFETY: The module's contract; one field-sized read.
+    unsafe { (*slot(company)).info }
+}
+
 /// `Company::Get(company)`'s assertion: `index < first_unused`.
 fn assert_company_get(company: CompanyID) {
     native_assert!(

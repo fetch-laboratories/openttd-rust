@@ -35,6 +35,7 @@ use crate::settings_type::SettingAddresses;
 use crate::test_tables::{MOVEMENT, SHARED, TRAIN_LEAVES, VEHICLE};
 use crate::tile_type::TileIndex;
 use crate::track_type::TrackBits;
+use crate::vehicle::occupancy::fixture::free_vehicle;
 use crate::vehicle::occupancy::update_vehicle_tile_hash;
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
@@ -387,11 +388,11 @@ impl Drop for Fixture {
             w.records = [null_mut(); VEHICLES];
             w.base = null_mut();
         });
-        // SAFETY: Each allocation was made by `Fixture::new` and is released once; the
-        // vehicles left the tile index after the last trial.
+        // SAFETY: Each allocation was made by `Fixture::new` and is released once, under the
+        // test's lock. A trial that fails leaves its vehicles in the tile index.
         unsafe {
             for record in self.records {
-                VehicleRecord::delete(record);
+                free_vehicle(record);
             }
             drop(Box::from_raw(self.base));
             drop(Box::from_raw(self.extended));

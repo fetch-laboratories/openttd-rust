@@ -79,7 +79,7 @@ unsafe extern "C" fn invalidate_vehicle_order(v: *mut VehicleRecord, data: i32) 
     INVALIDATED.with_borrow_mut(|i| i.push((VehicleRef::of(v).index().base(), data)));
 }
 /// `Vehicle::Iterate(from)` over the fixture pool.
-extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
+pub(crate) extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     POOL_OWNER.with_borrow(|pool| {
         let pool = pool.as_ref().expect("fixture pool");
         (from as usize..pool.slots_len())

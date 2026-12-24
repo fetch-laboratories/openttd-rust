@@ -16,7 +16,6 @@ uint32_t OPENTTD_RUST_CALL openttd_rust_face_get_bits(const FaceVar *, const Com
 uint32_t OPENTTD_RUST_CALL openttd_rust_face_mask(const CompanyManagerFace *, OpenTTDFaceVars);
 uint8_t OPENTTD_RUST_CALL openttd_rust_face_parse_code(OpenTTDByteSpan, CompanyManagerFace *);
 void OPENTTD_RUST_CALL openttd_rust_face_random(CompanyManagerFace *, Randomizer *);
-void OPENTTD_RUST_CALL openttd_rust_face_random_bits(CompanyManagerFace *, OpenTTDFaceVars, Randomizer *);
 void OPENTTD_RUST_CALL openttd_rust_face_scale(CompanyManagerFace *, OpenTTDFaceVars);
 void OPENTTD_RUST_CALL openttd_rust_face_style(CompanyManagerFace *, uint32_t);
 }

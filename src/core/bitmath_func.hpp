@@ -245,18 +245,6 @@ constexpr uint CountBits(T value)
 }
 
 /**
- * Test whether \a value has exactly 1 bit set
- *
- * @param value the value to test.
- * @return does \a value have exactly 1 bit set?
- */
-template <typename T>
-constexpr bool HasExactlyOneBit(T value)
-{
-	return value != 0 && (value & (value - 1)) == 0;
-}
-
-/**
  * Test whether \a value has at most 1 bit set
  *
  * @param value the value to test.

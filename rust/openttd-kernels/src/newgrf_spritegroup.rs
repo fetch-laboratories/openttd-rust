@@ -3117,6 +3117,19 @@ impl Services {
         Self { storage, ..self }
     }
 
+    /// This table over the global-variable table `global`, for tests outside this module.
+    pub(crate) const fn with_global(self, global: *const crate::newgrf::Services) -> Self {
+        Self { global, ..self }
+    }
+
+    /// This table over the vehicle resolver table `vehicle`, for tests outside this module.
+    pub(crate) const fn with_vehicle(
+        self,
+        vehicle: *const crate::newgrf_vehicle::Services,
+    ) -> Self {
+        Self { vehicle, ..self }
+    }
+
     /// This table with the division slots `divide` and `remainder`, for tests outside this
     /// module, which cannot name its private fields.
     pub(crate) const fn with_divisions(
@@ -3187,6 +3200,120 @@ pub(crate) const fn parent_scope_group() -> DeterministicSpriteGroup {
             group: ptr::null(),
         },
         error_group: ptr::null(),
+    }
+}
+
+/// Unpooled, leaked groups for tests that run the production evaluator over them.
+#[cfg(test)]
+pub(crate) mod test_groups {
+    use super::*;
+
+    const fn header<T: SpriteGroupRecord>() -> SpriteGroup {
+        SpriteGroup::of::<T>(SpriteGroupID::Invalid)
+    }
+    fn leak<T: SpriteGroupRecord + 'static>(group: T) -> *const SpriteGroup {
+        std::ptr::from_ref(crate::test_kit::leak(group)).cast()
+    }
+    /// A group that answers a callback with `result`.
+    pub(crate) fn callback(result: u16) -> *const SpriteGroup {
+        leak(CallbackResultSpriteGroup {
+            base: header::<CallbackResultSpriteGroup>(),
+            result,
+        })
+    }
+    /// A real group of the sets `loaded` and `loading`.
+    pub(crate) fn real(
+        loaded: &[*const SpriteGroup],
+        loading: &[*const SpriteGroup],
+    ) -> *const SpriteGroup {
+        leak(RealSpriteGroup {
+            loaded: NativeVec::from_vec(loaded.to_vec()),
+            loading: NativeVec::from_vec(loading.to_vec()),
+            ..RealSpriteGroup::new(header::<RealSpriteGroup>())
+        })
+    }
+    /// A randomised group of the self scope that any of `triggers` reseeds, whose outcome
+    /// `groups` is chosen from bit `lowest_randbit` on.
+    pub(crate) fn randomized(
+        triggers: u8,
+        lowest_randbit: u8,
+        groups: &[*const SpriteGroup],
+    ) -> *const SpriteGroup {
+        leak(RandomizedSpriteGroup {
+            var_scope: VarSpriteGroupScope::VSG_SCOPE_SELF,
+            cmp_mode: RandomizedSpriteGroupCompareMode::RSG_CMP_ANY,
+            triggers,
+            lowest_randbit,
+            groups: NativeVec::from_vec(groups.to_vec()),
+            ..RandomizedSpriteGroup::new(header::<RandomizedSpriteGroup>())
+        })
+    }
+    /// `operation` with `variable`, whose parameter is `parameter`, under `and_mask`.
+    pub(crate) const fn adjust(
+        operation: DeterministicSpriteGroupAdjustOperation,
+        variable: u8,
+        parameter: u8,
+        and_mask: u32,
+    ) -> DeterministicSpriteGroupAdjust {
+        DeterministicSpriteGroupAdjust {
+            operation,
+            r#type: DeterministicSpriteGroupAdjustType::DSGA_TYPE_NONE,
+            variable,
+            parameter,
+            shift_num: 0,
+            and_mask,
+            add_val: 0,
+            divmod_val: 0,
+            subroutine: ptr::null(),
+        }
+    }
+    /// The variable `variable` alone.
+    pub(crate) const fn read(variable: u8, parameter: u8) -> DeterministicSpriteGroupAdjust {
+        adjust(
+            DeterministicSpriteGroupAdjustOperation::DSGA_OP_RST,
+            variable,
+            parameter,
+            u32::MAX,
+        )
+    }
+    /// The number `value`, which variable 1A masks out.
+    pub(crate) const fn number(value: u32) -> DeterministicSpriteGroupAdjust {
+        adjust(
+            DeterministicSpriteGroupAdjustOperation::DSGA_OP_RST,
+            0x1A,
+            0,
+            value,
+        )
+    }
+    /// Store the last value in register `register`.
+    pub(crate) const fn store(register: u32) -> DeterministicSpriteGroupAdjust {
+        adjust(
+            DeterministicSpriteGroupAdjustOperation::DSGA_OP_STO,
+            0x1A,
+            0,
+            register,
+        )
+    }
+    /// The result of the procedure `subroutine`.
+    pub(crate) const fn call(subroutine: *const SpriteGroup) -> DeterministicSpriteGroupAdjust {
+        DeterministicSpriteGroupAdjust {
+            subroutine,
+            ..read(0x7E, 0)
+        }
+    }
+    /// A dword group of `var_scope` that answers with the value of `adjusts`, or resolves
+    /// `error_group` where a variable is unavailable.
+    pub(crate) fn calculated(
+        var_scope: VarSpriteGroupScope,
+        adjusts: Vec<DeterministicSpriteGroupAdjust>,
+        error_group: *const SpriteGroup,
+    ) -> *const SpriteGroup {
+        leak(DeterministicSpriteGroup {
+            var_scope,
+            adjusts: NativeVec::from_vec(adjusts),
+            error_group,
+            ..parent_scope_group()
+        })
     }
 }
 

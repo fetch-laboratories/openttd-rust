@@ -17,7 +17,7 @@
 
 #include "../../safeguards.h"
 
-void SurveyOS(nlohmann::json &json)
+void SurveyOS(JsonRef json)
 {
 	_OSVERSIONINFOA os;
 	os.dwOSVersionInfoSize = sizeof(os);
@@ -30,6 +30,6 @@ void SurveyOS(nlohmann::json &json)
 	status.dwLength = sizeof(status);
 	GlobalMemoryStatusEx(&status);
 
-	json["memory"] = SurveyMemoryToText(status.ullTotalPhys);
+	SurveyMemoryToText(json["memory"], status.ullTotalPhys);
 	json["hardware_concurrency"] = std::thread::hardware_concurrency();
 }

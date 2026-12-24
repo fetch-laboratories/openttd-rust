@@ -12,6 +12,8 @@ make only there (for example glibc locale behaviour), "64-bit" for oracles whose
 size_t-dependent outputs were captured on a 64-bit original.
 
 Use rust:<lib or auto-discovered integration target>:<exact test name>.
+A case:DRIVER: LINE identity retires part of a comparison that keeps running: LINE
+is the summary line harness-inventory.json recorded before the transfer.
 Every observation needs a destination. Review establishes that these names carry
 all original observations; registration establishes that they actually execute.
 No manifest is needed until a component transfers evidence.
@@ -135,7 +137,7 @@ def errors(
     for record in records:
         for retired in record["retires"]:
             if not re.fullmatch(
-                r"(?:source|target|ctest|comparison|scenario):.+", retired
+                r"(?:source|target|ctest|case|comparison|scenario):.+", retired
             ):
                 found.append(f"invalid retired evidence identity: {retired}")
             if retired in owners:

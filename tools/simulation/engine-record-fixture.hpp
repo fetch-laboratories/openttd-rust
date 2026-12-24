@@ -31,9 +31,7 @@ extern "C" {
 OpenTTDEngineBindings *openttd_test_engine_bindings_clone(const OpenTTDEngineBindings *);
 void openttd_test_engine_bindings_drop(OpenTTDEngineBindings *);
 void openttd_test_engine_sprites_clear(RustVector<OpenTTDEngineCargoBinding> *);
-void openttd_test_engine_overrides_clear(RustVector<OpenTTDEngineWagonOverride> *);
 void openttd_test_engine_sprite(const OpenTTDEngine *, CargoType, const SpriteGroup *);
-void openttd_test_engine_override(const OpenTTDEngine *, CargoType, const SpriteGroup *, const EngineID *, size_t);
 }
 using FixtureEngineGRFProps = OpenTTDEngineGRFProps;
 inline bool operator==(const OpenTTDEngineCargoBinding &a, const OpenTTDEngineCargoBinding &b) { return a.cargo == b.cargo && a.group == b.group; }
@@ -62,18 +60,14 @@ template <typename T> struct FixtureEngineBackup {
 	void Restore() { this->Revert(); this->Trash(); }
 };
 inline void FixtureClearEngineSprites(Engine *e) { openttd_test_engine_sprites_clear(&EngineBindings(e).grf_prop.spritegroups); }
-inline void FixtureClearEngineOverrides(Engine *e) { openttd_test_engine_overrides_clear(&EngineBindings(e).overrides); }
 inline void FixtureSetEngineSprite(Engine *e, CargoType cargo, const SpriteGroup *group) { openttd_test_engine_sprite(&EngineFields(e), cargo, group); }
 inline void FixtureSetEngineBadges(Engine *e, std::span<const BadgeID> badges) { FixtureAssign(EngineBindings(e).badges, badges); }
-inline void FixtureWagonOverride(EngineID engine, CargoType cargo, const SpriteGroup *group, std::span<EngineID> engines) { openttd_test_engine_override(&EngineFields(Engine::Get(engine)), cargo, group, engines.data(), engines.size()); }
 #else
 using FixtureEngineGRFProps = CargoGRFFileProps;
 template <typename T> using FixtureEngineBackup = Backup<T>;
 inline void FixtureClearEngineSprites(Engine *e) { e->grf_prop.spritegroups.clear(); }
-inline void FixtureClearEngineOverrides(Engine *e) { e->overrides.clear(); }
 inline void FixtureSetEngineSprite(Engine *e, CargoType cargo, const SpriteGroup *group) { e->grf_prop.SetSpriteGroup(cargo, group); }
 inline void FixtureSetEngineBadges(Engine *e, std::span<const BadgeID> badges) { e->badges.assign(badges.begin(), badges.end()); }
-inline void FixtureWagonOverride(EngineID engine, CargoType cargo, const SpriteGroup *group, std::span<EngineID> engines) { SetWagonOverrideSprites(engine, cargo, group, engines); }
 #endif
 inline const SpriteGroup *FixtureEngineSprite(const Engine *engine, CargoType cargo)
 {

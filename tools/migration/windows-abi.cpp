@@ -50,7 +50,6 @@
 #include "rust/script_list_ffi.h"
 #include "rust/script_list_table.h"
 #include "rust/spiral_ffi.h"
-#include "rust/station_cargo_ffi.h"
 #include "rust/station_service_ffi.h"
 #include "rust/station_association_ffi.h"
 #include "newgrf_station.h"
@@ -348,30 +347,6 @@ static void Crypto()
 	CHECK(openttd_rust_crypto_check(signature.data(), public_key.data(), nullptr, 0) == 0);
 }
 
-static void StationCargo()
-{
-	auto list = std::unique_ptr<OpenTTDScriptList, decltype(&openttd_rust_list_destroy)>(openttd_rust_list_new(), openttd_rust_list_destroy);
-	OpenTTDCargoCollector state;
-	openttd_rust_cargo_init(&state, 0, UINT16_MAX);
-	openttd_rust_cargo_packet(&state, list.get(), UINT16_MAX, 2, UINT32_MAX);
-	openttd_rust_cargo_packet(&state, list.get(), UINT16_MAX, 2, 2);
-	openttd_rust_cargo_packet(&state, list.get(), 3, 2, 7);
-	CHECK(openttd_rust_list_has_item(list.get(), UINT16_MAX) == 1 && openttd_rust_list_get_value(list.get(), UINT16_MAX) == 1);
-	openttd_rust_cargo_finish(&state, list.get());
-	CHECK(openttd_rust_list_has_item(list.get(), 3) == 1 && openttd_rust_list_get_value(list.get(), 3) == 7);
-	auto token = openttd_rust_list_token(list.get());
-	openttd_rust_cargo_finish(&state, list.get());
-	CHECK(openttd_rust_list_token(list.get()) == token);
-	openttd_rust_cargo_init(&state, 2, 0);
-	openttd_rust_cargo_origin(&state, 10);
-	openttd_rust_cargo_share(&state, list.get(), 4, UINT32_MAX);
-	openttd_rust_cargo_origin(&state, 11);
-	openttd_rust_cargo_share(&state, list.get(), 4, 1);
-	openttd_rust_cargo_finish(&state, list.get());
-	CHECK(openttd_rust_list_has_item(list.get(), 4) == 0);
-	std::printf("station_cargo scalar layout, uint32 wrapping, origin reset and finalization passed\n");
-}
-
 static void PacketState()
 {
 	static_assert(sizeof(intptr_t) == sizeof(size_t));
@@ -506,7 +481,6 @@ int main()
 	Math();
 	PacketState();
 	ScriptListControl();
-	StationCargo();
 	StringValidation();
 	std::printf("ABI audit passed\n");
 }

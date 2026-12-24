@@ -2687,19 +2687,6 @@ pub unsafe extern "C" fn openttd_rust_station_cargo_list_append(
         StationCargoList::append(StationCargoList::of(l), cp, StationID::from_base(next));
     }
 }
-/// `VehicleCargoList::Truncate`.
-///
-/// # Safety
-/// `l` is a live vehicle list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_vehicle_cargo_list_truncate(
-    l: *mut CargoList,
-    max_move: u32,
-) -> u32 {
-    // SAFETY: The caller's live list.
-    unsafe { VehicleCargoList::truncate(VehicleCargoList::of(l), max_move) }
-}
 /// `StationCargoList::Truncate(max_move)`, counting no source.
 ///
 /// # Safety

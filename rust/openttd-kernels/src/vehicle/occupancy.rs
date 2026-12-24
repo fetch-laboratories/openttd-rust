@@ -369,26 +369,9 @@ impl Near {
         ptr::NonNull::new(self.current_veh).map(VehicleRef)
     }
 }
-/// `VehiclesNearTileXY::Iterator(x, y, max_dist)` for the native iterator class.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_occupancy_near(x: i32, y: i32, max_dist: u32) -> Near {
-    Near::new(x, y, max_dist)
-}
-/// `VehiclesNearTileXY::Iterator::operator++` for the native iterator class.
-///
-/// # Safety
-/// As [`Near::advance`].
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_occupancy_near_advance(it: &mut Near) {
-    // SAFETY: The caller's contract.
-    unsafe { it.advance() };
-}
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleOnTile" ["probe"] => OnTile { tile, current, };
-    "OpenTTDVehicleNear" ["probe"] => Near { left, top, right, bottom, hxmin, hxmax, hymin, hymax, hx, hy, current_veh, };
 }
 
 /// `EnsureNoVehicleOnGround`: ensure there is no vehicle at the ground at the given position.
@@ -499,23 +482,6 @@ pub extern "C" fn openttd_rust_occupancy_ground(
 ) {
     command.no_vehicle(out, TileIndex::from_base(tile));
 }
-/// `TunnelBridgeIsFree(tile, endtile, ignore)` for the native function, into `out`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_occupancy_wormhole(
-    command: &CommandServices,
-    out: *mut CommandCost,
-    tile: u32,
-    endtile: u32,
-    ignore: Option<VehicleRef>,
-) {
-    command.wormhole_free(
-        out,
-        TileIndex::from_base(tile),
-        TileIndex::from_base(endtile),
-        ignore,
-    );
-}
 
 /// The command layer's checks, each writing its check's result into the command's cost.
 impl CommandServices {
@@ -545,6 +511,94 @@ impl CommandServices {
             Cost(out, self.cost),
             tunnel_bridge_is_free(self.shared.map(), tile, endtile, ignore),
         );
+    }
+}
+
+/// The end of a test's vehicle record. The hash is process-wide and outlives every fixture: a
+/// record freed in it is written by the next test that puts a vehicle in the same bucket.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{TOTAL_TILE_HASH_SIZE, TileIndex, VehicleRecord, VehicleRef, ptr, tile_hash_head};
+
+    /// Take `record` out of the hash, as `delete_vehicle` does, and free it.
+    ///
+    /// # Safety
+    /// As [`VehicleRecord::delete`]; a record in the hash also needs the hash's serialization.
+    #[expect(unsafe_code, reason = "frees the caller's record")]
+    pub(crate) unsafe fn free_vehicle(record: *mut VehicleRecord) {
+        super::update_vehicle_tile_hash(VehicleRef::of(record), ptr::null_mut());
+        // SAFETY: The caller's contract; the hash no longer names the record.
+        unsafe { VehicleRecord::delete(record) };
+    }
+
+    /// Fail the test when a bucket still names a vehicle. The caller holds `GLOBAL_LOCK` and
+    /// has freed its vehicles; every other test that indexes one empties the hash too, or runs
+    /// in its own process.
+    pub(crate) fn assert_tile_hash_empty() {
+        if !std::thread::panicking() {
+            let left = (0..TOTAL_TILE_HASH_SIZE).find(|&hash| !tile_hash_head(hash).is_null());
+            assert_eq!(left, None, "a freed fixture left a vehicle in this bucket");
+        }
+    }
+
+    /// Trains for a test, each a front engine of its own in the vehicle tile hash, which they
+    /// leave on drop. The hash is process-wide: the test holds `town::tests::GLOBAL_LOCK`.
+    pub(crate) struct TestTrains {
+        map: crate::map_func::Map,
+        records: Vec<*mut crate::vehicle_base::VehicleRecord>,
+    }
+
+    impl TestTrains {
+        /// No trains, on a map of `map`'s dimensions.
+        pub(crate) const fn new(map: crate::map_func::Map) -> Self {
+            Self {
+                map,
+                records: Vec::new(),
+            }
+        }
+
+        /// Put a train with `index` on `track` of `tile`: of company 0, on plain rail type 0,
+        /// facing north-east.
+        #[expect(unsafe_code, reason = "writes the test's own fresh record")]
+        pub(crate) fn add(
+            &mut self,
+            index: u32,
+            tile: TileIndex,
+            track: crate::track_type::TrackBits,
+        ) -> crate::train::Handle {
+            let record = crate::vehicle_base::VehicleRecord::new(
+                std::ptr::null_mut(),
+                crate::vehicle_type::VehicleType::VEH_TRAIN,
+            );
+            // SAFETY: The fresh record and its train state are exclusive to this test.
+            unsafe {
+                (*record).index = crate::vehicle_type::VehicleID::from_base(index);
+                (*record).tile = tile;
+                (*record).owner = crate::company_type::CompanyID::from_base(0);
+                (*record).direction = crate::direction_type::Direction::DIR_NE;
+                (*(*record).train).track = track;
+                (*(*record).train).railtypes = crate::rail_type::RailTypes::from_base(1);
+            }
+            self.records.push(record);
+            let train = crate::train::Handle::from_record(record);
+            super::update_position(train.vehicle(), self.map);
+            train
+        }
+
+        /// Take every train off the map and release it.
+        #[expect(unsafe_code, reason = "releases the test's own records")]
+        pub(crate) fn clear(&mut self) {
+            for record in self.records.drain(..) {
+                // SAFETY: The test's own record, made by `add`, under the hash's lock.
+                unsafe { free_vehicle(record) };
+            }
+        }
+    }
+
+    impl Drop for TestTrains {
+        fn drop(&mut self) {
+            self.clear();
+        }
     }
 }
 
@@ -647,12 +701,10 @@ mod index_tests {
         /// Remove every record from the hash, then free them.
         fn drop(&mut self) {
             for &v in &self.records {
-                update_vehicle_tile_hash(v, ptr::null_mut());
+                // SAFETY: The fixture's records, each freed once, under its lock.
+                unsafe { fixture::free_vehicle(v.0.as_ptr()) };
             }
-            for &v in &self.records {
-                // SAFETY: The fixture's records, out of the hash, each freed once.
-                unsafe { VehicleRecord::delete(v.0.as_ptr()) };
-            }
+            fixture::assert_tile_hash_empty();
         }
     }
 
@@ -732,6 +784,98 @@ mod index_tests {
         f.insert(a);
         f.insert(b);
         assert_eq!(OnTile::new(f.shared.map(), TILE).get(), Some(b));
+    }
+
+    /// `VehiclesNearTileXY` takes the distance in unsigned pixels, scans the whole hash from 1016
+    /// on, and wraps at the extremes: `UINT32_MAX` is one pixel the other way, whose inverted
+    /// rectangle holds every vehicle but those of its own column. The fleet console recorded each
+    /// kind of answer from the original (#656).
+    #[test]
+    fn near_vehicles_by_unsigned_distance() {
+        let mut f = Fixture::new();
+        for x in [8_i32, 16, 1015, 1016, 1017] {
+            let v = f.vehicle(
+                VehicleType::VEH_ROAD,
+                TileIndex::from_base(x.cast_unsigned() / 16),
+                0,
+            );
+            v.set_xy(x, 8);
+            f.insert(v);
+        }
+        let near = |x, y, distance| {
+            let mut it = Near::new(x, y, distance);
+            let mut found = Vec::new();
+            while let Some(v) = it.get() {
+                found.push(v.x_pos());
+                // SAFETY: The test deletes no vehicle during the walk.
+                unsafe { it.advance() };
+            }
+            found.sort_unstable();
+            found
+        };
+        let all = [8, 16, 1015, 1016, 1017];
+        let none = [0_i32; 0];
+        for (distance, count) in [(1015, 3), (1016, 4), (1017, 5), (u32::MAX, 5)] {
+            assert_eq!(near(0, 0, distance), all[..count]);
+        }
+        assert_eq!(near(16, 16, u32::MAX), [8, 1015, 1016, 1017]);
+        assert_eq!(near(16, 16, 1 << 31), none);
+        for (x, y) in [(i32::MIN, i32::MAX), (i32::MAX, i32::MIN)] {
+            for distance in [1015, 1016, 1017, 1 << 31] {
+                assert_eq!(near(x, y, distance), none);
+            }
+            assert_eq!(near(x, y, u32::MAX), all);
+        }
+    }
+
+    /// Both iterators read the current vehicle's live successor. On a tile, another tile of the
+    /// same hash is skipped, and a current vehicle that moves to another bucket goes on with that
+    /// bucket's chain. Near a place, one that moves to a later bucket is visited there again.
+    #[test]
+    fn iterators_follow_a_vehicle_that_moves() {
+        let mut f = Fixture::new();
+        let tile = TileIndex::from_base(1 + 64);
+        let beside = TileIndex::from_base(2 + 64);
+        let shells = [0; 3].map(|_| {
+            let v = f.vehicle(VehicleType::VEH_ROAD, tile, 0);
+            v.set_xy(16, 16);
+            v
+        });
+        for v in shells {
+            f.insert(v);
+        }
+        let map = f.shared.map();
+        let advance = |it: &mut OnTile| {
+            // SAFETY: The test deletes no vehicle during the walk.
+            unsafe { it.advance() };
+            it.get()
+        };
+        // The last inserted is first; the middle one is on another tile when the walk passes.
+        let mut it = OnTile::new(map, tile);
+        assert_eq!(it.get(), Some(shells[2]));
+        shells[1].set_tile(TileIndex::from_base(tile.base() + 1));
+        assert_eq!(advance(&mut it), Some(shells[0]));
+        shells[1].set_tile(tile);
+        // The current head moves away, to the end of another chain.
+        let mut it = OnTile::new(map, tile);
+        shells[2].set_tile(beside);
+        f.insert(shells[2]);
+        assert_eq!(advance(&mut it), None);
+
+        // Two vehicles of one bucket and one of the next, which the first joins.
+        let mut it = Near::new(16, 16, 16);
+        let mut visits = 0;
+        assert_eq!(it.get(), Some(shells[1]));
+        shells[1].set_tile(beside);
+        f.insert(shells[1]);
+        while it.get().is_some() {
+            visits += 1;
+            // SAFETY: As above.
+            unsafe { it.advance() };
+        }
+        // It follows the vehicle to its new chain, itself and the one behind it, and finds both
+        // again in their bucket.
+        assert_eq!(visits, 4);
     }
 
     /// `EnsureNoVehicleOnGround`'s two `continue` tests: a disaster vehicle and an aircraft
@@ -829,75 +973,5 @@ mod index_tests {
         f.insert(ship);
         command.no_vehicle(ptr::null_mut(), TILE);
         assert_eq!(RESULT.get(), Some(STR_ERROR_TRAIN_IN_THE_WAY.base() + 2));
-    }
-}
-
-/// Trains on a test's map.
-#[cfg(test)]
-pub(crate) mod fixture {
-    use crate::tile_type::TileIndex;
-
-    /// Trains for a test, each a front engine of its own in the vehicle tile hash, which they
-    /// leave on drop. The hash is process-wide: the test holds `town::tests::GLOBAL_LOCK`.
-    pub(crate) struct TestTrains {
-        map: crate::map_func::Map,
-        records: Vec<*mut crate::vehicle_base::VehicleRecord>,
-    }
-
-    impl TestTrains {
-        /// No trains, on a map of `map`'s dimensions.
-        pub(crate) const fn new(map: crate::map_func::Map) -> Self {
-            Self {
-                map,
-                records: Vec::new(),
-            }
-        }
-
-        /// Put a train with `index` on `track` of `tile`: of company 0, on plain rail type 0,
-        /// facing north-east.
-        #[expect(unsafe_code, reason = "writes the test's own fresh record")]
-        pub(crate) fn add(
-            &mut self,
-            index: u32,
-            tile: TileIndex,
-            track: crate::track_type::TrackBits,
-        ) -> crate::train::Handle {
-            let record = crate::vehicle_base::VehicleRecord::new(
-                std::ptr::null_mut(),
-                crate::vehicle_type::VehicleType::VEH_TRAIN,
-            );
-            // SAFETY: The fresh record and its train state are exclusive to this test.
-            unsafe {
-                (*record).index = crate::vehicle_type::VehicleID::from_base(index);
-                (*record).tile = tile;
-                (*record).owner = crate::company_type::CompanyID::from_base(0);
-                (*record).direction = crate::direction_type::Direction::DIR_NE;
-                (*(*record).train).track = track;
-                (*(*record).train).railtypes = crate::rail_type::RailTypes::from_base(1);
-            }
-            self.records.push(record);
-            let train = crate::train::Handle::from_record(record);
-            super::update_position(train.vehicle(), self.map);
-            train
-        }
-
-        /// Take every train off the map and release it.
-        #[expect(unsafe_code, reason = "releases the test's own records")]
-        pub(crate) fn clear(&mut self) {
-            for record in self.records.drain(..) {
-                super::update_vehicle_tile_hash(
-                    crate::vehicle::VehicleRef::of(record),
-                    std::ptr::null_mut(),
-                );
-                // SAFETY: The record came from `VehicleRecord::new` and has left the hash.
-                unsafe { crate::vehicle_base::VehicleRecord::delete(record) };
-            }
-        }
-    }
-
-    impl Drop for TestTrains {
-        fn drop(&mut self) {
-            self.clear();
-        }
     }
 }

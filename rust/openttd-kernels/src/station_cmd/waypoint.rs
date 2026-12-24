@@ -23,6 +23,7 @@ use crate::newgrf_station::{StationClass, StationClassID};
 use crate::rail_map::RailTileType;
 use crate::road_type::{RoadBits, RoadTramType, RoadType};
 use crate::script_object::PackCommand;
+use crate::services::ByteSpan;
 use crate::slope_type::Slope;
 use crate::station_map::StationGfx;
 use crate::station_type::{
@@ -57,14 +58,21 @@ fn waypoint_view_invalidation(wp: *mut BaseStation) {
 
 /// `CmdRenameWaypoint`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdRenameWaypoint {
+pub(crate) struct CmdRenameWaypoint<T = ByteSpan> {
     /// Id of waypoint.
-    waypoint_id: StationID,
+    pub(crate) waypoint_id: StationID,
     /// The new name, or an empty string when resetting to the default.
-    text: *const u8,
-    /// The byte length of `text`.
-    length: usize,
+    pub(crate) text: T,
 }
+
+impl PackCommand for CmdRenameWaypoint<&[u8]> {
+    const PACKED_SIZE: usize = 3;
+    const HAS_STRINGS: bool = true;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.waypoint_id.base()).write_string(self.text);
+    }
+}
+
 /// `CmdMoveWaypointName`'s arguments.
 #[derive(Clone, Copy)]
 struct CmdMoveWaypointName {
@@ -215,13 +223,10 @@ impl Ctx<'_> {
                 return;
             }
         }
-        let reset = args.length == 0;
-        let text = crate::services::ByteSpan {
-            data: args.text,
-            size: args.length,
-        };
+        let text = args.text;
+        let reset = text.size == 0;
         if !reset {
-            if (self.shared.utf8_length)(args.text, args.length) >= MAX_LENGTH_STATION_NAME_CHARS {
+            if (self.shared.utf8_length)(text.data, text.size) >= MAX_LENGTH_STATION_NAME_CHARS {
                 return crate::command_func::cmd_error(out);
             }
             // `IsUniqueWaypointName`: check whether the name is unique amongst the waypoints.
@@ -333,8 +338,10 @@ pub unsafe extern "C" fn openttd_rust_waypoint_rename(
         },
         CmdRenameWaypoint {
             waypoint_id: StationID::from_base(id),
-            text,
-            length,
+            text: ByteSpan {
+                data: text,
+                size: length,
+            },
         },
     );
 }

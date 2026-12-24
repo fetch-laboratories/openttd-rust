@@ -1248,17 +1248,6 @@ pub extern "C" fn openttd_rust_engine_range(s: &Services, e: *const Lifecycle) -
     get_range(s, EngineRef::of(e))
 }
 
-/// [`count_articulated_parts`] for `CountArticulatedParts`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_articulated_count(
-    s: &Services,
-    engine_type: u16,
-    purchase_window: bool,
-) -> u32 {
-    count_articulated_parts(s, EngineID::from_base(engine_type), purchase_window)
-}
-
 /// [`get_capacity_of_articulated_parts`] for `GetCapacityOfArticulatedParts`, into the
 /// caller's `CargoArray`.
 ///
@@ -1276,13 +1265,6 @@ pub unsafe extern "C" fn openttd_rust_articulated_capacity(
     unsafe { capacity.write(result) };
 }
 
-/// [`get_cargo_types_of_articulated_parts`] for `GetCargoTypesOfArticulatedParts`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_articulated_cargoes(s: &Services, engine: u16) -> u64 {
-    get_cargo_types_of_articulated_parts(s, EngineID::from_base(engine)).base()
-}
-
 /// [`is_articulated_vehicle_refittable`] for `IsArticulatedVehicleRefittable`.
 #[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
@@ -1291,28 +1273,6 @@ pub extern "C" fn openttd_rust_articulated_refittable_abi(s: &Services, engine: 
         s,
         EngineID::from_base(engine),
     ))
-}
-
-/// [`get_articulated_refit_masks`] for `GetArticulatedRefitMasks`.
-///
-/// # Safety
-/// `union_mask` and `intersection_mask` are writable.
-#[expect(unsafe_code, reason = "export attribute and the caller's outputs")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_articulated_refit_masks(
-    s: &Services,
-    engine: u16,
-    include_initial_cargo_type: bool,
-    union_mask: *mut u64,
-    intersection_mask: *mut u64,
-) {
-    let (union, intersection) =
-        get_articulated_refit_masks(s, EngineID::from_base(engine), include_initial_cargo_type);
-    // SAFETY: The caller's writable outputs (the caller's contract).
-    unsafe {
-        union_mask.write(union.base());
-        intersection_mask.write(intersection.base());
-    }
 }
 
 /// [`get_union_of_articulated_refit_masks`] for `GetUnionOfArticulatedRefitMasks`.
@@ -1325,26 +1285,6 @@ pub extern "C" fn openttd_rust_articulated_refit_union(
 ) -> u64 {
     get_union_of_articulated_refit_masks(s, EngineID::from_base(engine), include_initial_cargo_type)
         .base()
-}
-
-/// [`get_cargo_types_of_articulated_vehicle`] for `GetCargoTypesOfArticulatedVehicle`; a null
-/// `cargo_type` asks for no common cargo.
-///
-/// # Safety
-/// `v` is a live vehicle; a non-null `cargo_type` is writable.
-#[expect(
-    unsafe_code,
-    reason = "export attribute and the caller's optional output"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_articulated_live_cargoes(
-    s: &Services,
-    v: *mut VehicleRecord,
-    cargo_type: *mut u8,
-) -> u64 {
-    // SAFETY: A non-null `cargo_type` is writable (the caller's contract).
-    let cargo_type = unsafe { cargo_type.cast::<CargoType>().as_mut() };
-    get_cargo_types_of_articulated_vehicle(s, VehicleRef::of(v), cargo_type).base()
 }
 
 crate::abi::layouts! {

@@ -73,7 +73,7 @@ public:
 	 * @pre radius > 0.
 	 * @note A station part built on any of the returned tiles will give you coverage.
 	 */
-	ScriptTileList_IndustryAccepting(IndustryID industry_id, SQInteger radius);
+	ScriptTileList_IndustryAccepting(IndustryID industry_id, SQInteger radius) { openttd_rust_script_tile_list_industry_accepting(&GetRustScriptHostServices(), this->GetRustListOwner(), industry_id.base(), radius); }
 };
 
 /**
@@ -91,7 +91,7 @@ public:
 	 * @pre radius > 0.
 	 * @note A station part built on any of the returned tiles will give you acceptance.
 	 */
-	ScriptTileList_IndustryProducing(IndustryID industry_id, SQInteger radius);
+	ScriptTileList_IndustryProducing(IndustryID industry_id, SQInteger radius) { openttd_rust_script_tile_list_industry_producing(&GetRustScriptHostServices(), this->GetRustListOwner(), industry_id.base(), radius); }
 };
 
 /**
@@ -106,7 +106,7 @@ public:
 	 * @param station_id The station to create the ScriptTileList for.
 	 * @param station_type The StationType to create the ScriptList for.
 	 */
-	ScriptTileList_StationType(StationID station_id, ScriptStation::StationType station_type);
+	ScriptTileList_StationType(StationID station_id, ScriptStation::StationType station_type) { openttd_rust_script_tile_list_station_type(&GetRustScriptHostServices(), this->GetRustListOwner(), station_id.base(), station_type); }
 };
 
 /**
@@ -119,7 +119,7 @@ public:
 	/**
 	 * @param station_id The station to create the ScriptTileList for.
 	 */
-	ScriptTileList_StationCoverage(StationID station_id);
+	ScriptTileList_StationCoverage(StationID station_id) { openttd_rust_script_tile_list_station_coverage(&GetRustScriptHostServices(), this->GetRustListOwner(), station_id.base()); }
 };
 
 #endif /* SCRIPT_TILELIST_HPP */

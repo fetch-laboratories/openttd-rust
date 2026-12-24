@@ -12,7 +12,9 @@ At a revision (default HEAD) it counts, over rust/openttd-kernels/src:
   other non-test Rust file of the kernels crate (#1340); a shorter one would
   match there by chance;
 - primitive-integer parameters and fields whose name names a concept with a
-  named type;
+  named type, those of `extern "C"` export shims apart: exports pass base
+  integers by rule, so a departure is among the others, as are `repr(C)` and
+  service-table fields, which the rules allow too (#1411);
 - transparent wrapper types and named constants;
 - literal sites that stand for a named value;
 - Rust functions with more than seven parameters, as FFI exports, commands
@@ -673,17 +675,30 @@ class Site:
 
 
 def type_sites(path: str, source: str) -> list[Site]:
-    """Bare-integer concept sites, wrappers, constants and literal sites outside tests."""
+    """Bare-integer concept sites, wrappers, constants and literal sites outside tests.
+    A parameter of an export shim is an `export integer`: the porting standards have
+    exports pass base integers (#1411)."""
     if test_path(path):
         return []
     data = source.encode()
-    code = assertion_code(data, PARSERS["rust"].parse(data).root_node)
+    root = PARSERS["rust"].parse(data).root_node
+    code = assertion_code(data, root)
+    shims = [
+        range(parameters.start_byte, parameters.end_byte)
+        for node in walk(root)
+        if node.type == "function_item" and export_shim(node, data)
+        if (parameters := node.child_by_field_name("parameters"))
+    ]
 
     def line(match: re.Match[str]) -> int:
         return code.count("\n", 0, match.start()) + 1
 
+    def integer(match: re.Match[str]) -> str:
+        shim = any(match.start() in parameters for parameters in shims)
+        return "export integer" if shim else "bare integer"
+
     sites = [
-        Site(path, line(m), "bare integer", f"{m[1]}: {m[2]} ({CONCEPT[m[1]]})")
+        Site(path, line(m), integer(m), f"{m[1]}: {m[2]} ({CONCEPT[m[1]]})")
         for m in INTEGER.finditer(code)
         if m[1] in CONCEPT and not homonym(m[1], m[2])
     ]
@@ -1596,7 +1611,7 @@ def file_rows(
         found = sorted(type_sites(path, rust[path]), key=lambda s: s.line)
         sites += found
         for site in found if shown else []:
-            if site.kind in ("bare integer", "literal"):
+            if site.kind in ("bare integer", "export integer", "literal"):
                 show_row(site)
     for path in paths:
         if path in tests:
@@ -1780,13 +1795,14 @@ def measure(
 def totals_line(found: Measure) -> str:
     counts = {
         kind: sum(s.kind == kind for s in found.sites)
-        for kind in ("bare integer", "wrapper", "constant", "literal")
+        for kind in ("bare integer", "export integer", "wrapper", "constant", "literal")
     }
     long = found.long
     return (
         f"Code-standards inventory at {found.revision}: {found.pairs} matched bodies, "
         f"{sum(s.amount for s in found.missing)} missing comment lines, "
-        f"{counts['bare integer']} bare-integer sites, {counts['wrapper']} wrappers, "
+        f"{counts['bare integer']} bare-integer sites outside export shims, "
+        f"{counts['export integer']} in them, {counts['wrapper']} wrappers, "
         f"{counts['constant']} named constants, {counts['literal']} literal sites, "
         f"{len(long)} functions over {LONG_PARAMETERS} parameters "
         f"({sum(s.kind == 'ffi export' for s in long)} FFI exports, "
@@ -1799,6 +1815,7 @@ def totals_line(found: Measure) -> str:
 COMPARED = (
     "missing comment lines",
     "bare integer",
+    "export integer",
     "wrapper",
     "constant",
     "literal",

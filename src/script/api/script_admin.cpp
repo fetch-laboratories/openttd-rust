@@ -13,27 +13,9 @@
 #include "../../network/network_admin.h"
 #include "../script_instance.hpp"
 #include "../../string_func.h"
-#include "../../3rdparty/nlohmann/json.hpp"
-
 #include "../admin_conversion.hpp"
 
 #include "../../safeguards.h"
-
-/**
- * Convert a Squirrel structure into a JSON object.
- *
- * This function is not "static", so it can be tested in unittests.
- *
- * @param json The resulting JSON object.
- * @param vm The VM to operate on.
- * @param index The index we are currently working for.
- * @param depth The current depth in the squirrel struct.
- * @return True iff the conversion was successful.
- */
-bool ScriptAdminMakeJSON(nlohmann::json &json, HSQUIRRELVM vm, SQInteger index, int depth = 0)
-{
-	return ScriptAdminConvertToJSON(json, vm, index, depth);
-}
 
 /* static */ SQInteger ScriptAdmin::Send(HSQUIRRELVM vm)
 {
@@ -43,13 +25,13 @@ bool ScriptAdminMakeJSON(nlohmann::json &json, HSQUIRRELVM vm, SQInteger index, 
 		return sq_throwerror(vm, "ScriptAdmin::Send requires a table as first parameter. No data sent.");
 	}
 
-	nlohmann::json json;
-	if (!ScriptAdminMakeJSON(json, vm, -1)) {
+	auto json = ScriptAdminMakeJSON(vm, -1);
+	if (!json.has_value()) {
 		sq_pushinteger(vm, 0);
 		return 1;
 	}
 
-	NetworkAdminGameScript(json.dump());
+	NetworkAdminGameScript(*json);
 
 	sq_pushinteger(vm, 1);
 	return 1;
