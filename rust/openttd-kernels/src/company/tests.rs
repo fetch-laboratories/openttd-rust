@@ -1766,12 +1766,8 @@ mod evidence_tests {
                 .map(|&p| crate::vehicle::VehicleRef(std::ptr::NonNull::new(p.cast()).unwrap()))
         })
     }
-    unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-        VEHICLES.with_borrow(|all| all.iter().position(|&p| p.cast() == v).unwrap() as u32)
-    }
     extern "C" fn destroy_vehicle(v: crate::vehicle::VehicleRef) {
-        // SAFETY: A live record of the fixture's pool.
-        let id = unsafe { vehicle_id(v.0.as_ptr()) };
+        let id = v.index().base();
         trace(format!("destroy vehicle {id}"));
         // `delete v` of a head frees its chain: each part leaves the pool.
         let mut part = v.0.as_ptr().cast::<crate::vehicle_base::VehicleRecord>();
@@ -1844,8 +1840,7 @@ mod evidence_tests {
         std::ptr::from_ref(&TABLE)
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
-        const TABLE: crate::newgrf_vehicle::Services =
-            crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
+        const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
         std::ptr::from_ref(&TABLE)
     }
     extern "C" fn fleet_company() -> *const Services {
@@ -2387,12 +2382,13 @@ mod evidence_tests {
         let mut world = World::new();
         world.town(0b010, [0, 500, 0], 1, 3);
         world.town(0b011, [100, 700, 0], 2, 5);
-        let parts = [0, 1].map(|_| {
+        let parts = [0, 1].map(|index| {
             let v = crate::vehicle_base::VehicleRecord::new(
                 std::ptr::null_mut(),
                 crate::vehicle_type::VehicleType::VEH_TRAIN,
             );
             write_field!(v, owner, CompanyID::from_base(1));
+            write_field!(v, index, crate::vehicle_type::VehicleID::from_base(index));
             v
         });
         // SAFETY: Both records are the test's own.
@@ -2791,9 +2787,6 @@ mod evidence_tests {
         /// A takeover's vehicles, whose native shells carry their pool index.
         static SHELLS: RefCell<Vec<*mut crate::vehicle_base::VehicleRecord>> = const { RefCell::new(Vec::new()) };
     }
-    fn shell_index(shell: *mut ()) -> usize {
-        shell.addr() - 1
-    }
     thread_local! {
         /// The takeover's vehicle pool descriptor, whose address the scheduler table names.
         static TAKEOVER_POOL_VIEW: Cell<*const crate::pool::PoolDescriptor> =
@@ -2806,12 +2799,6 @@ mod evidence_tests {
     }
     extern "C" fn never(_: crate::vehicle::VehicleRef) -> bool {
         false
-    }
-    extern "C" fn record_from_shell(
-        shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
-    ) -> *mut crate::vehicle_base::VehicleRecord {
-        trace(format!("resolve {}", shell_index(shell.cast())));
-        SHELLS.with_borrow(|s| s[shell_index(shell.cast())])
     }
     /// The vehicle's stored service interval, traced with the current company where its
     /// details window is marked dirty, after the store.
@@ -2871,7 +2858,6 @@ mod evidence_tests {
         let vehicles = leak(crate::vehicle::VehicleServices {
             newgrf: takeover_newgrf,
             destroy: destroy_vehicle,
-            record_from_shell,
             orders: takeover_orders,
             maintenance: leak(crate::vehicle::maintenance::Services {
                 ..crate::test_tables::MAINTENANCE
@@ -2964,7 +2950,7 @@ mod evidence_tests {
     extern "C" fn takeover_newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
             static TABLE: &'static crate::newgrf_vehicle::Services = {
-                let table = crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
+                let table = crate::newgrf_vehicle::TEST_TABLE;
                 Box::leak(Box::new(table))
             };
         }
@@ -2980,6 +2966,9 @@ mod evidence_tests {
             );
             crate::vehicle::VehicleRef::of(v).set_service_interval_is_custom(custom);
             write_field!(v, owner, owner);
+            // The vehicle's place in the walk, which `VEHICLES` gives it below.
+            let index = VEHICLES.with_borrow(Vec::len);
+            write_field!(v, index, crate::vehicle_base::pool_id(index));
             write_field!(
                 v,
                 subtype,

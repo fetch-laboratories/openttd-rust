@@ -424,21 +424,8 @@ extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     }
     VEHICLES.with(|v| v.borrow().get(from as usize).copied())
 }
-unsafe extern "C" fn vehicle_id(v: *mut VehicleRecord) -> u32 {
-    VEHICLES.with(|list| {
-        u32::try_from(
-            list.borrow()
-                .iter()
-                .position(|r| r.0.as_ptr() == v)
-                .unwrap(),
-        )
-        .unwrap()
-    })
-}
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
-    let mut resolver = crate::newgrf_vehicle::TEST_TABLE;
-    resolver.index = vehicle_id;
-    leak(resolver)
+    leak(crate::newgrf_vehicle::TEST_TABLE)
 }
 fn capabilities(
     shared: &'static crate::services::Services,
@@ -463,13 +450,15 @@ const ALL_VALID: u8 =
 fn vehicles(owners: &[CompanyID]) {
     let records: Vec<VehicleRef> = owners
         .iter()
-        .map(|&owner| {
+        .enumerate()
+        .map(|(index, &owner)| {
             let record = crate::vehicle_base::VehicleRecord::new(
                 std::ptr::null_mut(),
                 crate::vehicle_type::VehicleType::VEH_TRAIN,
             );
             // SAFETY: The fixture's own new record.
             unsafe {
+                (*record).index = crate::vehicle_base::pool_id(index);
                 (*record).owner = owner;
                 (*record).grf_cache.cache_valid = ALL_VALID;
             }

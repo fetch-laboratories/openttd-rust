@@ -101,8 +101,8 @@ static void ShipBoundary()
 	/* The engine enters the pool here, so a search, which reads it, asserts before the order's invalidation. */
 	static FixtureEnginePool ship_engines;
 	ship_vehicle.engine_pool = &ship_engines.address;
-	orders.services.invalidate_vehicle_order = [](OpenTTDVehicleShell *v, int32_t reason) noexcept {
-		CHECK(static_cast<void *>(v) == &ship_probe && reason == -2 && ship_probe.stage++ == 0);
+	orders.services.invalidate_vehicle_order = [](OpenTTDVehicle *v, int32_t reason) noexcept {
+		CHECK(v == &ship_probe.record && reason == -2 && ship_probe.stage++ == 0);
 		ship_engines.Put(0, ship_engine);
 	};
 	/* The depot order's tile is that of the pool's one depot, which is not a ship depot tile. */

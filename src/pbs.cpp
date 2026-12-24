@@ -38,11 +38,9 @@ const OpenTTDPbsServices &GetPbsServices() noexcept
 #else
 		.assertions = false,
 #endif
-		.handle = TrainHandle,
 		.rail90 = RustRail90Disallowed,
 		.blocking = RustOnewaySignalBlocking,
 		.has_pbs = RustHasPbsSignal,
-		.index = RustVehicleIndexOpaque,
 	};
 	return s;
 }

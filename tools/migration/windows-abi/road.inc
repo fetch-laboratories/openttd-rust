@@ -150,7 +150,6 @@ static void RoadBoundary()
 	static OpenTTDVehicleResolverServices resolver{};
 	static OpenTTDEngineLoadingServices loading{};
 	resolver.capabilities = &capabilities;
-	resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 0; }; // The view window's number.
 	capabilities.shared = &t.shared;
 	loading.shared = &t.shared;
 	capabilities.loading = []() noexcept -> const OpenTTDEngineLoadingServices * { return &loading; };
@@ -350,7 +349,6 @@ static void RoadBoundary()
 	// Ground speed now executes instead of being stubbed: original model gives
 	// speed 2/distance 1; realistic kickoff gives speed 4/distance 3.
 	static OpenTTDVehicleResolverServices physics_resolver{};
-	physics_resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 0; }; // The view window's number.
 	t.physics_vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &physics_resolver; };
 	probe.ground->cache.cached_weight = 1;
 	t.physics.viewport = [](OpenTTDVehicle *part, bool force, bool delta) noexcept {
@@ -441,11 +439,6 @@ static void RoadBoundary()
 	static OpenTTDVehicle crash_record{};
 	crash_record.first = &crash_record;
 	crash_record.last_station_visited = 5;
-	t.vehicle.record_from_shell = [](void *shell) noexcept -> OpenTTDVehicle * {
-		if (shell == nullptr) return nullptr;
-		CHECK(shell == RoadAbiHandle());
-		return &crash_record;
-	};
 	t.vehicle.destroy = [](OpenTTDVehicle *u) noexcept {
 		CHECK(u == RoadAbiHandle());
 		openttd_rust_vehicle_record_delete(road_abi_probe->states);
@@ -526,7 +519,6 @@ static void RoadServiceBoundary()
 	catalog.no_servicing_if_no_breakdowns = &no_servicing_if_no_breakdowns;
 	catalog.vehicle_breakdowns = &vehicle_breakdowns;
 	static OpenTTDVehicleResolverServices resolver{};
-	resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 0; };
 	t.vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	static OpenTTDClockServices clock{};
 	clock.using_wallclock_units = [](bool) noexcept { return false; };

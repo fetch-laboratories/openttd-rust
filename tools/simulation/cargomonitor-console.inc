@@ -33,7 +33,7 @@ static MonitorSite FindMonitorSite(CargoType pax)
 		for (const auto &entry : site.st->industries_near) listed |= entry.industry == ind;
 		if (!listed) { site.far = ind; break; }
 	}
-	for (Vehicle *v : Vehicle::Iterate()) if (FIXTURE_GET(v, Type, type) == VEH_TRAIN && v->IsPrimaryVehicle() && v->cargo_payment == nullptr) { site.front = v; break; }
+	for (Vehicle *v : Vehicle::Iterate()) if (FIXTURE_GET(v, Type, type) == VEH_TRAIN && v->IsPrimaryVehicle() && FIXTURE_FIELD(v, cargo_payment) == nullptr) { site.front = v; break; }
 	if (site.far == nullptr || site.front == nullptr) FixtureAbort(__LINE__);
 	return site;
 }

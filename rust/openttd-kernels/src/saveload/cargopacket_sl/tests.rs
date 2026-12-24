@@ -7,8 +7,7 @@ use super::{CAPA, after_load};
 use crate::base_station_base::BaseStation;
 use crate::cargo_storage::tests::{Packets, list, packets};
 use crate::cargo_storage::{
-    CargoList, StationCargoList, VehicleCargoList, openttd_rust_cargo_list_destroy,
-    openttd_rust_cargo_list_insert,
+    CargoList, StationCargoList, openttd_rust_cargo_list_destroy, openttd_rust_cargo_list_insert,
 };
 use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket, MoveToAction};
 use crate::map_func::fixture::TestMap;
@@ -163,7 +162,6 @@ const fn tile(x: u32, y: u32) -> TileIndex {
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static VEHICLE: Cell<*mut VehicleRecord> = const { Cell::new(ptr::null_mut()) };
-    static VEHICLE_LIST: Cell<*mut CargoList> = const { Cell::new(ptr::null_mut()) };
     static STATION_LIST: Cell<*mut CargoList> = const { Cell::new(ptr::null_mut()) };
     static CATCHMENT: Cell<*const crate::station::CatchmentServices> =
         const { Cell::new(ptr::null()) };
@@ -183,14 +181,6 @@ extern "C" fn station_cargo(st: *mut BaseStation, cargo: u8) -> *const StationCa
 }
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     (from == 0).then(|| VehicleRef::of(VEHICLE.get()))
-}
-#[expect(unsafe_code, reason = "implements the unsafe resolver slot")]
-unsafe extern "C" fn vehicle_index(_: *mut VehicleRecord) -> u32 {
-    0
-}
-#[expect(unsafe_code, reason = "implements the unsafe resolver slot")]
-unsafe extern "C" fn vehicle_cargo(_: *mut VehicleRecord) -> *const VehicleCargoList {
-    VehicleCargoList::of(VEHICLE_LIST.get())
 }
 
 /// A packet as an old save loads it, in no vehicle: its first station, source tile, count and
@@ -223,8 +213,8 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
     let _map = TestMap::new(6, 6);
     let vehicle = VehicleRecord::new(ptr::null_mut(), crate::vehicle_type::VehicleType::VEH_TRAIN);
     write_field!(vehicle, tile, VEHICLE_TILE);
+    write_field!(vehicle, index, crate::vehicle_type::VehicleID::from_base(0));
     VEHICLE.set(vehicle);
-    VEHICLE_LIST.set(list(true));
     STATION_LIST.set(list(false));
 
     let resolver = leak(crate::newgrf_station::Services::cargo_fixture(
@@ -233,10 +223,7 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
     ));
     let links = leak(crate::station_service::Links {
         station_resolver: resolver,
-        vehicle_resolver: leak(crate::newgrf_vehicle::test_table_with_members(
-            vehicle_index,
-            vehicle_cargo,
-        )),
+        vehicle_resolver: leak(crate::newgrf_vehicle::TEST_TABLE),
         ..crate::test_tables::STATION_LINKS
     });
     CATCHMENT.set(leak(crate::station::CatchmentServices {
@@ -274,7 +261,10 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
     ];
     // SAFETY: The live lists and packets created above, freed once at the end.
     unsafe {
-        let (vehicle_list, station_list) = (VEHICLE_LIST.get(), STATION_LIST.get());
+        let (vehicle_list, station_list) = (
+            VehicleRef::of(vehicle).cargo().cast::<CargoList>(),
+            STATION_LIST.get(),
+        );
         for cp in &made[..2] {
             openttd_rust_cargo_list_insert(vehicle_list, 0, *cp);
         }
@@ -302,7 +292,6 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
             (fields.count, fields.cargo_periods_in_transit)
         });
         let actions = (*vehicle_list).fields.action_counts;
-        openttd_rust_cargo_list_destroy(vehicle_list);
         openttd_rust_cargo_list_destroy(station_list);
         VehicleRecord::delete(vehicle);
         drop(codec);

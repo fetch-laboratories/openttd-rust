@@ -148,7 +148,7 @@ static void CargoProfitFixture()
 	std::array<int32_t, 3> regs{-1, -2, -3};
 	CARGO_REQUIRE(GetCargoCallback(CBID_CARGO_PROFIT_CALC, 7, 19, cs, regs) == 0x4001 && regs[0] == 19 && regs[1] == 7 && regs[2] == CBID_CARGO_PROFIT_CALC);
 	Vehicle *front = nullptr;
-	for (Vehicle *v : Vehicle::Iterate()) if (v->IsPrimaryVehicle() && v->cargo_payment == nullptr && Station::IsValidID(FIXTURE_GET(v, LastStationVisited, last_station_visited))) { front = v; break; }
+	for (Vehicle *v : Vehicle::Iterate()) if (v->IsPrimaryVehicle() && FIXTURE_FIELD(v, cargo_payment) == nullptr && Station::IsValidID(FIXTURE_GET(v, LastStationVisited, last_station_visited))) { front = v; break; }
 	CARGO_REQUIRE(front != nullptr);
 	Station *station = Station::Get(FIXTURE_GET(front, LastStationVisited, last_station_visited));
 	SubsidyClean(); SetBit(station->always_accepted, cargo);

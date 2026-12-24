@@ -78,7 +78,7 @@ impl CargoPacket {
 }
 /// The cached fields of a cargo list, as the save code reads and writes them.
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Fields {
     pub(crate) cargo_periods_in_transit: u64,
     pub(crate) feeder_share: i64,
@@ -118,7 +118,7 @@ pub(crate) type StationCargoAmountMap = BTreeMap<StationID, u32>;
 
 /// `std::list` and `MultiMap` node: a packet between its neighbours. While a save loads, the
 /// packet is the reference number until pointer fixing.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Node {
     token: usize,
     /// The `MultiMap` key, a next hop; vehicle lists leave it unused.
@@ -128,13 +128,14 @@ struct Node {
     next: Option<usize>,
 }
 /// The first and last node of one `MultiMap` key.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Ends {
     first: usize,
     last: usize,
 }
-/// `CargoList`: the packets of a vehicle or station, with their cached counts. The allocation
-/// is the one the native list shell holds.
+/// `CargoList`: the packets of a vehicle or station, with their cached counts. A vehicle's
+/// record or the native station list shell holds the allocation.
+#[derive(Debug)]
 pub struct CargoList {
     pub(crate) fields: Fields,
     // Slots never move relative to their indices. Reuse happens only after erase,
@@ -148,14 +149,16 @@ pub struct CargoList {
     destinations: BTreeMap<StationID, Ends>,
     /// The `MultiMap`'s keys, including those whose packet list a save left empty.
     keys: BTreeSet<StationID>,
-    /// Whether the native shell's `Tinst` is `VehicleCargoList`.
+    /// Whether the original's `Tinst` is `VehicleCargoList`.
     vehicle: bool,
 }
 /// `VehicleCargoList`: a vehicle's packets, staged for transfer, delivery, keeping and
 /// loading in that order.
+#[derive(Debug)]
 #[repr(transparent)]
 pub struct VehicleCargoList(CargoList);
 /// `StationCargoList`: a station's packets by their next hop.
+#[derive(Debug)]
 #[repr(transparent)]
 pub struct StationCargoList(CargoList);
 
@@ -310,7 +313,7 @@ impl CargoList {
             // SAFETY: The list's live packet, which no other list holds.
             unsafe { CargoPacket::delete(current.cp) };
         }
-        // SAFETY: The list came from `openttd_rust_cargo_list_new` and is freed once.
+        // SAFETY: The list came from `CargoList::new` in a box of its own and is freed once.
         drop(unsafe { Box::from_raw(l) });
     }
     /// `CargoList::OnCleanPool`: empty the cargo list, but don't free the cargo packets; the
@@ -1088,6 +1091,20 @@ pub(crate) struct StageArgs<'a> {
 }
 
 impl VehicleCargoList {
+    /// `VehicleCargoList::VehicleCargoList`, in an allocation of its own for the record that
+    /// holds it.
+    pub(crate) fn new() -> *mut Self {
+        Box::into_raw(Box::new(Self(CargoList::new(true))))
+    }
+    /// `~VehicleCargoList`: free the list, and delete the packets still in it.
+    ///
+    /// # Safety
+    /// `this` came from [`Self::new`] and is destroyed once.
+    #[expect(unsafe_code, reason = "frees the caller's list")]
+    pub(crate) unsafe fn destroy(this: *mut Self) {
+        // SAFETY: The caller's own list, a transparent `CargoList`.
+        unsafe { CargoList::destroy(this.cast()) };
+    }
     /// The vehicle list behind a native list handle the caller knows is a vehicle's.
     pub(crate) fn of(l: *mut CargoList) -> *mut Self {
         l.cast()
@@ -2223,9 +2240,9 @@ struct CargoPart {
     cargo_cap: u16,
 }
 impl CargoPart {
-    fn of(v: VehicleRef, s: &crate::newgrf_vehicle::Services) -> Self {
+    fn of(v: VehicleRef) -> Self {
         Self {
-            cargo: v.cargo(s),
+            cargo: v.cargo(),
             cargo_type: v.cargo_type(),
             cargo_cap: v.cargo_cap(),
         }
@@ -2248,7 +2265,7 @@ pub(crate) unsafe fn check_cargo_capacity(
     let storage = s.cargo_storage();
     let mut src = v;
     while let Some(src_part) = src {
-        let source = CargoPart::of(src_part, s);
+        let source = CargoPart::of(src_part);
         // SAFETY: The module's contract; each count read ends before the next call.
         native_assert!(unsafe {
             (*source.cargo).total_count() == (*source.cargo).action_count(MoveToAction::MTA_KEEP)
@@ -2264,7 +2281,7 @@ pub(crate) unsafe fn check_cargo_capacity(
         while let Some(dest_part) = dest
             && to_spread != 0
         {
-            let destination = CargoPart::of(dest_part, s);
+            let destination = CargoPart::of(dest_part);
             native_assert!(unsafe {
                 (*destination.cargo).total_count()
                     == (*destination.cargo).action_count(MoveToAction::MTA_KEEP)
@@ -2308,7 +2325,7 @@ pub(crate) unsafe fn transfer_cargo(
     let storage = s.cargo_storage();
     let mut src = Some(old_veh);
     while let Some(src_part) = src {
-        let source = CargoPart::of(src_part, s);
+        let source = CargoPart::of(src_part);
         // SAFETY: The module's contract; each count read ends before the next call.
         native_assert!(unsafe {
             (*source.cargo).total_count() == (*source.cargo).action_count(MoveToAction::MTA_KEEP)
@@ -2334,7 +2351,7 @@ pub(crate) unsafe fn transfer_cargo(
         while let Some(dest_part) = dest
             && unsafe { (*source.cargo).total_count() } > 0
         {
-            let destination = CargoPart::of(dest_part, s);
+            let destination = CargoPart::of(dest_part);
             native_assert!(unsafe {
                 (*destination.cargo).total_count()
                     == (*destination.cargo).action_count(MoveToAction::MTA_KEEP)
@@ -2420,11 +2437,11 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_distance(
     // SAFETY: The caller's live record and table.
     unsafe { (*p).get_distance((*s).shared(), TileIndex::from_base(tile)) }
 }
-/// `CargoList()`: a new list for a vehicle (`vehicle` 1) or a station.
+/// `StationCargoList()`: a new list for a station.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_cargo_list_new(vehicle: u8) -> *mut CargoList {
-    Box::into_raw(Box::new(CargoList::new(vehicle != 0)))
+pub extern "C" fn openttd_rust_cargo_list_new() -> *mut CargoList {
+    Box::into_raw(Box::new(CargoList::new(false)))
 }
 /// `~CargoList`.
 ///

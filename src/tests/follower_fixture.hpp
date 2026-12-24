@@ -52,7 +52,6 @@ struct FollowerFixture {
 		record.type = VEH_TRAIN;
 		record.owner = 0;
 		record.orders = &order_state;
-		vehicle.record_from_shell = [](void *) noexcept { return &active->record; };
 		shared.map = &tiles.statics;
 		static constexpr bool forbid_90_deg = false;
 		static const OpenTTDSettingAddresses settings = [] { OpenTTDSettingAddresses s{}; s.forbid_90_deg = &forbid_90_deg; return s; }();
@@ -70,7 +69,6 @@ struct FollowerFixture {
 		shared.rail_type_max_speed = [](const RailTypeInfo *) noexcept -> uint16_t { return 0; };
 		train.physics = &physics; train.vehicle = &vehicle;
 		pbs.shared = &shared; pbs.rail = &rail; pbs.train = &train;
-		pbs.handle = [](const ::Train *) noexcept -> OpenTTDTrainHandle { return {&active->record, active->state}; };
 		pbs.rail90 = [](uint8_t, uint8_t, bool def) noexcept { return def; };
 		/* The rail type is the stand-in record's address; each is compatible with itself. */
 		shared.rail_type_info = [](RailType type) noexcept { return reinterpret_cast<const RailTypeInfo *>(static_cast<uintptr_t>(type)); };

@@ -281,10 +281,6 @@ impl<'a> Tables<'a> {
     fn world(&self) -> World<'a> {
         World::new(self.shared)
     }
-    /// The vehicle resolver table.
-    fn newgrf(&self) -> &'static crate::newgrf_vehicle::Services {
-        self.vehicles.newgrf()
-    }
     /// `RandomTile()`: `RandomTileSeed(Random())`.
     fn random_tile(&self, world: &World<'_>) -> TileIndex {
         world
@@ -328,19 +324,8 @@ impl<'a> Tables<'a> {
     /// live vehicle in pool order. Each step reads the next index before the loop body
     /// runs, as the pool iterator does.
     fn iterate(&self, kind: Option<VehicleType>) -> impl Iterator<Item = VehicleRef> + use<'_, 'a> {
-        vehicles_of(self.shared, self.newgrf(), kind)
+        crate::vehicle_base::vehicles_of(self.shared, kind)
     }
-}
-
-/// `T::Iterate()` for the vehicle type `kind`, or `Vehicle::Iterate()` for `None`, over the
-/// shared vehicle walk and the resolver's vehicle index.
-fn vehicles_of<'a>(
-    shared: &'a Shared,
-    resolver: &'a crate::newgrf_vehicle::Services,
-    kind: Option<VehicleType>,
-) -> impl Iterator<Item = VehicleRef> + 'a {
-    crate::vehicle_base::vehicles(shared, resolver)
-        .filter(move |v| kind.is_none_or(|kind| v.r#type() == kind))
 }
 
 /// `Delta(a, b) + Delta(c, d)`, the original's Manhattan distance of two positions.
@@ -456,13 +441,13 @@ static _disaster_images: [&[SpriteID; 8]; 15] = [
 ];
 
 /// `DisasterVehicle::UpdateImage`.
-fn update_image(t: &Tables<'_>, v: DisasterVehicle) {
+fn update_image(v: DisasterVehicle) {
     let mut img = v.image_override();
     if img == 0 {
         img = _disaster_images[usize::from(v.v.subtype())]
             [usize::from(v.v.direction().to_underlying())];
     }
-    (t.vehicles.write_sprite_seq)(v.v, img);
+    v.v.set_sprite_seq(img);
 }
 
 /// Construct the disaster vehicle (`DisasterVehicle::DisasterVehicle`): `x` and `y` are the
@@ -525,7 +510,7 @@ fn disaster_vehicle_new(
     this.set_image_override(0);
     this.set_state(0);
 
-    update_image(t, this);
+    update_image(this);
     t.update_position_and_viewport(v, &world);
     this
 }
@@ -544,7 +529,7 @@ fn update_position(t: &Tables<'_>, this: DisasterVehicle, x: i32, y: i32, z: i32
     v.set_z_pos(z);
     v.set_tile(world.dimensions.tile_virt_xy(x as u32, y as u32));
 
-    update_image(t, this);
+    update_image(this);
     t.update_position_and_viewport(v, &world);
 
     if let Some(u) = this.next() {
@@ -562,7 +547,7 @@ fn update_position(t: &Tables<'_>, this: DisasterVehicle, x: i32, y: i32, z: i32
         u.v.set_z_pos(t.get_slope_pixel_z(safe_x, safe_y));
         u.v.set_direction(v.direction());
 
-        update_image(t, u);
+        update_image(u);
         t.update_position_and_viewport(u.v, &world);
 
         if let Some(u) = u.next() {
@@ -801,11 +786,10 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
                     return false;
                 }
                 /* Target it. */
-                ufo.v
-                    .set_dest_tile(TileIndex::from_base(u.index(t.newgrf()).base()));
+                ufo.v.set_dest_tile(TileIndex::from_base(u.index().base()));
                 reset_age(ufo.v);
                 // SAFETY: As above.
-                unsafe { crate::road::set_disaster_vehicle(road, ufo.v.index(t.newgrf())) };
+                unsafe { crate::road::set_disaster_vehicle(road, ufo.v.index()) };
                 break;
             }
         }
@@ -865,7 +849,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
             crate::ai::new_event(
                 target.owner(),
                 &ScriptEvent::vehicle_crashed(
-                    target.index(t.newgrf()),
+                    target.index(),
                     target.tile(),
                     CrashReason::CRASH_RV_UFO,
                     victims,
@@ -873,7 +857,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
                 ),
             );
             crate::game::new_event(&ScriptEvent::vehicle_crashed(
-                target.index(t.newgrf()),
+                target.index(),
                 target.tile(),
                 CrashReason::CRASH_RV_UFO,
                 victims,
@@ -1067,11 +1051,11 @@ fn disaster_tick_helicopter_rotors(t: &Tables<'_>, v: DisasterVehicle) -> bool {
 
     // `++cur_image` and the wrap store into `seq[0].sprite` with no call between, as one
     // store.
-    let mut cur_image = (t.vehicles.first_sprite)(v.v).wrapping_add(1);
+    let mut cur_image = v.v.first_sprite().wrapping_add(1);
     if cur_image > SPR_ROTOR_MOVING_3 {
         cur_image = SPR_ROTOR_MOVING_1;
     }
-    (t.vehicles.write_first_sprite)(v.v, cur_image);
+    v.v.set_first_sprite(cur_image);
 
     t.update_position_and_viewport(v.v, &t.world());
 
@@ -1153,7 +1137,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             v.v.y_pos(),
             Direction::DIR_SW,
             DisasterSubType::ST_BIG_UFO_DESTROYER,
-            v.v.index(t.newgrf()),
+            v.v.index(),
         );
         let w = disaster_vehicle_new(
             t,
@@ -1812,11 +1796,8 @@ pub(crate) unsafe fn startup_disasters(s: *const Services) {
 /// `ReleaseDisastersTargetingIndustry`: marks all disasters targeting the deleted industry
 /// `i` in such a way they won't call `Industry::Get(v->dest_tile)` on invalid industry
 /// anymore.
-#[allow(unsafe_code)]
 pub(crate) fn release_disasters_targeting_industry(shared: &Shared, i: IndustryID) {
-    // SAFETY: The shared table names the process-lifetime command tables.
-    let vehicles = unsafe { &*(*(shared.station_commands)()).vehicle };
-    for v in vehicles_of(shared, vehicles.newgrf(), Some(VehicleType::VEH_DISASTER)) {
+    for v in crate::vehicle_base::vehicles_of(shared, Some(VehicleType::VEH_DISASTER)) {
         let v = DisasterVehicle::of(v);
         /* primary disaster vehicles that have chosen target */
         let subtype = DisasterSubType::from_underlying(v.v.subtype());
