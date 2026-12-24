@@ -111,13 +111,13 @@ fn water_under_an_object_keeps_its_class_where_the_ground_allows() {
         c.map
             .with_world(|w| w.make_object(tile, owner, ObjectID::from_base(0), class, 0));
         let before = [0, 1].map(|id| c.water_pieces(id));
-        c.draws();
-        c.dirty();
+        Commands::draws();
+        Commands::dirty();
         crate::water::make_water_keeping_class(c.shared, c.ground, tile, owner);
         let case = format!("{class:?} {heights:?} {owner:?}");
-        assert_eq!(c.draws(), draws, "{case}");
+        assert_eq!(Commands::draws(), draws, "{case}");
         // `DoClearSquare` marks the tile first, and the restored tile is marked last.
-        assert_eq!(c.dirty(), [tile, tile], "{case}");
+        assert_eq!(Commands::dirty(), [tile, tile], "{case}");
         for id in [0, 1] {
             let change = if owner.base() == id { pieces } else { 0 };
             let expected = before[usize::from(id)].wrapping_add_signed(change);
@@ -185,9 +185,12 @@ fn a_river_removes_the_desert_around_it() {
         }
         w.set_tropic_zone(at(31, 31), TropicZone::TROPICZONE_RAINFOREST);
     });
-    c.draws();
+    Commands::draws();
     make_river_and_modify_desert_zone_around(c.water, at(30, 30));
-    assert_eq!((c.draws(), c.dirty()), (1, vec![at(30, 30)]));
+    assert_eq!(
+        (Commands::draws(), Commands::dirty()),
+        (1, vec![at(30, 30)])
+    );
     let near: Vec<_> = around(2).collect();
     c.map.with_world(|w| {
         assert_eq!(w.get_water_class(at(30, 30)), WaterClass::River);
@@ -237,9 +240,9 @@ fn clearing_water_follows_the_flags_the_owner_and_the_map_edge() {
     });
     let edge = || [61, 62].map(|x| amount(&clear(at(x, 20), none)));
     assert_eq!(edge(), [Ok(300), Ok(300)]);
-    c.set_freeform_edges(false);
+    Commands::set_freeform_edges(false);
     assert_eq!(edge(), [Ok(300), Err(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP)]);
-    c.set_freeform_edges(true);
+    Commands::set_freeform_edges(true);
 
     // Another company's canal, seen by the local company and by another client.
     c.map.with_world(|w| w.make_canal(tile, OTHER, 0, freeform));
@@ -249,14 +252,14 @@ fn clearing_water_follows_the_flags_the_owner_and_the_map_edge() {
         (refused.error_owner, refused.error_tile),
         (Some(OTHER), Some(tile))
     );
-    c.watch_as(OTHER);
+    Commands::watch_as(OTHER);
     let refused = clear(tile, EXECUTE);
     assert_eq!(amount(&refused), Err(STR_ERROR_OWNED_BY));
     assert_eq!((refused.error_owner, refused.error_tile), (None, None));
-    c.watch_as(OWN);
-    c.act_as(Owner::OWNER_WATER);
+    Commands::watch_as(OWN);
+    Commands::act_as(Owner::OWNER_WATER);
     assert_eq!(amount(&clear(tile, none)), Err(STR_ERROR_OWNED_BY));
-    c.act_as(OTHER);
+    Commands::act_as(OTHER);
     let before = c.water_pieces(1);
     assert_eq!(amount(&clear(tile, EXECUTE)), Ok(700));
     assert_eq!(c.water_pieces(1), before.wrapping_sub(1));
@@ -264,7 +267,7 @@ fn clearing_water_follows_the_flags_the_owner_and_the_map_edge() {
         c.map
             .with_world(|w| w.is_tile_type(tile, TileType::MP_CLEAR))
     );
-    c.act_as(OWN);
+    Commands::act_as(OWN);
 
     // A coast with one raised corner costs water, any other rough land.
     for (heights, price) in [([1, 0, 0, 0], 300), ([1, 1, 0, 0], 20), ([0; 4], 20)] {
@@ -288,9 +291,9 @@ fn clearing_water_follows_the_flags_the_owner_and_the_map_edge() {
             Err(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED)
         );
         assert_eq!(amount(&clear(part, none)), Ok(4000));
-        c.act_as(Owner::OWNER_WATER);
+        Commands::act_as(Owner::OWNER_WATER);
         assert_eq!(amount(&clear(part, none)), Err(StringID::INVALID_STRING_ID));
-        c.act_as(OWN);
+        Commands::act_as(OWN);
     }
     c.map.with_world(|w| {
         for (t, part) in [(tile, DepotPart::North), (at(21, 20), DepotPart::South)] {
@@ -303,7 +306,7 @@ fn clearing_water_follows_the_flags_the_owner_and_the_map_edge() {
         Err(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED)
     );
     assert_eq!(amount(&clear(tile, none)), Err(STR_ERROR_OWNED_BY));
-    c.act_as(OTHER);
+    Commands::act_as(OTHER);
     assert_eq!(amount(&clear(tile, none)), Ok(5000));
 }
 

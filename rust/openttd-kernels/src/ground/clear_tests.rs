@@ -99,7 +99,7 @@ fn clearing_each_ground_costs_its_price_and_leaves_grass() {
                             })
                         };
                         let before = fields(TILE);
-                        c.dirty();
+                        Commands::dirty();
                         let result = FakeCost::new();
                         crate::genworld::set_generating(generating);
                         // Nested in another command, which neither checks nor takes money.
@@ -126,15 +126,15 @@ fn clearing_each_ground_costs_its_price_and_leaves_grass() {
                             // `m5` holds the ground above the density.
                             let density = if generating { 3 } else { 0 };
                             assert_eq!(fields(TILE), (Some(0), Some(density), false), "{case}");
-                            assert_eq!(c.dirty(), [TILE], "{case}");
+                            assert_eq!(Commands::dirty(), [TILE], "{case}");
                         } else {
                             assert_eq!(fields(TILE), before, "{case}");
-                            assert!(c.dirty().is_empty(), "{case}");
+                            assert!(Commands::dirty().is_empty(), "{case}");
                         }
                     }
                 }
             }
         }
     }
-    assert_eq!(c.draws(), 0);
+    assert_eq!(Commands::draws(), 0);
 }

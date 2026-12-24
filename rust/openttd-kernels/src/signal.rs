@@ -19,7 +19,8 @@
 //! `SignalServices` supplies the native assertion policy (`assertions`), and `Signals<'_>` pairs
 //! `Services`, `SignalServices`, and an entry-local
 //! `OnceCell<crate::map_func::World<'_>>`. The one `extern "C"` export is
-//! `openttd_rust_signal_flush`. The rail map is read and written in place through `World`; train occupancy/command callbacks and tile dirtying stay native.
+//! `openttd_rust_signal_flush`. The rail map is read and written in place through `World`;
+//! train occupancy, command callbacks and tile dirtying stay native.
 //!
 //! `STATE` is accessed only through `access(...)` under the game-state mutex. Occupancy queries
 //! and tile dirtying callbacks can reenter signal updates, so every work-set borrow ends before

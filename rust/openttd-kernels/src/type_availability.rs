@@ -136,8 +136,7 @@ mod tests {
 
     /// `HasRailTypeAvail`, `HasRoadTypeAvail` and their `ValParam` forms: a type is available
     /// when the company's mask holds it and it is not hidden, and a type at or past the end is
-    /// refused before any table is read; a company whose only rail type is hidden has none. The masks and the hidden bit are those the retired
-    /// native case used.
+    /// refused before any table is read; a company whose only rail type is hidden has none.
     #[test]
     #[expect(unsafe_code, reason = "stores to the process-wide hidden masks")]
     fn a_type_is_available_when_the_company_has_it_and_it_is_not_hidden() {

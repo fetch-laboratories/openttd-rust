@@ -106,8 +106,8 @@ extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     DRAWS.set(DRAWS.get() + 1);
     DRAW.get()
 }
+#[expect(unsafe_code, reason = "reads the answering file")]
 extern "C" fn play_tile_sound(file: *const GRFFile, sound: u16, tile: u32) {
-    #[expect(unsafe_code, reason = "reads the answering file")]
     // SAFETY: The answering file is one of the test's leaked records.
     let grfid = unsafe { (*file).grfid };
     SOUNDS.with_borrow_mut(|sounds| sounds.push((grfid, sound, tile)));
@@ -135,6 +135,7 @@ fn reset(map: &TestMap) {
     unsafe { reset_generic_callbacks(services) };
 }
 /// The answering file's ID and the result of an AI purchase for a station.
+#[expect(unsafe_code, reason = "the test's files are leaked")]
 fn purchase(source: IndustryType, destination: IndustryType) -> (Option<u32>, u16) {
     let args = AiPurchaseCallback {
         feature: GrfSpecFeature::GSF_STATIONS,
@@ -147,7 +148,6 @@ fn purchase(source: IndustryType, destination: IndustryType) -> (Option<u32>, u1
         count: 17,
         station_size: 19,
     };
-    #[expect(unsafe_code, reason = "the test's files are leaked")]
     // SAFETY: The registered files live for the process.
     let (file, result) = unsafe { get_ai_purchase_callback_result(&args) };
     (file.map(GRFFileRef::grfid), result)

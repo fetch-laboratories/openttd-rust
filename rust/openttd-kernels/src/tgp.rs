@@ -1343,6 +1343,43 @@ mod tests {
         unreachable!("the height 1 is below the minimum 2");
     }
 
+    /// A map of 64 by 64 tiles with the settings and draws of a Terragenesis world.
+    fn map_to_generate() -> crate::map_func::fixture::TestMap {
+        use crate::test_kit::leak;
+        thread_local! {
+            static STATE: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
+        }
+        extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
+            STATE.set(
+                STATE
+                    .get()
+                    .wrapping_mul(0x0019_660D)
+                    .wrapping_add(0x3C6E_F35F),
+            );
+            STATE.get()
+        }
+        let settings = leak(crate::settings_type::SettingAddresses {
+            custom_terrain_type: leak(30),
+            freeform_edges: leak(true),
+            generation_seed: Box::into_raw(Box::new(5)),
+            land_generator: leak(1),
+            landscape: leak(0),
+            map_height_limit: Box::into_raw(Box::new(30)),
+            map_x: leak(6),
+            map_y: leak(6),
+            quantity_sea_lakes: leak(1),
+            terrain_type: leak(2),
+            tgen_smoothness: leak(1),
+            variety: leak(0),
+            water_borders: leak(0xF),
+            ..crate::settings_type::SettingAddresses::NULL
+        });
+        crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
+            s.settings = settings;
+            s.random = random;
+        })
+    }
+
     /// Generation cancelled at each of its first three progress calls, which the native frame
     /// answers by running the registered abort callback and unwinding. Terragenesis has
     /// registered nothing at the first, `GenerateLandscape`'s own; at the two after it, which
@@ -1350,15 +1387,10 @@ mod tests {
     /// map empty, so the next generation can allocate it. No tile is written.
     #[test]
     #[expect(unsafe_code, reason = "drives generation over the test's own tables")]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one run of a generation and its tables"
-    )]
     fn a_cancelled_generation_frees_the_height_map() {
         use crate::genworld::{GenWorldMode, GenWorldProgress, abortp};
         use crate::heightmap::Input;
         use crate::landscape_generation::{Frame, GenerationServices, generate_landscape};
-        use crate::test_kit::leak;
         use crate::test_tables::{unreachable1, unreachable2};
         use std::cell::Cell;
         thread_local! {
@@ -1367,7 +1399,6 @@ mod tests {
             /// Whether an abort callback was registered at the cancellation, and the lengths
             /// of the height map before and after it ran.
             static CANCELLED: Cell<Option<(bool, usize, usize)>> = const { Cell::new(None) };
-            static STATE: Cell<u32> = const { Cell::new(1) };
         }
         fn heights() -> usize {
             // SAFETY: No generation borrows the height map across a progress call.
@@ -1394,41 +1425,13 @@ mod tests {
             assert!(stage == GenWorldProgress::GWP_LANDSCAPE);
             progress()
         }
-        extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-            STATE.set(
-                STATE
-                    .get()
-                    .wrapping_mul(0x0019_660D)
-                    .wrapping_add(0x3C6E_F35F),
-            );
-            STATE.get()
-        }
         if crate::services_assert::isolate_test_check(
             "tgp::tests::a_cancelled_generation_frees_the_height_map",
             count_failed_check,
         ) {
             return;
         }
-        let settings = leak(crate::settings_type::SettingAddresses {
-            custom_terrain_type: leak(30),
-            freeform_edges: leak(true),
-            generation_seed: Box::into_raw(Box::new(5)),
-            land_generator: leak(1),
-            landscape: leak(0),
-            map_height_limit: Box::into_raw(Box::new(30)),
-            map_x: leak(6),
-            map_y: leak(6),
-            quantity_sea_lakes: leak(1),
-            terrain_type: leak(2),
-            tgen_smoothness: leak(1),
-            variety: leak(0),
-            water_borders: leak(0xF),
-            ..crate::settings_type::SettingAddresses::NULL
-        });
-        let map = crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
-            s.settings = settings;
-            s.random = random;
-        });
+        let map = map_to_generate();
         let table = GenerationServices {
             shared: map.shared(),
             trees: std::ptr::null(),

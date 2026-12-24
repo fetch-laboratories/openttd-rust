@@ -6,8 +6,7 @@
  */
 
 //! `CleanUpRoadBits` against a table of what each neighbour connects to, and the track status
-//! of barred crossings, half roads and the water at the edge of the map. The table agrees with
-//! the original's body, which the road console ran beside this one over the same tiles.
+//! of barred crossings, half roads and the water at the edge of the map.
 use super::clean_up_road_bits;
 use crate::company_type::Owner;
 use crate::depot_type::DepotID;

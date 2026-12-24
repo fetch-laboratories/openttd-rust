@@ -55,7 +55,7 @@ fn a_nested_road_checks_the_tile_and_the_money() {
 
     let build = |tile, flags| -> (Result<i64, StringID>, i64) {
         let (cost, ret) = (FakeCost::new(), FakeCost::new());
-        let x = Ctx::new(c.road());
+        let x = Ctx::new(Commands::road());
         x.build_road_into(
             cost.cost(),
             ret.cost(),
