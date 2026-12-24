@@ -79,7 +79,7 @@
       "source:tools/migration/engine-pool.hpp",
       "source:tools/migration/vehicle-callbacks.hpp"
     ],
-    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. The road path calls of windows-abi.cpp retired with this probe; the path's order is observed by its load. The bay frame with an order that is no station, the effect before the speed update and the crash animation are observed by scenarios.",
+    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. The road path calls of windows-abi.cpp retired with this probe; the path's order is observed by its load. The effect before the speed update and the crash animation are observed by scenarios. No scenario is shown to reach the bay frame with an order that is no station (#156).",
     "observations": {
       "The caches take the callback results, the engine's properties when a callback fails, and report an invalid length once": [
         "rust:lib:road::tests::controller::update_cache_takes_the_callback_results_or_the_engine_s_properties"
@@ -98,7 +98,7 @@
         "rust:lib:road::set_dest_tile_tests::set_dest_tile_clears_the_path_only_for_a_new_destination",
         "rust:lib:saveload::vehicle_sl::tests::road_path_vectors_load_reversed_and_unequal_ones_are_ignored"
       ],
-      "Bay frames, visual effects and the crash animation in play": [
+      "Depot service, visual effects and the crash animation in play": [
         "scenario:roads-depot-service",
         "scenario:effects-emission",
         "scenario:roads-crash-expiry"
@@ -109,7 +109,7 @@
     "retires": [
       "source:tools/migration/windows-abi/ship.inc"
     ],
-    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. The reverse search itself is observed by the ship search tests against the pinned original.",
+    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. The probe ran the real search; so does the Rust test.",
     "observations": {
       "A reversal narrows the rotation position, clears the path and the speed, and updates the position before the viewport": [
         "rust:lib:ship_control::tests::reverse_ship_turns_about_and_remembers_its_narrowed_position"
@@ -119,6 +119,10 @@
       ],
       "The depot search takes only a ship depot of the owner, at a tile above 65,535": [
         "rust:lib:ship_control::tests::find_closest_depot_takes_only_a_ship_depot_of_the_owner"
+      ],
+      "A new order to a tile behind the ship takes effect, is searched for and reverses the ship": [
+        "rust:lib:ship_control::tests::a_new_order_to_a_tile_behind_the_ship_reverses_it",
+        "rust:lib:ship_yapf::tests::sea_searches_choose_reverse_and_find_the_region_path"
       ]
     }
   },
