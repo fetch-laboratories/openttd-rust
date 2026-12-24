@@ -150,7 +150,7 @@
     "oracle": "OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888: src/landscape.cpp, RunTileLoop. These cases called through a native tile loop that no production C++ has any more, and one tested its own fixture. Not carried: the round trips of the ground enums and of OpenTTDFoundationSlope through a C++ callee; GetSlopePixelZ over that callee stays observed by the pixel height cases of landscape_tile_loop.cpp.",
     "observations": {
       "The tiles that the tile loop visits, in order, and the handler of each type": [
-        "rust:lib:tile_loop::tests::tile_loop_matches_original_scheduler"
+        "rust:lib:tile_loop::comparison_tests::tile_loop_matches_original_scheduler"
       ]
     }
   },
