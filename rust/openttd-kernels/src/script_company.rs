@@ -409,19 +409,24 @@ pub(crate) fn get_quarterly_company_value(
 
 /// `ScriptCompany::GetBankBalance`: gets the bank balance: the amount of money available to the
 /// given company.
-#[expect(unsafe_code, reason = "loads a setting and the live company's money")]
-pub(crate) fn get_bank_balance(shared: &Services, company: CompanyID) -> i64 {
-    let Some(c) = resolve(shared, company) else {
+#[expect(unsafe_code, reason = "a field-sized load of a live setting")]
+pub(crate) fn get_bank_balance(s: &script_host::Services, company: CompanyID) -> i64 {
+    let shared = s.command.shared;
+    let company = resolve_company_id(shared, company);
+    if company == CompanyID::COMPANY_INVALID {
         return -1;
-    };
+    }
     /* If we return INT64_MAX as usual, overflows may occur in the script. So return a smaller value. */
     // SAFETY: The catalog's address of a live setting.
     if unsafe { shared.settings().infinite_money.read() } {
         return i64::from(i32::MAX);
     }
 
-    // `GetAvailableMoney` of a valid company without infinite money.
-    read_field!(c.finances(), money)
+    company::get_available_money(
+        shared,
+        script_host::company_services(s).finance,
+        from_script_company_id(company),
+    )
 }
 
 /// `ScriptCompany::GetLoanAmount`: gets the amount your company have loaned.
@@ -507,7 +512,12 @@ impl LoanPlan {
 }
 
 /// `ScriptCompany::SetLoanAmount`: sets the amount to loan.
-pub(crate) fn set_loan_amount(shared: &Services, loan: i64, plan: &mut CommandPlan) -> LoanPlan {
+pub(crate) fn set_loan_amount(
+    s: &script_host::Services,
+    loan: i64,
+    plan: &mut CommandPlan,
+) -> LoanPlan {
+    let shared = s.command.shared;
     if !enforce_company_mode_valid(shared) {
         return LoanPlan::REFUSED;
     }
@@ -522,7 +532,7 @@ pub(crate) fn set_loan_amount(shared: &Services, loan: i64, plan: &mut CommandPl
     }
     let difference = loan.saturating_sub(get_loan_amount(shared));
     if !enforce_precondition(
-        difference.saturating_add(get_bank_balance(shared, CompanyID::COMPANY_SELF)) >= 0,
+        difference.saturating_add(get_bank_balance(s, CompanyID::COMPANY_SELF)) >= 0,
     ) {
         return LoanPlan::REFUSED;
     }
@@ -625,7 +635,10 @@ pub(crate) fn build_company_hq(
 }
 
 /// `ScriptCompany::GetCompanyHQ`: return the location of a company's HQ.
-#[expect(unsafe_code, reason = "a field-sized load of the live company")]
+#[expect(
+    unsafe_code,
+    reason = "a field-sized load of the live company"
+)]
 pub(crate) fn get_company_hq(shared: &Services, company: CompanyID) -> TileIndex {
     resolve(shared, company)
         .map(|c| read_field!(c.record(), location_of_hq))
@@ -859,7 +872,7 @@ pub extern "C" fn openttd_rust_script_company_set_loan_amount(
     s: &script_host::Services,
     loan: i64,
 ) -> u8 {
-    set_loan_amount(s.command.shared, loan, plan).0
+    set_loan_amount(s, loan, plan).0
 }
 
 /// `ScriptCompany::GetLoanAmount`.
@@ -915,7 +928,7 @@ pub extern "C" fn openttd_rust_script_company_bank_balance(
     s: &script_host::Services,
     company: CompanyID,
 ) -> i64 {
-    get_bank_balance(s.command.shared, company)
+    get_bank_balance(s, company)
 }
 
 /// `ScriptCompany::ChangeBankBalance`'s plan.

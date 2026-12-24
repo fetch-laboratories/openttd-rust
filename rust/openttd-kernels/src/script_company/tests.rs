@@ -16,13 +16,27 @@ use crate::script_host::test_support::with_active_host;
 use crate::script_object::test_support::{COMPANY, Fixture};
 use crate::script_object::{packed, planned};
 use crate::settings_type::SettingAddresses;
-use crate::test_kit::leak;
+use crate::test_kit::{ScopedTls, leak};
+use std::cell::Cell;
+use std::ptr;
 
 const COMPANY_0: CompanyID = CompanyID(0);
 
-/// Run `body` over the shared table whose only company is [`COMPANY`], with infinite money as
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+thread_local! {
+    static COMPANIES: Cell<*const company::Services> = const { Cell::new(ptr::null()) };
+}
+extern "C" fn companies() -> *const company::Services {
+    COMPANIES.get()
+}
+
+/// Run `body` over a host table whose only company is [`COMPANY`], with infinite money as
 /// given, and that company's finances.
-fn with_company(infinite_money: bool, body: impl FnOnce(&Services, *mut company::Finances)) {
+#[expect(unsafe_code, reason = "the fixture's leaked company identity table")]
+fn with_company(
+    infinite_money: bool,
+    body: impl FnOnce(&script_host::Services, *mut company::Finances),
+) {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let fixture = Fixture::new();
     let shared = leak(Services {
@@ -32,8 +46,29 @@ fn with_company(infinite_money: bool, body: impl FnOnce(&Services, *mut company:
         }),
         ..*fixture.shared
     });
+    // SAFETY: The fixture's table is leaked.
+    let identity = unsafe { &*(shared.company_identity)() };
+    let _companies = ScopedTls::set(
+        &COMPANIES,
+        ptr::from_ref(leak(company::Services {
+            finance: leak(company::FinanceServices {
+                pool: identity.pool,
+                ..crate::test_tables::FINANCE
+            }),
+            identity,
+            shared,
+            ..crate::test_tables::COMPANY
+        })),
+    );
+    let s = script_host::Services {
+        command: leak(crate::services::CommandServices {
+            company: companies,
+            shared,
+            ..crate::test_tables::COMMANDS
+        }),
+    };
     let finances = CompanyRef::get(shared, COMPANY).finances();
-    with_active_host(COMPANY, || body(shared, finances));
+    with_active_host(COMPANY, || body(&s, finances));
 }
 
 /// `GetSum<OverflowSafeInt32>` saturates between its groups of four amounts and wraps inside a
@@ -42,7 +77,8 @@ fn with_company(infinite_money: bool, body: impl FnOnce(&Services, *mut company:
 #[expect(unsafe_code, reason = "writes the fixture's live finances")]
 fn the_delivered_cargo_saturates_at_the_limit() {
     const MAX: u32 = i32::MAX as u32;
-    with_company(false, |shared, finances| {
+    with_company(false, |s, finances| {
+        let shared = s.command.shared;
         for (amounts, expected) in [
             (&[(0, 1), (1, 2), (5, 3), (63, 4)][..], 10),
             (&[(0, MAX - 1), (4, 1)][..], i64::from(i32::MAX)),
@@ -73,10 +109,10 @@ fn the_delivered_cargo_saturates_at_the_limit() {
 #[expect(unsafe_code, reason = "writes the fixture's live finances")]
 fn infinite_money_is_a_smaller_balance() {
     for (infinite, expected) in [(false, -7), (true, i64::from(i32::MAX))] {
-        with_company(infinite, |shared, finances| {
+        with_company(infinite, |s, finances| {
             write_field!(finances, money, -7);
-            assert_eq!(get_bank_balance(shared, COMPANY_0), expected);
-            assert_eq!(get_bank_balance(shared, CompanyID(1)), -1);
+            assert_eq!(get_bank_balance(s, COMPANY_0), expected);
+            assert_eq!(get_bank_balance(s, CompanyID(1)), -1);
         });
     }
 }
