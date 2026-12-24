@@ -19,6 +19,7 @@ import argparse
 import contextlib
 import ctypes
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -30,7 +31,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Collection, Generator
+from collections.abc import Callable, Collection, Generator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -94,6 +95,8 @@ JOBS = min(4, max(1, (os.cpu_count() or 2) // 2))
 TIMINGS = "preflight/timings.json"
 # One line per full run on this host, read by --runs: what steering counts (#1069).
 RUNS = "preflight/runs.jsonl"
+# Each step's last result by head, merge base and step list (#1383).
+RESULTS = Path("preflight/results")
 # Guards printing and the set of running step processes.
 PRINTING = threading.Lock()
 ACTIVE: set[subprocess.Popen[bytes]] = set()
@@ -937,14 +940,82 @@ def summary(
     return 1 if failed else 0
 
 
-def stamp(options: argparse.Namespace, base: str, head: str, warning: str) -> str:
-    """Record a pass stamp for a complete clean run, or say why there is none."""
-    if options.step:
-        return "no stamp: --step ran a subset"
+class Results:
+    """What each step last did at one head, merge base and step list (#1383).
+
+    A full run starts them anew. A --step run at the same head replaces those of
+    the steps it runs, so that rerunning the failed ones completes the stamp. A
+    clean tree at one commit fixes every script the steps run, and the worktree
+    is part of the key, through the commands' paths and its own. A changed
+    build-rust voids nothing: only the probe step reads it."""
+
+    def __init__(self, base: str, head: str, steps: list[Step]) -> None:
+        listed = [[step.name, step.command, step.env] for step in steps]
+        text = json.dumps([base, head, str(migration.ROOT), listed])
+        name = f"{hashlib.sha256(text.encode()).hexdigest()}.json"
+        self.path = migration.COMMON_LOCAL / RESULTS / name
+        self.names = [step.name for step in steps]
+        self.head = head
+
+    def start(self, chosen: list[Step], run: str, anew: bool, warning: str) -> None:
+        """Leave the steps of a run as not passed, should it be cut short. Only a
+        clean tree at the head can give a result (WARNING says it is not), or
+        take one."""
+        self.run = run
+        self.clean = not warning and self.head == revision("HEAD")
+        if self.clean:
+            self.update({step.name: False for step in chosen}, run, anew)
+
+    def finish(self, chosen: list[Step], verdicts: Verdicts, warning: str) -> None:
+        if self.clean and not warning and self.head == revision("HEAD"):
+            unpassed = {*verdicts.failed, *verdicts.stopped}
+            passed = {step.name: step.name not in unpassed for step in chosen}
+            self.update(passed, self.run, anew=False)
+
+    def update(self, found: Mapping[str, bool], run: str, anew: bool) -> None:
+        """Replace the results of the steps in FOUND, and with ANEW all of them."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with file_lock(self.path.with_suffix(".lock"), label="preflight results"):
+            kept = {} if anew else self.read()
+            kept |= {name: [passed, run] for name, passed in found.items()}
+            temporary = self.path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(kept) + "\n")
+            os.replace(temporary, self.path)
+
+    def read(self) -> dict[str, list[Any]]:
+        try:
+            return json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def missing(self) -> list[str]:
+        """The steps whose latest result is no pass."""
+        found = self.read()
+        return [name for name in self.names if not found.get(name, [False])[0]]
+
+    def sources(self) -> str:
+        """Which run each step's result came from, a line a run."""
+        runs: dict[str, list[str]] = {}
+        for name, (_, run) in self.read().items():
+            runs.setdefault(run, []).append(name)
+        return "\n".join(
+            f"from run {run}: "
+            + (f"{len(names)} steps" if len(names) > 5 else ", ".join(names))
+            for run, names in sorted(runs.items())
+        )
+
+
+def stamp(
+    options: argparse.Namespace, base: str, head: str, warning: str, results: Results
+) -> str:
+    """Record a pass stamp once every step has passed at this clean head, or say
+    why there is none."""
     if warning:
         return "no stamp: tracked files differ from HEAD"
     if head != revision("HEAD"):
         return "no stamp: --head is not the checked-out commit"
+    if missing := results.missing():
+        return f"no stamp: not passed at this head: {', '.join(missing)}"
     on_branch = subprocess.run(
         ["git", "merge-base", "--is-ancestor", base, PROTECTED],
         cwd=migration.ROOT,
@@ -954,7 +1025,8 @@ def stamp(options: argparse.Namespace, base: str, head: str, warning: str) -> st
     if on_branch.returncode:
         return f"no stamp: base {base[:10]} is not on {PROTECTED}"
     path = preflight_stamp.record(base, head)
-    return f"stamp: recorded {path.name} for this tree against base {base[:10]}"
+    recorded = f"stamp: recorded {path.name} for this tree against base {base[:10]}"
+    return f"{results.sources()}\n{recorded}" if options.step else recorded
 
 
 def fast(options: argparse.Namespace) -> int:
@@ -1245,22 +1317,27 @@ def check(options: argparse.Namespace) -> int:
         if PROBES in names and not options.stale_build and (reason := stale(base)):
             print(f"refused before any step: {reason}; --stale-build runs anyway")
             return 1
-        if COMMITS in names:
-            hooks = hooks_checkout(options.hooks.resolve() if options.hooks else None)
-            steps.insert(0, commit_step(base, head, hooks))
+        supplied = options.hooks.resolve() if options.hooks else None
+        checkout = hooks_checkout if COMMITS in names else lambda hooks: hooks
+        # The list is a full run's, whichever steps this one runs.
+        hooks = checkout(supplied) or pinned_hooks()
+        steps.insert(0, commit_step(base, head, hooks))
         if warning := uncommitted():
             print(warning, flush=True)
         logs = migration.LOCAL / "preflight" / time.strftime("%Y%m%d-%H%M%S")
         logs.mkdir(parents=True, exist_ok=True)
         chosen = [step for step in steps if step.name in names]
         started = time.monotonic()
+        results = Results(base, head, steps)
+        results.start(chosen, logs.name, not options.step, warning)
         verdicts = execute(options, chosen, logs, head, base)
         if options.jobs != 1:
             prune_timings(known)
         # A step can change tracked files; the summary describes the end state too.
         warning = warning or uncommitted()
-        if not verdicts.failed:
-            print(stamp(options, base, head, warning), flush=True)
+        results.finish(chosen, verdicts, warning)
+        if options.step or not verdicts.failed:
+            print(stamp(options, base, head, warning, results), flush=True)
     except (
         OSError,
         ValueError,
