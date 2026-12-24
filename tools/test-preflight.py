@@ -3360,13 +3360,13 @@ class Fathom1170RegressionTests(unittest.TestCase):
 
     def test_each_run_asks_for_its_slot_with_its_place_in_the_queue(self) -> None:
         """The order and the CPU weight come from what preflight passes on."""
-        asked: list[tuple[validation_execution.Request, Path | None]] = []
+        asked: list[validation_execution.Request] = []
 
         @contextmanager
         def none(
             _directory: Path, *, label: str, request: validation_execution.Request
         ) -> Generator[None]:
-            asked.append((request, None))
+            asked.append(request)
             yield None
 
         @contextmanager
@@ -3375,10 +3375,11 @@ class Fathom1170RegressionTests(unittest.TestCase):
             *,
             label: str,
             request: validation_execution.Request,
-            lane: Path | None = None,
         ) -> Generator[validation_execution.Slot]:
-            asked.append((request, lane))
-            yield validation_execution.Slot(5, -1, lane is not None, reviewed=True)
+            asked.append(request)
+            yield validation_execution.Slot(
+                5, -1, request.lane is not None, reviewed=True
+            )
 
         chosen = [
             preflight.Step(preflight.RUST_CHECKS, ["true"]),
@@ -3404,12 +3405,12 @@ class Fathom1170RegressionTests(unittest.TestCase):
                 self.assertEqual(verdicts, ([], []))
             runs, _ = preflight.read_runs(Path(directory) / preflight.RUNS)
             self.assertEqual([run["waited"] for run in runs], [10])
-        tried, early, rest, partial = [request for request, _ in asked]
+        tried, early, rest, partial = asked
         self.assertEqual(
             [request.preflight for request in (tried, early, rest, partial)],
             [True, True, True, False],
         )
-        lanes = [lane and lane.name for _, lane in asked]
+        lanes = [request.lane and request.lane.name for request in asked]
         self.assertEqual(lanes, [None, "early-rust", None, None])
         # The second wait counts from the first; the others count from now.
         self.assertEqual([tried.since, early.since, partial.since], [None] * 3)

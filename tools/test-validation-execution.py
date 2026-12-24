@@ -527,13 +527,22 @@ class BuildSlotTests(unittest.TestCase):
         given Request arguments, prints `held` once it has it and holds it
         until its input ends."""
         code = (
-            "import sys; from validation_execution import Request, build_slot\n"
+            "import sys; from pathlib import Path\n"
+            "from validation_execution import Request, build_slot\n"
+            "lane = Path(sys.argv[3]) if sys.argv[3:] else None\n"
             "with build_slot(sys.argv[1], label=sys.argv[2], heartbeat=60, "
-            f"request=Request({request}), lane={str(lane) if lane else None!r}):\n"
+            f"request=Request({request})._replace(lane=lane)):\n"
             "    print('held', flush=True); sys.stdin.read()\n"
         )
         process = subprocess.Popen(
-            [sys.executable, "-c", code, str(self.slots), label],
+            [
+                sys.executable,
+                "-c",
+                code,
+                str(self.slots),
+                label,
+                *([str(lane)] if lane else []),
+            ],
             cwd=TOOLS,
             env=self.environment,
             stdin=subprocess.PIPE,
@@ -643,7 +652,9 @@ class BuildSlotTests(unittest.TestCase):
             validation_execution.Slot | None
         ]:
             os.environ.pop(validation_execution.SLOT_VARIABLE, None)
-            return validation_execution.build_slot(self.slots, label="x", lane=lane)
+            return validation_execution.build_slot(
+                self.slots, label="x", request=validation_execution.Request(lane=lane)
+            )
 
         with patch.dict(os.environ, self.environment, clear=True):
             with hold() as slot:

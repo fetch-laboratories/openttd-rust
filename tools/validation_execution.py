@@ -169,6 +169,7 @@ class Request(NamedTuple):
     reviewed: Sequence[str] = ()
     was_reviewed: bool = False  # the answer until that command gives one
     weigh: bool = False  # raise the CPU weight of the agent's scope meanwhile
+    lane: Path | None = None  # the folder of the lane of early Rust checks
 
 
 FROM_NOW = Request()
@@ -515,9 +516,7 @@ def _hold_slot(
     handle: BinaryIO,
     label: str,
     waited: int | None,
-    release: Callable[[BinaryIO], None],
     weigh: bool,
-    lane: bool = False,
 ) -> Generator[Slot, None, None]:
     seconds = waited or 0
     scope = None
@@ -540,7 +539,7 @@ def _hold_slot(
                 print(f"{label}: got {path.name} after {seconds}s", flush=True)
             os.environ[SLOT_VARIABLE] = str(path)
             HELD_SLOTS = (handle.fileno(),) if os.name == "posix" else ()
-            yield Slot(seconds, handle.fileno(), lane)
+            yield Slot(seconds, handle.fileno())
     finally:
         HELD_SLOTS = ()
         if scope is not None:
@@ -549,7 +548,7 @@ def _hold_slot(
             os.environ.pop(SLOT_VARIABLE, None)
         else:
             os.environ[SLOT_VARIABLE] = previous
-        release(handle)
+        lock_operations(shared=False)[1](handle)
 
 
 @contextmanager
@@ -568,7 +567,7 @@ def try_build_slot(
     """
     directory = Path(directory)
     paths = [directory / f"build-slot-{number}.lock" for number in range(1, slots + 1)]
-    acquire, release = lock_operations(shared=False)
+    acquire, _ = lock_operations(shared=False)
     with ExitStack() as files:
         handles = [files.enter_context(open_lock(path)) for path in paths]
         turn = _Turn(directory, label, request)
@@ -576,7 +575,7 @@ def try_build_slot(
         if held is None:
             yield None
             return
-        with _hold_slot(held[0], held[1], label, None, release, request.weigh) as slot:
+        with _hold_slot(held[0], held[1], label, None, request.weigh) as slot:
             yield slot
 
 
@@ -588,7 +587,6 @@ def build_slot(
     heartbeat: float = HEARTBEAT_SECONDS,
     slots: int = BUILD_SLOTS,
     request: Request = FROM_NOW,
-    lane: PathArgument | None = None,
 ) -> Generator[Slot | None, None, None]:
     """Hold one of the clone's build slots for a full preflight or build.
 
@@ -602,7 +600,7 @@ def build_slot(
     Waiters are served in Waiter's order: only the first tries the slot files.
     A run of code from before the order joins no queue and tries them beside it.
 
-    With ``lane``, a waiter takes that folder's one lock instead when it comes
+    With ``request.lane``, a waiter takes that folder's one lock instead when it comes
     free before a slot, and stays among the waiters as busy while it holds it.
     """
     if os.environ.get(SLOT_VARIABLE):
@@ -610,14 +608,14 @@ def build_slot(
         return
     directory = Path(directory)
     paths = [directory / f"build-slot-{number}.lock" for number in range(1, slots + 1)]
-    acquire, release = lock_operations(shared=False)
+    acquire, _ = lock_operations(shared=False)
     with ExitStack() as files:
         handles = [files.enter_context(open_lock(path)) for path in paths]
         started = time.monotonic()
         next_notice = started
         waited = False
         held = None
-        lane_path = Path(lane) / "build-slot-1.lock" if lane is not None else None
+        lane_path = request.lane and request.lane / "build-slot-1.lock"
         if lane_path is not None:
             lane_handle = files.enter_context(open_lock(lane_path))
         turn = _Turn(directory, label, request, lane_path is not None)
@@ -666,11 +664,9 @@ def build_slot(
             handle,
             label,
             waited_seconds,
-            release,
             request.weigh and not in_lane,
-            in_lane,
         ) as slot:
-            yield slot._replace(reviewed=not turn.waiter.unreviewed)
+            yield slot._replace(lane=in_lane, reviewed=not turn.waiter.unreviewed)
 
 
 if __name__ == "__main__":

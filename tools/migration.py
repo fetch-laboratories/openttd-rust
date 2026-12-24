@@ -502,8 +502,7 @@ def build_slot(
     with slot_lock(
         COMMON_LOCAL / BUILD_SLOTS,
         label=f"{command} in {ROOT}",
-        request=slot_request(preflight, since, was_reviewed),
-        lane=lane,
+        request=slot_request(preflight, since, was_reviewed)._replace(lane=lane),
     ) as slot:
         yield slot
 
