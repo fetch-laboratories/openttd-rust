@@ -261,6 +261,9 @@ pub trait AnimationBase {
 }
 
 #[cfg(test)]
+mod trigger_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{AnimationBase, AnimationFrameHelper};
     use crate::newgrf::GRFFile;
@@ -369,5 +372,407 @@ mod tests {
             false,
             0,
         );
+    }
+}
+
+/// `AnimateTile` and `ChangeAnimationFrame` over a scripted callback, on a tile whose frame,
+/// animated state and list entry are the map's and the module's own. The expected values are
+/// the original's template (`newgrf_animation_base.h`), and equal what the pinned game printed
+/// for the six features' tiles.
+#[cfg(test)]
+mod step_tests {
+    use super::{AnimationBase, TileAnimationFrameAnimationHelper};
+    use crate::animated_tile::{
+        add_animated_tile, animated_tile_indices, initialize_animated_tiles,
+    };
+    use crate::animated_tile_map::AnimatedTileState;
+    use crate::map_func::World;
+    use crate::map_func::fixture::TestMap;
+    use crate::newgrf::GRFFile;
+    use crate::newgrf_animation_type::AnimationStatus;
+    use crate::newgrf_callbacks::{
+        CALLBACK_FAILED, CallbackID, ObjectCallbackMask, ObjectCallbackMasks,
+    };
+    use crate::newgrf_config::GRFBugs;
+    use crate::tile_type::{TileIndex, TileType};
+    use std::cell::{Cell, RefCell};
+
+    const TILE: TileIndex = TileIndex::from_base(70);
+    const ANIMATED: AnimatedTileState = AnimatedTileState::Animated;
+    const DELETED: AnimatedTileState = AnimatedTileState::Deleted;
+    const GRFID: u32 = 0x385;
+    const SPEED: CallbackID = CallbackID::CBID_OBJECT_ANIMATION_SPEED;
+    const NEXT: CallbackID = CallbackID::CBID_OBJECT_ANIMATION_NEXT_FRAME;
+    const TRIGGER: CallbackID = CallbackID::CBID_STATION_ANIMATION_TRIGGER;
+
+    /// The members the template reads, and the scripted answers of the callbacks.
+    struct Spec {
+        speed: u8,
+        status: AnimationStatus,
+        mask: ObjectCallbackMasks,
+        file: GRFFile,
+        speed_result: u16,
+        result: u16,
+    }
+    impl Spec {
+        /// Seven frames, a speed of 0 (each tick) and no callback.
+        fn new() -> Self {
+            Self {
+                speed: 0,
+                status: AnimationStatus::NonLooping,
+                mask: ObjectCallbackMasks::EMPTY,
+                file: GRFFile {
+                    grfid: GRFID,
+                    grf_version: 7,
+                    ..GRFFile::new()
+                },
+                speed_result: 0,
+                result: CALLBACK_FAILED,
+            }
+        }
+    }
+    struct Base;
+    impl AnimationBase for Base {
+        type Tspec = Spec;
+        type Tobj = ();
+        type Textra = i32;
+        type Tframehelper = TileAnimationFrameAnimationHelper;
+        type CallbackMasks = ObjectCallbackMasks;
+        const CB_ANIMATION_SPEED: CallbackID = SPEED;
+        const CB_ANIMATION_NEXT_FRAME: CallbackID = NEXT;
+        const CBM_ANIMATION_SPEED: ObjectCallbackMask = ObjectCallbackMask::AnimationSpeed;
+        const CBM_ANIMATION_NEXT_FRAME: ObjectCallbackMask = ObjectCallbackMask::AnimationNextFrame;
+        fn get_callback(
+            callback: CallbackID,
+            param1: u32,
+            param2: u32,
+            spec: *const Spec,
+            _: *mut (),
+            tile: TileIndex,
+            _: i32,
+        ) -> u16 {
+            assert_eq!(tile, TILE);
+            EVENTS.with_borrow_mut(|e| {
+                e.push(Event::Callback(callback, param1, param2, state()));
+            });
+            with(spec, |s| {
+                if callback == SPEED {
+                    s.speed_result
+                } else {
+                    s.result
+                }
+            })
+        }
+        fn animation_speed(spec: *const Spec) -> u8 {
+            with(spec, |s| s.speed)
+        }
+        fn animation_frames(_: *const Spec) -> u8 {
+            7
+        }
+        fn animation_status(spec: *const Spec) -> AnimationStatus {
+            with(spec, |s| s.status)
+        }
+        fn callback_mask(spec: *const Spec) -> ObjectCallbackMasks {
+            with(spec, |s| s.mask)
+        }
+        fn grffile(spec: *const Spec) -> *const GRFFile {
+            with(spec, |s| &raw const s.file)
+        }
+        fn grfid(_: *const Spec) -> u32 {
+            GRFID
+        }
+    }
+    #[expect(unsafe_code, reason = "a read of the test's own live spec")]
+    fn with<R>(spec: *const Spec, f: impl FnOnce(&Spec) -> R) -> R {
+        // SAFETY: Every case passes a spec that lives through its call.
+        f(unsafe { &*spec })
+    }
+
+    /// What a step did, in order. A callback, a sound and a dirty mark carry the tile's state
+    /// at their call.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Event {
+        Callback(CallbackID, u32, u32, State),
+        Random,
+        Sound(u16, State),
+        Dirty(State),
+    }
+    /// The tile's frame and its animated state.
+    type State = (u8, AnimatedTileState);
+    thread_local! {
+        static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
+        static TICK: Cell<u64> = const { Cell::new(0) };
+        static AMBIENT: Cell<bool> = const { Cell::new(true) };
+    }
+    fn state() -> State {
+        let map = World::new(crate::animated_tile::services().shared());
+        (map.get_animation_frame(TILE), map.get_animated_tile_state(TILE))
+    }
+    extern "C" fn tick() -> u64 {
+        TICK.get()
+    }
+    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
+        EVENTS.with_borrow_mut(|e| e.push(Event::Random));
+        0x1234_5678
+    }
+    extern "C" fn dirty(tile: u32) {
+        assert_eq!(tile, TILE.base());
+        EVENTS.with_borrow_mut(|e| e.push(Event::Dirty(state())));
+    }
+    extern "C" fn sound(file: *const GRFFile, sound: u16, tile: u32) {
+        assert!(!file.is_null());
+        assert_eq!(tile, TILE.base());
+        EVENTS.with_borrow_mut(|e| e.push(Event::Sound(sound, state())));
+    }
+
+    /// Run `f` with an object tile on the map, the services above and one config of [`GRFID`].
+    fn run(f: impl FnOnce()) {
+        let mut map = TestMap::new(6, 6).with_shared(|s| {
+            s.tick_counter = tick;
+            s.random = random;
+            s.mark_dirty = dirty;
+            s.play_tile_sound = sound;
+        });
+        map.set_tile_type(TILE, TileType::MP_OBJECT);
+        crate::newgrf_commons::callback_tests::with_config(GRFID, GRFBugs::EMPTY, || {
+            AMBIENT.set(true);
+            let settings = crate::settings_type::SettingAddresses {
+                ambient: AMBIENT.with(Cell::as_ptr).cast_const(),
+                ..crate::settings_type::SettingAddresses::NULL
+            };
+            let shared = crate::services::Services {
+                settings: &raw const settings,
+                ..*map.shared()
+            };
+            let table = crate::animated_tile::Services {
+                shared: &raw const shared,
+                ..crate::test_tables::ANIMATION
+            };
+            let previous = crate::animated_tile::exchange(&raw const table);
+            f();
+            initialize_animated_tiles();
+            crate::animated_tile::exchange(previous);
+        });
+    }
+    /// Put the tile alone in the list, animated, at `frame`.
+    fn start(frame: u8) {
+        let map = World::new(crate::animated_tile::services().shared());
+        initialize_animated_tiles();
+        map.set_animated_tile_state(TILE, AnimatedTileState::None);
+        add_animated_tile(TILE, false);
+        map.set_animation_frame(TILE, frame);
+        EVENTS.take();
+    }
+    /// The tile's state after `AnimateTile`, and what the call did.
+    fn animate(spec: &Spec, random: bool) -> (State, Vec<Event>) {
+        Base::animate_tile(spec, std::ptr::null_mut(), TILE, random, 0);
+        assert_eq!(animated_tile_indices(), [TILE.base()]);
+        (state(), EVENTS.take())
+    }
+
+    /// The next frame without a callback, and with each kind of result: `0xFF` stops the tile
+    /// and keeps its frame, `0xFE` advances as without a callback, `0xFD` and other low bytes
+    /// are the frame itself, and a failed callback advances. The callback receives a random
+    /// draw only when the spec asks for one.
+    #[test]
+    fn next_frame_follows_the_callback_result_and_the_loop_flag() {
+        run(|| {
+            for looping in [false, true] {
+                // Past the last frame: a loop restarts, anything else stops at the frame.
+                let advanced = if looping { (0, ANIMATED) } else { (7, DELETED) };
+                let mut spec = Spec::new();
+                spec.status = if looping {
+                    AnimationStatus::Looping
+                } else {
+                    AnimationStatus::NonLooping
+                };
+                start(3);
+                assert_eq!(
+                    animate(&spec, true),
+                    ((4, ANIMATED), vec![Event::Dirty((4, ANIMATED))])
+                );
+                start(7);
+                assert_eq!(animate(&spec, true).0, advanced);
+                // A frame past the last one never loops.
+                start(9);
+                assert_eq!(animate(&spec, true), ((9, DELETED), vec![]));
+
+                spec.mask = ObjectCallbackMasks::from_element(ObjectCallbackMask::AnimationNextFrame);
+                for (result, expected) in [
+                    (CALLBACK_FAILED, advanced),
+                    (0xFD, (0xFD, ANIMATED)),
+                    (0xFE, advanced),
+                    (0xFF, (7, DELETED)),
+                    (3, (3, ANIMATED)),
+                ] {
+                    for bits in [false, true] {
+                        spec.result = result;
+                        start(7);
+                        let (after, events) = animate(&spec, bits);
+                        assert_eq!(after, expected, "{looping} {bits} {result:#x}");
+                        let mut wanted = Vec::new();
+                        if bits {
+                            wanted.push(Event::Random);
+                        }
+                        let param1 = if bits { 0x1234_5678 } else { 0 };
+                        wanted.push(Event::Callback(NEXT, param1, 0, (7, ANIMATED)));
+                        if expected.0 != 7 {
+                            wanted.push(Event::Dirty(expected));
+                        }
+                        assert_eq!(events, wanted, "{looping} {bits} {result:#x}");
+                    }
+                }
+            }
+        });
+    }
+
+    /// A step runs at the ticks its speed divides: the callback's speed is clamped to 16 (65536
+    /// ticks), a failed one leaves the property, and the property's own value is not clamped:
+    /// the shift count wraps at 64.
+    #[test]
+    fn speed_gates_the_tick_from_the_callback_or_the_property() {
+        run(|| {
+            let steps = |spec: &Spec| {
+                [0, 1, 2, 65_536, 1 << 63].map(|tick| {
+                    TICK.set(tick);
+                    start(0);
+                    animate(spec, false).0.0 == 1
+                })
+            };
+            let mut spec = Spec::new();
+            spec.speed = 1;
+            spec.mask = ObjectCallbackMasks::from_element(ObjectCallbackMask::AnimationSpeed);
+            for (result, expected) in [
+                (0, [true, true, true, true, true]),
+                (1, [true, false, true, true, true]),
+                (16, [true, false, false, true, true]),
+                (17, [true, false, false, true, true]),
+                (255, [true, false, false, true, true]),
+                (0x100, [true, true, true, true, true]),
+                (0x10F, [true, false, false, true, true]),
+                (CALLBACK_FAILED, [true, false, true, true, true]),
+            ] {
+                spec.speed_result = result;
+                assert_eq!(steps(&spec), expected, "callback {result:#x}");
+            }
+            spec.mask = ObjectCallbackMasks::EMPTY;
+            for (speed, expected) in [
+                (0, [true, true, true, true, true]),
+                (16, [true, false, false, true, true]),
+                (63, [true, false, false, false, true]),
+                (64, [true, true, true, true, true]),
+                (255, [true, false, false, false, true]),
+            ] {
+                spec.speed = speed;
+                assert_eq!(steps(&spec), expected, "property {speed}");
+            }
+            TICK.set(0);
+        });
+    }
+
+    /// A speed result of `0x100` and more is reported once for a file of version 8, and not for
+    /// version 7; a failed callback is not a result.
+    #[test]
+    fn an_invalid_speed_is_reported_for_version_8_only() {
+        run(|| {
+            let mut spec = Spec::new();
+            spec.mask = ObjectCallbackMasks::from_element(ObjectCallbackMask::AnimationSpeed);
+            let mut reported = |version, result| {
+                spec.file.grf_version = version;
+                spec.speed_result = result;
+                start(0);
+                animate(&spec, false);
+                crate::newgrf_commons::callback_tests::reports()
+            };
+            for result in [0xFF, 0x100, 0x1FF, CALLBACK_FAILED] {
+                assert_eq!(reported(7, result), [], "{result:#x}");
+            }
+            let callback = u64::from(SPEED.to_underlying());
+            assert_eq!(reported(8, 0xFF), []);
+            assert_eq!(reported(8, 0x100), [(callback, 0x100)]);
+            assert_eq!(reported(8, 0x1FF), [(callback, 0x1FF)]);
+            assert_eq!(reported(8, CALLBACK_FAILED), []);
+        });
+    }
+
+    /// `AnimateTile` plays the sound of bits 8 to 14 after the callback and before it writes the
+    /// frame, with ambient sound on; bit 15 is no sound.
+    #[test]
+    fn a_step_plays_its_sound_before_it_writes_the_frame() {
+        run(|| {
+            let mut spec = Spec::new();
+            spec.mask = ObjectCallbackMasks::from_element(ObjectCallbackMask::AnimationNextFrame);
+            for (result, sounds, after) in [
+                (0x0103, true, (3, ANIMATED)),
+                (0x7F03, true, (3, ANIMATED)),
+                (0x01FF, true, (7, DELETED)),
+                (0x8003, false, (3, ANIMATED)),
+            ] {
+                for ambient in [false, true] {
+                    AMBIENT.set(ambient);
+                    spec.result = result;
+                    start(7);
+                    let mut wanted = vec![Event::Callback(NEXT, 0, 0, (7, ANIMATED))];
+                    if sounds && ambient {
+                        let deleted = result & 0xFF == 0xFF;
+                        let state = if deleted { DELETED } else { ANIMATED };
+                        wanted.push(Event::Sound(result >> 8, (7, state)));
+                    }
+                    if after.0 != 7 {
+                        wanted.push(Event::Dirty(after));
+                    }
+                    assert_eq!(animate(&spec, false), (after, wanted), "{result:#x}");
+                }
+            }
+        });
+    }
+
+    /// `ChangeAnimationFrame`: a failed callback and `0xFD` change nothing, `0xFE` starts the
+    /// tile, `0xFF` stops it, and a frame starts it and marks it dirty once, only if the frame
+    /// changed. The sound follows the change.
+    #[test]
+    fn a_trigger_changes_the_frame_before_it_plays_its_sound() {
+        run(|| {
+            let mut spec = Spec::new();
+            for deleted in [false, true] {
+                let before = (7, if deleted { DELETED } else { ANIMATED });
+                for (result, after, dirty) in [
+                    (CALLBACK_FAILED, before, false),
+                    (0x1FD, before, false),
+                    (0x1FE, (7, ANIMATED), false),
+                    (0x1FF, (7, DELETED), false),
+                    (0x103, (3, ANIMATED), true),
+                    (0x107, (7, ANIMATED), false),
+                    (0x8003, (3, ANIMATED), true),
+                ] {
+                    spec.result = result;
+                    start(7);
+                    if deleted {
+                        World::new(crate::animated_tile::services().shared())
+                            .set_animated_tile_state(TILE, DELETED);
+                    }
+                    Base::change_animation_frame(
+                        TRIGGER,
+                        &raw const spec,
+                        std::ptr::null_mut(),
+                        TILE,
+                        0xABCD,
+                        9,
+                        0,
+                    );
+                    let mut wanted = vec![Event::Callback(TRIGGER, 0xABCD, 9, before)];
+                    if dirty {
+                        // The mark comes before `AddAnimatedTile` changes the state.
+                        wanted.push(Event::Dirty((after.0, before.1)));
+                    }
+                    if (0x100..0x8000).contains(&result) {
+                        wanted.push(Event::Sound(1, after));
+                    }
+                    assert_eq!(EVENTS.take(), wanted, "{deleted} {result:#x}");
+                    assert_eq!(state(), after, "{deleted} {result:#x}");
+                    assert_eq!(animated_tile_indices(), [TILE.base()]);
+                }
+            }
+        });
     }
 }

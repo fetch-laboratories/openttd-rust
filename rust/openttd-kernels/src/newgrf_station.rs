@@ -513,12 +513,19 @@ impl Services {
     /// A table whose cargo storage is `cargo`; its
     /// other entries terminate.
     pub(crate) fn cargo_fixture(cargo: *const crate::cargo_storage::Services) -> Self {
-        use crate::test_tables::{unreachable1, unreachable3};
         Self {
             cargo,
+            ..Self::with_shared(ptr::null())
+        }
+    }
+    /// A table whose only reachable entry is `shared`, the shared table.
+    pub(crate) fn with_shared(shared: *const Shared) -> Self {
+        use crate::test_tables::{unreachable1, unreachable3};
+        Self {
+            cargo: ptr::null(),
             existing_town: unreachable1,
             make_town: unreachable3,
-            shared: ptr::null(),
+            shared,
         }
     }
 }
@@ -2035,10 +2042,7 @@ pub(crate) fn trigger_station_animation(
     }
 }
 
-/// `TriggerStationAnimation`, kept out of line under its name: the PBS comparison probe
-/// interposes this symbol (`tools/simulation/rails.py`'s `pbs_interpose`), so `pbs.rs`'s
-/// `TryReserveRailTrack` must call it, not an inlined copy of its shim.
-#[inline(never)]
+/// [`trigger_station_animation`], for the C++ facade.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_trigger_station(
@@ -2179,10 +2183,7 @@ pub(crate) fn trigger_station_randomisation(
     }
 }
 
-/// `TriggerStationRandomisation`, kept out of line under its name: the PBS comparison probe
-/// interposes this symbol (`tools/simulation/rails.py`'s `pbs_interpose`), so `pbs.rs`'s
-/// `TryReserveRailTrack` must call it, not an inlined copy of its shim.
-#[inline(never)]
+/// [`trigger_station_randomisation`], for the C++ facade.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_randomisation(

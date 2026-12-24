@@ -12,17 +12,14 @@
 //! `tbdset` (`_tbdset`, `SIG_TBD_SIZE = 256`, `DiagDirection`), and `globset` (`_globset`,
 //! `SIG_GLOB_SIZE = 128`, `DiagDirection`, flushed at `SIG_GLOB_UPDATE = 64`) — plus
 //! `last_owner: Owner` (`_last_owner`). Core types include `SetDir`, `SSdata`, `SigFlag` and
-//! `SigFlags`, `SignalServices`, `Context`, `Snapshot`, `SignalItem`, and `SetTrace`, backing
+//! `SigFlags`, `SignalServices` and `Context`, backing
 //! `update_signals_in_buffer`, `add_track_to_signal_buffer`, `add_side_to_signal_buffer`,
 //! `update_signals_on_segment`, and `set_signals_on_both_dir`.
 //!
 //! `SignalServices` supplies the native assertion policy (`assertions`), and `Signals<'_>` pairs
 //! `Services`, `SignalServices`, and an entry-local
-//! `OnceCell<crate::map_func::World<'_>>`. The `extern "C"` exports are
-//! `openttd_rust_signal_flush`, `openttd_rust_signal_add_track`, `openttd_rust_signal_add_side`,
-//! `openttd_rust_signal_segment`, `openttd_rust_signal_both`, `openttd_rust_signal_inspect`, and
-//! `openttd_rust_signal_workset_probe`. The rail map is read and written
-//! in place through `World`; train occupancy/command callbacks and tile dirtying stay native.
+//! `OnceCell<crate::map_func::World<'_>>`. The one `extern "C"` export is
+//! `openttd_rust_signal_flush`. The rail map is read and written in place through `World`; train occupancy/command callbacks and tile dirtying stay native.
 //!
 //! `STATE` is accessed only through `access(...)` under the game-state mutex. Occupancy queries
 //! and tile dirtying callbacks can reenter signal updates, so every work-set borrow ends before
@@ -49,7 +46,7 @@ use crate::track_type::{Track, TrackBits, Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
-use std::{cell::OnceCell, ffi::c_uint};
+use std::cell::OnceCell;
 
 /* These are the maximums used for updating signal blocks. */
 const SIG_TBU_SIZE: usize = 64; // number of signals entering to block
@@ -84,30 +81,10 @@ const ENTERDIR_TO_TRACKDIRBITS: [TrackdirBits;
         .union(TrackdirBits::TRACKDIR_BIT_LEFT_S),
 ];
 
-/// The `Tdir` of a `SmallSet`: `Trackdir` or `DiagDirection`. Its base integer crosses only
-/// the diagnostic boundary.
-trait SetDir: Copy + PartialEq {
-    /// The base integer of the direction.
-    fn base(self) -> u8;
-    /// The direction with this base integer.
-    fn from_base(value: u8) -> Self;
-}
-impl SetDir for Trackdir {
-    fn base(self) -> u8 {
-        self.to_underlying()
-    }
-    fn from_base(value: u8) -> Self {
-        Self::from_underlying(value)
-    }
-}
-impl SetDir for DiagDirection {
-    fn base(self) -> u8 {
-        self.to_underlying()
-    }
-    fn from_base(value: u8) -> Self {
-        Self::from_underlying(value)
-    }
-}
+/// The `Tdir` of a `SmallSet`: `Trackdir` or `DiagDirection`.
+trait SetDir: Copy + PartialEq {}
+impl SetDir for Trackdir {}
+impl SetDir for DiagDirection {}
 
 /// Element of set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -966,182 +943,8 @@ pub unsafe extern "C" fn openttd_rust_signal_flush(
     crate::witness::hit(crate::witness::SIGNAL_ENTRIES);
     Context { shared, native }.update_signals_in_buffer();
 }
-/// `AddTrackToSignalBuffer`: queue both ends of a track and preserve the 64-entry forced flush.
-/// # Safety
-/// Immutable tables are valid for the call; caller holds the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_signal_add_track(
-    shared: *const Services,
-    native: *const SignalServices,
-    tile: u32,
-    track: u8,
-    owner: u8,
-) {
-    crate::witness::hit(crate::witness::SIGNAL_ENTRIES);
-    Context { shared, native }.add_track_to_signal_buffer(
-        TileIndex::from_base(tile),
-        Track::from_underlying(track),
-        CompanyID::from_base(owner),
-    );
-}
-/// `AddSideToSignalBuffer`: queue one side with the original owner lifetime and forced flush.
-/// # Safety
-/// Immutable tables are valid for the call; caller holds the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_signal_add_side(
-    shared: *const Services,
-    native: *const SignalServices,
-    tile: u32,
-    side: u8,
-    owner: u8,
-) {
-    crate::witness::hit(crate::witness::SIGNAL_ENTRIES);
-    Context { shared, native }.add_side_to_signal_buffer(
-        TileIndex::from_base(tile),
-        DiagDirection::from_underlying(side),
-        CompanyID::from_base(owner),
-    );
-}
-/// `UpdateSignalsOnSegment`: update a segment, returning the classification of the first
-/// explored block.
-/// # Safety
-/// Immutable tables are valid for the call; caller holds the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_signal_segment(
-    shared: *const Services,
-    native: *const SignalServices,
-    tile: u32,
-    side: u8,
-    owner: u8,
-) -> u8 {
-    crate::witness::hit(crate::witness::SIGNAL_ENTRIES);
-    let state = Context { shared, native }.update_signals_on_segment(
-        TileIndex::from_base(tile),
-        DiagDirection::from_underlying(side),
-        CompanyID::from_base(owner),
-    );
-    crate::witness::hit(crate::witness::SIGNAL_CLASSIFICATION_BYTES);
-    state.to_underlying()
-}
-/// `SetSignalsOnBothDir`: update both track ends with the original private flush owner
-/// lifetime.
-/// # Safety
-/// Immutable tables are valid for the call; caller holds the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_signal_both(
-    shared: *const Services,
-    native: *const SignalServices,
-    tile: u32,
-    track: u8,
-    owner: u8,
-) {
-    crate::witness::hit(crate::witness::SIGNAL_ENTRIES);
-    Context { shared, native }.set_signals_on_both_dir(
-        TileIndex::from_base(tile),
-        Track::from_underlying(track),
-        CompanyID::from_base(owner),
-    );
-}
-
-/// Call-scoped diagnostic image of the private signal work sets. No live map or
-/// pool state is included; only the ordered active prefixes are meaningful.
-#[repr(C)]
-pub struct Snapshot {
-    /// Active to-be-updated signal count.
-    pub tbu_count: c_uint,
-    /// Active traversal frontier count.
-    pub tbd_count: c_uint,
-    /// Active global block frontier count.
-    pub global_count: c_uint,
-    /// Original overflow flags in tbu/tbd/global order.
-    pub overflow: [bool; 3],
-    /// Canonical last owner, including its original stale-owner cases.
-    pub last_owner: u8,
-    /// Ordered active signal prefix; tail is zero-filled diagnostic output.
-    pub tbu: [SignalItem; 64],
-    /// Ordered active traversal prefix; tail is zero-filled diagnostic output.
-    pub tbd: [SignalItem; 256],
-    /// Ordered active global prefix; tail is zero-filled diagnostic output.
-    pub global: [SignalItem; 128],
-}
-/// Tile/direction diagnostic element.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct SignalItem {
-    /// Original `TileIndex`.
-    pub tile: u32,
-    /// Original `Trackdir` or `DiagDirection`, including sentinel 255.
-    pub dir: u8,
-}
-impl<Tdir: SetDir> From<SSdata<Tdir>> for SignalItem {
-    fn from(item: SSdata<Tdir>) -> Self {
-        Self {
-            tile: item.tile.base(),
-            dir: item.dir.base(),
-        }
-    }
-}
-/// The ordered active prefix of `set`, then zero-filled diagnostic output.
-fn inspect_set<Tdir: SetDir, const ITEMS: usize>(
-    dest: &mut [SignalItem],
-    set: &SmallSet<Tdir, ITEMS>,
-) {
-    dest.fill(SignalItem::default());
-    for (dest, source) in dest.iter_mut().zip(&set.data[..set.n]) {
-        *dest = SignalItem::from(*source);
-    }
-}
-/// Inspect pending sets without altering their ordering, counts or lifetime.
-/// # Safety
-/// `output` is writable for one Snapshot; caller holds the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_signal_inspect(output: *mut Snapshot) {
-    // SAFETY: caller owns this output, which does not alias STATE.
-    let out = unsafe { &mut *output };
-    access(|s| {
-        out.tbu_count = s.tbuset.items() as c_uint;
-        out.tbd_count = s.tbdset.items() as c_uint;
-        out.global_count = s.globset.items() as c_uint;
-        out.overflow = [
-            s.tbuset.overflowed(),
-            s.tbdset.overflowed(),
-            s.globset.overflowed(),
-        ];
-        out.last_owner = s.last_owner.base();
-        inspect_set(&mut out.tbu, &s.tbuset);
-        inspect_set(&mut out.tbd, &s.tbdset);
-        inspect_set(&mut out.global, &s.globset);
-    });
-}
-
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDSignalSetTrace" ["probe"] => SetTrace {
-        duplicate_count,
-        duplicate_pop,
-        full_failed,
-        overflow_full,
-        first_after_remove,
-        refill_succeeded,
-        refill_pop,
-        drained_count,
-        overflow_drained,
-        overflow_reset,
-    };
-    "OpenTTDSignalSnapshot" ["probe"] => Snapshot {
-        tbu_count,
-        tbd_count,
-        global_count,
-        overflow,
-        last_owner,
-        tbu,
-        tbd,
-        global,
-    };
-    "OpenTTDSignalItem" ["probe"] => SignalItem {
-        tile,
-        dir,
-    };
     "OpenTTDSignalServices" ["probe"] => SignalServices {
         assertions,
     };
@@ -1151,7 +954,7 @@ crate::abi::layouts! {
     };
 }
 
-/// Call-scoped bridge to the signal entries from other Rust owners. All pointers address
+/// Call-scoped bridge to the signal entries. All pointers address
 /// immutable process-lifetime native service tables.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -1224,120 +1027,10 @@ pub(crate) fn acquire_context(get: extern "C" fn() -> Context) -> Context {
     );
     context
 }
-/// Narrow unchanged-body probe trace for `SmallSet` operations not reachable from
-/// the stock rail layouts (not a production signal entry or second authority).
-#[repr(C)]
-pub struct SetTrace {
-    /// Duplicates remain after one first-match/swap-last removal.
-    pub duplicate_count: c_uint,
-    /// LIFO drain after the duplicate/reverse removal sequence.
-    pub duplicate_pop: [SignalItem; 3],
-    /// Add on a full fixed array failed.
-    pub full_failed: bool,
-    /// Failure set the sticky overflow flag.
-    pub overflow_full: bool,
-    /// Swap-last preserved the last element at the removed first position.
-    pub first_after_remove: SignalItem,
-    /// Refill succeeds after removal/drain with sticky overflow; Reset empties it.
-    pub refill_succeeded: bool,
-    /// First LIFO item after refill.
-    pub refill_pop: SignalItem,
-    /// Drained set is empty.
-    pub drained_count: c_uint,
-    /// Drain keeps the overflow flag.
-    pub overflow_drained: bool,
-    /// Reset clears the overflow flag.
-    pub overflow_reset: bool,
-}
-/// The probe's next popped item; an empty set yields the zero item, which the native
-/// comparison rejects.
-fn pop_item<Tdir: SetDir, const N: usize>(set: &mut SmallSet<Tdir, N>) -> SignalItem {
-    set.get().map_or_else(SignalItem::default, SignalItem::from)
-}
-fn probe_set<Tdir: SetDir, const N: usize>(name: &'static str, full_witness: usize) -> SetTrace {
-    let mut set = SmallSet::<Tdir, N>::new(name, full_witness, Tdir::from_base(0));
-    let tile = |t: u32| TileIndex::from_base(t);
-    let a = (tile(1), Tdir::from_base(0));
-    for (t, d) in [
-        a,
-        (
-            tile(2),
-            Tdir::from_base(DiagDirection::INVALID_DIAGDIR.to_underlying()),
-        ),
-        a,
-        (tile(1), Tdir::from_base(2)),
-    ] {
-        set.add(t, d);
-    }
-    set.remove(a.0, a.1);
-    let duplicate_count = set.items() as c_uint;
-    let duplicate_pop = std::array::from_fn(|_| pop_item(&mut set));
-    set.reset();
-    for t in 0..N {
-        set.add(tile(t as u32), Tdir::from_base((t & 3) as u8));
-    }
-    let full_failed = !set.add(
-        tile(u32::MAX),
-        Tdir::from_base(DiagDirection::INVALID_DIAGDIR.to_underlying()),
-    );
-    if full_failed {
-        SmallSet::<Tdir, N>::debug_full(set.name);
-    }
-    let overflow_full = set.overflowed();
-    set.remove(tile(0), Tdir::from_base(0));
-    let first_after_remove = set.data[0].into();
-    let mut refill_succeeded = set.add(
-        tile(u32::MAX),
-        Tdir::from_base(DiagDirection::INVALID_DIAGDIR.to_underlying()),
-    );
-    let refill_pop = pop_item(&mut set);
-    while set.get().is_some() {}
-    let drained_count = set.items() as c_uint;
-    let overflow_drained = set.overflowed();
-    refill_succeeded &= set.add(
-        tile(u32::MAX),
-        Tdir::from_base(DiagDirection::INVALID_DIAGDIR.to_underlying()),
-    );
-    set.reset();
-    refill_succeeded &= set.is_empty();
-    SetTrace {
-        duplicate_count,
-        duplicate_pop,
-        full_failed,
-        overflow_full,
-        first_after_remove,
-        refill_succeeded,
-        refill_pop,
-        drained_count,
-        overflow_drained,
-        overflow_reset: set.overflowed(),
-    }
-}
-/// Compare all three fixed capacities against the unchanged source `SmallSet`
-/// body. Ordinary saves cannot expose its sticky overflow bookkeeping.
-/// # Safety
-/// Native services are immutable and output holds three writable `SetTrace` values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_signal_workset_probe(output: *mut SetTrace) {
-    // SAFETY: caller supplies live immutable callbacks and three output records.
-    unsafe {
-        output.write(probe_set::<Trackdir, SIG_TBU_SIZE>(
-            "_tbuset",
-            crate::witness::SIGNAL_TBU_OVERFLOW,
-        ));
-        output
-            .add(1)
-            .write(probe_set::<DiagDirection, SIG_TBD_SIZE>(
-                "_tbdset",
-                crate::witness::SIGNAL_TBD_OVERFLOW,
-            ));
-        output
-            .add(2)
-            .write(probe_set::<DiagDirection, SIG_GLOB_SIZE>(
-                "_globset",
-                crate::witness::SIGNAL_GLOBAL_OVERFLOW,
-            ));
-    }
+/// The number of blocks waiting in the buffer, for the tests of its callers.
+#[cfg(test)]
+pub(crate) fn queued_blocks() -> u32 {
+    access(|s| s.globset.items() as u32)
 }
 
 #[cfg(test)]
@@ -1565,6 +1258,319 @@ mod tests {
                 usize::from(assertions)
             );
             assert_eq!(COMPANY_READS.get(), u32::from(assertions));
+        }
+    }
+
+    /// The three work sets keep duplicates and drain last in, first out; `Remove` takes the
+    /// first match and puts the last element in its place; `Add` on a full set fails and sets
+    /// the overflow flag, which outlives a drain and blocks no later `Add`, until `Reset`.
+    #[test]
+    fn work_sets_keep_duplicates_and_a_sticky_overflow() {
+        fn check<Tdir: SetDir + std::fmt::Debug, const N: usize>(dir: fn(u8) -> Tdir) {
+            let tile = TileIndex::from_base;
+            let mut set = SmallSet::<Tdir, N>::new("set", 0, dir(0));
+            for (t, d) in [(1, 0), (2, 255), (1, 0), (1, 2)] {
+                assert!(set.add(tile(t), dir(d)));
+            }
+            assert!(set.is_in(tile(1), dir(0)) && !set.is_in(tile(2), dir(0)));
+            assert!(!set.remove(tile(3), dir(0)));
+            assert!(set.remove(tile(1), dir(0)));
+            assert_eq!(set.items(), 3);
+            for (t, d) in [(1, 0), (2, 255), (1, 2)] {
+                assert_eq!(set.get(), Some(item(tile(t), dir(d))));
+            }
+            assert_eq!(set.get(), None);
+
+            for t in 0..N as u32 {
+                assert!(set.add(tile(t), dir((t & 3) as u8)));
+            }
+            assert!(!set.overflowed());
+            assert!(!set.add(tile(u32::MAX), dir(255)));
+            assert!(set.overflowed());
+            assert!(set.remove(tile(0), dir(0)));
+            assert_eq!(set.data[0], item(tile(N as u32 - 1), dir(3)));
+            assert!(set.add(tile(u32::MAX), dir(255)));
+            assert_eq!(set.get(), Some(item(tile(u32::MAX), dir(255))));
+            while set.get().is_some() {}
+            assert_eq!((set.items(), set.overflowed()), (0, true));
+            assert!(set.add(tile(u32::MAX), dir(255)));
+            set.reset();
+            assert_eq!((set.items(), set.overflowed()), (0, false));
+        }
+        check::<Trackdir, SIG_TBU_SIZE>(Trackdir::from_underlying);
+        check::<DiagDirection, SIG_TBD_SIZE>(DiagDirection::from_underlying);
+        check::<DiagDirection, SIG_GLOB_SIZE>(DiagDirection::from_underlying);
+    }
+
+    const OWNER: Owner = CompanyID::from_base(0);
+    const OTHER: Owner = CompanyID::from_base(1);
+    /// The tile at `x`, `y` of the 64 by 64 test map.
+    const fn at(x: u32, y: u32) -> TileIndex {
+        TileIndex::from_base(y * 64 + x)
+    }
+    /// A map of clear land, companies 0 and 1, and trains, with the native assertions on.
+    struct Rails {
+        map: crate::map_func::fixture::TestMap,
+        native: SignalServices,
+        trains: crate::vehicle::occupancy::fixture::TestTrains,
+    }
+    impl Rails {
+        fn new() -> Self {
+            crate::test_kit::valid_companies(&[0, 1]);
+            let movement = crate::test_kit::leak(crate::test_tables::MOVEMENT);
+            let map = crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
+                s.movement = movement;
+                s.mark_dirty = crate::test_tables::noop1;
+                s.company_identity = crate::test_kit::company_identity;
+            });
+            let trains = crate::vehicle::occupancy::fixture::TestTrains::new(map.shared().map());
+            Self {
+                map,
+                native: SignalServices { assertions: true },
+                trains,
+            }
+        }
+        fn context(&self) -> Context {
+            Context {
+                shared: self.map.shared(),
+                native: &raw const self.native,
+            }
+        }
+        /// `UpdateSignalsOnSegment(tile, side, OWNER)`; every set is empty after it.
+        fn segment(&self, tile: TileIndex, side: DiagDirection) -> SigSegState {
+            let state = self.context().update_signals_on_segment(tile, side, OWNER);
+            assert_eq!(pending(), (0, 0, 0, [false; 3]));
+            state
+        }
+        fn rail(&self, tile: TileIndex, owner: Owner, tracks: TrackBits) {
+            self.map.with_world(|w| {
+                w.make_rail_normal(tile, owner, tracks, crate::rail_type::RailType::RAILTYPE_RAIL);
+            });
+        }
+        /// Two green signals of `kind` on `track` of a rail tile.
+        fn signals(&self, tile: TileIndex, track: Track, kind: SignalType) {
+            self.map.with_world(|w| {
+                w.set_has_signals(tile, true);
+                w.set_signal_type(tile, track, kind);
+                w.set_present_signals(
+                    tile,
+                    u32::from(crate::signal_func::signal_on_track(track)),
+                );
+                let td = crate::track_func::track_to_trackdir(track);
+                for td in [td, reverse_trackdir(td)] {
+                    w.set_signal_state_by_trackdir(tile, td, SignalState::SIGNAL_STATE_GREEN);
+                }
+            });
+        }
+        fn is_green(&self, tile: TileIndex, td: Trackdir) -> bool {
+            self.map
+                .with_world(|w| w.get_signal_state_by_trackdir(tile, td))
+                == SignalState::SIGNAL_STATE_GREEN
+        }
+    }
+    /// The items of `_tbuset`, `_tbdset` and `_globset`, and their overflow flags.
+    fn pending() -> (usize, usize, usize, [bool; 3]) {
+        access(|s| {
+            (
+                s.tbuset.items(),
+                s.tbdset.items(),
+                s.globset.items(),
+                [
+                    s.tbuset.overflowed(),
+                    s.tbdset.overflowed(),
+                    s.globset.overflowed(),
+                ],
+            )
+        })
+    }
+    /// `GLOBAL_LOCK`, for the vehicle hash, then this module's lock over the empty sets.
+    fn locks() -> (
+        std::sync::MutexGuard<'static, ()>,
+        std::sync::MutexGuard<'static, ()>,
+    ) {
+        let poisoned = std::sync::PoisonError::into_inner;
+        let global = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(poisoned);
+        let lock = LOCK.lock().unwrap_or_else(poisoned);
+        reset_sets();
+        access(|s| s.last_owner = Owner::INVALID_OWNER);
+        (global, lock)
+    }
+
+    /// The buffer keeps each queued side, duplicates too, and its owner until the 64th item
+    /// updates them all and forgets the owner; another company may queue after that.
+    /// `UpdateSignalsInBuffer` flushes in the same way, and a block on empty land beside empty
+    /// land updates nothing. `SetSignalsOnBothDir` leaves its owner behind.
+    #[test]
+    fn the_buffer_flushes_at_its_threshold_and_then_takes_another_owner() {
+        let _locks = locks();
+        let rails = Rails::new();
+        let context = rails.context();
+        let tile = at(20, 20);
+        rails.rail(tile, OWNER, TrackBits::TRACK_BIT_X);
+        let owner = || access(|s| s.last_owner);
+        for count in 1..32 {
+            context.add_track_to_signal_buffer(tile, Track::TRACK_X, OWNER);
+            assert_eq!((pending().2, owner()), (2 * count, OWNER));
+        }
+        context.add_track_to_signal_buffer(tile, Track::TRACK_X, OWNER);
+        assert_eq!((pending().2, owner()), (0, Owner::INVALID_OWNER));
+
+        for count in 1..64 {
+            context.add_side_to_signal_buffer(at(5, 5), DiagDirection::DIAGDIR_SE, OTHER);
+            assert_eq!((pending().2, owner()), (count, OTHER));
+        }
+        context.add_side_to_signal_buffer(at(5, 5), DiagDirection::DIAGDIR_SE, OTHER);
+        assert_eq!((pending().2, owner()), (0, Owner::INVALID_OWNER));
+
+        context.add_side_to_signal_buffer(at(5, 5), DiagDirection::DIAGDIR_SE, OWNER);
+        context.update_signals_in_buffer();
+        assert_eq!((pending().2, owner()), (0, Owner::INVALID_OWNER));
+        context.set_signals_on_both_dir(tile, Track::TRACK_X, OWNER);
+        assert_eq!((pending().2, owner()), (0, OWNER));
+        access(|s| s.last_owner = Owner::INVALID_OWNER);
+    }
+
+    /// A block between two signals is free, occupied by a train, or a path block when a signal
+    /// into it is a path signal; its block signals turn red for the train and green after it.
+    /// A tile of another company is no part of the block, nor is it searched from.
+    #[test]
+    fn a_segment_is_free_occupied_or_reserved_and_ends_at_another_owner() {
+        let _locks = locks();
+        let mut rails = Rails::new();
+        for x in 20..=26 {
+            rails.rail(at(x, 20), OWNER, TrackBits::TRACK_BIT_X);
+        }
+        let side = DiagDirection::DIAGDIR_NE;
+        for (kind, occupied, state, green) in [
+            (SignalType::SIGTYPE_BLOCK, false, SigSegState::SIGSEG_FREE, true),
+            (SignalType::SIGTYPE_BLOCK, true, SigSegState::SIGSEG_FULL, false),
+            (SignalType::SIGTYPE_BLOCK, false, SigSegState::SIGSEG_FREE, true),
+            // Two path signals lead into the block: they stay red without a reservation.
+            (SignalType::SIGTYPE_PBS, false, SigSegState::SIGSEG_PBS, false),
+            (SignalType::SIGTYPE_PBS, true, SigSegState::SIGSEG_PBS, false),
+        ] {
+            rails.signals(at(21, 20), Track::TRACK_X, kind);
+            rails.signals(at(25, 20), Track::TRACK_X, kind);
+            if occupied {
+                rails.trains.add(7, at(22, 20), TrackBits::TRACK_BIT_X);
+            }
+            assert_eq!(rails.segment(at(23, 20), side), state, "{kind:?} {occupied}");
+            assert_eq!(rails.is_green(at(21, 20), Trackdir::TRACKDIR_X_SW), green);
+            assert_eq!(rails.is_green(at(25, 20), Trackdir::TRACKDIR_X_NE), green);
+            rails.trains.clear();
+        }
+
+        rails.signals(at(25, 20), Track::TRACK_X, SignalType::SIGTYPE_BLOCK);
+        rails.rail(at(22, 20), OTHER, TrackBits::TRACK_BIT_X);
+        rails.trains.add(7, at(22, 20), TrackBits::TRACK_BIT_X);
+        assert_eq!(rails.segment(at(23, 20), side), SigSegState::SIGSEG_FREE);
+        assert_eq!(rails.segment(at(22, 20), side), SigSegState::SIGSEG_FREE);
+        assert!(rails.is_green(at(25, 20), Trackdir::TRACKDIR_X_NE));
+    }
+
+    /// More than 64 signals into one block overflow `_tbuset`: the block counts as occupied, no
+    /// signal changes and every set is reset, flags too; with 60 signals it is free again.
+    #[test]
+    fn a_block_with_too_many_signals_is_occupied_and_resets_the_sets() {
+        const N: u32 = 20;
+        let _locks = locks();
+        let rails = Rails::new();
+        let mut boundary = Vec::new();
+        for y in 1..=N {
+            for x in 1..=N {
+                let (edge_x, edge_y) = (x == 1 || x == N, y == 1 || y == N);
+                let (tracks, track) = match (edge_x, edge_y) {
+                    (true, true) => continue,
+                    (true, false) => (TrackBits::TRACK_BIT_X, Track::TRACK_X),
+                    (false, true) => (TrackBits::TRACK_BIT_Y, Track::TRACK_Y),
+                    (false, false) => (TrackBits::TRACK_BIT_CROSS, Track::INVALID_TRACK),
+                };
+                rails.rail(at(x, y), OWNER, tracks);
+                if track != Track::INVALID_TRACK {
+                    rails.signals(at(x, y), track, SignalType::SIGTYPE_BLOCK);
+                    boundary.push((at(x, y), track));
+                }
+            }
+        }
+        assert_eq!(boundary.len(), 72);
+        let inward = Trackdir::TRACKDIR_X_SW;
+        rails.map.with_world(|w| {
+            w.set_signal_state_by_trackdir(at(1, 2), inward, SignalState::SIGNAL_STATE_RED);
+        });
+        let segment = || rails.segment(at(2, 2), DiagDirection::DIAGDIR_NE);
+        crate::debug::tests::take();
+        assert_eq!(segment(), SigSegState::SIGSEG_FULL);
+        assert!(!rails.is_green(at(1, 2), inward));
+        assert_eq!(
+            crate::debug::tests::take()
+                .into_iter()
+                .map(|line| line.2)
+                .collect::<Vec<_>>(),
+            [b"SignalSegment too complex. Set _tbuset is full (maximum 64)"]
+        );
+        rails.map.with_world(|w| {
+            for &(tile, track) in boundary.iter().rev().take(12) {
+                w.set_track_bits(tile, track_to_track_bits(track));
+                w.set_has_signals(tile, false);
+            }
+        });
+        assert_eq!(segment(), SigSegState::SIGSEG_FREE);
+        assert!(rails.is_green(at(1, 2), inward));
+    }
+
+    /// A two-way combo signal does not count its own exit: with other exits it shows red into
+    /// the block unless one of those is green. The block itself is full when no exit is green,
+    /// its own included. A train behind an exit keeps that exit red.
+    #[test]
+    fn a_combo_signal_needs_a_green_exit_besides_its_own() {
+        let _locks = locks();
+        // Each arm's signal tile, the tile behind it and the trackdir that leads out.
+        let arms = [
+            (at(29, 30), at(28, 30), Trackdir::TRACKDIR_X_NE, SignalType::SIGTYPE_COMBO),
+            (at(31, 30), at(32, 30), Trackdir::TRACKDIR_X_SW, SignalType::SIGTYPE_EXIT),
+            (at(30, 29), at(30, 28), Trackdir::TRACKDIR_Y_NW, SignalType::SIGTYPE_EXIT),
+            (at(30, 31), at(30, 32), Trackdir::TRACKDIR_Y_SE, SignalType::SIGTYPE_EXIT),
+        ];
+        for (green_exits, state, combo) in [
+            ([false; 4], SigSegState::SIGSEG_FULL, false),
+            ([true, false, false, false], SigSegState::SIGSEG_FREE, false),
+            ([false, true, false, false], SigSegState::SIGSEG_FREE, true),
+            ([true, false, true, false], SigSegState::SIGSEG_FREE, true),
+            ([false, true, false, true], SigSegState::SIGSEG_FREE, true),
+            ([true; 4], SigSegState::SIGSEG_FREE, true),
+        ] {
+            let mut rails = Rails::new();
+            rails.rail(at(30, 30), OWNER, TrackBits::TRACK_BIT_CROSS);
+            for (index, ((signal, behind, out, kind), green)) in
+                (0..).zip(arms.into_iter().zip(green_exits))
+            {
+                let track = trackdir_to_track(out);
+                let bits = track_to_track_bits(track);
+                rails.rail(signal, OWNER, bits);
+                rails.signals(signal, track, kind);
+                rails.rail(behind, OWNER, bits);
+                if !green {
+                    rails.trains.add(index, behind, bits);
+                }
+            }
+            for (_, behind, out, _) in arms {
+                rails.segment(behind, trackdir_to_exitdir(reverse_trackdir(out)));
+            }
+            assert_eq!(
+                rails.segment(at(30, 30), DiagDirection::DIAGDIR_NE),
+                state,
+                "{green_exits:?}"
+            );
+            assert_eq!(
+                rails.is_green(at(29, 30), Trackdir::TRACKDIR_X_SW),
+                combo,
+                "{green_exits:?}"
+            );
+            for ((signal, _, out, _), green) in arms.into_iter().zip(green_exits) {
+                assert_eq!(rails.is_green(signal, out), green, "{green_exits:?} {signal:?}");
+            }
         }
     }
 }

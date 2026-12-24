@@ -221,7 +221,7 @@ extern "C" fn set_current_company(company: u8) {
     CURRENT.set(company);
     event(Event::SetCompany {
         company: CompanyID::from_base(company),
-        queued: queued_signal_blocks(),
+        queued: crate::signal::queued_blocks(),
     });
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
@@ -281,20 +281,6 @@ extern "C" fn mark_dirty(tile: u32) {
         shared,
         crate::industry_type::IndustryID::from_base(7),
     );
-}
-/// The blocks queued in the signal buffer's global set.
-#[expect(
-    unsafe_code,
-    reason = "inspects the signal buffer into a zeroed snapshot"
-)]
-fn queued_signal_blocks() -> u32 {
-    let mut snapshot = Box::new(std::mem::MaybeUninit::<crate::signal::Snapshot>::zeroed());
-    // SAFETY: The snapshot is writable, and the test runs alone in its isolated subprocess
-    // (`isolate_test_check`), which serializes every access to the signal state.
-    unsafe {
-        crate::signal::openttd_rust_signal_inspect(snapshot.as_mut_ptr());
-        snapshot.assume_init_ref().global_count
-    }
 }
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     if from == 0 {
@@ -436,7 +422,7 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
     );
     let saved = CompanyID::from_base(3);
     // The track's two ends.
-    let block_ends = queued_signal_blocks();
+    let block_ends = crate::signal::queued_blocks();
     assert_eq!(block_ends, 2);
     for (tile, company, queued) in [
         (house, Owner::OWNER_NONE, block_ends),
@@ -463,7 +449,7 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
             },
         ];
         assert_eq!(take_events(), expected, "tile {}", tile.base());
-        assert_eq!(queued_signal_blocks(), queued, "tile {}", tile.base());
+        assert_eq!(crate::signal::queued_blocks(), queued, "tile {}", tile.base());
         assert_eq!(
             airplane.state(),
             3,

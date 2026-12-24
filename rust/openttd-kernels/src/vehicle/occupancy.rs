@@ -831,3 +831,73 @@ mod index_tests {
         assert_eq!(RESULT.get(), Some(STR_ERROR_TRAIN_IN_THE_WAY.base() + 2));
     }
 }
+
+/// Trains on a test's map.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use crate::tile_type::TileIndex;
+
+    /// Trains for a test, each a front engine of its own in the vehicle tile hash, which they
+    /// leave on drop. The hash is process-wide: the test holds `town::tests::GLOBAL_LOCK`.
+    pub(crate) struct TestTrains {
+        map: crate::map_func::Map,
+        records: Vec<*mut crate::vehicle_base::VehicleRecord>,
+    }
+
+    impl TestTrains {
+        /// No trains, on a map of `map`'s dimensions.
+        pub(crate) const fn new(map: crate::map_func::Map) -> Self {
+            Self {
+                map,
+                records: Vec::new(),
+            }
+        }
+
+        /// Put a train with `index` on `track` of `tile`: of company 0, on plain rail type 0,
+        /// facing north-east.
+        #[expect(unsafe_code, reason = "writes the test's own fresh record")]
+        pub(crate) fn add(
+            &mut self,
+            index: u32,
+            tile: TileIndex,
+            track: crate::track_type::TrackBits,
+        ) -> crate::train::Handle {
+            let record = crate::vehicle_base::VehicleRecord::new(
+                std::ptr::null_mut(),
+                crate::vehicle_type::VehicleType::VEH_TRAIN,
+            );
+            // SAFETY: The fresh record and its train state are exclusive to this test.
+            unsafe {
+                (*record).index = crate::vehicle_type::VehicleID::from_base(index);
+                (*record).tile = tile;
+                (*record).owner = crate::company_type::CompanyID::from_base(0);
+                (*record).direction = crate::direction_type::Direction::DIR_NE;
+                (*(*record).train).track = track;
+                (*(*record).train).railtypes = crate::rail_type::RailTypes::from_base(1);
+            }
+            self.records.push(record);
+            let train = crate::train::Handle::from_record(record);
+            super::update_position(train.vehicle(), self.map);
+            train
+        }
+
+        /// Take every train off the map and release it.
+        #[expect(unsafe_code, reason = "releases the test's own records")]
+        pub(crate) fn clear(&mut self) {
+            for record in self.records.drain(..) {
+                super::update_vehicle_tile_hash(
+                    crate::vehicle::VehicleRef::of(record),
+                    std::ptr::null_mut(),
+                );
+                // SAFETY: The record came from `VehicleRecord::new` and has left the hash.
+                unsafe { crate::vehicle_base::VehicleRecord::delete(record) };
+            }
+        }
+    }
+
+    impl Drop for TestTrains {
+        fn drop(&mut self) {
+            self.clear();
+        }
+    }
+}

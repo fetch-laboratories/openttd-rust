@@ -341,8 +341,6 @@ pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices {
     shared: ptr::null(),
     train: ptr::null(),
     show_reservation: unreachable0,
-    read_train_on_res: unreachable1,
-    write_train_on_res: unreachable2,
     assertions: false,
     rail90: unreachable3,
 };
