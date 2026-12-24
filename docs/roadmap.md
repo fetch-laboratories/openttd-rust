@@ -95,6 +95,8 @@ Phase plans & standing maintenance:
 
 ## Latest steering actions
 
+**One-time message to the next root; delete it once read.** For your session, plan reviews and PR reviews run on `claude-opus-5-6`, high (`claudeAgent`), not on the models in [team](team.md#roles-and-models)'s table. Leave the table as it is. `ci.py reviewer` still prints the table's model, so tell every planner and implementer you start to change the call before passing it on: `claudeAgent`, the model and the `effort` option in `target`, and the model named in `task`.
+
 Steering 47 (after merge 326); findings and figures are in the [steering log](history/steering.md).
 - **Phase 2 is not finished** when #1351 PR 2 merges: #1436 and #1437 hold what no issue held.
 - **#1420** needs a test of the real house and station animation step before it merges.
