@@ -12,10 +12,12 @@ use crate::saveload::test_codec::{
     gamma,
 };
 use crate::saveload::{
-    OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadAction, SaveLoadVersion,
+    SL_STATUS_CORRUPT, SLRefType, SaveLoadAction, SaveLoadVersion, int_to_reference,
+    reference_to_int,
 };
-use crate::town_type::TownHandle;
-use std::ffi::c_void;
+use crate::town::Town;
+use crate::town::record::fixture::TestTowns;
+use std::cell::Cell;
 
 /// The table header of `_depot_desc`.
 fn header() -> Vec<u8> {
@@ -83,30 +85,17 @@ fn dept_narrows_each_index_before_the_refusals() {
     }
 }
 
-/// `Town::Get(id)`: a distinct address for each town, which nothing reads.
-extern "C" fn town_by_id(id: u32) -> *mut TownHandle {
-    std::ptr::without_provenance_mut(0x1000 + id as usize)
-}
-
 /// Before `SLV_141` each row keeps its own town's number until pointer fixing resolves it.
 #[test]
 fn dept_resolves_the_town_index_before_slv_141() {
-    extern "C" fn unused_random(_: *mut c_void) -> u32 {
-        unreachable!()
-    }
     let _lock = crate::town::tests::GLOBAL_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let _depots = TestDepots::new();
+    let pool = TestTowns::new();
+    let [near, far] = [3, 0x104].map(|index| pool.add_at(index, |_| ()).addr());
     let codec = TestCodec::new(SaveLoadVersion(140));
-    let shared = crate::services::Services {
-        town_by_id,
-        ..crate::services::fixture(std::ptr::null_mut(), unused_random)
-    };
-    let services = OpenTTDSaveLoadServices {
-        shared: &raw const shared,
-        ..codec.services()
-    };
+    let services = codec.services();
     // The compat table's members before `SLV_141`: tile and town index.
     let rows: [&[u8]; 2] = [&[0, 0, 0, 17, 0, 3], &[0, 0, 0, 18, 1, 4]];
     let loaded = TestCodec::load_with(&services, &DEPT, &array(CH_ARRAY, None, &rows));
@@ -122,5 +111,42 @@ fn dept_resolves_the_town_index_before_slv_141() {
         DEPT.fix_pointers(services)
     });
     assert_eq!(fixed.status, Ok(()));
-    assert_eq!(towns(), [(17, 0x1003), (18, 0x1104)]);
+    assert_eq!(towns(), [(17, near), (18, far)]);
+}
+
+/// `IntToReference` and `ReferenceToInt` of `REF_TOWN`: 0 is no town, a number is the town's
+/// index plus one, and the whole index is tested before it narrows to a `TownID`.
+#[test]
+fn town_references_are_indices_plus_one_over_the_live_pool() {
+    let _lock = crate::town::tests::GLOBAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let pool = TestTowns::new();
+    let [first, last] = [0, 3].map(|index| pool.add_at(index, |_| ()));
+    let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+    let services = codec.services();
+    for (reference, expected) in [
+        (0, Some(std::ptr::null_mut())),
+        (1, Some(first)),
+        (2, None),
+        (4, Some(last)),
+        (5, None),
+        (65536 + 1, None),
+    ] {
+        let resolved = Cell::new(None);
+        let fixed = TestCodec::read_with(&services, SaveLoadAction::SLA_PTRS, &[], |services| {
+            let t = int_to_reference(services, reference, SLRefType::REF_TOWN)?;
+            resolved.set(Some(t.cast::<Town>()));
+            assert_eq!(
+                reference_to_int(services, t, SLRefType::REF_TOWN),
+                reference
+            );
+            Ok(())
+        });
+        assert_eq!(resolved.get(), expected, "reference {reference}");
+        if expected.is_none() {
+            assert_eq!(fixed.status, Err(SL_STATUS_CORRUPT));
+            assert_eq!(fixed.error, b"Referencing invalid Town");
+        }
+    }
 }

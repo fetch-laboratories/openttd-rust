@@ -556,7 +556,6 @@ pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_ro
 
 /// `crate::objects::ObjectServices` with every callback unreachable.
 pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::ObjectServices {
-    authority: ptr::null(),
     command: ptr::null(),
     company: ptr::null(),
     cost: ptr::null(),
@@ -704,7 +703,6 @@ pub(crate) const TOWN_AUTHORITY: crate::town::AuthorityServices = crate::town::A
 /// `crate::company_identity::Services` with every callback unreachable.
 pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
     crate::company_identity::Services {
-        authority: &TOWN_AUTHORITY,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
         commands: &COMMANDS,
         faces: &FACES,
@@ -999,7 +997,6 @@ pub(crate) const NETWORK_FRAME: crate::network_frame::Services = crate::network_
 /// `crate::objectives::Services` with every callback unreachable.
 pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Services {
     company: &COMPANY,
-    road_commands: &crate::road_cmd::RoadCommandServices::TEST_TABLE,
     scheduler: &crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,
     shared: &SHARED,
     question_show: unreachable4,
@@ -1180,7 +1177,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         rail: ptr::null(),
         cost: ptr::null(),
         command: ptr::null(),
-        authority: ptr::null(),
         spread: unreachable0,
         default_bridge_info: unreachable1,
         rail_spec: unreachable1,
@@ -1277,7 +1273,6 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
         tile: ptr::null(),
         clean_gfx: unreachable1,
         water_distance: unreachable2,
-        town_id: unreachable1,
         unhandled: unreachable4,
         existing_town: unreachable1,
         make_town: unreachable3,
@@ -1445,16 +1440,11 @@ pub(crate) const SUBSIDY: crate::subsidy::Services = crate::subsidy::Services {
     shared: ptr::null(),
     town: ptr::null(),
     industry: ptr::null(),
-    has_source_flag: unreachable2,
-    set_source_flag: unreachable2,
-    clear_source_flags: unreachable1,
-    valid_source: unreachable1,
     duration: unreachable0,
     multiplier: unreachable0,
     manual_pax: unreachable0,
     any_manual: unreachable0,
     dirty: unreachable0,
-    assert_destination: unreachable1,
 };
 
 // The crate compiles this module only for tests; the attribute marks the state as test-only.

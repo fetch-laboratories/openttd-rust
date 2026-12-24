@@ -301,7 +301,6 @@ fn deliver_goods_to_industry(
 
             /* Update the cargo monitor. */
             crate::cargomonitor::add_cargo_delivery(
-                s,
                 cargo_type,
                 company,
                 amount,
@@ -398,7 +397,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
 
     /* Increase town's counter for town effects */
     let cs = crate::cargotype::cargo_spec_get(cargo_type);
-    let town = (ctx.shared.town_owner)(base_station_base::town(st));
+    let town = base_station_base::town(st).cast_mut();
     // SAFETY: The station's live town.
     unsafe { crate::town::add_received(town, cs.town_acceptance_effect(), accepted_total) };
 
@@ -408,7 +407,6 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
 
     /* Update the cargo monitor. */
     crate::cargomonitor::add_cargo_delivery(
-        s,
         cargo_type,
         company,
         accepted_total - accepted_ind,

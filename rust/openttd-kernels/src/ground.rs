@@ -885,16 +885,15 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
         let mut grp = HouseZone::TownEdge;
 
         if !t.is_null() {
-            let town = (s.town_owner)(t);
             // SAFETY: the closest town is live; each read is one field-sized load.
             unsafe {
-                grp = crate::town::get_town_radius_group(town, tile, w.dimensions);
+                grp = crate::town::get_town_radius_group(t, tile, w.dimensions);
 
                 /* Show an animation to indicate road work */
-                if crate::town::road_build_months(town) != 0
+                if crate::town::road_build_months(t) != 0
                     && (w
                         .dimensions
-                        .distance_manhattan(crate::town::position(town), tile)
+                        .distance_manhattan(crate::town::position(t), tile)
                         < 8
                         || grp != HouseZone::TownEdge)
                     && w.is_normal_road(tile)

@@ -47,8 +47,6 @@ use crate::window_type::{WindowClass, WindowNumber};
 pub struct Services {
     /// The company table: `_networking` and `_network_server`.
     pub company: &'static crate::company::Services,
-    /// The road command table, for its `Town::IsValidID`.
-    pub road_commands: &'static crate::road_cmd::RoadCommandServices,
     /// The vehicle scheduler's table, for the vehicle pool.
     pub scheduler: &'static crate::vehicle::scheduler::SchedulerServices,
     /// The shared table.
@@ -64,7 +62,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDObjectivesServices" ["probe"] => Services {
         company,
-        road_commands,
         scheduler,
         shared,
         question_show,
@@ -145,12 +142,6 @@ fn company_is_valid_u32(s: &Services, index: u32) -> bool {
     u8::try_from(index).is_ok_and(|id| company_is_valid_id(s, CompanyID::from_base(id)))
 }
 
-/// `Town::IsValidID(dest)` of a `uint32_t` destination. The binding takes the pool's
-/// `uint16_t` ID; an ID past that width is past the pool.
-fn town_is_valid_u32(s: &Services, index: u32) -> bool {
-    u16::try_from(index).is_ok_and(|id| (s.road_commands.town_valid)(id))
-}
-
 /// `IsValidTile(tile)`.
 fn is_valid_tile(s: &Services, tile: TileIndex) -> bool {
     // Commands hold the mutex and cannot reset or yield the map.
@@ -199,7 +190,7 @@ pub(crate) fn is_valid_goal_destination(
         }
 
         GoalType::GT_TOWN => {
-            if !town_is_valid_u32(s, dest) {
+            if !crate::town::record::is_valid_id(dest) {
                 return false;
             }
         }
@@ -1159,7 +1150,7 @@ pub(crate) fn is_valid_link(s: &Services, link: Link) -> bool {
         LinkType::LT_NONE => link.target == 0,
         LinkType::LT_TILE => is_valid_tile(s, TileIndex::from_base(link.target)),
         LinkType::LT_INDUSTRY => crate::industry::is_valid_id(link.target),
-        LinkType::LT_TOWN => town_is_valid_u32(s, link.target),
+        LinkType::LT_TOWN => crate::town::record::is_valid_id(link.target),
         LinkType::LT_COMPANY => company_is_valid_u32(s, link.target),
         LinkType::LT_STORY_PAGE => StoryPageRef::get_if_valid(link.target).is_some(),
         _ => false,

@@ -598,14 +598,14 @@ fn town_statue(st: *mut BaseStation, shared: &Shared) -> bool {
     if !crate::company_base::is_valid_id(shared, owner) {
         return false;
     }
-    let town = (shared.town_owner)(base_station_base::town(st));
+    let town = base_station_base::town(st);
     // SAFETY: The station's live town; one field-sized load.
     unsafe { (*town).statues }.test(owner)
 }
 /// Whether the exclusive rights of the station's town are another company's than `company`.
 #[expect(unsafe_code, reason = "field-sized loads of the live town's rights")]
-fn exclusive_to_other(st: *mut BaseStation, company: CompanyID, shared: &Shared) -> bool {
-    let town = (shared.town_owner)(base_station_base::town(st));
+fn exclusive_to_other(st: *mut BaseStation, company: CompanyID) -> bool {
+    let town = base_station_base::town(st);
     // SAFETY: The station's live town; field-sized loads.
     unsafe { (*town).exclusive_counter > 0 && (*town).exclusivity != company }
 }
@@ -1059,7 +1059,7 @@ fn can_move_goods_to_station(
     w: &World,
 ) -> bool {
     /* Is the station reserved exclusively for somebody else? */
-    if owner != Owner::OWNER_NONE && exclusive_to_other(st, owner, w.shared()) {
+    if owner != Owner::OWNER_NONE && exclusive_to_other(st, owner) {
         return false;
     }
     // SAFETY: scalar reads of the live serialized owner; no borrow survives.
@@ -1652,11 +1652,11 @@ fn iterate_vehicle_parts(v: VehicleRef, mut action: impl FnMut(VehicleRef) -> bo
 }
 /// `MayLoadUnderExclusiveRights`: test whether a vehicle can load cargo at a station even if
 /// exclusive transport rights are present.
-fn may_load_under_exclusive_rights(st: *mut BaseStation, v: VehicleRef, w: &World) -> bool {
+fn may_load_under_exclusive_rights(st: *mut BaseStation, v: VehicleRef) -> bool {
     if base_station_base::owner(st) != Owner::OWNER_NONE {
         return true;
     }
-    !exclusive_to_other(st, v.owner(), w.shared())
+    !exclusive_to_other(st, v.owner())
 }
 /// `ReserveConsist`: reserves cargo if the full load order and `improved_load` is set or if
 /// the current order allows autorefit.
@@ -1699,7 +1699,7 @@ fn reserve_consist(
                 let cap = u32::from(part.cargo_cap());
                 let cargo = l.cargo_list(part);
                 let remaining = cargo.remaining_count();
-                if cap > remaining && may_load_under_exclusive_rights(st, part, w) {
+                if cap > remaining && may_load_under_exclusive_rights(st, part) {
                     c.reserve(st, part, cargo, cap - remaining, next_station);
                 }
                 true
@@ -2374,7 +2374,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
              * has capacity for it, load it on the vehicle. */
             if (v_cargo.action_count(MoveToAction::MTA_LOAD) > 0
                 || c.visits.links.available(st, cargo) > 0)
-                && may_load_under_exclusive_rights(st, v, w)
+                && may_load_under_exclusive_rights(st, v)
             {
                 if v_cargo.stored_count() == 0 {
                     crate::newgrf_vehicle::trigger_vehicle_randomisation(
