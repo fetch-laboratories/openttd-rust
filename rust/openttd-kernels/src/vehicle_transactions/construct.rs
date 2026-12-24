@@ -1,17 +1,19 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Road vehicle and aircraft construction: original `CmdBuildRoadVehicle` and
-//! `CmdBuildAircraft`. Native leaves allocate shells; Rust owns
+//! `CmdBuildAircraft`. A native slot allocates each shell; Rust owns
 //! the checks, RNG draws, articulated assembly, capacities, caches and chain.
 #![allow(clippy::many_single_char_names)]
 use super::{articulated, build};
 use crate::aircraft::AircraftSubType;
 use crate::airport::AirportMovementStates;
+use crate::base_consist::VehicleFlag;
 use crate::base_station_base::Station;
 use crate::cargo_type::is_valid_cargo_type;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::engine::Lifecycle;
-use crate::engine_type::{AircraftSubTypeBits, EngineID};
+use crate::engine_type::{AircraftSubTypeBits, EngineFlag, EngineID};
+use crate::roadveh::RoadVehicleStates;
 use crate::services::{ByteSpan, CommandCost};
 use crate::services_assert::native_assert;
 use crate::station_type::StationID;
@@ -19,15 +21,13 @@ use crate::table::strings::STR_ERROR_DEPOT_WRONG_DEPOT_TYPE;
 use crate::tile_type::{TILE_SIZE, TileIndex};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::{VehState, VehStates};
-use crate::vehicle_type::VehicleType;
+use crate::vehicle_type::{VEHICLE_LENGTH, VehicleType};
 
 const HRS_ROTOR_STOPPED: u8 = 0;
 
 #[repr(C)]
 pub struct Services {
     pub articulated: &'static articulated::Services,
-    pub new_road: extern "C" fn(u32) -> VehicleRef,
-    pub new_aircraft: extern "C" fn() -> VehicleRef,
 }
 /// Arguments of `CmdBuildRoadVehicle`.
 #[derive(Clone, Copy)]
@@ -68,14 +68,29 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     }
     crate::witness::hit(crate::witness::VT_ROAD);
     let company = CompanyID::from_base((b.shared.current_company)());
-    // The native allocation clears gcache.first_engine: needs to be set before first callback.
-    let v = (k.new_road)(tile.base());
-    unsafe {
-        crate::road::set_state(
-            v.road(),
-            crate::roadveh::RoadVehicleStates::RVSB_IN_DEPOT.to_underlying(),
-        );
-    }
+    let v = (r.common.vehicles.new_vehicle)(VehicleType::VEH_ROAD);
+    let world = crate::map_func::World::new(b.shared);
+    v.set_direction(crate::direction_func::diag_dir_to_dir(
+        world.get_road_depot_direction(tile),
+    ));
+    v.set_owner(company);
+
+    v.set_tile(tile);
+    let x = (world.dimensions.tile_x(tile) * TILE_SIZE + TILE_SIZE / 2).cast_signed();
+    let y = (world.dimensions.tile_y(tile) * TILE_SIZE + TILE_SIZE / 2).cast_signed();
+    v.set_x_pos(x);
+    v.set_y_pos(y);
+    v.set_z_pos(crate::movement::get_slope_pixel_z(b.shared, x, y, true));
+
+    let road = v.road();
+    // SAFETY: The new road vehicle's live owner.
+    unsafe { crate::road::set_state(road, RoadVehicleStates::RVSB_IN_DEPOT.to_underlying()) };
+    v.set_vehstatus(
+        VehStates::from_element(VehState::Hidden)
+            .with(VehStates::from_element(VehState::Stopped))
+            .with(VehStates::from_element(VehState::DefaultPalette)),
+    );
+
     let engine = e;
     v.set_spritenum(engine.road_veh_info().image_index());
     v.set_cargo_type(engine.get_default_cargo_type());
@@ -99,19 +114,14 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     v.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
     v.set_random_bits(b.shared.random() as u16);
     v.set_subtype(crate::ground_vehicle::set_front_engine(v.subtype()));
-    let road = v.road();
     // SAFETY: The new road vehicle's live owner.
     unsafe {
         crate::road::set_roadtype(road, rt);
         crate::road::set_compatible_roadtypes(road, powered_roadtypes);
     }
-    v.gcache()
-        .set_cached_veh_length(crate::vehicle_type::VEHICLE_LENGTH as u8);
-    if engine
-        .flags()
-        .test(crate::engine_type::EngineFlag::ExclusivePreview)
-    {
-        v.set_vehicle_flag(crate::base_consist::VehicleFlag::BuiltAsPrototype, true);
+    v.gcache().set_cached_veh_length(VEHICLE_LENGTH as u8);
+    if engine.flags().test(EngineFlag::ExclusivePreview) {
+        v.set_vehicle_flag(VehicleFlag::BuiltAsPrototype, true);
     }
     v.set_service_interval_is_percent(b.interval_is_percent(company));
     unsafe { articulated::add_articulated_parts(a, v) };
@@ -193,8 +203,8 @@ pub(crate) unsafe fn cmd_build_aircraft(
     }
     crate::witness::hit(crate::witness::VT_AIRCRAFT);
     let company = CompanyID::from_base((b.shared.current_company)());
-    let v = (k.new_aircraft)(); // aircraft
-    let u = (k.new_aircraft)(); // shadow
+    let v = (c.vehicles.new_vehicle)(VehicleType::VEH_AIRCRAFT); // aircraft
+    let u = (c.vehicles.new_vehicle)(VehicleType::VEH_AIRCRAFT); // shadow
 
     v.set_direction(crate::direction_type::Direction::DIR_SE);
 
@@ -278,11 +288,8 @@ pub(crate) unsafe fn cmd_build_aircraft(
     u.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
     v.set_random_bits(b.shared.random() as u16);
     u.set_random_bits(b.shared.random() as u16);
-    if engine
-        .flags()
-        .test(crate::engine_type::EngineFlag::ExclusivePreview)
-    {
-        v.set_vehicle_flag(crate::base_consist::VehicleFlag::BuiltAsPrototype, true);
+    if engine.flags().test(EngineFlag::ExclusivePreview) {
+        v.set_vehicle_flag(VehicleFlag::BuiltAsPrototype, true);
     }
     v.set_service_interval_is_percent(b.interval_is_percent(company));
     crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
@@ -302,7 +309,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     /* Aircraft with 3 vehicles (chopper)? */
     if subtype == AircraftSubType::AIR_HELICOPTER.to_underlying() {
         crate::witness::hit(crate::witness::VT_ROTOR);
-        let w = (k.new_aircraft)();
+        let w = (c.vehicles.new_vehicle)(VehicleType::VEH_AIRCRAFT);
         w.set_engine_type(v.engine_type());
         w.set_direction(crate::direction_type::Direction::DIR_N);
         w.set_owner(company);
@@ -331,7 +338,6 @@ pub(crate) unsafe fn cmd_build_aircraft(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleConstructServices" ["probe"] => Services {
-        articulated, new_road,
-        new_aircraft,
+        articulated,
     };
 }

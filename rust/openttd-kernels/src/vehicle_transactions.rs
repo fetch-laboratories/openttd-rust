@@ -626,8 +626,7 @@ pub(crate) unsafe fn cmd_sell_vehicle(
         if front.is_primary_vehicle() && backup_order {
             crate::orders::order_backup_backup(front, client_id.to_underlying(), s.orders);
         }
-        // No owner access or retained reference crosses the deleting callback.
-        (s.vehicles.destroy)(front);
+        crate::vehicle::lifecycle::delete_vehicle(front, s.vehicles);
     }
 }
 /// `CmdStartStopVehicle`'s arguments.
@@ -765,8 +764,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         }
         /* Unbunching data is no longer valid. */
         crate::orders::reset_depot_unbunching(handle);
-        // Native presentation may reenter owners; no Rust owner borrow spans it.
-        (unsafe { &*s.vehicles.maintenance }.mark_dirty)(handle);
+        crate::vehicle_base::mark_dirty(handle, s.vehicles.scheduler());
         set_window_widget_dirty(
             WindowClass::WC_VEHICLE_VIEW,
             WindowNumber::from(veh_id),

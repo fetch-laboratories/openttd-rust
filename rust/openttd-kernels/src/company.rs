@@ -2767,10 +2767,10 @@ pub(crate) fn change_ownership_of_company_items(
             if v.owner() == old_owner && is_company_buildable_vehicle_type(v.r#type()) {
                 if new_owner == Owner::INVALID_OWNER {
                     if v.previous().is_none() {
-                        (vehicle.destroy)(v);
+                        crate::vehicle::lifecycle::delete_vehicle(v, vehicle);
                     }
                 } else {
-                    if v.is_engine_countable(groups) {
+                    if v.is_engine_countable() {
                         crate::fleet::count_engine(groups, v, -1);
                     }
                     if v.is_primary_vehicle() {
@@ -2897,7 +2897,7 @@ pub(crate) fn change_ownership_of_company_items(
                 v.set_colourmap(crate::sprites::PAL_NONE);
                 crate::newgrf_vehicle::invalidate_newgrf_cache(v);
 
-                if v.is_engine_countable(groups) {
+                if v.is_engine_countable() {
                     crate::fleet::count_engine(groups, v, 1);
                 }
                 if v.is_primary_vehicle() {

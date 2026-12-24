@@ -58,10 +58,11 @@ struct Ship final : public SpecializedVehicle<Ship, VEH_SHIP> {
 
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	Ship() : SpecializedVehicleBase() {}
+protected:
 	/** We want to 'destruct' the right class. */
-	virtual ~Ship() { this->PreDestructor(); }
+	~Ship() override = default;
+public:
 
-	void MarkDirty() override;
 	void UpdateDeltaXY() override;
 	ExpensesType GetExpenseType(bool income) const override { return income ? EXPENSES_SHIP_REVENUE : EXPENSES_SHIP_RUN; }
 	void PlayLeaveStationSound(bool force = false) const override;
@@ -70,8 +71,6 @@ struct Ship final : public SpecializedVehicle<Ship, VEH_SHIP> {
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed / 2; }
 	int GetCurrentMaxSpeed() const override { return std::min<int>(this->Record().cached_max_speed, this->GetCurrentOrder().GetMaxSpeed() * 2); }
 	bool IsInDepot() const override { return this->GetState() == TRACK_BIT_DEPOT; }
-	TileIndex GetOrderStationLocation(StationID station) override;
-	ClosestDepot FindClosestDepot() override;
 	void UpdateCache();
 	void SetDestTile(TileIndex tile) override;
 };

@@ -201,14 +201,6 @@ void GetAircraftSpriteSize(EngineID engine, uint &width, uint &height, int &xoff
 	yoffs  = UnScaleGUI(rect.top);
 }
 
-void Aircraft::MarkDirty()
-{
-	this->Record().colourmap = PAL_NONE;
-	this->UpdateViewport(true, false);
-	if (this->Record().subtype == AIR_HELICOPTER) {
-		GetRotorImage(this, EIT_ON_MAP, &this->Next()->Next()->Record().sprite_seq);
-	}
-}
 
 
 #include "rust/aircraft_adapter.hpp"

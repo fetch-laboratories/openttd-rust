@@ -103,7 +103,6 @@ static const OpenTTDAircraftLeaves _aircraft_leaves{
 	.terminal_count = Aircraft_terminal_count,
 	.update_rotor_image = Aircraft_update_rotor_image,
 	.vehicle = &GetRustVehicleServices(),
-	.vehicle_crash = RustVehicleBaseCrashHandle<OpenTTDAircraftVehicle>,
 	.viewport = Aircraft_viewport,
 };
 const OpenTTDAircraftLeaves &GetRustAircraftLeaves() noexcept { return _aircraft_leaves; }
@@ -116,19 +115,11 @@ static uint8_t &GetFlightFlags(DisasterVehicle *v) { return v->Record().disaster
 template <class T> int GetAircraftFlightLevel(T *v, bool takeoff) { return openttd_rust_aircraft_flight_level(&_aircraft_leaves, RustAircraftVehicle(v), &GetFlightFlags(v), takeoff); }
 template int GetAircraftFlightLevel(DisasterVehicle *v, bool takeoff);
 template int GetAircraftFlightLevel(Aircraft *v, bool takeoff);
-uint Aircraft::Crash(bool flooded) { return openttd_rust_aircraft_crash(&_aircraft_leaves, RustAircraftVehicle(this), flooded); }
 void AircraftNextAirportPos_and_Order(Aircraft *v) { openttd_rust_aircraft_next_airport(&_aircraft_leaves, RustAircraftVehicle(v)); }
 void AircraftLeaveHangar(Aircraft *v, Direction exit_dir) { openttd_rust_aircraft_leave_hangar(&_aircraft_leaves, RustAircraftVehicle(v), exit_dir); }
-TileIndex Aircraft::GetOrderStationLocation(StationID) { openttd_rust_aircraft_order_location(&_aircraft_leaves, RustAircraftVehicle(this)); return TileIndex{}; }
-ClosestDepot Aircraft::FindClosestDepot()
-{
-	StationID station{openttd_rust_aircraft_closest_depot(&_aircraft_leaves, RustAircraftVehicle(this))};
-	return station == StationID::Invalid() ? ClosestDepot() : ClosestDepot(Station::Get(station)->Record().xy, station);
-}
 Station *GetTargetAirportIfValid(const Aircraft *v)
 {
 	assert(v->GetType() == VEH_AIRCRAFT);
 	Station *st = Station::GetIfValid(v->Record().aircraft->targetairport);
 	return st == nullptr || st->Record().airport.tile == INVALID_TILE ? nullptr : st;
 }
-void ReleaseAircraftAirportBlocks(const Aircraft *v) { openttd_rust_aircraft_release_blocks(&_aircraft_leaves, RustAircraftVehicle(const_cast<Aircraft *>(v))); }

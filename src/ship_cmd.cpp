@@ -131,22 +131,10 @@ void Ship::UpdateCache()
 	openttd_rust_ship_cache(RustVehicle(this), &GetRustShipServices(), &GetRustSharedServices());
 }
 
-void Ship::MarkDirty()
-{
-	this->Record().colourmap = PAL_NONE;
-	this->UpdateViewport(true, false);
-	this->UpdateCache();
-}
-
 void Ship::PlayLeaveStationSound(bool force) const
 {
 	if (PlayVehicleSound(this, VSE_START, force)) return;
 	SndPlayVehicleFx(ShipVehInfo(this->GetEngineType())->sfx, this);
-}
-
-TileIndex Ship::GetOrderStationLocation(StationID station)
-{
-	return TileIndex(openttd_rust_ship_station_destination(RustVehicle(this), station.base(), &GetRustShipServices(), &GetRustSharedServices()));
 }
 
 void Ship::UpdateDeltaXY()
@@ -181,17 +169,6 @@ void Ship::SetDestTile(TileIndex tile)
 }
 
 
-ClosestDepot Ship::FindClosestDepot()
-{
-	OpenTTDOrdersClosest closest;
-	openttd_rust_ship_find_depot(RustVehicle(this), &GetRustShipServices(), &GetRustSharedServices(), &closest);
-	ClosestDepot result;
-	result.location = TileIndex{closest.tile};
-	result.destination = DestinationID(closest.destination);
-	result.reverse = closest.reverse != 0;
-	result.found = closest.found != 0;
-	return result;
-}
 
 #include "rust/ship_control_services.h"
 

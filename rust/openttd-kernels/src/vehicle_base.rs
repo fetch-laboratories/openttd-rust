@@ -203,6 +203,60 @@ pub(crate) fn find_closest_depot(
     }
 }
 
+/// Virtual `Vehicle::GetOrderStationLocation`: determine the location for the station where the
+/// vehicle goes to next. Things done for example are allocating slots in a road stop or exact
+/// location of the platform is determined for ships. `station` is the station to make the next
+/// location of the vehicle. Returns the location (tile) to aim for; dispatched on the vehicle's
+/// type to each override, with the base class's `INVALID_TILE` for the other types.
+pub(crate) fn get_order_station_location(
+    v: crate::vehicle::VehicleRef,
+    station: StationID,
+    c: &crate::vehicle::scheduler::SchedulerServices,
+) -> TileIndex {
+    match v.r#type() {
+        VehicleType::VEH_TRAIN => crate::train_reservation::get_order_station_location(
+            &crate::train_reservation::Game::new(c.train(), c.shared()),
+            crate::train::Handle::from_vehicle(v),
+            station,
+        ),
+        VehicleType::VEH_ROAD => crate::road::get_order_station_location(v, station, c.vehicle()),
+        VehicleType::VEH_SHIP => crate::ship_control::get_order_station_location(
+            c.vehicle(),
+            crate::ship_control::Ship::of(v),
+            station,
+        ),
+        VehicleType::VEH_AIRCRAFT => crate::aircraft::get_order_station_location(
+            c.aircraft(),
+            crate::aircraft::Vehicle::of(v),
+        ),
+        _ => TileIndex::INVALID_TILE,
+    }
+}
+
+/// Virtual `Vehicle::MarkDirty`: marks the vehicles to be redrawn and updates cached variables.
+///
+/// This method marks the area of the vehicle on the screen as dirty.
+/// It can be use to repaint the vehicle.
+///
+/// Dispatched on the vehicle's type to each override, with the base class's empty body for the
+/// other types.
+pub(crate) fn mark_dirty(
+    v: crate::vehicle::VehicleRef,
+    c: &crate::vehicle::scheduler::SchedulerServices,
+) {
+    match v.r#type() {
+        VehicleType::VEH_TRAIN => {
+            crate::train::mark_dirty(c.train(), c.shared(), crate::train::Handle::from_vehicle(v));
+        }
+        VehicleType::VEH_ROAD => crate::road::mark_dirty(v, c.train().physics),
+        VehicleType::VEH_SHIP => crate::ship_control::mark_dirty(v, c.ship(), c.shared()),
+        VehicleType::VEH_AIRCRAFT => {
+            crate::aircraft::mark_dirty(c.aircraft(), crate::aircraft::Vehicle::of(v));
+        }
+        _ => {}
+    }
+}
+
 /// Virtual `Vehicle::SetDestTile`: set the destination of this vehicle, dispatched on the
 /// vehicle's type to the road vehicle's and ship's overrides; the other types take the base
 /// class's store.
@@ -1374,10 +1428,19 @@ impl crate::vehicle::VehicleRef {
         self.profit_this_year() >> 8
     }
     /// `Vehicle::IsEngineCountable`: check if a vehicle is counted in `num_engines` in each
-    /// company struct, through the group table's binding.
-    #[inline]
-    pub(crate) fn is_engine_countable(self, groups: &crate::fleet::GroupServices) -> bool {
-        (groups.is_engine_countable)(self)
+    /// company struct.
+    pub(crate) fn is_engine_countable(self) -> bool {
+        match self.r#type() {
+            // don't count plane shadows and helicopter rotors
+            VehicleType::VEH_AIRCRAFT => crate::aircraft::is_normal_aircraft(self.subtype()),
+            VehicleType::VEH_TRAIN => {
+                !self.is_articulated_part() // tenders and other articulated parts
+                    && !crate::ground_vehicle::is_rear_dualheaded(self.subtype()) // rear parts of multiheaded engines
+            }
+            VehicleType::VEH_ROAD => self.is_front_engine(),
+            VehicleType::VEH_SHIP => true,
+            _ => false, // Only count company buildable vehicles
+        }
     }
     /// `Vehicle::CopyConsistPropertiesFrom`: copy properties of other consist.
     pub(crate) fn copy_consist_properties_from(self, src: Self) {

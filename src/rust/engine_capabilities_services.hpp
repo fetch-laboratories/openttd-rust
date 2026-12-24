@@ -4,13 +4,11 @@
 #include "engine_loading_ffi.h"
 #include "services_cargo.h"
 #include "settings_services.h"
-static OpenTTDVehicle *EngineTemporaryNew() noexcept { return RustVehicle(new Vehicle()); }
 const OpenTTDEngineCapabilitiesServices &GetRustEngineCapabilitiesServices() noexcept
 {
 	static const OpenTTDEngineCapabilitiesServices services{
 		.vehicles = &GetRustVehicleServices(),
 		.loading = []() noexcept { return &GetRustEngineLoadingServices(); },
-		.new_temporary = EngineTemporaryNew,
 		.pool = &_engine_pool.descriptor,
 		.shared = &GetRustSharedServices(),
 	};

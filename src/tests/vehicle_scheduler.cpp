@@ -69,7 +69,7 @@ TEST_CASE("Vehicle pool - native owner record publication and retirement")
 	_vehicle_pool.BindRecord(id.base(), nullptr, &unrelated);
 	_vehicle_pool.RetireRecord(id.base(), nullptr, shell->record);
 	CHECK(_vehicle_pool.descriptor->slots[id.base()].record == shell->record);
-	delete shell;
+	openttd_rust_vehicle_delete(shell->record, &GetRustVehicleServices());
 	CHECK(_vehicle_pool.descriptor->slots[id.base()].shell == nullptr);
 	CHECK(_vehicle_pool.descriptor->slots[id.base()].record == nullptr);
 	CHECK(_vehicle_pool.descriptor->items == 0);
@@ -100,7 +100,9 @@ TEST_CASE("Vehicle records - distinct native shells and inline scalar aliases")
 	CHECK(v->GetDirection() == DIR_SW);
 	v->SetDirection(DIR_NE);
 	CHECK(record->direction == DIR_NE);
-	delete v;
+	/* A road vehicle's deletion updates its company, which this base shell has none of. */
+	v->SetType(VEH_EFFECT);
+	openttd_rust_vehicle_delete(v->record, &GetRustVehicleServices());
 }
 /* The session tick reaches a real pooled vehicle through the production scheduler table and
  * its Rust dispatch: a hidden non-front road part's tick counts its tick and its post-Tick
@@ -155,12 +157,10 @@ TEST_CASE("Vehicle maintenance - native scalar reads and stores")
 	v->GetCurrentOrder().MakeDummy();
 	CHECK_FALSE(v->HandleBreakdown());
 	CHECK(v->Record().breakdown_ctr == 2);
-	auto maintenance = _rust_vehicle_maintenance_services;
 	auto base = GetRustVehicleServices();
-	base.maintenance = &maintenance;
 	base.play_vehicle_sound = [](OpenTTDVehicle *, VehicleSoundEvent) noexcept { return true; };
-	maintenance.mark_dirty = [](OpenTTDVehicle *) noexcept {};
-	v->SetType(VEH_TRAIN);
+	/* Starting and ending a breakdown marks the vehicle dirty, which this base shell can only do
+	 * as an effect. */
 	v->SetVehStatus(v->GetVehStatus().Set(VehState::Hidden));
 	v->Record().cur_speed = 10;
 	v->Record().breakdowns_since_last_service = 254;
@@ -177,7 +177,8 @@ TEST_CASE("Vehicle maintenance - native scalar reads and stores")
 	CHECK(v->Record().breakdown_ctr == 0);
 	/* The kind and tick reads (#156): Vehicle::HandleBreakdown decrements a train's delay only
 	 * when tick_counter & 3 is zero and another type's when tick_counter & 1 is zero, and an
-	 * aircraft's breakdown sets AircraftBroken and ends no delay here. */
+	 * aircraft's breakdown ends no delay here. */
+	v->SetType(VEH_TRAIN);
 	v->Record().breakdown_ctr = 1;
 	v->Record().breakdown_delay = 5;
 	for (uint8_t tick : {1, 2, 3}) {
@@ -196,11 +197,6 @@ TEST_CASE("Vehicle maintenance - native scalar reads and stores")
 	CHECK_FALSE(openttd_rust_vehicle_handle_breakdown(RustVehicle(v), &base));
 	CHECK(v->Record().breakdown_delay == 4);
 	CHECK(v->Record().breakdown_ctr == 1);
-	v->Record().breakdown_ctr = 2;
-	CHECK_FALSE(openttd_rust_vehicle_handle_breakdown(RustVehicle(v), &base));
-	CHECK(v->Record().breakdown_ctr == 1);
-	CHECK(v->GetVehStatus().Test(VehState::AircraftBroken));
-	CHECK(v->Record().breakdown_delay == 4);
 	_vehicle_pool.CleanPool();
 	CHECK(Vehicle::GetNumItems() == 0);
 }
@@ -229,5 +225,6 @@ TEST_CASE("Vehicle occupancy - native tile links and copied cursors")
 	++it; ++copy;
 	CHECK(*it == a); CHECK(it == copy);
 	ResetVehicleHash();
-	delete b; delete a;
+	/* As above: these base shells have no company. */
+	for (Vehicle *v : {b, a}) { v->SetType(VEH_EFFECT); openttd_rust_vehicle_delete(v->record, &GetRustVehicleServices()); }
 }

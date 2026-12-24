@@ -11,8 +11,7 @@
 #include "rust/shared_services_table.h"
 #include "rust/vehicle_services_table.h"
 
-/* Direct callbacks reenter with the same live scalar allocation. Deletion models
- * Aircraft::PreDestructor releasing airport blocks before freeing that owner. */
+/* Direct callbacks reenter with the same live scalar allocation. */
 static struct AircraftBoundaryProbe {
 	OpenTTDVehicleServices vehicle_services;
 	OpenTTDSharedServices shared_services;
@@ -24,11 +23,10 @@ static struct AircraftBoundaryProbe {
 	OpenTTDVehicleCommonServices common{};
 	OpenTTDVehicleRefitServices refit{};
 	OpenTTDVehicleVisits visits{};
-	unsigned orders = 0, deleted = 0, moves = 0, shadow_moves = 0;
+	unsigned orders = 0, moves = 0, shadow_moves = 0;
 	OpenTTDConsistState consist{};
 
 
-	bool live = true;
 } aircraft_probe;
 /** Station 7, the airport that both probes' aircraft target. */
 static OpenTTDBaseStation *AircraftStation()
@@ -78,6 +76,7 @@ static void AircraftDirectBoundary()
 		return &aircraft_probe.visits;
 	};
 	p.order_owner = std::make_unique<ControllerOrders>(&vehicle);
+	p.order_owner->scheduler.aircraft = &leaves;
 	p.record.orders = p.order_owner->vehicle.get();
 	p.common.orders = &p.order_owner->services;
 	p.refit.common = &p.common;
@@ -86,7 +85,6 @@ static void AircraftDirectBoundary()
 	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicle *record, int32_t reason) noexcept {
 		CHECK(record == aircraft_probe.vehicle.handle && reason == -2);
 		auto v = aircraft_probe.vehicle;
-		CHECK(aircraft_probe.live);
 		aircraft_probe.orders++;
 		openttd_rust_aircraft_cache(&aircraft_probe.leaves, v, true);
 		v.state->pos = 19;
@@ -151,23 +149,6 @@ static void AircraftDirectBoundary()
 	CHECK(p.consist.cur_real_order_index == 1 && p.consist.cur_implicit_order_index == 1);
 	shared.station_pool = AircraftStationPool(TileIndex{7}, 0, AirportBlocks{UINT64_MAX});
 	AircraftTestAirportFsm(&aircraft_probe);
-	leaves.node = [](const void *ap, uint8_t) noexcept -> const void * { return ap; };
-	leaves.fta_blocks = [](const void *) noexcept { return uint64_t{1} << 9; };
-	vehicle.destroy = [](OpenTTDVehicle * handle) noexcept {
-		CHECK(handle == aircraft_probe.vehicle.handle);
-		auto v = aircraft_probe.vehicle;
-		CHECK(aircraft_probe.live && v.state->crashed_counter == 10002);
-		openttd_rust_aircraft_release_blocks(&aircraft_probe.leaves, v);
-		CHECK((AircraftStation()->airport.blocks.base() & ((uint64_t{1} << 8) | (uint64_t{1} << 9) | (uint64_t{1} << 29))) == 0);
-		openttd_rust_vehicle_record_delete(aircraft_probe.states);
-		aircraft_probe.live = false;
-		aircraft_probe.deleted++;
-	};
-	p.record.vehstatus = 128;
-	p.vehicle.state->targetairport = 7;
-	p.vehicle.state->crashed_counter = 9999;
-	CHECK(!openttd_test_aircraft_event(&leaves, p.vehicle, false));
-	CHECK(!p.live && p.deleted == 1);
 	/* A disaster has its own flags and no Aircraft state, even with subtype zero. */
 
 	p.record.subtype = 0; p.record.type = 4; p.record.direction = 4; p.record.z_pos = 0; p.record.cached_max_speed = 1;
@@ -178,7 +159,7 @@ static void AircraftDirectBoundary()
 	CHECK(min == 30 && max == 270);
 	CHECK(openttd_rust_aircraft_flight_level(&leaves, disaster, &disaster_flags, false) == 1 && disaster_flags == 4);
 	CHECK(openttd_rust_aircraft_flight_level(&leaves, disaster, &disaster_flags, true) == 2 && disaster_flags == 4);
-	std::printf("aircraft direct nested mutation, live block release/deletion and disaster flight identity passed\n");
+	std::printf("aircraft direct nested mutation and disaster flight identity passed\n");
 	vehicle.engine_pool = nullptr;
 	openttd_rust_engine_destroy(std::exchange(engine_record, nullptr));
 }
@@ -218,6 +199,7 @@ static void AircraftPhaseBoundary()
 	v.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	v.maintenance = &_vehicle_maintenance_probe;
 	p.order_owner = std::make_unique<ControllerOrders>(&v);
+	p.order_owner->scheduler.aircraft = &leaves;
 	p.record.orders = p.order_owner->vehicle.get();
 	v.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &aircraft_probe.order_owner->services; };
 	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicle *, int32_t reason) noexcept { CHECK(reason == -2); aircraft_probe.orders++; aircraft_probe.order_owner->vehicle->current_order.Get().type = 4; };

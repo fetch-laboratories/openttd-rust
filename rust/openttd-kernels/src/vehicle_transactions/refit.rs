@@ -583,7 +583,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
             }
             _ => s.not_reached(),
         }
-        (unsafe { &*c.vehicles.maintenance }.mark_dirty)(front_handle);
+        crate::vehicle_base::mark_dirty(front_handle, c.vehicles.scheduler());
         if !free_wagon {
             invalidate_window_data(
                 WindowClass::WC_VEHICLE_DETAILS,

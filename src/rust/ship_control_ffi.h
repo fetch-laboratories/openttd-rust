@@ -33,6 +33,5 @@ extern "C++" inline bool openttd_rust_ship_tick(OpenTTDVehicle *a0, const OpenTT
 void openttd_rust_ship_cache(OpenTTDVehicle *, const OpenTTDShipLeaves *, const OpenTTDSharedServices *);
 void openttd_rust_ship_destination(OpenTTDVehicle *, uint32_t);
 void openttd_rust_ship_find_depot(OpenTTDVehicle *, const OpenTTDShipLeaves *, const OpenTTDSharedServices *, OpenTTDOrdersClosest *);
-uint32_t openttd_rust_ship_station_destination(OpenTTDVehicle *, uint16_t, const OpenTTDShipLeaves *, const OpenTTDSharedServices *);
 }
 #endif

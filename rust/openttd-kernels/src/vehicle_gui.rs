@@ -27,6 +27,15 @@ impl VehicleInvalidateWindowData {
     pub const VIWD_CONSIST_CHANGED: Self = Self(-3);
 }
 
+/// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
+pub(crate) fn set_start_stop_dirty(v: crate::vehicle::VehicleRef) {
+    crate::window_func::set_window_widget_dirty(
+        WindowClass::WC_VEHICLE_VIEW,
+        crate::window_type::WindowNumber::from(v.index()),
+        crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
+    );
+}
+
 /// `GetWindowClassForVehicleType`: get the window class for the vehicle list of the given
 /// vehicle type. Works only for company buildable vehicle types.
 pub(crate) fn get_window_class_for_vehicle_type(vt: VehicleType) -> WindowClass {

@@ -6,6 +6,7 @@
 #include "rust/orders_table.h"
 #include "rust/station_command_ffi.h"
 #include "rust/station_command_table.h"
+#include "rust/vehicle_scheduler_table.h"
 #include <memory>
 #include <new>
 
@@ -18,6 +19,8 @@ struct ControllerOrders {
 	std::unique_ptr<OpenTTDOrderListRecord, decltype(&openttd_rust_order_list_delete)> list{openttd_rust_order_list_new(), openttd_rust_order_list_delete};
 	OpenTTDConsistState consist{};
 	OpenTTDStationCommandServices commands{};
+	/** Dispatches a station order's destination by the vehicle's type; a fixture adds its type's leaves. */
+	OpenTTDVehicleSchedulerServices scheduler{};
 	OpenTTDOrdersLeaves services{};
 
 	/** The list holds `order`, by default a station order. */
@@ -29,9 +32,10 @@ struct ControllerOrders {
 		list->num_vehicles = 1;
 		openttd_rust_order_vector_insert(&list->orders, 0, &order);
 		services.base = base;
+		scheduler.vehicle = base;
+		services.scheduler = &scheduler;
 		services.station_commands = &commands;
 		services.invalidate_vehicle_order = [](OpenTTDVehicle *, int32_t) noexcept {};
-		commands.order_station_location = [](OpenTTDVehicle *, uint16_t) noexcept { return uint32_t{1}; };
 	}
 
 	/** The list's order at `index`, read and written in place. */

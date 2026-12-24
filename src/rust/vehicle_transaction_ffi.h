@@ -45,7 +45,6 @@ struct OpenTTDVehicleListId { uint8_t kind, vehicle_type, company; uint32_t inde
 struct OpenTTDVehicleMassServices {
 	const OpenTTDVehicleCommonServices *common;
 	const OpenTTDVehicleSelectionServices *selection;
-	void (*send)(OpenTTDCommandCost *, OpenTTDVehicle *, uint16_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(send);
 };
 const OpenTTDVehicleCommonServices &GetRustVehicleCommonServices() noexcept;
 const OpenTTDVehicleMassServices &GetVehicleMassServices() noexcept;

@@ -60,8 +60,6 @@ static_assert(std::is_trivially_copyable_v<Order> && std::is_trivially_destructi
 
 bool TrainController(Train *v, Vehicle *nomove, bool reverse = true); // Also used in vehicle_sl.cpp.
 
-static const uint8_t _vehicle_initial_x_fract[4] = {10, 8, 4,  8};
-static const uint8_t _vehicle_initial_y_fract[4] = { 8, 4, 8, 10};
 
 template <>
 bool IsValidImageIndex<VEH_TRAIN>(uint8_t image_index)
@@ -519,18 +517,6 @@ CommandCost CmdForceTrainProceed(DoCommandFlags flags, VehicleID veh_id)
 	return cost;
 }
 
-ClosestDepot Train::FindClosestDepot()
-{
-	OpenTTDOrdersClosest closest;
-	openttd_rust_train_find_closest_depot(TrainHandle(this), &GetTrainServices(), &GetRustSharedServices(), &closest);
-	ClosestDepot result;
-	result.location = TileIndex{closest.tile};
-	result.destination = DestinationID(closest.destination);
-	result.reverse = closest.reverse != 0;
-	result.found = closest.found != 0;
-	return result;
-}
-
 /** Play a sound for a train leaving the station. */
 void Train::PlayLeaveStationSound(bool force) const
 {
@@ -589,22 +575,6 @@ void Train::PlayLeaveStationSound(bool force) const
 
 
 /**
- * Get the location of the next station to visit.
- * @param station Next station to visit.
- * @return Location of the new station.
- */
-TileIndex Train::GetOrderStationLocation(StationID station)
-{
-	return TileIndex(openttd_rust_train_reservation_station_location(TrainHandle(this), static_cast<uint16_t>(station.base()), &GetTrainServices(), &GetRustSharedServices()));
-}
-
-/** Goods at the consist have changed, update the graphics, cargo, and acceleration. */
-void Train::MarkDirty()
-{
-	openttd_rust_train_mark_dirty(TrainHandle(this), &GetTrainServices(), &GetRustSharedServices());
-}
-
-/**
  * This function looks at the vehicle and updates its speed (cur_speed
  * and subspeed) variables. Furthermore, it returns the distance that
  * the train can drive this tick. #Vehicle::GetAdvanceDistance() determines
@@ -639,17 +609,6 @@ int Train::UpdateSpeed()
 void Train::ReserveTrackUnderConsist() const
 {
 	openttd_rust_train_reservation_reserve_under(TrainHandle(this), &GetTrainServices(), &GetRustSharedServices());
-}
-
-/**
- * The train vehicle crashed!
- * Update its status and other parts around it.
- * @param flooded Crash was caused by flooding.
- * @return Number of people killed.
- */
-uint Train::Crash(bool flooded)
-{
-	return static_cast<uint>(openttd_rust_train_crash(TrainHandle(this), static_cast<uint8_t>(flooded), &GetTrainServices(), &GetRustSharedServices()));
 }
 
 /**
