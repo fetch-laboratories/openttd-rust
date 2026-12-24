@@ -13,7 +13,8 @@ At a revision (default HEAD) it counts, over rust/openttd-kernels/src:
   match there by chance;
 - primitive-integer parameters and fields whose name names a concept with a
   named type, those of `extern "C"` export shims apart: exports pass base
-  integers by rule, so only the others are departures (#1411);
+  integers by rule, so a departure is among the others, as are `repr(C)` and
+  service-table fields, which the rules allow too (#1411);
 - transparent wrapper types and named constants;
 - literal sites that stand for a named value;
 - Rust functions with more than seven parameters, as FFI exports, commands

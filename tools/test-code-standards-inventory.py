@@ -136,9 +136,12 @@ fn f() {
         self.assertEqual([s.line for s in sites if s.kind == "wrapper"], [5])
 
     def test_only_an_export_shims_parameters_are_export_integers(self) -> None:
-        source = """
+        # The parser counts bytes: characters would place each site in a shim early.
+        source = (
+            f"// {'é' * 200}"
+            + """
 #[unsafe(no_mangle)]
-pub extern "C" fn shim(é: u8, tile: u32) -> u8 {
+pub extern "C" fn shim(tile: u32) -> u8 {
     fn inner(town: u16) {}
     let owner: u8 = 0;
 }
@@ -146,6 +149,7 @@ pub extern "C" fn callback(station: u16) {}
 struct Services { get: extern "C" fn(engine: u16) }
 fn plain(industry: u16) {}
 """
+        )
         sites = INVENTORY.type_sites(RUST, source)
         names = {
             kind: [s.detail.split(":")[0] for s in sites if s.kind == kind]
@@ -1160,6 +1164,18 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
         # The store's notice goes to standard error.
         rows = [line for line in printed if "result from the cache" not in line]
         return "\n".join(rows).splitlines()
+
+    def test_integers_of_export_shims_have_a_row_of_their_own(self) -> None:
+        shim = 'pub extern "C" fn openttd_rust_shim(town: u16) {}\n'
+        trees = {"base": {RUST: self.BASE}, "head": {RUST: self.BASE + shim}}
+        lines = self.compare(trees)
+        self.assertIn("| bare integer | 1 | 1 |", lines)
+        self.assertIn("| export integer | 0 | 1 |", lines)
+        with patch.object(INVENTORY, "show_row") as shown:
+            INVENTORY.file_rows({RUST: shim}, [RUST], set(), True)
+        self.assertEqual(
+            [call.args[0].kind for call in shown.call_args_list], ["export integer"]
+        )
 
     def test_only_compare_stores_results_under_every_source(self) -> None:
         events: list[str] = []
