@@ -3580,7 +3580,6 @@ pub(crate) fn handle_missing_aircraft_orders(leaves: &Leaves, id: Vehicle) {
         w.handle_missing_aircraft_orders(id);
     });
 }
-/// `Aircraft::Crash`.
 /// `Aircraft::Crash(flooded)`, for Rust callers.
 pub(crate) fn crash(leaves: &Leaves, id: Vehicle, flooded: bool) -> u32 {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
