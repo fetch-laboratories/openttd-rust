@@ -139,7 +139,7 @@ function ProbeCompanyApi(who) {
 	ProbeCompanies(who);
 	ProbeCargoes(who);
 	ProbeObjectTypes(who);
-	if ("ApiCargoMonitor" in getroottable()) ProbeMonitors(who);
+	if (who != "ai" && who != "ai.after") ProbeMonitors(who);
 }
 
 /* Each command with invalid arguments. A valid group is group, or -1 where the role has none. */
