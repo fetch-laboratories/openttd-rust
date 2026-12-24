@@ -117,8 +117,9 @@ fn city_refuses_an_unknown_name_generator() {
     }
 }
 
-/// A town's own name and the text a Game Script gave it, whose control codes stay: a newline and
-/// the introducer of an encoded string (`SCC_ENCODED`, U+E000). A town without them has neither.
+/// A town's own name and the text a Game Script gave it. The introducer of an encoded string
+/// (`SCC_ENCODED`, U+E000) stays, since `SLF_ALLOW_CONTROL` is set, and a newline loads as `?`,
+/// since `SLF_ALLOW_NEWLINE` is not. A town without a name or a text has neither.
 #[test]
 fn city_reads_the_name_and_the_text() {
     let _lock = lock();
@@ -150,7 +151,7 @@ fn city_reads_the_name_and_the_text() {
     assert_eq!((loaded.status, loaded.unread), (Ok(()), 0));
     assert_eq!(
         towns(|t| (t.name.as_slice().to_vec(), t.text.as_slice().to_vec())),
-        [(name.into(), text.into()), (vec![], vec![])]
+        [(name.into(), "a?\u{E000}41".into()), (vec![], vec![])]
     );
 }
 
