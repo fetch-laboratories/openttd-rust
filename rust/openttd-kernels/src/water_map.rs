@@ -96,7 +96,7 @@ impl DepotPart {
     /// Southern part of a depot.
     pub const South: Self = Self(1);
     /// End marker.
-    #[allow(
+    #[expect(
         dead_code,
         reason = "water_map.h's whole enum; Rust code names both parts"
     )]
