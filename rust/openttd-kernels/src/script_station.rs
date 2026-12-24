@@ -62,10 +62,6 @@ impl StationType {
     /// Dock.
     pub const STATION_DOCK: Self = Self::of(StationFacility::Dock);
 
-    #[expect(
-        clippy::cast_lossless,
-        reason = "`u32::from` is not callable in a const initializer"
-    )]
     const fn of(facility: StationFacility) -> Self {
         Self(StationFacilities::from_element(facility).base() as u32)
     }
