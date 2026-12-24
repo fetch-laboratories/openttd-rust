@@ -703,6 +703,36 @@ class SimulateSelectionTests(unittest.TestCase):
                     f"-D{migration.SHARED_TEST_ARCHIVE}={value}",
                 )
 
+    def test_only_ordinary_local_builds_keep_line_tables_alone(self) -> None:
+        """A speed count asks for CMake's `-g` again, since it shares build-rust."""
+        cases = (
+            ("build", False, {}, "-g1"),
+            ("verify", False, {}, "-g1"),
+            ("simulate", False, {}, "-g1"),
+            ("build", True, {}, "-g"),
+            ("simulate", True, {}, "-g"),
+            ("tools", False, {}, None),
+            ("build", False, {"GITHUB_ACTIONS": "true"}, None),
+        )
+        for action, instruction_mode, variables, level in cases:
+            with (
+                self.subTest(action, instruction_mode=instruction_mode, **variables),
+                mock.patch.dict(os.environ, variables),
+            ):
+                if not variables:
+                    os.environ.pop("GITHUB_ACTIONS", None)
+                expected = (
+                    []
+                    if level is None
+                    else [
+                        f"-DCMAKE_{lang}_FLAGS_RELWITHDEBINFO=-O2 {level} -DNDEBUG"
+                        for lang in ("C", "CXX")
+                    ]
+                )
+                self.assertEqual(
+                    migration.debug_info_options(action, instruction_mode), expected
+                )
+
     def test_the_test_archive_follows_the_configured_mode(self) -> None:
         """A tree built before #1348 keeps its old separate archive on disk."""
         configuration = {"target": "t", "archive_name": "libopenttd_kernels.a"}
