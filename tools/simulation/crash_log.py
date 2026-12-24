@@ -173,7 +173,8 @@ def game(name: str, console: list[str], settings: Settings) -> core.Scenario:
     )
 
 
-def install(run_dir: Path) -> None:
+# Not `install`, which the scenario runner calls as a hook.
+def add_inputs(run_dir: Path) -> None:
     """The Game Script and the NewGRF, which a run folder does not have by itself."""
     shutil.copytree(admin_protocol.GAME, run_dir / "game/admin-protocol-game")
     (run_dir / "newgrf").mkdir()
@@ -196,7 +197,7 @@ def make_input(
     plan = core.prepare_game(
         scenario, binary, build, folder / "input", timeout, env, False
     )
-    install(plan["dir"])
+    add_inputs(plan["dir"])
     run = core.read_game(core.execute_game(plan))
     if run["exit"] != 0 or not run["snapshots"]:
         raise RuntimeError(f"the original made no input: exit {run['exit']}")
@@ -237,7 +238,7 @@ def crash(binary: Path, save: Path, folder: Path, host: Host) -> str:
         "server_bind_addresses": {admin_protocol.HOST: ""},
     }
     core.prepare_run_dir(game("server", ["pause"], settings), binary.parent, folder)
-    install(folder)
+    add_inputs(folder)
     peers: list[Peer] = []
     try:
         with core.game_slot():
