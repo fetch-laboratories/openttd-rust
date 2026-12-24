@@ -10,6 +10,7 @@
 #include "../stdafx.h"
 #include "../error.h"
 #include "../settings_gui.h"
+#include "../settings_type.h"
 #include "../querystring_gui.h"
 #include "../window_func.h"
 #include "../network/network.h"

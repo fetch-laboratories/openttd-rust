@@ -12,6 +12,7 @@
 
 #include "saveload.h"
 #include "../tile_type.h"
+#include "../town_type.h"
 #include "../rust/oldloader_ffi.h"
 
 static const uint BUFFER_SIZE = 4096;

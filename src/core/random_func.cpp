@@ -18,6 +18,7 @@
 #include "../company_func.h"
 #include "../fileio_func.h"
 #include "../timer/timer_game_calendar.h"
+#include "../timer/timer_game_economy.h"
 #endif /* RANDOM_DEBUG */
 
 #if defined(_WIN32)

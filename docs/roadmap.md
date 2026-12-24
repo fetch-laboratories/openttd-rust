@@ -25,16 +25,16 @@ Snapshot and counts at merge 287 (`c9a6d00101`, 2026-12-24). Zero rollbacks sinc
 
 ### Speed
 
-Anchored at merge 235 (`674fbd1dbc`, #1274), counted again at merge 277. TGP is 0.27% above its anchor, which projects to 1.140x; every play save is 1.5% to 2.3% below its anchor. Nothing is near its band. **No speed pass is owed:** the libraries that make the anchors stale (`libcurl` and four Kerberos ones) run no instruction in any counted loop, so they block only the printed projection. Profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
+Anchored at merge 235 (`674fbd1dbc`, #1274), counted again at merge 287. TGP is 1.97% below its anchor and every play save 2.4% to 3.4% below; all six fell since merge 277, by 0.65% to 2.24%. Nothing is near its band. **No speed pass is owed:** the libraries that make the anchors stale (`libcurl` and four Kerberos ones) run no instruction in any counted loop, so they block only the printed projection. Profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
 
-| Scenario | Anchor Ir (m235) | Merge 277 Ir | Change | Against the original | Pass mean | Band starts |
+| Scenario | Anchor Ir (m235) | Merge 287 Ir | Change | Against the original | Pass mean | Band starts |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TGP | 2,636,486,014 | 2,643,615,992 | +0.27% | 1.167 | 1.1501x | 1.235x |
-| Opus | 24,596,402,227 | 24,034,759,451 | −2.28% | 1.104 | 1.2096x | 1.52x |
-| Grok | 23,562,970,531 | 23,060,174,213 | −2.13% | 1.100 | 1.2224x | 1.52x |
-| P1996 | 4,223,936,386 | 4,147,345,390 | −1.81% | 1.151 | 1.2587x | 1.52x |
-| P2000 | 6,963,032,665 | 6,856,951,469 | −1.52% | 1.131 | 1.2984x | 1.52x |
-| P2016 | 12,909,209,661 | 12,643,304,245 | −2.06% | 1.114 | 1.2562x | 1.52x |
+| TGP | 2,636,486,014 | 2,584,471,160 | −1.97% | 1.141 | 1.1501x | 1.235x |
+| Opus | 24,596,402,227 | 23,769,132,389 | −3.36% | 1.092 | 1.2096x | 1.52x |
+| Grok | 23,562,970,531 | 22,839,486,533 | −3.07% | 1.089 | 1.2224x | 1.52x |
+| P1996 | 4,223,936,386 | 4,104,729,532 | −2.82% | 1.139 | 1.2587x | 1.52x |
+| P2000 | 6,963,032,665 | 6,793,236,686 | −2.44% | 1.120 | 1.2984x | 1.52x |
+| P2016 | 12,909,209,661 | 12,560,785,007 | −2.70% | 1.107 | 1.2562x | 1.52x |
 
 "Against the original" is a ratio of instructions; the pass mean is a ratio of wall time. The largest cost nothing owned, a map descriptor rebuilt on every slope and tile query (2.9% of Opus and Grok), goes with #565 ([sites](https://github.com/fetch-laboratories/openttd-rust/issues/275)).
 
@@ -78,20 +78,19 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 fills the slots ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
 Planned and reviewed, in dispatch order:
-1. **#1349** (fewer C++ rebuilds from shared headers), dispatched 2026-12-23, before the ports that edit those headers ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1349)).
-2. **#656 PR 2b** (what Rust still reaches through a vehicle service or shell), dispatched 2026-12-24 with one partner ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8016109436)): the third shared order.
-3. **#656 PRs 3 and 5a** (`VEHS` with the vehicle references; the constructor, destructor and dispatch bodies), two PRs at the same time once PR 2b merges, PR 3 first if one slot is free.
-4. **#565 PR 1** (the map's storage and chunks), dispatched 2026-12-24.
-5. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
-6. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
-7. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), waiting on nothing.
-8. **#635 PR 3** (towns), dispatched 2026-12-24: the second trial of several implementers, three parts after a shared commit.
-9. **#634 PR 2b** (the rest of the station record), waiting on nothing and better after #656 PR 2b: a lead and one partner. It can run beside #635 PR 3; not beside the script parts of #1345.
+1. **#656 PR 2b** (what Rust still reaches through a vehicle service or shell), dispatched 2026-12-24 with one partner ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8016109436)): the third shared order.
+2. **#656 PRs 3 and 5a** (`VEHS` with the vehicle references; the constructor, destructor and dispatch bodies), two PRs at the same time once PR 2b merges, PR 3 first if one slot is free.
+3. **#565 PR 1** (the map's storage and chunks), dispatched 2026-12-24.
+4. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
+5. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
+6. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), waiting on nothing.
+7. **#635 PR 3** (towns), dispatched 2026-12-24: the second trial of several implementers, three parts after a shared commit.
+8. **#634 PR 2b** (the rest of the station record), dispatched 2026-12-24 on top of #1363 and #1361: a lead and one partner. It can run beside #635 PR 3; not beside the script parts of #1345.
+9. **#1357** (the tools batch for merges 288 to 299), waiting on nothing.
 
 Ready to plan now: none. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
 Queued behind other work (plan when the predecessor is in review):
-- **#1357** (the next tools batch): its items are picked; plan it, then dispatch it within merges 288 to 299.
 - **#1351** (what `AfterLoadGame`, the old loader and persistent storage keep once the pools are gone), after #656 PR 4 and #634 PR 2b.
 - **#656 PR 5b** (the fixtures that drive vehicle shells; plan it when 5a is in review), **#656 PR 4**, **#634 PRs 3–5**, **#635 PRs 4 and 5** (PR 4 also waits on #634 PR 2b), **#907 PR 4** and **#1345 parts 2–5** (part 2 first; then 3, 4 with the cargo class, and 5 can run at the same time), each on the predecessor its issue's table names.
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave) and **#1347** (the bundled JSON library, 14,452 lines), with phase 4's owners when phase 4 is planned.
@@ -106,7 +105,7 @@ Steering 46 (2026-12-22, after merge 277), the full review that Steering 45 was 
 
 1. **#1337 is merged** (merge 279).
 2. **The four drafts have merged** (#1337, #1341, #1342, #1343). A draft stacks on the one before it instead of waiting for the merge: #1342 took its base update and re-check on #1341's branch while #1341 was in review, #1343 did the same on #1342's, and #635 PR 3 started from #1343's queued head.
-3. **Local compute is the largest cost:** 68% and 58% of slot time in the two port sessions. #1350 has merged: a warm full preflight took 139 s and 558 CPU-seconds, against a median of 485 s before. Each open draft takes the base before its next preflight. #1348 has merged: one Rust edit costs 145 CPU-seconds to rebuild, not 260. #1349 is in review.
+3. **Local compute is the largest cost:** 68% and 58% of slot time in the two port sessions. #1350 has merged: a warm full preflight took 139 s and 558 CPU-seconds, against a median of 485 s before. Each open draft takes the base before its next preflight. #1348 has merged: one Rust edit costs 145 CPU-seconds to rebuild, not 260. #1349 has merged; the three build-speed issues are closed.
 4. **Two review rounds, three at most** ([ADR 0059](adr/0059-at-most-three-review-rounds.md), [rule](workflow.md#review)). Enforced by `ci.py reviewer` and `ci.py enqueue` (#1353).
 5. Fill slots under [ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md): two implementers unless the user lifts the limit for the session. Build-speed PRs count against it.
 6. Ask the user only what [who decides](../AGENTS.md#who-decides) names.
@@ -127,7 +126,7 @@ Provisional for Steering 47 to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks; next at phase-2 exit), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #896 (paid CI spend, [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)), #710 and #724 (host reliability).
-- **Process & maintenance:** #1349 (build speed), #1357 (tools batch for merges 288 to 299), #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates).
+- **Process & maintenance:** #1357 (tools batch for merges 288 to 299), #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83) is deferred until near-full reproduction, when the first such improvement is accepted.
@@ -137,14 +136,14 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 287 (`c9a6d00101`, #1359: the browser build is gone, #1346). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 288 (`a5e629e3e9`, #1358: a vehicle record change rebuilds 133 C++ files, not 369, #1349). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
 | Waiting on the user | Nothing | The user dropped the browser build and approved [housekeeping](root-workflow.md#housekeeping) for every session on 2026-12-22 |
 | Platform cadence | Passed at merge 285 (run 51477163302) | Next at merge 295 ([every 10th](root-workflow.md#cadences)) |
-| Speed set & stocktake | Stocktake counts taken at merge 287; its tip profile is still owed and waits for a free building slot. Tip last counted at merge 277; anchors at m235 (`674fbd1dbc`) | Profile the tip, then the next stocktake after merge 299; no speed pass is owed |
+| Speed set & stocktake | Stocktake and tip profile at merge 287 (`.local/stocktake-287/`); anchors at m235 (`674fbd1dbc`) | Next stocktake after merge 299; no speed pass is owed |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
-- Speed & stocktake: `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
+- Speed & stocktake: `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
 - Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/steering-44/`, `.local/steering-46/`, `.local/retained-network-693`.

@@ -27,6 +27,7 @@
 #include "terraform_gui.h"
 #include "strings_func.h"
 #include "company_func.h"
+#include "company_base.h"
 #include "company_gui.h"
 #include "vehicle_base.h"
 #include "cheat_func.h"

@@ -10,6 +10,7 @@
 #include "stdafx.h"
 
 #include "survey.h"
+#include "company_base.h"
 
 #include "settings_table.h"
 #include "network/network.h"

@@ -13,6 +13,8 @@
 #include "compat/company_sl_compat.h"
 
 #include "../company_func.h"
+#include "../company_base.h"
+#include "../livery.h"
 #include "../company_manager_face.h"
 #include "../fios.h"
 #include "../tunnelbridge_map.h"
