@@ -4,7 +4,7 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-Snapshot and counts at merge 287 (`c9a6d00101`, 2026-12-24). Zero rollbacks since merge 32. Phases 1 and 3 and the cleanup stage have exited; phase 2 is current. The last stocktake was at merge 287; the baselines below the table are from merge 275.
+Snapshot and counts at merge 287 (`c9a6d00101`, 2026-12-24). Zero rollbacks since merge 32. Phases 1 and 3 and the cleanup stage have exited; phase 2 is current. The last stocktake was at merge 287; its baselines and inventories are below the table.
 
 | Metric (`port-metrics.py --whole-fork`, v5) | Merge 287 |
 | --- | ---: |
@@ -18,7 +18,7 @@ Snapshot and counts at merge 287 (`c9a6d00101`, 2026-12-24). Zero rollbacks sinc
 | Tooling code lines | 112,255 |
 | Exports / callback slots | 1,700 / 1,254 |
 
-- **Baselines (m275):** 14 shared-accessor hits, 37 rebound-callee, 0 orphan-export (baseline retired by #1297), 17 uncalled-member-export, 0 uncalled-free-function.
+- **Baselines (m288):** 4 shared-accessor hits, 19 rebound-callee, 17 uncalled-member-export, 0 uncalled-function and uncalled-free-function.
 - **Closed cleanup inventories (m287):** 41 missing comment lines (since #1356, which counts a comment that moved to another Rust file), 405 bare-integer sites, 45 export-only >7-param functions, 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,896 rows / 5,240 diagnostics).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -l`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); next all-member deep check runs at phase 2's exit ([deep checks](deep-checks.md#policy)).
@@ -78,15 +78,14 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 fills the slots ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
 Planned and reviewed, in dispatch order:
-1. **#656 PR 2b** (what Rust still reaches through a vehicle service or shell), dispatched 2026-12-24 with one partner ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8016109436)): the third shared order.
-2. **#656 PRs 3 and 5a** (`VEHS` with the vehicle references; the constructor, destructor and dispatch bodies), two PRs at the same time once PR 2b merges, PR 3 first if one slot is free.
-3. **#565 PR 1** (the map's storage and chunks), dispatched 2026-12-24.
-4. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
-5. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
-6. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), waiting on nothing.
-7. **#635 PR 3** (towns), dispatched 2026-12-24: the second trial of several implementers, three parts after a shared commit.
-8. **#634 PR 2b** (the rest of the station record), dispatched 2026-12-24 on top of #1363 and #1361: a lead and one partner. It can run beside #635 PR 3; not beside the script parts of #1345.
-9. **#1357** (the tools batch for merges 288 to 299), waiting on nothing.
+1. **#656 PRs 3 and 5a** (`VEHS` with the vehicle references; the constructor, destructor and dispatch bodies), dispatched 2026-12-24 as two PRs at the same time.
+2. **#565 PR 1** (the map's storage and chunks), dispatched 2026-12-24.
+3. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
+4. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
+5. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), waiting on nothing.
+6. **#635 PR 3** (towns), dispatched 2026-12-24: the second trial of several implementers, three parts after a shared commit.
+7. **#634 PR 2b** (the rest of the station record), dispatched 2026-12-24 on top of #1363 and #1361: a lead and one partner. It can run beside #635 PR 3; not beside the script parts of #1345.
+8. **#1357** (the tools batch for merges 288 to 299), waiting on nothing.
 
 Ready to plan now: none. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
@@ -136,7 +135,7 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 288 (`a5e629e3e9`, #1358: a vehicle record change rebuilds 133 C++ files, not 369, #1349). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 289 (`20c334ba9d`, #1363: Rust no longer reaches a vehicle through its shell, #656 PR 2b). Merge order of the open ports: #1361 (towns), #1362 (the map), then #1364 (stations) and #656 PRs 3 and 5a as they finish. Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
