@@ -24,7 +24,7 @@ static_assert(to_underlying(AirportBlock::Nothing) == 30 && to_underlying(Airpor
 
 static uint64_t * OPENTTD_RUST_CALL Aircraft_airport_blocks(const OpenTTDBaseStation *s) noexcept
 {
-	return Station::From(s->shell)->airport.rust_blocks.get();
+	return reinterpret_cast<uint64_t *>(const_cast<AirportBlocks *>(&s->airport.blocks));
 }
 
 static uint8_t OPENTTD_RUST_CALL Aircraft_airport_elements(const void * airport) noexcept
@@ -140,6 +140,6 @@ Station *GetTargetAirportIfValid(const Aircraft *v)
 {
 	assert(v->GetType() == VEH_AIRCRAFT);
 	Station *st = Station::GetIfValid(v->Record().aircraft->targetairport);
-	return st == nullptr || st->airport.tile == INVALID_TILE ? nullptr : st;
+	return st == nullptr || st->Record().airport.tile == INVALID_TILE ? nullptr : st;
 }
 void ReleaseAircraftAirportBlocks(const Aircraft *v) { openttd_rust_aircraft_release_blocks(&_aircraft_leaves, RustAircraftVehicle(const_cast<Aircraft *>(v))); }

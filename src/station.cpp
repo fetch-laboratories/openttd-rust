@@ -80,13 +80,9 @@ BaseStation::~BaseStation()
 }
 
 Station::Station(TileIndex tile) :
-	SpecializedStation<Station, false>(tile),
-	bus_station(INVALID_TILE, 0, 0),
-	truck_station(INVALID_TILE, 0, 0),
-	ship_station(INVALID_TILE, 0, 0),
-	indtype(IT_INVALID)
+	SpecializedStation<Station, false>(tile)
 {
-	/* this->random_bits is set in Station::AddFacility() */
+	/* random_bits is set in Station::AddFacility() */
 }
 
 /**

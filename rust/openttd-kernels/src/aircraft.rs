@@ -2197,8 +2197,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let resolver = crate::newgrf_station::services();
         for cargo in 0..crate::cargo_type::CargoType::NUM_CARGO.base() {
             let cargo = crate::cargo_type::CargoType::from_base(cargo);
-            // SAFETY: The live station's goods entry, written with no call between.
-            let ge = unsafe { crate::station_service::goods(st.cast_mut(), cargo) };
+            let ge = crate::base_station_base::goods(st.cast_mut(), cargo);
             crate::raw_field::write_field!(ge, rating, 1);
             let list = Self::call(|| (resolver.cargo_owner)(st.cast_mut(), cargo.base()));
             if !list.is_null() {
@@ -3324,21 +3323,6 @@ fn target_airport_if_valid(
 /// `Aircraft::GetSpeedOldUnits` applied to `cached_max_speed`, at `int` width.
 pub(crate) fn speed_old_units(speed: u32) -> u32 {
     (speed.cast_signed().wrapping_mul(10) / 128).cast_unsigned()
-}
-
-/// Allocate the station airport's canonical mask, independently of service ownership.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_airport_blocks_new() -> *mut AirportBlocks {
-    Box::into_raw(Box::new(AirportBlocks::from_base(0)))
-}
-/// Release exactly once after the enclosing station stops using the scalar.
-/// # Safety
-/// Pointer is the live sole airport allocation with no active scalar access.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_blocks_destroy(blocks: *mut AirportBlocks) {
-    unsafe {
-        drop(Box::from_raw(blocks));
-    }
 }
 
 // Witness enablement is fixed by the process-start writer. Select once per

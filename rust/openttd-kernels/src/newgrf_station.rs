@@ -1198,8 +1198,10 @@ unsafe fn station_get_newgrf_variable(
     parameter: u8,
     available: *mut bool,
 ) -> u32 {
+    use crate::base_station_base::goods;
+    use crate::station_base::GoodsEntry;
     use crate::station_base::goods_entry::State;
-    use crate::station_service::{CargoFields as GoodsEntry, acceptance_mask, goods};
+    use crate::station_service::acceptance_mask;
     let s = services();
     let shared = s.shared();
     let c = commands(shared);
@@ -1253,8 +1255,7 @@ unsafe fn station_get_newgrf_variable(
         }
         // `const GoodsEntry *ge = &this->goods[cargo]`, resolved by the cases that read its
         // members; the cargo list's cases reach it through `cargo_owner`.
-        // SAFETY: The caller's contract: the station's owner is live, and the cargo is valid.
-        let ge = || unsafe { goods(st, cargo) };
+        let ge = || goods(st, cargo);
 
         // SAFETY: Field-sized loads from the live goods entry.
         unsafe {
@@ -1303,10 +1304,8 @@ unsafe fn station_get_newgrf_variable(
     if (0x8C..=0xEC).contains(&variable) {
         let cargo = CargoType::from_base(gb(u32::from(variable - 0x8C), 3, 4) as u8);
         // `const GoodsEntry *g = &this->goods[...]`, resolved by the cases that read its
-        // members.
-        // SAFETY: The caller's contract: the station's owner is live, and four bits are a
-        // cargo below `NUM_CARGO`.
-        let g = || unsafe { goods(st, cargo) };
+        // members. Four bits are a cargo below `NUM_CARGO`.
+        let g = || goods(st, cargo);
         // SAFETY: Field-sized loads from the live goods entry.
         unsafe {
             // The three bits leave no other value.

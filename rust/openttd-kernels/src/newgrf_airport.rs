@@ -552,21 +552,6 @@ pub unsafe extern "C" fn openttd_rust_airport_in_bounds_abi(
         AirportSpec::is_within_map_bounds(spec, table, TileIndex::from_base(tile), &*s)
     })
 }
-/// `Airport::GetSpec`, for the C++ facade.
-///
-/// # Safety
-/// `s` is the installed airport table.
-#[expect(unsafe_code, reason = "the caller's airport table")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_get_spec(
-    tile: u32,
-    kind: u8,
-    s: *const Services,
-) -> *const AirportSpec {
-    // SAFETY: The caller's contract.
-    crate::station_base::airport_get_spec(TileIndex::from_base(tile), || kind, unsafe { &*s })
-}
-
 /// `GetTranslatedAirportTileID`: do airporttile gfx ID translation for `NewGRFs`.
 /// @param gfx the type to get the override for.
 /// @return the gfx to actually work with.

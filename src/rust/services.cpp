@@ -171,7 +171,7 @@ static void RustBadVariantAccess() noexcept
 }
 
 /** `&st->had_vehicle_of_type` of a resolved station, as its base byte's address. */
-static uint8_t *StationHadVehicleOfTypeField(OpenTTDBaseStation *st) noexcept { return reinterpret_cast<uint8_t *>(&Station::From(st->shell)->had_vehicle_of_type); }
+static uint8_t *StationHadVehicleOfTypeField(OpenTTDBaseStation *st) noexcept { return reinterpret_cast<uint8_t *>(&st->had_vehicle_of_type); }
 
 constinit const OpenTTDSharedServices _rust_shared_services{
 	/* The entry's context and random draw. */

@@ -576,10 +576,9 @@ impl LinkGraph {
         let xy = base_station_base::xy(st);
         let index = base_station_base::index(st);
         // SAFETY: The live station's record; one field-sized read of its goods entry.
-        let acceptance = unsafe {
-            crate::station_service::CargoFields::status(crate::station_service::goods(st, cargo))
-        }
-        .test(crate::station_base::goods_entry::State::Acceptance);
+        let acceptance =
+            unsafe { crate::station_base::GoodsEntry::status(base_station_base::goods(st, cargo)) }
+                .test(crate::station_base::goods_entry::State::Acceptance);
 
         // SAFETY: The module's contract; no call lies inside this borrow.
         let graph = unsafe { &mut *graph };

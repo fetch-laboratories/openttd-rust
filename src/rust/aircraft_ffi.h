@@ -71,7 +71,5 @@ void OPENTTD_RUST_CALL openttd_rust_aircraft_order_location(const OpenTTDAircraf
 uint16_t OPENTTD_RUST_CALL openttd_rust_aircraft_closest_depot(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle);
 uint8_t OPENTTD_RUST_CALL openttd_test_aircraft_event(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle, bool);
 void OPENTTD_RUST_CALL openttd_rust_aircraft_release_blocks(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle);
-uint64_t *OPENTTD_RUST_CALL openttd_rust_airport_blocks_new();
-void OPENTTD_RUST_CALL openttd_rust_airport_blocks_destroy(uint64_t *);
 }
 #endif /* OPENTTD_RUST_AIRCRAFT_FFI_H */

@@ -673,7 +673,7 @@ mod controller {
     extern "C" fn goods_entry(
         st: *mut BaseStation,
         cargo: u8,
-    ) -> *const crate::station_base::GoodsEntry {
+    ) -> *const crate::station_base::GoodsEntryShell {
         assert_eq!((st, cargo), (bay().station, 0));
         let front = VehicleRef::of(RECORD.get());
         let payment = front.cargo_payment();

@@ -14,7 +14,7 @@
 use super::*;
 use crate::test_tables::{CARGO_STORAGE, SHARED};
 
-extern "C" fn no_flows(_: *const GoodsEntry) -> *mut FlowStatMap {
+extern "C" fn no_flows(_: *const GoodsEntryShell) -> *mut FlowStatMap {
     std::ptr::null_mut()
 }
 #[expect(
