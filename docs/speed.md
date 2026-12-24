@@ -2,7 +2,7 @@
 
 ## Policy
 
-- Ceilings are measured on the merged tip at each stocktake. Per-tick/per-tile passes compare base/head instruction counts beside review and explain rises before merge, with no hard PR bound ([implementer brief](implementer-brief.md#speed-check)). PRs never edit `SPEED_ANCHORS` or `SPEED_INTEGRATED`.
+- Ceilings are measured on the merged tip at each stocktake. A PR counts no speed; the stocktake does it for all of them. PRs never edit `SPEED_ANCHORS` or `SPEED_INTEGRATED`.
 - Decisions use the mean of a scenario's last three speed-pass ratios on current [hardware](rust-migration.md#hardware), carried forward by projection (fewer until three exist).
 
 | Scenario | Ceiling | Band starts |
@@ -13,7 +13,7 @@
 | Event | Action |
 | --- | --- |
 | Stocktake | Profile tip in background; record six play/generation projections (drawing anchored for projection only) in roadmap "Where the fork stands". |
-| Projection rises >3% | Attribute per function; fix forward in next maintenance PR. Ready ownership PRs proceed. |
+| Projection rises >3% | Attribute per function against the last stocktake's Callgrind outputs, and count single merges between the two with `--pass-count` where that does not name the PR; fix forward in next maintenance PR. Ready ownership PRs proceed. |
 | Record enters band | Run a speed pass. |
 | Remains in band | Re-run only if projection rises >=3% over anchor or repair batch credits >=1.5% loop count. |
 | Pass ratio in band | Profile, attribute net costs, fix largest 2–3 in maintenance PRs, re-measure. |
@@ -28,7 +28,7 @@ The three-pass record and 3%/1.5% thresholds are provisional.
 python3 tools/migration.py simulate --instructions --jobs 2  # with stale anchors, add --stale-anchor
 ```
 
-Single-pass base/head counts without an anchor: `simulate SCENARIO... --pass-count` ([implementer brief](implementer-brief.md#speed-check)). Build only: `migration.py build --instructions`. Identity check only: `python3 tools/simulate.py speed prepare DIR`.
+Counts of two commits without an anchor, to find where a rise came from: `simulate SCENARIO... --pass-count`. Build only: `migration.py build --instructions`. Identity check only: `python3 tools/simulate.py speed prepare DIR`.
 
 - Instruction counts compare across the 2026-11-23 [hardware](rust-migration.md#hardware) change; `R0` does not.
 - Anchors embed host, libs, CMake, Cargo config, and root `[profile]` identity (excluding `[profile.test]`, members, deps, and lints). On a mismatch `simulate --instructions` stops before its games and names what changed; `--stale-anchor` records both roles' counts, without a projection for the stale scenarios. `speed prepare` allows a mismatch for re-anchoring.

@@ -102,6 +102,7 @@ class InventoryTests(unittest.TestCase):
                 "run-comparisons.py",
                 "harness_inventory.py",
                 "evidence_replacements.py",
+                "stacked_base.py",
                 "vcs.py",
                 "validation_execution.py",
             ):

@@ -46,7 +46,7 @@ Queue nothing until lifted. Confirmed regressions also trigger [automatic rollba
 ## Cleanup
 
 - Keep worktrees/local branches only while their PR is open or the roadmap holds the issue; root removes pushed review/update worktrees.
-- On permanent stop: close draft PR, keep origin branch, record head on issue, remove worktree and local branch.
+- On permanent stop: close draft PR, keep origin branch, record head on issue, remove worktree and local branch. Any PR stacked on it can then no longer merge until the PR is reopened or its change squashed into a commit of the upper PR ([stacking](workflow.md#integration)): tell their implementers.
 - Delete recorded ad hoc `.local/` output (untracked files may be other agents'). Keep speed anchors, raw traces, frozen runtimes, failed outputs and active-evidence assets until replaced.
 
 ### Housekeeping

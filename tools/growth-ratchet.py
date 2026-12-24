@@ -17,6 +17,9 @@ proposals (run 48343039580 compared #1149's and #1148's together). With
 `--event push`, each first-parent commit of base..head is judged against its
 own first parent, with that commit's records and the PR it merged, as its
 merge group judged it. Any other event judges base against head once.
+
+A PR stacked on a queued one is compared with that PR's head, and its merge
+group passes only after that PR has merged (stacked_base.py).
 """
 
 import argparse
@@ -25,9 +28,11 @@ import argparse
 import importlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 from typing import Any
 
+import stacked_base
 from cleanup_contract import (
     ACCEPTED,
     MISSING,
@@ -37,7 +42,6 @@ from cleanup_contract import (
     review_state,
     run,
 )
-from vcs import merge_base
 
 importlib.import_module("rust_syntax")
 
@@ -162,7 +166,12 @@ def main() -> int:
         " growth pending review fails only in merge_group",
     )
     args = parser.parse_args()
-    args.base_ref = merge_base(args.base_ref, args.head, run=METRICS.git, announce=True)
+    # A merge group may not carry another PR's commits past that PR (#1367).
+    grouped = os.getenv("GITHUB_EVENT_NAME") == "merge_group"
+    lower = stacked_base.held(METRICS.git, args.head) if grouped else []
+    args.base_ref = stacked_base.gate_base(
+        args.base_ref, args.head, run=METRICS.git, announce=True
+    )
     METRICS.keep_code_lines()
     inventories: dict[str, dict[str, dict[str, int]]] = {}
 
@@ -184,6 +193,8 @@ def main() -> int:
             failed = True
             if push:
                 print(f"step {before}..{after} fails")
+    if not failed:
+        stacked_base.hold(METRICS.git, args.head, lower)
     return int(failed)
 
 

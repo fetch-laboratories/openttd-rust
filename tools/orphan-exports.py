@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import baseline_ratchet
+import stacked_base
 import vcs
 from code_lines import RUST_EXPORT, without_comments
 from code_lines import persist as persist_masks
@@ -803,7 +804,7 @@ def main() -> int:
 
     if ROOT == migration.ROOT:
         persist_masks(migration.COMMON_LOCAL / "growth-inputs")
-    base = vcs.merge_base(args.base_ref, run=partial(vcs.git, cwd=ROOT))
+    base = stacked_base.gate_base(args.base_ref, run=partial(vcs.git, cwd=ROOT))
     kept = kept_fixture_file()
     # baseline_ratchet.main reads src/ and rust/ for gate_violations; share that
     # exact prepared scan with check_uncalled when the file set and contents match.
