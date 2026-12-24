@@ -3178,9 +3178,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// `Aircraft::Iterate()`.
     fn aircraft(&self) -> impl Iterator<Item = Vehicle> + '_ {
-        crate::vehicle_base::vehicles(self.ss)
-            .filter(|v| v.r#type() == VehicleType::VEH_AIRCRAFT)
-            .map(Vehicle::of)
+        crate::vehicle_base::vehicles_of(self.ss, Some(VehicleType::VEH_AIRCRAFT)).map(Vehicle::of)
     }
 
     /// Original `UpdateAirplanesOnNewStation`: updates the status of the Aircraft heading

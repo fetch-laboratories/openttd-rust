@@ -324,18 +324,8 @@ impl<'a> Tables<'a> {
     /// live vehicle in pool order. Each step reads the next index before the loop body
     /// runs, as the pool iterator does.
     fn iterate(&self, kind: Option<VehicleType>) -> impl Iterator<Item = VehicleRef> + use<'_, 'a> {
-        vehicles_of(self.shared, kind)
+        crate::vehicle_base::vehicles_of(self.shared, kind)
     }
-}
-
-/// `T::Iterate()` for the vehicle type `kind`, or `Vehicle::Iterate()` for `None`, over the
-/// shared vehicle walk.
-fn vehicles_of(
-    shared: &Shared,
-    kind: Option<VehicleType>,
-) -> impl Iterator<Item = VehicleRef> + '_ {
-    crate::vehicle_base::vehicles(shared)
-        .filter(move |v| kind.is_none_or(|kind| v.r#type() == kind))
 }
 
 /// `Delta(a, b) + Delta(c, d)`, the original's Manhattan distance of two positions.
@@ -1807,7 +1797,7 @@ pub(crate) unsafe fn startup_disasters(s: *const Services) {
 /// `i` in such a way they won't call `Industry::Get(v->dest_tile)` on invalid industry
 /// anymore.
 pub(crate) fn release_disasters_targeting_industry(shared: &Shared, i: IndustryID) {
-    for v in vehicles_of(shared, Some(VehicleType::VEH_DISASTER)) {
+    for v in crate::vehicle_base::vehicles_of(shared, Some(VehicleType::VEH_DISASTER)) {
         let v = DisasterVehicle::of(v);
         /* primary disaster vehicles that have chosen target */
         let subtype = DisasterSubType::from_underlying(v.v.subtype());

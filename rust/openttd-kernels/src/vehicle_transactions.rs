@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Common vehicle transactions. Native shells, names and stack costs stay native;
+//! Common vehicle transactions. Vehicle shells and stack costs stay native;
 //! Rust owns policy and transaction scratch. All accesses end before callbacks.
 #![allow(
     unsafe_code,

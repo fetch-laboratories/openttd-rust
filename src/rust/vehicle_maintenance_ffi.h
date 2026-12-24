@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file vehicle_maintenance_ffi.h The services of Rust vehicle maintenance: its tables, `Vehicle::MarkDirty` and the members still stored in the C++ shell. */
+/** @file vehicle_maintenance_ffi.h The services of Rust vehicle maintenance: its tables and `Vehicle::MarkDirty`. */
 #ifndef RUST_VEHICLE_MAINTENANCE_FFI_H
 #define RUST_VEHICLE_MAINTENANCE_FFI_H
 #include "service_defaults.hpp"

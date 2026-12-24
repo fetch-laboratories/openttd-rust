@@ -91,7 +91,6 @@ use crate::vehicle_type::VehicleType;
 use crate::widgets::station_widget::StationViewWidgets;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ptr::NonNull;
 /// `GoodsEntry::ConvertState`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_goods_convert_state(status: u8) -> u8 {
@@ -1248,7 +1247,7 @@ pub(crate) unsafe fn reroute_cargo(
     /* Reroute cargo staged to be transferred. */
     let mut node = unsafe { loading_vehicles_begin(st) };
     while !node.is_null() {
-        let mut u = NonNull::new(unsafe { loading_vehicles_value(node) }).map(VehicleRef);
+        let mut u = VehicleRef::of_nullable(unsafe { loading_vehicles_value(node) });
         while let Some(vehicle) = u {
             if vehicle.cargo_type() == cargo {
                 unsafe {

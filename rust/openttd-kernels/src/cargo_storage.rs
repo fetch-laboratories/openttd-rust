@@ -133,8 +133,8 @@ struct Ends {
     first: usize,
     last: usize,
 }
-/// `CargoList`: the packets of a vehicle or station, with their cached counts. The allocation
-/// is the one the native list shell holds.
+/// `CargoList`: the packets of a vehicle or station, with their cached counts. A vehicle's
+/// record or the native station list shell holds the allocation.
 #[derive(Debug)]
 pub struct CargoList {
     pub(crate) fields: Fields,
@@ -149,7 +149,7 @@ pub struct CargoList {
     destinations: BTreeMap<StationID, Ends>,
     /// The `MultiMap`'s keys, including those whose packet list a save left empty.
     keys: BTreeSet<StationID>,
-    /// Whether the native shell's `Tinst` is `VehicleCargoList`.
+    /// Whether the original's `Tinst` is `VehicleCargoList`.
     vehicle: bool,
 }
 /// `VehicleCargoList`: a vehicle's packets, staged for transfer, delivery, keeping and

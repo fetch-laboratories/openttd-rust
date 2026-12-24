@@ -423,6 +423,15 @@ pub(crate) fn vehicles(
     })
 }
 
+/// `T::Iterate()` for the vehicle type `kind`, or `Vehicle::Iterate()` for `None`, over the
+/// shared vehicle walk.
+pub(crate) fn vehicles_of(
+    shared: &crate::services::Services,
+    kind: Option<VehicleType>,
+) -> impl Iterator<Item = crate::vehicle::VehicleRef> + '_ {
+    vehicles(shared).filter(move |v| kind.is_none_or(|kind| v.r#type() == kind))
+}
+
 /// `ResetVehicleColourMap`: reset the cached colour map of every vehicle, in pool order.
 #[expect(
     unsafe_code,
@@ -1709,17 +1718,23 @@ impl crate::vehicle::VehicleRef {
         /// `Vehicle::vcache.cached_vis_effect`: the visual effect to show.
         both cached_vis_effect, set_cached_vis_effect: u8;
     }
+}
+
+impl crate::vehicle::VehicleRef {
     /// `&v->fill_percent_te_id`, for immediate access.
+    #[expect(unsafe_code, reason = "addresses the live record's field")]
     pub(crate) fn fill_percent_te_id_address(self) -> *mut TextEffectID {
         // SAFETY: The live record's field, by address.
         unsafe { &raw mut (*self.0.as_ptr()).fill_percent_te_id }
     }
     /// `Vehicle::name`: the name's bytes, readable until the next store of the name.
+    #[expect(unsafe_code, reason = "borrows the live record's name")]
     pub(crate) fn name(self) -> ByteSpan {
         // SAFETY: The live record's name; the borrow ends with the span's making.
         ByteSpan::of(unsafe { (*self.0.as_ptr()).name.as_slice() })
     }
     /// `v->name = text`; an empty `text` is `v->name.clear()`.
+    #[expect(unsafe_code, reason = "assigns the live record's name")]
     pub(crate) fn set_name(self, text: ByteSpan) {
         // SAFETY: The live record's name, and the caller's readable text, which may alias it.
         unsafe { crate::owned_bytes::assign(&raw mut (*self.0.as_ptr()).name, text) };
@@ -1728,6 +1743,10 @@ impl crate::vehicle::VehicleRef {
     /// a vehicle after successful autoreplace/renew. The function shall copy everything that
     /// cannot be copied by a command (like orders / group etc), and that shall not be reset for
     /// the new vehicle. `src` is the old vehicle.
+    #[expect(
+        unsafe_code,
+        reason = "copies between two live records' current orders"
+    )]
     pub(crate) fn copy_vehicle_config_and_statistics(
         self,
         src: Self,
@@ -1748,21 +1767,25 @@ impl crate::vehicle::VehicleRef {
         src.set_unitnumber(0);
     }
     /// `v->sprite_cache.sprite_seq.seq[0].sprite`.
+    #[expect(unsafe_code, reason = "reads the live record's field")]
     pub(crate) fn first_sprite(self) -> SpriteID {
         // SAFETY: The live record's field, read in place.
         unsafe { (*self.0.as_ptr()).sprite_seq.seq[0].sprite }
     }
     /// `v->sprite_cache.sprite_seq.seq[0].sprite = sprite`.
+    #[expect(unsafe_code, reason = "stores the live record's field")]
     pub(crate) fn set_first_sprite(self, sprite: SpriteID) {
         // SAFETY: The live record's field, stored in place.
         unsafe { (*self.0.as_ptr()).sprite_seq.seq[0].sprite = sprite };
     }
     /// `v->sprite_cache.sprite_seq.Set(sprite)`.
+    #[expect(unsafe_code, reason = "stores the live record's sequence")]
     pub(crate) fn set_sprite_seq(self, sprite: SpriteID) {
         // SAFETY: The live record's sequence; the borrow ends with the store.
         unsafe { (*self.0.as_ptr()).sprite_seq.set(sprite) };
     }
     /// `v->sprite_cache.sprite_seq.CopyWithoutPalette(src->sprite_cache.sprite_seq)`.
+    #[expect(unsafe_code, reason = "copies between two live records' sequences")]
     pub(crate) fn copy_sprite_seq_without_palette(self, src: Self) {
         // SAFETY: The live records' sequences; the source is copied out, so the two may be one.
         unsafe {
@@ -1854,16 +1877,6 @@ mod record_tests {
             unsafe { set_next(pair[0].0.as_ptr(), pair[1].0.as_ptr()) };
         }
         records
-    }
-
-    /// `GroundVehicle::SetArticulatedPart` of an empty subtype.
-    fn articulated_part() -> u8 {
-        let mut subtype = 0;
-        crate::bitmath_func::set_bit8(
-            &mut subtype,
-            GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.0,
-        );
-        subtype
     }
 
     fn release(records: Vec<VehicleRef>) {
@@ -2231,7 +2244,7 @@ mod record_tests {
         ) {
             return;
         }
-        let articulated = articulated_part();
+        let articulated = crate::ground_vehicle::set_articulated_part(0);
         let records = chain(&[0, articulated, 0]);
         let [engine, part, wagon] = records[..] else {
             unreachable!()
@@ -2277,7 +2290,7 @@ mod record_tests {
     #[test]
     fn train_units_skip_articulated_parts_and_one_rear_head() {
         use crate::vehicle::VehicleRef;
-        let articulated = articulated_part();
+        let articulated = crate::ground_vehicle::set_articulated_part(0);
         let rear = crate::ground_vehicle::set_multiheaded(0);
         let engine = crate::ground_vehicle::set_engine(0);
         let records: Vec<_> = [

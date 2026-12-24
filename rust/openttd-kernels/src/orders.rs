@@ -2535,7 +2535,7 @@ fn update_real_order_index_in(v: VehicleRef, list: Option<OrderListRef>) {
 /// order-data.
 #[expect(unsafe_code, reason = "calls the native window invalidation hook")]
 fn invalidate_vehicle_order(v: VehicleRef, data: i32, s: &Leaves) {
-    // SAFETY: The live vehicle shell; the C++ body reads only its index.
+    // SAFETY: The live vehicle record; the C++ body reads only its index.
     unsafe { (s.invalidate_vehicle_order)(v.0.as_ptr(), data) };
 }
 
@@ -3065,7 +3065,7 @@ fn get_vehicle_cannot_use_station_reason(
     st: *const BaseStation,
     s: &Leaves,
 ) -> StringID {
-    // SAFETY: The live vehicle shell and the station the caller resolved for
+    // SAFETY: The live vehicle record and the station the caller resolved for
     // `CanVehicleUseStation`, which the original passes on unchanged.
     StringID::from_base(unsafe { (s.get_vehicle_cannot_use_station_reason)(v.0.as_ptr(), st) })
 }

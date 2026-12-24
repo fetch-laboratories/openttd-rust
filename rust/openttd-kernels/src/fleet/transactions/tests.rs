@@ -415,14 +415,9 @@ fn get_new_engine_type_assertion() {
         return;
     }
     let w = crate::test_tables::FLEET_TRANSACTIONS;
-    // `SetArticulatedPart`, which has no port, is `SetBit(subtype, GVSF_ARTICULATED_PART)`.
-    let mut subtype = 0;
     let part = vehicle(
         VehicleType::VEH_TRAIN,
-        crate::bitmath_func::set_bit8(
-            &mut subtype,
-            crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.to_underlying(),
-        ),
+        crate::ground_vehicle::set_articulated_part(0),
     );
     run(|cost| {
         get_new_engine_type(

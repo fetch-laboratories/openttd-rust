@@ -10,11 +10,10 @@
 //! `DecreaseVehicleValue`, `CheckVehicleBreakdown`, `Vehicle::HandleBreakdown`,
 //! `EconomyAgeVehicle` and `AgeVehicle`.
 //!
-//! Each body reads a member the vehicle record holds in place, and a member still in the C++
-//! shell through its `VehicleRef` accessor, where the original reads it. The tables are
-//! immutable and live for the process; the vehicle is a live shell of the serialized game state
-//! for the whole entry, and no value is carried across a call that can reenter Rust (sound,
-//! effect creation, dirtying, windows and news).
+//! Each body reads a member in place in the vehicle record, through its `VehicleRef` accessor,
+//! where the original reads it. The tables are immutable and live for the process; the vehicle
+//! is a live record of the serialized game state for the whole entry, and no value is carried
+//! across a call that can reenter Rust (sound, effect creation, dirtying, windows and news).
 
 use super::{VehicleRef, VehicleServices};
 use crate::autoreplace_func::{engine_has_replacement_for_company, engine_replacement_for_company};
@@ -50,9 +49,7 @@ use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::{fleet, services};
 
-/// The maintenance services: the tables the bodies reach, `Vehicle::MarkDirty`, and the
-/// accessor slots of members still stored in the C++ shell. Each slot passes the member's base
-/// integer; its `VehicleRef` accessor converts.
+/// The maintenance services: the tables the bodies reach and `Vehicle::MarkDirty`.
 #[repr(C)]
 pub struct Services {
     pub clock: *const crate::timer_game_common::ClockServices,
@@ -831,9 +828,8 @@ crate::abi::layouts! {
     };
 }
 
-/// The maintenance bodies over recording services: each member slot reads and writes this
-/// thread's `Native` members, and the record holds the counter, tick, speed, type, status,
-/// consist flags and current order. Expectations are `vehicle.cpp`'s.
+/// The maintenance bodies over recording services: the fixture's record holds the `Native` members,
+/// the counter, tick, speed, type, status, consist flags and current order. Expectations are `vehicle.cpp`'s.
 #[cfg(test)]
 #[allow(
     unsafe_code,
@@ -856,7 +852,7 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::ptr;
 
-    /// The `Vehicle` members still stored in the C++ shell.
+    /// The `Vehicle` members a case sets and checks together.
     #[derive(Clone, Copy)]
     struct Native {
         age: i32,

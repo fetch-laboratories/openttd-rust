@@ -9,10 +9,11 @@
 //! industries and towns, `CargoPayment` and the production triggered by the industries that
 //! received cargo.
 //!
-//! The payment pool's items are the [`CargoPayment`] records themselves, with no C++ shell. C++
-//! keeps `Vehicle::cargo_payment`, which is null or a live payment, and the world records the
-//! services read. A payment or packet pointer names a live record. A payment's front is a live vehicle from the constructor to the
-//! destructor, and unresolved between loading and `AfterLoad`. The game-state mutex serialises
+//! The payment pool's items are the [`CargoPayment`] records themselves, with no C++ shell. A
+//! vehicle's record holds `Vehicle::cargo_payment`, which is null or a live payment. C++ keeps
+//! the world records the services read. A payment or packet pointer names a live record. A
+//! payment's front is a live vehicle record from the constructor to the destructor, and
+//! unresolved between loading and `AfterLoad`. The game-state mutex serialises
 //! every access. No reference to a payment or a station's list is alive across a callback, a
 //! leaf or a delivery, and each borrow of the delivery destinations is the list's only one and
 //! ends with the statement that takes it.

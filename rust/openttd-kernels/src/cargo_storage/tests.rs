@@ -1144,10 +1144,7 @@ fn link(parts: &[OwnedPart]) {
 }
 fn articulate(part: &OwnedPart) {
     let v = part.head();
-    v.set_subtype(crate::base_bitset_type::set_u8(
-        v.subtype(),
-        crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.to_underlying(),
-    ));
+    v.set_subtype(crate::ground_vehicle::set_articulated_part(v.subtype()));
 }
 fn front_engine(part: &OwnedPart) {
     let v = part.head();

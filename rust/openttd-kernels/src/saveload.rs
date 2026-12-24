@@ -1636,9 +1636,8 @@ fn reference_to_int(
     let index = match rt {
         // Old vehicles we save as new ones.
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE => {
-            // SAFETY: A non-null vehicle reference is a live record.
-            let index = unsafe { (*obj.cast::<crate::vehicle_base::VehicleRecord>()).index };
-            return index.base() as usize + 1;
+            let v = crate::vehicle::VehicleRef::of(obj.cast_mut().cast());
+            return v.index().base() as usize + 1;
         }
         SLRefType::REF_ORDERLIST => {
             return usize::from(

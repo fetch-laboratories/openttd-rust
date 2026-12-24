@@ -53,12 +53,12 @@ Vehicle *RustStationLoadingQueue::iterator::operator*() const { return Vehicle::
  * Append a vehicle to the loading queue.
  * @param vehicle the vehicle.
  */
-void RustStationLoadingQueue::push_back(Vehicle *vehicle) { openttd_rust_station_queue_push(this->state, vehicle->record); }
+void RustStationLoadingQueue::push_back(Vehicle *vehicle) { openttd_rust_station_queue_push(this->state, RustVehicle(vehicle)); }
 /**
  * Remove every entry of a vehicle from the loading queue.
  * @param vehicle the vehicle.
  */
-void RustStationLoadingQueue::remove(Vehicle *vehicle) { openttd_rust_station_queue_remove(this->state, vehicle->record); }
+void RustStationLoadingQueue::remove(Vehicle *vehicle) { openttd_rust_station_queue_remove(this->state, RustVehicle(vehicle)); }
 
 
 BaseStation::BaseStation(TileIndex tile) : record(_station_pool, this->index.base(), this, openttd_rust_base_station_new())
