@@ -1019,6 +1019,8 @@ class EnqueueHarness:
             if not hasattr(ci.stacked_on, "assert_called"):
                 alone: tuple[list[int], set[str]] = ([], set())
                 stack.enter_context(patch.object(ci, "stacked_on", return_value=alone))
+            if not hasattr(ci.queue_clash, "assert_called"):
+                stack.enter_context(patch.object(ci, "queue_clash", return_value=None))
             if not hasattr(ci.unreviewed_base_updates, "assert_called"):
                 stack.enter_context(patch.object(ci, "unreviewed_base_updates"))
             self.printed = printed

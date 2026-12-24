@@ -116,6 +116,36 @@ def join(run: Git, base: str, heads: Iterable[str]) -> str:
     return joined
 
 
+CONFLICTED = re.compile(r"^[0-7]{6} [0-9a-f]+ [123]\t(.+)$", re.M)
+
+
+def queue_clash(
+    run: Git, tip: str, head: str, ahead: Iterable[tuple[int, str]]
+) -> tuple[int, list[str]] | None:
+    """The first of the queued PRs `ahead`, given in queue order with their heads,
+    that `head` cannot merge behind, and the files that conflict. The queue merges
+    each PR onto the ones before it, so each is joined to those before testing."""
+    ahead = list(ahead)
+    fetch(run, [tip, head, *(sha for _, sha in ahead)])
+    joined = tip
+    for number, sha in ahead:
+        try:
+            joined = join(run, joined, [sha])
+        except subprocess.CalledProcessError as error:
+            # `git merge-tree` exits 1 on a conflict. The queue builds nothing on
+            # an entry that conflicts with those ahead of it.
+            if error.returncode != 1:
+                raise
+            continue
+        try:
+            join(run, joined, [head])
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 1:
+                raise
+            return number, sorted(set(CONFLICTED.findall(error.output)))
+    return None
+
+
 def payload() -> dict[str, Any]:
     path = os.getenv("GITHUB_EVENT_PATH")
     return json.loads(Path(path).read_text()) if path else {}
