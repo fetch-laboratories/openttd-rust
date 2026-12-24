@@ -1297,11 +1297,14 @@ fn load_old_company_yearly(ls: State, c: CompanyRef, num: usize) -> Result<(), T
     reason = "fills one entry of the live company's finances in place"
 )]
 fn load_old_company_economy_entry(ls: State, entry: *mut CompanyEconomyEntry) -> Result<(), Threw> {
-    const LAST_CARGO: usize = CargoType::NUM_CARGO.base() as usize - 1;
     /* Don't ask, but the number in TTD(Patch) are inverted to OpenTTD */
     write_field!(entry, income, -i64::from(read_uint32(ls)?.cast_signed()));
     write_field!(entry, expenses, -i64::from(read_uint32(ls)?.cast_signed()));
-    write_field!(entry, delivered_cargo[LAST_CARGO], read_uint32(ls)?);
+    write_field!(
+        entry,
+        delivered_cargo[CargoType::NUM_CARGO.base() as usize - 1],
+        read_uint32(ls)?
+    );
     write_field!(entry, performance_history, read_uint32(ls)?.cast_signed());
     if ls.savegame_type() != SavegameType::SGT_TTO {
         write_field!(
