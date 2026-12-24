@@ -604,7 +604,7 @@ impl Ctx<'_> {
             if ret.failed() {
                 return cost.take(ret);
             }
-        } else if !BaseStation::can_allocate_item(self.shared) {
+        } else if !BaseStation::can_allocate_item(self.shared, 1) {
             /* Check if we can create a new waypoint. */
             return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
         }
@@ -791,7 +791,7 @@ impl Ctx<'_> {
             if ret.failed() {
                 return cost.take(ret);
             }
-        } else if !BaseStation::can_allocate_item(self.shared) {
+        } else if !BaseStation::can_allocate_item(self.shared, 1) {
             /* Check if we can create a new waypoint. */
             return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
         }
@@ -949,7 +949,7 @@ impl Ctx<'_> {
             CompanyID::OWNER_NONE,
             false,
         );
-        if wp.is_null() && !BaseStation::can_allocate_item(self.shared) {
+        if wp.is_null() && !BaseStation::can_allocate_item(self.shared, 1) {
             return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
         }
         cost.set(crate::company::price(

@@ -3107,6 +3107,10 @@ class CommitMsgTests(unittest.TestCase):
                 "import git_hooks, preflight, review_start\n"
                 # This checkout's own reviewer starts would add the Found-by notice.
                 f"review_start.LEDGER = review_start.Path({directory!r})\n"
+                # Another worktree's hold on the host's lock would print a wait.
+                "checkout = preflight.pinned_hooks()\n"
+                "preflight.pinned_hooks = lambda: checkout\n"
+                f"preflight.migration.COMMON_LOCAL = review_start.Path({directory!r})\n"
                 + (gone if missing_checker else "")
                 + "sys.exit(git_hooks.main(['git_hooks.py', 'commit-msg', *sys.argv[1:]]))\n"
             )

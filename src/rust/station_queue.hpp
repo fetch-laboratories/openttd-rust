@@ -65,7 +65,6 @@ public:
 	size_t size() const { return openttd_rust_station_queue_size(this->state); }
 	bool empty() const { return this->size() == 0; }
 	Vehicle *front() const { return *this->begin(); }
-	void push_back(Vehicle *vehicle);
 	iterator erase(iterator position) { return {this->state, openttd_rust_station_queue_erase_node(this->state, position.node)}; }
 	void remove(Vehicle *vehicle);
 	void clear() { openttd_rust_station_queue_clear(this->state); }

@@ -92,7 +92,7 @@ fn check_vehicle(s: &Services, size: u32) {
     // SAFETY: The list is live until destroyed at the end; every packet is fresh.
     unsafe {
         for i in 0..size {
-            openttd_rust_cargo_list_insert(list, 0, packet_aged(i));
+            super::tests::link_packet(list, 0, packet_aged(i));
         }
         imported(list, size, u64::from(size) * u64::from(size - 1) / 2, size);
         let expected = snapshot(list);
@@ -143,9 +143,9 @@ fn check_station(s: &Services, size: u32) {
     let station = StationCargoList::of(list);
     // SAFETY: Both lists are live until destroyed at the end; every packet is fresh.
     unsafe {
-        openttd_rust_cargo_list_insert(list, 0, packet_aged(size));
+        super::tests::link_packet(list, 0, packet_aged(size));
         for i in 0..size {
-            openttd_rust_cargo_list_insert(list, u16::try_from(i + 2).unwrap(), packet_aged(i));
+            super::tests::link_packet(list, u16::try_from(i + 2).unwrap(), packet_aged(i));
         }
         let periods = u64::from(size) * u64::from(size - 1) / 2 + u64::from(size);
         imported(list, size + 1, periods, 0);
@@ -158,7 +158,7 @@ fn check_station(s: &Services, size: u32) {
             assert!((*station).has_cargo_for(&[last_key]));
             assert!(!(*station).has_cargo_for(&[missing_key]));
         }
-        openttd_rust_cargo_list_insert(list, u16::MAX, std::ptr::null_mut());
+        super::tests::link_packet(list, u16::MAX, std::ptr::null_mut());
         assert!((*station).has_cargo_for(&[]));
         for _ in 0..1024 {
             StationCargoList::append(station, packet_aged(size), StationID::from_base(0));

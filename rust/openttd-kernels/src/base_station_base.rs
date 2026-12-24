@@ -50,7 +50,7 @@ use crate::town_type::TownHandle;
 use crate::vehicle_type::VehicleType;
 
 /// `NUM_CARGO`, as the bound of `Station::goods`.
-const NUM_CARGO: usize = CargoType::NUM_CARGO.base() as usize;
+pub(crate) const NUM_CARGO: usize = CargoType::NUM_CARGO.base() as usize;
 
 /// Native `StationRect::StationRectMode`, retaining the original byte domain.
 #[repr(transparent)]
@@ -864,6 +864,14 @@ pub(crate) fn set_name(st: *mut BaseStation, text: ByteSpan) {
     unsafe { NativeVec::assign(name(st).0, text.data, text.size) };
 }
 
+/// `text = st->name`, into the save code's own string.
+#[expect(unsafe_code, reason = "borrows the live record's bytes")]
+pub(crate) fn copy_name(st: *const BaseStation, text: &mut Vec<u8>) {
+    text.clear();
+    // SAFETY: The module's contract; the borrow ends here.
+    text.extend_from_slice(unsafe { &*name(st).0 }.as_slice());
+}
+
 /// `st->name.clear()`.
 pub(crate) fn clear_name(st: *mut BaseStation) {
     name(st).clear();
@@ -929,51 +937,6 @@ pub(crate) fn clear_all_station_cached_names(s: &(impl StationPoolSource + ?Size
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_clear_cached_names(s: &Services) {
     clear_all_station_cached_names(s);
-}
-
-/// `st->speclist = items`, for the C++ save code (#634).
-///
-/// # Safety
-/// `st` is a live record, and `items` is readable for `count` elements.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_speclist_assign(
-    st: *mut BaseStation,
-    items: *const SpecMapping<StationSpec>,
-    count: usize,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { NativeVec::assign(speclist(st).0, items, count) };
-}
-
-/// `st->roadstop_speclist = items`, for the C++ save code (#634).
-///
-/// # Safety
-/// `st` is a live record, and `items` is readable for `count` elements.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_roadstop_speclist_assign(
-    st: *mut BaseStation,
-    items: *const SpecMapping<RoadStopSpec>,
-    count: usize,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { NativeVec::assign(roadstop_speclist(st).0, items, count) };
-}
-
-/// `st->custom_roadstop_tile_data = items`, for the C++ save code (#634).
-///
-/// # Safety
-/// `st` is a live record, and `items` is readable for `count` elements.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_roadstop_tile_data_assign(
-    st: *mut BaseStation,
-    items: *const RoadStopTileData,
-    count: usize,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { NativeVec::assign(custom_roadstop_tile_data(st).0, items, count) };
 }
 
 /// `BaseStation::IsInUse`: check whether the base station currently is in use;
@@ -1050,12 +1013,12 @@ impl BaseStation {
         unsafe { s.station_pool().num_items() }
     }
 
-    /// `BaseStation::CanAllocateItem()`: whether one more station fits, recording the assertion
+    /// `BaseStation::CanAllocateItem(n)`: whether `n` more stations fit, recording the assertion
     /// credit in the descriptor as `RustPool::CanAllocate` does.
     #[expect(unsafe_code, reason = "updates the live pool descriptor's credit")]
-    pub(crate) fn can_allocate_item(s: &(impl StationPoolSource + ?Sized)) -> bool {
+    pub(crate) fn can_allocate_item(s: &(impl StationPoolSource + ?Sized), n: usize) -> bool {
         // SAFETY: The process-lifetime descriptor, mutated only under the game-state mutex.
-        unsafe { s.station_pool().can_allocate(1) }
+        unsafe { s.station_pool().can_allocate(n) }
     }
 
     /// `BaseStation::Iterate()`: each record in ascending ID order. Each step rereads the

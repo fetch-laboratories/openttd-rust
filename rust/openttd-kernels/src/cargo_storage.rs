@@ -29,8 +29,9 @@ use crate::station_base::GoodsEntry;
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::c_void;
+use std::ops::Bound;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -1856,6 +1857,54 @@ impl StationCargoList {
     pub(crate) fn packets(&self) -> impl Iterator<Item = *mut CargoPacket> + '_ {
         self.0.packets()
     }
+    /// `packets.find(next) != packets.end()` of the `MultiMap`'s base, which holds a next hop
+    /// whose packet list is empty too.
+    pub(crate) fn has_key(&self, next: StationID) -> bool {
+        self.0.keys.contains(&next)
+    }
+    /// `!packets[next].empty()`.
+    pub(crate) fn has_packets_for(&self, next: StationID) -> bool {
+        self.0.destinations.contains_key(&next)
+    }
+    /// The `MultiMap`'s keys in order, for the save code.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = StationID> + '_ {
+        self.0.keys.iter().copied()
+    }
+    /// The first of the `MultiMap`'s keys from `after`, for the save code.
+    pub(crate) fn next_key(&self, after: Bound<StationID>) -> Option<StationID> {
+        self.0.keys.range((after, Bound::Unbounded)).next().copied()
+    }
+    /// The packets for `next`, in list order.
+    pub(crate) fn packets_for(
+        &self,
+        next: StationID,
+    ) -> impl Iterator<Item = *mut CargoPacket> + '_ {
+        let first = self
+            .0
+            .destinations
+            .get(&next)
+            .map(|ends| self.0.node(ends.first));
+        std::iter::successors(first, |current| self.0.after(current.token))
+            .take_while(move |current| current.key == next)
+            .map(|current| current.cp)
+    }
+    /// `packets[next].swap(other)`, from the save code; the cached fields stay. The packets may
+    /// be reference numbers, which nothing here reads through.
+    pub(crate) fn swap_packets(&mut self, next: StationID, other: &mut VecDeque<*mut CargoPacket>) {
+        let mut taken = VecDeque::new();
+        while let Some(ends) = self.0.destinations.get(&next).copied() {
+            taken.push_back(self.0.node(ends.first).cp);
+            self.erase(ends.first);
+        }
+        self.0.keys.insert(next);
+        for cp in std::mem::replace(other, taken) {
+            self.insert(next, cp);
+        }
+    }
+    /// `reserved_count = count`, from the save code.
+    pub(crate) fn set_reserved_count(&mut self, count: u32) {
+        self.0.fields.reserved_count = count;
+    }
     /// `StationCargoList::InvalidateCache`: invalidates the cached data and rebuilds it.
     ///
     /// # Safety
@@ -2494,16 +2543,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_reserved(l: *const CargoList) -
     // SAFETY: The caller's live station list.
     unsafe { (*StationCargoList::of(l.cast_mut())).reserved_count() }
 }
-/// `StationCargoList::SetReservedCount`, for the save code.
-///
-/// # Safety
-/// `l` is a live station list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_set_reserved(l: *mut CargoList, count: u32) {
-    // SAFETY: The caller's live station list.
-    unsafe { (*l).fields.reserved_count = count };
-}
 /// `StationCargoList::TotalCount`.
 ///
 /// # Safety
@@ -2559,16 +2598,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_stored(l: *const CargoList) -> 
     // SAFETY: The caller's live vehicle list.
     unsafe { (*VehicleCargoList::of(l.cast_mut())).stored_count() }
 }
-/// `StationCargoList::MapSize`: the number of the `MultiMap`'s keys.
-///
-/// # Safety
-/// `l` is a live station list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_key_count(l: *const CargoList) -> usize {
-    // SAFETY: The caller's live station list.
-    unsafe { (*StationCargoList::of(l.cast_mut())).map_size() }
-}
 /// `CargoList::Packets`: each packet to `output` in list order with its key, after each key
 /// whose packet list is empty with a null packet.
 ///
@@ -2594,28 +2623,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_snapshot(
     while let Some(current) = it {
         it = l.after(current.token);
         output(context, current.key.base(), current.cp);
-    }
-}
-/// `CargoList::ImportPackets`' insertion: `packets.push_back(cp)` for a vehicle list;
-/// `packets.Insert(key, cp)` for a station list, or the key alone for a null `cp`, which is not
-/// dereferenced.
-///
-/// # Safety
-/// `l` is a live list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_insert(
-    l: *mut CargoList,
-    key: u16,
-    cp: *mut CargoPacket,
-) {
-    // SAFETY: The caller's live list.
-    match unsafe { CargoList::typed(l) } {
-        Typed::Vehicle(l) => unsafe { (*l).push_back(cp) },
-        Typed::Station(l) if cp.is_null() => unsafe {
-            (*l).0.keys.insert(StationID::from_base(key));
-        },
-        Typed::Station(l) => unsafe { (*l).insert(StationID::from_base(key), cp) },
     }
 }
 /// `CargoList::InvalidateCache`.

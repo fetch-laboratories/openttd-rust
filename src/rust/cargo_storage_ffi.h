@@ -44,15 +44,12 @@ uint32_t openttd_rust_cargo_packet_distance(const CargoPacket *, const OpenTTDCa
 void openttd_rust_cargo_list_clear(OpenTTDCargoList *);
 uint32_t openttd_rust_cargo_list_count(const OpenTTDCargoList *);
 uint32_t openttd_rust_cargo_list_reserved(const OpenTTDCargoList *);
-void openttd_rust_cargo_list_set_reserved(OpenTTDCargoList *, uint32_t);
 uint32_t openttd_rust_cargo_list_station_total(const OpenTTDCargoList *);
 uint32_t openttd_rust_cargo_list_periods(const OpenTTDCargoList *);
 int64_t openttd_rust_cargo_list_feeder(const OpenTTDCargoList *);
 uint32_t openttd_rust_cargo_list_action_count(const OpenTTDCargoList *, uint8_t);
 uint32_t openttd_rust_cargo_list_stored(const OpenTTDCargoList *);
-size_t openttd_rust_cargo_list_key_count(const OpenTTDCargoList *);
 void openttd_rust_cargo_list_snapshot(const OpenTTDCargoList *, void *, void (*)(void *, uint16_t, CargoPacket *) noexcept);
-void openttd_rust_cargo_list_insert(OpenTTDCargoList *, uint16_t, CargoPacket *);
 void openttd_rust_cargo_list_rebuild(OpenTTDCargoList *);
 uint16_t openttd_rust_cargo_list_first(const OpenTTDCargoList *);
 void openttd_rust_vehicle_cargo_list_append(OpenTTDCargoList *, CargoPacket *, uint8_t);

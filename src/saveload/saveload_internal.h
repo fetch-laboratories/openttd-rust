@@ -19,6 +19,7 @@
 
 extern "C" OpenTTDSavedScrollPosition *openttd_rust_saved_scrollpos();
 extern "C" uint8_t *openttd_rust_age_cargo_skip_counter();
+extern "C" void openttd_rust_reset_old_waypoints();
 
 /** Initialize the old names table memory. */
 inline void InitializeOldNames() { openttd_rust_old_names_initialize(); }
@@ -50,15 +51,9 @@ inline void ResetOldNames() { openttd_rust_old_names_reset(); }
 
 std::span<const OpenTTDSaveLoadChunk> ChunkHandlers();
 
-void ResetOldWaypoints();
-void MoveBuoysToWaypoints();
-void MoveWaypointsToBaseStations();
-
 void AfterLoadVehiclesPhase1(bool part_of_load);
 void AfterLoadVehiclesPhase2(bool part_of_load);
 void FixupTrainLengths();
-void AfterLoadStations();
-void AfterLoadRoadStops();
 void UpdateHousesAndTowns();
 
 void UpdateOldAircraft();

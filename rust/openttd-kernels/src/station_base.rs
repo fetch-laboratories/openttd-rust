@@ -300,7 +300,7 @@ pub unsafe extern "C" fn openttd_rust_goods_entry_flows(ge: *const GoodsEntry) -
     GoodsEntry::flows(ge)
 }
 
-/// `ge->GetOrCreateData()`, for the C++ save code (#634).
+/// `ge->GetOrCreateData()`, for the console fixtures.
 ///
 /// # Safety
 /// `ge` is a live goods entry.

@@ -4,8 +4,8 @@
 #![deny(unsafe_code)]
 
 use super::{CAPA, after_load};
-use crate::cargo_storage::tests::{Packets, packets};
-use crate::cargo_storage::{CargoList, openttd_rust_cargo_list_insert};
+use crate::cargo_storage::CargoList;
+use crate::cargo_storage::tests::{Packets, link_packet, packets};
 use crate::cargo_type::CargoType;
 use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket, MoveToAction};
 use crate::map_func::fixture::TestMap;
@@ -235,10 +235,10 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
             GoodsEntry::get_or_create_cargo(ge).cast::<CargoList>(),
         );
         for cp in &made[..2] {
-            openttd_rust_cargo_list_insert(vehicle_list, 0, *cp);
+            link_packet(vehicle_list, 0, *cp);
         }
         for cp in &made[2..] {
-            openttd_rust_cargo_list_insert(station_list, 30, *cp);
+            link_packet(station_list, 30, *cp);
         }
         (*vehicle_list).fields.action_counts = [0, 0, 0, 1];
 

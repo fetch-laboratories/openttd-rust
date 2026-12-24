@@ -180,10 +180,3 @@ pub(crate) static ROADSTOP_POOL: RecordPool<RoadStop> = RecordPool::new();
 pub extern "C" fn openttd_rust_road_stop_pool() -> *mut PoolCore {
     ROADSTOP_POOL.core()
 }
-
-/// `new RoadStop(tile)`, for `AfterLoadGame`.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_stop_new(shared: &Services, tile: u32) -> *mut RoadStop {
-    RoadStop::create(shared, TileIndex::from_base(tile))
-}

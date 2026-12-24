@@ -549,12 +549,13 @@ impl<T> DequeOps<T> {
 }
 
 /// The `VecDeque` of the records of reference type `conv` for a Rust table: a Rust table holds
-/// lists of cargo packets, link graphs and link graph jobs alone.
+/// lists of cargo packets, vehicles, link graphs and link graph jobs alone.
 fn rust_ref_list(services: &OpenTTDSaveLoadServices, conv: VarType) -> RustRefList {
     // `(SLRefType)conv` narrows to the enum's byte.
     match SLRefType(conv as u8) {
         SLRefType::REF_CARGO_PACKET => DequeOps::<crate::cargopacket::CargoPacket>::of(),
         SLRefType::REF_LINK_GRAPH => DequeOps::<crate::linkgraph::live::LinkGraph>::of(),
+        SLRefType::REF_VEHICLE => DequeOps::<crate::vehicle_base::VehicleRecord>::of(),
         SLRefType::REF_LINK_GRAPH_JOB => DequeOps::<crate::linkgraph::job::LinkGraphJob>::of(),
         _ => not_reached(services),
     }

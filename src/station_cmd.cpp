@@ -224,16 +224,6 @@ const OpenTTDStationServices &GetRustStationServices() noexcept { return _rust_s
 const OpenTTDStationLinks &GetRustStationLinks() noexcept { return _rust_station_links; }
 
 
-/**
- * Update the acceptance for a station.
- * @param st Station to update
- * @param show_msg controls whether to display a message that acceptance was changed.
- */
-void UpdateStationAcceptance(Station *st, bool show_msg)
-{
-	openttd_rust_station_acceptance(st->record, &_rust_station_services, show_msg);
-}
-
 
 CommandCost ClearTile_Station(TileIndex tile, DoCommandFlags flags);
 
@@ -270,16 +260,6 @@ static std::span<const BridgeableTileInfo> GetStationBridgeableTileInfo(StationT
  * @return command cost with the error or 'okay'
  */
 
-
-/**
- * Set rail station tile flags for the given tile.
- * @param tile Tile to set flags on.
- * @param statspec Statspec of the tile.
- */
-void SetRailStationTileFlags(TileIndex tile, const StationSpec *statspec)
-{
-	openttd_rust_station_set_rail_flags(&GetRustStationCommandServices(), tile.base(), statspec);
-}
 
 /**
  * Build rail station
@@ -1157,11 +1137,6 @@ void UpdateStationDockingTiles(Station *st)
 void BuildOilRig(TileIndex tile)
 {
 	openttd_rust_station_build_oilrig(&GetRustStationCommandServices(), tile.base());
-}
-
-void DeleteOilRig(TileIndex tile)
-{
-	openttd_rust_station_delete_oilrig(&GetRustStationCommandServices(), tile.base());
 }
 
 

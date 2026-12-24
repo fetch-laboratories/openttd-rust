@@ -72,7 +72,6 @@ pub(super) fn save_vector<V: Container>(
 
 /// `VectorSaveLoadHandler::Load` into the live `vector`, of at most `max_length` items, each
 /// made by `make`.
-#[expect(unsafe_code, reason = "appends to the loaded record's vector")]
 pub(super) fn load_vector<V: Container>(
     services: &OpenTTDSaveLoadServices,
     vector: *mut V,
@@ -81,7 +80,18 @@ pub(super) fn load_vector<V: Container>(
     description: &[SaveLoad],
 ) -> Status {
     let count = get_struct_list_length(services, max_length)?;
+    load_items(services, vector, count, make, description)
+}
 
+/// `VectorSaveLoadHandler::Load` once `GetLength` returned `count`.
+#[expect(unsafe_code, reason = "appends to the loaded record's vector")]
+pub(super) fn load_items<V: Container>(
+    services: &OpenTTDSaveLoadServices,
+    vector: *mut V,
+    count: usize,
+    make: impl Fn() -> V::Item,
+    description: &[SaveLoad],
+) -> Status {
     // SAFETY: The module's contract; the borrow ends here.
     unsafe { (*vector).reserve(count) };
     for _ in 0..count {

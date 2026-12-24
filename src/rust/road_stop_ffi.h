@@ -16,7 +16,6 @@ struct RoadStop;
 struct OpenTTDRoadState;
 extern "C" {
 struct RustPoolCore *openttd_rust_road_stop_pool();
-RoadStop *openttd_rust_road_stop_new(const OpenTTDSharedServices *, uint32_t);
 void openttd_rust_road_stop_leave(const OpenTTDSharedServices *, OpenTTDVehicle *, OpenTTDRoadState *);
 void openttd_rust_road_stop_check_caches(const OpenTTDSharedServices *);
 void openttd_rust_road_stop_after_load(const OpenTTDSharedServices *);

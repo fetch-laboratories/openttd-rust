@@ -21,8 +21,7 @@ struct OpenTTDBaseStation;
 extern "C" uint64_t openttd_rust_station_acceptance_mask(OpenTTDBaseStation *);
 /* Each BaseStation shell owns one stable record (`base_station_base.rs`), created for ordinary and
  * indexed allocation and destroyed after its derived shell; it owns its strings, vectors and cargo data.
- * Queue nodes keep std::list identity and erase semantics; the save facade loads into a call-local
- * std::list. Cargo Stage/Unload can reenter payment, delivery and industry owners.
+ * Queue nodes keep std::list identity and erase semantics. Cargo Stage/Unload can reenter payment, delivery and industry owners.
  * Queue reads require live entries and erase requires an entry from that owner; with_* callbacks
  * run once while native iterator frames live. GRF/engine handles keep their registry lifetime. */
 struct OpenTTDStationServices;

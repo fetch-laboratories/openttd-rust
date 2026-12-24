@@ -64,6 +64,8 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.make_buoy = RustMakeBuoy,
 		.make_rail_waypoint = RustMakeRailWaypoint,
 		.new_waypoint = [](uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new Waypoint(TileIndex{tile}))->record; },
+		.new_station_at = [](uint16_t index, uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new (StationID(index)) Station(TileIndex{tile}))->record; },
+		.new_waypoint_at = [](uint16_t index, uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new (StationID(index)) Waypoint(TileIndex{tile}))->record; },
 	};
 	return services;
 }

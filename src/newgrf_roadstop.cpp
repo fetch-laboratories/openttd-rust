@@ -270,15 +270,6 @@ void DeallocateSpecFromRoadStop(BaseStation *st, uint8_t specindex)
 	openttd_rust_roadstop_deallocate(st->record, specindex);
 }
 
-/**
- * Update the cached animation trigger bitmask for a station.
- * @param st Station to update.
- */
-void RoadStopUpdateCachedTriggers(BaseStation *st)
-{
-	openttd_rust_roadstop_cache(st->record);
-}
-
 const OpenTTDRoadStopResolverServices &GetRoadStopResolverServices() noexcept
 {
 	static_assert(CargoGRFFileProps::SG_DEFAULT_NA == NUM_CARGO + 2);
