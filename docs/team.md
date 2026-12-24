@@ -23,12 +23,23 @@ Two build slots share all full builds and preflights and serve them in order, so
 
 When the user lifts the limit for a session, dispatch the next port when no port waits for a build slot or two ports are in their final checks, and hold while ports wait more than about 20 minutes for one. A CPU stall share (`/proc/pressure/cpu`) of 60 to 75% is normal here.
 
+### Several implementers on one work order
+
+For a large port that other PRs wait on. Partners shorten only the writing.
+
+- **When.** The reviewed plan has [parallel parts](planner-brief.md#the-plan) of about 600 changed lines or more each. At most one lead and two partners. Hold no slot empty for a partner: it takes the next one that frees, and the lead carries on until then.
+- **Lead.** An ordinary implementer that owns the branch, the PR and one part. It first commits what the parts share (records, types, table headers), pushes it and tells root its SHA. It alone runs the native build, CTest, simulations, preflight, CI and reviews, on the joined tree.
+- **Partner.** Root starts one per remaining part once the shared commit is pushed. Root then sends the lead each partner's thread ID, so that questions and heads do not pass through root. It works in its own worktree on `<lead's branch>-part-<n>`, edits only its part's files, and checks with `cargo check`, Clippy, the unit tests of its modules and single C++ objects; it starts no full build, preflight, simulation, CI run or reviewer. It pushes, names its head and what it did not check to the lead's thread, and is finished: its slot is free then, not at the merge.
+- **Joining.** The lead merges each part's branch as it arrives. A change a part needs outside its files goes to the lead as a message, not as an edit. Fixes after the join are the lead's alone.
+
 ## Spawning
 
 - Planner (`delegate_task`, `isolation: "worktree"`), adding only facts not in the entry or docs:
   > Plan the roadmap's ready-queue entry <entry name> (<issue URL>) under `docs/planner-brief.md`. You are <name>, on <model> at <effort> effort. Root's thread is <thread ID>.
 - Implementer (adding only facts not in the plan or docs, e.g. base changes since planning):
   > Implement the roadmap's ready-queue entry <entry name> (<issue URL>) under `docs/implementer-brief.md`. You are <name>, on <model> at <effort> effort. Complete the whole task. Root's thread is <thread ID>.
+- Partner (`isolation: "worktree"`):
+  > Implement part <n> of <entry name> (<issue URL>) as a partner under `docs/team.md#several-implementers-on-one-work-order` and `docs/implementer-brief.md`. Start your branch from <SHA>. You are <name>, on <model> at <effort> effort. The lead's thread is <thread ID>; root's thread is <thread ID>.
 - [Fathom](skills/fathom/SKILL.md) (separate thread via `t3_thread_launch`, without waiting): role-table model/effort as `modelSelection`, `workspaceStrategy: {type: "root"}`, case-naming title, stable `clientRequestId`, prompt `/fathom <case issue URL>`.
 - Name each fresh agent for its task; its name is its attribution. The spawn message supplies the child's model and effort (hosts do not report them); reviewers always run on their role-table row (`Plan review` or `Independent review`), never the parent's model.
 - Do not message agents started by an earlier root (their turn ends wake that thread); resume unfinished work with a fresh agent taking over via `ci.py comment PR --agent PATH --take-over COMMENT_ID`.

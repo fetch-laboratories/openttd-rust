@@ -39,7 +39,7 @@ Reviewed merges 278 to 326 with root stopped. Eight Opus 5.6 audits are in `.loc
 | Idle or parked | 5.6% | 3.5% |
 
 - **More ports at once raising merges per hour is not shown.** From the second to the last stretch implementers rose 17% and merges per hour 115%, on a host already at 0 to 2% idle; tools fixes landed in between.
-- **Several implementers on one order gained nothing:** seven PRs, a median 257 slot-minutes with or without, 1,435 against 1,437 changed lines an hour. The section is deleted.
+- **Several implementers on one order: not decided.** Seven PRs had partners. Their median size was 5,960 changed lines against 4,980 for the 17 without. By size, median minutes to merge were 171 against 181 (3,000 to 4,000 lines), 227 against 280 (4,000 to 6,500) and 317 against 257 (above). A fit on size and load gives 20 minutes more with partners, give or take 41. This review first read equal medians as no gain and deleted the section; it is back.
 
 ### Verdicts
 
@@ -50,10 +50,14 @@ Reviewed merges 278 to 326 with root stopped. Eight Opus 5.6 audits are in `.loc
 - **Tools:** about 7,400 lines. #1377 (stacked queueing, 1,023 lines) and #1384 (726) show no saving yet.
 - **Closed:** #669 (phase 3 has exited), #896 (delivered).
 
+### Fathom cases
+
+Five opened, four started: #1438 (local builds and tests, 41% of a port's slot), #1439 (whether Opus reviews miss defects, tested on defects already known), #1440 (test races that empty the merge queue), #1441 (work that loses its owner when an issue closes). #1442 (ports that collide) waits for #1438. The first report of this review started none, calling recurring faults known fixes.
+
 ### Fidelity and review yield
 
 - **No reachable divergence** in #1365, #1375 and #1379 (old saves) or in #1368, #1372 and #1386 (scripts), about 18,400 changed lines; one unreachable difference in evaluation order. This is weak evidence, by the model that reviewed them.
-- **Opus as PR reviewer raised 0.48 Majors per 1,000 changed lines (24 ports), Sol 1.55 to 1.68.** The PRs were larger and of another mix, so it proves no missed defect; only another model or the deep check can settle it.
+- **Opus as PR reviewer raised 0.48 Majors per 1,000 changed lines (24 ports), Sol 1.55 to 1.68.** The PRs were larger and of another mix, so it proves no missed defect (#1439).
 
 ### Code health and speed
 

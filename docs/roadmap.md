@@ -100,7 +100,8 @@ Steering 47 (after merge 326); findings and figures are in the [steering log](hi
 - **#1420** needs a test of the real house and station animation step before it merges.
 
 For the next steering to judge:
-- **Review yield:** Opus reviewers raised 0.48 Majors per 1,000 changed lines against 1.55 to 1.68 for Sol. Compare on the ports reviewed next.
+- **Fathom cases:** #1438, #1439, #1440 and #1441, each by its own number. #1442 starts when #1438 has landed.
+- **Partners:** seven PRs could not decide whether they help; compare again by size.
 - **Ownership gaps:** when #1436 and #1437 close, no Rust-read simulation field is behind a service.
 
 ## Trackers and exclusions
@@ -108,7 +109,7 @@ For the next steering to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks; next at phase-2 exit), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #710 and #724 (host reliability).
-- **Process & maintenance:** #1411 (tools batch; ends with #1424), #1067 (fathom tracker; no open case), #939 (rules-to-checks candidates).
+- **Process & maintenance:** #1411 (tools batch; ends with #1424), #1067 (fathom tracker; open: #1438, #1439, #1440, #1441, #1442), #939 (rules-to-checks candidates).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83) is deferred until near-full reproduction, when the first such improvement is accepted.
