@@ -563,16 +563,20 @@ fn daily(services: &Services, delay: u16) -> (u16, u32) {
         (counter.read(), DRAWS.get())
     }
 }
+thread_local! {
+    /// The number of vehicles the last disaster asked room for.
+    static WANTED: Cell<usize> = const { Cell::new(0) };
+}
 extern "C" fn no_room(count: usize) -> bool {
-    assert!((1..=3).contains(&count));
+    WANTED.set(count);
     false
 }
 
 /// `_economy_disaster_daily`: the counter wraps below zero without a draw; at zero a new delay of
 /// 730 to 1,241 days takes one draw. With disasters on, another draw picks one of the year's: a
 /// coal mine subsidence draws twice more, for the industry and the direction, and reports the
-/// town of the industry it finds, and each of the seven others ends without a vehicle when the
-/// pool has no room.
+/// town of the industry it finds, and each of the seven others asks the pool for its vehicles and
+/// ends without one when there is no room.
 #[test]
 #[expect(unsafe_code, reason = "stores to the isolated child's industry spec")]
 fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
@@ -596,18 +600,20 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
     assert_eq!(daily(services, 1), (1241, 1));
 
     on.set(true);
-    for (year, random) in [
-        (1930, 0),
-        (1955, 0),
-        (1965, 0x8000),
-        (1990, 0),
-        (2010, 0),
-        (1940, 0xFFFF),
-        (2000, 0xFFFF),
+    for (year, random, wanted) in [
+        (1930, 0, 2),           // Zeppeliner.
+        (1955, 0, 2),           // Small UFO.
+        (1965, 0x8000_0000, 2), // Airplane.
+        (1990, 0, 3),           // Helicopter, with its rotor.
+        (2010, 0, 2),           // Big UFO.
+        (1940, u32::MAX, 1),    // Small submarine.
+        (2000, u32::MAX, 1),    // Big submarine.
     ] {
         set_year(year);
         RANDOM.set(random);
+        WANTED.set(0);
         assert_eq!(daily(services, 1).1, 2, "year {year}");
+        assert_eq!(WANTED.get(), wanted, "year {year}");
     }
 
     // Industry 7, of type 0 at tile 0, is town 3's.

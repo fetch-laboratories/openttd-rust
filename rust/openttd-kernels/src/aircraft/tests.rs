@@ -638,8 +638,15 @@ fn a_disaster_flies_at_an_aeroplane_s_level_with_its_own_flags() {
 fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
     use crate::gfx_type::PalSpriteID;
     use crate::vehicle::VehicleRef;
-    extern "C" fn viewport(_: Vehicle) {
+    /// `Vehicle::UpdateViewport` stores the image of the new direction, which the shadow copies.
+    #[expect(unsafe_code, reason = "stores to the test's live aircraft")]
+    extern "C" fn viewport(v: Vehicle) {
         moved("aircraft", 0, (1, 0, 1));
+        // SAFETY: The test's live record.
+        let sprites = unsafe { &mut (*v.base().0.as_ptr()).sprite_seq };
+        sprites.count = 2;
+        sprites.seq[0].sprite = 1001;
+        sprites.seq[1].sprite = 1002;
     }
     extern "C" fn rotor_image(_: Vehicle) {
         PARTS.with_borrow_mut(|(_, calls)| calls.push("rotor image"));
@@ -684,7 +691,7 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
     v.base()
         .set_subtype(super::AircraftSubType::AIR_HELICOPTER.to_underlying());
     let shadow = v.base().next().unwrap();
-    for (part, first, palette, count) in [(v.base(), 1001, 51, 2), (shadow, 2001, 61, 3)] {
+    for (part, first, palette, count) in [(v.base(), 3001, 51, 1), (shadow, 2001, 61, 3)] {
         // SAFETY: The test's live records.
         let sprites = unsafe { &mut (*part.0.as_ptr()).sprite_seq };
         for i in 0..3 {
