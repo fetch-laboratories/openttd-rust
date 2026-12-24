@@ -323,10 +323,8 @@ fn move_buoys_to_waypoints(orders: &Leaves) {
             continue;
         }
 
-        let orders = ol.orders();
-        for i in 0..orders.len() {
-            // SAFETY: The live list's order, which nothing else borrows.
-            update_waypoint_order(s, unsafe { OrderRef::of(orders.order_address(i)) });
+        for index in 0..ol.len() {
+            update_waypoint_order(s, ol.order(index));
         }
     }
 

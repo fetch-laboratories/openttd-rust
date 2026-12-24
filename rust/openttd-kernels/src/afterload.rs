@@ -80,10 +80,12 @@ use crate::signal_type::{SignalType, SignalVariant};
 use crate::signs_base::iterate_signs;
 use crate::station::Ctx;
 use crate::station_base::{Airport, GoodsEntry, goods_entry, station_airport_get_spec};
+use crate::station_cmd::update_station_docking_tiles;
 use crate::station_map::{GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
 use crate::station_service::{
     loading_vehicles_begin, loading_vehicles_erase, loading_vehicles_next,
-    loading_vehicles_push_back, loading_vehicles_value, update_station_acceptance,
+    loading_vehicles_push_back, loading_vehicles_value, set_goods_status,
+    update_station_acceptance,
 };
 use crate::station_type::{StationFacility, StationID, StationType};
 use crate::story_base::{STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL};
@@ -2574,7 +2576,7 @@ fn goods_ratings(s: &Services) {
             if GoodsEntry::available_count(ge) != 0 {
                 let mut status = GoodsEntry::status(ge);
                 status.set(goods_entry::State::Rating);
-                write_field!(ge, status, status);
+                set_goods_status(ge, status);
             }
         }
     }
@@ -2810,11 +2812,9 @@ pub extern "C" fn openttd_rust_afterload_multitile_docks(s: &Services) {
 #[expect(unsafe_code, reason = "reads the live stations' dock areas")]
 fn station_docking_tiles(s: &Services) {
     for st in Station::iterate(s) {
-        // SAFETY: The live station, and the process-lifetime command table.
-        unsafe {
-            if (*base_station_base::ship_station(st)).tile != TileIndex::INVALID_TILE {
-                crate::station_cmd::openttd_rust_station_update_docking(commands(s), st);
-            }
+        // SAFETY: The live station; the borrow ends with the load.
+        if unsafe { (*base_station_base::ship_station(st)).tile } != TileIndex::INVALID_TILE {
+            update_station_docking_tiles(commands(s), st);
         }
     }
 }

@@ -874,7 +874,7 @@ fn load_old_good(ls: State, st: *mut BaseStation, num: u8) -> Result<(), Threw> 
         has_bit(waiting_acceptance, 15),
     );
     status.set_to(goods_entry::State::Rating, cargo_source != 0xFF);
-    write_field!(ge, status, status);
+    crate::station_service::set_goods_status(ge, status);
 
     let count = waiting_acceptance & 0x0FFF;
     if count != 0 && CARGOPACKET_POOL.can_allocate(1) {

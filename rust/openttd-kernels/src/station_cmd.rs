@@ -5543,6 +5543,12 @@ pub unsafe extern "C" fn openttd_rust_station_build_dock(
     );
 }
 
+/// `UpdateStationDockingTiles`: `st` is a live station, under the module's contract.
+#[expect(unsafe_code, reason = "builds the command context over the live table")]
+pub(crate) fn update_station_docking_tiles(s: &CommandServicesTable, st: *mut BaseStation) {
+    // SAFETY: The caller's live table.
+    unsafe { Ctx::new(s) }.update_station_docking_tiles(st);
+}
 /// # Safety
 /// Tables and the station shell remain live; no owner borrow spans reentry.
 #[unsafe(no_mangle)]

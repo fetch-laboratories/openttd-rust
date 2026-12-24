@@ -31,7 +31,7 @@ use crate::map_func::{Map, World};
 use crate::newgrf_class::ClassSpec;
 use crate::newgrf_station::{StationClass, StationClassID, StationSpec, commands};
 use crate::order_type::OrderType;
-use crate::orders::{Leaves, OrderRef, iterate_lists};
+use crate::orders::{Leaves, OrderRef, current_order, iterate_lists};
 use crate::services::{ByteSpan, Services};
 use crate::station_type::{StationFacilities, StationFacility, StationID};
 use crate::strings_type::StringID;
@@ -271,11 +271,7 @@ fn convert(
 
     /* Update the orders of vehicles */
     for ol in iterate_lists(orders) {
-        // The original dereferences the first vehicle, which every list of a load has.
-        let Some(first) = ol.get_first_shared_vehicle() else {
-            crate::services_assert::not_reached()
-        };
-        if first.r#type() != VehicleType::VEH_TRAIN {
+        if ol.first_shared_unchecked().r#type() != VehicleType::VEH_TRAIN {
             continue;
         }
 
@@ -289,9 +285,7 @@ fn convert(
             continue;
         }
 
-        // SAFETY: The live vehicle's current order, which nothing else borrows.
-        let order = unsafe { &mut *v.current_order_pointer() }.edit();
-        update_waypoint_order(old_waypoints, order);
+        update_waypoint_order(old_waypoints, current_order(v));
     }
     Ok(())
 }
