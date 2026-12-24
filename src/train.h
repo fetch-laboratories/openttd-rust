@@ -84,6 +84,9 @@ struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 	const SpriteGroup *GetCachedOverride() const { return this->record->train->cached_override; }
 	void SetCachedOverride(const SpriteGroup *group) { this->record->train->cached_override = group; }
 
+	/** For `FIXTURE_GET` of tools/simulation/vehicle-record-fixture.hpp, which pastes this name; leaves with its last use in fleet-console.cpp (#656). */
+	Train *GetOtherMultiheadedPart() const { return static_cast<Train *>(VehicleFromRecord(this->record->train->other_multiheaded_part)); }
+
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	Train() : GroundVehicleBase() {}
 protected:

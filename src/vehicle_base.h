@@ -177,6 +177,8 @@ public:
 	inline StationID GetLastStationVisited() const { return StationID{this->record->last_station_visited}; } ///< The last station we stopped at.
 	inline void SetLastStationVisited(StationID station) { this->record->last_station_visited = station.base(); }
 	inline VehStates GetVehStatus() const { return VehStates{this->record->vehstatus}; } ///< Status.
+	/** For `FIXTURE_SET` of tools/simulation/vehicle-record-fixture.hpp, which pastes this name; leaves with its last use in the fleet, orders and station fixtures there (#736). */
+	inline void SetVehStatus(VehStates status) { this->record->vehstatus = status.base(); }
 
 	/* The record also holds the plain members reliability, reliability_spd_dec,
 	 * breakdown_delay, breakdowns_since_last_service, breakdown_chance, spritenum,
@@ -191,6 +193,8 @@ public:
 	inline TimerGameCalendar::Year GetBuildYear() const { return TimerGameCalendar::Year{this->record->build_year}; } ///< Year the vehicle has been built.
 	inline void SetBuildYear(TimerGameCalendar::Year year) { this->record->build_year = year.base(); }
 	inline TimerGameCalendar::Date GetAge() const { return TimerGameCalendar::Date{this->record->age}; } ///< Age in calendar days.
+	/** For `FIXTURE_SET` of tools/simulation/vehicle-record-fixture.hpp, which pastes this name; leaves with its last use in fleet-console.cpp (#656). */
+	inline void SetAge(TimerGameCalendar::Date age) { this->record->age = age.base(); }
 	inline TimerGameEconomy::Date GetEconomyAge() const { return TimerGameEconomy::Date{this->record->economy_age}; } ///< Age in economy days.
 	inline TimerGameCalendar::Date GetMaxAge() const { return TimerGameCalendar::Date{this->record->max_age}; } ///< Maximum age.
 	inline void SetMaxAge(TimerGameCalendar::Date age) { this->record->max_age = age.base(); }
