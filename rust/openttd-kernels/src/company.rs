@@ -245,8 +245,6 @@ pub struct Services {
     pub settings: extern "C" fn() -> &'static crate::settings_table::Services,
     /// The station lifecycle table, resolved at the call.
     pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
-    /// The subsidy table, resolved at the call.
-    pub subsidies: extern "C" fn() -> *const crate::subsidy::Services,
     /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
     /// `company`: the new company's bound record.
     pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut crate::company_base::Company,
@@ -2621,8 +2619,7 @@ pub(crate) fn change_ownership_of_company_items(
     }
 
     // The subsidy loop, and `RebuildSubsidisedSourceAndDestinationCache` after a deletion.
-    // SAFETY: The process-lifetime subsidy table.
-    unsafe { &*(s.subsidies)() }.transfer(old_owner, new_owner);
+    crate::subsidy::Services::transfer(old_owner, new_owner);
 
     // Take care of rating and transport rights in towns
     for t in crate::town::record::TOWN_POOL.iter() {
@@ -4213,7 +4210,6 @@ crate::abi::layouts! {
         objectives,
         settings,
         station_lifecycle,
-        subsidies,
         allocate_company,
         allow_list_add,
         allow_list_remove,

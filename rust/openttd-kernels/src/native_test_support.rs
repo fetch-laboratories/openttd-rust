@@ -1010,7 +1010,8 @@ pub unsafe extern "C" fn openttd_test_town_new(
     tile: u32,
 ) -> *mut crate::town::Town {
     let pool = &crate::town::TOWN_POOL;
-    assert!(pool.can_allocate(1));
+    let fits = pool.can_allocate(1);
+    crate::services_assert::native_assert!(fits);
     // SAFETY: The module's contract: the process-lifetime shared table.
     pool.allocate(unsafe { &*shared }, |index| {
         crate::town::Town::new(index, TileIndex::from_base(tile))

@@ -716,7 +716,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     objectives: unreachable0,
     settings: unreachable0,
     station_lifecycle: unreachable0,
-    subsidies: unreachable0,
     allocate_company: unreachable2,
     allow_list_add: unreachable2,
     allow_list_remove: unreachable2,

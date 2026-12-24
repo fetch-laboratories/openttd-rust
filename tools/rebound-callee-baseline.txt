@@ -14,6 +14,3 @@ rebound | RustStationSpread | src/rust/station_command_services.hpp | spread
 rebound | RustStationSpread | src/station.cpp | spread
 rebound | RustSubsidyServices | src/economy.cpp | subsidies
 rebound | RustSubsidyServices | src/industry_cmd.cpp | subsidies
-rebound | RustSubsidyServices | src/rust/company_adapter.cpp | subsidies
-rebound | RustTownAuthorityIndex | src/newgrf_industries.cpp | town_id
-rebound | RustTownAuthorityIndex | src/town_cmd.cpp | town_index

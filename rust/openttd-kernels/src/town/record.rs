@@ -74,6 +74,7 @@ crate::abi::shared_records! {
         pub building_counts: BuildingCounts,
     }
     /// `Town`: town data structure.
+    #[expect(clippy::struct_field_names, reason = "`larger_town`, the original's member (town.h)")]
     "Town" ["town"] => pub struct Town {
         /// `PoolItem::index`: the town's slot.
         pub index: TownID => "TownID",
@@ -468,14 +469,15 @@ mod tests {
         unsafe {
             (*crate::town::supplied_entry(t, cargo(5))).history[0].production = 123;
             (*crate::town::supplied_entry(t, cargo(2))).history[1].transported = 77;
-            let rows: Vec<_> = (&(*t).supplied)
+            let rows: Vec<_> = (*t)
+                .supplied
                 .iter()
                 .map(|s| (s.cargo, s.history[0].production, s.history[1].transported))
                 .collect();
             assert_eq!(rows, [(cargo(2), 0, 77), (cargo(5), 123, 0)]);
             let found = crate::town::supplied_entry(t, cargo(5));
             assert_eq!((*found).history[0].production, 123);
-            assert_eq!((&(*t).supplied).len(), 2);
+            assert_eq!((*t).supplied.len(), 2);
             assert_eq!(crate::town::find_supplied(t, cargo(2)), 0);
             assert_eq!(crate::town::find_supplied(t, cargo(3)), 2);
             let last = openttd_rust_town_supplied_emplace_back(t, 0);
@@ -497,7 +499,7 @@ mod tests {
         let _lock = lock();
         news::take();
         let id = SPECSTR_TOWNNAME_START.base();
-        // SAFETY (each call): the pool's live town, to which no reference is held.
+        // SAFETY: The pool's live town, to which no reference is held at any call.
         let name = |t| news::bytes(unsafe { openttd_rust_town_cached_name(t) });
         let towns = TestTowns::new();
         let t = towns.add_at(17, |t| {

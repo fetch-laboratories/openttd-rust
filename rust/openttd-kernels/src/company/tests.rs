@@ -1684,7 +1684,7 @@ mod evidence_tests {
     use crate::news_func::testing::{Effect, Param, company_news_name, encoded};
     use crate::test_tables::{
         COMMANDS, COMPANY, COMPANY_IDENTITY, FLEET_GROUPS, MOVEMENT, OBJECTIVES, SETTINGS, SHARED,
-        STATION_COMMANDS, STATION_WORLD, SUBSIDY, VEHICLE,
+        STATION_COMMANDS, STATION_WORLD, VEHICLE,
     };
     use std::cell::{Cell, RefCell};
 
@@ -1846,15 +1846,6 @@ mod evidence_tests {
         }
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
-    extern "C" fn subsidies() -> *const crate::subsidy::Services {
-        thread_local! {
-            static TABLE: &'static crate::subsidy::Services = leak(crate::subsidy::Services {
-                shared: shared(),
-                ..SUBSIDY
-            });
-        }
-        TABLE.with(|t| *t)
-    }
     extern "C" fn settings() -> &'static crate::settings_table::Services {
         &SETTINGS
     }
@@ -1946,7 +1937,6 @@ mod evidence_tests {
                 admin_update,
                 ..COMPANY_IDENTITY
             }),
-            subsidies,
             settings,
             objectives,
             change_window_owner,

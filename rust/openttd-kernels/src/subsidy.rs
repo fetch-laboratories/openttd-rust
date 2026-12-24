@@ -596,11 +596,7 @@ impl Services {
         }
     }
     /// The subsidy part of `ChangeOwnershipOfCompanyItems` (`economy.cpp`).
-    #[expect(
-        clippy::unused_self,
-        reason = "the company table's `subsidies` slot, whose C++ side stays, reaches the body"
-    )]
-    pub(crate) fn transfer(&self, old_owner: Owner, new_owner: Owner) {
+    pub(crate) fn transfer(old_owner: Owner, new_owner: Owner) {
         for s in SUBSIDY_POOL.iter() {
             // SAFETY: A live subsidy, not read after its deletion.
             unsafe {

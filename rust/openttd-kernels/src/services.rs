@@ -710,7 +710,6 @@ crate::abi::layouts! {
         // Stations and waypoints.
         station_had_vehicle_of_type_field,
         station_pool,
-        // Towns.
         // Vehicles.
         vehicle_next,
         // NewGRF files and callbacks.
@@ -910,7 +909,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         // Stations and waypoints.
         station_pool: crate::test_tables::NO_STATIONS,
         station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
-        // Towns.
         // Vehicles.
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.

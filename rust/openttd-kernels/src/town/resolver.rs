@@ -1612,7 +1612,7 @@ mod tests {
             (value, available)
         };
         // SAFETY: the live town; the copy ends the borrow.
-        let list = || unsafe { (&(*t).psa_list).to_vec() };
+        let list = || unsafe { (*t).psa_list.to_vec() };
         let count = || list().len();
         // SAFETY: as above.
         let set_list = |list: Vec<_>| unsafe { (*t).psa_list = NativeVec::from_vec(list) };
