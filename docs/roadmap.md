@@ -102,7 +102,7 @@ Steering 47 (after merge 326); findings and figures are in the [steering log](hi
 - **#1420** needs a test of the real house and station animation step before it merges.
 
 For the next steering to judge:
-- **Fathom cases:** #1438, #1440 and #1441, each by its own number. #1442 starts when #1438 has landed.
+- **Fathom cases:** #1438, #1440 and #1441 have landed, each judged by its own number. #1442 is running in its own thread.
 - **Partners:** seven PRs could not decide whether they help; compare again by size.
 - **Ownership gaps:** when #1436 and #1437 close, no Rust-read simulation field is behind a service.
 
