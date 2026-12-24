@@ -14,7 +14,7 @@
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
 use crate::json::Value;
-use crate::math::ceil_div;
+use crate::math::{ceil, ceil_div};
 use crate::newgrf_config::{GRFConfig, GRFConfigFlag, GRFPalette, GRFStatus};
 use crate::raw_field::read_field;
 use crate::script_info::Info;
@@ -140,8 +140,7 @@ fn survey_grf(survey: &mut Value, c: &GRFConfig) {
         return;
     };
 
-    let mut md5sum = vec![0; c.ident.md5sum.len() * 2];
-    crate::byte_strings::format_array_as_hex(&c.ident.md5sum, &mut md5sum);
+    let md5sum = crate::byte_strings::array_as_hex(&c.ident.md5sum);
     grf.set("md5sum", Value::String(md5sum));
     grf.set("status", grf_status_to_string(c.status).into());
 
@@ -186,7 +185,6 @@ fn survey_game_script(survey: &mut Value) {
 fn survey_memory_to_text(memory: u64) -> String {
     let memory = memory / 1024; // KiB
     let memory = ceil_div(memory as u32, 1024); // MiB
-    let ceil = |unit| ceil_div(memory, unit) * unit;
 
     // Anything above 512 MiB we represent in GiB.
     if memory > 512 {
@@ -195,11 +193,11 @@ fn survey_memory_to_text(memory: u64) -> String {
 
     // Anything above 64 MiB we represent in a multiplier of 128 MiB.
     if memory > 64 {
-        return format!("{} MiB", ceil(128));
+        return format!("{} MiB", ceil(memory, 128));
     }
 
     // Anything else in a multiplier of 4 MiB.
-    format!("{} MiB", ceil(4))
+    format!("{} MiB", ceil(memory, 4))
 }
 
 /// `SurveyCompanies`.
