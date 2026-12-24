@@ -50,7 +50,9 @@ struct LiveOrdersVehicle {
 	{
 		delete this->v->GetOrderList();
 		this->v->SetOrderList(nullptr);
-		delete this->v;
+		/* A road vehicle's deletion updates its company, and company 0 does not exist here. */
+		this->v->SetType(VEH_EFFECT);
+		openttd_rust_vehicle_delete(this->v->record, &GetRustVehicleServices());
 	}
 	VehicleID Id() const { return this->v->index; }
 };

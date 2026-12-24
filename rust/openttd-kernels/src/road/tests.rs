@@ -77,6 +77,7 @@ mod controller {
     use crate::roadstop_base::{ROADSTOP_POOL, RoadStop, RoadStopStatusFlags};
     use crate::script_event::ScriptEventType;
     use crate::test_tables::{GROUND_VEHICLE, ROAD_LEAVES, SHARED, VEHICLE};
+    use crate::vehicle::lifecycle::tests::tables;
     use std::cell::Cell;
 
     thread_local! {
@@ -342,10 +343,6 @@ mod controller {
         crate::news_func::testing::observe(None);
     }
 
-    extern "C" fn base_crash(_: VehicleRef, flooded: bool) -> u32 {
-        assert!(!flooded);
-        VICTIMS.get()
-    }
     /// The command that runs the named test alone in a child, with `case` in `var`.
     fn child(name: &str, var: &str, case: &str) -> std::process::Command {
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
@@ -379,9 +376,18 @@ mod controller {
             base_victims.parse().unwrap(),
             CompanyID::from_base(owner.parse().unwrap()),
         );
-        VICTIMS.set(base_victims);
+        // The child holds the cargo registry to its end: the bus carries `BUS_CARGO`.
+        std::mem::forget(tables::passengers_and_mail());
+        BUS.set(true);
+        crate::window_func::testing::take();
         let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
-            base_crash,
+            vehicle: tables::vehicles(&tables::Parts::new(
+                Box::leak(Box::new(crate::services::Services {
+                    random: tables::random_max,
+                    ..SHARED
+                })),
+                |_, _| {},
+            )),
             ..GROUND_VEHICLE
         }));
         let _map = crate::map_func::fixture::TestMap::new(6, 6);
@@ -469,6 +475,7 @@ mod controller {
             );
         }));
         let part = f.part();
+        tables::load(part.v, base_victims);
         f.game().road_veh_crash(part);
         crate::news_func::testing::observe(None);
         assert_eq!(take(), expected);
@@ -672,7 +679,6 @@ mod controller {
         LOADING_STATUS.set(Some(unsafe { (*bay().stop).status.base() }));
         ARRIVAL_WINDOWS.set(crate::window_func::testing::take());
     }
-    extern "C" fn mark_dirty(_: VehicleRef) {}
     /// Failed native assertions in the isolated child.
     static FAILED_CHECKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     extern "C" fn record_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
@@ -772,12 +778,19 @@ mod controller {
         let mut f = Fixture::new(LOCAL, shared);
         let vehicles: &'static crate::vehicle::VehicleServices =
             Box::leak(Box::new(crate::vehicle::VehicleServices {
-                maintenance: Box::leak(Box::new(crate::vehicle::maintenance::Services {
-                    mark_dirty,
-                    ..crate::test_tables::MAINTENANCE
-                })),
+                maintenance: &crate::test_tables::MAINTENANCE,
+                orders: tables::orders,
                 ..*f.game().vs
             }));
+        // `BeginLoading` ends with `RoadVehicle::MarkDirty`.
+        tables::bind_scheduler(
+            vehicles,
+            crate::vehicle::scheduler::SchedulerServices {
+                train: tables::train_leaves(crate::test_tables::noop3),
+                ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+            },
+        );
+        VehicleRef::of(f.record).set_engine_type(tables::PLAIN_ENGINE);
         let v = VehicleRef::of(f.record);
         v.set_vehicle_flag(crate::base_consist::VehicleFlag::LoadingFinished, true);
         // SAFETY: The fixture's live record.

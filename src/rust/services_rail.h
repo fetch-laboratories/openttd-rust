@@ -31,7 +31,6 @@ inline OpenTTDSignalContext GetRustSignalContext() noexcept
 
 /* Preserve native accessor types and assertion policy. The FFI tables adapt
  * only result widths; native consumers inline these same reads. */
-inline DiagDirection RustRailDepotDirection(uint32_t tile) noexcept { return GetRailDepotDirection(TileIndex(tile)); }
 inline TrackBits RustRailTracks(uint32_t tile) noexcept { return GetTrackBits(TileIndex(tile)); }
 inline void RustRailSetSignalState(uint32_t tile, uint8_t td, uint8_t state) noexcept { SetSignalStateByTrackdir(TileIndex(tile), static_cast<Trackdir>(td), static_cast<SignalState>(state)); }
 

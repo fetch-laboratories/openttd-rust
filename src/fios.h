@@ -25,9 +25,6 @@ enum SaveLoadInvalidateWindowData : uint8_t {
 	SLIWD_FILTER_CHANGES,        ///< The filename filter has changed (via the editbox)
 };
 
-struct CompanyProperties;
-using CompanyPropertiesMap = std::map<uint, std::unique_ptr<CompanyProperties>>;
-
 /**
  * Container for loading in mode SL_LOAD_CHECK.
  */
@@ -42,8 +39,6 @@ struct LoadCheckData {
 
 	LandscapeType landscape{}; ///< Landscape type.
 	TimerGameCalendar::Year starting_year{}; ///< Starting date.
-
-	CompanyPropertiesMap companies; ///< Company information.
 
 	OwnedGRFConfigList grfconfig{}; ///< NewGrf configuration from save.
 	GRFListCompatibility grf_compatibility = GLC_NOT_FOUND; ///< Summary state of NewGrfs, whether missing files or only compatible found.

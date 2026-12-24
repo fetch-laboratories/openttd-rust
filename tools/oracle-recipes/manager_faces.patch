@@ -1,0 +1,73 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,70 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Every original face variable, the conversion of old faces and the face codes. */
++#include "stdafx.h"
++#include "company_manager_face.h"
++#include "core/math_func.hpp"
++#include "core/string_consumer.hpp"
++#include "table/company_face.h"
++#include <cstdio>
++/* The parser's diagnostics, which no captured call logs. */
++int _debug_misc_level;
++void DebugPrint(std::string_view, int, std::string &&) {}
++[[noreturn]] void NotReachedError(const std::source_location) { std::abort(); }
++[[noreturn]] void AssertFailedError(std::string_view, const std::source_location) { std::abort(); }
++#include "manager-faces-original.inc"
++
++static void PrintFace(const CompanyManagerFace &cmf)
++{
++	printf("%u %u %s\n", cmf.style, cmf.bits, cmf.style_label.c_str());
++}
++
++int main()
++{
++	ResetFaces();
++	for (uint style = 0; style < GetNumCompanyManagerFaceStyles(); style++) {
++		for (const FaceVar &var : GetCompanyManagerFaceVars(style)) {
++			printf("var %u %s %u %u %u %u %u ", style, GetCompanyManagerFaceSpec(style)->label.c_str(), to_underlying(var.type), var.position, var.offset, var.length, var.valid_values);
++			switch (var.type) {
++				case FaceVarType::Sprite: printf("%u", std::get<SpriteID>(var.data)); break;
++				case FaceVarType::Palette: printf("%llu", static_cast<unsigned long long>(std::get<uint64_t>(var.data))); break;
++				case FaceVarType::Toggle: {
++					auto [off, on] = std::get<std::pair<uint64_t, uint64_t>>(var.data);
++					printf("%llu,%llu", static_cast<unsigned long long>(off), static_cast<unsigned long long>(on));
++					break;
++				}
++			}
++			printf(" %u\n", var.name);
++		}
++	}
++
++	/* Each style's four race and gender bits, over fields that step through every nose, lips,
++	 * tie and earring value and bits the steps leave out. */
++	for (uint32_t style : {0U, 1U << 27 | 1U << 26 | 1U << 19, 1U << 31, 1U << 31 | 1U << 27}) {
++		uint32_t bits = 0x01234567;
++		for (uint32_t i = 0; i < 64; i++) {
++			bits = bits * 1664525 + 1013904223;
++			uint32_t face = bits;
++			SB(face, 10, 6, i);
++			SB(face, 24, 2, i);
++			SB(face, 28, 3, i / 4);
++			face = (face & ~(1U << 31 | 1U << 27 | 1U << 26 | 1U << 19)) | style;
++			printf("old %u ", face);
++			PrintFace(ConvertFromOldCompanyManagerFace(face));
++		}
++	}
++
++	for (std::string_view code : {
++			"", " ", ":", "0", "1", "2", "3", "7", "00012", "4294967295", "4294967296", "99999999999999999999", "-1", "+1", "0x10",
++			" 1234567", "1234567  ", " 1234567 x", "1234567x", "12 34",
++			"default/face1:0", "default/face1:4294967295", "default/face1:4294967296", "default/face1:-1", "default/face1:", "default/face1: 5", "default/face1:5 ", "default/face1:5x", "default/face1:5:6",
++			"default/face2:305419896", "default/face3:2596069104", "default/face4:4042322160", "default/face5:0", "Default/face1:0", "default/face1", ":5", " default/face1:5",
++			"2596069104", "2596069105", "2596069106", "2596069107"}) {
++		printf("code %.*s|", static_cast<int>(code.size()), code.data());
++		if (auto cmf = ParseCompanyManagerFaceCode(code); cmf.has_value()) {
++			PrintFace(*cmf);
++		} else {
++			printf("none\n");
++		}
++	}
++	return 0;
++}

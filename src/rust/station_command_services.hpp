@@ -53,7 +53,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.custom_road_index = RustCustomRoadStopIndex,
 		.remove_stop_tile_data = [](OpenTTDBaseStation *st, uint32_t tile) noexcept { st->shell->RemoveRoadStopTileData(TileIndex{tile}); },
 		.close_stop_inspect = RustRoadStopCloseInspect,
-		.order_station_location = RustVehicleOrderStationLocation,
 		.aircraft = &GetRustAircraftLeaves(),
 		.airport_runtime = &GetAirportResolverServices(),
 		.iterator_tile = [](TileIterator *it) noexcept { return (**it).base(); },

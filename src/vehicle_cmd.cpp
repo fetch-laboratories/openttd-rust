@@ -92,12 +92,10 @@ static OpenTTDVehicleListId VehicleTransactionListId(const VehicleListIdentifier
 {
 	return {.kind = static_cast<uint8_t>(vli.type), .vehicle_type = vli.vtype, .company = vli.company.base(), .index = vli.index, .valid = vli.Valid()};
 }
-static void VehicleTransactionSend(OpenTTDCommandCost *out, OpenTTDVehicle *v, uint16_t flags, uint8_t command) noexcept { *reinterpret_cast<CommandCost *>(out) = VehicleOf(v)->SendToDepot(DoCommandFlags(flags), DepotCommandFlags(command)); }
 const OpenTTDVehicleMassServices &GetVehicleMassServices() noexcept
 {
 	static const OpenTTDVehicleMassServices services{
 		.common = &GetRustVehicleCommonServices(), .selection = &GetRustVehicleSelectionServices(),
-		.send = VehicleTransactionSend,
 	};
 	return services;
 }
@@ -365,9 +363,6 @@ CommandCost CmdChangeServiceInt(DoCommandFlags flags, VehicleID veh_id, uint16_t
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDVehicleTransactionServices.hpp"
-#include "abi-visit-OpenTTDVehicleMassServices.hpp"
 #include "abi-visit-OpenTTDVehicleBuildServices.hpp"
 #include "abi-visit-OpenTTDVehicleCloneServices.hpp"
-#include "abi-visit-OpenTTDVehicleArticulatedServices.hpp"
-#include "abi-visit-OpenTTDVehicleConstructServices.hpp"
-bool CheckAbi_vehicle_cmd() { return AbiServicesComplete(GetRustVehicleTransactionServices()) && AbiServicesComplete(GetVehicleMassServices()) && AbiServicesComplete(GetRustVehicleBuildServices()) && AbiServicesComplete(GetRustVehicleCloneServices()) && AbiServicesComplete(GetRustVehicleArticulatedServices()) && AbiServicesComplete(GetVehicleConstructServices()); }
+bool CheckAbi_vehicle_cmd() { return AbiServicesComplete(GetRustVehicleTransactionServices()) && AbiServicesComplete(GetRustVehicleBuildServices()) && AbiServicesComplete(GetRustVehicleCloneServices()); }

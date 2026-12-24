@@ -523,7 +523,7 @@ void AfterLoadVehiclesPhase2(bool part_of_load)
 					if (u != nullptr && u->IsFrontEngine()) {
 						/* Delete UFO targetting a vehicle which is already a target. */
 						if (u->GetDisasterVehicle() != VehicleID::Invalid() && u->GetDisasterVehicle() != dv->index) {
-							delete v;
+							openttd_rust_vehicle_delete(v->record, &GetRustVehicleServices());
 							continue;
 						} else {
 							u->SetDisasterVehicle(dv->index);

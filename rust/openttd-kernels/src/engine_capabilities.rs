@@ -38,9 +38,6 @@ pub struct Services {
     pub(crate) vehicles: &'static crate::vehicle::VehicleServices,
     /// The engine loading table, for `GetNewEngineID` and `ErrorUnknownCallbackResult`.
     pub(crate) loading: extern "C" fn() -> *const crate::engine_loading::Services,
-    /// `std::make_unique<Vehicle>()` of `CountArticulatedParts`, which the vehicle pool
-    /// allocates in C++.
-    new_temporary: extern "C" fn() -> *mut VehicleRecord,
     /// `&_engine_pool.descriptor`: the engine pool's descriptor, Rust's own record.
     pub(crate) pool: *const *const PoolDescriptor,
     /// The shared table.
@@ -734,7 +731,7 @@ pub(crate) fn count_articulated_parts(
 
     let mut v = None;
     if !purchase_window {
-        let temporary = VehicleRef::of((s.new_temporary)());
+        let temporary = (s.vehicles.new_vehicle)(VehicleType::VEH_INVALID);
         temporary.set_engine_type(engine_type);
         temporary.set_owner(crate::company_type::CompanyID::from_base((s
             .shared
@@ -752,7 +749,7 @@ pub(crate) fn count_articulated_parts(
     }
 
     if let Some(v) = v {
-        (s.vehicles.destroy)(v);
+        crate::vehicle::lifecycle::delete_vehicle(v, s.vehicles);
     }
     i - 1
 }
@@ -1194,7 +1191,7 @@ pub unsafe extern "C" fn openttd_rust_articulated_live_cargoes(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDEngineCapabilitiesServices" ["probe"] => Services {
-        vehicles, loading, new_temporary, pool, shared,
+        vehicles, loading, pool, shared,
     };
 }
 
@@ -1204,7 +1201,6 @@ pub(crate) const TEST_TABLE: crate::engine_capabilities::Services =
     crate::engine_capabilities::Services {
         vehicles: &crate::test_tables::VEHICLE,
         loading: crate::test_tables::unreachable0,
-        new_temporary: crate::test_tables::unreachable0,
         pool: std::ptr::null(),
         shared: &crate::test_tables::SHARED,
     };

@@ -252,6 +252,24 @@ impl ScriptEvent {
         }
     }
 
+    /// `ScriptEventVehicleLost(vehicle_id)`: a vehicle can't find its way to its destination.
+    #[must_use]
+    pub const fn vehicle_lost(vehicle_id: VehicleID) -> Self {
+        Self {
+            vehicle: vehicle_id.base(),
+            ..Self::of(ScriptEventType::ET_VEHICLE_LOST)
+        }
+    }
+
+    /// `ScriptEventVehicleUnprofitable(vehicle_id)`: a vehicle lost money last year.
+    #[must_use]
+    pub const fn vehicle_unprofitable(vehicle_id: VehicleID) -> Self {
+        Self {
+            vehicle: vehicle_id.base(),
+            ..Self::of(ScriptEventType::ET_VEHICLE_UNPROFITABLE)
+        }
+    }
+
     /// `ScriptEventVehicleWaitingInDepot(vehicle_id)`: a vehicle has arrived a depot and is
     /// now waiting there.
     #[must_use]

@@ -98,7 +98,7 @@ TEST_CASE("Animated tiles - ordered queue and partial native load publication")
 	for (uint32_t t : saved) openttd_rust_animation_append(t);
 }
 
-/* `EffectVehicle::Tick` through the tick export, with the scheduler's `delete v` of an
+/* `EffectVehicle::Tick` through the tick export, with the scheduler's deletion of an
  * expired effect through the production vehicle table. Deleting there also avoids invoking
  * the pool's post-destructor index read directly from a test translation unit, which GCC 15
  * diagnoses when devirtualizing delete. */
@@ -106,7 +106,7 @@ static bool TickEffect(EffectVehicle *v)
 {
 	OpenTTDVehicle *record = RustVehicle(v);
 	if (openttd_rust_effect_run(v->Record().effect, record, &GetRustVehicleServices(), &GetRustSharedServices()) != 0) return true;
-	GetRustVehicleServices().destroy(record);
+	openttd_rust_vehicle_delete(v->record, &GetRustVehicleServices());
 	return false;
 }
 

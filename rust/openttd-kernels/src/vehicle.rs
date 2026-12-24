@@ -13,6 +13,7 @@
 //! A handle names a record that stays live until its shell is deleted, and every access to
 //! it is serialized by the game-state mutex. Callers end every owner borrow before a service
 //! that can reenter Rust.
+pub(crate) mod lifecycle;
 pub(crate) mod maintenance;
 pub(crate) mod occupancy;
 pub(crate) mod scheduler;
@@ -69,24 +70,36 @@ pub struct VehicleServices {
     pub base_viewport: extern "C" fn(VehicleRef),
     /// `Vehicle::CanAllocateItem(count)`.
     pub can_allocate: extern "C" fn(usize) -> bool,
-    /// `delete v`; the handle and its owner are dead afterwards.
+    /// `DeleteDepotHighlightOfVehicle(v)` (`depot_gui.cpp`).
+    pub delete_depot_highlight: extern "C" fn(VehicleRef),
+    /// `DeleteGroupHighlightOfVehicle(v)` (`group_gui.cpp`).
+    pub delete_group_highlight: extern "C" fn(VehicleRef),
+    /// Frees the shell and its record, the end of a deletion: only
+    /// [`lifecycle::delete_vehicle`] calls it. The handle is dead afterwards.
     pub destroy: extern "C" fn(VehicleRef),
     /// `&_engine_pool.descriptor`: the engine pool's descriptor, Rust's own record.
     pub engine_pool: *const *const crate::pool::PoolDescriptor,
     pub length_changed: extern "C" fn(VehicleRef),
     pub maintenance: *const maintenance::Services,
+    /// `Vehicle::MarkAllViewportsDirty()`, whose result the callers discard.
+    pub mark_all_viewports_dirty: extern "C" fn(VehicleRef),
+    /// `new Train()` and so on for the type's class, or `new Vehicle()` for `VEH_INVALID`.
+    pub new_vehicle: extern "C" fn(VehicleType) -> VehicleRef,
     /// Immutable process-wide vehicle resolver services.
     pub newgrf: extern "C" fn() -> *const crate::newgrf_vehicle::Services,
     /// The same canonical orders table used by visits/refit.
     pub orders: extern "C" fn() -> *const crate::orders::Leaves,
-    pub pathfinding_result: extern "C" fn(VehicleRef, bool),
     /// Virtual `Vehicle::PlayLeaveStationSound()`.
     pub play_leave_station_sound: extern "C" fn(VehicleRef),
     pub play_sound: extern "C" fn(VehicleRef, u16),
     /// `PlayVehicleSound(v, event)`.
     pub play_vehicle_sound: extern "C" fn(VehicleRef, VehicleSoundEvent) -> bool,
+    /// `~Vehicle`'s `UpdateVehicleViewportHash(v, INVALID_COORD, 0, old_left, old_top)`.
+    pub remove_from_viewport_hash: extern "C" fn(VehicleRef),
     /// `ShowNewGrfVehicleError(engine, part1, part2, bug, critical)`.
     pub show_newgrf_vehicle_error: extern "C" fn(u16, u32, u32, crate::newgrf_config::GRFBug, bool),
+    /// `StopGlobalFollowVehicle(v)` (`vehicle_gui.cpp`).
+    pub stop_global_follow: extern "C" fn(VehicleRef),
     /// Virtual `UpdateDeltaXY()`.
     pub update_delta: extern "C" fn(VehicleRef),
     /// The static station and depot visit table (`vehicle/visits.rs`), resolved on use.
@@ -116,6 +129,10 @@ impl VehicleServices {
     /// The immutable process-wide orders services, shared by every controller.
     pub(crate) fn orders(&self) -> &'static crate::orders::Leaves {
         table(self.orders)
+    }
+    /// The immutable process-wide vehicle scheduler's table, which names each controller's.
+    pub(crate) fn scheduler(&self) -> &'static scheduler::SchedulerServices {
+        self.orders().scheduler()
     }
     /// `VehicleEnterDepot(v)`.
     pub(crate) fn enter_depot(&self, v: VehicleRef) {
@@ -258,17 +275,22 @@ crate::abi::layouts! {
     "OpenTTDVehicleServices" ["probe"] => VehicleServices {
         base_viewport,
         can_allocate,
+        delete_depot_highlight,
+        delete_group_highlight,
         destroy,
         engine_pool,
         length_changed,
         maintenance,
+        mark_all_viewports_dirty,
+        new_vehicle,
         newgrf,
         orders,
-        pathfinding_result,
         play_leave_station_sound,
         play_sound,
         play_vehicle_sound,
+        remove_from_viewport_hash,
         show_newgrf_vehicle_error,
+        stop_global_follow,
         update_delta,
         visits,
     };

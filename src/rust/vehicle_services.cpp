@@ -58,6 +58,10 @@
 #include "../company_base.h"
 #include "../company_func.h"
 #include "../effectvehicle_base.h"
+#include "../disaster_vehicle.h"
+#include "../depot_func.h"
+#include "../group_gui.h"
+#include "../vehicle_gui.h"
 #include "../table/strings.h"
 
 OpenTTDAircraftVehicle RustAircraftVehicle(Vehicle *v) noexcept
@@ -72,7 +76,6 @@ OpenTTDAircraftVehicle RustAircraftVehicle(Vehicle *v) noexcept
 
 
 
-void RustVehicleSetCargoCap(OpenTTDVehicle *v, uint16_t cap) noexcept { VehicleOf(v)->Record().cargo_cap = cap; }
 /* Values the Rust vehicle ports name. */
 static_assert(MP_ROAD == 2 && MP_STATION == 5 && MP_TUNNELBRIDGE == 9);
 static_assert(OT_GOTO_STATION == 1 && OT_GOTO_DEPOT == 2 && OT_LOADING == 3 && OT_LEAVESTATION == 4);
@@ -86,17 +89,27 @@ static_assert(PROP_AIRCRAFT_SPEED == 0x0C && CBID_VEHICLE_LENGTH == 0x11 && CBID
 static_assert(VSE_START == 1 && VSE_BREAKDOWN == 3 && VSE_RUNNING == 4 && VSE_TOUCHDOWN == 5 && VSE_RUNNING_16 == 7 && VSE_STOPPED_16 == 8);
 static_assert(HVOT_BUS == 4 && HVOT_TRUCK == 8);
 
-static void OPENTTD_RUST_CALL VehicleSvcPathfindingResult(OpenTTDVehicle *v, bool found) noexcept { VehicleOf(v)->HandlePathfindingResult(found); }
 static void OPENTTD_RUST_CALL VehicleSvcBaseViewport(OpenTTDVehicle *v) noexcept { VehicleOf(v)->Vehicle::UpdateViewport(true); }
-uint64_t RustTrainRailTypes(const Vehicle *v) noexcept { return Train::From(v)->GetRailTypes().base(); }
 static const OpenTTDOrdersLeaves *VehicleOrders() noexcept { return &GetRustOrdersLeaves(); }
 
 
 static void OPENTTD_RUST_CALL VehicleSvcLengthChanged(OpenTTDVehicle *v) noexcept { VehicleLengthChanged(VehicleOf(v)); }
 static bool OPENTTD_RUST_CALL VehicleSvcPlayVehicleSound(OpenTTDVehicle *v, VehicleSoundEvent event) noexcept { return PlayVehicleSound(VehicleOf(v), event); }
 static void OPENTTD_RUST_CALL VehicleSvcPlaySound(OpenTTDVehicle *v, uint16_t sound) noexcept { SndPlayVehicleFx(static_cast<SoundID>(sound), VehicleOf(v)); }
-static void OPENTTD_RUST_CALL VehicleSvcDestroy(OpenTTDVehicle *v) noexcept { delete VehicleOf(v); }
-/* Legacy orders context adapters; the native operations have shared definitions. */
+/** `new T()` for the class of a vehicle type; `VEH_INVALID` is the temporary of `CountArticulatedParts`. */
+static OpenTTDVehicle *VehicleSvcNew(VehicleType type) noexcept
+{
+	switch (type) {
+		case VEH_TRAIN: return (new Train())->record;
+		case VEH_ROAD: return (new RoadVehicle())->record;
+		case VEH_SHIP: return (new Ship())->record;
+		case VEH_AIRCRAFT: return (new Aircraft())->record;
+		case VEH_EFFECT: return (new EffectVehicle())->record;
+		case VEH_DISASTER: return (new DisasterVehicle())->record;
+		case VEH_INVALID: return (new Vehicle())->record;
+		default: NOT_REACHED();
+	}
+}
 
 
 
@@ -109,17 +122,22 @@ static_assert(AIR_SHADOW == 4);
 constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.base_viewport = VehicleSvcBaseViewport,
 	.can_allocate = RustVehicleCanAllocate,
-	.destroy = VehicleSvcDestroy,
+	.delete_depot_highlight = [](OpenTTDVehicle *v) noexcept { DeleteDepotHighlightOfVehicle(VehicleOf(v)); },
+	.delete_group_highlight = [](OpenTTDVehicle *v) noexcept { DeleteGroupHighlightOfVehicle(VehicleOf(v)); },
+	.destroy = RustVehicleDestroy,
 	.engine_pool = &_engine_pool.descriptor,
 	.length_changed = VehicleSvcLengthChanged,
 	.maintenance = &_rust_vehicle_maintenance_services,
+	.mark_all_viewports_dirty = [](OpenTTDVehicle *v) noexcept { VehicleOf(v)->MarkAllViewportsDirty(); },
+	.new_vehicle = VehicleSvcNew,
 	.newgrf = []() noexcept { return &GetRustVehicleResolverServices(); },
 	.orders = VehicleOrders,
-	.pathfinding_result = VehicleSvcPathfindingResult,
 	.play_leave_station_sound = RustVehiclePlayLeaveSound,
 	.play_sound = VehicleSvcPlaySound,
 	.play_vehicle_sound = VehicleSvcPlayVehicleSound,
+	.remove_from_viewport_hash = RustVehicleRemoveFromViewportHash,
 	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, GRFBug bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), bug, critical); },
+	.stop_global_follow = [](OpenTTDVehicle *v) noexcept { StopGlobalFollowVehicle(VehicleOf(v)); },
 	.update_delta = RustVehicleUpdateDelta<OpenTTDVehicle *>,
 	.visits = RustVehicleVisits,
 };
@@ -169,7 +187,6 @@ const OpenTTDVehicleSchedulerServices &GetRustVehicleSchedulerServices() noexcep
 	return services;
 }
 
-static void OPENTTD_RUST_CALL MaintenanceMarkDirty(OpenTTDVehicle *handle) noexcept { VehicleOf(handle)->MarkDirty(); }
 static_assert(to_underlying(EngineMiscFlag::NoBreakdownSmoke) == 6);
 static_assert(to_underlying(LandscapeType::Toyland) == 3);
 static_assert(EconomyTime::DAYS_IN_ECONOMY_MONTH == 30 && CalendarTime::DAYS_IN_LEAP_YEAR == 366);
@@ -178,7 +195,6 @@ const OpenTTDVehicleMaintenanceServices _rust_vehicle_maintenance_services{
 	.clock = &GetRustClockServices(),
 	.company = &GetRustCompanyIdentityServices(),
 	.group = &FleetGroupServices(),
-	.mark_dirty = MaintenanceMarkDirty,
 	.shared = &GetRustSharedServices(),
 	.transaction = &FleetTransactionServices(),
 };
@@ -186,9 +202,4 @@ const OpenTTDVehicleMaintenanceServices _rust_vehicle_maintenance_services{
 
 #include "service_table_check.hpp"
 #include "abi-visit-OpenTTDVehicleServices.hpp"
-#include "abi-visit-OpenTTDVehicleMaintenanceServices.hpp"
-bool CheckAbi_vehicle_services()
-{
-	return AbiServicesComplete(GetRustVehicleServices()) &&
-		AbiServicesComplete(_rust_vehicle_maintenance_services);
-}
+bool CheckAbi_vehicle_services() { return AbiServicesComplete(GetRustVehicleServices()); }

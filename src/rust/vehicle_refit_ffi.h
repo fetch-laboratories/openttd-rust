@@ -22,20 +22,13 @@ struct OpenTTDVehicleRefitCapacity { uint32_t total; uint16_t mail; uint32_t car
 #include "abi-table-vehicle_refit.h"
 struct OpenTTDVehicleArticulatedServices {
 	const OpenTTDVehicleRefitServices *refit;
-	OpenTTDVehicle *(*new_train)() noexcept OPENTTD_SERVICE_DEFAULT(new_train);
-	OpenTTDVehicle *(*new_road)() noexcept OPENTTD_SERVICE_DEFAULT(new_road);
 };
 const OpenTTDVehicleArticulatedServices &GetRustVehicleArticulatedServices() noexcept;
 struct OpenTTDVehicleBuildResult { uint32_t id; OpenTTDVehicleRefitCapacity capacity; };
 struct OpenTTDVehicleConstructServices {
 	const OpenTTDVehicleArticulatedServices *articulated;
-	OpenTTDVehicle *(*new_road)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_road);
-	OpenTTDVehicle *(*new_aircraft)() noexcept OPENTTD_SERVICE_DEFAULT(new_aircraft);
 };
 struct OpenTTDRailConstructionServices {
-	OpenTTDVehicle *(*new_wagon)(uint32_t, const OpenTTDEngine *) noexcept OPENTTD_SERVICE_DEFAULT(new_wagon);
-	OpenTTDVehicle *(*new_engine)(uint32_t, const OpenTTDEngine *) noexcept OPENTTD_SERVICE_DEFAULT(new_engine);
-	OpenTTDVehicle *(*new_rear)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(new_rear);
 	void (*company_dirty)() noexcept OPENTTD_SERVICE_DEFAULT(company_dirty);
 	void (*depot_changed)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(depot_changed);
 };
@@ -46,7 +39,6 @@ struct OpenTTDVehicleBuildServices {
 	const OpenTTDRandomServices *random;
 	const OpenTTDVehicleConstructServices *construct;
 	const OpenTTDRailConstructionServices *rail;
-	OpenTTDVehicle *(*new_ship)() noexcept OPENTTD_SERVICE_DEFAULT(new_ship);
 	void (*presentation)(OpenTTDVehicle *, VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(presentation);
 };
 struct OpenTTDVehicleCloneServices {

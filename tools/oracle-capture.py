@@ -240,6 +240,10 @@ def cargo_tables(lines: Sequence[str]) -> list[str]:
     return [row for name in ("cargo", "climate") for row in section(name, s[name])]
 
 
+def manager_faces(lines: Sequence[str]) -> list[str]:
+    return list(lines)
+
+
 def std_sort(lines: Sequence[str]) -> list[str]:
     """Each kind of keys' cases: a case's length, then its sorted IDs in rows of 16."""
     return [row for name, rows in streams(lines).items() for row in section(name, rows)]
@@ -280,6 +284,51 @@ RECIPE: dict[str, Recipe] = {
         oracle="table/cargo_const-oracle.txt",
         fixture=None,
         convert=cargo_tables,
+        # The original's strgen wrote table/strings.h into the reference build.
+        flags=(
+            "-DUNIX",
+            "-DFMT_HEADER_ONLY",
+            "-I",
+            str(probe.migration.REFERENCE_BUILD / "generated"),
+        ),
+    ),
+    "manager_faces": Recipe(
+        oracle="company_manager_face/oracle.txt",
+        fixture=None,
+        convert=manager_faces,
+        extract=(
+            (
+                "manager-faces-original.inc",
+                "src/core/random_func.cpp",
+                "uint32_t Randomizer::Next()",
+                "",
+            ),
+            (
+                "manager-faces-original.inc",
+                "src/company_cmd.cpp",
+                "static std::vector<FaceSpec> _faces;",
+                "/**\n * Get a face code representation",
+            ),
+            (
+                "manager-faces-original.inc",
+                "src/company_cmd.cpp",
+                "std::optional<CompanyManagerFace> ParseCompanyManagerFaceCode(",
+                "",
+            ),
+            (
+                "manager-faces-original.inc",
+                "src/saveload/company_sl.cpp",
+                "static const FaceVar *FindFaceVar(",
+                "",
+            ),
+            (
+                "manager-faces-original.inc",
+                "src/saveload/company_sl.cpp",
+                "CompanyManagerFace ConvertFromOldCompanyManagerFace(",
+                "",
+            ),
+        ),
+        sources=("src/core/string_consumer.cpp", "src/core/utf8.cpp"),
         # The original's strgen wrote table/strings.h into the reference build.
         flags=(
             "-DUNIX",

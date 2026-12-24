@@ -174,7 +174,7 @@ pub(crate) unsafe fn loading_vehicles_size(st: *const BaseStation) -> usize {
 ///
 /// # Safety
 /// `st` is a live owner and no queue node is borrowed.
-unsafe fn loading_vehicles_push_back(st: *mut BaseStation, vehicle: *mut VehicleRecord) {
+pub(crate) unsafe fn loading_vehicles_push_back(st: *mut BaseStation, vehicle: *mut VehicleRecord) {
     let entry = Box::into_raw(Box::new(QueueEntry {
         vehicle,
         next: std::ptr::null_mut(),
@@ -2438,7 +2438,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         let vehicles = unsafe { &*l.vehicle };
         let index = front.index();
         set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(index));
-        (unsafe { &*vehicles.maintenance }.mark_dirty)(front);
+        crate::vehicle_base::mark_dirty(front, vehicles.scheduler());
     }
     if dirty_station {
         (w.mark_tiles)(st, true);

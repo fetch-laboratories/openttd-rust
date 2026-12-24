@@ -514,12 +514,6 @@ impl VehicleOrders {
 // The owner exports. Each owner is a live, uniquely owned shell allocation: C++ deletes
 // each exactly once, after its last access, and frees no Rust allocation itself.
 
-/// `BaseConsist::ResetDepotUnbunching` for the C++ callers.
-#[expect(unsafe_code, reason = "exports an unmangled unsafe C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_consist_reset(p: *mut Consist) {
-    ConsistRef(p).reset_depot_unbunching();
-}
 /// An `OrderList`'s record, with the members' defaults and no shell: the shell's
 /// constructor publishes itself and binds the record.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -600,11 +594,6 @@ crate::abi::service_table! {
         pub base: &'static VehicleServices = &crate::test_tables::VEHICLE,
         /// `delete list`, given the list's shell.
         pub delete_list: unsafe extern "C" fn(list: *mut NativeOrderList),
-        /// `GetVehicleCannotUseStationReason(v, st)`.
-        pub get_vehicle_cannot_use_station_reason: unsafe extern "C" fn(
-            v: *mut VehicleRecord,
-            st: *const BaseStation,
-        ) -> u32,
         /// `InvalidateVehicleOrder(v, data)`.
         pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut VehicleRecord, data: i32),
         /// `OrderList::CanAllocateItem()`.
@@ -659,13 +648,13 @@ impl Leaves {
     }
     /// The command services.
     #[expect(unsafe_code, reason = "reads the process-lifetime service table")]
-    fn commands(&self) -> &'static crate::services::CommandServices {
+    pub(crate) fn commands(&self) -> &'static crate::services::CommandServices {
         // SAFETY: The station command table names the process-lifetime command table.
         unsafe { &*self.station_commands().command }
     }
     /// The native `CommandCost` at `out`, written through the shared cost services.
     #[expect(unsafe_code, reason = "reads the process-lifetime cost table")]
-    fn cost(&self, out: *mut CommandCost) -> Cost<'static> {
+    pub(crate) fn cost(&self, out: *mut CommandCost) -> Cost<'static> {
         // SAFETY: The station command table names the process-lifetime cost table.
         Cost(out, unsafe { &*self.station_commands().cost })
     }
@@ -676,10 +665,8 @@ impl Leaves {
         unsafe { &*self.vehicle_transactions }
     }
     /// The company table, for the network flags.
-    #[expect(unsafe_code, reason = "reads the process-lifetime service table")]
     fn company(&self) -> &'static crate::company::Services {
-        // SAFETY: The command table returns the process-lifetime company table.
-        unsafe { &*(((self.shared().command_post)().command)().company)() }
+        crate::command_post::company(self.shared())
     }
     /// `_networking`.
     pub(crate) fn networking(&self) -> bool {
@@ -2272,7 +2259,7 @@ fn num_orders(list: Option<OrderListRef>) -> VehicleOrderID {
 }
 
 /// `GetNumManualOrders()` of a vehicle whose resolved list is `list`: 0 without one.
-fn num_manual_orders(list: Option<OrderListRef>) -> VehicleOrderID {
+pub(crate) fn num_manual_orders(list: Option<OrderListRef>) -> VehicleOrderID {
     list.map_or(
         VehicleOrderID::from_base(0),
         OrderListRef::get_num_manual_orders,
@@ -2408,7 +2395,7 @@ fn is_ground_vehicle(v: VehicleRef) -> bool {
 }
 
 /// `SetBit` or `ClrBit` of `GVF_SUPPRESS_IMPLICIT_ORDERS` in `v->GetGroundVehicleFlags()`.
-fn assign_suppress_implicit_orders(v: VehicleRef, suppress: bool) {
+pub(crate) fn assign_suppress_implicit_orders(v: VehicleRef, suppress: bool) {
     let mut gv_flags = v.get_ground_vehicle_flags();
     assign_bit16(
         &mut gv_flags,
@@ -3058,20 +3045,6 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
         }
         current_order(v).make_loading(false);
     }
-}
-
-/// `GetVehicleCannotUseStationReason(v, st)`: get reason string why this station can't be
-/// used by the given vehicle. Returns the string explaining why the vehicle cannot use the
-/// station.
-#[expect(unsafe_code, reason = "calls the native station usability check")]
-fn get_vehicle_cannot_use_station_reason(
-    v: VehicleRef,
-    st: *const BaseStation,
-    s: &Leaves,
-) -> StringID {
-    // SAFETY: The live vehicle record and the station the caller resolved for
-    // `CanVehicleUseStation`, which the original passes on unchanged.
-    StringID::from_base(unsafe { (s.get_vehicle_cannot_use_station_reason)(v.0.as_ptr(), st) })
 }
 
 /// `OrderGoesToStation`: checks whether the order goes to a station or not, i.e. whether the
@@ -3838,7 +3811,11 @@ pub(crate) fn update_order_dest(
 
     match order.get_type() {
         OrderType::OT_GOTO_STATION => {
-            let tile = get_order_station_location(v, order.get_destination().to_station_id(), s);
+            let tile = crate::vehicle_base::get_order_station_location(
+                v,
+                order.get_destination().to_station_id(),
+                s.scheduler(),
+            );
             crate::vehicle_base::set_dest_tile(v, tile);
             return true;
         }
@@ -3912,7 +3889,11 @@ pub(crate) fn update_order_dest(
                     let destination = v.current_order().get_destination();
                     if destination != a.targetairport() {
                         /* The aircraft is now heading for a different hangar than the next in the orders */
-                        let tile = get_order_station_location(v, destination.to_station_id(), s);
+                        let tile = crate::vehicle_base::get_order_station_location(
+                            v,
+                            destination.to_station_id(),
+                            s.scheduler(),
+                        );
                         crate::vehicle_base::set_dest_tile(v, tile);
                     }
                 } else {
@@ -4001,18 +3982,9 @@ pub(crate) fn update_order_dest(
     )
 }
 
-/// `v->GetOrderStationLocation(station)`, through the station command table's binding of the
-/// virtual.
-fn get_order_station_location(v: VehicleRef, station: StationID, s: &Leaves) -> TileIndex {
-    TileIndex::from_base((s.station_commands().order_station_location)(
-        v,
-        station.base(),
-    ))
-}
-
 /// `Command<CMD_REVERSE_TRAIN_DIRECTION>::Do(DoCommandFlag::Execute, v->index, false)`.
 #[expect(unsafe_code, reason = "reads the process-lifetime transaction table")]
-fn reverse_train_direction(v: VehicleRef, s: &Leaves) {
+pub(crate) fn reverse_train_direction(v: VehicleRef, s: &Leaves) {
     // SAFETY: The maintenance table names the process-lifetime transaction table.
     let build = (unsafe { &*s.maintenance().transaction }.build)();
     let c = s.scheduler();
@@ -4250,7 +4222,7 @@ pub(crate) fn cmd_insert_order(
             if !crate::vehicle_func::can_vehicle_use_station(v, st, airports) {
                 return cost.error_extra(
                     STR_ERROR_CAN_T_ADD_ORDER,
-                    get_vehicle_cannot_use_station_reason(v, st, s),
+                    crate::vehicle_func::get_vehicle_cannot_use_station_reason(v, st, airports),
                 );
             }
             let mut u = first_shared_in(list, v);
@@ -4258,7 +4230,9 @@ pub(crate) fn cmd_insert_order(
                 if !crate::vehicle_func::can_vehicle_use_station(shared, st, airports) {
                     return cost.error_extra(
                         STR_ERROR_CAN_T_ADD_ORDER_SHARED,
-                        get_vehicle_cannot_use_station_reason(shared, st, s),
+                        crate::vehicle_func::get_vehicle_cannot_use_station_reason(
+                            shared, st, airports,
+                        ),
                     );
                 }
                 u = next_shared(shared);
@@ -5358,7 +5332,9 @@ pub(crate) fn cmd_clone_order(
                     {
                         return cost.error_extra(
                             STR_ERROR_CAN_T_COPY_SHARE_ORDER,
-                            get_vehicle_cannot_use_station_reason(dst, st, s),
+                            crate::vehicle_func::get_vehicle_cannot_use_station_reason(
+                                dst, st, airports,
+                            ),
                         );
                     }
                 }
@@ -5439,7 +5415,9 @@ pub(crate) fn cmd_clone_order(
                     if !crate::vehicle_func::can_vehicle_use_station(dst, st, airports) {
                         return cost.error_extra(
                             STR_ERROR_CAN_T_COPY_SHARE_ORDER,
-                            get_vehicle_cannot_use_station_reason(dst, st, s),
+                            crate::vehicle_func::get_vehicle_cannot_use_station_reason(
+                                dst, st, airports,
+                            ),
                         );
                     }
                 }
@@ -7073,17 +7051,6 @@ pub extern "C" fn openttd_rust_insert_order(
         s,
     );
 }
-/// `DeleteVehicleOrders`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_delete_vehicle_orders(
-    v: VehicleRef,
-    keep_orderlist: u8,
-    reset_order_indices: u8,
-    s: &'static Leaves,
-) {
-    delete_vehicle_orders(v, keep_orderlist != 0, reset_order_indices != 0, s);
-}
 /// `ProcessOrders`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -7428,12 +7395,6 @@ pub extern "C" fn openttd_rust_backup_reset(user: u32, s: &'static Leaves) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_backup_tile_clear(tile: u32, from_gui: u8, s: &'static Leaves) {
     order_backup_reset(TileIndex::from_base(tile), from_gui != 0, s);
-}
-/// `OrderBackup::ClearVehicle`, after the facade's `assert(v != nullptr)`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_backup_vehicle_clear(v: VehicleRef) {
-    order_backup_clear_vehicle(v);
 }
 
 #[cfg(test)]

@@ -53,11 +53,11 @@ impl LivePool {
         // SAFETY: The live pool's descriptor.
         unsafe { Pool::from_descriptor(PoolCore::descriptor(self.0)) }
     }
-    /// The address of the slots, which moves when the pool grows past its capacity.
+    /// The number of slots, which the pool raises when it grows.
     #[expect(unsafe_code, reason = "reads the test's own pool")]
-    fn slots(&self) -> *const crate::pool::PoolSlot {
+    fn slot_count(&self) -> usize {
         // SAFETY: As `view`.
-        unsafe { (*PoolCore::descriptor(self.0)).slots.as_slice().as_ptr() }
+        unsafe { (*PoolCore::descriptor(self.0)).slots.as_slice().len() }
     }
     #[expect(unsafe_code, reason = "drives the test's own pool")]
     fn create(&self, id: u16, facility: StationFacility) {
@@ -129,9 +129,12 @@ fn filtered_iteration_reads_the_live_pool_at_each_step() {
         pool.delete(4);
         pool.create(4, StationFacility::Train);
         pool.delete(5);
-        let before = pool.slots();
+        assert!(pool.slot_count() <= usize::from(GROWN));
         pool.create(GROWN, StationFacility::Train);
-        assert_ne!(pool.slots(), before, "the slots moved during the walk");
+        assert!(
+            pool.slot_count() > usize::from(GROWN),
+            "the pool grew during the walk"
+        );
     }
     assert_eq!(visits, [0, 2, 3, 4, GROWN]);
 }

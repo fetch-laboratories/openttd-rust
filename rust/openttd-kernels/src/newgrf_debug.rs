@@ -9,6 +9,19 @@
 //! the window table of `window_func.rs`.
 
 use crate::newgrf::GrfSpecFeature;
+use crate::vehicle_type::VehicleType;
+
+/// `GetGrfSpecFeature(VehicleType)`: get the `GrfSpecFeature` associated with a `VehicleType`,
+/// or `GSF_INVALID`.
+pub(crate) fn get_grf_spec_feature(r#type: VehicleType) -> GrfSpecFeature {
+    match r#type {
+        VehicleType::VEH_TRAIN => GrfSpecFeature::GSF_TRAINS,
+        VehicleType::VEH_ROAD => GrfSpecFeature::GSF_ROADVEHICLES,
+        VehicleType::VEH_SHIP => GrfSpecFeature::GSF_SHIPS,
+        VehicleType::VEH_AIRCRAFT => GrfSpecFeature::GSF_AIRCRAFT,
+        _ => GrfSpecFeature::GSF_INVALID,
+    }
+}
 
 /// `DeleteNewGRFInspectWindow`: delete inspect window for a given feature and index. The
 /// index is normally an in-game location/identifier, such as a `TileIndex` or an

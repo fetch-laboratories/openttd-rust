@@ -9,8 +9,6 @@ use crate::vehicle_type::VehicleType;
 #[repr(C)]
 pub struct Services {
     pub refit: &'static refit::Services,
-    pub new_train: extern "C" fn() -> VehicleRef,
-    pub new_road: extern "C" fn() -> VehicleRef,
 }
 impl Services {
     /// `Vehicle::UpdatePosition` of a live vehicle.
@@ -61,7 +59,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         match kind {
             VehicleType::VEH_TRAIN => {
                 let front = crate::train::Handle::from_vehicle(first);
-                let t = (s.new_train)();
+                let t = (c.vehicles.new_vehicle)(VehicleType::VEH_TRAIN);
                 // SAFETY: New and previous records are live through assembly.
                 unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), t.0.as_ptr()) };
                 v = t;
@@ -86,7 +84,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
             VehicleType::VEH_ROAD => {
                 // `RoadVehicle::From(first)`'s type assertion.
                 native_assert!(first.r#type() == VehicleType::VEH_ROAD);
-                let t = (s.new_road)();
+                let t = (c.vehicles.new_vehicle)(VehicleType::VEH_ROAD);
                 // SAFETY: New and previous records are live through assembly.
                 unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), t.0.as_ptr()) };
                 v = t;
@@ -245,6 +243,6 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleArticulatedServices" ["probe"] => Services {
-        refit, new_train, new_road,
+        refit,
     };
 }

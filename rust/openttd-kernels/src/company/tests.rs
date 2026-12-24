@@ -961,20 +961,19 @@ mod competitor_tests {
 /// is the slot every allocation takes.
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod startup_tests {
+    use crate::command_type::Commands;
     use crate::company::*;
-    use crate::company_type::CompanyManagerFace;
     use crate::news_func::testing::Effect;
     use crate::test_tables::{
-        COMMAND_COSTS, COMMAND_POST, COMPANY, COMPANY_IDENTITY, ENGINE, FACES, FINANCE, MOVEMENT,
-        NETWORK_CLIENT, NETWORK_COMMAND, NETWORK_FRAME, OBJECTIVES, SHARED, TYPE_AVAILABILITY,
+        COMMAND_COSTS, COMMAND_POST, COMPANY, COMPANY_IDENTITY, ENGINE, FINANCE, MOVEMENT,
+        NETWORK_CLIENT, NETWORK_COMMAND, NETWORK_FRAME, NETWORK_TCP, OBJECTIVES, SHARED,
+        TYPE_AVAILABILITY,
     };
     use std::cell::{Cell, RefCell};
 
     const ID: u8 = 2;
     thread_local! {
         static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-        /// Company 2's native face bits.
-        static FACE_BITS: Cell<u32> = const { Cell::new(0) };
         /// The company pool, which holds company 2 once allocated.
         static POOL: Cell<*mut crate::test_kit::TestCompanies> =
             Cell::new(crate::test_kit::TestCompanies::new().leak());
@@ -1048,37 +1047,10 @@ mod startup_tests {
     extern "C" fn company_identity() -> *const crate::company_identity::Services {
         IDENTITY.get()
     }
-    extern "C" fn face(_: *mut OpenTTDCompany) -> *mut CompanyManagerFace {
-        std::ptr::without_provenance_mut(1)
-    }
-    extern "C" fn face_bits(_: *mut CompanyManagerFace) -> *mut u32 {
-        FACE_BITS.with(Cell::as_ptr)
-    }
     extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
         size
     }
     extern "C" fn no_draw(_: *mut std::ffi::c_void) -> u32 {
-        0
-    }
-    extern "C" fn one_style() -> u32 {
-        1
-    }
-    extern "C" fn no_vars(_: u32) -> crate::company_manager_face::FaceVars {
-        crate::company_manager_face::FaceVars {
-            data: std::ptr::null(),
-            size: 0,
-        }
-    }
-    extern "C" fn face_spec(_: u32) -> *const crate::company_manager_face::FaceSpec {
-        std::ptr::without_provenance(1)
-    }
-    extern "C" fn set_style(_: *mut CompanyManagerFace, _: u32) {}
-    extern "C" fn set_style_label(
-        _: *mut CompanyManagerFace,
-        _: *const crate::company_manager_face::FaceSpec,
-    ) {
-    }
-    extern "C" fn style(_: *mut CompanyManagerFace) -> u32 {
         0
     }
     extern "C" fn legend() {
@@ -1162,9 +1134,9 @@ mod startup_tests {
         trace(format!("allocate, ai {is_ai}"));
         c.record()
     }
-    extern "C" fn parse_face(_: *mut OpenTTDCompany) -> bool {
-        trace("parse face");
-        false
+    /// `_company_manager_face`: style 1 with valid bits of its own.
+    extern "C" fn favourite() -> ByteSpan {
+        ByteSpan::of(b"default/face2:1048608")
     }
     /// The settings of company `id`'s record, as Rust resolved them.
     fn record_settings(id: u8) -> *mut crate::settings_table::CompanySettings {
@@ -1184,19 +1156,55 @@ mod startup_tests {
     }
     /// The colour map the fixture's vehicle holds until `ResetVehicleColourMap`.
     const COLOURED_MAP: crate::gfx_type::PaletteID = 0x305;
-    #[expect(unsafe_code, reason = "reads the fixture's live vehicle record")]
-    extern "C" fn send_face(c: *mut OpenTTDCompany) {
-        assert_eq!(c, handle());
+    /// The favourite face's command on its way to the server: the packet's company, command and
+    /// error message, its arguments (the style, then the bits) and the null callback.
+    #[expect(
+        unsafe_code,
+        reason = "reads the packet and the fixture's live vehicle record"
+    )]
+    extern "C" fn enqueue(
+        _: *mut crate::network_tcp::NetworkTCPSocketHandler,
+        p: *mut crate::packet::State,
+    ) {
+        // SAFETY: The live packet the sender passes.
+        let packet = unsafe { std::slice::from_raw_parts((*p).data, (*p).size) };
+        let vehicle = COLOURED.get().expect("the fixture's vehicle");
+        let command = Commands::CMD_SET_COMPANY_MANAGER_FACE.to_underlying();
+        let mut expected = vec![ID, command, 0, 0, 0, 8, 0];
+        expected.extend(1_u32.to_le_bytes());
+        expected.extend(1_048_608_u32.to_le_bytes());
+        expected.push(0);
+        assert_eq!(packet[3..], expected, "after the size and the type");
         assert_eq!((LOCAL.get(), CURRENT.get()), (ID, ID));
         // `SetLocalCompany` ends with `ResetVehicleColourMap`: trace a reset seen here, then
         // seed the colour map again.
-        let vehicle = COLOURED.get().expect("the fixture's vehicle");
         // SAFETY: The fixture's vehicle lives for the test process.
         if unsafe { (*vehicle.0.as_ptr()).colourmap } == crate::sprites::PAL_NONE {
             trace("colourmap");
             vehicle.set_colourmap(COLOURED_MAP);
         }
         trace("face");
+    }
+    extern "C" fn no_callback(_: usize) -> *const std::ffi::c_void {
+        std::ptr::null()
+    }
+    extern "C" fn unpacks(_: u8, _: usize) -> bool {
+        true
+    }
+    extern "C" fn client_game() -> *mut crate::network_socket::GameSocket {
+        Box::into_raw(Box::new(crate::network_socket::GameSocket {
+            base: std::ptr::null_mut(),
+            game: std::ptr::null_mut(),
+            incoming: std::ptr::null_mut(),
+            last_packet_ns: 0,
+            outgoing: std::ptr::null_mut(),
+            pending: false,
+            role: 0,
+            server: std::ptr::null_mut(),
+            status: 0,
+            sync: std::ptr::null_mut(),
+            tcp: std::ptr::null_mut(),
+        }))
     }
     extern "C" fn sync(settings: *const crate::settings_table::CompanySettings) {
         assert_eq!(settings, record_settings(CURRENT.get()).cast_const());
@@ -1230,23 +1238,12 @@ mod startup_tests {
     ) -> &'static crate::company_identity::Services {
         let identity = leak(crate::company_identity::Services {
             shared,
-            faces: leak(crate::company_manager_face::Services {
-                count: one_style,
-                vars: no_vars,
-                spec: face_spec,
-                set_style,
-                set_style_label,
-                style,
-                bits: face_bits,
-                ..FACES
-            }),
             groups: {
                 // One vehicle whose colour map `ResetVehicleColourMap` resets.
                 let (groups, vehicle) = crate::test_tables::groups_over_one_vehicle(COLOURED_MAP);
                 COLOURED.set(Some(vehicle));
                 groups
             },
-            face,
             pool: pool().slot(),
             randomizer: Box::into_raw(Box::new(crate::random_func::Randomizer::default())),
             build_owner_legend: legend,
@@ -1289,10 +1286,9 @@ mod startup_tests {
             engines,
             network_server: server,
             allocate_company: allocate,
-            parse_company_manager_face: parse_face,
+            company_manager_face: favourite,
             set_default_company_settings: default_settings,
             network_admin_company_new: admin_new,
-            send_company_manager_face: send_face,
             sync_company_settings: sync,
             close_construction_windows: close_construction,
             ..COMPANY
@@ -1305,11 +1301,20 @@ mod startup_tests {
                 ..*s
             }),
             network: network_frame,
+            callback: no_callback,
+            callback_count: 1,
+            has_unpack: unpacks,
             ..NETWORK_COMMAND
         });
         NETWORK.set(command);
         FRAME.set(leak(crate::network_frame::Services {
             command,
+            client_game,
+            packet: crate::packet::test_services(),
+            tcp: leak(crate::network_tcp::Services {
+                packet_enqueue: enqueue,
+                ..NETWORK_TCP
+            }),
             client: leak(crate::network_client::Services {
                 own_client_id: OWN_CLIENT.with(Cell::as_ptr),
                 ..NETWORK_CLIENT
@@ -1536,6 +1541,22 @@ mod startup_tests {
         });
     }
 
+    /// A human's company in a single player game takes the favourite face.
+    #[test]
+    fn offline_human_startup_takes_the_favourite_face() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        colour_scope(|| {
+            let s = services(false, false);
+            let c = do_startup_new_company(s, std::ptr::null_mut(), false, CompanyID::Invalid);
+            let face = CompanyRef(c.unwrap()).edit_face(|face| *face);
+            assert_eq!(
+                (face.style, face.bits, face.label()),
+                (1, 1_048_608, &b"default/face2"[..])
+            );
+            finish();
+        });
+    }
+
     /// A network client's new company switches the local company before the face and
     /// settings sync, and only when the client asked for it.
     #[test]
@@ -1758,22 +1779,21 @@ mod evidence_tests {
                 .map(|&p| crate::vehicle::VehicleRef(std::ptr::NonNull::new(p.cast()).unwrap()))
         })
     }
-    extern "C" fn destroy_vehicle(v: crate::vehicle::VehicleRef) {
+    /// The end of each part's deletion: the part leaves the pool.
+    fn destroy_vehicle(slot: &str, v: crate::vehicle::VehicleRef) {
+        if slot != "destroy" {
+            return;
+        }
         let id = v.index().base();
         trace(format!("destroy vehicle {id}"));
-        // `delete v` of a head frees its chain: each part leaves the pool.
-        let mut part = v.0.as_ptr().cast::<crate::vehicle_base::VehicleRecord>();
-        while !part.is_null() {
-            let next = read_field!(part, next);
-            VEHICLES.with_borrow_mut(|all| {
-                for slot in all.iter_mut().filter(|p| **p == part) {
-                    *slot = std::ptr::null_mut();
-                }
-            });
-            // SAFETY: The test's own record, out of the pool and no longer referenced.
-            unsafe { crate::vehicle_base::VehicleRecord::delete(part) };
-            part = next;
-        }
+        let part = v.0.as_ptr();
+        VEHICLES.with_borrow_mut(|all| {
+            for slot in all.iter_mut().filter(|p| **p == part) {
+                *slot = std::ptr::null_mut();
+            }
+        });
+        // SAFETY: The test's own record, out of the pool and no longer referenced.
+        unsafe { crate::vehicle_base::VehicleRecord::delete(part) };
     }
     extern "C" fn screen_dirty() {
         trace("screen");
@@ -1876,37 +1896,54 @@ mod evidence_tests {
     }
 
     use crate::test_kit::leak;
-    fn shared() -> &'static crate::services::Services {
+    use crate::vehicle::lifecycle::tests::tables;
+    /// The shared table without its movement table, which the deletion does not reach.
+    fn statics() -> crate::services::Services {
         static MAX: u16 = 500;
         static FINITE: bool = false;
+        crate::services::Services {
+            current_company,
+            local_company,
+            vehicle_next,
+            screen_dirty,
+            company_identity,
+            station_pool: station_pool(),
+            station_commands,
+            map: crate::map_func::fixture::statics(),
+            settings: leak(crate::settings_type::SettingAddresses {
+                infinite_money: &raw const FINITE,
+                max_trains: &raw const MAX,
+                max_roadveh: &raw const MAX,
+                max_ships: &raw const MAX,
+                max_aircraft: &raw const MAX,
+                ..crate::settings_type::SettingAddresses::NULL
+            }),
+            ..SHARED
+        }
+    }
+    fn shared() -> &'static crate::services::Services {
         thread_local! {
             static TABLE: &'static crate::services::Services = leak(crate::services::Services {
-                current_company,
-                local_company,
-                vehicle_next,
-                screen_dirty,
-                company_identity,
-                station_pool: station_pool(),
-                station_commands,
-                map: crate::map_func::fixture::statics(),
-                settings: leak(crate::settings_type::SettingAddresses {
-                    infinite_money: &raw const FINITE,
-                    max_trains: &raw const MAX,
-                    max_roadveh: &raw const MAX,
-                    max_ships: &raw const MAX,
-                    max_aircraft: &raw const MAX,
-                    ..crate::settings_type::SettingAddresses::NULL
-                }),
                 movement: leak(crate::movement::MovementServices {
-                    vehicle: leak(crate::vehicle::VehicleServices {
-                        newgrf,
-                        destroy: destroy_vehicle,
-                        ..VEHICLE
+                    vehicle: tables::vehicles(&tables::Parts {
+                        base: crate::vehicle::VehicleServices {
+                            newgrf,
+                            ..VEHICLE
+                        },
+                        identity: leak(crate::company_identity::Services {
+                            pool: pool().slot(),
+                            ..COMPANY_IDENTITY
+                        }),
+                        groups: leak(crate::fleet::GroupServices {
+                            shared: leak(statics()),
+                            ..FLEET_GROUPS
+                        }),
+                        ..tables::Parts::new(leak(statics()), destroy_vehicle)
                     }),
                     train: &crate::test_tables::TRAIN_LEAVES,
                     ..MOVEMENT
                 }),
-                ..SHARED
+                ..statics()
             });
         }
         TABLE.with(|t| *t)
@@ -2359,7 +2396,8 @@ mod evidence_tests {
         let initial = RATING_INITIAL as i16;
         // A deletion: no ratings move, the rights end, the group goes and the station is
         // nobody's; the company holds the jackpot while its property is removed. Of its
-        // two-part train, only the part with no previous link, the head, is deleted.
+        // two-part train, the walk deletes the head, whose deletion takes the second part
+        // first.
         let mut world = World::new();
         world.town(0b010, [0, 500, 0], 1, 3);
         world.town(0b011, [100, 700, 0], 2, 5);
@@ -2390,7 +2428,9 @@ mod evidence_tests {
                 (0b001, 100, initial, 2, 5)
             ]
         );
-        assert_eq!(traced(), ["destroy vehicle 0", "screen"].map(str::to_owned));
+        let mut steps = traced();
+        steps.retain(|s| s.starts_with("destroy") || s == "screen");
+        assert_eq!(steps, ["destroy vehicle 1", "destroy vehicle 0", "screen"]);
         assert!(crate::group::GroupRef::iterate().next().is_none());
         assert_eq!(station_owner(), Owner::OWNER_NONE);
         assert_eq!(read_field!(finances_of(1), money), (u64::MAX >> 2) as i64);
@@ -2765,9 +2805,6 @@ mod evidence_tests {
     extern "C" fn takeover_orders() -> *const crate::orders::Leaves {
         TAKEOVER_ORDERS.get()
     }
-    extern "C" fn never(_: crate::vehicle::VehicleRef) -> bool {
-        false
-    }
     /// The vehicle's stored service interval, traced with the current company where its
     /// details window is marked dirty, after the store.
     fn interval_at_details(effect: &crate::window_func::testing::Effect) {
@@ -2825,7 +2862,6 @@ mod evidence_tests {
         let base = services();
         let vehicles = leak(crate::vehicle::VehicleServices {
             newgrf: takeover_newgrf,
-            destroy: destroy_vehicle,
             orders: takeover_orders,
             maintenance: leak(crate::vehicle::maintenance::Services {
                 ..crate::test_tables::MAINTENANCE
@@ -2843,7 +2879,6 @@ mod evidence_tests {
         });
         let groups = leak(crate::fleet::GroupServices {
             vehicles,
-            is_engine_countable: never,
             ..*base.identity.groups
         });
         // The vehicle pool: each of `SHELLS` in the slot of its index.

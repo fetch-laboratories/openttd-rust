@@ -35,7 +35,6 @@ pub struct Services {
     pub random: &'static RandomServices,
     pub construct: &'static construct::Services,
     pub rail: &'static rail::Services,
-    pub new_ship: extern "C" fn() -> VehicleRef,
     pub presentation: extern "C" fn(VehicleRef, VehicleType),
 }
 
@@ -380,7 +379,7 @@ crate::abi::layouts! {
     "OpenTTDVehicleBuildResult" ["probe"] => Result { id, capacity, };
     "OpenTTDVehicleBuildServices" ["probe"] => Services {
         refit, mass, random,
-        construct, rail, new_ship,
+        construct, rail,
         presentation,
     };
 }

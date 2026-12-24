@@ -11,13 +11,11 @@
 #define COMPANY_MANAGER_FACE_H
 
 #include "core/random_func.hpp"
-#include "core/bitmath_func.hpp"
 #include "strings_type.h"
 #include "company_type.h"
 #include "gfx_type.h"
-
-#include "table/strings.h"
 #include "rust/company_face_ffi.h"
+#include "abi-record-company_manager_face.h"
 
 enum class FaceVarType : uint8_t {
 	Sprite,
@@ -25,98 +23,65 @@ enum class FaceVarType : uint8_t {
 	Toggle,
 };
 
-/** Information about the valid values of CompanyManagerFace bitgroups as well as the sprites to draw */
-struct FaceVar {
-	FaceVarType type;
-	uint8_t position; ///< Position in UI.
-	uint8_t offset; ///< Offset in bits into the CompanyManagerFace
-	uint8_t length; ///< Number of bits used in the CompanyManagerFace
-	uint8_t valid_values; ///< The number of valid values
-	std::variant<SpriteID, uint64_t, std::pair<uint64_t, uint64_t>> data; ///< The first sprite
-	StringID name = STR_NULL;
-
-	/**
-	 * Gets the company manager's face bits.
-	 * @param cmf The face to extract the bits from.
-	 * @return the requested bits
-	 */
-	inline uint GetBits(const CompanyManagerFace &cmf) const
-	{
-		return openttd_rust_face_get_bits(&GetRustFaceServices(), this, &cmf);
-	}
-
-	/**
-	 * Sets the company manager's face bits.
-	 * @param cmf The face to write the bits to.
-	 * @param val The new value.
-	 */
-	inline void SetBits(CompanyManagerFace &cmf, uint val) const
-	{
-		openttd_rust_face_set_bits(&GetRustFaceServices(), this, &cmf, val);
-	}
-
-	/**
-	 * Increase/Decrease the company manager's face variable by the given amount.
-	 * The value wraps around to stay in the valid range.
-	 * @param cmf The face to write the bits to.
-	 * @param amount the amount to change the value
-	 */
-	inline void ChangeBits(CompanyManagerFace &cmf, int8_t amount) const
-	{
-		openttd_rust_face_change_bits(&GetRustFaceServices(), this, &cmf, amount);
-	}
-
-	/**
-	 * Checks whether the company manager's face bits have a valid range
-	 * @param cmf The face to check.
-	 * @return true if and only if the bits are valid
-	 */
-
-	/**
-	 * Scales a company manager's face bits variable to the correct scope
-	 * @param vars The face variables of the face style.
-	 * @pre val < (1U << length), i.e. val has a value of 0..2^(bits used for this variable)-1
-	 * @return the scaled value
-	 */
-	inline uint ScaleBits(uint val) const
-	{
-		return openttd_rust_face_scale_bits(&GetRustFaceServices(), this, val);
-	}
-
-	/**
-	 * Gets the sprite to draw.
-	 * @param cmf The face to extract the data from
-	 * @pre vars[var].type == FaceVarType::Sprite.
-	 * @return sprite to draw
-	 */
-	inline SpriteID GetSprite(const CompanyManagerFace &cmf) const
-	{
-		assert(this->type == FaceVarType::Sprite);
-		return std::get<SpriteID>(this->data) + this->GetBits(cmf);
-	}
-};
+#include "abi-record-company_face.h"
 
 using FaceVars = std::span<const FaceVar>;
 
-struct FaceSpec {
-	std::string label;
-	std::variant<FaceVars, std::vector<FaceVar>> face_vars;
+/**
+ * Gets the company manager's face bits.
+ * @param var The face variable.
+ * @param cmf The face to extract the bits from.
+ * @return the requested bits
+ */
+inline uint GetFaceVarBits(const FaceVar &var, const CompanyManagerFace &cmf)
+{
+	return openttd_rust_face_get_bits(&var, &cmf);
+}
 
-	inline FaceVars GetFaceVars() const
-	{
-		struct visitor {
-			FaceVars operator()(FaceVars vars) const { return vars; }
-			FaceVars operator()(const std::vector<FaceVar> &vars) const { return vars; }
-		};
-		return std::visit(visitor{}, this->face_vars);
-	}
-};
+/**
+ * Increase/Decrease the company manager's face variable by the given amount.
+ * The value wraps around to stay in the valid range.
+ * @param var The face variable.
+ * @param cmf The face to write the bits to.
+ * @param amount the amount to change the value
+ */
+inline void ChangeFaceVarBits(const FaceVar &var, CompanyManagerFace &cmf, int8_t amount)
+{
+	openttd_rust_face_change_bits(&var, &cmf, amount);
+}
 
-void ResetFaces();
-uint GetNumCompanyManagerFaceStyles();
-std::optional<uint> FindCompanyManagerFaceLabel(std::string_view label);
-const FaceSpec *GetCompanyManagerFaceSpec(uint style_index);
-FaceVars GetCompanyManagerFaceVars(uint style_index);
+/**
+ * Gets the sprite to draw.
+ * @param var The face variable.
+ * @param cmf The face to extract the data from
+ * @pre var.type == FaceVarType::Sprite.
+ * @return sprite to draw
+ */
+inline SpriteID GetFaceVarSprite(const FaceVar &var, const CompanyManagerFace &cmf)
+{
+	assert(var.type == FaceVarType::Sprite);
+	return var.data.first_sprite + GetFaceVarBits(var, cmf);
+}
+
+/**
+ * Get the number of company manager face styles.
+ * @return Number of face styles.
+ */
+inline uint GetNumCompanyManagerFaceStyles()
+{
+	return openttd_rust_face_count();
+}
+
+/**
+ * Get the face variables for a face style.
+ * @param style Face style to get variables for.
+ * @return Variables for the face style.
+ */
+inline FaceVars GetCompanyManagerFaceVars(uint style)
+{
+	const OpenTTDFaceVars vars = openttd_rust_face_vars(style);
+	return {vars.data, vars.size};
+}
 
 /**
  * Get a bitmask of currently active face variables.
@@ -127,7 +92,7 @@ FaceVars GetCompanyManagerFaceVars(uint style_index);
  */
 inline uint64_t GetActiveFaceVars(const CompanyManagerFace &cmf, FaceVars vars)
 {
-	return openttd_rust_face_active(&GetRustFaceServices(), cmf.bits, {vars.data(), vars.size()});
+	return openttd_rust_face_active(&cmf, {vars.data(), vars.size()});
 }
 
 /**
@@ -137,7 +102,7 @@ inline uint64_t GetActiveFaceVars(const CompanyManagerFace &cmf, FaceVars vars)
  */
 inline void ScaleAllCompanyManagerFaceBits(CompanyManagerFace &cmf, FaceVars vars)
 {
-	openttd_rust_face_scale(&GetRustFaceServices(), &cmf, {vars.data(), vars.size()});
+	openttd_rust_face_scale(&cmf, {vars.data(), vars.size()});
 }
 
 /**
@@ -148,12 +113,31 @@ inline void ScaleAllCompanyManagerFaceBits(CompanyManagerFace &cmf, FaceVars var
  */
 inline void RandomiseCompanyManagerFaceBits(CompanyManagerFace &cmf, FaceVars vars, Randomizer &randomizer)
 {
-	openttd_rust_face_random_bits(&GetRustFaceServices(), &cmf, {vars.data(), vars.size()}, &randomizer);
+	openttd_rust_face_random_bits(&cmf, {vars.data(), vars.size()}, &randomizer);
 }
 
-void SetCompanyManagerFaceStyle(CompanyManagerFace &cmf, uint style);
-void RandomiseCompanyManagerFace(CompanyManagerFace &cmf, Randomizer &randomizer);
-uint32_t MaskCompanyManagerFaceBits(const CompanyManagerFace &cmf, FaceVars vars);
+/**
+ * Set a company face style.
+ * Changes both the style index and the label.
+ * @param cmf The CompanyManagerFace to change.
+ * @param style The style to set.
+ */
+inline void SetCompanyManagerFaceStyle(CompanyManagerFace &cmf, uint style)
+{
+	openttd_rust_face_style(&cmf, style);
+}
+
+/**
+ * Completely randomise a company manager face, including style.
+ * @note randomizer should passed be appropriate for server-side or client-side usage.
+ * @param cmf The CompanyManagerFace to randomise.
+ * @param randomizer The randomizer to use.
+ */
+inline void RandomiseCompanyManagerFace(CompanyManagerFace &cmf, Randomizer &randomizer)
+{
+	openttd_rust_face_random(&cmf, &randomizer);
+}
+
 std::string FormatCompanyManagerFaceCode(const CompanyManagerFace &cmf);
 std::optional<CompanyManagerFace> ParseCompanyManagerFaceCode(std::string_view str);
 
