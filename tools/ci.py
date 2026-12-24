@@ -73,6 +73,9 @@ from ci_queue import (
 from ci_queue import (
     queue_position as queue_position,
 )
+from ci_queue import (
+    unmergeable as unmergeable,
+)
 from ci_review_gate import (
     FOUND_BY_NONE as FOUND_BY_NONE,
 )
@@ -1611,11 +1614,72 @@ def out_of_queue(repository: str, pulls: Sequence[int]) -> list[int]:
     ]
 
 
+def dequeue(repository: str, pr: int) -> None:
+    node = api(repository, f"pulls/{pr}")["node_id"]
+    gh("api", "graphql", "-f", f"query={DEQUEUE}", "-f", f"id={node}")
+
+
+def queue_clash(repository: str, pr: int, head: str) -> str | None:
+    """Why the head cannot merge behind the PRs queued ahead of it, with what to
+    do, or None. GitHub's mergeability compares with the protected branch alone
+    (#1380)."""
+    try:
+        queue = branch_queue(repository, PROTECTED_REF)
+    except QueueUnread as error:
+        raise ValueError(f"{error}; run it again") from error
+    entries = sorted(queue.entries, key=lambda entry: entry["position"])
+    numbers = [entry["number"] for entry in entries]
+    ahead = numbers[: numbers.index(pr)] if pr in numbers else numbers
+    if not ahead:
+        return None
+    run = partial(vcs.git, cwd=CHECKOUT)
+    remote = stacked_base.read_remote(run)
+    heads = [(n, remote.pulls[n]) for n in ahead if n in remote.pulls]
+    found = stacked_base.queue_clash(run, remote.tip, head, heads)
+    if found is None:
+        return None
+    number, files = found
+    if number is None:
+        return conflict("run enqueue again")
+    return (
+        f"PR #{pr} conflicts with PR #{number}, which is queued ahead of it, in "
+        f"{', '.join(files)}. Merge #{number}'s head {remote.pulls[number]} into its "
+        "branch (docs/workflow.md, Integration, step 1), push, wait for Quick and "
+        "run enqueue again"
+    )
+
+
+def refuse_clash(repository: str, pr: int, head: str) -> None:
+    if reason := queue_clash(repository, pr, head):
+        raise ValueError(reason)
+
+
+def leave_clash(repository: str, pr: int) -> QueueConflict:
+    """Take a PR that GitHub cannot merge behind the queue out of it, and say what
+    it conflicts with."""
+    reason = None
+    # What it conflicts with is advice: it leaves the queue without it too.
+    with contextlib.suppress(ValueError, subprocess.CalledProcessError):
+        head = api(repository, f"pulls/{pr}")["head"]["sha"]
+        reason = queue_clash(repository, pr, head)
+    dequeue(repository, pr)
+    return QueueConflict(
+        f"PR #{pr} taken out of the merge queue, where GitHub read it as "
+        "UNMERGEABLE. "
+        + (
+            reason
+            or "Merge the head of the PR it conflicts with, one that was queued ahead "
+            f"of it, or origin/{PROTECTED_REF} once that has merged, into its branch "
+            "(docs/workflow.md, Integration, step 1), push, wait for Quick and run "
+            "enqueue again"
+        )
+    )
+
+
 def leave_queue(repository: str, pr: int, lost: list[int]) -> QueueRemoved:
     """Take a PR out of the queue after one it stacks on left, and cancel its
     group's runs, which can only fail."""
-    node = api(repository, f"pulls/{pr}")["node_id"]
-    gh("api", "graphql", "-f", f"query={DEQUEUE}", "-f", f"id={node}")
+    dequeue(repository, pr)
     for run in queue_runs(repository, pr):
         if run["status"] != "completed":
             gh("run", "cancel", str(run["id"]), "--repo", repository)
@@ -1645,6 +1709,8 @@ def queue_wait(
         # with a queue entry is left to GitHub, which removes it (exit 3).
         if conflicting(pull) and (error := queue_conflict(repository, pr)):
             raise error
+        if unmergeable(pull):
+            raise leave_clash(repository, pr)
         # A merging PR reads for a moment as open and out of the queue before it
         # reads as merged, so a removal counts once a second read confirms it.
         state = queue_position(pull)
@@ -3103,6 +3169,7 @@ def enqueue(args: argparse.Namespace) -> str:
     # The base can move during the reads and the wait; --match-head-commit sees
     # only the head.
     pull_checks(args.pr, still_at(repository, args.pr, head))
+    refuse_clash(repository, args.pr, head)
     merge_pull(repository, args.pr, head)
     state = queue_state(repository, args.pr)
     if entry := state["mergeQueueEntry"]:

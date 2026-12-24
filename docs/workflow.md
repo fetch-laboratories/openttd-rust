@@ -18,7 +18,7 @@ A substantive change gets a fork issue, a branch/worktree from `rust-migration`,
 
 ## Commits and pushes
 
-- Before non-docs pushes, run `python3 tools/preflight.py` in the background (compares against merge base, like Quick). Draft checkpoint without stamp: `PREFLIGHT_CHECKPOINT='what is incomplete' git push` (`gh pr ready PR --undo` first if ready).
+- Before non-docs pushes, run `python3 tools/preflight.py` in the background (compares against merge base, like Quick). When a step fails for a reason outside the commit, rerun it with `--step NAME` at the same head and merge base with a clean tree: once every step's latest result is a pass, the head gets its stamp (#1383). Draft checkpoint without stamp: `PREFLIGHT_CHECKPOINT='what is incomplete' git push` (`gh pr ready PR --undo` first if ready).
 - Use a commit title prefix accepted by `commit-msg`. End every fidelity/crash fix with `Found-by:` (`review`, `scenario NAME`, `comparison TOOL`, `unit test`, `CI JOB`, `deep check`, `user`) in the last paragraph with `Co-Authored-By:` (no blank line between).
 
 ## PR lifecycle

@@ -25,7 +25,7 @@ from functools import partial
 from pathlib import Path
 from subprocess import CompletedProcess
 from types import ModuleType, SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
 import git_hooks
@@ -1594,18 +1594,188 @@ class StampTests(unittest.TestCase):
             base = preflight_stamp.git("rev-parse", "HEAD")
             head = commit(repo, "Add: Work", {"tools/y.py": "y = 1\n"})
             options = preflight.argparse.Namespace(step=None)
-            for step, warning, checked, against, expected in (
-                (["Rust"], "", head, base, "--step ran a subset"),
-                (None, "changed", head, base, "tracked files differ"),
-                (None, "", base, base, "not the checked-out commit"),
-                (None, "", head, head, "is not on origin/rust-migration"),
-                (None, "", head, base, "stamp: recorded"),
-            ):
-                with self.subTest(expected=expected):
-                    options.step = step
-                    message = preflight.stamp(options, against, checked, warning)
-                    self.assertIn(expected, message)
+            with patch.object(preflight.migration, "COMMON_LOCAL", repo / ".local"):
+                results = preflight.Results(base, head, [preflight.Step("Rust", [])])
+                for passed, warning, checked, against, expected in (
+                    (False, "", head, base, "not passed at this head: Rust"),
+                    (True, "changed", head, base, "tracked files differ"),
+                    (True, "", base, base, "not the checked-out commit"),
+                    (True, "", head, head, "is not on origin/rust-migration"),
+                    (True, "", head, base, "stamp: recorded"),
+                ):
+                    with self.subTest(expected=expected):
+                        results.update({"Rust": passed}, "1", anew=True)
+                        message = preflight.stamp(
+                            options, against, checked, warning, results
+                        )
+                        self.assertIn(expected, message)
             self.assertEqual((preflight_stamp.stamp_for(head) or {}).get("base"), base)
+
+    @contextmanager
+    def steps_at(self, repo: Path) -> Generator[Callable[..., str]]:
+        """Runs preflight.main on steps Q1 and Q2, the commit checker and the probe
+        step, each of which passes unless its name is in `failing`; returns what
+        it printed. The names and commands of Q1 and Q2 can be given."""
+        (repo / ".git/info/exclude").write_text(".local/\nfail-*\n")
+        clock = iter(range(1000))
+        check = 'test ! -e "fail-$0"'
+
+        def run(
+            *argv: str,
+            failing: str = "",
+            quick: tuple[str, ...] = ("Q1", "Q2"),
+            body: str = "",
+        ) -> str:
+            for old in repo.glob("fail-*"):
+                old.unlink()
+            for name in failing.split():
+                (repo / f"fail-{name}").write_text("")
+
+            def step(name: str, command: str) -> preflight.Step:
+                return preflight.Step(name, ["sh", "-c", check + command, name[:6]])
+
+            listed = [step(name, body) for name in quick]
+            with (
+                patch.object(preflight, "workflow_steps", lambda *_: list(listed)),
+                patch.object(
+                    preflight, "commit_step", lambda *_: step(preflight.COMMITS, "")
+                ),
+                patch.object(preflight, "PROBES", "Probes"),
+                patch.object(preflight, "hooks_checkout"),
+                patch.object(preflight, "stale", return_value=""),
+                patch.object(preflight.migration, "LOCAL", repo / ".local"),
+                patch.object(preflight.migration, "COMMON_LOCAL", repo / ".local"),
+                patch.object(
+                    preflight.time, "strftime", lambda *_: f"run-{next(clock)}"
+                ),
+                patch.object(sys, "argv", ["preflight.py", "--jobs", "1", *argv]),
+                patch("sys.stdout", new_callable=io.StringIO) as out,
+            ):
+                preflight.main()
+            return out.getvalue()
+
+        yield run
+
+    def stamped(self) -> bool:
+        return preflight_stamp.stamp_for("HEAD") is not None
+
+    def test_rerunning_the_failed_steps_completes_the_stamp(self) -> None:
+        """#1383: 60 of 61 steps had passed when a flaky one cost a full rerun."""
+        with scratch_repo() as repo, self.steps_at(repo) as run:
+            commit(repo, "Add: Work", {"tools/compile-check.py": "pass\n"})
+            run(failing="Q1 Q2")
+            self.assertIn("no stamp: not passed at this head: Q2", run("--step", "Q1"))
+            self.assertFalse(self.stamped())
+            text = run("--step", "Q2")
+            self.assertTrue(self.stamped())
+            self.assertEqual(len(re.findall(r"^from run ", text, re.M)), 3, text)
+            self.assertRegex(text, r"(?m)^from run run-\d+: Q2$")
+
+    def test_the_latest_result_of_a_step_counts(self) -> None:
+        with scratch_repo() as repo, self.steps_at(repo) as run:
+            commit(repo, "Add: Work", {"tools/compile-check.py": "pass\n"})
+            run(failing="Q1")
+            # A rerun that fails names what is missing too.
+            self.assertIn(
+                "no stamp: not passed at this head: Q1, Q2",
+                run("--step", "Q2", failing="Q2"),
+            )
+            self.assertIn("at this head: Q2", run("--step", "Q1"))
+            self.assertFalse(self.stamped())
+            # A full run starts anew: nothing before it counts.
+            run("--step", "Q2")
+            stamps = repo / ".local/preflight/stamps"
+            for path in stamps.glob("*.json"):
+                path.unlink()
+            run(failing="Q2")
+            self.assertIn("at this head: Q2", run("--step", "Q1"))
+
+    def test_a_changed_head_base_or_step_list_starts_from_nothing(self) -> None:
+        # The probe step's command names the merge base too, so ask directly.
+        self.assertNotEqual(
+            preflight.Results("base", "head", []).path,
+            preflight.Results("other", "head", []).path,
+        )
+
+        def head(repo: Path) -> dict[str, Any]:
+            commit(repo, "Change: Work", {"tools/z.py": "z = 2\n"})
+            return {}
+
+        def base(repo: Path) -> dict[str, Any]:
+            preflight_stamp.git(
+                "update-ref", "refs/remotes/origin/rust-migration", "HEAD^"
+            )
+            return {}
+
+        for name, change in (
+            ("head", head),
+            ("base", base),
+            ("steps", lambda _: {"quick": ("Q1", "Q2", "Q3")}),
+            ("command", lambda _: {"body": " || false"}),
+        ):
+            with (
+                self.subTest(name),
+                scratch_repo() as repo,
+                self.steps_at(repo) as run,
+            ):
+                commit(repo, "Add: Check", {"tools/compile-check.py": "pass\n"})
+                commit(repo, "Add: Work", {"tools/z.py": "z = 1\n"})
+                run(failing="Q1")
+                text = run("--step", "Q1", **change(repo))
+                self.assertIn("no stamp: not passed at this head: ", text)
+                self.assertIn(preflight.COMMITS, text)
+                self.assertFalse(self.stamped())
+
+    def test_a_dirty_tree_neither_gives_nor_takes_a_result(self) -> None:
+        with scratch_repo() as repo, self.steps_at(repo) as run:
+            commit(repo, "Add: Work", {"tools/compile-check.py": "pass\n"})
+            run(failing="Q1")
+            (repo / "src/a.cpp").write_text("int b;\n")
+            self.assertIn("tracked files differ", run("--step", "Q1"))
+            run("--step", "Q2", failing="Q2")
+            preflight_stamp.git("checkout", "-q", "--", "src/a.cpp")
+            self.assertIn("at this head: Q1", run("--step", "Q2"))
+            run("--step", "Q1")
+            self.assertTrue(self.stamped())
+
+    def test_a_run_that_leaves_its_clean_head_gives_no_result(self) -> None:
+        """The step dirties the tree or moves HEAD, or --head is another commit."""
+        empty = "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x"
+        for name, argv, body in (
+            ("dirtied", (), "; echo >> src/a.cpp"),
+            ("moved", (), f"; {empty}"),
+            ("not checked out", ("--head", "HEAD^"), ""),
+        ):
+            with (
+                self.subTest(name),
+                scratch_repo() as repo,
+                self.steps_at(repo) as run,
+            ):
+                commit(repo, "Add: Check", {"tools/compile-check.py": "pass\n"})
+                head = commit(repo, "Add: Work", {"tools/z.py": "z = 1\n"})
+                run(*argv, body=body)
+                preflight_stamp.git("reset", "-q", "--hard", head)
+                if argv:
+                    preflight_stamp.git("checkout", "-q", "HEAD^")
+                # Nothing that run passed counts at the head it named.
+                text = run("--step", "Probes", body=body)
+                self.assertIn("at this head: ", text)
+                self.assertIn("Q1", text)
+
+    def test_a_stopped_or_unstarted_step_is_not_passed(self) -> None:
+        verdicts = preflight.Verdicts([], ["Q2"])
+        with scratch_repo() as repo, self.steps_at(repo) as run:
+            commit(repo, "Add: Work", {"tools/compile-check.py": "pass\n"})
+            with patch.object(preflight, "execute", return_value=verdicts):
+                self.assertIn("at this head: Q2", run())
+            run()
+            for path in (repo / ".local/preflight/stamps").glob("*.json"):
+                path.unlink()
+            # Interrupted: the steps it was to run have no pass left.
+            with patch.object(preflight, "execute", side_effect=KeyboardInterrupt):
+                run("--step", "Q2")
+            self.assertIn("at this head: Q2", run("--step", "Q1"))
+            self.assertFalse(self.stamped())
 
     def test_a_tree_whose_only_open_item_is_a_pending_suppression_stamps(
         self,
@@ -3111,6 +3281,10 @@ class CommitMsgTests(unittest.TestCase):
                 "import git_hooks, preflight, review_start\n"
                 # This checkout's own reviewer starts would add the Found-by notice.
                 f"review_start.LEDGER = review_start.Path({directory!r})\n"
+                # Another worktree's hold on the host's lock would print a wait.
+                "checkout = preflight.pinned_hooks()\n"
+                "preflight.pinned_hooks = lambda: checkout\n"
+                f"preflight.migration.COMMON_LOCAL = review_start.Path({directory!r})\n"
                 + (gone if missing_checker else "")
                 + "sys.exit(git_hooks.main(['git_hooks.py', 'commit-msg', *sys.argv[1:]]))\n"
             )
