@@ -32,7 +32,7 @@ extern "C" fn new_waypoint(tile: u32) -> *mut BaseStation {
             station_pool: stations.slot(),
             ..crate::test_tables::SHARED
         };
-        let index = (0..)
+        let index = (0..StationID::End.base())
             .map(StationID::from_base)
             .find(|&index| BaseStation::get_if_valid(&shared, index).is_null())
             .expect("a free index");
@@ -73,8 +73,8 @@ extern "C" fn make_rail_waypoint(
 
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     leak(crate::station_cmd::CommandServicesTable {
-        new_waypoint,
         make_rail_waypoint,
+        new_waypoint,
         ..crate::test_tables::STATION_COMMANDS
     })
 }
