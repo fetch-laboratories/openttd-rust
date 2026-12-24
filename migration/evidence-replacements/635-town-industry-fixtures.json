@@ -44,7 +44,7 @@
         "rust:lib:industry::policy::servicing_tests::the_orders_of_every_vehicle_decide_who_services_an_industry"
       ],
       "The news type of each answer": [
-        "rust:lib:industry::tests::servicing_selects_the_original_news_types"
+        "rust:lib:industry::production_policy_tests::servicing_selects_the_original_news_types"
       ],
       "IsTileForestIndustry": [
         "rust:lib:industry::policy::servicing_tests::a_forest_is_an_organic_industry_that_produces_wood"
@@ -53,7 +53,7 @@
         "scenario:industry-temperate",
         "scenario:industry-original",
         "scenario:industry-frozen",
-        "rust:lib:industry::tests::change_industry_production_news_follows_the_original"
+        "rust:lib:industry::production_policy_tests::change_industry_production_news_follows_the_original"
       ]
     }
   },
