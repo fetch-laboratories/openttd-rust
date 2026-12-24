@@ -21,7 +21,6 @@ struct DisasterProbe {
 	size_t scripted = 0;
 };
 extern "C" Industry *openttd_test_industry_new_at(uint16_t index, uint32_t tile);
-extern "C" Town *openttd_test_town_new_at(uint16_t index);
 static DisasterProbe *_disaster_probe = nullptr;
 static uint32_t DisasterProbeRandom(void *context) noexcept
 {

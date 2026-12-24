@@ -3525,12 +3525,23 @@ mod tests {
         assert_eq!(crate::services_assert::take_failure_count(), 0);
     }
 
+    use super::{
+        LandscapeType, SUBSIDY_POOL, Source, StationFacility, StationID, TOWN_POOL,
+        TownAcceptanceEffect, TownFlag, TownLayout, base_station_base, road_owners, statue_towns,
+        town_goals, town_growth_ticks, town_layouts, update_exclusive_rights,
+    };
     use super::{count_objects, make_objects, object_colours, object_types_to_pool};
+    use crate::cargo_registry::TestCargoRegistry;
+    use crate::cargo_type::CargoType;
+    use crate::cargotype::CargoSpec;
     use crate::company_type::{CompanyID, Owner};
     use crate::map_func::fixture::TestMap;
     use crate::object_base::{Object, ObjectRef};
     use crate::object_type::ObjectType;
     use crate::pool::RecordPool;
+    use crate::settings_type::SettingAddresses;
+    use crate::source_type::SourceID;
+    use crate::station_type::StationFacilities;
     use crate::town::record::fixture::TestTowns;
     use crate::town_type::TownID;
     use std::cell::{Cell, RefCell};
@@ -3803,6 +3814,396 @@ mod tests {
             [STATUE, HQ, HQ + 1, TRANSMITTER, HQ + 64, HQ + 65]
         );
         assert_eq!(pool.num_items(), 0);
+    }
+
+    /// `m1` to `m7` of the tile `t`, as `[m1, m2, m3, m4, m5, m6, m7]`.
+    fn all_fields(map: &TestMap, t: u32) -> [u16; 7] {
+        use crate::map_func::World;
+        let t = TileIndex::from_base(t);
+        map.with_world(|w| {
+            let m = &w.types;
+            let byte = |field| u16::from(World::byte(field));
+            [
+                byte(m.m1(t)),
+                World::word(m.m2(t)),
+                byte(m.m3(t)),
+                byte(m.m4(t)),
+                byte(m.m5(t)),
+                byte(m.m6(t)),
+                byte(m.m7(t)),
+            ]
+        })
+    }
+    /// Make `t` a `kind` tile of `[m1, m2, m3, m4, m5, m6, m7]`.
+    fn set_all_fields(map: &mut TestMap, t: u32, kind: TileType, fields: [u16; 7]) {
+        let t = TileIndex::from_base(t);
+        let [m1, m2, m3, m4, m5, m6, m7] = fields;
+        let byte = |field: u16| u8::try_from(field).unwrap();
+        map.set_tile_type(t, kind);
+        let _ = map.with_world(|w| w.types.set_m1(t, byte(m1)));
+        map.set_m2(t, m2);
+        map.set_m3(t, byte(m3));
+        map.set_m4(t, byte(m4));
+        map.set_m5(t, byte(m5));
+        map.set_m6(t, byte(m6));
+        map.set_m7(t, byte(m7));
+    }
+
+    /// `SLV_114` of a save from `SLV_61`, whose pre-NRT road type bits move to `m7` bits 6 and 7
+    /// and which has no old bridges, worked from the original for each road tile type, a road stop,
+    /// a tunnel and a bridge. A road without a town owner gets the closest town.
+    #[test]
+    fn road_owners_moves_each_tile_s_fields() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = TestMap::new(6, 6);
+        let _towns = Towns::new(&map);
+        let cases = [
+            // A company's road: the closest town, snow, ground 4, road works 5, tram bits 9 of
+            // company 3 and road bits 10.
+            (
+                TileType::MP_ROAD,
+                [0, 9, 0xC5, 0x9A, 0x03, 0, 0x60],
+                [0, 1, 0x39, 0, 0x0A, 0x20, 0xE5],
+            ),
+            // The town's own road keeps its town.
+            (
+                TileType::MP_ROAD,
+                [0x0F, 9, 0, 0x0F, 0, 0x38, 0x20],
+                [0x0F, 9, 0, 0, 0x0F, 0, 0x40],
+            ),
+            // A level crossing of company 2's road, on the Y axis and occupied.
+            (
+                TileType::MP_ROAD,
+                [0, 9, 0x2C, 0x62, 0x4B, 0, 0x80],
+                [0, 1, 0xBC, 0, 0x6B, 0x10, 0x02],
+            ),
+            // A road depot takes no town.
+            (
+                TileType::MP_ROAD,
+                [0, 9, 0x80, 0x07, 0x80, 0, 0x20],
+                [0, 9, 0x80, 0, 0x80, 0, 0x60],
+            ),
+            // A bus stop on a town's road, and a truck stop on its station owner's.
+            (
+                TileType::MP_STATION,
+                [4, 9, 0x02, 0x07, 0, 0x1C, 0],
+                [4, 9, 0x42, 0, 0, 0x1C, 0x8F],
+            ),
+            (
+                TileType::MP_STATION,
+                [4, 9, 0x01, 0x07, 0, 0x10, 0x20],
+                [4, 9, 0x41, 0, 0, 0x10, 0x64],
+            ),
+            // A rail station keeps everything.
+            (
+                TileType::MP_STATION,
+                [4, 9, 0x01, 0x07, 0, 0, 0x20],
+                [4, 9, 0x01, 0x07, 0, 0, 0x20],
+            ),
+            // A road tunnel of nobody, whose tram owner is the town.
+            (
+                TileType::MP_TUNNELBRIDGE,
+                [0x10, 0x50, 0x03, 0x80, 0x04, 0x03, 0],
+                [0x10, 0, 0xF3, 0, 0x04, 0x17, 0xF0],
+            ),
+            // A rail bridge moves its type and snow alone.
+            (
+                TileType::MP_TUNNELBRIDGE,
+                [1, 0x30, 0x77, 0, 0x80, 0, 0x2A],
+                [1, 0, 0x77, 0, 0x80, 0x0C, 0x0A],
+            ),
+            // Bit 6 of m5 marks the middle of an old bridge alone, which this save has none of.
+            (
+                TileType::MP_TUNNELBRIDGE,
+                [2, 0, 0, 0x01, 0xC4, 0, 0],
+                [2, 0, 0x20, 0, 0xC4, 0, 0x02],
+            ),
+        ];
+        for (tile, &(kind, before, _)) in (130..).zip(&cases) {
+            set_all_fields(&mut map, tile, kind, before);
+        }
+        assert_eq!(road_owners(map.shared(), true, false), Ok(()));
+        for (tile, (_, _, after)) in (130..).zip(cases) {
+            assert_eq!(all_fields(&map, tile), after, "tile {tile}");
+        }
+    }
+
+    /// `SLV_114` rejects road tile type 3 at the tile that has it, after its snow bit: the road
+    /// before it is converted, the one after is not.
+    #[test]
+    fn road_owners_rejects_road_tile_type_3_where_the_original_throws() {
+        if crate::services_assert::isolate_test_record(
+            "afterload::tests::road_owners_rejects_road_tile_type_3_where_the_original_throws",
+        ) {
+            return;
+        }
+        let s = map([
+            (TileType::MP_ROAD, 0, 0, 0x05, 0),
+            (TileType::MP_ROAD, 0, 0x80, 0x03, 0xC0),
+            (TileType::MP_ROAD, 0, 0x80, 0x05, 0),
+            (TileType::MP_CLEAR, 0, 0, 0, 0),
+        ]);
+        assert_eq!(road_owners(s, false, false), Err(c"Invalid road tile type"));
+        assert_eq!(fields(s, 0), (0, 0, 0, 0x05, 0));
+        assert_eq!(fields(s, 1), (0, 0x80, 0x03, 0xC0, 0x20));
+        assert_eq!(fields(s, 2), (0, 0x80, 0x05, 0, 0));
+        assert_eq!(crate::services_assert::take_failure_count(), 0);
+    }
+
+    /// `SLV_4`, minor 1, clears every town's exclusive company, and `SLV_52` stores the closest
+    /// town at a statue alone.
+    #[test]
+    #[expect(unsafe_code, reason = "reads and writes the test's live towns")]
+    fn exclusive_rights_are_cleared_and_statues_get_their_closest_town() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = old_objects();
+        let _towns = Towns::new(&map);
+        for t in TOWN_POOL.iter() {
+            // SAFETY: The test's live town.
+            unsafe { (*t).exclusivity = CompanyID::from_base(3) };
+        }
+        update_exclusive_rights();
+        for t in TOWN_POOL.iter() {
+            // SAFETY: As above.
+            assert_eq!(unsafe { (*t).exclusivity }, CompanyID::Invalid);
+        }
+
+        for tile in [HQ, STATUE, TRANSMITTER] {
+            map.set_m2(TileIndex::from_base(tile), 9);
+        }
+        statue_towns(map.shared());
+        assert_eq!(
+            [HQ, STATUE, TRANSMITTER].map(|tile| tile_fields(&map, tile).0),
+            [9, 1, 9]
+        );
+    }
+
+    /// `SLV_198`: the custom bit becomes the flag, a disabled growth rate stays disabled, and the
+    /// counters become ticks, spread by the town's index and clamped at 930 town ticks.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the test's live towns")]
+    fn town_growth_becomes_ticks() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let towns = TestTowns::new();
+        let cases = [
+            (17, (0x8005, 61), (419, 4356, true)),
+            (19, (0xFFFF, 0xFFFF), (0xFFFF, 65_188, true)),
+            (71, (7, 0), (559, 70, false)),
+        ];
+        let added = cases.map(|(index, (rate, counter), _)| {
+            towns.add_at(index, |t| {
+                t.growth_rate = rate;
+                t.grow_counter = counter;
+            })
+        });
+        town_growth_ticks();
+        for (t, (index, _, expected)) in added.into_iter().zip(cases) {
+            // SAFETY: The test's live town.
+            let t = unsafe { &*t };
+            let custom = t.flags.test(TownFlag::CustomGrowth);
+            assert_eq!((t.growth_rate, t.grow_counter, custom), expected, "{index}");
+        }
+    }
+
+    /// `SLV_165`: food in the arctic, food and water in the tropics, and nothing elsewhere, each
+    /// only where a cargo has the effect.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the test's live town")]
+    fn town_goals_follow_the_climate_and_its_cargoes() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        const WINTER: u32 = 0xFFFF_FFFE;
+        const DESERT: u32 = 0xFFFF_FFFF;
+        for (landscape, effects, water, food) in [
+            (LandscapeType::Temperate, &[4, 5][..], 0, 0),
+            (LandscapeType::Arctic, &[4, 5], 0, WINTER),
+            (LandscapeType::Arctic, &[4], 0, 0),
+            (LandscapeType::Tropic, &[4, 5], DESERT, DESERT),
+            (LandscapeType::Tropic, &[5], 0, DESERT),
+            (LandscapeType::Tropic, &[4], DESERT, 0),
+        ] {
+            let mut registry = TestCargoRegistry::new();
+            for &effect in effects {
+                registry = registry.spec(effect, cargo(effect));
+            }
+            let towns = TestTowns::new();
+            let town = towns.add_at(3, |_| {});
+            let landscape = landscape.to_underlying();
+            let settings = SettingAddresses {
+                landscape: &raw const landscape,
+                ..SettingAddresses::NULL
+            };
+            town_goals(&Services {
+                settings: &raw const settings,
+                ..crate::test_tables::SHARED
+            });
+            // SAFETY: The test's live town.
+            assert_eq!(unsafe { (*town).goal }, [0, 0, 0, 0, water, food]);
+            drop(registry);
+        }
+    }
+
+    /// `SLV_113`: every town takes the setting, or under `TL_RANDOM` the layout of the old hash of
+    /// its tile, whose unsigned difference can wrap.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the test's live towns")]
+    fn town_layouts_follow_the_setting_or_the_old_hash() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = TestMap::new(8, 8);
+        let towns = TestTowns::new();
+        // Each town's position and the hash's remainder: 0, 1, 2, 3, 5, and 3 of 0xFFFFFFFF.
+        let cases = [
+            ((0, 0), 1),
+            ((16, 0), 0),
+            ((32, 0), 1),
+            ((48, 0), 2),
+            ((64, 0), 0),
+            ((64, 80), 2),
+        ];
+        let added: Vec<_> = (0..)
+            .zip(cases)
+            .map(|(index, ((x, y), _))| {
+                towns.add_at(index, |t| t.xy = TileIndex::from_base(y * 256 + x))
+            })
+            .collect();
+        for setting in [TownLayout::TL_2X2_GRID, TownLayout::TL_RANDOM] {
+            let town_layout = setting.to_underlying();
+            let settings = SettingAddresses {
+                town_layout: &raw const town_layout,
+                ..SettingAddresses::NULL
+            };
+            map = map.with_shared(|s| s.settings = &raw const settings);
+            town_layouts(map.shared());
+            for (&t, (_, hashed)) in added.iter().zip(cases) {
+                let random = setting == TownLayout::TL_RANDOM;
+                let expected = if random { hashed } else { 2 };
+                // SAFETY: The test's live town.
+                assert_eq!(unsafe { (*t).layout }.to_underlying(), expected);
+            }
+        }
+    }
+
+    /// A cargo with town acceptance effect `effect`.
+    fn cargo(effect: u8) -> CargoSpec {
+        CargoSpec {
+            bitnum: effect,
+            town_acceptance_effect: TownAcceptanceEffect::from_underlying(effect),
+            ..CargoSpec::DEFAULT
+        }
+    }
+
+    /// `SLV_125`: each kind of offer with valid and with missing ends, and awarded town subsidies
+    /// between the stations of one owner, of two, of a dead company, of a waypoint and of a missing
+    /// station. An awarded industry subsidy always goes.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the test's live subsidies")]
+    fn old_subsidies_become_offers_and_awards_or_go() {
+        const PASSENGERS: u8 = 1;
+        const MAIL: u8 = 2;
+        const GOODS: u8 = 3;
+        const FOOD: u8 = 5;
+        const COAL: u8 = 0;
+        const INDUSTRY: u8 = 0;
+        const TOWN: u8 = 1;
+        const NOBODY: u8 = 0xFF;
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut registry = TestCargoRegistry::new();
+        for effect in [COAL, PASSENGERS, MAIL, GOODS, FOOD] {
+            registry = registry.spec(effect, cargo(effect));
+        }
+        let towns = TestTowns::new();
+        let [one, two] = [1, 2].map(|index| towns.add_at(index, |_| {}));
+        let industries = crate::industry::record::fixture::TestIndustries::new();
+        industries.add_at(3, |_| {});
+        let mut stations = crate::test_kit::TestStations::new();
+        for (id, owner, town) in [
+            (10, 0, one),
+            (11, 0, two),
+            (12, 1, two),
+            (13, 5, one),
+            (14, 5, two),
+            (15, 0, two),
+        ] {
+            stations.add(StationID::from_base(id), |st| {
+                base_station_base::set_owner(st, Owner::from_base(owner));
+                base_station_base::set_town(st, town);
+                if id == 15 {
+                    let waypoint = StationFacilities::from_element(StationFacility::Waypoint);
+                    base_station_base::set_facilities(st, waypoint);
+                }
+            });
+        }
+        let shared = Services {
+            company_identity,
+            station_pool: stations.slot(),
+            ..crate::test_tables::SHARED
+        };
+        let subsidies = crate::subsidy_base::fixture::TestSubsidies::new();
+        // Each subsidy's cargo, months and ends, and what it becomes: its months, company, end
+        // type and end index, twice.
+        let cases = [
+            (
+                (PASSENGERS, 3, 1, 2),
+                Some((9, NOBODY, (TOWN, 1), (TOWN, 2))),
+            ),
+            ((MAIL, 0, 1, 7), None),
+            ((MAIL, 0, 7, 1), None),
+            (
+                (GOODS, 11, 3, 1),
+                Some((1, NOBODY, (INDUSTRY, 3), (TOWN, 1))),
+            ),
+            ((FOOD, 5, 3, 2), Some((7, NOBODY, (INDUSTRY, 3), (TOWN, 2)))),
+            ((GOODS, 5, 1, 1), None),
+            ((GOODS, 5, 3, 3), None),
+            (
+                (COAL, 2, 3, 3),
+                Some((10, NOBODY, (INDUSTRY, 3), (INDUSTRY, 3))),
+            ),
+            ((COAL, 2, 3, 1), None),
+            (
+                (PASSENGERS, 12, 10, 11),
+                Some((12, 0, (TOWN, 1), (TOWN, 2))),
+            ),
+            // The original's 16-bit member takes the negative difference.
+            ((MAIL, 30, 11, 10), Some((65_530, 0, (TOWN, 2), (TOWN, 1)))),
+            ((PASSENGERS, 20, 10, 12), None),
+            ((PASSENGERS, 20, 13, 14), None),
+            ((PASSENGERS, 20, 10, 15), None),
+            ((PASSENGERS, 20, 10, 40), None),
+            ((COAL, 13, 3, 3), None),
+        ];
+        for (index, ((cargo, remaining, src, dst), _)) in (0..).zip(cases) {
+            subsidies.add_at(index, |s| {
+                s.cargo_type = CargoType::from_base(cargo);
+                s.remaining = remaining;
+                s.awarded = CompanyID::from_base(4);
+                s.src.id = SourceID::from_base(src);
+                s.dst.id = SourceID::from_base(dst);
+            });
+        }
+        super::subsidies(&shared);
+        for (index, (case, expected)) in (0..).zip(cases) {
+            let end = |s: Source| (s.r#type.to_underlying(), s.id.base());
+            let s = SUBSIDY_POOL.get_if_valid(crate::subsidy_type::SubsidyID::from_base(index));
+            let converted = s.map(|s| {
+                // SAFETY: The test's live subsidy.
+                let s = unsafe { &*s };
+                (s.remaining, s.awarded.base(), end(s.src), end(s.dst))
+            });
+            assert_eq!(converted, expected, "{case:?}");
+        }
+        drop(registry);
     }
 
     /// The number of `RemoveOrderFromAllVehicles` walks: none, as a depot on another tile than

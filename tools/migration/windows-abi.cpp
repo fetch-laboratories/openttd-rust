@@ -83,6 +83,8 @@
 #include "abi-includes.inc"
 #include "tests/abi_layout.hpp"
 
+extern "C" Town *openttd_test_town_new_at(uint16_t index);
+
 #include <algorithm>
 #include <array>
 #include <cctype>
