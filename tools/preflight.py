@@ -1336,7 +1336,7 @@ def check(options: argparse.Namespace) -> int:
         # A step can change tracked files; the summary describes the end state too.
         warning = warning or uncommitted()
         results.finish(chosen, verdicts, warning)
-        if not verdicts.failed:
+        if options.step or not verdicts.failed:
             print(stamp(options, base, head, warning, results), flush=True)
     except (
         OSError,

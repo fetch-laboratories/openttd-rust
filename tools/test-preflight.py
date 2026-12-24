@@ -1675,7 +1675,11 @@ class StampTests(unittest.TestCase):
         with scratch_repo() as repo, self.steps_at(repo) as run:
             commit(repo, "Add: Work", {"tools/compile-check.py": "pass\n"})
             run(failing="Q1")
-            run("--step", "Q2", failing="Q2")
+            # A rerun that fails names what is missing too.
+            self.assertIn(
+                "no stamp: not passed at this head: Q1, Q2",
+                run("--step", "Q2", failing="Q2"),
+            )
             self.assertIn("at this head: Q2", run("--step", "Q1"))
             self.assertFalse(self.stamped())
             # A full run starts anew: nothing before it counts.
@@ -1733,6 +1737,30 @@ class StampTests(unittest.TestCase):
             self.assertIn("at this head: Q1", run("--step", "Q2"))
             run("--step", "Q1")
             self.assertTrue(self.stamped())
+
+    def test_a_run_that_leaves_its_clean_head_gives_no_result(self) -> None:
+        """The step dirties the tree or moves HEAD, or --head is another commit."""
+        empty = "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x"
+        for name, argv, body in (
+            ("dirtied", (), "; echo >> src/a.cpp"),
+            ("moved", (), f"; {empty}"),
+            ("not checked out", ("--head", "HEAD^"), ""),
+        ):
+            with (
+                self.subTest(name),
+                scratch_repo() as repo,
+                self.steps_at(repo) as run,
+            ):
+                commit(repo, "Add: Check", {"tools/compile-check.py": "pass\n"})
+                head = commit(repo, "Add: Work", {"tools/z.py": "z = 1\n"})
+                run(*argv, body=body)
+                preflight_stamp.git("reset", "-q", "--hard", head)
+                if argv:
+                    preflight_stamp.git("checkout", "-q", "HEAD^")
+                # Nothing that run passed counts at the head it named.
+                text = run("--step", "Probes", body=body)
+                self.assertIn("at this head: ", text)
+                self.assertIn("Q1", text)
 
     def test_a_stopped_or_unstarted_step_is_not_passed(self) -> None:
         verdicts = preflight.Verdicts([], ["Q2"])
