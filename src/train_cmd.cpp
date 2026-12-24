@@ -8,7 +8,6 @@
 /** @file train_cmd.cpp Handling of trains. */
 
 #include "stdafx.h"
-#include "error.h"
 #include "articulated_vehicles.h"
 #include "command_func.h"
 #include "error_func.h"
@@ -33,7 +32,6 @@
 #include "zoom_func.h"
 #include "newgrf_debug.h"
 #include "train_cmd.h"
-#include "misc_cmd.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
 
@@ -75,33 +73,6 @@ uint8_t FreightWagonMult(CargoType cargo)
 {
 	if (!CargoSpec::Get(cargo)->is_freight) return 1;
 	return _settings_game.vehicle.freight_trains;
-}
-
-/** Checks if lengths of all rail vehicles are valid. If not, shows an error message. */
-void CheckTrainsLengths()
-{
-	bool first = true;
-
-	for (const Train *v : Train::Iterate()) {
-		if (v->First() == v && !v->GetVehStatus().Test(VehState::Crashed)) {
-			for (const Train *u = v, *w = v->Next(); w != nullptr; u = w, w = w->Next()) {
-				if (u->GetTrack() != TRACK_BIT_DEPOT) {
-					if ((w->GetTrack() != TRACK_BIT_DEPOT &&
-							std::max(abs(u->Record().x_pos - w->Record().x_pos), abs(u->Record().y_pos - w->Record().y_pos)) != u->CalcNextVehicleOffset()) ||
-							(w->GetTrack() == TRACK_BIT_DEPOT && TicksToLeaveDepot(u) <= 0)) {
-						ShowErrorMessage(GetEncodedString(STR_BROKEN_VEHICLE_LENGTH, v->index, v->GetOwner()), {}, WL_CRITICAL);
-
-						if (!_networking && first) {
-							first = false;
-							Command<CMD_PAUSE>::Post(PauseMode::Error, true);
-						}
-						/* Break so we warn only once for each train. */
-						break;
-					}
-				}
-			}
-		}
-	}
 }
 
 /**

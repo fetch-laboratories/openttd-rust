@@ -14,5 +14,4 @@ add_files(
     saveload_internal.h
     settings_sl.cpp
     town_sl.cpp
-    vehicle_sl.cpp
 )

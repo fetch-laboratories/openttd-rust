@@ -18,7 +18,7 @@
     clippy::too_many_lines
 )]
 use crate::base_station_base::{self, BaseStation, Station};
-use crate::company_type::Owner;
+use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{
     axis_to_diag_dir, change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference,
     dir_to_diag_dir, is_valid_diag_direction, reverse_diag_dir, reverse_dir,
@@ -26,6 +26,7 @@ use crate::direction_func::{
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
 use crate::engine_type::RailVehicleTypes;
 use crate::engine_type::{EngineID, EngineMiscFlag, VisualEffect};
+use crate::error::WarningLevel;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::ground_vehicle::{AccelStatus, GroundVehicleFlags};
 use crate::map_func::{Map, World};
@@ -36,6 +37,7 @@ use crate::newgrf_debug::invalidate_newgrf_inspect_window;
 use crate::newgrf_properties::PropertyID;
 use crate::news_func::{add_tile_news_item, add_vehicle_advice_news_item, add_vehicle_news_item};
 use crate::news_type::{AdviceType, NewsType};
+use crate::openttd::PauseMode;
 use crate::order_type::{OrderNonStopFlag, OrderStopLocation, OrderType};
 use crate::pathfinder_type::FindDepotData;
 use crate::pbs::Pbs;
@@ -50,9 +52,10 @@ use crate::sound_type::{SoundFx, SoundID};
 use crate::sprites::PAL_NONE;
 use crate::station_type::{StationHadVehicleOfType, StationID};
 use crate::strings_func::get_encoded_string;
+use crate::strings_type::EncodedString;
 use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{
-    STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS,
+    STR_BROKEN_VEHICLE_LENGTH, STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS,
     STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT, STR_NEWGRF_BROKEN,
     STR_NEWGRF_BROKEN_CAPACITY, STR_NEWS_FIRST_TRAIN_ARRIVAL, STR_NEWS_TRAIN_CRASH,
     STR_NEWS_TRAIN_IS_STUCK,
@@ -167,6 +170,9 @@ pub const CCF_ARRANGE: ConsistChangeFlags =
     ConsistChangeFlags::from_element(ConsistChangeFlag::Length).with(
         ConsistChangeFlags::from_element(ConsistChangeFlag::Capacity),
     );
+/// Valid changes when loading a savegame. (Everything that is not stored in the save.)
+pub const CCF_SAVELOAD: ConsistChangeFlags =
+    ConsistChangeFlags::from_element(ConsistChangeFlag::Length);
 
 /// A `Train *`: the canonical record and the train owner of one live train part, or
 /// [`Handle::NONE`] for `nullptr`. Each entry keeps the owner live and serialized for the
@@ -4224,6 +4230,63 @@ pub(crate) fn train_controller(
     reverse: bool,
 ) -> bool {
     Game::new(leaves, services).train_controller(v, nomove, reverse)
+}
+
+/// `CheckTrainsLengths`: checks if lengths of all rail vehicles are valid. If not, shows an error
+/// message.
+pub(crate) fn check_trains_lengths(vs: &VehicleServices) {
+    let shared = vs.scheduler().shared();
+    let mut first = true;
+
+    for v in crate::vehicle_base::vehicles_of(shared, Some(VehicleType::VEH_TRAIN)) {
+        if v.first() != v || v.vehstatus().test(VehState::Crashed) {
+            continue;
+        }
+        let mut u = Handle::from_vehicle(v);
+        let mut w = u.next();
+        while w != Handle::NONE {
+            if !u.is_in_depot() {
+                let distance = || {
+                    let delta = |a: i32, b: i32| a.wrapping_sub(b).wrapping_abs();
+                    delta(u.vehicle().x_pos(), w.vehicle().x_pos())
+                        .max(delta(u.vehicle().y_pos(), w.vehicle().y_pos()))
+                };
+                if (!w.is_in_depot() && distance() != u.calc_next_vehicle_offset())
+                    || (w.is_in_depot() && crate::movement::ticks_to_leave_depot(shared, u) <= 0)
+                {
+                    crate::error::show_error_message(
+                        &get_encoded_string(
+                            STR_BROKEN_VEHICLE_LENGTH,
+                            &[
+                                Integer(u64::from(v.index().base())),
+                                Integer(u64::from(v.owner().base())),
+                            ],
+                        ),
+                        &EncodedString::default(),
+                        WarningLevel::WL_CRITICAL,
+                        0,
+                        0,
+                        &EncodedString::default(),
+                        CompanyID::Invalid,
+                    );
+
+                    if !vs.orders().networking() && first {
+                        first = false;
+                        crate::command_post::pause(shared, PauseMode::Error, true);
+                    }
+                    /* Break so we warn only once for each train. */
+                    break;
+                }
+            }
+            u = w;
+            w = w.next();
+        }
+    }
+}
+/// [`check_trains_lengths`]'s export, for `InitializeWindowsAndCaches` and `ReloadNewGRFData`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_check_trains_lengths(vs: &VehicleServices) {
+    check_trains_lengths(vs);
 }
 
 /// `Train::ConsistChanged`.
