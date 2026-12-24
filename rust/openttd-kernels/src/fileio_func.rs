@@ -93,13 +93,13 @@ static SEARCHPATHS: GameState<[Vec<u8>; Searchpath::NUM_SEARCHPATHS]> =
     GameState::new([const { Vec::new() }; Searchpath::NUM_SEARCHPATHS]);
 
 /// `_valid_searchpaths`, which C++ reads in place.
-#[unsafe(export_name = "openttd_rust_valid_searchpaths")]
+#[unsafe(export_name = "_valid_searchpaths")]
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 static VALID_SEARCHPATHS: GameState<NativeVec<Searchpath>> = GameState::new(NativeVec::new());
 
 /// `_personal_dir`: custom directory for personal settings, saves, newgrf, etc. C++ reads it in
 /// place, a crash handler included.
-#[unsafe(export_name = "openttd_rust_personal_dir")]
+#[unsafe(export_name = "_personal_dir")]
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 static PERSONAL_DIR: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
