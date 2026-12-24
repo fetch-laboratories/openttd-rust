@@ -18,8 +18,8 @@ const OTHER: Owner = Owner::from_base(1);
 const OLD: TileIndex = TileIndex::from_base(5161);
 const TILE: TileIndex = TileIndex::from_base(5160);
 const STATION: StationID = StationID::from_base(4);
-const NE: u8 = 0;
-const SW: u8 = 2;
+const NE: u8 = DiagDirection::DIAGDIR_NE.to_underlying();
+const SW: u8 = DiagDirection::DIAGDIR_SW.to_underlying();
 const UNLIMITED: i32 = i32::MAX;
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
@@ -423,8 +423,8 @@ fn rails_skip_tunnels_bridges_and_platforms() {
 #[test]
 #[expect(unsafe_code, reason = "fills the test's own road state")]
 fn road_vehicles_turn_round_and_trams_do_not() {
-    const ROAD_X: u8 = 10;
-    const ROAD_NE: u8 = 8;
+    const ROAD_X: u8 = RoadBits::ROAD_X.to_underlying();
+    const ROAD_NE: u8 = RoadBits::ROAD_NE.to_underlying();
     let mut f = Fixture::new();
     let v = VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
         ptr::null_mut(),

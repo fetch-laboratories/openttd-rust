@@ -491,9 +491,32 @@ fn a_build_probability_draws_only_for_a_result() {
     }
 }
 
+/// Variable 64 counts the parts of a train whose engine has the badge the file lists, whose ID may
+/// need 32 bits, and is all ones past the list.
+#[test]
+fn variable_64_counts_the_parts_with_a_badge() {
+    use crate::newgrf_badge_type::BadgeID;
+    const WIDE: BadgeID = BadgeID::from_base(0x1234_5678);
+    let train = Train::new();
+    let v = train.parts[0];
+    let mut file = GRFFile::new();
+    file.badge_list = crate::industrytype::NativeVec::from_vec(vec![WIDE]);
+    let file: *const GRFFile = leak(file);
+    let ask =
+        |parameter| train.variable_for(v, CallbackID::CBID_NO_CALLBACK, file, 0x64, parameter);
+    // An ID with the same low 16 bits is another badge.
+    train.wagon.set_badges(vec![BadgeID::from_base(0x5678)]);
+    assert_eq!(ask(0), Some(0));
+    train.head.set_badges(vec![WIDE]);
+    assert_eq!(ask(0), Some(1));
+    train.wagon.set_badges(vec![WIDE]);
+    assert_eq!(ask(0), Some(3));
+    assert_eq!(ask(1), Some(u32::MAX));
+}
+
 /// `DoTriggerVehicleRandomisation` over a chain. New cargo gives every part the first one's bits,
 /// as an empty train does, a depot gives each part its own, and callback 32 stops at the part.
-/// Every part draws once for each trigger it gets, uses the trigger up, and loses its cache.
+/// Every part draws once for each trigger it gets, and uses the trigger up.
 #[test]
 fn random_triggers_reseed_the_chain() {
     let _lock = crate::newgrf_spritegroup::temp_store_lock();

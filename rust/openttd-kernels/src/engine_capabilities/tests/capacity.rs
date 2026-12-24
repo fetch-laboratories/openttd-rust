@@ -41,6 +41,7 @@ const ANSWERS: Answers = Answers {
 thread_local! {
     static CURRENT: Cell<Answers> = const { Cell::new(ANSWERS) };
     static REFITS: Cell<u32> = const { Cell::new(0) };
+    static DRAWS: Cell<u32> = const { Cell::new(0) };
     /// The first parameter and the vehicle's type of each articulated part's callback.
     static PARTS: RefCell<Vec<(u32, Option<VehicleType>)>> = const { RefCell::new(Vec::new()) };
     /// The calls for the temporary vehicle.
@@ -504,4 +505,113 @@ fn a_live_articulated_vehicle_has_a_common_cargo_or_none() {
     );
     front.set_cargo_type(MAIL);
     assert_eq!(query(), (4, MAIL));
+}
+
+extern "C" fn draw(_: *mut std::ffi::c_void) -> u32 {
+    DRAWS.set(DRAWS.get() + 1);
+    0xABCD_1234
+}
+
+/// `AddArticulatedParts` hangs each part the callback names behind the vehicle: its engine, cargo,
+/// capacity and mirrored sprite, the front's place and state, and one draw for its random bits. A
+/// part that carries nothing takes the front's cargo. The rows of a train with cargo are the
+/// original's; the others follow its articulated_vehicles.cpp.
+#[test]
+#[expect(unsafe_code, reason = "calls the body with the test's own vehicles")]
+fn articulated_parts_are_built_behind_their_front() {
+    use crate::vehicle_transactions::{CommonServices, TransactionServices, articulated, refit};
+    let mut map = crate::map_func::fixture::TestMap::new(6, 6);
+    let tile = crate::tile_type::TileIndex::from_base(5 + 5 * 64);
+    map.set_tile_type(tile, crate::tile_type::TileType::MP_CLEAR);
+    let part_info = |kind, capacity| {
+        if kind == VehicleType::VEH_TRAIN {
+            VehicleInfo {
+                rail: RailVehicleInfo {
+                    image_index: 33,
+                    capacity,
+                    ..RailVehicleInfo::default()
+                },
+            }
+        } else {
+            VehicleInfo {
+                road: RoadVehicleInfo {
+                    image_index: 33,
+                    capacity,
+                    ..RoadVehicleInfo::default()
+                },
+            }
+        }
+    };
+    for kind in [VehicleType::VEH_TRAIN, VehicleType::VEH_ROAD] {
+        let f = Fixture::new(kind, part_info(kind, 10));
+        f.callbacks(&[VehicleCallbackMask::ArticEngine]);
+        let shared = leak(crate::services::Services {
+            map: crate::map_func::fixture::statics(),
+            random: draw,
+            ..crate::test_tables::SHARED
+        });
+        let s = articulated::Services {
+            refit: leak(refit::Services {
+                capabilities: f.s,
+                common: leak(CommonServices {
+                    base: leak(TransactionServices {
+                        shared,
+                        ..crate::test_tables::VEHICLE_TRANSACTION
+                    }),
+                    vehicles: f.s.vehicles,
+                    ..crate::test_tables::VEHICLE_COMMON
+                }),
+                ..refit::Services::TEST_TABLE
+            }),
+        };
+        for (capacity, flip, cargo, sprite) in [
+            (7, 0x4000, MAIL, 34),
+            (7, 0, MAIL, 33),
+            (0, 0, PASSENGERS, 33),
+        ] {
+            Fixture::edit(f.part, |e| {
+                e.r#type = kind;
+                e.vehicle_info_type = kind;
+                e.vehicle_info = part_info(kind, capacity);
+            });
+            CURRENT.set(Answers {
+                part: LOCAL_PART | flip,
+                ..ANSWERS
+            });
+            let first = f.vehicle(PASSENGERS, 3);
+            first.set_owner(OWNER);
+            first.set_tile(tile);
+            first.set_x_pos(88);
+            first.set_y_pos(89);
+            first.set_z_pos(4);
+            first.set_vehstatus(crate::vehicle_base::VehStates::from_element(
+                crate::vehicle_base::VehState::Stopped,
+            ));
+            PARTS.take();
+            DRAWS.set(0);
+            // SAFETY: The test's own live front, engines and tables.
+            unsafe { articulated::add_articulated_parts(&s, first) };
+            assert_eq!(PARTS.take(), [(1, Some(kind)), (2, Some(kind))]);
+            assert_eq!(DRAWS.get(), 1);
+            let part = first.next().expect("one part");
+            assert!(part.next().is_none());
+            assert_eq!((part.r#type(), part.engine_type()), (kind, PART));
+            // Subtype 2 is `GVSF_ARTICULATED_PART` alone.
+            assert_eq!((part.subtype(), part.cargo_subtype()), (2, 0));
+            assert_eq!(
+                (part.cargo_type(), part.cargo_cap(), part.spritenum()),
+                (cargo, u16::from(capacity), sprite),
+                "{kind:?} {capacity} {flip:#x}"
+            );
+            assert_eq!(part.random_bits(), 0x1234);
+            assert_eq!((part.owner(), part.tile()), (OWNER, tile));
+            assert_eq!((part.x_pos(), part.y_pos(), part.z_pos()), (88, 89, 4));
+            assert_eq!(
+                part.vehstatus(),
+                crate::vehicle_base::VehStates::from_base(0)
+            );
+            assert_eq!(first.get_ground_vehicle_cache().first_engine(), FRONT);
+            crate::vehicle::occupancy::update_vehicle_tile_hash(part, std::ptr::null_mut());
+        }
+    }
 }

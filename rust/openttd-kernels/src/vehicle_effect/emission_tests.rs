@@ -14,7 +14,7 @@ use crate::rail_type::{RailType, RailTypes};
 use crate::test_kit::{TestEngines, leak};
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::TrackBits;
-use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
+use crate::vehicle_base::VehicleRecord;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 
@@ -161,7 +161,7 @@ impl Fixture {
         crate::newgrf_airport::exchange(leak(crate::newgrf_airport::Services::with_shared(shared)));
         let v = VehicleRef::of(VehicleRecord::new(std::ptr::null_mut(), kind));
         v.set_engine_type(ENGINE);
-        v.set_subtype(1 << GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying());
+        v.set_subtype(crate::ground_vehicle::set_front_engine(0));
         v.set_tile(TILE);
         v.set_xy(5 * 16 + 8, 5 * 16 + 8);
         v.set_z_pos(30);
@@ -392,11 +392,21 @@ fn the_visual_effect_callback_is_normalised() {
             VISUAL.set(callback);
             f.v.set_cached_vis_effect(ADVANCED);
             ERRORS.set(0);
+            crate::newgrf_commons::callback_tests::reports();
             update_visual_effect(f.vs, f.shared, f.v, callback != 0xC1);
             assert_eq!(
                 (f.v.cached_vis_effect(), ERRORS.get()),
                 (cache, errors),
                 "{callback:#x}"
+            );
+            // Bits above the lowest eight are reported.
+            let unknown = (
+                u64::from(CallbackID::CBID_VEHICLE_VISUAL_EFFECT.to_underlying()),
+                0x141,
+            );
+            assert_eq!(
+                crate::newgrf_commons::callback_tests::reports(),
+                vec![unknown; usize::from(callback == 0x141)]
             );
         }
         assert_eq!(DRAWS.get(), 0);

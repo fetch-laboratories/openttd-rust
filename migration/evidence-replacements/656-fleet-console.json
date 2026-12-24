@@ -17,6 +17,7 @@
       ],
       "Articulated parts are counted to the stop or the limit and join the capacity, cargo and refit queries of their front, built or not": [
         "rust:lib:engine_capabilities::tests::capacity::articulated_parts_are_counted_to_the_stop_or_the_limit",
+        "rust:lib:engine_capabilities::tests::capacity::articulated_parts_are_built_behind_their_front",
         "rust:lib:engine_capabilities::tests::capacity::articulated_parts_join_the_queries_of_their_front",
         "rust:lib:engine_capabilities::tests::capacity::a_live_articulated_vehicle_has_a_common_cargo_or_none"
       ],
@@ -31,7 +32,7 @@
     "retires": [
       "scenario:fleet-reload"
     ],
-    "oracle": "The final saves of fleet-transaction-meta and of the other fleet-transaction scenarios, which hold the names, intervals, groups and refitted chains that this scenario saved and loaded, and which the harness compares between both games.",
+    "oracle": "The final saves of fleet-groups, fleet-transaction-meta and the other fleet-transaction scenarios, which hold the groups with their UTF-8 names, the vehicles' names and intervals and the refitted chains that this scenario saved and loaded, and which the harness compares between both games.",
     "observations": {
       "Vehicles, groups and their names after commands are the same in the saves of both games": [
         "scenario:fleet-transaction-meta",
