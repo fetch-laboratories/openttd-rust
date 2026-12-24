@@ -1443,6 +1443,7 @@ mod tests {
         assert!(!f.breakdown(VehicleType::VEH_AIRCRAFT, 2, 2, 5));
         assert!(v.vehstatus().test(VehState::AircraftBroken));
         assert_eq!(native().breakdowns_since_last_service, 4);
+        assert_eq!((v.breakdown_ctr(), native().breakdown_delay), (1, 5));
 
         // A counting-down vehicle waits while loading, then counts.
         f.order(OrderType::OT_LOADING);
