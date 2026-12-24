@@ -8,7 +8,8 @@
 //! The ship pathfinding (`pathfinder/yapf/yapf_ship.cpp`) and its water region
 //! search (`yapf_ship_regions.cpp`), over YAPF's main loop (`yapf_base.rs`),
 //! tile origin (`yapf_common.rs`) and node list (`nodelist.rs`); and the
-//! ship's path cache, which the C++ `Ship` shell holds through `ShipPathCache`.
+//! ship's path cache, which the ship's Rust state holds and only a native probe
+//! reaches through the exports.
 //!
 //! Each entry is a synchronous call under the game-state mutex. A search loads
 //! the map descriptor and resolves the water region owner once, at entry, and

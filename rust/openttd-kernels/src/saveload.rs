@@ -71,6 +71,7 @@ pub(crate) mod station_sl;
 pub(crate) mod storage_sl;
 pub(crate) mod story_sl;
 pub(crate) mod strings_sl;
+mod struct_vector;
 pub(crate) mod subsidy_sl;
 #[cfg(test)]
 pub(crate) mod test_codec;

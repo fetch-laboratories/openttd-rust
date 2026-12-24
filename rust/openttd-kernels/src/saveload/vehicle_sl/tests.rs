@@ -8,7 +8,7 @@ use super::super::test_codec::{
     CH_SPARSE_TABLE, FILE_STRUCT, FILE_U8, FILE_U32, TestCodec, array, field, gamma,
 };
 use super::super::{OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion};
-use super::{SL_VEHICLE_SHIP, VEHS, append_packet, name_address, road_path, ship_path};
+use super::{SL_VEHICLE_SHIP, VEHS, append_packet, road_path, ship_path};
 use crate::cargo_storage::tests::{Packets, packets};
 use crate::cargo_storage::{CargoList, CargoPacket};
 use crate::cargopacket::CARGOPACKET_POOL;
@@ -33,7 +33,7 @@ thread_local! {
     static POOL: RefCell<Option<Pool>> = const { RefCell::new(None) };
 }
 
-/// `RustNewVehicleAt`: a production record at `index`.
+/// `NewVehicleAt`: a production record at `index`.
 #[expect(unsafe_code, reason = "writes the fresh record's index")]
 extern "C" fn new_vehicle_at(kind: VehicleType, index: VehicleID) -> *mut VehicleRecord {
     let slot = index.base() as usize;
@@ -301,5 +301,5 @@ fn a_cargo_list_survives_save_load_and_pointer_fixing() {
     assert_eq!(list_packets(v), made);
     assert_eq!(action_counts(v), [1, 2, 8, 4]);
     // SAFETY: The live record's name, which nothing changes while it is compared.
-    assert_eq!(&**unsafe { &*name_address(v) }, b"Mallard");
+    assert_eq!(unsafe { v.name().bytes() }, b"Mallard");
 }

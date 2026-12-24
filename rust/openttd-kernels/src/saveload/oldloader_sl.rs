@@ -1,8 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
 //! them, and converting the TTD and TTO map arrays; with `LoadOldOrder`,
-//! `LoadOldCustomString`, `LoadOldIndustry`, `LoadOldSubsidy`, `LoadTTDPatchExtraChunks` and the
-//! engine procedures.
+//! `LoadOldCustomString`, `LoadOldIndustry`, `LoadOldSubsidy`, `LoadTTDPatchExtraChunks`,
+//! `LoadOldVehicle`, `FixOldVehicles` and the engine procedures.
 //!
 //! The engines are read into the staging of `engine_sl` or, for TTO, into [`OLD_ENGINES`],
 //! from which `FixTTOEngines` fills the staging. No address of a staged engine is kept across
@@ -11,9 +11,9 @@
 //! A vehicle's record is live from its allocation on, and its fields are read and written in
 //! place between the reads of the file.
 //!
-//! The map, order, custom string, engine, vehicle and extra chunk procedures stand in the native `main_chunk` as their
-//! own exports; the native
-//! procedures that still call `ReadTTDPatchFlags`, `FixTTDMapArray` and `FixTTOMapArray` call
+//! The map, order, custom string, engine, vehicle and extra chunk procedures stand in the native
+//! `main_chunk` as their own exports. `LoadTTDMain` and `LoadTTOMain`, which are still native,
+//! call `FixTTDMapArray`, `FixTTOMapArray`, `FixTTOEngines` and `FixOldVehicles` through
 //! their exports where the original calls them. Each body reads and writes the map through
 //! one `map_func::World`. The old loader allocates the map before the first part only for TTO,
 //! through `Map::Allocate` in `LoadOldMapPart1`, before that body builds its `World`; nothing
@@ -38,6 +38,8 @@ use crate::cargopacket::CARGOPACKET_POOL;
 use crate::company_type::{CompanyID, CompanyMask, Owner};
 use crate::debug::debug;
 use crate::direction_type::Direction;
+use crate::disaster::DisasterVehicle;
+use crate::effect::EffectVehicle;
 use crate::engine::{ENGINE_COUNTS, Lifecycle, calc_engine_reliability, startup_one_engine};
 use crate::engine_type::{EngineFlag, EngineFlags, EngineID};
 use crate::game_state::GameState;
@@ -53,12 +55,13 @@ use crate::industry_type::{
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::map_func::{Map, World};
 use crate::math::is_inside_mm;
-use crate::order_type::OrderType;
-use crate::orders::make_dummy;
+use crate::order_type::{OrderType, VehicleOrderID};
+use crate::orders::{consist, make_dummy};
 use crate::raw_field::{read_field, write_field};
+use crate::road::Part;
 use crate::roadveh::RoadVehicleStates;
 use crate::services::{ByteSpan, Services};
-use crate::ship_control::ShipFields;
+use crate::ship_control::Ship;
 use crate::source_type::SourceID;
 use crate::station_type::StationID;
 use crate::strings_type::StringID;
@@ -76,7 +79,7 @@ use crate::timer_game_calendar::{
 use crate::timer_game_common::{calendar_date, set_calendar_date};
 use crate::timer_game_economy::{EconomyDate, EconomyYear};
 use crate::track_type::TrackBits;
-use crate::train::TrainForceProceeding;
+use crate::train::{Handle, TrainForceProceeding};
 use crate::vehicle::{EngineRef, VehicleRef};
 use crate::vehicle_base::{VehStates, get_if_valid, pool_id, vehicles};
 use crate::vehicle_func::is_company_buildable_vehicle_type;
@@ -1067,69 +1070,56 @@ fn skip(ls: State, count: usize) -> Result<(), Threw> {
 
 /// `LoadOldVehicleUnion` for the new vehicle `v`: the fields of its type. False when they were
 /// not 10 bytes.
-#[expect(unsafe_code, reason = "fills the live vehicle's own state in place")]
 fn load_old_vehicle_union(ls: State, v: VehicleRef) -> Result<bool, Threw> {
     let temp = ls.total_read();
-    let r = v.0.as_ptr();
 
     match v.r#type() {
         VehicleType::VEH_TRAIN => {
-            let train = read_field!(r, train);
-            write_field!(train, track, TrackBits::from_underlying(ls.read_byte()?));
-            write_field!(
-                train,
-                force_proceed,
-                TrainForceProceeding::from_underlying(ls.read_byte()?)
-            );
-            write_field!(train, crash_anim_pos, read_uint16(ls)?);
+            let train = Handle::from_vehicle(v);
+            train.set_track(TrackBits::from_underlying(ls.read_byte()?));
+            train.set_force_proceed(TrainForceProceeding::from_underlying(ls.read_byte()?));
+            train.set_crash_anim_pos(read_uint16(ls)?);
             skip(ls, 1)?; // railtype
             skip(ls, 5)?; // Junk
         }
         VehicleType::VEH_ROAD => {
-            let road = v.road();
-            write_field!(road, fields.state, ls.read_byte()?);
-            write_field!(road, fields.frame, ls.read_byte()?);
-            write_field!(road, fields.blocked_ctr, read_uint16(ls)?);
-            write_field!(road, fields.overtaking, ls.read_byte()?);
-            write_field!(road, fields.overtaking_ctr, ls.read_byte()?);
-            write_field!(road, fields.crashed_ctr, read_uint16(ls)?);
-            write_field!(road, fields.reverse_ctr, ls.read_byte()?);
+            let road = Part::of(v);
+            road.set_state(ls.read_byte()?);
+            road.set_frame(ls.read_byte()?);
+            road.set_blocked_ctr(read_uint16(ls)?);
+            road.set_overtaking(ls.read_byte()?);
+            road.set_overtaking_ctr(ls.read_byte()?);
+            road.set_crashed_ctr(read_uint16(ls)?);
+            road.set_reverse_ctr(ls.read_byte()?);
             skip(ls, 1)?; // Junk
         }
         VehicleType::VEH_SHIP => {
-            let ship = v.ship().cast::<ShipFields>();
-            write_field!(ship, state, TrackBits::from_underlying(ls.read_byte()?));
+            Ship::from_vehicle(v).set_state(TrackBits::from_underlying(ls.read_byte()?));
             skip(ls, 9)?; // Junk
         }
         VehicleType::VEH_AIRCRAFT => {
-            let aircraft = v.aircraft_state();
-            write_field!(aircraft, pos, ls.read_byte()?);
-            write_field!(
-                aircraft,
-                targetairport,
-                StationID::from_base(u16::from(ls.read_byte()?))
-            );
-            write_field!(aircraft, crashed_counter, read_uint16(ls)?);
-            write_field!(aircraft, state, ls.read_byte()?);
+            let aircraft = crate::aircraft::Vehicle::of(v);
+            aircraft.set_pos(ls.read_byte()?);
+            aircraft.set_targetairport(StationID::from_base(u16::from(ls.read_byte()?)));
+            aircraft.set_crashed_counter(read_uint16(ls)?);
+            aircraft.set_state(ls.read_byte()?);
             skip(ls, 5)?; // Junk
         }
         VehicleType::VEH_EFFECT => {
-            let effect = v.effect();
-            write_field!(effect, animation_state, read_uint16(ls)?);
-            write_field!(effect, animation_substate, ls.read_byte()?);
+            let effect = EffectVehicle::of(v);
+            effect.set_animation_state(read_uint16(ls)?);
+            effect.set_animation_substate(ls.read_byte()?);
             skip(ls, 7)?; // Junk
         }
         VehicleType::VEH_DISASTER => {
             // `OC_UINT16` stores 16 bits in each 32-bit member; the high half stays.
-            let disaster = v.disaster();
-            let high = read_field!(disaster, image_override) & 0xFFFF_0000;
-            write_field!(disaster, image_override, high | u32::from(read_uint16(ls)?));
-            let high = read_field!(disaster, big_ufo_destroyer_target) & 0xFFFF_0000;
-            write_field!(
-                disaster,
-                big_ufo_destroyer_target,
-                high | u32::from(read_uint16(ls)?)
-            );
+            let disaster = DisasterVehicle::of(v);
+            let high = disaster.image_override() & 0xFFFF_0000;
+            disaster.set_image_override(high | u32::from(read_uint16(ls)?));
+            let high = disaster.big_ufo_destroyer_target().base() & 0xFFFF_0000;
+            disaster.set_big_ufo_destroyer_target(VehicleID::from_base(
+                high | u32::from(read_uint16(ls)?),
+            ));
             skip(ls, 6)?; // Junk
         }
         _ => return Err(Threw), // "Invalid vehicle type"
@@ -1150,7 +1140,6 @@ fn load_old_vehicle_union(ls: State, v: VehicleRef) -> Result<bool, Threw> {
 /// `LoadChunk(ls, v, vehicle_chunk)` for the new vehicle `v`: the fields in their order, with
 /// the TTD and TTO alternatives. `None` when the union returns false. A read that throws leaves
 /// the fields read before it.
-#[expect(unsafe_code, reason = "fills the live vehicle in place")]
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
@@ -1166,8 +1155,7 @@ fn load_old_vehicle_row(ls: State, v: VehicleRef) -> Result<Option<OldVehicle>, 
             read_uint16(ls)
         }
     };
-    let r = v.0.as_ptr();
-    let consist = read_field!(r, consist);
+    let consist = consist(v);
 
     v.set_subtype(ls.read_byte()?);
 
@@ -1178,11 +1166,11 @@ fn load_old_vehicle_row(ls: State, v: VehicleRef) -> Result<Option<OldVehicle>, 
     let order = read_uint16(ls)?;
 
     skip(ls, 1)?; // num_orders, now calculated
-    write_field!(consist, cur_implicit_order_index, ls.read_byte()?);
+    consist.set_cur_implicit_order_index(VehicleOrderID::from_base(ls.read_byte()?));
     v.set_dest_tile(TileIndex::from_base(u32::from(read_uint16(ls)?)));
     v.set_load_unload_ticks(read_uint16(ls)?);
     v.set_date_of_last_service(EconomyDate::from_base(i32::from(read_uint16(ls)?)));
-    write_field!(consist, service_interval, read_uint16(ls)?);
+    consist.set_service_interval(read_uint16(ls)?);
     v.set_last_station_visited(StationID::from_base(u16::from(ls.read_byte()?)));
     if !tto {
         v.set_tick_counter(ls.read_byte()?);
@@ -1382,6 +1370,8 @@ fn load_old_vehicle(ls: State, num: i32) -> Result<bool, Threw> {
     read_ttdpatch_flags(ls);
 
     let tto = ls.savegame_type() == SavegameType::SGT_TTO;
+    // SAFETY: The table names the process-lifetime clock table.
+    let scheduler = unsafe { &*ls.services().clock }.scheduler();
     for i in 0..u32::from(ls.vehicle_multiplier()) {
         let current_vehicle_id =
             (num.wrapping_mul(i32::from(ls.vehicle_multiplier())) as u32).wrapping_add(i);
@@ -1396,8 +1386,6 @@ fn load_old_vehicle(ls: State, num: i32) -> Result<bool, Threw> {
             Err(()) if tto => return Ok(false),
             Err(()) => return Err(Threw), // "Invalid vehicle type"
         };
-        // SAFETY: The table names the process-lifetime clock table.
-        let scheduler = unsafe { &*ls.services().clock }.scheduler();
         let Ok(v) = new_vehicle_at(scheduler, kind, VehicleID::from_base(current_vehicle_id))
         else {
             return Err(Threw);
@@ -1439,7 +1427,7 @@ fn load_old_vehicle(ls: State, num: i32) -> Result<bool, Threw> {
             .assign_order(order.view());
 
         if kind == VehicleType::VEH_DISASTER {
-            write_field!(v.disaster(), state, order.view().get_destination().base());
+            DisasterVehicle::of(v).set_state(order.view().get_destination().base());
         }
 
         // The record link holds the next vehicle's index until `fix_old_vehicles`.
@@ -1483,16 +1471,16 @@ fn load_old_vehicle(ls: State, num: i32) -> Result<bool, Threw> {
 )]
 fn fix_old_vehicles(ls: State) {
     let w = World::new(ls.shared());
+    // SAFETY: The table names the process-lifetime clock table.
+    let scheduler = unsafe { &*ls.services().clock }.scheduler();
     for v in vehicles(ls.shared()) {
-        // SAFETY: The table names the process-lifetime clock table.
-        let pool = unsafe { &*ls.services().clock }.scheduler().pool();
         /* The old loader parks the next index, which is 16 bits wide, in the record link until here. */
         let r = v.0.as_ptr();
         let next = read_field!(r, next).addr();
         let next = if next == 0xFFFF {
             None
         } else {
-            get_if_valid(pool, pool_id(next))
+            get_if_valid(scheduler.pool(), pool_id(next))
         };
         write_field!(r, next, next.map_or(std::ptr::null_mut(), |u| u.0.as_ptr()));
 
@@ -1513,8 +1501,8 @@ fn fix_old_vehicles(ls: State) {
 
         /* We haven't used this bit for stations for ages */
         if v.r#type() == VehicleType::VEH_ROAD {
-            let road = v.road();
-            let mut state = read_field!(road, fields.state);
+            let rv = Part::of(v);
+            let mut state = rv.state();
             if state != RoadVehicleStates::RVSB_IN_DEPOT.to_underlying()
                 && state != RoadVehicleStates::RVSB_WORMHOLE.to_underlying()
             {
@@ -1527,7 +1515,7 @@ fn fix_old_vehicles(ls: State) {
                         RoadVehicleStates::RVS_IN_DT_ROAD_STOP.to_underlying(),
                     );
                 }
-                write_field!(road, fields.state, state);
+                rv.set_state(state);
             }
         }
 
@@ -2735,7 +2723,9 @@ mod tests {
             assert_eq!(read_field!(road, fields.reverse_ctr), 45);
         }
 
-        let ship = old_vehicle(4).ship().cast::<ShipFields>();
+        let ship = old_vehicle(4)
+            .ship()
+            .cast::<crate::ship_control::ShipFields>();
         assert_eq!(read_field!(ship, state).to_underlying(), 0x82);
 
         let aircraft = old_vehicle(6).aircraft_state();

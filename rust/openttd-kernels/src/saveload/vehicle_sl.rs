@@ -20,10 +20,10 @@ use super::descriptor::{
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::strings_sl::copy_from_old_name;
+use super::struct_vector::{load_vector, save_vector};
 use super::{
     ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
-    get_struct_list_length, iterate_array, read_byte, set_array_index, set_struct_list_length,
-    shared_services, version_before,
+    iterate_array, read_byte, set_array_index, shared_services, version_before,
 };
 use crate::aircraft::AircraftState;
 use crate::bitmath_func::gb_u8;
@@ -36,10 +36,10 @@ use crate::game_state::GameState;
 use crate::gfx_type::PalSpriteID;
 use crate::ground_vehicle::GroundState;
 use crate::group_type::GroupID;
-use crate::industrytype::NativeVec;
 use crate::orders::{Consist, VehicleOrders};
 use crate::raw_field::{read_field, write_field};
 use crate::road::{OpenTTDRoadState, PathElement, State as RoadState};
+use crate::services::ByteSpan;
 use crate::ship_control::ShipFields;
 use crate::station_type::StationID;
 use crate::strings_type::StringID;
@@ -812,13 +812,6 @@ fn import_packets(v: VehicleRef) {
     });
 }
 
-/// The name of `v`, by address.
-#[expect(unsafe_code, reason = "addresses the live record's name")]
-fn name_address(v: VehicleRef) -> *mut NativeVec<u8> {
-    // SAFETY: The live record; no reference is formed.
-    unsafe { &raw mut (*v.0.as_ptr()).name }
-}
-
 impl StructHandler for SlVehicleCommon {
     #[expect(unsafe_code, reason = "copies the live record's name")]
     fn save(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
@@ -827,12 +820,11 @@ impl StructHandler for SlVehicleCommon {
         with_staging(|staging| {
             staging.name.clear();
             // SAFETY: The live record's name, which nothing changes while it is copied.
-            staging.name.extend_from_slice(unsafe { &*name_address(v) });
+            staging.name.extend_from_slice(unsafe { v.name().bytes() });
         });
         sl_object(services, object, self.description())
     }
 
-    #[expect(unsafe_code, reason = "stores the live record's name")]
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
         let v = VehicleRef::of(object.cast());
         with_staging(|staging| {
@@ -847,8 +839,7 @@ impl StructHandler for SlVehicleCommon {
         } else {
             with_staging(|staging| std::mem::take(&mut staging.name))
         };
-        // SAFETY: The live record's name; the assignment drops the empty name of a new vehicle.
-        unsafe { *name_address(v) = NativeVec::from_vec(name) };
+        v.set_name(ByteSpan::of(&name));
         Ok(())
     }
 
@@ -928,35 +919,15 @@ fn ship_path(v: VehicleRef) -> *mut Vec<Trackdir> {
 }
 
 impl<T> StructHandler for SlVehiclePath<T> {
-    #[expect(unsafe_code, reason = "walks the saved vehicle's path in place")]
     fn save(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
         let path = (self.path)(VehicleRef::of(object.cast()));
-        // SAFETY: The saved vehicle's path, which nothing changes while it is saved; the
-        // borrow ends before each codec call.
-        let (items, length) = unsafe { ((*path).as_mut_ptr(), (*path).len()) };
-        set_struct_list_length(services, length);
-        for i in 0..length {
-            sl_object(services, items.wrapping_add(i).cast(), self.description)?;
-        }
-        Ok(())
+        save_vector(services, path, self.description)
     }
 
-    /// The original reserves the saved length first. A length past the chunk's data fails the
-    /// load at the first missing element here, and there at the reservation or that element.
-    #[expect(unsafe_code, reason = "appends to the loaded vehicle's path")]
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
         let path = (self.path)(VehicleRef::of(object.cast()));
-        for _ in 0..get_struct_list_length(services, u32::MAX as usize)? {
-            // SAFETY: The loaded vehicle's path; the borrow ends before the codec loads the
-            // new element in place.
-            let item = unsafe {
-                let path = &mut *path;
-                path.push((self.new)());
-                path.as_mut_ptr().wrapping_add(path.len() - 1)
-            };
-            sl_object(services, item.cast(), self.load_description.get())?;
-        }
-        Ok(())
+        let description = self.load_description.get();
+        load_vector(services, path, u32::MAX as usize, self.new, description)
     }
 
     fn description(&self) -> &'static [SaveLoad] {
@@ -1660,6 +1631,7 @@ impl RustChunkHandler for VehsChunkHandler {
     )]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &VEHICLE_DESC, &VEHICLE_SL_COMPAT)?;
+        let scheduler = super::order_sl::orders(services).scheduler();
 
         with_staging(|staging| staging.cargo_count = 0);
 
@@ -1673,12 +1645,8 @@ impl RustChunkHandler for VehsChunkHandler {
                 // Savegame shouldn't contain invalid vehicles
                 return Err(corrupt("Invalid vehicle type"));
             }
-            let v = new_vehicle_at(
-                super::order_sl::orders(services).scheduler(),
-                vtype,
-                VehicleID::from_base(index as u32),
-            )
-            .map_err(corrupt)?;
+            let v = new_vehicle_at(scheduler, vtype, VehicleID::from_base(index as u32))
+                .map_err(corrupt)?;
 
             sl_object(services, v.0.as_ptr().cast(), &slt)?;
             convert_loaded(services, v);

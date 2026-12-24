@@ -13,7 +13,7 @@
 mod post_tick {
     use super::super::*;
     use crate::newgrf_sound::VehicleSoundEvent;
-    use crate::vehicle_base::VehicleRecord;
+
     use std::cell::RefCell;
     use std::ptr::{null, null_mut};
 

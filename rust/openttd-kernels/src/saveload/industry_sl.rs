@@ -18,6 +18,7 @@ use super::header::{sl_compat_table_header, sl_table_header};
 use super::newgrf_sl::NewGRFMappingChunkHandler;
 use super::object::sl_object;
 use super::staged_texts::StagedTexts;
+use super::struct_vector::{load_vector, save_vector};
 use super::{
     ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
     get_struct_list_length, iterate_array, set_array_index, set_struct_list_length,
@@ -283,54 +284,6 @@ impl StructHandler for SlIndustryProducedHistory {
     fn load_description(&self) -> &'static LoadDescription {
         &SL_INDUSTRY_PRODUCED_HISTORY.load_description
     }
-}
-
-/// `VectorSaveLoadHandler::Save` of the live slots at `vector`.
-#[expect(unsafe_code, reason = "walks the saved industry's slots in place")]
-fn save_vector<T>(
-    services: &OpenTTDSaveLoadServices,
-    vector: *const NativeVec<T>,
-    description: &[SaveLoad],
-) -> Status {
-    // SAFETY: The module's contract: the industry being saved, whose slots nothing changes while
-    // it is saved.
-    let (items, length) = unsafe { NativeVec::raw_parts(vector) };
-    set_struct_list_length(services, length);
-    for i in 0..length {
-        sl_object(
-            services,
-            items.wrapping_add(i).cast_mut().cast(),
-            description,
-        )?;
-    }
-    Ok(())
-}
-
-/// `VectorSaveLoadHandler::Load` into the live slots at `vector`, of at most `max_length`
-/// elements, each made by `make`.
-#[expect(unsafe_code, reason = "appends to the loaded industry's slots")]
-fn load_vector<T>(
-    services: &OpenTTDSaveLoadServices,
-    vector: *mut NativeVec<T>,
-    max_length: usize,
-    make: impl Fn() -> T,
-    description: &[SaveLoad],
-) -> Status {
-    let count = get_struct_list_length(services, max_length)?;
-
-    // SAFETY: The module's contract: the industry being loaded; each borrow ends before the
-    // codec loads the new slot in place.
-    unsafe { (*vector).reserve(count) };
-    for _ in 0..count {
-        // SAFETY: As above.
-        let item = unsafe {
-            let vector = &mut *vector;
-            vector.push(make());
-            vector.as_mut_ptr().wrapping_add(vector.len() - 1)
-        };
-        sl_object(services, item.cast(), description)?;
-    }
-    Ok(())
 }
 
 /// `SlIndustryAccepted`: the `accepted` struct list of an industry.
