@@ -139,7 +139,7 @@ The tip is merge 315 (`4816e5c688`, #1415: `enqueue` compiles the Rust of the jo
 | Work | State | Next action |
 | --- | --- | --- |
 | Waiting on the user | Nothing | The user dropped the browser build and approved [housekeeping](root-workflow.md#housekeeping) for every session on 2026-12-22 |
-| Platform cadence | Passed at merge 305 (run 51572491732) | Next at merge 315 ([every 10th](root-workflow.md#cadences)) |
+| Platform cadence | Passed at merge 315 (run 51622179435) | Next at merge 325 ([every 10th](root-workflow.md#cadences)) |
 | Speed set & stocktake | Stocktake counts at merge 311; its tip profile is running. Last profiled at merge 299 (`.local/stocktake-299/`); anchors at m235 (`674fbd1dbc`) | Next stocktake after merge 323; no speed pass is owed |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
