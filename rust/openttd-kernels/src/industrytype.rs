@@ -699,8 +699,8 @@ pub unsafe extern "C" fn openttd_rust_industry_construction_cost(
     spec: *const IndustrySpec,
     shared: *const crate::services::Services,
 ) -> i64 {
-    // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-    let raw_setting = unsafe { (*shared).settings().raw_industry_construction.read() };
+    // SAFETY: This function's contract: the live shared table.
+    let raw_setting = unsafe { &*shared }.settings().raw_industry_construction();
     let (cost_multiplier, life_type) = unsafe { ((*spec).cost_multiplier, (*spec).life_type) };
     crate::industry::get_construction_cost(
         cost_multiplier,

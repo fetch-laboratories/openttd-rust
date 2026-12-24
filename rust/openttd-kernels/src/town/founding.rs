@@ -372,6 +372,7 @@ impl<'a> Founding<'a> {
             (*town).exclusive_counter = 0;
             (*town).statues = CompanyMask::EMPTY;
         }
+        // SAFETY: The game-state mutex serializes the `NewGRF` town-name list.
         let parameters = unsafe {
             crate::townname_type::TownNameParams::new(self.shared.settings().town_name())
         };
@@ -543,6 +544,7 @@ impl<'a> Founding<'a> {
         scratch: *mut crate::townname_type::TownNames,
         result: *mut u32,
     ) -> bool {
+        // SAFETY: The game-state mutex serializes the `NewGRF` town-name list.
         let parameters = unsafe {
             crate::townname_type::TownNameParams::new(self.shared.settings().town_name())
         };
@@ -670,6 +672,7 @@ pub(crate) unsafe fn cmd_found_town(
     let mut f = unsafe { Founding::new(&*s) };
     f.road = road;
     w::hit(w::TOWN_ENTRIES);
+    // SAFETY: The game-state mutex serializes the `NewGRF` town-name list.
     let par = unsafe { crate::townname_type::TownNameParams::new(f.shared.settings().town_name()) };
     observed!(crate::command_func::cmd_error(crate::services::Cost(
         result, f.cost
