@@ -60,6 +60,18 @@ pub(crate) fn to_percent16(i: u32) -> u32 {
     (i * 101) >> 16
 }
 
+/// `std::max_element`: the index of the first greatest element of a non-empty array, where
+/// `Iterator::max_by_key` returns the last.
+pub(crate) fn max_element<T: PartialOrd>(values: &[T]) -> usize {
+    let mut best = 0;
+    for (i, value) in values.iter().enumerate().skip(1) {
+        if *value > values[best] {
+            best = i;
+        }
+    }
+    best
+}
+
 /// `Clamp`: clamp a value between an interval. Returns `min` when the value is at or below
 /// it, `max` when at or above it, otherwise the value. The `int` overload is `T = i32`.
 pub(crate) fn clamp<T: Ord + Copy>(a: T, min: T, max: T) -> T {

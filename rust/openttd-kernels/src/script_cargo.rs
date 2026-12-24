@@ -9,7 +9,11 @@
 //! bodies call.
 
 use crate::cargo_type::CargoType;
-use crate::cargotype::{CargoClasses, cargo_spec_get, is_cargo_in_class};
+use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get, is_cargo_in_class};
+
+/// `ScriptCargo::CC_PASSENGERS`: passengers. Cargoes of this class appear at bus stops, cargoes
+/// not of this class at truck stops.
+pub(crate) const CC_PASSENGERS: CargoClasses = CargoClasses::from_element(CargoClass::Passengers);
 
 /// `ScriptCargo::IsValidCargo`: checks whether the given cargo type is valid.
 pub(crate) fn is_valid_cargo(cargo_type: CargoType) -> bool {

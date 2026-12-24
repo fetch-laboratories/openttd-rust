@@ -18,7 +18,6 @@
 
 use crate::base_bitset_type::get_nth_set_bit;
 use crate::cargo_type::{CargoArray, CargoType};
-use crate::cargotype::{CargoClass, CargoClasses};
 use crate::company::CompanyRef;
 use crate::engine::{self, CmdEngineCtrl};
 use crate::engine_capabilities::{
@@ -26,9 +25,10 @@ use crate::engine_capabilities::{
     get_union_of_articulated_refit_masks,
 };
 use crate::engine_type::EngineID;
+use crate::math::{max_element, to_percent16};
 use crate::rail_type::RailType as GameRailType;
 use crate::script_airport::PlaneType;
-use crate::script_cargo::{has_cargo_class, is_valid_cargo};
+use crate::script_cargo::{CC_PASSENGERS, has_cargo_class, is_valid_cargo};
 use crate::script_company::{CompanyID, from_script_company_id, resolve_company_id};
 use crate::script_companymode;
 use crate::script_date::Date;
@@ -98,19 +98,13 @@ pub(crate) fn cargo_type_of(s: &Capabilities, e: EngineRef) -> CargoType {
     first_maximum(&get_capacity_of_articulated_parts(s, e.index()))
 }
 
-/// `std::max_element` of the capacities, as its cargo: the first maximum, where
-/// `Iterator::max_by_key` returns the last. `INVALID_CARGO` when that capacity is zero.
+/// The cargo of the first maximum of `cap`, or `INVALID_CARGO` when that is zero.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "CargoType(std::distance(...)) of an index below NUM_CARGO"
 )]
 fn first_maximum(cap: &CargoArray) -> CargoType {
-    let mut it = 0;
-    for (cargo, &amount) in cap.iter().enumerate() {
-        if cap[it] < amount {
-            it = cargo;
-        }
-    }
+    let it = max_element(cap);
     if cap[it] == 0 {
         return CargoType::INVALID_CARGO;
     }
@@ -195,11 +189,7 @@ pub(crate) fn can_pull_cargo(s: &Services, engine_id: EngineID, cargo_type: Carg
         return false;
     }
 
-    e.rail_veh_info().ai_passenger_only() != 1
-        || has_cargo_class(
-            cargo_type,
-            CargoClasses::from_element(CargoClass::Passengers),
-        )
+    e.rail_veh_info().ai_passenger_only() != 1 || has_cargo_class(cargo_type, CC_PASSENGERS)
 }
 
 /// `ScriptEngine::GetCapacity`: get the capacity of an engine. In case it can transport
@@ -219,7 +209,7 @@ pub(crate) fn get_reliability(s: &Services, engine_id: EngineID) -> i64 {
         return -1;
     }
 
-    i64::from(crate::math::to_percent16(u32::from(e.reliability())))
+    i64::from(to_percent16(u32::from(e.reliability())))
 }
 
 /// `ScriptEngine::GetMaxSpeed`: get the maximum speed of an engine.

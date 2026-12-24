@@ -11,7 +11,7 @@
 //! `script_engine.cpp`'s and `script_event_types.cpp`'s.
 
 use super::*;
-use crate::cargotype::CargoSpec;
+use crate::cargotype::{CargoClass, CargoClasses, CargoSpec};
 use crate::company_type::{CompanyMask, Owner};
 use crate::engine::Lifecycle;
 use crate::engine::records::{AircraftVehicleInfo, RailVehicleInfo, VehicleInfo};

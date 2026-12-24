@@ -48,7 +48,7 @@
     "counter": "exports",
     "existing_alternatives": "The two exports this change deletes: openttd_rust_fleet_engine_count and openttd_rust_articulated_is_abi. Answering several queries through one export would dispatch on an opcode; no existing export takes the script host's table or applies the script's validity rules.",
     "kind": "growth",
-    "reason": "Each is one ScriptEngine, ScriptEngineList, ScriptEventEnginePreview or ScriptEventCompanyAskMerger method, ScriptCargo::HasCargoClass, or one of four Engine display queries. The Squirrel binding calls the C++ script classes and the build, preview and autoreplace windows call the Engine members, so each keeps a one-statement facade over its Rust body.",
+    "reason": "Each is one ScriptEngine, ScriptEngineList, ScriptEventEnginePreview or ScriptEventCompanyAskMerger method, ScriptCargo::HasCargoClass, or one of four Engine display queries. The Squirrel binding calls the C++ script classes and the build vehicle and engine preview windows call the Engine members, so each keeps a one-statement facade over its Rust body.",
     "retirement_condition": "The script exports when the script class declarations and their Squirrel bindings are Rust; the four Engine display exports when the last C++ window that calls them is Rust.",
     "retiring_owner": "Phase 6 (script class declarations and VM); Phase 5 (engine and build vehicle windows, for the four display exports)"
   }
