@@ -310,6 +310,10 @@ fn is_old_buoy(st: *const BaseStation) -> bool {
     unsafe_code,
     reason = "reads the station table and extends the new waypoint's rectangle"
 )]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original stores the difference in the uint16_t `town_cn`"
+)]
 fn move_buoys_to_waypoints(orders: &Leaves) {
     let s = orders.shared();
     let uses_waypoints = |v: VehicleRef| {
@@ -395,10 +399,6 @@ fn move_buoys_to_waypoints(orders: &Leaves) {
 
         let (id, buoy) = (string_id.base(), STR_SV_STNAME_BUOY.base());
         if is_inside_bs(id as usize, buoy as usize, 9) {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "the original stores the difference in the uint16_t `town_cn`"
-            )]
             base_station_base::set_town_cn(wp, (id - buoy) as u16);
         }
 

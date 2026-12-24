@@ -476,7 +476,7 @@ impl SaveLoadVersion {
     const SLV_U64_TICK_COUNTER: Self = Self(300);
     /// 301  PR#9693 Store tick of last loading for vehicles.
     const SLV_LAST_LOADING_TICK: Self = Self(301);
-    /// 303  PR#10144 NewGRF road stops.
+    /// 303  PR#10144 `NewGRF` road stops.
     const SLV_NEWGRF_ROAD_STOPS: Self = Self(303);
     /// 304  PR#10314 Explicitly store link graph edges destination, PR#10471 `int64_t` instead
     /// of `uint64_t` league rating
