@@ -91,16 +91,6 @@ typedef unsigned long in_addr_t;
 #	include <sys/time.h>
 #	include <netdb.h>
 
-#   if defined(__EMSCRIPTEN__)
-/* Emscripten doesn't support AI_ADDRCONFIG and errors out on it. */
-#		undef AI_ADDRCONFIG
-#		define AI_ADDRCONFIG 0
-/* Emscripten says it supports FD_SETSIZE fds, but it really only supports 64.
- * https://github.com/emscripten-core/emscripten/issues/1711 */
-#		undef FD_SETSIZE
-#		define FD_SETSIZE 64
-#   endif
-
 /* Haiku says it supports FD_SETSIZE fds, but it really only supports 512. */
 #   if defined(__HAIKU__)
 #		undef FD_SETSIZE
@@ -108,28 +98,6 @@ typedef unsigned long in_addr_t;
 #   endif
 
 #endif /* UNIX */
-
-#ifdef __EMSCRIPTEN__
-/**
- * Emscripten doesn't set 'addrlen' for accept(), getsockname(), getpeername()
- * and recvfrom(), which confuses other functions and causes them to crash.
- * This function needs to be called after these four functions to make sure
- * 'addrlen' is patched up.
- *
- * https://github.com/emscripten-core/emscripten/issues/12996
- *
- * @param address The address returned by those four functions.
- * @return The correct value for addrlen.
- */
-inline socklen_t FixAddrLenForEmscripten(struct sockaddr_storage &address)
-{
-	switch (address.ss_family) {
-		case AF_INET6: return sizeof(struct sockaddr_in6);
-		case AF_INET: return sizeof(struct sockaddr_in);
-		default: NOT_REACHED();
-	}
-}
-#endif
 
 
 bool SetNonBlocking(SOCKET d);

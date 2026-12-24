@@ -39,6 +39,9 @@ BELATED_CASES = {
     "Base vehicle scheduler - scalar member identity and lifetime",  # a9f471051f
     "Town growth - command boundaries and callback reentry",  # f360fca7f1
 }
+# Archived targets the project dropped without a replacement. The browser build
+# (ADR 0044, #1346) had this link-only one.
+DROPPED_TARGETS = {"WASM::WASM"}
 CASE_NAME = re.compile(
     r'\bTEST_CASE(?:_METHOD\s*\(\s*[\w:<>]+\s*,|\s*\()\s*"((?:[^"\\\n]|\\.)*)"'
 )
@@ -267,6 +270,7 @@ def replacement_errors(tree: Inventory, base: Inventory) -> list[str]:
             ("soak", "scenario"),
         )
         for name in sorted(set(base.get(key, [])) - set(tree.get(key, [])))
+        if key != "native_targets" or name not in DROPPED_TARGETS
     ]
     return replacements.errors(records, tree["default"]) + replacements.missing(
         retired, records
@@ -277,10 +281,12 @@ def registered_inventory(recorded: Inventory, tree: Inventory) -> Inventory:
     """Component manifests account for losses without rewriting shared history.
 
     Keep the archived case/scenario/source inventories. Only a named replacement
-    contract can account for a removed entry or register a new scenario.
+    contract, or DROPPED_TARGETS for a target, can account for a removed entry;
+    only a contract registers a new scenario.
     """
     records = replacements.load()
     retired = {item for record in records for item in record["retires"]}
+    retired |= {f"target:{name}" for name in DROPPED_TARGETS}
     expected = copy.deepcopy(recorded)
     for key, prefix in (
         ("native_sources", "source"),

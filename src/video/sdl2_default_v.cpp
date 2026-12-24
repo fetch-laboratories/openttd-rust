@@ -24,10 +24,6 @@
 #include <SDL.h>
 #include <mutex>
 #include <condition_variable>
-#ifdef __EMSCRIPTEN__
-#	include <emscripten.h>
-#	include <emscripten/html5.h>
-#endif
 
 #include "../safeguards.h"
 

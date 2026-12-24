@@ -15,27 +15,6 @@
 
 #include "../../safeguards.h"
 
-/* Emscripten cannot dynamically load other files. */
-#if defined(__EMSCRIPTEN__)
-
-void *LibraryLoader::OpenLibrary(const std::string &)
-{
-	this->error = "Dynamic loading is not supported on this platform.";
-	return nullptr;
-}
-
-void LibraryLoader::CloseLibrary()
-{
-}
-
-void *LibraryLoader::GetSymbol(const std::string &)
-{
-	this->error = "Dynamic loading is not supported on this platform.";
-	return nullptr;
-}
-
-#else
-
 void *LibraryLoader::OpenLibrary(const std::string &filename)
 {
 	void *h = dlopen(filename.c_str(), RTLD_NOW | RTLD_LOCAL);
@@ -60,5 +39,3 @@ void *LibraryLoader::GetSymbol(const std::string &symbol_name)
 
 	return p;
 }
-
-#endif /* __EMSCRIPTEN__ */

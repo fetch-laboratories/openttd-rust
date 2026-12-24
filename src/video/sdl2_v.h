@@ -75,11 +75,6 @@ private:
 	bool CreateMainSurface(uint w, uint h, bool resize);
 	std::optional<std::string_view> Initialize();
 
-#ifdef __EMSCRIPTEN__
-	/* Convert a constant pointer back to a non-constant pointer to a member function. */
-	static void EmscriptenLoop(void *self) { ((VideoDriver_SDL_Base *)self)->LoopOnce(); }
-#endif
-
 	/**
 	 * This is true to indicate that keyboard input is in text input mode, and SDL_TEXTINPUT events are enabled.
 	 */
