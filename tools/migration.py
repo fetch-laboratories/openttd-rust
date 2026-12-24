@@ -876,16 +876,11 @@ CRASH_STACKS = "crash-stacks"
 
 
 def crash_runner(stacks: Path) -> list[str]:
-    """Cargo's runner for Linux test binaries: crash_stacks.py prints every
-    thread's stack when one dies by a signal (#1012)."""
-    runner = json.dumps([sys.executable, str(ROOT / "tools/crash_stacks.py")])
-    return [
-        "env",
-        f"CRASH_STACKS_DIR={stacks}",
-        "cargo",
-        "--config",
-        f"target.'cfg(target_os = \"linux\")'.runner = {runner}",
-    ]
+    """Cargo with CRASH_STACKS_DIR set: the runner `.cargo/config.toml` names,
+    tools/test_processes.py, then prints every thread's stack when a Linux test
+    dies by a signal (#1012). Passing crash_stacks.py as a second runner would
+    make Cargo refuse two matching runners."""
+    return ["env", f"CRASH_STACKS_DIR={stacks}", "cargo"]
 
 
 def with_crash_stacks(name: str, text: str, evidence: Path) -> str:
