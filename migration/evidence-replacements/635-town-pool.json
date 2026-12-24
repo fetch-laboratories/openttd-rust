@@ -1,0 +1,17 @@
+[
+  {
+    "retires": [
+      "ctest:Town lifecycle - canonical metadata, histories and descriptor aliases",
+      "ctest:Town growth - indexed construction, descriptor aliases and pool reuse"
+    ],
+    "oracle": "The pinned original's Town (town.h): its member defaults, GetOrCreateCargoSupplied, GetCargoSupplied, and ~Town with PostDestructor (town_cmd.cpp). The retired cases also compared the C++ shell's member references with the addresses of the two owners behind them; the pool item is now the one record, so there is no second address to compare. C++ and Rust agree on its layout by the generated declaration and its layout probe. Two observations stay native: 'Town cache - a snapshot keeps the values it copied' and 'Town growth - raw flags and the conversion of legacy counters', with the same values.",
+    "observations": {
+      "supplied rows stay sorted by cargo, are found again, and an absent cargo gives the end": [
+        "rust:lib:town::record::tests::supplied_cargo_stays_sorted_and_is_found_or_absent"
+      ],
+      "a town made in a freed slot starts from the members' defaults, and cleaning the pool frees its towns": [
+        "rust:lib:town::record::tests::deletion_frees_the_slot_before_the_post_destructor_and_cleaning_runs_neither"
+      ]
+    }
+  }
+]
