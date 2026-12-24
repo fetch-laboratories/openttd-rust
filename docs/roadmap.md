@@ -25,16 +25,16 @@ Snapshot and counts at merge 299 (`498a1a2f95`, 2026-12-24). Zero rollbacks sinc
 
 ### Speed
 
-Anchored at merge 235 (`674fbd1dbc`, #1274), counted again at merge 287. TGP is 1.97% below its anchor and every play save 2.4% to 3.4% below; all six fell since merge 277, by 0.65% to 2.24%. Nothing is near its band. **No speed pass is owed:** the libraries that make the anchors stale (`libcurl` and four Kerberos ones) run no instruction in any counted loop, so they block only the printed projection. Profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
+Anchored at merge 235 (`674fbd1dbc`, #1274), counted again at merge 299. TGP is 3.80% below its anchor and every play save 4.9% to 5.7% below; all six fell since merge 287, by 1.86% to 2.70%. Nothing is near its band. **No speed pass is owed:** the libraries that make the anchors stale (`libcurl` and four Kerberos ones) run no instruction in any counted loop, so they block only the printed projection. Profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
 
-| Scenario | Anchor Ir (m235) | Merge 287 Ir | Change | Against the original | Pass mean | Band starts |
+| Scenario | Anchor Ir (m235) | Merge 299 Ir | Change | Against the original | Pass mean | Band starts |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TGP | 2,636,486,014 | 2,584,471,160 | −1.97% | 1.141 | 1.1501x | 1.235x |
-| Opus | 24,596,402,227 | 23,769,132,389 | −3.36% | 1.092 | 1.2096x | 1.52x |
-| Grok | 23,562,970,531 | 22,839,486,533 | −3.07% | 1.089 | 1.2224x | 1.52x |
-| P1996 | 4,223,936,386 | 4,104,729,532 | −2.82% | 1.139 | 1.2587x | 1.52x |
-| P2000 | 6,963,032,665 | 6,793,236,686 | −2.44% | 1.120 | 1.2984x | 1.52x |
-| P2016 | 12,909,209,661 | 12,560,785,007 | −2.70% | 1.107 | 1.2562x | 1.52x |
+| TGP | 2,636,486,014 | 2,536,345,094 | −3.80% | 1.120 | 1.1501x | 1.235x |
+| Opus | 24,596,402,227 | 23,208,876,856 | −5.64% | 1.066 | 1.2096x | 1.52x |
+| Grok | 23,562,970,531 | 22,297,300,769 | −5.37% | 1.063 | 1.2224x | 1.52x |
+| P1996 | 4,223,936,386 | 4,013,899,275 | −4.97% | 1.114 | 1.2587x | 1.52x |
+| P2000 | 6,963,032,665 | 6,618,983,680 | −4.94% | 1.091 | 1.2984x | 1.52x |
+| P2016 | 12,909,209,661 | 12,221,944,346 | −5.32% | 1.077 | 1.2562x | 1.52x |
 
 "Against the original" is a ratio of instructions; the pass mean is a ratio of wall time. The largest cost nothing owned, a map descriptor rebuilt on every slope and tile query (2.9% of Opus and Grok), goes with #565 ([sites](https://github.com/fetch-laboratories/openttd-rust/issues/275)).
 
@@ -79,13 +79,11 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 f
 
 Planned and reviewed, in dispatch order:
 1. **#656 PRs 4 and 5b** (the vehicle afterload conversions, with one partner; the fixtures that drive vehicle shells), both dispatched 2026-12-24: PR 4 is #1379, PR 5b stacks on #1366. #1351 waits on PR 4.
-2. **#1345 part 2** (the vehicle script API; 3,000 to 3,600 changed lines), dispatched 2026-12-24; it runs beside the open vehicle and station PRs, and parts 3 to 5 wait on it.
-3. **#634 PRs 3 and 4** (names, spec lists and `GoodsEntry::data`; the save chunks and conversions), stacked: PR 3 dispatched 2026-12-24 on #1364, PR 4 from PR 3's shared commit joined with #1365, PR 3 merging first.
-4. **#635 PR 4** (`CITY`, the old loader's towns, the town conversions), dispatched 2026-12-24 on #1379's head; it merges after #1379.
-5. **#907 PR 4** (the old loader's companies, the company loops, `SLV_87`; 1,300 to 1,800 changed lines; closes #907), from #635 PR 4's head after its first review; merges after it and before #1351.
-6. **#565 PR 2** (127 tile and map services; about 4,800 changed lines, a lead and one partner), dispatched 2026-12-24 on #1375's head. After it the map meets phase 2's exit criterion.
+2. **#635 PR 4** (`CITY`, the old loader's towns, the town conversions), dispatched 2026-12-24 on #1379's head; it merges after #1379.
+3. **#907 PR 4** (the old loader's companies, the company loops, `SLV_87`; 1,300 to 1,800 changed lines; closes #907), dispatched 2026-12-24 on #1389's head; it merges after #1389 and before #1351.
+4. **#565 PR 2** (127 tile and map services; about 4,800 changed lines, a lead and one partner), dispatched 2026-12-24 on #1375's head. After it the map meets phase 2's exit criterion.
 
-Ready to plan now: none. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
+Being planned since 2026-12-24: **#1345 parts 3 to 5**, and **#634 PR 5** with **#635 PR 6**. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
 Queued behind other work (plan when the predecessor is in review):
 - **#565 PR 3** (the 11 fixture files #736 gives the map; the last map PR), after PR 2.
@@ -134,14 +132,14 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 305 (`e20ca3477f`, #1366: vehicles are created, crashed, routed and deleted in Rust, #656 PR 5a). Merges 299 to 304: #1384 (the whole-tree gates parse a commit once, #1371), #1372 (the script API for towns, industries and subsidies, #635 PR 5), #1374 (the company chunk, the manager face and the allow list, #907 PR 3), #1381 (`enqueue` refuses a PR that conflicts with a queued one; the flaky pool test), #1373 (station names, spec lists and goods data, #634 PR 3) and #1385 (a rerun of the failed preflight steps completes the stamp). Merges 294 to 297: #1377 (a stacked PR may queue behind the one it stacks on), #1369 (bridge specifications), #1370 (tools batch) and #1368 (the engine script API). Merge order of the open ports, which conflict with each other: #1386 (#1345 part 2), #1375 (#634 PR 4), #1379 (#656 PR 4), #1387 (#656 PR 5b), #1389 (#635 PR 4), then #565 PR 2; each takes the ones before it in one update. Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 307 (`9f84d8a73a`, #1386: the vehicle script API and its lists, #1345 part 2). Merges 299 to 306: #1375 (the station chunks, conversions and old loader, #634 PR 4), #1366 (vehicles are created, crashed, routed and deleted in Rust, #656 PR 5a), #1384 (the whole-tree gates parse a commit once, #1371), #1372 (the script API for towns, industries and subsidies, #635 PR 5), #1374 (the company chunk, the manager face and the allow list, #907 PR 3), #1381 (`enqueue` refuses a PR that conflicts with a queued one; the flaky pool test), #1373 (station names, spec lists and goods data, #634 PR 3) and #1385 (a rerun of the failed preflight steps completes the stamp). Merges 294 to 297: #1377 (a stacked PR may queue behind the one it stacks on), #1369 (bridge specifications), #1370 (tools batch) and #1368 (the engine script API). Merge order of the open ports, which conflict with each other: #1379 (#656 PR 4), #1387 (#656 PR 5b), #1389 (#635 PR 4), #907 PR 4, then #1388 (#565 PR 2); each takes the ones before it in one update. Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
 | Waiting on the user | Nothing | The user dropped the browser build and approved [housekeeping](root-workflow.md#housekeeping) for every session on 2026-12-22 |
-| Platform cadence | Passed at merge 295 (run 51542486740) | Next at merge 305 ([every 10th](root-workflow.md#cadences)) |
-| Speed set & stocktake | Stocktake counts at merge 299; its tip profile is running. Last profiled at merge 287 (`.local/stocktake-287/`); anchors at m235 (`674fbd1dbc`) | Next stocktake after merge 311; no speed pass is owed |
+| Platform cadence | Passed at merge 305 (run 51572491732) | Next at merge 315 ([every 10th](root-workflow.md#cadences)) |
+| Speed set & stocktake | Stocktake and tip profile at merge 299 (`.local/stocktake-299/`); anchors at m235 (`674fbd1dbc`) | Next stocktake after merge 311; no speed pass is owed |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
-- Speed & stocktake: `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
+- Speed & stocktake: `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
 - Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/steering-44/`, `.local/steering-46/`, `.local/retained-network-693`.
