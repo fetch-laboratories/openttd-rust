@@ -78,7 +78,7 @@ impl VehState {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehStates(u8);
-crate::strong_typedef_type::impl_base!(VehStates, u8; base, #[cfg(test)] from_base);
+crate::strong_typedef_type::impl_base!(VehStates, u8);
 crate::base_bitset_type::impl_enum_bitset!(
     VehStates, VehState, u8;
     from_element, with, without, test, set, reset, flip, any

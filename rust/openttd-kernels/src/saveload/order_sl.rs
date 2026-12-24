@@ -775,19 +775,5 @@ pub extern "C" fn openttd_rust_old_orders_clear() {
     clear_old_orders();
 }
 
-/// `UnpackOldOrder`, written to the live order `out`.
-///
-/// # Safety
-/// `out` is a live, writable order.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and writes the caller's order"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_unpack_old_order(packed: u16, out: *mut Order) {
-    // SAFETY: The caller's live order.
-    unsafe { out.write(unpack_old_order(packed)) };
-}
-
 #[cfg(test)]
 mod tests;

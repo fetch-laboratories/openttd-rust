@@ -98,41 +98,8 @@ TEST_CASE("Animated tiles - ordered queue and partial native load publication")
 	for (uint32_t t : saved) openttd_rust_animation_append(t);
 }
 
-TEST_CASE("Effect vehicles - zero construction, nested save staging and pool cleanup")
-{
-	REQUIRE(Vehicle::CanAllocateItem(2));
-	auto *a = new EffectVehicle();
-	auto *b = new EffectVehicle();
-	CHECK(a->GetAnimationState() == 0);
-	CHECK(a->GetAnimationSubstate() == 0);
-	a->SetAnimationState(65535);
-	a->SetAnimationSubstate(255);
-	{
-		EffectVehicleAnimationScope saving(a, false);
-		CHECK(EffectVehicleAnimationScope::State() == 65535);
-		CHECK(EffectVehicleAnimationScope::Substate() == 255);
-		{
-			EffectVehicleAnimationScope loading(b, true);
-			EffectVehicleAnimationScope::State() = 17;
-			EffectVehicleAnimationScope::Substate() = 19;
-			CHECK(b->GetAnimationState() == 0); // No persistent C++ mirror.
-		}
-		CHECK((b->GetAnimationState() == 17 && b->GetAnimationSubstate() == 19));
-		CHECK(EffectVehicleAnimationScope::State() == 65535); // Parent restored.
-	}
-	try {
-		EffectVehicleAnimationScope loading(a, true);
-		EffectVehicleAnimationScope::State() = 31;
-		throw 1; // Partial historical load writes survive failure, as in C++.
-	} catch (int) {}
-	CHECK((a->GetAnimationState() == 31 && a->GetAnimationSubstate() == 255));
-	/* The record is still released when Vehicle's base destructor takes
-	 * the Pool::Cleaning early return; no world/map initialization is needed. */
-	_vehicle_pool.CleanPool();
-}
-
-/* `EffectVehicle::Tick` through the tick export, with the scheduler's deletion
- * of an expired effect. Deleting there also avoids invoking
+/* `EffectVehicle::Tick` through the tick export, with the scheduler's deletion of an
+ * expired effect through the production vehicle table. Deleting there also avoids invoking
  * the pool's post-destructor index read directly from a test translation unit, which GCC 15
  * diagnoses when devirtualizing delete. */
 static bool TickEffect(EffectVehicle *v)

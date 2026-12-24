@@ -12,11 +12,9 @@
 #include <stdint.h>
 extern "C" {
 struct OpenTTDShipPath;
-/* The path a ship owner holds, reached through openttd_rust_ship_state_path; save errors occur
- * outside Rust frames. */
+/* The path a ship owner holds, reached through openttd_rust_ship_state_path; only the kept native probe calls these. */
 size_t openttd_rust_ship_path_size(const OpenTTDShipPath *);
 uint8_t openttd_rust_ship_path_get(const OpenTTDShipPath *, size_t);
-void openttd_rust_ship_path_set(OpenTTDShipPath *, size_t, uint8_t);
 void openttd_rust_ship_path_push(OpenTTDShipPath *, uint8_t);
 }
 #endif

@@ -57,7 +57,6 @@ void openttd_rust_order_conditional(void *, uint8_t);
 void openttd_rust_order_implicit(void *, uint16_t);
 void openttd_rust_order_refit(void *, uint8_t);
 uint8_t openttd_rust_order_equals(const void *, const void *);
-void openttd_rust_order_assign(void *, const void *);
 uint32_t openttd_rust_order_location(const void *, OpenTTDVehicle *, uint8_t, const OpenTTDOrdersLeaves *);
 uint32_t openttd_rust_order_distance(uint8_t, uint8_t, OpenTTDVehicle *, int32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_list_init(OpenTTDOrderListRecord *, OpenTTDVehicle *);
@@ -102,7 +101,6 @@ void openttd_rust_order_vector_insert(OpenTTDOrderVector *, size_t, const void *
 void openttd_rust_order_vector_assign(OpenTTDOrderVector *, const void *, size_t);
 OldOrderSaveLoadItem *openttd_rust_old_order_get(size_t);
 void openttd_rust_old_orders_clear();
-void openttd_rust_unpack_old_order(uint16_t, OpenTTDOrder *);
 }
 const OpenTTDOrdersLeaves &GetRustOrdersLeaves();
 #endif /* RUST_ORDERS_FFI_H */

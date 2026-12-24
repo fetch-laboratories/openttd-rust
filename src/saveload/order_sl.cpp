@@ -76,18 +76,6 @@ void Order::ConvertFromOldSavegame()
 }
 
 /**
- * Unpacks a order from savegames made with TTD(Patch)
- * @param packed packed order
- * @return unpacked order
- */
-Order UnpackOldOrder(uint16_t packed)
-{
-	Order order;
-	openttd_rust_unpack_old_order(packed, &order);
-	return order;
-}
-
-/**
  * Clear all old orders.
  */
 void ClearOldOrders()

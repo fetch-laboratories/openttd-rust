@@ -222,7 +222,6 @@ public:
 	SpriteBounds bounds{}; ///< Bounding box of vehicle.
 
 	VehicleCargoList GetCargo() const { return VehicleCargoList{this->record->cargo}; } ///< The cargo this vehicle is carrying, a view of the record's list.
-	uint32_t old_orders = 0; ///< Legacy load staging, committed by AfterLoadVehicles.
 
 	/* The record also holds, each from its construction to its deletion, the consist (the plain
 	 * members of the original's BaseConsist), the order members, the NewGRF cache with the

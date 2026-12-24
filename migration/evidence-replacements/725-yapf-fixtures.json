@@ -50,10 +50,10 @@
       "source:src/tests/ship_yapf_protocol.hpp",
       "ctest:Ship YAPF Rust heap and path ownership"
     ],
-    "oracle": "The 5121 follows at the track search's node limit are the unchanged generic search's on the native case's chain (tools/oracle-recipes/yapf_base.patch against OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888; yapf_base/oracle.txt). Every other check is the native case's literal or bound in src/tests/ship_yapf_protocol.hpp, carried unchanged over its maps, fresh region owners, counting random draw and witness differences. The Rust tests run the production ChooseShipTrack, CheckShipReverse and FindWaterRegionPath of ship_yapf.rs and the four path exports ship.h calls. No expected value comes from Rust.",
+    "oracle": "The 5121 follows at the track search's node limit are the unchanged generic search's on the native case's chain (tools/oracle-recipes/yapf_base.patch against OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888; yapf_base/oracle.txt). Every other check is the native case's literal or bound in src/tests/ship_yapf_protocol.hpp, carried unchanged over its maps, fresh region owners, counting random draw and witness differences. The Rust tests run the production ChooseShipTrack, CheckShipReverse and FindWaterRegionPath of ship_yapf.rs and the ship path handler of saveload/vehicle_sl.rs. No expected value comes from Rust.",
     "observations": {
-      "push, size and get of a ship owner's path, and a staging write by index that changes only that element": [
-        "rust:lib:ship_yapf::tests::the_ship_owner_holds_its_path_through_the_save_load_exports"
+      "a ship owner's path of the trackdirs 255 and 13, saved and loaded in order through VEHS, each element loaded in place without changing another; the native case's push, size, get and staging write served that save code, which is Rust and calls no export": [
+        "rust:lib:saveload::vehicle_sl::tests::a_ship_path_saves_and_loads_element_by_element"
       ],
       "on a 32 by 32 sea: the straight track choice without a draw, reverse for a destination behind, the blocked reverse trackdir Y_NW, and a one-patch region path": [
         "rust:lib:ship_yapf::tests::sea_searches_choose_reverse_and_find_the_region_path"

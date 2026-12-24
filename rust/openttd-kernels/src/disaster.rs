@@ -149,17 +149,17 @@ impl DisasterVehicle {
     }
     /// `image_override`.
     #[allow(unsafe_code)]
-    fn image_override(self) -> SpriteID {
+    pub(crate) fn image_override(self) -> SpriteID {
         crate::raw_field::read_field!(self.s.as_ptr(), image_override)
     }
     /// Store `image_override`.
     #[allow(unsafe_code)]
-    fn set_image_override(self, image_override: SpriteID) {
+    pub(crate) fn set_image_override(self, image_override: SpriteID) {
         crate::raw_field::write_field!(self.s.as_ptr(), image_override, image_override);
     }
     /// `big_ufo_destroyer_target`.
     #[allow(unsafe_code)]
-    fn big_ufo_destroyer_target(self) -> VehicleID {
+    pub(crate) fn big_ufo_destroyer_target(self) -> VehicleID {
         VehicleID::from_base(crate::raw_field::read_field!(
             self.s.as_ptr(),
             big_ufo_destroyer_target
@@ -167,7 +167,7 @@ impl DisasterVehicle {
     }
     /// Store `big_ufo_destroyer_target`.
     #[allow(unsafe_code)]
-    fn set_big_ufo_destroyer_target(self, target: VehicleID) {
+    pub(crate) fn set_big_ufo_destroyer_target(self, target: VehicleID) {
         crate::raw_field::write_field!(self.s.as_ptr(), big_ufo_destroyer_target, target.base());
     }
     /// `state`.

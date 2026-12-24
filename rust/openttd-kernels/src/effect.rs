@@ -102,7 +102,7 @@ struct Tables<'a> {
 
 impl EffectVehicle {
     /// The live effect vehicle `v` and the owner its record's link names.
-    fn of(v: VehicleRef) -> Self {
+    pub(crate) fn of(v: VehicleRef) -> Self {
         Self {
             record: v,
             owner: StateRef(v.effect()),

@@ -82,17 +82,6 @@ static const uint8_t RV_OVERTAKE_TIMEOUT = 35;
 void RoadVehUpdateCache(RoadVehicle *v, bool same_length = false);
 void GetRoadVehSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
 
-/** Element of the RoadVehPathCache. */
-struct RoadVehPathElement {
-	Trackdir trackdir = INVALID_TRACKDIR; ///< Trackdir for this element.
-	TileIndex tile = INVALID_TILE; ///< Tile for this element.
-
-	constexpr RoadVehPathElement() {}
-	constexpr RoadVehPathElement(Trackdir trackdir, TileIndex tile) : trackdir(trackdir), tile(tile) {}
-};
-
-using RoadVehPathCache = std::vector<RoadVehPathElement>;
-
 /**
  * Buses, trucks and trams belong to this class.
  */
@@ -135,91 +124,13 @@ public:
 		this->record->road->frame = value;
 	}
 
-	uint16_t GetBlockedCounter() const
-	{
-		return this->record->road->blocked_ctr;
-	}
-	void SetBlockedCounter(uint16_t value)
-	{
-		this->record->road->blocked_ctr = value;
-	}
-
-	uint8_t GetOvertaking() const
-	{
-		return this->record->road->overtaking;
-	}
-	void SetOvertaking(uint8_t value)
-	{
-		this->record->road->overtaking = value;
-	}
-
-	uint8_t GetOvertakingCounter() const
-	{
-		return this->record->road->overtaking_ctr;
-	}
-	void SetOvertakingCounter(uint8_t value)
-	{
-		this->record->road->overtaking_ctr = value;
-	}
-
-	uint16_t GetCrashedCounter() const
-	{
-		return this->record->road->crashed_ctr;
-	}
-	void SetCrashedCounter(uint16_t value)
-	{
-		this->record->road->crashed_ctr = value;
-	}
-
-	uint8_t GetReverseCounter() const
-	{
-		return this->record->road->reverse_ctr;
-	}
-	void SetReverseCounter(uint8_t value)
-	{
-		this->record->road->reverse_ctr = value;
-	}
-
-	RoadVehPathCache CopyPath() const
-	{
-		RoadVehPathCache path;
-		const size_t size = this->PathSize();
-		path.reserve(size);
-		for (size_t i = 0; i < size; ++i) {
-			OpenTTDRoadPathElement element;
-			openttd_rust_road_path_get(this->record->road, i, &element);
-			path.emplace_back(static_cast<Trackdir>(element.trackdir), TileIndex(element.tile));
-		}
-		return path;
-	}
-	void ReplacePath(const RoadVehPathCache &path)
-	{
-		std::vector<OpenTTDRoadPathElement> elements;
-		elements.reserve(path.size());
-		for (const auto &element : path) elements.push_back({static_cast<uint8_t>(element.trackdir), element.tile.base()});
-		openttd_rust_road_path_replace(this->record->road, elements.data(), elements.size());
-	}
-	void ClearPath()
-	{
-		openttd_rust_road_path_clear(this->record->road);
-	}
 	size_t PathSize() const
 	{
 		return openttd_rust_road_path_size(this->record->road);
 	}
-	RoadVehPathElement PathBack() const
-	{
-		OpenTTDRoadPathElement element;
-		openttd_rust_road_path_get(this->record->road, this->PathSize() - 1, &element);
-		return {static_cast<Trackdir>(element.trackdir), TileIndex(element.tile)};
-	}
 	void PathPush(Trackdir trackdir, TileIndex tile)
 	{
 		openttd_rust_road_path_push(this->record->road, {static_cast<uint8_t>(trackdir), tile.base()});
-	}
-	void PathPop()
-	{
-		openttd_rust_road_path_pop(this->record->road);
 	}
 
 	friend struct GroundVehicle<RoadVehicle, VEH_ROAD>; // GroundVehicle needs to use the acceleration functions defined at RoadVehicle.
@@ -322,60 +233,6 @@ protected: // These functions should not be called outside acceleration code.
 	 * even if it is not reversing.
 	 * @return are we (possibly) reversing?
 	 */
-};
-
-/** Call-scoped serialization staging. No Rust frame spans save/load, callbacks or
- * reference fixups. Nested handlers restore the previous scope; partial loads
- * commit on unwind, matching direct field/vector mutation in the portable build. */
-class RoadVehicleStateScope {
-	static inline RoadVehicleStateScope *active = nullptr;
-	RoadVehicleStateScope *previous;
-	RoadVehicle *vehicle;
-	bool loading;
-	uint8_t state;
-	uint8_t frame;
-	uint16_t blocked_ctr;
-	uint8_t overtaking;
-	uint8_t overtaking_ctr;
-	uint16_t crashed_ctr;
-	uint8_t reverse_ctr;
-	RoadVehPathCache path;
-	std::vector<Trackdir> path_td;
-	std::vector<TileIndex> path_tile;
-public:
-	RoadVehicleStateScope(RoadVehicle *v, bool loading) : previous(active), vehicle(v), loading(loading),
-		state(v->GetState()),
-		frame(v->GetFrame()),
-		blocked_ctr(v->GetBlockedCounter()),
-		overtaking(v->GetOvertaking()),
-		overtaking_ctr(v->GetOvertakingCounter()),
-		crashed_ctr(v->GetCrashedCounter()),
-		reverse_ctr(v->GetReverseCounter()),
-		path(v->CopyPath()) { active = this; }
-	~RoadVehicleStateScope()
-	{
-		if (this->loading) {
-			this->vehicle->SetState(this->state);
-			this->vehicle->SetFrame(this->frame);
-			this->vehicle->SetBlockedCounter(this->blocked_ctr);
-			this->vehicle->SetOvertaking(this->overtaking);
-			this->vehicle->SetOvertakingCounter(this->overtaking_ctr);
-			this->vehicle->SetCrashedCounter(this->crashed_ctr);
-			this->vehicle->SetReverseCounter(this->reverse_ctr);
-			this->vehicle->ReplacePath(this->path);
-		}
-		active = this->previous;
-	}
-	static uint8_t &State() { return active->state; }
-	static uint8_t &Frame() { return active->frame; }
-	static uint16_t &BlockedCounter() { return active->blocked_ctr; }
-	static uint8_t &Overtaking() { return active->overtaking; }
-	static uint8_t &OvertakingCounter() { return active->overtaking_ctr; }
-	static uint16_t &CrashedCounter() { return active->crashed_ctr; }
-	static uint8_t &ReverseCounter() { return active->reverse_ctr; }
-	static RoadVehPathCache &Path() { return active->path; }
-	static std::vector<Trackdir> &PathTrackdirs() { return active->path_td; }
-	static std::vector<TileIndex> &PathTiles() { return active->path_tile; }
 };
 
 #endif /* ROADVEH_H */
