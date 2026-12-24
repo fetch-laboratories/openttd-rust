@@ -188,17 +188,19 @@ fn an_old_bridge_leaves_what_was_under_it() {
     let _indexed = IndexedTown::new(map.shared(), TownID::from_base(5));
     DRAWS.set(0);
 
+    const TOWN: u8 = Owner::OWNER_TOWN.base();
+    const WATER: u8 = Owner::OWNER_WATER.base();
     /* `m1`, `m5` and the tile that is left; every tile starts with 0x2C in `m3`, 0xFF in `m6` and
      * rail type 3 in `m8`. */
     let cases: [(u8, u8, Raw); 11] = [
         // A company's rail below a bridge along X, then a town's and a company's road along Y.
         (2, 0xE0, (0x14, 2, 0, 0, 0, 0x02, 0x03, 0, 3)),
-        (15, 0xE9, (0x28, 15, 5, 0xF0, 0, 0x0A, 0xC3, 0x40, 3)),
+        (TOWN, 0xE9, (0x28, 15, 5, 0xF0, 0, 0x0A, 0xC3, 0x40, 3)),
         (2, 0xE9, (0x28, 2, 0, 0xF0, 0, 0x0A, 0xC3, 0x40, 3)),
         // Clear land, shore, sea and a company's canal.
         (2, 0xC0, (0x04, 16, 0, 0, 0, 0x03, 0, 0, 0)),
-        (17, 0xC8, (0x64, 17, 0, 0, 0, 0x10, 0x03, 0, 0)),
-        (17, 0xC9, (0x68, 17, 0, 0, 0, 0, 0x03, 0, 0)),
+        (WATER, 0xC8, (0x64, 17, 0, 0, 0, 0x10, 0x03, 0, 0)),
+        (WATER, 0xC9, (0x68, 17, 0, 0, 0, 0, 0x03, 0, 0)),
         (2, 0xC8, (0x64, 0x22, 0, 0, 0x5A, 0, 0x03, 0, 0)),
         // Road ramps: `XYNSToDiagDir` reversed.
         (2, 0x82, (0x90, 2, 0, 0x2C, 0, 0x86, 0xFF, 0, 3)),

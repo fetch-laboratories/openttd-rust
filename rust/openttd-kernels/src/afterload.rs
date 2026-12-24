@@ -343,8 +343,8 @@ fn water_tile_type(s: &Services) {
 }
 
 /// `SLV_72`: locks in very old savegames had `OWNER_WATER` as owner, and the station types
-/// move into `m6`. Returns 0 at a station graphic no range covers, where the original
-/// restores the signal handlers and fails the load, and 1 otherwise.
+/// move into `m6`. Returns false at a station graphic no range covers, where the
+/// original restores the signal handlers and fails the load, and true otherwise.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "SetStationGfx narrows each int gfx expression to the uint8_t StationGfx"
@@ -1285,10 +1285,7 @@ fn fix_cargo_payments() {
 /// payment anymore they just removed in the next load/unload cycle.
 /// However, some 0.7 versions might have cargo payment. For those we just
 /// add cargopayment for the vehicles that don't have it.
-#[expect(
-    unsafe_code,
-    reason = "a C ABI export over the stations' live loading queues"
-)]
+#[expect(unsafe_code, reason = "walks the stations' live loading queues")]
 fn make_cargo_payments(s: &Services) {
     for st in Station::iterate(s) {
         // SAFETY: The station's live queue, which the body does not change; its entries hold

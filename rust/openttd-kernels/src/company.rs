@@ -3381,19 +3381,17 @@ pub(crate) fn recompute_prices(s: &Services) {
     let settings = s.shared.settings();
     let e = economy();
     // Setup maximum loan as a rounded down multiple of LOAN_INTERVAL.
-    // SAFETY: The catalog's addresses of live settings, here and below.
     write_field!(
         e,
         max_loan,
-        ((u64::from(unsafe { settings.max_loan.read() })
-            .wrapping_mul(read_field!(e, inflation_prices))
-            >> 16)
+        ((u64::from(settings.max_loan()).wrapping_mul(read_field!(e, inflation_prices)) >> 16)
             / u64::from(LOAN_INTERVAL.cast_unsigned())
             * u64::from(LOAN_INTERVAL.cast_unsigned()))
         .cast_signed()
     );
 
     // Setup price bases
+    // SAFETY: The catalog's addresses of live settings, here and below.
     for i in Price::range(Price::PR_BEGIN, Price::PR_END) {
         let spec = &crate::table::pricebase::PRICE_BASE_SPECS[usize::from(i.to_underlying())];
         let mut price = spec.start_price;

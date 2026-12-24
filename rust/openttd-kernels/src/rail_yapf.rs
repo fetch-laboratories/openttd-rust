@@ -3797,8 +3797,7 @@ mod tests {
         search
     }
 
-    /// The probe's search after `yapf_notify_track_layout_change`, as the native
-    /// cases' `openttd_rust_rail_invalidate(INVALID_TILE, INVALID_TRACK)`.
+    /// The probe's search after `yapf_notify_track_layout_change(INVALID_TILE, INVALID_TRACK)`.
     fn invalidate() {
         yapf_notify_track_layout_change(TileIndex::INVALID_TILE, Track::INVALID_TRACK);
     }
