@@ -1016,16 +1016,24 @@ class EnqueueHarness:
             patch.object(ci.time, "monotonic", side_effect=itertools.count(0, 10)),
         ):
             self.seed_directory(Path(directory), world)
-            alone: tuple[list[int], set[str]] = ([], set())
-            for name, found in (("stacked_on", alone), ("queue_clash", None)):
-                if not hasattr(getattr(ci, name), "assert_called"):
-                    stack.enter_context(patch.object(ci, name, return_value=found))
-            if not hasattr(ci.unreviewed_base_updates, "assert_called"):
-                stack.enter_context(patch.object(ci, "unreviewed_base_updates"))
+            self.stub_git_reads(stack)
             self.printed = printed
             self.stamp = stamp
             self.overrides = Path(directory) / "overrides.log"
             return command()
+
+    @staticmethod
+    def stub_git_reads(stack: contextlib.ExitStack) -> None:
+        """Answer what enqueue reads from Git, but for what a test patches."""
+        alone: tuple[list[int], set[str]] = ([], set())
+        for name, options in (
+            ("stacked_on", {"return_value": alone}),
+            ("queue_clash", {"return_value": None}),
+            ("unreviewed_base_updates", {}),
+        ):
+            if not hasattr(getattr(ci, name), "assert_called"):
+                mocked = mock.MagicMock(**options)
+                stack.enter_context(patch.object(ci, name, mocked))
 
     def seed_directory(self, directory: Path, world: EnqueueWorld) -> None:
         if world.starts:
