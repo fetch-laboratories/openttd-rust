@@ -203,6 +203,7 @@ The fmt implementation in `src/3rdparty/fmt` is licensed under the MIT license.
 See `src/3rdparty/fmt/LICENSE.rst` for the complete license text.
 
 The nlohmann json implementation in `src/3rdparty/nlohmann` is licensed under the MIT license.
+The Rust parser and writer in `rust/openttd-kernels/src/json.rs` are ported from it.
 See `src/3rdparty/nlohmann/LICENSE.MIT` for the complete license text.
 
 The OpenGL API in `src/3rdparty/opengl` is licensed under the MIT license.

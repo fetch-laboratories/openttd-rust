@@ -16,7 +16,7 @@
 
 #include "../../safeguards.h"
 
-void SurveyOS(nlohmann::json &json)
+void SurveyOS(JsonRef json)
 {
 	struct utsname name;
 	if (uname(&name) < 0) {
@@ -31,6 +31,6 @@ void SurveyOS(nlohmann::json &json)
 
 	long pages = sysconf(_SC_PHYS_PAGES);
 	long page_size = sysconf(_SC_PAGE_SIZE);
-	json["memory"] = SurveyMemoryToText(pages * page_size);
+	SurveyMemoryToText(json["memory"], pages * page_size);
 	json["hardware_concurrency"] = std::thread::hardware_concurrency();
 }

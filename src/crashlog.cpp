@@ -39,12 +39,12 @@ constexpr uint8_t CRASHLOG_SURVEY_VERSION = 1;
  * Writes the gamelog data to the buffer.
  * @param output_iterator Iterator to write the output to.
  */
-static void SurveyGamelog(nlohmann::json &json)
+static void SurveyGamelog(JsonRef json)
 {
-	json = nlohmann::json::array();
+	json.SetArray();
 
-	_gamelog.Print([&json](const std::string &s) {
-		json.push_back(s);
+	_gamelog.Print([json](const std::string &s) {
+		json.Append() = s;
 	});
 }
 
@@ -52,17 +52,17 @@ static void SurveyGamelog(nlohmann::json &json)
  * Writes up to 32 recent news messages to the buffer, with the most recent first.
  * @param output_iterator Iterator to write the output to.
  */
-static void SurveyRecentNews(nlohmann::json &json)
+static void SurveyRecentNews(JsonRef json)
 {
-	json = nlohmann::json::array();
+	json.SetArray();
 
 	int i = 0;
 	for (const auto &news : GetNews()) {
 		TimerGameCalendar::YearMonthDay ymd = TimerGameCalendar::ConvertDateToYMD(news.date);
-		json.push_back(fmt::format("({}-{:02}-{:02}) String: {}, Type: {}, Ref1: {}, {}, Ref2: {}, {}",
+		json.Append() = fmt::format("({}-{:02}-{:02}) String: {}, Type: {}, Ref1: {}, {}, Ref2: {}, {}",
 		               ymd.year, ymd.month + 1, ymd.day, news.GetStatusText(), news.type,
 		               news.ref1.index(), SerialiseNewsReference(news.ref1),
-		               news.ref2.index(), SerialiseNewsReference(news.ref2)));
+		               news.ref2.index(), SerialiseNewsReference(news.ref2));
 		if (++i > 32) break;
 	}
 }
@@ -110,54 +110,54 @@ void CrashLog::FillCrashLog()
 	}
 
 	{
-		auto &info = this->survey["info"];
-		if (!this->TryExecute("os", [&info]() { SurveyOS(info["os"]); return true; })) {
+		auto info = this->survey["info"];
+		if (!this->TryExecute("os", [info]() { SurveyOS(info["os"]); return true; })) {
 			info["os"] = "crashed while gathering information";
 		}
-		if (!this->TryExecute("openttd", [&info]() { SurveyOpenTTD(info["openttd"]); return true; })) {
+		if (!this->TryExecute("openttd", [info]() { SurveyOpenTTD(info["openttd"]); return true; })) {
 			info["openttd"] = "crashed while gathering information";
 		}
-		if (!this->TryExecute("configuration", [&info]() { SurveyConfiguration(info["configuration"]); return true; })) {
+		if (!this->TryExecute("configuration", [info]() { SurveyConfiguration(info["configuration"]); return true; })) {
 			info["configuration"] = "crashed while gathering information";
 		}
-		if (!this->TryExecute("font", [&info]() { SurveyFont(info["font"]); return true; })) {
+		if (!this->TryExecute("font", [info]() { SurveyFont(info["font"]); return true; })) {
 			info["font"] = "crashed while gathering information";
 		}
-		if (!this->TryExecute("compiler", [&info]() { SurveyCompiler(info["compiler"]); return true; })) {
+		if (!this->TryExecute("compiler", [info]() { SurveyCompiler(info["compiler"]); return true; })) {
 			info["compiler"] = "crashed while gathering information";
 		}
-		if (!this->TryExecute("libraries", [&info]() { SurveyLibraries(info["libraries"]); return true; })) {
+		if (!this->TryExecute("libraries", [info]() { SurveyLibraries(info["libraries"]); return true; })) {
 			info["libraries"] = "crashed while gathering information";
 		}
-		if (!this->TryExecute("plugins", [&info]() { SurveyPlugins(info["plugins"]); return true; })) {
+		if (!this->TryExecute("plugins", [info]() { SurveyPlugins(info["plugins"]); return true; })) {
 			info["plugins"] = "crashed while gathering information";
 		}
 	}
 
 	{
-		auto &game = this->survey["game"];
+		auto game = this->survey["game"];
 		game["local_company"] = _local_company.base();
 		game["current_company"] = _current_company.base();
 
-		if (!this->TryExecute("timers", [&game]() { SurveyTimers(game["timers"]); return true; })) {
+		if (!this->TryExecute("timers", [game]() { SurveyTimers(game["timers"]); return true; })) {
 			game["libraries"] = "crashed while gathering information";
 		}
-		if (!this->TryExecute("companies", [&game]() { SurveyCompanies(game["companies"]); return true; })) {
+		if (!this->TryExecute("companies", [game]() { SurveyCompanies(game["companies"]); return true; })) {
 			game["companies"] = "crashed while gathering information";
 		}
-		if (!this->TryExecute("settings", [&game]() { SurveySettings(game["settings_changed"], true); return true; })) {
+		if (!this->TryExecute("settings", [game]() { SurveySettings(game["settings_changed"], true); return true; })) {
 			game["settings"] = "crashed while gathering information";
 		}
-		if (!this->TryExecute("grfs", [&game]() { SurveyGrfs(game["grfs"]); return true; })) {
+		if (!this->TryExecute("grfs", [game]() { SurveyGrfs(game["grfs"]); return true; })) {
 			game["grfs"] = "crashed while gathering information";
 		}
-		if (!this->TryExecute("game_script", [&game]() { SurveyGameScript(game["game_script"]); return true; })) {
+		if (!this->TryExecute("game_script", [game]() { SurveyGameScript(game["game_script"]); return true; })) {
 			game["game_script"] = "crashed while gathering information";
 		}
-		if (!this->TryExecute("gamelog", [&game]() { SurveyGamelog(game["gamelog"]); return true; })) {
+		if (!this->TryExecute("gamelog", [game]() { SurveyGamelog(game["gamelog"]); return true; })) {
 			game["gamelog"] = "crashed while gathering information";
 		}
-		if (!this->TryExecute("news", [&game]() { SurveyRecentNews(game["news"]); return true; })) {
+		if (!this->TryExecute("news", [game]() { SurveyRecentNews(game["news"]); return true; })) {
 			game["news"] = "crashed while gathering information";
 		}
 	}
@@ -165,20 +165,24 @@ void CrashLog::FillCrashLog()
 
 void CrashLog::PrintCrashLog() const
 {
+	const JsonView survey = this->survey.View();
+	const JsonView version = survey["info"]["openttd"]["version"];
+
 	fmt::print("  OpenTTD version:\n");
-	fmt::print("    Version: {}\n", this->survey["info"]["openttd"]["version"]["revision"].get<std::string>());
-	fmt::print("    Hash: {}\n", this->survey["info"]["openttd"]["version"]["hash"].get<std::string>());
-	fmt::print("    NewGRF ver: {}\n", this->survey["info"]["openttd"]["version"]["newgrf"].get<std::string>());
-	fmt::print("    Content ver: {}\n", this->survey["info"]["openttd"]["version"]["content"].get<std::string>());
+	fmt::print("    Version: {}\n", version["revision"].GetString());
+	fmt::print("    Hash: {}\n", version["hash"].GetString());
+	fmt::print("    NewGRF ver: {}\n", version["newgrf"].GetString());
+	fmt::print("    Content ver: {}\n", version["content"].GetString());
 	fmt::print("\n");
 
 	fmt::print("  Crash:\n");
-	fmt::print("    Reason: {}\n", this->survey["crash"]["reason"].get<std::string>());
+	fmt::print("    Reason: {}\n", survey["crash"]["reason"].GetString());
 	fmt::print("\n");
 
 	fmt::print("  Stacktrace:\n");
-	for (const auto &line : this->survey["stacktrace"]) {
-		fmt::print("    {}\n", line.get<std::string>());
+	const JsonView stacktrace = survey["stacktrace"];
+	for (size_t i = 0; i < stacktrace.size(); i++) {
+		fmt::print("    {}\n", stacktrace.At(i).GetString());
 	}
 	fmt::print("\n");
 }
@@ -195,7 +199,7 @@ bool CrashLog::WriteCrashLog()
 	auto file = FioFOpenFile(this->crashlog_filename, "w", NO_DIRECTORY);
 	if (!file.has_value()) return false;
 
-	std::string survey_json = this->survey.dump(4);
+	std::string survey_json = this->survey.Dump(4);
 
 	size_t len = survey_json.size();
 	size_t written = fwrite(survey_json.data(), 1, len, *file);

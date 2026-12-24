@@ -60,6 +60,7 @@
     "tools/simulation/content_protocol.py | prepare | PLR0913": [7],
     "tools/simulation/coverage.py | measure | PLR0913": [7],
     "tools/simulation/coverage.py | measure.reference_game | PLR0913": [8],
+    "tools/simulation/crash_log.py | prepare | PLR0913": [7],
     "tools/simulation/disasters.py | check | C901": [30],
     "tools/simulation/disasters.py | check | PLR0912": [29],
     "tools/simulation/disasters.py | check | PLR0915": [66],

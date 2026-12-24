@@ -365,6 +365,7 @@ mod strong_typedef_type;
 mod subsidy;
 mod subsidy_base;
 pub mod subsidy_type;
+mod survey;
 pub mod table;
 mod tcp_content_type;
 pub mod tcp_game;
