@@ -5,7 +5,7 @@
 /* The pool IDs the getters sweep: more than the probe's vehicles take. */
 VEHICLE_SWEEP <- 40;
 
-/* Every getter of one vehicle ID. */
+/* Every getter of one vehicle ID; the AI API leaves the owner out. */
 function VehicleText(v) {
 	local cargoes = [-1, 0, 1, 2, 5, 11, 63, 64];
 	local n = ApiVehicle.GetNumWagons(v);
@@ -15,7 +15,7 @@ function VehicleText(v) {
 		Num(ApiVehicle.IsInDepot(v)) + Num(ApiVehicle.IsStoppedInDepot(v)) +
 		Num(ApiVehicle.IsArticulated(v)) + Num(ApiVehicle.HasSharedOrders(v)) +
 		" name=" + Num(ApiVehicle.GetName(v)) +
-		" owner=" + ApiVehicle.GetOwner(v) +
+		" owner=" + ("GetOwner" in ApiVehicle ? ApiVehicle.GetOwner(v) : "none") +
 		" at=" + ApiVehicle.GetLocation(v) +
 		" engine=" + ApiVehicle.GetEngineType(v) + ":" + ApiVehicle.GetVehicleType(v) + ":" + ApiVehicle.GetRoadType(v) +
 		" unit=" + ApiVehicle.GetUnitNumber(v) + ":" + ApiVehicle.GetGroupID(v) +
@@ -110,10 +110,11 @@ function ProbeVehicleRefusals(who, v, train, depot, engine) {
 	Record(who, "vehicle.build-capacity depot", EngineSweep([0, 1, 2, 5, 11], function(c) : (depot, engine) { return ApiVehicle.GetBuildWithRefitCapacity(depot, engine, c); }));
 }
 
-/* The first engine of the type the company may build that accept takes, or an invalid one. */
-function FirstEngine(type, accept) {
+/* The first engine of the type, by ID in the order asked for, that the company may build and
+ * accept takes, or an invalid one. */
+function FirstEngine(type, ascending, accept) {
 	local list = ApiEngineList(type);
-	list.Sort(ApiList.SORT_BY_ITEM, true);
+	list.Sort(ApiList.SORT_BY_ITEM, ascending);
 	foreach (e, value in list) {
 		if (ApiEngine.IsBuildable(e) && accept(e)) return e;
 	}
@@ -136,10 +137,13 @@ function ProbeVehicleCommands(who) {
 	ApiRoad.SetCurrentRoadType(0);
 	ApiRail.SetCurrentRailType(0);
 
+	/* The last road vehicle: ProbeEngineControl disables the first, which must have no vehicle. */
+	local bus = FirstEngine(ApiVehicle.VT_ROAD, false, function(e) { return ApiEngine.CanRunOnRoad(e, 0); });
+	local stop = ApiRoad.GetRoadVehicleTypeForCargo(ApiEngine.GetCargoType(bus));
 	local road = OpenColumn(start, 5);
 	Command(who, "vehicle-road", function() : (road, sx) { return ApiRoad.BuildRoad(road + sx, road + 4 * sx); });
 	Command(who, "vehicle-road-depot", function() : (road, sx) { return ApiRoad.BuildRoadDepot(road, road + sx); });
-	Command(who, "vehicle-road-stop", function() : (road, sx) { return ApiRoad.BuildDriveThroughRoadStation(road + 3 * sx, road + 4 * sx, 0, ApiStation.STATION_NEW); });
+	Command(who, "vehicle-road-stop", function() : (road, sx, stop) { return ApiRoad.BuildDriveThroughRoadStation(road + 3 * sx, road + 4 * sx, stop, ApiStation.STATION_NEW); });
 	local rail = OpenColumn(start, 4);
 	Command(who, "vehicle-rail", function() : (rail, sx) { return ApiRail.BuildRail(rail, rail + sx, rail + 4 * sx); });
 	Command(who, "vehicle-rail-depot", function() : (rail, sx) { return ApiRail.BuildRailDepot(rail, rail + sx); });
@@ -147,13 +151,14 @@ function ProbeVehicleCommands(who) {
 	Command(who, "vehicle-rail-remove", function() : (rail, sx) { return ApiRail.RemoveRailTrack(rail + 3 * sx, ApiRail.RAILTRACK_NW_SE); });
 	Command(who, "vehicle-rail-station", function() : (rail, sx) { return ApiRail.BuildRailStation(rail + 3 * sx, ApiRail.RAILTRACK_NW_SE, 1, 1, ApiStation.STATION_NEW); });
 	local water = OpenColumn(start, 3);
-	Command(who, "vehicle-canal", function() : (water, sx) { return ApiMarine.BuildCanal(water + 2 * sx); });
+	foreach (i in [0, 1, 2]) {
+		Command(who, "vehicle-canal-" + i, function() : (water, sx, i) { return ApiMarine.BuildCanal(water + i * sx); });
+	}
 	Command(who, "vehicle-water-depot", function() : (water, sx) { return ApiMarine.BuildWaterDepot(water, water + sx); });
 
-	local bus = FirstEngine(ApiVehicle.VT_ROAD, function(e) { return ApiEngine.CanRunOnRoad(e, 0); });
-	local loco = FirstEngine(ApiVehicle.VT_RAIL, function(e) { return !ApiEngine.IsWagon(e) && ApiEngine.CanRunOnRail(e, 0); });
-	local wagon = FirstEngine(ApiVehicle.VT_RAIL, function(e) { return ApiEngine.IsWagon(e) && ApiEngine.CanRunOnRail(e, 0); });
-	local ship = FirstEngine(ApiVehicle.VT_WATER, function(e) { return true; });
+	local loco = FirstEngine(ApiVehicle.VT_RAIL, true, function(e) { return !ApiEngine.IsWagon(e) && ApiEngine.CanRunOnRail(e, 0); });
+	local wagon = FirstEngine(ApiVehicle.VT_RAIL, true, function(e) { return ApiEngine.IsWagon(e) && ApiEngine.CanRunOnRail(e, 0); });
+	local ship = FirstEngine(ApiVehicle.VT_WATER, true, function(e) { return true; });
 	Record(who, "vehicle.sites", road + " " + rail + " " + water + " engines " + bus + " " + loco + " " + wagon + " " + ship);
 	{
 		local mode = ApiTestMode();
@@ -210,7 +215,7 @@ function ProbeVehicleCommands(who) {
 	Command(who, "vehicle-order-water-depot", function() : (ids, water) { return ApiOrder.AppendOrder(ids.ship, water, ApiOrder.OF_NONE); });
 
 	ProbeVehicleRefusals(who, ids.bus, ids.train, road, bus);
-	Command(who, "vehicle-move-ship", function() : (ids) { return ApiVehicle.ReverseVehicle(ids.ship); });
+	Command(who, "vehicle-reverse-ship", function() : (ids) { return ApiVehicle.ReverseVehicle(ids.ship); });
 	Command(who, "vehicle-start-free-wagon", function() : (rail, wagon, ids) {
 		ids.free <- ApiVehicle.BuildVehicle(rail, wagon);
 		return ApiVehicle.StartStopVehicle(ids.free);

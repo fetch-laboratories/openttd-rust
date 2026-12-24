@@ -46,6 +46,8 @@ class MigrationInfraGS extends GSController {
 		this.Sleep(500);
 		local free = Free();
 		ProbeAll("gs.deity", free);
+		/* The AI has spent its loan, and the company role builds as much again. */
+		GSCompany.ChangeBankBalance(0, 1000000, GSCompany.EXPENSES_OTHER, GSMap.TILE_INVALID);
 		local company = GSCompanyMode(0);
 		ProbeAll("gs.company", free);
 		/* Release the previous mode first; its destructor restores deity. */

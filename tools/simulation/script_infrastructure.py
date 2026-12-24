@@ -171,6 +171,17 @@ REQUIRED = (
     "{who} engine.list 1 ",
     "{who} engine.list 2 ",
     "{who} engine.list 3 ",
+    # The vehicle API (#1345): both ends of the swept IDs and the lists, before and after.
+    "{who} vehicle -1 ",
+    "{who} vehicle 40 ",
+    "{who} vehicle.disabled ",
+    "{who} vehicle.list default ",
+    "{who}.after vehicle.list all ",
+    "{who}.after vehicle.list station ",
+    "{who}.after vehicle.list depot ",
+    "{who}.after vehicle.list shared ",
+    "{who}.after vehicle.list group ",
+    "{who}.exec cmd.vehicle-name-long ",
 )
 # What a deity's control of company 0's engine shows: the engine is buildable, then lost, then
 # buildable again, and each refused call leaves its error.
@@ -190,6 +201,48 @@ ENGINE_CONTROL = (
         r"gs\.company\.exec cmd\.engine-disable 0 err=ERR_PRECONDITION_INVALID_COMPANY "
     ),
 )
+# The vehicle commands (#1345) that must have succeeded in both company roles.
+VEHICLES_SUCCEEDED = (
+    "build-estimate",
+    "build-bus",
+    "build-refit",
+    "build-train",
+    "build-wagon",
+    "build-ship",
+    "clone",
+    "clone-shared",
+    "depot",
+    "group-move",
+    "move-chain",
+    "move-negative",
+    "move-wagon",
+    "name",
+    "order-depot",
+    "order-rail-depot",
+    "order-station",
+    "order-stop",
+    "order-water-depot",
+    "order-waypoint",
+    "refit",
+    "reverse-bus",
+    "reverse-train",
+    "sell",
+    "sell-wagon",
+    "sell-wagon-chain",
+    "service",
+    "start-bus",
+    "start-ship",
+    "start-train",
+)
+# A capacity query whose command refuses gives the original's -1 as an unsigned number: a
+# build off a depot and off the map, and a deity's refit of a company's vehicle.
+REFUSED_CAPACITY = (
+    r"ai\.exec vehicle\.build-capacity no-depot 4294967295$",
+    r"ai\.exec vehicle\.build-capacity off-map 4294967295$",
+    r"gs\.company\.exec vehicle\.build-capacity no-depot 4294967295$",
+    r"gs\.company\.exec vehicle\.build-capacity off-map 4294967295$",
+    r"gs\.deity\.end vehicle \d+ 11.* refit=-1,4294967295,",
+)
 COMMAND = re.compile(r"(\S+) cmd\.(\S+) (\d+) err=(\S+) cost=\S+ ticks=(\d+)$")
 
 
@@ -207,6 +260,11 @@ def missing(records: list[str]) -> list[str]:
         if not any(pattern.match(r) for r in records)
     ]
     problems += [
+        pattern
+        for pattern in REFUSED_CAPACITY
+        if not any(re.match(pattern, r) for r in records)
+    ]
+    problems += [
         problem for who in ("ai", "gs.company") for problem in company(records, who)
     ]
     return problems
@@ -217,7 +275,7 @@ def company(records: list[str], who: str) -> list[str]:
     suspension beside its successful estimate, which returns at once; a refused command with its
     error; the road bridge's successful build, whose two continuations build and connect the
     road on the open tile beyond each head; and the default station BuildNewGRFRailStation
-    builds with no NewGRF answering."""
+    builds with no NewGRF answering; and the vehicle commands on the vehicles it built."""
     commands = [m.groups() for r in records if (m := COMMAND.match(r))]
     estimates = {
         name
@@ -235,6 +293,14 @@ def company(records: list[str], who: str) -> list[str]:
         for role, _, result, error, _ in commands
     ):
         problems.append(f"{who} refused command with its error")
+    problems += [
+        f"{who} vehicle-{name} succeeded"
+        for name in VEHICLES_SUCCEEDED
+        if not any(
+            role == f"{who}.exec" and command == f"vehicle-{name}" and result == "1"
+            for role, command, result, _, _ in commands
+        )
+    ]
     open_ = "end-road=0 start-road=0 end-connected=0 start-connected=0"
     built = "end-road=1 start-road=1 end-connected=1 start-connected=1"
     if (
