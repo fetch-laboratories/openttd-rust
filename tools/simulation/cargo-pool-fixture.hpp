@@ -61,7 +61,7 @@ inline FixtureEntry FixtureStopEntry(const RoadStop *rs, DiagDirection dir)
 }
 inline void FixtureLeaveStop(RoadStop *, RoadVehicle *v) { openttd_rust_road_stop_leave(&GetRustSharedServices(), RustVehicle(v), v->GetRustState()); }
 inline void FixtureTruncateCargo(const VehicleCargoList &cargo) { openttd_rust_vehicle_cargo_list_truncate(cargo.RustOwner(), UINT_MAX); }
-inline void FixtureTruncateCargo(StationCargoList &cargo) { openttd_rust_station_cargo_list_truncate(cargo.RustOwner(), CargoStorageServices(), UINT_MAX); }
+inline void FixtureTruncateCargo(const StationCargoList &cargo) { openttd_rust_station_cargo_list_truncate(cargo.RustOwner(), CargoStorageServices(), UINT_MAX); }
 #else
 using RoadStopStatusFlag = RoadStop::RoadStopStatusFlag;
 inline bool FixtureCanAllocatePackets(size_t count = 1) { return CargoPacket::CanAllocateItem(count); }
