@@ -799,7 +799,7 @@ public:
 	void Save(Vehicle *v) const override
 	{
 		ExportCargo(v);
-		_vehicle_name_stage = v->Name();
+		_vehicle_name_stage = v->GetName();
 		SlObject(v, this->GetDescription());
 	}
 

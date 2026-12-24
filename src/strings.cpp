@@ -1747,7 +1747,7 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 					if (v == nullptr) break;
 
 					if (!v->Record().name.empty()) {
-						auto tmp_params = MakeParameters(v->Name());
+						auto tmp_params = MakeParameters(v->GetName());
 						GetStringWithArgs(builder, STR_JUST_RAW_STRING, tmp_params);
 					} else if (v->GetGroupID() != DEFAULT_GROUP) {
 						/* The vehicle has no name, but is member of a group, so print group name */

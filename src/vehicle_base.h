@@ -151,7 +151,7 @@ private:
 	typedef std::list<RefitDesc> RefitList;
 
 public:
-	std::string_view Name() const { return RustBytesView(this->Record().name); } ///< Name of vehicle, a view of the record's until its next store.
+	std::string_view GetName() const { return RustBytesView(this->Record().name); } ///< Name of vehicle, a view of the record's until its next store.
 	void SetName(std::string_view text) { RustBytesAssign(this->Record().name, text); }
 
 	/* The shared record holds tile, dest_tile, x/y/z_pos, direction, owner, engine_type,

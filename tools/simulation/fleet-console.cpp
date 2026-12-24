@@ -329,7 +329,7 @@ static void CloneRefitCosts(Vehicle *front)
 static uint CargoCount(const Vehicle *v)
 {
 	uint count = 0;
-	for (const Vehicle *u = v; u != nullptr; u = u->Next()) count += u->cargo.TotalCount();
+	for (const Vehicle *u = v; u != nullptr; u = u->Next()) count += FIXTURE_GET(u, Cargo, cargo).TotalCount();
 	return count;
 }
 static bool SameRandom(const SavedRandomSeeds &a, const SavedRandomSeeds &b)
@@ -413,7 +413,7 @@ static void CapabilityLive(const Vehicle *v, const char *stage)
 static void CapabilitiesInspect()
 {
 	Vehicle *v = nullptr;
-	for (Train *t : Train::Iterate()) if (t->name == CAPABILITY_CHAIN_NAME) { v = t; break; }
+	for (Train *t : Train::Iterate()) if (FIXTURE_GET(t, Name, name) == CAPABILITY_CHAIN_NAME) { v = t; break; }
 	if (v == nullptr || !v->HasArticulatedPart() || v->Next()->Next() != nullptr) FixtureAbort(__LINE__);
 	_current_company = FIXTURE_GET(v, Owner, owner);
 	Engine *e = Engine::Get(FIXTURE_GET(v, EngineType, engine_type)), *part = Engine::Get(FIXTURE_GET(v->Next(), EngineType, engine_type));
@@ -717,7 +717,7 @@ static void ResolverAircraft(Aircraft *v)
  * canonical cargo list, capacity, order and engine root before returning. */
 static void ResolverRealBoundaries(Train *v, Engine *engine)
 {
-	if (v->cargo.TotalCount() != 0 || !FixtureCanAllocateGroups(7)) FixtureAbort(__LINE__);
+	if (FIXTURE_GET(v, Cargo, cargo).TotalCount() != 0 || !FixtureCanAllocateGroups(7)) FixtureAbort(__LINE__);
 	FixtureEngineBackup<decltype(EngineBindings(engine).grf_prop.spritegroups)> sprites(EngineBindings(engine).grf_prop.spritegroups);
 	Backup<uint16_t> capacity(FIXTURE_FIELD(v, cargo_cap));
 	Backup<Order> order(FIXTURE_GET(v->First(), CurrentOrder, current_order));
@@ -750,10 +750,10 @@ static void ResolverRealBoundaries(Train *v, Engine *engine)
 				capacity.Change(cap);
 				if (count != 0) {
 					if (!FixtureCanAllocatePackets()) FixtureAbort(__LINE__);
-					v->cargo.Append(FixtureNewPacket(count, 3, StationID::Invalid(), FIXTURE_GET(v, Tile, tile), Money(133)));
+					FIXTURE_GET(v, Cargo, cargo).Append(FixtureNewPacket(count, 3, StationID::Invalid(), FIXTURE_GET(v, Tile, tile), Money(133)));
 				}
-				fmt::print(stderr, "FLEET resolver-real-selection {} {} {} {} {} {}\n", mask, state, cap, count, v->cargo.StoredCount(), GetVehicleCallback(CBID_VEHICLE_MODIFY_PROPERTY, 0, 0, FIXTURE_GET(v, EngineType, engine_type), v));
-				v->cargo.Truncate();
+				fmt::print(stderr, "FLEET resolver-real-selection {} {} {} {} {} {}\n", mask, state, cap, count, FIXTURE_GET(v, Cargo, cargo).StoredCount(), GetVehicleCallback(CBID_VEHICLE_MODIFY_PROPERTY, 0, 0, FIXTURE_GET(v, EngineType, engine_type), v));
+				FIXTURE_GET(v, Cargo, cargo).Truncate();
 			}
 		}
 	}
@@ -764,7 +764,7 @@ static void ResolverRealBoundaries(Train *v, Engine *engine)
 	for (auto *group : loaded) FixtureDelete(group);
 	for (auto *group : loading) FixtureDelete(group);
 	SaveRandomSeeds(&after);
-	fmt::print(stderr, "FLEET resolver-real-restored {} {} {} {} {} {}\n", roots_restored && v->cargo.TotalCount() == 0 && FIXTURE_FIELD(v, cargo_cap) == original_capacity && FIXTURE_GET(v->First(), CurrentOrder, current_order).Equals(original_order), SameRandom(before, after), after.random.state[0], after.random.state[1], after.interactive_random.state[0], after.interactive_random.state[1]);
+	fmt::print(stderr, "FLEET resolver-real-restored {} {} {} {} {} {}\n", roots_restored && FIXTURE_GET(v, Cargo, cargo).TotalCount() == 0 && FIXTURE_FIELD(v, cargo_cap) == original_capacity && FIXTURE_GET(v->First(), CurrentOrder, current_order).Equals(original_order), SameRandom(before, after), after.random.state[0], after.random.state[1], after.interactive_random.state[0], after.interactive_random.state[1]);
 	interactive.Restore();
 }
 /* Override registration order is observable: a default entry can win before a
@@ -1397,7 +1397,7 @@ static bool FleetScenario(std::span<std::string_view> args)
 			if (FIXTURE_FIELD(u, cargo_cap) == 0) continue;
 			uint16_t amount = std::min<uint>(FIXTURE_FIELD(u, cargo_cap) + 7U, UINT16_MAX);
 			if (!FixtureCanAllocatePackets()) FixtureAbort(__LINE__);
-			u->cargo.Append(FixtureNewPacket(amount, 3, station, FIXTURE_GET(u, Tile, tile), Money(133)));
+			FIXTURE_GET(u, Cargo, cargo).Append(FixtureNewPacket(amount, 3, station, FIXTURE_GET(u, Tile, tile), Money(133)));
 			FIXTURE_FIELD(u, refit_cap) = amount;
 		}
 		uint before_count = CargoCount(v);
@@ -1591,7 +1591,7 @@ static bool FleetScenario(std::span<std::string_view> args)
 			Cost("interval-invalid", Command<CMD_CHANGE_SERVICE_INT>::Do({}, v->index, 0, true, true));
 			Checked("interval-test", Command<CMD_CHANGE_SERVICE_INT>::Do({}, v->index, 50, true, true));
 			Checked("interval-exec", Command<CMD_CHANGE_SERVICE_INT>::Do(DoCommandFlag::Execute, v->index, 50, true, true));
-			fmt::print(stderr, "FLEET transaction-meta {} {} {} {} {}\n", type, v->name == name, v->GetServiceInterval(), v->ServiceIntervalIsCustom(), v->ServiceIntervalIsPercent());
+			fmt::print(stderr, "FLEET transaction-meta {} {} {} {} {}\n", type, FIXTURE_GET(v, Name, name) == name, v->GetServiceInterval(), v->ServiceIntervalIsCustom(), v->ServiceIntervalIsPercent());
 			Checked("name-reset", Command<CMD_RENAME_VEHICLE>::Do(DoCommandFlag::Execute, v->index, std::string{}));
 			Checked("interval-default", Command<CMD_CHANGE_SERVICE_INT>::Do(DoCommandFlag::Execute, v->index, 0, false, false));
 		}
@@ -1761,7 +1761,7 @@ static bool FleetScenario(std::span<std::string_view> args)
 			if (FIXTURE_FIELD(u, cargo_cap) == 0) continue;
 			uint16_t amount = std::min<uint16_t>(FIXTURE_FIELD(u, cargo_cap), 7);
 			if (!FixtureCanAllocatePackets()) FixtureAbort(__LINE__);
-			u->cargo.Append(FixtureNewPacket(amount, 3, first, FIXTURE_GET(u, Tile, tile), Money(133)));
+			FIXTURE_GET(u, Cargo, cargo).Append(FixtureNewPacket(amount, 3, first, FIXTURE_GET(u, Tile, tile), Money(133)));
 			injected += amount;
 		}
 		if (injected == 0) FixtureAbort(__LINE__);
