@@ -201,6 +201,7 @@ crate::abi::shared_records! {
         pub variety: *const u8,
         pub vehicle_breakdowns: *const u8,
         pub vehicle_costs: *const u8,
+        pub vehicle_income_warn: *const bool,
         pub wagon_speed_limits: *const bool,
         pub wait_for_pbs_path: *const u8,
         pub wait_oneway_signal: *const u8,
@@ -369,6 +370,16 @@ impl SettingAddresses {
     pub(crate) fn loading_indicators(&self) -> u8 {
         // SAFETY: As `road_side`.
         unsafe { self.loading_indicators.read() }
+    }
+    /// `_settings_client.gui.lost_vehicle_warn`; one field-sized load.
+    pub(crate) fn lost_vehicle_warn(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.lost_vehicle_warn.read() }
+    }
+    /// `_settings_client.gui.vehicle_income_warn`; one field-sized load.
+    pub(crate) fn vehicle_income_warn(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.vehicle_income_warn.read() }
     }
     /// `_settings_client.gui.newgrf_default_palette`; one field-sized load.
     pub(crate) fn newgrf_default_palette(&self) -> u8 {
@@ -1025,6 +1036,7 @@ impl SettingAddresses {
         variety: std::ptr::null(),
         vehicle_breakdowns: std::ptr::null(),
         vehicle_costs: std::ptr::null(),
+        vehicle_income_warn: std::ptr::null(),
         wagon_speed_limits: std::ptr::null(),
         wait_for_pbs_path: std::ptr::null(),
         wait_oneway_signal: std::ptr::null(),

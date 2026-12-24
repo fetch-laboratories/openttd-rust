@@ -193,18 +193,6 @@ inline bool HasTileRoadType(Tile t, RoadTramType rtt)
 }
 
 /**
- * Check if a tile has one of the specified road types.
- * @param t  The tile to check.
- * @param rts Allowed road types.
- * @return True if the tile has one of the specified road types.
- */
-inline bool HasTileAnyRoadType(Tile t, RoadTypes rts)
-{
-	if (!MayHaveRoad(t)) return false;
-	return GetPresentRoadTypes(t).Any(rts);
-}
-
-/**
  * Get the owner of a specific road type.
  * @param t  The tile to query.
  * @param rtt RoadTramType.

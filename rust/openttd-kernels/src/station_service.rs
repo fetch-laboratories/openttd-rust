@@ -2578,7 +2578,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         let vehicles = unsafe { &*l.vehicle };
         let index = front.index();
         set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(index));
-        (unsafe { &*vehicles.maintenance }.mark_dirty)(front);
+        crate::vehicle_base::mark_dirty(front, vehicles.scheduler());
     }
     if dirty_station {
         (w.mark_tiles)(st, true);

@@ -31,6 +31,8 @@ impl VehicleFlag {
     pub const AutofillPreserveWaitTime: Self = Self(5);
     /// Don't load anymore during the next load cycle.
     pub const StopLoading: Self = Self(6);
+    /// Vehicle's pathfinder is lost.
+    pub const PathfinderLost: Self = Self(7);
     /// Service interval is custom.
     pub const ServiceIntervalIsCustom: Self = Self(8);
     /// Service interval is percent.

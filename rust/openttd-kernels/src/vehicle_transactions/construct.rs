@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Road vehicle and aircraft construction: original `CmdBuildRoadVehicle` and
-//! `CmdBuildAircraft`. Native leaves allocate shells; Rust owns
+//! `CmdBuildAircraft`. A native slot allocates each shell; Rust owns
 //! the checks, RNG draws, articulated assembly, capacities, caches and chain.
 #![allow(clippy::many_single_char_names)]
 use super::{articulated, build};
@@ -26,8 +26,6 @@ const HRS_ROTOR_STOPPED: u8 = 0;
 #[repr(C)]
 pub struct Services {
     pub articulated: &'static articulated::Services,
-    pub new_road: extern "C" fn(u32) -> VehicleRef,
-    pub new_aircraft: extern "C" fn() -> VehicleRef,
 }
 /// Arguments of `CmdBuildRoadVehicle`.
 #[derive(Clone, Copy)]
@@ -68,14 +66,32 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     }
     crate::witness::hit(crate::witness::VT_ROAD);
     let company = CompanyID::from_base((b.shared.current_company)());
-    // The native allocation clears gcache.first_engine: needs to be set before first callback.
-    let v = (k.new_road)(tile.base());
+    let v = (r.common.vehicles.new_vehicle)(VehicleType::VEH_ROAD);
+    let world = crate::map_func::World::new(b.shared);
+    v.set_direction(crate::direction_func::diag_dir_to_dir(
+        world.get_road_depot_direction(tile),
+    ));
+    v.set_owner(company);
+
+    v.set_tile(tile);
+    let x = (world.dimensions.tile_x(tile) * TILE_SIZE + TILE_SIZE / 2).cast_signed();
+    let y = (world.dimensions.tile_y(tile) * TILE_SIZE + TILE_SIZE / 2).cast_signed();
+    v.set_x_pos(x);
+    v.set_y_pos(y);
+    v.set_z_pos(crate::movement::get_slope_pixel_z(b.shared, x, y, true));
+
     unsafe {
         crate::road::set_state(
             v.road(),
             crate::roadveh::RoadVehicleStates::RVSB_IN_DEPOT.to_underlying(),
         );
     }
+    v.set_vehstatus(
+        VehStates::from_element(VehState::Hidden)
+            .with(VehStates::from_element(VehState::Stopped))
+            .with(VehStates::from_element(VehState::DefaultPalette)),
+    );
+
     let engine = e;
     v.set_spritenum(engine.road_veh_info().image_index());
     v.set_cargo_type(engine.get_default_cargo_type());
@@ -193,8 +209,8 @@ pub(crate) unsafe fn cmd_build_aircraft(
     }
     crate::witness::hit(crate::witness::VT_AIRCRAFT);
     let company = CompanyID::from_base((b.shared.current_company)());
-    let v = (k.new_aircraft)(); // aircraft
-    let u = (k.new_aircraft)(); // shadow
+    let v = (c.vehicles.new_vehicle)(VehicleType::VEH_AIRCRAFT); // aircraft
+    let u = (c.vehicles.new_vehicle)(VehicleType::VEH_AIRCRAFT); // shadow
 
     v.set_direction(crate::direction_type::Direction::DIR_SE);
 
@@ -302,7 +318,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     /* Aircraft with 3 vehicles (chopper)? */
     if subtype == AircraftSubType::AIR_HELICOPTER.to_underlying() {
         crate::witness::hit(crate::witness::VT_ROTOR);
-        let w = (k.new_aircraft)();
+        let w = (c.vehicles.new_vehicle)(VehicleType::VEH_AIRCRAFT);
         w.set_engine_type(v.engine_type());
         w.set_direction(crate::direction_type::Direction::DIR_N);
         w.set_owner(company);
@@ -331,7 +347,6 @@ pub(crate) unsafe fn cmd_build_aircraft(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleConstructServices" ["probe"] => Services {
-        articulated, new_road,
-        new_aircraft,
+        articulated,
     };
 }

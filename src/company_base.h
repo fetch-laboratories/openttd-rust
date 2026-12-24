@@ -84,7 +84,6 @@ struct CompanyFinances {
 extern "C" {
 OpenTTDCompanyRecord *OPENTTD_RUST_CALL openttd_rust_company_record_new();
 void OPENTTD_RUST_CALL openttd_rust_company_record_delete(OpenTTDCompanyRecord *);
-void openttd_rust_free_unit_release(FreeUnitIDGenerator *, uint16_t);
 void openttd_rust_free_unit_use(FreeUnitIDGenerator *, uint16_t);
 }
 

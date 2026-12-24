@@ -5,9 +5,11 @@
 //! and the free-wagon order.
 #![allow(clippy::many_single_char_names, clippy::too_many_lines)]
 use super::{CommonServices, TransactionServices, build, construct, refit};
+use crate::cargo_type::is_valid_cargo_type;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_type::CompanyID;
+use crate::direction_type::DiagDirection;
 use crate::engine::Lifecycle;
 use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
@@ -21,11 +23,13 @@ use crate::newgrf_text_type::GRFStringID;
 use crate::raw_field::{read_field, write_field};
 use crate::services::{CommandCost, Cost};
 use crate::services_assert::native_assert;
+use crate::station_type::StationID;
 use crate::strings_type::StringID;
 use crate::tile_type::TILE_SIZE;
 use crate::tile_type::TileIndex;
+use crate::track_type::TrackBits;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_base::VehicleRecord;
+use crate::vehicle_base::{VehState, VehStates, VehicleRecord};
 use crate::vehicle_func::get_free_unit_number;
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleID;
@@ -43,9 +47,6 @@ type R = *mut VehicleRecord;
 
 #[repr(C)]
 pub struct Services {
-    pub new_wagon: extern "C" fn(u32, *const Lifecycle) -> VehicleRef,
-    pub new_engine: extern "C" fn(u32, *const Lifecycle) -> VehicleRef,
-    pub new_rear: extern "C" fn(VehicleRef) -> VehicleRef,
     pub company_dirty: extern "C" fn(),
     pub depot_changed: extern "C" fn(u32),
 }
@@ -85,6 +86,14 @@ impl Ctx {
             g: c.base.groups,
             w: c.transactions,
         }
+    }
+    /// `new Train()`.
+    fn new_train(self) -> VehicleRef {
+        (self.c.vehicles.new_vehicle)(VehicleType::VEH_TRAIN)
+    }
+    /// `_current_company`.
+    fn current_company(self) -> CompanyID {
+        CompanyID::from_base((self.t.shared.current_company)())
     }
     fn subtype(self, v: R) -> u8 {
         read_field!(v, subtype)
@@ -197,6 +206,18 @@ impl Ctx {
     }
 }
 
+/// `_vehicle_initial_x_fract[dir]` and `_vehicle_initial_y_fract[dir]`: where on its depot's
+/// tile a new rail vehicle stands.
+fn vehicle_initial_fract(dir: DiagDirection) -> (u32, u32) {
+    const VEHICLE_INITIAL_X_FRACT: [u8; 4] = [10, 8, 4, 8];
+    const VEHICLE_INITIAL_Y_FRACT: [u8; 4] = [8, 4, 8, 10];
+    let dir = usize::from(dir.to_underlying());
+    (
+        u32::from(VEHICLE_INITIAL_X_FRACT[dir]),
+        u32::from(VEHICLE_INITIAL_Y_FRACT[dir]),
+    )
+}
+
 /// `GetFreeWagonsInDepot`: get a list of free wagons in a depot.
 fn get_free_wagons_in_depot(x: Ctx, tile: TileIndex) -> Vec<VehicleID> {
     struct Visit {
@@ -282,8 +303,59 @@ unsafe fn cmd_build_rail_wagon(
     let mut v = ptr::null_mut();
     if flags.test(DoCommandFlag::Execute) {
         let a = x.b.construct.articulated;
-        // The native allocation clears gcache.first_engine: needs to be set before first callback.
-        v = (x.s.new_wagon)(tile.base(), e).0.as_ptr();
+        let engine = crate::vehicle::EngineRef::of(e);
+        let rvi = engine.rail_veh_info();
+        let new = x.new_train();
+        v = new.0.as_ptr();
+        let train = crate::train::Handle::from_vehicle(new);
+        new.set_spritenum(rvi.image_index());
+
+        new.set_engine_type(engine.index());
+        new.gcache().set_first_engine(EngineID::Invalid); // needs to be set before first callback
+
+        let world = crate::map_func::World::new(x.t.shared);
+        let dir = world.get_rail_depot_direction(tile);
+
+        new.set_direction(crate::direction_func::diag_dir_to_dir(dir));
+        new.set_tile(tile);
+
+        let (x_fract, y_fract) = vehicle_initial_fract(dir);
+        let x_pos = (world.dimensions.tile_x(tile) * TILE_SIZE | x_fract).cast_signed();
+        let y_pos = (world.dimensions.tile_y(tile) * TILE_SIZE | y_fract).cast_signed();
+
+        new.set_x_pos(x_pos);
+        new.set_y_pos(y_pos);
+        new.set_z_pos(crate::movement::get_slope_pixel_z(
+            x.t.shared, x_pos, y_pos, true,
+        ));
+        new.set_owner(x.current_company());
+        train.set_track(TrackBits::TRACK_BIT_DEPOT);
+        new.set_vehstatus(
+            VehStates::from_element(VehState::Hidden)
+                .with(VehStates::from_element(VehState::DefaultPalette)),
+        );
+
+        x.set_subtype(v, gv::set_wagon);
+
+        x.set_subtype(v, gv::set_free_wagon);
+        invalidate_window_data(
+            WindowClass::WC_VEHICLE_DEPOT,
+            WindowNumber::from(new.tile()),
+            0,
+            false,
+        );
+
+        new.set_cargo_type(engine.get_default_cargo_type());
+        native_assert!(is_valid_cargo_type(new.cargo_type()));
+        new.set_cargo_cap(u16::from(rvi.capacity()));
+        new.set_refit_cap(0);
+
+        train.set_railtypes(rvi.railtypes());
+
+        new.set_date_of_last_service(crate::timer_game_common::economy_date());
+        new.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
+        new.set_build_year(crate::timer_game_common::calendar_year());
+        new.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
         Ctx::vref(v).set_random_bits(x.t.shared.random() as u16);
         Ctx::vref(v).set_group_id(crate::group_type::GroupID::DEFAULT_GROUP);
         x.reverse_on_build(v);
@@ -363,7 +435,31 @@ pub(crate) unsafe fn normalize_train_veh_in_depot(
 /// `AddRearEngineToMultiheadedTrain`: build the rear engine of a multiheaded train.
 fn add_rear_engine_to_multiheaded_train(x: Ctx, v: R) {
     let a = x.b.construct.articulated;
-    let u = (x.s.new_rear)(Ctx::vref(v)).0.as_ptr();
+    let front = Ctx::vref(v);
+    let new = x.new_train();
+    let u = new.0.as_ptr();
+    front.set_value(front.value() >> 1);
+    new.set_value(front.value());
+    new.set_direction(front.direction());
+    new.set_owner(front.owner());
+    new.set_tile(front.tile());
+    new.set_x_pos(front.x_pos());
+    new.set_y_pos(front.y_pos());
+    new.set_z_pos(front.z_pos());
+    let train = crate::train::Handle::from_vehicle(new);
+    train.set_track(TrackBits::TRACK_BIT_DEPOT);
+    new.set_vehstatus(front.vehstatus().reset(VehState::Stopped));
+    new.set_spritenum(front.spritenum().wrapping_add(1));
+    new.set_cargo_type(front.cargo_type());
+    new.set_cargo_subtype(front.cargo_subtype());
+    new.set_cargo_cap(front.cargo_cap());
+    new.set_refit_cap(front.refit_cap());
+    train.set_railtypes(crate::train::Handle::from_vehicle(front).railtypes());
+    new.set_engine_type(front.engine_type());
+    new.set_date_of_last_service(front.date_of_last_service());
+    new.set_date_of_last_service_newgrf(front.date_of_last_service_newgrf());
+    new.set_build_year(front.build_year());
+    new.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
     Ctx::vref(u).set_random_bits(x.t.shared.random() as u16);
     x.set_subtype(v, gv::set_multiheaded);
     x.set_subtype(u, gv::set_multiheaded);
@@ -396,7 +492,6 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
 ) -> Option<VehicleRef> {
     let CmdBuildRailVehicle { tile, e } = cmd;
     let x = Ctx::new(b);
-    let s = x.s;
     let kind = crate::vehicle::EngineRef::of(e)
         .rail_veh_info()
         .railveh_type();
@@ -417,18 +512,51 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
     if flags.test(DoCommandFlag::Execute) {
         let k: &construct::Services = x.b.construct;
         let a = k.articulated;
-        let company = (x.t.shared.current_company)();
-        // The native allocation clears gcache.first_engine: needs to be set before first callback.
-        v = (s.new_engine)(tile.base(), e).0.as_ptr();
+        let engine = crate::vehicle::EngineRef::of(e);
+        let rvi = engine.rail_veh_info();
+        let world = crate::map_func::World::new(x.t.shared);
+        let dir = world.get_rail_depot_direction(tile);
+        let (x_fract, y_fract) = vehicle_initial_fract(dir);
+        let x_pos = (world.dimensions.tile_x(tile) * TILE_SIZE + x_fract).cast_signed();
+        let y_pos = (world.dimensions.tile_y(tile) * TILE_SIZE + y_fract).cast_signed();
+
+        let new = x.new_train();
+        v = new.0.as_ptr();
+        new.set_direction(crate::direction_func::diag_dir_to_dir(dir));
+        new.set_tile(tile);
+        let company = x.current_company();
+        new.set_owner(company);
+        new.set_x_pos(x_pos);
+        new.set_y_pos(y_pos);
+        new.set_z_pos(crate::movement::get_slope_pixel_z(
+            x.t.shared, x_pos, y_pos, true,
+        ));
+        crate::train::Handle::from_vehicle(new).set_track(TrackBits::TRACK_BIT_DEPOT);
+        new.set_vehstatus(
+            VehStates::from_element(VehState::Hidden)
+                .with(VehStates::from_element(VehState::Stopped))
+                .with(VehStates::from_element(VehState::DefaultPalette)),
+        );
+        new.set_spritenum(rvi.image_index());
+        new.set_cargo_type(engine.get_default_cargo_type());
+        native_assert!(is_valid_cargo_type(new.cargo_type()));
+        new.set_cargo_cap(u16::from(rvi.capacity()));
+        new.set_refit_cap(0);
+        new.set_last_station_visited(StationID::Invalid);
+        new.set_last_loading_station(StationID::Invalid);
+
+        new.set_engine_type(engine.index());
+        new.gcache().set_first_engine(EngineID::Invalid); // needs to be set before first callback
+
+        new.set_reliability(engine.reliability());
+        new.set_reliability_spd_dec(engine.reliability_spd_dec());
         Ctx::vref(v).set_max_age(crate::engine_capabilities::get_life_length_in_days(
             x.r.capabilities,
-            crate::vehicle::EngineRef::of(e),
+            engine,
         ));
-        let engine = crate::vehicle::EngineRef::of(e);
         crate::train::Handle::from_record(v).set_railtypes(engine.rail_veh_info().railtypes());
-        Ctx::vref(v).set_service_interval(
-            x.t.interval_default(CompanyID::from_base(company), VehicleType::VEH_TRAIN) as u16,
-        );
+        Ctx::vref(v)
+            .set_service_interval(x.t.interval_default(company, VehicleType::VEH_TRAIN) as u16);
         Ctx::vref(v).set_date_of_last_service(crate::timer_game_common::economy_date());
         Ctx::vref(v).set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
         Ctx::vref(v).set_build_year(crate::timer_game_common::calendar_year());
@@ -440,9 +568,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         {
             Ctx::vref(v).set_vehicle_flag(crate::base_consist::VehicleFlag::BuiltAsPrototype, true);
         }
-        Ctx::vref(v).set_service_interval_is_percent(
-            x.t.interval_is_percent(CompanyID::from_base(company)),
-        );
+        Ctx::vref(v).set_service_interval_is_percent(x.t.interval_is_percent(company));
         Ctx::vref(v).set_group_id(crate::group_type::GroupID::DEFAULT_GROUP);
         x.set_subtype(v, gv::set_front_engine);
         x.set_subtype(v, gv::set_engine);
@@ -1254,8 +1380,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
     /* We are undoubtedly changing something in the depot and train list. */
     (s.depot_changed)(x.tile(v).base());
     /* Actually delete the sold 'goods' */
-    // No shell access follows the deleting callback.
-    (x.c.vehicles.destroy)(Ctx::vref(sell_head));
+    crate::vehicle::lifecycle::delete_vehicle(Ctx::vref(sell_head), x.c.vehicles);
 }
 
 /// Command entry for `CmdMoveRailVehicle`.
@@ -1287,7 +1412,6 @@ pub unsafe extern "C" fn openttd_rust_train_move(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRailConstructionServices" ["probe"] => Services {
-        new_wagon, new_engine, new_rear,
         company_dirty, depot_changed,
     };
 }

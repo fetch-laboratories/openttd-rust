@@ -398,8 +398,6 @@ pub struct Leaves {
     /// `GetRotorImage` into a new rotor sprite.
     pub update_rotor_image: unsafe extern "C" fn(Vehicle),
     pub vehicle: *const VehicleServices,
-    /// `Vehicle::Crash(flooded)`.
-    pub vehicle_crash: unsafe extern "C" fn(Vehicle, bool) -> u32,
     /// `v->UpdateViewport(true, false)`.
     pub viewport: unsafe extern "C" fn(Vehicle),
 }
@@ -2005,7 +2003,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 }
             }
 
-            Self::call(|| (self.vs.destroy)(b));
+            Self::call(|| crate::vehicle::lifecycle::delete_vehicle(b, self.vs));
 
             return false;
         }
@@ -2089,6 +2087,15 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
     }
 
+    /// `Aircraft::MarkDirty`.
+    fn mark_dirty(&self, v: Vehicle) {
+        v.base().set_colourmap(crate::sprites::PAL_NONE);
+        Self::call(|| unsafe { (self.leaves.viewport)(v) });
+        if v.base().subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
+            Self::call(|| unsafe { (self.leaves.rotor_image)(v) });
+        }
+    }
+
     /// Original `Aircraft::GetOrderStationLocation`.
     fn get_order_station_location(&self, v: Vehicle) {
         /* Orders are changed in flight, ensure going to the right station. */
@@ -2102,7 +2109,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// Original `Aircraft::Crash`.
     fn crash(&self, v: Vehicle, flooded: bool) -> u32 {
         let victims =
-            Self::call(|| unsafe { (self.leaves.vehicle_crash)(v, flooded) }).wrapping_add(2); // pilots
+            Self::call(|| crate::vehicle::lifecycle::crash(v.base(), self.vs)).wrapping_add(2); // pilots
         v.set_crashed_counter(if flooded { 9000 } else { 0 }); // max 10000, disappear pretty fast when flooded
 
         victims
@@ -3572,17 +3579,6 @@ pub(crate) fn handle_missing_aircraft_orders(leaves: &Leaves, id: Vehicle) {
     });
 }
 /// `Aircraft::Crash`.
-/// # Safety
-/// See the shared export contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_crash(
-    leaves: *const Leaves,
-    id: Vehicle,
-    flooded: bool,
-) -> u32 {
-    crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
-    with_world!(leaves, |w| { w.crash(id, flooded) })
-}
 /// `Aircraft::Crash(flooded)`, for Rust callers.
 pub(crate) fn crash(leaves: &Leaves, id: Vehicle, flooded: bool) -> u32 {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
@@ -3619,26 +3615,20 @@ pub unsafe extern "C" fn openttd_rust_aircraft_leave_hangar(
         w.aircraft_leave_hangar(id, Direction::from_underlying(direction));
     });
 }
-/// `Aircraft::GetOrderStationLocation`.
-/// # Safety
-/// See the shared export contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_order_location(leaves: *const Leaves, id: Vehicle) {
+/// `Aircraft::GetOrderStationLocation`, for the dispatch of the virtual: `TileIndex{}`.
+pub(crate) fn get_order_station_location(leaves: &Leaves, id: Vehicle) -> TileIndex {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
+    let leaves: *const Leaves = leaves;
     with_world!(leaves, |w| {
         w.get_order_station_location(id);
     });
+    TileIndex::from_base(0)
 }
-/// `Aircraft::FindClosestDepot`'s station.
-/// # Safety
-/// See the shared export contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_closest_depot(
-    leaves: *const Leaves,
-    id: Vehicle,
-) -> u16 {
-    // SAFETY: As this function's contract.
-    find_closest_depot(unsafe { &*leaves }, id).0.base()
+/// `Aircraft::MarkDirty`, for the dispatch of the virtual.
+pub(crate) fn mark_dirty(leaves: &Leaves, id: Vehicle) {
+    crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
+    let leaves: *const Leaves = leaves;
+    with_world!(leaves, |w| { w.mark_dirty(id) });
 }
 /// `Aircraft::FindClosestDepot`'s station, for the Rust dispatch of the virtual: its ID,
 /// and the station when the target airport was already resolved.
@@ -3648,11 +3638,9 @@ pub(crate) fn find_closest_depot(leaves: &Leaves, id: Vehicle) -> (StationID, *c
     with_world!(leaves, |w| { w.find_closest_depot(id) })
 }
 /// `Vehicle::PreDestructor`'s aircraft block release.
-/// # Safety
-/// See the shared export contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_release_blocks(leaves: *const Leaves, id: Vehicle) {
+pub(crate) fn release_aircraft_airport_blocks(leaves: &Leaves, id: Vehicle) {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
+    let leaves: *const Leaves = leaves;
     with_world!(leaves, |w| {
         w.release_aircraft_airport_blocks(id);
     });
@@ -3686,7 +3674,6 @@ crate::abi::layouts! {
         terminal_count,
         update_rotor_image,
         vehicle,
-        vehicle_crash,
         viewport,
     };
     "OpenTTDAircraftMoving" ["probe"] => AirportMovingData {

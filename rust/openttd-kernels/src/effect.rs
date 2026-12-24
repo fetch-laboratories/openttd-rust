@@ -39,6 +39,7 @@ use crate::sprites::{
 };
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::vehicle::{VehicleRef, VehicleServices};
+use crate::vehicle_type::VehicleType;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -774,19 +775,11 @@ static EFFECT_PROCS: [EffectProcs; EffectVehicleType::EV_END.to_underlying() as 
     ]
 };
 
-/// The services creation calls: how the native vehicle pool allocates an effect vehicle,
-/// and the tables its procedures call. `src/vehicle.cpp` binds the process-wide table.
+/// The tables creation and an effect's procedures call. `src/vehicle.cpp` binds the process-wide table.
 #[repr(C)]
 pub struct CreationServices {
-    allocate: extern "C" fn() -> Allocation,
     shared: &'static Services,
     vehicles: &'static VehicleServices,
-}
-/// `new EffectVehicle()`: the new shell's record and the state it holds.
-#[repr(C)]
-struct Allocation {
-    record: VehicleRef,
-    owner: *mut State,
 }
 static CREATION: std::sync::atomic::AtomicPtr<CreationServices> =
     std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
@@ -824,11 +817,7 @@ pub(crate) fn create_effect_vehicle(
         return None;
     }
 
-    let allocation = (services.allocate)();
-    let v = EffectVehicle {
-        record: allocation.record,
-        owner: StateRef(allocation.owner),
-    };
+    let v = EffectVehicle::of((tables.vehicles.new_vehicle)(VehicleType::VEH_EFFECT));
     v.record.set_subtype(r#type.to_underlying());
     v.record.set_x_pos(x);
     v.record.set_y_pos(y);
@@ -943,7 +932,7 @@ pub(crate) fn tick(v: VehicleRef, vehicles: &VehicleServices, shared: &Services)
     if EffectVehicle::of(v).tick(&t) {
         return true;
     }
-    (t.vehicles.destroy)(v);
+    crate::vehicle::lifecycle::delete_vehicle(v, t.vehicles);
     false
 }
 
@@ -979,12 +968,7 @@ pub unsafe extern "C" fn openttd_rust_effect_run(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDEffectAllocation" ["probe"] => Allocation {
-        record,
-        owner,
-    };
     "OpenTTDEffectCreationServices" ["probe"] => CreationServices {
-        allocate,
         shared,
         vehicles,
     };

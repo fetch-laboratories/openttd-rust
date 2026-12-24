@@ -205,6 +205,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.variety = &_settings_game.game_creation.variety,
 	.vehicle_breakdowns = &_settings_game.difficulty.vehicle_breakdowns,
 	.vehicle_costs = &_settings_game.difficulty.vehicle_costs,
+	.vehicle_income_warn = &_settings_client.gui.vehicle_income_warn,
 	.wagon_speed_limits = &_settings_game.vehicle.wagon_speed_limits,
 	.wait_for_pbs_path = &_settings_game.pf.wait_for_pbs_path,
 	.wait_oneway_signal = &_settings_game.pf.wait_oneway_signal,

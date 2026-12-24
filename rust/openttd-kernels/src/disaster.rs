@@ -24,7 +24,7 @@
 //! read and written in place at the original's observation point, no reference into a
 //! record or an owner lives across a service, and a deleted vehicle's handle is not used
 //! again: each `delete v; return false;` of the original is
-//! [`VehicleServices::destroy`] at its statement, followed by the return.
+//! [`crate::vehicle::lifecycle::delete_vehicle`] at its statement, followed by the return.
 #![allow(
     clippy::cast_possible_truncation,
     reason = "the original's integer stores into narrower members: _disaster_delay = GB(Random(), 0, 9) + 730"
@@ -192,8 +192,6 @@ impl DisasterVehicle {
 pub struct Services {
     /// The aircraft controller's table, immutable for the process.
     pub aircraft: *const aircraft::Leaves,
-    /// `new DisasterVehicle()`: allocate a disaster vehicle shell with its member defaults.
-    pub allocate: extern "C" fn() -> VehicleRef,
     /// The environment table, immutable for the process.
     pub environment: *const crate::services::EnvironmentServices,
     /// The company identity table, immutable for the process.
@@ -318,7 +316,7 @@ impl<'a> Tables<'a> {
     }
     /// `delete v`.
     fn delete(&self, v: VehicleRef) {
-        (self.vehicles.destroy)(v);
+        crate::vehicle::lifecycle::delete_vehicle(v, self.vehicles);
     }
     /// `T::Iterate()` for the vehicle type `kind`, or `Vehicle::Iterate()` for `None`: each
     /// live vehicle in pool order. Each step reads the next index before the loop body
@@ -461,7 +459,7 @@ fn disaster_vehicle_new(
     subtype: DisasterSubType,
     big_ufo_destroyer_target: VehicleID,
 ) -> DisasterVehicle {
-    let this = DisasterVehicle::of((t.s.allocate)());
+    let this = DisasterVehicle::of((t.vehicles.new_vehicle)(VehicleType::VEH_DISASTER));
     this.set_big_ufo_destroyer_target(big_ufo_destroyer_target);
     let v = this.v;
     let world = t.world();
@@ -1810,9 +1808,19 @@ pub(crate) fn release_disasters_targeting_industry(shared: &Shared, i: IndustryI
     }
 }
 
-/// `ReleaseDisasterVehicle`'s body after its lookup: notify the disaster `v` that its
-/// target is about to be deleted, so make it head elsewhere.
-pub(crate) fn release_disaster_vehicle(t: &Tables<'_>, v: DisasterVehicle) {
+/// `ReleaseDisasterVehicle`: notify disasters that we are about to delete a vehicle. So make
+/// them head elsewhere. `vehicle` is the disaster that targets the vehicle.
+#[expect(unsafe_code, reason = "borrows the process-lifetime disaster table")]
+pub(crate) fn release_disaster_vehicle(s: &SchedulerServices, vehicle: VehicleID) {
+    let Some(v) = crate::vehicle_base::get_if_valid(s.pool(), vehicle)
+        .filter(|v| v.r#type() == VehicleType::VEH_DISASTER)
+    else {
+        return;
+    };
+    let v = DisasterVehicle::of(v);
+    // SAFETY: The scheduler's process-lifetime disaster table, which holds every link.
+    let t = unsafe { Tables::new(s.disaster()) };
+
     /* primary disaster vehicles that have chosen target */
     native_assert!(
         DisasterSubType::from_underlying(v.v.subtype()) == DisasterSubType::ST_SMALL_UFO
@@ -1852,20 +1860,11 @@ pub unsafe extern "C" fn openttd_rust_disaster_tick_abi(s: *const Services, v: V
     // SAFETY: As the entries' contract.
     u8::from(scheduler_tick(unsafe { &*s }, v))
 }
-/// `ReleaseDisasterVehicle`, after its `DisasterVehicle::GetIfValid` found `v`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_disaster_release_vehicle(s: *const Services, v: VehicleRef) {
-    // SAFETY: As the entries' contract.
-    let t = unsafe { Tables::new(&*s) };
-    release_disaster_vehicle(&t, DisasterVehicle::of(v));
-}
 
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDDisasterServices" ["probe"] => Services {
         aircraft,
-        allocate,
         environment,
         identity,
         industry,

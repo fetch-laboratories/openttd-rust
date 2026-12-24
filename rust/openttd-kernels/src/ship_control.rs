@@ -569,6 +569,14 @@ pub(crate) fn get_vehicle_trackdir(world: &World<'_>, v: Ship) -> Trackdir {
     track_direction_to_trackdir(find_first_track(v.state()), v.v.direction())
 }
 
+/// `Ship::MarkDirty` on a live ship record, for the dispatch of the virtual.
+pub(crate) fn mark_dirty(v: VehicleRef, leaves: &Leaves, shared: &Services) {
+    let t = Tables::new(leaves, shared);
+    v.set_colourmap(crate::sprites::PAL_NONE);
+    (leaves.update_viewport)(v, true, false);
+    update_cache(&t, Ship::of(v));
+}
+
 /// `Ship::GetOrderStationLocation`.
 pub(crate) fn get_order_station_location(
     vs: &VehicleServices,
@@ -771,7 +779,7 @@ fn choose_ship_track(t: &Tables<'_>, v: Ship, tile: TileIndex, tracks: TrackBits
         });
     }
 
-    (t.vs.pathfinding_result)(v.v, path_found);
+    crate::vehicle::lifecycle::handle_pathfinding_result(v.v, path_found, t.vs);
     track
 }
 
@@ -1319,7 +1327,7 @@ pub(crate) unsafe fn cmd_build_ship(
         let engine = crate::vehicle::EngineRef::of(e);
         let svi = engine.ship_veh_info();
 
-        let v = Ship::of((s.new_ship)());
+        let v = Ship::of((refit.common.vehicles.new_vehicle)(VehicleType::VEH_SHIP));
         built = Some(v.v);
         let tables = Tables::new(refit.ship, base.shared);
         crate::witness::hit(crate::witness::SHIP_BUILD);
@@ -1513,19 +1521,6 @@ pub unsafe extern "C" fn openttd_rust_ship_find_depot(
             found: u8::from(result.found),
         });
     };
-}
-/// `Ship::GetOrderStationLocation`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_station_destination(
-    v: VehicleRef,
-    station: u16,
-    leaves: *const Leaves,
-    shared: *const Services,
-) -> u32 {
-    // SAFETY: As the entries' contract.
-    let t = unsafe { Tables::new(&*leaves, &*shared) };
-    get_order_station_location(t.vs, Ship::of(v), StationID::from_base(station)).base()
 }
 
 crate::abi::layouts! {

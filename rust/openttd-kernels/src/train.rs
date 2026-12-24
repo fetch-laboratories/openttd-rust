@@ -725,11 +725,6 @@ impl<'a> Game<'a> {
             self.services.settings().train_acceleration_model.read()
         })
     }
-    /// `_settings_client.gui.lost_vehicle_warn`.
-    fn lost_vehicle_warn(&self) -> bool {
-        // SAFETY: As above.
-        unsafe { self.services.settings().lost_vehicle_warn.read() }
-    }
     /// `_settings_game.pf.yapf.maximum_go_to_depot_penalty`.
     fn maximum_go_to_depot_penalty(&self) -> u32 {
         // SAFETY: As above.
@@ -3322,7 +3317,7 @@ impl Game<'_> {
         let tile = v.vehicle().tile();
         let owner = v.vehicle().owner();
 
-        (self.vs.destroy)(v.vehicle());
+        crate::vehicle::lifecycle::delete_vehicle(v.vehicle(), self.vs);
 
         if trackbits == TrackBits::TRACK_BIT_WORMHOLE {
             /* Vehicle is inside a wormhole, v->track contains no useful value then. */
@@ -3774,7 +3769,7 @@ impl Game<'_> {
                             * crate::timer_game_tick::DAY_TICKS
                 {
                     /* Show message to player. */
-                    if self.lost_vehicle_warn()
+                    if self.services.settings().lost_vehicle_warn()
                         && v.vehicle().owner() == (self.services.local_company)()
                     {
                         add_vehicle_advice_news_item(
@@ -3957,7 +3952,7 @@ impl Game<'_> {
             this.set_crash_anim_pos(this.crash_anim_pos().wrapping_add(1));
             if this.crash_anim_pos() >= 4400 {
                 crate::witness::hit(crate::witness::TRAIN_FREE_WAGON_DELETE);
-                (self.vs.destroy)(this.vehicle());
+                crate::vehicle::lifecycle::delete_vehicle(this.vehicle(), self.vs);
                 return false;
             }
         }
@@ -4260,17 +4255,6 @@ pub unsafe extern "C" fn openttd_rust_train_update_speed(
 ) -> i32 {
     entry_game!(leaves, services).update_speed(v)
 }
-/// `Train::MarkDirty`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_mark_dirty(
-    v: Handle,
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    entry_game!(leaves, services).mark_dirty(v);
-}
 /// `Train::Tick`, for the scheduler's dispatch over a live train.
 pub(crate) fn tick(id: Handle, leaves: &Leaves, services: &Services) -> bool {
     Game::new(leaves, services).tick(id)
@@ -4350,42 +4334,9 @@ pub unsafe extern "C" fn openttd_rust_train_controller(
 ) -> u8 {
     u8::from(entry_game!(leaves, services).train_controller(v, nomove, reverse != 0))
 }
-/// `Train::Crash`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_crash(
-    v: Handle,
-    flooded: u8,
-    leaves: *const Leaves,
-    services: *const Services,
-) -> u32 {
-    entry_game!(leaves, services).crash(v, flooded != 0)
-}
 /// `Train::Crash(flooded)`, for Rust callers.
 pub(crate) fn crash(leaves: &Leaves, services: &Services, v: Handle, flooded: bool) -> u32 {
     Game::new(leaves, services).crash(v, flooded)
-}
-/// `Train::FindClosestDepot`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_find_closest_depot(
-    v: Handle,
-    leaves: *const Leaves,
-    services: *const Services,
-    closest: *mut Closest,
-) {
-    let result = entry_game!(leaves, services).find_closest_depot(v);
-    // SAFETY: As this function's contract; `closest` is a writable record.
-    unsafe {
-        closest.write(Closest {
-            tile: result.location.base(),
-            destination: result.destination.base(),
-            reverse: u8::from(result.reverse),
-            found: u8::from(result.found),
-        });
-    };
 }
 /// `CmdReverseTrainDirection`, over the positional base integers of the command.
 /// # Safety

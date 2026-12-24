@@ -107,7 +107,7 @@ impl<'a> Game<'a> {
     }
     /// `v->HandlePathfindingResult(path_found)`.
     fn handle_pathfinding_result(&self, v: Handle, path_found: bool) {
-        (self.vs.pathfinding_result)(v.vehicle(), path_found);
+        crate::vehicle::lifecycle::handle_pathfinding_result(v.vehicle(), path_found, self.vs);
     }
     /// `ProcessOrders(v)`.
     fn process_orders(&self, v: Handle) -> bool {
@@ -1337,7 +1337,7 @@ pub(crate) fn check_reverse_train(g: &Game, v: Handle) -> bool {
 
 /// `Train::GetOrderStationLocation`: get the location of the next station to visit.
 /// `station` is the next station to visit. Returns the location of the new station.
-fn get_order_station_location(g: &Game, this: Handle, station: StationID) -> TileIndex {
+pub(crate) fn get_order_station_location(g: &Game, this: Handle, station: StationID) -> TileIndex {
     if station == this.vehicle().last_station_visited() {
         this.vehicle().set_last_station_visited(StationID::Invalid);
     }
@@ -1394,24 +1394,6 @@ pub unsafe extern "C" fn openttd_rust_train_reservation_free(
     services: *const Services,
 ) {
     free_train_track_reservation(&entry_game!(leaves, services), v);
-}
-
-/// `Train::GetOrderStationLocation`.
-/// # Safety
-/// As [`openttd_rust_train_reservation_free`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_reservation_station_location(
-    v: Handle,
-    station: u16,
-    leaves: *const crate::train::Leaves,
-    services: *const Services,
-) -> u32 {
-    get_order_station_location(
-        &entry_game!(leaves, services),
-        v,
-        StationID::from_base(station),
-    )
-    .base()
 }
 
 /// `Train::ReserveTrackUnderConsist`.

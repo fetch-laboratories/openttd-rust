@@ -14,12 +14,10 @@
 #include "company_identity_ffi.h"
 #include "environment_services.h"
 
-static OpenTTDVehicle *OPENTTD_RUST_CALL DisasterAllocate() noexcept { return RustVehicle(new DisasterVehicle()); }
 /* At namespace scope: the scheduler's table, which this one links, links it back, and two
  * function-local statics whose initializers name each other would recurse. */
 static const OpenTTDDisasterServices _disaster_services{
 	.aircraft = &GetRustAircraftLeaves(),
-	.allocate = DisasterAllocate,
 	.environment = &GetRustEnvironmentServices(),
 	.identity = &GetRustCompanyIdentityServices(),
 	.industry = &GetIndustryRustServices(),
@@ -30,12 +28,6 @@ static const OpenTTDDisasterServices _disaster_services{
 };
 const OpenTTDDisasterServices &DisasterServices() noexcept { return _disaster_services; }
 
-void ReleaseDisasterVehicle(VehicleID vehicle)
-{
-	DisasterVehicle *v = DisasterVehicle::GetIfValid(vehicle);
-	if (v == nullptr) return;
-	openttd_rust_disaster_release_vehicle(&DisasterServices(), RustVehicle(v));
-}
 static const IntervalTimer<TimerGameEconomy> _economy_disaster_daily({TimerGameEconomy::DAY, TimerGameEconomy::Priority::DISASTER}, RustClockCallback{openttd_rust_clock_disaster_daily, &DisasterServices()});
 
 #include "service_table_check.hpp"

@@ -238,8 +238,6 @@ public:
 	inline uint16_t GetServiceInterval() const { return this->record->consist->service_interval; }
 	inline void SetServiceInterval(uint16_t interval) { this->record->consist->service_interval = interval; }
 
-	void ResetDepotUnbunching();
-
 	mutable MutableSpriteCache sprite_cache{}; ///< Cache of sprites and values related to recalculating them, see #MutableSpriteCache
 
 	/**
@@ -253,13 +251,6 @@ public:
 
 	Vehicle(VehicleType type = VEH_INVALID);
 
-	void PreDestructor();
-	/** We want to 'destruct' the right class. */
-	virtual ~Vehicle();
-
-	void CancelReservation(StationID next, Station *st);
-	void LeaveStation();
-
 	GroundVehicleCache *GetGroundVehicleCache();
 	const GroundVehicleCache *GetGroundVehicleCache() const;
 
@@ -268,16 +259,6 @@ public:
 
 	void DeleteUnreachedImplicitOrders();
 
-
-	/**
-	 * Marks the vehicles to be redrawn and updates cached variables
-	 *
-	 * This method marks the area of the vehicle on the screen as dirty.
-	 * It can be use to repaint the vehicle.
-	 *
-	 * @ingroup dirty
-	 */
-	virtual void MarkDirty() {}
 
 	/**
 	 * Updates the x and y offsets and the size of the sprite used
@@ -437,13 +418,6 @@ public:
 	}
 
 	void ShiftDates(TimerGameEconomy::Date interval);
-
-	/**
-	 * Crash the (whole) vehicle chain.
-	 * @param flooded whether the cause of the crash is flooding or not.
-	 * @return the number of lost souls.
-	 */
-	virtual uint Crash(bool flooded = false);
 
 	/**
 	 * Returns the Trackdir on which the vehicle is currently located.
@@ -635,25 +609,7 @@ public:
 	bool NeedsServicing() const;
 	bool NeedsAutomaticServicing() const;
 
-	/**
-	 * Determine the location for the station where the vehicle goes to next.
-	 * Things done for example are allocating slots in a road stop or exact
-	 * location of the platform is determined for ships.
-	 * @param station the station to make the next location of the vehicle.
-	 * @return the location (tile) to aim for.
-	 */
-	virtual TileIndex GetOrderStationLocation([[maybe_unused]] StationID station) { return INVALID_TILE; }
-
-	/**
-	 * Find the closest depot for this vehicle and tell us the location,
-	 * DestinationID and whether we should reverse.
-	 * @return A structure with information about the closest depot, if found.
-	 */
-	virtual ClosestDepot FindClosestDepot() { return {}; }
-
 	virtual void SetDestTile(TileIndex tile) { this->StoreDestTile(tile); }
-
-	CommandCost SendToDepot(DoCommandFlags flags, DepotCommandFlags command);
 
 	void UpdatePosition();
 	void UpdateViewport(bool dirty);
@@ -717,10 +673,6 @@ public:
 	{
 		return (this->GetOrderList() == nullptr) ? nullptr : this->GetOrderList()->GetOrderAt(this->GetOrderList()->GetLastOrder());
 	}
-
-	bool IsEngineCountable() const;
-	bool HasEngineType() const;
-	void HandlePathfindingResult(bool path_found);
 
 	/**
 	 * Check if the vehicle is a front engine.
@@ -820,6 +772,13 @@ public:
 
 	uint32_t GetDisplayMaxWeight() const;
 	uint32_t GetDisplayMinPowerToWeight() const;
+
+protected:
+	/* Only the pool and the end of Rust's deletion free a shell; everything else calls DeleteVehicle. */
+	friend VehiclePool;
+	friend void RustVehicleDestroy(OpenTTDVehicle *v) noexcept;
+	/** We want to 'destruct' the right class. */
+	virtual ~Vehicle();
 };
 
 /**

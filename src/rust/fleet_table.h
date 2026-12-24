@@ -19,6 +19,5 @@ struct OpenTTDFleetGroupServices {
 	FleetRenewFields * (*renew_new_at)(uint16_t index) noexcept OPENTTD_SERVICE_DEFAULT(renew_new_at);
 	const RustPoolDescriptor *const *renew_pool; ///< `&_enginerenew_pool.descriptor`.
 	/* Vehicle members. */
-	bool (*is_engine_countable)(OpenTTDVehicle *v) noexcept OPENTTD_SERVICE_DEFAULT(is_engine_countable);
 };
 #endif /* RUST_FLEET_TABLE_H */

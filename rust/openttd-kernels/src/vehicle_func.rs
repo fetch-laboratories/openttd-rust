@@ -3,8 +3,9 @@
 //!
 //! Provides `VEHICLE_PROFIT_MIN_AGE`, the custom sprite numbers, `IsCompanyBuildableVehicleType`,
 //! `GetFreeUnitNumber`,
-//! both `CanVehicleUseStation` overloads (`vehicle.cpp`), `GetNewVehiclePosResult`, and the loops
-//! over `VehiclesOnTile` and `VehiclesNearTileXY`.
+//! both `CanVehicleUseStation` overloads with `GetVehicleCannotUseStationReason`,
+//! `CanBuildVehicleInfrastructure` (all `vehicle.cpp`), `GetNewVehiclePosResult`, and the loops over
+//! `VehiclesOnTile` and `VehiclesNearTileXY`.
 //!
 //! The loops keep the native iterators' lifetime contract: a visitor may reenter owners but
 //! cannot delete the current shell, and no owner reference spans a visitor.
@@ -14,8 +15,17 @@ use crate::company::CompanyRef;
 use crate::company_type::CompanyID;
 use crate::engine_type::{AircraftSubTypeBits, EngineID};
 use crate::map_func::Map;
+use crate::road::availability::{get_road_tram_type, has_any_road_types_avail, road_type_is_road};
+use crate::road_type::RoadTramType;
 use crate::services_assert::native_assert;
 use crate::station_type::{StationFacilities, StationFacility};
+use crate::strings_type::StringID;
+use crate::table::strings::{
+    STR_ERROR_AIRPORT_NO_HELICOPTERS, STR_ERROR_AIRPORT_NO_PLANES, STR_ERROR_NO_AIRPORT,
+    STR_ERROR_NO_BUS_STATION, STR_ERROR_NO_DOCK, STR_ERROR_NO_RAIL_STATION,
+    STR_ERROR_NO_STOP_ARTICULATED_VEHICLE, STR_ERROR_NO_STOP_COMPATIBLE_ROAD_TYPE,
+    STR_ERROR_NO_STOP_COMPATIBLE_TRAM_TYPE, STR_ERROR_NO_TRUCK_STATION,
+};
 use crate::tile_type::TileIndex;
 use crate::vehicle::occupancy::{Near, OnTile};
 use crate::vehicle::{EngineRef, VehicleRef};
@@ -126,6 +136,164 @@ pub(crate) fn can_vehicle_use_station(
     }
 
     can_engine_use_station(v.engine_type(), st, s)
+}
+
+/// `GetVehicleCannotUseStationReason`: get reason string why this station can't be used by the
+/// given vehicle. Returns the string explaining why the vehicle cannot use the station.
+pub(crate) fn get_vehicle_cannot_use_station_reason(
+    v: VehicleRef,
+    st: *const BaseStation,
+    s: &crate::newgrf_airport::Services,
+) -> StringID {
+    match v.r#type() {
+        VehicleType::VEH_TRAIN => STR_ERROR_NO_RAIL_STATION,
+
+        VehicleType::VEH_ROAD => {
+            let mut rs = crate::road_stop::primary_road_stop(
+                s.shared(),
+                st.cast_mut(),
+                !crate::road_stop::is_bus(v),
+            );
+
+            let mut err = if crate::road_stop::is_bus(v) {
+                STR_ERROR_NO_BUS_STATION
+            } else {
+                STR_ERROR_NO_TRUCK_STATION
+            };
+
+            let world = crate::map_func::World::new(s.shared());
+            while !rs.is_null() {
+                let xy = crate::road_stop::xy(rs);
+                rs = crate::road_stop::next(rs);
+                /* Articulated vehicles cannot use bay road stops, only drive-through. Make sure the vehicle can actually use this bay stop */
+                if world.has_tile_any_road_type(xy, v.compatible_roadtypes())
+                    && world.is_bay_road_stop_tile(xy)
+                    && v.has_articulated_part()
+                {
+                    err = STR_ERROR_NO_STOP_ARTICULATED_VEHICLE;
+                    continue;
+                }
+
+                /* Bay stop errors take precedence, but otherwise the vehicle may not be compatible with the roadtype/tramtype of this station tile.
+                 * We give bay stop errors precedence because they are usually a bus sent to a tram station or vice versa. */
+                if !world.has_tile_any_road_type(xy, v.compatible_roadtypes())
+                    && err != STR_ERROR_NO_STOP_ARTICULATED_VEHICLE
+                {
+                    err = if road_type_is_road(v.roadtype()) {
+                        STR_ERROR_NO_STOP_COMPATIBLE_ROAD_TYPE
+                    } else {
+                        STR_ERROR_NO_STOP_COMPATIBLE_TRAM_TYPE
+                    };
+                }
+            }
+
+            err
+        }
+
+        VehicleType::VEH_SHIP => STR_ERROR_NO_DOCK,
+
+        VehicleType::VEH_AIRCRAFT => {
+            if !base_station_base::facilities(st).test(StationFacility::Airport) {
+                return STR_ERROR_NO_AIRPORT;
+            }
+            if v.get_engine(s.capabilities()).aircraft_veh_info().subtype()
+                & AircraftSubTypeBits::AIR_CTOL.to_underlying()
+                != 0
+            {
+                STR_ERROR_AIRPORT_NO_PLANES
+            } else {
+                STR_ERROR_AIRPORT_NO_HELICOPTERS
+            }
+        }
+
+        _ => StringID::INVALID_STRING_ID,
+    }
+}
+
+/// `CanBuildVehicleInfrastructure`: check whether we can build infrastructure for the given
+/// vehicle type. This to disable building stations etc. when you are not allowed/able to have
+/// the vehicle type yet. `type` is the vehicle type to check this for and `subtype` the
+/// `RoadTramType` of a road vehicle. Returns true if there is any reason why you may build the
+/// infrastructure for the given vehicle type.
+pub(crate) fn can_build_vehicle_infrastructure(
+    r#type: VehicleType,
+    subtype: RoadTramType,
+    shared: &crate::services::Services,
+) -> bool {
+    native_assert!(is_company_buildable_vehicle_type(r#type));
+
+    let availability = crate::type_availability::services(shared);
+    let local_company = CompanyID::from_base((shared.local_company)());
+    if CompanyRef::get_if_valid(availability.identity(), local_company).is_none() {
+        return false;
+    }
+
+    let settings = shared.settings();
+    let max = match r#type {
+        VehicleType::VEH_TRAIN => {
+            if !crate::rail::has_any_rail_types_avail(availability, local_company) {
+                return false;
+            }
+            settings.max_trains()
+        }
+        VehicleType::VEH_ROAD => {
+            if !has_any_road_types_avail(availability, local_company, subtype) {
+                return false;
+            }
+            settings.max_roadveh()
+        }
+        VehicleType::VEH_SHIP => settings.max_ships(),
+        VehicleType::VEH_AIRCRAFT => settings.max_aircraft(),
+        _ => crate::services_assert::not_reached(),
+    };
+
+    /* We can build vehicle infrastructure when we may build the vehicle type */
+    if max > 0 {
+        /* Can we actually build the vehicle type? */
+        for e in crate::engine_capabilities::iterate_type(availability.capabilities(), r#type) {
+            if r#type == VehicleType::VEH_ROAD
+                && get_road_tram_type(e.road_veh_info().roadtype()) != subtype
+            {
+                continue;
+            }
+            if e.company_avail().test(local_company) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /* We should be able to build infrastructure when we have the actual vehicle type */
+    for v in crate::vehicle_base::vehicles(shared) {
+        if v.r#type() == VehicleType::VEH_ROAD && get_road_tram_type(v.roadtype()) != subtype {
+            continue;
+        }
+        if v.owner() == local_company && v.r#type() == r#type {
+            return true;
+        }
+    }
+
+    false
+}
+
+/// [`can_build_vehicle_infrastructure`] for the toolbar windows.
+///
+/// # Safety
+/// `shared` is the process-lifetime shared table.
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol over the process-lifetime table"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_can_build_vehicle_infrastructure(
+    r#type: VehicleType,
+    subtype: RoadTramType,
+    shared: *const crate::services::Services,
+) -> u8 {
+    // SAFETY: The caller's process-lifetime table.
+    u8::from(can_build_vehicle_infrastructure(r#type, subtype, unsafe {
+        &*shared
+    }))
 }
 
 /// `IsCompanyBuildableVehicleType`: is the given vehicle type buildable by a company?

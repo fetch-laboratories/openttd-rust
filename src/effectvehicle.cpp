@@ -25,7 +25,6 @@
 extern "C" const OpenTTDEffectCreationServices *GetRustEffectCreationServices() noexcept
 {
 	static const OpenTTDEffectCreationServices services{
-		.allocate = []() noexcept -> OpenTTDEffectAllocation { auto *v = new EffectVehicle(); return {RustVehicle(v), v->Record().effect}; },
 		.shared = &GetRustSharedServices(),
 		.vehicles = &GetRustVehicleServices(),
 	};

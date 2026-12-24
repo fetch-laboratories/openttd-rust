@@ -304,7 +304,6 @@ pub struct CommandServicesTable {
     pub remove_stop_tile_data: extern "C" fn(*mut BaseStation, u32),
     pub close_stop_inspect: extern "C" fn(u32),
     pub set_road_waypoint_area: extern "C" fn(*mut BaseStation, TileArea),
-    pub order_station_location: extern "C" fn(crate::vehicle::VehicleRef, u16) -> u32,
     pub aircraft: *const crate::aircraft::Leaves,
     pub airport_runtime: *const crate::newgrf_airport::Services,
     pub iterator_tile: extern "C" fn(*mut TileIterator) -> u32,
@@ -3768,8 +3767,9 @@ impl Ctx<'_> {
                     if v.current_order().get_type() == OrderType::OT_GOTO_STATION
                         && v.dest_tile() == tile
                     {
-                        let destination = (self.s.order_station_location)(v, station_id.base());
-                        crate::road::set_road_dest_tile(v, TileIndex::from_base(destination));
+                        let destination =
+                            crate::road::get_order_station_location(v, station_id, self.vehicle());
+                        crate::road::set_road_dest_tile(v, destination);
                     }
                 },
             );
@@ -6261,7 +6261,6 @@ crate::abi::layouts! {
         remove_stop_tile_data,
         close_stop_inspect,
         set_road_waypoint_area,
-        order_station_location,
         aircraft,
         airport_runtime,
         iterator_tile,

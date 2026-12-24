@@ -49,13 +49,12 @@ use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::{fleet, services};
 
-/// The maintenance services: the tables the bodies reach and `Vehicle::MarkDirty`.
+/// The maintenance services: the tables the bodies reach.
 #[repr(C)]
 pub struct Services {
     pub clock: *const crate::timer_game_common::ClockServices,
     pub company: *const crate::company_identity::Services,
     pub group: *const fleet::GroupServices,
-    pub mark_dirty: extern "C" fn(VehicleRef),
     pub shared: *const services::Services,
     pub transaction: *const fleet::transactions::Services,
 }
@@ -87,23 +86,23 @@ impl Services {
         // SAFETY: The module's table contract.
         unsafe { &*base.maintenance }
     }
-    fn clock(&self) -> &crate::timer_game_common::ClockServices {
+    pub(crate) fn clock(&self) -> &crate::timer_game_common::ClockServices {
         // SAFETY: The module's table contract.
         unsafe { &*self.clock }
     }
-    fn company(&self) -> &crate::company_identity::Services {
+    pub(crate) fn company(&self) -> &crate::company_identity::Services {
         // SAFETY: The module's table contract.
         unsafe { &*self.company }
     }
-    fn group(&self) -> &fleet::GroupServices {
+    pub(crate) fn group(&self) -> &fleet::GroupServices {
         // SAFETY: The module's table contract.
         unsafe { &*self.group }
     }
-    fn shared(&self) -> &services::Services {
+    pub(crate) fn shared(&self) -> &services::Services {
         // SAFETY: The module's table contract.
         unsafe { &*self.shared }
     }
-    fn transaction(&self) -> &fleet::transactions::Services {
+    pub(crate) fn transaction(&self) -> &fleet::transactions::Services {
         // SAFETY: The module's table contract.
         unsafe { &*self.transaction }
     }
@@ -507,7 +506,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
                 }
             }
 
-            svc!(C, Services::of(base).mark_dirty, v); // Update graphics after speed is zeroed
+            crate::vehicle_base::mark_dirty(v, base.scheduler()); // Update graphics after speed is zeroed
             set_vehicle_window_dirty(WindowClass::WC_VEHICLE_VIEW, v);
             set_vehicle_window_dirty(WindowClass::WC_VEHICLE_DETAILS, v);
             // Fall through to the broken-down case.
@@ -546,7 +545,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
         branch!(C, VEHICLE_MAINT_DELAY);
         if delay == 0 {
             v.set_breakdown_ctr(0);
-            svc!(C, Services::of(base).mark_dirty, v);
+            crate::vehicle_base::mark_dirty(v, base.scheduler());
             set_vehicle_window_dirty(WindowClass::WC_VEHICLE_VIEW, v);
             branch!(C, VEHICLE_MAINT_ENDED);
         }
@@ -822,7 +821,6 @@ crate::abi::layouts! {
         clock,
         company,
         group,
-        mark_dirty,
         shared,
         transaction,
     };

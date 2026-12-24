@@ -169,9 +169,7 @@ impl EngineRenewRef {
     }
 }
 
-/// The group table: the pool operations of `EngineRenew`, the native predicate
-/// `Vehicle::IsEngineCountable` over the vehicle record's type and subtype, and the tables the
-/// bodies reach.
+/// The group table: the pool operations of `EngineRenew` and the tables the bodies reach.
 #[repr(C)]
 pub struct GroupServices {
     // Tables.
@@ -191,10 +189,6 @@ pub struct GroupServices {
     pub(crate) renew_new_at: extern "C" fn(EngineRenewID) -> *mut Renew,
     /// `&_enginerenew_pool.descriptor`: the renewal pool's descriptor, Rust's own record.
     pub(crate) renew_pool: *const *const crate::pool::PoolDescriptor,
-
-    // `Vehicle` members.
-    /// `Vehicle::IsEngineCountable()`.
-    pub(crate) is_engine_countable: extern "C" fn(VehicleRef) -> bool,
 }
 
 impl GroupServices {
@@ -354,7 +348,7 @@ pub(crate) fn update_after_load(w: &GroupServices) {
     }
 
     for v in vehicles(w) {
-        if !v.is_engine_countable(w) {
+        if !v.is_engine_countable() {
             continue;
         }
 
@@ -914,7 +908,7 @@ fn add_vehicle_to_group(w: &GroupServices, v: VehicleRef, new_g: GroupID) {
         VehicleType::VEH_TRAIN => set_train_group_id(w, v, new_g),
 
         VehicleType::VEH_ROAD | VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT => {
-            if v.is_engine_countable(w) {
+            if v.is_engine_countable() {
                 update_num_engine_group(w, v, v.group_id(), new_g);
             }
             v.set_group_id(new_g);
@@ -1343,7 +1337,7 @@ pub(crate) fn set_train_group_id(w: &GroupServices, v: VehicleRef, new_g: GroupI
 
     let mut u = Some(v);
     while let Some(part) = u {
-        if part.is_engine_countable(w) {
+        if part.is_engine_countable() {
             update_num_engine_group(w, part, part.group_id(), new_g);
         }
 
@@ -1377,7 +1371,7 @@ pub(crate) fn update_train_group_id(w: &GroupServices, v: VehicleRef) {
     };
     let mut u = Some(v);
     while let Some(part) = u {
-        if part.is_engine_countable(w) {
+        if part.is_engine_countable() {
             update_num_engine_group(w, part, part.group_id(), new_g);
         }
 
@@ -1730,43 +1724,11 @@ pub extern "C" fn openttd_rust_fleet_engine_count(
 pub extern "C" fn openttd_rust_fleet_update_children() {
     update_group_children();
 }
-/// `GroupStatistics::CountVehicle` of the vehicle `v`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_count_vehicle(
-    w: &'static GroupServices,
-    v: VehicleRef,
-    delta: i32,
-) {
-    count_vehicle(w, v, delta);
-}
-/// `GroupStatistics::CountEngine` of the vehicle `v`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_count_engine(
-    w: &'static GroupServices,
-    v: VehicleRef,
-    delta: i32,
-) {
-    count_engine(w, v, delta);
-}
 /// `GroupStatistics::UpdateAfterLoad`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_update_afterload(w: &'static GroupServices) {
     update_after_load(w);
-}
-/// `GroupStatistics::UpdateProfits`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_update_profits(w: &'static GroupServices) {
-    update_profits(w);
-}
-/// `GroupStatistics::UpdateAutoreplace`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_update_autoreplace(w: &'static GroupServices, company: u8) {
-    update_autoreplace(w, CompanyID::from_base(company));
 }
 /// `CmdCreateGroup`, writing its cost to `out`; the tuple's `GroupID`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -2064,6 +2026,5 @@ crate::abi::layouts! {
         renew_new,
         renew_new_at,
         renew_pool,
-        is_engine_countable,
     };
 }
