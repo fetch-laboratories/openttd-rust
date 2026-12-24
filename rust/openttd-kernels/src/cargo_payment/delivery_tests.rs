@@ -14,7 +14,8 @@ use crate::cargopacket::CARGOPACKET_POOL;
 use crate::cargotype::{CargoSpec, cargo_spec_get};
 use crate::industry::record::fixture::TestIndustries;
 use crate::map_func::fixture::TestMap;
-use crate::newgrf_spritegroup::fixture::{callback_result, deterministic, sprite_groups, store};
+use crate::newgrf_spritegroup::fixture::sprite_groups;
+use crate::newgrf_spritegroup::test_groups::{callback, read, resolved, store};
 use crate::newgrf_spritegroup::{VarSpriteGroupScope, get_register, set_register};
 use crate::test_kit::{TestStations, leak};
 use crate::test_tables::{CARGO, CATCHMENT, FINANCE, INDUSTRY_RESOLVER, SHARED, SUBSIDY};
@@ -180,14 +181,14 @@ impl Drop for Delivery {
 #[test]
 fn the_profit_callback_pays_the_delivery() {
     let delivery = Delivery::new();
-    let mut adjusts = store(0x18, 0, 0x100).to_vec();
-    adjusts.extend(store(0x10, 0, 0x101));
-    adjusts.extend(store(0x0C, 0, 0x102));
+    let mut adjusts = [read(0x18, 0), store(0x100)].to_vec();
+    adjusts.extend([read(0x10, 0), store(0x101)]);
+    adjusts.extend([read(0x0C, 0), store(0x102)]);
     cargo_spec_get(COAL).assign(CargoSpec {
-        group: deterministic(
+        group: resolved(
             VarSpriteGroupScope::VSG_SCOPE_SELF,
             adjusts,
-            Some(callback_result(0x4001)),
+            callback(0x4001),
         ),
         callback_mask: crate::newgrf_callbacks::CargoCallbackMasks::from_element(
             CargoCallbackMask::ProfitCalc,

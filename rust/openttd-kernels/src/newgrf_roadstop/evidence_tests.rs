@@ -7,10 +7,8 @@ use super::*;
 use crate::base_station_base::RoadStopTileData;
 use crate::direction_type::DiagDirection;
 use crate::map_func::fixture::TestMap;
-use crate::newgrf_spritegroup::fixture::{callback_result, deterministic, randomized, store};
-use crate::newgrf_spritegroup::{
-    RandomizedSpriteGroupCompareMode, SpriteGroup, get_register, set_register,
-};
+use crate::newgrf_spritegroup::test_groups::{callback, randomized, read, resolved, store};
+use crate::newgrf_spritegroup::{SpriteGroup, get_register, set_register};
 use crate::newgrf_station::evidence_tests::{Tables, draws, file, seed};
 use crate::station_map::MakeRoadStop;
 use crate::station_type::{RoadStopType, StationFacilities, StationFacility, StationID};
@@ -100,15 +98,10 @@ fn a_random_trigger_waits_without_a_reseed() {
     use StationRandomTrigger as Trigger;
     let stops = Stops::new();
     let st = stops.st;
-    let random = randomized(
-        RandomizedSpriteGroupCompareMode::RSG_CMP_ANY,
-        0xFF,
-        18,
-        callback_result(1),
-    );
-    let mut adjusts = store(0x5F, 0, 0x105).to_vec();
-    adjusts.extend(store(0x0C, 0, 0x106));
-    let group = deterministic(VarSpriteGroupScope::VSG_SCOPE_SELF, adjusts, Some(random));
+    let random = randomized(0xFF, 18, &[callback(1); 2]);
+    let mut adjusts = [read(0x5F, 0), store(0x105)].to_vec();
+    adjusts.extend([read(0x0C, 0), store(0x106)]);
+    let group = resolved(VarSpriteGroupScope::VSG_SCOPE_SELF, adjusts, random);
     assign_spec_to_road_stop(spec(256, group), st, 1);
     stops.use_slot(1);
     for tile in TILES {

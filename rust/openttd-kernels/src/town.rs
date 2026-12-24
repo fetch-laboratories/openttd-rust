@@ -19,7 +19,7 @@
 //! (`check_if_authority_allows_new_station`, `check_for_town_rating`, `max_town_noise`), rating
 //! test mode and mutations (`set_town_rating_test_mode`, `change_town_rating`), simulation loops
 //! (`tick_all`, `economy_towns_monthly`), town road-type and population/transported queries, and
-//! `extern "C"` exports (`openttd_rust_town_*` and `openttd_test_town_stations`).
+//! `extern "C"` exports (`openttd_rust_town_*`).
 //!
 //! Submodules:
 //! - `commands`: town commands, authority actions, and ordered deletion.

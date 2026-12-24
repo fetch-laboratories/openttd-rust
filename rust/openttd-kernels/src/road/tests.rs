@@ -331,7 +331,9 @@ mod controller {
 
     /// `SndPlayVehicleFx(SND_12_EXPLOSION, v)` of a crash, which finds the rating lowered.
     extern "C" fn explode_after_the_ratings(v: VehicleRef, sound: u16) {
-        assert_eq!((v.index(), sound), (VEHICLE_ID, 0x10));
+        let explosion =
+            crate::sound_type::SoundID::from(crate::sound_type::SoundFx::SND_12_EXPLOSION);
+        assert_eq!((v.index(), sound), (VEHICLE_ID, explosion.base()));
         let rating = crate::station_service::fixture::rating(RATED_STATION.get());
         assert_eq!(rating, 200 - 160);
         EXPLOSIONS.set(EXPLOSIONS.get() + 1);

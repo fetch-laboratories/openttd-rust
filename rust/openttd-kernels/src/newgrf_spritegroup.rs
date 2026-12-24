@@ -3239,9 +3239,19 @@ pub(crate) mod test_groups {
         lowest_randbit: u8,
         groups: &[*const SpriteGroup],
     ) -> *const SpriteGroup {
+        let any = RandomizedSpriteGroupCompareMode::RSG_CMP_ANY;
+        randomized_by(any, triggers, lowest_randbit, groups)
+    }
+    /// [`randomized`], which `triggers` reseed as `cmp_mode` says.
+    pub(crate) fn randomized_by(
+        cmp_mode: RandomizedSpriteGroupCompareMode,
+        triggers: u8,
+        lowest_randbit: u8,
+        groups: &[*const SpriteGroup],
+    ) -> *const SpriteGroup {
         leak(RandomizedSpriteGroup {
             var_scope: VarSpriteGroupScope::VSG_SCOPE_SELF,
-            cmp_mode: RandomizedSpriteGroupCompareMode::RSG_CMP_ANY,
+            cmp_mode,
             triggers,
             lowest_randbit,
             groups: NativeVec::from_vec(groups.to_vec()),
@@ -3312,6 +3322,22 @@ pub(crate) mod test_groups {
             var_scope,
             adjusts: NativeVec::from_vec(adjusts),
             error_group,
+            ..parent_scope_group()
+        })
+    }
+    /// A dword group of `var_scope` that evaluates `adjusts`, then resolves `group`.
+    pub(crate) fn resolved(
+        var_scope: VarSpriteGroupScope,
+        adjusts: Vec<DeterministicSpriteGroupAdjust>,
+        group: *const SpriteGroup,
+    ) -> *const SpriteGroup {
+        leak(DeterministicSpriteGroup {
+            var_scope,
+            adjusts: NativeVec::from_vec(adjusts),
+            default_result: DeterministicSpriteGroupResult {
+                calculated_result: false,
+                group,
+            },
             ..parent_scope_group()
         })
     }

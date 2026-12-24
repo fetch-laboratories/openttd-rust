@@ -7,12 +7,12 @@ use super::fixture::Specs;
 use super::*;
 use crate::company_type::CompanyID;
 use crate::map_func::fixture::TestMap;
-use crate::newgrf_spritegroup::fixture::{
-    adjust, callback_result, deterministic, store, use_airports,
+use crate::newgrf_spritegroup::fixture::use_airports;
+use crate::newgrf_spritegroup::test_groups::{
+    adjust, calculated, call, callback, read, resolved, store,
 };
 use crate::newgrf_spritegroup::{
     DeterministicSpriteGroupAdjust, DeterministicSpriteGroupAdjustOperation as Operation,
-    SpriteGroup,
 };
 use crate::newgrf_station::evidence_tests::{Tables, draws, seed};
 use crate::newgrf_storage::evidence_tests::fixture as storage;
@@ -29,19 +29,11 @@ impl Drop for Installed {
     }
 }
 
-/// The adjusts that run the procedure `group`.
-fn call(group: *const SpriteGroup) -> DeterministicSpriteGroupAdjust {
-    DeterministicSpriteGroupAdjust {
-        subroutine: group,
-        ..adjust(Operation::DSGA_OP_RST, 0x7E, 0, u32::MAX)
-    }
-}
-
 /// The adjusts that store the variable `variable` with `parameter` in the persistent register
 /// `register`.
 fn persist(variable: u8, parameter: u8, register: u32) -> [DeterministicSpriteGroupAdjust; 2] {
     [
-        adjust(Operation::DSGA_OP_RST, variable, parameter, u32::MAX),
+        read(variable, parameter),
         adjust(Operation::DSGA_OP_STOP, 0x1A, 0, register),
     ]
 }
@@ -69,7 +61,7 @@ fn the_built_trigger_reaches_the_airport_through_the_parent_scope() {
     let tile = TileIndex::from_base(650);
     let (station_pool, st) = TestStations::one(id, |st| {
         Airport::set_area(st, TileArea::new(tile, 1, 1));
-        Airport::set_type(st, 1);
+        Airport::set_type(st, AirportTypes::AT_LARGE.to_underlying());
         Airport::set_layout(st, 1);
     });
     let mut map = TestMap::new(6, 6).with_shared(|s| s.station_pool = station_pool);
@@ -103,16 +95,12 @@ fn the_built_trigger_reaches_the_airport_through_the_parent_scope() {
         .zip(13..)
         .flat_map(|(register, position)| persist(0x7D, register, position))
         .collect();
-    let mut adjusts = vec![call(deterministic(parent, airport_reads, None))];
+    let mut adjusts = vec![call(calculated(parent, airport_reads, ptr::null()))];
     for (variable, register) in [(0x60, 0x11), (0x61, 0x12), (0x62, 0x13)] {
-        adjusts.extend(store(variable, 0, register));
+        adjusts.extend([read(variable, 0), store(register)]);
     }
-    adjusts.push(call(deterministic(parent, copies, None)));
-    let group = deterministic(
-        VarSpriteGroupScope::VSG_SCOPE_SELF,
-        adjusts,
-        Some(callback_result(3)),
-    );
+    adjusts.push(call(calculated(parent, copies, ptr::null())));
+    let group = resolved(VarSpriteGroupScope::VSG_SCOPE_SELF, adjusts, callback(3));
 
     let badge = BadgeID::from_base;
     let file = leak(crate::newgrf::GRFFile {
@@ -123,7 +111,7 @@ fn the_built_trigger_reaches_the_airport_through_the_parent_scope() {
     });
     // SAFETY: The installed specs, under the fixture's lock.
     unsafe {
-        let spec = &mut *AirportSpec::get_without_override(1);
+        let spec = &mut *AirportSpec::get_without_override(AirportTypes::AT_LARGE.to_underlying());
         spec.enabled = true;
         spec.badges = NativeVec::from_vec(vec![badge(0)]);
         spec.grf_prop.override_id = u16::from(AirportTypes::AT_INVALID.to_underlying());

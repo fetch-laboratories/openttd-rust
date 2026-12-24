@@ -180,31 +180,16 @@ fn row(followed: bool, new_tile: u32, new_td_bits: u16, exitdir: u8, err: ErrorC
 struct Fixture {
     s: &'static Services,
     station: *mut crate::base_station_base::BaseStation,
-    saved: (RoadTypes, RoadTypes),
+    _masks: crate::type_registry::DefaultRoadTypeMasks,
     map: TestMap,
     _global: std::sync::MutexGuard<'static, ()>,
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        // The lock is still held.
-        crate::type_registry::exchange_roadtypes_road(self.saved.0);
-        crate::type_registry::exchange_roadtypes_tram(self.saved.1);
-    }
-}
-
 impl Fixture {
     fn new() -> Self {
         let global = crate::town::tests::GLOBAL_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let saved = (
-            crate::type_registry::exchange_roadtypes_road(RoadTypes::from_element(
-                RoadType::ROADTYPE_ROAD,
-            )),
-            crate::type_registry::exchange_roadtypes_tram(RoadTypes::from_element(
-                RoadType::ROADTYPE_TRAM,
-            )),
-        );
+        let masks = crate::type_registry::DefaultRoadTypeMasks::new();
         crate::bridge::reset_bridges();
         let map = TestMap::new(7, 7);
         let (station_pool, station) = TestStations::one(STATION, |_| {});
@@ -230,7 +215,7 @@ impl Fixture {
         Self {
             s,
             station,
-            saved,
+            _masks: masks,
             map,
             _global: global,
         }

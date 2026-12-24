@@ -19,6 +19,9 @@
     "observations": {
       "order, 128 duplicates and removal of queue entries": [
         "rust:lib:station_service::tests::the_loading_queue_keeps_repeated_vehicles_in_order"
+      ],
+      "the member defaults of a new station and goods entry": [
+        "rust:lib:station_service::tests::a_new_station_has_the_original_defaults"
       ]
     }
   },

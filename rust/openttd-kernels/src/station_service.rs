@@ -2808,6 +2808,28 @@ mod tests {
         }
     }
 
+    /// A new station and its goods entries start with the original's member defaults.
+    #[test]
+    fn a_new_station_has_the_original_defaults() {
+        let station = BaseStation::default();
+        let members = &station.members;
+        assert_eq!(
+            [
+                members.time_since_load,
+                members.time_since_unload,
+                members.last_vehicle_type
+            ],
+            [255; 3]
+        );
+        assert_eq!(members.always_accepted.base(), 0);
+        assert_eq!(members.delete_ctr, 0);
+        let goods = &members.goods[63];
+        assert_eq!(
+            (goods.rating, goods.time_since_pickup, goods.last_age),
+            (175, 255, 255)
+        );
+    }
+
     /// `Station::loading_vehicles` is a `std::list`: it keeps the order and the repeats of its
     /// vehicles, erasing one entry returns the next, and removing a vehicle takes every entry of
     /// it and leaves the others' nodes where they are.
@@ -2860,9 +2882,8 @@ mod tests {
     fn the_rating_callback_replaces_the_original_parts() {
         use crate::cargotype::CargoSpec;
         use crate::newgrf_callbacks::{CallbackID, CargoCallbackMask, CargoCallbackMasks};
-        use crate::newgrf_spritegroup::fixture::{
-            callback_result, deterministic, sprite_groups, store,
-        };
+        use crate::newgrf_spritegroup::fixture::sprite_groups;
+        use crate::newgrf_spritegroup::test_groups::{callback, read, resolved, store};
         use crate::newgrf_spritegroup::{VarSpriteGroupScope, get_register};
         use crate::station_type::{StationFacilities, StationFacility};
 
@@ -2896,17 +2917,17 @@ mod tests {
             (0x4001, 126),
             (crate::newgrf_callbacks::CALLBACK_FAILED, 126),
         ] {
-            let mut adjusts = store(0x18, 0, 0x100).to_vec();
-            adjusts.extend(store(0x10, 0, 0x101));
-            adjusts.extend(store(0x0C, 0, 0x102));
+            let mut adjusts = [read(0x18, 0), store(0x100)].to_vec();
+            adjusts.extend([read(0x10, 0), store(0x101)]);
+            adjusts.extend([read(0x0C, 0), store(0x102)]);
             registry = registry.spec(
                 0,
                 CargoSpec {
                     bitnum: 0,
-                    group: deterministic(
+                    group: resolved(
                         VarSpriteGroupScope::VSG_SCOPE_SELF,
                         adjusts,
-                        Some(callback_result(answer)),
+                        callback(answer),
                     ),
                     callback_mask: CargoCallbackMasks::from_element(
                         CargoCallbackMask::StationRatingCalc,

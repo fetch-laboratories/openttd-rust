@@ -8,8 +8,9 @@ use super::*;
 use crate::base_station_base::SpecMapping;
 use crate::engine::bindings::GrfPropsRef;
 use crate::map_func::fixture::TestMap;
-use crate::newgrf_spritegroup::fixture::{
-    adjust, callback_result, deterministic, randomized, sprite_groups, store,
+use crate::newgrf_spritegroup::fixture::sprite_groups;
+use crate::newgrf_spritegroup::test_groups::{
+    adjust, calculated, callback, randomized, randomized_by, read, resolved, store,
 };
 use crate::newgrf_spritegroup::{
     DeterministicSpriteGroupAdjustOperation as Operation, RandomizedSpriteGroupCompareMode,
@@ -301,9 +302,9 @@ fn rail_areas_cover_the_tile_its_platform_or_the_station() {
 fn an_animation_trigger_draws_once_for_each_covered_tile() {
     const FRAME: u8 = 0x80;
     let rail = Rail::new(Axis::AXIS_X);
-    let mut adjusts = store(0x18, 0, 0x100).to_vec();
+    let mut adjusts = [read(0x18, 0), store(0x100)].to_vec();
     adjusts.push(adjust(Operation::DSGA_OP_RST, 0x10, 0, 0x7F));
-    let group = deterministic(VarSpriteGroupScope::VSG_SCOPE_SELF, adjusts, None);
+    let group = calculated(VarSpriteGroupScope::VSG_SCOPE_SELF, adjusts, ptr::null());
     let platform = |n: usize| n < 3;
     let cases: [(StationAnimationTrigger, bool, [bool; 6]); 4] = [
         (
@@ -427,7 +428,7 @@ impl Randomisation {
     fn new_cargo(answer: *const SpriteGroup) -> Self {
         Self {
             what: "tile bits over the station",
-            group: randomized(RandomizedSpriteGroupCompareMode::RSG_CMP_ANY, 1, 16, answer),
+            group: randomized(1, 16, &[answer; 2]),
             cargoes: cargo_set(CARGO),
             trigger: StationRandomTrigger::NewCargo,
             cargo: CARGO,
@@ -445,27 +446,21 @@ impl Randomisation {
 /// cargo the station's specs do not name does nothing.
 #[test]
 fn a_random_trigger_reseeds_the_covered_tiles_then_the_station() {
-    use RandomizedSpriteGroupCompareMode as Compare;
     use StationRandomTrigger as Trigger;
     let rail = Rail::new(Axis::AXIS_Y);
     rail.block(true);
     let none = StationRandomTriggers::EMPTY;
     let set = StationRandomTriggers::from_element;
-    let answer = callback_result(0x400);
-    let lower = randomized(Compare::RSG_CMP_ANY, 1, 0, answer);
-    let nested = randomized(
-        Compare::RSG_CMP_ANY,
-        1,
-        0,
-        randomized(Compare::RSG_CMP_ANY, 1, 16, answer),
-    );
+    let answer = callback(0x400);
+    let lower = randomized(1, 0, &[answer; 2]);
+    let nested = randomized(1, 0, &[randomized(1, 16, &[answer; 2]); 2]);
     // Two platforms side by side: the first is the even tiles, and its last is blocked.
     let platform = [true, false, true, false, false, false];
     let base = Randomisation::new_cargo(answer);
     base.check(&rail, none);
     Randomisation {
         what: "tile bits over the platform",
-        group: randomized(Compare::RSG_CMP_ANY, 0b100, 16, answer),
+        group: randomized(0b100, 16, &[answer; 2]),
         trigger: Trigger::VehicleArrives,
         cargo: CargoType::INVALID_CARGO,
         covered: platform,
@@ -524,9 +519,9 @@ fn a_random_trigger_waits_for_the_others_and_for_the_last_cargo() {
     rail.block(true);
     let none = StationRandomTriggers::EMPTY;
     let set = StationRandomTriggers::from_element;
-    let answer = callback_result(0x400);
-    let both = randomized(Compare::RSG_CMP_ALL, 0b11, 0, answer);
-    let taken = randomized(Compare::RSG_CMP_ANY, 0b10, 17, answer);
+    let answer = callback(0x400);
+    let both = randomized_by(Compare::RSG_CMP_ALL, 0b11, 0, &[answer; 2]);
+    let taken = randomized(0b10, 17, &[answer; 2]);
     let base = Randomisation::new_cargo(answer);
     Randomisation {
         what: "all, with one of two triggers",
@@ -606,8 +601,8 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
     // The west corner is up: `SLOPE_W`.
     map.set_height(TileIndex::from_base(tile.base() + 1), 1);
     let (_tables, _) = Tables::install(map.shared());
-    let mut adjusts = store(0x10, 0, 0x100).to_vec();
-    adjusts.extend(store(0x18, 0, 0x101));
+    let mut adjusts = [read(0x10, 0), store(0x100)].to_vec();
+    adjusts.extend([read(0x18, 0), store(0x101)]);
     for (axis, slope, place) in [
         (Axis::AXIS_X, 0x11, 0x0203_0201),
         (Axis::AXIS_Y, 0x14, 0x0203_0102),
@@ -622,10 +617,10 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
             (6, CALLBACK_FAILED, None),
             (8, CALLBACK_FAILED, None),
         ] {
-            let group = deterministic(
+            let group = resolved(
                 VarSpriteGroupScope::VSG_SCOPE_SELF,
                 adjusts.clone(),
-                Some(callback_result(answer)),
+                callback(answer),
             );
             let spec = spec_with(file(version), group, CargoTypes::from_base(0));
             let cost = crate::test_kit::FakeCost::new();
