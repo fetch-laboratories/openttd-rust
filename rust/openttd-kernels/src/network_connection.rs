@@ -77,7 +77,6 @@ pub struct Services {
     pub client_public_key: extern "C" fn(*const c_void) -> crate::services::ByteSpan,
     pub clients_connected: *mut u8,
     pub clients_on: *mut u8,
-    pub company_allows_client: extern "C" fn(u8, *mut c_void) -> bool,
     pub enable_encryption:
         extern "C" fn(*mut c_void, *const u8, *mut crate::auth::Stream, *mut crate::auth::Stream),
     /// `ServerNetworkGameSocketHandler::GetClientIP`, borrowed until the socket's address
@@ -92,6 +91,9 @@ pub struct Services {
     pub map_enqueue: extern "C" fn(*mut PacketWriter),
     pub map_front: extern "C" fn(*mut PacketWriter) -> *mut crate::network_tcp::Packet,
     pub newgrf_version: extern "C" fn() -> u32,
+    /// `ServerNetworkGameSocketHandler::GetPeerPublicKey`, borrowed until the socket's key
+    /// changes.
+    pub peer_public_key: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
     pub revision_compatible: extern "C" fn(*mut c_void) -> bool,
     pub send_client_info: extern "C" fn(*mut c_void, *mut c_void) -> u8,
     pub send_config: extern "C" fn(*mut c_void) -> u8,
@@ -115,7 +117,6 @@ crate::abi::layouts! {
         client_public_key,
         clients_connected,
         clients_on,
-        company_allows_client,
         enable_encryption,
         get_client_ip,
         info,
@@ -127,6 +128,7 @@ crate::abi::layouts! {
         map_enqueue,
         map_front,
         newgrf_version,
+        peer_public_key,
         revision_compatible,
         send_client_info,
         send_config,
@@ -1054,7 +1056,10 @@ pub(crate) fn receive_identify(
                 );
             }
 
-            if !(s.company_allows_client)(playas.base(), socket::server(socket)) {
+            let key = (s.peer_public_key)(socket::server(socket));
+            let c = crate::company::CompanyRef::get(f.command.company.shared, playas);
+            // SAFETY: The socket's live key, which nothing changes before the check returns.
+            if !c.allow_list_contains(unsafe { key.bytes() }) {
                 /* When we're not authorized, just bump us to a spectator. */
                 playas = CompanyID::COMPANY_SPECTATOR;
             }

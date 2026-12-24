@@ -183,7 +183,7 @@ public:
 		switch (widget) {
 			case WID_EM_FACE: {
 				const Company *c = Company::Get(this->company);
-				DrawCompanyManagerFace(c->face, c->Record().colour, r);
+				DrawCompanyManagerFace(c->Record().face, c->Record().colour, r);
 				break;
 			}
 

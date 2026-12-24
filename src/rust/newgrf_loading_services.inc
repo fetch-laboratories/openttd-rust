@@ -75,7 +75,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.industry_legend = []() noexcept { BuildIndustriesLegend(); },
 		.linkstats_legend = []() noexcept { BuildLinkStatsLegend(); },
 		.reset_currencies = []() noexcept { ResetCurrencies(); },
-		.reset_faces = []() noexcept { ResetFaces(); },
 		.snd_copy_to_pool = []() noexcept { SndCopyToPool(); },
 		.sort_industries = []() noexcept { SortIndustryTypes(); },
 	};

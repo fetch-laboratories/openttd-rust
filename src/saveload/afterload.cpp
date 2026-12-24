@@ -1214,28 +1214,7 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_49)) {
-		/* Perform conversion of very old face bits. */
-		for (Company *c : Company::Iterate()) {
-			c->face = ConvertFromOldCompanyManagerFace(c->face.bits);
-		}
-	} else if (IsSavegameVersionBefore(SLV_FACE_STYLES)) {
-		/* Convert old gender and ethnicity bits to face style. */
-		for (Company *c : Company::Iterate()) {
-			SetCompanyManagerFaceStyle(c->face, GB(c->face.bits, 0, 2));
-		}
-	} else {
-		/* Look up each company face style by its label. */
-		for (Company *c : Company::Iterate()) {
-			auto style = FindCompanyManagerFaceLabel(c->face.style_label);
-			if (style.has_value()) {
-				SetCompanyManagerFaceStyle(c->face, *style);
-			} else {
-				/* Style no longer exists, pick an entirely new face. */
-				RandomiseCompanyManagerFace(c->face, _random);
-			}
-		}
-	}
+	openttd_rust_afterload_company_faces(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_52)) {
 		for (auto t : Map::Iterate()) {
@@ -2462,7 +2441,7 @@ bool AfterLoadGame()
 
 	/* Perform rail type and road type conversion if necessary (AfterLoadLabelMaps). */
 	openttd_rust_after_load_label_maps(&GetRustSharedServices(), Map::Size());
-	AfterLoadCompanyStats();
+	openttd_rust_after_load_company_stats(&GetRustSharedServices());
 	if (IsSavegameVersionBefore(SLV_185)) openttd_rust_afterload_trash_story_book();
 
 	_gamelog.PrintDebug(1);
@@ -2519,7 +2498,7 @@ void ReloadNewGRFData()
 	/* update station graphics */
 	AfterLoadStations();
 	/* Update company statistics. */
-	AfterLoadCompanyStats();
+	openttd_rust_after_load_company_stats(&GetRustSharedServices());
 	/* Check and update house and town values */
 	UpdateHousesAndTowns();
 	/* Delete news referring to no longer existing entities */

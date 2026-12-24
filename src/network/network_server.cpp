@@ -43,6 +43,7 @@
 #include "../rust/presentation_services.h"
 #include "../rust/settings_services.h"
 #include "../rust/network_auth_ffi.h"
+#include "../rust/network_connection_table.h"
 #include "../rust/session_native.hpp"
 
 #include "../safeguards.h"
@@ -604,7 +605,7 @@ NetworkRecvStatus ServerNetworkGameSocketHandler::Receive_CLIENT_MOVE(Packet &p)
 	/* Check if the company is valid, we don't allow moving to AI companies */
 	if (company_id != COMPANY_SPECTATOR && !Company::IsValidHumanID(company_id)) return NETWORK_RECV_STATUS_OKAY;
 
-	if (company_id != COMPANY_SPECTATOR && !Company::Get(company_id)->allow_list.Contains(this->peer_public_key)) {
+	if (company_id != COMPANY_SPECTATOR && !Company::Get(company_id)->AllowsPublicKey(this->peer_public_key)) {
 		Debug(net, 2, "Wrong public key from client-id #{} for company #{}", this->client_id, company_id + 1);
 		return NETWORK_RECV_STATUS_OKAY;
 	}
@@ -1150,7 +1151,6 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 		},
 		.clients_connected = &_network_clients_connected,
 		.clients_on = &_network_game_info.clients_on,
-		.company_allows_client = [](uint8_t company, void *socket) noexcept { return RustCompanyAllowsPublicKey(company, static_cast<NetworkClientSocket *>(socket)->GetPeerPublicKey()); },
 		.enable_encryption = [](void *socket, const uint8_t *peer, OpenTTDAuthStream *receive, OpenTTDAuthStream *send) noexcept {
 			auto *cs = static_cast<NetworkClientSocket *>(socket);
 			cs->peer_public_key = FormatNetworkPublicKey(peer);
@@ -1177,6 +1177,10 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 		.map_enqueue = [](PacketWriter *writer) noexcept { writer->cs->EnqueuePreparedPacket(std::move(writer->packets.front())); writer->packets.pop_front(); },
 		.map_front = [](PacketWriter *writer) noexcept -> Packet * { return writer->packets.empty() ? nullptr : writer->packets.front().get(); },
 		.newgrf_version = []() noexcept -> uint32_t { return _openttd_newgrf_version; },
+		.peer_public_key = [](void *socket) noexcept {
+			std::string_view key = static_cast<NetworkClientSocket *>(socket)->GetPeerPublicKey();
+			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(key.data()), key.size()};
+		},
 		.revision_compatible = [](void *revision) noexcept -> bool { return IsNetworkCompatibleVersion(*static_cast<std::string *>(revision)); },
 		.send_client_info = [](void *socket, void *info) noexcept -> uint8_t { return static_cast<NetworkClientSocket *>(socket)->SendClientInfo(static_cast<NetworkClientInfo *>(info)); },
 		.send_config = [](void *socket) noexcept -> uint8_t { return static_cast<NetworkClientSocket *>(socket)->SendConfigUpdate(); },

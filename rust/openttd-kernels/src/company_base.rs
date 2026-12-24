@@ -7,23 +7,24 @@
 
 //! The company record of `company_base.h` and the company pool's statics.
 //!
-//! `Company` is the members of `CompanyProperties` and `Company` that Rust reads or writes, in
-//! one Rust allocation beside the native shell. `CompanyProperties`' constructor creates it
-//! and its destructor frees it; a pooled `Company` binds it at its pool index from the first
-//! statement of its constructor to the last of its destructor, so a company ID resolves to
-//! its record with loads alone. A load-check `CompanyProperties` owns a record with a null
-//! `shell` that no ID resolves to. Native code reads the members inline through `Record()`.
+//! `Company` is every member of the original's `CompanyProperties` and `Company` but the AI
+//! ones, in one Rust allocation beside the native shell. The shell's constructor creates it
+//! and its destructor frees it; the shell binds it at its pool index from the first statement
+//! of its constructor to the last of its destructor, so a company ID resolves to its record
+//! with loads alone. A company of a savegame preview is a record of its own, with a null
+//! `shell`, that no ID resolves to (`saveload/company_sl.rs`). Native code reads the members
+//! inline through `Record()`.
 //!
 //! A record pointer is a live record, serialized by the game-state mutex for the synchronous
 //! call. Each field access is one field-sized load or store at the original's observation
 //! point; no Rust reference to a record or a copy of one is kept across a call that can
 //! rename, delete or reenter. `shell` stays the native identity the remaining native
-//! operations (allocation, deletion, the face and the allow list) take.
+//! operations (allocation, deletion and the admin messages) take.
 
 use crate::bitmath_func::{clr_bit_size, find_first_bit, set_bit_size};
 use crate::company::Finances;
 use crate::company_identity::Services as Identity;
-use crate::company_type::{CompanyID, OpenTTDCompany};
+use crate::company_type::{CompanyID, CompanyManagerFace, OpenTTDCompany};
 use crate::fleet::EngineRenewList;
 use crate::gfx_type::Colours;
 use crate::group::GroupStatistics;
@@ -53,8 +54,8 @@ crate::abi::shared_records! {
         /// Bit `n` is set while the number `n + 1` is in use.
         pub used_bitmap: NativeVec<usize> => "RustVector<size_t>",
     }
-    /// The members of `CompanyProperties` and `Company` that Rust reads or writes, beside the
-    /// native shell; see the module's contract.
+    /// The members of `CompanyProperties` and `Company`, beside the native shell; see the
+    /// module's contract.
     "OpenTTDCompanyRecord" ["company_record"] => pub struct Company {
         /// The native shell, which binds this record; null for a load-check record.
         pub shell: *mut OpenTTDCompany => "Company *",
@@ -75,6 +76,10 @@ crate::abi::shared_records! {
         pub president_name_2: u32,
         /// Name of the president if the user changed it.
         pub president_name: NativeVec<u8> => "RustVector<uint8_t>",
+        /// Public keys of clients that are allowed to join this company.
+        pub allow_list: NativeVec<NativeVec<u8>> => "RustVector<RustVector<uint8_t>>",
+        /// Face description of the president.
+        pub face: CompanyManagerFace => "CompanyManagerFace",
         /// Company colour.
         pub colour: Colours => "Colours",
         /// `location_of_HQ`: northern tile of HQ; `INVALID_TILE` when there is none.
@@ -125,6 +130,8 @@ impl Default for Company {
             president_name_1: StringID::INVALID_STRING_ID,
             president_name_2: 0,
             president_name: NativeVec::new(),
+            allow_list: NativeVec::new(),
+            face: CompanyManagerFace::default(),
             colour: Colours::COLOUR_BEGIN,
             location_of_hq: TileIndex::INVALID_TILE,
             last_build_coordinate: TileIndex::from_base(0),
@@ -245,7 +252,7 @@ pub extern "C" fn openttd_rust_free_unit_release(units: *mut FreeUnitIDGenerator
     FreeUnitIDGeneratorRef(units).release_id(index);
 }
 
-/// A `CompanyProperties`' record, at the original's member initialisers. The pooled shell's
+/// A company shell's record, at the original's member initialisers. The pooled shell's
 /// constructor writes `shell` and `index` and binds it.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -253,7 +260,7 @@ pub extern "C" fn openttd_rust_company_record_new() -> *mut Company {
     Box::into_raw(Box::default())
 }
 
-/// Delete a `CompanyProperties`' record and its strings, after the shell retired it.
+/// Delete a company shell's record and its strings, after the shell retired it.
 ///
 /// # Safety
 /// `record` is a live result of `openttd_rust_company_record_new`, deleted once, after its

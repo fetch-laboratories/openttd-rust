@@ -79,9 +79,19 @@ extern "C" void __wrap__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCos
 	__real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(cmd, result, tile);
 }
 
+/** Whether the company's allow list holds the key. */
+static bool CompanyAllows(const Company *c, std::string_view key)
+{
+#ifdef WITH_RUST
+	return c->AllowsPublicKey(key);
+#else
+	return c->allow_list.Contains(key);
+#endif
+}
+
 static IntervalTimer<TimerGameRealtime> control_timer({std::chrono::milliseconds{1}, TimerGameRealtime::ALWAYS}, [](auto) {
 	if (!armed) return;
-	if (awaiting_key && Company::Get(CompanyID{0})->allow_list.Contains(std::getenv("OPENTTD_PROTOCOL_KEY"))) {
+	if (awaiting_key && CompanyAllows(Company::Get(CompanyID{0}), std::getenv("OPENTTD_PROTOCOL_KEY"))) {
 		awaiting_key = false;
 		fmt::print(stderr, "NET574 allowed\n");
 	}
