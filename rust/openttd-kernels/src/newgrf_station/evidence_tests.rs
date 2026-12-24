@@ -428,6 +428,7 @@ impl Randomisation {
 /// that waited with the new one; nested groups reseed together. A cargo the station's specs do
 /// not name does nothing. `CargoTaken` reseeds a spec only once every cargo it names is gone.
 #[test]
+#[expect(clippy::too_many_lines, reason = "one table of cases")]
 fn a_random_trigger_reseeds_the_covered_tiles_then_the_station() {
     use RandomizedSpriteGroupCompareMode as Compare;
     use StationRandomTrigger as Trigger;

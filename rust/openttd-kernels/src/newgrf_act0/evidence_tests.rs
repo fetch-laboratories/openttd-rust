@@ -288,11 +288,11 @@ fn airport_properties_keep_what_was_read() {
 
     assert_eq!(tile(0x12, &[2, 0, 0, 0]).0, None);
     // SAFETY: As above.
-    assert!(unsafe { (&(*tile_spec).badges).is_empty() });
+    assert!(unsafe { (*tile_spec).badges.is_empty() });
     assert_eq!(badges::seen(), seen_by(1, &[GrfSpecFeature::GSF_TRAMTYPES]));
     assert_eq!(airport(0x12, &[2, 0, 0, 0]).0, None);
     // SAFETY: As above.
-    assert!(unsafe { (&(*spec).badges).is_empty() });
+    assert!(unsafe { (*spec).badges.is_empty() });
     assert_eq!(
         badges::seen(),
         seen_by(

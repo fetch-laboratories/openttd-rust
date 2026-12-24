@@ -384,6 +384,9 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
     let _lock = crate::town::tests::GLOBAL_LOCK
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    // Binds the recording window and news tables.
+    crate::window_func::testing::take();
+    crate::news_func::testing::take();
     let mut stations = TestStations::new();
     let [victim, survivor] = [(4, 650), (7, 654)].map(|(id, xy)| {
         stations.add(StationID::from_base(id), |st| {
@@ -398,6 +401,8 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
         s.vehicle_next = vehicle_next;
         s.sprite_groups = sprite_groups;
         s.tick_counter = tt::const_default0;
+        // The rerouted packet draws its next hop.
+        s.random = tables::random_max;
     });
     map.set_tile_type(TileIndex::from_base(650), TileType::MP_ROAD);
     let shared: &'static Shared = leak(Shared { ..*map.shared() });
@@ -469,6 +474,12 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
         }),
         links: leak(crate::station_service::Links {
             graphs: live,
+            station_resolver: leak(crate::newgrf_station::Services::cargo_fixture(leak(
+                crate::cargo_storage::Services {
+                    shared,
+                    payment: &tt::CARGO,
+                },
+            ))),
             ..tt::STATION_LINKS
         }),
         aircraft: leak(crate::aircraft::Leaves {
@@ -510,8 +521,11 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
         sign_valid,
     });
 
+    let airports =
+        crate::newgrf_airport::exchange(leak(crate::newgrf_airport::Services::with_shared(shared)));
     // SAFETY: The live station, whose record the pool still holds.
     unsafe { station_destruct(s, victim) };
+    crate::newgrf_airport::exchange(airports);
 
     assert!(!v.current_order().is_type(OrderType::OT_LOADING));
     assert_eq!(
@@ -541,7 +555,7 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
     );
     let mut found = Vec::new();
     crate::station::spatial::for_all_stations_radius(shared, TileIndex::from_base(650), 8, |st| {
-        found.push(st)
+        found.push(st);
     });
     assert_eq!(found, [survivor]);
     assert_eq!(REMOVED_SIGN.get(), Some(victim_id));

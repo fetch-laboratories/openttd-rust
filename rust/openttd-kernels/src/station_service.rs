@@ -166,6 +166,7 @@ unsafe fn queue_relink(st: *mut BaseStation) {
 ///
 /// # Safety
 /// `st` is a live owner.
+#[cfg(test)]
 pub(crate) unsafe fn loading_vehicles_size(st: *const BaseStation) -> usize {
     unsafe { (*st).queue.len() }
 }
@@ -2553,13 +2554,13 @@ pub(crate) mod fixture {
         // SAFETY: The test's live station; field-sized accesses.
         unsafe {
             let status = &raw mut (*goods(st, cargo)).status;
-            let mut states = status.read();
+            let mut changed = status.read();
             if accepted {
-                states.set(State::Acceptance);
+                changed.set(State::Acceptance);
             } else {
-                states.reset(State::Acceptance);
+                changed.reset(State::Acceptance);
             }
-            status.write(states);
+            status.write(changed);
         }
     }
 

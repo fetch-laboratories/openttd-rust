@@ -162,7 +162,7 @@ fn a_random_trigger_waits_without_a_reseed() {
 
 /// `AllocateSpecToRoadStop`, `AssignSpecToRoadStop` and `DeallocateSpecFromRoadStop`: no spec is
 /// slot 0 and a station to come gives slot 1; a spec keeps its slot; the first free slot is the
-/// next, and the slot of a missing NewGRF is not free; 63 used slots leave none. A slot is freed
+/// next, and the slot of a missing `NewGRF` is not free; 63 used slots leave none. A slot is freed
 /// once no tile uses it, and the list then shrinks to its last used slot, or to nothing with the
 /// cached triggers.
 #[test]

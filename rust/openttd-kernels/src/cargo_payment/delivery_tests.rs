@@ -194,10 +194,11 @@ fn the_profit_callback_pays_the_delivery() {
         ),
         ..cargo_spec_get(COAL).load()
     });
+    // 17 tiles, 31 pieces from bit 16 and 5 periods from bit 24.
     let registers = || [0x100, 0x101, 0x102].map(get_register);
     let callback = i32::from(CallbackID::CBID_CARGO_PROFIT_CALC.to_underlying());
     assert_eq!(get_transported_goods_income(31, 17, 5, COAL), -811_840);
-    assert_eq!(registers(), [17 | 31 << 16 | 5 << 24, 0, callback]);
+    assert_eq!(registers(), [0x051F_0011, 0, callback]);
     set_register(0x102, -1);
     let source = Source::town(TOWN);
     crate::station_service::fixture::always_accept(delivery.station, COAL);
@@ -205,7 +206,7 @@ fn the_profit_callback_pays_the_delivery() {
         delivery.pay(COAL, source, 31, DESTINATION),
         (-811_840, -811_840)
     );
-    assert_eq!(registers(), [17 | 31 << 16, 0, callback]);
+    assert_eq!(registers(), [0x001F_0011, 0, callback]);
 }
 
 /// The monitored amounts since the last query, which keeps every monitor.
