@@ -45,6 +45,9 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_depot(LoadgameState *l
 /* FixTTDDepots and FixOldTowns. */
 void OPENTTD_RUST_CALL openttd_rust_oldloader_fix_ttd_depots(LoadgameState *ls);
 void OPENTTD_RUST_CALL openttd_rust_oldloader_fix_old_towns(LoadgameState *ls);
+/* main_chunk's company procedure, with no native frame, and FixTTOCompanies. */
+uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_company(LoadgameState *ls, int num);
+void OPENTTD_RUST_CALL openttd_rust_oldloader_fix_tto_companies(LoadgameState *ls);
 /* main_chunk's subsidy procedure, with no native frame. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_subsidy(LoadgameState *ls, int num);
 /* main_chunk's vehicle procedure, with no native frame. */

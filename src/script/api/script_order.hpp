@@ -12,6 +12,7 @@
 
 #include "script_vehicle.hpp"
 #include "../../order_type.h"
+#include "../../rust/script_order_ffi.h"
 
 /**
  * Class that handles all order related functions.
@@ -147,7 +148,7 @@ public:
 	 * @pre ScriptVehicle::IsPrimaryVehicle(vehicle_id).
 	 * @return True if and only if the order_position is valid for the given vehicle.
 	 */
-	static bool IsValidVehicleOrder(VehicleID vehicle_id, OrderPosition order_position);
+	static bool IsValidVehicleOrder(VehicleID vehicle_id, OrderPosition order_position) { return openttd_rust_script_order_is_valid_vehicle_order(&GetRustScriptHostServices(), vehicle_id.base(), order_position) != 0; }
 
 	/**
 	 * Checks whether the given order is a goto-station order.
@@ -156,7 +157,7 @@ public:
 	 * @pre IsValidVehicleOrder(vehicle_id, order_position).
 	 * @return True if and only if the order is a goto-station order.
 	 */
-	static bool IsGotoStationOrder(VehicleID vehicle_id, OrderPosition order_position);
+	static bool IsGotoStationOrder(VehicleID vehicle_id, OrderPosition order_position) { return openttd_rust_script_order_is_goto_station_order(&GetRustScriptHostServices(), vehicle_id.base(), order_position) != 0; }
 
 	/**
 	 * Checks whether the given order is a goto-depot order.
@@ -165,7 +166,7 @@ public:
 	 * @pre IsValidVehicleOrder(vehicle_id, order_position).
 	 * @return True if and only if the order is a goto-depot order.
 	 */
-	static bool IsGotoDepotOrder(VehicleID vehicle_id, OrderPosition order_position);
+	static bool IsGotoDepotOrder(VehicleID vehicle_id, OrderPosition order_position) { return openttd_rust_script_order_is_goto_depot_order(&GetRustScriptHostServices(), vehicle_id.base(), order_position) != 0; }
 
 	/**
 	 * Checks whether the given order is a goto-waypoint order.
@@ -174,7 +175,7 @@ public:
 	 * @pre IsValidVehicleOrder(vehicle_id, order_position).
 	 * @return True if and only if the order is a goto-waypoint order.
 	 */
-	static bool IsGotoWaypointOrder(VehicleID vehicle_id, OrderPosition order_position);
+	static bool IsGotoWaypointOrder(VehicleID vehicle_id, OrderPosition order_position) { return openttd_rust_script_order_is_goto_waypoint_order(&GetRustScriptHostServices(), vehicle_id.base(), order_position) != 0; }
 
 	/**
 	 * Checks whether the given order is a conditional order.
@@ -183,7 +184,7 @@ public:
 	 * @pre order_position != ORDER_CURRENT && IsValidVehicleOrder(vehicle_id, order_position).
 	 * @return True if and only if the order is a conditional order.
 	 */
-	static bool IsConditionalOrder(VehicleID vehicle_id, OrderPosition order_position);
+	static bool IsConditionalOrder(VehicleID vehicle_id, OrderPosition order_position) { return openttd_rust_script_order_is_conditional_order(&GetRustScriptHostServices(), vehicle_id.base(), order_position) != 0; }
 
 	/**
 	 * Checks whether the given order is a void order.
@@ -195,7 +196,7 @@ public:
 	 * @pre order_position != ORDER_CURRENT && IsValidVehicleOrder(vehicle_id, order_position).
 	 * @return True if and only if the order is a void order.
 	 */
-	static bool IsVoidOrder(VehicleID vehicle_id, OrderPosition order_position);
+	static bool IsVoidOrder(VehicleID vehicle_id, OrderPosition order_position) { return openttd_rust_script_order_is_void_order(&GetRustScriptHostServices(), vehicle_id.base(), order_position) != 0; }
 
 	/**
 	 * Checks whether the given order has a valid refit cargo.
@@ -204,7 +205,7 @@ public:
 	 * @pre order_position != ORDER_CURRENT && IsValidVehicleOrder(vehicle_id, order_position).
 	 * @return True if and only if the order is has a valid refit cargo.
 	 */
-	static bool IsRefitOrder(VehicleID vehicle_id, OrderPosition order_position);
+	static bool IsRefitOrder(VehicleID vehicle_id, OrderPosition order_position) { return openttd_rust_script_order_is_refit_order(&GetRustScriptHostServices(), vehicle_id.base(), order_position) != 0; }
 
 	/**
 	 * Checks whether the current order is part of the orderlist.
@@ -215,7 +216,7 @@ public:
 	 * (un)loading at a station that is not the final destination, this function
 	 * will still return true.
 	 */
-	static bool IsCurrentOrderPartOfOrderList(VehicleID vehicle_id);
+	static bool IsCurrentOrderPartOfOrderList(VehicleID vehicle_id) { return openttd_rust_script_order_is_current_order_part_of_order_list(&GetRustScriptHostServices(), vehicle_id.base()) != 0; }
 
 	/**
 	 * Resolves the given order index to the correct index for the given vehicle.
@@ -227,7 +228,7 @@ public:
 	 * @pre ScriptVehicle::IsPrimaryVehicle(vehicle_id).
 	 * @return The resolved order index.
 	 */
-	static OrderPosition ResolveOrderPosition(VehicleID vehicle_id, OrderPosition order_position);
+	static OrderPosition ResolveOrderPosition(VehicleID vehicle_id, OrderPosition order_position) { return static_cast<OrderPosition>(openttd_rust_script_order_resolve_order_position(&GetRustScriptHostServices(), vehicle_id.base(), order_position)); }
 
 	/**
 	 * Checks whether the given order flags are valid for the given destination.
@@ -235,7 +236,7 @@ public:
 	 * @param order_flags The flags given to the order.
 	 * @return True if and only if the order_flags are valid for the given location.
 	 */
-	static bool AreOrderFlagsValid(TileIndex destination, ScriptOrderFlags order_flags);
+	static bool AreOrderFlagsValid(TileIndex destination, ScriptOrderFlags order_flags) { return openttd_rust_script_order_are_order_flags_valid(&GetRustScriptHostServices(), destination.base(), order_flags) != 0; }
 
 	/**
 	 * Checks whether the given combination of condition and compare function is valid.
@@ -243,7 +244,7 @@ public:
 	 * @param compare The compare function to check.
 	 * @return True if and only if the combination of condition and compare function is valid.
 	 */
-	static bool IsValidConditionalOrder(OrderCondition condition, CompareFunction compare);
+	static bool IsValidConditionalOrder(OrderCondition condition, CompareFunction compare) { return openttd_rust_script_order_is_valid_conditional_order(condition, compare) != 0; }
 
 	/**
 	 * Returns the number of orders for the given vehicle.
@@ -252,7 +253,7 @@ public:
 	 * @return The number of orders for the given vehicle or a negative
 	 *   value when the vehicle does not exist.
 	 */
-	static SQInteger GetOrderCount(VehicleID vehicle_id);
+	static SQInteger GetOrderCount(VehicleID vehicle_id) { return openttd_rust_script_order_get_order_count(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 	/**
 	 * Gets the destination of the given order for the given vehicle.
@@ -267,7 +268,7 @@ public:
 	 *  in the orderlist, but they can be the current order of a vehicle.
 	 * @return The destination tile of the order.
 	 */
-	static TileIndex GetOrderDestination(VehicleID vehicle_id, OrderPosition order_position);
+	static TileIndex GetOrderDestination(VehicleID vehicle_id, OrderPosition order_position) { return TileIndex{openttd_rust_script_order_get_order_destination(&GetRustScriptHostServices(), vehicle_id.base(), order_position)}; }
 
 	/**
 	 * Gets the ScriptOrderFlags of the given order for the given vehicle.
@@ -282,7 +283,7 @@ public:
 	 *  in the orderlist, but they can be the current order of a vehicle.
 	 * @return The ScriptOrderFlags of the order.
 	 */
-	static ScriptOrderFlags GetOrderFlags(VehicleID vehicle_id, OrderPosition order_position);
+	static ScriptOrderFlags GetOrderFlags(VehicleID vehicle_id, OrderPosition order_position) { return static_cast<ScriptOrderFlags>(openttd_rust_script_order_get_order_flags(&GetRustScriptHostServices(), vehicle_id.base(), order_position)); }
 
 	/**
 	 * Gets the OrderPosition to jump to if the check succeeds of the given order for the given vehicle.
@@ -292,7 +293,7 @@ public:
 	 * @pre order_position != ORDER_CURRENT && IsConditionalOrder(vehicle_id, order_position).
 	 * @return The target of the conditional jump.
 	 */
-	static OrderPosition GetOrderJumpTo(VehicleID vehicle_id, OrderPosition order_position);
+	static OrderPosition GetOrderJumpTo(VehicleID vehicle_id, OrderPosition order_position) { return static_cast<OrderPosition>(openttd_rust_script_order_get_order_jump_to(&GetRustScriptHostServices(), vehicle_id.base(), order_position)); }
 
 	/**
 	 * Gets the OrderCondition of the given order for the given vehicle.
@@ -302,7 +303,7 @@ public:
 	 * @pre order_position != ORDER_CURRENT && IsConditionalOrder(vehicle_id, order_position).
 	 * @return The OrderCondition of the order.
 	 */
-	static OrderCondition GetOrderCondition(VehicleID vehicle_id, OrderPosition order_position);
+	static OrderCondition GetOrderCondition(VehicleID vehicle_id, OrderPosition order_position) { return static_cast<OrderCondition>(openttd_rust_script_order_get_order_condition(&GetRustScriptHostServices(), vehicle_id.base(), order_position)); }
 
 	/**
 	 * Gets the CompareFunction of the given order for the given vehicle.
@@ -312,7 +313,7 @@ public:
 	 * @pre order_position != ORDER_CURRENT && IsConditionalOrder(vehicle_id, order_position).
 	 * @return The CompareFunction of the order.
 	 */
-	static CompareFunction GetOrderCompareFunction(VehicleID vehicle_id, OrderPosition order_position);
+	static CompareFunction GetOrderCompareFunction(VehicleID vehicle_id, OrderPosition order_position) { return static_cast<CompareFunction>(openttd_rust_script_order_get_order_compare_function(&GetRustScriptHostServices(), vehicle_id.base(), order_position)); }
 
 	/**
 	 * Gets the value to compare against of the given order for the given vehicle.
@@ -322,7 +323,7 @@ public:
 	 * @pre order_position != ORDER_CURRENT && IsConditionalOrder(vehicle_id, order_position).
 	 * @return The value to compare against of the order.
 	 */
-	static SQInteger GetOrderCompareValue(VehicleID vehicle_id, OrderPosition order_position);
+	static SQInteger GetOrderCompareValue(VehicleID vehicle_id, OrderPosition order_position) { return openttd_rust_script_order_get_order_compare_value(&GetRustScriptHostServices(), vehicle_id.base(), order_position); }
 
 	/**
 	 * Gets the stoplocation of the given order for the given train.
@@ -333,7 +334,7 @@ public:
 	 * @pre IsGotoStationOrder(vehicle_id, order_position).
 	 * @return The relative position where the train will stop inside a station.
 	 */
-	static StopLocation GetStopLocation(VehicleID vehicle_id, OrderPosition order_position);
+	static StopLocation GetStopLocation(VehicleID vehicle_id, OrderPosition order_position) { return static_cast<StopLocation>(openttd_rust_script_order_get_stop_location(&GetRustScriptHostServices(), vehicle_id.base(), order_position)); }
 
 	/**
 	 * Gets the refit cargo type of the given order for the given vehicle.
@@ -348,7 +349,7 @@ public:
 	 *  in the orderlist, but they can be the current order of a vehicle.
 	 * @return The refit cargo of the order or CT_NO_REFIT if no refit is set.
 	 */
-	static CargoType GetOrderRefit(VehicleID vehicle_id, OrderPosition order_position);
+	static CargoType GetOrderRefit(VehicleID vehicle_id, OrderPosition order_position) { return openttd_rust_script_order_get_order_refit(&GetRustScriptHostServices(), vehicle_id.base(), order_position); }
 
 	/**
 	 * Sets the OrderPosition to jump to if the check succeeds of the given order for the given vehicle.
@@ -603,7 +604,7 @@ public:
 	 *         not be compared with map distances
 	 * @see ScriptEngine::GetMaximumOrderDistance and ScriptVehicle::GetMaximumOrderDistance
 	 */
-	static SQInteger GetOrderDistance(ScriptVehicle::VehicleType vehicle_type, TileIndex origin_tile, TileIndex dest_tile);
+	static SQInteger GetOrderDistance(ScriptVehicle::VehicleType vehicle_type, TileIndex origin_tile, TileIndex dest_tile) { return openttd_rust_script_order_get_order_distance(&GetRustScriptHostServices(), vehicle_type, origin_tile.base(), dest_tile.base()); }
 };
 DECLARE_ENUM_AS_BIT_SET(ScriptOrder::ScriptOrderFlags)
 
