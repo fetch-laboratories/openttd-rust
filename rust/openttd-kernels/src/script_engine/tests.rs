@@ -41,10 +41,10 @@ extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
 }
 
 /// The fixture's engine ID.
-const ENGINE: EngineID = EngineID::from_base(0x0123);
+pub(crate) const ENGINE: EngineID = EngineID::from_base(0x0123);
 
 /// An enabled temperate engine of `kind` that no company may buy.
-fn record(kind: GameVehicleType, vehicle_info: VehicleInfo) -> Lifecycle {
+pub(crate) fn record(kind: GameVehicleType, vehicle_info: VehicleInfo) -> Lifecycle {
     let mut e = Lifecycle::default();
     e.r#type = kind;
     e.vehicle_info_type = kind;
@@ -56,14 +56,30 @@ fn record(kind: GameVehicleType, vehicle_info: VehicleInfo) -> Lifecycle {
 
 /// The host table over `record` as engine [`ENGINE`], in the temperate climate, with
 /// [`COMPANY`] the only company; the fixture keeps the map installed.
-#[expect(unsafe_code, reason = "the fixture's leaked company identity table")]
 fn host(fixture: &Fixture, record: Lifecycle) -> (Services, EngineRef) {
+    host_with(
+        fixture,
+        record,
+        &crate::settings_type::SettingAddresses::NULL,
+        crate::test_tables::VEHICLE.orders,
+    )
+}
+
+/// [`host`] over the other settings `settings` addresses, with `orders` the vehicle table's
+/// orders getter.
+#[expect(unsafe_code, reason = "the fixture's leaked company identity table")]
+pub(crate) fn host_with(
+    fixture: &Fixture,
+    record: Lifecycle,
+    settings: &crate::settings_type::SettingAddresses,
+    orders: extern "C" fn() -> *const crate::orders::Leaves,
+) -> (Services, EngineRef) {
     let mut pool = TestEngines::new();
     let e = pool.add(ENGINE, record);
     let pool = leak(pool).slot();
     let settings = leak(crate::settings_type::SettingAddresses {
         landscape: leak(LandscapeType::Temperate.to_underlying()),
-        ..crate::settings_type::SettingAddresses::NULL
+        ..*settings
     });
     let shared = leak(crate::services::Services {
         settings,
@@ -72,6 +88,7 @@ fn host(fixture: &Fixture, record: Lifecycle) -> (Services, EngineRef) {
     let vehicles = leak(crate::vehicle::VehicleServices {
         newgrf: resolver,
         engine_pool: pool,
+        orders,
         ..crate::test_tables::VEHICLE
     });
     let mut capabilities = engine_capabilities::TEST_TABLE.with_pool(pool);

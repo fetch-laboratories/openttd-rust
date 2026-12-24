@@ -46,6 +46,12 @@ impl ScriptErrorType {
     pub const ERR_NAME_IS_NOT_UNIQUE: Self = Self::from_base(0x106);
 }
 
+/// `ScriptError::ErrorCategories`: error messages related to building / maintaining vehicles.
+pub(crate) const ERR_CAT_VEHICLE: u32 = 2;
+/// `ScriptError::ERR_CAT_BIT_SIZE`: the number of bits an error message's index takes below its
+/// category.
+pub(crate) const ERR_CAT_BIT_SIZE: u32 = 8;
+
 /// `ScriptError`'s maps.
 struct Maps {
     /// `error_map`: the mapping between error (internal `OpenTTD`) `StringID` to the script

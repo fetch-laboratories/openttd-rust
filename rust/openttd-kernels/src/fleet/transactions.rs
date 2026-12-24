@@ -85,7 +85,7 @@ pub struct Services {
 
 impl Services {
     /// The vehicle build table.
-    fn build(&self) -> &'static build::Services {
+    pub(crate) fn build(&self) -> &'static build::Services {
         (self.build)()
     }
     /// The command table.

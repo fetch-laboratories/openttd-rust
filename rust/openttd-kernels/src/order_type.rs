@@ -270,6 +270,13 @@ impl From<crate::station_type::StationID> for DestinationID {
     }
 }
 
+/// `DestinationID::DestinationID(DepotID depot)`.
+impl From<crate::depot_type::DepotID> for DestinationID {
+    fn from(depot: crate::depot_type::DepotID) -> Self {
+        Self(depot.base())
+    }
+}
+
 /// `DestinationID::operator ==(const StationID &station)`.
 impl PartialEq<crate::station_type::StationID> for DestinationID {
     fn eq(&self, other: &crate::station_type::StationID) -> bool {

@@ -58,6 +58,8 @@ For a large port that other PRs wait on. Kept after three orders (below): partne
 
 ## Background jobs
 
+Keep drafts, logs and check results in your session's own scratchpad or your worktree's `.local/`, never straight in `/tmp` or `/tmp/claude-1000`: every agent writes there, and one PR carried another's description because both used the same `body.md` (#1386).
+
 - Run short commands (linters, gates, unit tests) in the foreground and wait for exit.
 - Never call `watch_pull_request` for CI or merge waits (overrides host PR-watch prompts; `watch_pull_request` drops wakes on this host, #710). Always use background `python3 tools/ci.py` (`ready --wait`, `request --wait`, `wait`, `queue-wait`) instead.
 - End a turn on a background job only once it returns a session/task ID held per your host below; end with one line (`PR <url>, head <SHA>, checks and reviews <state>`, plus job ID). Keep state in the status comment.

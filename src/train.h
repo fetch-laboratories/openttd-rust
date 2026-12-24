@@ -84,9 +84,8 @@ struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 	const SpriteGroup *GetCachedOverride() const { return this->record->train->cached_override; }
 	void SetCachedOverride(const SpriteGroup *group) { this->record->train->cached_override = group; }
 
-	/** Native facade over the canonical NOSAVE multihead record link. */
+	/** For `FIXTURE_GET` of tools/simulation/vehicle-record-fixture.hpp, which pastes this name; leaves with its last use in fleet-console.cpp (#656). */
 	Train *GetOtherMultiheadedPart() const { return static_cast<Train *>(VehicleFromRecord(this->record->train->other_multiheaded_part)); }
-	void SetOtherMultiheadedPart(Train *part) { this->record->train->other_multiheaded_part = part == nullptr ? nullptr : part->record; }
 
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	Train() : GroundVehicleBase() {}
@@ -104,15 +103,6 @@ public:
 	void SetTrainFlags(VehicleRailFlags value)
 	{
 		this->record->train->flags = value.base();
-	}
-
-	uint16_t GetCrashAnimPos() const
-	{
-		return this->record->train->crash_anim_pos;
-	}
-	void SetCrashAnimPos(uint16_t value)
-	{
-		this->record->train->crash_anim_pos = value;
 	}
 
 	uint16_t GetWaitCounter() const
@@ -198,9 +188,7 @@ public:
 	void PlayLeaveStationSound(bool force = false) const override;
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
-	int GetDisplaySpeed() const override { return this->Record().ground->cache.last_speed; }
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed; }
-	Money GetRunningCost() const override;
 	int GetCursorImageOffset() const;
 	int GetDisplayImageWidth(Point *offset = nullptr) const;
 	bool IsInDepot() const override { return this->GetTrack() == TRACK_BIT_DEPOT; }

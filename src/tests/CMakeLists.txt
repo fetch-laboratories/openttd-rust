@@ -6,8 +6,6 @@ add_test_files(
     company_economy.cpp
     follower_probe.hpp
     newgrf_loading.cpp
-    effectvehicle.cpp
-    effect_protocol.hpp
     enum_over_optimisation.cpp
     flatset_type.cpp
     industry.cpp
@@ -21,7 +19,6 @@ add_test_files(
     mock_spritecache.h
     network_connection.cpp
     orders.cpp
-    roadvehicle.cpp
     vehicle_scheduler.cpp
     session.cpp
     service_tables.cpp
@@ -42,25 +39,4 @@ add_test_files(
     world_generation_probe.hpp
     tilearea.cpp
     utf8.cpp
-)
-
-# Test oracles come from the immutable baseline, not fork fallback bodies.
-file(STRINGS "${CMAKE_SOURCE_DIR}/migration/baseline.json" baseline_line REGEX "\"commit\"")
-string(REGEX REPLACE ".*\"commit\": \"([0-9a-f]+)\".*" "\\1" baseline_commit "${baseline_line}")
-find_package(Git REQUIRED)
-file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/reference")
-foreach(header table/roadveh_movement.h)
-    get_filename_component(name "${header}" NAME)
-    execute_process(
-        COMMAND "${GIT_EXECUTABLE}" show "${baseline_commit}:src/${header}"
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        OUTPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/reference/reference-${name}"
-        RESULT_VARIABLE oracle_result
-    )
-    if(NOT oracle_result EQUAL 0)
-        message(FATAL_ERROR "Fetch migration/baseline.json commit before configuring native tests")
-    endif()
-endforeach()
-target_include_directories(openttd_test PRIVATE
-    "${CMAKE_CURRENT_BINARY_DIR}/reference"
 )
