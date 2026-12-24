@@ -135,6 +135,35 @@ fn f() {
         self.assertEqual(len(found["literal"]), 4)
         self.assertEqual([s.line for s in sites if s.kind == "wrapper"], [5])
 
+    def test_only_an_export_shims_parameters_are_export_integers(self) -> None:
+        source = """
+#[unsafe(no_mangle)]
+pub extern "C" fn shim(é: u8, tile: u32) -> u8 {
+    fn inner(town: u16) {}
+    let owner: u8 = 0;
+}
+pub extern "C" fn callback(station: u16) {}
+struct Services { get: extern "C" fn(engine: u16) }
+fn plain(industry: u16) {}
+"""
+        sites = INVENTORY.type_sites(RUST, source)
+        names = {
+            kind: [s.detail.split(":")[0] for s in sites if s.kind == kind]
+            for kind in ("export integer", "bare integer")
+        }
+        self.assertEqual(
+            names,
+            {
+                "export integer": ["tile", "station"],
+                "bare integer": ["town", "owner", "engine", "industry"],
+            },
+        )
+        found = INVENTORY.Measure("r", 0, sites, [], [], [], [])
+        self.assertIn(
+            "4 bare-integer sites outside export shims, 2 in them,",
+            INVENTORY.totals_line(found),
+        )
+
     def test_reviewed_homonyms_are_not_sites(self) -> None:
         for name, kind in (
             ("cargo", "u32"),
