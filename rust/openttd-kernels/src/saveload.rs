@@ -459,7 +459,7 @@ impl SaveLoadVersion {
     const SLV_INDUSTRY_CARGO_REORGANISE: Self = Self(315);
     /// 316  PR#11112 Rename days in transit to (cargo) periods in transit.
     const SLV_PERIODS_IN_TRANSIT_RENAME: Self = Self(316);
-    /// 317  PR#11124 Added stable date_of_last_service to avoid NewGRF trouble.
+    /// 317  PR#11124 Added stable `date_of_last_service` to avoid `NewGRF` trouble.
     const SLV_NEWGRF_LAST_SERVICE: Self = Self(317);
     /// 318  PR#11276 Remove `loaded_at_xy` variable from `CargoPacket`.
     const SLV_REMOVE_LOADED_AT_XY: Self = Self(318);

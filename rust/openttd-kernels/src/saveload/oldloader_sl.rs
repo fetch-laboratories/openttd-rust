@@ -2419,8 +2419,8 @@ mod tests {
             }
             super::super::strings_sl::initialize_old_names();
             super::super::strings_sl::with_old_names(|names| {
-                for i in 1..=8 {
-                    names[i] = format!("Name {i}").into_bytes();
+                for (i, name) in names.iter_mut().enumerate().take(9).skip(1) {
+                    *name = format!("Name {i}").into_bytes();
                 }
             });
             Self {

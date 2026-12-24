@@ -343,7 +343,6 @@ mod pool {
     use crate::oracle;
     use crate::pool::{NativeOps, PoolConfig, PoolCore};
     use crate::test_tables::{FLEET_GROUPS, FLEET_TRANSACTIONS, VEHICLE};
-    use crate::vehicle_base::VehicleRecord;
     use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
