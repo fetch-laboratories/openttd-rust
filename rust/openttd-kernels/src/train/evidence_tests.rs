@@ -168,7 +168,7 @@ fn observe_positions(w: &mut World) {
 fn set_kind(tile: TileIndex, kind: u8) {
     with(|w| {
         // SAFETY: The map allocation holds MAP_SIZE tiles; one field-sized store.
-        unsafe { (&raw mut (*w.base.add(tile.base() as usize)).kind).write(kind) };
+        unsafe { (&raw mut (*w.base.add(tile.base() as usize)).r#type).write(kind) };
     });
 }
 
@@ -252,7 +252,7 @@ impl Fixture {
             std::array::from_fn(|_| VehicleRecord::new(null_mut(), VehicleType::VEH_TRAIN));
         let base: Box<[BaseTileLayout]> = (0..MAP_SIZE)
             .map(|_| BaseTileLayout {
-                kind: 0,
+                r#type: 0,
                 height: 0,
                 m2: 0,
                 m1: 0,

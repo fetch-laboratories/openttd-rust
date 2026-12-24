@@ -80,6 +80,7 @@ static uint phase, last_total;
 static void SetProgress(GenWorldProgress, uint total) { last_total = total; if (phase == 0) throw AbortGenerateWorldSignal(); }
 static void IncreaseProgress(GenWorldProgress) { throw AbortGenerateWorldSignal(); }
 static Town *CreateRandomTown(uint, uint32_t, TownSize, bool, TownLayout) { std::abort(); }
+struct Map { static uint ScaleByLandProportion(uint) { std::abort(); } }; // Both calls pass a number of towns.
 #define SetGeneratingWorldProgress SetProgress
 #define IncreaseGeneratingWorldProgress IncreaseProgress
 #include "town-generation-original.hpp"

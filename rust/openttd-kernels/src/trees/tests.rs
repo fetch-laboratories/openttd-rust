@@ -98,7 +98,7 @@ fn byte(tile: TileIndex, f: impl FnOnce(&BaseTileLayout) -> u8) -> u8 {
     f(unsafe { &*BASE.get().add(tile.base() as usize) })
 }
 fn set_type(b: &mut BaseTileLayout, kind: TileType) {
-    b.kind = (kind.to_underlying() << 4) | (b.kind & 0x0f);
+    b.r#type = (kind.to_underlying() << 4) | (b.r#type & 0x0f);
 }
 fn clear(tile: TileIndex, ground: ClearGround, density: u8) {
     edit(tile, |b| {
@@ -162,9 +162,6 @@ extern "C" fn record_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u
 }
 extern "C" fn tick_counter() -> u64 {
     0
-}
-extern "C" fn max_xy() -> u32 {
-    63
 }
 extern "C" fn current_company() -> u8 {
     0
@@ -251,8 +248,6 @@ pub(crate) fn shared() -> &'static Services {
         play_sound: sound,
         water_services,
         tick_counter,
-        map_max_x: max_xy,
-        map_max_y: max_xy,
         current_company,
         company_identity,
         ..fixture
@@ -755,7 +750,7 @@ fn non_coast_water_reports_water_before_bridge_and_zone() {
     let _map = install(6, TileType::MP_VOID, true);
     // Plain water under a bridge, in the desert, for a rainforest tree.
     edit(TileIndex::from_base(1), |b| {
-        b.kind = (TileType::MP_WATER.to_underlying() << 4)
+        b.r#type = (TileType::MP_WATER.to_underlying() << 4)
             | 0x04
             | TropicZone::TROPICZONE_DESERT.to_underlying();
     });

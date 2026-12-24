@@ -79,7 +79,6 @@
 #include "../town.h"
 #include "../timer/timer_game_calendar.h"
 #include "../slope_func.h"
-#include "tile_type_access.hpp"
 #include "clock_ffi.h"
 #include "newgrf_storage_ffi.h"
 #include "signal_ffi.h"
@@ -126,7 +125,6 @@ const OpenTTDWaterRestorationServices &GetRustWaterRestorationServices() noexcep
 static SnowLine *CreateSnowLine() noexcept { return new SnowLine(); }
 static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 
-constinit const OpenTTDMapStatics _rust_map_statics = OpenTTDNativeTileTypeAccess::Statics();
 
 static uint32_t SharedRandom(void *) noexcept { return Random(); }
 void OpenTTDAssertTownGenerationContext() noexcept { assert(_game_mode == GM_EDITOR || _generating_world); }
@@ -145,8 +143,6 @@ static bool Shared_tile_valid(uint32_t tile) noexcept { return IsValidTile(TileI
 static int32_t Shared_tile_max_z(uint32_t tile) noexcept { return OpenTTDTileMaxZ(TileIndex{tile}); }
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
-static uint32_t SharedMapMaxX() noexcept { return Map::MaxX(); }
-static uint32_t SharedMapMaxY() noexcept { return Map::MaxY(); }
 
 static bool SharedRecession() noexcept { return EconomyIsInRecession(); }
 
@@ -178,7 +174,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	/* Tables of other owners. */
 	.command_post = GetRustCommandPostServices,
 	.company_identity = []() noexcept { return &GetRustCompanyIdentityServices(); },
-	.map = &_rust_map_statics,
+	.map = &_rust_map,
 	.movement = &_rust_movement_services,
 	.pbs_services = [](const OpenTTDSharedServices *) noexcept { return &GetPbsServices(); },
 	.road_commands = []() noexcept { return &GetRustRoadCommandServices(); },
@@ -203,8 +199,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
 	.make_shore = OpenTTDMakeShore,
 	.make_snow = RustMakeSnow,
-	.map_max_x = SharedMapMaxX,
-	.map_max_y = SharedMapMaxY,
 	.set_tropic_zone = SharedSetTropicZone,
 	.tile_max_z = Shared_tile_max_z,
 	.tile_slope = SharedTileSlope,
@@ -380,15 +374,4 @@ const OpenTTDLiveGraphServices &GetRustLiveGraphServices() noexcept
 		.shared = &GetRustSharedServices(),
 	};
 	return services;
-}
-
-/* Map::Allocate, for the old loader's LoadOldMapPart1 (oldloader_table.h): false when it threw, which the reader carries to LoadOldSaveGame's catch. */
-bool OPENTTD_RUST_CALL RustMapAllocate(uint32_t size_x, uint32_t size_y) noexcept
-{
-	try {
-		Map::Allocate(size_x, size_y);
-		return true;
-	} catch (...) {
-		return false;
-	}
 }

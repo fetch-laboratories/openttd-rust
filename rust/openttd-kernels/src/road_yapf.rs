@@ -223,7 +223,8 @@ impl<'a> CYapfRoad<'a> {
         /* height of the center of the current tile */
         let x1 = (map.tile_x(tile) * TILE_SIZE).cast_signed();
         let y1 = (map.tile_y(tile) * TILE_SIZE).cast_signed();
-        let z1 = movement.get_slope_pixel_z(
+        let z1 = movement.get_slope_pixel_z_in(
+            &self.world,
             x1 + (TILE_SIZE / 2).cast_signed(),
             y1 + (TILE_SIZE / 2).cast_signed(),
             true,
@@ -232,7 +233,8 @@ impl<'a> CYapfRoad<'a> {
         /* height of the center of the next tile */
         let x2 = (map.tile_x(next_tile) * TILE_SIZE).cast_signed();
         let y2 = (map.tile_y(next_tile) * TILE_SIZE).cast_signed();
-        let z2 = movement.get_slope_pixel_z(
+        let z2 = movement.get_slope_pixel_z_in(
+            &self.world,
             x2 + (TILE_SIZE / 2).cast_signed(),
             y2 + (TILE_SIZE / 2).cast_signed(),
             true,
@@ -618,7 +620,7 @@ impl Yapf for CYapfRoad<'_> {
             });
             let max_veh_speed = display_max_speed.min(i32::from(order_max_speed) * 2);
             let max_speed = get_speed_limit_with_road(
-                self.s,
+                &self.world,
                 TransportType::TRANSPORT_ROAD,
                 Some(self.vehicle),
                 f.old_tile,
@@ -1141,7 +1143,7 @@ mod tests {
         // A zeroed 64 by 64 map: every tile is `MP_CLEAR`.
         let base: Vec<_> = (0..4096)
             .map(|_| BaseTileLayout {
-                kind: 0,
+                r#type: 0,
                 height: 0,
                 m2: 0,
                 m1: 0,

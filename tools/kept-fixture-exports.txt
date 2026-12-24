@@ -52,3 +52,5 @@ openttd_rust_subsidy_delete_with | tools/simulation/subsidies-console.inc | #635
 openttd_rust_train_reservation_free | src/tests/train.cpp | #656
 openttd_rust_visual_show | tools/simulation/fleet-console.cpp | #656
 openttd_rust_visual_update | tools/simulation/fleet-console.cpp | #656
+openttd_rust_water_destroy | tools/migration/windows-abi/ship.inc | #736
+openttd_rust_water_new | tools/migration/windows-abi/ship.inc | #736

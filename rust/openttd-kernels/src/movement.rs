@@ -387,7 +387,18 @@ impl MovementServices {
     /// `GetSlopePixelZ`.
     #[inline]
     pub(crate) fn get_slope_pixel_z(&self, x: i32, y: i32, ground_vehicle: bool) -> i32 {
-        self.with_context(|c| c.get_slope_pixel_z(x, y, ground_vehicle))
+        self.get_slope_pixel_z_in(&World::new(self.shared()), x, y, ground_vehicle)
+    }
+    /// `GetSlopePixelZ` for a caller that already holds the map view.
+    #[inline]
+    pub(crate) fn get_slope_pixel_z_in(
+        &self,
+        world: &World<'_>,
+        x: i32,
+        y: i32,
+        ground_vehicle: bool,
+    ) -> i32 {
+        Context { s: self, world }.get_slope_pixel_z(x, y, ground_vehicle)
     }
     /// `GetSlopePixelZOutsideMap`: return the world Z coordinate at a point,
     /// which may lie outside the map.
