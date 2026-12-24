@@ -76,6 +76,7 @@ fn trip_occupancy(v: VehicleRef) -> i8 {
 extern "C" fn viewport(v: crate::aircraft::Vehicle) {
     record(Call::MarkDirty(trip_occupancy(v.base())));
 }
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     static ORDERS: Cell<*const crate::orders::Leaves> = const { Cell::new(std::ptr::null()) };
 }
