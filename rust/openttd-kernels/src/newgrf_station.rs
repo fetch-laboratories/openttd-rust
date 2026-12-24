@@ -52,7 +52,6 @@ use crate::slope_type::{Corner, Slope};
 use crate::station_base::{Airport, GoodsEntry, get_primary_road_stop};
 use crate::strings_type::StringID;
 
-use crate::station_map::get_custom_station_spec_index;
 use crate::station_type::{
     RoadStopType, StationAnimationTrigger, StationRandomTrigger, StationRandomTriggers,
 };
@@ -199,11 +198,8 @@ pub(crate) fn get_platform_info(
 }
 
 /// `IsCustomStationSpecIndex`: is there a custom rail station spec on this tile?
-fn is_custom_station_spec_index(
-    commands: &crate::station_cmd::CommandServicesTable,
-    t: TileIndex,
-) -> bool {
-    get_custom_station_spec_index(commands, t) != 0
+fn is_custom_station_spec_index(world: &World<'_>, t: TileIndex) -> bool {
+    world.get_custom_station_spec_index(t) != 0
 }
 
 /// `FindRailStationEnd`: find the end of a railway station, from the `tile`, in the direction
@@ -219,10 +215,9 @@ fn find_rail_station_end(
     let mut orig_type = 0;
     let mut orig_axis = Axis::AXIS_X;
     let sid = world.get_station_index(tile);
-    let commands = check_type.then(|| commands(world.shared));
 
-    if let Some(commands) = commands {
-        orig_type = get_custom_station_spec_index(commands, tile);
+    if check_type {
+        orig_type = world.get_custom_station_spec_index(tile);
     }
     if check_axis {
         orig_axis = world.get_rail_station_axis(tile);
@@ -239,9 +234,7 @@ fn find_rail_station_end(
         if !world.has_station_rail(new_tile) {
             break;
         }
-        if let Some(commands) = commands
-            && get_custom_station_spec_index(commands, new_tile) != orig_type
-        {
+        if check_type && world.get_custom_station_spec_index(new_tile) != orig_type {
             break;
         }
         if check_axis && world.get_rail_station_axis(new_tile) != orig_axis {
@@ -692,7 +685,7 @@ pub(crate) unsafe fn get_random_bits(scope: *const StationScopeResolver) -> u32 
     }) | if tile == TileIndex::INVALID_TILE {
         0
     } else {
-        u32::from((s.get_station_tile_random_bits)(tile.base())) << 16
+        u32::from(World::new(s.shared()).get_station_tile_random_bits(tile)) << 16
     }
 }
 
@@ -973,12 +966,9 @@ pub(crate) unsafe fn get_variable(
             if !world.has_station_tile_rail(nearby_tile) {
                 return 0xFFFF_FFFF;
             }
-            let commands = commands(shared);
 
             let grfid = base_station_base::speclist(st)
-                .get(usize::from(get_custom_station_spec_index(
-                    commands, this_tile,
-                )))
+                .get(usize::from(world.get_custom_station_spec_index(this_tile)))
                 .grfid;
             let perpendicular =
                 world.get_rail_station_axis(this_tile) != world.get_rail_station_axis(nearby_tile);
@@ -988,9 +978,9 @@ pub(crate) unsafe fn get_variable(
                 | u32::from(perpendicular) << 11
                 | u32::from(same_station) << 10;
 
-            if is_custom_station_spec_index(commands, nearby_tile) {
+            if is_custom_station_spec_index(&world, nearby_tile) {
                 let base = BaseStation::get_by_tile(&world, nearby_tile);
-                let index = usize::from(get_custom_station_spec_index(commands, nearby_tile));
+                let index = usize::from(world.get_custom_station_spec_index(nearby_tile));
                 let sm_grfid = base_station_base::speclist(base).get(index).grfid;
                 let sm_localidx = base_station_base::speclist(base).get(index).localidx;
                 res |= 1 << if sm_grfid == grfid { 8 } else { 9 }
@@ -1007,17 +997,15 @@ pub(crate) unsafe fn get_variable(
             if !world.has_station_tile_rail(nearby_tile) {
                 return 0xFFFF_FFFF;
             }
-            let commands = commands(shared);
-            if !is_custom_station_spec_index(commands, nearby_tile) {
+            if !is_custom_station_spec_index(&world, nearby_tile) {
                 return 0;
             }
 
             let base = BaseStation::get_by_tile(&world, nearby_tile);
             base_station_base::speclist(base)
-                .get(usize::from(get_custom_station_spec_index(
-                    commands,
-                    nearby_tile,
-                )))
+                .get(usize::from(
+                    world.get_custom_station_spec_index(nearby_tile),
+                ))
                 .grfid
         }
 
@@ -1029,19 +1017,16 @@ pub(crate) unsafe fn get_variable(
             if !world.has_station_tile_rail(nearby_tile) {
                 return 0xFFFF_FFFF;
             }
-            let commands = commands(shared);
-            if !is_custom_station_spec_index(commands, nearby_tile) {
+            if !is_custom_station_spec_index(&world, nearby_tile) {
                 return 0xFFFE;
             }
 
             let grfid = base_station_base::speclist(st)
-                .get(usize::from(get_custom_station_spec_index(
-                    commands, this_tile,
-                )))
+                .get(usize::from(world.get_custom_station_spec_index(this_tile)))
                 .grfid;
 
             let base = BaseStation::get_by_tile(&world, nearby_tile);
-            let index = usize::from(get_custom_station_spec_index(commands, nearby_tile));
+            let index = usize::from(world.get_custom_station_spec_index(nearby_tile));
             if base_station_base::speclist(base).get(index).grfid == grfid {
                 return u32::from(base_station_base::speclist(base).get(index).localidx);
             }
@@ -1935,13 +1920,13 @@ pub extern "C" fn openttd_rust_station_slope_check(
 
 /// `GetStationSpec`: the station spec of a custom station tile, or null.
 pub(crate) fn get_station_spec(shared: &Shared, t: TileIndex) -> *const StationSpec {
-    let commands = commands(shared);
-    if !is_custom_station_spec_index(commands, t) {
+    let world = World::new(shared);
+    if !is_custom_station_spec_index(&world, t) {
         return ptr::null();
     }
 
-    let st = BaseStation::get_by_tile(&World::new(shared), t);
-    let specindex = usize::from(get_custom_station_spec_index(commands, t));
+    let st = BaseStation::get_by_tile(&world, t);
+    let specindex = usize::from(world.get_custom_station_spec_index(t));
     let list = base_station_base::speclist(st);
     if specindex < list.size() {
         list.get(specindex).spec
@@ -2177,10 +2162,10 @@ pub(crate) fn trigger_station_randomisation(
                     reseed >>= 16;
 
                     /* Set individual tile random bits */
-                    let mut random_bits = (s.get_station_tile_random_bits)(tile.base());
+                    let mut random_bits = world.get_station_tile_random_bits(tile);
                     random_bits &= !reseed as u8;
                     random_bits |= (shared.random() & reseed) as u8;
-                    (commands(shared).set_random_bits)(tile.base(), random_bits);
+                    world.set_station_tile_random_bits(tile, random_bits);
 
                     (shared.mark_dirty)(tile.base());
                 }

@@ -460,10 +460,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: The shared table returns the live immutable catchment table.
         unsafe { Self::new((s.station_catchment)()) }
     }
-    /// `GetTownIndex`.
-    fn town_index(&self, tile: TileIndex) -> TownID {
-        TownID::from_base((self.s.town_index)(tile.base()))
-    }
 }
 
 /// `GetTileCatchmentRadius`: get the catchment size of an individual station
@@ -637,7 +633,7 @@ pub(crate) fn remove_from_all_nearby_lists(st: *mut BaseStation, c: &Ctx<'_>) {
     for tile in area.tiles(c.map) {
         let kind = world.kind(tile);
         if kind == TileType::MP_HOUSE {
-            flat_insert(&mut towns, c.town_index(tile));
+            flat_insert(&mut towns, world.get_town_index(tile));
         } else if kind == TileType::MP_INDUSTRY {
             flat_insert(&mut industries, world.get_industry_index(tile));
         }
@@ -662,7 +658,7 @@ pub(crate) unsafe fn catchment_covers_town(st: *mut BaseStation, t: TownID, c: &
     let world = crate::map_func::World::new(c.s);
     while it.tile() != TileIndex::INVALID_TILE {
         let tile = it.tile();
-        if world.is_tile_type(tile, TileType::MP_HOUSE) && c.town_index(tile) == t {
+        if world.is_tile_type(tile, TileType::MP_HOUSE) && world.get_town_index(tile) == t {
             return true;
         }
         unsafe { it.advance(bitmap, c.map) };

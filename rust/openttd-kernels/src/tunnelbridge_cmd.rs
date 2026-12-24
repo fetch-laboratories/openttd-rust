@@ -18,6 +18,7 @@
 use crate::bridge::{
     MAX_BRIDGES, calc_bridge_len_cost_factor, get_bridge_foundation, get_bridge_spec,
 };
+use crate::bridge_map::MakeRoadBridgeRamp;
 use crate::bridge_type::{BridgePieces, BridgeType};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -967,7 +968,7 @@ impl<'a> Ctx<'a> {
                     /* We do this here because when replacing a bridge with another
                      * type calling SetBridgeMiddle isn't needed. After all, the
                      * tile already has the has_bridge_above bits set. */
-                    (self.s.set_middle)(tile.base(), direction);
+                    self.world.set_bridge_middle(tile, direction);
                 }
                 tile += delta;
             }
@@ -1006,16 +1007,11 @@ impl<'a> Ctx<'a> {
                             bridge_len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR),
                         );
                     }
-                    (self.s.make_rail_bridge)(
-                        tile_start.base(),
-                        owner.base(),
-                        bridge_type,
-                        dir,
-                        railtype,
-                    );
-                    (self.s.make_rail_bridge)(
-                        tile_end.base(),
-                        owner.base(),
+                    self.world
+                        .make_rail_bridge_ramp(tile_start, owner, bridge_type, dir, railtype);
+                    self.world.make_rail_bridge_ramp(
+                        tile_end,
+                        owner,
                         bridge_type,
                         reverse_diag_dir(dir),
                         railtype,
@@ -1081,25 +1077,29 @@ impl<'a> Ctx<'a> {
                     } else {
                         company
                     };
-                    (self.s.make_road_bridge)(
-                        tile_start.base(),
-                        owner.base(),
-                        owner_road.base(),
-                        owner_tram.base(),
-                        bridge_type,
-                        dir,
-                        road_rt,
-                        tram_rt,
+                    self.world.make_road_bridge_ramp(
+                        tile_start,
+                        MakeRoadBridgeRamp {
+                            o: owner,
+                            owner_road,
+                            owner_tram,
+                            bridgetype: bridge_type,
+                            d: dir,
+                            road_rt,
+                            tram_rt,
+                        },
                     );
-                    (self.s.make_road_bridge)(
-                        tile_end.base(),
-                        owner.base(),
-                        owner_road.base(),
-                        owner_tram.base(),
-                        bridge_type,
-                        reverse_diag_dir(dir),
-                        road_rt,
-                        tram_rt,
+                    self.world.make_road_bridge_ramp(
+                        tile_end,
+                        MakeRoadBridgeRamp {
+                            o: owner,
+                            owner_road,
+                            owner_tram,
+                            bridgetype: bridge_type,
+                            d: reverse_diag_dir(dir),
+                            road_rt,
+                            tram_rt,
+                        },
                     );
                 }
 
@@ -1110,8 +1110,9 @@ impl<'a> Ctx<'a> {
                             bridge_len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR),
                         );
                     }
-                    (self.s.make_aqueduct)(tile_start.base(), owner.base(), dir);
-                    (self.s.make_aqueduct)(tile_end.base(), owner.base(), reverse_diag_dir(dir));
+                    self.world.make_aqueduct_bridge_ramp(tile_start, owner, dir);
+                    self.world
+                        .make_aqueduct_bridge_ramp(tile_end, owner, reverse_diag_dir(dir));
                     self.check_for_docking_tile(tile_start);
                     self.check_for_docking_tile(tile_end);
                 }
@@ -1397,10 +1398,11 @@ impl<'a> Ctx<'a> {
                 if let Some(c) = &c {
                     Self::add_rail_infrastructure(c.infrastructure(), railtype, num_pieces);
                 }
-                (self.s.make_rail_tunnel)(start_tile.base(), company.base(), direction, railtype);
-                (self.s.make_rail_tunnel)(
-                    end_tile.base(),
-                    company.base(),
+                self.world
+                    .make_rail_tunnel(start_tile, company, direction, railtype);
+                self.world.make_rail_tunnel(
+                    end_tile,
+                    company,
                     reverse_diag_dir(direction),
                     railtype,
                 );
@@ -1425,16 +1427,11 @@ impl<'a> Ctx<'a> {
                 } else {
                     RoadType::INVALID_ROADTYPE
                 };
-                (self.s.make_road_tunnel)(
-                    start_tile.base(),
-                    company.base(),
-                    direction,
-                    road_rt,
-                    tram_rt,
-                );
-                (self.s.make_road_tunnel)(
-                    end_tile.base(),
-                    company.base(),
+                self.world
+                    .make_road_tunnel(start_tile, company, direction, road_rt, tram_rt);
+                self.world.make_road_tunnel(
+                    end_tile,
+                    company,
                     reverse_diag_dir(direction),
                     road_rt,
                     tram_rt,
@@ -1769,7 +1766,7 @@ impl<'a> Ctx<'a> {
                         self.set_roadside(c, Roadside::Paved);
                     }
                 }
-                (self.shared.clear_bridge_middle)(c.base());
+                self.world.clear_bridge_middle(c);
                 self.mark_tile_dirty_by_tile_offset(
                     c,
                     height

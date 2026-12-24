@@ -611,7 +611,7 @@ fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
     /* We are leaving a depot, but have to go to the exact same one; re-enter */
     if v.v.current_order().is_type(OrderType::OT_GOTO_DEPOT)
         && world.is_ship_depot_tile(v.v.tile())
-        && DestinationID::from_base((t.ss.depot_index)(v.v.tile().base()))
+        && DestinationID::from_base(world.get_depot_index(v.v.tile()).base())
             == v.v.current_order().get_destination()
     {
         crate::vehicle::visits::enter_depot(v.v, t.vs.visits());

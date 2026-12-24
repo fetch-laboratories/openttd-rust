@@ -38,7 +38,7 @@ use crate::map_func::{Map, World};
 use crate::movement::get_road_foundation;
 use crate::openttd::GameMode;
 use crate::rail::rail_no_level_crossings;
-use crate::rail_cmd::{CmdRemoveSingleRail, CrossingRoad, RailCommandServices};
+use crate::rail_cmd::{CmdRemoveSingleRail, RailCommandServices};
 use crate::rail_map::RailTileType;
 use crate::rail_yapf::yapf_notify_track_layout_change;
 use crate::road::{
@@ -49,12 +49,12 @@ use crate::road_func::{
     axis_to_road_bits, complement_road_bits, diag_dir_to_road_bits, is_straight_road,
     is_valid_road_bits, mirror_road_bits,
 };
-use crate::road_map::{RoadTileType, get_any_road_bits, is_valid_disallowed_road_directions};
+use crate::road_map::{
+    MakeRoadCrossing, MakeRoadNormal, RoadTileType, is_valid_disallowed_road_directions,
+};
 use crate::road_type::{DisallowedRoadDirections, ROADTRAMTYPES, RoadBits, RoadTramType, RoadType};
 use crate::script_object::PackCommand;
-use crate::services::{
-    CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services,
-};
+use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::native_assert;
 use crate::slope_func::{
     get_highest_slope_corner, get_slope_max_z, is_slope_with_one_corner_raised, is_steep_slope,
@@ -405,7 +405,6 @@ struct Ctx<'a> {
     s: &'a RoadCommandServices,
     r: &'a RailCommandServices,
     shared: &'a Services,
-    rail: &'a RailMapServices,
     cost: &'a CommandCostServices,
     command: &'a CommandServices,
     train: &'a crate::train::Leaves,
@@ -428,7 +427,6 @@ impl<'a> Ctx<'a> {
             s,
             r,
             shared,
-            rail: unsafe { &*r.rail },
             cost: unsafe { &*r.cost },
             command: unsafe { &*r.command },
             train: unsafe { &*r.train },
@@ -555,19 +553,15 @@ impl<'a> Ctx<'a> {
     }
     /// `SetRoadBits`.
     fn set_road_bits(&self, tile: TileIndex, r: RoadBits, rtt: RoadTramType) {
-        (self.shared.set_road_bits)(
-            tile.base(),
-            r.to_underlying(),
-            u8::from(rtt.to_underlying()),
-        );
+        self.world.set_road_bits(tile, r, rtt);
     }
     /// `SetDisallowedRoadDirections`.
     fn set_disallowed_road_directions(&self, tile: TileIndex, drd: DisallowedRoadDirections) {
-        (self.shared.set_road_directions)(tile.base(), drd.to_underlying());
+        self.world.set_disallowed_road_directions(tile, drd);
     }
     /// `SetTownIndex`.
     fn set_town_index(&self, tile: TileIndex, index: TownID) {
-        (self.s.set_town)(tile.base(), index.base());
+        self.world.set_town_index(tile, index);
     }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
@@ -733,31 +727,39 @@ impl<'a> Ctx<'a> {
 
         /* Get a bitmask of which neighbouring roads has a tile */
         let mut n = RoadBits::ROAD_NONE;
-        let present = get_any_road_bits(self.shared, tile, rtt, false);
+        let present = self.world.get_any_road_bits(tile, rtt, false);
         let map = self.map();
         if (present & RoadBits::ROAD_NE) != RoadBits::ROAD_NONE
-            && (get_any_road_bits(self.shared, map.tile_add_xy(tile, -1, 0), rtt, false)
+            && (self
+                .world
+                .get_any_road_bits(map.tile_add_xy(tile, -1, 0), rtt, false)
                 & RoadBits::ROAD_SW)
                 != RoadBits::ROAD_NONE
         {
             n |= RoadBits::ROAD_NE;
         }
         if (present & RoadBits::ROAD_SE) != RoadBits::ROAD_NONE
-            && (get_any_road_bits(self.shared, map.tile_add_xy(tile, 0, 1), rtt, false)
+            && (self
+                .world
+                .get_any_road_bits(map.tile_add_xy(tile, 0, 1), rtt, false)
                 & RoadBits::ROAD_NW)
                 != RoadBits::ROAD_NONE
         {
             n |= RoadBits::ROAD_SE;
         }
         if (present & RoadBits::ROAD_SW) != RoadBits::ROAD_NONE
-            && (get_any_road_bits(self.shared, map.tile_add_xy(tile, 1, 0), rtt, false)
+            && (self
+                .world
+                .get_any_road_bits(map.tile_add_xy(tile, 1, 0), rtt, false)
                 & RoadBits::ROAD_NE)
                 != RoadBits::ROAD_NONE
         {
             n |= RoadBits::ROAD_SW;
         }
         if (present & RoadBits::ROAD_NW) != RoadBits::ROAD_NONE
-            && (get_any_road_bits(self.shared, map.tile_add_xy(tile, 0, -1), rtt, false)
+            && (self
+                .world
+                .get_any_road_bits(map.tile_add_xy(tile, 0, -1), rtt, false)
                 & RoadBits::ROAD_SE)
                 != RoadBits::ROAD_NONE
         {
@@ -1102,11 +1104,11 @@ impl<'a> Ctx<'a> {
                     {
                         let tracks = self.world.get_crossing_rail_bits(tile);
                         let reserved = self.world.has_crossing_reservation(tile);
-                        (self.rail.make_rail_normal)(
-                            tile.base(),
-                            self.world.owner(tile).base(),
-                            tracks.to_underlying(),
-                            self.world.get_rail_type(tile).to_underlying(),
+                        self.world.make_rail_normal(
+                            tile,
+                            self.world.owner(tile),
+                            tracks,
+                            self.world.get_rail_type(tile),
                         );
                         if reserved {
                             self.world.set_track_reservation(tile, tracks);
@@ -1402,7 +1404,7 @@ impl<'a> Ctx<'a> {
                     }
 
                     RoadTileType::Depot => {
-                        if (get_any_road_bits(self.shared, tile, rtt, false) & pieces) == pieces {
+                        if (self.world.get_any_road_bits(tile, rtt, false) & pieces) == pieces {
                             return cost.error(STR_ERROR_ALREADY_BUILT);
                         }
                         need_to_clear = true;
@@ -1494,27 +1496,31 @@ impl<'a> Ctx<'a> {
 
                         /* Always add road to the roadtypes (can't draw without it) */
                         let reserved = has_bit(
-                            (self.rail.rail_reservation)(tile.base()).to_underlying(),
+                            self.world
+                                .get_rail_reservation_track_bits(tile)
+                                .to_underlying(),
                             railtrack.to_underlying(),
                         );
-                        (self.r.make_crossing)(
-                            tile.base(),
-                            company.base(),
-                            company.base(),
-                            self.world.owner(tile).base(),
-                            roaddir.to_underlying(),
-                            self.world.get_rail_type(tile).to_underlying(),
-                            if rtt == RoadTramType::RTT_ROAD {
-                                rt.to_underlying()
-                            } else {
-                                RoadType::INVALID_ROADTYPE.to_underlying()
+                        self.world.make_road_crossing(
+                            tile,
+                            MakeRoadCrossing {
+                                road: company,
+                                tram: company,
+                                rail: self.world.owner(tile),
+                                roaddir,
+                                rat: self.world.get_rail_type(tile),
+                                road_rt: if rtt == RoadTramType::RTT_ROAD {
+                                    rt
+                                } else {
+                                    RoadType::INVALID_ROADTYPE
+                                },
+                                tram_rt: if rtt == RoadTramType::RTT_TRAM {
+                                    rt
+                                } else {
+                                    RoadType::INVALID_ROADTYPE
+                                },
+                                town: town_id,
                             },
-                            if rtt == RoadTramType::RTT_TRAM {
-                                rt.to_underlying()
-                            } else {
-                                RoadType::INVALID_ROADTYPE.to_underlying()
-                            },
-                            town_id.base(),
                         );
                         self.world.set_crossing_reservation(tile, reserved);
                         crate::train::update_level_crossing(
@@ -1536,7 +1542,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 TileType::MP_STATION => {
-                    if (get_any_road_bits(self.shared, tile, rtt, false) & pieces) == pieces {
+                    if (self.world.get_any_road_bits(tile, rtt, false) & pieces) == pieces {
                         return cost.error(STR_ERROR_ALREADY_BUILT);
                     }
                     if !self.world.is_drive_through_stop_tile(tile) {
@@ -1721,23 +1727,23 @@ impl<'a> Ctx<'a> {
                     self.world.set_road_owner(tile, rtt, company);
                 }
 
-                _ => (self.r.make_road)(
-                    tile.base(),
-                    CrossingRoad {
+                _ => self.world.make_road_normal(
+                    tile,
+                    MakeRoadNormal {
                         bits: pieces,
-                        road_type: if rtt == RoadTramType::RTT_ROAD {
+                        road_rt: if rtt == RoadTramType::RTT_ROAD {
                             rt
                         } else {
                             RoadType::INVALID_ROADTYPE
                         },
-                        tram_type: if rtt == RoadTramType::RTT_TRAM {
+                        tram_rt: if rtt == RoadTramType::RTT_TRAM {
                             rt
                         } else {
                             RoadType::INVALID_ROADTYPE
                         },
-                        town: town_id.base(),
-                        road_owner: company.base(),
-                        tram_owner: company.base(),
+                        town: town_id,
+                        road: company,
+                        tram: company,
                     },
                 ),
             }
@@ -1788,7 +1794,7 @@ impl<'a> Ctx<'a> {
             return false;
         }
 
-        let bits = get_any_road_bits(self.shared, tile, rtt, false);
+        let bits = self.world.get_any_road_bits(tile, rtt, false);
         (bits & diag_dir_to_road_bits(reverse_diag_dir(dir))) != RoadBits::ROAD_NONE
     }
 
@@ -2160,16 +2166,11 @@ impl<'a> Ctx<'a> {
         if flags.test(DoCommandFlag::Execute) {
             if rotate_existing_depot {
                 w::hit(w::ROAD_COMMANDS_DEPOT_ROTATE);
-                (self.s.depot_exit)(tile.base(), dir.to_underlying());
+                self.world.set_road_depot_exit_direction(tile, dir);
             } else {
                 let dep = DepotRef::allocate(self.shared, tile);
-                (self.s.make_depot)(
-                    tile.base(),
-                    self.current_company().base(),
-                    dep.index().base(),
-                    dir.to_underlying(),
-                    rt.to_underlying(),
-                );
+                self.world
+                    .make_road_depot(tile, self.current_company(), dep.index(), dir, rt);
                 make_default_name(&self.world, dep);
 
                 /* A road depot has two road bits. */
@@ -2717,7 +2718,9 @@ impl<'a> Ctx<'a> {
                         }
                     }
 
-                    let mut num_pieces = get_any_road_bits(self.shared, tile, rtt, false)
+                    let mut num_pieces = self
+                        .world
+                        .get_any_road_bits(tile, rtt, false)
                         .to_underlying()
                         .count_ones();
                     if tt == TileType::MP_STATION && self.world.is_bay_road_stop_tile(tile) {

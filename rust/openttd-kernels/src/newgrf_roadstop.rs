@@ -43,14 +43,13 @@ use crate::newgrf_spritegroup::{
     RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods, ResolverScopes, ScopeClass,
     ScopeData, ScopeResolver, SpecializedResolverObject, VarSpriteGroupScope,
 };
-use crate::newgrf_station::{clamp_build_date, commands};
+use crate::newgrf_station::clamp_build_date;
 use crate::raw_field::read_field;
 use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 
-use crate::station_map::get_custom_road_stop_spec_index;
 use crate::station_type::{
     StationAnimationTrigger, StationAnimationTriggers, StationRandomTrigger, StationRandomTriggers,
     StationType,
@@ -181,11 +180,6 @@ impl Services {
         // SAFETY: C++ points it at the process-lifetime shared table.
         unsafe { &*self.shared }
     }
-}
-
-/// `IsCustomRoadStopSpecIndex`: is there a custom road stop spec on this tile?
-fn is_custom_road_stop_spec_index(t: TileIndex) -> bool {
-    (services().is_custom_road_stop_spec_index)(t.base())
 }
 
 impl RoadStopScopeResolver {
@@ -518,7 +512,7 @@ pub(crate) unsafe fn get_variable(
             }
 
             let grfid = roadstop_speclist(st)
-                .get(get_custom_road_stop_spec_index(commands(shared), this_tile) as usize)
+                .get(world.get_custom_road_stop_spec_index(this_tile) as usize)
                 .grfid;
             let same_orientation =
                 world.get_station_gfx(this_tile) == world.get_station_gfx(nearby_tile);
@@ -538,9 +532,9 @@ pub(crate) unsafe fn get_variable(
                 crate::bitmath_func::set_bit(&mut res, 20);
             }
 
-            if is_custom_road_stop_spec_index(nearby_tile) {
+            if world.is_custom_road_stop_spec_index(nearby_tile) {
                 let base = BaseStation::get_by_tile(&world, nearby_tile);
-                let index = get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize;
+                let index = world.get_custom_road_stop_spec_index(nearby_tile) as usize;
                 let sm_grfid = roadstop_speclist(base).get(index).grfid;
                 let sm_localidx = roadstop_speclist(base).get(index).localidx;
                 res |= 1 << if sm_grfid == grfid { 8 } else { 9 }
@@ -565,13 +559,13 @@ pub(crate) unsafe fn get_variable(
             if !world.is_any_road_stop_tile(nearby_tile) {
                 return 0xFFFF_FFFF;
             }
-            if !is_custom_road_stop_spec_index(nearby_tile) {
+            if !world.is_custom_road_stop_spec_index(nearby_tile) {
                 return 0;
             }
 
             let base = BaseStation::get_by_tile(&world, nearby_tile);
             return roadstop_speclist(base)
-                .get(get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize)
+                .get(world.get_custom_road_stop_spec_index(nearby_tile) as usize)
                 .grfid;
         }
 
@@ -591,17 +585,16 @@ pub(crate) unsafe fn get_variable(
             if !world.is_any_road_stop_tile(nearby_tile) {
                 return 0xFFFF_FFFF;
             }
-            if !is_custom_road_stop_spec_index(nearby_tile) {
+            if !world.is_custom_road_stop_spec_index(nearby_tile) {
                 return 0xFFFE;
             }
 
-            let commands = commands(shared);
             let grfid = roadstop_speclist(st)
-                .get(get_custom_road_stop_spec_index(commands, this_tile) as usize)
+                .get(world.get_custom_road_stop_spec_index(this_tile) as usize)
                 .grfid;
 
             let base = BaseStation::get_by_tile(&world, nearby_tile);
-            let index = get_custom_road_stop_spec_index(commands, nearby_tile) as usize;
+            let index = world.get_custom_road_stop_spec_index(nearby_tile) as usize;
             if roadstop_speclist(base).get(index).grfid == grfid {
                 return u32::from(roadstop_speclist(base).get(index).localidx);
             }
@@ -1341,14 +1334,13 @@ pub extern "C" fn openttd_rust_roadstop_randomise(
 
 /// `GetRoadStopSpec`: the road stop spec of the tile `t`, or null where it has none.
 pub(crate) fn get_road_stop_spec(t: TileIndex) -> *const RoadStopSpec {
-    if !is_custom_road_stop_spec_index(t) {
+    let world = World::new(services().shared());
+    if !world.is_custom_road_stop_spec_index(t) {
         return ptr::null();
     }
 
-    let s = services();
-    let shared = s.shared();
-    let st = BaseStation::get_by_tile(&World::new(shared), t);
-    let specindex = get_custom_road_stop_spec_index(commands(shared), t) as usize;
+    let st = BaseStation::get_by_tile(&world, t);
+    let specindex = world.get_custom_road_stop_spec_index(t) as usize;
     if specindex < roadstop_speclist(st).size() {
         roadstop_speclist(st).get(specindex).spec
     } else {
@@ -1479,10 +1471,10 @@ pub(crate) fn deallocate_spec_from_road_stop(st: *mut BaseStation, specindex: u8
     let shared = s.shared();
 
     /* Check custom road stop tiles if the specindex is still in use */
-    let commands = commands(shared);
+    let world = World::new(shared);
     for i in 0..custom_roadstop_tile_data(st).size() {
         let tile = custom_roadstop_tile_data(st).get(i).tile;
-        if get_custom_road_stop_spec_index(commands, tile) == u32::from(specindex) {
+        if world.get_custom_road_stop_spec_index(tile) == u32::from(specindex) {
             return;
         }
     }

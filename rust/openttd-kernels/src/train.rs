@@ -2154,9 +2154,9 @@ impl Game<'_> {
 
         ClosestDepot::new(
             tfdd.tile,
-            crate::order_type::DestinationID::from_base((self.services.depot_index)(
-                tfdd.tile.base(),
-            )),
+            crate::order_type::DestinationID::from_base(
+                self.world().get_depot_index(tfdd.tile).base(),
+            ),
             tfdd.reverse,
         )
     }
@@ -2285,8 +2285,7 @@ impl Game<'_> {
 
     /// `HasDepotReservation(tile)`.
     fn has_depot_reservation(&self, tile: TileIndex) -> bool {
-        // SAFETY: The PBS table names the immutable rail map table.
-        (unsafe { &*self.pbs().0.rail }.depot_reserved)(tile.base())
+        self.world().has_depot_reservation(tile)
     }
 
     /// `Train::MarkDirty`: goods at the consist have changed, update the graphics, cargo, and
@@ -2905,10 +2904,9 @@ impl Game<'_> {
                                      * This does not apply if the reason for reversing is a one-way
                                      * signal blocking us, because a train would then be stuck forever. */
                                     if !self.reverse_at_signals()
-                                        && !(self.pbs().0.blocking)(
-                                            gp.new_tile.base(),
-                                            i.to_underlying(),
-                                        )
+                                        && !self
+                                            .world()
+                                            .has_oneway_signal_blocking_trackdir(gp.new_tile, i)
                                         && self.update_signals_on_segment(
                                             v.vehicle().tile(),
                                             enterdir,
@@ -3022,17 +3020,12 @@ impl Game<'_> {
                                     track, chosen_dir,
                                 );
                                 if v.is_front_engine()
-                                    && (self.pbs().0.has_pbs)(
-                                        gp.new_tile.base(),
-                                        tdir.to_underlying(),
-                                    )
+                                    && self.world().has_pbs_signal_on_trackdir(gp.new_tile, tdir)
                                 {
-                                    // SAFETY: The PBS table names the immutable rail map table.
-                                    (unsafe { &*self.pbs().0.rail }.set_signal_state)(
-                                        gp.new_tile.base(),
-                                        tdir.to_underlying(),
-                                        crate::signal_type::SignalState::SIGNAL_STATE_RED
-                                            .to_underlying(),
+                                    self.world().set_signal_state_by_trackdir(
+                                        gp.new_tile,
+                                        tdir,
+                                        crate::signal_type::SignalState::SIGNAL_STATE_RED,
                                     );
                                     self.mark_tile_dirty_by_tile(gp.new_tile);
                                 }
@@ -3976,9 +3969,9 @@ impl Game<'_> {
             return;
         }
 
-        let depot = crate::order_type::DestinationID::from_base((self.services.depot_index)(
-            tfdd.tile.base(),
-        ));
+        let depot = crate::order_type::DestinationID::from_base(
+            self.world().get_depot_index(tfdd.tile).base(),
+        );
 
         if v.vehicle()
             .current_order()
