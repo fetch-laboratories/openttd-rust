@@ -56,6 +56,7 @@ fn the_setting_moves_electric_engines_and_trains_to_rail() {
     let engines_of = [(ELECTRIC, 0), (RAIL.with(ELECTRIC), 1), (MONO, 2)].map(|(intended, id)| {
         let mut record = crate::engine::Lifecycle::default();
         record.r#type = VehicleType::VEH_TRAIN;
+        record.vehicle_info_type = VehicleType::VEH_TRAIN;
         let engine = engines.add(EngineID::from_base(id), record);
         engine.rail_veh_info().set_intended_railtypes(intended);
         engine.rail_veh_info().set_railtypes(intended);

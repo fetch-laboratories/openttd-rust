@@ -157,6 +157,10 @@ pub(crate) mod tables {
                 road_type_speed: no_speed_limit,
                 ..tt::MOVEMENT
             }),
+            settings: leak(crate::settings_type::SettingAddresses {
+                roadveh_slope_steepness: leak(0),
+                ..crate::settings_type::SettingAddresses::NULL
+            }),
             sprite_groups: crate::saveload::test_codec::test_sprite_groups,
             ..tt::SHARED
         });

@@ -457,6 +457,7 @@ fn fixture_services() -> *mut Services {
         town_growth_rate: leak(2),
         allow_town_level_crossings: leak(false),
         population_in_label: LABEL.with(Cell::as_ptr),
+        town_cargogen_mode: leak(0),
         ..crate::settings_type::SettingAddresses::NULL
     });
 
