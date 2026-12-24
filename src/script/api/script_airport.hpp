@@ -14,6 +14,7 @@
 #include "../../airport.h"
 #include "../../station_type.h"
 #include "../../town_type.h"
+#include "../../rust/script_station_ffi.h"
 
 /**
  * Class that handles all airport related functions.
@@ -56,7 +57,7 @@ public:
 	 * @return True if and only if the AirportType is valid and available.
 	 * @post return value == true -> IsAirportInformationAvailable returns true.
 	 */
-	static bool IsValidAirportType(AirportType type);
+	static bool IsValidAirportType(AirportType type) { return openttd_rust_script_airport_is_valid_type(type) != 0; }
 
 	/**
 	 * Can you get information on this airport type? As opposed to
@@ -66,7 +67,7 @@ public:
 	 * @return True if and only if the AirportType is valid.
 	 * @post return value == false -> IsValidAirportType returns false.
 	 */
-	static bool IsAirportInformationAvailable(AirportType type);
+	static bool IsAirportInformationAvailable(AirportType type) { return openttd_rust_script_airport_is_information_available(type) != 0; }
 
 	/**
 	 * Get the cost to build this AirportType.
@@ -74,7 +75,7 @@ public:
 	 * @pre AirportAvailable(type).
 	 * @return The cost of building this AirportType.
 	 */
-	static Money GetPrice(AirportType type);
+	static Money GetPrice(AirportType type) { return openttd_rust_script_airport_price(type); }
 
 	/**
 	 * Checks whether the given tile is actually a tile with a hangar.
@@ -82,7 +83,7 @@ public:
 	 * @pre ScriptMap::IsValidTile(tile).
 	 * @return True if and only if the tile has a hangar.
 	 */
-	static bool IsHangarTile(TileIndex tile);
+	static bool IsHangarTile(TileIndex tile) { return openttd_rust_script_airport_is_hangar_tile(&GetRustScriptHostServices(), tile.base()) != 0; }
 
 	/**
 	 * Checks whether the given tile is actually a tile with an airport.
@@ -90,7 +91,7 @@ public:
 	 * @pre ScriptMap::IsValidTile(tile).
 	 * @return True if and only if the tile has an airport.
 	 */
-	static bool IsAirportTile(TileIndex tile);
+	static bool IsAirportTile(TileIndex tile) { return openttd_rust_script_airport_is_airport_tile(&GetRustScriptHostServices(), tile.base()) != 0; }
 
 	/**
 	 * Get the width of this type of airport.
@@ -98,7 +99,7 @@ public:
 	 * @pre IsAirportInformationAvailable(type).
 	 * @return The width in tiles.
 	 */
-	static SQInteger GetAirportWidth(AirportType type);
+	static SQInteger GetAirportWidth(AirportType type) { return openttd_rust_script_airport_width(type); }
 
 	/**
 	 * Get the height of this type of airport.
@@ -106,7 +107,7 @@ public:
 	 * @pre IsAirportInformationAvailable(type).
 	 * @return The height in tiles.
 	 */
-	static SQInteger GetAirportHeight(AirportType type);
+	static SQInteger GetAirportHeight(AirportType type) { return openttd_rust_script_airport_height(type); }
 
 	/**
 	 * Get the coverage radius of this type of airport.
@@ -114,7 +115,7 @@ public:
 	 * @pre IsAirportInformationAvailable(type).
 	 * @return The radius in tiles.
 	 */
-	static SQInteger GetAirportCoverageRadius(AirportType type);
+	static SQInteger GetAirportCoverageRadius(AirportType type) { return openttd_rust_script_airport_coverage_radius(&GetRustScriptHostServices(), type); }
 
 	/**
 	 * Get the number of hangars of the airport.
@@ -122,7 +123,7 @@ public:
 	 * @pre ScriptMap::IsValidTile(tile).
 	 * @return The number of hangars of the airport.
 	 */
-	static SQInteger GetNumHangars(TileIndex tile);
+	static SQInteger GetNumHangars(TileIndex tile) { return openttd_rust_script_airport_num_hangars(&GetRustScriptHostServices(), tile.base()); }
 
 	/**
 	 * Get the first hangar tile of the airport.
@@ -134,7 +135,7 @@ public:
 	 *  without walking over all the tiles of the airport and using
 	 *  IsHangarTile() on them.
 	 */
-	static TileIndex GetHangarOfAirport(TileIndex tile);
+	static TileIndex GetHangarOfAirport(TileIndex tile) { return TileIndex(openttd_rust_script_airport_hangar_of_airport(&GetRustScriptHostServices(), tile.base())); }
 
 	/**
 	 * Builds a airport with tile at the topleft corner.
@@ -171,7 +172,7 @@ public:
 	 * @pre ScriptStation::HasStationType(ScriptStation.GetStationID(tile), ScriptStation::STATION_AIRPORT).
 	 * @return The AirportType of the airport.
 	 */
-	static AirportType GetAirportType(TileIndex tile);
+	static AirportType GetAirportType(TileIndex tile) { return static_cast<AirportType>(openttd_rust_script_airport_type(&GetRustScriptHostServices(), tile.base())); }
 
 	/**
 	 * Get the noise that will be added to the nearest town if an airport was
@@ -182,7 +183,7 @@ public:
 	 * @return The amount of noise added to the nearest town.
 	 * @note The noise will be added to the town with TownID GetNearestTown(tile, type).
 	 */
-	static SQInteger GetNoiseLevelIncrease(TileIndex tile, AirportType type);
+	static SQInteger GetNoiseLevelIncrease(TileIndex tile, AirportType type) { return openttd_rust_script_airport_noise_level_increase(&GetRustScriptHostServices(), tile.base(), type); }
 
 	/**
 	 * Get the TownID of the town whose local authority will influence
@@ -192,7 +193,7 @@ public:
 	 * @pre IsAirportInformationAvailable(type).
 	 * @return The TownID of the town closest to the tile.
 	 */
-	static TownID GetNearestTown(TileIndex tile, AirportType type);
+	static TownID GetNearestTown(TileIndex tile, AirportType type) { return TownID(openttd_rust_script_airport_nearest_town(&GetRustScriptHostServices(), tile.base(), type)); }
 
 	/**
 	 * Get the maintenance cost factor of an airport type.
@@ -200,7 +201,7 @@ public:
 	 * @pre IsAirportInformationAvailable(type)
 	 * @return Maintenance cost factor of the airport type.
 	 */
-	static SQInteger GetMaintenanceCostFactor(AirportType type);
+	static SQInteger GetMaintenanceCostFactor(AirportType type) { return openttd_rust_script_airport_maintenance_cost_factor(type); }
 
 	/**
 	 * Get the monthly maintenance cost of an airport type.
@@ -209,7 +210,7 @@ public:
 	 * @return Maintenance cost of the airport type per economy-month.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static Money GetMonthlyMaintenanceCost(AirportType type);
+	static Money GetMonthlyMaintenanceCost(AirportType type) { return openttd_rust_script_airport_monthly_maintenance_cost(type); }
 
 	/**
 	 * Get the number of helipads of this airport type.
@@ -217,7 +218,7 @@ public:
 	 * @pre IsAirportInformationAvailable(type)
 	 * @return Number of helipads of this type of airport. When 0 helicopters will go to normal terminals.
 	 */
-	static SQInteger GetAirportNumHelipads(AirportType type);
+	static SQInteger GetAirportNumHelipads(AirportType type) { return openttd_rust_script_airport_num_helipads(type); }
 };
 
 #endif /* SCRIPT_AIRPORT_HPP */

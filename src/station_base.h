@@ -95,8 +95,6 @@ public:
 
 	static void RecomputeCatchmentForAll();
 
-	uint GetCatchmentRadius() const;
-
 	inline bool TileIsInCatchment(TileIndex tile) const
 	{
 		return BitmapTileArea(openttd_rust_station_catchment_tiles(this->record)).HasTile(tile);

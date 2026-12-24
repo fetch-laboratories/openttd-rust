@@ -23,7 +23,7 @@ public:
 	/**
 	 * @param waypoint_type The type of waypoint to make a list of waypoints for.
 	 */
-	ScriptWaypointList(ScriptWaypoint::WaypointType waypoint_type);
+	ScriptWaypointList(ScriptWaypoint::WaypointType waypoint_type) { openttd_rust_script_waypoint_list(&GetRustScriptHostServices(), this->GetRustListOwner(), waypoint_type); }
 };
 
 /**
@@ -38,7 +38,7 @@ public:
 	 * not added. Waypoints are added in the order of the vehicle's orders.
 	 * @param vehicle_id The vehicle to get the list of waypoints for.
 	 */
-	ScriptWaypointList_Vehicle(VehicleID vehicle_id);
+	ScriptWaypointList_Vehicle(VehicleID vehicle_id) { openttd_rust_script_waypoint_list_vehicle(&GetRustScriptHostServices(), this->GetRustListOwner(), vehicle_id.base()); }
 };
 
 #endif /* SCRIPT_WAYPOINTLIST_HPP */

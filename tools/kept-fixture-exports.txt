@@ -32,7 +32,6 @@ openttd_rust_industry_location_check | src/tests/industry.cpp | #635
 openttd_rust_industry_shape_check | src/tests/industry.cpp | #635
 openttd_rust_leave_unbunching | tools/simulation/orders-console.cpp | #736
 openttd_rust_list_token | tools/migration/script-list-comparison.cpp | #736
-openttd_rust_list_token | tools/migration/windows-abi.cpp | #736
 openttd_rust_live_node_append_edge | tools/migration/windows-abi/linkgraph.inc | #736
 openttd_rust_object_count | tools/simulation/object-spec-fixture.hpp | #736
 openttd_rust_object_indirectly_cleared_abi | tools/simulation/objects-console.cpp | #736
@@ -64,6 +63,7 @@ openttd_rust_signal_workset_probe | tools/simulation/signals-console.cpp | #565
 openttd_rust_station_acceptance | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_station_cargo_list_reserve | tools/simulation/orders-console.cpp | #736
 openttd_rust_station_cargo_list_truncate | tools/simulation/cargo-pool-fixture.hpp | #634
+openttd_rust_station_catchment_radius | tools/simulation/vehicle-record-fixture.hpp | #634
 openttd_rust_station_delete_oilrig | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_station_queue_push | src/tests/station_service.cpp | #634
 openttd_rust_station_queue_push | tools/simulation/vehicle-record-fixture.hpp | #634
