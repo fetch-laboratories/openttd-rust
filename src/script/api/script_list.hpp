@@ -37,6 +37,7 @@ private:
 protected:
 	/** Borrow storage for a synchronous derived-class reducer; never retain in Rust. */
 	OpenTTDScriptList *GetRustListOwner() const { return this->owner.get(); }
+	friend class ScriptIndustryType; // Fills the cargo lists it returns.
 	/** Own actual host scopes; Rust supplies every VM/control decision. */
 	class VMControl {
 		HSQUIRRELVM vm;
