@@ -340,6 +340,7 @@ mod bodies {
     /// bridge's speed; the order's speed of 160 limits the rest. The original model starts from
     /// the track speed of 200, the realistic one from the curve speed of 180.
     #[test]
+    #[expect(unsafe_code, reason = "stores to the fixture's ground cache")]
     fn current_max_speed_in_a_depot_and_on_a_bridge() {
         const BRIDGE_TYPE: u8 = 9;
         thread_local! {
@@ -370,7 +371,8 @@ mod bodies {
         map.set_m5(TILE, 1 << 7);
         map.set_m6(TILE, BRIDGE_TYPE << 2);
         let v = f.train();
-        v.vehicle().gcache().set_cached_max_track_speed(200);
+        // SAFETY: The fixture's live ground owner.
+        unsafe { (*v.vehicle().ground()).cache.cached_max_track_speed = 200 };
         v.vehicle().set_cur_speed(100);
         v.set_cached_max_curve_speed(180);
         crate::orders::current_order(v.vehicle()).set_max_speed(160);
@@ -384,9 +386,9 @@ mod bodies {
             ] {
                 v.set_track(track);
                 v.vehicle().set_vehstatus(if hidden {
-                    VehStates::from_element(VehState::Hidden)
+                    crate::vehicle_base::VehStates::from_element(VehState::Hidden)
                 } else {
-                    VehStates::default()
+                    crate::vehicle_base::VehStates::from_base(0)
                 });
                 assert_eq!(
                     f.game().get_current_max_speed(v),

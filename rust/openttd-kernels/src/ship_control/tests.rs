@@ -321,3 +321,158 @@ fn tick_times_the_controller() {
     assert_eq!((v.v.tick_counter(), v.v.running_ticks()), (1, 0));
     free(v);
 }
+
+/// `ReverseShip` turns the ship about where it is: the speed and the path cleared and both
+/// rotation coordinates narrowed from the position, all before the position update and the one
+/// viewport call. Saves do not hold the rotation coordinates.
+#[test]
+#[expect(unsafe_code, reason = "reads the test's live owner")]
+fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
+    static FAILED: AtomicU32 = AtomicU32::new(0);
+    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        FAILED.fetch_add(1, Ordering::Relaxed);
+    }
+    if crate::services_assert::isolate_test_check(
+        "ship_control::tests::reverse_ship_turns_about_and_remembers_its_narrowed_position",
+        record_failure,
+    ) {
+        return;
+    }
+    thread_local! {
+        static VIEWPORTS: Cell<u32> = const { Cell::new(0) };
+    }
+    extern "C" fn update_viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
+        let ship = Ship::of(v);
+        assert!(force_update && update_delta);
+        assert_eq!((v.direction(), v.cur_speed()), (Direction::DIR_SW, 0));
+        assert!(ship.path_empty());
+        let state = ship.s.as_ptr();
+        assert_eq!(
+            (
+                read_field!(state, fields.rotation_x_pos),
+                read_field!(state, fields.rotation_y_pos)
+            ),
+            // The `int16_t` narrowings of 32,768 and -32,769.
+            (-32_768, 32_767)
+        );
+        assert!(
+            !v.hash_tile_current().is_null(),
+            "after the position update"
+        );
+        VIEWPORTS.set(VIEWPORTS.get() + 1);
+    }
+    let _map = install_map();
+    let s = shared();
+    let leaves = Leaves {
+        update_viewport,
+        ..crate::test_tables::SHIP_LEAVES
+    };
+    let v = ship(TileIndex::from_base(6));
+    v.v.set_direction(Direction::DIR_NE);
+    v.v.set_cur_speed(33);
+    v.v.set_x_pos(32_768);
+    v.v.set_y_pos(-32_769);
+    v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
+    reverse_ship(&Tables::new(&leaves, &s), v);
+    assert_eq!(VIEWPORTS.get(), 1);
+    assert_eq!(FAILED.load(Ordering::Relaxed), 0);
+    crate::vehicle::occupancy::update_vehicle_tile_hash(v.v, std::ptr::null_mut());
+    free(v);
+}
+
+/// A broken-down ship's tick wraps its counters and counts the breakdown down, and ends before
+/// any order or position update: the cached path stays.
+#[test]
+fn a_broken_down_ship_keeps_its_path() {
+    let _map = install_map();
+    let s = shared();
+    let leaves = crate::test_tables::SHIP_LEAVES;
+    let v = ship(TileIndex::from_base(0));
+    v.v.set_tick_counter(u8::MAX);
+    v.v.set_running_ticks(u8::MAX);
+    v.v.set_current_order_time(-1);
+    v.v.set_breakdown_ctr(1);
+    v.v.set_breakdown_delay(5);
+    v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
+    assert!(tick(&Tables::new(&leaves, &s), v));
+    assert_eq!(
+        (
+            v.v.tick_counter(),
+            v.v.running_ticks(),
+            v.v.current_order_time()
+        ),
+        (0, 0, 0)
+    );
+    assert_eq!(v.v.breakdown_delay(), 4);
+    assert!(v.v.hash_tile_current().is_null());
+    assert_eq!(
+        v.with_path(|path| path.0.clone()),
+        [Trackdir::TRACKDIR_X_NE]
+    );
+    free(v);
+}
+
+/// `Ship::FindClosestDepot` on a sea of 512 by 256 tiles, whose tile indices exceed 65,535: a depot whose
+/// tile is no ship depot is none, nor is another company's, and the ship's own tile is one once
+/// it is a ship depot of its owner.
+#[test]
+#[expect(unsafe_code, reason = "stores to the child's depot")]
+fn find_closest_depot_takes_only_a_ship_depot_of_the_owner() {
+    if crate::services_assert::isolate_test_record(
+        "ship_control::tests::find_closest_depot_takes_only_a_ship_depot_of_the_owner",
+    ) {
+        return;
+    }
+    extern "C" fn water() -> *const crate::water::WaterServices {
+        thread_local! {
+            static WATER: crate::water::WaterServices = crate::water::fixture();
+        }
+        WATER.with(std::ptr::from_ref)
+    }
+    let tile = TileIndex::from_base(10 + 200 * 512);
+    let mut map = crate::map_func::fixture::TestMap::new(9, 8);
+    map.fill_tile_type(TileType::MP_WATER);
+    // The void border of a map with freeform edges, which holds no neighbours.
+    for i in 0..512 {
+        for (x, y) in [(i, 0), (i, 255), (0, i / 2), (511, i / 2)] {
+            map.set_tile_type(TileIndex::from_base(x + y * 512), TileType::MP_VOID);
+        }
+    }
+    let map = map.with_shared(|s| {
+        s.water_services = water;
+        s.movement = Box::leak(Box::new(crate::movement::MovementServices {
+            shared: Box::leak(Box::new(*s)),
+            ..crate::test_tables::MOVEMENT
+        }));
+    });
+    let leaves = crate::test_tables::SHIP_LEAVES;
+    let t = Tables::new(&leaves, map.shared());
+    let v = ship(tile);
+    v.v.set_owner(crate::company_type::CompanyID::from_base(3));
+    let depot =
+        crate::depot_base::openttd_rust_depot_new(crate::depot_type::DepotID::from_base(0x1234));
+    // SAFETY: The child's one live depot.
+    unsafe { (*depot).xy = tile + 4 };
+    assert!(!find_closest_depot(&t, v).found);
+    // SAFETY: As above.
+    unsafe { (*depot).xy = tile };
+    for (owner, found) in [(2, false), (3, true)] {
+        // `MakeShipDepot`'s south part along the Y axis.
+        let world = World::new(map.shared());
+        let _ = world.types.set_m1(tile, owner);
+        let _ = world.types.set_m5(tile, 3 << 4 | 1 << 1 | 1);
+        let closest = find_closest_depot(&t, v);
+        assert_eq!(closest.found, found, "owner {owner}");
+        if found {
+            assert_eq!(
+                (
+                    closest.location,
+                    closest.destination.base(),
+                    closest.reverse
+                ),
+                (tile, 0x1234, false)
+            );
+        }
+    }
+    assert_eq!(crate::services_assert::failure_count(), 0);
+}

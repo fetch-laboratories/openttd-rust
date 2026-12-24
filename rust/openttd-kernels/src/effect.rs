@@ -988,6 +988,11 @@ mod tests {
         shared.map = crate::map_func::fixture::statics();
         shared.industry_gfx = industry_gfx;
         shared.settings = Box::leak(Box::new(settings));
+        // `GetSlopePixelZ` reaches the map through the movement table's shared one.
+        shared.movement = Box::leak(Box::new(crate::movement::MovementServices {
+            shared: Box::leak(Box::new(shared)),
+            ..crate::test_tables::MOVEMENT
+        }));
         Tables {
             vehicles: Box::leak(Box::new(VehicleServices {
                 base_viewport: viewport,
@@ -1179,7 +1184,8 @@ mod tests {
             v.set_animation_state(u16::MAX);
             v.set_animation_substate(u8::MAX);
             observe(|o| *o = Observed::default());
-            let created = create_effect_vehicle(13, -9, 21, EffectVehicleType::from_underlying(r#type));
+            let created =
+                create_effect_vehicle(13, -9, 21, EffectVehicleType::from_underlying(r#type));
             assert_eq!(created.unwrap().vehicle(), record);
             v
         };
@@ -1210,7 +1216,11 @@ mod tests {
             );
             assert_eq!(v.record.tile(), TileIndex::from_base(0));
             // Only the bulldozer sets its animation, and only the bubble its `spritenum`.
-            let animation = if r#type == 8 { (0, 0) } else { (u16::MAX, u8::MAX) };
+            let animation = if r#type == 8 {
+                (0, 0)
+            } else {
+                (u16::MAX, u8::MAX)
+            };
             assert_eq!((v.animation_state(), v.animation_substate()), animation);
             assert_eq!(v.spritenum(), if r#type == 9 { 0 } else { 99 });
             observe(|o| {
@@ -1264,18 +1274,43 @@ mod tests {
         set_sequence(
             v,
             &[
-                PalSpriteID { sprite: 3738, pal: 17 },
-                PalSpriteID { sprite: 3740, pal: 19 },
+                PalSpriteID {
+                    sprite: 3738,
+                    pal: 17,
+                },
+                PalSpriteID {
+                    sprite: 3740,
+                    pal: 19,
+                },
             ],
         );
         assert!(v.tick(&t));
-        assert_eq!(sequence(v), (2, PalSpriteID { sprite: 3739, pal: 17 }));
+        assert_eq!(
+            sequence(v),
+            (
+                2,
+                PalSpriteID {
+                    sprite: 3739,
+                    pal: 17
+                }
+            )
+        );
         v.set_first_sprite(3740);
         v.record.set_progress(15);
         assert!(v.tick(&t));
-        assert_eq!(sequence(v), (1, PalSpriteID { sprite: 3737, pal: 0 }));
+        assert_eq!(
+            sequence(v),
+            (
+                1,
+                PalSpriteID {
+                    sprite: 3737,
+                    pal: 0
+                }
+            )
+        );
 
-        for (duration, alive, left) in [(0, true, u16::MAX), (1, false, 0), (u16::MAX, true, 65534)] {
+        for (duration, alive, left) in [(0, true, u16::MAX), (1, false, 0), (u16::MAX, true, 65534)]
+        {
             let v = effect(EffectVehicleType::EV_BREAKDOWN_SMOKE, 3740, u8::MAX);
             v.set_animation_state(duration);
             assert_eq!(v.tick(&t), alive, "duration {duration}");
@@ -1309,7 +1344,11 @@ mod tests {
         let t = tables(None);
         for (sprite, next) in [(u32::MAX, Some(0)), (3723, Some(3724)), (3724, None)] {
             let v = effect(EffectVehicleType::EV_EXPLOSION_LARGE, sprite, 3);
-            assert_eq!(v.tick(&t).then(|| v.first_sprite()), next, "sprite {sprite}");
+            assert_eq!(
+                v.tick(&t).then(|| v.first_sprite()),
+                next,
+                "sprite {sprite}"
+            );
         }
     }
 
@@ -1335,7 +1374,11 @@ mod tests {
                 assert_eq!(o.draws, draws, "z {z}, random {random}");
                 assert_eq!(o.sounds, if burst { vec![fail] } else { vec![] });
             });
-            assert_eq!(v.spritenum(), if burst { 5 } else { 1 }, "z {z}, random {random}");
+            assert_eq!(
+                v.spritenum(),
+                if burst { 5 } else { 1 },
+                "z {z}, random {random}"
+            );
             assert_eq!((v.record.z_pos(), v.animation_state()), (z + 1, 0));
         }
         assert!(!bubble(0, 0, 0, 5, 3).tick(&t));
@@ -1369,7 +1412,10 @@ mod tests {
             world.get_animated_tile_state(tile)
         };
         for (gfx, animated) in [
-            (IndustryGfx::GFX_BUBBLE_GENERATOR, AnimatedTileState::Deleted),
+            (
+                IndustryGfx::GFX_BUBBLE_GENERATOR,
+                AnimatedTileState::Deleted,
+            ),
             (IndustryGfx::GFX_BUBBLE_CATCHER, AnimatedTileState::Animated),
         ] {
             GFX.set(gfx);

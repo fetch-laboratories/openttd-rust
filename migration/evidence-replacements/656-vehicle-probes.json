@@ -1,0 +1,190 @@
+[
+  {
+    "retires": [
+      "source:src/tests/effectvehicle.cpp",
+      "source:src/tests/effect_protocol.hpp",
+      "ctest:Effect vehicles - native direct services and ownership",
+      "ctest:Effect vehicles - first sprite mutation and sequence replacement",
+      "ctest:Effect vehicles - all factory variants and relative terrain coordinates"
+    ],
+    "oracle": "The literals of the retired cases, carried unchanged: they restate effectvehicle.cpp of the pinned original 14ec60f248547d4d062a1160f0fc26d742319888 and were not regenerated. The fifth case of the file, \"Animated tiles - ordered queue and partial native load publication\", tests animation_save.hpp and moved unchanged to src/tests/session.cpp. The effect state defaults are on 656-vehicle-save-staging. Not carried: the creation through CreateEffectVehicle and CreateEffectVehicleRel, C++ facades whose only callers were these cases and which are deleted with them; and the deletion of an expired effect's shell, which the scheduler's own test observes.",
+    "observations": {
+      "Each of the twelve effect types starts with the original's sprite, progress, position, untouched members and, for the chimney smoke alone, one draw": [
+        "rust:lib:effect::tests::create_effect_vehicle_initialises_each_type_as_the_original"
+      ],
+      "A relative effect adds its offsets, and an effect above clamps only its terrain query": [
+        "rust:lib:effect::tests::relative_effects_offset_the_vehicle_and_effects_above_clamp_only_the_terrain_query"
+      ],
+      "The breakdown smoke steps its first sprite, replaces the sequence at the wrap and ends with its duration; the large explosion ends at its last sprite": [
+        "rust:lib:effect::tests::breakdown_smoke_steps_its_first_sprite_and_ends_with_its_duration",
+        "rust:lib:effect::tests::large_explosion_ends_after_its_last_sprite"
+      ],
+      "The bubble's burst by height or by one draw, its sounds, its end, and the animation of the bubble catcher alone": [
+        "rust:lib:effect::tests::floating_bubble_bursts_above_180_or_by_chance",
+        "rust:lib:effect::tests::absorbed_bubble_animates_only_the_bubble_catcher",
+        "rust:lib:effect::tests::bubble_tick_asks_for_the_industry_graphics_of_its_own_industry_tile"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:src/tests/roadvehicle.cpp",
+      "ctest:Road max speed - front reversal, later curve assignment and hidden bridges",
+      "ctest:Train record - native fields, canonical multihead links and indexed reuse",
+      "ctest:NewGRF cache - invalidation and indexed reuse",
+      "ctest:Road tick prologue - actual scalar places and nonfront entry",
+      "ctest:Road links - ground owners follow the current consist"
+    ],
+    "oracle": "The retired speed case restated RoadVehicle::GetCurrentMaxSpeed (roadveh_cmd.cpp of the pinned original 14ec60f248547d4d062a1160f0fc26d742319888) as a loop; the Rust test carries that loop over the same cases, with literals in place of the C++ helpers. The other cases compared C++ accessors with the Rust record they read. \"Vehicle resolver - boundary layouts and complete service table\" moved to src/tests/service_tables.cpp. Not carried: the identity of C++ accessors with record members, since each accessor is now one expression over the record; and the native NewGRFCache invalidation, an inline store of one member that vehicle_gui.cpp still calls.",
+    "observations": {
+      "The maximum speed over both acceleration models, every state of the front and of a part, their visibility and the part's direction": [
+        "rust:lib:road::tests::controller::current_max_speed_follows_the_original_loop_over_every_state"
+      ],
+      "A part that is not the front advances only its tick counter; a front wraps its three counters": [
+        "rust:lib:road::map_context_tests::articulated_tick_keeps_early_return_without_map_metadata",
+        "rust:lib:road::tests::controller::a_front_engine_s_tick_wraps_its_counters"
+      ],
+      "New records hold the original's defaults and own their states, at a reused index too": [
+        "rust:lib:vehicle_base::record_tests::a_new_record_holds_the_states_of_its_type_with_their_original_defaults",
+        "rust:lib:vehicle_base::record_tests::a_deleted_record_frees_each_of_its_states_once"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Base vehicle scheduler - session tick reaches a pooled vehicle",
+      "ctest:Vehicle maintenance - native scalar reads and stores",
+      "ctest:Train speed - depot break and wormhole limits",
+      "source:src/tests/follower_fixture.hpp"
+    ],
+    "oracle": "The literals of the retired cases, carried unchanged, from vehicle.cpp and train_cmd.cpp of the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. The scheduler case observed the production table's pool binding, which every play scenario exercises. The three layout cases, with the resolver's, moved to src/tests/service_tables.cpp under their names. Not carried: the C++ facades AgeVehicle, EconomyAgeVehicle, DecreaseVehicleValue and Vehicle::HandleBreakdown, whose only callers were these cases and which are deleted with them. follower_fixture.hpp served the train cases alone; the kept assertion case builds what it needs in src/tests/train.cpp.",
+    "observations": {
+      "The scheduler's walk over the pool ticks each vehicle and runs its post-Tick body": [
+        "rust:lib:vehicle::scheduler::tests::pool::tick_dispatches_each_body_and_its_timing_scope_ends_before_the_post_tick_body"
+      ],
+      "Ages saturate, the value decays, and a breakdown counts down by the vehicle's type and tick, waits while loading and never stops an aircraft": [
+        "rust:lib:vehicle::maintenance::tests::ages_saturate_and_value_decays",
+        "rust:lib:vehicle::maintenance::tests::breakdown_cadence_rereads_and_countdown"
+      ],
+      "A train's maximum speed in a depot and on a bridge, visible and hidden, under both acceleration models": [
+        "rust:lib:train::tests::bodies::current_max_speed_in_a_depot_and_on_a_bridge"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:tools/migration/windows-abi/road.inc",
+      "source:tools/migration/windows-abi/vehicle_tables.inc",
+      "source:tools/migration/controller-orders.hpp",
+      "source:tools/migration/engine-pool.hpp",
+      "source:tools/migration/vehicle-callbacks.hpp"
+    ],
+    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. The road path calls of windows-abi.cpp retired with this probe; the path's order is observed by its load. The bay frame with an order that is no station, the effect before the speed update and the crash animation are observed by scenarios.",
+    "observations": {
+      "The caches take the callback results, the engine's properties when a callback fails, and report an invalid length once": [
+        "rust:lib:road::tests::controller::update_cache_takes_the_callback_results_or_the_engine_s_properties"
+      ],
+      "The running cost takes the callback's factor or the engine's": [
+        "rust:lib:engine_capabilities::tests::costs_price_the_callback_result_or_the_property"
+      ],
+      "A tick wraps the front's counters and advances only the tick counter of another part": [
+        "rust:lib:road::tests::controller::a_front_engine_s_tick_wraps_its_counters",
+        "rust:lib:road::map_context_tests::articulated_tick_keeps_early_return_without_map_metadata"
+      ],
+      "A moving or partly entered chain gets an order to its depot, and only a parked one is serviced": [
+        "rust:lib:road::tests::controller::only_a_stationary_chain_wholly_in_the_depot_is_serviced"
+      ],
+      "A new destination clears the path, and a path keeps its elements in order": [
+        "rust:lib:road::set_dest_tile_tests::set_dest_tile_clears_the_path_only_for_a_new_destination",
+        "rust:lib:saveload::vehicle_sl::tests::road_path_vectors_load_reversed_and_unequal_ones_are_ignored"
+      ],
+      "Bay frames, visual effects and the crash animation in play": [
+        "scenario:roads-depot-service",
+        "scenario:effects-emission",
+        "scenario:roads-crash-expiry"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:tools/migration/windows-abi/ship.inc"
+    ],
+    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. The reverse search itself is observed by the ship search tests against the pinned original.",
+    "observations": {
+      "A reversal narrows the rotation position, clears the path and the speed, and updates the position before the viewport": [
+        "rust:lib:ship_control::tests::reverse_ship_turns_about_and_remembers_its_narrowed_position"
+      ],
+      "A broken-down ship keeps its path and wraps its counters": [
+        "rust:lib:ship_control::tests::a_broken_down_ship_keeps_its_path"
+      ],
+      "The depot search takes only a ship depot of the owner, at a tile above 65,535": [
+        "rust:lib:ship_control::tests::find_closest_depot_takes_only_a_ship_depot_of_the_owner"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:tools/migration/windows-abi/aircraft.inc",
+      "source:tools/migration/aircraft-boundary.hpp"
+    ],
+    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. ",
+    "observations": {
+      "Speed, cargo age and range take the callback results or the engine's properties": [
+        "rust:lib:aircraft::tests::update_aircraft_cache_takes_the_callback_results_or_the_engine_s_properties"
+      ],
+      "A disaster vehicle's flight levels and its own flags": [
+        "rust:lib:aircraft::tests::a_disaster_flies_at_an_aeroplane_s_level_with_its_own_flags"
+      ],
+      "The aircraft moves, then its shadow with the aircraft's sprites, then its rotor": [
+        "rust:lib:aircraft::tests::set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor"
+      ],
+      "A tick advances the aircraft's counters, and new states hold the original's defaults": [
+        "rust:lib:aircraft::tests::tick_times_a_normal_aircraft_only",
+        "rust:lib:vehicle_base::record_tests::a_new_record_holds_the_states_of_its_type_with_their_original_defaults"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:tools/migration/aircraft-range.cpp",
+      "source:tools/migration/aircraft-range-company.cpp"
+    ],
+    "oracle": "The probe compared Rust with the unchanged AircraftHandleDestTooFar and AircraftEventHandler of the pinned original's aircraft_cmd.cpp over 800 cases. The Rust test restates their condition over the same cases. Before the probe was deleted, the restatement was compared with those bodies, extracted from the pin and compiled over the probe's stand-ins: all 800 cases agreed on the flag and on the four message counts. The event itself and its owner's queue are observed separately.",
+    "observations": {
+      "The \"destination too far\" transition and its window, event, news and deletion calls over 800 cases": [
+        "rust:lib:aircraft::tests::event_handler_reports_a_destination_out_of_range_once"
+      ],
+      "The event's receiver and the advice's text": [
+        "rust:lib:aircraft::tests::aircraft_handle_dest_too_far_raises_the_original_event_and_advice"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:tools/migration/windows-abi/disaster.inc"
+    ],
+    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. The subsidence ran over rail that a train protected; the Rust test uses sea, which DisasterClearSquare leaves alone as well.",
+    "observations": {
+      "The daily counter and its draws, the subsidence's four draws and its town, and no vehicle without room for each of the seven other disasters": [
+        "rust:lib:disaster::tests::daily_timer_counts_down_then_starts_a_disaster_of_the_year"
+      ],
+      "The rotor's sprite steps every second tick, after the position update": [
+        "rust:lib:disaster::tests::helicopter_rotors_step_their_sprite_every_second_tick"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:tools/migration/windows-abi/vehicle_maintenance.inc"
+    ],
+    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. ",
+    "observations": {
+      "A negative value decays by its rounded share, and dirties the details once": [
+        "rust:lib:vehicle::maintenance::tests::ages_saturate_and_value_decays"
+      ],
+      "Renewal four months early, and the renew setting's refusal": [
+        "rust:lib:vehicle::maintenance::tests::needs_autorenewing_asserts_the_owner"
+      ]
+    }
+  }
+]

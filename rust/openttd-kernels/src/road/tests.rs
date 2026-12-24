@@ -1300,22 +1300,16 @@ mod controller {
             DEPOT,
             crate::road_map::RoadTileType::Depot.to_underlying() << 6,
         );
-        let f = service_fixture();
+        let mut f = service_fixture();
         let engine = Box::leak(Box::new(crate::engine::Lifecycle::default()));
         engine.reliability = 0x9876;
-        let f = Fixture {
-            leaves: Box::leak(Box::new(Leaves {
-                vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
-                    engine_pool: crate::test_kit::TestEngines::one(
-                        crate::engine_type::EngineID::from_base(0),
-                        engine,
-                    ),
-                    ..*f.game().vs
-                })),
-                ..*f.leaves
+        f.leaves = Box::leak(Box::new(Leaves {
+            vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
+                engine_pool: crate::test_kit::TestEngines::one(tables::PLAIN_ENGINE, engine),
+                ..*f.game().vs
             })),
-            record: f.record,
-        };
+            ..*f.leaves
+        }));
         crate::timer_game_common::set_economy_date(
             crate::timer_game_economy::EconomyDate::from_base(0x0102_0304),
         );
@@ -1335,6 +1329,7 @@ mod controller {
         {
             DEPOT_ORDERS.set(0);
             for (v, state) in [(front, IN_DEPOT), (tail, tail_state)] {
+                v.set_engine_type(tables::PLAIN_ENGINE);
                 v.set_tile(DEPOT);
                 v.set_cur_speed(speed);
                 v.set_date_of_last_service(crate::timer_game_economy::EconomyDate::from_base(0));
@@ -1351,7 +1346,10 @@ mod controller {
             // SAFETY: The front's live order and road states.
             unsafe {
                 (*(*f.record).orders).current_order = crate::orders::Order::default();
-                (*front.road()).path = vec![PathElement { trackdir: 10, tile: 10815 }];
+                (*front.road()).path = vec![PathElement {
+                    trackdir: 10,
+                    tile: 10815,
+                }];
             }
             f.game().check_if_road_veh_needs_service(Part::of(front));
             let case = format!("speed {speed}, tail state {tail_state}");
@@ -1399,7 +1397,7 @@ mod controller {
         let v = VehicleRef::of(f.record);
         v.set_breakdown_ctr(1);
         for (status, running) in [
-            (VehStates::default(), 0),
+            (VehStates::from_base(0), 0),
             (VehStates::from_element(VehState::Stopped), u8::MAX),
         ] {
             v.set_vehstatus(status);
@@ -1580,6 +1578,7 @@ mod controller {
     /// every part and ends the loop, a later curve replaces the limit instead of lowering it,
     /// and only a visible part in the wormhole takes the bridge's.
     #[test]
+    #[expect(unsafe_code, reason = "stores to the front's ground cache")]
     fn current_max_speed_follows_the_original_loop_over_every_state() {
         const BRIDGE_TYPE: u8 = 9;
         const WORMHOLE: u8 = 0xFF; // `RVSB_WORMHOLE`
@@ -1611,7 +1610,7 @@ mod controller {
             if hidden {
                 VehStates::from_element(VehState::Hidden)
             } else {
-                VehStates::default()
+                VehStates::from_base(0)
             }
         };
         for (model, state) in (0..2).flat_map(|m| (0..=u8::MAX).map(move |s| (m, s))) {
@@ -1623,7 +1622,8 @@ mod controller {
             for part_state in 0..=u8::MAX {
                 part.set_state(part_state);
                 let track = u16::from(part_state) * 257;
-                front.v.gcache().set_cached_max_track_speed(track);
+                // SAFETY: The front's live ground owner.
+                unsafe { (*front.v.ground()).cache.cached_max_track_speed = track };
                 for case in 0..8_u8 {
                     let hidden = [case & 1 != 0, case & 2 != 0];
                     let direction = case >> 2;

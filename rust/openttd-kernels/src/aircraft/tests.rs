@@ -478,3 +478,432 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
         )]
     );
 }
+
+#[cfg(test)]
+thread_local! {
+    /// The resolver table of the tests whose aircraft have [`fly_tables`]'s engine.
+    static RESOLVER: std::cell::Cell<*const crate::newgrf_vehicle::Services> =
+        const { std::cell::Cell::new(std::ptr::null()) };
+    /// The answer of the speed callback; every other property callback fails.
+    static SPEED: std::cell::Cell<u16> =
+        const { std::cell::Cell::new(crate::newgrf_callbacks::CALLBACK_FAILED) };
+    /// The aircraft, its shadow and its rotor, and the viewport calls they have had.
+    static PARTS: std::cell::RefCell<(Vec<crate::vehicle::VehicleRef>, Vec<&'static str>)> =
+        const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+}
+extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
+    RESOLVER.get()
+}
+#[expect(unsafe_code, reason = "reads the evaluating record")]
+extern "C" fn answer_property(
+    _: *const crate::newgrf_spritegroup::SpriteGroup,
+    ro: *mut crate::newgrf_spritegroup::ResolverObject,
+) -> crate::newgrf_spritegroup::ResultValue {
+    use crate::newgrf_spritegroup::ResolverResult;
+    // SAFETY: The evaluator passes its live record.
+    let property = unsafe { (*ro).callback_param1 };
+    assert!(
+        matches!(property, 0x0C | 0x1C | 0x1F),
+        "property {property:#x}"
+    );
+    let speed = SPEED.get();
+    if property != 0x0C || speed == crate::newgrf_callbacks::CALLBACK_FAILED {
+        return ResolverResult::Monostate.into();
+    }
+    ResolverResult::CallbackResult(speed).into()
+}
+extern "C" fn property_groups() -> *const crate::newgrf_spritegroup::Services {
+    static TABLE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *TABLE.get_or_init(|| {
+        std::ptr::from_ref(crate::test_kit::leak(
+            crate::newgrf_spritegroup::native_table(answer_property),
+        )) as usize
+    }) as *const _
+}
+/// The leaf table over `shared` of an aircraft whose engine has speed 37, a cargo age period of
+/// 71 and a range of 41, each with a property callback.
+fn fly_tables(shared: &'static Services) -> Leaves {
+    use crate::engine_type::EngineID;
+    use crate::vehicle_type::VehicleType;
+    let mut engine = crate::engine::Lifecycle::default();
+    engine.r#type = VehicleType::VEH_AIRCRAFT;
+    engine.vehicle_info_type = VehicleType::VEH_AIRCRAFT;
+    engine.vehicle_info = crate::engine::records::VehicleInfo {
+        aircraft: crate::engine::records::AircraftVehicleInfo {
+            max_speed: 37,
+            max_range: 41,
+            ..Default::default()
+        },
+    };
+    engine.info.cargo_age_period = 71;
+    let engine: *mut _ = Box::leak(Box::new(engine));
+    crate::newgrf_vehicle::give_test_group(engine);
+    let pool = crate::test_kit::TestEngines::one(EngineID::from_base(0), engine);
+    RESOLVER.set(crate::test_kit::leak(
+        crate::newgrf_vehicle::TEST_TABLE
+            .with_capabilities(crate::test_kit::leak(
+                crate::engine_capabilities::test_table_with_shared(shared).with_pool(pool),
+            ))
+            .with_sprite_groups(property_groups),
+    ));
+    let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
+    leaves.shared = shared;
+    leaves.vehicle = crate::test_kit::leak(crate::vehicle::VehicleServices {
+        engine_pool: pool,
+        newgrf: resolver,
+        orders: crate::vehicle::lifecycle::tests::tables::orders,
+        ..crate::test_tables::VEHICLE
+    });
+    leaves
+}
+/// An aircraft of `parts` parts, of engine 0, which its test leaks.
+fn aircraft_of_parts(parts: usize) -> Vehicle {
+    let front = aircraft();
+    front
+        .base()
+        .set_engine_type(crate::engine_type::EngineID::from_base(0));
+    let mut last = front.base();
+    for _ in 1..parts {
+        let part = aircraft().base();
+        part.set_engine_type(crate::engine_type::EngineID::from_base(0));
+        crate::vehicle::lifecycle::tests::tables::link(last, part);
+        last = part;
+    }
+    front
+}
+
+/// `UpdateAircraftCache`: a speed callback's answer converts by 128 / 10, and a failed one takes
+/// the engine's speed; the aircraft and its shadow each take the engine's cargo age period, and
+/// the range, squared as well, the engine's.
+#[test]
+fn update_aircraft_cache_takes_the_callback_results_or_the_engine_s_properties() {
+    let _store = crate::newgrf_spritegroup::temp_store_lock();
+    let leaves = fly_tables(shared());
+    // SAFETY: The leaked tables outlive the test.
+    let w = unsafe { World::<false>::new(&raw const leaves) };
+    let v = aircraft_of_parts(2);
+    let shadow = v.base().next().unwrap();
+    for (answer, speed) in [(200, 2560), (crate::newgrf_callbacks::CALLBACK_FAILED, 37)] {
+        SPEED.set(answer);
+        w.update_aircraft_cache(v, true);
+        assert_eq!(v.base().cached_max_speed(), speed);
+        assert_eq!((v.cached_max_range(), v.cached_max_range_sqr()), (41, 1681));
+        assert_eq!(v.base().cached_cargo_age_period(), 71);
+        assert_eq!(shadow.cached_cargo_age_period(), 71);
+    }
+}
+
+/// `GetAircraftFlightLevelBounds` and `GetAircraftFlightLevel` of a disaster vehicle, whose
+/// record has no aircraft state: subtype 0 is no helicopter to them, and the correction flag is
+/// kept in the disaster's own flags.
+#[test]
+#[expect(unsafe_code, reason = "passes the test's own flags byte")]
+fn a_disaster_flies_at_an_aeroplane_s_level_with_its_own_flags() {
+    use crate::vehicle_type::VehicleType;
+    let _map = crate::map_func::fixture::TestMap::new(6, 6);
+    let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
+    leaves.shared = crate::test_kit::leak(Services {
+        map: crate::map_func::fixture::statics(),
+        ..crate::test_tables::SHARED
+    });
+    leaves.vehicle = &crate::test_tables::VEHICLE;
+    let v = crate::vehicle::VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
+        std::ptr::null_mut(),
+        VehicleType::VEH_DISASTER,
+    ));
+    v.set_direction(Direction::DIR_S);
+    v.set_cached_max_speed(1);
+    let (mut min, mut max) = (0, 0);
+    super::get_aircraft_flight_level_bounds(&leaves, v, Some(&mut min), Some(&mut max));
+    assert_eq!((min, max), (30, 270));
+    let mut flags = 0;
+    for (takeoff, level) in [(false, 1), (true, 2)] {
+        // SAFETY: The test's own byte, which nothing else reaches during the call.
+        let z = unsafe { super::get_aircraft_flight_level(&leaves, v, &raw mut flags, takeoff) };
+        // `VAF_IN_MIN_HEIGHT_CORRECTION` is bit 2.
+        assert_eq!((z, flags), (level, 4));
+    }
+}
+
+/// `SetAircraftPosition` of a helicopter at (1, 0, 1): the aircraft's viewport, its rotor image,
+/// then the shadow on the ground with the aircraft's sprites and no palette, then the rotor five
+/// pixels above. Each part has its place and sprites before its own viewport call.
+#[test]
+#[expect(unsafe_code, reason = "stores to and reads the test's own records")]
+fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
+    use crate::gfx_type::PalSpriteID;
+    use crate::vehicle::VehicleRef;
+    extern "C" fn viewport(_: Vehicle) {
+        moved("aircraft", 0, (1, 0, 1));
+    }
+    extern "C" fn rotor_image(_: Vehicle) {
+        PARTS.with_borrow_mut(|(_, calls)| calls.push("rotor image"));
+    }
+    extern "C" fn base_viewport(v: VehicleRef) {
+        if PARTS.with_borrow(|(parts, _)| parts[1] == v) {
+            // SAFETY: The test's live shadow.
+            let sprites = unsafe { (*v.0.as_ptr()).sprite_seq };
+            assert_eq!(sprites.count, 2);
+            let sprite = |sprite, pal| PalSpriteID { sprite, pal };
+            assert_eq!(
+                sprites.seq[..3],
+                [sprite(1001, 0), sprite(1002, 0), sprite(2003, 63)]
+            );
+            moved("shadow", 1, (1, 0, 0));
+        } else {
+            moved("rotor", 2, (1, 0, 1 + 5));
+        }
+    }
+    fn moved(name: &'static str, part: usize, position: (i32, i32, i32)) {
+        PARTS.with_borrow_mut(|(parts, calls)| {
+            let v = parts[part];
+            assert_eq!((v.x_pos(), v.y_pos(), v.z_pos()), position, "{name}");
+            calls.push(name);
+        });
+    }
+    if crate::services_assert::isolate_test_record(
+        "aircraft::tests::set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor",
+    ) {
+        return;
+    }
+    let map = crate::map_func::fixture::TestMap::new(6, 6);
+    let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
+    leaves.shared = shared_over(&map);
+    leaves.vehicle = crate::test_kit::leak(crate::vehicle::VehicleServices {
+        base_viewport,
+        ..crate::test_tables::VEHICLE
+    });
+    leaves.viewport = viewport;
+    leaves.rotor_image = rotor_image;
+    let v = aircraft_of_parts(3);
+    v.base()
+        .set_subtype(super::AircraftSubType::AIR_HELICOPTER.to_underlying());
+    let shadow = v.base().next().unwrap();
+    for (part, first, palette, count) in [(v.base(), 1001, 51, 2), (shadow, 2001, 61, 3)] {
+        // SAFETY: The test's live records.
+        let sprites = unsafe { &mut (*part.0.as_ptr()).sprite_seq };
+        for i in 0..3 {
+            sprites.seq[i as usize] = PalSpriteID {
+                sprite: first + i,
+                pal: palette + i,
+            };
+        }
+        sprites.count = count;
+    }
+    PARTS.set((vec![v.base(), shadow, shadow.next().unwrap()], Vec::new()));
+    // SAFETY: The leaked tables outlive the test.
+    let w = unsafe { World::<false>::new(&raw const leaves) };
+    w.set_aircraft_position(v, 1, 0, 1);
+    assert_eq!(
+        PARTS.take().1,
+        ["aircraft", "rotor image", "shadow", "rotor"]
+    );
+    assert_eq!(take_checks(), []);
+}
+/// A shared table over `map`, whose movement table reaches the same map.
+fn shared_over(map: &crate::map_func::fixture::TestMap) -> &'static Services {
+    crate::test_kit::leak(Services {
+        movement: crate::test_kit::leak(crate::movement::MovementServices {
+            shared: crate::test_kit::leak(*map.shared()),
+            ..crate::test_tables::MOVEMENT
+        }),
+        ..*map.shared()
+    })
+}
+
+/// `AircraftEventHandler`'s "destination too far" test, over the ranges, distances, states,
+/// flags and valid stations the pinned bodies were compared on. In the air, `ENDTAKEOFF` to
+/// `HELIENDLANDING`, the flag is cleared. On the ground an aircraft with a range compares it with
+/// the squared distance of the two airports, and keeps the flag when either station is invalid.
+/// A change of the flag marks the start/stop button; setting it also raises the event and the
+/// advice, and clearing it deletes the advice.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "sets up the child's stations, airport and orders"
+)]
+fn event_handler_reports_a_destination_out_of_range_once() {
+    use crate::news_func::testing::Effect;
+    use crate::order_type::OrderType;
+    use crate::station_type::{StationFacilities, StationFacility, StationID};
+    use crate::tile_type::TileIndex;
+    use crate::vehicle::lifecycle::tests::tables;
+    extern "C" fn local() -> u8 {
+        3
+    }
+    extern "C" fn moving(_: *const c_void, _: u8) -> AirportMovingData {
+        AirportMovingData {
+            x: 0,
+            y: 0,
+            flags: AirportMovingDataFlags::from_base(0),
+            direction: Direction::DIR_N,
+        }
+    }
+    extern "C" fn node(apc: *const c_void, _: u8) -> *const c_void {
+        apc
+    }
+    extern "C" fn no_next(_: *const c_void) -> *const c_void {
+        std::ptr::null()
+    }
+    extern "C" fn no_blocks(_: *const c_void) -> crate::airport::AirportBlocks {
+        crate::airport::AirportBlocks::default()
+    }
+    extern "C" fn one(_: *const c_void) -> u8 {
+        1
+    }
+    extern "C" fn entry(_: *const c_void, _: u8) -> u8 {
+        0
+    }
+    if crate::services_assert::isolate_test_record(
+        "aircraft::tests::event_handler_reports_a_destination_out_of_range_once",
+    ) {
+        return;
+    }
+    let _ai = crate::ai::tests::Fixture::new();
+    crate::ai::tests::company(3, true);
+    let _store = crate::newgrf_spritegroup::temp_store_lock();
+    SPEED.set(crate::newgrf_callbacks::CALLBACK_FAILED);
+    let map = crate::map_func::fixture::TestMap::new(6, 6);
+    // Any live address names the one state machine.
+    let fsm: *const c_void = std::ptr::from_ref(crate::test_kit::leak(0_u8)).cast();
+    // SAFETY: The child's own static array of specs.
+    unsafe {
+        let spec = crate::newgrf_airport::AirportSpec::get_without_override(0);
+        (*spec).fsm = fsm;
+        (*spec).enabled = true;
+        (*spec).grf_prop.override_id =
+            u16::from(crate::airport::AirportTypes::AT_INVALID.to_underlying());
+    }
+    let v = aircraft_of_parts(2);
+    let b = v.base();
+    b.set_subtype(super::AircraftSubType::AIR_AIRCRAFT.to_underlying());
+    b.set_owner(crate::company_type::CompanyID::from_base(3));
+    b.set_direction(Direction::DIR_N);
+    // The list's one order, to station 1, is the current one, so that it stays unchanged.
+    let order = crate::orders::Order::new(
+        OrderType::OT_GOTO_STATION.to_underlying(),
+        0,
+        crate::order_type::DestinationID::from_base(1),
+    );
+    let list = crate::orders::openttd_rust_order_list_new();
+    // SAFETY: The test's live record and list.
+    unsafe {
+        crate::orders::openttd_rust_order_vector_insert(
+            &raw mut (*list).orders,
+            0,
+            &raw const order,
+        );
+        (*list).num_manual_orders = 1;
+        (*list).num_vehicles = 1;
+        let orders = (*b.0.as_ptr()).orders;
+        (*orders).orders = list;
+        (*orders).current_order = order;
+    }
+
+    let mut cases = 0;
+    for (destination, validity) in [0_u32, 1, 4, 8]
+        .into_iter()
+        .flat_map(|d| (0..4_u8).map(move |v| (d, v)))
+    {
+        let mut stations = crate::test_kit::TestStations::new();
+        for (id, tile) in [(0, 0), (1, destination)] {
+            if validity >> id & 1 == 0 {
+                continue;
+            }
+            stations.add(StationID::from_base(id), |st| {
+                crate::base_station_base::set_owner(st, b.owner());
+                crate::base_station_base::set_facilities(
+                    st,
+                    StationFacilities::from_element(StationFacility::Airport),
+                );
+                super::Airport::set_area(
+                    st,
+                    crate::tilearea::TileArea::new(TileIndex::from_base(tile), 7, 7),
+                );
+                super::Airport::set_type(st, 0);
+                super::Airport::set_rotation(st, Direction::DIR_N);
+            });
+        }
+        let mut shared = *shared_over(&map);
+        shared.station_pool = stations.slot();
+        shared.local_company = local;
+        let shared = crate::test_kit::leak(shared);
+        let mut airports = crate::newgrf_airport::Services::with_shared(shared);
+        airports.dummy_fta = fsm;
+        crate::newgrf_airport::exchange(crate::test_kit::leak(airports));
+        let mut leaves = fly_tables(shared);
+        leaves.airport_elements = one;
+        leaves.airport_entry = entry;
+        leaves.fta_blocks = no_blocks;
+        leaves.fta_heading = crate::test_tables::const_default1;
+        leaves.fta_next = no_next;
+        leaves.fta_next_position = crate::test_tables::const_default1;
+        leaves.fta_position = crate::test_tables::const_default1;
+        leaves.moving = moving;
+        leaves.node = node;
+        leaves.viewport = crate::test_tables::noop1;
+        // SAFETY: `fly_tables` leaks the vehicle table it names.
+        let vehicles = crate::test_kit::leak(unsafe {
+            crate::vehicle::VehicleServices {
+                base_viewport: crate::test_tables::noop1,
+                ..*leaves.vehicle
+            }
+        });
+        leaves.vehicle = vehicles;
+        tables::bind_scheduler(
+            vehicles,
+            crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,
+        );
+        // SAFETY: The table outlives its use below.
+        let w = unsafe { World::<false>::new(&raw const leaves) };
+        for (range, state, flag) in [0, 1, 16, 64, u32::MAX].into_iter().flat_map(|r| {
+            [1, 10, 12, 14, 18]
+                .into_iter()
+                .flat_map(move |s| [0, 1].map(|f| (r, s, f)))
+        }) {
+            v.set_cached_max_range_sqr(range);
+            v.set_state(state);
+            v.set_flags(flag);
+            v.set_targetairport(StationID::from_base(0));
+            v.set_pos(0);
+            v.set_previous_pos(0);
+            b.set_coordinates(0, 0, 1);
+            b.set_cur_speed(0);
+            crate::news_func::testing::take();
+            crate::window_func::testing::take();
+            assert!(w.aircraft_event_handler(v, 0));
+
+            let too_far = if (12..=18).contains(&state) {
+                false
+            } else if range != 0 && validity == 3 {
+                destination * destination > range
+            } else {
+                flag == 1
+            };
+            let (set, cleared) = (too_far && flag == 0, !too_far && flag == 1);
+            let case = format!(
+                "range {range}, destination {destination}, state {state}, flag {flag}, validity {validity}"
+            );
+            assert_eq!(v.flags() & 1, u8::from(too_far), "{case}");
+            let news = crate::news_func::testing::take();
+            let count = |of: fn(&Effect) -> bool| news.iter().filter(|e| of(e)).count();
+            assert_eq!(
+                (
+                    count(|e| matches!(e, Effect::ScriptEventNew(_))),
+                    count(|e| matches!(e, Effect::News { .. })),
+                    count(|e| matches!(e, Effect::DeleteVehicleNews(17, _))),
+                ),
+                (usize::from(set), usize::from(set), usize::from(cleared)),
+                "{case}"
+            );
+            assert_eq!(
+                crate::window_func::testing::take().len(),
+                usize::from(set || cleared),
+                "{case}"
+            );
+            cases += 1;
+        }
+    }
+    assert_eq!(cases, 800);
+    assert_eq!(take_checks(), []);
+}

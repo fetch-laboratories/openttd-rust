@@ -2111,7 +2111,7 @@ class CompileCheckTests(unittest.TestCase):
             self.assertNotIn("PROBE_COMPILE_ONLY", env)
 
     def test_each_family_with_scenario_probes_builds_them_linked(self) -> None:
-        # #1104: aircraft's range probe compiled only inside its scenario, so
+        # #1104: a family's probe compiled only inside its scenario, so
         # #1035, #1087 and #1102 failed on CI after a passing preflight.
         check = tool("compile-check")
         family = SimpleNamespace(__name__="simulation.p")
@@ -2128,8 +2128,8 @@ class CompileCheckTests(unittest.TestCase):
         self.assertEqual([check.adapter_job(name) for name in names], [True, False])
 
     def test_a_scenario_probe_that_does_not_compile_fails_the_check(self) -> None:
-        # #1102: a removed forward declaration broke aircraft-range.cpp's
-        # compile; the family's probes() is the compile its scenario runs.
+        # #1102: a removed forward declaration broke a probe's compile; the
+        # family's probes() is the compile its scenario runs.
         check = tool("compile-check")
         import probe
 
@@ -2222,13 +2222,12 @@ class CompileCheckTests(unittest.TestCase):
         # probe.compile, the one compiler boundary both use.
         check = tool("compile-check")
         import probe
-        from simulation import aircraft, clocks, registry
+        from simulation import clocks, registry
 
         import migration
 
         build = REPO / "build-rust"
         scenarios = {
-            "aircraft": lambda f, env: aircraft.finite_range_probe(f, build, env),
             "clocks": clocks.native_probes,
         }
         families = {m.__name__.rsplit(".", 1)[-1]: m for m in registry.probe_modules()}
@@ -2265,9 +2264,6 @@ class CompileCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             reference = Path(d) / "reference/src"
             (reference / "timer").mkdir(parents=True)
-            (reference / "aircraft_cmd.cpp").write_text(
-                "static void AircraftHandleDestTooFar(){}\nbool Aircraft::Tick()"
-            )
             for clock, start in (
                 ("common", "#define M("),
                 ("calendar", "TimerGameCalendar::Year TimerGame"),
@@ -2359,7 +2355,7 @@ class CompileCheckTests(unittest.TestCase):
     ) -> None:
         # #1104: the check builds a family's C++ through its adapter() or
         # probes(). A harness source compiled anywhere else in a scenario
-        # family is compiled first on CI, as aircraft-range.cpp was.
+        # family is compiled first on CI.
         import ast
 
         from simulation import registry

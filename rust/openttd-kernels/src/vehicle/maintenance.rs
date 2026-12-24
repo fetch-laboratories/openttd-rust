@@ -1376,6 +1376,11 @@ mod tests {
         }
         assert!(f.breakdown(VehicleType::VEH_TRAIN, 1, 4, 3));
         assert_eq!(native().breakdown_delay, 2);
+        // A road vehicle does so every second tick.
+        for (tick, left) in [(2, 4), (3, 5)] {
+            assert!(f.breakdown(VehicleType::VEH_ROAD, 1, tick, 5));
+            assert_eq!(native().breakdown_delay, left, "road tick {tick}");
+        }
         // A road vehicle's last delay ends the breakdown.
         assert!(f.breakdown(VehicleType::VEH_ROAD, 1, 2, 1));
         assert_eq!((v.breakdown_ctr(), native().breakdown_delay), (0, 0));

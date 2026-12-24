@@ -518,3 +518,172 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 extern "C" fn company_identity() -> *const crate::company_identity::Services {
     IDENTITY.get()
 }
+
+#[cfg(test)]
+thread_local! {
+    /// The draws still to answer, before [`RANDOM`]'s value repeats.
+    static SCRIPT: RefCell<std::collections::VecDeque<u32>> =
+        const { RefCell::new(std::collections::VecDeque::new()) };
+}
+extern "C" fn scripted_random(context: *mut std::ffi::c_void) -> u32 {
+    let next = random(context);
+    SCRIPT.with_borrow_mut(|script| script.pop_front().unwrap_or(next))
+}
+/// The service table of the daily timer over this thread's map, with `disasters` as the
+/// setting and `can_allocate` as the vehicle pool's answer.
+fn daily_services(
+    disasters: &'static Cell<bool>,
+    can_allocate: extern "C" fn(usize) -> bool,
+) -> &'static Services {
+    let mut shared = crate::services::fixture(ptr::null_mut(), scripted_random);
+    shared.map = fixture::statics();
+    shared.settings = leak(crate::settings_type::SettingAddresses {
+        disasters: disasters.as_ptr().cast_const(),
+        ..crate::settings_type::SettingAddresses::NULL
+    });
+    leak(Services {
+        identity: crate::test_kit::no_companies(),
+        shared: leak(shared),
+        vehicles: leak(crate::vehicle::VehicleServices {
+            can_allocate,
+            ..*vehicles()
+        }),
+        ..crate::test_tables::DISASTER
+    })
+}
+/// One day of the timer, with the delay at `delay`; returns the delay after it and its draws.
+#[expect(unsafe_code, reason = "the child's own counter and tables")]
+fn daily(services: &Services, delay: u16) -> (u16, u32) {
+    DRAWS.set(0);
+    let counter = super::disaster_delay_storage();
+    // SAFETY: The isolated child's counter, and tables whose reachable links it leaks.
+    unsafe {
+        counter.write(delay);
+        super::economy_disaster_daily(services);
+        (counter.read(), DRAWS.get())
+    }
+}
+extern "C" fn no_room(count: usize) -> bool {
+    assert!((1..=3).contains(&count));
+    false
+}
+
+/// `_economy_disaster_daily`: the counter wraps below zero without a draw; at zero a new delay of
+/// 730 to 1,241 days takes one draw. With disasters on, another draw picks one of the year's: a
+/// coal mine subsidence draws twice more, for the industry and the direction, and reports the
+/// town of the industry it finds, and each of the seven others ends without a vehicle when the
+/// pool has no room.
+#[test]
+#[expect(unsafe_code, reason = "stores to the isolated child's industry spec")]
+fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
+    use crate::news_func::testing::{Effect, Param, encoded, take};
+    use crate::timer_game_calendar::CalendarYear;
+    if crate::services_assert::isolate_test_check(
+        "disaster::tests::daily_timer_counts_down_then_starts_a_disaster_of_the_year",
+        record_assertion,
+    ) {
+        return;
+    }
+    let set_year =
+        |year| crate::timer_game_common::set_calendar_year(CalendarYear::from_base(year));
+    // The subsidence finds only sea, which it leaves as it is.
+    let _map = install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
+    let on = leak(Cell::new(false));
+    let services = daily_services(on, no_room);
+    RANDOM.set(511);
+    assert_eq!(daily(services, 0), (u16::MAX, 0));
+    assert_eq!(daily(services, 2), (1, 0));
+    assert_eq!(daily(services, 1), (1241, 1));
+
+    on.set(true);
+    for (year, random) in [
+        (1930, 0),
+        (1955, 0),
+        (1965, 0x8000),
+        (1990, 0),
+        (2010, 0),
+        (1940, 0xFFFF),
+        (2000, 0xFFFF),
+    ] {
+        set_year(year);
+        RANDOM.set(random);
+        assert_eq!(daily(services, 1).1, 2, "year {year}");
+    }
+
+    // Industry 7, of type 0 at tile 0, is town 3's.
+    let towns = crate::town::record::fixture::TestTowns::new();
+    let town = towns.add_at(3, |_| {});
+    let industries = crate::industry::record::fixture::TestIndustries::new();
+    industries.add_at(7, |i| {
+        i.location.tile = TileIndex::from_base(0);
+        i.town = town.cast();
+    });
+    // `IndustryBehaviour::CanSubsidence`. SAFETY: The isolated child's own specs.
+    unsafe {
+        (*crate::industrytype::openttd_rust_industry_specs()).behaviour = 1 << 13;
+    }
+    set_year(1955);
+    take();
+    // The new delay, the third of the three disasters of 1955, the first mine and north-east.
+    SCRIPT.set([0, u32::MAX, 0, 0].into());
+    assert_eq!(daily(services, 1), (730, 4));
+    let news = take();
+    let [Effect::News { headline, ref1, .. }] = news.as_slice() else {
+        panic!("one news item: {news:?}");
+    };
+    assert_eq!(
+        *headline,
+        encoded(
+            crate::table::strings::STR_NEWS_DISASTER_COAL_MINE_SUBSIDENCE.base(),
+            &[Param::N(3)]
+        )
+    );
+    // `tile + TileDiffXY(1, 1)` on a map 64 wide.
+    assert_eq!(
+        *ref1,
+        crate::news_type::NewsReference::Tile(TileIndex::from_base(65))
+    );
+}
+
+/// `DisasterTick_Helicopter_Rotors` steps the rotor's sprite every second tick, wraps it after
+/// the last one, and updates the position before the viewport.
+#[test]
+#[expect(unsafe_code, reason = "tables whose reachable links the test leaks")]
+fn helicopter_rotors_step_their_sprite_every_second_tick() {
+    if crate::services_assert::isolate_test_check(
+        "disaster::tests::helicopter_rotors_step_their_sprite_every_second_tick",
+        record_assertion,
+    ) {
+        return;
+    }
+    thread_local! {
+        static SPRITES: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    }
+    extern "C" fn base_viewport(v: VehicleRef) {
+        assert!(!v.hash_tile_current().is_null());
+        SPRITES.with_borrow_mut(|sprites| sprites.push(v.first_sprite()));
+    }
+    let _map = install_map(TileType::MP_CLEAR, 0);
+    let mut shared = crate::services::fixture(ptr::null_mut(), random);
+    shared.map = fixture::statics();
+    let services = leak(Services {
+        shared: leak(shared),
+        vehicles: leak(crate::vehicle::VehicleServices {
+            base_viewport,
+            ..*vehicles()
+        }),
+        ..crate::test_tables::DISASTER
+    });
+    // SAFETY: The rotor's tick reaches only the shared and vehicle tables.
+    let t = unsafe { Tables::new(services) };
+    let v = disaster_vehicle();
+    v.v.set_subtype(crate::disaster_vehicle::DisasterSubType::ST_HELICOPTER_ROTORS.to_underlying());
+    v.v.set_first_sprite(3903);
+    v.v.set_tick_counter(1);
+    for _ in 0..4 {
+        assert!(super::tick(&t, v));
+    }
+    assert_eq!(v.v.tick_counter(), 5);
+    assert_eq!(SPRITES.take(), [3904, 3902]);
+    assert_eq!(DRAWS.get(), 0);
+}
