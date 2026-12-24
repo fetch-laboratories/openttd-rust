@@ -646,36 +646,16 @@ pub(crate) const MAINTENANCE: crate::vehicle::maintenance::Services =
         transaction: ptr::null(),
     };
 
-/// `crate::company_manager_face::Services` with every callback unreachable.
-pub(crate) const FACES: crate::company_manager_face::Services =
-    crate::company_manager_face::Services {
-        at: unreachable2,
-        bits: unreachable1,
-        count: unreachable0,
-        data: unreachable1,
-        length: unreachable1,
-        offset: unreachable1,
-        set_style: unreachable2,
-        set_style_label: unreachable2,
-        spec: unreachable1,
-        style: unreachable1,
-        r#type: unreachable1,
-        valid_values: unreachable1,
-        vars: unreachable1,
-    };
-
 /// `crate::company_identity::Services` with every callback unreachable.
 pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
     crate::company_identity::Services {
         capabilities: &crate::engine_capabilities::TEST_TABLE,
         commands: &COMMANDS,
-        faces: &FACES,
         groups: &FLEET_GROUPS,
         randomizer: ptr::null_mut(),
         shared: &SHARED,
         admin_update: unreachable1,
         build_owner_legend: unreachable0,
-        face: unreachable1,
         objects: unreachable0,
         pool: NO_COMPANIES,
     };
@@ -691,12 +671,11 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     settings: unreachable0,
     station_lifecycle: unreachable0,
     allocate_company: unreachable2,
-    allow_list_add: unreachable2,
-    allow_list_remove: unreachable2,
     change_window_owner: unreachable2,
     close_company_windows: unreachable1,
     close_construction_windows: unreachable0,
     company_admin_remove: unreachable2,
+    company_manager_face: unreachable0,
     delete_company: unreachable1,
     draw_string_company_colour: unreachable1,
     network_admin_company_new: unreachable1,
@@ -704,8 +683,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     network_server: unreachable0,
     new_competitor_timeout_has_fired: unreachable0,
     new_competitor_timeout_reset: unreachable1,
-    parse_company_manager_face: unreachable1,
-    send_company_manager_face: unreachable1,
     set_default_company_settings: unreachable2,
     show_buy_company_dialog: unreachable2,
     show_company_finances: unreachable1,
@@ -767,7 +744,6 @@ pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
         client_public_key: unreachable1,
         clients_connected: ptr::null_mut(),
         clients_on: ptr::null_mut(),
-        company_allows_client: unreachable2,
         enable_encryption: unreachable4,
         get_client_ip: unreachable1,
         info: unreachable1,
@@ -779,6 +755,7 @@ pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
         map_enqueue: unreachable1,
         map_front: unreachable1,
         newgrf_version: unreachable0,
+        peer_public_key: unreachable1,
         revision_compatible: unreachable1,
         send_client_info: unreachable2,
         send_config: unreachable1,

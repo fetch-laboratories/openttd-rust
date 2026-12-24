@@ -112,7 +112,7 @@ crate::abi::layouts! {
         display_opt, set_display_opt, set_tick_counter,
         add_badge_classes_to_configuration,
         industry_legend, linkstats_legend, reset_bridges, reset_currencies,
-        reset_faces, snd_copy_to_pool, sort_industries
+        snd_copy_to_pool, sort_industries
     };
 }
 
@@ -433,8 +433,6 @@ pub struct Services {
     reset_bridges: extern "C" fn(),
     /// `ResetCurrencies` (`currency.cpp`).
     reset_currencies: extern "C" fn(),
-    /// `ResetFaces` (`newgrf_badge.cpp`'s neighbour `company_manager_face.h`).
-    reset_faces: extern "C" fn(),
     /// `SndCopyToPool` (`sound.cpp`), which allocates its entries from the Rust pool.
     pub(crate) snd_copy_to_pool: extern "C" fn(),
     /// `SortIndustryTypes` (`industry_gui.cpp`).
@@ -841,8 +839,6 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
 
     // Reset canal sprite groups and flags
     crate::newgrf_canal::reset_water_features();
-
-    (s.reset_faces)();
 
     // Reset the snowline table.
     crate::snow_line::clear_snow_line(s.global().shared());
@@ -3439,7 +3435,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     linkstats_legend: crate::test_tables::unreachable0,
     reset_bridges: crate::test_tables::unreachable0,
     reset_currencies: crate::test_tables::unreachable0,
-    reset_faces: crate::test_tables::unreachable0,
     snd_copy_to_pool: crate::test_tables::unreachable0,
     sort_industries: crate::test_tables::unreachable0,
 };

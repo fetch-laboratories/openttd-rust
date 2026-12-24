@@ -50,12 +50,6 @@ public:
 
 struct Company;
 
-struct CompanyManagerFace {
-	uint style = 0; ///< Company manager face style.
-	uint32_t bits = 0; ///< Company manager face bits, meaning is dependent on style.
-	std::string style_label; ///< Face style label.
-};
-
 /** The reason why the company was removed. */
 enum CompanyRemoveReason : uint8_t {
 	CRR_MANUAL,    ///< The company is manually removed.

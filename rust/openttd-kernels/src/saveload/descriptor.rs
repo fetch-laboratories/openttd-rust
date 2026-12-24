@@ -368,8 +368,8 @@ pub(crate) struct SkipHandler {
 /// A Rust `SaveLoad`: the scalar members, the name and the handler. Its table is a Rust
 /// static or a load description a header returned; its addresses name memory Rust reaches
 /// without a service, or a scalar global C++ still stores, from an address record the
-/// handler fetches once per entry. An `SL_VECTOR` address names a `Vec` and an `SL_STDSTR`
-/// address a `Vec<u8>`.
+/// handler fetches once per entry. An `SL_VECTOR` address names a `Vec`, of `Vec<u8>`s for
+/// strings, and an `SL_STDSTR` address a `Vec<u8>`.
 #[repr(C)]
 pub(crate) struct SaveLoad {
     /// The scalar members, first, so that an [`Sld`] addresses them as in a native table.
@@ -548,6 +548,20 @@ pub(crate) fn sleg_arr(
     )
 }
 
+/// `SLEG_CONDVECTOR`: the global `Vec` at `address`, of elements of the memory type of `conv`,
+/// saved between `from` and `to`.
+pub(crate) fn sleg_condvector(
+    name: &'static [u8],
+    address: *mut c_void,
+    conv: VarTypes,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    let mut sld = sleg_condvar(name, address, conv, from, to);
+    sld.base.cmd = SaveLoadType::SL_VECTOR;
+    sld
+}
+
 /// `SLEG_SSTR`: the global string at `address`, a `Vec<u8>`, saved in every version.
 pub(crate) fn sleg_sstr(name: &'static [u8], address: *mut Vec<u8>, conv: VarTypes) -> SaveLoad {
     sleg_condsstr(
@@ -596,19 +610,29 @@ pub(crate) const fn sleg_condstructlist(
     }
 }
 
+/// `SLEG_CONDSTRUCT`: a struct that `handler` saves and loads, saved between `from` and `to`.
+pub(crate) const fn sleg_condstruct(
+    name: &'static [u8],
+    handler: &'static dyn StructHandler,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    let mut sld = sleg_condstructlist(name, handler, from, to);
+    sld.base.cmd = SaveLoadType::SL_STRUCT;
+    sld
+}
+
 /// `SLEG_STRUCT`: a struct that `handler` saves and loads, saved in every version.
 pub(crate) const fn sleg_struct(
     name: &'static [u8],
     handler: &'static dyn StructHandler,
 ) -> SaveLoad {
-    let mut sld = sleg_condstructlist(
+    sleg_condstruct(
         name,
         handler,
         SaveLoadVersion::SL_MIN_VERSION,
         SaveLoadVersion::SL_MAX_VERSION,
-    );
-    sld.base.cmd = SaveLoadType::SL_STRUCT;
-    sld
+    )
 }
 
 /// `SLEG_STRUCTLIST`: a list of structs that `handler` saves and loads, saved in every

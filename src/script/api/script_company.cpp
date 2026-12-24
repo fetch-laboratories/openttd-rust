@@ -129,7 +129,7 @@
 
 	/* Company faces no longer have a defined gender, so fake one based on the style index. This might not match
 	 * the face appearance. */
-	const auto &cmf = ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->face;
+	const auto &cmf = ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->Record().face;
 	return HasBit(cmf.style, 0) ? GENDER_FEMALE : GENDER_MALE;
 }
 

@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map, industry, object, cargo payment, engine, group and order conversions of `AfterLoadGame`
+//! The map, industry, object, cargo payment, engine, company, group and order conversions of `AfterLoadGame`
 //! (`saveload/afterload.cpp`): code updating the map array, the objects, the cargo payments,
 //! the engine pool, the groups, the industries and the orders of an old savegame after it is loaded.
 //!
@@ -41,6 +41,10 @@ use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::clear_map::{ClearGround, ClearTile};
 use crate::company::CompanyRef;
+use crate::company_base::CompanyPoolSource;
+use crate::company_manager_face::{
+    find_company_manager_face_label, randomise_company_manager_face, set_company_manager_face_style,
+};
 use crate::company_type::{CompanyMask, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::depot_base::iterate_depots;
@@ -65,6 +69,7 @@ use crate::rail_map::RailGroundType;
 use crate::raw_field::{read_field, write_field};
 use crate::road_map::RoadTileType;
 use crate::road_type::{RoadTramType, RoadType};
+use crate::saveload::company_sl::convert_from_old_company_manager_face;
 use crate::saveload::{SaveLoadVersion, version_before};
 use crate::services::Services;
 use crate::services_assert::native_assert;
@@ -1611,6 +1616,46 @@ fn object_types_to_pool(s: &Services, pool: &RecordPool<Object>) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_object_types_to_pool(s: &Services) {
     object_types_to_pool(s, &OBJECT_POOL);
+}
+
+/// The manager faces of the loaded companies: `SLV_49` converts the oldest face bits,
+/// `SLV_FACE_STYLES` the gender and ethnicity bits, and later savegames name each style.
+#[expect(unsafe_code, reason = "borrows the process-lifetime identity table")]
+fn company_faces(s: &Services) {
+    // SAFETY: `company_identity` returns the process-lifetime company identity table.
+    let identity = unsafe { &*(s.company_identity)() };
+    let companies = identity.company_pool();
+    let companies = || crate::company_base::iterate(&companies, 0).map(CompanyRef);
+    if version_before(SaveLoadVersion::SLV_49) {
+        /* Perform conversion of very old face bits. */
+        for c in companies() {
+            c.edit_face(|face| *face = convert_from_old_company_manager_face(face.bits));
+        }
+    } else if version_before(SaveLoadVersion::SLV_FACE_STYLES) {
+        /* Convert old gender and ethnicity bits to face style. */
+        for c in companies() {
+            c.edit_face(|face| set_company_manager_face_style(face, gb(face.bits, 0, 2)));
+        }
+    } else {
+        /* Look up each company face style by its label. */
+        for c in companies() {
+            c.edit_face(|face| {
+                if let Some(style) = find_company_manager_face_label(face.label()) {
+                    set_company_manager_face_style(face, style);
+                } else {
+                    /* Style no longer exists, pick an entirely new face. */
+                    identity.with_randomizer(|r| randomise_company_manager_face(face, r));
+                }
+            });
+        }
+    }
+}
+
+/// [`company_faces`]' export, which tests its version gates itself.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_company_faces(s: &Services) {
+    company_faces(s);
 }
 
 /// `SLV_GROUP_REPLACE_WAGON_REMOVAL`: propagate wagon removal flag for compatibility.

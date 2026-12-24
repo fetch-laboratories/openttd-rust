@@ -79,26 +79,27 @@ struct CompanyFinances {
 
 #include "rust/company_ffi.h"
 #include "rust/rust_vector.h"
+#include "abi-record-company_manager_face.h"
 #include "abi-record-company_record.h"
 
 extern "C" {
 OpenTTDCompanyRecord *OPENTTD_RUST_CALL openttd_rust_company_record_new();
 void OPENTTD_RUST_CALL openttd_rust_company_record_delete(OpenTTDCompanyRecord *);
+const RustVector<OpenTTDLoadCheckCompany> *openttd_rust_load_check_companies(); ///< The companies of the savegame being previewed.
+void openttd_rust_load_check_companies_clear();
+uint8_t openttd_rust_company_allow_list_contains(const OpenTTDCompanyRecord *, OpenTTDByteSpan);
 void openttd_rust_free_unit_use(FreeUnitIDGenerator *, uint16_t);
 }
 
 /**
- * Statically loadable part of Company pool item.
- * The members Rust reads or writes are its record's (`OpenTTDCompanyRecord`), which this
- * owns: a pooled company binds it at its index for its life, a load-check one never does.
+ * A company of the pool. Its members are its record's (`OpenTTDCompanyRecord`), which this owns
+ * and binds at its index for its life.
  */
-struct CompanyProperties {
+struct Company : CompanyPool::PoolItem<&_company_pool> {
 	OpenTTDCompanyRecord *const record; ///< The Rust record of the members, owned.
 
-	CompanyProperties() : record(openttd_rust_company_record_new()) {}
-	~CompanyProperties() { openttd_rust_company_record_delete(this->record); }
-	CompanyProperties(const CompanyProperties &) = delete;
-	CompanyProperties &operator=(const CompanyProperties &) = delete;
+	Company(StringID name_1 = {}, bool is_ai = false);
+	~Company();
 
 	OpenTTDCompanyRecord &Record() { return *this->record; }
 	const OpenTTDCompanyRecord &Record() const { return *this->record; }
@@ -107,14 +108,12 @@ struct CompanyProperties {
 	EngineRenewList &RenewalList() { return this->record->renewal_head; }
 	const EngineRenewList &RenewalList() const { return this->record->renewal_head; }
 
-	NetworkAuthorizedKeys allow_list{}; ///< Public keys of clients that are allowed to join this company.
-
-	CompanyManagerFace face{}; ///< Face description of the president.
-};
-
-struct Company : CompanyProperties, CompanyPool::PoolItem<&_company_pool> {
-	Company(StringID name_1 = {}, bool is_ai = false);
-	~Company();
+	/**
+	 * Check whether the given public key is contained in the company's allow list.
+	 * @param key The key to look for.
+	 * @return \c true when the key has been found, otherwise \c false.
+	 */
+	bool AllowsPublicKey(std::string_view key) const { return openttd_rust_company_allow_list_contains(this->record, {reinterpret_cast<const uint8_t *>(key.data()), key.size()}) != 0; }
 
 	Money GetMaxLoan() const;
 
