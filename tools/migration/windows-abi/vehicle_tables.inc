@@ -55,7 +55,6 @@ struct RoadTestTables {
 		ground.physics = &physics;
 		physics.vehicle = &physics_vehicle;
 		VEHICLE_UNUSED(shared, depot_index);
-		VEHICLE_UNUSED(shared, bridge_speed);
 		VEHICLE_UNUSED(leaves, build_road_context);
 		leaves.ground = &ground;
 		leaves.shared = &shared;

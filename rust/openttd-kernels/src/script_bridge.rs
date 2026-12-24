@@ -7,10 +7,9 @@
 
 //! Everything to query and build bridges (`script_bridge.cpp`): bridge specifications and
 //! lengths, the bridge tile queries, the `BuildBridge` preconditions and the road pieces
-//! connecting a built road bridge. The module contract is `script_tile.rs`'s. The bridge
-//! specifications stay in C++ and are read through the tunnel/bridge command table at each
-//! original call.
+//! connecting a built road bridge. The module contract is `script_tile.rs`'s.
 
+use crate::bridge::get_bridge_spec;
 use crate::bridge_type::BridgeType;
 use crate::direction_func::reverse_diag_dir;
 use crate::economy_type::Price;
@@ -29,13 +28,11 @@ use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
 use crate::transport_type::TransportType;
 use crate::tunnelbridge_cmd::CmdBuildBridge;
-use crate::tunnelbridge_cmd::TunnelBridgeServices;
 
 /// `ScriptBridge::IsValidBridge`: checks whether the given bridge type is valid.
-pub(crate) fn is_valid_bridge(tb: &TunnelBridgeServices, bridge_type: BridgeType) -> bool {
+pub(crate) fn is_valid_bridge(bridge_type: BridgeType) -> bool {
     bridge_type < crate::bridge::MAX_BRIDGES
-        && (tb.availability)(bridge_type).avail_year
-            <= crate::timer_game_common::calendar_year().base()
+        && get_bridge_spec(bridge_type).avail_year() <= crate::timer_game_common::calendar_year()
 }
 
 /// `ScriptBridge::IsBridgeTile`: checks whether the given tile is actually a bridge start or
@@ -216,12 +213,12 @@ pub(crate) fn remove_bridge(w: &World<'_>, tile: TileIndex, plan: &mut CommandPl
 }
 
 /// `ScriptBridge::GetMaxSpeed`: get the maximum speed of a bridge, in km-ish/h.
-pub(crate) fn get_max_speed(tb: &TunnelBridgeServices, bridge_type: BridgeType) -> i64 {
-    if !is_valid_bridge(tb, bridge_type) {
+pub(crate) fn get_max_speed(bridge_type: BridgeType) -> i64 {
+    if !is_valid_bridge(bridge_type) {
         return -1;
     }
 
-    i64::from((tb.speed)(bridge_type)) // km-ish/h
+    i64::from(get_bridge_spec(bridge_type).speed()) // km-ish/h
 }
 
 /// `ScriptBridge::GetPrice`: get the new cost of a bridge, excluding the road and/or rail, in
@@ -230,8 +227,8 @@ pub(crate) fn get_max_speed(tb: &TunnelBridgeServices, bridge_type: BridgeType) 
     clippy::cast_possible_truncation,
     reason = "ScriptBridge::GetPrice passes the clamped SQInteger length to CalcBridgeLenCostFactor's int"
 )]
-pub(crate) fn get_price(tb: &TunnelBridgeServices, bridge_type: BridgeType, length: i64) -> i64 {
-    if !is_valid_bridge(tb, bridge_type) {
+pub(crate) fn get_price(bridge_type: BridgeType, length: i64) -> i64 {
+    if !is_valid_bridge(bridge_type) {
         return -1;
     }
 
@@ -239,34 +236,30 @@ pub(crate) fn get_price(tb: &TunnelBridgeServices, bridge_type: BridgeType, leng
 
     i64::from(crate::bridge::calc_bridge_len_cost_factor(length as i32))
         .saturating_mul(crate::company::price(Price::PR_BUILD_BRIDGE))
-        .saturating_mul(i64::from((tb.price)(bridge_type)))
+        .saturating_mul(i64::from(get_bridge_spec(bridge_type).price()))
         >> 8
 }
 
 /// `ScriptBridge::GetMaxLength`: get the maximum length of a bridge.
-pub(crate) fn get_max_length(
-    shared: &crate::services::Services,
-    tb: &TunnelBridgeServices,
-    bridge_type: BridgeType,
-) -> i64 {
-    if !is_valid_bridge(tb, bridge_type) {
+pub(crate) fn get_max_length(shared: &crate::services::Services, bridge_type: BridgeType) -> i64 {
+    if !is_valid_bridge(bridge_type) {
         return -1;
     }
 
     i64::from(
-        (tb.availability)(bridge_type)
-            .max_length
+        get_bridge_spec(bridge_type)
+            .max_length()
             .min(shared.settings().max_bridge_length()),
     ) + 2
 }
 
 /// `ScriptBridge::GetMinLength`: get the minimum length of a bridge.
-pub(crate) fn get_min_length(tb: &TunnelBridgeServices, bridge_type: BridgeType) -> i64 {
-    if !is_valid_bridge(tb, bridge_type) {
+pub(crate) fn get_min_length(bridge_type: BridgeType) -> i64 {
+    if !is_valid_bridge(bridge_type) {
         return -1;
     }
 
-    i64::from((tb.availability)(bridge_type).min_length) + 2
+    i64::from(get_bridge_spec(bridge_type).min_length()) + 2
 }
 
 /// `ScriptBridge::GetOtherBridgeEnd`: get the tile that is on the other end of a bridge
@@ -289,11 +282,8 @@ pub(crate) fn get_other_bridge_end(w: &World<'_>, tile: TileIndex) -> TileIndex 
 /// `ScriptBridge::IsValidBridge`, as a C byte.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_bridge_is_valid(
-    tb: &TunnelBridgeServices,
-    bridge_type: BridgeType,
-) -> u8 {
-    u8::from(is_valid_bridge(tb, bridge_type))
+pub extern "C" fn openttd_rust_script_bridge_is_valid(bridge_type: BridgeType) -> u8 {
+    u8::from(is_valid_bridge(bridge_type))
 }
 
 /// `ScriptBridge::IsBridgeTile`, as a C byte.
@@ -373,22 +363,15 @@ pub extern "C" fn openttd_rust_script_bridge_remove_bridge(
 /// `ScriptBridge::GetMaxSpeed`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_bridge_max_speed(
-    tb: &TunnelBridgeServices,
-    bridge_type: BridgeType,
-) -> i64 {
-    get_max_speed(tb, bridge_type)
+pub extern "C" fn openttd_rust_script_bridge_max_speed(bridge_type: BridgeType) -> i64 {
+    get_max_speed(bridge_type)
 }
 
 /// `ScriptBridge::GetPrice`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_bridge_price(
-    tb: &TunnelBridgeServices,
-    bridge_type: BridgeType,
-    length: i64,
-) -> i64 {
-    get_price(tb, bridge_type, length)
+pub extern "C" fn openttd_rust_script_bridge_price(bridge_type: BridgeType, length: i64) -> i64 {
+    get_price(bridge_type, length)
 }
 
 /// `ScriptBridge::GetMaxLength`.
@@ -396,20 +379,16 @@ pub extern "C" fn openttd_rust_script_bridge_price(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_bridge_max_length(
     s: &Services,
-    tb: &TunnelBridgeServices,
     bridge_type: BridgeType,
 ) -> i64 {
-    get_max_length(s.command.shared, tb, bridge_type)
+    get_max_length(s.command.shared, bridge_type)
 }
 
 /// `ScriptBridge::GetMinLength`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_bridge_min_length(
-    tb: &TunnelBridgeServices,
-    bridge_type: BridgeType,
-) -> i64 {
-    get_min_length(tb, bridge_type)
+pub extern "C" fn openttd_rust_script_bridge_min_length(bridge_type: BridgeType) -> i64 {
+    get_min_length(bridge_type)
 }
 
 /// `ScriptBridge::GetOtherBridgeEnd`.

@@ -55,7 +55,6 @@ enum Trackdir : uint8_t;
 struct OpenTTDWaterGroundServices;
 enum RoadTramType : bool;
 struct OpenTTDTypeAvailabilityServices;
-struct BridgeSpec;
 struct CargoSpec;
 struct LanguageMetadata;
 struct OpenTTDPbsServices;
@@ -90,7 +89,6 @@ struct OpenTTDSharedServices {
 	uint64_t (*tick_counter)() noexcept OPENTTD_SERVICE_DEFAULT(tick_counter);
 	/* Map reads and writes. */
 	OpenTTDFoundationSlope (*apply_foundation)(Foundation, Slope) noexcept OPENTTD_SERVICE_DEFAULT(apply_foundation);
-	uint16_t (*bridge_speed)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_speed);
 	void (*clear_bridge_middle)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(clear_bridge_middle);
 	uint16_t (*depot_index)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(depot_index);
 	uint16_t (*industry_gfx)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(industry_gfx);
@@ -128,23 +126,6 @@ struct OpenTTDSharedServices {
 	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
 	/* NewGRF files and callbacks. */
 	void (*badge_list_assign)(std::vector<BadgeID> *, const BadgeID *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_assign);
-	uint8_t (*bridge_spec_ctrl_flags)(const BridgeSpec *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_ctrl_flags);
-	BridgeSpec *(*bridge_spec_get)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_get);
-	StringID *(*bridge_spec_material)(BridgeSpec *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_material);
-	void (*bridge_spec_set_avail_year)(BridgeSpec *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_avail_year);
-	void (*bridge_spec_set_ctrl_flags)(BridgeSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_ctrl_flags);
-	void (*bridge_spec_set_flags)(BridgeSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_flags);
-	void (*bridge_spec_set_max_length)(BridgeSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_max_length);
-	void (*bridge_spec_set_min_length)(BridgeSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_min_length);
-	void (*bridge_spec_set_pillar_flags)(BridgeSpec *, size_t, Axis, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_pillar_flags);
-	void (*bridge_spec_set_price)(BridgeSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_price);
-	void (*bridge_spec_set_speed)(BridgeSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_speed);
-	bool (*bridge_spec_sprite_table_empty)(const BridgeSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_sprite_table_empty);
-	PalSpriteID *(*bridge_spec_sprite_table_entry)(BridgeSpec *, size_t, size_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_sprite_table_entry);
-	void (*bridge_spec_sprite_table_piece_resize)(BridgeSpec *, size_t, size_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_sprite_table_piece_resize);
-	void (*bridge_spec_sprite_table_resize)(BridgeSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_sprite_table_resize);
-	size_t (*bridge_spec_sprite_table_size)(const BridgeSpec *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_sprite_table_size);
-	StringID *(*bridge_spec_transport_name)(BridgeSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_transport_name);
 	void (*currency_spec_code_clear)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_code_clear);
 	void (*currency_spec_set_name)(size_t, StringID) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_name);
 	void (*currency_spec_set_prefix)(size_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_prefix);
