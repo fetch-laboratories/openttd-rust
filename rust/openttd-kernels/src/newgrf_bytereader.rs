@@ -309,21 +309,17 @@ mod tests {
         if crate::services_assert::isolate_test_ends(NAME, EXIT, MARKER) {
             return;
         }
-        // `assert_with` reads only `assertions` of the bound map statics.
-        let map = Box::leak(Box::new(crate::map_func::MapStatics {
-            base: std::ptr::null(),
-            extended: std::ptr::null(),
-            size: std::ptr::null(),
-            log_x: std::ptr::null(),
-            log_y: std::ptr::null(),
+        // `assert_with` reads only `assertions` of the bound map record.
+        let map = Box::leak(Box::new(crate::map::MapStorage {
             assertions: true,
+            ..crate::map::MapStorage::EMPTY
         }));
         let shared = Box::leak(Box::new(crate::services::Services {
             map,
             not_reached,
             ..crate::test_tables::SHARED
         }));
-        // SAFETY: The leaked map statics live through the child's last assertion.
+        // SAFETY: The leaked map record lives through the child's last assertion.
         unsafe { crate::services_assert::bind_test_policy(abort_on_failure, shared) };
         let data = [1, 2, 3];
         // SAFETY: `data` outlives the reader and is not written.

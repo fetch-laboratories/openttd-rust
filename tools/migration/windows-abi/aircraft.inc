@@ -160,7 +160,6 @@ static void AircraftDirectBoundary()
 	CHECK(!openttd_test_aircraft_event(&leaves, p.vehicle, false));
 	CHECK(!p.live && p.deleted == 1);
 	/* A disaster has its own flags and no Aircraft state, even with subtype zero. */
-	shared.map_max_x = shared.map_max_y = []() noexcept { return uint32_t{63}; };
 
 	p.record.subtype = 0; p.record.type = 4; p.record.direction = 4; p.record.z_pos = 0; p.record.cached_max_speed = 1;
 	uint8_t disaster_flags = 0;
@@ -227,7 +226,6 @@ static void AircraftPhaseBoundary()
 	leaves.airport_tile = [](const OpenTTDBaseStation *) noexcept { return uint32_t{0}; }; leaves.rotation = [](const OpenTTDBaseStation *) noexcept { return uint8_t{0}; }; leaves.airport_width = leaves.airport_height = [](const OpenTTDBaseStation *) noexcept { return uint8_t{8}; };
 	AircraftTestAirportFsm(&aircraft_probe);
 	leaves.moving = [](const void *, uint8_t) noexcept { return OpenTTDAircraftMoving{16, 0, 16, 0}; };
-	s.map_max_x = s.map_max_y = []() noexcept { return uint32_t{63}; };
 	static constexpr uint8_t plane_speed = 1;
 	static const OpenTTDSettingAddresses settings = [] { OpenTTDSettingAddresses a{}; a.plane_speed = &plane_speed; return a; }();
 	s.settings = &settings;

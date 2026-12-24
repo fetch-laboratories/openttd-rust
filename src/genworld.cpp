@@ -119,7 +119,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.advance_tick = []() noexcept { TimerGameTick::counter++; },
 		.busy = [](bool value) noexcept { SetMouseCursorBusy(value); },
 		.close_windows = []() noexcept { CloseAllNonVitalWindows(); },
-		.count_land = RustCountLandTiles,
 		.dedicated = RustNetworkDedicated,
 		.exit_game = RustExitGame,
 		.hide_windows = []() noexcept { HideVitalWindows(); },
