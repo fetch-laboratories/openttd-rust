@@ -25,13 +25,21 @@ When the cap is lifted, run at most four building agents on this host (4 cores, 
 
 ### Several implementers on one work order
 
-Provisional, from the user's direction of 2026-12-23. It is for a large port on a chain that other PRs wait on, where one implementer sets the pace of the whole chain. The host has no idle CPU with four building agents, so the gain must come from writing code side by side, never from building it twice.
+For a large port that other PRs wait on. Kept after three orders (below): partners are cheap and cause no conflicts, but they shorten only the writing. Several independent ports at once, [stacked](workflow.md#integration) where they touch, raise throughput more.
 
-- **When.** The cap is lifted, the plan has [parallel parts](planner-brief.md#the-plan), and a slot is free that no independent ready port could use better. At most one lead and two partners per work order. Until three such orders are judged, an order whose reviewed plan names parts gets its partners ahead of independent ports, so that the trial yields figures.
+- **When.** The cap is lifted and the reviewed plan has [parallel parts](planner-brief.md#the-plan) of about 600 changed lines or more each. At most one lead and two partners. Hold no slot empty for a partner: it takes the next one that frees, and the lead carries on until then.
 - **Lead.** An ordinary implementer that owns the branch, the PR and one part. It first commits what the parts share (records, types, table headers), pushes it and tells root its SHA. It alone runs the native build, CTest, simulations, preflight, CI and reviews, on the joined tree.
 - **Partner.** Root starts one per remaining part once the shared commit is pushed. Root then sends the lead each partner's thread ID, so that questions and heads do not pass through root. It works in its own worktree on `<lead's branch>-part-<n>`, edits only its part's files, and checks with `cargo check`, Clippy, the unit tests of its modules and single C++ objects; it starts no full build, preflight, simulation, CI run or reviewer. It pushes, names its head and what it did not check to the lead's thread, and is finished: its slot is free then, not at the merge.
 - **Joining.** The lead merges each part's branch as it arrives. A change a part needs outside its files goes to the lead as a message, not as an edit. Fixes after the join are the lead's alone.
-- **Judging it.** The lead records in its status comment the changed lines of each part, conflicts and rework at the join, and slot-minutes from dispatch to merge, partners included. After three such work orders root compares merged lines per running hour and per slot-minute with single-implementer ports of like size, and keeps, changes or drops this section. First result, #1355 (#635 PR 2, 3,195 changed lines, one partner): both parts were written in 22 minutes with no conflict, for at most 16 partner minutes; the other 150 minutes to the merge were builds, checks, reviews, one base update and the queue, which a partner does not shorten.
+- **What three orders showed** (2026-12-24). None had a merge conflict at the join. A partner held its slot for 10 to 20 minutes. Side by side they saved at most those minutes; the rest of each order was builds, checks, reviews, base updates and the queue. No port of like size by one implementer ran from start to merge in the same session, so there is no direct comparison.
+
+  | Order | Changed lines | Partners | Written and joined | Dispatch to merge |
+  | --- | ---: | ---: | ---: | ---: |
+  | #1355 (#635 PR 2) | 3,195 | 1 | 22 min | 172 min |
+  | #1363 (#656 PR 2b) | 4,029 | 1 | 48 min | 165 min |
+  | #1361 (#635 PR 3) | 6,706 | 2 | 28 min | 258 min |
+
+  The lead still records in its status comment each part's changed lines, conflicts and rework at the join.
 
 ## Spawning
 
@@ -70,7 +78,7 @@ See [review](workflow.md#review). Root reads dispositions, not diffs, and resolv
   - Multi-PR trackers (e.g. #669, #716) use sub-issues: `gh api repos/{owner}/{repo}/issues/<tracker>/sub_issues -F sub_issue_id=$(gh api repos/{owner}/{repo}/issues/<new issue> -q .id)`.
 - Refill when no entry can go to the next freeing slot (an entry qualifies if it waits only on that slot's PR; provisional). Commit as docs-only editing only that section; if the [merge queue is nonempty](workflow.md#change-types), hold locally and track state in root's #3 status comment.
 - **Plans.** Once an entry waits on nothing (or one PR with a reviewed plan), root spawns a [planner](planner-brief.md) (`isolation: "worktree"`) regardless of free slots. The planner writes the plan below root's line and runs [plan review](planner-brief.md#plan-review) with its own reviewer (never the PR's later reviewer). Root settles open questions and dispatches when the predecessor merges.
-- **File sets.** Before starting, the implementer checks overlap against open PRs via `python3 tools/retrospective.py readiness <PR> <open PRs>` and logs it in the status comment; root brokers no file reservations, but when open PRs conflict it sets their merge order in the roadmap's checkpoint, the order that needs the fewest conflicting base updates. Mechanically merging files (`lib.rs` module lists, `migration/*-debt.json`, `migration/harness-inventory.json`, generated registries) are exempt.
+- **File sets.** Before starting, the implementer checks overlap against open PRs via `python3 tools/retrospective.py readiness <PR> <open PRs>` and logs it in the status comment; root brokers no file reservations, but when open PRs conflict it sets their merge order in the roadmap's checkpoint, the order that needs the fewest conflicting base updates. Root test-merges every pair of open heads (`git merge-tree --write-tree --name-only A B`) when a PR's first review reports and again before one queues: #1361 and #1362 were both in the queue before anyone saw their 18 conflicting files. The PR with a review round left resolves. Mechanically merging files (`lib.rs` module lists, `migration/*-debt.json`, `migration/harness-inventory.json`, generated registries) are exempt.
 
 ### Routine agent
 
