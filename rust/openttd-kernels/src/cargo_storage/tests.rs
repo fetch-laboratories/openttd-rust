@@ -164,10 +164,13 @@ pub(crate) unsafe fn link_packet(list: *mut CargoList, key: u16, cp: *mut CargoP
     let key = StationID::from_base(key);
     // SAFETY: The caller's live list.
     match unsafe { CargoList::typed(list) } {
+        // SAFETY: As above; the borrow ends with the call, here and in the arms below.
         Typed::Vehicle(list) => unsafe { (*list).push_back(cp) },
+        // SAFETY: As above.
         Typed::Station(list) if cp.is_null() => unsafe {
             (*list).0.keys.insert(key);
         },
+        // SAFETY: As above.
         Typed::Station(list) => unsafe { (*list).insert(key, cp) },
     }
 }
