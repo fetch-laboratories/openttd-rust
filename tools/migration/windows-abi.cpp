@@ -148,9 +148,9 @@ static void Calls()
 		leaves.environment.editor = []() noexcept { return false; };
 		leaves.environment.freeform_edges = []() noexcept { return false; };
 		shared.utf8_length = [](const uint8_t *data, size_t size) noexcept -> size_t { CHECK(size == 1 && *data == 'x'); return size; };
-		founding.name_style = []() noexcept -> uint8_t { return 0; };
 		shared.current_company = []() noexcept -> uint8_t { return UINT8_MAX; };
-		founding.found_setting = []() noexcept { return TF_CUSTOM_LAYOUT; };
+		const uint8_t style = 0, found_town = TF_CUSTOM_LAYOUT;
+		OpenTTDSettingAddresses settings{}; settings.town_name = &style; settings.found_town = &found_town; shared.settings = &settings;
 		/* TileXY(32, 32) on a 64x64 map is 32 tiles from every edge. */
 		const OpenTTDFixtureMap map{6, 64 * 64};
 		shared.map = &map.statics;

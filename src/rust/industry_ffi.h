@@ -55,8 +55,6 @@ uint8_t openttd_rust_industry_forest_abi(uint32_t, const OpenTTDIndustryServices
 extern "C++" inline bool openttd_rust_industry_forest(uint32_t a0, const OpenTTDIndustryServices *a1) { return openttd_rust_industry_forest_abi(a0, a1) != 0; }
 uint8_t openttd_rust_industry_spec_raw_abi(const IndustrySpec *);
 extern "C++" inline bool openttd_rust_industry_spec_raw(const IndustrySpec *a0) { return openttd_rust_industry_spec_raw_abi(a0) != 0; }
-uint8_t openttd_rust_industry_spec_processing_abi(const IndustrySpec *);
-extern "C++" inline bool openttd_rust_industry_spec_processing(const IndustrySpec *a0) { return openttd_rust_industry_spec_processing_abi(a0) != 0; }
 uint8_t openttd_rust_industry_original_economy_abi(const IndustrySpec *, const OpenTTDSharedServices *shared);
 extern "C++" inline bool openttd_rust_industry_original_economy(const IndustrySpec *a0, const OpenTTDSharedServices *a1) { return openttd_rust_industry_original_economy_abi(a0, a1) != 0; }
 int64_t openttd_rust_industry_construction_cost(const IndustrySpec *, const OpenTTDSharedServices *shared);
