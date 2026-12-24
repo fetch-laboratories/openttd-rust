@@ -9,5 +9,16 @@
         "rust:lib:base_station_base::tests::filtered_iteration_reads_the_live_pool_at_each_step"
       ]
     }
+  },
+  {
+    "retires": [
+      "ctest:Station service - direct prepare preserves native frames and same-owner reentry"
+    ],
+    "oracle": "The pinned original's PrepareUnload (economy.cpp) and VehicleCargoList::Stage (cargopacket.cpp). The retired case ran prepare_unload with C++ callbacks for the goods entry and its flows, and changed the station's rating inside the flow callback. Both callbacks are gone, because the entry and its flows are in the station record, so nothing can re-enter there. The Rust test keeps the case's other inputs and expectations, and changes the rating after the preparation.",
+    "observations": {
+      "preparing a vehicle at a station whose goods entry has no data queues the vehicle, clears LoadingFinished alone, starts unloading at the first moment, keeps the one packet nothing accepts, creates the front's payment, and leaves the entry without data; a rating change on the same station then takes 1 to 6": [
+        "rust:lib:station_service::tests::prepare_unload_keeps_cargo_a_station_without_goods_data_does_not_accept"
+      ]
+    }
   }
 ]

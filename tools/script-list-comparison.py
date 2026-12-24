@@ -122,7 +122,12 @@ def _write_cargo_reducer(out: Path) -> None:
         validation.index("{") + 1 : validation.rfind("}")
     ].strip()
     active_station = candidate_station
-    if validation_body.replace("\n\t", "\n\t\t") not in active_station:
+    # The goods entry is the station record's in the candidate.
+    candidate_validation = validation_body.replace("\n\t", "\n\t\t").replace(
+        "Station::Get(station_id)->goods[cargo]",
+        "Station::Get(station_id)->Record().goods[cargo]",
+    )
+    if candidate_validation not in active_station:
         raise RuntimeError("Station-before-cargo validation body/order changed")
     guards = "if (collector.GE() == nullptr) return;\n\tif (!collector.GE()->HasData()) return;"
     candidate_guards = guards.replace(

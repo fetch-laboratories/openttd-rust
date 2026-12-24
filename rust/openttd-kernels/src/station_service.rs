@@ -2610,9 +2610,18 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::{load_unload_station, loading_vehicles_size};
+    use crate::base_consist::{VehicleFlag, VehicleFlags};
     use crate::base_station_base::BaseStation;
+    use crate::cargo_payment::CargoPayment;
+    use crate::cargo_storage::VehicleCargoList;
+    use crate::cargo_type::CargoType;
+    use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket, MoveToAction};
+    use crate::station_base::GoodsEntry;
+    use crate::station_type::StationID;
     use crate::texteff::TextEffectID;
     use crate::vehicle::VehicleRef;
+    use crate::vehicle_base::VehicleRecord;
+    use crate::vehicle_type::VehicleType;
     use std::cell::RefCell;
     use std::ptr::{null, null_mut};
 
@@ -2682,6 +2691,84 @@ mod tests {
         unsafe {
             load_unload_station(st, null(), null(), null(), null_mut(), null_mut());
             assert_eq!(loading_vehicles_size(st), 0);
+        }
+    }
+
+    /// `PrepareUnload` at a station whose goods entry has no data: the vehicle joins the queue
+    /// and starts unloading at the first moment, and its one packet, which nothing accepts, is
+    /// kept. The entry stays without data.
+    #[test]
+    fn prepare_unload_keeps_cargo_a_station_without_goods_data_does_not_accept() {
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let id = StationID::from_base(0);
+        let (station_pool, st) =
+            crate::test_kit::TestStations::one(id, |st| super::fixture::rate(st, 1));
+        let shared = crate::services::Services {
+            station_pool,
+            ..crate::test_tables::SHARED
+        };
+        let storage = crate::cargo_storage::Services {
+            shared: &raw const shared,
+            ..crate::test_tables::CARGO_STORAGE
+        };
+        let w = super::World {
+            shared: &raw const shared,
+            ..crate::test_tables::STATION_WORLD
+        };
+        let l = super::Loading {
+            cargo: &raw const storage,
+            ..crate::test_tables::STATION_LOADING
+        };
+        // The new record has no order list, so there is no next station.
+        let record = VehicleRecord::new(null_mut(), VehicleType::VEH_ROAD);
+        let front = VehicleRef::of(record);
+        front.set_last_station_visited(id);
+        front.set_vehicle_flag(VehicleFlag::LoadingFinished, true);
+        front.set_vehicle_flag(VehicleFlag::StopLoading, true);
+        front.set_cargo_type(CargoType::from_base(0));
+        front.set_cargo_cap(1);
+        assert!(CARGOPACKET_POOL.can_allocate(1));
+        let packet = CargoPacket::create_loaded(
+            &shared,
+            1,
+            0,
+            StationID::Invalid,
+            crate::tile_type::TileIndex::INVALID_TILE,
+            0,
+        );
+        let cargo = super::VehicleCargo::of(front).0;
+        // SAFETY: The record's live list takes the packet created above.
+        unsafe { VehicleCargoList::append(cargo, packet, MoveToAction::MTA_KEEP) };
+
+        super::prepare_unload(front, &w, &l);
+
+        assert_eq!(front.load_unload_ticks(), 1);
+        let flags = VehicleFlags::from_base(0).set(VehicleFlag::StopLoading);
+        assert_eq!(front.vehicle_flags().base(), flags.base());
+        // SAFETY: The live list, payment, station and queue of this test; no borrow outlives
+        // its statement, and each allocation is freed once.
+        unsafe {
+            assert_eq!((*cargo).total_count(), 1);
+            assert_eq!((*cargo).action_count(MoveToAction::MTA_KEEP), 1);
+            let payment = front.cargo_payment();
+            assert_eq!((*payment).front, record);
+            CargoPayment::delete(payment, &crate::test_tables::CARGO);
+            assert!(front.cargo_payment().is_null());
+            assert!(!GoodsEntry::has_data(super::goods(
+                st,
+                CargoType::from_base(0)
+            )));
+            assert_eq!(loading_vehicles_size(st), 1);
+            assert_eq!(
+                super::loading_vehicles_value(super::loading_vehicles_begin(st)),
+                record
+            );
+            super::modify_rating(st, 5);
+            assert_eq!(super::fixture::rating(st), 6);
+            super::loading_vehicles_clear(st);
+            VehicleRecord::delete(record);
         }
     }
 }
