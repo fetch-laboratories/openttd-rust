@@ -18,11 +18,9 @@
 | Remains in band | Re-run only if projection rises >=3% over anchor or repair batch credits >=1.5% loop count. |
 | Pass ratio in band | Profile, attribute net costs, fix largest 2–3 in maintenance PRs, re-measure. |
 
-The three-pass record and 3%/1.5% thresholds are provisional.
-
 ## Instruction projections
 
-`R0 * (1 + 2 * max(0, I / I0 - 1))` (`R0`/`I0`: anchor ratio/count; `I`: tip count; factor 2 provisional). Recompute prior tips from retained counts after re-anchoring.
+`R0 * (1 + 2 * max(0, I / I0 - 1))` (`R0`/`I0`: anchor ratio/count; `I`: tip count). Recompute prior tips from retained counts after re-anchoring.
 
 ```sh
 python3 tools/migration.py simulate --instructions --jobs 2  # with stale anchors, add --stale-anchor
@@ -48,6 +46,6 @@ Totals include startup, loading, serial link-graph, and save I/O (not frame late
 - From a clean head checkout: run `simulate --instructions --stale-anchor`, `python3 tools/simulate.py speed prepare DIR --profile REPORT`, then `python3 tools/simulate.py speed collect DIR` on a quiet host (rejected collections need a fresh dir). Paste `SPEED_HEAD`/`SPEED_PASS` into `tools/simulation/instructions.py`; first pass on new hardware clears prior ratios.
 - `collect` holds the [shared lock](deep-checks.md#running) only while timed games run.
 - Do not reject solely for an uncalibrated CPU spike; exclude genuinely contaminated samples and note why.
-- Attribute boundary cost beyond inline original work (net cost over callback count). Batch candidates <0.5% on #275 until >=1% combined (provisional).
+- Attribute boundary cost beyond inline original work (net cost over callback count). Batch candidates <0.5% on #275 until >=1% combined.
 - Rank ownership/storage ports removing hot crossings above scattered repairs.
 - Compare inclusive costs under `StateGameLoop()`, `_GenerateWorld()`, or Rust replacements against `.local/speed-reference-profiles/`. Keep `callgrind.out` under `.local/simulation/` until next profile; keep no C++ frame solely for attribution.

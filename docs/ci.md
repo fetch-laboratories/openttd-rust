@@ -60,7 +60,7 @@ If a commit's non-docs tree matches one that passed Full (and contains base; wor
 
 A group whose PR contains commits of another unmerged PR waits, in the growth step of `Cleanup gates` on a free runner, until the group it was built on is on `rust-migration`, and fails if the queue drops that group ([stacking](workflow.md#integration), `tools/stacked_base.py`). `ALLGREEN` does not ensure this: without the lower PR the upper one's rebuilt group has the same tree, and would carry the earlier result.
 
-- The two groups cannot block each other: GitHub merges a green lower entry while the one behind it is still pending. #1360 merged at 00:51:58 on 2026-12-24 while the run of #1343, built on it, went on until 01:04:36; #1328 and #1330, #1331 and #1334, #1334 and #1335, and #1317 and #1318 show the same.
+- The two groups cannot block each other: GitHub merges a green lower entry while the one behind it is still pending.
 - A GitHub read that fails is retried and then fails the step. The wait ends after 75 minutes, inside the queue's 90, naming the PR it waited for.
 - The wait lasts until the lower PR lands, which the queue makes the upper one wait for anyway. Two PRs queued together hold the free runner for about 13 minutes.
 
@@ -76,7 +76,7 @@ Paid Blacksmith ownership/spend: [ADR 0008](adr/0008-paid-ci-cost-needs-approval
 | Variable | Selects | Unset fallback |
 | --- | --- | --- |
 | `CI_LINUX_HEAVY` | Native build / platform ref | `ubuntu-24.04` |
-| `CI_LINUX_SIMULATION` | Simulation shards. Free since merge 265 to cut spend (#896). A trial on 2026-11-11 was undone the same day after network hangs in 3 of 11 free runs against 3 of 75 paid; since merge 265 `content-protocol` has missed in 2 of 28 inventories (#693, prevented in the fixture by #1340). If it still misses, tell the user and offer the paid runner | `ubuntu-24.04` |
+| `CI_LINUX_SIMULATION` | Simulation shards | `ubuntu-24.04` |
 | `CI_LINUX_COMPARISONS` | Component comparisons | `ubuntu-24.04` |
 | `CI_LINUX_PLATFORM` | Linux Clang | `ubuntu-24.04` |
 | `CI_WINDOWS_HEAVY` | Windows | `windows-2022` |

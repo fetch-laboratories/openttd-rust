@@ -21,6 +21,6 @@ Everything about how agents execute the work — porting rules, tooling, CI matr
 | [0015](0015-third-party-test-content.md) | Other people's test content is not committed or uploaded |
 | [0044](0044-supported-targets-no-releases.md) | Supported build targets during the rewrite (Linux x64 and Windows x64) and no releases |
 | [0048](0048-agents-md-and-routing-table.md) | `AGENTS.md` holds only what every agent needs; everything else is reached through a routing table |
-| [0049](0049-two-implementers-waiting-keeps-slot.md) | At most two implementers exist at once, and a waiting one keeps its slot |
+| [0049](0049-implementer-limit.md) | At most four implementers exist at once, and a waiting one keeps its slot |
 | [0057](0057-networking-moves-to-phase-5.md) | Networking waits until Phase 5 |
 | [0059](0059-at-most-three-review-rounds.md) | A pull request gets two review rounds, three at most |
