@@ -3507,6 +3507,8 @@ mod tests {
         Rollback,
         /// start - 1 has its `TRACK_Y` reserved, which conflicts with each way onto the tile.
         Reserved,
+        /// The train holds a path from its own tile over start - 1.
+        OwnPath,
         /// `follow_fail`: start - 1 has no track.
         FollowFail,
     }
@@ -3641,6 +3643,12 @@ mod tests {
                 TileIndex::from_base(PROBE_START - 1),
                 TrackBits::TRACK_BIT_Y,
             );
+        }
+        if p.layout == Layout::OwnPath {
+            for t in [PROBE_START, PROBE_START - 1] {
+                crate::map_func::World::new(map.shared())
+                    .set_track_reservation(TileIndex::from_base(t), TrackBits::TRACK_BIT_X);
+            }
         }
         map
     }
@@ -3898,7 +3906,8 @@ mod tests {
     }
 
     /// Rollback restores the opposing green path signals it set red, after it has
-    /// lifted every reservation it made. The real rail corpus reaches rollback but no
+    /// lifted every reservation it made. The original's restore loop calls nothing between its
+    /// writes, so no reader sees the order in which the signals turn green. The real rail corpus reaches rollback but no
     /// opposing green PBS signal; the scalar graph exposes the ordered red and
     /// unreserve writes. Each reservation attempt and release marks its tile before
     /// the write, and each signal turned red marks its tile after the write.
@@ -3933,6 +3942,25 @@ mod tests {
         );
         assert_eq!(r.red, 2);
         assert_eq!(r.restored, 2);
+        invalidate();
+    }
+
+    /// `ChooseRailTrack` searches from the end of the train's reservation, which
+    /// `FollowTrainReservation` finds: a path held over the first tile ahead leaves one tile
+    /// less to pay for.
+    #[test]
+    fn choose_rail_track_starts_at_the_end_of_the_trains_reservation() {
+        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
+        for (layout, cost) in [(Layout::Plain, 300), (Layout::OwnPath, 200)] {
+            invalidate();
+            let r = probe(Probe {
+                curve: 100,
+                layout,
+                ..Probe::new(3, 0)
+            });
+            assert!(r.found, "{layout:?}");
+            assert_eq!(r.cost, Some(cost), "{layout:?}");
+        }
         invalidate();
     }
 

@@ -1664,7 +1664,8 @@ mod tests {
     /// signals green again. Without a reservation it starts on the train's own tile.
     ///
     /// Each reservation attempt and release marks its tile before the write, and each signal
-    /// turned red marks its tile after the write.
+    /// turned red marks its tile after the write. The original's restore loop calls nothing
+    /// between its writes, so no reader sees the order in which the signals turn green.
     #[test]
     fn controller_extension_rolls_back_only_new_tracks_and_restores_signals() {
         fn marks(m: &Mock) -> Vec<(u32, &str)> {
