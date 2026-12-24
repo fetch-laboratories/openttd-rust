@@ -12,6 +12,7 @@ struct OpenTTDCommandServices;
 struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDObjectServices;
 struct OpenTTDCompanyRecord;
+struct Randomizer;
 struct RustPoolDescriptor;
 struct OpenTTDCompanyIdentityServices {
 	const OpenTTDEngineCapabilitiesServices *capabilities;
