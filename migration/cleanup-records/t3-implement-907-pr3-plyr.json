@@ -13,9 +13,9 @@
     "counter": "exports",
     "existing_alternatives": "openttd_rust_face_scale_bits and openttd_rust_face_set_bits, which no C++ needs any more, are deleted. The bodies were C++ functions behind the 21 callback slots this change deletes; no existing export runs or returns any of them.",
     "kind": "growth",
-    "reason": "Unported C++ calls each Rust body that replaces a C++ one: AfterLoadGame and CheckCaches the statistics rebuild, AfterLoadGame the face conversions, the network code and the console the allow list's membership test, the face window and script_company.cpp the style count, variables and code parser, and the savegame window the previewed companies and their clear.",
-    "retirement_condition": "When the named C++ callers are Rust.",
-    "retiring_owner": "openttd_rust_after_load_company_stats, openttd_rust_afterload_company_faces: the port of AfterLoadGame and CheckCaches (#907 PR 4 for the company conversions). openttd_rust_company_allow_list_contains: #730. openttd_rust_face_count, openttd_rust_face_vars: #1345 and the phase 5 face window. openttd_rust_face_parse_code, openttd_rust_load_check_companies, openttd_rust_load_check_companies_clear: phase 5 (company_gui.cpp, fios_gui.cpp)."
+    "reason": "Unported C++ calls each Rust body that replaces a C++ one: AfterLoadGame and CheckCaches the statistics rebuild, AfterLoadGame the face conversions, the network code and the console the allow list's membership test, the face window and script_company.cpp the style count and variables, the face window the code parser, and the savegame window the previewed companies and their clear. The change also adds two callback slots, each the one accessor of a string C++ still stores: company_manager_face (the favourite face setting) and peer_public_key (the client socket's key).",
+    "retirement_condition": "When the named C++ callers are Rust; for the two slots, when Rust stores the setting and the client socket's key.",
+    "retiring_owner": "openttd_rust_after_load_company_stats, openttd_rust_afterload_company_faces: the port of AfterLoadGame and CheckCaches (#907 PR 4 for the company conversions). openttd_rust_company_allow_list_contains: #730 (network code) and phase 5 (console commands). openttd_rust_face_count, openttd_rust_face_vars: #1345 and the phase 5 face window. openttd_rust_face_parse_code, openttd_rust_load_check_companies, openttd_rust_load_check_companies_clear: phase 5 (company_gui.cpp, fios_gui.cpp). Slot company_manager_face: phase 4 (settings). Slot peer_public_key: #730."
   },
   {
     "added": {
