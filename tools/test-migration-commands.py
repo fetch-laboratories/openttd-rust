@@ -733,6 +733,38 @@ class SimulateSelectionTests(unittest.TestCase):
                     migration.debug_info_options(action, instruction_mode), expected
                 )
 
+    def test_the_candidate_configure_passes_its_debug_level(self) -> None:
+        """The reference keeps CMake's default whatever the mode."""
+        import types
+
+        cases = (
+            ("candidate", False, "-g1"),
+            ("candidate", True, "-g"),
+            ("reference", False, None),
+            ("reference", True, None),
+        )
+        with mock.patch.dict(os.environ):
+            os.environ.pop("GITHUB_ACTIONS", None)
+            for name, instruction_mode, level in cases:
+                with self.subTest(name, instruction_mode=instruction_mode):
+                    execution = types.SimpleNamespace(
+                        args=types.SimpleNamespace(action="build"),
+                        instruction_mode=instruction_mode,
+                    )
+                    command = migration.configure_command(
+                        execution, name, Path("/b"), ["-G", "Ninja"]
+                    )
+                    flags = [a for a in command if "_FLAGS_RELWITHDEBINFO=" in a]
+                    self.assertEqual(
+                        flags,
+                        []
+                        if level is None
+                        else [
+                            f"-DCMAKE_{lang}_FLAGS_RELWITHDEBINFO=-O2 {level} -DNDEBUG"
+                            for lang in ("C", "CXX")
+                        ],
+                    )
+
     def test_the_test_archive_follows_the_configured_mode(self) -> None:
         """A tree built before #1348 keeps its old separate archive on disk."""
         configuration = {"target": "t", "archive_name": "libopenttd_kernels.a"}
