@@ -675,7 +675,7 @@ static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
 	if (!waypoint) {
 		auto &&cargo = FIXTURE_NEW_CARGO(Station::From(st), 1); StationNeed(FixtureCanAllocatePackets(), __LINE__); cargo.Append(FixtureNewPacket(st->index, 1, Source{FIXTURE_FIELD(st, town)->index, SourceType::Town}), StationID::Invalid());
 		TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::CargoTaken, 0);
-		StationNeed(FIXTURE_FIELD(st, waiting_random_triggers).Test(StationRandomTrigger::CargoTaken) && std::ranges::equal(_random.state, before.state), __LINE__); cargo.Truncate();
+		StationNeed(FIXTURE_FIELD(st, waiting_random_triggers).Test(StationRandomTrigger::CargoTaken) && std::ranges::equal(_random.state, before.state), __LINE__); FixtureTruncateCargo(cargo);
 	}
 	FIXTURE_FIELD(st, waiting_random_triggers) = {}; FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
 	FixtureDelete(publication); FixtureDelete(upper); FixtureDelete(lower);
