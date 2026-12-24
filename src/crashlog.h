@@ -10,7 +10,7 @@
 #ifndef CRASHLOG_H
 #define CRASHLOG_H
 
-#include "3rdparty/nlohmann/json.hpp"
+#include "rust/json.hpp"
 
 /**
  * Helper class for creating crash logs.
@@ -25,14 +25,14 @@ private:
 	 *
 	 * @param survey The JSON object.
 	 */
-	virtual void SurveyCrash(nlohmann::json &survey) const = 0;
+	virtual void SurveyCrash(JsonRef survey) const = 0;
 
 	/**
 	 * Convert stacktrace to JSON.
 	 *
 	 * @param survey The JSON object.
 	 */
-	virtual void SurveyStacktrace(nlohmann::json &survey) const = 0;
+	virtual void SurveyStacktrace(JsonRef survey) const = 0;
 
 	/**
 	 * Execute the func() and return its value. If any exception / signal / crash happens,
@@ -52,7 +52,7 @@ public:
 	/** Stub destructor to silence some compilers. */
 	virtual ~CrashLog() = default;
 
-	nlohmann::json survey;
+	Json survey;
 	std::string crashlog_filename;
 	std::string crashdump_filename;
 	std::string savegame_filename;

@@ -4,7 +4,6 @@
   "sites": {
     "rust/openttd-kernels/src/abi.rs | macro_rules! shared_records | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/abi.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1],
-    "rust/openttd-kernels/src/admin_conversion.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1],
     "rust/openttd-kernels/src/ai_scanner.rs | fn find_info | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1, 1],
     "rust/openttd-kernels/src/ai_scanner.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1],
     "rust/openttd-kernels/src/aircraft.rs | fn openttd_rust_aircraft_cache | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],

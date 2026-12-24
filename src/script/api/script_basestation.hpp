@@ -14,6 +14,7 @@
 #include "script_company.hpp"
 #include "script_date.hpp"
 #include "../../station_type.h"
+#include "../../rust/script_station_ffi.h"
 #include "../../rust/script_vehicle_ffi.h"
 
 /**
@@ -41,7 +42,7 @@ public:
 	 * @return The owner the basestation has.
 	 * @api -ai
 	 */
-	static ScriptCompany::CompanyID GetOwner(StationID station_id);
+	static ScriptCompany::CompanyID GetOwner(StationID station_id) { return static_cast<ScriptCompany::CompanyID>(openttd_rust_script_base_station_owner(&GetRustScriptHostServices(), station_id.base())); }
 
 	/**
 	 * Get the name of a basestation.
@@ -71,7 +72,7 @@ public:
 	 * @note The tile is not necessarily a station tile (and if it is, it could also belong to another station).
 	 * @see ScriptTileList_StationType.
 	 */
-	static TileIndex GetLocation(StationID station_id);
+	static TileIndex GetLocation(StationID station_id) { return TileIndex(openttd_rust_script_base_station_location(&GetRustScriptHostServices(), station_id.base())); }
 
 	/**
 	 * Get the last calendar-date a station part was added to this station.
@@ -79,7 +80,7 @@ public:
 	 * @return The last calendar-date some part of this station was build.
 	 * @see \ref ScriptCalendarTime
 	 */
-	static ScriptDate::Date GetConstructionDate(StationID station_id);
+	static ScriptDate::Date GetConstructionDate(StationID station_id) { return static_cast<ScriptDate::Date>(openttd_rust_script_base_station_construction_date(&GetRustScriptHostServices(), station_id.base())); }
 };
 
 #endif /* SCRIPT_BASESTATION_HPP */

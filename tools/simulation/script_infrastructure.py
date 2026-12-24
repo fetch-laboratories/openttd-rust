@@ -18,17 +18,6 @@ from typing import Any, NotRequired
 from . import core
 
 AI_FOLDER = "script-infrastructure-ai"
-# The probe files both scripts get, beside their own `main.nut`: the shared helpers with the
-# infrastructure records, then one file per group of API classes. `main.nut` requires them and
-# calls each file's entry; the file's records go in `REQUIRED`.
-PROBES = (
-    "probe.nut",
-    "engines.nut",
-    "vehicles.nut",
-    "orders.nut",
-    "towns.nut",
-    "industries.nut",
-)
 CONSOLE = ["start_ai MigrationInfra", "unpause"]
 # The per-tile sweeps need many opcodes; a larger budget and the fastest AI
 # speed finish them in fewer ticks than the default limits.
@@ -101,8 +90,10 @@ def install(scenario: dict[str, Any], run_dir: Path) -> None:
         for folder in (source / kind).iterdir():
             target = run_dir / kind / folder.name
             shutil.copytree(folder, target)
-            for probe in PROBES:
-                shutil.copy(source / probe, target / probe)
+            # The probe files both scripts get beside their own `main.nut`, which requires them.
+            for probe in sorted(source.glob("*.nut")):
+                if probe.name != "fatal.nut":
+                    shutil.copy(probe, target / probe.name)
             if scenario.get("script_road_fatal"):
                 shutil.copy(source / "fatal.nut", target / "main.nut")
 
@@ -383,6 +374,35 @@ SUCCEEDED = {
     ),
     "gs.company": ("town-action-0", "town-action-4"),
 }
+# The station API (#1345): both ends of the swept IDs and airport types, and each kind of list,
+# in every role.
+STATIONS = (
+    "{who}.after station -1 ",
+    "{who}.after station 24 ",
+    "{who}.after station.cargo 0 ",
+    "{who}.after station.cargo-lists 0 ",
+    "{who}.after station.tile-lists 0 ",
+    "{who}.after station.tiles ",
+    "{who}.after airport.type -1 ",
+    "{who}.after airport.type 256 ",
+    "{who}.after station.list type ",
+    "{who}.after station.list vehicle ",
+    "{who}.after station.list depot ",
+    "{who}.after station.industry -1 ",
+    "{who}.exec cmd.station-remove-road ",
+)
+# What the station commands leave in both company roles: the airport closed, then open, and a
+# station and a waypoint with each name, the longest of them through the plan's spill vector.
+STATIONS_CHANGED = (
+    r"{who}\.exec station\.closed 110 .* closed=1 ",
+    r"{who}\.exec station\.opened 110 .* closed=0 ",
+    r"{who}\.exec station\.named station short station {who}\.exec ",
+    r"{who}\.exec station\.named station long {who}\.exec s+ ",
+    r"{who}\.exec station\.named station wide \S{{31}} ",
+    r"{who}\.exec station\.named waypoint short waypoint {who}\.exec ",
+    r"{who}\.exec station\.named waypoint long {who}\.exec w+ ",
+    r"{who}\.exec station\.named waypoint wide \S{{31}} ",
+)
 COMMAND = re.compile(r"(\S+) cmd\.(\S+) (\d+) err=(\S+) cost=\S+ ticks=(\d+)$")
 
 
@@ -420,6 +440,27 @@ def missing(records: list[str]) -> list[str]:
         for who in WHO[1:]
         for part in ("town", "industry")
         if not any(r.startswith(f"{who}.exec {part}.commands-done ") for r in records)
+    ]
+    problems += stations(records)
+    return problems
+
+
+def stations(records: list[str]) -> list[str]:
+    """The station API records a role lacks."""
+    problems: list[str] = [
+        prefix.format(who=who)
+        for who in WHO
+        for prefix in STATIONS
+        if not any(r.startswith(prefix.format(who=who)) for r in records)
+    ]
+    problems += [
+        pattern
+        for who in ("ai", "gs.company")
+        for pattern in (
+            changed.replace("{who}", re.escape(who)).format()
+            for changed in STATIONS_CHANGED
+        )
+        if not any(re.match(pattern, r) for r in records)
     ]
     return problems
 

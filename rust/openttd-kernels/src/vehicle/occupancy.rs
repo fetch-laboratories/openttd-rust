@@ -548,6 +548,34 @@ impl CommandServices {
     }
 }
 
+/// The end of a test's vehicle record. The hash is process-wide and outlives every fixture: a
+/// record freed in it is written by the next test that puts a vehicle in the same bucket.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{TOTAL_TILE_HASH_SIZE, VehicleRecord, VehicleRef, ptr, tile_hash_head};
+
+    /// Take `record` out of the hash, as `delete_vehicle` does, and free it.
+    ///
+    /// # Safety
+    /// As [`VehicleRecord::delete`]; a record in the hash also needs the hash's serialization.
+    #[expect(unsafe_code, reason = "frees the caller's record")]
+    pub(crate) unsafe fn free_vehicle(record: *mut VehicleRecord) {
+        super::update_vehicle_tile_hash(VehicleRef::of(record), ptr::null_mut());
+        // SAFETY: The caller's contract; the hash no longer names the record.
+        unsafe { VehicleRecord::delete(record) };
+    }
+
+    /// Fail the test when a bucket still names a vehicle. The caller holds `GLOBAL_LOCK` and
+    /// has freed its vehicles; every other test that indexes one empties the hash too, or runs
+    /// in its own process.
+    pub(crate) fn assert_tile_hash_empty() {
+        if !std::thread::panicking() {
+            let left = (0..TOTAL_TILE_HASH_SIZE).find(|&hash| !tile_hash_head(hash).is_null());
+            assert_eq!(left, None, "a freed fixture left a vehicle in this bucket");
+        }
+    }
+}
+
 /// The hash's operations and the three checks over real records on a fixture map. Every test
 /// that indexes a record holds `town::tests::GLOBAL_LOCK`, which the train swap oracle also
 /// holds, from its setup to the end of its cleanup, since the hash is process-wide.
@@ -647,12 +675,10 @@ mod index_tests {
         /// Remove every record from the hash, then free them.
         fn drop(&mut self) {
             for &v in &self.records {
-                update_vehicle_tile_hash(v, ptr::null_mut());
+                // SAFETY: The fixture's records, each freed once, under its lock.
+                unsafe { fixture::free_vehicle(v.0.as_ptr()) };
             }
-            for &v in &self.records {
-                // SAFETY: The fixture's records, out of the hash, each freed once.
-                unsafe { VehicleRecord::delete(v.0.as_ptr()) };
-            }
+            fixture::assert_tile_hash_empty();
         }
     }
 

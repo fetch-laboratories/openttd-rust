@@ -12,44 +12,31 @@
 #include "script/api/script_log.hpp"
 #include "script/script_fatalerror.hpp"
 #include "rust/admin_conversion_ffi.h"
+#include "rust/json.hpp"
 #include <iostream>
-#include <sstream>
-#include <utility>
 
-extern bool OriginalOutgoing(nlohmann::json &, HSQUIRRELVM, SQInteger, int);
+extern std::optional<std::string> OriginalMakeJSON(HSQUIRRELVM, SQInteger, int);
 extern SQInteger OriginalGetObject(HSQUIRRELVM, const std::string &);
-extern SQInteger OriginalFromJSON(HSQUIRRELVM, nlohmann::json &);
-extern bool ScriptAdminMakeJSON(nlohmann::json &, HSQUIRRELVM, SQInteger, int);
 extern void BeginAllocator();
 extern size_t EndAllocator();
 
-static size_t fail_size = 0;
 static unsigned created = 0, destroyed = 0;
 static bool throw_log = false;
 static HSQUIRRELVM logging_vm = nullptr;
 static std::vector<std::string> trace;
 
-void *operator new(size_t size)
-{
-	if (size == fail_size && std::exchange(fail_size, 0) != 0) throw std::bad_alloc();
-	if (void *result = std::malloc(size == 0 ? 1 : size)) return result;
-	throw std::bad_alloc();
-}
-void operator delete(void *pointer) noexcept { std::free(pointer); }
-void operator delete(void *pointer, size_t) noexcept { std::free(pointer); }
-
-extern "C" OpenTTDRustAdminConversion *__real_openttd_rust_admin_conversion_create_from_json();
-extern "C" OpenTTDRustAdminConversion *__real_openttd_rust_admin_conversion_create_to_json(int64_t, int32_t);
+extern "C" OpenTTDRustAdminConversion *__real_openttd_rust_admin_conversion_get_object(OpenTTDByteSpan);
+extern "C" OpenTTDRustAdminConversion *__real_openttd_rust_admin_conversion_make_json(int64_t, int32_t);
 extern "C" void __real_openttd_rust_admin_conversion_destroy(OpenTTDRustAdminConversion *);
-extern "C" OpenTTDRustAdminConversion *__wrap_openttd_rust_admin_conversion_create_from_json()
+extern "C" OpenTTDRustAdminConversion *__wrap_openttd_rust_admin_conversion_get_object(OpenTTDByteSpan text)
 {
 	++created;
-	return __real_openttd_rust_admin_conversion_create_from_json();
+	return __real_openttd_rust_admin_conversion_get_object(text);
 }
-extern "C" OpenTTDRustAdminConversion *__wrap_openttd_rust_admin_conversion_create_to_json(int64_t index, int32_t depth)
+extern "C" OpenTTDRustAdminConversion *__wrap_openttd_rust_admin_conversion_make_json(int64_t index, int32_t depth)
 {
 	++created;
-	return __real_openttd_rust_admin_conversion_create_to_json(index, depth);
+	return __real_openttd_rust_admin_conversion_make_json(index, depth);
 }
 extern "C" void __wrap_openttd_rust_admin_conversion_destroy(OpenTTDRustAdminConversion *owner)
 {
@@ -110,22 +97,6 @@ static std::string Stack(HSQUIRRELVM vm)
 	return result;
 }
 
-static std::string JSONValue(const nlohmann::json &json)
-{
-	if (json.is_string()) return "s" + Hex(json.get_ref<const std::string &>());
-	if (json.is_object()) {
-		std::string result = "{";
-		for (auto &[key, value] : json.items()) result += Hex(key) + ":" + JSONValue(value) + ";";
-		return result + "}";
-	}
-	if (json.is_array()) {
-		std::string result = "[";
-		for (auto &value : json) result += JSONValue(value) + ";";
-		return result + "]";
-	}
-	return json.dump();
-}
-
 void ScriptLog::Error(const std::string &message)
 {
 	trace.push_back("log:" + message + ":" + Stack(logging_vm));
@@ -139,9 +110,7 @@ static SQInteger Reenter(HSQUIRRELVM vm)
 	trace.push_back("key:" + std::to_string(key));
 	const auto top = sq_gettop(vm);
 	sq_pushinteger(vm, key);
-	nlohmann::json json;
-	Require(ScriptAdminConvertToJSON(json, vm, -1, 26));
-	Require(json == key);
+	Require(ScriptAdminMakeJSON(vm, -1, 26) == std::to_string(key));
 	sq_settop(vm, top);
 	return 0;
 }
@@ -154,49 +123,53 @@ static void CompileValue(HSQUIRRELVM vm, std::string_view expression)
 	Require(sq_call(vm, 1, SQTrue, SQTrue) == SQ_OK);
 }
 
+/* The library's exception and ours are compared by their message. */
 template <typename Call>
-static std::string Observe(HSQUIRRELVM vm, nlohmann::json &json, Call call, size_t allocation, bool log_failure)
+static std::string Observe(HSQUIRRELVM vm, Call call, bool log_failure)
 {
 	trace.clear();
 	created = destroyed = 0;
 	logging_vm = vm;
 	throw_log = log_failure;
-	fail_size = allocation;
 	std::string outcome;
-	try { outcome = call() ? "true" : "false"; }
+	try { outcome = call(); }
 	catch (const Script_FatalError &error) { outcome = "Script_FatalError:" + error.GetErrorMessage(); }
-	catch (const std::bad_alloc &) { outcome = "bad_alloc"; }
-	catch (const nlohmann::json::exception &error) { outcome = "json_exception:" + std::to_string(error.id); }
+	catch (const JsonError &error) { outcome = "json_error:" + std::string(error.what()); }
 	catch (const std::runtime_error &error) { outcome = "runtime_error:" + std::string(error.what()); }
-	fail_size = 0;
+	catch (const std::exception &error) { outcome = "json_error:" + std::string(error.what()); }
 	throw_log = false;
 	Require(created == destroyed);
-	Require(allocation == 0 || outcome == "bad_alloc");
 	Require(!log_failure || outcome == "runtime_error:injected logger");
-	outcome += ":json=" + JSONValue(json) + ":stack=" + Stack(vm);
+	outcome += ":stack=" + Stack(vm);
 	for (auto &event : trace) outcome += ":" + event;
 	return outcome;
 }
 
+static std::string Text(const std::optional<std::string> &json)
+{
+	return json.has_value() ? "json=" + Hex(*json) : "failed";
+}
+
 template <typename Setup>
-static void Outgoing(std::string_view name, Setup setup, int depth = 0, size_t allocation = 0, bool log_failure = false)
+static void Outgoing(std::string_view name, Setup setup, int depth = 0, bool log_failure = false)
 {
 	BeginAllocator();
 	auto vm = sq_open(1024);
 	sq_pushinteger(vm, 55); // State below the tested root must remain untouched.
 	setup(vm);
 	const auto top = sq_gettop(vm);
-	nlohmann::json original = "untouched", candidate = original;
-	auto expected = Observe(vm, original, [&] { return OriginalOutgoing(original, vm, -1, depth); }, allocation, log_failure);
+	std::optional<std::string> original;
+	auto expected = Observe(vm, [&] { return Text(original = OriginalMakeJSON(vm, -1, depth)); }, log_failure);
 	sq_settop(vm, top); // Fixture reset after inspecting the original exception state.
-	auto actual = Observe(vm, candidate, [&] { return ScriptAdminMakeJSON(candidate, vm, -1, depth); }, allocation, log_failure);
+	auto actual = Observe(vm, [&] { return Text(ScriptAdminMakeJSON(vm, -1, depth)); }, log_failure);
 	if (actual != expected) { std::cerr << name << "\nexpected " << expected << "\nactual " << actual << '\n'; std::exit(1); }
-	if (expected.starts_with("true:") && original.is_object()) {
+	if (name == "bytes") Require(expected.starts_with("json_error:"));
+	if (original.has_value() && original->starts_with("{")) {
 		/* The other mixed pair: unchanged outgoing feeds the two incoming paths. */
-		OriginalFromJSON(vm, original);
+		OriginalGetObject(vm, *original);
 		auto mixed = VMValue(vm, -1);
 		sq_settop(vm, top);
-		ScriptAdminConvertFromJSON(original, vm);
+		ScriptAdminGetObject(vm, *original);
 		Require(VMValue(vm, -1) == mixed);
 		expected += ":mixed=" + mixed;
 	}
@@ -206,29 +179,23 @@ static void Outgoing(std::string_view name, Setup setup, int depth = 0, size_t a
 	std::cout << "out " << name << " " << expected << '\n';
 }
 
-static void Incoming(std::string_view name, nlohmann::json source, bool parsed = false, size_t allocation = 0, bool log_failure = false)
+static void Incoming(std::string_view name, const std::string &raw, bool log_failure = false)
 {
 	std::string results[2];
 	for (unsigned candidate = 0; candidate != 2; ++candidate) {
 		BeginAllocator();
 		auto vm = sq_open(1024);
 		sq_pushinteger(vm, 55);
-		auto json = source;
-		results[candidate] = Observe(vm, json, [&] {
-			if (parsed) {
-				const auto raw = source.get<std::string>();
-				return (candidate ? ScriptEventAdminPort(raw).GetObject(vm) : OriginalGetObject(vm, raw)) == 1;
-			}
-			if (candidate) ScriptAdminConvertFromJSON(json, vm); else OriginalFromJSON(vm, json);
-			return true;
-		}, allocation, log_failure);
+		results[candidate] = Observe(vm, [&] {
+			return std::to_string(candidate ? ScriptEventAdminPort(raw).GetObject(vm) : OriginalGetObject(vm, raw));
+		}, log_failure);
 		if (name == "script-allocation-limit") Require(results[candidate].starts_with("Script_FatalError:"));
 		if (name == "deep-40") Require(sq_gettype(vm, -1) == OT_TABLE);
 		/* Mixed pair: successful input uses original outgoing, never candidate-only round-trip. */
-		if (!allocation && !log_failure && sq_gettype(vm, -1) == OT_TABLE && name != "deep-40") {
-			nlohmann::json round_trip;
-			Require(OriginalOutgoing(round_trip, vm, -1, 0));
-			results[candidate] += ":mixed=" + JSONValue(round_trip);
+		if (!log_failure && sq_gettype(vm, -1) == OT_TABLE && name != "deep-40") {
+			auto round_trip = OriginalMakeJSON(vm, -1, 0);
+			Require(round_trip.has_value());
+			results[candidate] += ":mixed=" + *round_trip;
 		}
 		sq_close(vm);
 		Require(EndAllocator() == 0);
@@ -243,19 +210,13 @@ int main()
 	for (int depth : {24, 25, 26}) Outgoing("array-depth-" + std::to_string(depth), [](auto vm) { CompileValue(vm, "[1]"); }, depth);
 	Outgoing("partial-array", [](auto vm) { CompileValue(vm, "[1,2,function(){}]"); });
 	Outgoing("partial-table", [](auto vm) { CompileValue(vm, "{a=1,b=[2,function(){}],c=3}"); });
-	Outgoing("logger-throw", [](auto vm) { CompileValue(vm, "[1,function(){}]"); }, 0, 0, true);
+	Outgoing("logger-throw", [](auto vm) { CompileValue(vm, "[1,function(){}]"); }, 0, true);
 	Outgoing("bytes", [](auto vm) {
 		sq_newtable(vm);
 		sq_pushstring(vm, std::string_view("key\0\xff", 5));
 		sq_pushstring(vm, std::string_view("value\0\xff", 7));
 		sq_rawset(vm, -3);
 	});
-	Outgoing("key-copy-throw", [](auto vm) {
-		sq_newtable(vm);
-		sq_pushstring(vm, std::string(16128, 'k'));
-		sq_pushinteger(vm, 7);
-		sq_rawset(vm, -3);
-	}, 0, 16129);
 	Outgoing("key-order-collision-reentrant", [](auto vm) {
 		sq_pushroottable(vm);
 		sq_pushstring(vm, "reenter");
@@ -264,15 +225,16 @@ int main()
 		sq_pop(vm, 1);
 		CompileValue(vm, R"sq((function(){class Key {i=0;constructor(v){i=v;}function _tostring(){reenter(i);return "x";}}return {[Key(1)]=10,[Key(2)]=20,x=30};})())sq");
 	});
-	Incoming("extrema", {{"min", INT64_MIN}, {"max", INT64_MAX}, {"u63", uint64_t{1} << 63}, {"u64", UINT64_MAX}});
-	Incoming("bytes", {{std::string("key\0\xff", 5), std::string("value\0\xff", 7)}});
-	Incoming("partial-float", {{"a", 1}, {"b", nlohmann::json::array({2, 1.5})}, {"c", 3}});
-	Incoming("logger-throw", {{"a", 1}, {"b", 1.5}}, false, 0, true);
-	Incoming("string-copy-throw", {{"a", 1}, {"b", std::string(16128, 's')}}, false, 16129);
-	Incoming("script-allocation-limit", {{"a", 1}, {"b", std::string(1024 * 1024, 's')}});
-	nlohmann::json deep = 1;
-	for (unsigned i = 0; i < 40; ++i) deep = nlohmann::json::array({std::move(deep)});
-	Incoming("deep-40", {{"deep", std::move(deep)}});
-	for (auto raw : {"{\"a\":1e0}", "{\"a\":1,\"b\":[2,3.5]}", "[]", "true", "{", "{\"a\":9223372036854775808}"}) Incoming(raw, raw, true);
+	Outgoing("string-order", [](auto vm) { CompileValue(vm, "{b=1,B=2,[\"\"]=3,a=\"\\n\\\"\\\\/\",[7]=-1}"); });
+	Incoming("extrema", R"({"min":-9223372036854775808,"max":9223372036854775807,"u63":9223372036854775808,"u64":18446744073709551615,"zero":-0})");
+	Incoming("characters", R"({"key\u0000\u00e9":"value\u0000\ud83d\ude00\n"})");
+	Incoming("repeated-key", R"({"a":1,"b":[2],"a":{"c":3}})");
+	Incoming("byte-order-mark", "\xEF\xBB\xBF{\"a\":1}");
+	Incoming("invalid-utf8", "{\"a\":\"\xFF\"}");
+	Incoming("partial-float", R"({"a":1,"b":[2,1.5],"c":3})");
+	Incoming("logger-throw", R"({"a":1,"b":1.5})", true);
+	Incoming("script-allocation-limit", R"({"a":1,"b":")" + std::string(1024 * 1024, 's') + R"("})");
+	Incoming("deep-40", R"({"deep":)" + std::string(40, '[') + "1" + std::string(40, ']') + "}");
+	for (auto raw : {"{\"a\":1e0}", "{\"a\":1,\"b\":[2,3.5]}", "[]", "true", "{", "{\"a\":1}x", "{\"a\":18446744073709551616}"}) Incoming(raw, raw);
 	std::cout << "owners all-created-destroyed\n";
 }

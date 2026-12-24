@@ -9,23 +9,15 @@
 
 #include "../../stdafx.h"
 #include "script_basestation.hpp"
-#include "script_error.hpp"
 #include "../../station_base.h"
 #include "../../string_func.h"
 #include "../../strings_func.h"
 #include "../../station_cmd.h"
 #include "../../waypoint_cmd.h"
-#include "../../timer/timer_game_calendar.h"
 
 #include "table/strings.h"
 
 #include "../../safeguards.h"
-
-/* static */ ScriptCompany::CompanyID ScriptBaseStation::GetOwner(StationID station_id)
-{
-	if (!IsValidBaseStation(station_id)) return ScriptCompany::COMPANY_INVALID;
-	return ScriptCompany::ToScriptCompanyID(::BaseStation::Get(station_id)->Record().owner);
-}
 
 /* static */ std::optional<std::string> ScriptBaseStation::GetName(StationID station_id)
 {
@@ -36,32 +28,11 @@
 
 /* static */ bool ScriptBaseStation::SetName(StationID station_id, Text *name)
 {
-	ScriptObjectRef counter(name);
-
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidBaseStation(station_id));
-	EnforcePrecondition(false, name != nullptr);
-	const std::string &text = name->GetDecodedText();
-	EnforcePreconditionEncodedText(false, text);
-	EnforcePreconditionCustomError(false, ::Utf8StringLength(text) < MAX_LENGTH_STATION_NAME_CHARS, ScriptError::ERR_PRECONDITION_STRING_TOO_LONG);
-
+	ScriptTextHolder counter(name);
+	/* The command is picked before the body runs: only this DoPlanned reads a long name from the plan's spill vector. */
 	if (::Station::IsValidID(station_id)) {
-		return ScriptObject::Command<CMD_RENAME_STATION>::Do(station_id, text);
+		return ScriptObject::DoPlanned<CMD_RENAME_STATION>(nullptr, &openttd_rust_script_base_station_set_name, station_id.base(), &counter.input);
 	} else {
-		return ScriptObject::Command<CMD_RENAME_WAYPOINT>::Do(station_id, text);
+		return ScriptObject::DoPlanned<CMD_RENAME_WAYPOINT>(nullptr, &openttd_rust_script_base_station_set_name, station_id.base(), &counter.input);
 	}
-}
-
-/* static */ TileIndex ScriptBaseStation::GetLocation(StationID station_id)
-{
-	if (!IsValidBaseStation(station_id)) return INVALID_TILE;
-
-	return ::BaseStation::Get(station_id)->Record().xy;
-}
-
-/* static */ ScriptDate::Date ScriptBaseStation::GetConstructionDate(StationID station_id)
-{
-	if (!IsValidBaseStation(station_id)) return ScriptDate::DATE_INVALID;
-
-	return (ScriptDate::Date)::BaseStation::Get(station_id)->Record().build_date.base();
 }

@@ -101,11 +101,6 @@ void BaseStation::PostDestructor(size_t)
 	InvalidateWindowData(WC_SELECT_STATION, 0, 0);
 }
 
-uint Station::GetCatchmentRadius() const
-{
-	return openttd_rust_station_catchment_radius(this->record, &GetRustStationCatchmentServices());
-}
-
 
 /* static */ void Station::RecomputeCatchmentForAll()
 {

@@ -402,6 +402,11 @@ impl Leaves {
         // SAFETY: As `airport_delta_z`.
         crate::airport::AirportFTAClassFlags::from_base(unsafe { (self.airport_flags)(apc) })
     }
+    /// `AirportFTAClass::num_helipads` of a live airport state machine.
+    pub(crate) fn num_helipads(&self, apc: *const c_void) -> u8 {
+        // SAFETY: As `airport_delta_z`.
+        unsafe { (self.helipads)(apc) }
+    }
 }
 
 /// The tables and entry-local map descriptor the helpers share.
@@ -503,7 +508,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         Self::call(|| unsafe { (self.leaves.airport_elements)(apc) })
     }
     fn num_helipads(&self, apc: *const c_void) -> u8 {
-        Self::call(|| unsafe { (self.leaves.helipads)(apc) })
+        Self::call(|| self.leaves.num_helipads(apc))
     }
     /// `AirportFTAClass::flags`.
     fn fta_flags(&self, apc: *const c_void) -> AirportFTAClassFlags {

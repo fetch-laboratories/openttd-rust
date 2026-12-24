@@ -53,6 +53,12 @@ pub(crate) const fn ceil_div(a: u32, b: u32) -> u32 {
     a.wrapping_add(b).wrapping_sub(1) / b
 }
 
+/// `Ceil`: computes ceil(a / b) * b for non-negative a and b, wrapping as the original's `uint`
+/// arithmetic does.
+pub(crate) const fn ceil(a: u32, b: u32) -> u32 {
+    ceil_div(a, b).wrapping_mul(b)
+}
+
 /// `ToPercent8`: converts a "fract" value 0..255 to "percent" value 0..100. `i` is the value
 /// to convert, range 0..255; returns a value in range 0..100.
 pub(crate) fn to_percent8(i: u32) -> u32 {

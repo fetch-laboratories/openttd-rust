@@ -65,7 +65,8 @@ def _write_fixtures(out: Path) -> tuple[Path, Path]:
     }
     original = out / "original.cpp"
     original.write_text(
-        '#include "stdafx.h"\n#include "script/admin_conversion.hpp"\n'
+        '#include "stdafx.h"\n#include <squirrel.h>\n'
+        f'#include "{REFERENCE}/src/3rdparty/nlohmann/json.hpp"\n'
         '#include "script/api/script_log.hpp"\n#include "script/script_instance.hpp"\n'
         + bodies["outgoing"].replace("ScriptAdminMakeJSON", "OriginalOutgoing")
         + "\n"
@@ -80,18 +81,12 @@ def _write_fixtures(out: Path) -> tuple[Path, Path]:
         )
         .replace("this->json", "raw")
         .replace("ScriptEventAdminPortReadValue", "OriginalReadValue")
-        + "\n"
+        # What ScriptAdmin::Send does with the outgoing body.
+        + "\nstd::optional<std::string> OriginalMakeJSON(HSQUIRRELVM vm, SQInteger index, int depth)\n"
+        "{\n\tnlohmann::json json;\n"
+        "\tif (!OriginalOutgoing(json, vm, index, depth)) return std::nullopt;\n"
+        "\treturn json.dump();\n}\n"
     )
-    direct = bodies["get_object"].replace(
-        "SQInteger ScriptEventAdminPort::GetObject(HSQUIRRELVM vm)",
-        "SQInteger OriginalFromJSON(HSQUIRRELVM vm, nlohmann::json &json)",
-    )
-    direct = direct.replace(
-        "\tauto json = nlohmann::json::parse(this->json, nullptr, false);", ""
-    )
-    direct = direct.replace("ScriptEventAdminPortReadValue", "OriginalReadValue")
-    with original.open("a") as output:
-        output.write(direct + "\n")
     allocator = out / "allocator.cpp"
     allocator.write_text(
         '#include "stdafx.h"\n#include "3rdparty/fmt/format.h"\n#include <cstdint>\n'
@@ -199,8 +194,8 @@ def _mode_tasks(
                     *map(str, objects),
                     *probe.rust(define=False),
                     "-Wl,--gc-sections",
-                    "-Wl,--wrap=openttd_rust_admin_conversion_create_from_json",
-                    "-Wl,--wrap=openttd_rust_admin_conversion_create_to_json",
+                    "-Wl,--wrap=openttd_rust_admin_conversion_get_object",
+                    "-Wl,--wrap=openttd_rust_admin_conversion_make_json",
                     "-Wl,--wrap=openttd_rust_admin_conversion_destroy",
                     "-o",
                     str(executable),
