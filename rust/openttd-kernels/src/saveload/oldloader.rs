@@ -19,12 +19,13 @@ use super::SavegameType;
 use crate::debug::{Bytes, debug};
 use crate::openttd::{PauseMode, PauseModes};
 use crate::services_assert::not_reached;
+use crate::stdio::{SEEK_SET, read_file, seek_file, tell_file};
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_GAME_SAVELOAD_ERROR_DATA_INTEGRITY_CHECK_FAILED, STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE,
     STR_NULL,
 };
-use std::ffi::{c_char, c_int, c_long, c_void};
+use std::ffi::{c_char, c_int, c_void};
 
 /// `BUFFER_SIZE` in `oldloader.h`.
 pub const BUFFER_SIZE: usize = 4096;
@@ -195,55 +196,6 @@ crate::abi::shared_records! {
         /// Pointer to function that is called with `OC_CHUNK`.
         pub r#proc: Option<OldChunkProc> => "OldChunkProc *",
     }
-}
-
-unsafe extern "C" {
-    fn fread(buffer: *mut c_void, size: usize, count: usize, file: *mut c_void) -> usize;
-    fn ftell(file: *mut c_void) -> c_long;
-    #[cfg(not(all(windows, target_pointer_width = "64")))]
-    fn fseek(file: *mut c_void, offset: c_long, origin: c_int) -> c_int;
-    /// `stdafx.h` defines `fseek` as `_fseeki64` on 64-bit Windows.
-    #[cfg(all(windows, target_pointer_width = "64"))]
-    fn _fseeki64(file: *mut c_void, offset: i64, origin: c_int) -> c_int;
-}
-
-/// `SEEK_SET`, which is 0 in every C runtime the game supports.
-const SEEK_SET: c_int = 0;
-
-/// `fread(buffer, 1, length, file)`.
-#[expect(
-    unsafe_code,
-    reason = "a C runtime call on the native facade's open file"
-)]
-fn read_file(file: *mut c_void, buffer: *mut u8, length: usize) -> usize {
-    // SAFETY: `file` is the open `FILE *` of the native facade, and `buffer` holds `length`
-    // writable bytes that no reference covers.
-    unsafe { fread(buffer.cast(), 1, length, file) }
-}
-
-/// `ftell(file)`.
-#[expect(
-    unsafe_code,
-    reason = "a C runtime call on the native facade's open file"
-)]
-fn tell_file(file: *mut c_void) -> c_long {
-    // SAFETY: `file` is the open `FILE *` of the native facade.
-    unsafe { ftell(file) }
-}
-
-/// `fseek(file, offset, SEEK_SET)`, through `_fseeki64` where `stdafx.h` redefines it.
-#[expect(
-    unsafe_code,
-    reason = "a C runtime call on the native facade's open file"
-)]
-fn seek_file(file: *mut c_void, offset: c_long) -> c_int {
-    // SAFETY: `file` is the open `FILE *` of the native facade.
-    #[cfg(not(all(windows, target_pointer_width = "64")))]
-    let result = unsafe { fseek(file, offset, SEEK_SET) };
-    // SAFETY: As above.
-    #[cfg(all(windows, target_pointer_width = "64"))]
-    let result = unsafe { _fseeki64(file, i64::from(offset), SEEK_SET) };
-    result
 }
 
 /// A load's state, reached through the pointer the native procedures also hold.
@@ -631,13 +583,16 @@ fn title_name(prefix: &[u8], title: &[c_char]) -> Vec<u8> {
 
 /// `DetermineOldSavegameTypeAndName`.
 #[expect(
-    clippy::cast_possible_wrap,
-    reason = "pos plus the int header sizes in DetermineOldSavegameTypeAndName"
+    clippy::cast_sign_loss,
+    reason = "pos is not negative where DetermineOldSavegameTypeAndName adds the header sizes"
 )]
+#[expect(unsafe_code, reason = "a read into a local buffer")]
 fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8>) {
     let pos = tell_file(f);
     let mut buffer: [c_char; TTD_HEADER_SIZE] = [0; TTD_HEADER_SIZE];
-    if pos < 0 || read_file(f, buffer.as_mut_ptr().cast(), buffer.len()) != buffer.len() {
+    // SAFETY: `f` is the open file of the native facade, and `buffer` is writable.
+    if pos < 0 || unsafe { read_file(f, buffer.as_mut_ptr().cast(), buffer.len()) } != buffer.len()
+    {
         return (
             SavegameType::SGT_INVALID,
             b"(broken) Unable to read file".to_vec(),
@@ -645,7 +600,7 @@ fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8
     }
 
     if verify_old_name_checksum(&buffer, TTO_HEADER_SIZE)
-        && seek_file(f, pos + TTO_HEADER_SIZE as c_long) == 0
+        && seek_file(f, pos as usize + TTO_HEADER_SIZE, SEEK_SET) == 0
     {
         return (
             SavegameType::SGT_TTO,
@@ -654,7 +609,7 @@ fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8
     }
 
     if verify_old_name_checksum(&buffer, TTD_HEADER_SIZE)
-        && seek_file(f, pos + TTD_HEADER_SIZE as c_long) == 0
+        && seek_file(f, pos as usize + TTD_HEADER_SIZE, SEEK_SET) == 0
     {
         return (
             SavegameType::SGT_TTD,

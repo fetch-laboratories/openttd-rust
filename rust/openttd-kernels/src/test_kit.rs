@@ -204,6 +204,46 @@ fn with_slot_mut<R>(ptr: *mut CommandCost, body: impl FnOnce(&mut RecordedCost) 
     })
 }
 
+/// An empty directory of one test, deleted with its contents when dropped.
+pub(crate) struct TestDir(std::path::PathBuf);
+
+impl TestDir {
+    /// Create the directory, with a name no other test or process has.
+    pub(crate) fn new() -> Self {
+        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = format!("openttd-rust-test-{}-{count}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        std::fs::create_dir(&path).expect("a new directory");
+        Self(path)
+    }
+
+    /// The directory.
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    /// `name` in the directory, as the game's encoding writes it.
+    pub(crate) fn name(&self, name: &str) -> Vec<u8> {
+        crate::stdio::fs2ottd(self.0.join(name).as_os_str())
+    }
+
+    /// Write `contents` to the file `name`, creating its directories, and return its name.
+    pub(crate) fn write(&self, name: &str, contents: &[u8]) -> Vec<u8> {
+        let path = self.0.join(name);
+        std::fs::create_dir_all(path.parent().expect("a directory")).expect("the directories");
+        std::fs::write(path, contents).expect("the file");
+        self.name(name)
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        // A directory that stays behind fails no test.
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Leak `value` into `'static` storage for test fixtures that install borrowed service tables.
 #[must_use]
 pub(crate) fn leak<T>(value: T) -> &'static T {
