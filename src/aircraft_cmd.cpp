@@ -201,14 +201,6 @@ void GetAircraftSpriteSize(EngineID engine, uint &width, uint &height, int &xoff
 	yoffs  = UnScaleGUI(rect.top);
 }
 
-
-
-Money Aircraft::GetRunningCost() const
-{
-	return openttd_rust_aircraft_running_cost(&GetRustVehicleServices(), RustVehicle(this));
-}
-
-
 void Aircraft::MarkDirty()
 {
 	this->Record().colourmap = PAL_NONE;

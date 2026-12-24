@@ -47,6 +47,8 @@ void openttd_rust_occupancy_ground(const OpenTTDCommandServices *, OpenTTDComman
 void openttd_rust_occupancy_wormhole(const OpenTTDCommandServices *, OpenTTDCommandCost *, uint32_t, uint32_t, const OpenTTDVehicle *);
 void openttd_rust_occupancy_update(const OpenTTDSharedServices *, OpenTTDVehicle *, bool);
 void openttd_rust_occupancy_reset(const OpenTTDVehicleSchedulerServices *);
+int32_t openttd_rust_vehicle_display_speed(OpenTTDVehicle *);
+int64_t openttd_rust_vehicle_running_cost(const OpenTTDVehicleSchedulerServices *, OpenTTDVehicle *);
 void openttd_rust_vehicle_reset_colour_map(const OpenTTDVehicleSchedulerServices *);
 OpenTTDVehicleOnTile openttd_rust_occupancy_on_tile(const OpenTTDSharedServices *, uint32_t);
 void openttd_rust_occupancy_on_advance(OpenTTDVehicleOnTile *);

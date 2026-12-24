@@ -77,11 +77,9 @@ struct Aircraft final : public SpecializedVehicle<Aircraft, VEH_AIRCRAFT> {
 	ExpensesType GetExpenseType(bool income) const override { return income ? EXPENSES_AIRCRAFT_REVENUE : EXPENSES_AIRCRAFT_RUN; }
 	bool IsPrimaryVehicle() const override                  { return this->IsNormalAircraft(); }
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
-	int GetDisplaySpeed() const override    { return this->Record().cur_speed; }
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed; }
 	int GetSpeedOldUnits() const            { return this->Record().cached_max_speed * 10 / 128; }
 	int GetCurrentMaxSpeed() const override { return this->GetSpeedOldUnits(); }
-	Money GetRunningCost() const override;
 
 	bool IsInDepot() const override
 	{

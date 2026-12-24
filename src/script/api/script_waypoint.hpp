@@ -13,6 +13,7 @@
 #include "script_basestation.hpp"
 #include "script_error.hpp"
 #include "../../station_type.h"
+#include "../../rust/script_vehicle_ffi.h"
 
 /**
  * Class that handles all waypoint related functions.
@@ -51,7 +52,7 @@ public:
 	 * @param waypoint_id The waypoint to check.
 	 * @return True if and only if the waypoint is valid.
 	 */
-	static bool IsValidWaypoint(StationID waypoint_id);
+	static bool IsValidWaypoint(StationID waypoint_id) { return openttd_rust_script_waypoint_is_valid(&GetRustScriptHostServices(), waypoint_id.base()) != 0; }
 
 	/**
 	 * Get the StationID of a tile, if there is a waypoint.

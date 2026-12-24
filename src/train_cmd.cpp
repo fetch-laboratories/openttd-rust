@@ -743,17 +743,6 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
  * @return true iff we did NOT have to reverse
  */
 
-
-
-/**
- * Get running cost for the train consist.
- * @return Yearly running costs.
- */
-Money Train::GetRunningCost() const
-{
-	return Money(static_cast<int64_t>(openttd_rust_train_running_cost(TrainHandle(this), &GetTrainServices(), &GetRustSharedServices())));
-}
-
 /**
  * Get the tracks of the train vehicle.
  * @return Current tracks of the vehicle.

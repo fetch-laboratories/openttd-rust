@@ -29,7 +29,7 @@ public:
 	 * @pre group_id != GROUP_DEFAULT && group_id != GROUP_ALL.
 	 * @return True if and only if the group is valid.
 	 */
-	static bool IsValidGroup(GroupID group_id);
+	static bool IsValidGroup(GroupID group_id) { return openttd_rust_script_group_is_valid_group(&GetRustScriptHostServices(), group_id.base()) != 0; }
 
 	/**
 	 * Create a new group.

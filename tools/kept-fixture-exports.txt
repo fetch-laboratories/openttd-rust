@@ -45,6 +45,7 @@ openttd_rust_road_path_clear | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_get | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_pop | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_replace | tools/migration/windows-abi.cpp | #656
+openttd_rust_road_running_cost | tools/migration/windows-abi/road.inc | #656
 openttd_rust_saveload_chunk_entry | src/tests/session.cpp | #669
 openttd_rust_saveload_load_chunk | tools/simulation/saveload-codec-console.hpp | #1351
 openttd_rust_saveload_save_chunk | tools/simulation/saveload-codec-console.hpp | #1351
