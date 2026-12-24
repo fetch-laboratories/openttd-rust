@@ -116,28 +116,4 @@ inline void SetBridgeMiddle(Tile t, Axis a)
 	SetBit(t.type(), 2 + a);
 }
 
-/**
- * Generic part to make a bridge ramp for both roads and rails.
- * @param t          the tile to make a bridge ramp
- * @param o          the new owner of the bridge ramp
- * @param bridgetype the type of bridge this bridge ramp belongs to
- * @param d          the direction this ramp must be facing
- * @param tt         the transport type of the bridge
- * @note this function should not be called directly.
- */
-inline void MakeBridgeRamp(Tile t, Owner o, BridgeType bridgetype, DiagDirection d, TransportType tt)
-{
-	SetTileType(t, MP_TUNNELBRIDGE);
-	SetTileOwner(t, o);
-	SetDockingTile(t, false);
-	t.m2() = 0;
-	t.m3() = 0;
-	t.m4() = 0;
-	t.m5() = 1 << 7 | tt << 2 | d;
-	SB(t.m6(), 2, 4, bridgetype);
-	SB(t.m6(), 6, 2, 0);
-	t.m7() = 0;
-	t.m8() = 0;
-}
-
 #endif /* BRIDGE_MAP_H */

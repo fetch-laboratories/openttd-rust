@@ -38,27 +38,4 @@ inline bool IsTunnelTile(Tile t)
 
 TileIndex GetOtherTunnelEnd(TileIndex);
 
-/**
- * Makes a road tunnel entrance
- * @param t the entrance of the tunnel
- * @param o the owner of the entrance
- * @param d the direction facing out of the tunnel
- * @param r the road type used in the tunnel
- */
-inline void MakeRoadTunnel(Tile t, Owner o, DiagDirection d, RoadType road_rt, RoadType tram_rt)
-{
-	SetTileType(t, MP_TUNNELBRIDGE);
-	SetTileOwner(t, o);
-	t.m2() = 0;
-	t.m3() = 0;
-	t.m4() = 0;
-	t.m5() = TRANSPORT_ROAD << 2 | d;
-	SB(t.m6(), 2, 6, 0);
-	t.m7() = 0;
-	t.m8() = 0;
-	SetRoadOwner(t, RTT_ROAD, o);
-	if (o != OWNER_TOWN) SetRoadOwner(t, RTT_TRAM, o);
-	SetRoadTypes(t, road_rt, tram_rt);
-}
-
 #endif /* TUNNEL_MAP_H */

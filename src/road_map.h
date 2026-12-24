@@ -424,27 +424,4 @@ inline void MakeRoadNormal(Tile t, RoadBits bits, RoadType road_rt, RoadType tra
 	SetRoadOwner(t, RTT_TRAM, tram);
 }
 
-/**
- * Make a road depot.
- * @param tile      Tile to make a depot on.
- * @param owner     New owner of the depot.
- * @param depot_id  New depot ID.
- * @param dir       Direction of the depot exit.
- * @param rt        Road type of the depot.
- */
-inline void MakeRoadDepot(Tile tile, Owner owner, DepotID depot_id, DiagDirection dir, RoadType rt)
-{
-	SetTileType(tile, MP_ROAD);
-	SetTileOwner(tile, owner);
-	tile.m2() = depot_id.base();
-	tile.m3() = 0;
-	tile.m4() = INVALID_ROADTYPE;
-	tile.m5() = to_underlying(RoadTileType::Depot) << 6 | dir;
-	SB(tile.m6(), 2, 6, 0);
-	tile.m7() = owner.base();
-	tile.m8() = INVALID_ROADTYPE << 6;
-	SetRoadType(tile, GetRoadTramType(rt), rt);
-	SetRoadOwner(tile, RTT_TRAM, owner);
-}
-
 #endif /* ROAD_MAP_H */
