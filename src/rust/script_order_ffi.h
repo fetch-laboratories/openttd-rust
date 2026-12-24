@@ -14,6 +14,7 @@ struct OpenTTDClockServices;
 struct OpenTTDScriptCommandPlan;
 struct OpenTTDScriptHostServices;
 struct OpenTTDScriptList;
+const OpenTTDClockServices &GetRustClockServices() noexcept;
 extern "C" {
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_order_are_order_flags_valid(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_order_is_valid_conditional_order(int32_t, int32_t);

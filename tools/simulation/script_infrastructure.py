@@ -437,7 +437,9 @@ def orders(records: list[str]) -> list[str]:
             pattern.replace("{who}", re.escape(who)) for pattern in ORDER_RECORDS
         ]
     return problems + [
-        pattern for pattern in patterns if not any(re.match(pattern, r) for r in records)
+        pattern
+        for pattern in patterns
+        if not any(re.match(pattern, r) for r in records)
     ]
 
 
