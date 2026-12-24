@@ -3548,7 +3548,7 @@ mod map_context_tests {
     use crate::test_tables::{GROUND_VEHICLE, ROAD_LEAVES, SHARED, VEHICLE};
 
     /// Pinned `RoadVehicle::Tick` returns for an articulated part after wrapping
-    /// `tick_counter`. The native ABI fixture leaves map services unused here. It opens
+    /// `tick_counter`. The test's tables have no map. It opens
     /// `PFE_GL_ROADVEHS` for every part, before the tick count, and ends it after.
     #[test]
     fn articulated_tick_keeps_early_return_without_map_metadata() {

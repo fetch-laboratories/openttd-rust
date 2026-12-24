@@ -876,7 +876,7 @@ impl IndustryBehaviour {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryBehaviours(u32);
-crate::strong_typedef_type::impl_base!(IndustryBehaviours, u32; from_base);
+crate::strong_typedef_type::impl_base!(IndustryBehaviours, u32; from_base, #[cfg(test)] base);
 crate::base_bitset_type::impl_enum_bitset!(
     IndustryBehaviours, IndustryBehaviour, u32;
     EMPTY, from_element, test, any, with

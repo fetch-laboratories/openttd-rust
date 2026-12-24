@@ -499,15 +499,19 @@ extern "C" fn answer_property(
     _: *const crate::newgrf_spritegroup::SpriteGroup,
     ro: *mut crate::newgrf_spritegroup::ResolverObject,
 ) -> crate::newgrf_spritegroup::ResultValue {
+    use crate::newgrf_properties::PropertyID;
     use crate::newgrf_spritegroup::ResolverResult;
     // SAFETY: The evaluator passes its live record.
     let property = unsafe { (*ro).callback_param1 };
+    let asks = |p: PropertyID| property == u32::from(p.to_underlying());
     assert!(
-        matches!(property, 0x0C | 0x1C | 0x1F),
+        asks(PropertyID::PROP_AIRCRAFT_SPEED)
+            || asks(PropertyID::PROP_AIRCRAFT_CARGO_AGE_PERIOD)
+            || asks(PropertyID::PROP_AIRCRAFT_RANGE),
         "property {property:#x}"
     );
     let speed = SPEED.get();
-    if property != 0x0C || speed == crate::newgrf_callbacks::CALLBACK_FAILED {
+    if !asks(PropertyID::PROP_AIRCRAFT_SPEED) || speed == crate::newgrf_callbacks::CALLBACK_FAILED {
         return ResolverResult::Monostate.into();
     }
     ResolverResult::CallbackResult(speed).into()
@@ -576,6 +580,7 @@ fn aircraft_of_parts(parts: usize) -> Vehicle {
 /// the engine's speed; the aircraft and its shadow each take the engine's cargo age period, and
 /// the range, squared as well, the engine's.
 #[test]
+#[expect(unsafe_code, reason = "builds the test's world over leaked tables")]
 fn update_aircraft_cache_takes_the_callback_results_or_the_engine_s_properties() {
     let _store = crate::newgrf_spritegroup::temp_store_lock();
     let leaves = fly_tables(shared());
@@ -713,6 +718,7 @@ fn shared_over(map: &crate::map_func::fixture::TestMap) -> &'static Services {
 
 /// The state machine of one position, the stations and the order of the range test.
 mod range {
+    use super::helipad_service::{node, one_helipad};
     use super::{
         AirportMovingData, AirportMovingDataFlags, Direction, Leaves, Services, c_void, fly_tables,
     };
@@ -733,17 +739,8 @@ mod range {
             direction: Direction::DIR_N,
         }
     }
-    extern "C" fn node(apc: *const c_void, _: u8) -> *const c_void {
-        apc
-    }
     extern "C" fn no_next(_: *const c_void) -> *const c_void {
         std::ptr::null()
-    }
-    extern "C" fn no_blocks(_: *const c_void) -> crate::airport::AirportBlocks {
-        crate::airport::AirportBlocks::default()
-    }
-    extern "C" fn one(_: *const c_void) -> u8 {
-        1
     }
     extern "C" fn entry(_: *const c_void, _: u8) -> u8 {
         0
@@ -751,27 +748,16 @@ mod range {
 
     /// Give `b` a list of one order, to station 1, which is also its current one, so that it
     /// stays unchanged.
-    #[expect(unsafe_code, reason = "fills the test's own record and list")]
+    #[expect(unsafe_code, reason = "stores to the test's own record")]
     pub(super) fn order_station_1(b: VehicleRef) {
         let order = crate::orders::Order::new(
             OrderType::OT_GOTO_STATION.to_underlying(),
             0,
             crate::order_type::DestinationID::from_base(1),
         );
-        let list = crate::orders::openttd_rust_order_list_new();
-        // SAFETY: The test's live record and list.
-        unsafe {
-            crate::orders::openttd_rust_order_vector_insert(
-                &raw mut (*list).orders,
-                0,
-                &raw const order,
-            );
-            (*list).num_manual_orders = 1;
-            (*list).num_vehicles = 1;
-            let orders = (*b.0.as_ptr()).orders;
-            (*orders).orders = list;
-            (*orders).current_order = order;
-        }
+        tables::one_order(b, order);
+        // SAFETY: The test's live record.
+        unsafe { (*(*b.0.as_ptr()).orders).current_order = order };
     }
 
     /// Station 0 at tile 0 and station 1 at `destination`, each with an airport of type 0, as
@@ -807,9 +793,9 @@ mod range {
     #[expect(unsafe_code, reason = "copies the leaked vehicle table")]
     pub(super) fn leaves(shared: &'static Services) -> Leaves {
         let mut leaves = fly_tables(shared);
-        leaves.airport_elements = one;
+        leaves.airport_elements = one_helipad;
         leaves.airport_entry = entry;
-        leaves.fta_blocks = no_blocks;
+        leaves.fta_blocks = crate::test_tables::const_default1;
         leaves.fta_heading = crate::test_tables::const_default1;
         leaves.fta_next = no_next;
         leaves.fta_next_position = crate::test_tables::const_default1;

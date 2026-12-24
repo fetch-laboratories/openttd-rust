@@ -35,7 +35,7 @@
       "ctest:Road tick prologue - actual scalar places and nonfront entry",
       "ctest:Road links - ground owners follow the current consist"
     ],
-    "oracle": "The retired speed case restated RoadVehicle::GetCurrentMaxSpeed (roadveh_cmd.cpp of the pinned original 14ec60f248547d4d062a1160f0fc26d742319888) as a loop; the Rust test carries that loop over the same cases, with literals in place of the C++ helpers. The other cases compared C++ accessors with the Rust record they read. \"Vehicle resolver - boundary layouts and complete service table\" moved to src/tests/service_tables.cpp. Not carried: the identity of C++ accessors with record members, since each accessor is now one expression over the record; and the native NewGRFCache invalidation, an inline store of one member that vehicle_gui.cpp still calls.",
+    "oracle": "The retired speed case restated RoadVehicle::GetCurrentMaxSpeed (roadveh_cmd.cpp of the pinned original 14ec60f248547d4d062a1160f0fc26d742319888) as a loop; the Rust test carries that loop over the same cases, with literals in place of the C++ helpers. The other cases compared C++ accessors with the Rust record they read. \"Vehicle resolver - boundary layouts and complete service table\" moved to src/tests/service_tables.cpp. Not carried: the identity of C++ accessors with record members, since each accessor is now one expression over the record.",
     "observations": {
       "The maximum speed over both acceleration models, every state of the front and of a part, their visibility and the part's direction": [
         "rust:lib:road::tests::controller::current_max_speed_follows_the_original_loop_over_every_state"
@@ -47,6 +47,9 @@
       "New records hold the original's defaults and own their states, at a reused index too": [
         "rust:lib:vehicle_base::record_tests::a_new_record_holds_the_states_of_its_type_with_their_original_defaults",
         "rust:lib:vehicle_base::record_tests::a_deleted_record_frees_each_of_its_states_once"
+      ],
+      "Invalidating the NewGRF cache, of one vehicle or of a chain, clears the valid bits and keeps the values": [
+        "rust:lib:newgrf_vehicle::invalidation_tests::invalidating_the_newgrf_cache_keeps_its_values"
       ]
     }
   },

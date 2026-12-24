@@ -472,7 +472,6 @@ fn ship_engine() -> crate::engine::Lifecycle {
 /// search from the order's destination, not from the stale one ahead, answers "reverse", so the
 /// ship turns about and its tick ends there.
 #[test]
-#[expect(unsafe_code, reason = "sets up the child's depot, engine and orders")]
 fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
     use crate::vehicle::lifecycle::tests::tables;
     thread_local! {
@@ -527,10 +526,8 @@ fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
         update_viewport: crate::test_tables::noop3,
         vehicle: vehicles,
     };
-    let depot =
-        crate::depot_base::openttd_rust_depot_new(crate::depot_type::DepotID::from_base(0x1234));
-    // SAFETY: The child's one live depot.
-    unsafe { (*depot).xy = SEA_TILE + 4 };
+    let depots = crate::depot_base::fixture::TestDepots::new();
+    depots.add_at(0x1234, |depot| depot.xy = SEA_TILE + 4);
     let v = ship(SEA_TILE);
     v.v.set_engine_type(tables::PLAIN_ENGINE);
     v.v.set_direction(Direction::DIR_NE);
@@ -538,23 +535,14 @@ fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
     v.v.set_dest_tile(SEA_TILE - 4);
     v.set_state(TrackBits::TRACK_BIT_X);
     v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
-    let order = crate::orders::Order::new(
-        OrderType::OT_GOTO_DEPOT.to_underlying(),
-        0,
-        DestinationID::from_base(0x1234),
-    );
-    let list = crate::orders::openttd_rust_order_list_new();
-    // SAFETY: The test's live record and list.
-    unsafe {
-        crate::orders::openttd_rust_order_vector_insert(
-            &raw mut (*list).orders,
+    tables::one_order(
+        v.v,
+        crate::orders::Order::new(
+            OrderType::OT_GOTO_DEPOT.to_underlying(),
             0,
-            &raw const order,
-        );
-        (*list).num_manual_orders = 1;
-        (*list).num_vehicles = 1;
-        (*(*v.v.0.as_ptr()).orders).orders = list;
-    }
+            DestinationID::from_base(0x1234),
+        ),
+    );
     // Bind the recording window table.
     crate::window_func::testing::take();
     assert!(tick(&Tables::new(&leaves, shared), v));
@@ -581,18 +569,21 @@ fn find_closest_depot_takes_only_a_ship_depot_of_the_owner() {
     let t = Tables::new(&leaves, map.shared());
     let v = ship(tile);
     v.v.set_owner(crate::company_type::CompanyID::from_base(3));
-    let depot =
-        crate::depot_base::openttd_rust_depot_new(crate::depot_type::DepotID::from_base(0x1234));
-    // SAFETY: The child's one live depot.
-    unsafe { (*depot).xy = tile + 4 };
+    let depots = crate::depot_base::fixture::TestDepots::new();
+    let depot = depots.add_at(0x1234, |depot| depot.xy = tile + 4);
     assert!(!find_closest_depot(&t, v).found);
-    // SAFETY: As above.
-    unsafe { (*depot).xy = tile };
+    // SAFETY: The child's one live depot.
+    unsafe { (*depot.0).xy = tile };
     for (owner, found) in [(2, false), (3, true)] {
         // `MakeShipDepot`'s south part along the Y axis.
         let world = World::new(map.shared());
         let _ = world.types.set_m1(tile, owner);
-        let _ = world.types.set_m5(tile, 3 << 4 | 1 << 1 | 1);
+        let _ = world.types.set_m5(
+            tile,
+            crate::water_map::WaterTileType::Depot.to_underlying() << 4
+                | crate::direction_type::Axis::AXIS_Y.to_underlying() << 1
+                | crate::water_map::DepotPart::South.to_underlying(),
+        );
         let closest = find_closest_depot(&t, v);
         assert_eq!(closest.found, found, "owner {owner}");
         if found {

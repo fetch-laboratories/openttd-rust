@@ -1509,8 +1509,7 @@ mod tests {
 
     thread_local! {
         static DRAWS: Cell<u32> = const { Cell::new(0) };
-        /// The probe's region owner, installed per map as the native fixture's
-        /// `install` did.
+        /// The probe's region owner, installed per map.
         static REGIONS: Cell<*mut crate::water_regions::Regions> = const { Cell::new(ptr::null_mut()) };
         static PROBE_WATER: crate::water::WaterServices = crate::water::WaterServices {
             water_regions: probe_regions,
@@ -1528,7 +1527,7 @@ mod tests {
         PROBE_WATER.with(ptr::from_ref)
     }
 
-    /// The native ship fixture's map, shared table and region owner: a
+    /// A probe's map, shared table and region owner: a
     /// `2^log` square map whose every tile is `kind` inside the void border a
     /// map with freeform edges has on all four sides, a fresh owner, and a
     /// random draw that counts. No fixture tile is a lock.
@@ -1712,7 +1711,7 @@ mod tests {
                 TileIndex::from_base(t),
             );
         }
-        // Each native probe call built its ship afresh over the edited map.
+        // A fresh ship over the edited map.
         let v = p.vehicle(
             tile,
             tile - 4 * 32,

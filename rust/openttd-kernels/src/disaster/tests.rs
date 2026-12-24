@@ -618,9 +618,14 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
         i.location.tile = TileIndex::from_base(0);
         i.town = town.cast();
     });
-    // `IndustryBehaviour::CanSubsidence`. SAFETY: The isolated child's own specs.
+    let spec =
+        crate::industrytype::get_industry_spec(crate::industry_type::IndustryType::from_base(0));
+    // SAFETY: The isolated child's own specs.
     unsafe {
-        (*crate::industrytype::openttd_rust_industry_specs()).behaviour = 1 << 13;
+        (*spec).behaviour = crate::industrytype::IndustryBehaviours::from_element(
+            crate::industrytype::IndustryBehaviour::CanSubsidence,
+        )
+        .base();
     }
     set_year(1955);
     take();

@@ -189,11 +189,9 @@ public:
 	inline Money GetProfitLastYear() const { return this->record->profit_last_year; } ///< Profit last year << 8, low 8 bits are fract.
 	inline void SetProfitLastYear(Money profit) { this->record->profit_last_year = profit.base(); }
 	inline Money GetValue() const { return this->record->value; } ///< Value of the vehicle.
-	inline void SetValue(Money value) { this->record->value = value.base(); }
 	inline TimerGameCalendar::Year GetBuildYear() const { return TimerGameCalendar::Year{this->record->build_year}; } ///< Year the vehicle has been built.
 	inline void SetBuildYear(TimerGameCalendar::Year year) { this->record->build_year = year.base(); }
 	inline TimerGameCalendar::Date GetAge() const { return TimerGameCalendar::Date{this->record->age}; } ///< Age in calendar days.
-	inline void SetAge(TimerGameCalendar::Date age) { this->record->age = age.base(); }
 	inline TimerGameEconomy::Date GetEconomyAge() const { return TimerGameEconomy::Date{this->record->economy_age}; } ///< Age in economy days.
 	inline void SetEconomyAge(TimerGameEconomy::Date age) { this->record->economy_age = age.base(); }
 	inline TimerGameCalendar::Date GetMaxAge() const { return TimerGameCalendar::Date{this->record->max_age}; } ///< Maximum age.

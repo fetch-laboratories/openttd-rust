@@ -1292,7 +1292,7 @@ mod controller {
             return;
         }
         const DEPOT: TileIndex = TileIndex::from_base(3091);
-        const IN_DEPOT: u8 = 254; // `RVSB_IN_DEPOT`
+        const IN_DEPOT: u8 = RoadVehicleStates::RVSB_IN_DEPOT.to_underlying();
         let _types = DefaultRoadTypes::new();
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.set_tile_type(DEPOT, crate::tile_type::TileType::MP_ROAD);
@@ -1443,13 +1443,18 @@ mod controller {
             )
         };
         let [front, part, speed] = ANSWERS.get();
-        let answer = match property {
-            0x15 => speed,
-            // The cargo age period always keeps the engine's.
-            0x22 => crate::newgrf_callbacks::CALLBACK_FAILED,
-            0x23 if engine == 0 => front,
-            0x23 => part,
-            _ => panic!("property {property:#x}"),
+        let asks = |p: PropertyID| property == u32::from(p.to_underlying());
+        let answer = if asks(PropertyID::PROP_ROADVEH_SPEED) {
+            speed
+        } else if asks(PropertyID::PROP_ROADVEH_CARGO_AGE_PERIOD) {
+            // Always the engine's.
+            crate::newgrf_callbacks::CALLBACK_FAILED
+        } else {
+            assert!(
+                asks(PropertyID::PROP_ROADVEH_SHORTEN_FACTOR),
+                "property {property:#x}"
+            );
+            if engine == 0 { front } else { part }
         };
         if answer == crate::newgrf_callbacks::CALLBACK_FAILED {
             return ResolverResult::Monostate.into();
@@ -1486,7 +1491,8 @@ mod controller {
                 road: crate::engine::records::RoadVehicleInfo {
                     shorten_factor,
                     max_speed,
-                    visual_effect: 0x40, // `VE_DISABLE_EFFECT`
+                    visual_effect: 1
+                        << crate::engine_type::VisualEffect::VE_DISABLE_EFFECT.to_underlying(),
                     ..Default::default()
                 },
             };
@@ -1581,7 +1587,7 @@ mod controller {
     #[expect(unsafe_code, reason = "stores to the front's ground cache")]
     fn current_max_speed_follows_the_original_loop_over_every_state() {
         const BRIDGE_TYPE: u8 = 9;
-        const WORMHOLE: u8 = 0xFF; // `RVSB_WORMHOLE`
+        const WORMHOLE: u8 = RoadVehicleStates::RVSB_WORMHOLE.to_underlying();
         thread_local! {
             static MODEL: Cell<u8> = const { Cell::new(0) };
         }
