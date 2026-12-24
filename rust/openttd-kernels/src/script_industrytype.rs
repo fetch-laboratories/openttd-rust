@@ -54,7 +54,7 @@ pub(crate) fn is_valid_industry_type(industry_type: IndustryType) -> bool {
 }
 
 /// `::IsRawIndustry(::GetIndustrySpec(industry_type))`.
-fn is_raw(industry_type: IndustryType) -> bool {
+fn is_raw_spec(industry_type: IndustryType) -> bool {
     industry::is_raw_industry(IndustryLifeTypes::from_base(read_spec(
         industry_type,
         |spec| spec.life_type,
@@ -63,7 +63,7 @@ fn is_raw(industry_type: IndustryType) -> bool {
 
 /// `ScriptIndustryType::IsRawIndustry`: is this industry type a raw industry?
 pub(crate) fn is_raw_industry(industry_type: IndustryType) -> bool {
-    is_valid_industry_type(industry_type) && is_raw(industry_type)
+    is_valid_industry_type(industry_type) && is_raw_spec(industry_type)
 }
 
 /// `ScriptIndustryType::IsProcessingIndustry`: is this industry type a processing industry?
@@ -104,7 +104,7 @@ pub(crate) fn get_construction_cost(s: &Services, industry_type: IndustryType) -
     if !is_valid_industry_type(industry_type) {
         return -1;
     }
-    if is_raw(industry_type) && settings.raw_industry_construction() == 0 {
+    if is_raw_spec(industry_type) && settings.raw_industry_construction() == 0 {
         return -1;
     }
 
@@ -168,7 +168,7 @@ pub(crate) fn can_build_industry(s: &Services, industry_type: IndustryType) -> b
     if deity {
         return true;
     }
-    if !is_raw(industry_type) {
+    if !is_raw_spec(industry_type) {
         return true;
     }
 
@@ -183,7 +183,7 @@ pub(crate) fn can_prospect_industry(s: &Services, industry_type: IndustryType) -
     }
 
     let deity = script_companymode::is_deity();
-    if !deity && !is_raw(industry_type) {
+    if !deity && !is_raw_spec(industry_type) {
         return false;
     }
     if probability(industry_type, deity) == 0 {
