@@ -19,6 +19,7 @@ import threading
 import time
 import unittest
 from collections.abc import Callable, Generator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from functools import partial
 from pathlib import Path
@@ -672,6 +673,65 @@ class RunTests(unittest.TestCase):
             pid = int((root / f"zzq{name}.pid").read_text())
             with self.assertRaises(ProcessLookupError):
                 os.kill(pid, 0)
+
+    def test_a_stop_signal_on_a_workers_thread_ends_the_run(self) -> None:
+        """#1357: a signal handler runs on the main thread only, which must wake
+        from its wait on the steps to run it. Each wait is covered: on any
+        step, on the Rust gate, and on the gate with its chained step."""
+        script = (
+            "import signal, sys, threading, time\nfrom pathlib import Path\n"
+            f"sys.path.insert(0, {str(REPO / 'tools')!r})\n"
+            "import preflight\n"
+            "root, *names = sys.argv[1:]\n"
+            "preflight.migration.LOCAL = preflight.migration.COMMON_LOCAL = Path(root)\n"
+            "real = preflight.launch\n"
+            "main = threading.main_thread().ident\n"
+            "def waiting():\n"
+            "    frame, calls = sys._current_frames()[main], []\n"
+            "    while frame:\n"
+            "        calls.append(frame.f_code.co_name)\n"
+            "        frame = frame.f_back\n"
+            "    # Submitting a step waits too, for its worker's start.\n"
+            "    return calls[0] == 'wait' and 'submit' not in calls\n"
+            "def launch(step, env, log):\n"
+            "    process = real(step, env, log)\n"
+            "    if step.name == names[0]:\n"
+            "        while not waiting():\n"
+            "            time.sleep(0.01)\n"
+            "        print('signalled', flush=True)\n"
+            "        signal.pthread_kill(threading.get_ident(), signal.SIGTERM)\n"
+            "    return process\n"
+            "preflight.launch = launch\n"
+            "steps = [preflight.Step(name, ['sleep', '60']) for name in names]\n"
+            "preflight.workflow_steps = lambda *_: list(steps)\n"
+            "chosen = [part for name in names for part in ('--step', name)]\n"
+            "sys.argv = ['preflight.py', *chosen, '--jobs', '2']\n"
+            "sys.exit(preflight.main())\n"
+        )
+
+        def stopped(names: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
+            with tempfile.TemporaryDirectory() as directory:
+                return subprocess.run(
+                    [sys.executable, "-c", script, directory, *names],
+                    cwd=REPO,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+
+        cases = (
+            ("zzq1", "zzq2"),
+            (preflight.RUST_CHECKS, "zzq"),
+            (preflight.RUST_CHECKS, preflight.FORCE_WARN),
+        )
+        with ThreadPoolExecutor(len(cases)) as pool:
+            futures = {names: pool.submit(stopped, names) for names in cases}
+        for names, future in futures.items():
+            with self.subTest(names):
+                child = future.result()
+                self.assertEqual(child.returncode, 130, child.stderr)
+                self.assertIn("signalled", child.stdout)
 
     def test_a_stop_during_a_launch_still_stops_that_step(self) -> None:
         """A SIGTERM that arrives after a step's process exists but before
