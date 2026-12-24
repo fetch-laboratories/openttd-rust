@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, industry, object, cargo payment, engine, group and order conversions, which AfterLoadGame calls behind each one's version gate (the group-number and order-backup ones test their own). */
+/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, station, industry, object, cargo payment, engine, group and order conversions, which AfterLoadGame calls behind each one's version gate (the group-number and order-backup ones test their own). */
 #ifndef RUST_AFTERLOAD_FFI_H
 #define RUST_AFTERLOAD_FFI_H
 #include "services_ffi.h"
@@ -8,13 +8,25 @@ struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDIndustryServices;
 struct OpenTTDOrdersLeaves;
 /* A conversion that reached SlErrorCorrupt returns its message, null otherwise; the caller raises it. */
+/** What openttd_rust_move_waypoints_to_base_stations returns; the caller raises an error, which leaves the old waypoints for openttd_rust_reset_old_waypoints. */
+enum : uint8_t {
+	OPENTTD_RUST_MOVE_WAYPOINTS_DONE = 0, ///< Every old waypoint is a waypoint of the station pool.
+	OPENTTD_RUST_MOVE_WAYPOINTS_TOO_MANY = 1, ///< The original's SlError(STR_ERROR_TOO_MANY_STATIONS_LOADING).
+	OPENTTD_RUST_MOVE_WAYPOINTS_INVALID_TILE = 2, ///< The original's SlErrorCorrupt("Waypoint with invalid tile").
+};
 extern "C" {
 void openttd_rust_after_load_stations(const OpenTTDSharedServices *);
 void openttd_rust_move_buoys_to_waypoints(const OpenTTDSharedServices *);
+uint8_t openttd_rust_move_waypoints_to_base_stations(const OpenTTDSharedServices *, const OpenTTDOrdersLeaves *);
 void openttd_rust_afterload_airport_animation_frame(const OpenTTDSharedServices *);
+void openttd_rust_afterload_airport_rotation(const OpenTTDSharedServices *);
+void openttd_rust_afterload_airport_sizes(const OpenTTDSharedServices *);
+void openttd_rust_afterload_airport_storages(const OpenTTDSharedServices *);
 void openttd_rust_afterload_animation_frame_to_m7(const OpenTTDSharedServices *);
+void openttd_rust_afterload_buoy_tile_owners(const OpenTTDSharedServices *);
 const char *openttd_rust_afterload_canal_water_class(const OpenTTDSharedServices *);
 void openttd_rust_afterload_canal_owner(const OpenTTDSharedServices *);
+void openttd_rust_afterload_clean_loading_queues(const OpenTTDSharedServices *);
 void openttd_rust_afterload_count_objects();
 void openttd_rust_afterload_convert_town_owner(const OpenTTDSharedServices *);
 void openttd_rust_afterload_engine_company_avail(const OpenTTDEngineCapabilitiesServices *);
@@ -22,6 +34,8 @@ void openttd_rust_afterload_engine_flags(const OpenTTDEngineCapabilitiesServices
 void openttd_rust_afterload_engine_intro_dates(const OpenTTDEngineCapabilitiesServices *);
 void openttd_rust_afterload_farm_fields(const OpenTTDIndustryServices *);
 void openttd_rust_afterload_field_fences(const OpenTTDSharedServices *);
+void openttd_rust_afterload_fill_loading_queues(const OpenTTDSharedServices *);
+void openttd_rust_afterload_goods_ratings(const OpenTTDSharedServices *);
 void openttd_rust_afterload_group_numbers(const OpenTTDSharedServices *);
 void openttd_rust_afterload_group_replace_flags(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_animation_frame(const OpenTTDSharedServices *);
@@ -45,6 +59,21 @@ uint8_t openttd_rust_afterload_make_objects(const OpenTTDSharedServices *);
 void openttd_rust_afterload_depot_build_dates();
 void openttd_rust_afterload_depot_indices(const OpenTTDOrdersLeaves *);
 void openttd_rust_afterload_depot_names(const OpenTTDSharedServices *);
+void openttd_rust_afterload_multitile_docks(const OpenTTDSharedServices *);
+void openttd_rust_afterload_neutral_station_industries();
+void openttd_rust_afterload_no_station_tiles(const OpenTTDSharedServices *);
+void openttd_rust_afterload_oil_rig_links(const OpenTTDSharedServices *);
+void openttd_rust_afterload_oil_rig_type(const OpenTTDSharedServices *);
+void openttd_rust_afterload_rail_station_sizes(const OpenTTDSharedServices *);
+void openttd_rust_afterload_station_acceptance(const OpenTTDSharedServices *);
+void openttd_rust_afterload_station_build_dates(const OpenTTDSharedServices *);
+void openttd_rust_afterload_station_docking_tiles(const OpenTTDSharedServices *);
+void openttd_rust_afterload_station_industry_names(const OpenTTDSharedServices *);
+void openttd_rust_afterload_station_last_vehicle_type(const OpenTTDSharedServices *);
+void openttd_rust_afterload_station_names(const OpenTTDSharedServices *);
+void openttd_rust_afterload_station_owners(const OpenTTDSharedServices *);
+const char *openttd_rust_afterload_station_tiles(const OpenTTDSharedServices *);
+void openttd_rust_afterload_waypoint_areas(const OpenTTDSharedServices *);
 void openttd_rust_afterload_waypoint_names(const OpenTTDSharedServices *);
 void openttd_rust_afterload_move_height_level(const OpenTTDSharedServices *);
 void openttd_rust_afterload_non_flooding_water(const OpenTTDSharedServices *);

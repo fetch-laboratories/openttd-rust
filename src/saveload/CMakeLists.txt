@@ -18,5 +18,4 @@ add_files(
     station_sl.cpp
     town_sl.cpp
     vehicle_sl.cpp
-    waypoint_sl.cpp
 )

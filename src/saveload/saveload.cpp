@@ -368,7 +368,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	extern const ChunkHandlerTable _gamelog_chunk_handlers;
 	extern const ChunkHandlerTable _setting_chunk_handlers;
 	extern const ChunkHandlerTable _company_chunk_handlers;
-	extern const ChunkHandlerTable _waypoint_chunk_handlers;
 	extern const ChunkHandlerTable _town_chunk_handlers;
 	extern const ChunkHandlerTable _station_chunk_handlers;
 	extern const ChunkHandlerTable _game_chunk_handlers;
@@ -377,7 +376,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	static const ChunkHandlerTable _chunk_handler_tables[] = {
 		_gamelog_chunk_handlers,
 		_setting_chunk_handlers,
-		_waypoint_chunk_handlers,
 		_town_chunk_handlers,
 		_station_chunk_handlers,
 		_company_chunk_handlers,
@@ -1206,7 +1204,7 @@ static void ResetSaveloadData()
 	openttd_rust_engine_reset_temp_data();
 	ClearRailTypeLabelList();
 	ClearRoadTypeLabelList();
-	ResetOldWaypoints();
+	openttd_rust_reset_old_waypoints();
 	ResetSettings();
 }
 
