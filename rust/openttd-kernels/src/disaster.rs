@@ -971,9 +971,7 @@ fn disaster_tick_aircraft(
             add_industry_news_item(
                 &get_encoded_string(
                     news_message,
-                    &[Integer(u64::from(
-                        crate::industry::town_index(i, t.industry()).base(),
-                    ))],
+                    &[Integer(u64::from(crate::industry::town_index(i).base()))],
                 ),
                 NewsType::Accident,
                 crate::industry::industry_index(i),
@@ -1118,7 +1116,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         add_tile_news_item(
             &get_encoded_string(
                 STR_NEWS_DISASTER_BIG_UFO,
-                &[Integer(u64::from(town_index(t, town).base()))],
+                &[Integer(u64::from(crate::town::index(town).base()))],
             ),
             NewsType::Accident,
             v.v.tile(),
@@ -1198,16 +1196,6 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
     }
 
     true
-}
-
-/// `t->index` of a live town.
-#[allow(unsafe_code)]
-fn town_index(
-    t: &Tables<'_>,
-    town: *const crate::town_type::TownHandle,
-) -> crate::town_type::TownID {
-    // SAFETY: The industry table names the process-lifetime resolver table.
-    crate::industry::resolver::index(town, unsafe { &*t.industry().resolver })
 }
 
 /// `u->SetNext(w)` of two disaster vehicles.
@@ -1642,9 +1630,7 @@ fn disaster_coal_mine_init(t: &Tables<'_>) {
                 add_tile_news_item(
                     &get_encoded_string(
                         STR_NEWS_DISASTER_COAL_MINE_SUBSIDENCE,
-                        &[Integer(u64::from(
-                            crate::industry::town_index(i, t.industry()).base(),
-                        ))],
+                        &[Integer(u64::from(crate::industry::town_index(i).base()))],
                     ),
                     NewsType::Accident,
                     // SAFETY: An industry `Industry::Get` or the industry walk returned.

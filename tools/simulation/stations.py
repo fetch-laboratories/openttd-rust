@@ -622,7 +622,7 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 	FixturePush(parent->adjusts, {.operation = DSGA_OP_STO, .type = DSGA_TYPE_NONE, .variable = 0x1A, .and_mask = 0x100});
 	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_PURCHASE, parent); FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, parent);
 	Town *own = FIXTURE_FIELD(st, town), *other = nullptr;
-	for (Town *t : Town::Iterate()) if (other == nullptr && t != ClosestTownFromTile(tile, UINT_MAX)) other = t;
+	for (Town *t : Towns().Iterate()) if (other == nullptr && t != ClosestTownFromTile(tile, UINT_MAX)) other = t;
 	StationNeed(other != nullptr, __LINE__);
 	FIXTURE_FIELD(st, town) = other;
 	std::array<int32_t, 2> parent_registers{};
@@ -924,10 +924,10 @@ static void CatchmentDump(const char *label)
 		for (const auto &entry : st->industries_near) fmt::print(stderr, " ind {}:{}", entry.industry->index.base(), entry.distance);
 		fmt::print(stderr, "\n");
 	}
-	for (const Town *t : Town::Iterate()) {
-		if (t->stations_near.empty()) continue;
+	for (const Town *t : Towns().Iterate()) {
+		if (FixtureStationsNear(t).empty()) continue;
 		fmt::print(stderr, "STCMD catchment {} town {}", label, t->index.base());
-		for (const Station *st : t->stations_near) fmt::print(stderr, " {}", st->index.base());
+		for (const Station *st : FixtureStationsNear(t)) fmt::print(stderr, " {}", st->index.base());
 		fmt::print(stderr, "\n");
 	}
 	for (const Industry *i : Industries().Iterate()) {
@@ -979,7 +979,7 @@ static void StationCatchmentFixture(TileIndex origin, const DoCommandFlags &test
 		StationNeed(!houses.empty() && houses.back() == t, __LINE__);
 	};
 	/* Membership through the shared nearby lists, not the dumped labels alone. */
-	auto town_near = [](const Town *t, const Station *st) { for (const Station *s : t->stations_near) if (s == st) return true; return false; };
+	auto town_near = [](const Town *t, const Station *st) { for (const Station *s : FixtureStationsNear(t)) if (s == st) return true; return false; };
 	place_house(tile(4, 4));
 	CatchmentDump("houses-before");
 	auto rail = [&](DoCommandFlags f, TileIndex t, StationID join, uint8_t n, uint8_t len) { return Command<CMD_BUILD_RAIL_STATION>::Do(f, t, RAILTYPE_RAIL, AXIS_X, n, len, STAT_CLASS_DFLT, 0, join, true); };
@@ -987,7 +987,7 @@ static void StationCatchmentFixture(TileIndex origin, const DoCommandFlags &test
 	StationNeed(IsRailStationTile(tile(6, 6)), __LINE__);
 	StationID station = GetStationIndex(tile(6, 6));
 	CatchmentDump("rail");
-	StationNeed(town_near(Town::GetByTile(tile(4, 4)), Station::Get(station)), __LINE__);
+	StationNeed(town_near(GetTownByTile(tile(4, 4)), Station::Get(station)), __LINE__);
 	place_house(tile(9, 4)); place_house(tile(12, 8));
 	CatchmentDump("houses-after");
 	/* Distant join with a truck bay, then a refused spread at a reduced limit. */
@@ -1033,7 +1033,7 @@ static void StationCatchmentFixture(TileIndex origin, const DoCommandFlags &test
 	CatchmentSetting("station.modified_catchment", 0); CatchmentDump("unmodified");
 	CatchmentSetting("station.modified_catchment", 1); CatchmentDump("modified");
 	/* An oil rig station replaces industry land; neutral serving in both directions. */
-	Industry *rig = FixtureNewIndustry(); rig->location = TileArea(tile(20, 20), 1, 1); rig->town = *Town::Iterate().begin(); rig->type = 5;
+	Industry *rig = FixtureNewIndustry(); rig->location = TileArea(tile(20, 20), 1, 1); rig->town = *Towns().Iterate().begin(); rig->type = 5;
 	MakeIndustry(tile(20, 20), rig->index, 0, 0, WaterClass::Sea);
 	StationCost("catchment-rig-neighbour", Command<CMD_BUILD_RAIL_STATION>::Do(exec, tile(20, 17), RAILTYPE_RAIL, AXIS_X, 1, 1, STAT_CLASS_DFLT, 0, NEW_STATION, true));
 	CatchmentDump("rig-before");
@@ -1391,7 +1391,7 @@ static bool StationCommands(std::span<std::string_view> args)
 		fmt::print(stderr, "STCMD docking {}\n", IsPossibleDockingTile(tile(3, 18)));
 		StationCost("dock-remove-test", Command<CMD_LANDSCAPE_CLEAR>::Do(test, tile(3, 16)));
 		StationCost("dock-remove", Command<CMD_LANDSCAPE_CLEAR>::Do(exec, tile(3, 16)));
-		Industry *industry = FixtureNewIndustry(); industry->location = TileArea(tile(20, 20), 1, 1); industry->town = *Town::Iterate().begin(); industry->type = 5;
+		Industry *industry = FixtureNewIndustry(); industry->location = TileArea(tile(20, 20), 1, 1); industry->town = *Towns().Iterate().begin(); industry->type = 5;
 		MakeIndustry(tile(20, 20), industry->index, 0, 0, WaterClass::Sea);
 		BuildOilRig(tile(20, 20)); StationNeed(IsOilRig(tile(20, 20)), __LINE__);
 		fmt::print(stderr, "STCMD oilrig {}\n", industry->neutral_station != nullptr);

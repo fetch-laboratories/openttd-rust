@@ -161,7 +161,7 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.session_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->session->exception; f->session.reset(); return !f->cancellation; },
 		.session_frame = [](OpenTTDWorldFrame *f) noexcept { return &f->session.emplace(); },
 		.set_progress = [](OpenTTDWorldFrame *f, GenWorldProgress p, uint32_t total) noexcept { return RunGenerationProgress(f, [=] { RustSetGeneratingWorldProgress(p, total); }); },
-		.town_begin = [](OpenTTDWorldFrame *f) noexcept { auto &t = f->town.emplace(); return OpenTTDWorldTown{&t.frame, &t.frame.names, &t.road.view}; },
+		.town_begin = [](OpenTTDWorldFrame *f) noexcept { auto &t = f->town.emplace(); return OpenTTDWorldTown{&t.frame, &t.road.view}; },
 		.town_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->town->frame.cancellation; f->town.reset(); return !f->cancellation; },
 		.trash_company = [](OpenTTDWorldFrame *f) noexcept { f->company->Trash(); },
 		.tree_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = TakeTreeGenerationException(); },

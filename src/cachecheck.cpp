@@ -19,6 +19,7 @@
 #include "station_map.h"
 #include "subsidy_func.h"
 #include "town.h"
+#include "town_cache_snapshot.h"
 #include "train.h"
 #include "vehicle_base.h"
 
@@ -40,17 +41,17 @@ void CheckCaches()
 	if (_debug_desync_level <= 1) return;
 
 	/* Check the town caches. */
-	std::vector<TownCache> old_town_caches;
-	for (const Town *t : Town::Iterate()) {
-		old_town_caches.push_back(t->CopyTownCache());
+	std::vector<TownCacheSnapshot> old_town_caches;
+	for (const Town *t : _town_pool.Iterate()) {
+		old_town_caches.emplace_back(t->cache);
 	}
 
 	RebuildTownCaches();
 	RebuildSubsidisedSourceAndDestinationCache();
 
 	uint i = 0;
-	for (Town *t : Town::Iterate()) {
-		if (old_town_caches[i] != t->cache) {
+	for (Town *t : _town_pool.Iterate()) {
+		if (old_town_caches[i] != TownCacheSnapshot(t->cache)) {
 			Debug(desync, 2, "warning: town cache mismatch: town {}", t->index);
 		}
 		i++;
@@ -165,7 +166,7 @@ void CheckCaches()
 		return copy;
 	};
 	std::vector<StationsNear> old_town_stations_near;
-	for (Town *t : Town::Iterate()) old_town_stations_near.push_back(copy_stations(t->stations_near));
+	for (Town *t : _town_pool.Iterate()) old_town_stations_near.push_back(copy_stations(RustStationList<Station>(&t->stations_near)));
 
 	std::vector<StationsNear> old_industry_stations_near;
 	for (Industry *ind : _industry_pool.Iterate()) old_industry_stations_near.push_back(copy_stations(RustStationList<Station>(&ind->stations_near)));
@@ -216,8 +217,8 @@ void CheckCaches()
 
 	/* Check stations_near */
 	i = 0;
-	for (Town *t : Town::Iterate()) {
-		if (copy_stations(t->stations_near) != old_town_stations_near[i]) {
+	for (Town *t : _town_pool.Iterate()) {
+		if (copy_stations(RustStationList<Station>(&t->stations_near)) != old_town_stations_near[i]) {
 			Debug(desync, 2, "warning: town stations near mismatch: town {}", t->index);
 		}
 		i++;

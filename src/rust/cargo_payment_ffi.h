@@ -16,7 +16,7 @@ struct OpenTTDVehicleServices;
 struct OpenTTDSubsidyServices;
 struct OpenTTDIndustryResolverServices;
 struct Station;
-struct OpenTTDTownHandle;
+struct Town;
 struct OpenTTDCargoStorageServices;
 struct CargoPacket;
 

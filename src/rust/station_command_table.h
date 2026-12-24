@@ -14,7 +14,6 @@ struct OpenTTDStationCommandServices {
 	const OpenTTDRailCommandServices *rail;
 	const OpenTTDCommandCostServices *cost;
 	const OpenTTDCommandServices *command;
-	const OpenTTDTownAuthorityServices *authority;
 	uint8_t (*spread)() noexcept OPENTTD_SERVICE_DEFAULT(spread);
 	OpenTTDStationBridgeInfo (*default_bridge_info)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(default_bridge_info);
 	const StationSpec *(*rail_spec)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(rail_spec);
@@ -57,7 +56,6 @@ struct OpenTTDStationCommandServices {
 	const OpenTTDAirportResolverServices *airport_runtime;
 	uint32_t (*iterator_tile)(TileIterator *) noexcept OPENTTD_SERVICE_DEFAULT(iterator_tile);
 	void (*iterator_next)(TileIterator *) noexcept OPENTTD_SERVICE_DEFAULT(iterator_next);
-	uint16_t (*town_max_noise)(const OpenTTDTownHandle *) noexcept OPENTTD_SERVICE_DEFAULT(town_max_noise);
 	uint32_t (*airport_tile)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile);
 	uint8_t (*airport_type)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_type);
 	Direction (*airport_rotation)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_rotation);
@@ -66,7 +64,7 @@ struct OpenTTDStationCommandServices {
 	void (*make_airport)(uint32_t, uint8_t, uint16_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_airport);
 	OrthogonalTileArea *(*airport_area)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_area);
 
-	void (*town_view_dirty)(const OpenTTDTownHandle *) noexcept OPENTTD_SERVICE_DEFAULT(town_view_dirty);
+	void (*town_view_dirty)(const Town *) noexcept OPENTTD_SERVICE_DEFAULT(town_view_dirty);
 	void (*delete_airport_storage)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(delete_airport_storage);
 	void (*clear_airport)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(clear_airport);
 	const OpenTTDClearServices *clear;

@@ -245,8 +245,6 @@ pub struct Services {
     pub settings: extern "C" fn() -> &'static crate::settings_table::Services,
     /// The station lifecycle table, resolved at the call.
     pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
-    /// The subsidy table, resolved at the call.
-    pub subsidies: extern "C" fn() -> *const crate::subsidy::Services,
     /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
     /// `company`: the new company's bound record.
     pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut crate::company_base::Company,
@@ -2620,56 +2618,41 @@ pub(crate) fn change_ownership_of_company_items(
     }
 
     // The subsidy loop, and `RebuildSubsidisedSourceAndDestinationCache` after a deletion.
-    // SAFETY: The process-lifetime subsidy table.
-    unsafe { &*(s.subsidies)() }.transfer(old_owner, new_owner);
+    crate::subsidy::Services::transfer(old_owner, new_owner);
 
     // Take care of rating and transport rights in towns
-    let mut from = 0_u32;
-    loop {
-        let id = (s.shared.town_next_id)(from);
-        if id == u32::MAX {
-            break;
-        }
-        from = id + 1;
-        let t = (s.shared.town_owner_by_id)(id);
+    for t in crate::town::record::TOWN_POOL.iter() {
         let old = usize::from(old_owner.base());
         // If a company takes over, give the ratings to that company.
         if new_owner != Owner::INVALID_OWNER {
             let new = usize::from(new_owner.base());
-            let mut have_ratings = CompanyMask::from_base(read_field!(t, simulation.have_ratings));
+            let mut have_ratings = read_field!(t, have_ratings);
             if have_ratings.test(old_owner) {
                 if have_ratings.test(new_owner) {
                     // use max of the two ratings.
-                    let rating = read_field!(t, simulation.ratings[new])
-                        .max(read_field!(t, simulation.ratings[old]));
-                    write_field!(t, simulation.ratings[new], rating);
+                    let rating = read_field!(t, ratings[new]).max(read_field!(t, ratings[old]));
+                    write_field!(t, ratings[new], rating);
                 } else {
                     have_ratings.set(new_owner);
-                    write_field!(t, simulation.have_ratings, have_ratings.base());
-                    write_field!(
-                        t,
-                        simulation.ratings[new],
-                        read_field!(t, simulation.ratings[old])
-                    );
+                    write_field!(t, have_ratings, have_ratings);
+                    write_field!(t, ratings[new], read_field!(t, ratings[old]));
                 }
             }
         }
 
         // Reset the ratings for the old owner
-        write_field!(t, simulation.ratings[old], RATING_INITIAL as i16);
-        let mut have_ratings = CompanyMask::from_base(read_field!(t, simulation.have_ratings));
+        write_field!(t, ratings[old], RATING_INITIAL as i16);
+        let mut have_ratings = read_field!(t, have_ratings);
         have_ratings.reset(old_owner);
-        write_field!(t, simulation.have_ratings, have_ratings.base());
+        write_field!(t, have_ratings, have_ratings);
 
         // Transfer exclusive rights
-        if read_field!(t, simulation.exclusive_counter) > 0
-            && CompanyID::from_base(read_field!(t, simulation.exclusivity)) == old_owner
-        {
+        if read_field!(t, exclusive_counter) > 0 && read_field!(t, exclusivity) == old_owner {
             if new_owner == Owner::INVALID_OWNER {
-                write_field!(t, simulation.exclusive_counter, 0);
-                write_field!(t, simulation.exclusivity, CompanyID::Invalid.base());
+                write_field!(t, exclusive_counter, 0);
+                write_field!(t, exclusivity, CompanyID::Invalid);
             } else {
-                write_field!(t, simulation.exclusivity, new_owner.base());
+                write_field!(t, exclusivity, new_owner);
             }
         }
     }
@@ -4225,7 +4208,6 @@ crate::abi::layouts! {
         objectives,
         settings,
         station_lifecycle,
-        subsidies,
         allocate_company,
         allow_list_add,
         allow_list_remove,

@@ -23,7 +23,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(station_cmd) \
 	X(rail_cmd) \
 	X(road_cmd) \
-	X(townname) \
 	X(order_cmd) \
 	X(tree_cmd) \
 	X(economy) \

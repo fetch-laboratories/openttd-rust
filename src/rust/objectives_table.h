@@ -5,12 +5,10 @@
 #include "service_defaults.hpp"
 #include "byte_span_ffi.h"
 struct OpenTTDCompanyServices;
-struct OpenTTDRoadCommandServices;
 struct OpenTTDSharedServices;
 struct OpenTTDVehicleSchedulerServices;
 struct OpenTTDObjectivesServices {
 	const OpenTTDCompanyServices *company;
-	const OpenTTDRoadCommandServices *road_commands;
 	const OpenTTDVehicleSchedulerServices *scheduler;
 	const OpenTTDSharedServices *shared;
 	void (*question_show)(uint16_t, uint8_t, uint32_t, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(question_show);

@@ -220,8 +220,8 @@ static void HandleLinkClick(Link link)
 			break;
 
 		case LT_TOWN:
-			if (!Town::IsValidID(link.target)) return;
-			xy = Town::Get(link.target)->xy;
+			if (!_town_pool.IsValidID(link.target)) return;
+			xy = _town_pool.Get(link.target)->xy;
 			break;
 
 		case LT_COMPANY:

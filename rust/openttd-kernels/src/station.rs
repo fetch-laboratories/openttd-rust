@@ -35,6 +35,7 @@ use crate::station_type::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
+use crate::town::record::TOWN_POOL;
 use crate::town_type::TownID;
 use StationRectMode as RectMode;
 
@@ -458,10 +459,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: The shared table returns the live immutable catchment table.
         unsafe { Self::new((s.station_catchment)()) }
     }
-    /// `Town::GetByTile` (`ClosestTownFromTile`'s town index form).
-    fn town_by_tile(&self, tile: TileIndex) -> *mut crate::town::State {
-        (self.s.town_owner_by_id)(u32::from(self.town_index(tile).base()))
-    }
     /// `GetTownIndex`.
     fn town_index(&self, tile: TileIndex) -> TownID {
         TownID::from_base((self.s.town_index)(tile.base()))
@@ -644,9 +641,8 @@ pub(crate) fn remove_from_all_nearby_lists(st: *mut BaseStation, c: &Ctx<'_>) {
     }
     let id = base_station_base::index(st);
     for town in towns {
-        let owner = (c.s.town_owner_by_id)(u32::from(town.base()));
-        // SAFETY: Live town owner; immediate mutation.
-        unsafe { (*crate::town::stations_near(owner)).erase(id) };
+        // SAFETY: Live town; immediate mutation.
+        unsafe { (*crate::town::stations_near(TOWN_POOL.get(town))).erase(id) };
     }
     for industry in industries {
         let list = crate::industry::stations_near(INDUSTRY_POOL.get(industry));
@@ -765,7 +761,10 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         let kind = world.kind(tile);
         if kind == TileType::MP_HOUSE {
             // SAFETY: Live town owner; immediate mutation.
-            unsafe { (*crate::town::stations_near(c.town_by_tile(tile))).insert(st, id) };
+            unsafe {
+                (*crate::town::stations_near(crate::town::record::get_by_tile(&world, tile)))
+                    .insert(st, id);
+            };
         }
         if kind == TileType::MP_INDUSTRY {
             let i = crate::industry::get_by_tile(&world.types, tile);
@@ -784,11 +783,9 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
 }
 /// `Station::RecomputeCatchmentForAll`: towns, then industries, then stations in pool order.
 pub(crate) fn recompute_catchment_for_all(c: &Ctx<'_>) {
-    for town in crate::town::iterate(|from| (c.s.town_next_id)(from)) {
-        // SAFETY: Live town owner; immediate mutation.
-        unsafe {
-            (*crate::town::stations_near((c.s.town_owner_by_id)(u32::from(town.base())))).clear();
-        };
+    for town in crate::town::TOWN_POOL.iter() {
+        // SAFETY: A live town; immediate mutation.
+        unsafe { (*crate::town::stations_near(town)).clear() };
     }
     for industry in INDUSTRY_POOL.iter() {
         // SAFETY: Live industry; immediate mutation.
@@ -869,11 +866,13 @@ impl StationFinder {
     pub fn get_stations(&mut self, c: &Ctx<'_>) -> &StationList {
         if self.area.tile != TileIndex::INVALID_TILE {
             let tile = self.area.tile;
-            if crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_HOUSE) {
+            let world = crate::map_func::World::new(c.s);
+            if world.is_tile_type(tile, TileType::MP_HOUSE) {
                 // Only one tile is supported: town nearby stations are
                 // filtered per tile.
                 native_check!(self.area.w == 1 && self.area.h == 1);
-                let nearby = crate::town::stations_near(c.town_by_tile(tile));
+                let nearby =
+                    crate::town::stations_near(crate::town::record::get_by_tile(&world, tile));
                 add_nearby_stations_by_catchment(tile, &mut self.stations, nearby, c);
             } else {
                 let stations = &mut self.stations;

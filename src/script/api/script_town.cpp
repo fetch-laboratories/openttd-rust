@@ -25,12 +25,12 @@
 
 /* static */ SQInteger ScriptTown::GetTownCount()
 {
-	return ::Town::GetNumItems();
+	return _town_pool.GetNumItems();
 }
 
 /* static */ bool ScriptTown::IsValidTown(TownID town_id)
 {
-	return ::Town::IsValidID(town_id);
+	return _town_pool.IsValidID(town_id.base());
 }
 
 /* static */ std::optional<std::string> ScriptTown::GetName(TownID town_id)
@@ -68,21 +68,21 @@
 /* static */ SQInteger ScriptTown::GetPopulation(TownID town_id)
 {
 	if (!IsValidTown(town_id)) return -1;
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 	return t->cache.population;
 }
 
 /* static */ SQInteger ScriptTown::GetHouseCount(TownID town_id)
 {
 	if (!IsValidTown(town_id)) return -1;
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 	return t->cache.num_houses;
 }
 
 /* static */ TileIndex ScriptTown::GetLocation(TownID town_id)
 {
 	if (!IsValidTown(town_id)) return INVALID_TILE;
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 	return t->xy;
 }
 
@@ -91,9 +91,9 @@
 	if (!IsValidTown(town_id)) return -1;
 	if (!ScriptCargo::IsValidCargo(cargo_type)) return -1;
 
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 
-	auto it = t->GetCargoSupplied(cargo_type);
+	auto it = ::GetCargoSupplied(t, cargo_type);
 	if (it == std::end(t->supplied)) return 0;
 
 	return it->history[LAST_MONTH].production;
@@ -104,9 +104,9 @@
 	if (!IsValidTown(town_id)) return -1;
 	if (!ScriptCargo::IsValidCargo(cargo_type)) return -1;
 
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 
-	auto it = t->GetCargoSupplied(cargo_type);
+	auto it = ::GetCargoSupplied(t, cargo_type);
 	if (it == std::end(t->supplied)) return 0;
 
 	return it->history[LAST_MONTH].transported;
@@ -117,8 +117,8 @@
 	if (!IsValidTown(town_id)) return -1;
 	if (!ScriptCargo::IsValidCargo(cargo_type)) return -1;
 
-	const Town *t = ::Town::Get(town_id);
-	return ::ToPercent8(t->GetPercentTransported(cargo_type));
+	const Town *t = _town_pool.Get(town_id.base());
+	return ::ToPercent8(::GetPercentTransported(t, cargo_type));
 }
 
 /* static */ SQInteger ScriptTown::GetLastMonthReceived(TownID town_id, ScriptCargo::TownEffect towneffect_id)
@@ -126,7 +126,7 @@
 	if (!IsValidTown(town_id)) return -1;
 	if (!ScriptCargo::IsValidTownEffect(towneffect_id)) return -1;
 
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 
 	return t->received[towneffect_id].old_act;
 }
@@ -147,7 +147,7 @@
 	if (!IsValidTown(town_id)) return -1;
 	if (!ScriptCargo::IsValidTownEffect(towneffect_id)) return -1;
 
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 
 	switch (t->goal[towneffect_id]) {
 		case TOWN_GROWTH_WINTER:
@@ -190,7 +190,7 @@
 {
 	if (!IsValidTown(town_id)) return -1;
 
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 
 	if (t->growth_rate == TOWN_GROWTH_RATE_NONE) return TOWN_GROWTH_NONE;
 
@@ -211,7 +211,7 @@
 {
 	if (!IsValidTown(town_id)) return false;
 
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 	return ((uint32_t)GetDistanceSquareToTile(town_id, tile) <= t->cache.squared_town_zone_radius[to_underlying(HouseZone::TownEdge)]);
 }
 
@@ -220,28 +220,28 @@
 	EnforceCompanyModeValid(false);
 	if (!IsValidTown(town_id)) return false;
 
-	return ::Town::Get(town_id)->statues.Test(ScriptObject::GetCompany());
+	return _town_pool.Get(town_id.base())->statues.Test(ScriptObject::GetCompany());
 }
 
 /* static */ bool ScriptTown::IsCity(TownID town_id)
 {
 	if (!IsValidTown(town_id)) return false;
 
-	return ::Town::Get(town_id)->larger_town;
+	return _town_pool.Get(town_id.base())->larger_town;
 }
 
 /* static */ SQInteger ScriptTown::GetRoadReworkDuration(TownID town_id)
 {
 	if (!IsValidTown(town_id)) return -1;
 
-	return ::Town::Get(town_id)->road_build_months;
+	return _town_pool.Get(town_id.base())->road_build_months;
 }
 
 /* static */ SQInteger ScriptTown::GetFundBuildingsDuration(TownID town_id)
 {
 	if (!IsValidTown(town_id)) return -1;
 
-	return ::Town::Get(town_id)->fund_buildings_months;
+	return _town_pool.Get(town_id.base())->fund_buildings_months;
 }
 
 /* static */ ScriptCompany::CompanyID ScriptTown::GetExclusiveRightsCompany(TownID town_id)
@@ -249,14 +249,14 @@
 	EnforceCompanyModeValid(ScriptCompany::COMPANY_INVALID);
 	if (!IsValidTown(town_id)) return ScriptCompany::COMPANY_INVALID;
 
-	return ScriptCompany::ToScriptCompanyID(::Town::Get(town_id)->exclusivity);
+	return ScriptCompany::ToScriptCompanyID(_town_pool.Get(town_id.base())->exclusivity);
 }
 
 /* static */ SQInteger ScriptTown::GetExclusiveRightsDuration(TownID town_id)
 {
 	if (!IsValidTown(town_id)) return -1;
 
-	return ::Town::Get(town_id)->exclusive_counter;
+	return _town_pool.Get(town_id.base())->exclusive_counter;
 }
 
 /* static */ bool ScriptTown::IsActionAvailable(TownID town_id, TownAction town_action)
@@ -264,7 +264,7 @@
 	EnforceCompanyModeValid(false);
 	if (!IsValidTown(town_id)) return false;
 
-	return ::GetMaskOfTownActions(ScriptObject::GetCompany(), ::Town::Get(town_id)).Test(::TownAction(town_action));
+	return ::GetMaskOfTownActions(ScriptObject::GetCompany(), _town_pool.Get(town_id.base())).Test(::TownAction(town_action));
 }
 
 /* static */ bool ScriptTown::PerformTownAction(TownID town_id, TownAction town_action)
@@ -324,7 +324,7 @@
 	if (company == ScriptCompany::COMPANY_INVALID) return TOWN_RATING_INVALID;
 
 	::CompanyID c = ScriptCompany::FromScriptCompanyID(company);
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 	if (!t->have_ratings.Test(c)) {
 		return TOWN_RATING_NONE;
 	} else if (t->ratings[c] <= RATING_APPALLING) {
@@ -352,7 +352,7 @@
 	ScriptCompany::CompanyID company = ScriptCompany::ResolveCompanyID(company_id);
 	if (company == ScriptCompany::COMPANY_INVALID) return TOWN_RATING_INVALID;
 
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 	return t->ratings[ScriptCompany::FromScriptCompanyID(company)];
 }
 
@@ -364,7 +364,7 @@
 	EnforcePrecondition(false, company != ScriptCompany::COMPANY_INVALID);
 
 	::CompanyID c = ScriptCompany::FromScriptCompanyID(company);
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 	int16_t new_rating = Clamp(t->ratings[c] + delta, RATING_MINIMUM, RATING_MAXIMUM);
 	if (new_rating == t->ratings[c]) return false;
 
@@ -375,9 +375,9 @@
 {
 	if (!IsValidTown(town_id)) return -1;
 
-	const Town *t = ::Town::Get(town_id);
+	const Town *t = _town_pool.Get(town_id.base());
 	if (_settings_game.economy.station_noise_level) {
-		return t->MaxTownNoise() - t->noise_reached;
+		return ::MaxTownNoise(t) - t->noise_reached;
 	}
 
 	int num = 0;
@@ -391,5 +391,5 @@
 {
 	if (!IsValidTown(town_id)) return ROAD_LAYOUT_INVALID;
 
-	return (ScriptTown::RoadLayout)((TownLayout)::Town::Get(town_id)->layout);
+	return (ScriptTown::RoadLayout)((TownLayout)_town_pool.Get(town_id.base())->layout);
 }
