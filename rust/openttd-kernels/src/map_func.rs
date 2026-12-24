@@ -803,7 +803,7 @@ impl<'a> World<'a> {
         unsafe_code,
         reason = "a field-sized load of the map's static, as `Services::map_size`"
     )]
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "Map::ScaleByLandProportion's static_cast<uint> of its 64-bit quotient"
     )]

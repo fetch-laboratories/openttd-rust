@@ -260,7 +260,7 @@ impl World<'_> {
     /// `GetClosestWaterDistance`: finds the distance for the closest tile with water/land given
     /// a tile. `water` is whether to find water or land. Returns the distance to nearest water
     /// (max 0x7F) / land (max 0x1FF; 0x200 if there is no land).
-    #[allow(
+    #[expect(
         clippy::cast_sign_loss,
         reason = "GetClosestWaterDistance's int x and y converted to IsInsideMM's size_t"
     )]
