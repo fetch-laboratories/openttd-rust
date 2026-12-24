@@ -701,12 +701,6 @@ fn not_reached(services: &OpenTTDSaveLoadServices) -> ! {
     std::process::abort()
 }
 
-/// `RustNewVehicleAt`: a new vehicle of the type at the free index, as its record.
-pub type NewVehicleAt = extern "C" fn(
-    kind: crate::vehicle_type::VehicleType,
-    index: crate::vehicle_type::VehicleID,
-) -> *mut crate::vehicle_base::VehicleRecord;
-
 /// Native leaves the codec calls; each is a typed `noexcept` C++ function.
 #[repr(C)]
 pub struct OpenTTDSaveLoadServices {
@@ -721,9 +715,6 @@ pub struct OpenTTDSaveLoadServices {
     pub finish: extern "C" fn(filter: *mut c_void) -> bool,
     /// Pool references: `index` returns `obj->index`; `get` returns `T::Get(index)` when
     /// `T::IsValidID(index)`, otherwise null.
-    /// `new (VehicleID(index)) T()` for the vehicle type's class: the new vehicle's record. The
-    /// caller has raised the pool's two errors, after which it cannot fail.
-    pub new_vehicle_at: NewVehicleAt,
     /// The orders table, whose pool resolves `REF_ORDERLIST` and whose leaf saves it, and whose
     /// scheduler's vehicle pool resolves `REF_VEHICLE`.
     pub orders: *const crate::orders::Leaves,
@@ -2721,7 +2712,6 @@ crate::abi::layouts! {
         read,
         write,
         finish,
-        new_vehicle_at,
         orders,
         persistent_storage_get,
         persistent_storage_index,
@@ -2853,7 +2843,6 @@ mod tests {
         write: unused_write,
         finish: unused_filter,
         orders: std::ptr::null(),
-        new_vehicle_at: crate::test_tables::unreachable2,
         persistent_storage_get: unused_get,
         persistent_storage_index: unused_index,
         schedule: std::ptr::null(),

@@ -21,9 +21,9 @@ use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::strings_sl::copy_from_old_name;
 use super::{
-    ChunkType, NewVehicleAt, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes,
-    corrupt, get_struct_list_length, iterate_array, read_byte, set_array_index,
-    set_struct_list_length, shared_services, version_before,
+    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
+    get_struct_list_length, iterate_array, read_byte, set_array_index, set_struct_list_length,
+    shared_services, version_before,
 };
 use crate::aircraft::AircraftState;
 use crate::bitmath_func::gb_u8;
@@ -47,7 +47,8 @@ use crate::tile_type::TileIndex;
 use crate::track_type::Trackdir;
 use crate::train_state::TrainState;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_base::{Pool, VehicleRecord, get_if_valid, vehicles};
+use crate::vehicle::scheduler::SchedulerServices;
+use crate::vehicle_base::{VehicleRecord, get_if_valid, vehicles};
 use crate::vehicle_func::is_company_buildable_vehicle_type;
 use crate::vehicle_type::{VehicleID, VehicleType};
 use std::collections::VecDeque;
@@ -112,16 +113,22 @@ extern "C" fn staging(_base: *mut c_void, extra: usize) -> *mut c_void {
     STAGING.get().cast::<c_void>().wrapping_byte_add(extra)
 }
 
+/// The address `extra` bytes into the state whose pointer lies `state` bytes into the record at
+/// `base`.
+#[expect(unsafe_code, reason = "reads the live record's state pointer")]
+fn state_address(base: *mut c_void, state: usize, extra: usize) -> *mut c_void {
+    // SAFETY: The module's contract: the codec passes a live record, and `state` is the offset
+    // of one of its pointers.
+    unsafe { base.wrapping_byte_add(state).cast::<*mut c_void>().read() }.wrapping_byte_add(extra)
+}
+
 /// A `SaveLoadAddrProc` for each named state pointer of the record: the address `extra` bytes
 /// into that state.
 macro_rules! state_addresses {
     ($($(#[$doc:meta])* $state:ident;)*) => {$(
         $(#[$doc])*
-        #[expect(unsafe_code, reason = "reads the live record's state pointer")]
         extern "C" fn $state(base: *mut c_void, extra: usize) -> *mut c_void {
-            read_field!(base.cast::<VehicleRecord>(), $state)
-                .cast::<c_void>()
-                .wrapping_byte_add(extra)
+            state_address(base, offset_of!(VehicleRecord, $state), extra)
         }
     )*};
 }
@@ -1542,8 +1549,7 @@ static VEHICLE_SL_COMPAT: [SaveLoadCompat; 7] = [
 /// `new (index) T()` for the class of the vehicle type `kind`: the pool's two errors, as their
 /// texts, before the native allocation, which cannot fail after them.
 pub(super) fn new_vehicle_at(
-    pool: Pool,
-    allocate: NewVehicleAt,
+    scheduler: &SchedulerServices,
     kind: VehicleType,
     index: VehicleID,
 ) -> Result<VehicleRef, String> {
@@ -1554,10 +1560,10 @@ pub(super) fn new_vehicle_at(
             VehicleID::End.base()
         ));
     }
-    if get_if_valid(pool, index).is_some() {
+    if get_if_valid(scheduler.pool(), index).is_some() {
         return Err(format!("Vehicle index {} already in use", index.base()));
     }
-    Ok(VehicleRef::of(allocate(kind, index)))
+    Ok(VehicleRef::of((scheduler.new_vehicle_at)(kind, index)))
 }
 
 /// What `VEHSChunkHandler::Load` converts in a vehicle once its row is read.
@@ -1668,8 +1674,7 @@ impl RustChunkHandler for VehsChunkHandler {
                 return Err(corrupt("Invalid vehicle type"));
             }
             let v = new_vehicle_at(
-                super::order_sl::orders(services).scheduler().pool(),
-                services.new_vehicle_at,
+                super::order_sl::orders(services).scheduler(),
                 vtype,
                 VehicleID::from_base(index as u32),
             )

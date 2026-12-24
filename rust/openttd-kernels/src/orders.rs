@@ -6922,12 +6922,6 @@ pub extern "C" fn openttd_rust_order_refit(p: *mut Order, cargo: u8) {
 pub extern "C" fn openttd_rust_order_equals(p: *const Order, other: *const Order) -> u8 {
     u8::from(order_arg(p).equals(order_arg(other)))
 }
-/// `Order::AssignOrder`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_assign(p: *mut Order, other: *const Order) {
-    order_mut(p).assign_order(order_arg(other));
-}
 /// `Order::GetLocation`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]

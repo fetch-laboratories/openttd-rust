@@ -1,7 +1,6 @@
 //! `VEHS` over a fixture vehicle pool, whose shells are the integers `index + 1` and whose
 //! records come from the production constructor: the paths of the formats before
 //! `SLV_PATH_CACHE_FORMAT`, and a cargo list through save, load and pointer fixing.
-#![deny(unsafe_code)]
 
 use super::super::chunks::RustChunkHandler;
 use super::super::descriptor::StructHandler;
@@ -36,10 +35,7 @@ thread_local! {
 
 /// `RustNewVehicleAt`: a production record at `index`.
 #[expect(unsafe_code, reason = "writes the fresh record's index")]
-pub(in super::super) extern "C" fn new_vehicle_at(
-    kind: VehicleType,
-    index: VehicleID,
-) -> *mut VehicleRecord {
+extern "C" fn new_vehicle_at(kind: VehicleType, index: VehicleID) -> *mut VehicleRecord {
     let slot = index.base() as usize;
     let shell = ptr::without_provenance_mut(slot + 1);
     let record = VehicleRecord::new(shell, kind);
@@ -80,6 +76,7 @@ impl Vehicles {
         let packets = packets();
         let pool = Pool::new(VehicleID::End.base() as usize);
         let scheduler = leak(SchedulerServices {
+            new_vehicle_at,
             pool: pool.descriptor_slot(),
             ..SchedulerServices::TEST_TABLE
         });
@@ -93,7 +90,6 @@ impl Vehicles {
     /// The codec's services over the fixture pool.
     fn services(&self, codec: &TestCodec) -> OpenTTDSaveLoadServices {
         OpenTTDSaveLoadServices {
-            new_vehicle_at,
             orders: leak(Leaves {
                 scheduler: self.scheduler,
                 ..crate::test_tables::ORDERS

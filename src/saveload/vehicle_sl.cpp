@@ -635,22 +635,3 @@ void FixupTrainLengths()
 		}
 	}
 }
-
-/**
- * Allocate a vehicle at a given index, for the loaders in Rust, which have raised the pool's errors.
- * @param type The type of the vehicle.
- * @param index The free index.
- * @return The record of the new vehicle.
- */
-OpenTTDVehicle *OPENTTD_RUST_CALL RustNewVehicleAt(VehicleType type, uint32_t index) noexcept
-{
-	switch (type) {
-		case VEH_TRAIN:    return (new (VehicleID(index)) Train())->record;
-		case VEH_ROAD:     return (new (VehicleID(index)) RoadVehicle())->record;
-		case VEH_SHIP:     return (new (VehicleID(index)) Ship())->record;
-		case VEH_AIRCRAFT: return (new (VehicleID(index)) Aircraft())->record;
-		case VEH_EFFECT:   return (new (VehicleID(index)) EffectVehicle())->record;
-		case VEH_DISASTER: return (new (VehicleID(index)) DisasterVehicle())->record;
-		default: NOT_REACHED();
-	}
-}

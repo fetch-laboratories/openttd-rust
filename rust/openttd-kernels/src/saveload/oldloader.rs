@@ -129,8 +129,6 @@ pub struct OldLoaderServices {
     pub load_tto_main: extern "C" fn(ls: *mut LoadgameState) -> OldChunkStatus,
     /// `Map::Allocate` in a frame that catches: false when it threw.
     pub map_allocate: extern "C" fn(size_x: u32, size_y: u32) -> bool,
-    /// `new (VehicleID(index)) T()`, as the codec's slot of this name.
-    pub new_vehicle_at: super::NewVehicleAt,
     /// `RemapTown(fallback)` with `_old_town_index = old_town_index`: the town's native shell.
     pub remap_town:
         extern "C" fn(old_town_index: u32, fallback: u32) -> *mut crate::town_type::TownHandle,
@@ -149,7 +147,6 @@ crate::abi::layouts! {
         load_ttd_main,
         load_tto_main,
         map_allocate,
-        new_vehicle_at,
         remap_town,
         savegame_type,
         shared,
@@ -828,7 +825,6 @@ mod tests {
             load_tto_main: unused_main,
             clock: std::ptr::null(),
             map_allocate: unused_allocate,
-            new_vehicle_at: crate::test_tables::unreachable2,
             remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::null(),

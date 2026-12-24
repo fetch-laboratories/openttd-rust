@@ -1300,6 +1300,7 @@ mod pool {
                 ..crate::test_tables::AIRCRAFT_LEAVES
             })),
             disaster: null(),
+            new_vehicle_at: crate::test_tables::unreachable2,
             pool: Box::leak(Box::new(view().cast_const())),
             road: Box::leak(Box::new(road::Leaves {
                 ground: &crate::test_tables::ROAD_GROUND,

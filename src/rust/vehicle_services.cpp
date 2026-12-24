@@ -38,6 +38,8 @@
 #include "../window_func.h"
 #include "../sound_type.h"
 #include "../aircraft.h"
+#include "../disaster_vehicle.h"
+#include "../roadveh.h"
 #include "../ship.h"
 #include "../train.h"
 #include "../station_base.h"
@@ -132,11 +134,31 @@ const OpenTTDGroundServices _rust_ground_services{
 };
 
 
+/**
+ * Allocate a vehicle at a given index, for the loaders in Rust, which have raised the pool's errors.
+ * @param type The type of the vehicle.
+ * @param index The free index.
+ * @return The record of the new vehicle.
+ */
+static OpenTTDVehicle *OPENTTD_RUST_CALL NewVehicleAt(VehicleType type, uint32_t index) noexcept
+{
+	switch (type) {
+		case VEH_TRAIN:    return (new (VehicleID(index)) Train())->record;
+		case VEH_ROAD:     return (new (VehicleID(index)) RoadVehicle())->record;
+		case VEH_SHIP:     return (new (VehicleID(index)) Ship())->record;
+		case VEH_AIRCRAFT: return (new (VehicleID(index)) Aircraft())->record;
+		case VEH_EFFECT:   return (new (VehicleID(index)) EffectVehicle())->record;
+		case VEH_DISASTER: return (new (VehicleID(index)) DisasterVehicle())->record;
+		default: NOT_REACHED();
+	}
+}
+
 const OpenTTDVehicleSchedulerServices &GetRustVehicleSchedulerServices() noexcept
 {
 	static const OpenTTDVehicleSchedulerServices services{
 		.aircraft = &GetRustAircraftLeaves(),
 		.disaster = &DisasterServices(),
+		.new_vehicle_at = NewVehicleAt,
 		.pool = &_vehicle_pool.descriptor,
 		.road = &GetRustRoadLeaves(),
 		.shared = &GetRustSharedServices(),

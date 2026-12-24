@@ -267,7 +267,6 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.read = [](void *filter, uint8_t *buf, size_t len, size_t *read) noexcept { return SlNativeFrame([&] { *read = static_cast<LoadFilter *>(filter)->Read(buf, len); }); },
 	.write = [](void *filter, const uint8_t *buf, size_t len) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Write(const_cast<uint8_t *>(buf), len); }); },
 	.finish = [](void *filter) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Finish(); }); },
-	.new_vehicle_at = RustNewVehicleAt,
 	.orders = &GetRustOrdersLeaves(),
 	.persistent_storage_get = &RustSaveReferenceGet<PersistentStorage>,
 	.persistent_storage_index = &RustSaveReferenceIndex<PersistentStorage>,

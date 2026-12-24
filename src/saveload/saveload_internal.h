@@ -55,7 +55,6 @@ void ResetOldWaypoints();
 void MoveBuoysToWaypoints();
 void MoveWaypointsToBaseStations();
 
-OpenTTDVehicle *OPENTTD_RUST_CALL RustNewVehicleAt(VehicleType type, uint32_t index) noexcept;
 void AfterLoadVehiclesPhase1(bool part_of_load);
 void AfterLoadVehiclesPhase2(bool part_of_load);
 void FixupTrainLengths();
@@ -86,6 +85,5 @@ extern uint32_t _ttdp_version;
 
 CompanyManagerFace ConvertFromOldCompanyManagerFace(uint32_t face);
 
-Order UnpackOldOrder(uint16_t packed);
 
 #endif /* SAVELOAD_INTERNAL_H */

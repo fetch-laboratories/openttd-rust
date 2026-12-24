@@ -1,0 +1,13 @@
+[
+  {
+    "added": {
+      "abi-record-order.h": 1
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Keeping old_orders in the C++ vehicle shell behind a service that the VEHS table and the old loader's vehicle procedure would call, or a hand-written C++ struct, a second field list.",
+    "kind": "growth",
+    "reason": "OpenTTDVehicleOrderState is the declared record of a vehicle's order members. Vehicle::old_orders, the reference of a save before SLV_105, moves into it because Rust now loads it; AfterLoadVehiclesPhase1 reads it in place.",
+    "retirement_condition": "When AfterLoadVehiclesPhase1 is Rust and no C++ reads the order members.",
+    "retiring_owner": "#656 PR 4 (the vehicle afterload conversions)"
+  }
+]

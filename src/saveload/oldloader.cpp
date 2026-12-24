@@ -51,7 +51,6 @@ static const OpenTTDOldLoaderServices &GetRustOldLoaderServices() noexcept
 		.load_ttd_main = OldMainFrame<LoadTTDMain>,
 		.load_tto_main = OldMainFrame<LoadTTOMain>,
 		.map_allocate = RustMapAllocate,
-		.new_vehicle_at = RustNewVehicleAt,
 		.remap_town = OldLoaderRemapTown,
 		.savegame_type = &_savegame_type,
 		.shared = &GetRustSharedServices(),

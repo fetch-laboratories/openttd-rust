@@ -1356,9 +1356,8 @@ fn remap_order_index(ls: State, x: u32) -> u32 {
 /// type the game does not have.
 fn old_vehicle_type(tto: bool, byte: u8) -> Result<Option<VehicleType>, ()> {
     Ok(Some(match (tto, byte) {
-        (_, 0x00) => return Ok(None),        // VEH_INVALID
-        (true, 0x25)                         // MONORAIL
-        | (true, 0x20) | (false, 0x10) => VehicleType::VEH_TRAIN,
+        (_, 0x00) => return Ok(None), // VEH_INVALID
+        (true, 0x20 | 0x25) | (false, 0x10) => VehicleType::VEH_TRAIN, // 0x25 is MONORAIL
         (true, 0x21) | (false, 0x11) => VehicleType::VEH_ROAD,
         (true, 0x22) | (false, 0x12) => VehicleType::VEH_SHIP,
         (true, 0x23) | (false, 0x13) => VehicleType::VEH_AIRCRAFT,
@@ -1398,14 +1397,9 @@ fn load_old_vehicle(ls: State, num: i32) -> Result<bool, Threw> {
             Err(()) => return Err(Threw), // "Invalid vehicle type"
         };
         // SAFETY: The table names the process-lifetime clock table.
-        let pool = unsafe { &*ls.services().clock }.scheduler().pool();
-        let allocate = ls.services().new_vehicle_at;
-        let Ok(v) = new_vehicle_at(
-            pool,
-            allocate,
-            kind,
-            VehicleID::from_base(current_vehicle_id),
-        ) else {
+        let scheduler = unsafe { &*ls.services().clock }.scheduler();
+        let Ok(v) = new_vehicle_at(scheduler, kind, VehicleID::from_base(current_vehicle_id))
+        else {
             return Err(Threw);
         };
 
@@ -1705,7 +1699,7 @@ pub extern "C" fn openttd_rust_oldloader_load_old_engine_name(
 #[cfg(test)]
 mod tests {
     use super::super::oldloader::{BUFFER_SIZE, OldLoaderServices};
-    use super::super::vehicle_sl::tests::{Vehicles, new_vehicle_at, vehicle, vehicle_next};
+    use super::super::vehicle_sl::tests::{Vehicles, vehicle, vehicle_next};
     use super::*;
     use crate::map_func::fixture::TestMap;
 
@@ -1758,7 +1752,6 @@ mod tests {
             load_tto_main: unused_main,
             clock: std::ptr::null(),
             map_allocate: unused_allocate,
-            new_vehicle_at: crate::test_tables::unreachable2,
             remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::from_ref(map.shared()),
@@ -1803,7 +1796,6 @@ mod tests {
             load_tto_main: unused_main,
             clock: std::ptr::null(),
             map_allocate: unused_allocate,
-            new_vehicle_at: crate::test_tables::unreachable2,
             remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             // The map outlives the load.
@@ -1882,7 +1874,6 @@ mod tests {
                 load_tto_main: unused_main,
                 clock: std::ptr::null(),
                 map_allocate: unused_allocate,
-                new_vehicle_at: crate::test_tables::unreachable2,
                 remap_town: crate::test_tables::unreachable2,
                 savegame_type: &raw mut savegame_type,
                 shared: std::ptr::null(),
@@ -1935,7 +1926,6 @@ mod tests {
             load_tto_main: unused_main,
             clock: std::ptr::null(),
             map_allocate: unused_allocate,
-            new_vehicle_at: crate::test_tables::unreachable2,
             remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::null(),
@@ -2279,7 +2269,6 @@ mod tests {
             load_tto_main: unused_main,
             clock: &raw const clock,
             map_allocate: unused_allocate,
-            new_vehicle_at: crate::test_tables::unreachable2,
             remap_town,
             savegame_type: &raw mut savegame_type,
             shared,
@@ -2484,7 +2473,6 @@ mod tests {
                 load_tto_main: unused_main,
                 clock: &raw const clock,
                 map_allocate: unused_allocate,
-                new_vehicle_at,
                 remap_town: crate::test_tables::unreachable2,
                 savegame_type: &raw mut savegame_type,
                 shared: self.shared,
@@ -2714,8 +2702,8 @@ mod tests {
                 ..VehicleRow::default()
             },
         ];
-        let named = rows.iter_mut().filter(|row| row.kind != 0);
-        for (row, string_id) in named.zip(names) {
+        let vehicles = rows.iter_mut().filter(|row| row.kind != 0);
+        for (row, string_id) in vehicles.zip(names) {
             row.string_id = string_id;
         }
         rows

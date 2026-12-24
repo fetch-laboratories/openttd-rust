@@ -117,7 +117,7 @@ impl ShipState {
         }
     }
 }
-/// The owner's cached path, which the C++ `ShipPathCache` view reaches for save/load.
+/// The owner's cached path, which only the kept native probe reaches this way.
 ///
 /// # Safety
 /// A live owner; the path lives as long as the owner.
