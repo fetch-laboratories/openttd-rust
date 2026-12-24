@@ -243,6 +243,10 @@ public:
 	}
 };
 
+/* Instantiate SlStationSpecList classes. */
+template class SlStationSpecList<StationSpec, &OpenTTDBaseStation::speclist, openttd_rust_station_speclist_assign>;
+template class SlStationSpecList<RoadStopSpec, &OpenTTDBaseStation::roadstop_speclist, openttd_rust_station_roadstop_speclist_assign>;
+
 using SlRailSpecList = SlStationSpecList<StationSpec, &OpenTTDBaseStation::speclist, openttd_rust_station_speclist_assign>;
 using SlRoadStopSpecList = SlStationSpecList<RoadStopSpec, &OpenTTDBaseStation::roadstop_speclist, openttd_rust_station_roadstop_speclist_assign>;
 
