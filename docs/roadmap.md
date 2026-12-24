@@ -4,7 +4,7 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-Snapshot and counts at merge 323 (`e360230aba`, 2026-12-24). Zero rollbacks since merge 32. Phases 1 and 3 and the cleanup stage have exited; phase 2 is current. The last stocktake was at merge 323; its baselines and inventories are below the table.
+The tip is merge 325 (`b73a8000f9`, 2026-12-24); the counts are of merge 323 (`e360230aba`), and merges 324 and 325 changed no C++ or Rust. Zero rollbacks since merge 32. Phases 1 and 3 and the cleanup stage have exited; phase 2 is current. The last stocktake was at merge 323; its baselines and inventories are below the table.
 
 | Metric (`port-metrics.py --whole-fork`, v5) | Merge 323 |
 | --- | ---: |
@@ -58,7 +58,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | Vendored | 55,148 | 52,831 | 0 | `nlohmann` (14,452) from phase 4 (#1347); `fmt`, `opengl`, `catch2` and three small ones (29,605) with their last C++ user; Squirrel (8,774) in phase 6 |
 | Upstream tests & fork test glue | 2,248 | 2,129 | 2,505 | With tested code / pools (#736); Catch2 at last C++ test |
 | Boundary layer | 0 | 0 | 10,766 | Each side's owner; final exit |
-| **Source total** | **284,355** | **199,068** | **22,633** | **221,701 compiled (+16,958 tools/ABI + 856 `COMMAND_SOURCE` = 239,515)** |
+| **Source total** | **284,355** | **196,583** | **22,333** | **218,916 compiled (+15,105 tools/ABI + 856 `COMMAND_SOURCE` = 234,877)** |
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
@@ -130,14 +130,30 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
+### Paused at the user's request
 
-The tip is merge 325 (#1427: a build no longer waits for the lock of a current reference). Merges 299 to 324: #1423 (a waiting preflight reserves one slot), #1412 (`e360230aba`: the last vehicle consoles, #656 PR 5c, closed), #1407 (the group, cargo, company and object type script API, #1345 part 4, closed), #1421 (a PR that left the queue needs no base merge), #1388 (`5c9f7daa5e`: the 127 tile and map services go, #565 PR 2), #1391 (the station and airport script API and the lists, #1345 part 5), #1419 (the inventory counts export shims apart), #1410 (JSON, the survey and the admin conversion, #1347 PR 1, the first port of phase 4), #1417 (test vehicles leave the tile hash before they are freed, #1414), #1415 (`enqueue` compiles the Rust of the joined tree), #1413 (tools batch, #1411 items 1 to 3), #1392 (the script API of orders, dates, base and NewGRF, #1345 part 3), #1390 (the old loader's companies and the company conversions, #907, closed), #1389 (towns, the old loader's towns and the town conversions, #635 PR 4), #1409 (a build chooses its jobs when it gets its slot), #1387 (the fixtures that drove only the Rust vehicles, #656 PR 5b), #1379 (the vehicles of old savegames, #656 PR 4), #1386 (the vehicle script API and its lists, #1345 part 2), #1375 (the station chunks, conversions and old loader, #634 PR 4), #1366 (vehicles are created, crashed, routed and deleted in Rust, #656 PR 5a), #1384 (the whole-tree gates parse a commit once, #1371), #1372 (the script API for towns, industries and subsidies, #635 PR 5), #1374 (the company chunk, the manager face and the allow list, #907 PR 3), #1381 (`enqueue` refuses a PR that conflicts with a queued one; the flaky pool test), #1373 (station names, spec lists and goods data, #634 PR 3) and #1385 (a rerun of the failed preflight steps completes the stamp). Merges 294 to 297: #1377 (a stacked PR may queue behind the one it stacks on), #1369 (bridge specifications), #1370 (tools batch) and #1368 (the engine script API). Merge order of the open ports: #1416, #1418 and #1420 by who is ready, then #1426 (#634 PR 5). Beside them the tools PR #1424 and the test fix #1428; on #1388: #1418 (#1351 PR 1), #1416 (#635 PR 6), #1420 (#565 PR 3) and #634 PR 5; from the tip: #1422 (#1394 PR 1a), #1394 PR 1b on it, and #1431 (#1395 PR 1); on #1418: #1398. The race fix #1430 goes first when ready. Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+Wound down on 2026-12-24 at merge 325. The merge queue is empty, every branch below is pushed and no agent or job runs here. GitHub wins where it differs; each PR's status comment has the details.
+
+| PR | State | Next action |
+| --- | --- | --- |
+| #1430 `cd95dfad77` (race of `crash-log-survey`) | Reviews, preflight and Quick passed; `native` run 51648989265 pending | If green, queue it **first**: until it merges, the race (`"current_company": 18 against 255`) can remove any PR from the queue |
+| #1418 `40882b9744` (#1351 PR 1) | Reviews, preflight and Quick passed; `native` run 51648197015 pending | If green, queue it |
+| #1428 `36fb366126` (test fix, #1425) | Review, preflight and Quick passed; `native` run 51647475480 pending | If green, queue it |
+| #1416 `43a8e21d08` (#635 PR 6) | Build, CTest and 9 of 10 scenarios passed at `c19dd409ad`; two review rounds used | Confirm the town-founding scenarios, last review round, full preflight, `native`, queue |
+| #1420 `4a3ab96445` (#565 PR 3) | Re-check accepted, build passed. Scenarios `generate-heightmap-and-cancellation` and `engines-types-definitions` and two preflight steps (Python complexity, new residue) fail in its harness and tests | Fix those four, rerun what failed or did not finish, preflight, `native`, queue. It and #1416 overlap in text |
+| #1426 `2e5cba3df8` (#634 PR 5) | Build, CTest and ten scenarios passed; first review's fixes are in | Put the three defects back to prove the new tests, compile the consoles, re-check, preflight, `native`, queue after #1416 and #1420 |
+| #1424 `bc71495033` (tools, #1411 items 8 and 9) | Reviews accepted | Full preflight when no port waits for a slot, `native`, queue |
+| #1422 `5016afaa11` (#1394 PR 1a) | Build passed; the 17 direct cases match | Console adapters, the scenario in full, first reviews |
+| #1431 `7489662f7a` (#1395 PR 1) | Written; pixel tests pass; the candidate has not been built | Native build, candidate scenarios, console adapters, first reviews |
+| #1433 `c24726540c` (#1394 PR 1b), on #1422 | Unfinished; its C++ has not been compiled | Merge #1422's head, compile the C++, write the tests and the scenario |
+| #1432 `78ccdaf050` (#1398), on #1418 | Unfinished; the Rust side is written and does not compile yet | `cargo check`, then the C++ side, tests and scenarios |
+
+- **Plans begun:** unreviewed drafts are comments on #1351 (PR 2, phase 2's last code port: most decisions settled), #1396 with #1397, #1399 and #1400. **Planned and not started:** #1347 PR 2, behind #1422 and #1420.
+- **CI pending:** besides the three `native` runs, the platform build of merge 325, run 51649119185. Read it before the first merge.
 
 | Work | State | Next action |
 | --- | --- | --- |
-| Waiting on the user | Nothing | The user dropped the browser build and approved [housekeeping](root-workflow.md#housekeeping) for every session on 2026-12-22 |
-| Platform cadence | Passed at merge 315 (run 51622179435) | Next at merge 325 ([every 10th](root-workflow.md#cadences)) |
+| Platform cadence | Passed at merge 315 (run 51622179435); merge 325's run 51649119185 is pending | Next at merge 335 ([every 10th](root-workflow.md#cadences)) |
 | Speed set & stocktake | Stocktake counts at merge 323. Last profiled at merge 311 (`.local/stocktake-311/`; run it in two halves, the whole set passes the 2-hour job limit on a busy host); anchors at m235 (`674fbd1dbc`) | Next stocktake after merge 335; no speed pass is owed |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
