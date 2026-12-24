@@ -103,6 +103,41 @@ fn waiting_cargo_wraps_with_an_origin_or_a_next_hop() {
     });
 }
 
+/// `CountCargoPlanned` takes the flow of the origin, via the next hop, or the sums over either:
+/// two origins that share a next hop tell the four forms, and the two stations, apart.
+#[test]
+#[expect(unsafe_code, reason = "fills the live entry's flows")]
+fn planned_cargo_is_the_flow_of_its_origin_and_next_hop() {
+    with_waiting_cargo(|s| {
+        let shared = s.command.shared;
+        let goods = base_station_base::goods(Station::get(shared, id(0)), CARGO);
+        // SAFETY: The live entry's flows; the borrow ends before the queries.
+        let flows = unsafe { &mut *GoodsEntry::get_or_create_flows(goods) };
+        flows.add_flow(id(1), id(2), 10);
+        flows.add_flow(id(1), id(3), 20);
+        flows.add_flow(id(3), id(2), 5);
+
+        for (from, via, expected) in [
+            (None, None, 35),
+            (Some(1), None, 30),
+            (None, Some(2), 15),
+            (Some(1), Some(2), 10),
+            (Some(3), Some(2), 5),
+            (Some(2), Some(1), 0),
+            (Some(STATION_INVALID.base()), None, 0),
+            (Some(9), None, -1),
+            (None, Some(9), -1),
+        ] {
+            assert_eq!(
+                count_cargo_planned(shared, id(0), from.map(id), via.map(id), CARGO),
+                expected,
+                "{from:?} {via:?}"
+            );
+        }
+        assert_eq!(count_cargo_planned(shared, id(1), None, None, CARGO), 0);
+    });
+}
+
 /// Each command's arguments pack in the order of its `CMD_*` parameters and in the size its plan
 /// counts on; a station name of 31 characters does not fit in place and is planned whole.
 #[test]
