@@ -68,7 +68,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | 4 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
-1. Queue the three finished PRs of the [resume checkpoint](#resume-checkpoint), fill the four slots from its table, and start planners for the ready-to-plan entries: no reviewed plan waits on nothing.
+1. Queue the three finished PRs of the [resume checkpoint](#resume-checkpoint), resume the seven unfinished ports of its table, and start planners for the ready-to-plan entries: no reviewed plan waits on nothing.
 2. Finish phase 2: #1351 PR 2, #1436 and #1437, and the open fixture PRs. For the exit, recount, give the simulation lines and tables that pass to phase 5 (about 13,500 and 11,100) named owners, and only then run the all-member deep check ([deep checks](deep-checks.md#policy)). First run `simulate --sanitize` on the 17 scenarios added since merge 210: they have never run sanitized, and `crash-log-survey` aborts its games on purpose.
 3. Dispatch phase 4's owners in the order of [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) into the slots phase 2 leaves free.
 
@@ -137,7 +137,7 @@ The merge queue is empty, every branch below is pushed and no agent or job runs 
 | #1432 (#1398), on #1418 | Unfinished; the Rust side does not compile yet | `cargo check`, then the C++ side, tests and scenarios |
 | #1424 (tools, #1411 items 8 and 9) | Reviews accepted | Any time: preflight when no port waits for a slot, `native`, queue |
 
-Fill the four slots with #1416, #1420, #1422 and #1431; #1426, #1433 and #1432 follow as slots free.
+The seven unfinished ports fill the seven [slots](team.md#slots). Start them in this order, as the implementer limit allows: #1416, #1420, #1422, #1431, #1426, #1433, #1432.
 
 | Work | State | Next action |
 | --- | --- | --- |
