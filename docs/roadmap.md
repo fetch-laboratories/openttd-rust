@@ -78,19 +78,20 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 fills the slots ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
 Planned and reviewed, in dispatch order:
-1. **#656 PRs 4 and 5b** (the vehicle afterload conversions, with one partner; the fixtures that drive vehicle shells), both dispatched 2026-12-24: PR 4 is #1379, PR 5b stacks on #1366. #1351 waits on PR 4.
+1. **#656 PR 5b** (the fixtures that drive vehicle shells), dispatched 2026-12-24.
 2. **#635 PR 4** (`CITY`, the old loader's towns, the town conversions), dispatched 2026-12-24 on #1379's head; it merges after #1379.
 3. **#907 PR 4** (the old loader's companies, the company loops, `SLV_87`; 1,300 to 1,800 changed lines; closes #907), dispatched 2026-12-24 on #1389's head; it merges after #1389 and before #1351.
 4. **#565 PR 2** (127 tile and map services; about 4,800 changed lines, a lead and one partner), dispatched 2026-12-24 on #1375's head. After it the map meets phase 2's exit criterion.
 5. **#1345 part 5** (stations, airports, the station, waypoint, depot and tile lists; 4,200 to 5,000 changed lines), dispatched 2026-12-24.
-6. **#1345 part 3** (orders, dates, base, NewGRF; 2,900 to 3,500) and **#1345 part 4** (groups, cargo, company, object type; 3,000 to 3,700), waiting on nothing but the machine; the three parts run beside each other.
+6. **#1345 part 3** (orders, dates, base, NewGRF; 2,900 to 3,500) and **#1345 part 4** (groups, cargo, company, object type; 3,000 to 3,700), dispatched 2026-12-24; the three parts run beside each other.
 7. **#634 PR 5** (the station fixtures; 3,900 to 4,600 changed lines, 825 fewer in `tools/`), once #1387 and #1388 have merged, and **#635 PR 6** (the town, industry and subsidy fixtures; 3,200 to 4,000, 605 fewer), once #1388 and #1389 have; beside each other and #656 PR 5c. With 5c's 1,350 they bring `tools/` C++ to about 11,790, below #736's 12,000.
+8. **#1351 PR 1** (the `AfterLoadGame` sequence; about 5,400 changed lines, 1,180 fewer in C++), once #1387, #1388, #1389 and #1390 have merged; it overlaps #1391 in `station.rs` and `station.cpp`.
 
-Ready to plan now: none. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
+Being planned since 2026-12-24: **#656 PR 5c** with **#565 PR 3**, and **phase 4** in full. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
 Queued behind other work (plan when the predecessor is in review):
 - **#565 PR 3** (the 11 fixture files #736 gives the map; the last map PR), after PR 2.
-- **#1351** (what `AfterLoadGame`, the old loader and persistent storage keep once the pools are gone), after #907 PR 4, the last of the ports whose conversions its sequence calls.
+- **#1351 PR 2** (the old loader's tables with no pool, and `PersistentStorage`; about 2,100 changed lines, 1,000 fewer in C++), after #635 PR 6; it needs a plan of its own.
 - **#656 PR 5c** (the consoles that run in both games, after PRs 4 and 5b).
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave) and **#1347** (the bundled JSON library, 14,452 lines), with phase 4's owners when phase 4 is planned.
 
@@ -135,7 +136,7 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 307 (`9f84d8a73a`, #1386: the vehicle script API and its lists, #1345 part 2). Merges 299 to 306: #1375 (the station chunks, conversions and old loader, #634 PR 4), #1366 (vehicles are created, crashed, routed and deleted in Rust, #656 PR 5a), #1384 (the whole-tree gates parse a commit once, #1371), #1372 (the script API for towns, industries and subsidies, #635 PR 5), #1374 (the company chunk, the manager face and the allow list, #907 PR 3), #1381 (`enqueue` refuses a PR that conflicts with a queued one; the flaky pool test), #1373 (station names, spec lists and goods data, #634 PR 3) and #1385 (a rerun of the failed preflight steps completes the stamp). Merges 294 to 297: #1377 (a stacked PR may queue behind the one it stacks on), #1369 (bridge specifications), #1370 (tools batch) and #1368 (the engine script API). Merge order of the open ports, which conflict with each other: #1379 (#656 PR 4), #1387 (#656 PR 5b), #1389 (#635 PR 4), #907 PR 4, then #1388 (#565 PR 2); each takes the ones before it in one update. Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 308 (`bc10cc1b7d`, #1379: the vehicles of old savegames, #656 PR 4). Merges 299 to 307: #1386 (the vehicle script API and its lists, #1345 part 2), #1375 (the station chunks, conversions and old loader, #634 PR 4), #1366 (vehicles are created, crashed, routed and deleted in Rust, #656 PR 5a), #1384 (the whole-tree gates parse a commit once, #1371), #1372 (the script API for towns, industries and subsidies, #635 PR 5), #1374 (the company chunk, the manager face and the allow list, #907 PR 3), #1381 (`enqueue` refuses a PR that conflicts with a queued one; the flaky pool test), #1373 (station names, spec lists and goods data, #634 PR 3) and #1385 (a rerun of the failed preflight steps completes the stamp). Merges 294 to 297: #1377 (a stacked PR may queue behind the one it stacks on), #1369 (bridge specifications), #1370 (tools batch) and #1368 (the engine script API). Merge order of the open ports: #1387 (#656 PR 5b), #1389 (#635 PR 4) stacked on it, then #1388 (#565 PR 2) and #1390 (#907 PR 4), both stacked on #1389. Beside them on the tip: #1391, #1392 and the branch of #1345 parts 5, 3 and 4. Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
