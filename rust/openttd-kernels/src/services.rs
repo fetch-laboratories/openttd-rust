@@ -14,7 +14,6 @@
 //! Safety contract: a table and the statics it points at outlive every entry; the
 //! game-state mutex is held for the entry; and a pointer a slot takes or returns names a
 //! live native object for the call. Each `SAFETY` line below cites this contract.
-use crate::base_station_base::BaseStation;
 use crate::company_type::Owner;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
@@ -235,16 +234,14 @@ pub struct Services {
     /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
     /// native static-init cycles.
     pub company_identity: extern "C" fn() -> *const crate::company_identity::Services,
-    /// `_rust_map_statics`: the `Tile` and `Map` statics, loaded at each observation.
-    pub map: *const crate::map_func::MapStatics,
+    /// `_rust_map`: the map's storage, loaded at each observation.
+    pub map: *mut crate::map::MapStorage,
     /// `_rust_movement_services`: the movement owner table.
     pub movement: *const crate::movement::MovementServices,
     /// `GetPbsServices`: the path reservation table.
     pub pbs_services: extern "C" fn(*const Services) -> *const crate::pbs::PbsServices,
     /// `GetRustRoadCommandServices`: the road command table.
     pub road_commands: extern "C" fn() -> *const crate::road_cmd::RoadCommandServices,
-    /// `GetRustRoadStopServices`: the road stop table.
-    pub road_stops: extern "C" fn() -> *const crate::road_stop::RoadStopServices,
     /// `_rust_setting_addresses`: the settings' addresses; values are loaded at their
     /// observation points.
     pub settings: *const crate::settings_type::SettingAddresses,
@@ -288,10 +285,6 @@ pub struct Services {
     pub make_shore: extern "C" fn(u32),
     /// `MakeSnow(tile, density)`.
     pub make_snow: extern "C" fn(u32, u32),
-    /// `Map::MaxX()`.
-    pub map_max_x: extern "C" fn() -> u32,
-    /// `Map::MaxY()`.
-    pub map_max_y: extern "C" fn() -> u32,
     /// `SetTropicZone`.
     pub set_tropic_zone: extern "C" fn(u32, u8),
     /// `GetTileMaxZ(tile)`.
@@ -346,8 +339,6 @@ pub struct Services {
     /// `SetDisallowedRoadDirections(tile, drd)`.
     pub set_road_directions: extern "C" fn(u32, u8),
     // Stations and waypoints.
-    /// `&st->had_vehicle_of_type` of a resolved `Station *`, as its base byte's address.
-    pub station_had_vehicle_of_type_field: extern "C" fn(*mut BaseStation) -> *mut u8,
     /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
     pub station_pool: *const *const crate::pool::PoolDescriptor,
     // Vehicles.
@@ -497,16 +488,16 @@ pub struct FoundationSlope {
 }
 impl Services {
     /// `Map::LogY()`, including before the first allocation.
-    #[allow(unsafe_code, reason = "a field-sized load of the native map statics")]
+    #[allow(unsafe_code, reason = "a field-sized load of the map's static")]
     pub(crate) fn map_log_y(&self) -> u32 {
-        // SAFETY: The module's contract: `map` points at the process-lifetime map statics.
-        unsafe { (*self.map).log_y.read() }
+        // SAFETY: The module's contract: `map` names the process-lifetime map record.
+        unsafe { (*self.map).log_y }
     }
     /// `Map::Size()`, loaded at the observation point.
-    #[allow(unsafe_code, reason = "a field-sized load of the native map statics")]
+    #[allow(unsafe_code, reason = "a field-sized load of the map's static")]
     pub(crate) fn map_size(&self) -> u32 {
-        // SAFETY: The module's contract: `map` points at the process-lifetime map statics.
-        unsafe { (*self.map).size.read() }
+        // SAFETY: The module's contract: `map` names the process-lifetime map record.
+        unsafe { (*self.map).size }
     }
     /// The settings' address catalog; its targets are read with field-sized raw loads.
     #[allow(
@@ -531,11 +522,11 @@ impl Services {
 
     /// Capture `Map::LogX()` and native `TileAdd` policy for a synchronous entry.
     #[must_use]
-    #[allow(unsafe_code, reason = "field-sized loads of the native map statics")]
+    #[allow(unsafe_code, reason = "field-sized loads of the map's static")]
     pub fn map(&self) -> crate::map_func::Map {
-        // SAFETY: The module's contract: `map` points at the process-lifetime map statics;
+        // SAFETY: The module's contract: `map` names the process-lifetime map record;
         // no map reset, load or mutex yield runs while the entry uses its dimensions.
-        unsafe { (*self.map).dimensions() }
+        unsafe { crate::map::MapStorage::dimensions(self.map) }
     }
     /// Draw one shared random word.
     #[must_use]
@@ -550,34 +541,12 @@ impl Services {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDNativeTileTypeAccess::ExtendedTile" ["landscape"] => crate::map_func::ExtendedTileLayout {
-        m6,
-        m7,
-        m8,
-    };
     "OpenTTDCommandCostStorage" ["probe"] => crate::services::CommandCostStorage {
         storage,
     };
     "OpenTTDFoundationSlope" ["landscape"] => FoundationSlope {
         z,
         slope,
-    };
-    "OpenTTDMapStatics" ["landscape"] => crate::map_func::MapStatics {
-        base,
-        extended,
-        size,
-        log_x,
-        log_y,
-        assertions,
-    };
-    "OpenTTDNativeTileTypeAccess::BaseTile" ["landscape"] => crate::map_func::BaseTileLayout {
-        kind => type,
-        height,
-        m2,
-        m1,
-        m3,
-        m4,
-        m5,
     };
     "OpenTTDRandomSeeds" ["engine"] => RandomSeeds {
         random,
@@ -651,7 +620,6 @@ crate::abi::layouts! {
         movement,
         pbs_services,
         road_commands,
-        road_stops,
         settings,
         snow_line_support,
         station_catchment,
@@ -673,8 +641,6 @@ crate::abi::layouts! {
         industry_gfx,
         make_shore,
         make_snow,
-        map_max_x,
-        map_max_y,
         set_tropic_zone,
         tile_max_z,
         tile_slope,
@@ -702,7 +668,6 @@ crate::abi::layouts! {
         set_road_bits,
         set_road_directions,
         // Stations and waypoints.
-        station_had_vehicle_of_type_field,
         station_pool,
         // Vehicles.
         vehicle_next,
@@ -814,9 +779,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn flag0() -> bool {
         false
     }
-    extern "C" fn word0() -> u32 {
-        0
-    }
     extern "C" fn tick0() -> u64 {
         0
     }
@@ -846,7 +808,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         movement: std::ptr::null(),
         pbs_services: crate::test_tables::unreachable1,
         road_commands: crate::test_tables::unreachable0,
-        road_stops: crate::test_tables::unreachable0,
         // Zeroed/false defaults for the standalone fixture.
         settings: &FIXTURE_SETTINGS,
         snow_line_support: crate::snow_line::Support {
@@ -872,8 +833,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         industry_gfx: crate::test_tables::unreachable1,
         make_shore: tile,
         make_snow,
-        map_max_x: word0,
-        map_max_y: word0,
         set_tropic_zone: zone,
         tile_max_z: height,
         tile_slope: byte,
@@ -902,7 +861,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_road_directions: zone,
         // Stations and waypoints.
         station_pool: crate::test_tables::NO_STATIONS,
-        station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
         // Vehicles.
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.

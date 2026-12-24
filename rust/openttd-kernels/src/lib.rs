@@ -137,6 +137,7 @@ mod linkgraph;
 mod linkgraph_schedule;
 pub mod linkgraph_type;
 mod livery;
+mod map;
 mod map_func;
 mod map_type;
 mod math;

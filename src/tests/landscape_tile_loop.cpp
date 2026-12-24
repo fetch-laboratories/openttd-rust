@@ -9,7 +9,6 @@
 #include "../stdafx.h"
 #include "fixture_map.hpp"
 #include "../3rdparty/catch2/catch.hpp"
-#include "../rust/tile_type_access.hpp"
 #include "../rust/movement_ffi.h"
 #include "../rust/landscape_command_ffi.h"
 #include "../rust/landscape_generation_ffi.h"
@@ -49,6 +48,7 @@ TEST_CASE("Rust snow-line owner preserves native allocation, dates and serialize
 {
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-landscape.inc"
+#include "abi-layout-map.inc"
 	AutoRestoreBackup height(_settings_game.game_creation.snow_line_height, uint8_t{7});
 	AutoRestoreBackup date(TimerGameCalendar::date, TimerGameCalendar::date);
 	ClearSnowLine();
@@ -135,7 +135,7 @@ TEST_CASE("Session tile fixtures restore storage mode across nested entries")
 	CHECK(nested);
 	CHECK(fixture.Run());
 }
-extern "C" uint8_t openttd_test_shared_tile_type(const OpenTTDMapStatics *, uint32_t tile);
+extern "C" uint8_t openttd_test_shared_tile_type(const OpenTTDMapStorage *, uint32_t tile);
 struct MapLeafOracle {
 	uint32_t slope;
 	int32_t z;
@@ -188,13 +188,13 @@ static void ObserveMapLeaves(uint32_t index, MapLeafOracle *out) noexcept
 		}
 	}
 }
-extern "C" uint8_t openttd_test_map_read_probe(const OpenTTDMapStatics *, const OpenTTDSharedServices *, uint32_t, void (*)(uint32_t) noexcept, void (*)(uint32_t, MapLeafOracle *) noexcept);
+extern "C" uint8_t openttd_test_map_read_probe(const OpenTTDMapStorage *, const OpenTTDSharedServices *, uint32_t, void (*)(uint32_t) noexcept, void (*)(uint32_t, MapLeafOracle *) noexcept);
 TEST_CASE("Rust map fields preserve native helpers, mutation and reset")
 {
 	for (const uint size : {64U, 128U}) {
 		Map::Allocate(size, 64);
-		const auto statics = _rust_map_statics;
-		CHECK(*statics.extended != nullptr);
+		const auto statics = _rust_map;
+		CHECK(statics.extended != nullptr);
 		for (const TileIndex tile : {TileXY(1, 1), TileIndex{Map::Size() - 1}}) {
 			for (const TileType kind : {MP_CLEAR, MP_RAILWAY, MP_ROAD, MP_TREES, MP_STATION, MP_WATER, MP_VOID, MP_TUNNELBRIDGE}) {
 				for (uint value = 0; value < 256; value++) {
@@ -219,7 +219,7 @@ TEST_CASE("Rust movement map context rereads native mutations within an entry")
 	for (const uint size : {64U, 128U}) {
 		Map::Allocate(size, 64);
 		for (const bool assertions : {false, true}) {
-			auto statics = _rust_map_statics;
+			auto statics = _rust_map;
 			statics.assertions = assertions;
 			for (const TileIndex tile : {TileXY(1, 1), TileIndex{Map::Size() - 1}}) {
 				for (const TileType kind : {MP_CLEAR, MP_ROAD, MP_STATION, MP_TUNNELBRIDGE}) { // A clear tile's m5 mutation changes its ground.
@@ -316,13 +316,14 @@ TEST_CASE("Rust shared tile-type allocation and all native byte values")
 {
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-landscape.inc"
+#include "abi-layout-map.inc"
 #include "abi-layout-genworld.inc"
 #include "abi-layout-session.inc"
 	Map::Allocate(128, 64);
-	const auto *statics = &_rust_map_statics;
-	const uint32_t count = *statics->size;
+	const auto *statics = &_rust_map;
+	const uint32_t count = statics->size;
 	CHECK(count == Map::Size());
-	CHECK(*statics->base != nullptr);
+	CHECK(statics->base != nullptr);
 	/* Raw storage covers every byte, including values that semantic setters
 	 * cannot assign to these edge tiles. */
 	for (const TileIndex tile : {TileIndex{0}, TileIndex{Map::Size() - 1}}) {
@@ -340,8 +341,8 @@ TEST_CASE("Rust shared tile-type allocation and all native byte values")
 	CHECK(openttd_test_shared_tile_type(statics, live_tile.base()) == MP_CLEAR);
 	/* Reset between reader entries; the next entry loads the live allocation. */
 	Map::Allocate(64, 64);
-	CHECK(*statics->size == Map::Size());
-	CHECK(*statics->size != count);
+	CHECK(statics->size == Map::Size());
+	CHECK(statics->size != count);
 	const TileIndex next_tile = TileXY(Map::MaxX() - 1, Map::MaxY() - 1);
 	SetTileType(next_tile, MP_INDUSTRY);
 	CHECK(openttd_test_shared_tile_type(statics, next_tile.base()) == MP_INDUSTRY);

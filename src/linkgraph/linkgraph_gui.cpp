@@ -88,10 +88,10 @@ void LinkGraphOverlay::RebuildCache()
 		uint supply = 0;
 		for (CargoType cargo : SetCargoBitIterator(this->cargo_mask)) {
 			if (!CargoSpec::Get(cargo)->IsValid()) continue;
-			if (!LinkGraph::IsValidID(sta->goods[cargo].link_graph)) continue;
-			const LinkGraph &lg = *LinkGraph::Get(sta->goods[cargo].link_graph);
+			if (!LinkGraph::IsValidID(sta->Record().goods[cargo].link_graph)) continue;
+			const LinkGraph &lg = *LinkGraph::Get(sta->Record().goods[cargo].link_graph);
 
-			const auto &from_node = lg[sta->goods[cargo].node];
+			const auto &from_node = lg[sta->Record().goods[cargo].node];
 			supply += lg.Monthly(from_node.Supply());
 			for (const Edge &edge : from_node.Edges()) {
 				StationID to = lg[edge.dest_node].Station();
@@ -214,17 +214,17 @@ void LinkGraphOverlay::AddLinks(const Station *from, const Station *to)
 {
 	for (CargoType cargo : SetCargoBitIterator(this->cargo_mask)) {
 		if (!CargoSpec::Get(cargo)->IsValid()) continue;
-		const GoodsEntry &ge = from->goods[cargo];
+		const OpenTTDGoodsEntry &ge = from->Record().goods[cargo];
 		if (!LinkGraph::IsValidID(ge.link_graph) ||
-				ge.link_graph != to->goods[cargo].link_graph) {
+				ge.link_graph != to->Record().goods[cargo].link_graph) {
 			continue;
 		}
 		const LinkGraph &lg = *LinkGraph::Get(ge.link_graph);
 		const auto node = lg[ge.node];
-		if (node.HasEdgeTo(to->goods[cargo].node)) {
-			ConstEdge &edge = node[to->goods[cargo].node];
+		if (node.HasEdgeTo(to->Record().goods[cargo].node)) {
+			ConstEdge &edge = node[to->Record().goods[cargo].node];
 			this->AddStats(cargo, lg.Monthly(edge.capacity), lg.Monthly(edge.usage),
-					ge.HasData() ? ge.GetData().flows.GetFlowVia(to->index) : 0,
+					from->goods[cargo].HasData() ? from->goods[cargo].GetData().flows.GetFlowVia(to->index) : 0,
 					LinkGraph::EdgeTravelTime(edge) / Ticks::DAY_TICKS,
 					from->Record().owner == OWNER_NONE || to->Record().owner == OWNER_NONE,
 					this->cached_links[from->index][to->index]);

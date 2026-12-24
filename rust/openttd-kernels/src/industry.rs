@@ -2391,7 +2391,6 @@ crate::abi::layouts! {
         kinds,
     };
     "OpenTTDIndustryTransactionServices" ["industry"] => crate::industry::TransactionServices {
-        edge_distance,
         set_company,
         ignore_restrictions,
         local_company,
@@ -2465,7 +2464,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryGenerationServices" ["industry"] => crate::industry::GenerationServices {
         environment,
-        scale_by_land_proportion,
         set_progress,
         increase_progress,
     };
@@ -2767,7 +2765,7 @@ mod production_policy_tests {
 
     /// The tables the news of an industry reach.
     fn news_services() -> Services {
-        use crate::test_tables::{unreachable1, unreachable2, unreachable3, unreachable4};
+        use crate::test_tables::{unreachable1, unreachable3, unreachable4};
         crate::map_func::fixture::set(
             crate::map_func::TileTypeAllocation {
                 base: ptr::null(),
@@ -2792,13 +2790,11 @@ mod production_policy_tests {
             lifecycle: ptr::null(),
             tile: ptr::null(),
             clean_gfx: unreachable1,
-            water_distance: unreachable2,
             unhandled: unreachable4,
             existing_town: unreachable1,
             make_town: unreachable3,
         }));
         s.transaction = Box::leak(Box::new(TransactionServices {
-            edge_distance: unreachable2,
             set_company: unreachable1,
             ignore_restrictions: crate::test_tables::unreachable0,
             local_company: crate::test_tables::unreachable0,

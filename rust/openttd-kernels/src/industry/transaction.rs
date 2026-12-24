@@ -55,7 +55,6 @@ pub struct ConflictKinds {
 }
 #[repr(C)]
 pub struct TransactionServices {
-    pub edge_distance: unsafe extern "C" fn(u32, u8) -> u32,
     pub set_company: unsafe extern "C" fn(u8),
     pub ignore_restrictions: unsafe extern "C" fn() -> bool,
     pub local_company: unsafe extern "C" fn() -> bool,
@@ -196,9 +195,8 @@ impl Engine<'_> {
         if map.size_y > 256 {
             maxdist_y = maxdist_y.wrapping_mul(map.size_y / 256);
         }
-        let distance = |dir: DiagDirection| unsafe {
-            (self.x.edge_distance)(tile.base(), dir.to_underlying())
-        };
+        let world = crate::map_func::World::new(self.s.shared());
+        let distance = |dir| world.distance_from_edge_dir(tile, dir);
         distance(DiagDirection::DIAGDIR_NE) < maxdist_x
             || distance(DiagDirection::DIAGDIR_NW) < maxdist_y
             || distance(DiagDirection::DIAGDIR_SW) < maxdist_x

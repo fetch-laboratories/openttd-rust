@@ -252,20 +252,20 @@ static bool StorageScenario(std::span<std::string_view> args)
 	ResolverObject ro(&grf);
 	TownScopeResolver writable(ro, town, false);
 	IndustriesScopeResolver ind(ro, industry->location.tile, industry, industry->type);
-	AirportScopeResolver airport(ro, station->airport.tile, station, nullptr, 0);
+	AirportScopeResolver airport(ro, FIXTURE_FIELD(station, airport).tile, station, nullptr, 0);
 	bool available = true;
 	if (args[1] == "storage-inspect") {
 		ro.SetRegister(0x100, -1);
 		Require(town->psa_list.size() == 2 && writable.GetVariable(0x7C, 0, available) == 0x80000000 && writable.GetVariable(0x7C, 255, available) == INT32_MAX);
-		Require(industry->psa != nullptr && ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393) && station->airport.psa != nullptr && station->airport.psa->GetValue(255) == 393);
-		const StorageMembers ind_base = Members(industry->psa), airport_base = Members(station->airport.psa);
-		Require(ind_base.feature == GSF_INDUSTRIES && ind_base.tile == industry->location.tile.base() && airport_base.feature == GSF_AIRPORTS && airport_base.tile == station->airport.tile.base());
+		Require(industry->psa != nullptr && ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393) && FIXTURE_FIELD(station, airport).psa != nullptr && FIXTURE_FIELD(station, airport).psa->GetValue(255) == 393);
+		const StorageMembers ind_base = Members(industry->psa), airport_base = Members(FIXTURE_FIELD(station, airport).psa);
+		Require(ind_base.feature == GSF_INDUSTRIES && ind_base.tile == industry->location.tile.base() && airport_base.feature == GSF_AIRPORTS && airport_base.tile == FIXTURE_FIELD(station, airport).tile.base());
 		for (auto *psa : town->psa_list) Require(Members(psa).feature == GSF_FAKE_TOWNS && Members(psa).tile == town->xy.base());
 		CommonAction2(industry, grf);
 		fmt::print(stderr, "STORAGE reloaded true\n");
 		return true;
 	}
-	Require(town->psa_list.empty() && industry->psa == nullptr && station->airport.psa == nullptr);
+	Require(town->psa_list.empty() && industry->psa == nullptr && FIXTURE_FIELD(station, airport).psa == nullptr);
 	Require(ind.GetVariable(0x7C, 15, available) == 0);
 	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_GAMELOOP, true);
 	BasePersistentStorageArray::SwitchMode(PSM_ENTER_COMMAND);
@@ -273,8 +273,8 @@ static bool StorageScenario(std::span<std::string_view> args)
 	 * these writes reach the native resolver facades and feed the PSAC save below. */
 	ro.SetRegister(0x100, -1);
 	writable.StorePSA(0, INT32_MIN); writable.StorePSA(255, INT32_MAX); ind.StorePSA(15, -393); airport.StorePSA(255, 393);
-	Require(town->psa_list.size() == 1 && industry->psa != nullptr && station->airport.psa != nullptr);
-	Require(Members(industry->psa).grfid == GetIndustrySpec(industry->type)->grf_prop.grfid && Members(station->airport.psa).grfid == grf.grfid);
+	Require(town->psa_list.size() == 1 && industry->psa != nullptr && FIXTURE_FIELD(station, airport).psa != nullptr);
+	Require(Members(industry->psa).grfid == GetIndustrySpec(industry->type)->grf_prop.grfid && Members(FIXTURE_FIELD(station, airport).psa).grfid == grf.grfid);
 	Require(ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393));
 	/* IndustriesScopeResolver::GetVariable(0x7C) out of range, and an invalid-ID construction
 	 * scope that reads the existing array through the real binding but cannot write it (#156). */
@@ -299,7 +299,7 @@ static bool StorageScenario(std::span<std::string_view> args)
 	/* Real PSAC saving restores temporary payloads; the next switch still visits them. */
 	writable.StorePSA(0, 4); ind.StorePSA(15, 5); airport.StorePSA(255, 6);
 	Require(args.size() == 3 && SaveOrLoad(args[2], SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK);
-	Require(writable.GetVariable(0x7C, 0, available) == 0x80000000 && ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393) && station->airport.psa->GetValue(255) == 393);
+	Require(writable.GetVariable(0x7C, 0, available) == 0x80000000 && ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393) && FIXTURE_FIELD(station, airport).psa->GetValue(255) == 393);
 	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_GAMELOOP, true);
 	fmt::print(stderr, "STORAGE reuse saved true\n");
 	return true;

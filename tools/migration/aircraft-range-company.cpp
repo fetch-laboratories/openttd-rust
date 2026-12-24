@@ -25,3 +25,14 @@ OpenTTDBaseStation *AircraftRangeStation(uint16_t id)
 	record->facilities = StationFacility::Airport;
 	return record;
 }
+
+/** Give the station record an open 7 by 7 airport of type 0 at tile, facing north. */
+void AircraftRangeAirport(OpenTTDBaseStation *record, uint32_t tile)
+{
+	OpenTTDAirport &airport = record->airport;
+	airport.tile = TileIndex{tile};
+	airport.w = airport.h = 7;
+	airport.type = 0;
+	airport.rotation = DIR_N;
+	airport.blocks = {};
+}

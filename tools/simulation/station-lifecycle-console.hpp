@@ -43,8 +43,8 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	auto build = [exec](TileIndex tile, const char *label, StringID expected, IndustryType industry = IT_INVALID) {
 		StationNeed(Command<CMD_BUILD_RAIL_STATION>::Do(exec, tile, RAILTYPE_RAIL, AXIS_X, 1, 1, STAT_CLASS_DFLT, 0, NEW_STATION, true).Succeeded(), __LINE__);
 		Station *st = Station::GetByTile(tile); st->name = std::string("Owner562 ") + label;
-		StationNeed(FIXTURE_FIELD(st, string_id) == expected && st->indtype == industry, __LINE__);
-		fmt::print(stderr, "STCMD owner562-name {} {} {} {}\n", label, st->index.base(), FIXTURE_FIELD(st, string_id), st->indtype);
+		StationNeed(FIXTURE_FIELD(st, string_id) == expected && FIXTURE_FIELD(st, indtype) == industry, __LINE__);
+		fmt::print(stderr, "STCMD owner562-name {} {} {} {}\n", label, st->index.base(), FIXTURE_FIELD(st, string_id), FIXTURE_FIELD(st, indtype));
 		return st;
 	};
 	StationNeed(DistanceFromEdge(at(2, 2)) < 20, __LINE__);
@@ -67,7 +67,7 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	spec->station_name = STR_SV_STNAME_TRANSFER;
 	build(at(15, 14), "industry", STR_SV_STNAME_FALLBACK, 0);
 	/* An industry name already used in the town suppresses mines and oilfield. */
-	Station *used = Station562New(at(18, 14), "Owner562 used-industry"); used->indtype = 0; FIXTURE_FIELD(used, town) = ClosestTownFromTile(at(17, 14), UINT_MAX); seeds.push_back(used);
+	Station *used = Station562New(at(18, 14), "Owner562 used-industry"); FIXTURE_FIELD(used, indtype) = 0; FIXTURE_FIELD(used, town) = ClosestTownFromTile(at(17, 14), UINT_MAX); seeds.push_back(used);
 	std::vector<Station *> aliases;
 	for (Town *town : Towns().Iterate()) for (StringID name = STR_SV_STNAME; name < STR_SV_STNAME_FALLBACK; ++name) if (name != STR_SV_STNAME_TRANSFER) {
 		Station *st = Station562New(origin, "Owner562 seed"); FIXTURE_FIELD(st, town) = town; FIXTURE_FIELD(st, string_id) = name; aliases.push_back(st);
@@ -80,8 +80,8 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	MakeIndustry(at(24, 25), rig->index, GFX_OILRIG_1, 0, WaterClass::Sea); BuildOilRig(rig->location.tile);
 	StationNeed(rig->neutral_station != nullptr, __LINE__);
 	Station *neutral = Station::From(rig->neutral_station);
-	StationNeed(FIXTURE_FIELD(neutral, string_id) == STR_SV_STNAME_OILFIELD && neutral->indtype == IT_INVALID, __LINE__); neutral->name = "Owner562 oilrig";
-	fmt::print(stderr, "STCMD owner562-name oilrig {} {} {}\n", neutral->index.base(), FIXTURE_FIELD(neutral, string_id), neutral->indtype);
+	StationNeed(FIXTURE_FIELD(neutral, string_id) == STR_SV_STNAME_OILFIELD && FIXTURE_FIELD(neutral, indtype) == IT_INVALID, __LINE__); neutral->name = "Owner562 oilrig";
+	fmt::print(stderr, "STCMD owner562-name oilrig {} {} {}\n", neutral->index.base(), FIXTURE_FIELD(neutral, string_id), FIXTURE_FIELD(neutral, indtype));
 	/* Exhaust every default suffix using real station records, including forest aliasing. */
 	for (Town *town : Towns().Iterate()) for (StringID name = STR_SV_STNAME; name < STR_SV_STNAME_FALLBACK; ++name) {
 		Station *st = Station562New(origin, "Owner562 seed"); FIXTURE_FIELD(st, town) = town; FIXTURE_FIELD(st, string_id) = name; seeds.push_back(st);
@@ -155,9 +155,9 @@ static void Station562Delete(TileIndex origin, bool reload, bool stage)
 		FIXTURE_GET(vehicle, CurrentOrder, current_order).MakeLoading(false); FIXTURE_GET(vehicle, CurrentOrder, current_order).SetLoadType(OrderLoadType::NoLoad); FIXTURE_GET(vehicle, CurrentOrder, current_order).SetUnloadType(OrderUnloadType::NoUnload);
 		FIXTURE_SET(vehicle, LastStationVisited, last_station_visited, victim->index); FIXTURE_SET(vehicle, LastLoadingStation, last_loading_station, victim->index); victim->loading_vehicles.push_back(vehicle);
 		for (CargoType cargo : {0, 1}) {
-			LinkGraph *graph = new LinkGraph(cargo); victim->goods[cargo].link_graph = graph->index; victim->goods[cargo].node = graph->AddNode(victim);
+			LinkGraph *graph = new LinkGraph(cargo); FIXTURE_FIELD(victim, goods)[cargo].link_graph = graph->index; FIXTURE_FIELD(victim, goods)[cargo].node = graph->AddNode(victim);
 			if (cargo == 0) {
-				survivor->goods[cargo].link_graph = graph->index; survivor->goods[cargo].node = graph->AddNode(survivor);
+				FIXTURE_FIELD(survivor, goods)[cargo].link_graph = graph->index; FIXTURE_FIELD(survivor, goods)[cargo].node = graph->AddNode(survivor);
 				(*graph)[1].AddEdge(0, 12, 3, 8, {EdgeUpdateMode::Increase, EdgeUpdateMode::Unrestricted});
 				auto &data = survivor->goods[cargo].GetOrCreateData(); data.flows.emplace(victim->index, FlowStat(victim->index, 7)); FlowStat flow(victim->index, 7); flow.AppendShare(survivor->index, 9); data.flows.emplace(survivor->index, flow);
 				data.cargo.Append(FixtureNewPacket(survivor->index, 5, Source{FIXTURE_FIELD(survivor, town)->index, SourceType::Town}), victim->index);
@@ -173,10 +173,10 @@ static void Station562Delete(TileIndex origin, bool reload, bool stage)
 	StationNeed(victim->goods[0].AvailableCount() == 11 && survivor->goods[0].AvailableCount() == 5, __LINE__);
 	fmt::print(stderr, "STCMD owner562-delete before {} {} {}\n", victim->goods[0].AvailableCount(), survivor->goods[0].AvailableCount(), victim->loading_vehicles.size());
 	if (!stage) {
-		StationID id = victim->index; LinkGraphID empty = victim->goods[1].link_graph; delete victim;
+		StationID id = victim->index; LinkGraphID empty = FIXTURE_FIELD(victim, goods)[1].link_graph; delete victim;
 		StationNeed(!Station::IsValidID(id) && !LinkGraph::IsValidID(empty), __LINE__);
 		StationNeed(FIXTURE_GET(vehicle, LastStationVisited, last_station_visited) == StationID::Invalid() && FIXTURE_GET(vehicle, LastLoadingStation, last_loading_station) == StationID::Invalid() && !FIXTURE_GET(vehicle, CurrentOrder, current_order).IsType(OT_LOADING), __LINE__);
-		StationNeed(LinkGraph::Get(survivor->goods[0].link_graph)->Size() == 1 && survivor->goods[0].node == 0 && survivor->goods[0].GetData().flows.find(id) == survivor->goods[0].GetData().flows.end(), __LINE__);
+		StationNeed(LinkGraph::Get(FIXTURE_FIELD(survivor, goods)[0].link_graph)->Size() == 1 && FIXTURE_FIELD(survivor, goods)[0].node == 0 && survivor->goods[0].GetData().flows.find(id) == survivor->goods[0].GetData().flows.end(), __LINE__);
 		StationNeed(survivor->goods[0].AvailableCount() == 5, __LINE__);
 		const auto packets = survivor->goods[0].GetData().cargo.Packets(); StationNeed(packets->find(id) == packets->end(), __LINE__);
 		fmt::print(stderr, "STCMD owner562-delete after 5 1 0\n");
@@ -188,7 +188,7 @@ static void Station562InspectNames()
 	uint found = 0;
 	for (Station *st : Station::Iterate()) if (st->name.starts_with("Owner562 ")) {
 		StationNeed(st->name != "Owner562 seed", __LINE__); ++found;
-		fmt::print(stderr, "STCMD owner562-name reloaded {} {} {} {}\n", st->name, st->index.base(), FIXTURE_FIELD(st, string_id), st->indtype);
+		fmt::print(stderr, "STCMD owner562-name reloaded {} {} {} {}\n", st->name, st->index.base(), FIXTURE_FIELD(st, string_id), FIXTURE_FIELD(st, indtype));
 	}
 	StationNeed(found == 8, __LINE__); Station562Rng("names-reloaded");
 }

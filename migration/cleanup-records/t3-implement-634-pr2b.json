@@ -1,0 +1,25 @@
+[
+  {
+    "added": {
+      "abi-record-base_station.h": 46
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Keeping the airport, the areas, the stop lists, the triggers and the goods entry scalars in the C++ shells behind the 57 callback slots this change deletes, or hand-written C++ structs, a second field list.",
+    "kind": "growth",
+    "reason": "OpenTTDBaseStation is the declared record that Rust allocates beside each station and waypoint shell. The remaining members of Station, Waypoint, Airport and the GoodsEntry scalars move into it, the last two as the nested OpenTTDAirport and OpenTTDGoodsEntry. C++ reads and writes them in place through BaseStation::Record().",
+    "retirement_condition": "When no C++ reads the station record.",
+    "retiring_owner": "#634 PR 4 (the station chunks, AfterLoadGame, the old loader); #634 PR 5 (the station fixtures); #1345 (the script API); phase 5 (the station windows and the viewport)"
+  },
+  {
+    "added": {
+      "tools/migration/aircraft-range-company.cpp": 9,
+      "tools/migration/windows-abi/aircraft.inc": 6
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "The leaf stubs airport_tile, airport_type, airport_width, airport_height, airport_blocks and rotation, which this change deletes with their slots.",
+    "kind": "growth",
+    "reason": "The aircraft probes stood in for the airport with one stub per member. The controller now reads the airport of the station's record, so both probes fill a real record: the ABI probe for its two cases, and the range probe through a function in the file that sees the record's type, called for each case. No printed line changes.",
+    "retirement_condition": "With the two aircraft probes.",
+    "retiring_owner": "#656 PR 5b (the aircraft fixtures)"
+  }
+]

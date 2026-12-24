@@ -127,8 +127,6 @@ pub struct OldLoaderServices {
     pub load_ttd_main: extern "C" fn(ls: *mut LoadgameState) -> OldChunkStatus,
     /// `LoadTTOMain` in its frame.
     pub load_tto_main: extern "C" fn(ls: *mut LoadgameState) -> OldChunkStatus,
-    /// `Map::Allocate` in a frame that catches: false when it threw.
-    pub map_allocate: extern "C" fn(size_x: u32, size_y: u32) -> bool,
     /// `RemapTown(fallback)` with `_old_town_index = old_town_index`: the town's native shell.
     pub remap_town:
         extern "C" fn(old_town_index: u32, fallback: u32) -> *mut crate::town_type::TownHandle,
@@ -146,7 +144,6 @@ crate::abi::layouts! {
         clock,
         load_ttd_main,
         load_tto_main,
-        map_allocate,
         remap_town,
         savegame_type,
         shared,
@@ -792,9 +789,6 @@ mod tests {
     extern "C" fn unused_main(_: *mut LoadgameState) -> OldChunkStatus {
         std::process::abort()
     }
-    extern "C" fn unused_allocate(_: u32, _: u32) -> bool {
-        std::process::abort()
-    }
     extern "C" fn failing_proc(_: *mut LoadgameState, _: i32) -> OldChunkStatus {
         OLD_CHUNK_FAILED
     }
@@ -807,7 +801,6 @@ mod tests {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
             clock: std::ptr::null(),
-            map_allocate: unused_allocate,
             remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::null(),
