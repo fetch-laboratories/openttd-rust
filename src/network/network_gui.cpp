@@ -50,10 +50,6 @@
 #include "table/strings.h"
 #include "../table/sprites.h"
 
-#ifdef __EMSCRIPTEN__
-#	include <emscripten.h>
-#endif
-
 #include "../safeguards.h"
 
 static void ShowNetworkStartServerWindow();
@@ -446,14 +442,6 @@ public:
 		this->filter_editbox.cancel_button = QueryString::ACTION_CLEAR;
 		this->SetFocusedWidget(WID_NG_FILTER);
 
-		/* As the Game Coordinator doesn't support "websocket" servers yet, we
-		 * let "os/emscripten/pre.js" hardcode a list of servers people can
-		 * join. This means the serverlist is curated for now, but it is the
-		 * best we can offer. */
-#ifdef __EMSCRIPTEN__
-		EM_ASM(if (window["openttd_server_list"]) openttd_server_list());
-#endif
-
 		this->last_joined = NetworkAddServer(_settings_client.network.last_joined, false);
 		this->server = this->last_joined;
 
@@ -586,13 +574,6 @@ public:
 			this->ReInit();
 			return;
 		}
-
-#ifdef __EMSCRIPTEN__
-		this->SetWidgetDisabledState(WID_NG_SEARCH_INTERNET, true);
-		this->SetWidgetDisabledState(WID_NG_SEARCH_LAN, true);
-		this->SetWidgetDisabledState(WID_NG_ADD, true);
-		this->SetWidgetDisabledState(WID_NG_START, true);
-#endif
 
 		this->DrawWidgets();
 	}

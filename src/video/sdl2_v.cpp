@@ -21,10 +21,6 @@
 #include "../window_func.h"
 #include "sdl2_v.h"
 #include <SDL.h>
-#ifdef __EMSCRIPTEN__
-#	include <emscripten.h>
-#	include <emscripten/html5.h>
-#endif
 
 #include "../safeguards.h"
 
@@ -197,10 +193,7 @@ bool VideoDriver_SDL_Base::CreateMainSurface(uint w, uint h, bool resize)
 
 bool VideoDriver_SDL_Base::ClaimMousePointer()
 {
-	/* Emscripten never claims the pointer, so we do not need to change the cursor visibility. */
-#ifndef __EMSCRIPTEN__
 	SDL_ShowCursor(0);
-#endif
 	return true;
 }
 
@@ -589,11 +582,7 @@ std::optional<std::string_view> VideoDriver_SDL_Base::Start(const StringList &pa
 	SDL_StopTextInput();
 	this->edit_box_focused = false;
 
-#ifdef __EMSCRIPTEN__
-	this->is_game_threaded = false;
-#else
 	this->is_game_threaded = !GetDriverParamBool(param, "no_threads") && !GetDriverParamBool(param, "no_thread");
-#endif
 
 	return std::nullopt;
 }
@@ -633,45 +622,16 @@ void VideoDriver_SDL_Base::InputLoop()
 void VideoDriver_SDL_Base::LoopOnce()
 {
 	if (_exit_game) {
-#ifdef __EMSCRIPTEN__
-		/* Emscripten is event-driven, and as such the main loop is inside
-		 * the browser. So if _exit_game goes true, the main loop ends (the
-		 * cancel call), but we still have to call the cleanup that is
-		 * normally done at the end of the main loop for non-Emscripten.
-		 * After that, Emscripten just halts, and the HTML shows a nice
-		 * "bye, see you next time" message. */
-		extern void PostMainLoop();
-		PostMainLoop();
-
-		emscripten_cancel_main_loop();
-		emscripten_exit_pointerlock();
-		/* In effect, the game ends here. As emscripten_set_main_loop() caused
-		 * the stack to be unwound, the code after MainLoop() in
-		 * openttd_main() is never executed. */
-		if (_game_mode == GM_BOOTSTRAP) {
-			EM_ASM(if (window["openttd_bootstrap_reload"]) openttd_bootstrap_reload());
-		} else {
-			EM_ASM(if (window["openttd_exit"]) openttd_exit());
-		}
-#endif
 		return;
 	}
 
 	this->Tick();
 
-/* Emscripten is running an event-based mainloop; there is already some
- * downtime between each iteration, so no need to sleep. */
-#ifndef __EMSCRIPTEN__
 	this->SleepTillNextTick();
-#endif
 }
 
 void VideoDriver_SDL_Base::MainLoop()
 {
-#ifdef __EMSCRIPTEN__
-	/* Run the main loop event-driven, based on RequestAnimationFrame. */
-	emscripten_set_main_loop_arg(&this->EmscriptenLoop, this, 0, 1);
-#else
 	this->StartGameThread();
 
 	while (!_exit_game) {
@@ -679,7 +639,6 @@ void VideoDriver_SDL_Base::MainLoop()
 	}
 
 	this->StopGameThread();
-#endif
 }
 
 bool VideoDriver_SDL_Base::ChangeResolution(int w, int h)

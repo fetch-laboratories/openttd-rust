@@ -995,17 +995,6 @@ void NetworkShutDown()
 	NetworkCoreShutdown();
 }
 
-#ifdef __EMSCRIPTEN__
-extern "C" {
-
-void CDECL em_openttd_add_server(const char *connection_string)
-{
-	NetworkAddServer(connection_string, false, true);
-}
-
-}
-#endif
-
 static_assert(CMD_RENAME_PRESIDENT == 63 && CMD_COMPANY_ALLOW_LIST_CTRL == 91 && CALCA_ADD == 0);
 const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcept
 {
