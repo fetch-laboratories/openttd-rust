@@ -433,8 +433,8 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
     unsafe {
         (*v.cargo().cast::<crate::cargo_storage::CargoList>())
             .fields
-            .count = 200
-    };
+            .count = 200;
+    }
     assert!(CARGO_PAYMENT_POOL.can_allocate(1));
     v.set_cargo_payment(CargoPayment::create(&crate::test_tables::SHARED, v));
     calls();
