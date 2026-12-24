@@ -140,7 +140,7 @@ const OpenTTDGroundServices _rust_ground_services{
  * @param index The free index.
  * @return The record of the new vehicle.
  */
-static OpenTTDVehicle *OPENTTD_RUST_CALL NewVehicleAt(VehicleType type, uint32_t index) noexcept
+static OpenTTDVehicle *OPENTTD_RUST_CALL NewVehicleAt(uint8_t type, uint32_t index) noexcept
 {
 	switch (type) {
 		case VEH_TRAIN:    return (new (VehicleID(index)) Train())->record;
