@@ -155,7 +155,7 @@ pub(crate) fn get_bridge_spec(i: BridgeType) -> BridgeSpecRef {
 
 #[expect(
     unsafe_code,
-    reason = "field-sized loads and stores of a live spec, and edits of its sprite tables (the module contract)"
+    reason = "field-sized loads and stores of a live spec, and the reference to its sprite tables (the module contract)"
 )]
 impl BridgeSpecRef {
     /// `BridgeSpec::avail_year`: the year where it becomes available.
@@ -251,7 +251,9 @@ impl BridgeSpecRef {
         // of an accessor below.
         f(unsafe { &mut (*self.0).sprite_table })
     }
+}
 
+impl BridgeSpecRef {
     /// `sprite_table.size()`.
     pub(crate) fn sprite_table_size(self) -> usize {
         self.with_sprite_table(|table| table.len())

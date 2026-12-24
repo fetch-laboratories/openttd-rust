@@ -38,8 +38,7 @@ use crate::timer_game_calendar::CalendarYear;
 
 /// The parameters of the macro `MBR`, in its order: the data that defines each bridge in the
 /// game.
-#[expect(clippy::upper_case_acronyms, reason = "the original macro's name")]
-struct MBR {
+struct Mbr {
     /// Year of availability.
     y: i32,
     /// Minimum length (not counting bridge heads).
@@ -65,7 +64,7 @@ struct MBR {
 }
 
 /// The macro `MBR`: an original bridge, with no sprite table and no flags.
-const fn mbr(m: &MBR) -> BridgeSpec {
+const fn mbr(m: &Mbr) -> BridgeSpec {
     BridgeSpec {
         avail_year: CalendarYear::from_base(m.y),
         min_length: m.mnl,
@@ -128,7 +127,7 @@ const CANTILEVER_PILLARS: BridgeMiddlePillarFlags = [
 
 /// `_orig_bridge`: the specifications `ResetBridges` restores.
 pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 0,
         mnl: 0,
         mxl: u16::MAX,
@@ -141,7 +140,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
         nrd: STR_LAI_BRIDGE_DESCRIPTION_ROAD_WOODEN,
         pillars: ALL_PILLARS,
     }),
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 0,
         mnl: 0,
         mxl: 2,
@@ -154,7 +153,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
         nrd: STR_LAI_BRIDGE_DESCRIPTION_ROAD_CONCRETE,
         pillars: ALL_PILLARS,
     }),
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 1930,
         mnl: 0,
         mxl: 5,
@@ -167,7 +166,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
         nrd: STR_LAI_BRIDGE_DESCRIPTION_ROAD_GIRDER_STEEL,
         pillars: ALL_PILLARS,
     }),
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 0,
         mnl: 2,
         mxl: 10,
@@ -180,7 +179,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
         nrd: STR_LAI_BRIDGE_DESCRIPTION_ROAD_SUSPENSION_CONCRETE,
         pillars: SUSPENSION_PILLARS,
     }),
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 1930,
         mnl: 3,
         mxl: u16::MAX,
@@ -193,7 +192,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
         nrd: STR_LAI_BRIDGE_DESCRIPTION_ROAD_SUSPENSION_STEEL,
         pillars: SUSPENSION_PILLARS,
     }),
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 1930,
         mnl: 3,
         mxl: u16::MAX,
@@ -206,7 +205,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
         nrd: STR_LAI_BRIDGE_DESCRIPTION_ROAD_SUSPENSION_STEEL,
         pillars: SUSPENSION_PILLARS,
     }),
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 1930,
         mnl: 3,
         mxl: 7,
@@ -219,7 +218,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
         nrd: STR_LAI_BRIDGE_DESCRIPTION_ROAD_CANTILEVER_STEEL,
         pillars: CANTILEVER_PILLARS,
     }),
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 1930,
         mnl: 3,
         mxl: 8,
@@ -232,7 +231,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
         nrd: STR_LAI_BRIDGE_DESCRIPTION_ROAD_CANTILEVER_STEEL,
         pillars: CANTILEVER_PILLARS,
     }),
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 1930,
         mnl: 3,
         mxl: 9,
@@ -245,7 +244,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
         nrd: STR_LAI_BRIDGE_DESCRIPTION_ROAD_CANTILEVER_STEEL,
         pillars: CANTILEVER_PILLARS,
     }),
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 1930,
         mnl: 0,
         mxl: 2,
@@ -258,7 +257,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
         nrd: STR_LAI_BRIDGE_DESCRIPTION_ROAD_GIRDER_STEEL,
         pillars: ALL_PILLARS,
     }),
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 1995,
         mnl: 2,
         mxl: u16::MAX,
@@ -271,7 +270,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
         nrd: STR_LAI_BRIDGE_DESCRIPTION_ROAD_TUBULAR_STEEL,
         pillars: CANTILEVER_PILLARS,
     }),
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 2005,
         mnl: 2,
         mxl: u16::MAX,
@@ -284,7 +283,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
         nrd: STR_LAI_BRIDGE_DESCRIPTION_ROAD_TUBULAR_STEEL,
         pillars: CANTILEVER_PILLARS,
     }),
-    mbr(&MBR {
+    mbr(&Mbr {
         y: 2010,
         mnl: 2,
         mxl: u16::MAX,
