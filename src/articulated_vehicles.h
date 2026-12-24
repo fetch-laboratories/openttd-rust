@@ -13,12 +13,8 @@
 #include "vehicle_type.h"
 #include "engine_type.h"
 
-uint CountArticulatedParts(EngineID engine_type, bool purchase_window);
 CargoArray GetCapacityOfArticulatedParts(EngineID engine);
-CargoTypes GetCargoTypesOfArticulatedParts(EngineID engine);
-void GetArticulatedRefitMasks(EngineID engine, bool include_initial_cargo_type, CargoTypes *union_mask, CargoTypes *intersection_mask);
 CargoTypes GetUnionOfArticulatedRefitMasks(EngineID engine, bool include_initial_cargo_type);
-CargoTypes GetCargoTypesOfArticulatedVehicle(const Vehicle *v, CargoType *cargo_type);
 bool IsArticulatedVehicleRefittable(EngineID engine);
 
 

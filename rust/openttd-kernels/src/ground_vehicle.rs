@@ -1250,19 +1250,10 @@ macro_rules! dispatch {
     };
 }
 
-/// `GroundVehicle::PowerChanged`.
-pub(crate) fn power_changed(s: &Services, v: VehicleRef) {
-    let o = Owner::of(v);
-    dispatch!(o, power_changed(s, v, o));
-}
 /// `GroundVehicle::CargoChanged`.
 pub(crate) fn cargo_changed(s: &Services, v: VehicleRef) {
     let o = Owner::of(v);
     dispatch!(o, cargo_changed(s, v, o));
-}
-/// `GroundVehicle::GetAcceleration`.
-pub(crate) fn get_acceleration(s: &Services, v: VehicleRef) -> i32 {
-    get_acceleration_owned(s, v, Owner::of(v))
 }
 /// `GroundVehicle::GetAcceleration` with the owner the caller resolved.
 #[inline]
@@ -1416,23 +1407,6 @@ pub(crate) fn do_update_speed(v: VehicleRef, accel: u32, min_speed: i32, max_spe
 /// # Safety
 /// Services and shell must remain live under the game-state mutex.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ground_power_changed(s: *const Services, v: VehicleRef) {
-    // SAFETY: immutable native table lives for the synchronous entry.
-    power_changed(unsafe { &*s }, v);
-}
-/// # Safety
-/// Services and shell must remain live under the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ground_acceleration(
-    s: *const Services,
-    v: VehicleRef,
-) -> i32 {
-    // SAFETY: immutable native table lives for the synchronous entry.
-    get_acceleration(unsafe { &*s }, v)
-}
-/// # Safety
-/// Services and shell must remain live under the game-state mutex.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_ground_chain_in_depot_abi(
     s: *const Services,
     v: VehicleRef,
@@ -1492,6 +1466,11 @@ mod tests {
         }))
     }
 
+    thread_local! {
+        /// The air drag of [`Fixed`], by default "no air drag", which reads no display speed.
+        static AIR_DRAG: std::cell::Cell<u8> = const { std::cell::Cell::new(1) };
+        static DISPLAY_MAX_SPEED: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    }
     /// A part type with fixed per-type values, so the tests observe only the template.
     struct Fixed;
     impl GroundVehicleType for Fixed {
@@ -1518,8 +1497,7 @@ mod tests {
             unreachable!()
         }
         fn get_air_drag(_: &Services, _: VehicleRef) -> u8 {
-            // "No air drag", so the display speed is not read.
-            1
+            AIR_DRAG.get()
         }
         fn get_air_drag_area(_: VehicleRef, _: Owner) -> u8 {
             unreachable!()
@@ -1544,7 +1522,7 @@ mod tests {
             2
         }
         fn get_display_max_speed(_: VehicleRef) -> i32 {
-            unreachable!()
+            DISPLAY_MAX_SPEED.get()
         }
         fn get_max_track_speed(_: &Services, _: &World<'_>, _: VehicleRef) -> u16 {
             0
@@ -1722,6 +1700,174 @@ mod tests {
         let movement = crate::movement::CachedTable::new(s.shared());
         GroundVehicle::<Fixed>::update_z_position(s, &movement, v, Owner::of(v));
         assert_eq!(crate::services_assert::failure_count(), 0);
+    }
+
+    /// `PowerChanged`'s air drag: the property, or for zero a coefficient that falls with the
+    /// display speed from 192 below 11, grown by three twentieths for each part. The rows are
+    /// those the fleet console recorded for a train of eight parts and for a road vehicle (#656).
+    #[test]
+    #[expect(unsafe_code, reason = "reads the test's own ground state")]
+    fn air_drag_follows_the_property_or_the_display_speed() {
+        let s = services(
+            Box::new(crate::services::fixture(std::ptr::null_mut(), random)),
+            true,
+        );
+        for (parts, rows) in [
+            (
+                8,
+                [
+                    (0, 0, 422),
+                    (0, 10, 422),
+                    (0, 11, 409),
+                    (0, 2048, 2),
+                    (1, 0, 0),
+                    (1, 2048, 0),
+                    (255, 0, 561),
+                    (255, 2048, 561),
+                ],
+            ),
+            (
+                1,
+                [
+                    (0, 0, 220),
+                    (0, 5, 220),
+                    (0, 10, 220),
+                    (0, 1024, 2),
+                    (1, 0, 0),
+                    (1, 1024, 0),
+                    (255, 0, 293),
+                    (255, 1024, 293),
+                ],
+            ),
+        ] {
+            let chain: Vec<_> = (0..parts)
+                .map(|_| {
+                    VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
+                        std::ptr::null_mut(),
+                        VehicleType::VEH_TRAIN,
+                    ))
+                })
+                .collect();
+            for pair in chain.windows(2) {
+                crate::vehicle::lifecycle::tests::tables::link(pair[0], pair[1]);
+            }
+            for (property, max_speed, drag) in rows {
+                AIR_DRAG.set(property);
+                DISPLAY_MAX_SPEED.set(max_speed);
+                GroundVehicle::<Fixed>::power_changed(s, chain[0], Owner::of(chain[0]));
+                // SAFETY: The test's live record.
+                let cached = unsafe { (*(*chain[0].0.as_ptr()).ground).cache.cached_air_drag };
+                assert_eq!(
+                    cached, drag,
+                    "{parts} parts, property {property}, speed {max_speed}"
+                );
+            }
+        }
+    }
+
+    /// `GetAcceleration` with a power and resistances past 32 bits, for a road vehicle and a
+    /// train on rail: kicking off, moving and at the highest speed, accelerating and braking, on
+    /// the level, uphill and downhill. The rows are the original's.
+    #[test]
+    #[expect(unsafe_code, reason = "fills the test's own ground states")]
+    fn acceleration_passes_32_bits() {
+        extern "C" fn rail_type_info(
+            _: crate::rail_type::RailType,
+        ) -> *const crate::rail::RailTypeInfo {
+            std::ptr::without_provenance(1)
+        }
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = crate::map_func::fixture::TestMap::new(6, 6);
+        map.fill_tile_type(crate::tile_type::TileType::MP_RAILWAY);
+        let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
+        shared.map = crate::map_func::fixture::statics();
+        shared.rail_type_info = rail_type_info;
+        shared.rail_type_acceleration_type = crate::test_tables::const_default1;
+        let s = services(Box::new(shared), true);
+        for (kind, rows) in [
+            (
+                VehicleType::VEH_ROAD,
+                [
+                    (0, false, [2, 2, 6]),
+                    (0, true, [-821, -921, -721]),
+                    (1, false, [2, 2, 6]),
+                    (1, true, [-821, -921, -721]),
+                    (65535, false, [-5643, -5668, -5618]),
+                    (65535, true, [-22572, -22672, -22472]),
+                ],
+            ),
+            (
+                VehicleType::VEH_TRAIN,
+                [
+                    (0, false, [2, 2, 21]),
+                    (0, true, [-761, -861, -661]),
+                    (1, false, [-3, -28, 21]),
+                    (1, true, [-2700, -2800, -2600]),
+                    (65535, false, [-8179, -8204, -8154]),
+                    (65535, true, [-32719, -32819, -32619]),
+                ],
+            ),
+        ] {
+            let v = VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
+                std::ptr::null_mut(),
+                kind,
+            ));
+            v.set_tile(crate::tile_type::TileIndex::from_base(100));
+            // SAFETY: The test's live record; the borrow ends with the block.
+            unsafe {
+                let cache = &mut (*(*v.0.as_ptr()).ground).cache;
+                cache.cached_weight = 8_000_000;
+                cache.cached_power = 8_000_000;
+                cache.cached_max_te = u32::MAX;
+                // `uint16_t(10 * cached_weight)`.
+                cache.cached_axle_resistance = 0xB400;
+                cache.cached_air_drag = 4096;
+                cache.cached_slope_resistance = 800_000_000;
+            }
+            for (speed, braking, expected) in rows {
+                v.set_cur_speed(speed);
+                v.set_vehstatus(if braking {
+                    VehStates::from_element(VehState::Stopped)
+                } else {
+                    VehStates::from_base(0)
+                });
+                let accelerations = [0, 1, 2].map(|slope| {
+                    Owner::of(v).set_gv_flags(slope);
+                    get_acceleration_owned(s, v, Owner::of(v))
+                });
+                assert_eq!(accelerations, expected, "{kind:?} {speed} {braking}");
+            }
+        }
+    }
+
+    /// `DoUpdateSpeed` from the highest subspeed: a small acceleration carries into the speed, a
+    /// brake stops at the minimum, and a speed above the maximum falls by a tenth. The rows are
+    /// the original's, with its acceleration 12 doubled or braking fourfold.
+    #[test]
+    fn update_speed_carries_and_limits() {
+        let v = VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
+            std::ptr::null_mut(),
+            VehicleType::VEH_TRAIN,
+        ));
+        for (speed, acceleration, distance, new_speed, subspeed) in [
+            (0, 24, 19, 1, 23),
+            (0, -48, 19, 0, 207),
+            (1, 24, 20, 2, 23),
+            (1, -48, 19, 1, 207),
+            (65535, 24, 44254, 58981, 23),
+            (65535, -48, 44254, 58981, 207),
+        ] {
+            v.set_cur_speed(speed);
+            v.set_subspeed(255);
+            v.set_progress(19);
+            let moved = do_update_speed(v, i32::cast_unsigned(acceleration), 0, 500);
+            assert_eq!(
+                (moved, v.cur_speed(), v.subspeed(), v.progress()),
+                (distance, new_speed, subspeed, 0)
+            );
+        }
     }
 
     /// `Owner::of` reads the ground, train and road states of the shared record.

@@ -80,14 +80,6 @@ std::string TranslateTTDPatchCodes(uint32_t grfid, uint8_t language_id, bool all
 }
 
 /**
- * Add the new read string into our structure.
- */
-StringID AddGRFString(uint32_t grfid, GRFStringID stringid, uint8_t langid_to_add, bool new_scheme, bool allow_newlines, std::string_view text_to_add, StringID def_string)
-{
-	return openttd_rust_grf_text_add(&GetRustGrfTextServices(), grfid, stringid.base(), langid_to_add, new_scheme, allow_newlines, reinterpret_cast<const uint8_t *>(text_to_add.data()), text_to_add.size(), def_string);
-}
-
-/**
  * Returns the index for this stringid associated with its grfID
  */
 StringID GetGRFStringID(uint32_t grfid, GRFStringID stringid)

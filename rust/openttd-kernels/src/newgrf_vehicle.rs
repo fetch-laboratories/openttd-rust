@@ -2178,20 +2178,6 @@ pub unsafe extern "C" fn openttd_rust_vehicle_resolver_scope(
     .to_underlying()
 }
 
-/// `VehicleScopeResolver::SetVehicle`, for the C++ scope.
-///
-/// # Safety
-/// `scope` is a live scope record.
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_scope_set(
-    scope: *mut VehicleScopeResolver,
-    v: *const VehicleRecord,
-) {
-    // SAFETY: The caller's contract.
-    unsafe { (*scope).set_vehicle(v) };
-}
-
 /// `VehicleScopeResolver::GetVariable`, for the C++ scope: its record and its object's record.
 ///
 /// # Safety
@@ -2337,12 +2323,11 @@ pub(crate) fn get_vehicle_callback_parent(s: &Services, args: &VehicleCallbackPa
     object.resolve_callback(s, args.regs100)
 }
 
-/// `GetVehicleCallback`, or `GetVehicleCallbackParent` where `has_parent`, for the C++
-/// facades: `regs` and `count` give the register output.
+/// `GetVehicleCallback`, for the C++ facade: `regs` and `count` give the register output.
 ///
 /// # Safety
-/// `v` and `parent` are null or live records, and `regs` holds `count` writable values or is
-/// null with `count` zero.
+/// `v` is null or a live record, and `regs` holds `count` writable values or is null with
+/// `count` zero.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_callback(
@@ -2352,38 +2337,19 @@ pub unsafe extern "C" fn openttd_rust_vehicle_callback(
     param2: u32,
     engine: u16,
     v: *mut VehicleRecord,
-    parent: *mut VehicleRecord,
-    has_parent: bool,
     regs: *mut i32,
     count: usize,
 ) -> u16 {
-    let v = std::ptr::NonNull::new(v).map(VehicleRef);
-    // SAFETY: The caller's contract: `regs` addresses `count` writable registers for the call.
-    let regs100 = unsafe { RegisterSpan::from_raw(regs, count) };
-    if has_parent {
-        get_vehicle_callback_parent(
-            s,
-            &VehicleCallbackParent {
-                callback: CallbackID::from_underlying(callback),
-                param1,
-                param2,
-                engine: EngineID::from_base(engine),
-                v,
-                parent: std::ptr::NonNull::new(parent).map(VehicleRef),
-                regs100,
-            },
-        )
-    } else {
-        get_vehicle_callback(
-            s,
-            CallbackID::from_underlying(callback),
-            param1,
-            param2,
-            EngineID::from_base(engine),
-            v,
-            regs100,
-        )
-    }
+    get_vehicle_callback(
+        s,
+        CallbackID::from_underlying(callback),
+        param1,
+        param2,
+        EngineID::from_base(engine),
+        std::ptr::NonNull::new(v).map(VehicleRef),
+        // SAFETY: The caller's contract: `regs` addresses `count` writable registers for the call.
+        unsafe { RegisterSpan::from_raw(regs, count) },
+    )
 }
 
 /* Callback 36 handlers */
@@ -2491,29 +2457,6 @@ pub(crate) fn test_vehicle_build_probability(
         u32::from(p) + s.shared.random_range(u32::from(PROBABILITY_RANGE))
             >= u32::from(PROBABILITY_RANGE),
     )
-}
-
-/// `TestVehicleBuildProbability`, for the C++ facade: -1 for `std::nullopt`, else 0 or 1.
-///
-/// # Safety
-/// `v` is null or a live record.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_build_probability(
-    s: &Services,
-    v: *mut VehicleRecord,
-    engine: u16,
-    r#type: u8,
-) -> i8 {
-    match test_vehicle_build_probability(
-        s,
-        std::ptr::NonNull::new(v).map(VehicleRef),
-        EngineID::from_base(engine),
-        BuildProbabilityType(r#type),
-    ) {
-        None => -1,
-        Some(result) => i8::from(result),
-    }
 }
 
 /// `DoTriggerVehicleRandomisation`.
@@ -3063,3 +3006,6 @@ mod invalidation_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -13,7 +13,6 @@
 #include "../../string_func.h"
 #include "../../economy_cmd.h"
 #include "../../engine_cmd.h"
-#include "../../3rdparty/nlohmann/json.hpp"
 
 #include "table/strings.h"
 
@@ -44,11 +43,8 @@ ScriptEventAdminPort::ScriptEventAdminPort(const std::string &json) :
 {
 }
 
-
 SQInteger ScriptEventAdminPort::GetObject(HSQUIRRELVM vm)
 {
-	auto json = nlohmann::json::parse(this->json, nullptr, false);
-
-	ScriptAdminConvertFromJSON(json, vm);
+	ScriptAdminGetObject(vm, this->json);
 	return 1;
 }

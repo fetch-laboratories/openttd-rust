@@ -8,7 +8,7 @@
  * FixtureCanAllocatePackets and FixtureCanAllocatePayment CanAllocateItem, FixtureLoadPacket
  * CargoPacket::UpdateLoadingTile, FixturePacketSource and FixturePacketPeriods its getters,
  * FixtureRoadStops RoadStop::Iterate, FixtureStopEntry RoadStop::GetEntry, FixtureLeaveStop
- * RoadStop::Leave, and FixtureTruncateCargo empties a vehicle's or a station's cargo list. The candidate's
+ * RoadStop::Leave, and FixtureTruncateCargo empties a station's cargo list. The candidate's
  * production functions serve wherever C++ has one. The header retires with its last user (#736).
  */
 #ifndef CARGO_POOL_FIXTURE_HPP
@@ -60,7 +60,6 @@ inline FixtureEntry FixtureStopEntry(const RoadStop *rs, DiagDirection dir)
 	return {entry.length, entry.occupied};
 }
 inline void FixtureLeaveStop(RoadStop *, RoadVehicle *v) { openttd_rust_road_stop_leave(&GetRustSharedServices(), RustVehicle(v), v->GetRustState()); }
-inline void FixtureTruncateCargo(const VehicleCargoList &cargo) { openttd_rust_vehicle_cargo_list_truncate(cargo.RustOwner(), UINT_MAX); }
 inline void FixtureTruncateCargo(const StationCargoList &cargo) { openttd_rust_station_cargo_list_truncate(cargo.RustOwner(), CargoStorageServices(), UINT_MAX); }
 #else
 using RoadStopStatusFlag = RoadStop::RoadStopStatusFlag;

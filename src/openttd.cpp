@@ -82,6 +82,7 @@
 
 #include "linkgraph/linkgraphschedule.h"
 
+#include <filesystem>
 #include <system_error>
 
 #include "table/strings.h"

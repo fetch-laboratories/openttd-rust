@@ -207,18 +207,6 @@ Money GetGroupProfitLastYearMinAge(CompanyID company, GroupID id_g, VehicleType 
 	return openttd_rust_fleet_sum_profit(&FleetGroupServices(), company.base(), id_g.base(), type);
 }
 
-
-/**
- * Test if GroupID group is a descendant of (or is) GroupID search
- * @param search The GroupID to search in
- * @param group The GroupID to search for
- * @return True iff group is search or a descendant of search
- */
-bool GroupIsInGroup(GroupID search, GroupID group)
-{
-	return openttd_rust_fleet_contains(search.base(), group.base());
-}
-
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDFleetGroupServices.hpp"
 bool CheckAbi_group_cmd() { return AbiServicesComplete(FleetGroupServices()); }

@@ -12,6 +12,7 @@
 
 #include "script_vehicle.hpp"
 #include "../../group_type.h"
+#include "../../rust/script_company_ffi.h"
 
 /**
  * Class that handles all group related functions.
@@ -58,7 +59,7 @@ public:
 	 * @pre IsValidGroup(group_id).
 	 * @return The vehicletype of the given group.
 	 */
-	static ScriptVehicle::VehicleType GetVehicleType(GroupID group_id);
+	static ScriptVehicle::VehicleType GetVehicleType(GroupID group_id) { return static_cast<ScriptVehicle::VehicleType>(openttd_rust_script_group_vehicle_type(&GetRustScriptHostServices(), group_id.base())); }
 
 	/**
 	 * Set the name of a group.
@@ -97,7 +98,7 @@ public:
 	 * @pre IsValidGroup(group_id).
 	 * @return The group id of the parent group.
 	 */
-	static GroupID GetParent(GroupID group_id);
+	static GroupID GetParent(GroupID group_id) { return ::GroupID(openttd_rust_script_group_parent(&GetRustScriptHostServices(), group_id.base())); }
 
 	/**
 	 * Enable or disable autoreplace protected. If the protection is
@@ -116,7 +117,7 @@ public:
 	 * @pre IsValidGroup(group_id).
 	 * @return The autoreplace protection status for the given group.
 	 */
-	static bool GetAutoReplaceProtection(GroupID group_id);
+	static bool GetAutoReplaceProtection(GroupID group_id) { return openttd_rust_script_group_auto_replace_protection(&GetRustScriptHostServices(), group_id.base()) != 0; }
 
 	/**
 	 * Get the number of engines in a given group.
@@ -128,7 +129,7 @@ public:
 	 * @game @pre ScriptCompanyMode::IsValid().
 	 * @return The number of engines with id engine_id in the group with id group_id.
 	 */
-	static SQInteger GetNumEngines(GroupID group_id, EngineID engine_id);
+	static SQInteger GetNumEngines(GroupID group_id, EngineID engine_id) { return openttd_rust_script_group_num_engines(&GetRustScriptHostServices(), group_id.base(), engine_id.base()); }
 
 	/**
 	 * Get the total number of vehicles in a given group and its sub-groups.
@@ -143,7 +144,7 @@ public:
 	 *  vehicle_type is retrieved from the group itself and not from the input value.
 	 *  But if the group is GROUP_ALL or GROUP_DEFAULT, then vehicle_type must be valid.
 	 */
-	static SQInteger GetNumVehicles(GroupID group_id, ScriptVehicle::VehicleType vehicle_type);
+	static SQInteger GetNumVehicles(GroupID group_id, ScriptVehicle::VehicleType vehicle_type) { return openttd_rust_script_group_num_vehicles(&GetRustScriptHostServices(), group_id.base(), static_cast<uint32_t>(vehicle_type)); }
 
 	/**
 	 * Move a vehicle to a group.
@@ -175,7 +176,7 @@ public:
 	 * @game @pre ScriptCompanyMode::IsValid().
 	 * @return Whether or not wagon removal is enabled.
 	 */
-	static bool HasWagonRemoval();
+	static bool HasWagonRemoval() { return openttd_rust_script_group_has_wagon_removal(&GetRustScriptHostServices()) != 0; }
 
 	/**
 	 * Start replacing all vehicles with a specified engine with another engine.
@@ -200,7 +201,7 @@ public:
 	 * @return The EngineID that is replacing engine_id or an invalid EngineID
 	 *   in case engine_id is not begin replaced.
 	 */
-	static EngineID GetEngineReplacement(GroupID group_id, EngineID engine_id);
+	static EngineID GetEngineReplacement(GroupID group_id, EngineID engine_id) { return ::EngineID(openttd_rust_script_group_engine_replacement(&GetRustScriptHostServices(), group_id.base(), engine_id.base())); }
 
 	/**
 	 * Stop replacing a certain engine in the specified group.
@@ -219,7 +220,7 @@ public:
 	 * @return The profit the vehicles in this group have made this economy-year so far.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static Money GetProfitThisYear(GroupID group_id);
+	static Money GetProfitThisYear(GroupID group_id) { return openttd_rust_script_group_profit_this_year(&GetRustScriptHostServices(), group_id.base()); }
 
 	/**
 	 * Get the profit of last year of a group.
@@ -228,7 +229,7 @@ public:
 	 * @return The profit the vehicles in this group  made in the previous economy-year.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static Money GetProfitLastYear(GroupID group_id);
+	static Money GetProfitLastYear(GroupID group_id) { return openttd_rust_script_group_profit_last_year(&GetRustScriptHostServices(), group_id.base()); }
 
 	/**
 	 * Get the current vehicle usage of a group.
@@ -236,7 +237,7 @@ public:
 	 * @pre IsValidGroup(group_id).
 	 * @return The current usage of the group.
 	 */
-	static SQInteger GetCurrentUsage(GroupID group_id);
+	static SQInteger GetCurrentUsage(GroupID group_id) { return openttd_rust_script_group_current_usage(&GetRustScriptHostServices(), group_id.base()); }
 
 	/**
 	 * Set primary colour for a group.
@@ -264,7 +265,7 @@ public:
 	 * @pre IsValidGroup(group_id).
 	 * @return The primary colour of the group.
 	 */
-	static ScriptCompany::Colours GetPrimaryColour(GroupID group_id);
+	static ScriptCompany::Colours GetPrimaryColour(GroupID group_id) { return static_cast<ScriptCompany::Colours>(openttd_rust_script_group_primary_colour(&GetRustScriptHostServices(), group_id.base())); }
 
 	/**
 	 * Get secondary colour for a group.
@@ -272,7 +273,7 @@ public:
 	 * @pre IsValidGroup(group_id).
 	 * @return The secondary colour of the group.
 	 */
-	static ScriptCompany::Colours GetSecondaryColour(GroupID group_id);
+	static ScriptCompany::Colours GetSecondaryColour(GroupID group_id) { return static_cast<ScriptCompany::Colours>(openttd_rust_script_group_secondary_colour(&GetRustScriptHostServices(), group_id.base())); }
 };
 
 #endif /* SCRIPT_GROUP_HPP */

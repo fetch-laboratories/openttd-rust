@@ -14,26 +14,6 @@
 
 #include "safeguards.h"
 
-
-/**
- * Recalculates the cached total power of a vehicle. Should be called when the consist is changed.
- */
-template <class T, VehicleType Type>
-void GroundVehicle<T, Type>::PowerChanged()
-{
-	return openttd_rust_ground_power_changed(&GetRustGroundPhysicsServices(), this->record);
-}
-
-/**
- * Calculates the acceleration of the vehicle under its current conditions.
- * @return Current acceleration of the vehicle.
- */
-template <class T, VehicleType Type>
-int GroundVehicle<T, Type>::GetAcceleration() const
-{
-	return openttd_rust_ground_acceleration(&GetRustGroundPhysicsServices(), this->record);
-}
-
 /**
  * Check whether the whole vehicle chain is in the depot.
  * @return true if and only if the whole chain is in the depot.

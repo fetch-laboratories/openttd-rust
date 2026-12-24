@@ -6,10 +6,7 @@ Limits: command disabling uses a host bool sentinel; save/clone TileList bodies
 are extracted unchanged without world population; modification-token wrap
 after 2^31 changes and evaded invalid-iterator valuation are not exercised;
 load nonnumeric/integer failed-getter and unrepresentable float cases are
-excluded (#67). The cargo fixture initializes the scalar collector without
-world validation; failed station/cargo/company policy and missing HasData
-probes are unexecuted, while their validation and goods-guard bodies and
-order are checked unchanged.
+excluded (#67).
 """
 
 import argparse
@@ -109,89 +106,6 @@ def _write_tile_persistence(out: Path) -> Path:
         + "\n"
     )
     return tile
-
-
-def _write_cargo_reducer(out: Path) -> None:
-    # Scalar cargo gaps use exact original Update/SetValue/destructor and planned
-    # traversal bodies. Only direct collector construction omits world lookup;
-    # saved-game regressions remain the actual station/cargo validity evidence.
-    station_source = (REFERENCE / "src/script/api/script_stationlist.cpp").read_text()
-    candidate_station = (ROOT / "src/script/api/script_stationlist.cpp").read_text()
-    validation = probe.body(station_source, "CargoCollector::CargoCollector(")
-    validation_body = validation[
-        validation.index("{") + 1 : validation.rfind("}")
-    ].strip()
-    active_station = candidate_station
-    # The goods entry is the station record's in the candidate.
-    candidate_validation = validation_body.replace("\n\t", "\n\t\t").replace(
-        "Station::Get(station_id)->goods[cargo]",
-        "Station::Get(station_id)->Record().goods[cargo]",
-    )
-    if candidate_validation not in active_station:
-        raise RuntimeError("Station-before-cargo validation body/order changed")
-    guards = "if (collector.GE() == nullptr) return;\n\tif (!collector.GE()->HasData()) return;"
-    candidate_guards = guards.replace(
-        "collector.GE()->HasData()", "HasData(*collector.GE())"
-    )
-    if candidate_guards not in active_station or guards not in station_source:
-        raise RuntimeError("Null goods / HasData guard order changed")
-    cargo_signatures = (
-        "class CargoCollector {",
-        "CargoCollector::~CargoCollector()",
-        "void CargoCollector::SetValue()",
-        "void CargoCollector::Update(",
-    )
-    cargo_bodies = {
-        signature: probe.body(station_source, signature)
-        for signature in cargo_signatures
-    }
-    initializer = station_source[
-        station_source.index("CargoCollector::CargoCollector(") :
-    ]
-    initializer = initializer[: initializer.index("{")]
-    cargo_text = "\n".join(
-        body + (";" if name == "class CargoCollector {" else "")
-        for name, body in cargo_bodies.items()
-    )
-    cargo_text = cargo_text.replace(
-        cargo_bodies["void CargoCollector::Update("],
-        "template <ScriptStationList_Cargo::CargoSelector Tselector>\n"
-        + cargo_bodies["void CargoCollector::Update("],
-    )
-    cargo_text += "\n" + initializer + "{ /* Direct fixture: no world access. */ }\n"
-    planned = probe.body(station_source, "void ScriptStationList_CargoPlanned::Add(")
-    planned_loop = planned[
-        planned.index("FlowStatMap::const_iterator iter") : planned.rfind("}")
-    ]
-    planned_loop = planned_loop.replace("collector.GE()->GetData().flows", "flows")
-    cargo_text += (
-        "\ntemplate <ScriptStationList_Cargo::CargoSelector Tselector>\nvoid OriginalCargoPlanned(CargoCollector &collector, const FlowStatMap &flows) {\n"
-        + planned_loop
-        + "}\n"
-    )
-    filtered = probe.body(
-        station_source,
-        "ScriptStationList_CargoPlannedFromByVia::ScriptStationList_CargoPlannedFromByVia(",
-    )
-    filtered_loop = filtered[
-        filtered.index("FlowStatMap::const_iterator iter") : filtered.rfind("}")
-    ]
-    filtered_loop = filtered_loop.replace("collector.GE()->GetData().flows", "flows")
-    cargo_text += (
-        "\nvoid OriginalCargoFind(CargoCollector &collector, const FlowStatMap &flows, StationID from) {\nconstexpr auto CS_FROM_BY_VIA = ScriptStationList_Cargo::CS_FROM_BY_VIA;\n"
-        + filtered_loop
-        + "}\n"
-    )
-    cargo_text = cargo_text.replace("CargoCollector", "ReferenceCargoCollector")
-    # Reader type deduction accepts both native shares and the Rust borrowing
-    # facade; the copied reference traversal and reduction expressions stay intact.
-    cargo_text = cargo_text.replace(
-        "const FlowStat::SharesMap *shares", "const auto *shares"
-    )
-    cargo_text = cargo_text.replace(
-        "FlowStat::SharesMap::const_iterator flow_iter", "auto flow_iter"
-    )
-    (out / "cargo-reducer.hpp").write_text(cargo_text)
 
 
 def _run_binding(out: Path, task: BindingTask) -> tuple[str, str, bytes]:
@@ -343,7 +257,6 @@ def main() -> None:
     out = probe.output("script-list-comparison")
     allocator = _write_allocator(out)
     tile = _write_tile_persistence(out)
-    _write_cargo_reducer(out)
     vm_sources = sorted((REFERENCE / "src/3rdparty/squirrel/squirrel").glob("*.cpp"))
     for source in vm_sources:
         if source.read_bytes() != (ROOT / source.relative_to(REFERENCE)).read_bytes():

@@ -23,7 +23,7 @@ public:
 	/**
 	 * @param station_type The type of station to make a list of stations for.
 	 */
-	ScriptStationList(ScriptStation::StationType station_type);
+	ScriptStationList(ScriptStation::StationType station_type) { openttd_rust_script_station_list(&GetRustScriptHostServices(), this->GetRustListOwner(), station_type); }
 };
 
 /**
@@ -33,7 +33,6 @@ public:
  * @ingroup ScriptList
  */
 class ScriptStationList_Cargo : public ScriptList {
-	friend class CargoCollector;
 public:
 	/**
 	 * Criteria of selecting and grouping cargo at a station.
@@ -62,7 +61,7 @@ public:
 	 * @param cargo Cargo type to query for.
 	 * @param other_station Other station to restrict the query with.
 	 */
-	ScriptStationList_Cargo(ScriptStationList_Cargo::CargoMode mode, ScriptStationList_Cargo::CargoSelector selector, StationID station_id, CargoType cargo, StationID other_station);
+	ScriptStationList_Cargo(ScriptStationList_Cargo::CargoMode mode, ScriptStationList_Cargo::CargoSelector selector, StationID station_id, CargoType cargo, StationID other_station) { openttd_rust_script_station_list_cargo(&GetRustScriptHostServices(), this->GetRustListOwner(), mode, selector, station_id.base(), cargo, other_station.base()); }
 
 protected:
 
@@ -80,21 +79,10 @@ protected:
  */
 class ScriptStationList_CargoWaiting : public ScriptStationList_Cargo {
 protected:
-	friend class ScriptStationList_Cargo;
-
 	/**
 	 * Creates an empty list.
 	 */
 	ScriptStationList_CargoWaiting() {}
-
-	/**
-	 * Add waiting cargo to the list.
-	 * @param station_id Station to query for waiting cargo.
-	 * @param cargo Cargo type to query for.
-	 * @param other_station Other station to restrict the query with.
-	 */
-	template <CargoSelector Tselector>
-	void Add(StationID station_id, CargoType cargo, StationID other_station = StationID::Invalid());
 
 public:
 
@@ -106,7 +94,7 @@ public:
 	 * @param cargo Cargo type to query for.
 	 * @param other_station Other station to restrict the query with.
 	 */
-	ScriptStationList_CargoWaiting(ScriptStationList_Cargo::CargoSelector selector, StationID station_id, CargoType cargo, StationID other_station);
+	ScriptStationList_CargoWaiting(ScriptStationList_Cargo::CargoSelector selector, StationID station_id, CargoType cargo, StationID other_station) { openttd_rust_script_station_list_cargo_waiting(&GetRustScriptHostServices(), this->GetRustListOwner(), selector, station_id.base(), cargo, other_station.base()); }
 };
 
 /**
@@ -117,21 +105,10 @@ public:
  */
 class ScriptStationList_CargoPlanned : public ScriptStationList_Cargo {
 protected:
-	friend class ScriptStationList_Cargo;
-
 	/**
 	 * Creates an empty list.
 	 */
 	ScriptStationList_CargoPlanned() {}
-
-	/**
-	 * Add planned cargo to the list.
-	 * @param station_id Station to query for waiting cargo.
-	 * @param cargo Cargo type to query for.
-	 * @param other_station Other station to restrict the query with.
-	 */
-	template <CargoSelector Tselector>
-	void Add(StationID station_id, CargoType cargo, StationID other_station = StationID::Invalid());
 
 public:
 
@@ -143,7 +120,7 @@ public:
 	 * @param cargo Cargo type to query for.
 	 * @param other_station Other station to restrict the query with.
 	 */
-	ScriptStationList_CargoPlanned(ScriptStationList_Cargo::CargoSelector selector, StationID station_id, CargoType cargo, StationID other_station);
+	ScriptStationList_CargoPlanned(ScriptStationList_Cargo::CargoSelector selector, StationID station_id, CargoType cargo, StationID other_station) { openttd_rust_script_station_list_cargo_planned(&GetRustScriptHostServices(), this->GetRustListOwner(), selector, station_id.base(), cargo, other_station.base()); }
 };
 
 /**
@@ -158,7 +135,7 @@ public:
 	 * @param station_id Station to query for waiting cargo.
 	 * @param cargo Cargo type to query for.
 	 */
-	ScriptStationList_CargoWaitingByFrom(StationID station_id, CargoType cargo);
+	ScriptStationList_CargoWaitingByFrom(StationID station_id, CargoType cargo) { openttd_rust_script_station_list_cargo_waiting(&GetRustScriptHostServices(), this->GetRustListOwner(), CS_BY_FROM, station_id.base(), cargo, StationID::Invalid().base()); }
 };
 
 /**
@@ -174,7 +151,7 @@ public:
 	 * @param cargo Cargo type to query for.
 	 * @param via Next hop to restrict the query with.
 	 */
-	ScriptStationList_CargoWaitingViaByFrom(StationID station_id, CargoType cargo, StationID via);
+	ScriptStationList_CargoWaitingViaByFrom(StationID station_id, CargoType cargo, StationID via) { openttd_rust_script_station_list_cargo_waiting(&GetRustScriptHostServices(), this->GetRustListOwner(), CS_VIA_BY_FROM, station_id.base(), cargo, via.base()); }
 };
 
 /**
@@ -189,7 +166,7 @@ public:
 	 * @param station_id Station to query for waiting cargo.
 	 * @param cargo Cargo type to query for.
 	 */
-	ScriptStationList_CargoWaitingByVia(StationID station_id, CargoType cargo);
+	ScriptStationList_CargoWaitingByVia(StationID station_id, CargoType cargo) { openttd_rust_script_station_list_cargo_waiting(&GetRustScriptHostServices(), this->GetRustListOwner(), CS_BY_VIA, station_id.base(), cargo, StationID::Invalid().base()); }
 };
 
 /**
@@ -205,7 +182,7 @@ public:
 	 * @param cargo Cargo type to query for.
 	 * @param from Origin station to restrict the query with.
 	 */
-	ScriptStationList_CargoWaitingFromByVia(StationID station_id, CargoType cargo, StationID from);
+	ScriptStationList_CargoWaitingFromByVia(StationID station_id, CargoType cargo, StationID from) { openttd_rust_script_station_list_cargo_waiting(&GetRustScriptHostServices(), this->GetRustListOwner(), CS_FROM_BY_VIA, station_id.base(), cargo, from.base()); }
 };
 
 /**
@@ -220,7 +197,7 @@ public:
 	 * @param station_id Station to query for planned flows.
 	 * @param cargo Cargo type to query for.
 	 */
-	ScriptStationList_CargoPlannedByFrom(StationID station_id, CargoType cargo);
+	ScriptStationList_CargoPlannedByFrom(StationID station_id, CargoType cargo) { openttd_rust_script_station_list_cargo_planned(&GetRustScriptHostServices(), this->GetRustListOwner(), CS_BY_FROM, station_id.base(), cargo, StationID::Invalid().base()); }
 };
 
 /**
@@ -236,7 +213,7 @@ public:
 	 * @param cargo Cargo type to query for.
 	 * @param via Next hop to restrict the query with.
 	 */
-	ScriptStationList_CargoPlannedViaByFrom(StationID station_id, CargoType cargo, StationID via);
+	ScriptStationList_CargoPlannedViaByFrom(StationID station_id, CargoType cargo, StationID via) { openttd_rust_script_station_list_cargo_planned(&GetRustScriptHostServices(), this->GetRustListOwner(), CS_VIA_BY_FROM, station_id.base(), cargo, via.base()); }
 };
 
 /**
@@ -252,7 +229,7 @@ public:
 	 * @param station_id Station to query for planned flows.
 	 * @param cargo Cargo type to query for.
 	 */
-	ScriptStationList_CargoPlannedByVia(StationID station_id, CargoType cargo);
+	ScriptStationList_CargoPlannedByVia(StationID station_id, CargoType cargo) { openttd_rust_script_station_list_cargo_planned(&GetRustScriptHostServices(), this->GetRustListOwner(), CS_BY_VIA, station_id.base(), cargo, StationID::Invalid().base()); }
 };
 
 /**
@@ -269,7 +246,7 @@ public:
 	 * @param cargo Cargo type to query for.
 	 * @param from Origin station to restrict the query with.
 	 */
-	ScriptStationList_CargoPlannedFromByVia(StationID station_id, CargoType cargo, StationID from);
+	ScriptStationList_CargoPlannedFromByVia(StationID station_id, CargoType cargo, StationID from) { openttd_rust_script_station_list_cargo_planned(&GetRustScriptHostServices(), this->GetRustListOwner(), CS_FROM_BY_VIA, station_id.base(), cargo, from.base()); }
 };
 
 /**
@@ -282,7 +259,7 @@ public:
 	/**
 	 * @param vehicle_id The vehicle to get the list of stations it has in its orders from.
 	 */
-	ScriptStationList_Vehicle(VehicleID vehicle_id);
+	ScriptStationList_Vehicle(VehicleID vehicle_id) { openttd_rust_script_station_list_vehicle(&GetRustScriptHostServices(), this->GetRustListOwner(), vehicle_id.base()); }
 };
 
 #endif /* SCRIPT_STATIONLIST_HPP */

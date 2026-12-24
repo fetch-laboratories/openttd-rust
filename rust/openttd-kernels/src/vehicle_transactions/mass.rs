@@ -464,14 +464,11 @@ pub(crate) struct CmdSendVehicleToDepot {
 }
 
 impl PackCommand for CmdSendVehicleToDepot {
-    const PACKED_SIZE: usize = 12;
+    const PACKED_SIZE: usize = 5 + VehicleListIdentifier::PACKED_SIZE;
     fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
         w.write_u32(self.veh_id.base())
-            .write_u8(self.depot_cmd.base())
-            .write_u8(self.vli.r#type.to_underlying())
-            .write_u8(self.vli.vtype.to_underlying())
-            .write_u8(self.vli.company.base())
-            .write_u32(self.vli.index);
+            .write_u8(self.depot_cmd.base());
+        self.vli.pack(w);
     }
 }
 

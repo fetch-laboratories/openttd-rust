@@ -849,17 +849,10 @@ pub(crate) fn log_command_execution(
         (s.shared.current_company)(),
         cmd.to_underlying(),
         err_message.base(),
-        crate::debug::Bytes(&format_array_as_hex(args)),
+        crate::debug::Bytes(&crate::byte_strings::array_as_hex(args)),
         // SAFETY: `GetCommandName` views the static command table.
         crate::debug::Bytes(unsafe { (s.command_name)(cmd.to_underlying()).bytes() })
     );
-}
-
-/// `FormatArrayAsHex(data)`: the bytes as uppercase hexadecimal.
-fn format_array_as_hex(data: &[u8]) -> Vec<u8> {
-    let mut hex = vec![0; data.len() * 2];
-    crate::byte_strings::format_array_as_hex(data, &mut hex);
-    hex
 }
 
 /// [`log_command_execution`] for `CommandHelperBase::LogCommandExecution`.

@@ -773,26 +773,6 @@ pub unsafe extern "C" fn openttd_rust_flow_shares_next(flow: *const FlowStat, ke
     Share::of(unsafe { &*flow }.upper_bound(key))
 }
 
-/// `FlowStatMap()`, owned by the caller until `openttd_rust_flow_map_destroy`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_flow_map_new() -> *mut FlowStatMap {
-    Box::into_raw(Box::default())
-}
-
-/// `~FlowStatMap` of a map `openttd_rust_flow_map_new` made.
-/// # Safety
-/// `map` came from `openttd_rust_flow_map_new` and is destroyed once.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the exported symbol and the caller's allocation"
-)]
-pub unsafe extern "C" fn openttd_rust_flow_map_destroy(map: *mut FlowStatMap) {
-    // SAFETY: The caller passes its own allocation once.
-    drop(unsafe { Box::from_raw(map) });
-}
-
 /// `begin()`.
 /// # Safety
 /// `map` is a live map.
@@ -869,33 +849,6 @@ pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_via(
 ) -> u32 {
     // SAFETY: The caller's live map.
     unsafe { &*map }.get_flow_via(StationID::from_base(via))
-}
-
-/// `FlowStatMap::GetFlowFrom`.
-/// # Safety
-/// `map` is a live map.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
-pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_from(
-    map: *const FlowStatMap,
-    from: u16,
-) -> u32 {
-    // SAFETY: The caller's live map.
-    unsafe { &*map }.get_flow_from(StationID::from_base(from))
-}
-
-/// `FlowStatMap::GetFlowFromVia`.
-/// # Safety
-/// `map` is a live map.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
-pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_from_via(
-    map: *const FlowStatMap,
-    from: u16,
-    via: u16,
-) -> u32 {
-    // SAFETY: The caller's live map.
-    unsafe { &*map }.get_flow_from_via(StationID::from_base(from), StationID::from_base(via))
 }
 
 /// The station tables and the job pool. One static table serves every publication.

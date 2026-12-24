@@ -71,7 +71,6 @@ VehicleScopeResolver::VehicleScopeResolver(ResolverObject &ro, EngineID engine_t
 }
 
 
-void VehicleScopeResolver::SetVehicle(const Vehicle *v) { openttd_rust_vehicle_scope_set(&this->state, RustVehicle(v)); }
 
 /* virtual */ uint32_t VehicleScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
 {
@@ -212,25 +211,8 @@ void GetCustomRotorIcon(EngineID engine, EngineImageType image_type, VehicleSpri
  */
 uint16_t GetVehicleCallback(CallbackID callback, uint32_t param1, uint32_t param2, EngineID engine, const Vehicle *v, std::span<int32_t> regs100)
 {
-	return openttd_rust_vehicle_callback(&GetRustVehicleResolverServices(), callback, param1, param2, engine.base(), RustVehicle(v), nullptr, false, regs100.data(), regs100.size());
+	return openttd_rust_vehicle_callback(&GetRustVehicleResolverServices(), callback, param1, param2, engine.base(), RustVehicle(v), regs100.data(), regs100.size());
 }
-
-/**
- * Evaluate a newgrf callback for vehicles with a different vehicle for parent scope.
- * @param callback The callback to evaluate
- * @param param1   First parameter of the callback
- * @param param2   Second parameter of the callback
- * @param engine   Engine type of the vehicle to evaluate the callback for
- * @param v        The vehicle to evaluate the callback for, or nullptr if it doesn't exist yet
- * @param parent   The vehicle to use for parent scope
- * @param[out] regs100 Additional result values from registers 100+
- * @return The value the callback returned, or CALLBACK_FAILED if it failed
- */
-uint16_t GetVehicleCallbackParent(CallbackID callback, uint32_t param1, uint32_t param2, EngineID engine, const Vehicle *v, const Vehicle *parent, std::span<int32_t> regs100)
-{
-	return openttd_rust_vehicle_callback(&GetRustVehicleResolverServices(), callback, param1, param2, engine.base(), RustVehicle(v), RustVehicle(parent), true, regs100.data(), regs100.size());
-}
-
 
 /* Callback 36 handlers */
 int GetVehicleProperty(const Vehicle *v, PropertyID property, int orig_value, bool is_signed)
@@ -243,19 +225,6 @@ int GetEngineProperty(EngineID engine, PropertyID property, int orig_value, cons
 {
 	return openttd_rust_vehicle_property(&GetRustVehicleResolverServices(), engine.base(), property, orig_value, RustVehicle(v), is_signed);
 }
-
-/**
- * Test for vehicle build probability type.
- * @param v Vehicle whose build probability to test.
- * @param type Build probability type to test for.
- * @returns True or false depending on the probability result, or std::nullopt if the callback failed.
- */
-std::optional<bool> TestVehicleBuildProbability(Vehicle *v, EngineID engine, BuildProbabilityType type)
-{
-	int8_t result = openttd_rust_vehicle_build_probability(&GetRustVehicleResolverServices(), RustVehicle(v), engine.base(), to_underlying(type));
-	return result < 0 ? std::nullopt : std::optional<bool>(result != 0);
-}
-
 
 void TriggerVehicleRandomisation(Vehicle *v, VehicleRandomTrigger trigger)
 {

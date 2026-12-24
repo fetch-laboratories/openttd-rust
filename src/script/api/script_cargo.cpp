@@ -9,28 +9,12 @@
 
 #include "../../stdafx.h"
 #include "script_cargo.hpp"
-#include "../../economy_func.h"
 #include "../../core/bitmath_func.hpp"
 #include "../../strings_func.h"
-#include "../../settings_type.h"
 
 #include "table/strings.h"
 
 #include "../../safeguards.h"
-
-extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_is_valid_cargo(uint8_t);
-extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_has_cargo_class(uint8_t, uint16_t);
-extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_is_valid_town_effect(int32_t);
-
-/* static */ bool ScriptCargo::IsValidCargo(CargoType cargo_type)
-{
-	return openttd_rust_script_cargo_is_valid_cargo(cargo_type) != 0;
-}
-
-/* static */ bool ScriptCargo::IsValidTownEffect(TownEffect towneffect_type)
-{
-	return openttd_rust_script_cargo_is_valid_town_effect(static_cast<int32_t>(towneffect_type)) != 0;
-}
 
 /* static */ std::optional<std::string> ScriptCargo::GetName(CargoType cargo_type)
 {
@@ -51,47 +35,4 @@ extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_is_valid_town_eff
 		cargo_label.push_back(GB(cargo->label.base(), (uint8_t)(sizeof(cargo->label) - i - 1) * 8, 8));
 	}
 	return cargo_label;
-}
-
-/* static */ bool ScriptCargo::IsFreight(CargoType cargo_type)
-{
-	if (!IsValidCargo(cargo_type)) return false;
-	const CargoSpec *cargo = ::CargoSpec::Get(cargo_type);
-	return cargo->is_freight;
-}
-
-/* static */ bool ScriptCargo::HasCargoClass(CargoType cargo_type, CargoClass cargo_class)
-{
-	return openttd_rust_script_cargo_has_cargo_class(cargo_type, static_cast<uint16_t>(cargo_class)) != 0;
-}
-
-/* static */ ScriptCargo::TownEffect ScriptCargo::GetTownEffect(CargoType cargo_type)
-{
-	if (!IsValidCargo(cargo_type)) return TE_NONE;
-
-	return (ScriptCargo::TownEffect)::CargoSpec::Get(cargo_type)->town_acceptance_effect;
-}
-
-/* static */ Money ScriptCargo::GetCargoIncome(CargoType cargo_type, SQInteger distance, SQInteger days_in_transit)
-{
-	if (!IsValidCargo(cargo_type)) return -1;
-
-	distance = Clamp<SQInteger>(distance, 0, UINT32_MAX);
-
-	return ::GetTransportedGoodsIncome(1, distance, Clamp(days_in_transit * 2 / 5, 0, UINT16_MAX), cargo_type);
-}
-
-/* static */ ScriptCargo::DistributionType ScriptCargo::GetDistributionType(CargoType cargo_type)
-{
-	if (!ScriptCargo::IsValidCargo(cargo_type)) return INVALID_DISTRIBUTION_TYPE;
-	return (ScriptCargo::DistributionType)_settings_game.linkgraph.GetDistributionType(cargo_type);
-}
-
-/* static */ SQInteger ScriptCargo::GetWeight(CargoType cargo_type, SQInteger amount)
-{
-	if (!IsValidCargo(cargo_type)) return -1;
-
-	amount = Clamp<SQInteger>(amount, 0, UINT32_MAX);
-
-	return ::CargoSpec::Get(cargo_type)->WeightOfNUnits(amount);
 }

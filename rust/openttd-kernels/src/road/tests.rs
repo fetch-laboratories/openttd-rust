@@ -234,8 +234,9 @@ mod controller {
     impl Drop for Fixture {
         #[allow(unsafe_code, reason = "releases the fixture's record")]
         fn drop(&mut self) {
-            // SAFETY: The record came from `VehicleRecord::new`.
-            unsafe { crate::vehicle_base::VehicleRecord::delete(self.record) };
+            // SAFETY: The record came from `VehicleRecord::new`; a test that puts it in the hash
+            // runs in its own process.
+            unsafe { crate::vehicle::occupancy::fixture::free_vehicle(self.record) };
         }
     }
 

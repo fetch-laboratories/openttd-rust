@@ -741,7 +741,7 @@ static void CatchmentDump(const char *label)
 			const BitmapTileArea &tiles = FIXTURE_CATCHMENT_TILES(st); BitmapTileIterator it(tiles);
 			for (TileIndex t = it; t != INVALID_TILE; t = ++it) { hash = hash * 1000003 + t.base(); ++count; }
 		}
-		fmt::print(stderr, "STCMD catchment {} station {} rect {} {} {} {} empty {} radius {} area {} {} {} tiles {} {}", label, st->index.base(), FIXTURE_FIELD(st, rect).left, FIXTURE_FIELD(st, rect).top, FIXTURE_FIELD(st, rect).right, FIXTURE_FIELD(st, rect).bottom, FIXTURE_FIELD(st, rect).IsEmpty(), st->GetCatchmentRadius(), area.tile.base(), area.w, area.h, count, hash);
+		fmt::print(stderr, "STCMD catchment {} station {} rect {} {} {} {} empty {} radius {} area {} {} {} tiles {} {}", label, st->index.base(), FIXTURE_FIELD(st, rect).left, FIXTURE_FIELD(st, rect).top, FIXTURE_FIELD(st, rect).right, FIXTURE_FIELD(st, rect).bottom, FIXTURE_FIELD(st, rect).IsEmpty(), FIXTURE_CATCHMENT_RADIUS(st), area.tile.base(), area.w, area.h, count, hash);
 		for (const auto &entry : FIXTURE_INDUSTRIES_NEAR(st)) fmt::print(stderr, " ind {}:{}", entry.industry->index.base(), entry.distance);
 		fmt::print(stderr, "\n");
 	}
