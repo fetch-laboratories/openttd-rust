@@ -383,8 +383,7 @@ protected:
 
 private:
 	/* Helper functions for DoCommand. */
-	static std::tuple<bool, bool, bool, bool> DoCommandPrep();
-	static bool IsCommandTileInBounds(TileIndex tile, CommandFlags flags);
+	static std::tuple<bool, bool, bool, bool> DoCommandPrep(TileIndex tile, CommandFlags flags);
 	static bool DoCommandProcessResult(const CommandCost &res, Script_SuspendCallbackProc *callback, bool estimate_only, bool asynchronous);
 	static CommandCallbackData *GetDoCommandCallback();
 };
@@ -435,20 +434,17 @@ namespace ScriptObjectInternal {
 template <Commands Tcmd, typename Tret, typename... Targs>
 bool ScriptObject::ScriptDoCommandHelper<Tcmd, Tret(*)(DoCommandFlags, Targs...)>::Execute(Script_SuspendCallbackProc *callback, std::tuple<Targs...> args)
 {
-	auto [err, estimate_only, asynchronous, networking] = ScriptObject::DoCommandPrep();
-	if (err) return false;
-
-	if (!::GetCommandFlags<Tcmd>().Test(CommandFlag::StrCtrl)) {
-		ScriptObjectInternal::SanitizeStringsHelper(args, std::index_sequence_for<Targs...>{});
-	}
-
 	TileIndex tile{};
 	if constexpr (std::is_same_v<TileIndex, std::tuple_element_t<0, decltype(args)>>) {
 		tile = std::get<0>(args);
 	}
 
-	/* Do not even think about executing out-of-bounds tile-commands. */
-	if (tile != 0 && !ScriptObject::IsCommandTileInBounds(tile, GetCommandFlags<Tcmd>())) return false;
+	auto [err, estimate_only, asynchronous, networking] = ScriptObject::DoCommandPrep(tile, ::GetCommandFlags<Tcmd>());
+	if (err) return false;
+
+	if (!::GetCommandFlags<Tcmd>().Test(CommandFlag::StrCtrl)) {
+		ScriptObjectInternal::SanitizeStringsHelper(args, std::index_sequence_for<Targs...>{});
+	}
 
 	/* Only set ClientID parameters when the command does not come from the network. */
 	if constexpr (::GetCommandFlags<Tcmd>().Test(CommandFlag::ClientID)) ScriptObjectInternal::SetClientIds(args, std::index_sequence_for<Targs...>{});

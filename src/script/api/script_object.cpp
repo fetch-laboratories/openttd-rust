@@ -81,7 +81,7 @@ ScriptObject::DisableDoCommandScope::DisableDoCommandScope()
 	return ScriptObject::GetActiveInstance().GetDoCommandCallback();
 }
 
-/* static */ std::tuple<bool, bool, bool, bool> ScriptObject::DoCommandPrep()
+/* static */ std::tuple<bool, bool, bool, bool> ScriptObject::DoCommandPrep(TileIndex tile, CommandFlags flags)
 {
 	if (!ScriptObject::CanSuspend()) {
 		throw Script_FatalError("You are not allowed to execute any DoCommand (even indirect) in your constructor, Save(), Load(), and any valuator.");
@@ -89,12 +89,9 @@ ScriptObject::DisableDoCommandScope::DisableDoCommandScope()
 
 	OpenTTDScriptPrep prep;
 	openttd_rust_script_command_prep(&GetRustScriptHostServices(), &prep);
-	return { prep.rejected, prep.estimate_only, prep.asynchronous, prep.networking };
-}
-
-/* static */ bool ScriptObject::IsCommandTileInBounds(TileIndex tile, CommandFlags flags)
-{
-	return tile < Map::Size() && (IsValidTile(tile) || flags.Test(CommandFlag::AllTiles));
+	/* Do not even think about executing out-of-bounds tile-commands. */
+	bool rejected = prep.rejected || (tile != 0 && (tile >= Map::Size() || (!IsValidTile(tile) && !flags.Test(CommandFlag::AllTiles))));
+	return { rejected, prep.estimate_only, prep.asynchronous, prep.networking };
 }
 
 /* static */ bool ScriptObject::DoCommandProcessResult(const CommandCost &res, Script_SuspendCallbackProc *callback, bool estimate_only, bool asynchronous)
