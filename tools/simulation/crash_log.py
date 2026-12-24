@@ -148,23 +148,27 @@ def compare(name: str, logs: dict[str, str]) -> None:
         raise RuntimeError(f"the crash logs of {name} differ: {first}")
 
 
-def game(name: str, **keys: Any) -> core.Scenario:
-    """A game of this scenario; `companies` installs the AI."""
-    settings = {
-        "gui": {"threaded_saves": "false"},
-        "newgrf": {GRF_NAME: " ".join(map(str, PARAMETERS))},
-        "game_scripts": {"AdminProtocolEcho": ""},
-        **keys.pop("settings", {}),
-    }
+Settings = dict[str, dict[str, int | bool | str]]
+
+
+def game(name: str, console: list[str], settings: Settings) -> core.Scenario:
+    """A game of this scenario. `companies` installs the AI in its run folder."""
     return cast(
         core.Scenario,
         {
             "name": f"{NAME}-{name}",
+            "kind": "save",
+            "ticks": 1,
             "companies": "crash-log",
             "company_setup": True,
             "scenario_ai": str(core.ROOT / "tools" / AI_FOLDER),
-            "settings": settings,
-            **keys,
+            "console": console,
+            "settings": {
+                "gui": {"threaded_saves": "false"},
+                "newgrf": {GRF_NAME: " ".join(map(str, PARAMETERS))},
+                "game_scripts": {"AdminProtocolEcho": ""},
+                **settings,
+            },
         },
     )
 
@@ -180,16 +184,15 @@ def make_input(
     binary: Path, build: Path, folder: Path, timeout: int, env: dict[str, str]
 ) -> Path:
     """The save that the original makes, without its game log."""
-    scenario = game(
-        "input",
-        kind="generate",
-        seed=1999,
-        map_log2=6,
-        land_generator=1,
+    scenario: core.Scenario = {
         # The second company is the one that builds.
-        console=["start_ai MigrationCompanies"] * 2,
-        ticks=INPUT_TICKS,
-    )
+        **game("input", ["start_ai MigrationCompanies"] * 2, {}),
+        "kind": "generate",
+        "seed": 1999,
+        "map_log2": 6,
+        "land_generator": 1,
+        "ticks": INPUT_TICKS,
+    }
     plan = core.prepare_game(
         scenario, binary, build, folder / "input", timeout, env, False
     )
@@ -218,7 +221,7 @@ def crash(
     binary: Path, save: Path, folder: Path, port: int, timeout: int, env: dict[str, str]
 ) -> str:
     """The crash log of a server that is aborted while the loaded game is paused."""
-    settings = {
+    settings: Settings = {
         "network": {
             "participate_survey": "no",
             "server_game_type": "local",
@@ -226,10 +229,7 @@ def crash(
         },
         "server_bind_addresses": {admin_protocol.HOST: ""},
     }
-    scenario = game(
-        "server", kind="save", ticks=1, console=["pause"], settings=settings
-    )
-    core.prepare_run_dir(scenario, binary.parent, folder)
+    core.prepare_run_dir(game("server", ["pause"], settings), binary.parent, folder)
     install(folder)
     peers: list[Peer] = []
     try:
