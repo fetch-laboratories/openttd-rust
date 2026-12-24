@@ -617,12 +617,52 @@ class BuildSlotTests(unittest.TestCase):
         self.assertEqual([t.first() for t in everyone], [False, True, False])
         self.assertEqual([t.first_in_lane() for t in everyone[:2]], [False, True])
         reviewed.start_lane()
-        # The next preflight may have a free slot; the build leaves it.
+        # The next preflight may have any free slot; the build leaves it one.
         self.assertEqual([t.first() for t in everyone], [True, True, False])
+        self.assertEqual([t.reserved() for t in everyone], [0, 0, 1])
         plain.leave()
-        self.assertFalse(build.first())
+        self.assertEqual((build.first(), build.reserved()), (True, 1))
         reviewed.leave()
-        self.assertTrue(build.first())
+        self.assertEqual((build.first(), build.reserved()), (True, 0))
+
+    def test_a_build_leaves_one_free_slot_to_each_busy_run_before_it(self) -> None:
+        request = validation_execution.Request
+
+        def busy(pid: int) -> None:
+            """Another process's preflight in its early Rust checks."""
+            turn = validation_execution._Turn(
+                self.slots, "busy", request(True, 1.0), lane=True
+            )
+            turn.waiter = turn.waiter._replace(pid=pid)
+            turn.start_lane()
+            self.addCleanup(turn.leave)
+
+        def tried(asked: validation_execution.Request) -> bool:
+            with validation_execution.try_build_slot(
+                self.slots, label="now", request=asked
+            ) as slot:
+                return slot is not None
+
+        build, preflight = request(), request(True, 2.0)
+        with patch.dict(os.environ, self.environment, clear=True):
+            busy(1)
+            self.assertTrue(tried(build))
+            holder = self.holder("one slot")
+            self.line(holder)
+            self.assertFalse(tried(build))
+            self.assertTrue(tried(preflight))
+            # The free slot it looked at is free again, and it takes one of two.
+            waiting = self.queued("build", "")
+            self.waiting(2)
+            time.sleep(0.5)  # many polls of the free slot
+            self.assertEqual(len(self.waiting(2)), 2)
+            self.end(holder)
+            output = cast(IO[str], waiting.stdout)
+            self.assertIn("held\n", iter(output.readline, ""))
+            self.end(waiting)
+            busy(2)
+            self.assertFalse(tried(build))
+            self.assertTrue(tried(preflight))
 
     def test_a_free_lane_waits_for_the_first_waiter(self) -> None:
         for holder in (self.holder("first"), self.holder("second")):

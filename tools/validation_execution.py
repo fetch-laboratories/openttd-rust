@@ -249,13 +249,21 @@ class _Turn:
 
     def first(self) -> bool:
         """Whether no other live waiter goes before this one to a build slot. A
-        busy one cannot take it yet. Only a build leaves it the slot all the
-        same: a build holds one for longer than the Rust checks last."""
-        return not any(
-            other < self.waiter
+        busy one cannot take it yet."""
+        return not any(not other.busy for other in self.ahead())
+
+    def reserved(self) -> int:
+        """How many free slots this run leaves to the busy waiters before it, one
+        each. Only a build leaves any: it holds a slot for longer than their Rust
+        checks last (#1411)."""
+        return sum(other.busy for other in self.ahead()) if self.waiter.build else 0
+
+    def ahead(self) -> list[Waiter]:
+        return [
+            other
             for other in waiters(self.directory)
-            if other.pid != self.waiter.pid and (self.waiter.build or not other.busy)
-        )
+            if other.pid != self.waiter.pid and other < self.waiter
+        ]
 
     def first_in_lane(self) -> bool:
         """Whether no other live waiter goes before this one to the lane."""
@@ -516,15 +524,25 @@ def file_lock(
 
 
 def _acquire_first(
-    paths: list[Path], handles: list[BinaryIO], acquire: Callable[[BinaryIO], None]
+    paths: list[Path], handles: list[BinaryIO], reserved: int = 0
 ) -> tuple[Path, BinaryIO] | None:
+    """Lock the first free path if RESERVED others are free too. Only their locks
+    tell, so it takes those for a moment."""
+    acquire, release = lock_operations(shared=False)
+    taken: list[tuple[Path, BinaryIO]] = []
     for path, handle in zip(paths, handles, strict=True):
         try:
             acquire(handle)
-            return path, handle
         except OSError as error:
             contended(error)
-    return None
+            continue
+        taken.append((path, handle))
+        if len(taken) > reserved:
+            break
+    first = taken.pop(0) if len(taken) > reserved else None
+    for _, handle in taken:
+        release(handle)
+    return first
 
 
 @contextmanager
@@ -584,11 +602,11 @@ def try_build_slot(
     """
     directory = Path(directory)
     paths = [directory / f"build-slot-{number}.lock" for number in range(1, slots + 1)]
-    acquire, _ = lock_operations(shared=False)
     with ExitStack() as files:
         handles = [files.enter_context(open_lock(path)) for path in paths]
         turn = _Turn(directory, label, request)
-        held = _acquire_first(paths, handles, acquire) if turn.first() else None
+        free = turn.first()
+        held = _acquire_first(paths, handles, turn.reserved()) if free else None
         if held is None:
             yield None
             return
@@ -614,7 +632,8 @@ def build_slot(
     names a slot is inside one, takes none and yields None. While held, the
     slot's path is in SLOT_VARIABLE of os.environ, restored at release.
 
-    Waiters are served in Waiter's order: only the first tries the slot files.
+    Waiters are served in Waiter's order: only the first tries the slot files. A
+    build behind runs busy in the lane leaves each of them one free slot.
     A run of code from before the order joins no queue and tries them beside it.
 
     With ``request.lane``, a waiter takes that folder's one lock instead when it comes
@@ -625,7 +644,7 @@ def build_slot(
         return
     directory = Path(directory)
     paths = [directory / f"build-slot-{number}.lock" for number in range(1, slots + 1)]
-    acquire, release = lock_operations(shared=False)
+    _, release = lock_operations(shared=False)
     with ExitStack() as files:
         handles = [files.enter_context(open_lock(path)) for path in paths]
         started = time.monotonic()
@@ -641,13 +660,13 @@ def build_slot(
         in_lane = False
         while held is None:
             first = turn.first()
-            held = _acquire_first(paths, handles, acquire) if first else None
+            held = _acquire_first(paths, handles, turn.reserved()) if first else None
             if held is not None and not turn.first():
                 # One that goes before this run joined since: it gets the slot.
                 release(held[1])
                 held, first = None, False
             if held is None and lane_path is not None and turn.first_in_lane():
-                held = _acquire_first([lane_path], [lane_handle], acquire)
+                held = _acquire_first([lane_path], [lane_handle])
                 in_lane = held is not None
             if held is not None:
                 break
