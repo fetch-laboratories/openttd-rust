@@ -16,8 +16,7 @@ enum : uint8_t {
 };
 extern "C" {
 void openttd_rust_after_load_stations(const OpenTTDSharedServices *);
-void openttd_rust_move_buoys_to_waypoints(const OpenTTDSharedServices *);
-uint8_t openttd_rust_move_waypoints_to_base_stations(const OpenTTDSharedServices *, const OpenTTDOrdersLeaves *);
+void openttd_rust_move_buoys_to_waypoints(const OpenTTDOrdersLeaves *);
 void openttd_rust_afterload_airport_animation_frame(const OpenTTDSharedServices *);
 void openttd_rust_afterload_airport_rotation(const OpenTTDSharedServices *);
 void openttd_rust_afterload_airport_sizes(const OpenTTDSharedServices *);
@@ -103,5 +102,6 @@ void openttd_rust_afterload_update_void_tiles(const OpenTTDSharedServices *);
 void openttd_rust_afterload_water_class(const OpenTTDSharedServices *);
 void openttd_rust_afterload_water_owner(const OpenTTDSharedServices *);
 void openttd_rust_afterload_water_tile_type(const OpenTTDSharedServices *);
+uint8_t openttd_rust_move_waypoints_to_base_stations(const OpenTTDSharedServices *, const OpenTTDOrdersLeaves *);
 }
 #endif /* RUST_AFTERLOAD_FFI_H */

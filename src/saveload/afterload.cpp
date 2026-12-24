@@ -1008,7 +1008,7 @@ bool AfterLoadGame()
 			default: break;
 		}
 		/* ... and buoys were moved to waypoints. */
-		openttd_rust_move_buoys_to_waypoints(&GetRustSharedServices());
+		openttd_rust_move_buoys_to_waypoints(&GetRustOrdersLeaves());
 	}
 
 	/* From version 15, we moved a semaphore bit from bit 2 to bit 3 in m4, making
