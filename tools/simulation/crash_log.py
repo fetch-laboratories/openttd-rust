@@ -9,6 +9,7 @@ the same bytes, but for the values that name the build or the moment. The parts 
 the log about this host are only compared between the two builds.
 """
 
+import ctypes
 import json
 import re
 import shutil
@@ -26,6 +27,9 @@ NAME = "crash-log-survey"
 GRF_NAME, GRF_ID, PARAMETERS = "crash-log.grf", b"CLSV", [7, 0, 4294967295]
 # Enough for the AI to start and to build its depot, station and road.
 INPUT_TICKS = 10 * core.TICKS_PER_DAY
+# The x86-64 number of the call a server sleeps in, as /proc shows it.
+CLOCK_NANOSLEEP = "230"
+LIBC = ctypes.CDLL(None, use_errno=True)
 OPENTTD = ("info", "openttd")
 # The values that name the build or the moment; of a container, all it holds.
 MASKED = {
@@ -205,17 +209,36 @@ def make_input(
     return source
 
 
-def wait_idle(server: Peer) -> None:
-    """Return while the paused server sleeps between two frames. In a frame the
-    current company changes, and the handler could find the allocator's lock held."""
-    # The frame that announced the pause ends first; a frame takes 30 ms.
-    time.sleep(0.3)
-    stat = Path(f"/proc/{server.process.pid}/stat")
+def state(pid: int) -> str:
+    """The state of a process's main thread, a letter of proc_pid_stat(5)."""
+    return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
+
+
+def abort_at_rest(server: Peer) -> None:
+    """Abort the paused server in its sleep between two frames. Every frame, a paused one
+    too, makes the Game Script's owner the current company for a moment, which the log
+    then holds; and in a frame the handler could find the allocator's lock held.
+
+    The server is stopped first: one that is only seen asleep can wake before the signal
+    arrives. It is aborted if it stopped in the sleep, and otherwise runs on until the
+    next try."""
+    pid = server.process.pid
     deadline = time.monotonic() + server.step
-    while stat.read_text().rpartition(")")[2].split()[0] != "S":
-        if time.monotonic() >= deadline:
-            raise StepExpired(f"{server.folder.name}: never idle in {server.step} s")
-        time.sleep(0.001)
+    while time.monotonic() < deadline:
+        server.process.send_signal(signal.SIGSTOP)
+        while state(pid) != "T" and time.monotonic() < deadline:
+            time.sleep(0.0001)
+        # The call that the main thread is in, or -1 when it is in none.
+        call = Path(f"/proc/{pid}/syscall").read_text().split()[0]
+        at_rest = state(pid) == "T" and call == CLOCK_NANOSLEEP
+        if at_rest and LIBC.tgkill(pid, pid, signal.SIGABRT) != 0:
+            # To the main thread: a signal to the process can go to any of its threads.
+            raise OSError(ctypes.get_errno(), "tgkill")
+        server.process.send_signal(signal.SIGCONT)
+        if at_rest:
+            return
+        time.sleep(0.005)
+    raise StepExpired(f"{server.folder.name}: never at rest in {server.step} s")
 
 
 @dataclass(frozen=True)
@@ -248,8 +271,7 @@ def crash(binary: Path, save: Path, folder: Path, host: Host) -> str:
             peers.append(server)
             # "Game paused", or for a save that is, "Game is already paused".
             server.wait("paused")
-            wait_idle(server)
-            server.process.send_signal(signal.SIGABRT)
+            abort_at_rest(server)
             code = server.exited("SIGABRT")
     finally:
         left = clean_up(peers)
