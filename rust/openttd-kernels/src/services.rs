@@ -14,7 +14,6 @@
 //! Safety contract: a table and the statics it points at outlive every entry; the
 //! game-state mutex is held for the entry; and a pointer a slot takes or returns names a
 //! live native object for the call. Each `SAFETY` line below cites this contract.
-use crate::base_station_base::BaseStation;
 use crate::company_type::Owner;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
@@ -243,8 +242,6 @@ pub struct Services {
     pub pbs_services: extern "C" fn(*const Services) -> *const crate::pbs::PbsServices,
     /// `GetRustRoadCommandServices`: the road command table.
     pub road_commands: extern "C" fn() -> *const crate::road_cmd::RoadCommandServices,
-    /// `GetRustRoadStopServices`: the road stop table.
-    pub road_stops: extern "C" fn() -> *const crate::road_stop::RoadStopServices,
     /// `_rust_setting_addresses`: the settings' addresses; values are loaded at their
     /// observation points.
     pub settings: *const crate::settings_type::SettingAddresses,
@@ -346,8 +343,6 @@ pub struct Services {
     /// `SetDisallowedRoadDirections(tile, drd)`.
     pub set_road_directions: extern "C" fn(u32, u8),
     // Stations and waypoints.
-    /// `&st->had_vehicle_of_type` of a resolved `Station *`, as its base byte's address.
-    pub station_had_vehicle_of_type_field: extern "C" fn(*mut BaseStation) -> *mut u8,
     /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
     pub station_pool: *const *const crate::pool::PoolDescriptor,
     // Vehicles.
@@ -651,7 +646,7 @@ crate::abi::layouts! {
         movement,
         pbs_services,
         road_commands,
-        road_stops,
+
         settings,
         snow_line_support,
         station_catchment,
@@ -702,7 +697,7 @@ crate::abi::layouts! {
         set_road_bits,
         set_road_directions,
         // Stations and waypoints.
-        station_had_vehicle_of_type_field,
+
         station_pool,
         // Vehicles.
         vehicle_next,
@@ -846,7 +841,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         movement: std::ptr::null(),
         pbs_services: crate::test_tables::unreachable1,
         road_commands: crate::test_tables::unreachable0,
-        road_stops: crate::test_tables::unreachable0,
         // Zeroed/false defaults for the standalone fixture.
         settings: &FIXTURE_SETTINGS,
         snow_line_support: crate::snow_line::Support {
@@ -902,7 +896,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_road_directions: zone,
         // Stations and waypoints.
         station_pool: crate::test_tables::NO_STATIONS,
-        station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
         // Vehicles.
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.

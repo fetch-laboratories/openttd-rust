@@ -8,15 +8,9 @@
 /** @file roadstop.cpp Implementation of the roadstop base class. */
 
 #include "stdafx.h"
-#include "roadveh.h"
-#include "core/container_func.hpp"
 #include "roadstop_base.h"
-#include "station_base.h"
-#include "vehicle_func.h"
 #include "rust/pool.hpp"
-#include "rust/services_road.h"
-#include "rust/services_station.h"
-#include "rust/vehicle_services.h"
+#include "rust/services_ffi.h"
 
 #include "safeguards.h"
 
@@ -27,18 +21,3 @@ static RustRecordPoolBase _roadstop_pool_base(PoolType::Normal, openttd_rust_roa
 bool CanAllocateRoadStop() { return openttd_rust_pool_can_allocate(openttd_rust_road_stop_pool(), 1) != 0; }
 /** A new road stop at @a tile, with both bays free. */
 RoadStop *NewRoadStop(TileIndex tile) { return openttd_rust_road_stop_new(&GetRustSharedServices(), tile.base()); }
-
-
-static constinit const OpenTTDRoadStopServices _rust_road_stop_services{
-	.primary = [](uint32_t tile, RoadStopType type) noexcept { return Station::GetByTile(TileIndex{tile})->GetPrimaryRoadStop(type); },
-	.head = [](OpenTTDBaseStation *handle, bool truck) noexcept { return Station::From(handle->shell)->GetPrimaryRoadStop(truck ? RoadStopType::Truck : RoadStopType::Bus); },
-};
-
-const OpenTTDRoadStopServices &GetRustRoadStopServices() noexcept
-{
-	return _rust_road_stop_services;
-}
-
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDRoadStopServices.hpp"
-bool CheckAbi_roadstop() { return AbiServicesComplete(GetRustRoadStopServices()); }

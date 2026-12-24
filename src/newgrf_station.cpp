@@ -51,20 +51,14 @@ const OpenTTDCargoStorageServices *CargoStorageServices();
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 {
 	static const OpenTTDStationResolverServices services{
-		.cached_anim_triggers = RustStationCachedAnimTriggers,
-		.cached_cargo_triggers = RustStationCachedCargoTriggers,
 		.cargo = CargoStorageServices(),
 		.cargo_owner = RustStationExistingCargoOwner,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<StationResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.get_station_tile_random_bits = RustStationTileRandomBits,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<StationResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
-		.random_bits = RustStationRandomBits,
-		.set_random_bits = RustStationSetRandomBits,
-		.set_waiting_random_triggers = RustStationSetWaitingTriggers,
 		.shared = &GetRustSharedServices(),
 		.speclist_grfid = RustStationSlotGRFID,
 		.speclist_localidx = RustStationSlotLocalID,
-		.waiting_random_triggers = RustStationWaitingTriggers,
 	};
 
 	return services;
@@ -82,7 +76,6 @@ const OpenTTDStationDefinitionServices &GetStationDefinitionServices() noexcept
 const OpenTTDStationAssociationServices &GetStationAssociationServices() noexcept
 {
 	static const OpenTTDStationAssociationServices services{
-		.rail_triggers = RustStationRailTriggers,
 		.resolver = &GetStationResolverServices(),
 		.shared = &GetRustSharedServices(),
 		.count = RustStationSpecCount,
@@ -92,8 +85,6 @@ const OpenTTDStationAssociationServices &GetStationAssociationServices() noexcep
 		.clear = RustStationSpecClear,
 		.set_slot = RustStationSetSpecSlot,
 		.rebind = RustStationRebindSpec,
-		.set_cached = RustStationSetCachedTriggers,
-		.set_cached_cargo = RustStationSetCachedCargoTriggers,
 	};
 	return services;
 }

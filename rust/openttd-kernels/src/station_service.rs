@@ -52,7 +52,7 @@ use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::linkgraph::live::{self, LinkGraph};
-use crate::linkgraph_type::{DistributionType, NodeID};
+use crate::linkgraph_type::DistributionType;
 use crate::math::{ceil_div, clamp_to_u8, clamp_to_u16};
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlag, NewsReference, NewsStyle, NewsType};
@@ -63,7 +63,8 @@ use crate::station_base::goods_entry::{
     self, State as GoodsState, States as GoodsStates, convert_state,
 };
 use crate::station_base::{
-    GoodsEntry, INITIAL_STATION_RATING, MAX_STATION_RATING, has_vehicle_ever_tried_loading,
+    GoodsEntry, INITIAL_STATION_RATING, MAX_STATION_RATING, goods_node,
+    has_vehicle_ever_tried_loading,
 };
 use crate::station_type::AirportAnimationTrigger;
 use crate::station_type::StationAnimationTrigger;
@@ -1186,13 +1187,13 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
         if lg.is_null() {
             continue;
         }
-        let node = (l.graphs.node)(from, cargo.base());
+        let node = goods_node(from, cargo);
         let mut to_remove = Vec::new();
-        let count = unsafe { &*lg }.nodes[usize::from(node)].edges.len();
+        let count = unsafe { &*lg }.nodes[usize::from(node.base())].edges.len();
         for index in 0..count {
             let (destination, dest_node, last_update) = {
                 let g = unsafe { &*lg };
-                let e = &g.nodes[usize::from(node)].edges[index];
+                let e = &g.nodes[usize::from(node.base())].edges[index];
                 (
                     g.nodes[usize::from(e.dest_node.base())].station,
                     e.dest_node,
@@ -1202,7 +1203,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
             let to = Station::get(map.shared, destination);
             let date = crate::timer_game_common::economy_date();
             if map.types.assertions() {
-                native_check!((l.graphs.node)(to, cargo.base()) == dest_node.base());
+                native_check!(goods_node(to, cargo) == dest_node);
                 native_check!(date >= last_update);
             }
             let timeout = EconomyDate::from_base(
@@ -1269,7 +1270,8 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                         {
                             refresh_links(v, false, false, visits); // Don't allow merging. Otherwise lg might get deleted.
                         }
-                        if unsafe { &*lg }.nodes[usize::from(node)].edges[index].last_update()
+                        if unsafe { &*lg }.nodes[usize::from(node.base())].edges[index]
+                            .last_update()
                             == date
                         {
                             crate::witness::hit(crate::witness::STATION_STALE_REFRESH);
@@ -1291,7 +1293,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                 if !updated {
                     /* If it's still considered dead remove it. */
                     crate::witness::hit(crate::witness::STATION_STALE_REMOVE);
-                    to_remove.push((l.graphs.node)(to, cargo.base()));
+                    to_remove.push(goods_node(to, cargo));
                     let to_index = base_station_base::index(to);
                     let ge = (l.goods_entry)(from, cargo.base());
                     let flows = (l.storage().flow_map)(ge.cast());
@@ -1303,11 +1305,11 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     }
                 }
             } else {
-                let unrestricted =
-                    unsafe { &*lg }.nodes[usize::from(node)].edges[index].last_unrestricted_update;
+                let unrestricted = unsafe { &*lg }.nodes[usize::from(node.base())].edges[index]
+                    .last_unrestricted_update;
                 if unrestricted != EconomyTime::INVALID_DATE && date - unrestricted > timeout {
                     crate::witness::hit(crate::witness::STATION_STALE_RESTRICT);
-                    unsafe { &mut *lg }.nodes[usize::from(node)].edges[index].restrict();
+                    unsafe { &mut *lg }.nodes[usize::from(node.base())].edges[index].restrict();
                     let to_index = base_station_base::index(to);
                     let ge = (l.goods_entry)(from, cargo.base());
                     let flows = (l.storage().flow_map)(ge.cast());
@@ -1318,18 +1320,18 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                         reroute_cargo(from, cargo, to_index, base_station_base::index(from), l);
                     }
                 } else {
-                    let restricted = unsafe { &*lg }.nodes[usize::from(node)].edges[index]
+                    let restricted = unsafe { &*lg }.nodes[usize::from(node.base())].edges[index]
                         .last_restricted_update;
                     if restricted != EconomyTime::INVALID_DATE && date - restricted > timeout {
                         crate::witness::hit(crate::witness::STATION_STALE_RELEASE);
-                        unsafe { &mut *lg }.nodes[usize::from(node)].edges[index].release();
+                        unsafe { &mut *lg }.nodes[usize::from(node.base())].edges[index].release();
                     }
                 }
             }
         }
         /* Remove dead edges. */
         for r in to_remove {
-            unsafe { &mut *lg }.nodes[usize::from(node)].remove_edge(NodeID::from_base(r));
+            unsafe { &mut *lg }.nodes[usize::from(node.base())].remove_edge(r);
         }
         let date = crate::timer_game_common::economy_date();
         if map.types.assertions() {

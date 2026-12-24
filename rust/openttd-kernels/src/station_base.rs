@@ -8,8 +8,9 @@
 //! process, and what a slot holds changes only while GRFs load, so a spec read here is live
 //! and unchanged for the entry. Its `depots` view a constant table of `table/airport_movement.h`.
 use crate::airport::AirportBlocks;
-use crate::base_station_base::BaseStation;
+use crate::base_station_base::{BaseStation, goods};
 use crate::bitmath_func::{has_bit, set_bit};
+use crate::cargo_type::CargoType;
 use crate::direction_func::{change_dir, dir_difference};
 use crate::direction_type::Direction;
 use crate::linkgraph_type::{LinkGraphID, NodeID};
@@ -224,6 +225,16 @@ impl Airport {
         write_field!(st, members.airport.blocks, value);
     }
 
+    /// `st->airport.blocks.Set(set)`.
+    pub(crate) fn add_blocks(st: *const BaseStation, set: AirportBlocks) {
+        Self::set_blocks(st.cast_mut(), *Self::blocks(st).set(set));
+    }
+
+    /// `st->airport.blocks.Reset(reset)`.
+    pub(crate) fn reset_blocks(st: *const BaseStation, reset: AirportBlocks) {
+        Self::set_blocks(st.cast_mut(), *Self::blocks(st).reset(reset));
+    }
+
     /// `st->airport.type`.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
     pub(crate) fn r#type(st: *const BaseStation) -> u8 {
@@ -271,6 +282,30 @@ impl Airport {
     pub(crate) fn set_psa(st: *mut BaseStation, value: *mut PersistentStorage) {
         write_field!(st, members.airport.psa, value);
     }
+}
+
+/// `st->goods[cargo].node`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn goods_node(st: *mut BaseStation, cargo: CargoType) -> NodeID {
+    read_field!(goods(st, cargo), node)
+}
+
+/// `st->goods[cargo].node = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_goods_node(st: *mut BaseStation, cargo: CargoType, value: NodeID) {
+    write_field!(goods(st, cargo), node, value);
+}
+
+/// `st->goods[cargo].link_graph`.
+#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+pub(crate) fn goods_link_graph(st: *mut BaseStation, cargo: CargoType) -> LinkGraphID {
+    read_field!(goods(st, cargo), link_graph)
+}
+
+/// `st->goods[cargo].link_graph = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the live record")]
+pub(crate) fn set_goods_link_graph(st: *mut BaseStation, cargo: CargoType, value: LinkGraphID) {
+    write_field!(goods(st, cargo), link_graph, value);
 }
 
 /// `Station::GetPrimaryRoadStop(type)`: the first of the station's bus or truck stops.

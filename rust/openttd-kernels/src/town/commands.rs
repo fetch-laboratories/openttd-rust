@@ -3,7 +3,7 @@
 //! resolves an ID.
 use super::founding::FoundingServices;
 use super::{Engine, TOWN_POOL, Town, TownAction, TownActions, TownID, engine};
-use crate::base_station_base::{self, BaseStation, Station, Waypoint};
+use crate::base_station_base::{self, Station, Waypoint};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::error::{WarningLevel, show_error_message};
@@ -48,8 +48,6 @@ pub struct CommandServices {
     pub bribe: extern "C" fn() -> bool,
     pub invalidate_view: extern "C" fn(u16),
     pub clock: *const crate::timer_game_common::ClockServices,
-    pub airport_type: extern "C" fn(*const BaseStation) -> u8,
-    pub airport_tile: extern "C" fn(*const BaseStation) -> u32,
     pub local_company: extern "C" fn() -> bool,
     pub remove_town_sign: extern "C" fn(*mut Town),
     pub assertions: bool,
@@ -531,7 +529,7 @@ impl<'a> Commands<'a> {
             if base_station_base::town(st) == t {
                 // Non-oil rig stations are always a problem.
                 if !base_station_base::facilities(st).test(StationFacility::Airport)
-                    || (self.s.airport_type)(st)
+                    || crate::station_base::Airport::r#type(st)
                         != crate::airport::AirportTypes::AT_OILRIG.to_underlying()
                 {
                     self.error(out);
@@ -539,7 +537,7 @@ impl<'a> Commands<'a> {
                 }
                 w::hit(w::TOWN_COMMAND_DELETE_OILRIG);
                 // We can only automatically delete oil rigs *if* there's no vehicle on them.
-                if !self.clear(out, TileIndex::from_base((self.s.airport_tile)(st)), flags) {
+                if !self.clear(out, crate::station_base::Airport::tile(st), flags) {
                     return;
                 }
             }
@@ -1264,8 +1262,8 @@ crate::abi::layouts! {
         bribe,
         invalidate_view,
         clock,
-        airport_type,
-        airport_tile,
+
+
         local_company,
         remove_town_sign,
         assertions,
@@ -1372,8 +1370,6 @@ pub(super) mod fixture {
             bribe: unreachable0,
             invalidate_view: unreachable1,
             clock: ptr::null(),
-            airport_type: unreachable1,
-            airport_tile: unreachable1,
             local_company: unreachable0,
             remove_town_sign: unreachable1,
             assertions: true,

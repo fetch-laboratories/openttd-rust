@@ -1000,9 +1000,8 @@ unsafe fn apply_flows(
 
         // Link graph merging and station deletion may change around IDs. Make sure that
         // everything is still consistent or ignore it otherwise.
-        if crate::linkgraph_type::LinkGraphID::from_base((links.graphs.graph_id)(st, cargo.base()))
-            != graph_index
-            || NodeID::from_base((links.graphs.node)(st, cargo.base())) != node_id
+        if crate::station_base::goods_link_graph(st, cargo) != graph_index
+            || crate::station_base::goods_node(st, cargo) != node_id
         {
             erase_flows(job, size, station);
             continue;
@@ -1024,11 +1023,8 @@ unsafe fn apply_flows(
             // SAFETY: The live graph, which no station leaf changes.
             let live_edge = || unsafe { &*lg }.nodes[usize::from(node_id.base())].edge(dest_id);
             if st2.is_null()
-                || crate::linkgraph_type::LinkGraphID::from_base((links.graphs.graph_id)(
-                    st2,
-                    cargo.base(),
-                )) != graph_index
-                || NodeID::from_base((links.graphs.node)(st2, cargo.base())) != dest_id
+                || crate::station_base::goods_link_graph(st2, cargo) != graph_index
+                || crate::station_base::goods_node(st2, cargo) != dest_id
                 || live_edge().is_none_or(|edge| {
                     edge.last_update() == crate::timer_game_economy::EconomyTime::INVALID_DATE
                 })
@@ -1358,22 +1354,20 @@ mod tests {
             record(Event::Window(cls, number, data, gui_scope));
         }
     }
-    /// Stations 100 to 103, of which 102 was deleted.
+    /// Stations 100 to 103, of which 102 was deleted, at nodes 0 to 3 of graph 42.
     fn stations() -> crate::test_kit::TestStations {
         let mut stations = crate::test_kit::TestStations::new();
         for id in [100, 101, 103] {
-            stations.add(StationID::from_base(id), |_| ());
+            stations.add(StationID::from_base(id), |st| {
+                let cargo = CargoType::from_base(0);
+                crate::station_base::set_goods_link_graph(st, cargo, LinkGraphID::from_base(42));
+                crate::station_base::set_goods_node(st, cargo, NodeID::from_base(id - 100));
+            });
         }
         stations
     }
     fn id(st: *mut BaseStation) -> StationID {
         crate::base_station_base::index(st)
-    }
-    extern "C" fn graph_id(_: *mut BaseStation, _: u8) -> u16 {
-        42
-    }
-    extern "C" fn node_id(st: *mut BaseStation, _: u8) -> u16 {
-        id(st).base() - 100
     }
     extern "C" fn goods_entry(st: *mut BaseStation, _: u8) -> *const GoodsEntryShell {
         live(id(st)).cast_const().cast()
@@ -1415,8 +1409,6 @@ mod tests {
     ) -> &'static live::Services {
         Box::leak(Box::new(live::Services {
             pool: pool.descriptor_slot(),
-            graph_id,
-            node: node_id,
             ..crate::test_tables::LINK_GRAPHS
         }))
     }

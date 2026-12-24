@@ -170,8 +170,6 @@ static void RustBadVariantAccess() noexcept
 	static_cast<void>(std::get<int>(variant));
 }
 
-/** `&st->had_vehicle_of_type` of a resolved station, as its base byte's address. */
-static uint8_t *StationHadVehicleOfTypeField(OpenTTDBaseStation *st) noexcept { return reinterpret_cast<uint8_t *>(&st->had_vehicle_of_type); }
 
 constinit const OpenTTDSharedServices _rust_shared_services{
 	/* The entry's context and random draw. */
@@ -184,7 +182,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.movement = &_rust_movement_services,
 	.pbs_services = [](const OpenTTDSharedServices *) noexcept { return &GetPbsServices(); },
 	.road_commands = []() noexcept { return &GetRustRoadCommandServices(); },
-	.road_stops = []() noexcept { return &GetRustRoadStopServices(); },
 	.settings = &_rust_setting_addresses,
 	.snow_line_support = { .create = CreateSnowLine, .destroy = DestroySnowLine },
 	.station_catchment = []() noexcept { return &GetRustStationCatchmentServices(); },
@@ -235,7 +232,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.set_road_bits = Shared_set_road_bits,
 	.set_road_directions = Shared_set_road_directions,
 	/* Stations and waypoints. */
-	.station_had_vehicle_of_type_field = StationHadVehicleOfTypeField,
 	.station_pool = &_station_pool.descriptor,
 	/* Vehicles. */
 	.vehicle_next = RustNextVehicle,
@@ -379,10 +375,6 @@ const OpenTTDLiveGraphServices &GetRustLiveGraphServices() noexcept
 	static const OpenTTDLiveGraphServices services{
 		.pool = &_link_graph_pool.descriptor,
 		.delete_graph = LiveGraphDelete,
-		.graph_id = RustStationLinkGraphIndex,
-		.node = RustStationLinkGraphNode,
-		.set_link_graph = RustStationSetLinkGraph,
-		.set_node = RustStationSetLinkGraphNode,
 		.allocate = RustLinkGraphAllocate,
 		.allocate_at = RustLinkGraphAllocateAt,
 		.shared = &GetRustSharedServices(),

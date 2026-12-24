@@ -49,12 +49,12 @@ use crate::raw_field::read_field;
 use crate::services::{CommandCost, Services as Shared};
 use crate::services_assert::native_assert;
 use crate::slope_type::{Corner, Slope};
+use crate::station_base::{Airport, get_primary_road_stop};
+use crate::station_type::RoadStopType;
 use crate::strings_type::StringID;
 
 use crate::station_map::get_custom_station_spec_index;
-use crate::station_type::{
-    StationAnimationTrigger, StationAnimationTriggers, StationRandomTrigger, StationRandomTriggers,
-};
+use crate::station_type::{StationAnimationTrigger, StationRandomTrigger, StationRandomTriggers};
 use crate::table::strings::{
     STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION, STR_STATION_CLASS_DFLT, STR_STATION_CLASS_WAYP,
 };
@@ -509,10 +509,6 @@ impl CachedVariable {
 /// The station table, which C++ fills.
 #[repr(C)]
 pub struct Services {
-    /// `BaseStation::cached_anim_triggers`.
-    cached_anim_triggers: extern "C" fn(*mut BaseStation) -> u16,
-    /// `BaseStation::cached_cargo_triggers`.
-    pub(crate) cached_cargo_triggers: extern "C" fn(*mut BaseStation) -> u64,
     /// The cargo storage table, for the cargo lists.
     pub(crate) cargo: *const crate::cargo_storage::Services,
     /// `st->goods[cargo].GetData().cargo`, or null where the goods entry has no data.
@@ -524,20 +520,12 @@ pub struct Services {
     pub(crate) get_station_tile_random_bits: extern "C" fn(u32) -> u8,
     /// `StationResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
     make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
-    /// `BaseStation::random_bits`.
-    pub(crate) random_bits: extern "C" fn(*mut BaseStation) -> u16,
-    /// Store `BaseStation::random_bits`.
-    pub(crate) set_random_bits: extern "C" fn(*mut BaseStation, u16),
-    /// Store `BaseStation::waiting_random_triggers`.
-    pub(crate) set_waiting_random_triggers: extern "C" fn(*mut BaseStation, u8),
     /// The shared table.
     shared: *const Shared,
     /// `BaseStation::speclist[index].grfid`.
     pub(crate) speclist_grfid: extern "C" fn(*const BaseStation, usize) -> u32,
     /// `BaseStation::speclist[index].localidx`.
     pub(crate) speclist_localidx: extern "C" fn(*const BaseStation, usize) -> u16,
-    /// `BaseStation::waiting_random_triggers`.
-    pub(crate) waiting_random_triggers: extern "C" fn(*mut BaseStation) -> u8,
 }
 
 #[cfg(test)]
@@ -553,33 +541,14 @@ impl Services {
     ) -> Self {
         use crate::test_tables::{unreachable1, unreachable2, unreachable3};
         Self {
-            cached_anim_triggers: unreachable1,
-            cached_cargo_triggers: unreachable1,
             cargo,
             cargo_owner,
             existing_town: unreachable1,
             get_station_tile_random_bits: unreachable1,
             make_town: unreachable3,
-            random_bits: unreachable1,
-            set_random_bits: unreachable2,
-            set_waiting_random_triggers: unreachable2,
             shared: ptr::null(),
             speclist_grfid: unreachable2,
             speclist_localidx: unreachable2,
-            waiting_random_triggers: unreachable1,
-        }
-    }
-
-    /// A table over `shared` whose animation trigger masks `cached_anim_triggers` answers; its
-    /// other entries terminate.
-    pub(crate) fn trigger_fixture(
-        shared: *const crate::services::Services,
-        cached_anim_triggers: extern "C" fn(*mut BaseStation) -> u16,
-    ) -> Self {
-        Self {
-            cached_anim_triggers,
-            shared,
-            ..Self::cargo_fixture(ptr::null(), crate::test_tables::unreachable2)
         }
     }
 }
@@ -614,10 +583,6 @@ impl Services {
     pub(crate) fn shared(&self) -> &Shared {
         // SAFETY: C++ points it at the process-lifetime shared table.
         unsafe { &*self.shared }
-    }
-    /// `BaseStation::cached_anim_triggers`.
-    fn cached_anim_triggers(&self, st: *mut BaseStation) -> StationAnimationTriggers {
-        StationAnimationTriggers::from_base((self.cached_anim_triggers)(st))
     }
 }
 
@@ -745,7 +710,7 @@ pub(crate) unsafe fn get_random_bits(scope: *const StationScopeResolver) -> u32 
     (if st.is_null() {
         0
     } else {
-        u32::from((s.random_bits)(st))
+        u32::from(base_station_base::random_bits(st))
     }) | if tile == TileIndex::INVALID_TILE {
         0
     } else {
@@ -777,7 +742,7 @@ pub(crate) unsafe fn get_random_triggers(scope: *const StationScopeResolver) -> 
     if st.is_null() {
         0
     } else {
-        u32::from((services().waiting_random_triggers)(st))
+        u32::from(base_station_base::waiting_random_triggers(st).base())
     }
 }
 
@@ -1214,13 +1179,12 @@ unsafe fn station_get_newgrf_variable(
         }
 
         0x8A => {
-            // SAFETY: The caller's contract; one byte-sized load.
-            return u32::from(unsafe {
-                *(shared.station_had_vehicle_of_type_field)(Station::from(st))
-            });
+            return u32::from(
+                base_station_base::had_vehicle_of_type(Station::from(st)).to_underlying(),
+            );
         }
         0xF1 => {
-            return if TileIndex::from_base((c.airport_tile)(st)) == TileIndex::INVALID_TILE {
+            return if Airport::tile(st) == TileIndex::INVALID_TILE {
                 u32::from(crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.to_underlying())
             } else {
                 // SAFETY: The command table's airport table lives for the process.
@@ -1230,10 +1194,12 @@ unsafe fn station_get_newgrf_variable(
                 u32::from(unsafe { (*spec).ttd_airport_type }.to_underlying())
             };
         }
-        0xF2 => return stop_status(shared, st, true),
-        0xF3 => return stop_status(shared, st, false),
-        0xF6 => return airport_blocks(shared, st) as u32,
-        0xF7 => return crate::bitmath_func::gb_u64(airport_blocks(shared, st), 8, 8),
+        0xF2 => return stop_status(st, RoadStopType::Truck),
+        0xF3 => return stop_status(st, RoadStopType::Bus),
+        0xF6 => return Airport::blocks(Station::from(st)).base() as u32,
+        0xF7 => {
+            return crate::bitmath_func::gb_u64(Airport::blocks(Station::from(st)).base(), 8, 8);
+        }
         _ => {}
     }
 
@@ -1333,30 +1299,14 @@ unsafe fn station_get_newgrf_variable(
     unsafe { unhandled_variable(variable, available) }
 }
 
-/// `(this->truck_stops != nullptr) ? this->truck_stops->status.base() : 0` for `truck`, else
-/// the same of `bus_stops`.
-#[expect(unsafe_code, reason = "the live station's road stops")]
-fn stop_status(shared: &Shared, st: *mut BaseStation, truck: bool) -> u32 {
-    // SAFETY: The shared table returns the process-lifetime road-stop table.
-    let stops = unsafe { &*(shared.road_stops)() };
-    let stop = (stops.head)(st, truck);
+/// `(this->truck_stops != nullptr) ? this->truck_stops->status.base() : 0`, and the same of
+/// `bus_stops`.
+fn stop_status(st: *mut BaseStation, r#type: RoadStopType) -> u32 {
+    let stop = get_primary_road_stop(st, r#type);
     if stop.is_null() {
         0
     } else {
         u32::from(crate::road_stop::status(stop).base())
-    }
-}
-
-/// `this->airport.blocks.base()`.
-#[expect(unsafe_code, reason = "the live station's airport field")]
-fn airport_blocks(shared: &Shared, st: *mut BaseStation) -> u64 {
-    let c = commands(shared);
-    // SAFETY: The aircraft table lives for the process; one field-sized load.
-    unsafe {
-        (*c.aircraft)
-            .airport_blocks(Station::from(st))
-            .read()
-            .base()
     }
 }
 
@@ -2076,7 +2026,7 @@ pub(crate) fn trigger_station_animation(
 
     /* Check the cached animation trigger bitmask to see if we need
      * to bother with any further processing. */
-    if !s.cached_anim_triggers(st).test(trigger) {
+    if !base_station_base::cached_anim_triggers(st).test(trigger) {
         return;
     }
 
@@ -2171,7 +2121,7 @@ pub(crate) fn trigger_station_randomisation(
      * to bother with any further processing.
      * Note: cached_cargo_triggers must be non-zero even for cargo-independent triggers. */
     // `st->cached_cargo_triggers`, read once for both tests: nothing between them writes it.
-    let cached_cargo_triggers = CargoTypes::from_base((s.cached_cargo_triggers)(st));
+    let cached_cargo_triggers = base_station_base::cached_cargo_triggers(st);
     if cached_cargo_triggers == CargoTypes::from_base(0) {
         return;
     }
@@ -2188,10 +2138,9 @@ pub(crate) fn trigger_station_randomisation(
     }
 
     /* Store triggers now for var 5F */
-    let mut waiting_random_triggers =
-        StationRandomTriggers::from_base((s.waiting_random_triggers)(st));
+    let mut waiting_random_triggers = base_station_base::waiting_random_triggers(st);
     waiting_random_triggers.set(trigger);
-    (s.set_waiting_random_triggers)(st, waiting_random_triggers.base());
+    base_station_base::set_waiting_random_triggers(st, waiting_random_triggers);
     let mut used_random_triggers = StationRandomTriggers::EMPTY;
 
     /* Check all tiles over the station to check if the specindex is still in use */
@@ -2223,10 +2172,7 @@ pub(crate) fn trigger_station_randomisation(
             {
                 let mut object =
                     StationResolverObject::new(ss, st, tile, CallbackID::CBID_RANDOM_TRIGGER, 0, 0);
-                object.set_waiting_random_triggers(StationRandomTriggers::from_base((s
-                    .waiting_random_triggers)(
-                    st
-                )));
+                object.set_waiting_random_triggers(base_station_base::waiting_random_triggers(st));
 
                 object.resolve_rerandomisation();
 
@@ -2250,14 +2196,16 @@ pub(crate) fn trigger_station_randomisation(
     }
 
     /* Update whole station random bits */
-    let mut waiting_random_triggers =
-        StationRandomTriggers::from_base((s.waiting_random_triggers)(st));
+    let mut waiting_random_triggers = base_station_base::waiting_random_triggers(st);
     waiting_random_triggers.reset(used_random_triggers);
-    (s.set_waiting_random_triggers)(st, waiting_random_triggers.base());
+    base_station_base::set_waiting_random_triggers(st, waiting_random_triggers);
     if (whole_reseed & 0xFFFF) != 0 {
-        (s.set_random_bits)(st, (s.random_bits)(st) & !whole_reseed as u16);
+        base_station_base::set_random_bits(
+            st,
+            base_station_base::random_bits(st) & !whole_reseed as u16,
+        );
         let random = shared.random() & whole_reseed;
-        (s.set_random_bits)(st, (s.random_bits)(st) | random as u16);
+        base_station_base::set_random_bits(st, base_station_base::random_bits(st) | random as u16);
     }
 }
 
@@ -2284,20 +2232,20 @@ pub extern "C" fn openttd_rust_station_randomisation(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationResolverServices" ["station_service"] => Services {
-        cached_anim_triggers,
-        cached_cargo_triggers,
+
+
         cargo,
         cargo_owner,
         existing_town,
         get_station_tile_random_bits,
         make_town,
-        random_bits,
-        set_random_bits,
-        set_waiting_random_triggers,
+
+
+
         shared,
         speclist_grfid,
         speclist_localidx,
-        waiting_random_triggers,
+
     };
 }
 

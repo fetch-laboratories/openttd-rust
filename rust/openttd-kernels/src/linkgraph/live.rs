@@ -19,6 +19,7 @@ use crate::cargo_type::CargoType;
 use crate::debug::debug;
 use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, NodeID};
 use crate::services_assert::native_assert;
+use crate::station_base::{goods_link_graph, goods_node, set_goods_link_graph, set_goods_node};
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 use crate::timer_game_common::economy_date;
@@ -475,8 +476,8 @@ impl LinkGraph {
                 (&mut *graph).nodes[usize::from(new_node.base())].supply =
                     Self::scale((&*other).nodes[usize::from(node1)].supply, age, other_age);
             }
-            (services.set_link_graph)(st, cargo.base(), index.base());
-            (services.set_node)(st, cargo.base(), new_node.base());
+            set_goods_link_graph(st, cargo, index);
+            set_goods_node(st, cargo, new_node);
 
             // SAFETY: As above; the two graphs are distinct.
             let (from, to) = unsafe {
@@ -523,7 +524,7 @@ impl LinkGraph {
             )
         };
         let st = Station::get(services.shared(), last_station);
-        (services.set_node)(st, cargo.base(), id.base());
+        set_goods_node(st, cargo, id);
         witness::hit(if id == last_node {
             witness::LINKGRAPH_REMOVE_LAST
         } else {
@@ -830,14 +831,6 @@ pub struct Services {
     pub pool: *const *const crate::pool::PoolDescriptor,
     /// `delete lg`.
     pub delete_graph: extern "C" fn(*mut LinkGraph),
-    /// `st->goods[cargo].link_graph`.
-    pub graph_id: extern "C" fn(*mut BaseStation, u8) -> u16,
-    /// `st->goods[cargo].node`.
-    pub node: extern "C" fn(*mut BaseStation, u8) -> u16,
-    /// `st->goods[cargo].link_graph = id`.
-    pub set_link_graph: extern "C" fn(*mut BaseStation, u8, u16),
-    /// `st->goods[cargo].node = node`.
-    pub set_node: extern "C" fn(*mut BaseStation, u8, u16),
     /// `new LinkGraph(cargo)`.
     pub allocate: extern "C" fn(u8) -> *mut LinkGraph,
     /// `new (LinkGraphID(index)) LinkGraph()`, for the loader, which has checked the index
@@ -875,10 +868,7 @@ pub(crate) fn station_graph(
     cargo: CargoType,
     services: &Services,
 ) -> *mut LinkGraph {
-    services.get(LinkGraphID::from_base((services.graph_id)(
-        st,
-        cargo.base(),
-    )))
+    services.get(goods_link_graph(st, cargo))
 }
 
 /// `ge.link_graph = lg->index; ge.node = lg->AddNode(st);` of `IncreaseStats` and
@@ -887,13 +877,13 @@ pub(crate) fn station_graph(
 /// # Safety
 /// `graph` is a live graph and `st` a live station.
 #[expect(unsafe_code, reason = "the module's contract over a live graph")]
-pub(crate) unsafe fn join(graph: *mut LinkGraph, st: *mut BaseStation, services: &Services) {
+pub(crate) unsafe fn join(graph: *mut LinkGraph, st: *mut BaseStation) {
     // SAFETY: The module's contract; field-sized reads.
     let (cargo, index) = unsafe { ((*graph).cargo, (*graph).index) };
-    (services.set_link_graph)(st, cargo.base(), index.base());
+    set_goods_link_graph(st, cargo, index);
     // SAFETY: This function's contract.
     let node = unsafe { LinkGraph::add_node(graph, st) };
-    (services.set_node)(st, cargo.base(), node.base());
+    set_goods_node(st, cargo, node);
 }
 
 /// `UpdateStationAcceptance`'s `SetDemand` call: `(*LinkGraph::Get(ge.link_graph))[ge.node]`
@@ -910,9 +900,9 @@ pub(crate) unsafe fn station_demand(
 ) {
     let lg = station_graph(st, cargo, services);
     if !lg.is_null() {
-        let node = (services.node)(st, cargo.base());
+        let node = goods_node(st, cargo);
         // SAFETY: The station's live graph; no call lies inside this borrow.
-        unsafe { &mut *lg }.nodes[usize::from(node)].set_demand(demand);
+        unsafe { &mut *lg }.nodes[usize::from(node.base())].set_demand(demand);
     }
 }
 
@@ -930,14 +920,14 @@ pub(crate) unsafe fn station_supply(
     schedule: &crate::linkgraph_schedule::Services,
 ) {
     let mut lg = std::ptr::null_mut();
-    let id = LinkGraphID::from_base((services.graph_id)(st, cargo.base()));
+    let id = goods_link_graph(st, cargo);
     if id == LinkGraphID::Invalid {
         // SAFETY: The binding's live pool descriptor.
         if unsafe { services.pool().can_allocate(1) } {
             lg = (services.allocate)(cargo.base());
             crate::linkgraph_schedule::queue(schedule, lg);
             // SAFETY: The newly allocated live graph and the live station.
-            unsafe { join(lg, st, services) };
+            unsafe { join(lg, st) };
         } else {
             debug!(misc, 0, "Can't allocate link graph");
         }
@@ -945,16 +935,16 @@ pub(crate) unsafe fn station_supply(
         lg = services.get(id);
     }
     if !lg.is_null() {
-        let node = (services.node)(st, cargo.base());
+        let node = goods_node(st, cargo);
         // SAFETY: The station's live graph; no call lies inside this borrow.
-        unsafe { &mut *lg }.nodes[usize::from(node)].update_supply(amount);
+        unsafe { &mut *lg }.nodes[usize::from(node.base())].update_supply(amount);
     }
 }
 
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDLiveGraphServices" ["station_service"] => Services {
-        pool, delete_graph, graph_id, node, set_link_graph, set_node, allocate,
+        pool, delete_graph, allocate,
         allocate_at, shared,
     };
 }

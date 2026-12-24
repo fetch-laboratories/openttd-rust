@@ -22,11 +22,6 @@ static_assert(to_underlying(AirportBlock::Nothing) == 30 && to_underlying(Airpor
 /* Resolve each live shell/private owner once. Disaster helpers retain null State.
  * The record contains opaque pointers only; Rust never views C++ object layout. */
 
-static uint64_t * OPENTTD_RUST_CALL Aircraft_airport_blocks(const OpenTTDBaseStation *s) noexcept
-{
-	return reinterpret_cast<uint64_t *>(const_cast<AirportBlocks *>(&s->airport.blocks));
-}
-
 static uint8_t OPENTTD_RUST_CALL Aircraft_airport_elements(const void * airport) noexcept
 {
 	const auto *ap = static_cast<const AirportFTAClass *>(airport);
@@ -89,15 +84,10 @@ static void OPENTTD_RUST_CALL Aircraft_update_rotor_image(OpenTTDAircraftVehicle
 }
 
 static const OpenTTDAircraftLeaves _aircraft_leaves{
-	.airport_blocks = Aircraft_airport_blocks,
 	.airport_delta_z = OpenTTDAirportDeltaZ,
 	.airport_elements = Aircraft_airport_elements,
 	.airport_entry = Aircraft_airport_entry,
 	.airport_flags = OpenTTDAirportFlags,
-	.airport_height = Aircraft_airport_height,
-	.airport_tile = Aircraft_airport_tile,
-	.airport_type = Aircraft_airport_type,
-	.airport_width = Aircraft_airport_width,
 	.fta_blocks = Aircraft_fta_blocks,
 	.fta_heading = Aircraft_fta_heading,
 	.fta_next = Aircraft_fta_next,
@@ -107,7 +97,6 @@ static const OpenTTDAircraftLeaves _aircraft_leaves{
 	.mass = &GetVehicleMassServices(),
 	.moving = Aircraft_moving,
 	.node = Aircraft_node,
-	.rotation = Aircraft_rotation,
 	.rotor_image = Aircraft_rotor_image,
 	.rotor_image_if_changed = Aircraft_rotor_image_if_changed,
 	.shared = &GetRustSharedServices(),

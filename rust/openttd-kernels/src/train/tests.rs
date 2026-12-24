@@ -73,7 +73,10 @@ mod bodies {
     const NOT_REACHED: i32 = 41;
 
     thread_local! {
-        static HAD: Cell<u8> = const { Cell::new(0) };
+        /// The arrival's station, and its `had_vehicle_of_type` at the first news effect.
+        static STOPPED_AT: Cell<*mut crate::base_station_base::BaseStation> =
+            const { Cell::new(std::ptr::null_mut()) };
+        static HAD_AT_NEWS: Cell<Option<u8>> = const { Cell::new(None) };
         /// The station's `had_vehicle_of_type` before the arrival.
         static HAD_BEFORE: Cell<u8> = const { Cell::new(0) };
         static ARRIVAL: Cell<*const (Vec<Effect>, Handle)> = const { Cell::new(std::ptr::null()) };
@@ -354,20 +357,15 @@ mod bodies {
         text: std::ptr::null(),
         text_length: 0,
     };
-    extern "C" fn had_vehicle_of_type_field(
-        st: *mut crate::base_station_base::BaseStation,
-    ) -> *mut u8 {
-        assert_eq!(
-            crate::base_station_base::index(st),
-            STATION,
-            "the station Station::Get resolved"
-        );
-        assert_eq!(
-            take(),
-            Vec::new(),
-            "the station bit is read and stored before the news"
-        );
-        HAD.with(Cell::as_ptr)
+    /// The arrival's station bits.
+    fn had() -> u8 {
+        crate::base_station_base::had_vehicle_of_type(STOPPED_AT.get()).to_underlying()
+    }
+    /// Record the station's bits at the first effect: the bit is stored before the news.
+    fn first_effect(_: &Effect) {
+        if HAD_AT_NEWS.get().is_none() {
+            HAD_AT_NEWS.set(Some(had()));
+        }
     }
     /// `v->BeginLoading()` follows the news, the events and the view window: its first
     /// service ends the child after checking them and the train's fields.
@@ -385,7 +383,8 @@ mod bodies {
             && train.force_proceed() == TrainForceProceeding::TFP_NONE
             && train.vehicle().last_station_visited() == STATION
             // The arrival sets the train bit and keeps every other vehicle type's.
-            && HAD.get() == HAD_BEFORE.get() | StationHadVehicleOfType::HVOT_TRAIN.to_underlying();
+            && had() == HAD_BEFORE.get() | StationHadVehicleOfType::HVOT_TRAIN.to_underlying()
+            && HAD_AT_NEWS.get() == (!expected.is_empty()).then(had);
         std::process::exit(if ok { REACHED } else { 1 });
     }
 
@@ -416,15 +415,20 @@ mod bodies {
             CompanyID::from_base(owner.parse().unwrap()),
             had.parse::<u8>().unwrap(),
         );
-        HAD.set(had);
         HAD_BEFORE.set(had);
+        let (station_pool, station) = crate::test_kit::TestStations::one(STATION, |st| {
+            crate::base_station_base::set_had_vehicle_of_type(
+                st,
+                StationHadVehicleOfType::from_underlying(had),
+            );
+        });
+        STOPPED_AT.set(station);
         let f = Fixture::new(
             owner,
             front_engine(),
             &Services {
                 local_company,
-                station_pool: crate::test_kit::TestStations::one(STATION, |_| ()).0,
-                station_had_vehicle_of_type_field: had_vehicle_of_type_field,
+                station_pool,
                 ..SHARED
             },
             &crate::vehicle::VehicleServices {
@@ -462,6 +466,7 @@ mod bodies {
         ARRIVAL.set(Box::leak(Box::new((expected, f.train()))));
         take();
         crate::window_func::testing::take();
+        crate::news_func::testing::observe(Some(first_effect));
         f.game().train_enter_station(f.train(), STATION);
     }
 

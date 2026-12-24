@@ -7,13 +7,12 @@
 
 //! The bodies of `struct Waypoint` (`waypoint_base.h`, `waypoint.cpp`) over a waypoint's record.
 //!
-//! A waypoint is a live `base_station_base.rs` record, under that module's contract. Its road
-//! waypoint area stays a member of the C++ shell, read in place through the command table.
+//! A waypoint is a live `base_station_base.rs` record, under that module's contract.
 
 use crate::base_station_base::{self, BaseStation, StationPoolSource, Waypoint};
+use crate::bitmath_func::has_bit;
 use crate::map_func::World;
 use crate::services::Services;
-use crate::station_cmd::CommandServicesTable;
 use crate::station_type::{StationFacility, StationID, StationType};
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
@@ -22,16 +21,14 @@ use crate::town_type::TownHandle;
 
 impl Waypoint {
     /// `Waypoint::GetTileArea`: get the tile area for a given station type.
-    #[expect(unsafe_code, reason = "a load of the shell's live road waypoint area")]
-    pub(crate) fn get_tile_area(
-        wp: *mut BaseStation,
-        r#type: StationType,
-        commands: &CommandServicesTable,
-    ) -> TileArea {
+    #[expect(unsafe_code, reason = "a load of the live record's road waypoint area")]
+    pub(crate) fn get_tile_area(wp: *mut BaseStation, r#type: StationType) -> TileArea {
         match r#type {
             StationType::RailWaypoint => base_station_base::train_station(wp),
-            // SAFETY: The accessor returns the live waypoint's member.
-            StationType::RoadWaypoint => unsafe { (commands.road_waypoint_tile_area)(wp).read() },
+            // SAFETY: The accessor addresses the live record's member.
+            StationType::RoadWaypoint => unsafe {
+                base_station_base::road_waypoint_area(wp).read()
+            },
             StationType::Buoy => TileArea::new(base_station_base::xy(wp), 1, 1),
             _ => crate::services_assert::not_reached(),
         }
@@ -44,6 +41,20 @@ impl Waypoint {
             && train_station.w == 1
             && train_station.h == 1
     }
+}
+
+/// `WaypointFlags::WPF_ROAD`: this is a road waypoint.
+const WPF_ROAD: u8 = 0;
+
+/// `HasBit(wp->waypoint_flags, WPF_ROAD)`.
+pub(crate) fn is_road(wp: *const BaseStation) -> bool {
+    has_bit(base_station_base::waypoint_flags(wp), WPF_ROAD)
+}
+
+/// `SetBit(wp->waypoint_flags, WPF_ROAD)`.
+pub(crate) fn set_road(wp: *mut BaseStation) {
+    let flags = base_station_base::waypoint_flags(wp);
+    base_station_base::set_waypoint_flags(wp, flags | 1 << WPF_ROAD);
 }
 
 /// A live waypoint's record, as `MakeDefaultName` takes a `Waypoint *`.

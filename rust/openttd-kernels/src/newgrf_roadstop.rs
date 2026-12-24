@@ -131,10 +131,6 @@ impl crate::engine::bindings::CargoGrfPropsSpec for RoadStopSpec {
 /// The road-stop table, which C++ fills.
 #[repr(C)]
 pub struct Services {
-    /// `BaseStation::cached_roadstop_anim_triggers`.
-    pub(crate) cached_roadstop_anim_triggers: extern "C" fn(*mut BaseStation) -> u16,
-    /// `BaseStation::cached_roadstop_cargo_triggers`.
-    pub(crate) cached_roadstop_cargo_triggers: extern "C" fn(*mut BaseStation) -> u64,
     /// `BaseStation::custom_roadstop_tile_data.size()`.
     pub(crate) custom_roadstop_tile_data_size: extern "C" fn(*mut BaseStation) -> usize,
     /// `BaseStation::custom_roadstop_tile_data[index].tile`.
@@ -162,10 +158,6 @@ pub struct Services {
     /// `BaseStation::roadstop_speclist[index].spec`.
     pub(crate) roadstop_speclist_spec:
         extern "C" fn(*mut BaseStation, usize) -> *const RoadStopSpec,
-    /// Store `BaseStation::cached_roadstop_anim_triggers`.
-    pub(crate) set_cached_roadstop_anim_triggers: extern "C" fn(*mut BaseStation, u16),
-    /// Store `BaseStation::cached_roadstop_cargo_triggers`.
-    pub(crate) set_cached_roadstop_cargo_triggers: extern "C" fn(*mut BaseStation, u64),
     /// `BaseStation::SetRoadStopAnimationFrame`: whether the frame changed.
     pub(crate) set_road_stop_animation_frame: extern "C" fn(*mut BaseStation, u32, u8) -> bool,
     /// `BaseStation::SetRoadStopRandomBits`.
@@ -219,21 +211,6 @@ impl Services {
         // SAFETY: C++ points it at the process-lifetime shared table.
         unsafe { &*self.shared }
     }
-    /// `BaseStation::cached_roadstop_anim_triggers`.
-    pub(crate) fn cached_roadstop_anim_triggers(
-        &self,
-        st: *mut BaseStation,
-    ) -> StationAnimationTriggers {
-        StationAnimationTriggers::from_base((self.cached_roadstop_anim_triggers)(st))
-    }
-    /// Store `BaseStation::cached_roadstop_anim_triggers`.
-    pub(crate) fn set_cached_roadstop_anim_triggers(
-        &self,
-        st: *mut BaseStation,
-        triggers: StationAnimationTriggers,
-    ) {
-        (self.set_cached_roadstop_anim_triggers)(st, triggers.base());
-    }
 }
 
 /// `IsCustomRoadStopSpecIndex`: is there a custom road stop spec on this tile?
@@ -278,7 +255,7 @@ pub(crate) unsafe fn get_random_bits(scope: *const RoadStopScopeResolver) -> u32
         return 0;
     }
 
-    let mut bits = u32::from((crate::newgrf_station::services().random_bits)(st));
+    let mut bits = u32::from(base_station_base::random_bits(st));
     if tile != TileIndex::INVALID_TILE && Station::is_expected(st) {
         bits |= u32::from((services().get_road_stop_random_bits)(st, tile.base())) << 16;
     }
@@ -309,9 +286,7 @@ pub(crate) unsafe fn get_random_triggers(scope: *const RoadStopScopeResolver) ->
     if st.is_null() {
         0
     } else {
-        u32::from((crate::newgrf_station::services().waiting_random_triggers)(
-            st,
-        ))
+        u32::from(base_station_base::waiting_random_triggers(st).base())
     }
 }
 
@@ -1202,7 +1177,7 @@ pub(crate) fn trigger_road_stop_animation(
 
     /* Check the cached animation trigger bitmask to see if we need
      * to bother with any further processing. */
-    if !s.cached_roadstop_anim_triggers(st).test(trigger) {
+    if !base_station_base::cached_roadstop_anim_triggers(st).test(trigger) {
         return;
     }
 
@@ -1286,8 +1261,7 @@ pub(crate) fn trigger_road_stop_randomisation(
      * Note: cached_roadstop_cargo_triggers must be non-zero even for cargo-independent triggers. */
     // `st->cached_roadstop_cargo_triggers`, read once for both tests: nothing between them
     // writes it.
-    let cached_roadstop_cargo_triggers =
-        CargoTypes::from_base((s.cached_roadstop_cargo_triggers)(st));
+    let cached_roadstop_cargo_triggers = base_station_base::cached_roadstop_cargo_triggers(st);
     if cached_roadstop_cargo_triggers == CargoTypes::from_base(0) {
         return;
     }
@@ -1296,11 +1270,9 @@ pub(crate) fn trigger_road_stop_randomisation(
     }
 
     let shared = s.shared();
-    let station = crate::newgrf_station::services();
-    let mut waiting_random_triggers =
-        StationRandomTriggers::from_base((station.waiting_random_triggers)(st));
+    let mut waiting_random_triggers = base_station_base::waiting_random_triggers(st);
     waiting_random_triggers.set(trigger);
-    (station.set_waiting_random_triggers)(st, waiting_random_triggers.base());
+    base_station_base::set_waiting_random_triggers(st, waiting_random_triggers);
 
     let mut whole_reseed: u32 = 0;
 
@@ -1340,10 +1312,7 @@ pub(crate) fn trigger_road_stop_randomisation(
                 0,
                 0,
             );
-            object.set_waiting_random_triggers(StationRandomTriggers::from_base((station
-                .waiting_random_triggers)(
-                st
-            )));
+            object.set_waiting_random_triggers(base_station_base::waiting_random_triggers(st));
 
             object.resolve_rerandomisation();
 
@@ -1375,14 +1344,16 @@ pub(crate) fn trigger_road_stop_randomisation(
     }
 
     /* Update whole station random bits */
-    let mut waiting_random_triggers =
-        StationRandomTriggers::from_base((station.waiting_random_triggers)(st));
+    let mut waiting_random_triggers = base_station_base::waiting_random_triggers(st);
     waiting_random_triggers.reset(used_random_triggers);
-    (station.set_waiting_random_triggers)(st, waiting_random_triggers.base());
+    base_station_base::set_waiting_random_triggers(st, waiting_random_triggers);
     if (whole_reseed & 0xFFFF) != 0 {
-        (station.set_random_bits)(st, (station.random_bits)(st) & !whole_reseed as u16);
+        base_station_base::set_random_bits(
+            st,
+            base_station_base::random_bits(st) & !whole_reseed as u16,
+        );
         let random = shared.random() & whole_reseed;
-        (station.set_random_bits)(st, (station.random_bits)(st) | random as u16);
+        base_station_base::set_random_bits(st, base_station_base::random_bits(st) | random as u16);
     }
 }
 
@@ -1570,8 +1541,11 @@ pub(crate) fn deallocate_spec_from_road_stop(st: *mut BaseStation, specindex: u8
             (s.roadstop_speclist_resize)(st, num_specs + 1);
         } else {
             (s.roadstop_speclist_clear)(st);
-            s.set_cached_roadstop_anim_triggers(st, StationAnimationTriggers::EMPTY);
-            (s.set_cached_roadstop_cargo_triggers)(st, 0);
+            base_station_base::set_cached_roadstop_anim_triggers(
+                st,
+                StationAnimationTriggers::EMPTY,
+            );
+            base_station_base::set_cached_roadstop_cargo_triggers(st, CargoTypes::from_base(0));
             return;
         }
     }
@@ -1594,8 +1568,8 @@ pub extern "C" fn openttd_rust_roadstop_deallocate(st: *mut BaseStation, specind
 )]
 pub(crate) fn road_stop_update_cached_triggers(st: *mut BaseStation) {
     let s = services();
-    s.set_cached_roadstop_anim_triggers(st, StationAnimationTriggers::EMPTY);
-    (s.set_cached_roadstop_cargo_triggers)(st, 0);
+    base_station_base::set_cached_roadstop_anim_triggers(st, StationAnimationTriggers::EMPTY);
+    base_station_base::set_cached_roadstop_cargo_triggers(st, CargoTypes::from_base(0));
 
     /* Combine animation trigger bitmask for all road stop specs
      * of this station. */
@@ -1604,14 +1578,17 @@ pub(crate) fn road_stop_update_cached_triggers(st: *mut BaseStation) {
         if spec.is_null() {
             continue;
         }
-        s.set_cached_roadstop_anim_triggers(
+        base_station_base::set_cached_roadstop_anim_triggers(
             st,
-            s.cached_roadstop_anim_triggers(st)
+            base_station_base::cached_roadstop_anim_triggers(st)
                 .with(read_field!(spec, animation.triggers)),
         );
-        (s.set_cached_roadstop_cargo_triggers)(
+        base_station_base::set_cached_roadstop_cargo_triggers(
             st,
-            (s.cached_roadstop_cargo_triggers)(st) | read_field!(spec, cargo_triggers).base(),
+            CargoTypes::from_base(
+                base_station_base::cached_roadstop_cargo_triggers(st).base()
+                    | read_field!(spec, cargo_triggers).base(),
+            ),
         );
     }
 }
@@ -1626,8 +1603,8 @@ pub extern "C" fn openttd_rust_roadstop_cache(st: *mut BaseStation) {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRoadStopResolverServices" ["roadstop_resolver"] => Services {
-        cached_roadstop_anim_triggers,
-        cached_roadstop_cargo_triggers,
+
+
         custom_roadstop_tile_data_size,
         custom_roadstop_tile_data_tile,
         existing_town,
@@ -1641,8 +1618,8 @@ crate::abi::layouts! {
         roadstop_speclist_resize,
         roadstop_speclist_size,
         roadstop_speclist_spec,
-        set_cached_roadstop_anim_triggers,
-        set_cached_roadstop_cargo_triggers,
+
+
         set_road_stop_animation_frame,
         set_road_stop_random_bits,
         set_roadstop_speclist,

@@ -6,8 +6,6 @@
 #include "roadstop_resolver_ffi.h"
 struct Town;
 struct OpenTTDRoadStopResolverServices {
-	uint16_t (*cached_roadstop_anim_triggers)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(cached_roadstop_anim_triggers);
-	CargoTypes (*cached_roadstop_cargo_triggers)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(cached_roadstop_cargo_triggers);
 	size_t (*custom_roadstop_tile_data_size)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(custom_roadstop_tile_data_size);
 	uint32_t (*custom_roadstop_tile_data_tile)(OpenTTDBaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(custom_roadstop_tile_data_tile);
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
@@ -21,8 +19,6 @@ struct OpenTTDRoadStopResolverServices {
 	void (*roadstop_speclist_resize)(OpenTTDBaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(roadstop_speclist_resize);
 	size_t (*roadstop_speclist_size)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(roadstop_speclist_size);
 	const RoadStopSpec *(*roadstop_speclist_spec)(const OpenTTDBaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(roadstop_speclist_spec);
-	void (*set_cached_roadstop_anim_triggers)(OpenTTDBaseStation *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_cached_roadstop_anim_triggers);
-	void (*set_cached_roadstop_cargo_triggers)(OpenTTDBaseStation *, CargoTypes) noexcept OPENTTD_SERVICE_DEFAULT(set_cached_roadstop_cargo_triggers);
 	bool (*set_road_stop_animation_frame)(OpenTTDBaseStation *, uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_road_stop_animation_frame);
 	void (*set_road_stop_random_bits)(OpenTTDBaseStation *, uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_road_stop_random_bits);
 	void (*set_roadstop_speclist)(OpenTTDBaseStation *, size_t, const RoadStopSpec *, uint32_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_roadstop_speclist);

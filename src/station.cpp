@@ -210,7 +210,6 @@ const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcep
 		.town = &GetRustTownServices(),
 		.station = &GetRustStationServices(),
 		.visits = &GetRustVehicleVisits(),
-		.associated_industry = RustStationAssociatedIndustry,
 		.modified_catchment = RustModifiedCatchment,
 		.spread = RustStationSpread,
 	};
@@ -232,9 +231,7 @@ const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcep
 {
 	static const OpenTTDStationLifecycleServices services{
 		.catchment = &GetRustStationCatchmentServices(),
-		.industry_type = RustStationIndustryType,
 		.remove_sign = [](uint16_t id) noexcept { _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(StationID{id})); },
-		.set_industry_type = RustStationSetIndustryType,
 		.shared = &GetRustSharedServices(),
 		.sign_valid = RustStationSignValid,
 	};

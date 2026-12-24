@@ -29,6 +29,8 @@ use crate::industrytype::NativeVec;
 use crate::map_func::Map;
 use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
+use crate::station_base::{Airport, get_primary_road_stop};
+use crate::station_type::RoadStopType;
 use crate::station_type::StationID;
 use crate::station_type::{
     CA_BUS, CA_DOCK, CA_NONE, CA_TRAIN, CA_TRUCK, CA_UNMODIFIED, MAX_CATCHMENT, StationType,
@@ -405,7 +407,6 @@ pub struct CatchmentServices {
     pub station: *const crate::station_service::World,
     /// `MoveGoodsToStation`'s vehicle visit services.
     pub visits: *const crate::vehicle::visits::Services,
-    pub associated_industry: extern "C" fn(*mut BaseStation) -> *mut Industry,
     pub modified_catchment: extern "C" fn() -> bool,
     pub spread: extern "C" fn() -> u8,
 }
@@ -503,22 +504,19 @@ fn airport_catchment(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
 /// `Station::GetCatchmentRadius`: determines the catchment radius of the
 /// station.
 pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
-    // SAFETY: The shared table returns the process-lifetime station command table.
-    let commands = unsafe { &*(c.s.station_commands)() };
-    let has_stops = |truck| !crate::road_stop::primary_road_stop(c.s, st, truck).is_null();
+    let has_stops = |r#type| !get_primary_road_stop(st, r#type).is_null();
     let has_train = || base_station_base::train_station(st).tile != TileIndex::INVALID_TILE;
     let has_ship = || {
-        crate::raw_field::read_field!((commands.ship_station_area)(st), tile)
+        crate::raw_field::read_field!(base_station_base::ship_station(st), tile)
             != TileIndex::INVALID_TILE
     };
-    let has_airport =
-        || TileIndex::from_base((commands.airport_tile)(st)) != TileIndex::INVALID_TILE;
+    let has_airport = || Airport::tile(st) != TileIndex::INVALID_TILE;
     let mut ret = CA_NONE;
     if (c.c.modified_catchment)() {
-        if has_stops(false) {
+        if has_stops(RoadStopType::Bus) {
             ret = ret.max(CA_BUS);
         }
-        if has_stops(true) {
+        if has_stops(RoadStopType::Truck) {
             ret = ret.max(CA_TRUCK);
         }
         if has_train() {
@@ -530,7 +528,12 @@ pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
         if has_airport() {
             ret = ret.max(airport_catchment(st, c));
         }
-    } else if has_stops(false) || has_stops(true) || has_train() || has_ship() || has_airport() {
+    } else if has_stops(RoadStopType::Bus)
+        || has_stops(RoadStopType::Truck)
+        || has_train()
+        || has_ship()
+        || has_airport()
+    {
         ret = CA_UNMODIFIED;
     }
     ret
@@ -678,7 +681,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         unsafe { (*catchment(st)).tiles.reset() };
         return;
     }
-    let industry = (c.c.associated_industry)(st);
+    let industry = base_station_base::industry(st);
     if !c.s.settings().station_serve_neutral() && !industry.is_null() {
         // The station is associated with an industry, so it only delivers there.
         let location = crate::industry::location(industry);
@@ -833,7 +836,7 @@ pub(crate) fn for_all_stations_around_tiles(
             continue; // Waypoint.
         }
         /* Check if station is attached to an industry */
-        if !c.s.settings().station_serve_neutral() && !(c.c.associated_industry)(st).is_null() {
+        if !c.s.settings().station_serve_neutral() && !base_station_base::industry(st).is_null() {
             continue;
         }
         for tile in ta.tiles(c.map) {
@@ -1213,7 +1216,7 @@ crate::abi::layouts! {
         town,
         station,
         visits,
-        associated_industry,
+
         modified_catchment,
         spread,
     };

@@ -8,6 +8,7 @@
     clippy::missing_safety_doc,
     clippy::cast_possible_truncation
 )]
+use crate::base_station_base;
 use crate::base_station_base::BaseStation;
 use crate::cargo_type::CargoTypes;
 use crate::newgrf_station::NUM_STATIONSSPECS_PER_STATION;
@@ -22,8 +23,6 @@ pub struct Vacancy {
 }
 #[repr(C)]
 pub struct Services {
-    /// `st->cached_anim_triggers.Set(triggers)`, with a spec's `animation.triggers`.
-    pub(crate) rail_triggers: extern "C" fn(*mut BaseStation, u16),
     /// The rail resolver services, for the cached and spec cargo triggers.
     resolver: *const crate::newgrf_station::Services,
     shared: *const crate::services::Services,
@@ -34,8 +33,6 @@ pub struct Services {
     clear: unsafe extern "C" fn(*mut BaseStation),
     set_slot: unsafe extern "C" fn(*mut BaseStation, u8, *const StationSpec, u32, u16),
     rebind: unsafe extern "C" fn(*mut BaseStation, usize, *const StationSpec),
-    set_cached: unsafe extern "C" fn(*mut BaseStation, u16, u64),
-    set_cached_cargo: unsafe extern "C" fn(*mut BaseStation, u64),
 }
 /// `AllocateSpecToStation`: allocate a `StationSpec` to a station. `valid ==
 /// false` is `std::nullopt`, no free slot; the index is in `value` otherwise.
@@ -95,14 +92,8 @@ pub(crate) fn allocate(
 /// for a station.
 pub(crate) fn cache(native: *const Services, st: *mut BaseStation) {
     let s = unsafe { &*native };
-    // `cached_anim_triggers = {}` and `cached_cargo_triggers = 0`.
-    unsafe {
-        (s.set_cached)(
-            st,
-            StationAnimationTriggers::EMPTY.base(),
-            CargoTypes::from_base(0).base(),
-        );
-    }
+    base_station_base::set_cached_anim_triggers(st, StationAnimationTriggers::EMPTY);
+    base_station_base::set_cached_cargo_triggers(st, CargoTypes::from_base(0));
     /* Combine animation trigger bitmask for all station specs
      * of this station. */
     for i in 0..unsafe { (s.count)(st) } {
@@ -111,16 +102,18 @@ pub(crate) fn cache(native: *const Services, st: *mut BaseStation) {
             continue;
         }
         // SAFETY: A slot's non-null spec is live.
-        (s.rail_triggers)(st, unsafe { (*spec).animation.triggers }.base());
-        // `cached_cargo_triggers |= spec->cargo_triggers`: the right operand
-        // is read before the cached field.
-        let resolver = unsafe { &*s.resolver };
+        let triggers = unsafe { (*spec).animation.triggers };
+        base_station_base::set_cached_anim_triggers(
+            st,
+            base_station_base::cached_anim_triggers(st).with(triggers),
+        );
         // SAFETY: As above.
         let cargo = unsafe { (*spec).cargo_triggers };
-        let cached = CargoTypes::from_base((resolver.cached_cargo_triggers)(st));
-        unsafe {
-            (s.set_cached_cargo)(st, cached.base() | cargo.base());
-        }
+        let cached = base_station_base::cached_cargo_triggers(st);
+        base_station_base::set_cached_cargo_triggers(
+            st,
+            CargoTypes::from_base(cached.base() | cargo.base()),
+        );
     }
 }
 /// `AssignSpecToStation`: assign a previously allocated `StationSpec` spec
@@ -194,12 +187,9 @@ pub(crate) fn deallocate(native: *const Services, st: *mut BaseStation, index: u
         } else {
             unsafe {
                 (s.clear)(st);
-                (s.set_cached)(
-                    st,
-                    StationAnimationTriggers::EMPTY.base(),
-                    CargoTypes::from_base(0).base(),
-                );
             }
+            base_station_base::set_cached_anim_triggers(st, StationAnimationTriggers::EMPTY);
+            base_station_base::set_cached_cargo_triggers(st, CargoTypes::from_base(0));
             return;
         }
     }
@@ -264,5 +254,5 @@ pub unsafe extern "C" fn openttd_rust_station_spec_rebind(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationSpecVacancy" ["station_service"] => Vacancy { spec, grfid };
-    "OpenTTDStationAssociationServices" ["station_service"] => Services { rail_triggers, resolver, shared, count, vacancy, spec, resize, clear, set_slot, rebind, set_cached, set_cached_cargo };
+    "OpenTTDStationAssociationServices" ["station_service"] => Services { resolver, shared, count, vacancy, spec, resize, clear, set_slot, rebind };
 }
