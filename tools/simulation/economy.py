@@ -26,47 +26,34 @@ class Scenario(core.Scenario):
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    return (
-        [
-            Scenario(
-                name="economy-cargo-profit",
-                kind="save",
-                save=str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-                engines="cargo-profit-reload",
-                short_checkpoint=True,
-                ticks=1,
+    return [
+        {
+            "name": f"economy-{mode}",
+            "kind": "save",
+            "save": str(ROOT / "migration/saves/grok-159-001.sav"),
+            "snapshot_minimum": 0 if mode == "stockpile" else 2,
+            "short_checkpoint": mode == "stockpile",
+            "console": (
+                ["setting order.gradual_loading 0"] if mode == "stockpile" else []
             )
-        ]
-        + [
-            {
-                "name": f"economy-{mode}",
-                "kind": "save",
-                "save": str(ROOT / "migration/saves/grok-159-001.sav"),
-                "snapshot_minimum": 0 if mode == "stockpile" else 2,
-                "short_checkpoint": mode == "stockpile",
-                "console": (
-                    ["setting order.gradual_loading 0"] if mode == "stockpile" else []
-                )
-                + DISTRIBUTIONS["cargodist" if mode == "cargodist" else "manual"],
-                "economy": mode,
-                "ticks": 32
-                if mode == "stockpile"
-                else (12 if soak else 4) * SNAPSHOT_TICKS,
-            }
-            for mode in ("manual", "cargodist", "stockpile")
-        ]
-        + [
-            Scenario(
-                name="subsidies-" + mode,
-                kind="save",
-                save=str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-                engines="subsidies" + ("-reload" if mode == "reload" else ""),
-                short_checkpoint=True,
-                ticks=1,
-            )
-            for mode in ("control", "reload")
-        ]
-    )
+            + DISTRIBUTIONS["cargodist" if mode == "cargodist" else "manual"],
+            "economy": mode,
+            "ticks": 32
+            if mode == "stockpile"
+            else (12 if soak else 4) * SNAPSHOT_TICKS,
+        }
+        for mode in ("manual", "cargodist", "stockpile")
+    ] + [
+        Scenario(
+            name="subsidies-" + mode,
+            kind="save",
+            save=str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
+            engines="subsidies" + ("-reload" if mode == "reload" else ""),
+            short_checkpoint=True,
+            ticks=1,
+        )
+        for mode in ("control", "reload")
+    ]
 
 
 def pending(chunks: Chunks) -> int | None:
@@ -274,11 +261,6 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    if scenario.get("engines") == "monitors":
-        if not run["snapshots"] or any(
-            read_save(run["snapshots"][-1])[cid]["elements"] for cid in ("CMDL", "CMPU")
-        ):
-            raise RuntimeError("InitializeEconomy did not clear both monitor maps")
     if "economy" not in scenario or not run["snapshots"]:
         return
     saved = [read_save(p) for p in run["snapshots"]]

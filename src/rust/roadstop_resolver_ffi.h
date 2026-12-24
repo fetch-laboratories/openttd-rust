@@ -24,9 +24,7 @@ void openttd_rust_animate_roadstop(uint32_t);
 void openttd_rust_trigger_roadstop(OpenTTDBaseStation *, uint32_t, uint8_t, uint8_t);
 void openttd_rust_roadstop_randomise(OpenTTDBaseStation *, uint32_t, uint8_t, uint8_t);
 const RoadStopSpec *openttd_rust_roadstop_spec(uint32_t);
-int16_t openttd_rust_roadstop_allocate(const RoadStopSpec *, OpenTTDBaseStation *);
 void openttd_rust_roadstop_assign(const RoadStopSpec *, OpenTTDBaseStation *, uint8_t);
-void openttd_rust_roadstop_deallocate(OpenTTDBaseStation *, uint8_t);
 void openttd_rust_roadstop_cache(OpenTTDBaseStation *);
 }
 #endif

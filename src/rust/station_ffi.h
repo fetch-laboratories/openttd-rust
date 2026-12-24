@@ -15,6 +15,5 @@ struct OpenTTDStationSpecIndex { uint8_t value; bool valid; };
 struct OpenTTDBaseStation; ///< The record of a station or waypoint, defined once in Rust (`base_station_base.rs`).
 
 /** Rust-owned queue node; identity remains valid until the node is erased. */
-struct OpenTTDStationQueueEntry;
 
 #endif /* RUST_STATION_FFI_H */

@@ -752,6 +752,9 @@ crate::abi::layouts! {
     };
 }
 
+#[cfg(test)]
+mod delivery_tests;
+
 /// `GetTransportedGoodsIncome` and `CargoPayment::PayTransfer` over the retired
 /// `tools/migration/cargo-income-gap.cpp` domain (#736 F), against its original-only capture
 /// in `cargo_payment/income-oracle.txt`.

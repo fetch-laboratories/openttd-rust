@@ -3260,20 +3260,6 @@ pub(crate) fn tick(
 ) -> bool {
     tick_part(Part::of(v), leaves, road)
 }
-/// `RoadVehicle::Tick` for the kept native fixture `tools/simulation/station-spatial-console.hpp`;
-/// it leaves with that fixture.
-/// # Safety
-/// A live record and road owner pair, the static tables and the native command slot for
-/// this synchronous call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_tick_abi(
-    v: VehicleRef,
-    state: *mut State,
-    leaves: *const Leaves,
-    road: *mut crate::road_cmd::CommandSlot,
-) -> u8 {
-    u8::from(tick_part(Part::new(v, state), leaves, road))
-}
 /// `IndividualRoadVehicleController`, for Rust callers outside a road vehicle entry; `road` is
 /// the caller's native command slot.
 pub(crate) fn individual_road_vehicle_controller(
@@ -3300,7 +3286,7 @@ pub(crate) unsafe fn crash(leaves: &Leaves, v: VehicleRef, s: *mut State, floode
 }
 /// `RoadVehUpdateCache`.
 /// # Safety
-/// As [`openttd_rust_road_tick_abi`].
+/// A live record and road owner pair and the static tables for this synchronous call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_road_update_cache(
     v: VehicleRef,
@@ -3361,7 +3347,7 @@ pub(crate) fn get_running_cost(v: VehicleRef, leaves: &Leaves) -> i64 {
 }
 /// `RoadVehicle::GetCurrentMaxSpeed`.
 /// # Safety
-/// As [`openttd_rust_road_tick_abi`].
+/// A live record and road owner pair and the static tables for this synchronous call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_road_max_speed(
     v: VehicleRef,
@@ -3426,7 +3412,7 @@ pub unsafe extern "C" fn openttd_rust_road_turn(
 }
 /// `RoadVehicle::GetVehicleTrackdir`.
 /// # Safety
-/// As [`openttd_rust_road_tick_abi`].
+/// A live record and road owner pair and the static tables for this synchronous call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_road_trackdir(
     v: VehicleRef,

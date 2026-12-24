@@ -67,7 +67,6 @@ template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
 template <class T> static auto &CompanyMembers(T *c) { return *c; }
 #endif
 #include "subsidies-console.inc"
-#include "cargomonitor-console.inc"
 #include "cargo-registry-console.inc"
 #include "engine-types-console.inc"
 #include "engine-loading-console.inc"
@@ -84,13 +83,11 @@ static bool EnginesScenario(std::span<std::string_view> args)
 	}
 	if ((args[1].starts_with("loading") || args[1].starts_with("properties"))) return LoadingScenario(args);
 	if (args[1] == "cargo-registry") return CargoRegistryScenario(args);
-	if (args[1] == "cargo-profit" || args[1] == "cargo-rating") {
-		if (args[1] == "cargo-profit") CargoProfitFixture(); else CargoRatingFixture();
-		if (args.size() == 3 && SaveOrLoad(args[2], SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) != SL_OK) FixtureAbort(__LINE__);
-		return true;
-	}
 	if (args[1].starts_with("types")) return TypesScenario(args);
-	if (args[1].starts_with("monitors")) return MonitorScenario(args);
+	if (args[1] == "monitors-capture") {
+		if (SaveOrLoad(args[2], SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) != SL_OK) FixtureAbort(__LINE__);
+		fmt::print(stderr, "MONITOR captured true\n"); return true;
+	}
 	if (args[1].starts_with("subsidies")) return SubsidyScenario(args);
 	Company *c = nullptr;
 	for (Vehicle *v : Vehicle::Iterate()) if (FIXTURE_GET(v, Type, type) == VEH_TRAIN && v->GetEngine()->CanCarryCargo()) { c = Company::Get(FIXTURE_GET(v, Owner, owner)); break; }

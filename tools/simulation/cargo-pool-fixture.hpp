@@ -9,7 +9,7 @@
  * CargoPacket::UpdateLoadingTile, FixturePacketSource and FixturePacketPeriods its getters,
  * FixtureRoadStops RoadStop::Iterate, FixtureStopEntry RoadStop::GetEntry, FixtureLeaveStop
  * RoadStop::Leave, and FixtureTruncateCargo empties a vehicle's or a station's cargo list. The candidate's
- * production functions serve wherever C++ has one. The header retires with its last user (#634).
+ * production functions serve wherever C++ has one. The header retires with its last user (#736).
  */
 #ifndef CARGO_POOL_FIXTURE_HPP
 #define CARGO_POOL_FIXTURE_HPP

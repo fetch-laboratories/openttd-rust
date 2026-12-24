@@ -41,6 +41,27 @@ static void CargoFixtureBuildInverse()
 	BuildCargoTranslationMap();
 #endif
 }
+struct CargoNullSpriteResult final : FixtureNativeSpriteGroup {
+	ResolverResult Resolve(ResolverObject &) const override { return static_cast<const ResultSpriteGroup *>(nullptr); }
+};
+/** GetCustomCargoSprite over a cargo's group, whose callers are the windows. */
+static void CargoSpriteFixture()
+{
+	CargoSpec *cs = CargoSpec::Get(GetCargoTypeByLabel(CT_COAL));
+	CargoSpec saved = *cs;
+	FixtureGRFFile file; file.grf_version = 8;
+	cs->grffile = &file;
+	FixtureStack<CallbackResultSpriteGroup> result(0x4001); cs->group = FixtureBase(&result);
+	CARGO_REQUIRE(GetCustomCargoSprite(cs) == 0);
+	cs->group = nullptr;
+	CARGO_REQUIRE(GetCustomCargoSprite(cs) == 0);
+	CargoNullSpriteResult null_sprite; cs->group = &null_sprite;
+	CARGO_REQUIRE(GetCustomCargoSprite(cs) == 0);
+	FixtureStack<ResultSpriteGroup> sprite(17, 0); cs->group = FixtureBase(&sprite);
+	CARGO_REQUIRE(GetCustomCargoSprite(cs) == 0); sprite.num_sprites = 1;
+	CARGO_REQUIRE(GetCustomCargoSprite(cs) == 17);
+	*cs = saved;
+}
 static bool CargoRegistryScenario(std::span<std::string_view> args)
 {
 	if (args[1] != "cargo-registry") return false;
@@ -113,109 +134,8 @@ static bool CargoRegistryScenario(std::span<std::string_view> args)
 	}
 	_cur_gps.grffile = saved_file;
 	ReloadNewGRFData(); CargoSnapshot("reloaded");
+	CargoSpriteFixture();
 	fmt::print(stderr, "CARGO registry-controls true\n");
 	return true;
-}
-struct CargoNullSpriteResult final : FixtureNativeSpriteGroup {
-	ResolverResult Resolve(ResolverObject &) const override { return static_cast<const ResultSpriteGroup *>(nullptr); }
-};
-static void CargoProfitFixture()
-{
-	CargoType cargo = GetCargoTypeByLabel(CT_COAL);
-	CARGO_REQUIRE(cargo != INVALID_CARGO);
-	CargoSpec *cs = CargoSpec::Get(cargo);
-	CargoSpec saved = *cs;
-	FixtureGRFFile file; file.grf_version = 8;
-	FixtureStack<CallbackResultSpriteGroup> result(0x4001);
-	FixtureStack<DeterministicSpriteGroup> program; program.size = DSG_SIZE_DWORD; program.var_scope = VSG_SCOPE_SELF;
-	auto read = [](uint8_t variable, uint32_t mask = UINT32_MAX, DeterministicSpriteGroupAdjustOperation op = DSGA_OP_RST) { return DeterministicSpriteGroupAdjust{.operation = op, .type = DSGA_TYPE_NONE, .variable = variable, .parameter = 0, .shift_num = 0, .and_mask = mask}; };
-	FixtureAssign(program.adjusts, {read(0x18), read(0x1A, 0x100, DSGA_OP_STO), read(0x10), read(0x1A, 0x101, DSGA_OP_STO), read(0x0C), read(0x1A, 0x102, DSGA_OP_STO)});
-	program.default_result = {false, FixtureBase(&result)};
-	cs->grffile = &file; cs->group = FixtureBase(&program); cs->callback_mask.Set(CargoCallbackMask::ProfitCalc);
-	FixtureNfoLine(&program) = 467;
-	_newgrf_profilers.emplace_back(&file); _newgrf_profilers.back().Start();
-	Randomizer before = _random;
-	Money income = GetTransportedGoodsIncome(31, 17, 5, cargo);
-	const auto &profile = _newgrf_profilers.back();
-	CARGO_REQUIRE(profile.calls.size() == 1 && profile.calls[0].feat == GSF_CARGOES && profile.calls[0].item == cs->label.base() && profile.calls[0].cb == CBID_CARGO_PROFIT_CALC && profile.calls[0].result == 0x4001);
-	fmt::print(stderr, "CARGO identity {} {} {} {}\n", profile.calls[0].root_sprite, profile.calls[0].item, uint(profile.calls[0].feat), uint(profile.calls[0].cb));
-	_newgrf_profilers.back().Abort(); _newgrf_profilers.pop_back();
-	ResolverObject observer(nullptr);
-	fmt::print(stderr, "CARGO profit {} {} {} {} {} {}\n", income.base(), observer.GetRegister(0x100), observer.GetRegister(0x101), observer.GetRegister(0x102), _random.state[0], _random.state[1]);
-	CARGO_REQUIRE(observer.GetRegister(0x100) == (17 | (31 << 16) | (5 << 24)) && observer.GetRegister(0x101) == 0 && observer.GetRegister(0x102) == CBID_CARGO_PROFIT_CALC);
-	CARGO_REQUIRE(_random.state[0] == before.state[0] && _random.state[1] == before.state[1]);
-	CARGO_REQUIRE(GetCustomCargoSprite(cs) == 0);
-	std::array<int32_t, 3> regs{-1, -2, -3};
-	CARGO_REQUIRE(GetCargoCallback(CBID_CARGO_PROFIT_CALC, 7, 19, cs, regs) == 0x4001 && regs[0] == 19 && regs[1] == 7 && regs[2] == CBID_CARGO_PROFIT_CALC);
-	Vehicle *front = nullptr;
-	for (Vehicle *v : Vehicle::Iterate()) if (v->IsPrimaryVehicle() && FIXTURE_FIELD(v, cargo_payment) == nullptr && Station::IsValidID(FIXTURE_GET(v, LastStationVisited, last_station_visited))) { front = v; break; }
-	CARGO_REQUIRE(front != nullptr);
-	Station *station = Station::Get(FIXTURE_GET(front, LastStationVisited, last_station_visited));
-	SubsidyClean(); SetBit(FIXTURE_FIELD(station, always_accepted), cargo);
-	CARGO_REQUIRE(FixtureCanAllocatePayment() && FixtureCanAllocatePackets());
-	auto *packet = FixtureNewPacket(station->index, 31, {FIXTURE_FIELD(station, town)->index, SourceType::Town}); FixtureLoadPacket(packet, FIXTURE_FIELD(station, xy));
-	auto *payment = FixtureNewPayment(front);
-	TileIndex destination = TileXY((TileX(FIXTURE_FIELD(station, xy)) + 17) % Map::SizeX(), TileY(FIXTURE_FIELD(station, xy)));
-	observer.SetRegister(0x102, -1);
-#ifdef WITH_RUST
-	/* CargoPayment::PayFinalDelivery, whose body is Rust's. */
-	openttd_rust_cargo_payment_final(CargoStorageServices(), payment, cargo, packet, 31, destination.base());
-#else
-	payment->PayFinalDelivery(cargo, packet, 31, destination);
-#endif
-	CARGO_REQUIRE(payment->route_profit == income && payment->visual_profit == income && observer.GetRegister(0x102) == CBID_CARGO_PROFIT_CALC);
-	fmt::print(stderr, "CARGO delivery {} {} {} {} {} {}\n", payment->route_profit.base(), payment->visual_profit.base(), observer.GetRegister(0x100), observer.GetRegister(0x102), _random.state[0], _random.state[1]);
-	payment->route_profit = payment->visual_profit = payment->visual_transfer = 0; FixtureDeletePayment(payment); FixtureDeletePacket(packet);
-	cs->group = nullptr; regs.fill(-7);
-	CARGO_REQUIRE(GetCargoCallback(CBID_CARGO_PROFIT_CALC, 7, 19, cs, regs) == CALLBACK_FAILED && regs[0] == -7 && GetCustomCargoSprite(cs) == 0);
-	CargoNullSpriteResult null_sprite; cs->group = &null_sprite;
-	CARGO_REQUIRE(GetCustomCargoSprite(cs) == 0 && GetCargoCallback(CBID_CARGO_PROFIT_CALC, 7, 19, cs, regs) == CALLBACK_FAILED && regs[0] == -7);
-	FixtureStack<ResultSpriteGroup> sprite(17, 0); cs->group = FixtureBase(&sprite);
-	CARGO_REQUIRE(GetCustomCargoSprite(cs) == 0); sprite.num_sprites = 1;
-	CARGO_REQUIRE(GetCustomCargoSprite(cs) == 17);
-	*cs = saved;
-	fmt::print(stderr, "CARGO profit-controls true\n");
-}
-#ifdef WITH_RUST
-#include "rust/station_service_ffi.h"
-#include "rust/vehicle_visits_ffi.h"
-#else
-extern void OnTick_Station();
-#endif
-static void CargoRatingFixture()
-{
-	CargoType cargo = GetCargoTypeByLabel(CT_PASSENGERS);
-	CargoSpec *cs = CargoSpec::Get(cargo); CargoSpec saved = *cs;
-	FixtureGRFFile file; file.grf_version = 8;
-	FixtureStack<CallbackResultSpriteGroup> result(255);
-	FixtureStack<DeterministicSpriteGroup> program; program.size = DSG_SIZE_DWORD; program.var_scope = VSG_SCOPE_SELF;
-	auto read = [](uint8_t variable, uint32_t mask = UINT32_MAX, DeterministicSpriteGroupAdjustOperation op = DSGA_OP_RST) { return DeterministicSpriteGroupAdjust{.operation = op, .type = DSGA_TYPE_NONE, .variable = variable, .parameter = 0, .shift_num = 0, .and_mask = mask}; };
-	FixtureAssign(program.adjusts, {read(0x18), read(0x1A, 0x100, DSGA_OP_STO), read(0x10), read(0x1A, 0x101, DSGA_OP_STO), read(0x0C), read(0x1A, 0x102, DSGA_OP_STO)});
-	program.default_result = {false, FixtureBase(&result)};
-	cs->grffile = &file; cs->group = FixtureBase(&program); cs->callback_mask.Set(CargoCallbackMask::StationRatingCalc);
-	Station *station = nullptr;
-	for (Station *st : Station::Iterate()) if (st->IsInUse() && !FIXTURE_FIELD(st, facilities).Test(StationFacility::Waypoint)) { station = st; break; }
-	CARGO_REQUIRE(station != nullptr);
-	Backup<bool> select(_settings_game.order.selectgoods, false);
-	ResolverObject observer(nullptr);
-	for (uint16_t value : std::array<uint16_t, 3>{255, 0x4001, CALLBACK_FAILED}) {
-		result.result = value;
-		for (BaseStation *st : BaseStation::Iterate()) FIXTURE_FIELD(st, delete_ctr) = 0;
-		FIXTURE_FIELD(station, delete_ctr) = Ticks::STATION_RATING_TICKS - 1; FIXTURE_FIELD(station, last_vehicle_type) = VEH_ROAD;
-		auto &ge = FIXTURE_FIELD(station, goods)[cargo]; ge.status.Set(GoodsEntry::State::Rating);
-		ge.rating = 128; ge.time_since_pickup = 4; ge.last_speed = 100; ge.max_waiting_cargo = 321;
-		observer.SetRegister(0x102, -1);
-		Randomizer before = _random;
-#ifdef WITH_RUST
-		FixtureStationTick(GetRustStationServices(), GetRustStationLinks(), GetRustVehicleVisits());
-#else
-		OnTick_Station();
-#endif
-		CARGO_REQUIRE(observer.GetRegister(0x102) == CBID_CARGO_STATION_RATING_CALC && observer.GetRegister(0x101) == 0x11 && observer.GetRegister(0x100) == (5 | (321 << 8) | (100 << 24)));
-		if (value != CALLBACK_FAILED) CARGO_REQUIRE(ge.rating == (value == 255 ? 130 : 126));
-		fmt::print(stderr, "CARGO rating {} {} {} {} {} {} {} {} {}\n", value, ge.rating, observer.GetRegister(0x100), observer.GetRegister(0x101), observer.GetRegister(0x102), before.state[0], before.state[1], _random.state[0], _random.state[1]);
-	}
-	*cs = saved; select.Restore();
-	fmt::print(stderr, "CARGO rating-controls true\n");
 }
 #undef CARGO_REQUIRE

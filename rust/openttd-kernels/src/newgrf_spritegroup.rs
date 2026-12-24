@@ -3199,4 +3199,6 @@ pub(crate) const fn production_group() -> IndustryProductionSpriteGroup {
 }
 
 #[cfg(test)]
+pub(crate) mod fixture;
+#[cfg(test)]
 mod tests;

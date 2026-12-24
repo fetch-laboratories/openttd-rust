@@ -46,15 +46,6 @@
 /** The pool of stations. */
 StationPool _station_pool("Station");
 
-/** The queued vehicle's shell. */
-Vehicle *RustStationLoadingQueue::iterator::operator*() const { return Vehicle::FromRecord(openttd_rust_station_queue_value(this->node)); }
-/**
- * Remove every entry of a vehicle from the loading queue.
- * @param vehicle the vehicle.
- */
-void RustStationLoadingQueue::remove(Vehicle *vehicle) { openttd_rust_station_queue_remove(this->state, RustVehicle(vehicle)); }
-
-
 BaseStation::BaseStation(TileIndex tile) : record(_station_pool, this->index.base(), this, openttd_rust_base_station_new())
 {
 	this->record->index = this->index;

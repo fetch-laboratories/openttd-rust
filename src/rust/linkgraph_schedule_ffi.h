@@ -13,7 +13,6 @@ struct OpenTTDCompanyServices;
 struct OpenTTDStationServices;
 extern "C" {
 void openttd_rust_schedule_run(const OpenTTDScheduleServices *, OpenTTDLinkGraphJobRecord *);
-void openttd_rust_schedule_queue(const OpenTTDScheduleServices *, OpenTTDLiveGraph *);
 void openttd_rust_schedule_clear();
 void openttd_rust_schedule_shift(const OpenTTDScheduleServices *, int32_t);
 /* AfterLoadLinkGraphs, with the company table's network state and the station table. */

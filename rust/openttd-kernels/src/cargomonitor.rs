@@ -12,7 +12,7 @@
 //! operation while it holds the borrow, and none is alive across the walk over a station's nearby
 //! industries.
 use crate::base_station_base::{self, BaseStation};
-use crate::bitmath_func::{gb, has_bit, sb, set_bit};
+use crate::bitmath_func::{gb, sb, set_bit};
 use crate::cargo_type::CargoType;
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::game_state::GameState;
@@ -136,47 +136,6 @@ pub fn encode_cargo_town_monitor(
 )]
 pub fn decode_monitor_company(num: CargoMonitorID) -> CompanyID {
     CompanyID::from_base(gb(num.0, CCB_COMPANY_START, CCB_COMPANY_LENGTH) as u8)
-}
-
-/// `DecodeMonitorCargoType`: extract the cargo type from the cargo monitor `num`.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "`GB(num, CCB_CARGO_TYPE_START, CCB_CARGO_TYPE_LENGTH)` returned as `CargoType`"
-)]
-pub fn decode_monitor_cargo_type(num: CargoMonitorID) -> CargoType {
-    CargoType::from_base(gb(num.0, CCB_CARGO_TYPE_START, CCB_CARGO_TYPE_LENGTH) as u8)
-}
-
-/// `MonitorMonitorsIndustry`: does the cargo number `num` monitor an industry or a town? True
-/// if monitoring an industry, false if monitoring a town.
-pub fn monitor_monitors_industry(num: CargoMonitorID) -> bool {
-    has_bit(num.0, CCB_IS_INDUSTRY_BIT)
-}
-
-/// `DecodeMonitorIndustry`: extract the industry number from the cargo monitor `num`, or
-/// `IndustryID::Invalid()` if the number does not monitor an industry.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "`static_cast<IndustryID>(GB(num, CCB_TOWN_IND_NUMBER_START, CCB_TOWN_IND_NUMBER_LENGTH))`"
-)]
-pub fn decode_monitor_industry(num: CargoMonitorID) -> IndustryID {
-    if !monitor_monitors_industry(num) {
-        return IndustryID::Invalid;
-    }
-    IndustryID::from_base(gb(num.0, CCB_TOWN_IND_NUMBER_START, CCB_TOWN_IND_NUMBER_LENGTH) as u16)
-}
-
-/// `DecodeMonitorTown`: extract the town number from the cargo monitor `num`, or
-/// `TownID::Invalid()` if the number does not monitor a town.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "`static_cast<TownID>(GB(num, CCB_TOWN_IND_NUMBER_START, CCB_TOWN_IND_NUMBER_LENGTH))`"
-)]
-pub fn decode_monitor_town(num: CargoMonitorID) -> TownID {
-    if monitor_monitors_industry(num) {
-        return TownID::Invalid;
-    }
-    TownID::from_base(gb(num.0, CCB_TOWN_IND_NUMBER_START, CCB_TOWN_IND_NUMBER_LENGTH) as u16)
 }
 
 /// `ClearCargoMonitoring`: helper method for `ClearCargoPickupMonitoring` and
@@ -348,30 +307,6 @@ pub extern "C" fn openttd_rust_monitor_encode_town(company: u8, cargo: u8, id: u
         TownID::from_base(id),
     )
     .0
-}
-/// `DecodeMonitorCompany`, for the header.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_monitor_company(key: u32) -> u8 {
-    decode_monitor_company(CargoMonitorID(key)).base()
-}
-/// `DecodeMonitorCargoType`, for the header.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_monitor_cargo(key: u32) -> u8 {
-    decode_monitor_cargo_type(CargoMonitorID(key)).base()
-}
-/// `DecodeMonitorIndustry`, for the header.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_monitor_industry(key: u32) -> u16 {
-    decode_monitor_industry(CargoMonitorID(key)).base()
-}
-/// `DecodeMonitorTown`, for the header.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_monitor_town(key: u32) -> u16 {
-    decode_monitor_town(CargoMonitorID(key)).base()
 }
 /// `ClearCargoPickupMonitoring`.
 #[unsafe(no_mangle)]

@@ -744,6 +744,7 @@ fn after_load_road_stops(s: &Services) {
 mod tests {
     use super::*;
     use crate::map_func::fixture::TestMap;
+    use crate::road_type::{RoadType, RoadTypes};
 
     /// Cleaning the pool frees a drive-through line's shared entries with the line's one
     /// `BaseEntry` stop, wherever it sits among the deleted. A freed index is then reused by a
@@ -812,5 +813,112 @@ mod tests {
             assert!(entries(reused).is_null() && next(reused).is_null());
             ROADSTOP_POOL.clean();
         }
+    }
+
+    /// `Station::GetPrimaryRoadStop` and `RoadStop::GetNextRoadStop` for a road vehicle: a bus
+    /// takes the bus stops and another vehicle the truck stops, in list order. A vehicle of
+    /// another road type finds none. A full bay is still a stop, but not for an articulated
+    /// vehicle, which goes to the drive-through stop behind it.
+    #[test]
+    #[expect(unsafe_code, reason = "edits and frees the test's own vehicles")]
+    fn a_vehicle_finds_the_stops_it_can_use() {
+        use crate::cargotype::{CargoClass, CargoClasses, CargoSpec};
+        use crate::direction_type::{Axis, DiagDirection};
+        use crate::station_map::{MakeDriveThroughRoadStop, MakeRoadStop};
+        use crate::station_type::{StationID, StationType};
+        use crate::vehicle_base::VehicleRecord;
+
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _masks = crate::type_registry::DefaultRoadTypeMasks::new();
+        let cargo = |class| CargoSpec {
+            classes: CargoClasses::from_element(class),
+            ..CargoSpec::DEFAULT
+        };
+        let _registry = crate::cargo_registry::TestCargoRegistry::new()
+            .spec(0, cargo(CargoClass::Passengers))
+            .spec(1, cargo(CargoClass::Mail));
+        let id = StationID::from_base(2);
+        let owner = crate::company_type::CompanyID::from_base(0);
+        let (station_pool, station) = crate::test_kit::TestStations::one(id, |_| ());
+        let map = TestMap::new(6, 6).with_shared(|s| s.station_pool = station_pool);
+        let [bay, through, truck] = [650, 653, 656].map(TileIndex::from_base);
+        let (road_rt, tram_rt) = (RoadType::ROADTYPE_ROAD, RoadType::INVALID_ROADTYPE);
+        map.with_world(|world| {
+            for (tile, rst) in [(bay, RoadStopType::Bus), (truck, RoadStopType::Truck)] {
+                world.make_road_stop(
+                    tile,
+                    MakeRoadStop {
+                        o: owner,
+                        sid: id,
+                        rst,
+                        road_rt,
+                        tram_rt,
+                        d: DiagDirection::DIAGDIR_NE,
+                    },
+                );
+            }
+            world.make_drive_through_road_stop(
+                through,
+                MakeDriveThroughRoadStop {
+                    station: owner,
+                    road: owner,
+                    tram: owner,
+                    sid: id,
+                    rst: StationType::Bus,
+                    road_rt,
+                    tram_rt,
+                    a: Axis::AXIS_X,
+                },
+            );
+        });
+        let s = map.shared();
+        assert!(ROADSTOP_POOL.can_allocate(3));
+        let [bay, through, truck] = [bay, through, truck].map(|tile| RoadStop::create(s, tile));
+        crate::base_station_base::set_bus_stops(station, bay);
+        set_next(bay, through);
+        crate::base_station_base::set_truck_stops(station, truck);
+        // Both bays are taken and the entry is busy.
+        set_status(bay, StatusFlags::from_element(StatusFlag::EntryBusy));
+
+        let records =
+            [(); 2].map(|()| VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_ROAD));
+        let [v, part] = records.map(VehicleRef::of);
+        // SAFETY: The test's own records; field-sized stores.
+        unsafe {
+            (*records[0]).subtype = crate::ground_vehicle::set_front_engine(0);
+            (*records[1]).subtype = crate::ground_vehicle::set_articulated_part(0);
+        }
+        let find = |cargo, types| {
+            v.set_cargo_type(crate::cargo_type::CargoType::from_base(cargo));
+            // SAFETY: As above.
+            unsafe { (*(*v.0.as_ptr()).road).compatible_roadtypes = types };
+            let first = primary_for_vehicle(s, station, v);
+            let next = if first.is_null() {
+                first
+            } else {
+                next_for_vehicle(s, first, v)
+            };
+            (first, next)
+        };
+        let none = std::ptr::null_mut();
+        let road = RoadTypes::from_element(RoadType::ROADTYPE_ROAD);
+        assert_eq!(find(0, road), (bay, through));
+        assert_eq!(find(1, road), (truck, none));
+        for cargo in [0, 1] {
+            assert_eq!(find(cargo, RoadTypes::from_base(0)), (none, none));
+        }
+        // SAFETY: As above; the link is taken back before the records are freed.
+        unsafe { (*records[0]).next = part.0.as_ptr() };
+        assert_eq!(find(0, road), (through, none));
+        // SAFETY: Each record is freed once.
+        unsafe {
+            (*records[0]).next = std::ptr::null_mut();
+            for record in records {
+                VehicleRecord::delete(record);
+            }
+        }
+        ROADSTOP_POOL.clean();
     }
 }

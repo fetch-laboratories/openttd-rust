@@ -41,45 +41,6 @@ use crate::tree_map::{
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
 
-/// `Edge::LastUpdate`, compared with the original graph trace.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_linkgraph_last_update(
-    edge: *const crate::linkgraph::live::BaseEdge,
-) -> i32 {
-    unsafe { &*edge }.last_update().base()
-}
-
-/// `Edge::Update` on the economy date, with the original trace's inputs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_linkgraph_edge_update(
-    edge: *mut crate::linkgraph::live::BaseEdge,
-    capacity: u32,
-    usage: u32,
-    time: u32,
-    modes: u8,
-) {
-    unsafe { &mut *edge }.update(
-        capacity,
-        usage,
-        time,
-        crate::linkgraph_type::EdgeUpdateModes::from_base(modes),
-    );
-}
-/// `Edge::Restrict`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_linkgraph_edge_restrict(
-    edge: *mut crate::linkgraph::live::BaseEdge,
-) {
-    unsafe { &mut *edge }.restrict();
-}
-/// `Edge::Release`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_linkgraph_edge_release(
-    edge: *mut crate::linkgraph::live::BaseEdge,
-) {
-    unsafe { &mut *edge }.release();
-}
-
 /// `CommandCost(message)` into `out` through the production cost writer, for the native
 /// observation that the `error` callback receives all 32 bits of a string.
 #[unsafe(no_mangle)]
@@ -458,50 +419,6 @@ pub unsafe extern "C" fn openttd_test_clean_up_road_bits(
 pub unsafe extern "C" fn openttd_test_station_insert(s: *const Services, st: *mut BaseStation) {
     crate::station::spatial::insert(unsafe { &*s }, st);
 }
-/// `Station::MoveSign`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_station_move_sign(
-    s: *const Services,
-    st: *mut BaseStation,
-    tile: u32,
-) {
-    crate::station::spatial::station_move_sign(unsafe { &*s }, st, TileIndex::from_base(tile));
-}
-/// `ForAllStationsRadius`, visiting each station through `visit`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_station_radius(
-    s: *const Services,
-    center: u32,
-    distance: u32,
-    context: *mut std::ffi::c_void,
-    visit: extern "C" fn(*mut std::ffi::c_void, *mut BaseStation),
-) {
-    crate::station::spatial::for_all_stations_radius(
-        unsafe { &*s },
-        TileIndex::from_base(center),
-        distance,
-        |st| {
-            visit(context, st);
-        },
-    );
-}
-/// `ModifyStationRatingAround`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_station_rating_around(
-    s: *const Services,
-    tile: u32,
-    owner: u8,
-    amount: i32,
-    radius: u32,
-) {
-    crate::station::spatial::modify_station_rating_around(
-        unsafe { &*s },
-        TileIndex::from_base(tile),
-        CompanyID::from_base(owner),
-        amount,
-        radius,
-    );
-}
 /// `delete cp`, for the consoles' packets no list holds.
 ///
 /// # Safety
@@ -529,39 +446,6 @@ pub unsafe extern "C" fn openttd_test_cargo_payment_new(
 ) -> *mut crate::cargo_payment::CargoPayment {
     // SAFETY: The module contract: the console's shared table is live for the call.
     crate::cargo_payment::CargoPayment::create(unsafe { &*s }, front)
-}
-/// `Station::GetPrimaryRoadStop(const RoadVehicle *)`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_station_primary_stop(
-    s: *const Services,
-    st: *mut BaseStation,
-    vehicle: VehicleRef,
-) -> *mut crate::roadstop_base::RoadStop {
-    crate::road_stop::primary_for_vehicle(unsafe { &*s }, st, vehicle)
-}
-/// `RoadStop::GetNextRoadStop`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_station_next_stop(
-    s: *const Services,
-    stop: *mut crate::roadstop_base::RoadStop,
-    vehicle: VehicleRef,
-) -> *mut crate::roadstop_base::RoadStop {
-    crate::road_stop::next_for_vehicle(unsafe { &*s }, stop, vehicle)
-}
-/// `GetRailTileArea`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_station_rail_area(
-    s: *const Services,
-    st: *mut BaseStation,
-    tile: u32,
-    area: u8,
-) -> crate::tilearea::TileArea {
-    crate::newgrf_station::get_rail_tile_area(
-        unsafe { &*s },
-        st,
-        crate::tile_type::TileIndex::from_base(tile),
-        crate::newgrf_station::TriggerArea::from_underlying(area),
-    )
 }
 
 /// The station kd-tree's builds, insertions, removals and searches over

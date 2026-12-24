@@ -59,52 +59,6 @@ inline CargoMonitorID EncodeCargoTownMonitor(CompanyID company, CargoType ctype,
 	return openttd_rust_monitor_encode_town(company.base(), ctype, town.base());
 }
 
-/**
- * Extract the company from the cargo monitor.
- * @param num Cargo monitoring number to decode.
- * @return The extracted company id.
- */
-inline CompanyID DecodeMonitorCompany(CargoMonitorID num)
-{
-	return CompanyID(openttd_rust_monitor_company(num));
-}
-
-/**
- * Extract the cargo type from the cargo monitor.
- * @param num Cargo monitoring number to decode.
- * @return The extracted cargo type.
- */
-inline CargoType DecodeMonitorCargoType(CargoMonitorID num)
-{
-	return openttd_rust_monitor_cargo(num);
-}
-
-/**
- * Does the cargo number monitor an industry or a town?
- * @param num Cargo monitoring number to decode.
- * @return true if monitoring an industry, false if monitoring a town.
- */
-
-/**
- * Extract the industry number from the cargo monitor.
- * @param num Cargo monitoring number to decode.
- * @return The extracted industry id, or #IndustryID::Invalid() if the number does not monitor an industry.
- */
-inline IndustryID DecodeMonitorIndustry(CargoMonitorID num)
-{
-	return IndustryID(openttd_rust_monitor_industry(num));
-}
-
-/**
- * Extract the town number from the cargo monitor.
- * @param num Cargo monitoring number to decode.
- * @return The extracted town id, or #TownID::Invalid() if the number does not monitor a town.
- */
-inline TownID DecodeMonitorTown(CargoMonitorID num)
-{
-	return TownID(openttd_rust_monitor_town(num));
-}
-
 void ClearCargoPickupMonitoring(CompanyID company = INVALID_OWNER);
 void ClearCargoDeliveryMonitoring(CompanyID company = INVALID_OWNER);
 int32_t GetDeliveryAmount(CargoMonitorID monitor, bool keep_monitoring);

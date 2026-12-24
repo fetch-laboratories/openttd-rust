@@ -6199,6 +6199,26 @@ crate::abi::layouts! {
     };
 }
 
+/// `GetClosestDeletedStation` for company 0, for the tests of the station index.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "builds the entry's context over leaked tables")]
+pub(crate) fn closest_deleted_station_fixture(
+    shared: &Services,
+    tile: TileIndex,
+) -> *mut BaseStation {
+    let table = crate::test_kit::leak(CommandServicesTable {
+        shared: crate::test_kit::leak(Services {
+            current_company: crate::test_tables::const_default0,
+            ..*shared
+        }),
+        cost: &crate::test_tables::COMMAND_COSTS,
+        command: &crate::test_tables::COMMANDS,
+        ..crate::test_tables::STATION_COMMANDS
+    });
+    // SAFETY: Every table lives for the process, and the map is the test's.
+    unsafe { Ctx::new(table) }.get_closest_deleted_station(tile)
+}
+
 #[cfg(test)]
 mod docking_tests {
     use crate::direction_type::DiagDirection;

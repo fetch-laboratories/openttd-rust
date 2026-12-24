@@ -123,13 +123,9 @@ REQUIRED = {
     "loading-shared": (),
     "loading-reload": (),
     "cargo-registry": (),
-    "cargo-profit": (),
-    "cargo-profit-reload": (),
-    "cargo-rating-reload": (),
     "types": (),
     "types-definitions": (),
     "types-reload": (),
-    "monitors": (),
     "commands": ("rename", "visibility", "control"),
     "preview": ("offer", "accept", "join", "penalty"),
     "reliability": ("retire", "never_expire", "sync", "cutoff"),
@@ -144,9 +140,6 @@ EXPECTED = {
     "loading-shared": ("loading-complete true",),
     "loading-reload": ("loading-complete true",),
     "cargo-registry": ("registry-controls true",),
-    "cargo-profit": ("profit-controls true",),
-    "cargo-profit-reload": ("profit-controls true",),
-    "cargo-rating-reload": ("rating-controls true",),
     "types-definitions": (
         "types-case definitions-first-last-missing-labels true",
         "types-case definitions-live-label-mutation true",
@@ -198,7 +191,6 @@ EXPECTED = {
         "types-case restoration true",
     ),
     "types-reload": ("types-case afterload-masks true", "types-case restoration true"),
-    "monitors": ("controls true",),
     "commands": (
         "company-bits true",
         "clear-special true",
@@ -248,9 +240,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             "preview",
             "reliability",
             "reload",
-            "monitors",
             "cargo-registry",
-            "cargo-profit",
             "types",
             "types-reload",
             "types-definitions",
@@ -330,8 +320,6 @@ def prepare(
         "types-reload",
         "reload",
         "subsidies-reload",
-        "cargo-profit-reload",
-        "cargo-rating-reload",
     ):
         return {
             **scenario,
@@ -340,14 +328,7 @@ def prepare(
         }
     types = scenario["engines"] == "types-reload"
     subsidy = scenario["engines"] == "subsidies-reload"
-    cargo = scenario["engines"].startswith("cargo-")
-    variant, prefix = (
-        (scenario["engines"].removesuffix("-reload"), "CARGO ")
-        if cargo
-        else ("subsidies", "SUBSIDY ")
-        if subsidy
-        else ("commands", "ENGINE ")
-    )
+    variant, prefix = ("subsidies", "SUBSIDY ") if subsidy else ("commands", "ENGINE ")
     if types:
         variant, prefix = "types", "ENGINE "
     saves = {role: folder / role / "engines.sav" for role in executables}
@@ -369,9 +350,7 @@ def prepare(
     )
     captures: dict[str, list[str]] = {}
     required = (
-        EXPECTED[scenario["engines"]]
-        if cargo
-        else EXPECTED["types"]
+        EXPECTED["types"]
         if types
         else ("transfer true true",)
         if subsidy
@@ -404,9 +383,7 @@ def prepare(
         "console": [
             "engines_scenario "
             + (
-                variant
-                if cargo
-                else "types-inspect"
+                "types-inspect"
                 if types
                 else "subsidies-inspect"
                 if subsidy
@@ -461,8 +438,6 @@ def check(
     component = (
         "cargo"
         if variant.startswith("cargo-")
-        else "monitor"
-        if variant == "monitors"
         else ("subsidy" if variant.startswith("subsidies") else "engine")
     )
     prefix = component.upper() + " "

@@ -1,9 +1,7 @@
 """Station service evidence from the existing road/CAPY reference preparation."""
 
 import hashlib
-import re
 import struct
-import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NotRequired, cast
@@ -44,16 +42,6 @@ def game_environment(scenario: Scenario) -> Mapping[str, str]:
 def scenarios(soak: bool) -> list[Scenario]:
     cases: list[Scenario] = (
         [
-            {
-                "name": "stations-cargo-rating",
-                "kind": "save",
-                "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-                "engines": "cargo-rating-reload",
-                "short_checkpoint": True,
-                "ticks": 1,
-            }
-        ]
-        + [
             {
                 "name": f"stations-{mode}",
                 "kind": "save",
@@ -116,7 +104,6 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "definitions-reordered",
                 "definitions-missing",
                 "commands",
-                "linkgraph",
                 "reload",
                 "removed-destination",
                 "map-edges",
@@ -131,16 +118,6 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "airport-reload",
                 "catchment",
                 "catchment-reload",
-                "spatial602",
-                "spatial602-reload",
-                "owner562-names",
-                "owner562-names-reload",
-                "owner562-arctic",
-                "owner562-arctic-reload",
-                "owner562-tropic",
-                "owner562-tropic-reload",
-                "owner562-delete",
-                "owner562-delete-reload",
             )
         ]
     )
@@ -638,49 +615,6 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 	FixtureDelete(parent);
 	fmt::print(stderr, "STCMD resolver-parent-towns {} station tile\n", waypoint);
 }
-static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
-{
-	auto &f = RoadResolverSpecs(waypoint); auto *spec = &f.specs[0];
-	FixtureCanAllocateGroups(3); auto *lower = FixtureNew<RandomizedSpriteGroup>(), *upper = FixtureNew<RandomizedSpriteGroup>(); auto *publication = FixtureNew<DeterministicSpriteGroup>();
-	publication->var_scope = VSG_SCOPE_SELF; publication->size = DSG_SIZE_DWORD;
-	for (auto [var, reg] : {std::pair<uint8_t, uint32_t>{0x5F, 0x105}, {0x0C, 0x106}}) {
-		FixturePush(publication->adjusts, {.operation = DSGA_OP_RST, .type = DSGA_TYPE_NONE, .variable = var, .and_mask = 0xFF});
-		FixturePush(publication->adjusts, {.operation = DSGA_OP_STO, .type = DSGA_TYPE_NONE, .variable = 0x1A, .and_mask = reg});
-	}
-	lower->var_scope = upper->var_scope = VSG_SCOPE_SELF; lower->lowest_randbit = 3; upper->lowest_randbit = 18;
-	FixtureAssign(lower->groups, {FixtureBase(f.one), FixtureBase(f.one)}); FixtureAssign(upper->groups, {FixtureBase(lower), FixtureBase(lower)});
-	for (uint8_t mask : {1, 2, 3}) for (StationRandomTrigger trigger : {StationRandomTrigger::NewCargo, StationRandomTrigger::CargoTaken, StationRandomTrigger::VehicleArrives, StationRandomTrigger::VehicleDeparts, StationRandomTrigger::VehicleLoads}) {
-		if (waypoint && (trigger == StationRandomTrigger::NewCargo || trigger == StationRandomTrigger::CargoTaken)) continue;
-		lower->triggers = mask & 1 ? 1 << to_underlying(trigger) : 0; upper->triggers = mask & 2 ? 1 << to_underlying(trigger) : 0;
-		publication->default_result.group = mask == 1 ? FixtureBase(lower) : FixtureBase(upper);
-		FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, publication);
-		FIXTURE_FIELD(st, waiting_random_triggers) = {}; FIXTURE_FIELD(st, random_bits) = 0xA55A;
-		StationNeed(std::ranges::any_of(FIXTURE_FIELD(st, custom_roadstop_tile_data), [tile](const auto &data) { return data.tile == tile; }), __LINE__);
-		for (auto &data : FIXTURE_FIELD(st, custom_roadstop_tile_data)) if (data.tile == tile) data.random_bits = 0x69;
-		RoadStopUpdateCachedTriggers(st);
-		RoadStopResolverObject object(spec, st, tile, INVALID_ROADTYPE, GetStationType(tile), GetStationGfx(tile), CBID_RANDOM_TRIGGER); object.SetWaitingRandomTriggers(StationRandomTriggers(1 << to_underlying(trigger))); object.ResolveRerandomisation();
-		uint32_t expected_mask = (mask & 1 ? 8 : 0) | (mask & 2 ? 1 << 18 : 0);
-		StationNeed(object.GetReseedSum() == expected_mask && object.GetUsedRandomTriggers().Test(trigger), __LINE__);
-		Randomizer interactive = _interactive_random; Randomizer unarmed = _random; TriggerRoadStopRandomisation(st, tile, trigger, INVALID_CARGO);
-		StationNeed(std::ranges::equal(_random.state, unarmed.state) && std::ranges::equal(_interactive_random.state, interactive.state) && FIXTURE_FIELD(st, waiting_random_triggers).Test(trigger) && FIXTURE_FIELD(st, random_bits) == 0xA55A && FixtureRoadStopRandomBits(st, tile) == 0x69, __LINE__);
-		ResolverObject registers(&f.file); StationNeed(registers.GetRegister(0x105) == (1 << to_underlying(trigger)) && registers.GetRegister(0x106) == CBID_NO_CALLBACK, __LINE__);
-		fmt::print(stderr, "STCMD resolver-unarmed {} {} {} no-reseed waiting-retained published\n", waypoint, mask, to_underlying(trigger));
-		fmt::print(stderr, "STCMD resolver-mask {} {} {} {} {} {}\n", waypoint, mask, to_underlying(trigger), object.GetReseedSum(), object.GetUsedRandomTriggers().base(), object.roadstop_scope.GetRandomBits());
-	}
-	Randomizer before = _random;
-	FIXTURE_FIELD(st, waiting_random_triggers) = {}; spec->cargo_triggers = 0; RoadStopUpdateCachedTriggers(st); TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::VehicleArrives);
-	StationNeed(FIXTURE_FIELD(st, waiting_random_triggers).None() && std::ranges::equal(_random.state, before.state), __LINE__);
-	spec->cargo_triggers = 3; RoadStopUpdateCachedTriggers(st); TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::NewCargo, 2);
-	StationNeed(FIXTURE_FIELD(st, waiting_random_triggers).None() && std::ranges::equal(_random.state, before.state), __LINE__);
-	if (!waypoint) {
-		auto &&cargo = FIXTURE_NEW_CARGO(Station::From(st), 1); StationNeed(FixtureCanAllocatePackets(), __LINE__); cargo.Append(FixtureNewPacket(st->index, 1, Source{FIXTURE_FIELD(st, town)->index, SourceType::Town}), StationID::Invalid());
-		TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::CargoTaken, 0);
-		StationNeed(FIXTURE_FIELD(st, waiting_random_triggers).Test(StationRandomTrigger::CargoTaken) && std::ranges::equal(_random.state, before.state), __LINE__); FixtureTruncateCargo(cargo);
-	}
-	FIXTURE_FIELD(st, waiting_random_triggers) = {}; FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
-	FixtureDelete(publication); FixtureDelete(upper); FixtureDelete(lower);
-	fmt::print(stderr, "STCMD resolver-gating {} cached cargo all-empty\n", waypoint);
-}
 static void StationRoadResolver(TileIndex tile, bool waypoint, DoCommandFlags test, DoCommandFlags exec)
 {
 	auto &f = RoadResolverSpecs(waypoint);
@@ -692,29 +626,21 @@ static void StationRoadResolver(TileIndex tile, bool waypoint, DoCommandFlags te
 	StationNeed(build(exec, f.indices[0], 2, NEW_STATION).Succeeded(), __LINE__);
 	BaseStation *st = BaseStation::GetByTile(tile); StationID id = st->index; FixtureSetName(st, waypoint ? "Owner410 waypoint" : "Owner410 stop");
 	StationNeed(FIXTURE_FIELD(st, roadstop_speclist).size() == 2 && GetCustomRoadStopSpecIndex(tile) == 1 && GetCustomRoadStopSpecIndex(tile + step) == 1, __LINE__);
-	AssignSpecToRoadStop(nullptr, st, 0); DeallocateSpecFromRoadStop(st, 0);
 	SetCustomRoadStopSpecIndex(tile, 63); StationNeed(GetRoadStopSpec(tile) == nullptr, __LINE__); SetCustomRoadStopSpecIndex(tile, 1);
-	RoadResolverState("assigned", st); RoadResolverQueries(st, tile, waypoint); RoadResolverRandom(st, tile, waypoint);
+	RoadResolverState("assigned", st); RoadResolverQueries(st, tile, waypoint);
 	StationNeed(remove(tile).Succeeded() && FIXTURE_FIELD(st, roadstop_speclist)[1].spec == &f.specs[0], __LINE__);
 	StationNeed(build(test, f.indices[1], 1, id).Succeeded() && FIXTURE_FIELD(st, roadstop_speclist).size() == 2, __LINE__);
 	StationNeed(build(exec, f.indices[1], 1, id).Succeeded() && GetCustomRoadStopSpecIndex(tile) == 2, __LINE__);
 	StationNeed(remove(tile).Succeeded() && FIXTURE_FIELD(st, roadstop_speclist).size() == 2, __LINE__);
-	/* Missing-GRF slots remain occupied, while a genuine hole can be reused. */
-	FixtureVectorResize(FIXTURE_FIELD(st, roadstop_speclist), 4); FIXTURE_FIELD(st, roadstop_speclist)[3].grfid = 0xDEAD410;
-	StationNeed(AllocateSpecToRoadStop(&f.specs[2], st) == 2, __LINE__); AssignSpecToRoadStop(&f.specs[2], st, 2);
-	StationNeed(AllocateSpecToRoadStop(&f.specs[2], st) == 2 && AllocateSpecToRoadStop(&f.specs[3], st) == 4, __LINE__);
-	DeallocateSpecFromRoadStop(st, 2); StationNeed(FIXTURE_FIELD(st, roadstop_speclist).size() == 4 && AllocateSpecToRoadStop(&f.specs[3], st) == 2, __LINE__);
-	AssignSpecToRoadStop(&f.specs[2], st, 4); StationNeed(AllocateSpecToRoadStop(&f.specs[2], st) == 4, __LINE__);
-	AssignSpecToRoadStop(&f.specs[2], st, 2); StationNeed(AllocateSpecToRoadStop(&f.specs[2], st) == 2, __LINE__);
-	DeallocateSpecFromRoadStop(st, 2); DeallocateSpecFromRoadStop(st, 4); StationNeed(FIXTURE_FIELD(st, roadstop_speclist).size() == 4, __LINE__);
-	for (uint8_t index = 2; index < 63; index++) { FixtureVectorResize(FIXTURE_FIELD(st, roadstop_speclist), index + 1); FIXTURE_FIELD(st, roadstop_speclist)[index].grfid = 0xDEAD410; }
-	StationNeed(!AllocateSpecToRoadStop(&f.specs[3], st).has_value() && build(test, f.indices[3], 1, id).Failed() && !IsAnyRoadStopTile(tile), __LINE__);
-	for (uint8_t index = 62; index > 1; index--) DeallocateSpecFromRoadStop(st, index);
-	StationNeed(FIXTURE_FIELD(st, roadstop_speclist).size() == 2 && AllocateSpecToRoadStop(nullptr, st) == 0 && AllocateSpecToRoadStop(&f.specs[0], nullptr) == 1, __LINE__);
+	/* The command refuses a spec once missing NewGRFs hold every other slot. */
+	FixtureVectorResize(FIXTURE_FIELD(st, roadstop_speclist), 63);
+	for (uint8_t index = 2; index < 63; index++) FIXTURE_FIELD(st, roadstop_speclist)[index].grfid = 0xDEAD410;
+	StationNeed(build(test, f.indices[3], 1, id).Failed() && !IsAnyRoadStopTile(tile), __LINE__);
+	FixtureVectorResize(FIXTURE_FIELD(st, roadstop_speclist), 2);
 	StationNeed(remove(tile + step).Succeeded() && FIXTURE_FIELD(st, roadstop_speclist).empty() && FIXTURE_FIELD(st, cached_roadstop_anim_triggers).None() && FIXTURE_FIELD(st, cached_roadstop_cargo_triggers) == 0, __LINE__);
 	StationNeed(build(exec, f.indices[0], 2, id).Succeeded(), __LINE__);
 	RoadResolverState("lifecycle", st);
-	fmt::print(stderr, "STCMD resolver-lifecycle {} test execute reuse full partial clear shrink\n", waypoint);
+	fmt::print(stderr, "STCMD resolver-lifecycle {} test execute reuse full partial clear\n", waypoint);
 }
 static void StationRoadResolverReload(bool waypoint)
 {
@@ -804,111 +730,6 @@ static void StationWaypoints(TileIndex origin, Company *company, DoCommandFlags 
 	fmt::print(stderr, "STCMD waypoints axes reuse tie occupied {} {} {}\n", CompanyMembers(company).infrastructure.station, CompanyMembers(company).infrastructure.rail[RAILTYPE_RAIL], CompanyMembers(company).infrastructure.road[ROADTYPE_ROAD]);
 }
 
-/* #378: real graph mutations plus arithmetic outside ordinary play's range. */
-#ifdef WITH_RUST
-extern "C" int32_t OPENTTD_RUST_CALL openttd_test_linkgraph_last_update(const OpenTTDLiveEdge *) noexcept;
-extern "C" void OPENTTD_RUST_CALL openttd_test_linkgraph_edge_update(OpenTTDLiveEdge *, uint32_t, uint32_t, uint32_t, uint8_t) noexcept;
-extern "C" void OPENTTD_RUST_CALL openttd_test_linkgraph_edge_restrict(OpenTTDLiveEdge *) noexcept;
-extern "C" void OPENTTD_RUST_CALL openttd_test_linkgraph_edge_release(OpenTTDLiveEdge *) noexcept;
-#endif
-static void StationGraphs()
-{
-	auto last_update = [](const auto &edge) {
-#ifdef WITH_RUST
-		return openttd_test_linkgraph_last_update(&edge);
-#else
-		return edge.LastUpdate().base();
-#endif
-	};
-	auto travel_time = [](const auto &edge) {
-#ifdef WITH_RUST
-		return LinkGraph::EdgeTravelTime(edge);
-#else
-		return edge.TravelTime();
-#endif
-	};
-	constexpr CargoType cargo = 0;
-	std::array<Station *, 4> stations; std::array<LinkGraphID, 4> graphs; std::array<NodeID, 4> nodes;
-	auto it = Station::Iterate().begin();
-	for (size_t i = 0; i < stations.size(); i++, ++it) { StationNeed(it != Station::Iterate().end(), __LINE__); stations[i] = *it; graphs[i] = FIXTURE_FIELD(stations[i], goods)[cargo].link_graph; nodes[i] = FIXTURE_FIELD(stations[i], goods)[cargo].node; }
-	auto join = [cargo](LinkGraph *g, Station *st) { FIXTURE_FIELD(st, goods)[cargo].link_graph = g->index; FIXTURE_FIELD(st, goods)[cargo].node = g->AddNode(st); };
-	StationNeed(LinkGraph::CanAllocateItem(2), __LINE__);
-	LinkGraph *first = new LinkGraph(cargo), *second = new LinkGraph(cargo);
-	Backup<GoodsEntry::States> acceptance(FIXTURE_FIELD(stations[2], goods)[cargo].status);
-	FIXTURE_FIELD(stations[2], goods)[cargo].status.Set(GoodsEntry::State::Acceptance);
-	join(first, stations[0]); join(first, stations[1]); join(second, stations[2]); join(second, stations[3]);
-	(*first)[0].AddEdge(1, 65535, 5, 120, {EdgeUpdateMode::Increase, EdgeUpdateMode::Restricted});
-	(*second)[0].UpdateEdge(1, 65536, 4, 17, {EdgeUpdateMode::Unrestricted});
-	(*second)[0].UpdateSupply(11);
-#ifdef WITH_RUST
-	const auto *settings = reinterpret_cast<const OpenTTDLinkGraphJobSettings *>(&_settings_game.linkgraph);
-	std::unique_ptr<OpenTTDLinkGraphJobRecord, decltype(&openttd_rust_linkgraph_job_delete)> copy(
-		openttd_rust_linkgraph_job_new(second->RustState(), settings), &openttd_rust_linkgraph_job_delete);
-#else
-	LinkGraph copy(*second);
-#endif
-	FIXTURE_FIELD(stations[2], goods)[cargo].status.Reset(GoodsEntry::State::Acceptance);
-	first->Merge(second);
-#ifdef WITH_RUST
-	StationNeed(first->Record().nodes[2].demand == 0, __LINE__);
-#else
-	StationNeed((*first)[2].demand == 0, __LINE__);
-#endif
-#ifdef WITH_RUST
-	const size_t copy_size = copy->graph->nodes.size();
-#else
-	const size_t copy_size = copy.Size();
-#endif
-	fmt::print(stderr, "STCMD graph merge {} {} {} {} {}\n", first->Size(), copy_size, FIXTURE_FIELD(stations[2], goods)[cargo].node, last_update((*first)[2][3]), (*first)[2][3].travel_time_sum);
-	first->RemoveNode(1);
-	fmt::print(stderr, "STCMD graph nonlast {} {} {}\n", first->Size(), FIXTURE_FIELD(stations[3], goods)[cargo].node, (*first)[2][1].dest_node);
-	first->RemoveNode(first->Size() - 1);
-	fmt::print(stderr, "STCMD graph last {}\n", first->Size());
-	acceptance.Restore();
-	for (size_t i = 0; i < stations.size(); i++) { FIXTURE_FIELD(stations[i], goods)[cargo].link_graph = graphs[i]; FIXTURE_FIELD(stations[i], goods)[cargo].node = nodes[i]; }
-	delete first;
-	for (uint cap : {1U, 65535U, 65536U, UINT32_MAX}) {
-#ifdef WITH_RUST
-		StationNeed(LinkGraph::CanAllocateItem(), __LINE__);
-		auto graph_owner = std::make_unique<LinkGraph>(cargo);
-		auto &graph = *graph_owner;
-#else
-		LinkGraph graph(cargo);
-#endif
-		graph.Init(1);
-		graph[0].UpdateSupply(UINT32_MAX); graph[0].UpdateSupply(2);
-		{
-#ifdef WITH_RUST
-			auto &edge = *openttd_rust_live_node_append_edge(graph.RustState(), 0);
-#else
-			auto &edge = graph[0].edges.emplace_back();
-#endif
-			edge.dest_node = 0; edge.capacity = cap; edge.usage = cap - 1; edge.travel_time_sum = UINT64_MAX - 1;
-			edge.last_restricted_update = TimerGameEconomy::date;
-		}
-		graph.Compress(); graph.ShiftDates(TimerGameEconomy::Date{9});
-		const auto &graph_node = graph[0];
-		const auto &edge = graph_node[0];
-		fmt::print(stderr, "STCMD graph compress {} {} {} {} {} {} {}\n", cap, edge.capacity, edge.usage, edge.travel_time_sum, edge.last_unrestricted_update.base(), last_update(edge), travel_time(edge));
-		fmt::print(stderr, "STCMD graph scale {} {} {}\n", graph.Monthly(UINT32_MAX), LinkGraph::Scale(edge.travel_time_sum, TimerGameEconomy::Date{257}, TimerGameEconomy::Date{3}), LinkGraph::Scale(0, TimerGameEconomy::Date{1}, TimerGameEconomy::Date{-1}));
-	}
-	for (uint64_t sum : {uint64_t{0}, UINT64_MAX - 1}) {
-		LinkGraph::BaseEdge edge(0); edge.capacity = UINT32_MAX - 2; edge.usage = UINT32_MAX - 3; edge.travel_time_sum = sum;
-#ifdef WITH_RUST
-		openttd_test_linkgraph_edge_update(&edge, 7, 6, 100, (EdgeUpdateModes{EdgeUpdateMode::Increase, EdgeUpdateMode::Refresh, EdgeUpdateMode::Restricted}).base());
-		openttd_test_linkgraph_edge_update(&edge, 11, 3, 0, (EdgeUpdateModes{EdgeUpdateMode::Refresh, EdgeUpdateMode::Unrestricted}).base());
-		openttd_test_linkgraph_edge_update(&edge, 5, 1, 0, (EdgeUpdateModes{EdgeUpdateMode::Increase}).base());
-		openttd_test_linkgraph_edge_restrict(&edge); openttd_test_linkgraph_edge_release(&edge);
-#else
-		edge.Update(7, 6, 100, {EdgeUpdateMode::Increase, EdgeUpdateMode::Refresh, EdgeUpdateMode::Restricted});
-		edge.Update(11, 3, 0, {EdgeUpdateMode::Refresh, EdgeUpdateMode::Unrestricted});
-		edge.Update(5, 1, 0, {EdgeUpdateMode::Increase});
-		edge.Restrict(); edge.Release();
-#endif
-		fmt::print(stderr, "STCMD graph update {} {} {} {} {}\n", edge.capacity, edge.usage, edge.travel_time_sum, travel_time(edge), last_update(edge));
-	}
-	fmt::print(stderr, "STCMD complete\n");
-}
 /* #516: normalized catchment, rectangle and nearby-set state. Both games read it
  * through their native station, town and industry readers. */
 static void CatchmentDump(const char *label)
@@ -1074,7 +895,6 @@ static void StationCatchmentInspect(const DoCommandFlags &exec)
 static bool StationCommands(std::span<std::string_view> args)
 {
 	if (args.size() < 2) return false;
-	if (args[1] == "linkgraph") { StationGraphs(); return true; }
 	Company *company = *Company::Iterate().begin();
 	RoadVehicle *bus = nullptr;
 	if (args[1] == "removed-destination") {
@@ -1091,25 +911,6 @@ static bool StationCommands(std::span<std::string_view> args)
 	_settings_game.construction.road_stop_on_competitor_road = true;
 	const DoCommandFlags test{DoCommandFlag::NoTestTownRating};
 	const DoCommandFlags exec{DoCommandFlag::Execute, DoCommandFlag::NoTestTownRating};
-	if (args[1].starts_with("spatial602")) {
-		bool reload = args[1].ends_with("inspect");
-		Station602Fixture(reload ? INVALID_TILE : StationPatch(), exec, reload);
-		if (!reload && args.size() == 3) StationNeed(SaveOrLoad(std::string(args[2]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK, __LINE__);
-		fmt::print(stderr, "STCMD complete\n"); current.Restore(); return true;
-	}
-	if (args[1].starts_with("owner562-")) {
-		/* Interactive RNG is process-time seeded and is not saved. */
-		_interactive_random.SetSeed(0x562);
-		const Randomizer interactive = _interactive_random;
-		bool reload = args[1].ends_with("inspect"), stage = args[1].ends_with("stage");
-		TileIndex origin = reload ? INVALID_TILE : StationPatch();
-		if (args[1].starts_with("owner562-names")) { if (reload) Station562InspectNames(); else Station562Names(origin, exec); }
-		else if (args[1].starts_with("owner562-delete")) Station562Delete(origin, reload, stage);
-		else Station562Waypoints(reload ? INVALID_TILE : origin + TileDiffXY(2, 2), exec, args[1].starts_with("owner562-arctic"), reload);
-		StationNeed(std::ranges::equal(_interactive_random.state, interactive.state), __LINE__);
-		if (!reload && args.size() == 3) StationNeed(SaveOrLoad(std::string(args[2]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK, __LINE__);
-		fmt::print(stderr, "STCMD complete\n"); current.Restore(); return true;
-	}
 	if (args[1].starts_with("airport-definitions")) {
 		bool reload = args[1].ends_with("inspect");
 		if (!reload) { StationNeed(args.size() >= 3, __LINE__); AirportDefinitionLoad(args[2]); }
@@ -1326,6 +1127,13 @@ static bool StationCommands(std::span<std::string_view> args)
 		StationCost("rail-other", rail(exec, tile(7, 1), NEW_STATION, 1, 1));
 		StationID other = GetStationIndex(tile(7, 1));
 		StationCost("rename-duplicate", Command<CMD_RENAME_STATION>::Do(test, other, "Migration station"));
+		/* A sign does not move onto another station's. */
+		{
+			Backup<int> right(FIXTURE_FIELD(Station::Get(station), rect).right, TileX(FIXTURE_FIELD(Station::Get(other), xy)));
+			StationCost("move-sign-free", std::get<0>(Command<CMD_MOVE_STATION_NAME>::Do(test, station, tile(6, 1))));
+			StationCost("move-sign-taken", std::get<0>(Command<CMD_MOVE_STATION_NAME>::Do(test, station, FIXTURE_FIELD(Station::Get(other), xy))));
+			right.Restore();
+		}
 		/* Mixed ownership reaches the original accumulated-error/partial effects. */
 		FIXTURE_FIELD(Station::Get(other), owner) = OWNER_NONE;
 		StationCost("rail-partial-test", CmdRemoveFromRailStation(test, tile(1, 1), tile(7, 1), true));
@@ -1337,6 +1145,13 @@ static bool StationCommands(std::span<std::string_view> args)
 		fmt::print(stderr, "STCMD reuse {}\n", GetStationIndex(tile(1, 1)) == station);
 		StationCost("waypoint-build", Command<CMD_BUILD_RAIL_WAYPOINT>::Do(exec, tile(1, 2), AXIS_X, 1, 2, STAT_CLASS_WAYP, 0, NEW_STATION, true));
 		StationNeed(IsRailWaypointTile(tile(1, 2)), __LINE__);
+		{
+			Waypoint *wp = Waypoint::GetByTile(tile(1, 2)); const TileIndex taken = FIXTURE_FIELD(Station::GetByTile(tile(1, 1)), xy);
+			Backup<int> top(FIXTURE_FIELD(wp, rect).top, TileY(taken) - 1);
+			StationCost("move-waypoint-sign-free", std::get<0>(Command<CMD_MOVE_WAYPOINT_NAME>::Do(test, wp->index, TileXY(TileX(taken), TileY(taken) - 1))));
+			StationCost("move-waypoint-sign-taken", std::get<0>(Command<CMD_MOVE_WAYPOINT_NAME>::Do(test, wp->index, taken)));
+			top.Restore();
+		}
 		StationCost("waypoint-remove", Command<CMD_REMOVE_FROM_RAIL_WAYPOINT>::Do(exec, tile(1, 2), tile(1, 3), true));
 		auto road = [&](DoCommandFlags f, TileIndex t, bool drive, StationID join) { return Command<CMD_BUILD_ROAD_STOP>::Do(f, t, 2, 1, RoadStopType::Bus, drive, DIAGDIR_NE, ROADTYPE_ROAD, ROADSTOP_CLASS_DFLT, 0, join, true); };
 		StationCost("bay-test", road(test, tile(12, 1), false, NEW_STATION));
@@ -1408,11 +1223,6 @@ extern "C" void __wrap__Z22IConsoleStdLibRegisterv() { __real__Z22IConsoleStdLib
 
 
 RELOADS = {
-    "spatial602-reload": ("spatial602", "spatial602-inspect"),
-    "owner562-names-reload": ("owner562-names", "owner562-names-inspect"),
-    "owner562-arctic-reload": ("owner562-arctic", "owner562-arctic-inspect"),
-    "owner562-tropic-reload": ("owner562-tropic", "owner562-tropic-inspect"),
-    "owner562-delete-reload": ("owner562-delete-stage", "owner562-delete-inspect"),
     "airport-definitions-reload": (
         "airport-definitions",
         "airport-definitions-inspect",
@@ -1436,37 +1246,9 @@ ROAD_STOPS = (
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
-    import probe
-
-    import migration
-
-    from .console_adapter import console_adapter, link_target
+    from .console_adapter import console_adapter
 
     folder.mkdir(parents=True, exist_ok=True)
-    migration.ensure_reference()
-    original = (migration.REFERENCE / "src/town_cmd.cpp").read_text()
-    (folder / "station602-town-original.hpp").write_text(
-        "\n".join(
-            probe.body(original, signature)
-            for signature in (
-                "template <typename Func>\nstatic void ForAllStationsNearTown(",
-                "static void UpdateTownRating(",
-                "static int CountActiveStations(",
-            )
-        )
-    )
-    target = "openttd-rust" if (build / "openttd-rust").exists() else "openttd"
-    news = [
-        line.split()[-1]
-        for line in subprocess.check_output(
-            ["nm", str(build / target)], text=True
-        ).splitlines()
-        if " T _Z11AddNewsItem" in line
-    ]
-    if len(news) != 1:
-        raise RuntimeError(
-            "station crash observation needs the canonical AddNewsItem symbol"
-        )
     source = folder / "station-commands.cpp"
     source.write_text(
         COMMAND_SOURCE.replace(
@@ -1478,11 +1260,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         ).replace(
             "// OWNER399",
             (ROOT / "tools/simulation/station-resolver-console.hpp").read_text()
-            + (ROOT / "tools/simulation/airport-resolver-console.hpp").read_text()
-            + (ROOT / "tools/simulation/station-lifecycle-console.hpp").read_text()
-            + (ROOT / "tools/simulation/station-spatial-console.hpp")
-            .read_text()
-            .replace("STATION602_NEWS_SYMBOL", news[0]),
+            + (ROOT / "tools/simulation/airport-resolver-console.hpp").read_text(),
         )
     )
     return console_adapter(
@@ -1492,16 +1270,6 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         source,
         "stations",
         wraps=(
-            ()
-            if link_target(build) == "openttd-rust"
-            else (
-                "_ZN2AI8NewEventE6PoolIDIh12CompanyIDTagLh15ELh255EEP11ScriptEvent",
-                "_ZN4Game8NewEventEP11ScriptEvent",
-            )
-        )
-        + (
-            "_Z16SndPlayVehicleFxtPK7Vehicle",
-            news[0],
             # The definitions check records what the two drawing consumers draw.
             "_Z17DrawCommonTileSeqPK8TileInfoPK15DrawTileSprites18TransparencyOptionijjb",
             "_Z22DrawCommonTileSeqInGUIiiPK15DrawTileSpritesijjb",
@@ -1838,8 +1606,6 @@ def prepare_commands(
                 or "STCMD complete" not in run["log"]
             ):
                 raise RuntimeError("station reload capture failed")
-            if capture == "spatial602":
-                check_spatial602(run["log"], False)
             require_road_stop_clear_cost(capture, run["log"])
             logs[role] = [line for line in run["log"] if line.startswith("STCMD ")]
         differences = core.compare_saves(
@@ -1923,98 +1689,6 @@ def check_airport_definition_state(snapshots: list[Path], log: list[str]) -> Non
         raise RuntimeError("file-loaded airport aircraft did not move")
 
 
-def check_spatial602(log: list[str], reload: bool) -> None:
-    phases = (
-        ["reload"]
-        if reload
-        else ["build", "move-unchanged", "move-away", "move-back", "remove", "reuse"]
-    )
-    markers = [f"STCMD spatial602-visit {phase} " for phase in phases]
-    markers += [
-        "STCMD spatial602-visit zero ",
-        "STCMD spatial602-visit edge ",
-        "STCMD owner562-rng spatial602-before ",
-        "STCMD owner562-rng spatial602 ",
-        "STCMD complete",
-    ]
-    markers += [
-        f"STCMD spatial602-town {value} " for value in (-32768, -1000, 999, 32767)
-    ]
-    markers += [
-        f"STCMD spatial602-rating {radius} {amount} "
-        for radius in (0, 1, 2, 8)
-        for amount in (-160, -1, 0, 1, 255)
-    ]
-    markers += [
-        f"STCMD spatial602-animation {axis} {blocked} {area} "
-        for axis in (0, 1)
-        for blocked in ("false", "true")
-        for area in (0, 1, 2)
-    ]
-    markers += [
-        f"STCMD spatial602-random {axis} {blocked} {area} "
-        for axis in (0, 1)
-        for blocked in ("false", "true")
-        for area in (1, 2)
-    ]
-    if reload:
-        markers += ["STCMD spatial602-crash-reload 40"]
-    else:
-        markers += [
-            "STCMD spatial602-crash-input 20 ",
-            "STCMD spatial602-crash-event ai-event ",
-            "STCMD spatial602-crash-event game-event ",
-            "STCMD spatial602-crash 0 ai-event 200",
-            "STCMD spatial602-crash 1 game-event 200",
-            "STCMD spatial602-crash 2 news 200",
-            "STCMD spatial602-crash 3 sound 40",
-            "STCMD owner562-rng spatial602-crash ",
-            "STCMD spatial602-stop occupied-articulated ",
-            "STCMD spatial602-collisions true true",
-            "STCMD spatial602-deleted-tie ",
-            "STCMD spatial602-waypoint ",
-        ]
-        markers += [
-            f"STCMD spatial602-stop {bus} {incompatible} "
-            for bus in ("true", "false")
-            for incompatible in ("false", "true")
-        ]
-        markers += [
-            f"STCMD spatial602-rail {axis} {blocked} {area} "
-            for axis in (0, 1)
-            for blocked in ("false", "true")
-            for area in (0, 1, 2)
-        ]
-    for marker in markers:
-        rows = [line for line in log if line.startswith(marker)]
-        if len(rows) != 1:
-            raise RuntimeError(
-                "missing or duplicate station spatial observation: " + marker
-            )
-        payload = rows[0][len(marker) :]
-        if "-visit " in marker:
-            members = "*" if any(p in marker for p in ("zero ", "edge ")) else "+"
-            pattern = rf"\d+ \d+(?: \d+:(?:true|false):-?\d+){members}"
-        elif "-rating " in marker:
-            pattern = rf"\d+:\d+(?: \d+:\d+){{{18 if reload else 19}}}"
-        elif any(p in marker for p in ("-animation ", "-random ")):
-            pattern = r"(?:\d+:\d+ ){6}rng \d+ \d+ \d+ \d+"
-        elif "-crash-event " in marker:
-            pattern = r"type \d+ id 21 site 10005 reason 1 victims \d+ expected \d+ rng \d+ \d+"
-        elif "-crash-input " in marker:
-            pattern = r"\d+ \d+ \d+ \d+ \d+"
-        elif "-rng " in marker:
-            pattern = r"\d+ \d+ \d+ \d+"
-        elif any(p in marker for p in ("-rail ", "-waypoint ")):
-            pattern = r"\d+ \d+ \d+"
-        elif any(p in marker for p in ("-town ", "-stop ", "-deleted-tie ")):
-            pattern = r"\d+ -?\d+"
-        else:
-            pattern = ""
-        if re.fullmatch(pattern, payload) is None:
-            raise RuntimeError("incomplete station spatial observation: " + rows[0])
-
-
 def check_commands(
     scenario: Scenario,
     run: core.Run,
@@ -2022,24 +1696,6 @@ def check_commands(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    if scenario["station_commands"].startswith("spatial602"):
-        check_spatial602(run["log"], scenario["station_commands"].endswith("reload"))
-        return
-    if scenario["station_commands"].startswith("owner562-"):
-        kind = scenario["station_commands"].split("-")[1]
-        required = {
-            "names": "STCMD owner562-name ",
-            "arctic": "STCMD owner562-ground true 3 false 1",
-            "tropic": "STCMD owner562-ground false 3 true 1",
-            "delete": "STCMD owner562-delete after 5 1 0",
-        }[kind]
-        if not any(line.startswith(required) for line in run["log"]):
-            raise RuntimeError("station owner fixture did not reach " + kind)
-        if "STCMD complete" not in run["log"] or not any(
-            line.startswith("STCMD owner562-rng ") for line in run["log"]
-        ):
-            raise RuntimeError("station owner fixture lacks completion or RNG evidence")
-        return
     if scenario["station_commands"].startswith("airport-definitions"):
         markers = [
             "registry",
@@ -2053,7 +1709,7 @@ def check_commands(
             "rng",
         ]
         if not scenario["station_commands"].endswith("reload"):
-            markers += ["partial-state", "exhaustion"]
+            markers += ["exhaustion"]
         for marker in markers:
             if not any(
                 line.startswith("STCMD airport-def-" + marker) for line in run["log"]
@@ -2066,21 +1722,6 @@ def check_commands(
     if scenario["station_commands"].startswith("definitions"):
         check_definitions(scenario, run)
         return
-    if scenario["station_commands"] == "linkgraph":
-        core.branch_witnesses(
-            scenario,
-            run,
-            role,
-            "linkgraph",
-            [
-                "merge",
-                "remove_last",
-                "remove_nonlast",
-                "restrict",
-                "release",
-                "compress",
-            ],
-        )
     required = (
         ["rename"]
         if scenario["station_commands"] == "reload"
@@ -2168,7 +1809,6 @@ def check_commands(
         markers = [
             "airport-built",
             "airport-animation",
-            "airport-parent",
             "airport-variable airport",
             "airport-variable tile",
             "airport-variable preview",
@@ -2202,13 +1842,6 @@ def check_commands(
         for marker in [
             "resolver-cache " + v for v in ("40", "41", "45", "46", "47", "49")
         ] + [
-            "resolver-rng lower",
-            "resolver-rng cases",
-            "resolver-rng empty",
-            "resolver-rng combined",
-            "resolver-rng all",
-            "resolver-rng waypoint",
-            "cost resolver-slope",
             "resolver-reconstruction",
             "resolver-variable station",
             "resolver-variable waypoint",
@@ -2224,7 +1857,6 @@ def check_commands(
             "resolver-root-null",
             "resolver-state",
             "resolver-real-empty",
-            "cost resolver-slope-policy",
             "resolver-variable terrain-live",
             "resolver-variable terrain-null",
         ]:
@@ -2240,17 +1872,12 @@ def check_commands(
             else [
                 f"STCMD resolver-roots {kind} ordered purchase default",
                 f"STCMD resolver-parent-towns {kind} station tile",
-                f"STCMD resolver-gating {kind} cached cargo all-empty",
-                f"STCMD resolver-lifecycle {kind} test execute reuse full partial clear shrink",
+                f"STCMD resolver-lifecycle {kind} test execute reuse full partial clear",
             ]
         )
         for marker in markers:
             if marker not in run["log"]:
                 raise RuntimeError("road-stop owner evidence missing: " + marker)
-        if not reload and sum(
-            line.startswith("STCMD resolver-mask ") for line in run["log"]
-        ) != (9 if waypoint else 15):
-            raise RuntimeError("road-stop owner reseed matrix incomplete")
     if scenario["station_commands"].startswith("catchment"):
         reload = scenario["station_commands"].endswith("reload")
         required = [] if reload else ["build_rail", "build_road", "build_oilrig"]
@@ -2290,8 +1917,7 @@ def check_commands(
                 for line in run["log"]
             ):
                 raise RuntimeError("catchment cargo phase missing: " + label)
-    if scenario["station_commands"] != "linkgraph":
-        core.branch_witnesses(scenario, run, role, "station_command", required)
+    core.branch_witnesses(scenario, run, role, "station_command", required)
     lines = [line for line in run["log"] if line.startswith("STCMD ")]
     expected = (
         "STCMD reloaded"

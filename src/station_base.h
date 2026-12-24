@@ -16,7 +16,6 @@
 #include "cargopacket.h"
 #include "rust/airport_resolver_ffi.h"
 #include "bitmap_type.h"
-#include "rust/station_queue.hpp"
 
 static const uint8_t INITIAL_STATION_RATING = 175;
 static const uint8_t MAX_STATION_RATING = 255;
@@ -121,9 +120,6 @@ public:
 
 /** The tiles a station's catchment covers. */
 inline BitmapTileArea GetStationCatchmentTiles(const Station *st) { return BitmapTileArea(openttd_rust_station_catchment_tiles(const_cast<OpenTTDBaseStation *>(&st->Record()))); }
-
-/** The vehicles loading at a station. */
-inline RustStationLoadingQueue GetStationLoadingVehicles(const Station *st) { return RustStationLoadingQueue(const_cast<OpenTTDBaseStation *>(&st->Record())); }
 
 /** The industries a station can deliver cargo to, ordered by distance. */
 inline RustIndustryList GetStationIndustriesNear(const Station *st) { return RustIndustryList(const_cast<OpenTTDBaseStation *>(&st->Record())); }

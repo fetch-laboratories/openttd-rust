@@ -13,10 +13,6 @@
 extern "C" {
 uint32_t openttd_rust_monitor_encode_industry(uint8_t, uint8_t, uint16_t);
 uint32_t openttd_rust_monitor_encode_town(uint8_t, uint8_t, uint16_t);
-uint8_t openttd_rust_monitor_company(uint32_t);
-uint8_t openttd_rust_monitor_cargo(uint32_t);
-uint16_t openttd_rust_monitor_industry(uint32_t);
-uint16_t openttd_rust_monitor_town(uint32_t);
 void openttd_rust_monitor_clear_pickups(uint8_t);
 void openttd_rust_monitor_clear_deliveries(uint8_t);
 int32_t openttd_rust_monitor_pickup(uint32_t, bool);

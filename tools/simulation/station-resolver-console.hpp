@@ -167,14 +167,6 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	FixtureClearSpriteGroups(spec); FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, det); FixtureSetSpriteGroup(spec, 0, det);
 	FixtureClear(det->adjusts);
 	StationNeed(GetStationCallback(CBID_STATION_LAND_SLOPE_CHECK, 1, 2, &spec, st, tile) == 0x400, __LINE__);
-	FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}});
-	for (uint8_t version : {6, 7, 8}) for (Axis axis : {AXIS_X, AXIS_Y}) for (uint16_t value : std::array<uint16_t, 3>{0x400, 0x401, CALLBACK_FAILED}) {
-		file.grf_version = version; result->result = value;
-		StationCost("resolver-slope", PerformStationTileSlopeCheck(tile, tile, &spec, axis, 3, 2));
-	}
-	/* Actual randomized Action2 requests lower-only reseeding: every member draws
-	 * once for its tile even though the upper reseed mask is zero, then the
-	 * station draws once. The state oracle advances a saved native RNG directly. */
 	/* Scratch corner mutations expose slope nibble rotation and the distinct
 	 * live/null nearby-axis rules; restore canonical terrain before simulation. */
 	result->result = 0x400;
@@ -182,65 +174,16 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 		auto height = TileHeight(corner); SetTileHeight(corner, height + 1);
 		for (uint8_t version : {6, 7, 8}) for (Axis axis : {AXIS_X, AXIS_Y}) {
 			file.grf_version = version; det->default_result = {false, FixtureBase(result)}; variables("terrain-live", st, tile, axis);
-			variables("terrain-null", nullptr, tile, axis); det->default_result = {true, nullptr};
-			for (uint8_t var : {0x10, 0x18, 0x67}) for (uint8_t shift : {0, 1, 3, 4, 7, 8}) {
-				FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = var, .shift_num = shift, .and_mask = 1}, {.operation = DSGA_OP_OR, .variable = 0x1A, .and_mask = 0x400}});
-				StationCost("resolver-slope-policy", PerformStationTileSlopeCheck(tile - TileDiffXY(1, 2), tile, &spec, axis, 3, 2));
-			}
+			variables("terrain-null", nullptr, tile, axis);
 		}
 		SetTileHeight(corner, height);
 	}
-	det->default_result = {false, FixtureBase(result)};
-	file.grf_version = 8;
-	auto *random = FixtureNew<RandomizedSpriteGroup>(); random->var_scope = VSG_SCOPE_SELF;
-	random->triggers = 1; random->lowest_randbit = 0; FixtureAssign(random->groups, {FixtureBase(result), FixtureBase(result)});
-	FixtureClearSpriteGroups(spec); FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, random); spec.cargo_triggers = 1;
-	FixtureVectorResize(FIXTURE_FIELD(st, speclist), 2); FIXTURE_FIELD(st, speclist)[1] = {&spec, file.grfid, 19};
-	uint count = 0;
-	for (TileIndex t : FIXTURE_FIELD(st, train_station)) if (st->TileBelongsToRailStation(t)) { SetCustomStationSpecIndex(t, 1); ++count; }
-	FIXTURE_FIELD(st, cached_cargo_triggers) = 1;
-	auto expected = _random; for (uint i = 0; i < count + 1; ++i) expected.Next();
-	TriggerStationRandomisation(st, tile, StationRandomTrigger::NewCargo, 0);
-	StationNeed(_random.state[0] == expected.state[0] && _random.state[1] == expected.state[1], __LINE__);
-	fmt::print(stderr, "STCMD resolver-rng lower {} {} {} {}\n", count, FIXTURE_FIELD(st, waiting_random_triggers).base(), _random.state[0], _random.state[1]);
-	/* Upper-only, combined, trigger mismatch, cached-mask exits and CargoTaken
-	 * all-empty gating. Ordered per-tile bits and final consumed-trigger removal
-	 * are observable, including publication before each common resolution. */
-	for (uint8_t bit : {0, 16, 17}) for (auto trigger : {StationRandomTrigger::NewCargo, StationRandomTrigger::CargoTaken, StationRandomTrigger::VehicleArrives, StationRandomTrigger::VehicleDeparts, StationRandomTrigger::VehicleLoads, StationRandomTrigger::PathReservation}) {
-		random->lowest_randbit = bit; random->triggers = 1U << to_underlying(trigger);
-		for (CargoTypes mask : {CargoTypes{0}, CargoTypes{1}, CargoTypes{2}, CargoTypes{1} << 63}) {
-			spec.cargo_triggers = mask; FIXTURE_FIELD(st, cached_cargo_triggers) = mask;
-			TriggerStationRandomisation(st, tile, trigger, 0);
-			fmt::print(stderr, "STCMD resolver-rng cases {} {} {} {} {} {} {}", bit, to_underlying(trigger), mask, FIXTURE_FIELD(st, waiting_random_triggers).base(), FIXTURE_FIELD(st, random_bits), _random.state[0], _random.state[1]);
-			for (TileIndex t : FIXTURE_FIELD(st, train_station)) if (st->TileBelongsToRailStation(t)) fmt::print(stderr, " {}:{}", t.base(), GetStationTileRandomBits(t));
-			fmt::print(stderr, "\n");
-		}
-	}
-	/* ALL consumes a previously waiting CargoTaken together with NewCargo. */
-	random->cmp_mode = RSG_CMP_ALL; random->triggers = 3; random->lowest_randbit = 0; spec.cargo_triggers = 1; FIXTURE_FIELD(st, cached_cargo_triggers) = 1;
-	TriggerStationRandomisation(st, tile, StationRandomTrigger::NewCargo, 0);
-	StationNeed(FIXTURE_FIELD(st, waiting_random_triggers).None(), __LINE__);
-	fmt::print(stderr, "STCMD resolver-rng all {} {} {}\n", FIXTURE_FIELD(st, random_bits), _random.state[0], _random.state[1]); random->cmp_mode = RSG_CMP_ANY;
-	/* Nested lower/upper groups combine masks in one resolution. */
-	auto *upper = FixtureNew<RandomizedSpriteGroup>(); upper->var_scope = VSG_SCOPE_SELF; upper->triggers = 1; upper->lowest_randbit = 16; FixtureAssign(upper->groups, {FixtureBase(result), FixtureBase(result)});
-	random->lowest_randbit = 0; random->triggers = 1; FixtureAssign(random->groups, {FixtureBase(upper), FixtureBase(upper)}); spec.cargo_triggers = 1; FIXTURE_FIELD(st, cached_cargo_triggers) = 1;
-	TriggerStationRandomisation(st, tile, StationRandomTrigger::NewCargo, INVALID_CARGO);
-	fmt::print(stderr, "STCMD resolver-rng combined {} {} {} {}\n", FIXTURE_FIELD(st, random_bits), GetStationTileRandomBits(tile), _random.state[0], _random.state[1]);
-	FixtureAssign(random->groups, {FixtureBase(result), FixtureBase(result)}); random->lowest_randbit = 17;
-	/* Waypoints use the same runtime without station cargo ownership. */
-	random->triggers = 4; FIXTURE_FIELD(wp, cached_cargo_triggers) = 1;
-	TriggerStationRandomisation(wp, waytile, StationRandomTrigger::VehicleArrives, INVALID_CARGO);
-	fmt::print(stderr, "STCMD resolver-rng waypoint {} {} {} {} {}\n", FIXTURE_FIELD(wp, waiting_random_triggers).base(), FIXTURE_FIELD(wp, random_bits), GetStationTileRandomBits(waytile), _random.state[0], _random.state[1]);
-	/* A cargo absent from the station admits CargoTaken and its whole-area draw. */
-	random->triggers = 2; spec.cargo_triggers = CargoTypes{1} << 63; FIXTURE_FIELD(st, cached_cargo_triggers) = spec.cargo_triggers;
-	TriggerStationRandomisation(st, tile, StationRandomTrigger::CargoTaken, 63);
-	fmt::print(stderr, "STCMD resolver-rng empty {} {} {} {}\n", FIXTURE_FIELD(st, waiting_random_triggers).base(), FIXTURE_FIELD(st, random_bits), _random.state[0], _random.state[1]);
 	for (TileIndex t : FIXTURE_FIELD(st, train_station)) if (st->TileBelongsToRailStation(t)) SetCustomStationSpecIndex(t, 0);
 	SetCustomStationSpecIndex(waytile, 0); FixtureVectorResize(FIXTURE_FIELD(wp, speclist), 0); StationUpdateCachedTriggers(wp);
 	FixtureVectorResize(FIXTURE_FIELD(st, speclist), 0); StationUpdateCachedTriggers(st);
-	/* Saved random/waiting/cargo fields persist; local Action2 programs and spec
+	/* Saved cargo fields persist; local Action2 programs and spec
 	 * associations are removed before save and reconstructed by resolver-inspect. */
-	FixtureDelete(real); FixtureDelete(other); FixtureDelete(upper); FixtureDelete(random); FixtureDelete(det); FixtureDelete(result);
+	FixtureDelete(real); FixtureDelete(other); FixtureDelete(det); FixtureDelete(result);
 }
 
 #include "newgrf_config.h"
@@ -292,43 +235,6 @@ static uint32_t StationDefinitionID()
 {
 	return uint32_t('S') | uint32_t('4') << 8 | uint32_t('8') << 16 | uint32_t('4') << 24;
 }
-/* Full loading frees failed specs. These production-entry observations retain the
- * original ByteReader frame to distinguish partial mutations before that cleanup. */
-static void StationDefinitionPartialReads()
-{
-	FixtureGRFFile file; file.grf_version = 8;
-	AutoRestoreBackup current(_cur_gps.grffile, static_cast<GRFFile *>(&file));
-	AutoRestoreBackup skip(_cur_gps.skip_sprites, 0);
-	auto read = [&](GrfSpecFeature feature, uint32_t first, uint32_t last, int property, std::initializer_list<uint8_t> data) {
-		const std::span<const uint8_t> bytes{data.begin(), data.size()};
-		const ChangeInfoFixtureResult read = feature == GSF_STATIONS ? ChangeInfoFixture<GSF_STATIONS>(GLS_ACTIVATION, first, last, property, bytes) : ChangeInfoFixture<GSF_ROADSTOPS>(GLS_ACTIVATION, first, last, property, bytes);
-		fmt::print(stderr, "STCMD definitions-partial {} {} {} {} {} {}\n", to_underlying(feature), property, first, read.result, read.bounds, read.remaining);
-		return read.bounds;
-	};
-	StationNeed(read(GSF_STATIONS, 0, 1, 8, {'D', 'F'}) && file.stations[0] != nullptr, __LINE__);
-	StationNeed(!read(GSF_STATIONS, 0, 1, 8, {'D', 'F', 'L', 'T'}), __LINE__);
-	StationNeed(read(GSF_STATIONS, 0, 1, 0x16, {7}) && file.stations[0]->animation.frames == 7, __LINE__);
-	StationNeed(read(GSF_STATIONS, 0, 1, 0x20, {3, 4, 5}), __LINE__);
-	StationNeed(file.stations[0]->bridgeable_info.size() == 3 && file.stations[0]->bridgeable_info[1].height == 5 && file.stations[0]->bridgeable_info[2].height == 0, __LINE__);
-	StationNeed(read(GSF_STATIONS, 0, 1, 9, {2, 1, 0}) && file.stations[0]->renderdata.size() == 1, __LINE__);
-	StationNeed(read(GSF_STATIONS, 0, 1, 0x1A, {2, 1, 1, 0}) && file.stations[0]->renderdata.size() == 1, __LINE__);
-	StationNeed(read(GSF_STATIONS, 0, 1, 0x0E, {2, 2, 0, 1, 2}) && FixtureStationLayoutCount(*file.stations[0]) == 0, __LINE__);
-	StationNeed(!read(GSF_STATIONS, 1, 2, 0x16, {4, 0}), __LINE__);
-	StationNeed(!read(GSF_ROADSTOPS, 1, 2, 0x0E, {4, 0}), __LINE__);
-	StationNeed(read(GSF_ROADSTOPS, 0, 1, 8, {'D', 'F'}) && file.roadstops[0] != nullptr, __LINE__);
-	StationNeed(!read(GSF_ROADSTOPS, 0, 1, 8, {'D', 'F', 'L', 'T'}), __LINE__);
-	StationNeed(read(GSF_ROADSTOPS, 0, 1, 0x15, {23}) && file.roadstops[0]->build_cost_multiplier == 23 && file.roadstops[0]->clear_cost_multiplier == 16, __LINE__);
-	StationNeed(read(GSF_ROADSTOPS, 0, 1, 0x13, {7, 4, 5, 6}) && file.roadstops[0]->bridgeable_info[2].height == 6, __LINE__);
-	StationNeed(!read(GSF_ROADSTOPS, 0, 2, 0xFE, {99}), __LINE__);
-	BadgeID badge = FixtureGetOrCreateBadge("owner484/partial");
-	BadgeID skipped = FixtureGetOrCreateBadge("owner484/skipped");
-	FixtureAssign(file.badge_list, {badge, skipped});
-	StationNeed(!read(GSF_ROADSTOPS, 1, 2, 0x16, {1, 0, 1, 0}) && !GetBadge(skipped)->features.Test(GSF_ROADSTOPS), __LINE__);
-	StationNeed(read(GSF_STATIONS, 0, 1, 0x1F, {2, 0, 0, 0}) && file.stations[0]->badges.empty() && GetBadge(badge)->features.Test(GSF_STATIONS), __LINE__);
-	StationNeed(read(GSF_ROADSTOPS, 0, 1, 0x16, {2, 0, 0, 0}) && file.roadstops[0]->badges.empty() && GetBadge(badge)->features.Test(GSF_ROADSTOPS), __LINE__);
-	StationNeed(read(GSF_STATIONS, 0, 1, 9, {2, 1, 0, 0, 0, 5, 6}) && file.stations[0]->renderdata[0].ground.sprite == 1 && file.stations[0]->renderdata[0].seq.empty(), __LINE__);
-	fmt::print(stderr, "STCMD definitions-partial-state {} {} {} {}\n", file.stations[0]->animation.frames, file.stations[0]->renderdata[0].seq.size(), file.stations[0]->bridgeable_info[1].height, file.roadstops[0]->bridgeable_info[2].height);
-}
 static void StationDefinitionMissing()
 {
 	uint count = 0;
@@ -355,7 +261,6 @@ static void StationDefinitionMissing()
 }
 static void StationDefinitionLoad(std::string_view folder)
 {
-	StationDefinitionPartialReads();
 	SetRandomSeed(0x48400001);
 	ClearGRFConfigList(_grfconfig);
 	for (const char *name : {"stations", "broken-station", "broken-road", "invalid-layout"}) {
