@@ -25,6 +25,8 @@ enum class FaceVarType : uint8_t {
 
 #include "abi-record-company_face.h"
 
+extern "C" OpenTTDFaceVars OPENTTD_RUST_CALL openttd_rust_face_vars(uint32_t); // Its result type is complete here.
+
 using FaceVars = std::span<const FaceVar>;
 
 /**
