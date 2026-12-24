@@ -47,6 +47,7 @@ impl<T: Copy + 'static> Drop for ScopedTls<T> {
     }
 }
 
+#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     /// How many [`FixtureLock`]s this thread holds.
     static FIXTURE_LOCKS: Cell<usize> = const { Cell::new(0) };

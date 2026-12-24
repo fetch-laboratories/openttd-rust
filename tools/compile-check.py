@@ -777,8 +777,9 @@ def checked(base: str) -> int:
         print("Clang pass skipped: no clang++ on this host")
         return 1 if failed or broken else 0
     started = time.monotonic()
-    named = [ROOT / path for path in paths] + [fresh / name for name in abi]
-    touched = {path.resolve() for path in named}
+    touched = {
+        path.resolve() for path in [ROOT / p for p in paths] + [fresh / n for n in abi]
+    }
     env["CCACHE_STATSLOG"] = str(clang_statistics)
     diagnostics, checked, listed_fork = clang_pass(touched, fresh, env)
     for line in diagnostics:
