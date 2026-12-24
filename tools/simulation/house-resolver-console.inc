@@ -62,7 +62,7 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	auto origin = std::ranges::find_if(sites, [](const auto &s) { return GetHouseSpec(s.second)->building_flags.Test(BuildingFlag::Size2x2); });
 	require(origin != sites.end());
 	const TileIndex tile = origin->first;
-	Town *town = Town::GetByTile(tile);
+	Town *town = GetTownByTile(tile);
 	const HouseID old_size = static_cast<HouseID>(GetHouseSpecs().size());
 	const HouseID first = old_size + 3;
 	std::array<TileIndex, 4> parts{tile, tile + TileDiffXY(0, 1), tile + TileDiffXY(1, 0), tile + TileDiffXY(1, 1)};
@@ -206,7 +206,7 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	}
 	require(stations.size() == states.size());
 	Station::RecomputeCatchmentForAll();
-	for (Station *station : stations) require(town->stations_near.find(station) != town->stations_near.end());
+	for (Station *station : stations) require(FixtureStationsNear(town).find(station) != FixtureStationsNear(town).end());
 	offset = 0;
 	require(run("acceptance-history", CBID_HOUSE_ANIMATION_TRIGGER_WATCHED_CARGO_ACCEPTED, 0x64, 0, false, tile) == 31);
 	offset = 0xFFFF;
@@ -227,7 +227,7 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 
 	for (CargoLabel label : {CT_PASSENGERS, CT_MAIL}) {
 		CargoType type = GetCargoTypeByLabel(label); if (!IsValidCargoType(type)) continue;
-		auto &supply = town->GetOrCreateCargoSupplied(type);
+		auto &supply = FixtureSupplied(town, type);
 		supply.history[THIS_MONTH].production = 100000; supply.history[THIS_MONTH].transported = 45678;
 		supply.history[LAST_MONTH].production = 456; supply.history[LAST_MONTH].transported = 123;
 	}

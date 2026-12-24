@@ -67,6 +67,7 @@
 #include "rust/string_validation_ffi.h"
 #include "rust/town_founding_ffi.h"
 #include "rust/town_ffi.h"
+#include "town.h"
 #include "rust/townname_ffi.h"
 #include "rust/train_ffi.h"
 #include "rust/train_reservation_ffi.h"
@@ -140,36 +141,29 @@ static void Layouts()
 static void Calls()
 {
 	{
-		static OpenTTDTownState *owner = openttd_rust_town_new();
-		OpenTTDSharedServices shared{}; OpenTTDTownLeaves leaves{}; OpenTTDTownNameServices names{}; OpenTTDCommandCostServices costs{}; OpenTTDTownFoundingServices founding{};
-		names.shared = &shared; leaves.shared = &shared; founding.shared = &shared; founding.growth = &leaves; founding.names = &names; founding.cost = &costs;
+		OpenTTDSharedServices shared{}; OpenTTDTownLeaves leaves{}; OpenTTDCommandCostServices costs{}; OpenTTDTownFoundingServices founding{};
+		leaves.shared = &shared; founding.shared = &shared; founding.growth = &leaves; founding.cost = &costs;
 		costs.error = [](OpenTTDCommandCost *cost, uint32_t error) noexcept { *reinterpret_cast<uint32_t *>(cost) = error; };
 		leaves.environment.editor = []() noexcept { return false; };
 		leaves.environment.freeform_edges = []() noexcept { return false; };
-		names.next = [](uint from) noexcept -> OpenTTDTownRef { CHECK(from == 0 || from == UINT16_MAX); return from == 0 ? OpenTTDTownRef{reinterpret_cast<Town *>(uintptr_t{1}), owner, UINT16_MAX - 1} : OpenTTDTownRef{nullptr, nullptr, UINT16_MAX}; };
 		shared.utf8_length = [](const uint8_t *data, size_t size) noexcept -> size_t { CHECK(size == 1 && *data == 'x'); return size; };
 		founding.name_style = []() noexcept -> uint8_t { return 0; };
 		shared.current_company = []() noexcept -> uint8_t { return UINT8_MAX; };
 		founding.found_setting = []() noexcept { return TF_CUSTOM_LAYOUT; };
-		founding.can_allocate = []() noexcept { return true; };
 		/* TileXY(32, 32) on a 64x64 map is 32 tiles from every edge. */
 		const OpenTTDFixtureMap map{6, 64 * 64};
 		shared.map = &map.statics;
 		shared.map_max_y = []() noexcept -> uint32_t { return 63; };
-		openttd_rust_town_simulation(owner)->xy = 2080;
-		shared.town_count = []() noexcept -> size_t { return 1; };
-		shared.town_next_id = [](uint32_t from) noexcept -> uint32_t { return from == 0 ? UINT16_MAX - 1 : UINT32_MAX; };
-		shared.town_owner_by_id = [](uint32_t id) noexcept { CHECK(id == UINT16_MAX - 1); return owner; };
+		Town *town = openttd_rust_town_new_at(TownID::End().base() - 1);
+		CHECK(town != nullptr && town->index.base() == TownID::End().base() - 1);
+		town->xy = TileIndex{2080};
 		openttd_rust_town_rebuild_index(&shared);
-		founding.resolve = [](uint16_t id) noexcept -> OpenTTDTownRef { CHECK(id == UINT16_MAX); return {nullptr, nullptr, id}; };
 		uint32_t error = 0; auto *cost = reinterpret_cast<OpenTTDCommandCost *>(&error); OpenTTDTownFoundingFrame frame; const uint8_t text = 'x';
-		openttd_rust_town_found(&founding, nullptr, &frame, &frame.names, cost, 2080, TSZ_SMALL, false, TL_ORIGINAL, false, 0, {&text, 1}, 0);
+		openttd_rust_town_found(&founding, nullptr, &frame, cost, 2080, TSZ_SMALL, false, TL_ORIGINAL, false, 0, {&text, 1}, 0);
 		CHECK(error == STR_ERROR_TOO_CLOSE_TO_ANOTHER_TOWN); openttd_rust_town_rename(&founding, cost, UINT16_MAX, {nullptr, 0}, 0);
 		CHECK(error == UINT16_MAX);
-		shared.town_count = []() noexcept -> size_t { return 0; };
-		shared.town_next_id = [](uint32_t) noexcept -> uint32_t { return UINT32_MAX; };
+		openttd_rust_pool_clean(openttd_rust_town_pool());
 		openttd_rust_town_rebuild_index(&shared);
-		openttd_rust_town_destroy(owner);
 	}
 	{
 		/* A string above 16 bits, as a NewGRF supplies, reaches the cost's error callback whole. */
@@ -339,9 +333,9 @@ static void History()
 	accepted[1] = {31, 37};
 	IndustryAcceptedHistory taken{};
 	CHECK(openttd_rust_history_get_accepted(accepted.data(), bits | 2, &parent, 0, &taken) == 1 && taken.accepted == 31 && taken.waiting == 37);
-	std::array<OpenTTDTownSuppliedHistory, HISTORY_RECORDS> town{};
+	std::array<TownSuppliedHistory, HISTORY_RECORDS> town{};
 	town[1] = {41, 43};
-	OpenTTDTownSuppliedHistory supplied{};
+	TownSuppliedHistory supplied{};
 	CHECK(openttd_rust_history_get_town(town.data(), bits | 2, &parent, 0, &supplied) == 1 && supplied.production == 41 && supplied.transported == 43);
 	std::printf("history range pointers, high-bit mask and typed by-value query results passed\n");
 }
