@@ -338,6 +338,7 @@ fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
     ) {
         return;
     }
+    #[cfg(test)]
     thread_local! {
         static VIEWPORTS: Cell<u32> = const { Cell::new(0) };
     }
@@ -418,6 +419,7 @@ const SEA_TILE: TileIndex = TileIndex::from_base(10 + 200 * 512);
 /// ship search's curve penalties.
 fn sea() -> crate::map_func::fixture::TestMap {
     extern "C" fn water() -> *const crate::water::WaterServices {
+        #[cfg(test)]
         thread_local! {
             static WATER: crate::water::WaterServices = crate::water::fixture();
         }
@@ -474,6 +476,7 @@ fn ship_engine() -> crate::engine::Lifecycle {
 #[test]
 fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
     use crate::vehicle::lifecycle::tests::tables;
+    #[cfg(test)]
     thread_local! {
         static ORDERS: Cell<*const crate::orders::Leaves> = const { Cell::new(std::ptr::null()) };
         static INVALIDATED: Cell<u32> = const { Cell::new(0) };

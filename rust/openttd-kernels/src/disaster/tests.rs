@@ -550,6 +550,7 @@ fn daily(services: &Services, delay: u16) -> (u16, u32) {
         (counter.read(), DRAWS.get())
     }
 }
+#[cfg(test)]
 thread_local! {
     /// The number of vehicles the last disaster asked room for.
     static WANTED: Cell<usize> = const { Cell::new(0) };
@@ -654,6 +655,7 @@ fn helicopter_rotors_step_their_sprite_every_second_tick() {
     ) {
         return;
     }
+    #[cfg(test)]
     thread_local! {
         static SPRITES: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     }
