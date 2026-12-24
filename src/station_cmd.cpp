@@ -16,6 +16,7 @@
 #include "viewport_func.h"
 #include "viewport_kdtree.h"
 #include "command_func.h"
+#include "depot_func.h"
 #include "town.h"
 #include "news_func.h"
 #include "train.h"

@@ -33,8 +33,8 @@ struct World {
     square_clears: u32,
     /// The tiles marked dirty.
     dirty: u32,
-    /// House 2 has a lift.
-    lift: bool,
+    /// The house that has a lift.
+    lift_house: Option<u16>,
     house_callback: bool,
     clear_fails: bool,
     placing: bool,
@@ -69,7 +69,7 @@ fn owner() -> *mut Town {
 /// says; all have a default sprite group and no file.
 fn fixture_specs() -> Vec<HouseSpec> {
     let (count, class, callback, lift) =
-        with(|w| (w.house_count, w.house_class, w.house_callback, w.lift));
+        with(|w| (w.house_count, w.house_class, w.house_callback, w.lift_house));
     (0..5_u16)
         .map(|house| {
             let mut spec = HouseSpec::EMPTY;
@@ -83,7 +83,7 @@ fn fixture_specs() -> Vec<HouseSpec> {
             spec.population = if house == 2 { 0 } else { 10 };
             spec.building_flags =
                 BuildingFlags::from_base(if house == 0 || house == 2 { 1 } else { 16 });
-            if house == 2 && lift {
+            if lift == Some(house) {
                 spec.building_flags = spec.building_flags.with(BuildingFlags::from_element(
                     crate::house::BuildingFlag::IsAnimated,
                 ));
@@ -889,7 +889,7 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
 )]
 fn check_skipped_lift(leaves: &Leaves, services: *mut Services) {
     let tile = TileIndex::from_base(2080);
-    with(|w| w.lift = true);
+    with(|w| w.lift_house = Some(2));
     sync_specs();
     make_old_house();
     let lift = || with_map(|map| (map.types.m6(tile), map.types.m7(tile)));
@@ -909,7 +909,7 @@ fn check_skipped_lift(leaves: &Leaves, services: *mut Services) {
     assert_ne!(lift(), at_rest, "lift: the lift's fields");
     // SAFETY: As above.
     unsafe { (*services).tick_counter = second_tick };
-    with(|w| w.lift = false);
+    with(|w| w.lift_house = None);
 }
 
 /// D1 observation 4 (`town_protocol.hpp` lines 353 to 361): ordinary growth binds its town

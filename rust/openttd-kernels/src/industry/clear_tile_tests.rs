@@ -114,10 +114,7 @@ fn industries(shared: &crate::services::Services) -> &'static crate::animated_ti
         industries: leak(Services {
             shared,
             resolver: leak(resolver::ResolverServices {
-                lifecycle: leak(LifecycleServices {
-                    subsidies,
-                    ..crate::test_tables::INDUSTRY_LIFECYCLE
-                }),
+                lifecycle: leak(LifecycleServices { subsidies }),
                 ..crate::test_tables::INDUSTRY_RESOLVER
             }),
             ..Services::TEST_TABLE
