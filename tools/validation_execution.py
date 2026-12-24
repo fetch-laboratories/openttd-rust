@@ -167,6 +167,7 @@ class Request(NamedTuple):
     # A command that exits 0 when the run's pull request is reviewed and 1 when
     # it is not; any other status leaves the last answer.
     reviewed: Sequence[str] = ()
+    was_reviewed: bool = False  # the answer until that command gives one
     weigh: bool = False  # raise the CPU weight of the agent's scope meanwhile
 
 
@@ -208,7 +209,12 @@ class _Turn:
         self.directory, self.request = directory, request
         since = time.time() if request.since is None else request.since
         self.waiter = Waiter(
-            True, not request.preflight, since, os.getpid(), label, lane
+            not request.was_reviewed,
+            not request.preflight,
+            since,
+            os.getpid(),
+            label,
+            lane,
         )
         self.path: Path | None = None
         self.handle: BinaryIO | None = None
@@ -347,11 +353,13 @@ def unweigh(directory: Path, scope: str) -> None:
 class Slot(NamedTuple):
     """A held build slot: the whole seconds waited for it, and the descriptor of
     its lock file, which a child keeps the slot held by inheriting; or, with
-    lane, the lane of early Rust checks instead."""
+    lane, the lane of early Rust checks instead. REVIEWED is the last answer on
+    the run's pull request, for its second wait."""
 
     waited: int
     fileno: int
     lane: bool = False
+    reviewed: bool = False
 
 
 def lock_operations(
@@ -662,7 +670,7 @@ def build_slot(
             request.weigh and not in_lane,
             in_lane,
         ) as slot:
-            yield slot
+            yield slot._replace(reviewed=not turn.waiter.unreviewed)
 
 
 if __name__ == "__main__":

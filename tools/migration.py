@@ -491,24 +491,28 @@ def build_slot(
     *,
     preflight: bool = False,
     since: float | None = None,
+    was_reviewed: bool = False,
     lane: Path | None = None,
 ) -> Generator[Slot | None, None, None]:
     """Hold one of the clone's build slots, labelled with the command and this
     worktree; taken before any build lock, so the order is the same everywhere.
-    PREFLIGHT marks a full one, SINCE is when its wait began, and LANE is the
-    folder of the lane it takes instead when that is free first."""
+    PREFLIGHT marks a full one, SINCE is when its wait began, WAS_REVIEWED is
+    what an earlier wait knew of its pull request, and LANE is the folder of the
+    lane it takes instead when that is free first."""
     with slot_lock(
         COMMON_LOCAL / BUILD_SLOTS,
         label=f"{command} in {ROOT}",
-        request=slot_request(preflight, since),
+        request=slot_request(preflight, since, was_reviewed),
         lane=lane,
     ) as slot:
         yield slot
 
 
-def slot_request(preflight: bool, since: float | None = None) -> Request:
+def slot_request(
+    preflight: bool, since: float | None = None, was_reviewed: bool = False
+) -> Request:
     reviewed = [sys.executable, str(Path(__file__).resolve()), "slots", "--reviewed"]
-    return Request(preflight, since, reviewed, weigh=True)
+    return Request(preflight, since, reviewed, was_reviewed, weigh=True)
 
 
 def slot_environment(env: Mapping[str, str]) -> dict[str, str]:

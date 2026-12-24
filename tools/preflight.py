@@ -1054,7 +1054,7 @@ def _execute_early_rust(
         return Verdicts(rust_verdict.failed, stopped), elapsed, waited
     remaining_indexed = [(i, step) for i, step in enumerate(chosen) if i != rust_idx]
     remaining = [step for _, step in remaining_indexed]
-    with slot(options, remaining, since) as build_waited:
+    with slot(options, remaining, since, held.reviewed) as build_waited:
         rest_started = time.monotonic()
         rest_verdict = _run_batch(options, remaining_indexed, _step_env(base), logs)
         elapsed += time.monotonic() - rest_started
@@ -1184,16 +1184,23 @@ def needs_slot(options: argparse.Namespace, chosen: list[Step]) -> bool:
 
 @contextlib.contextmanager
 def slot(
-    options: argparse.Namespace, chosen: list[Step], since: float | None = None
+    options: argparse.Namespace,
+    chosen: list[Step],
+    since: float | None = None,
+    was_reviewed: bool = False,
 ) -> Generator[int, None, None]:
     """Hold a build slot for the run if it needs one, whose descriptor every
-    step inherits; yields the whole seconds waited. SINCE is when a run that
-    did its Rust checks first began to wait."""
+    step inherits; yields the whole seconds waited. SINCE and WAS_REVIEWED
+    are when a run that did its Rust checks first began to wait, and what it
+    then knew of its pull request."""
     if not needs_slot(options, chosen):
         yield 0
         return
     with migration.build_slot(
-        "preflight", preflight=not options.step, since=since
+        "preflight",
+        preflight=not options.step,
+        since=since,
+        was_reviewed=was_reviewed,
     ) as held:
         yield held.waited if held else 0
 

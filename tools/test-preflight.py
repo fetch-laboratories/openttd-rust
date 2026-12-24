@@ -3378,7 +3378,7 @@ class Fathom1170RegressionTests(unittest.TestCase):
             lane: Path | None = None,
         ) -> Generator[validation_execution.Slot]:
             asked.append((request, lane))
-            yield validation_execution.Slot(5, -1, lane is not None)
+            yield validation_execution.Slot(5, -1, lane is not None, reviewed=True)
 
         chosen = [
             preflight.Step(preflight.RUST_CHECKS, ["true"]),
@@ -3414,6 +3414,11 @@ class Fathom1170RegressionTests(unittest.TestCase):
         # The second wait counts from the first; the others count from now.
         self.assertEqual([tried.since, early.since, partial.since], [None] * 3)
         self.assertTrue(rest.since is not None and began <= rest.since <= time.time())
+        # So does what the first wait learnt of the pull request.
+        self.assertEqual(
+            [request.was_reviewed for request in (tried, early, rest, partial)],
+            [False, False, True, False],
+        )
         for request in (tried, early, rest, partial):
             self.assertEqual(request.reviewed[-2:], ["slots", "--reviewed"])
             self.assertTrue(request.weigh)

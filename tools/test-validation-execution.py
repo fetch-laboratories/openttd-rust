@@ -520,13 +520,16 @@ class BuildSlotTests(unittest.TestCase):
             time.sleep(0.02)
         return [waiter.label for waiter in found]
 
-    def queued(self, label: str, request: str) -> subprocess.Popen[str]:
-        """A process that waits for a slot with the given Request arguments,
-        prints its label once it has one and holds it until its input ends."""
+    def queued(
+        self, label: str, request: str, lane: Path | None = None
+    ) -> subprocess.Popen[str]:
+        """A process that waits for a slot, or the lane if given one, with the
+        given Request arguments, prints `held` once it has it and holds it
+        until its input ends."""
         code = (
             "import sys; from validation_execution import Request, build_slot\n"
             "with build_slot(sys.argv[1], label=sys.argv[2], heartbeat=60, "
-            f"request=Request({request})):\n"
+            f"request=Request({request}), lane={str(lane) if lane else None!r}):\n"
             "    print('held', flush=True); sys.stdin.read()\n"
         )
         process = subprocess.Popen(
@@ -581,9 +584,8 @@ class BuildSlotTests(unittest.TestCase):
         for index, label in enumerate(order):
             self.assertEqual(self.waiting(4 - index), order[index + 1 :])
             output = cast(IO[str], waiting[label].stdout)
-            self.assertIn("waiting", output.readline())
-            self.assertIn("got build-slot-", output.readline())
-            self.assertEqual(output.readline(), "held\n")
+            # A wait of under a second prints nothing before it.
+            self.assertIn("held\n", iter(output.readline, ""))
             self.end(waiting[label])
 
     def test_the_lane_serves_the_same_order_and_a_busy_run_keeps_its_place(
@@ -612,6 +614,24 @@ class BuildSlotTests(unittest.TestCase):
         self.assertFalse(build.first())
         reviewed.leave()
         self.assertTrue(build.first())
+
+    def test_a_free_lane_waits_for_the_first_waiter(self) -> None:
+        for holder in (self.holder("first"), self.holder("second")):
+            self.line(holder)
+        turn = validation_execution._Turn(
+            self.slots, "ahead", validation_execution.Request(True, 1.0), lane=True
+        )
+        turn.join()
+        self.addCleanup(turn.leave)
+        lane = self.slots / "lane"
+        behind = self.queued("behind", "True, 2", lane)
+        self.assertEqual(self.waiting(2), ["ahead", "behind"])
+        time.sleep(0.5)  # many polls of a free lane
+        self.assertFalse(self.locked(lane / "build-slot-1.lock"))
+        turn.leave()
+        output = cast(IO[str], behind.stdout)
+        self.assertIn("held\n", iter(output.readline, ""))
+        self.assertTrue(self.locked(lane / "build-slot-1.lock"))
 
     def test_a_waiter_takes_the_lane_or_a_slot_whichever_is_free_first(self) -> None:
         holders = [self.holder("first"), self.holder("second")]
