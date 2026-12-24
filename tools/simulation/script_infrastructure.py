@@ -62,6 +62,8 @@ def scenarios(soak: bool) -> list[Scenario]:
                     "raw_industry_construction": policy,
                 },
                 "economy": {
+                    # ET_ORIGINAL: SetProductionLevel asserts that the industry uses it.
+                    "type": 0,
                     "infrastructure_maintenance": maintenance,
                     "found_town": policy,
                     "station_noise_level": noise,

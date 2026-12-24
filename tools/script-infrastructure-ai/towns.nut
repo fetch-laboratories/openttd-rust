@@ -134,7 +134,9 @@ function TownCommands(who) {
 	local site = TownSite();
 	Record(who, "town-site", site);
 	if (site >= 0) {
-		TownCommand(who, "town-found", free, function() : (site) { return ApiTown.FoundTown(site, ApiTown.TOWN_SIZE_SMALL, true, ApiTown.ROAD_LAYOUT_3x3, "Probe Founded"); });
+		/* The deity names its town; a company's takes the name generated for it. */
+		local name = who == "gs.deity.exec" ? "Probe Founded" : null;
+		TownCommand(who, "town-found", free, function() : (site, name) { return ApiTown.FoundTown(site, ApiTown.TOWN_SIZE_SMALL, true, ApiTown.ROAD_LAYOUT_3x3, name); });
 	}
 	Record(who, "town.commands-done", ApiTown.GetTownCount());
 }
