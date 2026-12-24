@@ -241,13 +241,13 @@ fn names_follow_the_surroundings_the_industry_and_the_names_in_use() {
         .zip(default_names().filter(|&name| name != STR_SV_STNAME_TRANSFER))
         .map(|(id, name)| site.station(id, |st| base_station_base::set_string_id(st, name)))
         .collect();
-    assert_eq!(name(at(50, 32), rail), unnamed(STR_SV_STNAME_TRANSFER));
+    assert_eq!(name(at(45, 32), rail), unnamed(STR_SV_STNAME_TRANSFER));
 
     // Only the industry's name is in use again.
     for &st in &used {
         base_station_base::set_string_id(st, STR_SV_STNAME_FALLBACK);
     }
-    assert_ne!(name(at(50, 32), rail).0, STR_SV_STNAME_MINES);
+    assert_ne!(name(at(45, 32), rail).0, STR_SV_STNAME_MINES);
     base_station_base::set_indtype(first, IndustryType::IT_INVALID);
     base_station_base::set_string_id(first, STR_SV_STNAME_TRANSFER);
     let oilrig = StationNaming::STATIONNAMING_OILRIG;

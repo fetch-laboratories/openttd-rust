@@ -296,8 +296,8 @@ fn rail_areas_cover_the_tile_its_platform_or_the_station() {
 
 /// `TriggerStationAnimation`: one draw for the station, then one for each covered tile in the
 /// area's order, whose low bits the callback gets in variable 0x10 and answers as the frame. The
-/// trigger is variable 0x18. `Built` covers the tile, `VehicleArrives` its platform up to a
-/// blocked tile and `NewCargo` the station; the other tiles keep their frame.
+/// trigger is variable 0x18. Each trigger covers the tile, its platform up to a blocked tile or
+/// the whole station; the other tiles keep their frame.
 #[test]
 fn an_animation_trigger_draws_once_for_each_covered_tile() {
     const FRAME: u8 = 0x80;
@@ -306,23 +306,21 @@ fn an_animation_trigger_draws_once_for_each_covered_tile() {
     adjusts.push(adjust(Operation::DSGA_OP_RST, 0x10, 0, 0x7F));
     let group = calculated(VarSpriteGroupScope::VSG_SCOPE_SELF, adjusts, ptr::null());
     let platform = |n: usize| n < 3;
-    let cases: [(StationAnimationTrigger, bool, [bool; 6]); 4] = [
-        (
-            StationAnimationTrigger::Built,
-            false,
-            std::array::from_fn(|n| n == 1),
-        ),
-        (
-            StationAnimationTrigger::VehicleArrives,
-            false,
-            std::array::from_fn(platform),
-        ),
-        (
-            StationAnimationTrigger::VehicleArrives,
-            true,
-            std::array::from_fn(|n| platform(n) && n != 2),
-        ),
-        (StationAnimationTrigger::NewCargo, true, [true; 6]),
+    use StationAnimationTrigger as Trigger;
+    let tile = std::array::from_fn(|n| n == 1);
+    let open = std::array::from_fn(platform);
+    let blocked = std::array::from_fn(|n| platform(n) && n != 2);
+    let cases: [(Trigger, bool, [bool; 6]); 10] = [
+        (Trigger::Built, false, tile),
+        (Trigger::TileLoop, false, tile),
+        (Trigger::VehicleArrives, false, open),
+        (Trigger::VehicleArrives, true, blocked),
+        (Trigger::VehicleDeparts, true, blocked),
+        (Trigger::VehicleLoads, true, blocked),
+        (Trigger::PathReservation, true, blocked),
+        (Trigger::NewCargo, true, [true; 6]),
+        (Trigger::CargoTaken, true, [true; 6]),
+        (Trigger::AcceptanceTick, true, [true; 6]),
     ];
     for (trigger, blocked, covered) in cases {
         rail.block(blocked);
@@ -458,15 +456,22 @@ fn a_random_trigger_reseeds_the_covered_tiles_then_the_station() {
     let platform = [true, false, true, false, false, false];
     let base = Randomisation::new_cargo(answer);
     base.check(&rail, none);
-    Randomisation {
-        what: "tile bits over the platform",
-        group: randomized(0b100, 16, &[answer; 2]),
-        trigger: Trigger::VehicleArrives,
-        cargo: CargoType::INVALID_CARGO,
-        covered: platform,
-        ..base
+    for (what, trigger) in [
+        ("arrival over the platform", Trigger::VehicleArrives),
+        ("departure over the platform", Trigger::VehicleDeparts),
+        ("loading over the platform", Trigger::VehicleLoads),
+        ("reservation over the platform", Trigger::PathReservation),
+    ] {
+        Randomisation {
+            what,
+            group: randomized(set(trigger).base(), 16, &[answer; 2]),
+            trigger,
+            cargo: CargoType::INVALID_CARGO,
+            covered: platform,
+            ..base
+        }
+        .check(&rail, none);
     }
-    .check(&rail, none);
     Randomisation {
         what: "station bits alone",
         group: lower,
@@ -588,7 +593,8 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 
 /// `PerformStationTileSlopeCheck`: the callback gets the slope with the west and east corners
 /// exchanged for a station along Y, the tracks, the platform length and the tile's place in the
-/// station. A failed callback is a success; another result chooses the error, with its bit 10
+/// station. Variable 0x67 exists without a station and exchanges the corners for the axis too. A
+/// failed callback is a success; another result chooses the error, with its bit 10
 /// inverted for a file before version 8.
 #[test]
 fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
@@ -596,6 +602,10 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
     let tile = TileIndex::from_base(12 * 64 + 11);
     let mut map = TestMap::new(6, 6).with_shared(|s| {
         s.station_commands = station_commands;
+        s.settings = leak(crate::settings_type::SettingAddresses {
+            landscape: leak(0_u8),
+            ..crate::settings_type::SettingAddresses::NULL
+        });
         s.get_error_message_from_location_callback_result = location_result;
     });
     // The west corner is up: `SLOPE_W`.
@@ -603,9 +613,11 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
     let (_tables, _) = Tables::install(map.shared());
     let mut adjusts = [read(0x10, 0), store(0x100)].to_vec();
     adjusts.extend([read(0x18, 0), store(0x101)]);
-    for (axis, slope, place) in [
-        (Axis::AXIS_X, 0x11, 0x0203_0201),
-        (Axis::AXIS_Y, 0x14, 0x0203_0102),
+    adjusts.extend([read(0x67, 0), store(0x102)]);
+    // The land information of a flat-based clear tile is its slope alone.
+    for (axis, slope, place, land) in [
+        (Axis::AXIS_X, 0x11, 0x0203_0201, 1),
+        (Axis::AXIS_Y, 0x14, 0x0203_0102, 4),
     ] {
         for (version, answer, result) in [
             (6, 0x400, Some(0)),
@@ -639,7 +651,10 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
                 .collect();
             assert_eq!(LOCATION.take(), expected, "version {version}, {answer:#x}");
             assert!(cost.state().succeeded());
-            assert_eq!((get_register(0x100), get_register(0x101)), (slope, place));
+            assert_eq!(
+                [0x100, 0x101, 0x102].map(get_register),
+                [slope, place, land]
+            );
         }
     }
 }

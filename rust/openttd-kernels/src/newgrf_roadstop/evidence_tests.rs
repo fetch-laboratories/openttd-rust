@@ -89,10 +89,9 @@ fn spec(local_id: u16, group: *const SpriteGroup) -> *const RoadStopSpec {
 
 /// `TriggerRoadStopRandomisation` resolves without `CBID_RANDOM_TRIGGER`, so a random group
 /// never reseeds: nothing is drawn, no random bit changes and the trigger keeps waiting, while
-/// the group sees it in variable 0x5F and no callback in 0x0C. A cargo trigger resolves for every
-/// custom tile and a vehicle's for its own. Without a cached cargo, or for one the specs do not
-/// name, the trigger does not even wait. `CargoTaken` waits but resolves nothing until every
-/// cargo that the spec names is gone.
+/// the group sees it in variable 0x5F and no callback in 0x0C. Without a cached cargo, or for one
+/// the specs do not name, the trigger does not even wait. `CargoTaken` waits but resolves nothing
+/// until every cargo that the spec names is gone.
 #[test]
 fn a_random_trigger_waits_without_a_reseed() {
     use StationRandomTrigger as Trigger;
