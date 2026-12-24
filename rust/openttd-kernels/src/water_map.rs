@@ -600,7 +600,7 @@ mod tests {
             }
             if assertions {
                 unsafe {
-                    (*base_pointer.add(1)).r#type = TileType::MP_STATION.to_underlying() << 4
+                    (*base_pointer.add(1)).r#type = TileType::MP_STATION.to_underlying() << 4;
                 };
                 MUTATE.set(base_pointer.wrapping_add(1));
                 ASSERTS.set(0);

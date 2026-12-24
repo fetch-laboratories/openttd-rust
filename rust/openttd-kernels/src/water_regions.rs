@@ -11,8 +11,8 @@
 //! One process-wide [`Regions`] owner serves the map; [`allocate_water_regions`]
 //! replaces it at every `Map::Allocate`, and callers reach it by the address
 //! [`openttd_rust_water_regions`] returns. Each function receives the owner
-//! exclusively for the call; no Rust borrow of it survives a return, so a visitor between two [`visit_water_region_patch_neighbours`]
-//! steps may enter the owner again. Replacing the owner during a visit breaks the
+//! exclusively for the call; no Rust borrow of it survives a return, so a visitor
+//! between two [`visit_water_region_patch_neighbours`] steps may enter the owner again. Replacing the owner during a visit breaks the
 //! original's region-reference lifetime and is outside its defined behaviour.
 #![allow(unsafe_code)]
 use crate::bitmath_func::{gb, has_bit};

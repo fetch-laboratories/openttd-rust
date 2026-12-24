@@ -2352,15 +2352,6 @@ pub unsafe extern "C" fn openttd_rust_saveload_iterate_array(
     }))
 }
 
-/// `SlSetLength`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_set_length(
-    services: &OpenTTDSaveLoadServices,
-    length: usize,
-) {
-    set_length(services, length);
-}
-
 /// `ReadValue`.
 ///
 /// # Safety

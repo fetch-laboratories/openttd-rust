@@ -260,6 +260,10 @@ impl World<'_> {
     /// `GetClosestWaterDistance`: finds the distance for the closest tile with water/land given
     /// a tile. `water` is whether to find water or land. Returns the distance to nearest water
     /// (max 0x7F) / land (max 0x1FF; 0x200 if there is no land).
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "GetClosestWaterDistance's int x and y converted to IsInsideMM's size_t"
+    )]
     pub(crate) fn get_closest_water_distance(&self, tile: TileIndex, water: bool) -> u32 {
         const DDX: [i32; DiagDirection::DIAGDIR_END.to_underlying() as usize] = [-1, 1, 1, -1];
         const DDY: [i32; DiagDirection::DIAGDIR_END.to_underlying() as usize] = [1, 1, -1, -1];

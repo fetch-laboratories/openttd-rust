@@ -766,10 +766,13 @@ class GrowthTests(unittest.TestCase):
     def test_ast_covers_export_name_unprefixed_alias_and_option(self) -> None:
         rows = boundary_ids(
             {
-                "rust/x.rs": '#[unsafe(export_name="renamed")] pub extern "C" fn x() {}\n#[unsafe(no_mangle)] extern "C" fn plain() {}\ntype Callback = unsafe extern "C" fn(u8);\nstruct S { a: Callback, b: Option<Callback>, c: extern "Rust" fn() }\nfn arguments(callback: Callback) {}'
+                "rust/x.rs": '#[unsafe(export_name="renamed")] pub extern "C" fn x() {}\n#[unsafe(no_mangle)] extern "C" fn plain() {}\n#[unsafe(export_name="data")] static DATA: u8 = 0;\ntype Callback = unsafe extern "C" fn(u8);\nstruct S { a: Callback, b: Option<Callback>, c: extern "Rust" fn() }\nfn arguments(callback: Callback) {}'
             }
         )
-        self.assertEqual(rows["exports"], {"rust/x.rs | renamed", "rust/x.rs | plain"})
+        self.assertEqual(
+            rows["exports"],
+            {"rust/x.rs | renamed", "rust/x.rs | plain", "rust/x.rs | data"},
+        )
         self.assertEqual(rows["callback_slots"], {"rust/x.rs | S.a", "rust/x.rs | S.b"})
         with self.assertRaisesRegex(ValueError, "macro boundary"):
             boundary_ids(

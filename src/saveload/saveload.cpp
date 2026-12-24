@@ -538,16 +538,6 @@ int SlIterateArray()
 }
 
 /**
- * Sets the length of either a RIFF object or the number of items in an array.
- * This lets us load an object or an array of arbitrary size
- * @param length The length of the sought object/array
- */
-void SlSetLength(size_t length)
-{
-	openttd_rust_saveload_set_length(&_sl_services, length);
-}
-
-/**
  * Return a signed-long version of the value of a setting
  * @param ptr pointer to the variable
  * @param conv type of variable, can be a non-clean
@@ -648,15 +638,6 @@ std::vector<SaveLoad> SlCompatTableHeader(const SaveLoadTable &slt, const SaveLo
 	std::string key;
 	SlRaise(openttd_rust_saveload_compat_table_header(&_sl_services, slt.data(), slt.size(), slct.data(), slct.size(), &saveloads, &key));
 	return saveloads;
-}
-
-/**
- * Save or Load (a list of) global variables.
- * @param slt The SaveLoad table with objects to save/load.
- */
-void SlGlobList(const SaveLoadTable &slt)
-{
-	SlObject(nullptr, slt);
 }
 
 /** ScriptInstance::SaveEmpty: store a value as an empty savegame. */

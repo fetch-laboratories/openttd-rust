@@ -1,0 +1,8 @@
+[
+  {
+    "from": "rust/openttd-kernels/src/map_func.rs | impl MapStatics > fn load | allow clippy::inline_always",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/map_func.rs | impl MapStorage > fn load | allow clippy::inline_always",
+    "tool": "rust"
+  }
+]

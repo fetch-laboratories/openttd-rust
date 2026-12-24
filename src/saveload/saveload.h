@@ -1315,11 +1315,9 @@ void SlSetStructListLength(size_t length);
 size_t SlGetStructListLength(size_t limit);
 
 void SlScriptSaveEmpty();
-void SlSetLength(size_t length);
 
 uint8_t SlReadByte();
 
-void SlGlobList(const SaveLoadTable &slt);
 void SlCopy(void *object, size_t length, VarType conv);
 std::vector<SaveLoad> SlTableHeader(const SaveLoadTable &slt);
 std::vector<SaveLoad> SlCompatTableHeader(const SaveLoadTable &slt, const SaveLoadCompatTable &slct);
