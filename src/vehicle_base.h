@@ -737,18 +737,6 @@ public:
 		return v->Next();
 	}
 
-	/**
-	 * Get the previous real (non-articulated part) vehicle in the consist.
-	 * @return Previous vehicle in the consist.
-	 */
-	inline Vehicle *GetPrevVehicle() const
-	{
-		Vehicle *v = this->Previous();
-		while (v != nullptr && v->IsArticulatedPart()) v = v->Previous();
-
-		return v;
-	}
-
 	uint32_t GetDisplayMaxWeight() const;
 	uint32_t GetDisplayMinPowerToWeight() const;
 
@@ -842,12 +830,6 @@ struct SpecializedVehicle : public Vehicle {
 	 * @return Next vehicle in the consist.
 	 */
 	inline T *GetNextVehicle() const { return (T *)this->Vehicle::GetNextVehicle(); }
-
-	/**
-	 * Get the previous real (non-articulated part) vehicle in the consist.
-	 * @return Previous vehicle in the consist.
-	 */
-	inline T *GetPrevVehicle() const { return (T *)this->Vehicle::GetPrevVehicle(); }
 
 	/**
 	 * Tests whether given index is a valid index for vehicle of this type

@@ -160,18 +160,6 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	inline bool IsFreeWagon() const { return HasBit(this->Record().subtype, GVSF_FREE_WAGON); }
 
 	/**
-	 * Check if a vehicle is an engine (can be first in a consist).
-	 * @return Returns true if vehicle is an engine.
-	 */
-	inline bool IsEngine() const { return HasBit(this->Record().subtype, GVSF_ENGINE); }
-
-	/**
-	 * Check if the vehicle is a multiheaded engine.
-	 * @return Returns true if the vehicle is a multiheaded engine.
-	 */
-	inline bool IsMultiheaded() const { return HasBit(this->Record().subtype, GVSF_MULTIHEADED); }
-
-	/**
 	 * Update the GUI variant of the current speed of the vehicle.
 	 * Also mark the widget dirty when that is needed, i.e. when
 	 * the speed of this vehicle has changed.
