@@ -3062,7 +3062,8 @@ crate::abi::layouts! {
 }
 
 /// Serializes the tests that resolve through `DoResolve`, which writes the process-wide
-/// `TEMP_STORE`, so no two of them hold it at once.
+/// `TEMP_STORE`, so no two of them hold it at once. A test that also holds
+/// `town::tests::GLOBAL_LOCK` takes that one first: two orders can deadlock.
 #[cfg(test)]
 pub(crate) fn temp_store_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

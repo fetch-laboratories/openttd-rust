@@ -1056,8 +1056,8 @@ extern "C" fn evaluated_and_failed(_: *const u8, _: usize, _: *const u8, _: usiz
     reason = "saves and restores BUILDING_COUNTS, rebinds fixture services, and frees fixture allocations"
 )]
 fn protocol_checks(assertions: bool) {
-    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
+    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     // Commands the protocol reaches run nested, without the top-level money steps.
     crate::command::openttd_rust_command_enter();
     // Process-wide registry scalar serialized by the lock.
