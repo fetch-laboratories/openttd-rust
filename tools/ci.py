@@ -1649,6 +1649,11 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
     )
 
 
+def refuse_clash(repository: str, pr: int, head: str) -> None:
+    if reason := queue_clash(repository, pr, head):
+        raise ValueError(reason)
+
+
 def leave_clash(repository: str, pr: int) -> QueueConflict:
     """Take a PR that GitHub cannot merge behind the queue out of it, and say what
     it conflicts with."""
@@ -3164,8 +3169,7 @@ def enqueue(args: argparse.Namespace) -> str:
     # The base can move during the reads and the wait; --match-head-commit sees
     # only the head.
     pull_checks(args.pr, still_at(repository, args.pr, head))
-    if reason := queue_clash(repository, args.pr, head):
-        raise ValueError(reason)
+    refuse_clash(repository, args.pr, head)
     merge_pull(repository, args.pr, head)
     state = queue_state(repository, args.pr)
     if entry := state["mergeQueueEntry"]:
