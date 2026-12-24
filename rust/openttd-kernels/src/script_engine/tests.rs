@@ -252,7 +252,7 @@ fn a_preview_answers_for_an_engine_no_company_owns() {
         e.info().set_climates(LandscapeTypes::from_base(0));
         let mut plan = CommandPlan::new();
         assert!(!event.accept_preview(&s, &mut plan));
-        assert!(plan.packed().is_empty());
+        assert_eq!(plan.packed(), []);
         assert_eq!(event.get_max_speed(&s), -1);
         assert_eq!(event.get_vehicle_type(&s), VehicleType::VT_INVALID);
         assert_eq!(last_error(), ScriptErrorType::ERR_NONE);
