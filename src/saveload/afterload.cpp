@@ -39,6 +39,8 @@
 #include "../object_base.h"
 #include "../tree_map.h"
 #include "../company_func.h"
+#include "../company_base.h"
+#include "../group.h"
 #include "../road_cmd.h"
 #include "../ai/ai.hpp"
 #include "../script/script_gui.h"

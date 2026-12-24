@@ -23,6 +23,7 @@
 #include "news_func.h"
 #include "window_func.h"
 #include "company_func.h"
+#include "company_base.h"
 #include "timer/timer_game_calendar.h"
 #if defined(WITH_FREETYPE) || defined(_WIN32) || defined(WITH_COCOA)
 #define HAS_TRUETYPE_FONT

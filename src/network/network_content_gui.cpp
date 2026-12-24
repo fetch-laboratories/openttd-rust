@@ -10,6 +10,7 @@
 #include "../stdafx.h"
 #include "../strings_func.h"
 #include "../gfx_func.h"
+#include "../palette_func.h"
 #include "../window_func.h"
 #include "../error.h"
 #include "../ai/ai.hpp"

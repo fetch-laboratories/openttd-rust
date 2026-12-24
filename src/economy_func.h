@@ -21,7 +21,6 @@
 
 
 extern const ScoreInfo _score_info[];
-#include "rust/company_ffi.h"
 using CompanyScoreParts = TypedIndexContainer<std::array<std::array<int64_t, SCORE_END>, MAX_COMPANIES>, CompanyID>;
 Economy &GetRustEconomy();
 Prices &GetRustPrices();

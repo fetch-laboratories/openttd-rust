@@ -11,6 +11,7 @@
 #define SCRIPT_RAIL_HPP
 
 #include "script_tile.hpp"
+#include "../../cargo_type.h"
 #include "../../industry_type.h"
 #include "../../signal_type.h"
 #include "../../station_type.h"

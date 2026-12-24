@@ -10,8 +10,8 @@
 #ifndef FIOS_H
 #define FIOS_H
 
+#include "landscape_type.h"
 #include "gfx_type.h"
-#include "company_base.h"
 #include "newgrf_config.h"
 #include "gamelog.h"
 #include "network/core/tcp_content_type.h"
@@ -25,6 +25,7 @@ enum SaveLoadInvalidateWindowData : uint8_t {
 	SLIWD_FILTER_CHANGES,        ///< The filename filter has changed (via the editbox)
 };
 
+struct CompanyProperties;
 using CompanyPropertiesMap = std::map<uint, std::unique_ptr<CompanyProperties>>;
 
 /**
@@ -42,14 +43,12 @@ struct LoadCheckData {
 	LandscapeType landscape{}; ///< Landscape type.
 	TimerGameCalendar::Year starting_year{}; ///< Starting date.
 
-	CompanyPropertiesMap companies{}; ///< Company information.
+	CompanyPropertiesMap companies; ///< Company information.
 
 	OwnedGRFConfigList grfconfig{}; ///< NewGrf configuration from save.
 	GRFListCompatibility grf_compatibility = GLC_NOT_FOUND; ///< Summary state of NewGrfs, whether missing files or only compatible found.
 
 	Gamelog gamelog{}; ///< Gamelog actions
-
-	LoadCheckData() {}
 
 	/**
 	 * Check whether loading the game resulted in errors.

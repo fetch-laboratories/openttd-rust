@@ -13,6 +13,7 @@
 #include "sprite.h"
 #include "rust/vehicle_ffi.h"
 #include "rust/pool.hpp"
+#include "rust/vehicle_record_ffi.h"
 #include "rust/newgrf_vehicle_ffi.h"
 #include "track_type.h"
 #include "command_type.h"
@@ -141,7 +142,29 @@ struct MutableSpriteCache {
 	VehicleSpriteSeq sprite_seq{}; ///< Vehicle appearance.
 };
 
-/** A vehicle pool for a little over 1 million vehicles (`VehiclePool` declared in `vehicle_type.h`). */
+using VehiclePool = RustPool<Vehicle, VehicleID, 512>;
+
+/** Base vehicle class: owner of the shell's shared record, which outlives the derived and Vehicle destructors. */
+struct BaseVehicle {
+	OpenTTDVehicle *const record; ///< Shared record of the moved fields, including the type.
+
+	explicit BaseVehicle(VehicleType type, Vehicle *shell, VehicleID index);
+	BaseVehicle(const BaseVehicle &) = delete;
+	BaseVehicle &operator=(const BaseVehicle &) = delete;
+	~BaseVehicle();
+
+	/** @return The shared record. */
+	inline OpenTTDVehicle &Record() { return *this->record; }
+	inline const OpenTTDVehicle &Record() const { return *this->record; }
+	/** @return Type of vehicle. */
+	inline VehicleType GetType() const { return static_cast<VehicleType>(this->record->type); }
+	inline void SetType(VehicleType type) { this->record->type = type; }
+
+protected:
+	RustPoolRecord<VehiclePool, Vehicle, OpenTTDVehicle, &openttd_rust_vehicle_record_delete> pool_record; ///< RAII pool binding and record lifetime owner.
+};
+
+/** A vehicle pool for a little over 1 million vehicles. */
 extern VehiclePool _vehicle_pool;
 
 struct GroundVehicleCache;

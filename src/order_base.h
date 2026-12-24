@@ -20,6 +20,7 @@
 #include "timer/timer_game_tick.h"
 #include "saveload/saveload.h"
 #include "rust/orders_ffi.h"
+#include "rust/vehicle_record_ffi.h"
 
 using OrderListPool = RustPool<OrderList, OrderListID, 128>;
 extern OrderListPool _orderlist_pool;
