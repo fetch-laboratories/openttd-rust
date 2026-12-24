@@ -78,20 +78,19 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 fills the slots ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
 Planned and reviewed, in dispatch order:
-1. **#1349** (fewer C++ rebuilds from shared headers), dispatched 2026-12-23, before the ports that edit those headers ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1349)).
-2. **#656 PR 2b** (what Rust still reaches through a vehicle service or shell), dispatched 2026-12-24 with one partner ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8016109436)): the third shared order.
-3. **#656 PRs 3 and 5a** (`VEHS` with the vehicle references; the constructor, destructor and dispatch bodies), two PRs at the same time once PR 2b merges, PR 3 first if one slot is free.
-4. **#565 PR 1** (the map's storage and chunks), dispatched 2026-12-24.
-5. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
-6. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
-7. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), waiting on nothing.
-8. **#635 PR 3** (towns), dispatched 2026-12-24: the second trial of several implementers, three parts after a shared commit.
-9. **#634 PR 2b** (the rest of the station record), waiting on nothing and better after #656 PR 2b: a lead and one partner. It can run beside #635 PR 3; not beside the script parts of #1345.
+1. **#656 PR 2b** (what Rust still reaches through a vehicle service or shell), dispatched 2026-12-24 with one partner ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8016109436)): the third shared order.
+2. **#656 PRs 3 and 5a** (`VEHS` with the vehicle references; the constructor, destructor and dispatch bodies), two PRs at the same time once PR 2b merges, PR 3 first if one slot is free.
+3. **#565 PR 1** (the map's storage and chunks), dispatched 2026-12-24.
+4. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
+5. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
+6. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), waiting on nothing.
+7. **#635 PR 3** (towns), dispatched 2026-12-24: the second trial of several implementers, three parts after a shared commit.
+8. **#634 PR 2b** (the rest of the station record), waiting on nothing and better after #656 PR 2b: a lead and one partner. It can run beside #635 PR 3; not beside the script parts of #1345.
+9. **#1357** (the tools batch for merges 288 to 299), waiting on nothing.
 
 Ready to plan now: none. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
 Queued behind other work (plan when the predecessor is in review):
-- **#1357** (the next tools batch): its items are picked; plan it, then dispatch it within merges 288 to 299.
 - **#1351** (what `AfterLoadGame`, the old loader and persistent storage keep once the pools are gone), after #656 PR 4 and #634 PR 2b.
 - **#656 PR 5b** (the fixtures that drive vehicle shells; plan it when 5a is in review), **#656 PR 4**, **#634 PRs 3–5**, **#635 PRs 4 and 5** (PR 4 also waits on #634 PR 2b), **#907 PR 4** and **#1345 parts 2–5** (part 2 first; then 3, 4 with the cargo class, and 5 can run at the same time), each on the predecessor its issue's table names.
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave) and **#1347** (the bundled JSON library, 14,452 lines), with phase 4's owners when phase 4 is planned.
@@ -106,7 +105,7 @@ Steering 46 (2026-12-22, after merge 277), the full review that Steering 45 was 
 
 1. **#1337 is merged** (merge 279).
 2. **The four drafts have merged** (#1337, #1341, #1342, #1343). A draft stacks on the one before it instead of waiting for the merge: #1342 took its base update and re-check on #1341's branch while #1341 was in review, #1343 did the same on #1342's, and #635 PR 3 started from #1343's queued head.
-3. **Local compute is the largest cost:** 68% and 58% of slot time in the two port sessions. #1350 has merged: a warm full preflight took 139 s and 558 CPU-seconds, against a median of 485 s before. Each open draft takes the base before its next preflight. #1348 has merged: one Rust edit costs 145 CPU-seconds to rebuild, not 260. #1349 is in review.
+3. **Local compute is the largest cost:** 68% and 58% of slot time in the two port sessions. #1350 has merged: a warm full preflight took 139 s and 558 CPU-seconds, against a median of 485 s before. Each open draft takes the base before its next preflight. #1348 has merged: one Rust edit costs 145 CPU-seconds to rebuild, not 260. #1349 has merged; the three build-speed issues are closed.
 4. **Two review rounds, three at most** ([ADR 0059](adr/0059-at-most-three-review-rounds.md), [rule](workflow.md#review)). Enforced by `ci.py reviewer` and `ci.py enqueue` (#1353).
 5. Fill slots under [ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md): two implementers unless the user lifts the limit for the session. Build-speed PRs count against it.
 6. Ask the user only what [who decides](../AGENTS.md#who-decides) names.
@@ -127,7 +126,7 @@ Provisional for Steering 47 to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks; next at phase-2 exit), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #896 (paid CI spend, [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)), #710 and #724 (host reliability).
-- **Process & maintenance:** #1349 (build speed), #1357 (tools batch for merges 288 to 299), #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates).
+- **Process & maintenance:** #1357 (tools batch for merges 288 to 299), #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83) is deferred until near-full reproduction, when the first such improvement is accepted.
@@ -137,7 +136,7 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 287 (`c9a6d00101`, #1359: the browser build is gone, #1346). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 288 (`a5e629e3e9`, #1358: a vehicle record change rebuilds 133 C++ files, not 369, #1349). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
