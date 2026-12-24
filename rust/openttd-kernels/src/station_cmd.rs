@@ -6343,6 +6343,7 @@ mod docking_tests {
         ];
         for (buoy, neighbours, read) in cases {
             crate::services_assert::clear_failures();
+            super::Ctx::area_clear(crate::base_station_base::docking_station(station));
             crate::map_func::with_native_debug(true, || {
                 let computed = [0, 1, 2, 3].map(|d| {
                     ctx.docking_neighbour(
