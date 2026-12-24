@@ -80,6 +80,7 @@ pub(crate) mod test_codec;
 pub(crate) mod town_sl;
 pub(crate) mod vehicle_sl;
 pub(crate) mod water_regions_sl;
+pub(crate) mod waypoint_sl;
 
 use chunks::{Chunk, ChunkHandler};
 use descriptor::{CompatDescriptor, CompatTable, CompatView, Descriptor, Table, View};

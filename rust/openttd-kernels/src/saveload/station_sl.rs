@@ -12,9 +12,12 @@ use super::{
     ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
     iterate_array, set_array_index,
 };
+use crate::base_station_base::BaseStation;
+use crate::newgrf_station::commands;
 use crate::raw_field::read_field;
 use crate::roadstop_base::{ROADSTOP_POOL, RoadStop};
-use crate::station_type::RoadStopID;
+use crate::services::Services;
+use crate::station_type::{RoadStopID, StationID};
 use crate::tile_type::TileIndex;
 use std::mem::offset_of;
 
@@ -99,6 +102,46 @@ impl RustChunkHandler for RoadChunkHandler {
         }
         Ok(())
     }
+}
+
+/// The free pool index a save names, with the station pool's two errors, as their texts. The
+/// native allocation at the index cannot fail after them.
+fn free_index(shared: &Services, index: StationID) -> Result<StationID, String> {
+    if index >= StationID::End {
+        return Err(format!(
+            "Station index {} out of range ({})",
+            index.base(),
+            StationID::End.base()
+        ));
+    }
+    if !BaseStation::get_if_valid(shared, index).is_null() {
+        return Err(format!("Station index {} already in use", index.base()));
+    }
+    Ok(index)
+}
+
+/// `new (index) Station()`, or the pool's error.
+pub(super) fn new_station_at(
+    shared: &Services,
+    index: StationID,
+) -> Result<*mut BaseStation, String> {
+    let index = free_index(shared, index)?;
+    Ok((commands(shared).new_station_at)(
+        index,
+        TileIndex::INVALID_TILE,
+    ))
+}
+
+/// `new (index) Waypoint()`, or the pool's error.
+pub(super) fn new_waypoint_at(
+    shared: &Services,
+    index: StationID,
+) -> Result<*mut BaseStation, String> {
+    let index = free_index(shared, index)?;
+    Ok((commands(shared).new_waypoint_at)(
+        index,
+        TileIndex::INVALID_TILE,
+    ))
 }
 
 #[cfg(test)]

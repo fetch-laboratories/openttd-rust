@@ -9,6 +9,8 @@ struct OpenTTDIndustryServices;
 struct OpenTTDOrdersLeaves;
 /* A conversion that reached SlErrorCorrupt returns its message, null otherwise; the caller raises it. */
 extern "C" {
+void openttd_rust_after_load_stations(const OpenTTDSharedServices *);
+void openttd_rust_move_buoys_to_waypoints(const OpenTTDSharedServices *);
 void openttd_rust_afterload_airport_animation_frame(const OpenTTDSharedServices *);
 void openttd_rust_afterload_animation_frame_to_m7(const OpenTTDSharedServices *);
 const char *openttd_rust_afterload_canal_water_class(const OpenTTDSharedServices *);

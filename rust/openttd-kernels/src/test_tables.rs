@@ -1163,6 +1163,8 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         make_buoy: unreachable3,
         make_rail_waypoint: unreachable6,
         new_waypoint: unreachable1,
+        new_station_at: unreachable2,
+        new_waypoint_at: unreachable2,
     };
 
 /// `crate::disaster::Services` with every callback unreachable.

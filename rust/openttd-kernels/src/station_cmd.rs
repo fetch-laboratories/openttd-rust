@@ -312,6 +312,9 @@ pub struct CommandServicesTable {
     pub make_buoy: extern "C" fn(u32, u16, crate::water_map::WaterClass),
     pub make_rail_waypoint: extern "C" fn(u32, u8, u16, u8, u8, crate::rail_type::RailType),
     pub new_waypoint: extern "C" fn(u32) -> *mut BaseStation,
+    // The same allocations at a free index, for loading saves.
+    pub new_station_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
+    pub new_waypoint_at: extern "C" fn(StationID, TileIndex) -> *mut BaseStation,
 }
 // Call-local helper contexts contain the original inputs and live native result
 // slots. Mutable terrain/station scratch is reborrowed for one helper invocation;
@@ -6229,6 +6232,8 @@ crate::abi::layouts! {
         make_buoy,
         make_rail_waypoint,
         new_waypoint,
+        new_station_at,
+        new_waypoint_at,
     };
     "OpenTTDStationArea" ["probe"] => TileArea {
         tile,
