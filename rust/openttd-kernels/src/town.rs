@@ -537,6 +537,7 @@ pub extern "C" fn openttd_rust_town_world_population() -> u32 {
 /// # Safety
 /// `t` is a live town, to whose rows no reference is held.
 pub(crate) unsafe fn supplied_entry(t: *mut Town, cargo: CargoType) -> *mut SuppliedCargo {
+    native_assert!(is_valid_cargo_type(cargo));
     // SAFETY: The caller's contract; the borrow ends with the call.
     let rows = unsafe { &mut (*t).supplied };
     let at = rows.partition_point(|row| row.cargo < cargo);

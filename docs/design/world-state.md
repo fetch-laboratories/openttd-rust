@@ -38,7 +38,7 @@ Pool records sit **beside** their shells (measurements on [#634](https://github.
 2. **No stored references:** replace every reference member (e.g. `GoodsEntry` reference blocks).
 
 - **Beside:** station, waypoint, `GoodsEntry`, airport, vehicles (retire remaining `VehicleRecordFromShell` in `#656`/`#275`).
-- **No shell:** cargo packets, cargo payments, road stops, industries and subsidies; the record is the pool item ([below](#cargo-packets-cargo-payments-and-road-stops-634)).
+- **No shell:** cargo packets, cargo payments, road stops, industries, subsidies and towns; the record is the pool item ([below](#cargo-packets-cargo-payments-and-road-stops-634)).
 - **If inside placement is ever chosen:** allocate in the pool slot immediately before the shell, never as a C++ member or base class (base-class tail padding differs between Itanium and MSVC).
 - **Revisit trigger:** record↔shell hops reach 0.5% of loop Ir (#275) or cache profiling shows record-line misses.
 
