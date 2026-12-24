@@ -196,22 +196,22 @@ fn move_height_level(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
-        let _ = m.set_height(t, gb_u8(World::byte(m.kind(t)), 0, 4));
-        let mut kind = World::byte(m.kind(t));
+        let _ = m.set_height(t, gb_u8(World::byte(m.r#type(t)), 0, 4));
+        let mut kind = World::byte(m.r#type(t));
         sb_u8(&mut kind, 0, 2, gb_u8(World::byte(m.m6(t)), 0, 2));
         let _ = m.set_kind(t, kind);
         let mut m6 = World::byte(m.m6(t));
         sb_u8(&mut m6, 0, 2, 0);
         let _ = m.set_m6(t, m6);
         if may_have_bridge_above(&w, t) {
-            let mut kind = World::byte(m.kind(t));
+            let mut kind = World::byte(m.r#type(t));
             sb_u8(&mut kind, 2, 2, gb_u8(World::byte(m.m6(t)), 6, 2));
             let _ = m.set_kind(t, kind);
             let mut m6 = World::byte(m.m6(t));
             sb_u8(&mut m6, 6, 2, 0);
             let _ = m.set_m6(t, m6);
         } else {
-            let mut kind = World::byte(m.kind(t));
+            let mut kind = World::byte(m.r#type(t));
             sb_u8(&mut kind, 2, 2, 0);
             let _ = m.set_kind(t, kind);
         }
@@ -2233,7 +2233,7 @@ mod tests {
         let base: Box<[BaseTileLayout]> = tiles
             .iter()
             .map(|&(kind, m2, m3, m4, m5)| BaseTileLayout {
-                kind: kind.to_underlying() << 4,
+                r#type: kind.to_underlying() << 4,
                 height: 0,
                 m2,
                 m1: 0,

@@ -145,7 +145,7 @@ extern "C" fn make_house(tile: u32, town: u32, house: u32, construction: u32) {
     with(|w| w.writes.push([tile, town, house, construction]));
     let tile = TileIndex::from_base(tile);
     let previous = with_map(|map| {
-        let previous = map.types.kind(tile).expect("a tile of the fixture map");
+        let previous = map.types.r#type(tile).expect("a tile of the fixture map");
         let m8 = map.types.m8(tile).expect("a tile of the fixture map");
         crate::tile_map::set_tile_type(map, tile, TileType::MP_HOUSE, || false);
         map.set_house_type(tile, house as u16);
@@ -388,9 +388,6 @@ extern "C" fn no_town_shell(_: u32) -> *mut TownHandle {
 extern "C" fn no_road_bits(_: u32, _: u8, _: bool) -> u8 {
     0
 }
-extern "C" fn map_max() -> u32 {
-    63
-}
 extern "C" fn one_town() -> usize {
     1
 }
@@ -513,8 +510,6 @@ fn fixture_services() -> *mut Services {
     services.type_availability = road_types;
     services.station_catchment = station_catchment;
     services.map = crate::map_func::fixture::statics();
-    services.map_max_x = map_max;
-    services.map_max_y = map_max;
     services.town_count = const_default0;
     services.town_next_id = next_town;
     services.tile_valid = const_true1;
@@ -972,7 +967,7 @@ fn check_skipped_lift(leaves: &Leaves, services: *mut Services) {
     // house 2 in the map for the call, as `MakeHouseTile` leaves it, and then clear again.
     let tile = TileIndex::from_base(2080);
     let made = with_map(|map| {
-        let made = (map.types.kind(tile), map.types.m8(tile));
+        let made = (map.types.r#type(tile), map.types.m8(tile));
         crate::tile_map::set_tile_type(map, tile, TileType::MP_HOUSE, || false);
         map.set_house_type(tile, 2);
         made

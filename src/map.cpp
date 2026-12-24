@@ -8,26 +8,13 @@
 /** @file map.cpp Base functions related to the map and distances on them. */
 
 #include "stdafx.h"
-#include "debug.h"
-#include "water_map.h"
-#include "error_func.h"
-#include "string_func.h"
-#include "pathfinder/water_regions.h"
+#include "map_func.h"
+#include "settings_type.h"
+#include "rust/services_ffi.h"
 
 #include "safeguards.h"
 
-/* static */ uint Map::log_x;     ///< 2^_map_log_x == _map_size_x
-/* static */ uint Map::log_y;     ///< 2^_map_log_y == _map_size_y
-/* static */ uint Map::size_x;    ///< Size of the map along the X
-/* static */ uint Map::size_y;    ///< Size of the map along the Y
-/* static */ uint Map::size;      ///< The number of tiles on the map
-/* static */ uint Map::tile_mask; ///< _map_size - 1 (to mask the mapsize)
-
-/* static */ uint Map::initial_land_count; ///< Initial number of land tiles on the map.
-
-/* static */ std::unique_ptr<Tile::TileBase[]> Tile::base_tiles; ///< Base tiles of the map
-/* static */ std::unique_ptr<Tile::TileExtended[]> Tile::extended_tiles; ///< Extended tiles of the map
-
+extern "C" void openttd_rust_map_allocate(const OpenTTDSharedServices &services, uint32_t size_x, uint32_t size_y);
 
 /**
  * (Re)allocates a map with the given dimension
@@ -36,42 +23,7 @@
  */
 /* static */ void Map::Allocate(uint size_x, uint size_y)
 {
-	/* Make sure that the map size is within the limits and that
-	 * size of both axes is a power of 2. */
-	if (!IsInsideMM(size_x, MIN_MAP_SIZE, MAX_MAP_SIZE + 1) ||
-			!IsInsideMM(size_y, MIN_MAP_SIZE, MAX_MAP_SIZE + 1) ||
-			(size_x & (size_x - 1)) != 0 ||
-			(size_y & (size_y - 1)) != 0) {
-		FatalError("Invalid map size");
-	}
-
-	Debug(map, 1, "Allocating map of size {}x{}", size_x, size_y);
-
-	Map::log_x = FindFirstBit(size_x);
-	Map::log_y = FindFirstBit(size_y);
-	Map::size_x = size_x;
-	Map::size_y = size_y;
-	Map::size = size_x * size_y;
-	Map::tile_mask = Map::size - 1;
-
-	Tile::base_tiles = std::make_unique<Tile::TileBase[]>(Map::size);
-	Tile::extended_tiles = std::make_unique<Tile::TileExtended[]>(Map::size);
-
-	AllocateWaterRegions();
-}
-
-/* static */ void Map::CountLandTiles()
-{
-	/* Count number of tiles that are land. */
-	Map::initial_land_count = 0;
-	for (const auto tile : Map::Iterate()) {
-		Map::initial_land_count += IsWaterTile(tile) ? 0 : 1;
-	}
-
-	/* Compensate for default values being set for (or users are most familiar with) at least
-	 * very low sea level. Dividing by 12 adds roughly 8%. */
-	Map::initial_land_count += Map::initial_land_count / 12;
-	Map::initial_land_count = std::min(Map::initial_land_count, Map::size);
+	openttd_rust_map_allocate(GetRustSharedServices(), size_x, size_y);
 }
 
 #ifdef _DEBUG
@@ -163,23 +115,6 @@ uint DistanceManhattan(TileIndex t0, TileIndex t1)
 
 
 /**
- * Gets the 'Square' distance between the two given tiles.
- * The 'Square' distance is the square of the shortest (straight line)
- * distance between the two tiles.
- * Also known as Euclidean- or L2-Norm squared.
- * @param t0 the start tile
- * @param t1 the end tile
- * @return the distance
- */
-uint DistanceSquare(TileIndex t0, TileIndex t1)
-{
-	const int dx = TileX(t0) - TileX(t1);
-	const int dy = TileY(t0) - TileY(t1);
-	return dx * dx + dy * dy;
-}
-
-
-/**
  * Gets the biggest distance component (x or y) between the two given tiles.
  * Also known as L-Infinity-Norm.
  * @param t0 the start tile
@@ -225,59 +160,4 @@ uint DistanceFromEdgeDir(TileIndex tile, DiagDirection dir)
 		case DIAGDIR_SE: return Map::MaxY() - TileY(tile) - 1;
 		default: NOT_REACHED();
 	}
-}
-
-/**
- * Finds the distance for the closest tile with water/land given a tile
- * @param tile  the tile to find the distance too
- * @param water whether to find water or land
- * @return distance to nearest water (max 0x7F) / land (max 0x1FF; 0x200 if there is no land)
- */
-uint GetClosestWaterDistance(TileIndex tile, bool water)
-{
-	if (HasTileWaterGround(tile) == water) return 0;
-
-	uint max_dist = water ? 0x7F : 0x200;
-
-	int x = TileX(tile);
-	int y = TileY(tile);
-
-	uint max_x = Map::MaxX();
-	uint max_y = Map::MaxY();
-	uint min_xy = _settings_game.construction.freeform_edges ? 1 : 0;
-
-	/* go in a 'spiral' with increasing manhattan distance in each iteration */
-	for (uint dist = 1; dist < max_dist; dist++) {
-		/* next 'diameter' */
-		y--;
-
-		/* going counter-clockwise around this square */
-		for (DiagDirection dir = DIAGDIR_BEGIN; dir < DIAGDIR_END; dir++) {
-			static const int8_t ddx[DIAGDIR_END] = { -1,  1,  1, -1};
-			static const int8_t ddy[DIAGDIR_END] = {  1,  1, -1, -1};
-
-			int dx = ddx[dir];
-			int dy = ddy[dir];
-
-			/* each side of this square has length 'dist' */
-			for (uint a = 0; a < dist; a++) {
-				/* MP_VOID tiles are not checked (interval is [min; max) for IsInsideMM())*/
-				if (IsInsideMM(x, min_xy, max_x) && IsInsideMM(y, min_xy, max_y)) {
-					TileIndex t = TileXY(x, y);
-					if (HasTileWaterGround(t) == water) return dist;
-				}
-				x += dx;
-				y += dy;
-			}
-		}
-	}
-
-	if (!water) {
-		/* no land found - is this a water-only map? */
-		for (const auto t : Map::Iterate()) {
-			if (!IsTileType(t, MP_VOID) && !IsTileType(t, MP_WATER)) return 0x1FF;
-		}
-	}
-
-	return max_dist;
 }

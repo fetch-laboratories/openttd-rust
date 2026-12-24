@@ -94,12 +94,6 @@ fn foundations_match_original() {
 thread_local! {
     static DIMENSIONS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
 }
-extern "C" fn max_x() -> u32 {
-    DIMENSIONS.get().0 - 1
-}
-extern "C" fn max_y() -> u32 {
-    DIMENSIONS.get().1 - 1
-}
 extern "C" fn random(_: *mut c_void) -> u32 {
     unreachable!()
 }
@@ -124,7 +118,7 @@ fn services(shared: &Services) -> MovementServices {
 fn allocation(log_x: u32, log_y: u32) -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
     let mut tiles: Vec<_> = (0..1_u32 << (log_x + log_y))
         .map(|_| BaseTileLayout {
-            kind: 0,
+            r#type: 0,
             height: 3,
             m2: 0,
             m1: 0,
@@ -156,8 +150,6 @@ fn allocation(log_x: u32, log_y: u32) -> (Vec<BaseTileLayout>, Vec<ExtendedTileL
 #[test]
 fn extreme_coordinates_match_original() {
     let mut shared = crate::services::fixture(ptr::null_mut(), random);
-    shared.map_max_x = max_x;
-    shared.map_max_y = max_y;
     let movement = services(&shared);
     let mut oracle = rows(include_str!("coordinate-oracle.txt"));
     let mut cases = 0;
@@ -249,8 +241,6 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
     let shared = Box::into_raw(Box::new(crate::services::fixture(ptr::null_mut(), random)));
     // SAFETY: `shared` is the sole pointer to a live leaked table.
     unsafe {
-        (*shared).map_max_x = max_x;
-        (*shared).map_max_y = max_y;
         (*shared).apply_foundation = foundation_as_height;
     }
     // SAFETY: The temporary reference ends here; `shared` is reset below to the owning pointer.
@@ -264,7 +254,7 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
         &*movement
     };
     let road = |height: u8, m5: u8, m3: u8| BaseTileLayout {
-        kind: crate::tile_type::TileType::MP_ROAD.to_underlying() << 4,
+        r#type: crate::tile_type::TileType::MP_ROAD.to_underlying() << 4,
         height,
         m2: 0,
         m1: 0,
@@ -275,7 +265,7 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
     let road_x = RoadBits::ROAD_X.to_underlying();
     let mut tiles: Vec<_> = (0..258)
         .map(|_| BaseTileLayout {
-            kind: 0,
+            r#type: 0,
             height: 3,
             m2: 0,
             m1: 0,

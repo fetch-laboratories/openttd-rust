@@ -320,6 +320,8 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.descriptor_name = SL_DESCRIPTOR_NAME,
 	.descriptor_stride = sizeof(SaveLoad),
 	.load_check_grfconfig = &_load_check_data.grfconfig,
+	.load_check_map_size_x = &_load_check_data.map_size_x,
+	.load_check_map_size_y = &_load_check_data.map_size_y,
 	.native_exception = reinterpret_cast<ScriptUnwind *>(&_sl_native_exception),
 
 	.handler_compat_description = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadCompatTable *table) noexcept {
@@ -374,7 +376,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 {
 	/* These define the chunks */
 	extern const ChunkHandlerTable _gamelog_chunk_handlers;
-	extern const ChunkHandlerTable _map_chunk_handlers;
 	extern const ChunkHandlerTable _setting_chunk_handlers;
 	extern const ChunkHandlerTable _company_chunk_handlers;
 	extern const ChunkHandlerTable _veh_chunk_handlers;
@@ -386,7 +387,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	/** The native chunks. */
 	static const ChunkHandlerTable _chunk_handler_tables[] = {
 		_gamelog_chunk_handlers,
-		_map_chunk_handlers,
 		_setting_chunk_handlers,
 		_veh_chunk_handlers,
 		_waypoint_chunk_handlers,

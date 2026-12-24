@@ -56,6 +56,7 @@ pub(crate) mod industry_sl;
 pub(crate) mod labelmaps_sl;
 pub(crate) mod league_sl;
 pub(crate) mod linkgraph_sl;
+pub(crate) mod map_sl;
 pub(crate) mod misc_sl;
 pub(crate) mod newgrf_sl;
 pub(crate) mod object;
@@ -242,6 +243,8 @@ impl SaveLoadVersion {
     const SLV_36: Self = Self(36);
     /// 37    7182
     const SLV_37: Self = Self(37);
+    /// 42    7573
+    const SLV_42: Self = Self(42);
     /// 44    8144
     const SLV_44: Self = Self(44);
     /// 45    8501
@@ -700,6 +703,10 @@ pub struct OpenTTDSaveLoadServices {
     pub descriptor_stride: usize,
     /// `&_load_check_data.grfconfig`, the preview's `NewGRF` list, which C++ still stores.
     pub load_check_grfconfig: *mut crate::newgrf_config::GRFConfigList,
+    /// `&_load_check_data.map_size_x`, the preview's map size, which C++ still stores.
+    pub load_check_map_size_x: *mut u32,
+    /// `&_load_check_data.map_size_y`.
+    pub load_check_map_size_y: *mut u32,
     /// `&_sl_native_exception`, the slot of a native frame's exception until the facade
     /// rethrows it; a script's `Save` frame catches into it.
     pub native_exception: *mut crate::script_instance::ScriptUnwind,
@@ -1030,6 +1037,20 @@ fn get_field_length() -> usize {
 fn shared_services(services: &OpenTTDSaveLoadServices) -> &crate::services::Services {
     // SAFETY: `shared` is the process-wide shared table, live for the whole program.
     unsafe { &*services.shared }
+}
+
+/// `SlCopy(values, values.size(), conv)` over `uint8_t` values; the callers' `conv` has the
+/// memory type `SLE_VAR_U8`.
+fn copy_u8(services: &OpenTTDSaveLoadServices, values: &mut [u8], conv: VarType) -> Status {
+    // SAFETY: `values` holds `values.len()` values of the memory type of `conv`.
+    unsafe { copy(services, values.as_mut_ptr().cast(), values.len(), conv) }
+}
+
+/// `SlCopy(values, values.size(), conv)` over `uint16_t` values; the callers' `conv` has the
+/// memory type `SLE_VAR_U16`.
+fn copy_u16(services: &OpenTTDSaveLoadServices, values: &mut [u16], conv: VarType) -> Status {
+    // SAFETY: `values` holds `values.len()` values of the memory type of `conv`.
+    unsafe { copy(services, values.as_mut_ptr().cast(), values.len(), conv) }
 }
 
 /// `SlCopy(values, values.size(), conv)` over `uint32_t` values; the callers' `conv` has the
@@ -2675,6 +2696,8 @@ crate::abi::layouts! {
         descriptor_name,
         descriptor_stride,
         load_check_grfconfig,
+        load_check_map_size_x,
+        load_check_map_size_y,
         native_exception,
         handler_compat_description,
         handler_description,
@@ -2810,6 +2833,8 @@ mod tests {
         descriptor_name: 0,
         descriptor_stride: 0,
         load_check_grfconfig: std::ptr::null_mut(),
+        load_check_map_size_x: std::ptr::null_mut(),
+        load_check_map_size_y: std::ptr::null_mut(),
         native_exception: std::ptr::null_mut(),
         handler_compat_description: unused_compat,
         handler_description: unused_description,

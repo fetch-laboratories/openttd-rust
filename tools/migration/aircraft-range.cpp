@@ -190,7 +190,6 @@ static OpenTTDAircraftLeaves RangeLeaves()
 		if (ro->callback != CBID_VEHICLE_MODIFY_PROPERTY || (ro->callback_param1 != 0x0C && ro->callback_param1 != 0x1C)) std::abort();
 		return FixtureCallbackResult(CALLBACK_FAILED);
 	}>(shared, engine.get());
-	shared.map_max_x = shared.map_max_y = []() noexcept { return uint32_t{63}; };
 	static const OpenTTDSettingAddresses settings = [] { OpenTTDSettingAddresses s{}; s.plane_speed = &_plane_speed; return s; }();
 	shared.settings = &settings;
 	shared.local_company = []() noexcept { return _local_company; };

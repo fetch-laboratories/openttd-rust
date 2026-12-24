@@ -59,7 +59,7 @@ impl Map {
     }
 
     /// Width-only context for coordinate, distance and offset calculations.
-    /// Original `TileAdd` callers use the native context from `MapStatics` instead.
+    /// Original `TileAdd` callers use the native context from `MapStorage` instead.
     #[must_use]
     #[inline]
     pub const fn from_log_x(log_x: u32) -> Self {
@@ -428,54 +428,41 @@ pub fn tile_index_diff_c_by_dir(dir: Direction) -> TileIndexDiffC {
     TILEOFFS_BY_DIR[usize::from(dir.to_underlying())]
 }
 
-/// Addresses of the canonical `Tile` and `Map` statics; entries load them instead
-/// of calling. Each array static is a `std::unique_ptr` whose representation is
-/// its array pointer (asserted by `OpenTTDNativeTileTypeAccess`).
-#[repr(C)]
-pub struct MapStatics {
-    /// `Tile::base_tiles`.
-    pub base: *const *const BaseTileLayout,
-    /// `Tile::extended_tiles`.
-    pub extended: *const *const ExtendedTileLayout,
-    /// `Map::size`.
-    pub size: *const u32,
-    /// `Map::log_x`.
-    pub log_x: *const u32,
-    /// `Map::log_y`, including its pre-allocation zero value.
-    pub log_y: *const u32,
-    /// Native assert policy of the C++ build.
-    pub assertions: bool,
-}
-impl MapStatics {
-    /// Capture the map width (and, for native `_DEBUG`, the height's address)
-    /// from the canonical metadata.
+pub use crate::map::{BaseTileLayout, ExtendedTileLayout, MapStorage};
+
+impl MapStorage {
+    /// Capture the map width (and, for native `_DEBUG`, the height's address).
     /// # Safety
-    /// `log_x` is readable now; `log_y` stays readable throughout this context.
+    /// `map` names a live record, whose `log_y` stays readable throughout this context.
     /// Native map accesses are serialized and each use excludes reset/load/mutex yield.
     #[inline]
-    pub(crate) unsafe fn dimensions(&self) -> Map {
-        Map {
-            log_x: unsafe { self.log_x.read() },
-            #[cfg(any(feature = "native-debug", test))]
-            log_y: self.log_y,
+    pub(crate) unsafe fn dimensions(map: *const Self) -> Map {
+        // SAFETY: The caller's contract: field-sized accesses of the live record.
+        unsafe {
+            Map {
+                log_x: (*map).log_x,
+                #[cfg(any(feature = "native-debug", test))]
+                log_y: &raw const (*map).log_y,
+            }
         }
     }
 
     /// Load the allocation and dimensions current at this observation point.
     /// # Safety
-    /// Every address is live; the loads are serialized with `Map::Allocate`.
+    /// `map` names a live record; the loads are serialized with `Map::Allocate`.
     #[allow(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) unsafe fn load(&self) -> (TileTypeAllocation, Map) {
+    pub(crate) unsafe fn load(map: *const Self) -> (TileTypeAllocation, Map) {
+        // SAFETY: The caller's contract: field-sized loads of the live record.
         unsafe {
             (
                 TileTypeAllocation {
-                    base: self.base.read(),
-                    extended: self.extended.read(),
-                    count: self.size.read(),
-                    assertions: self.assertions,
+                    base: (*map).base,
+                    extended: (*map).extended,
+                    count: (*map).size,
+                    assertions: (*map).assertions,
                 },
-                self.dimensions(),
+                Self::dimensions(map),
             )
         }
     }
@@ -494,44 +481,6 @@ pub struct TileTypeAllocation {
     pub count: u32,
     /// Native assert policy of the C++ build.
     pub assertions: bool,
-}
-
-/// Data stored per tile, together with `ExtendedTileLayout`.
-/// See the original `docs/landscape.html` for the exact meaning of the members.
-/// This layout-only shell supplies native stride/ABI metadata. Never create a
-/// reference, or read or copy a value of this type.
-#[repr(C)]
-#[allow(missing_docs)]
-pub struct BaseTileLayout {
-    /// The type (bits 4..7), bridges (2..3), rainforest/desert (0..1).
-    pub kind: u8,
-    /// The height of the northern corner.
-    pub height: u8,
-    /// Primarily used for indices to towns, industries and stations.
-    pub m2: u16,
-    /// Primarily used for ownership information.
-    pub m1: u8,
-    /// General purpose.
-    pub m3: u8,
-    /// General purpose.
-    pub m4: u8,
-    /// General purpose.
-    pub m5: u8,
-}
-
-/// Data stored per tile, together with `BaseTileLayout`.
-/// See the original `docs/landscape.html` for the exact meaning of the members.
-/// This native layout supplies stride/ABI metadata only; never read a whole
-/// value or form a reference.
-#[repr(C)]
-#[allow(missing_docs)]
-pub struct ExtendedTileLayout {
-    /// General purpose.
-    pub m6: u8,
-    /// Primarily used for `NewGRF` support.
-    pub m7: u8,
-    /// General purpose.
-    pub m8: u16,
 }
 
 /// One shared reader over the audited entry-resolved raw backend.
@@ -579,7 +528,7 @@ macro_rules! tile_fields {
     )*};
 }
 impl TileFields<'_> {
-    tile_fields! { base => kind: u8, height: u8, m1: u8, m2: u16, m3: u8, m4: u8, m5: u8 }
+    tile_fields! { base => r#type: u8, height: u8, m1: u8, m2: u16, m3: u8, m4: u8, m5: u8 }
     tile_fields! { extended => m6: u8, m7: u8, m8: u16 }
 }
 
@@ -783,9 +732,9 @@ impl TileTypeAccess {
         Some(())
     }
     // Named, field-sized loads. No Rust reference or record value is formed.
-    map_fields! { base: BaseTileLayout => kind: u8, m1: u8, m2: u16, m3: u8, m4: u8, m5: u8 }
+    map_fields! { base: BaseTileLayout => r#type: u8, m1: u8, m2: u16, m3: u8, m4: u8, m5: u8 }
     map_fields! { extended: ExtendedTileLayout => m6: u8, m7: u8, m8: u16 }
-    map_stores! { base: BaseTileLayout => set_kind.kind: u8, set_height.height: u8, set_m1.m1: u8, set_m2.m2: u16, set_m4.m4: u8, set_m5.m5: u8 }
+    map_stores! { base: BaseTileLayout => set_kind.r#type: u8, set_height.height: u8, set_m1.m1: u8, set_m2.m2: u16, set_m4.m4: u8, set_m5.m5: u8 }
     map_stores! { extended: ExtendedTileLayout => set_m6.m6: u8, set_m7.m7: u8 }
 }
 
@@ -801,8 +750,8 @@ impl<'a> World<'a> {
     #[inline(always)]
     pub(crate) fn new(shared: &'a crate::services::Services) -> Self {
         // SAFETY: Game-loop and command entries exclude map reset/load/mutex yield;
-        // the shared table's statics address the canonical native map.
-        let (allocation, dimensions) = unsafe { (*shared.map).load() };
+        // the shared table names the map's record.
+        let (allocation, dimensions) = unsafe { MapStorage::load(shared.map) };
         // SAFETY: Same entry contract; the allocation was loaded at this entry.
         let mut types = unsafe { TileTypeAccess::raw(allocation) };
         // Each failed precondition reports once, as the inline accessor does, so helpers
@@ -849,6 +798,21 @@ impl<'a> World<'a> {
     pub(crate) fn size_y(&self) -> u32 {
         self.types.count() / self.dimensions.size_x()
     }
+    /// `Map::ScaleByLandProportion`: scales the given value by the number of water tiles.
+    #[expect(
+        unsafe_code,
+        reason = "a field-sized load of the map's static, as `Services::map_size`"
+    )]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Map::ScaleByLandProportion's static_cast<uint> of its 64-bit quotient"
+    )]
+    pub(crate) fn scale_by_land_proportion(&self, n: u32) -> u32 {
+        // SAFETY: The contract of `map.rs`.
+        let initial_land_count = unsafe { (*self.shared.map).initial_land_count };
+        // Use 64-bit arithmetic to avoid overflow.
+        (u64::from(n) * u64::from(initial_land_count) / u64::from(self.types.count())) as u32
+    }
     /// `TileVirtXYClampedToMap` (`map.cpp`): get a tile from the virtual XY-coordinate,
     /// clamped to the map; each `Clamp<int>` keeps its native assertion.
     #[allow(
@@ -874,52 +838,53 @@ impl<'a> World<'a> {
     }
 }
 
-/// Thread-local stand-ins for the canonical statics; a test sets them before an entry.
+/// Thread-local stand-ins for the map's storage; a test sets them before an entry.
 #[cfg(test)]
 pub(crate) mod fixture {
-    use super::{BaseTileLayout, ExtendedTileLayout, MapStatics, TileTypeAllocation};
+    use super::{BaseTileLayout, ExtendedTileLayout, MapStorage, TileTypeAllocation};
     use std::cell::{Cell, RefCell};
     thread_local! {
-        static BASE: Cell<*const BaseTileLayout> = const { Cell::new(std::ptr::null()) };
-        static EXTENDED: Cell<*const ExtendedTileLayout> = const { Cell::new(std::ptr::null()) };
-        static SIZE: Cell<u32> = const { Cell::new(0) };
-        static LOG_X: Cell<u32> = const { Cell::new(0) };
-        static LOG_Y: Cell<u32> = const { Cell::new(0) };
-        static STATICS: Cell<MapStatics> = Cell::new(MapStatics {
-            base: BASE.with(Cell::as_ptr),
-            extended: EXTENDED.with(Cell::as_ptr),
-            size: SIZE.with(Cell::as_ptr),
-            log_x: LOG_X.with(Cell::as_ptr),
-            log_y: LOG_Y.with(Cell::as_ptr),
-            assertions: true,
-        });
+        static STATICS: Cell<MapStorage> = const {
+            Cell::new(MapStorage {
+                assertions: true,
+                ..MapStorage::EMPTY
+            })
+        };
         static NEXT_ID: Cell<u64> = const { Cell::new(1) };
         static ACTIVE: RefCell<Vec<ActiveFrame>> = const { RefCell::new(Vec::new()) };
     }
-    /// This thread's statics, valid for the thread's lifetime.
-    pub(crate) fn statics() -> *const MapStatics {
+    /// This thread's map storage, valid for the thread's lifetime.
+    pub(crate) fn statics() -> *mut MapStorage {
         STATICS.with(Cell::as_ptr)
     }
-    /// Install an allocation and `Map::LogX()` for the next entries on this thread.
+    /// Install an allocation and `Map::LogX()` for the next entries on this thread. Every tile
+    /// counts as land.
     pub(crate) fn set(allocation: TileTypeAllocation, log_x: u32) {
-        BASE.set(allocation.base);
-        EXTENDED.set(allocation.extended);
-        SIZE.set(allocation.count);
-        LOG_X.set(log_x);
-        LOG_Y.set(if allocation.count == 0 {
+        STATICS.set(MapStorage {
+            base: allocation.base.cast_mut(),
+            extended: allocation.extended.cast_mut(),
+            size: allocation.count,
+            tile_mask: allocation.count.wrapping_sub(1),
+            initial_land_count: allocation.count,
+            assertions: allocation.assertions,
+            ..MapStorage::EMPTY
+        });
+        let log_y = if allocation.count == 0 {
             0
         } else {
             allocation.count.trailing_zeros() - log_x
-        });
-        STATICS.with(|s| {
-            // SAFETY: Thread-local cell; no reference to it is live.
-            unsafe { (*s.as_ptr()).assertions = allocation.assertions };
-        });
+        };
+        set_dimensions(log_x, log_y);
     }
-    /// Replace `Map::LogX()` and `Map::LogY()`, keeping the installed allocation.
+    /// Replace the dimensions, keeping the installed allocation.
     pub(crate) fn set_dimensions(log_x: u32, log_y: u32) {
-        LOG_X.set(log_x);
-        LOG_Y.set(log_y);
+        STATICS.set(MapStorage {
+            log_x,
+            log_y,
+            size_x: 1 << log_x,
+            size_y: 1 << log_y,
+            ..STATICS.get()
+        });
     }
 
     struct Snapshot {
@@ -957,19 +922,16 @@ pub(crate) mod fixture {
     ];
 
     fn snapshot() -> Snapshot {
-        let assertions = STATICS.with(|s| {
-            // SAFETY: Thread-local cell; no reference to it is live.
-            unsafe { (*s.as_ptr()).assertions }
-        });
+        let map = STATICS.get();
         Snapshot {
             allocation: TileTypeAllocation {
-                base: BASE.get(),
-                extended: EXTENDED.get(),
-                count: SIZE.get(),
-                assertions,
+                base: map.base,
+                extended: map.extended,
+                count: map.size,
+                assertions: map.assertions,
             },
-            log_x: LOG_X.get(),
-            log_y: LOG_Y.get(),
+            log_x: map.log_x,
+            log_y: map.log_y,
         }
     }
 
@@ -1014,7 +976,7 @@ pub(crate) mod fixture {
             let count_u32 = u32::try_from(count).expect("test map fits in u32");
             let base: Box<[BaseTileLayout]> = (0..count)
                 .map(|_| BaseTileLayout {
-                    kind: 0,
+                    r#type: 0,
                     height: 0,
                     m2: 0,
                     m1: 0,
@@ -1090,7 +1052,7 @@ pub(crate) mod fixture {
             self.base
         }
 
-        /// Set a tile's raw `kind` byte (`type` in bits 4..7, bridges/tropic in bits 0..3).
+        /// Set a tile's raw `type` byte (`type` in bits 4..7, bridges/tropic in bits 0..3).
         pub(crate) fn set_kind(&mut self, tile: crate::tile_type::TileIndex, value: u8) {
             assert!(
                 tile.base() < self.allocation.count,
@@ -1180,7 +1142,7 @@ pub(crate) mod fixture {
                 .expect("in-bounds test map tile");
         }
 
-        /// Set a tile's `TileType` (bits 4..7 of `BaseTileLayout::kind`), clearing lower bits.
+        /// Set a tile's `TileType` (bits 4..7 of `BaseTileLayout::type`), clearing lower bits.
         pub(crate) fn set_tile_type(
             &mut self,
             tile: crate::tile_type::TileIndex,
@@ -1189,7 +1151,7 @@ pub(crate) mod fixture {
             self.set_kind(tile, kind.to_underlying() << 4);
         }
 
-        /// Set every tile's `TileType` (bits 4..7 of `BaseTileLayout::kind`), clearing lower bits.
+        /// Set every tile's `TileType` (bits 4..7 of `BaseTileLayout::type`), clearing lower bits.
         pub(crate) fn fill_tile_type(&mut self, kind: crate::tile_type::TileType) {
             let packed = kind.to_underlying() << 4;
             let count = self.allocation.count;
@@ -1249,7 +1211,9 @@ pub(crate) mod fixture {
                         other.previous_external = None;
                     }
                 }
-                let currently_bound = BASE.get() == base_ptr || EXTENDED.get() == extended_ptr;
+                let bound = STATICS.get();
+                let currently_bound = std::ptr::eq(bound.base, base_ptr)
+                    || std::ptr::eq(bound.extended, extended_ptr);
                 if pos < stack.len() {
                     if frame.previous_external.is_some() && stack[pos].previous_external.is_none() {
                         stack[pos].previous_external = frame.previous_external.take();
@@ -1303,19 +1267,16 @@ mod assertion_tests {
         TILE_ADD_ASSERTS.set(TILE_ADD_ASSERTS.get() + 1);
     }
 
-    fn native_map(size: &u32, log_y: &u32) -> Map {
-        const LOG_X: u32 = 6;
-        let statics = super::MapStatics {
-            base: std::ptr::null(),
-            extended: std::ptr::null(),
-            size: std::ptr::from_ref(size),
-            log_x: &LOG_X,
-            log_y: std::ptr::from_ref(log_y),
-            assertions: true,
-        };
-        // SAFETY: The width is live for capture; the caller retains log_y while
-        // using the context. dimensions neither loads nor accesses tile arrays.
-        unsafe { statics.dimensions() }
+    fn native_map(size: u32, log_y: u32) -> Map {
+        let storage = Box::leak(Box::new(super::MapStorage {
+            log_x: 6,
+            log_y,
+            size,
+            ..super::MapStorage::EMPTY
+        }));
+        // SAFETY: The leaked record outlives the context. dimensions neither loads nor
+        // accesses tile arrays.
+        unsafe { super::MapStorage::dimensions(storage) }
     }
 
     /// Cases derived from pinned map.cpp:90-104 on a 64x64 map. Returning
@@ -1337,7 +1298,7 @@ mod assertion_tests {
             (0, -65, 0xffff_ffbf, 3),  // (0,0) + (-1,-1): all three assertions.
         ];
         for debug in [false, true] {
-            let map = native_map(&size, &6);
+            let map = native_map(size, 6);
             for (tile, offset, expected, failures) in cases {
                 crate::services_assert::clear_failures();
                 let result = super::with_native_debug(debug, || {
@@ -1364,7 +1325,7 @@ mod assertion_tests {
             return;
         }
         for debug in [false, true] {
-            let map = native_map(&0, &7);
+            let map = native_map(0, 7);
             let result =
                 super::with_native_debug(debug, || map.tile_add(TileIndex::from_base(4042), 64));
             assert_eq!(result, TileIndex::from_base(4106));
@@ -1385,7 +1346,7 @@ mod assertion_tests {
         }
         let size = 4096;
         for debug in [false, true] {
-            let map = native_map(&size, &6);
+            let map = native_map(size, 6);
             TILE_ADD_ASSERTS.set(0);
             let results = super::with_native_debug(debug, || {
                 [
@@ -1472,7 +1433,7 @@ mod reporting_tests {
     fn world(movement: *const crate::movement::MovementServices) -> World<'static> {
         let base: Box<[BaseTileLayout]> = (0..5)
             .map(|tile| BaseTileLayout {
-                kind: if tile == 1 {
+                r#type: if tile == 1 {
                     TileType::MP_WATER
                 } else {
                     TileType::MP_CLEAR

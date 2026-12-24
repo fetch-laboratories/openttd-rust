@@ -513,7 +513,7 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 		.signal_context = GetRustSignalContext,
 		.train = &GetTrainServices(),
 		.vehicles = &GetRustVehicleServices(),
-		.water_regions = GetRustWaterRegions,
+		.water_regions = openttd_rust_water_regions,
 	};
 	return services;
 }

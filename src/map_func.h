@@ -12,9 +12,12 @@
 
 #include "core/math_func.hpp"
 #include "tile_type.h"
-#include "tile_storage_type.h"
+#include "abi-record-map.h"
 #include "map_type.h"
 #include "direction_func.h"
+
+/** The map: its tile arrays, dimensions and land count, which Rust owns (map.rs) and allocates. */
+extern "C" OpenTTDMapStorage _rust_map;
 
 /**
  * Wrapper class to abstract away the way the tiles are stored. It is
@@ -25,14 +28,6 @@
  */
 class Tile {
 private:
-	friend struct Map;
-	friend struct OpenTTDNativeTileTypeAccess;
-	using TileBase = TileBaseStorage;
-	using TileExtended = TileExtendedStorage;
-
-	static std::unique_ptr<TileBase[]> base_tiles; ///< Pointer to the tile-array.
-	static std::unique_ptr<TileExtended[]> extended_tiles; ///< Pointer to the extended tile-array.
-
 	TileIndex tile; ///< The tile to access the map data for.
 
 public:
@@ -67,7 +62,7 @@ public:
 	 */
 	[[debug_inline]] inline uint8_t &type()
 	{
-		return base_tiles[this->tile.base()].type;
+		return _rust_map.base[this->tile.base()].type;
 	}
 
 	/**
@@ -79,7 +74,7 @@ public:
 	 */
 	[[debug_inline]] inline uint8_t &height()
 	{
-		return base_tiles[this->tile.base()].height;
+		return _rust_map.base[this->tile.base()].height;
 	}
 
 	/**
@@ -91,7 +86,7 @@ public:
 	 */
 	[[debug_inline]] inline uint8_t &m1()
 	{
-		return base_tiles[this->tile.base()].m1;
+		return _rust_map.base[this->tile.base()].m1;
 	}
 
 	/**
@@ -103,7 +98,7 @@ public:
 	 */
 	[[debug_inline]] inline uint16_t &m2()
 	{
-		return base_tiles[this->tile.base()].m2;
+		return _rust_map.base[this->tile.base()].m2;
 	}
 
 	/**
@@ -115,7 +110,7 @@ public:
 	 */
 	[[debug_inline]] inline uint8_t &m3()
 	{
-		return base_tiles[this->tile.base()].m3;
+		return _rust_map.base[this->tile.base()].m3;
 	}
 
 	/**
@@ -127,7 +122,7 @@ public:
 	 */
 	[[debug_inline]] inline uint8_t &m4()
 	{
-		return base_tiles[this->tile.base()].m4;
+		return _rust_map.base[this->tile.base()].m4;
 	}
 
 	/**
@@ -139,7 +134,7 @@ public:
 	 */
 	[[debug_inline]] inline uint8_t &m5()
 	{
-		return base_tiles[this->tile.base()].m5;
+		return _rust_map.base[this->tile.base()].m5;
 	}
 
 	/**
@@ -151,7 +146,7 @@ public:
 	 */
 	[[debug_inline]] inline uint8_t &m6()
 	{
-		return extended_tiles[this->tile.base()].m6;
+		return _rust_map.extended[this->tile.base()].m6;
 	}
 
 	/**
@@ -163,7 +158,7 @@ public:
 	 */
 	[[debug_inline]] inline uint8_t &m7()
 	{
-		return extended_tiles[this->tile.base()].m7;
+		return _rust_map.extended[this->tile.base()].m7;
 	}
 
 	/**
@@ -175,7 +170,7 @@ public:
 	 */
 	[[debug_inline]] inline uint16_t &m8()
 	{
-		return extended_tiles[this->tile.base()].m8;
+		return _rust_map.extended[this->tile.base()].m8;
 	}
 };
 
@@ -184,7 +179,6 @@ public:
  */
 struct Map {
 private:
-	friend struct OpenTTDNativeTileTypeAccess;
 	/**
 	 * Iterator to iterate all Tiles
 	 */
@@ -212,18 +206,8 @@ private:
 		bool empty() { return false; }
 	};
 
-	static uint log_x;     ///< 2^_map_log_x == _map_size_x
-	static uint log_y;     ///< 2^_map_log_y == _map_size_y
-	static uint size_x;    ///< Size of the map along the X
-	static uint size_y;    ///< Size of the map along the Y
-	static uint size;      ///< The number of tiles on the map
-	static uint tile_mask; ///< _map_size - 1 (to mask the mapsize)
-
-	static uint initial_land_count; ///< Initial number of land tiles on the map.
-
 public:
 	static void Allocate(uint size_x, uint size_y);
-	static void CountLandTiles();
 
 	/**
 	 * Logarithm of the map size along the X side.
@@ -232,7 +216,7 @@ public:
 	 */
 	[[debug_inline]] inline static uint LogX()
 	{
-		return Map::log_x;
+		return _rust_map.log_x;
 	}
 
 	/**
@@ -242,7 +226,7 @@ public:
 	 */
 	static inline uint LogY()
 	{
-		return Map::log_y;
+		return _rust_map.log_y;
 	}
 
 	/**
@@ -251,7 +235,7 @@ public:
 	 */
 	[[debug_inline]] inline static uint SizeX()
 	{
-		return Map::size_x;
+		return _rust_map.size_x;
 	}
 
 	/**
@@ -260,7 +244,7 @@ public:
 	 */
 	static inline uint SizeY()
 	{
-		return Map::size_y;
+		return _rust_map.size_y;
 	}
 
 	/**
@@ -269,7 +253,7 @@ public:
 	 */
 	[[debug_inline]] inline static uint Size()
 	{
-		return Map::size;
+		return _rust_map.size;
 	}
 
 	/**
@@ -291,24 +275,13 @@ public:
 	}
 
 	/**
-	 * Scales the given value by the number of water tiles.
-	 * @param n the value to scale
-	 * @return the scaled size
-	 */
-	static inline uint ScaleByLandProportion(uint n)
-	{
-		/* Use 64-bit arithmetic to avoid overflow. */
-		return static_cast<uint>(static_cast<uint64_t>(n) * Map::initial_land_count / Map::size);
-	}
-
-	/**
 	 * 'Wraps' the given "tile" so it is within the map.
 	 * It does this by masking the 'high' bits of.
 	 * @param tile the tile to 'wrap'
 	 */
 	static inline TileIndex WrapToMap(TileIndex tile)
 	{
-		return TileIndex{tile.base() & Map::tile_mask};
+		return TileIndex{tile.base() & _rust_map.tile_mask};
 	}
 
 	/**
@@ -345,7 +318,7 @@ public:
 	 */
 	static bool IsInitialized()
 	{
-		return Tile::base_tiles != nullptr;
+		return _rust_map.base != nullptr;
 	}
 
 	/**
@@ -467,7 +440,6 @@ TileIndex TileAddWrap(TileIndex tile, int addx, int addy);
 
 /* Functions to calculate distances */
 uint DistanceManhattan(TileIndex, TileIndex); ///< also known as L1-Norm. Is the shortest distance one could go over diagonal tracks (or roads)
-uint DistanceSquare(TileIndex, TileIndex); ///< Euclidean- or L2-Norm squared
 uint DistanceMax(TileIndex, TileIndex); ///< also known as L-Infinity-Norm
 uint DistanceFromEdge(TileIndex); ///< shortest distance from any edge of the map
 uint DistanceFromEdgeDir(TileIndex, DiagDirection); ///< distance from the map edge in given direction
@@ -556,7 +528,5 @@ inline TileIndex RandomTileSeed(uint32_t r)
  * @return a valid tile
  */
 #define RandomTile() RandomTileSeed(Random())
-
-uint GetClosestWaterDistance(TileIndex tile, bool water);
 
 #endif /* MAP_FUNC_H */

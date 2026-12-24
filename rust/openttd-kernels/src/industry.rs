@@ -2393,7 +2393,6 @@ crate::abi::layouts! {
         population,
         town_position,
 
-        edge_distance,
         set_company,
         ignore_restrictions,
         local_company,
@@ -2467,7 +2466,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryGenerationServices" ["industry"] => crate::industry::GenerationServices {
         environment,
-        scale_by_land_proportion,
         set_progress,
         increase_progress,
     };
@@ -2798,7 +2796,6 @@ mod production_policy_tests {
             lifecycle: ptr::null(),
             tile: ptr::null(),
             clean_gfx: unreachable1,
-            water_distance: unreachable2,
             town_id,
             unhandled: unreachable4,
             existing_town: unreachable1,
@@ -2807,7 +2804,6 @@ mod production_policy_tests {
         s.transaction = Box::leak(Box::new(TransactionServices {
             population: unreachable1,
             town_position: unreachable1,
-            edge_distance: unreachable2,
             set_company: unreachable1,
             ignore_restrictions: crate::test_tables::unreachable0,
             local_company: crate::test_tables::unreachable0,

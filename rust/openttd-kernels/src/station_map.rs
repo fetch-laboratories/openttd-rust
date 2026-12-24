@@ -670,7 +670,7 @@ mod tests {
         ];
         let base: Box<[BaseTileLayout]> = (0..4)
             .map(|i| BaseTileLayout {
-                kind: TileType::MP_STATION.to_underlying() << 4,
+                r#type: TileType::MP_STATION.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,

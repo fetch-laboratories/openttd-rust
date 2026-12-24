@@ -3582,7 +3582,7 @@ mod map_context_tests {
             i64::from(unsafe { (*RECORD.get()).tick_counter })
         }
         let mut shared = SHARED;
-        shared.map = std::ptr::null();
+        shared.map = std::ptr::null_mut();
         let vehicle = VEHICLE;
         let ground = GroundServices {
             physics: &GROUND_VEHICLE,

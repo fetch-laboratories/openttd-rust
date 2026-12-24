@@ -31,7 +31,6 @@ pub struct GenerationContext {
 #[repr(C)]
 pub struct GenerationServices {
     pub environment: crate::services::EnvironmentServices,
-    pub scale_by_land_proportion: unsafe extern "C" fn(u32) -> u32,
     pub set_progress: unsafe extern "C" fn(*mut GenerationContext, bool, u32) -> bool,
     pub increase_progress: unsafe extern "C" fn(*mut GenerationContext, bool) -> bool,
 }
@@ -231,7 +230,8 @@ pub(crate) unsafe fn generate_industries(
         }
         // Scale land-based industries to the land proportion, unless the player has set a custom industry count.
         if !water && s.industry_density() != IndustryDensity::ID_CUSTOM {
-            total_amount = unsafe { (g.scale_by_land_proportion)(total_amount) };
+            total_amount =
+                crate::map_func::World::new(s.shared()).scale_by_land_proportion(total_amount);
         }
         // Ensure that forced industries are generated even if the scaled amounts are too low.
         if p.total == 0 || total_amount < p.num_forced {
@@ -458,7 +458,6 @@ mod tests {
         let transaction = crate::test_kit::leak(TransactionServices {
             population: crate::test_tables::unreachable1,
             town_position: crate::test_tables::unreachable1,
-            edge_distance: crate::test_tables::unreachable2,
             set_company: crate::test_tables::unreachable1,
             ignore_restrictions: crate::test_tables::unreachable0,
             local_company: crate::test_tables::unreachable0,
@@ -476,7 +475,6 @@ mod tests {
         };
         let generation = GenerationServices {
             environment: *environment,
-            scale_by_land_proportion: crate::test_tables::unreachable1,
             set_progress: crate::test_tables::unreachable3,
             increase_progress,
         };

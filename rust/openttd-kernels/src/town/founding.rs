@@ -66,9 +66,7 @@ pub struct FoundingServices {
     pub allocate: extern "C" fn(Tile) -> TownRef,
     pub resolve: extern "C" fn(TownID) -> TownRef,
     pub can_allocate: extern "C" fn() -> bool,
-    pub water_distance: extern "C" fn(Tile, bool) -> u32,
     pub scale_size: extern "C" fn(u32) -> u32,
-    pub scale_land: extern "C" fn(u32) -> u32,
     pub found_setting: extern "C" fn() -> TownFounding,
     pub layout_setting: extern "C" fn() -> TownLayout,
     pub initial_city_size: extern "C" fn() -> u8,
@@ -283,7 +281,7 @@ impl<'a> Founding<'a> {
                         && self.is_tile_aligned_to_grid(tile, layout)
                         && self.town_can_be_placed_here(tile, true).is_none()
                     {
-                        let dist = observed!((self.s.water_distance)(tile, true));
+                        let dist = observed!(world.get_closest_water_distance(tile, true));
                         if dist > max_dist {
                             furthest = tile;
                             max_dist = dist;
@@ -864,10 +862,10 @@ pub(crate) unsafe fn generate_towns(
     } else if u32::from(observed!((f.s.town_density)())) == super::CUSTOM_TOWN_NUMBER_DIFFICULTY {
         f.get_default_towns_for_map_size()
     } else {
-        observed!((f.s.scale_land)(
-            f.get_default_towns_for_map_size()
-                .wrapping_add(f.random() & 7),
-        ))
+        let towns = f
+            .get_default_towns_for_map_size()
+            .wrapping_add(f.random() & 7);
+        observed!(crate::map_func::World::new(f.shared).scale_by_land_proportion(towns))
     };
     total = crate::math::clamp(total, 1, u32::from(TownID::End.base()));
     let mut townnameparts = 0;
@@ -1050,9 +1048,7 @@ crate::abi::layouts! {
         allocate,
         resolve,
         can_allocate,
-        water_distance,
         scale_size,
-        scale_land,
         found_setting,
         layout_setting,
         initial_city_size,

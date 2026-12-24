@@ -91,6 +91,8 @@ struct OpenTTDSaveLoadServices {
 	size_t descriptor_name;
 	size_t descriptor_stride;
 	RustVector<struct GRFConfig *> *load_check_grfconfig; ///< &_load_check_data.grfconfig, the preview's NewGRF list.
+	uint32_t *load_check_map_size_x; ///< &_load_check_data.map_size_x, the preview's map size.
+	uint32_t *load_check_map_size_y; ///< &_load_check_data.map_size_y.
 	struct ScriptUnwind *native_exception; ///< &_sl_native_exception, where a script's Save frame keeps its exception.
 
 	/* SaveLoadHandler frames on sld->handler. */

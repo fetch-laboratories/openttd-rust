@@ -1034,7 +1034,7 @@ mod tests {
         fn new(kind: TileType) -> Self {
             let mut tiles: Vec<_> = (0..64 * 64)
                 .map(|_| BaseTileLayout {
-                    kind: kind.to_underlying() << 4,
+                    r#type: kind.to_underlying() << 4,
                     height: 0,
                     m1: 0,
                     m2: 0,
@@ -1160,7 +1160,7 @@ mod tests {
         crate::services_assert::clear_failures();
         let mut map = Map::new(TileType::MP_CLEAR);
         for tile in &mut map.tiles {
-            tile.kind |= TropicZone::TROPICZONE_DESERT.to_underlying();
+            tile.r#type |= TropicZone::TROPICZONE_DESERT.to_underlying();
         }
         let tile = TileIndex::from_base(17 * 64 + 17);
         let c = tile_loop(shared(), LandscapeType::Tropic);

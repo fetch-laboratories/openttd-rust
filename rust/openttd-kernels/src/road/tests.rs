@@ -835,7 +835,7 @@ mod controller {
         let _map = {
             let mut base: Vec<_> = (0..4096)
                 .map(|_| crate::map_func::BaseTileLayout {
-                    kind: 0,
+                    r#type: 0,
                     height: 0,
                     m2: 0,
                     m1: 0,
@@ -853,7 +853,7 @@ mod controller {
                 .collect();
             /* The bus bay of station 55: GFX 0 is a bay, not a drive-through stop. */
             let bay_tile = &mut base[TILE.base() as usize];
-            bay_tile.kind = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
+            bay_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
             bay_tile.m2 = STATION.base();
             extended[TILE.base() as usize].m6 =
                 crate::station_type::StationType::Bus.to_underlying() << 3;
@@ -1207,14 +1207,14 @@ mod controller {
         let _types = DefaultRoadTypes::new();
         const VEHICLE_TILE: TileIndex = TileIndex::from_base(32 + 32 * 64);
         let road = |kind: &mut crate::map_func::BaseTileLayout, m5: u8| {
-            kind.kind = crate::tile_type::TileType::MP_ROAD.to_underlying() << 4;
+            kind.r#type = crate::tile_type::TileType::MP_ROAD.to_underlying() << 4;
             kind.m5 = m5;
         };
         let depot = (crate::road_map::RoadTileType::Depot.to_underlying() << 6)
             | crate::direction_type::DiagDirection::DIAGDIR_SW.to_underlying();
         let mut base: Vec<_> = (0..4096)
             .map(|_| crate::map_func::BaseTileLayout {
-                kind: 0,
+                r#type: 0,
                 height: 0,
                 m2: 0,
                 m1: 0,

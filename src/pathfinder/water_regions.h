@@ -11,14 +11,8 @@
 #define WATER_REGIONS_H
 
 #include "../tile_type.h"
-#include "../map_func.h"
-
-constexpr int WATER_REGION_EDGE_LENGTH = 16;
 
 void InvalidateWaterRegion(TileIndex tile);
-
-
-void AllocateWaterRegions();
 
 void PrintWaterRegionDebugInfo(TileIndex tile);
 

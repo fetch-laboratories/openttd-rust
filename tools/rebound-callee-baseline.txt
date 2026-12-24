@@ -1,11 +1,7 @@
 rebound | OpenTTDLargerTowns | src/newgrf_house.cpp | larger_towns
 rebound | OpenTTDLargerTowns | src/town_cmd.cpp | larger_towns
-rebound | OpenTTDMapScaleLandProportion | src/industry_cmd.cpp | scale_by_land_proportion
-rebound | OpenTTDMapScaleLandProportion | src/town_cmd.cpp | scale_land
 rebound | RustBaseStationID | src/rust/services.cpp | station_id
 rebound | RustBaseStationID | src/station.cpp | id
-rebound | RustClosestWaterDistance | src/newgrf_industries.cpp | water_distance
-rebound | RustClosestWaterDistance | src/town_cmd.cpp | water_distance
 rebound | RustStationAirportTile | src/rust/station_command_services.hpp | airport_tile
 rebound | RustStationAirportTile | src/town_cmd.cpp | airport_tile
 rebound | RustStationAirportType | src/rust/station_command_services.hpp | airport_type

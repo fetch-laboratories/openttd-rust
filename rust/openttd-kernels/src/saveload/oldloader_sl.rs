@@ -434,11 +434,8 @@ fn read_ttdpatch_flags(ls: State) {
 
 /// `LoadOldMapPart1`.
 fn load_old_map_part1(ls: State) -> Result<(), Threw> {
-    // `Map::Allocate` for TTO; where it throws, the exception reaches `LoadOldSaveGame`.
-    if ls.savegame_type() == SavegameType::SGT_TTO
-        && !(ls.services().map_allocate)(OLD_MAP_SIZE, OLD_MAP_SIZE)
-    {
-        return Err(Threw);
+    if ls.savegame_type() == SavegameType::SGT_TTO {
+        crate::map::allocate(ls.shared(), OLD_MAP_SIZE, OLD_MAP_SIZE);
     }
 
     let w = World::new(ls.shared());
@@ -1157,9 +1154,6 @@ mod tests {
     extern "C" fn unused_main(_: *mut LoadgameState) -> OldChunkStatus {
         std::process::abort()
     }
-    extern "C" fn unused_allocate(_: u32, _: u32) -> bool {
-        std::process::abort()
-    }
 
     /// The state of a load that reads `data`, one literal run, with `services`.
     fn reading(services: &OldLoaderServices, data: &[u8]) -> LoadgameState {
@@ -1202,7 +1196,6 @@ mod tests {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
             clock: std::ptr::null(),
-            map_allocate: unused_allocate,
             remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::from_ref(map.shared()),
@@ -1246,7 +1239,6 @@ mod tests {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
             clock: std::ptr::null(),
-            map_allocate: unused_allocate,
             remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             // The map outlives the load.
@@ -1291,7 +1283,7 @@ mod tests {
                 .map(|index| {
                     let tile = TileIndex::from_base(index);
                     let t = world.types.fields(tile).expect("tile in range");
-                    (t.m1(), t.m2(), t.m3(), t.m4(), t.m6(), t.kind(), t.m5())
+                    (t.m1(), t.m2(), t.m3(), t.m4(), t.m6(), t.r#type(), t.m5())
                 })
                 .collect()
         });
@@ -1324,7 +1316,6 @@ mod tests {
                 load_ttd_main: unused_main,
                 load_tto_main: unused_main,
                 clock: std::ptr::null(),
-                map_allocate: unused_allocate,
                 remap_town: crate::test_tables::unreachable2,
                 savegame_type: &raw mut savegame_type,
                 shared: std::ptr::null(),
@@ -1376,7 +1367,6 @@ mod tests {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
             clock: std::ptr::null(),
-            map_allocate: unused_allocate,
             remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::null(),
@@ -1719,7 +1709,6 @@ mod tests {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
             clock: &raw const clock,
-            map_allocate: unused_allocate,
             remap_town,
             savegame_type: &raw mut savegame_type,
             shared,

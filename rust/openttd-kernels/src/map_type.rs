@@ -5,6 +5,8 @@
 pub const MIN_MAP_SIZE_BITS: u32 = 6;
 /// `MAX_MAP_SIZE_BITS`: maximal size of map is equal to 2 ^ `MAX_MAP_SIZE_BITS`.
 pub const MAX_MAP_SIZE_BITS: u32 = 12;
+/// `MIN_MAP_SIZE`: minimal map size = 64.
+pub const MIN_MAP_SIZE: u32 = 1 << MIN_MAP_SIZE_BITS;
 /// `MAX_MAP_SIZE`: maximal map size = 4096.
 pub const MAX_MAP_SIZE: u32 = 1 << MAX_MAP_SIZE_BITS;
 

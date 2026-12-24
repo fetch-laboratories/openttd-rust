@@ -67,7 +67,7 @@ fn vehicles() -> &'static crate::vehicle::VehicleServices {
 fn install_map(kind: TileType, m1: u8) -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
     let base: Vec<_> = (0..4096)
         .map(|_| BaseTileLayout {
-            kind: kind.to_underlying() << 4,
+            r#type: kind.to_underlying() << 4,
             height: 0,
             m2: 0,
             m1,
@@ -229,9 +229,6 @@ extern "C" fn set_current_company(company: u8) {
         queued: queued_signal_blocks(),
     });
 }
-extern "C" fn map_max_y() -> u32 {
-    63
-}
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     static WATER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *WATER.get_or_init(|| {
@@ -348,7 +345,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     let signals = leak(crate::signal::SignalServices { assertions: true });
     let mut shared = crate::services::fixture(ptr::null_mut(), random);
     shared.map = fixture::statics();
-    shared.map_max_y = map_max_y;
     shared.current_company = current_company;
     let identity = companies.identity(&crate::test_tables::COMPANY_IDENTITY);
     IDENTITY.set(identity);

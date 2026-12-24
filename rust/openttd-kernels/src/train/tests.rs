@@ -160,7 +160,7 @@ mod bodies {
         ) -> Self {
             let base: Box<[crate::map_func::BaseTileLayout]> = (0..256)
                 .map(|_| crate::map_func::BaseTileLayout {
-                    kind: 0,
+                    r#type: 0,
                     height: 0,
                     m2: 0,
                     m1: 0,
@@ -559,7 +559,7 @@ mod bodies {
             // type nibble, `RAIL_TILE_NORMAL` with `TRACK_BIT_X` in m5.
             unsafe {
                 let tile = &mut *f.base.add(TILE.base() as usize);
-                tile.kind = crate::tile_type::TileType::MP_RAILWAY.to_underlying() << 4;
+                tile.r#type = crate::tile_type::TileType::MP_RAILWAY.to_underlying() << 4;
                 tile.m5 = TrackBits::TRACK_BIT_X.to_underlying();
             }
             f.train().set_track(TrackBits::TRACK_BIT_X);
@@ -666,9 +666,6 @@ mod bodies {
             4
         }
         static TRUE: bool = true;
-        extern "C" fn map_max_y() -> u32 {
-            15
-        }
         extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
             call(Call::Rating(reserved()));
             thread_local! {
@@ -703,7 +700,6 @@ mod bodies {
                 0,
                 &Services {
                     settings: std::ptr::from_ref(&COLLISION_SETTINGS),
-                    map_max_y,
                     pbs_services,
                     station_commands,
                     station_catchment,
@@ -736,13 +732,14 @@ mod bodies {
             // `DIAGDIR_SE` and `DIAGDIR_NW`.
             unsafe {
                 let tile = |t: TileIndex| &mut *f.base.add(t.base() as usize);
-                tile(RAIL).kind = crate::tile_type::TileType::MP_RAILWAY.to_underlying() << 4;
+                tile(RAIL).r#type = crate::tile_type::TileType::MP_RAILWAY.to_underlying() << 4;
                 tile(RAIL).m5 = TrackBits::TRACK_BIT_X.to_underlying();
                 for (t, dir) in [
                     (TUNNEL, DiagDirection::DIAGDIR_SE),
                     (OTHER_END, DiagDirection::DIAGDIR_NW),
                 ] {
-                    tile(t).kind = crate::tile_type::TileType::MP_TUNNELBRIDGE.to_underlying() << 4;
+                    tile(t).r#type =
+                        crate::tile_type::TileType::MP_TUNNELBRIDGE.to_underlying() << 4;
                     tile(t).m5 = dir.to_underlying();
                 }
             }
@@ -1123,7 +1120,7 @@ mod bodies {
                 // `RAIL_TILE_DEPOT` in m5 bits 6..7.
                 unsafe {
                     let tile = &mut *self.f.base.add(TILE.base() as usize);
-                    tile.kind = crate::tile_type::TileType::MP_RAILWAY.to_underlying() << 4;
+                    tile.r#type = crate::tile_type::TileType::MP_RAILWAY.to_underlying() << 4;
                     tile.m5 = crate::rail_map::RailTileType::Depot.to_underlying() << 6;
                 }
                 self.train().set_track(TrackBits::TRACK_BIT_DEPOT);
