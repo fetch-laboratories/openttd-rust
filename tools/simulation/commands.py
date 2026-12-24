@@ -71,6 +71,9 @@ class Failure(NamedTuple):
     cost: int = 0
 
 
+Argument = int | str | tuple[int, ...]
+
+
 class Step(NamedTuple):
     """One line for `command_steps`, with the original's outcome of a command."""
 
@@ -80,7 +83,7 @@ class Step(NamedTuple):
 
 def do(
     command: str,
-    *arguments: object,
+    *arguments: Argument,
     flags: int = EXECUTE,
     expect: int | Failure = 0,
     company: int = 0,
@@ -89,9 +92,11 @@ def do(
     number, layout = COMMANDS[command]
     data = b""
     for code, value in zip(layout, arguments, strict=True):
-        if code == "S":
+        if isinstance(value, str):
+            assert code == "S"
             data += value.encode() + b"\0"
-        elif code == "L":
+        elif isinstance(value, tuple):
+            assert code == "L"  # VehicleListIdentifier
             data += struct.pack("<BBBI", *value)
         else:
             data += struct.pack("<" + code, value)
@@ -399,6 +404,20 @@ def outcomes(lines: list[str], count: int, seed: int) -> list[Outcome]:
     return records
 
 
+def check_steps(
+    scenario: Scenario,
+    run: core.Run,
+    mode: core.Mode,
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    """The original's outcomes in the steps, in either game's log."""
+    steps = [step for file in scenario["command_steps"].values() for step in file]
+    result["problems"].extend(
+        f"{mode}/{role}: {problem}" for problem in step_outcomes(steps, run["log"])
+    )
+
+
 def check(
     scenario: dict[str, Any],
     run: dict[str, Any],
@@ -406,12 +425,6 @@ def check(
     role: str,
     result: dict[str, Any],
 ) -> None:
-    if "command_steps" in scenario:
-        steps = [step for file in scenario["command_steps"].values() for step in file]
-        result["problems"].extend(
-            f"{mode}/{role}: {problem}" for problem in step_outcomes(steps, run["log"])
-        )
-        return
     if "command_lifecycle" in scenario:
         if scenario["command_lifecycle"] == "control":
             observations = lifecycle_observations(run["log"])

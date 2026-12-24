@@ -15,6 +15,7 @@ from .commands import (
     NO_LIST,
     NO_VEHICLE,
     QUERY,
+    Argument,
     Failure,
     Step,
     age,
@@ -136,7 +137,9 @@ def mass(f: Fixture, sold: int) -> list[Step]:
     shared = (1, f.type, f.owner, f.vehicle)  # VL_SHARED_ORDERS
     depot = (f.tile, f.type)
 
-    def run(command: str, *arguments: object, expect: int | Failure = 0) -> list[Step]:
+    def run(
+        command: str, *arguments: Argument, expect: int | Failure = 0
+    ) -> list[Step]:
         return [
             do(command, *arguments, flags=flags, expect=expect, company=f.owner)
             for flags in (0, EXECUTE)
@@ -422,8 +425,14 @@ def listed() -> list[Step]:
     """ "Create group" of a vehicle list: an invalid vehicle with the window's list."""
     vehicles = (0, ROAD, 0, 0)  # VL_STANDARD
 
-    def add(vehicle: int, vli: tuple[int, ...], **options: object) -> Step:
-        return do("ADD_VEHICLE_GROUP", NEW_GROUP, vehicle, False, vli, **options)
+    def add(
+        vehicle: int,
+        vli: tuple[int, ...],
+        flags: int = EXECUTE,
+        expect: int | Failure = 0,
+    ) -> Step:
+        arguments = (NEW_GROUP, vehicle, False, vli)
+        return do("ADD_VEHICLE_GROUP", *arguments, flags=flags, expect=expect)
 
     return [
         add(NO_VEHICLE, vehicles, flags=0),
@@ -682,27 +691,19 @@ def prepare(
     if "command_steps" in scenario:
         source, record = command_input(scenario, folder / "normalized")
         core.findings(result)["fleet_input"] = record
-        return {
-            **scenario,
-            **commands.prepare(
-                {**scenario, "save": str(source)},
-                binaries,
-                builds,
-                out,
-                timeout,
-                env,
-                result,
-            ),
-        }
+        scenario = {**scenario, "save": str(source)}
+        prepared = commands.prepare(
+            scenario, binaries, builds, out, timeout, env, result
+        )
+        return {**scenario, "executables": prepared["executables"]}
     source, record = core.normalize(Path(scenario["save"]), folder / "normalized")
     core.findings(result)["fleet_input"] = record
     executables = prepared_console("fleet", adapter, binaries, builds, folder, env)
     scenario = {**scenario, "save": str(source), "executables": executables}
     if scenario["fleet"] != "resolver-reload":
         return scenario
-    runs = capture_pair(
-        {**scenario, "ticks": 1}, executables, builds, folder, timeout, env
-    )
+    capture: Scenario = {**scenario, "ticks": 1}
+    runs = capture_pair(capture, executables, builds, folder, timeout, env)
     saves: dict[str, Path] = {}
     saved: dict[str, list[Any]] = {}
     for role, run in runs.items():
@@ -781,7 +782,7 @@ def check(
     if "fleet" not in scenario or run["exit"] or not run["snapshots"]:
         return
     if "command_steps" in scenario:
-        commands.check(scenario, run, mode, role, result)
+        commands.check_steps(scenario, run, mode, role, result)
     elif scenario["fleet"] == "resolver":
         check_resolver(run, mode, role, result)
     else:
