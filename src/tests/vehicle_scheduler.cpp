@@ -157,12 +157,10 @@ TEST_CASE("Vehicle maintenance - native scalar reads and stores")
 	v->GetCurrentOrder().MakeDummy();
 	CHECK_FALSE(v->HandleBreakdown());
 	CHECK(v->Record().breakdown_ctr == 2);
-	auto maintenance = _rust_vehicle_maintenance_services;
 	auto base = GetRustVehicleServices();
-	base.maintenance = &maintenance;
 	base.play_vehicle_sound = [](OpenTTDVehicle *, VehicleSoundEvent) noexcept { return true; };
-	maintenance.mark_dirty = [](OpenTTDVehicle *) noexcept {};
-	v->SetType(VEH_TRAIN);
+	/* Starting and ending a breakdown marks the vehicle dirty, which this base shell can only do
+	 * as an effect. */
 	v->SetVehStatus(v->GetVehStatus().Set(VehState::Hidden));
 	v->Record().cur_speed = 10;
 	v->Record().breakdowns_since_last_service = 254;
@@ -180,6 +178,7 @@ TEST_CASE("Vehicle maintenance - native scalar reads and stores")
 	/* The kind and tick reads (#156): Vehicle::HandleBreakdown decrements a train's delay only
 	 * when tick_counter & 3 is zero and another type's when tick_counter & 1 is zero, and an
 	 * aircraft's breakdown sets AircraftBroken and ends no delay here. */
+	v->SetType(VEH_TRAIN);
 	v->Record().breakdown_ctr = 1;
 	v->Record().breakdown_delay = 5;
 	for (uint8_t tick : {1, 2, 3}) {

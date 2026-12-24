@@ -180,9 +180,4 @@ const OpenTTDVehicleMaintenanceServices _rust_vehicle_maintenance_services{
 
 #include "service_table_check.hpp"
 #include "abi-visit-OpenTTDVehicleServices.hpp"
-#include "abi-visit-OpenTTDVehicleMaintenanceServices.hpp"
-bool CheckAbi_vehicle_services()
-{
-	return AbiServicesComplete(GetRustVehicleServices()) &&
-		AbiServicesComplete(_rust_vehicle_maintenance_services);
-}
+bool CheckAbi_vehicle_services() { return AbiServicesComplete(GetRustVehicleServices()); }

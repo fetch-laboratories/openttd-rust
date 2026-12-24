@@ -13,6 +13,7 @@ use std::cell::{Cell, RefCell};
 pub(crate) mod tables {
     use super::*;
 
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         static ORDERS: Cell<*const crate::orders::Leaves> = const { Cell::new(std::ptr::null()) };
         static VISITS: Cell<*const visits::Services> = const { Cell::new(std::ptr::null()) };
@@ -130,6 +131,7 @@ pub(crate) mod tables {
         }));
     }
 
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> =
             const { Cell::new(std::ptr::null()) };
@@ -251,6 +253,7 @@ const TILE: TileIndex = TileIndex::from_base(100);
 const OWNER: CompanyID = CompanyID::from_base(1);
 const UNIT: u16 = 1;
 
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// What the deletion test watches, and what it last read there.
@@ -483,6 +486,18 @@ fn failures() -> u32 {
     FAILED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// A drive-through bus stop on [`TILE`], bound as the station's one stop.
+fn build_drive_through(shared: &Shared) {
+    // Station type Bus, gfx 4.
+    let world = crate::map_func::World::new(shared);
+    let _ = world.types.set_m5(TILE, 4);
+    let _ = world.types.set_m6(
+        TILE,
+        crate::station_type::StationType::Bus.to_underlying() << 3,
+    );
+    assert!(crate::roadstop_base::ROADSTOP_POOL.can_allocate(1));
+    STOP.set(crate::roadstop_base::RoadStop::create(shared, TILE));
+}
 /// Give `front` what its deletion takes back: cargo, a payment, its place in the stop and the
 /// station's queue, the disaster that targets it, and its unit number and counts.
 #[expect(
@@ -598,10 +613,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
     let road = VehicleType::VEH_ROAD;
     let _cargo = tables::passengers_and_mail();
     let mut map = crate::map_func::fixture::TestMap::new(6, 6);
-    map.set_kind(
-        TILE,
-        crate::tile_type::TileType::MP_STATION.to_underlying() << 4,
-    );
+    map.fill_tile_type(crate::tile_type::TileType::MP_STATION);
     let mut stations = TestStations::new();
     let station = stations.add(STATION, |_| ());
     let companies = TestCompanies::new().leak();
@@ -620,16 +632,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
             ..tt::SHARED
         },
     );
-    // A drive-through bus stop: station type Bus, gfx 4.
-    let world = crate::map_func::World::new(shared);
-    let _ = world.types.set_m5(TILE, 4);
-    let _ = world.types.set_m6(
-        TILE,
-        crate::station_type::StationType::Bus.to_underlying() << 3,
-    );
-    assert!(crate::roadstop_base::ROADSTOP_POOL.can_allocate(1));
-    let stop = crate::roadstop_base::RoadStop::create(shared, TILE);
-    STOP.set(stop);
+    build_drive_through(shared);
 
     let front = vehicle(road, FRONT);
     let part = vehicle(road, PART);
@@ -739,6 +742,7 @@ fn a_crash_marks_each_part_counts_the_passengers_and_draws_once() {
     ) {
         return;
     }
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         static DRAWS: Cell<u32> = const { Cell::new(0) };
         static DRAW: Cell<u32> = const { Cell::new(0) };
