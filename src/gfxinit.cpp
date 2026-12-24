@@ -362,11 +362,11 @@ bool GraphicsSet::FillSetDetails(const IniFile &ini, const std::string &path, co
 
 	item = this->GetMandatoryItem(full_filename, *metadata, "palette");
 	if (item == nullptr) return false;
-	this->palette = ((*item->value)[0] == 'D' || (*item->value)[0] == 'd') ? PAL_DOS : PAL_WINDOWS;
+	this->palette = ((*item->Value())[0] == 'D' || (*item->Value())[0] == 'd') ? PAL_DOS : PAL_WINDOWS;
 
 	/* Get optional blitter information. */
 	item = metadata->GetItem("blitter");
-	this->blitter = (item != nullptr && (*item->value)[0] == '3') ? BLT_32BPP : BLT_8BPP;
+	this->blitter = (item != nullptr && item->Value().value_or("").starts_with('3')) ? BLT_32BPP : BLT_8BPP;
 
 	return true;
 }

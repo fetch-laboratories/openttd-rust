@@ -43,8 +43,8 @@ template <class T>
 const IniItem *BaseSet<T>::GetMandatoryItem(std::string_view full_filename, const IniGroup &group, std::string_view name) const
 {
 	auto *item = group.GetItem(name);
-	if (item != nullptr && item->value.has_value() && !item->value->empty()) return item;
-	this->LogError(full_filename, fmt::format("{}.{} field missing.", group.name, name));
+	if (item != nullptr && item->Value().has_value() && !item->Value()->empty()) return item;
+	this->LogError(full_filename, fmt::format("{}.{} field missing.", group.Name(), name));
 	return nullptr;
 }
 
@@ -68,43 +68,43 @@ bool BaseSet<T>::FillSetDetails(const IniFile &ini, const std::string &path, con
 
 	item = this->GetMandatoryItem(full_filename, *metadata, "name");
 	if (item == nullptr) return false;
-	this->name = *item->value;
+	this->name = *item->Value();
 
 	item = this->GetMandatoryItem(full_filename, *metadata, "description");
 	if (item == nullptr) return false;
-	this->description[std::string{}] = *item->value;
+	this->description[std::string{}] = *item->Value();
 
 	item = metadata->GetItem("url");
-	if (item != nullptr) this->url = *item->value;
+	if (item != nullptr) this->url = item->Value().value_or("");
 
 	/* Add the translations of the descriptions too. */
-	for (const IniItem &titem : metadata->items) {
-		if (!titem.name.starts_with("description.")) continue;
+	for (const IniItem &titem : metadata->Items()) {
+		if (!titem.Name().starts_with("description.")) continue;
 
-		this->description[titem.name.substr(12)] = titem.value.value_or("");
+		this->description[std::string{titem.Name().substr(12)}] = titem.Value().value_or("");
 	}
 
 	item = this->GetMandatoryItem(full_filename, *metadata, "shortname");
 	if (item == nullptr) return false;
-	for (uint i = 0; (*item->value)[i] != '\0' && i < 4; i++) {
-		this->shortname |= ((uint8_t)(*item->value)[i]) << (i * 8);
+	for (uint i = 0; i < item->Value()->size() && i < 4; i++) {
+		this->shortname |= ((uint8_t)(*item->Value())[i]) << (i * 8);
 	}
 
 	item = this->GetMandatoryItem(full_filename, *metadata, "version");
 	if (item == nullptr) return false;
-	for (StringConsumer consumer{*item->value};;) {
+	for (StringConsumer consumer{*item->Value()};;) {
 		auto value = consumer.TryReadIntegerBase<uint32_t>(10);
 		bool valid = value.has_value();
 		if (valid) this->version.push_back(*value);
 		if (valid && !consumer.AnyBytesLeft()) break;
 		if (!valid || !consumer.ReadIf(".")) {
-			this->LogError(full_filename, fmt::format("metadata.version field is invalid: {}", *item->value));
+			this->LogError(full_filename, fmt::format("metadata.version field is invalid: {}", *item->Value()));
 			return false;
 		}
 	}
 
 	item = metadata->GetItem("fallback");
-	this->fallback = (item != nullptr && item->value && *item->value != "0" && *item->value != "false");
+	this->fallback = (item != nullptr && item->Value() && *item->Value() != "0" && *item->Value() != "false");
 
 	/* For each of the file types we want to find the file, MD5 checksums and warning messages. */
 	const IniGroup *files  = ini.GetGroup("files");
@@ -121,12 +121,12 @@ bool BaseSet<T>::FillSetDetails(const IniFile &ini, const std::string &path, con
 		MD5File *file = &this->files[i];
 		/* Find the filename first. */
 		item = files != nullptr ? files->GetItem(file_names[i]) : nullptr;
-		if (item == nullptr || (!item->value.has_value() && !allow_empty_filename)) {
+		if (item == nullptr || (!item->Value().has_value() && !allow_empty_filename)) {
 			this->LogError(full_filename, fmt::format("files.{} field missing", file_names[i]));
 			return false;
 		}
 
-		if (!item->value.has_value()) {
+		if (!item->Value().has_value()) {
 			file->filename.clear();
 			/* If we list no file, that file must be valid */
 			this->valid_files++;
@@ -134,28 +134,28 @@ bool BaseSet<T>::FillSetDetails(const IniFile &ini, const std::string &path, con
 			continue;
 		}
 
-		const std::string &filename = item->value.value();
+		const std::string filename{item->Value().value()};
 		file->filename = path + filename;
 
 		/* Then find the MD5 checksum */
 		item = md5s != nullptr ? md5s->GetItem(filename) : nullptr;
-		if (item == nullptr || !item->value.has_value()) {
+		if (item == nullptr || !item->Value().has_value()) {
 			this->LogError(full_filename, fmt::format("md5s.{} field missing", filename));
 			return false;
 		}
-		if (!ConvertHexToBytes(*item->value, file->hash)) {
-			this->LogError(full_filename, fmt::format("md5s.{} is malformed: {}", filename, *item->value));
+		if (!ConvertHexToBytes(*item->Value(), file->hash)) {
+			this->LogError(full_filename, fmt::format("md5s.{} is malformed: {}", filename, *item->Value()));
 			return false;
 		}
 
 		/* Then find the warning message when the file's missing */
 		item = origin != nullptr ? origin->GetItem(filename) : nullptr;
 		if (item == nullptr) item = origin != nullptr ? origin->GetItem("default") : nullptr;
-		if (item == nullptr || !item->value.has_value()) {
+		if (item == nullptr || !item->Value().has_value()) {
 			this->LogError(full_filename, fmt::format("origin.{} field missing", filename), 1);
 			file->missing_warning.clear();
 		} else {
-			file->missing_warning = item->value.value();
+			file->missing_warning = item->Value().value();
 		}
 
 		file->check_result = T::CheckMD5(file, BASESET_DIR);

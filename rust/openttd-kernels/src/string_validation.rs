@@ -7,91 +7,17 @@
 
 //! Historical sanitation decisions and borrowed in-place write progression.
 
-use crate::control_codes::{
-    SCC_ENCODED, SCC_ENCODED_INTERNAL, SCC_ENCODED_NUMERIC, SCC_ENCODED_STRING,
-    SCC_RECORD_SEPARATOR, SCC_SPRITE_END, SCC_SPRITE_START,
-};
-use crate::string_type::{StringValidationSetting, StringValidationSettings};
+use crate::string_type::StringValidationSettings;
 use crate::utf8;
-
-/// One scan decision. C++ commits consumption before any output/allocation.
-#[repr(C)]
-pub struct Step {
-    pub consumed: usize,
-    pub output: utf8::Encoded,
-    pub stopped: u8,
-}
+pub use openttd_core::string_validation::{
+    DEFAULT_SETTINGS, Step, make_valid, make_valid_into, step, str_make_valid, valid,
+};
 
 /// Write position is unchanged on overtake; C++ performs fatal dispatch afterward.
 #[repr(C)]
 pub struct Write {
     pub position: usize,
     pub accepted: u8,
-}
-
-fn sprite(codepoint: u32) -> bool {
-    (SCC_SPRITE_START..=SCC_SPRITE_END).contains(&codepoint)
-}
-/// `IsSccEncodedCode`: whether this is an encoded string control code.
-fn is_scc_encoded_code(codepoint: u32) -> bool {
-    matches!(
-        codepoint,
-        SCC_RECORD_SEPARATOR
-            | SCC_ENCODED
-            | SCC_ENCODED_INTERNAL
-            | SCC_ENCODED_NUMERIC
-            | SCC_ENCODED_STRING
-    )
-}
-
-/// One `StrMakeValid` decision; the caller commits consumption before output.
-pub fn step(bytes: &[u8], settings: StringValidationSettings) -> Step {
-    let decoded = utf8::decode(bytes);
-    let mut result = Step {
-        consumed: decoded.length,
-        output: utf8::encode(0x0011_0000),
-        stopped: 0,
-    };
-    if bytes.is_empty() {
-        result.stopped = 1;
-    } else if decoded.length == 0 {
-        /* Maybe the next byte is still a valid character? */
-        // Malformed bytes never emit '?'.
-        result.consumed = 1;
-    } else if decoded.codepoint == 0 {
-        result.stopped = 1;
-    } else {
-        let codepoint = decoded.codepoint;
-        let newline = settings.test(StringValidationSetting::AllowNewline);
-        if (crate::string_func::is_printable(codepoint) && !sprite(codepoint))
-            || (settings.test(StringValidationSetting::AllowControlCode)
-                && is_scc_encoded_code(codepoint))
-            || (newline && codepoint == 10)
-        {
-            result.output = utf8::encode(codepoint);
-        } else if newline && codepoint == 13 && bytes[decoded.length..].starts_with(b"\n") {
-            /* Skip carriage return if followed by newline. */
-            // LF is consumed by the next decision.
-        } else if settings.test(StringValidationSetting::ReplaceTabCrNlWithSpace)
-            && matches!(codepoint, 9 | 10 | 13)
-        {
-            /* Replace the tab, carriage return or newline with a space. */
-            result.output = utf8::encode(u32::from(b' '));
-        } else if settings.test(StringValidationSetting::ReplaceWithQuestionMark) {
-            /* Replace the undesirable character with a question mark. */
-            result.output = utf8::encode(u32::from(b'?'));
-        }
-    }
-    result
-}
-
-/// `StrMakeValid`'s default settings.
-pub const DEFAULT_SETTINGS: StringValidationSettings =
-    StringValidationSettings::from_element(StringValidationSetting::ReplaceWithQuestionMark);
-
-/// `StrMakeValid(str)`, with its default settings.
-pub fn str_make_valid(bytes: &[u8]) -> Vec<u8> {
-    make_valid(bytes, DEFAULT_SETTINGS)
 }
 
 /// `StrMakeValid(str)` of a string of at most `N` bytes, in place as the original's short
@@ -105,55 +31,6 @@ pub fn str_make_valid_fixed<const N: usize>(bytes: &[u8]) -> ([u8; N], usize) {
         length += bytes.len();
     });
     (output, length)
-}
-
-/// `StrMakeValid(str, settings)`: the scan decisions of `step`, appended to a new string.
-pub fn make_valid(bytes: &[u8], settings: StringValidationSettings) -> Vec<u8> {
-    let mut result = Vec::new();
-    make_valid_into(bytes, settings, |bytes| result.extend_from_slice(bytes));
-    result
-}
-
-/// `StrMakeValid`'s shared scan with output appended to the caller's existing string.
-/// Empty output decisions do not invoke `append`.
-pub fn make_valid_into(
-    mut bytes: &[u8],
-    settings: StringValidationSettings,
-    mut append: impl FnMut(&[u8]),
-) {
-    /* Assume the ABSOLUTE WORST to be in str as it comes from the outside. */
-    while !bytes.is_empty() {
-        let step = step(bytes, settings);
-        bytes = &bytes[step.consumed..];
-        if step.stopped != 0 {
-            break;
-        }
-        if step.output.length != 0 {
-            append(&step.output.bytes[..step.output.length]);
-        }
-    }
-    /* String termination, if needed, is left to the caller of this function. */
-}
-
-/// `StrValid`: printable characters and NUL termination in a fixed-length buffer.
-/// This is a span rather than a C string because termination is being checked.
-pub fn valid(bytes: &[u8]) -> bool {
-    /* Assume the ABSOLUTE WORST to be in str as it comes from the outside. */
-    let mut position = 0;
-    while position < bytes.len() {
-        let decoded = utf8::decode(&bytes[position..]);
-        if decoded.length == 0 {
-            return false; // invalid codepoint
-        }
-        if decoded.codepoint == 0 {
-            return true; // NUL termination
-        }
-        if !crate::string_func::is_printable(decoded.codepoint) || sprite(decoded.codepoint) {
-            return false;
-        }
-        position += decoded.length;
-    }
-    false // missing NUL termination
 }
 
 /// Capacity uses the current external consumer, including native unsigned wrap.
