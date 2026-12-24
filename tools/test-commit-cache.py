@@ -25,7 +25,7 @@ import fcntl, sys, time
 lock = open(sys.argv[1], "a+b")
 fcntl.flock(lock, fcntl.LOCK_EX)
 print("held", flush=True)
-time.sleep(600)
+time.sleep(20)
 """
 
 

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Seed each pattern the code-standards inventory counts and check its count."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import subprocess
 import tempfile
@@ -1088,7 +1090,38 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
             patch("builtins.print", side_effect=lambda *a, **_: printed.append(*a)),
         ):
             self.assertEqual(INVENTORY.compare("origin", "head", files or []), 0)
-        return "\n".join(printed).splitlines()
+        # The store's notice goes to standard error.
+        rows = [line for line in printed if "result from the cache" not in line]
+        return "\n".join(rows).splitlines()
+
+    def test_a_stored_tree_gives_the_same_rows_for_any_files(self) -> None:
+        """#1371: whole-tree results are read once, then serve any selection."""
+        other = RUST.replace(".rs", "_other.rs")
+        table = 'struct S { one: extern "C" fn(u8) }\nfn g(s: &S) { (s.one)(1); }\n'
+        macro = "macro_rules! m { () => { unsafe { f() } }; }\n"
+        allowed = "#[allow(unsafe_code)]\nfn h() { m!(); }\n"
+        head = {RUST: self.BASE + table, other: macro + allowed}
+        trees = {"base": {RUST: self.BASE}, "head": head}
+        selections = ([], [RUST], [other])
+        plain = [self.compare(trees, files) for files in selections]
+        self.assertTrue(any("one-call service" in line for line in plain[1]))
+        parts = ("test_modules", "services", "unsafe_macros", "tree_comments")
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(INVENTORY.commit_cache, "FOLDER", Path(folder)),
+            patch.object(INVENTORY.commit_cache, "resolved", lambda name: name),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            for files, expected in zip(selections, plain, strict=True):
+                self.assertEqual(self.compare(trees, files), expected)
+            with contextlib.ExitStack() as stack:
+                for part in parts:
+                    failed = AssertionError(f"{part} read a stored tree again")
+                    stack.enter_context(
+                        patch.object(INVENTORY, part, side_effect=failed)
+                    )
+                for files, expected in zip(selections, plain, strict=True):
+                    self.assertEqual(self.compare(trees, files), expected)
 
     def changed(self, lines: list[str]) -> list[str]:
         start = next(i for i, line in enumerate(lines) if "new or grown" in line)
