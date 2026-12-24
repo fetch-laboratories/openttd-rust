@@ -11,6 +11,7 @@
 #define SCRIPT_TOWNLIST_HPP
 
 #include "script_list.hpp"
+#include "../../rust/script_town_ffi.h"
 
 /**
  * Creates a list of towns that are currently on the map.
@@ -54,7 +55,7 @@ public:
  */
 class ScriptTownEffectList : public ScriptList {
 public:
-	ScriptTownEffectList();
+	ScriptTownEffectList() { openttd_rust_script_town_effect_list(this->GetRustListOwner()); }
 };
 
 #endif /* SCRIPT_TOWNLIST_HPP */

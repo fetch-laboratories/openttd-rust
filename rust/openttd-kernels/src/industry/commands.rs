@@ -11,8 +11,10 @@ use super::{INDUSTRY_POOL, Industry, IndustryControlFlag, IndustryControlFlags};
 use super::{PRODLEVEL_MAXIMUM, PRODLEVEL_MINIMUM};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::industry_type::IndustryID;
 use crate::news_func::add_industry_news_item;
+use crate::script_object::PackCommand;
 use crate::services::ByteSpan;
 use crate::services::Services as Shared;
 use crate::strings_func::get_encoded_string;
@@ -32,6 +34,13 @@ pub(crate) struct CmdIndustrySetFlags {
     pub(crate) ind_id: IndustryID,
     /// `IndustryControlFlags`.
     pub(crate) ctlflags: IndustryControlFlags,
+}
+impl PackCommand for CmdIndustrySetFlags {
+    const PACKED_SIZE: usize = 3;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.ind_id.base())
+            .write_u8(self.ctlflags.base());
+    }
 }
 /// Original `CmdIndustrySetFlags`: set industry control flags. Returns false for
 /// `CMD_ERROR`.
@@ -78,7 +87,7 @@ pub unsafe extern "C" fn openttd_rust_industry_set_flags_command_abi(
 }
 /// `CmdIndustrySetProduction`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdIndustrySetProduction {
+pub(crate) struct CmdIndustrySetProduction<T = ByteSpan> {
     /// `IndustryID`.
     pub(crate) ind_id: IndustryID,
     /// Production level.
@@ -86,7 +95,17 @@ pub(crate) struct CmdIndustrySetProduction {
     /// Show a news message on production change.
     pub(crate) show_news: bool,
     /// Custom news message text, as its full encoded bytes.
-    pub(crate) custom_news: ByteSpan,
+    pub(crate) custom_news: T,
+}
+impl PackCommand for CmdIndustrySetProduction<&[u8]> {
+    const PACKED_SIZE: usize = 5;
+    const HAS_STRINGS: bool = true;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.ind_id.base())
+            .write_u8(self.prod_level)
+            .write_bool(self.show_news)
+            .write_string(self.custom_news);
+    }
 }
 /// Original `CmdIndustrySetProduction`: set industry production. Returns false for
 /// `CMD_ERROR`.
@@ -190,6 +209,14 @@ pub(crate) struct CmdIndustrySetExclusivity {
     /// Set exclusive consumer if true, supplier if false.
     pub(crate) consumer: bool,
 }
+impl PackCommand for CmdIndustrySetExclusivity {
+    const PACKED_SIZE: usize = 4;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.ind_id.base())
+            .write_u8(self.company_id.base())
+            .write_bool(self.consumer);
+    }
+}
 /// Original `CmdIndustrySetExclusivity`: change exclusive consumer or supplier for the
 /// industry. Returns false for `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_exclusivity(
@@ -245,11 +272,18 @@ pub unsafe extern "C" fn openttd_rust_industry_set_exclusivity_command_abi(
 }
 /// `CmdIndustrySetText`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdIndustrySetText {
+pub(crate) struct CmdIndustrySetText<T = ByteSpan> {
     /// `IndustryID`.
     pub(crate) ind_id: IndustryID,
     /// Additional industry text, as its full encoded bytes.
-    pub(crate) text: ByteSpan,
+    pub(crate) text: T,
+}
+impl PackCommand for CmdIndustrySetText<&[u8]> {
+    const PACKED_SIZE: usize = 3;
+    const HAS_STRINGS: bool = true;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.ind_id.base()).write_string(self.text);
+    }
 }
 /// Original `CmdIndustrySetText`: change additional industry text. Returns false for
 /// `CMD_ERROR`.

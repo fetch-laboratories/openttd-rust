@@ -106,18 +106,6 @@ inline const IndustryProducedCargo *GetCargoProduced(const Industry *i, CargoTyp
 	return std::ranges::find(i->produced, cargo, &IndustryProducedCargo::cargo);
 }
 
-/**
- * Get accepted cargo slot for a specific cargo type.
- * @param i The industry.
- * @param cargo CargoType to find.
- * @return Iterator pointing to accepted cargo slot if it exists, or the end iterator.
- */
-inline const IndustryAcceptedCargo *GetCargoAccepted(const Industry *i, CargoType cargo)
-{
-	if (!IsValidCargoType(cargo)) return std::end(i->accepted);
-	return std::ranges::find(i->accepted, cargo, &IndustryAcceptedCargo::cargo);
-}
-
 /** Test if the industry accepts any cargo. */
 inline bool IsCargoAccepted(const Industry *i) { return std::ranges::any_of(i->accepted, [](const auto &a) { return IsValidCargoType(a.cargo); }); }
 

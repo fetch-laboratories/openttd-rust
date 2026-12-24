@@ -562,6 +562,8 @@ function ProbeAll(who, free) {
 	ProbeInfrastructure(who);
 	ProbeTownTiles(who);
 	ProbeEngines(who);
+	ProbeTowns(who);
+	ProbeIndustries(who);
 	/* The AI API leaves the engine control calls out. */
 	local control = "DisableForCompany" in ApiEngine;
 	local mode = ApiTestMode();

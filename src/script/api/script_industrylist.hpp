@@ -12,6 +12,7 @@
 
 #include "script_list.hpp"
 #include "../../cargo_type.h"
+#include "../../rust/script_industry_ffi.h"
 
 /**
  * Creates a list of industries that are currently on the map.
@@ -61,7 +62,7 @@ public:
 	/**
 	 * @param cargo_type The cargo this industry should accept.
 	 */
-	ScriptIndustryList_CargoAccepting(CargoType cargo_type);
+	ScriptIndustryList_CargoAccepting(CargoType cargo_type) { openttd_rust_script_industry_list_cargo_accepting(this->GetRustListOwner(), cargo_type); }
 };
 
 /**
@@ -75,7 +76,7 @@ public:
 	/**
 	 * @param cargo_type The cargo this industry should produce.
 	 */
-	ScriptIndustryList_CargoProducing(CargoType cargo_type);
+	ScriptIndustryList_CargoProducing(CargoType cargo_type) { openttd_rust_script_industry_list_cargo_producing(this->GetRustListOwner(), cargo_type); }
 };
 
 #endif /* SCRIPT_INDUSTRYLIST_HPP */

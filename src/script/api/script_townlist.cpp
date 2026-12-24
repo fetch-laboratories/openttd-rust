@@ -17,10 +17,3 @@ ScriptTownList::ScriptTownList(HSQUIRRELVM vm)
 {
 	ScriptList::FillList(vm, this, _town_pool.Iterate(), [](const Town *) { return true; });
 }
-
-ScriptTownEffectList::ScriptTownEffectList()
-{
-	for (int i = TAE_BEGIN; i < TAE_END; i++) {
-		this->AddItem(i);
-	}
-}

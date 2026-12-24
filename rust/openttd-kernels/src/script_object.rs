@@ -257,6 +257,14 @@ pub(crate) fn packed<A: PackCommand>(args: &A) -> Vec<u8> {
     bytes
 }
 
+/// The bytes a wrapper's plan of `args` holds, for the commands whose text varies their size.
+#[cfg(test)]
+pub(crate) fn planned<A: PackCommand>(args: &A) -> Vec<u8> {
+    let mut plan = CommandPlan::new();
+    plan.write(args);
+    plan.packed().to_vec()
+}
+
 /// `OWNER_END` as the array's length.
 const OWNER_COUNT: usize = Owner::OWNER_END.base() as usize;
 

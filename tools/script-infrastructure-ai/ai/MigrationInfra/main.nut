@@ -8,6 +8,12 @@ ApiController <- AIController;
 ApiEngine <- AIEngine;
 ApiEngineList <- AIEngineList;
 ApiError <- AIError;
+ApiIndustry <- AIIndustry;
+ApiIndustryList <- AIIndustryList;
+ApiIndustryList_CargoAccepting <- AIIndustryList_CargoAccepting;
+ApiIndustryList_CargoProducing <- AIIndustryList_CargoProducing;
+ApiIndustryType <- AIIndustryType;
+ApiIndustryTypeList <- AIIndustryTypeList;
 ApiInfrastructure <- AIInfrastructure;
 ApiList <- AIList;
 ApiMap <- AIMap;
@@ -17,14 +23,20 @@ ApiRailTypeList <- AIRailTypeList;
 ApiRoad <- AIRoad;
 ApiRoadTypeList <- AIRoadTypeList;
 ApiStation <- AIStation;
+ApiSubsidy <- AISubsidy;
+ApiSubsidyList <- AISubsidyList;
 ApiTestMode <- AITestMode;
 ApiTile <- AITile;
 ApiTileList <- AITileList;
 ApiTown <- AITown;
+ApiTownEffectList <- AITownEffectList;
+ApiTownList <- AITownList;
 ApiTunnel <- AITunnel;
 ApiVehicle <- AIVehicle;
 require("probe.nut");
 require("engines.nut");
+require("towns.nut");
+require("industries.nut");
 
 class MigrationInfra extends AIController {
 	function Start() {
@@ -37,6 +49,8 @@ class MigrationInfra extends AIController {
 		AIRoad.SetCurrentRoadType(AIRoadTypeList(AIRoad.ROADTRAMTYPES_ROAD).Begin());
 		Record("ai", "road", Num(AIRoad.BuildRoad(free + 6, free + 7)) + " " + AIError.GetLastErrorString());
 		ProbeAll("ai", free);
+		TownRefusals("ai.exec");
+		IndustryRefusals("ai.exec");
 		while (true) this.Sleep(100);
 	}
 }
