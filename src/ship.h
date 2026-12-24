@@ -15,7 +15,6 @@
 
 void GetShipSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
 
-#include "rust/ship_yapf_ffi.h"
 #include "rust/ship_control_ffi.h"
 /**
  * All ships have this type.

@@ -503,43 +503,6 @@ pub unsafe extern "C" fn openttd_rust_road_path_size(state: *const State) -> usi
     // SAFETY: As this function's contract.
     unsafe { (*state).path.len() }
 }
-/// Write the path element at `index` to the caller-owned `out`.
-/// # Safety
-/// A live owner, the original vector's index precondition and a writable `out`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_path_get(
-    state: *const State,
-    index: usize,
-    out: *mut PathElement,
-) {
-    // SAFETY: As this function's contract.
-    unsafe { out.write((&(*state).path)[index]) }
-}
-/// # Safety
-/// A live owner and a disjoint call-scoped staging array of `count` elements.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_path_replace(
-    state: *mut State,
-    input: *const PathElement,
-    count: usize,
-) {
-    // SAFETY: As this function's contract; no owner borrow spans a C++ call.
-    unsafe {
-        (*state).path.clear();
-        for index in 0..count {
-            (*state).path.push(input.add(index).read());
-        }
-    }
-}
-/// # Safety
-/// Exclusive game-thread access to a live owner.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_path_clear(state: *mut State) {
-    // SAFETY: As this function's contract.
-    unsafe {
-        (*state).path.clear();
-    }
-}
 /// # Safety
 /// Exclusive game-thread access to a live owner.
 #[unsafe(no_mangle)]
@@ -547,15 +510,6 @@ pub unsafe extern "C" fn openttd_rust_road_path_push(state: *mut State, item: Pa
     // SAFETY: As this function's contract.
     unsafe {
         (*state).path.push(item);
-    }
-}
-/// # Safety
-/// Exclusive game-thread access to a live owner and the original nonempty-vector precondition.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_path_pop(state: *mut State) {
-    // SAFETY: As this function's contract.
-    unsafe {
-        (*state).path.pop();
     }
 }
 
@@ -3319,9 +3273,8 @@ pub(crate) fn tick(
 ) -> bool {
     tick_part(Part::of(v), leaves, road)
 }
-/// `RoadVehicle::Tick` for the kept native fixture `RoadServiceBoundary`
-/// (`tools/migration/windows-abi/road.inc`), which supplies the road owner itself; it leaves
-/// with that fixture.
+/// `RoadVehicle::Tick` for the kept native fixture `tools/simulation/station-spatial-console.hpp`;
+/// it leaves with that fixture.
 /// # Safety
 /// A live record and road owner pair, the static tables and the native command slot for
 /// this synchronous call.
@@ -3333,24 +3286,6 @@ pub unsafe extern "C" fn openttd_rust_road_tick_abi(
     road: *mut crate::road_cmd::CommandSlot,
 ) -> u8 {
     u8::from(tick_part(Part::new(v, state), leaves, road))
-}
-/// `IndividualRoadVehicleController`.
-/// # Safety
-/// As [`openttd_rust_road_tick_abi`]; `prev` is null for the front engine and otherwise the
-/// live pair of the part before `v`, which the non-front controller path dereferences.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_individual_abi(
-    v: VehicleRef,
-    state: *mut State,
-    prev: Option<VehicleRef>,
-    prev_state: *mut State,
-    leaves: *const Leaves,
-    road: *mut crate::road_cmd::CommandSlot,
-) -> u8 {
-    let mut g = entry!(leaves);
-    g.road = road;
-    let prev = prev.map(|prev| Part::new(prev, prev_state));
-    u8::from(g.individual_road_vehicle_controller(Part::new(v, state), prev))
 }
 /// `IndividualRoadVehicleController`, for Rust callers outside a road vehicle entry; `road` is
 /// the caller's native command slot.
@@ -3433,35 +3368,9 @@ pub(crate) fn on_new_calendar_day(v: VehicleRef, leaves: &Leaves) {
 pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves) {
     entry!(leaves).on_new_economy_day(Part::of(v));
 }
-/// `RoadVehicle::OnNewEconomyDay` for the kept native fixture `RoadServiceBoundary`
-/// (`tools/migration/windows-abi/road.inc`), which supplies the road owner itself; it leaves
-/// with that fixture.
-/// # Safety
-/// As [`openttd_rust_road_tick_abi`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_economy_day(
-    v: VehicleRef,
-    state: *mut State,
-    leaves: *const Leaves,
-) {
-    entry!(leaves).on_new_economy_day(Part::new(v, state));
-}
 /// `RoadVehicle::GetRunningCost` of the live road vehicle `v`.
 pub(crate) fn get_running_cost(v: VehicleRef, leaves: &Leaves) -> i64 {
     entry!(leaves).get_running_cost(Part::of(v))
-}
-/// `RoadVehicle::GetRunningCost` for the kept native fixture `RoadServiceBoundary`
-/// (`tools/migration/windows-abi/road.inc`), which supplies the road owner itself; it leaves
-/// with that fixture.
-/// # Safety
-/// As [`openttd_rust_road_tick_abi`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_running_cost(
-    v: VehicleRef,
-    state: *mut State,
-    leaves: *const Leaves,
-) -> i64 {
-    entry!(leaves).get_running_cost(Part::new(v, state))
 }
 /// `RoadVehicle::GetCurrentMaxSpeed`.
 /// # Safety
@@ -3601,7 +3510,7 @@ mod map_context_tests {
     use crate::test_tables::{GROUND_VEHICLE, ROAD_LEAVES, SHARED, VEHICLE};
 
     /// Pinned `RoadVehicle::Tick` returns for an articulated part after wrapping
-    /// `tick_counter`. The native ABI fixture leaves map services unused here. It opens
+    /// `tick_counter`. The test's tables have no map. It opens
     /// `PFE_GL_ROADVEHS` for every part, before the tick count, and ends it after.
     #[test]
     fn articulated_tick_keeps_early_return_without_map_metadata() {
@@ -3636,6 +3545,7 @@ mod map_context_tests {
         unsafe {
             (*record).tick_counter = u8::MAX;
             (*record).running_ticks = 7;
+            VehicleRef::of(record).set_current_order_time(i32::MAX);
             let part = Part::new(VehicleRef::of(record), VehicleRef::of(record).road());
             let game = Game::new(&raw const leaves);
             RECORD.set(record);
@@ -3649,6 +3559,7 @@ mod map_context_tests {
             );
             assert_eq!(samples, [255, 0], "the tick count lies inside the scope");
             assert_eq!(((*record).tick_counter, (*record).running_ticks), (0, 7));
+            assert_eq!(VehicleRef::of(record).current_order_time(), i32::MAX);
             crate::vehicle_base::VehicleRecord::delete(record);
         }
     }

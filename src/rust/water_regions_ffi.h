@@ -14,9 +14,7 @@
 extern "C" {
 #endif
 typedef struct OpenTTDWaterRegions OpenTTDWaterRegions;
-/* An owner for a probe's own map, destroyed once. Each call holds its owner only until it returns. */
-OpenTTDWaterRegions *OPENTTD_RUST_CALL openttd_rust_water_new(const struct OpenTTDSharedServices *, uint32_t, uint32_t);
-void OPENTTD_RUST_CALL openttd_rust_water_destroy(OpenTTDWaterRegions *);
+/* Each call holds its owner only until it returns. */
 void OPENTTD_RUST_CALL openttd_rust_water_invalidate(OpenTTDWaterRegions *, const struct OpenTTDSharedServices *, uint32_t);
 void OPENTTD_RUST_CALL openttd_rust_water_print_debug_info(OpenTTDWaterRegions *, const struct OpenTTDSharedServices *, uint32_t);
 #ifdef __cplusplus

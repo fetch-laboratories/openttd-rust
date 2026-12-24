@@ -5,32 +5,18 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file vehicle_scheduler.cpp Actual scheduler scalar/pool contracts and live traversal. */
+/** @file vehicle_scheduler.cpp The native vehicle shells, their pool records and the native tile iterator. */
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../roadveh.h"
 #include "../vehicle_func.h"
-#include "../openttd.h"
 #include "../map_func.h"
 #include "../tile_map.h"
 #include "../landscape.h"
 #include "../rust/vehicle_services.h"
-#include "../rust/vehicle_maintenance_ffi.h"
-#include "../newgrf_sound.h"
-#include "abi_layout.hpp"
-#include "../rust/fleet_table.h"
-#include "../../tools/simulation/session-fixture.hpp"
-#include "../rust/company_adapter.h"
-#include "../rust/company_identity_ffi.h"
-#include "../rust/session_ffi.h"
 #include "../rust/vehicle_services_table.h"
 #include "../safeguards.h"
 
-TEST_CASE("Base vehicle scheduler - consumed boundary layouts")
-{
-	ABI_LAYOUT_CHECK;
-#include "abi-layout-scheduler.inc"
-}
 /* Observe actual C++ owner-member teardown, which the raw Rust pool fixture cannot reach. */
 struct PoolRecordLifetimeVehicle final : Vehicle {
 	PoolRecordLifetimeVehicle() : Vehicle(VEH_EFFECT)
@@ -104,104 +90,6 @@ TEST_CASE("Vehicle records - distinct native shells and inline scalar aliases")
 	v->SetType(VEH_EFFECT);
 	openttd_rust_vehicle_delete(v->record, &GetRustVehicleServices());
 }
-/* The session tick reaches a real pooled vehicle through the production scheduler table and
- * its Rust dispatch: a hidden non-front road part's tick counts its tick and its post-Tick
- * body plays no sound. Retires with the vehicle pool (#656). */
-TEST_CASE("Base vehicle scheduler - session tick reaches a pooled vehicle")
-{
-	_vehicle_pool.CleanPool();
-	REQUIRE(Vehicle::CanAllocateItem());
-	auto *v = new RoadVehicle();
-	v->Record().subtype = 0;
-	v->SetVehStatus(v->GetVehStatus().Set(VehState::Hidden));
-	v->Record().tick_counter = 41;
-	auto group = FleetGroupServices();
-	auto transaction = FleetTransactionServices();
-	OpenTTDVehicleSchedulerTables tables{};
-	tables.scheduler = &GetRustVehicleSchedulerServices();
-	tables.transaction = &transaction;
-	tables.group = &group;
-	SessionFixture fixture;
-	fixture.tables = tables;
-	CHECK(fixture.Run());
-	CHECK(v->Record().tick_counter == 42);
-	_vehicle_pool.CleanPool();
-}
-
-TEST_CASE("Vehicle maintenance consumed native ABI")
-{
-	ABI_LAYOUT_CHECK;
-#include "abi-layout-maintenance.inc"
-}
-
-/* Each native maintenance read and store reaches the Vehicle field it names. Retires with the
- * native maintenance services. */
-TEST_CASE("Vehicle maintenance - native scalar reads and stores")
-{
-	REQUIRE(Vehicle::GetNumItems() == 0);
-	REQUIRE(Vehicle::CanAllocateItem());
-	Vehicle *v = new Vehicle(VEH_EFFECT);
-	v->SetAge(CalendarTime::MAX_DATE - 1);
-	AgeVehicle(v);
-	CHECK(v->GetAge() == CalendarTime::MAX_DATE);
-	v->SetEconomyAge(EconomyTime::MAX_DATE - 1);
-	EconomyAgeVehicle(v);
-	CHECK(v->GetEconomyAge() == EconomyTime::MAX_DATE);
-	v->SetValue(Money{65535});
-	DecreaseVehicleValue(v);
-	CHECK(v->GetValue() == 65280);
-	v->Record().breakdown_ctr = 3;
-	v->GetCurrentOrder().MakeLoading(false);
-	CHECK_FALSE(v->HandleBreakdown());
-	CHECK(v->Record().breakdown_ctr == 3);
-	v->GetCurrentOrder().MakeDummy();
-	CHECK_FALSE(v->HandleBreakdown());
-	CHECK(v->Record().breakdown_ctr == 2);
-	auto base = GetRustVehicleServices();
-	base.play_vehicle_sound = [](OpenTTDVehicle *, VehicleSoundEvent) noexcept { return true; };
-	/* Starting and ending a breakdown marks the vehicle dirty, which this base shell can only do
-	 * as an effect. */
-	v->SetVehStatus(v->GetVehStatus().Set(VehState::Hidden));
-	v->Record().cur_speed = 10;
-	v->Record().breakdowns_since_last_service = 254;
-	v->Record().breakdown_delay = 3;
-	v->Record().tick_counter = 4;
-	CHECK(openttd_rust_vehicle_handle_breakdown(RustVehicle(v), &base));
-	CHECK(v->Record().breakdown_ctr == 1);
-	CHECK(v->Record().breakdowns_since_last_service == 255);
-	CHECK(v->Record().cur_speed == 0);
-	CHECK(v->Record().breakdown_delay == 2);
-	v->Record().breakdown_delay = 1;
-	CHECK(openttd_rust_vehicle_handle_breakdown(RustVehicle(v), &base));
-	CHECK(v->Record().breakdown_delay == 0);
-	CHECK(v->Record().breakdown_ctr == 0);
-	/* The kind and tick reads (#156): Vehicle::HandleBreakdown decrements a train's delay only
-	 * when tick_counter & 3 is zero and another type's when tick_counter & 1 is zero, and an
-	 * aircraft's breakdown ends no delay here. */
-	v->SetType(VEH_TRAIN);
-	v->Record().breakdown_ctr = 1;
-	v->Record().breakdown_delay = 5;
-	for (uint8_t tick : {1, 2, 3}) {
-		v->Record().tick_counter = tick;
-		CHECK(openttd_rust_vehicle_handle_breakdown(RustVehicle(v), &base));
-		CHECK(v->Record().breakdown_delay == 5);
-	}
-	v->SetType(VEH_ROAD);
-	for (auto [tick, delay] : {std::pair<uint8_t, uint8_t>{2, 4}, {3, 4}}) {
-		v->Record().tick_counter = tick;
-		CHECK(openttd_rust_vehicle_handle_breakdown(RustVehicle(v), &base));
-		CHECK(v->Record().breakdown_delay == delay);
-	}
-	v->SetType(VEH_AIRCRAFT);
-	v->Record().tick_counter = 0;
-	CHECK_FALSE(openttd_rust_vehicle_handle_breakdown(RustVehicle(v), &base));
-	CHECK(v->Record().breakdown_delay == 4);
-	CHECK(v->Record().breakdown_ctr == 1);
-	_vehicle_pool.CleanPool();
-	CHECK(Vehicle::GetNumItems() == 0);
-}
-
-
 /* The native VehiclesOnTile iterator copies its cursor, and the ground check reads the real map
  * height. Retires with the native iterator and the native map height. */
 TEST_CASE("Vehicle occupancy - native tile links and copied cursors")
