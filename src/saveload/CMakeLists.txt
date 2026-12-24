@@ -5,7 +5,6 @@ add_files(
     company_sl.cpp
     game_sl.cpp
     gamelog_sl.cpp
-    map_sl.cpp
     misc_sl.cpp
     oldloader.cpp
     oldloader.h

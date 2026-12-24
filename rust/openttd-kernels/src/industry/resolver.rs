@@ -98,7 +98,6 @@ pub struct ResolverServices {
     pub lifecycle: *const LifecycleServices,
     pub tile: *const TileServices,
     pub clean_gfx: unsafe extern "C" fn(u32) -> u16,
-    pub water_distance: unsafe extern "C" fn(u32, bool) -> u32,
     pub unhandled: unsafe extern "C" fn(u8, bool, bool, u16),
     /// `IndustriesResolverObject::town_scope.has_value()` of a C++-built object: the scope, or
     /// null.
@@ -138,7 +137,7 @@ impl ResolverServices {
     }
     /// `GetClosestWaterDistance`.
     fn get_closest_water_distance(&self, tile: TileIndex, water: bool) -> u32 {
-        unsafe { (self.water_distance)(tile.base(), water) }
+        crate::map_func::World::new(self.shared()).get_closest_water_distance(tile, water)
     }
     /// `GetAnimationFrame` of an industry tile.
     fn get_animation_frame(&self, tile: TileIndex) -> u8 {
@@ -1924,7 +1923,6 @@ crate::abi::layouts! {
         lifecycle,
         tile,
         clean_gfx,
-        water_distance,
         unhandled,
         existing_town,
         make_town,

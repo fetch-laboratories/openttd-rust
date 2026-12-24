@@ -176,7 +176,7 @@ mod tests {
     fn services() -> &'static Services {
         let base: Box<[BaseTileLayout]> = (0..4)
             .map(|i| BaseTileLayout {
-                kind: if i == XY {
+                r#type: if i == XY {
                     TileType::MP_ROAD.to_underlying() << 4
                 } else {
                     0

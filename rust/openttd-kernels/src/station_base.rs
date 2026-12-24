@@ -408,7 +408,7 @@ mod tests {
         }
         let mut tiles: Vec<_> = (0..COUNT + 4)
             .map(|_| BaseTileLayout {
-                kind: TileType::MP_STATION.to_underlying() << 4,
+                r#type: TileType::MP_STATION.to_underlying() << 4,
                 height: 0,
                 m1: 0,
                 m2: 9,

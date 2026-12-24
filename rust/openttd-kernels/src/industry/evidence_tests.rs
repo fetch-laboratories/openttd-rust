@@ -409,7 +409,7 @@ fn install_map(
 ) {
     let mut base: Vec<_> = (0..16_u32)
         .map(|tile| crate::map_func::BaseTileLayout {
-            kind: if belongs(tile) {
+            r#type: if belongs(tile) {
                 crate::tile_type::TileType::MP_INDUSTRY.to_underlying()
             } else {
                 crate::tile_type::TileType::MP_CLEAR.to_underlying()

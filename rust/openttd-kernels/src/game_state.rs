@@ -7,6 +7,8 @@
 
 use std::cell::UnsafeCell;
 
+/// Transparent, so that a state exported as data starts at its symbol's address.
+#[repr(transparent)]
 pub(crate) struct GameState<T>(UnsafeCell<T>);
 // SAFETY: Every access holds the native game-state mutex or runs at startup, so accesses
 // never overlap and the mutex orders them across threads; each borrow ends before a

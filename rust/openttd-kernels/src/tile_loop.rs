@@ -383,7 +383,8 @@ mod comparison_tests {
             // SAFETY: The LFSR successor stays inside the live allocation.
             unsafe {
                 let cell = TILES.get().add(next as usize);
-                (*cell).kind = (NATIVE_TYPES[((next + 1) & 3) as usize] << 4) | ((*cell).kind & 15);
+                (*cell).r#type =
+                    (NATIVE_TYPES[((next + 1) & 3) as usize] << 4) | ((*cell).r#type & 15);
             }
         }
         let nest = RUN.with(|run| {
@@ -564,7 +565,7 @@ mod comparison_tests {
     fn map_tiles(size: u32) -> Vec<BaseTileLayout> {
         (0..size)
             .map(|tile| BaseTileLayout {
-                kind: (NATIVE_TYPES[(tile % 4) as usize] << 4) | (tile & 15) as u8,
+                r#type: (NATIVE_TYPES[(tile % 4) as usize] << 4) | (tile & 15) as u8,
                 height: 0,
                 m2: 1,
                 // `WaterClass::Invalid`: the fixture's objects stand on land.
@@ -675,7 +676,7 @@ mod comparison_tests {
         // allocation.
         let mut tiles: Vec<_> = (0..4096_u32)
             .map(|tile| BaseTileLayout {
-                kind: NATIVE_TYPES[(tile % 4) as usize] << 4,
+                r#type: NATIVE_TYPES[(tile % 4) as usize] << 4,
                 height: 0,
                 m2: 1,
                 // `WaterClass::Invalid`: the fixture's objects stand on land.

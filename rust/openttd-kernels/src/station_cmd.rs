@@ -6336,7 +6336,7 @@ mod docking_tests {
         }
         let mut base: Vec<_> = (0..64 * 64)
             .map(|_| crate::map_func::BaseTileLayout {
-                kind: crate::tile_type::TileType::MP_INDUSTRY.to_underlying() << 4,
+                r#type: crate::tile_type::TileType::MP_INDUSTRY.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -6353,8 +6353,8 @@ mod docking_tests {
             })
             .collect();
         // The buoys themselves are clear tiles.
-        base[320].kind = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
-        base[0].kind = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
+        base[320].r#type = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
+        base[0].r#type = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
         fixture::set(
             TileTypeAllocation {
                 // Write-capable: production stores through the descriptor.

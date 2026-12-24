@@ -1408,7 +1408,7 @@ mod tests {
         // A 64x64 map; its tiles' fields are never read.
         let base: Vec<_> = (0..4096)
             .map(|_| BaseTileLayout {
-                kind: 0,
+                r#type: 0,
                 height: 0,
                 m1: 0,
                 m2: 0,
