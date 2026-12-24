@@ -12,7 +12,11 @@ impl ZoomLevel {
     /// Begin for iteration; the minimum zoom level.
     pub(crate) const BEGIN: Self = Self(0);
     /// The normal zoom level.
-    pub(crate) const NORMAL: Self = Self(2);
+    #[expect(
+        non_upper_case_globals,
+        reason = "the enumerator name of the original ZoomLevel (zoom_type.h)"
+    )]
+    pub(crate) const Normal: Self = Self(2);
 }
 
 /// `operator +` of `DECLARE_ENUM_AS_SEQUENTIAL(ZoomLevel)`, which casts the promoted `int` sum
@@ -29,6 +33,6 @@ impl std::ops::Add<i32> for ZoomLevel {
 }
 
 /// `ZOOM_BASE_SHIFT`; the pin's `uint`, held as the `int` the enumeration's `operator +` takes.
-pub(crate) const ZOOM_BASE_SHIFT: i32 = ZoomLevel::NORMAL.0 as i32;
+pub(crate) const ZOOM_BASE_SHIFT: i32 = ZoomLevel::Normal.0 as i32;
 /// `ZOOM_BASE`; the pin's `uint`, held as the `int` the products with it are stored to.
 pub(crate) const ZOOM_BASE: i32 = 1 << ZOOM_BASE_SHIFT;
