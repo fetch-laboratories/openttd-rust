@@ -17,12 +17,12 @@
 //! `update_signals_on_segment`, and `set_signals_on_both_dir`.
 //!
 //! `SignalServices` supplies the native assertion policy (`assertions`), and `Signals<'_>` pairs
-//! `Services`, `RailMapServices`, `SignalServices`, and an entry-local
+//! `Services`, `SignalServices`, and an entry-local
 //! `OnceCell<crate::map_func::World<'_>>`. The `extern "C"` exports are
 //! `openttd_rust_signal_flush`, `openttd_rust_signal_add_track`, `openttd_rust_signal_add_side`,
 //! `openttd_rust_signal_segment`, `openttd_rust_signal_both`, `openttd_rust_signal_inspect`, and
-//! `openttd_rust_signal_workset_probe`. Canonical rail map storage (accessed via `World` and
-//! `RailMapServices`), train occupancy/command callbacks, and tile dirtying stay native.
+//! `openttd_rust_signal_workset_probe`. Canonical rail map storage (accessed via
+//! `World`), train occupancy/command callbacks, and tile dirtying stay native.
 //!
 //! `STATE` is accessed only through `access(...)` under the game-state mutex. Occupancy queries
 //! and tile dirtying callbacks can reenter signal updates, so every work-set borrow ends before

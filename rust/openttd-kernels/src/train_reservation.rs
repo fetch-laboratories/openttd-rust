@@ -1617,21 +1617,24 @@ mod tests {
             line.pbs.train = &raw const line.train;
             line
         }
-        /// Route this thread's PBS queries to the line and to `train`'s mock; the line ends
-        /// at its fourth tile, or its third when the train's mock stops at `2`.
+        /// Route this thread's PBS queries to the line and to `train`'s mock. The line ends
+        /// after its fourth tile ahead, where the third is no waiting position; after its third
+        /// when the train's mock stops at `1`, and after its second when it stops at `2`.
         fn install(&mut self, train: Handle) {
             // SAFETY: The test's live mock.
             let stop = unsafe { mock(train) }.stop;
-            let end = &mut self.base[index(if stop == 2 { 3 } else { 4 }).base() as usize];
-            *end = BaseTileLayout {
-                r#type: TileType::MP_RAILWAY.to_underlying() << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            };
+            if stop != 0 {
+                let end = &mut self.base[index(if stop == 2 { 3 } else { 4 }).base() as usize];
+                *end = BaseTileLayout {
+                    r#type: TileType::MP_RAILWAY.to_underlying() << 4,
+                    height: 0,
+                    m2: 0,
+                    m1: 0,
+                    m3: 0,
+                    m4: 0,
+                    m5: 0,
+                };
+            }
             crate::map_func::fixture::set(
                 crate::map_func::TileTypeAllocation {
                     base: self.base.as_ptr(),

@@ -2263,33 +2263,25 @@ impl Ctx<'_> {
                 }
                 /* Remove animation if overbuilding */
                 crate::animated_tile::delete_animated_tile(tile, false);
-                let old_specindex =
-                    if crate::map_func::World::new(self.shared).has_station_tile_rail(tile) {
-                        crate::map_func::World::new(self.shared).get_custom_station_spec_index(tile)
-                    } else {
-                        0
-                    };
+                let world = crate::map_func::World::new(self.shared);
+                let old_specindex = if world.has_station_tile_rail(tile) {
+                    world.get_custom_station_spec_index(tile)
+                } else {
+                    0
+                };
                 let gfx = Self::rail_station_tile_layout_gfx(layout, position, numtracks, plat_len);
-                crate::map_func::World::new(self.shared).make_rail_station(
-                    tile,
-                    owner,
-                    index,
-                    axis,
-                    gfx.base(),
-                    rt,
-                );
+                world.make_rail_station(tile, owner, index, axis, gfx.base(), rt);
                 /* Free the spec if we overbuild something */
                 crate::station_association::deallocate(self.shared, st, old_specindex);
                 if statspec.is_null() {
                     (self.s.close_station_inspect)(tile.base());
                 }
-                crate::map_func::World::new(self.shared)
-                    .set_custom_station_spec_index(tile, specindex.value);
-                crate::map_func::World::new(self.shared).set_station_tile_random_bits(
+                world.set_custom_station_spec_index(tile, specindex.value);
+                world.set_station_tile_random_bits(
                     tile,
                     gb((self.shared.random)(self.shared.context), 0, 4) as u8,
                 );
-                crate::map_func::World::new(self.shared).set_animation_frame(tile, 0);
+                world.set_animation_frame(tile, 0);
                 if !statspec.is_null() {
                     /* Use a fixed axis for GetPlatformInfo as our platforms / numtracks are always the right way around */
                     let platinfo = crate::newgrf_station::get_platform_info(
@@ -2496,7 +2488,7 @@ impl Ctx<'_> {
         crate::ground::do_clear_square(tile, self.shared);
         (self.s.close_station_inspect)(tile.base());
         if build_rail {
-            crate::map_func::World::new(self.shared).make_rail_normal(
+            world.make_rail_normal(
                 tile,
                 owner,
                 crate::track_func::track_to_track_bits(track),
@@ -3547,7 +3539,7 @@ impl Ctx<'_> {
                 if tram_rt == RoadType::INVALID_ROADTYPE && road_type_is_tram(rt) {
                     tram_rt = rt;
                 }
-                crate::map_func::World::new(self.shared).make_drive_through_road_stop(
+                world.make_drive_through_road_stop(
                     cur_tile,
                     crate::station_map::MakeDriveThroughRoadStop {
                         station: owner,
@@ -3568,7 +3560,7 @@ impl Ctx<'_> {
                 if tram_rt == RoadType::INVALID_ROADTYPE && road_type_is_tram(rt) {
                     tram_rt = rt;
                 }
-                crate::map_func::World::new(self.shared).make_road_stop(
+                world.make_road_stop(
                     cur_tile,
                     crate::station_map::MakeRoadStop {
                         o: owner,
@@ -3601,8 +3593,7 @@ impl Ctx<'_> {
                     1,
                 );
             };
-            crate::map_func::World::new(self.shared)
-                .set_custom_road_stop_spec_index(cur_tile, specindex);
+            world.set_custom_road_stop_spec_index(cur_tile, specindex);
             if !roadstopspec.is_null() {
                 base_station_base::set_road_stop_random_bits(
                     st,
@@ -4438,15 +4429,16 @@ impl Ctx<'_> {
         tile: TileIndex,
         (owner, index): (CompanyID, StationID),
     ) {
+        let world = crate::map_func::World::new(self.shared);
         for iter in self.airport_tiles(spec, layout, tile) {
-            crate::map_func::World::new(self.shared).make_airport(
+            world.make_airport(
                 iter.tile,
                 owner,
                 index,
                 iter.gfx.base(),
                 crate::water_map::WaterClass::Invalid,
             );
-            crate::map_func::World::new(self.shared).set_station_tile_random_bits(
+            world.set_station_tile_random_bits(
                 iter.tile,
                 gb((self.shared.random)(self.shared.context), 0, 4) as u8,
             );
@@ -5406,10 +5398,11 @@ impl Ctx<'_> {
         // SAFETY: The live industry of the tile; one field-sized store.
         unsafe { (*i).neutral_station = st.cast() };
         crate::animated_tile::delete_animated_tile(tile, false);
-        crate::map_func::World::new(self.shared).make_oilrig(
+        let world = crate::map_func::World::new(self.shared);
+        world.make_oilrig(
             tile,
             base_station_base::index(st),
-            crate::map_func::World::new(self.shared).get_water_class(tile),
+            world.get_water_class(tile),
         );
         base_station_base::set_owner(st, CompanyID::OWNER_NONE);
         Airport::set_type(st, AirportTypes::AT_OILRIG.to_underlying());
