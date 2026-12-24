@@ -9,6 +9,7 @@
 #include "depot_base.h"
 #include "signs_base.h"
 #ifdef WITH_RUST
+#include "rust/orders_ffi.h"
 inline auto FixtureDepots() { return _depot_pool.Iterate(); }
 inline auto FixtureSigns() { return _sign_pool.Iterate(); }
 inline size_t FixtureSignCount() { return _sign_pool.GetNumItems(); }
@@ -19,11 +20,12 @@ inline Depot *FixtureNewDepot(TileIndex tile)
 {
 	uint16_t index = 0;
 	while (_depot_pool.IsValidID(index)) ++index;
-	Depot *depot = NewDepot(DepotID(index));
+	Depot *depot = openttd_rust_depot_new(index);
 	depot->xy = tile;
 	depot->build_date = TimerGameCalendar::date;
 	return depot;
 }
+inline void DeleteDepot(Depot *depot) { openttd_rust_depot_delete(depot, &GetRustOrdersLeaves()); }
 #else
 inline auto FixtureDepots() { return Depot::Iterate(); }
 inline auto FixtureSigns() { return Sign::Iterate(); }

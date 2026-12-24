@@ -225,31 +225,6 @@ inline void SetRoadOwner(Tile t, RoadTramType rtt, Owner o)
 }
 
 /**
- * Check if a specific road type is owned by an owner.
- * @param t  The tile to query.
- * @param tram True to check tram, false to check road.
- * @param o  Owner to compare with.
- * @pre HasTileRoadType(t, rt)
- * @return True if the road type is owned by the given owner.
- */
-inline bool IsRoadOwner(Tile t, RoadTramType rtt, Owner o)
-{
-	assert(HasTileRoadType(t, rtt));
-	return (GetRoadOwner(t, rtt) == o);
-}
-
-/**
- * Checks if given tile has town owned road
- * @param t tile to check
- * @pre IsTileType(t, MP_ROAD)
- * @return true iff tile has road and the road is owned by a town
- */
-inline bool HasTownOwnedRoad(Tile t)
-{
-	return HasTileRoadType(t, RTT_ROAD) && IsRoadOwner(t, RTT_ROAD, OWNER_TOWN);
-}
-
-/**
  * Gets the disallowed directions
  * @param t the tile to get the directions from
  * @return the disallowed directions

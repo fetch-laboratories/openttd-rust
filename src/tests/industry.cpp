@@ -33,6 +33,7 @@
 #include "../table/strings.h"
 extern "C" int64_t openttd_test_industry_removal_cost(uint32_t);
 extern "C" uint32_t *openttd_test_industry_wanted_inds();
+extern "C" Town *openttd_test_town_new_at(uint16_t index);
 static_assert(sizeof(CargoArray::value_type) == sizeof(uint32_t) && sizeof(CargoTypes) == sizeof(uint64_t));
 static_assert(std::is_trivially_destructible_v<TileArea>);
 static_assert(sizeof(IndustryID) == sizeof(uint16_t) && alignof(IndustryID) == alignof(uint16_t));
@@ -145,7 +146,7 @@ TEST_CASE("Industry - generation cancellation restores company before return")
 	AutoRestoreBackup density(_settings_game.difficulty.industry_density, uint8_t{4});
 	AutoRestoreBackup custom(_settings_game.game_creation.custom_industry_number, uint16_t{0});
 	REQUIRE((_industry_pool.GetNumItems() == 0 && _town_pool.GetNumItems() == 0));
-	F::town = MakeTownAtIndex(TownID(0));
+	F::town = openttd_test_town_new_at(0);
 	const auto world = F::World();
 	const auto generation = F::Generation();
 	/* Borrowed views replace the owned specs only for this test; the originals return untouched. */
