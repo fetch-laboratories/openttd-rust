@@ -12,7 +12,6 @@ struct OpenTTDIndustryResolverServices;
 struct OpenTTDObjectServices;
 struct OpenTTDStorageServices;
 struct OpenTTDHouseResolverServices;
-struct OpenTTDIndustryBuilder;
 struct OpenTTDSpriteGroupServices {
 	NewGRFProfiler *(*active_profiler)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(active_profiler);
 	const OpenTTDAirportResolverServices *airport;
@@ -22,7 +21,6 @@ struct OpenTTDSpriteGroupServices {
 	const OpenTTDGlobalVariableServices *global;
 	const OpenTTDHouseResolverServices *house;
 	const OpenTTDIndustryResolverServices *industry;
-	OpenTTDIndustryBuilder *(*industry_builder)() noexcept OPENTTD_SERVICE_DEFAULT(industry_builder);
 	OpenTTDResolverResult (*native)(const SpriteGroup *, OpenTTDResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(native);
 	const OpenTTDObjectServices *object;
 	uint32_t (*random_bits)(const ScopeResolver *) noexcept OPENTTD_SERVICE_DEFAULT(random_bits);

@@ -31,7 +31,9 @@ Send `t3_thread_send` to root's thread only when the queue merges or removes the
 
 ## Starting reviewers
 
-When [ready](#finishing-a-pass-or-port), start `ci.py request PR --profile native --wait` and `ci.py ready PR --wait` in the background and launch reviewers immediately without waiting on either; record `native` when it arrives and fix any failure in parallel.
+**Review before the full checks** (provisional, for a port). Reviewers read code and take about 10 minutes; a native build and a full preflight take an hour on a busy host, and every fix after them repeats both. So when the code is complete, `cargo check`, Clippy and the unit tests of the changed modules pass, the changed C++ compiles as single objects and the code standards inventory is settled, push a [checkpoint](workflow.md#commits-and-pushes) and start both first-stage reviewers on the draft, with the native build beside them. Then fix their findings and the build's together, take the base update, finish the cleanup records, and only then run CTest, the scenarios and the full preflight, mark the PR ready and request `native`, with the re-check beside them. Name every commit since the reviewed head in the re-check. Record in the status comment how many full preflights and native builds the PR took.
+
+Otherwise, when [ready](#finishing-a-pass-or-port), start `ci.py request PR --profile native --wait` and `ci.py ready PR --wait` in the background and launch reviewers immediately without waiting on either; record `native` when it arrives and fix any failure in parallel.
 
 Use the `delegate_task` call printed by `python3 tools/ci.py reviewer PR KIND` verbatim so it uses the [role table](team.md#roles-and-models)'s review model and fixed message under [review](workflow.md#review). `KIND` is `behaviour`, `porting`, `recheck --commits <SHAs>`, or `base`/`simulation`/`records --commits <SHAs>` (for `base`, the merges and the commits that adopt what they brought).
 

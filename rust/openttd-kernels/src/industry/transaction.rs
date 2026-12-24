@@ -8,8 +8,8 @@
 //! Industry construction, funding and prospecting transaction. The result is a native stack
 //! `CommandCost`; specs and layouts are immutable.
 use super::{
-    Builder, ConstructionRequest, ConstructionServices, GenerationServices, INDUSTRY_POOL,
-    Industry, IndustryCost, IndustryCostServices, LayoutHandle, Services, SpecHandle, TileServices,
+    ConstructionRequest, ConstructionServices, GenerationServices, INDUSTRY_POOL, Industry,
+    IndustryCost, IndustryCostServices, LayoutHandle, Services, SpecHandle, TileServices,
     TownHandle,
 };
 use crate::bitmath_func::{gb, has_bit};
@@ -65,7 +65,6 @@ pub struct TransactionServices {
 #[repr(C)]
 pub struct TransactionContext {
     pub map: super::Map,
-    pub builder: *mut Builder,
     pub production: *const Services,
     pub generation: *const GenerationServices,
     pub construction: *const ConstructionServices,
@@ -287,19 +286,6 @@ impl Engine<'_> {
         }
         self.success()
     }
-    fn registry(&self, kind: IndustryType) -> *const Vec<IndustryID> {
-        unsafe {
-            ptr::addr_of!((*self.context.builder).registry)
-                .cast::<Vec<IndustryID>>()
-                .add(usize::from(kind.base()))
-        }
-    }
-    fn registry_count(&self, kind: IndustryType) -> usize {
-        unsafe { (&*self.registry(kind)).len() }
-    }
-    fn registry_id(&self, kind: IndustryType, n: usize) -> IndustryID {
-        unsafe { ptr::read((&*self.registry(kind)).as_ptr().add(n)) }
-    }
     /// `CheckIfFarEnoughFromConflictingIndustry`: check that the new industry is far enough
     /// from conflicting industries.
     fn check_if_far_enough_from_conflicting_industry(
@@ -313,8 +299,8 @@ impl Engine<'_> {
             if conflicting_type == IndustryType::IT_INVALID {
                 continue;
             }
-            for n in 0..self.registry_count(conflicting_type) {
-                let indnear = INDUSTRY_POOL.get(self.registry_id(conflicting_type, n));
+            for n in 0..super::industries_of_type_count(conflicting_type) {
+                let indnear = INDUSTRY_POOL.get(super::industries_of_type_at(conflicting_type, n));
                 // SAFETY: A live industry under the game-state mutex; one field-sized load.
                 let position = unsafe { (*indnear).location.tile };
                 // Within 14 tiles from another industry is considered close.
@@ -338,8 +324,8 @@ impl Engine<'_> {
             u32::MAX,
         );
         if !self.s.multiple_industry_per_town() {
-            for n in 0..self.registry_count(kind) {
-                let i = INDUSTRY_POOL.get(self.registry_id(kind, n));
+            for n in 0..super::industries_of_type_count(kind) {
+                let i = INDUSTRY_POOL.get(super::industries_of_type_at(kind, n));
                 // SAFETY: A live industry under the game-state mutex; one field-sized load.
                 if unsafe { (*i).town.cast_const() } == town {
                     self.fail(STR_ERROR_ONLY_ONE_ALLOWED_PER_TOWN);
@@ -1182,9 +1168,8 @@ pub unsafe extern "C" fn openttd_rust_industry_build(
 /// stack `CommandCost` through the shared `CommandCostStorage` boundary.
 ///
 /// # Safety
-/// Live `builder` and `s`; source preconditions require a nonempty layout list.
+/// Live `s`; source preconditions require a nonempty layout list.
 pub(super) unsafe fn create_new_industry_with_services(
-    builder: *mut Builder,
     tile: TileIndex,
     kind: IndustryType,
     creation_type: IndustryAvailabilityCallType,
@@ -1199,7 +1184,6 @@ pub(super) unsafe fn create_new_industry_with_services(
             size_y: world.size_y(),
             landscape: shared.settings().landscape().to_underlying(),
         },
-        builder,
         production: s,
         generation: ptr::null(),
         construction: s.construction,
@@ -1382,7 +1366,6 @@ mod tests {
                 size_y: 64,
                 landscape: 0,
             },
-            builder: ptr::null_mut(),
             production: ptr::null(),
             generation: ptr::null(),
             construction: ptr::null(),

@@ -1102,6 +1102,53 @@ pub unsafe extern "C" fn openttd_test_industry_add_produced(
     // SAFETY: The module's contract: the fixture's live industry.
     unsafe { (*industry).produced.push(slot) };
 }
+/// `Industry::industries[type].insert(id)`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_industry_register(kind: u8, id: u16) {
+    crate::industry::industry_registry_insert(
+        crate::industry_type::IndustryType::from_base(kind),
+        crate::industry_type::IndustryID::from_base(id),
+    );
+}
+/// `Industry::industries[type].erase(id)`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_industry_unregister(kind: u8, id: u16) {
+    crate::industry::industry_registry_erase(
+        crate::industry_type::IndustryType::from_base(kind),
+        crate::industry_type::IndustryID::from_base(id),
+    );
+}
+/// `&_economy.industry_daily_change_counter`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_industry_daily_counter() -> *mut u32 {
+    crate::industry::daily_counter()
+}
+/// `&_industry_builder.wanted_inds`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_industry_wanted_inds() -> *mut u32 {
+    crate::industry::wanted_inds()
+}
+/// `new Subsidy(cargo_type, src, dst, remaining)`, in the production pool's lowest free slot.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_subsidy_new(
+    shared: *const Services,
+    cargo: u8,
+    src: crate::source_type::Source,
+    dst: crate::source_type::Source,
+    remaining: u16,
+) -> *mut crate::subsidy_base::Subsidy {
+    let pool = &crate::subsidy_base::SUBSIDY_POOL;
+    let fits = pool.can_allocate(1);
+    crate::services_assert::native_assert!(fits);
+    // SAFETY: The module's contract: the live shared table.
+    pool.allocate(unsafe { &*shared }, |index| crate::subsidy_base::Subsidy {
+        cargo_type: crate::cargo_type::CargoType::from_base(cargo),
+        remaining,
+        src,
+        dst,
+        ..crate::subsidy_base::Subsidy::new(index)
+    })
+}
 /// `RunTileLoop` over a fixture's own tables.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_tile_loop(input: *const crate::landscape_generation::Loop) {

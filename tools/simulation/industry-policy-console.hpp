@@ -85,7 +85,7 @@ static bool IndustryPolicy(std::span<std::string_view> args)
 		for (uint attempt = 0; attempt < 512 && !found; ++attempt) {
 			ind->produced[0].rate = 8;
 #ifdef WITH_RUST
-			const OpenTTDClockIndustry clock{_industry_builder.owner.get(), &GetIndustryRustServices()};
+			const OpenTTDClockIndustry clock{&GetIndustryRustServices()};
 			openttd_rust_clock_industry_monthly(&clock, nullptr);
 #else
 			IndustryPolicyMonthly();
@@ -104,8 +104,8 @@ static bool IndustryPolicy(std::span<std::string_view> args)
 	_settings_game.economy.type = ET_ORIGINAL;
 	for (uint n = 0; n < 16; ++n) {
 #ifdef WITH_RUST
-		_industry_builder.daily_counter = 2 << 16;
-		const OpenTTDClockIndustry clock{_industry_builder.owner.get(), &GetIndustryRustServices()};
+		*openttd_test_industry_daily_counter() = 2 << 16;
+		const OpenTTDClockIndustry clock{&GetIndustryRustServices()};
 		openttd_rust_clock_industry_daily(&clock, nullptr);
 #else
 		_economy.industry_daily_change_counter = 2 << 16;

@@ -48,8 +48,8 @@ struct SubsidyListWindow : Window {
 
 		int y = this->vscroll->GetScrolledRowFromWidget(pt.y, this, WID_SUL_PANEL, WidgetDimensions::scaled.framerect.top);
 		int num = 0;
-		for (const Subsidy *s : Subsidy::Iterate()) {
-			if (!s->IsAwarded()) {
+		for (const Subsidy *s : _subsidy_pool.Iterate()) {
+			if (!IsAwarded(s)) {
 				y--;
 				if (y == 0) {
 					this->HandleClick(s);
@@ -67,8 +67,8 @@ struct SubsidyListWindow : Window {
 		y -= 2; // "Services already subsidised:"
 		if (y < 0) return;
 
-		for (const Subsidy *s : Subsidy::Iterate()) {
-			if (s->IsAwarded()) {
+		for (const Subsidy *s : _subsidy_pool.Iterate()) {
+			if (IsAwarded(s)) {
 				y--;
 				if (y == 0) {
 					this->HandleClick(s);
@@ -115,8 +115,8 @@ struct SubsidyListWindow : Window {
 		/* Count number of (non) awarded subsidies */
 		uint num_awarded = 0;
 		uint num_not_awarded = 0;
-		for (const Subsidy *s : Subsidy::Iterate()) {
-			if (!s->IsAwarded()) {
+		for (const Subsidy *s : _subsidy_pool.Iterate()) {
+			if (!IsAwarded(s)) {
 				num_not_awarded++;
 			} else {
 				num_awarded++;
@@ -170,8 +170,8 @@ struct SubsidyListWindow : Window {
 		pos++;
 
 		uint num = 0;
-		for (const Subsidy *s : Subsidy::Iterate()) {
-			if (!s->IsAwarded()) {
+		for (const Subsidy *s : _subsidy_pool.Iterate()) {
+			if (!IsAwarded(s)) {
 				if (IsInsideMM(pos, 0, cap)) {
 					/* Displays the two offered towns */
 					const CargoSpec *cs = CargoSpec::Get(s->cargo_type);
@@ -209,8 +209,8 @@ struct SubsidyListWindow : Window {
 		pos++;
 		num = 0;
 
-		for (const Subsidy *s : Subsidy::Iterate()) {
-			if (s->IsAwarded()) {
+		for (const Subsidy *s : _subsidy_pool.Iterate()) {
+			if (IsAwarded(s)) {
 				if (IsInsideMM(pos, 0, cap)) {
 					const CargoSpec *cs = CargoSpec::Get(s->cargo_type);
 					std::string text;

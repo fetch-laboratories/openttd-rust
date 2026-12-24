@@ -454,7 +454,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
 
         world.increase_generating_world_progress(GenWorldProgress::GWP_MAP_INIT)?;
         /* Must start economy early because of the costs. */
-        crate::company::startup_economy(parent.company(), parent.industry_builder);
+        crate::company::startup_economy(parent.company());
         // SAFETY: The module's contract.
         if !crate::town::policy::check_town_road_types(unsafe { &*(*s.town).growth }) {
             return Err(handle_generating_world_abortion(&world));
@@ -548,7 +548,6 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
                 // SAFETY: The module's contract; the context lives until `industry_end`.
                 let completed = unsafe {
                     crate::industry::generate_industries(
-                        parent.industry_builder,
                         context,
                         &*s.industry,
                         &*s.industry_generation,

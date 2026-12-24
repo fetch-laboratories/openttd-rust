@@ -30,13 +30,13 @@ bool FindSubsidyTownCargoRoute();
 bool FindSubsidyIndustryCargoRoute();
 #include "subsidy-monthly-reference.inc"
 #endif
-static void SubsidyClean() { for (Subsidy *s : Subsidy::Iterate()) delete s; RebuildSubsidisedSourceAndDestinationCache(); }
-static Subsidy *FixtureSubsidy(CargoType cargo, Source src, Source dst, uint16_t remaining) { if (!Subsidy::CanAllocateItem()) FixtureAbort(__LINE__); return new Subsidy(cargo, src, dst, remaining); }
+static void SubsidyClean() { for (Subsidy *s : Subsidies().Iterate()) FixtureDeleteSubsidy(s); RebuildSubsidisedSourceAndDestinationCache(); }
+static Subsidy *FixtureSubsidy(CargoType cargo, Source src, Source dst, uint16_t remaining) { if (!FixtureCanAllocateSubsidy()) FixtureAbort(__LINE__); return FixtureNewSubsidy(cargo, src, dst, remaining); }
 static bool SameRandom(const Randomizer &r) { return r.state[0] == _random.state[0] && r.state[1] == _random.state[1]; }
 static Randomizer SubsidyChance(uint target) { for (uint seed = 1;; ++seed) { _random.SetSeed(seed); Randomizer r = _random; if (r.Next(16) == target) return r; } }
 static bool SubsidyScenario(std::span<std::string_view> args)
 {
-	if (args[1] == "subsidies-inspect") { bool loaded = false; for (Subsidy *s : Subsidy::Iterate()) loaded |= s->remaining == 54321 && s->IsAwarded(); fmt::print(stderr, "SUBSIDY loaded {}\n", loaded); return true; }
+	if (args[1] == "subsidies-inspect") { bool loaded = false; for (Subsidy *s : Subsidies().Iterate()) loaded |= s->remaining == 54321 && IsAwarded(s); fmt::print(stderr, "SUBSIDY loaded {}\n", loaded); return true; }
 	AutoRestoreBackup<Randomizer> interactive_seed(_interactive_random, _interactive_random);
 	_interactive_random.SetSeed(12345);
 	SubsidyClean();
@@ -88,24 +88,21 @@ static bool SubsidyScenario(std::span<std::string_view> args)
 #endif
 		Money expected = multiplier == 0 ? base + (base >> 1) : base * (multiplier + 1);
 		multipliers &= base > 0 && payment->route_profit == expected;
-		for (Subsidy *s : Subsidy::Iterate()) multipliers &= (s->awarded == FIXTURE_GET(front, Owner, owner)) == (s->dst == town || s->dst == destination);
+		for (Subsidy *s : Subsidies().Iterate()) multipliers &= (s->awarded == FIXTURE_GET(front, Owner, owner)) == (s->dst == town || s->dst == destination);
 		payment->route_profit = payment->visual_profit = payment->visual_transfer = 0; FixtureDeletePayment(payment); FixtureDeletePacket(cp);
 	}
 	fmt::print(stderr, "SUBSIDY multipliers {}\n", multipliers);
 	SubsidyClean(); _settings_game.difficulty.subsidy_duration = 65535; Subsidy *s = FixtureSubsidy(cargo, town, town, 0); RebuildSubsidisedSourceAndDestinationCache(); CheckSubsidised(cargo, FIXTURE_GET(front, Owner, owner), town, st);
-	#ifdef WITH_RUST
-	if (&s->cargo_type != &s->rust_state->cargo_type || &s->remaining != &s->rust_state->remaining || &s->awarded != &s->rust_state->awarded || &s->src != &s->rust_state->src || &s->dst != &s->rust_state->dst) FixtureAbort(__LINE__);
-#endif
 	bool wrap = s->remaining == uint16_t(65535U * 12); s->remaining = 0; _settings_game.difficulty.subsidy_duration = 0; RebuildSubsidisedSourceAndDestinationCache(); SubsidyMonthlyLoop(); wrap &= s->remaining == 65535;
 	fmt::print(stderr, "SUBSIDY wrap {}\n", wrap);
 	Randomizer unchanged = _random; SubsidyMonthlyLoop(); bool disabled = SameRandom(unchanged); s->remaining = 1; FixtureSubsidy(cargo, town, other, 1); Randomizer expected = SubsidyChance(4); SubsidyMonthlyLoop();
-	bool expired = Subsidy::GetNumItems() == 0 && SameRandom(expected);
+	bool expired = Subsidies().GetNumItems() == 0 && SameRandom(expected);
 	_settings_game.difficulty.subsidy_duration = 1; _settings_game.linkgraph.distribution_pax = _settings_game.linkgraph.distribution_mail = _settings_game.linkgraph.distribution_armoured = _settings_game.linkgraph.distribution_default = DT_ASYMMETRIC;
-	unchanged = _random; SubsidyMonthlyLoop(); disabled &= SameRandom(unchanged); FixtureSubsidy(cargo, town, other, 1); expected = SubsidyChance(4); SubsidyMonthlyLoop(); expired &= Subsidy::GetNumItems() == 0 && SameRandom(expected);
+	unchanged = _random; SubsidyMonthlyLoop(); disabled &= SameRandom(unchanged); FixtureSubsidy(cargo, town, other, 1); expected = SubsidyChance(4); SubsidyMonthlyLoop(); expired &= Subsidies().GetNumItems() == 0 && SameRandom(expected);
 	fmt::print(stderr, "SUBSIDY disabled {} {}\n", disabled, expired);
 	_settings_game.difficulty.subsidy_duration = 1;
 	_settings_game.linkgraph.distribution_pax = _settings_game.linkgraph.distribution_mail = _settings_game.linkgraph.distribution_armoured = _settings_game.linkgraph.distribution_default = DT_MANUAL;
-	while (Subsidy::CanAllocateItem()) { FixtureSubsidy(cargo, town, other, 12); } RebuildSubsidisedSourceAndDestinationCache();
+	while (FixtureCanAllocateSubsidy()) { FixtureSubsidy(cargo, town, other, 12); } RebuildSubsidisedSourceAndDestinationCache();
 	bool retries = true; for (uint chance : {0U, 2U, 3U}) { expected = SubsidyChance(chance); SubsidyMonthlyLoop(); retries &= SameRandom(expected); }
 	fmt::print(stderr, "SUBSIDY retries {}\n", retries); SubsidyClean();
 	_settings_game.linkgraph.distribution_pax = _settings_game.linkgraph.distribution_mail = _settings_game.linkgraph.distribution_armoured = _settings_game.linkgraph.distribution_default = DT_MANUAL;
@@ -115,22 +112,22 @@ static bool SubsidyScenario(std::span<std::string_view> args)
 	for (auto [t, value] : populations) { t->cache.population = 2000; }
 	bool found[3]{}; uint index = 0;
 	for (uint chance : {0U, 2U, 3U}) {
-		SubsidyChance(chance); auto before = Subsidy::GetNumItems();
-		SubsidyMonthlyLoop(); found[index++] = Subsidy::GetNumItems() > before;
+		SubsidyChance(chance); auto before = Subsidies().GetNumItems();
+		SubsidyMonthlyLoop(); found[index++] = Subsidies().GetNumItems() > before;
 		fmt::print(stderr, "SUBSIDY random-route {} {} {} {} {}\n", chance, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
-		for (const Subsidy *offer : Subsidy::Iterate()) fmt::print(stderr, "SUBSIDY random-offer {} {} {} {} {} {} {}\n", chance, offer->index.base(), offer->cargo_type, to_underlying(offer->src.type), offer->src.id, to_underlying(offer->dst.type), offer->dst.id);
+		for (const Subsidy *offer : Subsidies().Iterate()) fmt::print(stderr, "SUBSIDY random-offer {} {} {} {} {} {} {}\n", chance, offer->index.base(), offer->cargo_type, to_underlying(offer->src.type), offer->src.id, to_underlying(offer->dst.type), offer->dst.id);
 	}
 	for (auto [field, value] : histories) { *field = value; } for (auto [t, value] : populations) { t->cache.population = value; }
 	fmt::print(stderr, "SUBSIDY routes {} {} {}\n", found[0], found[1], found[2]); SubsidyClean();
 	if (!Company::CanAllocateItem()) { FixtureAbort(__LINE__); } Company *empty = new Company(); s = FixtureSubsidy(cargo, industry, other, 12); s->awarded = empty->index; RebuildSubsidisedSourceAndDestinationCache(); ChangeOwnershipOfCompanyItems(empty->index, FIXTURE_GET(front, Owner, owner)); bool transfer = s->awarded == FIXTURE_GET(front, Owner, owner);
-	s->awarded = empty->index; ChangeOwnershipOfCompanyItems(empty->index, INVALID_OWNER); bool removed = Subsidy::GetNumItems() == 0; delete empty;
+	s->awarded = empty->index; ChangeOwnershipOfCompanyItems(empty->index, INVALID_OWNER); bool removed = Subsidies().GetNumItems() == 0; delete empty;
 	s = FixtureSubsidy(cargo, industry, other, 12); RebuildSubsidisedSourceAndDestinationCache();
 #ifdef WITH_RUST
 	openttd_rust_subsidy_delete_with(&GetRustSubsidyServices(), industry);
 #else
 	DeleteSubsidyWith(industry);
 #endif
-	removed &= Subsidy::GetNumItems() == 0;
+	removed &= Subsidies().GetNumItems() == 0;
 	fmt::print(stderr, "SUBSIDY transfer {} {}\n", transfer, removed);
 	s = FixtureSubsidy(cargo, town, other, 54321); s->awarded = FIXTURE_GET(front, Owner, owner); RebuildSubsidisedSourceAndDestinationCache();
 	last.Restore(); current.Restore();

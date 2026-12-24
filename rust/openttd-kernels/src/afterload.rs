@@ -5,9 +5,9 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map, object, cargo payment, engine, group and order conversions of `AfterLoadGame`
+//! The map, industry, object, cargo payment, engine, group and order conversions of `AfterLoadGame`
 //! (`saveload/afterload.cpp`): code updating the map array, the objects, the cargo payments,
-//! the engine pool, the groups and the orders of an old savegame after it is loaded.
+//! the engine pool, the groups, the industries and the orders of an old savegame after it is loaded.
 //!
 //! `AfterLoadGame` keeps each conversion's savegame version gate and calls one export here
 //! per conversion, in its own order, so the conversions of other records still run between
@@ -27,6 +27,9 @@
 //! the original's comments at those reads say so. A conversion that reached
 //! `SlErrorCorrupt` in the original returns its message at the point of the throw, null on
 //! success, and the C++ caller raises it: the tiles converted before it stay converted.
+//!
+//! The industry conversions walk the industry pool (`industry/record.rs`) under its contract.
+//! Planting fields draws random numbers and clears tiles, so no reference to an industry spans it.
 
 use std::ffi::{CStr, c_char};
 
@@ -34,6 +37,8 @@ use crate::bitmath_func::{
     assign_bit8, clr_bit8, clr_bit16, gb, gb_u8, gb_u16, has_bit, sb_u8, sb_u16, set_bit8,
 };
 use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
+use crate::cargo_type::{CargoType, is_valid_cargo_type};
+use crate::clear_map::{ClearGround, ClearTile};
 use crate::company::CompanyRef;
 use crate::company_type::{CompanyMask, MAX_COMPANIES, Owner};
 use crate::debug::debug;
@@ -43,12 +48,17 @@ use crate::engine_capabilities::{Services as Capabilities, iterate};
 use crate::engine_type::{EngineFlag, EngineFlags};
 use crate::group::{GroupFlag, GroupFlags, GroupRef};
 use crate::house::{HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
+use crate::industry::{self, INDUSTRY_POOL};
 use crate::industry_type::IndustryGfx;
+use crate::industrytype::{IndustryBehaviour, behaviour, get_industry_spec};
 use crate::map_func::{Map, World};
+use crate::math::clamp_to_u8;
+use crate::newgrf_storage::PersistentStorageRef;
 use crate::object_base::{OBJECT_POOL, Object, ObjectRef};
 use crate::object_type::{ObjectID, ObjectType};
 use crate::order_type::{OrderStopLocation, OrderType};
 use crate::orders::{Leaves, iterate_lists, iterate_order_backups};
+use crate::override_manager::industry_mngr;
 use crate::pool::RecordPool;
 use crate::rail_map::RailGroundType;
 use crate::raw_field::{read_field, write_field};
@@ -68,6 +78,7 @@ use crate::story_base::{STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL};
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarTime;
+use crate::timer_game_economy::EconomyTime;
 use crate::track_type::{Track, TrackBits};
 use crate::transport_type::TransportType;
 use crate::tree_map::TreeGround;
@@ -177,26 +188,6 @@ fn set_water_class_depending_on_surroundings(
         w.set_water_class(t, WaterClass::Sea);
     }
     Ok(())
-}
-
-/// `SetWaterClassDependingOnSurroundings(t, include_invalid_water_class)`, which
-/// `AfterLoadGame`'s `SLV_99` conversion still calls in C++. Returns the `SlErrorCorrupt`
-/// message it reached, or null.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_set_water_class_depending_on_surroundings(
-    s: &Services,
-    t: u32,
-    include_invalid_water_class: bool,
-) -> Corrupt {
-    let w = World::new(s);
-    set_water_class_depending_on_surroundings(
-        s,
-        &w,
-        TileIndex::from_base(t),
-        include_invalid_water_class,
-    )
-    .map_or_else(CStr::as_ptr, |()| std::ptr::null())
 }
 
 /// `SLV_194`: in old savegame versions, the heightlevel was coded in bits 0..3 of the type
@@ -1269,9 +1260,7 @@ pub extern "C" fn openttd_rust_afterload_non_flooding_water(s: &Services) {
     reason = "t.m2() = ground << 6 | density << 4 stores the uint into the uint16_t m2"
 )]
 fn snow_and_tree_bits(s: &Services) {
-    use crate::clear_map::{
-        ClearGround, get_clear_density, get_clear_ground, set_clear_ground_density,
-    };
+    use crate::clear_map::{get_clear_density, get_clear_ground, set_clear_ground_density};
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -1683,7 +1672,7 @@ pub extern "C" fn openttd_rust_afterload_group_numbers(s: &Services) {
 
 /// `SLV_164` from `SLV_32`: we store 4 fences in the field tiles instead of only SE and SW.
 fn field_fences(s: &Services) {
-    use crate::clear_map::{ClearGround, is_clear_ground};
+    use crate::clear_map::is_clear_ground;
     let w = World::new(s);
     let m = &w.types;
     let map = w.dimensions;
@@ -1984,6 +1973,252 @@ fn clear_order_backups(s: &Leaves) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_clear_order_backups(s: &Leaves) {
     clear_order_backups(s);
+}
+
+/// `SLV_31`'s industry statement: economy years count from 0 instead of 1920.
+#[expect(unsafe_code, reason = "field access of the live industries")]
+fn industry_prod_years() {
+    for i in INDUSTRY_POOL.iter() {
+        // SAFETY: A live item, to which no reference is held.
+        unsafe { (*i).last_prod_year += EconomyTime::ORIGINAL_BASE_YEAR };
+    }
+}
+
+/// [`industry_prod_years`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_industry_prod_years() {
+    industry_prod_years();
+}
+
+/// `SLV_32`: from 32 on we save the industry who made the farmland. To give this prettiness to
+/// old savegames, we remove all farmfields and plant new ones.
+#[expect(unsafe_code, reason = "the process-lifetime water table")]
+fn farm_fields(industries: &industry::Services) {
+    let s = industries.shared();
+    // SAFETY: The shared table's process-lifetime water table.
+    let clear = unsafe { &*(s.water_services)() }.clear();
+    let w = World::new(s);
+    for t in Map::iterate(w.types.count()) {
+        if w.is_tile_type(t, TileType::MP_CLEAR)
+            && ClearTile::new(&w, t).is_clear_ground(ClearGround::CLEAR_FIELDS)
+        {
+            /* remove fields */
+            (clear.make_clear)(t.base(), ClearGround::CLEAR_GRASS, 3);
+        }
+    }
+
+    let map = industry::tick_map(industries);
+    for i in INDUSTRY_POOL.iter() {
+        if behaviour(get_industry_spec(industry::industry_type(i)))
+            .test(IndustryBehaviour::PlantOnBuild)
+        {
+            let index = industry::industry_index(i);
+            for _ in 0..50 {
+                industry::plant_random_farm_field_with_settings(i, index, map, industries);
+            }
+        }
+    }
+}
+
+/// [`farm_fields`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_farm_fields(industries: &industry::Services) {
+    farm_fields(industries);
+}
+
+/// `SLV_70`: added variables to support newindustries.
+#[expect(unsafe_code, reason = "field access of the live industries")]
+fn industry_founders() {
+    for i in INDUSTRY_POOL.iter() {
+        // SAFETY: A live item, to which no reference is held.
+        unsafe { (*i).founder = Owner::OWNER_NONE };
+    }
+}
+
+/// [`industry_founders`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_industry_founders() {
+    industry_founders();
+}
+
+/// `SLV_78`: industry cargo types can be changed, and are stored with the industry. For older
+/// save versions copy the `IndustrySpec`'s cargo types over to the `Industry`.
+#[expect(
+    unsafe_code,
+    reason = "field access of the live industries and their specs"
+)]
+fn industry_cargo_types() {
+    for i in INDUSTRY_POOL.iter() {
+        // SAFETY: A live item, whose slot borrows end in the loops, and the spec storage's
+        // contract (`industrytype.rs`).
+        unsafe {
+            let indsp = get_industry_spec((*i).r#type);
+            let produced = &mut (*i).produced;
+            for (j, p) in produced.iter_mut().enumerate() {
+                p.cargo = CargoType::from_base((*indsp).produced_cargo[j]);
+            }
+            let accepted = &mut (*i).accepted;
+            for (j, a) in accepted.iter_mut().enumerate() {
+                a.cargo = CargoType::from_base((*indsp).accepts_cargo[j]);
+            }
+        }
+    }
+}
+
+/// [`industry_cargo_types`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_industry_cargo_types() {
+    industry_cargo_types();
+}
+
+/// Up to `SLV_VEHICLE_ECONOMY_AGE`: industry cargo slots were fixed size before (and including)
+/// that version (either 2/3 or 16/16), after this they are dynamic. Trim excess slots.
+#[expect(unsafe_code, reason = "trims the live industries")]
+fn industry_cargo_slots() {
+    for i in INDUSTRY_POOL.iter() {
+        // SAFETY: A live item, to which no reference is held.
+        unsafe { industry::trim_industry_accepted_produced(i) };
+    }
+}
+
+/// [`industry_cargo_slots`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_industry_cargo_slots() {
+    industry_cargo_slots();
+}
+
+/// `SLV_99`: the water class of industry tiles, and the age of houses. Returns the
+/// `SlErrorCorrupt` message a tile reached as the error.
+fn industry_water_class_and_house_age(s: &Services) -> Result<(), &'static CStr> {
+    let w = World::new(s);
+    let m = &w.types;
+    for t in Map::iterate(m.count()) {
+        /* Set newly introduced WaterClass of industry tiles */
+        if w.is_tile_type(t, TileType::MP_STATION) && w.is_oil_rig(t) {
+            set_water_class_depending_on_surroundings(s, &w, t, true)?;
+        }
+        if w.is_tile_type(t, TileType::MP_INDUSTRY) {
+            let r#type = crate::industry_map::get_industry_type(m, t);
+            if behaviour(get_industry_spec(r#type)).test(IndustryBehaviour::BuiltOnWater) {
+                set_water_class_depending_on_surroundings(s, &w, t, true)?;
+            } else {
+                w.set_water_class(t, WaterClass::Invalid);
+            }
+        }
+
+        /* Replace "house construction year" with "house age" */
+        if w.is_tile_type(t, TileType::MP_HOUSE) && w.is_house_completed(t) {
+            let built = CalendarTime::ORIGINAL_BASE_YEAR.base() + i32::from(World::byte(m.m5(t)));
+            let age = crate::timer_game_common::calendar_year().base() - built;
+            let _ = m.set_m5(t, clamp_to_u8(i64::from(age)));
+        }
+    }
+    Ok(())
+}
+
+/// [`industry_water_class_and_house_age`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_industry_water_class_and_house_age(
+    s: &Services,
+) -> Corrupt {
+    industry_water_class_and_house_age(s).map_or_else(CStr::as_ptr, |()| std::ptr::null())
+}
+
+/// `SLV_152`'s `_industry_builder.Reset()`: initialize industry build data.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_industry_build_data() {
+    industry::industry_build_data_reset();
+}
+
+/// `SLV_161`'s industry statements, from `SLV_76`: before savegame version 161, persistent
+/// storages were not stored in a pool.
+#[expect(
+    unsafe_code,
+    reason = "field access of the live industries and their storages"
+)]
+fn industry_storages(s: &Services) {
+    for ind in INDUSTRY_POOL.iter() {
+        // SAFETY: A live item, to which no reference is held; `INDY` gave it a live storage.
+        unsafe {
+            let psa = (*ind).psa;
+            native_assert!(!psa.is_null());
+            let Some(storage) = PersistentStorageRef::of_shell(psa) else {
+                crate::services_assert::not_reached()
+            };
+
+            /* Check if the old storage was empty. */
+            let is_empty = (0..PersistentStorageRef::SIZE).all(|i| storage.get_value(i) == 0);
+
+            if is_empty {
+                (s.sprite_groups().storage().delete_storage)(psa);
+                (*ind).psa = std::ptr::null_mut();
+            } else {
+                let r#type = u16::from((*ind).r#type.base());
+                storage.set_grfid((*industry_mngr()).get_grfid(r#type));
+            }
+        }
+    }
+}
+
+/// [`industry_storages`]'s export, behind its version gates in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_industry_storages(s: &Services) {
+    industry_storages(s);
+}
+
+/// `SLV_EXTEND_INDUSTRY_CARGO_SLOTS`: make sure added industry cargo slots are cleared.
+#[expect(unsafe_code, reason = "field access of the live industries")]
+fn industry_last_accepted() {
+    for i in INDUSTRY_POOL.iter() {
+        /* Make sure last_cargo_accepted_at is copied to elements for every valid input cargo.
+         * The loading routine should put the original singular value into the first array element. */
+        for slot in 0..industry::accepted_count(i) {
+            let a = industry::accepted(i, slot);
+            // SAFETY: A live slot of a live item; field-sized accesses, and the shared accessor's
+            // borrow ends with its read.
+            unsafe {
+                (*a).last_accepted = if is_valid_cargo_type((*a).cargo) {
+                    (*industry::get_accepted(i, 0)).last_accepted
+                } else {
+                    EconomyTime::MIN_DATE
+                };
+            }
+        }
+    }
+}
+
+/// [`industry_last_accepted`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_industry_last_accepted() {
+    industry_last_accepted();
+}
+
+/// `SLV_GS_INDUSTRY_CONTROL`: make sure all industries exclusive supplier/consumer set correctly.
+#[expect(unsafe_code, reason = "field access of the live industries")]
+fn industry_exclusivity() {
+    for i in INDUSTRY_POOL.iter() {
+        // SAFETY: A live item, to which no reference is held.
+        unsafe {
+            (*i).exclusive_supplier = Owner::INVALID_OWNER;
+            (*i).exclusive_consumer = Owner::INVALID_OWNER;
+        }
+    }
+}
+
+/// [`industry_exclusivity`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_industry_exclusivity() {
+    industry_exclusivity();
 }
 
 #[cfg(test)]
@@ -2430,5 +2665,73 @@ mod tests {
             assert_eq!([2, 5, 9, 10, 11].map(m2), [99, 4, 6, 6, 99]);
         });
         crate::newgrf_airport::exchange(saved);
+    }
+
+    /// `SLV_161` from `SLV_76`: an industry's all-zero storage is deleted and its member cleared; a
+    /// storage with one value set, its last, gets the GRF ID `_industry_mngr` maps the type to.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the test's live industries and storages")]
+    fn industry_storages_are_deleted_when_empty_and_get_their_grfid_otherwise() {
+        use crate::newgrf_storage::{
+            PersistentStorage, PersistentStorageRef, Services as Storages, test_storage,
+        };
+        thread_local! {
+            static DELETED: std::cell::RefCell<Vec<*mut PersistentStorage>> =
+                const { std::cell::RefCell::new(Vec::new()) };
+        }
+        extern "C" fn delete_storage(psa: *mut PersistentStorage) {
+            DELETED.with_borrow_mut(|d| d.push(psa));
+        }
+        extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
+            thread_local! {
+                static TABLE: &'static crate::newgrf_spritegroup::Services =
+                    crate::test_kit::leak(crate::newgrf_spritegroup::TEST_TABLE.with_storage(
+                        crate::test_kit::leak(Storages {
+                            delete_storage,
+                            ..Storages::TEST_TABLE
+                        }),
+                    ));
+            }
+            TABLE.with(|t| std::ptr::from_ref(*t))
+        }
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _managers = crate::override_manager::fixture::Managers::install();
+        let industries = crate::industry::record::fixture::TestIndustries::new();
+        let storage = |last: i32| {
+            // SAFETY: The new storage's live array.
+            let psa = unsafe { PersistentStorageRef::of_live(test_storage(0, 0xFF, 0).cast()) };
+            let mut values = [0; 256];
+            values[255] = last;
+            psa.set_first_values(values);
+            psa
+        };
+        let (empty, used) = (storage(0), storage(-3));
+        let kind = crate::industry_type::IndustryType::from_base(130);
+        let add = |index, psa: PersistentStorageRef| {
+            industries.add_at(index, |i| {
+                i.r#type = kind;
+                i.psa = psa.shell();
+            })
+        };
+        let (first, second) = (add(0, empty), add(4, used));
+        // SAFETY: The manager's own entry, under the fixture's lock.
+        unsafe {
+            let mapping =
+                (*crate::override_manager::industry_mngr()).mappings(u16::from(kind.base()));
+            (*mapping).grfid = 0x1234_5678;
+        }
+        super::industry_storages(&Services {
+            sprite_groups,
+            ..crate::test_tables::SHARED
+        });
+        assert_eq!(DELETED.take(), [empty.shell()]);
+        // SAFETY: The test's live industries.
+        unsafe {
+            assert!((*first).psa.is_null());
+            assert_eq!((*second).psa, used.shell());
+        }
+        assert_eq!((empty.grfid(), used.grfid()), (0, 0x1234_5678));
     }
 }

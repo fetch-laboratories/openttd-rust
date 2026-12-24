@@ -34,7 +34,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.clock = &GetRustClockServices(),
 		.company = &GetRustCompanyServices(),
 		.engines = &GetRustEngineLoadingServices(),
-		.industry_builder = RustIndustryBuilderState(),
 		.links = &GetRustStationLinks(),
 		.network = &GetRustNetworkFrameServices(),
 		.schedule = &LinkGraphSchedule::services,
