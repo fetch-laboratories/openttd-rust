@@ -222,7 +222,6 @@ struct Order : OpenTTDOrder {
 		return true;
 	}
 
-	void AssignOrder(const Order &other);
 	bool Equals(const Order &other) const;
 
 	void ConvertFromOldSavegame();

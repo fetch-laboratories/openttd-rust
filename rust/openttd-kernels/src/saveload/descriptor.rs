@@ -699,6 +699,70 @@ pub(crate) const fn sle_condvar_proc(
     sld
 }
 
+/// `sld` with its variable at the address `address_proc` computes from the object and the
+/// offset `sld` holds: a member of a state that the object's record points to, or of a
+/// process-wide static.
+pub(super) const fn through(address_proc: SaveLoadAddrProc, mut sld: SaveLoad) -> SaveLoad {
+    sld.base.address_proc = Some(address_proc);
+    sld
+}
+
+/// `SLE_CONDSSTR`: a string at `offset` of its object, a `Vec<u8>`, saved between `from` and
+/// `to`.
+pub(super) const fn sle_condsstr(
+    name: &'static [u8],
+    offset: usize,
+    conv: VarTypes,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    entry(name, SaveLoadType::SL_STDSTR, offset, conv, from, to)
+}
+
+/// `SLE_CONDREFLIST`: a list of references of type `rt` at `offset` of its object, a
+/// `VecDeque` of record pointers, saved between `from` and `to`.
+pub(super) const fn sle_condreflist(
+    name: &'static [u8],
+    offset: usize,
+    rt: super::SLRefType,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    entry(
+        name,
+        SaveLoadType::SL_REFLIST,
+        offset,
+        VarTypes(rt.0 as u16),
+        from,
+        to,
+    )
+}
+
+/// `SLE_CONDVECTOR`: a `Vec` at `offset` of its object, of elements of the memory type of
+/// `conv`, saved between `from` and `to`.
+pub(super) const fn sle_condvector(
+    name: &'static [u8],
+    offset: usize,
+    conv: VarTypes,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    entry(name, SaveLoadType::SL_VECTOR, offset, conv, from, to)
+}
+
+/// `SLE_SAVEBYTE`: the byte at `offset` of its object, which a save writes to identify the
+/// object's type and a load reads itself.
+pub(super) const fn sle_savebyte(name: &'static [u8], offset: usize) -> SaveLoad {
+    entry(
+        name,
+        SaveLoadType::SL_SAVEBYTE,
+        offset,
+        VarTypes(0),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    )
+}
+
 /// `SLC_VAR`: the field `name` of the table, in its original position.
 pub(crate) const fn slc_var(name: &'static [u8]) -> SaveLoadCompat {
     SaveLoadCompat {

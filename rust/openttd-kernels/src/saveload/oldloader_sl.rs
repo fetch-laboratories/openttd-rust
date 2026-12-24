@@ -1,16 +1,19 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
 //! them, and converting the TTD and TTO map arrays; with `LoadOldOrder`,
-//! `LoadOldCustomString`, `LoadOldIndustry`, `LoadOldSubsidy`, `LoadTTDPatchExtraChunks` and the
-//! engine procedures.
+//! `LoadOldCustomString`, `LoadOldIndustry`, `LoadOldSubsidy`, `LoadTTDPatchExtraChunks`,
+//! `LoadOldVehicle`, `FixOldVehicles` and the engine procedures.
 //!
 //! The engines are read into the staging of `engine_sl` or, for TTO, into [`OLD_ENGINES`],
 //! from which `FixTTOEngines` fills the staging. No address of a staged engine is kept across
 //! a call that can append to the staging.
 //!
-//! The map, order, custom string, engine and extra chunk procedures stand in the native `main_chunk` as their
-//! own exports; the native
-//! procedures that still call `ReadTTDPatchFlags`, `FixTTDMapArray` and `FixTTOMapArray` call
+//! A vehicle's record is live from its allocation on, and its fields are read and written in
+//! place between the reads of the file.
+//!
+//! The map, order, custom string, engine, vehicle and extra chunk procedures stand in the native
+//! `main_chunk` as their own exports. `LoadTTDMain` and `LoadTTOMain`, which are still native,
+//! call `FixTTDMapArray`, `FixTTOMapArray`, `FixTTOEngines` and `FixOldVehicles` through
 //! their exports where the original calls them. Each body reads and writes the map through
 //! one `map_func::World`. The old loader allocates the map before the first part only for TTO,
 //! through `Map::Allocate` in `LoadOldMapPart1`, before that body builds its `World`; nothing
@@ -21,15 +24,22 @@
 use super::SavegameType;
 use super::engine_sl::get_temp_data_engine;
 use super::oldloader::{
-    LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_THREW, OLD_MAP_SIZE, OldChunkStatus, State, Threw,
-    read_uint16, read_uint32,
+    LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_FAILED, OLD_CHUNK_THREW, OLD_MAP_SIZE, OldChunkStatus,
+    State, Threw, read_uint16, read_uint32,
 };
 use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
 use super::strings_sl::{copy_from_old_name, remap_old_string_id};
-use crate::bitmath_func::{gb, gb_u8, has_bit, sb_u16};
+use super::vehicle_sl::{append_packet, new_vehicle_at};
+use crate::base_station_base::{self, Station};
+use crate::bitmath_func::{clr_bit8, gb, gb_u8, has_bit, sb_u16, set_bit8};
+use crate::cargo_storage::CargoPacket;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
+use crate::cargopacket::CARGOPACKET_POOL;
 use crate::company_type::{CompanyID, CompanyMask, Owner};
 use crate::debug::debug;
+use crate::direction_type::Direction;
+use crate::disaster::DisasterVehicle;
+use crate::effect::EffectVehicle;
 use crate::engine::{ENGINE_COUNTS, Lifecycle, calc_engine_reliability, startup_one_engine};
 use crate::engine_type::{EngineFlag, EngineFlags, EngineID};
 use crate::game_state::GameState;
@@ -44,21 +54,36 @@ use crate::industry_type::{
 };
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::map_func::{Map, World};
-use crate::order_type::OrderType;
-use crate::services::Services;
+use crate::math::is_inside_mm;
+use crate::order_type::{OrderType, VehicleOrderID};
+use crate::orders::{consist, make_dummy};
+use crate::raw_field::{read_field, write_field};
+use crate::road::Part;
+use crate::roadveh::RoadVehicleStates;
+use crate::services::{ByteSpan, Services};
+use crate::ship_control::Ship;
 use crate::source_type::SourceID;
+use crate::station_type::StationID;
 use crate::strings_type::StringID;
 use crate::subsidy_base::{SUBSIDY_POOL, Subsidy};
 use crate::subsidy_type::SubsidyID;
+use crate::table::strings::{
+    STR_SV_AIRCRAFT_NAME, STR_SV_EMPTY, STR_SV_ROAD_VEHICLE_NAME, STR_SV_SHIP_NAME,
+    STR_SV_TRAIN_NAME,
+};
 use crate::tile_map::set_tile_type;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::{
     CalendarDate, CalendarTime, CalendarYear, convert_date_to_ymd, convert_ymd_to_date,
 };
 use crate::timer_game_common::{calendar_date, set_calendar_date};
-use crate::timer_game_economy::EconomyYear;
-use crate::vehicle::EngineRef;
-use crate::vehicle_type::VehicleType;
+use crate::timer_game_economy::{EconomyDate, EconomyYear};
+use crate::track_type::TrackBits;
+use crate::train::{Handle, TrainForceProceeding};
+use crate::vehicle::{EngineRef, VehicleRef};
+use crate::vehicle_base::{VehStates, get_if_valid, pool_id, vehicles};
+use crate::vehicle_func::is_company_buildable_vehicle_type;
+use crate::vehicle_type::{VehicleID, VehicleType};
 
 /// `FixOldMapArray`.
 fn fix_old_map_array(ls: State, w: &World<'_>) {
@@ -1010,14 +1035,504 @@ fn load_old_engine_name(ls: State, num: i32) -> Result<(), Threw> {
     Ok(())
 }
 
-/// `ReadTTDPatchFlags`, which `LoadOldVehicle` and `LoadTTDPatchExtraChunks` call.
-///
-/// # Safety
-/// `ls` is the live state of the running load.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_oldloader_read_ttdpatch_flags(ls: *mut LoadgameState) {
-    read_ttdpatch_flags(State(ls));
+/// The bytes of a row of `vehicle_chunk` after the type, in a TTO and in a TTD savegame.
+const OLD_VEHICLE_SIZE: usize = 127;
+
+/// What a row of `vehicle_chunk` stores outside the vehicle: the original's statics, all of
+/// which every row reads.
+struct OldVehicle {
+    /// `_old_order_ptr`.
+    order_ptr: u32,
+    /// `_old_order`.
+    order: u16,
+    /// `_old_next_ptr`.
+    next_ptr: u16,
+    /// `_old_string_id`.
+    string_id: u16,
+    /// `_cargo_count`.
+    cargo_count: u16,
+    /// `_cargo_source`.
+    cargo_source: u8,
+    /// `_cargo_periods`.
+    cargo_periods: u8,
+}
+
+/// Read and drop `count` bytes.
+fn skip(ls: State, count: usize) -> Result<(), Threw> {
+    for _ in 0..count {
+        ls.read_byte()?;
+    }
+    Ok(())
+}
+
+/// `LoadOldVehicleUnion` for the new vehicle `v`: the fields of its type. False when they were
+/// not 10 bytes.
+fn load_old_vehicle_union(ls: State, v: VehicleRef) -> Result<bool, Threw> {
+    let temp = ls.total_read();
+
+    match v.r#type() {
+        VehicleType::VEH_TRAIN => {
+            let train = Handle::from_vehicle(v);
+            train.set_track(TrackBits::from_underlying(ls.read_byte()?));
+            train.set_force_proceed(TrainForceProceeding::from_underlying(ls.read_byte()?));
+            train.set_crash_anim_pos(read_uint16(ls)?);
+            skip(ls, 1)?; // railtype
+            skip(ls, 5)?; // Junk
+        }
+        VehicleType::VEH_ROAD => {
+            let road = Part::of(v);
+            road.set_state(ls.read_byte()?);
+            road.set_frame(ls.read_byte()?);
+            road.set_blocked_ctr(read_uint16(ls)?);
+            road.set_overtaking(ls.read_byte()?);
+            road.set_overtaking_ctr(ls.read_byte()?);
+            road.set_crashed_ctr(read_uint16(ls)?);
+            road.set_reverse_ctr(ls.read_byte()?);
+            skip(ls, 1)?; // Junk
+        }
+        VehicleType::VEH_SHIP => {
+            Ship::from_vehicle(v).set_state(TrackBits::from_underlying(ls.read_byte()?));
+            skip(ls, 9)?; // Junk
+        }
+        VehicleType::VEH_AIRCRAFT => {
+            let aircraft = crate::aircraft::Vehicle::of(v);
+            aircraft.set_pos(ls.read_byte()?);
+            aircraft.set_targetairport(StationID::from_base(u16::from(ls.read_byte()?)));
+            aircraft.set_crashed_counter(read_uint16(ls)?);
+            aircraft.set_state(ls.read_byte()?);
+            skip(ls, 5)?; // Junk
+        }
+        VehicleType::VEH_EFFECT => {
+            let effect = EffectVehicle::of(v);
+            effect.set_animation_state(read_uint16(ls)?);
+            effect.set_animation_substate(ls.read_byte()?);
+            skip(ls, 7)?; // Junk
+        }
+        VehicleType::VEH_DISASTER => {
+            // `OC_UINT16` stores 16 bits in each 32-bit member; the high half stays.
+            let disaster = DisasterVehicle::of(v);
+            let high = disaster.image_override() & 0xFFFF_0000;
+            disaster.set_image_override(high | u32::from(read_uint16(ls)?));
+            let high = disaster.big_ufo_destroyer_target().base() & 0xFFFF_0000;
+            disaster.set_big_ufo_destroyer_target(VehicleID::from_base(
+                high | u32::from(read_uint16(ls)?),
+            ));
+            skip(ls, 6)?; // Junk
+        }
+        _ => return Err(Threw), // "Invalid vehicle type"
+    }
+
+    /* This chunk size should always be 10 bytes */
+    if ls.total_read().wrapping_sub(temp) != 10 {
+        debug!(
+            oldloader,
+            0, "Assert failed in VehicleUnion: invalid chunk size"
+        );
+        return Ok(false);
+    }
+
+    Ok(true)
+}
+
+/// `LoadChunk(ls, v, vehicle_chunk)` for the new vehicle `v`: the fields in their order, with
+/// the TTD and TTO alternatives. `None` when the union returns false. A read that throws leaves
+/// the fields read before it.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "`OC_FILE_U16 | OC_VAR_U8` and the signed file types of `vehicle_chunk`"
+)]
+fn load_old_vehicle_row(ls: State, v: VehicleRef) -> Result<Option<OldVehicle>, Threw> {
+    let tto = ls.savegame_type() == SavegameType::SGT_TTO;
+    // `OC_TTO | OC_FILE_U8 | OC_VAR_U16` and `OC_TTD | OC_UINT16`.
+    let read_wider = || {
+        if tto {
+            ls.read_byte().map(u16::from)
+        } else {
+            read_uint16(ls)
+        }
+    };
+    let consist = consist(v);
+
+    v.set_subtype(ls.read_byte()?);
+
+    skip(ls, 2)?; // Hash, calculated automatically
+    skip(ls, 2)?; // Index, calculated automatically
+
+    let order_ptr = read_uint32(ls)?;
+    let order = read_uint16(ls)?;
+
+    skip(ls, 1)?; // num_orders, now calculated
+    consist.set_cur_implicit_order_index(VehicleOrderID::from_base(ls.read_byte()?));
+    v.set_dest_tile(TileIndex::from_base(u32::from(read_uint16(ls)?)));
+    v.set_load_unload_ticks(read_uint16(ls)?);
+    v.set_date_of_last_service(EconomyDate::from_base(i32::from(read_uint16(ls)?)));
+    consist.set_service_interval(read_uint16(ls)?);
+    v.set_last_station_visited(StationID::from_base(u16::from(ls.read_byte()?)));
+    if !tto {
+        v.set_tick_counter(ls.read_byte()?);
+    }
+    skip(ls, if tto { 1 } else { 2 })?; // max_speed, now it is calculated.
+
+    v.set_x_pos(i32::from(read_uint16(ls)?));
+    v.set_y_pos(i32::from(read_uint16(ls)?));
+    v.set_z_pos(i32::from(ls.read_byte()?));
+    v.set_direction(Direction::from_underlying(ls.read_byte()?));
+    skip(ls, 2)?; // x_offs and y_offs, calculated automatically
+    skip(ls, 2)?; // x_extent and y_extent, calculated automatically
+    skip(ls, 1)?; // z_extent, calculated automatically
+
+    v.set_owner(Owner::from_base(ls.read_byte()?));
+    v.set_tile(TileIndex::from_base(u32::from(read_uint16(ls)?)));
+    v.set_first_sprite(u32::from(read_uint16(ls)?));
+
+    skip(ls, 8)?; // Vehicle sprite box, calculated automatically
+
+    v.set_vehstatus(VehStates::from_base(read_uint16(ls)? as u8));
+    v.set_cur_speed(read_wider()?);
+    v.set_subspeed(ls.read_byte()?);
+    v.set_acceleration(ls.read_byte()?);
+    v.set_progress(ls.read_byte()?);
+
+    v.set_cargo_type(CargoType::from_base(ls.read_byte()?));
+    v.set_cargo_cap(read_wider()?);
+    let cargo_count = read_wider()?;
+    let cargo_source = ls.read_byte()?;
+    let cargo_periods = ls.read_byte()?;
+
+    if tto {
+        v.set_tick_counter(ls.read_byte()?);
+    }
+
+    v.set_age(CalendarDate::from_base(i32::from(read_uint16(ls)?)));
+    v.set_max_age(CalendarDate::from_base(i32::from(read_uint16(ls)?)));
+    v.set_build_year(CalendarYear::from_base(i32::from(ls.read_byte()?)));
+    v.set_unitnumber(u16::from(ls.read_byte()?));
+
+    v.set_engine_type(EngineID::from_base(read_wider()?));
+
+    v.set_spritenum(ls.read_byte()?);
+    v.set_day_counter(ls.read_byte()?);
+
+    v.set_breakdowns_since_last_service(ls.read_byte()?);
+    v.set_breakdown_ctr(ls.read_byte()?);
+    v.set_breakdown_delay(ls.read_byte()?);
+    v.set_breakdown_chance(ls.read_byte()?);
+
+    if tto {
+        skip(ls, 1)?;
+    }
+
+    v.set_reliability(read_uint16(ls)?);
+    v.set_reliability_spd_dec(read_uint16(ls)?);
+
+    v.set_profit_this_year(i64::from(read_uint32(ls)? as i32));
+    v.set_profit_last_year(i64::from(read_uint32(ls)? as i32));
+
+    let next_ptr = read_uint16(ls)?;
+
+    v.set_value(i64::from(read_uint32(ls)?));
+
+    let string_id = read_uint16(ls)?;
+
+    if !load_old_vehicle_union(ls, v)? {
+        return Ok(None);
+    }
+
+    skip(ls, if tto { 24 } else { 20 })?; // junk (TTDPatch has some data in it)
+
+    Ok(Some(OldVehicle {
+        order_ptr,
+        order,
+        next_ptr,
+        string_id,
+        cargo_count,
+        cargo_source,
+        cargo_periods,
+    }))
+}
+
+/// The conversion of a loaded TTO vehicle in `LoadOldVehicle`: false when a train's sprite set
+/// is unknown.
+fn convert_tto_vehicle(v: VehicleRef) -> bool {
+    v.set_refit_cap(v.cargo_cap());
+
+    let mut sprite = v.first_sprite();
+    let is_inside_mm = |min, max| is_inside_mm(sprite as usize, min, max);
+    /* no need to override other sprites */
+    if is_inside_mm(1460, 1465) {
+        sprite += 580; // aircraft smoke puff
+    } else if is_inside_mm(2096, 2115) {
+        sprite += 977; // special effects part 1
+    } else if is_inside_mm(2396, 2436) {
+        sprite += 1305; // special effects part 2
+    } else if is_inside_mm(2516, 2539) {
+        sprite += 1385; // rotor or disaster-related vehicles
+    }
+    v.set_first_sprite(sprite);
+
+    match v.r#type() {
+        VehicleType::VEH_TRAIN => {
+            const SPRITESET_RAIL: [u8; 41] = [
+                0, 2, 4, 4, 8, 10, 12, 14, 16, 18, 20, 22, 40, 42, 44, 46, 48, 52, 54, 66, 68, 70,
+                72, 74, 76, 78, 80, 82, 84, 86, 120, 122, 124, 126, 128, 130, 132, 134, 136, 138,
+                140,
+            ];
+            let Some(&spritenum) = SPRITESET_RAIL.get(usize::from(v.spritenum() / 2)) else {
+                return false;
+            };
+            v.set_spritenum(spritenum); // adjust railway sprite set offset
+        }
+
+        VehicleType::VEH_ROAD => {
+            if v.spritenum() >= 22 {
+                v.set_spritenum(v.spritenum().wrapping_add(12));
+            }
+        }
+
+        VehicleType::VEH_SHIP => {
+            v.set_spritenum(v.spritenum().wrapping_add(2));
+
+            match v.spritenum() {
+                // oil tanker && cargo type != oil
+                2 if v.cargo_type() != CargoType::from_base(3) => {
+                    v.set_spritenum(0); // make it a coal/goods ship
+                }
+                // passenger ship && cargo type == mail
+                4 if v.cargo_type() == CargoType::from_base(2) => {
+                    v.set_spritenum(0); // make it a mail ship
+                }
+                _ => {}
+            }
+        }
+
+        _ => {}
+    }
+    true
+}
+
+/// The conversion of a TTO vehicle's `_old_string_id` in `LoadOldVehicle`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original stores each StringID in the uint16_t _old_string_id"
+)]
+fn remap_tto_vehicle_name(string_id: u16) -> u16 {
+    match string_id {
+        0x0000 => 0,                                      // empty (invalid vehicles)
+        0x0006 => STR_SV_EMPTY.base() as u16,             // empty (special vehicles)
+        0x8495 => STR_SV_TRAIN_NAME.base() as u16,        // "Train X"
+        0x8842 => STR_SV_ROAD_VEHICLE_NAME.base() as u16, // "Road Vehicle X"
+        0x8C3B => STR_SV_SHIP_NAME.base() as u16,         // "Ship X"
+        0x9047 => STR_SV_AIRCRAFT_NAME.base() as u16,     // "Aircraft X"
+        custom => custom.wrapping_add(0x2A00),            // custom name
+    }
+}
+
+/// `RemapOrderIndex`.
+fn remap_order_index(ls: State, x: u32) -> u32 {
+    if ls.savegame_type() == SavegameType::SGT_TTO {
+        x.wrapping_sub(0x1AC4) / 2
+    } else {
+        x.wrapping_sub(0x1C18) / 2
+    }
+}
+
+/// The vehicle type of an old savegame's type byte: none for an empty row, an error for a
+/// type the game does not have.
+fn old_vehicle_type(tto: bool, byte: u8) -> Result<Option<VehicleType>, ()> {
+    Ok(Some(match (tto, byte) {
+        (_, 0x00) => return Ok(None), // VEH_INVALID
+        (true, 0x20 | 0x25) | (false, 0x10) => VehicleType::VEH_TRAIN, // 0x25 is MONORAIL
+        (true, 0x21) | (false, 0x11) => VehicleType::VEH_ROAD,
+        (true, 0x22) | (false, 0x12) => VehicleType::VEH_SHIP,
+        (true, 0x23) | (false, 0x13) => VehicleType::VEH_AIRCRAFT,
+        (true, 0x24) | (false, 0x14) => VehicleType::VEH_EFFECT,
+        (true, 0x26) | (false, 0x15) => VehicleType::VEH_DISASTER,
+        _ => return Err(()),
+    }))
+}
+
+/// `LoadOldVehicle`: load the vehicles of an old style savegame, `num` of the table's rows
+/// times the vehicle multiplier. False where the original returns false.
+#[expect(
+    unsafe_code,
+    reason = "reads the clock table, a station and the live vehicle's states"
+)]
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "the uint32_t _current_vehicle_id takes an int expression"
+)]
+fn load_old_vehicle(ls: State, num: i32) -> Result<bool, Threw> {
+    /* Read the TTDPatch flags, because we need some info from it */
+    read_ttdpatch_flags(ls);
+
+    let tto = ls.savegame_type() == SavegameType::SGT_TTO;
+    // SAFETY: The table names the process-lifetime clock table.
+    let scheduler = unsafe { &*ls.services().clock }.scheduler();
+    for i in 0..u32::from(ls.vehicle_multiplier()) {
+        let current_vehicle_id =
+            (num.wrapping_mul(i32::from(ls.vehicle_multiplier())) as u32).wrapping_add(i);
+
+        /* Read the vehicle type and allocate the right vehicle */
+        let kind = match old_vehicle_type(tto, ls.read_byte()?) {
+            Ok(Some(kind)) => kind,
+            Ok(None) => {
+                skip(ls, OLD_VEHICLE_SIZE)?;
+                continue;
+            }
+            Err(()) if tto => return Ok(false),
+            Err(()) => return Err(Threw), // "Invalid vehicle type"
+        };
+        let Ok(v) = new_vehicle_at(scheduler, kind, VehicleID::from_base(current_vehicle_id))
+        else {
+            return Err(Threw);
+        };
+
+        let Some(row) = load_old_vehicle_row(ls, v)? else {
+            return Ok(false);
+        };
+
+        let name = if tto {
+            if !convert_tto_vehicle(v) {
+                return Ok(false);
+            }
+            StringID::from_base(u32::from(remap_tto_vehicle_name(row.string_id)))
+        } else {
+            remap_old_string_id(StringID::from_base(u32::from(row.string_id)))
+        };
+        ls.set_vehicle_name(current_vehicle_id as usize, name);
+
+        /* This should be consistent, else we have a big problem... */
+        if !tto && v.index() != VehicleID::from_base(current_vehicle_id) {
+            debug!(oldloader, 0, "Loading failed - vehicle-array is invalid");
+            return Ok(false);
+        }
+
+        let r = v.0.as_ptr();
+        if row.order_ptr != 0 && row.order_ptr != 0xFFFF_FFFF {
+            let max = if tto { 3000 } else { 5000 };
+            let old_id = remap_order_index(ls, row.order_ptr);
+            if old_id < max {
+                let orders = read_field!(r, orders);
+                write_field!(orders, old_orders, old_id + 1);
+            }
+        }
+        let order = unpack_old_order(row.order);
+        // SAFETY: The live vehicle's current order, which nothing else borrows.
+        unsafe { &mut *v.current_order_pointer() }
+            .edit()
+            .assign_order(order.view());
+
+        if kind == VehicleType::VEH_DISASTER {
+            DisasterVehicle::of(v).set_state(order.view().get_destination().base());
+        }
+
+        // The record link holds the next vehicle's index until `fix_old_vehicles`.
+        write_field!(
+            r,
+            next,
+            std::ptr::without_provenance_mut(usize::from(row.next_ptr))
+        );
+
+        if row.cargo_count != 0 && CARGOPACKET_POOL.can_allocate(1) {
+            let source = if row.cargo_source == 0xFF {
+                StationID::Invalid
+            } else {
+                StationID::from_base(u16::from(row.cargo_source))
+            };
+            let source_xy = if source == StationID::Invalid {
+                TileIndex::from_base(0)
+            } else {
+                base_station_base::xy(Station::get(ls.shared(), source))
+            };
+            let cp = CargoPacket::create_loaded(
+                ls.shared(),
+                row.cargo_count,
+                u16::from(row.cargo_periods),
+                source,
+                source_xy,
+                0,
+            );
+            append_packet(v, cp);
+        }
+    }
+
+    Ok(true)
+}
+
+/// `FixOldVehicles`: convert the old style vehicles into something that resembles the old new
+/// style savegames. Then `AfterLoadGame` can handle the rest of the conversion.
+#[expect(
+    unsafe_code,
+    reason = "reads the clock table and edits the live vehicles in place"
+)]
+fn fix_old_vehicles(ls: State) {
+    let w = World::new(ls.shared());
+    // SAFETY: The table names the process-lifetime clock table.
+    let scheduler = unsafe { &*ls.services().clock }.scheduler();
+    for v in vehicles(ls.shared()) {
+        /* The old loader parks the next index, which is 16 bits wide, in the record link until here. */
+        let r = v.0.as_ptr();
+        let next = read_field!(r, next).addr();
+        let next = if next == 0xFFFF {
+            None
+        } else {
+            get_if_valid(scheduler.pool(), pool_id(next))
+        };
+        write_field!(r, next, next.map_or(std::ptr::null_mut(), |u| u.0.as_ptr()));
+
+        /* For some reason we need to correct for this */
+        match v.spritenum() {
+            0xfd => {}
+            0xff => v.set_spritenum(0xfe),
+            spritenum => v.set_spritenum(spritenum >> 1),
+        }
+
+        /* Vehicle-subtype is different in TTD(Patch) */
+        if v.r#type() == VehicleType::VEH_EFFECT {
+            v.set_subtype(v.subtype() >> 1);
+        }
+
+        let name = copy_from_old_name(ls.vehicle_name(crate::pool::PoolId::index(v.index())));
+        v.set_name(ByteSpan::of(&name));
+
+        /* We haven't used this bit for stations for ages */
+        if v.r#type() == VehicleType::VEH_ROAD {
+            let rv = Part::of(v);
+            let mut state = rv.state();
+            if state != RoadVehicleStates::RVSB_IN_DEPOT.to_underlying()
+                && state != RoadVehicleStates::RVSB_WORMHOLE.to_underlying()
+            {
+                clr_bit8(&mut state, 2);
+                let tile = v.tile();
+                if w.kind(tile) == TileType::MP_STATION && World::byte(w.types.m5(tile)) >= 168 {
+                    /* Update the vehicle's road state to show we're in a drive through road stop. */
+                    set_bit8(
+                        &mut state,
+                        RoadVehicleStates::RVS_IN_DT_ROAD_STOP.to_underlying(),
+                    );
+                }
+                rv.set_state(state);
+            }
+        }
+
+        /* The subtype should be 0, but it sometimes isn't :( */
+        if v.r#type() == VehicleType::VEH_ROAD || v.r#type() == VehicleType::VEH_SHIP {
+            v.set_subtype(0);
+        }
+
+        /* Sometimes primary vehicles would have a nothing (invalid) order
+         * or vehicles that could not have an order would still have a
+         * (loading) order which causes assertions and the like later on.
+         */
+        if !is_company_buildable_vehicle_type(v.r#type())
+            || (v.is_primary_vehicle() && v.current_order().is_type(OrderType::OT_NOTHING))
+        {
+            make_dummy(v);
+        }
+
+        /* Shared orders are fixed in AfterLoadVehicles now */
+    }
 }
 
 /// `FixTTDMapArray`, which `LoadTTDMain` calls.
@@ -1135,6 +1650,27 @@ pub extern "C" fn openttd_rust_oldloader_load_old_subsidy(
     load_old_subsidy(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
 }
 
+/// `LoadOldVehicle`, the `main_chunk` procedure; `num` is the table's row.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_vehicle(
+    ls: *mut LoadgameState,
+    num: i32,
+) -> OldChunkStatus {
+    match load_old_vehicle(State(ls), num) {
+        Ok(true) => OLD_CHUNK_DONE,
+        Ok(false) => OLD_CHUNK_FAILED,
+        Err(Threw) => OLD_CHUNK_THREW,
+    }
+}
+
+/// `FixOldVehicles`, which `LoadTTDMain` and `LoadTTOMain` call.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_fix_old_vehicles(ls: *mut LoadgameState) {
+    fix_old_vehicles(State(ls));
+}
+
 /// `LoadOldEngineName`, the `main_chunk` procedure; `num` is the engine's index.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -1148,6 +1684,7 @@ pub extern "C" fn openttd_rust_oldloader_load_old_engine_name(
 #[cfg(test)]
 mod tests {
     use super::super::oldloader::{BUFFER_SIZE, OldLoaderServices};
+    use super::super::vehicle_sl::tests::{Vehicles, vehicle, vehicle_next};
     use super::*;
     use crate::map_func::fixture::TestMap;
 
@@ -1775,5 +2312,657 @@ mod tests {
                 (5, 9, 0, Colours::COLOUR_GREY),
             ]
         );
+    }
+
+    /// One row of `vehicle_chunk` in a savegame, by the members the cases vary.
+    #[derive(Clone, Copy, Default)]
+    struct VehicleRow {
+        kind: u8,
+        subtype: u8,
+        order_ptr: u32,
+        order: u16,
+        tile: u16,
+        sprite: u16,
+        cargo_type: u8,
+        /// `_cargo_count` and `_cargo_source`.
+        cargo: (u8, u8),
+        spritenum: u8,
+        next: u16,
+        string_id: u16,
+        union: [u8; 10],
+    }
+
+    impl VehicleRow {
+        /// The row's 128 bytes in the TTO or the TTD format, with 0xEE in the junk.
+        fn bytes(&self, tto: bool) -> Vec<u8> {
+            let mut data = vec![self.kind, self.subtype];
+            data.extend([0xEE; 4]); // hash, index
+            data.extend(self.order_ptr.to_le_bytes());
+            data.extend(self.order.to_le_bytes());
+            data.extend([0xEE, 7]); // num_orders, cur_implicit_order_index
+            for word in [0x0102_u16, 0x9304, 0x8506, 0x9708] {
+                data.extend(word.to_le_bytes()); // dest_tile, load_unload_ticks, service, interval
+            }
+            data.push(9); // last_station_visited
+            data.extend(if tto { &[0xEE][..] } else { &[10, 0xEE, 0xEE] }); // tick, max_speed
+            data.extend([0x0B, 0x81, 0x0C, 0x82, 0xF0, 3]); // x_pos, y_pos, z_pos, direction
+            data.extend([0xEE; 5]);
+            data.push(4); // owner
+            data.extend(self.tile.to_le_bytes());
+            data.extend(self.sprite.to_le_bytes());
+            data.extend([0xEE; 8]);
+            data.extend([0x21, 0x01]); // vehstatus
+            // A value of two bytes in TTD and of one in TTO.
+            let wider = |low: u8, high: u8| {
+                if tto { vec![low] } else { vec![low, high] }
+            };
+            data.extend(wider(0xC8, 0x0E)); // cur_speed
+            data.extend([16, 17, 18, self.cargo_type]); // subspeed, acceleration, progress
+            data.extend(wider(0x90, 0x01)); // cargo_cap
+            data.extend(wider(self.cargo.0, 0));
+            data.extend([self.cargo.1, 19]); // _cargo_source, _cargo_periods
+            if tto {
+                data.push(10); // tick_counter
+            }
+            data.extend([0x14, 0x90, 0x15, 0x91, 22, 23]); // age, max_age, build_year, unitnumber
+            data.extend(wider(0x60, 0x01)); // engine_type
+            data.extend([self.spritenum, 25, 26, 27, 28, 29]); // day_counter, breakdowns
+            if tto {
+                data.push(0xEE);
+            }
+            data.extend([0x1E, 0xF0, 0x1F, 0xF1]); // reliability, reliability_spd_dec
+            data.extend((-32_i32).to_le_bytes());
+            data.extend((-33_i32).to_le_bytes());
+            data.extend(self.next.to_le_bytes());
+            data.extend(0xF000_0022_u32.to_le_bytes()); // value
+            data.extend(self.string_id.to_le_bytes());
+            data.extend(self.union);
+            data.extend(vec![0xEE; if tto { 24 } else { 20 }]);
+            assert_eq!(data.len(), 1 + OLD_VEHICLE_SIZE);
+            data
+        }
+    }
+
+    /// The fixture of an old savegame's vehicles: their pools, a map with a drive-through stop at
+    /// tile 10 and an ordinary stop at tile 11, station 5 at tile 77 and the custom names 1 to 8.
+    struct OldVehicles {
+        vehicles: Vehicles,
+        _codec: super::super::test_codec::TestCodec,
+        _map: TestMap,
+        _stations: crate::test_kit::TestStations,
+        shared: &'static Services,
+    }
+
+    impl OldVehicles {
+        fn new() -> Self {
+            let vehicles = Vehicles::new();
+            let codec = super::super::test_codec::TestCodec::new(
+                super::super::SaveLoadVersion::SL_MIN_VERSION,
+            );
+            let map = TestMap::new(6, 6);
+            let mut stations = crate::test_kit::TestStations::new();
+            stations.add(StationID::from_base(5), |st| {
+                base_station_base::set_xy(st, TileIndex::from_base(77));
+            });
+            let shared = crate::test_kit::leak(Services {
+                map: crate::map_func::fixture::statics(),
+                station_pool: stations.slot(),
+                vehicle_next,
+                ..crate::test_tables::SHARED
+            });
+            let w = World::new(shared);
+            for (tile, m5) in [(10, 168), (11, 167)].map(|(t, m5)| (TileIndex::from_base(t), m5)) {
+                let _ = w
+                    .types
+                    .set_kind(tile, TileType::MP_STATION.to_underlying() << 4);
+                let _ = w.types.set_m5(tile, m5);
+            }
+            super::super::strings_sl::initialize_old_names();
+            super::super::strings_sl::with_old_names(|names| {
+                for (i, name) in names.iter_mut().enumerate().take(9).skip(1) {
+                    *name = format!("Name {i}").into_bytes();
+                }
+            });
+            Self {
+                vehicles,
+                _codec: codec,
+                _map: map,
+                _stations: stations,
+                shared,
+            }
+        }
+
+        /// `f` with the state of a load of `rows` in the format of `savegame_type`, whose flags
+        /// are read.
+        fn load<R>(
+            &self,
+            mut savegame_type: SavegameType,
+            rows: &[VehicleRow],
+            f: impl FnOnce(State) -> R,
+        ) -> R {
+            let clock = crate::timer_game_common::ClockServices {
+                scheduler: self.vehicles.scheduler,
+                ..crate::test_tables::CLOCK
+            };
+            let mut ttdp_version = 0;
+            let services = OldLoaderServices {
+                load_ttd_main: unused_main,
+                load_tto_main: unused_main,
+                clock: &raw const clock,
+                remap_town: crate::test_tables::unreachable2,
+                savegame_type: &raw mut savegame_type,
+                shared: self.shared,
+                ttdp_version: &raw mut ttdp_version,
+            };
+            let mut state = reading(&services, &[0]);
+            let mut length = 0;
+            for row in rows {
+                // One literal run of a row's 128 bytes.
+                state.buffer[length] = 127;
+                let bytes = row.bytes(savegame_type == SavegameType::SGT_TTO);
+                state.buffer[length + 1..length + 129].copy_from_slice(&bytes);
+                length += 129;
+            }
+            state.buffer_count = length as u32;
+            state.read_ttdpatch_flags = true;
+            let ls = State(&raw mut state);
+            ls.resize_vehicle_names(rows.len());
+            let result = f(ls);
+            ls.resize_vehicle_names(0);
+            result
+        }
+    }
+
+    impl Drop for OldVehicles {
+        fn drop(&mut self) {
+            super::super::strings_sl::reset_old_names();
+        }
+    }
+
+    /// Load `rows` and convert the vehicles, checking between the two what the row alone gives.
+    fn load_old_vehicles(savegame_type: SavegameType, rows: &[VehicleRow]) -> OldVehicles {
+        let fixture = OldVehicles::new();
+        fixture.load(savegame_type, rows, |ls| {
+            for num in 0..rows.len() {
+                assert_eq!(
+                    openttd_rust_oldloader_load_old_vehicle(ls.0, num as i32),
+                    OLD_CHUNK_DONE,
+                    "row {num}"
+                );
+            }
+            assert_eq!(ls.total_read() as usize, rows.len() * 128);
+            for (index, row) in rows.iter().enumerate() {
+                let next = vehicle(index).map(|v| read_field!(v.0.as_ptr(), next).addr());
+                let parked = (row.kind != 0).then_some(usize::from(row.next));
+                assert_eq!(next, parked, "the parked index of row {index}");
+            }
+            openttd_rust_oldloader_fix_old_vehicles(ls.0);
+        });
+        fixture
+    }
+
+    /// The vehicle row `index` made.
+    fn old_vehicle(index: usize) -> VehicleRef {
+        vehicle(index).expect("a vehicle of the row")
+    }
+
+    /// Every member all rows give the same value, in the format that reads `wider` high bytes.
+    #[expect(unsafe_code, reason = "reads the live vehicle's states")]
+    fn assert_common_members(v: VehicleRef, tto: bool) {
+        let wider = |low: u16, high: u16| if tto { low } else { high << 8 | low };
+        let consist = read_field!(v.0.as_ptr(), consist);
+        assert_eq!(read_field!(consist, cur_implicit_order_index), 7);
+        assert_eq!(read_field!(consist, service_interval), 0x9708);
+        assert_eq!(v.dest_tile().base(), 0x0102);
+        assert_eq!(v.load_unload_ticks(), 0x9304);
+        assert_eq!(v.date_of_last_service().base(), 0x8506);
+        assert_eq!(v.last_station_visited().base(), 9);
+        assert_eq!(v.tick_counter(), 10);
+        assert_eq!((v.x_pos(), v.y_pos(), v.z_pos()), (0x810B, 0x820C, 0xF0));
+        assert_eq!(v.direction(), Direction::from_underlying(3));
+        assert_eq!(v.owner().base(), 4);
+        assert_eq!(v.vehstatus(), VehStates::from_base(0x21));
+        assert_eq!(v.cur_speed(), wider(0xC8, 0x0E));
+        assert_eq!((v.subspeed(), v.acceleration(), v.progress()), (16, 17, 18));
+        assert_eq!(v.cargo_cap(), wider(0x90, 0x01));
+        // Only a TTO load sets the refit capacity.
+        assert_eq!(v.refit_cap(), if tto { 0x90 } else { 0 });
+        assert_eq!((v.age().base(), v.max_age().base()), (0x9014, 0x9115));
+        assert_eq!((v.build_year().base(), v.unitnumber()), (22, 23));
+        assert_eq!(v.day_counter(), 25);
+        assert_eq!(v.engine_type().base(), wider(0x60, 0x01));
+        assert_eq!(v.breakdowns_since_last_service(), 26);
+        assert_eq!((v.breakdown_ctr(), v.breakdown_delay()), (27, 28));
+        assert_eq!(v.breakdown_chance(), 29);
+        assert_eq!((v.reliability(), v.reliability_spd_dec()), (0xF01E, 0xF11F));
+        assert_eq!((v.profit_this_year(), v.profit_last_year()), (-32, -33));
+        assert_eq!(v.value(), 0xF000_0022);
+    }
+
+    /// A vehicle's type, subtype, sprite number, sprite, next vehicle, name, old order and current
+    /// order's type and destination after the conversion.
+    type Converted = (
+        VehicleType,
+        u8,
+        u8,
+        u32,
+        Option<u32>,
+        Vec<u8>,
+        u32,
+        (u8, u16),
+    );
+
+    #[expect(unsafe_code, reason = "reads the live vehicle's states")]
+    fn converted(v: VehicleRef) -> Converted {
+        let r = v.0.as_ptr();
+        let orders = read_field!(r, orders);
+        (
+            v.r#type(),
+            v.subtype(),
+            v.spritenum(),
+            v.first_sprite(),
+            v.next().map(|u| u.index().base()),
+            // SAFETY: The live record's name, which nothing changes while it is copied.
+            unsafe { &(*r).name }.to_vec(),
+            read_field!(orders, old_orders),
+            (
+                read_field!(orders, current_order.r#type),
+                read_field!(orders, current_order.dest),
+            ),
+        )
+    }
+
+    /// The one packet of `v`: its count, periods, first station, source tile and feeder share.
+    #[expect(unsafe_code, reason = "reads the live vehicle's packet")]
+    fn packet(v: VehicleRef) -> Option<(u16, u16, u16, u32, i64)> {
+        // SAFETY: The live vehicle's list and its live packets, which nothing changes.
+        unsafe {
+            let packets: Vec<_> = (*v.cargo()).packets().collect();
+            assert!(packets.len() < 2);
+            packets.first().map(|&cp| {
+                let cp = *cp;
+                let source = (cp.first_station, cp.source_xy);
+                (
+                    cp.count,
+                    cp.periods_in_transit,
+                    source.0,
+                    source.1,
+                    cp.feeder_share,
+                )
+            })
+        }
+    }
+
+    /// The rows of both formats, whose type bytes are `kinds` from the train to the disaster and
+    /// whose names are the string IDs `names`; `order_base` is the address of the first order.
+    fn old_vehicle_rows(kinds: [u8; 6], order_base: u32, names: [u16; 8]) -> [VehicleRow; 9] {
+        let road = |state, tile, next| VehicleRow {
+            kind: kinds[1],
+            subtype: 1,
+            order: 0x0000, // nothing
+            tile,
+            spritenum: 30,
+            next,
+            union: [state, 40, 0x29, 0x8A, 42, 43, 0x2C, 0x8D, 45, 0xEE],
+            ..VehicleRow::default()
+        };
+        let mut rows = [
+            // A train in station 3, whose orders start at the 42nd, with cargo of station 5.
+            VehicleRow {
+                kind: kinds[0],
+                subtype: 1,
+                order_ptr: order_base + 2 * 41,
+                order: 0x0321,
+                tile: 1,
+                sprite: 1464,
+                cargo: (40, 5),
+                spritenum: 24,
+                next: 4,
+                union: [0x81, 2, 0x34, 0x92, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE],
+                ..VehicleRow::default()
+            },
+            // In a drive-through stop, in an ordinary stop and in a depot.
+            road(0x26, 10, 0xFFFF),
+            road(0x26, 11, 200),
+            road(0xFE, 10, 0xFFFF),
+            // A ship with no order, whose order address is one past the orders.
+            VehicleRow {
+                kind: kinds[2],
+                subtype: 9,
+                order_ptr: order_base + 2 * 5000,
+                sprite: 2115,
+                cargo_type: 1,
+                next: 0xFFFF,
+                union: [0x82, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE],
+                ..VehicleRow::default()
+            },
+            // An empty row, which holds a row's bytes all the same.
+            VehicleRow {
+                order_ptr: 1,
+                cargo: (50, 5),
+                next: 1,
+                union: [0xEE; 10],
+                ..VehicleRow::default()
+            },
+            // An aircraft with cargo of no station.
+            VehicleRow {
+                kind: kinds[3],
+                order_ptr: 0xFFFF_FFFF,
+                order: 0x0412,
+                sprite: 2435,
+                cargo: (60, 0xFF),
+                spritenum: 0xFD,
+                next: 5,
+                union: [50, 0xFE, 0x33, 0x94, 53, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE],
+                ..VehicleRow::default()
+            },
+            // An effect vehicle and a disaster, whose state is its order's destination.
+            VehicleRow {
+                kind: kinds[4],
+                subtype: 0x0B,
+                order: 0x0301,
+                sprite: 2096,
+                spritenum: 0xFF,
+                next: 0xFFFF,
+                union: [0x36, 0x97, 56, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE],
+                ..VehicleRow::default()
+            },
+            VehicleRow {
+                kind: kinds[5],
+                subtype: 3,
+                order: 0x3901,
+                sprite: 2538,
+                spritenum: 5,
+                next: 0xFFFF,
+                union: [0x3A, 0x9B, 0x3C, 0x9D, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE],
+                ..VehicleRow::default()
+            },
+        ];
+        let vehicles = rows.iter_mut().filter(|row| row.kind != 0);
+        for (row, string_id) in vehicles.zip(names) {
+            row.string_id = string_id;
+        }
+        rows
+    }
+
+    /// The members of each type's own state after the conversion, the same in both formats.
+    fn assert_type_members() {
+        let train = read_field!(old_vehicle(0).0.as_ptr(), train);
+        assert_eq!(read_field!(train, track).to_underlying(), 0x81);
+        assert_eq!(
+            read_field!(train, force_proceed),
+            TrainForceProceeding::TFP_SIGNAL
+        );
+        assert_eq!(read_field!(train, crash_anim_pos), 0x9234);
+
+        // The bit of the ordinary stops goes; a drive-through stop's tile adds its own.
+        for (index, state) in [(1, 0x62), (2, 0x22), (3, 0xFE)] {
+            let road = old_vehicle(index).road();
+            assert_eq!(
+                read_field!(road, fields.state),
+                state,
+                "road vehicle {index}"
+            );
+            assert_eq!(read_field!(road, fields.frame), 40);
+            assert_eq!(read_field!(road, fields.blocked_ctr), 0x8A29);
+            assert_eq!(read_field!(road, fields.overtaking), 42);
+            assert_eq!(read_field!(road, fields.overtaking_ctr), 43);
+            assert_eq!(read_field!(road, fields.crashed_ctr), 0x8D2C);
+            assert_eq!(read_field!(road, fields.reverse_ctr), 45);
+        }
+
+        let ship = old_vehicle(4)
+            .ship()
+            .cast::<crate::ship_control::ShipFields>();
+        assert_eq!(read_field!(ship, state).to_underlying(), 0x82);
+
+        let aircraft = old_vehicle(6).aircraft_state();
+        assert_eq!(read_field!(aircraft, pos), 50);
+        assert_eq!(read_field!(aircraft, targetairport).base(), 0xFE);
+        assert_eq!(read_field!(aircraft, crashed_counter), 0x9433);
+        assert_eq!(read_field!(aircraft, state), 53);
+
+        let effect = old_vehicle(7).effect();
+        assert_eq!(read_field!(effect, animation_state), 0x9736);
+        assert_eq!(read_field!(effect, animation_substate), 56);
+
+        let disaster = old_vehicle(8).disaster();
+        assert_eq!(read_field!(disaster, state), 0x39);
+        assert_eq!(read_field!(disaster, image_override), 0x9B3A);
+        // The 16-bit store leaves the high half of the invalid 0xFFFFF.
+        assert_eq!(read_field!(disaster, big_ufo_destroyer_target), 0xF_9D3C);
+
+        assert_eq!(packet(old_vehicle(0)), Some((40, 19, 5, 77, 0)));
+        assert_eq!(
+            packet(old_vehicle(6)),
+            Some((60, 19, StationID::Invalid.base(), 0, 0))
+        );
+        for index in [1, 2, 3, 4, 7, 8] {
+            assert_eq!(packet(old_vehicle(index)), None, "vehicle {index}");
+        }
+    }
+
+    const DUMMY: u8 = OrderType::OT_DUMMY.to_underlying();
+
+    /// `LoadOldVehicle` and `FixOldVehicles` of a TTD savegame with a vehicle of each type and an
+    /// empty row. Worked by hand from the pinned `oldloader_sl.cpp`.
+    #[test]
+    fn ttd_vehicles_load_and_convert() {
+        // Custom names, and the empty one of the special vehicles.
+        let names = [
+            0x7801, 0x7802, 0x7803, 0x7804, 0x7805, 0x7806, 0x0006, 0x0006,
+        ];
+        let rows = old_vehicle_rows([0x10, 0x11, 0x12, 0x13, 0x14, 0x15], 0x1C18, names);
+        let _fixture = load_old_vehicles(SavegameType::SGT_TTD, &rows);
+
+        assert!(vehicle(5).is_none(), "an empty row makes no vehicle");
+        for index in [0, 1, 2, 3, 4, 6, 7, 8] {
+            assert_common_members(old_vehicle(index), false);
+        }
+        assert_type_members();
+        let name = |i: u8| format!("Name {i}").into_bytes();
+        let all: Vec<Converted> = [0, 1, 2, 3, 4, 6, 7, 8]
+            .map(|index| converted(old_vehicle(index)))
+            .into();
+        assert_eq!(
+            all,
+            [
+                (
+                    VehicleType::VEH_TRAIN,
+                    1,
+                    12,
+                    1464,
+                    Some(4),
+                    name(1),
+                    42,
+                    (1, 3)
+                ),
+                // A cleared subtype is no front engine's, so a missing order stays.
+                (VehicleType::VEH_ROAD, 0, 15, 0, None, name(2), 0, (0, 0)),
+                (VehicleType::VEH_ROAD, 0, 15, 0, None, name(3), 0, (0, 0)),
+                (VehicleType::VEH_ROAD, 0, 15, 0, None, name(4), 0, (0, 0)),
+                (
+                    VehicleType::VEH_SHIP,
+                    0,
+                    0,
+                    2115,
+                    None,
+                    name(5),
+                    0,
+                    (DUMMY, 0)
+                ),
+                // The next vehicle's row was empty.
+                (
+                    VehicleType::VEH_AIRCRAFT,
+                    0,
+                    0xFD,
+                    2435,
+                    None,
+                    name(6),
+                    0,
+                    (2, 4)
+                ),
+                (
+                    VehicleType::VEH_EFFECT,
+                    5,
+                    0xFE,
+                    2096,
+                    None,
+                    vec![],
+                    0,
+                    (DUMMY, 3)
+                ),
+                (
+                    VehicleType::VEH_DISASTER,
+                    3,
+                    2,
+                    2538,
+                    None,
+                    vec![],
+                    0,
+                    (DUMMY, 0x39)
+                ),
+            ]
+        );
+    }
+
+    /// The same of a TTO savegame, with its narrower fields, its own sprites, sprite numbers and
+    /// name IDs, and a monorail train.
+    #[test]
+    fn tto_vehicles_load_and_convert() {
+        // Custom names lie 0x2A00 lower.
+        let names = [
+            0x4E01, 0x4E02, 0x4E03, 0x4E04, 0x4E05, 0x4E06, 0x0006, 0x0000,
+        ];
+        let rows = old_vehicle_rows([0x25, 0x21, 0x22, 0x23, 0x24, 0x26], 0x1AC4, names);
+        let _fixture = load_old_vehicles(SavegameType::SGT_TTO, &rows);
+
+        assert!(vehicle(5).is_none(), "an empty row makes no vehicle");
+        for index in [0, 1, 2, 3, 4, 6, 7, 8] {
+            assert_common_members(old_vehicle(index), true);
+        }
+        assert_type_members();
+        let name = |i: u8| format!("Name {i}").into_bytes();
+        let all: Vec<Converted> = [0, 1, 2, 3, 4, 6, 7, 8]
+            .map(|index| converted(old_vehicle(index)))
+            .into();
+        assert_eq!(
+            all,
+            [
+                // Sprite set 12 is 40 in TTD, halved by the conversion.
+                (
+                    VehicleType::VEH_TRAIN,
+                    1,
+                    20,
+                    2044,
+                    Some(4),
+                    name(1),
+                    42,
+                    (1, 3)
+                ),
+                (VehicleType::VEH_ROAD, 0, 21, 0, None, name(2), 0, (0, 0)),
+                (VehicleType::VEH_ROAD, 0, 21, 0, None, name(3), 0, (0, 0)),
+                (VehicleType::VEH_ROAD, 0, 21, 0, None, name(4), 0, (0, 0)),
+                // An oil tanker without oil becomes a goods ship; its sprite is one past a
+                // converted range.
+                (
+                    VehicleType::VEH_SHIP,
+                    0,
+                    0,
+                    2115,
+                    None,
+                    name(5),
+                    0,
+                    (DUMMY, 0)
+                ),
+                (
+                    VehicleType::VEH_AIRCRAFT,
+                    0,
+                    0xFD,
+                    3740,
+                    None,
+                    name(6),
+                    0,
+                    (2, 4)
+                ),
+                (
+                    VehicleType::VEH_EFFECT,
+                    5,
+                    0xFE,
+                    3073,
+                    None,
+                    vec![],
+                    0,
+                    (DUMMY, 3)
+                ),
+                (
+                    VehicleType::VEH_DISASTER,
+                    3,
+                    2,
+                    3923,
+                    None,
+                    vec![],
+                    0,
+                    (DUMMY, 0x39)
+                ),
+            ]
+        );
+    }
+
+    /// The remaining TTO conversions of a sprite number and a name: road vehicles from 22 on, the
+    /// ships by their cargo, and each default name.
+    #[test]
+    fn tto_sprite_numbers_and_default_names_are_remapped() {
+        let row = |kind, cargo_type, spritenum, string_id| VehicleRow {
+            kind,
+            cargo_type,
+            spritenum,
+            string_id,
+            ..VehicleRow::default()
+        };
+        let cases = [
+            (row(0x20, 0, 81, 0x8495), 140, STR_SV_TRAIN_NAME),
+            (row(0x21, 0, 21, 0x8842), 21, STR_SV_ROAD_VEHICLE_NAME),
+            (row(0x21, 0, 22, 0x8842), 34, STR_SV_ROAD_VEHICLE_NAME),
+            (row(0x22, 3, 0, 0x8C3B), 2, STR_SV_SHIP_NAME),
+            (row(0x22, 2, 0, 0x8C3B), 0, STR_SV_SHIP_NAME),
+            (row(0x22, 2, 2, 0x8C3B), 0, STR_SV_SHIP_NAME),
+            (row(0x22, 0, 2, 0x8C3B), 4, STR_SV_SHIP_NAME),
+            (row(0x23, 0, 7, 0x9047), 7, STR_SV_AIRCRAFT_NAME),
+            (row(0x24, 0, 7, 0x0006), 7, STR_SV_EMPTY),
+        ];
+        let fixture = OldVehicles::new();
+        fixture.load(SavegameType::SGT_TTO, &cases.map(|case| case.0), |ls| {
+            for (index, (_, spritenum, name)) in cases.into_iter().enumerate() {
+                assert_eq!(
+                    openttd_rust_oldloader_load_old_vehicle(ls.0, index as i32),
+                    OLD_CHUNK_DONE
+                );
+                assert_eq!(old_vehicle(index).spritenum(), spritenum, "row {index}");
+                assert_eq!(ls.vehicle_name(index), name, "row {index}");
+            }
+        });
+    }
+
+    /// An unknown type returns false from a TTO load and throws from a TTD one; a TTO train whose
+    /// sprite set is past the table's end returns false.
+    #[test]
+    fn unknown_old_vehicles_fail_the_load() {
+        let row = |kind, spritenum| VehicleRow {
+            kind,
+            spritenum,
+            ..VehicleRow::default()
+        };
+        for (savegame_type, row, expected) in [
+            (SavegameType::SGT_TTO, row(0x10, 0), OLD_CHUNK_FAILED),
+            (SavegameType::SGT_TTD, row(0x20, 0), OLD_CHUNK_THREW),
+            (SavegameType::SGT_TTO, row(0x20, 82), OLD_CHUNK_FAILED),
+        ] {
+            let fixture = OldVehicles::new();
+            let status = fixture.load(savegame_type, &[row], |ls| {
+                openttd_rust_oldloader_load_old_vehicle(ls.0, 0)
+            });
+            assert_eq!(status, expected);
+        }
     }
 }

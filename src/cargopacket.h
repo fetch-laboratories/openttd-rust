@@ -55,8 +55,6 @@ public:
 	std::unique_ptr<const Tcont> Packets() const;
 	void ImportPackets(const Tcont &packets);
 	uint PeriodsInTransit() const { return openttd_rust_cargo_list_periods(this->state); }
-	OpenTTDCargoListFields Export() const;
-	void ImportMeta(const OpenTTDCargoListFields &fields);
 	void InvalidateCache();
 };
 
