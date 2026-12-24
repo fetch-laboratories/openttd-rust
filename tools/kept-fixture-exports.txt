@@ -40,6 +40,7 @@ openttd_rust_override_reset_mapping | tools/simulation/override-manager-fixture.
 openttd_rust_pbs_follow | tools/simulation/pbs-console.cpp | #656
 openttd_rust_road_do_build | tools/simulation/roads-console.cpp | #565
 openttd_rust_road_stop_leave | tools/simulation/cargo-pool-fixture.hpp | #634
+openttd_rust_road_tick | tools/simulation/station-spatial-console.hpp | #634
 openttd_rust_saveload_chunk_entry | src/tests/session.cpp | #669
 openttd_rust_saveload_load_chunk | tools/simulation/saveload-codec-console.hpp | #1351
 openttd_rust_saveload_save_chunk | tools/simulation/saveload-codec-console.hpp | #1351
