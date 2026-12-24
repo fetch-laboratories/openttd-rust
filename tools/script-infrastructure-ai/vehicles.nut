@@ -121,22 +121,19 @@ function FirstEngine(type, ascending, accept) {
 	return 0xFFFF;
 }
 
-/* Whether the 4x3 tiles of a small airport at tile are flat and equally high. */
-function IsAirportFlat(tile) {
-	for (local i = 0; i < 12; i++) {
-		local t = tile + i % 4 + i / 4 * ApiMap.GetMapSizeX();
-		if (ApiTile.GetSlope(t) != ApiTile.SLOPE_FLAT || ApiTile.GetMinHeight(t) != ApiTile.GetMinHeight(tile)) return false;
-	}
-	return true;
+/* Whether an estimate of a small airport at tile succeeds. */
+function CanBuildAirport(tile) {
+	local mode = ApiTestMode();
+	return ApiAirport.BuildAirport(tile, ApiAirport.AT_SMALL, ApiStation.STATION_NEW);
 }
 
-/* A flat site for a small airport outside every town's authority, levelled where one attempt
- * is enough, or -1. */
+/* A site for a small airport outside every town's authority, levelled where one attempt makes it
+ * one, or -1. */
 function AirportSite(who) {
 	for (local tile = ApiMap.GetTileIndex(1, 1); tile < ApiMap.GetMapSize(); tile++) {
 		if (!ApiTile.IsBuildableRectangle(tile, 5, 4) || ApiTown.IsValidTown(ApiTile.GetTownAuthority(tile))) continue;
-		if (!IsAirportFlat(tile)) Command(who, "vehicle-airport-level", function() : (tile) { return ApiTile.LevelTiles(tile, tile + 4 + 3 * ApiMap.GetMapSizeX()); });
-		if (IsAirportFlat(tile)) return tile;
+		if (!CanBuildAirport(tile)) Command(who, "vehicle-airport-level", function() : (tile) { return ApiTile.LevelTiles(tile, tile + 4 + 3 * ApiMap.GetMapSizeX()); });
+		if (CanBuildAirport(tile)) return tile;
 	}
 	return -1;
 }
