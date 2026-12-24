@@ -27,7 +27,7 @@
   {
     "kind": "suppression",
     "tool": "clippy",
-    "site": "rust/openttd-kernels/src/town/record.rs | module | allow clippy::struct_field_names",
+    "site": "rust/openttd-kernels/src/town/record.rs | struct Town | allow clippy::struct_field_names",
     "before": 0,
     "after": 1,
     "reason": "Town's member larger_town keeps the original's name (town.h), and the generated C++ declaration takes its names from the record, so CITY, AfterLoadGame, the old loader and the windows read it by that name.",
