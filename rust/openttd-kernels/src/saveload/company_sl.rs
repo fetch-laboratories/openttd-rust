@@ -1071,10 +1071,6 @@ impl CompanyRow {
     }
 
     /// `_company_desc`, over the company and this row's strings.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the original's table, one entry per member"
-    )]
     fn description(&self) -> [SaveLoad; 43] {
         let [name, president_name] = self.names.addresses();
         [

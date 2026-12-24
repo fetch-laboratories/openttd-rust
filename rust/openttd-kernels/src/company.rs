@@ -1367,7 +1367,10 @@ pub(crate) fn do_startup_new_company(
         c.edit_face(|face| *face = cmf);
     }
     if randomise_face {
-        c.edit_face(|face| randomise_company_manager_face(face, s.identity.randomizer()));
+        c.edit_face(|face| {
+            s.identity
+                .with_randomizer(|r| randomise_company_manager_face(face, r));
+        });
     }
 
     (s.set_default_company_settings)(c.index(), c.settings());

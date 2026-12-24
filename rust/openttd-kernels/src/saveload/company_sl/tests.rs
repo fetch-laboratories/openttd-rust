@@ -471,5 +471,5 @@ fn loaded_faces_get_their_styles() {
     }
     // SAFETY: The identity table `fixture` leaked.
     let identity = unsafe { &*(shared.company_identity)() };
-    assert_eq!(identity.randomizer().state, expected.state);
+    assert_eq!(identity.with_randomizer(|r| r.state), expected.state);
 }

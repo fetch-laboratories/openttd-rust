@@ -1644,7 +1644,7 @@ fn company_faces(s: &Services) {
                     set_company_manager_face_style(face, style);
                 } else {
                     /* Style no longer exists, pick an entirely new face. */
-                    randomise_company_manager_face(face, identity.randomizer());
+                    identity.with_randomizer(|r| randomise_company_manager_face(face, r));
                 }
             });
         }

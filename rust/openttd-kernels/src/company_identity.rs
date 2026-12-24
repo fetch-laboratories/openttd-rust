@@ -63,16 +63,15 @@ pub struct Services {
 }
 
 impl Services {
-    /// `_random`, for one use that draws from it alone.
+    /// `draw(_random)`: `draw` reaches the randomizer only through the borrow.
     #[expect(unsafe_code, reason = "one borrow of the native randomizer")]
-    #[expect(
-        clippy::mut_from_ref,
-        reason = "the table holds the randomizer's address"
-    )]
-    pub(crate) fn randomizer(&self) -> &mut crate::random_func::Randomizer {
-        // SAFETY: The table names the live randomizer the game-state mutex serializes, and no
-        // caller holds the borrow across another draw.
-        unsafe { &mut *self.randomizer }
+    pub(crate) fn with_randomizer<R>(
+        &self,
+        draw: impl FnOnce(&mut crate::random_func::Randomizer) -> R,
+    ) -> R {
+        // SAFETY: The table names the live randomizer the game-state mutex serializes; the
+        // borrow ends with `draw`.
+        draw(unsafe { &mut *self.randomizer })
     }
     /// The engine capabilities table.
     #[allow(unsafe_code)] // One borrow of the process-lifetime table.
