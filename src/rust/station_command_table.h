@@ -30,7 +30,6 @@ struct OpenTTDStationCommandServices {
 	void (*flip_airport_closed)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(flip_airport_closed);
 	bool (*distant_join)() noexcept OPENTTD_SERVICE_DEFAULT(distant_join);
 	const OpenTTDStationAssociationServices *rail_association;
-	Train *(*last_train)(Train *) noexcept OPENTTD_SERVICE_DEFAULT(last_train);
 	const OpenTTDTrainServices *train;
 	uint32_t (*custom_rail_index)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(custom_rail_index);
 	void (*make_rail_station)(uint32_t, uint8_t, uint16_t, uint8_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_rail_station);

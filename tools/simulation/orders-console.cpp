@@ -61,7 +61,7 @@ static void ReservedDeparture()
 	 * units, reserve them through the real cargo list, then leave by SkipToOrder. */
 	bool reservation = false;
 	for (Vehicle *u : Vehicle::Iterate()) {
-		if (!u->IsPrimaryVehicle() || !FIXTURE_GET(u, CurrentOrder, current_order).IsType(OT_LOADING) || FIXTURE_FIELD(u, cargo_cap) < u->cargo.TotalCount() + 7) continue;
+		if (!u->IsPrimaryVehicle() || !FIXTURE_GET(u, CurrentOrder, current_order).IsType(OT_LOADING) || FIXTURE_FIELD(u, cargo_cap) < FIXTURE_GET(u, Cargo, cargo).TotalCount() + 7) continue;
 		Station *st = Station::Get(FIXTURE_GET(u, LastStationVisited, last_station_visited));
 		auto &cargo = st->goods[FIXTURE_FIELD(u, cargo_type)].GetOrCreateData().cargo;
 		if (!FixtureCanAllocatePackets()) std::abort();
@@ -70,11 +70,11 @@ static void ReservedDeparture()
 #ifdef WITH_RUST
 		/* StationCargoList::Reserve and VehicleCargoList::ActionCount, whose bodies are Rust's. */
 		static_assert(sizeof(StationID) == sizeof(uint16_t));
-		uint amount = openttd_rust_station_cargo_list_reserve(cargo.RustOwner(), CargoStorageServices(), 7, u->cargo.RustOwner(), reinterpret_cast<const uint16_t *>(next.data()), next.size(), FIXTURE_GET(u, Tile, tile).base());
-		auto loading = [u]() { return openttd_rust_cargo_list_action_count(u->cargo.RustOwner(), VehicleCargoList::MTA_LOAD); };
+		uint amount = openttd_rust_station_cargo_list_reserve(cargo.RustOwner(), CargoStorageServices(), 7, FIXTURE_GET(u, Cargo, cargo).RustOwner(), reinterpret_cast<const uint16_t *>(next.data()), next.size(), FIXTURE_GET(u, Tile, tile).base());
+		auto loading = [u]() { return openttd_rust_cargo_list_action_count(FIXTURE_GET(u, Cargo, cargo).RustOwner(), VehicleCargoList::MTA_LOAD); };
 #else
 		uint amount = cargo.Reserve(7, &u->cargo, next, FIXTURE_GET(u, Tile, tile));
-		auto loading = [u]() { return u->cargo.ActionCount(VehicleCargoList::MTA_LOAD); };
+		auto loading = [u]() { return FIXTURE_GET(u, Cargo, cargo).ActionCount(VehicleCargoList::MTA_LOAD); };
 #endif
 		uint waiting = cargo.AvailableCount(), reserved = cargo.ReservedCount();
 		uint load = loading();
@@ -169,9 +169,9 @@ static bool VisitsScenario(std::span<std::string_view> args)
 		if (!u->IsPrimaryVehicle() || !FIXTURE_GET(u, CurrentOrder, current_order).IsType(OT_LOADING)) continue;
 		bool any = false;
 #ifdef WITH_RUST
-		for (const Vehicle *part = u; part != nullptr; part = part->Next()) any |= openttd_rust_cargo_list_action_count(part->cargo.RustOwner(), VehicleCargoList::MTA_LOAD) > 0;
+		for (const Vehicle *part = u; part != nullptr; part = part->Next()) any |= openttd_rust_cargo_list_action_count(FIXTURE_GET(part, Cargo, cargo).RustOwner(), VehicleCargoList::MTA_LOAD) > 0;
 #else
-		for (const Vehicle *part = u; part != nullptr; part = part->Next()) any |= part->cargo.ActionCount(VehicleCargoList::MTA_LOAD) > 0;
+		for (const Vehicle *part = u; part != nullptr; part = part->Next()) any |= FIXTURE_GET(part, Cargo, cargo).ActionCount(VehicleCargoList::MTA_LOAD) > 0;
 #endif
 		if (!any) continue;
 		CheckCommand("skip", Command<CMD_SKIP_TO_ORDER>::Do(DoCommandFlag::Execute, u->index, FIXTURE_GET(u, OrderList, orders)->GetNext(FIXTURE_CONSIST(u, cur_implicit_order_index))));

@@ -175,7 +175,6 @@ impl RustChunkHandler for CapaChunkHandler {
 struct AfterLoad<'a> {
     shared: &'a Services,
     links: &'a crate::station_service::Links,
-    vehicles: &'a crate::newgrf_vehicle::Services,
 }
 
 impl<'a> AfterLoad<'a> {
@@ -186,18 +185,14 @@ impl<'a> AfterLoad<'a> {
         unsafe {
             let catchment = &*(shared.station_catchment)();
             let links = (*catchment.visits).links;
-            Self {
-                shared,
-                links,
-                vehicles: &*links.vehicle_resolver,
-            }
+            Self { shared, links }
         }
     }
 
     /// `for (Vehicle *v : Vehicle::Iterate())`, each vehicle's tile and `cargo`.
     fn for_each_vehicle(&self, mut body: impl FnMut(TileIndex, *mut VehicleCargoList)) {
-        for v in crate::vehicle_base::vehicles(self.shared, self.vehicles) {
-            body(v.tile(), v.cargo(self.vehicles));
+        for v in crate::vehicle_base::vehicles(self.shared) {
+            body(v.tile(), v.cargo());
         }
     }
 

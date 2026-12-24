@@ -70,8 +70,6 @@ pub(super) fn servicing(ind: *mut Industry, s: &Services) -> Servicing {
     }
     let shared = s.shared();
     let commands = unsafe { &*(shared.station_commands)() };
-    let vehicles = unsafe { &*commands.vehicle };
-    let grf = unsafe { &*(vehicles.newgrf)() };
     // SAFETY: The station-command table binds `airport_runtime` to the process-lifetime
     // airport table (`station_command_services.hpp`).
     let airports = unsafe { &*commands.airport_runtime };
@@ -79,7 +77,7 @@ pub(super) fn servicing(ind: *mut Industry, s: &Services) -> Servicing {
     let mut result = Servicing::Nobody;
     let mut from = 0;
     while let Some(v) = (shared.vehicle_next)(from) {
-        from = v.index(grf).base().wrapping_add(1);
+        from = v.index().base().wrapping_add(1);
         // Is it worthwhile to try this vehicle?
         if v.owner() != local_company() && !matches!(result, Servicing::Nobody) {
             continue;

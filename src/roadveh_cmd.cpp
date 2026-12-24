@@ -135,7 +135,7 @@ void RoadVehicle::GetImage(Direction direction, EngineImageType image_type, Vehi
 	assert(IsValidImageIndex<VEH_ROAD>(spritenum));
 	SpriteID sprite = direction + _roadveh_images[spritenum];
 
-	if (this->cargo.StoredCount() >= this->Record().cargo_cap / 2U) sprite += _roadveh_full_adder[spritenum];
+	if (this->GetCargo().StoredCount() >= this->Record().cargo_cap / 2U) sprite += _roadveh_full_adder[spritenum];
 
 	result->Set(sprite);
 }

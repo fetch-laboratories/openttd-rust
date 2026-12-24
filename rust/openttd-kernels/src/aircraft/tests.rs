@@ -49,12 +49,14 @@ fn aircraft_with_order(order_type: crate::order_type::OrderType) -> Vehicle {
         crate::vehicle_type::VehicleType::VEH_AIRCRAFT,
     );
     // SAFETY: The record is live and owned by the test.
-    unsafe { (*(*handle).orders).current_order.r#type = order_type.to_underlying() };
+    unsafe {
+        (*(*handle).orders).current_order.r#type = order_type.to_underlying();
+        (*handle).index = crate::vehicle_type::VehicleID::from_base(17);
+    }
     Vehicle {
         handle: handle.cast(),
         // SAFETY: As above.
         state: unsafe { (*handle).aircraft },
-        id: 17,
     }
 }
 

@@ -13,6 +13,7 @@ use crate::table::strings::{
     STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE, STR_ERROR_TOO_MANY_VEHICLES_IN_GAME,
 };
 use crate::tile_type::TileIndex;
+use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
 #[repr(C)]
 pub struct Result {
@@ -34,8 +35,8 @@ pub struct Services {
     pub random: &'static RandomServices,
     pub construct: &'static construct::Services,
     pub rail: &'static rail::Services,
-    pub new_ship: extern "C" fn() -> *mut (),
-    pub presentation: extern "C" fn(*mut (), VehicleType),
+    pub new_ship: extern "C" fn() -> VehicleRef,
+    pub presentation: extern "C" fn(VehicleRef, VehicleType),
 }
 
 /// `CmdBuildVehicle`'s arguments.
@@ -171,7 +172,8 @@ pub(crate) unsafe fn cmd_build_vehicle(
     /* Vehicle construction needs random bits, so we have to save the random
      * seeds to prevent desyncs. */
     let seeds = unsafe { (s.random.save)() };
-    let v = match kind {
+    // The new vehicle, which an executed build has; the original dereferences it.
+    let built = match kind {
         VehicleType::VEH_TRAIN => unsafe {
             rail::cmd_build_rail_vehicle(
                 s,
@@ -222,8 +224,6 @@ pub(crate) unsafe fn cmd_build_vehicle(
         }
     };
     value.add_cost_from(Cost(temporary, b.cost));
-    // The new vehicle's record, which an executed build has; the original dereferences it.
-    let built = (!v.is_null()).then(|| crate::fleet::record(b.groups, v));
     let record = || built.unwrap_or_else(|| crate::services_assert::not_reached());
     let mut result = Result::default();
     // This is deliberately one success test, before refitting. A failed refit
@@ -233,7 +233,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
             let built = record();
             built.set_unitnumber(unit);
             built.set_value(value.get_cost());
-            result.id = built.index(b.groups.vehicles.newgrf()).base();
+            result.id = built.index().base();
         }
         if refitting {
             /* Refit only one vehicle. If we purchased an engine, it may have gained free wagons. */
@@ -244,7 +244,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
                     refit_temporary,
                     flags,
                     refit::CmdRefitVehicle {
-                        veh_id: record().index(b.groups.vehicles.newgrf()),
+                        veh_id: record().index(),
                         new_cargo_type: cmd.cargo,
                         new_subtype: 0,
                         auto_refit: false,
@@ -285,9 +285,9 @@ pub(crate) unsafe fn cmd_build_vehicle(
             {
                 /* Move any free wagons to the new vehicle. */
                 // The speculative-build result in `temporary` was consumed above.
-                unsafe { rail::normalize_train_veh_in_depot(s, temporary, v) };
+                unsafe { rail::normalize_train_veh_in_depot(s, temporary, record()) };
             }
-            (s.presentation)(v, kind);
+            (s.presentation)(record(), kind);
         }
         if subflags.test(DoCommandFlag::Execute) {
             let record = record();
@@ -312,7 +312,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
         }
         /* If we are not in DoCommandFlag::Execute undo everything */
         if flags != subflags {
-            let id = record().index(b.groups.vehicles.newgrf());
+            let id = record().index();
             crate::command::command_do(
                 b.commands,
                 Cost(temporary, b.cost),

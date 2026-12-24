@@ -79,12 +79,6 @@ impl Services {
     pub(crate) fn vehicles(&self) -> &VehicleServices {
         self.refit.common.vehicles
     }
-    /// The vehicle resolver table the link table holds.
-    #[allow(unsafe_code)]
-    fn resolver(&self) -> &crate::newgrf_vehicle::Services {
-        // SAFETY: The link table's resolver pointer names the process-wide resolver table.
-        unsafe { &*self.links.vehicle_resolver }
-    }
     /// The vehicle table's maintenance table.
     #[allow(unsafe_code)]
     fn maintenance(&self) -> &super::maintenance::Services {
@@ -211,9 +205,9 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
 
 /// `v->cargo.StoredCount()`.
 #[allow(unsafe_code)]
-fn stored_count(v: VehicleRef, r: &crate::newgrf_vehicle::Services) -> u32 {
+fn stored_count(v: VehicleRef) -> u32 {
     // SAFETY: The live vehicle's list; the read ends at once.
-    unsafe { (*v.cargo(r)).stored_count() }
+    unsafe { (*v.cargo()).stored_count() }
 }
 
 /// `IncreaseStats(Station *, const Vehicle *, StationID, uint32_t)`: increase capacity for
@@ -225,7 +219,6 @@ fn increase_vehicle_stats(
     time: u32,
     s: &Services,
 ) {
-    let r = s.resolver();
     let mut part = Some(front);
     while let Some(v) = part {
         if v.refit_cap() > 0 {
@@ -243,7 +236,7 @@ fn increase_vehicle_stats(
                     cargo: v.cargo_type(),
                     next_station_id,
                     capacity: u32::from(v.refit_cap()),
-                    usage: u32::from(v.refit_cap()).min(stored_count(v, r)),
+                    usage: u32::from(v.refit_cap()).min(stored_count(v)),
                     time,
                     modes: EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
                 },
@@ -798,10 +791,9 @@ pub(crate) fn cancel_reservation(
     st: *mut BaseStation,
     s: &Services,
 ) {
-    let r = s.resolver();
     let mut part = Some(front);
     while let Some(v) = part {
-        let cargo = v.cargo(r);
+        let cargo = v.cargo();
         // SAFETY: The live vehicle's list; each call ends before the next.
         if unsafe { (*cargo).action_count(MoveToAction::MTA_LOAD) } > 0 {
             witness::hit(witness::VISITS_RESERVATION);
@@ -835,7 +827,6 @@ pub(crate) fn cancel_reservation(
     reason = "CalcPercentVehicleFilled returns its `uint` and `int` quotients as `uint8_t`"
 )]
 pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>, s: &Services) -> u8 {
-    let r = s.resolver();
     let mut count = 0_i32;
     let mut max = 0_i32;
     let mut cars = 0_i32;
@@ -854,7 +845,7 @@ pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>, s
     /* Count up max and used */
     let mut part = Some(front);
     while let Some(v) = part {
-        count = count.wrapping_add(stored_count(v, r).cast_signed());
+        count = count.wrapping_add(stored_count(v).cast_signed());
         max = max.wrapping_add(i32::from(v.cargo_cap()));
         if v.cargo_cap() != 0 && colour.is_some() {
             unloading = unloading.wrapping_add(i32::from(
@@ -946,7 +937,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
 
     prepare_unload(v, s.station, s.loading, s.links);
 
-    let index = WindowNumber::from(v.index(s.resolver()));
+    let index = WindowNumber::from(v.index());
     set_window_dirty(
         get_window_class_for_vehicle_type(v.r#type()),
         WindowNumber::from(v.owner()),
@@ -976,10 +967,9 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
 pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     native_assert!(v.current_order().is_type(OrderType::OT_LOADING));
 
-    let l = s.loading;
     // SAFETY: The vehicle's payment, null or live, whose deletion clears the vehicle's link.
-    unsafe { CargoPayment::delete((l.get_payment)(v), l.storage().payment()) };
-    native_assert!((l.get_payment)(v).is_null()); // cleared by ~CargoPayment
+    unsafe { CargoPayment::delete(v.cargo_payment(), s.loading.storage().payment()) };
+    native_assert!(v.cargo_payment().is_null()); // cleared by ~CargoPayment
 
     let o = s.orders();
     /* Only update the timetable if the vehicle was supposed to stop here. */
@@ -1014,8 +1004,8 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     crate::orders::make_leave_station(v);
     let st = s.station_base(v.last_station_visited());
     cancel_reservation(v, StationID::Invalid, st, s);
-    // SAFETY: The live station's queue owner; the vehicle shell is its key.
-    unsafe { crate::station_service::loading_vehicles_remove(st, v.shell()) };
+    // SAFETY: The live station's queue owner; the vehicle's record is its key.
+    unsafe { crate::station_service::loading_vehicles_remove(st, v.0.as_ptr()) };
 
     (s.hide_filling_percent)(v);
     v.set_trip_occupancy(percent_filled(v, None, s) as i8);
@@ -1143,7 +1133,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
     witness::hit(witness::VISITS_DEPOT);
 
     let vs = s.vehicles();
-    let index = v.index(s.resolver());
+    let index = v.index();
     let view = WindowNumber::from(index);
     match v.r#type() {
         VehicleType::VEH_TRAIN => {
@@ -1180,7 +1170,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
         }
         VehicleType::VEH_AIRCRAFT => {
             set_window_classes_dirty(WindowClass::WC_AIRCRAFT_LIST);
-            let aircraft = crate::aircraft::Vehicle::from_vehicle(v, index);
+            let aircraft = crate::aircraft::Vehicle::from_vehicle(v);
             // SAFETY: The live aircraft and its static controller table.
             unsafe { crate::aircraft::handle_aircraft_enter_hangar(s.refit.aircraft, aircraft) };
         }

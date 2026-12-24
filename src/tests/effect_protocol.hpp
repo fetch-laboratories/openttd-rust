@@ -34,32 +34,21 @@ struct EffectTestWorld {
 	OpenTTDVehicle record{};
 	OpenTTDEffectState *owner = nullptr;
 	EffectTestWorld() { this->record.shell = reinterpret_cast<OpenTTDVehicleShell *>(this); this->record.type = VEH_EFFECT; }
-	uint32_t random = UINT32_MAX, draws = 0, queries = 0, writes = 0, viewports = 0;
+	uint32_t random = UINT32_MAX, draws = 0, queries = 0, viewports = 0;
 	IndustryGfx gfx = 0; ///< The industry graphics under the bubble.
 	uint8_t sound = 0; ///< Last sound played: 1 fail, 2 success, or 0 for none.
 };
 static inline EffectTestWorld *effect_test_world;
 static inline EffectTestWorld &EffectTestRecordWorld(OpenTTDVehicle *record) noexcept { return *reinterpret_cast<EffectTestWorld *>(record->shell); }
-static inline void OPENTTD_RUST_CALL EffectTestWrite(OpenTTDVehicle *record, uint8_t field, uint32_t value) noexcept
-{
-	auto &w = EffectTestRecordWorld(record);
-	w.writes++;
-	switch (field) {
-		case 3: case 4: w.view.sprite = value; break;
-	}
-}
 static inline OpenTTDVehicleServices EffectTestVehicles()
 {
 	static OpenTTDVehicleResolverServices resolver{};
 	OpenTTDVehicleServices vehicles{};
 	vehicles.base_viewport = [](OpenTTDVehicle *record) noexcept { EffectTestRecordWorld(record).viewports++; };
 	vehicles.can_allocate = [](size_t) noexcept { return true; };
-	vehicles.first_sprite = [](OpenTTDVehicle *record) noexcept { return EffectTestRecordWorld(record).view.sprite; };
 	vehicles.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	vehicles.play_sound = [](OpenTTDVehicle *record, uint16_t sound) noexcept { EffectTestRecordWorld(record).sound = sound == SND_2F_BUBBLE_GENERATOR_FAIL ? 1 : sound == SND_31_BUBBLE_GENERATOR_SUCCESS ? 2 : UINT8_MAX; };
 	vehicles.update_delta = [](OpenTTDVehicle *) noexcept {};
-	vehicles.write_first_sprite = [](OpenTTDVehicle *record, uint32_t v) noexcept { EffectTestWrite(record, 4, v); };
-	vehicles.write_sprite_seq = [](OpenTTDVehicle *record, uint32_t v) noexcept { EffectTestWrite(record, 3, v); };
 	return vehicles;
 }
 
@@ -105,14 +94,16 @@ template <typename Check> void CheckEffectProtocol(Check check)
 	const std::array<uint32_t, 12> sprites{3708,3079,3073,3084,2040,3709,3737,3725,1416,4751,2040,2040};
 	const std::array<uint8_t, 12> progress{7,12,0,1,12,0,0,0,0,0,12,12};
 	auto run = [&](uint8_t init = 0) -> uint8_t {
-		w.writes = w.viewports = w.sound = 0;
+		w.viewports = w.sound = 0;
 		w.record.x_pos = w.view.x; w.record.y_pos = w.view.y; w.record.z_pos = w.view.z;
 		w.record.progress = w.view.progress; w.record.subtype = w.view.subtype; w.record.spritenum = w.view.spritenum;
+		w.record.sprite_seq.seq[0].sprite = w.view.sprite;
 		uint8_t alive = 1;
-		if (init != 0) check(openttd_rust_effect_create(w.view.x, w.view.y, w.view.z, w.view.subtype) == reinterpret_cast<OpenTTDEffectVehicle *>(&w));
+		if (init != 0) check(openttd_rust_effect_create(w.view.x, w.view.y, w.view.z, w.view.subtype) == &w.record);
 		else alive = openttd_rust_effect_run(owner, &w.record, &vehicles, &services);
 		w.view.x = w.record.x_pos; w.view.y = w.record.y_pos; w.view.z = w.record.z_pos;
 		w.view.progress = w.record.progress; w.view.spritenum = w.record.spritenum;
+		w.view.sprite = w.record.sprite_seq.seq[0].sprite;
 		return alive;
 	};
 	for (uint8_t subtype = 0; subtype < 12; subtype++) {

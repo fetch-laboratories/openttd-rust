@@ -43,7 +43,7 @@ extern "C" const OpenTTDEffectCreationServices *GetRustEffectCreationServices() 
 EffectVehicle *CreateEffectVehicle(int x, int y, int z, EffectVehicleType type)
 {
 	openttd_rust_effect_bind(GetRustEffectCreationServices());
-	return reinterpret_cast<EffectVehicle *>(openttd_rust_effect_create(x, y, z, type));
+	return static_cast<EffectVehicle *>(VehicleFromRecord(openttd_rust_effect_create(x, y, z, type)));
 }
 
 /**
@@ -57,7 +57,7 @@ EffectVehicle *CreateEffectVehicle(int x, int y, int z, EffectVehicleType type)
 EffectVehicle *CreateEffectVehicleAbove(int x, int y, int z, EffectVehicleType type)
 {
 	openttd_rust_effect_bind(GetRustEffectCreationServices());
-	return reinterpret_cast<EffectVehicle *>(openttd_rust_effect_create_above(x, y, z, type));
+	return static_cast<EffectVehicle *>(VehicleFromRecord(openttd_rust_effect_create_above(x, y, z, type)));
 }
 
 /**
@@ -72,7 +72,7 @@ EffectVehicle *CreateEffectVehicleAbove(int x, int y, int z, EffectVehicleType t
 EffectVehicle *CreateEffectVehicleRel(const Vehicle *v, int x, int y, int z, EffectVehicleType type)
 {
 	openttd_rust_effect_bind(GetRustEffectCreationServices());
-	return reinterpret_cast<EffectVehicle *>(openttd_rust_effect_create_rel(RustVehicle(v), x, y, z, type));
+	return static_cast<EffectVehicle *>(VehicleFromRecord(openttd_rust_effect_create_rel(RustVehicle(v), x, y, z, type)));
 }
 
 void EffectVehicle::UpdateDeltaXY()

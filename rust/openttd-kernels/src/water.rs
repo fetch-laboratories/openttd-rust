@@ -434,11 +434,10 @@ impl<'a> Flood<'a> {
     fn flood_vehicle(&self, v: VehicleRef, crash: impl FnOnce(bool) -> u32) {
         let victims = crash(true);
 
-        let newgrf = self.water.vehicles().newgrf();
         crate::ai::new_event(
             v.owner(),
             &ScriptEvent::vehicle_crashed(
-                v.index(newgrf),
+                v.index(),
                 v.tile(),
                 CrashReason::CRASH_FLOODED,
                 victims,
@@ -446,7 +445,7 @@ impl<'a> Flood<'a> {
             ),
         );
         crate::game::new_event(&ScriptEvent::vehicle_crashed(
-            v.index(newgrf),
+            v.index(),
             v.tile(),
             CrashReason::CRASH_FLOODED,
             victims,
@@ -495,10 +494,9 @@ impl<'a> Flood<'a> {
                 }
 
                 self.flood_vehicle(v, |flooded| {
-                    let newgrf = self.water.vehicles().newgrf();
                     crate::aircraft::crash(
                         self.water.aircraft(),
-                        crate::aircraft::Vehicle::of(v, v.index(newgrf)),
+                        crate::aircraft::Vehicle::of(v),
                         flooded,
                     )
                 });

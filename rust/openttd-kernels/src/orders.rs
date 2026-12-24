@@ -77,7 +77,7 @@ use crate::timer_game_economy::EconomyDate;
 use crate::timer_game_economy::EconomyTime;
 use crate::timer_game_tick::{DAY_TICKS, INVALID_TICKS, TICKS_PER_SECOND, TickCounter, Ticks};
 use crate::vehicle::{VehicleRef, VehicleServices};
-use crate::vehicle_base::{OpenTTDVehicleShell, VehState, VehStates, VehicleRecord};
+use crate::vehicle_base::{VehState, VehStates, VehicleRecord};
 use crate::vehicle_gui::{VehicleInvalidateWindowData, get_window_class_for_vehicle_type};
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
@@ -516,13 +516,6 @@ impl VehicleOrders {
 pub unsafe extern "C" fn openttd_rust_consist_reset(p: *mut Consist) {
     ConsistRef(p).reset_depot_unbunching();
 }
-/// The consist part of `BaseConsist::CopyConsistPropertiesFrom` for the C++ callers, which
-/// copy `name` before it.
-#[expect(unsafe_code, reason = "exports an unmangled unsafe C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_consist_copy(p: *mut Consist, src: *const Consist) {
-    ConsistRef(p).copy_consist_properties_from(ConsistRef(src.cast_mut()));
-}
 /// An `OrderList`'s record, with the members' defaults and no shell: the shell's
 /// constructor publishes itself and binds the record.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -605,11 +598,11 @@ crate::abi::service_table! {
         pub delete_list: unsafe extern "C" fn(list: *mut NativeOrderList),
         /// `GetVehicleCannotUseStationReason(v, st)`.
         pub get_vehicle_cannot_use_station_reason: unsafe extern "C" fn(
-            v: *mut OpenTTDVehicleShell,
+            v: *mut VehicleRecord,
             st: *const BaseStation,
         ) -> u32,
         /// `InvalidateVehicleOrder(v, data)`.
-        pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, data: i32),
+        pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut VehicleRecord, data: i32),
         /// `OrderList::CanAllocateItem()`.
         pub list_can_allocate_item: extern "C" fn() -> u8,
         /// `list->index` of a live list's shell.
@@ -620,7 +613,7 @@ crate::abi::service_table! {
         pub scheduler: *const crate::vehicle::scheduler::SchedulerServices,
         /// The station command table, for its station members and command services.
         pub station_commands: *const crate::station_cmd::CommandServicesTable,
-        /// The vehicle transaction table, for `IsUniqueVehicleName` and `Vehicle::name`.
+        /// The vehicle transaction table, for `IsUniqueVehicleName`.
         pub vehicle_transactions: *const crate::vehicle_transactions::TransactionServices,
     }
 }
@@ -647,10 +640,6 @@ impl Leaves {
     fn maintenance(&self) -> &'static crate::vehicle::maintenance::Services {
         // SAFETY: As `shared`.
         unsafe { &*self.base.maintenance }
-    }
-    /// The vehicle resolver table, which reads the members still stored in C++.
-    fn newgrf(&self) -> &'static crate::newgrf_vehicle::Services {
-        self.base.newgrf()
     }
     /// The vehicle scheduler table.
     #[expect(unsafe_code, reason = "reads the process-lifetime service table")]
@@ -2546,8 +2535,8 @@ fn update_real_order_index_in(v: VehicleRef, list: Option<OrderListRef>) {
 /// order-data.
 #[expect(unsafe_code, reason = "calls the native window invalidation hook")]
 fn invalidate_vehicle_order(v: VehicleRef, data: i32, s: &Leaves) {
-    // SAFETY: The live vehicle shell; the C++ body reads only its index.
-    unsafe { (s.invalidate_vehicle_order)(v.shell(), data) };
+    // SAFETY: The live vehicle record; the C++ body reads only its index.
+    unsafe { (s.invalidate_vehicle_order)(v.0.as_ptr(), data) };
 }
 
 /// `Vehicle::HasDepotOrder`: checks if a vehicle has a depot in its order list. True iff at
@@ -2630,7 +2619,7 @@ pub(crate) fn leave_unbunching_depot(v: VehicleRef, s: &Leaves) {
     c.set_lateness_counter(0);
     set_window_dirty(
         WindowClass::WC_VEHICLE_TIMETABLE,
-        WindowNumber::from(v.index(s.newgrf())),
+        WindowNumber::from(v.index()),
     );
 
     /* Find the average travel time of vehicles that we share orders with. */
@@ -2675,7 +2664,7 @@ pub(crate) fn leave_unbunching_depot(v: VehicleRef, s: &Leaves) {
         consist(shared).set_depot_unbunching_next_departure(next_departure);
         set_window_dirty(
             WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from(shared.index(s.newgrf())),
+            WindowNumber::from(shared.index()),
         );
     }
 }
@@ -2796,7 +2785,7 @@ pub(crate) fn remove_from_shared(v: VehicleRef, s: &Leaves) {
         r#type: VehicleListType::VL_SHARED_ORDERS,
         vtype: v.r#type(),
         company: v.owner(),
-        index: first_before.index(s.newgrf()).base(),
+        index: first_before.index().base(),
     };
 
     list.remove_vehicle(v);
@@ -2838,7 +2827,7 @@ pub(crate) fn remove_from_shared(v: VehicleRef, s: &Leaves) {
         invalidate_window_data(
             get_window_class_for_vehicle_type(v.r#type()),
             vli.to_window_number(),
-            (first().index(s.newgrf()).base() | (1u32 << 31)) as i32,
+            (first().index().base() | (1u32 << 31)) as i32,
             false,
         );
     }
@@ -3076,9 +3065,9 @@ fn get_vehicle_cannot_use_station_reason(
     st: *const BaseStation,
     s: &Leaves,
 ) -> StringID {
-    // SAFETY: The live vehicle shell and the station the caller resolved for
+    // SAFETY: The live vehicle record and the station the caller resolved for
     // `CanVehicleUseStation`, which the original passes on unchanged.
-    StringID::from_base(unsafe { (s.get_vehicle_cannot_use_station_reason)(v.shell(), st) })
+    StringID::from_base(unsafe { (s.get_vehicle_cannot_use_station_reason)(v.0.as_ptr(), st) })
 }
 
 /// `OrderGoesToStation`: checks whether the order goes to a station or not, i.e. whether the
@@ -3094,8 +3083,8 @@ fn order_goes_to_station(v: VehicleRef, o: OrderView<'_>) -> bool {
 /// This could kill still valid warnings (for example about void order when just another
 /// order gets added), but assume the company will notice the problems, when they're changing
 /// the orders.
-fn delete_order_warnings(v: VehicleRef, s: &Leaves) {
-    crate::news_func::delete_vehicle_news(v.index(s.newgrf()), AdviceType::Order);
+fn delete_order_warnings(v: VehicleRef) {
+    crate::news_func::delete_vehicle_news(v.index(), AdviceType::Order);
 }
 
 /// `Order::GetLocation`: returns a tile somewhat representing the order destination (not
@@ -3229,7 +3218,7 @@ pub(crate) fn insert_order(v: VehicleRef, new_o: Order, sel_ord: VehicleOrderID,
 
     let first = list.first_shared_unchecked();
     let mut u = Some(first);
-    delete_order_warnings(first, s);
+    delete_order_warnings(first);
     while let Some(shared) = u {
         native_assert!(
             crate::vehicle_base::orders(v.0.as_ptr())
@@ -3345,7 +3334,7 @@ pub(crate) fn delete_order(v: VehicleRef, sel_ord: VehicleOrderID, s: &Leaves) {
 
     let first = list.first_shared_unchecked();
     let mut u = Some(first);
-    delete_order_warnings(first, s);
+    delete_order_warnings(first);
     while let Some(shared) = u {
         native_assert!(
             crate::vehicle_base::orders(v.0.as_ptr())
@@ -3439,7 +3428,7 @@ pub(crate) fn delete_vehicle_orders(
     reset_order_indices: bool,
     s: &Leaves,
 ) {
-    delete_order_warnings(v, s);
+    delete_order_warnings(v);
 
     let list = order_list(v);
     if list.is_some_and(OrderListRef::is_shared) {
@@ -3471,7 +3460,7 @@ pub(crate) fn delete_vehicle_orders(
 /// `v_new` is the aircraft to check and `v_order` the vehicle currently holding the order
 /// list. True if the aircraft has enough range for the orders.
 fn check_aircraft_order_distance(v_new: VehicleRef, v_order: VehicleRef, s: &Leaves) -> bool {
-    let aircraft = crate::aircraft::Vehicle::of(v_new, v_new.index(s.newgrf()));
+    let aircraft = crate::aircraft::Vehicle::of(v_new);
     if aircraft.cached_max_range() == 0 {
         return true;
     }
@@ -3605,7 +3594,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
             return;
         }
 
-        let index = v.index(s.newgrf());
+        let index = v.index();
         crate::news_func::add_vehicle_advice_news_item(
             AdviceType::Order,
             &crate::strings_func::get_encoded_string(
@@ -3637,7 +3626,7 @@ pub(crate) fn remove_order_from_all_vehicles(
     /* Go through all vehicles */
     let mut from = 0;
     while let Some(v) = (s.shared().vehicle_next)(from) {
-        from = v.index(s.newgrf()).base().wrapping_add(1);
+        from = v.index().base().wrapping_add(1);
         let is_aircraft = v.r#type() == VehicleType::VEH_AIRCRAFT;
         if (if is_aircraft && v.current_order().is_type(OrderType::OT_GOTO_DEPOT) && !hangar {
             OrderType::OT_GOTO_STATION
@@ -3648,10 +3637,7 @@ pub(crate) fn remove_order_from_all_vehicles(
             && v.current_order().get_destination() == destination
         {
             current_order(v).make_dummy();
-            set_window_dirty(
-                WindowClass::WC_VEHICLE_VIEW,
-                WindowNumber::from(v.index(s.newgrf())),
-            );
+            set_window_dirty(WindowClass::WC_VEHICLE_VIEW, WindowNumber::from(v.index()));
         }
 
         let Some(list) = order_list(v) else {
@@ -3870,7 +3856,7 @@ pub(crate) fn update_order_dest(
                 /* If the vehicle can't find its destination, delay its next search.
                  * In case many vehicles are in this state, use the vehicle index to spread out pathfinder calls. */
                 // `v->index % Ticks::DAY_TICKS` compares with the `uint16_t` fraction in `uint`.
-                let spread = v.index(s.newgrf()).base() % (DAY_TICKS as u32);
+                let spread = v.index().base() % (DAY_TICKS as u32);
                 if !(v.dest_tile() == TileIndex::from_base(0)
                     && u32::from(crate::timer_game_common::economy_date_fract()) != spread)
                 {
@@ -3893,7 +3879,7 @@ pub(crate) fn update_order_dest(
                         }
 
                         if v.r#type() == VehicleType::VEH_AIRCRAFT {
-                            let a = crate::aircraft::Vehicle::of(v, v.index(s.newgrf()));
+                            let a = crate::aircraft::Vehicle::of(v);
                             if a.state()
                                 == crate::airport::AirportMovementStates::FLYING.to_underlying()
                                 && closest_depot.destination != a.targetairport()
@@ -3918,7 +3904,7 @@ pub(crate) fn update_order_dest(
                 }
             } else {
                 if v.r#type() == VehicleType::VEH_AIRCRAFT {
-                    let a = crate::aircraft::Vehicle::of(v, v.index(s.newgrf()));
+                    let a = crate::aircraft::Vehicle::of(v);
                     let destination = v.current_order().get_destination();
                     if destination != a.targetairport() {
                         /* The aircraft is now heading for a different hangar than the next in the orders */
@@ -4026,7 +4012,7 @@ fn reverse_train_direction(v: VehicleRef, s: &Leaves) {
     // SAFETY: The maintenance table names the process-lifetime transaction table.
     let build = (unsafe { &*s.maintenance().transaction }.build)();
     let c = s.scheduler();
-    let veh_id = v.index(s.newgrf());
+    let veh_id = v.index();
     crate::command::command_do_discard(
         s.shared(),
         DoCommandFlags::from_element(DoCommandFlag::Execute),
@@ -4133,7 +4119,7 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
                 /* Aircraft do something vastly different here, so handle separately */
                 crate::aircraft::handle_missing_aircraft_orders(
                     s.scheduler().aircraft(),
-                    crate::aircraft::Vehicle::of(v, v.index(s.newgrf())),
+                    crate::aircraft::Vehicle::of(v),
                 );
                 return false;
             }
@@ -4742,7 +4728,7 @@ pub(crate) fn cmd_move_order(
         let first = list.first_shared_unchecked();
         let mut u = Some(first);
 
-        delete_order_warnings(first, s);
+        delete_order_warnings(first);
 
         let remap = |index: VehicleOrderID| {
             if index == moving_order {
@@ -5239,7 +5225,7 @@ pub(crate) fn cmd_modify_order(
         let list = deref_list(list, v);
         let first = list.first_shared_unchecked();
         let mut u = Some(first);
-        delete_order_warnings(first, s);
+        delete_order_warnings(first);
         while let Some(shared) = u {
             /* Toggle u->current_order "Full load" flag if it changed.
              * However, as the same flag is used for depot orders, check
@@ -5678,7 +5664,6 @@ fn change_timetable(
     val: u16,
     mtf: ModifyTimetableFlags,
     timetabled: bool,
-    s: &Leaves,
 ) {
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
     let list = order_list(v);
@@ -5740,7 +5725,7 @@ fn change_timetable(
         }
         set_window_dirty(
             WindowClass::WC_VEHICLE_TIMETABLE,
-            WindowNumber::from(v.index(s.newgrf())),
+            WindowNumber::from(v.index()),
         );
         u = next_shared(v);
     }
@@ -5862,7 +5847,6 @@ pub(crate) fn cmd_change_timetable(
                         wait_time as u16,
                         ModifyTimetableFlags::MTF_WAIT_TIME,
                         wait_time > 0,
-                        s,
                     );
                 }
             }
@@ -5878,7 +5862,6 @@ pub(crate) fn cmd_change_timetable(
                         travel_time as u16,
                         ModifyTimetableFlags::MTF_TRAVEL_TIME,
                         travel_time > 0,
-                        s,
                     );
                 }
             }
@@ -5892,7 +5875,6 @@ pub(crate) fn cmd_change_timetable(
                     max_speed as u16,
                     ModifyTimetableFlags::MTF_TRAVEL_SPEED,
                     max_speed != i32::from(u16::MAX),
-                    s,
                 );
             }
 
@@ -5961,7 +5943,7 @@ pub(crate) fn cmd_bulk_change_timetable(
                             out,
                             flags,
                             CmdChangeTimetable {
-                                veh: v.index(s.newgrf()),
+                                veh: v.index(),
                                 order_number,
                                 mtf,
                                 data,
@@ -6045,7 +6027,7 @@ pub(crate) fn cmd_set_vehicle_on_time(
                     sc.set_lateness_counter(sc.lateness_counter().wrapping_sub(most_late));
                     set_window_dirty(
                         WindowClass::WC_VEHICLE_TIMETABLE,
-                        WindowNumber::from(shared.index(s.newgrf())),
+                        WindowNumber::from(shared.index()),
                     );
                 }
             }
@@ -6055,7 +6037,7 @@ pub(crate) fn cmd_set_vehicle_on_time(
             c.reset_depot_unbunching();
             set_window_dirty(
                 WindowClass::WC_VEHICLE_TIMETABLE,
-                WindowNumber::from(v.index(s.newgrf())),
+                WindowNumber::from(v.index()),
             );
         }
     }
@@ -6228,7 +6210,7 @@ pub(crate) fn cmd_set_timetable_start(
 
             set_window_dirty(
                 WindowClass::WC_VEHICLE_TIMETABLE,
-                WindowNumber::from(w.index(s.newgrf())),
+                WindowNumber::from(w.index()),
             );
             idx = idx.wrapping_add(1);
         }
@@ -6308,7 +6290,7 @@ pub(crate) fn cmd_autofill_timetable(
             }
             set_window_dirty(
                 WindowClass::WC_VEHICLE_TIMETABLE,
-                WindowNumber::from(shared.index(s.newgrf())),
+                WindowNumber::from(shared.index()),
             );
             v2 = next_shared(shared);
         }
@@ -6374,7 +6356,7 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
         c.set_vehicle_flags(c.vehicle_flags().set(VehicleFlag::TimetableStarted));
         set_window_dirty(
             WindowClass::WC_VEHICLE_TIMETABLE,
-            WindowNumber::from(v.index(s.newgrf())),
+            WindowNumber::from(v.index()),
         );
     }
 
@@ -6425,7 +6407,6 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
                 time_to_set,
                 ModifyTimetableFlags::MTF_TRAVEL_TIME,
                 autofilling,
-                s,
             );
         } else if !travelling && (autofilling || !real_current_order.view().is_wait_timetabled()) {
             change_timetable(
@@ -6434,7 +6415,6 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
                 time_to_set,
                 ModifyTimetableFlags::MTF_WAIT_TIME,
                 autofilling,
-                s,
             );
         }
     }
@@ -6488,7 +6468,7 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
     while let Some(shared) = u {
         set_window_dirty(
             WindowClass::WC_VEHICLE_TIMETABLE,
-            WindowNumber::from(shared.index(s.newgrf())),
+            WindowNumber::from(shared.index()),
         );
         u = next_shared(shared);
     }
@@ -6497,12 +6477,12 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
 /// `OrderBackup::OrderBackup(v, user)`, the constructor of `ob`: create an order backup for
 /// the given vehicle. `user` is the user that is requesting the backup.
 #[expect(unsafe_code, reason = "assigns a live order backup vector")]
-fn order_backup_construct(ob: OrderBackupRef, v: VehicleRef, user: u32, s: &Leaves) {
+fn order_backup_construct(ob: OrderBackupRef, v: VehicleRef, user: u32) {
     ob.set_user(user);
     ob.set_tile(v.tile());
     ob.set_group(v.group_id());
 
-    copy_consist_properties_to_backup(ob, v, s);
+    copy_consist_properties_to_backup(ob, v);
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
     let list = order_list(v);
 
@@ -6530,15 +6510,15 @@ fn order_backup_construct(ob: OrderBackupRef, v: VehicleRef, user: u32, s: &Leav
 
 /// `ob->CopyConsistPropertiesFrom(v)`: copy properties of other `BaseConsist`.
 #[expect(unsafe_code, reason = "reads the live vehicle's name")]
-fn copy_consist_properties_to_backup(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
+fn copy_consist_properties_to_backup(ob: OrderBackupRef, v: VehicleRef) {
     // SAFETY: The live vehicle's name, which nothing changes before the copy ends.
-    ob.set_name(unsafe { (s.vehicle_transactions().name)(v.shell().cast()).bytes() });
+    ob.set_name(unsafe { v.name().bytes() });
     ob.consist().copy_consist_properties_from(consist(v));
 }
 
 /// `v->CopyConsistPropertiesFrom(ob)`: copy properties of other `BaseConsist`.
-fn copy_consist_properties_from_backup(v: VehicleRef, ob: OrderBackupRef, s: &Leaves) {
-    (s.vehicle_transactions().set_name)(v.shell().cast(), ob.name());
+fn copy_consist_properties_from_backup(v: VehicleRef, ob: OrderBackupRef) {
+    v.set_name(ob.name());
     consist(v).copy_consist_properties_from(ob.consist());
 }
 
@@ -6560,8 +6540,8 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
                     flags,
                     CmdCloneOrder {
                         action: CloneOptions::CO_SHARE,
-                        veh_dst: v.index(s.newgrf()),
-                        veh_src: clone.index(s.newgrf()),
+                        veh_dst: v.index(),
+                        veh_src: clone.index(),
                     },
                 );
             },
@@ -6585,7 +6565,7 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
         ob.set_name(&[]);
     }
 
-    copy_consist_properties_from_backup(v, ob, s);
+    copy_consist_properties_from_backup(v, ob);
 
     /* Make sure orders are in range */
     update_real_order_index(v);
@@ -6597,7 +6577,7 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
     /* Restore vehicle group */
     let group = ob.group();
     let groups = s.maintenance_groups();
-    let id = v.index(s.newgrf());
+    let id = v.index();
     crate::command::command_do_discard(
         s.shared(),
         DoCommandFlags::from_element(DoCommandFlag::Execute),
@@ -6638,7 +6618,7 @@ pub(crate) fn order_backup_backup(v: VehicleRef, user: u32, s: &Leaves) {
             OrderBackup::new(index)
         });
         let ob = OrderBackupRef { ob, slot };
-        order_backup_construct(ob, v, user, s);
+        order_backup_construct(ob, v, user);
     }
 }
 

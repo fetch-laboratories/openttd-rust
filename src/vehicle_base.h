@@ -13,6 +13,7 @@
 #include "sprite.h"
 #include "rust/vehicle_ffi.h"
 #include "rust/pool.hpp"
+#include "rust/owned_bytes.h"
 #include "rust/vehicle_record_ffi.h"
 #include "rust/newgrf_vehicle_ffi.h"
 #include "track_type.h"
@@ -79,58 +80,6 @@ enum GroundVehicleSubtypeFlags : uint8_t {
 	GVSF_MULTIHEADED      = 5, ///< Engine is multiheaded (not used for road vehicles).
 };
 
-/** Sprite sequence for a vehicle part. */
-struct VehicleSpriteSeq {
-	std::array<PalSpriteID, 8> seq;
-	uint count;
-
-	bool operator==(const VehicleSpriteSeq &other) const
-	{
-		return std::ranges::equal(std::span(this->seq.data(), this->count), std::span(other.seq.data(), other.count));
-	}
-
-	/**
-	 * Check whether the sequence contains any sprites.
-	 */
-	bool IsValid() const
-	{
-		return this->count != 0;
-	}
-
-	/**
-	 * Clear all information.
-	 */
-	void Clear()
-	{
-		this->count = 0;
-	}
-
-	/**
-	 * Assign a single sprite to the sequence.
-	 */
-	void Set(SpriteID sprite)
-	{
-		this->count = 1;
-		this->seq[0].sprite = sprite;
-		this->seq[0].pal = 0;
-	}
-
-	/**
-	 * Copy data from another sprite sequence, while dropping all recolouring information.
-	 */
-	void CopyWithoutPalette(const VehicleSpriteSeq &src)
-	{
-		this->count = src.count;
-		for (uint i = 0; i < src.count; ++i) {
-			this->seq[i].sprite = src.seq[i].sprite;
-			this->seq[i].pal = 0;
-		}
-	}
-
-	void GetBounds(Rect *bounds) const;
-	void Draw(int x, int y, PaletteID default_pal, bool force_pal) const;
-};
-
 /**
  * Cache for vehicle sprites and values relating to whether they should be updated before drawing,
  * or calculating the viewport.
@@ -139,7 +88,6 @@ struct MutableSpriteCache {
 	bool revalidate_before_draw = false; ///< We need to do a GetImage() and check bounds before drawing this sprite
 	bool is_viewport_candidate = false; ///< This vehicle can potentially be drawn on a viewport
 	Rect old_coord{}; ///< Co-ordinates from the last valid bounding box
-	VehicleSpriteSeq sprite_seq{}; ///< Vehicle appearance.
 };
 
 using VehiclePool = RustPool<Vehicle, VehicleID, 512>;
@@ -203,7 +151,8 @@ private:
 	typedef std::list<RefitDesc> RefitList;
 
 public:
-	std::string name{}; ///< Name of vehicle
+	std::string_view GetName() const { return RustBytesView(this->Record().name); } ///< Name of vehicle, a view of the record's until its next store.
+	void SetName(std::string_view text) { RustBytesAssign(this->Record().name, text); }
 
 	/* The shared record holds tile, dest_tile, x/y/z_pos, direction, owner, engine_type,
 	 * cur_speed, subspeed, acceleration, motion_counter, progress, last_station_visited,
@@ -233,7 +182,8 @@ public:
 	/* The record also holds the plain members reliability, reliability_spd_dec,
 	 * breakdown_delay, breakdowns_since_last_service, breakdown_chance, spritenum,
 	 * unitnumber, random_bits, last_loading_tick, cargo_type, cargo_subtype,
-	 * trip_occupancy, load_unload_ticks and colourmap. */
+	 * trip_occupancy, load_unload_ticks, colourmap, cargo_payment, fill_percent_te_id and
+	 * the sprite cache's sprite_seq. */
 	inline Money GetProfitThisYear() const { return this->record->profit_this_year; } ///< Profit this year << 8, low 8 bits are fract.
 	inline void SetProfitThisYear(Money profit) { this->record->profit_this_year = profit.base(); }
 	inline Money GetProfitLastYear() const { return this->record->profit_last_year; } ///< Profit last year << 8, low 8 bits are fract.
@@ -263,8 +213,6 @@ public:
 	inline GroupID GetGroupID() const { return GroupID{this->record->group_id}; } ///< Index of group Pool array.
 	inline void SetGroupID(GroupID group) { this->record->group_id = group.base(); }
 
-	CargoPayment *cargo_payment = nullptr; ///< The cargo payment we're currently in
-
 	mutable Rect coord{}; ///< NOSAVE: Graphical bounding box of the vehicle, i.e. what to redraw on moves.
 
 	Vehicle *hash_viewport_next = nullptr; ///< NOSAVE: Next vehicle in the visual location hash.
@@ -273,9 +221,7 @@ public:
 
 	SpriteBounds bounds{}; ///< Bounding box of vehicle.
 
-	TextEffectID fill_percent_te_id = INVALID_TE_ID; ///< a text-effect id to a loading indicator object
-
-	VehicleCargoList cargo{}; ///< The cargo this vehicle is carrying
+	VehicleCargoList GetCargo() const { return VehicleCargoList{this->record->cargo}; } ///< The cargo this vehicle is carrying, a view of the record's list.
 	uint32_t old_orders = 0; ///< Legacy load staging, committed by AfterLoadVehicles.
 
 	/* The record also holds, each from its construction to its deletion, the consist (the plain
@@ -292,7 +238,6 @@ public:
 	inline uint16_t GetServiceInterval() const { return this->record->consist->service_interval; }
 	inline void SetServiceInterval(uint16_t interval) { this->record->consist->service_interval = interval; }
 
-	void CopyConsistPropertiesFrom(const Vehicle *src);
 	void ResetDepotUnbunching();
 
 	mutable MutableSpriteCache sprite_cache{}; ///< Cache of sprites and values related to recalculating them, see #MutableSpriteCache
@@ -682,30 +627,6 @@ public:
 	}
 
 
-	void ReleaseUnitNumber();
-
-	/**
-	 * Copy certain configurations and statistics of a vehicle after successful autoreplace/renew
-	 * The function shall copy everything that cannot be copied by a command (like orders / group etc),
-	 * and that shall not be reset for the new vehicle.
-	 * @param src The old vehicle
-	 */
-	inline void CopyVehicleConfigAndStatistics(Vehicle *src)
-	{
-		this->CopyConsistPropertiesFrom(src);
-
-		this->ReleaseUnitNumber();
-		this->Record().unitnumber = src->Record().unitnumber;
-
-		this->GetCurrentOrder() = src->GetCurrentOrder();
-		this->StoreDestTile(src->GetDestTile());
-
-		this->SetProfitThisYear(src->GetProfitThisYear());
-		this->SetProfitLastYear(src->GetProfitLastYear());
-
-		src->Record().unitnumber = 0;
-	}
-
 
 	bool HandleBreakdown();
 
@@ -914,10 +835,7 @@ struct SpecializedVehicle : public Vehicle {
 	/**
 	 * Set vehicle type correctly
 	 */
-	inline SpecializedVehicle() : Vehicle(Type)
-	{
-		this->sprite_cache.sprite_seq.count = 1;
-	}
+	inline SpecializedVehicle() : Vehicle(Type) {}
 
 	/**
 	 * Get the first vehicle in the chain
@@ -1069,9 +987,9 @@ struct SpecializedVehicle : public Vehicle {
 			VehicleSpriteSeq seq;
 
 			((T*)this)->T::GetImage(this->GetDirection(), EIT_ON_MAP, &seq);
-			if (this->sprite_cache.sprite_seq != seq) {
+			if (this->Record().sprite_seq != seq) {
 				sprite_has_changed = true;
-				this->sprite_cache.sprite_seq = seq;
+				this->Record().sprite_seq = seq;
 			}
 
 			this->SetSpriteCacheLastDirection(this->GetDirection());

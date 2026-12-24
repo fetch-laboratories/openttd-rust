@@ -43,7 +43,6 @@ use crate::track_type::{Track, TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::train::{Handle, VehicleRailFlag};
 use crate::transport_type::TransportType;
 use crate::vehicle::{VehicleServices, maintenance};
-use crate::vehicle_type::VehicleID;
 use crate::widgets::vehicle_widget::VehicleViewWidgets;
 use crate::window_func::set_window_widget_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -94,17 +93,9 @@ impl<'a> Game<'a> {
         // SAFETY: The PBS table names the immutable process-lifetime rail map table.
         unsafe { &*self.pbs().0.rail }
     }
-    /// `v->index`.
-    fn index(&self, v: Handle) -> VehicleID {
-        v.vehicle().index(self.vs.newgrf())
-    }
     /// `v->GetVehicleTrackdir()`.
     fn get_vehicle_trackdir(&self, v: Handle) -> Trackdir {
         crate::train::get_vehicle_trackdir(self.leaves, self.services, v)
-    }
-    /// `MarkTrainAsStuck(v)`.
-    fn mark_train_as_stuck(&self, v: Handle) {
-        crate::train::mark_train_as_stuck(self.leaves, self.services, v);
     }
     /// `CheckIfTrainNeedsService(v)`.
     fn check_if_train_needs_service(&self, v: Handle) {
@@ -148,10 +139,10 @@ impl<'a> Game<'a> {
         crate::orders::increment_real_order_index(v.vehicle(), self.vs.orders());
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
-    fn set_start_stop_dirty(&self, v: Handle) {
+    fn set_start_stop_dirty(v: Handle) {
         set_window_widget_dirty(
             WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from(self.index(v)),
+            WindowNumber::from(v.vehicle().index()),
             VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
     }
@@ -996,7 +987,7 @@ pub(crate) fn choose_train_track(
         if res_dest.tile == TileIndex::INVALID_TILE {
             /* Reservation failed? */
             if mark_stuck {
-                g.mark_train_as_stuck(v);
+                crate::train::mark_train_as_stuck(v);
             }
             if changed_signal {
                 g.set_signal_state_by_trackdir(
@@ -1106,7 +1097,7 @@ pub(crate) fn choose_train_track(
     /* A path was found, but could not be reserved. */
     if res_dest.tile != TileIndex::INVALID_TILE && !res_dest.okay {
         if mark_stuck {
-            g.mark_train_as_stuck(v);
+            crate::train::mark_train_as_stuck(v);
         }
         free_train_track_reservation(g, v);
         return (best_track, got_reservation);
@@ -1130,7 +1121,7 @@ pub(crate) fn choose_train_track(
         } else {
             free_train_track_reservation(g, v);
             if mark_stuck {
-                g.mark_train_as_stuck(v);
+                crate::train::mark_train_as_stuck(v);
             }
         }
         return (best_track, got_reservation);
@@ -1182,7 +1173,7 @@ pub(crate) fn choose_train_track(
                 /* Path found, but could not be reserved. */
                 free_train_track_reservation(g, v);
                 if mark_stuck {
-                    g.mark_train_as_stuck(v);
+                    crate::train::mark_train_as_stuck(v);
                 }
                 got_reservation = false;
                 changed_signal = false;
@@ -1193,7 +1184,7 @@ pub(crate) fn choose_train_track(
         if !g.try_reserve_safe_track(v, res_dest.tile, res_dest.trackdir, true) {
             free_train_track_reservation(g, v);
             if mark_stuck {
-                g.mark_train_as_stuck(v);
+                crate::train::mark_train_as_stuck(v);
             }
             got_reservation = false;
             changed_signal = false;
@@ -1225,7 +1216,7 @@ pub(crate) fn choose_train_track(
             g.get_depot_index(final_dest).base(),
         ));
         v.vehicle().set_dest_tile(final_dest);
-        g.set_start_stop_dirty(v);
+        Game::set_start_stop_dirty(v);
     }
 
     (best_track, got_reservation)
@@ -1249,7 +1240,7 @@ pub(crate) fn try_path_reserve(
     if v.track() == TrackBits::TRACK_BIT_DEPOT {
         if g.has_depot_reservation(v.vehicle().tile()) {
             if mark_as_stuck {
-                g.mark_train_as_stuck(v);
+                crate::train::mark_train_as_stuck(v);
             }
             return false;
         }
@@ -1273,9 +1264,9 @@ pub(crate) fn try_path_reserve(
      * block signals or when changing tracks and/or signals.
      * Exit here as doing any further reservations will probably just
      * make matters worse. */
-    if other_train != Handle::NONE && g.index(other_train) != g.index(v) {
+    if other_train != Handle::NONE && other_train.vehicle().index() != v.vehicle().index() {
         if mark_as_stuck {
-            g.mark_train_as_stuck(v);
+            crate::train::mark_train_as_stuck(v);
         }
         return false;
     }
@@ -1283,7 +1274,7 @@ pub(crate) fn try_path_reserve(
     if origin.okay && (v.vehicle().tile() != origin.tile || first_tile_okay) {
         /* Can't be stuck then. */
         if v.flags().test(VehicleRailFlag::Stuck) {
-            g.set_start_stop_dirty(v);
+            Game::set_start_stop_dirty(v);
         }
         v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
         return true;
@@ -1323,7 +1314,7 @@ pub(crate) fn try_path_reserve(
 
     if v.flags().test(VehicleRailFlag::Stuck) {
         v.set_wait_counter(0);
-        g.set_start_stop_dirty(v);
+        Game::set_start_stop_dirty(v);
     }
     v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
     true
@@ -1446,12 +1437,6 @@ mod tests {
     use std::cell::Cell;
     use std::ffi::c_void;
 
-    extern "C" fn resolve_record(
-        shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
-    ) -> *mut crate::vehicle_base::VehicleRecord {
-        // SAFETY: Test handles retain their exclusive stack Mock for each query.
-        unsafe { &raw mut *(*shell.cast::<Mock>()).record }
-    }
     /// A train record, which the test leaks, with a log of the recording services.
     struct Mock {
         record: &'static mut crate::vehicle_base::VehicleRecord,
@@ -1528,7 +1513,7 @@ mod tests {
     }
     unsafe fn mock<'a>(h: Handle) -> &'a mut Mock {
         // SAFETY: Every test installs this handle to its live exclusive stack mock.
-        unsafe { &mut *h.vehicle().shell().cast::<Mock>() }
+        unsafe { &mut *(*h.record).shell.cast::<Mock>() }
     }
 
     // A PBS service has no vehicle argument; each test thread names its line here.
@@ -1655,10 +1640,7 @@ mod tests {
                     ..PBS
                 },
                 movement: MOVEMENT,
-                vehicle: VehicleServices {
-                    record_from_shell: resolve_record,
-                    ..VEHICLE
-                },
+                vehicle: VEHICLE,
                 train: TRAIN_LEAVES,
                 base: (0..4096)
                     .map(|_| BaseTileLayout {
@@ -2015,12 +1997,12 @@ mod tests {
     }
 
     unsafe extern "C" fn invalidate_vehicle_order(
-        shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
+        v: *mut crate::vehicle_base::VehicleRecord,
         data: i32,
     ) {
         // SAFETY: Test handles retain their exclusive stack Mock for each query.
         unsafe {
-            (*shell.cast::<Mock>())
+            mock(Handle::from_record(v))
                 .log
                 .push(("invalidate", 0, u8::try_from(data).unwrap()));
         }

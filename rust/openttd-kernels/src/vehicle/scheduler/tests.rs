@@ -39,8 +39,6 @@ mod post_tick {
         events: Vec<&'static str>,
         running: Option<bool>,
         sound_changes: u8,
-        cargo_reloads: bool,
-        cargo: *mut cargo_storage::VehicleCargoList,
         part: *mut VehicleRecord,
         front: *mut VehicleRecord,
     }
@@ -51,8 +49,6 @@ mod post_tick {
                 events: Vec::new(),
                 running: None,
                 sound_changes: 0,
-                cargo_reloads: false,
-                cargo: null_mut(),
                 part: null_mut(),
                 front: null_mut(),
             })
@@ -87,8 +83,6 @@ mod post_tick {
                 o.events.clear();
                 o.running = None;
                 o.sound_changes = 0;
-                o.cargo_reloads = false;
-                o.cargo = null_mut();
                 o.part = part;
                 o.front = front;
             });
@@ -119,8 +113,7 @@ mod post_tick {
                 play_vehicle_sound: sound,
                 ..crate::test_tables::VEHICLE
             };
-            let newgrf = newgrf_vehicle::TEST_TABLE.with_cargo(cargo_owner);
-            after_tick::<false>(&vs, &newgrf, VehicleRef::of(self.part));
+            after_tick::<false>(&vs, VehicleRef::of(self.part));
         }
     }
     impl Drop for Pair {
@@ -150,23 +143,6 @@ mod post_tick {
         }
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "implements the unsafe extern C cargo-owner test callback"
-    )]
-    unsafe extern "C" fn cargo_owner(
-        v: *mut VehicleRecord,
-    ) -> *const cargo_storage::VehicleCargoList {
-        observed(|o| {
-            assert_eq!(v, o.part);
-            o.events.push("age-owner");
-            if o.cargo_reloads {
-                // SAFETY: The pair's live part; no reference to it is live.
-                unsafe { (*o.part).cached_cargo_age_period = 17 };
-            }
-            o.cargo
-        })
-    }
     /// `PlayVehicleSound`. The running sound applies the test's change to the records.
     #[expect(
         unsafe_code,
@@ -206,11 +182,10 @@ mod post_tick {
     }
 
     #[test]
-    #[expect(
-        unsafe_code,
-        reason = "appends to and destroys the test VehicleCargoList"
-    )]
-    fn cargo_short_circuit_wrap_clamp_and_period_reload() {
+    #[expect(unsafe_code, reason = "appends to and reads the part's cargo list")]
+    fn cargo_short_circuit_wrap_clamp_and_period_store() {
+        // Outlives the part, whose record deletes the packet it holds.
+        let _pool = cargo_storage::tests::packets();
         let mut pair = Pair::new(ROAD, ROAD);
         pair.front().vehstatus = CRASHED;
         pair.run();
@@ -229,30 +204,20 @@ mod post_tick {
         pair.part().cached_cargo_age_period = 4;
         pair.part().cargo_age_counter = 1;
         pair.front().vehstatus = CRASHED;
-        let _pool = cargo_storage::tests::packets();
         let packet = cargo_storage::tests::station_cargo(1, 0, 0);
-        let list = Box::into_raw(Box::new(cargo_storage::CargoList::new(true)));
-        // SAFETY: The fresh list and packet.
+        // SAFETY: The part's own list and the fresh packet.
         unsafe {
             cargo_storage::VehicleCargoList::append(
-                cargo_storage::VehicleCargoList::of(list),
+                pair.part_ref().cargo(),
                 packet,
                 crate::cargopacket::MoveToAction::MTA_KEEP,
             );
         };
-        observed(|o| {
-            o.cargo = cargo_storage::VehicleCargoList::of(list);
-            o.cargo_reloads = true;
-        });
         pair.run();
-        assert_eq!(pair.part().cargo_age_counter, 17); // The list's lookup changes the later read.
+        assert_eq!(pair.part().cargo_age_counter, 4); // The period again.
         // SAFETY: The list's live packet, made with 2 periods.
         assert_eq!(unsafe { (*packet).periods_in_transit }, 3);
-        assert_eq!(events(), ["age-owner"]);
-        // SAFETY: The test's list, destroyed once.
-        unsafe {
-            cargo_storage::openttd_rust_cargo_list_destroy(list);
-        }
+        assert_eq!(events(), [] as [&str; 0]);
     }
 
     #[test]
@@ -402,9 +367,9 @@ mod pool {
         static MUTATE: Cell<bool> = const { Cell::new(false) };
         static GROWTH: Cell<usize> = const { Cell::new(usize::MAX) };
         static STEPS: RefCell<Vec<Step>> = const { RefCell::new(Vec::new()) };
-        /// What an effect's sprite read does: the visit's script.
-        static SPRITE: Cell<fn(VehicleRef)> = const { Cell::new(lifetime_visit) };
-        /// What an effect's viewport update, its procedure's last service call, does.
+        /// What an effect's viewport update does first: the visit's script.
+        static VISIT: Cell<fn(VehicleRef)> = const { Cell::new(lifetime_visit) };
+        /// What it does after the visit's script, as its procedure's last service call.
         static VIEWPORT: Cell<fn(VehicleRef)> = const { Cell::new(|_| {}) };
         /// Whether `delete v` of an expired effect deletes it.
         static DELETES: Cell<bool> = const { Cell::new(true) };
@@ -421,7 +386,7 @@ mod pool {
         /// The `load_unload_ticks` of the vehicle at ID 0 when the economy measurer began
         /// or ended.
         LoadUnloadTicks(u16),
-        /// An effect's procedure read its sprite.
+        /// An effect's procedure updated its viewport.
         Tick(usize),
         /// `delete v` of an expired effect, with its owner's `animation_state` and its
         /// `progress` then.
@@ -430,10 +395,12 @@ mod pool {
             animation_state: u16,
             progress: u8,
         },
-        /// The post-`Tick` body's `v->cargo.AgeCargo()`.
-        AgeCargo(usize),
-        /// The `tick_counter` of the vehicle at ID 1 when a timing scope ended.
-        EndedAtTickCounter(u8),
+        /// The `tick_counter` of the vehicle at ID 1 and the periods in transit of its cargo
+        /// when a timing scope ended.
+        EndedAt {
+            tick_counter: u8,
+            periods: u32,
+        },
     }
     fn record_framerate(effect: Effect) {
         STEPS.with(|s| s.borrow_mut().push(Step::Framerate(effect)));
@@ -452,17 +419,22 @@ mod pool {
             STEPS.with(|s| s.borrow_mut().push(Step::LoadUnloadTicks(ticks)));
         }
     }
-    /// `record_framerate`, and at a scope's end the tick count of the vehicle at ID 1.
-    #[expect(
-        unsafe_code,
-        reason = "reads tick_counter from the live VehicleRecord at ID 1"
-    )]
+    /// The periods in transit of the cargo of the vehicle at `index`.
+    #[expect(unsafe_code, reason = "reads the live vehicle's cargo list")]
+    fn cargo_periods(index: usize) -> u32 {
+        // SAFETY: The live vehicle's own list.
+        unsafe { (*VehicleRef::of(record(index)).cargo()).periods_in_transit() }
+    }
+    /// `record_framerate`, and at a scope's end the tick count and the cargo's periods of the
+    /// vehicle at ID 1.
     fn record_framerate_and_count(effect: Effect) {
         record_framerate(effect);
         if let Effect::AccumulatorEnd(_) = effect {
-            // SAFETY: The test's live record at ID 1.
-            let counter = unsafe { (*record(1)).tick_counter };
-            STEPS.with(|s| s.borrow_mut().push(Step::EndedAtTickCounter(counter)));
+            let step = Step::EndedAt {
+                tick_counter: VehicleRef::of(record(1)).tick_counter(),
+                periods: cargo_periods(1),
+            };
+            STEPS.with(|s| s.borrow_mut().push(step));
         }
     }
     fn pool() -> *mut PoolCore {
@@ -616,6 +588,7 @@ mod pool {
         unsafe {
             let shell = PoolCore::allocate_at(pool(), SIZE, index).unwrap();
             let record = VehicleRecord::new(shell.cast(), kind);
+            (*record).index = vehicle_base::pool_id(index);
             PoolCore::bind_record(pool(), index, record.cast());
             shell.cast()
         }
@@ -658,13 +631,10 @@ mod pool {
     extern "C" fn resolver() -> *const newgrf_vehicle::Services {
         &newgrf_vehicle::TEST_TABLE
     }
-    /// `BreakdownSmokeTick`'s sprite read: the test's script for the visit. It returns a
-    /// sprite other than the animation's last.
-    extern "C" fn first_sprite(vehicle: VehicleRef) -> u32 {
-        SPRITE.get()(vehicle);
-        0
-    }
+    /// `BreakdownSmokeTick`'s viewport update, which runs before the effect's expiry: the
+    /// test's script for the visit, then its script for the update.
     extern "C" fn viewport(vehicle: VehicleRef) {
+        VISIT.get()(vehicle);
         VIEWPORT.get()(vehicle);
     }
     /// `delete v` of an expired effect.
@@ -697,19 +667,9 @@ mod pool {
     const VEHICLES: VehicleServices = VehicleServices {
         base_viewport: viewport,
         destroy: destroy_effect,
-        first_sprite,
         newgrf: resolver,
-        record_from_shell,
-        write_first_sprite: crate::test_tables::noop2,
         ..VEHICLE
     };
-    #[expect(unsafe_code, reason = "reads Shell::index of a live shell")]
-    extern "C" fn record_from_shell(
-        shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
-    ) -> *mut VehicleRecord {
-        // SAFETY: The station's queue holds this test's live shells.
-        record(unsafe { (*shell.cast::<Shell>()).index })
-    }
     #[expect(
         unsafe_code,
         reason = "reads Shell::index through the live VehicleRecord's shell pointer"
@@ -940,17 +900,17 @@ mod pool {
         let _pool = new_pool();
         GROWTH.set(usize::MAX);
         MUTATE.set(false);
-        let shell = new_vehicle(0);
+        new_vehicle(0);
         VehicleRef::of(record(0)).set_load_unload_ticks(2);
         let (stations, _) = crate::test_kit::TestStations::one(
             crate::station_type::StationID::from_base(5),
             |st| {
-                crate::station_service::fixture::queue(st, shell.cast());
+                crate::station_service::fixture::queue(st, record(0));
             },
         );
         STATION_POOL.set(stations);
         STEPS.with(|s| s.borrow_mut().clear());
-        SPRITE.set(ordered_visit);
+        VISIT.set(ordered_visit);
         framerate::take();
         framerate::observe(Some(record_framerate_and_countdown));
         run_ticks();
@@ -1031,7 +991,7 @@ mod pool {
         GROWTH.set(usize::MAX);
         GROWN_VISITS.set(0);
         SURVIVORS.set(0);
-        SPRITE.set(growing_visit);
+        VISIT.set(growing_visit);
         VIEWPORT.set(retyping_viewport);
         run_ticks();
         assert_eq!(
@@ -1051,32 +1011,6 @@ mod pool {
         // SAFETY: The live pool owner.
         assert_eq!(unsafe { (*view()).items }, 1);
         clean();
-    }
-
-    /// The cargo list of a road part whose post-`Tick` body ages its cargo.
-    #[expect(
-        unsafe_code,
-        reason = "implements the unsafe extern C ageing cargo-owner callback"
-    )]
-    unsafe extern "C" fn ageing_cargo(
-        v: *mut VehicleRecord,
-    ) -> *const cargo_storage::VehicleCargoList {
-        #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-        thread_local! {
-            static LIST: *mut cargo_storage::VehicleCargoList =
-                cargo_storage::VehicleCargoList::of(Box::into_raw(Box::new(cargo_storage::CargoList::new(true))));
-        }
-        let id = index_of(VehicleRef::of(v));
-        STEPS.with(|s| s.borrow_mut().push(Step::AgeCargo(id)));
-        LIST.with(|l| *l)
-    }
-    extern "C" fn ageing_resolver() -> *const newgrf_vehicle::Services {
-        #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-        thread_local! {
-            static RESOLVER: &'static newgrf_vehicle::Services =
-                Box::leak(Box::new(newgrf_vehicle::TEST_TABLE.with_cargo(ageing_cargo)));
-        }
-        RESOLVER.with(|r| *r)
     }
 
     /// `CallVehicleTicks` dispatches `Tick` on the type and runs the post-`Tick` body only for
@@ -1108,16 +1042,21 @@ mod pool {
             (*part).cached_cargo_age_period = 1;
             (*part).vehstatus = VehStates::from_element(VehState::Crashed);
         }
-        let vehicles = VehicleServices {
-            newgrf: ageing_resolver,
-            ..VEHICLES
+        let _packets = cargo_storage::tests::packets();
+        // SAFETY: The part's own list and a fresh packet, made with 2 periods.
+        unsafe {
+            cargo_storage::VehicleCargoList::append(
+                VehicleRef::of(part).cargo(),
+                cargo_storage::tests::station_cargo(1, 0, 0),
+                crate::cargopacket::MoveToAction::MTA_KEEP,
+            );
         };
         STEPS.with(|s| s.borrow_mut().clear());
-        SPRITE.set(ordered_visit);
+        VISIT.set(ordered_visit);
         framerate::take();
         FAILURES.store(0, Ordering::Relaxed);
         framerate::observe(Some(record_framerate_and_count));
-        run_ticks_with(&vehicles, day_scheduler(VEHICLES).road);
+        run_ticks_with(&VEHICLES, day_scheduler(VEHICLES).road);
         framerate::observe(None);
         assert_eq!(
             FAILURES.load(Ordering::Relaxed),
@@ -1136,11 +1075,14 @@ mod pool {
                 },
                 Step::Framerate(Effect::AccumulatorBegin(E::PFE_GL_ROADVEHS)),
                 Step::Framerate(Effect::AccumulatorEnd(E::PFE_GL_ROADVEHS)),
-                // The part's tick count lies inside the scope.
-                Step::EndedAtTickCounter(1),
-                Step::AgeCargo(1),
+                // The part's tick count lies inside the scope, the ageing of its cargo after it.
+                Step::EndedAt {
+                    tick_counter: 1,
+                    periods: 2
+                },
             ]
         );
+        assert_eq!(cargo_periods(1), 3);
         // SAFETY: The surviving part's record.
         assert_eq!(unsafe { (*part).tick_counter }, 1);
         clean();
@@ -1173,7 +1115,7 @@ mod pool {
         }
         let _pool = new_pool();
         new_vehicle(0);
-        SPRITE.set(deleting_survivor_visit);
+        VISIT.set(deleting_survivor_visit);
         run_ticks();
     }
 
@@ -1190,7 +1132,7 @@ mod pool {
         }
         // Whether the effect expires, whether its `delete v` deletes it, and the failures.
         let ticks = [(false, true, 0), (true, true, 0), (true, false, 1)];
-        SPRITE.set(|_| {});
+        VISIT.set(|_| {});
         for (expires, deletes, failures) in ticks {
             let _pool = new_pool();
             new_vehicle(0);
@@ -1575,6 +1517,8 @@ mod pool {
         ARM_RECORD.set(record(0));
         let scheduler = day_scheduler(vehicle);
         if calendar {
+            crate::window_func::testing::take();
+            crate::window_func::testing::observe(Some(age_window));
             run_vehicle_calendar_day_proc::<false>(&scheduler);
         } else {
             run_economy_vehicle_day_proc::<false>(&scheduler);
@@ -1589,15 +1533,16 @@ mod pool {
         crate::services_assert::native_check!(v != ARM_RECORD.get());
         std::process::exit(1)
     }
-    /// `AgeVehicle`'s first vehicle leaf, `v->index` for its details window, through the
-    /// calendar handlers' resolver; the ages it reads and stores before are the record's.
-    extern "C" fn age_resolver() -> *const newgrf_vehicle::Services {
-        #[expect(unsafe_code, reason = "implements the unsafe extern C index callback")]
-        unsafe extern "C" fn index(v: *mut VehicleRecord) -> u32 {
-            reached(v)
-        }
-        const RESOLVER: newgrf_vehicle::Services = newgrf_vehicle::TEST_TABLE.with_index(index);
-        &RESOLVER
+    /// `AgeVehicle`'s first leaf, the repaint of its vehicle's details window; the ages it
+    /// reads and stores before are the record's.
+    fn age_window(effect: &crate::window_func::testing::Effect) {
+        let v = ARM_RECORD.get();
+        let window = crate::window_func::testing::Effect::SetWindowDirty(
+            crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
+            crate::window_type::WindowNumber::from(VehicleRef::of(v).index()),
+        );
+        crate::services_assert::native_check!(*effect != window);
+        std::process::exit(1)
     }
     /// `EconomyAgeVehicle`'s first leaf, the company table of
     /// `GroupStatistics::VehicleReachedMinAge`'s `GetAllGroup`, for a primary vehicle whose economy age reaches
@@ -1640,7 +1585,6 @@ mod pool {
         }
         let vehicle = VehicleServices {
             maintenance: &crate::test_tables::MAINTENANCE,
-            newgrf: age_resolver,
             ..VEHICLE
         };
         day_arm(VehicleType::VEH_TRAIN, ENGINE_SUBTYPE, true, vehicle);
@@ -1674,7 +1618,6 @@ mod pool {
         }
         let vehicle = VehicleServices {
             maintenance: &crate::test_tables::MAINTENANCE,
-            newgrf: age_resolver,
             ..VEHICLE
         };
         day_arm(VehicleType::VEH_AIRCRAFT, NORMAL_AIRCRAFT, true, vehicle);
@@ -1692,7 +1635,7 @@ mod pool {
         };
         day_arm(VehicleType::VEH_AIRCRAFT, NORMAL_AIRCRAFT, false, vehicle);
     }
-    /// `Ship::OnNewCalendarDay` is `AgeVehicle(this)`: its first vehicle leaf is `v->index`.
+    /// `Ship::OnNewCalendarDay` is `AgeVehicle(this)`: its first leaf is the details window.
     #[test]
     fn calendar_day_dispatches_a_ship() {
         if crate::services_assert::isolate_test_exit(
@@ -1702,7 +1645,6 @@ mod pool {
         }
         let vehicle = VehicleServices {
             maintenance: &crate::test_tables::MAINTENANCE,
-            newgrf: age_resolver,
             ..VEHICLE
         };
         day_arm(VehicleType::VEH_SHIP, 0, true, vehicle);
