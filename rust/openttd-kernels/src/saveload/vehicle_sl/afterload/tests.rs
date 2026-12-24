@@ -154,6 +154,9 @@ fn vehicle_table(
     engines: *const *const crate::pool::PoolDescriptor,
     scheduler: SchedulerServices,
 ) -> &'static VehicleServices {
+    // Bind the recording tables of the windows and the news.
+    crate::window_func::testing::take();
+    crate::news_func::testing::take();
     let capabilities =
         leak(crate::engine_capabilities::test_table_with_shared(shared).with_pool(engines));
     NEWGRF.set(leak(
@@ -736,6 +739,9 @@ fn old_aircraft_leave_the_ground_and_the_loading_queue() {
     chain(&helicopter);
     let a = aircraft::Vehicle::of(helicopter[0]);
     a.set_state(AirportMovementStates::TERM1.to_underlying());
+    for part in &helicopter {
+        part.set_engine_type(EngineID::from_base(0));
+    }
     helicopter[0].set_vehstatus(stopped);
     helicopter[0].set_direction(Direction::DIR_NE);
     helicopter[0].set_tile(TILE);

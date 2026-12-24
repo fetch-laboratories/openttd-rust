@@ -1404,7 +1404,8 @@ mod lengths {
         static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
         static NETWORKING: Cell<bool> = const { Cell::new(false) };
         static SHARED: Cell<*const Services> = const { Cell::new(std::ptr::null()) };
-        /// The posts of `CMD_PAUSE`.
+        static CURRENT_COMPANY: Cell<u8> = const { Cell::new(OWNER.base()) };
+        /// The executions of `CMD_PAUSE`.
         static PAUSES: Cell<u32> = const { Cell::new(0) };
     }
     /// Failed native assertions seen by the isolated child.
@@ -1425,13 +1426,16 @@ mod lengths {
         NETWORKING.get()
     }
     extern "C" fn current_company() -> u8 {
-        OWNER.base()
+        CURRENT_COMPANY.get()
+    }
+    extern "C" fn set_current_company(company: u8) {
+        CURRENT_COMPANY.set(company);
     }
     extern "C" fn finance() -> &'static crate::company::FinanceServices {
         leak(crate::company::FinanceServices {
             networking,
             pool: crate::test_kit::no_company_pool(),
-            set_current_company: tt::noop1,
+            set_current_company,
             ..tt::FINANCE
         })
     }
@@ -1593,6 +1597,8 @@ mod lengths {
                 .collect()
         };
         crate::session::set_pause_mode(PauseModes::default());
+        // Bind the recording tables of the windows and the news.
+        crate::window_func::testing::take();
         take();
 
         NETWORKING.set(true);

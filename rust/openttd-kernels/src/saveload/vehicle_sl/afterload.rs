@@ -38,7 +38,7 @@ use crate::raw_field::{read_field, write_field};
 use crate::road::{get_road_tram_type, get_road_type_info};
 use crate::road_type::RoadType;
 use crate::services_assert::native_assert;
-use crate::ship_control::{self, Ship, ShipFields};
+use crate::ship_control::{self, Ship};
 use crate::station_base::Airport;
 use crate::station_service::{
     loading_vehicles_begin, loading_vehicles_erase, loading_vehicles_next, loading_vehicles_value,
@@ -447,7 +447,7 @@ fn create_order_lists(vs: &VehicleServices) {
 /// The savegame conversions of `AfterLoadVehiclesPhase1`, after the `first` links are filled.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to the live ship and to the loaded cargo age counter"
+    reason = "field-sized reads of the loaded cargo age counter and of the live company"
 )]
 #[expect(
     clippy::cast_possible_truncation,
@@ -529,16 +529,15 @@ fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
         }
     }
 
-    // `ShipState`'s first member, which the original's setters store in place.
-    let fields = |s: VehicleRef| s.ship().cast::<ShipFields>();
     if version_before(SaveLoadVersion::SLV_SHIP_ROTATION) {
         /* Ship rotation added */
         for s in iterate_vehicles(vs, Some(VehicleType::VEH_SHIP)) {
-            write_field!(fields(s), rotation, s.direction());
+            Ship::of(s).set_rotation(s.direction());
         }
     } else {
         for s in iterate_vehicles(vs, Some(VehicleType::VEH_SHIP)) {
-            if Ship::of(s).rotation() == s.direction() {
+            let ship = Ship::of(s);
+            if ship.rotation() == s.direction() {
                 continue;
             }
             crate::witness::hit(crate::witness::SHIP_ROTATION_RELOAD);
@@ -546,8 +545,8 @@ fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
              * the current position, otherwise the applied workaround offset would
              * be with respect to 0,0.
              */
-            write_field!(fields(s), rotation_x_pos, s.x_pos() as i16);
-            write_field!(fields(s), rotation_y_pos, s.y_pos() as i16);
+            ship.set_rotation_x_pos(s.x_pos() as i16);
+            ship.set_rotation_y_pos(s.y_pos() as i16);
         }
     }
 
@@ -863,6 +862,9 @@ fn fixup_train_lengths(vs: &VehicleServices) {
     for v in iterate_vehicles(vs, None) {
         if v.r#type() == VehicleType::VEH_TRAIN && v.is_primary_vehicle() {
             let v = Handle::from_vehicle(v);
+            /* The vehicle center is now more to the front depending on vehicle length,
+             * so we need to move all vehicles forward to cover the difference to the
+             * old center, otherwise wagon spacing in trains would be broken upon load. */
             fixup_train_length(vs, v);
 
             /* Update all cached properties after moving the vehicle chain around. */
@@ -871,11 +873,7 @@ fn fixup_train_lengths(vs: &VehicleServices) {
     }
 }
 
-/// `FixupTrainLengths` for the train `v`.
-///
-/// The vehicle center is now more to the front depending on vehicle length, so we need to move
-/// all vehicles forward to cover the difference to the old center, otherwise wagon spacing in
-/// trains would be broken upon load.
+/// `FixupTrainLengths` for the parts of the train `v`.
 fn fixup_train_length(vs: &VehicleServices, v: Handle) {
     let (leaves, shared) = (vs.scheduler().train(), vs.scheduler().shared());
     let controller =

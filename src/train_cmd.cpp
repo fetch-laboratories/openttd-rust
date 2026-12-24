@@ -8,7 +8,6 @@
 /** @file train_cmd.cpp Handling of trains. */
 
 #include "stdafx.h"
-#include "error.h"
 #include "articulated_vehicles.h"
 #include "command_func.h"
 #include "error_func.h"
@@ -33,7 +32,6 @@
 #include "zoom_func.h"
 #include "newgrf_debug.h"
 #include "train_cmd.h"
-#include "misc_cmd.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
 
