@@ -18,8 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from . import admin_protocol, core
-from .companies import AI_FOLDER
+from . import admin_protocol, companies, core
 from .network_protocol import Peer, StepExpired, clean_up
 from .newgrf_loading import grf, info
 
@@ -107,17 +106,17 @@ def masked(log: str) -> list[str]:
 
 def problems(name: str, log: dict[str, Any]) -> list[str]:
     """What the log of an input lacks: without it, equal logs would prove little."""
-    companies = (log["game"]["companies"] or {}).values()
+    records = (log["game"]["companies"] or {}).values()
     actual = {
         "reason": log["crash"]["reason"],
         "stack trace": bool(log["stacktrace"]),
         "crashed sections": "crashed while gathering" in json.dumps(log),
-        "companies": sorted(c.get("script", c["type"]) for c in companies),
+        "companies": sorted(c.get("script", c["type"]) for c in records),
         "vehicle types": sorted(
-            {kind for c in companies for kind, n in c["vehicles"].items() if n}
+            {kind for c in records for kind, n in c["vehicles"].items() if n}
         ),
         "infrastructure": sorted(
-            {kind for c in companies for kind, n in c["infrastructure"].items() if n}
+            {kind for c in records for kind, n in c["infrastructure"].items() if n}
         ),
         "NewGRFs": {
             grfid: record["parameters"]
@@ -162,7 +161,7 @@ def game(name: str, console: list[str], settings: Settings) -> core.Scenario:
             "ticks": 1,
             "companies": "crash-log",
             "company_setup": True,
-            "scenario_ai": str(core.ROOT / "tools" / AI_FOLDER),
+            "scenario_ai": str(core.ROOT / "tools" / companies.AI_FOLDER),
             "console": console,
             "settings": {
                 "gui": {"threaded_saves": "false"},
