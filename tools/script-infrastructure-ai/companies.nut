@@ -267,8 +267,9 @@ function ProbeGroupCommands(who) {
 	}
 	local home = ApiVehicle.GetGroupID(vehicle);
 	local engine = ApiVehicle.GetEngineType(vehicle);
-	local other = FirstEngine(ApiVehicle.VT_ROAD, true, function(e) : (engine) { return e != engine && ApiEngine.CanRunOnRoad(e, 0) && ApiEngine.GetCargoType(e) == ApiEngine.GetCargoType(engine); });
-	Record(who, "group.vehicle", vehicle + " " + home + " " + engine + " " + other);
+	/* In 1950 no other buildable road vehicle takes the cargo, and an engine may replace itself. */
+	local other = engine;
+	Record(who, "group.vehicle", vehicle + " " + home + " " + engine);
 	local ids = [];
 	foreach (name in ["top", "below"]) {
 		Command(who, "group-create-" + name, function() : (ids) {
@@ -281,7 +282,7 @@ function ProbeGroupCommands(who) {
 		return ApiGroup.GetParent(ids.top()) == ids[0];
 	});
 	local top = ids[0], below = ids[1], child = ids[2];
-	local engines = [engine, other];
+	local engines = [engine];
 	local groups = [top, below];
 	Command(who, "group-delete-child", function() : (child) { return ApiGroup.DeleteGroup(child); });
 	GroupCommand(who, "group-parent", groups, engines, function() : (top, below) { return ApiGroup.SetParent(below, top); });
