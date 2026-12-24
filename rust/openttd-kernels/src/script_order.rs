@@ -41,7 +41,7 @@ use crate::script_tile::is_station_tile;
 use crate::script_vehicle::{VehicleType, get_primary_vehicle};
 use crate::services_assert::native_assert;
 use crate::station_base::{
-    Airport, AirportHangars, get_primary_road_stop, tile_belongs_to_airport,
+    Airport, AirportHangars, airport_has_hangar, get_primary_road_stop, tile_belongs_to_airport,
     tile_belongs_to_rail_station_in,
 };
 use crate::station_type::RoadStopType;
@@ -94,27 +94,16 @@ impl ScriptOrderFlags {
     );
     /// For marking invalid order flags.
     pub const OF_INVALID: Self = Self(0xFFFF);
+}
+crate::base_bitset_type::impl_bitset_ops!(ScriptOrderFlags);
 
-    /// `order_flags & flags`.
-    const fn and(self, flags: Self) -> Self {
-        Self(self.0 & flags.0)
-    }
-    /// `(order_flags & flags) != 0`.
-    const fn any(self, flags: Self) -> bool {
-        self.0 & flags.0 != 0
-    }
-    /// `order_flags | flags`.
-    const fn or(self, flags: Self) -> Self {
-        Self(self.0 | flags.0)
-    }
-    /// `GB(order_flags, start, count)`, at most the eight bits of a game order's flag set.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "ScriptOrder::InsertOrder's static_casts of two and three bits"
-    )]
-    const fn bits(self, start: u8, count: u8) -> u8 {
-        gb(self.0, start, count) as u8
-    }
+/// `GB(order_flags, start, count)`, at most the eight bits of a game order's flag set.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "ScriptOrder::InsertOrder's static_casts of two and three bits"
+)]
+const fn gb_flags(order_flags: ScriptOrderFlags, start: u8, count: u8) -> u8 {
+    gb(order_flags.0, start, count) as u8
 }
 
 /// `ScriptOrder::OrderPosition`: different constants related to the order position; any other
@@ -445,9 +434,7 @@ pub(crate) fn resolve_order_position(
     vehicle_id: VehicleID,
     order_position: OrderPosition,
 ) -> OrderPosition {
-    get_primary_vehicle(s, vehicle_id).map_or(OrderPosition::ORDER_INVALID, |v| {
-        resolve_position(v, order_position)
-    })
+    resolve_position_of(get_primary_vehicle(s, vehicle_id), order_position)
 }
 
 /// Whether the valid order at `order_position` of `v` has the given type, as `IsGotoStationOrder`,
@@ -627,11 +614,11 @@ fn waypoint_destination(world: &World<'_>, wp: *mut BaseStation) -> TileIndex {
 
 /// `ScriptOrder::GetOrderDestination` of the valid position `order_position` of `v`.
 #[expect(unsafe_code, reason = "borrows the live airport's spec")]
-fn order_destination(s: &Services, v: VehicleRef, order_position: OrderPosition) -> TileIndex {
+fn order_destination(world: &World<'_>, v: VehicleRef, order_position: OrderPosition) -> TileIndex {
     let Some(order) = resolve_order(v, order_position) else {
         return TileIndex::INVALID_TILE;
     };
-    let shared = s.command.shared;
+    let shared = world.shared;
     match order.get_type() {
         OrderType::OT_GOTO_DEPOT => {
             /* We don't know where the nearest depot is... (yet) */
@@ -647,22 +634,22 @@ fn order_destination(s: &Services, v: VehicleRef, order_position: OrderPosition)
             }
             /* Aircraft's hangars are referenced by StationID, not DepotID */
             let st = Station::get(shared, order.get_destination().to_station_id());
-            let (airport, spec) = AirportHangars::of_station(st, crate::newgrf_airport::runtime());
-            // SAFETY: The live station's airport spec, which nothing changes during the call.
-            let spec = unsafe { &*spec };
-            if AirportHangars::get_num_hangars(spec) == 0 {
+            let runtime = crate::newgrf_airport::runtime();
+            if !airport_has_hangar(st, runtime) {
                 return TileIndex::INVALID_TILE;
             }
-            airport.get_hangar_tile(0, spec)
+            let (airport, spec) = AirportHangars::of_station(st, runtime);
+            // SAFETY: The live station's airport spec, which nothing changes during the call.
+            airport.get_hangar_tile(0, unsafe { &*spec })
         }
 
         OrderType::OT_GOTO_STATION => station_destination(
-            &script_host::world(s),
+            world,
             Station::get(shared, order.get_destination().to_station_id()),
         ),
 
         OrderType::OT_GOTO_WAYPOINT => waypoint_destination(
-            &script_host::world(s),
+            world,
             Waypoint::get(shared, order.get_destination().to_station_id()),
         ),
 
@@ -678,7 +665,7 @@ pub(crate) fn get_order_destination(
     order_position: OrderPosition,
 ) -> TileIndex {
     get_vehicle_with_order(s, vehicle_id, order_position).map_or(TileIndex::INVALID_TILE, |v| {
-        order_destination(s, v, order_position)
+        order_destination(&script_host::world(s), v, order_position)
     })
 }
 
@@ -694,33 +681,27 @@ fn order_flags_at(v: VehicleRef, order_position: OrderPosition) -> ScriptOrderFl
     };
 
     let mut order_flags = ScriptOrderFlags::OF_NONE;
-    order_flags = order_flags.or(ScriptOrderFlags(u32::from(
-        order.get_non_stop_type().base(),
-    )));
+    order_flags |= ScriptOrderFlags(u32::from(order.get_non_stop_type().base()));
     match order.get_type() {
         OrderType::OT_GOTO_DEPOT => {
             if order
                 .get_depot_order_type()
                 .test(OrderDepotTypeFlag::Service)
             {
-                order_flags = order_flags.or(ScriptOrderFlags::OF_SERVICE_IF_NEEDED);
+                order_flags |= ScriptOrderFlags::OF_SERVICE_IF_NEEDED;
             }
             let action = order.get_depot_action_type();
             if action.test(OrderDepotActionFlag::Halt) {
-                order_flags = order_flags.or(ScriptOrderFlags::OF_STOP_IN_DEPOT);
+                order_flags |= ScriptOrderFlags::OF_STOP_IN_DEPOT;
             }
             if action.test(OrderDepotActionFlag::NearestDepot) {
-                order_flags = order_flags.or(ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT);
+                order_flags |= ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT;
             }
         }
 
         OrderType::OT_GOTO_STATION => {
-            order_flags = order_flags.or(ScriptOrderFlags(
-                u32::from(order.load_type().to_underlying()) << 5,
-            ));
-            order_flags = order_flags.or(ScriptOrderFlags(
-                u32::from(order.unload_type().to_underlying()) << 2,
-            ));
+            order_flags |= ScriptOrderFlags(u32::from(order.load_type().to_underlying()) << 5);
+            order_flags |= ScriptOrderFlags(u32::from(order.unload_type().to_underlying()) << 2);
         }
 
         _ => {}
@@ -869,18 +850,37 @@ fn enforce_primary_vehicle(s: &Services, vehicle_id: VehicleID) -> Option<Vehicl
 }
 
 /// `EnforceCompanyModeValid(false)`, then `EnforcePrecondition(false,
-/// IsValidVehicleOrder(vehicle_id, order_position))`: the vehicle when both hold.
-fn enforce_vehicle_order(
+/// IsValidVehicleOrder(vehicle_id, order_position))` of the resolved primary vehicle `v`: the
+/// vehicle when both hold.
+fn enforce_order_of(
     s: &Services,
-    vehicle_id: VehicleID,
+    v: Option<VehicleRef>,
     order_position: OrderPosition,
 ) -> Option<VehicleRef> {
     if !enforce_company_mode_valid(s.command.shared) {
         return None;
     }
-    let v = get_vehicle_with_order(s, vehicle_id, order_position);
+    let v = v.filter(|&v| is_valid_order_position(v, order_position));
     enforce_precondition(v.is_some());
     v
+}
+
+/// [`enforce_order_of`] of the vehicle `vehicle_id`. The lookup can set only the error the
+/// company check sets, so it may come first.
+fn enforce_vehicle_order(
+    s: &Services,
+    vehicle_id: VehicleID,
+    order_position: OrderPosition,
+) -> Option<VehicleRef> {
+    enforce_order_of(s, get_primary_vehicle(s, vehicle_id), order_position)
+}
+
+/// `ScriptOrder::ResolveOrderPosition` of a vehicle the entry looked up: `ORDER_INVALID`
+/// without one.
+fn resolve_position_of(v: Option<VehicleRef>, order_position: OrderPosition) -> OrderPosition {
+    v.map_or(OrderPosition::ORDER_INVALID, |v| {
+        resolve_position(v, order_position)
+    })
 }
 
 /// [`enforce_vehicle_order`], then `EnforcePrecondition(false, order_position != ORDER_CURRENT
@@ -1165,17 +1165,15 @@ pub(crate) fn append_order(
     let Some(v) = enforce_primary_vehicle(s, vehicle_id) else {
         return false;
     };
-    if !enforce_precondition(are_order_flags_valid(
-        &script_host::world(s),
-        destination,
-        order_flags,
-    )) {
+    let world = script_host::world(s);
+    if !enforce_precondition(are_order_flags_valid(&world, destination, order_flags)) {
         return false;
     }
 
-    insert_order(
-        s,
-        vehicle_id,
+    // `InsertOrder`'s own checks repeat these, and the end of the list is a valid position.
+    plan_insert_order(
+        &world,
+        v,
         OrderPosition(num_manual_orders(v)),
         destination,
         order_flags,
@@ -1198,13 +1196,8 @@ pub(crate) fn append_conditional_order(
         return false;
     }
 
-    insert_conditional_order(
-        s,
-        vehicle_id,
-        OrderPosition(num_manual_orders(v)),
-        jump_to,
-        plan,
-    )
+    // `InsertConditionalOrder`'s other checks repeat these.
+    plan_insert_conditional_order(v, OrderPosition(num_manual_orders(v)), jump_to, plan)
 }
 
 /// The checks `InsertOrder` and `InsertConditionalOrder` begin with: the vehicle and the
@@ -1214,12 +1207,17 @@ fn enforce_insertion(
     vehicle_id: VehicleID,
     mut order_position: OrderPosition,
 ) -> Option<(VehicleRef, OrderPosition)> {
+    let v = get_primary_vehicle(s, vehicle_id);
     /* IsValidVehicleOrder is not good enough because it does not allow appending. */
     if order_position == OrderPosition::ORDER_CURRENT {
-        order_position = resolve_order_position(s, vehicle_id, order_position);
+        order_position = resolve_position_of(v, order_position);
     }
 
-    let v = enforce_primary_vehicle(s, vehicle_id)?;
+    if !enforce_company_mode_valid(s.command.shared) {
+        return None;
+    }
+    enforce_precondition(v.is_some());
+    let v = v?;
     enforce_precondition(order_position.0 >= 0 && order_position.0 <= num_manual_orders(v))
         .then_some((v, order_position))
 }
@@ -1227,48 +1225,48 @@ fn enforce_insertion(
 /// Fill in `order` as the `OT_GOTO_DEPOT` order [`insert_order`] adds; false when the tile's
 /// depot is not one the vehicle can use.
 fn make_go_to_depot(
-    s: &Services,
+    world: &World<'_>,
     v: VehicleRef,
     destination: TileIndex,
     order_flags: ScriptOrderFlags,
     order: &mut Order,
 ) -> bool {
     let mut depot_order_type = OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::PartOfOrders);
-    if order_flags.any(ScriptOrderFlags::OF_SERVICE_IF_NEEDED) {
+    if (order_flags & ScriptOrderFlags::OF_SERVICE_IF_NEEDED) != ScriptOrderFlags::OF_NONE {
         depot_order_type = depot_order_type.set(OrderDepotTypeFlag::Service);
     }
 
     let mut action = OrderDepotActionFlags::EMPTY;
-    if order_flags.any(ScriptOrderFlags::OF_STOP_IN_DEPOT) {
+    if (order_flags & ScriptOrderFlags::OF_STOP_IN_DEPOT) != ScriptOrderFlags::OF_NONE {
         action = action.set(OrderDepotActionFlag::Halt);
     }
-    if order_flags.any(ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT) {
+    if (order_flags & ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT) != ScriptOrderFlags::OF_NONE {
         action = action.set(OrderDepotActionFlag::NearestDepot);
     }
 
     let mut non_stop_type = OrderNonStopFlags::EMPTY;
-    if order_flags.any(ScriptOrderFlags::OF_NON_STOP_INTERMEDIATE) {
+    if (order_flags & ScriptOrderFlags::OF_NON_STOP_INTERMEDIATE) != ScriptOrderFlags::OF_NONE {
         non_stop_type = OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate);
     }
-    let destination = if order_flags.any(ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT) {
-        DestinationID::from(DepotID::Invalid)
-    } else {
-        /* Check explicitly if the order is to a station (for aircraft) or
-         * to a depot (other vehicle types). */
-        let world = script_host::world(s);
-        let is_station = world.is_tile_type(destination, TileType::MP_STATION);
-        if v.r#type() == GameVehicleType::VEH_AIRCRAFT {
-            if !is_station {
-                return false;
-            }
-            DestinationID::from(world.get_station_index(destination))
+    let destination =
+        if (order_flags & ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT) != ScriptOrderFlags::OF_NONE {
+            DestinationID::from(DepotID::Invalid)
         } else {
-            if is_station {
-                return false;
+            /* Check explicitly if the order is to a station (for aircraft) or
+             * to a depot (other vehicle types). */
+            let is_station = world.is_tile_type(destination, TileType::MP_STATION);
+            if v.r#type() == GameVehicleType::VEH_AIRCRAFT {
+                if !is_station {
+                    return false;
+                }
+                DestinationID::from(world.get_station_index(destination))
+            } else {
+                if is_station {
+                    return false;
+                }
+                DestinationID::from_base((world.shared.depot_index)(destination.base()))
             }
-            DestinationID::from_base((s.command.shared.depot_index)(destination.base()))
-        }
-    };
+        };
     order.edit().make_go_to_depot(
         destination,
         depot_order_type,
@@ -1297,15 +1295,28 @@ pub(crate) fn insert_order(
         return false;
     }
 
+    plan_insert_order(&world, v, order_position, destination, order_flags, plan)
+}
+
+/// `ScriptOrder::InsertOrder` past its preconditions: build the order and plan its insertion.
+fn plan_insert_order(
+    world: &World<'_>,
+    v: VehicleRef,
+    order_position: OrderPosition,
+    destination: TileIndex,
+    order_flags: ScriptOrderFlags,
+    plan: &mut CommandPlan,
+) -> bool {
     let mut order = Order::default();
-    let ot = if order_flags.any(ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT) {
+    let ot = if (order_flags & ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT) != ScriptOrderFlags::OF_NONE
+    {
         OrderType::OT_GOTO_DEPOT
     } else {
-        get_order_type_by_tile(&world, destination)
+        get_order_type_by_tile(world, destination)
     };
     match ot {
         OrderType::OT_GOTO_DEPOT => {
-            if !make_go_to_depot(s, v, destination, order_flags, &mut order) {
+            if !make_go_to_depot(world, v, destination, order_flags, &mut order) {
                 return false;
             }
         }
@@ -1313,8 +1324,12 @@ pub(crate) fn insert_order(
         OrderType::OT_GOTO_STATION => {
             let order = order.edit();
             order.make_go_to_station(world.get_station_index(destination));
-            order.set_load_type(OrderLoadType::from_underlying(order_flags.bits(5, 3)));
-            order.set_unload_type(OrderUnloadType::from_underlying(order_flags.bits(2, 3)));
+            order.set_load_type(OrderLoadType::from_underlying(gb_flags(order_flags, 5, 3)));
+            order.set_unload_type(OrderUnloadType::from_underlying(gb_flags(
+                order_flags,
+                2,
+                3,
+            )));
             order.set_stop_location(OrderStopLocation::FarEnd);
         }
 
@@ -1329,10 +1344,10 @@ pub(crate) fn insert_order(
 
     order
         .edit()
-        .set_non_stop_type(OrderNonStopFlags::from_base(order_flags.bits(0, 2)));
+        .set_non_stop_type(OrderNonStopFlags::from_base(gb_flags(order_flags, 0, 2)));
 
     plan.write(&CmdInsertOrder {
-        veh: vehicle_id,
+        veh: v.index(),
         sel_ord: real_order_id(v, order_position),
         new_order: order.view(),
     });
@@ -1351,6 +1366,17 @@ pub(crate) fn insert_conditional_order(
     let Some((v, order_position)) = enforce_insertion(s, vehicle_id, order_position) else {
         return false;
     };
+
+    plan_insert_conditional_order(v, order_position, jump_to, plan)
+}
+
+/// `ScriptOrder::InsertConditionalOrder` from its check of `jump_to` on.
+fn plan_insert_conditional_order(
+    v: VehicleRef,
+    order_position: OrderPosition,
+    jump_to: OrderPosition,
+    plan: &mut CommandPlan,
+) -> bool {
     if !enforce_precondition(
         is_valid_order_position(v, jump_to) && jump_to != OrderPosition::ORDER_CURRENT,
     ) {
@@ -1361,7 +1387,7 @@ pub(crate) fn insert_conditional_order(
     order.edit().make_conditional(real_order_id(v, jump_to));
 
     plan.write(&CmdInsertOrder {
-        veh: vehicle_id,
+        veh: v.index(),
         sel_ord: real_order_id(v, order_position),
         new_order: order.view(),
     });
@@ -1375,9 +1401,10 @@ pub(crate) fn remove_order(
     order_position: OrderPosition,
     plan: &mut CommandPlan,
 ) -> bool {
-    let order_position = resolve_order_position(s, vehicle_id, order_position);
+    let v = get_primary_vehicle(s, vehicle_id);
+    let order_position = resolve_position_of(v, order_position);
 
-    let Some(v) = enforce_vehicle_order(s, vehicle_id, order_position) else {
+    let Some(v) = enforce_order_of(s, v, order_position) else {
         return false;
     };
 
@@ -1395,9 +1422,10 @@ pub(crate) fn skip_to_order(
     next_order: OrderPosition,
     plan: &mut CommandPlan,
 ) -> bool {
-    let next_order = resolve_order_position(s, vehicle_id, next_order);
+    let v = get_primary_vehicle(s, vehicle_id);
+    let next_order = resolve_position_of(v, next_order);
 
-    let Some(v) = enforce_vehicle_order(s, vehicle_id, next_order) else {
+    let Some(v) = enforce_order_of(s, v, next_order) else {
         return false;
     };
 
@@ -1428,29 +1456,29 @@ fn next_flag_change(
     current: ScriptOrderFlags,
     order_flags: ScriptOrderFlags,
 ) -> Option<(ModifyOrderFlags, u8)> {
-    let differ = |flags| current.and(flags) != order_flags.and(flags);
+    let differ = |flags| (current & flags) != (order_flags & flags);
 
     if differ(ScriptOrderFlags::OF_NON_STOP_FLAGS) {
-        return Some((ModifyOrderFlags::MOF_NON_STOP, order_flags.bits(0, 2)));
+        return Some((ModifyOrderFlags::MOF_NON_STOP, gb_flags(order_flags, 0, 2)));
     }
 
     match r#type {
         OrderType::OT_GOTO_DEPOT if differ(ScriptOrderFlags::OF_DEPOT_FLAGS) => {
             let mut data = OrderDepotAction::AlwaysGo;
-            if order_flags.any(ScriptOrderFlags::OF_SERVICE_IF_NEEDED) {
+            if (order_flags & ScriptOrderFlags::OF_SERVICE_IF_NEEDED) != ScriptOrderFlags::OF_NONE {
                 data = OrderDepotAction::Service;
             }
-            if order_flags.any(ScriptOrderFlags::OF_STOP_IN_DEPOT) {
+            if (order_flags & ScriptOrderFlags::OF_STOP_IN_DEPOT) != ScriptOrderFlags::OF_NONE {
                 data = OrderDepotAction::Stop;
             }
             Some((ModifyOrderFlags::MOF_DEPOT_ACTION, data.to_underlying()))
         }
 
         OrderType::OT_GOTO_STATION if differ(ScriptOrderFlags::OF_UNLOAD_FLAGS) => {
-            Some((ModifyOrderFlags::MOF_UNLOAD, order_flags.bits(2, 3)))
+            Some((ModifyOrderFlags::MOF_UNLOAD, gb_flags(order_flags, 2, 3)))
         }
         OrderType::OT_GOTO_STATION if differ(ScriptOrderFlags::OF_LOAD_FLAGS) => {
-            Some((ModifyOrderFlags::MOF_LOAD, order_flags.bits(5, 3)))
+            Some((ModifyOrderFlags::MOF_LOAD, gb_flags(order_flags, 5, 3)))
         }
 
         _ => None,
@@ -1477,25 +1505,27 @@ pub(crate) fn set_order_flags_round(s: &Services, plan: &mut CommandPlan) -> Set
     let order_position = OrderPosition(script_host::get_callback_variable(1));
     let order_flags = ScriptOrderFlags(script_host::get_callback_variable(2).cast_unsigned());
 
-    let order_position = resolve_order_position(s, vehicle_id, order_position);
+    let v = get_primary_vehicle(s, vehicle_id);
+    let order_position = resolve_position_of(v, order_position);
 
-    let Some(v) = enforce_vehicle_order(s, vehicle_id, order_position) else {
+    let Some(v) = enforce_order_of(s, v, order_position) else {
         return SetOrderFlagsRound::REFUSED;
     };
+    let world = script_host::world(s);
     if !enforce_precondition(are_order_flags_valid(
-        &script_host::world(s),
-        order_destination(s, v, order_position),
+        &world,
+        order_destination(&world, v, order_position),
         order_flags,
     )) {
         return SetOrderFlagsRound::REFUSED;
     }
 
-    let order = listed_order(v, order_position);
+    let order = resolve_order(v, order_position).expect("a valid position names a manual order");
     let current = order_flags_at(v, order_position);
 
     if !enforce_precondition(
-        order_flags.and(ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT)
-            == current.and(ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT),
+        (order_flags & ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT)
+            == (current & ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT),
     ) {
         return SetOrderFlagsRound::REFUSED;
     }
@@ -1533,10 +1563,11 @@ pub(crate) fn move_order(
     order_position_target: OrderPosition,
     plan: &mut CommandPlan,
 ) -> bool {
-    let order_position_move = resolve_order_position(s, vehicle_id, order_position_move);
-    let order_position_target = resolve_order_position(s, vehicle_id, order_position_target);
+    let v = get_primary_vehicle(s, vehicle_id);
+    let order_position_move = resolve_position_of(v, order_position_move);
+    let order_position_target = resolve_position_of(v, order_position_target);
 
-    let Some(v) = enforce_vehicle_order(s, vehicle_id, order_position_move) else {
+    let Some(v) = enforce_order_of(s, v, order_position_move) else {
         return false;
     };
     if !enforce_precondition(is_valid_order_position(v, order_position_target)) {
