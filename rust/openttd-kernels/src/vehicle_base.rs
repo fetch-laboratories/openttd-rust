@@ -412,9 +412,9 @@ pub(crate) unsafe fn next_vehicle(
 /// `Vehicle::Iterate()`, over the shared table's `vehicle_next`. The next vehicle is looked up
 /// when the caller asks for it, from the index after the visited one, as the pool's iterator
 /// steps.
-pub(crate) fn vehicles<'a>(
-    shared: &'a crate::services::Services,
-) -> impl Iterator<Item = crate::vehicle::VehicleRef> + 'a {
+pub(crate) fn vehicles(
+    shared: &crate::services::Services,
+) -> impl Iterator<Item = crate::vehicle::VehicleRef> + '_ {
     let mut from = 0_u32;
     std::iter::from_fn(move || {
         let v = (shared.vehicle_next)(from)?;
@@ -633,19 +633,30 @@ crate::abi::shared_records! {
     }
 }
 
+/// A new state for a record to own, or null when its vehicle type has none.
+fn state<T>(present: bool, new: impl FnOnce() -> T) -> *mut T {
+    if present {
+        Box::into_raw(Box::new(new()))
+    } else {
+        std::ptr::null_mut()
+    }
+}
+
+/// The sprite sequence a vehicle of type `kind` is made with. `SpecializedVehicle`'s
+/// constructor, which the base type alone does not run, sets the count.
+fn new_sprite_seq(kind: VehicleType) -> VehicleSpriteSeq {
+    VehicleSpriteSeq {
+        seq: [PalSpriteID::default(); 8],
+        count: u32::from(kind != VehicleType::VEH_INVALID),
+    }
+}
+
 impl VehicleRecord {
     /// Allocate `shell`'s record with the original member and constructor defaults, with its
     /// cargo list, its consist, its order members and the state of the type `kind`; `first`
     /// points to the record itself. The shell's constructor stores `index`. The record owns each state it points at until [`Self::delete`].
     #[expect(unsafe_code, reason = "writes a field of the record it allocated")]
     pub(crate) fn new(shell: *mut OpenTTDVehicleShell, kind: VehicleType) -> *mut Self {
-        fn state<T>(present: bool, new: impl FnOnce() -> T) -> *mut T {
-            if present {
-                Box::into_raw(Box::new(new()))
-            } else {
-                std::ptr::null_mut()
-            }
-        }
         let record = Box::into_raw(Box::new(Self {
             shell,
             next: std::ptr::null_mut(),
@@ -742,11 +753,7 @@ impl VehicleRecord {
             trip_occupancy: 0,
             cached_vis_effect: 0,
             name: NativeVec::from_vec(Vec::new()),
-            sprite_seq: VehicleSpriteSeq {
-                seq: [PalSpriteID::default(); 8],
-                // `SpecializedVehicle`'s constructor, which the base type alone does not run.
-                count: u32::from(kind != VehicleType::VEH_INVALID),
-            },
+            sprite_seq: new_sprite_seq(kind),
         }));
         write_field!(record, first, record);
         record
@@ -1929,7 +1936,7 @@ mod record_tests {
         // SAFETY: The record's fresh states, released with it below.
         unsafe {
             assert_eq!(*v.fill_percent_te_id_address(), 0xFFFF);
-            assert!(v.name().bytes().is_empty());
+            assert_eq!(v.name().bytes(), b"");
             assert_eq!((*v.cargo()).packets().count(), 0);
             let cache = &(*record).grf_cache;
             assert_eq!(cache.cache_valid, 0);
@@ -2114,9 +2121,12 @@ mod record_tests {
             unreachable!("two records were made");
         };
         let sequence = |first: u32, count| VehicleSpriteSeq {
-            seq: std::array::from_fn(|i| PalSpriteID {
-                sprite: first + i as u32,
-                pal: first + 50 + i as u32,
+            seq: std::array::from_fn(|i| {
+                let i = u32::try_from(i).unwrap();
+                PalSpriteID {
+                    sprite: first + i,
+                    pal: first + 50 + i,
+                }
             }),
             count,
         };

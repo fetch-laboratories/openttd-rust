@@ -281,7 +281,7 @@ impl<'a> Tables<'a> {
         ))
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
-    fn set_start_stop_dirty(&self, v: VehicleRef) {
+    fn set_start_stop_dirty(v: VehicleRef) {
         crate::window_func::set_window_widget_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
             crate::window_type::WindowNumber::from(v.index()),
@@ -440,7 +440,7 @@ fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
     let Some(depot) = find_closest_ship_depot(t, v.v, max_distance) else {
         if v.v.current_order().is_type(OrderType::OT_GOTO_DEPOT) {
             crate::orders::make_dummy(v.v);
-            t.set_start_stop_dirty(v.v);
+            Tables::set_start_stop_dirty(v.v);
         }
         return;
     };
@@ -454,7 +454,7 @@ fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
         crate::cargo_type::CargoType::CARGO_NO_REFIT,
     );
     set_dest_tile(v, depot.xy());
-    t.set_start_stop_dirty(v.v);
+    Tables::set_start_stop_dirty(v.v);
 }
 
 /// `Ship::UpdateCache`: update the caches of this ship.
@@ -680,7 +680,7 @@ fn ship_accelerate(t: &Tables<'_>, v: VehicleRef) -> u32 {
     /* updates statusbar only if speed have changed to save CPU time */
     if speed != u32::from(v.cur_speed()) {
         v.set_cur_speed(speed as u16);
-        t.set_start_stop_dirty(v);
+        Tables::set_start_stop_dirty(v);
     }
 
     let advance_speed = VehicleRef::get_advance_speed(speed);
@@ -897,7 +897,7 @@ fn ship_move_up_down_on_lock(t: &Tables<'_>, v: Ship) -> bool {
 
     if v.v.cur_speed() != 0 {
         v.v.set_cur_speed(0);
-        t.set_start_stop_dirty(v.v);
+        Tables::set_start_stop_dirty(v.v);
     }
 
     if (v.v.tick_counter() & 7) == 0 {
@@ -1097,7 +1097,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                      * always skip ahead. */
                     if v.v.current_order().is_type(OrderType::OT_LEAVESTATION) {
                         crate::orders::free(v.v);
-                        t.set_start_stop_dirty(v.v);
+                        Tables::set_start_stop_dirty(v.v);
                         /* Test if continuing forward would lead to a dead-end, moving into the dock. */
                         let exitdir = vehicle_exit_dir(v.v.direction(), v.state());
                         let tile = t.map().tile_add_by_diag_dir(v.v.tile(), exitdir);

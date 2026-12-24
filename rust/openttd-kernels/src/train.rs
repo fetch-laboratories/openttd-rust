@@ -587,7 +587,7 @@ impl<'a> Game<'a> {
         )
     }
     /// `v->SetLastSpeed()`.
-    fn set_last_speed(&self, v: Handle) {
+    fn set_last_speed(v: Handle) {
         crate::ground_vehicle::set_last_speed(v.vehicle());
     }
     /// `v->CargoChanged()`.
@@ -771,14 +771,14 @@ impl<'a> Game<'a> {
         unsafe { self.services.settings().wagon_speed_limits.read() }
     }
     /// `SetWindowDirty(WC_VEHICLE_VIEW, v->index)`.
-    fn set_vehicle_view_dirty(&self, v: Handle) {
+    fn set_vehicle_view_dirty(v: Handle) {
         set_window_dirty(
             WindowClass::WC_VEHICLE_VIEW,
             WindowNumber::from(v.vehicle().index()),
         );
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
-    fn set_start_stop_dirty(&self, v: Handle) {
+    fn set_start_stop_dirty(v: Handle) {
         set_window_widget_dirty(
             WindowClass::WC_VEHICLE_VIEW,
             WindowNumber::from(v.vehicle().index()),
@@ -786,7 +786,7 @@ impl<'a> Game<'a> {
         );
     }
     /// `SetWindowDirty(WC_VEHICLE_DETAILS, v->index)`.
-    fn set_details_dirty(&self, v: Handle) {
+    fn set_details_dirty(v: Handle) {
         set_window_dirty(
             WindowClass::WC_VEHICLE_DETAILS,
             WindowNumber::from(v.vehicle().index()),
@@ -950,7 +950,7 @@ impl Game<'_> {
             if allowed_changes.test(ConsistChangeFlag::Capacity) {
                 /* Update vehicle capacity. */
                 if u.vehicle().cargo_cap() > new_cap {
-                    self.truncate_cargo(u, new_cap);
+                    Self::truncate_cargo(u, new_cap);
                 }
                 u.vehicle()
                     .set_refit_cap(new_cap.min(u.vehicle().refit_cap()));
@@ -1042,7 +1042,7 @@ impl Game<'_> {
 
         if this.is_front_engine() {
             update_acceleration(this);
-            self.set_details_dirty(this);
+            Self::set_details_dirty(this);
             let index = WindowNumber::from(this.vehicle().index());
             invalidate_window_data(
                 WindowClass::WC_VEHICLE_REFIT,
@@ -1072,7 +1072,7 @@ impl Game<'_> {
     }
 
     /// `u->cargo.Truncate(max_move)`.
-    fn truncate_cargo(&self, u: Handle, max_move: u16) {
+    fn truncate_cargo(u: Handle, max_move: u16) {
         let owner = u.vehicle().cargo();
         // SAFETY: The live record's canonical cargo list; no borrow survives the truncation.
         unsafe { crate::cargo_storage::VehicleCargoList::truncate(owner, u32::from(max_move)) };
@@ -1314,23 +1314,6 @@ impl Game<'_> {
 
         max_speed = max_speed.min(i32::from(this.vehicle().current_order().max_speed()));
         max_speed.min(cached_max_track_speed)
-    }
-
-    /// `MarkTrainAsStuck`: mark a train as stuck and stop it if it isn't stopped right now.
-    fn mark_train_as_stuck(&self, v: Handle) {
-        if !v.flags().test(VehicleRailFlag::Stuck) {
-            /* It is the first time the problem occurred, set the "train stuck" flag. */
-            v.set_flags(v.flags().set(VehicleRailFlag::Stuck));
-
-            v.set_wait_counter(0);
-
-            /* Stop train */
-            v.vehicle().set_cur_speed(0);
-            v.vehicle().set_subspeed(0);
-            self.set_last_speed(v);
-
-            self.set_start_stop_dirty(v);
-        }
     }
 
     /// `UpdateStatusAfterSwap`: updates some variables after swapping the vehicle.
@@ -1811,7 +1794,7 @@ impl Game<'_> {
         if v.track() == TrackBits::TRACK_BIT_DEPOT {
             /* Can't be stuck here as inside a depot is always a safe tile. */
             if v.flags().test(VehicleRailFlag::Stuck) {
-                self.set_start_stop_dirty(v);
+                Self::set_start_stop_dirty(v);
             }
             v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
             return;
@@ -1859,7 +1842,7 @@ impl Game<'_> {
                 reservation::check_next_train_tile(self.reservation(), v);
             } else if v.vehicle().current_order().get_type() != OrderType::OT_LOADING {
                 /* Do not wait for a way out when we're still loading */
-                self.mark_train_as_stuck(v);
+                mark_train_as_stuck(v);
             }
         } else if v.flags().test(VehicleRailFlag::Stuck) {
             /* A train not inside a PBS block can't be stuck. */
@@ -2080,7 +2063,7 @@ impl Game<'_> {
 
                 /* We cancel any 'skip signal at dangers' here */
                 v.set_force_proceed(TrainForceProceeding::TFP_NONE);
-                self.set_vehicle_view_dirty(v);
+                Self::set_vehicle_view_dirty(v);
 
                 if self.train_acceleration_model() != AccelerationModel::AM_ORIGINAL
                     && v.vehicle().cur_speed() != 0
@@ -2088,7 +2071,7 @@ impl Game<'_> {
                     v.set_flags(v.flags().flip(VehicleRailFlag::Reversing));
                 } else {
                     v.vehicle().set_cur_speed(0);
-                    self.set_last_speed(v);
+                    Self::set_last_speed(v);
                     (self.vs.visits().hide_filling_percent)(v.vehicle());
                     self.reverse_train_direction(v);
                 }
@@ -2161,7 +2144,7 @@ impl Game<'_> {
 
         if c.execute() {
             t.set_force_proceed(self.determine_next_train_force_proceeding(t));
-            self.set_vehicle_view_dirty(t);
+            Self::set_vehicle_view_dirty(t);
 
             /* Unbunching data is no longer valid. */
             crate::orders::reset_depot_unbunching(t.vehicle());
@@ -2279,7 +2262,7 @@ impl Game<'_> {
         {
             /* No path and no force proceed. */
             set_window_classes_dirty(WindowClass::WC_TRAINS_LIST);
-            self.mark_train_as_stuck(v);
+            mark_train_as_stuck(v);
             return true;
         }
 
@@ -2411,7 +2394,7 @@ impl Game<'_> {
         }
 
         v.set_force_proceed(TrainForceProceeding::TFP_NONE);
-        self.set_vehicle_view_dirty(v);
+        Self::set_vehicle_view_dirty(v);
 
         crate::vehicle::visits::begin_loading(v.vehicle(), self.vs.visits());
 
@@ -2847,7 +2830,7 @@ impl Game<'_> {
                                                 TrainForceProceeding::TFP_NONE
                                             },
                                         );
-                                        self.set_vehicle_view_dirty(v);
+                                        Self::set_vehicle_view_dirty(v);
                                     }
                                 }
 
@@ -3219,7 +3202,7 @@ impl Game<'_> {
                                     false,
                                 )
                             {
-                                self.mark_train_as_stuck(v);
+                                mark_train_as_stuck(v);
                             }
                         }
 
@@ -3692,7 +3675,7 @@ impl Game<'_> {
 
         if v.force_proceed() != TrainForceProceeding::TFP_NONE {
             v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
-            self.set_start_stop_dirty(v);
+            Self::set_start_stop_dirty(v);
         }
 
         /* train is broken down? */
@@ -3811,7 +3794,7 @@ impl Game<'_> {
                 }
                 v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
                 v.set_wait_counter(0);
-                self.set_start_stop_dirty(v);
+                Self::set_start_stop_dirty(v);
             }
         }
 
@@ -3820,7 +3803,7 @@ impl Game<'_> {
             .is_type(OrderType::OT_LEAVESTATION)
         {
             crate::orders::free(v.vehicle());
-            self.set_start_stop_dirty(v);
+            Self::set_start_stop_dirty(v);
             return true;
         }
 
@@ -3830,14 +3813,14 @@ impl Game<'_> {
         if v.vehicle().cur_speed() == 0 && v.vehicle().vehstatus().test(VehState::Stopped) {
             /* If we manually stopped, we're not force-proceeding anymore. */
             v.set_force_proceed(TrainForceProceeding::TFP_NONE);
-            self.set_vehicle_view_dirty(v);
+            Self::set_vehicle_view_dirty(v);
         }
 
         let mut adv_spd = v.vehicle().get_advance_distance() as i32;
         if j < adv_spd {
             /* if the vehicle has speed 0, update the last_speed field. */
             if v.vehicle().cur_speed() == 0 {
-                self.set_last_speed(v);
+                Self::set_last_speed(v);
             }
         } else {
             self.train_check_if_line_ends(v, true);
@@ -3875,7 +3858,7 @@ impl Game<'_> {
                     crate::orders::process_orders(v.vehicle(), self.vs.orders());
                 }
             }
-            self.set_last_speed(v);
+            Self::set_last_speed(v);
         }
 
         let mut u = v;
@@ -4009,7 +3992,7 @@ impl Game<'_> {
                  * suddenly moved farther away, we continue our normal
                  * schedule? */
                 crate::orders::make_dummy(v.vehicle());
-                self.set_start_stop_dirty(v);
+                Self::set_start_stop_dirty(v);
             }
             return;
         }
@@ -4045,7 +4028,7 @@ impl Game<'_> {
             crate::cargo_type::CargoType::CARGO_NO_REFIT,
         );
         v.vehicle().set_dest_tile(tfdd.tile);
-        self.set_start_stop_dirty(v);
+        Self::set_start_stop_dirty(v);
     }
 
     /// `Train::OnNewCalendarDay`: calendar day handler.
@@ -4112,7 +4095,7 @@ impl Game<'_> {
                     crate::economy_type::ExpensesType::EXPENSES_TRAIN_RUN,
                 );
 
-                self.set_details_dirty(this);
+                Self::set_details_dirty(this);
                 set_window_classes_dirty(WindowClass::WC_TRAINS_LIST);
             }
         }
@@ -4216,15 +4199,27 @@ pub(crate) fn update_adjacent_level_crossing_tiles_on_level_crossing_removal(
 pub(crate) fn get_vehicle_trackdir(leaves: &Leaves, services: &Services, v: Handle) -> Trackdir {
     Game::new(leaves, services).get_vehicle_trackdir(v)
 }
-/// `MarkTrainAsStuck`, for Rust callers outside a train entry.
 /// `Train::GetIfValid(index)`: the train at `index`, or [`Handle::NONE`].
 pub(crate) fn get_if_valid(index: VehicleID, s: &crate::orders::Leaves) -> Handle {
     crate::orders::vehicle_get_if_valid(index, s)
         .filter(|v| v.r#type() == VehicleType::VEH_TRAIN)
         .map_or(Handle::NONE, Handle::from_vehicle)
 }
-pub(crate) fn mark_train_as_stuck(leaves: &Leaves, services: &Services, v: Handle) {
-    Game::new(leaves, services).mark_train_as_stuck(v);
+/// `MarkTrainAsStuck`: mark a train as stuck and stop it if it isn't stopped right now.
+pub(crate) fn mark_train_as_stuck(v: Handle) {
+    if !v.flags().test(VehicleRailFlag::Stuck) {
+        /* It is the first time the problem occurred, set the "train stuck" flag. */
+        v.set_flags(v.flags().set(VehicleRailFlag::Stuck));
+
+        v.set_wait_counter(0);
+
+        /* Stop train */
+        v.vehicle().set_cur_speed(0);
+        v.vehicle().set_subspeed(0);
+        Game::set_last_speed(v);
+
+        Game::set_start_stop_dirty(v);
+    }
 }
 /// `CheckIfTrainNeedsService`, for Rust callers outside a train entry.
 pub(crate) fn check_if_train_needs_service(leaves: &Leaves, services: &Services, v: Handle) {

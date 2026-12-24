@@ -775,7 +775,7 @@ fn cmd_move_vehicle(
 ) {
     let cmd = rail::CmdMoveRailVehicle {
         src_veh: v.index(),
-        dest_veh: after.map_or(VehicleID::Invalid, |after| after.index()),
+        dest_veh: after.map_or(VehicleID::Invalid, VehicleRef::index),
         move_chain: whole_chain,
     };
     // SAFETY: The module's table contract; the live result.

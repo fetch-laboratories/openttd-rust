@@ -294,7 +294,7 @@ impl Services {
         )
     }
     /// `v->cargo.StoredCount()`.
-    fn stored_count(&self, v: VehicleRef) -> u32 {
+    fn stored_count(v: VehicleRef) -> u32 {
         // SAFETY: the record's live canonical cargo list; no borrow survives this read.
         unsafe { (*v.cargo()).stored_count() }
     }
@@ -420,7 +420,7 @@ impl GroundVehicleType for Train {
     )]
     fn get_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
         let mut weight = cargo_spec_get(v.cargo_type())
-            .weight_of_n_units_in_train(s.shared().settings(), s.stored_count(v))
+            .weight_of_n_units_in_train(s.shared().settings(), Services::stored_count(v))
             as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
@@ -619,7 +619,8 @@ impl GroundVehicleType for RoadVehicle {
         reason = "the uint16_t weight: `WeightOfNUnits(...)` and `weight += GetVehicleProperty(...) / 4`"
     )]
     fn get_weight(s: &Services, v: VehicleRef, _: Owner) -> u16 {
-        let mut weight = cargo_spec_get(v.cargo_type()).weight_of_n_units(s.stored_count(v)) as u16;
+        let mut weight =
+            cargo_spec_get(v.cargo_type()).weight_of_n_units(Services::stored_count(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = v.get_engine(s.vehicle);

@@ -1385,7 +1385,7 @@ impl<'a> Game<'a> {
 
     /// `FindClosestBlockingRoadVeh`.
     #[inline]
-    fn find_closest_blocking_road_veh(&self, v: VehicleRef, rvf: &mut RoadVehFindData) {
+    fn find_closest_blocking_road_veh(v: VehicleRef, rvf: &mut RoadVehFindData) {
         const DIST_X: [i8; 8] = [-4, -8, -4, -1, 4, 8, 4, 1];
         const DIST_Y: [i8; 8] = [-4, -1, 4, 8, 4, 1, -4, -8];
         crate::witness::hit(crate::witness::ROAD_VISITORS);
@@ -1460,18 +1460,18 @@ impl<'a> Game<'a> {
 
         if front.state() == crate::roadveh::RoadVehicleStates::RVSB_WORMHOLE.to_underlying() {
             crate::vehicle_func::vehicles_on_tile(self.map(), v.v.tile(), |u| {
-                self.find_closest_blocking_road_veh(u, &mut rvf);
+                Self::find_closest_blocking_road_veh(u, &mut rvf);
             });
             crate::vehicle_func::vehicles_on_tile(
                 self.map(),
                 World::new(self.ss).get_other_tunnel_bridge_end(v.v.tile()),
                 |u| {
-                    self.find_closest_blocking_road_veh(u, &mut rvf);
+                    Self::find_closest_blocking_road_veh(u, &mut rvf);
                 },
             );
         } else {
             crate::vehicle_func::vehicles_near_tile_xy(x, y, 8, |u| {
-                self.find_closest_blocking_road_veh(u, &mut rvf);
+                Self::find_closest_blocking_road_veh(u, &mut rvf);
             });
         }
 

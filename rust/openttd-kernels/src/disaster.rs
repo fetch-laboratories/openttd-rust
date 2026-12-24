@@ -330,10 +330,10 @@ impl<'a> Tables<'a> {
 
 /// `T::Iterate()` for the vehicle type `kind`, or `Vehicle::Iterate()` for `None`, over the
 /// shared vehicle walk.
-fn vehicles_of<'a>(
-    shared: &'a Shared,
+fn vehicles_of(
+    shared: &Shared,
     kind: Option<VehicleType>,
-) -> impl Iterator<Item = VehicleRef> + 'a {
+) -> impl Iterator<Item = VehicleRef> + '_ {
     crate::vehicle_base::vehicles(shared)
         .filter(move |v| kind.is_none_or(|kind| v.r#type() == kind))
 }

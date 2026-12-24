@@ -78,7 +78,7 @@ impl CargoPacket {
 }
 /// The cached fields of a cargo list, as the save code reads and writes them.
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Fields {
     pub(crate) cargo_periods_in_transit: u64,
     pub(crate) feeder_share: i64,
@@ -118,7 +118,7 @@ pub(crate) type StationCargoAmountMap = BTreeMap<StationID, u32>;
 
 /// `std::list` and `MultiMap` node: a packet between its neighbours. While a save loads, the
 /// packet is the reference number until pointer fixing.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Node {
     token: usize,
     /// The `MultiMap` key, a next hop; vehicle lists leave it unused.
@@ -128,13 +128,14 @@ struct Node {
     next: Option<usize>,
 }
 /// The first and last node of one `MultiMap` key.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Ends {
     first: usize,
     last: usize,
 }
 /// `CargoList`: the packets of a vehicle or station, with their cached counts. The allocation
 /// is the one the native list shell holds.
+#[derive(Debug)]
 pub struct CargoList {
     pub(crate) fields: Fields,
     // Slots never move relative to their indices. Reuse happens only after erase,
@@ -153,9 +154,11 @@ pub struct CargoList {
 }
 /// `VehicleCargoList`: a vehicle's packets, staged for transfer, delivery, keeping and
 /// loading in that order.
+#[derive(Debug)]
 #[repr(transparent)]
 pub struct VehicleCargoList(CargoList);
 /// `StationCargoList`: a station's packets by their next hop.
+#[derive(Debug)]
 #[repr(transparent)]
 pub struct StationCargoList(CargoList);
 
