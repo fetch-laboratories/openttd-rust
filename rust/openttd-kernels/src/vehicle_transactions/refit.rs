@@ -646,3 +646,6 @@ crate::abi::layouts! {
         total, mail, cargo,
     };
 }
+
+#[cfg(test)]
+mod tests;

@@ -9,6 +9,8 @@ use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, Spr
 use crate::test_kit::{TestEngines, leak};
 use std::cell::Cell;
 
+mod capacity;
+
 /// Carry the original native capability fixture's observations across reader retirement.
 /// Decision results were observed from unchanged `Engine::CanCarryCargo` at
 /// 14ec60f248547d4d062a1160f0fc26d742319888 for these exact six inputs, and
