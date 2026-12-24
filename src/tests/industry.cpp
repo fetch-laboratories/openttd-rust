@@ -92,6 +92,11 @@ struct IndustryGenerationFixture {
 		static auto shared = GetRustSharedServices();
 		shared.random = [](void *) noexcept -> uint32_t { ++draws; return 0; };
 		shared.town_index = [](uint32_t) noexcept -> uint16_t { return 0; };
+		/* A map of land alone, so that the land proportion scales nothing. */
+		static OpenTTDMapStorage map;
+		map = _rust_map;
+		map.initial_land_count = map.size;
+		shared.map = &map;
 		world.environment = &env;
 		world.shared = &shared;
 		world.company_none = []() noexcept -> uint8_t { uint8_t previous = company; company = 255; return previous; };
@@ -102,7 +107,6 @@ struct IndustryGenerationFixture {
 	{
 		return {
 			.environment = {.editor = []() noexcept -> bool { return false; }, .freeform_edges = []() noexcept -> bool { return true; }},
-			.scale_by_land_proportion = [](uint32_t n) noexcept -> uint32_t { return n; },
 			.set_progress = [](OpenTTDIndustryGenerationContext *, bool water, uint32_t total) noexcept -> bool { CHECK(company == 9); CHECK(total == 27); ++sets; return cancel_set != int(water); },
 			.increase_progress = [](OpenTTDIndustryGenerationContext *, bool) noexcept -> bool { CHECK(company == 255); return int(++increases) != cancel_increase; },
 		};

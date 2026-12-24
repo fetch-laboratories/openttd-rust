@@ -144,14 +144,14 @@ template <bool Tfrom, bool Tvia>
 	if (!IsValidStation(station_id)) return false;
 	if (!ScriptCargo::IsValidCargo(cargo_type)) return false;
 
-	return ::Station::Get(station_id)->goods[cargo_type].HasRating();
+	return HasRating(::Station::Get(station_id)->Record().goods[cargo_type]);
 }
 
 /* static */ SQInteger ScriptStation::GetCargoRating(StationID station_id, CargoType cargo_type)
 {
 	if (!ScriptStation::HasCargoRating(station_id, cargo_type)) return -1;
 
-	return ::ToPercent8(::Station::Get(station_id)->goods[cargo_type].rating);
+	return ::ToPercent8(::Station::Get(station_id)->Record().goods[cargo_type].rating);
 }
 
 /* static */ SQInteger ScriptStation::GetCoverageRadius(ScriptStation::StationType station_type)
@@ -233,7 +233,7 @@ template <bool Tfrom, bool Tvia>
 	EnforcePrecondition(false, IsValidStation(station_id));
 	EnforcePrecondition(false, HasStationType(station_id, STATION_AIRPORT));
 
-	return ::Station::Get(station_id)->airport.blocks.Test(AirportBlock::AirportClosed);
+	return ::Station::Get(station_id)->Record().airport.blocks.Test(AirportBlock::AirportClosed);
 }
 
 /* static */ bool ScriptStation::OpenCloseAirport(StationID station_id)

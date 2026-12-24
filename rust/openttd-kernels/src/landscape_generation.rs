@@ -2148,7 +2148,7 @@ mod tests {
                 let sea = (2..=129).contains(&x) && (2..=129).contains(&y);
                 BaseTileLayout {
                     // Sea: `MP_WATER`, `WATER_CLASS_SEA` and `WATER_TILE_CLEAR`.
-                    kind: if sea {
+                    r#type: if sea {
                         TileType::MP_WATER.to_underlying()
                     } else {
                         TileType::MP_CLEAR.to_underlying()

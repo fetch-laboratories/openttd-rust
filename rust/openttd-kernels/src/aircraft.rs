@@ -43,6 +43,7 @@ use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundFx, SoundID};
+use crate::station_base::Airport;
 use crate::station_type::StationHadVehicleOfType;
 use crate::station_type::{AirportAnimationTrigger, StationID};
 use crate::strings_func::get_encoded_string;
@@ -347,11 +348,9 @@ fn set_rotor_state(u: VehicleRef, state: HelicopterRotorStates) {
 }
 
 /// The C++ leaves of the aircraft controller: shared operations and the fields of the
-/// station and `AirportFTAClass` records, which C++ stores.
+/// `AirportFTAClass` records, which C++ stores.
 #[repr(C)]
 pub struct Leaves {
-    /// `&st->airport.blocks`, the Rust allocation the station holds.
-    pub airport_blocks: unsafe extern "C" fn(*const BaseStation) -> *mut AirportBlocks,
     /// `AirportFTAClass::delta_z`.
     pub airport_delta_z: unsafe extern "C" fn(*const c_void) -> u8,
     /// `AirportFTAClass::nofelements`.
@@ -360,14 +359,6 @@ pub struct Leaves {
     pub airport_entry: unsafe extern "C" fn(*const c_void, u8) -> u8,
     /// `AirportFTAClass::flags`.
     pub airport_flags: unsafe extern "C" fn(*const c_void) -> u8,
-    /// `st->airport.h`.
-    pub airport_height: unsafe extern "C" fn(*const BaseStation) -> u8,
-    /// `st->airport.tile`.
-    pub airport_tile: unsafe extern "C" fn(*const BaseStation) -> u32,
-    /// `st->airport.type`.
-    pub airport_type: unsafe extern "C" fn(*const BaseStation) -> u8,
-    /// `st->airport.w`.
-    pub airport_width: unsafe extern "C" fn(*const BaseStation) -> u8,
     /// `AirportFTA::blocks`.
     pub fta_blocks: unsafe extern "C" fn(*const c_void) -> AirportBlocks,
     /// `AirportFTA::heading`.
@@ -386,8 +377,6 @@ pub struct Leaves {
     pub moving: unsafe extern "C" fn(*const c_void, u8) -> AirportMovingData,
     /// `&apc->layout[position]`.
     pub node: unsafe extern "C" fn(*const c_void, u8) -> *const c_void,
-    /// `st->airport.rotation`.
-    pub rotation: unsafe extern "C" fn(*const BaseStation) -> u8,
     /// `GetRotorImage` into the rotor's sprite.
     pub rotor_image: unsafe extern "C" fn(Vehicle),
     /// `GetRotorImage`; true when the rotor's sprite is unchanged.
@@ -405,11 +394,6 @@ pub struct Leaves {
 }
 
 impl Leaves {
-    /// `st->airport.tile` of a live station.
-    pub(crate) fn airport_tile(&self, st: *const BaseStation) -> TileIndex {
-        // SAFETY: The caller's live station; the leaf reads one field.
-        TileIndex::from_base(unsafe { (self.airport_tile)(st) })
-    }
     /// `AirportFTAClass::delta_z` of a live airport state machine.
     pub(crate) fn airport_delta_z(&self, apc: *const c_void) -> u8 {
         // SAFETY: The caller's live airport state machine; the leaf reads one field.
@@ -419,61 +403,6 @@ impl Leaves {
     pub(crate) fn airport_flags(&self, apc: *const c_void) -> crate::airport::AirportFTAClassFlags {
         // SAFETY: As `airport_delta_z`.
         crate::airport::AirportFTAClassFlags::from_base(unsafe { (self.airport_flags)(apc) })
-    }
-    /// `st->airport.type` of a live station.
-    pub(crate) fn airport_type(&self, st: *const BaseStation) -> AirportTypes {
-        // SAFETY: As `airport_tile`.
-        AirportTypes::from_underlying(unsafe { (self.airport_type)(st) })
-    }
-    /// `&st->airport.blocks` of a live station, which lives as long as the station.
-    pub(crate) fn airport_blocks(&self, st: *const BaseStation) -> *mut AirportBlocks {
-        // SAFETY: As `airport_tile`.
-        unsafe { (self.airport_blocks)(st) }
-    }
-    /// `st->airport.blocks.Set(set)`, in place.
-    ///
-    /// # Safety
-    /// `st` is a handle the installed `airport_blocks` leaf accepts, and the mask that leaf
-    /// returns is initialized, writable and live through the update, which accesses it
-    /// serially. In the game `st` is a live station with an airport and the mask its
-    /// `airport.blocks`; the native ABI probe passes its own station's record and its own mask.
-    pub(crate) unsafe fn airport_blocks_set(&self, st: *const BaseStation, set: AirportBlocks) {
-        // SAFETY: As this function's contract; the leaf returns that station's field.
-        unsafe { set_airport_blocks(self.airport_blocks(st), set) };
-    }
-    /// `st->airport.blocks.Reset(reset)`, in place.
-    ///
-    /// # Safety
-    /// As [`Self::airport_blocks_set`].
-    pub(crate) unsafe fn airport_blocks_reset(&self, st: *const BaseStation, reset: AirportBlocks) {
-        // SAFETY: As this function's contract.
-        unsafe { reset_airport_blocks(self.airport_blocks(st), reset) };
-    }
-}
-
-/// `blocks.Set(set)` on the `airport.blocks` that `blocks` addresses.
-///
-/// # Safety
-/// `blocks` is an initialized, writable mask, live through the call and accessed serially:
-/// the one `Leaves::airport_blocks` returned.
-unsafe fn set_airport_blocks(blocks: *mut AirportBlocks, set: AirportBlocks) {
-    // SAFETY: As this function's contract: one field-sized load and store.
-    unsafe {
-        let mut mask = blocks.read();
-        mask.set(set);
-        blocks.write(mask);
-    }
-}
-/// `blocks.Reset(reset)` on the `airport.blocks` that `blocks` addresses.
-///
-/// # Safety
-/// As [`set_airport_blocks`].
-unsafe fn reset_airport_blocks(blocks: *mut AirportBlocks, reset: AirportBlocks) {
-    // SAFETY: As this function's contract: one field-sized load and store.
-    unsafe {
-        let mut mask = blocks.read();
-        mask.reset(reset);
-        blocks.write(mask);
     }
 }
 
@@ -554,78 +483,13 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn station_get(&self, id: StationID) -> *const BaseStation {
         Self::station_call(|| Station::get(self.ss, id).cast_const())
     }
-    fn airport_tile(&self, st: *const BaseStation) -> TileIndex {
-        Self::call(|| self.leaves.airport_tile(st))
-    }
-    fn airport_rotation(&self, st: *const BaseStation) -> Direction {
-        Direction::from_underlying(Self::call(|| unsafe { (self.leaves.rotation)(st) }))
-    }
-    fn airport_type(&self, st: *const BaseStation) -> AirportTypes {
-        Self::call(|| self.leaves.airport_type(st))
-    }
-    fn airport_w(&self, st: *const BaseStation) -> u8 {
-        Self::call(|| unsafe { (self.leaves.airport_width)(st) })
-    }
-    fn airport_h(&self, st: *const BaseStation) -> u8 {
-        Self::call(|| unsafe { (self.leaves.airport_height)(st) })
-    }
-    /// `st->airport.blocks`, read in place.
-    fn airport_blocks(&self, st: *const BaseStation) -> AirportBlocks {
-        let blocks = Self::call(|| self.leaves.airport_blocks(st));
-        // SAFETY: One field-sized load of the live mask, ending before any callback.
-        unsafe { blocks.read() }
-    }
-    /// `st->airport.blocks.Set(set)` in place.
-    ///
-    /// # Safety
-    /// As [`Leaves::airport_blocks_set`].
-    unsafe fn airport_blocks_set(&self, st: *const BaseStation, set: AirportBlocks) {
-        let blocks = Self::call(|| self.leaves.airport_blocks(st));
-        // SAFETY: As this function's contract; the leaf returns that station's field.
-        unsafe { set_airport_blocks(blocks, set) };
-    }
-    /// `st->airport.blocks.Reset(reset)` in place.
-    ///
-    /// # Safety
-    /// As [`Leaves::airport_blocks_set`].
-    unsafe fn airport_blocks_reset(&self, st: *const BaseStation, reset: AirportBlocks) {
-        let blocks = Self::call(|| self.leaves.airport_blocks(st));
-        // SAFETY: As this function's contract.
-        unsafe { reset_airport_blocks(blocks, reset) };
-    }
-    /// `st->airport`'s hangar members, its tile and rotation, with `st->airport.GetSpec()`
-    /// selected from the same read of the tile.
-    fn airport_hangars(
-        &self,
-        st: *const BaseStation,
-    ) -> (
-        crate::station_base::AirportHangars,
-        *const crate::newgrf_airport::AirportSpec,
-    ) {
-        let tile = self.airport_tile(st);
-        let spec = Self::call(|| {
-            crate::station_base::airport_get_spec(
-                tile,
-                || self.airport_type(st).to_underlying(),
-                crate::newgrf_airport::runtime(),
-            )
-        });
-        let airport = crate::station_base::AirportHangars {
-            tile,
-            rotation: self.airport_rotation(st),
-            map: self.dims(),
-        };
-        (airport, spec)
-    }
     /// `st->airport.GetFTA()`.
     fn airport_get_fta(st: *const BaseStation) -> *const c_void {
-        Self::call(|| {
-            crate::station_base::station_airport_get_fta(st, crate::newgrf_airport::runtime())
-        })
+        crate::station_base::station_airport_get_fta(st, crate::newgrf_airport::runtime())
     }
     /// `st->airport.HasHangar()`.
     fn airport_has_hangar(st: *const BaseStation) -> bool {
-        Self::call(|| crate::station_base::airport_has_hangar(st, crate::newgrf_airport::runtime()))
+        crate::station_base::airport_has_hangar(st, crate::newgrf_airport::runtime())
     }
     /// `st->facilities.Test(StationFacility::Airport)`.
     fn station_has_airport(st: *const BaseStation) -> bool {
@@ -879,18 +743,18 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             /* Check if our last and next destinations can be reached from the depot airport. */
             if max_range != 0 {
                 let last_dist = if !last_dest.is_null()
-                    && self.airport_tile(last_dest) != TileIndex::INVALID_TILE
+                    && Airport::tile(last_dest) != TileIndex::INVALID_TILE
                 {
                     self.dims()
-                        .distance_square(self.airport_tile(st), self.airport_tile(last_dest))
+                        .distance_square(Airport::tile(st), Airport::tile(last_dest))
                 } else {
                     0
                 };
                 let next_dist = if !next_dest.is_null()
-                    && self.airport_tile(next_dest) != TileIndex::INVALID_TILE
+                    && Airport::tile(next_dest) != TileIndex::INVALID_TILE
                 {
                     self.dims()
-                        .distance_square(self.airport_tile(st), self.airport_tile(next_dest))
+                        .distance_square(Airport::tile(st), Airport::tile(next_dest))
                 } else {
                     0
                 };
@@ -900,7 +764,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             }
 
             /* v->tile can't be used here, when aircraft is flying v->tile is set to 0 */
-            let distance = self.dims().distance_square(vtile, self.airport_tile(st));
+            let distance = self.dims().distance_square(vtile, Airport::tile(st));
             if distance < best || index == StationID::Invalid {
                 best = distance;
                 index = base_station_base::index(st);
@@ -1432,7 +1296,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let st = self.station_get_if_valid(v.targetairport());
         if !st.is_null() {
             /* Make sure we don't go to INVALID_TILE if the airport has been removed. */
-            let airport_tile = self.airport_tile(st);
+            let airport_tile = Airport::tile(st);
             tile = if airport_tile == TileIndex::INVALID_TILE {
                 base_station_base::xy(st)
             } else {
@@ -1501,12 +1365,13 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         /* st->airport.tile, read once for both of the original's tests below. */
         let mut airport_tile = TileIndex::INVALID_TILE;
         if !st.is_null() {
-            airport_tile = self.airport_tile(st);
+            airport_tile = Airport::tile(st);
             if airport_tile != TileIndex::INVALID_TILE {
                 tile = airport_tile;
-                rotation = self.airport_rotation(st);
-                size_x = u32::from(self.airport_w(st));
-                size_y = u32::from(self.airport_h(st));
+                rotation = Airport::rotation(st);
+                let area = Airport::area(st);
+                size_x = u32::from(area.w);
+                size_y = u32::from(area.h);
             } else {
                 tile = base_station_base::xy(st);
             }
@@ -1618,7 +1483,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
              * Helicopter has arrived at the target landing pad, so the current position is also where it should land.
              * Except for Oilrigs which are special due to being a 1x1 station, and helicopters land outside it. */
             let (mut x, mut y) = (x, y);
-            if self.airport_type(st) != AirportTypes::AT_OILRIG {
+            if Airport::r#type(st) != AirportTypes::AT_OILRIG.to_underlying() {
                 x = b.x_pos();
                 y = b.y_pos();
                 tile = self.tile_virt_xy(x, y);
@@ -1775,8 +1640,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     };
 
                     /* Oilrigs must keep v->tile as st->airport.tile, since the landing pad is in a non-airport tile */
-                    gp_new_tile = if self.airport_type(st) == AirportTypes::AT_OILRIG {
-                        self.airport_tile(st)
+                    gp_new_tile = if Airport::r#type(st) == AirportTypes::AT_OILRIG.to_underlying()
+                    {
+                        Airport::tile(st)
                     } else {
                         self.tile_virt_xy(gp_x, gp_y)
                     };
@@ -1872,7 +1738,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     /* HasHangar() runs only where the native build asserts. */
                     native_assert!(self.map.assertions() => Self::airport_has_hangar(st));
                     /* st->airport.GetHangarTile(0) */
-                    let (airport, spec) = self.airport_hangars(st);
+                    let (airport, spec) = crate::station_base::AirportHangars::of_station(
+                        st,
+                        crate::newgrf_airport::runtime(),
+                    );
                     // SAFETY: A slot of the static array or the dummy constant, which the
                     // read alone reaches.
                     let hangar_tile = airport.get_hangar_tile(0, unsafe { &*spec });
@@ -1880,7 +1749,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 }
 
                 if amd.flags.test(AirportMovingDataFlag::Land) {
-                    if self.airport_blocks(st).test(AirportBlock::Zeppeliner) {
+                    if Airport::blocks(st).test(AirportBlock::Zeppeliner) {
                         /* Zeppeliner blocked the runway, abort landing */
                         v.set_state(AirportMovementStates::FLYING.to_underlying());
                         self.update_aircraft_cache(v, false);
@@ -1890,7 +1759,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                         break 'body;
                     }
 
-                    if self.airport_tile(st) == TileIndex::INVALID_TILE {
+                    if Airport::tile(st) == TileIndex::INVALID_TILE {
                         /* Airport has been removed, abort the landing procedure */
                         v.set_state(AirportMovementStates::FLYING.to_underlying());
                         self.update_aircraft_cache(v, false);
@@ -1993,16 +1862,12 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
              * but they all share the same number */
             if !st.is_null() {
                 // The three resets of the one mask are its reset of their union.
-                // SAFETY: The crashed aircraft's non-null target airport handle (a live station,
-                // or the probe's), whose mask nothing else touches during the update.
-                unsafe {
-                    self.airport_blocks_reset(
-                        st,
-                        *AirportBlocks::from_element(AirportBlock::RunwayIn)
-                            .set(AirportBlocks::from_element(AirportBlock::RunwayInOut)) // commuter airport
-                            .set(AirportBlocks::from_element(AirportBlock::RunwayIn2)), // intercontinental
-                    );
-                }
+                Airport::reset_blocks(
+                    st,
+                    *AirportBlocks::from_element(AirportBlock::RunwayIn)
+                        .set(AirportBlocks::from_element(AirportBlock::RunwayInOut)) // commuter airport
+                        .set(AirportBlocks::from_element(AirportBlock::RunwayIn2)), // intercontinental
+                );
             }
 
             Self::call(|| (self.vs.destroy)(b));
@@ -2197,8 +2062,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let resolver = crate::newgrf_station::services();
         for cargo in 0..crate::cargo_type::CargoType::NUM_CARGO.base() {
             let cargo = crate::cargo_type::CargoType::from_base(cargo);
-            // SAFETY: The live station's goods entry, written with no call between.
-            let ge = unsafe { crate::station_service::goods(st.cast_mut(), cargo) };
+            let ge = crate::base_station_base::goods(st.cast_mut(), cargo);
             crate::raw_field::write_field!(ge, rating, 1);
             let list = Self::call(|| (resolver.cargo_owner)(st.cast_mut(), cargo.base()));
             if !list.is_null() {
@@ -2228,21 +2092,15 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let station = self.station_get(st).cast_mut();
         v.base().set_last_station_visited(st);
 
-        let had_vehicle_of_type =
-            Self::call(|| (self.ss.station_had_vehicle_of_type_field)(station));
         /* Check if station was ever visited before */
-        // SAFETY: The field of the live station `Station::Get` resolved, read and written
-        // with no call between that could delete it.
-        if StationHadVehicleOfType::from_underlying(unsafe { *had_vehicle_of_type })
-            & StationHadVehicleOfType::HVOT_AIRCRAFT
+        if base_station_base::had_vehicle_of_type(station) & StationHadVehicleOfType::HVOT_AIRCRAFT
             == StationHadVehicleOfType::HVOT_NONE
         {
-            unsafe {
-                *had_vehicle_of_type =
-                    (StationHadVehicleOfType::from_underlying(*had_vehicle_of_type)
-                        | StationHadVehicleOfType::HVOT_AIRCRAFT)
-                        .to_underlying();
-            };
+            base_station_base::set_had_vehicle_of_type(
+                station,
+                base_station_base::had_vehicle_of_type(station)
+                    | StationHadVehicleOfType::HVOT_AIRCRAFT,
+            );
             /* show newsitem of celebrating citizens */
             let owner = v.base().owner();
             let local = owner == Self::call(|| (self.ss.local_company)());
@@ -2316,7 +2174,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let rotation = if st.is_null() {
             Direction::DIR_N
         } else {
-            self.airport_rotation(st)
+            Airport::rotation(st)
         };
         let pos = self.aircraft_get_entry_point(v, apc, rotation);
         v.set_previous_pos(pos);
@@ -2440,7 +2298,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let tile = v.base().tile();
         let st = self.station_get(self.map.get_station_index(tile));
         /* st->airport.GetHangarExitDirection(tile) */
-        let (airport, spec) = self.airport_hangars(st);
+        let (airport, spec) =
+            crate::station_base::AirportHangars::of_station(st, crate::newgrf_airport::runtime());
         // SAFETY: A slot of the static array or the dummy constant, which the read alone
         // reaches.
         let exit_dir = airport.get_hangar_exit_direction(tile, unsafe { &*spec });
@@ -2575,7 +2434,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let owner = base_station_base::owner(st);
         if Self::can_vehicle_use_station(v, st)
             && (owner == Owner::OWNER_NONE || owner == v.base().owner())
-            && !self.airport_blocks(st).test(AirportBlock::AirportClosed)
+            && !Airport::blocks(st).test(AirportBlock::AirportClosed)
         {
             /* {32,FLYING,AirportBlock::Nothing,37}, {32,LANDING,N,33}, {32,HELILANDING,N,41},
              * if it is an airplane, look for LANDING, for helicopter HELILANDING
@@ -2606,10 +2465,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                          * they all have heading LANDING). And also occupy that block! */
                         v.set_pos(self.next_position(current));
                         let blocks = self.blocks(self.layout(apc, v.pos()));
-                        // SAFETY: `st` is the handle the controller resolved for its
-                        // airport (a live station, or the probe's handle), whose mask
-                        // nothing else touches during the update.
-                        unsafe { self.airport_blocks_set(st, blocks) };
+                        Airport::add_blocks(st, blocks);
                         return;
                     }
                     v.base().set_cur_speed(tcur_speed);
@@ -2728,16 +2584,13 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         if previous_blocks != self.blocks(self.layout(apc, v.pos())) {
             let st = self.station_get(v.targetairport());
 
-            if self.airport_blocks(st).test(AirportBlock::Zeppeliner)
+            if Airport::blocks(st).test(AirportBlock::Zeppeliner)
                 && previous_blocks == AirportBlocks::from_element(AirportBlock::RunwayIn)
             {
                 return;
             }
 
-            // SAFETY: `st` is the handle the controller resolved for its airport (a live
-            // station, or the probe's handle), whose mask nothing else touches during the
-            // update.
-            unsafe { self.airport_blocks_reset(st, previous_blocks) };
+            Airport::reset_blocks(st, previous_blocks);
         }
     }
 
@@ -2848,7 +2701,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 }
             }
 
-            if self.airport_blocks(st).any(blocks) {
+            if Airport::blocks(st).any(blocks) {
                 v.base().set_cur_speed(0);
                 v.base().set_subspeed(0);
                 return true;
@@ -2900,17 +2753,14 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             }
 
             let st = self.station_get(v.targetairport());
-            if self.airport_blocks(st).any(blocks) {
+            if Airport::blocks(st).any(blocks) {
                 v.base().set_cur_speed(0);
                 v.base().set_subspeed(0);
                 return false;
             }
 
             if next_blocks != AirportBlocks::from_element(AirportBlock::Nothing) {
-                // SAFETY: `st` is the handle the controller resolved for its airport (a live
-                // station, or the probe's handle), whose mask nothing else touches during the
-                // update.
-                unsafe { self.airport_blocks_set(st, blocks) }; // occupy next block
+                Airport::add_blocks(st, blocks); // occupy next block
             }
         }
         true
@@ -2925,13 +2775,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         while i < last_terminal {
             let mapping = &AIRPORT_TERMINAL_MAPPING[usize::from(i)];
             let blocks = AirportBlocks::from_element(mapping.blocks);
-            if !self.airport_blocks(st).any(blocks) {
+            if !Airport::blocks(st).any(blocks) {
                 /* TERMINAL# HELIPAD# */
                 v.set_state(mapping.state.to_underlying()); // start moving to that terminal/helipad
-                // SAFETY: `st` is the handle the controller resolved for its airport (a live
-                // station, or the probe's handle), whose mask nothing else touches during the
-                // update.
-                unsafe { self.airport_blocks_set(st, blocks) }; // occupy terminal/helipad
+                Airport::add_blocks(st, blocks); // occupy terminal/helipad
                 return true;
             }
             i += 1;
@@ -2975,7 +2822,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
             while !temp.is_null() {
                 if self.heading(temp) == AirportMovementStates::TERMGROUP.to_underlying() {
-                    if !self.airport_blocks(st).any(self.blocks(temp)) {
+                    if !Airport::blocks(st).any(self.blocks(temp)) {
                         /* read which group do we want to go to?
                          * (the first free group) */
                         let target_group = u32::from(self.next_position(temp)) + 1;
@@ -3108,13 +2955,13 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             };
 
             if !cur_st.is_null()
-                && self.airport_tile(cur_st) != TileIndex::INVALID_TILE
+                && Airport::tile(cur_st) != TileIndex::INVALID_TILE
                 && !next_st.is_null()
-                && self.airport_tile(next_st) != TileIndex::INVALID_TILE
+                && Airport::tile(next_st) != TileIndex::INVALID_TILE
             {
                 let dist = self
                     .dims()
-                    .distance_square(self.airport_tile(cur_st), self.airport_tile(next_st));
+                    .distance_square(Airport::tile(cur_st), Airport::tile(next_st));
                 self.aircraft_handle_dest_too_far(v, dist > v.cached_max_range_sqr());
             }
         }
@@ -3172,7 +3019,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         target_airport_if_valid(
             || native_assert!(v.base().r#type() == VehicleType::VEH_AIRCRAFT),
             || self.station_get_if_valid(v.targetairport()),
-            |st| self.airport_tile(st),
         )
     }
 
@@ -3187,10 +3033,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let st = self.station_get(index);
         /* only 1 station is updated per function call, so it is enough to get entry_point once */
         let ap = Self::airport_get_fta(st);
-        let rotation = if self.airport_tile(st) == TileIndex::INVALID_TILE {
+        let rotation = if Airport::tile(st) == TileIndex::INVALID_TILE {
             Direction::DIR_N
         } else {
-            self.airport_rotation(st)
+            Airport::rotation(st)
         };
 
         for v in self.aircraft() {
@@ -3250,10 +3096,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             let layout = Self::airport_get_fta(st);
             let mut blocks = self.blocks(self.layout(layout, a.previous_pos()));
             blocks.set(self.blocks(self.layout(layout, a.pos())));
-            // SAFETY: `st` is the handle the controller resolved for its airport (a live
-            // station, or the probe's handle), whose mask nothing else touches during the
-            // update.
-            unsafe { self.airport_blocks_reset(st, blocks) };
+            Airport::reset_blocks(st, blocks);
         }
     }
 }
@@ -3296,16 +3139,14 @@ pub(crate) fn get_target_airport_if_valid(leaves: &Leaves, v: VehicleRef) -> *co
             let shared = unsafe { &*leaves.shared };
             Station::get_if_valid(shared, targetairport).cast_const()
         },
-        |st| leaves.airport_tile(st),
     )
 }
 
-/// `GetTargetAirportIfValid`'s one body over its leaves: `assert(v->type == VEH_AIRCRAFT)`,
+/// `GetTargetAirportIfValid`'s one body over its lookup: `assert(v->type == VEH_AIRCRAFT)`,
 /// `Station::GetIfValid(v->targetairport)` and the station's airport tile.
 fn target_airport_if_valid(
     assert_aircraft: impl FnOnce(),
     station_get_if_valid: impl FnOnce() -> *const BaseStation,
-    airport_tile: impl FnOnce(*const BaseStation) -> TileIndex,
 ) -> *const BaseStation {
     assert_aircraft();
 
@@ -3314,7 +3155,7 @@ fn target_airport_if_valid(
         return std::ptr::null();
     }
 
-    if airport_tile(st) == TileIndex::INVALID_TILE {
+    if Airport::tile(st) == TileIndex::INVALID_TILE {
         std::ptr::null()
     } else {
         st
@@ -3324,21 +3165,6 @@ fn target_airport_if_valid(
 /// `Aircraft::GetSpeedOldUnits` applied to `cached_max_speed`, at `int` width.
 pub(crate) fn speed_old_units(speed: u32) -> u32 {
     (speed.cast_signed().wrapping_mul(10) / 128).cast_unsigned()
-}
-
-/// Allocate the station airport's canonical mask, independently of service ownership.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_airport_blocks_new() -> *mut AirportBlocks {
-    Box::into_raw(Box::new(AirportBlocks::from_base(0)))
-}
-/// Release exactly once after the enclosing station stops using the scalar.
-/// # Safety
-/// Pointer is the live sole airport allocation with no active scalar access.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_blocks_destroy(blocks: *mut AirportBlocks) {
-    unsafe {
-        drop(Box::from_raw(blocks));
-    }
 }
 
 // Witness enablement is fixed by the process-start writer. Select once per
@@ -3661,15 +3487,10 @@ pub unsafe extern "C" fn openttd_rust_aircraft_release_blocks(leaves: *const Lea
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDAircraftLeaves" ["probe"] => Leaves {
-        airport_blocks,
         airport_delta_z,
         airport_elements,
         airport_entry,
         airport_flags,
-        airport_height,
-        airport_tile,
-        airport_type,
-        airport_width,
         fta_blocks,
         fta_heading,
         fta_next,
@@ -3679,7 +3500,6 @@ crate::abi::layouts! {
         mass,
         moving,
         node,
-        rotation,
         rotor_image,
         rotor_image_if_changed,
         shared,

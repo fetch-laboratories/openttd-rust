@@ -251,8 +251,8 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 			saved.emplace_back(t, index, GetAnimationFrame(t), GetAnimatedTileState(t));
 		}
 		auto &cached = [&]() -> StationAnimationTriggers & {
-			if constexpr (std::is_same_v<Spec, StationSpec>) return st->cached_anim_triggers;
-			else return st->cached_roadstop_anim_triggers;
+			if constexpr (std::is_same_v<Spec, StationSpec>) return FIXTURE_FIELD(st, cached_anim_triggers);
+			else return FIXTURE_FIELD(st, cached_roadstop_anim_triggers);
 		}();
 		Backup<StationAnimationTriggers> old_cached(cached);
 		Backup<std::vector<RoadStopTileData>> data(st->custom_roadstop_tile_data);
@@ -328,17 +328,17 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 	}
 	if constexpr (std::is_same_v<Spec, AirportTileSpec>) {
 		auto *st = Station::GetByTile(tile);
-		const auto airport_tile = st->airport.tile; Backup<TileIndex> origin(st->airport.tile);
-		Backup<uint16_t> width(st->airport.w, st->airport.w + 1); // Include nonmembers; the real traversal must filter them.
+		const auto airport_tile = FIXTURE_FIELD(st, airport).tile; Backup<TileIndex> origin(FIXTURE_FIELD(st, airport).tile);
+		Backup<uint16_t> width(FIXTURE_FIELD(st, airport).w, FIXTURE_FIELD(st, airport).w + 1); // Include nonmembers; the real traversal must filter them.
 		std::vector<std::pair<AirportTileSpec *, std::unique_ptr<FixtureSavedSpec<AirportTileSpec>>>> saved;
-		for (TileIndex t : st->airport) if (st->TileBelongsToAirport(t)) {
+		for (TileIndex t : FIXTURE_AIRPORT_AREA(st)) if (st->TileBelongsToAirport(t)) {
 			auto *ats = const_cast<AirportTileSpec *>(GetAirportTileSpecByTile(t));
 			if (std::ranges::none_of(saved, [ats](const auto &entry) { return entry.first == ats; })) saved.emplace_back(ats, std::make_unique<FixtureSavedSpec<AirportTileSpec>>(*ats));
 		}
 		if (saved.size() < 3) std::abort();
 		group->next = 0xFD; file.cargo_map[0] = 37;
 		for (uint8_t phase = 0; phase < 5; phase++) {
-			st->airport.tile = phase == 0 ? INVALID_TILE : airport_tile;
+			FIXTURE_FIELD(st, airport).tile = phase == 0 ? INVALID_TILE : airport_tile;
 			size_t index = 0;
 			for (auto &[ats, old] : saved) {
 				ats->grf_prop.grffile = phase == 1 || (phase == 3 && index % 3 == 0) ? nullptr : &file;

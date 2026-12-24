@@ -41,6 +41,7 @@
     clippy::too_many_lines,
     clippy::too_many_arguments
 )]
+use crate::airport::{AirportBlock, AirportBlocks};
 use crate::airport::{AirportMovementStates, AirportTypes};
 use crate::base_station_base::{self, BaseStation, Station, StationRectMode, Waypoint, is_in_use};
 use crate::bitmath_func::find_first_bit;
@@ -58,7 +59,6 @@ use crate::direction_type::{Axis, DiagDirection, DiagDirections};
 use crate::economy_type::Price;
 use crate::economy_type::ROAD_STOP_TRACKBIT_FACTOR;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
-use crate::industry::Industry;
 use crate::math::clamp_u;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_airport::AirportSpec;
@@ -73,6 +73,7 @@ use crate::road::{road_type_is_road, road_type_is_tram};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::script_object::PackCommand;
 use crate::slope_type::Slope;
+use crate::station_base::{Airport, get_primary_road_stop};
 use crate::station_type::AirportAnimationTrigger;
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationFacilities;
@@ -125,7 +126,7 @@ use crate::newgrf_station::{TileFlag, TileFlags};
 use crate::rail_cmd::RailCommandServices;
 use crate::raw_field::read_field;
 use crate::road_stop::{
-    RoadStopServices, clear_drive_through, get_by_tile as road_stop_by_tile, make_drive_through,
+    clear_drive_through, get_by_tile as road_stop_by_tile, make_drive_through,
     next as next_road_stop, set_next as set_next_road_stop, xy as road_stop_xy,
 };
 use crate::roadstop_base::{ROADSTOP_POOL, RoadStop};
@@ -135,6 +136,31 @@ use crate::slope_func::{get_inclined_slope_direction, get_slope_max_z, is_steep_
 use crate::station_map::{GFX_DOCK_BASE_WATER_PART, GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
 use crate::station_service::World;
 use crate::station_type::{RoadStopType, StationFacility};
+
+/// The road stop type of a truck stop, or of a bus stop.
+fn stop_type(truck: bool) -> RoadStopType {
+    if truck {
+        RoadStopType::Truck
+    } else {
+        RoadStopType::Bus
+    }
+}
+/// `truck ? &st->truck_station : &st->bus_station`, for immediate access only.
+fn stop_area(st: *mut BaseStation, truck: bool) -> *mut TileArea {
+    if truck {
+        base_station_base::truck_station(st)
+    } else {
+        base_station_base::bus_station(st)
+    }
+}
+/// `(truck ? st->truck_stops : st->bus_stops) = head`.
+fn set_stops(st: *mut BaseStation, truck: bool, head: *mut RoadStop) {
+    if truck {
+        base_station_base::set_truck_stops(st, head);
+    } else {
+        base_station_base::set_bus_stops(st, head);
+    }
+}
 
 /// Native station naming classes local to `station_cmd.cpp`.
 #[repr(transparent)]
@@ -149,51 +175,29 @@ impl StationNaming {
     pub(crate) const STATIONNAMING_HELIPORT: Self = Self(5);
 }
 
-impl CommandServicesTable {
-    /// `Station::From(st)->airport`: the airport tile area of a live station, read at this
-    /// observation point.
-    pub(crate) fn airport(&self, st: *mut BaseStation) -> TileArea {
-        // SAFETY: The binding addresses the live station's airport area.
-        unsafe { self.airport_area_of(st).read() }
-    }
-    /// `&Station::From(st)->airport`, in place.
-    pub(crate) fn airport_area_of(&self, st: *mut BaseStation) -> *mut TileArea {
-        (self.airport_area)(Station::from(st))
-    }
-}
 impl Station {
     /// `Station::GetTileArea`: get the tile area for a given station type.
-    #[expect(unsafe_code, reason = "a load of a member of the live station's shell")]
-    pub(crate) fn get_tile_area(
-        st: *mut BaseStation,
-        r#type: StationType,
-        commands: &CommandServicesTable,
-    ) -> TileArea {
-        let area = |area: *mut TileArea| {
-            // SAFETY: The accessors return a member of the live station's shell.
-            unsafe { area.read() }
-        };
+    #[expect(unsafe_code, reason = "loads of members of the live record")]
+    pub(crate) fn get_tile_area(st: *mut BaseStation, r#type: StationType) -> TileArea {
+        // SAFETY: The accessors return a member of the live record.
+        let area = |area: *mut TileArea| unsafe { area.read() };
         match r#type {
             StationType::Rail => base_station_base::train_station(st),
-            StationType::Airport => commands.airport(st),
-            StationType::Truck => area((commands.stop_area)(st, true)),
-            StationType::Bus => area((commands.stop_area)(st, false)),
-            StationType::Dock | StationType::Oilrig => area((commands.docking_area)(st)),
+            StationType::Airport => Airport::area(st),
+            StationType::Truck => area(base_station_base::truck_station(st)),
+            StationType::Bus => area(base_station_base::bus_station(st)),
+            StationType::Dock | StationType::Oilrig => area(base_station_base::docking_station(st)),
             _ => crate::services_assert::not_reached(),
         }
     }
 }
 impl BaseStation {
     /// The virtual `BaseStation::GetTileArea`: get the tile area for a given station type.
-    pub(crate) fn get_tile_area(
-        st: *mut Self,
-        r#type: StationType,
-        commands: &CommandServicesTable,
-    ) -> TileArea {
+    pub(crate) fn get_tile_area(st: *mut Self, r#type: StationType) -> TileArea {
         if Waypoint::is_expected(st) {
-            Waypoint::get_tile_area(st, r#type, commands)
+            Waypoint::get_tile_area(st, r#type)
         } else {
-            Station::get_tile_area(st, r#type, commands)
+            Station::get_tile_area(st, r#type)
         }
     }
 }
@@ -273,10 +277,8 @@ pub struct CommandServicesTable {
     pub is_name_empty: extern "C" fn(*const BaseStation) -> bool,
     pub new_station: extern "C" fn(u32) -> *mut BaseStation,
     pub lifecycle: *const crate::station_lifecycle::Services,
-    pub road_waypoint: extern "C" fn(*mut BaseStation) -> bool,
     pub name_equals: extern "C" fn(*mut BaseStation, *const u8, usize) -> bool,
     pub set_name: extern "C" fn(*mut BaseStation, *const u8, usize),
-    pub flip_airport_closed: extern "C" fn(*mut BaseStation),
     pub distant_join: extern "C" fn() -> bool,
     pub rail_association: *const crate::station_association::Services,
     pub train: *const crate::train::Leaves,
@@ -291,10 +293,6 @@ pub struct CommandServicesTable {
     pub vehicle: *const crate::vehicle::VehicleServices,
     pub stop_on_town_road: extern "C" fn() -> bool,
     pub stop_on_competitor_road: extern "C" fn() -> bool,
-    pub set_stop_head: extern "C" fn(*mut BaseStation, bool, *mut RoadStop),
-    /// `truck_station` or `bus_station`, in place.
-    pub stop_area: extern "C" fn(*mut BaseStation, bool) -> *mut TileArea,
-    pub clear_stop_area: extern "C" fn(*mut BaseStation, bool),
     pub make_drive_stop: extern "C" fn(u32, u8, u8, u8, u16, u8, u8, u8, u8),
     pub make_bay_stop: extern "C" fn(u32, u8, u16, u8, u8, u8, u8),
     pub set_custom_road_index: extern "C" fn(u32, u8),
@@ -302,39 +300,19 @@ pub struct CommandServicesTable {
 
     pub remove_stop_tile_data: extern "C" fn(*mut BaseStation, u32),
     pub close_stop_inspect: extern "C" fn(u32),
-    pub set_road_waypoint_area: extern "C" fn(*mut BaseStation, TileArea),
     pub order_station_location: extern "C" fn(crate::vehicle::VehicleRef, u16) -> u32,
     pub aircraft: *const crate::aircraft::Leaves,
     pub airport_runtime: *const crate::newgrf_airport::Services,
     pub iterator_tile: extern "C" fn(*mut TileIterator) -> u32,
     pub iterator_next: extern "C" fn(*mut TileIterator),
-    pub airport_tile: extern "C" fn(*const BaseStation) -> u32,
-    pub airport_type: extern "C" fn(*const BaseStation) -> u8,
-    /// `Station::airport.rotation`.
-    pub airport_rotation: extern "C" fn(*const BaseStation) -> u8,
     pub airport_airplanes: extern "C" fn(*const std::ffi::c_void) -> bool,
-    pub set_airport_details: extern "C" fn(*mut BaseStation, u8, u8, u8),
     pub make_airport: extern "C" fn(u32, u8, u16, u8, u8),
-    /// `&st->airport` of a station, in place.
-    pub airport_area: extern "C" fn(*mut BaseStation) -> *mut TileArea,
 
     pub town_view_dirty: extern "C" fn(*const crate::town_type::TownHandle),
-    pub delete_airport_storage: extern "C" fn(*mut BaseStation),
-    pub clear_airport: extern "C" fn(*mut BaseStation),
     pub clear: *const crate::ground::ClearServices,
     pub restoration: *const crate::water::RestorationServices,
-    pub set_ship_area: extern "C" fn(*mut BaseStation, TileArea),
-    /// `ship_station`, in place.
-    pub ship_station_area: extern "C" fn(*mut BaseStation) -> *mut TileArea,
-    pub docking_clear: extern "C" fn(*mut BaseStation),
-    /// `docking_station`, in place.
-    pub docking_area: extern "C" fn(*mut BaseStation) -> *mut TileArea,
     pub make_dock: extern "C" fn(u32, u8, u16, u8, u8),
     pub make_oilrig: extern "C" fn(u32, u16, u8),
-    pub set_airport_kind_rotation: extern "C" fn(*mut BaseStation, u8, u8),
-    pub associated_industry: extern "C" fn(*mut BaseStation) -> *mut Industry,
-    /// `Station::industry = industry`.
-    pub set_associated_industry: extern "C" fn(*mut BaseStation, *mut Industry),
     pub autoslope_axis: extern "C" fn(u32, i32, u8, u8) -> bool,
     pub station_list_classes_invalidate: extern "C" fn(),
     // Waypoint command leaves; canonical shells and shared map services.
@@ -343,9 +321,6 @@ pub struct CommandServicesTable {
     pub make_buoy: extern "C" fn(u32, u16, crate::water_map::WaterClass),
     pub make_rail_waypoint: extern "C" fn(u32, u8, u16, u8, u8, crate::rail_type::RailType),
     pub new_waypoint: extern "C" fn(u32) -> *mut BaseStation,
-    /// `road_waypoint_area`, in place.
-    pub road_waypoint_tile_area: extern "C" fn(*mut BaseStation) -> *mut TileArea,
-    pub set_road_waypoint: extern "C" fn(*mut BaseStation),
 }
 // Call-local helper contexts contain the original inputs and live native result
 // slots. Mutable terrain/station scratch is reborrowed for one helper invocation;
@@ -694,6 +669,24 @@ impl<'a> Ctx<'a> {
         // SAFETY: The accessor addresses a live station area; nothing else borrows it.
         unsafe { (*area).add(tile, self.map()) };
     }
+    /// `TileArea::Add` on `st->airport`.
+    fn airport_area_add(&self, st: *mut BaseStation, tile: TileIndex) {
+        let mut area = Airport::area(st);
+        area.add(tile, self.map());
+        Airport::set_area(st, area);
+    }
+    /// `*area = value` for a station area.
+    #[expect(unsafe_code, reason = "a store to a live station area")]
+    fn set_area(area: *mut TileArea, value: TileArea) {
+        // SAFETY: The accessor addresses a live station area; nothing else borrows it.
+        unsafe { area.write(value) };
+    }
+    /// `TileArea::Clear` on a station area.
+    #[expect(unsafe_code, reason = "a store to a live station area")]
+    fn area_clear(area: *mut TileArea) {
+        // SAFETY: As `set_area`.
+        unsafe { (*area).clear() };
+    }
     fn map(&self) -> Map {
         if let Some(map) = self.map.get() {
             return map;
@@ -931,10 +924,11 @@ impl Ctx<'_> {
             if lg.is_null() {
                 continue;
             }
-            let node = (self.links().graphs.node)(st, cargo);
+            let node =
+                crate::station_base::goods_node(st, crate::cargo_type::CargoType::from_base(cargo));
             let xy = base_station_base::xy(st);
             // SAFETY: The station's live graph; no call lies inside this borrow.
-            unsafe { &mut *lg }.nodes[usize::from(node)].update_location(xy);
+            unsafe { &mut *lg }.nodes[usize::from(node.base())].update_location(xy);
         }
     }
     /// `DeleteStationIfEmpty`: this is called right after a station was deleted.
@@ -1013,7 +1007,7 @@ impl Ctx<'_> {
                 Station::get_if_valid(self.shared, id)
             }
         };
-        let filter = |p| !waypoint || (self.s.road_waypoint)(p) == road;
+        let filter = |p| !waypoint || crate::waypoint_base::is_road(p) == road;
         if existing_station != StationID::Invalid {
             if adjacent && existing_station != station_to_join {
                 /* You can't build an adjacent station over the top of one that
@@ -1321,7 +1315,10 @@ impl Ctx<'_> {
             return;
         }
         if flags.test(DoCommandFlag::Execute) {
-            (self.s.flip_airport_closed)(st);
+            Airport::set_blocks(
+                st,
+                *Airport::blocks(st).flip(AirportBlocks::from_element(AirportBlock::AirportClosed)),
+            );
             set_window_widget_dirty(
                 WindowClass::WC_STATION_VIEW,
                 WindowNumber::from(args.station_id),
@@ -2230,9 +2227,10 @@ impl Ctx<'_> {
         if !statspec.is_null() {
             /* Include this station spec's animation trigger bitmask
              * in the station's cached copy. */
-            (unsafe { &*self.s.rail_association }.rail_triggers)(
+            base_station_base::set_cached_anim_triggers(
                 st,
-                read_field!(statspec, animation.triggers).base(),
+                base_station_base::cached_anim_triggers(st)
+                    .with(read_field!(statspec, animation.triggers)),
             );
         }
         let track = crate::track_func::axis_to_track(axis);
@@ -2870,10 +2868,6 @@ impl Ctx<'_> {
     fn vehicle(&self) -> &crate::vehicle::VehicleServices {
         unsafe { &*self.s.vehicle }
     }
-    fn stops(&self) -> &RoadStopServices {
-        // SAFETY: The shared table returns a static immutable table.
-        unsafe { &*(self.shared.road_stops)() }
-    }
     /// `UpdateCompanyRoadInfrastructure`.
     fn update_company_road_infrastructure(&self, rt: RoadType, o: CompanyID, count: i32) {
         // SAFETY: The shared road command tables are process-lifetime.
@@ -3241,15 +3235,14 @@ impl Ctx<'_> {
     /// `FindRoadStopSpot` and `*currstop = road_stop`: append `road_stop` to the
     /// station's truck or bus stop list.
     fn find_road_stop_spot_insert(
-        &self,
         st: *mut BaseStation,
         truck_station: bool,
         road_stop: *mut RoadStop,
     ) {
-        let primary_stop = (self.stops().head)(st, truck_station);
+        let primary_stop = get_primary_road_stop(st, stop_type(truck_station));
         if primary_stop.is_null() {
             /* we have no roadstop of the type yet, so write a "primary stop" */
-            (self.s.set_stop_head)(st, truck_station, road_stop);
+            set_stops(st, truck_station, road_stop);
         } else {
             /* there are stops already, so append to the end of the list */
             let mut stop = primary_stop;
@@ -3525,18 +3518,16 @@ impl Ctx<'_> {
             if !roadstopspec.is_null() {
                 /* Include this road stop spec's animation trigger bitmask
                  * in the station's cached copy. */
-                let roadstops = crate::newgrf_roadstop::services();
-                roadstops.set_cached_roadstop_anim_triggers(
+                base_station_base::set_cached_roadstop_anim_triggers(
                     st,
-                    roadstops
-                        .cached_roadstop_anim_triggers(st)
+                    base_station_base::cached_roadstop_anim_triggers(st)
                         .with(read_field!(roadstopspec, animation.triggers)),
                 );
             }
             let road_stop = RoadStop::create(self.shared, cur_tile);
             /* Insert into linked list of RoadStops. */
-            self.find_road_stop_spot_insert(st, is_truck_stop, road_stop);
-            self.area_add((self.s.stop_area)(st, is_truck_stop), cur_tile);
+            Self::find_road_stop_spot_insert(st, is_truck_stop, road_stop);
+            self.area_add(stop_area(st, is_truck_stop), cur_tile);
             /* Initialize an empty station. */
             crate::station_lifecycle::add_facility(
                 st,
@@ -3698,11 +3689,11 @@ impl Ctx<'_> {
         }
         let spec = crate::newgrf_roadstop::get_road_stop_spec(tile);
         if flags.test(DoCommandFlag::Execute) {
-            let primary_stop = (self.stops().head)(st, is_truck);
+            let primary_stop = get_primary_road_stop(st, stop_type(is_truck));
             let next = next_road_stop(cur_stop);
             if primary_stop == cur_stop {
                 /* removed the first stop in the list */
-                (self.s.set_stop_head)(st, is_truck, next);
+                set_stops(st, is_truck, next);
                 /* removed the only stop? */
                 if next.is_null() {
                     base_station_base::reset_facilities(
@@ -3787,10 +3778,10 @@ impl Ctx<'_> {
                 crate::newgrf_roadstop::deallocate_spec_from_road_stop(st, specindex as u8);
             }
             /* Update the tile area of the truck/bus stop */
-            (self.s.clear_stop_area)(st, is_truck);
-            let mut rs = (self.stops().head)(st, is_truck);
+            Self::area_clear(stop_area(st, is_truck));
+            let mut rs = get_primary_road_stop(st, stop_type(is_truck));
             while !rs.is_null() {
-                self.area_add((self.s.stop_area)(st, is_truck), road_stop_xy(rs));
+                self.area_add(stop_area(st, is_truck), road_stop_xy(rs));
                 rs = next_road_stop(rs);
             }
         }
@@ -3866,10 +3857,13 @@ impl Ctx<'_> {
             if replacement_spec_index < 0 {
                 // `MakeRoadWaypointStationAreaSmaller`.
                 let road_waypoint_area = self.make_station_area_smaller(
-                    Self::area((self.s.road_waypoint_tile_area)(wp)),
+                    Self::area(base_station_base::road_waypoint_area(wp)),
                     |tile| self.tile_belongs_to_road_waypoint_station(wp, tile),
                 );
-                (self.s.set_road_waypoint_area)(wp, road_waypoint_area);
+                Self::set_area(
+                    base_station_base::road_waypoint_area(wp),
+                    road_waypoint_area,
+                );
                 self.update_station_sign_coord(wp);
                 /* if we deleted the whole waypoint, delete the road facility. */
                 if road_waypoint_area.tile == TileIndex::INVALID_TILE {
@@ -4322,8 +4316,8 @@ impl Ctx<'_> {
         world: &crate::map_func::World<'_>,
         st: *mut BaseStation,
     ) -> (*const crate::town_type::TownHandle, u32) {
-        let airport = self.s.airport(st);
-        let rotation = Direction::from_underlying((self.s.airport_rotation)(st));
+        let airport = Airport::area(st);
+        let rotation = Airport::rotation(st);
         let id = base_station_base::index(st);
         // `AirportTileIterator(st)`: the airport area's tiles that belong to it.
         self.airport_get_nearest_town(
@@ -4372,8 +4366,8 @@ impl Ctx<'_> {
             unsafe { (*t).noise_reached = 0 };
         }
         for st in Station::iterate(self.shared) {
-            if TileIndex::from_base((self.s.airport_tile)(st)) != TileIndex::INVALID_TILE
-                && (self.s.airport_type)(st) != AirportTypes::AT_OILRIG.to_underlying()
+            if Airport::tile(st) != TileIndex::INVALID_TILE
+                && Airport::r#type(st) != AirportTypes::AT_OILRIG.to_underlying()
             {
                 let (nearest, dist) =
                     self.airport_get_nearest_town_of(&crate::map_func::World::new(self.shared), st);
@@ -4425,7 +4419,7 @@ impl Ctx<'_> {
             for st in Station::iterate(self.shared) {
                 if base_station_base::town(st) == t
                     && base_station_base::facilities(st).test(StationFacility::Airport)
-                    && (self.s.airport_type)(st) != AirportTypes::AT_OILRIG.to_underlying()
+                    && Airport::r#type(st) != AirportTypes::AT_OILRIG.to_underlying()
                 {
                     num += 1;
                 }
@@ -4459,7 +4453,7 @@ impl Ctx<'_> {
                 iter.tile.base(),
                 gb((self.shared.random)(self.shared.context), 0, 4) as u8,
             );
-            self.area_add(self.s.airport_area_of(st), iter.tile);
+            self.airport_area_add(st, iter.tile);
             let ats = crate::newgrf_airport::airport_tile_spec_get_translated(iter.gfx);
             // SAFETY: A slot of the static array; a field-sized load.
             if unsafe { (*ats).animation.status } != AnimationStatus::NoAnimation {
@@ -4615,9 +4609,7 @@ impl Ctx<'_> {
         if ret.failed() {
             return cost.take(ret);
         }
-        if !st.is_null()
-            && TileIndex::from_base((self.s.airport_tile)(st)) != TileIndex::INVALID_TILE
-        {
+        if !st.is_null() && Airport::tile(st) != TileIndex::INVALID_TILE {
             return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_AIRPORT);
         }
         for _ in self.airport_tiles(spec, layout, tile) {
@@ -4634,7 +4626,10 @@ impl Ctx<'_> {
         crate::station_lifecycle::add_facility(st, StationFacility::Airport, tile, unsafe {
             &*self.s.lifecycle
         });
-        (self.s.set_airport_details)(st, airport_type, layout, rotation.to_underlying());
+        Airport::set_type(st, airport_type);
+        Airport::set_layout(st, layout);
+        Airport::set_blocks(st, AirportBlocks::from_base(0));
+        Airport::set_rotation(st, rotation);
         self.before_add_rect(ret, st, airport_area, StationRectMode::ADD_TRY);
         let owner = base_station_base::owner(st);
         let index = base_station_base::index(st);
@@ -4729,7 +4724,7 @@ impl Ctx<'_> {
                 (self.s.town_view_dirty)(nearest);
             }
         }
-        let airport = self.s.airport(st);
+        let airport = Airport::area(st);
         for tile_cur in airport.tiles(world.dimensions) {
             if !crate::station_base::tile_belongs_to_airport(&world, index, tile_cur) {
                 continue;
@@ -4746,9 +4741,9 @@ impl Ctx<'_> {
         }
         if flags.test(DoCommandFlag::Execute) {
             /* Clear the persistent storage. */
-            (self.s.delete_airport_storage)(st);
+            (self.shared.sprite_groups().storage().delete_storage)(Airport::psa(st));
             self.after_remove_rect(st, airport);
-            (self.s.clear_airport)(st);
+            Airport::clear(st);
             base_station_base::reset_facilities(
                 st,
                 StationFacilities::from_element(StationFacility::Airport),
@@ -4948,7 +4943,7 @@ impl Ctx<'_> {
             }
             if world.is_dock_tile(tile) && world.is_dock_water_part(tile) {
                 let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
-                self.area_add((self.s.docking_area)(st), t);
+                self.area_add(base_station_base::docking_station(st), t);
                 world.set_docking_tile(t, true);
             }
             if world.is_tile_type(tile, TileType::MP_INDUSTRY) {
@@ -4957,24 +4952,24 @@ impl Ctx<'_> {
                     tile,
                 ));
                 if !st.is_null() {
-                    self.area_add((self.s.docking_area)(st), t);
+                    self.area_add(base_station_base::docking_station(st), t);
                     world.set_docking_tile(t, true);
                 }
             }
             if world.is_tile_type(tile, TileType::MP_STATION) && world.is_oil_rig(tile) {
                 let st = Station::get_if_valid(self.shared, world.get_station_index(tile));
-                self.area_add((self.s.docking_area)(st), t);
+                self.area_add(base_station_base::docking_station(st), t);
                 world.set_docking_tile(t, true);
             }
         }
     }
     /// `UpdateStationDockingTiles`.
     fn update_station_docking_tiles(&self, st: *mut BaseStation) {
-        (self.s.docking_clear)(st);
+        Self::area_clear(base_station_base::docking_station(st));
         /* For neutral stations, start with the industry area instead of dock area */
-        let industry = (self.s.associated_industry)(st);
+        let industry = base_station_base::industry(st);
         let area = if industry.is_null() {
-            Self::area((self.s.ship_station_area)(st))
+            Self::area(base_station_base::ship_station(st))
         } else {
             crate::industry::location(industry)
         };
@@ -5062,9 +5057,9 @@ impl Ctx<'_> {
         // Resolve at the first original access; the raw pointer retains no Rust borrow.
         let mut infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
         let world = crate::map_func::World::new(self.shared);
-        self.area_add((self.s.ship_station_area)(st), tile);
+        self.area_add(base_station_base::ship_station(st), tile);
         let flat_tile = tile + self.map().tile_offs_by_diag_dir(direction);
-        self.area_add((self.s.ship_station_area)(st), flat_tile);
+        self.area_add(base_station_base::ship_station(st), flat_tile);
         crate::station_lifecycle::add_facility(st, StationFacility::Dock, tile, unsafe {
             &*self.s.lifecycle
         });
@@ -5353,22 +5348,15 @@ impl Ctx<'_> {
             self.after_remove_tile(st, tile1);
             self.after_remove_tile(st, tile2);
             // `MakeShipStationAreaSmaller`.
-            let ship_station = self
-                .make_station_area_smaller(Self::area((self.s.ship_station_area)(st)), |tile| {
-                    self.tile_belongs_to_ship_station(st, tile)
-                });
-            (self.s.set_ship_area)(st, ship_station);
+            let ship_station = self.make_station_area_smaller(
+                Self::area(base_station_base::ship_station(st)),
+                |tile| self.tile_belongs_to_ship_station(st, tile),
+            );
+            Self::set_area(base_station_base::ship_station(st), ship_station);
             self.update_station_docking_tiles(st);
             if ship_station.tile == TileIndex::INVALID_TILE {
-                (self.s.set_ship_area)(
-                    st,
-                    TileArea {
-                        tile: TileIndex::INVALID_TILE,
-                        w: 0,
-                        h: 0,
-                    },
-                );
-                (self.s.docking_clear)(st);
+                Self::area_clear(base_station_base::ship_station(st));
+                Self::area_clear(base_station_base::docking_station(st));
                 base_station_base::reset_facilities(
                     st,
                     StationFacilities::from_element(StationFacility::Dock),
@@ -5417,7 +5405,7 @@ impl Ctx<'_> {
         );
         /* Mark industry as associated both ways */
         let i = crate::industry::get_by_tile(&crate::map_func::World::new(self.shared).types, tile);
-        (self.s.set_associated_industry)(st, i);
+        base_station_base::set_industry(st, i);
         // SAFETY: The live industry of the tile; one field-sized store.
         unsafe { (*i).neutral_station = st.cast() };
         crate::animated_tile::delete_animated_tile(tile, false);
@@ -5429,13 +5417,10 @@ impl Ctx<'_> {
                 .to_underlying(),
         );
         base_station_base::set_owner(st, CompanyID::OWNER_NONE);
-        (self.s.set_airport_kind_rotation)(
-            st,
-            AirportTypes::AT_OILRIG.to_underlying(),
-            Direction::DIR_N.to_underlying(),
-        );
-        self.area_add(self.s.airport_area_of(st), tile);
-        self.area_add((self.s.ship_station_area)(st), tile);
+        Airport::set_type(st, AirportTypes::AT_OILRIG.to_underlying());
+        Airport::set_rotation(st, Direction::DIR_N);
+        self.airport_area_add(st, tile);
+        self.area_add(base_station_base::ship_station(st), tile);
         base_station_base::set_facilities(
             st,
             StationFacilities::from_element(StationFacility::Airport)
@@ -5449,8 +5434,7 @@ impl Ctx<'_> {
          * Recalculate the station catchment for all stations currently in the industry's nearby list.
          * Clear the industry's station nearby list first because Station::RecomputeCatchment cannot remove nearby industries in this case. */
         if self.shared.settings().station_serve_neutral() {
-            let c = self.catchment();
-            let industry = (c.c.associated_industry)(st);
+            let industry = base_station_base::industry(st);
             let list = crate::industry::stations_near(industry);
             // SAFETY: Live industry owner; the set is moved into a local before the visits.
             let nearby = unsafe { std::mem::take(&mut *list) };
@@ -5491,8 +5475,8 @@ impl Ctx<'_> {
         let expected_facility = StationFacilities::from_element(StationFacility::Airport)
             | StationFacilities::from_element(StationFacility::Dock);
         native_assert!(crate::map_func::World::new(self.shared).assertions() => base_station_base::facilities(st) == expected_facility
-                && (self.s.airport_type)(st) == AirportTypes::AT_OILRIG.to_underlying());
-        let industry = (self.s.associated_industry)(st);
+                && Airport::r#type(st) == AirportTypes::AT_OILRIG.to_underlying());
+        let industry = base_station_base::industry(st);
         if !industry.is_null() && crate::industry::neutral_station(industry) == st {
             /* Don't leave dangling neutral station pointer */
             // SAFETY: The live industry the station is associated with; one field-sized store.
@@ -6218,10 +6202,8 @@ crate::abi::layouts! {
         is_name_empty,
         new_station,
         lifecycle,
-        road_waypoint,
         name_equals,
         set_name,
-        flip_airport_closed,
         distant_join,
         rail_association,
         train,
@@ -6230,50 +6212,29 @@ crate::abi::layouts! {
         close_station_inspect,
         set_custom_rail_index,
         set_random_bits,
-
         set_tile_flags,
         orders_dirty,
         vehicle,
         stop_on_town_road,
         stop_on_competitor_road,
-        set_stop_head,
-        stop_area,
-        clear_stop_area,
         make_drive_stop,
         make_bay_stop,
         set_custom_road_index,
         custom_road_index,
-
         remove_stop_tile_data,
         close_stop_inspect,
-        set_road_waypoint_area,
         order_station_location,
         aircraft,
         airport_runtime,
         iterator_tile,
         iterator_next,
-        airport_tile,
-        airport_type,
-        airport_rotation,
         airport_airplanes,
-        set_airport_details,
         make_airport,
-        airport_area,
-
         town_view_dirty,
-        delete_airport_storage,
-        clear_airport,
         clear,
         restoration,
-        set_ship_area,
-        ship_station_area,
-        docking_clear,
-        docking_area,
         make_dock,
         make_oilrig,
-        set_airport_kind_rotation,
-        associated_industry,
-        set_associated_industry,
         autoslope_axis,
         station_list_classes_invalidate,
         clear_cached_name,
@@ -6281,8 +6242,6 @@ crate::abi::layouts! {
         make_buoy,
         make_rail_waypoint,
         new_waypoint,
-        road_waypoint_tile_area,
-        set_road_waypoint,
     };
     "OpenTTDStationArea" ["probe"] => TileArea {
         tile,
@@ -6304,19 +6263,13 @@ mod docking_tests {
     use crate::direction_type::DiagDirection;
     use crate::map_func::{TileTypeAllocation, fixture};
     use crate::tile_type::TileIndex;
-    use crate::tilearea::TileArea;
-    use std::cell::{Cell, RefCell};
 
-    thread_local! {
-        /// The stations whose docking area `CheckForDockingTile` extends.
-        static DOCKING_AREAS: RefCell<Vec<*mut crate::base_station_base::BaseStation>> =
-            const { RefCell::new(Vec::new()) };
-        /// The docking area of every station.
-        static AREA: Cell<TileArea> = const { Cell::new(TileArea { tile: TileIndex::INVALID_TILE, w: 0, h: 0 }) };
-    }
-    extern "C" fn docking_area(st: *mut crate::base_station_base::BaseStation) -> *mut TileArea {
-        DOCKING_AREAS.with_borrow_mut(|areas| areas.push(st));
-        AREA.with(Cell::as_ptr)
+    /// The docking area of a live station.
+    #[expect(unsafe_code, reason = "a load of the test's station")]
+    fn docking_area(st: *mut crate::base_station_base::BaseStation) -> (TileIndex, u16, u16) {
+        // SAFETY: The test's live record.
+        let area = unsafe { *crate::base_station_base::docking_station(st) };
+        (area.tile, area.w, area.h)
     }
 
     /// A buoy on a 64x64 map with freeform edges off may sit at x = 0 or y = 0.
@@ -6336,7 +6289,7 @@ mod docking_tests {
         }
         let mut base: Vec<_> = (0..64 * 64)
             .map(|_| crate::map_func::BaseTileLayout {
-                kind: crate::tile_type::TileType::MP_INDUSTRY.to_underlying() << 4,
+                r#type: crate::tile_type::TileType::MP_INDUSTRY.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -6353,8 +6306,8 @@ mod docking_tests {
             })
             .collect();
         // The buoys themselves are clear tiles.
-        base[320].kind = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
-        base[0].kind = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
+        base[320].r#type = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
+        base[0].r#type = crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4;
         fixture::set(
             TileTypeAllocation {
                 // Write-capable: production stores through the descriptor.
@@ -6370,7 +6323,6 @@ mod docking_tests {
         shared.map = fixture::statics();
         shared.movement = Box::leak(Box::new(movement));
         let mut table = crate::test_tables::STATION_COMMANDS;
-        table.docking_area = docking_area;
         table.shared = Box::leak(Box::new(shared));
         table.cost = &crate::test_tables::COMMAND_COSTS;
         table.command = &crate::test_tables::COMMANDS;
@@ -6378,7 +6330,11 @@ mod docking_tests {
         let ctx = unsafe { super::Ctx::new(&raw const table) };
         let industries = crate::industry::record::fixture::TestIndustries::new();
         industries.add_at(0, |_| ());
-        let station = std::ptr::dangling_mut::<crate::base_station_base::BaseStation>();
+        let (_, station) = crate::test_kit::TestStations::one(
+            crate::station_type::StationID::from_base(0),
+            |_| (),
+        );
+        let undocked = (TileIndex::INVALID_TILE, 0, 0);
         industries.add_at(1, |i| i.neutral_station = station);
         // Each buoy's four neighbours in direction order, then the valid ones the path reads.
         let cases: [(u32, [u32; 4], &[u32]); 2] = [
@@ -6389,6 +6345,7 @@ mod docking_tests {
         ];
         for (buoy, neighbours, read) in cases {
             crate::services_assert::clear_failures();
+            super::Ctx::area_clear(crate::base_station_base::docking_station(station));
             crate::map_func::with_native_debug(true, || {
                 let computed = [0, 1, 2, 3].map(|d| {
                     ctx.docking_neighbour(
@@ -6400,7 +6357,7 @@ mod docking_tests {
                 assert_eq!(computed, neighbours, "buoy {buoy}");
                 ctx.check_for_docking_tile(TileIndex::from_base(buoy));
             });
-            assert_eq!(DOCKING_AREAS.take(), []);
+            assert_eq!(docking_area(station), undocked);
             assert_eq!(crate::services_assert::failure_count(), 0, "buoy {buoy}");
             let world = crate::map_func::World::new(ctx.shared);
             let tile = TileIndex::from_base(buoy);
@@ -6409,15 +6366,9 @@ mod docking_tests {
             for &neighbour in read {
                 let _ = world.types.set_m2(TileIndex::from_base(neighbour), 1);
                 world.set_docking_tile(tile, false);
-                AREA.set(TileArea {
-                    tile: TileIndex::INVALID_TILE,
-                    w: 0,
-                    h: 0,
-                });
+                super::Ctx::area_clear(crate::base_station_base::docking_station(station));
                 crate::map_func::with_native_debug(true, || ctx.check_for_docking_tile(tile));
-                assert_eq!(DOCKING_AREAS.take(), [station], "neighbour {neighbour}");
-                let area = AREA.get();
-                assert_eq!((area.tile, area.w, area.h), (tile, 1, 1));
+                assert_eq!(docking_area(station), (tile, 1, 1), "neighbour {neighbour}");
                 assert!(world.is_docking_tile(tile));
                 let _ = world.types.set_m2(TileIndex::from_base(neighbour), 0);
             }

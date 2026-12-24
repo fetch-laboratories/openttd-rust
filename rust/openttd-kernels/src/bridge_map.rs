@@ -40,7 +40,7 @@ fn is_bridge_of(m5: u8) -> bool {
 
 /// `IsBridgeAbove` over a tile whose range the caller's accessor checks.
 fn is_bridge_above(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
-    Some(gb_u8(m.kind(t)?, 2, 2) != 0)
+    Some(gb_u8(m.r#type(t)?, 2, 2) != 0)
 }
 
 impl World<'_> {
@@ -89,7 +89,7 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_bridge_axis(&self, t: TileIndex) -> Axis {
         native_assert!(self.assertions() => self.is_bridge_above(t));
-        Axis::from_underlying(gb_u8(Self::byte(self.types.kind(t)), 2, 2).wrapping_sub(1))
+        Axis::from_underlying(gb_u8(Self::byte(self.types.r#type(t)), 2, 2).wrapping_sub(1))
     }
 
     /// `GetBridgeEnd`: finds the end of a bridge in the specified direction starting at a
@@ -188,7 +188,7 @@ mod tests {
     fn map_with(edit: impl FnOnce(&mut [BaseTileLayout])) -> World<'static> {
         let mut base: Box<[BaseTileLayout]> = (0..65)
             .map(|_| BaseTileLayout {
-                kind: 0x00,
+                r#type: 0x00,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -207,16 +207,16 @@ mod tests {
             (xy(6, 3), 0x80),
             (xy(6, 5), 0x83),
         ] {
-            base[t.base() as usize].kind = 0x90;
+            base[t.base() as usize].r#type = 0x90;
             base[t.base() as usize].m5 = m5;
         }
         // `SetBridgeMiddle` sets bit 2 + axis of the type byte: 0x04 for `AXIS_X`, 0x08 for
         // `AXIS_Y`.
         for x in 2..=4 {
-            base[xy(x, 2).base() as usize].kind |= 0x04;
+            base[xy(x, 2).base() as usize].r#type |= 0x04;
         }
         for y in 2..=4 {
-            base[xy(6, y).base() as usize].kind |= 0x08;
+            base[xy(6, y).base() as usize].r#type |= 0x08;
         }
         edit(&mut base);
         let extended: Box<[ExtendedTileLayout]> = (0..65)
@@ -278,9 +278,9 @@ mod tests {
         }
         let tunnel = xy(0, 0);
         let w = map_with(|base| {
-            base[tunnel.base() as usize].kind = 0x90;
+            base[tunnel.base() as usize].r#type = 0x90;
             base[tunnel.base() as usize].m5 = 0x04;
-            base[64].kind = 0x90;
+            base[64].r#type = 0x90;
             base[64].m5 = 0x80;
         });
         failed_checks();

@@ -1694,7 +1694,7 @@ public:
 	void FillUsedItems(std::set<PickerItem> &items) override
 	{
 		for (const Waypoint *wp : Waypoint::Iterate()) {
-			if (wp->Record().owner != _local_company || !HasBit(wp->waypoint_flags, WPF_ROAD)) continue;
+			if (wp->Record().owner != _local_company || !HasBit(wp->Record().waypoint_flags, WPF_ROAD)) continue;
 			items.insert({0, 0, ROADSTOP_CLASS_WAYP, 0}); // We would need to scan the map to find out if default is used.
 			for (const auto &sm : wp->roadstop_speclist) {
 				if (sm.spec == nullptr) continue;

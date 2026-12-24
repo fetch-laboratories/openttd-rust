@@ -13,6 +13,7 @@
 #include "../../station_base.h"
 #include "../../town.h"
 #include "../../landscape_cmd.h"
+#include "../../newgrf_airport.h"
 #include "../../station_cmd.h"
 
 #include "../../safeguards.h"
@@ -99,7 +100,7 @@
 	if (st->Record().owner != ScriptObject::GetCompany() && ScriptCompanyMode::IsValid()) return -1;
 	if (!st->Record().facilities.Test(StationFacility::Airport)) return -1;
 
-	return st->airport.GetNumHangars();
+	return GetStationNumHangars(st);
 }
 
 /* static */ TileIndex ScriptAirport::GetHangarOfAirport(TileIndex tile)
@@ -113,7 +114,7 @@
 	if (st->Record().owner != ScriptObject::GetCompany() && ScriptCompanyMode::IsValid()) return INVALID_TILE;
 	if (!st->Record().facilities.Test(StationFacility::Airport)) return INVALID_TILE;
 
-	return st->airport.GetHangarTile(0);
+	return GetStationHangarTile(st, 0);
 }
 
 /* static */ ScriptAirport::AirportType ScriptAirport::GetAirportType(TileIndex tile)
@@ -124,7 +125,7 @@
 
 	if (!ScriptStation::HasStationType(station_id, ScriptStation::STATION_AIRPORT)) return AT_INVALID;
 
-	return (AirportType)::Station::Get(station_id)->airport.type;
+	return (AirportType)::Station::Get(station_id)->Record().airport.type;
 }
 
 

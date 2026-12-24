@@ -5,19 +5,13 @@
 #include "service_defaults.hpp"
 #include "station_resolver_ffi.h"
 struct OpenTTDStationResolverServices {
-	uint16_t (*cached_anim_triggers)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(cached_anim_triggers);
-	uint64_t (*cached_cargo_triggers)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(cached_cargo_triggers);
 	const OpenTTDCargoStorageServices *cargo;
 	const OpenTTDCargoList *(*cargo_owner)(OpenTTDBaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(cargo_owner);
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	uint8_t (*get_station_tile_random_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_station_tile_random_bits);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
-	uint16_t (*random_bits)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(random_bits);
-	void (*set_random_bits)(OpenTTDBaseStation *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_random_bits);
-	void (*set_waiting_random_triggers)(OpenTTDBaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_waiting_random_triggers);
 	const OpenTTDSharedServices *shared;
 	uint32_t (*speclist_grfid)(const OpenTTDBaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(speclist_grfid);
 	uint16_t (*speclist_localidx)(const OpenTTDBaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(speclist_localidx);
-	uint8_t (*waiting_random_triggers)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(waiting_random_triggers);
 };
 #endif /* RUST_STATION_RESOLVER_TABLE_H */
