@@ -372,7 +372,7 @@ public:
 	 * Gets the speed in km-ish/h that can be sent into string parameters for string processing.
 	 * @return the vehicle's speed
 	 */
-	virtual int GetDisplaySpeed() const { return 0; }
+	int GetDisplaySpeed() const;
 
 	/**
 	 * Gets the maximum speed in km-ish/h that can be sent into string parameters for string processing.
@@ -390,7 +390,7 @@ public:
 	 * Gets the running cost of a vehicle
 	 * @return the vehicle's running cost
 	 */
-	virtual Money GetRunningCost() const { return 0; }
+	Money GetRunningCost() const;
 
 	/**
 	 * Check whether the vehicle is in the depot.

@@ -35,6 +35,7 @@ use crate::direction_func::{
 };
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
 use crate::economy_type::Price;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::engine_type::EngineID;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::ground_vehicle::GroundVehicleFlags;
@@ -59,6 +60,7 @@ use crate::roadveh::{
     RVC_TURN_AROUND_START_FRAME_SHORT_TRAM, RoadVehicleStates,
 };
 use crate::script_event_types::{CrashReason, ScriptEvent};
+use crate::script_object::PackCommand;
 use crate::services::{Cost, Services};
 use crate::services_assert::native_assert;
 use crate::slope_type::Slope;
@@ -3441,7 +3443,13 @@ pub unsafe extern "C" fn openttd_rust_road_economy_day(
 ) {
     entry!(leaves).on_new_economy_day(Part::new(v, state));
 }
-/// `RoadVehicle::GetRunningCost`.
+/// `RoadVehicle::GetRunningCost` of the live road vehicle `v`.
+pub(crate) fn get_running_cost(v: VehicleRef, leaves: &Leaves) -> i64 {
+    entry!(leaves).get_running_cost(Part::of(v))
+}
+/// `RoadVehicle::GetRunningCost` for the kept native fixture `RoadServiceBoundary`
+/// (`tools/migration/windows-abi/road.inc`), which supplies the road owner itself; it leaves
+/// with that fixture.
 /// # Safety
 /// As [`openttd_rust_road_tick_abi`].
 #[unsafe(no_mangle)]
@@ -3482,10 +3490,18 @@ pub(crate) fn set_road_dest_tile(v: VehicleRef, tile: TileIndex) {
 }
 /// `CmdTurnRoadVeh`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdTurnRoadVeh {
+pub(crate) struct CmdTurnRoadVeh {
     /// Vehicle ID to turn.
-    veh_id: VehicleID,
+    pub(crate) veh_id: VehicleID,
 }
+
+impl PackCommand for CmdTurnRoadVeh {
+    const PACKED_SIZE: usize = 4;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.veh_id.base());
+    }
+}
+
 /// `CmdTurnRoadVeh`, over the positional base integers of the command.
 /// # Safety
 /// The leaves are the process-lifetime table and `out` is the command's live native result.

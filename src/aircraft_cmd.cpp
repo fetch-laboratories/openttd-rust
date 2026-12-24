@@ -203,14 +203,6 @@ void GetAircraftSpriteSize(EngineID engine, uint &width, uint &height, int &xoff
 
 
 
-Money Aircraft::GetRunningCost() const
-{
-	return openttd_rust_aircraft_running_cost(&GetRustVehicleServices(), RustVehicle(this));
-}
-
-
-
-
 #include "rust/aircraft_adapter.hpp"
 
 #include "rust/service_table_check.hpp"

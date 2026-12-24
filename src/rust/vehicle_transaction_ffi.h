@@ -30,7 +30,6 @@ struct OpenTTDVehicleSelectionServices {
 	const OpenTTDFleetGroupServices *groups;
 	const OpenTTDFleetTransactionServices *transactions;
 	const OpenTTDVehicleServices *vehicles;
-	const OpenTTDStationLinks *links;
 	const OpenTTDSharedServices *shared;
 	void (*list_clear)(void *) noexcept OPENTTD_SERVICE_DEFAULT(list_clear);
 	void (*list_push)(void *, OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(list_push);
