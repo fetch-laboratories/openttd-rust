@@ -3301,7 +3301,13 @@ pub unsafe extern "C" fn openttd_rust_aircraft_position(
     y: i32,
     z: i32,
 ) {
+    // SAFETY: As this function's contract.
+    set_aircraft_position(unsafe { &*leaves }, id, x, y, z);
+}
+/// `SetAircraftPosition`, for the Rust callers.
+pub(crate) fn set_aircraft_position(leaves: &Leaves, id: Vehicle, x: i32, y: i32, z: i32) {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
+    let leaves: *const Leaves = leaves;
     with_world!(leaves, |w| {
         w.set_aircraft_position(id, x, y, z);
     });
@@ -3397,14 +3403,6 @@ pub(crate) fn crash(leaves: &Leaves, id: Vehicle, flooded: bool) -> u32 {
     let leaves: *const Leaves = leaves;
     with_world!(leaves, |w| { w.crash(id, flooded) })
 }
-/// `AircraftNextAirportPos_and_Order`.
-/// # Safety
-/// See the shared export contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_next_airport(leaves: *const Leaves, id: Vehicle) {
-    // SAFETY: As this function's contract.
-    aircraft_next_airport_pos_and_order(unsafe { &*leaves }, id);
-}
 /// `AircraftNextAirportPos_and_Order`, for the Rust callers.
 pub(crate) fn aircraft_next_airport_pos_and_order(leaves: &Leaves, id: Vehicle) {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
@@ -3413,18 +3411,29 @@ pub(crate) fn aircraft_next_airport_pos_and_order(leaves: &Leaves, id: Vehicle) 
         w.aircraft_next_airport_pos_and_order(id);
     });
 }
-/// `AircraftLeaveHangar`.
-/// # Safety
-/// See the shared export contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_leave_hangar(
-    leaves: *const Leaves,
-    id: Vehicle,
-    direction: u8,
-) {
+/// `UpdateAircraftCache`, for the Rust callers over the shared table.
+pub(crate) fn update_cache(leaves: &Leaves, v: Vehicle, update_range: bool) {
+    // SAFETY: The live immutable table and a live aircraft.
+    unsafe { update_aircraft_cache(leaves, v, update_range) };
+}
+/// The conversions of old savegames that throw an aircraft in the air:
+/// `GetAircraftFlightLevelBounds(v, &v->z_pos, nullptr)`, then
+/// `SetAircraftPosition(v, x, y, GetAircraftFlightLevel(v))`.
+pub(crate) fn set_flight_position(leaves: &Leaves, v: Vehicle, x: i32, y: i32) {
+    let b = v.base();
+    let mut min_level = b.z_pos();
+    get_aircraft_flight_level_bounds(leaves, b, Some(&mut min_level), None);
+    b.set_z_pos(min_level);
+    // SAFETY: The flags of the live aircraft's own state.
+    let level = unsafe { get_aircraft_flight_level(leaves, b, &raw mut (*v.state).flags, false) };
+    set_aircraft_position(leaves, v, x, y, level);
+}
+/// `AircraftLeaveHangar`, for the Rust callers.
+pub(crate) fn aircraft_leave_hangar(leaves: &Leaves, id: Vehicle, exit_dir: Direction) {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
+    let leaves: *const Leaves = leaves;
     with_world!(leaves, |w| {
-        w.aircraft_leave_hangar(id, Direction::from_underlying(direction));
+        w.aircraft_leave_hangar(id, exit_dir);
     });
 }
 /// `Aircraft::GetOrderStationLocation`, for the dispatch of the virtual: `TileIndex{}`.

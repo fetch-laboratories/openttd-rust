@@ -1189,14 +1189,12 @@ static void ResetSettings()
 	}
 }
 
-extern void ClearOldOrders();
-
 /**
  * Clear temporary data that is passed between various saveload phases.
  */
 static void ResetSaveloadData()
 {
-	ClearOldOrders();
+	openttd_rust_old_orders_clear();
 	openttd_rust_engine_reset_temp_data();
 	ClearRailTypeLabelList();
 	ClearRoadTypeLabelList();

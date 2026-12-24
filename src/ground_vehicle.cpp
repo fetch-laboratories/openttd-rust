@@ -25,16 +25,6 @@ void GroundVehicle<T, Type>::PowerChanged()
 }
 
 /**
- * Recalculates the cached weight of a vehicle and its parts. Should be called each time the cargo on
- * the consist changes.
- */
-template <class T, VehicleType Type>
-void GroundVehicle<T, Type>::CargoChanged()
-{
-	return openttd_rust_ground_cargo_changed(&GetRustGroundPhysicsServices(), this->record);
-}
-
-/**
  * Calculates the acceleration of the vehicle under its current conditions.
  * @return Current acceleration of the vehicle.
  */

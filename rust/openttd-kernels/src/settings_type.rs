@@ -121,6 +121,7 @@ crate::abi::shared_records! {
         pub multiple_industry_per_town: *const bool,
         pub never_expire_airports: *const bool,
         pub never_expire_vehicles: *const bool,
+        pub new_nonstop: *const bool,
         pub new_year: *const bool,
         pub newgrf_default_palette: *const u8,
         pub no_servicing_if_no_breakdowns: *const bool,
@@ -180,6 +181,8 @@ crate::abi::shared_records! {
         pub server_game_type: *const u8,
         pub server_port: *const u16,
         pub service_at_helipad: *const bool,
+        pub sg_full_load_any: *const bool,
+        pub sg_new_nonstop: *const bool,
         pub ship_curve45_penalty: *const u32,
         pub ship_curve90_penalty: *const u32,
         pub show_finances: *const bool,
@@ -391,6 +394,21 @@ impl SettingAddresses {
     pub(crate) fn newgrf_default_palette(&self) -> u8 {
         // SAFETY: As `road_side`.
         unsafe { self.newgrf_default_palette.read() }
+    }
+    /// `_settings_client.gui.new_nonstop`: ttdpatch compatible nonstop handling. One field-sized load.
+    pub(crate) fn new_nonstop(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.new_nonstop.read() }
+    }
+    /// `_settings_client.gui.sg_full_load_any`: new full load calculation, any cargo must be full read from pre v93 savegames. One field-sized load.
+    pub(crate) fn sg_full_load_any(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.sg_full_load_any.read() }
+    }
+    /// `_settings_client.gui.sg_new_nonstop`: ttdpatch compatible nonstop handling read from pre v93 savegames. One field-sized load.
+    pub(crate) fn sg_new_nonstop(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.sg_new_nonstop.read() }
     }
     /// `_settings_client.gui.old_vehicle_warn`; one field-sized load.
     pub(crate) fn old_vehicle_warn(&self) -> bool {
@@ -997,6 +1015,7 @@ impl SettingAddresses {
         multiple_industry_per_town: std::ptr::null(),
         never_expire_airports: std::ptr::null(),
         never_expire_vehicles: std::ptr::null(),
+        new_nonstop: std::ptr::null(),
         new_year: std::ptr::null(),
         newgrf_default_palette: std::ptr::null(),
         no_servicing_if_no_breakdowns: std::ptr::null(),
@@ -1056,6 +1075,8 @@ impl SettingAddresses {
         server_game_type: std::ptr::null(),
         server_port: std::ptr::null(),
         service_at_helipad: std::ptr::null(),
+        sg_full_load_any: std::ptr::null(),
+        sg_new_nonstop: std::ptr::null(),
         ship_curve45_penalty: std::ptr::null(),
         ship_curve90_penalty: std::ptr::null(),
         show_finances: std::ptr::null(),
