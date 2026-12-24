@@ -719,12 +719,12 @@ impl Part {
     }
     /// `RoadVehicle::Next`.
     #[inline]
-    fn next(self) -> Option<Self> {
+    pub(crate) fn next(self) -> Option<Self> {
         self.v.next().map(Self::of)
     }
     /// `RoadVehicle::First`.
     #[inline]
-    fn first(self) -> Self {
+    pub(crate) fn first(self) -> Self {
         Self::of(self.v.first())
     }
     /// The ground vehicle owners of this part.
@@ -746,7 +746,7 @@ impl Part {
         // SAFETY: A live serialized road owner; one scalar store.
         unsafe { set_state(self.s.as_ptr(), value) }
     }
-    fn frame(self) -> u8 {
+    pub(crate) fn frame(self) -> u8 {
         // SAFETY: A live serialized road owner; one scalar read.
         unsafe { frame(self.s.as_ptr()) }
     }

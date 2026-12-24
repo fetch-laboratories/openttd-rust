@@ -164,15 +164,15 @@ impl Ship {
         read_field!(self.s.as_ptr(), fields.rotation)
     }
     #[allow(unsafe_code)]
-    fn set_rotation(self, rotation: Direction) {
+    pub(crate) fn set_rotation(self, rotation: Direction) {
         write_field!(self.s.as_ptr(), fields.rotation, rotation);
     }
     #[allow(unsafe_code)]
-    fn set_rotation_x_pos(self, rotation_x_pos: i16) {
+    pub(crate) fn set_rotation_x_pos(self, rotation_x_pos: i16) {
         write_field!(self.s.as_ptr(), fields.rotation_x_pos, rotation_x_pos);
     }
     #[allow(unsafe_code)]
-    fn set_rotation_y_pos(self, rotation_y_pos: i16) {
+    pub(crate) fn set_rotation_y_pos(self, rotation_y_pos: i16) {
         write_field!(self.s.as_ptr(), fields.rotation_y_pos, rotation_y_pos);
     }
     /// `f` over `Ship::path`, which `f` holds the only reference to for its call: it calls
