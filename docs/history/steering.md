@@ -52,12 +52,12 @@ Reviewed merges 278 to 326 with root stopped. Eight Opus 5.6 audits are in `.loc
 
 ### Fathom cases
 
-Five opened, four started: #1438 (local builds and tests, 41% of a port's slot), #1439 (whether Opus reviews miss defects, tested on defects already known), #1440 (test races that empty the merge queue), #1441 (work that loses its owner when an issue closes). #1442 (ports that collide) waits for #1438. The first report of this review started none, calling recurring faults known fixes.
+Four opened, three started: #1438 (local builds and tests, 41% of a port's slot), #1440 (test races that empty the merge queue), #1441 (work that loses its owner when an issue closes). #1442 (ports that collide) waits for #1438. The first report of this review started none, calling recurring faults known fixes.
 
 ### Fidelity and review yield
 
 - **No reachable divergence** in #1365, #1375 and #1379 (old saves) or in #1368, #1372 and #1386 (scripts), about 18,400 changed lines; one unreachable difference in evaluation order. This is weak evidence, by the model that reviewed them.
-- **Opus as PR reviewer raised 0.48 Majors per 1,000 changed lines (24 ports), Sol 1.55 to 1.68.** The PRs were larger and of another mix, so it proves no missed defect (#1439).
+- **Opus as PR reviewer raised 0.48 Majors per 1,000 changed lines (24 ports), Sol 1.55 to 1.68.** The PRs were larger and of another mix, so it proves no missed defect.
 
 ### Code health and speed
 
