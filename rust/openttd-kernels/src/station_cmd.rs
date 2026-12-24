@@ -4709,10 +4709,9 @@ impl Ctx<'_> {
         }
         cost.set(0);
         let index = base_station_base::index(st);
-        let newgrf = self.vehicle().newgrf();
         let mut from = 0;
         while let Some(v) = (self.shared.vehicle_next)(from) {
-            let id = v.index(newgrf);
+            let id = v.index();
             from = id.base() + 1;
             // `Aircraft::Iterate()`.
             if v.r#type() != VehicleType::VEH_AIRCRAFT
@@ -4720,7 +4719,7 @@ impl Ctx<'_> {
             {
                 continue;
             }
-            let a = crate::aircraft::Vehicle::of(v, id);
+            let a = crate::aircraft::Vehicle::of(v);
             if a.targetairport() == index
                 && a.state() != AirportMovementStates::FLYING.to_underlying()
             {
@@ -5303,10 +5302,9 @@ impl Ctx<'_> {
     /// `RemoveDock`'s update of all ships going to the station's removed dock.
     fn update_ships_for_removed_dock(&self, st: *mut BaseStation) {
         let index = base_station_base::index(st);
-        let newgrf = self.vehicle().newgrf();
         let mut from = 0;
         while let Some(s) = (self.shared.vehicle_next)(from) {
-            from = s.index(newgrf).base() + 1;
+            from = s.index().base() + 1;
             /* Find all ships going to our dock. */
             if s.r#type() != VehicleType::VEH_SHIP
                 || s.current_order().get_destination().to_station_id() != index

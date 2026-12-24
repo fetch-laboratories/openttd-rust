@@ -159,7 +159,7 @@ TEST_CASE("Effect vehicles - first sprite mutation and sequence replacement")
 	auto *v = CreateEffectVehicle(40, 50, 60, EV_BREAKDOWN_SMOKE);
 	REQUIRE(v != nullptr);
 	v->SetAnimationState(3);
-	auto &sequence = v->sprite_cache.sprite_seq;
+	auto &sequence = v->Record().sprite_seq;
 	sequence.count = 2;
 	sequence.seq[0] = {3738, 17};
 	sequence.seq[1] = {3740, 19};
@@ -192,7 +192,7 @@ TEST_CASE("Effect vehicles - all factory variants and relative terrain coordinat
 	for (uint8_t subtype = 0; subtype < EV_END; subtype++) {
 		auto *v = CreateEffectVehicle(40, 50, 60, static_cast<EffectVehicleType>(subtype));
 		REQUIRE(v != nullptr);
-		CHECK(v->sprite_cache.sprite_seq.seq[0].sprite == sprites[subtype] + (subtype == 0 ? chimney_random & 7 : 0));
+		CHECK(v->Record().sprite_seq.seq[0].sprite == sprites[subtype] + (subtype == 0 ? chimney_random & 7 : 0));
 		CHECK(v->Record().progress == (subtype == 0 ? (chimney_random >> 16) & 7 : progress[subtype]));
 		CHECK((v->Record().x_pos == 40 && v->Record().y_pos == 50 && v->Record().z_pos == 60));
 		CHECK(v->GetAnimationState() == 0);

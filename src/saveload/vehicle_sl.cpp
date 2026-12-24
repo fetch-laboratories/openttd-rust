@@ -208,7 +208,7 @@ void UpdateOldAircraft()
 			Vehicle *v = *iter;
 			if (v->GetType() == VEH_AIRCRAFT && !v->GetCurrentOrder().IsType(OT_LOADING)) {
 				iter = st->loading_vehicles.erase(iter);
-				DeleteCargoPayment(v->cargo_payment);
+				DeleteCargoPayment(v->Record().cargo_payment);
 			} else {
 				++iter;
 			}
@@ -260,7 +260,7 @@ void AfterLoadVehiclesPhase1(bool part_of_load)
 		if (v->Next() != nullptr) v->Next()->Record().previous = v->record;
 		if (v->NextShared() != nullptr) v->NextShared()->Record().orders->previous_shared = v->record;
 
-		if (part_of_load) v->fill_percent_te_id = INVALID_TE_ID;
+		if (part_of_load) v->Record().fill_percent_te_id = INVALID_TE_ID;
 		v->Record().first = nullptr;
 		if (v->IsGroundVehicle()) v->GetGroundVehicleCache()->first_engine = EngineID::Invalid().base();
 	}
@@ -492,25 +492,25 @@ void AfterLoadVehiclesPhase2(bool part_of_load)
 			case VEH_ROAD:
 			case VEH_TRAIN:
 			case VEH_SHIP:
-				v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->sprite_cache.sprite_seq);
+				v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->Record().sprite_seq);
 				break;
 
 			case VEH_AIRCRAFT:
 				if (Aircraft::From(v)->IsNormalAircraft()) {
-					v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->sprite_cache.sprite_seq);
+					v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->Record().sprite_seq);
 
 					/* The aircraft's shadow will have the same image as the aircraft, but no colour */
 					Vehicle *shadow = v->Next();
 					if (shadow == nullptr) SlErrorCorrupt("Missing shadow for aircraft");
 
-					shadow->sprite_cache.sprite_seq.CopyWithoutPalette(v->sprite_cache.sprite_seq);
+					shadow->Record().sprite_seq.CopyWithoutPalette(v->Record().sprite_seq);
 
 					/* In the case of a helicopter we will update the rotor sprites */
 					if (v->Record().subtype == AIR_HELICOPTER) {
 						Vehicle *rotor = shadow->Next();
 						if (rotor == nullptr) SlErrorCorrupt("Missing rotor for helicopter");
 
-						GetRotorImage(Aircraft::From(v), EIT_ON_MAP, &rotor->sprite_cache.sprite_seq);
+						GetRotorImage(Aircraft::From(v), EIT_ON_MAP, &rotor->Record().sprite_seq);
 					}
 
 					UpdateAircraftCache(Aircraft::From(v), true);
@@ -643,6 +643,8 @@ static TileIndex _cargo_source_xy;
 static uint16_t _cargo_count;
 static uint16_t _cargo_paid_for;
 static Money  _cargo_feeder_share;
+/** The name of the vehicle being saved or loaded; the record holds it. */
+static std::string _vehicle_name_stage;
 
 class SlVehicleCommon : public DefaultSaveLoadHandler<SlVehicleCommon, Vehicle> {
 public:
@@ -650,23 +652,23 @@ public:
 	static inline uint32_t cargo_actions[4];
 	static void ExportCargo(Vehicle *v)
 	{
-		cargo_packets = *v->cargo.Packets();
-		auto fields = v->cargo.Export();
+		cargo_packets = *v->GetCargo().Packets();
+		auto fields = v->GetCargo().Export();
 		std::copy(std::begin(fields.action_counts), std::end(fields.action_counts), cargo_actions);
 	}
 	static void ImportCargo(Vehicle *v)
 	{
-		v->cargo.ImportPackets(cargo_packets);
-		auto fields = v->cargo.Export();
+		v->GetCargo().ImportPackets(cargo_packets);
+		auto fields = v->GetCargo().Export();
 		std::copy(std::begin(cargo_actions), std::end(cargo_actions), fields.action_counts);
-		v->cargo.ImportMeta(fields);
+		v->GetCargo().ImportMeta(fields);
 	}
 	static inline const SaveLoad description[] = {
 		    SLE_CONDVARNAME(Vehicle, Record().subtype, "subtype", SLE_UINT8, SL_MIN_VERSION, SL_MAX_VERSION),
 
 		    SLE_GENERAL_NAME(SL_REF, "next", Vehicle, Record().next, REF_VEHICLE_RECORD_OLD, 0, SL_MIN_VERSION, SL_MAX_VERSION, 0),
-		SLE_CONDVAR(Vehicle, name,                  SLE_NAME,                     SL_MIN_VERSION,  SLV_84),
-		SLE_CONDSSTR(Vehicle, name,                  SLE_STR | SLF_ALLOW_CONTROL,  SLV_84, SL_MAX_VERSION),
+		SLEG_CONDVAR("name", _vehicle_name_stage, SLE_NAME,                     SL_MIN_VERSION,  SLV_84),
+		SLEG_CONDSSTR("name", _vehicle_name_stage, SLE_STR | SLF_ALLOW_CONTROL,  SLV_84, SL_MAX_VERSION),
 		SLE_CONDVARNAME(Vehicle, Record().unitnumber, "unitnumber",            SLE_FILE_U8  | SLE_VAR_U16,   SL_MIN_VERSION,   SLV_8),
 		SLE_CONDVARNAME(Vehicle, Record().unitnumber, "unitnumber",            SLE_UINT16,                   SLV_8, SL_MAX_VERSION),
 		    SLE_CONDVARNAME(Vehicle, Record().owner, "owner", SLE_UINT8, SL_MIN_VERSION, SL_MAX_VERSION),
@@ -797,15 +799,18 @@ public:
 	void Save(Vehicle *v) const override
 	{
 		ExportCargo(v);
+		_vehicle_name_stage = v->Name();
 		SlObject(v, this->GetDescription());
 	}
 
 	void Load(Vehicle *v) const override
 	{
 		cargo_packets.clear();
+		_vehicle_name_stage.clear();
 		std::fill(std::begin(cargo_actions), std::end(cargo_actions), 0);
 		SlObject(v, this->GetLoadDescription());
 		ImportCargo(v);
+		v->SetName(_vehicle_name_stage);
 	}
 
 	void FixPointers(Vehicle *v) const override
@@ -1061,7 +1066,7 @@ public:
 		 SLE_CONDVARNAME(Vehicle, Record().z_pos, "z_pos", SLE_FILE_U8  | SLE_VAR_I32,   SL_MIN_VERSION, SLV_164),
 		 SLE_CONDVARNAME(Vehicle, Record().z_pos, "z_pos", SLE_INT32,                  SLV_164, SL_MAX_VERSION),
 
-		     SLE_VAR(Vehicle, sprite_cache.sprite_seq.seq[0].sprite, SLE_FILE_U16 | SLE_VAR_U32),
+		     SLE_VARNAME(Vehicle, Record().sprite_seq.seq[0].sprite, "sprite_cache.sprite_seq.seq[0].sprite", SLE_FILE_U16 | SLE_VAR_U32),
 		     SLE_CONDVARNAME(Vehicle, Record().progress, "progress", SLE_UINT8, SL_MIN_VERSION, SL_MAX_VERSION),
 		     SLE_CONDVARNAME(Vehicle, Record().vehstatus, "vehstatus", SLE_UINT8, SL_MIN_VERSION, SL_MAX_VERSION),
 
@@ -1119,7 +1124,7 @@ public:
 		SLE_CONDVARNAME(DisasterVehicle, Record().disaster->state, "current_order.dest", SLE_UINT16,                SLV_5,                  SLV_DISASTER_VEH_STATE),
 		SLE_CONDVARNAME(DisasterVehicle, Record().disaster->state, "state",                       SLE_UINT16,                SLV_DISASTER_VEH_STATE, SL_MAX_VERSION),
 
-		    SLE_VAR(Vehicle, sprite_cache.sprite_seq.seq[0].sprite, SLE_FILE_U16 | SLE_VAR_U32),
+		    SLE_VARNAME(Vehicle, Record().sprite_seq.seq[0].sprite, "sprite_cache.sprite_seq.seq[0].sprite", SLE_FILE_U16 | SLE_VAR_U32),
 		SLE_CONDVARNAME(Vehicle, Record().age, "age",                   SLE_FILE_U16 | SLE_VAR_I32,   SL_MIN_VERSION,  SLV_31),
 		SLE_CONDVARNAME(Vehicle, Record().age, "age",                   SLE_INT32,                   SLV_31, SL_MAX_VERSION),
 		    SLE_CONDVARNAME(Vehicle, Record().tick_counter, "tick_counter", SLE_UINT8, SL_MIN_VERSION, SL_MAX_VERSION),
@@ -1204,7 +1209,7 @@ struct VEHSChunkHandler : ChunkHandler {
 			if (_cargo_count != 0 && IsCompanyBuildableVehicleType(v) && CanAllocateCargoPacket()) {
 				/* Don't construct the packet with station here, because that'll fail with old savegames */
 				CargoPacket *cp = NewCargoPacket(_cargo_count, _cargo_periods, _cargo_source, _cargo_source_xy, _cargo_feeder_share);
-				v->cargo.Append(cp);
+				v->GetCargo().Append(cp);
 			}
 
 			/* Old savegames used 'last_station_visited = 0xFF' */

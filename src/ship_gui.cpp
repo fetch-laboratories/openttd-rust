@@ -69,13 +69,13 @@ void DrawShipDetails(const Vehicle *v, const Rect &r)
 	DrawString(r.left, r.right, y, GetString(STR_VEHICLE_INFO_CAPACITY, v->Record().cargo_type, v->Record().cargo_cap, GetCargoSubtypeText(v)));
 	y += GetCharacterHeight(FS_NORMAL) + WidgetDimensions::scaled.vsep_normal;
 
-	if (v->cargo.StoredCount() > 0) {
-		DrawString(r.left, r.right, y, GetString(STR_VEHICLE_DETAILS_CARGO_FROM, v->Record().cargo_type, v->cargo.StoredCount(), v->cargo.GetFirstStation()));
+	if (v->GetCargo().StoredCount() > 0) {
+		DrawString(r.left, r.right, y, GetString(STR_VEHICLE_DETAILS_CARGO_FROM, v->Record().cargo_type, v->GetCargo().StoredCount(), v->GetCargo().GetFirstStation()));
 	} else {
 		DrawString(r.left, r.right, y, STR_VEHICLE_DETAILS_CARGO_EMPTY);
 	}
 	y += GetCharacterHeight(FS_NORMAL) + WidgetDimensions::scaled.vsep_normal;
 
 	/* Draw Transfer credits text */
-	DrawString(r.left, r.right, y, GetString(STR_VEHICLE_INFO_FEEDER_CARGO_VALUE, v->cargo.GetFeederShare()));
+	DrawString(r.left, r.right, y, GetString(STR_VEHICLE_INFO_FEEDER_CARGO_VALUE, v->GetCargo().GetFeederShare()));
 }

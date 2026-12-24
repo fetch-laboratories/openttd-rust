@@ -66,10 +66,9 @@ pub struct TransactionServices {
 /// # Safety
 /// The tables and the readable name span live for this synchronous call.
 pub(crate) unsafe fn unique_name(s: &TransactionServices, name: ByteSpan) -> bool {
-    let newgrf = s.groups.vehicles.newgrf();
     let mut from = 0_u32;
     while let Some(v) = (s.shared.vehicle_next)(from) {
-        from = v.index(newgrf).base().wrapping_add(1);
+        from = v.index().base().wrapping_add(1);
         let current = (s.name)(v.shell().cast());
         if current.size != 0 && current.same_bytes(name) {
             return false;
@@ -263,16 +262,10 @@ pub struct SelectionServices {
 
 /// `GetVehicleSet`: calculates the set of vehicles that will be affected by a
 /// given selection, emitting each vehicle's index.
-fn vehicle_set(
-    s: &SelectionServices,
-    v: VehicleRef,
-    mut num_vehicles: u8,
-    mut emit: impl FnMut(VehicleID),
-) {
+fn vehicle_set(v: VehicleRef, mut num_vehicles: u8, mut emit: impl FnMut(VehicleID)) {
     if v.r#type() != VehicleType::VEH_TRAIN {
         return;
     }
-    let newgrf = s.groups.vehicles.newgrf();
     /* Only include whole vehicles, so start with the first articulated part */
     let mut v = Some(v.first_engine_part());
     /* Include num_vehicles vehicles, not counting articulated parts */
@@ -282,13 +275,13 @@ fn vehicle_set(
         }
         loop {
             /* Include current vehicle in the selection. */
-            emit(u.index(newgrf));
+            emit(u.index());
             /* If the vehicle is multiheaded, add the other part too. */
             if crate::ground_vehicle::is_multiheaded(u.subtype()) {
                 let other = u
                     .other_multiheaded_part()
                     .unwrap_or_else(|| crate::services_assert::not_reached());
-                emit(other.index(newgrf));
+                emit(other.index());
             }
             v = u.next();
             match v {
@@ -310,7 +303,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_selection_set(
     set: *mut (),
     include: extern "C" fn(*mut (), u32),
 ) {
-    vehicle_set(s, unsafe { vehicle_ref(v, s.vehicles) }, count, |id| {
+    vehicle_set(unsafe { vehicle_ref(v, s.vehicles) }, count, |id| {
         include(set, id.base());
     });
 }
@@ -430,7 +423,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
     vli: VehicleListIdentifier,
     mut emit: F,
 ) -> bool {
-    let vehicles = || crate::vehicle_base::vehicles(s.shared, s.vehicles.newgrf());
+    let vehicles = || crate::vehicle_base::vehicles(s.shared);
 
     match vli.r#type {
         VehicleListType::VL_STATION_LIST => {
@@ -687,7 +680,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
             /* cannot stop airplane when in flight, or when taking off / landing */
             // `Aircraft::From(v)`'s type assertion comes before either condition.
             native_assert!(handle.r#type() == VehicleType::VEH_AIRCRAFT);
-            let a = crate::aircraft::Vehicle::of(handle, veh_id);
+            let a = crate::aircraft::Vehicle::of(handle);
             let state = a.state();
             if (AirportMovementStates::STARTTAKEOFF.to_underlying()
                 ..AirportMovementStates::TERM7.to_underlying())

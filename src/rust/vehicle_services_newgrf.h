@@ -24,15 +24,12 @@
 #include "cargo_storage_ffi.h"
 #include "services_station.h"
 
-/* The members of the vehicle shell Rust reads, each through its one binding. */
 const OpenTTDVehicleResolverServices &GetRustVehicleResolverServices() noexcept
 {
 	static const OpenTTDVehicleResolverServices services{
 		.aircraft = []() noexcept { return &GetRustAircraftLeaves(); },
 		.capabilities = &GetRustEngineCapabilitiesServices(),
-		.cargo = RustVehicleRead<OpenTTDCargoList *, RustVehicleCargoOwner>,
 		.cargo_storage = []() noexcept { return CargoStorageServices(); },
-		.index = RustVehicleIndex<OpenTTDVehicle *>,
 		.shared = &GetRustSharedServices(),
 		.vehicle = &GetRustVehicleServices(),
 	};

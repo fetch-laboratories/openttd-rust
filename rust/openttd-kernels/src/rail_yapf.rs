@@ -2908,7 +2908,6 @@ mod tests {
             rail90: crate::test_tables::unreachable3,
             blocking: unreachable2,
             has_pbs: unreachable2,
-            index: unreachable1,
         })));
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),

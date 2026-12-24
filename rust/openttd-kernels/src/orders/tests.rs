@@ -76,16 +76,8 @@ extern "C" fn record_from_shell(
 ) -> *mut VehicleRecord {
     slot(shell.addr() - 1).record.cast()
 }
-#[expect(
-    unsafe_code,
-    reason = "exports a fixture callback over its live records"
-)]
-unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-    u32::try_from(VehicleRef::of(v).shell().addr() - 1).unwrap()
-}
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
-    const TABLE: crate::newgrf_vehicle::Services =
-        crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
+    const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
     ptr::from_ref(&TABLE)
 }
 #[expect(
@@ -337,6 +329,7 @@ pub(crate) fn leaves() -> Fixture {
 }
 
 /// `new (VehicleID(index)) Vehicle(kind)` in the fixture pool, a front engine of company 0.
+#[expect(unsafe_code, reason = "writes the test vehicle's fresh record")]
 pub(crate) fn vehicle(index: usize, kind: VehicleType) -> VehicleRef {
     let record = VehicleRecord::new(ptr::without_provenance_mut(index + 1), kind);
     POOL_OWNER.with_borrow_mut(|pool| {
@@ -349,6 +342,7 @@ pub(crate) fn vehicle(index: usize, kind: VehicleType) -> VehicleRef {
     let v = VehicleRef::of(record.cast());
     v.set_subtype(1 << GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying());
     v.set_owner(CompanyID::from_base(0));
+    crate::raw_field::write_field!(record, index, crate::vehicle_base::pool_id(index));
     v
 }
 pub(crate) fn consist(v: VehicleRef) -> *mut Consist {
@@ -986,8 +980,7 @@ fn process_conditional_order_past_the_last_variable_is_not_reached() {
 #[test]
 #[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 fn change_timetable_updates_only_matching_current_orders() {
-    let fixture = leaves();
-    let s = fixture.leaves;
+    let _fixture = leaves();
     let matching = vehicle(0, VehicleType::VEH_TRAIN);
     let other_order = vehicle(1, VehicleType::VEH_TRAIN);
     let other_index = vehicle(2, VehicleType::VEH_TRAIN);
@@ -1021,7 +1014,6 @@ fn change_timetable_updates_only_matching_current_orders() {
         50,
         ModifyTimetableFlags::MTF_WAIT_TIME,
         true,
-        s,
     );
     let wait = |v| {
         let o = current_order(v).view();
@@ -1057,8 +1049,7 @@ fn change_timetable_past_the_last_flag_is_not_reached() {
     ends_unreachable(
         "orders::tests::change_timetable_past_the_last_flag_is_not_reached",
         || {
-            let fixture = leaves();
-            let s = fixture.leaves;
+            let _fixture = leaves();
             let v = vehicle(0, VehicleType::VEH_TRAIN);
             share(&[v]);
             push(order_with(|o| {
@@ -1070,7 +1061,6 @@ fn change_timetable_past_the_last_flag_is_not_reached() {
                 1,
                 ModifyTimetableFlags::MTF_END,
                 true,
-                s,
             );
         },
     );

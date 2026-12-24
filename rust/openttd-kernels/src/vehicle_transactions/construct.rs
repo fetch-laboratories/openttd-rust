@@ -236,7 +236,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         r.capabilities,
         engine,
     ));
-    let hv = crate::aircraft::Vehicle::of(v, v.index(c.vehicles.newgrf()));
+    let hv = crate::aircraft::Vehicle::of(v);
     let pos = crate::airport::get_vehicle_pos_on_build(tile, crate::newgrf_airport::runtime());
     hv.set_pos(pos);
     hv.set_state(AirportMovementStates::HANGAR.to_underlying());
@@ -294,7 +294,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         w.set_subtype(AircraftSubType::AIR_ROTOR.to_underlying());
         (c.vehicles.write_sprite_seq)(w, crate::sprites::SPR_ROTOR_STOPPED);
         w.set_random_bits(b.shared.random() as u16);
-        let hw = crate::aircraft::Vehicle::of(w, w.index(c.vehicles.newgrf()));
+        let hw = crate::aircraft::Vehicle::of(w);
         /* Use rotor's air.state to store the rotor animation frame */
         hw.set_state(HRS_ROTOR_STOPPED);
         (c.vehicles.update_delta)(w);

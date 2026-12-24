@@ -60,8 +60,8 @@
 
 OpenTTDAircraftVehicle RustAircraftVehicle(Vehicle *v) noexcept
 {
-	if (v == nullptr) return {nullptr, nullptr, VehicleID::Invalid().base()};
-	return {RustVehicle(v), v->Record().aircraft, RustVehicleIndexOpaque(v)};
+	if (v == nullptr) return {nullptr, nullptr};
+	return {RustVehicle(v), v->Record().aircraft};
 }
 
 
@@ -69,11 +69,11 @@ OpenTTDAircraftVehicle RustAircraftVehicle(Vehicle *v) noexcept
 
 OpenTTDByteSpan RustVehicleName(void *shell) noexcept
 {
-	const std::string &name = static_cast<Vehicle *>(shell)->name;
-	return {reinterpret_cast<const uint8_t *>(name.data()), name.size()};
+	const auto &name = static_cast<Vehicle *>(shell)->Record().name;
+	return {name.items, name.count};
 }
-void RustVehicleClearName(void *shell) noexcept { static_cast<Vehicle *>(shell)->name.clear(); }
-void RustVehicleSetName(void *shell, OpenTTDByteSpan name) noexcept { static_cast<Vehicle *>(shell)->name.assign(reinterpret_cast<const char *>(name.data), name.size); }
+void RustVehicleClearName(void *shell) noexcept { static_cast<Vehicle *>(shell)->SetName({}); }
+void RustVehicleSetName(void *shell, OpenTTDByteSpan name) noexcept { static_cast<Vehicle *>(shell)->SetName({reinterpret_cast<const char *>(name.data), name.size}); }
 
 
 

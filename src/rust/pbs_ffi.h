@@ -35,7 +35,6 @@ struct OpenTTDPbsServices {
 	bool (*rail90)(uint8_t, uint8_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(rail90);
 	bool (*blocking)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(blocking);
 	bool (*has_pbs)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(has_pbs);
-	uint32_t (*index)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(index);
 };
 const OpenTTDPbsServices &GetPbsServices() noexcept;
 extern "C" {

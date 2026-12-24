@@ -592,7 +592,7 @@ impl<'a> Game<'a> {
     }
     /// `v->SetLastSpeed()`.
     fn set_last_speed(&self, v: Handle) {
-        crate::ground_vehicle::set_last_speed(self.leaves.physics, v.vehicle());
+        crate::ground_vehicle::set_last_speed(v.vehicle());
     }
     /// `v->CargoChanged()`.
     fn cargo_changed(&self, v: Handle) {
@@ -778,14 +778,14 @@ impl<'a> Game<'a> {
     fn set_vehicle_view_dirty(&self, v: Handle) {
         set_window_dirty(
             WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from(v.vehicle().index(self.vs.newgrf())),
+            WindowNumber::from(v.vehicle().index()),
         );
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
     fn set_start_stop_dirty(&self, v: Handle) {
         set_window_widget_dirty(
             WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from(v.vehicle().index(self.vs.newgrf())),
+            WindowNumber::from(v.vehicle().index()),
             VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
     }
@@ -793,7 +793,7 @@ impl<'a> Game<'a> {
     fn set_details_dirty(&self, v: Handle) {
         set_window_dirty(
             WindowClass::WC_VEHICLE_DETAILS,
-            WindowNumber::from(v.vehicle().index(self.vs.newgrf())),
+            WindowNumber::from(v.vehicle().index()),
         );
     }
     /// `InvalidateWindowData(WC_VEHICLE_DEPOT, tile)`.
@@ -1047,7 +1047,7 @@ impl Game<'_> {
         if this.is_front_engine() {
             update_acceleration(this);
             self.set_details_dirty(this);
-            let index = WindowNumber::from(this.vehicle().index(self.vs.newgrf()));
+            let index = WindowNumber::from(this.vehicle().index());
             invalidate_window_data(
                 WindowClass::WC_VEHICLE_REFIT,
                 index,
@@ -1062,7 +1062,7 @@ impl Game<'_> {
             );
             invalidate_newgrf_inspect_window(
                 crate::newgrf::GrfSpecFeature::GSF_TRAINS,
-                this.vehicle().index(self.vs.newgrf()).base(),
+                this.vehicle().index().base(),
             );
 
             /* If the consist is changed while in a depot, the vehicle view window must be invalidated to update the availability of refitting. */
@@ -1077,7 +1077,7 @@ impl Game<'_> {
 
     /// `u->cargo.Truncate(max_move)`.
     fn truncate_cargo(&self, u: Handle, max_move: u16) {
-        let owner = u.vehicle().cargo(self.vs.newgrf());
+        let owner = u.vehicle().cargo();
         // SAFETY: The live record's canonical cargo list; no borrow survives the truncation.
         unsafe { crate::cargo_storage::VehicleCargoList::truncate(owner, u32::from(max_move)) };
     }
@@ -2056,11 +2056,11 @@ impl Game<'_> {
                 );
                 set_window_dirty(
                     WindowClass::WC_VEHICLE_DETAILS,
-                    WindowNumber::from(front.vehicle().index(self.vs.newgrf())),
+                    WindowNumber::from(front.vehicle().index()),
                 );
                 set_window_dirty(
                     WindowClass::WC_VEHICLE_VIEW,
-                    WindowNumber::from(front.vehicle().index(self.vs.newgrf())),
+                    WindowNumber::from(front.vehicle().index()),
                 );
                 set_window_classes_dirty(WindowClass::WC_TRAINS_LIST);
             }
@@ -2406,16 +2406,16 @@ impl Game<'_> {
                 } else {
                     NewsType::ArrivalOther
                 },
-                v.vehicle().index(self.vs.newgrf()),
+                v.vehicle().index(),
                 station,
             );
             crate::ai::new_event(
                 v.vehicle().owner(),
-                &ScriptEvent::station_first_vehicle(station, v.vehicle().index(self.vs.newgrf())),
+                &ScriptEvent::station_first_vehicle(station, v.vehicle().index()),
             );
             crate::game::new_event(&ScriptEvent::station_first_vehicle(
                 station,
-                v.vehicle().index(self.vs.newgrf()),
+                v.vehicle().index(),
             ));
         }
 
@@ -2563,7 +2563,7 @@ impl Game<'_> {
             victims = self.crash(v, false);
             let crashed = || {
                 ScriptEvent::vehicle_crashed(
-                    v.vehicle().index(self.vs.newgrf()),
+                    v.vehicle().index(),
                     v.vehicle().tile(),
                     CrashReason::CRASH_TRAIN,
                     victims,
@@ -3807,11 +3807,9 @@ impl Game<'_> {
                             AdviceType::TrainStuck,
                             &get_encoded_string(
                                 STR_NEWS_TRAIN_IS_STUCK,
-                                &[Integer(u64::from(
-                                    v.vehicle().index(self.vs.newgrf()).base(),
-                                ))],
+                                &[Integer(u64::from(v.vehicle().index().base()))],
                             ),
-                            v.vehicle().index(self.vs.newgrf()),
+                            v.vehicle().index(),
                         );
                     }
                     v.set_wait_counter(0);
@@ -4071,7 +4069,7 @@ impl Game<'_> {
         this.vehicle()
             .set_day_counter(this.vehicle().day_counter().wrapping_add(1));
         if this.vehicle().day_counter().trailing_zeros() >= 3 {
-            maintenance::decrease_vehicle_value(this.vehicle(), self.vs);
+            maintenance::decrease_vehicle_value(this.vehicle());
         }
 
         if this.is_front_engine() {

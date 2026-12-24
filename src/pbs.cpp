@@ -42,7 +42,6 @@ const OpenTTDPbsServices &GetPbsServices() noexcept
 		.rail90 = RustRail90Disallowed,
 		.blocking = RustOnewaySignalBlocking,
 		.has_pbs = RustHasPbsSignal,
-		.index = RustVehicleIndexOpaque,
 	};
 	return s;
 }

@@ -943,7 +943,7 @@ impl<'a> Game<'a> {
     }
     /// `v->index`.
     fn index(&self, v: VehicleRef) -> VehicleID {
-        v.index(self.vs.newgrf())
+        v.index()
     }
     /// `GetTileTrackStatus(tile, TRANSPORT_ROAD, GetRoadTramType(v->roadtype))`.
     fn get_road_vehicle_track_status(&self, v: VehicleRef, tile: TileIndex) -> TrackStatus {
@@ -2839,7 +2839,7 @@ impl<'a> Game<'a> {
             self.start_road_veh_sound(v.v);
             crate::window_func::set_window_widget_dirty(
                 crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-                crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
+                crate::window_type::WindowNumber::from(v.v.index()),
                 crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
                     .to_underlying(),
             );
@@ -2890,7 +2890,7 @@ impl<'a> Game<'a> {
             return true;
         }
         if v.v.vehstatus().test(VehState::Stopped) {
-            crate::ground_vehicle::set_last_speed_owned(self.gs.physics, v.v, v.ground());
+            crate::ground_vehicle::set_last_speed_owned(v.v, v.ground());
             return true;
         }
 
@@ -2949,7 +2949,7 @@ impl<'a> Game<'a> {
             }
         }
 
-        crate::ground_vehicle::set_last_speed_owned(self.gs.physics, v.v, v.ground());
+        crate::ground_vehicle::set_last_speed_owned(v.v, v.ground());
 
         let mut part = Some(v.v);
         while let Some(u) = part {
@@ -3052,7 +3052,7 @@ impl<'a> Game<'a> {
                 crate::orders::make_dummy(v.v);
                 crate::window_func::set_window_widget_dirty(
                     crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-                    crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
+                    crate::window_type::WindowNumber::from(v.v.index()),
                     crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
                         .to_underlying(),
                 );
@@ -3088,7 +3088,7 @@ impl<'a> Game<'a> {
         set_dest_tile(v, rfdd.tile);
         crate::window_func::set_window_widget_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-            crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
+            crate::window_type::WindowNumber::from(v.v.index()),
             crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
     }
@@ -3112,7 +3112,7 @@ impl<'a> Game<'a> {
 
         v.v.set_day_counter(v.v.day_counter().wrapping_add(1));
         if (v.v.day_counter() & 7) == 0 {
-            maintenance::decrease_vehicle_value(v.v, self.vs);
+            maintenance::decrease_vehicle_value(v.v);
         }
         if v.blocked_ctr() == 0 {
             maintenance::check_vehicle_breakdown(v.v, self.vs);
@@ -3146,7 +3146,7 @@ impl<'a> Game<'a> {
 
         crate::window_func::set_window_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
-            crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
+            crate::window_type::WindowNumber::from(v.v.index()),
         );
         crate::window_func::set_window_classes_dirty(
             crate::window_type::WindowClass::WC_ROADVEH_LIST,

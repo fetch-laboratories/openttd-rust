@@ -547,7 +547,6 @@ fn build_replacement_vehicle(
 
     /* Does it need to be refitted */
     let refit_cargo = get_new_cargo_type_for_replace(w, old_veh, e, part_of_chain);
-    let newgrf = w.newgrf();
     if !is_valid_cargo_type(refit_cargo) {
         if !w.is_local_company() || !flags.test(DoCommandFlag::Execute) {
             cost.zero();
@@ -555,9 +554,9 @@ fn build_replacement_vehicle(
         }
 
         let old_veh_id = if old_veh.r#type() == VehicleType::VEH_TRAIN {
-            train_from(old_veh).first().index(newgrf)
+            train_from(old_veh).first().index()
         } else {
-            old_veh.index(newgrf)
+            old_veh.index()
         };
 
         let order_id = get_incompatible_refit_order_id_for_autoreplace(w, old_veh, e);
@@ -647,7 +646,7 @@ fn build_replacement_vehicle(
     if refit_cargo != CargoType::CARGO_NO_REFIT {
         let subtype = (w.get_best_fitting_sub_type)(old_veh, new_veh, refit_cargo);
 
-        let veh_id = new_veh.index(newgrf);
+        let veh_id = new_veh.index();
         // SAFETY: The bodies use each temporary only within its call, as `with_cost` requires; the
         // refit body takes the module's tables and two distinct live results.
         unsafe {
@@ -704,7 +703,7 @@ fn build_replacement_vehicle(
             )
             .is_none()
         {
-            let veh_id = new_veh.index(newgrf);
+            let veh_id = new_veh.index();
             let scheduler = groups.vehicles.orders().scheduler();
             // SAFETY: The body uses the temporary only within its call and hands its pointer only to
             // synchronous command bodies, as `with_cost` requires.
@@ -742,7 +741,7 @@ fn build_replacement_vehicle(
 #[allow(unsafe_code, reason = "the typed start/stop body")]
 fn do_cmd_start_stop_vehicle(w: &Services, cost: Cost<'_>, v: VehicleRef, evaluate_callback: bool) {
     let common = w.build().refit.common;
-    let veh_id = v.index(w.newgrf());
+    let veh_id = v.index();
     command(
         common.base,
         cost,
@@ -777,10 +776,9 @@ fn cmd_move_vehicle(
     flags: DoCommandFlags,
     whole_chain: bool,
 ) {
-    let newgrf = w.newgrf();
     let cmd = rail::CmdMoveRailVehicle {
-        src_veh: v.index(newgrf),
-        dest_veh: after.map_or(VehicleID::Invalid, |after| after.index(newgrf)),
+        src_veh: v.index(),
+        dest_veh: after.map_or(VehicleID::Invalid, |after| after.index()),
         move_chain: whole_chain,
     };
     // SAFETY: The module's table contract; the live result.
@@ -799,7 +797,7 @@ fn cmd_move_vehicle(
 #[allow(unsafe_code, reason = "the typed sell body")]
 fn sell_vehicle(w: &Services, cost: Cost<'_>, flags: DoCommandFlags, v: VehicleRef) {
     let common = w.build().refit.common;
-    let v_id = v.index(w.newgrf());
+    let v_id = v.index();
     command(common.base, cost, TileIndex::from_base(0), flags, |flags| {
         // SAFETY: The module's table contract; the live result.
         unsafe {
@@ -832,13 +830,12 @@ fn copy_head_specific_things(
     let common = w.build().refit.common;
     let base = common.base;
     let groups = base.groups;
-    let newgrf = w.newgrf();
     cost.zero();
 
     /* Share orders */
     if cost.succeeded() && old_head != new_head {
-        let veh_dst = new_head.index(newgrf);
-        let veh_src = old_head.index(newgrf);
+        let veh_dst = new_head.index();
+        let veh_src = old_head.index();
         // SAFETY: The body uses the temporary only within its call and hands its pointer only to
         // synchronous command bodies, as `with_cost` requires.
         unsafe {
@@ -869,7 +866,7 @@ fn copy_head_specific_things(
     /* Copy group membership */
     if cost.succeeded() && old_head != new_head {
         let group_id = old_head.group_id();
-        let veh_id = new_head.index(newgrf);
+        let veh_id = new_head.index();
         // SAFETY: The body uses the temporary only within its call and hands its pointer only to
         // synchronous command bodies, as `with_cost` requires.
         unsafe {
@@ -931,8 +928,8 @@ fn copy_head_specific_things(
         add_profit_last_year(groups, new_head);
 
         /* Switch vehicle windows/news to the new vehicle, so they are not closed/deleted when the old vehicle is sold */
-        let from_index = old_head.index(newgrf).base();
-        let to_index = new_head.index(newgrf).base();
+        let from_index = old_head.index().base();
+        let to_index = new_head.index().base();
         (w.change_vehicle_viewports)(from_index, to_index);
         (w.change_vehicle_view_window)(from_index, to_index);
         (w.change_vehicle_news)(from_index, to_index);
@@ -953,7 +950,6 @@ fn replace_free_unit(
     let old_v = train_from(*single_unit);
     native_assert!(!old_v.is_articulated_part() && !is_rear_dualheaded(old_v));
     let base = w.build().refit.common.base;
-    let newgrf = w.newgrf();
 
     cost.expense_money(ExpensesType::EXPENSES_NEW_VEHICLES, 0);
 
@@ -1003,7 +999,7 @@ fn replace_free_unit(
 
             crate::ai::new_event(
                 old_v.owner(),
-                &ScriptEvent::vehicle_auto_replaced(old_v.index(newgrf), new_v.index(newgrf)),
+                &ScriptEvent::vehicle_auto_replaced(old_v.index(), new_v.index()),
             );
         }
 
@@ -1310,10 +1306,7 @@ fn replace_chain(
                     *chain = new_head;
                     crate::ai::new_event(
                         old_head.owner(),
-                        &ScriptEvent::vehicle_auto_replaced(
-                            old_head.index(newgrf),
-                            new_head.index(newgrf),
-                        ),
+                        &ScriptEvent::vehicle_auto_replaced(old_head.index(), new_head.index()),
                     );
                 }
 
@@ -1435,10 +1428,7 @@ fn replace_chain(
 
                     crate::ai::new_event(
                         old_head.owner(),
-                        &ScriptEvent::vehicle_auto_replaced(
-                            old_head.index(newgrf),
-                            new_head.index(newgrf),
-                        ),
+                        &ScriptEvent::vehicle_auto_replaced(old_head.index(), new_head.index()),
                     );
                 }
 

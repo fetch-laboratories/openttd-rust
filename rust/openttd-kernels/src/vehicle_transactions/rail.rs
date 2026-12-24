@@ -161,7 +161,7 @@ impl Ctx {
         unsafe { crate::vehicle_base::set_next(v, next) };
     }
     fn id(self, v: R) -> VehicleID {
-        Self::vref(v).index(self.g.vehicles.newgrf())
+        Self::vref(v).index()
     }
     fn engine(self, v: R) -> EngineID {
         Self::vref(v).engine_type()

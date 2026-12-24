@@ -66,12 +66,6 @@ static uint8_t OPENTTD_RUST_CALL Aircraft_terminal_count(const void * ap, uint32
 	return static_cast<const AirportFTAClass *>(ap)->terminals[index];
 }
 
-static OpenTTDAircraftVehicle OPENTTD_RUST_CALL Aircraft_next_aircraft(uint32_t last) noexcept
-{
-	for (Aircraft *v : Aircraft::Iterate(last == VehicleID::Invalid().base() ? 0 : last + 1)) return RustAircraftVehicle(v);
-	return RustAircraftVehicle(nullptr);
-}
-
 static void OPENTTD_RUST_CALL Aircraft_viewport(OpenTTDAircraftVehicle vehicle) noexcept
 {
 	Aircraft *v = Aircraft::From(VehicleOf(vehicle.handle)); RustVehicleUpdateViewport(v, true, false);
@@ -79,29 +73,19 @@ static void OPENTTD_RUST_CALL Aircraft_viewport(OpenTTDAircraftVehicle vehicle) 
 
 static void OPENTTD_RUST_CALL Aircraft_rotor_image(OpenTTDAircraftVehicle vehicle) noexcept
 {
-	Aircraft *v = Aircraft::From(VehicleOf(vehicle.handle)); GetRotorImage(v, EIT_ON_MAP, &v->Next()->Next()->sprite_cache.sprite_seq);
-}
-
-static void OPENTTD_RUST_CALL Aircraft_copy_sprite(OpenTTDVehicle *vehicle, OpenTTDVehicle *source) noexcept
-{
-	VehicleOf(vehicle)->sprite_cache.sprite_seq.CopyWithoutPalette(VehicleOf(source)->sprite_cache.sprite_seq);
-}
-
-static void OPENTTD_RUST_CALL Aircraft_truncate_cargo(OpenTTDVehicle *vehicle) noexcept
-{
-	VehicleOf(vehicle)->cargo.Truncate();
+	Aircraft *v = Aircraft::From(VehicleOf(vehicle.handle)); GetRotorImage(v, EIT_ON_MAP, &v->Next()->Next()->Record().sprite_seq);
 }
 
 static bool OPENTTD_RUST_CALL Aircraft_rotor_image_if_changed(OpenTTDAircraftVehicle vehicle) noexcept
 {
 	Aircraft *v = Aircraft::From(VehicleOf(vehicle.handle)); Aircraft *rotor = v->Next()->Next(); VehicleSpriteSeq seq;
-	GetRotorImage(v, EIT_ON_MAP, &seq); if (rotor->sprite_cache.sprite_seq == seq) return true; rotor->sprite_cache.sprite_seq = seq; return false;
+	GetRotorImage(v, EIT_ON_MAP, &seq); if (rotor->Record().sprite_seq == seq) return true; rotor->Record().sprite_seq = seq; return false;
 }
 
 static void OPENTTD_RUST_CALL Aircraft_update_rotor_image(OpenTTDAircraftVehicle vehicle) noexcept
 {
 	Aircraft *v = Aircraft::From(VehicleOf(vehicle.handle)); Aircraft *rotor = v->Next()->Next(); VehicleSpriteSeq seq;
-	GetRotorImage(v, EIT_ON_MAP, &seq); rotor->sprite_cache.sprite_seq = seq;
+	GetRotorImage(v, EIT_ON_MAP, &seq); rotor->Record().sprite_seq = seq;
 }
 
 static const OpenTTDAircraftLeaves _aircraft_leaves{
@@ -114,7 +98,6 @@ static const OpenTTDAircraftLeaves _aircraft_leaves{
 	.airport_tile = Aircraft_airport_tile,
 	.airport_type = Aircraft_airport_type,
 	.airport_width = Aircraft_airport_width,
-	.copy_sprite = Aircraft_copy_sprite,
 	.fta_blocks = Aircraft_fta_blocks,
 	.fta_heading = Aircraft_fta_heading,
 	.fta_next = Aircraft_fta_next,
@@ -123,14 +106,12 @@ static const OpenTTDAircraftLeaves _aircraft_leaves{
 	.helipads = Aircraft_helipads,
 	.mass = &GetVehicleMassServices(),
 	.moving = Aircraft_moving,
-	.next_aircraft = Aircraft_next_aircraft,
 	.node = Aircraft_node,
 	.rotation = Aircraft_rotation,
 	.rotor_image = Aircraft_rotor_image,
 	.rotor_image_if_changed = Aircraft_rotor_image_if_changed,
 	.shared = &GetRustSharedServices(),
 	.terminal_count = Aircraft_terminal_count,
-	.truncate_cargo = Aircraft_truncate_cargo,
 	.update_rotor_image = Aircraft_update_rotor_image,
 	.vehicle = &GetRustVehicleServices(),
 	.vehicle_crash = RustVehicleBaseCrashHandle<OpenTTDAircraftVehicle>,

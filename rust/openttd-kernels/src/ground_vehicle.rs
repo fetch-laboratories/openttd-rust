@@ -276,10 +276,6 @@ impl Services {
     fn assertions(&self) -> bool {
         self.assertions
     }
-    fn newgrf(&self) -> &crate::newgrf_vehicle::Services {
-        // SAFETY: the vehicle table names the immutable process-lifetime NewGRF table.
-        unsafe { &*(self.vehicle.newgrf)() }
-    }
     /// `GetVehicleProperty(v, property, orig_value)`.
     fn property(&self, v: VehicleRef, property: PropertyID, orig_value: u16) -> i32 {
         crate::newgrf_vehicle::get_vehicle_property(
@@ -293,7 +289,7 @@ impl Services {
     /// `v->cargo.StoredCount()`.
     fn stored_count(&self, v: VehicleRef) -> u32 {
         // SAFETY: the record's live canonical cargo list; no borrow survives this read.
-        unsafe { (*v.cargo(self.newgrf())).stored_count() }
+        unsafe { (*v.cargo()).stored_count() }
     }
     /// `v->GetEngine()->DetermineCapacity(v)`.
     fn determine_capacity(&self, v: VehicleRef) -> u32 {
@@ -886,11 +882,11 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
             write_field!(o.state, cache.cached_max_te, max_te);
             crate::window_func::set_window_dirty(
                 crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
-                crate::window_type::WindowNumber::from(v.index(s.vehicle.newgrf())),
+                crate::window_type::WindowNumber::from(v.index()),
             );
             crate::window_func::set_window_widget_dirty(
                 crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-                crate::window_type::WindowNumber::from(v.index(s.vehicle.newgrf())),
+                crate::window_type::WindowNumber::from(v.index()),
                 crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
                     .to_underlying(),
             );
@@ -1331,16 +1327,16 @@ pub(crate) fn update_inclination_owned(
 /// Also mark the widget dirty when that is needed, i.e. when the speed of this vehicle has
 /// changed.
 #[inline]
-pub(crate) fn set_last_speed(s: &Services, v: VehicleRef) {
-    set_last_speed_owned(s, v, Owner::of(v));
+pub(crate) fn set_last_speed(v: VehicleRef) {
+    set_last_speed_owned(v, Owner::of(v));
 }
 /// `GroundVehicle::SetLastSpeed` with the owner the caller resolved.
 #[inline]
-pub(crate) fn set_last_speed_owned(s: &Services, v: VehicleRef, o: Owner) {
+pub(crate) fn set_last_speed_owned(v: VehicleRef, o: Owner) {
     if v.cur_speed() != read_field!(o.state, cache.last_speed) {
         crate::window_func::set_window_widget_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-            crate::window_type::WindowNumber::from(v.index(s.vehicle.newgrf())),
+            crate::window_type::WindowNumber::from(v.index()),
             crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
         write_field!(o.state, cache.last_speed, v.cur_speed());

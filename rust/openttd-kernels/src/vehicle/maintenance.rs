@@ -116,30 +116,9 @@ impl Services {
     }
 }
 
-/// Count one getter call of this file: the table pointer it returns.
-fn getter<const C: bool>() {
-    if C {
-        crate::witness::hit(crate::witness::VEHICLE_MAINT_CROSSINGS);
-        crate::witness::add(
-            crate::witness::VEHICLE_MAINT_BYTES,
-            std::mem::size_of::<*const ()>() as u64,
-        );
-    }
-}
-
-/// The vehicle's resolver table, one C call.
-fn resolver<const C: bool>(base: &VehicleServices) -> &'static newgrf_vehicle::Services {
-    getter::<C>();
-    base.newgrf()
-}
-
 /// `SetWindowDirty(cls, v->index)`.
-fn set_vehicle_window_dirty<const C: bool>(
-    cls: WindowClass,
-    v: VehicleRef,
-    r: &newgrf_vehicle::Services,
-) {
-    set_window_dirty(cls, WindowNumber::from(svc!(C, VehicleRef::index, v, r)));
+fn set_vehicle_window_dirty(cls: WindowClass, v: VehicleRef) {
+    set_window_dirty(cls, WindowNumber::from(v.index()));
 }
 
 /// `Vehicle::NeedsAutorenewing`: function to tell if a vehicle needs to be autorenewed. `c` is the
@@ -178,9 +157,8 @@ fn needs_autorenewing<const C: bool>(
 fn vehicle_service_in_depot_impl<const C: bool>(mut v: VehicleRef, base: &VehicleServices) {
     // The original's `assert(v != nullptr)` holds for every `VehicleRef`.
     let m = Services::of(base);
-    let r = resolver::<C>(base);
     // Ensure that last service date and reliability are updated.
-    set_vehicle_window_dirty::<C>(WindowClass::WC_VEHICLE_DETAILS, v, r);
+    set_vehicle_window_dirty(WindowClass::WC_VEHICLE_DETAILS, v);
 
     loop {
         v.set_date_of_last_service(economy_date());
@@ -383,11 +361,10 @@ fn needs_automatic_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleSe
 }
 
 /// `DecreaseVehicleValue`: decrease the value of a vehicle; `v` is the vehicle to devaluate.
-fn decrease_vehicle_value_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
-    let r = resolver::<C>(base);
+fn decrease_vehicle_value_impl<const C: bool>(v: VehicleRef) {
     let value = v.value();
     v.set_value(value.saturating_sub(value >> 8));
-    set_vehicle_window_dirty::<C>(WindowClass::WC_VEHICLE_DETAILS, v, r);
+    set_vehicle_window_dirty(WindowClass::WC_VEHICLE_DETAILS, v);
     branch!(C, VEHICLE_MAINT_VALUE);
 }
 
@@ -411,8 +388,6 @@ const BREAKDOWN_CHANCE: [u8; 64] = [
 fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     let m = Services::of(base);
     let settings = m.shared().settings();
-    let resolved = std::cell::OnceCell::new();
-    let r = || *resolved.get_or_init(|| resolver::<C>(base));
     branch!(C, VEHICLE_MAINT_CHECK);
 
     // Decrease reliability.
@@ -421,7 +396,7 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServ
         let rel = (rel_old - i32::from(v.reliability_spd_dec())).max(0);
         v.set_reliability(rel as u16);
         if rel_old >> 8 != rel >> 8 {
-            set_vehicle_window_dirty::<C>(WindowClass::WC_VEHICLE_DETAILS, v, r());
+            set_vehicle_window_dirty(WindowClass::WC_VEHICLE_DETAILS, v);
         }
     }
 
@@ -471,8 +446,6 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServ
 /// never stop for breakdowns.
 #[allow(clippy::too_many_lines)] // The complete `Vehicle::HandleBreakdown` body.
 fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -> bool {
-    let resolved = std::cell::OnceCell::new();
-    let r = || *resolved.get_or_init(|| resolver::<C>(base));
     // Possible states for Vehicle::breakdown_ctr
     // 0  - vehicle is running normally
     // 1  - vehicle is currently broken down
@@ -538,8 +511,8 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
             }
 
             svc!(C, Services::of(base).mark_dirty, v); // Update graphics after speed is zeroed
-            set_vehicle_window_dirty::<C>(WindowClass::WC_VEHICLE_VIEW, v, r());
-            set_vehicle_window_dirty::<C>(WindowClass::WC_VEHICLE_DETAILS, v, r());
+            set_vehicle_window_dirty(WindowClass::WC_VEHICLE_VIEW, v);
+            set_vehicle_window_dirty(WindowClass::WC_VEHICLE_DETAILS, v);
             // Fall through to the broken-down case.
         }
 
@@ -577,7 +550,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
         if delay == 0 {
             v.set_breakdown_ctr(0);
             svc!(C, Services::of(base).mark_dirty, v);
-            set_vehicle_window_dirty::<C>(WindowClass::WC_VEHICLE_VIEW, v, r());
+            set_vehicle_window_dirty(WindowClass::WC_VEHICLE_VIEW, v);
             branch!(C, VEHICLE_MAINT_ENDED);
         }
     }
@@ -603,7 +576,6 @@ fn economy_age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices
 /// `AgeVehicle`: update age of a vehicle; `v` is the vehicle to update.
 fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     let m = Services::of(base);
-    let r = resolver::<C>(base);
     let mut calendar_age = v.age();
     if calendar_age < CalendarTime::MAX_DATE {
         calendar_age = calendar_age + 1;
@@ -628,7 +600,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
         }
     }
 
-    let index = svc!(C, VehicleRef::index, v, r);
+    let index = v.index();
     set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(index));
     branch!(C, VEHICLE_MAINT_AGE);
 
@@ -706,11 +678,15 @@ entry!(
     check_vehicle_breakdown,
     check_vehicle_breakdown_impl
 );
-entry!(
-    /// `DecreaseVehicleValue`.
-    decrease_vehicle_value,
-    decrease_vehicle_value_impl
-);
+/// `DecreaseVehicleValue`.
+pub(crate) fn decrease_vehicle_value(v: VehicleRef) {
+    if crate::witness::enabled() {
+        crate::witness::hit(crate::witness::VEHICLE_MAINT_ENTRIES);
+        decrease_vehicle_value_impl::<true>(v);
+    } else {
+        decrease_vehicle_value_impl::<false>(v);
+    }
+}
 entry!(
     /// `EconomyAgeVehicle`.
     economy_age_vehicle,
@@ -749,15 +725,10 @@ pub unsafe extern "C" fn openttd_rust_vehicle_age(v: VehicleRef, base: *const Ve
     age_vehicle(v, unsafe { &*base });
 }
 /// `DecreaseVehicleValue`.
-/// # Safety
-/// `base` is the live vehicle table.
 #[allow(unsafe_code, reason = "the C++ facade's entry")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_decrease_value(
-    v: VehicleRef,
-    base: *const VehicleServices,
-) {
-    decrease_vehicle_value(v, unsafe { &*base });
+pub extern "C" fn openttd_rust_vehicle_decrease_value(v: VehicleRef) {
+    decrease_vehicle_value(v);
 }
 /// `EconomyAgeVehicle`.
 /// # Safety
@@ -957,10 +928,6 @@ mod tests {
         v.0.as_ptr()
     }
 
-    // The resolver's index slot.
-    unsafe extern "C" fn id(_: *mut VehicleRecord) -> u32 {
-        INDEX
-    }
     /// The new engine's sprite group: its cost factor callback answers `PRICE.factor` and then
     /// runs `PRICE.then`, as a `NewGRF` callback may change any state before the second budget
     /// test.
@@ -1040,7 +1007,6 @@ mod tests {
         thread_local! {
             static TABLE: &'static newgrf_vehicle::Services = {
                 let mut t = newgrf_vehicle::TEST_TABLE.with_sprite_groups(resolver_common);
-                t.index = id;
                 t.vehicle = resolver_vehicles();
                 t.capabilities = capabilities();
                 Box::leak(Box::new(t))
@@ -1312,6 +1278,7 @@ mod tests {
                 crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_ROAD);
             // SAFETY: The fresh record this fixture owns.
             unsafe {
+                (*record).index = crate::vehicle_type::VehicleID::from_base(INDEX);
                 (*record).engine_type = OLD;
                 (*record).owner = CompanyID::from_base(0);
             }
@@ -1400,7 +1367,7 @@ mod tests {
         crate::window_func::testing::take();
         for (before, after) in [(65535, 65280), (-257, -255)] {
             set(|n| n.value = before);
-            decrease_vehicle_value(f.v(), f.base);
+            decrease_vehicle_value(f.v());
             assert_eq!(native().value, after, "value {before}");
             assert_eq!(crate::window_func::testing::take(), [details()]);
         }

@@ -288,7 +288,7 @@ fn company_get(s: &Services, company: CompanyID) -> CompanyRef {
 
 /// `for (const Vehicle *v : Vehicle::Iterate())`.
 fn vehicles(s: &Services) -> impl Iterator<Item = VehicleRef> + '_ {
-    crate::vehicle_base::vehicles(s.shared(), s.capabilities.vehicles.newgrf())
+    crate::vehicle_base::vehicles(s.shared())
 }
 
 /// `_settings_game.vehicle.never_expire_vehicles`.

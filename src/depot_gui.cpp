@@ -892,7 +892,7 @@ struct DepotWindow : Window {
 		for (const Vehicle *w = v; w != nullptr; w = w->Next()) {
 			if (w->Record().cargo_cap > 0 && w->Record().cargo_type < NUM_CARGO) {
 				capacity[w->Record().cargo_type] += w->Record().cargo_cap;
-				loaded  [w->Record().cargo_type] += w->cargo.StoredCount();
+				loaded  [w->Record().cargo_type] += w->GetCargo().StoredCount();
 			}
 
 			if (w->GetType() == VEH_TRAIN && !w->HasArticulatedPart()) {

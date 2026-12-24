@@ -250,7 +250,7 @@ static_assert(to_underlying(VehicleCallbackMask::LoadAmount) == 2);
 static const OpenTTDStationLoading _rust_station_loading = {
 	.cargo = CargoStorageServices(),
 	.cargo_capacity = [](OpenTTDVehicle *handle) noexcept -> OpenTTDCargoCapacity {
-		return {RustVehicleCargoOwner(VehicleOf(handle))};
+		return {handle->cargo};
 	},
 	.fill_percent_te_id = RustVehicleFillPercentTeId,
 	.get_payment = RustVehicleGetPayment,

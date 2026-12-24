@@ -262,10 +262,9 @@ pub(crate) fn set_id(
 /// match the current `NewGRF` configuration. This is only possible when there are currently
 /// no vehicles in the game. Returns false if resetting failed due to present vehicles.
 pub(crate) fn reset_to_current_newgrf_config(s: &Services) -> bool {
-    let r = s.resolver();
     let mut from = 0_u32;
     while let Some(v) = (s.shared().vehicle_next)(from) {
-        from = v.index(r).base() + 1;
+        from = v.index().base() + 1;
         if crate::vehicle_func::is_company_buildable_vehicle_type(v.r#type()) {
             return false;
         }

@@ -23,15 +23,20 @@
 use crate::base_consist::{VehicleFlag, VehicleFlags};
 use crate::base_station_base::{self, Station};
 use crate::bitmath_func::has_bit;
+use crate::cargo_storage::VehicleCargoList;
 use crate::cargo_type::CargoType;
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::Direction;
 use crate::economy_type::ExpensesType;
 use crate::engine_type::EngineID;
+use crate::gfx_type::{PalSpriteID, SpriteID};
 use crate::group_type::GroupID;
+use crate::industrytype::NativeVec;
 use crate::raw_field::{read_field, write_field};
+use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, native_check};
 use crate::station_type::StationID;
+use crate::texteff::TextEffectID;
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::{CalendarDate, CalendarYear};
 use crate::timer_game_economy::EconomyDate;
@@ -155,6 +160,7 @@ pub struct Closest {
 
 crate::abi::layouts! {
     fn abi_layout;
+    "VehicleSpriteSeq" ["scheduler"] => VehicleSpriteSeq { seq, count };
     "OpenTTDOrdersClosest" ["probe"] => Closest {
         tile,
         destination,
@@ -178,11 +184,8 @@ pub(crate) fn find_closest_depot(
         }
         VehicleType::VEH_AIRCRAFT => {
             // `Aircraft::FindClosestDepot`.
-            let id = v.index(c.vehicle().newgrf());
-            let (station, mut st) = crate::aircraft::find_closest_depot(
-                c.aircraft(),
-                crate::aircraft::Vehicle::of(v, id),
-            );
+            let (station, mut st) =
+                crate::aircraft::find_closest_depot(c.aircraft(), crate::aircraft::Vehicle::of(v));
             if station == StationID::Invalid {
                 ClosestDepot::default()
             } else {
@@ -309,6 +312,30 @@ pub(crate) fn is_ground_vehicle(kind: VehicleType) -> bool {
     kind == VehicleType::VEH_TRAIN || kind == VehicleType::VEH_ROAD
 }
 
+/// `VehicleSpriteSeq`: sprite sequence for a vehicle part.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VehicleSpriteSeq {
+    pub seq: [PalSpriteID; 8],
+    pub count: u32,
+}
+impl VehicleSpriteSeq {
+    /// `VehicleSpriteSeq::Set`: assign a single sprite to the sequence.
+    fn set(&mut self, sprite: SpriteID) {
+        self.count = 1;
+        self.seq[0].sprite = sprite;
+        self.seq[0].pal = 0;
+    }
+    /// `VehicleSpriteSeq::CopyWithoutPalette`: copy data from another sprite sequence, while
+    /// dropping all recolouring information.
+    fn copy_without_palette(&mut self, src: &Self) {
+        self.count = src.count;
+        for i in 0..src.count as usize {
+            self.seq[i].sprite = src.seq[i].sprite;
+            self.seq[i].pal = 0;
+        }
+    }
+}
 /// Opaque native `Vehicle` shell: pool identity, virtual operations and unmoved fields.
 #[repr(C)]
 pub struct OpenTTDVehicleShell {
@@ -387,12 +414,11 @@ pub(crate) unsafe fn next_vehicle(
 /// steps.
 pub(crate) fn vehicles<'a>(
     shared: &'a crate::services::Services,
-    newgrf: &'a crate::newgrf_vehicle::Services,
 ) -> impl Iterator<Item = crate::vehicle::VehicleRef> + 'a {
     let mut from = 0_u32;
     std::iter::from_fn(move || {
         let v = (shared.vehicle_next)(from)?;
-        from = v.index(newgrf).base() + 1;
+        from = v.index().base() + 1;
         Some(v)
     })
 }
@@ -478,6 +504,12 @@ crate::abi::shared_records! {
         /// `Vehicle::last_loading_tick`: last `TimerGameTick::counter` tick that the vehicle
         /// has stopped at a station and could possibly leave with any cargo loaded.
         pub last_loading_tick: u64,
+        /// `Vehicle::cargo`: the cargo this vehicle is carrying, allocated with the record.
+        pub cargo: *mut VehicleCargoList => "struct OpenTTDCargoList *",
+        /// `Vehicle::cargo_payment`: the cargo payment we're currently in.
+        pub cargo_payment: *mut crate::cargo_payment::CargoPayment => "struct CargoPayment *",
+        /// The pool item's `index`, which the shell's constructor stores.
+        pub index: VehicleID => "uint32_t",
         /// Current tile index.
         pub tile: TileIndex,
         /// Heading for this tile. For airports and train stations this tile does
@@ -544,6 +576,8 @@ crate::abi::shared_records! {
         pub load_unload_ticks: u16,
         /// `Vehicle::group_id`: index of group pool array item.
         pub group_id: GroupID,
+        /// `Vehicle::fill_percent_te_id`: a text-effect id to a loading indicator object.
+        pub fill_percent_te_id: TextEffectID,
         /// `BaseVehicle::type`: type of vehicle.
         pub r#type: VehicleType,
         /// Subtype (filled with values from `AircraftSubType`, `DisasterSubType`,
@@ -592,13 +626,17 @@ crate::abi::shared_records! {
         pub trip_occupancy: i8,
         /// `VehicleCache::cached_vis_effect`: visual effect to show (see `VisualEffect`).
         pub cached_vis_effect: u8,
+        /// `Vehicle::name`: name of vehicle.
+        pub name: NativeVec<u8> => "RustVector<uint8_t>",
+        /// NOSAVE `Vehicle::sprite_cache.sprite_seq`: vehicle appearance.
+        pub sprite_seq: VehicleSpriteSeq => "VehicleSpriteSeq",
     }
 }
 
 impl VehicleRecord {
     /// Allocate `shell`'s record with the original member and constructor defaults, with its
-    /// consist, its order members and the state of the type `kind`; `first` points to the
-    /// record itself. The record owns each state it points at until [`Self::delete`].
+    /// cargo list, its consist, its order members and the state of the type `kind`; `first`
+    /// points to the record itself. The shell's constructor stores `index`. The record owns each state it points at until [`Self::delete`].
     #[expect(unsafe_code, reason = "writes a field of the record it allocated")]
     pub(crate) fn new(shell: *mut OpenTTDVehicleShell, kind: VehicleType) -> *mut Self {
         fn state<T>(present: bool, new: impl FnOnce() -> T) -> *mut T {
@@ -648,6 +686,9 @@ impl VehicleRecord {
             profit_last_year: 0,
             value: 0,
             last_loading_tick: 0,
+            cargo: VehicleCargoList::new(),
+            cargo_payment: std::ptr::null_mut(),
+            index: VehicleID::Invalid,
             tile: TileIndex::INVALID_TILE,
             dest_tile: TileIndex::INVALID_TILE,
             motion_counter: 0,
@@ -677,6 +718,7 @@ impl VehicleRecord {
             last_loading_station: StationID::Invalid,
             load_unload_ticks: 0,
             group_id: GroupID::DEFAULT_GROUP,
+            fill_percent_te_id: crate::texteff::INVALID_TE_ID,
             r#type: kind,
             subtype: 0,
             owner: Owner::INVALID_OWNER,
@@ -699,6 +741,12 @@ impl VehicleRecord {
             cargo_subtype: 0,
             trip_occupancy: 0,
             cached_vis_effect: 0,
+            name: NativeVec::from_vec(Vec::new()),
+            sprite_seq: VehicleSpriteSeq {
+                seq: [PalSpriteID::default(); 8],
+                // `SpecializedVehicle`'s constructor, which the base type alone does not run.
+                count: u32::from(kind != VehicleType::VEH_INVALID),
+            },
         }));
         write_field!(record, first, record);
         record
@@ -732,6 +780,8 @@ impl VehicleRecord {
             free(record.effect);
             free(record.consist);
             free(record.orders);
+            // `~VehicleCargoList`, which also deletes the packets still in the list.
+            VehicleCargoList::destroy(record.cargo);
         }
     }
 }
@@ -1256,9 +1306,8 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::index`.
     #[inline]
-    pub(crate) fn index(self, r: &crate::newgrf_vehicle::Services) -> VehicleID {
-        // SAFETY: The resolver slot reads the live record's shell.
-        VehicleID::from_base(unsafe { (r.index)(self.0.as_ptr()) })
+    pub(crate) fn index(self) -> VehicleID {
+        read_field!(self.0.as_ptr(), index)
     }
     /// `Vehicle::GetDisplayProfitLastYear`: gets the profit vehicle had last year. It can be
     /// sent into `SetDParam` for string processing.
@@ -1503,15 +1552,10 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn set_cargo_age_counter(self, value: u16) {
         write_field!(self.0.as_ptr(), cargo_age_counter, value);
     }
-    /// `Vehicle::cargo`: the cargo this vehicle is carrying, the list the shell stores. The
-    /// resolver's slot hands Rust a `const` pointer to the shell's mutable member.
+    /// `&v->cargo`: the cargo this vehicle is carrying.
     #[inline]
-    pub(crate) fn cargo(
-        self,
-        newgrf: &crate::newgrf_vehicle::Services,
-    ) -> *mut crate::cargo_storage::VehicleCargoList {
-        // SAFETY: The slot reads the live record's shell.
-        unsafe { (newgrf.cargo)(self.0.as_ptr()) }.cast_mut()
+    pub(crate) fn cargo(self) -> *mut VehicleCargoList {
+        read_field!(self.0.as_ptr(), cargo)
     }
     #[inline]
     pub(crate) fn r#type(self) -> VehicleType {
@@ -1635,6 +1679,8 @@ impl crate::vehicle::VehicleRef {
         both load_unload_ticks, set_load_unload_ticks: u16;
         /// `Vehicle::group_id`: index of group pool array item.
         both group_id, set_group_id: GroupID;
+        /// `Vehicle::cargo_payment`: the cargo payment we're currently in.
+        both cargo_payment, set_cargo_payment: *mut crate::cargo_payment::CargoPayment;
         /// `Vehicle::breakdown_delay`: counter for managing breakdown length.
         both breakdown_delay, set_breakdown_delay: u8;
         /// `Vehicle::breakdowns_since_last_service`: counter for the amount of breakdowns.
@@ -1655,6 +1701,44 @@ impl crate::vehicle::VehicleRef {
         set trip_occupancy, set_trip_occupancy: i8;
         /// `Vehicle::vcache.cached_vis_effect`: the visual effect to show.
         both cached_vis_effect, set_cached_vis_effect: u8;
+    }
+    /// `&v->fill_percent_te_id`, for immediate access.
+    pub(crate) fn fill_percent_te_id_address(self) -> *mut TextEffectID {
+        // SAFETY: The live record's field, by address.
+        unsafe { &raw mut (*self.0.as_ptr()).fill_percent_te_id }
+    }
+    /// `Vehicle::name`: the name's bytes, readable until the next store of the name.
+    pub(crate) fn name(self) -> ByteSpan {
+        // SAFETY: The live record's name; the borrow ends with the span's making.
+        ByteSpan::of(unsafe { (*self.0.as_ptr()).name.as_slice() })
+    }
+    /// `v->name = text`; an empty `text` is `v->name.clear()`.
+    pub(crate) fn set_name(self, text: ByteSpan) {
+        // SAFETY: The live record's name, and the caller's readable text, which may alias it.
+        unsafe { crate::owned_bytes::assign(&raw mut (*self.0.as_ptr()).name, text) };
+    }
+    /// `v->sprite_cache.sprite_seq.seq[0].sprite`.
+    pub(crate) fn first_sprite(self) -> SpriteID {
+        // SAFETY: The live record's field, read in place.
+        unsafe { (*self.0.as_ptr()).sprite_seq.seq[0].sprite }
+    }
+    /// `v->sprite_cache.sprite_seq.seq[0].sprite = sprite`.
+    pub(crate) fn set_first_sprite(self, sprite: SpriteID) {
+        // SAFETY: The live record's field, stored in place.
+        unsafe { (*self.0.as_ptr()).sprite_seq.seq[0].sprite = sprite };
+    }
+    /// `v->sprite_cache.sprite_seq.Set(sprite)`.
+    pub(crate) fn set_sprite_seq(self, sprite: SpriteID) {
+        // SAFETY: The live record's sequence; the borrow ends with the store.
+        unsafe { (*self.0.as_ptr()).sprite_seq.set(sprite) };
+    }
+    /// `v->sprite_cache.sprite_seq.CopyWithoutPalette(src->sprite_cache.sprite_seq)`.
+    pub(crate) fn copy_sprite_seq_without_palette(self, src: Self) {
+        // SAFETY: The live records' sequences; the source is copied out, so the two may be one.
+        unsafe {
+            let src = (*src.0.as_ptr()).sprite_seq;
+            (*self.0.as_ptr()).sprite_seq.copy_without_palette(&src);
+        }
     }
 }
 

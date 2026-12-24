@@ -79,16 +79,10 @@ mod bodies {
         static ARRIVAL: Cell<*const (Vec<Effect>, Handle)> = const { Cell::new(std::ptr::null()) };
     }
 
-    extern "C" fn id(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-        VEHICLE_ID.base()
-    }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
-            static TABLE: &'static crate::newgrf_vehicle::Services = {
-                let mut table = crate::newgrf_vehicle::TEST_TABLE;
-                table.index = id;
-                Box::leak(Box::new(table))
-            };
+            static TABLE: &'static crate::newgrf_vehicle::Services =
+                Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE));
         }
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
@@ -183,6 +177,7 @@ mod bodies {
             );
             // SAFETY: A fresh record, which the test owns.
             unsafe {
+                (*record).index = VEHICLE_ID;
                 (*record).owner = owner;
                 (*record).tile = TILE;
                 (*record).subtype = subtype;

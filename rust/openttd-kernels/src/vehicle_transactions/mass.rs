@@ -165,7 +165,7 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
         }
         /* Just try and don't care if some vehicle's can't be stopped. */
         unsafe {
-            nested_start(s, item, flags, v.index(b.groups.vehicles.newgrf()));
+            nested_start(s, item, flags, v.index());
         }
     }
     (b.cost.zero)(cost);
@@ -245,7 +245,7 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
     for i in 0..list.0.len() {
         let v = list.0[i];
         unsafe {
-            nested_sell(s, item, flags, v.index(b.groups.vehicles.newgrf()));
+            nested_sell(s, item, flags, v.index());
         }
         if (b.cost.success)(item) {
             (b.cost.amount)(cost, (b.cost.money)(item));
@@ -324,7 +324,7 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
         if !crate::vehicle_base::is_chain_in_depot(v, physics) {
             continue;
         }
-        let veh_id = v.index(b.groups.vehicles.newgrf());
+        let veh_id = v.index();
         // SAFETY: The body uses the temporary only within its call and hands its pointer only to
         // synchronous command bodies, as `with_cost` requires.
         unsafe {
@@ -415,7 +415,7 @@ unsafe fn send_all_vehicles_to_depot(
         DepotCommandFlag::DontCancel,
     ));
     for i in 0..list.0.len() {
-        let id = list.0[i].index(b.groups.vehicles.newgrf());
+        let id = list.0[i].index();
         crate::command::command_do(
             b.commands,
             Cost(item, b.cost),

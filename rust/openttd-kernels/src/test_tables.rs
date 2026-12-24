@@ -397,7 +397,6 @@ pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices {
     rail90: unreachable3,
     blocking: unreachable2,
     has_pbs: unreachable2,
-    index: unreachable1,
 };
 
 /// `crate::services::CommandServices` with every callback unreachable but `command_name`.
@@ -595,7 +594,6 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
     airport_tile: unreachable1,
     airport_type: unreachable1,
     airport_width: unreachable1,
-    copy_sprite: unreachable2,
     fta_blocks: unreachable1,
     fta_heading: unreachable1,
     fta_next: unreachable1,
@@ -604,14 +602,12 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
     helipads: unreachable1,
     mass: ptr::null(),
     moving: unreachable2,
-    next_aircraft: unreachable1,
     node: unreachable2,
     rotation: unreachable1,
     rotor_image: unreachable1,
     rotor_image_if_changed: unreachable1,
     shared: ptr::null(),
     terminal_count: unreachable2,
-    truncate_cargo: unreachable1,
     update_rotor_image: unreachable1,
     vehicle: ptr::null(),
     vehicle_crash: unreachable2,

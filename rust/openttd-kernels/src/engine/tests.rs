@@ -81,26 +81,9 @@ extern "C" fn local_company() -> u8 {
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     VEHICLES.with(|v| v.borrow().get(from as usize).copied())
 }
-extern "C" fn vehicle_id(v: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-    VEHICLES.with(|vs| {
-        let index = vs
-            .borrow()
-            .iter()
-            .position(|r| ptr::eq(r.0.as_ptr(), v))
-            .unwrap();
-        u32::try_from(index).unwrap()
-    })
-}
 extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        static TABLE: &'static crate::newgrf_vehicle::Services = {
-            let mut table = crate::newgrf_vehicle::TEST_TABLE;
-            table.index = vehicle_id;
-            Box::leak(Box::new(table))
-        };
-    }
-    TABLE.with(|t| ptr::from_ref(*t))
+    const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
+    &raw const *Box::leak(Box::new(TABLE))
 }
 extern "C" fn no_rail_type_info(_: RailType) -> *const crate::rail::RailTypeInfo {
     ptr::null()
@@ -438,6 +421,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     unsafe {
         (*v).owner = CompanyID::from_base(1);
         (*v).engine_type = EngineID::from_base(0);
+        (*v).index = crate::vehicle_type::VehicleID::from_base(0);
     }
     VEHICLES.with(|vs| vs.borrow_mut().push(VehicleRef::of(v)));
     let e = engine(EngineID::from_base(1));

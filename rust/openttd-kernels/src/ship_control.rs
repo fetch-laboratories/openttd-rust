@@ -284,13 +284,13 @@ impl<'a> Tables<'a> {
     fn set_start_stop_dirty(&self, v: VehicleRef) {
         crate::window_func::set_window_widget_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-            crate::window_type::WindowNumber::from(v.index(self.vs.newgrf())),
+            crate::window_type::WindowNumber::from(v.index()),
             crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
     }
     /// `v->index`.
     fn index(&self, v: VehicleRef) -> crate::vehicle_type::VehicleID {
-        v.index(self.vs.newgrf())
+        v.index()
     }
     /// The company table, through base maintenance.
     #[allow(unsafe_code)]
@@ -518,7 +518,7 @@ pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves, shared: &Servic
 
     v.v.set_day_counter(v.v.day_counter().wrapping_add(1));
     if (v.v.day_counter() & 7) == 0 {
-        maintenance::decrease_vehicle_value(v.v, t.vs);
+        maintenance::decrease_vehicle_value(v.v);
     }
 
     maintenance::check_vehicle_breakdown(v.v, t.vs);

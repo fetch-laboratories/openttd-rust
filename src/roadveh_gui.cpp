@@ -73,9 +73,9 @@ void DrawRoadVehDetails(const Vehicle *v, const Rect &r)
 			if (u->Record().cargo_cap == 0) continue;
 
 			std::string str;
-			if (u->cargo.StoredCount() > 0) {
-				str = GetString(STR_VEHICLE_DETAILS_CARGO_FROM, u->Record().cargo_type, u->cargo.StoredCount(), u->cargo.GetFirstStation());
-				feeder_share += u->cargo.GetFeederShare();
+			if (u->GetCargo().StoredCount() > 0) {
+				str = GetString(STR_VEHICLE_DETAILS_CARGO_FROM, u->Record().cargo_type, u->GetCargo().StoredCount(), u->GetCargo().GetFirstStation());
+				feeder_share += u->GetCargo().GetFeederShare();
 			} else {
 				str = GetString(STR_VEHICLE_DETAILS_CARGO_EMPTY);
 			}
@@ -88,9 +88,9 @@ void DrawRoadVehDetails(const Vehicle *v, const Rect &r)
 		y += GetCharacterHeight(FS_NORMAL) + WidgetDimensions::scaled.vsep_normal;
 
 		std::string str;
-		if (v->cargo.StoredCount() > 0) {
-			str = GetString(STR_VEHICLE_DETAILS_CARGO_FROM, v->Record().cargo_type, v->cargo.StoredCount(), v->cargo.GetFirstStation());
-			feeder_share += v->cargo.GetFeederShare();
+		if (v->GetCargo().StoredCount() > 0) {
+			str = GetString(STR_VEHICLE_DETAILS_CARGO_FROM, v->Record().cargo_type, v->GetCargo().StoredCount(), v->GetCargo().GetFirstStation());
+			feeder_share += v->GetCargo().GetFeederShare();
 		} else {
 			str = GetString(STR_VEHICLE_DETAILS_CARGO_EMPTY);
 		}

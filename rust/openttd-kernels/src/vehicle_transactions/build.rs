@@ -233,7 +233,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
             let built = record();
             built.set_unitnumber(unit);
             built.set_value(value.get_cost());
-            result.id = built.index(b.groups.vehicles.newgrf()).base();
+            result.id = built.index().base();
         }
         if refitting {
             /* Refit only one vehicle. If we purchased an engine, it may have gained free wagons. */
@@ -244,7 +244,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
                     refit_temporary,
                     flags,
                     refit::CmdRefitVehicle {
-                        veh_id: record().index(b.groups.vehicles.newgrf()),
+                        veh_id: record().index(),
                         new_cargo_type: cmd.cargo,
                         new_subtype: 0,
                         auto_refit: false,
@@ -312,7 +312,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
         }
         /* If we are not in DoCommandFlag::Execute undo everything */
         if flags != subflags {
-            let id = record().index(b.groups.vehicles.newgrf());
+            let id = record().index();
             crate::command::command_do(
                 b.commands,
                 Cost(temporary, b.cost),

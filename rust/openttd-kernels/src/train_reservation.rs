@@ -96,7 +96,7 @@ impl<'a> Game<'a> {
     }
     /// `v->index`.
     fn index(&self, v: Handle) -> VehicleID {
-        v.vehicle().index(self.vs.newgrf())
+        v.vehicle().index()
     }
     /// `v->GetVehicleTrackdir()`.
     fn get_vehicle_trackdir(&self, v: Handle) -> Trackdir {

@@ -55,7 +55,6 @@ pub struct PbsServices {
     pub rail90: extern "C" fn(u8, u8, bool) -> bool,
     pub blocking: extern "C" fn(u32, u8) -> bool,
     pub has_pbs: extern "C" fn(u32, u8) -> bool,
-    pub index: extern "C" fn(*const crate::vehicle_base::OpenTTDVehicleShell) -> u32,
 }
 
 /// The end of a followed reservation (`pbs.h`).
@@ -476,10 +475,7 @@ impl<'a> Pbs<'a> {
                 let t = t.first();
 
                 /* ALWAYS return the lowest ID (anti-desync!) */
-                if info.best.record.is_null()
-                    || (self.0.index)(t.vehicle().shell())
-                        < (self.0.index)(info.best.vehicle().shell())
-                {
+                if info.best.record.is_null() || t.vehicle().index() < info.best.vehicle().index() {
                     if !info.best.record.is_null() {
                         crate::witness::hit(crate::witness::PBS_LOWER_ID);
                     }
@@ -967,7 +963,6 @@ crate::abi::layouts! {
         rail90,
         blocking,
         has_pbs,
-        index,
     };
 }
 

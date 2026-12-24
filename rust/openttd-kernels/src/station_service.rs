@@ -1266,7 +1266,7 @@ pub(crate) unsafe fn reroute_cargo(
         while let Some(vehicle) = u {
             if vehicle.cargo_type() == cargo {
                 unsafe {
-                    let cargo = vehicle.cargo(resolver);
+                    let cargo = vehicle.cargo();
                     crate::cargo_storage::VehicleCargoList::reroute(
                         cargo,
                         storage,
@@ -1823,7 +1823,7 @@ impl RefitContext {
         // immutable service-table borrows contain no world/vehicle owner borrow.
         let services = unsafe { &*self.services };
         let base = services.common.base;
-        let veh_id = v.index(base.groups.vehicles.newgrf());
+        let veh_id = v.index();
         crate::command::command_do(
             base.commands,
             self.cost(),
@@ -2599,7 +2599,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             WindowNumber::from(front.owner()),
         );
         let vehicles = unsafe { &*l.vehicle };
-        let index = front.index(vehicles.newgrf());
+        let index = front.index();
         set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(index));
         (unsafe { &*vehicles.maintenance }.mark_dirty)(front);
     }

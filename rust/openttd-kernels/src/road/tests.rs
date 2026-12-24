@@ -166,17 +166,10 @@ mod controller {
         }
     }
 
-    extern "C" fn id(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-        VEHICLE_ID.base()
-    }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
-            static TABLE: &'static crate::newgrf_vehicle::Services = {
-                // The live entries, set in place.
-                let mut table = crate::newgrf_vehicle::TEST_TABLE;
-                table.index = id;
-                Box::leak(Box::new(table))
-            };
+            static TABLE: &'static crate::newgrf_vehicle::Services =
+                Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE));
         }
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
@@ -241,6 +234,7 @@ mod controller {
                 // A road vehicle of `ROADTYPE`, powered on road.
                 (*(*record).road).roadtype = ROADTYPE.get();
                 (*(*record).road).compatible_roadtypes = RoadTypes::from_base(1);
+                (*record).index = VEHICLE_ID;
                 (*record).owner = owner;
                 (*record).tile = TILE;
                 (*record).subtype = crate::ground_vehicle::set_front_engine(0);
@@ -582,9 +576,7 @@ mod controller {
             return;
         }
         extern "C" fn newgrf_with_cache() -> *const crate::newgrf_vehicle::Services {
-            let mut table = crate::newgrf_vehicle::TEST_TABLE;
-            table.index = id;
-            Box::leak(Box::new(table))
+            Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE))
         }
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
@@ -723,9 +715,6 @@ mod controller {
     ) -> *const crate::station_base::GoodsEntry {
         assert_eq!((st, cargo), (bay().station, 0));
         std::ptr::null()
-    }
-    extern "C" fn vehicle_index(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-        7
     }
     /// `BeginLoading`'s `Station::MarkTilesDirty`, after its orders, unload preparation and
     /// window invalidation.
@@ -880,10 +869,7 @@ mod controller {
             ..crate::test_tables::STATION_WORLD
         }));
         let links = Box::leak(Box::new(crate::station_service::Links {
-            vehicle_resolver: Box::leak(Box::new(crate::newgrf_vehicle::test_table_with_members(
-                vehicle_index,
-                crate::test_tables::unreachable1,
-            ))),
+            vehicle_resolver: Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE)),
             goods_entry,
             ..crate::test_tables::STATION_LINKS
         }));
@@ -977,13 +963,13 @@ mod controller {
                     ),
                     Effect::SetWindowWidgetDirty(
                         WindowClass::WC_VEHICLE_VIEW,
-                        WindowNumber::from_base(7),
+                        WindowNumber::from(VEHICLE_ID),
                         crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
                             .to_underlying(),
                     ),
                     Effect::SetWindowDirty(
                         WindowClass::WC_VEHICLE_DETAILS,
-                        WindowNumber::from_base(7)
+                        WindowNumber::from(VEHICLE_ID)
                     ),
                     Effect::SetWindowDirty(
                         WindowClass::WC_STATION_VIEW,
@@ -1265,7 +1251,7 @@ mod controller {
         BUS.set(true);
         f.state().roadtype = RoadType::ROADTYPE_ROAD;
         let v = VehicleRef::of(f.record);
-        SERVICE_VEHICLE.set(Some((v, v.index(f.game().vs.newgrf()).base() as i32)));
+        SERVICE_VEHICLE.set(Some((v, v.index().base() as i32)));
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(service_start_stop_dirty));
 

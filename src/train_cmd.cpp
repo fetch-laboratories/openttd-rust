@@ -211,7 +211,7 @@ void Train::GetImage(Direction direction, EngineImageType image_type, VehicleSpr
 	assert(IsValidImageIndex<VEH_TRAIN>(spritenum));
 	SpriteID sprite = GetDefaultTrainSprite(spritenum, direction);
 
-	if (this->cargo.StoredCount() >= this->Record().cargo_cap / 2U) sprite += _wagon_full_adder[spritenum];
+	if (this->GetCargo().StoredCount() >= this->Record().cargo_cap / 2U) sprite += _wagon_full_adder[spritenum];
 
 	result->Set(sprite);
 }
