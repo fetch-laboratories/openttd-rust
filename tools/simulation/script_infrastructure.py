@@ -17,7 +17,9 @@ from typing import Any, NotRequired
 from . import core
 
 AI_FOLDER = "script-infrastructure-ai"
-# The probe's files, beside each script's `main.nut`; `probe.nut` runs the others' functions.
+# The probe files both scripts get, beside their own `main.nut`: the shared helpers with the
+# infrastructure records, then one file per group of API classes. `main.nut` requires them and
+# calls each file's entry; the file's records go in `REQUIRED`.
 PROBES = ("probe.nut", "engines.nut")
 CONSOLE = ["start_ai MigrationInfra", "unpause"]
 # The per-tile sweeps need many opcodes; a larger budget and the fastest AI
