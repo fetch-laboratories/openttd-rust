@@ -19,6 +19,7 @@
 #include "../../safeguards.h"
 
 extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_is_valid_cargo(uint8_t);
+extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_is_valid_town_effect(int32_t);
 
 /* static */ bool ScriptCargo::IsValidCargo(CargoType cargo_type)
 {
@@ -27,7 +28,7 @@ extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_is_valid_cargo(ui
 
 /* static */ bool ScriptCargo::IsValidTownEffect(TownEffect towneffect_type)
 {
-	return (towneffect_type >= (TownEffect)TAE_BEGIN && towneffect_type < (TownEffect)TAE_END);
+	return openttd_rust_script_cargo_is_valid_town_effect(static_cast<int32_t>(towneffect_type)) != 0;
 }
 
 /* static */ std::optional<std::string> ScriptCargo::GetName(CargoType cargo_type)

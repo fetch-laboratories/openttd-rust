@@ -53,6 +53,13 @@ pub(crate) const fn ceil_div(a: u32, b: u32) -> u32 {
     a.wrapping_add(b).wrapping_sub(1) / b
 }
 
+/// `ToPercent8`: converts a "fract" value 0..255 to "percent" value 0..100. `i` is the value
+/// to convert, range 0..255; returns a value in range 0..100.
+pub(crate) fn to_percent8(i: u32) -> u32 {
+    native_assert!(i < 256);
+    (i * 101) >> 8
+}
+
 /// `ToPercent16`: converts a "fract" value 0..65535 to "percent" value 0..100. `i` is the
 /// value to convert, range 0..65535; returns a value in range 0..100.
 pub(crate) fn to_percent16(i: u32) -> u32 {

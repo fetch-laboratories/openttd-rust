@@ -37,10 +37,20 @@ pub const RATING_BRIBE_MAXIMUM: i32 = 800;
 /// Rating after a failed bribe.
 pub const RATING_BRIBE_DOWN_TO: i32 = -50;
 
+/// Rating `APPALLING`.
+pub const RATING_APPALLING: i32 = -400;
 /// Rating `VERYPOOR`.
 pub const RATING_VERYPOOR: i32 = -200;
+/// Rating `POOR`.
+pub const RATING_POOR: i32 = 0;
 /// Rating `MEDIOCRE`.
 pub const RATING_MEDIOCRE: i32 = 200;
+/// Rating `GOOD`.
+pub const RATING_GOOD: i32 = 400;
+/// Rating `VERYGOOD`.
+pub const RATING_VERYGOOD: i32 = 600;
+/// Rating `EXCELLENT`.
+pub const RATING_EXCELLENT: i32 = 800;
 /// When a town grows, all companies have rating increased a bit ...
 pub const RATING_GROWTH_UP_STEP: i32 = 5;
 /// ... up to `RATING_MEDIOCRE`.
@@ -159,7 +169,7 @@ pub const MAX_LENGTH_TOWN_NAME_CHARS: u32 = 32;
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TownSize(u8);
-crate::enum_type::impl_underlying!(TownSize, u8; to_underlying);
+crate::enum_type::impl_underlying!(TownSize, u8);
 impl TownSize {
     /// Small town.
     pub const TSZ_SMALL: Self = Self(0);
@@ -199,6 +209,7 @@ impl TownLayout {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TownFounding(u8);
+crate::enum_type::impl_underlying!(TownFounding, u8; from_underlying);
 impl TownFounding {
     /// Used for iterations and limit testing.
     pub const TF_BEGIN: Self = Self(0);

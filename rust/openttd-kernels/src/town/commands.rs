@@ -6,6 +6,7 @@ use super::{Engine, TOWN_POOL, Town, TownAction, TownActions, TownID, engine};
 use crate::base_station_base::{self, Station, Waypoint};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::error::{WarningLevel, show_error_message};
 use crate::map_func::Map;
 use crate::newgrf::GrfSpecFeature;
@@ -14,6 +15,7 @@ use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsStyle, NewsType};
 use crate::objects::ObjectServices;
 use crate::script_event_types::ScriptEvent;
+use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
 use crate::services_assert::native_check;
 use crate::slope_func::is_steep_slope;
@@ -646,9 +648,20 @@ pub unsafe extern "C" fn openttd_rust_town_action_mask(
     cid: u8,
     t: *mut Town,
 ) -> u8 {
-    unsafe { Commands::new(s) }
-        .get_mask_of_town_actions(CompanyID::from_base(cid), t)
-        .base()
+    // SAFETY: This function's contract.
+    unsafe { get_mask_of_town_actions(s, CompanyID::from_base(cid), t) }.base()
+}
+/// `GetMaskOfTownActions` over the town command table.
+/// # Safety
+/// Live command tables for the call; `t` is a live town.
+#[expect(unsafe_code, reason = "the caller's command tables")]
+pub(crate) unsafe fn get_mask_of_town_actions(
+    s: &CommandServices,
+    cid: CompanyID,
+    t: *mut Town,
+) -> TownActions {
+    // SAFETY: The caller's contract.
+    unsafe { Commands::new(s) }.get_mask_of_town_actions(cid, t)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_cargo_goal(
@@ -672,6 +685,14 @@ pub(crate) struct CmdTownCargoGoal {
     pub town_id: TownID,
     pub tae: crate::cargotype::TownAcceptanceEffect,
     pub goal: u32,
+}
+impl PackCommand for CmdTownCargoGoal {
+    const PACKED_SIZE: usize = 7;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.town_id.base())
+            .write_u8(self.tae.to_underlying())
+            .write_u32(self.goal);
+    }
 }
 /// `CmdTownCargoGoal`: change the cargo goal of a town.
 /// # Safety
@@ -740,9 +761,16 @@ pub unsafe extern "C" fn openttd_rust_town_text_command(
 }
 /// Gameplay arguments of `town_cmd.cpp::CmdTownSetText`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdTownSetText {
+pub(crate) struct CmdTownSetText<T = ByteSpan> {
     pub town_id: TownID,
-    pub text: ByteSpan,
+    pub text: T,
+}
+impl PackCommand for CmdTownSetText<&[u8]> {
+    const PACKED_SIZE: usize = 3;
+    const HAS_STRINGS: bool = true;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.town_id.base()).write_string(self.text);
+    }
 }
 /// `CmdTownSetText`: set a custom text in the town window.
 /// # Safety
@@ -787,6 +815,12 @@ pub unsafe extern "C" fn openttd_rust_town_growth_command(
 pub(crate) struct CmdTownGrowthRate {
     pub town_id: TownID,
     pub growth_rate: u16,
+}
+impl PackCommand for CmdTownGrowthRate {
+    const PACKED_SIZE: usize = 4;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.town_id.base()).write_u16(self.growth_rate);
+    }
 }
 /// `CmdTownGrowthRate`: change the growth rate of the town.
 /// # Safety
@@ -834,6 +868,14 @@ pub(crate) struct CmdTownRating {
     pub town_id: TownID,
     pub company_id: CompanyID,
     pub rating: i16,
+}
+impl PackCommand for CmdTownRating {
+    const PACKED_SIZE: usize = 5;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.town_id.base())
+            .write_u8(self.company_id.base())
+            .write_u16(self.rating.cast_unsigned());
+    }
 }
 /// `CmdTownRating`: change the rating of a company in a town.
 /// # Safety
@@ -898,6 +940,14 @@ pub(crate) struct CmdExpandTown {
     pub town_id: TownID,
     pub grow_amount: u32,
     pub modes: crate::town_type::TownExpandModes,
+}
+impl PackCommand for CmdExpandTown {
+    const PACKED_SIZE: usize = 7;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.town_id.base())
+            .write_u32(self.grow_amount)
+            .write_u8(self.modes.base());
+    }
 }
 /// `CmdExpandTown`: expand a town (scenario editor only).
 /// # Safety
@@ -993,6 +1043,13 @@ pub unsafe extern "C" fn openttd_rust_town_action(
 pub(crate) struct CmdDoTownAction {
     pub town_id: TownID,
     pub action: TownAction,
+}
+impl PackCommand for CmdDoTownAction {
+    const PACKED_SIZE: usize = 3;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.town_id.base())
+            .write_u8(self.action.to_underlying());
+    }
 }
 /// Do a town action (`CmdDoTownAction`). This performs an action such as advertising,
 /// building a statue, funding buildings, but also bribing the town-council.
@@ -1333,13 +1390,10 @@ pub(super) mod fixture {
             shared,
             growth,
             cost,
-            found_setting: unreachable0,
-            layout_setting: unreachable0,
             initial_city_size: unreachable0,
             town_density: unreachable0,
             custom_number: unreachable0,
             larger_towns: unreachable0,
-            name_style: unreachable0,
             directory_rebuild,
             assert_random_context: unreachable0,
             initialize_cost: unreachable2,

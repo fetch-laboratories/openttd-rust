@@ -14,6 +14,7 @@
 #include "script_company.hpp"
 #include "../../town.h"
 #include "../../town_type.h"
+#include "../../rust/script_town_ffi.h"
 
 /**
  * Class that handles all town related functions.
@@ -131,14 +132,14 @@ public:
 	 * Gets the number of towns.
 	 * @return The number of towns.
 	 */
-	static SQInteger GetTownCount();
+	static SQInteger GetTownCount() { return openttd_rust_script_town_get_town_count(); }
 
 	/**
 	 * Checks whether the given town index is valid.
 	 * @param town_id The index to check.
 	 * @return True if and only if the town is valid.
 	 */
-	static bool IsValidTown(TownID town_id);
+	static bool IsValidTown(TownID town_id) { return openttd_rust_script_town_is_valid_town(town_id.base()) != 0; }
 
 	/**
 	 * Get the name of the town.
@@ -176,7 +177,7 @@ public:
 	 * @pre IsValidTown(town_id).
 	 * @return The number of inhabitants.
 	 */
-	static SQInteger GetPopulation(TownID town_id);
+	static SQInteger GetPopulation(TownID town_id) { return openttd_rust_script_town_get_population(town_id.base()); }
 
 	/**
 	 * Gets the number of houses in the town.
@@ -184,7 +185,7 @@ public:
 	 * @pre IsValidTown(town_id).
 	 * @return The number of houses.
 	 */
-	static SQInteger GetHouseCount(TownID town_id);
+	static SQInteger GetHouseCount(TownID town_id) { return openttd_rust_script_town_get_house_count(town_id.base()); }
 
 	/**
 	 * Gets the location of the town.
@@ -192,7 +193,7 @@ public:
 	 * @pre IsValidTown(town_id).
 	 * @return The location of the town.
 	 */
-	static TileIndex GetLocation(TownID town_id);
+	static TileIndex GetLocation(TownID town_id) { return TileIndex{openttd_rust_script_town_get_location(town_id.base())}; }
 
 	/**
 	 * Get the total last economy-month's production of the given cargo at a town.
@@ -203,7 +204,7 @@ public:
 	 * @return The last economy-month's production of the given cargo for this town.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetLastMonthProduction(TownID town_id, CargoType cargo_type);
+	static SQInteger GetLastMonthProduction(TownID town_id, CargoType cargo_type) { return openttd_rust_script_town_get_last_month_production(town_id.base(), cargo_type); }
 
 	/**
 	 * Get the total amount of cargo supplied from a town last economy-month.
@@ -214,7 +215,7 @@ public:
 	 * @return The amount of cargo supplied for transport from this town last economy-month.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetLastMonthSupplied(TownID town_id, CargoType cargo_type);
+	static SQInteger GetLastMonthSupplied(TownID town_id, CargoType cargo_type) { return openttd_rust_script_town_get_last_month_supplied(town_id.base(), cargo_type); }
 
 	/**
 	 * Get the percentage of transported production of the given cargo at a town last economy-month.
@@ -225,7 +226,7 @@ public:
 	 * @return The percentage of given cargo transported from this town last economy-month.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetLastMonthTransportedPercentage(TownID town_id, CargoType cargo_type);
+	static SQInteger GetLastMonthTransportedPercentage(TownID town_id, CargoType cargo_type) { return openttd_rust_script_town_get_last_month_transported_percentage(town_id.base(), cargo_type); }
 
 	/**
 	 * Get the total amount of cargo effects received by a town last economy-month.
@@ -236,7 +237,7 @@ public:
 	 * @return The amount of cargo received by this town last economy-month for this cargo effect.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetLastMonthReceived(TownID town_id, ScriptCargo::TownEffect towneffect_id);
+	static SQInteger GetLastMonthReceived(TownID town_id, ScriptCargo::TownEffect towneffect_id) { return openttd_rust_script_town_get_last_month_received(town_id.base(), static_cast<int32_t>(towneffect_id)); }
 
 	/**
 	 * Set the goal of a cargo per economy-month for this town.
@@ -265,7 +266,7 @@ public:
 	 *  with a growing town.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetCargoGoal(TownID town_id, ScriptCargo::TownEffect towneffect_id);
+	static SQInteger GetCargoGoal(TownID town_id, ScriptCargo::TownEffect towneffect_id) { return openttd_rust_script_town_get_cargo_goal(&GetRustScriptHostServices(), town_id.base(), static_cast<int32_t>(towneffect_id)); }
 
 	/**
 	 * Set the amount of economy-days between town growth.
@@ -290,7 +291,7 @@ public:
 	 * @note This function does not indicate when it will grow next. It only tells you the time between growths.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetGrowthRate(TownID town_id);
+	static SQInteger GetGrowthRate(TownID town_id) { return openttd_rust_script_town_get_growth_rate(town_id.base()); }
 
 	/**
 	 * Get the manhattan distance from the tile to the ScriptTown::GetLocation()
@@ -300,7 +301,7 @@ public:
 	 * @pre IsValidTown(town_id).
 	 * @return The distance between town and tile.
 	 */
-	static SQInteger GetDistanceManhattanToTile(TownID town_id, TileIndex tile);
+	static SQInteger GetDistanceManhattanToTile(TownID town_id, TileIndex tile) { return openttd_rust_script_town_get_distance_manhattan_to_tile(&GetRustScriptHostServices(), town_id.base(), tile.base()); }
 
 	/**
 	 * Get the square distance from the tile to the ScriptTown::GetLocation()
@@ -310,7 +311,7 @@ public:
 	 * @pre IsValidTown(town_id).
 	 * @return The distance between town and tile.
 	 */
-	static SQInteger GetDistanceSquareToTile(TownID town_id, TileIndex tile);
+	static SQInteger GetDistanceSquareToTile(TownID town_id, TileIndex tile) { return openttd_rust_script_town_get_distance_square_to_tile(&GetRustScriptHostServices(), town_id.base(), tile.base()); }
 
 	/**
 	 * Find out if this tile is within the rating influence of a town.
@@ -321,7 +322,7 @@ public:
 	 * @pre IsValidTown(town_id).
 	 * @return True if the tile is within the rating influence of the town.
 	 */
-	static bool IsWithinTownInfluence(TownID town_id, TileIndex tile);
+	static bool IsWithinTownInfluence(TownID town_id, TileIndex tile) { return openttd_rust_script_town_is_within_town_influence(&GetRustScriptHostServices(), town_id.base(), tile.base()) != 0; }
 
 	/**
 	 * Find out if this town has a statue for the current company.
@@ -330,7 +331,7 @@ public:
 	 * @game @pre ScriptCompanyMode::IsValid().
 	 * @return True if the town has a statue.
 	 */
-	static bool HasStatue(TownID town_id);
+	static bool HasStatue(TownID town_id) { return openttd_rust_script_town_has_statue(&GetRustScriptHostServices(), town_id.base()) != 0; }
 
 	/**
 	 * Find out if the town is a city.
@@ -338,7 +339,7 @@ public:
 	 * @pre IsValidTown(town_id).
 	 * @return True if the town is a city.
 	 */
-	static bool IsCity(TownID town_id);
+	static bool IsCity(TownID town_id) { return openttd_rust_script_town_is_city(town_id.base()) != 0; }
 
 	/**
 	 * Find out how long the town is undergoing road reconstructions.
@@ -348,7 +349,7 @@ public:
 	 *         The value 0 means that there are currently no road reworks.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetRoadReworkDuration(TownID town_id);
+	static SQInteger GetRoadReworkDuration(TownID town_id) { return openttd_rust_script_town_get_road_rework_duration(town_id.base()); }
 
 	/**
 	 * Find out how long new buildings are still being funded in a town.
@@ -358,7 +359,7 @@ public:
 	 *         The value 0 means that there is currently no funding.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetFundBuildingsDuration(TownID town_id);
+	static SQInteger GetFundBuildingsDuration(TownID town_id) { return openttd_rust_script_town_get_fund_buildings_duration(town_id.base()); }
 
 	/**
 	 * Find out which company currently has the exclusive rights of this town.
@@ -369,7 +370,7 @@ public:
 	 *         ScriptCompany::COMPANY_INVALID means that there are currently no
 	 *         exclusive rights given out to anyone.
 	 */
-	static ScriptCompany::CompanyID GetExclusiveRightsCompany(TownID town_id);
+	static ScriptCompany::CompanyID GetExclusiveRightsCompany(TownID town_id) { return static_cast<ScriptCompany::CompanyID>(openttd_rust_script_town_get_exclusive_rights_company(&GetRustScriptHostServices(), town_id.base())); }
 
 	/**
 	 * Find out how long the town is under influence of the exclusive rights.
@@ -380,7 +381,7 @@ public:
 	 *         given out to anyone.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetExclusiveRightsDuration(TownID town_id);
+	static SQInteger GetExclusiveRightsDuration(TownID town_id) { return openttd_rust_script_town_get_exclusive_rights_duration(town_id.base()); }
 
 	/**
 	 * Find out if an action can currently be performed on the town.
@@ -390,7 +391,7 @@ public:
 	 * @game @pre ScriptCompanyMode::IsValid().
 	 * @return True if and only if the action can performed.
 	 */
-	static bool IsActionAvailable(TownID town_id, TownAction town_action);
+	static bool IsActionAvailable(TownID town_id, TownAction town_action) { return openttd_rust_script_town_is_action_available(&GetRustScriptHostServices(), &GetRustTownCommandServices(), town_id.base(), static_cast<int32_t>(town_action)) != 0; }
 
 	/**
 	 * Perform a town action on this town.
@@ -443,7 +444,7 @@ public:
 	 * @pre ScriptCompany.ResolveCompanyID(company) != ScriptCompany::COMPANY_INVALID.
 	 * @return The rating as shown to humans.
 	 */
-	static TownRating GetRating(TownID town_id, ScriptCompany::CompanyID company_id);
+	static TownRating GetRating(TownID town_id, ScriptCompany::CompanyID company_id) { return static_cast<TownRating>(openttd_rust_script_town_get_rating(&GetRustScriptHostServices(), town_id.base(), static_cast<int32_t>(company_id))); }
 
 	/**
 	 * Get the accurate rating of a company within a town.
@@ -454,7 +455,7 @@ public:
 	 * @return The rating as a number between -1000 (worst) and 1000 (best).
 	 * @api -ai
 	 */
-	static SQInteger GetDetailedRating(TownID town_id, ScriptCompany::CompanyID company_id);
+	static SQInteger GetDetailedRating(TownID town_id, ScriptCompany::CompanyID company_id) { return openttd_rust_script_town_get_detailed_rating(&GetRustScriptHostServices(), town_id.base(), static_cast<int32_t>(company_id)); }
 
 	/**
 	 * Change the rating of a company within a town.
@@ -475,14 +476,14 @@ public:
 	 * @param town_id The town to get the allowed noise from.
 	 * @return The noise that still can be added.
 	 */
-	static SQInteger GetAllowedNoise(TownID town_id);
+	static SQInteger GetAllowedNoise(TownID town_id) { return openttd_rust_script_town_get_allowed_noise(&GetRustScriptHostServices(), town_id.base()); }
 
 	/**
 	 * Get the road layout for a town.
 	 * @param town_id The town to get the road layout from.
 	 * @return The RoadLayout for the town.
 	 */
-	static RoadLayout GetRoadLayout(TownID town_id);
+	static RoadLayout GetRoadLayout(TownID town_id) { return static_cast<RoadLayout>(openttd_rust_script_town_get_road_layout(town_id.base())); }
 };
 
 #endif /* SCRIPT_TOWN_HPP */

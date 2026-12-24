@@ -561,6 +561,8 @@ function ProbeAll(who, free) {
 	ProbeLists(who);
 	ProbeInfrastructure(who);
 	ProbeTownTiles(who);
+	ProbeTowns(who);
+	ProbeIndustries(who);
 	local mode = ApiTestMode();
 	ProbeCommands(who + ".test", free);
 	ProbeRail(who + ".test", rail);

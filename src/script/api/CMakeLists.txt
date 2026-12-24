@@ -248,7 +248,6 @@ add_files(
     script_industry.cpp
     script_industrylist.cpp
     script_industrytype.cpp
-    script_industrytypelist.cpp
     script_infrastructure.cpp
     script_league.cpp
     script_list.cpp

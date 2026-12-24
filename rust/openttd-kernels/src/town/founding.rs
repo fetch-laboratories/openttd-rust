@@ -17,7 +17,9 @@ use crate::clear_map::ClearGround;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
 use crate::economy_type::ExpensesType;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::landscape_type::LandscapeType;
+use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
@@ -62,13 +64,10 @@ pub struct FoundingServices {
     pub shared: *const Services,
     pub growth: *const Leaves,
     pub cost: *const CommandCostServices,
-    pub found_setting: extern "C" fn() -> TownFounding,
-    pub layout_setting: extern "C" fn() -> TownLayout,
     pub initial_city_size: extern "C" fn() -> u8,
     pub town_density: extern "C" fn() -> u8,
     pub custom_number: extern "C" fn() -> u16,
     pub larger_towns: extern "C" fn() -> u8,
-    pub name_style: extern "C" fn() -> u8,
     pub directory_rebuild: extern "C" fn(),
     pub assert_random_context: extern "C" fn(),
     pub initialize_cost: extern "C" fn(*mut CommandCost, i32),
@@ -373,8 +372,9 @@ impl<'a> Founding<'a> {
             (*town).exclusive_counter = 0;
             (*town).statues = CompanyMask::EMPTY;
         }
-        let parameters =
-            unsafe { crate::townname_type::TownNameParams::new(observed!((self.s.name_style)())) };
+        let parameters = unsafe {
+            crate::townname_type::TownNameParams::new(self.shared.settings().town_name())
+        };
         // SAFETY: The town just allocated; field writes, with no callback between.
         unsafe {
             (*town).townnamegrfid = parameters.grfid;
@@ -543,8 +543,9 @@ impl<'a> Founding<'a> {
         scratch: *mut crate::townname_type::TownNames,
         result: *mut u32,
     ) -> bool {
-        let parameters =
-            unsafe { crate::townname_type::TownNameParams::new(observed!((self.s.name_style)())) };
+        let parameters = unsafe {
+            crate::townname_type::TownNameParams::new(self.shared.settings().town_name())
+        };
         // SAFETY: The caller's contract; the live scratch and result.
         unsafe {
             names::generate_town_name(
@@ -620,14 +621,27 @@ pub(crate) struct FoundTownContext {
 }
 /// Gameplay arguments of `town_cmd.cpp::CmdFoundTown`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdFoundTown {
+pub(crate) struct CmdFoundTown<T = ByteSpan> {
     pub tile: Tile,
     pub size: TownSize,
     pub city: bool,
     pub layout: TownLayout,
     pub random_location: bool,
     pub townnameparts: u32,
-    pub text: ByteSpan,
+    pub text: T,
+}
+impl PackCommand for CmdFoundTown<&[u8]> {
+    const PACKED_SIZE: usize = 13;
+    const HAS_STRINGS: bool = true;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u8(self.size.to_underlying())
+            .write_bool(self.city)
+            .write_u8(self.layout.to_underlying())
+            .write_bool(self.random_location)
+            .write_u32(self.townnameparts)
+            .write_string(self.text);
+    }
 }
 /// `CmdFoundTown`: create a new town.
 /// # Safety
@@ -656,7 +670,7 @@ pub(crate) unsafe fn cmd_found_town(
     let mut f = unsafe { Founding::new(&*s) };
     f.road = road;
     w::hit(w::TOWN_ENTRIES);
-    let par = unsafe { crate::townname_type::TownNameParams::new(observed!((f.s.name_style)())) };
+    let par = unsafe { crate::townname_type::TownNameParams::new(f.shared.settings().town_name()) };
     observed!(crate::command_func::cmd_error(crate::services::Cost(
         result, f.cost
     )));
@@ -674,11 +688,11 @@ pub(crate) unsafe fn cmd_found_town(
     }
     // Some things are allowed only in the scenario editor and for game scripts.
     if !editor && company != CompanyID::OWNER_DEITY {
-        let setting = observed!((f.s.found_setting)());
+        let setting = f.shared.settings().found_town();
         if setting == TownFounding::TF_FORBIDDEN || size == TownSize::TSZ_LARGE || random_location {
             return;
         }
-        if setting != TownFounding::TF_CUSTOM_LAYOUT && layout != observed!((f.s.layout_setting)())
+        if setting != TownFounding::TF_CUSTOM_LAYOUT && layout != f.shared.settings().town_layout()
         {
             return;
         }
@@ -976,9 +990,16 @@ pub unsafe extern "C" fn openttd_rust_town_rename(
 }
 /// Gameplay arguments of `town_cmd.cpp::CmdRenameTown`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdRenameTown {
+pub(crate) struct CmdRenameTown<T = ByteSpan> {
     pub town_id: TownID,
-    pub text: ByteSpan,
+    pub text: T,
+}
+impl PackCommand for CmdRenameTown<&[u8]> {
+    const PACKED_SIZE: usize = 3;
+    const HAS_STRINGS: bool = true;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.town_id.base()).write_string(self.text);
+    }
 }
 /// `CmdRenameTown`: rename a town (server-only).
 /// # Safety
@@ -1041,13 +1062,10 @@ crate::abi::layouts! {
         shared,
         growth,
         cost,
-        found_setting,
-        layout_setting,
         initial_city_size,
         town_density,
         custom_number,
         larger_towns,
-        name_style,
         directory_rebuild,
         assert_random_context,
         initialize_cost,

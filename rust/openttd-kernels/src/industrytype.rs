@@ -680,17 +680,6 @@ pub unsafe extern "C" fn openttd_rust_industry_spec_raw_abi(spec: *const Industr
         unsafe { (*spec).life_type },
     )))
 }
-/// `IndustrySpec::IsProcessingIndustry`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_spec_processing_abi(
-    spec: *const IndustrySpec,
-) -> u8 {
-    let (life, behaviour) = unsafe { ((*spec).life_type, (*spec).behaviour) };
-    u8::from(crate::industry::is_processing_industry(
-        IndustryLifeTypes(life),
-        IndustryBehaviours(behaviour),
-    ))
-}
 /// `IndustrySpec::UsesOriginalEconomy` under the economy type setting.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_original_economy_abi(

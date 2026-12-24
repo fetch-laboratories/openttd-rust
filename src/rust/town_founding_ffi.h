@@ -34,13 +34,10 @@ struct OpenTTDTownFoundingServices {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDTownLeaves *growth;
 	const OpenTTDCommandCostServices *cost;
-	TownFounding (*found_setting)() noexcept OPENTTD_SERVICE_DEFAULT(found_setting);
-	TownLayout (*layout_setting)() noexcept OPENTTD_SERVICE_DEFAULT(layout_setting);
 	uint8_t (*initial_city_size)() noexcept OPENTTD_SERVICE_DEFAULT(initial_city_size);
 	uint8_t (*town_density)() noexcept OPENTTD_SERVICE_DEFAULT(town_density);
 	uint16_t (*custom_number)() noexcept OPENTTD_SERVICE_DEFAULT(custom_number);
 	uint8_t (*larger_towns)() noexcept OPENTTD_SERVICE_DEFAULT(larger_towns);
-	uint8_t (*name_style)() noexcept OPENTTD_SERVICE_DEFAULT(name_style);
 	void (*directory_rebuild)() noexcept OPENTTD_SERVICE_DEFAULT(directory_rebuild);
 	void (*assert_random_context)() noexcept OPENTTD_SERVICE_DEFAULT(assert_random_context);
 	void (*initialize_cost)(OpenTTDCommandCost *, int) noexcept OPENTTD_SERVICE_DEFAULT(initialize_cost);

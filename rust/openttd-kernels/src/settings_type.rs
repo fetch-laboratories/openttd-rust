@@ -6,6 +6,7 @@
 use crate::cargo_type::CargoType;
 use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get};
 use crate::linkgraph_type::DistributionType;
+use crate::town_type::{TownFounding, TownLayout};
 /// Native `SettingsProfile : uint8_t`: settings profiles and highscore tables. Every underlying
 /// byte remains valid.
 #[repr(transparent)]
@@ -67,6 +68,7 @@ crate::abi::shared_records! {
         pub extra_tree_placement: *const u8,
         pub feeder_payment_share: *const u8,
         pub forbid_90_deg: *const bool,
+        pub found_town: *const u8,
         pub frame_freq: *const u8,
         pub freeform_edges: *const bool,
         pub freight_trains: *const u8,
@@ -195,6 +197,8 @@ crate::abi::shared_records! {
         pub town_cargo_scale: *const u16,
         pub town_council_tolerance: *const u8,
         pub town_growth_rate: *const u8,
+        pub town_layout: *const u8,
+        pub town_name: *const u8,
         /// The four elements, indexed by `town_council_tolerance`.
         pub town_noise_population: *const u16,
         pub train_acceleration_model: *const u8,
@@ -842,6 +846,42 @@ impl SettingAddresses {
         // game-state mutex.
         unsafe { self.service_at_helipad.read() }
     }
+    /// `_settings_game.economy.found_town`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "a field-sized load through the setting's address"
+    )]
+    pub(crate) fn found_town(&self) -> TownFounding {
+        // SAFETY: As `autoslope`.
+        TownFounding::from_underlying(unsafe { self.found_town.read() })
+    }
+    /// `_settings_game.economy.town_layout`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "a field-sized load through the setting's address"
+    )]
+    pub(crate) fn town_layout(&self) -> TownLayout {
+        // SAFETY: As `autoslope`.
+        TownLayout::from_underlying(unsafe { self.town_layout.read() })
+    }
+    /// `_settings_game.game_creation.town_name`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "a field-sized load through the setting's address"
+    )]
+    pub(crate) fn town_name(&self) -> u8 {
+        // SAFETY: As `autoslope`.
+        unsafe { self.town_name.read() }
+    }
+    /// `_settings_game.construction.raw_industry_construction`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "a field-sized load through the setting's address"
+    )]
+    pub(crate) fn raw_industry_construction(&self) -> u8 {
+        // SAFETY: As `autoslope`.
+        unsafe { self.raw_industry_construction.read() }
+    }
     /// `_settings_game.station.serve_neutral_industries`; one field-sized load.
     #[expect(
         unsafe_code,
@@ -893,6 +933,7 @@ impl SettingAddresses {
         extra_tree_placement: std::ptr::null(),
         feeder_payment_share: std::ptr::null(),
         forbid_90_deg: std::ptr::null(),
+        found_town: std::ptr::null(),
         frame_freq: std::ptr::null(),
         freeform_edges: std::ptr::null(),
         freight_trains: std::ptr::null(),
@@ -1021,6 +1062,8 @@ impl SettingAddresses {
         town_cargo_scale: std::ptr::null(),
         town_council_tolerance: std::ptr::null(),
         town_growth_rate: std::ptr::null(),
+        town_layout: std::ptr::null(),
+        town_name: std::ptr::null(),
         town_noise_population: std::ptr::null(),
         train_acceleration_model: std::ptr::null(),
         train_signal_side: std::ptr::null(),

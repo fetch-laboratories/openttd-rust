@@ -63,9 +63,9 @@ pub(crate) use record::{
     industry_services, is_valid_id,
 };
 pub mod resolver;
-mod transaction;
+pub(crate) mod transaction;
 pub use transaction::{ConflictKinds, TransactionContext, TransactionServices};
-mod commands;
+pub(crate) mod commands;
 pub(crate) use commands::change_tile_owner_industry;
 pub use commands::{IndustryCost, IndustryCostServices};
 pub(crate) mod tile;
@@ -288,7 +288,7 @@ impl Services {
     }
     /// `_settings_game.construction.raw_industry_construction`.
     pub(crate) fn raw_industry_construction(&self) -> u8 {
-        self.setting(|s| s.raw_industry_construction)
+        self.shared().settings().raw_industry_construction()
     }
     /// `_settings_game.economy.multiple_industry_per_town`.
     pub(crate) fn multiple_industry_per_town(&self) -> bool {
@@ -405,7 +405,7 @@ pub(crate) unsafe fn get_accepted(i: *const Industry, slot: usize) -> *const Acc
 }
 
 /// `Industry::GetCargoProduced`: invalid cargo never matches, then first slot wins.
-unsafe fn get_cargo_produced(i: *const Industry, cargo: CargoType) -> Option<usize> {
+pub(crate) unsafe fn get_cargo_produced(i: *const Industry, cargo: CargoType) -> Option<usize> {
     if !is_valid_cargo_type(cargo) {
         return None;
     }
@@ -465,7 +465,7 @@ pub(crate) unsafe fn accept_delivery(
 impl ProducedHistory {
     /// `Industry::ProducedHistory::PctTransported`: percentage of cargo transported, as a
     /// fraction of 255.
-    fn pct_transported(self) -> u8 {
+    pub(crate) fn pct_transported(self) -> u8 {
         if self.production == 0 {
             return 0;
         }

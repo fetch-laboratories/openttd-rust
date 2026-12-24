@@ -12,6 +12,7 @@
 
 #include "script_list.hpp"
 #include "../../industry_type.h"
+#include "../../rust/script_industrytype_ffi.h"
 
 /**
  * Class that handles all industry-type related functions.
@@ -32,7 +33,7 @@ public:
 	 * @param industry_type The type check.
 	 * @return True if and only if the industry-type is valid.
 	 */
-	static bool IsValidIndustryType(IndustryType industry_type);
+	static bool IsValidIndustryType(IndustryType industry_type) { return openttd_rust_script_industrytype_is_valid_industry_type(industry_type) != 0; }
 
 	/**
 	 * Get the name of an industry-type.
@@ -74,7 +75,7 @@ public:
 	 *       This is usually the case for industries which produce nothing (e.g. power plants),
 	 *       but also for weird industries like temperate banks and tropic lumber mills.
 	 */
-	static bool IsRawIndustry(IndustryType industry_type);
+	static bool IsRawIndustry(IndustryType industry_type) { return openttd_rust_script_industrytype_is_raw_industry(industry_type) != 0; }
 
 	/**
 	 * Is this industry type a processing industry?
@@ -88,7 +89,7 @@ public:
 	 *       This is usually the case for industries which produce nothing (e.g. power plants),
 	 *       but also for weird industries like temperate banks and tropic lumber mills.
 	 */
-	static bool IsProcessingIndustry(IndustryType industry_type);
+	static bool IsProcessingIndustry(IndustryType industry_type) { return openttd_rust_script_industrytype_is_processing_industry(industry_type) != 0; }
 
 	/**
 	 * Can the production of this industry increase?
@@ -96,7 +97,7 @@ public:
 	 * @pre IsValidIndustryType(industry_type).
 	 * @return True if the production of this industry can increase.
 	 */
-	static bool ProductionCanIncrease(IndustryType industry_type);
+	static bool ProductionCanIncrease(IndustryType industry_type) { return openttd_rust_script_industrytype_production_can_increase(&GetRustScriptHostServices(), industry_type) != 0; }
 
 	/**
 	 * Get the cost for building this industry-type.
@@ -104,7 +105,7 @@ public:
 	 * @pre IsValidIndustryType(industry_type).
 	 * @return The cost for building this industry-type.
 	 */
-	static Money GetConstructionCost(IndustryType industry_type);
+	static Money GetConstructionCost(IndustryType industry_type) { return openttd_rust_script_industrytype_get_construction_cost(&GetRustScriptHostServices(), industry_type); }
 
 	/**
 	 * Can you build this type of industry?
@@ -118,7 +119,7 @@ public:
 	 * @game build as long as the industry type can be built. (a NewGRF can for example
 	 * @game reject construction based on current year)
 	 */
-	static bool CanBuildIndustry(IndustryType industry_type);
+	static bool CanBuildIndustry(IndustryType industry_type) { return openttd_rust_script_industrytype_can_build_industry(&GetRustScriptHostServices(), industry_type) != 0; }
 
 	/**
 	 * Can you prospect this type of industry?
@@ -134,7 +135,7 @@ public:
 	 * @game prospect as long as the industry type can be built. (a NewGRF can for
 	 * @game example reject construction based on current year)
 	 */
-	static bool CanProspectIndustry(IndustryType industry_type);
+	static bool CanProspectIndustry(IndustryType industry_type) { return openttd_rust_script_industrytype_can_prospect_industry(&GetRustScriptHostServices(), industry_type) != 0; }
 
 	/**
 	 * Build an industry of the specified type.
@@ -165,7 +166,7 @@ public:
 	 * @pre IsValidIndustryType(industry_type).
 	 * @return True when this type is built on water.
 	 */
-	static bool IsBuiltOnWater(IndustryType industry_type);
+	static bool IsBuiltOnWater(IndustryType industry_type) { return openttd_rust_script_industrytype_is_built_on_water(industry_type) != 0; }
 
 	/**
 	 * Does this type of industry have a heliport?
@@ -173,7 +174,7 @@ public:
 	 * @pre IsValidIndustryType(industry_type).
 	 * @return True when this type has a heliport.
 	 */
-	static bool HasHeliport(IndustryType industry_type);
+	static bool HasHeliport(IndustryType industry_type) { return openttd_rust_script_industrytype_has_heliport(industry_type) != 0; }
 
 	/**
 	 * Does this type of industry have a dock?
@@ -181,7 +182,7 @@ public:
 	 * @pre IsValidIndustryType(industry_type).
 	 * @return True when this type has a dock.
 	 */
-	static bool HasDock(IndustryType industry_type);
+	static bool HasDock(IndustryType industry_type) { return openttd_rust_script_industrytype_has_dock(industry_type) != 0; }
 
 	/**
 	 * Get a specific industry-type from a grf.
@@ -190,7 +191,7 @@ public:
 	 * @pre 0x00 <= grf_local_id < NUM_INDUSTRYTYPES_PER_GRF.
 	 * @return the industry-type ID, local to the current game (this diverges from the grf_local_id).
 	 */
-	static IndustryType ResolveNewGRFID(SQInteger grfid, SQInteger grf_local_id);
+	static IndustryType ResolveNewGRFID(SQInteger grfid, SQInteger grf_local_id) { return openttd_rust_script_industrytype_resolve_new_grf_id(grfid, grf_local_id); }
 };
 
 #endif /* SCRIPT_INDUSTRYTYPE_HPP */

@@ -42,6 +42,8 @@ impl ScriptErrorType {
     /// An error returned by a `NewGRF`. No possibility to get the exact error in an script
     /// readable format.
     pub const ERR_NEWGRF_SUPPLIED_ERROR: Self = Self::from_base(5);
+    /// The name given is not unique for the object type.
+    pub const ERR_NAME_IS_NOT_UNIQUE: Self = Self::from_base(0x106);
 }
 
 /// `ScriptError`'s maps.
