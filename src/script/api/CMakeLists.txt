@@ -221,7 +221,6 @@ add_files(
     script_admin.cpp
     script_airport.cpp
     script_asyncmode.cpp
-    script_base.cpp
     script_basestation.cpp
     script_bridge.cpp
     script_cargo.cpp
@@ -232,7 +231,6 @@ add_files(
     script_company.cpp
     script_companymode.cpp
     script_controller.cpp
-    script_date.cpp
     script_depotlist.cpp
     script_engine.cpp
     script_error.cpp

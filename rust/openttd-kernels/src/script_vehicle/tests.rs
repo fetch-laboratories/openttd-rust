@@ -34,7 +34,7 @@ extern "C" fn orders() -> *const crate::orders::Leaves {
 
 /// Run `body` over a host table whose vehicle pool is the orders fixture's, with [`ENGINE`] a
 /// ship [`COMPANY`] may buy and `settings` the settings the bodies read.
-fn with_vehicles(settings: &SettingAddresses, body: impl FnOnce(&Services)) {
+pub(crate) fn with_vehicles(settings: &SettingAddresses, body: impl FnOnce(&Services)) {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let fixture = Fixture::new();
     let pool = crate::orders::tests::leaves();

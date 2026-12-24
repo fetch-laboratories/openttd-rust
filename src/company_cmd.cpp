@@ -408,16 +408,6 @@ CommandCost CmdSetCompanyManagerFace(DoCommandFlags flags, uint style, uint32_t 
 }
 
 /**
- * Update liveries for a company. This is called when the LS_DEFAULT scheme is changed, to update schemes with colours
- * set to default.
- * @param c Company to update.
- */
-void UpdateCompanyLiveries(Company *c)
-{
-	openttd_rust_company_update_liveries(&GetRustCompanyIdentityServices(), c->record);
-}
-
-/**
  * Change the company's company-colour
  * @param flags operation to perform
  * @param scheme scheme to set

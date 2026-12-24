@@ -11,6 +11,7 @@
 #define SCRIPT_DATE_HPP
 
 #include "script_object.hpp"
+#include "../../rust/script_order_ffi.h"
 #include "../../timer/timer_game_economy.h"
 
 /**
@@ -63,7 +64,7 @@ public:
 	 * @param date The date to validate.
 	 * @return True if the date is valid, otherwise false
 	 */
-	static bool IsValidDate(Date date);
+	static bool IsValidDate(Date date) { return openttd_rust_script_date_is_valid_date(date) != 0; }
 
 	/**
 	 * Get the current date.
@@ -72,28 +73,28 @@ public:
 	 *  100 but not by 400.
 	 * @return The current date.
 	 */
-	static Date GetCurrentDate();
+	static Date GetCurrentDate() { return static_cast<Date>(openttd_rust_script_date_get_current_date()); }
 
 	/**
 	 * Get the year of the given date.
 	 * @param date The date to get the year of.
 	 * @return The year.
 	 */
-	static SQInteger GetYear(Date date);
+	static SQInteger GetYear(Date date) { return openttd_rust_script_date_get_year(&GetRustClockServices(), date); }
 
 	/**
 	 * Get the month of the given date.
 	 * @param date The date to get the month of.
 	 * @return The month.
 	 */
-	static SQInteger GetMonth(Date date);
+	static SQInteger GetMonth(Date date) { return openttd_rust_script_date_get_month(&GetRustClockServices(), date); }
 
 	/**
 	 * Get the day (of the month) of the given date.
 	 * @param date The date to get the day of.
 	 * @return The day.
 	 */
-	static SQInteger GetDayOfMonth(Date date);
+	static SQInteger GetDayOfMonth(Date date) { return openttd_rust_script_date_get_day_of_month(&GetRustClockServices(), date); }
 
 	/**
 	 * Get the date given a year, month and day of month.
@@ -102,7 +103,7 @@ public:
 	 * @param day_of_month The day of month of the to-be determined date.
 	 * @return The date.
 	 */
-	static Date GetDate(SQInteger year, SQInteger month, SQInteger day_of_month);
+	static Date GetDate(SQInteger year, SQInteger month, SQInteger day_of_month) { return static_cast<Date>(openttd_rust_script_date_get_date(&GetRustClockServices(), year, month, day_of_month)); }
 
 	/**
 	 * Get the time of the host system.
@@ -110,7 +111,7 @@ public:
 	 * @api -ai
 	 * @note This uses the clock of the host system, which can skew or be set back. Use with caution.
 	 */
-	static SQInteger GetSystemTime();
+	static SQInteger GetSystemTime() { return openttd_rust_script_date_get_system_time(); }
 };
 
 #endif /* SCRIPT_DATE_HPP */

@@ -100,7 +100,7 @@ impl OrderNonStopFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CloneOptions(u8);
-crate::enum_type::impl_underlying!(CloneOptions, u8; from_underlying);
+crate::enum_type::impl_underlying!(CloneOptions, u8);
 
 impl CloneOptions {
     /// Share the source's order list.
@@ -459,7 +459,7 @@ impl OrderConditionComparator {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModifyOrderFlags(u8);
-crate::enum_type::impl_underlying!(ModifyOrderFlags, u8; from_underlying);
+crate::enum_type::impl_underlying!(ModifyOrderFlags, u8);
 
 impl ModifyOrderFlags {
     /// Passes an `OrderNonStopFlags`.
@@ -488,7 +488,7 @@ impl ModifyOrderFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotAction(u8);
-crate::enum_type::impl_underlying!(OrderDepotAction, u8; from_underlying);
+crate::enum_type::impl_underlying!(OrderDepotAction, u8);
 
 #[allow(
     non_upper_case_globals,

@@ -1460,6 +1460,192 @@
   }
  },
  {
+  "name": "legacy-title-4-owners",
+  "purpose": "SLV_87's tiles of a company that does not exist (owner 3). Plain rail: 19574 takes the owner of the rail it connects to; the signals on 24421, between a dead bridge (24420) and dead rail (24422), take the owner of the train on them; 6412, a new tile without either, is cleared. Crossings: 22137 takes the connected rail's owner; 5658, a road made a crossing without rail beside it, loses its dead road owner and becomes a normal road tile. The normal road 10350 loses its owner, the ship depot 16771 is removed, and the buoy 17539 gives up its tile's owner",
+  "save": "legacy-title-4",
+  "writes": [
+   {
+    "chunk": "MAPO",
+    "tile": 5658,
+    "value": 3
+   },
+   {
+    "chunk": "M3LO",
+    "tile": 5658,
+    "value": 3
+   },
+   {
+    "chunk": "MAP5",
+    "tile": 5658,
+    "value": 24
+   },
+   {
+    "chunk": "MAPT",
+    "tile": 6412,
+    "value": 17
+   },
+   {
+    "chunk": "MAPO",
+    "tile": 6412,
+    "value": 3
+   },
+   {
+    "chunk": "MAP2",
+    "tile": 6412,
+    "value": 0
+   },
+   {
+    "chunk": "M3LO",
+    "tile": 6412,
+    "value": 0
+   },
+   {
+    "chunk": "M3HI",
+    "tile": 6412,
+    "value": 0
+   },
+   {
+    "chunk": "MAP5",
+    "tile": 6412,
+    "value": 1
+   },
+   {
+    "chunk": "MAPO",
+    "tile": 10350,
+    "value": 3
+   },
+   {
+    "chunk": "MAPO",
+    "tile": 16771,
+    "value": 3
+   },
+   {
+    "chunk": "MAPO",
+    "tile": 17539,
+    "value": 3
+   },
+   {
+    "chunk": "MAPO",
+    "tile": 19574,
+    "value": 3
+   },
+   {
+    "chunk": "MAPO",
+    "tile": 22137,
+    "value": 3
+   },
+   {
+    "chunk": "MAPO",
+    "tile": 24420,
+    "value": 3
+   },
+   {
+    "chunk": "MAPO",
+    "tile": 24421,
+    "value": 3
+   },
+   {
+    "chunk": "MAPO",
+    "tile": 24422,
+    "value": 3
+   }
+  ],
+  "inventory": {
+   "clear:0": 6966,
+   "clear:1": 1276,
+   "clear:2": 495,
+   "clear:3": 7185,
+   "clear:4": 5888,
+   "clear:fences": 3044,
+   "house:0": 1,
+   "house:1": 1,
+   "house:2": 1,
+   "house:3": 237,
+   "industry:0": 4,
+   "industry:1": 1,
+   "industry:16": 87,
+   "industry:18": 17,
+   "industry:19": 5,
+   "industry:2": 5,
+   "industry:20": 7,
+   "industry:21": 4,
+   "industry:22": 6,
+   "industry:23": 6,
+   "industry:3": 10,
+   "industry:33": 2,
+   "industry:34": 2,
+   "industry:35": 3,
+   "industry:36": 4,
+   "industry:37": 5,
+   "industry:38": 5,
+   "industry:43": 6,
+   "industry:44": 6,
+   "industry:45": 6,
+   "industry:46": 6,
+   "industry:5": 5,
+   "industry:6": 5,
+   "industry:60": 5,
+   "industry:61": 3,
+   "industry:62": 3,
+   "industry:63": 3,
+   "industry:64": 2,
+   "industry:65": 2,
+   "industry:66": 4,
+   "industry:67": 6,
+   "industry:68": 2,
+   "industry:69": 2,
+   "industry:70": 2,
+   "industry:71": 4,
+   "industry:72": 5,
+   "industry:73": 5,
+   "industry:74": 5,
+   "industry:75": 5,
+   "industry:76": 5,
+   "industry:77": 5,
+   "industry:78": 5,
+   "industry:79": 2,
+   "industry:80": 5,
+   "industry:81": 5,
+   "industry:82": 5,
+   "industry:83": 5,
+   "industry:84": 5,
+   "industry:85": 5,
+   "industry:86": 5,
+   "industry:87": 5,
+   "industry:88": 3,
+   "industry:89": 1,
+   "industry:90": 1,
+   "object:0": 78,
+   "rail:0": 107,
+   "rail:1": 27,
+   "rail:3": 6,
+   "rail:signals-m4-00": 24,
+   "rail:signals-m4-01": 1,
+   "rail:signals-m4-02": 2,
+   "road:0": 339,
+   "road:1": 6,
+   "road:2": 5,
+   "station:airport": 146,
+   "station:buoy": 2,
+   "station:bus": 2,
+   "station:dock": 4,
+   "station:extended-airport": 26,
+   "station:rail": 14,
+   "station:truck": 4,
+   "trees": 34629,
+   "trees:fences": 506,
+   "tunnelbridge:0": 18,
+   "tunnelbridge:10": 3,
+   "tunnelbridge:12": 18,
+   "tunnelbridge:14": 1,
+   "tunnelbridge:8": 3,
+   "water:0": 7713,
+   "water:1": 6,
+   "water:8": 2,
+   "water:m3-0": 7721
+  }
+ },
+ {
   "name": "legacy-title-4-station-gfx",
   "purpose": "SLV_72's failure: a station tile with m5 200, past every range, fails the load",
   "save": "legacy-title-4",
