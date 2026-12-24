@@ -9,7 +9,6 @@
 
 #include "../stdafx.h"
 #include "../industry.h"
-#include "../company_func.h"
 #include "../aircraft.h"
 #include "../roadveh.h"
 #include "../ship.h"

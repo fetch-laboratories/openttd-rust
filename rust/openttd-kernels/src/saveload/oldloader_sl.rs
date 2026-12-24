@@ -1382,7 +1382,9 @@ fn load_old_company_row(ls: State, c: CompanyRef) -> Result<(u16, u16), Threw> {
         skip(ls, 1)?; // Old AI
         skip(ls, 1)?; // avail_railtypes
     }
-    write_field!(c.record(), location_of_hq, read_tile()?);
+    let location_of_hq = read_tile()?;
+    // SAFETY: The live company's member; one field-sized store.
+    unsafe { c.location_of_hq().write(location_of_hq) };
     if !tto {
         skip(ls, 4)?; // Shares
         skip(ls, 8)?; // junk at end of chunk
@@ -1492,7 +1494,7 @@ fn load_old_company(ls: State, num: i32) -> Result<(), Threw> {
 #[expect(unsafe_code, reason = "field-sized stores to the live records")]
 fn fix_tto_companies(ls: State) {
     let s = crate::command_post::company(ls.shared());
-    for c in crate::company_base::iterate(s, 0).map(CompanyRef) {
+    for c in CompanyRef::iterate(s) {
         write_field!(
             c.finances(),
             cur_economy.company_value,

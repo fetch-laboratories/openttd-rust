@@ -1480,11 +1480,6 @@ pub(super) fn new_company_at(
     Ok(c)
 }
 
-/// `Company::Iterate()`.
-fn companies(services: &OpenTTDSaveLoadServices) -> impl Iterator<Item = CompanyRef> {
-    crate::company_base::iterate(shared_services(services), 0).map(CompanyRef)
-}
-
 /// Whether `name_1` is one of the string IDs a company name may have.
 fn is_company_name(name_1: StringID) -> bool {
     is_inside_mm(
@@ -1518,7 +1513,7 @@ impl RustChunkHandler for PlyrChunkHandler {
         let description = row.description();
         sl_table_header(services, &description)?;
 
-        for c in companies(services) {
+        for c in CompanyRef::iterate(shared_services(services)) {
             set_array_index(u32::from(c.index().base()));
             row.save(services, c, &description)?;
         }
@@ -1579,7 +1574,7 @@ impl RustChunkHandler for PlyrChunkHandler {
     fn fix_pointers(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let row = CompanyRow::new();
         let description = row.description();
-        for c in companies(services) {
+        for c in CompanyRef::iterate(shared_services(services)) {
             sl_object(services, c.record().cast(), &description)?;
         }
         Ok(())

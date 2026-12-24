@@ -17,7 +17,7 @@ use crate::base_station_base::{self, Waypoint};
 use crate::bitmath_func::{has_bit, sb_u8};
 use crate::clear_map::ClearGround;
 use crate::company::{CompanyRef, get_first_playable_company_id};
-use crate::company_base::{COMPANY_MAX_LOAN_DEFAULT, is_valid_id, iterate};
+use crate::company_base::{COMPANY_MAX_LOAN_DEFAULT, is_valid_id};
 use crate::company_identity::{reset_company_livery, update_company_liveries};
 use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, Owner};
 use crate::direction_func::reverse_diag_dir;
@@ -44,15 +44,10 @@ use crate::vehicle_base::vehicles_of;
 use crate::vehicle_type::VehicleType;
 use crate::water_map::WaterClass;
 
-/// `Company::Iterate()`.
-fn companies(s: &Services) -> impl Iterator<Item = CompanyRef> {
-    iterate(s, 0).map(CompanyRef)
-}
-
 /// `SLV_84`: the custom names of the companies and their presidents, which later savegames
 /// store with the company.
 fn company_names(s: &Services) {
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         c.set_name(ByteSpan::of(&copy_from_old_name(c.name_1())));
         if c.name().size != 0 {
             c.set_name_1(STR_SV_UNNAMED);
@@ -75,13 +70,15 @@ pub extern "C" fn openttd_rust_afterload_company_names(s: &Services) {
 /// or, before `SLV_4`, 0xFFFF.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
 fn company_headquarters(s: &Services) {
-    for c in companies(s) {
-        let location_of_hq = read_field!(c.record(), location_of_hq);
+    for c in CompanyRef::iterate(s) {
+        // SAFETY: A live company's member; one field-sized load.
+        let location_of_hq = unsafe { c.location_of_hq().read() };
         if location_of_hq == TileIndex::from_base(0)
             || (version_before(SaveLoadVersion::SLV_4)
                 && location_of_hq == TileIndex::from_base(0xFFFF))
         {
-            write_field!(c.record(), location_of_hq, TileIndex::INVALID_TILE);
+            // SAFETY: As above, one store.
+            unsafe { c.location_of_hq().write(TileIndex::INVALID_TILE) };
         }
     }
 }
@@ -100,8 +97,9 @@ pub extern "C" fn openttd_rust_afterload_company_headquarters(s: &Services) {
 /// The renewal head is overwritten, as the original does: an older savegame has no list.
 #[expect(unsafe_code, reason = "stores to the live records")]
 fn company_renewal(s: &Services, client_settings: Option<&CompanySettings>) {
-    for c in companies(s) {
-        write_field!(c.record(), renewal_head, std::ptr::null_mut());
+    for c in CompanyRef::iterate(s) {
+        // SAFETY: A live company's member; one field-sized store.
+        unsafe { c.renewal_head().write(std::ptr::null_mut()) };
         write_field!(c.settings(), engine_renew, false);
         write_field!(c.settings(), engine_renew_months, 6);
         write_field!(c.settings(), engine_renew_money, 100_000);
@@ -138,7 +136,7 @@ pub extern "C" fn openttd_rust_afterload_company_renewal(
 /// replaced, shall keep their old length. In all prior versions, just default to false.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
 fn company_renew_keep_length(s: &Services) {
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         write_field!(c.settings(), renew_keep_length, false);
     }
 }
@@ -152,7 +150,7 @@ pub extern "C" fn openttd_rust_afterload_company_renew_keep_length(s: &Services)
 
 /// `SLV_34`: savegames without livery information get the company colour for every scheme.
 fn company_livery_resets(s: &Services) {
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         reset_company_livery(c);
     }
 }
@@ -167,7 +165,7 @@ pub extern "C" fn openttd_rust_afterload_company_livery_resets(s: &Services) {
 /// The rail and road types each company can build.
 fn company_available_types(s: &Services) {
     let types = crate::type_availability::services(s);
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         c.set_avail_railtypes(crate::rail::get_company_rail_types(types, c.index(), true));
         c.set_avail_roadtypes(crate::road::availability::get_company_road_types(
             types,
@@ -186,7 +184,7 @@ pub extern "C" fn openttd_rust_afterload_company_available_types(s: &Services) {
 
 /// `SLV_31`'s company statement: economy years count from 0 instead of 1920.
 fn company_inaugurated_years(s: &Services) {
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         c.set_inaugurated_year(c.inaugurated_year() + EconomyTime::ORIGINAL_BASE_YEAR);
     }
 }
@@ -201,7 +199,7 @@ pub extern "C" fn openttd_rust_afterload_company_inaugurated_years(s: &Services)
 /// `SLV_104`: more companies ... an offer made to all eight was made to all.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
 fn company_bankrupt_asked(s: &Services) {
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         if read_field!(c.finances(), bankrupt_asked).base() == 0xFF {
             write_field!(
                 c.finances(),
@@ -222,7 +220,7 @@ pub extern "C" fn openttd_rust_afterload_company_bankrupt_asked(s: &Services) {
 /// `SLV_120`: the vehicle defaults, `old_vds`, moved from the game's settings to each company's.
 #[expect(unsafe_code, reason = "stores to the live records")]
 fn company_vehicle_defaults(s: &Services, old_vds: &VehicleDefaults) {
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         // SAFETY: The live record's settings, which `_old_vds` does not overlap; they are plain
         // values.
         unsafe { std::ptr::copy_nonoverlapping(old_vds, c.vehicle_defaults(), 1) };
@@ -243,7 +241,7 @@ pub extern "C" fn openttd_rust_afterload_company_vehicle_defaults(
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
 fn company_landscaping_limits(s: &Services) {
     let limits = s.settings().limits;
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         write_field!(
             c.finances(),
             terraform_limit,
@@ -268,7 +266,7 @@ pub extern "C" fn openttd_rust_afterload_company_landscaping_limits(s: &Services
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
 fn company_tree_limits(s: &Services) {
     let limits = s.settings().limits;
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         write_field!(
             c.finances(),
             tree_limit,
@@ -288,7 +286,7 @@ pub extern "C" fn openttd_rust_afterload_company_tree_limits(s: &Services) {
 /// product narrows to the member's 8 bits.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
 fn company_months_of_bankruptcy(s: &Services) {
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         let quarters = read_field!(c.finances(), months_of_bankruptcy);
         write_field!(c.finances(), months_of_bankruptcy, quarters.wrapping_mul(3));
     }
@@ -304,7 +302,7 @@ pub extern "C" fn openttd_rust_afterload_company_months_of_bankruptcy(s: &Servic
 /// `SLV_MAX_LOAN_FOR_COMPANY`: each company's maximum loan follows the economy's.
 #[expect(unsafe_code, reason = "field-sized access to the live records")]
 fn company_max_loans(s: &Services) {
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         write_field!(c.finances(), max_loan, COMPANY_MAX_LOAN_DEFAULT);
     }
 }
@@ -318,7 +316,7 @@ pub extern "C" fn openttd_rust_afterload_company_max_loans(s: &Services) {
 
 /// `SLV_COMPANY_INAUGURATED_PERIOD_V2`: the calendar year of starting each company.
 fn company_calendar_years(s: &Services) {
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         c.set_inaugurated_year_calendar(s.settings().starting_year());
     }
 }
@@ -335,7 +333,7 @@ pub extern "C" fn openttd_rust_afterload_company_calendar_years(s: &Services) {
 fn company_liveries(s: &Services) {
     // SAFETY: `company_identity` returns the process-lifetime company identity table.
     let identity = unsafe { &*(s.company_identity)() };
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         update_company_liveries(identity, c);
     }
 }
@@ -352,7 +350,7 @@ pub extern "C" fn openttd_rust_afterload_company_liveries(s: &Services) {
 /// that are not been used already, thus the `MIN_YEAR` (which is really nothing more than Zero,
 /// initialized value) test.
 fn scenario_company_years(s: &Services) {
-    for c in companies(s) {
+    for c in CompanyRef::iterate(s) {
         if c.inaugurated_year() != EconomyTime::MIN_YEAR {
             c.set_inaugurated_year(economy_year());
         }

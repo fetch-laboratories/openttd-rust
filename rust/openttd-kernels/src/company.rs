@@ -311,6 +311,10 @@ impl CompanyRef {
     ) -> Option<Self> {
         crate::company_base::get_if_valid(s, index).map(Self)
     }
+    /// `Company::Iterate()`, as [`crate::company_base::iterate`].
+    pub(crate) fn iterate(s: &(impl CompanyPoolSource + ?Sized)) -> impl Iterator<Item = Self> {
+        crate::company_base::iterate(s, 0).map(Self)
+    }
     /// The record.
     pub(crate) fn record(self) -> *mut crate::company_base::Company {
         self.0
