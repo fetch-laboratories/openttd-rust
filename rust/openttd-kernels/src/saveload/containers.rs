@@ -246,6 +246,7 @@ fn calc_len(
 /// `SlStorageHelper::SlSaveLoadMember`.
 fn save_load_member(
     services: &OpenTTDSaveLoadServices,
+    helper: Storage<'_>,
     cmd: SaveLoadType,
     item: *mut c_void,
     conv: VarType,
@@ -253,7 +254,11 @@ fn save_load_member(
     match cmd {
         SaveLoadType::SL_VAR => save_load_conv(services, item, conv),
         SaveLoadType::SL_REF => save_load_ref(services, item, conv),
-        SaveLoadType::SL_STDSTR => std_string(services, item, conv),
+        SaveLoadType::SL_STDSTR => match helper {
+            // An element of the `Vec<Vec<u8>>` a Rust table addresses.
+            Storage::RustVector(_) => super::object::rust_string(services, item.cast(), conv),
+            _ => std_string(services, item, conv),
+        },
         _ => not_reached(services),
     }
 }
@@ -276,7 +281,9 @@ fn save_load(
         SaveLoadAction::SLA_SAVE => {
             write_simple_gamma(helper.size(storage));
 
-            helper.for_each(storage, |item| save_load_member(services, cmd, item, conv))
+            helper.for_each(storage, |item| {
+                save_load_member(services, helper, cmd, item, conv)
+            })
         }
 
         SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
@@ -323,14 +330,14 @@ fn save_load(
             // Load each value and push to the end of the storage.
             for _ in 0..length {
                 let data = helper.emplace_back(storage)?;
-                save_load_member(services, cmd, data, conv)?;
+                save_load_member(services, helper, cmd, data, conv)?;
             }
             Ok(())
         }
 
-        SaveLoadAction::SLA_PTRS => {
-            helper.for_each(storage, |item| save_load_member(services, cmd, item, conv))
-        }
+        SaveLoadAction::SLA_PTRS => helper.for_each(storage, |item| {
+            save_load_member(services, helper, cmd, item, conv)
+        }),
 
         SaveLoadAction::SLA_NULL => {
             helper.clear(storage);
@@ -413,7 +420,8 @@ pub(super) fn ref_vector(
     save_load(services, helper, vector, conv, SaveLoadType::SL_REF)
 }
 
-/// `Vec<T>`'s operations, for the vectors of a Rust table, whose elements are integers.
+/// `Vec<T>`'s operations, for the vectors of a Rust table, whose elements are integers or
+/// strings (`Vec<u8>`).
 /// `vector` addresses a live `Vec<T>` that no other borrow reaches while the codec works on
 /// it; each operation's borrow ends before it returns.
 #[derive(Clone, Copy)]
@@ -554,7 +562,7 @@ fn rust_ref_list(services: &OpenTTDSaveLoadServices, conv: VarType) -> RustRefLi
 }
 
 /// The `Vec` of the integer memory type of `conv` for a Rust table, or none for another
-/// type: a Rust table holds no string vector.
+/// type.
 fn rust_integer_vector(conv: VarType) -> Option<RustVector> {
     Some(match mem_type(conv) {
         VarTypes::SLE_VAR_I8 => VecOps::<i8>::of(),
@@ -625,19 +633,18 @@ pub(super) fn vector(
         return save_load(services, helper, vector, conv, SaveLoadType::SL_VAR);
     }
     match mem_type(conv) {
-        VarTypes::SLE_VAR_STR if !rust => {
+        VarTypes::SLE_VAR_STR => {
             // Strings are a length-prefixed field type in the savegame table format, these
             // may not be directly stored in another length-prefixed container type. This is
             // permitted for load-related actions, because invalid fields of this type are
             // present from SLV_COMPANY_ALLOW_LIST up to SLV_COMPANY_ALLOW_LIST_V2.
             native_assert!(action() != SaveLoadAction::SLA_SAVE);
-            save_load(
-                services,
-                Storage::Vector(&containers(services).vector_string),
-                vector,
-                conv,
-                SaveLoadType::SL_STDSTR,
-            )
+            let helper = if rust {
+                Storage::RustVector(VecOps::<Vec<u8>>::of())
+            } else {
+                Storage::Vector(&containers(services).vector_string)
+            };
+            save_load(services, helper, vector, conv, SaveLoadType::SL_STDSTR)
         }
         // `SLE_VAR_BL` is not supported.
         _ => not_reached(services),

@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, station, industry, object, cargo payment, engine, group and order conversions, which AfterLoadGame calls behind each one's version gate (the group-number and order-backup ones test their own). */
+/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, station, industry, object, cargo payment, engine, company, group and order conversions, which AfterLoadGame calls behind each one's version gate (the company-face, group-number and order-backup ones test their own). */
 #ifndef RUST_AFTERLOAD_FFI_H
 #define RUST_AFTERLOAD_FFI_H
 #include "services_ffi.h"
@@ -17,6 +17,8 @@ enum : uint8_t {
 extern "C" {
 void openttd_rust_after_load_stations(const OpenTTDSharedServices *);
 void openttd_rust_move_buoys_to_waypoints(const OpenTTDOrdersLeaves *);
+/* AfterLoadCompanyStats, which the cache check calls too. */
+void openttd_rust_after_load_company_stats(const OpenTTDSharedServices *);
 void openttd_rust_afterload_airport_animation_frame(const OpenTTDSharedServices *);
 void openttd_rust_afterload_airport_rotation(const OpenTTDSharedServices *);
 void openttd_rust_afterload_airport_sizes(const OpenTTDSharedServices *);
@@ -28,6 +30,7 @@ const char *openttd_rust_afterload_canal_water_class(const OpenTTDSharedServices
 void openttd_rust_afterload_canal_owner(const OpenTTDSharedServices *);
 void openttd_rust_afterload_clean_loading_queues(const OpenTTDSharedServices *);
 void openttd_rust_afterload_count_objects();
+void openttd_rust_afterload_company_faces(const OpenTTDSharedServices *);
 void openttd_rust_afterload_convert_town_owner(const OpenTTDSharedServices *);
 void openttd_rust_afterload_engine_company_avail(const OpenTTDEngineCapabilitiesServices *);
 void openttd_rust_afterload_engine_flags(const OpenTTDEngineCapabilitiesServices *);

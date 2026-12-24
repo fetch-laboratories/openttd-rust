@@ -47,7 +47,6 @@ struct RoadTestTables {
 		VEHICLE_UNUSED(vehicle, base_viewport);
 		VEHICLE_UNUSED(vehicle, destroy);
 		VEHICLE_UNUSED(vehicle, length_changed);
-		VEHICLE_UNUSED(vehicle, pathfinding_result);
 		VEHICLE_UNUSED(vehicle, play_sound);
 		VEHICLE_UNUSED(vehicle, play_vehicle_sound);
 		VEHICLE_UNUSED(vehicle, visits);
@@ -55,7 +54,6 @@ struct RoadTestTables {
 		ground.physics = &physics;
 		physics.vehicle = &physics_vehicle;
 		VEHICLE_UNUSED(shared, depot_index);
-		VEHICLE_UNUSED(shared, bridge_speed);
 		VEHICLE_UNUSED(leaves, build_road_context);
 		leaves.ground = &ground;
 		leaves.shared = &shared;

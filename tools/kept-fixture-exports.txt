@@ -46,11 +46,13 @@ openttd_rust_road_path_clear | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_get | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_pop | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_replace | tools/migration/windows-abi.cpp | #656
+openttd_rust_road_stop_leave | tools/simulation/cargo-pool-fixture.hpp | #634
 openttd_rust_road_stop_new | tools/migration/windows-abi/road.inc | #736
 openttd_rust_roadstop_cache | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_saveload_chunk_entry | src/tests/session.cpp | #669
 openttd_rust_saveload_load_chunk | tools/simulation/saveload-codec-console.hpp | #1351
 openttd_rust_saveload_save_chunk | tools/simulation/saveload-codec-console.hpp | #1351
+openttd_rust_ship_find_depot | tools/migration/windows-abi/ship.inc | #656
 openttd_rust_ship_path_get | tools/migration/windows-abi/ship.inc | #656
 openttd_rust_ship_path_push | tools/migration/windows-abi/ship.inc | #656
 openttd_rust_ship_path_size | tools/migration/windows-abi/ship.inc | #656
@@ -59,6 +61,7 @@ openttd_rust_signal_inspect | tools/simulation/signals-console.cpp | #565
 openttd_rust_signal_workset_probe | tools/simulation/signals-console.cpp | #565
 openttd_rust_station_acceptance | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_station_cargo_list_reserve | tools/simulation/orders-console.cpp | #736
+openttd_rust_station_cargo_list_truncate | tools/simulation/cargo-pool-fixture.hpp | #634
 openttd_rust_station_delete_oilrig | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_station_queue_push | src/tests/station_service.cpp | #634
 openttd_rust_station_queue_push | tools/simulation/vehicle-record-fixture.hpp | #634
@@ -67,6 +70,8 @@ openttd_rust_station_spec_cache | tools/simulation/station-spec-fixture.hpp | #6
 openttd_rust_story_storage | tools/simulation/objectives-console.cpp | #736
 openttd_rust_subsidy_delete_with | tools/simulation/subsidies-console.inc | #635
 openttd_rust_train_reservation_free | src/tests/train.cpp | #656
+openttd_rust_vehicle_cargo_list_truncate | tools/simulation/cargo-pool-fixture.hpp | #656
+openttd_rust_vehicle_set_next | tools/simulation/vehicle-record-fixture.hpp | #656
 openttd_rust_visual_show | tools/simulation/fleet-console.cpp | #656
 openttd_rust_visual_update | tools/simulation/fleet-console.cpp | #656
 openttd_rust_water_destroy | tools/migration/windows-abi/ship.inc | #736

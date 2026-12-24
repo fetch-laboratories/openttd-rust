@@ -87,7 +87,7 @@ impl SchedulerServices {
         // SAFETY: Each table link is a process-lifetime table.
         unsafe { &*self.aircraft }
     }
-    fn disaster(&self) -> &disaster::Services {
+    pub(crate) fn disaster(&self) -> &disaster::Services {
         // SAFETY: As `aircraft`.
         unsafe { &*self.disaster }
     }
@@ -296,8 +296,7 @@ fn run_economy_vehicle_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
                     // Note: MarkDirty also invalidates the palette, which is the meaning of bit 1.
                     // So, nothing special there.
                     if callback != 0 {
-                        let maintenance = crate::vehicle::maintenance::Services::of(vs);
-                        svc!(COUNTED, maintenance.mark_dirty, v.first());
+                        vehicle_base::mark_dirty(v.first(), s);
                     }
 
                     if callback & !3 != 0 {

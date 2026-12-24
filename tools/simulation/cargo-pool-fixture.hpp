@@ -7,7 +7,8 @@
  * and FixtureNewPayment are `new`, FixtureDeletePacket and FixtureDeletePayment `delete`,
  * FixtureCanAllocatePackets and FixtureCanAllocatePayment CanAllocateItem, FixtureLoadPacket
  * CargoPacket::UpdateLoadingTile, FixturePacketSource and FixturePacketPeriods its getters,
- * FixtureRoadStops RoadStop::Iterate and FixtureStopEntry RoadStop::GetEntry. The candidate's
+ * FixtureRoadStops RoadStop::Iterate, FixtureStopEntry RoadStop::GetEntry, FixtureLeaveStop
+ * RoadStop::Leave, and FixtureTruncateCargo empties a vehicle's or a station's cargo list. The candidate's
  * production functions serve wherever C++ has one. The header retires with its last user (#634).
  */
 #ifndef CARGO_POOL_FIXTURE_HPP
@@ -25,6 +26,8 @@ struct FixtureEntry {
 #include "rust/pool.hpp"
 #include "rust/services_ffi.h"
 #include "rust/vehicle_services.h"
+#include "rust/road_stop_ffi.h"
+#include "roadveh.h"
 extern "C" {
 void openttd_test_cargo_packet_delete(CargoPacket *);
 CargoPayment *openttd_test_cargo_payment_new(const OpenTTDSharedServices *, OpenTTDVehicle *);
@@ -56,6 +59,9 @@ inline FixtureEntry FixtureStopEntry(const RoadStop *rs, DiagDirection dir)
 	const OpenTTDRoadStopEntry &entry = dir >= DIAGDIR_SW ? rs->entries->west : rs->entries->east;
 	return {entry.length, entry.occupied};
 }
+inline void FixtureLeaveStop(RoadStop *, RoadVehicle *v) { openttd_rust_road_stop_leave(&GetRustSharedServices(), RustVehicle(v), v->GetRustState()); }
+inline void FixtureTruncateCargo(const VehicleCargoList &cargo) { openttd_rust_vehicle_cargo_list_truncate(cargo.RustOwner(), UINT_MAX); }
+inline void FixtureTruncateCargo(StationCargoList &cargo) { openttd_rust_station_cargo_list_truncate(cargo.RustOwner(), CargoStorageServices(), UINT_MAX); }
 #else
 using RoadStopStatusFlag = RoadStop::RoadStopStatusFlag;
 inline bool FixtureCanAllocatePackets(size_t count = 1) { return CargoPacket::CanAllocateItem(count); }
@@ -70,5 +76,7 @@ inline CargoPayment *FixtureNewPayment(Vehicle *front) { return new CargoPayment
 inline void FixtureDeletePayment(CargoPayment *payment) { delete payment; }
 inline auto FixtureRoadStops() { return RoadStop::Iterate(); }
 inline FixtureEntry FixtureStopEntry(const RoadStop *rs, DiagDirection dir) { return {rs->GetEntry(dir).GetLength(), rs->GetEntry(dir).GetOccupied()}; }
+inline void FixtureLeaveStop(RoadStop *rs, RoadVehicle *v) { rs->Leave(v); }
+template <class T> void FixtureTruncateCargo(T &cargo) { cargo.Truncate(); }
 #endif
 #endif /* CARGO_POOL_FIXTURE_HPP */

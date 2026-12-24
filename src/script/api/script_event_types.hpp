@@ -19,6 +19,7 @@
 #include "../../story_type.h"
 #include "../../subsidy_type.h"
 #include "../../vehicle_type.h"
+#include "../../rust/script_engine_ffi.h"
 
 /**
  * Event Vehicle Crash, indicating a vehicle of yours is crashed.
@@ -270,14 +271,14 @@ public:
 	 *  returns the first/main.
 	 * @return The cargo-type of the engine.
 	 */
-	CargoType GetCargoType();
+	CargoType GetCargoType() { return openttd_rust_script_engine_preview_cargo_type(&GetRustScriptHostServices(), this->engine.base()); }
 
 	/**
 	 * Get the capacity of the offered engine. In case it can transport multiple cargoes, it
 	 *  returns the first/main.
 	 * @return The capacity of the engine.
 	 */
-	int32_t GetCapacity();
+	int32_t GetCapacity() { return openttd_rust_script_engine_preview_capacity(&GetRustScriptHostServices(), this->engine.base()); }
 
 	/**
 	 * Get the maximum speed of the offered engine.
@@ -286,20 +287,20 @@ public:
 	 *       This is mph / 1.6, which is roughly km/h.
 	 *       To get km/h multiply this number by 1.00584.
 	 */
-	int32_t GetMaxSpeed();
+	int32_t GetMaxSpeed() { return openttd_rust_script_engine_preview_max_speed(&GetRustScriptHostServices(), this->engine.base()); }
 
 	/**
 	 * Get the new cost of the offered engine.
 	 * @return The new cost the engine has.
 	 */
-	Money GetPrice();
+	Money GetPrice() { return openttd_rust_script_engine_preview_price(&GetRustScriptHostServices(), this->engine.base()); }
 
 	/**
 	 * Get the running cost of the offered engine.
 	 * @return The running cost of the vehicle per economy-year.
 	 * @see \ref ScriptEconomyTime
 	 */
-	Money GetRunningCost();
+	Money GetRunningCost() { return openttd_rust_script_engine_preview_running_cost(&GetRustScriptHostServices(), this->engine.base()); }
 
 	/**
 	 * Get the type of the offered engine.
@@ -308,7 +309,7 @@ public:
 #ifdef DOXYGEN_API
 	ScriptVehicle::VehicleType GetVehicleType();
 #else
-	int32_t GetVehicleType();
+	int32_t GetVehicleType() { return static_cast<int32_t>(openttd_rust_script_engine_preview_vehicle_type(&GetRustScriptHostServices(), this->engine.base())); }
 #endif /* DOXYGEN_API */
 
 	/**
@@ -325,7 +326,7 @@ private:
 	 * Check whether the engine from this preview is still valid.
 	 * @return True iff the engine is still valid.
 	 */
-	bool IsEngineValid() const;
+	bool IsEngineValid() const { return openttd_rust_script_engine_preview_is_engine_valid(&GetRustScriptHostServices(), this->engine.base()) != 0; }
 };
 
 /**

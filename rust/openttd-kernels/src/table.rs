@@ -7,7 +7,9 @@
 
 //! Tables of `src/table` and the build's generated `table` headers.
 
+pub(crate) mod bridge_land;
 pub(crate) mod cargo_const;
+pub(crate) mod company_face;
 pub(crate) mod engines;
 pub(crate) mod object_land;
 pub(crate) mod pricebase;

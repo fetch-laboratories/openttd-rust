@@ -243,8 +243,8 @@ TEST_CASE("Station service - loading facade keeps list node identity")
 	RustStationLoadingQueue queue(owner.get());
 	/* The facade converts between a vehicle and its record. */
 	REQUIRE(Vehicle::CanAllocateItem(3));
-	const auto first = std::make_unique<Vehicle>(VEH_EFFECT), second = std::make_unique<Vehicle>(VEH_EFFECT), third = std::make_unique<Vehicle>(VEH_EFFECT);
-	Vehicle *a = first.get(), *b = second.get(), *c = third.get();
+	const struct Shells { ~Shells() { _vehicle_pool.CleanPool(); } } shells;
+	Vehicle *a = new Vehicle(VEH_EFFECT), *b = new Vehicle(VEH_EFFECT), *c = new Vehicle(VEH_EFFECT);
 	for (Vehicle *v : {a, b, a, c}) openttd_rust_station_queue_push(owner.get(), v->record);
 	auto retained = queue.begin();
 	++retained;

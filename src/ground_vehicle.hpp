@@ -71,16 +71,6 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	bool IsChainInDepot() const override;
 
 	/**
-	 * Common code executed for crashed ground vehicles
-	 * @param flooded was this vehicle flooded?
-	 * @return number of victims
-	 */
-	uint Crash(bool flooded) override
-	{
-		return openttd_rust_ground_crash(&GetRustGroundPhysicsServices(), this->record, flooded);
-	}
-
-	/**
 	 * Calculates the total slope resistance for this vehicle.
 	 * @return Slope resistance.
 	 */

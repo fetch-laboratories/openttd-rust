@@ -561,11 +561,15 @@ function ProbeAll(who, free) {
 	ProbeLists(who);
 	ProbeInfrastructure(who);
 	ProbeTownTiles(who);
+	ProbeEngines(who);
+	/* The AI API leaves the engine control calls out. */
+	local control = "DisableForCompany" in ApiEngine;
 	local mode = ApiTestMode();
 	ProbeCommands(who + ".test", free);
 	ProbeRail(who + ".test", rail);
 	ProbeRoad(who + ".test", road);
 	ProbeWater(who + ".test", water);
+	if (control) ProbeEngineControl(who + ".test");
 	mode = null;
 	ProbeCommands(who + ".exec", free);
 	Command(who + ".exec", "rail-level", function() : (rail) { return ApiTile.LevelTiles(rail, rail + 8 + 7 * ApiMap.GetMapSizeX()); });
@@ -576,6 +580,7 @@ function ProbeAll(who, free) {
 	ProbeWater(who + ".exec", water);
 	ProbeRoadBridge(who + ".exec");
 	ProbeDefaultStation(who + ".exec");
+	if (control) ProbeEngineControl(who + ".exec");
 	ProbeLists(who + ".after");
 	ProbeInfrastructure(who + ".after");
 	ProbeTiles(who + ".after");

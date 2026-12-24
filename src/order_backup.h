@@ -26,7 +26,6 @@ struct OrderBackup {
 	static void ResetUser(uint32_t user);
 	static void Reset(TileIndex tile = INVALID_TILE, bool from_gui = true);
 
-	static void ClearVehicle(const Vehicle *v);
 };
 
 #endif /* ORDER_BACKUP_H */

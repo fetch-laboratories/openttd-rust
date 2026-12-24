@@ -146,6 +146,14 @@ pub const SPR_ROAD_DEPOT: SpriteID = 1408;
 pub const SPR_FLAT_GRASS_TILE: SpriteID = 3981;
 /// `PAL_NONE`.
 pub const PAL_NONE: PaletteID = 0;
+/// Sets bridge or structure to brown (e.g. cantilever bridge) (`PALETTE_TO_STRUCT_BROWN`).
+pub const PALETTE_TO_STRUCT_BROWN: PaletteID = 796;
+/// Sets bridge or structure to red (e.g. concrete and cantilever bridge) (`PALETTE_TO_STRUCT_RED`).
+pub const PALETTE_TO_STRUCT_RED: PaletteID = 798;
+/// Sets the suspension bridge to concrete, also other structures use it (`PALETTE_TO_STRUCT_CONCRETE`).
+pub const PALETTE_TO_STRUCT_CONCRETE: PaletteID = 800;
+/// Sets the bridge colour to yellow (suspension and tubular) (`PALETTE_TO_STRUCT_YELLOW`).
+pub const PALETTE_TO_STRUCT_YELLOW: PaletteID = 801;
 /// Number of bits for the sprite number (`SPRITE_WIDTH`).
 pub const SPRITE_WIDTH: u8 = 24;
 

@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file company_identity_adapter.cpp The company identity and face tables over native records. */
+/** @file company_identity_adapter.cpp The company identity table over native records. */
 #include "../stdafx.h"
 #include "../company_base.h"
 #include "../company_func.h"
@@ -24,37 +24,16 @@ static_assert(to_underlying(EngineMiscFlag::RailIsMU) == 2 && to_underlying(Engi
 static_assert(to_underlying(FaceVarType::Sprite) == 0 && to_underlying(FaceVarType::Palette) == 1 && to_underlying(FaceVarType::Toggle) == 2);
 #include "company_identity_services.h"
 static void OPENTTD_RUST_CALL Identity_build_owner_legend() noexcept { BuildOwnerLegend(); }
-const OpenTTDFaceServices &GetRustFaceServices() noexcept
-{
-	static const OpenTTDFaceServices services{
-	.at = Face_at,
-	.bits = Face_bits,
-	.count = Face_count,
-	.data = Face_data,
-	.length = Face_length,
-	.offset = Face_offset,
-	.set_style = Face_set_style,
-	.set_style_label = Face_set_style_label,
-	.spec = Face_spec,
-	.style = Face_style,
-	.type = Face_type,
-	.valid_values = Face_valid_values,
-	.vars = Face_vars,
-	};
-	return services;
-}
 const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept
 {
 	static const OpenTTDCompanyIdentityServices services{
 	.capabilities = &GetRustEngineCapabilitiesServices(),
 	.commands = &GetRustCommandServices(),
-	.faces = &GetRustFaceServices(),
 	.groups = &FleetGroupServices(),
 	.randomizer = &_random,
 	.shared = &GetRustSharedServices(),
 	.admin_update = Identity_admin_update,
 	.build_owner_legend = Identity_build_owner_legend,
-	.face = Identity_face,
 	.objects = []() noexcept { return &GetRustObjectServices(); },
 	.pool = &_company_pool.descriptor,
 	};

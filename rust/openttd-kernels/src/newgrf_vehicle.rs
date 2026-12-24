@@ -635,17 +635,6 @@ fn position_helper(v: VehicleRef, consecutive: bool) -> u32 {
         | (u32::from(chain_before) + u32::from(chain_after) + u32::from(consecutive)) << 16
 }
 
-/// `std::max_element`: the index of the first greatest element of a non-empty array.
-fn max_element(values: &[u8]) -> usize {
-    let mut best = 0;
-    for (i, &value) in values.iter().enumerate().skip(1) {
-        if value > values[best] {
-            best = i;
-        }
-    }
-    best
-}
-
 /// `cs->weight`, as the original's `int` operand.
 fn weight(cs: crate::cargotype::CargoSpecRef) -> u32 {
     u32::from(cs.weight())
@@ -807,7 +796,7 @@ unsafe fn vehicle_get_variable(
                 }
 
                 /* Pick the most common cargo type */
-                let cargo_it = max_element(&common_cargoes);
+                let cargo_it = crate::math::max_element(&common_cargoes);
                 /* Return INVALID_CARGO if nothing is carried */
                 let common_cargo_type = if common_cargoes[cargo_it] == 0 {
                     CargoType::INVALID_CARGO.base()
@@ -832,7 +821,7 @@ unsafe fn vehicle_get_variable(
                 }
 
                 /* Pick the most common subcargo type*/
-                let subtype_it = max_element(&common_subtypes);
+                let subtype_it = crate::math::max_element(&common_subtypes);
                 /* Return UINT8_MAX if nothing is carried */
                 let common_subtype = if common_subtypes[subtype_it] == 0 {
                     u8::MAX

@@ -31,7 +31,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Collection, Generator
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple, NotRequired, TypedDict, cast
@@ -677,6 +677,28 @@ def _chain_indices(steps: list[Step], order: list[int]) -> tuple[int, int] | Non
     return rust_index, force_warn_index
 
 
+# How long a wait on the main thread can hide a stop signal.
+WAIT_SLICE = 0.25
+
+
+def wait_until(ended: Callable[[float], bool]) -> None:
+    """Wait on the main thread in short slices until ENDED, given a slice's
+    seconds, says so.
+
+    Python runs a signal handler on the main thread only, and a wait without a
+    timeout does not wake for one when the signal lands on a worker thread or
+    just before the wait starts: the stop was then lost until a step ended
+    (#1357)."""
+    while not ended(WAIT_SLICE):
+        pass
+
+
+def result(future: Future[Outcome]) -> Outcome:
+    """A step's outcome, or what it raised, waited for with wait_until()."""
+    wait_until(lambda seconds: bool(wait([future], seconds).done))
+    return future.result()
+
+
 def _wait_rust_gate(
     pool: ThreadPoolExecutor,
     future: Future[Outcome],
@@ -684,10 +706,10 @@ def _wait_rust_gate(
 ) -> None:
     if chain_done is not None:
         done, outcomes = chain_done
-        done.wait()
+        wait_until(done.wait)
         rust = outcomes[0] if outcomes else None
     else:
-        rust = future.result()
+        rust = result(future)
     if rust and not rust.passed:
         halt(pool)
 
@@ -747,7 +769,7 @@ def _run_pool(
                 pool, futures[order[0]], (rust_done, rust_outcome) if chain else None
             )
         outcomes = {
-            index: None if future.cancelled() else future.result()
+            index: None if future.cancelled() else result(future)
             for index, future in futures.items()
         }
         outcomes.update(extra)

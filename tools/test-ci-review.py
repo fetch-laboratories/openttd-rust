@@ -2501,6 +2501,20 @@ class ReviewerTests(unittest.TestCase):
     """ci.py reviewer: the review row's call within the review limits (#1091)."""
 
     URL = "https://github.com/example/fork/pull/170"
+    # A role table of the tests' own, so that the real one may name any model
+    # (#1357). The hosts differ, which shows that a call reads its own column.
+    TEAM = (
+        "| Role | Under Claude Code root | Under Codex root |\n"
+        "| --- | --- | --- |\n"
+        "| Planning | `claude-planner`, medium | `gpt-planner`, low |\n"
+        "| Independent review | `claude-reviewer`, high | `gpt-reviewer`, xhigh |\n"
+    )
+
+    def fixture_row(self) -> dict[str, tuple[str, str]]:
+        with tempfile.TemporaryDirectory() as directory:
+            team = Path(directory) / "team.md"
+            team.write_text(self.TEAM)
+            return review_start.review_row(team)
 
     def report(
         self,
@@ -2549,6 +2563,7 @@ class ReviewerTests(unittest.TestCase):
         with (
             patch.object(status_comment, "gh", side_effect=gh),
             patch.object(review_start, "LEDGER", ledger),
+            patch.object(review_start, "review_row", return_value=self.fixture_row()),
             patch.dict(os.environ, {"CLAUDECODE": "1"}),
             patch(
                 "sys.argv",
@@ -2564,16 +2579,30 @@ class ReviewerTests(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_the_review_row_comes_from_the_role_table(self) -> None:
-        row = review_start.review_row()
-        self.assertEqual(set(row.values()), {("gpt-6.2-sol", "high")})
+        row = self.fixture_row()
+        claude, codex = ("claude-reviewer", "high"), ("gpt-reviewer", "xhigh")
         self.assertEqual(
-            review_start.target("gpt-6.2-sol", "high"),
+            row, {"Under Claude Code root": claude, "Under Codex root": codex}
+        )
+        with patch.object(review_start, "review_row", return_value=row):
+            self.assertEqual(review_start.own_row({"CLAUDECODE": "1"}), claude)
+            self.assertEqual(review_start.own_row({}), codex)
+        self.assertEqual(
+            review_start.target(*codex),
             {
                 "providerInstanceId": "codex",
-                "model": "gpt-6.2-sol",
-                "options": {"reasoningEffort": "high"},
+                "model": "gpt-reviewer",
+                "options": {"reasoningEffort": "xhigh"},
             },
         )
+
+    def test_the_real_role_table_has_a_known_model_under_every_host(self) -> None:
+        """Whichever model it names: only a cell that cannot be read fails."""
+        row = review_start.review_row()
+        self.assertTrue(row)
+        for host, (model, effort) in row.items():
+            with self.subTest(host):
+                self.assertEqual(review_start.target(model, effort)["model"], model)
 
     def test_gemini_models_map_to_antigravity_with_thought_level(self) -> None:
         self.assertEqual(
@@ -2605,13 +2634,19 @@ class ReviewerTests(unittest.TestCase):
             code, out, err = self.run_reviewer([], "behaviour", ledger=Path(directory))
             self.assertEqual(code, 0, err)
             call = json.loads(out)
-            self.assertEqual(call["target"]["model"], "gpt-6.2-sol")
-            self.assertEqual(call["target"]["providerInstanceId"], "codex")
+            self.assertEqual(
+                call["target"],
+                {
+                    "providerInstanceId": "claudeAgent",
+                    "model": "claude-reviewer",
+                    "options": {"effort": "high"},
+                },
+            )
             self.assertEqual(call["isolation"], "worktree")
             self.assertEqual(
                 call["task"],
                 f"Review PR {self.URL} under `docs/review-brief.md` for behaviour. You are "
-                "/root/review-170-behaviour, on gpt-6.2-sol at high effort. Review the whole PR.",
+                "/root/review-170-behaviour, on claude-reviewer at high effort. Review the whole PR.",
             )
             # The start is counted before its report lands: a second is refused.
             code, _, err = self.run_reviewer([], "behaviour", ledger=Path(directory))
@@ -2627,7 +2662,8 @@ class ReviewerTests(unittest.TestCase):
             self.assertEqual(code, 0, err)
             task = json.loads(out)["task"]
             self.assertIn(
-                "You are /root/review-170-recheck, on gpt-6.2-sol at high effort.", task
+                "You are /root/review-170-recheck, on claude-reviewer at high effort.",
+                task,
             )
             self.assertIn("commits aaa bbb against the findings in", task)
             self.assertIn("#issuecomment-1000 ", task)
@@ -2789,7 +2825,7 @@ class ReviewerTests(unittest.TestCase):
             self.assertEqual(
                 json.loads(out)["task"],
                 f"Do a records review of PR {self.URL} under `docs/review-brief.md`. "
-                "You are /root/review-170-records-porting, on gpt-6.2-sol at high "
+                "You are /root/review-170-records-porting, on claude-reviewer at high "
                 "effort. Judge the cleanup records and `unsafe_code` items the "
                 "commits c1 c2 change and any other cleanup record or `unsafe_code` "
                 "item still pending at the reviewed head.",

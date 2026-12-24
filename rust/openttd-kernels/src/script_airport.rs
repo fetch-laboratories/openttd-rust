@@ -5,20 +5,17 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file script_enginelist.cpp Implementation of ScriptEngineList and friends. */
+//! Everything to query and build airports (`script_airport.hpp`): the plane types the engine
+//! queries return.
 
-#include "../../stdafx.h"
-#include "script_enginelist.hpp"
-#include "../../engine_base.h"
-
-#include "../../safeguards.h"
-
-ScriptEngineList::ScriptEngineList(ScriptVehicle::VehicleType vehicle_type)
-{
-	EnforceDeityOrCompanyModeValid_Void();
-	bool is_deity = ScriptCompanyMode::IsDeity();
-	::CompanyID owner = ScriptObject::GetCompany();
-	for (const Engine *e : Engine::IterateType((::VehicleType)vehicle_type)) {
-		if (is_deity || e->Record().company_avail.Test(owner)) this->AddItem(e->index.base());
-	}
+/// `ScriptAirport::PlaneType`: the types of planes, over the enum's signed `int`. These values
+/// represent part of the in-game values, which are not defined in an enum: an aircraft
+/// engine's `subtype`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlaneType(i32);
+crate::enum_type::impl_underlying!(PlaneType, i32; from_underlying);
+impl PlaneType {
+    /// An invalid `PlaneType`.
+    pub const PT_INVALID: Self = Self(-1);
 }

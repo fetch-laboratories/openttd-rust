@@ -9,7 +9,7 @@ static void CompanyIdentityInspect()
 {
 	CompanyControlInspect();
 	for (const Company *c : Company::Iterate()) {
-		fmt::print(stderr, "COMPANY-IDENTITY record {} {} {} {} {} {} {}\n", c->index.base(), to_underlying(CompanyMembers(c).colour), CompanyMembers(c).name_1, CompanyMembers(c).name_2, CompanyMembers(c).president_name_1, CompanyMembers(c).president_name_2, c->face.bits);
+		fmt::print(stderr, "COMPANY-IDENTITY record {} {} {} {} {} {} {}\n", c->index.base(), to_underlying(CompanyMembers(c).colour), CompanyMembers(c).name_1, CompanyMembers(c).name_2, CompanyMembers(c).president_name_1, CompanyMembers(c).president_name_2, CompanyMembers(c).face.bits);
 		for (uint scheme = 0; scheme < LS_END; scheme++) {
 			const Livery &l = CompanyMembers(c).livery[scheme];
 			fmt::print(stderr, "COMPANY-IDENTITY livery {} {} {} {} {}\n", c->index.base(), scheme, l.in_use.base(), to_underlying(l.colour1), to_underlying(l.colour2));

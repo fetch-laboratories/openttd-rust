@@ -72,8 +72,12 @@ impl AdviceType {
     pub const RefitFailed: Self = Self(3);
     /// The train got stuck and needs to be unstuck manually.
     pub const TrainStuck: Self = Self(4);
+    /// The vehicle has become lost.
+    pub const VehicleLost: Self = Self(5);
     /// The vehicle is starting to get old.
     pub const VehicleOld: Self = Self(6);
+    /// The vehicle is costing you money.
+    pub const VehicleUnprofitable: Self = Self(7);
     /// The vehicle is waiting in the depot.
     pub const VehicleWaiting: Self = Self(8);
     /// No advice type.

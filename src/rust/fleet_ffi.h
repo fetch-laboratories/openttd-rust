@@ -47,14 +47,9 @@ extern "C" {
 FleetRenewFields *openttd_rust_fleet_renew_create();
 void openttd_rust_fleet_renew_destroy(FleetRenewFields *);
 RustPoolCore *openttd_rust_group_pool();
-uint16_t openttd_rust_fleet_engine_count(const GroupStatistics *, uint16_t);
 const GroupStatistics *openttd_rust_fleet_statistics_get(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
 void openttd_rust_fleet_update_children();
-void openttd_rust_fleet_count_vehicle(const OpenTTDFleetGroupServices *, OpenTTDVehicle *, int32_t);
-void openttd_rust_fleet_count_engine(const OpenTTDFleetGroupServices *, OpenTTDVehicle *, int32_t);
 void openttd_rust_fleet_update_afterload(const OpenTTDFleetGroupServices *);
-void openttd_rust_fleet_update_profits(const OpenTTDFleetGroupServices *);
-void openttd_rust_fleet_update_autoreplace(const OpenTTDFleetGroupServices *, uint8_t);
 uint16_t openttd_rust_fleet_create_group(const OpenTTDFleetGroupServices *, uint16_t, uint8_t, uint16_t, void *);
 void openttd_rust_fleet_delete_group(const OpenTTDFleetGroupServices *, uint16_t, uint16_t, void *);
 void openttd_rust_fleet_alter_group(const OpenTTDFleetGroupServices *, uint16_t, uint8_t, uint16_t, uint16_t, OpenTTDByteSpan, void *);

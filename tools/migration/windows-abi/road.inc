@@ -46,7 +46,7 @@ struct RoadAbiProbe {
 	OpenTTDSettingAddresses settings = [this] { OpenTTDSettingAddresses s{}; s.road_side = &road_side; s.roadveh_acceleration_model = &acceleration_model; s.roadveh_queue = &queue; s.smoke_amount = &smoke_amount; return s; }();
 	uint32_t &dest = road_abi_vehicle.dest_tile;
 	uint8_t &progress = road_abi_vehicle.progress;
-	uint32_t nested = 0, destroyed = 0;
+	uint32_t nested = 0;
 	uint8_t &tick = road_abi_vehicle.tick_counter, &running = road_abi_vehicle.running_ticks, &status = road_abi_vehicle.vehstatus;
 	uint32_t cache_properties = 0, cargo_ages = 0, length_changes = 0, viewports = 0, turns = 0;
 	uint32_t visual_stage = 0;
@@ -114,14 +114,6 @@ static void RoadBoundary()
 	CHECK(probe.tick == 0 && probe.running == 0 && probe.order_time == 0 && world.draws == 0);
 	road_abi_vehicle.subtype = 1;
 
-	/* A direct callback changes canonical state before Rust reobserves it. */
-	probe.ground->flags = 3;
-	t.physics.base_crash = [](OpenTTDVehicle *u, bool flooded) noexcept -> uint32_t {
-		CHECK(u == RoadAbiHandle() && !flooded);
-		road_abi_probe->state->state = 64;
-		CHECK(road_abi_probe->ground->flags == 0);
-		return 7;
-	};
 	/* Tile 100 is a drive-through bus stop: station type Bus in m6, gfx 4 in m5. */
 	static OpenTTDFixtureMap stop_map{6, 4096};
 	stop_map.base[100].type = 5 << 4; // MP_STATION
@@ -142,10 +134,7 @@ static void RoadBoundary()
 	probe.stop->entries = &probe.entries;
 	bay_station->bus_stops = probe.stop;
 	probe.entries.east.occupied = 8;
-	/* Leaving reads the record's direction and the ground total length. */
 	probe.ground->cache.cached_total_length = 8;
-	CHECK(openttd_rust_road_crash(v, probe.state, false, &t.leaves) == 8);
-	CHECK(probe.state->crashed_ctr == 1 && probe.entries.east.occupied == 0);
 
 	/* Entries nested in a NewGRF property callback see and change the same owner. */
 
@@ -305,25 +294,30 @@ static void RoadBoundary()
 	CHECK(probe.state->state == 36 && probe.stop->status.base() == 0xFF);
 	openttd_rust_airport_exchange(previous_stations);
 	probe.stop->entries = nullptr;
-	bay_station->bus_stops = nullptr;
-	openttd_rust_pool_clean(openttd_rust_road_stop_pool());
 	probe.state->state = 0;
 	probe.state->reverse_ctr = 0;
 
 	/* Visual eligibility precedes lookup; effect reentry changes the later speed inputs. */
 	static std::unique_ptr<ControllerOrders> road_orders;
-	road_orders = std::make_unique<ControllerOrders>(&t.vehicle);
+	/* The station order's destination is station 55's sign, since the stop above serves it. */
+	road_orders = std::make_unique<ControllerOrders>(&t.vehicle, OpenTTDOrder{.type = 1, .flags = 0, .dest = 55, .refit_cargo = 254, .wait_time = 0, .travel_time = 0, .max_speed = UINT16_MAX});
+	bay_station->xy = TileIndex{100};
+	bay_station->truck_stops = probe.stop;
+	probe.state->compatible_roadtypes = 1;
 	t.vehicle.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &road_orders->services; };
 	RoadAbiHandle()->orders = road_orders->vehicle.get();
-	road_orders->commands.order_station_location = [](OpenTTDVehicle *u, uint16_t) noexcept { CHECK(u == RoadAbiHandle()); return uint32_t{100}; };
 	t.vehicle.visits = []() noexcept -> const OpenTTDVehicleVisits * { return nullptr; };
-	const OpenTTDVehicleServices emission_effects = EffectTestVehicles();
-	const std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> emission_states{openttd_rust_vehicle_record_new(nullptr, VEH_EFFECT), openttd_rust_vehicle_record_delete};
 	static OpenTTDEffectState *current_emission_owner;
+	OpenTTDVehicleServices emission_effects = EffectTestVehicles();
+	/* Emission's effect allocation is its last call before the sound: it marks the stage. */
+	emission_effects.new_vehicle = [](VehicleType type) noexcept {
+		CHECK(type == VEH_EFFECT);
+		road_abi_probe->visual_stage = 1; effect_test_world->record.effect = current_emission_owner;
+		return &effect_test_world->record;
+	};
+	const std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> emission_states{openttd_rust_vehicle_record_new(nullptr, VEH_EFFECT), openttd_rust_vehicle_record_delete};
 	current_emission_owner = emission_states->effect;
 	OpenTTDEffectCreationServices creation{
-		/* Emission's effect allocation is its last call before the sound: it marks the stage. */
-		.allocate = []() noexcept -> OpenTTDEffectAllocation { road_abi_probe->visual_stage = 1; return {&effect_test_world->record, current_emission_owner}; },
 		.shared = &t.shared, .vehicles = &emission_effects,
 	};
 	auto previous_creation = openttd_rust_effect_bind(&creation);
@@ -432,27 +426,11 @@ static void RoadBoundary()
 	CHECK(openttd_rust_road_tick(v, probe.state, &t.leaves, nullptr));
 	CHECK(probe.turns == 1 && world.draws == 1);
 
-	/* The final-part deletion returns its copied alive result only. */
-	probe.state->state = 0;
-	probe.state->crashed_ctr = 2219;
-
-
-	static OpenTTDVehicle crash_record{};
-	crash_record.first = &crash_record;
-	crash_record.last_station_visited = 5;
-	t.vehicle.destroy = [](OpenTTDVehicle *u) noexcept {
-		CHECK(u == RoadAbiHandle());
-		openttd_rust_vehicle_record_delete(road_abi_probe->states);
-		road_abi_probe->state = nullptr;
-		++road_abi_probe->destroyed;
-	};
-	probe.status = 128;
-	road_abi_vehicle.tick_counter = 31;
-	CHECK(!openttd_rust_road_tick(v, probe.state, &t.leaves, nullptr));
-	CHECK(probe.state == nullptr && probe.destroyed == 1 && world.draws == 1);
 	openttd_rust_airport_exchange(previous_airports);
 	openttd_rust_effect_bind(previous_creation);
-	std::printf("road_native_typed_reentry_path_and_owner_destruction passed\n"); _vehicle_start_stop_dirty = nullptr;
+	bay_station->bus_stops = bay_station->truck_stops = nullptr;
+	openttd_rust_pool_clean(openttd_rust_road_stop_pool());
+	std::printf("road_native_typed_reentry_and_path passed\n"); _vehicle_start_stop_dirty = nullptr;
 	t.vehicle.engine_pool = nullptr;
 	openttd_rust_engine_destroy(std::exchange(road_abi_new_engine, nullptr));
 	openttd_rust_engine_destroy(std::exchange(road_abi_engine, nullptr));

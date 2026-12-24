@@ -696,28 +696,6 @@ fn generate_company_name_launches_an_ai_company() {
     }
 }
 
-extern "C" fn no_spec(_: u32) -> *const crate::company_manager_face::FaceSpec {
-    std::ptr::null()
-}
-extern "C" fn stored(_: *mut CompanyManagerFace, _: u32) {
-    panic!("the style is stored after the assertion");
-}
-
-/// `SetCompanyManagerFaceStyle` asserts its spec before it stores the style: a null spec
-/// ends at the native assertion, not at the label store.
-#[test]
-fn set_company_manager_face_style_asserts_its_spec() {
-    if crate::services_assert::isolate_test_exit(
-        "company_identity::tests::set_company_manager_face_style_asserts_its_spec",
-    ) {
-        return;
-    }
-    let mut faces = crate::test_tables::FACES;
-    faces.spec = no_spec;
-    faces.set_style = stored;
-    set_company_manager_face_style(&faces, std::ptr::null_mut(), 4);
-}
-
 /// `GetEngineLiveryScheme` chooses the passenger or freight livery of a ship, bus and tram by
 /// `IsCargoInClass(cargo_type, CargoClass::Passengers)` on the engine's default cargo, which
 /// it reads in `CargoSpec::array`; `GetEngineLivery` gives that

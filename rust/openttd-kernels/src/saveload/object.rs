@@ -39,7 +39,11 @@ fn rust_string_len(ptr: *const Vec<u8>) -> usize {
     unsafe_code,
     reason = "a Rust table's string address names a `Vec<u8>` (descriptor storage rule)"
 )]
-fn rust_string(services: &OpenTTDSaveLoadServices, ptr: *mut Vec<u8>, conv: VarType) -> Status {
+pub(super) fn rust_string(
+    services: &OpenTTDSaveLoadServices,
+    ptr: *mut Vec<u8>,
+    conv: VarType,
+) -> Status {
     // SAFETY: As `rust_string_len`.
     unsafe { super::rust_string(services, ptr, conv) }
 }

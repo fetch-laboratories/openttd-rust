@@ -22,6 +22,8 @@
 #include "timer/timer_game_economy.h"
 #include "town_type.h"
 #include "vehicle_type.h"
+#include "rust/byte_span_ffi.h"
+#include "abi-record-company_manager_face.h"
 
 /**
  * Type of news.

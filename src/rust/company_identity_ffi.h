@@ -3,7 +3,6 @@
 #ifndef RUST_COMPANY_IDENTITY_FFI_H
 #define RUST_COMPANY_IDENTITY_FFI_H
 #include "services_ffi.h"
-#include "company_face_ffi.h"
 #include "fleet_ffi.h"
 #include "engine_ffi.h"
 #include "../livery.h"
@@ -13,17 +12,16 @@ struct OpenTTDCommandServices;
 struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDObjectServices;
 struct OpenTTDCompanyRecord;
+struct Randomizer;
 struct RustPoolDescriptor;
 struct OpenTTDCompanyIdentityServices {
 	const OpenTTDEngineCapabilitiesServices *capabilities;
 	const OpenTTDCommandServices *commands;
-	const OpenTTDFaceServices *faces;
 	const OpenTTDFleetGroupServices *groups;
 	Randomizer *randomizer;
 	const OpenTTDSharedServices *shared;
 	void (OPENTTD_RUST_CALL *admin_update)(const Company *c) noexcept OPENTTD_SERVICE_DEFAULT(admin_update);
 	void (OPENTTD_RUST_CALL *build_owner_legend)() noexcept OPENTTD_SERVICE_DEFAULT(build_owner_legend);
-	CompanyManagerFace * (OPENTTD_RUST_CALL *face)(Company *c) noexcept OPENTTD_SERVICE_DEFAULT(face);
 	const OpenTTDObjectServices * (OPENTTD_RUST_CALL *objects)() noexcept OPENTTD_SERVICE_DEFAULT(objects);
 	const RustPoolDescriptor *const *pool; ///< `&_company_pool.descriptor`.
 };

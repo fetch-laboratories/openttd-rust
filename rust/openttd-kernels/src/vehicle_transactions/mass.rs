@@ -7,7 +7,6 @@ use crate::economy_type::ExpensesType;
 use crate::network_type::ClientID;
 use crate::services::{CommandCost, Cost};
 use crate::tile_type::TileIndex;
-use crate::vehicle::VehicleRef;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
 
@@ -25,7 +24,6 @@ pub struct ListId {
 pub struct Services {
     pub common: &'static CommonServices,
     pub selection: &'static SelectionServices,
-    pub send: extern "C" fn(*mut CommandCost, VehicleRef, u16, u8),
 }
 impl ListId {
     /// The typed identifier.
@@ -388,7 +386,16 @@ unsafe fn send_one(
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     };
-    (s.send)(cost, v, flags.base(), depot_cmd.base());
+    crate::vehicle::lifecycle::send_to_depot(
+        v,
+        crate::vehicle::lifecycle::SendToDepot {
+            flags,
+            command: depot_cmd,
+        },
+        Cost(cost, b.cost),
+        b.commands,
+        s.common.vehicles,
+    );
 }
 /// `SendAllVehiclesToDepot`: send all vehicles of type to depots.
 unsafe fn send_all_vehicles_to_depot(
@@ -456,8 +463,7 @@ pub(crate) struct CmdSendVehicleToDepot {
 /// `CmdSendVehicleToDepot`: send a vehicle to the depot.
 ///
 /// # Safety
-/// The native virtual `SendToDepot` callee retains its original owner. All Rust
-/// selection borrows end before calling it or the canonical nested protocol.
+/// All Rust selection borrows end before `SendToDepot` and the canonical nested protocol.
 pub(crate) unsafe fn cmd_send_vehicle_to_depot(
     s: &Services,
     cost: *mut CommandCost,
@@ -517,5 +523,5 @@ pub unsafe extern "C" fn openttd_rust_vehicle_send(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleListId" ["probe"] => ListId { kind, vehicle_type, company, index, valid, };
-    "OpenTTDVehicleMassServices" ["probe"] => crate::vehicle_transactions::mass::Services { common, selection, send, };
+    "OpenTTDVehicleMassServices" ["probe"] => crate::vehicle_transactions::mass::Services { common, selection, };
 }

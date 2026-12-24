@@ -646,6 +646,11 @@ impl RailVehicleInfoRef {
             intended_railtypes.base()
         );
     }
+    /// `RailVehicleInfo::ai_passenger_only`: bit value to tell AI that this engine is for
+    /// passenger use only.
+    pub(crate) fn ai_passenger_only(self) -> u8 {
+        read_field!(self.0, ai_passenger_only)
+    }
     /// `rvi->ai_passenger_only = ai_passenger_only`: bit value to tell AI that this engine is for
     /// passenger use only.
     pub(crate) fn set_ai_passenger_only(self, ai_passenger_only: u8) {

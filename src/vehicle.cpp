@@ -69,6 +69,7 @@
 #include "rust/company_identity_ffi.h"
 #include "rust/command_cost_services.h"
 #include "rust/vehicle_visits_ffi.h"
+#include "rust/clock_ffi.h"
 #include "rust/services_station.h"
 #include "rust/services_linkgraph.h"
 #include "rust/vehicle_transaction_ffi.h"
@@ -205,35 +206,6 @@ bool Vehicle::NeedsAutomaticServicing() const
 	return openttd_rust_vehicle_needs_automatic_service(RustVehicle(this), &GetRustVehicleServices());
 }
 
-uint Vehicle::Crash(bool)
-{
-	assert(!this->GetVehStatus().Test(VehState::Crashed));
-	assert(this->Previous() == nullptr); // IsPrimaryVehicle fails for free-wagon-chains
-
-	uint pass = 0;
-	/* Stop the vehicle. */
-	if (this->IsPrimaryVehicle()) this->SetVehStatus(this->GetVehStatus().Set(VehState::Stopped));
-	/* crash all wagons, and count passengers */
-	for (Vehicle *v = this; v != nullptr; v = v->Next()) {
-		/* We do not transfer reserver cargo back, so TotalCount() instead of StoredCount() */
-		if (IsCargoInClass(v->Record().cargo_type, CargoClass::Passengers)) pass += v->GetCargo().TotalCount();
-		v->SetVehStatus(v->GetVehStatus().Set(VehState::Crashed));
-		v->MarkAllViewportsDirty();
-	}
-
-	/* Dirty some windows */
-	InvalidateWindowClassesData(GetWindowClassForVehicleType(this->GetType()), 0);
-	SetWindowWidgetDirty(WC_VEHICLE_VIEW, this->index, WID_VV_START_STOP);
-	SetWindowDirty(WC_VEHICLE_DETAILS, this->index);
-	SetWindowDirty(WC_VEHICLE_DEPOT, this->GetTile());
-
-	DeleteCargoPayment(this->Record().cargo_payment);
-	assert(this->Record().cargo_payment == nullptr); // cleared by ~CargoPayment
-
-	return RandomRange(pass + 1); // Randomise deceased passengers.
-}
-
-
 /**
  * Displays a "NewGrf Bug" error message for a engine, and pauses the game if not networking.
  * @param engine The engine that caused the problem
@@ -299,13 +271,6 @@ Vehicle::Vehicle(VehicleType type) : BaseVehicle(type, this, this->index)
 	this->sprite_cache.old_coord.left = INVALID_COORD;
 }
 
-/**
- * Resets all the data used for depot unbunching.
- */
-void Vehicle::ResetDepotUnbunching()
-{
-	openttd_rust_consist_reset(this->record->consist);
-}
 
 VehiclesOnTile::Iterator::Iterator(TileIndex tile) : cursor(openttd_rust_occupancy_on_tile(&GetRustSharedServices(), tile.base())) {}
 void VehiclesOnTile::Iterator::Increment() { openttd_rust_occupancy_on_advance(&this->cursor); }
@@ -398,38 +363,6 @@ uint CountVehiclesInChain(const Vehicle *v)
 }
 
 /**
- * Check if a vehicle is counted in num_engines in each company struct
- * @return true if the vehicle is counted in num_engines
- */
-bool Vehicle::IsEngineCountable() const
-{
-	switch (this->GetType()) {
-		case VEH_AIRCRAFT: return Aircraft::From(this)->IsNormalAircraft(); // don't count plane shadows and helicopter rotors
-		case VEH_TRAIN:
-			return !this->IsArticulatedPart() && // tenders and other articulated parts
-					!Train::From(this)->IsRearDualheaded(); // rear parts of multiheaded engines
-		case VEH_ROAD: return RoadVehicle::From(this)->IsFrontEngine();
-		case VEH_SHIP: return true;
-		default: return false; // Only count company buildable vehicles
-	}
-}
-
-/**
- * Check whether Vehicle::engine_type has any meaning.
- * @return true if the vehicle has a usable engine type.
- */
-bool Vehicle::HasEngineType() const
-{
-	switch (this->GetType()) {
-		case VEH_AIRCRAFT: return Aircraft::From(this)->IsNormalAircraft();
-		case VEH_TRAIN:
-		case VEH_ROAD:
-		case VEH_SHIP: return true;
-		default: return false;
-	}
-}
-
-/**
  * Retrieves the engine of the vehicle.
  * @return Engine of the vehicle.
  * @pre HasEngineType() == true
@@ -469,132 +402,23 @@ void Vehicle::ShiftDates(TimerGameEconomy::Date interval)
 	openttd_rust_vehicle_shift_dates(this->record, interval.base());
 }
 
-/**
- * Handle the pathfinding result, especially the lost status.
- * If the vehicle is now lost and wasn't previously fire an
- * event to the AIs and a news message to the user. If the
- * vehicle is not lost anymore remove the news message.
- * @param path_found Whether the vehicle has a path to its destination.
- */
-void Vehicle::HandlePathfindingResult(bool path_found)
-{
-	if (path_found) {
-		/* Route found, is the vehicle marked with "lost" flag? */
-		if (!this->GetVehicleFlags().Test(VehicleFlag::PathfinderLost)) return;
-
-		/* Clear the flag as the PF's problem was solved. */
-		this->SetVehicleFlags(this->GetVehicleFlags().Reset(VehicleFlag::PathfinderLost));
-		SetWindowWidgetDirty(WC_VEHICLE_VIEW, this->index, WID_VV_START_STOP);
-		InvalidateWindowClassesData(GetWindowClassForVehicleType(this->GetType()));
-		/* Delete the news item. */
-		DeleteVehicleNews(this->index, AdviceType::VehicleLost);
-		return;
-	}
-
-	/* Were we already lost? */
-	if (this->GetVehicleFlags().Test(VehicleFlag::PathfinderLost)) return;
-
-	/* It is first time the problem occurred, set the "lost" flag. */
-	this->SetVehicleFlags(this->GetVehicleFlags().Set(VehicleFlag::PathfinderLost));
-	SetWindowWidgetDirty(WC_VEHICLE_VIEW, this->index, WID_VV_START_STOP);
-	InvalidateWindowClassesData(GetWindowClassForVehicleType(this->GetType()));
-
-	/* Unbunching data is no longer valid. */
-	this->ResetDepotUnbunching();
-
-	/* Notify user about the event. */
-	AI::NewEvent(this->GetOwner(), new ScriptEventVehicleLost(this->index));
-	if (_settings_client.gui.lost_vehicle_warn && this->GetOwner() == _local_company) {
-		AddVehicleAdviceNewsItem(AdviceType::VehicleLost, GetEncodedString(STR_NEWS_VEHICLE_IS_LOST, this->index), this->index);
-	}
-}
-
-/** Destroy all stuff that (still) needs the virtual functions to work properly */
-void Vehicle::PreDestructor()
-{
-	if (CleaningPool()) return;
-
-	if (Station::IsValidID(this->GetLastStationVisited())) {
-		Station *st = Station::Get(this->GetLastStationVisited());
-		GetStationLoadingVehicles(st).remove(this);
-
-		HideFillingPercent(&this->Record().fill_percent_te_id);
-		this->CancelReservation(StationID::Invalid(), st);
-		DeleteCargoPayment(this->Record().cargo_payment);
-		assert(this->Record().cargo_payment == nullptr); // cleared by ~CargoPayment
-	}
-
-	if (this->IsEngineCountable()) {
-		openttd_rust_fleet_count_engine(&FleetGroupServices(), this->record, -1);
-		if (this->IsPrimaryVehicle()) openttd_rust_fleet_count_vehicle(&FleetGroupServices(), this->record, -1);
-		openttd_rust_fleet_update_autoreplace(&FleetGroupServices(), this->GetOwner().base());
-
-		if (this->GetOwner() == _local_company) InvalidateAutoreplaceWindow(this->GetEngineType(), this->GetGroupID());
-		DeleteGroupHighlightOfVehicle(this);
-	}
-
-	openttd_rust_free_unit_release(&Company::Get(this->GetOwner())->Record().freeunits[this->GetType()], this->Record().unitnumber);
-
-	if (this->GetType() == VEH_AIRCRAFT && this->IsPrimaryVehicle()) {
-		Aircraft *a = Aircraft::From(this);
-		ReleaseAircraftAirportBlocks(a);
-	}
-
-
-	if (this->GetType() == VEH_ROAD && this->IsPrimaryVehicle()) {
-		RoadVehicle *v = RoadVehicle::From(this);
-		if (!v->GetVehStatus().Test(VehState::Crashed) && IsInsideMM(v->GetState(), RVSB_IN_DT_ROAD_STOP, RVSB_IN_DT_ROAD_STOP_END)) {
-			/* Leave the drive through roadstop, when you have not already left it. */
-			openttd_rust_road_stop_leave(&GetRustSharedServices(), RustVehicle(v), v->GetRustState());
-		}
-
-		if (v->GetDisasterVehicle() != VehicleID::Invalid()) ReleaseDisasterVehicle(v->GetDisasterVehicle());
-	}
-
-	if (this->Previous() == nullptr) {
-		InvalidateWindowData(WC_VEHICLE_DEPOT, this->GetTile());
-	}
-
-	if (this->IsPrimaryVehicle()) {
-		CloseWindowById(WC_VEHICLE_VIEW, this->index);
-		CloseWindowById(WC_VEHICLE_ORDERS, this->index);
-		CloseWindowById(WC_VEHICLE_REFIT, this->index);
-		CloseWindowById(WC_VEHICLE_DETAILS, this->index);
-		CloseWindowById(WC_VEHICLE_TIMETABLE, this->index);
-		SetWindowDirty(WC_COMPANY, this->GetOwner());
-		OrderBackup::ClearVehicle(this);
-	}
-	InvalidateWindowClassesData(GetWindowClassForVehicleType(this->GetType()), 0);
-
-	this->GetCargo().Truncate();
-	DeleteVehicleOrders(this);
-	DeleteDepotHighlightOfVehicle(this);
-
-	StopGlobalFollowVehicle(this);
-}
-
+/** Rust runs the original's destructor bodies before it frees the shell; a cleaned pool deletes the shells without them. */
 Vehicle::~Vehicle()
 {
-	if (CleaningPool()) {
-		this->GetCargo().OnCleanPool();
-		return;
-	}
+	if (CleaningPool()) this->GetCargo().OnCleanPool();
+}
 
-	/* sometimes, eg. for disaster vehicles, when company bankrupts, when removing crashed/flooded vehicles,
-	 * it may happen that vehicle chain is deleted when visible */
-	if (!this->GetVehStatus().Test(VehState::Hidden)) this->MarkAllViewportsDirty();
+/** The end of a deletion: free the shell, and with it the record. */
+void RustVehicleDestroy(OpenTTDVehicle *v) noexcept
+{
+	delete Vehicle::FromRecord(v);
+}
 
-	Vehicle *v = this->Next();
-	this->SetNext(nullptr);
-
-	delete v;
-
-	openttd_rust_occupancy_update(&GetRustSharedServices(), RustVehicle(this), true);
-	UpdateVehicleViewportHash(this, INVALID_COORD, 0, this->sprite_cache.old_coord.left, this->sprite_cache.old_coord.top);
-	if (this->GetType() != VEH_EFFECT) {
-		DeleteVehicleNews(this->index);
-		DeleteNewGRFInspectWindow(GetGrfSpecFeature(this->GetType()), this->index);
-	}
+/** The original's last hash statement of a deletion. */
+void RustVehicleRemoveFromViewportHash(OpenTTDVehicle *record) noexcept
+{
+	Vehicle *v = Vehicle::FromRecord(record);
+	UpdateVehicleViewportHash(v, INVALID_COORD, 0, v->sprite_cache.old_coord.left, v->sprite_cache.old_coord.top);
 }
 
 
@@ -1000,42 +824,7 @@ VehicleEnterTileStates VehicleEnterTile(Vehicle *v, TileIndex tile, int x, int y
  */
 bool CanBuildVehicleInfrastructure(VehicleType type, uint8_t subtype)
 {
-	assert(IsCompanyBuildableVehicleType(type));
-
-	if (!Company::IsValidID(_local_company)) return false;
-
-	UnitID max;
-	switch (type) {
-		case VEH_TRAIN:
-			if (!HasAnyRailTypesAvail(_local_company)) return false;
-			max = _settings_game.vehicle.max_trains;
-			break;
-		case VEH_ROAD:
-			if (!HasAnyRoadTypesAvail(_local_company, (RoadTramType)subtype)) return false;
-			max = _settings_game.vehicle.max_roadveh;
-			break;
-		case VEH_SHIP:     max = _settings_game.vehicle.max_ships; break;
-		case VEH_AIRCRAFT: max = _settings_game.vehicle.max_aircraft; break;
-		default: NOT_REACHED();
-	}
-
-	/* We can build vehicle infrastructure when we may build the vehicle type */
-	if (max > 0) {
-		/* Can we actually build the vehicle type? */
-		for (const Engine *e : Engine::IterateType(type)) {
-			if (type == VEH_ROAD && GetRoadTramType(e->VehInfo<RoadVehicleInfo>().roadtype) != (RoadTramType)subtype) continue;
-			if (e->Record().company_avail.Test(_local_company)) return true;
-		}
-		return false;
-	}
-
-	/* We should be able to build infrastructure when we have the actual vehicle type */
-	for (const Vehicle *v : Vehicle::Iterate()) {
-		if (v->GetType() == VEH_ROAD && GetRoadTramType(RoadVehicle::From(v)->GetRoadType()) != (RoadTramType)subtype) continue;
-		if (v->GetOwner() == _local_company && v->GetType() == type) return true;
-	}
-
-	return false;
+	return openttd_rust_can_build_vehicle_infrastructure(type, subtype, &GetRustSharedServices()) != 0;
 }
 
 
@@ -1133,26 +922,6 @@ void Vehicle::DeleteUnreachedImplicitOrders()
  */
 
 /**
- * Return all reserved cargo packets to the station and reset all packets
- * staged for transfer.
- * @param st the station where the reserved packets should go.
- */
-void Vehicle::CancelReservation(StationID next, Station *st)
-{
-	openttd_rust_visit_cancel_reservation(RustVehicle(this), next.base(), st->record, &GetRustVehicleVisits());
-}
-
-/**
- * Perform all actions when leaving a station.
- * @pre this->current_order.IsType(OT_LOADING)
- */
-void Vehicle::LeaveStation()
-{
-	openttd_rust_visit_leave_station(RustVehicle(this), &GetRustVehicleVisits());
-}
-
-
-/**
  * Handle the loading of the vehicle; when not it skips through dummy
  * orders and does nothing in all other cases.
  * @param mode is the non-first call for this vehicle in this tick?
@@ -1173,98 +942,6 @@ bool Vehicle::IsWaitingForUnbunching() const
 };
 
 /**
- * Send this vehicle to the depot using the given command(s).
- * @param flags   the command flags (like execute and such).
- * @param command the command to execute.
- * @return the cost of the depot action.
- */
-CommandCost Vehicle::SendToDepot(DoCommandFlags flags, DepotCommandFlags command)
-{
-	CommandCost ret = CheckOwnership(this->GetOwner());
-	if (ret.Failed()) return ret;
-
-	if (this->GetVehStatus().Test(VehState::Crashed)) return CMD_ERROR;
-	if (this->IsStoppedInDepot()) return CMD_ERROR;
-
-	/* No matter why we're headed to the depot, unbunching data is no longer valid. */
-	if (flags.Test(DoCommandFlag::Execute)) this->ResetDepotUnbunching();
-
-	if (this->GetCurrentOrder().IsType(OT_GOTO_DEPOT)) {
-		bool halt_in_depot = this->GetCurrentOrder().GetDepotActionType().Test(OrderDepotActionFlag::Halt);
-		if (command.Test(DepotCommandFlag::Service) == halt_in_depot) {
-			/* We called with a different DEPOT_SERVICE setting.
-			 * Now we change the setting to apply the new one and let the vehicle head for the same depot.
-			 * Note: the if is (true for requesting service == true for ordered to stop in depot)          */
-			if (flags.Test(DoCommandFlag::Execute)) {
-				this->GetCurrentOrder().SetDepotOrderType({});
-				this->GetCurrentOrder().SetDepotActionType(halt_in_depot ? OrderDepotActionFlags{} : OrderDepotActionFlag::Halt);
-				SetWindowWidgetDirty(WC_VEHICLE_VIEW, this->index, WID_VV_START_STOP);
-			}
-			return CommandCost();
-		}
-
-		if (command.Test(DepotCommandFlag::DontCancel)) return CMD_ERROR; // Requested no cancellation of depot orders
-		if (flags.Test(DoCommandFlag::Execute)) {
-			/* If the orders to 'goto depot' are in the orders list (forced servicing),
-			 * then skip to the next order; effectively cancelling this forced service */
-			if (this->GetCurrentOrder().GetDepotOrderType().Test(OrderDepotTypeFlag::PartOfOrders)) this->IncrementRealOrderIndex();
-
-			if (this->IsGroundVehicle()) {
-				uint16_t &gv_flags = this->GetGroundVehicleFlags();
-				SetBit(gv_flags, GVF_SUPPRESS_IMPLICIT_ORDERS);
-			}
-
-			this->GetCurrentOrder().MakeDummy();
-			SetWindowWidgetDirty(WC_VEHICLE_VIEW, this->index, WID_VV_START_STOP);
-		}
-		return CommandCost();
-	}
-
-	ClosestDepot closest_depot = this->FindClosestDepot();
-	static const StringID no_depot[] = {STR_ERROR_UNABLE_TO_FIND_ROUTE_TO, STR_ERROR_UNABLE_TO_FIND_LOCAL_DEPOT, STR_ERROR_UNABLE_TO_FIND_LOCAL_DEPOT, STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR};
-	if (!closest_depot.found) return CommandCost(no_depot[this->GetType()]);
-
-	if (flags.Test(DoCommandFlag::Execute)) {
-		if (this->GetCurrentOrder().IsType(OT_LOADING)) this->LeaveStation();
-
-		if (this->IsGroundVehicle() && this->GetNumManualOrders() > 0) {
-			uint16_t &gv_flags = this->GetGroundVehicleFlags();
-			SetBit(gv_flags, GVF_SUPPRESS_IMPLICIT_ORDERS);
-		}
-
-		this->SetDestTile(closest_depot.location);
-		this->GetCurrentOrder().MakeGoToDepot(closest_depot.destination.ToDepotID(), {});
-		if (!command.Test(DepotCommandFlag::Service)) this->GetCurrentOrder().SetDepotActionType(OrderDepotActionFlag::Halt);
-		SetWindowWidgetDirty(WC_VEHICLE_VIEW, this->index, WID_VV_START_STOP);
-
-		/* If there is no depot in front and the train is not already reversing, reverse automatically (trains only) */
-		if (this->GetType() == VEH_TRAIN && (closest_depot.reverse ^ Train::From(this)->GetTrainFlags().Test(VehicleRailFlag::Reversing))) {
-			Command<CMD_REVERSE_TRAIN_DIRECTION>::Do(DoCommandFlag::Execute, this->index, false);
-		}
-
-		if (this->GetType() == VEH_AIRCRAFT) {
-			Aircraft *a = Aircraft::From(this);
-			if (a->Record().aircraft->state == FLYING && a->GetTargetAirport() != closest_depot.destination) {
-				/* The aircraft is now heading for a different hangar than the next in the orders */
-				AircraftNextAirportPos_and_Order(a);
-			}
-		}
-	}
-
-	return CommandCost();
-
-}
-
-/**
- * Set the next vehicle of this vehicle.
- * @param next the next vehicle. nullptr removes the next vehicle.
- */
-void Vehicle::SetNext(Vehicle *next)
-{
-	openttd_rust_vehicle_set_next(this->record, next == nullptr ? nullptr : next->record);
-}
-
-/**
  * Adds this vehicle to a shared vehicle chain.
  * @param shared_chain a vehicle of the chain with shared vehicles.
  * @pre !this->IsOrderListShared()
@@ -1274,32 +951,7 @@ void Vehicle::AddToShared(Vehicle *shared_chain)
 	openttd_rust_add_shared(this->record, shared_chain->record, &GetRustOrdersLeaves());
 }
 
-static const IntervalTimer<TimerGameEconomy> _economy_vehicles_yearly({TimerGameEconomy::YEAR, TimerGameEconomy::Priority::VEHICLE}, [](auto)
-{
-	for (Vehicle *v : Vehicle::Iterate()) {
-		if (v->IsPrimaryVehicle()) {
-			/* show warning if vehicle is not generating enough income last 2 years (corresponds to a red icon in the vehicle list) */
-			Money profit = v->GetDisplayProfitThisYear();
-			if (v->GetEconomyAge() >= VEHICLE_PROFIT_MIN_AGE && profit < 0) {
-				if (_settings_client.gui.vehicle_income_warn && v->GetOwner() == _local_company) {
-					AddVehicleAdviceNewsItem(AdviceType::VehicleUnprofitable,
-						GetEncodedString(TimerGameEconomy::UsingWallclockUnits() ? STR_NEWS_VEHICLE_UNPROFITABLE_PERIOD : STR_NEWS_VEHICLE_UNPROFITABLE_YEAR, v->index, profit),
-						v->index);
-				}
-				AI::NewEvent(v->GetOwner(), new ScriptEventVehicleUnprofitable(v->index));
-			}
-
-			v->SetProfitLastYear(v->GetProfitThisYear());
-			v->SetProfitThisYear(0);
-			SetWindowDirty(WC_VEHICLE_DETAILS, v->index);
-		}
-	}
-	openttd_rust_fleet_update_profits(&FleetGroupServices());
-	SetWindowClassesDirty(WC_TRAINS_LIST);
-	SetWindowClassesDirty(WC_SHIPS_LIST);
-	SetWindowClassesDirty(WC_ROADVEH_LIST);
-	SetWindowClassesDirty(WC_AIRCRAFT_LIST);
-});
+static const IntervalTimer<TimerGameEconomy> _economy_vehicles_yearly({TimerGameEconomy::YEAR, TimerGameEconomy::Priority::VEHICLE}, RustClockCallback{openttd_rust_clock_vehicles_yearly, &GetRustVehicleServices()});
 
 /**
  * Can this station be used by the given engine type?
@@ -1324,58 +976,6 @@ bool CanVehicleUseStation(EngineID engine_type, const Station *st)
 bool CanVehicleUseStation(const Vehicle *v, const Station *st)
 {
 	return openttd_rust_can_vehicle_use_station(RustVehicle(v), st->record, &GetAirportResolverServices());
-}
-
-/**
- * Get reason string why this station can't be used by the given vehicle.
- * @param v The vehicle to test.
- * @param st The station to test for.
- * @return The string explaining why the vehicle cannot use the station.
- */
-StringID GetVehicleCannotUseStationReason(const Vehicle *v, const Station *st)
-{
-	switch (v->GetType()) {
-		case VEH_TRAIN:
-			return STR_ERROR_NO_RAIL_STATION;
-
-		case VEH_ROAD: {
-			const RoadVehicle *rv = RoadVehicle::From(v);
-			RoadStop *rs = st->GetPrimaryRoadStop(rv->IsBus() ? RoadStopType::Bus : RoadStopType::Truck);
-
-			StringID err = rv->IsBus() ? STR_ERROR_NO_BUS_STATION : STR_ERROR_NO_TRUCK_STATION;
-
-			for (; rs != nullptr; rs = rs->next) {
-				/* Articulated vehicles cannot use bay road stops, only drive-through. Make sure the vehicle can actually use this bay stop */
-				if (HasTileAnyRoadType(rs->xy, rv->GetCompatibleRoadTypes()) && IsBayRoadStopTile(rs->xy) && rv->HasArticulatedPart()) {
-					err = STR_ERROR_NO_STOP_ARTICULATED_VEHICLE;
-					continue;
-				}
-
-				/* Bay stop errors take precedence, but otherwise the vehicle may not be compatible with the roadtype/tramtype of this station tile.
-				 * We give bay stop errors precedence because they are usually a bus sent to a tram station or vice versa. */
-				if (!HasTileAnyRoadType(rs->xy, rv->GetCompatibleRoadTypes()) && err != STR_ERROR_NO_STOP_ARTICULATED_VEHICLE) {
-					err = RoadTypeIsRoad(rv->GetRoadType()) ? STR_ERROR_NO_STOP_COMPATIBLE_ROAD_TYPE : STR_ERROR_NO_STOP_COMPATIBLE_TRAM_TYPE;
-					continue;
-				}
-			}
-
-			return err;
-		}
-
-		case VEH_SHIP:
-			return STR_ERROR_NO_DOCK;
-
-		case VEH_AIRCRAFT:
-			if (!st->Record().facilities.Test(StationFacility::Airport)) return STR_ERROR_NO_AIRPORT;
-			if (v->GetEngine()->VehInfo<AircraftVehicleInfo>().subtype & AIR_CTOL) {
-				return STR_ERROR_AIRPORT_NO_PLANES;
-			} else {
-				return STR_ERROR_AIRPORT_NO_HELICOPTERS;
-			}
-
-		default:
-			return INVALID_STRING_ID;
-	}
 }
 
 /**

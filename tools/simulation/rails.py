@@ -106,6 +106,17 @@ def pbs_reference(folder: Path) -> None:
         )
         + "\n"
     )
+    # The fork's rail header no longer defines this one either.
+    rail = subprocess.check_output(
+        ["git", "show", f"{baseline}:src/rail.h"], cwd=ROOT, text=True
+    )
+    helper = rail[rail.index("inline RailTypes GetAllCompatibleRailTypes(") :]
+    body += (
+        helper[: helper.index("\n}") + 2].replace(
+            "GetAllCompatibleRailTypes", "PbsOriginalGetAllCompatibleRailTypes"
+        )
+        + "\n"
+    )
     # The fork's MarkBridgeDirty is Rust; the oracle keeps both pinned overloads.
     commands = subprocess.check_output(
         ["git", "show", f"{baseline}:src/tunnelbridge_cmd.cpp"], cwd=ROOT, text=True
@@ -120,6 +131,7 @@ def pbs_reference(folder: Path) -> None:
             "GetTunnelBridgeReservationTrackBits(",
             "PbsOriginalGetTunnelBridgeReservationTrackBits(",
         )
+        .replace("GetAllCompatibleRailTypes(", "PbsOriginalGetAllCompatibleRailTypes(")
         .replace("t->track", "PbsTrainTrack(t)")
         .replace("v->railtypes", "PbsTrainRailTypes(v)")
         .replace("CFollowTrack", "PbsOriginalFollowTrack")

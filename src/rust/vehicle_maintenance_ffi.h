@@ -22,7 +22,6 @@ struct OpenTTDVehicleMaintenanceServices {
 	const OpenTTDClockServices *clock;
 	const OpenTTDCompanyIdentityServices *company;
 	const OpenTTDFleetGroupServices *group;
-	void (OPENTTD_RUST_CALL *mark_dirty)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(mark_dirty);
 	const OpenTTDSharedServices *shared;
 	const OpenTTDFleetTransactionServices *transaction;
 };

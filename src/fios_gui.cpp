@@ -61,7 +61,7 @@ void LoadCheckData::Clear()
 	this->landscape = {};
 	this->starting_year = {};
 
-	companies.clear();
+	openttd_rust_load_check_companies_clear();
 
 	this->gamelog.Reset();
 
@@ -619,13 +619,13 @@ public:
 				if (tr.top > tr.bottom) return;
 
 				/* Companies / AIs */
-				for (auto &pair : _load_check_data.companies) {
-					const CompanyProperties &c = *pair.second;
-					if (c.Record().name.empty()) {
+				for (const OpenTTDLoadCheckCompany &entry : *openttd_rust_load_check_companies()) {
+					const OpenTTDCompanyRecord &c = *entry.company;
+					if (c.name.empty()) {
 						AutoRestoreBackup landscape_backup(_settings_game.game_creation.landscape, _load_check_data.landscape);
-						DrawString(tr, GetString(STR_SAVELOAD_DETAIL_COMPANY_INDEX, pair.first + 1, c.Record().name_1, c.Record().name_2));
+						DrawString(tr, GetString(STR_SAVELOAD_DETAIL_COMPANY_INDEX, entry.index + 1, c.name_1, c.name_2));
 					} else {
-						DrawString(tr, GetString(STR_SAVELOAD_DETAIL_COMPANY_INDEX, pair.first + 1, STR_JUST_RAW_STRING, RustBytesView(c.Record().name)));
+						DrawString(tr, GetString(STR_SAVELOAD_DETAIL_COMPANY_INDEX, entry.index + 1, STR_JUST_RAW_STRING, RustBytesView(c.name)));
 					}
 
 					tr.top += GetCharacterHeight(FS_NORMAL);

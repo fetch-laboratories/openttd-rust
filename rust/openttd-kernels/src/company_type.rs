@@ -7,6 +7,8 @@
 
 //! `company_type.h` owner values. `services.cpp` asserts every value.
 
+use crate::services::ByteSpan;
+
 /// `MAX_COMPANIES`: `CompanyID::End().base()`.
 pub const MAX_COMPANIES: u8 = CompanyID::End.base();
 
@@ -16,14 +18,40 @@ pub struct OpenTTDCompany {
     _private: [u8; 0],
 }
 
-/// Opaque native `company_type.h::CompanyManagerFace`.
-///
-/// Native storage owns the style index, all 32 style-dependent face bits and the
-/// style label string. Services borrow it while its containing company or GUI
-/// face remains live; Rust neither owns nor reproduces that record's layout.
-#[repr(C)]
-pub struct CompanyManagerFace {
-    _private: [u8; 0],
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `CompanyManagerFace`: the face of a company's president, which both languages copy by
+    /// value.
+    #[derive(Clone, Copy, Debug)]
+    "CompanyManagerFace" ["company_manager_face"] => pub struct CompanyManagerFace {
+        /// Company manager face style.
+        pub style: u32,
+        /// Company manager face bits, meaning is dependent on style.
+        pub bits: u32,
+        /// Face style label: a label of the constant style table (`table/company_face.rs`), or
+        /// empty.
+        pub style_label: ByteSpan => "OpenTTDByteSpan",
+    }
+}
+
+impl Default for CompanyManagerFace {
+    /// The original's member initialisers: style and bits zero and an empty label.
+    fn default() -> Self {
+        Self {
+            style: 0,
+            bits: 0,
+            style_label: ByteSpan::EMPTY,
+        }
+    }
+}
+
+impl CompanyManagerFace {
+    /// The bytes of `style_label`.
+    #[expect(unsafe_code, reason = "a slice over a label of the constant table")]
+    pub(crate) fn label(&self) -> &'static [u8] {
+        // SAFETY: Every writer stores a label of the constant table or the empty span.
+        unsafe { self.style_label.bytes() }
+    }
 }
 
 /// Native `CompanyID` with its full original integer domain.

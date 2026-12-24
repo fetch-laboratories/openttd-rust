@@ -1,0 +1,35 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_bridge_specs": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "The 22 callback slots this change deletes, one C++ call for each member Rust read, wrote or reset.",
+    "kind": "growth",
+    "reason": "The export returns the stable address of the Rust array of bridge specifications, to which tunnelbridge_cmd.cpp binds the original's name _bridge once, so that C++ reads the specs in place.",
+    "retirement_condition": "When no C++ reads a bridge specification.",
+    "retiring_owner": "Phase 5 (the bridge window and the bridge drawing); phase 6 (ScriptBridge::GetName)"
+  },
+  {
+    "added": {
+      "abi-record-bridge_spec.h": 16
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "The hand-written C++ BridgeSpec beside Rust's record would be a second field list.",
+    "kind": "growth",
+    "reason": "The generated declaration of BridgeSpec replaces the 13 hand-written members of bridge.h and is C++'s type of that name.",
+    "retirement_condition": "When no C++ reads a bridge specification.",
+    "retiring_owner": "Phase 5 (the bridge window and the bridge drawing); phase 6 (ScriptBridge::GetName)"
+  },
+  {
+    "added": {
+      "tools/simulation/newgrf-loading-console.cpp": 5
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "The console printed bridges 0 to 4 after loading only, so nothing compared the other defaults, the GUI sprite and palette, or a reset. Saves hold no bridge specification.",
+    "kind": "growth",
+    "reason": "The loop over the bridge specifications becomes a function that prints all 13, called where it stood and once more after ResetNewGRFData, where a reset that kept a sprite table or a control flag would show.",
+    "retirement_condition": "With the loading console.",
+    "retiring_owner": "#736 (native fixtures)"
+  }
+]

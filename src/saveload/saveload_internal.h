@@ -10,7 +10,6 @@
 #ifndef SAVELOAD_INTERNAL_H
 #define SAVELOAD_INTERNAL_H
 
-#include "../company_manager_face.h"
 #include "../order_base.h"
 #include "../engine_type.h"
 #include "../zoom_type.h"
@@ -55,7 +54,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers();
 void AfterLoadVehiclesPhase1(bool part_of_load);
 void AfterLoadVehiclesPhase2(bool part_of_load);
 void FixupTrainLengths();
-void AfterLoadCompanyStats();
 void UpdateHousesAndTowns();
 
 void UpdateOldAircraft();
@@ -77,8 +75,5 @@ void ConnectMultiheadedTrains();
 
 extern SavegameType _savegame_type;
 extern uint32_t _ttdp_version;
-
-CompanyManagerFace ConvertFromOldCompanyManagerFace(uint32_t face);
-
 
 #endif /* SAVELOAD_INTERNAL_H */
