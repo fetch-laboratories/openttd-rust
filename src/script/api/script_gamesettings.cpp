@@ -45,14 +45,3 @@
 
 	return ScriptObject::Command<CMD_CHANGE_SETTING>::Do(sd->GetName(), value);
 }
-
-/* static */ bool ScriptGameSettings::IsDisabledVehicleType(ScriptVehicle::VehicleType vehicle_type)
-{
-	switch (vehicle_type) {
-		case ScriptVehicle::VT_RAIL:  return _settings_game.ai.ai_disable_veh_train;
-		case ScriptVehicle::VT_ROAD:  return _settings_game.ai.ai_disable_veh_roadveh;
-		case ScriptVehicle::VT_WATER: return _settings_game.ai.ai_disable_veh_ship;
-		case ScriptVehicle::VT_AIR:   return _settings_game.ai.ai_disable_veh_aircraft;
-		default:                       return true;
-	}
-}

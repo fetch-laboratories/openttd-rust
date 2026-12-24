@@ -12,7 +12,6 @@
 #include "core/flatset_type.hpp"
 #include "aircraft.h"
 #include "bridge_map.h"
-#include "vehiclelist_func.h"
 #include "viewport_func.h"
 #include "viewport_kdtree.h"
 #include "command_func.h"

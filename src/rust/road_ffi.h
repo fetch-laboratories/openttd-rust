@@ -31,7 +31,6 @@ extern "C" {
 uint8_t OPENTTD_RUST_CALL openttd_rust_road_tick_abi(OpenTTDVehicle *, OpenTTDRoadState *, const OpenTTDRoadLeaves *, OpenTTDRoadCommandSlot *);
 extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_road_tick(OpenTTDVehicle *a0, OpenTTDRoadState *a1, const OpenTTDRoadLeaves *a2, OpenTTDRoadCommandSlot *a3) { return openttd_rust_road_tick_abi(a0, a1, a2, a3) != 0; }
 void OPENTTD_RUST_CALL openttd_rust_road_update_cache(OpenTTDVehicle *, OpenTTDRoadState *, bool, const OpenTTDRoadLeaves *);
-int64_t OPENTTD_RUST_CALL openttd_rust_road_running_cost(OpenTTDVehicle *, OpenTTDRoadState *, const OpenTTDRoadLeaves *);
 int32_t OPENTTD_RUST_CALL openttd_rust_road_max_speed(OpenTTDVehicle *, OpenTTDRoadState *, const OpenTTDRoadLeaves *);
 void OPENTTD_RUST_CALL openttd_rust_road_set_dest(OpenTTDVehicle *, OpenTTDRoadState *, uint32_t);
 void openttd_rust_road_turn(OpenTTDCommandCost *, uint16_t, uint32_t, const OpenTTDRoadLeaves *);

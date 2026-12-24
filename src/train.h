@@ -185,9 +185,7 @@ public:
 	void PlayLeaveStationSound(bool force = false) const override;
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
-	int GetDisplaySpeed() const override { return this->Record().ground->cache.last_speed; }
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed; }
-	Money GetRunningCost() const override;
 	int GetCursorImageOffset() const;
 	int GetDisplayImageWidth(Point *offset = nullptr) const;
 	bool IsInDepot() const override { return this->GetTrack() == TRACK_BIT_DEPOT; }

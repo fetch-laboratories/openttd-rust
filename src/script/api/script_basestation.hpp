@@ -14,6 +14,7 @@
 #include "script_company.hpp"
 #include "script_date.hpp"
 #include "../../station_type.h"
+#include "../../rust/script_vehicle_ffi.h"
 
 /**
  * Base class for stations and waypoints.
@@ -31,7 +32,7 @@ public:
 	 * @return True if and only if the basestation is valid.
 	 * @note IsValidBaseStation == (IsValidStation || IsValidWaypoint).
 	 */
-	static bool IsValidBaseStation(StationID station_id);
+	static bool IsValidBaseStation(StationID station_id) { return openttd_rust_script_base_station_is_valid(&GetRustScriptHostServices(), station_id.base()) != 0; }
 
 	/**
 	 * Get the owner of a basestation.

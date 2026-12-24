@@ -131,11 +131,6 @@ void Ship::UpdateCache()
 	openttd_rust_ship_cache(RustVehicle(this), &GetRustShipServices(), &GetRustSharedServices());
 }
 
-Money Ship::GetRunningCost() const
-{
-	return openttd_rust_ship_running_cost(&GetRustVehicleServices(), RustVehicle(this));
-}
-
 void Ship::PlayLeaveStationSound(bool force) const
 {
 	if (PlayVehicleSound(this, VSE_START, force)) return;

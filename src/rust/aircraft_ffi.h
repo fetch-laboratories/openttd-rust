@@ -51,6 +51,5 @@ struct OpenTTDAircraftLeaves {
 	void (OPENTTD_RUST_CALL *viewport)(OpenTTDAircraftVehicle) noexcept OPENTTD_SERVICE_DEFAULT(viewport);
 };
 void OPENTTD_RUST_CALL openttd_rust_aircraft_cache(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle, bool);
-int64_t OPENTTD_RUST_CALL openttd_rust_aircraft_running_cost(const OpenTTDVehicleServices *, OpenTTDVehicle *);
 }
 #endif /* OPENTTD_RUST_AIRCRAFT_FFI_H */

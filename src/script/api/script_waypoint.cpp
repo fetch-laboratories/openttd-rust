@@ -15,13 +15,6 @@
 
 #include "../../safeguards.h"
 
-/* static */ bool ScriptWaypoint::IsValidWaypoint(StationID waypoint_id)
-{
-	EnforceDeityOrCompanyModeValid(false);
-	const Waypoint *wp = ::Waypoint::GetIfValid(waypoint_id);
-	return wp != nullptr && (wp->Record().owner == ScriptObject::GetCompany() || ScriptCompanyMode::IsDeity() || wp->Record().owner == OWNER_NONE);
-}
-
 /* static */ StationID ScriptWaypoint::GetWaypointID(TileIndex tile)
 {
 	if (!::IsValidTile(tile) || !::IsTileType(tile, MP_STATION) || ::Waypoint::GetByTile(tile) == nullptr) return StationID::Invalid();

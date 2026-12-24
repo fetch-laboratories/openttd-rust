@@ -67,10 +67,8 @@ public:
 	void PlayLeaveStationSound(bool force = false) const override;
 	bool IsPrimaryVehicle() const override { return true; }
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
-	int GetDisplaySpeed() const override { return this->Record().cur_speed / 2; }
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed / 2; }
 	int GetCurrentMaxSpeed() const override { return std::min<int>(this->Record().cached_max_speed, this->GetCurrentOrder().GetMaxSpeed() * 2); }
-	Money GetRunningCost() const override;
 	bool IsInDepot() const override { return this->GetState() == TRACK_BIT_DEPOT; }
 	void UpdateCache();
 	void SetDestTile(TileIndex tile) override;

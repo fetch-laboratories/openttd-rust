@@ -24,7 +24,6 @@ extern "C" {
  * world/owner borrow. Every service is noexcept; unexpected environmental exceptions terminate.
  * The selected services do not unwind through script VMs or save/load during play. */
 void openttd_rust_ship_cache(OpenTTDVehicle *, const OpenTTDShipLeaves *, const OpenTTDSharedServices *);
-int64_t openttd_rust_ship_running_cost(const OpenTTDVehicleServices *, OpenTTDVehicle *);
 void openttd_rust_ship_destination(OpenTTDVehicle *, uint32_t);
 }
 #endif
