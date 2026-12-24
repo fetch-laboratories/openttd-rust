@@ -359,13 +359,6 @@ int RoadVehicle::GetCurrentMaxSpeed() const
  */
 
 
-
-
-Money RoadVehicle::GetRunningCost() const
-{
-	return openttd_rust_road_running_cost(RustVehicle(this), this->GetRustState(), &GetRoadLeaves());
-}
-
 void RoadVehicle::SetDestTile(TileIndex tile)
 {
 	openttd_rust_road_set_dest(RustVehicle(this), this->GetRustState(), tile.base());

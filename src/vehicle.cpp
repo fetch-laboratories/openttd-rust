@@ -336,6 +336,16 @@ void ResetVehicleHash()
 	_vehicle_viewport_hash.fill(nullptr);
 }
 
+int Vehicle::GetDisplaySpeed() const
+{
+	return openttd_rust_vehicle_display_speed(RustVehicle(this));
+}
+
+Money Vehicle::GetRunningCost() const
+{
+	return openttd_rust_vehicle_running_cost(&GetRustVehicleSchedulerServices(), RustVehicle(this));
+}
+
 void ResetVehicleColourMap()
 {
 	openttd_rust_vehicle_reset_colour_map(&GetRustVehicleSchedulerServices());

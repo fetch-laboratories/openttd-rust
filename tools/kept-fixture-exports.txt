@@ -51,6 +51,7 @@ openttd_rust_road_path_clear | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_get | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_pop | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_replace | tools/migration/windows-abi.cpp | #656
+openttd_rust_road_running_cost | tools/migration/windows-abi/road.inc | #656
 openttd_rust_road_stop_leave | tools/simulation/cargo-pool-fixture.hpp | #634
 openttd_rust_road_stop_new | tools/migration/windows-abi/road.inc | #736
 openttd_rust_roadstop_cache | tools/simulation/station-spec-fixture.hpp | #634

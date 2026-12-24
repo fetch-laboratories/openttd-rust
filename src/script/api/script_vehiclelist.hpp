@@ -90,7 +90,7 @@ public:
 	 * @param waypoint_id The waypoint to get the list of vehicles from, which have orders to it.
 	 * @pre ScriptWaypoint::IsValidWaypoint(waypoint_id)
 	 */
-	ScriptVehicleList_Waypoint(StationID waypoint_id);
+	ScriptVehicleList_Waypoint(StationID waypoint_id) { openttd_rust_script_vehicle_list_waypoint(&GetRustScriptHostServices(), this->GetRustListOwner(), waypoint_id.base()); }
 };
 
 /**
@@ -107,7 +107,7 @@ public:
 	/**
 	 * @param tile The tile of the depot to get the list of vehicles from, which have orders to it.
 	 */
-	ScriptVehicleList_Depot(TileIndex tile);
+	ScriptVehicleList_Depot(TileIndex tile) { openttd_rust_script_vehicle_list_depot(&GetRustScriptHostServices(), this->GetRustListOwner(), tile.base()); }
 };
 
 /**
@@ -120,7 +120,7 @@ public:
 	/**
 	 * @param vehicle_id The vehicle that the rest shared orders with.
 	 */
-	ScriptVehicleList_SharedOrders(VehicleID vehicle_id);
+	ScriptVehicleList_SharedOrders(VehicleID vehicle_id) { openttd_rust_script_vehicle_list_shared_orders(&GetRustScriptHostServices(), this->GetRustListOwner(), vehicle_id.base()); }
 };
 
 /**
@@ -134,7 +134,7 @@ public:
 	 * @param group_id The ID of the group the vehicles are in.
 	 * @game @pre ScriptCompanyMode::IsValid().
 	 */
-	ScriptVehicleList_Group(GroupID group_id);
+	ScriptVehicleList_Group(GroupID group_id) { openttd_rust_script_vehicle_list_group(&GetRustScriptHostServices(), this->GetRustListOwner(), group_id.base()); }
 };
 
 /**
@@ -148,7 +148,7 @@ public:
 	 * @param vehicle_type The VehicleType to get the list of vehicles for.
 	 * @game @pre ScriptCompanyMode::IsValid().
 	 */
-	ScriptVehicleList_DefaultGroup(ScriptVehicle::VehicleType vehicle_type);
+	ScriptVehicleList_DefaultGroup(ScriptVehicle::VehicleType vehicle_type) { openttd_rust_script_vehicle_list_default_group(&GetRustScriptHostServices(), this->GetRustListOwner(), static_cast<uint32_t>(vehicle_type)); }
 };
 
 #endif /* SCRIPT_VEHICLELIST_HPP */

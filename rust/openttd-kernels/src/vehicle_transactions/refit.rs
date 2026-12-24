@@ -7,8 +7,10 @@ use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_func::get_price;
 use crate::economy_type::{ExpensesType, Price};
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
+use crate::script_object::PackCommand;
 use crate::services::CommandCost;
 use crate::services_assert::native_assert;
 use crate::table::strings::{
@@ -417,6 +419,19 @@ pub(crate) struct CmdRefitVehicle {
     /// all vehicles. Only used if "refit only this vehicle" is false.
     pub(crate) num_vehicles: u8,
 }
+
+impl PackCommand for CmdRefitVehicle {
+    const PACKED_SIZE: usize = 9;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.veh_id.base())
+            .write_u8(self.new_cargo_type.base())
+            .write_u8(self.new_subtype)
+            .write_bool(self.auto_refit)
+            .write_bool(self.only_this)
+            .write_u8(self.num_vehicles);
+    }
+}
+
 /// `CmdRefitVehicle`: refits a vehicle to the specified cargo type.
 ///
 /// # Safety

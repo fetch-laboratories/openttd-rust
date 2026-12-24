@@ -76,7 +76,7 @@ public:
 	 * @param vehicle_type The vehicle-type to check.
 	 * @return True if the vehicle-type is disabled.
 	 */
-	static bool IsDisabledVehicleType(ScriptVehicle::VehicleType vehicle_type);
+	static bool IsDisabledVehicleType(ScriptVehicle::VehicleType vehicle_type) { return openttd_rust_script_game_settings_is_disabled_vehicle_type(&GetRustScriptHostServices(), static_cast<uint32_t>(vehicle_type)) != 0; }
 };
 
 #endif /* SCRIPT_GAMESETTINGS_HPP */

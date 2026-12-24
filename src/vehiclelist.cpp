@@ -11,7 +11,6 @@
 #include "train.h"
 #include "vehicle_func.h"
 #include "vehiclelist.h"
-#include "vehiclelist_func.h"
 #include "group.h"
 
 #include "rust/vehicle_transaction_ffi.h"
@@ -24,7 +23,6 @@ const OpenTTDVehicleSelectionServices &GetRustVehicleSelectionServices() noexcep
 		.groups = &FleetGroupServices(),
 		.transactions = &FleetTransactionServices(),
 		.vehicles = &GetRustVehicleServices(),
-		.links = &GetRustStationLinks(),
 		.shared = &GetRustSharedServices(),
 		.list_clear = SelectionListClear,
 		.list_push = SelectionListPush,

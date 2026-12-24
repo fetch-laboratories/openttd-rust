@@ -30,7 +30,7 @@ use crate::script_goal::is_valid_goal;
 use crate::script_host::{self, Services};
 use crate::script_object::{CommandPlan, FatalError};
 use crate::script_text::{self, TextInput};
-use crate::script_vehicle::VehicleType;
+use crate::script_vehicle::{VehicleType, game_vehicle_type};
 use crate::story_base::{self, StoryPageButtonData, StoryPageElementRef, StoryPageRef};
 use crate::story_type::{StoryPageElementID, StoryPageID};
 use crate::strings_type::EncodedString;
@@ -99,15 +99,6 @@ fn is_valid_story_page_button_cursor(cursor: StoryPageButtonCursor) -> bool {
     story_base::is_valid_story_page_button_cursor(
         story_base::StoryPageButtonCursor::from_underlying(cursor.0),
     )
-}
-
-/// `(::VehicleType)vehtype`.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "MakeVehicleButtonReference's (::VehicleType)vehtype"
-)]
-fn game_vehicle_type(vehtype: VehicleType) -> crate::vehicle_type::VehicleType {
-    crate::vehicle_type::VehicleType::from_underlying(vehtype.to_underlying() as u8)
 }
 
 /// A button's data with its colour and flags set, as each `Make*ButtonReference` sets them

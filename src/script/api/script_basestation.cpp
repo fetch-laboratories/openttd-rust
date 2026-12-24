@@ -21,13 +21,6 @@
 
 #include "../../safeguards.h"
 
-/* static */ bool ScriptBaseStation::IsValidBaseStation(StationID station_id)
-{
-	EnforceDeityOrCompanyModeValid(false);
-	const BaseStation *st = ::BaseStation::GetIfValid(station_id);
-	return st != nullptr && (st->Record().owner == ScriptObject::GetCompany() || ScriptCompanyMode::IsDeity() || st->Record().owner == OWNER_NONE);
-}
-
 /* static */ ScriptCompany::CompanyID ScriptBaseStation::GetOwner(StationID station_id)
 {
 	if (!IsValidBaseStation(station_id)) return ScriptCompany::COMPANY_INVALID;
