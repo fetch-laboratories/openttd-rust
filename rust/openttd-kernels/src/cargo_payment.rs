@@ -9,10 +9,11 @@
 //! industries and towns, `CargoPayment` and the production triggered by the industries that
 //! received cargo.
 //!
-//! The payment pool's items are the [`CargoPayment`] records themselves, with no C++ shell. C++
-//! keeps `Vehicle::cargo_payment`, which is null or a live payment, and the world records the
-//! services read. A payment or packet pointer names a live record. A payment's front is a live vehicle from the constructor to the
-//! destructor, and unresolved between loading and `AfterLoad`. The game-state mutex serialises
+//! The payment pool's items are the [`CargoPayment`] records themselves, with no C++ shell. A
+//! vehicle's record holds `Vehicle::cargo_payment`, which is null or a live payment. C++ keeps
+//! the world records the services read. A payment or packet pointer names a live record. A
+//! payment's front is a live vehicle record from the constructor to the destructor, and
+//! unresolved between loading and `AfterLoad`. The game-state mutex serialises
 //! every access. No reference to a payment or a station's list is alive across a callback, a
 //! leaf or a delivery, and each borrow of the delivery destinations is the list's only one and
 //! ends with the statement that takes it.
@@ -41,9 +42,6 @@ pub struct Services {
     pub(crate) feeder_animation: extern "C" fn(i32, i32, i32, i64, i64),
     pub(crate) finance: *const crate::company::FinanceServices,
     pub(crate) resolver: *const crate::industry::resolver::ResolverServices,
-    /// `v->cargo_payment = payment`: the store into the vehicle's C++ shell, until the member
-    /// moves with the vehicle.
-    pub(crate) set_payment: extern "C" fn(*mut VehicleRecord, *mut CargoPayment),
     pub(crate) shared: *const crate::services::Services,
     pub(crate) subsidies: extern "C" fn() -> *const crate::subsidy::Services,
     pub(crate) vehicles: *const crate::vehicle::VehicleServices,
@@ -498,17 +496,17 @@ impl CargoPayment {
 /// `CargoPayment::~CargoPayment`, after its `CleaningPool()` return.
 #[expect(unsafe_code, reason = "settles the payment of its live front vehicle")]
 unsafe fn settle(p: *mut CargoPayment, s: &Services) {
-    // SAFETY: The caller's live payment; each read ends before the next call.
-    (s.set_payment)(unsafe { (*p).front }, std::ptr::null_mut());
+    // SAFETY: The front is the payment's live vehicle until the destructor returns.
+    let front = VehicleRef(unsafe { std::ptr::NonNull::new_unchecked((*p).front) });
+    front.set_cargo_payment(std::ptr::null_mut());
 
+    // SAFETY: The caller's live payment; each read ends before the next call.
     if unsafe { (*p).visual_profit == 0 && (*p).visual_transfer == 0 } {
         return;
     }
 
     // SAFETY: The table names the immutable process-lifetime tables.
     let (finance, vehicles, shared) = unsafe { (&*s.finance, &*s.vehicles, &*s.shared) };
-    // SAFETY: The front is the payment's live vehicle until the destructor returns.
-    let front = VehicleRef(unsafe { std::ptr::NonNull::new_unchecked((*p).front) });
 
     let cur_company = (shared.current_company)();
     (finance.set_current_company)(front.owner().base());
@@ -748,7 +746,6 @@ crate::abi::layouts! {
         feeder_animation,
         finance,
         resolver,
-        set_payment,
         shared,
         subsidies,
         vehicles,
@@ -1054,7 +1051,7 @@ mod settlement_tests {
     use std::ptr;
 
     /// The fixture's settlement log: (operation, first value, second value). Operations:
-    /// 0 detach, 1 current company, 2 select the owner, 3 invalidate its windows, 4 write the
+    /// 1 current company, 2 select the owner, 3 invalidate its windows, 4 write the
     /// profit, 5 local company, 6 vehicle sound, 7 cash-till sound, 8 feeder animation,
     /// 9 cost animation, 10 restore the company.
     type Settlement = Vec<(u8, i64, i64)>;
@@ -1072,10 +1069,14 @@ mod settlement_tests {
         SETTLEMENT.with(|s| s.borrow_mut().push((operation, first, second)));
     }
     /// `_current_company`. The settlement's first read is the save of `cur_company`, logged
-    /// as event 1; the later reads, by `SubtractMoneyFromCompany` and `IsLocalCompany`, are
+    /// as event 1, after the front's link is cleared; the later reads, by `SubtractMoneyFromCompany` and `IsLocalCompany`, are
     /// not logged.
     extern "C" fn current_company() -> u8 {
         if SETTLEMENT.with(|s| !s.borrow().iter().any(|event| event.0 == 1)) {
+            assert!(
+                VehicleRef::of(FRONT.get()).cargo_payment().is_null(),
+                "the front's link is cleared before anything else"
+            );
             log(1, 0, 0);
         }
         CURRENT.get()
@@ -1106,10 +1107,6 @@ mod settlement_tests {
             u16::from(crate::sound_type::SoundFx::SND_14_CASHTILL.to_underlying())
         );
         log(7, 0, 0);
-    }
-    extern "C" fn set_payment(front: *mut VehicleRecord, payment: *mut CargoPayment) {
-        assert_eq!((front, payment), (FRONT.get(), ptr::null_mut()));
-        log(0, 0, 0);
     }
     /// `_local_company`: equal to `_current_company` exactly for a local case.
     extern "C" fn local_company() -> u8 {
@@ -1160,7 +1157,7 @@ mod settlement_tests {
 
     /// The fixture's expected operation order for one settled payment.
     fn expected_order(case: Case) -> Vec<u8> {
-        let mut order = vec![0, 1, 2];
+        let mut order = vec![1, 2];
         if case.valid() {
             order.push(3);
         }
@@ -1230,6 +1227,7 @@ mod settlement_tests {
         FRONT.set(front);
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
         let payment = CargoPayment::create(&SHARED, VehicleRef::of(front));
+        VehicleRef::of(front).set_cargo_payment(payment);
         // SAFETY: The live payment created above, which the delete or the cleaning frees.
         unsafe {
             assert_eq!((*payment).front, front, "{inputs}: front");
@@ -1243,6 +1241,11 @@ mod settlement_tests {
             }
         }
         assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0, "{inputs}: freed");
+        assert_eq!(
+            VehicleRef::of(front).cargo_payment(),
+            if cleaning { payment } else { ptr::null_mut() },
+            "{inputs}: only a settled payment clears its front's link"
+        );
         let settlement = SETTLEMENT.with(|s| s.borrow().clone());
         // SAFETY: The settlement has ended; nothing else holds the record or the finances.
         let (money, revenue) = unsafe {
@@ -1267,7 +1270,7 @@ mod settlement_tests {
         let expected = if valid { (-i64::MAX, i64::MAX) } else { (0, 0) };
         assert_eq!((money, revenue), expected, "{inputs}: money, revenue");
         assert_eq!(
-            settlement[if valid { 4 } else { 3 }].1,
+            settlement[if valid { 3 } else { 2 }].1,
             if transfer { 744 } else { 1000 },
             "{inputs}: written profit"
         );
@@ -1301,7 +1304,6 @@ mod settlement_tests {
         let mut s = CARGO;
         s.finance = &raw const finance;
         s.vehicles = &raw const vehicles;
-        s.set_payment = set_payment;
         s.shared = &raw const shared;
         s.feeder_animation = feeder_animation;
         // Company 3's finances; every case rewrites them before use.
@@ -1315,38 +1317,43 @@ mod settlement_tests {
         }
         // A payment with neither visual profit nor transfer only detaches.
         SETTLEMENT.with(|s| s.borrow_mut().clear());
-        FRONT.set(ptr::null_mut());
+        let front = VehicleRef::of(VehicleRecord::new(
+            ptr::null_mut(),
+            crate::vehicle_type::VehicleType::VEH_TRAIN,
+        ));
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-        let payment = CARGO_PAYMENT_POOL.allocate(&SHARED, |index| CargoPayment {
-            route_profit: i64::MAX,
-            ..CargoPayment::new(index)
-        });
-        // SAFETY: The live payment allocated above.
-        unsafe { CargoPayment::delete(payment, &s) };
-        assert_eq!(SETTLEMENT.with(|s| s.borrow().clone()), [(0, 0, 0)]);
+        let payment = CargoPayment::create(&SHARED, front);
+        front.set_cargo_payment(payment);
+        // SAFETY: The live payment and record created above, each freed once.
+        unsafe {
+            (*payment).route_profit = i64::MAX;
+            CargoPayment::delete(payment, &s);
+            assert!(front.cargo_payment().is_null());
+            VehicleRecord::delete(front.0.as_ptr());
+        }
+        assert_eq!(SETTLEMENT.with(|s| s.borrow().clone()), []);
         FINANCES.set(ptr::null_mut());
     }
 
-    /// `delete` of a payment clears its own front's link once and frees its slot, which the next
-    /// payment takes; `delete nullptr` does nothing; cleaning the pool calls no service.
+    /// `delete` of a payment clears its own front's link alone and frees its slot, which the next
+    /// payment takes; `delete nullptr` does nothing; cleaning the pool clears no link.
     #[test]
     #[expect(unsafe_code, reason = "creates and deletes payments of the pool")]
     fn deletion_settles_once_and_frees_the_slot() {
         let _lock = lock();
         SETTLEMENT.with(|s| s.borrow_mut().clear());
-        let s = Services {
-            set_payment,
-            ..CARGO
-        };
+        let s = CARGO;
         let fronts = [3, 7].map(|station| {
             let front =
                 VehicleRecord::new(ptr::null_mut(), crate::vehicle_type::VehicleType::VEH_TRAIN);
             VehicleRef::of(front).set_last_station_visited(StationID::from_base(station));
             VehicleRef::of(front)
         });
-        let create = |front| {
+        let create = |front: VehicleRef| {
             assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-            CargoPayment::create(&SHARED, front)
+            let payment = CargoPayment::create(&SHARED, front);
+            front.set_cargo_payment(payment);
+            payment
         };
         let payments = fronts.map(create);
         // SAFETY: The live payments and records created above, each freed once.
@@ -1357,19 +1364,22 @@ mod settlement_tests {
             );
 
             CargoPayment::delete(ptr::null_mut(), &s);
-            assert_eq!(SETTLEMENT.with(|s| s.borrow().len()), 0);
+            assert_eq!(fronts.map(VehicleRef::cargo_payment), payments);
             assert_eq!(CARGO_PAYMENT_POOL.num_items(), 2);
 
-            FRONT.set(fronts[0].0.as_ptr());
             CargoPayment::delete(payments[0], &s);
-            assert_eq!(SETTLEMENT.with(RefCell::take), [(0, 0, 0)]);
+            assert_eq!(
+                fronts.map(VehicleRef::cargo_payment),
+                [ptr::null_mut(), payments[1]]
+            );
             assert_eq!(CARGO_PAYMENT_POOL.num_items(), 1);
-            assert_eq!((*create(fronts[1])).index.base(), 0);
+            let reused = create(fronts[0]);
+            assert_eq!((*reused).index.base(), 0);
 
             CARGO_PAYMENT_POOL.clean();
-            assert_eq!(SETTLEMENT.with(|s| s.borrow().len()), 0);
+            assert_eq!(fronts.map(VehicleRef::cargo_payment), [reused, payments[1]]);
             assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
-            FRONT.set(ptr::null_mut());
+            assert_eq!(SETTLEMENT.with(|s| s.borrow().len()), 0);
             for front in fronts {
                 VehicleRecord::delete(front.0.as_ptr());
             }

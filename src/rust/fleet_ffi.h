@@ -38,7 +38,6 @@ struct OpenTTDFleetTransactionServices {
 	void (*change_vehicle_news)(uint32_t from_index, uint32_t to_index) noexcept OPENTTD_SERVICE_DEFAULT(change_vehicle_news);
 	void (*change_vehicle_view_window)(uint32_t from_index, uint32_t to_index) noexcept OPENTTD_SERVICE_DEFAULT(change_vehicle_view_window);
 	void (*change_vehicle_viewports)(uint32_t from_index, uint32_t to_index) noexcept OPENTTD_SERVICE_DEFAULT(change_vehicle_viewports);
-	void (*copy_vehicle_config_and_statistics)(OpenTTDVehicle *v, OpenTTDVehicle *src) noexcept OPENTTD_SERVICE_DEFAULT(copy_vehicle_config_and_statistics);
 	uint8_t (*get_best_fitting_sub_type)(OpenTTDVehicle *v_from, OpenTTDVehicle *v_for, uint8_t dest_cargo_type) noexcept OPENTTD_SERVICE_DEFAULT(get_best_fitting_sub_type);
 	void (*invalidate_autoreplace_window)(uint16_t e, uint16_t id_g) noexcept OPENTTD_SERVICE_DEFAULT(invalidate_autoreplace_window);
 };
@@ -51,8 +50,8 @@ RustPoolCore *openttd_rust_group_pool();
 uint16_t openttd_rust_fleet_engine_count(const GroupStatistics *, uint16_t);
 const GroupStatistics *openttd_rust_fleet_statistics_get(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
 void openttd_rust_fleet_update_children();
-void openttd_rust_fleet_count_vehicle(const OpenTTDFleetGroupServices *, void *, int32_t);
-void openttd_rust_fleet_count_engine(const OpenTTDFleetGroupServices *, void *, int32_t);
+void openttd_rust_fleet_count_vehicle(const OpenTTDFleetGroupServices *, OpenTTDVehicle *, int32_t);
+void openttd_rust_fleet_count_engine(const OpenTTDFleetGroupServices *, OpenTTDVehicle *, int32_t);
 void openttd_rust_fleet_update_afterload(const OpenTTDFleetGroupServices *);
 void openttd_rust_fleet_update_profits(const OpenTTDFleetGroupServices *);
 void openttd_rust_fleet_update_autoreplace(const OpenTTDFleetGroupServices *, uint8_t);

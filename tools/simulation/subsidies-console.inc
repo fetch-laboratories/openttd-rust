@@ -40,7 +40,7 @@ static bool SubsidyScenario(std::span<std::string_view> args)
 	AutoRestoreBackup<Randomizer> interactive_seed(_interactive_random, _interactive_random);
 	_interactive_random.SetSeed(12345);
 	SubsidyClean();
-	Vehicle *front = nullptr; for (Vehicle *v : Vehicle::Iterate()) if (FIXTURE_GET(v, Type, type) == VEH_TRAIN && v->IsPrimaryVehicle() && v->cargo_payment == nullptr) { front = v; break; }
+	Vehicle *front = nullptr; for (Vehicle *v : Vehicle::Iterate()) if (FIXTURE_GET(v, Type, type) == VEH_TRAIN && v->IsPrimaryVehicle() && FIXTURE_FIELD(v, cargo_payment) == nullptr) { front = v; break; }
 	if (front == nullptr || Towns().GetNumItems() < 2 || Industries().GetNumItems() < 2) FixtureAbort(__LINE__);
 	CargoType cargo = CargoSpec::town_production_cargoes[TPE_PASSENGERS][0]->Index();
 	/* The loaded catchment of a passenger-accepting station covers town a's houses

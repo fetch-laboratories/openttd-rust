@@ -230,7 +230,6 @@ static const OpenTTDCargoServices _cargo_services = {
 	.feeder_animation = RustFeederIncomeAnimation,
 	.finance = &GetRustCompanyFinanceServices(),
 	.resolver = &GetIndustryResolverServices(),
-	.set_payment = RustVehicleSetPayment,
 	.shared = &GetRustSharedServices(),
 	.subsidies = RustSubsidyServices,
 	.vehicles = &GetRustVehicleServices(),
@@ -249,11 +248,6 @@ void DeleteCargoPayment(CargoPayment *payment) { openttd_rust_cargo_payment_dele
 static_assert(to_underlying(VehicleCallbackMask::LoadAmount) == 2);
 static const OpenTTDStationLoading _rust_station_loading = {
 	.cargo = CargoStorageServices(),
-	.cargo_capacity = [](OpenTTDVehicle *handle) noexcept -> OpenTTDCargoCapacity {
-		return {RustVehicleCargoOwner(VehicleOf(handle))};
-	},
-	.fill_percent_te_id = RustVehicleFillPercentTeId,
-	.get_payment = RustVehicleGetPayment,
 	.show_filling_percent = [](int32_t x, int32_t y, int32_t z, uint8_t percent, uint32_t colour) noexcept -> TextEffectID { return ShowFillingPercent(x, y, z, percent, StringID{colour}); },
 	.station_length_penalty = []() noexcept -> bool {
 		return _settings_game.order.station_length_loading_penalty;

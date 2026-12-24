@@ -689,16 +689,7 @@ mod tests {
     extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
         Box::leak(Box::new(crate::newgrf_spritegroup::native_table(answer)))
     }
-    extern "C" fn unused_member(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-        unreachable!()
-    }
-    extern "C" fn unused_owner(
-        _: *mut crate::vehicle_base::VehicleRecord,
-    ) -> *const crate::cargo_storage::VehicleCargoList {
-        unreachable!()
-    }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
-        let members = crate::newgrf_vehicle::test_table_with_members(unused_member, unused_owner);
         let capabilities: &'static _ = Box::leak(Box::new(
             (crate::engine_capabilities::TEST_TABLE).with_pool(crate::test_kit::TestEngines::one(
                 crate::engine_type::EngineID::from_base(7),
@@ -706,7 +697,7 @@ mod tests {
             )),
         ));
         Box::leak(Box::new(
-            members
+            crate::newgrf_vehicle::TEST_TABLE
                 .with_capabilities(capabilities)
                 .with_sprite_groups(common),
         ))

@@ -37,7 +37,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.flip_airport_closed = [](OpenTTDBaseStation *st) noexcept { Station::From(st->shell)->airport.blocks.Flip(AirportBlock::AirportClosed); },
 		.distant_join = RustStationDistantJoin,
 		.rail_association = &GetStationAssociationServices(),
-		.last_train = RustVehicleLast<Train>,
 		.train = &GetTrainServices(),
 
 		.custom_rail_index = RustCustomStationIndex,

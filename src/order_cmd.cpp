@@ -56,16 +56,14 @@ static_assert(std::is_trivially_copyable_v<VehicleFlags> && std::is_trivially_de
 static_assert(std::is_trivially_destructible_v<GroupID>);
 static_assert(std::is_trivially_destructible_v<TileIndex>);
 
-static Vehicle *Shell(OpenTTDVehicleShell *v) noexcept { return reinterpret_cast<Vehicle *>(v); }
-
 static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.allocate_list = []() noexcept { return (new OrderList())->record.get(); },
 	.allocate_list_at = [](uint16_t index) noexcept { return (new (OrderListID(index)) OrderList())->record.get(); },
 	.append_station = [](void *next_station, uint16_t station) noexcept { static_cast<std::vector<StationID> *>(next_station)->push_back(StationID(station)); },
 	.base = &GetRustVehicleServices(),
 	.delete_list = [](NativeOrderList *list) noexcept { delete reinterpret_cast<OrderList *>(list); },
-	.get_vehicle_cannot_use_station_reason = [](OpenTTDVehicleShell *v, const OpenTTDBaseStation *st) noexcept -> uint32_t { return GetVehicleCannotUseStationReason(Shell(v), static_cast<const Station *>(st->shell)); },
-	.invalidate_vehicle_order = [](OpenTTDVehicleShell *v, int32_t data) noexcept { InvalidateVehicleOrder(Shell(v), data); },
+	.get_vehicle_cannot_use_station_reason = [](OpenTTDVehicle *v, const OpenTTDBaseStation *st) noexcept -> uint32_t { return GetVehicleCannotUseStationReason(VehicleOf(v), static_cast<const Station *>(st->shell)); },
+	.invalidate_vehicle_order = [](OpenTTDVehicle *v, int32_t data) noexcept { InvalidateVehicleOrder(VehicleOf(v), data); },
 	.list_can_allocate_item = []() noexcept -> uint8_t { return OrderList::CanAllocateItem(); },
 	.list_index = [](const NativeOrderList *list) noexcept { return reinterpret_cast<const OrderList *>(list)->index.base(); },
 	.pool = &_orderlist_pool.descriptor,

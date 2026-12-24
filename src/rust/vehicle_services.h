@@ -23,14 +23,10 @@
 
 struct OpenTTDAircraftState;
 
-Train *RustTrainGetIfValid(uint32_t id) noexcept;
 /** Strict Ship::Get lookup, preserving source pool assertions. */
 uint64_t RustTrainRailTypes(const Vehicle *v) noexcept;
 
 
-OpenTTDByteSpan RustVehicleName(void *shell) noexcept;
-void RustVehicleClearName(void *shell) noexcept;
-void RustVehicleSetName(void *shell, OpenTTDByteSpan name) noexcept;
 
 /** The Rust handle of a live vehicle; null stays null. */
 inline OpenTTDVehicle *RustVehicle(const Vehicle *v) noexcept { return v == nullptr ? nullptr : v->record; }
@@ -39,8 +35,6 @@ inline Vehicle *VehicleOf(OpenTTDVehicle *v) noexcept { return Vehicle::FromReco
 inline const Vehicle *VehicleOf(const OpenTTDVehicle *v) noexcept { return Vehicle::FromRecord(v); }
 
 inline void RustGroundSetFirstEngine(GroundVehicleCache *cache, EngineID engine) noexcept { cache->first_engine = engine.base(); }
-/** `&v->fill_percent_te_id`, for immediate access only. */
-inline TextEffectID *RustVehicleFillPercentTeId(OpenTTDVehicle *v) noexcept { return &VehicleOf(v)->fill_percent_te_id; }
 inline void RustVehicleInvalidateDepotTile(TileIndex tile) noexcept { InvalidateWindowData(WC_VEHICLE_DEPOT, tile); }
 inline void RustVehicleInvalidateDepot(const Vehicle *v) noexcept { RustVehicleInvalidateDepotTile(v->GetTile()); }
 template <class T> inline void RustVehicleUpdateViewport(T *v, bool update_delta, bool force) noexcept { v->UpdateViewport(update_delta, force); }
@@ -54,7 +48,7 @@ template <typename Handle> inline void RustVehicleUpdateDelta(Handle handle) noe
 	v->UpdateDeltaXY();
 }
 inline void RustVehiclePlayLeaveSound(OpenTTDVehicle *v) noexcept { VehicleOf(v)->PlayLeaveStationSound(); }
-inline void RustVehicleHideFilling(OpenTTDVehicle *v) noexcept { HideFillingPercent(&VehicleOf(v)->fill_percent_te_id); }
+inline void RustVehicleHideFilling(OpenTTDVehicle *v) noexcept { HideFillingPercent(&v->fill_percent_te_id); }
 inline bool RustVehicleCanAllocate(size_t count) noexcept { return Vehicle::CanAllocateItem(count); }
 inline void RustVehicleShowNewGRFError(EngineID engine, StringID first, StringID second, GRFBug bug, bool critical) noexcept { ShowNewGrfVehicleError(engine, first, second, bug, critical); }
 
@@ -67,23 +61,13 @@ inline OpenTTDVehicle *RustNextVehicle(uint32_t from) noexcept
 
 /** Shared native field definitions, also used by bundled observations. */
 /* Typed signature adapter for synchronous pathfinder vehicle contexts. */
-template <class T> inline auto RustVehicleLast(T *v) noexcept { return v->Last(); }
 inline uint32_t RustVehicleOrderStationLocation(OpenTTDVehicle *v, uint16_t station) noexcept { return VehicleOf(v)->GetOrderStationLocation(StationID(station)).base(); }
 /** Chain, subtype and unit leaves shared by consist transactions and controllers. */
-inline OpenTTDCargoList *RustVehicleCargoOwner(Vehicle *v) noexcept { return v->cargo.RustOwner(); }
-inline SpriteID RustVehicleFirstSprite(const Vehicle *v) noexcept { return v->sprite_cache.sprite_seq.seq[0].sprite; }
-inline void RustWriteVehicleFirstSprite(Vehicle *v, SpriteID sprite) noexcept { v->sprite_cache.sprite_seq.seq[0].sprite = sprite; }
-inline void RustWriteVehicleSpriteSequence(Vehicle *v, SpriteID sprite) noexcept { v->sprite_cache.sprite_seq.Set(sprite); }
+inline void RustWriteVehicleSpriteSequence(Vehicle *v, SpriteID sprite) noexcept { v->Record().sprite_seq.Set(sprite); }
 inline uint32_t RustVehicleBaseCrash(OpenTTDVehicle *v, bool flooded) noexcept { return VehicleOf(v)->Vehicle::Crash(flooded); }
 inline uint8_t RustVehicleOwner(const Vehicle *v) noexcept { return v->GetOwner().base(); }
 inline void RustWriteVehicleStatus(Vehicle *v, VehStates status) noexcept { v->SetVehStatus(status); }
 inline void RustWriteVehicleTile(Vehicle *v, TileIndex tile) noexcept { v->SetTile(tile); }
-template <typename Handle> inline uint32_t RustVehicleIndex(Handle v) noexcept
-{
-	if constexpr (std::is_same_v<std::remove_cv_t<std::remove_pointer_t<Handle>>, OpenTTDVehicle>) return VehicleOf(v)->index.base();
-	else return static_cast<const Vehicle *>(static_cast<const void *>(v))->index.base();
-}
-inline uint32_t RustVehicleIndexOpaque(const void *v) noexcept { return RustVehicleIndex(v); }
 inline void RustVehicleSetEngine(OpenTTDVehicle *v, uint16_t engine) noexcept { VehicleOf(v)->SetEngineType(EngineID(engine)); }
 inline void RustVehicleSetOwner(OpenTTDVehicle *v, uint8_t owner) noexcept { VehicleOf(v)->SetOwner(Owner(owner)); }
 inline uint16_t RustVehicleEngineID(const Vehicle *v) noexcept { return v->GetEngineType().base(); }
@@ -96,23 +80,6 @@ inline void RustWriteVehicleY(Vehicle *v, int32_t y) noexcept { v->Record().y_po
 inline void RustWriteVehicleZ(Vehicle *v, int32_t z) noexcept { v->Record().z_pos = z; }
 
 
-/** Typed shell adapter; canonical reads keep their actual return types.
- * Result also preserves existing wider legacy table signatures. */
-template <typename Result, auto Read>
-static Result OPENTTD_RUST_CALL RustVehicleRead(OpenTTDVehicle *shell) noexcept { return static_cast<Result>(Read(VehicleOf(shell))); }
-
-/** Typed signature adapter; each operation keeps its canonical definition. */
-template <auto Operation, typename... Args>
-static auto OPENTTD_RUST_CALL RustVehicleInvoke(OpenTTDVehicle *shell, Args... args) noexcept { return Operation(VehicleOf(shell), args...); }
-/** Native compound handles retain their existing signature around a shared leaf. */
-template <auto Operation, typename Handle, typename... Args>
-static auto OPENTTD_RUST_CALL RustVehicleHandleInvoke(Handle vehicle, Args... args) noexcept { return Operation(vehicle.handle, args...); }
-/** Typed legacy-context adapter; the native operation remains defined once. */
-template <auto Operation, typename... Args>
-static auto RustOpaqueVehicleInvoke(void *shell, Args... args) noexcept { return Operation(static_cast<Vehicle *>(shell), args...); }
-/** Base vehicle cargo and articulated fields shared by loading and link refresh. */
-inline CargoPayment *RustVehicleGetPayment(OpenTTDVehicle *handle) noexcept { return VehicleOf(handle)->cargo_payment; }
-inline void OPENTTD_RUST_CALL RustVehicleSetPayment(OpenTTDVehicle *handle, CargoPayment *payment) noexcept { VehicleOf(handle)->cargo_payment = payment; }
 
 
 

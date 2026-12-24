@@ -290,8 +290,8 @@ static void GetCargoSummaryOfArticulatedVehicle(const Train *v, CargoSummary &su
 		}
 
 		item->capacity += v->Record().cargo_cap;
-		item->amount += v->cargo.StoredCount();
-		if (item->source == StationID::Invalid()) item->source = v->cargo.GetFirstStation();
+		item->amount += v->GetCargo().StoredCount();
+		if (item->source == StationID::Invalid()) item->source = v->GetCargo().GetFirstStation();
 	} while ((v = v->Next()) != nullptr && v->IsArticulatedPart());
 }
 
@@ -437,9 +437,9 @@ void DrawTrainDetails(const Train *v, const Rect &r, int vscroll_pos, uint16_t v
 		Money feeder_share = 0;
 
 		for (const Vehicle *u = v; u != nullptr; u = u->Next()) {
-			act_cargo[u->Record().cargo_type] += u->cargo.StoredCount();
+			act_cargo[u->Record().cargo_type] += u->GetCargo().StoredCount();
 			max_cargo[u->Record().cargo_type] += u->Record().cargo_cap;
-			feeder_share             += u->cargo.GetFeederShare();
+			feeder_share             += u->GetCargo().GetFeederShare();
 		}
 
 		/* draw total cargo tab */

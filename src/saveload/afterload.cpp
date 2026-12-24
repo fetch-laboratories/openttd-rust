@@ -734,7 +734,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_87)) openttd_rust_afterload_update_void_tiles(&GetRustSharedServices());
 
 	/* Fix the cache for cargo payments. */
-	openttd_rust_afterload_fix_cargo_payments(&GetRustSharedServices());
+	openttd_rust_afterload_fix_cargo_payments();
 
 
 	if (IsSavegameVersionBefore(SLV_WATER_TILE_TYPE)) {

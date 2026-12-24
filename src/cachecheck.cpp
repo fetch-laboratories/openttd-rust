@@ -147,13 +147,13 @@ void CheckCaches()
 
 	/* Check whether the caches are still valid */
 	for (Vehicle *v : Vehicle::Iterate()) {
-		[[maybe_unused]] const auto a = v->cargo.PeriodsInTransit();
-		[[maybe_unused]] const auto b = v->cargo.TotalCount();
-		[[maybe_unused]] const auto c = v->cargo.GetFeederShare();
-		v->cargo.InvalidateCache();
-		assert(a == v->cargo.PeriodsInTransit());
-		assert(b == v->cargo.TotalCount());
-		assert(c == v->cargo.GetFeederShare());
+		[[maybe_unused]] const auto a = v->GetCargo().PeriodsInTransit();
+		[[maybe_unused]] const auto b = v->GetCargo().TotalCount();
+		[[maybe_unused]] const auto c = v->GetCargo().GetFeederShare();
+		v->GetCargo().InvalidateCache();
+		assert(a == v->GetCargo().PeriodsInTransit());
+		assert(b == v->GetCargo().TotalCount());
+		assert(c == v->GetCargo().GetFeederShare());
 	}
 
 	/* Backup stations_near: independent copies of the Rust-owned sets. */

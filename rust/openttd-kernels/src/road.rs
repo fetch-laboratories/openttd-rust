@@ -941,10 +941,6 @@ impl<'a> Game<'a> {
         // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
         unsafe { self.ss.settings().roadveh_queue.read() }
     }
-    /// `v->index`.
-    fn index(&self, v: VehicleRef) -> VehicleID {
-        v.index(self.vs.newgrf())
-    }
     /// `GetTileTrackStatus(tile, TRANSPORT_ROAD, GetRoadTramType(v->roadtype))`.
     fn get_road_vehicle_track_status(&self, v: VehicleRef, tile: TileIndex) -> TrackStatus {
         let rtt = get_road_tram_type(v.roadtype());
@@ -1305,7 +1301,7 @@ impl<'a> Game<'a> {
 
         let crashed = || {
             ScriptEvent::vehicle_crashed(
-                self.index(v.v),
+                v.v.index(),
                 v.v.tile(),
                 CrashReason::CRASH_RV_LEVEL_CROSSING,
                 victims,
@@ -1389,7 +1385,7 @@ impl<'a> Game<'a> {
 
     /// `FindClosestBlockingRoadVeh`.
     #[inline]
-    fn find_closest_blocking_road_veh(&self, v: VehicleRef, rvf: &mut RoadVehFindData) {
+    fn find_closest_blocking_road_veh(v: VehicleRef, rvf: &mut RoadVehFindData) {
         const DIST_X: [i8; 8] = [-4, -8, -4, -1, 4, 8, 4, 1];
         const DIST_Y: [i8; 8] = [-4, -1, 4, 8, 4, 1, -4, -8];
         crate::witness::hit(crate::witness::ROAD_VISITORS);
@@ -1413,10 +1409,7 @@ impl<'a> Game<'a> {
         /* We 'return' the closest vehicle, in distance and then VehicleID as tie-breaker. */
         let diff = x_diff.wrapping_abs().wrapping_add(y_diff.wrapping_abs()) as u32;
         if diff > rvf.best_diff
-            || (diff == rvf.best_diff
-                && rvf
-                    .best
-                    .is_some_and(|best| self.index(v) > self.index(best)))
+            || (diff == rvf.best_diff && rvf.best.is_some_and(|best| v.index() > best.index()))
         {
             return;
         }
@@ -1467,18 +1460,18 @@ impl<'a> Game<'a> {
 
         if front.state() == crate::roadveh::RoadVehicleStates::RVSB_WORMHOLE.to_underlying() {
             crate::vehicle_func::vehicles_on_tile(self.map(), v.v.tile(), |u| {
-                self.find_closest_blocking_road_veh(u, &mut rvf);
+                Self::find_closest_blocking_road_veh(u, &mut rvf);
             });
             crate::vehicle_func::vehicles_on_tile(
                 self.map(),
                 World::new(self.ss).get_other_tunnel_bridge_end(v.v.tile()),
                 |u| {
-                    self.find_closest_blocking_road_veh(u, &mut rvf);
+                    Self::find_closest_blocking_road_veh(u, &mut rvf);
                 },
             );
         } else {
             crate::vehicle_func::vehicles_near_tile_xy(x, y, 8, |u| {
-                self.find_closest_blocking_road_veh(u, &mut rvf);
+                Self::find_closest_blocking_road_veh(u, &mut rvf);
             });
         }
 
@@ -1546,16 +1539,16 @@ impl<'a> Game<'a> {
                     } else {
                         NewsType::ArrivalOther
                     },
-                    self.index(v.v),
+                    v.v.index(),
                     st.index(),
                 );
                 crate::ai::new_event(
                     v.v.owner(),
-                    &ScriptEvent::station_first_vehicle(st.index(), self.index(v.v)),
+                    &ScriptEvent::station_first_vehicle(st.index(), v.v.index()),
                 );
                 crate::game::new_event(&ScriptEvent::station_first_vehicle(
                     st.index(),
-                    self.index(v.v),
+                    v.v.index(),
                 ));
             }
         } else {
@@ -1578,16 +1571,16 @@ impl<'a> Game<'a> {
                     } else {
                         NewsType::ArrivalOther
                     },
-                    self.index(v.v),
+                    v.v.index(),
                     st.index(),
                 );
                 crate::ai::new_event(
                     v.v.owner(),
-                    &ScriptEvent::station_first_vehicle(st.index(), self.index(v.v)),
+                    &ScriptEvent::station_first_vehicle(st.index(), v.v.index()),
                 );
                 crate::game::new_event(&ScriptEvent::station_first_vehicle(
                     st.index(),
-                    self.index(v.v),
+                    v.v.index(),
                 ));
             }
         }
@@ -2839,7 +2832,7 @@ impl<'a> Game<'a> {
             self.start_road_veh_sound(v.v);
             crate::window_func::set_window_widget_dirty(
                 crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-                crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
+                crate::window_type::WindowNumber::from(v.v.index()),
                 crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
                     .to_underlying(),
             );
@@ -2890,7 +2883,7 @@ impl<'a> Game<'a> {
             return true;
         }
         if v.v.vehstatus().test(VehState::Stopped) {
-            crate::ground_vehicle::set_last_speed_owned(self.gs.physics, v.v, v.ground());
+            crate::ground_vehicle::set_last_speed_owned(v.v, v.ground());
             return true;
         }
 
@@ -2949,7 +2942,7 @@ impl<'a> Game<'a> {
             }
         }
 
-        crate::ground_vehicle::set_last_speed_owned(self.gs.physics, v.v, v.ground());
+        crate::ground_vehicle::set_last_speed_owned(v.v, v.ground());
 
         let mut part = Some(v.v);
         while let Some(u) = part {
@@ -3052,7 +3045,7 @@ impl<'a> Game<'a> {
                 crate::orders::make_dummy(v.v);
                 crate::window_func::set_window_widget_dirty(
                     crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-                    crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
+                    crate::window_type::WindowNumber::from(v.v.index()),
                     crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
                         .to_underlying(),
                 );
@@ -3088,7 +3081,7 @@ impl<'a> Game<'a> {
         set_dest_tile(v, rfdd.tile);
         crate::window_func::set_window_widget_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-            crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
+            crate::window_type::WindowNumber::from(v.v.index()),
             crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
     }
@@ -3112,7 +3105,7 @@ impl<'a> Game<'a> {
 
         v.v.set_day_counter(v.v.day_counter().wrapping_add(1));
         if (v.v.day_counter() & 7) == 0 {
-            maintenance::decrease_vehicle_value(v.v, self.vs);
+            maintenance::decrease_vehicle_value(v.v);
         }
         if v.blocked_ctr() == 0 {
             maintenance::check_vehicle_breakdown(v.v, self.vs);
@@ -3146,7 +3139,7 @@ impl<'a> Game<'a> {
 
         crate::window_func::set_window_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
-            crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
+            crate::window_type::WindowNumber::from(v.v.index()),
         );
         crate::window_func::set_window_classes_dirty(
             crate::window_type::WindowClass::WC_ROADVEH_LIST,

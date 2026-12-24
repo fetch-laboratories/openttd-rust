@@ -125,7 +125,7 @@ void FixOldVehicles(LoadgameState &ls)
 		/* Vehicle-subtype is different in TTD(Patch) */
 		if (v->GetType() == VEH_EFFECT) v->Record().subtype = v->Record().subtype >> 1;
 
-		v->name = CopyFromOldName(ls.vehicle_names[v->index.base()]);
+		v->SetName(CopyFromOldName(ls.vehicle_names[v->index.base()]));
 
 		/* We haven't used this bit for stations for ages */
 		if (v->GetType() == VEH_ROAD) {
@@ -757,7 +757,7 @@ static const OldChunks vehicle_chunk[] = {
 
 	OCL_SVAR(  OC_UINT8, Vehicle, Record().owner ),
 	OCL_SVAR(   OC_TILE, Vehicle, Record().tile ),
-	OCL_SVAR( OC_FILE_U16 | OC_VAR_U32, Vehicle, sprite_cache.sprite_seq.seq[0].sprite ),
+	OCL_SVAR( OC_FILE_U16 | OC_VAR_U32, Vehicle, Record().sprite_seq.seq[0].sprite ),
 
 	OCL_NULL( 8 ),        ///< Vehicle sprite box, calculated automatically
 
@@ -850,7 +850,7 @@ bool LoadOldVehicle(LoadgameState &ls, int num)
 			if (v == nullptr) continue;
 			v->Record().refit_cap = v->Record().cargo_cap;
 
-			SpriteID sprite = v->sprite_cache.sprite_seq.seq[0].sprite;
+			SpriteID sprite = v->Record().sprite_seq.seq[0].sprite;
 			/* no need to override other sprites */
 			if (IsInsideMM(sprite, 1460, 1465)) {
 				sprite += 580; // aircraft smoke puff
@@ -861,7 +861,7 @@ bool LoadOldVehicle(LoadgameState &ls, int num)
 			} else if (IsInsideMM(sprite, 2516, 2539)) {
 				sprite += 1385; // rotor or disaster-related vehicles
 			}
-			v->sprite_cache.sprite_seq.seq[0].sprite = sprite;
+			v->Record().sprite_seq.seq[0].sprite = sprite;
 
 			switch (v->GetType()) {
 				case VEH_TRAIN: {
@@ -950,7 +950,7 @@ bool LoadOldVehicle(LoadgameState &ls, int num)
 		if (_cargo_count != 0 && CanAllocateCargoPacket()) {
 			StationID source =    (_cargo_source == 0xFF) ? StationID::Invalid() : StationID{_cargo_source};
 			TileIndex source_xy = (source != StationID::Invalid()) ? Station::Get(source)->Record().xy : (TileIndex)0;
-			v->cargo.Append(NewCargoPacket(_cargo_count, _cargo_periods, source, source_xy, 0));
+			v->GetCargo().Append(NewCargoPacket(_cargo_count, _cargo_periods, source, source_xy, 0));
 		}
 	}
 

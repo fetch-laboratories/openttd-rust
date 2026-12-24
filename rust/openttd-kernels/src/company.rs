@@ -2233,8 +2233,7 @@ pub extern "C" fn openttd_rust_company_first_playable(s: &Services) -> CompanyID
 /// `for (const Vehicle *v : Vehicle::Iterate())`. The next vehicle is looked up after `body`
 /// returns, from the index after the visited one, so vehicles `body` deletes are not visited.
 fn vehicles(s: &Services, mut body: impl FnMut(VehicleRef)) {
-    let r = crate::movement::table(s.shared).vehicle().newgrf();
-    for v in crate::vehicle_base::vehicles(s.shared, r) {
+    for v in crate::vehicle_base::vehicles(s.shared) {
         body(v);
     }
 }
@@ -2742,7 +2741,6 @@ pub(crate) fn change_ownership_of_company_items(
             );
         }
 
-        let r = vehicle.newgrf();
         vehicles(s, |v| {
             if v.owner() == old_owner && is_company_buildable_vehicle_type(v.r#type()) {
                 native_assert!(new_owner != Owner::INVALID_OWNER);
@@ -2778,7 +2776,7 @@ pub(crate) fn change_ownership_of_company_items(
                                         result.0,
                                         flags,
                                         crate::vehicle_transactions::CmdChangeServiceInt {
-                                            veh_id: v.index(r),
+                                            veh_id: v.index(),
                                             serv_int: interval as u16,
                                             is_custom: false,
                                             is_percent,

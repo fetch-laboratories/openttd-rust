@@ -450,11 +450,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: the company is live and serialized; the rail type indexes its array.
         unsafe { CompanyInfrastructure::add_rail(self.company_get(c), rt, delta) };
     }
-    /// The vehicle resolver table, for `Vehicle::index`.
-    fn vehicle_resolver(&self) -> &crate::newgrf_vehicle::Services {
-        // SAFETY: the vehicle table lends the immutable process-lifetime resolver table.
-        unsafe { &*(self.s.physics.vehicle.newgrf)() }
-    }
     /// The company table.
     fn company(&self) -> &crate::company::Services {
         // SAFETY: the command table lends the immutable process-lifetime company table.
@@ -1147,10 +1142,9 @@ impl<'a> Ctx<'a> {
     /// `EffectVehicle::Iterate()` order. The iterator keeps the current index through the
     /// deletion and only then looks up the next live entry from it.
     fn delete_effect_vehicles_on(&self, tile: TileIndex) {
-        let resolver = self.vehicle_resolver();
         let mut from = 0_u32;
         while let Some(v) = (self.shared.vehicle_next)(from) {
-            let index = v.index(resolver).base();
+            let index = v.index().base();
             if v.r#type() == VehicleType::VEH_EFFECT
                 && self
                     .map()

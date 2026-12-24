@@ -70,7 +70,7 @@ fn tram_reversal_switches() {
 #[cfg(test)]
 mod controller {
     use super::super::*;
-    use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
+    use crate::cargo_payment::CARGO_PAYMENT_POOL;
     use crate::company_type::CompanyID;
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::news_type::{AdviceType, NewsFlag, NewsFlags, NewsReference, NewsStyle};
@@ -166,17 +166,10 @@ mod controller {
         }
     }
 
-    extern "C" fn id(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-        VEHICLE_ID.base()
-    }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
-            static TABLE: &'static crate::newgrf_vehicle::Services = {
-                // The live entries, set in place.
-                let mut table = crate::newgrf_vehicle::TEST_TABLE;
-                table.index = id;
-                Box::leak(Box::new(table))
-            };
+            static TABLE: &'static crate::newgrf_vehicle::Services =
+                Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE));
         }
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
@@ -241,6 +234,7 @@ mod controller {
                 // A road vehicle of `ROADTYPE`, powered on road.
                 (*(*record).road).roadtype = ROADTYPE.get();
                 (*(*record).road).compatible_roadtypes = RoadTypes::from_base(1);
+                (*record).index = VEHICLE_ID;
                 (*record).owner = owner;
                 (*record).tile = TILE;
                 (*record).subtype = crate::ground_vehicle::set_front_engine(0);
@@ -582,9 +576,7 @@ mod controller {
             return;
         }
         extern "C" fn newgrf_with_cache() -> *const crate::newgrf_vehicle::Services {
-            let mut table = crate::newgrf_vehicle::TEST_TABLE;
-            table.index = id;
-            Box::leak(Box::new(table))
+            Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE))
         }
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
@@ -646,21 +638,10 @@ mod controller {
             const { std::cell::RefCell::new(Vec::new()) };
         static ROAD_SIDE: Cell<u8> = const { Cell::new(0) };
     }
-    /// The opaque native shell of the vehicle.
-    static SHELL: u8 = 0;
     #[allow(unsafe_code, reason = "reads the bay the test set")]
     fn bay() -> &'static Bay {
         // SAFETY: Set for the test's duration, before any entry.
         unsafe { &*BAY.get() }
-    }
-    fn shell() -> *mut crate::vehicle_base::OpenTTDVehicleShell {
-        (&raw const SHELL).cast_mut().cast()
-    }
-    extern "C" fn record_from_shell(
-        shell_ptr: *mut crate::vehicle_base::OpenTTDVehicleShell,
-    ) -> *mut crate::vehicle_base::VehicleRecord {
-        assert_eq!(shell_ptr, shell());
-        RECORD.get().cast()
     }
     extern "C" fn bay_primary(tile: u32, kind: RoadStopType) -> *mut RoadStop {
         assert_eq!((tile, kind), (TILE.base(), RoadStopType::Bus));
@@ -678,26 +659,6 @@ mod controller {
     extern "C" fn tick_counter() -> u64 {
         0
     }
-    extern "C" fn no_payment(_: VehicleRef) -> *mut CargoPayment {
-        std::ptr::null_mut()
-    }
-    /// `PrepareUnload` stores the payment it made for the vehicle.
-    #[expect(unsafe_code, reason = "reads the live payment")]
-    extern "C" fn set_payment(
-        front: *mut crate::vehicle_base::VehicleRecord,
-        payment: *mut CargoPayment,
-    ) {
-        assert_eq!(front, RECORD.get());
-        // SAFETY: The payment `PrepareUnload` made.
-        let (paid, station) = unsafe { ((*payment).front, (*payment).current_station) };
-        assert_eq!((paid, station), (front, STATION));
-        // `PrepareUnload` has cleared the front's own flag by now.
-        assert!(
-            !VehicleRef::of(front)
-                .vehicle_flags()
-                .test(crate::base_consist::VehicleFlag::LoadingFinished)
-        );
-    }
     /// `GetNextStoppingStation` reads the record's order list, which the fixture leaves unset.
     extern "C" fn order_leaves() -> *const crate::orders::Leaves {
         thread_local! {
@@ -706,26 +667,26 @@ mod controller {
         }
         LEAVES.with(|leaves| std::ptr::from_ref(*leaves))
     }
-    /// `PrepareUnload`'s part reads: the fixture's part carries no cargo.
-    extern "C" fn cargo_capacity(v: VehicleRef) -> crate::station_service::CargoCapacity {
-        assert_eq!(v.0.as_ptr(), RECORD.get().cast());
-        thread_local! {
-            static EMPTY: *mut crate::cargo_storage::CargoList =
-                Box::into_raw(Box::new(crate::cargo_storage::CargoList::new(true)));
-        }
-        crate::station_service::CargoCapacity {
-            owner: crate::cargo_storage::VehicleCargoList::of(EMPTY.with(|list| *list)),
-        }
-    }
+    /// The goods entry of the part's cargo, which `PrepareUnload` asks for after it has linked
+    /// the payment it made and cleared the front's flag.
+    #[expect(unsafe_code, reason = "reads the live payment")]
     extern "C" fn goods_entry(
         st: *mut BaseStation,
         cargo: u8,
     ) -> *const crate::station_base::GoodsEntry {
         assert_eq!((st, cargo), (bay().station, 0));
+        let front = VehicleRef::of(RECORD.get());
+        let payment = front.cargo_payment();
+        assert!(!payment.is_null());
+        // SAFETY: The payment `PrepareUnload` made.
+        let (paid, station) = unsafe { ((*payment).front, (*payment).current_station) };
+        assert_eq!((paid, station), (front.0.as_ptr(), STATION));
+        assert!(
+            !front
+                .vehicle_flags()
+                .test(crate::base_consist::VehicleFlag::LoadingFinished)
+        );
         std::ptr::null()
-    }
-    extern "C" fn vehicle_index(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-        7
     }
     /// `BeginLoading`'s `Station::MarkTilesDirty`, after its orders, unload preparation and
     /// window invalidation.
@@ -846,7 +807,6 @@ mod controller {
         let mut f = Fixture::new(LOCAL, shared);
         let vehicles: &'static crate::vehicle::VehicleServices =
             Box::leak(Box::new(crate::vehicle::VehicleServices {
-                record_from_shell,
                 maintenance: Box::leak(Box::new(crate::vehicle::maintenance::Services {
                     mark_dirty,
                     ..crate::test_tables::MAINTENANCE
@@ -880,24 +840,16 @@ mod controller {
             ..crate::test_tables::STATION_WORLD
         }));
         let links = Box::leak(Box::new(crate::station_service::Links {
-            vehicle_resolver: Box::leak(Box::new(crate::newgrf_vehicle::test_table_with_members(
-                vehicle_index,
-                crate::test_tables::unreachable1,
-            ))),
+            vehicle_resolver: Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE)),
             goods_entry,
             ..crate::test_tables::STATION_LINKS
         }));
         let loading = Box::leak(Box::new(crate::station_service::Loading {
             cargo: Box::leak(Box::new(crate::cargo_storage::Services {
-                payment: Box::leak(Box::new(crate::cargo_payment::Services {
-                    set_payment,
-                    ..crate::test_tables::CARGO
-                })),
+                payment: &crate::test_tables::CARGO,
                 shared: Box::leak(Box::new(SHARED)),
                 ..crate::test_tables::CARGO_STORAGE
             })),
-            get_payment: no_payment,
-            cargo_capacity,
             vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
                 orders: order_leaves,
                 ..crate::test_tables::VEHICLE
@@ -937,7 +889,6 @@ mod controller {
         // SAFETY: The fixture's live record.
         unsafe {
             let r = &mut *f.record;
-            r.shell = (&raw const SHELL).cast_mut().cast();
             r.x_pos = 6;
             r.y_pos = 7;
             r.direction = crate::direction_type::Direction::DIR_NE;
@@ -977,13 +928,13 @@ mod controller {
                     ),
                     Effect::SetWindowWidgetDirty(
                         WindowClass::WC_VEHICLE_VIEW,
-                        WindowNumber::from_base(7),
+                        WindowNumber::from(VEHICLE_ID),
                         crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
                             .to_underlying(),
                     ),
                     Effect::SetWindowDirty(
                         WindowClass::WC_VEHICLE_DETAILS,
-                        WindowNumber::from_base(7)
+                        WindowNumber::from(VEHICLE_ID)
                     ),
                     Effect::SetWindowDirty(
                         WindowClass::WC_STATION_VIEW,
@@ -1023,7 +974,7 @@ mod controller {
                 crate::station_service::loading_vehicles_value(
                     crate::station_service::loading_vehicles_begin(bay_owners.station)
                 ),
-                shell()
+                f.record
             );
         }
         assert_eq!(take(), Vec::new());
@@ -1260,12 +1211,10 @@ mod controller {
         let orders = unsafe { (*f.record).orders };
         SERVICE_ORDERS.set(orders);
         movement.orders = &crate::test_tables::ORDERS;
-        // SAFETY: As above.
-        unsafe { (*f.record).shell = shell() };
         BUS.set(true);
         f.state().roadtype = RoadType::ROADTYPE_ROAD;
         let v = VehicleRef::of(f.record);
-        SERVICE_VEHICLE.set(Some((v, v.index(f.game().vs.newgrf()).base() as i32)));
+        SERVICE_VEHICLE.set(Some((v, v.index().base() as i32)));
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(service_start_stop_dirty));
 

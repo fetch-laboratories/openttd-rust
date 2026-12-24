@@ -1434,22 +1434,13 @@ pub extern "C" fn openttd_rust_afterload_animation_frame_to_m7(s: &Services) {
     animation_frame_to_m7(s);
 }
 
-/// The storage and loading tables the payments and their vehicles are reached through.
-#[expect(unsafe_code, reason = "borrows the process-lifetime tables")]
-fn loading(s: &Services) -> &'static crate::station_service::Loading {
-    // SAFETY: The shared table names the process-lifetime catchment table, and that the visits
-    // table.
-    unsafe { (*(*(s.station_catchment)()).visits).loading }
-}
-
 /// Fix the cache for cargo payments.
 #[expect(unsafe_code, reason = "a C ABI export over the live payments")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_fix_cargo_payments(s: &Services) {
-    let payments = loading(s).storage().payment();
+pub extern "C" fn openttd_rust_afterload_fix_cargo_payments() {
     for cp in CARGO_PAYMENT_POOL.iter() {
         let front = VehicleRef::of(read_field!(cp, front));
-        (payments.set_payment)(front.0.as_ptr(), cp);
+        front.set_cargo_payment(cp);
         write_field!(cp, current_station, front.last_station_visited());
     }
 }
@@ -1465,22 +1456,18 @@ pub extern "C" fn openttd_rust_afterload_fix_cargo_payments(s: &Services) {
 )]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_make_cargo_payments(s: &Services) {
-    let l = loading(s);
-    // SAFETY: The loading table names the process-lifetime vehicle table.
-    let vehicles = unsafe { &*l.vehicle };
     for st in Station::iterate(s) {
         // SAFETY: The station's live queue, which the body does not change; its entries hold
-        // live vehicle shells.
+        // live vehicles' records.
         let mut node = unsafe { loading_vehicles_begin(st) };
         while !node.is_null() {
             // SAFETY: As above; the node is not null.
-            let v = unsafe { VehicleRef::from_shell(loading_vehicles_value(node), vehicles) };
+            let v = VehicleRef::of(unsafe { loading_vehicles_value(node) });
             /* There are always as many CargoPayments as Vehicles. We need to make the
              * assert() in Pool::GetNew() happy by calling CanAllocateItem(). */
             native_assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-            if (l.get_payment)(v).is_null() {
-                let payment = CargoPayment::create(s, v);
-                (l.storage().payment().set_payment)(v.0.as_ptr(), payment);
+            if v.cargo_payment().is_null() {
+                v.set_cargo_payment(CargoPayment::create(s, v));
             }
             // SAFETY: As above.
             node = unsafe { loading_vehicles_next(node) };

@@ -288,7 +288,7 @@ static void AirportDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		StationNeed(engine != EngineID::Invalid(), __LINE__);
 		auto hangar = station->airport.GetHangarTile(0);
 		auto [built, vehicle, refit, capacity, cargo] = Command<CMD_BUILD_VEHICLE>::Do(exec, hangar, engine, false, INVALID_CARGO, INVALID_CLIENT_ID); StationCost("airport-def-aircraft", built); StationNeed(built.Succeeded(), __LINE__);
-		Vehicle *plane = Vehicle::Get(vehicle); plane->name = "Airport definition plane";
+		Vehicle *plane = Vehicle::Get(vehicle); FIXTURE_SET(plane, Name, name, "Airport definition plane");
 		for (StationID target : {other->index, station->index}) { Order order; order.MakeGoToStation(target); order.SetStopLocation(OrderStopLocation::FarEnd); StationNeed(Command<CMD_INSERT_ORDER>::Do(exec, vehicle, VehicleOrderID(plane->GetNumOrders()), order).Succeeded(), __LINE__); }
 		StationNeed(Command<CMD_START_STOP_VEHICLE>::Do(exec, vehicle, false).Succeeded(), __LINE__);
 	}
@@ -300,6 +300,6 @@ static void AirportDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 	AnimateAirportTile(at); StationNeed(GetAnimationFrame(at) == 3, __LINE__);
 	fmt::print(stderr, "STCMD airport-def-callbacks {} {} {}\n", station->index.base(), callback.ResolveCallback({}), GetAnimationFrame(at));
 	fmt::print(stderr, "STCMD airport-def-occupied {} {} {} {}\n", station->airport.type, GetAirportGfx(at), spec->grf_prop.grfid, tile_spec->grf_prop.local_id);
-	for (Aircraft *plane : Aircraft::Iterate()) if (plane->name == "Airport definition plane") fmt::print(stderr, "STCMD airport-def-plane {} {} {} {}\n", plane->index.base(), FIXTURE_FIELD(plane, x_pos), FIXTURE_FIELD(plane, y_pos), FIXTURE_FIELD(plane, z_pos));
+	for (Aircraft *plane : Aircraft::Iterate()) if (FIXTURE_GET(plane, Name, name) == "Airport definition plane") fmt::print(stderr, "STCMD airport-def-plane {} {} {} {}\n", plane->index.base(), FIXTURE_FIELD(plane, x_pos), FIXTURE_FIELD(plane, y_pos), FIXTURE_FIELD(plane, z_pos));
 	fmt::print(stderr, "STCMD airport-def-rng {} {}\n", _random.state[0], _random.state[1]);
 }

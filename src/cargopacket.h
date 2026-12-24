@@ -45,16 +45,13 @@ template <class Tinst, class Tcont>
 class CargoList {
 protected:
 	OpenTTDCargoList *state;
+	explicit CargoList(OpenTTDCargoList *state) : state(state) {}
 public:
 	typedef typename Tcont::iterator Iterator;
 	typedef typename Tcont::reverse_iterator ReverseIterator;
 	typedef typename Tcont::const_iterator ConstIterator;
 	typedef typename Tcont::const_reverse_iterator ConstReverseIterator;
 	enum MoveToAction : uint8_t { MTA_BEGIN = 0, MTA_TRANSFER = 0, MTA_DELIVER, MTA_KEEP, MTA_LOAD, MTA_END, NUM_MOVE_TO_ACTION = MTA_END };
-	CargoList();
-	~CargoList();
-	CargoList(const CargoList &) = delete;
-	CargoList &operator=(const CargoList &) = delete;
 	OpenTTDCargoList *RustOwner() const { return this->state; }
 	void OnCleanPool();
 	std::unique_ptr<const Tcont> Packets() const;
@@ -65,8 +62,10 @@ public:
 	void InvalidateCache();
 };
 
+/** A view of the list a vehicle's record holds. */
 class VehicleCargoList : public CargoList<VehicleCargoList, CargoPacketList> {
 public:
+	explicit VehicleCargoList(OpenTTDCargoList *state) : CargoList(state) {}
 	StationID GetFirstStation() const;
 	Money GetFeederShare() const { return openttd_rust_cargo_list_feeder(this->state); }
 	uint StoredCount() const { return openttd_rust_cargo_list_stored(this->state); }
@@ -75,8 +74,13 @@ public:
 	uint Truncate(uint amount = UINT_MAX);
 };
 
+/** A station's list, which this object owns. */
 class StationCargoList : public CargoList<StationCargoList, StationCargoPacketMap> {
 public:
+	StationCargoList();
+	~StationCargoList();
+	StationCargoList(const StationCargoList &) = delete;
+	StationCargoList &operator=(const StationCargoList &) = delete;
 	void Append(CargoPacket *cp, StationID next);
 	StationID GetFirstStation() const;
 	size_t MapSize() const { return openttd_rust_cargo_list_key_count(this->state); }

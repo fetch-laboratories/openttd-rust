@@ -554,10 +554,9 @@ pub(crate) fn cmd_set_company_colour(
         );
 
         // Company colour data is indirectly cached.
-        let resolver = s.capabilities().vehicles.newgrf();
         let mut from = 0;
         while let Some(v) = (s.shared.vehicle_next)(from) {
-            from = v.index(resolver).base() + 1;
+            from = v.index().base() + 1;
             if v.owner() == s.current_company() {
                 crate::newgrf_vehicle::invalidate_newgrf_cache(v);
             }

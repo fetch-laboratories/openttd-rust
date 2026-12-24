@@ -202,12 +202,6 @@ impl ByteSpan {
 
 pub(crate) use crate::game_state::{ffi_slice, ffi_slice_mut};
 
-/// Opaque native `Train` shell; never dereferenced in Rust.
-#[repr(C)]
-pub struct Train {
-    _private: [u8; 0],
-}
-
 crate::abi::service_table! {
     fn abi_service_table;
     /// Canonical immutable world settings shared by owner tables.

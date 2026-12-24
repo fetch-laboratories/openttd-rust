@@ -29,8 +29,7 @@
 //! (`RustPool`-backed `OpenTTDLiveGraph` in `crate::linkgraph::live` and
 //! `OpenTTDLinkGraphJobRecord` behind C++ shells in `src/linkgraph/{linkgraph,linkgraphjob}.h`);
 //! native C++ retains the `Station` and `Waypoint` shells, `GoodsEntry` data-container slots
-//! reached via `Links`, text effects, `LinkGraph`/`LinkGraphJob` C++ shells,
-//! and vehicle shells.
+//! reached via `Links`, text effects and `LinkGraph`/`LinkGraphJob` C++ shells.
 //!
 //! A record's address remains stable for the shell lifetime, including indexed loading and
 //! retired-station reuse. Each `QueueEntry` stays raw-owned without `&mut` or `Box` reborrows
@@ -86,13 +85,12 @@ use crate::timer_game_tick::{
 };
 use crate::vehicle::VehicleRef;
 use crate::vehicle::visits::{Services as Visits, refresh_links};
-use crate::vehicle_base::{OpenTTDVehicleShell, VehState, VehStates};
+use crate::vehicle_base::{VehState, VehStates, VehicleRecord};
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_type::VehicleType;
 use crate::widgets::station_widget::StationViewWidgets;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ptr::NonNull;
 /// `GoodsEntry::ConvertState`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_goods_convert_state(status: u8) -> u8 {
@@ -235,7 +233,8 @@ pub(crate) unsafe fn goods(st: *mut BaseStation, cargo: CargoType) -> *mut Cargo
     unsafe { cp(st, cargo) }
 }
 pub struct QueueEntry {
-    vehicle: *mut OpenTTDVehicleShell,
+    /// The vehicle's record; between loading and pointer fixing, its saved reference number.
+    vehicle: *mut VehicleRecord,
     next: *mut QueueEntry,
 }
 unsafe fn queue_relink(st: *mut BaseStation) {
@@ -259,7 +258,7 @@ pub(crate) unsafe fn loading_vehicles_size(st: *const BaseStation) -> usize {
 ///
 /// # Safety
 /// `st` is a live owner and no queue node is borrowed.
-unsafe fn loading_vehicles_push_back(st: *mut BaseStation, vehicle: *mut OpenTTDVehicleShell) {
+unsafe fn loading_vehicles_push_back(st: *mut BaseStation, vehicle: *mut VehicleRecord) {
     let entry = Box::into_raw(Box::new(QueueEntry {
         vehicle,
         next: std::ptr::null_mut(),
@@ -275,10 +274,7 @@ unsafe fn loading_vehicles_push_back(st: *mut BaseStation, vehicle: *mut OpenTTD
 ///
 /// # Safety
 /// `st` is a live owner; no removed node is used afterwards.
-pub(crate) unsafe fn loading_vehicles_remove(
-    st: *mut BaseStation,
-    vehicle: *mut OpenTTDVehicleShell,
-) {
+pub(crate) unsafe fn loading_vehicles_remove(st: *mut BaseStation, vehicle: *mut VehicleRecord) {
     unsafe {
         (*st).queue.retain(|&entry| {
             if (&raw const (*entry).vehicle).read() == vehicle {
@@ -316,11 +312,11 @@ pub(crate) unsafe fn loading_vehicles_begin(st: *const BaseStation) -> *mut Queu
 pub(crate) unsafe fn loading_vehicles_next(entry: *const QueueEntry) -> *mut QueueEntry {
     unsafe { (&raw const (*entry).next).read() }
 }
-/// `*it` over `st->loading_vehicles`: the vehicle shell.
+/// `*it` over `st->loading_vehicles`: the vehicle's record.
 ///
 /// # Safety
 /// `entry` is a live node.
-pub(crate) unsafe fn loading_vehicles_value(entry: *const QueueEntry) -> *mut OpenTTDVehicleShell {
+pub(crate) unsafe fn loading_vehicles_value(entry: *const QueueEntry) -> *mut VehicleRecord {
     unsafe { (&raw const (*entry).vehicle).read() }
 }
 /// `st->loading_vehicles.erase(it)`, returning the successor.
@@ -350,14 +346,14 @@ pub unsafe extern "C" fn openttd_rust_station_queue_size(st: *const BaseStation)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_queue_push(
     st: *mut BaseStation,
-    vehicle: *mut crate::vehicle_base::OpenTTDVehicleShell,
+    vehicle: *mut VehicleRecord,
 ) {
     unsafe { loading_vehicles_push_back(st, vehicle) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_queue_remove(
     st: *mut BaseStation,
-    vehicle: *mut crate::vehicle_base::OpenTTDVehicleShell,
+    vehicle: *mut VehicleRecord,
 ) {
     unsafe { loading_vehicles_remove(st, vehicle) };
 }
@@ -381,7 +377,7 @@ pub unsafe extern "C" fn openttd_rust_station_queue_next(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_queue_value(
     entry: *const QueueEntry,
-) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
+) -> *mut VehicleRecord {
     unsafe { loading_vehicles_value(entry) }
 }
 #[unsafe(no_mangle)]
@@ -392,10 +388,6 @@ pub unsafe extern "C" fn openttd_rust_station_queue_erase_node(
     unsafe { loading_vehicles_erase(st, entry) }
 }
 
-#[repr(C)]
-pub struct CargoCapacity {
-    pub(crate) owner: *const crate::cargo_storage::VehicleCargoList,
-}
 #[repr(C)]
 pub struct World {
     pub(crate) graphs: &'static live::Services,
@@ -1251,19 +1243,12 @@ pub(crate) unsafe fn reroute_cargo(
     }
     /* Reroute cargo staged to be transferred. */
     let mut node = unsafe { loading_vehicles_begin(st) };
-    if node.is_null() {
-        return;
-    }
-    // SAFETY: The links table's process-wide vehicle table, present wherever a vehicle
-    // is loading.
-    let resolver = unsafe { &*l.vehicle_resolver };
     while !node.is_null() {
-        let mut u = NonNull::new(unsafe { loading_vehicles_value(node) })
-            .map(|shell| unsafe { VehicleRef::from_shell(shell.as_ptr(), resolver.vehicle) });
+        let mut u = VehicleRef::of_nullable(unsafe { loading_vehicles_value(node) });
         while let Some(vehicle) = u {
             if vehicle.cargo_type() == cargo {
                 unsafe {
-                    let cargo = vehicle.cargo(resolver);
+                    let cargo = vehicle.cargo();
                     crate::cargo_storage::VehicleCargoList::reroute(
                         cargo,
                         storage,
@@ -1537,11 +1522,6 @@ pub(crate) unsafe fn on_tick_station(w: &World, l: &Links, visits: &Visits) {
 pub struct Loading {
     /// The canonical cargo-list services for in-place vehicle list operations.
     pub(crate) cargo: *const crate::cargo_storage::Services,
-    pub(crate) cargo_capacity: extern "C" fn(VehicleRef) -> CargoCapacity,
-    /// `&front->fill_percent_te_id`, for immediate access only.
-    pub(crate) fill_percent_te_id: extern "C" fn(VehicleRef) -> *mut crate::texteff::TextEffectID,
-    /// `v->cargo_payment`, which `cargo_payment::Services::set_payment` stores.
-    pub(crate) get_payment: extern "C" fn(VehicleRef) -> *mut CargoPayment,
     /// `ShowFillingPercent(x, y, z, percent, colour)`.
     pub(crate) show_filling_percent:
         extern "C" fn(i32, i32, i32, u8, u32) -> crate::texteff::TextEffectID,
@@ -1552,15 +1532,11 @@ pub struct Loading {
 }
 
 /// `v->cargo`: the vehicle's Rust-owned cargo list, resolved once per vehicle entry. Its
-/// counts and reassignments run here on the owner the native cargo observation names, not
-/// through native wrappers. The owner is stable for the vehicle's lifetime.
+/// counts and reassignments run here on the record's list, which is stable for the vehicle's
+/// lifetime.
 #[derive(Clone, Copy)]
-struct VehicleCargo(*mut crate::cargo_storage::VehicleCargoList);
+struct VehicleCargo(*mut VehicleCargoList);
 impl Loading {
-    /// `v->cargo`.
-    fn cargo_list(&self, v: VehicleRef) -> VehicleCargo {
-        VehicleCargo((self.cargo_capacity)(v).owner.cast_mut())
-    }
     /// The cargo-list services for in-place list operations.
     pub(crate) fn storage(&self) -> &crate::cargo_storage::Services {
         // SAFETY: The table names the immutable process-lifetime storage table.
@@ -1568,6 +1544,10 @@ impl Loading {
     }
 }
 impl VehicleCargo {
+    /// `v->cargo`.
+    fn of(v: VehicleRef) -> Self {
+        Self(v.cargo())
+    }
     /// `StoredCount()`.
     fn stored_count(self) -> u32 {
         // SAFETY: The live vehicle's list; the count read ends before any callback.
@@ -1667,17 +1647,17 @@ fn reserve_consist(
     next_station: &[StationID],
     c: &LoadingContext<'_>,
 ) {
-    let (w, l) = (c.w, c.l);
+    let w = c.w;
     /* If there is a cargo payment not all vehicles of the consist have tried to do the refit.
      * In that case, only reserve if it's a fixed refit and the equivalent of "articulated chain"
      * a vehicle belongs to already has the right cargo. */
     let order = u.current_order();
-    let must_reserve = !order.is_refit() || (l.get_payment)(u).is_null();
+    let must_reserve = !order.is_refit() || u.cargo_payment().is_null();
     let map = crate::map_func::World::new(unsafe { &*w.shared });
     let mut current = Some(u);
     while let Some(v) = current {
         if map.types.assertions() {
-            native_check!(u32::from(v.cargo_cap()) >= l.cargo_list(v).remaining_count());
+            native_check!(u32::from(v.cargo_cap()) >= VehicleCargo::of(v).remaining_count());
         }
 
         /* Exclude various ways in which the vehicle might not be the head of an equivalent of
@@ -1697,7 +1677,7 @@ fn reserve_consist(
             // `ReserveCargoAction`.
             iterate_vehicle_parts(v, |part| {
                 let cap = u32::from(part.cargo_cap());
-                let cargo = l.cargo_list(part);
+                let cargo = VehicleCargo::of(part);
                 let remaining = cargo.remaining_count();
                 if cap > remaining && may_load_under_exclusive_rights(st, part) {
                     c.reserve(st, part, cargo, cap - remaining, next_station);
@@ -1708,8 +1688,7 @@ fn reserve_consist(
         if let Some(ref mut consist_capleft) = consist_capleft
             && v.cargo_cap() != 0
         {
-            let observed = (l.cargo_capacity)(v);
-            let remaining = VehicleCargo(observed.owner.cast_mut()).remaining_count();
+            let remaining = VehicleCargo::of(v).remaining_count();
             let cargo = usize::from(v.cargo_type().base());
             consist_capleft[cargo] = consist_capleft[cargo]
                 .wrapping_add(u32::from(v.cargo_cap()).wrapping_sub(remaining));
@@ -1820,7 +1799,7 @@ impl RefitContext {
         // immutable service-table borrows contain no world/vehicle owner borrow.
         let services = unsafe { &*self.services };
         let base = services.common.base;
-        let veh_id = v.index(base.groups.vehicles.newgrf());
+        let veh_id = v.index();
         crate::command::command_do(
             base.commands,
             self.cost(),
@@ -1893,7 +1872,7 @@ fn handle_station_refit(
     let (w, l) = (c.w, c.l);
     let v_start = v.first_engine_part();
     // `IsEmptyAction`: the vehicle is either empty or has only reserved cargo.
-    if !iterate_vehicle_parts(v_start, |part| l.cargo_list(part).stored_count() == 0) {
+    if !iterate_vehicle_parts(v_start, |part| VehicleCargo::of(part).stored_count() == 0) {
         return;
     }
     // SAFETY: The immutable shared and refit tables outlive this entry.
@@ -1905,8 +1884,7 @@ fn handle_station_refit(
     /* Remove old capacity from consist capacity and collect refit mask. */
     // `PrepareRefitAction`.
     iterate_vehicle_parts(v_start, |part| {
-        let observed = (l.cargo_capacity)(part);
-        let reserved = VehicleCargo(observed.owner.cast_mut()).reserved_count();
+        let reserved = VehicleCargo::of(part).reserved_count();
         let cargo = usize::from(part.cargo_type().base());
         consist_capleft[cargo] =
             consist_capleft[cargo].wrapping_sub(u32::from(part.cargo_cap()).wrapping_sub(reserved));
@@ -1963,7 +1941,7 @@ fn handle_station_refit(
             // table.
             unsafe {
                 VehicleCargoList::return_(
-                    l.cargo_list(part).0,
+                    VehicleCargo::of(part).0,
                     l.storage(),
                     u32::MAX,
                     list,
@@ -1992,7 +1970,7 @@ fn handle_station_refit(
     // `FinalizeRefitAction`.
     let do_reserve = is_auto_refit || v.first().current_order().is_full_load();
     iterate_vehicle_parts(v_start, |part| {
-        let part_cargo = l.cargo_list(part);
+        let part_cargo = VehicleCargo::of(part);
         if do_reserve {
             let remaining = part_cargo.remaining_count();
             c.reserve(
@@ -2020,7 +1998,7 @@ fn show_or_update_filling_percent(
     colour: crate::strings_type::StringID,
     l: &Loading,
 ) {
-    let te_id = (l.fill_percent_te_id)(front);
+    let te_id = front.fill_percent_te_id_address();
     // SAFETY: The live front's field, read and written with no call between the access and
     // the native leaf that reads or replaces it.
     if unsafe { te_id.read() } == crate::texteff::INVALID_TE_ID {
@@ -2042,13 +2020,13 @@ fn show_or_update_filling_percent(
 pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links: &Links) {
     let curr_station = Station::get(w.shared(), front_v.last_station_visited());
     unsafe {
-        loading_vehicles_push_back(curr_station, front_v.shell());
+        loading_vehicles_push_back(curr_station, front_v.0.as_ptr());
     }
     /* At this moment loading cannot be finished */
     front_v.set_vehicle_flag(VehicleFlag::LoadingFinished, false);
     /* Start unloading at the first possible moment */
     front_v.set_load_unload_ticks(1);
-    native_assert!((l.get_payment)(front_v).is_null());
+    native_assert!(front_v.cargo_payment().is_null());
     /* One CargoPayment per vehicle and the vehicle limit equals the
      * limit in number of CargoPayments. Can't go wrong. */
     const {
@@ -2060,15 +2038,14 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links:
     }
     native_assert!(CARGO_PAYMENT_POOL.can_allocate(1));
     let payment = CargoPayment::create(l.storage().shared(), front_v);
-    (l.storage().payment().set_payment)(front_v.0.as_ptr(), payment);
+    front_v.set_cargo_payment(payment);
     let next_station = get_next_stopping_station(front_v);
     if !has_orders(front_v) || front_v.current_order().unload_type() != OrderUnloadType::NoUnload {
         let mut current = Some(front_v);
         while let Some(v) = current {
-            let observed = (l.cargo_capacity)(v);
             let cargo_type = v.cargo_type();
             let ge = (links.goods_entry)(curr_station, cargo_type.base());
-            let cargo = VehicleCargo(observed.owner.cast_mut());
+            let cargo = VehicleCargo::of(v);
             if u32::from(v.cargo_cap()) > 0 && cargo.total_count() > 0 {
                 // SAFETY: The station's live Rust-owned goods fields, the vehicle's live list
                 // and the payment created above.
@@ -2147,7 +2124,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     let use_autorefit = order.is_refit() && order.refit_cargo() == CargoType::CARGO_AUTO_REFIT;
     let mut consist_capleft: CargoArray = [0; CargoType::NUM_CARGO.base() as usize];
     if if settings.improved_load() && use_autorefit {
-        (l.get_payment)(front).is_null()
+        front.cargo_payment().is_null()
     } else {
         order.is_full_load()
     } {
@@ -2189,7 +2166,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     let mut cargo_full = 0_u64;
     let mut reservation_left = 0_u64;
     front.set_cur_speed(0);
-    let payment = (l.get_payment)(front);
+    let payment = front.cargo_payment();
     let mut artic_part = 0_u32; // Articulated part we are currently trying to load. (not counting parts without capacity)
     let mut current = Some(front);
     while let Some(v) = current {
@@ -2206,7 +2183,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             continue;
         }
         artic_part = artic_part.wrapping_add(1);
-        let v_cargo = l.cargo_list(v);
+        let v_cargo = VehicleCargo::of(v);
         let mut cargo = v.cargo_type();
         let mut ge = unsafe { cp(st, cargo) };
         if v.vehicle_flags().test(VehicleFlag::CargoUnloading)
@@ -2540,7 +2517,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                         front.cargo_type(),
                         CargoClasses::from_element(CargoClass::Passengers),
                     )
-                    && u32::from(front.cargo_cap()) > l.cargo_list(front).stored_count())
+                    && u32::from(front.cargo_cap()) > VehicleCargo::of(front).stored_count())
                     || (cargo_not_full != 0 && (cargo_full & !cargo_not_full) == 0)
                 // There are still non-full cargoes
                 {
@@ -2596,7 +2573,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             WindowNumber::from(front.owner()),
         );
         let vehicles = unsafe { &*l.vehicle };
-        let index = front.index(vehicles.newgrf());
+        let index = front.index();
         set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(index));
         (unsafe { &*vehicles.maintenance }.mark_dirty)(front);
     }
@@ -2672,7 +2649,7 @@ unsafe fn load_unload_station_queue(
     let mut last_loading = None;
     /* Check if anything will be loaded at all. Otherwise we don't need to reserve either. */
     while !node.is_null() {
-        let v = unsafe { VehicleRef::from_shell(loading_vehicles_value(node), &*l.vehicle) };
+        let v = VehicleRef::of(unsafe { loading_vehicles_value(node) });
         if !v.vehstatus().any(
             VehStates::from_element(VehState::Stopped)
                 .with(VehStates::from_element(VehState::Crashed)),
@@ -2700,7 +2677,7 @@ unsafe fn load_unload_station_queue(
     }
     node = unsafe { loading_vehicles_begin(st) };
     while !node.is_null() {
-        let v = unsafe { VehicleRef::from_shell(loading_vehicles_value(node), &*l.vehicle) };
+        let v = VehicleRef::of(unsafe { loading_vehicles_value(node) });
         if !v.vehstatus().any(
             VehStates::from_element(VehState::Stopped)
                 .with(VehStates::from_element(VehState::Crashed)),
@@ -2735,7 +2712,7 @@ pub(crate) unsafe fn modify_rating(st: *mut BaseStation, amount: i32) {
 /// Test access to the goods and the queue of a live station record.
 #[cfg(test)]
 pub(crate) mod fixture {
-    use super::{BaseStation, OpenTTDVehicleShell};
+    use super::{BaseStation, VehicleRecord};
     use crate::station_base::goods_entry::{State, States};
 
     /// Give cargo 0 the rating `rating`.
@@ -2759,17 +2736,14 @@ pub(crate) mod fixture {
 
     /// `st->loading_vehicles.push_back(vehicle)`.
     #[expect(unsafe_code, reason = "appends to the test's station")]
-    pub(crate) fn queue(st: *mut BaseStation, vehicle: *mut OpenTTDVehicleShell) {
-        // SAFETY: The test's live station; the entry only carries the shell.
+    pub(crate) fn queue(st: *mut BaseStation, vehicle: *mut VehicleRecord) {
+        // SAFETY: The test's live station; the entry only carries the record's address.
         unsafe { super::loading_vehicles_push_back(st, vehicle) };
     }
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDCargoCapacity" ["probe"] => CargoCapacity {
-        owner,
-    };
     "OpenTTDStationCargo" ["station_service"] => CargoFields {
         max_waiting_cargo,
         status,
@@ -2799,9 +2773,6 @@ crate::abi::layouts! {
         goods_entry, get_or_create_data_cargo, station_resolver, vehicle_resolver,
     };
     "OpenTTDStationLoading" ["probe"] => Loading {
-        cargo_capacity,
-        fill_percent_te_id,
-        get_payment,
         show_filling_percent,
         station_length_penalty,
         update_filling_percent,
@@ -2813,9 +2784,9 @@ crate::abi::layouts! {
 mod tests {
     use super::{load_unload_station, loading_vehicles_size};
     use crate::base_station_base::BaseStation;
-    use crate::texteff::{INVALID_TE_ID, TextEffectID};
+    use crate::texteff::TextEffectID;
     use crate::vehicle::VehicleRef;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
     use std::ptr::{null, null_mut};
 
     /// One indicator leaf call: `Show(x, y, z, percent, colour)` or
@@ -2827,10 +2798,6 @@ mod tests {
     }
     thread_local! {
         static CALLS: RefCell<Vec<Indicator>> = const { RefCell::new(Vec::new()) };
-        static TE_ID: Cell<TextEffectID> = const { Cell::new(INVALID_TE_ID) };
-    }
-    extern "C" fn fill_percent_te_id(_: VehicleRef) -> *mut TextEffectID {
-        TE_ID.with(Cell::as_ptr)
     }
     extern "C" fn show_filling_percent(x: i32, y: i32, z: i32, percent: u8, colour: u32) -> u16 {
         CALLS.with(|c| {
@@ -2852,7 +2819,6 @@ mod tests {
     #[test]
     fn loading_indicator_shows_once_then_updates() {
         let l = super::Loading {
-            fill_percent_te_id,
             show_filling_percent,
             update_filling_percent,
             ..crate::test_tables::STATION_LOADING
@@ -2866,7 +2832,8 @@ mod tests {
         let front = VehicleRef::of(record);
         let colour = crate::table::strings::STR_PERCENT_UP;
         super::show_or_update_filling_percent(front, 40, colour, &l);
-        assert_eq!(TE_ID.with(Cell::get), 77);
+        // SAFETY: The live record's field.
+        assert_eq!(unsafe { front.fill_percent_te_id_address().read() }, 77);
         super::show_or_update_filling_percent(front, 60, colour, &l);
         assert_eq!(
             CALLS.with(RefCell::take),

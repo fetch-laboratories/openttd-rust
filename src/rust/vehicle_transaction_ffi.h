@@ -16,15 +16,13 @@
 
 struct Vehicle;
 struct Order;
+struct OpenTTDVehicle;
 struct OpenTTDVehicleServices;
 struct OpenTTDVehicleTransactionServices {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDCommandServices *commands;
 	const OpenTTDCommandCostServices *cost;
 	const OpenTTDFleetGroupServices *groups;
-	OpenTTDByteSpan (*name)(void *) noexcept OPENTTD_SERVICE_DEFAULT(name);
-	void (*clear_name)(void *) noexcept OPENTTD_SERVICE_DEFAULT(clear_name);
-	void (*set_name)(void *, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(set_name);
 	uint16_t (*interval_clamp)(int32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(interval_clamp);
 	size_t max_name;
 };
@@ -35,7 +33,7 @@ struct OpenTTDVehicleSelectionServices {
 	const OpenTTDStationLinks *links;
 	const OpenTTDSharedServices *shared;
 	void (*list_clear)(void *) noexcept OPENTTD_SERVICE_DEFAULT(list_clear);
-	void (*list_push)(void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(list_push);
+	void (*list_push)(void *, OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(list_push);
 };
 struct OpenTTDOrdersLeaves;
 struct OpenTTDVehicleCommonServices {
@@ -48,7 +46,7 @@ struct OpenTTDVehicleListId { uint8_t kind, vehicle_type, company; uint32_t inde
 struct OpenTTDVehicleMassServices {
 	const OpenTTDVehicleCommonServices *common;
 	const OpenTTDVehicleSelectionServices *selection;
-	void (*send)(OpenTTDCommandCost *, void *, uint16_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(send);
+	void (*send)(OpenTTDCommandCost *, OpenTTDVehicle *, uint16_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(send);
 };
 const OpenTTDVehicleCommonServices &GetRustVehicleCommonServices() noexcept;
 const OpenTTDVehicleMassServices &GetVehicleMassServices() noexcept;
@@ -61,7 +59,7 @@ void openttd_rust_vehicle_depot_replace(const OpenTTDVehicleMassServices *, Open
 void openttd_rust_vehicle_send(const OpenTTDVehicleMassServices *, OpenTTDCommandCost *, OpenTTDCommandCost *, uint16_t, uint32_t, uint8_t, const OpenTTDVehicleListId *);
 void openttd_rust_vehicle_startstop(const OpenTTDVehicleCommonServices *, OpenTTDCommandCost *, uint16_t, uint32_t, bool);
 void openttd_rust_vehicle_sell(const OpenTTDVehicleCommonServices *, OpenTTDCommandCost *, uint16_t, uint32_t, bool, bool, uint32_t);
-void openttd_rust_vehicle_selection_set(const OpenTTDVehicleSelectionServices *, void *, uint8_t, void *, void (*)(void *, uint32_t));
+void openttd_rust_vehicle_selection_set(OpenTTDVehicle *, uint8_t, void *, void (*)(void *, uint32_t));
 void openttd_rust_vehicle_depot_list(const OpenTTDVehicleSelectionServices *, uint8_t, uint32_t, void *, void *, bool);
 uint8_t openttd_rust_vehicle_generate_list_abi(const OpenTTDVehicleSelectionServices *, void *, uint8_t, uint8_t, uint8_t, uint32_t);
 extern "C++" inline bool openttd_rust_vehicle_generate_list(const OpenTTDVehicleSelectionServices *a0, void *a1, uint8_t a2, uint8_t a3, uint8_t a4, uint32_t a5) { return openttd_rust_vehicle_generate_list_abi(a0, a1, a2, a3, a4, a5) != 0; }

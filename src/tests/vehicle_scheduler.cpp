@@ -85,12 +85,10 @@ TEST_CASE("Vehicle records - distinct native shells and inline scalar aliases")
 {
 	REQUIRE(Vehicle::CanAllocateItem());
 	auto *v = new Vehicle(VEH_ROAD);
-	const auto &services = GetRustVehicleServices();
 	auto *record = RustVehicle(v);
 	CHECK(static_cast<void *>(record) != static_cast<void *>(v));
 	CHECK(record == &v->Record());
 	CHECK(VehicleOf(record) == v);
-	CHECK(services.record_from_shell(v) == record);
 	CHECK(RustVehicle(nullptr) == nullptr);
 	CHECK(VehicleOf(static_cast<OpenTTDVehicle *>(nullptr)) == nullptr);
 	record->x_pos = -31; record->y_pos = 49; record->z_pos = 77;
