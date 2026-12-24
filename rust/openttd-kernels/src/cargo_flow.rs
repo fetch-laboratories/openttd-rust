@@ -891,12 +891,12 @@ pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_from_via(
 #[repr(C)]
 pub struct Services {
     /// `GoodsEntry::ClearData`.
-    pub clear_data: extern "C" fn(*mut crate::station_base::GoodsEntry),
+    pub clear_data: extern "C" fn(*mut crate::station_base::GoodsEntryShell),
     /// `GoodsEntry::GetData().IsEmpty()`.
-    pub data_is_empty: extern "C" fn(*const crate::station_base::GoodsEntry) -> bool,
+    pub data_is_empty: extern "C" fn(*const crate::station_base::GoodsEntryShell) -> bool,
     /// `&GoodsEntry::GetOrCreateData().flows`.
     pub get_or_create_data_flows:
-        extern "C" fn(*mut crate::station_base::GoodsEntry) -> *mut FlowStatMap,
+        extern "C" fn(*mut crate::station_base::GoodsEntryShell) -> *mut FlowStatMap,
     /// The job pool's descriptor, for `CleaningPool()`.
     pub job_pool: *const *const crate::pool::PoolDescriptor,
     pub links: *const crate::station_service::Links,
@@ -1000,9 +1000,8 @@ unsafe fn apply_flows(
 
         // Link graph merging and station deletion may change around IDs. Make sure that
         // everything is still consistent or ignore it otherwise.
-        if crate::linkgraph_type::LinkGraphID::from_base((links.graphs.graph_id)(st, cargo.base()))
-            != graph_index
-            || NodeID::from_base((links.graphs.node)(st, cargo.base())) != node_id
+        if crate::station_base::goods_link_graph(st, cargo) != graph_index
+            || crate::station_base::goods_node(st, cargo) != node_id
         {
             erase_flows(job, size, station);
             continue;
@@ -1024,11 +1023,8 @@ unsafe fn apply_flows(
             // SAFETY: The live graph, which no station leaf changes.
             let live_edge = || unsafe { &*lg }.nodes[usize::from(node_id.base())].edge(dest_id);
             if st2.is_null()
-                || crate::linkgraph_type::LinkGraphID::from_base((links.graphs.graph_id)(
-                    st2,
-                    cargo.base(),
-                )) != graph_index
-                || NodeID::from_base((links.graphs.node)(st2, cargo.base())) != dest_id
+                || crate::station_base::goods_link_graph(st2, cargo) != graph_index
+                || crate::station_base::goods_node(st2, cargo) != dest_id
                 || live_edge().is_none_or(|edge| {
                     edge.last_update() == crate::timer_game_economy::EconomyTime::INVALID_DATE
                 })
@@ -1144,7 +1140,7 @@ mod tests {
     use crate::linkgraph::live::{self, LinkGraph};
     use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, LinkGraphJobID};
     use crate::settings_type::LinkGraphSettings;
-    use crate::station_base::GoodsEntry;
+    use crate::station_base::GoodsEntryShell;
     use crate::test_kit::TestPool;
     use crate::timer_game_economy::EconomyDate;
     use crate::window_func::testing::Effect;
@@ -1313,7 +1309,7 @@ mod tests {
         LIVE.get()[usize::from(station.base() - 100)]
     }
     /// A goods entry is its station's live map; this returns the station.
-    fn station_of(ge: *const GoodsEntry) -> StationID {
+    fn station_of(ge: *const GoodsEntryShell) -> StationID {
         let index = LIVE
             .get()
             .iter()
@@ -1321,18 +1317,18 @@ mod tests {
             .unwrap();
         StationID::from_base(100 + u16::try_from(index).unwrap())
     }
-    extern "C" fn clear_data(ge: *mut GoodsEntry) {
+    extern "C" fn clear_data(ge: *mut GoodsEntryShell) {
         record(Event::ClearData(station_of(ge)));
     }
     #[expect(
         unsafe_code,
         reason = "reads the fixture's live map behind the goods entry"
     )]
-    extern "C" fn data_is_empty(ge: *const GoodsEntry) -> bool {
+    extern "C" fn data_is_empty(ge: *const GoodsEntryShell) -> bool {
         record(Event::DataIsEmpty(station_of(ge)));
         unsafe { &*ge.cast::<FlowStatMap>() }.begin().is_none()
     }
-    extern "C" fn get_or_create_data_flows(ge: *mut GoodsEntry) -> *mut FlowStatMap {
+    extern "C" fn get_or_create_data_flows(ge: *mut GoodsEntryShell) -> *mut FlowStatMap {
         record(Event::GetOrCreateDataFlows(station_of(ge)));
         ge.cast()
     }
@@ -1340,7 +1336,7 @@ mod tests {
         unsafe_code,
         reason = "reads the fixture's live map and cargo list at the call"
     )]
-    extern "C" fn flow_map(ge: *const GoodsEntry) -> *mut FlowStatMap {
+    extern "C" fn flow_map(ge: *const GoodsEntryShell) -> *mut FlowStatMap {
         let station = station_of(ge);
         let origin_7 = unsafe { &*ge.cast::<FlowStatMap>() }
             .find(StationID::from_base(7))
@@ -1358,24 +1354,22 @@ mod tests {
             record(Event::Window(cls, number, data, gui_scope));
         }
     }
-    /// Stations 100 to 103, of which 102 was deleted.
+    /// Stations 100 to 103, of which 102 was deleted, at nodes 0 to 3 of graph 42.
     fn stations() -> crate::test_kit::TestStations {
         let mut stations = crate::test_kit::TestStations::new();
         for id in [100, 101, 103] {
-            stations.add(StationID::from_base(id), |_| ());
+            stations.add(StationID::from_base(id), |st| {
+                let cargo = CargoType::from_base(0);
+                crate::station_base::set_goods_link_graph(st, cargo, LinkGraphID::from_base(42));
+                crate::station_base::set_goods_node(st, cargo, NodeID::from_base(id - 100));
+            });
         }
         stations
     }
     fn id(st: *mut BaseStation) -> StationID {
         crate::base_station_base::index(st)
     }
-    extern "C" fn graph_id(_: *mut BaseStation, _: u8) -> u16 {
-        42
-    }
-    extern "C" fn node_id(st: *mut BaseStation, _: u8) -> u16 {
-        id(st).base() - 100
-    }
-    extern "C" fn goods_entry(st: *mut BaseStation, _: u8) -> *const GoodsEntry {
+    extern "C" fn goods_entry(st: *mut BaseStation, _: u8) -> *const GoodsEntryShell {
         live(id(st)).cast_const().cast()
     }
     extern "C" fn cargo_owner(
@@ -1415,8 +1409,6 @@ mod tests {
     ) -> &'static live::Services {
         Box::leak(Box::new(live::Services {
             pool: pool.descriptor_slot(),
-            graph_id,
-            node: node_id,
             ..crate::test_tables::LINK_GRAPHS
         }))
     }
@@ -1667,13 +1659,13 @@ mod tests {
         }
     }
 
-    extern "C" fn trap_goods(_: *mut GoodsEntry) {
+    extern "C" fn trap_goods(_: *mut GoodsEntryShell) {
         unreachable!()
     }
-    extern "C" fn trap_empty(_: *const GoodsEntry) -> bool {
+    extern "C" fn trap_empty(_: *const GoodsEntryShell) -> bool {
         unreachable!()
     }
-    extern "C" fn trap_flows(_: *mut GoodsEntry) -> *mut FlowStatMap {
+    extern "C" fn trap_flows(_: *mut GoodsEntryShell) -> *mut FlowStatMap {
         unreachable!()
     }
 

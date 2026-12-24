@@ -16,13 +16,13 @@ static MonitorSite FindMonitorSite(CargoType pax)
 {
 	MonitorSite site;
 	for (Station *st : Station::Iterate()) {
-		if (site.st != nullptr || !HasBit(st->always_accepted, pax)) continue;
+		if (site.st != nullptr || !HasBit(FIXTURE_FIELD(st, always_accepted), pax)) continue;
 		for (const auto &entry : st->industries_near) {
 			if (site.st != nullptr) break;
 			Industry *ind = entry.industry;
 			if (ind->exclusive_supplier != INVALID_OWNER) continue;
 			for (const auto &a : ind->accepted) {
-				if (!IsValidCargoType(a.cargo) || HasBit(st->always_accepted, a.cargo) || a.waiting != 0) continue;
+				if (!IsValidCargoType(a.cargo) || HasBit(FIXTURE_FIELD(st, always_accepted), a.cargo) || a.waiting != 0) continue;
 				site.st = st; site.near = ind; site.accepted = a.cargo; break;
 			}
 		}

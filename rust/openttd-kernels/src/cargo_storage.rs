@@ -25,7 +25,7 @@ use crate::order_type::OrderUnloadType;
 use crate::raw_field::read_field;
 use crate::services_assert::{native_assert, not_reached};
 use crate::source_type::Source;
-use crate::station_base::GoodsEntry;
+use crate::station_base::GoodsEntryShell;
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
@@ -90,7 +90,7 @@ pub struct Fields {
 #[derive(Clone, Copy)]
 pub struct Services {
     /// `ge->HasData() ? &ge->GetData().flows : nullptr`.
-    pub(crate) flow_map: extern "C" fn(*const GoodsEntry) -> *mut FlowStatMap,
+    pub(crate) flow_map: extern "C" fn(*const GoodsEntryShell) -> *mut FlowStatMap,
     pub(crate) payment: *const crate::cargo_payment::Services,
     pub(crate) shared: *const crate::services::Services,
 }
@@ -1080,7 +1080,7 @@ pub(crate) struct StageArgs<'a> {
     /// `OrderUnloadType` that will apply to the unload operation.
     pub(crate) unload_type: OrderUnloadType,
     /// `GoodsEntry` for getting the flows.
-    pub(crate) ge: *const GoodsEntry,
+    pub(crate) ge: *const GoodsEntryShell,
     /// The cargo type of the cargo.
     pub(crate) cargo: CargoType,
     /// Payment object for registering transfers.
@@ -1738,7 +1738,7 @@ impl VehicleCargoList {
         dest: *mut VehicleCargoList,
         avoid: StationID,
         avoid2: StationID,
-        ge: *const GoodsEntry,
+        ge: *const GoodsEntryShell,
     ) -> u32 {
         // SAFETY: The module's contract.
         let max_move = unsafe { (*this).action_count(MoveToAction::MTA_TRANSFER) }.min(max_move);
@@ -2146,7 +2146,7 @@ impl StationCargoList {
         dest: *mut StationCargoList,
         avoid: StationID,
         avoid2: StationID,
-        ge: *const GoodsEntry,
+        ge: *const GoodsEntryShell,
     ) -> u32 {
         let action = StationCargoReroute {
             movement: CargoMovement {
