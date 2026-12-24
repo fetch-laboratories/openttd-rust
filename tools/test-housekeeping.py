@@ -193,8 +193,8 @@ class HousekeepingTests(unittest.TestCase):
         self.assertFalse(item.remove, item.reason)
         self.assertIn("active", item.reason)
         for seconds, removable in (
-            (housekeeping.TASK_ACTIVE_SECONDS - 60, False),
-            (housekeeping.TASK_ACTIVE_SECONDS + 60, True),
+            (4 * 3600 - 60, False),
+            (4 * 3600 + 60, True),
         ):
             self.age(tree, seconds)
             items = housekeeping.plan_worktrees(self.main, entries, pr_state)
