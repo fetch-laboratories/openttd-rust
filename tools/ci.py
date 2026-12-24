@@ -15,6 +15,7 @@ import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 from urllib.parse import quote, urlsplit
@@ -27,6 +28,7 @@ import preflight_stamp
 import review_report
 import review_report_comment
 import review_start
+import stacked_base
 import status_comment
 import vcs
 from ci_queue import (
@@ -1591,10 +1593,49 @@ def queue_conflict(repository: str, pr: int) -> QueueConflict | None:
     )
 
 
-def queue_wait(repository: str, pr: int, timeout: int, interval: int) -> str:
-    """Block until the PR merges (return its merge commit) or leaves the queue."""
+# Without its lower PR a queued PR's group can only fail (stacked_base.hold).
+DEQUEUE = """
+mutation($id: ID!) {
+  dequeuePullRequest(input: {id: $id}) { clientMutationId }
+}
+"""
+
+
+def out_of_queue(repository: str, pulls: Sequence[int]) -> list[int]:
+    """Those of `pulls` that are neither merged nor queued."""
+    states = {number: queue_state(repository, number) for number in pulls}
+    return [
+        number
+        for number, state in states.items()
+        if state["state"] != "MERGED" and not state["mergeQueueEntry"]
+    ]
+
+
+def leave_queue(repository: str, pr: int, lost: list[int]) -> QueueRemoved:
+    """Take a PR out of the queue after one it stacks on left, and cancel its
+    group's runs, which can only fail."""
+    node = api(repository, f"pulls/{pr}")["node_id"]
+    gh("api", "graphql", "-f", f"query={DEQUEUE}", "-f", f"id={node}")
+    for run in queue_runs(repository, pr):
+        if run["status"] != "completed":
+            gh("run", "cancel", str(run["id"]), "--repo", repository)
+    return QueueRemoved(
+        f"PR #{pr} taken out of the merge queue: {stacked_base.names(lost)}, which it "
+        "stacks on, left without merging. Queue it again behind that PR, with --retry "
+        "at an unchanged head",
+        repository,
+        None,
+    )
+
+
+def queue_wait(
+    repository: str, pr: int, timeout: int, interval: int, below: Sequence[int] = ()
+) -> str:
+    """Block until the PR merges (return its merge commit) or leaves the queue, as
+    it does here once one of the PRs `below` it has."""
     deadline = time.monotonic() + timeout
     previous = None
+    suspects: list[int] = []
     while True:
         pull = queue_state(repository, pr)
         commit = pull["mergeCommit"]
@@ -1609,6 +1650,11 @@ def queue_wait(repository: str, pr: int, timeout: int, interval: int) -> str:
         state = queue_position(pull)
         if state is None and previous == "leaving the merge queue":
             raise removal(repository, pr, pull["state"].lower())
+        # As above, a merging PR reads for a moment as out of the queue.
+        lost = out_of_queue(repository, below) if state else []
+        if confirmed := [number for number in lost if number in suspects]:
+            raise leave_queue(repository, pr, confirmed)
+        suspects = lost
         state = state or "leaving the merge queue"
         if state != previous:
             print(state, flush=True)
@@ -2226,11 +2272,33 @@ def checked_gate(
     review_facts = independent_reviews(
         pr, comments, reviews, head, author_of(pull.get("body") or "")
     )
+    read.comparison = without_lower(
+        read.comparison, stacked_on(repository, pr, pull)[1]
+    )
     ctx = ReviewContext(
         repository, pr, pull, head, files, review_facts.reports, read.comparison
     )
     skipped = review_demands(ctx, review_facts, options, (comments, reviews))
     return head, read, review_facts.reports, skipped
+
+
+def stacked_on(repository: str, pr: int, pull: dict) -> tuple[list[int], set[str]]:
+    """The queued PRs this one stacks on, and the commits their own gates judge.
+    Raise ValueError where it contains commits of an unmerged PR not in the queue."""
+    run = partial(vcs.git, cwd=CHECKOUT)
+    # The tip after the PRs: one that merges between the two reads is on it.
+    pulls = stacked_base.unmerged_pulls(partial(gh, "api"), repository)
+    own = stacked_base.Pull(pr, pull["head"]["sha"], pull["head"]["ref"])
+    return stacked_base.queued_below(run, own, pulls, stacked_base.read_remote(run))
+
+
+def without_lower(comparison: Comparison | None, lower: set[str]) -> Comparison | None:
+    """The comparison without the commits of the PRs below, which their own reviews
+    cover. The merge that brought them stays, so a later one needs a re-check."""
+    if comparison is None or not lower:
+        return comparison
+    rows = [row for row in comparison.rows if row["sha"] not in lower]
+    return Comparison(rows, comparison.complete)
 
 
 def stage_one_demand_error(
@@ -2722,13 +2790,15 @@ def added_records(repository: str, head: str) -> list[dict[str, Any]]:
     """The cleanup records the PR adds at its head.
 
     They are read from the commit, not the working tree, against the merge base
-    GitHub reports, so neither this checkout nor a stale local base matters.
+    GitHub reports, so neither this checkout nor a stale local base matters. A
+    queued PR below this one answers for its own records.
     """
     found = api(repository, f"compare/{PROTECTED_REF}...{head}")
     base = found["merge_base_commit"]["sha"]
     for commit in (head, base):
         if not cleanup_contract.has_commit(commit):
             raise ValueError(f"Commit {commit} is not in this clone; fetch it")
+    base = stacked_base.gate_base(base, head, run=cleanup_contract.git)
     return cleanup_contract.records_between(base, head)
 
 
@@ -3395,7 +3465,12 @@ def wait_target(args: argparse.Namespace) -> Path:
 
 
 def queue_wait_command(args: argparse.Namespace) -> None:
-    merge = queue_wait(repository_of(args.repo), args.pr, args.timeout, args.interval)
+    repository = repository_of(args.repo)
+    below: list[int] = []
+    # This only saves the runs of a group that cannot merge, so it never stops a wait.
+    with contextlib.suppress(ValueError, subprocess.CalledProcessError):
+        below = stacked_on(repository, args.pr, api(repository, f"pulls/{args.pr}"))[0]
+    merge = queue_wait(repository, args.pr, args.timeout, args.interval, below)
     print(f"PR #{args.pr} merged: {merge}")
 
 

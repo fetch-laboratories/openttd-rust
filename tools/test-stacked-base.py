@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+"""Stacked PRs in scratch repositories: their gates' base and their merge groups (#1367)."""
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from collections.abc import Generator
+from functools import partial
+from pathlib import Path
+from unittest.mock import patch
+
+import ci
+import cleanup_contract
+import stacked_base
+import vcs
+from stacked_base import Pull
+
+SPEC = importlib.util.spec_from_file_location(
+    "growth_ratchet", Path(__file__).with_name("growth-ratchet.py")
+)
+assert SPEC and SPEC.loader
+GROWTH = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(GROWTH)
+
+# Quick runs this file in every event; each case states its own.
+for variable in ("GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH"):
+    os.environ.pop(variable, None)
+
+TIP = "refs/heads/rust-migration"
+
+
+class Stack(unittest.TestCase):
+    """A remote with `rust-migration`, and a clone that builds PRs and groups."""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / "clone"
+        self.remote = Path(directory.name) / "remote"
+        vcs.git("init", "-q", "--bare", str(self.remote), cwd=Path(directory.name))
+        vcs.git("init", "-q", str(self.root), cwd=Path(directory.name))
+        self.git("config", "user.name", "test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("remote", "add", "origin", str(self.remote))
+        self.base = self.commit("base")
+        self.push(self.base, TIP)
+
+    def git(self, *arguments: str) -> str:
+        return vcs.git(*arguments, cwd=self.root)
+
+    def commit(self, path: str, parent: str = "", text: str = "") -> str:
+        """A commit on `parent` that writes `path`."""
+        if parent:
+            self.git("checkout", "-q", "--detach", parent)
+        (self.root / path).write_text(text or path)
+        self.git("add", ".")
+        self.git("commit", "-qm", f"Add: {path}")
+        return self.git("rev-parse", "HEAD").strip()
+
+    def merge(self, first: str, second: str) -> str:
+        self.git("checkout", "-q", "--detach", first)
+        self.git("merge", "-q", "--no-ff", "-m", "Update: merge", second)
+        return self.git("rev-parse", "HEAD").strip()
+
+    def push(self, commit: str, ref: str) -> None:
+        self.git("push", "-qf", "origin", f"{commit}:{ref}")
+
+    def pull(self, number: int, head: str) -> Pull:
+        self.push(head, f"refs/pull/{number}/head")
+        return Pull(number, head, f"t3/{number}")
+
+    def queue(self, number: int, parent: str, head: str) -> str:
+        """The PR's group commit on `parent`, with its queue branch."""
+        group = self.merge(parent, head)
+        self.push(group, f"{stacked_base.QUEUE}pr-{number}-{parent}")
+        return group
+
+    def leave(self, number: int, parent: str) -> None:
+        self.git("push", "-q", "origin", f":{stacked_base.QUEUE}pr-{number}-{parent}")
+
+    def gate_base(self, head: str, base: str = "") -> str:
+        with contextlib.redirect_stderr(io.StringIO()) as printed:
+            found = stacked_base.gate_base(base or self.base, head, run=self.git)
+        self.printed = printed.getvalue()
+        return found
+
+    def files(self, commit: str) -> list[str]:
+        return self.git("ls-tree", "--name-only", commit).split()
+
+    @contextlib.contextmanager
+    def event(self, name: str, payload: object) -> Generator[None]:
+        path = self.root.parent / "event.json"
+        path.write_text(json.dumps(payload))
+        values = {
+            "GITHUB_EVENT_NAME": name,
+            "GITHUB_EVENT_PATH": str(path),
+            "GITHUB_REPOSITORY": "example/fork",
+        }
+        with patch.dict(os.environ, values):
+            yield
+
+
+class GateBaseTests(Stack):
+    def test_a_queued_lower_pr_is_the_base_and_an_unqueued_one_is_not(self) -> None:
+        lower = self.commit("lower", self.base)
+        upper = self.commit("upper", self.merge(self.commit("own", self.base), lower))
+        self.pull(1, lower)
+        self.pull(2, upper)
+        self.assertEqual(self.gate_base(upper), self.base)
+        self.queue(1, self.base, lower)
+        self.assertEqual(self.gate_base(upper), lower)
+        self.assertEqual(self.gate_base(upper, lower), lower)
+        self.leave(1, self.base)
+        self.assertEqual(self.gate_base(upper), self.base)
+
+    def test_an_unrelated_queued_pr_or_the_pr_itself_changes_nothing(self) -> None:
+        own, other = self.commit("own", self.base), self.commit("other", self.base)
+        self.pull(1, own)
+        self.pull(2, other)
+        self.queue(2, self.queue(1, self.base, own), other)
+        self.assertEqual(self.gate_base(own), self.base)
+        # A pushed head below unpushed work is the PR's own, by its branch or number.
+        later = self.commit("later", own)
+        self.git("checkout", "-qB", "work", later)
+        self.push(own, "refs/heads/work")
+        self.assertEqual(self.gate_base("HEAD"), self.base)
+        self.git("push", "-q", "origin", ":refs/heads/work")
+        with self.event("pull_request", {"number": 1}):
+            self.assertEqual(self.gate_base("HEAD"), self.base)
+
+    def test_real_base_events_never_move_the_base(self) -> None:
+        lower = self.commit("lower", self.base)
+        upper = self.commit("upper", lower)
+        self.pull(1, lower)
+        self.queue(1, self.base, lower)
+        for name in ("merge_group", "push", "schedule"):
+            with self.subTest(name), self.event(name, {}):
+                self.assertEqual(self.gate_base(upper), self.base)
+
+    def test_several_lower_prs_and_a_newer_fork_point_are_joined(self) -> None:
+        first, second = self.commit("one", self.base), self.commit("two", self.base)
+        tip = self.commit("newer", self.base)
+        self.push(tip, TIP)
+        upper = self.commit("upper", self.merge(self.merge(tip, first), second))
+        self.pull(1, first)
+        self.pull(2, second)
+        self.queue(2, self.queue(1, tip, first), second)
+        found = self.gate_base(upper, tip)
+        self.assertEqual(self.files(found), ["base", "newer", "one", "two"])
+        # A step that passes the found base on compares with the same commit.
+        self.assertEqual(self.gate_base(upper, found), found)
+
+    def test_a_join_that_conflicts_keeps_the_merge_base(self) -> None:
+        first = self.commit("same", self.base, "first")
+        second = self.commit("same", self.base, "second")
+        self.git("checkout", "-q", "--detach", first)
+        self.git("merge", "-q", "-s", "ours", "-m", "Update: merge", second)
+        upper = self.commit("upper")
+        self.pull(1, first)
+        self.pull(2, second)
+        self.push(first, f"{stacked_base.QUEUE}pr-1-{self.base}")
+        self.push(second, f"{stacked_base.QUEUE}pr-2-{first}")
+        self.assertEqual(self.gate_base(upper), self.base)
+        self.assertIn("not read or joined", self.printed)
+
+    def test_an_unreadable_remote_keeps_the_merge_base(self) -> None:
+        upper = self.commit("upper", self.base)
+        self.git("remote", "set-url", "origin", str(self.root / "absent"))
+        self.assertEqual(self.gate_base(upper), self.base)
+        self.assertIn("not read or joined", self.printed)
+
+    def test_a_lower_pr_merged_since_the_recorded_base_is_not_counted(self) -> None:
+        lower = self.commit("lower", self.base)
+        newer = self.commit("newer", self.base)
+        upper = self.commit("upper", self.merge(newer, lower))
+        self.pull(1, lower)
+        self.push(newer, TIP)
+        self.push(self.merge(newer, lower), TIP)
+        self.git("update-ref", "-d", "refs/remotes/origin/rust-migration")
+        self.assertEqual(self.files(self.gate_base(upper)), ["base", "lower", "newer"])
+
+    def test_a_requested_run_reads_its_test_merge(self) -> None:
+        lower = self.commit("lower", self.base)
+        upper = self.commit("upper", lower)
+        self.pull(1, lower)
+        self.pull(2, upper)
+        self.queue(2, self.queue(1, self.base, lower), upper)
+        tested = self.merge(self.base, upper)
+        with self.event("workflow_dispatch", {"inputs": {"pr": "2"}}):
+            self.assertEqual(self.gate_base(tested), lower)
+
+
+class ForeignTests(Stack):
+    def foreign(self, own: Pull, *pulls: Pull) -> dict[int, set[str]]:
+        return stacked_base.foreign_commits(self.git, own, [own, *pulls], self.base)
+
+    def test_each_commit_belongs_to_the_lower_pr(self) -> None:
+        first = self.commit("one", self.base)
+        lower = self.commit("two", first)
+        started = self.commit("upper", lower)
+        merged = self.merge(self.commit("own", self.base), first)
+        cases = (
+            # The upper PR's head, the lower one's, and what the upper one carries.
+            ("started from the lower", started, lower, {first, lower}),
+            ("merged an older lower head", merged, lower, {first}),
+            (
+                "started from an older lower head",
+                self.commit("x", first),
+                lower,
+                {first},
+            ),
+            ("the same head under a later number", lower, lower, {first, lower}),
+            ("nothing shared", self.commit("alone", self.base), lower, set()),
+        )
+        for name, upper, below, carried in cases:
+            with self.subTest(name):
+                low, high = self.pull(1, below), self.pull(2, upper)
+                wanted = {1: carried} if carried else {}
+                self.assertEqual(self.foreign(high, low), wanted)
+                self.assertEqual(self.foreign(low, high), {})
+
+    def test_a_pr_of_the_same_branch_is_the_same_change(self) -> None:
+        head = self.commit("own", self.base)
+        earlier = Pull(1, head, "t3/2")
+        self.assertEqual(
+            self.foreign(self.pull(2, self.commit("b", head)), earlier), {}
+        )
+
+    def test_enqueue_takes_a_stack_only_behind_its_queued_lower_pr(self) -> None:
+        lower = self.commit("lower", self.base)
+        upper = self.commit("upper", self.merge(self.commit("own", self.base), lower))
+        pulls = [self.pull(1, lower), self.pull(2, upper)]
+
+        def below() -> tuple[list[int], set[str]]:
+            remote = stacked_base.read_remote(self.git)
+            return stacked_base.queued_below(self.git, pulls[1], pulls, remote)
+
+        with self.assertRaisesRegex(ValueError, "commits of #1, which has not merged"):
+            below()
+        group = self.queue(1, self.base, lower)
+        self.assertEqual(below(), ([1], {lower}))
+        # Queued at a head without the commits the upper PR took: not enough.
+        pulls[0] = self.pull(1, self.commit("other", self.base))
+        self.push(self.commit("kept", lower), "refs/pull/3/head")
+        pulls.append(Pull(3, self.commit("kept2", lower), "t3/3"))
+        with self.assertRaisesRegex(ValueError, "commits of #3"):
+            below()
+        self.push(group, TIP)
+        self.assertEqual(below(), ([], set()))
+
+    def test_closed_unmerged_prs_are_listed_and_merged_ones_are_not(self) -> None:
+        def row(number: int, merged: str | None = None) -> dict[str, object]:
+            head = {"sha": str(number), "ref": "b"}
+            return {"number": number, "head": head, "merged_at": merged}
+
+        pages = {
+            "state=open&page=1": [row(n) for n in range(100)],
+            "state=open&page=2": [row(100)],
+            "state=closed": [row(101), row(102, "2026-12-24T00:00:00Z")],
+        }
+
+        def api(path: str) -> str:
+            return json.dumps(next(v for k, v in pages.items() if k in path))
+
+        found = stacked_base.unmerged_pulls(api, "example/fork")
+        self.assertEqual([pull.number for pull in found], list(range(102)))
+
+
+class HoldTests(Stack):
+    """The upper PR's merge group, with ticks that change the remote between reads."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.lower = self.commit("lower", self.base)
+        self.upper = self.commit("upper", self.lower)
+        self.pulls = [self.pull(1, self.lower), self.pull(2, self.upper)]
+        self.below = self.queue(1, self.base, self.lower)
+        self.group = self.queue(2, self.below, self.upper)
+
+    def held(self, group: str, parent: str, number: int = 2) -> list[int]:
+        ref = f"{stacked_base.QUEUE}pr-{number}-{parent}"
+        event = {"merge_group": {"head_ref": ref, "head_sha": group}}
+        with (
+            self.event("merge_group", event),
+            patch.object(stacked_base, "unmerged_pulls", return_value=self.pulls),
+            patch.object(stacked_base.time, "sleep"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            return stacked_base.held(self.git, group)
+
+    def hold(self, *ticks: object) -> int:
+        """Hold the group, calling one tick per wait; return the seconds waited."""
+        waits = iter(ticks)
+        now = 0
+
+        def sleep(seconds: float) -> None:
+            nonlocal now
+            now += int(seconds)
+            tick = next(waits, None)
+            if callable(tick):
+                tick()
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            stacked_base.hold(
+                self.git, self.group, [1], sleep=sleep, clock=lambda: float(now)
+            )
+        return now
+
+    def test_the_group_passes_only_once_the_lower_pr_merged(self) -> None:
+        self.assertEqual(self.held(self.group, self.below), [1])
+
+        def merged() -> None:
+            self.push(self.below, TIP)
+            self.leave(1, self.base)
+
+        self.assertEqual(self.hold(None, None, merged), 3 * stacked_base.HOLD_INTERVAL)
+
+    def test_the_group_fails_once_the_queue_drops_the_lower_pr(self) -> None:
+        with self.assertRaisesRegex(SystemExit, "dropped the group that merges #1"):
+            self.hold(None, lambda: self.leave(1, self.base))
+        # Queued again on another parent, behind this PR or not, it is another group.
+        self.push(self.group, f"{stacked_base.QUEUE}pr-1-{self.group}")
+        with self.assertRaisesRegex(SystemExit, "dropped the group"):
+            self.hold()
+
+    def test_a_branch_deleted_before_the_tip_moves_is_no_removal(self) -> None:
+        self.hold(
+            lambda: self.leave(1, self.base), None, lambda: self.push(self.below, TIP)
+        )
+
+    def test_an_unread_queue_is_read_again_and_a_stuck_one_times_out(self) -> None:
+        def broken() -> None:
+            self.git("remote", "set-url", "origin", str(self.root / "absent"))
+
+        def repaired() -> None:
+            self.git("remote", "set-url", "origin", str(self.remote))
+            self.push(self.below, TIP)
+
+        self.hold(broken, None, None, None, None, None, repaired)
+        self.push(self.base, TIP)
+        with (
+            patch.object(stacked_base, "HOLD_SECONDS", 60),
+            self.assertRaisesRegex(SystemExit, "did not merge in time"),
+        ):
+            self.hold()
+
+    def test_the_rebuilt_group_without_the_lower_pr_fails(self) -> None:
+        self.leave(1, self.base)
+        rebuilt = self.queue(2, self.base, self.upper)
+        # The tree ci-request.yml's carry compares is the dropped group's own.
+        trees = self.git("rev-parse", f"{rebuilt}^{{tree}}", f"{self.group}^{{tree}}")
+        self.assertEqual(len(set(trees.split())), 1)
+        with self.assertRaisesRegex(SystemExit, "commits of unmerged #1"):
+            self.held(rebuilt, self.base)
+
+    def test_the_lower_pr_and_an_unrelated_one_are_not_held(self) -> None:
+        self.assertEqual(self.held(self.below, self.base, 1), [])
+        self.pulls.append(self.pull(3, self.commit("alone", self.base)))
+        alone = self.queue(3, self.group, self.pulls[2].head)
+        self.assertEqual(self.held(alone, self.group, 3), [])
+
+    def test_a_moved_head_a_wrong_checkout_and_an_unread_list_fail(self) -> None:
+        with self.assertRaisesRegex(SystemExit, "not this event's merge group"):
+            self.held(self.group, "main")
+        error = subprocess.CalledProcessError(1, "gh")
+        with (
+            patch.object(stacked_base, "foreign_commits", side_effect=error),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            self.held(self.group, self.below)
+        self.pulls[1] = self.pull(2, self.commit("later", self.upper))
+        with self.assertRaisesRegex(SystemExit, "head moved"):
+            self.held(self.group, self.below)
+
+    def gate(self, event: str, head: str, payload: object, base: str) -> int | str:
+        """growth-ratchet.py's exit on `event`, with a file as one unit of growth."""
+
+        def inventory(revision: str) -> dict[str, dict[str, int]]:
+            return {"files": dict.fromkeys(self.files(revision), 1)}
+
+        argv = ["growth-ratchet.py", "--base-ref", base, "--head", head]
+        with (
+            self.event(event, payload),
+            patch("sys.argv", argv),
+            patch.object(GROWTH.METRICS, "git", self.git),
+            patch.object(GROWTH.METRICS, "keep_code_lines"),
+            patch.object(GROWTH.METRICS, "boundary", return_value={}),
+            patch.object(GROWTH.METRICS, "growth_inventory", inventory),
+            patch.object(GROWTH, "context", return_value=("", [], [], head)),
+            patch.object(GROWTH, "increases", self.increases),
+            patch.object(stacked_base, "unmerged_pulls", return_value=self.pulls),
+            patch.object(stacked_base.time, "sleep"),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            try:
+                return GROWTH.main()
+            except SystemExit as stop:
+                return str(stop.code)
+
+    def increases(
+        self, before: dict[str, dict[str, int]], after: dict[str, dict[str, int]]
+    ) -> list[dict[str, object]]:
+        """The added files, but for the upper PR's own, as growth without a record."""
+        added = after["files"].keys() - before["files"].keys() - {"upper"}
+        return [{"counter": name, "added": {name: 1}} for name in sorted(added)]
+
+    def group_event(self, group: str, parent: str) -> object:
+        ref = f"{stacked_base.QUEUE}pr-2-{parent}"
+        return {"merge_group": {"head_ref": ref, "head_sha": group}}
+
+    def test_the_growth_gate_holds_the_group(self) -> None:
+        event = self.group_event(self.group, self.below)
+        self.leave(1, self.base)
+        found = self.gate("merge_group", self.group, event, self.below)
+        self.assertIn("dropped the group that merges #1", str(found))
+        rebuilt = self.queue(2, self.base, self.upper)
+        event = self.group_event(rebuilt, self.base)
+        found = self.gate("merge_group", rebuilt, event, self.base)
+        self.assertIn("commits of unmerged #1", str(found))
+        self.push(self.below, TIP)
+        event = self.group_event(self.group, self.below)
+        self.assertEqual(self.gate("merge_group", self.group, event, self.below), 0)
+
+    def test_the_growth_gate_counts_only_the_upper_prs_growth(self) -> None:
+        event = {"number": 2}
+        self.assertEqual(self.gate("pull_request", self.upper, event, self.base), 0)
+        self.leave(1, self.base)
+        self.assertEqual(self.gate("pull_request", self.upper, event, self.base), 1)
+
+
+class EnqueueTests(Stack):
+    def test_the_lower_prs_commits_and_records_are_left_to_it(self) -> None:
+        folder = self.root / cleanup_contract.RECORDS
+        folder.mkdir(parents=True)
+
+        def carry(name: str) -> tuple[str, dict[str, str]]:
+            record = {"kind": "carry", "tool": "rust", "from": name, "to": f"{name}2"}
+            path = f"{cleanup_contract.RECORDS}/{name}.json"
+            return path, record
+
+        self.git("checkout", "-q", "--detach", self.base)
+        path, below = carry("lower")
+        lower = self.commit(path, text=json.dumps([below]))
+        path, own = carry("upper")
+        upper = self.commit(path, text=json.dumps([own]))
+        self.pull(1, lower)
+        self.pull(2, upper)
+        answer = {"merge_base_commit": {"sha": self.base}}
+        rooted = partial(vcs.git, cwd=self.root)
+        with (
+            patch.object(ci, "api", return_value=answer),
+            patch.object(ci.cleanup_contract, "git", rooted),
+        ):
+            both = ci.added_records("example/fork", upper)
+            self.queue(1, self.base, lower)
+            alone = ci.added_records("example/fork", upper)
+        self.assertEqual((both, alone), ([below, own], [own]))
+
+    def test_the_merge_that_brought_a_lower_pr_still_needs_its_review(self) -> None:
+        rows: list[ci.CommitRow] = [
+            {"sha": sha * 40, "commit": {"message": "x"}, "parents": []}
+            for sha in "abc"
+        ]
+        found = ci.without_lower(ci.Comparison(rows, True), {"b" * 40})
+        assert found is not None
+        self.assertEqual([row["sha"][0] for row in found.rows], ["a", "c"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,14 +17,6 @@ A Rust game-code change is ready for review when nothing remains on the [porting
 - Write each test and scenario observation in the plan's Evidence. If one cannot be built from in-scope fixtures, record the departure in the PR body and list the gap on #156.
 - For an ownership port, run `python3 tools/port-metrics.py` for the PR body's Metrics section and keep the owning Rust module's `//!` doc comment current.
 
-### Speed check
-
-Where the plan includes a speed check, count instructions at base and head:
-
-- Start `python3 tools/migration.py simulate SCENARIO... --pass-count` (only the plan's scenarios) in the background when marking the PR ready, without waiting to start reviewers. Skip a base count already taken at the same commit (yours or root's retained stocktake profile; see [speed](speed.md)).
-- Copy both Callgrind outputs out of `.local/simulation/` (it retains only the ten newest runs) until merge. Attribute any count rise to functions from both outputs in the PR body—staying under the bound is not an explanation—and fix worthwhile rises in the active fix round.
-- Re-count only at the final head when a fix or base update touched the measured path, beside final preflight; enqueue once both pass. Wait on a count nowhere else.
-
 ## Messaging root
 
 Send `t3_thread_send` to root's thread only when the queue merges or removes the PR (one line: PR, head, outcome), when `ci.py enqueue` stops at the review-round limit for root to read what is left, for a root-only question, or for a stop you cannot pass. Waiting turn ends do not reach root ([background jobs](team.md#background-jobs)). On a permanent stop, report what you delivered, what stays in C++, exact commands, limits and the next action.

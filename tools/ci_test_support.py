@@ -1016,6 +1016,9 @@ class EnqueueHarness:
             patch.object(ci.time, "monotonic", side_effect=itertools.count(0, 10)),
         ):
             self.seed_directory(Path(directory), world)
+            if not hasattr(ci.stacked_on, "assert_called"):
+                alone: tuple[list[int], set[str]] = ([], set())
+                stack.enter_context(patch.object(ci, "stacked_on", return_value=alone))
             if not hasattr(ci.unreviewed_base_updates, "assert_called"):
                 stack.enter_context(patch.object(ci, "unreviewed_base_updates"))
             self.printed = printed

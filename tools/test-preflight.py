@@ -212,6 +212,7 @@ class WorkflowTests(unittest.TestCase):
             "cleanup_contract",
             "code_lines",
             "rust_syntax",
+            "stacked_base",
             "vcs",
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -1594,7 +1595,14 @@ class StampTests(unittest.TestCase):
 def pending_suppression(repo: Path) -> str:
     """Commit the gate's modules as the protected base, then a Rust item
     suppression and its unaccepted record as the head."""
-    modules = ("lint-policy", "cleanup_contract", "code_lines", "rust_syntax", "vcs")
+    modules = (
+        "lint-policy",
+        "cleanup_contract",
+        "code_lines",
+        "rust_syntax",
+        "stacked_base",
+        "vcs",
+    )
     files = {
         f"tools/{name}.py": (REPO / "tools" / f"{name}.py").read_text()
         for name in modules
