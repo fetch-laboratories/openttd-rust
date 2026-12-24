@@ -13,7 +13,6 @@
 struct OpenTTDScriptCommandPlan;
 struct OpenTTDScriptHostServices;
 struct OpenTTDClockServices;
-const OpenTTDClockServices &GetRustClockServices() noexcept;
 extern "C" {
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_subsidy_is_valid_subsidy(uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_subsidy_is_awarded(uint16_t);

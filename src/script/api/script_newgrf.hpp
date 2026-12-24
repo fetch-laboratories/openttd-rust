@@ -11,6 +11,7 @@
 #define SCRIPT_NEWGRF_HPP
 
 #include "script_list.hpp"
+#include "../../rust/script_order_ffi.h"
 
 /**
  * Create a list of loaded NewGRFs.
@@ -19,7 +20,7 @@
  */
 class ScriptNewGRFList : public ScriptList {
 public:
-	ScriptNewGRFList();
+	ScriptNewGRFList() { openttd_rust_script_newgrf_list(this->GetRustListOwner()); }
 };
 
 
@@ -34,7 +35,7 @@ public:
 	 * @param grfid The grfid to check.
 	 * @return True if and only if a NewGRF with the given grfid is loaded in the game.
 	 */
-	static bool IsLoaded(SQInteger grfid);
+	static bool IsLoaded(SQInteger grfid) { return openttd_rust_script_newgrf_is_loaded(grfid) != 0; }
 
 	/**
 	 * Get the version of a loaded NewGRF.
@@ -42,7 +43,7 @@ public:
 	 * @pre ScriptNewGRF::IsLoaded(grfid).
 	 * @return Version of the NewGRF or 0 if the NewGRF specifies no version.
 	 */
-	static SQInteger GetVersion(SQInteger grfid);
+	static SQInteger GetVersion(SQInteger grfid) { return openttd_rust_script_newgrf_get_version(grfid); }
 
 	/**
 	 * Get the name of a loaded NewGRF.

@@ -1,12 +1,14 @@
 /* OpenTTD-Rust migration evidence, licensed under GPLv2. */
 ApiAccounting <- AIAccounting;
 ApiAirport <- AIAirport;
+ApiBase <- AIBase;
 ApiBaseStation <- AIBaseStation;
 ApiBridge <- AIBridge;
 ApiBridgeList <- AIBridgeList;
 ApiBridgeList_Length <- AIBridgeList_Length;
 ApiCompany <- AICompany;
 ApiController <- AIController;
+ApiDate <- AIDate;
 ApiEngine <- AIEngine;
 ApiEngineList <- AIEngineList;
 ApiError <- AIError;
@@ -22,6 +24,8 @@ ApiInfrastructure <- AIInfrastructure;
 ApiList <- AIList;
 ApiMap <- AIMap;
 ApiMarine <- AIMarine;
+ApiNewGRF <- AINewGRF;
+ApiNewGRFList <- AINewGRFList;
 ApiOrder <- AIOrder;
 ApiRail <- AIRail;
 ApiRailTypeList <- AIRailTypeList;
@@ -49,6 +53,7 @@ ApiWaypoint <- AIWaypoint;
 require("probe.nut");
 require("engines.nut");
 require("vehicles.nut");
+require("orders.nut");
 require("towns.nut");
 require("industries.nut");
 
