@@ -414,9 +414,13 @@ class OrphanTests(unittest.TestCase):
             kept,
             [
                 "FindFirstTrackdir",
+                "GetAnyRoadBits",
                 "GetCrossingReservationTrackBits",
+                "GetDepotReservationTrackBits",
                 "GetRailStationTrackBits",
                 "GetStationReservationTrackBits",
+                "HasOnewaySignalBlockingTrackdir",
+                "HasPbsSignalOnTrackdir",
                 "MirrorRoadBits",
                 "SetCrossingReservation",
                 "SetDepotReservation",
@@ -424,6 +428,8 @@ class OrphanTests(unittest.TestCase):
                 "TrackOverlapsTracks",
                 "TrackToTrackdirBits",
                 "TrackdirCrossesTrackdirs",
+                "TryReserveTrack",
+                "UnreserveTrack",
             ],
         )
         header = "".join(
