@@ -1,0 +1,63 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_afterload_larger_towns": 1,
+      "rust/expanded.rs | openttd_rust_afterload_road_owners": 1,
+      "rust/expanded.rs | openttd_rust_afterload_statue_towns": 1,
+      "rust/expanded.rs | openttd_rust_afterload_subsidies": 1,
+      "rust/expanded.rs | openttd_rust_afterload_town_goals": 1,
+      "rust/expanded.rs | openttd_rust_afterload_town_growth_ticks": 1,
+      "rust/expanded.rs | openttd_rust_afterload_town_indices": 1,
+      "rust/expanded.rs | openttd_rust_afterload_town_layouts": 1,
+      "rust/expanded.rs | openttd_rust_afterload_town_max_pass": 1,
+      "rust/expanded.rs | openttd_rust_afterload_town_names": 1,
+      "rust/expanded.rs | openttd_rust_afterload_town_ratings": 1,
+      "rust/expanded.rs | openttd_rust_afterload_update_exclusive_rights": 1,
+      "rust/expanded.rs | openttd_rust_oldloader_fix_old_towns": 1,
+      "rust/expanded.rs | openttd_rust_oldloader_fix_ttd_depots": 1,
+      "rust/expanded.rs | openttd_rust_oldloader_load_old_depot": 1,
+      "rust/expanded.rs | openttd_rust_oldloader_load_old_town": 1
+    },
+    "reason": "AfterLoadGame and the old loader's chunk table and main procedures are still C++ and call each moved body at its original place, behind its original version gate: the twelve town, road and subsidy conversions, LoadOldTown, LoadOldDepot, FixTTDDepots and FixOldTowns. The exports that make a town, append a supplied cargo and update the maximum passengers go.",
+    "existing_alternatives": "Keeping the statements in C++ over the town record, or one export for several of them, which would move their version tests and their places among the statements C++ keeps.",
+    "retirement_condition": "When AfterLoadGame, LoadTTDMain and LoadTTOMain are Rust.",
+    "retiring_owner": "#1351 (AfterLoadGame and the old loader's main procedures)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-setting_addresses.h": 1
+    },
+    "reason": "larger_towns joins the settings catalog, one address, and the founding and house resolver tables lose their slots with the C++ reader.",
+    "existing_alternatives": "Keeping the two getter slots and a third for the SLV_56 conversion.",
+    "retirement_condition": "When Rust owns the settings records.",
+    "retiring_owner": "#1321 (settings descriptors and tables)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/industry.cpp": 1
+    },
+    "reason": "The kept generation test makes its town through native_test_support's openttd_test_town_new_at, whose declaration is one line, now that the production export that made a town at an index is gone.",
+    "existing_alternatives": "Keeping the production export for a test alone.",
+    "retirement_condition": "With the native industry generation test.",
+    "retiring_owner": "#635 PR 6 (the industry fixtures)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/migration/windows-abi.cpp": 1,
+      "tools/simulation/depot-sign-fixture.hpp": 1,
+      "tools/simulation/house-resolver-console.inc": 1
+    },
+    "reason": "One line each: the declaration of openttd_test_town_new_at, which replaces a deleted production export; the candidate's DeleteDepot, with its orders table, which leaves src/ with its last game caller; and the candidate's RebuildTownCaches, which was a one-line wrapper in the deleted town_sl.cpp.",
+    "existing_alternatives": "Keeping the three wrappers in the game for the fixtures alone.",
+    "retirement_condition": "With the founding probe, the depot fixture's consoles and the house resolver console.",
+    "retiring_owner": "#635 PR 6 (the town and house consoles); #736 (the others)"
+  }
+]
