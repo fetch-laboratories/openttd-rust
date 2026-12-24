@@ -58,7 +58,7 @@
 
 #include "safeguards.h"
 
-BridgeSpec _bridge[MAX_BRIDGES]; ///< The specification of all bridges.
+BridgeSpec (&_bridge)[MAX_BRIDGES] = *reinterpret_cast<BridgeSpec (*)[MAX_BRIDGES]>(openttd_rust_bridge_specs()); ///< The specification of all bridges.
 
 TileIndex GetBuildTunnelEndTile()
 {
@@ -74,28 +74,18 @@ const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept
 		.road = &GetRustRoadCommandServices(),
 		.water = &GetRustWaterCommandServices(),
 
-		.availability = [](BridgeType type) noexcept -> OpenTTDBridgeAvailability { const auto *b = GetBridgeSpec(type); return {.avail_year = b->avail_year.base(), .min_length = b->min_length, .max_length = b->max_length}; },
 		.make_aqueduct = [](uint32_t t, uint8_t o, DiagDirection d) noexcept -> void { MakeAqueductBridgeRamp(TileIndex{t}, Owner{o}, d); },
 		.make_rail_bridge = [](uint32_t t, uint8_t o, BridgeType b, DiagDirection d, RailType rt) noexcept -> void { MakeRailBridgeRamp(TileIndex{t}, Owner{o}, b, d, rt); },
 		.make_rail_tunnel = [](uint32_t t, uint8_t o, DiagDirection d, RailType rt) noexcept -> void { MakeRailTunnel(TileIndex{t}, Owner{o}, d, rt); },
 		.make_road_bridge = [](uint32_t t, uint8_t o, uint8_t road, uint8_t tram, BridgeType b, DiagDirection d, RoadType rt, RoadType tt) noexcept -> void { MakeRoadBridgeRamp(TileIndex{t}, Owner{o}, Owner{road}, Owner{tram}, b, d, rt, tt); },
 		.make_road_tunnel = [](uint32_t t, uint8_t o, DiagDirection d, RoadType rt, RoadType tt) noexcept -> void { MakeRoadTunnel(TileIndex{t}, Owner{o}, d, rt, tt); },
-		.price = [](BridgeType type) noexcept -> uint16_t { return GetBridgeSpec(type)->price; },
 		.set_middle = [](uint32_t t, Axis a) noexcept -> void { SetBridgeMiddle(TileIndex{t}, a); },
-		.speed = RustBridgeSpecSpeed,
 	};
 	return services;
 }
 
 /** Z position of the bridge sprites relative to bridge height (downwards) */
 static const int BRIDGE_Z_START = 3;
-
-
-/** Reset the data been eventually changed by the grf loaded. */
-void ResetBridges()
-{
-	std::ranges::copy(_orig_bridge, std::begin(_bridge));
-}
 
 /**
  * Calculate the price factor for building a long bridge.
@@ -808,7 +798,7 @@ static BridgePillarFlags GetBridgeTilePillarFlags(TileIndex tile, TileIndex ramp
 	if (transport_type == TRANSPORT_WATER) return BRIDGEPILLARFLAGS_ALL_CORNERS;
 
 	const BridgeSpec *spec = GetBridgeSpec(type);
-	if (!spec->ctrl_flags.Test(BridgeSpec::ControlFlag::InvalidPillarFlags)) {
+	if (!spec->ctrl_flags.Test(BridgeSpecControlFlag::InvalidPillarFlags)) {
 		BridgePieces piece = CalcBridgePiece(GetTunnelBridgeLength(tile, rampnorth) + 1, GetTunnelBridgeLength(tile, rampsouth) + 1);
 		Axis axis = TileX(rampnorth) == TileX(rampsouth) ? AXIS_Y : AXIS_X;
 

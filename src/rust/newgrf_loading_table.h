@@ -66,7 +66,6 @@ struct OpenTTDGrfLoadingServices {
 	void (*add_badge_classes_to_configuration)() noexcept OPENTTD_SERVICE_DEFAULT(add_badge_classes_to_configuration);
 	void (*industry_legend)() noexcept OPENTTD_SERVICE_DEFAULT(industry_legend);
 	void (*linkstats_legend)() noexcept OPENTTD_SERVICE_DEFAULT(linkstats_legend);
-	void (*reset_bridges)() noexcept OPENTTD_SERVICE_DEFAULT(reset_bridges);
 	void (*reset_currencies)() noexcept OPENTTD_SERVICE_DEFAULT(reset_currencies);
 	void (*reset_faces)() noexcept OPENTTD_SERVICE_DEFAULT(reset_faces);
 	void (*snd_copy_to_pool)() noexcept OPENTTD_SERVICE_DEFAULT(snd_copy_to_pool);

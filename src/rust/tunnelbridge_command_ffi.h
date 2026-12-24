@@ -19,7 +19,7 @@ enum TransportType : uint8_t;
  * tables are immutable, map/pool identities remain native. No world reference
  * survives reentry. Direct noexcept leaves terminate on environmental failure;
  * no ordinary-play service throws, and Rust panics abort across this boundary. */
-struct OpenTTDBridgeAvailability { int32_t avail_year; uint8_t min_length; uint16_t max_length; };
+struct BridgeSpec;
 struct OpenTTDTunnelBridgeServices {
 	const OpenTTDCompanyServices *company;
 	const OpenTTDObjectServices *objects;
@@ -27,18 +27,16 @@ struct OpenTTDTunnelBridgeServices {
 	const OpenTTDRoadCommandServices *road;
 	const OpenTTDWaterCommandServices *water;
 
-	OpenTTDBridgeAvailability (*availability)(BridgeType type) noexcept OPENTTD_SERVICE_DEFAULT(availability);
 	void (*make_aqueduct)(uint32_t t, uint8_t o, DiagDirection d) noexcept OPENTTD_SERVICE_DEFAULT(make_aqueduct);
 	void (*make_rail_bridge)(uint32_t t, uint8_t o, BridgeType b, DiagDirection d, RailType rt) noexcept OPENTTD_SERVICE_DEFAULT(make_rail_bridge);
 	void (*make_rail_tunnel)(uint32_t t, uint8_t o, DiagDirection d, RailType rt) noexcept OPENTTD_SERVICE_DEFAULT(make_rail_tunnel);
 	void (*make_road_bridge)(uint32_t t, uint8_t o, uint8_t road, uint8_t tram, BridgeType b, DiagDirection d, RoadType rt, RoadType tt) noexcept OPENTTD_SERVICE_DEFAULT(make_road_bridge);
 	void (*make_road_tunnel)(uint32_t t, uint8_t o, DiagDirection d, RoadType rt, RoadType tt) noexcept OPENTTD_SERVICE_DEFAULT(make_road_tunnel);
-	uint16_t (*price)(BridgeType type) noexcept OPENTTD_SERVICE_DEFAULT(price);
 	void (*set_middle)(uint32_t t, Axis a) noexcept OPENTTD_SERVICE_DEFAULT(set_middle);
-	uint16_t (*speed)(BridgeType type) noexcept OPENTTD_SERVICE_DEFAULT(speed);
 };
 const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept;
 extern "C" {
+BridgeSpec *openttd_rust_bridge_specs();
 int32_t openttd_rust_bridge_length_cost(int32_t);
 Foundation openttd_rust_bridge_foundation(Slope, Axis);
 uint8_t openttd_rust_bridge_flat_ramp_abi(const OpenTTDSharedServices *, Slope, Axis);

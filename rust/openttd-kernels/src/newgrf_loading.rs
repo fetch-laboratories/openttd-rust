@@ -111,7 +111,7 @@ crate::abi::layouts! {
         open_temporary, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt, set_tick_counter,
         add_badge_classes_to_configuration,
-        industry_legend, linkstats_legend, reset_bridges, reset_currencies,
+        industry_legend, linkstats_legend, reset_currencies,
         reset_faces, snd_copy_to_pool, sort_industries
     };
 }
@@ -429,8 +429,6 @@ pub struct Services {
     industry_legend: extern "C" fn(),
     /// `BuildLinkStatsLegend` (`smallmap_gui.cpp`).
     linkstats_legend: extern "C" fn(),
-    /// `ResetBridges` (`tunnelbridge_cmd.cpp`).
-    reset_bridges: extern "C" fn(),
     /// `ResetCurrencies` (`currency.cpp`).
     reset_currencies: extern "C" fn(),
     /// `ResetFaces` (`newgrf_badge.cpp`'s neighbour `company_manager_face.h`).
@@ -783,7 +781,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     crate::engine_loading::setup_engines(engine);
 
     // Copy/reset original bridge info data
-    (s.reset_bridges)();
+    crate::bridge::reset_bridges();
 
     // Reset rail type information
     crate::type_registry::reset_rail_types(s.types());
@@ -3437,7 +3435,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     add_badge_classes_to_configuration: crate::test_tables::unreachable0,
     industry_legend: crate::test_tables::unreachable0,
     linkstats_legend: crate::test_tables::unreachable0,
-    reset_bridges: crate::test_tables::unreachable0,
     reset_currencies: crate::test_tables::unreachable0,
     reset_faces: crate::test_tables::unreachable0,
     snd_copy_to_pool: crate::test_tables::unreachable0,
