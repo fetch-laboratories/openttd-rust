@@ -31,8 +31,9 @@ use crate::script_company::{CompanyID, to_script_company_id};
 use crate::script_companymode;
 use crate::script_engine::is_buildable;
 use crate::script_error::{
-    enforce_company_mode_valid, enforce_deity_or_company_mode_valid, enforce_precondition,
-    enforce_precondition_custom_error, enforce_precondition_encoded_text,
+    ERR_CAT_BIT_SIZE, ERR_CAT_VEHICLE, enforce_company_mode_valid,
+    enforce_deity_or_company_mode_valid, enforce_precondition, enforce_precondition_custom_error,
+    enforce_precondition_encoded_text,
 };
 use crate::script_gamesettings::is_disabled_vehicle_type;
 use crate::script_host::{self, Services};
@@ -64,7 +65,7 @@ use crate::vehiclelist::VehicleListIdentifier;
 impl ScriptErrorType {
     /// Base for vehicle related errors: `ScriptError::ERR_CAT_VEHICLE <<
     /// ScriptError::ERR_CAT_BIT_SIZE`.
-    pub const ERR_VEHICLE_BASE: Self = Self::from_base(2 << 8);
+    pub const ERR_VEHICLE_BASE: Self = Self::from_base(ERR_CAT_VEHICLE << ERR_CAT_BIT_SIZE);
     /// Vehicle can't be built due to game settings.
     pub const ERR_VEHICLE_BUILD_DISABLED: Self = Self::from_base(Self::ERR_VEHICLE_BASE.base() + 3);
 }
@@ -86,6 +87,15 @@ impl VehicleType {
     pub const VT_AIR: Self = Self(3);
     /// Invalid vehicle type.
     pub const VT_INVALID: Self = Self(0xFF);
+}
+
+/// `(::VehicleType)vehicle_type`: the script `VehicleType` as the game's.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the script API's (::VehicleType) casts of the script VehicleType"
+)]
+pub(crate) fn game_vehicle_type(vehicle_type: VehicleType) -> GameVehicleType {
+    GameVehicleType::from_underlying(vehicle_type.0 as u8)
 }
 
 /// `ScriptVehicle::VehicleState`: the different states a vehicle can be in.

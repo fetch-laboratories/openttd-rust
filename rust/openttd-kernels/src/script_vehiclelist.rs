@@ -21,7 +21,7 @@ use crate::script_group::is_valid_group;
 use crate::script_host::{self, Services};
 use crate::script_list::List;
 use crate::script_map::is_valid_tile;
-use crate::script_vehicle::{VehicleType, get_primary_vehicle};
+use crate::script_vehicle::{VehicleType, game_vehicle_type, get_primary_vehicle};
 use crate::script_waypoint::is_valid_waypoint;
 use crate::station_type::StationID;
 use crate::tile_type::{TileIndex, TileType};
@@ -61,18 +61,18 @@ pub(crate) fn script_vehicle_list_station(
     vehicle_type: Option<i64>,
     list: &mut List,
 ) {
-    let in_range = i64::from(VehicleType::VT_RAIL.to_underlying())
-        ..=i64::from(VehicleType::VT_AIR.to_underlying());
-    let r#type = match vehicle_type {
+    let r#type = match vehicle_type.map(u8::try_from) {
         None => None,
-        Some(sqtype) if !in_range.contains(&sqtype) => return,
-        Some(sqtype) => Some(sqtype),
+        Some(Ok(sqtype)) if u32::from(sqtype) <= VehicleType::VT_AIR.to_underlying() => {
+            Some(GameVehicleType::from_underlying(sqtype))
+        }
+        Some(_) => return,
     };
 
     add_vehicles_with_order(
         s,
         list,
-        |v| r#type.is_none_or(|r#type| i64::from(v.r#type().to_underlying()) == r#type),
+        |v| r#type.is_none_or(|r#type| v.r#type() == r#type),
         |order| {
             (order.is_type(OrderType::OT_GOTO_STATION)
                 || order.is_type(OrderType::OT_GOTO_WAYPOINT))
@@ -222,9 +222,9 @@ pub(crate) fn script_vehicle_list_default_group(
         return;
     }
 
+    let r#type = game_vehicle_type(vehicle_type);
     add_primary_vehicles(s, list, |v| {
-        u32::from(v.r#type().to_underlying()) == vehicle_type.to_underlying()
-            && v.group_id() == GroupID::DEFAULT_GROUP
+        v.r#type() == r#type && v.group_id() == GroupID::DEFAULT_GROUP
     });
 }
 
