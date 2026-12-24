@@ -37,9 +37,7 @@ extern const OpenTTDMovementServices _rust_movement_services;
 const OpenTTDMovementServices &GetRustMovementServices() noexcept;
 extern "C" {
 uint16_t openttd_rust_road_trackdirs(const OpenTTDMovementServices *, uint32_t, RoadTramType);
-uint8_t openttd_rust_movement_tunnel_visibility(uint8_t);
 uint8_t openttd_rust_movement_enter(const OpenTTDMovementServices *, OpenTTDVehicle *, uint32_t, int32_t, int32_t);
-int32_t openttd_rust_movement_depot_ticks(const OpenTTDMovementServices *, OpenTTDTrainHandle);
 uint32_t openttd_rust_movement_track_status(const OpenTTDMovementServices *, uint32_t, TransportType, uint32_t, DiagDirection);
 int32_t openttd_rust_movement_pixel_z(const OpenTTDMovementServices *, int32_t, int32_t, bool);
 int32_t openttd_rust_movement_outside_z(const OpenTTDMovementServices *, int32_t, int32_t);

@@ -86,7 +86,6 @@ use crate::track_type::{TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
 use crate::vehicle::maintenance;
 use crate::vehicle::{GroundServices, VehicleRef, VehicleServices};
-use crate::vehicle_base::Closest;
 use crate::vehicle_base::ClosestDepot;
 use crate::vehicle_base::{VehState, VehStates};
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
@@ -646,7 +645,7 @@ macro_rules! service {
 /// A road vehicle part: its live record and the road state it holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Part {
-    v: VehicleRef,
+    pub(crate) v: VehicleRef,
     s: NonNull<State>,
 }
 /// `prev` for a part after the front, which `IndividualRoadVehicleController` dereferences
@@ -673,12 +672,12 @@ impl Part {
     }
     /// `RoadVehicle::Next`.
     #[inline]
-    fn next(self) -> Option<Self> {
+    pub(crate) fn next(self) -> Option<Self> {
         self.v.next().map(Self::of)
     }
     /// `RoadVehicle::First`.
     #[inline]
-    fn first(self) -> Self {
+    pub(crate) fn first(self) -> Self {
         Self::of(self.v.first())
     }
     /// The ground vehicle owners of this part.
@@ -700,7 +699,7 @@ impl Part {
         // SAFETY: A live serialized road owner; one scalar store.
         unsafe { set_state(self.s.as_ptr(), value) }
     }
-    fn frame(self) -> u8 {
+    pub(crate) fn frame(self) -> u8 {
         // SAFETY: A live serialized road owner; one scalar read.
         unsafe { frame(self.s.as_ptr()) }
     }
@@ -3286,35 +3285,21 @@ pub unsafe extern "C" fn openttd_rust_road_tick_abi(
 ) -> u8 {
     u8::from(tick_part(Part::new(v, state), leaves, road))
 }
-/// `IndividualRoadVehicleController`.
-/// # Safety
-/// As [`openttd_rust_road_tick_abi`]; `prev` is null for the front engine and otherwise the
-/// live pair of the part before `v`, which the non-front controller path dereferences.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_individual_abi(
+/// `IndividualRoadVehicleController`, for Rust callers outside a road vehicle entry; `road` is
+/// the caller's native command slot.
+pub(crate) fn individual_road_vehicle_controller(
+    leaves: &Leaves,
     v: VehicleRef,
-    state: *mut State,
     prev: Option<VehicleRef>,
-    prev_state: *mut State,
-    leaves: *const Leaves,
     road: *mut crate::road_cmd::CommandSlot,
-) -> u8 {
+) -> bool {
     let mut g = entry!(leaves);
     g.road = road;
-    let prev = prev.map(|prev| Part::new(prev, prev_state));
-    u8::from(g.individual_road_vehicle_controller(Part::new(v, state), prev))
+    g.individual_road_vehicle_controller(Part::of(v), prev.map(Part::of))
 }
-/// `RoadVehLeaveDepot`.
-/// # Safety
-/// As [`openttd_rust_road_tick_abi`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_leave_depot_abi(
-    v: VehicleRef,
-    state: *mut State,
-    first: bool,
-    leaves: *const Leaves,
-) -> u8 {
-    u8::from(entry!(leaves).road_veh_leave_depot(Part::new(v, state), first))
+/// `RoadVehLeaveDepot`, for Rust callers outside a road vehicle entry.
+pub(crate) fn road_veh_leave_depot(leaves: &Leaves, v: VehicleRef, first: bool) -> bool {
+    entry!(leaves).road_veh_leave_depot(Part::of(v), first)
 }
 /// `RoadVehicle::Crash(flooded)`, for Rust callers.
 ///
@@ -3461,32 +3446,6 @@ pub unsafe extern "C" fn openttd_rust_road_trackdir(
     entry!(leaves)
         .get_vehicle_trackdir(Part::new(v, state))
         .to_underlying()
-}
-/// `RoadVehicle::FindClosestDepot`, written to `closest`.
-/// # Safety
-/// As [`openttd_rust_road_tick_abi`]; `closest` is a writable record.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_find_closest_depot(
-    v: VehicleRef,
-    state: *mut State,
-    leaves: *const Leaves,
-    closest: *mut Closest,
-) {
-    let result = entry!(leaves).find_closest_depot(Part::new(v, state));
-    // SAFETY: As this function's contract.
-    unsafe {
-        closest.write(Closest {
-            tile: result.location.base(),
-            destination: result.destination.base(),
-            reverse: u8::from(result.reverse),
-            found: u8::from(result.found),
-        });
-    };
-}
-/// `_road_stop_stop_frame[index]`, for the afterload of old saves.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_stop_frame(index: u32) -> u8 {
-    crate::road_data::_ROAD_STOP_STOP_FRAME[index as usize]
 }
 
 crate::abi::layouts! {

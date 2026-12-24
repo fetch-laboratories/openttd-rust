@@ -1,0 +1,98 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | vehicle::VehicleServices.get_image": 1,
+      "rust/expanded.rs | vehicle::VehicleServices.load_viewport": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "Porting GetImage, UpdateDeltaXY's callers and the viewport hash, which are drawing state of phase 5; the existing slots, of which none stores a vehicle's sprite sequence or resets its viewport coordinates.",
+    "kind": "growth",
+    "reason": "Both slots run original statements of AfterLoadVehiclesPhase2 over state that stays in the C++ shells: `v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->sprite_cache.sprite_seq)`, and the two INVALID_COORD stores with `v->UpdateViewport(false)`.",
+    "retirement_condition": "When GetImage and the viewport hash are Rust.",
+    "retiring_owner": "phase 5 (the vehicle shells' drawing and viewport state)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_after_load_vehicles_phase1": 1,
+      "rust/expanded.rs | openttd_rust_after_load_vehicles_phase2": 1,
+      "rust/expanded.rs | openttd_rust_afterload_aircraft_acceleration": 1,
+      "rust/expanded.rs | openttd_rust_afterload_aircraft_part_engines": 1,
+      "rust/expanded.rs | openttd_rust_afterload_aircraft_speed": 1,
+      "rust/expanded.rs | openttd_rust_afterload_aircraft_without_airport": 1,
+      "rust/expanded.rs | openttd_rust_afterload_articulated_curves": 1,
+      "rust/expanded.rs | openttd_rust_afterload_check_ground_vehicle_z": 1,
+      "rust/expanded.rs | openttd_rust_afterload_consistent_partial_z": 1,
+      "rust/expanded.rs | openttd_rust_afterload_convert_orders": 1,
+      "rust/expanded.rs | openttd_rust_afterload_delete_trams": 1,
+      "rust/expanded.rs | openttd_rust_afterload_delete_ufos": 1,
+      "rust/expanded.rs | openttd_rust_afterload_depot_action_bits": 1,
+      "rust/expanded.rs | openttd_rust_afterload_drive_through_state": 1,
+      "rust/expanded.rs | openttd_rust_afterload_force_proceed": 1,
+      "rust/expanded.rs | openttd_rust_afterload_last_loading_tick": 1,
+      "rust/expanded.rs | openttd_rust_afterload_max_train_length": 1,
+      "rust/expanded.rs | openttd_rust_afterload_newgrf_last_service": 1,
+      "rust/expanded.rs | openttd_rust_afterload_no_refit": 1,
+      "rust/expanded.rs | openttd_rust_afterload_paid_for_flag": 1,
+      "rust/expanded.rs | openttd_rust_afterload_pathfinder_lost_flag": 1,
+      "rust/expanded.rs | openttd_rust_afterload_profit_fract": 1,
+      "rust/expanded.rs | openttd_rust_afterload_rail_types": 1,
+      "rust/expanded.rs | openttd_rust_afterload_reserve_train_tracks": 1,
+      "rust/expanded.rs | openttd_rust_afterload_road_cargo_changed": 1,
+      "rust/expanded.rs | openttd_rust_afterload_road_stop_entered": 1,
+      "rust/expanded.rs | openttd_rust_afterload_ship_acceleration": 1,
+      "rust/expanded.rs | openttd_rust_afterload_ships_in_locks": 1,
+      "rust/expanded.rs | openttd_rust_afterload_teleport_road_vehicles": 1,
+      "rust/expanded.rs | openttd_rust_afterload_unload_transfer": 1,
+      "rust/expanded.rs | openttd_rust_afterload_vehicle_inclination": 1,
+      "rust/expanded.rs | openttd_rust_afterload_vehicle_years": 1,
+      "rust/expanded.rs | openttd_rust_afterload_vehicles_in_tunnels": 1,
+      "rust/expanded.rs | openttd_rust_afterload_vehicles_on_bridges": 1,
+      "rust/expanded.rs | openttd_rust_afterload_wait_counters": 1,
+      "rust/expanded.rs | openttd_rust_afterload_wait_for_slot": 1,
+      "rust/expanded.rs | openttd_rust_check_trains_lengths": 1,
+      "rust/expanded.rs | openttd_rust_connect_multiheaded_trains": 1,
+      "rust/expanded.rs | openttd_rust_convert_old_multihead_to_new": 1,
+      "rust/expanded.rs | openttd_rust_fixup_train_lengths": 1,
+      "rust/expanded.rs | openttd_rust_update_old_aircraft": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "Keeping the statements in C++ over the vehicle record, or one export for several of them, which would move their version tests and their places among the statements C++ keeps. The exports of the C++ functions only this code called go.",
+    "kind": "growth",
+    "reason": "AfterLoadGame, ReloadNewGRFData and InitializeWindowsAndCaches are still C++ and call each moved body at its original place: 34 vehicle and order statements of afterload.cpp, six functions of vehicle_sl.cpp and CheckTrainsLengths.",
+    "retirement_condition": "When AfterLoadGame, ReloadNewGRFData and InitializeWindowsAndCaches are Rust.",
+    "retiring_owner": "#1351 (what AfterLoadGame, the old loader and the save state keep)"
+  },
+  {
+    "added": {
+      "abi-record-setting_addresses.h": 3
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Passing the three values at each call of the order conversion, which reads them at the original's points for every order.",
+    "kind": "growth",
+    "reason": "OpenTTDSettingAddresses declares the addresses of gui.new_nonstop, gui.sg_full_load_any and gui.sg_new_nonstop, which Order::ConvertFromOldSavegame reads.",
+    "retirement_condition": "When the settings are Rust.",
+    "retiring_owner": "phase 4 (the settings)"
+  },
+  {
+    "added": {
+      "generated/abi-visit-OpenTTDVehicleServices.hpp": 2
+    },
+    "counter": "outside_cpp",
+    "existing_alternatives": "None: the visitor lists every slot of its table, so that a slot left unfilled fails the build.",
+    "kind": "growth",
+    "reason": "The generated completeness visitor of the base vehicle table names get_image and load_viewport.",
+    "retirement_condition": "With the two slots.",
+    "retiring_owner": "phase 5 (the vehicle shells' drawing and viewport state)"
+  },
+  {
+    "added": {
+      "tools/simulation/fleet-console.cpp": 2
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "Keeping GetTargetAirportIfValid in the game's C++, where nothing calls it any more, or a shim in a fixture header.",
+    "kind": "growth",
+    "reason": "ResolverAircraft runs in both games. The candidate reads the aircraft's target airport from its record, as the function already reads state and pos; GetTargetAirportIfValid is gone from its C++.",
+    "retirement_condition": "With fleet-console.cpp.",
+    "retiring_owner": "#656 PR 5c (the consoles that run in both games)"
+  }
+]

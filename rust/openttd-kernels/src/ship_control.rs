@@ -74,12 +74,6 @@ use std::ptr::NonNull;
 /// Max distance in tiles (as the crow flies) to search for depots when user clicks "go to depot".
 const MAX_SHIP_DEPOT_SEARCH_DISTANCE: u32 = 80;
 
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ship_control_reload_rotation() {
-    crate::witness::hit(crate::witness::SHIP_ROTATION_RELOAD);
-}
-
 crate::abi::shared_records! {
     fn abi_record;
     /// The scalar members of `Ship`. This is the first member of the stable allocation; the
@@ -154,15 +148,15 @@ impl Ship {
         read_field!(self.s.as_ptr(), fields.rotation)
     }
     #[allow(unsafe_code)]
-    fn set_rotation(self, rotation: Direction) {
+    pub(crate) fn set_rotation(self, rotation: Direction) {
         write_field!(self.s.as_ptr(), fields.rotation, rotation);
     }
     #[allow(unsafe_code)]
-    fn set_rotation_x_pos(self, rotation_x_pos: i16) {
+    pub(crate) fn set_rotation_x_pos(self, rotation_x_pos: i16) {
         write_field!(self.s.as_ptr(), fields.rotation_x_pos, rotation_x_pos);
     }
     #[allow(unsafe_code)]
-    fn set_rotation_y_pos(self, rotation_y_pos: i16) {
+    pub(crate) fn set_rotation_y_pos(self, rotation_y_pos: i16) {
         write_field!(self.s.as_ptr(), fields.rotation_y_pos, rotation_y_pos);
     }
     /// `f` over `Ship::path`, which `f` holds the only reference to for its call: it calls

@@ -106,6 +106,7 @@ impl SaveOrLoadResult {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavegameType(u8);
+crate::enum_type::impl_underlying!(SavegameType, u8; from_underlying);
 impl SavegameType {
     /// TTD  savegame (can be detected incorrectly)
     pub(crate) const SGT_TTD: Self = Self(0);
@@ -263,6 +264,8 @@ impl SaveLoadVersion {
     const SLV_19: Self = Self(19);
     /// 20    3403
     const SLV_20: Self = Self(20);
+    /// 22    3726
+    pub(crate) const SLV_22: Self = Self(22);
     /// 25    4259
     const SLV_25: Self = Self(25);
     /// 26    4466
@@ -411,6 +414,8 @@ impl SaveLoadVersion {
     const SLV_157: Self = Self(157);
     /// 158   21933
     const SLV_158: Self = Self(158);
+    /// 160   21974   1.1.x
+    const SLV_160: Self = Self(160);
     /// 161   22567
     const SLV_161: Self = Self(161);
     /// 162   22713

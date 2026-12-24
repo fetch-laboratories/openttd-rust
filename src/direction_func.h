@@ -86,22 +86,6 @@ inline DiagDirection DirToDiagDir(Direction dir)
 	return (DiagDirection)(dir >> 1);
 }
 
-/**
- * Convert a DiagDirection to a Direction.
- *
- * This function can be used to convert the 4-way DiagDirection
- * to the 8-way Direction. As 4-way are less than 8-way not all
- * possible directions can be calculated.
- *
- * @param dir The direction to convert
- * @return The resulting Direction
- */
-inline Direction DiagDirToDir(DiagDirection dir)
-{
-	assert(IsValidDiagDirection(dir));
-	return (Direction)(dir * 2 + 1);
-}
-
 
 /**
  * Select the other axis as provided.
@@ -150,23 +134,6 @@ inline DiagDirection AxisToDiagDir(Axis a)
 {
 	assert(IsValidAxis(a));
 	return (DiagDirection)(2 - a);
-}
-
-/**
- * Converts an Axis to a Direction
- *
- * This function returns the Direction which
- * belongs to the axis. As 2 directions are mapped to an axis
- * this function returns the one which points to south,
- * either south-west (on X axis) or south-east (on Y axis)
- *
- * @param a The axis
- * @return The direction pointed to south
- */
-inline Direction AxisToDirection(Axis a)
-{
-	assert(IsValidAxis(a));
-	return (Direction)(5 - 2 * a);
 }
 
 /**

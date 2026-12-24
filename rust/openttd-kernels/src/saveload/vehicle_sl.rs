@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `vehicle_sl.cpp` and `compat/vehicle_sl_compat.h`: code handling saving and loading of
 //! vehicles. Holds the `VEHS` chunk, the struct members of each vehicle type, their common
-//! fields and the cached paths; the conversions after a load are still C++.
+//! fields and the cached paths; [`afterload`] holds the conversions after a load.
 //!
 //! Every handler's object is the vehicle's live record. A table addresses a member of the
 //! record by its offset, and a member of a state the record points to through the address
@@ -10,6 +10,8 @@
 //! or through the addresses the tables hand the codec, on the codec's serialized thread; no
 //! borrow of either spans a codec call.
 #![deny(unsafe_code)]
+
+mod afterload;
 
 use super::chunks::RustChunkHandler;
 use super::descriptor::{

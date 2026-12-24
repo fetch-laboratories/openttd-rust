@@ -59,10 +59,6 @@ static constexpr ConsistChangeFlags CCF_SAVELOAD{ConsistChangeFlag::Length}; ///
 
 uint8_t FreightWagonMult(CargoType cargo);
 
-void CheckTrainsLengths();
-
-
-
 void GetTrainSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
 
 /** Variables that are cached to improve performance and such */
@@ -200,8 +196,6 @@ public:
 	int GetDisplayImageWidth(Point *offset = nullptr) const;
 	bool IsInDepot() const override { return this->GetTrack() == TRACK_BIT_DEPOT; }
 	Trackdir GetVehicleTrackdir() const override;
-
-	void ReserveTrackUnderConsist() const;
 
 
 	void ConsistChanged(ConsistChangeFlags allowed_changes);

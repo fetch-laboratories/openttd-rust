@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, station, industry, object, cargo payment, engine, company, group and order conversions, which AfterLoadGame calls behind each one's version gate (the company-face, group-number and order-backup ones test their own). */
+/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, station, industry, object, cargo payment, engine, company, group, order and vehicle conversions, which AfterLoadGame calls behind each one's version gate (the company-face, group-number and order-backup ones test their own). */
 #ifndef RUST_AFTERLOAD_FFI_H
 #define RUST_AFTERLOAD_FFI_H
 #include "services_ffi.h"
@@ -7,6 +7,8 @@
 struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDIndustryServices;
 struct OpenTTDOrdersLeaves;
+struct OpenTTDRoadCommandSlot;
+struct OpenTTDVehicleServices;
 /** What openttd_rust_move_waypoints_to_base_stations returns; the caller raises an error, which leaves the old waypoints for openttd_rust_reset_old_waypoints. */
 enum : uint8_t {
 	OPENTTD_RUST_MOVE_WAYPOINTS_DONE = 0, ///< Every old waypoint is a waypoint of the station pool.
@@ -106,6 +108,49 @@ void openttd_rust_afterload_update_void_tiles(const OpenTTDSharedServices *);
 void openttd_rust_afterload_water_class(const OpenTTDSharedServices *);
 void openttd_rust_afterload_water_owner(const OpenTTDSharedServices *);
 void openttd_rust_afterload_water_tile_type(const OpenTTDSharedServices *);
+/* vehicle_sl.cpp's conversions (saveload/vehicle_sl/afterload.rs) and CheckTrainsLengths (train.rs). */
+void openttd_rust_check_trains_lengths(const OpenTTDVehicleServices *);
+void openttd_rust_connect_multiheaded_trains(const OpenTTDVehicleServices *);
+const char *openttd_rust_convert_old_multihead_to_new(const OpenTTDVehicleServices *);
+const char *openttd_rust_after_load_vehicles_phase1(const OpenTTDVehicleServices *, uint8_t part_of_load);
+const char *openttd_rust_after_load_vehicles_phase2(const OpenTTDVehicleServices *, uint8_t part_of_load);
+void openttd_rust_fixup_train_lengths(const OpenTTDVehicleServices *);
+void openttd_rust_update_old_aircraft(const OpenTTDVehicleServices *);
+/* The vehicle and order statements of AfterLoadGame (afterload/vehicles.rs). */
+void openttd_rust_afterload_aircraft_acceleration(const OpenTTDVehicleServices *);
+void openttd_rust_afterload_aircraft_part_engines(const OpenTTDSharedServices *);
+void openttd_rust_afterload_aircraft_speed(const OpenTTDVehicleServices *);
+void openttd_rust_afterload_aircraft_without_airport(const OpenTTDVehicleServices *);
+void openttd_rust_afterload_articulated_curves(const OpenTTDVehicleServices *, OpenTTDRoadCommandSlot *);
+void openttd_rust_afterload_check_ground_vehicle_z(const OpenTTDSharedServices *);
+void openttd_rust_afterload_consistent_partial_z(const OpenTTDSharedServices *);
+void openttd_rust_afterload_convert_orders(const OpenTTDOrdersLeaves *, uint8_t savegame_type);
+void openttd_rust_afterload_delete_trams(const OpenTTDVehicleServices *);
+void openttd_rust_afterload_delete_ufos(const OpenTTDVehicleServices *);
+void openttd_rust_afterload_depot_action_bits(const OpenTTDOrdersLeaves *);
+void openttd_rust_afterload_drive_through_state(const OpenTTDSharedServices *);
+void openttd_rust_afterload_force_proceed(const OpenTTDSharedServices *);
+void openttd_rust_afterload_last_loading_tick(const OpenTTDSharedServices *);
+uint8_t openttd_rust_afterload_max_train_length(const OpenTTDSharedServices *, uint8_t max_train_length);
+void openttd_rust_afterload_newgrf_last_service(const OpenTTDSharedServices *);
+void openttd_rust_afterload_no_refit(const OpenTTDOrdersLeaves *);
+void openttd_rust_afterload_paid_for_flag(const OpenTTDSharedServices *);
+void openttd_rust_afterload_pathfinder_lost_flag(const OpenTTDSharedServices *);
+void openttd_rust_afterload_profit_fract(const OpenTTDSharedServices *);
+uint8_t openttd_rust_afterload_rail_types(const OpenTTDVehicleServices *);
+void openttd_rust_afterload_reserve_train_tracks(const OpenTTDVehicleServices *);
+void openttd_rust_afterload_road_cargo_changed(const OpenTTDVehicleServices *);
+void openttd_rust_afterload_road_stop_entered(const OpenTTDSharedServices *);
+void openttd_rust_afterload_ship_acceleration(const OpenTTDVehicleServices *);
+void openttd_rust_afterload_ships_in_locks(const OpenTTDSharedServices *);
+void openttd_rust_afterload_teleport_road_vehicles(const OpenTTDVehicleServices *);
+void openttd_rust_afterload_unload_transfer(const OpenTTDOrdersLeaves *);
+void openttd_rust_afterload_vehicle_inclination(const OpenTTDVehicleServices *);
+void openttd_rust_afterload_vehicle_years(const OpenTTDSharedServices *);
+const char *openttd_rust_afterload_vehicles_on_bridges(const OpenTTDSharedServices *);
+void openttd_rust_afterload_vehicles_in_tunnels(const OpenTTDSharedServices *);
+void openttd_rust_afterload_wait_counters(const OpenTTDSharedServices *);
+void openttd_rust_afterload_wait_for_slot(const OpenTTDSharedServices *);
 uint8_t openttd_rust_move_waypoints_to_base_stations(const OpenTTDSharedServices *, const OpenTTDOrdersLeaves *);
 }
 #endif /* RUST_AFTERLOAD_FFI_H */

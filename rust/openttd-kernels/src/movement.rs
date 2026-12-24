@@ -1717,15 +1717,6 @@ pub unsafe extern "C" fn openttd_rust_movement_enter(
 ) -> u8 {
     unsafe { (*s).vehicle_enter_tile(v, TileIndex::from_base(tile), x, y) }.base()
 }
-/// # Safety
-/// Live serialized train and immutable native tables throughout this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_movement_depot_ticks(
-    s: *const MovementServices,
-    v: crate::train::Handle,
-) -> i32 {
-    unsafe { &*s }.ticks_to_leave_depot(v)
-}
 
 /// Resolve the native immutable movement registry. Production callers hold the
 /// game-state mutex; no map or owner borrow is formed by resolving this table.
@@ -1758,12 +1749,6 @@ pub(crate) fn get_foundation_slope(shared: &Services, tile: TileIndex) -> (Slope
 /// `TicksToLeaveDepot`, through the registry.
 pub(crate) fn ticks_to_leave_depot(shared: &Services, v: crate::train::Handle) -> i32 {
     table(shared).ticks_to_leave_depot(v)
-}
-
-/// Native afterload uses the same portal table as movement.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_movement_tunnel_visibility(direction: u8) -> u8 {
-    TUNNEL_VISIBILITY_FRAME[usize::from(direction)]
 }
 
 /// `v->current_order.ShouldStopAtStation(v, station)`: whether `v` should stop at

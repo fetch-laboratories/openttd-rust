@@ -61,6 +61,7 @@ openttd_rust_story_storage | tools/simulation/objectives-console.cpp | #736
 openttd_rust_subsidy_delete_with | tools/simulation/subsidies-console.inc | #635
 openttd_rust_train_reservation_free | src/tests/train.cpp | #656
 openttd_rust_vehicle_cargo_list_truncate | tools/simulation/cargo-pool-fixture.hpp | #656
+openttd_rust_vehicle_delete | tools/simulation/vehicle-record-fixture.hpp | #656
 openttd_rust_vehicle_set_next | tools/simulation/vehicle-record-fixture.hpp | #656
 openttd_rust_visual_show | tools/simulation/fleet-console.cpp | #656
 openttd_rust_visual_update | tools/simulation/fleet-console.cpp | #656

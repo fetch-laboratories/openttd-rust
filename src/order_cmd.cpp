@@ -125,14 +125,6 @@ void Order::MakeLoading(bool ordered)
 }
 
 /**
- * Makes this order a Dummy order.
- */
-void Order::MakeDummy()
-{
-	openttd_rust_order_dummy(this);
-}
-
-/**
  * Makes this order an conditional order.
  * @param order the order to jump to.
  */
@@ -148,16 +140,6 @@ void Order::MakeConditional(VehicleOrderID order)
 void Order::MakeImplicit(StationID destination)
 {
 	openttd_rust_order_implicit(this, destination.base());
-}
-
-/**
- * Make this depot/station order also a refit order.
- * @param cargo   the cargo type to change to.
- * @pre IsType(OT_GOTO_DEPOT) || IsType(OT_GOTO_STATION).
- */
-void Order::SetRefit(CargoType cargo)
-{
-	openttd_rust_order_refit(this, cargo);
 }
 
 /**
@@ -198,16 +180,6 @@ void InvalidateVehicleOrder(const Vehicle *v, int data)
 void OrderList::Initialize(Vehicle *v)
 {
 	openttd_rust_list_init(this->record.get(), RustVehicle(v));
-}
-
-/**
- * Free a complete order chain.
- * @param keep_orderlist If this is true only delete the orders, otherwise also delete the OrderList.
- * @note do not use on "current_order" vehicle orders!
- */
-void OrderList::FreeChain(bool keep_orderlist)
-{
-	openttd_rust_list_free(this->record.get(), keep_orderlist, &_rust_orders_leaves);
 }
 
 /**

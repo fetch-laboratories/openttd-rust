@@ -20,7 +20,6 @@ struct OpenTTDShipLeaves {
 };
 const OpenTTDShipLeaves &GetRustShipServices() noexcept;
 extern "C" {
-void openttd_rust_ship_control_reload_rotation();
 /* Plain synchronous calls over a live ship record. No entry task allocation or retained
  * world/owner borrow. Every service is noexcept; unexpected environmental exceptions terminate.
  * The selected services do not unwind through script VMs or save/load during play. */
