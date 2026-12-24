@@ -680,17 +680,6 @@ pub unsafe extern "C" fn openttd_rust_industry_spec_raw_abi(spec: *const Industr
         unsafe { (*spec).life_type },
     )))
 }
-/// `IndustrySpec::IsProcessingIndustry`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_spec_processing_abi(
-    spec: *const IndustrySpec,
-) -> u8 {
-    let (life, behaviour) = unsafe { ((*spec).life_type, (*spec).behaviour) };
-    u8::from(crate::industry::is_processing_industry(
-        IndustryLifeTypes(life),
-        IndustryBehaviours(behaviour),
-    ))
-}
 /// `IndustrySpec::UsesOriginalEconomy` under the economy type setting.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_original_economy_abi(
@@ -710,8 +699,8 @@ pub unsafe extern "C" fn openttd_rust_industry_construction_cost(
     spec: *const IndustrySpec,
     shared: *const crate::services::Services,
 ) -> i64 {
-    // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-    let raw_setting = unsafe { (*shared).settings().raw_industry_construction.read() };
+    // SAFETY: This function's contract: the live shared table.
+    let raw_setting = unsafe { &*shared }.settings().raw_industry_construction();
     let (cost_multiplier, life_type) = unsafe { ((*spec).cost_multiplier, (*spec).life_type) };
     crate::industry::get_construction_cost(
         cost_multiplier,

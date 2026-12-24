@@ -170,7 +170,7 @@ pub(super) unsafe fn verify_town_name(
 /// Generates valid town name (`townname.cpp::GenerateTownName`).
 /// If a name is generated, it is stored in `result`; `names`, when present, checks
 /// its uniqueness against the set. Return true iff a name was generated.
-pub(super) unsafe fn generate_town_name(
+pub(crate) unsafe fn generate_town_name(
     s: &Services,
     random: *mut crate::random_func::Randomizer,
     result: *mut u32,

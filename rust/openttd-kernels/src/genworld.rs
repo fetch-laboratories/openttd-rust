@@ -517,8 +517,6 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
             /* Only generate towns, tree and industries in newgame mode. */
             if crate::session::game_mode() != GameMode::GM_EDITOR {
                 let call = (s.town_begin)(frame);
-                // SAFETY: The module's contract.
-                let town = unsafe { &*s.town };
                 let mut result = false;
                 // SAFETY: The module's contract; the call's storage lives until `town_end`.
                 let completed = unsafe {
@@ -528,7 +526,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
                             road: call.road,
                             frame: call.frame,
                         },
-                        (town.layout_setting)(),
+                        parent.shared().settings().town_layout(),
                         None,
                         &mut result,
                     )

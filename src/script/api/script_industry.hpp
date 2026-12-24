@@ -14,6 +14,7 @@
 #include "script_date.hpp"
 #include "script_object.hpp"
 #include "../../industry.h"
+#include "../../rust/script_industry_ffi.h"
 
 /**
  * Class that handles all industry related functions.
@@ -58,14 +59,14 @@ public:
 	 * @return The number of industries.
 	 * @note The maximum valid IndustryID can be higher than the value returned.
 	 */
-	static SQInteger GetIndustryCount();
+	static SQInteger GetIndustryCount() { return openttd_rust_script_industry_get_industry_count(); }
 
 	/**
 	 * Checks whether the given industry index is valid.
 	 * @param industry_id The index to check.
 	 * @return True if and only if the industry is valid.
 	 */
-	static bool IsValidIndustry(IndustryID industry_id);
+	static bool IsValidIndustry(IndustryID industry_id) { return openttd_rust_script_industry_is_valid_industry(industry_id.base()) != 0; }
 
 	/**
 	 * Get the IndustryID of a tile, if there is an industry.
@@ -75,7 +76,7 @@ public:
 	 * @note GetIndustryID will return an invalid IndustryID for the
 	 *   station tile of industries with a dock/heliport.
 	 */
-	static IndustryID GetIndustryID(TileIndex tile);
+	static IndustryID GetIndustryID(TileIndex tile) { return IndustryID{openttd_rust_script_industry_get_industry_id(&GetRustScriptHostServices(), tile.base())}; }
 
 	/**
 	 * Get the name of the industry.
@@ -93,7 +94,7 @@ public:
 	 * @see \ref ScriptCalendarTime
 	 * @api -ai
 	 */
-	static ScriptDate::Date GetConstructionDate(IndustryID industry_id);
+	static ScriptDate::Date GetConstructionDate(IndustryID industry_id) { return static_cast<ScriptDate::Date>(openttd_rust_script_industry_get_construction_date(industry_id.base())); }
 
 	/**
 	 * Set the custom text of an industry, shown in the GUI.
@@ -114,7 +115,7 @@ public:
 	 * @pre ScriptCargo::IsValidCargo(cargo_type).
 	 * @return Whether the industry accepts, temporarily refuses or never accepts this cargo.
 	 */
-	static CargoAcceptState IsCargoAccepted(IndustryID industry_id, CargoType cargo_type);
+	static CargoAcceptState IsCargoAccepted(IndustryID industry_id, CargoType cargo_type) { return static_cast<CargoAcceptState>(openttd_rust_script_industry_is_cargo_accepted(industry_id.base(), cargo_type)); }
 
 	/**
 	 * Get the amount of cargo stockpiled for processing.
@@ -124,7 +125,7 @@ public:
 	 * @pre ScriptCargo::IsValidCargo(cargo_type).
 	 * @return The amount of cargo that is waiting for processing.
 	 */
-	static SQInteger GetStockpiledCargo(IndustryID industry_id, CargoType cargo_type);
+	static SQInteger GetStockpiledCargo(IndustryID industry_id, CargoType cargo_type) { return openttd_rust_script_industry_get_stockpiled_cargo(industry_id.base(), cargo_type); }
 
 	/**
 	 * Get the total last economy-month's production of the given cargo at an industry.
@@ -135,7 +136,7 @@ public:
 	 * @return The last economy-month's production of the given cargo for this industry.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetLastMonthProduction(IndustryID industry_id, CargoType cargo_type);
+	static SQInteger GetLastMonthProduction(IndustryID industry_id, CargoType cargo_type) { return openttd_rust_script_industry_get_last_month_production(industry_id.base(), cargo_type); }
 
 	/**
 	 * Get the total amount of cargo transported from an industry last economy-month.
@@ -146,7 +147,7 @@ public:
 	 * @return The amount of given cargo transported from this industry last economy-month.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetLastMonthTransported(IndustryID industry_id, CargoType cargo_type);
+	static SQInteger GetLastMonthTransported(IndustryID industry_id, CargoType cargo_type) { return openttd_rust_script_industry_get_last_month_transported(industry_id.base(), cargo_type); }
 
 	/**
 	 * Get the percentage of cargo transported from an industry last economy-month.
@@ -157,7 +158,7 @@ public:
 	 * @return The percentage of given cargo transported from this industry last economy-month.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetLastMonthTransportedPercentage(IndustryID industry_id, CargoType cargo_type);
+	static SQInteger GetLastMonthTransportedPercentage(IndustryID industry_id, CargoType cargo_type) { return openttd_rust_script_industry_get_last_month_transported_percentage(industry_id.base(), cargo_type); }
 
 	/**
 	 * Gets the location of the industry.
@@ -165,7 +166,7 @@ public:
 	 * @pre IsValidIndustry(industry_id).
 	 * @return The location of the industry.
 	 */
-	static TileIndex GetLocation(IndustryID industry_id);
+	static TileIndex GetLocation(IndustryID industry_id) { return TileIndex{openttd_rust_script_industry_get_location(industry_id.base())}; }
 
 	/**
 	 * Get the number of stations around an industry. All stations that can
@@ -175,7 +176,7 @@ public:
 	 * @pre IsValidIndustry(industry_id).
 	 * @return The number of stations around an industry.
 	 */
-	static SQInteger GetAmountOfStationsAround(IndustryID industry_id);
+	static SQInteger GetAmountOfStationsAround(IndustryID industry_id) { return openttd_rust_script_industry_get_amount_of_stations_around(industry_id.base()); }
 
 	/**
 	 * Get the manhattan distance from the tile to the ScriptIndustry::GetLocation()
@@ -186,7 +187,7 @@ public:
 	 * @pre ScriptMap::IsValidTile(tile).
 	 * @return The distance between industry and tile.
 	 */
-	static SQInteger GetDistanceManhattanToTile(IndustryID industry_id, TileIndex tile);
+	static SQInteger GetDistanceManhattanToTile(IndustryID industry_id, TileIndex tile) { return openttd_rust_script_industry_get_distance_manhattan_to_tile(&GetRustScriptHostServices(), industry_id.base(), tile.base()); }
 
 	/**
 	 * Get the square distance from the tile to the ScriptIndustry::GetLocation()
@@ -197,7 +198,7 @@ public:
 	 * @pre ScriptMap::IsValidTile(tile).
 	 * @return The distance between industry and tile.
 	 */
-	static SQInteger GetDistanceSquareToTile(IndustryID industry_id, TileIndex tile);
+	static SQInteger GetDistanceSquareToTile(IndustryID industry_id, TileIndex tile) { return openttd_rust_script_industry_get_distance_square_to_tile(&GetRustScriptHostServices(), industry_id.base(), tile.base()); }
 
 	/**
 	 * Is this industry built on water.
@@ -205,7 +206,7 @@ public:
 	 * @pre IsValidIndustry(industry_id).
 	 * @return True when the industry is built on water.
 	 */
-	static bool IsBuiltOnWater(IndustryID industry_id);
+	static bool IsBuiltOnWater(IndustryID industry_id) { return openttd_rust_script_industry_is_built_on_water(industry_id.base()) != 0; }
 
 	/**
 	 * Does this industry have a heliport?
@@ -213,7 +214,7 @@ public:
 	 * @pre IsValidIndustry(industry_id).
 	 * @return True when the industry has a heliport.
 	 */
-	static bool HasHeliport(IndustryID industry_id);
+	static bool HasHeliport(IndustryID industry_id) { return openttd_rust_script_industry_has_heliport(industry_id.base()) != 0; }
 
 	/**
 	 * Gets the location of the industry's heliport.
@@ -222,7 +223,7 @@ public:
 	 * @pre HasHeliport(industry_id).
 	 * @return The location of the industry's heliport.
 	 */
-	static TileIndex GetHeliportLocation(IndustryID industry_id);
+	static TileIndex GetHeliportLocation(IndustryID industry_id) { return TileIndex{openttd_rust_script_industry_get_heliport_location(&GetRustScriptHostServices(), industry_id.base())}; }
 
 	/**
 	 * Does this industry have a dock?
@@ -230,7 +231,7 @@ public:
 	 * @pre IsValidIndustry(industry_id).
 	 * @return True when the industry has a dock.
 	 */
-	static bool HasDock(IndustryID industry_id);
+	static bool HasDock(IndustryID industry_id) { return openttd_rust_script_industry_has_dock(industry_id.base()) != 0; }
 
 	/**
 	 * Gets the location of the industry's dock.
@@ -239,7 +240,7 @@ public:
 	 * @pre HasDock(industry_id).
 	 * @return The location of the industry's dock.
 	 */
-	static TileIndex GetDockLocation(IndustryID industry_id);
+	static TileIndex GetDockLocation(IndustryID industry_id) { return TileIndex{openttd_rust_script_industry_get_dock_location(&GetRustScriptHostServices(), industry_id.base())}; }
 
 	/**
 	 * Get the IndustryType of the industry.
@@ -247,7 +248,7 @@ public:
 	 * @pre IsValidIndustry(industry_id).
 	 * @return The IndustryType of the industry.
 	 */
-	static IndustryType GetIndustryType(IndustryID industry_id);
+	static IndustryType GetIndustryType(IndustryID industry_id) { return openttd_rust_script_industry_get_industry_type(industry_id.base()); }
 
 	/**
 	 * Get the last economy-year this industry had any production output.
@@ -257,7 +258,7 @@ public:
 	 * @see \ref ScriptEconomyTime
 	 * @api -ai
 	 */
-	static SQInteger GetLastProductionYear(IndustryID industry_id);
+	static SQInteger GetLastProductionYear(IndustryID industry_id) { return openttd_rust_script_industry_get_last_production_year(industry_id.base()); }
 
 	/**
 	 * Get the last economy-date this industry accepted any cargo delivery.
@@ -269,7 +270,7 @@ public:
 	 * @see \ref ScriptEconomyTime
 	 * @api -ai
 	 */
-	static ScriptDate::Date GetCargoLastAcceptedDate(IndustryID industry_id, CargoType cargo_type);
+	static ScriptDate::Date GetCargoLastAcceptedDate(IndustryID industry_id, CargoType cargo_type) { return static_cast<ScriptDate::Date>(openttd_rust_script_industry_get_cargo_last_accepted_date(industry_id.base(), cargo_type)); }
 
 	/**
 	 * Get the current control flags for an industry.
@@ -278,7 +279,7 @@ public:
 	 * @return Bit flags of the IndustryControlFlags enumeration.
 	 * @api -ai
 	 */
-	static SQInteger GetControlFlags(IndustryID industry_id);
+	static SQInteger GetControlFlags(IndustryID industry_id) { return openttd_rust_script_industry_get_control_flags(industry_id.base()); }
 
 	/**
 	 * Change the control flags for an industry.
@@ -299,7 +300,7 @@ public:
 	 *         ScriptCompany::COMPANY_INVALID means that there are currently no
 	 *         exclusive rights given out to anyone.
 	 */
-	static ScriptCompany::CompanyID GetExclusiveSupplier(IndustryID industry_id);
+	static ScriptCompany::CompanyID GetExclusiveSupplier(IndustryID industry_id) { return static_cast<ScriptCompany::CompanyID>(openttd_rust_script_industry_get_exclusive_supplier(&GetRustScriptHostServices(), industry_id.base())); }
 
 	/**
 	 * Sets or resets the company that has exclusive right to deliver cargo to the industry.
@@ -320,7 +321,7 @@ public:
 	 *         ScriptCompany::COMPANY_SPECTATOR means that there are currently no
 	 *         exclusive rights given out to anyone.
 	 */
-	static ScriptCompany::CompanyID GetExclusiveConsumer(IndustryID industry_id);
+	static ScriptCompany::CompanyID GetExclusiveConsumer(IndustryID industry_id) { return static_cast<ScriptCompany::CompanyID>(openttd_rust_script_industry_get_exclusive_consumer(&GetRustScriptHostServices(), industry_id.base())); }
 
 	/**
 	 * Sets or resets the company that has exclusive right to take cargo from the industry.
@@ -339,7 +340,7 @@ public:
 	 * @return The current production level of the industry.
 	 * @api -ai
 	 */
-	static SQInteger GetProductionLevel(IndustryID industry_id);
+	static SQInteger GetProductionLevel(IndustryID industry_id) { return openttd_rust_script_industry_get_production_level(industry_id.base()); }
 
 	/**
 	 * Sets the current production level of an industry.
