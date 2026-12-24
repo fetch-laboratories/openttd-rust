@@ -267,6 +267,7 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.read = [](void *filter, uint8_t *buf, size_t len, size_t *read) noexcept { return SlNativeFrame([&] { *read = static_cast<LoadFilter *>(filter)->Read(buf, len); }); },
 	.write = [](void *filter, const uint8_t *buf, size_t len) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Write(const_cast<uint8_t *>(buf), len); }); },
 	.finish = [](void *filter) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Finish(); }); },
+	.new_vehicle_at = RustNewVehicleAt,
 	.orders = &GetRustOrdersLeaves(),
 	.persistent_storage_get = &RustSaveReferenceGet<PersistentStorage>,
 	.persistent_storage_index = &RustSaveReferenceIndex<PersistentStorage>,
@@ -370,7 +371,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	extern const ChunkHandlerTable _map_chunk_handlers;
 	extern const ChunkHandlerTable _setting_chunk_handlers;
 	extern const ChunkHandlerTable _company_chunk_handlers;
-	extern const ChunkHandlerTable _veh_chunk_handlers;
 	extern const ChunkHandlerTable _waypoint_chunk_handlers;
 	extern const ChunkHandlerTable _town_chunk_handlers;
 	extern const ChunkHandlerTable _station_chunk_handlers;
@@ -381,7 +381,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 		_gamelog_chunk_handlers,
 		_map_chunk_handlers,
 		_setting_chunk_handlers,
-		_veh_chunk_handlers,
 		_waypoint_chunk_handlers,
 		_town_chunk_handlers,
 		_station_chunk_handlers,

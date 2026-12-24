@@ -139,7 +139,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     native_entry(*b"OPTS"),
     native_entry(*b"PATS"),
     // _veh_chunk_handlers
-    native_entry(*b"VEHS"),
+    Entry::Rust(&super::vehicle_sl::VEHS),
     // _waypoint_chunk_handlers
     native_entry(*b"CHKP"),
     // _depot_chunk_handlers

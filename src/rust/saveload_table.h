@@ -32,6 +32,7 @@ struct OpenTTDSaveLoadVector {
 	size_t (*size)(const void *vector);
 };
 
+enum VehicleType : uint8_t;
 struct OpenTTDDateAddresses;
 struct OpenTTDOrdersLeaves;
 struct OpenTTDScheduleServices;
@@ -61,6 +62,7 @@ struct OpenTTDSaveLoadServices {
 	bool (*write)(void *filter, const uint8_t *buf, size_t len);
 	bool (*finish)(void *filter);
 	/* Pool references: index returns obj->index; get returns T::Get(index) if T::IsValidID(index), else null. */
+	struct OpenTTDVehicle *(*new_vehicle_at)(VehicleType type, uint32_t index); ///< RustNewVehicleAt.
 	const struct OpenTTDOrdersLeaves *orders; ///< The orders table, whose pool resolves REF_ORDERLIST and whose leaf saves it, and whose scheduler's vehicle pool resolves REF_VEHICLE.
 	void *(*persistent_storage_get)(size_t index);
 	uint32_t (*persistent_storage_index)(const void *obj);

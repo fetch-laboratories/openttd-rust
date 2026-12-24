@@ -101,7 +101,7 @@ crate::abi::shared_records! {
 pub struct ShipState {
     fields: ShipFields,
     /// Cached path.
-    path: ShipPathCache,
+    pub(crate) path: ShipPathCache,
 }
 impl ShipState {
     /// `Ship()`: the members' defaults.

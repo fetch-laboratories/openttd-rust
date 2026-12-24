@@ -202,6 +202,9 @@ crate::abi::shared_records! {
         pub next_shared: *mut VehicleRecord,
         /// NOSAVE: Pointer to the previous vehicle that shares the order: its record, or null.
         pub previous_shared: *mut VehicleRecord,
+        /// `Vehicle::old_orders`: only used during conversion of old save games, until
+        /// `AfterLoadVehiclesPhase1` reads it.
+        pub old_orders: u32,
     }
 }
 
@@ -503,6 +506,7 @@ impl VehicleOrders {
             orders: ptr::null_mut(),
             next_shared: ptr::null_mut(),
             previous_shared: ptr::null_mut(),
+            old_orders: 0,
         }
     }
 }

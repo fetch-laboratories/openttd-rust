@@ -55,6 +55,7 @@ void ResetOldWaypoints();
 void MoveBuoysToWaypoints();
 void MoveWaypointsToBaseStations();
 
+OpenTTDVehicle *OPENTTD_RUST_CALL RustNewVehicleAt(VehicleType type, uint32_t index) noexcept;
 void AfterLoadVehiclesPhase1(bool part_of_load);
 void AfterLoadVehiclesPhase2(bool part_of_load);
 void FixupTrainLengths();

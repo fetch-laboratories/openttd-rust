@@ -72,7 +72,7 @@ const MAX_NUMBER_OF_NODES: i32 = 65536;
 /// `ShipPathCache`: the trackdirs a ship follows before it searches again, last
 /// first. The original's `ShipPathElement` holds only its trackdir.
 #[derive(Default)]
-pub struct ShipPathCache(Vec<Trackdir>);
+pub struct ShipPathCache(pub(crate) Vec<Trackdir>);
 impl ShipPathCache {
     /// `empty`.
     pub(crate) fn empty(&self) -> bool {

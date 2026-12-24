@@ -1113,6 +1113,19 @@ impl VehicleCargoList {
     pub(crate) fn packets(&self) -> impl Iterator<Item = *mut CargoPacket> + '_ {
         self.0.packets()
     }
+    /// `packets = packets`, from the save code; the cached fields stay.
+    pub(crate) fn import_packets(&mut self, packets: impl Iterator<Item = *mut CargoPacket>) {
+        self.0.clear();
+        for cp in packets {
+            self.push_back(cp);
+        }
+    }
+    /// `&action_counts`, for the save code.
+    #[expect(unsafe_code, reason = "addresses the caller's list")]
+    pub(crate) fn action_counts_address(this: *mut Self) -> *mut u32 {
+        // SAFETY: The caller's live list; no reference is formed.
+        unsafe { (&raw mut (*this).0.fields.action_counts).cast() }
+    }
     /// `packets.push_back(cp)`.
     fn push_back(&mut self, cp: *mut CargoPacket) {
         let previous = self.0.last;

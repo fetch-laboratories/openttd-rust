@@ -129,6 +129,8 @@ pub struct OldLoaderServices {
     pub load_tto_main: extern "C" fn(ls: *mut LoadgameState) -> OldChunkStatus,
     /// `Map::Allocate` in a frame that catches: false when it threw.
     pub map_allocate: extern "C" fn(size_x: u32, size_y: u32) -> bool,
+    /// `new (VehicleID(index)) T()`, as the codec's slot of this name.
+    pub new_vehicle_at: super::NewVehicleAt,
     /// `RemapTown(fallback)` with `_old_town_index = old_town_index`: the town's native shell.
     pub remap_town:
         extern "C" fn(old_town_index: u32, fallback: u32) -> *mut crate::town_type::TownHandle,
@@ -147,6 +149,7 @@ crate::abi::layouts! {
         load_ttd_main,
         load_tto_main,
         map_allocate,
+        new_vehicle_at,
         remap_town,
         savegame_type,
         shared,
@@ -319,6 +322,23 @@ impl State {
     pub(crate) fn set_bump_assert_value(self, value: u32) {
         // SAFETY: The module contract.
         unsafe { (*self.0).bump_assert_value = value }
+    }
+
+    /// The address of `vehicle_names[index]`, for a vehicle's index below the size that
+    /// `ReadTTDPatchFlags` gave the names.
+    fn vehicle_name_address(self, index: usize) -> *mut StringID {
+        // SAFETY: The module contract; one read of the storage's address.
+        unsafe { (*self.0).vehicle_names }.wrapping_add(index)
+    }
+    /// `vehicle_names[index]`.
+    pub(crate) fn vehicle_name(self, index: usize) -> StringID {
+        // SAFETY: An element of the state's own storage.
+        unsafe { self.vehicle_name_address(index).read() }
+    }
+    /// `vehicle_names[index] = name`.
+    pub(crate) fn set_vehicle_name(self, index: usize, name: StringID) {
+        // SAFETY: As `vehicle_name`.
+        unsafe { self.vehicle_name_address(index).write(name) }
     }
 
     /// `vehicle_names.resize(count)`: the names kept, then zeroes.
@@ -808,6 +828,7 @@ mod tests {
             load_tto_main: unused_main,
             clock: std::ptr::null(),
             map_allocate: unused_allocate,
+            new_vehicle_at: crate::test_tables::unreachable2,
             remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::null(),
