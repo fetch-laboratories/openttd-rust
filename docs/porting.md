@@ -89,7 +89,7 @@ Changed bodies call each callee through its single shared binding, even while a 
 - Every new scenario, fixture, test or checker must name a behavior existing checks cannot distinguish (delete ones that name none or self-compare). Do not trace pure helpers solely to match source call order.
 - Cited checks/witnesses/probes must run in default CI and fail when missing (no opt-in or `__main__`-only evidence).
 - Compare semantic state, not screenshots or compressed-save byte equality (screenshots/recordings may evidence graphical work).
-- Record newly uncovered unreachable branches on #156.
+- Record newly uncovered unreachable branches on the sub-issue of #156 that fits.
 - Extend component scenario modules using `tools/probe.py`, `tools/simulation/core.py` and `runtime.py` instead of writing per-component comparison tools; keep tooling proportionate to retired C++.
 - Keep third-party test content (BaNaNaS AIs, NewGRFs) out of Git and CI artifacts ([ADR 0015](adr/0015-third-party-test-content.md)): pin by name/version/SHA-256 and fetch into `.local/` ([community AI](../migration/community-ai/README.md)).
 

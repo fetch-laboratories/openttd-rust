@@ -29,19 +29,7 @@ Full is the merge gate (`ci-build.yml` and `ci-request.yml` are authoritative).
 
 Flags: `python3 tools/ci.py <cmd> --help`. Profile rules: [checks](workflow.md#checks).
 
-- `request` — dispatch `rust`, `native`, `platform`, `full`, or `--bootstrap` (`--wait` in background).
-- `wait` — wait on PR's newest request, file, or `--run RUN` (`--complete` for all jobs); exit 2 = still running at timeout.
-- `ready` — mark draft ready once preflight stamps head (`--wait` waits on Quick; exit 2 = timeout).
-- `comment` — create, replace, or show the task's status comment (PR or `--issue`).
-- `log` — read failed run steps/tails (cached in `.local/ci-logs/`).
-- `state` — show PR head, mergeability, runs, queue, reviews, and `enqueue` readiness (`status` alias).
-- `report` — post/replace/show a validated review report (header, attribution, disposition).
-- `reviewer` — print `delegate_task` for next reviewer; enforces the 3-round and stage limits under a lock (`--override REASON`, logged, passes any limit).
-- `acceptances` — list unaccepted cleanup records and post-review changed exempt `unsafe_code` items at head that no accepted [base review](review-brief.md#a-base-review) judged.
-- `enqueue` — queue PR once Quick, requested runs, required independent reviews (`--no-recheck REASON` for rule-exempt fixes; `--override REASON`, logged, passes all review checks while keeping CI mandatory), base-update coverage, acceptances, changed `unsafe_code` coverage, and mergeability pass (dispatches missing `Full validation`) and the head merges behind the PRs already queued, which `state` does not test.
-- `queue-wait` — wait for queued PR merge/exit; disarms auto-merge if conflicted out of queue, and takes a PR that GitHub cannot merge behind the queue out of it.
-- `failures` — count failed runs since `--since DATE`.
-- `cadence` — summarize platform cadences and latest `rust-migration` Quick push.
+Commands: `python3 tools/ci.py --help`. Exit 2 from a wait means still running.
 
 `ci.py` tries a read 3x (8x in a command that waits) on HTTP 502/503/504, a transient 401 or a dropped connection; writes never auto-retry. Routine PRs do not request `--profile full` (use `Full` only for workflow bootstrap or diagnosing a failed Full); if a `full` request exists and fails, it blocks `enqueue`.
 
@@ -60,9 +48,7 @@ If a commit's non-docs tree matches one that passed Full (and contains base; wor
 
 A group whose PR contains commits of another unmerged PR waits, in the growth step of `Cleanup gates` on a free runner, until the group it was built on is on `rust-migration`, and fails if the queue drops that group ([stacking](workflow.md#integration), `tools/stacked_base.py`). `ALLGREEN` does not ensure this: without the lower PR the upper one's rebuilt group has the same tree, and would carry the earlier result.
 
-- The two groups cannot block each other: GitHub merges a green lower entry while the one behind it is still pending.
 - A GitHub read that fails is retried and then fails the step. The wait ends after 75 minutes, inside the queue's 90, naming the PR it waited for.
-- The wait lasts until the lower PR lands, which the queue makes the upper one wait for anyway. Two PRs queued together hold the free runner for about 13 minutes.
 
 ## Protected pushes
 

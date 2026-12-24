@@ -4,6 +4,68 @@ Archive of steering reviews, closed cleanup-stage inventories, historical metric
 
 ---
 
+## Steering 47 (merge 326, `cdbdacf95e`, 2026-12-24)
+
+Agent: /root/steering | Model: claude-opus-5-6 | Reasoning effort: high
+
+Reviewed merges 278 to 326 with root stopped. Eight Opus 5.6 audits are in `.local/steering-47/audits/` (`A` to `E`, `J`, `L`, `N`). Seven fidelity passes over 25 ports were started and five stopped: they were the model that had already reviewed those ports, and the rule asks for one or two.
+
+### Findings, by cost
+
+- **Phase 2 was about to be closed over a gap.** Rust owns the storage of all 26 simulation pools and the map, but it reads the rail and road type tables through about 77 one-field services and the airport state machines through 16. #1227 closed without either, and no open issue held them. Now #1436 and #1437.
+- **#1420 would have dropped the only observer of the animation step of NewGRF houses and rail stations,** with a body that says otherwise. Blocking comment on the PR. Of 66 retired cases sampled, 55 are still observed, three partly, eight lost; the losses are now on #1041 and #1042.
+- **The checkpoint would have misled the next root.** Three runs shown as pending had passed, `enqueue` refuses two of the three finished PRs, 14 pairs of heads conflict where the roadmap named one, and housekeeping would have reclaimed the finished builds of open PRs after two idle hours.
+- **`native` before the local build** was approved for ports likely to fail it and written down for all of them. Narrowed; the wider form is the user's to decide (about $0.06 a port).
+
+### Pace and slot time
+
+47 merges in root's session of 22.4 hours, no rollback.
+
+| Merges | Running hours | Original lines retired, per merge / hour | Fork C++, per merge / hour |
+| --- | ---: | ---: | ---: |
+| 201 to 237 | 72 | 221 / 114 | −188 / −97 |
+| 238 to 277 | 54 | 117 / 87 | −152 / −113 |
+| 278 to 325 | 27 | 229 / 407 | −369 / −656 |
+
+70% of this window's lines were save/load and script code, which is nearly used up, so the rate is no forecast for phase 4.
+
+| Share of slot time | Steering 46 (12-22) | Merged ports now |
+| --- | ---: | ---: |
+| Editing | 19.1% | 18.4% |
+| Builds, tests, simulations | 34.4% | 41.3% |
+| Preflight, active | 21.4% | 9.5% |
+| Waiting for a build slot | 2.4% (preflights only) | at least 8.7% |
+| Review, CI and queue waits | 14.3% | 16.0% |
+| Idle or parked | 5.6% | 3.5% |
+
+- **More ports at once raising merges per hour is not shown.** From the second to the last stretch implementers rose 17% and merges per hour 115%, on a host already at 0 to 2% idle; tools fixes landed in between.
+- **Several implementers on one order gained nothing:** seven PRs, a median 257 slot-minutes with or without, 1,435 against 1,437 changed lines an hour. The section is deleted.
+
+### Verdicts
+
+- **#1170 closed.** Its line failed (passing median 486 s over 64 runs, line 380 s), but preflight fell from 21.4% to 9.5% of slot time and the wall time measured the host's load. **#1277 closed:** at most one records review on a port, none past three rounds.
+- **Base-update reviews stay as they are:** 1 of 12 found a Major, and it was real.
+- **Rule edits since Steering 46:** the two commits that cut 144 lines lost no standing decision. The limit of four implementers is the user's. Nine rules marked provisional had become settled unjudged; of those that could be measured, only the 380 s preflight line had failed.
+- **CI:** $0.482 a merge against $0.730. 8 of 60 queue runs failed, four on races in tests or harness (#1430 and #1428 fix two).
+- **Tools:** about 7,400 lines. #1377 (stacked queueing, 1,023 lines) and #1384 (726) show no saving yet.
+- **Closed:** #669 (phase 3 has exited), #896 (delivered).
+
+### Fidelity and review yield
+
+- **No reachable divergence** in #1365, #1375 and #1379 (old saves) or in #1368, #1372 and #1386 (scripts), about 18,400 changed lines; one unreachable difference in evaluation order. This is weak evidence, by the model that reviewed them.
+- **Opus as PR reviewer raised 0.48 Majors per 1,000 changed lines (24 ports), Sol 1.55 to 1.68.** The PRs were larger and of another mix, so it proves no missed defect; only another model or the deep check can settle it.
+
+### Code health and speed
+
+- Clippy diagnostics 5,076 to 4,334, rebound callees 37 to 4, callback slots 1,425 to 901. There are 555 new exports, 364 of them script API shims that go in phase 6.
+- Speed against merge 311: −0.06% to +0.94%. The largest rise is generation, spread over industry map reads.
+
+### Not covered
+
+19 of the 25 ports reviewed on Opus got no fidelity audit here. The open drafts were skimmed, not read. No mutation run was made. Slot waits of 95 builds have no logs. Phase 4's drawing and settings plans were checked for size and order, not for design.
+
+---
+
 ## Steering 46 (merge 277, `860be5a5cd` / `a6b35a945c`, 2026-12-22)
 
 Agent: /root/steering | Model: claude-opus-5-6 | Reasoning effort: high
