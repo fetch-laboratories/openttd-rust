@@ -60,7 +60,7 @@ fn host(fixture: &Fixture, record: Lifecycle) -> (Services, EngineRef) {
     host_with(
         fixture,
         record,
-        crate::settings_type::SettingAddresses::NULL,
+        &crate::settings_type::SettingAddresses::NULL,
         crate::test_tables::VEHICLE.orders,
     )
 }
@@ -71,7 +71,7 @@ fn host(fixture: &Fixture, record: Lifecycle) -> (Services, EngineRef) {
 pub(crate) fn host_with(
     fixture: &Fixture,
     record: Lifecycle,
-    settings: crate::settings_type::SettingAddresses,
+    settings: &crate::settings_type::SettingAddresses,
     orders: extern "C" fn() -> *const crate::orders::Leaves,
 ) -> (Services, EngineRef) {
     let mut pool = TestEngines::new();
@@ -79,7 +79,7 @@ pub(crate) fn host_with(
     let pool = leak(pool).slot();
     let settings = leak(crate::settings_type::SettingAddresses {
         landscape: leak(LandscapeType::Temperate.to_underlying()),
-        ..settings
+        ..*settings
     });
     let shared = leak(crate::services::Services {
         settings,

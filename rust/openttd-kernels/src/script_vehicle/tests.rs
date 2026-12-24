@@ -34,7 +34,7 @@ extern "C" fn orders() -> *const crate::orders::Leaves {
 
 /// Run `body` over a host table whose vehicle pool is the orders fixture's, with [`ENGINE`] a
 /// ship [`COMPANY`] may buy and `settings` the settings the bodies read.
-fn with_vehicles(settings: SettingAddresses, body: impl FnOnce(&Services)) {
+fn with_vehicles(settings: &SettingAddresses, body: impl FnOnce(&Services)) {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let fixture = Fixture::new();
     let pool = crate::orders::tests::leaves();
@@ -60,7 +60,7 @@ fn vehicle(kind: GameVehicleType) -> VehicleRef {
 /// at the far edge of the 64x64 map, like one beyond the southern edge.
 #[test]
 fn an_aircraft_off_the_map_is_at_the_far_edge() {
-    with_vehicles(SettingAddresses::NULL, |s| {
+    with_vehicles(&SettingAddresses::NULL, |s| {
         let v = vehicle(GameVehicleType::VEH_AIRCRAFT);
         for (x, y, expected) in [
             (0, 0, 0),
@@ -83,7 +83,7 @@ fn an_aircraft_off_the_map_is_at_the_far_edge() {
 /// one at a time gives the next.
 #[test]
 fn a_vehicle_reports_its_first_state() {
-    with_vehicles(SettingAddresses::NULL, |s| {
+    with_vehicles(&SettingAddresses::NULL, |s| {
         let v = vehicle(GameVehicleType::VEH_SHIP);
         let ship = crate::ship_control::Ship::of(v);
         let stopped = VehStates::from_element(VehState::Stopped);
@@ -114,12 +114,12 @@ fn a_vehicle_reports_its_first_state() {
 /// and 0 for another vehicle.
 #[test]
 fn the_maximum_order_distance_is_the_cached_square() {
-    with_vehicles(SettingAddresses::NULL, |s| {
+    with_vehicles(&SettingAddresses::NULL, |s| {
         let v = vehicle(GameVehicleType::VEH_AIRCRAFT);
         crate::aircraft::Vehicle::from_vehicle(v).set_cached_max_range_sqr(0xFFFE_0001);
         assert_eq!(get_maximum_order_distance(s, VEHICLE), 0xFFFE_0001);
     });
-    with_vehicles(SettingAddresses::NULL, |s| {
+    with_vehicles(&SettingAddresses::NULL, |s| {
         vehicle(GameVehicleType::VEH_SHIP);
         assert_eq!(get_maximum_order_distance(s, VEHICLE), 0);
     });
@@ -162,7 +162,7 @@ fn a_disabled_vehicle_type_is_not_built() {
         VehicleType::VT_WATER,
         VehicleType::VT_AIR,
     ];
-    for disabled in 0..4 {
+    for (disabled, disabled_type) in TYPES.into_iter().enumerate() {
         let on = |index: usize| ptr::from_ref(leak(index == disabled));
         let settings = SettingAddresses {
             ai_disable_veh_train: on(0),
@@ -171,7 +171,7 @@ fn a_disabled_vehicle_type_is_not_built() {
             ai_disable_veh_aircraft: on(3),
             ..SettingAddresses::NULL
         };
-        with_vehicles(settings, |s| {
+        with_vehicles(&settings, |s| {
             let shared = s.command.shared;
             for (index, r#type) in TYPES.into_iter().enumerate() {
                 assert_eq!(is_disabled_vehicle_type(shared, r#type), index == disabled);
@@ -180,7 +180,7 @@ fn a_disabled_vehicle_type_is_not_built() {
 
             let mut plan = CommandPlan::new();
             let planned = build_vehicle(s, TileIndex::from_base(0x102), ENGINE, &mut plan);
-            if TYPES[disabled] == VehicleType::VT_WATER {
+            if disabled_type == VehicleType::VT_WATER {
                 assert!(!planned);
                 // `ERR_CAT_VEHICLE << ERR_CAT_BIT_SIZE`, then the third message after the base.
                 assert_eq!(last_error(), ScriptErrorType::from_base(0x203));
