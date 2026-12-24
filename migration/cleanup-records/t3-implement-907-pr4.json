@@ -1,0 +1,31 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_afterload_company_available_types": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_bankrupt_asked": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_calendar_years": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_headquarters": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_inaugurated_years": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_landscaping_limits": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_liveries": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_livery_resets": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_max_loans": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_months_of_bankruptcy": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_names": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_renew_keep_length": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_renewal": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_tree_limits": 1,
+      "rust/expanded.rs | openttd_rust_afterload_company_vehicle_defaults": 1,
+      "rust/expanded.rs | openttd_rust_afterload_dead_company_tiles": 1,
+      "rust/expanded.rs | openttd_rust_afterload_scenario_company_years": 1,
+      "rust/expanded.rs | openttd_rust_oldloader_fix_tto_companies": 1,
+      "rust/expanded.rs | openttd_rust_oldloader_load_old_company": 1
+    },
+    "reason": "AfterLoadGame, InitializeWindowsAndCaches and the old loader's chunk table and main procedures are still C++ and call each moved body at its original place, behind its original version gate: the company loops, SLV_87's tiles, LoadOldCompany and FixTTOCompanies. openttd_rust_company_update_liveries and openttd_rust_old_name_copy go.",
+    "existing_alternatives": "Keeping the loops in C++ over the company record, or one export for several of them, which would move their version tests and their places among the statements C++ keeps.",
+    "retirement_condition": "When AfterLoadGame, LoadTTDMain and LoadTTOMain are Rust.",
+    "retiring_owner": "#1351 (AfterLoadGame and the old loader's main procedures)"
+  }
+]

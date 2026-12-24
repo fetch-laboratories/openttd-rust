@@ -501,3 +501,6 @@ fn dead_company_tiles(ownership: &Context) {
 pub extern "C" fn openttd_rust_afterload_dead_company_tiles(ownership: &Context) {
     dead_company_tiles(ownership);
 }
+
+#[cfg(test)]
+mod tests;
