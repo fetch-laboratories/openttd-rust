@@ -586,6 +586,57 @@ class BuildSlotTests(unittest.TestCase):
             self.assertEqual(output.readline(), "held\n")
             self.end(waiting[label])
 
+    def test_the_lane_serves_the_same_order_and_a_busy_run_keeps_its_place(
+        self,
+    ) -> None:
+        def turn(
+            pid: int, preflight: bool, reviewed: bool, lane: bool
+        ) -> validation_execution._Turn:
+            request = validation_execution.Request(preflight, float(pid))
+            made = validation_execution._Turn(self.slots, str(pid), request, lane)
+            made.waiter = made.waiter._replace(pid=pid, unreviewed=not reviewed)
+            made.join()
+            self.addCleanup(made.leave)
+            return made
+
+        plain = turn(1, True, False, True)
+        reviewed = turn(2, True, True, True)
+        build = turn(3, False, False, False)
+        everyone = (plain, reviewed, build)
+        self.assertEqual([t.first() for t in everyone], [False, True, False])
+        self.assertEqual([t.first_in_lane() for t in everyone[:2]], [False, True])
+        reviewed.start_lane()
+        # The next preflight may have a free slot; the build leaves it.
+        self.assertEqual([t.first() for t in everyone], [True, True, False])
+        plain.leave()
+        self.assertFalse(build.first())
+        reviewed.leave()
+        self.assertTrue(build.first())
+
+    def test_a_waiter_takes_the_lane_or_a_slot_whichever_is_free_first(self) -> None:
+        holders = [self.holder("first"), self.holder("second")]
+        for holder in holders:
+            self.line(holder)
+        lane = self.slots / "lane"
+
+        def hold() -> contextlib.AbstractContextManager[
+            validation_execution.Slot | None
+        ]:
+            os.environ.pop(validation_execution.SLOT_VARIABLE, None)
+            return validation_execution.build_slot(self.slots, label="x", lane=lane)
+
+        with patch.dict(os.environ, self.environment, clear=True):
+            with hold() as slot:
+                self.assertTrue(cast(validation_execution.Slot, slot).lane)
+                (waiter,) = validation_execution.waiters(self.slots)
+                self.assertTrue(waiter.busy)
+            self.assertEqual(validation_execution.waiters(self.slots), [])
+            cast(IO[str], holders[0].stdin).close()
+            holders[0].wait(LINE_SECONDS)
+            with hold() as slot:
+                self.assertFalse(cast(validation_execution.Slot, slot).lane)
+                self.assertEqual(validation_execution.waiters(self.slots), [])
+
     def test_a_run_that_cannot_wait_leaves_a_free_slot_to_an_earlier_waiter(
         self,
     ) -> None:

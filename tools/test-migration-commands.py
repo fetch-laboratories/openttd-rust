@@ -541,7 +541,7 @@ class SlotsCommandTests(unittest.TestCase):
             with validation_execution.file_lock(lock, label="build in /gone"):
                 self.assertEqual(migration.command_slots([]), 0)
             turn.leave()
-        held, _, waiting = output.getvalue().partition("Build slots, waiting")
+        held, _, waiting = output.getvalue().partition("Waiting")
         self.assertRegex(held, r"2\. +0 min +build +unknown branch +\(/gone\)")
         self.assertIn(f"1.   10 min  preflight                {branch}", waiting)
 

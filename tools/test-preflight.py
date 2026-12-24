@@ -3358,6 +3358,66 @@ class Fathom1170RegressionTests(unittest.TestCase):
                     self.assertEqual(runs[0]["waited"], 0)
                     self.assertFalse(runs[0]["keep_going"])
 
+    def test_each_run_asks_for_its_slot_with_its_place_in_the_queue(self) -> None:
+        """The order and the CPU weight come from what preflight passes on."""
+        asked: list[tuple[validation_execution.Request, Path | None]] = []
+
+        @contextmanager
+        def none(
+            _directory: Path, *, label: str, request: validation_execution.Request
+        ) -> Generator[None]:
+            asked.append((request, None))
+            yield None
+
+        @contextmanager
+        def slot(
+            _directory: Path,
+            *,
+            label: str,
+            request: validation_execution.Request,
+            lane: Path | None = None,
+        ) -> Generator[validation_execution.Slot]:
+            asked.append((request, lane))
+            yield validation_execution.Slot(5, -1, lane is not None)
+
+        chosen = [
+            preflight.Step(preflight.RUST_CHECKS, ["true"]),
+            preflight.Step("Other", ["true"]),
+        ]
+        cleared = {
+            key: value
+            for key, value in os.environ.items()
+            if key != validation_execution.SLOT_VARIABLE
+        }
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, cleared, clear=True),
+            patch.object(preflight.migration, "COMMON_LOCAL", Path(directory)),
+            patch.object(preflight.migration, "slot_lock", slot),
+            patch.object(validation_execution, "try_build_slot", none),
+            patch("builtins.print"),
+        ):
+            began = time.time()
+            for step in (None, ["Rust"]):
+                options = argparse.Namespace(jobs=2, keep_going=False, step=step)
+                verdicts = preflight.execute(options, chosen, Path(directory), "head")
+                self.assertEqual(verdicts, ([], []))
+            runs, _ = preflight.read_runs(Path(directory) / preflight.RUNS)
+            self.assertEqual([run["waited"] for run in runs], [10])
+        tried, early, rest, partial = [request for request, _ in asked]
+        self.assertEqual(
+            [request.preflight for request in (tried, early, rest, partial)],
+            [True, True, True, False],
+        )
+        lanes = [lane and lane.name for _, lane in asked]
+        self.assertEqual(lanes, [None, "early-rust", None, None])
+        # The second wait counts from the first; the others count from now.
+        self.assertEqual([tried.since, early.since, partial.since], [None] * 3)
+        self.assertTrue(rest.since is not None and began <= rest.since <= time.time())
+        for request in (tried, early, rest, partial):
+            self.assertEqual(request.reviewed[-2:], ["slots", "--reviewed"])
+            self.assertTrue(request.weigh)
+
     def test_stale_build_refuses_missing_object_or_archive(self) -> None:
         module = tool("compile-check")
         with tempfile.TemporaryDirectory() as directory:

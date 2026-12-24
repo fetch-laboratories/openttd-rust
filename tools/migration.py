@@ -487,15 +487,21 @@ BUILD_SLOTS = "build-slots"
 
 @contextmanager
 def build_slot(
-    command: str, *, preflight: bool = False, since: float | None = None
+    command: str,
+    *,
+    preflight: bool = False,
+    since: float | None = None,
+    lane: Path | None = None,
 ) -> Generator[Slot | None, None, None]:
     """Hold one of the clone's build slots, labelled with the command and this
     worktree; taken before any build lock, so the order is the same everywhere.
-    PREFLIGHT marks a full one, and SINCE is when its wait began."""
+    PREFLIGHT marks a full one, SINCE is when its wait began, and LANE is the
+    folder of the lane it takes instead when that is free first."""
     with slot_lock(
         COMMON_LOCAL / BUILD_SLOTS,
         label=f"{command} in {ROOT}",
         request=slot_request(preflight, since),
+        lane=lane,
     ) as slot:
         yield slot
 
@@ -1026,10 +1032,11 @@ def command_slots(argv: list[str]) -> int:
                 print(
                     f"  {path.stem[-1]}. {_run_line(owner['label'], owner['started_at'])}"
                 )
-        print(f"{title}, waiting, first served first:")
-        for place, waiter in enumerate(waiters(folder), 1):
-            reviewed = "" if waiter.unreviewed else "  reviewed"
-            print(f"  {place}. {_run_line(waiter.label, waiter.since)}{reviewed}")
+    print("Waiting, first served first:")
+    for place, waiter in enumerate(waiters(directory), 1):
+        notes = "" if waiter.unreviewed else "  reviewed"
+        notes += "  in its early Rust checks" * waiter.busy
+        print(f"  {place}. {_run_line(waiter.label, waiter.since)}{notes}")
     print("Waiters of a worktree without this queue are not listed.")
     return 0
 

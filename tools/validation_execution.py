@@ -155,6 +155,8 @@ class Waiter(NamedTuple):
     since: float
     pid: int
     label: str
+    lane: bool = False  # it also waits for the lane of early Rust checks
+    busy: bool = False  # it runs its Rust checks there, and needs a slot after
 
 
 class Request(NamedTuple):
@@ -200,10 +202,14 @@ def waiters(directory: Path) -> list[Waiter]:
 class _Turn:
     """This process's place among the waiters of a directory."""
 
-    def __init__(self, directory: Path, label: str, request: Request) -> None:
+    def __init__(
+        self, directory: Path, label: str, request: Request, lane: bool = False
+    ) -> None:
         self.directory, self.request = directory, request
         since = time.time() if request.since is None else request.since
-        self.waiter = Waiter(True, not request.preflight, since, os.getpid(), label)
+        self.waiter = Waiter(
+            True, not request.preflight, since, os.getpid(), label, lane
+        )
         self.path: Path | None = None
         self.handle: BinaryIO | None = None
         self.question: subprocess.Popen[bytes] | None = None
@@ -231,9 +237,27 @@ class _Turn:
         self.path, self.handle = path, handle
 
     def first(self) -> bool:
-        """Whether no other live waiter goes before this one."""
-        ahead = next(iter(waiters(self.directory)), None)
-        return ahead is None or ahead.pid == self.waiter.pid or self.waiter < ahead
+        """Whether no other live waiter goes before this one to a build slot. A
+        busy one cannot take it yet. Only a build leaves it the slot all the
+        same: a build holds one for longer than the Rust checks last."""
+        return not any(
+            other < self.waiter
+            for other in waiters(self.directory)
+            if other.pid != self.waiter.pid and (self.waiter.build or not other.busy)
+        )
+
+    def first_in_lane(self) -> bool:
+        """Whether no other live waiter goes before this one to the lane."""
+        return not any(
+            other < self.waiter
+            for other in waiters(self.directory)
+            if other.pid != self.waiter.pid and other.lane and not other.busy
+        )
+
+    def start_lane(self) -> None:
+        """Stay in the queue while the Rust checks run in the lane."""
+        self.waiter = self.waiter._replace(busy=True)
+        self.join()
 
     def ask(self) -> None:
         """Read the answer on the pull request's review, or ask for it, without
@@ -261,7 +285,11 @@ class _Turn:
     def _end_question(self) -> None:
         if self.question is not None:
             if self.question.poll() is None:
-                os.killpg(self.question.pid, signal.SIGKILL)
+                # Windows has no process group to end, and no queue to leave.
+                if os.name == "posix":
+                    os.killpg(self.question.pid, signal.SIGKILL)
+                else:
+                    self.question.kill()
             self.question.wait()
             self.question = None
 
@@ -318,10 +346,12 @@ def unweigh(directory: Path, scope: str) -> None:
 
 class Slot(NamedTuple):
     """A held build slot: the whole seconds waited for it, and the descriptor of
-    its lock file, which a child keeps the slot held by inheriting."""
+    its lock file, which a child keeps the slot held by inheriting; or, with
+    lane, the lane of early Rust checks instead."""
 
     waited: int
     fileno: int
+    lane: bool = False
 
 
 def lock_operations(
@@ -479,6 +509,7 @@ def _hold_slot(
     waited: int | None,
     release: Callable[[BinaryIO], None],
     weigh: bool,
+    lane: bool = False,
 ) -> Generator[Slot, None, None]:
     seconds = waited or 0
     scope = None
@@ -501,7 +532,7 @@ def _hold_slot(
                 print(f"{label}: got {path.name} after {seconds}s", flush=True)
             os.environ[SLOT_VARIABLE] = str(path)
             HELD_SLOTS = (handle.fileno(),) if os.name == "posix" else ()
-            yield Slot(seconds, handle.fileno())
+            yield Slot(seconds, handle.fileno(), lane)
     finally:
         HELD_SLOTS = ()
         if scope is not None:
@@ -549,6 +580,7 @@ def build_slot(
     heartbeat: float = HEARTBEAT_SECONDS,
     slots: int = BUILD_SLOTS,
     request: Request = FROM_NOW,
+    lane: PathArgument | None = None,
 ) -> Generator[Slot | None, None, None]:
     """Hold one of the clone's build slots for a full preflight or build.
 
@@ -561,6 +593,9 @@ def build_slot(
 
     Waiters are served in Waiter's order: only the first tries the slot files.
     A run of code from before the order joins no queue and tries them beside it.
+
+    With ``lane``, a waiter takes that folder's one lock instead when it comes
+    free before a slot, and stays among the waiters as busy while it holds it.
     """
     if os.environ.get(SLOT_VARIABLE):
         yield None
@@ -574,12 +609,19 @@ def build_slot(
         next_notice = started
         waited = False
         held = None
-        turn = _Turn(directory, label, request)
+        lane_path = Path(lane) / "build-slot-1.lock" if lane is not None else None
+        if lane_path is not None:
+            lane_handle = files.enter_context(open_lock(lane_path))
+        turn = _Turn(directory, label, request, lane_path is not None)
         files.callback(turn.leave)
         turn.join()
+        in_lane = False
         while held is None:
             first = turn.first()
             held = _acquire_first(paths, handles, acquire) if first else None
+            if held is None and lane_path is not None and turn.first_in_lane():
+                held = _acquire_first([lane_path], [lane_handle], acquire)
+                in_lane = held is not None
             if held is not None:
                 break
             now = time.monotonic()
@@ -604,12 +646,21 @@ def build_slot(
                 )
                 next_notice = now + heartbeat
             time.sleep(min(FIRST_POLL if first else 0.1, heartbeat))
-        turn.leave()
+        if in_lane:
+            turn.start_lane()
+        else:
+            turn.leave()
         path, handle = held
         # An uncontended slot cost no wait, however long the lock call took.
         waited_seconds = round(time.monotonic() - started) if waited else None
         with _hold_slot(
-            path, handle, label, waited_seconds, release, request.weigh
+            path,
+            handle,
+            label,
+            waited_seconds,
+            release,
+            request.weigh and not in_lane,
+            in_lane,
         ) as slot:
             yield slot
 
