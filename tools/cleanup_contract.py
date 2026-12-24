@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from typing import Any, NamedTuple, TypedDict
 
+import stacked_base
 import vcs
 from vcs import ROOT, gh, git
 
@@ -96,7 +97,7 @@ def file_records(text: str, where: str) -> list[dict[str, Any]]:
 
 
 def merge_base(base_ref: str) -> str:
-    return vcs.merge_base(base_ref, run=git)
+    return stacked_base.gate_base(base_ref, run=git)
 
 
 def at_base(base: str, path: str) -> str | None:
@@ -175,7 +176,8 @@ def retire(base_ref: str) -> list[str]:
     """Delete each record file unchanged since the merge base: a merged PR's,
     inert at every later base. The tools batch runs it, so the deletion inflates
     no file pass."""
-    base = merge_base(base_ref)
+    # The real merge base: a queued lower PR's file is not a merged PR's.
+    base = vcs.merge_base(base_ref, run=git)
     retired = []
     for path in sorted((ROOT / RECORDS).glob("*.json")):
         relative = str(path.relative_to(ROOT))

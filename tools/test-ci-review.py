@@ -922,6 +922,7 @@ class StateTests(unittest.TestCase):
             patch.object(ci, "api", side_effect=github.api),
             patch.object(ci, "gh", side_effect=github.gh),
             patch.object(ci, "added_records", return_value=github.world.records),
+            patch.object(ci, "stacked_on", return_value=([], set())),
             # Its fixtures' commits are in no clone; EnqueueTests read them.
             patch.object(ci, "unreviewed_base_updates"),
             patch(

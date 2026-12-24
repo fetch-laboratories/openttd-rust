@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+import stacked_base
 import vcs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -414,7 +415,7 @@ def scan(
 
 def fork_point(base_ref: str | None) -> str | None:
     """The merge base of base_ref and HEAD, when a base is given."""
-    return base_ref and vcs.merge_base(base_ref, run=git, announce=True)
+    return base_ref and stacked_base.gate_base(base_ref, run=git, announce=True)
 
 
 def _previous_baseline(

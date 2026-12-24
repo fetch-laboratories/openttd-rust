@@ -56,6 +56,10 @@ Flags: `python3 tools/ci.py <cmd> --help`. Profile rules: [checks](workflow.md#c
 
 If a commit's non-docs tree matches one that passed Full (and contains base; workflow PRs never carry in queue mode), the result carries. Carries wait up to 45 min, so queue timeout must exceed 45 min plus Full.
 
+### Stacked PRs
+
+A group whose PR contains commits of another unmerged PR waits, in the growth step of `Cleanup gates` on a free runner, until the group it was built on is on `rust-migration`, and fails if the queue drops that group ([stacking](workflow.md#integration), `tools/stacked_base.py`). `ALLGREEN` does not ensure this: without the lower PR the upper one's rebuilt group has the same tree, and would carry the earlier result.
+
 ## Protected pushes
 
 - [Docs-only](workflow.md#change-types) pushes skip builds; Quick runs.
