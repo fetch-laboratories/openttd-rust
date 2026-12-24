@@ -78,17 +78,15 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 fills the slots ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
 Planned and reviewed, in dispatch order:
-1. **#1367** (a stacked PR enters the merge queue behind the one it stacks on), dispatched 2026-12-24 without a separate plan: every open port waits on this.
-2. **#1371** (parse a commit's tree once for the whole-tree gates), no separate plan; dispatch it once #1357's PR has merged, as both touch these scripts.
+1. **#1380** (`ci.py enqueue` refuses a PR that conflicts with a queued one), dispatched 2026-12-24.
+2. **#1371** (parse a commit's tree once for the whole-tree gates), no separate plan, dispatched 2026-12-24.
 3. **#656 PR 5a** (the constructor, destructor and dispatch bodies), dispatched 2026-12-24.
 4. **#656 PRs 4 and 5b** (the vehicle afterload conversions, with one partner; the fixtures that drive vehicle shells), from the accepted heads of #1364, #1365 and #1366 joined. PR 4 first: #1351 waits on it.
-5. **#1345 part 1** (the engine script API), dispatched 2026-12-24; it merges before parts 2 and 4 are dispatched.
+5. **#1345 part 2** (the vehicle script API; 3,000 to 3,600 changed lines), dispatched 2026-12-24; it runs beside the open vehicle and station PRs, and parts 3 to 5 wait on it.
 6. **#907 PR 3** (`PLYR`, the manager face, the allow list), dispatched 2026-12-24; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
-7. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), dispatched 2026-12-24.
-8. **#634 PRs 3 and 4** (names, spec lists and `GoodsEntry::data`; the save chunks and conversions), stacked: PR 3 dispatched 2026-12-24 on #1364, PR 4 from PR 3's shared commit joined with #1365, PR 3 merging first.
-9. **#635 PR 5** (the script API for towns, industries and subsidies), dispatched 2026-12-24 on #1364; **#635 PR 4** (`CITY`, the old loader's towns, the town conversions), from the accepted heads of #1364 and #1365 joined.
-10. **#1357** (the tools batch for merges 288 to 299), dispatched 2026-12-24.
-11. **#565 PR 2** (127 tile and map services; about 4,800 changed lines, a lead and one partner), from the heads of #1364, #1366, #1369 and #1373, better with #1375. After it the map meets phase 2's exit criterion.
+7. **#634 PRs 3 and 4** (names, spec lists and `GoodsEntry::data`; the save chunks and conversions), stacked: PR 3 dispatched 2026-12-24 on #1364, PR 4 from PR 3's shared commit joined with #1365, PR 3 merging first.
+8. **#635 PR 5** (the script API for towns, industries and subsidies), dispatched 2026-12-24 on #1364; **#635 PR 4** (`CITY`, the old loader's towns, the town conversions), from the accepted heads of #1364 and #1365 joined.
+9. **#565 PR 2** (127 tile and map services; about 4,800 changed lines, a lead and one partner), from the heads of #1364, #1366, #1369 and #1373, better with #1375. After it the map meets phase 2's exit criterion.
 
 Ready to plan now: none. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
@@ -129,7 +127,7 @@ Provisional for Steering 47 to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks; next at phase-2 exit), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #896 (paid CI spend, [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)), #710 and #724 (host reliability).
-- **Process & maintenance:** #1357 (tools batch for merges 288 to 299), #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates).
+- **Process & maintenance:** #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates), #1383 (complete a stamp by rerunning the failed steps; after #1381).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83) is deferred until near-full reproduction, when the first such improvement is accepted.
@@ -139,12 +137,12 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 293 (`38e9a81fb9`, #1364: the station record, #634 PR 2b; #1365, #656 PR 3, before it). Open: #1374 (company), #1368 (engine scripts), #1369 (bridges), #1366 (#656 PR 5a), #1373 and #1375 (#634 PRs 3 and 4, in that order), #1372 (#635 PR 5), #1370 (tools batch) and #1377 (#1367). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 298 (`6ba933f829`, #1376: the build slots serve waiting jobs in order). Merges 294 to 297: #1377 (a stacked PR may queue behind the one it stacks on), #1369 (bridge specifications), #1370 (tools batch) and #1368 (the engine script API). Merge order of the stacked ports, which conflict with each other: #1374 (company), #1373 (#634 PR 3), #1366 (#656 PR 5a), #1375 (#634 PR 4), #1379 (#656 PR 4); each takes the ones before it in one update. Also open: #1372 (#635 PR 5), which merges cleanly with those, and the tools PRs #1381 and #1384. Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
 | Waiting on the user | Nothing | The user dropped the browser build and approved [housekeeping](root-workflow.md#housekeeping) for every session on 2026-12-22 |
-| Platform cadence | Passed at merge 285 (run 51477163302) | Next at merge 295 ([every 10th](root-workflow.md#cadences)) |
+| Platform cadence | Passed at merge 295 (run 51542486740) | Next at merge 305 ([every 10th](root-workflow.md#cadences)) |
 | Speed set & stocktake | Stocktake and tip profile at merge 287 (`.local/stocktake-287/`); anchors at m235 (`674fbd1dbc`) | Next stocktake after merge 299; no speed pass is owed |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
