@@ -296,8 +296,7 @@ TEST_CASE("Station service - loading facade keeps list node identity")
 	REQUIRE(Vehicle::CanAllocateItem(3));
 	const auto first = std::make_unique<Vehicle>(VEH_EFFECT), second = std::make_unique<Vehicle>(VEH_EFFECT), third = std::make_unique<Vehicle>(VEH_EFFECT);
 	Vehicle *a = first.get(), *b = second.get(), *c = third.get();
-	auto push_back = [&](Vehicle *v) { openttd_rust_station_queue_push(owner.get(), v->record); };
-	for (Vehicle *v : {a, b, a, c}) push_back(v);
+	for (Vehicle *v : {a, b, a, c}) openttd_rust_station_queue_push(owner.get(), v->record);
 	auto retained = queue.begin();
 	++retained;
 	auto duplicate = retained;
@@ -312,7 +311,7 @@ TEST_CASE("Station service - loading facade keeps list node identity")
 	queue.remove(b);
 	CHECK(retained == duplicate);
 	CHECK(*retained == a);
-	push_back(a);
+	openttd_rust_station_queue_push(owner.get(), a->record);
 	queue.remove(a);
 	REQUIRE(queue.size() == 1);
 	CHECK(queue.front() == c);
