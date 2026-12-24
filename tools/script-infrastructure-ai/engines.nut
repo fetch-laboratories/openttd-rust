@@ -21,9 +21,9 @@ function ProbeEngines(who) {
 			types = "" + all.Count();
 			for (local rt = all.Begin(); !all.IsEnd(); rt = all.Next()) types += "/" + rt;
 		}
-		Record(who, "engine " + e, Num(ApiEngine.IsValidEngine(e)) + Num(ApiEngine.IsBuildable(e)) +
+		Record(who, "engine " + e, "" + Num(ApiEngine.IsValidEngine(e)) + Num(ApiEngine.IsBuildable(e)) +
 			Num(ApiEngine.IsWagon(e)) + Num(ApiEngine.IsArticulated(e)) +
-			" name=" + ApiEngine.GetName(e) +
+			" name=" + Num(ApiEngine.GetName(e)) +
 			" type=" + ApiEngine.GetVehicleType(e) +
 			" cargo=" + ApiEngine.GetCargoType(e) + ":" + ApiEngine.GetCapacity(e) +
 			" reliability=" + ApiEngine.GetReliability(e) +
@@ -53,7 +53,7 @@ function ProbeEngines(who) {
 /* What company 0 sees of the engine, whichever mode the role is in. */
 function EngineSeen(who, name, engine) {
 	local mode = ApiCompanyMode(0);
-	Record(who, "engine-seen." + name, Num(ApiEngine.IsBuildable(engine)) + Num(ApiEngine.IsValidEngine(engine)) + " " + ApiEngineList(ApiVehicle.VT_ROAD).Count());
+	Record(who, "engine-seen." + name, "" + Num(ApiEngine.IsBuildable(engine)) + Num(ApiEngine.IsValidEngine(engine)) + " " + ApiEngineList(ApiVehicle.VT_ROAD).Count());
 	mode = null;
 }
 
