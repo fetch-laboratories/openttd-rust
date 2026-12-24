@@ -206,14 +206,22 @@ def cargo_test(
     root: Path, cargo: str, target_dir: Path | None
 ) -> tuple[list[str], dict[str, str]]:
     """The Cargo command and environment that build and run the Rust checks. A
-    CARGO_TARGET_DIR already set wins over target_dir."""
+    CARGO_TARGET_DIR already set wins over target_dir.
+
+    Cargo reads the dependencies' sources from CARGO_HOME, and compiles all of
+    them again when that has changed. A `ctest` started outside the driver's
+    environment shares the target folder with the driver's Cargo runs, so without
+    the driver's homes each rebuilt what the other had, under doc tests that hold
+    no lock (#1411)."""
+    import migration
+
     env = os.environ.copy()
+    driver = migration.environment()
+    env |= {k: driver[k] for k in ("CARGO_HOME", "RUSTUP_HOME") if k in driver}
     env.setdefault("CARGO_TARGET_DIR", str(target_dir or root / "build-rust/cargo"))
     sanitized: list[str] = []
     if "RUSTFLAGS" in env:
         # A sanitized run's flags: build as its Cargo tests do, reusing them.
-        import migration
-
         if env["RUSTFLAGS"] == migration.RUST_SANITIZER_FLAGS:
             sanitized = migration.sanitized_cargo_options()
             env |= migration.SANITIZED_TEST_ENVIRONMENT
