@@ -180,8 +180,10 @@ function ProbeStationCommands(who) {
 	Record(who, "station.opened", StationText(airport));
 	foreach (pair in [["station", airport], ["waypoint", waypoint]]) {
 		local kind = pair[0], st = pair[1];
+		/* Without a byte order mark the game reads a script a byte at a time: this letter's two
+		 * bytes are two characters, each two bytes long in the name. */
 		local wide = "";
-		for (local i = 0; i < 30; i++) wide += "é";
+		for (local i = 0; i < 15; i++) wide += "é";
 		wide += kind == "station" ? "s" : "w";
 		foreach (named in [["short", kind + " " + who], ["wide", wide], ["long", LongName(who, kind == "station" ? "s" : "w")]]) {
 			local length = named[0], name = named[1];
