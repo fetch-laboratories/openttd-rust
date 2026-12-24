@@ -333,9 +333,11 @@ ORDERS_SUCCEEDED = (
     "refit-none",
     "refit-station",
     "remove-current",
+    "sent",
+    "sent-flags",
+    "sent-refit",
     "share",
     "ship-nearest",
-    "ship-refit-current",
     "ship-service",
     "skip",
     "speed-160",
@@ -348,13 +350,13 @@ ORDERS_SUCCEEDED = (
     "waypoint",
 )
 # What the order commands leave: every part of a station order changed by one call, a maximum
-# speed that comes back from the game's unit, a void order, and a ship whose current order is a
+# speed that comes back from the game's unit, a void order, and a bus whose current order is a
 # depot order outside its list. A deity reads the orders of a company's vehicles.
 ORDER_RECORDS = (
     r"{who}\.exec orders flags-station-101 0 1100000 .* flags=101 ",
     r"{who}\.exec orders speed-160 \d+ 1000100 .* jump=\S+:2:\d:160 ",
     r"{who}\.exec orders void \d+ 1000010 .* flags=65535 ",
-    r"{who}\.exec orders ship [1-9]\d* 0$",
+    r"{who}\.exec orders sent [1-9]\d* 0$",
 )
 DEITY_ORDERS = r"gs\.deity\.end order \d+ 0 1\d{6} "
 # The town, industry and subsidy commands of the GameScript that must have succeeded, by mode;

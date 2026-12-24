@@ -255,7 +255,7 @@ fn set_order_flags_stops_when_its_retries_run_out() {
         );
         assert_eq!(callback_values(), [3, 2, 0x105, 0]);
         assert_eq!(last_error(), ScriptErrorType::ERR_NONE);
-        assert!(plan.packed().is_empty());
+        assert_eq!(plan.packed(), []);
     });
 }
 

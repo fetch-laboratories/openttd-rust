@@ -1384,7 +1384,7 @@ pub(crate) fn remove_order(
     true
 }
 
-/// `ScriptOrder::SkipToOrder`: make a vehicle execute next_order next.
+/// `ScriptOrder::SkipToOrder`: make a vehicle execute `next_order` next.
 pub(crate) fn skip_to_order(
     s: &Services,
     vehicle_id: VehicleID,

@@ -92,7 +92,8 @@ function ProbeOrderRules(who) {
 	}
 }
 
-/* The dates on both sides of each bound, in a leap year and at the end of time. */
+/* The dates on both sides of each bound, in a leap year and at the end of time; the AI API
+ * leaves the system time out. */
 function ProbeDates(who) {
 	local last = ApiDate.GetDate(5000000, 12, 31);
 	foreach (date in [-2, -1, 0, 58, 59, 60, 365, 366, 730, 36524, 36525, 146096, 146097, ApiDate.GetDate(1952, 2, 29), last, last + 1, 0x7FFFFFFF]) {
@@ -104,7 +105,7 @@ function ProbeDates(who) {
 		text += " " + ymd[0] + "-" + ymd[1] + "-" + ymd[2] + "=" + ApiDate.GetDate(ymd[0], ymd[1], ymd[2]);
 	}
 	Record(who, "date.compose", text);
-	Record(who, "date.now", ApiDate.GetCurrentDate() + " " + Num(ApiDate.GetSystemTime() > 1500000000));
+	Record(who, "date.now", ApiDate.GetCurrentDate() + " " + ("GetSystemTime" in ApiDate ? Num(ApiDate.GetSystemTime() > 1500000000) : "none"));
 }
 
 /* The random calls, whose draws and clamps show in their results, and the NewGRF queries of a
@@ -281,6 +282,24 @@ function ProbeRoadOrders(who, v, other) {
 	OrderCommand(who, "copy", other, function() : (v, other) { return ApiOrder.CopyOrders(other, v); });
 }
 
+/* A bus sent to a depot by a command: its current order is not in its list, but the commands
+ * change the order of the list it is at. */
+function ProbeCurrentOrder(who, bus) {
+	local current = ApiOrder.ORDER_CURRENT;
+	OrderCommand(who, "sent", bus, function() : (bus) { return ApiVehicle.SendVehicleToDepot(bus); });
+	OrderCommand(who, "sent-refit", bus, function() : (bus, current) { return ApiOrder.SetOrderRefit(bus, current, 0); });
+	OrderCommand(who, "sent-flags", bus, function() : (bus, current) { return ApiOrder.SetOrderFlags(bus, current, ApiOrder.OF_NON_STOP_INTERMEDIATE); });
+	OrderCommand(who, "sent-service", bus, function() : (bus) { return ApiVehicle.SendVehicleToDepotForServicing(bus); });
+}
+
+/* The first running vehicle of the list, or its last one. */
+function RunningVehicle(vehicles) {
+	foreach (v in vehicles) {
+		if (ApiVehicle.GetState(v) == ApiVehicle.VS_RUNNING) return v;
+	}
+	return vehicles.top();
+}
+
 /* The train's stop locations and waypoint, and what the ship and the aircraft refuse. */
 function ProbeOtherOrders(who, train, ship, plane, road) {
 	local current = ApiOrder.ORDER_CURRENT;
@@ -297,12 +316,9 @@ function ProbeOtherOrders(who, train, ship, plane, road) {
 	OrderCommand(who, "waypoint", train, function() : (train, tile) { return ApiOrder.InsertOrder(train, 0, tile, ApiOrder.OF_NON_STOP_INTERMEDIATE | ApiOrder.OF_NON_STOP_DESTINATION); });
 	Command(who, "order-waypoint-road", function() : (road, tile) { return ApiOrder.AppendOrder(road, tile, 0); });
 
-	/* The ship heads for a depot by a command, so its current order is not in its list. */
-	RecordOrders(who, "orders ship", ship);
 	local hangar = ApiOrder.GetOrderDestination(plane, FindOrder(plane, ApiOrder.IsGotoDepotOrder));
 	local airport = AirportTile(hangar);
 	local depot = ApiOrder.GetOrderDestination(road, FindOrder(road, ApiOrder.IsGotoDepotOrder));
-	OrderCommand(who, "ship-refit-current", ship, function() : (ship, current) { return ApiOrder.SetOrderRefit(ship, current, 0); });
 	OrderCommand(who, "ship-nearest", ship, function() : (ship) { return ApiOrder.AppendOrder(ship, -1, ApiOrder.OF_GOTO_NEAREST_DEPOT | ApiOrder.OF_STOP_IN_DEPOT); });
 	OrderCommand(who, "ship-non-stop", ship, function() : (ship) { return ApiOrder.SetOrderFlags(ship, 0, ApiOrder.OF_NON_STOP_INTERMEDIATE); });
 	OrderCommand(who, "ship-service", ship, function() : (ship) { return ApiOrder.SetOrderFlags(ship, 0, ApiOrder.OF_SERVICE_IF_NEEDED); });
@@ -322,7 +338,9 @@ function ProbeOrderCommands(who) {
 	local ship = OrderedVehicles(ApiVehicle.VT_WATER)[0];
 	local plane = OrderedVehicles(ApiVehicle.VT_AIR)[0];
 	Record(who, "order.vehicles", roads[0] + " " + roads[1] + " " + train + " " + ship + " " + plane);
-	ProbeRoadOrders(who, roads[0], roads[1]);
+	/* First, because a flood may take the train and the aircraft. */
 	ProbeOtherOrders(who, train, ship, plane, roads[0]);
+	ProbeCurrentOrder(who, RunningVehicle(roads));
+	ProbeRoadOrders(who, roads[0], roads[1]);
 	Record(who, "order.commands-done", ApiController.GetTick());
 }
