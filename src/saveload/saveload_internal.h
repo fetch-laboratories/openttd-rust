@@ -51,18 +51,10 @@ inline void ResetOldNames() { openttd_rust_old_names_reset(); }
 
 std::span<const OpenTTDSaveLoadChunk> ChunkHandlers();
 
-void AfterLoadVehiclesPhase1(bool part_of_load);
-void AfterLoadVehiclesPhase2(bool part_of_load);
-void FixupTrainLengths();
 void UpdateHousesAndTowns();
-
-void UpdateOldAircraft();
 
 void SaveViewportBeforeSaveGame();
 void ResetViewportAfterLoadGame();
-
-void ConvertOldMultiheadToNew();
-void ConnectMultiheadedTrains();
 
 
 /* Keep track of current game position; Rust stores it (saveload/misc_sl.rs). */

@@ -1869,10 +1869,22 @@ impl OrderBackupRef {
 
 /// `new OrderList()` followed by the constructor's body: `orders` in place and
 /// `Initialize(v)`.
-fn new_order_list(v: VehicleRef, orders: impl FnOnce(OrderListRef), s: &Leaves) -> OrderListRef {
+pub(crate) fn new_order_list(
+    v: VehicleRef,
+    orders: impl FnOnce(OrderListRef),
+    s: &Leaves,
+) -> OrderListRef {
     let list = OrderListRef::of((s.allocate_list)());
     orders(list);
     list.initialize(v);
+    list
+}
+
+/// `new OrderList()` with only `first_shared` set, to `v`: the empty list that
+/// `AfterLoadVehiclesPhase1` makes for vehicles that share none. Its `num_vehicles` stays 0.
+pub(crate) fn new_shared_order_list(v: VehicleRef, s: &Leaves) -> OrderListRef {
+    let list = OrderListRef::of((s.allocate_list)());
+    list.set_first_shared(v.0.as_ptr());
     list
 }
 
@@ -2324,7 +2336,7 @@ fn previous_shared_of(v: VehicleRef) -> VehicleRef {
     unsafe_code,
     reason = "field-sized write of a vehicle's order list pointer"
 )]
-fn set_order_list(v: VehicleRef, list: Option<OrderListRef>) {
+pub(crate) fn set_order_list(v: VehicleRef, list: Option<OrderListRef>) {
     write_field!(
         vehicle_orders(v),
         orders,

@@ -59,8 +59,6 @@ static constexpr ConsistChangeFlags CCF_SAVELOAD{ConsistChangeFlag::Length}; ///
 
 uint8_t FreightWagonMult(CargoType cargo);
 
-void CheckTrainsLengths();
-
 
 
 void GetTrainSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
