@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Tests of the station and depot visits. Each fixture vehicle is a fresh record whose shell
-//! is the record itself, with its own orders and consist owners; the tables are leaked for
+//! Tests of the station and depot visits. Each fixture vehicle is a fresh record with no
+//! shell, with its own orders and consist owners; the tables are leaked for
 //! the test's thread, and the leaves record what the bodies ask of them.
 use super::*;
 use crate::cargo_payment::CARGO_PAYMENT_POOL;
@@ -29,11 +29,11 @@ enum Call {
     /// `Engine::DetermineCapacity` reading the vehicle's cargo type, with the cargo type and
     /// subtype stored when it reads it.
     Capacity(u8, u8),
-    /// `HideFillingPercent`, with the trip occupancy stored when it runs.
+    /// `HideFillingPercent`, after the payment's deletion, with the trip occupancy stored when
+    /// it runs.
     HideFillingPercent(i8),
     /// `Vehicle::MarkDirty`, with the trip occupancy stored when it runs.
     MarkDirty(i8),
-    DeletePayment,
     /// `ShowCostOrIncomeAnimation`, with the vehicle's profit this year when it runs.
     CostAnimation(i32, i32, i32, i64, i64),
 }
@@ -114,6 +114,7 @@ extern "C" fn best_fitting_sub_type(v: VehicleRef, _: VehicleRef, cargo: CargoTy
 
 // The visit table's slot.
 extern "C" fn hide_filling_percent(v: VehicleRef) {
+    assert!(v.cargo_payment().is_null(), "the payment is deleted first");
     record(Call::HideFillingPercent(trip_occupancy(v)));
 }
 
@@ -221,7 +222,6 @@ fn vehicle(kind: VehicleType, owner: crate::company_type::CompanyID, current: Or
     let record = crate::vehicle_base::VehicleRecord::new(std::ptr::null_mut(), kind);
     // SAFETY: The fresh record, which the test owns.
     unsafe {
-        (*record).shell = record.cast();
         (*record).index = VehicleID::from_base(INDEX);
         (*record).owner = owner;
         (*record).tile = crate::tile_type::TileIndex::from_base(0x0123);
@@ -410,21 +410,6 @@ fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
 /// `trip_occupancy`: 200 cargo in a capacity of 100 is 200%, stored as -56.
 #[test]
 fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
-    extern "C" fn get_payment(_: VehicleRef) -> *mut CargoPayment {
-        PAYMENT.get()
-    }
-    /// The store by which the deleted payment clears its front's link.
-    extern "C" fn set_payment(front: *mut VehicleRecord, payment: *mut CargoPayment) {
-        assert_eq!(front, VEHICLE.get());
-        assert!(payment.is_null());
-        PAYMENT.set(payment);
-        record(Call::DeletePayment);
-    }
-    #[cfg(test)]
-    thread_local! {
-        /// The vehicle's `cargo_payment`.
-        static PAYMENT: Cell<*mut CargoPayment> = const { Cell::new(std::ptr::null_mut()) };
-    }
     let _lock = crate::town::tests::GLOBAL_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -432,13 +417,9 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
         (shared.station_pool, _) =
             crate::test_kit::TestStations::one(StationID::from_base(5), |_| ());
         loading.cargo = leak(crate::cargo_storage::Services {
-            payment: leak(crate::cargo_payment::Services {
-                set_payment,
-                ..crate::test_tables::CARGO
-            }),
+            payment: &crate::test_tables::CARGO,
             ..crate::test_tables::CARGO_STORAGE
         });
-        loading.get_payment = get_payment;
     });
     // No loading and no unloading: no link refresh, no last loading station.
     let v = vehicle(
@@ -452,21 +433,17 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
     unsafe {
         (*v.cargo().cast::<crate::cargo_storage::CargoList>())
             .fields
-            .count = 200
-    };
+            .count = 200;
+    }
     assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-    PAYMENT.set(CargoPayment::create(&crate::test_tables::SHARED, v));
+    v.set_cargo_payment(CargoPayment::create(&crate::test_tables::SHARED, v));
     calls();
 
     leave_station(v, s);
     assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
     assert_eq!(
         calls(),
-        [
-            Call::DeletePayment,
-            Call::HideFillingPercent(0),
-            Call::MarkDirty(-56),
-        ]
+        [Call::HideFillingPercent(0), Call::MarkDirty(-56),]
     );
     assert!(v.current_order().is_type(OrderType::OT_LEAVESTATION));
 }

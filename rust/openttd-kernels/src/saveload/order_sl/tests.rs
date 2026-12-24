@@ -15,9 +15,7 @@ use super::{BKOR, ORDL, ORDR, clear_old_orders, get_old_order};
 use crate::group_type::GroupID;
 use crate::order_type::OrderStopLocation;
 use crate::order_type::{DestinationID, OrderListID, OrderType};
-use crate::orders::tests::{
-    TestBackups, consist, leaves, push, record_at, set_network, share, shell_index, vehicle,
-};
+use crate::orders::tests::{TestBackups, consist, leaves, push, set_network, share, vehicle};
 use crate::orders::{
     Leaves, NativeOrderList, OldOrderSaveLoadItem, Order, OrderList, OrderListRef,
     openttd_rust_backup_create, openttd_rust_order_list_delete, openttd_rust_order_list_new,
@@ -557,8 +555,6 @@ fn bkor_saves_its_backups_as_a_network_server_only() {
     let fixture = leaves();
     let services = OpenTTDSaveLoadServices {
         orders: fixture.leaves,
-        vehicle_index: shell_index,
-        vehicle_record_get: record_at,
         ..codec.services()
     };
     let first = vehicle(0, VehicleType::VEH_ROAD);

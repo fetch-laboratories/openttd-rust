@@ -1002,7 +1002,6 @@ pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::S
     feeder_animation: unreachable5,
     finance: ptr::null(),
     resolver: ptr::null(),
-    set_payment: unreachable2,
     shared: ptr::null(),
     subsidies: unreachable0,
     vehicles: ptr::null(),
@@ -1349,14 +1348,11 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
 /// `crate::station_service::Loading` with every callback unreachable.
 pub(crate) const STATION_LOADING: crate::station_service::Loading =
     crate::station_service::Loading {
-        cargo_capacity: unreachable1,
         station_length_penalty: unreachable0,
         vehicle: ptr::null(),
         cargo: ptr::null(),
-        fill_percent_te_id: unreachable1,
         show_filling_percent: unreachable5,
         update_filling_percent: unreachable3,
-        get_payment: unreachable1,
     };
 
 /// `crate::station_service::Links` with every callback unreachable.

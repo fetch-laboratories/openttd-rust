@@ -967,10 +967,9 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
 pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     native_assert!(v.current_order().is_type(OrderType::OT_LOADING));
 
-    let l = s.loading;
     // SAFETY: The vehicle's payment, null or live, whose deletion clears the vehicle's link.
-    unsafe { CargoPayment::delete((l.get_payment)(v), l.storage().payment()) };
-    native_assert!((l.get_payment)(v).is_null()); // cleared by ~CargoPayment
+    unsafe { CargoPayment::delete(v.cargo_payment(), s.loading.storage().payment()) };
+    native_assert!(v.cargo_payment().is_null()); // cleared by ~CargoPayment
 
     let o = s.orders();
     /* Only update the timetable if the vehicle was supposed to stop here. */
@@ -1005,8 +1004,8 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     crate::orders::make_leave_station(v);
     let st = s.station_base(v.last_station_visited());
     cancel_reservation(v, StationID::Invalid, st, s);
-    // SAFETY: The live station's queue owner; the vehicle shell is its key.
-    unsafe { crate::station_service::loading_vehicles_remove(st, v.shell()) };
+    // SAFETY: The live station's queue owner; the vehicle's record is its key.
+    unsafe { crate::station_service::loading_vehicles_remove(st, v.0.as_ptr()) };
 
     (s.hide_filling_percent)(v);
     v.set_trip_occupancy(percent_filled(v, None, s) as i8);

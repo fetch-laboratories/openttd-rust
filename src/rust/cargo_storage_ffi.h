@@ -45,7 +45,7 @@ CargoPacket *openttd_rust_cargo_packet_new(const OpenTTDSharedServices *, uint16
 void openttd_rust_cargo_packet_after_load(const OpenTTDSharedServices *);
 void openttd_rust_cargo_packet_update_loading_tile(CargoPacket *, const OpenTTDCargoStorageServices *, uint32_t);
 uint32_t openttd_rust_cargo_packet_distance(const CargoPacket *, const OpenTTDCargoStorageServices *, uint32_t);
-OpenTTDCargoList *openttd_rust_cargo_list_new(uint8_t);
+OpenTTDCargoList *openttd_rust_cargo_list_new();
 void openttd_rust_cargo_list_destroy(OpenTTDCargoList *);
 void openttd_rust_cargo_list_clear(OpenTTDCargoList *);
 void openttd_rust_cargo_list_export(const OpenTTDCargoList *, OpenTTDCargoListFields *);
