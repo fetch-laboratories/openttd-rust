@@ -616,7 +616,7 @@ class CandidateTests(unittest.TestCase):
         rust = {RUST: source.lstrip()}
         return {
             (site.kind, site.detail)
-            for site in INVENTORY.candidate_rows(rust, {RUST}, set())
+            for site in INVENTORY.candidate_rows("head", rust, {RUST}, set())
         }
 
     def test_unsuffixed_adapters_are_listed_and_raw_ones_are_not(self) -> None:
