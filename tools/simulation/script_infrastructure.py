@@ -21,7 +21,14 @@ AI_FOLDER = "script-infrastructure-ai"
 # The probe files both scripts get, beside their own `main.nut`: the shared helpers with the
 # infrastructure records, then one file per group of API classes. `main.nut` requires them and
 # calls each file's entry; the file's records go in `REQUIRED`.
-PROBES = ("probe.nut", "engines.nut", "vehicles.nut", "towns.nut", "industries.nut")
+PROBES = (
+    "probe.nut",
+    "engines.nut",
+    "vehicles.nut",
+    "orders.nut",
+    "towns.nut",
+    "industries.nut",
+)
 CONSOLE = ["start_ai MigrationInfra", "unpause"]
 # The per-tile sweeps need many opcodes; a larger budget and the fastest AI
 # speed finish them in fewer ticks than the default limits.
@@ -194,6 +201,16 @@ REQUIRED = (
     "{who}.after vehicle.list shared ",
     "{who}.after vehicle.list group ",
     "{who}.exec cmd.vehicle-name-long ",
+    # orders.nut (#1345): both ends of the swept IDs, and the date, random and NewGRF calls.
+    "{who}.after order -1 current ",
+    "{who}.after order 40 current ",
+    "{who}.after order.conditions ",
+    "{who}.after order.tile airport ",
+    "{who}.after date 0 ",
+    "{who}.after date.compose ",
+    "{who}.after random.chance ",
+    "{who}.after newgrf ",
+    "{who}.exec cmd.order-unshare-none ",
     # towns.nut and industries.nut: the getters of each role.
     "{who} town.state ",
     "{who} town.cargo ",
@@ -274,6 +291,74 @@ VEHICLE_RECORDS = (
     r"ai\.exec vehicle\.list hangar 1: (\d+) \| 1: \1$",
     r"gs\.company\.exec vehicle\.list hangar 1: (\d+) \| 1: \1$",
 )
+# The order commands (#1345) that must have succeeded in both company roles, whatever the
+# others gave.
+ORDERS_SUCCEEDED = (
+    "append-conditional",
+    "append-halt",
+    "append-nearest",
+    "compare-0-5",
+    "compare-4-7",
+    "condition-0",
+    "condition-3",
+    "condition-4",
+    "condition-5",
+    "condition-6",
+    "copy",
+    "flags-depot-5",
+    "flags-estimate",
+    "flags-nearest-265",
+    "flags-plane-4",
+    "flags-station-101",
+    "flags-station-137",
+    "flags-station-2",
+    "flags-train-current",
+    "flags-waypoint-3",
+    "insert-conditional",
+    "insert-conditional-current",
+    "insert-current",
+    "insert-estimate",
+    "insert-front",
+    "jump",
+    "location-0",
+    "location-1",
+    "location-2",
+    "move-current",
+    "move-down",
+    "move-up",
+    "plane-airport",
+    "plane-hangar",
+    "plane-refit",
+    "refit-depot",
+    "refit-none",
+    "refit-station",
+    "remove-current",
+    "sent",
+    "sent-flags",
+    "sent-refit",
+    "share",
+    "ship-nearest",
+    "ship-service",
+    "skip",
+    "speed-160",
+    "unshare",
+    "unshare-again",
+    "value-0-33",
+    "void",
+    "void-append",
+    "void-remove",
+    "waypoint",
+)
+# What the order commands leave: every part of a station order changed by one call, a maximum
+# speed that comes back from the game's unit, a void order, and a bus whose current order is a
+# depot order outside its list. A deity reads the orders of a company's vehicles.
+ORDER_RECORDS = (
+    r"{who}\.exec orders flags-station-101 0 1100000 .* flags=101 ",
+    r"{who}\.exec orders speed-160 \d+ 1000100 .* jump=\S+:2:\d:160 ",
+    r"{who}\.exec orders void \d+ 1000010 .* flags=65535 ",
+    r"{who}\.exec orders sent [1-9]\d* 0$",
+)
+DEITY_ORDERS = r"gs\.deity\.end order \d+ 0 1\d{6} "
 # The town, industry and subsidy commands of the GameScript that must have succeeded, by mode;
 # each is followed by its town's or industry's getters.
 SUCCEEDED = {
@@ -319,6 +404,7 @@ def missing(records: list[str]) -> list[str]:
         for pattern in VEHICLE_RECORDS
         if not any(re.match(pattern, r) for r in records)
     ]
+    problems += orders(records)
     problems += [
         problem for who in ("ai", "gs.company") for problem in company(records, who)
     ]
@@ -336,6 +422,27 @@ def missing(records: list[str]) -> list[str]:
         if not any(r.startswith(f"{who}.exec {part}.commands-done ") for r in records)
     ]
     return problems
+
+
+def orders(records: list[str]) -> list[str]:
+    """What the order API must show in the company roles and to the deity."""
+    commands = {m.group(1, 2, 3) for r in records if (m := COMMAND.match(r))}
+    patterns = [DEITY_ORDERS]
+    problems = []
+    for who in ("ai", "gs.company"):
+        problems += [
+            f"{who} order-{name} succeeded"
+            for name in ORDERS_SUCCEEDED
+            if (f"{who}.exec", f"order-{name}", "1") not in commands
+        ]
+        patterns += [
+            pattern.replace("{who}", re.escape(who)) for pattern in ORDER_RECORDS
+        ]
+    return problems + [
+        pattern
+        for pattern in patterns
+        if not any(re.match(pattern, r) for r in records)
+    ]
 
 
 def company(records: list[str], who: str) -> list[str]:
