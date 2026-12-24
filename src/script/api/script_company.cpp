@@ -80,7 +80,7 @@
 
 	SetLoanAmount(rounded);
 
-	return GetLoanAmount() == rounded;
+	return GetLoanAmount() == Money(rounded);
 }
 
 /* static */ bool ScriptCompany::ChangeBankBalance(ScriptCompany::CompanyID company, Money delta, ExpensesType expenses_type, TileIndex tile)
