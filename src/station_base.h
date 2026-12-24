@@ -140,7 +140,7 @@ inline const AirportSpec *GetStationAirportSpec(const Station *st) { return open
  * Get the first tile of the given hangar of a station's airport.
  * @param st The station.
  * @param hangar_num The hangar to get the location of.
- * @pre hangar_num < GetStationNumHangars(st).
+ * @pre The airport has more than hangar_num hangars.
  * @return A tile with the given hangar.
  */
 inline TileIndex GetStationHangarTile(const Station *st, uint hangar_num) { return TileIndex{openttd_rust_station_airport_get_hangar_tile(&st->Record(), hangar_num)}; }
@@ -153,9 +153,6 @@ inline TileIndex GetStationHangarTile(const Station *st, uint hangar_num) { retu
  * @return The hangar number of the hangar at the given tile.
  */
 inline uint GetStationHangarNum(const Station *st, TileIndex tile) { return openttd_rust_station_airport_get_hangar_num(&st->Record(), tile.base()); }
-
-/** Get the number of hangars on a station's airport. */
-inline uint GetStationNumHangars(const Station *st) { return openttd_rust_station_airport_get_num_hangars(&st->Record()); }
 
 /** Iterator to iterate over all tiles belonging to an airport. */
 class AirportTileIterator : public OrthogonalTileIterator {

@@ -586,18 +586,19 @@ function ProbeAll(who, free) {
 	if (control) ProbeEngineControl(who + ".exec");
 	if (who == "ai" || who == "gs.company") {
 		ProbeVehicleCommands(who + ".exec");
+		/* Before the orders: the sea may flood the airport while they run. */
+		ProbeStationCommands(who + ".exec");
+		ProbeOrderCommands(who + ".exec");
 	} else {
 		ProbeVehicleRefusals(who + ".exec", 0, 0, 0, 0);
+		ProbeStationRefusals(who + ".exec", 0);
+		ProbeOrderRefusals(who + ".exec", 0, 0, 0);
 	}
+	ProbeOrders(who + ".after");
 	ProbeVehicles(who + ".after");
 	ProbeLists(who + ".after");
 	ProbeInfrastructure(who + ".after");
 	ProbeTiles(who + ".after");
 	ProbeStations(who + ".after");
-	if (who == "ai" || who == "gs.company") {
-		ProbeStationCommands(who + ".exec");
-	} else {
-		ProbeStationRefusals(who + ".exec", 0);
-	}
 	Record(who, "done", ApiController.GetTick());
 }

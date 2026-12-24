@@ -90,6 +90,7 @@ const OpenTTDSettingAddresses _rust_setting_addresses{
 	.initial_interest = &_settings_game.difficulty.initial_interest,
 	.land_generator = &_settings_game.game_creation.land_generator,
 	.landscape = reinterpret_cast<const uint8_t *>(&_settings_game.game_creation.landscape),
+	.larger_towns = &_settings_game.economy.larger_towns,
 	.limits = &_settings_game.construction.limits,
 	.line_reverse_mode = &_settings_game.difficulty.line_reverse_mode,
 	.linkgraph = reinterpret_cast<const OpenTTDLinkGraphJobSettings *>(&_settings_game.linkgraph),

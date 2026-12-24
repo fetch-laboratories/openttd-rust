@@ -1132,7 +1132,7 @@ def _execute_early_rust(
     among the waiters for a slot, which it takes for the other steps."""
     since = time.time()
     rust_idx = next(i for i, step in enumerate(chosen) if step.name == RUST_CHECKS)
-    lane = migration.COMMON_LOCAL / migration.BUILD_SLOTS / "early-rust"
+    lane = migration.COMMON_LOCAL / migration.BUILD_SLOTS / validation_execution.LANE
     with migration.build_slot("preflight", preflight=True, lane=lane) as held:
         waited = held.waited if held else 0
         started = time.monotonic()

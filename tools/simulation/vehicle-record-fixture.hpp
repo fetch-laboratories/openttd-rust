@@ -28,7 +28,7 @@ inline void FixtureSetNext(Vehicle *v, Vehicle *next) { openttd_rust_vehicle_set
 #define FIXTURE_AIRPORT_AREA(st) GetStationAirportArea(st)
 #define FIXTURE_AIRPORT_SPEC(st) GetStationAirportSpec(st)
 #define FIXTURE_HANGAR_TILE(st, num) GetStationHangarTile(st, num)
-#define FIXTURE_NUM_HANGARS(st) GetStationNumHangars(st)
+#define FIXTURE_NUM_HANGARS(st) openttd_rust_station_airport_get_num_hangars(&(st)->Record())
 #define FIXTURE_CONVERT_STATE(st, cargo) openttd_rust_goods_convert_state(FIXTURE_FIELD(st, goods)[cargo].status.base())
 /* A station's name, packets, flows, loading queue, catchment and nearby industries, which the candidate has as views. */
 #define FIXTURE_NAME(st) RustBytesView(FIXTURE_FIELD(st, name))

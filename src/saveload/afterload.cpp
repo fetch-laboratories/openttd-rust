@@ -70,10 +70,12 @@
 #include "../rust/tile_loop_cursor.h"
 
 #include "../rust/afterload_ffi.h"
+#include "../rust/house_ffi.h"
 #include "../rust/orders_ffi.h"
 #include "../rust/road_command_services.h"
 #include "../rust/vehicle_services.h"
 #include "../rust/company_adapter.h"
+#include "../rust/tile_owner_services.h"
 #include "../rust/engine_capabilities_ffi.h"
 #include "../linkgraph/linkgraphschedule.h"
 #include "../rust/linkgraph_schedule_ffi.h"
@@ -92,14 +94,6 @@ extern Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::I
 static void RaiseCorrupt(const char *message)
 {
 	if (message != nullptr) SlErrorCorrupt(message);
-}
-
-/* since savegame version 4.1, exclusive transport rights are stored at towns */
-static void UpdateExclusiveRights()
-{
-	for (Town *t : _town_pool.Iterate()) {
-		t->exclusivity = CompanyID::Invalid();
-	}
 }
 
 static const uint8_t convert_currency[] = {
@@ -160,14 +154,7 @@ static void InitializeWindowsAndCaches()
 	UpdateAllVirtCoords();
 	ResetViewportAfterLoadGame();
 
-	for (Company *c : Company::Iterate()) {
-		/* For each company, verify (while loading a scenario) that the inauguration date is the current year and set it
-		 * accordingly if it is not the case.  No need to set it on companies that are not been used already,
-		 * thus the MIN_YEAR (which is really nothing more than Zero, initialized value) test */
-		if (_file_to_saveload.ftype.abstract == FT_SCENARIO && c->Record().inaugurated_year != EconomyTime::MIN_YEAR) {
-			c->Record().inaugurated_year = TimerGameEconomy::year;
-		}
-	}
+	if (_file_to_saveload.ftype.abstract == FT_SCENARIO) openttd_rust_afterload_scenario_company_years(&GetRustSharedServices());
 
 	/* Count number of objects per type */
 	openttd_rust_afterload_count_objects();
@@ -312,63 +299,6 @@ static void CDECL HandleSavegameLoadCrash(int signum)
 }
 
 /**
- * Tries to change owner of this rail tile to a valid owner. In very old versions it could happen that
- * a rail track had an invalid owner. When conversion isn't possible, track is removed.
- * @param t tile to update
- */
-static void FixOwnerOfRailTrack(Tile t)
-{
-	assert(!Company::IsValidID(GetTileOwner(t)) && (IsLevelCrossingTile(t) || IsPlainRailTile(t)));
-
-	/* remove leftover rail piece from crossing (from very old savegames) */
-	Train *v = nullptr;
-	for (Train *w : Train::Iterate()) {
-		if (w->GetTile() == TileIndex(t)) {
-			v = w;
-			break;
-		}
-	}
-
-	if (v != nullptr) {
-		/* when there is a train on crossing (it could happen in TTD), set owner of crossing to train owner */
-		SetTileOwner(t, v->GetOwner());
-		return;
-	}
-
-	/* try to find any connected rail */
-	for (DiagDirection dd = DIAGDIR_BEGIN; dd < DIAGDIR_END; dd++) {
-		TileIndex tt{t + TileOffsByDiagDir(dd)};
-		if (GetTileTrackStatus(t, TRANSPORT_RAIL, 0, dd) != 0 &&
-				GetTileTrackStatus(tt, TRANSPORT_RAIL, 0, ReverseDiagDir(dd)) != 0 &&
-				Company::IsValidID(GetTileOwner(tt))) {
-			SetTileOwner(t, GetTileOwner(tt));
-			return;
-		}
-	}
-
-	if (IsLevelCrossingTile(t)) {
-		/* else change the crossing to normal road (road vehicles won't care) */
-		Owner road = GetRoadOwner(t, RTT_ROAD);
-		Owner tram = GetRoadOwner(t, RTT_TRAM);
-		RoadBits bits = GetCrossingRoadBits(t);
-		bool hasroad = HasBit(t.m7(), 6);
-		bool hastram = HasBit(t.m7(), 7);
-
-		/* MakeRoadNormal */
-		SetTileType(t, MP_ROAD);
-		SetTileOwner(t, road);
-		t.m3() = (hasroad ? bits : 0);
-		t.m5() = (hastram ? bits : 0) | to_underlying(RoadTileType::Normal) << 6;
-		SB(t.m6(), 2, 4, 0);
-		SetRoadOwner(t, RTT_TRAM, tram);
-		return;
-	}
-
-	/* if it's not a crossing, make it clean land */
-	MakeClear(t, CLEAR_GRASS, 0);
-}
-
-/**
  * Checks for the possibility that a bridge may be on this tile
  * These are in fact all the tile types on which a bridge can be found
  * @param t The tile to analyze
@@ -464,7 +394,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_2, 1)) openttd_rust_afterload_convert_town_owner(&GetRustSharedServices());
 
 	/* from version 4.1 of the savegame, exclusive rights are stored at towns */
-	if (IsSavegameVersionBefore(SLV_4, 1)) UpdateExclusiveRights();
+	if (IsSavegameVersionBefore(SLV_4, 1)) openttd_rust_afterload_update_exclusive_rights();
 
 	/* from version 4.2 of the savegame, currencies are in a different order */
 	if (IsSavegameVersionBefore(SLV_4, 2)) UpdateCurrencies();
@@ -476,19 +406,11 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_4, 3)) openttd_rust_afterload_water_owner(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_84)) {
-		for (Company *c : Company::Iterate()) {
-			RustBytesAssign(c->Record().name, CopyFromOldName(c->Record().name_1));
-			if (!c->Record().name.empty()) c->Record().name_1 = STR_SV_UNNAMED;
-			RustBytesAssign(c->Record().president_name, CopyFromOldName(c->Record().president_name_1));
-			if (!c->Record().president_name.empty()) c->Record().president_name_1 = SPECSTR_PRESIDENT_NAME;
-		}
+		openttd_rust_afterload_company_names(&GetRustSharedServices());
 
 		openttd_rust_afterload_station_names(&GetRustSharedServices());
 
-		for (Town *t : _town_pool.Iterate()) {
-			RustBytesAssign(t->name, CopyFromOldName(t->townnametype));
-			if (!t->name.empty()) t->townnametype = SPECSTR_TOWNNAME_START + _settings_game.game_creation.town_name;
-		}
+		openttd_rust_afterload_town_names(&GetRustSharedServices());
 	}
 
 	/* From this point the old names array is cleared. */
@@ -499,11 +421,7 @@ bool AfterLoadGame()
 		openttd_rust_afterload_no_station_tiles(&GetRustSharedServices());
 
 		/* the same applies to Company::location_of_HQ */
-		for (Company *c : Company::Iterate()) {
-			if (c->Record().location_of_hq == 0 || (IsSavegameVersionBefore(SLV_4) && c->Record().location_of_hq == 0xFFFF)) {
-				c->Record().location_of_hq = INVALID_TILE;
-			}
-		}
+		openttd_rust_afterload_company_headquarters(&GetRustSharedServices());
 	}
 
 	/* convert road side to my format. */
@@ -667,31 +585,8 @@ bool AfterLoadGame()
 	/* Check the station tiles' owners and set up the station spread, the road stops and the oil rigs. */
 	RaiseCorrupt(openttd_rust_afterload_station_tiles(&GetRustSharedServices()));
 
-	/* In version 6.1 we put the town index in the map-array. To do this, we need
-	 *  to use m2 (16bit big), so we need to clean m2, and that is where this is
-	 *  all about ;) */
-	if (IsSavegameVersionBefore(SLV_6, 1)) {
-		for (auto t : Map::Iterate()) {
-			switch (GetTileType(t)) {
-				case MP_HOUSE:
-					t.m4() = t.m2();
-					SetTownIndex(t, CalcClosestTownFromTile(t)->index);
-					break;
-
-				case MP_ROAD:
-					t.m4() |= (t.m2() << 4);
-					if (GB(t.m5(), 4, 2) == to_underlying(RoadTileType::Depot)) break;
-					if ((GB(t.m5(), 4, 2) == to_underlying(RoadTileType::Crossing) ? (Owner)t.m3() : GetTileOwner(t)) == OWNER_TOWN) {
-						SetTownIndex(t, CalcClosestTownFromTile(t)->index);
-					} else {
-						SetTownIndex(t, TownID::Begin());
-					}
-					break;
-
-				default: break;
-			}
-		}
-	}
+	/* In version 6.1 we put the town index in the map-array. */
+	if (IsSavegameVersionBefore(SLV_6, 1)) openttd_rust_afterload_town_indices(&GetRustSharedServices());
 
 	/* Force the freeform edges to false for old savegames. */
 	if (IsSavegameVersionBefore(SLV_111)) {
@@ -700,31 +595,11 @@ bool AfterLoadGame()
 
 	/* From version 9.0, we update the max passengers of a town (was sometimes negative
 	 *  before that. */
-	if (IsSavegameVersionBefore(SLV_9)) {
-		for (Town *t : _town_pool.Iterate()) UpdateTownMaxPass(t);
-	}
+	if (IsSavegameVersionBefore(SLV_9)) openttd_rust_afterload_town_max_pass(&GetRustTownServices());
 
 	/* From version 16.0, we included autorenew on engines, which are now saved, but
 	 *  of course, we do need to initialize them for older savegames. */
-	if (IsSavegameVersionBefore(SLV_16)) {
-		for (Company *c : Company::Iterate()) {
-			c->RenewalList()            = nullptr;
-			c->Record().settings.engine_renew        = false;
-			c->Record().settings.engine_renew_months = 6;
-			c->Record().settings.engine_renew_money  = 100000;
-		}
-
-		/* When loading a game, _local_company is not yet set to the correct value.
-		 * However, in a dedicated server we are a spectator, so nothing needs to
-		 * happen. In case we are not a dedicated server, the local company always
-		 * becomes the first available company, unless we are in the scenario editor
-		 * where all the companies are 'invalid'.
-		 */
-		Company *c = Company::GetIfValid(GetFirstPlayableCompanyID());
-		if (!_network_dedicated && c != nullptr) {
-			c->Record().settings = _settings_client.company;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_16)) openttd_rust_afterload_company_renewal(&GetRustSharedServices(), _network_dedicated ? nullptr : &_settings_client.company);
 
 	if (IsSavegameVersionBefore(SLV_48)) openttd_rust_afterload_rail_ground_bits(&GetRustSharedServices());
 
@@ -734,72 +609,7 @@ bool AfterLoadGame()
 		RaiseCorrupt(openttd_rust_afterload_road_type_bits(&GetRustSharedServices(), old_bridge));
 	}
 
-	if (IsSavegameVersionBefore(SLV_114)) {
-		bool fix_roadtypes = !IsSavegameVersionBefore(SLV_61);
-		bool old_bridge = IsSavegameVersionBefore(SLV_42);
-
-		for (auto t : Map::Iterate()) {
-			switch (GetTileType(t)) {
-				case MP_ROAD:
-					if (fix_roadtypes) SB(t.m7(), 6, 2, GB(t.m7(), 5, 3));
-					SB(t.m7(), 5, 1, GB(t.m3(), 7, 1)); // snow/desert
-					switch (GetRoadTileType(t)) {
-						default: SlErrorCorrupt("Invalid road tile type");
-						case RoadTileType::Normal:
-							SB(t.m7(), 0, 4, GB(t.m3(), 0, 4));  // road works
-							SB(t.m6(), 3, 3, GB(t.m3(), 4, 3));  // ground
-							SB(t.m3(), 0, 4, GB(t.m4(), 4, 4));   // tram bits
-							SB(t.m3(), 4, 4, GB(t.m5(), 0, 4));   // tram owner
-							SB(t.m5(), 0, 4, GB(t.m4(), 0, 4));   // road bits
-							break;
-
-						case RoadTileType::Crossing:
-							SB(t.m7(), 0, 5, GB(t.m4(), 0, 5));  // road owner
-							SB(t.m6(), 3, 3, GB(t.m3(), 4, 3));  // ground
-							SB(t.m3(), 4, 4, GB(t.m5(), 0, 4));   // tram owner
-							SB(t.m5(), 0, 1, GB(t.m4(), 6, 1));   // road axis
-							SB(t.m5(), 5, 1, GB(t.m4(), 5, 1));   // crossing state
-							break;
-
-						case RoadTileType::Depot:
-							break;
-					}
-					if (!IsRoadDepot(t) && !HasTownOwnedRoad(t)) {
-						const Town *town = CalcClosestTownFromTile(t);
-						if (town != nullptr) SetTownIndex(t, town->index);
-					}
-					t.m4() = 0;
-					break;
-
-				case MP_STATION:
-					if (!IsStationRoadStop(t)) break;
-
-					if (fix_roadtypes) SB(t.m7(), 6, 2, GB(t.m3(), 0, 3));
-					SB(t.m7(), 0, 5, (HasBit(t.m6(), 2) ? OWNER_TOWN : GetTileOwner(t)).base());
-					SB(t.m3(), 4, 4, t.m1());
-					t.m4() = 0;
-					break;
-
-				case MP_TUNNELBRIDGE:
-					if (old_bridge && IsBridge(t) && HasBit(t.m5(), 6)) break;
-					if (((old_bridge && IsBridge(t)) ? (TransportType)GB(t.m5(), 1, 2) : GetTunnelBridgeTransportType(t)) == TRANSPORT_ROAD) {
-						if (fix_roadtypes) SB(t.m7(), 6, 2, GB(t.m3(), 0, 3));
-
-						Owner o = GetTileOwner(t);
-						SB(t.m7(), 0, 5, o.base()); // road owner
-						SB(t.m3(), 4, 4, (o == OWNER_NONE ? OWNER_TOWN : o).base()); // tram owner
-					}
-					SB(t.m6(), 2, 4, GB(t.m2(), 4, 4)); // bridge type
-					SB(t.m7(), 5, 1, GB(t.m4(), 7, 1)); // snow/desert
-
-					t.m2() = 0;
-					t.m4() = 0;
-					break;
-
-				default: break;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_114)) RaiseCorrupt(openttd_rust_afterload_road_owners(&GetRustSharedServices(), !IsSavegameVersionBefore(SLV_61), IsSavegameVersionBefore(SLV_42)));
 
 	/* Railtype moved from m3 to m8 in version SLV_EXTEND_RAILTYPES. */
 	if (IsSavegameVersionBefore(SLV_EXTEND_RAILTYPES)) openttd_rust_afterload_rail_type_to_m8(&GetRustSharedServices());
@@ -901,9 +711,7 @@ bool AfterLoadGame()
 	/* In version 16.1 of the savegame a company can decide if trains, which get
 	 * replaced, shall keep their old length. In all prior versions, just default
 	 * to false */
-	if (IsSavegameVersionBefore(SLV_16, 1)) {
-		for (Company *c : Company::Iterate()) c->Record().settings.renew_keep_length = false;
-	}
+	if (IsSavegameVersionBefore(SLV_16, 1)) openttd_rust_afterload_company_renew_keep_length(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_123)) {
 		/* Waypoints became subclasses of stations ... */
@@ -926,14 +734,9 @@ bool AfterLoadGame()
 
 	YapfNotifyTrackLayoutChange(INVALID_TILE, INVALID_TRACK);
 
-	if (IsSavegameVersionBefore(SLV_34)) {
-		for (Company *c : Company::Iterate()) ResetCompanyLivery(c);
-	}
+	if (IsSavegameVersionBefore(SLV_34)) openttd_rust_afterload_company_livery_resets(&GetRustSharedServices());
 
-	for (Company *c : Company::Iterate()) {
-		c->Record().avail_railtypes = GetCompanyRailTypes(c->index);
-		c->Record().avail_roadtypes = GetCompanyRoadTypes(c->index);
-	}
+	openttd_rust_afterload_company_available_types(&GetRustSharedServices());
 
 	openttd_rust_after_load_stations(&GetRustSharedServices());
 
@@ -947,7 +750,7 @@ bool AfterLoadGame()
 
 		openttd_rust_afterload_station_build_dates(&GetRustSharedServices());
 		openttd_rust_afterload_engine_intro_dates(&GetRustEngineCapabilitiesServices());
-		for (Company *c : Company::Iterate())    c->Record().inaugurated_year += EconomyTime::ORIGINAL_BASE_YEAR;
+		openttd_rust_afterload_company_inaugurated_years(&GetRustSharedServices());
 		openttd_rust_afterload_industry_prod_years();
 
 		openttd_rust_afterload_vehicle_years(&GetRustSharedServices());
@@ -977,7 +780,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_PROTECT_PLACED_HOUSES)) openttd_rust_afterload_house_protection(&GetRustSharedServices());
 
 	/* Check and update house and town values */
-	UpdateHousesAndTowns();
+	openttd_rust_house_update_all(&GetRustTownServices(), &GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_43)) openttd_rust_afterload_industry_animation_state(&GetRustSharedServices());
 
@@ -991,24 +794,12 @@ bool AfterLoadGame()
 
 	openttd_rust_afterload_company_faces(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_52)) {
-		for (auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_OBJECT) && t.m5() == OBJECT_STATUE) {
-				t.m2() = CalcClosestTownFromTile(t)->index.base();
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_52)) openttd_rust_afterload_statue_towns(&GetRustSharedServices());
 
 	/* A setting containing the proportion of towns that grow twice as
 	 * fast was added in version 54. From version 56 this is now saved in the
 	 * town as cities can be built specifically in the scenario editor. */
-	if (IsSavegameVersionBefore(SLV_56)) {
-		for (Town *t : _town_pool.Iterate()) {
-			if (_settings_game.economy.larger_towns != 0 && (t->index % _settings_game.economy.larger_towns) == 0) {
-				t->larger_town = true;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_56)) openttd_rust_afterload_larger_towns(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_57)) {
 		/* Added a FIFO queue of vehicles loading at stations */
@@ -1079,41 +870,8 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_86)) RaiseCorrupt(openttd_rust_afterload_canal_water_class(&GetRustSharedServices()));
 
 	if (IsSavegameVersionBefore(SLV_87)) {
-		for (const auto t : Map::Iterate()) {
-			/* skip oil rigs at borders! */
-			if ((IsTileType(t, MP_WATER) || IsBuoyTile(t)) &&
-					(TileX(t) == 0 || TileY(t) == 0 || TileX(t) == Map::MaxX() - 1 || TileY(t) == Map::MaxY() - 1)) {
-				/* Some version 86 savegames have wrong water class at map borders (under buoy, or after removing buoy).
-				 * This conversion has to be done before buoys with invalid owner are removed. */
-				SetWaterClass(t, WaterClass::Sea);
-			}
-
-			if (IsBuoyTile(t) || IsDriveThroughStopTile(t) || IsTileType(t, MP_WATER)) {
-				Owner o = GetTileOwner(t);
-				if (o < MAX_COMPANIES && !Company::IsValidID(o)) {
-					Backup<CompanyID> cur_company(_current_company, o);
-					ChangeTileOwner(t, o, INVALID_OWNER);
-					cur_company.Restore();
-				}
-				if (IsBuoyTile(t)) {
-					/* reset buoy owner to OWNER_NONE in the station struct
-					 * (even if it is owned by active company) */
-					Waypoint::GetByTile(t)->Record().owner = OWNER_NONE;
-				}
-			} else if (IsTileType(t, MP_ROAD)) {
-				/* works for all RoadTileType */
-				for (RoadTramType rtt : _roadtramtypes) {
-					/* update even non-existing road types to update tile owner too */
-					Owner o = GetRoadOwner(t, rtt);
-					if (o < MAX_COMPANIES && !Company::IsValidID(o)) SetRoadOwner(t, rtt, OWNER_NONE);
-				}
-				if (IsLevelCrossing(t)) {
-					if (!Company::IsValidID(GetTileOwner(t))) FixOwnerOfRailTrack(t);
-				}
-			} else if (IsPlainRailTile(t)) {
-				if (!Company::IsValidID(GetTileOwner(t))) FixOwnerOfRailTrack(t);
-			}
-		}
+		RustTileOwnerContext ownership;
+		openttd_rust_afterload_dead_company_tiles(&ownership.view);
 	}
 
 	if (IsSavegameVersionBefore(SLV_88)) openttd_rust_afterload_profit_fract(&GetRustSharedServices());
@@ -1152,16 +910,11 @@ bool AfterLoadGame()
 		openttd_rust_afterload_aircraft_part_engines(&GetRustSharedServices());
 
 		/* More companies ... */
-		for (Company *c : Company::Iterate()) {
-			if (c->Finances().bankrupt_asked.base() == 0xFF) c->Finances().bankrupt_asked.Set();
-		}
+		openttd_rust_afterload_company_bankrupt_asked(&GetRustSharedServices());
 
 		openttd_rust_afterload_engine_company_avail(&GetRustEngineCapabilitiesServices());
 
-		for (Town *t : _town_pool.Iterate()) {
-			if (t->have_ratings.base() == 0xFF) t->have_ratings.Set();
-			for (uint i = 8; i != MAX_COMPANIES; i++) t->ratings[i] = RATING_INITIAL;
-		}
+		openttd_rust_afterload_town_ratings();
 	}
 
 	if (IsSavegameVersionBefore(SLV_112)) openttd_rust_afterload_hq_bits(&GetRustSharedServices());
@@ -1179,23 +932,7 @@ bool AfterLoadGame()
 			_settings_game.economy.town_layout = static_cast<TownLayout>(_settings_game.economy.town_layout - 1);
 		}
 
-		/* Initialize layout of all towns. Older versions were using different
-		 * generator for random town layout, use it if needed. */
-		for (Town *t : _town_pool.Iterate()) {
-			if (_settings_game.economy.town_layout != TL_RANDOM) {
-				t->layout = _settings_game.economy.town_layout;
-				continue;
-			}
-
-			/* Use old layout randomizer code */
-			uint8_t layout = TileHash(TileX(t->xy), TileY(t->xy)) % 6;
-			switch (layout) {
-				default: break;
-				case 5: layout = 1; break;
-				case 0: layout = 2; break;
-			}
-			t->layout = static_cast<TownLayout>(layout - 1);
-		}
+		openttd_rust_afterload_town_layouts(&GetRustSharedServices());
 	}
 
 	if (IsSavegameVersionBefore(SLV_114)) openttd_rust_afterload_station_owners(&GetRustSharedServices());
@@ -1205,9 +942,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_120)) {
 		extern VehicleDefaultSettings _old_vds;
-		for (Company *c : Company::Iterate()) {
-			c->Record().settings.vehicle = _old_vds;
-		}
+		openttd_rust_afterload_company_vehicle_defaults(&GetRustSharedServices(), &_old_vds);
 	}
 
 	if (IsSavegameVersionBefore(SLV_121)) {
@@ -1230,64 +965,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_124) && !IsSavegameVersionBefore(SLV_1)) openttd_rust_afterload_waypoint_areas(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_125)) {
-		/* Convert old subsidies */
-		for (Subsidy *s : _subsidy_pool.Iterate()) {
-			if (s->remaining < 12) {
-				/* Converting nonawarded subsidy */
-				s->remaining = 12 - s->remaining; // convert "age" to "remaining"
-				s->awarded = CompanyID::Invalid(); // not awarded to anyone
-				const CargoSpec *cs = CargoSpec::Get(s->cargo_type);
-				switch (cs->town_acceptance_effect) {
-					case TAE_PASSENGERS:
-					case TAE_MAIL:
-						/* Town -> Town */
-						s->src.type = s->dst.type = SourceType::Town;
-						if (_town_pool.IsValidID(s->src.ToTownID().base()) && _town_pool.IsValidID(s->dst.ToTownID().base())) continue;
-						break;
-					case TAE_GOODS:
-					case TAE_FOOD:
-						/* Industry -> Town */
-						s->src.type = SourceType::Industry;
-						s->dst.type = SourceType::Town;
-						if (_industry_pool.IsValidID(s->src.ToIndustryID().base()) && _town_pool.IsValidID(s->dst.ToTownID().base())) continue;
-						break;
-					default:
-						/* Industry -> Industry */
-						s->src.type = s->dst.type = SourceType::Industry;
-						if (_industry_pool.IsValidID(s->src.ToIndustryID().base()) && _industry_pool.IsValidID(s->dst.ToIndustryID().base())) continue;
-						break;
-				}
-			} else {
-				/* Do our best for awarded subsidies. The original source or destination industry
-				 * can't be determined anymore for awarded subsidies, so invalidate them.
-				 * Town -> Town subsidies are converted using simple heuristic */
-				s->remaining = 24 - s->remaining; // convert "age of awarded subsidy" to "remaining"
-				const CargoSpec *cs = CargoSpec::Get(s->cargo_type);
-				switch (cs->town_acceptance_effect) {
-					case TAE_PASSENGERS:
-					case TAE_MAIL: {
-						/* Town -> Town */
-						const Station *ss = Station::GetIfValid(s->src.id);
-						const Station *sd = Station::GetIfValid(s->dst.id);
-						if (ss != nullptr && sd != nullptr && ss->Record().owner == sd->Record().owner &&
-								Company::IsValidID(ss->Record().owner)) {
-							s->src.type = s->dst.type = SourceType::Town;
-							s->src.SetIndex(ss->Record().town->index);
-							s->dst.SetIndex(sd->Record().town->index);
-							s->awarded = ss->Record().owner;
-							continue;
-						}
-						break;
-					}
-					default:
-						break;
-				}
-			}
-			/* Awarded non-town subsidy or invalid source/destination, invalidate */
-			openttd_rust_subsidy_delete(s);
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_125)) openttd_rust_afterload_subsidies(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_126)) {
 		/* Recompute inflation based on old unround loan limit
@@ -1381,10 +1059,7 @@ bool AfterLoadGame()
 		openttd_rust_afterload_pathfinder_lost_flag(&GetRustSharedServices());
 
 		/* Introduced terraform/clear limits. */
-		for (Company *c : Company::Iterate()) {
-			c->Finances().terraform_limit = _settings_game.construction.limits.terraform_frame_burst << 16;
-			c->Finances().clear_limit     = _settings_game.construction.limits.clear_frame_burst << 16;
-		}
+		openttd_rust_afterload_company_landscaping_limits(&GetRustSharedServices());
 	}
 
 
@@ -1428,24 +1103,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_164) && !IsSavegameVersionBefore(SLV_32)) openttd_rust_afterload_field_fences(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_165)) {
-		for (Town *t : _town_pool.Iterate()) {
-			/* Set the default cargo requirement for town growth */
-			switch (_settings_game.game_creation.landscape) {
-				case LandscapeType::Arctic:
-					if (FindFirstCargoWithTownAcceptanceEffect(TAE_FOOD) != nullptr) t->goal[TAE_FOOD] = TOWN_GROWTH_WINTER;
-					break;
-
-				case LandscapeType::Tropic:
-					if (FindFirstCargoWithTownAcceptanceEffect(TAE_FOOD) != nullptr) t->goal[TAE_FOOD] = TOWN_GROWTH_DESERT;
-					if (FindFirstCargoWithTownAcceptanceEffect(TAE_WATER) != nullptr) t->goal[TAE_WATER] = TOWN_GROWTH_DESERT;
-					break;
-
-				default:
-					break;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_165)) openttd_rust_afterload_town_goals(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_165)) {
 		/* Adjust zoom level to account for new levels */
@@ -1462,10 +1120,8 @@ bool AfterLoadGame()
 	/* The road owner of standard road stops was not properly accounted for. */
 	if (IsSavegameVersionBefore(SLV_172)) openttd_rust_afterload_road_stop_owner(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_175)) {
-		/* Introduced tree planting limit. */
-		for (Company *c : Company::Iterate()) c->Finances().tree_limit = _settings_game.construction.limits.tree_frame_burst << 16;
-	}
+	/* Introduced tree planting limit. */
+	if (IsSavegameVersionBefore(SLV_175)) openttd_rust_afterload_company_tree_limits(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_177)) {
 		/* Fix too high inflation rates */
@@ -1473,9 +1129,7 @@ bool AfterLoadGame()
 		if (_economy.inflation_payment > MAX_INFLATION) _economy.inflation_payment = MAX_INFLATION;
 
 		/* We have to convert the quarters of bankruptcy into months of bankruptcy */
-		for (Company *c : Company::Iterate()) {
-			c->Finances().months_of_bankruptcy = 3 * c->Finances().months_of_bankruptcy;
-		}
+		openttd_rust_afterload_company_months_of_bankruptcy(&GetRustSharedServices());
 	}
 
 	if (IsSavegameVersionBefore(SLV_182)) {
@@ -1525,18 +1179,7 @@ bool AfterLoadGame()
 	openttd_rust_afterload_clear_order_backups(&GetRustOrdersLeaves());
 #endif
 
-	if (IsSavegameVersionBefore(SLV_198)) {
-		/* Convert towns growth_rate and grow_counter to ticks */
-		for (Town *t : _town_pool.Iterate()) {
-			/* 0x8000 = TOWN_GROWTH_RATE_CUSTOM previously */
-			if (t->growth_rate & 0x8000) t->flags.Set(TownFlag::CustomGrowth);
-			if (t->growth_rate != TOWN_GROWTH_RATE_NONE) {
-				t->growth_rate = TownTicksToGameTicks(t->growth_rate & ~0x8000);
-			}
-			/* Add t->index % TOWN_GROWTH_TICKS to spread growth across ticks. */
-			t->grow_counter = TownTicksToGameTicks(t->grow_counter) + t->index % Ticks::TOWN_GROWTH_TICKS;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_198)) openttd_rust_afterload_town_growth_ticks();
 
 	/* Make sure added industry cargo slots are cleared */
 	if (IsSavegameVersionBefore(SLV_EXTEND_INDUSTRY_CARGO_SLOTS)) openttd_rust_afterload_industry_last_accepted();
@@ -1623,29 +1266,19 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_SHIP_ACCELERATION)) openttd_rust_afterload_ship_acceleration(&GetRustVehicleServices());
 
-	if (IsSavegameVersionBefore(SLV_MAX_LOAN_FOR_COMPANY)) {
-		for (Company *c : Company::Iterate()) {
-			c->Finances().max_loan = COMPANY_MAX_LOAN_DEFAULT;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_MAX_LOAN_FOR_COMPANY)) openttd_rust_afterload_company_max_loans(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_SCRIPT_RANDOMIZER)) {
 		ScriptObject::InitializeRandomizers();
 	}
 
-	if (IsSavegameVersionBefore(SLV_COMPANY_INAUGURATED_PERIOD_V2)) {
-		for (Company *c : Company::Iterate()) {
-			c->Record().inaugurated_year_calendar = _settings_game.game_creation.starting_year;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_COMPANY_INAUGURATED_PERIOD_V2)) openttd_rust_afterload_company_calendar_years(&GetRustSharedServices());
 
 	if (!IsSavegameVersionBefore(SLV_INCREASE_HOUSE_LIMIT) && IsSavegameVersionBeforeOrAt(SLV_SCRIPT_SAVE_INSTANCES)) {
 		openttd_rust_afterload_engine_flags(&GetRustEngineCapabilitiesServices());
 	}
 
-	for (Company *c : Company::Iterate()) {
-		UpdateCompanyLiveries(c);
-	}
+	openttd_rust_afterload_company_liveries(&GetRustSharedServices());
 
 	openttd_rust_afterload_group_numbers(&GetRustSharedServices());
 
@@ -1710,7 +1343,7 @@ void ReloadNewGRFData()
 	/* Update company statistics. */
 	openttd_rust_after_load_company_stats(&GetRustSharedServices());
 	/* Check and update house and town values */
-	UpdateHousesAndTowns();
+	openttd_rust_house_update_all(&GetRustTownServices(), &GetRustSharedServices());
 	/* Delete news referring to no longer existing entities */
 	DeleteInvalidEngineNews();
 	/* Update livery selection windows */

@@ -38,9 +38,6 @@ const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept
 		.towns = &GetRustTownServices(),
 		.shared = &GetRustSharedServices(),
 		.storage = &GetRustStorageServices(),
-		.larger_towns = OpenTTDLargerTowns,
-
-
 		.stage = [](uint32_t tile) noexcept { return GetHouseBuildingStage(TileIndex{tile}); },
 		.age = RustHouseAge,
 		.random_bits = RustHouseRandomBits,

@@ -292,6 +292,7 @@ mod script_list;
 mod script_log;
 mod script_map;
 mod script_marine;
+mod script_newgrf;
 mod script_news;
 mod script_object;
 mod script_order;

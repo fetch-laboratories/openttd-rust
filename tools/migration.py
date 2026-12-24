@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
@@ -24,6 +25,7 @@ import evidence_replacements
 import vcs
 from simulation.configuration import Configuration, configure
 from validation_execution import (
+    LANE,
     SLOT_VARIABLE,
     Request,
     Slot,
@@ -31,6 +33,7 @@ from validation_execution import (
     holders,
     run_logged,
     waiters,
+    workers,
 )
 from validation_execution import build_slot as slot_lock
 
@@ -584,11 +587,6 @@ def supply_graphics(build: Path) -> None:
         destination.symlink_to(source, target_is_directory=True)
 
 
-def free_cores() -> int:
-    """Cores the 1-minute load leaves idle, read once per run."""
-    return max(2, (os.cpu_count() or 2) - round(os.getloadavg()[0]))
-
-
 class RunCommand(Protocol):
     def __call__(
         self, name: str, command: Sequence[str | Path], cwd: Path = ROOT
@@ -606,6 +604,22 @@ class Execution:
     instruction_mode: bool
     run: RunCommand
     select_role: Callable[[str], dict[str, str]]
+    choose_jobs: Callable[[], None]
+
+
+def choose_jobs(
+    args: argparse.Namespace,
+    report: dict[str, Any],
+    environments: Sequence[dict[str, str]],
+) -> None:
+    """Read the default of --jobs again now that the run holds its slot: the load
+    has changed while it waited, and a holder has a share of its own (#1408)."""
+    if not args.jobs_given:
+        args.jobs = report["jobs"] = workers()
+        for env in environments:
+            env["CARGO_BUILD_JOBS"] = str(args.jobs)
+    load = os.getloadavg()[0]
+    print(f"migration.py {args.action}: --jobs {args.jobs} at load {load:.1f}")
 
 
 def sanitized_rust_tests(execution: Execution, name: str, build: Path) -> None:
@@ -673,6 +687,7 @@ def build_games(execution: Execution) -> None:
     """Configure and build each game under a build slot, taken before the
     build locks; a caller's games run after the slot is released."""
     with build_slot(f"migration.py {execution.args.action}"):
+        execution.choose_jobs()
         args, run = execution.args, execution.run
         builds, report = execution.builds, execution.report
         cache_executable = execution.cache_executable
@@ -810,6 +825,7 @@ def command_rust_checks(execution: Execution) -> None:
     run = execution.run
     tests = [*crash_runner(execution.evidence / CRASH_STACKS), "test"]
     with build_slot("migration.py rust checks"):
+        execution.choose_jobs()
         for name, command in (
             ("rust-fmt", ["cargo", "fmt", "--all", "--", "--check"]),
             (
@@ -1027,7 +1043,7 @@ def command_slots(argv: list[str]) -> int:
     directory = COMMON_LOCAL / BUILD_SLOTS
     for folder, title in (
         (directory, "Build slots"),
-        (directory / "early-rust", "Early Rust checks"),
+        (directory / LANE, "Early Rust checks"),
     ):
         print(f"{title}, held:")
         for path in sorted(folder.glob("build-slot-*.lock")):
@@ -1360,9 +1376,9 @@ def arguments(
     parser.add_argument(
         "--jobs",
         type=int,
-        default=free_cores(),
         help=(
-            "default: free cores; simulate and coverage give the games half, "
+            "default: the free cores, and in a build slot at least its share, read "
+            "once the run has its slot; simulate and coverage give the games half, "
             "a scenario's two games running in turn"
         ),
     )
@@ -1446,6 +1462,9 @@ def arguments(
         parser.error("--continue and --call-seconds apply only to deep")
     if args.no_ccache and (args.ccache or args.ccache_bypass):
         parser.error("--no-ccache conflicts with --ccache/--ccache-bypass")
+    args.jobs_given = args.jobs is not None
+    if not args.jobs_given:
+        args.jobs = workers()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     return parser, args, simulate_args
@@ -1702,6 +1721,7 @@ def main() -> None:
             instruction_mode,
             run,
             select_role,
+            partial(choose_jobs, args, report, (env, original_environment)),
         )
         commands = {
             "build": command_build,

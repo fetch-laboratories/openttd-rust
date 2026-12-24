@@ -61,6 +61,12 @@ class Layout:
     subsidies: int
     scroll: int
     difficulty: int
+    # The eight company rows, which end where the vehicles start.
+    companies: int
+    company_size: int
+    # The custom strings: each cell's size.
+    strings: int
+    string_size: int
 
 
 TTD = Layout(
@@ -80,6 +86,10 @@ TTD = Layout(
     scroll=0x6F0F2 + 500 * 32 + 0x2000 + 40 * 14 + 256 * 28 + 2 + 8 * 4 + 2,
     # `game_difficulty_chunk`, 34 bytes before the assertion at 0x77130.
     difficulty=0x77130 - 34,
+    companies=0x52A62,
+    company_size=946,
+    strings=0x6F0F2,
+    string_size=32,
 )
 TTO = Layout(
     length=TTO_LENGTH,
@@ -97,6 +107,10 @@ TTO = Layout(
     scroll=0x496CE + 2 + 2,
     # 34 bytes before `_old_diff_level`, the last byte before the second map part.
     difficulty=0x4971D - 1 - 34,
+    companies=0x2ADB6,
+    company_size=818,
+    strings=0x45746,
+    string_size=24,
 )
 
 
@@ -314,6 +328,82 @@ def industry(save: OldSave, number: int, xy: int, kind: int) -> None:
     save.edits[base] = bytes(record)
 
 
+@dataclass(frozen=True)
+class Company:
+    """The fields of a company row that differ between the companies; `company` derives the
+    rest from the company's number, each value with its sign or top bit where the loader
+    widens it."""
+
+    name: int
+    president: int
+    colour: int
+    money: int
+    face: int = 0
+    # Months, the companies asked and the ticks to wait for an answer.
+    bankruptcy: tuple[int, int, int] = (0, 0, 0)
+    hq: int = 0
+
+
+def company(save: OldSave, number: int, row: Company) -> None:
+    """A company record. Its yearly expenses are all distinct, and the current quarter and
+    the oldest one have an income and expenses of both signs."""
+
+    def signed(value: int) -> bytes:
+        return value.to_bytes(4, "little", signed=True)
+
+    def word(value: int) -> bytes:
+        return value.to_bytes(2, "little")
+
+    def quarter(index: int) -> bytes:
+        base = 1000 * number + 10 * index
+        values = [-(base + 1), base + 2, base + 3, base + 4]
+        if not save.tto:
+            values.append(-(base + 5))
+        return b"".join(signed(value) for value in values)
+
+    months, asked, timeout = row.bankruptcy
+    categories = 12 if save.tto else 13
+    record = b"".join(
+        (
+            word(row.name),
+            signed(70 + number),
+            row.face.to_bytes(4, "little"),
+            word(row.president),
+            signed(80 + number),
+            signed(row.money),
+            signed(200_000 + number),
+            bytes((row.colour, 90 + number, months, asked)),
+            (0x8000_0001 if months else 0).to_bytes(4, "little"),
+            word(timeout),
+            bytes(2 if save.tto else 4),
+            b"".join(
+                signed((-1) ** index * (10_000 * (number + 1) + index))
+                for index in range(3 * categories)
+            ),
+            b"".join(quarter(index) for index in range(25)),
+            word(1950 + number),
+            word(tile_index(60 + number, 200)),
+            bytes((20 + number,)),
+            b"\xee" * 230,
+            bytes((2 + number,)),
+            b"" if save.tto else b"\xee" * 2,
+            word(row.hq),
+            b"" if save.tto else b"\xee" * 12,
+        )
+    )
+    layout = save.layout
+    if len(record) != layout.company_size:
+        raise RuntimeError(f"a company row of {len(record)} bytes")
+    save.edits[layout.companies + number * layout.company_size] = record
+
+
+def custom_string(save: OldSave, number: int, text: bytes) -> None:
+    """An old custom string, behind the vehicles; its string ID ends in `number`."""
+    layout = save.layout
+    offset = save.after_vehicles(layout.strings) + number * layout.string_size
+    save.edits[offset] = text.ljust(layout.string_size, b"\0")
+
+
 UPGRADED = "oldloader-upgraded"
 # `PauseMode::Error`'s bit in the saved `PauseModes`.
 PAUSE_MODE_ERROR = 1 << 3
@@ -357,6 +447,20 @@ def ttd() -> OldSave:
         save.tiles[tile] = Tile(height=height)
     for tile, m6 in PLANTED_M6.items():
         save.tiles[tile] = Tile(m6=m6)
+    # The money of old scenarios, which the loader replaces with the loan, and a
+    # headquarters. An unnamed first company is renamed.
+    hq = tile_index(60, 60)
+    for offset, m5 in ((0, 0x80), (1, 0x82), (OLD_MAP_SIZE, 0x81), (257, 0x83)):
+        save.tiles[hq + offset] = Tile(kind=MP_OBJECT, m1=0, m5=m5)
+    company(save, 0, Company(0x7000, 0x70E7, 4, 893_288, face=0x1234_5678, hq=hq))
+    # A custom name and president, asked of all eight companies about its bankruptcy.
+    custom_string(save, 3, b"Old Company")
+    custom_string(save, 4, b"Old President")
+    company(
+        save,
+        1,
+        Company(0x7803, 0x7804, 9, -5000, bankruptcy=(1, 0xFF, 0x7000)),
+    )
     return save
 
 
@@ -425,6 +529,14 @@ def tto() -> OldSave:
     row(128, [Tile(kind=MP_TUNNELBRIDGE, m5=m5) for m5 in (0x80, 0xC0, 0xA0)])
     row(132, [Tile(kind=MP_TUNNELBRIDGE, m5=m5) for m5 in (0x86, 0xFE, 0xA6)])
     row(134, [Tile(kind=MP_OBJECT, m2=5, m5=0x00)])
+    # An automatic name and president, and a face that would be black in TTD; the empty
+    # name and president, and a colour past TTO's 16; a custom name and president. The
+    # crossings of row 108 keep no owner, so that they become plain road.
+    company(save, 0, Company(0x4CD7, 0x4CDA, 3, 893_288, face=0x0800_1234))
+    company(save, 1, Company(0x4C00, 0x0006, 17, 5000, face=0x0C08_5678))
+    custom_string(save, 3, b"Old Company")
+    custom_string(save, 4, b"Old President")
+    company(save, 2, Company(0x5203, 0x5204, 5, -6000, face=0x0800_0000 | 1 << 19))
     return save
 
 

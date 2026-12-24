@@ -1,5 +1,3 @@
-rebound | OpenTTDLargerTowns | src/newgrf_house.cpp | larger_towns
-rebound | OpenTTDLargerTowns | src/town_cmd.cpp | larger_towns
 rebound | RustStationSpread | src/rust/station_command_services.hpp | spread
 rebound | RustStationSpread | src/station.cpp | spread
 rebound | RustSubsidyServices | src/economy.cpp | subsidies

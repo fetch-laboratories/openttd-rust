@@ -88,7 +88,7 @@ extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
 struct Fixture {
     map: TestMap,
     codec: TestCodec,
-    town: *mut TownHandle,
+    town: *mut Town,
     _towns: TestTowns,
     vehicles: Vehicles,
     shared: &'static Services,

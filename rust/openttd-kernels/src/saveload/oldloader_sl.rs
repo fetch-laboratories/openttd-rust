@@ -1,19 +1,20 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
 //! them, and converting the TTD and TTO map arrays; with `LoadOldOrder`,
-//! `LoadOldCustomString`, `LoadOldStation`, `LoadOldIndustry`, `LoadOldSubsidy`, `LoadTTDPatchExtraChunks`,
-//! `LoadOldVehicle`, `FixOldVehicles` and the engine procedures.
+//! `LoadOldCustomString`, `LoadOldTown`, `LoadOldDepot`, `LoadOldStation`, `LoadOldIndustry`, `LoadOldCompany`,
+//! `LoadOldSubsidy`, `LoadTTDPatchExtraChunks`, `LoadOldVehicle`, `FixOldVehicles`, `FixTTOCompanies`, `FixTTDDepots`, `FixOldTowns`, `RemapTown` and the engine procedures.
 //!
 //! The engines are read into the staging of `engine_sl` or, for TTO, into [`OLD_ENGINES`],
 //! from which `FixTTOEngines` fills the staging. No address of a staged engine is kept across
 //! a call that can append to the staging.
 //!
-//! A station's or vehicle's record is live from its allocation on, and its fields are read and written in
+//! A town's, depot's, station's, company's or vehicle's record is live from its allocation on, and its fields are read and written in
 //! place between the reads of the file.
 //!
-//! The map, order, custom string, engine, station, vehicle and extra chunk procedures stand in the native
+//! The map, order, custom string, engine, town, depot, station, company, vehicle and extra chunk procedures stand in the native
 //! `main_chunk` as their own exports. `LoadTTDMain` and `LoadTTOMain`, which are still native,
-//! call `FixTTDMapArray`, `FixTTOMapArray`, `FixTTOEngines` and `FixOldVehicles` through
+//! call `FixTTDMapArray`, `FixTTDDepots`, `FixTTOMapArray`, `FixTTOEngines`, `FixOldTowns`, `FixOldVehicles` and
+//! `FixTTOCompanies` through
 //! their exports where the original calls them. Each body reads and writes the map through
 //! one `map_func::World`. The old loader allocates the map before the first part only for TTO,
 //! through `Map::Allocate` in `LoadOldMapPart1`, before that body builds its `World`; nothing
@@ -22,6 +23,7 @@
 //! `construction.freeform_edges`, which the load cleared, at the call.
 
 use super::SavegameType;
+use super::company_sl::new_company_at;
 use super::engine_sl::get_temp_data_engine;
 use super::oldloader::{
     LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_FAILED, OLD_CHUNK_THREW, OLD_MAP_SIZE, OldChunkStatus,
@@ -30,15 +32,21 @@ use super::oldloader::{
 use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
 use super::station_sl::new_station_at;
 use super::strings_sl::{copy_from_old_name, remap_old_string_id};
+use super::town_sl::append_supplied;
 use super::vehicle_sl::{append_packet, new_vehicle_at};
 use crate::airport::{AirportBlock, AirportBlocks};
 use crate::base_station_base::{self, BaseStation, Station};
-use crate::bitmath_func::{clr_bit8, gb, gb_u8, gb_u16, has_bit, sb_u16, set_bit8};
+use crate::bitmath_func::{clr_bit, clr_bit8, gb, gb_u8, gb_u16, has_bit, sb_u16, set_bit8};
 use crate::cargo_storage::{CargoPacket, StationCargoList};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargopacket::CARGOPACKET_POOL;
+use crate::cargotype::TownAcceptanceEffect;
+use crate::company::{CompanyEconomyEntry, CompanyRef, calculate_company_value};
+use crate::company_identity::set_company_colour;
 use crate::company_type::{CompanyID, CompanyMask, Owner};
 use crate::debug::debug;
+use crate::depot_base::{DEPOT_POOL, Depot, DepotRef, iterate_depots};
+use crate::depot_type::DepotID;
 use crate::direction_type::Direction;
 use crate::disaster::DisasterVehicle;
 use crate::effect::EffectVehicle;
@@ -68,12 +76,12 @@ use crate::ship_control::Ship;
 use crate::source_type::SourceID;
 use crate::station_base::{Airport, GoodsEntry, goods_entry};
 use crate::station_type::{StationFacilities, StationHadVehicleOfType, StationID};
-use crate::strings_type::StringID;
+use crate::strings_type::{SPECSTR_PRESIDENT_NAME, SPECSTR_TOWNNAME_START, StringID};
 use crate::subsidy_base::{SUBSIDY_POOL, Subsidy};
 use crate::subsidy_type::SubsidyID;
 use crate::table::strings::{
-    STR_SV_AIRCRAFT_NAME, STR_SV_EMPTY, STR_SV_ROAD_VEHICLE_NAME, STR_SV_SHIP_NAME, STR_SV_STNAME,
-    STR_SV_TRAIN_NAME,
+    STR_NULL, STR_SV_AIRCRAFT_NAME, STR_SV_EMPTY, STR_SV_ROAD_VEHICLE_NAME, STR_SV_SHIP_NAME,
+    STR_SV_STNAME, STR_SV_TRAIN_NAME, STR_SV_UNNAMED,
 };
 use crate::tile_map::set_tile_type;
 use crate::tile_type::{TileIndex, TileType};
@@ -81,7 +89,12 @@ use crate::timer_game_calendar::{
     CalendarDate, CalendarTime, CalendarYear, convert_date_to_ymd, convert_ymd_to_date,
 };
 use crate::timer_game_common::{calendar_date, set_calendar_date};
-use crate::timer_game_economy::{EconomyDate, EconomyYear};
+use crate::timer_game_economy::{EconomyDate, EconomyTime, EconomyYear};
+use crate::town::TownFlags;
+use crate::town::record::{SuppliedHistory, TOWN_POOL, Town, delete_town};
+use crate::town::spatial::{calc_closest_town_from_tile, rebuild_town_kdtree};
+use crate::town_type::TownID;
+use crate::townname_data::{NAME_FRENCH_REAL, NAME_SILLY_1, NAME_SILLY_2, NAME_SPANISH_REAL};
 use crate::track_type::TrackBits;
 use crate::train::{Handle, TrainForceProceeding};
 use crate::vehicle::{EngineRef, VehicleRef};
@@ -847,6 +860,245 @@ fn load_old_engine(ls: State, num: i32) -> Result<(), Threw> {
     Ok(())
 }
 
+/// `FixTTDDepots`.
+fn fix_ttd_depots(ls: State) {
+    let s = ls.shared();
+    let w = World::new(s);
+    for d in iterate_depots().filter(|d| d.index().base() >= 252) {
+        let xy = d.xy();
+        if !w.is_depot_tile(xy) || DepotID::from_base((s.depot_index)(xy.base())) != d.index() {
+            /* Workaround for SVXConverter bug, depots 252-255 could be invalid */
+            d.delete(orders_services(s));
+        }
+    }
+}
+
+/// `RemapOldTownName`.
+fn remap_old_town_name(townnameparts: u32, old_town_name_type: u8) -> u32 {
+    let fix_num = |i: u32, n: usize, s: u8| ((i << 16) / n as u32 + 1) << s;
+
+    match old_town_name_type {
+        // English, American
+        0 | 3 => {
+            /* Already OK */
+            townnameparts
+        }
+
+        // French
+        1 => {
+            /* For some reason 86 needs to be subtracted from townnameparts
+             * 0000 0000 0000 0000 0000 0000 1111 1111 */
+            fix_num(townnameparts.wrapping_sub(86), NAME_FRENCH_REAL.len(), 0)
+        }
+
+        // German
+        2 => {
+            debug!(misc, 0, "German Townnames are buggy ({})", townnameparts);
+            townnameparts
+        }
+
+        // Latin-American
+        4 => {
+            /* 0000 0000 0000 0000 0000 0000 1111 1111 */
+            fix_num(townnameparts, NAME_SPANISH_REAL.len(), 0)
+        }
+
+        // Silly
+        5 => {
+            /* NUM_SILLY_1 - lower 16 bits
+             * NUM_SILLY_2 - upper 16 bits without leading 1 (first 8 bytes)
+             * 1000 0000 2222 2222 0000 0000 1111 1111 */
+            fix_num(townnameparts, NAME_SILLY_1.len(), 0)
+                | fix_num(gb(townnameparts, 16, 8), NAME_SILLY_2.len(), 16)
+        }
+
+        _ => 0,
+    }
+}
+
+/// `FixOldTowns`.
+#[expect(unsafe_code, reason = "renames the live towns in place")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "townnametype is the uint16_t part of a StringID"
+)]
+fn fix_old_towns(ls: State) {
+    /* Convert town-names if needed */
+    for town in TOWN_POOL.iter() {
+        // SAFETY: A live town, to which no reference is held; field-sized accesses.
+        unsafe {
+            if is_inside_mm(usize::from((*town).townnametype), 0x20C1, 0x20C3) {
+                let town_name = ls.shared().settings().town_name();
+                (*town).townnametype =
+                    (SPECSTR_TOWNNAME_START.base() + u32::from(town_name)) as u16;
+                (*town).townnameparts = remap_old_town_name((*town).townnameparts, town_name);
+            }
+        }
+    }
+}
+
+/// `RemapTownIndex`.
+fn remap_town_index(ls: State, x: u32) -> u32 {
+    let offset = x.wrapping_sub(0x264);
+    if ls.savegame_type() == SavegameType::SGT_TTO {
+        offset / 78
+    } else {
+        offset / 94
+    }
+}
+
+/// `RemapTown` of the town `_old_town_index` refers to.
+fn remap_town(ls: State, old_town_index: u32, fallback: TileIndex) -> *mut Town {
+    /* In some cases depots, industries and stations could refer to a missing town. */
+    // The whole quotient is tested: only one that fits a `TownID` is narrowed to it.
+    if let Some(t) = u16::try_from(remap_town_index(ls, old_town_index))
+        .ok()
+        .and_then(|index| TOWN_POOL.get_if_valid(TownID::from_base(index)))
+    {
+        return t;
+    }
+    /* In case the town that was referred to does not exist, find the closest.
+     * However, this needs the kd-tree to be present. */
+    rebuild_town_kdtree(ls.shared());
+    calc_closest_town_from_tile(ls.shared(), fallback, u32::MAX).cast_mut()
+}
+
+/// `town_chunk`: the fields of the new town `t` in their order, with the TTD-only ones. Returns
+/// `_old_pass_supplied` and `_old_mail_supplied`, all of which every row reads. A read that throws
+/// leaves the fields read before it.
+#[expect(unsafe_code, reason = "fills the town in place")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "flags, have_ratings and statues are stored narrower than the file has them"
+)]
+fn load_old_town_row(ls: State, t: *mut Town) -> Result<[[SuppliedHistory; 2]; 2], Threw> {
+    let ttd = ls.savegame_type() != SavegameType::SGT_TTO;
+    let mut pass = [SuppliedHistory::default(); 2];
+    let mut mail = [SuppliedHistory::default(); 2];
+    // SAFETY: The new town, which no read reaches; each statement's access ends with it.
+    unsafe {
+        (*t).xy = TileIndex::from_base(u32::from(read_uint16(ls)?));
+        skip(ls, 2)?; // population, no longer in use
+        (*t).townnametype = read_uint16(ls)?;
+        (*t).townnameparts = read_uint32(ls)?;
+        (*t).grow_counter = u16::from(ls.read_byte()?);
+        skip(ls, 1)?; // sort_index, no longer in use
+        skip(ls, 4)?; // sign-coordinates, no longer in use
+        skip(ls, 2)?; // namewidth, no longer in use
+        (*t).flags = TownFlags::from_base(read_uint16(ls)? as u8);
+        skip(ls, 10)?; // radius, no longer in use
+
+        for company in 0..8 {
+            (*t).ratings[company] = read_uint16(ls)?.cast_signed();
+        }
+
+        (*t).have_ratings = CompanyMask::from_base(read_uint32(ls)? as u16);
+        (*t).statues = CompanyMask::from_base(read_uint32(ls)? as u16);
+        skip(ls, 2)?; // num_houses, no longer in use
+        (*t).time_until_rebuild = u16::from(ls.read_byte()?);
+        (*t).growth_rate = u16::from(ls.read_byte()?);
+
+        /* Slots 0 and 2 are passengers and mail respectively for old saves. */
+        for month in [THIS_MONTH, LAST_MONTH].map(usize::from) {
+            pass[month].production = u32::from(read_uint16(ls)?);
+            mail[month].production = u32::from(read_uint16(ls)?);
+            pass[month].transported = u32::from(read_uint16(ls)?);
+            mail[month].transported = u32::from(read_uint16(ls)?);
+        }
+
+        skip(ls, 2)?; // pct_pass_transported / pct_mail_transported, now computed on the fly
+
+        if ttd {
+            const FOOD: usize = TownAcceptanceEffect::TAE_FOOD.to_underlying() as usize;
+            const WATER: usize = TownAcceptanceEffect::TAE_WATER.to_underlying() as usize;
+            (*t).received[FOOD].new_act = read_uint16(ls)?;
+            (*t).received[WATER].new_act = read_uint16(ls)?;
+            (*t).received[FOOD].old_act = read_uint16(ls)?;
+            (*t).received[WATER].old_act = read_uint16(ls)?;
+        }
+        (*t).road_build_months = ls.read_byte()?;
+        (*t).fund_buildings_months = ls.read_byte()?;
+
+        if ttd {
+            skip(ls, 8)?; // some junk at the end of the record
+        }
+    }
+    Ok([pass, mail])
+}
+
+/// `LoadOldTown`: the town `num`, which goes again without a tile.
+#[expect(unsafe_code, reason = "names or deletes the loaded town")]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "TownID(num) converts the int to uint16_t"
+)]
+fn load_old_town(ls: State, num: i32) -> Result<(), Threw> {
+    let Ok(t) = TOWN_POOL.allocate_at(TownID::from_base(num as u16), |index| {
+        Town::new(index, TileIndex::INVALID_TILE)
+    }) else {
+        return Err(Threw);
+    };
+
+    let [pass, mail] = load_old_town_row(ls, t)?;
+
+    // SAFETY: The loaded town, which no call below but its own deletion reaches; the command
+    // table lives for the process.
+    unsafe {
+        if (*t).xy == TileIndex::from_base(0) {
+            delete_town(t, &*ls.services().town_commands);
+            return Ok(());
+        }
+
+        if ls.savegame_type() == SavegameType::SGT_TTO {
+            /* 0x10B6 is auto-generated name, others are custom names */
+            (*t).townnametype = if (*t).townnametype == 0x10B6 {
+                0x20C1
+            } else {
+                (*t).townnametype.wrapping_add(0x2A00)
+            };
+        }
+        /* Passengers and mail were always treated as slots 0 and 2 in older saves. */
+        append_supplied(&raw mut (*t).supplied, CargoType::from_base(0), pass);
+        append_supplied(&raw mut (*t).supplied, CargoType::from_base(2), mail);
+    }
+    Ok(())
+}
+
+/// `LoadOldDepot`: the `depot_chunk` fields of the depot `num`, which goes again without a tile.
+#[expect(unsafe_code, reason = "fills the depot in place")]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "DepotID(num) converts the int to uint16_t"
+)]
+fn load_old_depot(ls: State, num: i32) -> Result<(), Threw> {
+    let Ok(depot) = DEPOT_POOL.allocate_at(DepotID::from_base(num as u16), Depot::new) else {
+        return Err(Threw);
+    };
+    let d = DepotRef(depot);
+
+    write_field!(depot, xy, TileIndex::from_base(u32::from(read_uint16(ls)?)));
+    let town_index = read_uint32(ls)?;
+
+    if d.xy() == TileIndex::from_base(0) {
+        d.delete(orders_services(ls.shared()));
+    } else {
+        d.set_town(remap_town(ls, town_index, d.xy()));
+    }
+    Ok(())
+}
+
+/// `GetRustOrdersLeaves()`, which a depot's deletion takes.
+#[expect(
+    unsafe_code,
+    reason = "reads the process-lifetime rail table's address"
+)]
+fn orders_services(shared: &Services) -> &'static crate::orders::Leaves {
+    // SAFETY: The station command table names the process-lifetime rail command table.
+    unsafe { &*commands(shared).rail }.orders()
+}
+
 /// `goods_chunk` and `LoadOldGood`: the goods entry `num` of the new station `st`.
 #[expect(
     unsafe_code,
@@ -993,7 +1245,7 @@ fn load_old_station(ls: State, num: i32) -> Result<(), Threw> {
         return Ok(());
     }
 
-    base_station_base::set_town(st, (ls.services().remap_town)(row.town_index, xy.base()));
+    base_station_base::set_town(st, remap_town(ls, row.town_index, xy));
 
     let string_id = u32::from(row.string_id);
     if ls.savegame_type() == SavegameType::SGT_TTO {
@@ -1021,6 +1273,234 @@ fn load_old_station(ls: State, num: i32) -> Result<(), Threw> {
         base_station_base::set_string_id(st, remap_old_string_id(StringID::from_base(string_id)));
     }
     Ok(())
+}
+
+/// `_company_yearly_chunk` and `LoadOldCompanyYearly`: the expenses of the year `num`, whose
+/// property maintenance a TTO savegame does not have.
+#[expect(unsafe_code, reason = "fills the live company's finances in place")]
+fn load_old_company_yearly(ls: State, c: CompanyRef, num: usize) -> Result<(), Threw> {
+    for i in 0..13 {
+        let old_yearly = if ls.savegame_type() == SavegameType::SGT_TTO && i == 6 {
+            0 // property maintenance
+        } else {
+            read_uint32(ls)?.cast_signed()
+        };
+        write_field!(c.finances(), yearly_expenses[num][i], i64::from(old_yearly));
+    }
+    Ok(())
+}
+
+/// `_company_economy_chunk`: one quarter of `LoadOldCompanyEconomy`. The one cargo count goes to
+/// the last cargo type.
+#[expect(
+    unsafe_code,
+    reason = "fills one entry of the live company's finances in place"
+)]
+fn load_old_company_economy_entry(ls: State, entry: *mut CompanyEconomyEntry) -> Result<(), Threw> {
+    /* Don't ask, but the number in TTD(Patch) are inverted to OpenTTD */
+    write_field!(entry, income, -i64::from(read_uint32(ls)?.cast_signed()));
+    write_field!(entry, expenses, -i64::from(read_uint32(ls)?.cast_signed()));
+    write_field!(
+        entry,
+        delivered_cargo[CargoType::NUM_CARGO.base() as usize - 1],
+        read_uint32(ls)?
+    );
+    write_field!(entry, performance_history, read_uint32(ls)?.cast_signed());
+    if ls.savegame_type() != SavegameType::SGT_TTO {
+        write_field!(
+            entry,
+            company_value,
+            i64::from(read_uint32(ls)?.cast_signed())
+        );
+    }
+    Ok(())
+}
+
+/// `LoadOldCompanyEconomy`: the current quarter, then the 24 before it.
+#[expect(unsafe_code, reason = "addresses the live company's finances")]
+fn load_old_company_economy(ls: State, c: CompanyRef) -> Result<(), Threw> {
+    let finances = c.finances();
+    // SAFETY: The live company's own entries, of which no reference is made.
+    unsafe {
+        load_old_company_economy_entry(ls, &raw mut (*finances).cur_economy)?;
+        for i in 0..24 {
+            load_old_company_economy_entry(ls, &raw mut (*finances).old_economy[i])?;
+        }
+    }
+    Ok(())
+}
+
+/// `_company_chunk`: the fields of the new company `c` in their order, with the TTD and TTO
+/// alternatives. Returns `_old_string_id` and `_old_string_id_2`, both of which every row reads.
+/// A read that throws leaves the fields read before it.
+#[expect(unsafe_code, reason = "fills the live company in place")]
+fn load_old_company_row(ls: State, c: CompanyRef) -> Result<(u16, u16), Threw> {
+    let tto = ls.savegame_type() == SavegameType::SGT_TTO;
+    let read_tile = || read_uint16(ls).map(|tile| TileIndex::from_base(u32::from(tile)));
+    let finances = c.finances();
+
+    let string_id = read_uint16(ls)?;
+    c.set_name_2(read_uint32(ls)?);
+    let bits = read_uint32(ls)?;
+    c.edit_face(|face| face.bits = bits);
+    let string_id_2 = read_uint16(ls)?;
+    c.set_president_name_2(read_uint32(ls)?);
+
+    write_field!(finances, money, i64::from(read_uint32(ls)?.cast_signed()));
+    write_field!(
+        finances,
+        current_loan,
+        i64::from(read_uint32(ls)?.cast_signed())
+    );
+
+    c.set_colour(Colours::from_underlying(ls.read_byte()?));
+    write_field!(finances, money_fraction, ls.read_byte()?);
+    write_field!(finances, months_of_bankruptcy, ls.read_byte()?);
+    write_field!(
+        finances,
+        bankrupt_asked,
+        CompanyMask::from_base(u16::from(ls.read_byte()?))
+    );
+    write_field!(finances, bankrupt_value, i64::from(read_uint32(ls)?));
+    write_field!(finances, bankrupt_timeout, read_uint16(ls)?.cast_signed());
+
+    skip(ls, if tto { 2 } else { 4 })?; // cargo_types
+
+    for num in 0..3 {
+        load_old_company_yearly(ls, c, num)?;
+    }
+    load_old_company_economy(ls, c)?;
+
+    c.set_inaugurated_year(EconomyYear::from_base(i32::from(read_uint16(ls)?)));
+    c.set_last_build_coordinate(read_tile()?);
+    write_field!(finances, num_valid_stat_ent, ls.read_byte()?);
+
+    skip(ls, 230)?; // Old AI
+
+    write_field!(finances, block_preview, ls.read_byte()?);
+    if !tto {
+        skip(ls, 1)?; // Old AI
+        skip(ls, 1)?; // avail_railtypes
+    }
+    let location_of_hq = read_tile()?;
+    // SAFETY: The live company's member; one field-sized store.
+    unsafe { c.location_of_hq().write(location_of_hq) };
+    if !tto {
+        skip(ls, 4)?; // Shares
+        skip(ls, 8)?; // junk at end of chunk
+    }
+    Ok((string_id, string_id_2))
+}
+
+/// `LoadOldCompany`'s TTO conversions of the company `num`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the uint16_t _old_string_id and _old_string_id_2 hold the new string IDs"
+)]
+fn convert_tto_company(c: CompanyRef, num: i32, string_id: u16, string_id_2: u16) {
+    /* adjust manager's face */
+    c.edit_face(|face| {
+        if has_bit(face.bits, 27) && gb(face.bits, 26, 1) == gb(face.bits, 19, 1) {
+            /* if face would be black in TTD, adjust tie colour and thereby face colour */
+            clr_bit(&mut face.bits, 27);
+        }
+    });
+
+    /* Company name */
+    let name_1 = if string_id == 0 || string_id == 0x4C00 {
+        STR_SV_UNNAMED.base() as u16 // "Unnamed"
+    } else if gb_u16(string_id, 8, 8) == 0x52 {
+        string_id.wrapping_add(0x2A00) // Custom name
+    } else {
+        // Automatic name
+        remap_old_string_id(StringID::from_base(u32::from(
+            string_id.wrapping_add(0x240D),
+        )))
+        .base() as u16
+    };
+    c.set_name_1(StringID::from_base(u32::from(name_1)));
+
+    /* Manager name */
+    let president_name_1 = match string_id_2 {
+        0x4CDA => SPECSTR_PRESIDENT_NAME.base() as u16, // automatic name
+        0x0006 => STR_SV_EMPTY.base() as u16,           // empty name
+        _ => string_id_2.wrapping_add(0x2A00),          // custom name
+    };
+    c.set_president_name_1(StringID::from_base(u32::from(president_name_1)));
+
+    c.set_colour(remap_tto_colour(c.colour()));
+
+    if num != 0 {
+        c.set_is_ai(true);
+    }
+}
+
+/// `LoadOldCompany`'s TTD conversions of the company `num`.
+#[expect(unsafe_code, reason = "field-sized access to the live record")]
+fn convert_ttd_company(c: CompanyRef, num: i32, string_id: u16, string_id_2: u16) {
+    let remap = |id: u16| remap_old_string_id(StringID::from_base(u32::from(id)));
+    c.set_name_1(remap(string_id));
+    c.set_president_name_1(remap(string_id_2));
+
+    if num == 0 {
+        /* If the first company has no name, make sure we call it UNNAMED */
+        if c.name_1() == STR_NULL {
+            c.set_name_1(STR_SV_UNNAMED);
+        }
+    } else {
+        /* Beside some multiplayer maps (1 on 1), which we don't official support,
+         * all other companies are an AI.. mark them as such */
+        c.set_is_ai(true);
+    }
+
+    /* Sometimes it is better to not ask.. in old scenarios, the money
+     * was always 893288 pounds. In the newer versions this is correct,
+     * but correct for those oldies
+     * Ps: this also means that if you had exact 893288 pounds, you will go back
+     * to 100000.. this is a very VERY small chance ;) */
+    if read_field!(c.finances(), money) == 893_288 {
+        write_field!(c.finances(), current_loan, 100_000);
+        write_field!(c.finances(), money, 100_000);
+    }
+}
+
+/// `LoadOldCompany`: the company `num`, which goes again without a name.
+fn load_old_company(ls: State, num: i32) -> Result<(), Threw> {
+    let s = crate::command_post::company(ls.shared());
+    let Ok(c) = new_company_at(s, num) else {
+        return Err(Threw);
+    };
+
+    let (string_id, string_id_2) = load_old_company_row(ls, c)?;
+
+    if string_id == 0 {
+        (s.delete_company)(c.company());
+        return Ok(());
+    }
+
+    if ls.savegame_type() == SavegameType::SGT_TTO {
+        convert_tto_company(c, num, string_id, string_id_2);
+    } else {
+        convert_ttd_company(c, num, string_id, string_id_2);
+    }
+
+    set_company_colour(c.index(), c.colour());
+    c.set_inaugurated_year(c.inaugurated_year() - EconomyTime::ORIGINAL_BASE_YEAR);
+
+    Ok(())
+}
+
+/// `FixTTOCompanies`.
+#[expect(unsafe_code, reason = "field-sized stores to the live records")]
+fn fix_tto_companies(ls: State) {
+    let s = crate::command_post::company(ls.shared());
+    for c in CompanyRef::iterate(s) {
+        write_field!(
+            c.finances(),
+            cur_economy.company_value,
+            calculate_company_value(s, c, true)
+        ); // company value history is zeroed
+    }
 }
 
 /// `_old_produced`: old save games always have 3 input and 2 output slots per industry. A field
@@ -1059,10 +1539,7 @@ fn remap_tto_colour(tto: Colours) -> Colours {
 
 /// `LoadOldIndustry`: the `industry_chunk` fields in their order, with the TTD and TTO
 /// alternatives. A read that throws leaves the fields read before it.
-#[expect(
-    unsafe_code,
-    reason = "fills the industry in place, and calls the native town lookup"
-)]
+#[expect(unsafe_code, reason = "fills the industry in place")]
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -1155,7 +1632,7 @@ fn load_old_industry(ls: State, num: i32) -> Result<(), Threw> {
             (*i).produced.push(p.clone());
         }
 
-        (*i).town = (ls.services().remap_town)(town_index, tile.base());
+        (*i).town = remap_town(ls, town_index, tile);
 
         if tto {
             let mut kind = (*i).r#type.base();
@@ -1810,6 +2287,57 @@ pub extern "C" fn openttd_rust_oldloader_load_old_engine(
     load_old_engine(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
 }
 
+/// `LoadOldTown`, the `main_chunk` procedure; `num` is the town's index.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_town(
+    ls: *mut LoadgameState,
+    num: i32,
+) -> OldChunkStatus {
+    load_old_town(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
+/// `LoadOldDepot`, the `main_chunk` procedure; `num` is the depot's index.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_depot(
+    ls: *mut LoadgameState,
+    num: i32,
+) -> OldChunkStatus {
+    load_old_depot(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
+/// `FixTTDDepots`, which `LoadTTDMain` calls.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_fix_ttd_depots(ls: *mut LoadgameState) {
+    fix_ttd_depots(State(ls));
+}
+
+/// `FixOldTowns`, which `LoadTTDMain` and `LoadTTOMain` call.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_fix_old_towns(ls: *mut LoadgameState) {
+    fix_old_towns(State(ls));
+}
+
+/// `LoadOldCompany`, the `main_chunk` procedure; `num` is the company's index.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_company(
+    ls: *mut LoadgameState,
+    num: i32,
+) -> OldChunkStatus {
+    load_old_company(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
+/// `FixTTOCompanies`, which `LoadTTOMain` calls.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_fix_tto_companies(ls: *mut LoadgameState) {
+    fix_tto_companies(State(ls));
+}
+
 /// `LoadOldIndustry`, the `main_chunk` procedure; `num` is the industry's index.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -1923,9 +2451,9 @@ mod tests {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
             clock: std::ptr::null(),
-            remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::from_ref(map.shared()),
+            town_commands: std::ptr::null(),
             ttdp_version: &raw mut ttdp_version,
         };
         // A station order to 3, nothing, a depot order to 5 with flag 1, a waypoint-less type 1
@@ -1966,10 +2494,10 @@ mod tests {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
             clock: std::ptr::null(),
-            remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             // The map outlives the load.
             shared: std::ptr::from_ref(map.shared()),
+            town_commands: std::ptr::null(),
             ttdp_version: &raw mut ttdp_version,
         };
         // Part 1: m1, m2, m3 and m4 pairs, and one byte of four packed m6 values;
@@ -2043,9 +2571,9 @@ mod tests {
                 load_ttd_main: unused_main,
                 load_tto_main: unused_main,
                 clock: std::ptr::null(),
-                remap_town: crate::test_tables::unreachable2,
                 savegame_type: &raw mut savegame_type,
                 shared: std::ptr::null(),
+                town_commands: std::ptr::null(),
                 ttdp_version: &raw mut ttdp_version,
             };
             let data: Vec<u8> = (1..=length).collect();
@@ -2094,9 +2622,9 @@ mod tests {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
             clock: std::ptr::null(),
-            remap_town: crate::test_tables::unreachable2,
             savegame_type: &raw mut savegame_type,
             shared: std::ptr::null(),
+            town_commands: std::ptr::null(),
             ttdp_version: &raw mut ttdp_version,
         };
         let mut buffer = [0; BUFFER_SIZE];
@@ -2362,6 +2890,282 @@ mod tests {
         assert_eq!(bus.grf_prop().local_id(), 0);
     }
 
+    /// `RemapOldTownName` of each style, worked from the original: French subtracts 86 first and
+    /// wraps, Silly takes its second part from bits 16 to 23, and a style past Silly gives 0.
+    #[test]
+    fn old_town_names_are_remapped_by_style() {
+        for (style, parts, expected) in [
+            (0, 0x8000_1234, 0x8000_1234),
+            (1, 100, 13_108),
+            (1, 85, 61_355_740),
+            (2, 0x8000_1234, 0x8000_1234),
+            (3, 0x8000_1234, 0x8000_1234),
+            (4, 10, 7_621),
+            (5, 0x8003_0005, 0x3334_0E8C),
+            (6, 0x8003_0005, 0),
+        ] {
+            assert_eq!(remap_old_town_name(parts, style), expected, "style {style}");
+        }
+    }
+
+    /// The bytes of one row of `town_chunk`.
+    fn old_town(tto: bool, xy: u16, name: u16) -> Vec<u8> {
+        let mut data = xy.to_le_bytes().to_vec();
+        data.extend([0xEE; 2]); // population
+        data.extend(name.to_le_bytes());
+        data.extend(0x8000_1234_u32.to_le_bytes()); // townnameparts
+        data.push(7); // grow_counter
+        data.extend([0xEE; 7]); // sort_index, sign-coordinates, namewidth
+        data.extend(0x12FA_u16.to_le_bytes()); // flags
+        data.extend([0xEE; 10]); // radius
+        for company in 0..8_i16 {
+            data.extend((company - 4).to_le_bytes()); // ratings
+        }
+        data.extend(0x0001_00F1_u32.to_le_bytes()); // have_ratings
+        data.extend(0x0002_00F2_u32.to_le_bytes()); // statues
+        data.extend([0xEE; 2]); // num_houses
+        data.extend([8, 9]); // time_until_rebuild, growth_rate
+        for value in 101..=108_u16 {
+            data.extend(value.to_le_bytes()); // supplied
+        }
+        data.extend([0xEE; 2]); // transported percentages
+        if !tto {
+            for value in 201..=204_u16 {
+                data.extend(value.to_le_bytes()); // received
+            }
+        }
+        data.extend([10, 11]); // road_build_months, fund_buildings_months
+        if !tto {
+            data.extend([0xEE; 8]);
+        }
+        data
+    }
+
+    /// `LoadOldTown` in both formats: the narrowed members, the food and water of TTD alone, the
+    /// passengers and mail in slots 0 and 2, and the name type, which only TTO moves: its generated
+    /// one to TTD's and a custom one to the old custom names.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the loaded towns")]
+    fn old_towns_load_their_members_and_name_type() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (savegame_type, size, name, loaded_name) in [
+            (SavegameType::SGT_TTO, 78, 0x10B6, 0x20C1),
+            (SavegameType::SGT_TTO, 78, 0x5207, 0x7C07),
+            (SavegameType::SGT_TTD, 94, 0x10B6, 0x10B6),
+        ] {
+            let _towns = crate::town::record::fixture::TestTowns::new();
+            let tto = savegame_type == SavegameType::SGT_TTO;
+            let data = old_town(tto, 77, name);
+            let (status, length) = read(savegame_type, &data, |ls| {
+                openttd_rust_oldloader_load_old_town(ls.0, 5)
+            });
+            assert_eq!((status, length), (OLD_CHUNK_DONE, size));
+            // SAFETY: The loaded town, which nothing changes for the borrow.
+            let t = unsafe { &*TOWN_POOL.get(TownID::from_base(5)) };
+            assert_eq!((t.xy.base(), t.townnametype), (77, loaded_name));
+            assert_eq!((t.townnameparts, t.flags.base()), (0x8000_1234, 0xFA));
+            assert_eq!(
+                (t.grow_counter, t.time_until_rebuild, t.growth_rate),
+                (7, 8, 9)
+            );
+            assert_eq!((t.road_build_months, t.fund_buildings_months), (10, 11));
+            assert_eq!(t.ratings[..9], [-4, -3, -2, -1, 0, 1, 2, 3, 0]);
+            assert_eq!((t.have_ratings.base(), t.statues.base()), (0xF1, 0xF2));
+            let received = [5, 4].map(|e| (t.received[e].new_act, t.received[e].old_act));
+            let expected = if tto {
+                [(0, 0); 2]
+            } else {
+                [(201, 203), (202, 204)]
+            };
+            assert_eq!(received, expected);
+            let supplied: Vec<_> = t
+                .supplied
+                .iter()
+                .map(|s| {
+                    let month = |n: usize| (s.history[n].production, s.history[n].transported);
+                    (s.cargo.base(), month(0), month(1))
+                })
+                .collect();
+            assert_eq!(
+                supplied,
+                [(0, (101, 103), (105, 107)), (2, (102, 104), (106, 108))]
+            );
+        }
+    }
+
+    /// `RemapTown` in both formats: the number's town, or the closest to the tile for a dead one,
+    /// for one below the array and for one whose quotient only its lower 16 bits would make live.
+    #[test]
+    fn a_missing_town_is_replaced_by_the_closest() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let map =
+            TestMap::new(6, 6).with_shared(|s| s.kdtree_partition = crate::kdtree::test_partition);
+        let towns = crate::town::record::fixture::TestTowns::new();
+        let tile = TileIndex::from_base;
+        let far = towns.add_at(3, |t| t.xy = tile(64 * 60 + 60));
+        let near = towns.add_at(5, |t| t.xy = tile(64 * 2 + 2));
+        let mut ttdp_version = 0;
+        for (mut savegame_type, size) in [(SavegameType::SGT_TTO, 78), (SavegameType::SGT_TTD, 94)]
+        {
+            let services = OldLoaderServices {
+                load_ttd_main: unused_main,
+                load_tto_main: unused_main,
+                clock: std::ptr::null(),
+                savegame_type: &raw mut savegame_type,
+                shared: std::ptr::from_ref(map.shared()),
+                town_commands: std::ptr::null(),
+                ttdp_version: &raw mut ttdp_version,
+            };
+            let mut state = reading(&services, &[0]);
+            let ls = State(&raw mut state);
+            for (number, town) in [
+                (0x264 + size * 3, far),
+                (0x264 + size * 4 - 1, far),
+                (0x264 + size * 4, near),
+                (0x264 + size * (65_536 + 3), near),
+                (0, near),
+            ] {
+                assert_eq!(remap_town(ls, number, tile(64 + 1)), town, "{number:#x}");
+            }
+        }
+        for id in [3, 5] {
+            crate::town::spatial::remove(map.shared(), TownID::from_base(id));
+        }
+    }
+
+    /// `FixOldTowns` renames the towns of the two old generated types alone, by the setting.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the test's live towns")]
+    fn old_generated_names_take_the_setting_s_generator() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let towns = crate::town::record::fixture::TestTowns::new();
+        let names = [0x20C0, 0x20C1, 0x20C2, 0x20C3];
+        let added = [0, 1, 2, 3].map(|index| {
+            towns.add_at(index, |t| {
+                t.townnametype = names[usize::from(index)];
+                t.townnameparts = 10;
+            })
+        });
+        let town_name = 4;
+        let settings = crate::settings_type::SettingAddresses {
+            town_name: &raw const town_name,
+            ..crate::settings_type::SettingAddresses::NULL
+        };
+        let shared = Services {
+            settings: &raw const settings,
+            ..crate::test_tables::SHARED
+        };
+        let (mut savegame_type, mut ttdp_version) = (SavegameType::SGT_TTD, 0);
+        let services = OldLoaderServices {
+            load_ttd_main: unused_main,
+            load_tto_main: unused_main,
+            clock: std::ptr::null(),
+            savegame_type: &raw mut savegame_type,
+            shared: &raw const shared,
+            town_commands: std::ptr::null(),
+            ttdp_version: &raw mut ttdp_version,
+        };
+        let mut state = reading(&services, &[0]);
+        openttd_rust_oldloader_fix_old_towns(&raw mut state);
+        // SAFETY: The test's live towns.
+        let fixed = added.map(|t| unsafe { ((*t).townnametype, (*t).townnameparts) });
+        assert_eq!(
+            fixed,
+            [(0x20C0, 10), (0x20C4, 7_621), (0x20C4, 7_621), (0x20C3, 10)]
+        );
+    }
+
+    /// `FixTTDDepots` deletes a depot from index 252 on whose tile is no depot or is another
+    /// depot's, and leaves a valid one and every depot below 252.
+    #[test]
+    fn invalid_depots_from_252_on_are_deleted() {
+        use crate::test_kit::leak;
+        use crate::test_tables as tables;
+        extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
+            COMMANDS.get()
+        }
+        extern "C" fn no_vehicle_walk(_: u32) -> Option<VehicleRef> {
+            unreachable!("an invalid depot clears no order")
+        }
+        #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+        thread_local! {
+            static COMMANDS: std::cell::Cell<*const crate::station_cmd::CommandServicesTable> =
+                const { std::cell::Cell::new(std::ptr::null()) };
+            static ORDERS: std::cell::Cell<*const crate::orders::Leaves> =
+                const { std::cell::Cell::new(std::ptr::null()) };
+        }
+        extern "C" fn orders_leaves() -> *const crate::orders::Leaves {
+            ORDERS.get()
+        }
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let fixture = crate::orders::tests::leaves();
+        let depots = crate::depot_base::fixture::TestDepots::new();
+        let mut map = TestMap::new(2, 2);
+        let tile = TileIndex::from_base;
+        for (index, depot) in [(5, 253), (6, 253)] {
+            map.set_tile_type(tile(index), TileType::MP_RAILWAY);
+            map.set_m5(tile(index), 0xC0);
+            map.set_m2(tile(index), depot);
+        }
+        // A clear tile whose index is depot 252's own, so that its type alone condemns it.
+        map.set_m2(tile(2), 252);
+        let airport = crate::newgrf_airport::Services::with_shared(map.shared());
+        let saved = crate::newgrf_airport::exchange(&raw const airport);
+        let orders = crate::depot_base::fixture::orders_over(&map, &fixture, no_vehicle_walk);
+        ORDERS.set(orders);
+        let vehicle = leak(crate::vehicle::VehicleServices {
+            orders: orders_leaves,
+            ..*orders.base
+        });
+        let shared = Services {
+            station_commands,
+            ..*orders.shared()
+        };
+        let rail = leak(crate::rail_cmd::RailCommandServices {
+            shared: orders.shared(),
+            rail: leak(tables::RAIL_MAP),
+            cost: leak(tables::COMMAND_COSTS),
+            command: leak(tables::COMMANDS),
+            signal: std::ptr::null(),
+            train: leak(crate::train::Leaves {
+                vehicle,
+                ..tables::TRAIN_LEAVES
+            }),
+            crossing_with_competitor: tables::unreachable0,
+            make_crossing: tables::unreachable9,
+            make_road: tables::unreachable2,
+        });
+        COMMANDS.set(leak(crate::station_cmd::CommandServicesTable {
+            rail,
+            ..tables::STATION_COMMANDS
+        }));
+        for (index, xy) in [(251, 2), (252, 2), (253, 5), (254, 6)] {
+            depots.add_at(index, |d| d.xy = tile(xy));
+        }
+        let (mut savegame_type, mut ttdp_version) = (SavegameType::SGT_TTD, 0);
+        let services = OldLoaderServices {
+            load_ttd_main: unused_main,
+            load_tto_main: unused_main,
+            clock: std::ptr::null(),
+            savegame_type: &raw mut savegame_type,
+            shared: &raw const shared,
+            town_commands: std::ptr::null(),
+            ttdp_version: &raw mut ttdp_version,
+        };
+        let mut state = reading(&services, &[0]);
+        openttd_rust_oldloader_fix_ttd_depots(&raw mut state);
+        crate::newgrf_airport::exchange(saved);
+        assert!(iterate_depots().map(|d| d.index().base()).eq([251, 253]));
+    }
+
     /// The tables a deletion reads: an industry of no size reaches nothing else in them.
     fn deletion_table(
         shared: &'static crate::services::Services,
@@ -2382,7 +3186,7 @@ mod tests {
     /// An industry of a TTO savegame, of town 7.
     fn tto_industry([waiting, r#type, colour]: [u8; 3], tile: u16) -> Vec<u8> {
         let mut data = tile.to_le_bytes().to_vec();
-        data.extend(7_u32.to_le_bytes()); // town
+        data.extend((0x264 + 78 * 7_u32).to_le_bytes()); // town
         data.extend([0, 3, 0xEE, 0xEE]); // w, h, produced_cargo
         data.extend([waiting, waiting + 1, 31, 32]); // waiting, rate
         data.extend([0xEE, 0xEE, 0xEE, 16]); // accepts_cargo, prod_level
@@ -2407,9 +3211,6 @@ mod tests {
         extern "C" fn calendar_units(_: bool) -> bool {
             false
         }
-        extern "C" fn remap_town(town: u32, fallback: u32) -> *mut crate::town_type::TownHandle {
-            std::ptr::without_provenance_mut((town * 1000 + fallback) as usize)
-        }
         extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
             unreachable!()
         }
@@ -2421,6 +3222,8 @@ mod tests {
         );
         crate::window_func::testing::take();
         let _industries = crate::industry::record::fixture::TestIndustries::new();
+        let towns = crate::town::record::fixture::TestTowns::new();
+        let town = towns.add_at(7, |_| {});
         let shared = crate::test_kit::leak(crate::services::Services {
             sprite_groups: super::super::test_codec::test_sprite_groups,
             ..crate::services::fixture(std::ptr::null_mut(), no_random)
@@ -2436,9 +3239,9 @@ mod tests {
             load_ttd_main: unused_main,
             load_tto_main: unused_main,
             clock: &raw const clock,
-            remap_town,
             savegame_type: &raw mut savegame_type,
             shared,
+            town_commands: std::ptr::null(),
             ttdp_version: &raw mut ttdp_version,
         };
         let year = crate::timer_game_economy::convert_date_to_ymd(
@@ -2475,11 +3278,7 @@ mod tests {
                 let i = unsafe { &*i };
                 assert_eq!((i.location.h, i.prod_level, i.counter), (3, 16, 77));
                 assert_eq!((i.last_prod_year, i.accepted.len()), (year, 3));
-                assert_eq!(
-                    i.town.addr(),
-                    7000 + i.location.tile.base() as usize,
-                    "the town of the record or the closest to the tile"
-                );
+                assert_eq!(i.town, town, "the town of the record");
                 let p = &i.produced[1];
                 assert_eq!((i.produced.len(), p.rate), (2, 32));
                 let month = |n: usize| (p.history[n].production, p.history[n].transported);
@@ -2639,9 +3438,9 @@ mod tests {
                 load_ttd_main: unused_main,
                 load_tto_main: unused_main,
                 clock: &raw const clock,
-                remap_town: crate::test_tables::unreachable2,
                 savegame_type: &raw mut savegame_type,
                 shared: self.shared,
+                town_commands: std::ptr::null(),
                 ttdp_version: &raw mut ttdp_version,
             };
             let mut state = reading(&services, &[0]);
