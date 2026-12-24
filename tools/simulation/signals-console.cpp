@@ -6,6 +6,7 @@
  */
 
 /** @file signals-console.cpp Rail and signal commands on real maps. */
+#include "stdafx.h"
 #include "console_internal.h"
 #include "vehicle-record-fixture.hpp"
 #include "console_func.h"
@@ -16,6 +17,7 @@
 #include "core/random_func.hpp"
 #include "depot_base.h"
 #include "station_base.h"
+#include "train.h"
 #include "tunnelbridge_map.h"
 #include "company_base.h"
 #include "clear_map.h"
