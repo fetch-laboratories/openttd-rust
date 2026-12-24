@@ -356,9 +356,6 @@ mod tests {
     extern "C" fn zero_random(_: *mut c_void) -> u32 {
         0
     }
-    extern "C" fn town_index(_: u32) -> u16 {
-        0
-    }
     extern "C" fn catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
     }
@@ -447,10 +444,6 @@ mod tests {
         });
         let construction = crate::test_kit::leak(ConstructionServices {
             clear_tile: crate::test_tables::unreachable2,
-            make_industry: crate::test_tables::unreachable5,
-            set_construction_counter: crate::test_tables::unreachable2,
-            set_construction_stage: crate::test_tables::unreachable2,
-            translated_gfx: crate::test_tables::unreachable1,
         });
         let transaction = crate::test_kit::leak(TransactionServices {
             set_company: crate::test_tables::unreachable1,
@@ -501,7 +494,6 @@ mod tests {
             settings: &SETTINGS,
             station_catchment: catchment,
             sprite_groups,
-            town_index,
             ..crate::services::fixture(ptr::null_mut(), zero_random)
         });
         CATCHMENT.set(crate::test_kit::leak(crate::station::CatchmentServices {

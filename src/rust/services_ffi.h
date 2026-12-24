@@ -42,12 +42,10 @@ const OpenTTDEnvironmentServices &GetRustEnvironmentServices() noexcept;
 /* The tables C++ fills for Rust are defined in shared_services_table.h, which only the C++ that fills or calls them includes. */
 struct OpenTTDSharedServices;
 struct OpenTTDRandomServices;
-struct OpenTTDRailMapServices;
 extern const OpenTTDSharedServices _rust_shared_services;
 struct OpenTTDSubsidyServices;
 const OpenTTDSubsidyServices &GetRustSubsidyServices() noexcept;
 inline const OpenTTDSubsidyServices *RustSubsidyServices() noexcept { return &GetRustSubsidyServices(); }
 const OpenTTDSharedServices &GetRustSharedServices() noexcept;
 const OpenTTDRandomServices &GetRustRandomServices() noexcept;
-const OpenTTDRailMapServices &GetRustRailMapServices() noexcept;
 #endif /* RUST_SERVICES_FFI_H */

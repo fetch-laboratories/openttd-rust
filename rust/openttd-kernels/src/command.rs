@@ -479,7 +479,6 @@ fn internal_execute_validate_test_and_prep_exec(
 fn update_signals_in_buffer(s: &CommandServices) {
     crate::signal::Context {
         shared: s.shared,
-        rail: s.rail_map,
         native: s.signals,
     }
     .update_signals_in_buffer();

@@ -193,8 +193,8 @@ enum Event {
     SetCompany { company: CompanyID, queued: u32 },
     /// A run of the landscape command's clear, with the current company of that run.
     Clear { tile: TileIndex, company: CompanyID },
-    /// `DoClearSquare`'s `MakeClear` of the tile: the executed clear's body, which the
-    /// clear-ground procedure reaches only under `DoCommandFlag::Execute`.
+    /// `DoClearSquare`'s redraw of the tile that `MakeClear` made clear: the executed clear's
+    /// body, which the clear-ground procedure reaches only under `DoCommandFlag::Execute`.
     Cleared(TileIndex),
 }
 
@@ -226,24 +226,8 @@ extern "C" fn set_current_company(company: u8) {
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     static WATER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *WATER.get_or_init(|| {
-        extern "C" fn unused1(_: u32) {
-            panic!("unexpected clear service");
-        }
-        extern "C" fn unused2(_: u32, _: u32) {
-            panic!("unexpected clear service");
-        }
-        let clear = leak(crate::ground::ClearServices {
-            set_counter: unused2,
-            clear_snow: unused1,
-            make_clear,
-            set_field: unused2,
-        });
-        ptr::from_ref(leak(crate::water::WaterServices {
-            clear,
-            ..crate::water::fixture()
-        })) as usize
-    }) as *const crate::water::WaterServices
+    *WATER.get_or_init(|| ptr::from_ref(leak(crate::water::fixture())) as usize)
+        as *const crate::water::WaterServices
 }
 /// The tile the test's landscape command clears.
 fn clearing() -> TileIndex {
@@ -281,20 +265,23 @@ extern "C" fn landscape_expense_money(cost: *mut CommandCost, expense: u8, _: i6
     );
     (crate::test_kit::FAKE_COMMAND_COSTS.expense_money)(cost, expense, 0);
 }
-/// `MakeClear` of the executed clear's `DoClearSquare`. It records the clear and releases the
-/// disasters targeting industry 7, as an industry deletion nested in the executed clear would.
+/// `MarkTileDirtyByTile` of the executed clear's `DoClearSquare`, right after its `MakeClear`,
+/// which gives the tile to nobody. It records the clear and releases the disasters targeting
+/// industry 7, as an industry deletion nested in the executed clear would.
 #[expect(unsafe_code, reason = "reads the shared table")]
-extern "C" fn make_clear(tile: u32, _: crate::clear_map::ClearGround, _: u32) {
-    event(Event::Cleared(TileIndex::from_base(tile)));
+extern "C" fn mark_dirty(tile: u32) {
+    let tile = TileIndex::from_base(tile);
     // SAFETY: The test's shared table outlives the command.
     let shared = unsafe { &*SHARED_TABLE.get() };
+    let world = crate::map_func::World::new(shared);
+    assert!(world.is_tile_type(tile, TileType::MP_CLEAR));
+    assert!(world.is_tile_owner(tile, Owner::OWNER_NONE));
+    event(Event::Cleared(tile));
     super::release_disasters_targeting_industry(
         shared,
         crate::industry_type::IndustryID::from_base(7),
     );
 }
-/// `MarkTileDirtyByTile`: no viewport.
-extern "C" fn nothing1(_: u32) {}
 /// The blocks queued in the signal buffer's global set.
 #[expect(
     unsafe_code,
@@ -345,7 +332,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     IDENTITY.set(identity);
     shared.company_identity = company_identity;
     shared.water_services = water_services;
-    shared.mark_dirty = nothing1;
+    shared.mark_dirty = mark_dirty;
     shared.vehicle_next = vehicle_next;
     let mut movement_world = crate::test_tables::SHARED;
     movement_world.map = fixture::statics();

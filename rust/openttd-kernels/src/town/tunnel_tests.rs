@@ -22,12 +22,11 @@ const ORACLE: &str = include_str!("tunnel-oracle.txt");
 const TOWN: u32 = 17;
 const START: u32 = 512 * 1024 + 512;
 
-/// One fixture tile; absent tiles read as the default.
+/// One fixture tile; absent tiles read as the default. An `MP_CLEAR` tile with `roads` is the
+/// approach road; a tile that is not `valid` is `MP_VOID` in place.
 #[derive(Clone, Copy)]
 struct Tile {
     kind: TileType,
-    slope: u32,
-    z: u32,
     roads: u32,
     stop: u32,
     facing: u32,
@@ -36,8 +35,6 @@ struct Tile {
 }
 const DEFAULT_TILE: Tile = Tile {
     kind: TileType::MP_CLEAR,
-    slope: 0,
-    z: 4,
     roads: 0,
     stop: 0,
     facing: 0,
@@ -51,6 +48,12 @@ struct World {
     direction: u32,
     population: u32,
     tiles: HashMap<u32, Tile>,
+    /// The distance of the first tile past the start at the start's height.
+    length: u32,
+    /// The slope of the start tile, where it is not the inclined one.
+    entrance: Option<u8>,
+    /// The slope of the tile at distance 2, where it is not the inclined one.
+    mountain: Option<u8>,
     /// The fixture's failing command: 0 road test, 1 tunnel test, 2 tunnel execute.
     failure: Option<u32>,
     allow_crossings: bool,
@@ -66,15 +69,6 @@ thread_local! {
 fn with<R>(f: impl FnOnce(&mut World) -> R) -> R {
     WORLD.with(|world| f(world.borrow_mut().as_mut().expect("fixture world")))
 }
-fn at(tile: u32) -> Tile {
-    if tile >= 1024 * 1024 || tile % 1024 == 1023 || tile / 1024 == 1023 {
-        return Tile {
-            valid: false,
-            ..DEFAULT_TILE
-        };
-    }
-    with(|w| w.tiles.get(&tile).copied().unwrap_or(DEFAULT_TILE))
-}
 fn offset(direction: u32) -> i32 {
     [-1, 1024, 1, -1024][direction as usize]
 }
@@ -89,9 +83,6 @@ fn trace(entry: [u32; 7]) {
     with(|w| w.trace.push(entry));
 }
 
-extern "C" fn map_log_x() -> u32 {
-    10
-}
 extern "C" fn road_info(id: u8) -> RoadChoice {
     trace([24, u32::from(id), 0, 0, 0, 0, 0]);
     RoadChoice {
@@ -118,20 +109,6 @@ extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     with(|w| w.draws += 1);
     0
 }
-extern "C" fn tile_valid(id: u32) -> bool {
-    at(id).valid
-}
-extern "C" fn tile_slope(id: u32) -> u8 {
-    at(id).slope as u8
-}
-extern "C" fn tile_z(id: u32) -> i32 {
-    at(id).z as i32
-}
-extern "C" fn road_bits(id: u32, road_tram: u8, straight: bool) -> u8 {
-    assert!(road_tram == 0 && straight);
-    at(id).roads as u8
-}
-
 fn build_road(
     _: *const crate::road_cmd::CommandContext,
     flags: DoCommandFlags,
@@ -153,6 +130,76 @@ fn build_road(
     with(|w| w.failure != Some(0))
 }
 
+/// The height of the start tile.
+const START_HEIGHT: u8 = 4;
+
+/// The two corners of the line of corners between the tiles at distance `line - 1` and `line`
+/// from the start, on the row of tiles the tunnel follows: the lower tile index first.
+fn line_corners(direction: u32, line: i32) -> [u32; 2] {
+    // The near line of a tile is on its northern side when the tunnel runs south.
+    let step = if offset(direction) > 0 {
+        line
+    } else {
+        1 - line
+    };
+    let along = offset(direction).abs();
+    let first = START.wrapping_add_signed(step * along);
+    [first, first + if along == 1 { 1024 } else { 1 }]
+}
+
+/// The corners of a tile of `slope` over `minimum`, as `[near, far]` lines in the tunnel's
+/// `direction`: a raised corner is one higher, or two in a steep slope.
+fn slope_lines(direction: u32, slope: u8, minimum: u8) -> [[u8; 2]; 2] {
+    let raised = if slope & Slope::SLOPE_STEEP.to_underlying() == 0 {
+        1
+    } else {
+        2
+    };
+    let corner = |bit: Slope| {
+        minimum
+            + if slope & bit.to_underlying() == 0 {
+                0
+            } else {
+                raised
+            }
+    };
+    let (n, w) = (corner(Slope::SLOPE_N), corner(Slope::SLOPE_W));
+    let (e, s) = (corner(Slope::SLOPE_E), corner(Slope::SLOPE_S));
+    match direction {
+        0 => [[w, s], [n, e]],
+        1 => [[n, w], [e, s]],
+        2 => [[n, e], [w, s]],
+        _ => [[e, s], [n, w]],
+    }
+}
+
+/// The heights of the lines of corners from the start's near line on: the start line at the
+/// start's height and each of the next four one higher, so that every tile up to the fourth
+/// is inclined in the tunnel's direction and no tile before `length` has the start's height;
+/// then level; then the start's height past the near line of the tile at `length`.
+fn profile(w: &World) -> Vec<[u8; 2]> {
+    let mut lines: Vec<[u8; 2]> = (0..=w.length + 2)
+        .map(|line| [START_HEIGHT + u8::try_from(line.min(4)).unwrap(); 2])
+        .collect();
+    if let Some(slope) = w.entrance {
+        [lines[0], lines[1]] = slope_lines(w.direction, slope, START_HEIGHT);
+    }
+    if let Some(slope) = w.mountain {
+        let [near, far] = slope_lines(w.direction, slope, START_HEIGHT + 4);
+        // The tile past it is inclined after an even line, and steep after an uneven one.
+        let next = if far[0] == far[1] {
+            far[0] + 1
+        } else {
+            far[0].min(far[1]) + 2
+        };
+        (lines[2], lines[3], lines[4]) = (near, far, [next; 2]);
+    }
+    for line in &mut lines[w.length as usize + 1..] {
+        *line = [START_HEIGHT; 2];
+    }
+    lines
+}
+
 /// The fixture's map arrays, 1024 by 1024 tiles, and the tiles the last case wrote.
 type MapArrays = (
     Vec<crate::map_func::BaseTileLayout>,
@@ -170,9 +217,11 @@ thread_local! {
 /// an `MP_ROAD` tile, its `RoadTileType` (`RoadTileType::Depot` where `stop` is 3) and its
 /// depot facing in m5. An `MP_STATION` tile whose `stop` is 1 (drive-through) or 2 (bay) is a
 /// bus stop: `StationType::Bus` in m6, and its facing as the graphics in m5, offset by
-/// `GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET` for a drive-through stop. Every other field and tile
-/// stays zero.
-fn install_map(tiles: &HashMap<u32, Tile>) {
+/// `GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET` for a drive-through stop. The approach road is a normal
+/// `MP_ROAD` tile whose bits are in m5. The heights are the case's [`profile`]. Every other
+/// field and tile stays zero, at the start's height.
+fn install_map(w: &World) {
+    let tiles = &w.tiles;
     MAP.with(|map| {
         let (base, extended, written) = &mut *map.borrow_mut();
         if base.is_empty() {
@@ -185,7 +234,7 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
             });
             base.resize_with(1 << 20, || crate::map_func::BaseTileLayout {
                 r#type: TileType::MP_CLEAR.to_underlying() << 4,
-                height: 0,
+                height: START_HEIGHT,
                 m2: 0,
                 m1: 0,
                 m3: 0,
@@ -196,6 +245,7 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
         for index in written.drain(..) {
             base[index as usize].r#type = TileType::MP_CLEAR.to_underlying() << 4;
             base[index as usize].m5 = 0;
+            base[index as usize].height = START_HEIGHT;
             extended[index as usize].m6 = 0;
         }
         for (&index, tile) in tiles {
@@ -203,6 +253,14 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
                 continue;
             };
             fields.r#type = tile.kind.to_underlying() << 4;
+            if !tile.valid {
+                fields.r#type = TileType::MP_VOID.to_underlying() << 4;
+            }
+            if tile.roads != 0 {
+                fields.r#type = TileType::MP_ROAD.to_underlying() << 4;
+                fields.m5 =
+                    crate::road_map::RoadTileType::Normal.to_underlying() << 6 | tile.roads as u8;
+            }
             if tile.kind == TileType::MP_ROAD {
                 let road_tile_type = if tile.stop == 3 {
                     crate::road_map::RoadTileType::Depot
@@ -227,6 +285,13 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
             }
             written.push(index);
         }
+        for (line, heights) in profile(w).into_iter().enumerate() {
+            let corners = line_corners(w.direction, i32::try_from(line).unwrap());
+            for (corner, height) in corners.into_iter().zip(heights) {
+                base[corner as usize].height = height;
+                written.push(corner);
+            }
+        }
         crate::map_func::fixture::set(
             crate::map_func::TileTypeAllocation {
                 base: base.as_ptr(),
@@ -243,14 +308,13 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
 fn run(world: World) -> String {
     let population = world.population;
     let direction = world.direction;
-    install_map(&world.tiles);
+    install_map(&world);
     WORLD.with(|slot| *slot.borrow_mut() = Some(world));
     OWNER.with(|owner| {
         *owner.borrow_mut() = Town::default();
         owner.borrow_mut().cache.population = population;
     });
     let mut leaves = TOWN_LEAVES;
-    leaves.map_log_x = map_log_x;
     leaves.road_info = road_info;
     leaves.build_tunnel = build_tunnel;
     let mut services = SHARED;
@@ -260,10 +324,17 @@ fn run(world: World) -> String {
         ..crate::settings_type::SettingAddresses::NULL
     }));
     services.random = random;
-    services.tile_valid = tile_valid;
-    services.tile_slope = tile_slope;
-    services.tile_z = tile_z;
-    services.road_bits = road_bits;
+    // The heights give the slopes the case asks for.
+    let map = crate::map_func::World::new(&services);
+    for (distance, slope) in with(|w| [(0, w.entrance), (2, w.mountain)]) {
+        if let Some(slope) = slope {
+            let tile = with(|w| along(w, distance));
+            assert_eq!(
+                map.tile_slope(TileIndex::from_base(tile)).to_underlying(),
+                slope
+            );
+        }
+    }
     let mut engine = engine(&raw const leaves, &raw const services);
     engine.build_road = build_road;
     let t = TownID::from_base(TOWN as u16);
@@ -291,6 +362,9 @@ fn fixture(direction: u32, length: u32, mountain: bool) -> World {
         direction,
         population: 0,
         tiles: HashMap::new(),
+        length,
+        entrance: None,
+        mountain: None,
         failure: None,
         allow_crossings: true,
         trace: Vec::new(),
@@ -298,11 +372,6 @@ fn fixture(direction: u32, length: u32, mountain: bool) -> World {
         draws: 0,
     };
     tile(&mut w, -1).roads = 1 << (3 - direction);
-    for i in 0..=length {
-        let t = tile(&mut w, i as i32);
-        t.z = if i == 0 || i == length { 4 } else { 5 };
-        t.slope = [12, 6, 3, 9][direction as usize];
-    }
     if !mountain {
         tile(&mut w, 1).kind = TileType::MP_STATION;
     }
@@ -336,7 +405,11 @@ fn slope_cases(dir: u32) -> Vec<Case> {
     for slope in 0..32 {
         for (place, kind) in [(0, "entrance"), (2, "mountain")] {
             let mut w = fixture(dir, 4, true);
-            tile(&mut w, place).slope = slope;
+            *(if place == 0 {
+                &mut w.entrance
+            } else {
+                &mut w.mountain
+            }) = Some(slope);
             cases.push((format!("{kind}-slope={slope}"), w));
         }
     }
@@ -403,6 +476,16 @@ fn direction_cases(dir: u32) -> Vec<Case> {
     cases
 }
 
+/// Whether no map gives the slope of a case: a tile always has a corner at its lowest height,
+/// so not all four are raised, and a steep slope has a raised corner. The fixture's stub
+/// returned these slopes too.
+fn is_impossible(w: &World) -> bool {
+    [w.entrance, w.mountain]
+        .into_iter()
+        .flatten()
+        .any(|slope| matches!(slope, 15 | 16 | 31))
+}
+
 /// Every case of the fixture's `Run()`, in order, with its inputs.
 fn cases() -> Vec<Case> {
     (0..4)
@@ -431,12 +514,27 @@ fn tunnel_growth_matches_original_fixture_matrix() {
         crate::timer_game_calendar::CalendarYear::from_base(1950),
     );
     let oracle = oracle::parse(ORACLE);
-    let actual: Vec<_> = cases()
-        .into_iter()
-        .map(|(inputs, world)| (inputs, run(world)))
-        .collect();
+    let original = &oracle["tunnel"];
+    let (mut compared, mut skipped) = (0, Vec::new());
+    for (case, (inputs, world)) in cases().into_iter().enumerate() {
+        if is_impossible(&world) {
+            skipped.push(inputs);
+            continue;
+        }
+        assert_eq!(Some(run(world).as_str()), original.case(case), "{inputs}");
+        compared += 1;
+    }
     crate::type_registry::exchange_roadtypes_road(saved_mask);
     crate::timer_game_common::set_calendar_date(saved_date);
     crate::timer_game_common::set_calendar_year(saved_year);
-    assert_eq!(oracle::check(&oracle, "tunnel", actual), 1508);
+    // The rows without an input a map can give: three slopes, two places, four directions.
+    let impossible: Vec<String> = (0..4)
+        .flat_map(|dir| {
+            [15, 16, 31].into_iter().flat_map(move |slope| {
+                ["entrance", "mountain"].map(|kind| format!("{kind}-slope={slope} dir={dir}"))
+            })
+        })
+        .collect();
+    assert_eq!(skipped, impossible);
+    assert_eq!((compared, original.len()), (1484, 1508));
 }
