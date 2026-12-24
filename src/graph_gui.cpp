@@ -1883,7 +1883,7 @@ struct TownCargoGraphWindow : BaseCargoGraphWindow {
 	CargoTypes GetCargoTypes(WindowNumber window_number) const override
 	{
 		CargoTypes cargo_types{};
-		const Town *t = Town::Get(window_number);
+		const Town *t = _town_pool.Get(window_number);
 		for (const auto &s : t->supplied) {
 			if (IsValidCargoType(s.cargo)) SetBit(cargo_types, s.cargo);
 		}
@@ -1920,7 +1920,7 @@ struct TownCargoGraphWindow : BaseCargoGraphWindow {
 		this->year = yr;
 		this->month = mo;
 
-		const Town *t = Town::Get(this->window_number);
+		const Town *t = _town_pool.Get(this->window_number);
 
 		this->data.clear();
 		for (const auto &s : t->supplied) {
@@ -1941,8 +1941,8 @@ struct TownCargoGraphWindow : BaseCargoGraphWindow {
 			transported.dash = 2;
 
 			FillFromHistory<GRAPH_NUM_MONTHS>(s.history, t->valid_history, *this->scales[this->selected_scale].history_range,
-				Filler{{produced}, &Town::SuppliedHistory::production},
-				Filler{{transported}, &Town::SuppliedHistory::transported});
+				Filler{{produced}, &TownSuppliedHistory::production},
+				Filler{{transported}, &TownSuppliedHistory::transported});
 		}
 
 		this->SetDirty();

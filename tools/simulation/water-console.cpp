@@ -69,7 +69,7 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 	Backup<CompanyID> local(_local_company, CompanyID(1));
 	TileIndex tile = TileXY(40, 40);
 	/* Captured-owner checks intentionally differ from the tile's owner. */
-	MakeRoadNormal(tile, ROAD_X, ROADTYPE_ROAD, INVALID_ROADTYPE, (*Town::Iterate().begin())->index, OWNER_TOWN, OWNER_NONE);
+	MakeRoadNormal(tile, ROAD_X, ROADTYPE_ROAD, INVALID_ROADTYPE, (*Towns().Iterate().begin())->index, OWNER_TOWN, OWNER_NONE);
 	for (CompanyID viewer : {CompanyID(0), CompanyID(1)}) {
 		_local_company = viewer;
 		for (Owner captured : {Owner(0), Owner(1), OWNER_TOWN}) for (TileIndex at : {TileIndex{0}, tile}) {

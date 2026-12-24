@@ -19,6 +19,7 @@
 #include "../strings_func.h"
 #include "../misc/history_func.hpp"
 #include "../rust/house_ffi.h"
+#include "../rust/session_ffi.h"
 
 #include "../safeguards.h"
 
@@ -67,7 +68,7 @@ public:
 			/* Ignore empty statistics. */
 			if (cargo_stat.new_act == 0 && cargo_stat.new_max == 0 && cargo_stat.old_act == 0 && cargo_stat.old_max == 0) continue;
 
-			auto &s = t->supplied.emplace_back(static_cast<CargoType>(i));
+			auto &s = *openttd_rust_town_supplied_emplace_back(t, static_cast<CargoType>(i));
 			s.history[LAST_MONTH].production = cargo_stat.old_max;
 			s.history[LAST_MONTH].transported = cargo_stat.old_act;
 			s.history[THIS_MONTH].production = cargo_stat.new_max;
@@ -76,15 +77,15 @@ public:
 	}
 };
 
-class SlTownSuppliedHistory : public DefaultSaveLoadHandler<SlTownSuppliedHistory, Town::SuppliedCargo> {
+class SlTownSuppliedHistory : public DefaultSaveLoadHandler<SlTownSuppliedHistory, TownSuppliedCargo> {
 public:
 	static inline const SaveLoad description[] = {
-		 SLE_VAR(Town::SuppliedHistory, production, SLE_UINT32),
-		 SLE_VAR(Town::SuppliedHistory, transported, SLE_UINT32),
+		 SLE_VAR(TownSuppliedHistory, production, SLE_UINT32),
+		 SLE_VAR(TownSuppliedHistory, transported, SLE_UINT32),
 	};
 	static inline const SaveLoadCompatTable compat_description = {};
 
-	void Save(Town::SuppliedCargo *p) const override
+	void Save(TownSuppliedCargo *p) const override
 	{
 		SlSetStructListLength(p->history.size());
 
@@ -93,7 +94,7 @@ public:
 		}
 	}
 
-	void Load(Town::SuppliedCargo *p) const override
+	void Load(TownSuppliedCargo *p) const override
 	{
 		size_t len = SlGetStructListLength(p->history.size());
 
@@ -104,15 +105,26 @@ public:
 	}
 };
 
-class SlTownSupplied : public VectorSaveLoadHandler<SlTownSupplied, Town, Town::SuppliedCargo, UINT32_MAX, Town::SuppliedCargoes> {
+class SlTownSupplied : public DefaultSaveLoadHandler<SlTownSupplied, Town> {
 public:
 	inline static const SaveLoad description[] = {
-		SLE_VAR(Town::SuppliedCargo, cargo, SLE_UINT8),
+		SLE_VAR(TownSuppliedCargo, cargo, SLE_UINT8),
 		SLEG_STRUCTLIST("history", SlTownSuppliedHistory),
 	};
 	inline const static SaveLoadCompatTable compat_description = {};
 
-	Town::SuppliedCargoes &GetVector(Town *t) const override { return t->supplied; }
+	void Save(Town *t) const override
+	{
+		SlSetStructListLength(t->supplied.size());
+		for (auto &item : t->supplied) SlObject(&item, this->GetDescription());
+	}
+
+	void Load(Town *t) const override
+	{
+		for (size_t count = SlGetStructListLength(UINT32_MAX); count > 0; count--) {
+			SlObject(openttd_rust_town_supplied_emplace_back(t, INVALID_CARGO), this->GetLoadDescription());
+		}
+	}
 };
 
 class SlTownReceived : public DefaultSaveLoadHandler<SlTownReceived, Town> {
@@ -169,24 +181,33 @@ public:
 	}
 };
 
-static std::array<Town::SuppliedHistory, 2> _old_pass_supplied{};
-static std::array<Town::SuppliedHistory, 2> _old_mail_supplied{};
+static std::array<TownSuppliedHistory, 2> _old_pass_supplied{};
+static std::array<TownSuppliedHistory, 2> _old_mail_supplied{};
 
 struct TownTextSaveScope {
 	static inline EncodedString current;
 	EncodedString previous;
 	Town *town;
 	bool loading;
-	TownTextSaveScope(Town *town, bool loading) : previous(std::move(current)), town(town), loading(loading) { current = town->GetText(); }
-	~TownTextSaveScope() { if (this->loading) this->town->SetText(current); current = std::move(this->previous); }
+	TownTextSaveScope(Town *town, bool loading) : previous(std::move(current)), town(town), loading(loading) { current = town->text; }
+	~TownTextSaveScope() { if (this->loading) RustBytesAssign(this->town->text, RustEncodedBytes(current)); current = std::move(this->previous); }
 };
 struct TownNameSaveScope {
 	static inline std::string current;
 	std::string previous;
 	Town *town;
 	bool loading;
-	TownNameSaveScope(Town *town, bool loading) : previous(std::move(current)), town(town), loading(loading) { current = town->name.View(); }
-	~TownNameSaveScope() { if (this->loading) this->town->name = current; current = std::move(this->previous); }
+	TownNameSaveScope(Town *town, bool loading) : previous(std::move(current)), town(town), loading(loading) { current = RustBytesView(town->name); }
+	~TownNameSaveScope() { if (this->loading) RustBytesAssign(this->town->name, current); current = std::move(this->previous); }
+};
+/** The storage list as the vector the codec fills: indices after a load, pointers once fixed. */
+struct TownStorageSaveScope {
+	static inline std::vector<PersistentStorage *> current;
+	std::vector<PersistentStorage *> previous;
+	Town *town;
+	bool write_back;
+	TownStorageSaveScope(Town *town, bool write_back) : previous(std::move(current)), town(town), write_back(write_back) { current.assign(town->psa_list.begin(), town->psa_list.end()); }
+	~TownStorageSaveScope() { if (this->write_back) openttd_rust_town_psa_list_assign(this->town, current.data(), current.size()); current = std::move(this->previous); }
 };
 
 static const SaveLoad _town_desc[] = {
@@ -254,7 +275,7 @@ static const SaveLoad _town_desc[] = {
 	SLE_CONDVAR(Town, layout,                SLE_UINT8,                SLV_113, SL_MAX_VERSION),
 	SLE_CONDVAR(Town, valid_history, SLE_UINT64, SLV_TOWN_SUPPLY_HISTORY, SL_MAX_VERSION),
 
-	SLE_CONDREFVECTOR(Town, psa_list,        REF_STORAGE,              SLV_161, SL_MAX_VERSION),
+	SLEG_GENERAL("psa_list", SL_REFVECTOR, TownStorageSaveScope::current, REF_STORAGE, 0, SLV_161, SL_MAX_VERSION, 0),
 
 	SLEG_CONDSTRUCTLIST("supplied", SlTownOldSupplied,                 SLV_165, SLV_TOWN_SUPPLY_HISTORY),
 	SLEG_CONDSTRUCTLIST("supplied", SlTownSupplied,                    SLV_TOWN_SUPPLY_HISTORY, SL_MAX_VERSION),
@@ -269,10 +290,11 @@ struct CITYChunkHandler : ChunkHandler {
 	{
 		SlTableHeader(_town_desc);
 
-		for (Town *t : Town::Iterate()) {
+		for (Town *t : _town_pool.Iterate()) {
 			SlSetArrayIndex(t->index);
 			TownNameSaveScope name_scope(t, false);
 			TownTextSaveScope text_scope(t, false);
+			TownStorageSaveScope storage_scope(t, false);
 			SlObject(t, _town_desc);
 		}
 	}
@@ -284,19 +306,20 @@ struct CITYChunkHandler : ChunkHandler {
 		int index;
 
 		while ((index = SlIterateArray()) != -1) {
-			Town *t = new (TownID(index)) Town();
+			Town *t = MakeTownAtIndex(TownID(index));
 			{
 				TownNameSaveScope name_scope(t, true);
 				TownTextSaveScope text_scope(t, true);
+				TownStorageSaveScope storage_scope(t, true);
 				SlObject(t, slt);
 			}
 
 			if (IsSavegameVersionBefore(SLV_165)) {
 				/* Passengers and mail were always treated as slots 0 and 2 in older saves. */
-				auto &pass = t->supplied.emplace_back(0);
+				auto &pass = *openttd_rust_town_supplied_emplace_back(t, 0);
 				pass.history[LAST_MONTH] = _old_pass_supplied[LAST_MONTH];
 				pass.history[THIS_MONTH] = _old_pass_supplied[THIS_MONTH];
-				auto &mail = t->supplied.emplace_back(2);
+				auto &mail = *openttd_rust_town_supplied_emplace_back(t, 2);
 				mail.history[LAST_MONTH] = _old_mail_supplied[LAST_MONTH];
 				mail.history[THIS_MONTH] = _old_mail_supplied[THIS_MONTH];
 			}
@@ -315,9 +338,10 @@ struct CITYChunkHandler : ChunkHandler {
 	{
 		if (IsSavegameVersionBefore(SLV_161)) return;
 
-		for (Town *t : Town::Iterate()) {
+		for (Town *t : _town_pool.Iterate()) {
 			TownNameSaveScope name_scope(t, false);
 			TownTextSaveScope text_scope(t, false);
+			TownStorageSaveScope storage_scope(t, true);
 			SlObject(t, _town_desc);
 		}
 	}

@@ -7,6 +7,7 @@ use super::*;
 use crate::news_func::testing::Effect as News;
 use crate::news_func::testing::{Param, encoded};
 use crate::test_tables::{COMMANDS, COMPANY_IDENTITY, FINANCE, SHARED};
+use crate::town::record::fixture::TestTowns;
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
 
@@ -229,8 +230,6 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     shared.vehicle_next = vehicle_next;
     shared.map = crate::map_func::fixture::statics();
     shared.town_index = map_town_index;
-    shared.town_by_id = town_by_id;
-    shared.town_owner = town_owner;
     shared.station_commands = station_commands;
     let shared = leak(shared);
     let mut costs = crate::test_tables::COMMAND_COSTS;
@@ -261,9 +260,6 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     s.commands = commands;
     s.groups = leak(groups);
     s.capabilities = capabilities(shared);
-    s.authority = leak(crate::town::AuthorityServices {
-        town_index: authority_town_index,
-    });
     s.admin_update = admin_update;
     s.build_owner_legend = build_owner_legend;
     s.objects = object_services;
@@ -605,24 +601,8 @@ extern "C" fn map_town_index(tile: u32) -> u16 {
     assert_eq!(tile, 5);
     3
 }
-extern "C" fn town_by_id(id: u32) -> *mut crate::town_type::TownHandle {
-    assert_eq!(id, 3);
-    std::ptr::without_provenance_mut(64)
-}
-extern "C" fn town_owner(t: *const crate::town_type::TownHandle) -> *mut crate::town::State {
-    assert_eq!(t.addr(), 64);
-    TOWN.get()
-}
-extern "C" fn authority_town_index(t: *const crate::town_type::TownHandle) -> u16 {
-    assert_eq!(t.addr(), 64);
-    3
-}
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    static TOWN: Cell<*mut crate::town::State> = const { Cell::new(std::ptr::null_mut()) };
-}
 /// A 64x64 map whose tile 5 is a house of town 3, named by the town name generator 7.
-fn house_map() -> Vec<crate::map_func::BaseTileLayout> {
+fn house_map() -> (Vec<crate::map_func::BaseTileLayout>, TestTowns) {
     let mut base: Vec<_> = (0..4096)
         .map(|_| crate::map_func::BaseTileLayout {
             kind: 0,
@@ -644,11 +624,12 @@ fn house_map() -> Vec<crate::map_func::BaseTileLayout> {
         },
         6,
     );
-    let mut town = Box::new(crate::town::State::default());
-    town.simulation.townnametype = u16::try_from(SPECSTR_TOWNNAME_START.base() + 7).unwrap();
-    town.simulation.townnameparts = 0x55;
-    TOWN.set(Box::into_raw(town));
-    base
+    let towns = TestTowns::new();
+    towns.add_at(3, |t| {
+        t.townnametype = u16::try_from(SPECSTR_TOWNNAME_START.base() + 7).unwrap();
+        t.townnameparts = 0x55;
+    });
+    (base, towns)
 }
 
 /// `GenerateCompanyName` names an AI company after its closest town and launches its news:
@@ -713,8 +694,6 @@ fn generate_company_name_launches_an_ai_company() {
         };
         assert_eq!(news, expected, "ai {ai}");
     }
-    // SAFETY: Allocated by `house_map`.
-    drop(unsafe { Box::from_raw(TOWN.replace(std::ptr::null_mut())) });
 }
 
 extern "C" fn no_spec(_: u32) -> *const crate::company_manager_face::FaceSpec {

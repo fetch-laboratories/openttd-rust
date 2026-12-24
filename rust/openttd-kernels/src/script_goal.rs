@@ -157,7 +157,7 @@ pub(crate) fn is_valid_goal_destination(
             TileIndex::from_base(u32_of(destination)),
         ),
         GoalType::GT_INDUSTRY => is_valid_industry(IndustryID::from_base(u16_of(destination))),
-        GoalType::GT_TOWN => is_valid_town(s, TownID::from_base(u16_of(destination))),
+        GoalType::GT_TOWN => is_valid_town(TownID::from_base(u16_of(destination))),
         GoalType::GT_COMPANY => {
             script_company::resolve_company_id(
                 s.command.shared,

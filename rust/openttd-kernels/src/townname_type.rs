@@ -57,12 +57,11 @@ impl TownNameParams {
         clippy::cast_possible_truncation,
         reason = "TownNameParams(const Town *) stores SPECSTR_TOWNNAME_START to the uint16_t type (townname.cpp)"
     )]
-    pub(crate) unsafe fn from_town(t: &crate::town::State) -> Self {
-        let simulation = &t.simulation;
+    pub(crate) unsafe fn from_town(t: &crate::town::Town) -> Self {
         // by default, use supplied data
         let mut params = Self {
-            grfid: simulation.townnamegrfid,
-            r#type: simulation.townnametype,
+            grfid: t.townnamegrfid,
+            r#type: t.townnametype,
         };
         if params.grfid != 0
             // SAFETY: the module contract; the caller holds the game-state mutex.
@@ -85,7 +84,7 @@ impl TownNameParams {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_name_params_for_town(
     out: *mut TownNameParams,
-    town: *const crate::town::State,
+    town: *const crate::town::Town,
 ) {
     // SAFETY: the module contract: `out` is writable and `town` is live.
     unsafe {

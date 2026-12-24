@@ -3,8 +3,8 @@
 //! attempts, failure signs and bounded expansion. File reading, JSON parsing and
 //! each feature's typed extraction stay native; Rust asks for one feature at a
 //! time, so a malformed later feature leaves earlier towns founded and unexpanded.
-use super::State;
 use super::founding::{FoundingServices, TownLayout, TownSize};
+use super::{TOWN_POOL, Town};
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
 use crate::heightmap::HeightmapRotation;
@@ -181,8 +181,7 @@ impl ImportServices {
             Self::format_error();
             return;
         }
-        let shared = unsafe { &*self.shared };
-        let mut towns: Vec<(TownID, *mut State, u32)> = Vec::new();
+        let mut towns: Vec<(TownID, *mut Town, u32)> = Vec::new();
         let mut failed_towns: u32 = 0;
         let mut index = 0;
         // Iterate through towns and attempt to found them.
@@ -225,11 +224,7 @@ impl ImportServices {
                 failed_towns = failed_towns.wrapping_add(1);
                 continue;
             }
-            towns.push((
-                town_id,
-                (shared.town_owner_by_id)(u32::from(town_id.base())),
-                feature.population,
-            ));
+            towns.push((town_id, TOWN_POOL.get(town_id), feature.population));
         }
         // If we couldn't found a town (or multiple), display a message to the player with the number of failed towns.
         if failed_towns > 0 {

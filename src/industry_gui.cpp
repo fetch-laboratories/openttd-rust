@@ -600,7 +600,7 @@ public:
 	{
 		if (!confirmed) return;
 
-		if (Town::GetNumItems() == 0) {
+		if (_town_pool.GetNumItems() == 0) {
 			ShowErrorMessage(GetEncodedString(STR_ERROR_CAN_T_GENERATE_INDUSTRIES), GetEncodedString(STR_ERROR_MUST_FOUND_TOWN_FIRST), WL_INFO);
 		} else {
 			Backup<bool> old_generating_world(_generating_world, true);
@@ -707,7 +707,7 @@ public:
 
 		if (_game_mode == GM_EDITOR) {
 			/* Show error if no town exists at all */
-			if (Town::GetNumItems() == 0) {
+			if (_town_pool.GetNumItems() == 0) {
 				ShowErrorMessage(GetEncodedString(STR_ERROR_CAN_T_BUILD_HERE, indsp->name),
 					GetEncodedString(STR_ERROR_MUST_FOUND_TOWN_FIRST), WL_INFO, pt.x, pt.y);
 				return;

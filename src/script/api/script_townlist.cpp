@@ -15,7 +15,7 @@
 
 ScriptTownList::ScriptTownList(HSQUIRRELVM vm)
 {
-	ScriptList::FillList<Town>(vm, this);
+	ScriptList::FillList(vm, this, _town_pool.Iterate(), [](const Town *) { return true; });
 }
 
 ScriptTownEffectList::ScriptTownEffectList()

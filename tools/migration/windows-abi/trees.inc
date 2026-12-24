@@ -25,7 +25,6 @@ static uint32_t TreeRandom(void *) noexcept { return UINT32_MAX; }
 static const OpenTTDTreeServices tree_probe_services{
 	.add_count = TreeUnused<void, uint32_t, int32_t>,
 	.add_growth = TreeUnused<void, uint32_t, int32_t>,
-	.authority = nullptr,
 	.cos = [](float value) noexcept { return value; },
 	.make_clear = TreeUnused<void, uint32_t, uint8_t, uint32_t>,
 	.make_tree = [](uint32_t, uint8_t, uint32_t, uint8_t, uint8_t, uint32_t) noexcept { ++tree_probe.writes; },
@@ -34,7 +33,6 @@ static const OpenTTDTreeServices tree_probe_services{
 	.set_ground_density = TreeUnused<void, uint32_t, uint8_t, uint32_t>,
 	.set_growth = TreeUnused<void, uint32_t, uint8_t>,
 	.sin = [](float value) noexcept { return value; },
-	.town = nullptr,
 };
 static void Trees()
 {

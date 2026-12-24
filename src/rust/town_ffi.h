@@ -14,74 +14,43 @@
 #include <cstdint>
 #include "command_cost_ffi.h"
 #include <cstddef>
-struct OpenTTDTownHandle;
-struct OpenTTDTownState;
 struct Town;
+struct TownSuppliedCargo;
+struct PersistentStorage;
+struct RustPoolCore;
 struct CargoSpec;
-/** Pool IDs cross as their uint16_t wire value; native PoolID classes stay native. */
-struct OpenTTDTownRef { Town *shell; OpenTTDTownState *state; uint16_t id; };
-
 struct OpenTTDHouseServices;
-struct OpenTTDTownGrowthFields { uint16_t counter, rate; uint8_t funding, road, flags; };
-struct OpenTTDTownReceived { uint16_t old_max, new_max, old_act, new_act; };
-struct OpenTTDTownSimulationFields {
-	uint64_t valid_history;
-	uint32_t xy, num_houses, population, radius[5], goal[6];
-	int16_t ratings[15];
-	OpenTTDTownReceived received[6];
-	uint16_t noise_reached, time_until_rebuild, statues, have_ratings;
-	uint8_t unwanted[15], exclusivity, exclusive_counter;
-	bool larger_town;
-	uint8_t layout;
-	uint32_t townnamegrfid;
-	uint16_t townnametype;
-	uint32_t townnameparts;
-};
-struct OpenTTDTownSuppliedHistory { uint32_t production, transported; };
-struct OpenTTDTownSupplied { uint8_t cargo; OpenTTDTownSuppliedHistory history[61]; };
-struct OpenTTDTownSuppliedEntry { OpenTTDTownSupplied *entry; bool created; };
 struct OpenTTDTownSlots { void *data; size_t size; };
 using OpenTTDTownStationActivity = OpenTTDStationActivity;
 struct OpenTTDTownRoadChoice { int32_t introduction_date; uint16_t max_speed; bool town_build; };
-struct OpenTTDTownAuthorityServices;
 struct OpenTTDTownLeaves;
+struct OpenTTDTownCommandServices;
 /* Services are synchronous noexcept calls. No owner reference spans one. Commands
  * and bounded NewGRF resolution may reenter; ordinary gameplay does not throw.
  * Environmental failures and Rust panics abort. Save/load staging stays native. */
-uint32_t OpenTTDNextTownID(uint32_t from) noexcept;
-const OpenTTDTownAuthorityServices &GetRustTownAuthorityServices() noexcept;
 
 extern "C" {
 void openttd_rust_town_rebuild_index(const OpenTTDSharedServices *);
-const OpenTTDTownHandle *openttd_rust_town_calc_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
-const OpenTTDTownHandle *openttd_rust_town_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
-void openttd_rust_town_update_max_pass(const OpenTTDTownLeaves *, OpenTTDTownState *);
-uint8_t openttd_rust_town_radius_group(const OpenTTDTownState *, const OpenTTDSharedServices *, uint32_t);
+Town *openttd_rust_town_calc_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
+Town *openttd_rust_town_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
+void openttd_rust_town_update_max_pass(const OpenTTDTownLeaves *, Town *);
+uint8_t openttd_rust_town_radius_group(const Town *, const OpenTTDSharedServices *, uint32_t);
 const CargoSpec *openttd_rust_town_first_cargo(uint8_t);
 uint16_t openttd_rust_town_climate_mask(uint8_t);
-OpenTTDByteSpan openttd_rust_town_text(const OpenTTDTownState *);
-void openttd_rust_town_set_text(OpenTTDTownState *, OpenTTDByteSpan);
-OpenTTDByteSpan openttd_rust_town_name(const OpenTTDTownState *);
-void openttd_rust_town_set_name(OpenTTDTownState *, OpenTTDByteSpan);
-void openttd_rust_town_authority_station(const OpenTTDTownAuthorityServices *, const OpenTTDSharedServices *, const OpenTTDCommandCostServices *, OpenTTDCommandCost *, uint32_t, bool);
-void openttd_rust_town_authority_remove(const OpenTTDTownAuthorityServices *, const OpenTTDSharedServices *, const OpenTTDCommandCostServices *, OpenTTDCommandCost *, const OpenTTDTownHandle *, bool, uint8_t);
-void openttd_rust_town_update_radius(OpenTTDTownState *);
-uint32_t openttd_rust_town_world_population(const OpenTTDTownLeaves *);
-OpenTTDTownSimulationFields *openttd_rust_town_simulation(OpenTTDTownState *);
-OpenTTDTownSlots openttd_rust_town_supplied_view(OpenTTDTownState *);
-OpenTTDTownSuppliedEntry openttd_rust_town_supplied_entry(OpenTTDTownState *, uint8_t);
-size_t openttd_rust_town_supplied_find(const OpenTTDTownState *, uint8_t);
-uint8_t openttd_rust_town_percent_transported(const OpenTTDTownSuppliedHistory *);
-void openttd_rust_town_supplied_reserve(OpenTTDTownState *, size_t);
-OpenTTDTownSupplied *openttd_rust_town_supplied_insert(OpenTTDTownState *, size_t, uint8_t);
-OpenTTDTownSlots openttd_rust_town_id_counts(OpenTTDTownState *);
+void openttd_rust_town_authority_station(const OpenTTDSharedServices *, const OpenTTDCommandCostServices *, OpenTTDCommandCost *, uint32_t, bool);
+void openttd_rust_town_authority_remove(const OpenTTDSharedServices *, const OpenTTDCommandCostServices *, OpenTTDCommandCost *, const Town *, bool, uint8_t);
+void openttd_rust_town_update_radius(Town *);
+uint32_t openttd_rust_town_world_population();
 OpenTTDTownSlots openttd_rust_town_global_id_counts();
-OpenTTDTownSlots openttd_rust_town_class_counts(OpenTTDTownState *);
 void openttd_rust_town_rating_test(const OpenTTDSharedServices *, bool);
-void openttd_rust_town_change_rating(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, OpenTTDTownState *, uint32_t, uintptr_t, uint8_t, int32_t, int32_t, uint16_t);
-OpenTTDTownState *openttd_rust_town_new();
-void openttd_rust_town_destroy(OpenTTDTownState *);
-OpenTTDTownGrowthFields *openttd_rust_town_growth(OpenTTDTownState *);
+void openttd_rust_town_change_rating(const OpenTTDSharedServices *, Town *, uint8_t, int32_t, int32_t, uint16_t);
+RustPoolCore *openttd_rust_town_pool();
+OpenTTDByteSpan openttd_rust_town_cached_name(Town *);
+void openttd_rust_town_clear_cached_names();
+void openttd_rust_town_delete(Town *, const OpenTTDTownCommandServices *);
+Town *openttd_rust_town_new_at(uint16_t);
+void openttd_rust_town_psa_list_assign(Town *, PersistentStorage *const *, size_t);
+TownSuppliedCargo *openttd_rust_town_supplied_emplace_back(Town *, uint8_t);
 uint32_t openttd_rust_town_road_type(const OpenTTDTownLeaves *, const OpenTTDSharedServices *);
 }
 const OpenTTDTownLeaves &GetRustTownServices() noexcept;
