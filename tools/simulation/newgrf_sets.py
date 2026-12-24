@@ -126,6 +126,12 @@ def check(
         return
     if not any(line.endswith("NEWGRF-SETS ready") for line in run["log"]):
         raise RuntimeError("NewGRF set scenario AI did not finish building")
+    # Each set's GRF ID is the first part of its archive's name.
+    for path in GRFS:
+        if not any(
+            f"NEWGRF-SETS grf {path.split('-')[0]} true " in line for line in run["log"]
+        ):
+            raise RuntimeError(f"the NewGRF API does not list {path}")
     if run["snapshots"]:
         loaded = len(read_save(run["snapshots"][-1])["NGRF"]["elements"])
         if loaded != len(GRFS):

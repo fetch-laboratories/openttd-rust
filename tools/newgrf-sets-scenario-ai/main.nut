@@ -88,6 +88,10 @@ class MigrationNewGRFSets extends AIController {
 		local center = AITown.GetLocation(towns.Begin());
 		this.Rail(center, cargo.Begin());
 		this.Road(center, cargo.Begin());
+		/* The NewGRF API sees each set, by its GRF ID as people write it. */
+		foreach (id, unused in AINewGRFList()) {
+			print("NEWGRF-SETS grf " + format("%08x", id) + " " + AINewGRF.IsLoaded(id) + " " + AINewGRF.GetVersion(id) + " " + AINewGRF.GetName(id));
+		}
 		print("NEWGRF-SETS ready");
 		while (true) this.Sleep(1000);
 	}
