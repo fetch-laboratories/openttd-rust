@@ -152,7 +152,6 @@ fn for_each_industry_catchment_tile(
         return;
     }
 
-    // Check if this industry accepts or produces anything
     if !has_cargo(i) {
         return;
     }
@@ -197,6 +196,7 @@ pub(crate) fn script_tile_list_industry_accepting(
         &c,
         industry_id,
         radius,
+        // Check if this industry accepts anything
         industry::is_cargo_accepted,
         |i, radius, cur_tile| {
             // Only add the tile if it accepts the cargo (sometimes just 1 tile of an
@@ -239,6 +239,7 @@ pub(crate) fn script_tile_list_industry_producing(
         &Ctx::from_world(&w),
         industry_id,
         radius,
+        // Check if this industry produces anything
         industry::is_cargo_produced,
         |_, _, cur_tile| add_tile(&w, list, cur_tile),
     );

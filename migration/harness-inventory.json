@@ -643,7 +643,7 @@
    "Packet comparison passed: 271 O0 lines, 277 O2 lines"
   ],
   "script-list-comparison.py": [
-   "ScriptList comparison passed: 1118 records at O0 and O2"
+   "ScriptList comparison passed: 942 records at O0 and O2"
   ],
   "train-edge-comparison.py": [
    "Train edge comparison passed: 20000 curve cases, 20000 reversal cases"

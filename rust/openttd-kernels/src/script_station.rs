@@ -640,4 +640,4 @@ pub extern "C" fn openttd_rust_script_station_open_close_airport(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
