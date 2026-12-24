@@ -2864,6 +2864,33 @@ class ReviewerTests(unittest.TestCase):
                 json.loads(out)["task"],
             )
 
+    def test_all_accepted_reads_the_re_check_before_the_first_stage(self) -> None:
+        """The build-slot queue serves such a pull request first (#1357)."""
+
+        def accepted(**dispositions: str) -> bool:
+            reviews = [
+                review_start.Review(
+                    f"review-170-{stage}",
+                    stage,
+                    str(at),
+                    f"{self.URL}#{at}" if disposition else None,
+                    disposition or "unknown",
+                )
+                for at, (stage, disposition) in enumerate(dispositions.items())
+            ]
+            return review_start.all_accepted(reviews, review_start.FIRST_STAGE)
+
+        found = "findings to remediate"
+        self.assertTrue(accepted(behaviour="accepted", porting="accepted"))
+        self.assertFalse(accepted(behaviour="accepted"))
+        self.assertFalse(accepted(behaviour="accepted", porting=found))
+        first = {"behaviour": found, "porting": "accepted"}
+        self.assertTrue(accepted(**first, recheck="accepted"))
+        self.assertFalse(accepted(**first, recheck=found))
+        # Started and not reported yet.
+        done = {"behaviour": "accepted", "porting": "accepted"}
+        self.assertFalse(accepted(**done, recheck=""))
+
     def test_only_records_reviews_beside_an_open_re_check_are_past_limits(
         self,
     ) -> None:
