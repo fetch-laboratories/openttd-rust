@@ -5,15 +5,15 @@
 use super::super::chunks::RustChunkHandler;
 use super::super::descriptor::StructHandler;
 use super::super::test_codec::{
-    CH_SPARSE_TABLE, FILE_STRUCT, FILE_U8, FILE_U32, TestCodec, array, field, gamma,
+    CH_SPARSE_TABLE, FILE_STRUCT, FILE_U8, FILE_U16, FILE_U32, TestCodec, array, field, gamma,
 };
-use super::super::{OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion};
+use super::super::{OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadAction, SaveLoadVersion};
 use super::{SL_VEHICLE_SHIP, VEHS, append_packet, road_path, ship_path};
 use crate::cargo_storage::tests::{Packets, packets};
 use crate::cargo_storage::{CargoList, CargoPacket};
 use crate::cargopacket::CARGOPACKET_POOL;
 use crate::orders::Leaves;
-use crate::raw_field::write_field;
+use crate::raw_field::{read_field, write_field};
 use crate::services::{ByteSpan, Services};
 use crate::station_type::StationID;
 use crate::test_kit::{TestPool, leak};
@@ -230,6 +230,81 @@ fn ship_path_vector_loads_reversed_and_stays_for_older_saves() {
     });
     assert_eq!(loaded.status, Ok(()));
     assert_eq!(path(VehicleRef::of(older)), [13, 9, 0]);
+}
+
+/// A ship's path saves and loads element by element in the current format, each load changing
+/// only its own element. The trackdirs are those of the native path case this replaces.
+#[test]
+#[expect(unsafe_code, reason = "fills and reads the fixture ship's path")]
+fn a_ship_path_saves_and_loads_element_by_element() {
+    let vehicles = Vehicles::new();
+    let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+    let services = vehicles.services(&codec);
+    let expected = [Trackdir::INVALID_TRACKDIR, Trackdir::from_underlying(13)];
+    let made = VehicleRef::of(new_vehicle_at(
+        VehicleType::VEH_SHIP,
+        VehicleID::from_base(2),
+    ));
+    // SAFETY: The live ship's path, which nothing else reaches.
+    unsafe { (*ship_path(made)).extend(expected) };
+
+    let (status, bytes) = TestCodec::save_with(&services, &VEHS);
+    assert_eq!(status, Ok(()));
+    Vehicles::clear();
+    let loaded = TestCodec::load_with(&services, &VEHS, &bytes[4..]);
+    assert_eq!((loaded.status, loaded.unread), (Ok(()), 0));
+    // SAFETY: The loaded ship's path, which nothing changes while it is compared.
+    let path = unsafe { &*ship_path(vehicle(2).expect("loaded ship")) };
+    assert_eq!(*path, expected);
+}
+
+/// A chunk that ends inside a vehicle's struct fails the load, and the vehicle keeps the members
+/// and the path elements read before the end, as the original's loads in place leave them.
+#[test]
+#[expect(unsafe_code, reason = "reads the loaded vehicles' states and path")]
+fn a_failed_load_keeps_what_it_read() {
+    /// Load the one row `row`, cut off after its last byte.
+    fn load_cut(header: &[u8], row: &[u8]) -> Vehicles {
+        let vehicles = Vehicles::new();
+        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        // The row's length counts ten bytes that the file does not hold.
+        let whole = [row, &[0; 10]].concat();
+        let bytes = array(CH_SPARSE_TABLE, Some(header), &[&whole]);
+        let cut = &bytes[..bytes.len() - 11];
+        let loaded = TestCodec::load_with(&vehicles.services(&codec), &VEHS, cut);
+        assert_eq!(loaded.status, Err(SL_STATUS_CORRUPT));
+        vehicles
+    }
+
+    let fields: [(u8, &[u8]); 2] = [
+        (FILE_U16, b"animation_state"),
+        (FILE_U8, b"animation_substate"),
+    ];
+    let mut effect = row(1, VehicleType::VEH_EFFECT);
+    effect.extend([0, 31]);
+    let vehicles = load_cut(&header(b"effect", &fields), &effect);
+    let state = vehicle(1).expect("loaded vehicle").effect();
+    assert_eq!(read_field!(state, animation_state), 31);
+    assert_eq!(read_field!(state, animation_substate), 0);
+    drop(vehicles);
+
+    let mut header = header(b"roadveh", &[(FILE_U8, b"state"), (FILE_STRUCT, b"path")]);
+    header.extend(field(FILE_U8, b"trackdir"));
+    header.extend(field(FILE_U32, b"tile"));
+    header.push(0);
+    let mut road = row(1, VehicleType::VEH_ROAD);
+    road.push(7);
+    road.extend(gamma(2));
+    road.extend([1, 0, 0, 0, 17, 9]); // One element and the next one's trackdir.
+    let _vehicles = load_cut(&header, &road);
+    let v = vehicle(1).expect("loaded vehicle");
+    assert_eq!(read_field!(v.road(), fields.state), 7);
+    // SAFETY: The loaded vehicle's path, which nothing changes while it is read.
+    let path: Vec<_> = unsafe { &*road_path(v) }
+        .iter()
+        .map(|element| (element.trackdir, element.tile))
+        .collect();
+    assert_eq!(path, [(1, 17), (9, TileIndex::INVALID_TILE.base())]);
 }
 
 /// The packets of `v`'s list, in order.
