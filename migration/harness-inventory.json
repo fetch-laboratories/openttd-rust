@@ -592,7 +592,7 @@
  ],
  "comparisons": {
   "admin-conversion-comparison.py": [
-   "Admin conversion comparison passed: 27 O0 records, 27 O2 records"
+   "Admin conversion comparison passed: 30 O0 records, 30 O2 records"
   ],
   "auth-comparison.py": [
    "Authentication comparison passed: 18 public cases, 2544 mixed endpoint records"
