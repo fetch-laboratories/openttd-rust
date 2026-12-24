@@ -62,7 +62,6 @@ static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.append_station = [](void *next_station, uint16_t station) noexcept { static_cast<std::vector<StationID> *>(next_station)->push_back(StationID(station)); },
 	.base = &GetRustVehicleServices(),
 	.delete_list = [](NativeOrderList *list) noexcept { delete reinterpret_cast<OrderList *>(list); },
-	.get_vehicle_cannot_use_station_reason = [](OpenTTDVehicle *v, const OpenTTDBaseStation *st) noexcept -> uint32_t { return GetVehicleCannotUseStationReason(VehicleOf(v), static_cast<const Station *>(st->shell)); },
 	.invalidate_vehicle_order = [](OpenTTDVehicle *v, int32_t data) noexcept { InvalidateVehicleOrder(VehicleOf(v), data); },
 	.list_can_allocate_item = []() noexcept -> uint8_t { return OrderList::CanAllocateItem(); },
 	.list_index = [](const NativeOrderList *list) noexcept { return reinterpret_cast<const OrderList *>(list)->index.base(); },
@@ -126,14 +125,6 @@ void Order::MakeLoading(bool ordered)
 }
 
 /**
- * Makes this order a Dummy order.
- */
-void Order::MakeDummy()
-{
-	openttd_rust_order_dummy(this);
-}
-
-/**
  * Makes this order an conditional order.
  * @param order the order to jump to.
  */
@@ -149,16 +140,6 @@ void Order::MakeConditional(VehicleOrderID order)
 void Order::MakeImplicit(StationID destination)
 {
 	openttd_rust_order_implicit(this, destination.base());
-}
-
-/**
- * Make this depot/station order also a refit order.
- * @param cargo   the cargo type to change to.
- * @pre IsType(OT_GOTO_DEPOT) || IsType(OT_GOTO_STATION).
- */
-void Order::SetRefit(CargoType cargo)
-{
-	openttd_rust_order_refit(this, cargo);
 }
 
 /**
@@ -199,16 +180,6 @@ void InvalidateVehicleOrder(const Vehicle *v, int data)
 void OrderList::Initialize(Vehicle *v)
 {
 	openttd_rust_list_init(this->record.get(), RustVehicle(v));
-}
-
-/**
- * Free a complete order chain.
- * @param keep_orderlist If this is true only delete the orders, otherwise also delete the OrderList.
- * @note do not use on "current_order" vehicle orders!
- */
-void OrderList::FreeChain(bool keep_orderlist)
-{
-	openttd_rust_list_free(this->record.get(), keep_orderlist, &_rust_orders_leaves);
 }
 
 /**
@@ -396,20 +367,6 @@ void RemoveOrderFromAllVehicles(OrderType type, DestinationID destination, bool 
 	openttd_rust_remove_destination(type, destination.base(), hangar, &GetRustOrdersLeaves());
 }
 
-
-/**
- * Delete all orders from a vehicle
- * @param v                   Vehicle whose orders to reset
- * @param keep_orderlist      If true, do not free the order list, only empty it.
- * @param reset_order_indices If true, reset cur_implicit_order_index and cur_real_order_index
- *                            and cancel the current full load order (if the vehicle is loading).
- *                            If false, _you_ have to make sure the order indices are valid after
- *                            your messing with them!
- */
-void DeleteVehicleOrders(Vehicle *v, bool keep_orderlist, bool reset_order_indices)
-{
-	openttd_rust_delete_vehicle_orders(RustVehicle(v), keep_orderlist, reset_order_indices, &GetRustOrdersLeaves());
-}
 
 /**
  * Clamp the service interval to the correct min/max. The actual min/max values

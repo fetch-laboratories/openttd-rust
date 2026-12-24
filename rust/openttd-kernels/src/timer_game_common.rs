@@ -1024,6 +1024,18 @@ pub unsafe extern "C" fn openttd_rust_clock_disaster_daily(
     }
     1
 }
+/// `_economy_vehicles_yearly` (`vehicle.cpp`), on its registered context.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "the registered context")]
+pub unsafe extern "C" fn openttd_rust_clock_vehicles_yearly(
+    context: *const c_void,
+    _: *mut ConsoleException,
+) -> u8 {
+    // SAFETY: The module's contract: the context is the registration's table.
+    let vs = unsafe { &*context.cast::<crate::vehicle::VehicleServices>() };
+    crate::vehicle::lifecycle::economy_vehicles_yearly(vs);
+    1
+}
 /// `_economy_companies_monthly` (`economy.cpp`), on its registered context.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the registered context and the owner's entry")]

@@ -607,8 +607,8 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 		Station *station = Station::From(st);
 		for (CargoType c : {1, 0}) { StationNeed(FixtureCanAllocatePackets(), __LINE__); FIXTURE_NEW_CARGO(station, c).Append(FixtureNewPacket(st->index, 7, Source{FIXTURE_FIELD(st, town)->index, SourceType::Town}), StationID::Invalid()); }
 		StationNeed(root() == 17, __LINE__);
-		FIXTURE_CARGO(station, 0).Truncate(); StationNeed(root() == 23, __LINE__);
-		FIXTURE_CARGO(station, 1).Truncate(); StationNeed(root() == 13, __LINE__);
+		FixtureTruncateCargo(FIXTURE_CARGO(station, 0)); StationNeed(root() == 23, __LINE__);
+		FixtureTruncateCargo(FIXTURE_CARGO(station, 1)); StationNeed(root() == 13, __LINE__);
 	}
 	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, nullptr); StationNeed(root() == 1, __LINE__);
 	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
@@ -675,7 +675,7 @@ static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
 	if (!waypoint) {
 		auto &&cargo = FIXTURE_NEW_CARGO(Station::From(st), 1); StationNeed(FixtureCanAllocatePackets(), __LINE__); cargo.Append(FixtureNewPacket(st->index, 1, Source{FIXTURE_FIELD(st, town)->index, SourceType::Town}), StationID::Invalid());
 		TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::CargoTaken, 0);
-		StationNeed(FIXTURE_FIELD(st, waiting_random_triggers).Test(StationRandomTrigger::CargoTaken) && std::ranges::equal(_random.state, before.state), __LINE__); cargo.Truncate();
+		StationNeed(FIXTURE_FIELD(st, waiting_random_triggers).Test(StationRandomTrigger::CargoTaken) && std::ranges::equal(_random.state, before.state), __LINE__); FixtureTruncateCargo(cargo);
 	}
 	FIXTURE_FIELD(st, waiting_random_triggers) = {}; FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
 	FixtureDelete(publication); FixtureDelete(upper); FixtureDelete(lower);
@@ -1256,11 +1256,11 @@ static bool StationCommands(std::span<std::string_view> args)
 			remove(tile(14, 10));
 			StationRoadStops("x-ends");
 			/* Leaving through deletion, then the last tile of a line. */
-			delete buses[3];
+			FIXTURE_DELETE(buses[3]);
 			remove(tile(20, 12));
 			remove(tile(20, 10));
 			StationRoadStops("y-ends");
-			delete buses[2];
+			FIXTURE_DELETE(buses[2]);
 			remove(tile(20, 11));
 			StationRoadStops("y-last");
 			/* Bays: first bay, busy refusal, second bay, full refusal. */
@@ -1277,12 +1277,8 @@ static bool StationCommands(std::span<std::string_view> args)
 			StationRoadEnter(buses[6], tile(24, 4), DIR_SW, TRACKDIR_X_SW);
 			StationRoadStops("bays-full");
 			/* Free bay 1, then admit the previously refused vehicle into it. */
-#ifdef WITH_RUST
-			openttd_rust_road_stop_leave(&GetRustSharedServices(), RustVehicle(buses[5]), buses[5]->GetRustState());
-#else
-			bay->Leave(buses[5]);
-#endif
-			delete buses[5];
+			FixtureLeaveStop(bay, buses[5]);
+			FIXTURE_DELETE(buses[5]);
 			StationRoadStops("bays-freed");
 			StationRoadEnter(buses[6], tile(24, 4), DIR_SW, TRACKDIR_X_SW);
 			StationRoadStops("bays-reused");

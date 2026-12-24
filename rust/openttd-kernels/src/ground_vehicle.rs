@@ -66,6 +66,27 @@ pub(crate) fn set_engine(mut subtype: u8) -> u8 {
         GroundVehicleSubtypeFlags::GVSF_ENGINE.to_underlying(),
     )
 }
+/// `ClearEngine`: clear engine status.
+pub(crate) fn clear_engine(mut subtype: u8) -> u8 {
+    clr_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_ENGINE.to_underlying(),
+    )
+}
+/// `ClearMultiheaded`: clear multiheaded engine property.
+pub(crate) fn clear_multiheaded(mut subtype: u8) -> u8 {
+    clr_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_MULTIHEADED.to_underlying(),
+    )
+}
+/// `SetWagon`: set a vehicle to be a wagon.
+pub(crate) fn set_wagon(mut subtype: u8) -> u8 {
+    set_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_WAGON.to_underlying(),
+    )
+}
 /// `SetFreeWagon`: set a vehicle as a free wagon.
 pub(crate) fn set_free_wagon(mut subtype: u8) -> u8 {
     set_bit8(
@@ -273,7 +294,6 @@ pub struct Services {
     pub rail_type: extern "C" fn(u32) -> RailType,
     pub steepness: extern "C" fn(VehicleType) -> u32,
     pub viewport: extern "C" fn(VehicleRef, bool, bool),
-    pub base_crash: extern "C" fn(VehicleRef, bool) -> u32,
 }
 impl Services {
     fn shared(&self) -> &'static crate::services::Services {
@@ -1302,7 +1322,7 @@ pub(crate) fn crash(s: &Services, v: VehicleRef, flooded: bool) -> u32 {
     } else {
         witness::GROUND_CRASH
     });
-    (s.base_crash)(v, flooded)
+    crate::vehicle::lifecycle::crash(v, s.vehicle)
 }
 
 /// `GroundVehicle::UpdateInclination`.
@@ -1405,13 +1425,6 @@ pub unsafe extern "C" fn openttd_rust_ground_power_changed(s: *const Services, v
 /// # Safety
 /// Services and shell must remain live under the game-state mutex.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ground_cargo_changed(s: *const Services, v: VehicleRef) {
-    // SAFETY: immutable native table lives for the synchronous entry.
-    cargo_changed(unsafe { &*s }, v);
-}
-/// # Safety
-/// Services and shell must remain live under the game-state mutex.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_ground_acceleration(
     s: *const Services,
     v: VehicleRef,
@@ -1428,17 +1441,6 @@ pub unsafe extern "C" fn openttd_rust_ground_chain_in_depot_abi(
 ) -> u8 {
     // SAFETY: immutable native table lives for the synchronous entry.
     u8::from(is_chain_in_depot(unsafe { &*s }, v))
-}
-/// # Safety
-/// Services and shell must remain live under the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ground_crash(
-    s: *const Services,
-    v: VehicleRef,
-    flooded: bool,
-) -> u32 {
-    // SAFETY: immutable native table lives for the synchronous entry.
-    crash(unsafe { &*s }, v, flooded)
 }
 /// # Safety
 /// Services and shell must remain live under the game-state mutex.
@@ -1461,7 +1463,7 @@ pub unsafe extern "C" fn openttd_rust_ground_acceleration_type(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGroundPhysicsServices" ["probe"] => crate::ground_vehicle::Services { vehicle, road, assertions, capabilities, rail_type, steepness, viewport, base_crash, };
+    "OpenTTDGroundPhysicsServices" ["probe"] => crate::ground_vehicle::Services { vehicle, road, assertions, capabilities, rail_type, steepness, viewport, };
 }
 
 #[cfg(test)]

@@ -32,9 +32,7 @@ fn original_movement_and_stop_tables() {
         20, 20, 16, 16, 20, 20, 16, 16, 19, 19, 15, 15, 19, 19, 15, 15, 16, 16, 12, 12, 16, 16, 12,
         12, 15, 15, 11, 11, 15, 15, 11, 11,
     ];
-    for (index, expected) in (0_u32..).zip(stop_frames) {
-        assert_eq!(super::openttd_rust_road_stop_frame(index), expected);
-    }
+    assert_eq!(crate::road_data::_ROAD_STOP_STOP_FRAME, stop_frames);
 }
 
 /// The two reversal switches of `IndividualRoadVehicleController`, every valid input
@@ -77,6 +75,7 @@ mod controller {
     use crate::roadstop_base::{ROADSTOP_POOL, RoadStop, RoadStopStatusFlags};
     use crate::script_event::ScriptEventType;
     use crate::test_tables::{GROUND_VEHICLE, ROAD_LEAVES, SHARED, VEHICLE};
+    use crate::vehicle::lifecycle::tests::tables;
     use std::cell::Cell;
 
     thread_local! {
@@ -343,10 +342,6 @@ mod controller {
         crate::news_func::testing::observe(None);
     }
 
-    extern "C" fn base_crash(_: VehicleRef, flooded: bool) -> u32 {
-        assert!(!flooded);
-        VICTIMS.get()
-    }
     /// The command that runs the named test alone in a child, with `case` in `var`.
     fn child(name: &str, var: &str, case: &str) -> std::process::Command {
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
@@ -380,9 +375,18 @@ mod controller {
             base_victims.parse().unwrap(),
             CompanyID::from_base(owner.parse().unwrap()),
         );
-        VICTIMS.set(base_victims);
+        // The child holds the cargo registry to its end: the bus carries `BUS_CARGO`.
+        std::mem::forget(tables::passengers_and_mail());
+        BUS.set(true);
+        crate::window_func::testing::take();
         let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
-            base_crash,
+            vehicle: tables::vehicles(&tables::Parts::new(
+                Box::leak(Box::new(crate::services::Services {
+                    random: tables::random_max,
+                    ..SHARED
+                })),
+                |_, _| {},
+            )),
             ..GROUND_VEHICLE
         }));
         let _map = crate::map_func::fixture::TestMap::new(6, 6);
@@ -470,6 +474,7 @@ mod controller {
             );
         }));
         let part = f.part();
+        tables::load(part.v, base_victims);
         f.game().road_veh_crash(part);
         crate::news_func::testing::observe(None);
         assert_eq!(take(), expected);
@@ -643,14 +648,14 @@ mod controller {
         }
         LEAVES.with(|leaves| std::ptr::from_ref(*leaves))
     }
-    /// `BeginLoading`'s `Vehicle::MarkDirty`, after its orders, unload preparation, window
+    /// `RoadVehicle::MarkDirty`'s `UpdateViewport(true, false)` in `BeginLoading`, after its orders, unload preparation, window
     /// invalidation and `Station::MarkTilesDirty`: the first after `PrepareUnload` has linked the
     /// payment it made and cleared the front's flag.
     #[expect(
         unsafe_code,
         reason = "reads the live payment and the bay's road stop owner"
     )]
-    extern "C" fn mark_dirty(v: VehicleRef) {
+    extern "C" fn mark_dirty(v: VehicleRef, _: bool, _: bool) {
         let payment = v.cargo_payment();
         if payment.is_null() || LOADING_STATUS.get().is_some() {
             return;
@@ -776,12 +781,19 @@ mod controller {
         let mut f = Fixture::new(LOCAL, shared);
         let vehicles: &'static crate::vehicle::VehicleServices =
             Box::leak(Box::new(crate::vehicle::VehicleServices {
-                maintenance: Box::leak(Box::new(crate::vehicle::maintenance::Services {
-                    mark_dirty,
-                    ..crate::test_tables::MAINTENANCE
-                })),
+                maintenance: &crate::test_tables::MAINTENANCE,
+                orders: tables::orders,
                 ..*f.game().vs
             }));
+        // `BeginLoading` ends with `RoadVehicle::MarkDirty`.
+        tables::bind_scheduler(
+            vehicles,
+            crate::vehicle::scheduler::SchedulerServices {
+                train: tables::train_leaves(mark_dirty),
+                ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+            },
+        );
+        VehicleRef::of(f.record).set_engine_type(tables::PLAIN_ENGINE);
         let v = VehicleRef::of(f.record);
         v.set_vehicle_flag(crate::base_consist::VehicleFlag::LoadingFinished, true);
         // SAFETY: The fixture's live record.

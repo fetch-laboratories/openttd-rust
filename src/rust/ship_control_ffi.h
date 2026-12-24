@@ -22,7 +22,6 @@ struct OpenTTDShipLeaves {
 };
 const OpenTTDShipLeaves &GetRustShipServices() noexcept;
 extern "C" {
-void openttd_rust_ship_control_reload_rotation();
 /** The path a ship's record holds, which lives as long as the record. */
 OpenTTDShipPath *openttd_rust_ship_state_path(OpenTTDShipState *);
 /* Plain synchronous calls over a live ship record. No entry task allocation or retained
@@ -34,6 +33,5 @@ void openttd_rust_ship_cache(OpenTTDVehicle *, const OpenTTDShipLeaves *, const 
 int64_t openttd_rust_ship_running_cost(const OpenTTDVehicleServices *, OpenTTDVehicle *);
 void openttd_rust_ship_destination(OpenTTDVehicle *, uint32_t);
 void openttd_rust_ship_find_depot(OpenTTDVehicle *, const OpenTTDShipLeaves *, const OpenTTDSharedServices *, OpenTTDOrdersClosest *);
-uint32_t openttd_rust_ship_station_destination(OpenTTDVehicle *, uint16_t, const OpenTTDShipLeaves *, const OpenTTDSharedServices *);
 }
 #endif

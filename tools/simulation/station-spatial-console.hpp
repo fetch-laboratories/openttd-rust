@@ -94,11 +94,11 @@ static void Station602Stops(TileIndex tile, DoCommandFlags exec)
 	FIXTURE_FIELD(v, cargo_type) = 0; FIXTURE_SET(v, CompatibleRoadTypes, compatible_roadtypes, RoadTypes{ROADTYPE_ROAD});
 	RoadStop *bay = FIXTURE_FIELD(st, bus_stops); auto status = bay->status; bay->status.Reset(RoadStopStatusFlag::Bay0Free); bay->status.Reset(RoadStopStatusFlag::Bay1Free); bay->status.Set(RoadStopStatusFlag::EntryBusy);
 	StationNeed(Station602Primary(st, v) == bay, __LINE__);
-	FIXTURE_FIELD(part, subtype) = 0; part->SetArticulatedPart(); v->SetNext(part);
+	FIXTURE_FIELD(part, subtype) = 0; part->SetArticulatedPart(); FIXTURE_SET_NEXT(v, part);
 	RoadStop *drive = Station602Primary(st, v);
 	StationNeed(drive != nullptr && IsDriveThroughStopTile(drive->xy) && Station602Next(drive, v) == nullptr, __LINE__);
 	fmt::print(stderr, "STCMD spatial602-stop occupied-articulated {} {}\n", bay->index.base(), drive->index.base());
-	v->SetNext(nullptr); FIXTURE_FIELD(part, subtype) = part_subtype; bay->status = status;
+	FIXTURE_SET_NEXT(v, nullptr); FIXTURE_FIELD(part, subtype) = part_subtype; bay->status = status;
 	FIXTURE_FIELD(v, cargo_type) = cargo_before; FIXTURE_SET(v, CompatibleRoadTypes, compatible_roadtypes, compatible_before);
 	for (RoadVehicle *vehicle : {part, v}) StationNeed(Command<CMD_SELL_VEHICLE>::Do(exec, vehicle->index, false, false, INVALID_CLIENT_ID).Succeeded(), __LINE__);
 	StationNeed(Command<CMD_LANDSCAPE_CLEAR>::Do(exec, depot).Succeeded(), __LINE__);

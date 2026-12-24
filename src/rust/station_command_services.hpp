@@ -47,7 +47,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.set_custom_road_index = [](uint32_t tile, uint8_t index) noexcept { SetCustomRoadStopSpecIndex(TileIndex{tile}, index); },
 		.custom_road_index = RustCustomRoadStopIndex,
 		.close_stop_inspect = RustRoadStopCloseInspect,
-		.order_station_location = RustVehicleOrderStationLocation,
 		.aircraft = &GetRustAircraftLeaves(),
 		.airport_runtime = &GetAirportResolverServices(),
 		.iterator_tile = [](TileIterator *it) noexcept { return (**it).base(); },
@@ -65,6 +64,8 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.make_buoy = RustMakeBuoy,
 		.make_rail_waypoint = RustMakeRailWaypoint,
 		.new_waypoint = [](uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new Waypoint(TileIndex{tile}))->record; },
+		.new_station_at = [](uint16_t index, uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new (StationID(index)) Station(TileIndex{tile}))->record; },
+		.new_waypoint_at = [](uint16_t index, uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new (StationID(index)) Waypoint(TileIndex{tile}))->record; },
 	};
 	return services;
 }

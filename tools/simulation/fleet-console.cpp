@@ -646,7 +646,8 @@ static void OccupancyProbe()
 	ResetVehicleHash();
 	for (Vehicle *v : Vehicle::Iterate()) v->UpdatePosition();
 	Trace(VehiclesOnTile(FIXTURE_GET(shells[2], Tile, tile)));
-	for (Vehicle *v : shells) delete v;
+	/* These base shells have no company, whose vehicles' deletion updates it: an effect's does not. */
+	for (Vehicle *v : shells) { FIXTURE_FIELD(v, type) = VEH_EFFECT; FIXTURE_DELETE(v); }
 	SaveRandomSeeds(&after);
 	fmt::print(stderr, "FLEET occupancy-probe 18 live-next {}\n", SameRandom(before, after));
 }
@@ -686,8 +687,13 @@ static void ResolverVariables(Vehicle *v)
  * loading/depot order branches, through the original vehicle variable API. */
 static void ResolverAircraft(Aircraft *v)
 {
+#ifdef WITH_RUST
+	const Station *st = Station::GetIfValid(v->Record().aircraft->targetairport);
+	if (st == nullptr || st->Record().airport.tile == INVALID_TILE) FixtureAbort(__LINE__);
+#else
 	const Station *st = GetTargetAirportIfValid(v);
 	if (st == nullptr) FixtureAbort(__LINE__);
+#endif
 	const AirportFTAClass *airport = FIXTURE_AIRPORT_SPEC(st)->fsm;
 #ifdef WITH_RUST
 	Backup<uint8_t> state(v->Record().aircraft->state), pos(v->Record().aircraft->pos);
@@ -754,7 +760,7 @@ static void ResolverRealBoundaries(Train *v, Engine *engine)
 					FIXTURE_GET(v, Cargo, cargo).Append(FixtureNewPacket(count, 3, StationID::Invalid(), FIXTURE_GET(v, Tile, tile), Money(133)));
 				}
 				fmt::print(stderr, "FLEET resolver-real-selection {} {} {} {} {} {}\n", mask, state, cap, count, FIXTURE_GET(v, Cargo, cargo).StoredCount(), GetVehicleCallback(CBID_VEHICLE_MODIFY_PROPERTY, 0, 0, FIXTURE_GET(v, EngineType, engine_type), v));
-				FIXTURE_GET(v, Cargo, cargo).Truncate();
+				FixtureTruncateCargo(FIXTURE_GET(v, Cargo, cargo));
 			}
 		}
 	}

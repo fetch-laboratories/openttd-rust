@@ -8,14 +8,10 @@ add_files(
     oldloader.cpp
     oldloader.h
     oldloader_sl.cpp
-    order_sl.cpp
     saveload.cpp
     saveload.h
     saveload_filter.h
     saveload_internal.h
     settings_sl.cpp
-    station_sl.cpp
     town_sl.cpp
-    vehicle_sl.cpp
-    waypoint_sl.cpp
 )

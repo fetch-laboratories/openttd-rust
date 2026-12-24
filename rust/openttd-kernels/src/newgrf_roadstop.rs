@@ -1553,7 +1553,7 @@ pub(crate) fn road_stop_update_cached_triggers(st: *mut BaseStation) {
     }
 }
 
-/// [`road_stop_update_cached_triggers`], for the C++ facade.
+/// [`road_stop_update_cached_triggers`], for the station consoles.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_cache(st: *mut BaseStation) {

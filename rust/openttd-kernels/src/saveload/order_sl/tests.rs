@@ -10,7 +10,9 @@ use super::super::test_codec::{
     CH_ARRAY, CH_TABLE, FILE_STRUCT, FILE_U8, FILE_U16, FILE_U32, TestCodec, array, field, gamma,
     riff,
 };
-use super::super::{OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion, Status};
+use super::super::{
+    OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion, SavegameType, Status,
+};
 use super::{BKOR, ORDL, ORDR, clear_old_orders, get_old_order};
 use crate::group_type::GroupID;
 use crate::order_type::OrderStopLocation;
@@ -676,4 +678,145 @@ fn afterload_keeps_the_backups_of_a_network_client_only() {
             "networking {networking}, server {server}, version {version}"
         );
     }
+}
+
+/// `Order::ConvertFromOldSavegame` over the sixteen values of the old flags' low half, for each
+/// type it tells apart. The expected bytes are the pinned original's bit layout worked out by
+/// hand: `type` holds the stop location in bits 4..5 and the non-stop type in bits 6..7;
+/// `flags` holds a stop's unload type in bits 0..2 and load type in bits 4..6, a depot's cause
+/// in bits 0..2 and action in bits 3..6.
+#[test]
+fn convert_from_old_savegame_moves_every_flag() {
+    /// `type`'s non-stop bits without and with old flag 8, from the savegame's plain meaning.
+    const PLAIN: [u8; 2] = [0x00, 0x40];
+    /// The same where stations are only reached on purpose (`TTDPatch`'s non-stop handling).
+    const PATCH: [u8; 2] = [0x40, 0xC0];
+    /// A stop's `flags` for old flags 0..7, a full load being `FullLoad`.
+    const FULL: [u8; 8] = [0x00, 0x02, 0x41, 0x42, 0x20, 0x22, 0x41, 0x42];
+    /// The same, a full load being `FullLoadAny`.
+    const FULL_ANY: [u8; 8] = [0x00, 0x02, 0x41, 0x42, 0x30, 0x32, 0x41, 0x42];
+    const DEPOT: [u8; 8] = [0x00, 0x00, 0x02, 0x02, 0x08, 0x08, 0x03, 0x03];
+    /// `SGT_OTTD`.
+    const OTTD: SavegameType = SavegameType::from_underlying(3);
+
+    // The version, `_savegame_type`, `sg_new_nonstop`, `new_nonstop`, `sg_full_load_any`.
+    for (version, savegame, sg_new_nonstop, new_nonstop, sg_full_load_any, nonstop, stop) in [
+        (22, OTTD, false, false, false, PLAIN, FULL),
+        (22, OTTD, false, true, false, PLAIN, FULL),
+        (22, OTTD, true, false, false, PATCH, FULL),
+        (22, OTTD, false, false, true, PLAIN, FULL_ANY),
+        (21, OTTD, false, false, false, PLAIN, FULL_ANY),
+        (21, OTTD, false, true, false, PATCH, FULL_ANY),
+        (
+            0,
+            SavegameType::SGT_TTD,
+            false,
+            true,
+            false,
+            PLAIN,
+            FULL_ANY,
+        ),
+        (
+            0,
+            SavegameType::SGT_TTO,
+            false,
+            true,
+            false,
+            PLAIN,
+            FULL_ANY,
+        ),
+        (
+            0,
+            SavegameType::SGT_TTDP2,
+            false,
+            true,
+            false,
+            PATCH,
+            FULL_ANY,
+        ),
+        (
+            0,
+            SavegameType::SGT_TTD,
+            true,
+            false,
+            false,
+            PATCH,
+            FULL_ANY,
+        ),
+    ] {
+        let _codec = TestCodec::new(SaveLoadVersion(version));
+        let settings = crate::settings_type::SettingAddresses {
+            new_nonstop: &raw const new_nonstop,
+            sg_full_load_any: &raw const sg_full_load_any,
+            sg_new_nonstop: &raw const sg_new_nonstop,
+            ..crate::settings_type::SettingAddresses::NULL
+        };
+        let shared = crate::services::Services {
+            settings: &raw const settings,
+            ..crate::test_tables::SHARED
+        };
+        // The order type, the stop location it gets and its flags.
+        for (kind, location, flags) in [
+            (OrderType::OT_GOTO_STATION, 0x20, stop),
+            (OrderType::OT_LOADING, 0x00, stop),
+            (OrderType::OT_GOTO_DEPOT, 0x00, DEPOT),
+            (OrderType::OT_DUMMY, 0x00, [0; 8]),
+        ] {
+            for old in 0..16_u8 {
+                let mut order = Order::new(kind.to_underlying(), old, DestinationID::from_base(9));
+                super::convert_from_old_savegame(order.edit(), &shared, savegame);
+                assert_eq!(
+                    (order.r#type, order.flags, order.dest),
+                    (
+                        kind.to_underlying() | location | nonstop[usize::from(old >> 3)],
+                        flags[usize::from(old & 7)],
+                        9
+                    ),
+                    "version {version}, {savegame:?}, {kind:?}, flags {old}"
+                );
+            }
+        }
+    }
+}
+
+/// `AfterLoadGame`'s `SLV_94` statement: unload type 3 becomes a transfer that does not load, in
+/// a list and in a vehicle's current order, and other orders keep both types.
+#[test]
+fn afterload_makes_unload_type_3_a_transfer_without_loading() {
+    let lists = Lists::new();
+    let list = OrderListRef::of(allocate_list_at(0));
+    // Load type `FullLoad` with unload types 3 and 1.
+    for flags in [0x23, 0x21] {
+        let order = Order::new(1, flags, DestinationID::from_base(1));
+        list.orders().push_back(order);
+    }
+    let fixture = leaves();
+    let converted = vehicle(0, VehicleType::VEH_SHIP);
+    let kept = vehicle(1, VehicleType::VEH_SHIP);
+    crate::orders::current_order(converted).copy_assign(Order::new(
+        3,
+        0x23,
+        DestinationID::from_base(1),
+    ));
+    crate::orders::current_order(kept).copy_assign(Order::new(
+        3,
+        0x21,
+        DestinationID::from_base(1),
+    ));
+    let table = Leaves {
+        pool: lists.table.pool,
+        ..*fixture.leaves
+    };
+
+    crate::afterload::vehicles::openttd_rust_afterload_unload_transfer(&table);
+
+    let flags = |index| live_list(0).expect("live list").order(index).view().flags();
+    assert_eq!((flags(0), flags(1)), (0x42, 0x21));
+    assert_eq!(
+        (
+            converted.current_order().flags(),
+            kept.current_order().flags()
+        ),
+        (0x42, 0x21)
+    );
 }

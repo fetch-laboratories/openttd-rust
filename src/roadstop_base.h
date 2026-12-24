@@ -29,7 +29,4 @@ using RoadStopStatusFlags = EnumBitSet<RoadStopStatusFlag, uint8_t>;
 #include "abi-record-roadstop_base.h"
 /* RoadStop, a Stop for a Road Vehicle, is defined in Rust (roadstop_base.rs). */
 
-bool CanAllocateRoadStop();
-RoadStop *NewRoadStop(TileIndex tile);
-
 #endif /* ROADSTOP_BASE_H */

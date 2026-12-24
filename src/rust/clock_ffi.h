@@ -44,6 +44,7 @@ uint8_t openttd_rust_clock_town_yearly(const void *, void *) noexcept;
 uint8_t openttd_rust_clock_disaster_daily(const void *, void *) noexcept;
 uint8_t openttd_rust_clock_economy_month(const void *, void *) noexcept;
 uint8_t openttd_rust_clock_economy_calendar_month(const void *, void *) noexcept;
+uint8_t openttd_rust_clock_vehicles_yearly(const void *, void *) noexcept;
 uint8_t openttd_rust_clock_company_yearly(const void *, void *) noexcept;
 OpenTTDCalendarYMD openttd_rust_calendar_date_to_ymd(int32_t) noexcept;
 int32_t openttd_rust_calendar_ymd_to_date(int32_t, uint8_t, uint8_t) noexcept;

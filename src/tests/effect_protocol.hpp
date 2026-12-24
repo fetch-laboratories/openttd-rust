@@ -46,6 +46,7 @@ static inline OpenTTDVehicleServices EffectTestVehicles()
 	OpenTTDVehicleServices vehicles{};
 	vehicles.base_viewport = [](OpenTTDVehicle *record) noexcept { EffectTestRecordWorld(record).viewports++; };
 	vehicles.can_allocate = [](size_t) noexcept { return true; };
+	vehicles.new_vehicle = [](VehicleType) noexcept { return &effect_test_world->record; };
 	vehicles.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	vehicles.play_sound = [](OpenTTDVehicle *record, uint16_t sound) noexcept { EffectTestRecordWorld(record).sound = sound == SND_2F_BUBBLE_GENERATOR_FAIL ? 1 : sound == SND_31_BUBBLE_GENERATOR_SUCCESS ? 2 : UINT8_MAX; };
 	vehicles.update_delta = [](OpenTTDVehicle *) noexcept {};
@@ -81,9 +82,8 @@ template <typename Check> void CheckEffectProtocol(Check check)
 	RustAnimationScope animation_scope(animation);
 
 	std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> states{openttd_rust_vehicle_record_new(nullptr, VEH_EFFECT), openttd_rust_vehicle_record_delete};
-	OpenTTDEffectState *owner = w.owner = states->effect;
+	OpenTTDEffectState *owner = w.record.effect = w.owner = states->effect;
 	const OpenTTDEffectCreationServices creation{
-		.allocate = []() noexcept { auto &w = *effect_test_world; return OpenTTDEffectAllocation{&w.record, w.owner}; },
 		.shared = &services,
 		.vehicles = &vehicles,
 	};

@@ -9,12 +9,10 @@
 #include "vehicle_services.h"
 #include "vehicle_transaction_ffi.h"
 
-/* The group table: the EngineRenew pool operations and Vehicle::IsEngineCountable, a native predicate
- * over the vehicle record's type and subtype. All wrappers are noexcept. */
+/* The group table: the EngineRenew pool operations. All wrappers are noexcept. */
 static void FleetGroup_renew_delete(EngineRenew *shell) noexcept { delete shell; }
 static FleetRenewFields *FleetGroup_renew_new() noexcept { return &(new EngineRenew())->Record(); }
 static FleetRenewFields *FleetGroup_renew_new_at(uint16_t index) noexcept { return &(new (EngineRenewID(index)) EngineRenew())->Record(); }
-static bool FleetGroup_is_engine_countable(OpenTTDVehicle *v) noexcept { return VehicleOf(v)->IsEngineCountable(); }
 const OpenTTDFleetGroupServices &FleetGroupServices()
 {
 	static const OpenTTDFleetGroupServices services{
@@ -25,7 +23,6 @@ const OpenTTDFleetGroupServices &FleetGroupServices()
 		.renew_new = FleetGroup_renew_new,
 		.renew_new_at = FleetGroup_renew_new_at,
 		.renew_pool = &_enginerenew_pool.descriptor,
-		.is_engine_countable = FleetGroup_is_engine_countable,
 	};
 	return services;
 }

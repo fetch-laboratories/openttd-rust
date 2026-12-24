@@ -28,16 +28,13 @@ void ClearAllStationCachedNames();
 CargoArray GetProductionAroundTiles(TileIndex tile, int w, int h, int rad);
 CargoArray GetAcceptanceAroundTiles(TileIndex tile, int w, int h, int rad, CargoTypes *always_accepted = nullptr);
 
-void UpdateStationAcceptance(Station *st, bool show_msg);
 CargoTypes GetAcceptanceMask(const Station *st);
 
-void SetRailStationTileFlags(TileIndex tile, const StationSpec *statspec);
 const DrawTileSprites *GetStationTileLayout(StationType st, uint8_t gfx);
 void StationPickerDrawSprite(int x, int y, StationType st, RailType railtype, RoadType roadtype, int image);
 
 bool HasStationInUse(StationID station, bool include_company, CompanyID company);
 
-void DeleteOilRig(TileIndex t);
 void UpdateStationDockingTiles(Station *st);
 
 void UpdateAirportsNoise();

@@ -9,7 +9,6 @@
 
 #include "../stdafx.h"
 #include "../station_kdtree.h"
-#include "../rust/movement_ffi.h"
 #include "../void_map.h"
 #include "../fios.h"
 #include "../gamelog_internal.h"
@@ -24,8 +23,6 @@
 #include "../string_func.h"
 #include "../strings_func.h"
 #include "../window_func.h"
-#include "../roadveh.h"
-#include "../roadveh_cmd.h"
 #include "../train.h"
 #include "../station_base.h"
 #include "../waypoint_base.h"
@@ -34,7 +31,6 @@
 #include "../pathfinder/yapf/yapf_cache.h"
 #include "../elrail_func.h"
 #include "../signs_func.h"
-#include "../aircraft.h"
 #include "../object_map.h"
 #include "../object_base.h"
 #include "../tree_map.h"
@@ -52,17 +48,12 @@
 #include "../subsidy_base.h"
 #include "../subsidy_func.h"
 #include "../newgrf.h"
-#include "../newgrf_airport.h"
-#include "../newgrf_station.h"
 #include "../engine_func.h"
 #include "../rail_gui.h"
 #include "../core/backup_type.hpp"
 #include "../smallmap_gui.h"
 #include "../news_func.h"
-#include "../order_base.h"
 #include "../error.h"
-#include "../disaster_vehicle.h"
-#include "../ship.h"
 #include "../water.h"
 #include "../timer/timer.h"
 #include "../timer/timer_game_calendar.h"
@@ -79,6 +70,9 @@
 #include "../rust/tile_loop_cursor.h"
 
 #include "../rust/afterload_ffi.h"
+#include "../rust/orders_ffi.h"
+#include "../rust/road_command_services.h"
+#include "../rust/vehicle_services.h"
 #include "../rust/company_adapter.h"
 #include "../rust/engine_capabilities_ffi.h"
 #include "../linkgraph/linkgraphschedule.h"
@@ -90,7 +84,6 @@
 #include "../safeguards.h"
 
 extern Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid());
-extern void ClearOldOrders();
 
 /**
  * Raise the SlErrorCorrupt a Rust conversion reached.
@@ -198,11 +191,7 @@ static void InitializeWindowsAndCaches()
 			it->Record().base.tile = t->xy.base();
 		}
 	}
-	for (RoadVehicle *rv : RoadVehicle::Iterate()) {
-		if (rv->IsFrontEngine()) {
-			rv->CargoChanged();
-		}
-	}
+	openttd_rust_afterload_road_cargo_changed(&GetRustVehicleServices());
 
 	RecomputePrices();
 
@@ -215,7 +204,7 @@ static void InitializeWindowsAndCaches()
 	 * Reset each town's noise_reached value to '0' before. */
 	UpdateAirportsNoise();
 
-	CheckTrainsLengths();
+	openttd_rust_check_trains_lengths(&GetRustVehicleServices());
 	ShowNewGRFError();
 
 	/* Rebuild the smallmap list of owners. */
@@ -380,61 +369,6 @@ static void FixOwnerOfRailTrack(Tile t)
 }
 
 /**
- * Fixes inclination of a vehicle. Older OpenTTD versions didn't update the bits correctly.
- * @param v vehicle
- * @param dir vehicle's direction, or # INVALID_DIR if it can be ignored
- * @return inclination bits to set
- */
-static uint FixVehicleInclination(Vehicle *v, Direction dir)
-{
-	/* Compute place where this vehicle entered the tile */
-	int entry_x = v->Record().x_pos;
-	int entry_y = v->Record().y_pos;
-	switch (dir) {
-		case DIR_NE: entry_x |= TILE_UNIT_MASK; break;
-		case DIR_NW: entry_y |= TILE_UNIT_MASK; break;
-		case DIR_SW: entry_x &= ~TILE_UNIT_MASK; break;
-		case DIR_SE: entry_y &= ~TILE_UNIT_MASK; break;
-		case INVALID_DIR: break;
-		default: NOT_REACHED();
-	}
-	uint8_t entry_z = GetSlopePixelZ(entry_x, entry_y, true);
-
-	/* Compute middle of the tile. */
-	int middle_x = (v->Record().x_pos & ~TILE_UNIT_MASK) + TILE_SIZE / 2;
-	int middle_y = (v->Record().y_pos & ~TILE_UNIT_MASK) + TILE_SIZE / 2;
-	uint8_t middle_z = GetSlopePixelZ(middle_x, middle_y, true);
-
-	/* middle_z == entry_z, no height change. */
-	if (middle_z == entry_z) return 0;
-
-	/* middle_z < entry_z, we are going downwards. */
-	if (middle_z < entry_z) return 1U << GVF_GOINGDOWN_BIT;
-
-	/* middle_z > entry_z, we are going upwards. */
-	return 1U << GVF_GOINGUP_BIT;
-}
-
-/**
- * Check whether the ground vehicles are at the correct Z-coordinate. When they
- * are not, this will cause all kinds of problems later on as the vehicle might
- * not get onto bridges and so on.
- */
-static void CheckGroundVehiclesAtCorrectZ()
-{
-	for (Vehicle *v : Vehicle::Iterate()) {
-		if (v->IsGroundVehicle()) {
-			/*
-			 * Either the vehicle is not actually on the given tile, i.e. it is
-			 * in the wormhole of a bridge or a tunnel, or the Z-coordinate must
-			 * be the same as when it would be recalculated right now.
-			 */
-			assert(v->GetTile() != TileVirtXY(v->Record().x_pos, v->Record().y_pos) || v->Record().z_pos == GetSlopePixelZ(v->Record().x_pos, v->Record().y_pos, true));
-		}
-	}
-}
-
-/**
  * Checks for the possibility that a bridge may be on this tile
  * These are in fact all the tile types on which a bridge can be found
  * @param t The tile to analyze
@@ -517,22 +451,7 @@ bool AfterLoadGame()
 	 * Because the data stored by TTDPatch are unusable for rail stations > 7x7,
 	 * recompute the width and height. Doing this unconditionally for all old
 	 * savegames simplifies the code. */
-	if (IsSavegameVersionBefore(SLV_2)) {
-		for (Station *st : Station::Iterate()) {
-			st->Record().train_station.w = st->Record().train_station.h = 0;
-		}
-		for (auto t : Map::Iterate()) {
-			if (!IsTileType(t, MP_STATION)) continue;
-			if (t.m5() > 7) continue; // is it a rail station tile?
-			Station *st = Station::Get(t.m2());
-			assert(st->Record().train_station.tile != 0);
-			int dx = TileX(t) - TileX(st->Record().train_station.tile);
-			int dy = TileY(t) - TileY(st->Record().train_station.tile);
-			assert(dx >= 0 && dy >= 0);
-			st->Record().train_station.w = static_cast<uint16_t>(std::max<uint>(st->Record().train_station.w, dx + 1));
-			st->Record().train_station.h = static_cast<uint16_t>(std::max<uint>(st->Record().train_station.h, dy + 1));
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_2)) openttd_rust_afterload_rail_station_sizes(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_194)) {
 		_settings_game.construction.map_height_limit = 15;
@@ -564,11 +483,7 @@ bool AfterLoadGame()
 			if (!c->Record().president_name.empty()) c->Record().president_name_1 = SPECSTR_PRESIDENT_NAME;
 		}
 
-		for (Station *st : Station::Iterate()) {
-			RustBytesAssign(st->Record().name, CopyFromOldName(st->Record().string_id));
-			/* generating new name would be too much work for little effect, use the station name fallback */
-			if (!st->Record().name.empty()) st->Record().string_id = STR_SV_STNAME_FALLBACK;
-		}
+		openttd_rust_afterload_station_names(&GetRustSharedServices());
 
 		for (Town *t : _town_pool.Iterate()) {
 			RustBytesAssign(t->name, CopyFromOldName(t->townnametype));
@@ -581,10 +496,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_106)) {
 		/* no station is determined by 'tile == INVALID_TILE' now (instead of '0') */
-		for (Station *st : Station::Iterate()) {
-			if (st->Record().airport.tile       == 0) st->Record().airport.tile = INVALID_TILE;
-			if (st->Record().train_station.tile == 0) st->Record().train_station.tile   = INVALID_TILE;
-		}
+		openttd_rust_afterload_no_station_tiles(&GetRustSharedServices());
 
 		/* the same applies to Company::location_of_HQ */
 		for (Company *c : Company::Iterate()) {
@@ -701,10 +613,10 @@ bool AfterLoadGame()
 
 	/* Connect front and rear engines of multiheaded trains and converts
 	 * subtype to the new format */
-	if (IsSavegameVersionBefore(SLV_17, 1)) ConvertOldMultiheadToNew();
+	if (IsSavegameVersionBefore(SLV_17, 1)) RaiseCorrupt(openttd_rust_convert_old_multihead_to_new(&GetRustVehicleServices()));
 
 	/* Connect front and rear engines of multiheaded trains */
-	ConnectMultiheadedTrains();
+	openttd_rust_connect_multiheaded_trains(&GetRustVehicleServices());
 
 	/* Fix the CargoPackets *and* fix the caches of CargoLists.
 	 * If this isn't done before Stations and especially Vehicles are
@@ -715,10 +627,10 @@ bool AfterLoadGame()
 	openttd_rust_cargo_packet_after_load(&GetRustSharedServices());
 
 	/* Update all vehicles: Phase 1 */
-	AfterLoadVehiclesPhase1(true);
+	RaiseCorrupt(openttd_rust_after_load_vehicles_phase1(&GetRustVehicleServices(), true));
 
 	/* Old orders are no longer needed. */
-	ClearOldOrders();
+	openttd_rust_old_orders_clear();
 
 	/* make sure there is a town in the game */
 	if (_game_mode == GM_NORMAL && _town_pool.GetNumItems() == 0) {
@@ -752,71 +664,8 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_INCREASE_STATION_TYPE_FIELD_SIZE)) openttd_rust_afterload_station_type_field_size(&GetRustSharedServices());
 
-	for (const auto t : Map::Iterate()) {
-		switch (GetTileType(t)) {
-			case MP_STATION: {
-				BaseStation *bst = BaseStation::GetByTile(t);
-
-				/* Sanity check */
-				if (!IsBuoy(t) && bst->Record().owner != GetTileOwner(t)) SlErrorCorrupt("Wrong owner for station tile");
-
-				/* Set up station spread */
-				bst->Record().rect.BeforeAddTile(t, StationRect::ADD_FORCE);
-
-				/* Waypoints don't have road stops/oil rigs in the old format */
-				if (!Station::IsExpected(bst)) break;
-				Station *st = Station::From(bst);
-
-				switch (GetStationType(t)) {
-					case StationType::Truck:
-					case StationType::Bus:
-						if (IsSavegameVersionBefore(SLV_6)) {
-							/* Before version 5 you could not have more than 250 stations.
-							 * Version 6 adds large maps, so you could only place 253*253
-							 * road stops on a map (no freeform edges) = 64009. So, yes
-							 * someone could in theory create such a full map to trigger
-							 * this assertion, it's safe to assume that's only something
-							 * theoretical and does not happen in normal games. */
-							assert(CanAllocateRoadStop());
-
-							/* From this version on there can be multiple road stops of the
-							 * same type per station. Convert the existing stops to the new
-							 * internal data structure. */
-							RoadStop *rs = NewRoadStop(t);
-
-							RoadStop **head =
-								IsTruckStop(t) ? &st->Record().truck_stops : &st->Record().bus_stops;
-							*head = rs;
-						}
-						break;
-
-					case StationType::Oilrig: {
-						/* The internal encoding of oil rigs was changed twice.
-						 * It was 3 (till 2.2) and later 5 (till 5.1).
-						 * DeleteOilRig asserts on the correct type, and
-						 * setting it unconditionally does not hurt.
-						 */
-						Station::GetByTile(t)->Record().airport.type = AT_OILRIG;
-
-						/* Very old savegames sometimes have phantom oil rigs, i.e.
-						 * an oil rig which got shut down, but not completely removed from
-						 * the map
-						 */
-						TileIndex t1 = TileAddXY(t, 0, 1);
-						if (!IsTileType(t1, MP_INDUSTRY) || GetIndustryGfx(t1) != GFX_OILRIG_1) {
-							DeleteOilRig(t);
-						}
-						break;
-					}
-
-					default: break;
-				}
-				break;
-			}
-
-			default: break;
-		}
-	}
+	/* Check the station tiles' owners and set up the station spread, the road stops and the oil rigs. */
+	RaiseCorrupt(openttd_rust_afterload_station_tiles(&GetRustSharedServices()));
 
 	/* In version 6.1 we put the town index in the map-array. To do this, we need
 	 *  to use m2 (16bit big), so we need to clean m2, and that is where this is
@@ -1009,45 +858,14 @@ bool AfterLoadGame()
 			}
 		}
 
-		for (Vehicle *v : Vehicle::Iterate()) {
-			if (!v->IsGroundVehicle()) continue;
-			if (IsBridgeTile(v->GetTile())) {
-				DiagDirection dir = GetTunnelBridgeDirection(v->GetTile());
-
-				if (dir != DirToDiagDir(v->GetDirection())) continue;
-				switch (dir) {
-					default: SlErrorCorrupt("Invalid vehicle direction");
-					case DIAGDIR_NE: if ((v->Record().x_pos & 0xF) !=  0)            continue; break;
-					case DIAGDIR_SE: if ((v->Record().y_pos & 0xF) != TILE_SIZE - 1) continue; break;
-					case DIAGDIR_SW: if ((v->Record().x_pos & 0xF) != TILE_SIZE - 1) continue; break;
-					case DIAGDIR_NW: if ((v->Record().y_pos & 0xF) !=  0)            continue; break;
-				}
-			} else if (v->Record().z_pos > GetTileMaxPixelZ(TileVirtXY(v->Record().x_pos, v->Record().y_pos))) {
-				v->SetTile(GetNorthernBridgeEnd(v->GetTile()));
-				v->UpdatePosition();
-			} else {
-				continue;
-			}
-			if (v->GetType() == VEH_TRAIN) {
-				Train::From(v)->SetTrack(TRACK_BIT_WORMHOLE);
-			} else {
-				RoadVehicle::From(v)->SetState(RVSB_WORMHOLE);
-			}
-		}
+		RaiseCorrupt(openttd_rust_afterload_vehicles_on_bridges(&GetRustSharedServices()));
 	}
 
 	if (IsSavegameVersionBefore(SLV_ROAD_TYPES)) openttd_rust_afterload_road_subtypes(&GetRustSharedServices());
 
 	/* Elrails got added in rev 24 */
 	if (IsSavegameVersionBefore(SLV_24)) {
-		RailType min_rail = RAILTYPE_ELECTRIC;
-
-		for (Train *v : Train::Iterate()) {
-			RailTypes rts = RailVehInfo(v->GetEngineType())->railtypes;
-
-			v->SetRailTypes(rts);
-			if (rts.Test(RAILTYPE_ELECTRIC)) min_rail = RAILTYPE_RAIL;
-		}
+		const RailType min_rail = static_cast<RailType>(openttd_rust_afterload_rail_types(&GetRustVehicleServices()));
 
 		/* .. so we convert the entire map from normal to elrail (so maintain "fairness") */
 		for (const auto t : Map::Iterate()) {
@@ -1089,28 +907,22 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_123)) {
 		/* Waypoints became subclasses of stations ... */
-		MoveWaypointsToBaseStations();
+		switch (openttd_rust_move_waypoints_to_base_stations(&GetRustSharedServices(), &GetRustOrdersLeaves())) {
+			case OPENTTD_RUST_MOVE_WAYPOINTS_TOO_MANY: SlError(STR_ERROR_TOO_MANY_STATIONS_LOADING);
+			case OPENTTD_RUST_MOVE_WAYPOINTS_INVALID_TILE: SlErrorCorrupt("Waypoint with invalid tile");
+			default: break;
+		}
 		/* ... and buoys were moved to waypoints. */
-		MoveBuoysToWaypoints();
+		openttd_rust_move_buoys_to_waypoints(&GetRustOrdersLeaves());
 	}
 
 	/* From version 15, we moved a semaphore bit from bit 2 to bit 3 in m4, making
 	 *  room for PBS. Now in version 21 move it back :P. */
 	if (IsSavegameVersionBefore(SLV_21) && !IsSavegameVersionBefore(SLV_15)) openttd_rust_afterload_semaphore_bit(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_25)) {
-		/* Remove obsolete VS_WAIT_FOR_SLOT state from road vehicles. */
-		static constexpr VehStates OLD_VS_WAIT_FOR_SLOT{0x40};
-		for (RoadVehicle *rv : RoadVehicle::Iterate()) {
-			rv->SetVehStatus(rv->GetVehStatus().Reset(OLD_VS_WAIT_FOR_SLOT));
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_25)) openttd_rust_afterload_wait_for_slot(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_26)) {
-		for (Station *st : Station::Iterate()) {
-			st->Record().last_vehicle_type = VEH_INVALID;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_26)) openttd_rust_afterload_station_last_vehicle_type(&GetRustSharedServices());
 
 	YapfNotifyTrackLayoutChange(INVALID_TILE, INVALID_TRACK);
 
@@ -1123,7 +935,7 @@ bool AfterLoadGame()
 		c->Record().avail_roadtypes = GetCompanyRoadTypes(c->index);
 	}
 
-	AfterLoadStations();
+	openttd_rust_after_load_stations(&GetRustSharedServices());
 
 	/* Time starts at 0 instead of 1920.
 	 * Account for this in older games by adding an offset */
@@ -1133,16 +945,12 @@ bool AfterLoadGame()
 		TimerGameEconomy::date += EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
 		TimerGameEconomy::year += EconomyTime::ORIGINAL_BASE_YEAR;
 
-		for (Station *st : Station::Iterate())   st->Record().build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
-		for (Waypoint *wp : Waypoint::Iterate()) wp->Record().build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
+		openttd_rust_afterload_station_build_dates(&GetRustSharedServices());
 		openttd_rust_afterload_engine_intro_dates(&GetRustEngineCapabilitiesServices());
 		for (Company *c : Company::Iterate())    c->Record().inaugurated_year += EconomyTime::ORIGINAL_BASE_YEAR;
 		openttd_rust_afterload_industry_prod_years();
 
-		for (Vehicle *v : Vehicle::Iterate()) {
-			v->SetDateOfLastService(v->GetDateOfLastService() + (EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR));
-			v->SetBuildYear(v->GetBuildYear() + (CalendarTime::ORIGINAL_BASE_YEAR));
-		}
+		openttd_rust_afterload_vehicle_years(&GetRustSharedServices());
 	}
 
 	/* From 32 on we save the industry who made the farmland.
@@ -1151,17 +959,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_32)) openttd_rust_afterload_farm_fields(&GetIndustryRustServices());
 
 	/* Setting no refit flags to all orders in savegames from before refit in orders were added */
-	if (IsSavegameVersionBefore(SLV_36)) {
-		for (OrderList *orderlist : OrderList::Iterate()) {
-			for (Order &order : orderlist->GetOrders()) {
-				order.SetRefit(CARGO_NO_REFIT);
-			}
-		}
-
-		for (Vehicle *v : Vehicle::Iterate()) {
-			v->GetCurrentOrder().SetRefit(CARGO_NO_REFIT);
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_36)) openttd_rust_afterload_no_refit(&GetRustOrdersLeaves());
 
 	/* from version 38 we have optional elrails, since we cannot know the
 	 * preference of a user, let elrails enabled; it can be disabled manually */
@@ -1183,36 +981,13 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_43)) openttd_rust_afterload_industry_animation_state(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_45)) {
-		/* Originally just the fact that some cargo had been paid for was
-		 * stored to stop people cheating and cashing in several times. This
-		 * wasn't enough though as it was cleared when the vehicle started
-		 * loading again, even if it didn't actually load anything, so now the
-		 * amount that has been paid is stored. */
-		for (Vehicle *v : Vehicle::Iterate()) {
-			v->SetVehicleFlags(v->GetVehicleFlags().Reset(VehicleFlag{2}));
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_45)) openttd_rust_afterload_paid_for_flag(&GetRustSharedServices());
 
 	/* Buoys do now store the owner of the previous water tile, which can never
 	 * be OWNER_NONE. So replace OWNER_NONE with OWNER_WATER. */
-	if (IsSavegameVersionBefore(SLV_46)) {
-		for (Waypoint *wp : Waypoint::Iterate()) {
-			if (wp->Record().facilities.Test(StationFacility::Dock) && IsTileOwner(wp->Record().xy, OWNER_NONE) && TileHeight(wp->Record().xy) == 0) SetTileOwner(wp->Record().xy, OWNER_WATER);
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_46)) openttd_rust_afterload_buoy_tile_owners(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_50)) {
-		/* Aircraft units changed from 8 mph to 1 km-ish/h */
-		for (Aircraft *v : Aircraft::Iterate()) {
-			if (v->Record().subtype <= AIR_AIRCRAFT) {
-				const AircraftVehicleInfo *avi = AircraftVehInfo(v->GetEngineType());
-				v->Record().cur_speed *= 128;
-				v->Record().cur_speed /= 10;
-				v->Record().acceleration = avi->acceleration;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_50)) openttd_rust_afterload_aircraft_speed(&GetRustVehicleServices());
 
 	openttd_rust_afterload_company_faces(&GetRustSharedServices());
 
@@ -1237,31 +1012,10 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_57)) {
 		/* Added a FIFO queue of vehicles loading at stations */
-		for (Vehicle *v : Vehicle::Iterate()) {
-			if ((v->GetType() != VEH_TRAIN || Train::From(v)->IsFrontEngine()) &&  // for all locs
-					!v->GetVehStatus().Any({VehState::Stopped, VehState::Crashed}) && // not stopped or crashed
-					v->GetCurrentOrder().IsType(OT_LOADING)) {         // loading
-				GetStationLoadingVehicles(Station::Get(v->GetLastStationVisited())).push_back(v);
-
-				/* The loading finished flag is *only* set when actually completely
-				 * finished. Because the vehicle is loading, it is not finished. */
-				v->SetVehicleFlags(v->GetVehicleFlags().Reset(VehicleFlag::LoadingFinished));
-			}
-		}
+		openttd_rust_afterload_fill_loading_queues(&GetRustSharedServices());
 	} else if (IsSavegameVersionBefore(SLV_59)) {
 		/* For some reason non-loading vehicles could be in the station's loading vehicle list */
-
-		for (Station *st : Station::Iterate()) {
-			RustStationLoadingQueue loading_vehicles = GetStationLoadingVehicles(st);
-			for (auto iter = loading_vehicles.begin(); iter != loading_vehicles.end(); /* nothing */) {
-				Vehicle *v = *iter;
-				if (!v->GetCurrentOrder().IsType(OT_LOADING)) {
-					iter = loading_vehicles.erase(iter);
-				} else {
-					++iter;
-				}
-			}
-		}
+		openttd_rust_afterload_clean_loading_queues(&GetRustSharedServices());
 	}
 
 	if (IsSavegameVersionBefore(SLV_58)) {
@@ -1277,14 +1031,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_64)) openttd_rust_afterload_signal_states(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_69)) {
-		/* In some old savegames a bit was cleared when it should not be cleared */
-		for (RoadVehicle *rv : RoadVehicle::Iterate()) {
-			if (rv->GetState() == 250 || rv->GetState() == 251) {
-				rv->SetState(rv->GetState() | (1U << 2));
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_69)) openttd_rust_afterload_drive_through_state(&GetRustSharedServices());
 
 	/* Added variables to support newindustries */
 	if (IsSavegameVersionBefore(SLV_70)) openttd_rust_afterload_industry_founders();
@@ -1301,15 +1048,7 @@ bool AfterLoadGame()
 	 */
 	if (IsSavegameVersionBefore(SLV_83)) openttd_rust_afterload_ship_depot_owner(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_74)) {
-		for (Station *st : Station::Iterate()) {
-			for (CargoType cargo = 0; cargo < NUM_CARGO; ++cargo) {
-				OpenTTDGoodsEntry &ge = st->Record().goods[cargo];
-				ge.last_speed = 0;
-				if (AvailableCount(ge) != 0) ge.status.Set(GoodsEntry::State::Rating);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_74)) openttd_rust_afterload_goods_ratings(&GetRustSharedServices());
 
 	/* At version 78, industry cargo types can be changed, and are stored with the industry. For older save versions
 	 * copy the IndustrySpec's cargo types over to the Industry. */
@@ -1327,54 +1066,11 @@ bool AfterLoadGame()
 
 
 	if (IsSavegameVersionBefore(SLV_93)) {
-		/* Rework of orders. */
-		for (OrderList *orderlist : OrderList::Iterate()) {
-			for (Order &o : orderlist->GetOrders()) {
-				o.ConvertFromOldSavegame();
-			}
-		}
-
-		for (Vehicle *v : Vehicle::Iterate()) {
-			if (v->GetOrderList() != nullptr && v->GetFirstOrder() != nullptr && v->GetFirstOrder()->IsType(OT_NOTHING)) {
-				v->GetOrderList()->FreeChain();
-				v->SetOrderList(nullptr);
-			}
-
-			v->GetCurrentOrder().ConvertFromOldSavegame();
-			if (v->GetType() == VEH_ROAD && v->IsPrimaryVehicle() && v->FirstShared() == v) {
-				for (Order &order : v->Orders()) order.SetNonStopType(OrderNonStopFlag::NoIntermediate);
-			}
-		}
+		openttd_rust_afterload_convert_orders(&GetRustOrdersLeaves(), to_underlying(_savegame_type));
 	} else if (IsSavegameVersionBefore(SLV_94)) {
-		/* Unload and transfer are now mutual exclusive. */
-		for (OrderList *orderlist : OrderList::Iterate()) {
-			for (Order &order : orderlist->GetOrders()) {
-				if (order.GetUnloadType() == OrderUnloadType{3}) { // 3 used to mean transfer and don't load.
-					order.SetUnloadType(OrderUnloadType::Transfer);
-					order.SetLoadType(OrderLoadType::NoLoad);
-				}
-			}
-		}
-
-		for (Vehicle *v : Vehicle::Iterate()) {
-			if (v->GetCurrentOrder().GetUnloadType() == OrderUnloadType{3}) { // 3 used to mean transfer and don't load.
-				v->GetCurrentOrder().SetUnloadType(OrderUnloadType::Transfer);
-				v->GetCurrentOrder().SetLoadType(OrderLoadType::NoLoad);
-			}
-		}
+		openttd_rust_afterload_unload_transfer(&GetRustOrdersLeaves());
 	} else if (IsSavegameVersionBefore(SLV_DEPOT_UNBUNCHING)) {
-		/* OrderDepotActionFlags were moved, instead of starting at bit 4 they now start at bit 3. */
-		for (OrderList *orderlist : OrderList::Iterate()) {
-			for (Order &order : orderlist->GetOrders()) {
-				if (!order.IsType(OT_GOTO_DEPOT)) continue;
-				order.SetDepotActionType(static_cast<OrderDepotActionFlags>(order.GetDepotActionType().base() >> 1));
-			}
-		}
-
-		for (Vehicle *v : Vehicle::Iterate()) {
-			if (!v->GetCurrentOrder().IsType(OT_GOTO_DEPOT)) continue;
-			v->GetCurrentOrder().SetDepotActionType(static_cast<OrderDepotActionFlags>(v->GetCurrentOrder().GetDepotActionType().base() >> 1));
-		}
+		openttd_rust_afterload_depot_action_bits(&GetRustOrdersLeaves());
 	}
 
 	/* The water class was moved/unified. */
@@ -1420,27 +1116,13 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_88)) {
-		/* Profits are now with 8 bit fract */
-		for (Vehicle *v : Vehicle::Iterate()) {
-			v->SetProfitThisYear(v->GetProfitThisYear() << (8));
-			v->SetProfitLastYear(v->GetProfitLastYear() << (8));
-			v->Record().running_ticks = 0;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_88)) openttd_rust_afterload_profit_fract(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_91)) openttd_rust_afterload_house_animation_frame(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_62)) {
 		openttd_rust_fleet_update_afterload(&FleetGroupServices()); // Ensure statistics pool is initialised before trying to delete vehicles
-		/* Remove all trams from savegames without tram support.
-		 * There would be trams without tram track under causing crashes sooner or later. */
-		for (RoadVehicle *v : RoadVehicle::Iterate()) {
-			if (v->First() == v && EngInfo(v->GetEngineType())->misc_flags.Test(EngineMiscFlag::RoadIsTram)) {
-				ShowErrorMessage(GetEncodedString(STR_WARNING_LOADGAME_REMOVED_TRAMS), {}, WL_CRITICAL);
-				delete v;
-			}
-		}
+		openttd_rust_afterload_delete_trams(&GetRustVehicleServices());
 	}
 
 	/* The WaterClass of industry tiles, and "house age" instead of "house construction year". */
@@ -1452,11 +1134,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_100)) openttd_rust_afterload_pbs_signal_variant(&GetRustSharedServices());
 
 	/* Reserve all tracks trains are currently on. */
-	if (IsSavegameVersionBefore(SLV_101)) {
-		for (const Train *t : Train::Iterate()) {
-			if (t->First() == t) t->ReserveTrackUnderConsist();
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_101)) openttd_rust_afterload_reserve_train_tracks(&GetRustVehicleServices());
 
 	if (IsSavegameVersionBefore(SLV_103)) {
 		/* Non-town-owned roads now store the closest town */
@@ -1467,18 +1145,11 @@ bool AfterLoadGame()
 
 		/* Station can get named based on an industry type, but the current ones
 		 * are not, so mark them as if they are not named by an industry. */
-		for (Station *st : Station::Iterate()) {
-			st->Record().indtype = IT_INVALID;
-		}
+		openttd_rust_afterload_station_industry_names(&GetRustSharedServices());
 	}
 
 	if (IsSavegameVersionBefore(SLV_104)) {
-		for (Aircraft *a : Aircraft::Iterate()) {
-			/* Set engine_type of shadow and rotor */
-			if (!a->IsNormalAircraft()) {
-				a->SetEngineType(a->First()->GetEngineType());
-			}
-		}
+		openttd_rust_afterload_aircraft_part_engines(&GetRustSharedServices());
 
 		/* More companies ... */
 		for (Company *c : Company::Iterate()) {
@@ -1527,14 +1198,7 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_114)) {
-		/* There could be (deleted) stations with invalid owner, set owner to OWNER NONE.
-		 * The conversion affects oil rigs and buoys too, but it doesn't matter as
-		 * they have st->owner == OWNER_NONE already. */
-		for (Station *st : Station::Iterate()) {
-			if (!Company::IsValidID(st->Record().owner)) st->Record().owner = OWNER_NONE;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_114)) openttd_rust_afterload_station_owners(&GetRustSharedServices());
 
 	/* Trains could now stop in a specific location. */
 	if (IsSavegameVersionBefore(SLV_117)) openttd_rust_afterload_station_order_stop_location(&GetRustOrdersLeaves());
@@ -1547,15 +1211,7 @@ bool AfterLoadGame()
 	}
 
 	if (IsSavegameVersionBefore(SLV_121)) {
-		/* Delete small ufos heading for non-existing vehicles */
-		for (DisasterVehicle *v : DisasterVehicle::Iterate()) {
-			if (v->Record().subtype == 2 /* ST_SMALL_UFO */ && v->Record().disaster->state != 0) {
-				const Vehicle *u = Vehicle::GetIfValid(v->GetDestTile().base());
-				if (u == nullptr || u->GetType() != VEH_ROAD || !RoadVehicle::From(u)->IsFrontEngine()) {
-					delete v;
-				}
-			}
-		}
+		openttd_rust_afterload_delete_ufos(&GetRustVehicleServices());
 
 		/* We didn't store cargo payment yet, so make them for vehicles that are
 		 * currently at a station and loading/unloading. */
@@ -1572,20 +1228,7 @@ bool AfterLoadGame()
 		openttd_rust_animation_afterload_set_state();
 	}
 
-	if (IsSavegameVersionBefore(SLV_124) && !IsSavegameVersionBefore(SLV_1)) {
-		/* The train station tile area was added, but for really old (TTDPatch) it's already valid. */
-		for (Waypoint *wp : Waypoint::Iterate()) {
-			if (wp->Record().facilities.Test(StationFacility::Train)) {
-				wp->Record().train_station.tile = wp->Record().xy;
-				wp->Record().train_station.w = 1;
-				wp->Record().train_station.h = 1;
-			} else {
-				wp->Record().train_station.tile = INVALID_TILE;
-				wp->Record().train_station.w = 0;
-				wp->Record().train_station.h = 0;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_124) && !IsSavegameVersionBefore(SLV_1)) openttd_rust_afterload_waypoint_areas(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_125)) {
 		/* Convert old subsidies */
@@ -1668,49 +1311,22 @@ bool AfterLoadGame()
 
 	/* The behaviour of force_proceed has been changed. Now
 	 * it counts signals instead of some random time out. */
-	if (IsSavegameVersionBefore(SLV_131)) {
-		for (Train *t : Train::Iterate()) {
-			if (t->GetForceProceed() != TFP_NONE) {
-				t->SetForceProceed(TFP_STUCK);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_131)) openttd_rust_afterload_force_proceed(&GetRustSharedServices());
 
 	/* The bits for the tree ground and tree density have
 	 * been swapped (m2 bits 7..6 and 5..4. */
 	if (IsSavegameVersionBefore(SLV_135)) openttd_rust_afterload_snow_and_tree_bits(&GetRustSharedServices());
 
 	/* Wait counter and load/unload ticks got split. */
-	if (IsSavegameVersionBefore(SLV_136)) {
-		for (Aircraft *a : Aircraft::Iterate()) {
-			a->Record().aircraft->turn_counter = a->GetCurrentOrder().IsType(OT_LOADING) ? 0 : a->Record().load_unload_ticks;
-		}
-
-		for (Train *t : Train::Iterate()) {
-			t->SetWaitCounter(t->GetCurrentOrder().IsType(OT_LOADING) ? 0 : t->Record().load_unload_ticks);
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_136)) openttd_rust_afterload_wait_counters(&GetRustSharedServices());
 
 	/* Airport tile animation uses animation frame instead of other graphics id */
 	if (IsSavegameVersionBefore(SLV_137)) openttd_rust_afterload_airport_animation_frame(&GetRustSharedServices());
 
 	/* Oilrig was moved from id 15 to 9. */
-	if (IsSavegameVersionBefore(SLV_139)) {
-		for (Station *st : Station::Iterate()) {
-			if (st->Record().airport.tile != INVALID_TILE && st->Record().airport.type == 15) {
-				st->Record().airport.type = AT_OILRIG;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_139)) openttd_rust_afterload_oil_rig_type(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_140)) {
-		for (Station *st : Station::Iterate()) {
-			if (st->Record().airport.tile != INVALID_TILE) {
-				st->Record().airport.w = GetStationAirportSpec(st)->size_x;
-				st->Record().airport.h = GetStationAirportSpec(st)->size_y;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_140)) openttd_rust_afterload_airport_sizes(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_141)) {
 		for (const auto t : Map::Iterate()) {
@@ -1723,33 +1339,14 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_142)) openttd_rust_afterload_depot_build_dates();
 
-	if (IsSavegameVersionBefore(SLV_145)) {
-		for (Station *st : Station::Iterate()) {
-			if (st->Record().facilities.Test(StationFacility::Airport)) st->Record().airport.rotation = DIR_N;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_145)) openttd_rust_afterload_airport_rotation(&GetRustSharedServices());
 
 	/* In old versions it was possible to remove an airport while a plane was
 	 * taking off or landing. This gives all kind of problems when building
 	 * another airport in the same station so we don't allow that anymore.
 	 * For old savegames with such aircraft we just throw them in the air and
 	 * treat the aircraft like they were flying already. */
-	if (IsSavegameVersionBefore(SLV_146)) {
-		for (Aircraft *v : Aircraft::Iterate()) {
-			if (!v->IsNormalAircraft()) continue;
-			Station *st = GetTargetAirportIfValid(v);
-			if (st == nullptr && v->Record().aircraft->state != FLYING) {
-				v->Record().aircraft->state = FLYING;
-				UpdateAircraftCache(v);
-				AircraftNextAirportPos_and_Order(v);
-				/* get aircraft back on running altitude */
-				if (!v->GetVehStatus().Test(VehState::Crashed)) {
-					GetAircraftFlightLevelBounds(v, &v->Record().z_pos, nullptr);
-					SetAircraftPosition(v, v->Record().x_pos, v->Record().y_pos, GetAircraftFlightLevel(v));
-				}
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_146)) openttd_rust_afterload_aircraft_without_airport(&GetRustVehicleServices());
 
 	/* Move the animation frame to the same location (m7) for all objects. */
 	if (IsSavegameVersionBefore(SLV_147)) openttd_rust_afterload_animation_frame_to_m7(&GetRustSharedServices());
@@ -1775,96 +1372,13 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_152)) {
 		openttd_rust_afterload_industry_build_data(); // Initialize industry build data.
 
-		/* The moment vehicles go from hidden to visible changed. This means
-		 * that vehicles don't always get visible anymore causing things to
-		 * get messed up just after loading the savegame. This fixes that. */
-		for (Vehicle *v : Vehicle::Iterate()) {
-			/* Not all vehicle types can be inside a tunnel. Furthermore,
-			 * testing IsTunnelTile() for invalid tiles causes a crash. */
-			if (!v->IsGroundVehicle()) continue;
-
-			/* Is the vehicle in a tunnel? */
-			if (!IsTunnelTile(v->GetTile())) continue;
-
-			/* Is the vehicle actually at a tunnel entrance/exit? */
-			TileIndex vtile = TileVirtXY(v->Record().x_pos, v->Record().y_pos);
-			if (!IsTunnelTile(vtile)) continue;
-
-			/* Are we actually in this tunnel? Or maybe a lower tunnel? */
-			if (GetSlopePixelZ(v->Record().x_pos, v->Record().y_pos, true) != v->Record().z_pos) continue;
-
-			/* What way are we going? */
-			const DiagDirection dir = GetTunnelBridgeDirection(vtile);
-			const DiagDirection vdir = DirToDiagDir(v->GetDirection());
-
-			/* Have we passed the visibility "switch" state already? */
-			uint8_t pos = (DiagDirToAxis(vdir) == AXIS_X ? v->Record().x_pos : v->Record().y_pos) & TILE_UNIT_MASK;
-			uint8_t frame = (vdir == DIAGDIR_NE || vdir == DIAGDIR_NW) ? TILE_SIZE - 1 - pos : pos;
-			const uint8_t visibility_frame = openttd_rust_movement_tunnel_visibility(dir);
-
-			/* Should the vehicle be hidden or not? */
-			bool hidden;
-			if (dir == vdir) { // Entering tunnel
-				hidden = frame >= visibility_frame;
-				v->SetTile(vtile);
-			} else if (dir == ReverseDiagDir(vdir)) { // Leaving tunnel
-				hidden = frame < TILE_SIZE - visibility_frame;
-				/* v->tile changes at the moment when the vehicle leaves the tunnel. */
-				v->SetTile(hidden ? GetOtherTunnelBridgeEnd(vtile) : vtile);
-			} else {
-				/* We could get here in two cases:
-				 * - for road vehicles, it is reversing at the end of the tunnel
-				 * - it is crashed in the tunnel entry (both train or RV destroyed by UFO)
-				 * Whatever case it is, do not change anything and use the old values.
-				 * Especially changing RV's state would break its reversing in the middle. */
-				continue;
-			}
-
-			if (hidden) {
-				v->SetVehStatus(v->GetVehStatus().Set(VehState::Hidden));
-
-				switch (v->GetType()) {
-					case VEH_TRAIN: Train::From(v)->SetTrack(TRACK_BIT_WORMHOLE); break;
-					case VEH_ROAD:  RoadVehicle::From(v)->SetState(RVSB_WORMHOLE);      break;
-					default: NOT_REACHED();
-				}
-			} else {
-				v->SetVehStatus(v->GetVehStatus().Reset(VehState::Hidden));
-
-				switch (v->GetType()) {
-					case VEH_TRAIN: Train::From(v)->SetTrack(DiagDirToDiagTrackBits(vdir)); break;
-					case VEH_ROAD:  RoadVehicle::From(v)->SetState(DiagDirToDiagTrackdir(vdir)); RoadVehicle::From(v)->SetFrame(frame); break;
-					default: NOT_REACHED();
-				}
-			}
-		}
+		openttd_rust_afterload_vehicles_in_tunnels(&GetRustSharedServices());
 	}
 
-	if (IsSavegameVersionBefore(SLV_153)) {
-		for (RoadVehicle *rv : RoadVehicle::Iterate()) {
-			if (rv->GetState() == RVSB_IN_DEPOT || rv->GetState() == RVSB_WORMHOLE) continue;
-
-			bool loading = rv->GetCurrentOrder().IsType(OT_LOADING) || rv->GetCurrentOrder().IsType(OT_LEAVESTATION);
-			if (HasBit(rv->GetState(), RVS_IN_ROAD_STOP)) {
-				uint8_t state = rv->GetState();
-				SB(state, RVS_ENTERED_STOP, 1, loading || rv->GetFrame() > openttd_rust_road_stop_frame(rv->GetState() - RVSB_IN_ROAD_STOP + (_settings_game.vehicle.road_side << RVS_DRIVE_SIDE)));
-				rv->SetState(state);
-			} else if (HasBit(rv->GetState(), RVS_IN_DT_ROAD_STOP)) {
-				uint8_t state = rv->GetState();
-				SB(state, RVS_ENTERED_STOP, 1, loading || rv->GetFrame() > RVC_DRIVE_THROUGH_STOP_FRAME);
-				rv->SetState(state);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_153)) openttd_rust_afterload_road_stop_entered(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_156)) {
-		/* The train's pathfinder lost flag got moved. */
-		for (Train *t : Train::Iterate()) {
-			if (!t->GetTrainFlags().Test(VehicleRailFlag{5})) continue;
-
-			t->ResetTrainFlag(VehicleRailFlag{5});
-			t->SetVehicleFlags(t->GetVehicleFlags().Set(VehicleFlag::PathfinderLost));
-		}
+		openttd_rust_afterload_pathfinder_lost_flag(&GetRustSharedServices());
 
 		/* Introduced terraform/clear limits. */
 		for (Company *c : Company::Iterate()) {
@@ -1874,118 +1388,10 @@ bool AfterLoadGame()
 	}
 
 
-	if (IsSavegameVersionBefore(SLV_CONSISTENT_PARTIAL_Z)) {
-		/*
-		 * The logic of GetPartialPixelZ has been changed, so the resulting Zs on
-		 * the map are consistent. This requires that the Z position of some
-		 * vehicles is updated to reflect this new situation.
-		 *
-		 * This needs to be before SLV_158, because that performs asserts using
-		 * GetSlopePixelZ which internally uses GetPartialPixelZ.
-		 */
-		for (Vehicle *v : Vehicle::Iterate()) {
-			if (v->IsGroundVehicle() && TileVirtXY(v->Record().x_pos, v->Record().y_pos) == v->GetTile()) {
-				/* Vehicle is on the ground, and not in a wormhole. */
-				v->Record().z_pos = GetSlopePixelZ(v->Record().x_pos, v->Record().y_pos, true);
-			}
-		}
-	}
+	/* This needs to be before SLV_158, which asserts the heights it sets. */
+	if (IsSavegameVersionBefore(SLV_CONSISTENT_PARTIAL_Z)) openttd_rust_afterload_consistent_partial_z(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_158)) {
-		for (Vehicle *v : Vehicle::Iterate()) {
-			switch (v->GetType()) {
-				case VEH_TRAIN: {
-					Train *t = Train::From(v);
-
-					/* Clear old GOINGUP / GOINGDOWN flags.
-					 * It was changed in savegame version 139, but savegame
-					 * version 158 doesn't use these bits, so it doesn't hurt
-					 * to clear them unconditionally. */
-					t->ResetTrainFlag(VehicleRailFlag{1});
-					t->ResetTrainFlag(VehicleRailFlag{2});
-
-					/* Clear both bits first. */
-					ClrBit(t->Record().ground->flags, GVF_GOINGUP_BIT);
-					ClrBit(t->Record().ground->flags, GVF_GOINGDOWN_BIT);
-
-					/* Crashed vehicles can't be going up/down. */
-					if (t->GetVehStatus().Test(VehState::Crashed)) break;
-
-					/* Only X/Y tracks can be sloped. */
-					if (t->GetTrack() != TRACK_BIT_X && t->GetTrack() != TRACK_BIT_Y) break;
-
-					t->Record().ground->flags |= FixVehicleInclination(t, t->GetDirection());
-					break;
-				}
-				case VEH_ROAD: {
-					RoadVehicle *rv = RoadVehicle::From(v);
-					ClrBit(rv->Record().ground->flags, GVF_GOINGUP_BIT);
-					ClrBit(rv->Record().ground->flags, GVF_GOINGDOWN_BIT);
-
-					/* Crashed vehicles can't be going up/down. */
-					if (rv->GetVehStatus().Test(VehState::Crashed)) break;
-
-					if (rv->GetState() == RVSB_IN_DEPOT || rv->GetState() == RVSB_WORMHOLE) break;
-
-					TrackStatus ts = GetTileTrackStatus(rv->GetTile(), TRANSPORT_ROAD, GetRoadTramType(rv->GetRoadType()));
-					TrackBits trackbits = TrackStatusToTrackBits(ts);
-
-					/* Only X/Y tracks can be sloped. */
-					if (trackbits != TRACK_BIT_X && trackbits != TRACK_BIT_Y) break;
-
-					Direction dir = rv->GetDirection();
-
-					/* Test if we are reversing. */
-					Axis a = trackbits == TRACK_BIT_X ? AXIS_X : AXIS_Y;
-					if (AxisToDirection(a) != dir &&
-							AxisToDirection(a) != ReverseDir(dir)) {
-						/* When reversing, the road vehicle is on the edge of the tile,
-						 * so it can be safely compared to the middle of the tile. */
-						dir = INVALID_DIR;
-					}
-
-					rv->Record().ground->flags |= FixVehicleInclination(rv, dir);
-					break;
-				}
-				case VEH_SHIP:
-					break;
-
-				default:
-					continue;
-			}
-
-			if (IsBridgeTile(v->GetTile()) && TileVirtXY(v->Record().x_pos, v->Record().y_pos) == v->GetTile()) {
-				/* In old versions, z_pos was 1 unit lower on bridge heads.
-				 * However, this invalid state could be converted to new savegames
-				 * by loading and saving the game in a new version. */
-				v->Record().z_pos = GetSlopePixelZ(v->Record().x_pos, v->Record().y_pos, true);
-				DiagDirection dir = GetTunnelBridgeDirection(v->GetTile());
-				if (v->GetType() == VEH_TRAIN && !v->GetVehStatus().Test(VehState::Crashed) &&
-						v->GetDirection() != DiagDirToDir(dir)) {
-					/* If the train has left the bridge, it shouldn't have
-					 * track == TRACK_BIT_WORMHOLE - this could happen
-					 * when the train was reversed while on the last "tick"
-					 * on the ramp before leaving the ramp to the bridge. */
-					Train::From(v)->SetTrack(DiagDirToDiagTrackBits(dir));
-				}
-			}
-
-			/* If the vehicle is really above v->tile (not in a wormhole),
-			 * it should have set v->z_pos correctly. */
-			assert(v->GetTile() != TileVirtXY(v->Record().x_pos, v->Record().y_pos) || v->Record().z_pos == GetSlopePixelZ(v->Record().x_pos, v->Record().y_pos, true));
-		}
-
-		/* Fill Vehicle::cur_real_order_index */
-		for (Vehicle *v : Vehicle::Iterate()) {
-			if (!v->IsPrimaryVehicle()) continue;
-
-			/* Older versions are less strict with indices being in range and fix them on the fly */
-			if (v->Record().consist->cur_implicit_order_index >= v->GetNumOrders()) v->Record().consist->cur_implicit_order_index = 0;
-
-			v->Record().consist->cur_real_order_index = v->Record().consist->cur_implicit_order_index;
-			v->UpdateRealOrderIndex();
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_158)) openttd_rust_afterload_vehicle_inclination(&GetRustVehicleServices());
 
 	if (IsSavegameVersionBefore(SLV_159)) {
 		/* If the savegame is old (before version 100), then the value of 255
@@ -1996,9 +1402,7 @@ bool AfterLoadGame()
 		 * will keep reversing disabled, otherwise it'll be turned on. */
 		_settings_game.pf.reverse_at_signals = IsSavegameVersionBefore(SLV_100) || (_settings_game.pf.wait_oneway_signal != 255 && _settings_game.pf.wait_twoway_signal != 255 && _settings_game.pf.wait_for_pbs_path != 255);
 
-		for (Train *t : Train::Iterate()) {
-			_settings_game.vehicle.max_train_length = std::max<uint8_t>(_settings_game.vehicle.max_train_length, CeilDiv(t->Record().ground->cache.cached_total_length, TILE_SIZE));
-		}
+		_settings_game.vehicle.max_train_length = openttd_rust_afterload_max_train_length(&GetRustSharedServices(), _settings_game.vehicle.max_train_length);
 	}
 
 	if (IsSavegameVersionBefore(SLV_160)) {
@@ -2014,29 +1418,7 @@ bool AfterLoadGame()
 
 		if (!IsSavegameVersionBefore(SLV_76)) openttd_rust_afterload_industry_storages(&GetRustSharedServices());
 
-		if (!IsSavegameVersionBefore(SLV_145)) {
-			for (Station *st : Station::Iterate()) {
-				if (!st->Record().facilities.Test(StationFacility::Airport)) continue;
-				assert(st->Record().airport.psa != nullptr);
-
-				/* Check if the old storage was empty. */
-				bool is_empty = true;
-				for (uint i = 0; i < sizeof(st->Record().airport.psa->Record().storage); i++) {
-					if (st->Record().airport.psa->GetValue(i) != 0) {
-						is_empty = false;
-						break;
-					}
-				}
-
-				if (!is_empty) {
-					st->Record().airport.psa->Record().base.grfid = _airport_mngr.mappings[st->Record().airport.type].grfid;
-				} else {
-					delete st->Record().airport.psa;
-					st->Record().airport.psa = nullptr;
-
-				}
-			}
-		}
+		if (!IsSavegameVersionBefore(SLV_145)) openttd_rust_afterload_airport_storages(&GetRustSharedServices());
 	}
 
 	/* This triggers only when old snow_lines were copied into the snow_line_height. */
@@ -2097,21 +1479,9 @@ bool AfterLoadGame()
 	}
 
 	if (IsSavegameVersionBefore(SLV_182)) {
-		/* Aircraft acceleration variable was bonkers */
-		for (Aircraft *v : Aircraft::Iterate()) {
-			if (v->Record().subtype <= AIR_AIRCRAFT) {
-				const AircraftVehicleInfo *avi = AircraftVehInfo(v->GetEngineType());
-				v->Record().acceleration = avi->acceleration;
-			}
-		}
+		openttd_rust_afterload_aircraft_acceleration(&GetRustVehicleServices());
 
-		/* Blocked tiles could be reserved due to a bug, which causes
-		 * other places to assert upon e.g. station reconstruction. */
-		for (const auto t : Map::Iterate()) {
-			if (HasStationTileRail(t) && IsStationTileBlocked(t)) {
-				SetRailStationReservation(t, false);
-			}
-		}
+		openttd_rust_afterload_blocked_station_reservations(&GetRustSharedServices());
 	}
 
 	if (IsSavegameVersionBefore(SLV_184)) {
@@ -2135,72 +1505,18 @@ bool AfterLoadGame()
 	/* Beyond this point, tile types which can be accessed by vehicles must be in a valid state. */
 
 	/* Update all vehicles: Phase 2 */
-	AfterLoadVehiclesPhase2(true);
+	RaiseCorrupt(openttd_rust_after_load_vehicles_phase2(&GetRustVehicleServices(), true));
 
 	/* The center of train vehicles was changed, fix up spacing. */
-	if (IsSavegameVersionBefore(SLV_164)) FixupTrainLengths();
+	if (IsSavegameVersionBefore(SLV_164)) openttd_rust_fixup_train_lengths(&GetRustVehicleServices());
 
 	/* In version 2.2 of the savegame, we have new airports, so status of all aircraft is reset.
 	 * This has to be called after all map array updates */
-	if (IsSavegameVersionBefore(SLV_2, 2)) UpdateOldAircraft();
+	if (IsSavegameVersionBefore(SLV_2, 2)) openttd_rust_update_old_aircraft(&GetRustVehicleServices());
 
 	if (IsSavegameVersionBefore(SLV_188)) {
-		/* Fix articulated road vehicles.
-		 * Some curves were shorter than other curves.
-		 * Now they have the same length, but that means that trailing articulated parts will
-		 * take longer to go through the curve than the parts in front which already left the curve.
-		 * So, make articulated parts catch up. */
-		bool roadside = _settings_game.vehicle.road_side == 1;
-		std::vector<uint> skip_frames;
-		for (RoadVehicle *v : RoadVehicle::Iterate()) {
-			if (!v->IsFrontEngine()) continue;
-			skip_frames.clear();
-			TileIndex prev_tile = v->GetTile();
-			uint prev_tile_skip = 0;
-			uint cur_skip = 0;
-			for (RoadVehicle *u = v; u != nullptr; u = u->Next()) {
-				if (u->GetTile() != prev_tile) {
-					prev_tile_skip = cur_skip;
-					prev_tile = u->GetTile();
-				} else {
-					cur_skip = prev_tile_skip;
-				}
-
-				uint &this_skip = skip_frames.emplace_back(prev_tile_skip);
-
-				/* The following 3 curves now take longer than before */
-				switch (u->GetState()) {
-					case 2:
-						cur_skip++;
-						if (u->GetFrame() <= (roadside ? 9 : 5)) this_skip = cur_skip;
-						break;
-
-					case 4:
-						cur_skip++;
-						if (u->GetFrame() <= (roadside ? 5 : 9)) this_skip = cur_skip;
-						break;
-
-					case 5:
-						cur_skip++;
-						if (u->GetFrame() <= (roadside ? 4 : 2)) this_skip = cur_skip;
-						break;
-
-					default:
-						break;
-				}
-			}
-			while (cur_skip > skip_frames[0]) {
-				RoadVehicle *u = v;
-				RoadVehicle *prev = nullptr;
-				for (uint sf : skip_frames) {
-					if (sf >= cur_skip) IndividualRoadVehicleController(u, prev);
-
-					prev = u;
-					u = u->Next();
-				}
-				cur_skip--;
-			}
-		}
+		OpenTTDRoadCommandSlot road;
+		openttd_rust_afterload_articulated_curves(&GetRustVehicleServices(), &road);
 	}
 
 	if (IsSavegameVersionBefore(SLV_190)) openttd_rust_afterload_order_timetabled_flags(&GetRustOrdersLeaves());
@@ -2225,40 +1541,7 @@ bool AfterLoadGame()
 	/* Make sure added industry cargo slots are cleared */
 	if (IsSavegameVersionBefore(SLV_EXTEND_INDUSTRY_CARGO_SLOTS)) openttd_rust_afterload_industry_last_accepted();
 
-	if (IsSavegameVersionBefore(SLV_SHIPS_STOP_IN_LOCKS)) {
-		/* Move ships from lock slope to upper or lower position. */
-		for (Ship *s : Ship::Iterate()) {
-			/* Suitable tile? */
-			if (!IsTileType(s->GetTile(), MP_WATER) || !IsLock(s->GetTile()) || GetLockPart(s->GetTile()) != LockPart::Middle) continue;
-
-			/* We don't need to adjust position when at the tile centre */
-			int x = s->Record().x_pos & 0xF;
-			int y = s->Record().y_pos & 0xF;
-			if (x == 8 && y == 8) continue;
-
-			/* Test if ship is on the second half of the tile */
-			bool second_half;
-			DiagDirection shipdiagdir = DirToDiagDir(s->GetDirection());
-			switch (shipdiagdir) {
-				default: NOT_REACHED();
-				case DIAGDIR_NE: second_half = x < 8; break;
-				case DIAGDIR_NW: second_half = y < 8; break;
-				case DIAGDIR_SW: second_half = x > 8; break;
-				case DIAGDIR_SE: second_half = y > 8; break;
-			}
-
-			DiagDirection slopediagdir = GetInclinedSlopeDirection(GetTileSlope(s->GetTile()));
-
-			/* Heading up slope == passed half way */
-			if ((shipdiagdir == slopediagdir) == second_half) {
-				/* On top half of lock */
-				s->Record().z_pos = GetTileMaxZ(s->GetTile()) * (int)TILE_HEIGHT;
-			} else {
-				/* On lower half of lock */
-				s->Record().z_pos = GetTileZ(s->GetTile()) * (int)TILE_HEIGHT;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_SHIPS_STOP_IN_LOCKS)) openttd_rust_afterload_ships_in_locks(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_TOWN_CARGOGEN)) {
 		/* Ensure the original cargo generation mode is used */
@@ -2270,41 +1553,18 @@ bool AfterLoadGame()
 		_settings_game.station.serve_neutral_industries = true;
 
 		/* Link oil rigs to their industry and back. */
-		for (Station *st : Station::Iterate()) {
-			if (IsTileType(st->Record().xy, MP_STATION) && IsOilRig(st->Record().xy)) {
-				/* Industry tile is always adjacent during construction by TileDiffXY(0, 1) */
-				st->Record().industry = GetIndustryByTile(st->Record().xy + TileDiffXY(0, 1));
-				st->Record().industry->neutral_station = st->record;
-			}
-		}
+		openttd_rust_afterload_oil_rig_links(&GetRustSharedServices());
 	} else {
 		/* Link neutral station back to industry, as this is not saved. */
-		for (Industry *ind : _industry_pool.Iterate()) if (ind->neutral_station != nullptr) Station::From(ind->neutral_station->shell)->Record().industry = ind;
+		openttd_rust_afterload_neutral_station_industries();
 	}
 
 	if (IsSavegameVersionBefore(SLV_TREES_WATER_CLASS)) openttd_rust_afterload_tree_water_class(&GetRustSharedServices());
 
 	/* Update structures for multitile docks */
-	if (IsSavegameVersionBefore(SLV_MULTITILE_DOCKS)) {
-		for (const auto t : Map::Iterate()) {
-			/* Clear docking tile flag from relevant tiles as it
-			 * was not previously cleared. */
-			if (IsTileType(t, MP_WATER) || IsTileType(t, MP_RAILWAY) || IsTileType(t, MP_STATION) || IsTileType(t, MP_TUNNELBRIDGE)) {
-				SetDockingTile(t, false);
-			}
-			/* Add docks and oilrigs to Station::ship_station. */
-			if (IsTileType(t, MP_STATION)) {
-				if (IsDock(t) || IsOilRig(t)) Station::GetByTile(t)->Record().ship_station.Add(t);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_MULTITILE_DOCKS)) openttd_rust_afterload_multitile_docks(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_REPAIR_OBJECT_DOCKING_TILES)) {
-		/* Placing objects on docking tiles was not updating adjacent station's docking tiles. */
-		for (Station *st : Station::Iterate()) {
-			if (st->Record().ship_station.tile != INVALID_TILE) UpdateStationDockingTiles(st);
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_REPAIR_OBJECT_DOCKING_TILES)) openttd_rust_afterload_station_docking_tiles(&GetRustSharedServices());
 
 	/* Make sure all industries exclusive supplier/consumer set correctly. */
 	if (IsSavegameVersionBefore(SLV_GS_INDUSTRY_CONTROL)) openttd_rust_afterload_industry_exclusivity();
@@ -2314,53 +1574,15 @@ bool AfterLoadGame()
 	}
 
 	/* Use current order time to approximate last loading time */
-	if (IsSavegameVersionBefore(SLV_LAST_LOADING_TICK)) {
-		for (Vehicle *v : Vehicle::Iterate()) {
-			v->Record().last_loading_tick = std::max(TimerGameTick::counter, static_cast<uint64_t>(v->Record().consist->current_order_time)) - v->Record().consist->current_order_time;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_LAST_LOADING_TICK)) openttd_rust_afterload_last_loading_tick(&GetRustSharedServices());
 
 	/* Road stops is 'only' updating some caches, but they are needed for PF calls in SLV_MULTITRACK_LEVEL_CROSSINGS teleporting. */
-	AfterLoadRoadStops();
+	openttd_rust_road_stop_after_load(&GetRustSharedServices());
 
 	/* Road vehicles stopped on multitrack level crossings need teleporting to a depot
 	 * to avoid crashing into the side of the train they're waiting for. */
 	if (IsSavegameVersionBefore(SLV_MULTITRACK_LEVEL_CROSSINGS)) {
-		/* Teleport road vehicles to the nearest depot. */
-		for (RoadVehicle *rv : RoadVehicle::Iterate()) {
-			/* Ignore trailers of articulated vehicles. */
-			if (rv->IsArticulatedPart()) continue;
-
-			/* Ignore moving vehicles. */
-			if (rv->Record().cur_speed > 0) continue;
-
-			/* Ignore crashed vehicles. */
-			if (rv->GetVehStatus().Test(VehState::Crashed)) continue;
-
-			/* Ignore vehicles not on level crossings. */
-			TileIndex cur_tile = rv->GetTile();
-			if (!IsLevelCrossingTile(cur_tile)) continue;
-
-			ClosestDepot closest_depot = rv->FindClosestDepot();
-
-			/* Try to find a depot with a distance limit of 512 tiles (Manhattan distance). */
-			if (closest_depot.found && DistanceManhattan(rv->GetTile(), closest_depot.location) < 512u) {
-				/* Teleport all parts of articulated vehicles. */
-				for (RoadVehicle *u = rv; u != nullptr; u = u->Next()) {
-					u->SetTile(closest_depot.location);
-					int x = TileX(closest_depot.location) * TILE_SIZE + TILE_SIZE / 2;
-					int y = TileY(closest_depot.location) * TILE_SIZE + TILE_SIZE / 2;
-					u->Record().x_pos = x;
-					u->Record().y_pos = y;
-					u->Record().z_pos = GetSlopePixelZ(x, y, true);
-
-					u->SetVehStatus(u->GetVehStatus().Set(VehState::Hidden));
-					u->SetState(RVSB_IN_DEPOT);
-					u->UpdatePosition();
-				}
-				RoadVehLeaveDepot(rv, false);
-			}
-		}
+		openttd_rust_afterload_teleport_road_vehicles(&GetRustVehicleServices());
 
 		if (IsSavegameVersionBeforeOrAt(SLV_MULTITRACK_LEVEL_CROSSINGS)) {
 			/* Reset unused tree counters to reduce the savegame size. */
@@ -2381,9 +1603,7 @@ bool AfterLoadGame()
 	Station::RecomputeCatchmentForAll();
 
 	/* Station acceptance is some kind of cache */
-	if (IsSavegameVersionBefore(SLV_127)) {
-		for (Station *st : Station::Iterate()) UpdateStationAcceptance(st, false);
-	}
+	if (IsSavegameVersionBefore(SLV_127)) openttd_rust_afterload_station_acceptance(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_SAVEGAME_ID)) {
 		GenerateSavegameId();
@@ -2399,19 +1619,9 @@ bool AfterLoadGame()
 		_new_competitor_timeout.fired = _new_competitor_timeout.period.value == 0;
 	}
 
-	if (IsSavegameVersionBefore(SLV_NEWGRF_LAST_SERVICE)) {
-		/* Set service date provided to NewGRF. */
-		for (Vehicle *v : Vehicle::Iterate()) {
-			v->SetDateOfLastServiceNewGRF(TimerGameCalendar::Date{v->GetDateOfLastService().base()});
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_NEWGRF_LAST_SERVICE)) openttd_rust_afterload_newgrf_last_service(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_SHIP_ACCELERATION)) {
-		/* NewGRF acceleration information was added to ships. */
-		for (Ship *s : Ship::Iterate()) {
-			if (s->Record().acceleration == 0) s->Record().acceleration = ShipVehInfo(s->GetEngineType())->acceleration;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_SHIP_ACCELERATION)) openttd_rust_afterload_ship_acceleration(&GetRustVehicleServices());
 
 	if (IsSavegameVersionBefore(SLV_MAX_LOAN_FOR_COMPANY)) {
 		for (Company *c : Company::Iterate()) {
@@ -2452,7 +1662,7 @@ bool AfterLoadGame()
 
 	openttd_rust_linkgraph_after_load(&LinkGraphSchedule::services, &GetRustCompanyServices(), &GetRustStationServices());
 
-	CheckGroundVehiclesAtCorrectZ();
+	openttd_rust_afterload_check_ground_vehicle_z(&GetRustSharedServices());
 
 	/* Start the scripts. This MUST happen after everything else except
 	 * starting a new company. */
@@ -2491,12 +1701,12 @@ void ReloadNewGRFData()
 	ResetVehicleHash();
 	/* Perform rail type and road type conversion if necessary (AfterLoadLabelMaps). */
 	openttd_rust_after_load_label_maps(&GetRustSharedServices(), Map::Size());
-	AfterLoadVehiclesPhase1(false);
-	AfterLoadVehiclesPhase2(false);
+	RaiseCorrupt(openttd_rust_after_load_vehicles_phase1(&GetRustVehicleServices(), false));
+	RaiseCorrupt(openttd_rust_after_load_vehicles_phase2(&GetRustVehicleServices(), false));
 	StartupEngines();
 	openttd_rust_fleet_update_afterload(&FleetGroupServices());
 	/* update station graphics */
-	AfterLoadStations();
+	openttd_rust_after_load_stations(&GetRustSharedServices());
 	/* Update company statistics. */
 	openttd_rust_after_load_company_stats(&GetRustSharedServices());
 	/* Check and update house and town values */
@@ -2511,5 +1721,5 @@ void ReloadNewGRFData()
 	InvalidateAllPickerWindows();
 	/* redraw the whole screen */
 	MarkWholeScreenDirty();
-	CheckTrainsLengths();
+	openttd_rust_check_trains_lengths(&GetRustVehicleServices());
 }

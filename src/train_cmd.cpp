@@ -8,7 +8,6 @@
 /** @file train_cmd.cpp Handling of trains. */
 
 #include "stdafx.h"
-#include "error.h"
 #include "articulated_vehicles.h"
 #include "command_func.h"
 #include "error_func.h"
@@ -33,7 +32,6 @@
 #include "zoom_func.h"
 #include "newgrf_debug.h"
 #include "train_cmd.h"
-#include "misc_cmd.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
 
@@ -58,10 +56,6 @@ static_assert(std::is_trivially_copyable_v<Order> && std::is_trivially_destructi
 #include "rust/effect_ffi.h"
 #include "safeguards.h"
 
-bool TrainController(Train *v, Vehicle *nomove, bool reverse = true); // Also used in vehicle_sl.cpp.
-
-static const uint8_t _vehicle_initial_x_fract[4] = {10, 8, 4,  8};
-static const uint8_t _vehicle_initial_y_fract[4] = { 8, 4, 8, 10};
 
 template <>
 bool IsValidImageIndex<VEH_TRAIN>(uint8_t image_index)
@@ -79,33 +73,6 @@ uint8_t FreightWagonMult(CargoType cargo)
 {
 	if (!CargoSpec::Get(cargo)->is_freight) return 1;
 	return _settings_game.vehicle.freight_trains;
-}
-
-/** Checks if lengths of all rail vehicles are valid. If not, shows an error message. */
-void CheckTrainsLengths()
-{
-	bool first = true;
-
-	for (const Train *v : Train::Iterate()) {
-		if (v->First() == v && !v->GetVehStatus().Test(VehState::Crashed)) {
-			for (const Train *u = v, *w = v->Next(); w != nullptr; u = w, w = w->Next()) {
-				if (u->GetTrack() != TRACK_BIT_DEPOT) {
-					if ((w->GetTrack() != TRACK_BIT_DEPOT &&
-							std::max(abs(u->Record().x_pos - w->Record().x_pos), abs(u->Record().y_pos - w->Record().y_pos)) != u->CalcNextVehicleOffset()) ||
-							(w->GetTrack() == TRACK_BIT_DEPOT && TicksToLeaveDepot(u) <= 0)) {
-						ShowErrorMessage(GetEncodedString(STR_BROKEN_VEHICLE_LENGTH, v->index, v->GetOwner()), {}, WL_CRITICAL);
-
-						if (!_networking && first) {
-							first = false;
-							Command<CMD_PAUSE>::Post(PauseMode::Error, true);
-						}
-						/* Break so we warn only once for each train. */
-						break;
-					}
-				}
-			}
-		}
-	}
 }
 
 /**
@@ -404,17 +371,6 @@ void Train::UpdateDeltaXY()
  */
 
 /**
- * Swap vehicles \a l and \a r in consist \a v, and reverse their direction.
- * @param v Consist to change.
- * @param l %Vehicle index in the consist of the first vehicle.
- * @param r %Vehicle index in the consist of the second vehicle.
- */
-void ReverseTrainSwapVeh(Train *v, int l, int r)
-{
-	openttd_rust_train_reverse_swap(TrainHandle(v), static_cast<int32_t>(l), static_cast<int32_t>(r), &GetTrainServices(), &GetRustSharedServices());
-}
-
-/**
  * Check if the vehicle is a train
  * @param v vehicle on tile
  * @return true if v is a train
@@ -519,18 +475,6 @@ CommandCost CmdForceTrainProceed(DoCommandFlags flags, VehicleID veh_id)
 	return cost;
 }
 
-ClosestDepot Train::FindClosestDepot()
-{
-	OpenTTDOrdersClosest closest;
-	openttd_rust_train_find_closest_depot(TrainHandle(this), &GetTrainServices(), &GetRustSharedServices(), &closest);
-	ClosestDepot result;
-	result.location = TileIndex{closest.tile};
-	result.destination = DestinationID(closest.destination);
-	result.reverse = closest.reverse != 0;
-	result.found = closest.found != 0;
-	return result;
-}
-
 /** Play a sound for a train leaving the station. */
 void Train::PlayLeaveStationSound(bool force) const
 {
@@ -589,22 +533,6 @@ void Train::PlayLeaveStationSound(bool force) const
 
 
 /**
- * Get the location of the next station to visit.
- * @param station Next station to visit.
- * @return Location of the new station.
- */
-TileIndex Train::GetOrderStationLocation(StationID station)
-{
-	return TileIndex(openttd_rust_train_reservation_station_location(TrainHandle(this), static_cast<uint16_t>(station.base()), &GetTrainServices(), &GetRustSharedServices()));
-}
-
-/** Goods at the consist have changed, update the graphics, cargo, and acceleration. */
-void Train::MarkDirty()
-{
-	openttd_rust_train_mark_dirty(TrainHandle(this), &GetTrainServices(), &GetRustSharedServices());
-}
-
-/**
  * This function looks at the vehicle and updates its speed (cur_speed
  * and subspeed) variables. Furthermore, it returns the distance that
  * the train can drive this tick. #Vehicle::GetAdvanceDistance() determines
@@ -635,23 +563,6 @@ int Train::UpdateSpeed()
  */
 
 
-/** Tries to reserve track under whole train consist. */
-void Train::ReserveTrackUnderConsist() const
-{
-	openttd_rust_train_reservation_reserve_under(TrainHandle(this), &GetTrainServices(), &GetRustSharedServices());
-}
-
-/**
- * The train vehicle crashed!
- * Update its status and other parts around it.
- * @param flooded Crash was caused by flooding.
- * @return Number of people killed.
- */
-uint Train::Crash(bool flooded)
-{
-	return static_cast<uint>(openttd_rust_train_crash(TrainHandle(this), static_cast<uint8_t>(flooded), &GetTrainServices(), &GetRustSharedServices()));
-}
-
 /**
  * Marks train as crashed and creates an AI event.
  * Doesn't do anything if the train is crashed already.
@@ -673,18 +584,6 @@ uint Train::Crash(bool flooded)
  * plays a sound.
  * @param v %Train to test.
  */
-
-/**
- * Move a vehicle chain one movement stop forwards.
- * @param v First vehicle to move.
- * @param nomove Stop moving this and all following vehicles.
- * @param reverse Set to false to not execute the vehicle reversing. This does not change any other logic.
- * @return True if the vehicle could be moved forward, false otherwise.
- */
-bool TrainController(Train *v, Vehicle *nomove, bool reverse)
-{
-	return openttd_rust_train_controller(TrainHandle(v), OpenTTDTrainHandle{RustVehicle(nomove), nullptr}, static_cast<uint8_t>(reverse), &GetTrainServices(), &GetRustSharedServices()) != 0;
-}
 
 
 /**

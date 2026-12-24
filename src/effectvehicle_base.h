@@ -25,8 +25,10 @@
 struct EffectVehicle final : public SpecializedVehicle<EffectVehicle, VEH_EFFECT> {
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	EffectVehicle() : SpecializedVehicleBase() {}
+protected:
 	/** We want to 'destruct' the right class. */
-	virtual ~EffectVehicle() = default;
+	~EffectVehicle() override = default;
+public:
 
 	uint16_t GetAnimationState() const
 	{

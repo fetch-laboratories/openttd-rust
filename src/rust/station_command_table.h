@@ -40,7 +40,6 @@ struct OpenTTDStationCommandServices {
 	uint32_t (*custom_road_index)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(custom_road_index);
 
 	void (*close_stop_inspect)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(close_stop_inspect);
-	uint32_t (*order_station_location)(OpenTTDVehicle *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(order_station_location);
 	const OpenTTDAircraftLeaves *aircraft;
 	const OpenTTDAirportResolverServices *airport_runtime;
 	uint32_t (*iterator_tile)(TileIterator *) noexcept OPENTTD_SERVICE_DEFAULT(iterator_tile);
@@ -58,6 +57,9 @@ struct OpenTTDStationCommandServices {
 	void (*make_buoy)(uint32_t, uint16_t, WaterClass) noexcept OPENTTD_SERVICE_DEFAULT(make_buoy);
 	void (*make_rail_waypoint)(uint32_t, uint8_t, uint16_t, uint8_t, uint8_t, RailType) noexcept OPENTTD_SERVICE_DEFAULT(make_rail_waypoint);
 	OpenTTDBaseStation *(*new_waypoint)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_waypoint);
+	/* The same allocations at a free index, for loading saves. */
+	OpenTTDBaseStation *(*new_station_at)(uint16_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_station_at);
+	OpenTTDBaseStation *(*new_waypoint_at)(uint16_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_waypoint_at);
 
 };
 #endif /* RUST_STATION_COMMAND_TABLE_H */

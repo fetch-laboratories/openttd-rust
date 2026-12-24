@@ -36,27 +36,12 @@ std::unique_ptr<const Tcont> CargoList<Tinst, Tcont>::Packets() const
 	return result;
 }
 template <class Tinst, class Tcont>
-void CargoList<Tinst, Tcont>::ImportPackets(const Tcont &packets)
-{
-	openttd_rust_cargo_list_clear(this->state);
-	if constexpr (std::is_same_v<Tinst, VehicleCargoList>) {
-		for (CargoPacket *cp : packets) openttd_rust_cargo_list_insert(this->state, 0, cp);
-	} else {
-		for (auto &pair : packets) {
-			openttd_rust_cargo_list_insert(this->state, pair.first.base(), nullptr);
-			for (CargoPacket *cp : pair.second) openttd_rust_cargo_list_insert(this->state, pair.first.base(), cp);
-		}
-	}
-}
-template <class Tinst, class Tcont>
 void CargoList<Tinst, Tcont>::InvalidateCache() { openttd_rust_cargo_list_rebuild(this->state); }
 
 StationID VehicleCargoList::GetFirstStation() const { return StationID(openttd_rust_cargo_list_first(this->state)); }
 StationID StationCargoList::GetFirstStation() const { return StationID(openttd_rust_cargo_list_first(this->state)); }
 void VehicleCargoList::Append(CargoPacket *cp, MoveToAction action) { openttd_rust_vehicle_cargo_list_append(this->state, cp, action); }
 void StationCargoList::Append(CargoPacket *cp, StationID next) { openttd_rust_station_cargo_list_append(this->state, cp, next.base()); }
-uint VehicleCargoList::Truncate(uint amount) { return openttd_rust_vehicle_cargo_list_truncate(this->state, amount); }
-uint StationCargoList::Truncate(uint amount) { return openttd_rust_station_cargo_list_truncate(this->state, &_cargo_storage_services, amount); }
 
 template class CargoList<VehicleCargoList, CargoPacketList>;
 template class CargoList<StationCargoList, StationCargoPacketMap>;

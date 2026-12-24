@@ -38,8 +38,10 @@ enum DisasterSubType : uint8_t {
 struct DisasterVehicle final : public SpecializedVehicle<DisasterVehicle, VEH_DISASTER> {
 	/** For use by saveload, and by Rust, which runs the original constructor's body. */
 	DisasterVehicle() : SpecializedVehicleBase() {}
+protected:
 	/** We want to 'destruct' the right class. */
-	virtual ~DisasterVehicle() = default;
+	~DisasterVehicle() override = default;
+public:
 
 	void UpdateDeltaXY() override;
 };

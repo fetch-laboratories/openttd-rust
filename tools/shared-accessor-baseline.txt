@@ -1,4 +1,3 @@
 src/economy.cpp | []() noexcept -> bool | 05d6eb800dc27d98 | 1
-src/saveload/station_sl.cpp | [](void *object, size_t) -> void * | 13d473f420d11e1e | 1
 src/rust/session_services.inc | [](OpenTTDSessionFrame *f) noexcept | 309fd0e09c3b557e | 1
 write | src/rust/session_services.inc | []() noexcept | 11b9689a67f6034c | 1

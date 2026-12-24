@@ -74,12 +74,6 @@ use std::ptr::NonNull;
 /// Max distance in tiles (as the crow flies) to search for depots when user clicks "go to depot".
 const MAX_SHIP_DEPOT_SEARCH_DISTANCE: u32 = 80;
 
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ship_control_reload_rotation() {
-    crate::witness::hit(crate::witness::SHIP_ROTATION_RELOAD);
-}
-
 crate::abi::shared_records! {
     fn abi_record;
     /// The scalar members of `Ship`. This is the first member of the stable allocation; the
@@ -164,15 +158,15 @@ impl Ship {
         read_field!(self.s.as_ptr(), fields.rotation)
     }
     #[allow(unsafe_code)]
-    fn set_rotation(self, rotation: Direction) {
+    pub(crate) fn set_rotation(self, rotation: Direction) {
         write_field!(self.s.as_ptr(), fields.rotation, rotation);
     }
     #[allow(unsafe_code)]
-    fn set_rotation_x_pos(self, rotation_x_pos: i16) {
+    pub(crate) fn set_rotation_x_pos(self, rotation_x_pos: i16) {
         write_field!(self.s.as_ptr(), fields.rotation_x_pos, rotation_x_pos);
     }
     #[allow(unsafe_code)]
-    fn set_rotation_y_pos(self, rotation_y_pos: i16) {
+    pub(crate) fn set_rotation_y_pos(self, rotation_y_pos: i16) {
         write_field!(self.s.as_ptr(), fields.rotation_y_pos, rotation_y_pos);
     }
     /// `f` over `Ship::path`, which `f` holds the only reference to for its call: it calls
@@ -279,14 +273,6 @@ impl<'a> Tables<'a> {
             0,
             side,
         ))
-    }
-    /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
-    fn set_start_stop_dirty(v: VehicleRef) {
-        crate::window_func::set_window_widget_dirty(
-            crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-            crate::window_type::WindowNumber::from(v.index()),
-            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
-        );
     }
     /// The company table, through base maintenance.
     #[allow(unsafe_code)]
@@ -440,7 +426,7 @@ fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
     let Some(depot) = find_closest_ship_depot(t, v.v, max_distance) else {
         if v.v.current_order().is_type(OrderType::OT_GOTO_DEPOT) {
             crate::orders::make_dummy(v.v);
-            Tables::set_start_stop_dirty(v.v);
+            crate::vehicle_gui::set_start_stop_dirty(v.v);
         }
         return;
     };
@@ -454,7 +440,7 @@ fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
         crate::cargo_type::CargoType::CARGO_NO_REFIT,
     );
     set_dest_tile(v, depot.xy());
-    Tables::set_start_stop_dirty(v.v);
+    crate::vehicle_gui::set_start_stop_dirty(v.v);
 }
 
 /// `Ship::UpdateCache`: update the caches of this ship.
@@ -569,6 +555,14 @@ pub(crate) fn get_vehicle_trackdir(world: &World<'_>, v: Ship) -> Trackdir {
     track_direction_to_trackdir(find_first_track(v.state()), v.v.direction())
 }
 
+/// `Ship::MarkDirty` on a live ship record, for the dispatch of the virtual.
+pub(crate) fn mark_dirty(v: VehicleRef, leaves: &Leaves, shared: &Services) {
+    let t = Tables::new(leaves, shared);
+    v.set_colourmap(crate::sprites::PAL_NONE);
+    (leaves.update_viewport)(v, true, false);
+    update_cache(&t, Ship::of(v));
+}
+
 /// `Ship::GetOrderStationLocation`.
 pub(crate) fn get_order_station_location(
     vs: &VehicleServices,
@@ -680,7 +674,7 @@ fn ship_accelerate(t: &Tables<'_>, v: VehicleRef) -> u32 {
     /* updates statusbar only if speed have changed to save CPU time */
     if speed != u32::from(v.cur_speed()) {
         v.set_cur_speed(speed as u16);
-        Tables::set_start_stop_dirty(v);
+        crate::vehicle_gui::set_start_stop_dirty(v);
     }
 
     let advance_speed = VehicleRef::get_advance_speed(speed);
@@ -763,7 +757,7 @@ fn choose_ship_track(t: &Tables<'_>, v: Ship, tile: TileIndex, tracks: TrackBits
         });
     }
 
-    (t.vs.pathfinding_result)(v.v, path_found);
+    crate::vehicle::lifecycle::handle_pathfinding_result(v.v, path_found, t.vs);
     track
 }
 
@@ -889,7 +883,7 @@ fn ship_move_up_down_on_lock(t: &Tables<'_>, v: Ship) -> bool {
 
     if v.v.cur_speed() != 0 {
         v.v.set_cur_speed(0);
-        Tables::set_start_stop_dirty(v.v);
+        crate::vehicle_gui::set_start_stop_dirty(v.v);
     }
 
     if (v.v.tick_counter() & 7) == 0 {
@@ -1089,7 +1083,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                      * always skip ahead. */
                     if v.v.current_order().is_type(OrderType::OT_LEAVESTATION) {
                         crate::orders::free(v.v);
-                        Tables::set_start_stop_dirty(v.v);
+                        crate::vehicle_gui::set_start_stop_dirty(v.v);
                         /* Test if continuing forward would lead to a dead-end, moving into the dock. */
                         let exitdir = vehicle_exit_dir(v.v.direction(), v.state());
                         let tile = t.map().tile_add_by_diag_dir(v.v.tile(), exitdir);
@@ -1310,7 +1304,7 @@ pub(crate) unsafe fn cmd_build_ship(
         let engine = crate::vehicle::EngineRef::of(e);
         let svi = engine.ship_veh_info();
 
-        let v = Ship::of((s.new_ship)());
+        let v = Ship::of((refit.common.vehicles.new_vehicle)(VehicleType::VEH_SHIP));
         built = Some(v.v);
         let tables = Tables::new(refit.ship, base.shared);
         crate::witness::hit(crate::witness::SHIP_BUILD);
@@ -1504,19 +1498,6 @@ pub unsafe extern "C" fn openttd_rust_ship_find_depot(
             found: u8::from(result.found),
         });
     };
-}
-/// `Ship::GetOrderStationLocation`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_station_destination(
-    v: VehicleRef,
-    station: u16,
-    leaves: *const Leaves,
-    shared: *const Services,
-) -> u32 {
-    // SAFETY: As the entries' contract.
-    let t = unsafe { Tables::new(&*leaves, &*shared) };
-    get_order_station_location(t.vs, Ship::of(v), StationID::from_base(station)).base()
 }
 
 crate::abi::layouts! {

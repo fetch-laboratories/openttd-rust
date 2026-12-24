@@ -59,7 +59,7 @@ use crate::roadveh::{
     RVC_TURN_AROUND_START_FRAME_SHORT_TRAM, RoadVehicleStates,
 };
 use crate::script_event_types::{CrashReason, ScriptEvent};
-use crate::services::Services;
+use crate::services::{Cost, Services};
 use crate::services_assert::native_assert;
 use crate::slope_type::Slope;
 use crate::sound_type::{SoundFx, SoundID};
@@ -86,7 +86,6 @@ use crate::track_type::{TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
 use crate::vehicle::maintenance;
 use crate::vehicle::{GroundServices, VehicleRef, VehicleServices};
-use crate::vehicle_base::Closest;
 use crate::vehicle_base::ClosestDepot;
 use crate::vehicle_base::{VehState, VehStates};
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
@@ -692,7 +691,7 @@ macro_rules! service {
 /// A road vehicle part: its live record and the road state it holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Part {
-    v: VehicleRef,
+    pub(crate) v: VehicleRef,
     s: NonNull<State>,
 }
 /// `prev` for a part after the front, which `IndividualRoadVehicleController` dereferences
@@ -719,12 +718,12 @@ impl Part {
     }
     /// `RoadVehicle::Next`.
     #[inline]
-    fn next(self) -> Option<Self> {
+    pub(crate) fn next(self) -> Option<Self> {
         self.v.next().map(Self::of)
     }
     /// `RoadVehicle::First`.
     #[inline]
-    fn first(self) -> Self {
+    pub(crate) fn first(self) -> Self {
         Self::of(self.v.first())
     }
     /// The ground vehicle owners of this part.
@@ -746,7 +745,7 @@ impl Part {
         // SAFETY: A live serialized road owner; one scalar store.
         unsafe { set_state(self.s.as_ptr(), value) }
     }
-    fn frame(self) -> u8 {
+    pub(crate) fn frame(self) -> u8 {
         // SAFETY: A live serialized road owner; one scalar read.
         unsafe { frame(self.s.as_ptr()) }
     }
@@ -1159,10 +1158,41 @@ impl<'a> Game<'a> {
         )
     }
 
-    /// `CmdTurnRoadVeh` after its vehicle, primary and ownership checks: turn a road
-    /// vehicle around. Returns false for `CMD_ERROR`.
-    #[inline]
-    fn cmd_turn_road_veh(&self, v: Part, flags: crate::command_type::DoCommandFlags) -> bool {
+    /// `CmdTurnRoadVeh`: turn a roadvehicle around. `cost` receives the cost of this operation
+    /// or an error.
+    fn cmd_turn_road_veh(
+        &self,
+        cost: Cost<'_>,
+        flags: crate::command_type::DoCommandFlags,
+        cmd: CmdTurnRoadVeh,
+    ) {
+        let CmdTurnRoadVeh { veh_id } = cmd;
+        let orders = self.vs.orders();
+        let Some(v) = crate::orders::vehicle_get_if_valid(veh_id, orders)
+            .filter(|v| v.r#type() == VehicleType::VEH_ROAD)
+        else {
+            return crate::command_func::cmd_error(cost);
+        };
+
+        if !v.is_primary_vehicle() {
+            return crate::command_func::cmd_error(cost);
+        }
+
+        cost.ownership(orders.commands(), v.owner(), TileIndex::from_base(0));
+        if cost.failed() {
+            return;
+        }
+
+        if !self.turn_road_veh(Part::of(v), flags) {
+            return crate::command_func::cmd_error(cost);
+        }
+
+        cost.zero();
+    }
+
+    /// `CmdTurnRoadVeh` after its vehicle, primary and ownership checks. Returns false for
+    /// `CMD_ERROR`.
+    fn turn_road_veh(&self, v: Part, flags: crate::command_type::DoCommandFlags) -> bool {
         if v.v.vehstatus().any(
             VehStates::from_element(VehState::Stopped)
                 .with(VehStates::from_element(VehState::Crashed)),
@@ -1224,7 +1254,7 @@ impl<'a> Game<'a> {
             unsafe { crate::road_stop::leave_vehicle(self.ss, v.v, v.s.as_ptr()) };
         }
 
-        service!(self.vs.destroy)(v.v);
+        crate::vehicle::lifecycle::delete_vehicle(v.v, self.vs);
     }
 
     /// `RoadVehSetRandomDirection`.
@@ -1964,7 +1994,7 @@ impl<'a> Game<'a> {
                 )
             };
 
-            service!(self.vs.pathfinding_result)(v.v, path_found);
+            crate::vehicle::lifecycle::handle_pathfinding_result(v.v, path_found, self.vs);
 
             best_track
         };
@@ -3320,17 +3350,21 @@ pub unsafe extern "C" fn openttd_rust_road_individual_abi(
     let prev = prev.map(|prev| Part::new(prev, prev_state));
     u8::from(g.individual_road_vehicle_controller(Part::new(v, state), prev))
 }
-/// `RoadVehLeaveDepot`.
-/// # Safety
-/// As [`openttd_rust_road_tick_abi`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_leave_depot_abi(
+/// `IndividualRoadVehicleController`, for Rust callers outside a road vehicle entry; `road` is
+/// the caller's native command slot.
+pub(crate) fn individual_road_vehicle_controller(
+    leaves: &Leaves,
     v: VehicleRef,
-    state: *mut State,
-    first: bool,
-    leaves: *const Leaves,
-) -> u8 {
-    u8::from(entry!(leaves).road_veh_leave_depot(Part::new(v, state), first))
+    prev: Option<VehicleRef>,
+    road: *mut crate::road_cmd::CommandSlot,
+) -> bool {
+    let mut g = entry!(leaves);
+    g.road = road;
+    g.individual_road_vehicle_controller(Part::of(v), prev.map(Part::of))
+}
+/// `RoadVehLeaveDepot`, for Rust callers outside a road vehicle entry.
+pub(crate) fn road_veh_leave_depot(leaves: &Leaves, v: VehicleRef, first: bool) -> bool {
+    entry!(leaves).road_veh_leave_depot(Part::of(v), first)
 }
 /// `RoadVehicle::Crash(flooded)`, for Rust callers.
 ///
@@ -3339,18 +3373,6 @@ pub unsafe extern "C" fn openttd_rust_road_leave_depot_abi(
 /// caller has resolved.
 pub(crate) unsafe fn crash(leaves: &Leaves, v: VehicleRef, s: *mut State, flooded: bool) -> u32 {
     entry!(leaves).crash(Part::new(v, s), flooded)
-}
-/// `RoadVehicle::Crash`.
-/// # Safety
-/// As [`openttd_rust_road_tick_abi`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_crash(
-    v: VehicleRef,
-    state: *mut State,
-    flooded: bool,
-    leaves: *const Leaves,
-) -> u32 {
-    entry!(leaves).crash(Part::new(v, state), flooded)
 }
 /// `RoadVehUpdateCache`.
 /// # Safety
@@ -3368,6 +3390,36 @@ pub unsafe extern "C" fn openttd_rust_road_update_cache(
 /// the virtual.
 pub(crate) fn find_closest_depot(v: VehicleRef, leaves: &Leaves) -> ClosestDepot {
     entry!(leaves).find_closest_depot(Part::of(v))
+}
+/// `RoadVehicle::GetOrderStationLocation`.
+pub(crate) fn get_order_station_location(
+    v: VehicleRef,
+    station: StationID,
+    vs: &VehicleServices,
+) -> TileIndex {
+    if station == v.last_station_visited() {
+        v.set_last_station_visited(StationID::Invalid);
+    }
+
+    let runtime = crate::newgrf_airport::runtime();
+    let st = Station::get(runtime.shared(), station);
+    if !crate::vehicle_func::can_vehicle_use_station(v, st, runtime) {
+        /* There is no stop left at the station, so don't even TRY to go there */
+        crate::orders::increment_real_order_index(v, vs.orders());
+        return TileIndex::from_base(0);
+    }
+
+    crate::base_station_base::xy(st)
+}
+/// `RoadVehicle::MarkDirty`.
+pub(crate) fn mark_dirty(this: VehicleRef, physics: &crate::ground_vehicle::Services) {
+    let mut part = Some(this);
+    while let Some(v) = part {
+        v.set_colourmap(crate::sprites::PAL_NONE);
+        (physics.viewport)(v, true, false);
+        part = v.next();
+    }
+    crate::ground_vehicle::cargo_changed(physics, this);
 }
 /// `RoadVehicle::OnNewCalendarDay`, for the scheduler's dispatch over a live road vehicle
 /// record.
@@ -3431,21 +3483,34 @@ pub unsafe extern "C" fn openttd_rust_road_set_dest(v: VehicleRef, state: *mut S
 pub(crate) fn set_road_dest_tile(v: VehicleRef, tile: TileIndex) {
     set_dest_tile(Part::of(v), tile);
 }
-/// The body of `CmdTurnRoadVeh` after its vehicle, primary and ownership checks; 0 for
-/// `CMD_ERROR`.
+/// `CmdTurnRoadVeh`'s arguments.
+#[derive(Clone, Copy)]
+struct CmdTurnRoadVeh {
+    /// Vehicle ID to turn.
+    veh_id: VehicleID,
+}
+/// `CmdTurnRoadVeh`, over the positional base integers of the command.
 /// # Safety
-/// As [`openttd_rust_road_tick_abi`].
+/// The leaves are the process-lifetime table and `out` is the command's live native result.
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol over the live tables"
+)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_turn_abi(
-    v: VehicleRef,
-    state: *mut State,
+pub unsafe extern "C" fn openttd_rust_road_turn(
+    out: *mut crate::services::CommandCost,
     flags: u16,
+    veh_id: u32,
     leaves: *const Leaves,
-) -> u8 {
-    u8::from(entry!(leaves).cmd_turn_road_veh(
-        Part::new(v, state),
+) {
+    let entry = entry!(leaves);
+    entry.cmd_turn_road_veh(
+        entry.vs.orders().cost(out),
         crate::command_type::DoCommandFlags::from_base(flags),
-    ))
+        CmdTurnRoadVeh {
+            veh_id: VehicleID::from_base(veh_id),
+        },
+    );
 }
 /// `RoadVehicle::GetVehicleTrackdir`.
 /// # Safety
@@ -3459,32 +3524,6 @@ pub unsafe extern "C" fn openttd_rust_road_trackdir(
     entry!(leaves)
         .get_vehicle_trackdir(Part::new(v, state))
         .to_underlying()
-}
-/// `RoadVehicle::FindClosestDepot`, written to `closest`.
-/// # Safety
-/// As [`openttd_rust_road_tick_abi`]; `closest` is a writable record.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_find_closest_depot(
-    v: VehicleRef,
-    state: *mut State,
-    leaves: *const Leaves,
-    closest: *mut Closest,
-) {
-    let result = entry!(leaves).find_closest_depot(Part::new(v, state));
-    // SAFETY: As this function's contract.
-    unsafe {
-        closest.write(Closest {
-            tile: result.location.base(),
-            destination: result.destination.base(),
-            reverse: u8::from(result.reverse),
-            found: u8::from(result.found),
-        });
-    };
-}
-/// `_road_stop_stop_frame[index]`, for the afterload of old saves.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_stop_frame(index: u32) -> u8 {
-    crate::road_data::_ROAD_STOP_STOP_FRAME[index as usize]
 }
 
 crate::abi::layouts! {

@@ -57,12 +57,12 @@ mod handle_tests {
 mod bodies {
     use super::super::*;
     use crate::command_type::{DoCommandFlag, DoCommandFlags};
-    use crate::company_type::CompanyID;
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::news_type::{NewsFlag, NewsFlags, NewsReference, NewsStyle};
     use crate::script_event::ScriptEventType;
     use crate::strings_type::StringID;
     use crate::test_tables::{GROUND_VEHICLE, SHARED, TRAIN_LEAVES, VEHICLE};
+    use crate::vehicle::lifecycle::tests::tables;
     use std::cell::Cell;
 
     const VEHICLE_ID: VehicleID = VehicleID::from_base(17);
@@ -470,9 +470,17 @@ mod bodies {
         f.game().train_enter_station(f.train(), STATION);
     }
 
-    extern "C" fn base_crash(_: VehicleRef, flooded: bool) -> u32 {
-        assert!(!flooded);
-        4
+    /// A ground vehicle table whose vehicles' base `Crash` kills every passenger, with `slot`
+    /// called where it marks each part.
+    fn crash_physics(slot: fn(&str, VehicleRef)) -> &'static crate::ground_vehicle::Services {
+        let shared = Box::leak(Box::new(Services {
+            random: tables::random_max,
+            ..SHARED
+        }));
+        Box::leak(Box::new(crate::ground_vehicle::Services {
+            vehicle: tables::vehicles(&tables::Parts::new(shared, slot)),
+            ..GROUND_VEHICLE
+        }))
     }
 
     thread_local! {
@@ -507,10 +515,8 @@ mod bodies {
     #[test]
     #[allow(unsafe_code, reason = "stores to the fixture's map")]
     fn train_crashed_reports_the_crash_once_and_re_reserves_the_track() {
-        let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
-            base_crash,
-            ..GROUND_VEHICLE
-        }));
+        let _cargo = tables::passengers_and_mail();
+        crate::window_func::testing::take();
         for owner in [LOCAL, CompanyID::from_base(LOCAL.base() + 1)] {
             let mut f = Fixture::new(
                 owner,
@@ -522,9 +528,10 @@ mod bodies {
                 &VEHICLE,
             );
             f.leaves = Box::leak(Box::new(Leaves {
-                physics,
+                physics: crash_physics(|_, _| {}),
                 ..*f.leaves
             }));
+            tables::load(f.train().vehicle(), 4);
             PBS.with(|p| {
                 p.set(Box::leak(Box::new(crate::pbs::PbsServices {
                     shared: f.shared,
@@ -610,8 +617,7 @@ mod bodies {
         /// What the child observes, in call order.
         #[derive(Debug, PartialEq)]
         enum Call {
-            /// `Vehicle::Crash` of the record, through the ground table's `base_crash`, with the
-            /// wormhole reservations `TrainCrashed` has written before it.
+            /// `Vehicle::Crash` of the record, where it marks the part, with the wormhole reservations `TrainCrashed` has written before it.
             Crash(*mut crate::vehicle_base::VehicleRecord, Reserved),
             /// `ModifyStationRatingAround`'s lower rating, seen at the next call, with the
             /// reservations then.
@@ -648,13 +654,11 @@ mod bodies {
             }
             CALLS.with(|calls| calls.borrow_mut().push(c));
         }
-        /// `Vehicle::Crash` sets `VehState::Crashed` on each part; the fixture's parts are
-        /// single.
-        extern "C" fn base_crash(v: VehicleRef, flooded: bool) -> u32 {
-            assert!(!flooded);
+        /// `Vehicle::Crash` marks each part it crashed; the fixture's parts are single.
+        fn crashed(name: &str, v: VehicleRef) {
+            assert_eq!(name, "mark_all_viewports_dirty");
+            assert!(v.vehstatus().test(VehState::Crashed));
             call(Call::Crash(v.0.as_ptr().cast(), reserved()));
-            v.set_vehstatus(v.vehstatus().set(VehState::Crashed));
-            4
         }
         static TRUE: bool = true;
         extern "C" fn play_sound(v: VehicleRef, sound: u16) {
@@ -675,6 +679,9 @@ mod bodies {
                     disaster_sound: &raw const TRUE,
                     ..crate::settings_type::SettingAddresses::NULL
                 };
+            // The child holds the cargo registry to its end.
+            std::mem::forget(tables::passengers_and_mail());
+            crate::window_func::testing::take();
             let (station_pool, st) = crate::test_kit::TestStations::rated(STATION, RAIL, LOCAL);
             RATED.set(Some(st));
             let mut f = Fixture::new(
@@ -692,10 +699,7 @@ mod bodies {
                 },
             );
             f.leaves = Box::leak(Box::new(Leaves {
-                physics: Box::leak(Box::new(crate::ground_vehicle::Services {
-                    base_crash,
-                    ..GROUND_VEHICLE
-                })),
+                physics: crash_physics(crashed),
                 ..*f.leaves
             }));
             PBS.with(|p| {
@@ -754,6 +758,7 @@ mod bodies {
             }
             let h = Handle::from_record(record.cast());
             h.set_track(track);
+            tables::load(h.vehicle(), 4);
             crate::vehicle::occupancy::update_position(h.vehicle(), f.shared.map());
             h
         }
@@ -1369,5 +1374,246 @@ mod bodies {
             );
             assert_eq!(HEAD_FAILED.with(Cell::get), 1);
         }
+    }
+}
+
+/// `CheckTrainsLengths` over the trains no scenario breaks.
+mod lengths {
+    use super::super::*;
+    use crate::command_type::{
+        CommandFlag, CommandFlags, CommandPauseLevel, CommandType, Commands,
+    };
+    use crate::news_func::testing::{Effect, Param, encoded, error_message, take};
+    use crate::openttd::PauseModes;
+    use crate::services::CommandServices;
+    use crate::test_kit::leak;
+    use crate::test_tables as tt;
+    use crate::vehicle::lifecycle::tests::tables;
+    use crate::vehicle_base::{VehStates, VehicleRecord};
+    use std::cell::{Cell, RefCell};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    const OWNER: CompanyID = CompanyID::from_base(2);
+    /// A rail depot that faces north-east.
+    const DEPOT: TileIndex = TileIndex::from_base(100);
+    const TRACK: TrackBits = TrackBits::TRACK_BIT_X;
+    const IN_DEPOT: TrackBits = TrackBits::TRACK_BIT_DEPOT;
+
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
+        static NETWORKING: Cell<bool> = const { Cell::new(false) };
+        static SHARED: Cell<*const Services> = const { Cell::new(std::ptr::null()) };
+        static CURRENT_COMPANY: Cell<u8> = const { Cell::new(OWNER.base()) };
+        /// The executions of `CMD_PAUSE`.
+        static PAUSES: Cell<u32> = const { Cell::new(0) };
+    }
+    /// Failed native assertions seen by the isolated child.
+    static FAILED: AtomicU32 = AtomicU32::new(0);
+    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        FAILED.fetch_add(1, Ordering::Relaxed);
+    }
+
+    extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
+        VEHICLES.with_borrow(|all| all.iter().copied().find(|v| v.index().base() >= from))
+    }
+    #[expect(unsafe_code, reason = "the leaked table bound for this thread")]
+    fn shared() -> &'static Services {
+        // SAFETY: Bound and leaked by the test.
+        unsafe { &*SHARED.get() }
+    }
+    extern "C" fn networking() -> bool {
+        NETWORKING.get()
+    }
+    extern "C" fn current_company() -> u8 {
+        CURRENT_COMPANY.get()
+    }
+    extern "C" fn set_current_company(company: u8) {
+        CURRENT_COMPANY.set(company);
+    }
+    extern "C" fn finance() -> &'static crate::company::FinanceServices {
+        leak(crate::company::FinanceServices {
+            networking,
+            pool: crate::test_kit::no_company_pool(),
+            set_current_company,
+            ..tt::FINANCE
+        })
+    }
+    extern "C" fn company() -> *const crate::company::Services {
+        leak(crate::company::Services {
+            finance: finance(),
+            network_server: tt::const_false0,
+            ..tt::COMPANY
+        })
+    }
+    /// `CMD_PAUSE`'s traits (`misc_cmd.h`): `{Server, NoEst}`, `ServerSetting`.
+    extern "C" fn command_flags(cmd: u8) -> u16 {
+        assert_eq!(cmd, Commands::CMD_PAUSE.to_underlying());
+        CommandFlags::from_element(CommandFlag::Server)
+            .with(CommandFlags::from_element(CommandFlag::NoEst))
+            .base()
+    }
+    extern "C" fn command_type(_: u8) -> u8 {
+        CommandType::ServerSetting.to_underlying()
+    }
+    extern "C" fn command() -> &'static CommandServices {
+        leak(CommandServices {
+            command_flags,
+            command_type,
+            command_valid: tt::const_true1,
+            company,
+            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
+            finance: finance(),
+            shared: shared(),
+            shift_pressed: tt::const_false0,
+            signals: leak(crate::signal::SignalServices { ..tt::SIGNALS }),
+            ..tt::COMMANDS
+        })
+    }
+    extern "C" fn world() -> *const crate::genworld::WorldServices {
+        leak(crate::genworld::WorldServices {
+            modal: tt::const_true0,
+            ..tt::WORLD
+        })
+    }
+    extern "C" fn frame_begin(
+        storage: *mut crate::session::FrameStorage,
+    ) -> *mut crate::session::Frame {
+        storage.cast()
+    }
+    extern "C" fn frame_end(_: *mut crate::session::Frame, _: *mut crate::session::Frame) -> bool {
+        true
+    }
+    extern "C" fn pause_change(_: u8, mode: PauseMode) {
+        assert_eq!(mode, PauseMode::Error);
+        PAUSES.set(PAUSES.get() + 1);
+    }
+    extern "C" fn session() -> &'static crate::session::Services {
+        leak(crate::session::Services {
+            company: leak(crate::company::Services {
+                finance: finance(),
+                network_server: tt::const_false0,
+                ..tt::COMPANY
+            }),
+            pause_change,
+            scripts_enabled: tt::const_false0,
+            shared: shared(),
+            state_frame_begin: frame_begin,
+            state_frame_end: frame_end,
+            world,
+            ..tt::SESSION
+        })
+    }
+    extern "C" fn command_post() -> &'static crate::command_post::Services {
+        leak(crate::command_post::Services {
+            command,
+            session,
+            ..tt::COMMAND_POST
+        })
+    }
+
+    /// A train of parts 8 units long from `index` on, each at its x position and on its track.
+    fn train(index: u32, parts: &[(i32, TrackBits)]) -> VehicleRef {
+        let parts: Vec<_> = (index..)
+            .zip(parts)
+            .map(|(index, &(x_pos, track))| {
+                let v = VehicleRef::of(VehicleRecord::new(
+                    std::ptr::null_mut(),
+                    VehicleType::VEH_TRAIN,
+                ));
+                tables::set_index(v, VehicleID::from_base(index));
+                v.set_owner(OWNER);
+                v.set_tile(DEPOT);
+                v.set_xy(x_pos, 100);
+                v.gcache().set_cached_veh_length(8);
+                Handle::from_vehicle(v).set_track(track);
+                v
+            })
+            .collect();
+        for pair in parts.windows(2) {
+            tables::link(pair[0], pair[1]);
+        }
+        VEHICLES.with_borrow_mut(|all| all.extend(&parts));
+        parts[0]
+    }
+
+    /// One critical message names each broken train once, and the first of them pauses the game,
+    /// except in a network game. A train is broken where two parts on the track are not one
+    /// vehicle offset apart, or where a part in a depot should have left it. Crashed trains and
+    /// parts in the depot are not checked.
+    #[test]
+    fn each_broken_train_is_reported_once_and_the_game_pauses_once() {
+        static PAUSE_LEVEL: u8 = CommandPauseLevel::NoActions.to_underlying();
+        if crate::services_assert::isolate_test_check(
+            "train::tests::lengths::each_broken_train_is_reported_once_and_the_game_pauses_once",
+            record_failure,
+        ) {
+            return;
+        }
+        let mut map = crate::map_func::fixture::TestMap::new(6, 6);
+        map.set_tile_type(DEPOT, TileType::MP_RAILWAY);
+        map.set_m5(DEPOT, 0xC0); // `RailTileType::Depot`, `DIAGDIR_NE`
+        let movement = Box::leak(Box::new(crate::movement::MovementServices {
+            ..tt::MOVEMENT
+        }));
+        SHARED.set(leak(Services {
+            command_post,
+            current_company,
+            map: crate::map_func::fixture::statics(),
+            movement: &raw const *movement,
+            settings: leak(crate::settings_type::SettingAddresses {
+                command_pause_level: &raw const PAUSE_LEVEL,
+                ..crate::settings_type::SettingAddresses::NULL
+            }),
+            vehicle_next,
+            ..tt::SHARED
+        }));
+        movement.shared = shared();
+        let vs = tables::vehicles(&tables::Parts::new(shared(), |_, _| {}));
+
+        train(0, &[(300, TRACK), (292, TRACK), (284, TRACK)]);
+        train(10, &[(300, TRACK), (293, TRACK), (284, TRACK)]); // Two broken pairs.
+        let crashed = train(20, &[(300, TRACK), (293, TRACK)]);
+        crashed.set_vehstatus(VehStates::from_element(VehState::Crashed));
+        // The next part leaves this depot where the first is at 1 in the tile (10 - 9).
+        train(30, &[(16 * 16 + 1, TRACK), (0, IN_DEPOT)]);
+        train(40, &[(16 * 16 + 2, TRACK), (0, IN_DEPOT)]);
+        train(50, &[(300, IN_DEPOT), (0, IN_DEPOT)]);
+
+        let message = |index: u64| -> Effect {
+            error_message(
+                encoded(
+                    STR_BROKEN_VEHICLE_LENGTH.base(),
+                    &[Param::N(index), Param::N(u64::from(OWNER.base()))],
+                ),
+                Vec::new(),
+                3, // `WL_CRITICAL`
+            )
+        };
+        let messages = || -> Vec<Effect> {
+            take()
+                .into_iter()
+                .filter(|effect| matches!(effect, Effect::ShowErrorMessage { .. }))
+                .collect()
+        };
+        crate::session::set_pause_mode(PauseModes::default());
+        // Bind the recording tables of the windows and the news.
+        crate::window_func::testing::take();
+        take();
+
+        NETWORKING.set(true);
+        openttd_rust_check_trains_lengths(vs);
+        assert_eq!(messages(), [message(10), message(30)]);
+        assert_eq!(
+            (PAUSES.get(), crate::session::pause_mode().any()),
+            (0, false)
+        );
+
+        NETWORKING.set(false);
+        openttd_rust_check_trains_lengths(vs);
+        assert_eq!(messages(), [message(10), message(30)]);
+        assert_eq!(PAUSES.get(), 1);
+        assert!(crate::session::pause_mode().test(PauseMode::Error));
+        assert_eq!(FAILED.load(Ordering::Relaxed), 0);
     }
 }

@@ -18,9 +18,7 @@ struct OpenTTDVehicleServices;
 struct OpenTTDVehicle;
 extern "C" {
 #endif
-struct OpenTTDEffectAllocation { OpenTTDVehicle *record; OpenTTDEffectState *owner; };
 struct OpenTTDEffectCreationServices {
-	OpenTTDEffectAllocation (*allocate)() noexcept OPENTTD_SERVICE_DEFAULT(allocate);
 	const OpenTTDSharedServices *shared;
 	const OpenTTDVehicleServices *vehicles;
 };

@@ -11,7 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleFlag(u8);
-crate::enum_type::impl_underlying!(VehicleFlag, u8; #[cfg(test)] to_underlying);
+crate::enum_type::impl_underlying!(VehicleFlag, u8; from_underlying, #[cfg(test)] to_underlying);
 #[allow(
     non_upper_case_globals,
     reason = "the enumerators of `enum class VehicleFlag` (base_consist.h)"
@@ -31,6 +31,8 @@ impl VehicleFlag {
     pub const AutofillPreserveWaitTime: Self = Self(5);
     /// Don't load anymore during the next load cycle.
     pub const StopLoading: Self = Self(6);
+    /// Vehicle's pathfinder is lost.
+    pub const PathfinderLost: Self = Self(7);
     /// Service interval is custom.
     pub const ServiceIntervalIsCustom: Self = Self(8);
     /// Service interval is percent.

@@ -205,18 +205,6 @@ void RoadVehUpdateCache(RoadVehicle *v, bool same_length)
 }
 
 
-ClosestDepot RoadVehicle::FindClosestDepot()
-{
-	OpenTTDOrdersClosest closest;
-	openttd_rust_road_find_closest_depot(RustVehicle(this), this->GetRustState(), &GetRoadLeaves(), &closest);
-	ClosestDepot result;
-	result.location = TileIndex{closest.tile};
-	result.destination = DestinationID(closest.destination);
-	result.reverse = closest.reverse != 0;
-	result.found = closest.found != 0;
-	return result;
-}
-
 /**
  * Turn a roadvehicle around.
  * @param flags operation to perform
@@ -225,28 +213,11 @@ ClosestDepot RoadVehicle::FindClosestDepot()
  */
 CommandCost CmdTurnRoadVeh(DoCommandFlags flags, VehicleID veh_id)
 {
-	RoadVehicle *v = RoadVehicle::GetIfValid(veh_id);
-	if (v == nullptr) return CMD_ERROR;
-
-	if (!v->IsPrimaryVehicle()) return CMD_ERROR;
-
-	CommandCost ret = CheckOwnership(v->GetOwner());
-	if (ret.Failed()) return ret;
-
-	if (!openttd_rust_road_turn(RustVehicle(v), v->GetRustState(), flags.base(), &GetRoadLeaves())) return CMD_ERROR;
-
-	return CommandCost();
+	CommandCost cost;
+	openttd_rust_road_turn(RustCommandCost(&cost), flags.base(), veh_id.base(), &GetRoadLeaves());
+	return cost;
 }
 
-
-void RoadVehicle::MarkDirty()
-{
-	for (RoadVehicle *v = this; v != nullptr; v = v->Next()) {
-		v->Record().colourmap = PAL_NONE;
-		v->UpdateViewport(true, false);
-	}
-	this->CargoChanged();
-}
 
 void RoadVehicle::UpdateDeltaXY()
 {
@@ -326,29 +297,12 @@ int RoadVehicle::GetCurrentMaxSpeed() const
  */
 
 
-uint RoadVehicle::Crash(bool flooded)
-{
-	return openttd_rust_road_crash(RustVehicle(this), this->GetRustState(), flooded, &GetRoadLeaves());
-}
 
 
 
 
 
 
-TileIndex RoadVehicle::GetOrderStationLocation(StationID station)
-{
-	if (station == this->GetLastStationVisited()) this->SetLastStationVisited(StationID::Invalid());
-
-	const Station *st = Station::Get(station);
-	if (!CanVehicleUseStation(this, st)) {
-		/* There is no stop left at the station, so don't even TRY to go there */
-		this->IncrementRealOrderIndex();
-		return TileIndex{};
-	}
-
-	return st->Record().xy;
-}
 
 
 
@@ -393,11 +347,6 @@ TileIndex RoadVehicle::GetOrderStationLocation(StationID station)
 
 
 
-bool RoadVehLeaveDepot(RoadVehicle *v, bool first)
-{
-	return openttd_rust_road_leave_depot(RustVehicle(v), v->GetRustState(), first, &GetRoadLeaves());
-}
-
 
 
 /**
@@ -409,12 +358,6 @@ bool RoadVehLeaveDepot(RoadVehicle *v, bool first)
  * @return true when a track track can be build on 't'
  */
 
-
-bool IndividualRoadVehicleController(RoadVehicle *v, const RoadVehicle *prev)
-{
-	OpenTTDRoadCommandSlot road;
-	return openttd_rust_road_individual(RustVehicle(v), v->GetRustState(), RustVehicle(prev), prev == nullptr ? nullptr : prev->GetRustState(), &GetRoadLeaves(), &road);
-}
 
 
 

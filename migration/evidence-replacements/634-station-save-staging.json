@@ -1,0 +1,19 @@
+[
+  {
+    "retires": [
+      "ctest:Station service - loading save staging retains partial and nested effects"
+    ],
+    "oracle": "SlRefList of the pinned original's saveload.cpp, which clears the list, appends one default entry and then reads its reference, and the loading_vehicles rows of its station_sl.cpp. The retired case observed the fork's C++ staging class, which held a copy of the Rust queue while the C++ codec ran, and the nesting of its scopes. That class is gone, and the original has no nesting: a station's row holds no other station.",
+    "observations": {
+      "a queue loads and is fixed in its order": [
+        "rust:lib:saveload::station_sl::tests::old_packet_lists_and_loading_queues_load_as_references_and_resolve"
+      ],
+      "until pointers are fixed an entry is a reference number that nothing reads through": [
+        "rust:lib:saveload::station_sl::tests::old_packet_lists_and_loading_queues_load_as_references_and_resolve"
+      ],
+      "a load that fails inside the queue keeps the entries it read and the null entry appended before the missing reference": [
+        "rust:lib:saveload::station_sl::tests::a_failed_load_keeps_the_queue_it_read"
+      ]
+    }
+  }
+]

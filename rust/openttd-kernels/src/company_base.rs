@@ -238,20 +238,6 @@ impl FreeUnitIDGeneratorRef {
     }
 }
 
-/// `UseID(index)` for the vehicle loader.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_free_unit_use(units: *mut FreeUnitIDGenerator, index: u16) {
-    FreeUnitIDGeneratorRef(units).use_id(index);
-}
-
-/// `ReleaseID(index)` for the vehicle's destructor.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_free_unit_release(units: *mut FreeUnitIDGenerator, index: u16) {
-    FreeUnitIDGeneratorRef(units).release_id(index);
-}
-
 /// A company shell's record, at the original's member initialisers. The pooled shell's
 /// constructor writes `shell` and `index` and binds it.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

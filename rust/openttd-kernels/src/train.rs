@@ -19,7 +19,7 @@
 )]
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::bridge::get_bridge_spec;
-use crate::company_type::Owner;
+use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{
     axis_to_diag_dir, change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference,
     dir_to_diag_dir, is_valid_diag_direction, reverse_diag_dir, reverse_dir,
@@ -27,6 +27,7 @@ use crate::direction_func::{
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
 use crate::engine_type::RailVehicleTypes;
 use crate::engine_type::{EngineID, EngineMiscFlag, VisualEffect};
+use crate::error::WarningLevel;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::ground_vehicle::{AccelStatus, GroundVehicleFlags};
 use crate::map_func::{Map, World};
@@ -37,6 +38,7 @@ use crate::newgrf_debug::invalidate_newgrf_inspect_window;
 use crate::newgrf_properties::PropertyID;
 use crate::news_func::{add_tile_news_item, add_vehicle_advice_news_item, add_vehicle_news_item};
 use crate::news_type::{AdviceType, NewsType};
+use crate::openttd::PauseMode;
 use crate::order_type::{OrderNonStopFlag, OrderStopLocation, OrderType};
 use crate::pathfinder_type::FindDepotData;
 use crate::pbs::Pbs;
@@ -51,9 +53,10 @@ use crate::sound_type::{SoundFx, SoundID};
 use crate::sprites::PAL_NONE;
 use crate::station_type::{StationHadVehicleOfType, StationID};
 use crate::strings_func::get_encoded_string;
+use crate::strings_type::EncodedString;
 use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{
-    STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS,
+    STR_BROKEN_VEHICLE_LENGTH, STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS,
     STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT, STR_NEWGRF_BROKEN,
     STR_NEWGRF_BROKEN_CAPACITY, STR_NEWS_FIRST_TRAIN_ARRIVAL, STR_NEWS_TRAIN_CRASH,
     STR_NEWS_TRAIN_IS_STUCK,
@@ -65,14 +68,10 @@ use crate::train_reservation as reservation;
 use crate::train_state::State;
 use crate::transport_type::TransportType;
 use crate::vehicle::{EngineRef, VehicleRef, VehicleServices, maintenance};
-use crate::vehicle_base::Closest;
 use crate::vehicle_base::{ClosestDepot, VehState};
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
-use crate::window_func::{
-    invalidate_window_data, set_window_classes_dirty, set_window_dirty, set_window_widget_dirty,
-};
+use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
 
@@ -80,6 +79,7 @@ use std::mem::MaybeUninit;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VehicleRailFlag(u8);
+crate::enum_type::impl_underlying!(VehicleRailFlag, u8; from_underlying);
 
 #[allow(
     non_upper_case_globals,
@@ -171,6 +171,9 @@ pub const CCF_ARRANGE: ConsistChangeFlags =
     ConsistChangeFlags::from_element(ConsistChangeFlag::Length).with(
         ConsistChangeFlags::from_element(ConsistChangeFlag::Capacity),
     );
+/// Valid changes when loading a savegame. (Everything that is not stored in the save.)
+pub const CCF_SAVELOAD: ConsistChangeFlags =
+    ConsistChangeFlags::from_element(ConsistChangeFlag::Length);
 
 /// A `Train *`: the canonical record and the train owner of one live train part, or
 /// [`Handle::NONE`] for `nullptr`. Each entry keeps the owner live and serialized for the
@@ -727,11 +730,6 @@ impl<'a> Game<'a> {
             self.services.settings().train_acceleration_model.read()
         })
     }
-    /// `_settings_client.gui.lost_vehicle_warn`.
-    fn lost_vehicle_warn(&self) -> bool {
-        // SAFETY: As above.
-        unsafe { self.services.settings().lost_vehicle_warn.read() }
-    }
     /// `_settings_game.pf.yapf.maximum_go_to_depot_penalty`.
     fn maximum_go_to_depot_penalty(&self) -> u32 {
         // SAFETY: As above.
@@ -777,14 +775,6 @@ impl<'a> Game<'a> {
         set_window_dirty(
             WindowClass::WC_VEHICLE_VIEW,
             WindowNumber::from(v.vehicle().index()),
-        );
-    }
-    /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
-    fn set_start_stop_dirty(v: Handle) {
-        set_window_widget_dirty(
-            WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from(v.vehicle().index()),
-            VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
     }
     /// `SetWindowDirty(WC_VEHICLE_DETAILS, v->index)`.
@@ -1796,7 +1786,7 @@ impl Game<'_> {
         if v.track() == TrackBits::TRACK_BIT_DEPOT {
             /* Can't be stuck here as inside a depot is always a safe tile. */
             if v.flags().test(VehicleRailFlag::Stuck) {
-                Self::set_start_stop_dirty(v);
+                crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
             }
             v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
             return;
@@ -3318,7 +3308,7 @@ impl Game<'_> {
         let tile = v.vehicle().tile();
         let owner = v.vehicle().owner();
 
-        (self.vs.destroy)(v.vehicle());
+        crate::vehicle::lifecycle::delete_vehicle(v.vehicle(), self.vs);
 
         if trackbits == TrackBits::TRACK_BIT_WORMHOLE {
             /* Vehicle is inside a wormhole, v->track contains no useful value then. */
@@ -3671,7 +3661,7 @@ impl Game<'_> {
 
         if v.force_proceed() != TrainForceProceeding::TFP_NONE {
             v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
-            Self::set_start_stop_dirty(v);
+            crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
         }
 
         /* train is broken down? */
@@ -3770,7 +3760,7 @@ impl Game<'_> {
                             * crate::timer_game_tick::DAY_TICKS
                 {
                     /* Show message to player. */
-                    if self.lost_vehicle_warn()
+                    if self.services.settings().lost_vehicle_warn()
                         && v.vehicle().owner() == (self.services.local_company)()
                     {
                         add_vehicle_advice_news_item(
@@ -3790,7 +3780,7 @@ impl Game<'_> {
                 }
                 v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
                 v.set_wait_counter(0);
-                Self::set_start_stop_dirty(v);
+                crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
             }
         }
 
@@ -3799,7 +3789,7 @@ impl Game<'_> {
             .is_type(OrderType::OT_LEAVESTATION)
         {
             crate::orders::free(v.vehicle());
-            Self::set_start_stop_dirty(v);
+            crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
             return true;
         }
 
@@ -3953,7 +3943,7 @@ impl Game<'_> {
             this.set_crash_anim_pos(this.crash_anim_pos().wrapping_add(1));
             if this.crash_anim_pos() >= 4400 {
                 crate::witness::hit(crate::witness::TRAIN_FREE_WAGON_DELETE);
-                (self.vs.destroy)(this.vehicle());
+                crate::vehicle::lifecycle::delete_vehicle(this.vehicle(), self.vs);
                 return false;
             }
         }
@@ -3988,7 +3978,7 @@ impl Game<'_> {
                  * suddenly moved farther away, we continue our normal
                  * schedule? */
                 crate::orders::make_dummy(v.vehicle());
-                Self::set_start_stop_dirty(v);
+                crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
             }
             return;
         }
@@ -4024,7 +4014,7 @@ impl Game<'_> {
             crate::cargo_type::CargoType::CARGO_NO_REFIT,
         );
         v.vehicle().set_dest_tile(tfdd.tile);
-        Self::set_start_stop_dirty(v);
+        crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
     }
 
     /// `Train::OnNewCalendarDay`: calendar day handler.
@@ -4214,12 +4204,90 @@ pub(crate) fn mark_train_as_stuck(v: Handle) {
         v.vehicle().set_subspeed(0);
         Game::set_last_speed(v);
 
-        Game::set_start_stop_dirty(v);
+        crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
     }
 }
 /// `CheckIfTrainNeedsService`, for Rust callers outside a train entry.
 pub(crate) fn check_if_train_needs_service(leaves: &Leaves, services: &Services, v: Handle) {
     Game::new(leaves, services).check_if_train_needs_service(v);
+}
+
+/// `ReverseTrainSwapVeh`, for Rust callers outside a train entry.
+pub(crate) fn reverse_train_swap_veh(
+    leaves: &Leaves,
+    services: &Services,
+    v: Handle,
+    left: i32,
+    right: i32,
+) {
+    Game::new(leaves, services).reverse_train_swap_veh(v, left, right);
+}
+/// `TrainController`, for Rust callers outside a train entry; `nomove` may be [`Handle::NONE`].
+pub(crate) fn train_controller(
+    leaves: &Leaves,
+    services: &Services,
+    v: Handle,
+    nomove: Handle,
+    reverse: bool,
+) -> bool {
+    Game::new(leaves, services).train_controller(v, nomove, reverse)
+}
+
+/// `CheckTrainsLengths`: checks if lengths of all rail vehicles are valid. If not, shows an error
+/// message.
+pub(crate) fn check_trains_lengths(vs: &VehicleServices) {
+    let shared = vs.scheduler().shared();
+    let mut first = true;
+
+    for v in crate::vehicle_base::vehicles_of(shared, Some(VehicleType::VEH_TRAIN)) {
+        if v.first() != v || v.vehstatus().test(VehState::Crashed) {
+            continue;
+        }
+        let mut u = Handle::from_vehicle(v);
+        let mut w = u.next();
+        while w != Handle::NONE {
+            if !u.is_in_depot() {
+                let distance = || {
+                    let delta = |a: i32, b: i32| a.wrapping_sub(b).wrapping_abs();
+                    delta(u.vehicle().x_pos(), w.vehicle().x_pos())
+                        .max(delta(u.vehicle().y_pos(), w.vehicle().y_pos()))
+                };
+                if (!w.is_in_depot() && distance() != u.calc_next_vehicle_offset())
+                    || (w.is_in_depot() && crate::movement::ticks_to_leave_depot(shared, u) <= 0)
+                {
+                    crate::error::show_error_message(
+                        &get_encoded_string(
+                            STR_BROKEN_VEHICLE_LENGTH,
+                            &[
+                                Integer(u64::from(v.index().base())),
+                                Integer(u64::from(v.owner().base())),
+                            ],
+                        ),
+                        &EncodedString::default(),
+                        WarningLevel::WL_CRITICAL,
+                        0,
+                        0,
+                        &EncodedString::default(),
+                        CompanyID::Invalid,
+                    );
+
+                    if !vs.orders().networking() && first {
+                        first = false;
+                        crate::command_post::pause(shared, PauseMode::Error, true);
+                    }
+                    /* Break so we warn only once for each train. */
+                    break;
+                }
+            }
+            u = w;
+            w = w.next();
+        }
+    }
+}
+/// [`check_trains_lengths`]'s export, for `InitializeWindowsAndCaches` and `ReloadNewGRFData`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_check_trains_lengths(vs: &VehicleServices) {
+    check_trains_lengths(vs);
 }
 
 /// `Train::ConsistChanged`.
@@ -4255,17 +4323,6 @@ pub unsafe extern "C" fn openttd_rust_train_update_speed(
     services: *const Services,
 ) -> i32 {
     entry_game!(leaves, services).update_speed(v)
-}
-/// `Train::MarkDirty`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_mark_dirty(
-    v: Handle,
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    entry_game!(leaves, services).mark_dirty(v);
 }
 /// `Train::Tick`, for the scheduler's dispatch over a live train.
 pub(crate) fn tick(id: Handle, leaves: &Leaves, services: &Services) -> bool {
@@ -4303,19 +4360,6 @@ pub unsafe extern "C" fn openttd_rust_train_trackdir(
         .get_vehicle_trackdir(v)
         .to_underlying()
 }
-/// `ReverseTrainSwapVeh`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_reverse_swap(
-    v: Handle,
-    l: i32,
-    r: i32,
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    entry_game!(leaves, services).reverse_train_swap_veh(v, l, r);
-}
 /// `UpdateLevelCrossing`.
 /// # Safety
 /// As [`openttd_rust_train_consist_changed`].
@@ -4333,55 +4377,9 @@ pub unsafe extern "C" fn openttd_rust_train_update_crossing(
         force_bar != 0,
     );
 }
-/// `TrainController`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_controller(
-    v: Handle,
-    nomove: Handle,
-    reverse: u8,
-    leaves: *const Leaves,
-    services: *const Services,
-) -> u8 {
-    u8::from(entry_game!(leaves, services).train_controller(v, nomove, reverse != 0))
-}
-/// `Train::Crash`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_crash(
-    v: Handle,
-    flooded: u8,
-    leaves: *const Leaves,
-    services: *const Services,
-) -> u32 {
-    entry_game!(leaves, services).crash(v, flooded != 0)
-}
 /// `Train::Crash(flooded)`, for Rust callers.
 pub(crate) fn crash(leaves: &Leaves, services: &Services, v: Handle, flooded: bool) -> u32 {
     Game::new(leaves, services).crash(v, flooded)
-}
-/// `Train::FindClosestDepot`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_find_closest_depot(
-    v: Handle,
-    leaves: *const Leaves,
-    services: *const Services,
-    closest: *mut Closest,
-) {
-    let result = entry_game!(leaves, services).find_closest_depot(v);
-    // SAFETY: As this function's contract; `closest` is a writable record.
-    unsafe {
-        closest.write(Closest {
-            tile: result.location.base(),
-            destination: result.destination.base(),
-            reverse: u8::from(result.reverse),
-            found: u8::from(result.found),
-        });
-    };
 }
 /// `CmdReverseTrainDirection`, over the positional base integers of the command.
 /// # Safety

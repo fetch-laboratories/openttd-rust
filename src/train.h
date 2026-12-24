@@ -59,10 +59,6 @@ static constexpr ConsistChangeFlags CCF_SAVELOAD{ConsistChangeFlag::Length}; ///
 
 uint8_t FreightWagonMult(CargoType cargo);
 
-void CheckTrainsLengths();
-
-
-
 void GetTrainSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
 
 /** Variables that are cached to improve performance and such */
@@ -94,8 +90,10 @@ struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	Train() : GroundVehicleBase() {}
+protected:
 	/** We want to 'destruct' the right class. */
-	virtual ~Train() { this->PreDestructor(); }
+	~Train() override = default;
+public:
 
 	OpenTTDTrainState *GetRustState() const { return this->record->train; }
 
@@ -195,7 +193,6 @@ struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 
 	friend struct GroundVehicle<Train, VEH_TRAIN>; // GroundVehicle needs to use the acceleration functions defined at Train.
 
-	void MarkDirty() override;
 	void UpdateDeltaXY() override;
 	ExpensesType GetExpenseType(bool income) const override { return income ? EXPENSES_TRAIN_REVENUE : EXPENSES_TRAIN_RUN; }
 	void PlayLeaveStationSound(bool force = false) const override;
@@ -207,12 +204,7 @@ struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 	int GetCursorImageOffset() const;
 	int GetDisplayImageWidth(Point *offset = nullptr) const;
 	bool IsInDepot() const override { return this->GetTrack() == TRACK_BIT_DEPOT; }
-	uint Crash(bool flooded = false) override;
 	Trackdir GetVehicleTrackdir() const override;
-	TileIndex GetOrderStationLocation(StationID station) override;
-	ClosestDepot FindClosestDepot() override;
-
-	void ReserveTrackUnderConsist() const;
 
 
 	void ConsistChanged(ConsistChangeFlags allowed_changes);

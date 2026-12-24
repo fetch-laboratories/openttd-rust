@@ -1151,7 +1151,7 @@ impl<'a> Ctx<'a> {
                     .tile_virt_xy(v.x_pos().cast_unsigned(), v.y_pos().cast_unsigned())
                     == tile
             {
-                (self.s.physics.vehicle.destroy)(v);
+                crate::vehicle::lifecycle::delete_vehicle(v, self.s.physics.vehicle);
             }
             from = index.wrapping_add(1);
         }

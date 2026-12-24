@@ -174,7 +174,7 @@ pub(crate) unsafe fn loading_vehicles_size(st: *const BaseStation) -> usize {
 ///
 /// # Safety
 /// `st` is a live owner and no queue node is borrowed.
-unsafe fn loading_vehicles_push_back(st: *mut BaseStation, vehicle: *mut VehicleRecord) {
+pub(crate) unsafe fn loading_vehicles_push_back(st: *mut BaseStation, vehicle: *mut VehicleRecord) {
     let entry = Box::into_raw(Box::new(QueueEntry {
         vehicle,
         next: std::ptr::null_mut(),
@@ -239,7 +239,10 @@ pub(crate) unsafe fn loading_vehicles_value(entry: *const QueueEntry) -> *mut Ve
 ///
 /// # Safety
 /// `entry` is a live node of this owner.
-unsafe fn loading_vehicles_erase(st: *mut BaseStation, entry: *mut QueueEntry) -> *mut QueueEntry {
+pub(crate) unsafe fn loading_vehicles_erase(
+    st: *mut BaseStation,
+    entry: *mut QueueEntry,
+) -> *mut QueueEntry {
     let successor = unsafe { (&raw const (*entry).next).read() };
     let index = unsafe {
         (*st)
@@ -345,7 +348,7 @@ impl World {
 // observation is used only up to the next original write/observation point.
 /// `ge->status = status`.
 #[expect(unsafe_code, reason = "a field-sized store to the live goods entry")]
-fn set_goods_status(ge: *mut GoodsEntry, status: GoodsStates) {
+pub(crate) fn set_goods_status(ge: *mut GoodsEntry, status: GoodsStates) {
     // SAFETY: The module's contract: an entry of a live, serialized station record.
     unsafe { (&raw mut (*ge).status).write(status) };
 }
@@ -2415,7 +2418,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         let vehicles = unsafe { &*l.vehicle };
         let index = front.index();
         set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(index));
-        (unsafe { &*vehicles.maintenance }.mark_dirty)(front);
+        crate::vehicle_base::mark_dirty(front, vehicles.scheduler());
     }
     if dirty_station {
         crate::station_base::mark_tiles_dirty(w.shared(), st, true);

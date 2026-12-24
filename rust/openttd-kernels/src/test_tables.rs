@@ -160,24 +160,30 @@ pub(crate) const GROUND_VEHICLE: crate::ground_vehicle::Services =
         rail_type: unreachable1,
         steepness: unreachable1,
         viewport: unreachable3,
-        base_crash: unreachable2,
     };
 
 /// `crate::vehicle::VehicleServices` with every callback unreachable.
 pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::VehicleServices {
     base_viewport: unreachable1,
     can_allocate: unreachable1,
+    delete_depot_highlight: unreachable1,
+    delete_group_highlight: unreachable1,
     destroy: unreachable1,
     engine_pool: std::ptr::null(),
+    get_image: unreachable1,
     length_changed: unreachable1,
+    load_viewport: unreachable1,
     maintenance: ptr::null(),
+    mark_all_viewports_dirty: unreachable1,
+    new_vehicle: unreachable1,
     newgrf: unreachable0,
     orders: unreachable0,
-    pathfinding_result: unreachable2,
     play_leave_station_sound: unreachable1,
     play_sound: unreachable2,
     play_vehicle_sound: unreachable2,
+    remove_from_viewport_hash: unreachable1,
     show_newgrf_vehicle_error: unreachable5,
+    stop_global_follow: unreachable1,
     update_delta: unreachable1,
     visits: unreachable0,
 };
@@ -550,7 +556,6 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
     terminal_count: unreachable2,
     update_rotor_image: unreachable1,
     vehicle: ptr::null(),
-    vehicle_crash: unreachable2,
     viewport: unreachable1,
 };
 
@@ -598,7 +603,6 @@ pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::Group
     renew_new: unreachable0,
     renew_new_at: unreachable1,
     renew_pool: std::ptr::null(),
-    is_engine_countable: unreachable1,
 };
 
 /// `crate::vehicle::maintenance::Services` with every callback unreachable.
@@ -607,7 +611,6 @@ pub(crate) const MAINTENANCE: crate::vehicle::maintenance::Services =
         clock: ptr::null(),
         company: ptr::null(),
         group: ptr::null(),
-        mark_dirty: unreachable1,
         shared: ptr::null(),
         transaction: ptr::null(),
     };
@@ -1104,7 +1107,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         set_custom_road_index: unreachable2,
         custom_road_index: unreachable1,
         close_stop_inspect: unreachable1,
-        order_station_location: unreachable2,
         aircraft: ptr::null(),
         airport_runtime: ptr::null(),
         iterator_tile: unreachable1,
@@ -1121,12 +1123,13 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         make_buoy: unreachable3,
         make_rail_waypoint: unreachable6,
         new_waypoint: unreachable1,
+        new_station_at: unreachable2,
+        new_waypoint_at: unreachable2,
     };
 
 /// `crate::disaster::Services` with every callback unreachable.
 pub(crate) const DISASTER: crate::disaster::Services = crate::disaster::Services {
     aircraft: ptr::null(),
-    allocate: unreachable0,
     environment: ptr::null(),
     identity: ptr::null(),
     industry: ptr::null(),

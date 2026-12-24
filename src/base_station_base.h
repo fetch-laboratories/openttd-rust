@@ -52,11 +52,6 @@ struct PersistentStorage;
 
 #include "abi-record-base_station.h"
 
-extern "C" {
-void openttd_rust_station_speclist_assign(OpenTTDBaseStation *, const SpecMapping<StationSpec> *, size_t);
-void openttd_rust_station_roadstop_speclist_assign(OpenTTDBaseStation *, const SpecMapping<RoadStopSpec> *, size_t);
-void openttd_rust_station_roadstop_tile_data_assign(OpenTTDBaseStation *, const RoadStopTileData *, size_t);
-}
 
 /**
  * Base class for all station-ish types.

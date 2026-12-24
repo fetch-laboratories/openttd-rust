@@ -51,14 +51,6 @@ static const int ROTOR_Z_OFFSET         = 5;    ///< Z Offset between helicopter
 void GetAircraftSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
 void UpdateAircraftCache(Aircraft *v, bool update_range = false);
 
-void AircraftLeaveHangar(Aircraft *v, Direction exit_dir);
-void AircraftNextAirportPos_and_Order(Aircraft *v);
-void SetAircraftPosition(Aircraft *v, int x, int y, int z);
-
-void GetAircraftFlightLevelBounds(const Vehicle *v, int *min, int *max);
-template <class T>
-int GetAircraftFlightLevel(T *v, bool takeoff = false);
-
 /**
  * Aircraft, helicopters, rotors and their shadows belong to this class.
  */
@@ -69,10 +61,11 @@ struct Aircraft final : public SpecializedVehicle<Aircraft, VEH_AIRCRAFT> {
 
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	Aircraft() : SpecializedVehicleBase() {}
+protected:
 	/** We want to 'destruct' the right class. */
-	virtual ~Aircraft() { this->PreDestructor(); }
+	~Aircraft() override = default;
+public:
 
-	void MarkDirty() override;
 	void UpdateDeltaXY() override;
 	ExpensesType GetExpenseType(bool income) const override { return income ? EXPENSES_AIRCRAFT_REVENUE : EXPENSES_AIRCRAFT_RUN; }
 	bool IsPrimaryVehicle() const override                  { return this->IsNormalAircraft(); }
@@ -89,9 +82,6 @@ struct Aircraft final : public SpecializedVehicle<Aircraft, VEH_AIRCRAFT> {
 		return this->GetVehStatus().Test(VehState::Hidden) && IsHangarTile(this->GetTile());
 	}
 
-	uint Crash(bool flooded = false) override;
-	TileIndex GetOrderStationLocation(StationID station) override;
-	ClosestDepot FindClosestDepot() override;
 
 	/**
 	 * Check if the aircraft type is a normal flying device; eg
@@ -118,8 +108,5 @@ struct Aircraft final : public SpecializedVehicle<Aircraft, VEH_AIRCRAFT> {
 };
 
 void GetRotorImage(const Aircraft *v, EngineImageType image_type, VehicleSpriteSeq *result);
-
-Station *GetTargetAirportIfValid(const Aircraft *v);
-void ReleaseAircraftAirportBlocks(const Aircraft *v);
 
 #endif /* AIRCRAFT_H */
