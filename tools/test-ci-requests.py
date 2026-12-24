@@ -1753,13 +1753,21 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             held.append(bool(holders(ci.clone_local() / LOCK)))
             return "the Rust does not compile behind #169"
 
+        merge = ci.merge_pull
+
+        def merged(repository: str, pr: int, head: str) -> None:
+            held.append(bool(holders(ci.clone_local() / LOCK)))
+            merge(repository, pr, head)
+
+        with patch.object(ci, "merge_pull", merged):
+            self.enqueue(entry={"state": "QUEUED", "position": 1})
         with (
             patch.object(ci, "build_clash", Mock(side_effect=clash)) as build,
             self.assertRaisesRegex(ValueError, "^PR #170: the Rust does not compile"),
         ):
             self.enqueue()
         build.assert_called_once_with("example/fork", 170, HEAD)
-        self.assertEqual(held, [True])
+        self.assertEqual(held, [True, True])
         self.assertFalse(any(call[:2] == ("pr", "merge") for call in self.calls))
 
     def test_an_unread_queue_stops_with_its_reason(self) -> None:

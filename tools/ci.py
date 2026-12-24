@@ -1622,9 +1622,9 @@ def dequeue(repository: str, pr: int) -> None:
 
 def queued_ahead(
     repository: str, pr: int
-) -> tuple[stacked_base.Remote, list[tuple[int, str]]] | None:
+) -> tuple[stacked_base.Remote, list[tuple[int, str]]]:
     """The PRs queued ahead of this one with their heads, in queue order, and the
-    remote they were read from; None without one."""
+    remote they were read from."""
     try:
         queue = branch_queue(repository, PROTECTED_REF)
     except QueueUnread as error:
@@ -1632,8 +1632,6 @@ def queued_ahead(
     entries = sorted(queue.entries, key=lambda entry: entry["position"])
     numbers = [entry["number"] for entry in entries]
     ahead = numbers[: numbers.index(pr)] if pr in numbers else numbers
-    if not ahead:
-        return None
     remote = stacked_base.read_remote(partial(vcs.git, cwd=CHECKOUT))
     return remote, [(n, remote.pulls[n]) for n in ahead if n in remote.pulls]
 
@@ -1642,9 +1640,7 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
     """Why the head cannot merge behind the PRs queued ahead of it, with what to
     do, or None. GitHub's mergeability compares with the protected branch alone
     (#1380)."""
-    if (queued := queued_ahead(repository, pr)) is None:
-        return None
-    remote, heads = queued
+    remote, heads = queued_ahead(repository, pr)
     run = partial(vcs.git, cwd=CHECKOUT)
     found = stacked_base.queue_clash(run, remote.tip, head, heads)
     if found is None:
@@ -1666,10 +1662,9 @@ def clone_local() -> Path:
 
 
 def build_clash(repository: str, pr: int, head: str) -> str | None:
-    """Why the head's Rust does not compile behind the PRs queued ahead, or None."""
-    if (queued := queued_ahead(repository, pr)) is None:
-        return None
-    remote, heads = queued
+    """Why the head's Rust does not compile on the protected branch behind the PRs
+    queued ahead, or None."""
+    remote, heads = queued_ahead(repository, pr)
     return joined_check.refusal(CHECKOUT, clone_local(), head, remote.tip, heads)
 
 

@@ -521,9 +521,12 @@ class EnqueueTests(Stack):
         ):
             reason = self.clash(heads[2], [2, 1, 3, 4], 3, ci.build_clash)
             self.assertEqual(reason, "why")
-            self.assertIsNone(self.clash(heads[2], [3, 1], 3, ci.build_clash))
-        refusal.assert_called_once_with(
-            self.root, self.root, heads[2], self.base, [(2, heads[1]), (1, heads[0])]
+            self.clash(heads[2], [3, 1], 3, ci.build_clash)
+        given = (self.root, self.root, heads[2], self.base)
+        ahead = [(2, heads[1]), (1, heads[0])]
+        self.assertEqual(
+            [call.args for call in refusal.call_args_list],
+            [(*given, ahead), (*given, [])],
         )
 
     def test_a_git_failure_is_no_conflict(self) -> None:

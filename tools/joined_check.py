@@ -1,4 +1,4 @@
-"""Whether a PR's Rust compiles behind the PRs queued ahead of it (#1411).
+"""Whether a PR's Rust compiles on the protected branch behind the queue (#1411).
 
 PRs that merge without a text conflict can still not compile together: one deletes
 what the other calls. The merge queue finds out only after a group has built.
@@ -30,8 +30,13 @@ RUST_INPUTS = (
     "rust-toolchain.toml",
     "src/lang/english.txt",
 )
-COMMAND = ("cargo", "check", "--workspace", "--tests", "--locked")
-ERROR = re.compile(r"^(?:[^\s:]+:\d+:\d+: )?error\b.*", re.M)
+# The feature adds code that only CI's native builds compile.
+COMMAND = (
+    *("cargo", "check", "--workspace", "--tests", "--locked"),
+    *("--features", "openttd-kernels/native-test-support"),
+)
+# In the short format a compile error starts with its place, Cargo's own does not.
+ERROR = re.compile(r"^[^\s:]+:\d+:\d+: error\b.*", re.M)
 ERRORS_SHOWN = 5
 
 
@@ -63,13 +68,12 @@ def untested_join(
     run: stacked_base.Git, tip: str, head: str, ahead: list[str]
 ) -> str | None:
     """The commit holding `head` behind the queue, or None where its Rust is that of
-    the queue or of `head` on `tip`: the group ahead and the PR's own CI compile
-    those."""
+    the queue or of `head`: the group ahead and the PR's Quick compile those. Quick
+    compiles the head alone, so a `tip` that has moved counts as well."""
     stacked_base.fetch(run, [tip, head, *ahead])
     queue = joined_queue(run, tip, ahead)
     joined = stacked_base.join(run, queue, [head])
-    own = stacked_base.join(run, tip, [head])
-    if same_rust(run, joined, queue) or same_rust(run, joined, own):
+    if same_rust(run, joined, queue) or same_rust(run, joined, head):
         return None
     return joined
 
@@ -92,7 +96,8 @@ def check_out(repository: Path, commit: str, folder: Path) -> Path:
 
 
 def compile_errors(repository: Path, commit: str, folder: Path) -> str | None:
-    """The first errors of compiling the Rust of `commit`, or None."""
+    """The first errors of compiling the Rust of `commit`, or None. Raise ValueError
+    where Cargo fails without one, as on a download."""
     import migration
 
     tree = check_out(repository, commit, folder)
@@ -110,26 +115,32 @@ def compile_errors(repository: Path, commit: str, folder: Path) -> str | None:
     if code == 0:
         return None
     text = log.read_text(errors="replace")
-    errors = [match[0] for match in ERROR.finditer(text)] or text.splitlines()[-5:]
-    return "\n".join([*errors[:ERRORS_SHOWN], f"All of it: {log}"])
+    if errors := [match[0] for match in ERROR.finditer(text)]:
+        return "\n".join([*errors[:ERRORS_SHOWN], f"All of it: {log}"])
+    end = "\n".join(text.splitlines()[-ERRORS_SHOWN:])
+    raise ValueError(
+        f"cargo check of the PR behind the queue failed without a compile error; run "
+        f"enqueue again once this is settled:\n{end}\nAll of it: {log}"
+    )
 
 
 def refusal(
     checkout: Path, local: Path, head: str, tip: str, ahead: list[tuple[int, str]]
 ) -> str | None:
-    """Why `head` cannot build behind the queued PRs `ahead`, which `queue_clash` has
-    found to merge, or None."""
+    """Why `head` cannot build on `tip` behind the queued PRs `ahead`, or None.
+    `queue_clash` has found that it merges."""
     run = partial(vcs.git, cwd=checkout)
-    joined = untested_join(run, tip, head, [sha for _, sha in ahead]) if ahead else None
+    joined = untested_join(run, tip, head, [sha for _, sha in ahead])
     if joined is None:
         return None
-    names = ", ".join(f"#{number}" for number, _ in ahead)
-    print(f"Compiling the Rust of this PR behind queued {names}", flush=True)
+    names = ", ".join([stacked_base.PROTECTED, *(f"queued #{n}" for n, _ in ahead)])
+    print(f"Compiling the Rust of this PR on {names}", flush=True)
     errors = compile_errors(checkout, joined, local / FOLDER)
     if errors is None:
         return None
     return (
-        f"the Rust does not compile behind {names}, queued ahead. Merge the head of "
-        "the PR it clashes with into its branch (docs/workflow.md, Integration, step "
-        f"1), adapt, push, wait for Quick and run enqueue again:\n{errors}"
+        f"the Rust does not compile on {names}. Merge what it clashes with, "
+        f"origin/{stacked_base.PROTECTED} or a queued PR's head, into its branch "
+        "(docs/workflow.md, Integration, step 1), adapt, push, wait for Quick and run "
+        f"enqueue again:\n{errors}"
     )

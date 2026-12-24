@@ -71,7 +71,7 @@ class JoinedCheckTests(unittest.TestCase):
         uses = self.commit(self.tip, {"rust/b.rs": "use old;\n"})
         reason = self.refusal(uses, other, deletes)
         assert reason is not None
-        self.assertIn("does not compile behind #1, #2, queued ahead", reason)
+        self.assertIn("not compile on rust-migration, queued #1, queued #2. ", reason)
         self.assertEqual(reason.count("rust/b.rs:1:5: error[E0432]"), 5)
         self.assertNotIn("a line of detail", reason)
         self.assertIn(str(self.local / "enqueue-check/check.log"), reason)
@@ -115,8 +115,25 @@ class JoinedCheckTests(unittest.TestCase):
         broken = (sys.executable, "-c", "print('no network'); raise SystemExit(101)")
         one = self.commit(self.tip, {"rust/b.rs": "fn b() {}\n"})
         two = self.commit(self.tip, {"rust/c.rs": "fn c() {}\n"})
-        with patch.object(joined_check, "COMMAND", broken):
-            self.assertIn("no network", self.refusal(one, two) or "")
+        with (
+            patch.object(joined_check, "COMMAND", broken),
+            self.assertRaisesRegex(
+                ValueError, "without a compile error.*\n.*no network"
+            ),
+        ):
+            self.refusal(one, two)
+
+    def test_a_tip_that_moved_since_the_prs_quick_is_compiled(self) -> None:
+        uses = self.commit(self.tip, {"rust/b.rs": "use old;\n"})
+        notes = self.commit(self.tip, {"notes": "2\n"})
+        self.tip = self.commit(self.tip, {"rust/a.rs": "fn new() {}\n"})
+        for ahead in ([notes], []):
+            with self.subTest(ahead=ahead):
+                reason = self.refusal(uses, *ahead)
+                self.assertIn("does not compile on rust-migration", reason or "")
+        # Its own Quick compiled a head that holds the tip.
+        self.assertIsNone(self.refusal(self.commit(self.tip, {"rust/c.rs": ""})))
+        self.assertFalse(self.compiled())
 
 
 if __name__ == "__main__":
