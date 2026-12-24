@@ -77,7 +77,8 @@
         "rust:lib:newgrf_station::evidence_tests::an_animation_trigger_draws_once_for_each_covered_tile"
       ],
       "random triggers over the areas": [
-        "rust:lib:newgrf_station::evidence_tests::a_random_trigger_reseeds_the_covered_tiles_then_the_station"
+        "rust:lib:newgrf_station::evidence_tests::a_random_trigger_reseeds_the_covered_tiles_then_the_station",
+        "rust:lib:newgrf_station::evidence_tests::a_random_trigger_waits_for_the_others_and_for_the_last_cargo"
       ],
       "the crash at a level crossing": [
         "rust:lib:road::tests::controller::road_veh_crash_reports_events_then_news_before_the_ratings"

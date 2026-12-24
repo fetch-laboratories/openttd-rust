@@ -422,13 +422,28 @@ impl Randomisation {
     }
 }
 
+impl Randomisation {
+    /// `NewCargo` of [`CARGO`] over the whole station, whose tiles reseed their lowest bit.
+    fn new_cargo(answer: *const SpriteGroup) -> Self {
+        Self {
+            what: "tile bits over the station",
+            group: randomized(RandomizedSpriteGroupCompareMode::RSG_CMP_ANY, 1, 16, answer),
+            cargoes: cargo_set(CARGO),
+            trigger: StationRandomTrigger::NewCargo,
+            cargo: CARGO,
+            tile_bits: Some(1),
+            covered: [true; 6],
+            station_bits: 0,
+            waiting: StationRandomTriggers::EMPTY,
+        }
+    }
+}
+
 /// `TriggerStationRandomisation`: each covered tile whose group reseeds draws once in the area's
 /// order, for the station's bits alone too, and the station draws once more only if its own bits
-/// change. A used trigger stops waiting and an unused one waits. `RSG_CMP_ALL` takes a trigger
-/// that waited with the new one; nested groups reseed together. A cargo the station's specs do
-/// not name does nothing. `CargoTaken` reseeds a spec only once every cargo it names is gone.
+/// change. A used trigger stops waiting and an unused one waits. Nested groups reseed together. A
+/// cargo the station's specs do not name does nothing.
 #[test]
-#[expect(clippy::too_many_lines, reason = "one table of cases")]
 fn a_random_trigger_reseeds_the_covered_tiles_then_the_station() {
     use RandomizedSpriteGroupCompareMode as Compare;
     use StationRandomTrigger as Trigger;
@@ -444,22 +459,9 @@ fn a_random_trigger_reseeds_the_covered_tiles_then_the_station() {
         0,
         randomized(Compare::RSG_CMP_ANY, 1, 16, answer),
     );
-    let both = randomized(Compare::RSG_CMP_ALL, 0b11, 0, answer);
-    let taken = randomized(Compare::RSG_CMP_ANY, 0b10, 17, answer);
-    let whole = [true; 6];
     // Two platforms side by side: the first is the even tiles, and its last is blocked.
     let platform = [true, false, true, false, false, false];
-    let base = Randomisation {
-        what: "tile bits over the station",
-        group: randomized(Compare::RSG_CMP_ANY, 1, 16, answer),
-        cargoes: cargo_set(CARGO),
-        trigger: Trigger::NewCargo,
-        cargo: CARGO,
-        tile_bits: Some(1),
-        covered: whole,
-        station_bits: 0,
-        waiting: none,
-    };
+    let base = Randomisation::new_cargo(answer);
     base.check(&rail, none);
     Randomisation {
         what: "tile bits over the platform",
@@ -510,6 +512,22 @@ fn a_random_trigger_reseeds_the_covered_tiles_then_the_station() {
         ..base
     }
     .check(&rail, none);
+}
+
+/// `RSG_CMP_ALL` takes a trigger that waited with the new one. `CargoTaken` reseeds a spec only
+/// once every cargo it names is gone.
+#[test]
+fn a_random_trigger_waits_for_the_others_and_for_the_last_cargo() {
+    use RandomizedSpriteGroupCompareMode as Compare;
+    use StationRandomTrigger as Trigger;
+    let rail = Rail::new(Axis::AXIS_Y);
+    rail.block(true);
+    let none = StationRandomTriggers::EMPTY;
+    let set = StationRandomTriggers::from_element;
+    let answer = callback_result(0x400);
+    let both = randomized(Compare::RSG_CMP_ALL, 0b11, 0, answer);
+    let taken = randomized(Compare::RSG_CMP_ANY, 0b10, 17, answer);
+    let base = Randomisation::new_cargo(answer);
     Randomisation {
         what: "all, with one of two triggers",
         group: both,
