@@ -19,6 +19,7 @@
 #include "../settings_type.h"
 #include "../signs_func.h"
 #include "../station_func.h"
+#include "../string_func.h"
 #include "../texteff.hpp"
 #include "../town.h"
 #include "../vehicle_func.h"

@@ -249,7 +249,6 @@ pub(super) fn scenario_company_years(s: &Services) {
 /// `FixOwnerOfRailTrack`: tries to change owner of this rail tile to a valid owner. In very old
 /// versions it could happen that a rail track had an invalid owner. When conversion isn't
 /// possible, track is removed.
-#[expect(unsafe_code, reason = "the process-lifetime water table")]
 fn fix_owner_of_rail_track(s: &Services, w: &World<'_>, t: TileIndex) {
     native_assert!(w.assertions() => !is_valid_id(s, w.owner(t))
         && (w.is_level_crossing_tile(t) || w.is_plain_rail_tile(t)));

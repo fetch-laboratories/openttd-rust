@@ -1420,7 +1420,7 @@ fn object_types_to_pool(s: &Services, pool: &RecordPool<Object>) {
 /// The manager faces of the loaded companies: `SLV_49` converts the oldest face bits,
 /// `SLV_FACE_STYLES` the gender and ethnicity bits, and later savegames name each style.
 #[expect(unsafe_code, reason = "borrows the process-lifetime identity table")]
-fn company_faces(s: &Services) {
+pub(crate) fn company_faces(s: &Services) {
     // SAFETY: `company_identity` returns the process-lifetime company identity table.
     let identity = unsafe { &*(s.company_identity)() };
     let companies = identity.company_pool();
@@ -1451,7 +1451,7 @@ fn company_faces(s: &Services) {
 }
 
 /// `SLV_GROUP_REPLACE_WAGON_REMOVAL`: propagate wagon removal flag for compatibility.
-fn group_replace_flags(s: &Services) {
+pub(crate) fn group_replace_flags(s: &Services) {
     /* Temporary bitmask of company wagon removal setting */
     let mut wagon_removal = CompanyMask::default();
     for c in crate::company_base::iterate(s, 0).map(CompanyRef) {
@@ -1473,7 +1473,7 @@ fn group_replace_flags(s: &Services) {
 }
 
 /// Update free group numbers data for each company, required regardless of savegame version.
-fn group_numbers(s: &Services) {
+pub(crate) fn group_numbers(s: &Services) {
     for g in GroupRef::iterate() {
         let c = CompanyRef::get(s, g.owner());
         if version_before(SaveLoadVersion::SLV_GROUP_NUMBERS) {
@@ -1587,7 +1587,7 @@ fn engine_flags(s: &Capabilities) {
 }
 
 /// `AfterLoadGame`'s `SLV_117` statement: every station order stops at the far end.
-fn station_order_stop_location(s: &Leaves) {
+pub(crate) fn station_order_stop_location(s: &Leaves) {
     for orderlist in iterate_lists(s) {
         for index in 0..orderlist.len() {
             let o = orderlist.order(index);
@@ -1600,7 +1600,7 @@ fn station_order_stop_location(s: &Leaves) {
 
 /// `AfterLoadGame`'s `SLV_190` statement: an order's travel and wait times are timetabled
 /// where they are nonzero.
-fn order_timetabled_flags(s: &Leaves) {
+pub(crate) fn order_timetabled_flags(s: &Leaves) {
     for orderlist in iterate_lists(s) {
         for index in 0..orderlist.len() {
             let order = orderlist.order(index);
@@ -1706,7 +1706,7 @@ pub(crate) fn after_load_story_book() {
 /// If we are a network server or not networking, then we just loaded a previously
 /// saved-by-server savegame. There are no clients with a backup, so clear it.
 /// Furthermore before savegame version `SLV_192` the actual content was always corrupt.
-fn clear_order_backups(s: &Leaves) {
+pub(crate) fn clear_order_backups(s: &Leaves) {
     if !s.networking() || s.network_server() || version_before(SaveLoadVersion::SLV_192) {
         /* Note: The original cannot use CleanPool since that skips part of the destructor
          * and then leaks un-reachable Orders in the order pool. */
@@ -1856,7 +1856,7 @@ fn industry_storages(s: &Services) {
 
 /// `SLV_EXTEND_INDUSTRY_CARGO_SLOTS`: make sure added industry cargo slots are cleared.
 #[expect(unsafe_code, reason = "field access of the live industries")]
-fn industry_last_accepted() {
+pub(crate) fn industry_last_accepted() {
     for i in INDUSTRY_POOL.iter() {
         /* Make sure last_cargo_accepted_at is copied to elements for every valid input cargo.
          * The loading routine should put the original singular value into the first array element. */

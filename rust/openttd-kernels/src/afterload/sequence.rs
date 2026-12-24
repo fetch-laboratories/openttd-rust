@@ -55,7 +55,7 @@ use crate::saveload::misc_sl::{DateAddresses, saved_scrollpos};
 use crate::saveload::station_sl::{after_load_stations, move_buoys_to_waypoints};
 use crate::saveload::vehicle_sl::afterload as vehicle_sl;
 use crate::saveload::{
-    SavegameType, SaveLoadVersion, version_before, version_before_minor, version_before_or_at,
+    SaveLoadVersion, SavegameType, version_before, version_before_minor, version_before_or_at,
 };
 use crate::script_instance::{Raised, ScriptUnwind, Unwound};
 use crate::services::Services as Shared;
@@ -103,7 +103,7 @@ crate::abi::service_table! {
         /// `_gamelog.GRFAddList(_grfconfig)`.
         pub gamelog_grf_add_list: extern "C" fn(),
         /// `_gamelog.GRFCompatible(newg)`.
-        pub gamelog_grf_compatible: extern "C" fn(newg: &GRFIdentifier),
+        pub gamelog_grf_compatible: extern "C" fn(newg: *const GRFIdentifier),
         /// `_gamelog.GRFRemove(grfid)`.
         pub gamelog_grf_remove: extern "C" fn(grfid: u32),
         /// `_gamelog.Oldver()`.
@@ -146,7 +146,10 @@ crate::abi::service_table! {
     }
 }
 
-#[expect(unsafe_code, reason = "the process-lifetime tables and addresses C++ binds")]
+#[expect(
+    unsafe_code,
+    reason = "the process-lifetime tables and addresses C++ binds"
+)]
 impl Services {
     /// The session's table.
     fn session(&self) -> &session::Services {
@@ -201,9 +204,7 @@ impl Services {
     fn reset_vehicle_hash(&self) {
         // SAFETY: The scheduler table's live pool, which the reset neither fills nor empties.
         unsafe {
-            crate::vehicle::occupancy::reset_vehicle_tile_hash(
-                &self.vehicles().scheduler().pool(),
-            );
+            crate::vehicle::occupancy::reset_vehicle_tile_hash(&self.vehicles().scheduler().pool());
         }
         (self.reset_vehicle_viewport_hash)();
     }
@@ -253,7 +254,7 @@ crate::abi::shared_records! {
     #[derive(Clone, Copy, Debug)]
     "OpenTTDAfterLoadResult" ["afterload_result"] => pub struct AfterLoadResult {
         /// The message of `SlErrorCorrupt`, null for every other status.
-        pub message: *const c_char,
+        pub message: *const c_char => "const char *",
         /// The string of the error, `STR_NULL` for none.
         pub string: u32,
         /// An `OPENTTD_RUST_AFTER_LOAD_*` status.
@@ -320,7 +321,9 @@ fn identify_storage_owners(s: &Shared) {
         // SAFETY: A live industry, whose storage is live or null; field-sized loads.
         if let Some(psa) = unsafe { PersistentStorageRef::of_shell((*i).psa) } {
             // SAFETY: As above.
-            psa.set_owner(GrfSpecFeature::GSF_INDUSTRIES, unsafe { (*i).location.tile });
+            psa.set_owner(GrfSpecFeature::GSF_INDUSTRIES, unsafe {
+                (*i).location.tile
+            });
         }
     }
     for st in crate::base_station_base::Station::iterate(s) {
@@ -416,7 +419,10 @@ fn start_scripts(a: &Services, unwind: *mut ScriptUnwind) -> Unwound {
     clippy::cast_sign_loss,
     reason = "`*=` of SECONDS_PER_DAY converts back to the uint16_t settings"
 )]
-#[expect(unsafe_code, reason = "field-sized accesses of the link graph settings")]
+#[expect(
+    unsafe_code,
+    reason = "field-sized accesses of the link graph settings"
+)]
 fn force_old_behaviour(settings: &SettingAddresses) {
     if version_before_minor(SaveLoadVersion::SLV_4, 2) {
         settings.set_modified_catchment(false);
@@ -464,7 +470,11 @@ fn force_old_behaviour(settings: &SettingAddresses) {
     if version_before(SaveLoadVersion::SLV_183) {
         write_field!(linkgraph, distribution_pax, DistributionType::DT_MANUAL);
         write_field!(linkgraph, distribution_mail, DistributionType::DT_MANUAL);
-        write_field!(linkgraph, distribution_armoured, DistributionType::DT_MANUAL);
+        write_field!(
+            linkgraph,
+            distribution_armoured,
+            DistributionType::DT_MANUAL
+        );
         write_field!(linkgraph, distribution_default, DistributionType::DT_MANUAL);
     }
 
@@ -532,8 +542,7 @@ fn convert_snow_line_height(settings: &SettingAddresses) {
     if version_before(SaveLoadVersion::SLV_164)
         && u32::from(settings.snow_line_height()) >= MIN_SNOWLINE_HEIGHT * TILE_HEIGHT
     {
-        settings
-            .set_snow_line_height((u32::from(settings.snow_line_height()) / TILE_HEIGHT) as u8);
+        settings.set_snow_line_height((u32::from(settings.snow_line_height()) / TILE_HEIGHT) as u8);
     }
 }
 
@@ -730,7 +739,10 @@ fn clear_station_water_classes(s: &Shared) {
 }
 
 /// `SLV_165`: adjust zoom level to account for new levels.
-#[expect(unsafe_code, reason = "field-sized accesses of the serialized position")]
+#[expect(
+    unsafe_code,
+    reason = "field-sized accesses of the serialized position"
+)]
 fn convert_saved_scrollpos() {
     let p = saved_scrollpos();
     write_field!(p, zoom, read_field!(p, zoom) + ZOOM_BASE_SHIFT);
@@ -763,7 +775,10 @@ fn refresh_level_crossings(a: &Services) {
 }
 
 /// `SLV_AI_START_DATE`: the competitors' interval and the state of their timeout.
-#[expect(unsafe_code, reason = "field-sized accesses through the addresses C++ binds")]
+#[expect(
+    unsafe_code,
+    reason = "field-sized accesses through the addresses C++ binds"
+)]
 fn deduce_competitor_timeout(a: &Services) {
     /* For older savegames, we don't now the actual interval; so set it to the newgame value. */
     // SAFETY: The module's contract: the process-lifetime setting's address.
@@ -775,7 +790,8 @@ fn deduce_competitor_timeout(a: &Services) {
     unsafe {
         let date = &*a.date_addresses;
         date.competitor_elapsed.write(0);
-        date.competitor_fired.write(date.competitor_period.read() == 0);
+        date.competitor_fired
+            .write(date.competitor_period.read() == 0);
     }
 }
 
@@ -789,7 +805,7 @@ fn log_grf_changes(a: &Services) {
             if (*c).status == GRFStatus::GCS_NOT_FOUND {
                 (a.gamelog_grf_remove)((*c).ident.grfid);
             } else if (*c).flags.test(GRFConfigFlag::Compatible) {
-                (a.gamelog_grf_compatible)(&(*c).ident);
+                (a.gamelog_grf_compatible)(&raw const (*c).ident);
             }
         }
     }
@@ -1393,6 +1409,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
     if version_before(SaveLoadVersion::SLV_62) {
         crate::fleet::update_after_load(company.identity.groups); // Ensure statistics pool is initialised before trying to delete vehicles
+
         /* Remove all trams from savegames without tram support.
          * There would be trams without tram track under causing crashes sooner or later. */
         vehicles::delete_trams(vs);
@@ -1635,8 +1652,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     if version_before(SaveLoadVersion::SLV_159) {
         convert_reverse_at_signals(settings);
 
-        settings
-            .set_max_train_length(vehicles::max_train_length(s, settings.max_train_length()));
+        settings.set_max_train_length(vehicles::max_train_length(s, settings.max_train_length()));
     }
 
     if version_before(SaveLoadVersion::SLV_160) {

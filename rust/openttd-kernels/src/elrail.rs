@@ -45,8 +45,7 @@ pub(crate) fn update_disable_elrail_setting_state(
     update_vehicles: bool,
 ) {
     let shared = s.shared();
-    let trains =
-        || vehicles_of(shared, Some(VehicleType::VEH_TRAIN)).map(Handle::from_vehicle);
+    let trains = || vehicles_of(shared, Some(VehicleType::VEH_TRAIN)).map(Handle::from_vehicle);
 
     /* walk through all train engines */
     for e in iterate_type(s.engines().capabilities, VehicleType::VEH_TRAIN) {

@@ -250,7 +250,7 @@ pub(super) fn convert_orders(s: &Leaves, savegame_type: SavegameType) {
 }
 
 /// `SLV_94`: unload and transfer are now mutual exclusive.
-pub(super) fn unload_transfer(s: &Leaves) {
+pub(crate) fn unload_transfer(s: &Leaves) {
     let convert = |order: OrderRef| {
         // 3 used to mean transfer and don't load.
         if order.view().unload_type() == OrderUnloadType::from_underlying(3) {

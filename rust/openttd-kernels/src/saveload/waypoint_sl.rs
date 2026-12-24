@@ -293,7 +293,10 @@ fn convert(
 /// `MoveWaypointsToBaseStations`: perform all steps to upgrade from the old waypoints to the
 /// new version that uses station. This includes some old saveload mechanics. An error leaves
 /// the old waypoints in the list.
-pub(crate) fn move_waypoints_to_base_stations(s: &Services, orders: &Leaves) -> Result<(), Failure> {
+pub(crate) fn move_waypoints_to_base_stations(
+    s: &Services,
+    orders: &Leaves,
+) -> Result<(), Failure> {
     let mut old_waypoints = with_old_waypoints(std::mem::take);
     let result = convert(s, orders, &mut old_waypoints);
     if result.is_err() {

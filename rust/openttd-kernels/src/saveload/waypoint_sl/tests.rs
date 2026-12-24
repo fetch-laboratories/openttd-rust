@@ -195,8 +195,8 @@ fn old_rail_waypoints_become_waypoints() {
 
     assert_eq!(fixture.load(&[(10, 3), (11, 3)]).status, Ok(()));
     assert_eq!(
-        openttd_rust_move_waypoints_to_base_stations(fixture.shared, &orders),
-        0
+        move_waypoints_to_base_stations(fixture.shared, &orders),
+        Ok(())
     );
 
     let w = World::new(fixture.shared);
@@ -243,8 +243,8 @@ fn a_missing_tile_keeps_the_old_waypoints_and_a_missing_town_clears_them() {
     };
     assert_eq!(fixture.load(&[(10, 3), (11, 3)]).status, Ok(()));
     assert_eq!(
-        openttd_rust_move_waypoints_to_base_stations(fixture.shared, &orders),
-        2
+        move_waypoints_to_base_stations(fixture.shared, &orders),
+        Err(Failure::Corrupt(c"Waypoint with invalid tile"))
     );
     assert_eq!(with_old_waypoints(|list| list.len()), 2);
     openttd_rust_reset_old_waypoints();

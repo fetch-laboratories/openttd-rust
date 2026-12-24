@@ -878,7 +878,9 @@ pub(crate) unsafe fn generate_towns(
     let mut current_number = 0_u32;
     let mut total = if let Some(number) = number {
         number
-    } else if u32::from(observed!(f.shared.settings().number_towns())) == super::CUSTOM_TOWN_NUMBER_DIFFICULTY {
+    } else if u32::from(observed!(f.shared.settings().number_towns()))
+        == super::CUSTOM_TOWN_NUMBER_DIFFICULTY
+    {
         f.get_default_towns_for_map_size()
     } else {
         let towns = f

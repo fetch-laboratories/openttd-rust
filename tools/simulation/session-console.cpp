@@ -216,6 +216,7 @@ static void SessionLiveSettings()
 	SessionSetting("vehicle.roadveh_slope_steepness", vehicle.roadveh_slope_steepness == 3 ? 7 : 3);
 	SessionSetting("vehicle.wagon_speed_limits", !vehicle.wagon_speed_limits);
 	SessionSetting("vehicle.freight_trains", vehicle.freight_trains == 1 ? 3 : 1);
+	for (bool disable : {true, false}) SessionSetting("vehicle.disable_elrails", disable); // The trains keep AllowedOnNormalRail.
 	SessionSetting("difficulty.town_council_tolerance", _settings_game.difficulty.town_council_tolerance == 0 ? 2 : 0);
 	SessionSetting("station.modified_catchment", !_settings_game.station.modified_catchment);
 	SessionSetting("construction.extra_tree_placement", _settings_game.construction.extra_tree_placement == 2 ? 3 : 2);
