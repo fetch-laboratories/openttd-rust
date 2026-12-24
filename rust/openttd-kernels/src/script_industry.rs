@@ -135,9 +135,6 @@ pub(crate) fn is_cargo_accepted(
 /// `ScriptIndustry::GetStockpiledCargo`: get the amount of cargo stockpiled for processing.
 #[expect(unsafe_code, reason = "looks the cargo up in the live industry")]
 pub(crate) fn get_stockpiled_cargo(industry_id: IndustryID, cargo_type: CargoType) -> i64 {
-    if !is_valid_industry(industry_id) {
-        return -1;
-    }
     if !is_valid_cargo(cargo_type) {
         return -1;
     }
@@ -155,9 +152,6 @@ pub(crate) fn get_stockpiled_cargo(industry_id: IndustryID, cargo_type: CargoTyp
 /// a cargo the industry does not produce.
 #[expect(unsafe_code, reason = "looks the cargo up in the live industry")]
 fn last_month(industry_id: IndustryID, cargo_type: CargoType) -> Option<ProducedHistory> {
-    if !is_valid_industry(industry_id) {
-        return None;
-    }
     if !is_valid_cargo(cargo_type) {
         return None;
     }

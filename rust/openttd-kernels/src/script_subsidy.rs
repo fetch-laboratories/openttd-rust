@@ -1,8 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Class that handles all subsidy related functions (`script/api/script_subsidy.cpp`).
 //!
-//! Contract: the script API runs under the game-state mutex, and the subsidies are copied from
-//! their pool. The native wrapper passes the clock table, which says whether the economy
+//! Contract: the script API runs under the game-state mutex, and the subsidies are read in
+//! place in their pool. The native wrapper passes the clock table, which says whether the economy
 //! follows the calendar.
 
 use crate::cargo_type::CargoType;
@@ -45,11 +45,14 @@ impl SubsidyParticipantType {
     }
 }
 
-/// A copy of the subsidy, or `None` when the index is not valid.
-#[expect(unsafe_code, reason = "copies the live subsidy")]
-fn subsidy(subsidy_id: SubsidyID) -> Option<Subsidy> {
-    // SAFETY: The module's contract: a live subsidy; the copy ends the access.
-    SUBSIDY_POOL.get_if_valid(subsidy_id).map(|s| unsafe { *s })
+/// What `read` reads of the subsidy, or `None` when the index is not valid. `read` calls
+/// nothing that can reach a subsidy, so the borrow is the only one.
+#[expect(unsafe_code, reason = "a short borrow of the live subsidy")]
+fn read_subsidy<T>(subsidy_id: SubsidyID, read: impl FnOnce(&Subsidy) -> T) -> Option<T> {
+    // SAFETY: The module's contract: a live subsidy, borrowed only for `read`.
+    SUBSIDY_POOL
+        .get_if_valid(subsidy_id)
+        .map(|s| unsafe { read(&*s) })
 }
 
 /// `ScriptSubsidy::IsValidSubsidy`: check whether this is a valid `SubsidyID`.
@@ -59,7 +62,7 @@ pub(crate) fn is_valid_subsidy(subsidy_id: SubsidyID) -> bool {
 
 /// `ScriptSubsidy::IsAwarded`: checks whether this subsidy is already awarded to some company.
 pub(crate) fn is_awarded(subsidy_id: SubsidyID) -> bool {
-    subsidy(subsidy_id).is_some_and(|s| s.is_awarded())
+    read_subsidy(subsidy_id, Subsidy::is_awarded).unwrap_or(false)
 }
 
 /// One side of a new subsidy: its type and the ID the script gives for it.
@@ -145,24 +148,25 @@ pub(crate) fn create(
 /// `ScriptSubsidy::GetAwardedTo`: get the company index of the company this subsidy is awarded
 /// to.
 pub(crate) fn get_awarded_to(subsidy_id: SubsidyID) -> CompanyID {
-    subsidy(subsidy_id)
-        .filter(Subsidy::is_awarded)
-        .map_or(CompanyID::COMPANY_INVALID, |s| {
-            script_company::to_script_company_id(s.awarded)
-        })
+    read_subsidy(subsidy_id, |s| s.is_awarded().then_some(s.awarded))
+        .flatten()
+        .map_or(
+            CompanyID::COMPANY_INVALID,
+            script_company::to_script_company_id,
+        )
 }
 
 /// `ScriptSubsidy::GetExpireDate`: get the date this subsidy expires. In case the subsidy is
 /// already awarded, return the date the subsidy expires, else, return the date the offer
 /// expires.
 pub(crate) fn get_expire_date(clock: &ClockServices, subsidy_id: SubsidyID) -> Date {
-    let Some(subsidy) = subsidy(subsidy_id) else {
+    let Some(remaining) = read_subsidy(subsidy_id, |s| s.remaining) else {
         return Date::DATE_INVALID;
     };
 
     let mut ymd = convert_date_to_ymd(clock, economy_date());
     ymd.day = 1;
-    let m = u32::from(ymd.month) + u32::from(subsidy.remaining);
+    let m = u32::from(ymd.month) + u32::from(remaining);
     ymd.month = (m % 12) as u8;
     ymd.year += crate::timer_game_economy::EconomyYear::from_base((m / 12).cast_signed());
 
@@ -172,38 +176,36 @@ pub(crate) fn get_expire_date(clock: &ClockServices, subsidy_id: SubsidyID) -> D
 /// `ScriptSubsidy::GetCargoType`: get the cargo type that has to be transported in order to be
 /// awarded this subsidy.
 pub(crate) fn get_cargo_type(subsidy_id: SubsidyID) -> CargoType {
-    subsidy(subsidy_id).map_or(CargoType::INVALID_CARGO, |s| s.cargo_type)
+    read_subsidy(subsidy_id, |s| s.cargo_type).unwrap_or(CargoType::INVALID_CARGO)
 }
 
 /// `ScriptSubsidy::GetSourceType`: returns the type of source of subsidy.
 pub(crate) fn get_source_type(subsidy_id: SubsidyID) -> SubsidyParticipantType {
-    subsidy(subsidy_id).map_or(SubsidyParticipantType::SPT_INVALID, |s| {
-        SubsidyParticipantType::of(s.src.r#type)
-    })
+    read_subsidy(subsidy_id, |s| SubsidyParticipantType::of(s.src.r#type))
+        .unwrap_or(SubsidyParticipantType::SPT_INVALID)
 }
 
 /// `ScriptSubsidy::GetSourceIndex`: return the source `IndustryID/TownID` the subsidy is for.
 pub(crate) fn get_source_index(subsidy_id: SubsidyID) -> i64 {
     i64::from(
-        subsidy(subsidy_id)
-            .map_or(Source::Invalid, |s| s.src.id)
+        read_subsidy(subsidy_id, |s| s.src.id)
+            .unwrap_or(Source::Invalid)
             .base(),
     )
 }
 
 /// `ScriptSubsidy::GetDestinationType`: returns the type of destination of subsidy.
 pub(crate) fn get_destination_type(subsidy_id: SubsidyID) -> SubsidyParticipantType {
-    subsidy(subsidy_id).map_or(SubsidyParticipantType::SPT_INVALID, |s| {
-        SubsidyParticipantType::of(s.dst.r#type)
-    })
+    read_subsidy(subsidy_id, |s| SubsidyParticipantType::of(s.dst.r#type))
+        .unwrap_or(SubsidyParticipantType::SPT_INVALID)
 }
 
 /// `ScriptSubsidy::GetDestinationIndex`: return the destination `IndustryID/TownID` the subsidy
 /// is for.
 pub(crate) fn get_destination_index(subsidy_id: SubsidyID) -> i64 {
     i64::from(
-        subsidy(subsidy_id)
-            .map_or(Source::Invalid, |s| s.dst.id)
+        read_subsidy(subsidy_id, |s| s.dst.id)
+            .unwrap_or(Source::Invalid)
             .base(),
     )
 }

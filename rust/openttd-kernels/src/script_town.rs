@@ -244,9 +244,6 @@ pub(crate) fn get_location(town_id: TownID) -> TileIndex {
 /// cargo.
 #[expect(unsafe_code, reason = "looks the cargo up in the live town")]
 fn last_month(town_id: TownID, cargo_type: CargoType) -> Option<SuppliedHistory> {
-    if !is_valid_town(town_id) {
-        return None;
-    }
     if !is_valid_cargo(cargo_type) {
         return None;
     }
@@ -305,9 +302,6 @@ const fn acceptance_effect(towneffect_id: TownEffect) -> TownAcceptanceEffect {
 /// `ScriptTown::GetLastMonthReceived`: get the total amount of cargo effects received by a town
 /// last economy-month.
 pub(crate) fn get_last_month_received(town_id: TownID, towneffect_id: TownEffect) -> i64 {
-    if !is_valid_town(town_id) {
-        return -1;
-    }
     if !is_valid_town_effect(towneffect_id) {
         return -1;
     }
@@ -351,9 +345,6 @@ pub(crate) fn set_cargo_goal(
 /// `ScriptTown::GetCargoGoal`: get the amount of cargo that needs to be delivered (per
 /// `TownEffect`) for a town to grow.
 pub(crate) fn get_cargo_goal(s: &Services, town_id: TownID, towneffect_id: TownEffect) -> i64 {
-    if !is_valid_town(town_id) {
-        return -1;
-    }
     if !is_valid_town_effect(towneffect_id) {
         return -1;
     }
