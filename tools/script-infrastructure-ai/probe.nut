@@ -593,5 +593,11 @@ function ProbeAll(who, free) {
 	ProbeLists(who + ".after");
 	ProbeInfrastructure(who + ".after");
 	ProbeTiles(who + ".after");
+	ProbeStations(who + ".after");
+	if (who == "ai" || who == "gs.company") {
+		ProbeStationCommands(who + ".exec");
+	} else {
+		ProbeStationRefusals(who + ".exec", 0);
+	}
 	Record(who, "done", ApiController.GetTick());
 }
