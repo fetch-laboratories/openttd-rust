@@ -291,6 +291,24 @@ def rust_archive(build: Path, *, target_dir: Path | None = None) -> Path:
     return archive
 
 
+SHARED_TEST_ARCHIVE = "OPTION_RUST_SHARED_TEST_ARCHIVE"
+
+
+def rust_test_archive(build: Path) -> Path:
+    """Locate the archive that holds the native oracles: the game's own where the
+    tree shares one archive, even beside an older tree's separate copy (#1348)."""
+    if cmake_cache(build).get(SHARED_TEST_ARCHIVE) == "ON":
+        return rust_archive(build)
+    return rust_archive(build, target_dir=build / "cargo-native-test-support")
+
+
+def shared_test_archive_option(action: str, instruction_mode: bool) -> str:
+    """Whether the candidate compiles its crate once. Speed counts and CI measure
+    and publish a game archive without the native oracles, and `tools` has none."""
+    separate = instruction_mode or action == "tools" or "GITHUB_ACTIONS" in os.environ
+    return f"-D{SHARED_TEST_ARCHIVE}={'OFF' if separate else 'ON'}"
+
+
 CCACHE_POLICY = {
     "compiler_check": "content",
     "direct_mode": "true",
@@ -682,6 +700,7 @@ def build_games(execution: Execution) -> None:
                     if name == "reference"
                     else [
                         "-DBINARY_NAME=openttd-rust",
+                        shared_test_archive_option(args.action, instruction_mode),
                         *deps_build_options(),
                     ]
                 )

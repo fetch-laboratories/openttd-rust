@@ -1066,17 +1066,12 @@ class ContinuedRunTests(unittest.TestCase):
         archive.parent.mkdir()
         archive.write_bytes(b"support")
 
-        def rust_archive(build: Path, *, target_dir: Path | None = None) -> Path:
-            if target_dir is None:
-                raise RuntimeError("no production archive in this fixture")
-            return archive
-
         def changed() -> None:
             # Between the capture with the runtime copies and the first link.
             archive.write_bytes(b"support rebuilt")
             continuation.native_inputs(self.root / "build-rust")
 
-        with patch.object(migration, "rust_archive", side_effect=rust_archive):
+        with patch.object(migration, "rust_test_archive", return_value=archive):
             lines = self.link_refusal(changed)
             self.assertIn(str(archive), lines[0])
             # A later call captures it again and refuses before any change.
@@ -2183,6 +2178,17 @@ class InstructionSpeedTests(unittest.TestCase):
                 ir.record_build(build, build, "candidate", {"CARGO_HOME": "-"})
                 settings = json.loads((build / "instruction-build.json").read_text())
             self.assertTrue(settings["settings"].startswith(anchored + "ct"))
+
+    def test_only_a_separate_test_archive_keeps_the_anchored_cache(self) -> None:
+        """#1348: CMake wraps an option's help over several comment lines."""
+        before = "//Survey\nOPTION_PACKAGE_DEPENDENCIES:BOOL=OFF\n\n" + ir.RUST_OPTION
+        after = "//Survey-key\nOPTION_SURVEY_KEY:BOOL=OFF\n\n"
+        for help_text in ("//One archive\n", "//One\n// archive\n"):
+            entry = f"{help_text}{migration.SHARED_TEST_ARCHIVE}:BOOL="
+            separate = f"{before}{entry}OFF\n\n{after}"
+            shared = f"{before}{entry}ON\n\n{after}"
+            self.assertEqual(ir.anchored_cache(separate), before + after)
+            self.assertEqual(ir.anchored_cache(shared), shared)
 
     def test_candidate_record_build_tracks_only_root_profile_tables(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
