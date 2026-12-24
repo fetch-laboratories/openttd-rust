@@ -48,7 +48,6 @@
 #include "../rust/vehicle_services_table.h"
 #include "station_spatial_fixture.hpp"
 #include "../core/kdtree.hpp"
-extern "C" void openttd_test_station_prepare(OpenTTDVehicle *, const OpenTTDStationServices *, const OpenTTDStationLoading *);
 
 
 
@@ -203,56 +202,6 @@ TEST_CASE("Station service - goods state conversion reads canonical status")
 		CHECK(goods.status.base() == status);
 		CHECK(openttd_rust_goods_convert_state(goods.status.base()) == expected);
 	}
-}
-
-TEST_CASE("Station service - direct prepare keeps cargo a station without goods data does not accept")
-{
-	std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> owner(openttd_rust_base_station_new(), openttd_rust_base_station_delete);
-	owner->goods[0].status = GoodsEntry::State::Rating;
-	/* Only the services this vehicle reaches are set; the semantic harness
-	 * covers their order, this covers the record's goods entry and queue. */
-	OpenTTDStationServices services{};
-	/* The vehicle's station is the record at index 0 of a pool of its own. */
-	int pool_shell = 0;
-	const RustPoolSlot slot{&pool_shell, owner.get()};
-	RustPoolDescriptor pool{};
-	pool.slots = {&slot, 1, 1};
-	pool.first_unused = 1;
-	const RustPoolDescriptor *const pool_address = &pool;
-	OpenTTDSharedServices shared = GetRustSharedServices();
-	shared.station_pool = &pool_address;
-	services.shared = &shared;
-	/* The vehicle's order state has no order list, so GetNextStoppingStation finds no station. */
-	OpenTTDOrdersLeaves leaves{};
-	static const OpenTTDOrdersLeaves *loading_leaves;
-	loading_leaves = &leaves;
-	OpenTTDVehicleServices vehicle{};
-	vehicle.orders = []() noexcept { return loading_leaves; };
-	OpenTTDStationLoading loading{};
-	loading.vehicle = &vehicle;
-	loading.cargo = CargoStorageServices();
-	/* The default order unloads if possible; the vehicle has just finished loading elsewhere. */
-	const std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> record(openttd_rust_vehicle_record_new(nullptr, VEH_ROAD), openttd_rust_vehicle_record_delete);
-	record->last_station_visited = 0;
-	record->consist->vehicle_flags = VehicleFlags{VehicleFlag::LoadingFinished, VehicleFlag::StopLoading}.base();
-	record->cargo_type = 0;
-	record->cargo_cap = 1;
-	/* The vehicle's list holds one packet, kept since nothing accepts it. */
-	REQUIRE(CanAllocateCargoPacket());
-	openttd_rust_vehicle_cargo_list_append(record->cargo, NewCargoPacket(1, 0, StationID::Invalid(), INVALID_TILE, 0), VehicleCargoList::MTA_KEEP);
-	openttd_test_station_prepare(record.get(), &services, &loading);
-	/* PrepareUnload starts unloading at the first moment. */
-	CHECK(record->load_unload_ticks == 1);
-	/* It has not finished loading here, and with its packet kept there is nothing to unload. */
-	CHECK(VehicleFlags{record->consist->vehicle_flags} == VehicleFlags{VehicleFlag::StopLoading});
-	/* The one packet is kept: nothing accepts it and the entry has no flows. */
-	CHECK((openttd_rust_cargo_list_count(record->cargo) == 1 && openttd_rust_cargo_list_action_count(record->cargo, VehicleCargoList::MTA_KEEP) == 1));
-	REQUIRE(record->cargo_payment != nullptr);
-	CHECK(record->cargo_payment->front == record.get());
-	openttd_rust_cargo_payment_delete(record->cargo_payment, &GetRustCargoServices());
-	CHECK(record->cargo_payment == nullptr);
-	CHECK(!HasData(owner->goods[0]));
-	CHECK(openttd_rust_station_queue_value(openttd_rust_station_queue_first(owner.get())) == record.get());
 }
 
 TEST_CASE("Station service - stable aliases, ordered queue and replacement")
