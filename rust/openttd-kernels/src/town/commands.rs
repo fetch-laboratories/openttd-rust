@@ -229,6 +229,7 @@ impl<'a> Commands<'a> {
         let mut buttons = TownActions::EMPTY;
         // Spectators and unwanted have no options.
         if cid != CompanyID::COMPANY_SPECTATOR
+            // SAFETY: The town record's contract: a live town; one field-sized read.
             && !((self.s.bribe)() && unsafe { (*t).unwanted[usize::from(cid.base())] } != 0)
         {
             // Actions worth more than this are not able to be performed.
@@ -245,12 +246,17 @@ impl<'a> Commands<'a> {
                     }
                     // Company can bribe if another company has exclusive transport rights,
                     // or its standing with the town is less than outstanding.
+                    // SAFETY: The town record's contract: a live town; one field-sized read.
                     if i32::from(unsafe { (*t).ratings[usize::from(cid.base())] })
                         >= RATING_BRIBE_MAXIMUM
                     {
+                        // SAFETY: The town record's contract: a live town; one field-sized
+                        // read.
                         if unsafe { (*t).exclusivity } == self.current_company() {
                             continue;
                         }
+                        // SAFETY: The town record's contract: a live town; one field-sized
+                        // read.
                         if unsafe { (*t).exclusive_counter } == 0 {
                             continue;
                         }
@@ -258,6 +264,7 @@ impl<'a> Commands<'a> {
                 }
                 // Is the company not able to buy exclusive rights?
                 if cur == TownAction::BuyRights
+                    // SAFETY: The town record's contract: a live town; one field-sized read.
                     && (!(self.s.exclusive_rights)() || unsafe { (*t).exclusive_counter } != 0)
                 {
                     continue;
@@ -271,6 +278,7 @@ impl<'a> Commands<'a> {
                     continue;
                 }
                 // Is the company not able to build a statue?
+                // SAFETY: The town record's contract: a live town; one field-sized read.
                 if cur == TownAction::BuildStatue && unsafe { (*t).statues }.test(cid) {
                     continue;
                 }
@@ -299,6 +307,7 @@ impl<'a> Commands<'a> {
             (self.cost.error)(out, STR_ERROR_TOO_MANY_OBJECTS.base());
             return false;
         }
+        // SAFETY: The town record's contract: a live town; one field-sized read.
         let center = unsafe { super::position(t) };
         let mut spiral = crate::spiral::square(
             self.map().tile_x(center),
@@ -383,6 +392,8 @@ impl<'a> Commands<'a> {
             );
             // Once found and built, "inform" the Town.
             let company = self.current_company();
+            // SAFETY: The town record's contract: a live town; field writes, with no callback
+            // between.
             unsafe {
                 let mut statues = (*t).statues;
                 statues.set(company);
@@ -398,6 +409,8 @@ impl<'a> Commands<'a> {
         let company = CompanyID::from_base((self.shared.current_company)());
         if crate::random_func::chance16_i(1, 14, self.shared.random()) {
             // Set as unwanted for 6 months.
+            // SAFETY: The town record's contract: a live town; field writes, with no callback
+            // between.
             unsafe {
                 (*t).unwanted[usize::from(company.base())] = 6;
             }
@@ -424,9 +437,12 @@ impl<'a> Commands<'a> {
             }
             // Decrease by a lot! ChangeTownRating is only for stuff in demolishing.
             // Bribe failure should be independent of any cheat settings.
+            // SAFETY: The town record's contract: a live town; one field-sized read.
             if i32::from(unsafe { (*t).ratings[usize::from(company.base())] })
                 > RATING_BRIBE_DOWN_TO
             {
+                // SAFETY: The town record's contract: a live town; field writes, with no
+                // callback between.
                 unsafe {
                     (*t).ratings[usize::from(company.base())] = RATING_BRIBE_DOWN_TO as i16;
                 }
@@ -449,9 +465,13 @@ impl<'a> Commands<'a> {
                     },
                 );
             }
+            // SAFETY: The town record's contract: a live town; one field-sized read.
             if unsafe { (*t).exclusivity } != company
+                // SAFETY: The town record's contract: a live town; one field-sized read.
                 && unsafe { (*t).exclusivity } != CompanyID::Invalid
             {
+                // SAFETY: The town record's contract: a live town; field writes, with no
+                // callback between.
                 unsafe {
                     (*t).exclusivity = CompanyID::Invalid;
                     (*t).exclusive_counter = 0;
@@ -686,6 +706,8 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
         return;
     }
     if flags.test(DoCommandFlag::Execute) {
+        // SAFETY: The town record's contract: a live town; field writes, with no callback
+        // between.
         unsafe {
             (*t).goal[usize::from(effect.to_underlying())] = goal;
         }
@@ -737,6 +759,7 @@ pub(crate) unsafe fn cmd_town_set_text(
         return;
     };
     if flags.test(DoCommandFlag::Execute) {
+        // SAFETY: The live town and the caller's text for the call.
         unsafe {
             set_town_text(t, text);
         }
@@ -837,6 +860,8 @@ pub(crate) unsafe fn cmd_town_rating(
     }
     let rating = crate::math::clamp(i32::from(rating), RATING_MINIMUM, RATING_MAXIMUM) as i16;
     if flags.test(DoCommandFlag::Execute) {
+        // SAFETY: The town record's contract: a live town; field writes, with no callback
+        // between.
         unsafe {
             (*t).ratings[usize::from(company_id.base())] = rating;
         }
@@ -1026,6 +1051,8 @@ impl Commands<'_> {
                 if execute {
                     crate::station::spatial::modify_station_rating_around(
                         self.shared,
+                        // SAFETY: The town record's contract: a live town; one field-sized
+                        // read.
                         unsafe { super::position(t) },
                         self.current_company(),
                         [0x40, 0x70, 0xA0][usize::from(action.to_underlying())],
@@ -1041,6 +1068,8 @@ impl Commands<'_> {
                     return false;
                 }
                 if execute {
+                    // SAFETY: The town record's contract: a live town; field writes, with no
+                    // callback between.
                     unsafe {
                         (*t).road_build_months = 6;
                     }
@@ -1072,18 +1101,23 @@ impl Commands<'_> {
             // Perform the "buy exclusive transport rights" town action (`TownActionBuyRights`).
             TownAction::BuyRights => {
                 // Check if it's allowed to buy the rights.
+                // SAFETY: The town record's contract: a live town; one field-sized read.
                 if !(self.s.exclusive_rights)() || unsafe { (*t).exclusivity } != CompanyID::Invalid
                 {
                     self.error(out);
                     return false;
                 }
                 if execute {
+                    // SAFETY: The town record's contract: a live town; field writes, with no
+                    // callback between.
                     unsafe {
                         (*t).exclusive_counter = 12;
                         (*t).exclusivity = self.current_company();
                     }
                     crate::station::spatial::modify_station_rating_around(
                         self.shared,
+                        // SAFETY: The town record's contract: a live town; one field-sized
+                        // read.
                         unsafe { super::position(t) },
                         self.current_company(),
                         130,

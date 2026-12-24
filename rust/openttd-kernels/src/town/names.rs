@@ -201,6 +201,7 @@ pub unsafe extern "C" fn openttd_rust_town_verify_name_abi(
     params: *const crate::townname_type::TownNameParams,
     names: *mut crate::townname_type::TownNames,
 ) -> u8 {
+    // SAFETY: This function's contract.
     u8::from(unsafe { verify_town_name(&*s, seed, params, names) })
 }
 /// # Safety
@@ -213,6 +214,7 @@ pub unsafe extern "C" fn openttd_rust_town_generate_name_abi(
     params: *const crate::townname_type::TownNameParams,
     names: *mut crate::townname_type::TownNames,
 ) -> u8 {
+    // SAFETY: This function's contract.
     u8::from(unsafe { generate_town_name(&*s, random, result, params, names) })
 }
 

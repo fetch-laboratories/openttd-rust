@@ -344,12 +344,14 @@ impl Engine<'_> {
     ) -> bool {
         if IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour })
             .test(IndustryBehaviour::Town1200More)
+            // SAFETY: The town record's contract: a live town; one field-sized read.
             && unsafe { crate::town::population(t) } < 1200
         {
             return self.fail(STR_ERROR_CAN_ONLY_BE_BUILT_IN_TOWNS_WITH_POPULATION_OF_1200);
         }
         if IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour })
             .test(IndustryBehaviour::OnlyNearTown)
+            // SAFETY: The town record's contract: a live town; one field-sized read.
             && self.distance_max(unsafe { crate::town::position(t) }, tile) > 9
         {
             return self.fail(STR_ERROR_CAN_ONLY_BE_BUILT_NEAR_TOWN_CENTER);

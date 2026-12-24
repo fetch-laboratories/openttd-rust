@@ -885,6 +885,7 @@ impl<'a> House<'a> {
             && self.can_delete_house(t, tile, house_id)
             // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             && rec.age >= unsafe { (*hs).minimum_life }
+            // SAFETY: The live town; the borrow ends with the block.
             && unsafe {
                 let rebuild = &raw mut (*t).time_until_rebuild;
                 *rebuild = (*rebuild).wrapping_sub(1);

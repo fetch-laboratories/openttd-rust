@@ -22,6 +22,8 @@ fn coordinate(map: crate::map_func::Map, id: TownID, dim: usize) -> u16 {
 pub(crate) fn rebuild_town_kdtree(s: &Services) {
     let map = s.map();
     let ids = TOWN_POOL.iter().map(|t| super::index(t));
+    // SAFETY: The module's contract: the mutex serializes the tree, and the closures read only
+    // live towns.
     unsafe {
         (*TREE.get()).build(ids, &|id, dim| coordinate(map, id, dim), &|keys| {
             crate::kdtree::native_split(s, keys)
@@ -31,6 +33,8 @@ pub(crate) fn rebuild_town_kdtree(s: &Services) {
 /// `_town_kdtree.Insert`.
 pub(crate) fn insert(s: &Services, id: TownID) {
     let map = s.map();
+    // SAFETY: The module's contract: the mutex serializes the tree, and the closures read only
+    // live towns.
     unsafe {
         (*TREE.get()).insert(id, &|id, dim| coordinate(map, id, dim), &|keys| {
             crate::kdtree::native_split(s, keys)
@@ -40,6 +44,8 @@ pub(crate) fn insert(s: &Services, id: TownID) {
 /// `_town_kdtree.Remove`.
 pub(crate) fn remove(s: &Services, id: TownID) {
     let map = s.map();
+    // SAFETY: The module's contract: the mutex serializes the tree, and the closures read only
+    // live towns.
     unsafe {
         (*TREE.get()).remove(id, &|id, dim| coordinate(map, id, dim), &|keys| {
             crate::kdtree::native_split(s, keys)
@@ -48,6 +54,8 @@ pub(crate) fn remove(s: &Services, id: TownID) {
 }
 /// `_town_kdtree.FindNearest(TileX(tile), TileY(tile))`.
 fn find_nearest(map: crate::map_func::Map, tile: TileIndex) -> TownID {
+    // SAFETY: The module's contract: the mutex serializes the tree, and the closures read only
+    // live towns.
     unsafe {
         (*TREE.get()).nearest(
             [map.tile_x(tile) as u16, map.tile_y(tile) as u16],

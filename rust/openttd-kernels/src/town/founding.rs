@@ -316,6 +316,7 @@ impl<'a> Founding<'a> {
         };
         // Spread growth across ticks so even if there are many
         // similar towns they're unlikely to grow all in one tick.
+        // SAFETY: The town just allocated; field writes, with no callback between.
         unsafe {
             (*town).grow_counter =
                 (i32::from(super::index(town).base()) % TOWN_GROWTH_TICKS) as u16;
@@ -331,6 +332,7 @@ impl<'a> Founding<'a> {
                 )
                 .is_some()
                 {
+                    // SAFETY: The town just allocated; field writes, with no callback between.
                     unsafe {
                         (*town).goal[usize::from(TownAcceptanceEffect::TAE_FOOD.to_underlying())] =
                             TOWN_GROWTH_WINTER;
@@ -343,6 +345,7 @@ impl<'a> Founding<'a> {
                 )
                 .is_some()
                 {
+                    // SAFETY: The town just allocated; field writes, with no callback between.
                     unsafe {
                         (*town).goal[usize::from(TownAcceptanceEffect::TAE_FOOD.to_underlying())] =
                             TOWN_GROWTH_DESERT;
@@ -353,6 +356,7 @@ impl<'a> Founding<'a> {
                 )
                 .is_some()
                 {
+                    // SAFETY: The town just allocated; field writes, with no callback between.
                     unsafe {
                         (*town).goal
                             [usize::from(TownAcceptanceEffect::TAE_WATER.to_underlying())] =
@@ -362,6 +366,7 @@ impl<'a> Founding<'a> {
             }
             _ => {}
         }
+        // SAFETY: The town just allocated; field writes, with no callback between.
         unsafe {
             (*town).fund_buildings_months = 0;
             (*town).ratings = [RATING_INITIAL as i16; MAX_COMPANIES as usize];
@@ -372,6 +377,7 @@ impl<'a> Founding<'a> {
         }
         let parameters =
             unsafe { crate::townname_type::TownNameParams::new(observed!((self.s.name_style)())) };
+        // SAFETY: The town just allocated; field writes, with no callback between.
         unsafe {
             (*town).townnamegrfid = parameters.grfid;
             (*town).townnametype = parameters.r#type;
@@ -391,6 +397,7 @@ impl<'a> Founding<'a> {
         }
         let engine = self.engine(town);
         engine.set_num_houses(engine.num_houses().wrapping_add(x as u32));
+        // SAFETY: The live town under construction; `initialize_layout` writes its field only.
         unsafe {
             update_town_radius(town);
         }
@@ -406,9 +413,11 @@ impl<'a> Founding<'a> {
                 break;
             }
         }
+        // SAFETY: The table's contract: an immutable process-lifetime table.
         observed!((unsafe { &*self.s.growth }.update_virt)(town));
         observed!((self.s.directory_rebuild)());
         engine.set_num_houses(engine.num_houses().wrapping_sub(x as u32));
+        // SAFETY: The live town under construction; no reference to it is held.
         unsafe {
             update_town_radius(town);
         }
@@ -463,6 +472,7 @@ impl<'a> Founding<'a> {
                 }
                 // if the population is still 0 at the point, then the
                 // placement is so bad it couldn't grow at all
+                // SAFETY: The live town created above; one field-sized read.
                 if unsafe { super::population(town) } > 0 {
                     return Some(town);
                 }
@@ -504,6 +514,7 @@ impl<'a> Founding<'a> {
     ) -> bool {
         let parameters =
             unsafe { crate::townname_type::TownNameParams::new(observed!((self.s.name_style)())) };
+        // SAFETY: The caller's contract; the live scratch and result.
         unsafe {
             names::generate_town_name(
                 self.shared,
@@ -527,6 +538,7 @@ unsafe fn initialize_layout(state: *mut Town, layout: TownLayout, map: crate::ma
     } else {
         layout
     };
+    // SAFETY: The caller's live town; one field write.
     unsafe {
         (*state).layout = result;
     }
@@ -645,6 +657,7 @@ pub(crate) unsafe fn cmd_found_town(
     }
     if text.size == 0 {
         // If supplied name is empty, townnameparts has to generate unique automatic name.
+        // SAFETY: `par` lives for the call; no scratch set is given.
         if !unsafe {
             names::verify_town_name(
                 f.shared,
@@ -664,6 +677,7 @@ pub(crate) unsafe fn cmd_found_town(
         {
             return;
         }
+        // SAFETY: The caller's text lives for the call.
         if !unsafe { names::is_unique_town_name(text) } {
             w::hit(w::TOWN_DUPLICATE);
             observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
@@ -733,9 +747,11 @@ pub(crate) unsafe fn cmd_found_town(
         };
         observed!((f.s.set_result)(frame, super::index(town)));
         if text.size != 0 {
+            // SAFETY: The live town created above and the caller's text.
             unsafe {
                 names::set_town_name(town, text);
             }
+            // SAFETY: The table's contract: an immutable process-lifetime table.
             observed!((unsafe { &*f.s.growth }.update_virt)(town));
         }
         if !observed!((f.leaves.environment.editor)()) {
@@ -858,6 +874,7 @@ pub(crate) unsafe fn generate_towns(
             return false;
         }
         // Get a unique name for the town.
+        // SAFETY: The local scratch set and result live for the call.
         if unsafe { f.generate_town_name(&raw mut town_names, &raw mut townnameparts) }
             // try 20 times to create a random-sized town for the first loop.
             && unsafe {
@@ -883,7 +900,9 @@ pub(crate) unsafe fn generate_towns(
     // If current_number is still zero at this point, it means that not a single town has been created.
     // So give it a last try, but now more aggressive
     w::hit(w::TOWN_FALLBACK);
+    // SAFETY: The local result lives for the call; no scratch set is given.
     let success = unsafe { f.generate_town_name(std::ptr::null_mut(), &raw mut townnameparts) }
+        // SAFETY: The entry's live tables and road context.
         && unsafe {
             f.create_random_town(
                 10000,
@@ -957,6 +976,7 @@ pub(crate) unsafe fn cmd_rename_town(
         {
             return;
         }
+        // SAFETY: The caller's text lives for the call.
         if !unsafe { names::is_unique_town_name(text) } {
             w::hit(w::TOWN_DUPLICATE);
             observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
@@ -969,6 +989,7 @@ pub(crate) unsafe fn cmd_rename_town(
             (*town).cached_name.clear();
             names::set_town_name(town, text);
         }
+        // SAFETY: The table's contract: an immutable process-lifetime table.
         observed!((unsafe { &*f.s.growth }.update_virt)(town));
         observed!(invalidate_window_data(
             WindowClass::WC_TOWN_DIRECTORY,

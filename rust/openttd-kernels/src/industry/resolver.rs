@@ -456,6 +456,7 @@ pub(crate) fn industries_get_variable(
             // Town zone
             0x88 => {
                 return u32::from(
+                    // SAFETY: The scope's town is live, as the original reads it unchecked.
                     unsafe {
                         crate::town::get_town_radius_group(c.town, c.tile(), s.shared().map())
                     }
@@ -856,6 +857,7 @@ pub(crate) fn industry_tile_get_variable(
         0x42 => {
             let town = crate::town::spatial::closest_town_from_tile(s.shared(), c.tile(), u32::MAX);
             u32::from(
+                // SAFETY: The closest town of a tile is live; the original reads it unchecked.
                 unsafe { crate::town::get_town_radius_group(town, c.tile(), s.shared().map()) }
                     .to_underlying(),
             )

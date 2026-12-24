@@ -225,11 +225,13 @@ pub(crate) unsafe fn initialize_building_counts(owner: *mut Town, specs: usize) 
         counts.classes.resize(classes, 0);
     };
     for t in TOWN_POOL.iter() {
+        // SAFETY: The pool's live town, to which no reference is held.
         unsafe { initialize_counts(t, specs, classes) };
     }
 }
 /// `GetNumHouses`: direct canonical counts; all four `ClampTo<uint8_t>` precede packing.
 unsafe fn get_num_houses(owner: *const Town, house_id: HouseID, class_id: HouseClassID) -> u32 {
+    // SAFETY: The caller's live town; the borrow ends with the block.
     let (town_id_count, town_class_count) = unsafe {
         let state = &*owner;
         (
@@ -311,6 +313,7 @@ pub(crate) unsafe fn town_get_variable(
         if (s.larger_towns)() == 0 {
             return 2;
         }
+        // SAFETY: The town record's contract: a live town; one field-sized read.
         return u32::from(unsafe { (*scope.town).larger_town });
     }
     // Passenger and mail production and transport, this and last month.
@@ -321,6 +324,7 @@ pub(crate) unsafe fn town_get_variable(
         } else {
             CargoLabel::CT_MAIL
         });
+        // SAFETY: The scope's live town; the call reads its rows only.
         let value = unsafe {
             town_history_helper(
                 scope.town,
@@ -337,8 +341,10 @@ pub(crate) unsafe fn town_get_variable(
         } else {
             CargoLabel::CT_MAIL
         });
+        // SAFETY: The scope's live town; the call reads its rows only.
         return u32::from(unsafe { super::get_percent_transported(scope.town, cargo) });
     }
+    // SAFETY: The scope's live town; the borrow spans field reads only.
     let value = unsafe {
         let state = &*scope.town;
         match variable {
@@ -687,6 +693,7 @@ pub(crate) unsafe fn house_get_variable(
         0x42 => {
             let map = map();
             u32::from(
+                // SAFETY: The scope's live town.
                 unsafe { super::get_town_radius_group(scope.town.town, tile, map) }.to_underlying(),
             )
         }
@@ -697,6 +704,7 @@ pub(crate) unsafe fn house_get_variable(
             crate::newgrf_commons::TileContext::TCX_NORMAL,
         ),
         // Number of this type of building on the map.
+        // SAFETY: The scope's live town and the storage's spec; field reads.
         0x44 => unsafe {
             get_num_houses(
                 scope.town.town,
@@ -719,6 +727,7 @@ pub(crate) unsafe fn house_get_variable(
         // Building counts for old houses with id = parameter.
         0x60 => {
             if parameter < u32::from(NEW_HOUSE_OFFSET) {
+                // SAFETY: The scope's live town and the storage's spec; field reads.
                 unsafe {
                     get_num_houses(
                         scope.town.town,

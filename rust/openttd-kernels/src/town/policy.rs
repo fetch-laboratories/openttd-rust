@@ -33,6 +33,7 @@ pub(crate) fn update_town_max_pass(leaves: &Leaves, owner: *mut Town) {
                 let cargo = town_production_cargoes.get(i).index();
                 // GetOrCreateCargoSupplied can relocate the vector; no borrow spans scaling.
                 let entry = unsafe { super::supplied_entry(owner, cargo) };
+                // SAFETY: The live row just found or inserted; no insertion since.
                 unsafe {
                     (*entry).history[usize::from(crate::history_type::LAST_MONTH)].production =
                         production;

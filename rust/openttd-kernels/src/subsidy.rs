@@ -278,6 +278,7 @@ impl Services {
         let r = self.shared().random_range(passengers.len() as u32);
         let cargo_type = passengers.get(r as usize).index();
         let src = town::spatial::get_random_town(unsafe { &*self.shared });
+        // SAFETY: A random town is live, as the original reads it unchecked; field reads.
         if unsafe {
             town::population(src) < SUBSIDY_PAX_MIN_POPULATION
                 || town::get_percent_transported(src, cargo_type) > SUBSIDY_MAX_PCT_TRANSPORTED
@@ -285,12 +286,15 @@ impl Services {
             return false;
         }
         let dst = town::spatial::get_random_town(unsafe { &*self.shared });
+        // SAFETY: As for `src`.
         if unsafe { town::population(dst) < SUBSIDY_PAX_MIN_POPULATION } || src == dst {
             return false;
         }
         let a = Source::town(town::index(src));
         let b = Source::town(town::index(dst));
+        // SAFETY: The live town picked above; one field-sized read.
         let from = unsafe { town::position(src) };
+        // SAFETY: The live town picked above; one field-sized read.
         let to = unsafe { town::position(dst) };
         if !self.within_subsidy_distance(from, to)
             || Self::check_subsidy_duplicate(cargo_type, a, b)
@@ -312,6 +316,7 @@ impl Services {
             }
         }
         let shared = self.shared();
+        // SAFETY: The town record's contract: a live town; one field-sized read.
         let xy = unsafe { town::position(t) };
         let world = crate::map_func::World::new(shared);
         let map = world.dimensions;
@@ -325,6 +330,7 @@ impl Services {
             if !world.is_tile_type(tile, TileType::MP_HOUSE) {
                 continue;
             }
+            // SAFETY: The loop's house tile, the outer frame's array and the live tables.
             unsafe {
                 if accepted {
                     let mut always = CargoTypes::from_base(0);
@@ -356,6 +362,8 @@ impl Services {
         }
         // Select a random town.
         let src = town::spatial::get_random_town(unsafe { &*self.shared });
+        // SAFETY: A random town is live, as the original reads it unchecked; one field-sized
+        // read.
         if unsafe { town::population(src) < SUBSIDY_CARGO_MIN_POPULATION } {
             return false;
         }
@@ -392,6 +400,7 @@ impl Services {
             return false;
         }
         // Quit if the percentage transported is large enough.
+        // SAFETY: The live town picked above; the call reads its rows only.
         if unsafe { town::get_percent_transported(src, cargo_type) > SUBSIDY_MAX_PCT_TRANSPORTED } {
             return false;
         }

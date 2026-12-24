@@ -4321,6 +4321,7 @@ impl Ctx<'_> {
             if t.is_null() {
                 continue;
             }
+            // SAFETY: `t` is not null, so a live town; one field-sized read.
             let xy = unsafe { crate::town::position(t) }.base();
             let dist = map.distance_manhattan(TileIndex::from_base(xy), cur_tile);
             if dist == mindist && crate::town::index(t) < crate::town::index(nearest) {
@@ -4421,6 +4422,7 @@ impl Ctx<'_> {
     ) -> (StringID, *const crate::town_type::TownHandle) {
         let mut authority_refuse_message = STR_NULL;
         let mut authority_refuse_town = std::ptr::null();
+        // SAFETY: The entry's live shared table.
         if unsafe { (*self.s.shared).settings() }.station_noise_level() {
             /* do not allow to build a new airport if this raise the town noise over the maximum allowed by town */
             // `nearest` is read only with the setting on: with no towns the original

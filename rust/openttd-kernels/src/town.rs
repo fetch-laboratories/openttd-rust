@@ -231,6 +231,7 @@ use std::{cell::OnceCell, ffi::c_void};
 /// # Safety
 /// Live serialized town owner and original cargo acceptance effect.
 pub(crate) unsafe fn add_received(owner: *mut Town, effect: TownAcceptanceEffect, amount: u32) {
+    // SAFETY: The caller's contract; the borrow ends with the block.
     unsafe {
         let count = &mut (*owner).received[usize::from(effect.to_underlying())].new_act;
         *count = count.wrapping_add(amount as u16);
@@ -3066,6 +3067,8 @@ impl Engine<'_> {
             if !crate::company_base::is_valid_id(self.services, owner) {
                 return;
             }
+            // SAFETY: The engine's live town; the borrow ends with the block, before the next
+            // visitor.
             unsafe {
                 let rating = &mut (*self.owner).ratings[usize::from(owner.base())];
                 *rating = if active {
@@ -3248,6 +3251,8 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
     flags: u16,
 ) {
     let flags = DoCommandFlags::from_base(flags);
+    // SAFETY: The caller's live tables and town, which may be null as `ChangeTownRating`
+    // allows.
     unsafe {
         change_town_rating(
             &*leaves,
