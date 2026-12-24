@@ -121,6 +121,26 @@ function FirstEngine(type, ascending, accept) {
 	return 0xFFFF;
 }
 
+/* Whether the 4x3 tiles of a small airport at tile are flat and equally high. */
+function IsAirportFlat(tile) {
+	for (local i = 0; i < 12; i++) {
+		local t = tile + i % 4 + i / 4 * ApiMap.GetMapSizeX();
+		if (ApiTile.GetSlope(t) != ApiTile.SLOPE_FLAT || ApiTile.GetMinHeight(t) != ApiTile.GetMinHeight(tile)) return false;
+	}
+	return true;
+}
+
+/* A flat site for a small airport outside every town's authority, levelled where one attempt
+ * is enough, or -1. */
+function AirportSite(who) {
+	for (local tile = ApiMap.GetTileIndex(1, 1); tile < ApiMap.GetMapSize(); tile++) {
+		if (!ApiTile.IsBuildableRectangle(tile, 5, 4) || ApiTown.IsValidTown(ApiTile.GetTownAuthority(tile))) continue;
+		if (!IsAirportFlat(tile)) Command(who, "vehicle-airport-level", function() : (tile) { return ApiTile.LevelTiles(tile, tile + 4 + 3 * ApiMap.GetMapSizeX()); });
+		if (IsAirportFlat(tile)) return tile;
+	}
+	return -1;
+}
+
 /* Build a vehicle and keep its ID in the table under name. */
 function BuildProbeVehicle(who, ids, name, depot, engine) {
 	Command(who, "vehicle-build-" + name, function() : (ids, name, depot, engine) {
@@ -213,6 +233,16 @@ function ProbeVehicleCommands(who) {
 	Command(who, "vehicle-order-rail-depot", function() : (ids, rail) { return ApiOrder.AppendOrder(ids.train, rail, ApiOrder.OF_NONE); });
 	BuildProbeVehicle(who, ids, "ship", water, ship);
 	Command(who, "vehicle-order-water-depot", function() : (ids, water) { return ApiOrder.AppendOrder(ids.ship, water, ApiOrder.OF_NONE); });
+
+	/* An airport's hangar is a depot whose order names the station. */
+	local site = AirportSite(who);
+	Command(who, "vehicle-airport", function() : (site) { return ApiAirport.BuildAirport(site, ApiAirport.AT_SMALL, ApiStation.STATION_NEW); });
+	local hangar = ApiAirport.GetHangarOfAirport(site);
+	local plane = FirstEngine(ApiVehicle.VT_AIR, true, function(e) { return ApiEngine.GetPlaneType(e) == ApiAirport.PT_SMALL_PLANE; });
+	Record(who, "vehicle.airport", site + " " + hangar + " " + plane);
+	BuildProbeVehicle(who, ids, "plane", hangar, plane);
+	Command(who, "vehicle-order-hangar", function() : (ids, hangar) { return ApiOrder.AppendOrder(ids.plane, hangar, ApiOrder.OF_NONE); });
+	Record(who, "vehicle.list hangar", ListText(ApiVehicleList_Depot(hangar)) + " | " + ListText(ApiVehicleList_Depot(site)));
 
 	ProbeVehicleRefusals(who, ids.bus, ids.train, road, bus);
 	Command(who, "vehicle-reverse-ship", function() : (ids) { return ApiVehicle.ReverseVehicle(ids.ship); });

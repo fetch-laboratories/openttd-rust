@@ -1,5 +1,6 @@
 /* OpenTTD-Rust migration evidence, licensed under GPLv2. */
 ApiAccounting <- GSAccounting;
+ApiAirport <- GSAirport;
 ApiBaseStation <- GSBaseStation;
 ApiBridge <- GSBridge;
 ApiBridgeList <- GSBridgeList;

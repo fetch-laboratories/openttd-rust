@@ -203,8 +203,10 @@ ENGINE_CONTROL = (
 )
 # The vehicle commands (#1345) that must have succeeded in both company roles.
 VEHICLES_SUCCEEDED = (
+    "airport",
     "build-estimate",
     "build-bus",
+    "build-plane",
     "build-refit",
     "build-train",
     "build-wagon",
@@ -218,6 +220,7 @@ VEHICLES_SUCCEEDED = (
     "move-wagon",
     "name",
     "order-depot",
+    "order-hangar",
     "order-rail-depot",
     "order-station",
     "order-stop",
@@ -236,12 +239,17 @@ VEHICLES_SUCCEEDED = (
 )
 # A capacity query whose command refuses gives the original's -1 as an unsigned number: a
 # build off a depot and off the map, and a deity's refit of a company's vehicle.
-REFUSED_CAPACITY = (
+VEHICLE_RECORDS = (
     r"ai\.exec vehicle\.build-capacity no-depot 4294967295$",
     r"ai\.exec vehicle\.build-capacity off-map 4294967295$",
     r"gs\.company\.exec vehicle\.build-capacity no-depot 4294967295$",
     r"gs\.company\.exec vehicle\.build-capacity off-map 4294967295$",
     r"gs\.deity\.end vehicle \d+ 11.* refit=-1,4294967295,",
+    # The deity's closing pass over the companies' vehicles ran to its last list, and each
+    # company's hangar lists its aircraft from any tile of the airport.
+    r"gs\.deity\.end vehicle\.list default ",
+    r"ai\.exec vehicle\.list hangar 1: (\d+) \| 1: \1$",
+    r"gs\.company\.exec vehicle\.list hangar 1: (\d+) \| 1: \1$",
 )
 COMMAND = re.compile(r"(\S+) cmd\.(\S+) (\d+) err=(\S+) cost=\S+ ticks=(\d+)$")
 
@@ -261,7 +269,7 @@ def missing(records: list[str]) -> list[str]:
     ]
     problems += [
         pattern
-        for pattern in REFUSED_CAPACITY
+        for pattern in VEHICLE_RECORDS
         if not any(re.match(pattern, r) for r in records)
     ]
     problems += [
