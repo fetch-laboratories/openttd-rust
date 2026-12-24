@@ -369,26 +369,9 @@ impl Near {
         ptr::NonNull::new(self.current_veh).map(VehicleRef)
     }
 }
-/// `VehiclesNearTileXY::Iterator(x, y, max_dist)` for the native iterator class.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_occupancy_near(x: i32, y: i32, max_dist: u32) -> Near {
-    Near::new(x, y, max_dist)
-}
-/// `VehiclesNearTileXY::Iterator::operator++` for the native iterator class.
-///
-/// # Safety
-/// As [`Near::advance`].
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_occupancy_near_advance(it: &mut Near) {
-    // SAFETY: The caller's contract.
-    unsafe { it.advance() };
-}
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleOnTile" ["probe"] => OnTile { tile, current, };
-    "OpenTTDVehicleNear" ["probe"] => Near { left, top, right, bottom, hxmin, hxmax, hymin, hymax, hx, hy, current_veh, };
 }
 
 /// `EnsureNoVehicleOnGround`: ensure there is no vehicle at the ground at the given position.
@@ -498,23 +481,6 @@ pub extern "C" fn openttd_rust_occupancy_ground(
     tile: u32,
 ) {
     command.no_vehicle(out, TileIndex::from_base(tile));
-}
-/// `TunnelBridgeIsFree(tile, endtile, ignore)` for the native function, into `out`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_occupancy_wormhole(
-    command: &CommandServices,
-    out: *mut CommandCost,
-    tile: u32,
-    endtile: u32,
-    ignore: Option<VehicleRef>,
-) {
-    command.wormhole_free(
-        out,
-        TileIndex::from_base(tile),
-        TileIndex::from_base(endtile),
-        ignore,
-    );
 }
 
 /// The command layer's checks, each writing its check's result into the command's cost.
@@ -758,6 +724,98 @@ mod index_tests {
         f.insert(a);
         f.insert(b);
         assert_eq!(OnTile::new(f.shared.map(), TILE).get(), Some(b));
+    }
+
+    /// `VehiclesNearTileXY` takes the distance in unsigned pixels, scans the whole hash from 1016
+    /// on, and wraps at the extremes: `UINT32_MAX` is one pixel the other way, whose inverted
+    /// rectangle holds every vehicle but those of its own column. The fleet console recorded each
+    /// kind of answer from the original (#656).
+    #[test]
+    fn near_vehicles_by_unsigned_distance() {
+        let mut f = Fixture::new();
+        for x in [8_i32, 16, 1015, 1016, 1017] {
+            let v = f.vehicle(
+                VehicleType::VEH_ROAD,
+                TileIndex::from_base(x.cast_unsigned() / 16),
+                0,
+            );
+            v.set_xy(x, 8);
+            f.insert(v);
+        }
+        let near = |x, y, distance| {
+            let mut it = Near::new(x, y, distance);
+            let mut found = Vec::new();
+            while let Some(v) = it.get() {
+                found.push(v.x_pos());
+                // SAFETY: The test deletes no vehicle during the walk.
+                unsafe { it.advance() };
+            }
+            found.sort_unstable();
+            found
+        };
+        let all = [8, 16, 1015, 1016, 1017];
+        let none = [0_i32; 0];
+        for (distance, count) in [(1015, 3), (1016, 4), (1017, 5), (u32::MAX, 5)] {
+            assert_eq!(near(0, 0, distance), all[..count]);
+        }
+        assert_eq!(near(16, 16, u32::MAX), [8, 1015, 1016, 1017]);
+        assert_eq!(near(16, 16, 1 << 31), none);
+        for (x, y) in [(i32::MIN, i32::MAX), (i32::MAX, i32::MIN)] {
+            for distance in [1015, 1016, 1017, 1 << 31] {
+                assert_eq!(near(x, y, distance), none);
+            }
+            assert_eq!(near(x, y, u32::MAX), all);
+        }
+    }
+
+    /// Both iterators read the current vehicle's live successor. On a tile, another tile of the
+    /// same hash is skipped, and a current vehicle that moves to another bucket goes on with that
+    /// bucket's chain. Near a place, one that moves to a later bucket is visited there again.
+    #[test]
+    fn iterators_follow_a_vehicle_that_moves() {
+        let mut f = Fixture::new();
+        let tile = TileIndex::from_base(1 + 64);
+        let beside = TileIndex::from_base(2 + 64);
+        let shells = [0; 3].map(|_| {
+            let v = f.vehicle(VehicleType::VEH_ROAD, tile, 0);
+            v.set_xy(16, 16);
+            v
+        });
+        for v in shells {
+            f.insert(v);
+        }
+        let map = f.shared.map();
+        let advance = |it: &mut OnTile| {
+            // SAFETY: The test deletes no vehicle during the walk.
+            unsafe { it.advance() };
+            it.get()
+        };
+        // The last inserted is first; the middle one is on another tile when the walk passes.
+        let mut it = OnTile::new(map, tile);
+        assert_eq!(it.get(), Some(shells[2]));
+        shells[1].set_tile(TileIndex::from_base(tile.base() + 1));
+        assert_eq!(advance(&mut it), Some(shells[0]));
+        shells[1].set_tile(tile);
+        // The current head moves away, to the end of another chain.
+        let mut it = OnTile::new(map, tile);
+        shells[2].set_tile(beside);
+        f.insert(shells[2]);
+        assert_eq!(advance(&mut it), None);
+
+        // Two vehicles of one bucket and one of the next, which the first joins.
+        let mut it = Near::new(16, 16, 16);
+        let mut visits = 0;
+        assert_eq!(it.get(), Some(shells[1]));
+        shells[1].set_tile(beside);
+        f.insert(shells[1]);
+        while it.get().is_some() {
+            visits += 1;
+            // SAFETY: As above.
+            unsafe { it.advance() };
+        }
+        // It follows the vehicle to its new chain, itself and the one behind it, and finds both
+        // again in their bucket.
+        assert_eq!(visits, 4);
     }
 
     /// `EnsureNoVehicleOnGround`'s two `continue` tests: a disaster vehicle and an aircraft

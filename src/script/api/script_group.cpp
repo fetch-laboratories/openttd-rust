@@ -9,13 +9,9 @@
 
 #include "../../stdafx.h"
 #include "script_group.hpp"
-#include "script_engine.hpp"
 #include "../script_instance.hpp"
 #include "../../string_func.h"
 #include "../../strings_func.h"
-#include "../../autoreplace_func.h"
-#include "../../settings_func.h"
-#include "../../vehicle_base.h"
 #include "../../autoreplace_cmd.h"
 #include "../../group_cmd.h"
 #include "../../settings_cmd.h"
@@ -26,8 +22,7 @@
 
 /* static */ GroupID ScriptGroup::CreateGroup(ScriptVehicle::VehicleType vehicle_type, GroupID parent_group_id)
 {
-	EnforceCompanyModeValid(GROUP_INVALID);
-	if (!ScriptObject::Command<CMD_CREATE_GROUP>::Do(&ScriptInstance::DoCommandReturnGroupID, (::VehicleType)vehicle_type, parent_group_id)) return GROUP_INVALID;
+	if (!ScriptObject::DoPlanned<CMD_CREATE_GROUP>(&ScriptInstance::DoCommandReturnGroupID, &openttd_rust_script_group_create, static_cast<uint32_t>(vehicle_type), parent_group_id.base())) return GROUP_INVALID;
 
 	/* In case of test-mode, we return GroupID 0 */
 	return GroupID::Begin();
@@ -35,31 +30,13 @@
 
 /* static */ bool ScriptGroup::DeleteGroup(GroupID group_id)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidGroup(group_id));
-
-	return ScriptObject::Command<CMD_DELETE_GROUP>::Do(group_id);
-}
-
-/* static */ ScriptVehicle::VehicleType ScriptGroup::GetVehicleType(GroupID group_id)
-{
-	if (!IsValidGroup(group_id)) return ScriptVehicle::VT_INVALID;
-
-	return (ScriptVehicle::VehicleType)((::VehicleType)_group_pool.Get(group_id.base())->vehicle_type);
+	return ScriptObject::DoPlanned<CMD_DELETE_GROUP>(nullptr, &openttd_rust_script_group_delete, group_id.base());
 }
 
 /* static */ bool ScriptGroup::SetName(GroupID group_id, Text *name)
 {
-	ScriptObjectRef counter(name);
-
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidGroup(group_id));
-	EnforcePrecondition(false, name != nullptr);
-	const std::string &text = name->GetDecodedText();
-	EnforcePreconditionEncodedText(false, text);
-	EnforcePreconditionCustomError(false, ::Utf8StringLength(text) < MAX_LENGTH_GROUP_NAME_CHARS, ScriptError::ERR_PRECONDITION_STRING_TOO_LONG);
-
-	return ScriptObject::Command<CMD_ALTER_GROUP>::Do(AlterGroupMode::Rename, group_id, ::GroupID::Invalid(), text);
+	ScriptTextHolder counter(name);
+	return ScriptObject::DoPlanned<CMD_ALTER_GROUP>(nullptr, &openttd_rust_script_group_set_name, group_id.base(), &counter.input);
 }
 
 /* static */ std::optional<std::string> ScriptGroup::GetName(GroupID group_id)
@@ -71,178 +48,44 @@
 
 /* static */ bool ScriptGroup::SetParent(GroupID group_id, GroupID parent_group_id)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidGroup(group_id));
-	EnforcePrecondition(false, IsValidGroup(parent_group_id));
-
-	return ScriptObject::Command<CMD_ALTER_GROUP>::Do(AlterGroupMode::SetParent, group_id, parent_group_id, {});
-}
-
-/* static */ GroupID ScriptGroup::GetParent(GroupID group_id)
-{
-	EnforcePrecondition(::GroupID::Invalid(), IsValidGroup(group_id));
-
-	const Group *g = _group_pool.Get(group_id.base());
-	return g->parent;
+	return ScriptObject::DoPlanned<CMD_ALTER_GROUP>(nullptr, &openttd_rust_script_group_set_parent, group_id.base(), parent_group_id.base());
 }
 
 /* static */ bool ScriptGroup::EnableAutoReplaceProtection(GroupID group_id, bool enable)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidGroup(group_id));
-
-	return ScriptObject::Command<CMD_SET_GROUP_FLAG>::Do(group_id, GroupFlag::ReplaceProtection, enable, false);
-}
-
-/* static */ bool ScriptGroup::GetAutoReplaceProtection(GroupID group_id)
-{
-	if (!IsValidGroup(group_id)) return false;
-
-	return _group_pool.Get(group_id.base())->flags.Test(GroupFlag::ReplaceProtection);
-}
-
-/* static */ SQInteger ScriptGroup::GetNumEngines(GroupID group_id, EngineID engine_id)
-{
-	EnforceCompanyModeValid(-1);
-	if (!ScriptEngine::IsValidEngine(engine_id)) return -1;
-	bool valid_group = IsValidGroup(group_id);
-	if (!valid_group && group_id != GROUP_DEFAULT && group_id != GROUP_ALL) return -1;
-	if (valid_group && ScriptEngine::GetVehicleType(engine_id) != GetVehicleType(group_id)) return -1;
-
-	return GetGroupNumEngines(ScriptObject::GetCompany(), group_id, engine_id);
-}
-
-/* static */ SQInteger ScriptGroup::GetNumVehicles(GroupID group_id, ScriptVehicle::VehicleType vehicle_type)
-{
-	EnforceCompanyModeValid(-1);
-	bool valid_group = IsValidGroup(group_id);
-	if (!valid_group && group_id != GROUP_DEFAULT && group_id != GROUP_ALL) return -1;
-	if (!valid_group && (vehicle_type < ScriptVehicle::VT_RAIL || vehicle_type > ScriptVehicle::VT_AIR)) return -1;
-
-	return GetGroupNumVehicle(ScriptObject::GetCompany(), group_id, valid_group ? _group_pool.Get(group_id.base())->vehicle_type : (::VehicleType)vehicle_type);
+	return ScriptObject::DoPlanned<CMD_SET_GROUP_FLAG>(nullptr, &openttd_rust_script_group_enable_auto_replace_protection, group_id.base(), enable);
 }
 
 /* static */ bool ScriptGroup::MoveVehicle(GroupID group_id, VehicleID vehicle_id)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidGroup(group_id) || group_id == GROUP_DEFAULT);
-	EnforcePrecondition(false, ScriptVehicle::IsPrimaryVehicle(vehicle_id));
-
-	return ScriptObject::Command<CMD_ADD_VEHICLE_GROUP>::Do(group_id, vehicle_id, false, VehicleListIdentifier{});
+	return ScriptObject::DoPlanned<CMD_ADD_VEHICLE_GROUP>(nullptr, &openttd_rust_script_group_move_vehicle, group_id.base(), vehicle_id.base());
 }
 
 /* static */ bool ScriptGroup::EnableWagonRemoval(bool enable_removal)
 {
-	EnforceCompanyModeValid(false);
-	if (HasWagonRemoval() == enable_removal) return true;
+	OpenTTDScriptCommandPlan plan{};
+	uint8_t command = openttd_rust_script_group_enable_wagon_removal(&plan, &GetRustScriptHostServices(), enable_removal);
+	if (command != 1) return command != 0;
 
-	return ScriptObject::Command<CMD_CHANGE_COMPANY_SETTING>::Do("company.renew_keep_length", enable_removal ? 1 : 0);
-}
-
-/* static */ bool ScriptGroup::HasWagonRemoval()
-{
-	EnforceCompanyModeValid(false);
-	return ::Company::Get(ScriptObject::GetCompany())->Record().settings.renew_keep_length;
+	return ScriptObject::DoPlanned<CMD_CHANGE_COMPANY_SETTING>(nullptr, plan);
 }
 
 /* static */ bool ScriptGroup::SetAutoReplace(GroupID group_id, EngineID engine_id_old, EngineID engine_id_new)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidGroup(group_id) || group_id == GROUP_DEFAULT || group_id == GROUP_ALL);
-	EnforcePrecondition(false, ScriptEngine::IsBuildable(engine_id_new));
-
-	return ScriptObject::Command<CMD_SET_AUTOREPLACE>::Do(group_id, engine_id_old, engine_id_new, false);
-}
-
-/* static */ EngineID ScriptGroup::GetEngineReplacement(GroupID group_id, EngineID engine_id)
-{
-	EnforceCompanyModeValid(::EngineID::Invalid());
-	if (!IsValidGroup(group_id) && group_id != GROUP_DEFAULT && group_id != GROUP_ALL) return ::EngineID::Invalid();
-
-	return ::EngineReplacementForCompany(Company::Get(ScriptObject::GetCompany()), engine_id, group_id);
+	return ScriptObject::DoPlanned<CMD_SET_AUTOREPLACE>(nullptr, &openttd_rust_script_group_set_auto_replace, group_id.base(), engine_id_old.base(), engine_id_new.base());
 }
 
 /* static */ bool ScriptGroup::StopAutoReplace(GroupID group_id, EngineID engine_id)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidGroup(group_id) || group_id == GROUP_DEFAULT || group_id == GROUP_ALL);
-
-	return ScriptObject::Command<CMD_SET_AUTOREPLACE>::Do(group_id, engine_id, ::EngineID::Invalid(), false);
-}
-
-/* static */ Money ScriptGroup::GetProfitThisYear(GroupID group_id)
-{
-	if (!IsValidGroup(group_id)) return -1;
-
-	Money profit = 0;
-
-	for (const Vehicle *v : Vehicle::Iterate()) {
-		if (v->GetGroupID() != group_id) continue;
-		if (!v->IsPrimaryVehicle()) continue;
-
-		profit += v->GetDisplayProfitThisYear();
-	}
-
-	return profit;
-}
-
-/* static */ Money ScriptGroup::GetProfitLastYear(GroupID group_id)
-{
-	if (!IsValidGroup(group_id)) return -1;
-
-	return _group_pool.Get(group_id.base())->statistics.profit_last_year;
-}
-
-/* static */ SQInteger ScriptGroup::GetCurrentUsage(GroupID group_id)
-{
-	if (!IsValidGroup(group_id)) return -1;
-
-	uint32_t occupancy = 0;
-	uint32_t vehicle_count = 0;
-
-	for (const Vehicle *v : Vehicle::Iterate()) {
-		if (v->GetGroupID() != group_id) continue;
-		if (!v->IsPrimaryVehicle()) continue;
-
-		occupancy += v->Record().trip_occupancy;
-		vehicle_count++;
-	}
-
-	if (vehicle_count == 0) return -1;
-
-	return occupancy / vehicle_count;
+	return ScriptObject::DoPlanned<CMD_SET_AUTOREPLACE>(nullptr, &openttd_rust_script_group_stop_auto_replace, group_id.base(), engine_id.base());
 }
 
 /* static */ bool ScriptGroup::SetPrimaryColour(GroupID group_id, ScriptCompany::Colours colour)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidGroup(group_id));
-
-	return ScriptObject::Command<CMD_SET_GROUP_LIVERY>::Do(group_id, true, (::Colours)colour);
+	return ScriptObject::DoPlanned<CMD_SET_GROUP_LIVERY>(nullptr, &openttd_rust_script_group_set_primary_colour, group_id.base(), static_cast<uint32_t>(colour));
 }
 
 /* static */ bool ScriptGroup::SetSecondaryColour(GroupID group_id, ScriptCompany::Colours colour)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidGroup(group_id));
-
-	return ScriptObject::Command<CMD_SET_GROUP_LIVERY>::Do(group_id, false, (::Colours)colour);
-}
-
-/* static */ ScriptCompany::Colours ScriptGroup::GetPrimaryColour(GroupID group_id)
-{
-	EnforcePrecondition(ScriptCompany::Colours::COLOUR_INVALID, IsValidGroup(group_id));
-
-	const Group *g = _group_pool.Get(group_id.base());
-	if (!g->livery.in_use.Test(Livery::Flag::Primary)) return ScriptCompany::Colours::COLOUR_INVALID;
-	return (ScriptCompany::Colours)g->livery.colour1;
-}
-
-/* static */ ScriptCompany::Colours ScriptGroup::GetSecondaryColour(GroupID group_id)
-{
-	EnforcePrecondition(ScriptCompany::Colours::COLOUR_INVALID, IsValidGroup(group_id));
-
-	const Group *g = _group_pool.Get(group_id.base());
-	if (!g->livery.in_use.Test(Livery::Flag::Secondary)) return ScriptCompany::Colours::COLOUR_INVALID;
-	return (ScriptCompany::Colours)g->livery.colour2;
+	return ScriptObject::DoPlanned<CMD_SET_GROUP_LIVERY>(nullptr, &openttd_rust_script_group_set_secondary_colour, group_id.base(), static_cast<uint32_t>(colour));
 }

@@ -19,7 +19,7 @@
  */
 class ScriptObjectTypeList : public ScriptList {
 public:
-	ScriptObjectTypeList();
+	ScriptObjectTypeList() { openttd_rust_script_object_type_list(this->GetRustListOwner()); }
 };
 
 

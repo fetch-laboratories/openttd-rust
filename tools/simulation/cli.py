@@ -603,6 +603,7 @@ def print_result(result: Mapping[str, Any], args: argparse.Namespace) -> None:
 CROSS_MODULE_ADAPTERS: dict[str, tuple[str, ...]] = {
     "companies": ("fleet",),
     "economy": ("engines",),
+    "fleet": ("commands",),
     "generated": ("objects",),
     "landscape": ("objects",),
     "rails": ("signals",),
@@ -617,7 +618,6 @@ def _shared_prepare_adapters(
     guarded: dict[str, tuple[str, bool]] = {
         "generated": ("objects", bool(scenario.get("generation_owner"))),
         "engines": ("engines", "engines" in scenario),
-        "fleet": ("fleet", "fleet" in scenario),
         "economy": ("engines", scenario.get("economy") == "stockpile"),
         "companies": ("fleet", "companies" in scenario),
     }

@@ -97,7 +97,6 @@ public:
 
 	/** NOSAVE: Roadtype of this vehicle. */
 	RoadType GetRoadType() const { return static_cast<RoadType>(this->record->road->roadtype); }
-	void SetRoadType(RoadType roadtype) { this->record->road->roadtype = roadtype; }
 	/** NOSAVE: Roadtypes this consist is powered on. */
 	RoadTypes GetCompatibleRoadTypes() const { return RoadTypes{this->record->road->compatible_roadtypes}; }
 	void SetCompatibleRoadTypes(RoadTypes roadtypes) { this->record->road->compatible_roadtypes = roadtypes.base(); }
@@ -147,7 +146,6 @@ public:
 	bool IsBus() const;
 
 	int GetCurrentMaxSpeed() const override;
-	int UpdateSpeed();
 	void SetDestTile(TileIndex tile) override;
 
 protected: // These functions should not be called outside acceleration code.
