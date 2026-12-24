@@ -62,9 +62,6 @@ pub struct FoundingServices {
     pub shared: *const Services,
     pub growth: *const Leaves,
     pub cost: *const CommandCostServices,
-    pub water_distance: extern "C" fn(Tile, bool) -> u32,
-    pub scale_size: extern "C" fn(u32) -> u32,
-    pub scale_land: extern "C" fn(u32) -> u32,
     pub found_setting: extern "C" fn() -> TownFounding,
     pub layout_setting: extern "C" fn() -> TownLayout,
     pub initial_city_size: extern "C" fn() -> u8,
@@ -272,7 +269,7 @@ impl<'a> Founding<'a> {
                         && self.is_tile_aligned_to_grid(tile, layout)
                         && self.town_can_be_placed_here(tile, true).is_none()
                     {
-                        let dist = observed!((self.s.water_distance)(tile, true));
+                        let dist = observed!(world.get_closest_water_distance(tile, true));
                         if dist > max_dist {
                             furthest = tile;
                             max_dist = dist;
@@ -538,7 +535,8 @@ impl<'a> Founding<'a> {
         }
         // SAFETY: The setting's domain is the array's; the original indexes it unchecked.
         let value = unsafe { *NUM_INITIAL_TOWNS.get_unchecked(usize::from(number_towns)) };
-        observed!((self.s.scale_size)(value))
+        let size_y = crate::map_func::World::new(self.shared).size_y();
+        observed!(self.map().scale_by_size(size_y, value))
     }
     unsafe fn generate_town_name(
         &self,
@@ -868,10 +866,10 @@ pub(crate) unsafe fn generate_towns(
     } else if u32::from(observed!((f.s.town_density)())) == super::CUSTOM_TOWN_NUMBER_DIFFICULTY {
         f.get_default_towns_for_map_size()
     } else {
-        observed!((f.s.scale_land)(
-            f.get_default_towns_for_map_size()
-                .wrapping_add(f.random() & 7),
-        ))
+        let towns = f
+            .get_default_towns_for_map_size()
+            .wrapping_add(f.random() & 7);
+        observed!(crate::map_func::World::new(f.shared).scale_by_land_proportion(towns))
     };
     total = crate::math::clamp(total, 1, u32::from(TownID::End.base()));
     let mut townnameparts = 0;
@@ -1043,9 +1041,6 @@ crate::abi::layouts! {
         shared,
         growth,
         cost,
-        water_distance,
-        scale_size,
-        scale_land,
         found_setting,
         layout_setting,
         initial_city_size,

@@ -421,9 +421,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.shared = &GetRustSharedServices(),
 		.growth = &GetRustTownServices(),
 		.cost = &GetRustCommandCostServices(),
-		.water_distance = RustClosestWaterDistance,
-		.scale_size = OpenTTDMapScaleSize,
-		.scale_land = OpenTTDMapScaleLandProportion,
 		.found_setting = OpenTTDTownFoundingSetting,
 		.layout_setting = OpenTTDTownLayoutSetting,
 		.initial_city_size = OpenTTDInitialCitySize,
@@ -549,8 +546,6 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 		.bribe = OpenTTDBribe,
 		.invalidate_view = OpenTTDInvalidateTownView,
 		.clock = &GetRustClockServices(),
-		.airport_type = RustStationAirportType,
-		.airport_tile = RustStationAirportTile,
 		.local_company = RustIsLocalCompany,
 		.remove_town_sign = [](Town *t) noexcept { if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index)); },
 #ifdef WITH_ASSERT

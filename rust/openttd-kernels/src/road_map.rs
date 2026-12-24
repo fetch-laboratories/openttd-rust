@@ -829,7 +829,7 @@ mod crossing_tests {
     fn map(m5: [u8; 4], kinds: [u8; 4], assertions: bool) -> &'static crate::services::Services {
         let base: Box<[BaseTileLayout]> = (0..4)
             .map(|i| BaseTileLayout {
-                kind: kinds[i] << 4,
+                r#type: kinds[i] << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -986,7 +986,7 @@ mod crossing_tests {
         // `GetRoadTileType`'s bits 6 and 7 of `m5`.
         let crossing = super::RoadTileType::Crossing.to_underlying() << 6;
         let tile = |m1: u8, m4: u8, m5: u8| BaseTileLayout {
-            kind: road,
+            r#type: road,
             height: 0,
             m2: 0,
             m1,

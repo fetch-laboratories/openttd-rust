@@ -1656,7 +1656,7 @@ mod tests {
         crate::services_assert::clear_failures();
         let mut tiles: Vec<_> = (0..64 * 64)
             .map(|_| crate::map_func::BaseTileLayout {
-                kind: 0,
+                r#type: 0,
                 height: 3,
                 m1: 0,
                 m2: 0,

@@ -1689,9 +1689,9 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 						GetStringWithArgs(builder, STR_JUST_RAW_STRING, tmp_params);
 					} else {
 						StringID string_id = st->Record().string_id;
-						if (st->indtype != IT_INVALID) {
+						if (st->Record().indtype != IT_INVALID) {
 							/* Special case where the industry provides the name for the station */
-							const IndustrySpec *indsp = GetIndustrySpec(st->indtype);
+							const IndustrySpec *indsp = GetIndustrySpec(st->Record().indtype);
 
 							/* Industry GRFs can change which might remove the station name and
 							 * thus cause very strange things. Here we check for that before we

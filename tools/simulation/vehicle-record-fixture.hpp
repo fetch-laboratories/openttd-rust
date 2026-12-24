@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file vehicle-record-fixture.hpp Vehicle field access for fixtures compiled against both games: the candidate's shared record, the reference's members. */
+/** @file vehicle-record-fixture.hpp Vehicle and station field access for fixtures compiled against both games: the candidate's shared record, the reference's members. */
 #pragma once
 #include "vehicle_base.h"
 #include "vehicle_func.h"
@@ -20,6 +20,12 @@
 #define FIXTURE_DELETE(v) openttd_rust_vehicle_delete((v)->record, &GetRustVehicleServices())
 #define FIXTURE_SET_NEXT(v, next) FixtureSetNext(v, next)
 inline void FixtureSetNext(Vehicle *v, Vehicle *next) { openttd_rust_vehicle_set_next(v->record, next == nullptr ? nullptr : next->record); }
+/* A station's airport and goods, whose C++ methods the candidate has as functions. */
+#define FIXTURE_AIRPORT_AREA(st) GetStationAirportArea(st)
+#define FIXTURE_AIRPORT_SPEC(st) GetStationAirportSpec(st)
+#define FIXTURE_HANGAR_TILE(st, num) GetStationHangarTile(st, num)
+#define FIXTURE_NUM_HANGARS(st) GetStationNumHangars(st)
+#define FIXTURE_CONVERT_STATE(st, cargo) openttd_rust_goods_convert_state(FIXTURE_FIELD(st, goods)[cargo].status.base())
 /** A typed value as the candidate record stores it. */
 template <typename T>
 constexpr auto FixtureRaw(T value)
@@ -38,6 +44,11 @@ constexpr auto FixtureRaw(T value)
 #define FIXTURE_SET(v, Name, field, value) ((v)->field = (value))
 #define FIXTURE_DELETE(v) delete (v)
 #define FIXTURE_SET_NEXT(v, next) (v)->SetNext(next)
+#define FIXTURE_AIRPORT_AREA(st) ((st)->airport)
+#define FIXTURE_AIRPORT_SPEC(st) ((st)->airport.GetSpec())
+#define FIXTURE_HANGAR_TILE(st, num) ((st)->airport.GetHangarTile(num))
+#define FIXTURE_NUM_HANGARS(st) ((st)->airport.GetNumHangars())
+#define FIXTURE_CONVERT_STATE(st, cargo) ((st)->goods[cargo].ConvertState())
 template <typename T>
 constexpr T FixtureRaw(T value)
 {

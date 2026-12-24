@@ -149,10 +149,13 @@ pub(crate) fn get_vehicle_cannot_use_station_reason(
         VehicleType::VEH_TRAIN => STR_ERROR_NO_RAIL_STATION,
 
         VehicleType::VEH_ROAD => {
-            let mut rs = crate::road_stop::primary_road_stop(
-                s.shared(),
-                st.cast_mut(),
-                !crate::road_stop::is_bus(v),
+            let mut rs = crate::station_base::get_primary_road_stop(
+                st,
+                if crate::road_stop::is_bus(v) {
+                    crate::station_type::RoadStopType::Bus
+                } else {
+                    crate::station_type::RoadStopType::Truck
+                },
             );
 
             let mut err = if crate::road_stop::is_bus(v) {
@@ -448,9 +451,6 @@ mod tests {
     }
 
     thread_local! {
-        /// The stops of the station under test: its bus and its truck stop.
-        static STOPS: std::cell::Cell<[*mut crate::roadstop_base::RoadStop; 2]> =
-            const { std::cell::Cell::new([std::ptr::null_mut(); 2]) };
         static AVAILABILITY: std::cell::Cell<*const crate::type_availability::Services> =
             const { std::cell::Cell::new(std::ptr::null()) };
         static ALL: std::cell::RefCell<Vec<VehicleRef>> =
@@ -459,22 +459,6 @@ mod tests {
             const { std::cell::Cell::new(std::ptr::null()) };
         static LIMITS: [std::cell::Cell<u16>; 4] =
             const { [const { std::cell::Cell::new(0) }; 4] };
-    }
-    extern "C" fn any_stop(
-        _: u32,
-        _: crate::station_type::RoadStopType,
-    ) -> *mut crate::roadstop_base::RoadStop {
-        unreachable!()
-    }
-    extern "C" fn head(_: *mut BaseStation, truck: bool) -> *mut crate::roadstop_base::RoadStop {
-        STOPS.get()[usize::from(truck)]
-    }
-    extern "C" fn road_stops() -> *const crate::road_stop::RoadStopServices {
-        static TABLE: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
-            primary: any_stop,
-            head,
-        };
-        &raw const TABLE
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         NEWGRF.get()
@@ -571,10 +555,13 @@ mod tests {
         }
         let s = crate::newgrf_airport::Services::with_shared(leak(crate::services::Services {
             map: crate::map_func::fixture::statics(),
-            road_stops,
             ..crate::test_tables::SHARED
         }));
-        let reason = |v| get_vehicle_cannot_use_station_reason(v, std::ptr::null(), &s);
+        let (_, st) = crate::test_kit::TestStations::one(
+            crate::station_type::StationID::from_base(7),
+            |_| (),
+        );
+        let reason = |v| get_vehicle_cannot_use_station_reason(v, st, &s);
 
         // Without a stop of its kind.
         assert_eq!(reason(road_vehicle(ROAD, 0)), STR_ERROR_NO_BUS_STATION);
@@ -616,18 +603,19 @@ mod tests {
             // A stop the vehicle could use leaves the first error.
             (&[through], &[], articulated(ROAD), STR_ERROR_NO_BUS_STATION),
         ] {
-            STOPS.set([stops(tiles), stops(trucks)]);
+            base_station_base::set_bus_stops(st, stops(tiles));
+            base_station_base::set_truck_stops(st, stops(trucks));
             assert_eq!(reason(v), expected, "{tiles:?} {trucks:?}");
         }
         // The road type error of a road vehicle: the tiles now carry road type 2.
         map.set_m4(through, 2);
-        STOPS.set([stops(&[through]), std::ptr::null_mut()]);
+        base_station_base::set_bus_stops(st, stops(&[through]));
         assert_eq!(
             reason(road_vehicle(ROAD, 0)),
             STR_ERROR_NO_STOP_COMPATIBLE_ROAD_TYPE
         );
         // The bay error stays over a later stop's road type error.
-        STOPS.set([stops(&[bay, through]), std::ptr::null_mut()]);
+        base_station_base::set_bus_stops(st, stops(&[bay, through]));
         assert_eq!(
             reason(articulated(ROAD)),
             STR_ERROR_NO_STOP_ARTICULATED_VEHICLE

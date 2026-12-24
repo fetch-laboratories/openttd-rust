@@ -505,8 +505,6 @@ impl<T: Types<PfDestination = Self>> PfDestination<T> for CYapfDestinationTileOr
             }
             pf.dest.dest_tile = calc_closest_station_tile(
                 pf.s,
-                // SAFETY: The shared table returns the static station command table.
-                unsafe { &*(pf.s.station_commands)() },
                 &pf.world,
                 order.get_destination().to_station_id(),
                 v.tile(),
@@ -1773,7 +1771,7 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                     follower
                 };
                 let max_speed = get_speed_limit(
-                    self.s,
+                    &self.world,
                     speed_follower.mode,
                     speed_follower.veh,
                     speed_follower.old_tile,
@@ -2850,7 +2848,7 @@ mod tests {
         let base: &'static mut [BaseTileLayout] = Box::leak(
             (0..SIZE)
                 .map(|_| BaseTileLayout {
-                    kind: 0,
+                    r#type: 0,
                     height: 0,
                     m2: 0,
                     m1: 0,
@@ -2927,7 +2925,7 @@ mod tests {
             // SAFETY: `t` is on the fixture's map, which only this test writes.
             unsafe {
                 let tile = self.base.add(t as usize);
-                (*tile).kind = kind.to_underlying() << 4;
+                (*tile).r#type = kind.to_underlying() << 4;
                 (*tile).m5 = m5;
                 tile
             }

@@ -1528,34 +1528,19 @@ impl<'a> Game<'a> {
         best
     }
 
-    /// `st->had_vehicle_of_type`, through the station's native field.
-    #[inline]
-    fn had_vehicle_of_type(&self, st: StationHandle) -> StationHadVehicleOfType {
-        // SAFETY: A live station resolved in this serialized entry; one byte-sized load.
-        StationHadVehicleOfType::from_underlying(unsafe {
-            *service!(self.ss.station_had_vehicle_of_type_field)(st.st)
-        })
-    }
-
-    /// `st->had_vehicle_of_type |= type`, through the station's native field.
-    #[inline]
-    fn add_had_vehicle_of_type(&self, st: StationHandle, kind: StationHadVehicleOfType) {
-        // SAFETY: As `had_vehicle_of_type`; one byte-sized read-modify-write.
-        unsafe {
-            let field = service!(self.ss.station_had_vehicle_of_type_field)(st.st);
-            *field = (StationHadVehicleOfType::from_underlying(*field) | kind).to_underlying();
-        }
-    }
-
     /// A road vehicle arrives at a station. If it is the first time, create a news item.
     #[inline]
     fn road_veh_arrives_at(&self, v: Part, st: StationHandle) {
         if crate::road_stop::is_bus(v.v) {
             /* Check if station was ever visited before */
-            if self.had_vehicle_of_type(st) & StationHadVehicleOfType::HVOT_BUS
+            if base_station_base::had_vehicle_of_type(st.st) & StationHadVehicleOfType::HVOT_BUS
                 == StationHadVehicleOfType::HVOT_NONE
             {
-                self.add_had_vehicle_of_type(st, StationHadVehicleOfType::HVOT_BUS);
+                base_station_base::set_had_vehicle_of_type(
+                    st.st,
+                    base_station_base::had_vehicle_of_type(st.st)
+                        | StationHadVehicleOfType::HVOT_BUS,
+                );
                 add_vehicle_news_item(
                     &get_encoded_string(
                         if road_type_is_road(v.v.roadtype()) {
@@ -1584,10 +1569,14 @@ impl<'a> Game<'a> {
             }
         } else {
             /* Check if station was ever visited before */
-            if self.had_vehicle_of_type(st) & StationHadVehicleOfType::HVOT_TRUCK
+            if base_station_base::had_vehicle_of_type(st.st) & StationHadVehicleOfType::HVOT_TRUCK
                 == StationHadVehicleOfType::HVOT_NONE
             {
-                self.add_had_vehicle_of_type(st, StationHadVehicleOfType::HVOT_TRUCK);
+                base_station_base::set_had_vehicle_of_type(
+                    st.st,
+                    base_station_base::had_vehicle_of_type(st.st)
+                        | StationHadVehicleOfType::HVOT_TRUCK,
+                );
                 add_vehicle_news_item(
                     &get_encoded_string(
                         if road_type_is_road(v.v.roadtype()) {
@@ -3636,7 +3625,7 @@ mod map_context_tests {
             i64::from(unsafe { (*RECORD.get()).tick_counter })
         }
         let mut shared = SHARED;
-        shared.map = std::ptr::null();
+        shared.map = std::ptr::null_mut();
         let vehicle = VEHICLE;
         let ground = GroundServices {
             physics: &GROUND_VEHICLE,

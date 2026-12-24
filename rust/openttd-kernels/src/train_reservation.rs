@@ -1615,7 +1615,7 @@ mod tests {
                 train: TRAIN_LEAVES,
                 base: (0..4096)
                     .map(|_| BaseTileLayout {
-                        kind: 0,
+                        r#type: 0,
                         height: 0,
                         m2: 0,
                         m1: 0,
@@ -1634,7 +1634,7 @@ mod tests {
             });
             for ordinal in 0..=4 {
                 let tile = &mut line.base[index(ordinal).base() as usize];
-                tile.kind = TileType::MP_RAILWAY.to_underlying() << 4;
+                tile.r#type = TileType::MP_RAILWAY.to_underlying() << 4;
                 tile.m5 = TrackBits::TRACK_BIT_X.to_underlying();
                 if ordinal > 0 {
                     // `RailTileType::Signals`; the signal along `TRACKDIR_X_SW` is present
@@ -1662,7 +1662,7 @@ mod tests {
             let stop = unsafe { mock(train) }.stop;
             let end = &mut self.base[index(if stop == 2 { 3 } else { 4 }).base() as usize];
             *end = BaseTileLayout {
-                kind: TileType::MP_RAILWAY.to_underlying() << 4,
+                r#type: TileType::MP_RAILWAY.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,

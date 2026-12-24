@@ -11,7 +11,6 @@
 #include "../rust/orders_table.h"
 #include "../rust/train_ffi.h"
 #include "../rust/pbs_ffi.h"
-#include "../tile_storage_type.h"
 #include "../vehicle_type.h"
 #include "../transport_type.h"
 #include "../rust/train_state_ffi.h"

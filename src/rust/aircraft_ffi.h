@@ -27,17 +27,12 @@ struct OpenTTDVehicleMassServices;
  * No borrow survives a callback, including reentry and PreDestructor deletion.
  * All native services are noexcept; environmental failures and Rust panics abort.
  * Flight helpers accept actual Vehicle identity, with null state for disasters.
- * Station and AirportFTAClass fields cross one typed leaf per field. */
+ * AirportFTAClass fields cross one typed leaf per field. */
 struct OpenTTDAircraftLeaves {
-	uint64_t *(OPENTTD_RUST_CALL *airport_blocks)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_blocks);
 	uint8_t (OPENTTD_RUST_CALL *airport_delta_z)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(airport_delta_z);
 	uint8_t (OPENTTD_RUST_CALL *airport_elements)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(airport_elements);
 	uint8_t (OPENTTD_RUST_CALL *airport_entry)(const void *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(airport_entry);
 	uint8_t (OPENTTD_RUST_CALL *airport_flags)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(airport_flags);
-	uint8_t (OPENTTD_RUST_CALL *airport_height)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_height);
-	uint32_t (OPENTTD_RUST_CALL *airport_tile)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile);
-	uint8_t (OPENTTD_RUST_CALL *airport_type)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_type);
-	uint8_t (OPENTTD_RUST_CALL *airport_width)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_width);
 	uint64_t (OPENTTD_RUST_CALL *fta_blocks)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_blocks);
 	uint8_t (OPENTTD_RUST_CALL *fta_heading)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_heading);
 	const void *(OPENTTD_RUST_CALL *fta_next)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_next);
@@ -47,7 +42,6 @@ struct OpenTTDAircraftLeaves {
 	const OpenTTDVehicleMassServices *mass;
 	OpenTTDAircraftMoving (OPENTTD_RUST_CALL *moving)(const void *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(moving);
 	const void * (OPENTTD_RUST_CALL *node)(const void *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(node);
-	uint8_t (OPENTTD_RUST_CALL *rotation)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(rotation);
 	void (OPENTTD_RUST_CALL *rotor_image)(OpenTTDAircraftVehicle) noexcept OPENTTD_SERVICE_DEFAULT(rotor_image);
 	bool (OPENTTD_RUST_CALL *rotor_image_if_changed)(OpenTTDAircraftVehicle) noexcept OPENTTD_SERVICE_DEFAULT(rotor_image_if_changed);
 	const OpenTTDSharedServices *shared;
@@ -66,7 +60,5 @@ int32_t OPENTTD_RUST_CALL openttd_rust_aircraft_flight_level(const OpenTTDAircra
 void OPENTTD_RUST_CALL openttd_rust_aircraft_next_airport(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle);
 void OPENTTD_RUST_CALL openttd_rust_aircraft_leave_hangar(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle, uint8_t);
 uint8_t OPENTTD_RUST_CALL openttd_test_aircraft_event(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle, bool);
-uint64_t *OPENTTD_RUST_CALL openttd_rust_airport_blocks_new();
-void OPENTTD_RUST_CALL openttd_rust_airport_blocks_destroy(uint64_t *);
 }
 #endif /* OPENTTD_RUST_AIRCRAFT_FFI_H */

@@ -83,9 +83,9 @@ mod controller {
     thread_local! {
         static BUS: Cell<bool> = const { Cell::new(true) };
         static ROADTYPE: Cell<RoadType> = const { Cell::new(RoadType::ROADTYPE_ROAD) };
-        static HAD: Cell<u8> = const { Cell::new(0) };
-        /// The `had_vehicle_of_type` field accesses since the last reset.
-        static ACCESSES: Cell<u32> = const { Cell::new(0) };
+        /// The arrival's station, and its `had_vehicle_of_type` at the first news effect.
+        static ARRIVAL: Cell<*mut BaseStation> = const { Cell::new(std::ptr::null_mut()) };
+        static HAD_AT_NEWS: Cell<Option<StationHadVehicleOfType>> = const { Cell::new(None) };
         static VICTIMS: Cell<u32> = const { Cell::new(0) };
         /// The station whose rating a crash lowers.
         static RATED_STATION: Cell<*mut BaseStation> = const { Cell::new(std::ptr::null_mut()) };
@@ -174,29 +174,15 @@ mod controller {
         }
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
-    extern "C" fn road_stops() -> *const crate::road_stop::RoadStopServices {
-        thread_local! {
-            static STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
-                primary: crate::test_tables::unreachable2,
-                head: crate::test_tables::unreachable2,
-            };
-        }
-        STOPS.with(std::ptr::from_ref)
-    }
     extern "C" fn local_company() -> u8 {
         LOCAL.base()
     }
-    /// `&st->had_vehicle_of_type` of the arrival's station, at each access: the read,
-    /// then on a first arrival the store, both before any news or event.
-    extern "C" fn had_vehicle_of_type_field(st: *mut BaseStation) -> *mut u8 {
-        assert_eq!(base_station_base::index(st), STATION);
-        assert_eq!(
-            take(),
-            Vec::new(),
-            "the station bit is read and stored first"
-        );
-        ACCESSES.set(ACCESSES.get() + 1);
-        HAD.with(Cell::as_ptr)
+    /// Record the arrival's station bits at the first effect after the last reset: the bit is
+    /// stored before any news or event.
+    fn first_effect(_: &Effect) {
+        if HAD_AT_NEWS.get().is_none() {
+            HAD_AT_NEWS.set(Some(base_station_base::had_vehicle_of_type(ARRIVAL.get())));
+        }
     }
 
     /// A road vehicle record of `owner`, its road owner and the tables of one entry.
@@ -215,9 +201,7 @@ mod controller {
                 physics: &GROUND_VEHICLE,
             }));
             let shared = Box::leak(Box::new(crate::services::Services {
-                road_stops,
                 local_company,
-                station_had_vehicle_of_type_field: had_vehicle_of_type_field,
                 ..*shared
             }));
             let leaves = Box::leak(Box::new(Leaves {
@@ -306,21 +290,26 @@ mod controller {
         ];
         let _types = DefaultRoadTypes::new();
         let (_, station) = station();
+        ARRIVAL.set(station.st);
         take();
+        crate::news_func::testing::observe(Some(first_effect));
         for (bus, road_type, bit, headline) in cases {
             ROADTYPE.set(road_type);
             BUS.set(bus);
             for owner in [LOCAL, CompanyID::from_base(LOCAL.base() + 1)] {
                 let mut f = Fixture::new(owner, &SHARED);
-                HAD.set(0);
-                ACCESSES.set(0);
+                base_station_base::set_had_vehicle_of_type(
+                    station.st,
+                    StationHadVehicleOfType::HVOT_NONE,
+                );
+                HAD_AT_NEWS.set(None);
                 f.game().road_veh_arrives_at(f.part(), station);
                 assert_eq!(
-                    HAD.get(),
-                    bit.to_underlying(),
+                    base_station_base::had_vehicle_of_type(station.st),
+                    bit,
                     "bus {bus}, road type {road_type:?}"
                 );
-                assert_eq!(ACCESSES.get(), 2, "a read and a store on the first arrival");
+                assert_eq!(HAD_AT_NEWS.get(), Some(bit), "stored before the news");
                 let expected = vec![
                     Effect::News {
                         headline: encoded(headline.base(), &[Param::N(u64::from(STATION.base()))]),
@@ -345,14 +334,13 @@ mod controller {
                     "bus {bus}, road type {road_type:?}, owner {owner:?}"
                 );
 
-                // Visited before: no store, news or event.
-                ACCESSES.set(0);
+                // Visited before: no news or event.
                 f.game().road_veh_arrives_at(f.part(), station);
-                assert_eq!(HAD.get(), bit.to_underlying());
-                assert_eq!(ACCESSES.get(), 1, "only the read on a repeat visit");
+                assert_eq!(base_station_base::had_vehicle_of_type(station.st), bit);
                 assert_eq!(take(), Vec::new());
             }
         }
+        crate::news_func::testing::observe(None);
     }
 
     /// The command that runs the named test alone in a child, with `case` in `var`.
@@ -650,19 +638,6 @@ mod controller {
         // SAFETY: Set for the test's duration, before any entry.
         unsafe { &*BAY.get() }
     }
-    extern "C" fn bay_primary(tile: u32, kind: RoadStopType) -> *mut RoadStop {
-        assert_eq!((tile, kind), (TILE.base(), RoadStopType::Bus));
-        bay().stop
-    }
-    extern "C" fn bay_stops() -> *const crate::road_stop::RoadStopServices {
-        thread_local! {
-            static STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
-                primary: bay_primary,
-                head: crate::test_tables::unreachable2,
-            };
-        }
-        STOPS.with(std::ptr::from_ref)
-    }
     extern "C" fn tick_counter() -> u64 {
         0
     }
@@ -680,7 +655,7 @@ mod controller {
     extern "C" fn goods_entry(
         st: *mut BaseStation,
         cargo: u8,
-    ) -> *const crate::station_base::GoodsEntry {
+    ) -> *const crate::station_base::GoodsEntryShell {
         assert_eq!((st, cargo), (bay().station, 0));
         let front = VehicleRef::of(RECORD.get());
         let payment = front.cargo_payment();
@@ -709,13 +684,6 @@ mod controller {
     extern "C" fn record_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         FAILED_CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
-    extern "C" fn no_cargo(_: *mut BaseStation) -> u64 {
-        0
-    }
-    extern "C" fn no_road_triggers(_: *mut BaseStation) -> u16 {
-        0
-    }
-
     /// `IndividualRoadVehicleController` at the stopping frame of a bus bay
     /// (`roadveh_cmd.cpp:1520-1540`) on a scheduled arrival at the bay's station: it frees
     /// the bay's entrance, sets the entered-stop bit and the last visited station, and
@@ -739,7 +707,7 @@ mod controller {
         let _map = {
             let mut base: Vec<_> = (0..4096)
                 .map(|_| crate::map_func::BaseTileLayout {
-                    kind: 0,
+                    r#type: 0,
                     height: 0,
                     m2: 0,
                     m1: 0,
@@ -757,7 +725,7 @@ mod controller {
                 .collect();
             /* The bus bay of station 55: GFX 0 is a bay, not a drive-through stop. */
             let bay_tile = &mut base[TILE.base() as usize];
-            bay_tile.kind = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
+            bay_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
             bay_tile.m2 = STATION.base();
             extended[TILE.base() as usize].m6 =
                 crate::station_type::StationType::Bus.to_underlying() << 3;
@@ -783,11 +751,7 @@ mod controller {
         let stations = Box::leak(Box::new(stations));
         // Serialized by the game-state test lock; restored below.
         let previous_stations = crate::newgrf_airport::exchange(stations);
-        let roadstops = Box::leak(Box::new(crate::newgrf_roadstop::Services {
-            cached_roadstop_anim_triggers: no_road_triggers,
-            cached_roadstop_cargo_triggers: no_cargo,
-            ..crate::test_tables::ROAD_STOPS
-        }));
+        let roadstops = Box::leak(Box::new(crate::test_tables::ROAD_STOPS));
         let previous_roadstops = crate::newgrf_roadstop::exchange(roadstops);
         let animation = Box::leak(Box::new(crate::test_tables::ANIMATION));
         let previous_animation = crate::animated_tile::exchange(animation);
@@ -796,6 +760,7 @@ mod controller {
         let stop = RoadStop::create(&SHARED, TILE);
         // SAFETY: The fresh stop.
         unsafe { (*stop).status = RoadStopStatusFlags::from_base(0xFF) };
+        base_station_base::set_bus_stops(station, stop);
         let bay_owners = Bay { stop, station };
         BAY.set(&raw const bay_owners);
 
@@ -889,10 +854,6 @@ mod controller {
                 visits,
                 ..*vehicles
             })),
-            shared: Box::leak(Box::new(crate::services::Services {
-                road_stops: bay_stops,
-                ..*f.game().ss
-            })),
             ..*f.leaves
         }));
 
@@ -910,7 +871,10 @@ mod controller {
         f.state().frame = 20;
         BUS.set(true);
         f.state().roadtype = RoadType::ROADTYPE_ROAD;
-        HAD.set(StationHadVehicleOfType::HVOT_BUS.to_underlying());
+        base_station_base::set_had_vehicle_of_type(
+            bay_owners.station,
+            StationHadVehicleOfType::HVOT_BUS,
+        );
         LOADING_STATUS.set(None);
         take();
         crate::window_func::testing::take();
@@ -1111,14 +1075,14 @@ mod controller {
         let _types = DefaultRoadTypes::new();
         const VEHICLE_TILE: TileIndex = TileIndex::from_base(32 + 32 * 64);
         let road = |kind: &mut crate::map_func::BaseTileLayout, m5: u8| {
-            kind.kind = crate::tile_type::TileType::MP_ROAD.to_underlying() << 4;
+            kind.r#type = crate::tile_type::TileType::MP_ROAD.to_underlying() << 4;
             kind.m5 = m5;
         };
         let depot = (crate::road_map::RoadTileType::Depot.to_underlying() << 6)
             | crate::direction_type::DiagDirection::DIAGDIR_SW.to_underlying();
         let mut base: Vec<_> = (0..4096)
             .map(|_| crate::map_func::BaseTileLayout {
-                kind: 0,
+                r#type: 0,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -1177,7 +1141,6 @@ mod controller {
                 settings,
                 movement,
                 depot_index: service_depot_index,
-                road_stops,
                 ..SHARED
             }));
         movement.shared = shared;

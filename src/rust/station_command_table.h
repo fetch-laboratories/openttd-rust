@@ -23,10 +23,8 @@ struct OpenTTDStationCommandServices {
 	bool (*is_name_empty)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(is_name_empty);
 	OpenTTDBaseStation *(*new_station)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_station);
 	const OpenTTDStationLifecycleServices *lifecycle;
-	bool (*road_waypoint)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(road_waypoint);
 	bool (*name_equals)(OpenTTDBaseStation *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(name_equals);
 	void (*set_name)(OpenTTDBaseStation *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(set_name);
-	void (*flip_airport_closed)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(flip_airport_closed);
 	bool (*distant_join)() noexcept OPENTTD_SERVICE_DEFAULT(distant_join);
 	const OpenTTDStationAssociationServices *rail_association;
 	const OpenTTDTrainServices *train;
@@ -41,9 +39,6 @@ struct OpenTTDStationCommandServices {
 	const OpenTTDVehicleServices *vehicle;
 	bool (*stop_on_town_road)() noexcept OPENTTD_SERVICE_DEFAULT(stop_on_town_road);
 	bool (*stop_on_competitor_road)() noexcept OPENTTD_SERVICE_DEFAULT(stop_on_competitor_road);
-	void (*set_stop_head)(OpenTTDBaseStation *, bool, RoadStop *) noexcept OPENTTD_SERVICE_DEFAULT(set_stop_head);
-	OrthogonalTileArea *(*stop_area)(OpenTTDBaseStation *, bool truck) noexcept OPENTTD_SERVICE_DEFAULT(stop_area);
-	void (*clear_stop_area)(OpenTTDBaseStation *, bool) noexcept OPENTTD_SERVICE_DEFAULT(clear_stop_area);
 	void (*make_drive_stop)(uint32_t, uint8_t, uint8_t, uint8_t, uint16_t, uint8_t, uint8_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_drive_stop);
 	void (*make_bay_stop)(uint32_t, uint8_t, uint16_t, uint8_t, uint8_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_bay_stop);
 	void (*set_custom_road_index)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_custom_road_index);
@@ -51,33 +46,18 @@ struct OpenTTDStationCommandServices {
 
 	void (*remove_stop_tile_data)(OpenTTDBaseStation *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(remove_stop_tile_data);
 	void (*close_stop_inspect)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(close_stop_inspect);
-	void (*set_road_waypoint_area)(OpenTTDBaseStation *, OpenTTDStationArea) noexcept OPENTTD_SERVICE_DEFAULT(set_road_waypoint_area);
 	const OpenTTDAircraftLeaves *aircraft;
 	const OpenTTDAirportResolverServices *airport_runtime;
 	uint32_t (*iterator_tile)(TileIterator *) noexcept OPENTTD_SERVICE_DEFAULT(iterator_tile);
 	void (*iterator_next)(TileIterator *) noexcept OPENTTD_SERVICE_DEFAULT(iterator_next);
-	uint32_t (*airport_tile)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile);
-	uint8_t (*airport_type)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_type);
-	Direction (*airport_rotation)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_rotation);
 	bool (*airport_airplanes)(const AirportFTAClass *) noexcept OPENTTD_SERVICE_DEFAULT(airport_airplanes);
-	void (*set_airport_details)(OpenTTDBaseStation *, uint8_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_airport_details);
 	void (*make_airport)(uint32_t, uint8_t, uint16_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_airport);
-	OrthogonalTileArea *(*airport_area)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_area);
 
 	void (*town_view_dirty)(const Town *) noexcept OPENTTD_SERVICE_DEFAULT(town_view_dirty);
-	void (*delete_airport_storage)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(delete_airport_storage);
-	void (*clear_airport)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(clear_airport);
 	const OpenTTDClearServices *clear;
 	const OpenTTDWaterRestorationServices *restoration;
-	void (*set_ship_area)(OpenTTDBaseStation *, OpenTTDStationArea) noexcept OPENTTD_SERVICE_DEFAULT(set_ship_area);
-	OrthogonalTileArea *(*ship_station_area)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(ship_station_area);
-	void (*docking_clear)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(docking_clear);
-	OrthogonalTileArea *(*docking_area)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(docking_area);
 	void (*make_dock)(uint32_t, uint8_t, uint16_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_dock);
 	void (*make_oilrig)(uint32_t, uint16_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_oilrig);
-	void (*set_airport_kind_rotation)(OpenTTDBaseStation *, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_airport_kind_rotation);
-	Industry *(*associated_industry)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(associated_industry);
-	void (*set_associated_industry)(OpenTTDBaseStation *, Industry *) noexcept OPENTTD_SERVICE_DEFAULT(set_associated_industry);
 	bool (*autoslope_axis)(uint32_t, int32_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(autoslope_axis);
 	void (*station_list_classes_invalidate)() noexcept OPENTTD_SERVICE_DEFAULT(station_list_classes_invalidate);
 	void (*clear_cached_name)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(clear_cached_name);
@@ -85,8 +65,6 @@ struct OpenTTDStationCommandServices {
 	void (*make_buoy)(uint32_t, uint16_t, WaterClass) noexcept OPENTTD_SERVICE_DEFAULT(make_buoy);
 	void (*make_rail_waypoint)(uint32_t, uint8_t, uint16_t, uint8_t, uint8_t, RailType) noexcept OPENTTD_SERVICE_DEFAULT(make_rail_waypoint);
 	OpenTTDBaseStation *(*new_waypoint)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_waypoint);
-	OrthogonalTileArea *(*road_waypoint_tile_area)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(road_waypoint_tile_area);
-	void (*set_road_waypoint)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(set_road_waypoint);
 
 };
 #endif /* RUST_STATION_COMMAND_TABLE_H */

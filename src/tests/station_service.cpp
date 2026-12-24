@@ -192,8 +192,7 @@ TEST_CASE("Station service - scalar ABI layouts")
 }
 TEST_CASE("Station service - goods state conversion reads canonical status")
 {
-	OpenTTDStationCargo cargo{};
-	GoodsEntry goods(&cargo);
+	OpenTTDGoodsEntry goods{};
 	for (uint16_t status = 0; status <= UINT8_MAX; ++status) {
 		goods.status = GoodsEntry::States(static_cast<uint8_t>(status));
 		uint8_t expected = 0;
@@ -201,8 +200,8 @@ TEST_CASE("Station service - goods state conversion reads canonical status")
 		if (goods.status.Test(GoodsEntry::State::LastMonth))       SetBit(expected, 1);
 		if (goods.status.Test(GoodsEntry::State::CurrentMonth))    SetBit(expected, 2);
 		if (goods.status.Test(GoodsEntry::State::AcceptedBigtick)) SetBit(expected, 3);
-		CHECK(cargo.status == status);
-		CHECK(goods.ConvertState() == expected);
+		CHECK(goods.status.base() == status);
+		CHECK(openttd_rust_goods_convert_state(goods.status.base()) == expected);
 	}
 }
 
@@ -218,8 +217,8 @@ TEST_CASE("Station service - direct prepare preserves native frames and same-own
 	std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> owner(openttd_rust_base_station_new(), openttd_rust_base_station_delete);
 	StationLoadingProbe probe{owner.get(), 0};
 	_station_loading_probe = &probe;
-	auto *cargo = openttd_rust_station_service_cargo(owner.get(), 0);
-	cargo->status = 2;
+	auto *cargo = &owner->goods[0];
+	cargo->status = GoodsEntry::State::Rating;
 	cargo->rating = 1;
 	/* Only the services this vehicle reaches are set; the semantic harness
 	 * covers their order, this covers the goods entry and owner reentry. */
@@ -251,7 +250,7 @@ TEST_CASE("Station service - direct prepare preserves native frames and same-own
 		CHECK(static_cast<const void *>(ge) == &_station_loading_probe->goods);
 		CHECK(openttd_rust_station_queue_size(_station_loading_probe->owner) == 1);
 		openttd_test_station_modify_rating(_station_loading_probe->owner, 5);
-		CHECK(openttd_rust_station_service_cargo(_station_loading_probe->owner, 0)->rating == 6);
+		CHECK(_station_loading_probe->owner->goods[0].rating == 6);
 		_station_loading_probe->staged = true;
 		return nullptr;
 	};
@@ -287,13 +286,12 @@ TEST_CASE("Station service - direct prepare preserves native frames and same-own
 TEST_CASE("Station service - stable aliases, ordered queue and replacement")
 {
 	auto *owner = openttd_rust_base_station_new();
-	auto *fields = openttd_rust_station_service_fields(owner);
-	auto *cargo = openttd_rust_station_service_cargo(owner, 63);
+	auto *cargo = &owner->goods[63];
 	CHECK(owner->delete_ctr == 0);
-	CHECK(fields->time_since_load == 255);
-	CHECK(fields->time_since_unload == 255);
-	CHECK(fields->last_vehicle_type == 255);
-	CHECK(fields->always_accepted == 0);
+	CHECK(owner->time_since_load == 255);
+	CHECK(owner->time_since_unload == 255);
+	CHECK(owner->last_vehicle_type == 255);
+	CHECK(owner->always_accepted == 0);
 	CHECK(cargo->rating == 175);
 	CHECK(cargo->time_since_pickup == 255);
 	CHECK(cargo->last_age == 255);
@@ -303,8 +301,6 @@ TEST_CASE("Station service - stable aliases, ordered queue and replacement")
 	for (size_t i = 0; i < 128; ++i) openttd_rust_station_queue_push(owner, &first);
 	openttd_rust_station_queue_push(owner, &second);
 	openttd_rust_station_queue_push(owner, &first);
-	CHECK(fields == openttd_rust_station_service_fields(owner));
-	CHECK(cargo == openttd_rust_station_service_cargo(owner, 63));
 	CHECK(cargo->rating == 1);
 	CHECK(owner->delete_ctr == 7);
 	auto *entry = openttd_rust_station_queue_erase_node(owner, openttd_rust_station_queue_first(owner));
@@ -317,7 +313,7 @@ TEST_CASE("Station service - stable aliases, ordered queue and replacement")
 	CHECK(openttd_rust_station_queue_size(owner) == 0);
 	openttd_rust_base_station_delete(owner);
 	owner = openttd_rust_base_station_new();
-	CHECK(openttd_rust_station_service_cargo(owner, 63)->rating == 175);
+	CHECK(owner->goods[63].rating == 175);
 	CHECK(owner->delete_ctr == 0);
 	openttd_rust_base_station_delete(owner);
 }
@@ -419,8 +415,8 @@ TEST_CASE("Station service - indexed shells, retirement and pool reuse")
 	st->Record().owner = OWNER_NONE;
 	openttd_test_station_insert(&GetRustSharedServices(), st->record);
 	StationID id = st->index;
-	st->goods[63].rating = 1;
-	st->goods[63].amount_fract = 255;
+	st->Record().goods[63].rating = 1;
+	st->Record().goods[63].amount_fract = 255;
 	st->Record().delete_ctr = 7;
 	const auto old_counter = TimerGameTick::counter;
 	const auto old_mode = _game_mode;
@@ -436,19 +432,19 @@ TEST_CASE("Station service - indexed shells, retirement and pool reuse")
 	CHECK((slots->slots[id.base()].shell == st && slots->slots[id.base()].record == &st->Record()));
 	CHECK((st->Record().shell == st && st->Record().index == id));
 	CHECK(st->Record().delete_ctr == 0);
-	CHECK(st->goods[63].rating == 175);
-	CHECK(st->goods[63].amount_fract == 0);
+	CHECK(st->Record().goods[63].rating == 175);
+	CHECK(st->Record().goods[63].amount_fract == 0);
 	CHECK(st->loading_vehicles.empty());
-	CHECK(st->time_since_load == 255);
+	CHECK(st->Record().time_since_load == 255);
 	auto *indexed = new (StationID(17)) Station(TileIndex(2));
 	CHECK(indexed->index == StationID(17));
-	CHECK(indexed->goods[0].time_since_pickup == 255);
-	CHECK(indexed->last_vehicle_type == VEH_INVALID);
+	CHECK(indexed->Record().goods[0].time_since_pickup == 255);
+	CHECK(indexed->Record().last_vehicle_type == VEH_INVALID);
 	auto *waypoint = new (StationID(19)) Waypoint(TileIndex(3));
 	CHECK(waypoint->Record().delete_ctr == 0);
 	CHECK(slots->slots[17].record == &indexed->Record());
 	CHECK(slots->slots[19].record == &waypoint->Record());
-	indexed->goods[0].last_speed = 255;
+	indexed->Record().goods[0].last_speed = 255;
 	_station_pool.CleanPool(); // Derived cleanup early returns still drop owners.
 	CHECK((slots->slots.empty() && slots->items == 0 && !slots->cleaning));
 	openttd_rust_station_rebuild_index(&GetRustSharedServices());

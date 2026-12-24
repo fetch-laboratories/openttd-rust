@@ -279,25 +279,6 @@ extern "C" fn owner() -> u8 {
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     VEHICLES.with_borrow(|all| all.iter().copied().find(|v| v.index().base() >= from))
 }
-extern "C" fn any_stop(
-    _: u32,
-    _: crate::station_type::RoadStopType,
-) -> *mut crate::roadstop_base::RoadStop {
-    STOP.get()
-}
-extern "C" fn any_stops(
-    _: *mut crate::base_station_base::BaseStation,
-    _: bool,
-) -> *mut crate::roadstop_base::RoadStop {
-    STOP.get()
-}
-extern "C" fn road_stops() -> *const crate::road_stop::RoadStopServices {
-    static STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
-        primary: any_stop,
-        head: any_stops,
-    };
-    &raw const STOPS
-}
 fn drain() -> Vec<String> {
     LOG.with_borrow_mut(std::mem::take)
 }
@@ -615,6 +596,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
     let _cargo = tables::passengers_and_mail();
     let mut map = crate::map_func::fixture::TestMap::new(6, 6);
     map.fill_tile_type(crate::tile_type::TileType::MP_STATION);
+    map.set_m2(TILE, STATION.base());
     let mut stations = TestStations::new();
     let station = stations.add(STATION, |_| ());
     let companies = TestCompanies::new().leak();
@@ -628,12 +610,12 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
             local_company: owner,
             map: crate::map_func::fixture::statics(),
             random: tables::random_max,
-            road_stops,
             station_pool: stations.slot(),
             ..tt::SHARED
         },
     );
     build_drive_through(shared);
+    crate::base_station_base::set_bus_stops(station, STOP.get());
 
     let front = vehicle(road, FRONT);
     let part = vehicle(road, PART);

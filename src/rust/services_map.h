@@ -18,9 +18,6 @@
 #include "../station_map.h"
 #include "../tunnel_map.h"
 
-inline uint RustClosestWaterDistance(uint32_t tile, bool water) noexcept { return GetClosestWaterDistance(TileIndex(tile), water); }
 inline uint8_t SharedTileType(uint32_t tile) noexcept { return GetTileType(TileIndex{tile}); }
 
-/* Retain the existing orders-table carrier while sharing the typed leaves. */
-inline void RustCountLandTiles() noexcept { Map::CountLandTiles(); }
 #endif

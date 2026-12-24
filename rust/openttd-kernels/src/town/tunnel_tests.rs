@@ -184,7 +184,7 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
                 m8: 0,
             });
             base.resize_with(1 << 20, || crate::map_func::BaseTileLayout {
-                kind: TileType::MP_CLEAR.to_underlying() << 4,
+                r#type: TileType::MP_CLEAR.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -194,7 +194,7 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
             });
         }
         for index in written.drain(..) {
-            base[index as usize].kind = TileType::MP_CLEAR.to_underlying() << 4;
+            base[index as usize].r#type = TileType::MP_CLEAR.to_underlying() << 4;
             base[index as usize].m5 = 0;
             extended[index as usize].m6 = 0;
         }
@@ -202,7 +202,7 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
             let Some(fields) = base.get_mut(index as usize) else {
                 continue;
             };
-            fields.kind = tile.kind.to_underlying() << 4;
+            fields.r#type = tile.kind.to_underlying() << 4;
             if tile.kind == TileType::MP_ROAD {
                 let road_tile_type = if tile.stop == 3 {
                     crate::road_map::RoadTileType::Depot

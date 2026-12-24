@@ -198,7 +198,7 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	_station_kdtree.Insert(station->index);
 #endif
 	FIXTURE_FIELD(station, town) = town; FIXTURE_FIELD(station, owner) = OWNER_NONE;
-		station->goods[cargo].status = GoodsEntry::States{states[stations.size()]};
+		FIXTURE_FIELD(station, goods)[cargo].status = GoodsEntry::States{states[stations.size()]};
 		FIXTURE_FIELD(station, rect).BeforeAddTile(near, StationRect::ADD_FORCE);
 		MakeRailStation(near, OWNER_NONE, station->index, AXIS_X, 0, RAILTYPE_RAIL);
 		FIXTURE_FIELD(station, train_station) = TileArea(near, 1, 1); FIXTURE_FIELD(station, facilities).Set(StationFacility::Train);

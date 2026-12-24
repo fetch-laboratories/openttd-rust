@@ -37,7 +37,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(aircraft_cmd) \
 	X(cargopacket) \
 	X(roadveh_cmd) \
-	X(roadstop) \
 	X(services) \
 	X(vehicle_services) \
 	X(ground_physics) \

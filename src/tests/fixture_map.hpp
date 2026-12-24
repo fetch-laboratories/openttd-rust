@@ -5,36 +5,39 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file fixture_map.hpp Canonical map statics for native protocol fixtures. */
+/** @file fixture_map.hpp A map record of its own for native protocol fixtures. */
 #ifndef TESTS_FIXTURE_MAP_HPP
 #define TESTS_FIXTURE_MAP_HPP
 #include "../rust/services_ffi.h"
 
-/* Fixture stand-in for the canonical map statics; a zero size is an empty
- * allocation, from which no tile is read. Shared tables hold its address, so it
- * neither moves nor copies. */
+/* Fixture stand-in for the game's map; a zero size is an empty allocation, from
+ * which no tile is read. Every tile counts as land. Shared tables hold the
+ * record's address, so it neither moves nor copies. */
 struct OpenTTDFixtureMap {
 	std::unique_ptr<TileBaseStorage[]> base;
 	std::unique_ptr<TileExtendedStorage[]> extended;
-	uint32_t size = 0;
-	uint32_t log_x = 0;
-	uint32_t log_y = 0;
-	OpenTTDMapStatics statics{
-		.base = &this->base,
-		.extended = &this->extended,
-		.size = &this->size,
-		.log_x = &this->log_x,
-		.log_y = &this->log_y,
-		.assertions = true,
-	};
-	explicit OpenTTDFixtureMap(uint32_t log_x, uint32_t size = 0) : base(std::make_unique<TileBaseStorage[]>(size)), extended(std::make_unique<TileExtendedStorage[]>(size)), size(size), log_x(log_x), log_y(size == 0 ? log_x : std::countr_zero(size) - log_x) {}
+	mutable OpenTTDMapStorage statics{};
+	uint32_t &size = this->statics.size;
+	uint32_t &log_x = this->statics.log_x;
+	uint32_t &log_y = this->statics.log_y;
+	explicit OpenTTDFixtureMap(uint32_t log_x, uint32_t size = 0) { this->Resize(log_x, size); }
 	void Resize(uint32_t log_x, uint32_t size)
 	{
 		this->base = std::make_unique<TileBaseStorage[]>(size);
 		this->extended = std::make_unique<TileExtendedStorage[]>(size);
-		this->size = size;
-		this->log_x = log_x;
-		this->log_y = size == 0 ? log_x : std::countr_zero(size) - log_x;
+		const uint32_t log_y = size == 0 ? log_x : std::countr_zero(size) - log_x;
+		this->statics = {
+			.base = this->base.get(),
+			.extended = this->extended.get(),
+			.log_x = log_x,
+			.log_y = log_y,
+			.size_x = 1U << log_x,
+			.size_y = 1U << log_y,
+			.size = size,
+			.tile_mask = size - 1,
+			.initial_land_count = size,
+			.assertions = true,
+		};
 	}
 	OpenTTDFixtureMap(const OpenTTDFixtureMap &) = delete;
 	OpenTTDFixtureMap &operator=(const OpenTTDFixtureMap &) = delete;

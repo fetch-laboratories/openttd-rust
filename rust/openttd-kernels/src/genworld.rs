@@ -235,8 +235,6 @@ pub struct WorldServices {
     pub busy: extern "C" fn(bool),
     /// `CloseAllNonVitalWindows`.
     pub close_windows: extern "C" fn(),
-    /// `Map::CountLandTiles`.
-    pub count_land: extern "C" fn(),
     /// `_network_dedicated`.
     pub dedicated: extern "C" fn() -> bool,
     /// `_exit_game`.
@@ -508,13 +506,13 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
 
             // SAFETY: The module's contract.
             unsafe { landscape_generation::convert_ground_tiles_into_water_tiles(s.landscape) };
-            (s.count_land)();
+            crate::map_func::World::new(parent.shared()).count_land_tiles();
             world.increase_generating_world_progress(GenWorldProgress::GWP_OBJECT)?;
 
             settings.set_snow_line_height(DEF_SNOWLINE_HEIGHT);
         } else {
             generate_clear_tile(&world)?;
-            (s.count_land)();
+            crate::map_func::World::new(parent.shared()).count_land_tiles();
 
             /* Only generate towns, tree and industries in newgame mode. */
             if crate::session::game_mode() != GameMode::GM_EDITOR {
@@ -1005,7 +1003,6 @@ crate::abi::layouts! {
         advance_tick,
         busy,
         close_windows,
-        count_land,
         dedicated,
         exit_game,
         hide_windows,

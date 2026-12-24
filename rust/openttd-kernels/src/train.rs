@@ -2341,18 +2341,12 @@ impl Game<'_> {
 
         /* check if a train ever visited this station before */
         let st = self.station_get(station);
-        // SAFETY: A live station resolved in this serialized entry; one byte-sized load.
-        let had = StationHadVehicleOfType::from_underlying(unsafe {
-            *(self.services.station_had_vehicle_of_type_field)(st)
-        });
+        let had = base_station_base::had_vehicle_of_type(st);
         if had & StationHadVehicleOfType::HVOT_TRAIN == StationHadVehicleOfType::HVOT_NONE {
-            // SAFETY: As above; one byte-sized read-modify-write.
-            unsafe {
-                let field = (self.services.station_had_vehicle_of_type_field)(st);
-                *field = (StationHadVehicleOfType::from_underlying(*field)
-                    | StationHadVehicleOfType::HVOT_TRAIN)
-                    .to_underlying();
-            }
+            base_station_base::set_had_vehicle_of_type(
+                st,
+                had | StationHadVehicleOfType::HVOT_TRAIN,
+            );
             add_vehicle_news_item(
                 &get_encoded_string(
                     STR_NEWS_FIRST_TRAIN_ARRIVAL,

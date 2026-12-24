@@ -66,6 +66,7 @@ use crate::sprites::{
     SPR_SUB_SMALL_SW, SPR_UFO_HARVESTER, SPR_UFO_SMALL_SCOUT, SPR_UFO_SMALL_SCOUT_DARKER,
     SPR_XCOM_SKYRANGER,
 };
+use crate::station_base::Airport;
 use crate::station_type::StationID;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
@@ -583,7 +584,6 @@ fn increment_tick_counter(v: VehicleRef) -> u8 {
     clippy::many_single_char_names,
     reason = "DisasterTick_Zeppeliner's v, x, y, z and r"
 )]
-#[allow(unsafe_code)]
 fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
     increment_tick_counter(v.v);
     let world = t.world();
@@ -638,12 +638,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
     }
 
     if world.is_valid_tile(v.v.tile()) && world.is_airport_tile(v.v.tile()) {
-        // SAFETY: `Station::GetByTile` of an airport tile is its live station; nothing runs
-        // during the update.
-        unsafe {
-            t.aircraft()
-                .airport_blocks_set(station_get_by_tile(t, v.v.tile()), zeppeliner_runway());
-        }
+        Airport::add_blocks(station_get_by_tile(t, v.v.tile()), zeppeliner_runway());
     }
 
     if v.state() > 2 {
@@ -653,8 +648,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
 
         if world.is_valid_tile(v.v.tile()) && world.is_airport_tile(v.v.tile()) {
             let st = station_get_by_tile(t, v.v.tile());
-            // SAFETY: As above.
-            unsafe { t.aircraft().airport_blocks_reset(st, zeppeliner_runway()) };
+            Airport::reset_blocks(st, zeppeliner_runway());
             crate::ai::new_event(
                 world.owner(v.v.tile()),
                 &ScriptEvent::disaster_zeppeliner_cleared(base_station_base::index(st)),
@@ -1360,11 +1354,11 @@ fn disaster_zeppeliner_init(t: &Tables<'_>) {
     let mut x = (map.tile_x(t.random_tile(&world)) * TILE_SIZE + TILE_SIZE / 2) as i32;
 
     for station in Station::iterate(t.shared) {
-        if t.aircraft().airport_tile(station) != TileIndex::INVALID_TILE
-            && (t.aircraft().airport_type(station) == AirportTypes::AT_SMALL
-                || t.aircraft().airport_type(station) == AirportTypes::AT_LARGE)
+        if Airport::tile(station) != TileIndex::INVALID_TILE
+            && (Airport::r#type(station) == AirportTypes::AT_SMALL.to_underlying()
+                || Airport::r#type(station) == AirportTypes::AT_LARGE.to_underlying())
         {
-            x = ((map.tile_x(t.aircraft().airport_tile(station)) + 2) * TILE_SIZE) as i32;
+            x = ((map.tile_x(Airport::tile(station)) + 2) * TILE_SIZE) as i32;
             break;
         }
     }

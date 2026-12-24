@@ -80,7 +80,6 @@
 #include "rust/vehicle_maintenance_ffi.h"
 #include "rust/vehicle_services.h"
 #include "abi-includes.inc"
-#include "rust/tile_type_access.hpp"
 #include "tests/abi_layout.hpp"
 
 #include <algorithm>
@@ -154,7 +153,6 @@ static void Calls()
 		/* TileXY(32, 32) on a 64x64 map is 32 tiles from every edge. */
 		const OpenTTDFixtureMap map{6, 64 * 64};
 		shared.map = &map.statics;
-		shared.map_max_y = []() noexcept -> uint32_t { return 63; };
 		Town *town = openttd_rust_town_new_at(TownID::End().base() - 1);
 		CHECK(town != nullptr && town->index.base() == TownID::End().base() - 1);
 		town->xy = TileIndex{2080};
