@@ -218,14 +218,6 @@ pub struct Map {
     pub size_y: u32,
     pub landscape: u8,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FarmTile {
-    pub kind: u8,
-    pub snow: u8,
-    pub ground: u8,
-    pub grown: u8,
-}
 crate::abi::service_table! {
     fn abi_service_table;
     /// Typed `noexcept` C++ services. Each is a world leaf;
@@ -235,10 +227,7 @@ crate::abi::service_table! {
         pub construction: *const ConstructionServices,
         pub directory_dirty: unsafe extern "C" fn(u8),
         pub environment: *const crate::services::EnvironmentServices,
-        pub farm_tile: unsafe extern "C" fn(u32) -> FarmTile,
-        pub fence_wanted: unsafe extern "C" fn(u32, u8) -> bool,
         pub harvest: unsafe extern "C" fn(u32),
-        pub make_field: unsafe extern "C" fn(u32, u8, u8, u16),
         pub resolver: *const resolver::ResolverServices,
         pub restore_company: unsafe extern "C" fn(u8),
         pub scale_cargo: unsafe extern "C" fn(u32) -> u32,
@@ -625,13 +614,7 @@ fn trigger_industry_tick(i: *mut Industry, svc: &Services) {
     let size_x = svc.shared().map().size_x();
     // SAFETY: The caller's live industry; `resolver().lifecycle()` lives for the process.
     unsafe {
-        trigger_industry_randomisation(
-            i,
-            IndustryRandomTrigger::IndustryTick,
-            size_x,
-            svc,
-            svc.resolver().lifecycle(),
-        );
+        trigger_industry_randomisation(i, IndustryRandomTrigger::IndustryTick, size_x, svc);
         trigger_industry_animation(i, IndustryAnimationTrigger::IndustryTick, size_x, svc);
     }
 }
@@ -2013,7 +1996,6 @@ pub(crate) unsafe fn trigger_industry_production(i: *mut Industry, services: &Se
             IndustryRandomTrigger::CargoReceived,
             services.shared().map().size_x(),
             services,
-            services.resolver().lifecycle(),
         );
         trigger_industry_animation(
             i,
@@ -2449,14 +2431,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryTileServices" ["industry"] => crate::industry::TileServices {
         shared,
-        set_gfx,
-        animation_loop,
-        set_animation_loop,
-        construction_counter,
-        construction_stage,
-        completed,
-        set_completed,
-        reset_construction,
         toffee_offset,
         resolver,
     };
@@ -2482,10 +2456,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryConstructionServices" ["industry"] => crate::industry::ConstructionServices {
         clear_tile,
-        make_industry,
-        set_construction_counter,
-        set_construction_stage,
-        translated_gfx,
     };
     "OpenTTDIndustryGenerationServices" ["industry"] => crate::industry::GenerationServices {
         environment,
@@ -2495,22 +2465,12 @@ crate::abi::layouts! {
     "OpenTTDIndustryLifecycleServices" ["industry"] => crate::industry::LifecycleServices {
         restoration,
         subsidies,
-        random_triggers,
-        set_random_triggers,
-        random_bits,
-        set_random_bits,
 
     };
     "OpenTTDIndustryMap" ["industry"] => Map {
         size_x,
         size_y,
         landscape,
-    };
-    "OpenTTDIndustryFarmTile" ["industry"] => FarmTile {
-        kind => type,
-        snow,
-        ground,
-        grown,
     };
 }
 
@@ -2814,7 +2774,6 @@ mod production_policy_tests {
             shared,
             lifecycle: ptr::null(),
             tile: ptr::null(),
-            clean_gfx: unreachable1,
             unhandled: unreachable4,
             existing_town: unreachable1,
             make_town: unreachable3,

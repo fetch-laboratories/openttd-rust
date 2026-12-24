@@ -60,10 +60,6 @@ pub struct WaterCommandServices {
     pub command: *const CommandServices,
     /// The command result table.
     pub cost: *const CommandCostServices,
-    /// `MakeShipDepot(t, o, did, part, a, original_water_class)`.
-    pub make_depot: extern "C" fn(u32, u8, u16, DepotPart, Axis, WaterClass),
-    /// `MakeLock(t, o, d, wc_lower, wc_upper, wc_middle)`.
-    pub make_lock: extern "C" fn(u32, u8, DiagDirection, WaterClass, WaterClass, WaterClass),
     /// The rail command table, for the orders table a depot's deletion takes.
     pub rail: *const RailCommandServices,
     /// The restored water classes' map writers.
@@ -1268,8 +1264,6 @@ crate::abi::layouts! {
     "OpenTTDWaterCommandServices" ["common"] => WaterCommandServices {
         command,
         cost,
-        make_depot,
-        make_lock,
         rail,
         restoration,
         shared,

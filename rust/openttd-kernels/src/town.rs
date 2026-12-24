@@ -881,14 +881,11 @@ pub unsafe extern "C" fn openttd_rust_town_authority_remove(
 #[derive(Clone, Copy)]
 pub struct Leaves {
     pub shared: *const Services,
-    pub map_log_x: extern "C" fn() -> u32,
     pub environment: crate::services::EnvironmentServices,
     pub climate: extern "C" fn() -> u8,
     pub road_info: extern "C" fn(u8) -> RoadChoice,
     pub terraform_price: extern "C" fn() -> i64,
-    pub set_road_town: extern "C" fn(u32, u32),
     pub exchange_company: extern "C" fn(u32) -> u32,
-    pub make_house: extern "C" fn(u32, u32, u32, u32),
 
     /// `Town::UpdateVirtCoord`: resize the sign (label) of the town after it changes.
     pub update_virt: extern "C" fn(*mut Town),
@@ -3305,16 +3302,13 @@ crate::abi::layouts! {
 
     "OpenTTDTownLeaves" ["probe"] => crate::town::Leaves {
         shared,
-        map_log_x,
 
         environment,
         climate,
 
         road_info,
         terraform_price,
-        set_road_town,
         exchange_company,
-        make_house,
 
         update_virt,
         build_bridge,

@@ -112,15 +112,9 @@ pub struct LoopSettings {
 /// aborted; C++ then holds the exception and rethrows it after the entry returns.
 #[repr(C)]
 pub struct TreeServices {
-    pub add_count: extern "C" fn(u32, i32),
-    pub add_growth: extern "C" fn(u32, i32),
     pub cos: extern "C" fn(f32) -> f32,
-    pub make_clear: extern "C" fn(u32, u8, u32),
-    pub make_tree: extern "C" fn(u32, u8, u32, u8, u8, u32),
     pub progress: extern "C" fn() -> bool,
     pub progress_total: extern "C" fn(u32) -> bool,
-    pub set_ground_density: extern "C" fn(u32, u8, u32),
-    pub set_growth: extern "C" fn(u32, u8),
     pub sin: extern "C" fn(f32) -> f32,
 }
 
@@ -1561,15 +1555,9 @@ pub unsafe extern "C" fn openttd_rust_trees_cmd_plant(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTreeServices" ["probe"] => crate::trees::TreeServices {
-        add_count,
-        add_growth,
         cos,
-        make_clear,
-        make_tree,
         progress,
         progress_total,
-        set_ground_density,
-        set_growth,
         sin,
     };
     "OpenTTDTreeLoopSettings" ["probe"] => LoopSettings {

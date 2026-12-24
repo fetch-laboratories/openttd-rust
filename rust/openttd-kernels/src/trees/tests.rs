@@ -19,14 +19,40 @@ pub(crate) enum Event {
     Draw,
     Progress,
     Total(u32),
-    Write(&'static str, u32),
-    Dirty(u32),
-    Zone(u32, u8),
+    /// `MarkTileDirtyByTile`, with the tile's fields at the call: every write to the tile that
+    /// the original makes before it is in the map, and none that it makes after.
+    Dirty(u32, Fields),
     Sound(u16),
     Assert,
     Error(u32),
     Expense(u8, i64),
     Authority(u32),
+}
+
+/// The fields of a tile that the tree and clear writers store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Fields {
+    pub(crate) kind: TileType,
+    pub(crate) zone: TropicZone,
+    pub(crate) m2: u16,
+    pub(crate) m3: u8,
+    pub(crate) m5: u8,
+}
+/// The fields `MakeTree` stores, in a `TROPICZONE_NORMAL` tile.
+fn tree_fields(
+    r#type: TreeType,
+    count: u8,
+    growth: TreeGrowthStage,
+    ground: TreeGround,
+    density: u16,
+) -> Fields {
+    Fields {
+        kind: TileType::MP_TREES,
+        zone: TropicZone::TROPICZONE_NORMAL,
+        m2: (u16::from(ground.to_underlying()) << 6) | (density << 4),
+        m3: r#type.to_underlying(),
+        m5: ((count - 1) << 6) | growth.to_underlying(),
+    }
 }
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
@@ -39,7 +65,6 @@ thread_local! {
         const { RefCell::new(std::collections::VecDeque::new()) };
     static PROGRESS: Cell<usize> = const { Cell::new(0) };
     static ABORT_AT: Cell<usize> = const { Cell::new(0) };
-    static PLANTED_GROUND: Cell<Option<u8>> = const { Cell::new(None) };
     /// The finance table's company pool: company 0 while a test gives it finances.
     static FINANCE_POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
     /// The shared table's company pool: company 0 while a test makes it valid.
@@ -47,7 +72,7 @@ thread_local! {
     static CLIMATE: Cell<u8> = const { Cell::new(0) };
     static PLACER: Cell<u8> = const { Cell::new(1) };
     static EXTRA: Cell<u8> = const { Cell::new(2) };
-    static FREEFORM: Cell<bool> = const { Cell::new(true) };
+    static FREEFORM: Cell<bool> = const { Cell::new(false) };
     static HEIGHT_LIMIT: Cell<u8> = const { Cell::new(15) };
     static AUTHORITY: Cell<u8> = const { Cell::new(20) };
     static SNOW_LINE: Cell<u8> = const { Cell::new(4) };
@@ -60,8 +85,8 @@ pub(crate) fn events() -> Vec<Event> {
     LOG.with_borrow_mut(std::mem::take)
 }
 
-/// A 64x64 (or larger) map of real tile bytes. The tree and clear writer mocks store
-/// the fields `tree_map.h` and `clear_map.h` store.
+/// A 64x64 (or larger) map of real tile bytes, whose northern edges are playable: freeform
+/// edges are off unless a test sets them.
 pub(crate) struct TestMap {
     _map: crate::map_func::fixture::TestMap,
 }
@@ -78,7 +103,6 @@ pub(crate) fn install(log_x: u32, kind: TileType, assertions: bool) -> TestMap {
     PROGRESS.set(0);
     ABORT_AT.set(0);
     RANDOM.set(0);
-    PLANTED_GROUND.set(None);
     TestMap { _map: map }
 }
 #[expect(
@@ -89,13 +113,21 @@ fn edit(tile: TileIndex, f: impl FnOnce(&mut BaseTileLayout)) {
     // SAFETY: The installed test map; no other reference to the tile is live.
     f(unsafe { &mut *BASE.get().add(tile.base() as usize) });
 }
+/// The tile's present fields.
 #[expect(
     unsafe_code,
     reason = "offsets and dereferences the installed test map base pointer"
 )]
-fn byte(tile: TileIndex, f: impl FnOnce(&BaseTileLayout) -> u8) -> u8 {
+pub(crate) fn fields(tile: TileIndex) -> Fields {
     // SAFETY: As `edit`.
-    f(unsafe { &*BASE.get().add(tile.base() as usize) })
+    let b = unsafe { &*BASE.get().add(tile.base() as usize) };
+    Fields {
+        kind: TileType::from_underlying(b.r#type >> 4),
+        zone: TropicZone::from_underlying(b.r#type & 3),
+        m2: b.m2,
+        m3: b.m3,
+        m5: b.m5,
+    }
 }
 fn set_type(b: &mut BaseTileLayout, kind: TileType) {
     b.r#type = (kind.to_underlying() << 4) | (b.r#type & 0x0f);
@@ -122,10 +154,10 @@ pub(crate) fn tree(
     });
 }
 fn tree_ground(tile: TileIndex) -> TreeGround {
-    TreeGround::from_underlying(byte(tile, |b| u8::try_from((b.m2 >> 6) & 7).unwrap()))
+    TreeGround::from_underlying(u8::try_from((fields(tile).m2 >> 6) & 7).unwrap())
 }
 pub(crate) fn growth(tile: TileIndex) -> TreeGrowthStage {
-    TreeGrowthStage::from_underlying(byte(tile, |b| b.m5 & 7))
+    TreeGrowthStage::from_underlying(fields(tile).m5 & 7)
 }
 
 extern "C" fn random(_: *mut c_void) -> u32 {
@@ -143,16 +175,7 @@ extern "C" fn random(_: *mut c_void) -> u32 {
 /// What `random` writes when it serves the last queued draw.
 const DRAWN: &str = "trees test: last queued draw served";
 extern "C" fn dirty(tile: u32) {
-    log(Event::Dirty(tile));
-}
-extern "C" fn set_zone(tile: u32, zone: u8) {
-    log(Event::Zone(tile, zone));
-}
-extern "C" fn make_shore(tile: u32) {
-    log(Event::Write("shore", tile));
-}
-extern "C" fn make_snow(tile: u32, _: u32) {
-    log(Event::Write("snow", tile));
+    log(Event::Dirty(tile, fields(TileIndex::from_base(tile))));
 }
 extern "C" fn sound(_: u32, id: u16) {
     log(Event::Sound(id));
@@ -196,19 +219,9 @@ extern "C" fn company_identity() -> *const crate::company_identity::Services {
     }
     IDENTITY.with(|i| *i)
 }
-extern "C" fn clear_square(tile: u32, _: crate::clear_map::ClearGround, _: u32) {
-    log(Event::Write("clear_square", tile));
-}
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
-    thread_local! { static WATER: crate::water::WaterServices = {
-        let mut water = crate::water::fixture();
-        water.clear = Box::leak(Box::new(crate::ground::ClearServices {
-            make_clear: clear_square,
-            ..crate::test_tables::CLEAR_GROUND
-        }));
-        water
-    }; }
+    thread_local! { static WATER: crate::water::WaterServices = crate::water::fixture(); }
     WATER.with(std::ptr::from_ref)
 }
 /// Log the authority window's invalidations.
@@ -242,9 +255,6 @@ pub(crate) fn shared() -> &'static Services {
             ..crate::test_tables::MOVEMENT
         })),
         mark_dirty: dirty,
-        set_tropic_zone: set_zone,
-        make_shore,
-        make_snow,
         play_sound: sound,
         water_services,
         tick_counter,
@@ -256,68 +266,6 @@ pub(crate) fn shared() -> &'static Services {
 
 extern "C" fn trig(value: f32) -> f32 {
     value
-}
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "MakeTree's uint count and density in bitfields"
-)]
-extern "C" fn make_tree(tile: u32, r#type: u8, count: u32, growth: u8, ground: u8, density: u32) {
-    log(Event::Write("make_tree", tile));
-    let ground = PLANTED_GROUND.get().unwrap_or(ground);
-    edit(TileIndex::from_base(tile), |b| {
-        set_type(b, TileType::MP_TREES);
-        b.m2 = (u16::from(ground) << 6) | ((density as u16) << 4);
-        b.m3 = r#type;
-        b.m5 = ((count as u8) << 6) | growth;
-    });
-}
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "SetTreeGroundDensity's uint density in m2"
-)]
-extern "C" fn set_ground_density(tile: u32, ground: u8, density: u32) {
-    log(Event::Write("ground", tile));
-    edit(TileIndex::from_base(tile), |b| {
-        b.m2 = (b.m2 & !0x1f0) | (u16::from(ground) << 6) | ((density as u16) << 4);
-    });
-}
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "AddTreeCount's m5() += c << 6 of an int"
-)]
-extern "C" fn add_count(tile: u32, c: i32) {
-    log(Event::Write("count", tile));
-    edit(TileIndex::from_base(tile), |b| {
-        b.m5 = b.m5.wrapping_add(((c as u8) & 3) << 6);
-    });
-}
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "AddTreeGrowth's m5() += a of an int"
-)]
-extern "C" fn add_growth(tile: u32, a: i32) {
-    log(Event::Write("add_growth", tile));
-    edit(TileIndex::from_base(tile), |b| {
-        b.m5 = (b.m5 & !7) | (b.m5.wrapping_add(a as u8) & 7);
-    });
-}
-extern "C" fn set_growth(tile: u32, g: u8) {
-    log(Event::Write("set_growth", tile));
-    edit(TileIndex::from_base(tile), |b| b.m5 = (b.m5 & !7) | g);
-}
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "MakeClear's uint density in m5"
-)]
-extern "C" fn make_clear(tile: u32, g: u8, density: u32) {
-    log(Event::Write("clear", tile));
-    clear(
-        TileIndex::from_base(tile),
-        ClearGround::from_underlying(g),
-        density as u8,
-    );
 }
 extern "C" fn progress() -> bool {
     log(Event::Progress);
@@ -333,15 +281,9 @@ pub(crate) fn services() -> &'static TreeServices {
     crate::window_func::testing::take();
     crate::window_func::testing::observe(Some(window_call));
     Box::leak(Box::new(TreeServices {
-        add_count,
-        add_growth,
         cos: trig,
-        make_clear,
-        make_tree,
         progress,
         progress_total,
-        set_ground_density,
-        set_growth,
         sin: trig,
     }))
 }
@@ -498,6 +440,7 @@ fn counter_full_byte_and_scale_domain() {
 #[test]
 fn tile_add_wrap_reads_freeform_edges() {
     let _map = install(6, TileType::MP_CLEAR, true);
+    FREEFORM.set(true);
     let w = World::new(shared());
     assert_eq!(
         tile_add_wrap(&w, TileIndex::from_base(65), -1, 0),
@@ -516,7 +459,6 @@ fn tile_add_wrap_reads_freeform_edges() {
         tile_add_wrap(&w, TileIndex::from_base(65), -1, 0),
         TileIndex::from_base(64)
     );
-    FREEFORM.set(true);
 }
 
 #[test]
@@ -593,8 +535,25 @@ fn quiet_temperate_tile_calls_no_service() {
     );
     let c = trees();
     let s = loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_SPREAD_ALL);
+    let before = fields(TileIndex::from_base(0));
     tile_loop_trees(&c, &World::new(c.s).types, TileIndex::from_base(0), &s, 0);
     assert_eq!(events(), []);
+    assert_eq!(fields(TileIndex::from_base(0)), before);
+}
+
+/// A tree tile of type 0 and one tree on grass whose growth stage 7 `AddTreeGrowth(tile, 1)`
+/// advanced: `t.m5() += 1` carries out of the three growth bits.
+pub(crate) fn grown_past_seven() -> Fields {
+    Fields {
+        m5: 8,
+        ..tree_fields(
+            TreeType::from_underlying(0),
+            1,
+            TreeGrowthStage::Growing1,
+            TreeGround::TREE_GROUND_GRASS,
+            3,
+        )
+    }
 }
 
 #[test]
@@ -617,7 +576,7 @@ fn growth_bitpattern_seven_takes_the_default_arm() {
         &s,
         2304,
     );
-    assert_eq!(events(), [Event::Write("add_growth", 2), Event::Dirty(2)]);
+    assert_eq!(events(), [Event::Dirty(2, grown_past_seven())]);
     assert_eq!(growth(TileIndex::from_base(2)), TreeGrowthStage::Growing1);
 }
 
@@ -638,6 +597,7 @@ fn arctic_loop_uses_configured_snow_line() {
     let c = trees();
     let s = loop_settings(LandscapeType::Arctic, ExtraTreePlacement::ETP_SPREAD_ALL);
     // Height 8 above snow line 4 is full density: the snow sound is the only effect.
+    let before = fields(TileIndex::from_base(65));
     tile_loop_trees(&c, &World::new(c.s).types, TileIndex::from_base(65), &s, 0);
     assert_eq!(
         events(),
@@ -646,13 +606,22 @@ fn arctic_loop_uses_configured_snow_line() {
             Event::Sound(u16::from(SoundFx::SND_39_ARCTIC_SNOW_2.to_underlying()))
         ]
     );
+    assert_eq!(fields(TileIndex::from_base(65)), before);
     // Below the snow line, snow turns back into grass.
     SNOW_LINE.set(10);
     tile_loop_trees(&c, &World::new(c.s).types, TileIndex::from_base(65), &s, 0);
-    assert_eq!(events(), [Event::Write("ground", 65), Event::Dirty(65)]);
     assert_eq!(
-        tree_ground(TileIndex::from_base(65)),
-        TreeGround::TREE_GROUND_GRASS
+        events(),
+        [Event::Dirty(
+            65,
+            tree_fields(
+                TreeType::from_underlying(12),
+                1,
+                TreeGrowthStage::Growing1,
+                TreeGround::TREE_GROUND_GRASS,
+                3
+            )
+        )]
     );
     SNOW_LINE.set(4);
 }
@@ -679,21 +648,32 @@ fn explicit_editor_planting_and_diagonal_iterator_request() {
         TreeType::from_underlying(20),
         true,
     );
-    let rainforest = TropicZone::TROPICZONE_RAINFOREST.to_underlying();
+    // Full grown trees in the scenario editor.
+    let planted = tree_fields(
+        TreeType::from_underlying(20),
+        1,
+        TreeGrowthStage::Grown,
+        TreeGround::TREE_GROUND_GRASS,
+        3,
+    );
     assert_eq!(
         events(),
         [
-            Event::Write("make_tree", 2),
-            Event::Dirty(2),
-            Event::Zone(2, rainforest),
-            Event::Write("make_tree", 1),
-            Event::Dirty(1),
-            Event::Zone(1, rainforest),
+            Event::Dirty(2, planted),
+            Event::Dirty(1, planted),
             Event::Expense(ExpensesType::EXPENSES_OTHER.to_underlying(), 30),
         ]
     );
-    // Full grown trees in the scenario editor.
-    assert_eq!(growth(TileIndex::from_base(1)), TreeGrowthStage::Grown);
+    // Each tile becomes rainforest, after its redraw.
+    for tile in [1, 2] {
+        assert_eq!(
+            fields(TileIndex::from_base(tile)),
+            Fields {
+                zone: TropicZone::TROPICZONE_RAINFOREST,
+                ..planted
+            }
+        );
+    }
     CLIMATE.set(0);
     set_mode(saved);
 }
@@ -847,6 +827,7 @@ fn tree_limit_is_debited_per_planted_tile_under_execute() {
         )]
     );
     assert_eq!(company.tree_limit(), 3 << 16);
+    assert_eq!(fields(TileIndex::from_base(1)).kind, TileType::MP_CLEAR);
     plant(
         &trees(),
         DoCommandFlags::from_element(DoCommandFlag::Execute),
@@ -855,13 +836,18 @@ fn tree_limit_is_debited_per_planted_tile_under_execute() {
         TreeType::from_underlying(0),
         false,
     );
+    let planted = tree_fields(
+        TreeType::from_underlying(0),
+        1,
+        TreeGrowthStage::Growing1,
+        TreeGround::TREE_GROUND_GRASS,
+        3,
+    );
     assert_eq!(
         events(),
         [
-            Event::Write("make_tree", 1),
-            Event::Dirty(1),
-            Event::Write("make_tree", 2),
-            Event::Dirty(2),
+            Event::Dirty(1, planted),
+            Event::Dirty(2, planted),
             Event::Expense(ExpensesType::EXPENSES_OTHER.to_underlying(), 30),
         ]
     );
@@ -878,6 +864,7 @@ fn tree_limit_is_debited_per_planted_tile_under_execute() {
         events(),
         [Event::Error(STR_ERROR_TREE_PLANT_LIMIT_REACHED.base())]
     );
+    assert_eq!(fields(TileIndex::from_base(3)).kind, TileType::MP_CLEAR);
     drop(company);
     set_mode(saved);
 }
@@ -1064,7 +1051,20 @@ fn money_extremes_keep_original_saturation_order() {
             DoCommandFlags::from_element(DoCommandFlag::Execute),
         );
         assert_eq!(cost, price);
-        assert_eq!(events(), [Event::Write("clear_square", 1), Event::Dirty(1)]);
+        // `DoClearSquare` makes grass of density 0 outside world generation.
+        assert_eq!(
+            events(),
+            [Event::Dirty(
+                1,
+                Fields {
+                    kind: TileType::MP_CLEAR,
+                    zone: TropicZone::TROPICZONE_NORMAL,
+                    m2: 0,
+                    m3: 0,
+                    m5: 0,
+                }
+            )]
+        );
     }
     set_mode(saved);
 }
@@ -1090,15 +1090,17 @@ fn planting_an_unsuitable_tile_asserts_once_where_the_build_asserts() {
             0,
             TreeGrowthStage::Growing1,
         );
-        let mut expected = vec![Event::Write("make_tree", 1)];
-        if assertions {
-            expected.insert(0, Event::Assert);
-        }
-        assert_eq!(events(), expected);
+        assert_eq!(events(), vec![Event::Assert; usize::from(assertions)]);
         // Fields are neither grass nor rough: snow-or-desert ground keeps the density.
         assert_eq!(
-            tree_ground(TileIndex::from_base(1)),
-            TreeGround::TREE_GROUND_SNOW_DESERT
+            fields(TileIndex::from_base(1)),
+            tree_fields(
+                TreeType::from_underlying(0),
+                1,
+                TreeGrowthStage::Growing1,
+                TreeGround::TREE_GROUND_SNOW_DESERT,
+                2
+            )
         );
     }
 }
@@ -1166,6 +1168,9 @@ fn an_unknown_tree_placer_is_not_reached() {
     );
 }
 
+/// `WaterTileType::Coast` in `m5`'s bits 4 to 7.
+const COAST_M5: u8 = 1 << 4;
+
 #[test]
 fn place_tree_rerandomizes_from_the_ground_read_back() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
@@ -1176,23 +1181,33 @@ fn place_tree_rerandomizes_from_the_ground_read_back() {
     let r = 1 << 28;
     clear(TileIndex::from_base(1), ClearGround::CLEAR_GRASS, 3);
     place_tree(&c, &World::new(c.s), TileIndex::from_base(1), r, false);
+    let planted = |ground, density| {
+        tree_fields(
+            TreeType::from_underlying(0),
+            1,
+            TreeGrowthStage::Growing1,
+            ground,
+            density,
+        )
+    };
+    // The redraw still shows the grass; the ground is rerandomized after it.
     assert_eq!(
         events(),
-        [
-            Event::Write("make_tree", 1),
-            Event::Dirty(1),
-            Event::Write("ground", 1)
-        ]
+        [Event::Dirty(1, planted(TreeGround::TREE_GROUND_GRASS, 3))]
     );
     assert_eq!(
-        tree_ground(TileIndex::from_base(1)),
-        TreeGround::TREE_GROUND_ROUGH
+        fields(TileIndex::from_base(1)),
+        planted(TreeGround::TREE_GROUND_ROUGH, 3)
     );
-    // A grass tile whose planted ground reads back as shore keeps it.
-    clear(TileIndex::from_base(1), ClearGround::CLEAR_GRASS, 3);
-    PLANTED_GROUND.set(Some(TreeGround::TREE_GROUND_SHORE.to_underlying()));
+    // A coast tile's planted ground reads back as shore, which it keeps.
+    edit(TileIndex::from_base(1), |b| {
+        set_type(b, TileType::MP_WATER);
+        b.m5 = COAST_M5;
+    });
     place_tree(&c, &World::new(c.s), TileIndex::from_base(1), r, false);
-    assert_eq!(events(), [Event::Write("make_tree", 1), Event::Dirty(1)]);
+    let shore = planted(TreeGround::TREE_GROUND_SHORE, 3);
+    assert_eq!(events(), [Event::Dirty(1, shore)]);
+    assert_eq!(fields(TileIndex::from_base(1)), shore);
     set_mode(saved);
 }
 

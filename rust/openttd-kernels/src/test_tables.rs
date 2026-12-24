@@ -338,14 +338,11 @@ pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
 /// `crate::town::Leaves` with every callback unreachable.
 pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves {
     shared: &SHARED,
-    map_log_x: unreachable0,
     environment: crate::services::EnvironmentServices::TEST_TABLE,
     climate: unreachable0,
     road_info: unreachable1,
     terraform_price: unreachable0,
-    set_road_town: unreachable2,
     exchange_company: unreachable1,
-    make_house: unreachable4,
     update_virt: unreachable1,
     build_bridge: unreachable5,
     build_tunnel: unreachable3,
@@ -509,8 +506,6 @@ pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::Objec
     command: ptr::null(),
     company: ptr::null(),
     cost: ptr::null(),
-    get_object_random_bits: unreachable1,
-    make_object: unreachable5,
     resolver: ptr::null(),
     restoration: ptr::null(),
     shared: ptr::null(),
@@ -521,14 +516,6 @@ pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::Objec
 pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
     crate::industry::tile::TileServices {
         shared: ptr::null(),
-        set_gfx: unreachable2,
-        animation_loop: unreachable1,
-        set_animation_loop: unreachable2,
-        construction_counter: unreachable1,
-        construction_stage: unreachable1,
-        completed: unreachable1,
-        set_completed: unreachable1,
-        reset_construction: unreachable1,
         toffee_offset: unreachable1,
         resolver: unreachable0,
     };
@@ -1143,7 +1130,6 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
         shared: ptr::null(),
         lifecycle: ptr::null(),
         tile: ptr::null(),
-        clean_gfx: unreachable1,
         unhandled: unreachable4,
         existing_town: unreachable1,
         make_town: unreachable3,
@@ -1154,20 +1140,12 @@ pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
     crate::industry::LifecycleServices {
         restoration: ptr::null(),
         subsidies: unreachable0,
-        random_triggers: unreachable1,
-        set_random_triggers: unreachable2,
-        random_bits: unreachable1,
-        set_random_bits: unreachable2,
     };
 
 /// `crate::industry::ConstructionServices` with every callback unreachable.
 pub(crate) const INDUSTRY_CONSTRUCTION: crate::industry::ConstructionServices =
     crate::industry::ConstructionServices {
         clear_tile: unreachable2,
-        make_industry: unreachable5,
-        set_construction_counter: unreachable2,
-        set_construction_stage: unreachable2,
-        translated_gfx: unreachable1,
     };
 
 /// `crate::orders::Leaves` with every callback unreachable.

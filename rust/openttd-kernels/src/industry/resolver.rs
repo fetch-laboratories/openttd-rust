@@ -97,7 +97,6 @@ pub struct ResolverServices {
     pub shared: *const crate::services::Services,
     pub lifecycle: *const LifecycleServices,
     pub tile: *const TileServices,
-    pub clean_gfx: unsafe extern "C" fn(u32) -> u16,
     pub unhandled: unsafe extern "C" fn(u8, bool, bool, u16),
     /// `IndustriesResolverObject::town_scope.has_value()` of a C++-built object: the scope, or
     /// null.
@@ -1929,7 +1928,6 @@ crate::abi::layouts! {
         shared,
         lifecycle,
         tile,
-        clean_gfx,
         unhandled,
         existing_town,
         make_town,

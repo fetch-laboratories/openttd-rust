@@ -859,10 +859,7 @@ mod comparison_tests {
                 dispatch::<false>(TileIndex::from_base(2), settings, tick, &services, &ground);
             }
             if grows {
-                assert_eq!(
-                    t::events(),
-                    [t::Event::Write("add_growth", 2), t::Event::Dirty(2)]
-                );
+                assert_eq!(t::events(), [t::Event::Dirty(2, t::grown_past_seven())]);
                 assert_eq!(
                     t::growth(TileIndex::from_base(2)),
                     TreeGrowthStage::Growing1

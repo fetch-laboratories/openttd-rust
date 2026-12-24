@@ -976,6 +976,7 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::animated_tile_map::AnimatedTileState;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::vehicle_base::VehicleRecord;
     use std::cell::{Cell, RefCell};
@@ -984,8 +985,8 @@ mod tests {
     /// What one test's services observed.
     #[derive(Default)]
     struct Observed {
-        /// The tiles `industry_gfx` was asked for.
-        industry_gfx: Vec<u32>,
+        /// The tiles marked dirty.
+        dirty: Vec<u32>,
         /// The sounds `play_sound` played.
         sounds: Vec<u16>,
         /// The number of random draws.
@@ -1004,9 +1005,8 @@ mod tests {
         observe(|o| o.draws += 1);
         RANDOM.get()
     }
-    extern "C" fn industry_gfx(tile: u32) -> u16 {
-        observe(|o| o.industry_gfx.push(tile));
-        IndustryGfx::GFX_BUBBLE_GENERATOR.base()
+    extern "C" fn mark_dirty(tile: u32) {
+        observe(|o| o.dirty.push(tile));
     }
     extern "C" fn play_sound(_: VehicleRef, sound: u16) {
         observe(|o| o.sounds.push(sound));
@@ -1018,7 +1018,8 @@ mod tests {
     }
 
     /// A 64 by 64 map of clear tiles, installed for this thread, with `industry` the one
-    /// industry tile, and the tables a procedure calls over it.
+    /// industry tile, a bubble catcher, and the tables a procedure calls over it. Every tile
+    /// holds the catcher's gfx, so that only the tile's type tells the catcher.
     fn tables(industry: Option<u32>) -> Tables<'static> {
         const SIZE: u32 = 64 * 64;
         let base: &'static mut [BaseTileLayout] = Box::leak(
@@ -1034,14 +1035,15 @@ mod tests {
                     m1: 0,
                     m3: 0,
                     m4: 0,
-                    m5: 0,
+                    m5: u8::try_from(IndustryGfx::GFX_BUBBLE_CATCHER.base()).unwrap(),
                 })
                 .collect(),
         );
         let extended: &'static mut [ExtendedTileLayout] = Box::leak(
             (0..SIZE)
                 .map(|_| ExtendedTileLayout {
-                    m6: 0,
+                    // An animation start leaves the process-wide list as it is.
+                    m6: AnimatedTileState::Deleted.to_underlying(),
                     m7: 0,
                     m8: 0,
                 })
@@ -1060,7 +1062,7 @@ mod tests {
         settings.ambient = AMBIENT.with(Cell::as_ptr);
         let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
         shared.map = crate::map_func::fixture::statics();
-        shared.industry_gfx = industry_gfx;
+        shared.mark_dirty = mark_dirty;
         shared.settings = Box::leak(Box::new(settings));
         Tables {
             vehicles: Box::leak(Box::new(VehicleServices {
@@ -1098,17 +1100,36 @@ mod tests {
     }
 
     /// At the absorber's `ME(2)` entry, the catcher test reads the tile of (`x_pos`,
-    /// `y_pos`) and asks for its graphics only when that tile is an industry. (0x35, 0x52)
-    /// is on tile (3, 5), index 323; its transpose (5, 3) is index 197.
+    /// `y_pos`) and starts its animation only when that tile is an industry with the catcher's
+    /// graphics. (0x35, 0x52) is on tile (3, 5), index 323; its transpose (5, 3) is index 197.
     #[test]
-    fn bubble_tick_asks_for_the_industry_graphics_of_its_own_industry_tile() {
+    fn bubble_tick_animates_the_catcher_of_its_own_industry_tile() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::industrytype::clear_test_overrides();
         AMBIENT.set(true);
-        for (industry, asked) in [(None, vec![]), (Some(197), vec![]), (Some(323), vec![323])] {
+        for (industry, animated) in [(None, vec![]), (Some(197), vec![]), (Some(323), vec![323])] {
             let t = tables(industry);
+            let animation = crate::animated_tile::Services {
+                shared: t.shared,
+                ..crate::test_tables::ANIMATION
+            };
+            let previous = crate::animated_tile::exchange(&raw const animation);
             let v = bubble(0x35, 0x52, 100, 6, 77);
             assert!(bubble_tick(v, &t));
+            crate::animated_tile::exchange(previous);
+            let state = |tile| {
+                crate::map_func::World::new(t.shared)
+                    .get_animated_tile_state(TileIndex::from_base(tile))
+            };
+            assert_eq!(
+                state(323) == AnimatedTileState::Animated,
+                !animated.is_empty()
+            );
+            assert_eq!(state(197), AnimatedTileState::Deleted);
             observe(|o| {
-                assert_eq!(o.industry_gfx, asked);
+                assert_eq!(o.dirty, animated);
                 assert_eq!(
                     o.sounds,
                     [SoundID::from(SoundFx::SND_31_BUBBLE_GENERATOR_SUCCESS).base()]

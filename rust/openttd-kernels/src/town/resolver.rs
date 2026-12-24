@@ -92,10 +92,6 @@ pub struct ResolverServices {
     pub(crate) shared: *const Services,
     storage: *const newgrf_storage::Services,
     larger_towns: extern "C" fn() -> u8,
-    stage: extern "C" fn(u32) -> u8,
-    age: extern "C" fn(u32) -> i32,
-    random_bits: extern "C" fn(u32) -> u8,
-    random_triggers: extern "C" fn(u32) -> u8,
 }
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
@@ -104,10 +100,6 @@ pub(crate) const TEST_TABLE: ResolverServices = ResolverServices {
     shared: std::ptr::null(),
     storage: std::ptr::null(),
     larger_towns: crate::test_tables::unreachable0,
-    stage: crate::test_tables::unreachable1,
-    age: crate::test_tables::unreachable1,
-    random_bits: crate::test_tables::unreachable1,
-    random_triggers: crate::test_tables::unreachable1,
 };
 impl ResolverServices {
     pub(crate) fn shared(&self) -> &Services {
@@ -635,7 +627,6 @@ pub(crate) unsafe fn house_get_variable(
     available: *mut bool,
 ) -> u32 {
     let scope = unsafe { *scope };
-    let l = unsafe { &*s.towns };
     let shared = unsafe { &*s.shared };
     let tile = TileIndex::from_base(scope.tile);
     if tile == TileIndex::INVALID_TILE {
@@ -916,8 +907,7 @@ crate::abi::layouts! {
     "OpenTTDTownScope" ["probe"] => TownScope { town, readonly };
     "OpenTTDHouseScope" ["probe"] => HouseScope { town, watched_cargo_triggers, tile, view, house_id, initial_random_bits, not_yet_constructed };
     "OpenTTDHouseResolverServices" ["probe"] => ResolverServices {
-        towns, shared, storage, larger_towns, stage, age, random_bits,
-        random_triggers, };
+        towns, shared, storage, larger_towns, };
 }
 
 /// Immutable process-lifetime native leaves, installed on house-class reset

@@ -77,10 +77,6 @@ pub struct ConstructionRequest {
 #[derive(Debug)]
 pub struct ConstructionServices {
     pub clear_tile: unsafe extern "C" fn(u32, u16),
-    pub make_industry: unsafe extern "C" fn(u32, u16, u16, u32, u8),
-    pub set_construction_counter: unsafe extern "C" fn(u32, u8),
-    pub set_construction_stage: unsafe extern "C" fn(u32, u8),
-    pub translated_gfx: unsafe extern "C" fn(u16) -> u16,
 }
 /// `PopulateStationsNearby`: populate an industry's list of nearby stations, and the
 /// stations' lists of nearby industries.

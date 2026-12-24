@@ -96,68 +96,15 @@ const W_PLACE_ERROR: usize = witness::HOUSE_PLACE_ERROR;
 const W_STATION_REMOVED: usize = witness::HOUSE_STATION_REMOVED;
 const W_PROTECTED: usize = witness::HOUSE_PROTECTED;
 
-/// Narrow observations at their original map read points. No owner or map
-/// reference survives a service; these contain only fields used by that phase.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HouseLoopTile {
-    pub age: u8,
-    pub completed: bool,
-    pub lift_has_destination: bool,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HouseLift {
-    pub position: u8,
-    pub destination: u8,
-    pub has_destination: bool,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HouseConstruction {
-    pub house: u16,
-    pub tick: u8,
-    pub completed: bool,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HouseCache {
-    pub house: u16,
-    pub town: u16,
-    pub completed: bool,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HouseAge {
-    pub age: u8,
-    pub completed: bool,
-}
 crate::abi::service_table! {
     fn abi_service_table;
     /// Typed native house services; shared tables are referenced, not copied.
     "OpenTTDHouseServices" ["house"] => pub struct HouseServices {
-        pub age: extern "C" fn(u32) -> HouseAge,
-        pub cache: extern "C" fn(u32) -> HouseCache,
         pub cargogen_mode: extern "C" fn() -> u8,
         pub commands: *const CommandServices,
-        pub completed: extern "C" fn(u32) -> bool,
-        pub construction: extern "C" fn(u32) -> HouseConstruction,
         pub cost: *const CommandCostServices,
-        pub dec_processing: extern "C" fn(u32),
-        pub halt_lift: extern "C" fn(u32),
-        pub inc_construction: extern "C" fn(u32),
-        pub is_protected: extern "C" fn(u32) -> bool,
-        pub lift: extern "C" fn(u32) -> HouseLift,
-        pub loop_tile: extern "C" fn(u32) -> HouseLoopTile,
         pub place_houses: extern "C" fn() -> u8,
-        pub processing: extern "C" fn(u32) -> u8,
-        pub reset_age: extern "C" fn(u32),
         pub scale_cargo: extern "C" fn(u32) -> u32,
-        pub set_age: extern "C" fn(u32, u8),
-        pub set_lift_destination: extern "C" fn(u32, u8),
-        pub set_processing: extern "C" fn(u32, u8),
-        pub set_random_bits: extern "C" fn(u32, u8),
-        pub set_random_triggers: extern "C" fn(u32, u8),
     }
 }
 
@@ -1805,34 +1752,6 @@ pub unsafe extern "C" fn openttd_rust_house_update_all(
 /// `_economy_towns_yearly`: increment house ages.
 pub(crate) unsafe fn economy_towns_yearly(leaves: *const Leaves, services: *const Services) {
     house(leaves, services).increment_house_ages();
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDHouseLoopTile" ["probe"] => HouseLoopTile {
-        age,
-        completed,
-        lift_has_destination,
-    };
-    "OpenTTDHouseLift" ["probe"] => HouseLift {
-        position,
-        destination,
-        has_destination,
-    };
-    "OpenTTDHouseConstruction" ["probe"] => HouseConstruction {
-        house,
-        tick,
-        completed,
-    };
-    "OpenTTDHouseCache" ["probe"] => HouseCache {
-        house,
-        town,
-        completed,
-    };
-    "OpenTTDHouseAge" ["probe"] => HouseAge {
-        age,
-        completed,
-    };
 }
 
 #[unsafe(no_mangle)]

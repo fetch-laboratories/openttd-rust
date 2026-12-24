@@ -32,10 +32,6 @@ use std::ptr;
 pub struct LifecycleServices {
     pub restoration: *const crate::water::RestorationServices,
     pub subsidies: extern "C" fn() -> *const crate::subsidy::Services,
-    pub random_triggers: unsafe extern "C" fn(u32) -> u8,
-    pub set_random_triggers: unsafe extern "C" fn(u32, u8),
-    pub random_bits: unsafe extern "C" fn(u32) -> u8,
-    pub set_random_bits: unsafe extern "C" fn(u32, u8),
 }
 
 /// `for (TileIndex tile : area)`, through the shared orthogonal tile iterator. The map
@@ -168,7 +164,6 @@ unsafe fn do_trigger_industry_tile_randomisation(
     trigger: IndustryRandomTrigger,
     ind: *mut Industry,
     s: &Services,
-    w: &LifecycleServices,
 ) -> u32 {
     let map = crate::map_func::World::new(s.shared());
     native_assert!(map.is_valid_tile(tile) && map.is_tile_type(tile, TileType::MP_INDUSTRY));
@@ -237,11 +232,10 @@ pub(crate) unsafe fn trigger_industry_tile_randomisation(
     trigger: IndustryRandomTrigger,
     i: *mut Industry,
     s: &Services,
-    w: &LifecycleServices,
 ) {
     // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
     // held.
-    let reseed_industry = unsafe { do_trigger_industry_tile_randomisation(tile, trigger, i, s, w) };
+    let reseed_industry = unsafe { do_trigger_industry_tile_randomisation(tile, trigger, i, s) };
     // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
     // held.
     unsafe { do_reseed_industry(i, reseed_industry, s) };
@@ -265,7 +259,6 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise_tile(
             IndustryRandomTrigger::from_underlying(trigger),
             i,
             &*services,
-            &*lifecycle,
         );
     }
 }
@@ -278,7 +271,6 @@ pub(crate) unsafe fn trigger_industry_randomisation(
     trigger: IndustryRandomTrigger,
     size_x: u32,
     s: &Services,
-    w: &LifecycleServices,
 ) {
     let id = super::industry_index(i);
     let mut reseed_industry = 0;
@@ -286,7 +278,7 @@ pub(crate) unsafe fn trigger_industry_randomisation(
     // held.
     tiles(super::location(i), size_x, |tile| unsafe {
         if super::tile_belongs_to_industry(&crate::map_func::World::new(s.shared()), tile, id) {
-            reseed_industry |= do_trigger_industry_tile_randomisation(tile, trigger, i, s, w);
+            reseed_industry |= do_trigger_industry_tile_randomisation(tile, trigger, i, s);
         }
     });
     // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
@@ -312,7 +304,6 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise(
             IndustryRandomTrigger::from_underlying(trigger),
             size_x,
             &*services,
-            &*lifecycle,
         );
     }
 }

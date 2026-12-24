@@ -50,15 +50,6 @@ pub struct TileAcceptance {
 #[repr(C)]
 pub struct TileServices {
     pub shared: *const crate::services::Services,
-    pub set_gfx: unsafe extern "C" fn(u32, u16),
-    pub animation_loop: unsafe extern "C" fn(u32) -> u8,
-    pub set_animation_loop: unsafe extern "C" fn(u32, u8),
-
-    pub construction_counter: unsafe extern "C" fn(u32) -> u8,
-    pub construction_stage: unsafe extern "C" fn(u32) -> u8,
-    pub completed: unsafe extern "C" fn(u32) -> bool,
-    pub set_completed: unsafe extern "C" fn(u32),
-    pub reset_construction: unsafe extern "C" fn(u32),
     pub toffee_offset: unsafe extern "C" fn(u8) -> u8,
     /// The industry resolver table, which points at this table.
     pub resolver: unsafe extern "C" fn() -> *const super::resolver::ResolverServices,
@@ -226,13 +217,7 @@ fn animate_plastic_fountain(tile: TileIndex, gfx: IndustryGfx, s: &Services, t: 
     mark_tile_dirty_by_tile(tile, s);
 }
 /// `AnimateOilWell`.
-fn animate_oil_well(
-    tile: TileIndex,
-    mut gfx: IndustryGfx,
-    svc: &Services,
-    cons: &ConstructionServices,
-    tiles: &TileServices,
-) {
+fn animate_oil_well(tile: TileIndex, mut gfx: IndustryGfx, svc: &Services, tiles: &TileServices) {
     let b = crate::random_func::chance16(svc.shared(), 1, 7);
     let mut m = tiles.get_animation_frame(tile).wrapping_add(1);
     // `m == 4 && (m = 0, ++gfx) == GFX_OILWELL_ANIMATED_3 + 1 && (gfx = GFX_OILWELL_ANIMATED_1, b)`
@@ -365,7 +350,7 @@ pub(crate) fn animate_tile_industry(
             .contains(&gfx) =>
         {
             if tick_counter(s) & 7 == 0 {
-                animate_oil_well(tile, gfx, s, c, t);
+                animate_oil_well(tile, gfx, s, t);
             }
         }
         IndustryGfx::GFX_COAL_MINE_TOWER_ANIMATED
@@ -400,7 +385,6 @@ fn make_industry_tile_bigger(
     map: crate::map_func::Map,
     world: &crate::map_func::World<'_>,
     s: &Services,
-    c: &ConstructionServices,
     t: &TileServices,
 ) {
     let cnt = world
@@ -532,11 +516,10 @@ pub(crate) unsafe fn tile_loop(
             IndustryRandomTrigger::TileLoop,
             industry,
             prod,
-            life,
         );
     };
     if !world.is_industry_completed(tile) {
-        make_industry_tile_bigger(tile, map, &world, prod, cons, tiles);
+        make_industry_tile_bigger(tile, map, &world, prod, tiles);
         return;
     }
     if (generation.environment.editor)() {

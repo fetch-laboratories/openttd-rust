@@ -447,10 +447,6 @@ mod tests {
         });
         let construction = crate::test_kit::leak(ConstructionServices {
             clear_tile: crate::test_tables::unreachable2,
-            make_industry: crate::test_tables::unreachable5,
-            set_construction_counter: crate::test_tables::unreachable2,
-            set_construction_stage: crate::test_tables::unreachable2,
-            translated_gfx: crate::test_tables::unreachable1,
         });
         let transaction = crate::test_kit::leak(TransactionServices {
             set_company: crate::test_tables::unreachable1,

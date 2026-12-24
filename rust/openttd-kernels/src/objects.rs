@@ -305,10 +305,6 @@ pub struct ObjectServices {
     pub company: *const crate::company::Services,
     /// The command result table.
     pub cost: *const CommandCostServices,
-    /// `GetObjectRandomBits(tile)`.
-    pub get_object_random_bits: extern "C" fn(TileIndex) -> u8,
-    /// `MakeObject(tile, owner, index, wc, random)`.
-    pub make_object: extern "C" fn(TileIndex, Owner, ObjectID, WaterClass, u8),
     /// The resolver table.
     pub resolver: *const ResolverServices,
     /// The water restoration table.
@@ -3199,8 +3195,6 @@ crate::abi::layouts! {
         command,
         company,
         cost,
-        get_object_random_bits,
-        make_object,
         resolver,
         restoration,
         shared,

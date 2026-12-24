@@ -229,7 +229,6 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     shared.random = draw;
     shared.vehicle_next = vehicle_next;
     shared.map = crate::map_func::fixture::statics();
-    shared.town_index = map_town_index;
     shared.station_commands = station_commands;
     let shared = leak(shared);
     let mut costs = crate::test_tables::COMMAND_COSTS;
@@ -597,10 +596,6 @@ fn set_company_colour_invalidates_in_order() {
     finish();
 }
 
-extern "C" fn map_town_index(tile: u32) -> u16 {
-    assert_eq!(tile, 5);
-    3
-}
 /// A 64x64 map whose tile 5 is a house of town 3, named by the town name generator 7.
 fn house_map() -> (Vec<crate::map_func::BaseTileLayout>, TestTowns) {
     let mut base: Vec<_> = (0..4096)
@@ -615,6 +610,7 @@ fn house_map() -> (Vec<crate::map_func::BaseTileLayout>, TestTowns) {
         })
         .collect();
     base[5].r#type = crate::tile_type::TileType::MP_HOUSE.to_underlying() << 4;
+    base[5].m2 = 3;
     crate::map_func::fixture::set(
         crate::map_func::TileTypeAllocation {
             base: base.as_ptr(),

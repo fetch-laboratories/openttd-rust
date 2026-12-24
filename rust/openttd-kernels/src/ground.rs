@@ -591,8 +591,6 @@ fn fence_ground(c: &TileLoop<'_>, tile: TileIndex) -> RailGroundType {
 /// `TileLoop_Track`.
 pub(crate) fn tile_loop_track(c: &TileLoop<'_>, tile: TileIndex) {
     let w = &c.world;
-    // SAFETY: the batch's table is immutable and lives for the process.
-    let leaves = unsafe { &*c.ground.rail };
     let old_ground = w.get_rail_ground_type(tile);
 
     if old_ground == RailGroundType::HalfTileWater {
@@ -845,8 +843,6 @@ fn terminate_town_road_works(c: &TileLoop<'_>, tile: TileIndex) {
 pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
     let w = &c.world;
     let s = c.s();
-    // SAFETY: the batch's table is immutable and lives for the process.
-    let leaves = unsafe { &*c.ground.road };
     match c.landscape() {
         LandscapeType::Arctic => {
             /* Roads on flat foundations use the snow level of the height they are elevated to. All others use the snow level of their minimum height. */

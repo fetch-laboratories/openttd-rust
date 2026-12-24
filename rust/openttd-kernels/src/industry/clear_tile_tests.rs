@@ -33,10 +33,7 @@ thread_local! {
         RefCell::new(crate::water_regions::Regions::new(64, 64));
     static WATER: &'static crate::water::WaterServices = leak(crate::water::WaterServices {
         aircraft: ptr::null(),
-        clear: leak(crate::ground::ClearServices {
-            make_clear,
-            ..crate::test_tables::CLEAR_GROUND
-        }),
+        clear: ptr::null(),
         commands: ptr::null(),
         company: ptr::null(),
         cost: ptr::null(),
@@ -71,12 +68,22 @@ thread_local! {
 fn step() {
     STEPS.with_borrow_mut(|steps| steps.push((take(), INDUSTRY_POOL.num_items())));
 }
-/// `MakeClear` of the tile, which has no water to keep.
-extern "C" fn make_clear(tile: u32, _: ClearGround, _: u32) {
+/// `DoClearSquare`'s `MarkTileDirtyByTile` of the tile, which has no water to keep: it follows
+/// `MakeClear` at once.
+extern "C" fn mark_dirty(tile: u32) {
     assert_eq!(tile, TILE.base());
+    let shared = CATCHMENT.with(|t| t.shared);
+    assert!(is_clear_grass(shared, TILE));
     step();
 }
-extern "C" fn mark_dirty(_: u32) {}
+/// Whether the tile of `shared`'s map is clear grass.
+#[expect(unsafe_code, reason = "the fixture's leaked shared table")]
+fn is_clear_grass(shared: *const crate::services::Services, tile: TileIndex) -> bool {
+    // SAFETY: The fixture leaked the table.
+    let map = crate::map_func::World::new(unsafe { &*shared });
+    map.is_tile_type(tile, TileType::MP_CLEAR)
+        && crate::clear_map::ClearTile::new(&map, tile).is_clear_ground(ClearGround::CLEAR_GRASS)
+}
 extern "C" fn water_regions() -> *mut crate::water_regions::Regions {
     REGIONS.with(RefCell::as_ptr)
 }
@@ -174,6 +181,11 @@ fn clear_tile_industry_closes_before_destroying() {
     let mut map = crate::map_func::fixture::TestMap::new(6, 6).with_shared(|s| {
         s.current_company = const_default0;
         s.mark_dirty = mark_dirty;
+        // The tile lies on the map's playable north-eastern edge.
+        s.settings = leak(crate::settings_type::SettingAddresses {
+            freeform_edges: leak(false),
+            ..crate::settings_type::SettingAddresses::NULL
+        });
         s.sprite_groups = crate::saveload::test_codec::test_sprite_groups;
         s.station_catchment = station_catchment;
         s.station_commands = station_commands;
@@ -209,7 +221,9 @@ fn clear_tile_industry_closes_before_destroying() {
                 vec![Effect::ScriptEventNew(close), Effect::ScriptEventNew(close)],
                 1
             ),
-            // The tile's clearing.
+            // The tile's clearing, whose redraws are `DoClearSquare`'s and then
+            // `MakeWaterKeepingClass`'s.
+            (vec![], 1),
             (vec![], 1),
             // The industry's news, then its three windows.
             (vec![Effect::DeleteIndustryNews(12)], 1),

@@ -118,7 +118,6 @@ pub(crate) fn closest_town_from_tile_in(
     tile: TileIndex,
     threshold: u32,
 ) -> *const Town {
-    let s = world.shared;
     match world.kind(tile) {
         TileType::MP_ROAD => {
             if world.is_road_depot(tile) {

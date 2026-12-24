@@ -11,7 +11,6 @@
 //! own; every input state comes from the fixture's earlier steps.
 #![deny(unsafe_code)]
 
-use super::house::HouseLoopTile;
 use super::record::fixture::TestTowns;
 use super::*;
 use crate::road_type::RoadTypes;
@@ -32,8 +31,11 @@ struct World {
     population: u32,
     draws: u32,
     company: u32,
-    map_reads: u32,
     square_clears: u32,
+    /// The tiles marked dirty.
+    dirty: u32,
+    /// House 2 has a lift.
+    lift: bool,
     house_callback: bool,
     clear_fails: bool,
     placing: bool,
@@ -43,9 +45,8 @@ struct World {
     animations: u32,
     landscape_clears: u32,
     house_count: u32,
-    writes: Vec<[u32; 4]>,
-    /// The tiles `make_house` made houses, with their previous type bytes.
-    houses_made: Vec<(u32, u8, u16)>,
+    /// The houses made, as (tile, house), each seen at the redraw that follows it.
+    writes: Vec<(u32, u32)>,
     presentation: Vec<Presentation>,
 }
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
@@ -62,17 +63,14 @@ fn owner() -> *mut Town {
     OWNER.get()
 }
 
-extern "C" fn map_log_x() -> u32 {
-    with(|w| w.map_reads += 1);
-    6
-}
 /// The fixture's five house specs, of which the first `house_count` are enabled: every
 /// zone and climate, not overridden, probability 1, years 0 to 5000; house 2 a 1x1 house of no class and no population, as
 /// house 0 is a 1x1 house, and the others 2x2 houses of the fixture's class with
 /// population 10. Each answers callback 0x17's bit 3, and its bit 0 where the fixture
 /// says; all have a default sprite group and no file.
 fn fixture_specs() -> Vec<HouseSpec> {
-    let (count, class, callback) = with(|w| (w.house_count, w.house_class, w.house_callback));
+    let (count, class, callback, lift) =
+        with(|w| (w.house_count, w.house_class, w.house_callback, w.lift));
     (0..5_u16)
         .map(|house| {
             let mut spec = HouseSpec::EMPTY;
@@ -86,6 +84,11 @@ fn fixture_specs() -> Vec<HouseSpec> {
             spec.population = if house == 2 { 0 } else { 10 };
             spec.building_flags =
                 BuildingFlags::from_base(if house == 0 || house == 2 { 1 } else { 16 });
+            if house == 2 && lift {
+                spec.building_flags = spec.building_flags.with(BuildingFlags::from_element(
+                    crate::house::BuildingFlag::IsAnimated,
+                ));
+            }
             spec.callback_mask = crate::newgrf_callbacks::HouseCallbackMasks::from_base(
                 (1 << 3) | u16::from(callback),
             );
@@ -129,33 +132,61 @@ fn with_map<R>(f: impl FnOnce(&crate::map_func::World<'_>) -> R) -> R {
     };
     f(&crate::map_func::World::new(&shared))
 }
-/// `MakeHouseTile`: recorded, and the tile becomes a house in the fixture's map through
-/// `SetTileType`, which the house resolver's tile assertion reads, with the house ID in
-/// `m8` as `SetHouseType` stores it, which `GetHouseType` reads.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "MakeHouseTile takes the house as a HouseID"
-)]
-extern "C" fn make_house(tile: u32, town: u32, house: u32, construction: u32) {
-    with(|w| w.writes.push([tile, town, house, construction]));
-    let tile = TileIndex::from_base(tile);
-    let previous = with_map(|map| {
-        let previous = map.types.r#type(tile).expect("a tile of the fixture map");
-        let m8 = map.types.m8(tile).expect("a tile of the fixture map");
-        crate::tile_map::set_tile_type(map, tile, TileType::MP_HOUSE, || false);
-        map.set_house_type(tile, house as u16);
-        (previous, m8)
-    });
-    with(|w| w.houses_made.push((tile.base(), previous.0, previous.1)));
-}
-/// Give the tiles `make_house` made houses their previous type bytes again, in reverse, so
-/// that the next check starts on the map the fixture's checks were written for.
-fn unmake_houses() {
-    let made = with(|w| std::mem::take(&mut w.houses_made));
+/// Give every tile of the fixture's map back its flat, empty clear ground, so that the next
+/// check starts on the map the fixture's checks were written for.
+fn reset_map() {
     with_map(|map| {
-        for (tile, previous, m8) in made.into_iter().rev() {
-            let _ = map.types.set_kind(TileIndex::from_base(tile), previous);
-            let _ = map.types.set_m8(TileIndex::from_base(tile), m8);
+        let m = &map.types;
+        for tile in crate::map_func::Map::iterate(m.count()) {
+            let _ = (
+                m.set_kind(tile, TileType::MP_CLEAR.to_underlying() << 4),
+                m.set_m1(tile, 0),
+                m.set_m2(tile, 0),
+                m.set_m3(tile, 0),
+                m.set_m4(tile, 0),
+            );
+            let _ = (
+                m.set_m5(tile, 0),
+                m.set_m6(tile, 0),
+                m.set_m7(tile, 0),
+                m.set_m8(tile, 0),
+            );
+        }
+    });
+}
+/// Make the fixture's centre a completed house 2 of town 0, 255 years old.
+fn make_old_house() {
+    with_map(|map| {
+        let tile = TileIndex::from_base(2080);
+        crate::tile_map::set_tile_type(map, tile, TileType::MP_HOUSE, || false);
+        map.set_town_index(tile, TownID::from_base(0));
+        map.set_house_type(tile, 2);
+        map.set_house_completed(tile, true);
+        let _ = map.types.set_m5(tile, 255);
+    });
+}
+/// `MarkTileDirtyByTile`. The two writers whose tile it redraws at once, with no other call in
+/// between, are recorded from the map: `ClearMakeHouseTile`'s `MakeHouseTile` and
+/// `DoClearSquare`'s `MakeClear`. The synthetic map has no docking tiles and no water
+/// neighbours.
+extern "C" fn mark_dirty(tile: u32) {
+    with(|w| w.dirty += 1);
+    let index = TileIndex::from_base(tile);
+    let (kind, house) = with_map(|map| {
+        let kind = map.kind(index);
+        let house = (kind == TileType::MP_HOUSE).then(|| {
+            assert_eq!(map.get_town_index(index), TownID::from_base(0));
+            u32::from(map.get_clean_house_type(index))
+        });
+        (kind, house)
+    });
+    with(|w| {
+        if let Some(house) = house {
+            w.writes.push((tile, house));
+        }
+        if kind == TileType::MP_CLEAR {
+            w.square_clears += 1;
+            w.presentation.push(Presentation::ClearSquare(tile));
         }
     });
 }
@@ -285,8 +316,9 @@ extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
     unsafe { *flag(cost) = ok };
 }
 /// `DoClearSquare`'s redraw, in an executed `ClearTile_Clear` only.
-extern "C" fn landscape_mark_dirty(_: u32) {
+extern "C" fn landscape_mark_dirty(tile: u32) {
     CLEARED_SQUARE.set(true);
+    mark_dirty(tile);
 }
 /// The landscape command's one `cost.AddCost(clear_tile_proc(...))` per clear: count each
 /// clear (a placement's tests apart, which clear no square) and apply its result.
@@ -302,13 +334,6 @@ extern "C" fn landscape_add(cost: *mut CommandCost, other: *mut CommandCost) {
     add(cost, other);
 }
 
-extern "C" fn loop_tile(_: u32) -> HouseLoopTile {
-    HouseLoopTile {
-        age: 255,
-        completed: true,
-        lift_has_destination: false,
-    }
-}
 extern "C" fn place_houses() -> u8 {
     2
 }
@@ -354,14 +379,11 @@ extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
     table
 }
 
-extern "C" fn no_road_bits(_: u32, _: u8, _: bool) -> u8 {
+extern "C" fn first_tick() -> u64 {
     0
 }
 extern "C" fn second_tick() -> u64 {
     1
-}
-extern "C" fn road_at_centre(tile: u32, _: u8, _: bool) -> u8 {
-    u8::from(tile == 2080)
 }
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
@@ -377,18 +399,6 @@ thread_local! {
         const { Cell::new(ptr::null()) };
     static WATER_TABLE: Cell<*const crate::water::WaterServices> = const { Cell::new(ptr::null()) };
     static REGIONS: Cell<*mut crate::water_regions::Regions> = const { Cell::new(ptr::null_mut()) };
-}
-/// The synthetic map has no docking tiles and no water neighbours. A cleared house tile becomes
-/// clear ground in the map.
-extern "C" fn make_clear(tile: u32, _: crate::clear_map::ClearGround, _: u32) {
-    with(|w| w.square_clears += 1);
-    with(|w| w.presentation.push(Presentation::ClearSquare(tile)));
-    let tile = TileIndex::from_base(tile);
-    with_map(|map| {
-        if map.is_tile_type(tile, TileType::MP_HOUSE) {
-            crate::tile_map::set_tile_type(map, tile, TileType::MP_CLEAR, || false);
-        }
-    });
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     WATER_TABLE.get()
@@ -424,13 +434,10 @@ fn fixture_owner(towns: &TestTowns) -> *mut Town {
     owner
 }
 
-/// The fixture's water services: no docking or water neighbours; square clears counted.
+/// The fixture's water services: no docking or water neighbours.
 fn install_water(regions: *mut crate::water_regions::Regions) {
     REGIONS.set(regions);
-    let mut clear_ground = CLEAR_GROUND;
-    clear_ground.make_clear = make_clear;
     let mut water = crate::water::fixture();
-    water.clear = leak(clear_ground);
     water.water_regions = water_regions;
     WATER_TABLE.set(leak(water));
 }
@@ -454,21 +461,16 @@ fn fixture_services() -> *mut Services {
         ..crate::settings_type::SettingAddresses::NULL
     });
 
-    services.road_bits = no_road_bits;
-    services.tile_slope = const_default1;
     let mut movement_world = SHARED;
     movement_world.map = crate::map_func::fixture::statics();
     let mut movement = MOVEMENT;
     movement.shared = leak(movement_world);
     services.movement = leak(movement);
-    services.tile_max_z = const_default1;
-    services.tile_z = const_default1;
-    services.mark_dirty = noop1;
+    services.mark_dirty = mark_dirty;
     services.water_services = water_services;
     services.type_availability = road_types;
     services.station_catchment = station_catchment;
     services.map = crate::map_func::fixture::statics();
-    services.tile_valid = const_true1;
     let services = Box::into_raw(Box::new(services));
     SHARED_TABLE.set(services);
     // No stations exist, so placed houses find no nearby station.
@@ -542,21 +544,16 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     let mut houses = crate::town::house::HouseServices::TEST_TABLE;
     houses.cost = costs;
     houses.commands = commands;
-    houses.loop_tile = loop_tile;
-    houses.completed = const_true1;
     houses.cargogen_mode = const_default0;
     houses.place_houses = place_houses;
     let mut leaves = TOWN_LEAVES;
     leaves.shared = services;
-    leaves.map_log_x = map_log_x;
     leaves.environment.editor = const_false0;
     leaves.environment.freeform_edges = const_false0;
     leaves.climate = const_default0;
     leaves.road_info = road_info;
     leaves.terraform_price = const_default0;
-    leaves.set_road_town = noop2;
     leaves.exchange_company = exchange_company;
-    leaves.make_house = make_house;
     leaves.update_virt = update_virt;
     leaves.build_bridge = no_bridge;
     leaves.build_tunnel = no_tunnel;
@@ -707,21 +704,15 @@ fn check_rebuilds(owner: *mut Town, leaves: &Leaves, services: *const Services) 
     let rebuild = move || {
         // House 2 is an unpopulated, completed old 1x1 house; its rebuild reaches
         // `TryBuildTownHouse`.
-        with_map(|map| {
-            let tile = TileIndex::from_base(2080);
-            crate::tile_map::set_tile_type(map, tile, TileType::MP_HOUSE, || false);
-            map.set_house_type(tile, 2);
-        });
+        make_old_house();
         // SAFETY: The fixture's live owner; no borrow spans these writes.
         unsafe {
             (*owner).time_until_rebuild = 1;
             (*owner).cache.num_houses += 1;
             (*owner).flags.set(TownFlag::IsGrowing);
         }
-        with(|w| w.map_reads = 0);
         // SAFETY: Live fixture tables and owner.
         unsafe { house::tile_loop(leaves, services, TileIndex::from_base(2080)) };
-        assert_eq!(with(|w| w.map_reads), 1, "rebuild: map reads");
     };
     with(|w| w.house_callback = true);
     sync_specs();
@@ -825,7 +816,6 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
     unsafe {
         spatial::openttd_rust_town_rebuild_index(services);
     }
-    with(|w| w.map_reads = 0);
     // SAFETY: Live fixture tables, owner and cost.
     unsafe {
         house::openttd_rust_house_place(
@@ -839,13 +829,12 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
             false,
         );
     }
-    assert_eq!(with(|w| w.map_reads), 1, "placement: map reads");
     assert_eq!(
         (cost, with(|w| (w.landscape_clears, w.clears, w.animations))),
         (true, (4, 4, 4)),
         "placement: success, (landscape clears, clears, animations)"
     );
-    let writes = with(|w| w.writes.iter().map(|w| (w[0], w[2])).collect::<Vec<_>>());
+    let writes = with(|w| w.writes.clone());
     assert_eq!(
         writes,
         [(2080, 1), (2144, 2), (2081, 3), (2145, 4)],
@@ -892,36 +881,36 @@ fn check_placement(owner: *mut Town, leaves: &Leaves, services: *mut Services) {
     assert_eq!(ids[..], [1; 5], "placement: house id counts");
 }
 
-/// A skipped builtin lift tick does not read the map (`town_protocol.hpp` lines 347
-/// to 352); the lift observation stays unreachable, so an eager read fails.
+/// A skipped builtin lift tick draws, writes and marks nothing (`town_protocol.hpp` lines 347
+/// to 352), over a house whose lift has no destination: the same call on a tick that is not
+/// skipped draws one, moves the lift and marks the tile.
 #[expect(
     unsafe_code,
     reason = "sets tick_counter on fixture services and calls house::animate with raw pointers"
 )]
 fn check_skipped_lift(leaves: &Leaves, services: *mut Services) {
-    // SAFETY: The test's own services; no table reads them during this write.
-    unsafe { (*services).tick_counter = second_tick };
-    with(|w| w.map_reads = 0);
-    // `AnimateTile_Town` reads `GetHouseType` of a house tile: the fixture's centre becomes
-    // house 2 in the map for the call, as `MakeHouseTile` leaves it, and then clear again.
     let tile = TileIndex::from_base(2080);
-    let made = with_map(|map| {
-        let made = (map.types.r#type(tile), map.types.m8(tile));
-        crate::tile_map::set_tile_type(map, tile, TileType::MP_HOUSE, || false);
-        map.set_house_type(tile, 2);
-        made
-    });
-    // SAFETY: Live fixture tables and owner.
-    unsafe { house::animate(leaves, services, tile) };
-    with_map(|map| {
-        let _ = map
-            .types
-            .set_kind(tile, made.0.expect("a tile of the fixture map"));
-        let _ = map
-            .types
-            .set_m8(tile, made.1.expect("a tile of the fixture map"));
-    });
-    assert_eq!(with(|w| w.map_reads), 0, "skipped lift: map reads");
+    with(|w| w.lift = true);
+    sync_specs();
+    make_old_house();
+    let lift = || with_map(|map| (map.types.m6(tile), map.types.m7(tile)));
+    let animate = |tick: extern "C" fn() -> u64| {
+        with(|w| w.dirty = 0);
+        let draws = with(|w| w.draws);
+        // SAFETY: The test's own services; no table reads them during this write.
+        unsafe { (*services).tick_counter = tick };
+        // SAFETY: Live fixture tables and owner.
+        unsafe { house::animate(leaves, services, tile) };
+        with(|w| (w.draws - draws, w.dirty))
+    };
+    let at_rest = lift();
+    assert_eq!(animate(second_tick), (0, 0), "skipped lift: draws, dirty");
+    assert_eq!(lift(), at_rest, "skipped lift: the lift's fields");
+    assert_eq!(animate(first_tick), (1, 1), "lift: draws, dirty");
+    assert_ne!(lift(), at_rest, "lift: the lift's fields");
+    // SAFETY: As above.
+    unsafe { (*services).tick_counter = second_tick };
+    with(|w| w.lift = false);
 }
 
 /// D1 observation 4 (`town_protocol.hpp` lines 353 to 361): ordinary growth binds its town
@@ -931,12 +920,8 @@ fn check_skipped_lift(leaves: &Leaves, services: *mut Services) {
     reason = "sets road_bits and borrows the fixture Services record through its raw pointer"
 )]
 fn check_bound_growth(services: *mut Services, expand: impl Fn(u8)) {
-    // SAFETY: The test's own services; no table reads them during these writes.
-    unsafe {
-        (*services).road_bits = road_at_centre;
-    }
-    // The centre road of road type 0 the services report is also in the map the in-place
-    // road readers see: `MP_ROAD`, `RoadTileType::Normal` and road type 0 in m4.
+    // The centre is a road of road type 0 with a north-western road bit: `MP_ROAD`,
+    // `RoadTileType::Normal` and the bit in m5, and road type 0 in m4.
     // SAFETY: As above.
     let world = crate::map_func::World::new(unsafe { &*services });
     let _ = world.types.set_kind(
@@ -944,18 +929,21 @@ fn check_bound_growth(services: *mut Services, expand: impl Fn(u8)) {
         crate::tile_type::TileType::MP_ROAD.to_underlying() << 4,
     );
     let _ = world.types.set_m4(TileIndex::from_base(2080), 0);
+    let _ = world.types.set_m5(
+        TileIndex::from_base(2080),
+        RoadBits::ROAD_NW.to_underlying(),
+    );
     with(|w| {
         w.writes.clear();
         w.animations = 0;
         w.house_count = 1;
-        w.map_reads = 0;
     });
     sync_specs();
     expand(1);
     assert_eq!(
-        with(|w| (w.writes.len(), w.animations, w.map_reads)),
-        (1, 1, 1),
-        "bound growth: writes, animations, map reads"
+        with(|w| (w.writes.len(), w.animations)),
+        (1, 1),
+        "bound growth: writes, animations"
     );
 }
 
@@ -1041,15 +1029,15 @@ fn protocol_checks(assertions: bool) {
     };
 
     check_expansions(owner, expand);
-    unmake_houses();
+    reset_map();
     check_rebuilds(owner, leaves, services);
-    unmake_houses();
+    reset_map();
     check_placement(owner, leaves, services);
-    unmake_houses();
+    reset_map();
     check_skipped_lift(leaves, services);
-    unmake_houses();
+    reset_map();
     check_bound_growth(services, expand);
-    unmake_houses();
+    reset_map();
 
     drop(restore);
     SPECS.with(|specs| specs.borrow_mut().take());
