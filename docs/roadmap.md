@@ -79,15 +79,14 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 f
 
 Planned and reviewed, in dispatch order:
 1. **#1349** (fewer C++ rebuilds from shared headers), dispatched 2026-12-23, before the ports that edit those headers ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1349)).
-2. **#1346** (remove the browser build, with the held Linux half of #1333), dispatched 2026-12-24, and before phase 4's first port. It changes `stdafx.h`, so every worktree recompiles its C++ once: merge it next to #1349, which has the same cost. Its five workflow files need root's reviewed bootstrap Full. The next stocktake counts about 300 original lines as retired that nothing ported.
-3. **#656 PR 2b**, once #1349 settles the vehicle record headers ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8003601430)).
-4. **#656 PRs 3 and 5a** (`VEHS` with the vehicle references; the constructor, destructor and dispatch bodies), two PRs at the same time once PR 2b merges, PR 3 first if one slot is free.
-5. **#565 PR 1** (the map's storage and chunks), dispatched 2026-12-24.
-6. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
-7. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
-8. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), waiting on nothing.
-9. **#635 PR 3** (towns), dispatched 2026-12-24: the second trial of several implementers, three parts after a shared commit.
-10. **#634 PR 2b** (the rest of the station record), waiting on nothing and better after #656 PR 2b: the third trial, a lead and one partner. It can run beside #635 PR 3; not beside the script parts of #1345.
+2. **#656 PR 2b** (what Rust still reaches through a vehicle service or shell), dispatched 2026-12-24 with one partner ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-8016109436)): the third shared order.
+3. **#656 PRs 3 and 5a** (`VEHS` with the vehicle references; the constructor, destructor and dispatch bodies), two PRs at the same time once PR 2b merges, PR 3 first if one slot is free.
+4. **#565 PR 1** (the map's storage and chunks), dispatched 2026-12-24.
+5. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
+6. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
+7. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), waiting on nothing.
+8. **#635 PR 3** (towns), dispatched 2026-12-24: the second trial of several implementers, three parts after a shared commit.
+9. **#634 PR 2b** (the rest of the station record), waiting on nothing and better after #656 PR 2b: a lead and one partner. It can run beside #635 PR 3; not beside the script parts of #1345.
 
 Ready to plan now: none. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
@@ -138,7 +137,7 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 286 (`33719da239`, #1343: the shared station record and pool, #634 PR 2a). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 287 (`c9a6d00101`, #1359: the browser build is gone, #1346). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
