@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file vehicle-record-fixture.hpp Vehicle field access for fixtures compiled against both games: the candidate's shared record, the reference's members. */
+/** @file vehicle-record-fixture.hpp Vehicle and station field access for fixtures compiled against both games: the candidate's shared record, the reference's members. */
 #pragma once
 #include <type_traits>
 
@@ -15,6 +15,12 @@
 #define FIXTURE_CONSIST(v, field) ((v)->Record().consist->field)
 #define FIXTURE_GET(v, Name, field) ((v)->Get##Name())
 #define FIXTURE_SET(v, Name, field, value) ((v)->Set##Name(value))
+/* A station's airport and goods, whose C++ methods the candidate has as functions. */
+#define FIXTURE_AIRPORT_AREA(st) GetStationAirportArea(st)
+#define FIXTURE_AIRPORT_SPEC(st) GetStationAirportSpec(st)
+#define FIXTURE_HANGAR_TILE(st, num) GetStationHangarTile(st, num)
+#define FIXTURE_NUM_HANGARS(st) GetStationNumHangars(st)
+#define FIXTURE_CONVERT_STATE(st, cargo) openttd_rust_goods_convert_state(FIXTURE_FIELD(st, goods)[cargo].status.base())
 /** A typed value as the candidate record stores it. */
 template <typename T>
 constexpr auto FixtureRaw(T value)
@@ -31,6 +37,11 @@ constexpr auto FixtureRaw(T value)
 #define FIXTURE_CONSIST(v, field) ((v)->field)
 #define FIXTURE_GET(v, Name, field) ((v)->field)
 #define FIXTURE_SET(v, Name, field, value) ((v)->field = (value))
+#define FIXTURE_AIRPORT_AREA(st) ((st)->airport)
+#define FIXTURE_AIRPORT_SPEC(st) ((st)->airport.GetSpec())
+#define FIXTURE_HANGAR_TILE(st, num) ((st)->airport.GetHangarTile(num))
+#define FIXTURE_NUM_HANGARS(st) ((st)->airport.GetNumHangars())
+#define FIXTURE_CONVERT_STATE(st, cargo) ((st)->goods[cargo].ConvertState())
 template <typename T>
 constexpr T FixtureRaw(T value)
 {

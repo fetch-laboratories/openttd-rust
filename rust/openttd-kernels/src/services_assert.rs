@@ -421,17 +421,10 @@ pub(crate) unsafe fn bind_test_policy(failed: Failed, shared: &'static crate::se
     reason = "Copies this thread's map statics into a leaked table that is never written"
 )]
 pub(crate) fn bind_test_table(not_reached: NotReached, assertions: bool) {
-    let on = crate::map_func::fixture::statics();
-    // SAFETY: This thread's fixture statics live for the thread.
-    let statics = unsafe {
-        crate::map_func::MapStatics {
-            base: (*on).base,
-            extended: (*on).extended,
-            size: (*on).size,
-            log_x: (*on).log_x,
-            log_y: (*on).log_y,
-            assertions,
-        }
+    let statics = crate::map::MapStorage {
+        assertions,
+        // SAFETY: This thread's fixture statics live for the thread.
+        ..unsafe { crate::map_func::fixture::statics().read() }
     };
     let shared = Box::leak(Box::new(crate::services::Services {
         map: Box::leak(Box::new(statics)),

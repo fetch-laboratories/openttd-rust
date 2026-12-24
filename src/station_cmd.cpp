@@ -142,7 +142,7 @@ void Station::UpdateVirtCoord()
 	Point pt = RemapCoords2(TileX(this->Record().xy) * TILE_SIZE, TileY(this->Record().xy) * TILE_SIZE);
 
 	pt.y -= 32 * ZOOM_BASE;
-	if (this->Record().facilities.Test(StationFacility::Airport) && this->airport.type == AT_OILRIG) pt.y -= 16 * ZOOM_BASE;
+	if (this->Record().facilities.Test(StationFacility::Airport) && this->Record().airport.type == AT_OILRIG) pt.y -= 16 * ZOOM_BASE;
 
 	if (this->sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(this->index));
 
@@ -1046,7 +1046,7 @@ void FillTileDescRailStation(TileIndex tile, TileDesc &td)
 
 void FillTileDescAirport(TileIndex tile, TileDesc &td)
 {
-	const AirportSpec *as = Station::GetByTile(tile)->airport.GetSpec();
+	const AirportSpec *as = GetStationAirportSpec(Station::GetByTile(tile));
 	td.airport_class = AirportClass::Get(as->class_index)->name;
 	td.airport_name = as->name;
 
@@ -1081,7 +1081,7 @@ static void GetTileDesc_Station(TileIndex tile, TileDesc &td)
 		case StationType::Truck:    str = STR_LAI_STATION_DESCRIPTION_TRUCK_LOADING_AREA; break;
 		case StationType::Bus:      str = STR_LAI_STATION_DESCRIPTION_BUS_STATION; break;
 		case StationType::Oilrig: {
-			const Industry *i = Station::GetByTile(tile)->industry;
+			const Industry *i = Station::GetByTile(tile)->Record().industry;
 			const IndustrySpec *is = GetIndustrySpec(i->type);
 			td.owner[0] = i->owner;
 			str = is->name;
@@ -1105,7 +1105,7 @@ static bool ClickTile_Station(TileIndex tile)
 		ShowWaypointWindow(Waypoint::From(bst));
 	} else if (IsHangar(tile)) {
 		const Station *st = Station::From(bst);
-		ShowDepotWindow(st->airport.GetHangarTile(st->airport.GetHangarNum(tile)), VEH_AIRCRAFT);
+		ShowDepotWindow(GetStationHangarTile(st, GetStationHangarNum(st, tile)), VEH_AIRCRAFT);
 	} else {
 		ShowStationViewWindow(bst->index);
 	}

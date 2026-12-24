@@ -99,6 +99,50 @@ enum class StationAnimationTrigger : uint8_t {
 };
 using StationAnimationTriggers = EnumBitSet<StationAnimationTrigger, uint16_t>;
 
+/** Status of a cargo at a station, see GoodsEntry::State. */
+enum class GoodsEntryState : uint8_t {
+	/**
+	 * Set when the station accepts the cargo currently for final deliveries.
+	 * It is updated every STATION_ACCEPTANCE_TICKS ticks by checking surrounding tiles for acceptance >= 8/8.
+	 */
+	Acceptance = 0,
+
+	/**
+	 * This indicates whether a cargo has a rating at the station.
+	 * Set when cargo was ever waiting at the station.
+	 * It is set when cargo supplied by surrounding tiles is moved to the station, or when
+	 * arriving vehicles unload/transfer cargo without it being a final delivery.
+	 *
+	 * This flag is cleared after 255 * STATION_RATING_TICKS of not having seen a pickup.
+	 */
+	Rating = 1,
+
+	/**
+	 * Set when a vehicle ever delivered cargo to the station for final delivery.
+	 * This flag is never cleared.
+	 */
+	EverAccepted = 2,
+
+	/**
+	 * Set when cargo was delivered for final delivery last month.
+	 * This flag is set to the value of State::CurrentMonth at the start of each month.
+	 */
+	LastMonth = 3,
+
+	/**
+	 * Set when cargo was delivered for final delivery this month.
+	 * This flag is reset on the beginning of every month.
+	 */
+	CurrentMonth = 4,
+
+	/**
+	 * Set when cargo was delivered for final delivery during the current STATION_ACCEPTANCE_TICKS interval.
+	 * This flag is reset every STATION_ACCEPTANCE_TICKS ticks.
+	 */
+	AcceptedBigtick = 5,
+};
+using GoodsEntryStates = EnumBitSet<GoodsEntryState, uint8_t>;
+
 /** Animation triggers for airport tiles */
 enum class AirportAnimationTrigger : uint8_t {
 	Built, ///< Triggered when the airport is built (for all tiles at the same time).

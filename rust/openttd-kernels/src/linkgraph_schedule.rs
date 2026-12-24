@@ -187,10 +187,9 @@ pub(crate) fn run(s: &Services, job: *mut Job) {
     }
     let cargo = Job::cargo(job);
     let classes = crate::cargotype::cargo_spec_get(cargo).classes();
+    let (map_max_x, map_max_y) = crate::map::worker_dimensions(s.shared);
     // SAFETY: The module's contract: `job` is live from its spawn to its join.
-    unsafe {
-        job::run(job, classes, (s.shared.map_max_x)(), (s.shared.map_max_y)());
-    }
+    unsafe { job::run(job, classes, map_max_x, map_max_y) };
 }
 
 /// `LinkGraphSchedule::SpawnNext`: start the next job in the schedule.

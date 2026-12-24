@@ -151,7 +151,7 @@ static void CargoProfitFixture()
 	for (Vehicle *v : Vehicle::Iterate()) if (v->IsPrimaryVehicle() && FIXTURE_FIELD(v, cargo_payment) == nullptr && Station::IsValidID(FIXTURE_GET(v, LastStationVisited, last_station_visited))) { front = v; break; }
 	CARGO_REQUIRE(front != nullptr);
 	Station *station = Station::Get(FIXTURE_GET(front, LastStationVisited, last_station_visited));
-	SubsidyClean(); SetBit(station->always_accepted, cargo);
+	SubsidyClean(); SetBit(FIXTURE_FIELD(station, always_accepted), cargo);
 	CARGO_REQUIRE(FixtureCanAllocatePayment() && FixtureCanAllocatePackets());
 	auto *packet = FixtureNewPacket(station->index, 31, {FIXTURE_FIELD(station, town)->index, SourceType::Town}); FixtureLoadPacket(packet, FIXTURE_FIELD(station, xy));
 	auto *payment = FixtureNewPayment(front);
@@ -201,8 +201,8 @@ static void CargoRatingFixture()
 	for (uint16_t value : std::array<uint16_t, 3>{255, 0x4001, CALLBACK_FAILED}) {
 		result.result = value;
 		for (BaseStation *st : BaseStation::Iterate()) FIXTURE_FIELD(st, delete_ctr) = 0;
-		FIXTURE_FIELD(station, delete_ctr) = Ticks::STATION_RATING_TICKS - 1; station->last_vehicle_type = VEH_ROAD;
-		GoodsEntry &ge = station->goods[cargo]; ge.status.Set(GoodsEntry::State::Rating);
+		FIXTURE_FIELD(station, delete_ctr) = Ticks::STATION_RATING_TICKS - 1; FIXTURE_FIELD(station, last_vehicle_type) = VEH_ROAD;
+		auto &ge = FIXTURE_FIELD(station, goods)[cargo]; ge.status.Set(GoodsEntry::State::Rating);
 		ge.rating = 128; ge.time_since_pickup = 4; ge.last_speed = 100; ge.max_waiting_cargo = 321;
 		observer.SetRegister(0x102, -1);
 		Randomizer before = _random;

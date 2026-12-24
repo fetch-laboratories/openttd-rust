@@ -65,10 +65,6 @@ static GRFFile road_abi_grf{}, road_abi_new_grf{};
 static uint32_t road_abi_unknown_results = 0;
 static std::string road_abi_unknown_file;
 static OpenTTDVehicle *RoadAbiHandle() { road_abi_vehicle.shell = reinterpret_cast<OpenTTDVehicleShell *>(&road_abi_vehicle); return &road_abi_vehicle; }
-/* The road controller reads the probe's single stop, at tile 100, in Rust's pool. */
-static const OpenTTDRoadStopServices road_abi_stops{
-	.primary = [](uint32_t tile, RoadStopType) noexcept { CHECK(tile == 100); return road_abi_probe->stop; },
-};
 static void RoadBoundary()
 {
 	BindVehicleWindows();
@@ -131,11 +127,20 @@ static void RoadBoundary()
 	stop_map.base[100].type = 5 << 4; // MP_STATION
 	stop_map.base[100].m5 = 4;
 	stop_map.extended[100].m6 = 3 << 3;
+	stop_map.base[100].m2 = 55; // Its station index.
 	t.shared.map = &stop_map.statics;
-	t.shared.road_stops = []() noexcept { return &road_abi_stops; };
+	/* RoadStop::GetByTile resolves the tile's station, 55, and takes its first bus stop:
+	 * the probe's single stop, at tile 100, in Rust's pool. */
+	static FixtureStationPool bay_pool;
+	static const std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> bay_station{openttd_rust_base_station_new(), openttd_rust_base_station_delete};
+	bay_station->index = StationID(55);
+	bay_station->facilities = StationFacility::BusStop;
+	bay_pool.Put(55, bay_station.get());
+	t.shared.station_pool = &bay_pool.address;
 	CHECK(openttd_rust_pool_can_allocate(openttd_rust_road_stop_pool(), 1) != 0);
 	probe.stop = openttd_rust_road_stop_new(&t.shared, 100);
 	probe.stop->entries = &probe.entries;
+	bay_station->bus_stops = probe.stop;
 	probe.entries.east.occupied = 8;
 	/* Leaving reads the record's direction and the ground total length. */
 	probe.ground->cache.cached_total_length = 8;
@@ -289,11 +294,6 @@ static void RoadBoundary()
 	t.shared.movement = &movement;
 	t.shared.map = &map.statics;
 	/* At the stopping frame Station::GetByTile resolves the bay's station 55 through its pool. */
-	static FixtureStationPool bay_pool;
-	static const std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> bay_station{openttd_rust_base_station_new(), openttd_rust_base_station_delete};
-	bay_station->index = StationID(55);
-	bay_station->facilities = StationFacility::BusStop;
-	bay_pool.Put(55, bay_station.get());
 	static OpenTTDSharedServices bay_shared{};
 	bay_shared.map = &map.statics;
 	bay_shared.station_pool = &bay_pool.address;
@@ -305,6 +305,7 @@ static void RoadBoundary()
 	CHECK(probe.state->state == 36 && probe.stop->status.base() == 0xFF);
 	openttd_rust_airport_exchange(previous_stations);
 	probe.stop->entries = nullptr;
+	bay_station->bus_stops = nullptr;
 	openttd_rust_pool_clean(openttd_rust_road_stop_pool());
 	probe.state->state = 0;
 	probe.state->reverse_ctr = 0;

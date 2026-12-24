@@ -373,7 +373,7 @@ mod tests {
         let base: Box<[BaseTileLayout]> = tiles
             .iter()
             .map(|&(m5, m2, m3, m4)| BaseTileLayout {
-                kind: rail,
+                r#type: rail,
                 height: 0,
                 m2,
                 m1: 0,

@@ -533,26 +533,26 @@ static const NIVariable _niv_airports[] = {
 };
 
 class NIHAirport : public NIHelper {
-	bool IsInspectable(uint index) const override        { return GetAirportSpec(Station::Get(index)->airport.type)->grf_prop.HasGrfFile(); }
+	bool IsInspectable(uint index) const override        { return GetAirportSpec(Station::Get(index)->Record().airport.type)->grf_prop.HasGrfFile(); }
 	uint GetParent(uint index) const override            { return GetInspectWindowNumber(GSF_FAKE_TOWNS, Station::Get(index)->Record().town->index); }
 	const void *GetInstance(uint index)const override    { return Station::Get(index); }
-	const void *GetSpec(uint index) const override       { return GetAirportSpec(Station::Get(index)->airport.type); }
-	std::string GetName(uint index) const override       { return GetString(STR_NEWGRF_INSPECT_CAPTION_OBJECT_AT, STR_STATION_NAME, index, Station::Get(index)->airport.tile); }
-	uint32_t GetGRFID(uint index) const override         { return (this->IsInspectable(index)) ? GetAirportSpec(Station::Get(index)->airport.type)->grf_prop.grfid : 0; }
-	std::span<const BadgeID> GetBadges(uint index) const override { return GetAirportSpec(Station::Get(index)->airport.type)->badges; }
+	const void *GetSpec(uint index) const override       { return GetAirportSpec(Station::Get(index)->Record().airport.type); }
+	std::string GetName(uint index) const override       { return GetString(STR_NEWGRF_INSPECT_CAPTION_OBJECT_AT, STR_STATION_NAME, index, Station::Get(index)->Record().airport.tile); }
+	uint32_t GetGRFID(uint index) const override         { return (this->IsInspectable(index)) ? GetAirportSpec(Station::Get(index)->Record().airport.type)->grf_prop.grfid : 0; }
+	std::span<const BadgeID> GetBadges(uint index) const override { return GetAirportSpec(Station::Get(index)->Record().airport.type)->badges; }
 
 	uint Resolve(uint index, uint var, uint param, bool &avail) const override
 	{
 		Station *st = Station::Get(index);
-		AirportResolverObject ro(st->airport.tile, st, GetAirportSpec(st->airport.type), st->airport.layout);
+		AirportResolverObject ro(st->Record().airport.tile, st, GetAirportSpec(st->Record().airport.type), st->Record().airport.layout);
 		return ro.GetScope(VSG_SCOPE_SELF)->GetVariable(var, param, avail);
 	}
 
 	const std::span<int32_t> GetPSA(uint index, uint32_t) const override
 	{
 		const Station *st = (const Station *)this->GetInstance(index);
-		if (st->airport.psa == nullptr) return {};
-		return st->airport.psa->Record().storage;
+		if (st->Record().airport.psa == nullptr) return {};
+		return st->Record().airport.psa->Record().storage;
 	}
 };
 

@@ -63,7 +63,7 @@ fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
     let base: Vec<BaseTileLayout> = tiles
         .iter()
         .map(|&(kind, m1, m4, m5)| BaseTileLayout {
-            kind: kind.to_underlying() << 4,
+            r#type: kind.to_underlying() << 4,
             height: 0,
             m2: 0,
             m1,

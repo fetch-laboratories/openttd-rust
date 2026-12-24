@@ -8,40 +8,19 @@
  /** @file water_regions.cpp Handles dividing the water in the map into square regions to assist pathfinding. */
 
 #include "../stdafx.h"
-#include "../map_func.h"
 #include "water_regions.h"
-#include "../tilearea_type.h"
-#include "../track_func.h"
-#include "../transport_type.h"
-#include "../landscape.h"
-#include "../tunnelbridge_map.h"
-#include "follow_track.hpp"
-#include "../ship.h"
-#include "../debug.h"
-#include "../3rdparty/fmt/ranges.h"
-#include "../core/convertible_through_base.hpp"
-#include "../safeguards.h"
 
 #include "../rust/water_regions_ffi.h"
 #include "../rust/services_ffi.h"
 
-using WaterOwner = std::unique_ptr<OpenTTDWaterRegions, decltype(&openttd_rust_water_destroy)>;
-static WaterOwner _water_regions{nullptr, openttd_rust_water_destroy};
-
-OpenTTDWaterRegions *GetRustWaterRegions() noexcept { return _water_regions.get(); }
+#include "../safeguards.h"
 
 void InvalidateWaterRegion(TileIndex tile)
 {
-	openttd_rust_water_invalidate(_water_regions.get(), &GetRustSharedServices(), tile.base());
-}
-
-void AllocateWaterRegions()
-{
-	_water_regions.reset(openttd_rust_water_new(&GetRustSharedServices(), Map::SizeX(), Map::SizeY()));
-	Debug(map, 2, "Allocating {} x {} water regions", Map::SizeX() / WATER_REGION_EDGE_LENGTH, Map::SizeY() / WATER_REGION_EDGE_LENGTH);
+	openttd_rust_water_invalidate(openttd_rust_water_regions(), &GetRustSharedServices(), tile.base());
 }
 
 void PrintWaterRegionDebugInfo(TileIndex tile)
 {
-	openttd_rust_water_print_debug_info(_water_regions.get(), &GetRustSharedServices(), tile.base());
+	openttd_rust_water_print_debug_info(openttd_rust_water_regions(), &GetRustSharedServices(), tile.base());
 }

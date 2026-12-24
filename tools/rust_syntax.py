@@ -179,7 +179,7 @@ def boundary_ids(
     *,
     expanded: bool = False,
 ) -> dict[str, set[str]]:
-    """Exports and callback slots, each keyed `path | identity`."""
+    """Exports, data included, and callback slots, each keyed `path | identity`."""
     trees = syntax_trees(files)
     aliases: dict[str, list[Node]] = {}
     for tree in trees.values():
@@ -216,7 +216,7 @@ def collect_node(
 ) -> list[tuple[str, str]]:
     """The node's boundary identities: (counter, `path | identity`)."""
     refuse_unclassified(path, node, expanded=expanded)
-    if node.type == "function_item":
+    if node.type in ("function_item", "static_item", "const_item"):
         name = export_name(node)
         return [("exports", f"{path} | {name}")] if name else []
     if node.type == "field_declaration" and callback(
@@ -244,7 +244,3 @@ def refuse_unclassified(path: str, node: Node, *, expanded: bool) -> None:
             raise ValueError(
                 f"macro boundary requires compiler expansion: {path}: {node.start_point[0] + 1}"
             )
-    elif node.type in ("static_item", "const_item") and export_name(node):
-        raise ValueError(
-            f"exported data requires boundary classifier extension: {path}"
-        )

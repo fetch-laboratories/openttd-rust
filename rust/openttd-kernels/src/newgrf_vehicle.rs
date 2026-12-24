@@ -924,7 +924,9 @@ unsafe fn vehicle_get_variable(
             let leaves = s.aircraft();
             let st = crate::aircraft::get_target_airport_if_valid(leaves, v);
 
-            if !st.is_null() && leaves.airport_tile(st) != crate::tile_type::TileIndex::INVALID_TILE
+            if !st.is_null()
+                && crate::station_base::Airport::tile(st)
+                    != crate::tile_type::TileIndex::INVALID_TILE
             {
                 let airports = crate::newgrf_airport::runtime();
                 let spec = crate::station_base::station_airport_get_spec(st, airports);

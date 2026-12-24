@@ -8,11 +8,11 @@
 //! `water_regions.h` and `water_regions.cpp`: dividing the water in the map into
 //! square regions to assist pathfinding.
 //!
-//! The C++ facade holds one [`Regions`] owner per map and replaces it at every
-//! `Map::Allocate`. Each export receives that owner exclusively for the call and
-//! the immutable shared services table; no Rust borrow of the owner survives a
-//! return, so a visitor between two [`visit_water_region_patch_neighbours`]
-//! steps may enter the owner again. Replacing the owner during a visit breaks the
+//! One process-wide [`Regions`] owner serves the map; [`allocate_water_regions`]
+//! replaces it at every `Map::Allocate`, and callers reach it by the address
+//! [`openttd_rust_water_regions`] returns. Each function receives the owner
+//! exclusively for the call; no Rust borrow of it survives a return, so a visitor
+//! between two [`visit_water_region_patch_neighbours`] steps may enter the owner again. Replacing the owner during a visit breaks the
 //! original's region-reference lifetime and is outside its defined behaviour.
 #![allow(unsafe_code)]
 use crate::bitmath_func::{gb, has_bit};
@@ -20,6 +20,7 @@ use crate::debug::debug;
 use crate::direction_func::{diag_dir_to_axis, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::follow_track::CFollowTrackT;
+use crate::game_state::GameState;
 use crate::map_func::{Map, World, tile_index_diff_c_by_diag_dir};
 use crate::movement::CachedTable;
 use crate::rail_type::RailTypes;
@@ -254,10 +255,16 @@ impl Regions {
             tiles_to_check: Vec::new(),
         }
     }
-    /// `AllocateWaterRegions`' allocation and its closing assertion; the facade
-    /// keeps its debug line.
+    /// The body of `AllocateWaterRegions` for a map of `size_x` by `size_y` tiles.
     fn allocate(world: &World<'_>, size_x: u32, size_y: u32) -> Self {
         let regions = Self::new(size_x, size_y);
+        debug!(
+            map,
+            2,
+            "Allocating {} x {} water regions",
+            get_water_region_map_size_x(regions.map),
+            get_water_region_map_size_y(size_y)
+        );
         native_assert!(world.assertions() => regions.is_water_region_valid.len() == regions.water_region_data.len());
         regions
     }
@@ -934,7 +941,37 @@ fn print_water_region_debug_info(regions: &mut Regions, s: &Services, tile: Tile
     get_updated_water_region_for_tile(regions, &world, s, tile).print_debug_info(regions, &world);
 }
 
-/// The owner for a newly allocated map of `size_x` by `size_y` tiles.
+/// The map's water regions: null before the first `Map::Allocate`.
+static WATER_REGIONS: GameState<*mut Regions> = GameState::new(std::ptr::null_mut());
+
+/// `AllocateWaterRegions`: allocates the appropriate amount of water regions for the current
+/// map size.
+#[expect(unsafe_code, reason = "replaces the process-wide owner")]
+pub(crate) fn allocate_water_regions(s: &Services) {
+    let world = World::new(s);
+    let regions = Regions::allocate(&world, world.dimensions.size_x(), world.size_y());
+    // SAFETY: The game-state mutex serializes the owner's users, and no borrow of the replaced
+    // owner spans a map allocation; it came from `Box::into_raw` here.
+    unsafe {
+        let previous = WATER_REGIONS
+            .get()
+            .replace(Box::into_raw(Box::new(regions)));
+        if !previous.is_null() {
+            drop(Box::from_raw(previous));
+        }
+    }
+}
+
+/// The current map's water regions, for `OpenTTDWaterGroundServices::water_regions` and the
+/// C++ facades.
+#[expect(unsafe_code, reason = "exports the owner's address under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_water_regions() -> *mut Regions {
+    // SAFETY: A load of the owner's address, serialized by the game-state mutex.
+    unsafe { *WATER_REGIONS.get() }
+}
+
+/// An owner for a probe's map of `size_x` by `size_y` tiles.
 /// # Safety
 /// `shared` is the live shared services table.
 #[unsafe(no_mangle)]
@@ -1014,7 +1051,7 @@ mod tests {
                 TileType::MP_CLEAR
             };
             BaseTileLayout {
-                kind: kind.to_underlying() << 4,
+                r#type: kind.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,

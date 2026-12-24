@@ -372,21 +372,17 @@ fn ends_unreachable(name: &str, body: impl FnOnce()) {
     if crate::services_assert::isolate_test_ends(name, NOT_REACHED_EXIT, NOT_REACHED_MARKER) {
         return;
     }
-    // `assert_with` reads only `assertions` of the bound map statics.
-    let map = leak(crate::map_func::MapStatics {
-        base: ptr::null(),
-        extended: ptr::null(),
-        size: ptr::null(),
-        log_x: ptr::null(),
-        log_y: ptr::null(),
+    // `assert_with` reads only `assertions` of the bound map record.
+    let map = Box::leak(Box::new(crate::map::MapStorage {
         assertions: true,
-    });
+        ..crate::map::MapStorage::EMPTY
+    }));
     let shared = leak(crate::services::Services {
         not_reached: record_not_reached,
         map,
         ..crate::test_tables::SHARED
     });
-    // SAFETY: The leaked map statics live through the child's last assertion.
+    // SAFETY: The leaked map record lives through the child's last assertion.
     unsafe { crate::services_assert::bind_test_policy(abort_on_failure, shared) };
     body();
     // Reaching this line would mean the unreachable path returned.

@@ -13,7 +13,6 @@ use crate::math::clamp_u;
 use crate::movement::MovementServices;
 use crate::road_type::{RoadBits, RoadTramType};
 use crate::services::Services;
-use crate::station_cmd::CommandServicesTable;
 use crate::station_type::{StationID, StationType};
 use crate::tile_type::TileIndex;
 use crate::track_func::track_status_to_trackdir_bits;
@@ -22,18 +21,16 @@ use crate::transport_type::TransportType;
 
 /// `CalcClosestStationTile`: calculates the tile of given station that is
 /// closest to a given tile. For this we assume the station is a rectangle, as
-/// defined by its tile area (x, y, w, h). `commands` is the shared station
-/// command table, which serves the virtual `GetTileArea`.
+/// defined by its tile area (x, y, w, h).
 pub(crate) fn calc_closest_station_tile(
     s: &Services,
-    commands: &CommandServicesTable,
     map: &World<'_>,
     station: StationID,
     tile: TileIndex,
     station_type: StationType,
 ) -> TileIndex {
     let st = BaseStation::get(s, station);
-    let ta = BaseStation::get_tile_area(st, station_type, commands);
+    let ta = BaseStation::get_tile_area(st, station_type);
 
     /* If the rail station is (temporarily) not present, use the station sign to drive near the station */
     if ta.tile == TileIndex::INVALID_TILE {

@@ -630,16 +630,17 @@ impl CFollowTrackT {
 }
 
 /// Helper for pathfinders - get max speed on `old_tile`, and its minimum
-/// speed, always 0, into `pmin_speed` where the caller requests it.
+/// speed, always 0, into `pmin_speed` where the caller requests it. `w` is the search's map
+/// view.
 pub(crate) fn get_speed_limit(
-    s: &Services,
+    w: &World<'_>,
     mode: TransportType,
     veh: Option<VehicleRef>,
     old_tile: TileIndex,
     pmin_speed: Option<&mut i32>,
 ) -> i32 {
     let min_speed = 0;
-    let max_speed = get_speed_limit_with_road(s, mode, veh, old_tile, None);
+    let max_speed = get_speed_limit_with_road(w, mode, veh, old_tile, None);
 
     /* if min speed was requested, return it */
     if let Some(pmin_speed) = pmin_speed {
@@ -650,14 +651,13 @@ pub(crate) fn get_speed_limit(
 /// `GetSpeedLimit`, with the road search's invariant road kind where the caller
 /// supplies it.
 pub(crate) fn get_speed_limit_with_road(
-    s: &Services,
+    w: &World<'_>,
     mode: TransportType,
     veh: Option<VehicleRef>,
     old_tile: TileIndex,
     rtt: Option<RoadTramType>,
 ) -> i32 {
-    let w = World::new(s);
-    let m = crate::movement::table(s);
+    let m = crate::movement::table(w.shared);
     let mut max_speed = i32::MAX; // no limit
 
     /* Check for on-bridge speed limit */

@@ -51,20 +51,14 @@ const OpenTTDCargoStorageServices *CargoStorageServices();
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 {
 	static const OpenTTDStationResolverServices services{
-		.cached_anim_triggers = RustStationCachedAnimTriggers,
-		.cached_cargo_triggers = RustStationCachedCargoTriggers,
 		.cargo = CargoStorageServices(),
 		.cargo_owner = RustStationExistingCargoOwner,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<StationResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.get_station_tile_random_bits = RustStationTileRandomBits,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<StationResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
-		.random_bits = RustStationRandomBits,
-		.set_random_bits = RustStationSetRandomBits,
-		.set_waiting_random_triggers = RustStationSetWaitingTriggers,
 		.shared = &GetRustSharedServices(),
 		.speclist_grfid = RustStationSlotGRFID,
 		.speclist_localidx = RustStationSlotLocalID,
-		.waiting_random_triggers = RustStationWaitingTriggers,
 	};
 
 	return services;
@@ -82,7 +76,6 @@ const OpenTTDStationDefinitionServices &GetStationDefinitionServices() noexcept
 const OpenTTDStationAssociationServices &GetStationAssociationServices() noexcept
 {
 	static const OpenTTDStationAssociationServices services{
-		.rail_triggers = RustStationRailTriggers,
 		.resolver = &GetStationResolverServices(),
 		.shared = &GetRustSharedServices(),
 		.count = RustStationSpecCount,
@@ -92,8 +85,6 @@ const OpenTTDStationAssociationServices &GetStationAssociationServices() noexcep
 		.clear = RustStationSpecClear,
 		.set_slot = RustStationSetSpecSlot,
 		.rebind = RustStationRebindSpec,
-		.set_cached = RustStationSetCachedTriggers,
-		.set_cached_cargo = RustStationSetCachedCargoTriggers,
 	};
 	return services;
 }
@@ -101,21 +92,6 @@ const OpenTTDStationAssociationServices &GetStationAssociationServices() noexcep
 
 /* Instantiate StationClass. */
 template class NewGRFClass<StationSpec, StationClassID, STAT_CLASS_MAX>;
-
-
-/**
- * Convert GoodsEntry status to the form required for NewGRF variables.
- * @return NewGRF representation of GoodsEntry state.
- */
-uint8_t GoodsEntry::ConvertState() const
-{
-	static_assert(to_underlying(GoodsEntry::State::EverAccepted) == 2);
-	static_assert(to_underlying(GoodsEntry::State::LastMonth) == 3);
-	static_assert(to_underlying(GoodsEntry::State::CurrentMonth) == 4);
-	static_assert(to_underlying(GoodsEntry::State::AcceptedBigtick) == 5);
-	return openttd_rust_goods_convert_state(this->status.base());
-}
-
 
 
 /* Station Resolver Functions */

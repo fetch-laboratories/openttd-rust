@@ -206,8 +206,8 @@ static ScriptOrder::OrderPosition RealOrderPositionToScriptOrderPosition(Vehicle
 			if (v->GetType() != VEH_AIRCRAFT) return _depot_pool.Get(order->GetDestination().ToDepotID().base())->xy;
 			/* Aircraft's hangars are referenced by StationID, not DepotID */
 			const Station *st = ::Station::Get(order->GetDestination().ToStationID());
-			if (!st->airport.HasHangar()) return INVALID_TILE;
-			return st->airport.GetHangarTile(0);
+			if (GetStationNumHangars(st) == 0) return INVALID_TILE;
+			return GetStationHangarTile(st, 0);
 		}
 
 		case OT_GOTO_STATION: {
@@ -216,16 +216,16 @@ static ScriptOrder::OrderPosition RealOrderPositionToScriptOrderPosition(Vehicle
 				for (TileIndex t : st->Record().train_station) {
 					if (st->TileBelongsToRailStation(t)) return t;
 				}
-			} else if (st->ship_station.tile != INVALID_TILE) {
-				for (TileIndex t : st->ship_station) {
+			} else if (st->Record().ship_station.tile != INVALID_TILE) {
+				for (TileIndex t : st->Record().ship_station) {
 					if (IsTileType(t, MP_STATION) && (IsDock(t) || IsOilRig(t)) && GetStationIndex(t) == st->index) return t;
 				}
-			} else if (st->bus_stops != nullptr) {
-				return st->bus_stops->xy;
-			} else if (st->truck_stops != nullptr) {
-				return st->truck_stops->xy;
-			} else if (st->airport.tile != INVALID_TILE) {
-				for (TileIndex tile : st->airport) {
+			} else if (st->Record().bus_stops != nullptr) {
+				return st->Record().bus_stops->xy;
+			} else if (st->Record().truck_stops != nullptr) {
+				return st->Record().truck_stops->xy;
+			} else if (st->Record().airport.tile != INVALID_TILE) {
+				for (TileIndex tile : GetStationAirportArea(st)) {
 					if (st->TileBelongsToAirport(tile) && !::IsHangar(tile)) return tile;
 				}
 			}
@@ -238,8 +238,8 @@ static ScriptOrder::OrderPosition RealOrderPositionToScriptOrderPosition(Vehicle
 				for (TileIndex t : wp->Record().train_station) {
 					if (wp->TileBelongsToRailStation(t)) return t;
 				}
-			} else if (wp->road_waypoint_area.tile != INVALID_TILE) {
-				for (TileIndex t : wp->road_waypoint_area) {
+			} else if (wp->Record().road_waypoint_area.tile != INVALID_TILE) {
+				for (TileIndex t : wp->Record().road_waypoint_area) {
 					if (::IsRoadWaypointTile(t) && ::GetStationIndex(t) == wp->index) return t;
 				}
 			}
@@ -651,11 +651,11 @@ static void _DoCommandReturnSetOrderFlags(class ScriptInstance &instance)
 	if (vehicle_type == ScriptVehicle::VT_AIR) {
 		if (ScriptTile::IsStationTile(origin_tile)) {
 			const Station *orig_station = ::Station::GetByTile(origin_tile);
-			if (orig_station != nullptr && orig_station->airport.tile != INVALID_TILE) origin_tile = orig_station->airport.tile;
+			if (orig_station != nullptr && orig_station->Record().airport.tile != INVALID_TILE) origin_tile = orig_station->Record().airport.tile;
 		}
 		if (ScriptTile::IsStationTile(dest_tile)) {
 			const Station *dest_station = ::Station::GetByTile(dest_tile);
-			if (dest_station != nullptr && dest_station->airport.tile != INVALID_TILE) dest_tile = dest_station->airport.tile;
+			if (dest_station != nullptr && dest_station->Record().airport.tile != INVALID_TILE) dest_tile = dest_station->Record().airport.tile;
 		}
 
 		return ScriptMap::DistanceSquare(origin_tile, dest_tile);
