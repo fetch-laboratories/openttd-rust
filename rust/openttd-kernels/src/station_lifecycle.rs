@@ -154,7 +154,7 @@ fn cmsa_tree(tile: TileIndex, m: &TileTypeAccess) -> bool {
 /// industry types and used default names.
 fn station_name_information(
     st: *mut BaseStation,
-    town: *const crate::town_type::TownHandle,
+    town: *const crate::town::Town,
     s: &Services,
 ) -> NameInformation {
     let mut sni = NameInformation {

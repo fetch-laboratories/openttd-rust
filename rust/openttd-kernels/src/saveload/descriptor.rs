@@ -762,6 +762,25 @@ pub(super) const fn sle_condreflist(
     )
 }
 
+/// `SLE_CONDREFVECTOR`: a vector of references of type `rt` at `offset` of its object, a
+/// `NativeVec` of record pointers, saved between `from` and `to`.
+pub(super) const fn sle_condrefvector(
+    name: &'static [u8],
+    offset: usize,
+    rt: super::SLRefType,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    entry(
+        name,
+        SaveLoadType::SL_REFVECTOR,
+        offset,
+        VarTypes(rt.0 as u16),
+        from,
+        to,
+    )
+}
+
 /// `SLE_CONDVECTOR`: a `Vec` at `offset` of its object, of elements of the memory type of
 /// `conv`, saved between `from` and `to`.
 pub(super) const fn sle_condvector(

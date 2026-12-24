@@ -1,0 +1,16 @@
+[
+  {
+    "retires": [
+      "ctest:Town growth - raw flags and the conversion of legacy counters"
+    ],
+    "oracle": "FULL TRANSFER of the second case of src/tests/town_growth.cpp (#635 PR 4). The case repeated the statements of AfterLoadGame's SLV_198 conversion over a pool town and kept a town's raw flag byte. The conversion is Rust now, and the Rust test runs the production body with the native case's own literals: town 17 with growth rate 0x8005 and counter 61 becomes 419 and 4356 with the custom flag. The disabled rate 0xFFFF, the clamp at 930 town ticks and a rate without the custom bit are added, worked from the original. The raw flags 0xFA are what LoadOldTown keeps of a 16-bit file value. No platform field: the observations use fixed-width values only.",
+    "observations": {
+      "SLV_198 turns the custom bit into the flag and converts the growth rate and counter to ticks, spread by the town's index": [
+        "rust:lib:afterload::tests::town_growth_becomes_ticks"
+      ],
+      "A town keeps every bit of its raw flag byte, 0xFA": [
+        "rust:lib:saveload::oldloader_sl::tests::old_towns_load_their_members_and_name_type"
+      ]
+    }
+  }
+]

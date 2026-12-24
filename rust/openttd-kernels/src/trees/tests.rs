@@ -953,12 +953,12 @@ fn failed_nested_clear_is_the_result_and_debits_nothing() {
 
 /// Company 0's rating in the live town `t`.
 #[expect(unsafe_code, reason = "reads the fixture's live town")]
-fn rating(t: *const TownHandle) -> i16 {
+fn rating(t: *const Town) -> i16 {
     // SAFETY: The test's live town.
     unsafe { (*t).ratings[0] }
 }
 #[expect(unsafe_code, reason = "writes the fixture's live town")]
-fn set_rating(t: *mut TownHandle, rating: i16) {
+fn set_rating(t: *mut Town, rating: i16) {
     // SAFETY: The test's live town, to which no reference is held.
     unsafe { (*t).ratings[0] = rating };
 }

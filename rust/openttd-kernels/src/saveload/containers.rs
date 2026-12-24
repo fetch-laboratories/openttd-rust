@@ -9,7 +9,8 @@
 //! conversion calls changes the container it walks, as in the original's range loops.
 //! Growing a container can throw on a corrupt length, so `reserve` and `emplace_back` are
 //! native frames. A Rust table's lists and vectors are `VecDeque`s and `Vec`s the codec
-//! reaches through their addresses.
+//! reaches through their addresses; its vectors of references are the `NativeVec`s of the records,
+//! which C++ also reads.
 
 #![deny(unsafe_code)]
 use super::{
@@ -19,6 +20,7 @@ use super::{
     read_simple_gamma, read_uint16, read_uint32, save_load_conv, save_load_ref, set_length, status,
     std_string, version_before, write_simple_gamma,
 };
+use crate::industrytype::NativeVec;
 use crate::services_assert::native_assert;
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -67,8 +69,6 @@ pub struct Vector {
 pub struct Containers {
     /// `std::list<void *>`, for `SlRefList`.
     pub ref_list: List,
-    /// `std::vector<void *>`, for `SlRefVector`.
-    pub ref_vector: Vector,
     /// `std::vector<int16_t>`.
     pub vector_i16: Vector,
     /// `std::vector<int32_t>`.
@@ -93,7 +93,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDSaveLoadContainers" ["probe"] => Containers {
         ref_list,
-        ref_vector,
         vector_i16,
         vector_i32,
         vector_i64,
@@ -390,13 +389,23 @@ pub(super) fn ref_list(
     save_load(services, helper, list, conv, SaveLoadType::SL_REF)
 }
 
+/// The vector of references: the `NativeVec` of record pointers of a Rust table, as no native
+/// table holds one.
+fn table_ref_vector(services: &OpenTTDSaveLoadServices, rust: bool) -> Storage<'static> {
+    if !rust {
+        not_reached(services);
+    }
+    Storage::RustVector(RefVectorOps::of())
+}
+
 /// `SlCalcRefVectorLen`: return the size in bytes of a vector.
 pub(super) fn calc_ref_vector_len(
     services: &OpenTTDSaveLoadServices,
     vector: *mut c_void,
     conv: VarType,
+    rust: bool,
 ) -> Result<usize, OpenTTDRustSaveLoadStatus> {
-    let helper = Storage::Vector(&containers(services).ref_vector);
+    let helper = table_ref_vector(services, rust);
     calc_len(services, helper, vector, conv, SaveLoadType::SL_REF)
 }
 
@@ -405,10 +414,11 @@ pub(super) fn ref_vector(
     services: &OpenTTDSaveLoadServices,
     vector: *mut c_void,
     conv: VarType,
+    rust: bool,
 ) -> Status {
     // Automatically calculate the length?
     if need_length() != NeedLength::NL_NONE {
-        let length = calc_ref_vector_len(services, vector, conv)?;
+        let length = calc_ref_vector_len(services, vector, conv, rust)?;
         set_length(services, length);
         // Determine length only?
         if need_length() == NeedLength::NL_CALCLENGTH {
@@ -416,13 +426,13 @@ pub(super) fn ref_vector(
         }
     }
 
-    let helper = Storage::Vector(&containers(services).ref_vector);
+    let helper = table_ref_vector(services, rust);
     save_load(services, helper, vector, conv, SaveLoadType::SL_REF)
 }
 
-/// `Vec<T>`'s operations, for the vectors of a Rust table, whose elements are integers or
-/// strings (`Vec<u8>`).
-/// `vector` addresses a live `Vec<T>` that no other borrow reaches while the codec works on
+/// The operations of a vector of a Rust table: a `Vec<T>` of integers or strings (`Vec<u8>`), or
+/// a `NativeVec` of record pointers.
+/// `vector` addresses a live vector that no other borrow reaches while the codec works on
 /// it; each operation's borrow ends before it returns.
 #[derive(Clone, Copy)]
 pub(super) struct RustVector {
@@ -481,6 +491,62 @@ impl<T: Default> VecOps<T> {
             clear: Self::clear,
             data: Self::data,
             element_size: size_of::<T>(),
+            emplace_back: Self::emplace_back,
+            reserve: Self::reserve,
+            size: Self::size,
+        }
+    }
+}
+
+/// The operations of the `NativeVec` of record pointers a Rust table addresses, whatever the
+/// record: every pointer has the same layout.
+struct RefVectorOps;
+
+#[expect(
+    unsafe_code,
+    reason = "the vector a Rust table addresses, reached through its address"
+)]
+impl RefVectorOps {
+    fn clear(vector: *mut c_void) {
+        // SAFETY: The contract of `RustVector`.
+        unsafe { (*vector.cast::<NativeVec<*mut c_void>>()).clear() }
+    }
+
+    fn data(vector: *mut c_void) -> *mut c_void {
+        // SAFETY: The contract of `RustVector`.
+        unsafe {
+            (*vector.cast::<NativeVec<*mut c_void>>())
+                .as_mut_ptr()
+                .cast()
+        }
+    }
+
+    fn emplace_back(vector: *mut c_void) -> *mut c_void {
+        // SAFETY: The contract of `RustVector`.
+        let vector = unsafe { &mut *vector.cast::<NativeVec<*mut c_void>>() };
+        vector.push(std::ptr::null_mut());
+        vector.as_mut_ptr().wrapping_add(vector.len() - 1).cast()
+    }
+
+    fn reserve(vector: *mut c_void, length: usize) -> bool {
+        // SAFETY: The contract of `RustVector`.
+        let vector = unsafe { &mut *vector.cast::<NativeVec<*mut c_void>>() };
+        vector.edit(|vec| vec.try_reserve(length.saturating_sub(vec.len())).is_ok())
+    }
+
+    fn size(vector: *const c_void) -> usize {
+        // SAFETY: The contract of `RustVector`.
+        unsafe { (*vector.cast::<NativeVec<*mut c_void>>()).len() }
+    }
+}
+
+impl RefVectorOps {
+    /// The operations of `NativeVec<*mut c_void>`.
+    const fn of() -> RustVector {
+        RustVector {
+            clear: Self::clear,
+            data: Self::data,
+            element_size: size_of::<*mut c_void>(),
             emplace_back: Self::emplace_back,
             reserve: Self::reserve,
             size: Self::size,

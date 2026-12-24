@@ -15,32 +15,6 @@
 
 #include "../../safeguards.h"
 
-ScriptNewGRFList::ScriptNewGRFList()
-{
-	for (const auto &c : _grfconfig) {
-		if (!c->flags.Test(GRFConfigFlag::Static)) {
-			this->AddItem(std::byteswap(c->ident.grfid));
-		}
-	}
-}
-
-/* static */ bool ScriptNewGRF::IsLoaded(SQInteger grfid)
-{
-	grfid = std::byteswap(GB(grfid, 0, 32)); // Match people's expectations.
-
-	return std::ranges::any_of(_grfconfig, [grfid](const auto &c) { return !c->flags.Test(GRFConfigFlag::Static) && c->ident.grfid == grfid; });
-}
-
-/* static */ SQInteger ScriptNewGRF::GetVersion(SQInteger grfid)
-{
-	grfid = std::byteswap(GB(grfid, 0, 32)); // Match people's expectations.
-
-	auto it = std::ranges::find_if(_grfconfig, [grfid](const auto &c) { return !c->flags.Test(GRFConfigFlag::Static) && c->ident.grfid == grfid; });
-	if (it != std::end(_grfconfig)) return (*it)->version;
-
-	return 0;
-}
-
 /* static */ std::optional<std::string> ScriptNewGRF::GetName(SQInteger grfid)
 {
 	grfid = std::byteswap(GB(grfid, 0, 32)); // Match people's expectations.
