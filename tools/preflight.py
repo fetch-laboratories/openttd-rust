@@ -1082,7 +1082,6 @@ def execute(
         and any(step.name == RUST_CHECKS for step in chosen)
     )
     if can_early:
-        validation_execution.full_priority()
         with validation_execution.try_build_slot(
             migration.COMMON_LOCAL / migration.BUILD_SLOTS,
             label=f"preflight in {migration.ROOT}",

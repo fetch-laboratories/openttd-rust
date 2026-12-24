@@ -37,6 +37,9 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[1]
 
+# These tests hold slots of their own: the agent's scope keeps its CPU weight.
+os.environ[validation_execution.WEIGHT_VARIABLE] = "0"
+
 
 def workflow(*steps: quick_workflow.Step) -> quick_workflow.Workflow:
     return {"jobs": {"quick": {"steps": list(steps)}}}

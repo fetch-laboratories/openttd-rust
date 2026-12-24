@@ -28,7 +28,6 @@ from validation_execution import (
     Request,
     Slot,
     file_lock,
-    full_priority,
     holders,
     run_logged,
     waiters,
@@ -493,8 +492,6 @@ def build_slot(
     """Hold one of the clone's build slots, labelled with the command and this
     worktree; taken before any build lock, so the order is the same everywhere.
     PREFLIGHT marks a full one, and SINCE is when its wait began."""
-    if not os.environ.get(SLOT_VARIABLE):
-        full_priority()
     with slot_lock(
         COMMON_LOCAL / BUILD_SLOTS,
         label=f"{command} in {ROOT}",
@@ -505,7 +502,7 @@ def build_slot(
 
 def slot_request(preflight: bool, since: float | None = None) -> Request:
     reviewed = [sys.executable, str(Path(__file__).resolve()), "slots", "--reviewed"]
-    return Request(preflight, since, reviewed)
+    return Request(preflight, since, reviewed, weigh=True)
 
 
 def slot_environment(env: Mapping[str, str]) -> dict[str, str]:

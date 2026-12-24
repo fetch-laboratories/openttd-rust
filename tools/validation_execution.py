@@ -4,6 +4,7 @@ import codecs
 import errno
 import json
 import os
+import re
 import select
 import signal
 import socket
@@ -12,9 +13,9 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
-from typing import BinaryIO, Literal, NamedTuple, TypedDict, cast
+from typing import BinaryIO, Literal, NamedTuple, NotRequired, TypedDict, cast
 
 HEARTBEAT_SECONDS = 15
 PathArgument = str | os.PathLike[str]
@@ -28,6 +29,8 @@ class LockHolder(TypedDict):
     label: str
     mode: Literal["shared", "exclusive"]
     started_at: float
+    # The scope whose CPU weight a build slot's holder raised (#1357).
+    scope: NotRequired[str]
 
 
 def run_logged(
@@ -126,8 +129,13 @@ SLOT_VARIABLE = "OPENTTD_BUILD_SLOT"
 HELD_SLOTS: tuple[int, ...] = ()
 
 
-# Set for the children of a deep check, whose low priority is meant.
-NICED_VARIABLE = "OPENTTD_NICED_SLOT"
+# The CPU weight of an agent's scope while it holds a build slot, against the
+# default 100 of the others; niceness ranks processes only within a scope. At a
+# load of 38, four busy processes got 3.4 times the CPU time at 800 that they
+# got at 100 (#1357). `0` in the variable leaves the weight alone, as tests must.
+WEIGHT = "800"
+WEIGHT_VARIABLE = "OPENTTD_SLOT_WEIGHT"
+CGROUP = Path("/proc/self/cgroup")
 # How often a waiter asks again whether its pull request is reviewed, and how
 # long one answer may take.
 ASK_SECONDS = 300
@@ -157,6 +165,7 @@ class Request(NamedTuple):
     # A command that exits 0 when the run's pull request is reviewed and 1 when
     # it is not; any other status leaves the last answer.
     reviewed: Sequence[str] = ()
+    weigh: bool = False  # raise the CPU weight of the agent's scope meanwhile
 
 
 FROM_NOW = Request()
@@ -268,21 +277,43 @@ class _Turn:
         self.path = self.handle = None
 
 
-def full_priority() -> None:
-    """Undo a raised niceness before this process waits for a slot, or stop: a
-    slow holder holds up every waiter (#1357)."""
-    if os.name != "posix" or os.environ.get(NICED_VARIABLE):
-        return
-    niceness = os.getpriority(os.PRIO_PROCESS, 0)
-    if niceness <= 0:
-        return
+def own_scope() -> str | None:
+    """The systemd scope T3 Code runs this process's agent in; None elsewhere,
+    and without cgroup v2, whose one line starts `0::`."""
     try:
-        os.setpriority(os.PRIO_PROCESS, 0, 0)
+        group = CGROUP.read_text()
     except OSError:
-        sys.exit(
-            f"a run that takes a build slot must not be niced, and this one runs at "
-            f"nice {niceness}: start it without `nice`"
-        )
+        return None
+    found = re.fullmatch(r"0::\S*/(t3code-claude-[\w-]+\.scope)\n", group)
+    return found[1] if found else None
+
+
+def set_weight(scope: str, weight: str) -> None:
+    """Set a scope's CPU weight, or unset it with an empty one. A failure costs
+    speed only."""
+    with suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(
+            [
+                "systemctl", "--user", "set-property", "--runtime",
+                scope, f"CPUWeight={weight}",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+        )  # fmt: skip
+
+
+def unweigh(directory: Path, scope: str) -> None:
+    """Unset the weight of a scope in which no live process holds a slot."""
+    held = {
+        owner.get("scope")
+        for path in directory.glob("build-slot-*.lock")
+        for owner in holders(path)
+    }
+    if scope not in held:
+        set_weight(scope, "")
 
 
 class Slot(NamedTuple):
@@ -358,7 +389,9 @@ def holders(path: Path, live: bool = True) -> list[LockHolder]:
 
 
 @contextmanager
-def holding(path: Path, label: str, shared: bool) -> Generator[None, None, None]:
+def holding(
+    path: Path, label: str, shared: bool, scope: str | None = None
+) -> Generator[None, None, None]:
     """Record this process as a holder of a lock it has taken, while it holds it."""
     owner = (
         path.with_name(path.name + ".holders")
@@ -371,6 +404,8 @@ def holding(path: Path, label: str, shared: bool) -> Generator[None, None, None]
         "mode": "shared" if shared else "exclusive",
         "started_at": time.time(),
     }
+    if scope is not None:
+        holder["scope"] = scope
     try:
         owner.write_text(json.dumps(holder))
         yield
@@ -443,15 +478,25 @@ def _hold_slot(
     label: str,
     waited: int | None,
     release: Callable[[BinaryIO], None],
+    weigh: bool,
 ) -> Generator[Slot, None, None]:
     seconds = waited or 0
+    scope = None
     previous = os.environ.get(SLOT_VARIABLE)
     global HELD_SLOTS
     try:
-        # Records left by a holder killed with its slot are stale now.
+        # Records left by a holder killed with its slot are stale now, and so is
+        # the weight it raised.
+        left = {owner.get("scope") for owner in holders(path, live=False)}
         for stale in path.with_name(path.name + ".holders").glob("*.json"):
             stale.unlink(missing_ok=True)
-        with holding(path, label, shared=False):
+        for killed in left - {None}:
+            unweigh(path.parent, cast(str, killed))
+        if weigh and os.environ.get(WEIGHT_VARIABLE) != "0":
+            scope = own_scope()
+        with holding(path, label, False, scope):
+            if scope is not None:
+                set_weight(scope, WEIGHT)
             if waited is not None:
                 print(f"{label}: got {path.name} after {seconds}s", flush=True)
             os.environ[SLOT_VARIABLE] = str(path)
@@ -459,6 +504,8 @@ def _hold_slot(
             yield Slot(seconds, handle.fileno())
     finally:
         HELD_SLOTS = ()
+        if scope is not None:
+            unweigh(path.parent, scope)
         if previous is None:
             os.environ.pop(SLOT_VARIABLE, None)
         else:
@@ -490,7 +537,7 @@ def try_build_slot(
         if held is None:
             yield None
             return
-        with _hold_slot(held[0], held[1], label, None, release) as slot:
+        with _hold_slot(held[0], held[1], label, None, release, request.weigh) as slot:
             yield slot
 
 
@@ -535,9 +582,14 @@ def build_slot(
             held = _acquire_first(paths, handles, acquire) if first else None
             if held is not None:
                 break
+            now = time.monotonic()
+            if not first and now - started < 1:
+                # Runs that start together pass through the queue one by one,
+                # which is no wait while slots are free.
+                time.sleep(FIRST_POLL)
+                continue
             waited = True
             turn.ask()
-            now = time.monotonic()
             if now >= next_notice:
                 # A slot's one record names its holder even after a killed
                 # driver's children keep it: a new holder clears the old.
@@ -556,7 +608,9 @@ def build_slot(
         path, handle = held
         # An uncontended slot cost no wait, however long the lock call took.
         waited_seconds = round(time.monotonic() - started) if waited else None
-        with _hold_slot(path, handle, label, waited_seconds, release) as slot:
+        with _hold_slot(
+            path, handle, label, waited_seconds, release, request.weigh
+        ) as slot:
             yield slot
 
 

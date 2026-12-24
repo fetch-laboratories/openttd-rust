@@ -10,6 +10,7 @@ import os
 import queue
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import IO, Any, cast
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import validation_execution
 from simulation import configuration, core, game
@@ -30,6 +31,9 @@ from validation_execution import file_lock, run_logged
 import migration
 
 TOOLS = Path(__file__).resolve().parent
+
+# These tests hold slots of their own: the agent's scope keeps its CPU weight.
+os.environ[validation_execution.WEIGHT_VARIABLE] = "0"
 
 
 def running(pid: int) -> bool:
@@ -597,22 +601,67 @@ class BuildSlotTests(unittest.TestCase):
                 ) as slot:
                     self.assertEqual(slot is not None, taken)
 
-    def test_a_niced_run_takes_no_slot_unless_a_deep_check_started_it(self) -> None:
-        code = "import validation_execution as v; v.full_priority(); print('ran')"
-        command = ["nice", "-n", "5", sys.executable, "-c", code]
-        for extra, ran in (({}, False), ({"OPENTTD_NICED_SLOT": "1"}, True)):
-            done = subprocess.run(
-                command,
-                cwd=TOOLS,
-                env=self.environment | extra,
-                capture_output=True,
-                text=True,
+    def test_a_holder_raises_its_scopes_weight_until_no_run_there_holds(self) -> None:
+        name = "t3code-claude-1a2b.scope"
+        group = self.slots / "cgroup"
+        request = validation_execution.Request(weigh=True)
+        environment = {
+            key: value
+            for key, value in self.environment.items()
+            if key != validation_execution.WEIGHT_VARIABLE
+        }
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch.object(validation_execution, "CGROUP", group),
+            patch.object(validation_execution, "set_weight") as weight,
+        ):
+
+            def hold(
+                asked: validation_execution.Request = request,
+            ) -> contextlib.AbstractContextManager[validation_execution.Slot | None]:
+                os.environ.pop(validation_execution.SLOT_VARIABLE, None)
+                return validation_execution.build_slot(
+                    self.slots, label="x", request=asked
+                )
+
+            for line in (
+                "0::/user.slice/app-1.scope\n",
+                f"4:cpu:/{name}\n0::/{name}\n",  # not cgroup v2 alone
+            ):
+                group.write_text(line)
+                with hold():
+                    pass
+            group.write_text(f"0::/agents.slice/{name}\n")
+            with hold(validation_execution.Request()):
+                pass
+            with patch.dict(os.environ, {validation_execution.WEIGHT_VARIABLE: "0"}):
+                with hold():
+                    pass
+            weight.assert_not_called()
+            # Two runs of one agent: the first to end leaves the weight.
+            with hold():
+                with hold():
+                    pass
+                self.assertNotIn(call(name, ""), weight.mock_calls)
+            raised = call(name, validation_execution.WEIGHT)
+            self.assertEqual(weight.mock_calls, [raised, raised, call(name, "")])
+            # A killed holder's weight is unset by the slot's next holder.
+            weight.reset_mock()
+            record = self.slots / "build-slot-1.lock.holders/killed.json"
+            record.write_text(
+                json.dumps(
+                    {
+                        "pid": 2**22 + 1,
+                        "host": socket.gethostname(),
+                        "label": "killed",
+                        "mode": "exclusive",
+                        "started_at": 1.0,
+                        "scope": "t3code-claude-dead.scope",
+                    }
+                )
             )
-            with self.subTest(extra=extra):
-                # Root may raise its priority again; anyone else is refused.
-                self.assertEqual("ran" in done.stdout, ran or os.geteuid() == 0)
-                if "ran" not in done.stdout:
-                    self.assertIn("start it without `nice`", done.stderr)
+            with hold(validation_execution.Request()):
+                weight.assert_called_once_with("t3code-claude-dead.scope", "")
 
     def test_a_lone_run_prints_nothing_and_waits_nothing(self) -> None:
         output = io.StringIO()

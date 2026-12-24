@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import NotRequired, TypedDict, cast
 
 import vcs
-from validation_execution import NICED_VARIABLE, run_logged
+from validation_execution import run_logged
 
 # One exclusive clone-wide lock: a deep run and a speed pass's timed collection never overlap.
 LOCK_NAME = "deep.lock"
@@ -171,8 +171,7 @@ def single_run(path: Path) -> Generator[bool]:
 
 
 def low_priority(command: list[str]) -> list[str]:
-    # The variable lets a niced run take a build slot (validation_execution).
-    prefix = ["env", f"{NICED_VARIABLE}=1", "nice", "-n", "19"]
+    prefix = ["nice", "-n", "19"]
     if shutil.which("ionice"):
         prefix += ["ionice", "-c", "3"]
     return [*prefix, *command]
