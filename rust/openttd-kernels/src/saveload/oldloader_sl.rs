@@ -2866,6 +2866,8 @@ mod tests {
             map.set_m5(tile(index), 0xC0);
             map.set_m2(tile(index), depot);
         }
+        // A clear tile whose index is depot 252's own, so that its type alone condemns it.
+        map.set_m2(tile(2), 252);
         let airport = crate::newgrf_airport::Services::with_shared(map.shared());
         let saved = crate::newgrf_airport::exchange(&raw const airport);
         let orders = crate::depot_base::fixture::orders_over(&map, &fixture, no_vehicle_walk);
