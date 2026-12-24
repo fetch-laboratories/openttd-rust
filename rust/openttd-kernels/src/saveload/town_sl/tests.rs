@@ -118,7 +118,7 @@ fn city_refuses_an_unknown_name_generator() {
 }
 
 /// A town's own name and the text a Game Script gave it, whose control codes stay: a newline and
-/// the introducer of an encoded string (`SCC_ENCODED`, U+E028). A town without them has neither.
+/// the introducer of an encoded string (`SCC_ENCODED`, U+E000). A town without them has neither.
 #[test]
 fn city_reads_the_name_and_the_text() {
     let _lock = lock();
@@ -129,7 +129,7 @@ fn city_reads_the_name_and_the_text() {
         vec![0],
     ]
     .concat();
-    let (name, text) = ("Ærø", "a\n\u{E028}41");
+    let (name, text) = ("Ærø", "a\n\u{E000}41");
     let row = |name: &str, text: &str| {
         [
             0x20C0_u16.to_be_bytes().to_vec(),
