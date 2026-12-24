@@ -7,9 +7,13 @@
 
 //! Read helpers of `tree_map.h` for the audited map reader.
 //! `None` routes to the original typed native accessor (including failed assertions).
-use crate::map_func::TileTypeAccess;
+use crate::bitmath_func::{sb, sb_u8};
+use crate::company_type::Owner;
+use crate::map_func::{TileTypeAccess, World};
+use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
+use crate::water_map::WaterClass;
 
 /// Native `TreeType`, retaining every underlying `u8` value.
 ///
@@ -142,4 +146,87 @@ impl TreeGround {
     pub const TREE_GROUND_SHORE: Self = Self(3);
     /// A snow tile that is rough underneath.
     pub const TREE_GROUND_ROUGH_SNOW: Self = Self(4);
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "each writer stores the original's promoted value back into its map field"
+)]
+impl World<'_> {
+    /// `SetTreeGroundDensity`: set the density and ground type of a tile with trees.
+    pub(crate) fn set_tree_ground_density(&self, t: TileIndex, g: TreeGround, d: u32) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TREES)); // XXX incomplete
+        let mut m2 = u32::from(Self::word(self.types.m2(t)));
+        sb(&mut m2, 4, 2, d);
+        let _ = self.types.set_m2(t, m2 as u16);
+        let mut m2 = u32::from(Self::word(self.types.m2(t)));
+        sb(&mut m2, 6, 3, u32::from(g.0));
+        let _ = self.types.set_m2(t, m2 as u16);
+        self.set_water_class(t, tree_water_class(g));
+    }
+
+    /// `AddTreeCount`: add a amount to the tree-count value of a tile with trees.
+    ///
+    /// This value may be negative to reduce the tree-counter. If the resulting value reach 0 it
+    /// doesn't get converted to a "normal" tile.
+    #[inline]
+    pub(crate) fn add_tree_count(&self, t: TileIndex, c: i32) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TREES)); // XXX incomplete
+        let m5 = i32::from(Self::byte(self.types.m5(t)));
+        let _ = self.types.set_m5(t, m5.wrapping_add(c << 6) as u8);
+    }
+
+    /// `AddTreeGrowth`: add a value to the tree growth stage.
+    #[inline]
+    pub(crate) fn add_tree_growth(&self, t: TileIndex, a: i32) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TREES)); // XXX incomplete
+        let m5 = i32::from(Self::byte(self.types.m5(t)));
+        let _ = self.types.set_m5(t, m5.wrapping_add(a) as u8);
+    }
+
+    /// `SetTreeGrowth`: sets the tree growth stage of a tile directly with the given value.
+    #[inline]
+    pub(crate) fn set_tree_growth(&self, t: TileIndex, g: TreeGrowthStage) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TREES)); // XXX incomplete
+        let mut m5 = Self::byte(self.types.m5(t));
+        sb_u8(&mut m5, 0, 3, g.0);
+        let _ = self.types.set_m5(t, m5);
+    }
+
+    /// `MakeTree`: make a tree-tile of the given tree type, number of trees, growth stage,
+    /// ground type and density (not the number of trees).
+    pub(crate) fn make_tree(
+        &self,
+        t: TileIndex,
+        r#type: TreeType,
+        count: u32,
+        growth: TreeGrowthStage,
+        ground: TreeGround,
+        density: u32,
+    ) {
+        self.set_tile_type(t, TileType::MP_TREES);
+        self.set_tile_owner(t, Owner::OWNER_NONE);
+        self.set_water_class(t, tree_water_class(ground));
+        let m = &self.types;
+        let _ = (
+            m.set_m2(t, (u32::from(ground.0) << 6 | density << 4) as u16),
+            m.set_m3(t, r#type.0),
+            m.set_m4(t, 0),
+            m.set_m5(t, (count << 6 | u32::from(growth.0)) as u8),
+        );
+        let mut m6 = Self::byte(m.m6(t));
+        sb_u8(&mut m6, 2, 6, 0);
+        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+    }
+}
+
+/// `ground == TREE_GROUND_SHORE ? WaterClass::Sea : WaterClass::Invalid`, of
+/// `SetTreeGroundDensity` and `MakeTree`.
+fn tree_water_class(ground: TreeGround) -> WaterClass {
+    if ground == TreeGround::TREE_GROUND_SHORE {
+        WaterClass::Sea
+    } else {
+        WaterClass::Invalid
+    }
 }

@@ -12,18 +12,22 @@
 //! map is `World::assert_with`, so that the read runs only where the native build asserts.
 //! A reader whose precondition the native test fixtures probe keeps its body as a function
 //! over `TileTypeAccess`, where `None` is a failed precondition, and its method runs that body
-//! through `World::asserted`. The tile builders stay typed map services; the setters write in
-//! place.
-use crate::bitmath_func::{gb_u8, has_bit};
+//! through `World::asserted`. The tile builders and the setters write in place.
+use crate::bitmath_func::{gb_u8, has_bit, sb_u8, toggle_bit8};
 use crate::company_type::{CompanyID, Owner};
-use crate::direction_func::other_axis;
+use crate::depot_type::DepotID;
+use crate::direction_func::{diag_dir_to_axis, other_axis, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileTypeAccess, World};
+use crate::rail_type::RailType;
+use crate::road_func::{axis_to_road_bits, diag_dir_to_road_bits};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType, RoadTypes};
 use crate::services_assert::{native_assert, native_check};
 use crate::tile_type::{TileIndex, TileType};
+use crate::town_type::TownID;
 use crate::track_func::{axis_to_track, axis_to_track_bits};
 use crate::track_type::{Track, TrackBits};
+use crate::transport_type::TransportType;
 
 /// `GetRoadTileType`'s bits of `m5`, shared by the asserting readers and the proofs.
 #[inline]
@@ -812,6 +816,242 @@ pub(crate) fn terminate_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<(
     let mut m7 = m.m7(t)?;
     crate::bitmath_func::sb_u8(&mut m7, 0, 4, 0);
     m.set_m7(t, m7)
+}
+
+/// `MakeRoadNormal`'s arguments after the tile.
+#[derive(Clone, Copy)]
+pub(crate) struct MakeRoadNormal {
+    /// Road bits to set for all present road types.
+    pub(crate) bits: RoadBits,
+    /// The road roadtype to set for the tile.
+    pub(crate) road_rt: RoadType,
+    /// The tram roadtype to set for the tile.
+    pub(crate) tram_rt: RoadType,
+    /// Town ID if the road is a town-owned road.
+    pub(crate) town: TownID,
+    /// New owner of road.
+    pub(crate) road: Owner,
+    /// New owner of tram tracks.
+    pub(crate) tram: Owner,
+}
+
+/// `MakeRoadCrossing`'s arguments after the tile.
+#[derive(Clone, Copy)]
+pub(crate) struct MakeRoadCrossing {
+    /// New owner of road.
+    pub(crate) road: Owner,
+    /// New owner of tram tracks.
+    pub(crate) tram: Owner,
+    /// New owner of the rail track.
+    pub(crate) rail: Owner,
+    /// Axis of the road.
+    pub(crate) roaddir: Axis,
+    /// New rail type.
+    pub(crate) rat: RailType,
+    /// The road roadtype to set for the tile.
+    pub(crate) road_rt: RoadType,
+    /// The tram roadtype to set for the tile.
+    pub(crate) tram_rt: RoadType,
+    /// Town ID if the road is a town-owned road.
+    pub(crate) town: TownID,
+}
+
+impl World<'_> {
+    /// `SetRoadBits`: set the present road bits for a specific road type. Requires
+    /// `IsNormalRoad(t)`.
+    #[inline]
+    pub(crate) fn set_road_bits(&self, t: TileIndex, r: RoadBits, rtt: RoadTramType) {
+        native_assert!(self.assertions() => self.is_normal_road(t)); // XXX incomplete
+        if rtt == RoadTramType::RTT_TRAM {
+            let mut m3 = Self::byte(self.types.m3(t));
+            sb_u8(&mut m3, 0, 4, r.to_underlying());
+            let _ = self.types.set_m3(t, m3);
+        } else {
+            let mut m5 = Self::byte(self.types.m5(t));
+            sb_u8(&mut m5, 0, 4, r.to_underlying());
+            let _ = self.types.set_m5(t, m5);
+        }
+    }
+
+    /// `SetDisallowedRoadDirections`: sets the disallowed directions.
+    #[inline]
+    pub(crate) fn set_disallowed_road_directions(
+        &self,
+        t: TileIndex,
+        drd: DisallowedRoadDirections,
+    ) {
+        native_assert!(self.assertions() => self.is_normal_road(t));
+        native_assert!(drd < DisallowedRoadDirections::DRD_END);
+        let mut m5 = Self::byte(self.types.m5(t));
+        sb_u8(&mut m5, 4, 2, drd.to_underlying());
+        let _ = self.types.set_m5(t, m5);
+    }
+
+    /// `ToggleSnowOrDesert`: toggle the snow/desert state of a road tile.
+    #[inline]
+    pub(crate) fn toggle_snow_or_desert(&self, t: TileIndex) {
+        let mut m7 = Self::byte(self.types.m7(t));
+        toggle_bit8(&mut m7, 5);
+        let _ = self.types.set_m7(t, m7);
+    }
+
+    /// `MakeRoadNormal`: make a normal road tile.
+    pub(crate) fn make_road_normal(&self, t: TileIndex, args: MakeRoadNormal) {
+        let MakeRoadNormal {
+            bits,
+            road_rt,
+            tram_rt,
+            town,
+            road,
+            tram,
+        } = args;
+        self.set_tile_type(t, TileType::MP_ROAD);
+        self.set_tile_owner(t, road);
+        let bits_of = |rt: RoadType| {
+            if rt == RoadType::INVALID_ROADTYPE {
+                0
+            } else {
+                bits.to_underlying()
+            }
+        };
+        let m = &self.types;
+        let _ = (
+            m.set_m2(t, town.base()),
+            m.set_m3(t, bits_of(tram_rt)),
+            m.set_m5(t, bits_of(road_rt) | RoadTileType::Normal.0 << 6),
+        );
+        let mut m6 = Self::byte(m.m6(t));
+        sb_u8(&mut m6, 2, 6, 0);
+        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+        self.set_road_types(t, road_rt, tram_rt);
+        self.set_road_owner(t, RoadTramType::RTT_TRAM, tram);
+    }
+
+    /// `MakeRoadCrossing`: make a level crossing.
+    pub(crate) fn make_road_crossing(&self, t: TileIndex, args: MakeRoadCrossing) {
+        let MakeRoadCrossing {
+            road,
+            tram,
+            rail,
+            roaddir,
+            rat,
+            road_rt,
+            tram_rt,
+            town,
+        } = args;
+        self.set_tile_type(t, TileType::MP_ROAD);
+        self.set_tile_owner(t, rail);
+        let m = &self.types;
+        let _ = (
+            m.set_m2(t, town.base()),
+            m.set_m3(t, 0),
+            m.set_m4(t, RoadType::INVALID_ROADTYPE.to_underlying()),
+            m.set_m5(t, RoadTileType::Crossing.0 << 6 | roaddir.to_underlying()),
+        );
+        let mut m6 = Self::byte(m.m6(t));
+        sb_u8(&mut m6, 2, 6, 0);
+        let _ = (
+            m.set_m6(t, m6),
+            m.set_m7(t, road.base()),
+            m.set_m8(
+                t,
+                u16::from(RoadType::INVALID_ROADTYPE.to_underlying()) << 6
+                    | u16::from(rat.to_underlying()),
+            ),
+        );
+        self.set_road_types(t, road_rt, tram_rt);
+        self.set_road_owner(t, RoadTramType::RTT_TRAM, tram);
+    }
+
+    /// `SetRoadDepotExitDirection`: sets the exit direction of a road depot.
+    #[inline]
+    pub(crate) fn set_road_depot_exit_direction(&self, tile: TileIndex, dir: DiagDirection) {
+        native_assert!(self.assertions() => self.is_road_depot_tile(tile));
+        let mut m5 = Self::byte(self.types.m5(tile));
+        sb_u8(&mut m5, 0, 2, dir.to_underlying());
+        let _ = self.types.set_m5(tile, m5);
+    }
+
+    /// `MakeRoadDepot`: make a road depot of the given owner, depot ID, exit direction and
+    /// road type.
+    pub(crate) fn make_road_depot(
+        &self,
+        tile: TileIndex,
+        owner: Owner,
+        depot_id: DepotID,
+        dir: DiagDirection,
+        rt: RoadType,
+    ) {
+        self.set_tile_type(tile, TileType::MP_ROAD);
+        self.set_tile_owner(tile, owner);
+        let m = &self.types;
+        let _ = (
+            m.set_m2(tile, depot_id.base()),
+            m.set_m3(tile, 0),
+            m.set_m4(tile, RoadType::INVALID_ROADTYPE.to_underlying()),
+            m.set_m5(tile, RoadTileType::Depot.0 << 6 | dir.to_underlying()),
+        );
+        let mut m6 = Self::byte(m.m6(tile));
+        sb_u8(&mut m6, 2, 6, 0);
+        let _ = (
+            m.set_m6(tile, m6),
+            m.set_m7(tile, owner.base()),
+            m.set_m8(
+                tile,
+                u16::from(RoadType::INVALID_ROADTYPE.to_underlying()) << 6,
+            ),
+        );
+        self.set_road_type(tile, crate::road::availability::get_road_tram_type(rt), rt);
+        self.set_road_owner(tile, RoadTramType::RTT_TRAM, owner);
+    }
+
+    /// `GetAnyRoadBits` (`road_map.cpp`): returns the `RoadBits` on an arbitrary tile.
+    /// Special behaviour:
+    /// - road depots: entrance is treated as road piece
+    /// - road tunnels: entrance is treated as road piece
+    /// - bridge ramps: start of the ramp is treated as road piece
+    /// - bridge middle parts: bridge itself is ignored
+    ///
+    /// If `straight_tunnel_bridge_entrance` is set a `ROAD_X` or `ROAD_Y` for bridge ramps and
+    /// tunnel entrances is returned depending on the orientation of the tunnel or bridge.
+    pub(crate) fn get_any_road_bits(
+        &self,
+        tile: TileIndex,
+        rtt: RoadTramType,
+        straight_tunnel_bridge_entrance: bool,
+    ) -> RoadBits {
+        if !self.may_have_road(tile) || !self.has_tile_road_type(tile, rtt) {
+            return RoadBits::ROAD_NONE;
+        }
+
+        match self.kind(tile) {
+            TileType::MP_ROAD => match self.get_road_tile_type(tile) {
+                RoadTileType::Crossing => self.get_crossing_road_bits(tile),
+                RoadTileType::Depot => diag_dir_to_road_bits(self.get_road_depot_direction(tile)),
+                // `RoadTileType::Normal` and the original's `default`.
+                _ => self.get_road_bits(tile, rtt),
+            },
+
+            TileType::MP_STATION => {
+                native_assert!(self.assertions() => self.is_any_road_stop_tile(tile)); // ensured by MayHaveRoad
+                if self.is_drive_through_stop_tile(tile) {
+                    return axis_to_road_bits(self.get_drive_through_stop_axis(tile));
+                }
+                diag_dir_to_road_bits(self.get_bay_road_stop_dir(tile))
+            }
+
+            TileType::MP_TUNNELBRIDGE => {
+                native_assert!(self.assertions() => self.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_ROAD); // ensured by MayHaveRoad
+                if straight_tunnel_bridge_entrance {
+                    axis_to_road_bits(diag_dir_to_axis(self.get_tunnel_bridge_direction(tile)))
+                } else {
+                    diag_dir_to_road_bits(reverse_diag_dir(self.get_tunnel_bridge_direction(tile)))
+                }
+            }
+
+            _ => RoadBits::ROAD_NONE,
+        }
+    }
 }
 
 #[cfg(test)]

@@ -7,15 +7,20 @@
 
 //! Shared `station_map.h` helpers for live map fields and remaining typed services.
 use crate::base_station_base::Station;
-use crate::bitmath_func::{gb, has_bit, sb, toggle_bit};
+use crate::bitmath_func::{assign_bit8, gb, gb_u8, has_bit, sb, sb_u8, sb_u16, toggle_bit};
+use crate::company_type::Owner;
+use crate::direction_func::diag_dir_to_axis;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileFields, TileTypeAccess, World};
+use crate::rail_type::RailType;
+use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
 use crate::station_type::{RoadStopType, StationID, StationType};
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
 use crate::track_type::{Track, TrackBits};
+use crate::water_map::WaterClass;
 
 /// Native `StationGfx`: index of station graphics (`_station_display_datas`).
 #[repr(transparent)]
@@ -629,6 +634,287 @@ impl crate::map_func::World<'_> {
             )
             && self.get_rail_station_axis(test_tile) == self.get_rail_station_axis(station_tile)
             && self.get_station_index(test_tile) == self.get_station_index(station_tile)
+    }
+}
+
+/// `MakeRoadStop`'s arguments after the tile.
+#[derive(Clone, Copy)]
+pub(crate) struct MakeRoadStop {
+    /// The owner of the roadstop.
+    pub(crate) o: Owner,
+    /// The station to which this tile belongs.
+    pub(crate) sid: StationID,
+    /// The type of roadstop to make this tile.
+    pub(crate) rst: RoadStopType,
+    /// The road roadtype on this tile.
+    pub(crate) road_rt: RoadType,
+    /// The tram roadtype on this tile.
+    pub(crate) tram_rt: RoadType,
+    /// The direction of the roadstop.
+    pub(crate) d: DiagDirection,
+}
+
+/// `MakeDriveThroughRoadStop`'s arguments after the tile.
+#[derive(Clone, Copy)]
+pub(crate) struct MakeDriveThroughRoadStop {
+    /// The owner of the roadstop.
+    pub(crate) station: Owner,
+    /// The owner of the road.
+    pub(crate) road: Owner,
+    /// The owner of the tram.
+    pub(crate) tram: Owner,
+    /// The station to which this tile belongs.
+    pub(crate) sid: StationID,
+    /// The type of roadstop to make this tile.
+    pub(crate) rst: StationType,
+    /// The road roadtype on this tile.
+    pub(crate) road_rt: RoadType,
+    /// The tram roadtype on this tile.
+    pub(crate) tram_rt: RoadType,
+    /// The direction of the roadstop.
+    pub(crate) a: Axis,
+}
+
+impl World<'_> {
+    /// `SetStationTileBlocked`: set the blocked state of the rail station.
+    #[inline]
+    pub(crate) fn set_station_tile_blocked(&self, t: TileIndex, b: bool) {
+        native_assert!(self.assertions() => self.has_station_rail(t));
+        let mut m3 = Self::byte(self.types.m3(t));
+        assign_bit8(&mut m3, 0, b);
+        let _ = self.types.set_m3(t, m3);
+    }
+    /// `SetStationTileHaveWires`: set the catenary wires state of the rail station.
+    #[inline]
+    pub(crate) fn set_station_tile_have_wires(&self, t: TileIndex, b: bool) {
+        native_assert!(self.assertions() => self.has_station_rail(t));
+        let mut m3 = Self::byte(self.types.m3(t));
+        assign_bit8(&mut m3, 1, b);
+        let _ = self.types.set_m3(t, m3);
+    }
+    /// `SetStationTileHavePylons`: set the catenary pylon state of the rail station.
+    #[inline]
+    pub(crate) fn set_station_tile_have_pylons(&self, t: TileIndex, b: bool) {
+        native_assert!(self.assertions() => self.has_station_rail(t));
+        let mut m3 = Self::byte(self.types.m3(t));
+        assign_bit8(&mut m3, 2, b);
+        let _ = self.types.set_m3(t, m3);
+    }
+    /// `SetCustomStationSpecIndex`: set the custom station spec for this tile.
+    #[inline]
+    pub(crate) fn set_custom_station_spec_index(&self, t: TileIndex, specindex: u8) {
+        native_assert!(self.assertions() => self.has_station_tile_rail(t));
+        let _ = self.types.set_m4(t, specindex);
+    }
+    /// `GetCustomStationSpecIndex`: get the custom station spec for this tile.
+    #[inline]
+    pub(crate) fn get_custom_station_spec_index(&self, t: TileIndex) -> u8 {
+        native_assert!(self.assertions() => self.has_station_tile_rail(t));
+        Self::byte(self.types.m4(t))
+    }
+    /// `IsCustomRoadStopSpecIndex`: is there a custom road stop spec on this tile?
+    #[inline]
+    pub(crate) fn is_custom_road_stop_spec_index(&self, t: TileIndex) -> bool {
+        native_assert!(self.assertions() => self.is_any_road_stop_tile(t));
+        gb(u32::from(Self::word(self.types.m8(t))), 0, 6) != 0
+    }
+    /// `SetCustomRoadStopSpecIndex`: set the custom road stop spec for this tile.
+    #[inline]
+    pub(crate) fn set_custom_road_stop_spec_index(&self, t: TileIndex, specindex: u8) {
+        native_assert!(self.assertions() => self.is_any_road_stop_tile(t));
+        let mut m8 = Self::word(self.types.m8(t));
+        sb_u16(&mut m8, 0, 6, u16::from(specindex));
+        let _ = self.types.set_m8(t, m8);
+    }
+    /// `GetCustomRoadStopSpecIndex`: get the custom road stop spec for this tile.
+    #[inline]
+    pub(crate) fn get_custom_road_stop_spec_index(&self, t: TileIndex) -> u32 {
+        native_assert!(self.assertions() => self.is_any_road_stop_tile(t));
+        gb(u32::from(Self::word(self.types.m8(t))), 0, 6)
+    }
+    /// `SetStationTileRandomBits`: set the random bits for a station tile.
+    #[inline]
+    pub(crate) fn set_station_tile_random_bits(&self, t: TileIndex, random_bits: u8) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_STATION));
+        let mut m3 = Self::byte(self.types.m3(t));
+        sb_u8(&mut m3, 4, 4, random_bits);
+        let _ = self.types.set_m3(t, m3);
+    }
+    /// `GetStationTileRandomBits`: get the random bits of a station tile.
+    #[inline]
+    pub(crate) fn get_station_tile_random_bits(&self, t: TileIndex) -> u8 {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_STATION));
+        gb_u8(Self::byte(self.types.m3(t)), 4, 4)
+    }
+
+    /// `MakeStation`: make the given tile a station tile of the given owner, station, type,
+    /// `StationGfx` and water class; the original's default water class is
+    /// `WaterClass::Invalid`.
+    fn make_station(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        sid: StationID,
+        st: StationType,
+        section: u8,
+        wc: WaterClass,
+    ) {
+        self.set_tile_type(t, TileType::MP_STATION);
+        self.set_tile_owner(t, o);
+        self.set_water_class(t, wc);
+        self.set_docking_tile(t, false);
+        let m = &self.types;
+        let _ = (
+            m.set_m2(t, sid.base()),
+            m.set_m3(t, 0),
+            m.set_m4(t, 0),
+            m.set_m5(t, section),
+        );
+        for (start, length, value) in [(2, 1, 0), (3, 4, st.to_underlying()), (7, 1, 0)] {
+            let mut m6 = Self::byte(m.m6(t));
+            sb_u8(&mut m6, start, length, value);
+            let _ = m.set_m6(t, m6);
+        }
+        let _ = (m.set_m7(t, 0), m.set_m8(t, 0));
+    }
+    /// `MakeRailStation`: make the given tile a rail station tile.
+    pub(crate) fn make_rail_station(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        sid: StationID,
+        a: Axis,
+        section: u8,
+        rt: RailType,
+    ) {
+        self.make_station(
+            t,
+            o,
+            sid,
+            StationType::Rail,
+            section.wrapping_add(a.to_underlying()),
+            WaterClass::Invalid,
+        );
+        self.set_rail_type(t, rt);
+        self.set_rail_station_reservation(t, false);
+    }
+    /// `MakeRailWaypoint`: make the given tile a rail waypoint tile.
+    pub(crate) fn make_rail_waypoint(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        sid: StationID,
+        a: Axis,
+        section: u8,
+        rt: RailType,
+    ) {
+        self.make_station(
+            t,
+            o,
+            sid,
+            StationType::RailWaypoint,
+            section.wrapping_add(a.to_underlying()),
+            WaterClass::Invalid,
+        );
+        self.set_rail_type(t, rt);
+        self.set_rail_station_reservation(t, false);
+    }
+    /// `MakeRoadStop`: make the given tile a roadstop tile.
+    pub(crate) fn make_road_stop(&self, t: TileIndex, args: MakeRoadStop) {
+        let MakeRoadStop {
+            o,
+            sid,
+            rst,
+            road_rt,
+            tram_rt,
+            d,
+        } = args;
+        let st = if rst == RoadStopType::Bus {
+            StationType::Bus
+        } else {
+            StationType::Truck
+        };
+        self.make_station(t, o, sid, st, d.to_underlying(), WaterClass::Invalid);
+        self.set_road_types(t, road_rt, tram_rt);
+        self.set_road_owner(t, RoadTramType::RTT_ROAD, o);
+        self.set_road_owner(t, RoadTramType::RTT_TRAM, o);
+    }
+    /// `MakeDriveThroughRoadStop`: make the given tile a drivethrough roadstop tile.
+    pub(crate) fn make_drive_through_road_stop(
+        &self,
+        t: TileIndex,
+        args: MakeDriveThroughRoadStop,
+    ) {
+        let MakeDriveThroughRoadStop {
+            station,
+            road,
+            tram,
+            sid,
+            rst,
+            road_rt,
+            tram_rt,
+            a,
+        } = args;
+        self.make_station(
+            t,
+            station,
+            sid,
+            rst,
+            GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET + a.to_underlying(),
+            WaterClass::Invalid,
+        );
+        self.set_road_types(t, road_rt, tram_rt);
+        self.set_road_owner(t, RoadTramType::RTT_ROAD, road);
+        self.set_road_owner(t, RoadTramType::RTT_TRAM, tram);
+    }
+    /// `MakeAirport`: make the given tile an airport tile.
+    pub(crate) fn make_airport(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        sid: StationID,
+        section: u8,
+        wc: WaterClass,
+    ) {
+        self.make_station(t, o, sid, StationType::Airport, section, wc);
+    }
+    /// `MakeBuoy`: make the given tile a buoy tile.
+    pub(crate) fn make_buoy(&self, t: TileIndex, sid: StationID, wc: WaterClass) {
+        /* Make the owner of the buoy tile the same as the current owner of the
+         * water tile. In this way, we can reset the owner of the water to its
+         * original state when the buoy gets removed. */
+        self.make_station(t, self.owner(t), sid, StationType::Buoy, 0, wc);
+    }
+    /// `MakeDock`: make the given tile a dock tile, facing `d`, with the type of water `wc` on
+    /// its water part.
+    pub(crate) fn make_dock(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        sid: StationID,
+        d: DiagDirection,
+        wc: WaterClass,
+    ) {
+        self.make_station(
+            t,
+            o,
+            sid,
+            StationType::Dock,
+            d.to_underlying(),
+            WaterClass::Invalid,
+        );
+        self.make_station(
+            t + self.dimensions.tile_offs_by_diag_dir(d),
+            o,
+            sid,
+            StationType::Dock,
+            GFX_DOCK_BASE_WATER_PART + diag_dir_to_axis(d).to_underlying(),
+            wc,
+        );
+    }
+    /// `MakeOilrig`: make the given tile an oilrig tile.
+    pub(crate) fn make_oilrig(&self, t: TileIndex, sid: StationID, wc: WaterClass) {
+        self.make_station(t, Owner::OWNER_NONE, sid, StationType::Oilrig, 0, wc);
     }
 }
 

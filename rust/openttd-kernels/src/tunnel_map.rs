@@ -10,13 +10,17 @@
 //!
 //! Each reader reads its field in place at the original's observation point and keeps the
 //! original's assertions through `World::assert_with`, so that the read runs only where the
-//! native build asserts. The tunnel makers stay typed map services.
-use crate::bitmath_func::has_bit;
+//! native build asserts. The tunnel makers write their fields in place.
+use crate::bitmath_func::{has_bit, sb_u8};
+use crate::company_type::Owner;
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
 use crate::map_func::{Map, World};
+use crate::rail_type::RailType;
+use crate::road_type::{RoadTramType, RoadType};
 use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
+use crate::transport_type::TransportType;
 
 impl World<'_> {
     /// `IsTunnel`: is this a tunnel (entrance)?
@@ -98,6 +102,49 @@ impl World<'_> {
                 DiagDirection::DIAGDIR_SE
             },
         )
+    }
+}
+
+impl World<'_> {
+    /// The part of `MakeRoadTunnel` and `MakeRailTunnel` before the road or rail fields.
+    fn make_tunnel(&self, t: TileIndex, o: Owner, d: DiagDirection, tt: TransportType) {
+        self.set_tile_type(t, TileType::MP_TUNNELBRIDGE);
+        self.set_tile_owner(t, o);
+        let m = &self.types;
+        let _ = (
+            m.set_m2(t, 0),
+            m.set_m3(t, 0),
+            m.set_m4(t, 0),
+            m.set_m5(t, tt.to_underlying() << 2 | d.to_underlying()),
+        );
+        let mut m6 = Self::byte(m.m6(t));
+        sb_u8(&mut m6, 2, 6, 0);
+        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+    }
+
+    /// `MakeRoadTunnel`: makes a road tunnel entrance of the given owner, facing `d` out of
+    /// the tunnel, with the road types used in the tunnel.
+    pub(crate) fn make_road_tunnel(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        d: DiagDirection,
+        road_rt: RoadType,
+        tram_rt: RoadType,
+    ) {
+        self.make_tunnel(t, o, d, TransportType::TRANSPORT_ROAD);
+        self.set_road_owner(t, RoadTramType::RTT_ROAD, o);
+        if o != Owner::OWNER_TOWN {
+            self.set_road_owner(t, RoadTramType::RTT_TRAM, o);
+        }
+        self.set_road_types(t, road_rt, tram_rt);
+    }
+
+    /// `MakeRailTunnel`: makes a rail tunnel entrance of the given owner, facing `d` out of
+    /// the tunnel, with the rail type used in the tunnel.
+    pub(crate) fn make_rail_tunnel(&self, t: TileIndex, o: Owner, d: DiagDirection, r: RailType) {
+        self.make_tunnel(t, o, d, TransportType::TRANSPORT_RAIL);
+        self.set_rail_type(t, r);
     }
 }
 

@@ -11,7 +11,9 @@
 //! original's assertions: one on a value is `World::check`, one whose condition reads the
 //! map is `World::assert_with`, so that the read runs only where the native build asserts.
 //! Each setter writes its field in place, with the original's assertions.
-use crate::bitmath_func::{assign_bit8, assign_bit16, gb, sb, sb_u16};
+use crate::bitmath_func::{assign_bit8, assign_bit16, gb, has_bit, sb, sb_u8, sb_u16};
+use crate::company_type::Owner;
+use crate::depot_type::DepotID;
 use crate::direction_type::DiagDirection;
 use crate::map_func::{TileTypeAccess, World};
 use crate::rail_type::RailType;
@@ -21,7 +23,8 @@ use crate::signal_type::{SignalState, SignalType, SignalVariant};
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::{
     diag_dir_to_diag_track, is_valid_track, is_valid_trackdir, remove_first_track,
-    trackdir_to_track, tracks_overlap,
+    reverse_trackdir, track_to_opposite_track, track_to_track_bits, trackdir_to_track,
+    tracks_overlap,
 };
 use crate::track_type::{Track, TrackBits, Trackdir};
 
@@ -337,6 +340,268 @@ impl World<'_> {
         } else {
             SignalState::SIGNAL_STATE_RED
         }
+    }
+
+    /// `SetTrackBits`: sets the track bits of the given tile.
+    #[inline]
+    pub(crate) fn set_track_bits(&self, t: TileIndex, b: TrackBits) {
+        native_assert!(self.assertions() => self.is_plain_rail_tile(t));
+        let mut m5 = Self::byte(self.types.m5(t));
+        sb_u8(&mut m5, 0, 6, b.to_underlying());
+        let _ = self.types.set_m5(t, m5);
+    }
+
+    /// `GetRailReservationTrackBits`: returns the reserved track bits of the tile. Requires
+    /// `IsPlainRailTile(t)`.
+    #[inline]
+    pub(crate) fn get_rail_reservation_track_bits(&self, t: TileIndex) -> TrackBits {
+        native_assert!(self.assertions() => self.is_plain_rail_tile(t));
+        let track_b = gb(u32::from(Self::word(self.types.m2(t))), 8, 3) as u8;
+        // map array saves Track+1
+        let track = Track::from_underlying(track_b.wrapping_sub(1));
+        if track_b == 0 {
+            return TrackBits::TRACK_BIT_NONE;
+        }
+        track_to_track_bits(track)
+            | if has_bit(Self::word(self.types.m2(t)), 11) {
+                track_to_track_bits(track_to_opposite_track(track))
+            } else {
+                TrackBits::TRACK_BIT_NONE
+            }
+    }
+
+    /// `TryReserveTrack`: try to reserve a specific track on a tile; true if successful.
+    /// Requires `IsPlainRailTile(tile) && HasTrack(tile, t)`.
+    pub(crate) fn try_reserve_track(&self, tile: TileIndex, t: Track) -> bool {
+        native_assert!(self.assertions() => self.has_track(tile, t));
+        let bits = track_to_track_bits(t);
+        let mut res = self.get_rail_reservation_track_bits(tile);
+        if res.to_underlying() & bits.to_underlying() != 0 {
+            return false; // already reserved
+        }
+        res |= bits;
+        if tracks_overlap(res) {
+            return false; // crossing reservation present
+        }
+        self.set_track_reservation(tile, res);
+        true
+    }
+
+    /// `UnreserveTrack`: lift the reservation of a specific track on a tile. Requires
+    /// `IsPlainRailTile(tile) && HasTrack(tile, t)`.
+    pub(crate) fn unreserve_track(&self, tile: TileIndex, t: Track) {
+        native_assert!(self.assertions() => self.has_track(tile, t));
+        let res = self.get_rail_reservation_track_bits(tile);
+        let res = res.to_underlying() & !track_to_track_bits(t).to_underlying();
+        self.set_track_reservation(tile, TrackBits::from_underlying(res));
+    }
+
+    /// `HasDepotReservation`: get the reservation state of the depot. Requires
+    /// `IsRailDepot(t)`.
+    #[inline]
+    pub(crate) fn has_depot_reservation(&self, t: TileIndex) -> bool {
+        native_assert!(self.assertions() => self.is_rail_depot(t));
+        has_bit(Self::byte(self.types.m5(t)), 4)
+    }
+
+    /// `GetDepotReservationTrackBits`: get the reserved track bits for a depot. Requires
+    /// `IsRailDepot(t)`.
+    #[inline]
+    pub(crate) fn get_depot_reservation_track_bits(&self, t: TileIndex) -> TrackBits {
+        if self.has_depot_reservation(t) {
+            track_to_track_bits(self.get_rail_depot_track(t))
+        } else {
+            TrackBits::TRACK_BIT_NONE
+        }
+    }
+
+    /// `SetSignalType`: set the signal type of a track on a tile; `INVALID_TRACK` sets both.
+    #[inline]
+    pub(crate) fn set_signal_type(&self, t: TileIndex, track: Track, s: SignalType) {
+        native_assert!(self.assertions() => self.get_rail_tile_type(t) == RailTileType::Signals);
+        let pos = if track == Track::TRACK_LOWER || track == Track::TRACK_RIGHT {
+            4
+        } else {
+            0
+        };
+        let mut m2 = Self::word(self.types.m2(t));
+        sb_u16(&mut m2, pos, 3, u16::from(s.to_underlying()));
+        let _ = self.types.set_m2(t, m2);
+        if track == Track::INVALID_TRACK {
+            let mut m2 = Self::word(self.types.m2(t));
+            sb_u16(&mut m2, 4, 3, u16::from(s.to_underlying()));
+            let _ = self.types.set_m2(t, m2);
+        }
+    }
+
+    /// `CycleSignalSide`: cycle the sides a track's signals stand on.
+    pub(crate) fn cycle_signal_side(&self, t: TileIndex, track: Track) {
+        let pos = if track == Track::TRACK_LOWER || track == Track::TRACK_RIGHT {
+            4
+        } else {
+            6
+        };
+        let mut sig = gb(u32::from(Self::byte(self.types.m3(t))), pos, 2) as u8;
+        sig = sig.wrapping_sub(1);
+        if sig == 0 {
+            sig = if is_pbs_signal(self.get_signal_type(t, track)) {
+                2
+            } else {
+                3
+            };
+        }
+        let mut m3 = u32::from(Self::byte(self.types.m3(t)));
+        sb(&mut m3, pos, 2, u32::from(sig));
+        let _ = self.types.set_m3(t, m3 as u8);
+    }
+
+    /// `GetSignalVariant`: get the signal variant of a track on a tile.
+    #[inline]
+    pub(crate) fn get_signal_variant(&self, t: TileIndex, track: Track) -> SignalVariant {
+        let pos = if track == Track::TRACK_LOWER || track == Track::TRACK_RIGHT {
+            7
+        } else {
+            3
+        };
+        SignalVariant::from_underlying(gb(u32::from(Self::word(self.types.m2(t))), pos, 1) as u8)
+    }
+
+    /// `SetPresentSignals`: set whether the given signals are present (along/against the
+    /// track direction).
+    #[inline]
+    pub(crate) fn set_present_signals(&self, tile: TileIndex, signals: u32) {
+        let mut m3 = u32::from(Self::byte(self.types.m3(tile)));
+        sb(&mut m3, 4, 4, signals);
+        let _ = self.types.set_m3(tile, m3 as u8);
+    }
+
+    /// `SetHasSignals`: add/remove the 'has signal' bit from the `RailTileType`.
+    #[inline]
+    pub(crate) fn set_has_signals(&self, tile: TileIndex, signals: bool) {
+        native_assert!(self.assertions() => self.is_plain_rail_tile(tile));
+        let mut m5 = Self::byte(self.types.m5(tile));
+        sb_u8(
+            &mut m5,
+            6,
+            2,
+            if signals {
+                RailTileType::Signals.0
+            } else {
+                RailTileType::Normal.0
+            },
+        );
+        let _ = self.types.set_m5(tile, m5);
+    }
+
+    /// `SetSignalStateByTrackdir`: sets the state of the signal along the given trackdir.
+    #[inline]
+    pub(crate) fn set_signal_state_by_trackdir(
+        &self,
+        tile: TileIndex,
+        trackdir: Trackdir,
+        state: SignalState,
+    ) {
+        if state == SignalState::SIGNAL_STATE_GREEN {
+            // set 1
+            self.set_signal_states(
+                tile,
+                self.get_signal_states(tile) | u32::from(signal_along_trackdir(trackdir)),
+            );
+        } else {
+            self.set_signal_states(
+                tile,
+                self.get_signal_states(tile) & !u32::from(signal_along_trackdir(trackdir)),
+            );
+        }
+    }
+
+    /// `HasPbsSignalOnTrackdir`: is a pbs signal present along the trackdir?
+    #[inline]
+    pub(crate) fn has_pbs_signal_on_trackdir(&self, tile: TileIndex, td: Trackdir) -> bool {
+        self.is_tile_type(tile, TileType::MP_RAILWAY)
+            && self.has_signal_on_trackdir(tile, td)
+            && is_pbs_signal(self.get_signal_type(tile, trackdir_to_track(td)))
+    }
+
+    /// `HasOnewaySignalBlockingTrackdir`: is a one-way signal blocking the trackdir? A one-way
+    /// signal on the trackdir against will block, but signals on both trackdirs won't.
+    #[inline]
+    pub(crate) fn has_oneway_signal_blocking_trackdir(
+        &self,
+        tile: TileIndex,
+        td: Trackdir,
+    ) -> bool {
+        self.is_tile_type(tile, TileType::MP_RAILWAY)
+            && self.has_signal_on_trackdir(tile, reverse_trackdir(td))
+            && !self.has_signal_on_trackdir(tile, td)
+            && self.is_oneway_signal(tile, trackdir_to_track(td))
+    }
+
+    /// `SetRailGroundType`: set the ground type for rail tiles.
+    #[inline]
+    pub(crate) fn set_rail_ground_type(&self, t: TileIndex, rgt: RailGroundType) {
+        let mut m4 = Self::byte(self.types.m4(t));
+        sb_u8(&mut m4, 0, 4, rgt.0);
+        let _ = self.types.set_m4(t, m4);
+    }
+
+    /// `MakeRailNormal`: make a normal rail tile.
+    pub(crate) fn make_rail_normal(&self, t: TileIndex, o: Owner, b: TrackBits, r: RailType) {
+        self.set_tile_type(t, TileType::MP_RAILWAY);
+        self.set_tile_owner(t, o);
+        self.set_docking_tile(t, false);
+        let types = &self.types;
+        let _ = (
+            types.set_m2(t, 0),
+            types.set_m3(t, 0),
+            types.set_m4(t, 0),
+            types.set_m5(t, RailTileType::Normal.0 << 6 | b.to_underlying()),
+        );
+        let mut m6 = Self::byte(types.m6(t));
+        sb_u8(&mut m6, 2, 6, 0);
+        let _ = (
+            types.set_m6(t, m6),
+            types.set_m7(t, 0),
+            types.set_m8(t, u16::from(r.to_underlying())),
+        );
+    }
+
+    /// `SetRailDepotExitDirection`: sets the exit direction of a rail depot.
+    #[inline]
+    pub(crate) fn set_rail_depot_exit_direction(&self, tile: TileIndex, dir: DiagDirection) {
+        native_assert!(self.assertions() => self.is_rail_depot_tile(tile));
+        let mut m5 = Self::byte(self.types.m5(tile));
+        sb_u8(&mut m5, 0, 2, dir.to_underlying());
+        let _ = self.types.set_m5(tile, m5);
+    }
+
+    /// `MakeRailDepot`: make a rail depot of the given owner, depot ID, exit direction and
+    /// rail type.
+    pub(crate) fn make_rail_depot(
+        &self,
+        tile: TileIndex,
+        owner: Owner,
+        depot_id: DepotID,
+        dir: DiagDirection,
+        rail_type: RailType,
+    ) {
+        self.set_tile_type(tile, TileType::MP_RAILWAY);
+        self.set_tile_owner(tile, owner);
+        self.set_docking_tile(tile, false);
+        let m = &self.types;
+        let _ = (
+            m.set_m2(tile, depot_id.base()),
+            m.set_m3(tile, 0),
+            m.set_m4(tile, 0),
+            m.set_m5(tile, RailTileType::Depot.0 << 6 | dir.to_underlying()),
+        );
+        let mut m6 = Self::byte(m.m6(tile));
+        sb_u8(&mut m6, 2, 6, 0);
+        let _ = (
+            m.set_m6(tile, m6),
+            m.set_m7(tile, 0),
+            m.set_m8(tile, u16::from(rail_type.to_underlying())),
+        );
     }
 
     /// `GetRailGroundType`: get the ground type for rail tiles.

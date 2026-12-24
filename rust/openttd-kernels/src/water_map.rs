@@ -17,6 +17,7 @@
 //! in place in the original's order.
 use crate::bitmath_func::{assign_bit8, gb_u8, has_bit, sb_u8};
 use crate::company_type::Owner;
+use crate::depot_type::DepotID;
 use crate::direction_func::xyns_to_diag_dir;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileFields, TileTypeAccess, World};
@@ -479,6 +480,138 @@ impl World<'_> {
     #[inline]
     pub(crate) fn make_sea(&self, t: TileIndex, freeform_edges: impl FnOnce() -> bool) {
         self.make_water(t, Owner::OWNER_WATER, WaterClass::Sea, 0, freeform_edges);
+    }
+
+    /// `MakeShore`: helper function to make a coast tile.
+    pub(crate) fn make_shore(&self, t: TileIndex) {
+        self.set_tile_type(t, TileType::MP_WATER);
+        self.set_tile_owner(t, Owner::OWNER_WATER);
+        self.set_water_class(t, WaterClass::Sea);
+        self.set_docking_tile(t, false);
+        let m = &self.types;
+        let _ = (
+            m.set_m2(t, 0),
+            m.set_m3(t, 0),
+            m.set_m4(t, 0),
+            m.set_m5(t, 0),
+        );
+        self.set_water_tile_type(t, WaterTileType::Coast);
+        let mut m6 = Self::byte(m.m6(t));
+        sb_u8(&mut m6, 2, 6, 0);
+        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+    }
+
+    /// `MakeRiver`: make a river tile.
+    #[inline]
+    pub(crate) fn make_river(&self, t: TileIndex, random_bits: u8) {
+        self.make_water(
+            t,
+            Owner::OWNER_WATER,
+            WaterClass::River,
+            random_bits,
+            || self.shared.settings().freeform_edges(),
+        );
+    }
+
+    /// `MakeShipDepot`: make a ship depot section, `DepotPart::North` or `DepotPart::South`,
+    /// of a depot on the axis `a`.
+    pub(crate) fn make_ship_depot(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        did: DepotID,
+        part: DepotPart,
+        a: Axis,
+        original_water_class: WaterClass,
+    ) {
+        self.set_tile_type(t, TileType::MP_WATER);
+        self.set_tile_owner(t, o);
+        self.set_water_class(t, original_water_class);
+        self.set_docking_tile(t, false);
+        let m = &self.types;
+        let _ = (
+            m.set_m2(t, did.base()),
+            m.set_m3(t, 0),
+            m.set_m4(t, 0),
+            m.set_m5(
+                t,
+                part.0 << WBL_DEPOT_PART | a.to_underlying() << WBL_DEPOT_AXIS,
+            ),
+        );
+        self.set_water_tile_type(t, WaterTileType::Depot);
+        let mut m6 = Self::byte(m.m6(t));
+        sb_u8(&mut m6, 2, 6, 0);
+        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+    }
+
+    /// `MakeLockTile`: make a lock section.
+    fn make_lock_tile(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        part: LockPart,
+        dir: DiagDirection,
+        original_water_class: WaterClass,
+    ) {
+        self.set_tile_type(t, TileType::MP_WATER);
+        self.set_tile_owner(t, o);
+        self.set_water_class(t, original_water_class);
+        self.set_docking_tile(t, false);
+        let m = &self.types;
+        let _ = (
+            m.set_m2(t, 0),
+            m.set_m3(t, 0),
+            m.set_m4(t, 0),
+            m.set_m5(
+                t,
+                part.0 << WBL_LOCK_PART_BEGIN | dir.to_underlying() << WBL_LOCK_ORIENT_BEGIN,
+            ),
+        );
+        self.set_water_tile_type(t, WaterTileType::Lock);
+        let mut m6 = Self::byte(m.m6(t));
+        sb_u8(&mut m6, 2, 6, 0);
+        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+    }
+
+    /// `MakeLock`: make a water lock of the direction `d`, with the original water classes of
+    /// its lower, upper and middle parts.
+    pub(crate) fn make_lock(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        d: DiagDirection,
+        wc_lower: WaterClass,
+        wc_upper: WaterClass,
+        wc_middle: WaterClass,
+    ) {
+        let delta = self.dimensions.tile_offs_by_diag_dir(d);
+        let lower_tile = t - delta;
+        let upper_tile = t + delta;
+
+        /* Keep the current waterclass and owner for the tiles.
+         * It allows to restore them after the lock is deleted */
+        let owner_of = |tile: TileIndex| {
+            if self.is_water_tile(tile) {
+                self.owner(tile)
+            } else {
+                o
+            }
+        };
+        self.make_lock_tile(t, o, LockPart::Middle, d, wc_middle);
+        self.make_lock_tile(
+            lower_tile,
+            owner_of(lower_tile),
+            LockPart::Lower,
+            d,
+            wc_lower,
+        );
+        self.make_lock_tile(
+            upper_tile,
+            owner_of(upper_tile),
+            LockPart::Upper,
+            d,
+            wc_upper,
+        );
     }
 
     /// `MakeCanal`: make a canal tile.

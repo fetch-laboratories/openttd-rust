@@ -10,19 +10,22 @@
 //!
 //! Each reader reads its field in place at the original's observation point and keeps the
 //! original's assertions through `World::assert_with`, so that the read runs only where the
-//! native build asserts. The `_raw` methods at the end keep integer signatures for files no
-//! pass has finished. The bridge-middle setters and the ramp makers stay typed map services.
+//! native build asserts. The setters and the ramp makers write their fields in place.
 //! The export at the end serves `bridge_map.cpp`; the shared service table it takes is the
 //! immutable process-lifetime table the native facade supplies.
-use crate::bitmath_func::{gb, gb_u8, has_bit};
+use crate::bitmath_func::{clr_bit8, gb, gb_u8, has_bit, sb, sb_u8, set_bit8};
 use crate::bridge::get_bridge_foundation;
 use crate::bridge_type::BridgeType;
+use crate::company_type::Owner;
 use crate::direction_func::{axis_to_diag_dir, diag_dir_to_axis, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileTypeAccess, World};
+use crate::rail_type::RailType;
+use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::tile_type::{TILE_HEIGHT, TileIndex, TileType};
+use crate::transport_type::TransportType;
 
 /// `IsBridgeTile` for a tile no proof covers: `IsTileType`, then the asserting `IsBridge`,
 /// kept out of line so the proof's caller stays a compare and two loads.
@@ -41,6 +44,25 @@ fn is_bridge_of(m5: u8) -> bool {
 /// `IsBridgeAbove` over a tile whose range the caller's accessor checks.
 fn is_bridge_above(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
     Some(gb_u8(m.r#type(t)?, 2, 2) != 0)
+}
+
+/// `MakeRoadBridgeRamp`'s arguments after the tile.
+#[derive(Clone, Copy)]
+pub(crate) struct MakeRoadBridgeRamp {
+    /// The new owner of the bridge ramp.
+    pub(crate) o: Owner,
+    /// The new owner of the road on the bridge.
+    pub(crate) owner_road: Owner,
+    /// The new owner of the tram on the bridge.
+    pub(crate) owner_tram: Owner,
+    /// The type of bridge this bridge ramp belongs to.
+    pub(crate) bridgetype: BridgeType,
+    /// The direction this ramp must be facing.
+    pub(crate) d: DiagDirection,
+    /// The road type of the bridge.
+    pub(crate) road_rt: RoadType,
+    /// The tram type of the bridge.
+    pub(crate) tram_rt: RoadType,
 }
 
 impl World<'_> {
@@ -132,6 +154,98 @@ impl World<'_> {
         /* one height level extra for the ramp */
         h.wrapping_add(1)
             .wrapping_add((self.shared.apply_foundation)(f, tileh).z)
+    }
+
+    /// `ClearSingleBridgeMiddle`: remove the bridge over the given axis.
+    #[inline]
+    fn clear_single_bridge_middle(&self, t: TileIndex, a: Axis) {
+        let mut r#type = Self::byte(self.types.r#type(t));
+        clr_bit8(&mut r#type, 2 + a.to_underlying());
+        let _ = self.types.set_kind(t, r#type);
+    }
+
+    /// `ClearBridgeMiddle`: removes bridges from the given, that is bridges along the X and Y
+    /// axis.
+    #[inline]
+    pub(crate) fn clear_bridge_middle(&self, t: TileIndex) {
+        self.clear_single_bridge_middle(t, Axis::AXIS_X);
+        self.clear_single_bridge_middle(t, Axis::AXIS_Y);
+    }
+
+    /// `SetBridgeMiddle`: set that there is a bridge over the given axis.
+    #[inline]
+    pub(crate) fn set_bridge_middle(&self, t: TileIndex, a: Axis) {
+        let mut r#type = Self::byte(self.types.r#type(t));
+        set_bit8(&mut r#type, 2 + a.to_underlying());
+        let _ = self.types.set_kind(t, r#type);
+    }
+
+    /// `MakeBridgeRamp`: generic part to make a bridge ramp for both roads and rails.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "SB stores the uint bridge type back into the uint8_t m6"
+    )]
+    fn make_bridge_ramp(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        bridgetype: BridgeType,
+        d: DiagDirection,
+        tt: TransportType,
+    ) {
+        self.set_tile_type(t, TileType::MP_TUNNELBRIDGE);
+        self.set_tile_owner(t, o);
+        self.set_docking_tile(t, false);
+        let m = &self.types;
+        let _ = (
+            m.set_m2(t, 0),
+            m.set_m3(t, 0),
+            m.set_m4(t, 0),
+            m.set_m5(t, 1 << 7 | tt.to_underlying() << 2 | d.to_underlying()),
+        );
+        let mut m6 = u32::from(Self::byte(m.m6(t)));
+        sb(&mut m6, 2, 4, bridgetype);
+        let _ = m.set_m6(t, m6 as u8);
+        let mut m6 = Self::byte(m.m6(t));
+        sb_u8(&mut m6, 6, 2, 0);
+        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+    }
+
+    /// `MakeRoadBridgeRamp`: make a bridge ramp for roads.
+    pub(crate) fn make_road_bridge_ramp(&self, t: TileIndex, args: MakeRoadBridgeRamp) {
+        let MakeRoadBridgeRamp {
+            o,
+            owner_road,
+            owner_tram,
+            bridgetype,
+            d,
+            road_rt,
+            tram_rt,
+        } = args;
+        self.make_bridge_ramp(t, o, bridgetype, d, TransportType::TRANSPORT_ROAD);
+        self.set_road_owner(t, RoadTramType::RTT_ROAD, owner_road);
+        if owner_tram != Owner::OWNER_TOWN {
+            self.set_road_owner(t, RoadTramType::RTT_TRAM, owner_tram);
+        }
+        self.set_road_types(t, road_rt, tram_rt);
+    }
+
+    /// `MakeRailBridgeRamp`: make a bridge ramp for rails.
+    pub(crate) fn make_rail_bridge_ramp(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        bridgetype: BridgeType,
+        d: DiagDirection,
+        rt: RailType,
+    ) {
+        self.make_bridge_ramp(t, o, bridgetype, d, TransportType::TRANSPORT_RAIL);
+        self.set_rail_type(t, rt);
+    }
+
+    /// `MakeAqueductBridgeRamp`: make a bridge ramp for aqueducts.
+    pub(crate) fn make_aqueduct_bridge_ramp(&self, t: TileIndex, o: Owner, d: DiagDirection) {
+        self.make_bridge_ramp(t, o, 0, d, TransportType::TRANSPORT_WATER);
     }
 
     /// `GetBridgePixelHeight`: get the height ('z') of a bridge in pixels.

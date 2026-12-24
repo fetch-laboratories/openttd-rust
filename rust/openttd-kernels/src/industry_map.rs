@@ -1,9 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Accessors for industry tiles and the industry graphics identities (`industry_map.h`).
 #![allow(unsafe_code)]
-use crate::industry_type::{IndustryGfx, IndustryID, IndustryType};
+use crate::bitmath_func::{gb, gb_u8, has_bit, sb_u8, set_bit8};
+use crate::industry_type::{
+    INDUSTRY_COMPLETED, IndustryGfx, IndustryID, IndustryRandomTriggers, IndustryType,
+};
 use crate::services_assert::{native_assert, native_check};
 use crate::tile_type::{TileIndex, TileType};
+use crate::water_map::WaterClass;
 
 /// `GetIndustryIndex`: get the industry ID of the given tile, including its tile-type
 /// assertion policy.
@@ -19,6 +23,168 @@ impl crate::map_func::World<'_> {
     #[inline]
     pub(crate) fn get_industry_index(&self, t: TileIndex) -> IndustryID {
         self.asserted(move |m| get_industry_index(m, t))
+    }
+    /// `IsIndustryCompleted`: is this industry tile fully built?
+    #[inline]
+    pub(crate) fn is_industry_completed(&self, t: TileIndex) -> bool {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_INDUSTRY));
+        has_bit(Self::byte(self.types.m1(t)), 7)
+    }
+    /// `SetIndustryCompleted`: set if the industry that owns the tile as under construction
+    /// or not.
+    #[inline]
+    pub(crate) fn set_industry_completed(&self, tile: TileIndex) {
+        native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
+        let mut m1 = Self::byte(self.types.m1(tile));
+        set_bit8(&mut m1, 7);
+        let _ = self.types.set_m1(tile, m1);
+    }
+    /// `GetIndustryConstructionStage`: returns the industry construction stage of the
+    /// specified tile.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "GetIndustryConstructionStage's (uint8_t) cast of INDUSTRY_COMPLETED"
+    )]
+    #[inline]
+    pub(crate) fn get_industry_construction_stage(&self, tile: TileIndex) -> u8 {
+        native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
+        if self.is_industry_completed(tile) {
+            INDUSTRY_COMPLETED as u8
+        } else {
+            gb_u8(Self::byte(self.types.m1(tile)), 0, 2)
+        }
+    }
+    /// `SetIndustryConstructionStage`: sets the industry construction stage of the specified
+    /// tile.
+    #[inline]
+    pub(crate) fn set_industry_construction_stage(&self, tile: TileIndex, value: u8) {
+        native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
+        let mut m1 = Self::byte(self.types.m1(tile));
+        sb_u8(&mut m1, 0, 2, value);
+        let _ = self.types.set_m1(tile, m1);
+    }
+    /// `GetCleanIndustryGfx`: get the industry graphics ID for the given industry tile as
+    /// stored in the without translation.
+    #[inline]
+    pub(crate) fn get_clean_industry_gfx(&self, t: TileIndex) -> IndustryGfx {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_INDUSTRY));
+        IndustryGfx::from_base(
+            u16::from(Self::byte(self.types.m5(t)))
+                | u16::from(gb_u8(Self::byte(self.types.m6(t)), 2, 1)) << 8,
+        )
+    }
+    /// `GetIndustryGfx`: get the industry graphics ID for the given industry tile.
+    #[inline]
+    pub(crate) fn get_industry_gfx(&self, t: TileIndex) -> IndustryGfx {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_INDUSTRY));
+        crate::industrytype::get_translated_industry_tile_id(self.get_clean_industry_gfx(t))
+    }
+    /// `SetIndustryGfx`: set the industry graphics ID for the given industry tile.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "SetIndustryGfx splits the gfx over the uint8_t m5 and a bit of m6"
+    )]
+    #[inline]
+    pub(crate) fn set_industry_gfx(&self, t: TileIndex, gfx: IndustryGfx) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_INDUSTRY));
+        let _ = self.types.set_m5(t, gb(u32::from(gfx.base()), 0, 8) as u8);
+        let mut m6 = Self::byte(self.types.m6(t));
+        sb_u8(&mut m6, 2, 1, gb(u32::from(gfx.base()), 8, 1) as u8);
+        let _ = self.types.set_m6(t, m6);
+    }
+    /// `GetIndustryConstructionCounter`: returns this industry tile's construction counter
+    /// value.
+    #[inline]
+    pub(crate) fn get_industry_construction_counter(&self, tile: TileIndex) -> u8 {
+        native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
+        gb_u8(Self::byte(self.types.m1(tile)), 2, 2)
+    }
+    /// `SetIndustryConstructionCounter`: sets this industry tile's construction counter value.
+    #[inline]
+    pub(crate) fn set_industry_construction_counter(&self, tile: TileIndex, value: u8) {
+        native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
+        let mut m1 = Self::byte(self.types.m1(tile));
+        sb_u8(&mut m1, 2, 2, value);
+        let _ = self.types.set_m1(tile, m1);
+    }
+    /// `ResetIndustryConstructionStage`: reset the construction stage counter of the industry,
+    /// as well as the completion bit. In fact, it is the same as restarting construction from
+    /// the ground up.
+    #[inline]
+    pub(crate) fn reset_industry_construction_stage(&self, tile: TileIndex) {
+        native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
+        let mut m1 = Self::byte(self.types.m1(tile));
+        sb_u8(&mut m1, 0, 4, 0);
+        let _ = self.types.set_m1(tile, m1);
+        let mut m1 = Self::byte(self.types.m1(tile));
+        sb_u8(&mut m1, 7, 1, 0);
+        let _ = self.types.set_m1(tile, m1);
+    }
+    /// `GetIndustryAnimationLoop`: get the animation loop number.
+    #[inline]
+    pub(crate) fn get_industry_animation_loop(&self, tile: TileIndex) -> u8 {
+        native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
+        Self::byte(self.types.m4(tile))
+    }
+    /// `SetIndustryAnimationLoop`: set the animation loop number.
+    #[inline]
+    pub(crate) fn set_industry_animation_loop(&self, tile: TileIndex, count: u8) {
+        native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
+        let _ = self.types.set_m4(tile, count);
+    }
+    /// `GetIndustryRandomBits`: get the random bits for this tile. Used for grf callbacks.
+    #[inline]
+    pub(crate) fn get_industry_random_bits(&self, tile: TileIndex) -> u8 {
+        native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
+        Self::byte(self.types.m3(tile))
+    }
+    /// `SetIndustryRandomBits`: set the random bits for this tile. Used for grf callbacks.
+    #[inline]
+    pub(crate) fn set_industry_random_bits(&self, tile: TileIndex, bits: u8) {
+        native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
+        let _ = self.types.set_m3(tile, bits);
+    }
+    /// `GetIndustryRandomTriggers`: get the activated triggers bits for this industry tile.
+    /// Used for grf callbacks.
+    #[inline]
+    pub(crate) fn get_industry_random_triggers(&self, tile: TileIndex) -> IndustryRandomTriggers {
+        native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
+        IndustryRandomTriggers::from_base(gb_u8(Self::byte(self.types.m6(tile)), 3, 3))
+    }
+    /// `SetIndustryRandomTriggers`: set the activated triggers bits for this industry tile.
+    /// Used for grf callbacks.
+    #[inline]
+    pub(crate) fn set_industry_random_triggers(
+        &self,
+        tile: TileIndex,
+        triggers: IndustryRandomTriggers,
+    ) {
+        native_assert!(self.assertions() => self.is_tile_type(tile, TileType::MP_INDUSTRY));
+        let mut m6 = Self::byte(self.types.m6(tile));
+        sb_u8(&mut m6, 3, 3, triggers.base());
+        let _ = self.types.set_m6(tile, m6);
+    }
+    /// `MakeIndustry`: make the given tile an industry tile of the given industry, graphics,
+    /// random value and water class (only useful when build on water).
+    pub(crate) fn make_industry(
+        &self,
+        t: TileIndex,
+        index: IndustryID,
+        gfx: IndustryGfx,
+        random: u8,
+        wc: WaterClass,
+    ) {
+        self.set_tile_type(t, TileType::MP_INDUSTRY);
+        let m = &self.types;
+        let _ = (m.set_m1(t, 0), m.set_m2(t, index.base()));
+        self.set_industry_random_bits(t, random); // m3
+        let _ = m.set_m4(t, 0);
+        self.set_industry_gfx(t, gfx); // m5, part of m6
+        self.set_industry_random_triggers(t, IndustryRandomTriggers::from_base(0)); // rest of m6
+        self.set_water_class(t, wc);
+        let mut m6 = Self::byte(m.m6(t));
+        sb_u8(&mut m6, 6, 2, 0);
+        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
     }
 }
 /// `GetIndustryGfx`: get the industry graphics ID for the given industry tile.

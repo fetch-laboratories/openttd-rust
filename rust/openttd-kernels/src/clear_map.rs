@@ -7,6 +7,7 @@
 
 //! Readers and writers of `clear_map.h` over the audited map access.
 //! `None` routes to the original typed native accessor (including failed assertions).
+use crate::company_type::Owner;
 use crate::direction_type::DiagDirection;
 use crate::industry_type::IndustryID;
 use crate::map_func::{TileFields, TileTypeAccess, World};
@@ -232,6 +233,90 @@ impl World<'_> {
             }
             _ => crate::services_assert::not_reached(),
         }
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "each writer stores the original's promoted value back into its uint8_t field"
+)]
+impl World<'_> {
+    /// `SetClearDensity`: set the density of a non-field clear tile.
+    #[inline]
+    fn set_clear_density(&self, t: TileIndex, d: u32) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_CLEAR));
+        let mut m5 = u32::from(Self::byte(self.types.m5(t)));
+        crate::bitmath_func::sb(&mut m5, 0, 2, d);
+        let _ = self.types.set_m5(t, m5 as u8);
+    }
+    /// `SetClearCounter`: sets the counter used to advance to the next clear density/field
+    /// type.
+    #[inline]
+    pub(crate) fn set_clear_counter(&self, t: TileIndex, c: u32) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_CLEAR)); // XXX incomplete
+        let mut m5 = u32::from(Self::byte(self.types.m5(t)));
+        crate::bitmath_func::sb(&mut m5, 5, 3, c);
+        let _ = self.types.set_m5(t, m5 as u8);
+    }
+    /// `SetFieldType`: set the field type (production stage) of the field. Requires
+    /// `GetClearGround(t) == CLEAR_FIELDS`.
+    #[inline]
+    pub(crate) fn set_field_type(&self, t: TileIndex, f: u32) {
+        native_assert!(self.assertions() => self.asserted(move |m| get_clear_ground(m, t)) == ClearGround::CLEAR_FIELDS); // XXX incomplete
+        let mut m3 = u32::from(Self::byte(self.types.m3(t)));
+        crate::bitmath_func::sb(&mut m3, 0, 4, f);
+        let _ = self.types.set_m3(t, m3 as u8);
+    }
+    /// `MakeClear`: make a clear tile of the given ground and density of the
+    /// grass/snow/desert etc.
+    pub(crate) fn make_clear(&self, t: TileIndex, g: ClearGround, density: u32) {
+        self.set_tile_type(t, TileType::MP_CLEAR);
+        let m = &self.types;
+        let _ = m.set_m1(t, 0);
+        self.set_tile_owner(t, Owner::OWNER_NONE);
+        let _ = (m.set_m2(t, 0), m.set_m3(t, 0), m.set_m4(t, 0));
+        self.asserted(move |m| set_clear_ground_density(m, t, g, density)); // Sets m5
+        let _ = (m.set_m6(t, 0), m.set_m7(t, 0), m.set_m8(t, 0));
+    }
+    /// `MakeField`: make a (farm) field tile of the given 'growth' level, belonging to the
+    /// given industry.
+    pub(crate) fn make_field(&self, t: TileIndex, field_type: u32, industry: IndustryID) {
+        self.set_tile_type(t, TileType::MP_CLEAR);
+        let m = &self.types;
+        let _ = m.set_m1(t, 0);
+        self.set_tile_owner(t, Owner::OWNER_NONE);
+        let _ = (
+            m.set_m2(t, industry.base()),
+            m.set_m3(t, field_type as u8),
+            m.set_m4(t, 0),
+        );
+        self.asserted(move |m| set_clear_ground_density(m, t, ClearGround::CLEAR_FIELDS, 3));
+        let mut m6 = Self::byte(m.m6(t));
+        crate::bitmath_func::sb_u8(&mut m6, 2, 6, 0);
+        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+    }
+    /// `MakeSnow`: make a snow tile of the given density. Requires `!IsSnowTile(t)`.
+    pub(crate) fn make_snow(&self, t: TileIndex, density: u32) {
+        native_assert!(self.assertions() => !self.asserted(move |m| is_snow_tile(m, t)));
+        let mut m3 = Self::byte(self.types.m3(t));
+        crate::bitmath_func::set_bit8(&mut m3, 4);
+        let _ = self.types.set_m3(t, m3);
+        if self.asserted(move |m| get_clear_ground(m, t)) == ClearGround::CLEAR_FIELDS {
+            self.asserted(move |m| {
+                set_clear_ground_density(m, t, ClearGround::CLEAR_GRASS, density)
+            });
+        } else {
+            self.set_clear_density(t, density);
+        }
+    }
+    /// `ClearSnow`: clear the snow from a tile and return it to its previous type. Requires
+    /// `IsSnowTile(t)`.
+    pub(crate) fn clear_snow(&self, t: TileIndex) {
+        native_assert!(self.assertions() => self.asserted(move |m| is_snow_tile(m, t)));
+        let mut m3 = Self::byte(self.types.m3(t));
+        crate::bitmath_func::clr_bit8(&mut m3, 4);
+        let _ = self.types.set_m3(t, m3);
+        self.set_clear_density(t, 3);
     }
 }
 
