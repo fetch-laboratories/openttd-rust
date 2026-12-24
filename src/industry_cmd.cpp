@@ -487,15 +487,6 @@ bool IsRawIndustry(const IndustrySpec *spec)
 }
 
 /**
- * Is an industry with the spec a processing industry?
- * @return true if it should be handled as a processing industry
- */
-bool IsProcessingIndustry(const IndustrySpec *spec)
-{
-	return openttd_rust_industry_spec_processing(spec);
-}
-
-/**
  * Get the cost for constructing this industry
  * @return the cost (inflation corrected etc)
  */
