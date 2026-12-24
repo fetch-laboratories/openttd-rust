@@ -8,9 +8,21 @@ A merge is one merged PR on first-parent `origin/rust-migration` since adopting 
 
 - Queue an owner's porting checkpoint (then continue in a fresh PR on the same issue) only when it removes ≥100 fork C++ lines net (including `tools/`, `src/tests`; provisional)—or is a planned zero-C++-delta harness/Rust evidence PR—leaves no moved field behind a service, has no boundary design fault, and passes review. A checkpoint increasing fork C++ takes the [cost decision](planning.md#cost-decisions) first.
 - Claim only delivered scope. Small maintenance items may batch in one PR.
-- Keep ≤6 unmerged component branches (drafts/WIP included); queue reviewed work first; branch from `rust-migration` unless a roadmap dependency exists.
+- Open as many component branches as the [slots](team.md#slots) carry; queue reviewed work first; branch from `rust-migration` unless a roadmap dependency exists.
 - Shared accessors/services are not dependencies: first PR adds typed form, others adopt on base update. Root lands shared multi-draft fixes once from `rust-migration`.
 - A `src/`-wide sweep merges before other `src/` changes. Reviewed PRs gain no new scope or post-review conditions unless needed to merge correctly.
+
+### Keeping work flowing
+
+The slowest step moves: writing, then builds, then the queue. Look for it each time an agent reports, and remove the cause, not the single case.
+
+- **Look at** the merge queue, the PRs that are green but not in it, `python3 tools/migration.py slots`, and any job far over its usual time. These are faults to trace at once: an empty queue beside finished PRs, a held slot that compiles nothing, a job with no output. Examples of 2026-12-24: a build held its slot for 602 s waiting for a lock it did not need (#1427); one waiting preflight kept both slots empty (#1423); a reviewer's test of deliberately broken code looped for an hour.
+- **Merge order.** A PR that deletes functions others call goes first: each PR that gets ahead of it can break it again (#1388 was refused twice). Name the order to every open port, and let each later one take the base once, after the PRs ahead have landed.
+- **Start early.** A port that depends on another starts on that PR's reviewed head, not after its merge ([stacking](workflow.md#integration)).
+- **Brief** each port with who owns the shared files, the merge order, and the faults that broke PRs that day, so that it neither asks nor repeats them.
+- **Plans.** Keep two or more reviewed plans that wait on nothing.
+- **Tools.** A fault that holds merges or leaves a slot idle is fixed at once, ahead of the [batch](planning.md#selection). Other tools changes go into one PR, whose preflight runs when no port waits for a slot.
+- `ci.py comment` keeps one comment for each agent and issue and replaces it. Post a ruling with `gh issue comment`.
 
 ### Merge stops
 
@@ -29,7 +41,7 @@ Queue nothing until lifted. Confirmed regressions also trigger [automatic rollba
 | Session start | [Routine agent](team.md#routine-agent) | [Housekeeping](#housekeeping) |
 | Every 5th merge | Routine agent; root decides | Report `python3 tools/ci.py cadence` and run housekeeping. A failed push `Quick validation` [stops merges](#merge-stops). |
 | Every 10th merge | Routine agent; root decides | `gh workflow run ci-build.yml --ref rust-migration`; `red` [stops merges](#merge-stops). Every 5th until merge 265; halved to cut paid minutes, since all 12 failures in December were macOS jobs that no longer run (#896). |
-| Every 12th merge | Root | Stocktake ([`/start-development` step 4](skills/start-development/SKILL.md)): `retrospective.py stocktake START END`, `found-by PR...`, pace/running hr (`git log --all --format=%at`), background tip profile ([speed](speed.md#instruction-projections)), `docs/skills/steer/issues.py` last line verbatim (claim exclusions re-checked only if read), `code-standards-inventory.py` totals, next [tools batch](planning.md#selection). |
+| Every 12th merge | Root | Stocktake ([`/start-development` step 4](skills/start-development/SKILL.md)): `retrospective.py stocktake START END`, `found-by PR...`, pace/running hr (`git log --all --format=%at`), background tip profile ([speed](speed.md#instruction-projections); half the scenarios per job, since the whole set passes the 2-hour job limit on a busy host), `docs/skills/steer/issues.py` last line verbatim (claim exclusions re-checked only if read), `code-standards-inventory.py` totals, next [tools batch](planning.md#selection). |
 | Phase-2 exit | Root | All-member deep check ([deep checks](deep-checks.md#policy)) |
 
 ## CI administration

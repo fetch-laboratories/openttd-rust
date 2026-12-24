@@ -21,7 +21,20 @@ Under Claude Code, Opus handles code-touching work and Sonnet non-code work; und
 
 At most two implementers run at once ([ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)); only the user lifts this cap for a session, and no agent asks to raise it. An implementer holds its slot from dispatch until merge or stop (including CI/review/queue waits) with no new work meanwhile. A running profile counts as one; reviews, planning, research, and fathom agents (with their PRs) do not.
 
-When the cap is lifted, run at most four building agents on this host (4 cores, 8 threads), or the number the user gives: each implementer, [partner](#several-implementers-on-one-work-order), fathom, profile or deep check counts as one, and two build slots share full preflights/builds (#1178). Planners, reviewers and routine agents do not count. Space build-running agent starts (implementer, fathom, profile) at least 10 minutes apart, and start or resume the next only when one exits/stops and `/proc/pressure/cpu` 5-min stall share is under 40%. Planners and read/count/wait-only agents start no build and need no spacing. Root times a gap with one background timer (`sleep SECONDS`, held like any [background job](#background-jobs)) and dispatches when it ends: a timer for a rule stated in minutes is not a wait on a job.
+When the cap is lifted, the user's number is the limit if they give one. Otherwise the build slots decide, not the CPU's load (4 cores, 8 threads; two slots for full builds and preflights, #1178; a third was slower):
+
+- **Dispatch** the next port when `python3 tools/migration.py slots` shows no port waiting, or when two or more ports are in their final checks: a new one writes for half an hour or more before it needs a slot. Dispatches need no spacing; the slots serve their builds in order.
+- **Hold** dispatches while ports wait more than about 20 minutes for a slot. A CPU stall share (`/proc/pressure/cpu`) of 60 to 75% is normal here and no reason to hold.
+- **Tell each implementer** in its brief that it may start its first native build when its Rust tests pass and no reviewed port waits, so that it need not ask.
+- Planners, reviewers and routine agents take no slot and do not count.
+
+Measured on 2026-12-24 (large PRs: over 1,500 changed lines). About seven open at once did not lengthen a port's way from open to merge. Build and queue tools improved in the same hours, so the number of ports is not the only cause of the pace.
+
+| Merges | Large PRs open | Large merges an hour | All merges an hour | Median open to merge, large |
+| --- | ---: | ---: | ---: | ---: |
+| 287 to 299 | 5.0 | 0.8 | 1.5 | 3.6 h |
+| 299 to 311 | 6.1 | 1.6 | 2.4 | 4.3 h |
+| 311 to 323 | 6.9 | 1.9 | 3.2 | 3.3 h |
 
 ### Several implementers on one work order
 
