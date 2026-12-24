@@ -269,6 +269,20 @@ TRANSIENT = re.compile(
     r"\bHTTP 50[234]\b|\b50[234] (?:Bad Gateway|Service Unavailable|Gateway Time-?out)"
     r"|Bad credentials \(HTTP 401\)"
 )
+# What gh prints when the connection fails before GitHub answers: Go's network
+# errors, and gh's own `error connecting to api.github.com`.
+DROPPED = re.compile(
+    r"\bdial tcp\b|\bi/o timeout\b|\bTLS handshake timeout\b|\bno such host\b"
+    r"|\bconnection (?:refused|reset by peer|timed out)\b|\bbroken pipe\b"
+    r"|\bnetwork is unreachable\b|\bunexpected EOF\b|: EOF\b"
+    r"|\berror connecting to \S+|\bcontext deadline exceeded\b"
+)
+# A command that waits tries a read this many times, with pauses of three minutes
+# in all, because its caller would only start it again (#1411).
+WAIT_ATTEMPTS = 8
+LONGEST_PAUSE = 60
+# How often a read is tried now: main() raises it for a waiting command.
+attempts_now = READ_ATTEMPTS
 # gh api flags that make a request other than a GET.
 WRITES = ("-X", "--method", "-f", "--raw-field", "-F", "--field", "--input")
 
@@ -287,14 +301,17 @@ def read_only(args: tuple[str, ...]) -> bool:
 
 
 def transient(error: subprocess.CalledProcessError) -> bool:
-    """A gateway error or a false 401, which GitHub returns now and then."""
-    return bool(TRANSIENT.search(f"{error.stderr or ''} {error.output or ''}"))
+    """A gateway error or a false 401, which GitHub returns now and then, or a
+    connection that failed. gh's own message is on stderr; an answer is not."""
+    return bool(
+        TRANSIENT.search(f"{error.stderr or ''} {error.output or ''}")
+        or DROPPED.search(error.stderr or "")
+    )
 
 
 def gh(*args: str) -> str:
-    """Run gh; a read that fails with HTTP 502, 503, 504 or a `Bad credentials`
-    401 is tried again."""
-    attempts = READ_ATTEMPTS if read_only(args) else 1
+    """Run gh; a read that fails with a transient() error is tried again."""
+    attempts = attempts_now if read_only(args) else 1
     for attempt in range(1, attempts + 1):
         try:
             return vcs.gh(*args, capture_stderr=True).strip()
@@ -307,7 +324,7 @@ def gh(*args: str) -> str:
                 file=sys.stderr,
                 flush=True,
             )
-            time.sleep(RETRY_PAUSE * attempt)
+            time.sleep(min(RETRY_PAUSE * 2 ** (attempt - 1), LONGEST_PAUSE))
     raise AssertionError("unreachable")
 
 
@@ -3772,6 +3789,9 @@ def main() -> int:
     pr_parsers(commands)
     cadence_parser(commands)
     args = parser.parse_args()
+    global attempts_now
+    waits = args.command in WAITS and getattr(args, "wait", True)
+    attempts_now = WAIT_ATTEMPTS if waits else READ_ATTEMPTS
     try:
         dispatch(args)
         return 0
@@ -3792,6 +3812,8 @@ def main() -> int:
         if isinstance(error, subprocess.CalledProcessError) and error.stderr:
             print(error.stderr.strip(), file=sys.stderr)
         return 1
+    finally:
+        attempts_now = READ_ATTEMPTS
 
 
 if __name__ == "__main__":
