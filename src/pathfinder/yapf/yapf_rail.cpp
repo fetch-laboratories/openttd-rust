@@ -26,7 +26,3 @@ void YapfRailDumpState(OpenTTDByteSpan dmp1, OpenTTDByteSpan dmp2) noexcept
 	fwrite(dmp2.data, 1, dmp2.size, *f2);
 }
 
-void YapfNotifyTrackLayoutChange(TileIndex tile, Track track)
-{
-	openttd_rust_rail_invalidate(tile.base(), track);
-}

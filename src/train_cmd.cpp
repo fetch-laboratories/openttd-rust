@@ -405,17 +405,6 @@ void Train::UpdateDeltaXY()
  */
 
 /**
- * Update a level crossing to barred or open (crossing may include multiple adjacent tiles).
- * @param tile Tile which causes the update.
- * @param sound Should we play sound?
- * @param force_bar Should we force the crossing to be barred?
- */
-void UpdateLevelCrossing(TileIndex tile, bool sound, bool force_bar)
-{
-	openttd_rust_train_update_crossing(static_cast<uint32_t>(tile.base()), static_cast<uint8_t>(sound), static_cast<uint8_t>(force_bar), &GetTrainServices(), &GetRustSharedServices());
-}
-
-/**
  * Bars crossing and plays ding-ding sound if not barred already
  * @param tile tile with crossing
  * @pre tile is a rail-road crossing

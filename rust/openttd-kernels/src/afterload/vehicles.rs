@@ -6,7 +6,7 @@
  */
 
 //! The vehicle and order conversions of `AfterLoadGame` (`saveload/afterload.cpp`), each behind
-//! its version gate there, under the parent's contract. No reference to a vehicle, an order or
+//! its version gate in [`super::sequence`], under the parent's contract. No reference to a vehicle, an order or
 //! the map spans a call that deletes a vehicle or moves one.
 
 use crate::aircraft::{self, AircraftSubType};

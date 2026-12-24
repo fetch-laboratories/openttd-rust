@@ -7,8 +7,7 @@
 
 //! `vehicle_sl.cpp`'s conversions of the loaded vehicles, which `AfterLoadGame` and
 //! `ReloadNewGRFData` call at the original places. A conversion that reached `SlErrorCorrupt`
-//! returns its message, null on success, and the C++ caller raises it: the vehicles converted
-//! before it stay converted.
+//! returns its message, which ends its caller: the vehicles converted before it stay converted.
 //!
 //! Each body reads and writes the loaded vehicles in place through the parent's contract, over the
 //! live pool walk, which looks up the next vehicle when the previous one's body has run. Nothing

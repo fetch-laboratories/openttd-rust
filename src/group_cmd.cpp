@@ -28,14 +28,6 @@
 static RustRecordPoolBase _group_pool_base(PoolType::Normal, openttd_rust_group_pool());
 
 /**
- * Update children list for each group.
- */
-void UpdateGroupChildren()
-{
-	openttd_rust_fleet_update_children();
-}
-
-/**
  * Create a new vehicle group.
  * @param flags type of operation
  * @param vt vehicle type

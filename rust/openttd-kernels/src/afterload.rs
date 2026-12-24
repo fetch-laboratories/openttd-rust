@@ -10,11 +10,11 @@
 //! (`saveload/afterload.cpp`): code updating the map array, the objects, the cargo payments,
 //! the engine pool, the groups, the industries and the orders of an old savegame after it is loaded.
 //!
-//! `AfterLoadGame` keeps each conversion's savegame version gate and calls one export here
-//! per conversion, in its own order, so the conversions of other records still run between
-//! them. The engine conversions walk the engine pool, the group conversions the group and
-//! company pools and the order conversions the order pools the orders table names; the others follow this contract: each export runs over the
-//! loaded map through one `map_func::World`: a load
+//! [`sequence`] holds `AfterLoadGame` itself: it tests each conversion's savegame version gate
+//! and calls the conversion at the original's place. The engine conversions walk the engine
+//! pool, the group conversions the group and company pools and the order conversions the order
+//! pools the orders table names; the others follow this contract: each runs over the loaded map
+//! through one `map_func::World`: a load
 //! allocates the map before `AfterLoadGame` and nothing these bodies call allocates it again
 //! or yields the game-state mutex. The only calls out of a map conversion are `Random`,
 //! `MarkTileDirtyByTile`, `GetIndustryGfx` and the house spec reads; the object conversions
@@ -26,8 +26,8 @@
 //!
 //! Several conversions read raw map bits because the accessor already has the new meaning;
 //! the original's comments at those reads say so. A conversion that reached
-//! `SlErrorCorrupt` in the original returns its message at the point of the throw, null on
-//! success, and the C++ caller raises it: the tiles converted before it stay converted.
+//! `SlErrorCorrupt` in the original returns its message at the point of the throw, which ends
+//! the sequence: the tiles converted before it stay converted.
 //!
 //! The town conversions walk the town pool (`town/record.rs`), and the subsidy one the subsidy
 //! pool (`subsidy_base.rs`), each under its contract.
@@ -233,7 +233,7 @@ fn set_water_class_depending_on_surroundings(
 }
 
 /// `SLV_194`: in old savegame versions, the heightlevel was coded in bits 0..3 of the type
-/// field. The C++ caller sets `map_height_limit` first.
+/// field. [`sequence`] sets `map_height_limit` first.
 fn move_height_level(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
@@ -2131,7 +2131,7 @@ fn town_ratings() {
 }
 
 /// `SLV_113`'s town statements: initialize layout of all towns. Older versions were using
-/// different generator for random town layout, use it if needed. The C++ caller converts
+/// different generator for random town layout, use it if needed. [`sequence`] converts
 /// `town_layout` first.
 #[expect(unsafe_code, reason = "field access of the live towns")]
 fn town_layouts(s: &Services) {

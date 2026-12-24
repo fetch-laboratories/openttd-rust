@@ -48,7 +48,7 @@ Pool records sit **beside** their shells (measurements on [#634](https://github.
 - `OrderListPool` is a `RustPool`. Each `OrderList` shell binds one `OpenTTDOrderListRecord` (the NOSAVE members, the orders and `old_order_index`) at its index from its constructor to its destructor; the record keeps its address while the list lives, pool growth included, and a reused ID is a new list.
 - The orders are a `Vector` (`data`, `length`, `capacity`) C++ reads in place. Every slot below `capacity` holds a live order: an erased slot keeps its bytes until a resize exposes it again with the default order. `insert` clamps to the length; growth follows the target's standard library.
 - `Vehicle::orders` holds the list's record (`OrderListLink`): Rust loads it directly and C++ reaches the shell inline. During a load it holds the reference number until pointer fixing resolves `REF_ORDERLIST` through the pool; the NOSAVE members are zero until `AfterLoadVehiclesPhase1` calls `Initialize`. `first_shared`, `next_shared` and `previous_shared` hold vehicle records; `next_shared` holds the reference number until pointer fixing resolves `REF_VEHICLE`, which names a record.
-- `ORDR`, `ORDL` and the old order pool are Rust; the C++ facades of the old pool serve `AfterLoadVehiclesPhase1` and the load's start and end until their owners move (#656, #669).
+- `ORDR`, `ORDL` and the old order pool are Rust; the C++ facade that clears the old pool serves the load's start until the codec moves (phase 4).
 - `OrderBackup` has no C++ shell: the order backup pool is a `RecordPool`, `BKOR` is Rust, and C++ keeps only static facades and the pool's `RustRecordPoolBase`. A backup's `clone` is null or a live vehicle's record (`order_backup_clear_vehicle` rewrites it before the vehicle dies), and holds the reference number until pointer fixing. Bodies go by the slot the pool's iterator yields: a loaded backup's `index` member is 0 in any slot, as the original's value-initialisation leaves it (#1322).
 - A Rust table's struct member runs a Rust `StructHandler`, which keeps one process-wide load description that each completed header read replaces.
 
@@ -78,6 +78,12 @@ Pool records sit **beside** their shells (measurements on [#634](https://github.
 - Rust resolves an ID through `station_pool` in the shared table. `BaseStation`'s statics take both kinds; `Station`'s and `Waypoint`'s test the `Waypoint` facility after occupancy, and `Get` asserts only the extent. An iterator rereads the extent, slot and facility at each step after the body returns, so the body may delete the station it visits.
 - `StationList` entries, `Industry::neutral_station` and the resolver scopes hold the record; C++ reaches the shell through `shell`. `REF_STATION` resolves in Rust and refuses a waypoint's index.
 - `STNS`, `STNN` and `CHKP`, the station conversions of `AfterLoadGame` and the old loader's stations are Rust (`saveload/{station_sl,waypoint_sl,oldloader_sl}.rs`, `afterload.rs`). The station command table's `new_station_at` and `new_waypoint_at` make a shell at a saved index, which `station_sl.rs` checks first with the pool's two errors. The name, the loading queue and a goods entry's packet lists pass through the codec as copies; every other member loads in place.
+
+## The after-load sequence (#1351)
+
+- `afterload/sequence.rs` runs `AfterLoadGame` and `ReloadNewGRFData` in the original's order and tests every version gate. C++ keeps a facade for each, which raises the returned failure once Rust has returned: `SlError` enters Rust again to null the pointers.
+- `OpenTTDAfterLoadServices` points at the session's and the vehicles' tables and holds the leaves into phases 4 and 5 (gamelog, viewport, news, pickers, signal handlers). The engine loader reaches it through a function, because its own table is part of the session's.
+- Settings stay C++ storage until #1321; Rust writes them through `SettingAddresses`.
 
 ## Shared pool policy (#716)
 

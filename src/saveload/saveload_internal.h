@@ -31,12 +31,6 @@ inline void InitializeOldNames() { openttd_rust_old_names_initialize(); }
  */
 inline StringID RemapOldStringID(StringID s) { return openttd_rust_old_string_remap(s); }
 
-/**
- * Free the memory of the old names array.
- * Should be called once the old names have all been converted.
- */
-inline void ResetOldNames() { openttd_rust_old_names_reset(); }
-
 std::span<const OpenTTDSaveLoadChunk> ChunkHandlers();
 
 void SaveViewportBeforeSaveGame();

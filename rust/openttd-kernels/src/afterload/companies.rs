@@ -6,7 +6,7 @@
  */
 
 //! The company loops of `AfterLoadGame` and `InitializeWindowsAndCaches`
-//! (`saveload/afterload.cpp`), each behind its version gate there, and `SLV_87`'s conversion of
+//! (`saveload/afterload.cpp`), each behind its version gate in [`super::sequence`], and `SLV_87`'s conversion of
 //! the tiles whose owner is no company, under the parent's contract.
 //!
 //! The loops walk the company pool under `company_base`'s contract and allocate and delete no

@@ -3372,16 +3372,6 @@ pub(crate) fn add_inflation(check_year: bool) -> bool {
     false
 }
 
-/// `AddInflation`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_economy_add_inflation_abi(check_year: bool) -> u8 {
-    u8::from(add_inflation(check_year))
-}
-
 /// `RecomputePrices`: computes all prices, payments and maximum loan.
 #[expect(
     unsafe_code,
@@ -3482,16 +3472,6 @@ pub(crate) fn recompute_prices(s: &Services) {
         0,
         false,
     );
-}
-
-/// `RecomputePrices`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_economy_recompute_prices(s: &Services) {
-    recompute_prices(s);
 }
 
 /// `CompaniesPayInterest`: let all companies pay the monthly interest on their loan.
