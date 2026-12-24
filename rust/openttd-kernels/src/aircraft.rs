@@ -3207,13 +3207,6 @@ pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
     )
 }
 
-/// [`get_running_cost`] for `Aircraft::GetRunningCost`.
-#[allow(unsafe_code)] // Export attribute only.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_aircraft_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
-    get_running_cost(vs, v)
-}
-
 /// `UpdateAircraftCache`, for Rust callers.
 /// # Safety
 /// `leaves` is the live immutable table and `v` a live aircraft.

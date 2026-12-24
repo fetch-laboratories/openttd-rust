@@ -4,9 +4,11 @@ use super::{construct, mass, rail, refit};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_type::ExpensesType;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
 use crate::network_type::ClientID;
+use crate::script_object::PackCommand;
 use crate::services::{CommandCost, Cost, RandomServices};
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -53,6 +55,18 @@ pub(crate) struct CmdBuildVehicle {
     /// User.
     pub(crate) client_id: ClientID,
 }
+
+impl PackCommand for CmdBuildVehicle {
+    const PACKED_SIZE: usize = 12;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u16(self.eid.base())
+            .write_bool(self.use_free_vehicles)
+            .write_u8(self.cargo.base())
+            .write_u32(self.client_id.to_underlying());
+    }
+}
+
 /// `CmdBuildVehicle`: build a vehicle. Returns the new vehicle ID and the
 /// refitted capacity, mail capacity (aircraft) and cargo capacities; the cost
 /// or error is in `out`.

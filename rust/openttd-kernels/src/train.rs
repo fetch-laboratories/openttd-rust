@@ -25,6 +25,7 @@ use crate::direction_func::{
     dir_to_diag_dir, is_valid_diag_direction, reverse_diag_dir, reverse_dir,
 };
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::engine_type::RailVehicleTypes;
 use crate::engine_type::{EngineID, EngineMiscFlag, VisualEffect};
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
@@ -43,6 +44,7 @@ use crate::pbs::Pbs;
 use crate::rail_type::{RailType, RailTypes};
 use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::{CrashReason, ScriptEvent};
+use crate::script_object::PackCommand;
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::signal_func::SigSegState;
@@ -1938,6 +1940,14 @@ pub(crate) struct CmdReverseTrainDirection {
     pub(crate) veh_id: VehicleID,
     /// If true, reverse a unit in a train (needs to be in a depot).
     pub(crate) reverse_single_veh: bool,
+}
+
+impl PackCommand for CmdReverseTrainDirection {
+    const PACKED_SIZE: usize = 5;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.veh_id.base())
+            .write_bool(self.reverse_single_veh);
+    }
 }
 
 /// `CmdForceTrainProceed`'s arguments.
@@ -4279,16 +4289,9 @@ pub(crate) fn on_new_calendar_day(id: Handle, leaves: &Leaves, services: &Servic
 pub(crate) fn on_new_economy_day(id: Handle, leaves: &Leaves, services: &Services) {
     Game::new(leaves, services).on_new_economy_day(id);
 }
-/// `Train::GetRunningCost`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_running_cost(
-    v: Handle,
-    leaves: *const Leaves,
-    services: *const Services,
-) -> i64 {
-    entry_game!(leaves, services).get_running_cost(v)
+/// `Train::GetRunningCost` of the live train `v`.
+pub(crate) fn get_running_cost(v: VehicleRef, leaves: &Leaves, services: &Services) -> i64 {
+    Game::new(leaves, services).get_running_cost(Handle::from_vehicle(v))
 }
 /// `Train::GetVehicleTrackdir`.
 /// # Safety

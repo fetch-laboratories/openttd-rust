@@ -7,14 +7,9 @@
 
 //! Everything to query stations (`script_station.cpp`, `script_basestation.hpp`): the station
 //! validity predicate the script API bodies call.
-//!
-//! A station is resolved through the station pool of the shared table and its owner read in
-//! place from its record. The caller holds the game-state mutex, and no callback runs
-//! between the lookup and the read.
 
-use crate::base_station_base::{self, Station};
-use crate::company_type::Owner;
-use crate::script_companymode;
+use crate::base_station_base::Station;
+use crate::script_basestation::is_usable;
 use crate::script_error::enforce_deity_or_company_mode_valid;
 use crate::script_host;
 use crate::services::Services;
@@ -28,17 +23,8 @@ pub(crate) const STATION_JOIN_ADJACENT: StationID = StationID::ADJACENT_STATION;
 /// `ScriptStation::IsValidStation`: checks whether the given station is valid and owned by
 /// you.
 pub(crate) fn is_valid_station(shared: &Services, station_id: StationID) -> bool {
-    if !enforce_deity_or_company_mode_valid(shared) {
-        return false;
-    }
-    let st = Station::get_if_valid(shared, station_id);
-    if st.is_null() {
-        return false;
-    }
-    let owner = base_station_base::owner(st);
-    owner == script_host::get_company()
-        || script_companymode::is_deity()
-        || owner == Owner::OWNER_NONE
+    enforce_deity_or_company_mode_valid(shared)
+        && is_usable(Station::get_if_valid(shared, station_id))
 }
 
 /// [`is_valid_station`] for the native `ScriptStation::IsValidStation` facade.

@@ -1456,12 +1456,6 @@ pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
     )
 }
 
-/// [`get_running_cost`] for `Ship::GetRunningCost`.
-#[allow(unsafe_code)] // Export attribute only.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ship_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
-    get_running_cost(vs, v)
-}
 /// `Ship::UpdateCache`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]

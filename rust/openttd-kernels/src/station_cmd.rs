@@ -3746,7 +3746,7 @@ impl Ctx<'_> {
              * this station, then look for any currently heading to the tile. */
             let station_id = base_station_base::index(st);
             crate::vehiclelist_func::find_vehicles_with_order(
-                self.links(),
+                self.vehicle().orders(),
                 |v| v.r#type() == VehicleType::VEH_ROAD,
                 |order| {
                     order.is_type(OrderType::OT_GOTO_STATION)

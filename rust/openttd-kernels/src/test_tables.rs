@@ -1281,7 +1281,6 @@ pub(crate) const VEHICLE_SELECTION: crate::vehicle_transactions::SelectionServic
         groups: &FLEET_GROUPS,
         transactions: &FLEET_TRANSACTIONS,
         vehicles: &VEHICLE,
-        links: &STATION_LINKS,
         shared: &SHARED,
         list_clear: unreachable1,
         list_push: unreachable2,

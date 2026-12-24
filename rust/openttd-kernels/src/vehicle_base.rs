@@ -307,6 +307,52 @@ pub(crate) fn is_stopped_in_depot(
     is_chain_in_depot(v, physics)
 }
 
+/// Virtual `Vehicle::GetDisplaySpeed`: gets the speed in km-ish/h that can be sent into string
+/// parameters for string processing; dispatched on the vehicle's type to `Train`,
+/// `RoadVehicle`, `Ship` and `Aircraft`, with the base class's 0 for the other types.
+pub(crate) fn get_display_speed(v: crate::vehicle::VehicleRef) -> i32 {
+    match v.r#type() {
+        VehicleType::VEH_TRAIN => i32::from(v.gcache().last_speed()),
+        VehicleType::VEH_ROAD => i32::from(v.gcache().last_speed()) / 2,
+        VehicleType::VEH_SHIP => i32::from(v.cur_speed()) / 2,
+        VehicleType::VEH_AIRCRAFT => i32::from(v.cur_speed()),
+        _ => 0,
+    }
+}
+
+/// [`get_display_speed`] for the native `Vehicle::GetDisplaySpeed`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_vehicle_display_speed(v: crate::vehicle::VehicleRef) -> i32 {
+    get_display_speed(v)
+}
+
+/// Virtual `Vehicle::GetRunningCost`: gets the running cost of a vehicle; dispatched on the
+/// vehicle's type to `Train`, `RoadVehicle`, `Ship` and `Aircraft`, with the base class's 0 for
+/// the other types. `s` names the controllers' tables.
+pub(crate) fn get_running_cost(
+    v: crate::vehicle::VehicleRef,
+    s: &crate::vehicle::scheduler::SchedulerServices,
+) -> i64 {
+    match v.r#type() {
+        VehicleType::VEH_TRAIN => crate::train::get_running_cost(v, s.train(), s.shared()),
+        VehicleType::VEH_ROAD => crate::road::get_running_cost(v, s.road()),
+        VehicleType::VEH_SHIP => crate::ship_control::get_running_cost(s.vehicle(), v),
+        VehicleType::VEH_AIRCRAFT => crate::aircraft::get_running_cost(s.vehicle(), v),
+        _ => 0,
+    }
+}
+
+/// [`get_running_cost`] for the native `Vehicle::GetRunningCost`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_vehicle_running_cost(
+    s: &crate::vehicle::scheduler::SchedulerServices,
+    v: crate::vehicle::VehicleRef,
+) -> i64 {
+    get_running_cost(v, s)
+}
+
 /// `Vehicle::IsGroundVehicle`: is this a ground vehicle (train or road vehicle)?
 pub(crate) fn is_ground_vehicle(kind: VehicleType) -> bool {
     kind == VehicleType::VEH_TRAIN || kind == VehicleType::VEH_ROAD
@@ -1829,6 +1875,11 @@ impl GroundCacheRef {
     /// `gcache.cached_total_length = value`.
     pub(crate) fn set_cached_total_length(self, value: u16) {
         write_field!(self.0, cached_total_length, value);
+    }
+    /// `gcache.last_speed`: the last speed we did display, so we only have to redraw when this
+    /// changes.
+    pub(crate) fn last_speed(self) -> u16 {
+        read_field!(self.0, last_speed)
     }
     /// `gcache.cached_max_track_speed`.
     pub(crate) fn cached_max_track_speed(self) -> u16 {

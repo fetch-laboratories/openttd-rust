@@ -21,11 +21,13 @@ use crate::bitmath_func::has_bit;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::fleet::GroupServices;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
 use crate::order_type::{OrderDepotActionFlag, OrderType};
+use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
@@ -97,12 +99,21 @@ unsafe fn owned_primary(
 }
 /// `CmdRenameVehicle`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdRenameVehicle {
+pub(crate) struct CmdRenameVehicle<T = ByteSpan> {
     /// Vehicle ID to name.
     pub(crate) veh_id: VehicleID,
     /// The new name or an empty string when resetting to the default.
-    pub(crate) text: ByteSpan,
+    pub(crate) text: T,
 }
+
+impl PackCommand for CmdRenameVehicle<&[u8]> {
+    const PACKED_SIZE: usize = 5;
+    const HAS_STRINGS: bool = true;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.veh_id.base()).write_string(self.text);
+    }
+}
+
 /// `CmdRenameVehicle`: give a custom name to your vehicle.
 ///
 /// # Safety
@@ -240,7 +251,6 @@ pub struct SelectionServices {
     pub groups: &'static GroupServices,
     pub transactions: &'static crate::fleet::transactions::Services,
     pub vehicles: &'static crate::vehicle::VehicleServices,
-    pub links: &'static crate::station_service::Links,
     /// The shared table, whose map descriptor the depot tile walk hashes with.
     pub shared: &'static Services,
     pub list_clear: extern "C" fn(*mut ()),
@@ -414,7 +424,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
     match vli.r#type {
         VehicleListType::VL_STATION_LIST => {
             crate::vehiclelist_func::find_vehicles_with_order(
-                s.links,
+                s.vehicles.orders(),
                 |v| v.r#type() == vli.vtype,
                 |order: crate::orders::OrderView<'_>| {
                     (order.is_type(OrderType::OT_GOTO_STATION)
@@ -463,7 +473,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
 
         VehicleListType::VL_DEPOT_LIST => {
             crate::vehiclelist_func::find_vehicles_with_order(
-                s.links,
+                s.vehicles.orders(),
                 |v| v.r#type() == vli.vtype,
                 |order: crate::orders::OrderView<'_>| {
                     order.is_type(OrderType::OT_GOTO_DEPOT)
@@ -539,6 +549,17 @@ pub(crate) struct CmdSellVehicle {
     /// User.
     pub(crate) client_id: ClientID,
 }
+
+impl PackCommand for CmdSellVehicle {
+    const PACKED_SIZE: usize = 10;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.v_id.base())
+            .write_bool(self.sell_chain)
+            .write_bool(self.backup_order)
+            .write_u32(self.client_id.to_underlying());
+    }
+}
+
 /// `CmdSellVehicle`: sell a vehicle.
 ///
 /// # Safety
@@ -618,6 +639,15 @@ pub(crate) struct CmdStartStopVehicle {
     /// `DoCommandFlag::AutoReplace` for network safety).
     pub(crate) evaluate_startstop_cb: bool,
 }
+
+impl PackCommand for CmdStartStopVehicle {
+    const PACKED_SIZE: usize = 5;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.veh_id.base())
+            .write_bool(self.evaluate_startstop_cb);
+    }
+}
+
 /// `CmdStartStopVehicle`: start/stop a vehicle.
 ///
 /// # Safety
@@ -811,7 +841,7 @@ crate::abi::layouts! {
         base, transactions, vehicles, orders,
     };
     "OpenTTDVehicleSelectionServices" ["probe"] => SelectionServices {
-        groups, transactions, vehicles, links, shared, list_clear, list_push,
+        groups, transactions, vehicles, shared, list_clear, list_push,
     };
     "OpenTTDVehicleTransactionServices" ["probe"] => TransactionServices {
         shared, commands, cost, groups,
