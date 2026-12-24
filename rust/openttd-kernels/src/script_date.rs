@@ -3,6 +3,7 @@
 //! over the economy date. A year of 360 days applies when the game uses wallclock units, which
 //! the clock table tells.
 
+use crate::math::clamp_to_i32;
 use crate::timer_game_common::ClockServices;
 use crate::timer_game_economy::{
     EconomyDate, EconomyTime, EconomyYear, YearMonthDay, convert_date_to_ymd, convert_ymd_to_date,
@@ -55,11 +56,7 @@ pub(crate) fn get_date(clock: &ClockServices, year: i64, month: i64, day_of_mont
         return Date::DATE_INVALID;
     };
 
-    // `ClampTo<int32_t>(year)`: a year past the `int32_t` range is outside the bounds too.
-    let Ok(year) = i32::try_from(year) else {
-        return Date::DATE_INVALID;
-    };
-    let timer_year = EconomyYear::from_base(year);
+    let timer_year = EconomyYear::from_base(clamp_to_i32(year));
     if timer_year < EconomyTime::MIN_YEAR || timer_year > EconomyTime::MAX_YEAR {
         return Date::DATE_INVALID;
     }
