@@ -17,7 +17,7 @@ use super::header::{sl_compat_table_header, sl_table_header};
 use super::newgrf_sl::NewGRFMappingChunkHandler;
 use super::object::sl_object;
 use super::staged_texts::StagedTexts;
-use super::struct_vector::{load_items, save_vector};
+use super::struct_vector::{load_vector, save_vector};
 use super::{
     ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
     get_struct_list_length, iterate_array, set_array_index, set_struct_list_length, skip_bytes,
@@ -35,6 +35,7 @@ use crate::override_manager::house_mngr;
 use crate::strings_func::get_string_tab;
 use crate::strings_type::{SPECSTR_TOWNNAME_END, SPECSTR_TOWNNAME_START, StringID, StringTab};
 use crate::tile_type::TileIndex;
+use crate::tilearea::TileArea;
 use crate::town::record::{SuppliedCargo, SuppliedHistory, TOWN_POOL, Town};
 use crate::town::{NUM_TAE, index};
 use crate::town_type::{TownID, TransportedCargoStat};
@@ -295,17 +296,13 @@ impl StructHandler for SlTownSupplied {
     }
 
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
-        /* The original reserves nothing for the length, which only the data bounds. */
-        for _ in 0..get_struct_list_length(services, u32::MAX as usize)? {
-            load_items(
-                services,
-                supplied(object),
-                1,
-                || SuppliedCargo::new(CargoType::INVALID_CARGO),
-                self.load_description.get(),
-            )?;
-        }
-        Ok(())
+        load_vector(
+            services,
+            supplied(object),
+            u32::MAX as usize,
+            || SuppliedCargo::new(CargoType::INVALID_CARGO),
+            self.load_description.get(),
+        )
     }
 
     fn description(&self) -> &'static [SaveLoad] {
@@ -421,12 +418,7 @@ static SL_TOWN_ACCEPTANCE_MATRIX: SlTownAcceptanceMatrix = SlTownAcceptanceMatri
 /// loading.
 #[repr(C)]
 struct AcceptanceMatrix {
-    /// `area.tile`.
-    tile: TileIndex,
-    /// `area.w`.
-    w: u16,
-    /// `area.h`.
-    h: u16,
+    area: TileArea,
 }
 impl AcceptanceMatrix {
     const GRID: u32 = 4;
@@ -436,17 +428,17 @@ impl AcceptanceMatrix {
 static SL_TOWN_ACCEPTANCE_MATRIX_DESC: [SaveLoad; 3] = [
     sle_var(
         b"area.tile",
-        offset_of!(AcceptanceMatrix, tile),
+        offset_of!(AcceptanceMatrix, area.tile),
         VarTypes::SLE_UINT32,
     ),
     sle_var(
         b"area.w",
-        offset_of!(AcceptanceMatrix, w),
+        offset_of!(AcceptanceMatrix, area.w),
         VarTypes::SLE_UINT16,
     ),
     sle_var(
         b"area.h",
-        offset_of!(AcceptanceMatrix, h),
+        offset_of!(AcceptanceMatrix, area.h),
         VarTypes::SLE_UINT16,
     ),
 ];
@@ -462,17 +454,16 @@ impl StructHandler for SlTownAcceptanceMatrix {
     fn load(&self, services: &OpenTTDSaveLoadServices, _object: *mut c_void) -> Status {
         /* Discard now unused acceptance matrix. */
         let mut dummy = AcceptanceMatrix {
-            tile: TileIndex::INVALID_TILE,
-            w: 0,
-            h: 0,
+            area: TileArea::new(TileIndex::INVALID_TILE, 0, 0),
         };
         sl_object(
             services,
             (&raw mut dummy).cast(),
             self.load_description.get(),
         )?;
-        if dummy.w != 0 {
-            let arr_len = u32::from(dummy.w) / AcceptanceMatrix::GRID * u32::from(dummy.h)
+        if dummy.area.w != 0 {
+            let arr_len = u32::from(dummy.area.w) / AcceptanceMatrix::GRID
+                * u32::from(dummy.area.h)
                 / AcceptanceMatrix::GRID;
             skip_bytes(services, (4 * arr_len) as usize)?;
         }
