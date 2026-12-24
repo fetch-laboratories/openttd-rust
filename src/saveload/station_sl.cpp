@@ -29,9 +29,18 @@
 static SaveLoad StationLoadingVehicles(SaveLoadVersion from, SaveLoadVersion to)
 {
 	return {"loading_vehicles", SL_REFLIST, REF_VEHICLE, 0, from, to, [](void *object, size_t) -> void * {
-		return RustStationLoadingQueueSaveScope::Address(static_cast<Station *>(object)->loading_vehicles);
+		return RustStationLoadingQueueSaveScope::Address(static_cast<Station *>(object)->Record());
 	}, 0, nullptr};
 }
+
+/** A station's name as the std::string the codec fills. */
+struct StationNameSaveScope {
+	static inline std::string current;
+	BaseStation *st;
+	bool loading;
+	StationNameSaveScope(BaseStation *st, bool loading) : st(st), loading(loading) { current = RustBytesView(st->Record().name); }
+	~StationNameSaveScope() { if (this->loading) RustBytesAssign(this->st->Record().name, current); }
+};
 
 /**
  * Update the buoy orders to be waypoint orders.
@@ -76,7 +85,7 @@ void MoveBuoysToWaypoints()
 		TileIndex xy       = st->Record().xy;
 		Town *town         = st->Record().town;
 		StringID string_id = st->Record().string_id;
-		std::string name   = st->name;
+		std::string name{RustBytesView(st->Record().name)};
 		TimerGameCalendar::Date build_date = st->Record().build_date;
 		/* TTDPatch could use "buoys with rail station" for rail waypoints */
 		bool train         = st->Record().train_station.tile != INVALID_TILE;
@@ -91,7 +100,7 @@ void MoveBuoysToWaypoints()
 		Waypoint *wp   = new (index) Waypoint(xy);
 		wp->Record().town       = town;
 		wp->Record().string_id  = train ? STR_SV_STNAME_WAYPOINT : STR_SV_STNAME_BUOY;
-		wp->name       = std::move(name);
+		RustBytesAssign(wp->Record().name, name);
 		wp->Record().delete_ctr = 0; // Just reset delete counter for once.
 		wp->Record().build_date = build_date;
 		wp->Record().owner      = train ? GetTileOwner(xy) : OWNER_NONE;
@@ -121,7 +130,7 @@ void AfterLoadStations()
 {
 	/* Update the speclists of all stations to point to the currently loaded custom stations. */
 	for (BaseStation *st : BaseStation::Iterate()) {
-		openttd_rust_station_spec_rebind(&GetStationAssociationServices(), st->record);
+		openttd_rust_station_spec_rebind(st->record);
 
 		if (Station::IsExpected(st)) {
 			Station *sta = Station::From(st);
@@ -174,9 +183,11 @@ static OldPersistentStorage _old_st_persistent_storage;
  * the given goods entry. Assert that at least one of those is empty.
  * @param ge Goods entry to swap with.
  */
-static void SwapPackets(GoodsEntry *ge)
+static void SwapPackets(OpenTTDGoodsEntry *ge)
 {
-	auto snapshot = ge->GetOrCreateData().cargo.Packets();
+	openttd_rust_goods_entry_create_data(ge);
+	StationCargoList cargo = GetCargo(*ge);
+	auto snapshot = cargo.Packets();
 	StationCargoPacketMap &ge_packets = const_cast<StationCargoPacketMap &>(*snapshot);
 
 	if (_packets.empty()) {
@@ -190,11 +201,32 @@ static void SwapPackets(GoodsEntry *ge)
 		assert(ge_packets[StationID::Invalid()].empty());
 		ge_packets[StationID::Invalid()].swap(_packets);
 	}
-	ge->GetData().cargo.ImportPackets(ge_packets);
+	cargo.ImportPackets(ge_packets);
 }
 
-template <typename T>
-class SlStationSpecList : public VectorSaveLoadHandler<SlStationSpecList<T>, BaseStation, SpecMapping<T>> {
+/** A vector of a station's record, loaded into a std::vector and then assigned. */
+template <class TImpl, typename T, RustVector<T> OpenTTDBaseStation::*Tmember, void (*Tassign)(OpenTTDBaseStation *, const T *, size_t)>
+class StationVectorSaveLoadHandler : public DefaultSaveLoadHandler<TImpl, BaseStation> {
+public:
+	virtual size_t GetLength() const { return SlGetStructListLength(UINT32_MAX); }
+
+	void Save(BaseStation *bst) const override
+	{
+		auto &vector = bst->Record().*Tmember;
+		SlSetStructListLength(vector.size());
+		for (auto &item : vector) SlObject(&item, this->GetDescription());
+	}
+
+	void Load(BaseStation *bst) const override
+	{
+		std::vector<T> items(this->GetLength());
+		for (auto &item : items) SlObject(&item, this->GetLoadDescription());
+		Tassign(bst->record, items.data(), items.size());
+	}
+};
+
+template <typename T, RustVector<SpecMapping<T>> OpenTTDBaseStation::*Tmember, void (*Tassign)(OpenTTDBaseStation *, const SpecMapping<T> *, size_t)>
+class SlStationSpecList : public StationVectorSaveLoadHandler<SlStationSpecList<T, Tmember, Tassign>, SpecMapping<T>, Tmember, Tassign> {
 public:
 	static inline const SaveLoad description[] = {
 		SLE_CONDVAR(SpecMapping<T>, grfid,    SLE_UINT32,                SLV_27,                    SL_MAX_VERSION),
@@ -205,27 +237,16 @@ public:
 
 	static inline uint8_t last_num_specs; ///< Number of specs of the last loaded station.
 
-	std::vector<SpecMapping<T>> &GetVector(BaseStation *bst) const override { return GetStationSpecList<T>(bst); }
-
 	size_t GetLength() const override
 	{
 		return IsSavegameVersionBefore(SLV_SAVELOAD_LIST_LENGTH) ? last_num_specs : SlGetStructListLength(UINT8_MAX);
 	}
 };
 
-/* Instantiate SlStationSpecList classes. */
-template class SlStationSpecList<StationSpec>;
-template class SlStationSpecList<RoadStopSpec>;
+using SlRailSpecList = SlStationSpecList<StationSpec, &OpenTTDBaseStation::speclist, openttd_rust_station_speclist_assign>;
+using SlRoadStopSpecList = SlStationSpecList<RoadStopSpec, &OpenTTDBaseStation::roadstop_speclist, openttd_rust_station_roadstop_speclist_assign>;
 
-/** The two halves of a station's goods entry: its record, and the C++ class with its packets and flows. */
-struct GoodsRow {
-	OpenTTDGoodsEntry *record;
-	GoodsEntry *data;
-
-	GoodsRow(Station *st, size_t cargo) : record(&st->Record().goods[cargo]), data(&st->goods[cargo]) {}
-};
-
-class SlStationCargo : public DefaultSaveLoadHandler<SlStationCargo, GoodsRow> {
+class SlStationCargo : public DefaultSaveLoadHandler<SlStationCargo, OpenTTDGoodsEntry> {
 public:
 	static inline const SaveLoad description[] = {
 		    SLE_VAR(StationCargoPair, first,  SLE_UINT16),
@@ -233,52 +254,51 @@ public:
 	};
 	static inline const SaveLoadCompatTable compat_description = _station_cargo_sl_compat;
 
-	void Save(GoodsRow *row) const override
+	void Save(OpenTTDGoodsEntry *ge) const override
 	{
-		GoodsEntry *ge = row->data;
-		if (!ge->HasData()) {
+		if (!HasData(*ge)) {
 			SlSetStructListLength(0);
 			return;
 		}
 
-		const auto packets = ge->GetData().cargo.Packets();
+		const auto packets = GetCargo(*ge).Packets();
 		SlSetStructListLength(packets->MapSize());
 		for (StationCargoPacketMap::ConstMapIterator it(packets->begin()); it != packets->end(); ++it) {
 			SlObject(const_cast<StationCargoPacketMap::value_type *>(&(*it)), this->GetDescription());
 		}
 	}
 
-	void Load(GoodsRow *row) const override
+	void Load(OpenTTDGoodsEntry *ge) const override
 	{
-		GoodsEntry *ge = row->data;
 		size_t num_dests = IsSavegameVersionBefore(SLV_SAVELOAD_LIST_LENGTH) ? _old_num_dests : SlGetStructListLength(UINT32_MAX);
 		if (num_dests == 0) return;
 
-		GoodsEntry::GoodsEntryData &data = ge->GetOrCreateData();
-		auto packets = std::make_unique<StationCargoPacketMap>(*data.cargo.Packets());
+		openttd_rust_goods_entry_create_data(ge);
+		StationCargoList cargo = GetCargo(*ge);
+		auto packets = std::make_unique<StationCargoPacketMap>(*cargo.Packets());
 		StationCargoPair pair;
 		for (uint j = 0; j < num_dests; ++j) {
 			SlObject(&pair, this->GetLoadDescription());
 			(*packets)[pair.first].swap(pair.second);
 			assert(pair.second.empty());
 		}
-		data.cargo.ImportPackets(*packets);
+		cargo.ImportPackets(*packets);
 	}
 
-	void FixPointers(GoodsRow *row) const override
+	void FixPointers(OpenTTDGoodsEntry *ge) const override
 	{
-		GoodsEntry *ge = row->data;
-		if (!ge->HasData()) return;
+		if (!HasData(*ge)) return;
 
-		auto packets = ge->GetData().cargo.Packets();
+		StationCargoList cargo = GetCargo(*ge);
+		auto packets = cargo.Packets();
 		for (StationCargoPacketMap::ConstMapIterator it = packets->begin(); it != packets->end(); ++it) {
 			SlObject(const_cast<StationCargoPair *>(&(*it)), this->GetDescription());
 		}
-		ge->GetData().cargo.ImportPackets(*packets);
+		cargo.ImportPackets(*packets);
 	}
 };
 
-class SlStationFlow : public DefaultSaveLoadHandler<SlStationFlow, GoodsRow> {
+class SlStationFlow : public DefaultSaveLoadHandler<SlStationFlow, OpenTTDGoodsEntry> {
 public:
 	static inline const SaveLoad description[] = {
 		    SLE_VAR(FlowSaveLoad, source,     SLE_UINT16),
@@ -288,21 +308,21 @@ public:
 	};
 	static inline const SaveLoadCompatTable compat_description = _station_flow_sl_compat;
 
-	void Save(GoodsRow *row) const override
+	void Save(OpenTTDGoodsEntry *ge) const override
 	{
-		GoodsEntry *ge = row->data;
-		if (!ge->HasData()) {
+		if (!HasData(*ge)) {
 			SlSetStructListLength(0);
 			return;
 		}
 
+		const FlowStatMap flows = GetFlows(*ge);
 		size_t num_flows = 0;
-		for (const auto &it : ge->GetData().flows) {
+		for (const auto &it : flows) {
 			num_flows += it.second.GetShares()->size();
 		}
 		SlSetStructListLength(num_flows);
 
-		for (const auto &outer_it : ge->GetData().flows) {
+		for (const auto &outer_it : flows) {
 			const auto *shares = outer_it.second.GetShares();
 			uint32_t sum_shares = 0;
 			FlowSaveLoad flow{};
@@ -318,13 +338,13 @@ public:
 		}
 	}
 
-	void Load(GoodsRow *row) const override
+	void Load(OpenTTDGoodsEntry *ge) const override
 	{
-		GoodsEntry *ge = row->data;
 		size_t num_flows = IsSavegameVersionBefore(SLV_SAVELOAD_LIST_LENGTH) ? _old_num_flows : SlGetStructListLength(UINT32_MAX);
 		if (num_flows == 0) return;
 
-		GoodsEntry::GoodsEntryData &data = ge->GetOrCreateData();
+		openttd_rust_goods_entry_create_data(ge);
+		FlowStatMap flows = GetFlows(*ge);
 		FlowSaveLoad flow{};
 		FlowStat *fs = nullptr;
 		FlowStatMap::iterator current_flow;
@@ -332,7 +352,7 @@ public:
 		for (uint32_t j = 0; j < num_flows; ++j) {
 			SlObject(&flow, this->GetLoadDescription());
 			if (fs == nullptr || prev_source != flow.source) {
-				current_flow = data.flows.emplace(flow.source, FlowStat(flow.via, flow.share, flow.restricted)).first;
+				current_flow = flows.emplace(flow.source, FlowStat(flow.via, flow.share, flow.restricted)).first;
 				fs = &current_flow->second;
 			} else {
 				fs->AppendShare(flow.via, flow.share, flow.restricted);
@@ -348,25 +368,25 @@ public:
 
 	static inline const SaveLoad description[] = {
 		SLEG_CONDVAR("waiting_acceptance", _waiting_acceptance, SLE_UINT16,        SL_MIN_VERSION, SLV_68),
-		 SLE_CONDVARNAME(GoodsRow, record->status, "status", SLE_UINT8,                  SLV_68, SL_MAX_VERSION),
-		     SLE_VARNAME(GoodsRow, record->time_since_pickup, "time_since_pickup", SLE_UINT8),
-		     SLE_VARNAME(GoodsRow, record->rating, "rating", SLE_UINT8),
+		 SLE_CONDVAR(OpenTTDGoodsEntry, status, SLE_UINT8,                  SLV_68, SL_MAX_VERSION),
+		     SLE_VAR(OpenTTDGoodsEntry, time_since_pickup, SLE_UINT8),
+		     SLE_VAR(OpenTTDGoodsEntry, rating, SLE_UINT8),
 		SLEG_CONDVAR("cargo_source", _cargo_source,    SLE_FILE_U8 | SLE_VAR_U16,   SL_MIN_VERSION, SLV_7),
 		SLEG_CONDVAR("cargo_source", _cargo_source,    SLE_UINT16,                  SLV_7, SLV_68),
 		SLEG_CONDVAR("cargo_source_xy", _cargo_source_xy, SLE_UINT32,               SLV_44, SLV_68),
 		SLEG_CONDVAR("cargo_days", _cargo_periods,     SLE_UINT8,                   SL_MIN_VERSION, SLV_68),
-		     SLE_VARNAME(GoodsRow, record->last_speed, "last_speed", SLE_UINT8),
-		     SLE_VARNAME(GoodsRow, record->last_age, "last_age", SLE_UINT8),
+		     SLE_VAR(OpenTTDGoodsEntry, last_speed, SLE_UINT8),
+		     SLE_VAR(OpenTTDGoodsEntry, last_age, SLE_UINT8),
 		SLEG_CONDVAR("cargo_feeder_share", _cargo_feeder_share,  SLE_FILE_U32 | SLE_VAR_I64, SLV_14, SLV_65),
 		SLEG_CONDVAR("cargo_feeder_share", _cargo_feeder_share,  SLE_INT64,                  SLV_65, SLV_68),
-		 SLE_CONDVARNAME(GoodsRow, record->amount_fract, "amount_fract", SLE_UINT8,                 SLV_150, SL_MAX_VERSION),
+		 SLE_CONDVAR(OpenTTDGoodsEntry, amount_fract, SLE_UINT8,                 SLV_150, SL_MAX_VERSION),
 		SLEG_CONDREFLIST("packets", _packets,          REF_CARGO_PACKET,           SLV_68, SLV_183),
 		SLEG_CONDVAR("old_num_dests", _old_num_dests,  SLE_UINT32,                SLV_183, SLV_SAVELOAD_LIST_LENGTH),
 		SLEG_CONDVAR("cargo.reserved_count", SlStationGoods::cargo_reserved_count, SLE_UINT,                  SLV_181, SL_MAX_VERSION),
-		 SLE_CONDVARNAME(GoodsRow, record->link_graph, "link_graph", SLE_UINT16,                SLV_183, SL_MAX_VERSION),
-		 SLE_CONDVARNAME(GoodsRow, record->node, "node", SLE_UINT16,                SLV_183, SL_MAX_VERSION),
+		 SLE_CONDVAR(OpenTTDGoodsEntry, link_graph, SLE_UINT16,                SLV_183, SL_MAX_VERSION),
+		 SLE_CONDVAR(OpenTTDGoodsEntry, node, SLE_UINT16,                SLV_183, SL_MAX_VERSION),
 		SLEG_CONDVAR("old_num_flows", _old_num_flows,  SLE_UINT32,                SLV_183, SLV_SAVELOAD_LIST_LENGTH),
-		 SLE_CONDVARNAME(GoodsRow, record->max_waiting_cargo, "max_waiting_cargo", SLE_UINT32,                SLV_183, SL_MAX_VERSION),
+		 SLE_CONDVAR(OpenTTDGoodsEntry, max_waiting_cargo, SLE_UINT32,                SLV_183, SL_MAX_VERSION),
 		SLEG_CONDSTRUCTLIST("flow", SlStationFlow,                                SLV_183, SL_MAX_VERSION),
 		SLEG_CONDSTRUCTLIST("cargo", SlStationCargo,                              SLV_183, SL_MAX_VERSION),
 	};
@@ -392,10 +412,10 @@ public:
 
 		SlSetStructListLength(NUM_CARGO);
 
-		for (size_t cargo = 0; cargo < std::size(st->goods); ++cargo) {
-			GoodsRow row(st, cargo);
-			SlStationGoods::cargo_reserved_count = row.data->HasData() ? row.data->GetData().cargo.ReservedCount() : 0;
-			SlObject(&row, this->GetDescription());
+		for (size_t cargo = 0; cargo < NUM_CARGO; ++cargo) {
+			OpenTTDGoodsEntry *ge = &st->Record().goods[cargo];
+			SlStationGoods::cargo_reserved_count = HasData(*ge) ? GetCargo(*ge).ReservedCount() : 0;
+			SlObject(ge, this->GetDescription());
 		}
 	}
 
@@ -411,18 +431,19 @@ public:
 			std::copy(std::begin(_old_st_persistent_storage.storage), std::end(_old_st_persistent_storage.storage), std::begin(st->Record().airport.psa->Record().storage));
 		}
 
-		const size_t end = std::min(this->GetNumCargo(), std::size(st->goods));
+		const size_t end = std::min<size_t>(this->GetNumCargo(), NUM_CARGO);
 		for (size_t cargo = 0; cargo < end; ++cargo) {
-			GoodsRow row(st, cargo);
-			SlObject(&row, this->GetLoadDescription());
+			OpenTTDGoodsEntry *ge = &st->Record().goods[cargo];
+			SlObject(ge, this->GetLoadDescription());
 			if (!IsSavegameVersionBefore(SLV_181) && SlStationGoods::cargo_reserved_count != 0) {
-				row.data->GetOrCreateData().cargo.SetReservedCount(SlStationGoods::cargo_reserved_count);
+				openttd_rust_goods_entry_create_data(ge);
+				GetCargo(*ge).SetReservedCount(SlStationGoods::cargo_reserved_count);
 			}
 			if (IsSavegameVersionBefore(SLV_183)) {
-				SwapPackets(row.data);
+				SwapPackets(ge);
 			}
 			if (IsSavegameVersionBefore(SLV_68)) {
-				row.record->status.Set(GoodsEntry::State::Acceptance, HasBit(_waiting_acceptance, 15));
+				ge->status.Set(GoodsEntry::State::Acceptance, HasBit(_waiting_acceptance, 15));
 				if (GB(_waiting_acceptance, 0, 12) != 0) {
 					/* In old versions, enroute_from used 0xFF as StationID::Invalid() */
 					StationID source = (IsSavegameVersionBefore(SLV_7) && _cargo_source == 0xFF) ? StationID::Invalid() : static_cast<StationID>(_cargo_source);
@@ -435,8 +456,9 @@ public:
 
 					/* Don't construct the packet with station here, because that'll fail with old savegames */
 					CargoPacket *cp = NewCargoPacket(GB(_waiting_acceptance, 0, 12), _cargo_periods, source, TileIndex{_cargo_source_xy}, _cargo_feeder_share);
-					row.data->GetOrCreateData().cargo.Append(cp, StationID::Invalid());
-					row.record->status.Set(GoodsEntry::State::Rating);
+					openttd_rust_goods_entry_create_data(ge);
+					GetCargo(*ge).Append(cp, StationID::Invalid());
+					ge->status.Set(GoodsEntry::State::Rating);
 				}
 			}
 		}
@@ -447,15 +469,15 @@ public:
 		Station *st = Station::From(bst);
 
 		size_t num_cargo = IsSavegameVersionBefore(SLV_55) ? 12 : IsSavegameVersionBefore(SLV_EXTEND_CARGOTYPES) ? 32 : NUM_CARGO;
-		const size_t end = std::min(num_cargo, std::size(st->goods));
+		const size_t end = std::min<size_t>(num_cargo, NUM_CARGO);
 		for (size_t cargo = 0; cargo < end; ++cargo) {
-			GoodsRow row(st, cargo);
+			OpenTTDGoodsEntry *ge = &st->Record().goods[cargo];
 			if (IsSavegameVersionBefore(SLV_183)) {
-				SwapPackets(row.data); // We have to swap back again to be in the format pre-183 expects.
-				SlObject(&row, this->GetDescription());
-				SwapPackets(row.data);
+				SwapPackets(ge); // We have to swap back again to be in the format pre-183 expects.
+				SlObject(ge, this->GetDescription());
+				SwapPackets(ge);
 			} else {
-				SlObject(&row, this->GetDescription());
+				SlObject(ge, this->GetDescription());
 			}
 		}
 	}
@@ -473,7 +495,7 @@ static const SaveLoad _old_station_desc[] = {
 	SLE_CONDVARNAME(Station, Record().train_station.h, "train_station.h", SLE_FILE_U8 | SLE_VAR_U16,   SLV_2, SL_MAX_VERSION),
 
 	    SLE_VARNAME(Station, Record().string_id, "string_id", SLE_STRINGID),
-	SLE_CONDSSTR(Station, name,                      SLE_STR | SLF_ALLOW_CONTROL, SLV_84, SL_MAX_VERSION),
+	SLEG_CONDSSTR("name", StationNameSaveScope::current, SLE_STR | SLF_ALLOW_CONTROL, SLV_84, SL_MAX_VERSION),
 	SLE_CONDVARNAME(Station, Record().indtype, "indtype", SLE_UINT8,                 SLV_103, SL_MAX_VERSION),
 	SLE_CONDVARNAME(Station, Record().had_vehicle_of_type, "had_vehicle_of_type", SLE_FILE_U16 | SLE_VAR_U8,   SL_MIN_VERSION, SLV_122),
 	SLE_CONDVARNAME(Station, Record().had_vehicle_of_type, "had_vehicle_of_type", SLE_UINT8,                 SLV_122, SL_MAX_VERSION),
@@ -499,12 +521,12 @@ static const SaveLoad _old_station_desc[] = {
 	/* Used by newstations for graphic variations */
 	SLE_CONDVARNAME(Station, Record().random_bits, "random_bits", SLE_UINT16,                 SLV_27, SL_MAX_VERSION),
 	SLE_CONDVARNAME(Station, Record().waiting_random_triggers, "waiting_triggers", SLE_UINT8, SLV_27, SL_MAX_VERSION),
-	SLEG_CONDVAR("num_specs", SlStationSpecList<StationSpec>::last_num_specs, SLE_UINT8, SLV_27, SL_MAX_VERSION),
+	SLEG_CONDVAR("num_specs", SlRailSpecList::last_num_specs, SLE_UINT8, SLV_27, SL_MAX_VERSION),
 
 	StationLoadingVehicles(SLV_57, SL_MAX_VERSION),
 
 	SLEG_STRUCTLIST("goods", SlStationGoods),
-	SLEG_CONDSTRUCTLIST("speclist", SlStationSpecList<StationSpec>, SLV_27, SL_MAX_VERSION),
+	SLEG_CONDSTRUCTLIST("speclist", SlRailSpecList, SLV_27, SL_MAX_VERSION),
 };
 
 struct STNSChunkHandler : ChunkHandler {
@@ -523,7 +545,8 @@ struct STNSChunkHandler : ChunkHandler {
 			Station *st = new (StationID(index)) Station();
 
 			_waiting_acceptance = 0;
-			RustStationLoadingQueueSaveScope loading(&st->loading_vehicles, true);
+			StationNameSaveScope name(st, true);
+			RustStationLoadingQueueSaveScope loading(st->record, true);
 			SlObject(st, slt);
 		}
 	}
@@ -536,13 +559,13 @@ struct STNSChunkHandler : ChunkHandler {
 		if (!IsSavegameVersionBefore(SLV_123)) return;
 
 		for (Station *st : Station::Iterate()) {
-			RustStationLoadingQueueSaveScope loading(&st->loading_vehicles, true);
+			RustStationLoadingQueueSaveScope loading(st->record, true);
 			SlObject(st, _old_station_desc);
 		}
 	}
 };
 
-class SlRoadStopTileData : public VectorSaveLoadHandler<SlRoadStopTileData, BaseStation, RoadStopTileData> {
+class SlRoadStopTileData : public StationVectorSaveLoadHandler<SlRoadStopTileData, RoadStopTileData, &OpenTTDBaseStation::custom_roadstop_tile_data, openttd_rust_station_roadstop_tile_data_assign> {
 public:
 	static inline const SaveLoad description[] = {
 	    SLE_VAR(RoadStopTileData, tile,            SLE_UINT32),
@@ -550,8 +573,6 @@ public:
 	    SLE_VAR(RoadStopTileData, animation_frame, SLE_UINT8),
 	};
 	static inline const SaveLoadCompatTable compat_description = {};
-
-	std::vector<RoadStopTileData> &GetVector(BaseStation *bst) const override { return bst->custom_roadstop_tile_data; }
 };
 
 /**
@@ -564,7 +585,7 @@ public:
 		    SLE_VARNAME(BaseStation, Record().xy, "xy", SLE_UINT32),
 		    SLE_GENERAL_NAME(SL_REF, "town", BaseStation, Record().town, REF_TOWN, 0, SL_MIN_VERSION, SL_MAX_VERSION, 0),
 		    SLE_VARNAME(BaseStation, Record().string_id, "string_id", SLE_STRINGID),
-		   SLE_SSTR(BaseStation, name,                   SLE_STR | SLF_ALLOW_CONTROL),
+		  SLEG_SSTR("name", StationNameSaveScope::current, SLE_STR | SLF_ALLOW_CONTROL),
 		    SLE_VARNAME(BaseStation, Record().delete_ctr, "delete_ctr", SLE_UINT8),
 		    SLE_VARNAME(BaseStation, Record().owner, "owner", SLE_UINT8),
 		    SLE_VARNAME(BaseStation, Record().facilities, "facilities", SLE_UINT8),
@@ -573,17 +594,19 @@ public:
 		/* Used by newstations for graphic variations */
 		    SLE_VARNAME(BaseStation, Record().random_bits, "random_bits", SLE_UINT16),
 		    SLE_VARNAME(BaseStation, Record().waiting_random_triggers, "waiting_triggers", SLE_UINT8),
-	   SLEG_CONDVAR("num_specs", SlStationSpecList<StationSpec>::last_num_specs, SLE_UINT8, SL_MIN_VERSION, SLV_SAVELOAD_LIST_LENGTH),
+	   SLEG_CONDVAR("num_specs", SlRailSpecList::last_num_specs, SLE_UINT8, SL_MIN_VERSION, SLV_SAVELOAD_LIST_LENGTH),
 	};
 	static inline const SaveLoadCompatTable compat_description = _station_base_sl_compat;
 
 	void Save(BaseStation *bst) const override
 	{
+		StationNameSaveScope name(bst, false);
 		SlObject(bst, this->GetDescription());
 	}
 
 	void Load(BaseStation *bst) const override
 	{
+		StationNameSaveScope name(bst, true);
 		SlObject(bst, this->GetLoadDescription());
 	}
 
@@ -694,8 +717,8 @@ static const SaveLoad _station_desc[] = {
 	SLE_GENERAL_NAME(SL_SAVEBYTE, "facilities", BaseStation, Record().facilities, 0, 0, SL_MIN_VERSION, SL_MAX_VERSION, 0),
 	SLEG_STRUCT("normal", SlStationNormal),
 	SLEG_STRUCT("waypoint", SlStationWaypoint),
-	SLEG_CONDSTRUCTLIST("speclist", SlStationSpecList<StationSpec>, SLV_27, SL_MAX_VERSION),
-	SLEG_CONDSTRUCTLIST("roadstopspeclist", SlStationSpecList<RoadStopSpec>, SLV_NEWGRF_ROAD_STOPS, SL_MAX_VERSION),
+	SLEG_CONDSTRUCTLIST("speclist", SlRailSpecList, SLV_27, SL_MAX_VERSION),
+	SLEG_CONDSTRUCTLIST("roadstopspeclist", SlRoadStopSpecList, SLV_NEWGRF_ROAD_STOPS, SL_MAX_VERSION),
 	SLEG_CONDSTRUCTLIST("roadstoptiledata", SlRoadStopTileData, SLV_ROAD_STOP_TILE_DATA, SL_MAX_VERSION),
 };
 
@@ -709,7 +732,7 @@ struct STNNChunkHandler : ChunkHandler {
 		/* Write the stations */
 		for (BaseStation *st : BaseStation::Iterate()) {
 			SlSetArrayIndex(st->index);
-			RustStationLoadingQueueSaveScope loading(st->Record().facilities.Test(StationFacility::Waypoint) ? nullptr : &static_cast<Station *>(st)->loading_vehicles, false);
+			RustStationLoadingQueueSaveScope loading(st->Record().facilities.Test(StationFacility::Waypoint) ? nullptr : st->record.get(), false);
 			SlObject(st, _station_desc);
 		}
 	}
@@ -726,7 +749,7 @@ struct STNNChunkHandler : ChunkHandler {
 			bool waypoint = static_cast<StationFacilities>(SlReadByte()).Test(StationFacility::Waypoint);
 
 			BaseStation *bst = waypoint ? (BaseStation *)new (StationID(index)) Waypoint() : new (StationID(index)) Station();
-			RustStationLoadingQueueSaveScope loading(waypoint ? nullptr : &static_cast<Station *>(bst)->loading_vehicles, true);
+			RustStationLoadingQueueSaveScope loading(waypoint ? nullptr : bst->record.get(), true);
 			SlObject(bst, slt);
 		}
 	}
@@ -739,7 +762,7 @@ struct STNNChunkHandler : ChunkHandler {
 		if (IsSavegameVersionBefore(SLV_123)) return;
 
 		for (BaseStation *bst : BaseStation::Iterate()) {
-			RustStationLoadingQueueSaveScope loading(bst->Record().facilities.Test(StationFacility::Waypoint) ? nullptr : &static_cast<Station *>(bst)->loading_vehicles, true);
+			RustStationLoadingQueueSaveScope loading(bst->Record().facilities.Test(StationFacility::Waypoint) ? nullptr : bst->record.get(), true);
 			SlObject(bst, _station_desc);
 		}
 	}

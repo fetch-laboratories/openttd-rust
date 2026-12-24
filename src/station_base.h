@@ -23,90 +23,51 @@ static const uint8_t MAX_STATION_RATING = 255;
 
 #include "rust/cargo_flow.hpp"
 
-/**
- * The cargo packets and flows of a single cargo at a station. The other station stats for
- * the cargo are in the station record's `goods` (`station_base.rs`).
- */
+/** The status of a cargo at a station; the cargo's stats, packets and flows are the record's (`station_base.rs`). */
 struct GoodsEntry {
 	using State = GoodsEntryState; ///< Status of this cargo for the station.
 	using States = GoodsEntryStates;
-
-	struct GoodsEntryData {
-		StationCargoList cargo{}; ///< The cargo packets of cargo waiting in this station
-		FlowStatMap flows{}; ///< Planned flows through this station.
-
-		bool IsEmpty() const
-		{
-			return this->cargo.TotalCount() == 0 && this->flows.empty();
-		}
-	};
-
-	/**
-	 * Test if this goods entry has optional cargo packet/flow data.
-	 * @returns true iff optional data is present.
-	 */
-	[[debug_inline]] inline bool HasData() const { return this->data != nullptr; }
-
-	/**
-	 * Clear optional cargo packet/flow data.
-	 */
-	void ClearData() { this->data.reset(); }
-
-	/**
-	 * Get optional cargo packet/flow data.
-	 * @pre HasData()
-	 * @returns cargo packet/flow data.
-	 */
-	[[debug_inline]] inline const GoodsEntryData &GetData() const
-	{
-		assert(this->HasData());
-		return *this->data;
-	}
-
-	/**
-	 * Get non-const optional cargo packet/flow data.
-	 * @pre HasData()
-	 * @returns non-const cargo packet/flow data.
-	 */
-	[[debug_inline]] inline GoodsEntryData &GetData()
-	{
-		assert(this->HasData());
-		return *this->data;
-	}
-
-	/**
-	 * Get optional cargo packet/flow data. The data is create if it is not already present.
-	 * @returns cargo packet/flow data.
-	 */
-	inline GoodsEntryData &GetOrCreateData()
-	{
-		if (!this->HasData()) this->data = std::make_unique<GoodsEntryData>();
-		return *this->data;
-	}
-
-	/**
-	 * Returns sum of cargo still available for loading at the station.
-	 * (i.e. not counting cargo which is already reserved for loading)
-	 * @return Cargo on board the vehicle.
-	 */
-	inline uint AvailableCount() const
-	{
-		return this->HasData() ? this->GetData().cargo.AvailableCount() : 0;
-	}
-
-	/**
-	 * Returns total count of cargo at the station, including
-	 * cargo which is already reserved for loading.
-	 * @return Total cargo count.
-	 */
-	inline uint TotalCount() const
-	{
-		return this->HasData() ? this->GetData().cargo.TotalCount() : 0;
-	}
-
-private:
-	std::unique_ptr<GoodsEntryData> data = nullptr; ///< Optional cargo packet and flow data.
 };
+
+/**
+ * Test if this goods entry has optional cargo packet/flow data.
+ * @returns true iff optional data is present.
+ */
+[[debug_inline]] inline bool HasData(const OpenTTDGoodsEntry &ge) { return ge.data != nullptr; }
+
+/**
+ * View the packets of cargo waiting in the station.
+ * @pre HasData(ge)
+ */
+inline StationCargoList GetCargo(const OpenTTDGoodsEntry &ge)
+{
+	assert(HasData(ge));
+	return StationCargoList(openttd_rust_goods_entry_cargo(&ge));
+}
+
+/**
+ * View the planned flows through the station.
+ * @pre HasData(ge)
+ */
+inline FlowStatMap GetFlows(const OpenTTDGoodsEntry &ge)
+{
+	assert(HasData(ge));
+	return FlowStatMap(openttd_rust_goods_entry_flows(&ge));
+}
+
+/**
+ * Returns sum of cargo still available for loading at the station.
+ * (i.e. not counting cargo which is already reserved for loading)
+ * @return Cargo on board the vehicle.
+ */
+inline uint AvailableCount(const OpenTTDGoodsEntry &ge) { return HasData(ge) ? GetCargo(ge).AvailableCount() : 0; }
+
+/**
+ * Returns total count of cargo at the station, including
+ * cargo which is already reserved for loading.
+ * @return Total cargo count.
+ */
+inline uint TotalCount(const OpenTTDGoodsEntry &ge) { return HasData(ge) ? GetCargo(ge).TotalCount() : 0; }
 
 /**
  * Does this cargo have a rating at this station?
@@ -126,17 +87,9 @@ public:
 		return type == RoadStopType::Bus ? this->Record().bus_stops : this->Record().truck_stops;
 	}
 
-	BitmapTileArea catchment_tiles{openttd_rust_station_catchment_tiles(this->record)};
-	RustStationLoadingQueue loading_vehicles{this->record};
-	std::array<GoodsEntry, NUM_CARGO> goods{};
-
-	RustIndustryList industries_near{this->record};
-
 	Station(TileIndex tile = INVALID_TILE);
 	~Station();
 
-
-	void MarkTilesDirty(bool cargo_change) const;
 
 	void UpdateVirtCoord() override;
 
@@ -146,7 +99,7 @@ public:
 
 	inline bool TileIsInCatchment(TileIndex tile) const
 	{
-		return this->catchment_tiles.HasTile(tile);
+		return BitmapTileArea(openttd_rust_station_catchment_tiles(this->record)).HasTile(tile);
 	}
 
 	inline bool TileBelongsToRailStation(TileIndex tile) const override
@@ -165,6 +118,15 @@ public:
 	}
 
 };
+
+/** The tiles a station's catchment covers. */
+inline BitmapTileArea GetStationCatchmentTiles(const Station *st) { return BitmapTileArea(openttd_rust_station_catchment_tiles(st->record)); }
+
+/** The vehicles loading at a station. */
+inline RustStationLoadingQueue GetStationLoadingVehicles(const Station *st) { return RustStationLoadingQueue(st->record); }
+
+/** The industries a station can deliver cargo to, ordered by distance. */
+inline RustIndustryList GetStationIndustriesNear(const Station *st) { return RustIndustryList(st->record); }
 
 /** The tile area of a station's airport. */
 inline TileArea GetStationAirportArea(const Station *st)

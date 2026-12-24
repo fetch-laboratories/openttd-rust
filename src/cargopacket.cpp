@@ -20,7 +20,3 @@
 static RustRecordPoolBase _cargopacket_pool_base(PoolType::Normal, openttd_rust_cargo_packet_pool());
 
 #include "rust/cargo_storage.hpp"
-
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDCargoStorageServices.hpp"
-bool CheckAbi_cargopacket() { return AbiServicesComplete(_cargo_storage_services); }

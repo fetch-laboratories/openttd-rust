@@ -11,6 +11,7 @@
 #define BASE_STATION_BASE_H
 
 #include "core/pool_type.hpp"
+#include "rust/owned_bytes.h"
 #include "rust/pool.hpp"
 #include "airport.h"
 #include "cargo_type.h"
@@ -33,12 +34,6 @@ struct SpecMapping {
 	uint16_t localidx = 0; ///< Local ID within GRF of this custom spec.
 };
 
-struct RoadStopTileData {
-	TileIndex tile = INVALID_TILE;
-	uint8_t random_bits = 0;
-	uint8_t animation_frame = 0;
-};
-
 /** StationRect - used to track station spread out rectangle - cheaper than scanning whole map */
 struct StationRect : public Rect {
 	enum StationRectMode : uint8_t {
@@ -57,6 +52,12 @@ struct PersistentStorage;
 
 #include "abi-record-base_station.h"
 
+extern "C" {
+void openttd_rust_station_speclist_assign(OpenTTDBaseStation *, const SpecMapping<StationSpec> *, size_t);
+void openttd_rust_station_roadstop_speclist_assign(OpenTTDBaseStation *, const SpecMapping<RoadStopSpec> *, size_t);
+void openttd_rust_station_roadstop_tile_data_assign(OpenTTDBaseStation *, const RoadStopTileData *, size_t);
+}
+
 /**
  * Base class for all station-ish types.
  * The members Rust reads or writes are its record's (`base_station_base.rs`), which this owns.
@@ -69,16 +70,6 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 	const OpenTTDBaseStation &Record() const { return *this->record; }
 
 	TrackedViewportSign sign{}; ///< NOSAVE: Dimensions of sign
-
-	std::string name{}; ///< Custom name
-	mutable std::string cached_name; ///< NOSAVE: Cache of the resolved name of the station, if not using a custom name
-
-
-	std::vector<SpecMapping<StationSpec>> speclist{}; ///< List of rail station specs of this station.
-	std::vector<SpecMapping<RoadStopSpec>> roadstop_speclist{}; ///< List of road stop specs of this station
-
-
-	std::vector<RoadStopTileData> custom_roadstop_tile_data{}; ///< List of custom road stop tile data
 
 	/**
 	 * Initialize the base station.
@@ -109,11 +100,11 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 	 */
 	virtual void UpdateVirtCoord() = 0;
 
-	inline const std::string &GetCachedName() const
+	/** The name of the station: its custom name, or its resolved name, which is cached. The view lasts until either changes. */
+	inline std::string_view GetCachedName() const
 	{
-		if (!this->name.empty()) return this->name;
-		if (this->cached_name.empty()) this->FillCachedName();
-		return this->cached_name;
+		auto name = openttd_rust_station_cached_name(this->record);
+		return {reinterpret_cast<const char *>(name.data), name.size};
 	}
 
 	/**
@@ -137,34 +128,7 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 		return this->Record().facilities.Any({StationFacility::Train, StationFacility::TruckStop, StationFacility::BusStop, StationFacility::Airport, StationFacility::Dock});
 	}
 
-	inline uint8_t GetRoadStopRandomBits(TileIndex tile) const
-	{
-		for (const RoadStopTileData &tile_data : this->custom_roadstop_tile_data) {
-			if (tile_data.tile == tile) return tile_data.random_bits;
-		}
-		return 0;
-	}
-
-	inline uint8_t GetRoadStopAnimationFrame(TileIndex tile) const
-	{
-		for (const RoadStopTileData &tile_data : this->custom_roadstop_tile_data) {
-			if (tile_data.tile == tile) return tile_data.animation_frame;
-		}
-		return 0;
-	}
-
-private:
-	bool SetRoadStopTileData(TileIndex tile, uint8_t data, bool animation);
-
-public:
-	inline void SetRoadStopRandomBits(TileIndex tile, uint8_t random_bits) { this->SetRoadStopTileData(tile, random_bits, false); }
-	inline bool SetRoadStopAnimationFrame(TileIndex tile, uint8_t frame) { return this->SetRoadStopTileData(tile, frame, true); }
-	void RemoveRoadStopTileData(TileIndex tile);
-
 	static void PostDestructor(size_t index);
-
-private:
-	void FillCachedName() const;
 };
 
 /**
@@ -272,15 +236,5 @@ struct SpecializedStation : public BaseStation {
 	 */
 	static Pool::IterateWrapper<T> Iterate(size_t from = 0) { return Pool::IterateWrapper<T>(from); }
 };
-
-/**
- * Get spec mapping list for each supported custom spec type.
- * @tparam T Spec type.
- * @param bst Station of custom spec list.
- * @return Speclist of custom spec type.
- */
-template <class T> std::vector<SpecMapping<T>> &GetStationSpecList(BaseStation *bst);
-template <> inline std::vector<SpecMapping<StationSpec>> &GetStationSpecList<StationSpec>(BaseStation *bst) { return bst->speclist; }
-template <> inline std::vector<SpecMapping<RoadStopSpec>> &GetStationSpecList<RoadStopSpec>(BaseStation *bst) { return bst->roadstop_speclist; }
 
 #endif /* BASE_STATION_BASE_H */

@@ -10,6 +10,8 @@
 use crate::airport::AirportBlocks;
 use crate::base_station_base::{BaseStation, goods};
 use crate::bitmath_func::{has_bit, set_bit};
+use crate::cargo_flow::FlowStatMap;
+use crate::cargo_storage::{CargoList, StationCargoList};
 use crate::cargo_type::CargoType;
 use crate::direction_func::{change_dir, dir_difference};
 use crate::direction_type::Direction;
@@ -19,6 +21,7 @@ use crate::newgrf_airport::{AirportSpec, HangarTileTable};
 use crate::newgrf_storage::PersistentStorage;
 use crate::raw_field::{read_field, write_field};
 use crate::roadstop_base::RoadStop;
+use crate::services_assert::native_assert;
 use crate::station_type::{RoadStopType, StationID};
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
@@ -98,10 +101,12 @@ pub mod goods_entry {
 
 crate::abi::shared_records! {
     fn abi_record;
-    /// `GoodsEntry`: stores station stats for a single cargo. The cargo and flow data stay in
-    /// the C++ class of that name ([`GoodsEntryShell`]).
+    /// `GoodsEntry`: stores station stats for a single cargo. A copy names the same `data`,
+    /// which the station's record owns.
     #[derive(Clone, Copy, Debug)]
     "OpenTTDGoodsEntry" ["base_station"] => pub struct GoodsEntry {
+        /// Optional cargo packet and flow data: null until first needed.
+        pub data: *mut GoodsEntryData => "struct OpenTTDGoodsEntryData *",
         /// Max cargo from this station waiting at any station.
         pub max_waiting_cargo: u32,
         /// ID of node in link graph referring to this goods entry.
@@ -158,6 +163,7 @@ impl Default for GoodsEntry {
     /// The original's member initialisers.
     fn default() -> Self {
         Self {
+            data: std::ptr::null_mut(),
             max_waiting_cargo: 0,
             node: NodeID::INVALID_NODE,
             link_graph: LinkGraphID::Invalid,
@@ -169,6 +175,139 @@ impl Default for GoodsEntry {
             amount_fract: 0,
         }
     }
+}
+
+/// `GoodsEntry::GoodsEntryData`: the cargo packets and flows of a goods entry, in one allocation.
+#[derive(Debug, Default)]
+pub struct GoodsEntryData {
+    /// The cargo packets of cargo waiting in this station
+    cargo: StationCargoList,
+    /// Planned flows through this station.
+    flows: FlowStatMap,
+}
+
+/// The optional data of a live station's goods entry. A list or flow map returned here lives until
+/// the entry's data is cleared; a borrow of it ends before any call that can create or clear that
+/// data, or reroute its cargo.
+#[expect(
+    unsafe_code,
+    reason = "reaches the live goods entry and the data it owns"
+)]
+impl GoodsEntry {
+    /// `GoodsEntry::HasData`: test if this goods entry has optional cargo packet/flow data.
+    pub(crate) fn has_data(ge: *const Self) -> bool {
+        !read_field!(ge, data).is_null()
+    }
+
+    /// `GoodsEntry::ClearData`: clear optional cargo packet/flow data.
+    ///
+    /// # Safety
+    /// No list or flow map of the entry is used again.
+    pub(crate) unsafe fn clear_data(ge: *mut Self) {
+        let data = read_field!(ge, data);
+        write_field!(ge, data, std::ptr::null_mut());
+        if !data.is_null() {
+            // SAFETY: The entry owned the live allocation, which nothing names any more.
+            unsafe {
+                StationCargoList::delete_packets(&raw mut (*data).cargo);
+                drop(Box::from_raw(data));
+            }
+        }
+    }
+
+    /// `&ge->GetData().cargo`, or null where the entry has no data.
+    pub(crate) fn cargo(ge: *const Self) -> *mut StationCargoList {
+        let data = read_field!(ge, data);
+        if data.is_null() {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: The entry's live allocation; no reference is created.
+        unsafe { &raw mut (*data).cargo }
+    }
+
+    /// `&ge->GetData().flows`, or null where the entry has no data.
+    pub(crate) fn flows(ge: *const Self) -> *mut FlowStatMap {
+        let data = read_field!(ge, data);
+        if data.is_null() {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: The entry's live allocation; no reference is created.
+        unsafe { &raw mut (*data).flows }
+    }
+
+    /// `GoodsEntry::GetOrCreateData`: get optional cargo packet/flow data. The data is created if
+    /// it is not already present.
+    fn get_or_create_data(ge: *mut Self) -> *mut GoodsEntryData {
+        if !Self::has_data(ge) {
+            write_field!(ge, data, Box::into_raw(Box::default()));
+        }
+        read_field!(ge, data)
+    }
+
+    /// `&ge->GetOrCreateData().cargo`.
+    pub(crate) fn get_or_create_cargo(ge: *mut Self) -> *mut StationCargoList {
+        // SAFETY: The entry's live allocation; no reference is created.
+        unsafe { &raw mut (*Self::get_or_create_data(ge)).cargo }
+    }
+
+    /// `&ge->GetOrCreateData().flows`.
+    pub(crate) fn get_or_create_flows(ge: *mut Self) -> *mut FlowStatMap {
+        // SAFETY: The entry's live allocation; no reference is created.
+        unsafe { &raw mut (*Self::get_or_create_data(ge)).flows }
+    }
+
+    /// `ge->GetData().IsEmpty()`.
+    pub(crate) fn data_is_empty(ge: *const Self) -> bool {
+        let data = read_field!(ge, data);
+        native_assert!(!data.is_null());
+        // SAFETY: The entry has data here; the borrow ends with the tests.
+        let data = unsafe { &*data };
+        data.cargo.total_count() == 0 && data.flows.is_empty()
+    }
+
+    /// `GoodsEntry::AvailableCount`: returns sum of cargo still available for loading at the
+    /// station. (i.e. not counting cargo which is already reserved for loading)
+    pub(crate) fn available_count(ge: *const Self) -> u32 {
+        // SAFETY: Null or the entry's live list; the borrow ends with the read.
+        unsafe { Self::cargo(ge).as_ref() }.map_or(0, StationCargoList::available_count)
+    }
+
+    /// `GoodsEntry::TotalCount`: returns total count of cargo at the station, including cargo
+    /// which is already reserved for loading.
+    pub(crate) fn total_count(ge: *const Self) -> u32 {
+        // SAFETY: Null or the entry's live list; the borrow ends with the read.
+        unsafe { Self::cargo(ge).as_ref() }.map_or(0, StationCargoList::total_count)
+    }
+}
+
+/// `&ge->GetData().cargo`, for the C++ view of the list.
+///
+/// # Safety
+/// `ge` is a live goods entry with data.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_goods_entry_cargo(ge: *const GoodsEntry) -> *mut CargoList {
+    GoodsEntry::cargo(ge).cast()
+}
+
+/// `&ge->GetData().flows`, for the C++ view of the map.
+///
+/// # Safety
+/// `ge` is a live goods entry with data.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_goods_entry_flows(ge: *const GoodsEntry) -> *mut FlowStatMap {
+    GoodsEntry::flows(ge)
+}
+
+/// `ge->GetOrCreateData()`, for the C++ save code (#634).
+///
+/// # Safety
+/// `ge` is a live goods entry.
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_goods_entry_create_data(ge: *mut GoodsEntry) {
+    GoodsEntry::get_or_create_data(ge);
 }
 
 /// The members and methods of a live station's goods entry, each a field-sized load through the
@@ -551,11 +690,6 @@ impl AirportHangars {
     }
 }
 
-/// The C++ `GoodsEntry`, an element of the station shell's `goods`: the cargo packets and flows.
-#[repr(C)]
-pub struct GoodsEntryShell {
-    _private: [u8; 0],
-}
 /// `GoodsEntry::GetVia(source, excluded, excluded2)`: get the best next hop
 /// for a cargo packet from station `source`, optionally excluding one or two
 /// stations. Returns the chosen next hop or `StationID::Invalid()` if none was
@@ -622,6 +756,36 @@ pub(crate) fn tile_belongs_to_rail_station_in(
     } else {
         world.is_rail_station_tile(tile)
     }) && world.get_station_index(tile) == index
+}
+/// `Station::MarkTilesDirty(cargo_change)`: marks the tiles of the station as dirty.
+pub(crate) fn mark_tiles_dirty(
+    shared: &crate::services::Services,
+    st: *mut BaseStation,
+    cargo_change: bool,
+) {
+    let train_station = crate::base_station_base::train_station(st);
+    if train_station.tile == TileIndex::INVALID_TILE {
+        return;
+    }
+
+    /* cargo_change is set if we're refreshing the tiles due to cargo moving
+     * around. */
+    if cargo_change {
+        /* Don't waste time updating if there are no custom station graphics
+         * that might change. Even if there are custom graphics, they might
+         * not change. Unfortunately we have no way of telling. */
+        if crate::base_station_base::speclist(st).is_empty() {
+            return;
+        }
+    }
+
+    let world = crate::map_func::World::new(shared);
+    let belongs = crate::newgrf_station::RailStationTiles::of(&world, st);
+    for tile in train_station.tiles(shared.map()) {
+        if belongs.tile_belongs_to_rail_station(tile) {
+            (shared.mark_dirty)(tile.base());
+        }
+    }
 }
 /// `Station::TileBelongsToAirport`: whether `tile` is an airport tile of
 /// station `index`.

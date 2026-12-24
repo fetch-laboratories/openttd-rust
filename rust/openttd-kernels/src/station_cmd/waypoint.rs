@@ -216,22 +216,26 @@ impl Ctx<'_> {
             }
         }
         let reset = args.length == 0;
+        let text = crate::services::ByteSpan {
+            data: args.text,
+            size: args.length,
+        };
         if !reset {
             if (self.shared.utf8_length)(args.text, args.length) >= MAX_LENGTH_STATION_NAME_CHARS {
                 return crate::command_func::cmd_error(out);
             }
             // `IsUniqueWaypointName`: check whether the name is unique amongst the waypoints.
             for candidate in Waypoint::iterate(self.shared) {
-                if (self.s.name_equals)(candidate, args.text, args.length) {
+                if base_station_base::name_equals(candidate, text) {
                     return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
                 }
             }
         }
         if flags.test(DoCommandFlag::Execute) {
             if reset {
-                (self.s.clear_name)(wp);
+                base_station_base::clear_name(wp);
             } else {
-                (self.s.set_name)(wp, args.text, args.length);
+                base_station_base::set_name(wp, text);
             }
             (self.s.virtual_coord)(wp);
         }
@@ -605,7 +609,7 @@ impl Ctx<'_> {
             return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
         }
         /* Check if we can allocate a custom spec to this waypoint. */
-        let specindex = crate::station_association::allocate(self.s.rail_association, spec, wp);
+        let specindex = crate::station_association::allocate(spec, wp);
         if !specindex.valid {
             return cost.error(STR_ERROR_TOO_MANY_STATION_SPECS);
         }
@@ -630,7 +634,7 @@ impl Ctx<'_> {
             },
             StationRectMode::ADD_TRY,
         );
-        crate::station_association::assign(self.s.rail_association, spec, wp, specindex.value);
+        crate::station_association::assign(spec, wp, specindex.value);
         base_station_base::set_delete_ctr(wp, 0);
         base_station_base::add_facilities(
             wp,
@@ -680,7 +684,7 @@ impl Ctx<'_> {
             self.set_rail_station_tile_flags(tile, spec);
             world.set_rail_station_reservation(tile, reserved);
             (self.shared.mark_dirty)(tile.base());
-            crate::station_association::deallocate(self.s.rail_association, wp, old_specindex);
+            crate::station_association::deallocate(self.shared, wp, old_specindex);
             if spec.is_null() {
                 (self.s.close_station_inspect)(tile.base());
             }
@@ -905,11 +909,7 @@ impl Ctx<'_> {
             );
             (self.s.set_custom_road_index)(cur_tile.base(), specindex);
             if !roadstopspec.is_null() {
-                (crate::newgrf_roadstop::services().set_road_stop_random_bits)(
-                    wp,
-                    cur_tile.base(),
-                    0,
-                );
+                base_station_base::set_road_stop_random_bits(wp, cur_tile, 0);
             }
             unsafe {
                 CompanyInfrastructure::add_station(

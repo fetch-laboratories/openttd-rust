@@ -18,6 +18,7 @@
 use crate::base_station_base::Station;
 use crate::linkgraph_type::{DistributionType, NodeID};
 use crate::services_assert::native_assert;
+use crate::station_base::GoodsEntry;
 use crate::station_type::StationID;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -391,6 +392,12 @@ pub struct FlowStatMap {
     entries: BTreeMap<StationID, *mut FlowStat>,
 }
 
+impl std::fmt::Debug for FlowStatMap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_set().entries(self.entries.keys()).finish()
+    }
+}
+
 impl Drop for FlowStatMap {
     #[expect(unsafe_code, reason = "frees the nodes the map owns")]
     fn drop(&mut self) {
@@ -555,6 +562,11 @@ impl FlowStatMap {
         } else {
             self.emplace(origin, FlowStat::new(via, flow, false));
         }
+    }
+
+    /// `empty()`.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 
     /// `FlowStatMap::PassOnFlow`: pass on some flow, remembering it as invalid, for later
@@ -886,17 +898,9 @@ pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_from_via(
     unsafe { &*map }.get_flow_from_via(StationID::from_base(from), StationID::from_base(via))
 }
 
-/// The station tables, the job pool and the three `GoodsEntry` members the station pool stores
-/// in C++ (#634), each taking the goods entry. One static table serves every publication.
+/// The station tables and the job pool. One static table serves every publication.
 #[repr(C)]
 pub struct Services {
-    /// `GoodsEntry::ClearData`.
-    pub clear_data: extern "C" fn(*mut crate::station_base::GoodsEntryShell),
-    /// `GoodsEntry::GetData().IsEmpty()`.
-    pub data_is_empty: extern "C" fn(*const crate::station_base::GoodsEntryShell) -> bool,
-    /// `&GoodsEntry::GetOrCreateData().flows`.
-    pub get_or_create_data_flows:
-        extern "C" fn(*mut crate::station_base::GoodsEntryShell) -> *mut FlowStatMap,
     /// The job pool's descriptor, for `CleaningPool()`.
     pub job_pool: *const *const crate::pool::PoolDescriptor,
     pub links: *const crate::station_service::Links,
@@ -1006,12 +1010,12 @@ unsafe fn apply_flows(
             erase_flows(job, size, station);
             continue;
         }
-        let ge = (links.goods_entry)(st, cargo.base()).cast_mut();
+        let ge = crate::base_station_base::goods(st, cargo);
 
         let flows = job.nodes[usize::from(node_id.base())].flows;
         // SAFETY: The job node's map, which no other borrow covers after the join.
         let flows = unsafe { &mut *flows };
-        let geflows = (s.get_or_create_data_flows)(ge);
+        let geflows = GoodsEntry::get_or_create_flows(ge);
 
         for (index, edge) in from.edges.iter().enumerate() {
             if job.edge_flows[first_edge + index] == 0 {
@@ -1084,8 +1088,9 @@ unsafe fn apply_flows(
         }
         // SAFETY: The station's flows, borrowed for this call.
         unsafe { &mut *geflows }.insert(flows);
-        if (s.data_is_empty)(ge) {
-            (s.clear_data)(ge);
+        if GoodsEntry::data_is_empty(ge) {
+            // SAFETY: The station's entry; `geflows` is not used again.
+            unsafe { GoodsEntry::clear_data(ge) };
         }
         crate::window_func::invalidate_window_data(
             crate::window_type::WindowClass::WC_STATION_VIEW,
@@ -1122,9 +1127,6 @@ crate::abi::layouts! {
         found,
     };
     "OpenTTDCargoFlowServices" ["probe"] => Services {
-        clear_data,
-        data_is_empty,
-        get_or_create_data_flows,
         job_pool,
         links,
         stations,
@@ -1140,12 +1142,11 @@ mod tests {
     use crate::linkgraph::live::{self, LinkGraph};
     use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, LinkGraphJobID};
     use crate::settings_type::LinkGraphSettings;
-    use crate::station_base::GoodsEntryShell;
     use crate::test_kit::TestPool;
     use crate::timer_game_economy::EconomyDate;
     use crate::window_func::testing::Effect;
     use crate::window_type::{WindowClass, WindowNumber};
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     fn shares<const N: usize>(entries: [(u32, u16); N]) -> SharesMap {
         entries
@@ -1284,74 +1285,14 @@ mod tests {
         assert_eq!((&flow.shares, flow.unrestricted), (&shares([(3, 6)]), 3));
     }
 
-    /// What the application calls on the native side, in its order.
-    #[derive(Debug, PartialEq)]
-    enum Event {
-        GetOrCreateDataFlows(StationID),
-        /// A reroute's read of the station's flows: whether origin 7 still has a flow there,
-        /// and the counts of the packets that already sit under the invalid next hop.
-        FlowMap(StationID, bool, Vec<u16>),
-        DataIsEmpty(StationID),
-        ClearData(StationID),
-        Window(WindowClass, WindowNumber, i32, bool),
-    }
     const STATIONS: usize = 4;
     const NODES: u16 = 4;
     thread_local! {
-        static LIVE: Cell<[*mut FlowStatMap; STATIONS]> = const { Cell::new([std::ptr::null_mut(); STATIONS]) };
-        static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
-        static CARGO_LIST: Cell<*mut crate::cargo_storage::CargoList> = const { Cell::new(std::ptr::null_mut()) };
-    }
-    fn record(event: Event) {
-        EVENTS.with(|events| events.borrow_mut().push(event));
-    }
-    fn live(station: StationID) -> *mut FlowStatMap {
-        LIVE.get()[usize::from(station.base() - 100)]
-    }
-    /// A goods entry is its station's live map; this returns the station.
-    fn station_of(ge: *const GoodsEntryShell) -> StationID {
-        let index = LIVE
-            .get()
-            .iter()
-            .position(|&map| map.cast_const().cast() == ge)
-            .unwrap();
-        StationID::from_base(100 + u16::try_from(index).unwrap())
-    }
-    extern "C" fn clear_data(ge: *mut GoodsEntryShell) {
-        record(Event::ClearData(station_of(ge)));
-    }
-    #[expect(
-        unsafe_code,
-        reason = "reads the fixture's live map behind the goods entry"
-    )]
-    extern "C" fn data_is_empty(ge: *const GoodsEntryShell) -> bool {
-        record(Event::DataIsEmpty(station_of(ge)));
-        unsafe { &*ge.cast::<FlowStatMap>() }.begin().is_none()
-    }
-    extern "C" fn get_or_create_data_flows(ge: *mut GoodsEntryShell) -> *mut FlowStatMap {
-        record(Event::GetOrCreateDataFlows(station_of(ge)));
-        ge.cast()
-    }
-    #[expect(
-        unsafe_code,
-        reason = "reads the fixture's live map and cargo list at the call"
-    )]
-    extern "C" fn flow_map(ge: *const GoodsEntryShell) -> *mut FlowStatMap {
-        let station = station_of(ge);
-        let origin_7 = unsafe { &*ge.cast::<FlowStatMap>() }
-            .find(StationID::from_base(7))
-            .is_some();
-        let moved = unsafe { crate::cargo_storage::tests::counts_and_keys(CARGO_LIST.get()) }
-            .into_iter()
-            .filter(|&(_, key)| key == StationID::Invalid.base())
-            .map(|(count, _)| count)
-            .collect();
-        record(Event::FlowMap(station, origin_7, moved));
-        ge.cast_mut().cast()
+        static WINDOWS: RefCell<Vec<(WindowClass, WindowNumber, i32, bool)>> = const { RefCell::new(Vec::new()) };
     }
     fn window(effect: &Effect) {
         if let &Effect::InvalidateWindowData(cls, number, data, gui_scope) = effect {
-            record(Event::Window(cls, number, data, gui_scope));
+            WINDOWS.with(|windows| windows.borrow_mut().push((cls, number, data, gui_scope)));
         }
     }
     /// Stations 100 to 103, of which 102 was deleted, at nodes 0 to 3 of graph 42.
@@ -1365,22 +1306,6 @@ mod tests {
             });
         }
         stations
-    }
-    fn id(st: *mut BaseStation) -> StationID {
-        crate::base_station_base::index(st)
-    }
-    extern "C" fn goods_entry(st: *mut BaseStation, _: u8) -> *const GoodsEntryShell {
-        live(id(st)).cast_const().cast()
-    }
-    extern "C" fn cargo_owner(
-        st: *mut BaseStation,
-        _: u8,
-    ) -> *const crate::cargo_storage::StationCargoList {
-        if id(st) == StationID::from_base(100) {
-            crate::cargo_storage::StationCargoList::of(CARGO_LIST.get())
-        } else {
-            std::ptr::null()
-        }
     }
     /// A pool descriptor with 43 slots (`first_unused == 43`), holding `graph` at index 42
     /// (or a freed in-range slot at index 42 when `graph` is null, modelling a merged graph).
@@ -1470,11 +1395,20 @@ mod tests {
         map
     }
 
-    /// Station 100's cargo list: one packet from origin 7 for each of the next hops 106, 107
+    /// The goods entry of station `id`.
+    #[expect(unsafe_code, reason = "reads the fixture's live pool descriptor")]
+    fn goods_entry(stations: &crate::test_kit::TestStations, id: u16) -> *mut GoodsEntry {
+        let slot = stations.slot();
+        // SAFETY: The fixture's live pool, whose stations the caller keeps.
+        let pool = unsafe { crate::base_station_base::Pool::from_descriptor(*slot) };
+        let st = BaseStation::get(&pool, StationID::from_base(id));
+        crate::base_station_base::goods(st, CargoType::from_base(0))
+    }
+    /// Station 100's packets: one from origin 7 for each of the next hops 106, 107
     /// and 108, of 1, 2 and 3 units.
     #[expect(unsafe_code, reason = "fills the raw cargo list")]
-    fn station_list() -> *mut crate::cargo_storage::CargoList {
-        let list = crate::cargo_storage::tests::list(false);
+    fn fill_list(ge: *mut GoodsEntry) -> *mut crate::cargo_storage::CargoList {
+        let list = GoodsEntry::get_or_create_cargo(ge).cast();
         for (count, via) in [(1, 106), (2, 107), (3, 108)] {
             unsafe {
                 crate::cargo_storage::tests::append_to(
@@ -1516,39 +1450,6 @@ mod tests {
         }
     }
 
-    /// The native calls of the application, in order: under manual distribution, each of the
-    /// two reroutes reads the station's flows once, for the packet it moves: first the packet
-    /// for 106, then the one for 107, after origin 7's flow was erased.
-    fn expected_events(manual: bool) -> Vec<Event> {
-        let window = |station: StationID| {
-            Event::Window(
-                WindowClass::WC_STATION_VIEW,
-                WindowNumber::from(station),
-                0,
-                false,
-            )
-        };
-        let mut expected = vec![Event::GetOrCreateDataFlows(StationID::from_base(100))];
-        if manual {
-            expected.extend([
-                Event::FlowMap(StationID::from_base(100), false, vec![]),
-                Event::FlowMap(StationID::from_base(100), false, vec![1]),
-            ]);
-        }
-        expected.extend([
-            Event::DataIsEmpty(StationID::from_base(100)),
-            window(StationID::from_base(100)),
-            Event::GetOrCreateDataFlows(StationID::from_base(101)),
-            Event::DataIsEmpty(StationID::from_base(101)),
-            window(StationID::from_base(101)),
-            Event::GetOrCreateDataFlows(StationID::from_base(103)),
-            Event::DataIsEmpty(StationID::from_base(103)),
-            Event::ClearData(StationID::from_base(103)),
-            window(StationID::from_base(103)),
-        ]);
-        expected
-    }
-
     #[test]
     #[expect(
         unsafe_code,
@@ -1562,29 +1463,24 @@ mod tests {
         for manual in [false, true] {
             let linkgraph = distribution(manual);
             let settings = settings(&linkgraph);
-            EVENTS.with(|events| events.borrow_mut().clear());
+            WINDOWS.take();
             crate::window_func::testing::take();
             crate::window_func::testing::observe(Some(window));
-            LIVE.set([
-                Box::into_raw(Box::new(map([(1, 105, 9), (7, 106, 4), (7, 107, 6)]))),
-                Box::into_raw(Box::default()),
-                Box::into_raw(Box::default()),
-                Box::into_raw(Box::default()),
-            ]);
-            let list = station_list();
-            CARGO_LIST.set(list);
             let live_stations = stations();
+            let entry = |id| goods_entry(&live_stations, id);
+            // Stations 101 and 103 have no data before the application.
+            unsafe {
+                *GoodsEntry::get_or_create_flows(entry(100)) =
+                    map([(1, 105, 9), (7, 106, 4), (7, 107, 6)]);
+            }
+            let list = fill_list(entry(100));
             let shared = crate::services::Services {
                 settings: &raw const settings,
                 station_pool: live_stations.slot(),
                 ..crate::test_tables::SHARED
             };
-            let storage = crate::cargo_storage::Services {
-                flow_map,
-                ..crate::cargo_storage::tests::services()
-            };
-            let resolver =
-                crate::newgrf_station::Services::cargo_fixture(&raw const storage, cargo_owner);
+            let storage = crate::cargo_storage::tests::services();
+            let resolver = crate::newgrf_station::Services::cargo_fixture(&raw const storage);
             let (graph, job) = job_fixture([
                 map([(1, 102, 10), (3, 100, 4)]),
                 map([(102, 101, 8)]),
@@ -1600,15 +1496,11 @@ mod tests {
             };
             let links = crate::station_service::Links {
                 graphs,
-                goods_entry,
                 station_resolver: &raw const resolver,
                 ..crate::test_tables::STATION_LINKS
             };
             let jobs = job_pool(false);
             let services = Services {
-                clear_data,
-                data_is_empty,
-                get_or_create_data_flows,
                 job_pool: jobs.descriptor_slot(),
                 links: &raw const links,
                 stations: &raw const stations,
@@ -1618,7 +1510,7 @@ mod tests {
             }
             crate::window_func::testing::observe(None);
 
-            let live0 = unsafe { &*live(StationID::from_base(100)) };
+            let live0 = unsafe { &*GoodsEntry::flows(entry(100)) };
             // Origin 1's only share went to deleted station 102.
             assert!(live0.find(StationID::from_base(1)).is_none());
             assert!(live0.find(StationID::from_base(3)).is_some());
@@ -1629,14 +1521,17 @@ mod tests {
                     .is_none()
             );
             assert!(
-                unsafe { &*live(StationID::from_base(101)) }
+                unsafe { &*GoodsEntry::flows(entry(101)) }
                     .find(StationID::from_base(102))
                     .is_some()
             );
+            // Station 103 got no flow, so its new data is cleared again.
+            assert!(!GoodsEntry::has_data(entry(103)));
             let mut packets = unsafe { crate::cargo_storage::tests::counts_and_keys(list) };
             packets.sort_unstable();
             if manual {
-                // Both reroutes find no flow from origin 7, so both packets lose their hop.
+                // Origin 7's flow is erased before the reroutes, so both packets lose their hop
+                // rather than the first taking the other's.
                 assert!(live0.find(StationID::from_base(7)).is_none());
                 assert_eq!(packets, [(1, u16::MAX), (2, u16::MAX), (3, 108)]);
             } else {
@@ -1644,29 +1539,25 @@ mod tests {
                 assert_eq!(flow.shares, shares([(1, 106), (2, 107)]));
                 assert_eq!(packets, [(1, 106), (2, 107), (3, 108)]);
             }
-            EVENTS.with(|events| assert_eq!(*events.borrow(), expected_events(manual)));
+            assert_eq!(
+                WINDOWS.take(),
+                [100, 101, 103].map(|id| (
+                    WindowClass::WC_STATION_VIEW,
+                    WindowNumber::from(StationID::from_base(id)),
+                    0,
+                    false
+                ))
+            );
 
             unsafe {
                 drop(pool);
                 drop(jobs);
                 drop(Box::from_raw(job));
                 drop(Box::from_raw(graph));
-                crate::cargo_storage::tests::clean(list);
-                for map in LIVE.get() {
-                    drop(Box::from_raw(map));
-                }
+                GoodsEntry::clear_data(entry(100));
+                GoodsEntry::clear_data(entry(101));
             }
         }
-    }
-
-    extern "C" fn trap_goods(_: *mut GoodsEntryShell) {
-        unreachable!()
-    }
-    extern "C" fn trap_empty(_: *const GoodsEntryShell) -> bool {
-        unreachable!()
-    }
-    extern "C" fn trap_flows(_: *mut GoodsEntryShell) -> *mut FlowStatMap {
-        unreachable!()
     }
 
     /// Apply a job of graph 42, whose node 0 plans a flow from origin 1, with the live graph at
@@ -1700,9 +1591,6 @@ mod tests {
         };
         let jobs = job_pool(cleaning);
         let services = Services {
-            clear_data: trap_goods,
-            data_is_empty: trap_empty,
-            get_or_create_data_flows: trap_flows,
             job_pool: jobs.descriptor_slot(),
             links: &raw const links,
             stations: &raw const stations,

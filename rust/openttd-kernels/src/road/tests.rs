@@ -98,6 +98,7 @@ mod controller {
     }
     const LOCAL: CompanyID = CompanyID::from_base(3);
     const TILE: TileIndex = TileIndex::from_base(100);
+    const RAIL_TILE: TileIndex = TileIndex::from_base(200);
     /// `new ScriptEventStationFirstVehicle(st->index, v->index)`, field by field,
     /// independent of its constructor.
     const FIRST_VEHICLE: ScriptEvent = ScriptEvent {
@@ -619,9 +620,9 @@ mod controller {
         static BAY: Cell<*const Bay> = const { Cell::new(std::ptr::null()) };
         static RECORD: Cell<*mut crate::vehicle_base::VehicleRecord> =
             const { Cell::new(std::ptr::null_mut()) };
-        /// The bay's status when `BeginLoading` marks the arrival dirty.
+        /// The bay's status when `BeginLoading` marks the vehicle dirty.
         static LOADING_STATUS: Cell<Option<u8>> = const { Cell::new(None) };
-        /// The window calls made before `BeginLoading` marks the station's tiles dirty.
+        /// The window calls made before `BeginLoading` marks the vehicle dirty.
         static ARRIVAL_WINDOWS: std::cell::RefCell<Vec<crate::window_func::testing::Effect>> =
             const { std::cell::RefCell::new(Vec::new()) };
         static ROAD_SIDE: Cell<u8> = const { Cell::new(0) };
@@ -642,37 +643,29 @@ mod controller {
         }
         LEAVES.with(|leaves| std::ptr::from_ref(*leaves))
     }
-    /// The goods entry of the part's cargo, which `PrepareUnload` asks for after it has linked
-    /// the payment it made and cleared the front's flag.
-    #[expect(unsafe_code, reason = "reads the live payment")]
-    extern "C" fn goods_entry(
-        st: *mut BaseStation,
-        cargo: u8,
-    ) -> *const crate::station_base::GoodsEntryShell {
-        assert_eq!((st, cargo), (bay().station, 0));
-        let front = VehicleRef::of(RECORD.get());
-        let payment = front.cargo_payment();
-        assert!(!payment.is_null());
+    /// `BeginLoading`'s `Vehicle::MarkDirty`, after its orders, unload preparation, window
+    /// invalidation and `Station::MarkTilesDirty`: the first after `PrepareUnload` has linked the
+    /// payment it made and cleared the front's flag.
+    #[allow(
+        unsafe_code,
+        reason = "reads the live payment and the bay's road stop owner"
+    )]
+    extern "C" fn mark_dirty(v: VehicleRef) {
+        let payment = v.cargo_payment();
+        if payment.is_null() || LOADING_STATUS.get().is_some() {
+            return;
+        }
         // SAFETY: The payment `PrepareUnload` made.
         let (paid, station) = unsafe { ((*payment).front, (*payment).current_station) };
-        assert_eq!((paid, station), (front.0.as_ptr(), STATION));
+        assert_eq!((paid, station), (v.0.as_ptr(), STATION));
         assert!(
-            !front
-                .vehicle_flags()
+            !v.vehicle_flags()
                 .test(crate::base_consist::VehicleFlag::LoadingFinished)
         );
-        std::ptr::null()
-    }
-    /// `BeginLoading`'s `Station::MarkTilesDirty`, after its orders, unload preparation and
-    /// window invalidation.
-    #[allow(unsafe_code, reason = "reads the bay's road stop owner")]
-    extern "C" fn mark_tiles(_: *mut BaseStation, cargo_change: bool) {
-        assert!(cargo_change);
         // SAFETY: The bay's live road stop owner; one byte read.
         LOADING_STATUS.set(Some(unsafe { (*bay().stop).status.base() }));
         ARRIVAL_WINDOWS.set(crate::window_func::testing::take());
     }
-    extern "C" fn mark_dirty(_: VehicleRef) {}
     /// Failed native assertions in the isolated child.
     static FAILED_CHECKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     extern "C" fn record_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
@@ -723,6 +716,12 @@ mod controller {
             bay_tile.m2 = STATION.base();
             extended[TILE.base() as usize].m6 =
                 crate::station_type::StationType::Bus.to_underlying() << 3;
+            /* The station's one rail tile, for `Station::MarkTilesDirty(true)`. */
+            let rail_tile = &mut base[RAIL_TILE.base() as usize];
+            rail_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
+            rail_tile.m2 = STATION.base();
+            extended[RAIL_TILE.base() as usize].m6 =
+                crate::station_type::StationType::Rail.to_underlying() << 3;
             crate::map_func::fixture::set(
                 crate::map_func::TileTypeAllocation {
                     base: base.as_ptr(),
@@ -755,6 +754,11 @@ mod controller {
         // SAFETY: The fresh stop.
         unsafe { (*stop).status = RoadStopStatusFlags::from_base(0xFF) };
         base_station_base::set_bus_stops(station, stop);
+        /* No custom graphics, so a cargo change marks no rail tile: `mark_dirty` aborts. */
+        base_station_base::set_train_station(
+            station,
+            crate::tilearea::TileArea::new(RAIL_TILE, 1, 1),
+        );
         let bay_owners = Bay { stop, station };
         BAY.set(&raw const bay_owners);
 
@@ -800,13 +804,11 @@ mod controller {
             ..crate::vehicle_transactions::refit::Services::TEST_TABLE
         }));
         let station = Box::leak(Box::new(crate::station_service::World {
-            mark_tiles,
             shared,
             ..crate::test_tables::STATION_WORLD
         }));
         let links = Box::leak(Box::new(crate::station_service::Links {
             vehicle_resolver: Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE)),
-            goods_entry,
             ..crate::test_tables::STATION_LINKS
         }));
         let loading = Box::leak(Box::new(crate::station_service::Loading {

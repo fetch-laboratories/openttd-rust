@@ -66,9 +66,10 @@ public:
 	const SharesView *GetShares() const { return &this->view; }
 };
 
-/** Rust owns origin ordering, entries and their stable flow allocations. */
+/** A view of the flows a goods entry's data holds, or one owned map for the script list comparison. */
 class FlowStatMap {
 	OpenTTDCargoFlowMap *state;
+	bool owned;
 public:
 	class iterator {
 		friend class FlowStatMap;
@@ -99,12 +100,11 @@ public:
 		}
 	};
 	using const_iterator = iterator;
-	FlowStatMap() : state(openttd_rust_flow_map_new()) {}
+	explicit FlowStatMap(OpenTTDCargoFlowMap *state) : state(state), owned(false) {}
+	FlowStatMap() : state(openttd_rust_flow_map_new()), owned(true) {}
 	FlowStatMap(const FlowStatMap &other) = delete;
-	FlowStatMap(FlowStatMap &&other) noexcept : state(other.state) { other.state = nullptr; }
 	FlowStatMap &operator=(const FlowStatMap &other) = delete;
-	FlowStatMap &operator=(FlowStatMap &&other) noexcept { std::swap(this->state, other.state); return *this; }
-	~FlowStatMap() { if (this->state != nullptr) openttd_rust_flow_map_destroy(this->state); }
+	~FlowStatMap() { if (this->owned) openttd_rust_flow_map_destroy(this->state); }
 	OpenTTDCargoFlowMap *RustState() const { return this->state; }
 	iterator begin() const { return {this->state, openttd_rust_flow_map_begin(this->state)}; }
 	iterator end() const { return {this->state, {nullptr, 0, 0}}; }

@@ -7,12 +7,7 @@
 
 /** @file cargo_storage.hpp Cargo services and the native facade of the cargo lists. */
 #include "services_ffi.h"
-static OpenTTDCargoFlowMap *CargoFlowMap(const GoodsEntry *ge) noexcept
-{
-	return ge->HasData() ? ge->GetData().flows.RustState() : nullptr;
-}
 static const OpenTTDCargoStorageServices _cargo_storage_services = {
-	.flow_map = CargoFlowMap,
 	.payment = &GetRustCargoServices(),
 	.shared = &_rust_shared_services,
 };
@@ -25,8 +20,6 @@ CargoPacket *NewCargoPacket(uint16_t count, uint16_t periods_in_transit, Station
 	return openttd_rust_cargo_packet_new(&_rust_shared_services, count, periods_in_transit, first_station.base(), source_xy.base(), feeder_share.base());
 }
 
-StationCargoList::StationCargoList() : CargoList(openttd_rust_cargo_list_new()) {}
-StationCargoList::~StationCargoList() { openttd_rust_cargo_list_destroy(this->state); }
 template <class Tinst, class Tcont>
 void CargoList<Tinst, Tcont>::OnCleanPool() { openttd_rust_cargo_list_clear(this->state); }
 template <class Tinst, class Tcont>

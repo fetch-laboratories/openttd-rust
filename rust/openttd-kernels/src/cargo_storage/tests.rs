@@ -61,19 +61,19 @@ fn while_full<T>(operation: impl FnOnce() -> T) -> T {
     set_max_size(max_size);
     result
 }
-/// A goods entry is its flows in these fixtures; null has no data.
-extern "C" fn flow_map(ge: *const GoodsEntryShell) -> *mut FlowStatMap {
-    ge.cast_mut().cast()
-}
-fn flow_fixture(via: u16) -> *mut FlowStatMap {
-    let mut map = FlowStatMap::default();
-    for origin in [10, 11] {
+/// A goods entry whose flows send each origin's cargo to one next hop.
+#[expect(unsafe_code, reason = "fills the entry's live flow map")]
+fn flow_fixture<const N: usize>(flows: [(u16, u16); N]) -> GoodsEntry {
+    let mut ge = GoodsEntry::default();
+    // SAFETY: The entry's own new map, borrowed for this fill alone.
+    let map = unsafe { &mut *GoodsEntry::get_or_create_flows(&raw mut ge) };
+    for (origin, via) in flows {
         map.emplace(
             StationID::from_base(origin),
             crate::cargo_flow::FlowStat::new(StationID::from_base(via), 1, false),
         );
     }
-    Box::into_raw(Box::new(map))
+    ge
 }
 extern "C" fn draw(_: *mut c_void) -> u32 {
     DRAWS.with(|draws| {
@@ -99,7 +99,6 @@ fn install_map() {
 pub(crate) fn services() -> Services {
     install_map();
     Services {
-        flow_map,
         shared: SHARED.with(std::ptr::from_ref),
         ..crate::test_tables::CARGO_STORAGE
     }
@@ -147,8 +146,12 @@ fn station(l: *mut CargoList) -> *mut StationCargoList {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 pub(crate) unsafe fn clean(list: *mut CargoList) {
-    // SAFETY: `list` is a live `CargoList` owned by the caller and not used after `clean`.
-    unsafe { openttd_rust_cargo_list_destroy(list) };
+    // SAFETY: `list` is a live `CargoList` of `list()`, owned by the caller and not used after
+    // `clean`.
+    unsafe {
+        CargoList::delete_packets(list);
+        drop(Box::from_raw(list));
+    }
 }
 /// `StationCargoList::Append`, for another module's fixture.
 #[expect(
@@ -377,7 +380,7 @@ fn check_stage_and_append_list_assertions(s: &Services) {
             current_station: StationID::from_base(200),
             next_station: &[],
             unload_type: OrderUnloadType::NoUnload,
-            ge: std::ptr::null(),
+            ge: &GoodsEntry::default(),
             cargo: CargoType::from_base(0),
             payment: std::ptr::null_mut(),
             current_tile: TileIndex::from_base(5),
@@ -685,7 +688,7 @@ mod payment {
             .any(|r| r.new_act != 0)
     }
 
-    /// The storage table `s` with the payment's tables and the shared table the transfer
+    /// A storage table with the payment's tables and the shared table the transfer
     /// reads the feeder share through, and a payment by a fresh front
     /// record that last visited station 200. Station 200 always accepts cargo 0 and has no
     /// industry near.
@@ -693,9 +696,7 @@ mod payment {
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
-    pub(super) fn fixture(
-        s: &Services,
-    ) -> (
+    pub(super) fn fixture() -> (
         Services,
         *mut CargoPayment,
         *mut crate::vehicle_base::VehicleRecord,
@@ -782,7 +783,7 @@ mod payment {
             Services {
                 payment,
                 shared,
-                ..*s
+                ..services()
             },
             state,
             front,
@@ -807,19 +808,12 @@ fn stage_order_and_payment_getter_reentry() {
     let industries = crate::industry::record::fixture::TestIndustries::new();
     industries.add_at(9, |_| ());
     let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
-    let (service, state, front, _registry) = payment::fixture(&services());
+    let (service, state, front, _registry) = payment::fixture();
     let veh = list(true);
     let st = list(false);
     payment::LIST.set(veh);
-    let mut map = FlowStatMap::default();
-    for (origin, via) in [(10, 100), (11, 200), (12, 300)] {
-        map.emplace(
-            StationID::from_base(origin),
-            crate::cargo_flow::FlowStat::new(StationID::from_base(via), 1, false),
-        );
-    }
-    let flows = Box::into_raw(Box::new(map));
-    // SAFETY: `veh`, `st`, `flows`, `state`, and `front` are live allocations owned by this test until freed below.
+    let mut ge = flow_fixture([(10, 100), (11, 200), (12, 300)]);
+    // SAFETY: `veh`, `st`, `ge`, `state`, and `front` are live allocations owned by this test until freed below.
     unsafe {
         for first in [10, 11, 12] {
             keep(veh, cargo(8, first, 0));
@@ -830,7 +824,7 @@ fn stage_order_and_payment_getter_reentry() {
             current_station: StationID::from_base(200),
             next_station: &next,
             unload_type: OrderUnloadType::UnloadIfPossible,
-            ge: flows.cast(),
+            ge: &raw const ge,
             cargo: CargoType::from_base(0),
             payment: state,
             current_tile: TileIndex::from_base(5),
@@ -872,7 +866,7 @@ fn stage_order_and_payment_getter_reentry() {
         assert_eq!(((*state).route_profit, (*state).visual_profit), (3, 3));
         clean(veh);
         clean(st);
-        drop(Box::from_raw(flows));
+        GoodsEntry::clear_data(&raw mut ge);
         crate::cargo_payment::CARGO_PAYMENT_POOL.delete(state);
         crate::vehicle_base::openttd_rust_vehicle_record_delete(front);
     }
@@ -888,7 +882,7 @@ fn same_list_reroute_and_partial_packet_identity() {
     // SAFETY: each list, flow map, and packet is owned by this test and remains live until cleaned or freed.
     unsafe {
         for via in [10_u16, 90] {
-            let flows = flow_fixture(via);
+            let mut ge = flow_fixture([(10, via), (11, via)]);
             let st = list(false);
             append_to(st, station_cargo(8, 10, 0), 70);
             append_to(st, station_cargo(8, 11, 0), 70);
@@ -900,7 +894,7 @@ fn same_list_reroute_and_partial_packet_identity() {
                     station(st),
                     StationID::from_base(70),
                     StationID::Invalid,
-                    flows.cast()
+                    &raw const ge
                 ),
                 10
             );
@@ -912,7 +906,7 @@ fn same_list_reroute_and_partial_packet_identity() {
             assert_eq!(selected, 10);
             assert_eq!(fields(st).count, 16);
             clean(st);
-            drop(Box::from_raw(flows));
+            GoodsEntry::clear_data(&raw mut ge);
         }
         let veh = list(true);
         let original = cargo(8, 10, 0);
@@ -920,7 +914,7 @@ fn same_list_reroute_and_partial_packet_identity() {
         keep(veh, original);
         (*veh).fields.action_counts = [8, 0, 0, 0];
         let via = 90_u16;
-        let flows = flow_fixture(via);
+        let mut ge = flow_fixture([(10, via), (11, via)]);
         assert_eq!(
             VehicleCargoList::reroute(
                 vehicle(veh),
@@ -929,7 +923,7 @@ fn same_list_reroute_and_partial_packet_identity() {
                 vehicle(veh),
                 StationID::from_base(70),
                 StationID::Invalid,
-                flows.cast()
+                &raw const ge
             ),
             3
         );
@@ -937,7 +931,7 @@ fn same_list_reroute_and_partial_packet_identity() {
         assert_eq!(packet(nodes(veh)[0].cp).next_hop, 70);
         assert_eq!(fields(veh).action_counts, [8, 0, 0, 0]);
         clean(veh);
-        drop(Box::from_raw(flows));
+        GoodsEntry::clear_data(&raw mut ge);
     }
 }
 #[test]
@@ -990,7 +984,7 @@ fn merge_age_invalidation_and_pool_failure_fallback() {
 fn all_forced_unloading_selectors() {
     let _pool = packets();
     let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
-    let (s, state, front, _registry) = payment::fixture(&services());
+    let (s, state, front, _registry) = payment::fixture();
     for (unload_type, action) in [
         (OrderUnloadType::NoUnload, MoveToAction::MTA_KEEP),
         (OrderUnloadType::Unload, MoveToAction::MTA_DELIVER),
@@ -1006,7 +1000,7 @@ fn all_forced_unloading_selectors() {
                 current_station: StationID::from_base(200),
                 next_station: &[],
                 unload_type,
-                ge: std::ptr::null(),
+                ge: &GoodsEntry::default(),
                 cargo: CargoType::from_base(0),
                 payment: state,
                 current_tile: TileIndex::from_base(5),

@@ -125,7 +125,10 @@ def _write_cargo_reducer(out: Path) -> None:
     if validation_body.replace("\n\t", "\n\t\t") not in active_station:
         raise RuntimeError("Station-before-cargo validation body/order changed")
     guards = "if (collector.GE() == nullptr) return;\n\tif (!collector.GE()->HasData()) return;"
-    if guards not in active_station or guards not in station_source:
+    candidate_guards = guards.replace(
+        "collector.GE()->HasData()", "HasData(*collector.GE())"
+    )
+    if candidate_guards not in active_station or guards not in station_source:
         raise RuntimeError("Null goods / HasData guard order changed")
     cargo_signatures = (
         "class CargoCollector {",

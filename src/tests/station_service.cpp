@@ -48,7 +48,7 @@
 #include "../rust/vehicle_services_table.h"
 #include "station_spatial_fixture.hpp"
 #include "../core/kdtree.hpp"
-extern "C" void openttd_test_station_prepare(OpenTTDVehicle *, const OpenTTDStationServices *, const OpenTTDStationLoading *, const OpenTTDStationLinks *);
+extern "C" void openttd_test_station_prepare(OpenTTDVehicle *, const OpenTTDStationServices *, const OpenTTDStationLoading *);
 
 
 
@@ -205,26 +205,16 @@ TEST_CASE("Station service - goods state conversion reads canonical status")
 	}
 }
 
-struct StationLoadingProbe {
-	OpenTTDBaseStation *owner;
-	int goods;
-	bool staged = false;
-};
-static StationLoadingProbe *_station_loading_probe;
-
-TEST_CASE("Station service - direct prepare preserves native frames and same-owner reentry")
+TEST_CASE("Station service - direct prepare keeps cargo a station without goods data does not accept")
 {
 	std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> owner(openttd_rust_base_station_new(), openttd_rust_base_station_delete);
-	StationLoadingProbe probe{owner.get(), 0};
-	_station_loading_probe = &probe;
-	auto *cargo = &owner->goods[0];
-	cargo->status = GoodsEntry::State::Rating;
-	cargo->rating = 1;
+	owner->goods[0].status = GoodsEntry::State::Rating;
 	/* Only the services this vehicle reaches are set; the semantic harness
-	 * covers their order, this covers the goods entry and owner reentry. */
+	 * covers their order, this covers the record's goods entry and queue. */
 	OpenTTDStationServices services{};
 	/* The vehicle's station is the record at index 0 of a pool of its own. */
-	const RustPoolSlot slot{&probe, owner.get()};
+	int pool_shell = 0;
+	const RustPoolSlot slot{&pool_shell, owner.get()};
 	RustPoolDescriptor pool{};
 	pool.slots = {&slot, 1, 1};
 	pool.first_unused = 1;
@@ -232,31 +222,15 @@ TEST_CASE("Station service - direct prepare preserves native frames and same-own
 	OpenTTDSharedServices shared = GetRustSharedServices();
 	shared.station_pool = &pool_address;
 	services.shared = &shared;
-	OpenTTDStationLinks links{};
-	links.goods_entry = [](OpenTTDBaseStation *st, uint8_t cargo) noexcept -> const GoodsEntry * {
-		CHECK(st == _station_loading_probe->owner);
-		CHECK(cargo == 0);
-		return reinterpret_cast<const GoodsEntry *>(&_station_loading_probe->goods);
-	};
 	/* The vehicle's order state has no order list, so GetNextStoppingStation finds no station. */
 	OpenTTDOrdersLeaves leaves{};
 	static const OpenTTDOrdersLeaves *loading_leaves;
 	loading_leaves = &leaves;
 	OpenTTDVehicleServices vehicle{};
 	vehicle.orders = []() noexcept { return loading_leaves; };
-	/* The goods entry has no flows: `flow_map` is the seam at the stage's entry. */
-	OpenTTDCargoStorageServices storage = *CargoStorageServices();
-	storage.flow_map = [](const GoodsEntry *ge) noexcept -> OpenTTDCargoFlowMap * {
-		CHECK(static_cast<const void *>(ge) == &_station_loading_probe->goods);
-		CHECK(openttd_rust_station_queue_size(_station_loading_probe->owner) == 1);
-		openttd_test_station_modify_rating(_station_loading_probe->owner, 5);
-		CHECK(_station_loading_probe->owner->goods[0].rating == 6);
-		_station_loading_probe->staged = true;
-		return nullptr;
-	};
 	OpenTTDStationLoading loading{};
 	loading.vehicle = &vehicle;
-	loading.cargo = &storage;
+	loading.cargo = CargoStorageServices();
 	/* The default order unloads if possible; the vehicle has just finished loading elsewhere. */
 	const std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> record(openttd_rust_vehicle_record_new(nullptr, VEH_ROAD), openttd_rust_vehicle_record_delete);
 	record->last_station_visited = 0;
@@ -266,7 +240,7 @@ TEST_CASE("Station service - direct prepare preserves native frames and same-own
 	/* The vehicle's list holds one packet, kept since nothing accepts it. */
 	REQUIRE(CanAllocateCargoPacket());
 	openttd_rust_vehicle_cargo_list_append(record->cargo, NewCargoPacket(1, 0, StationID::Invalid(), INVALID_TILE, 0), VehicleCargoList::MTA_KEEP);
-	openttd_test_station_prepare(record.get(), &services, &loading, &links);
+	openttd_test_station_prepare(record.get(), &services, &loading);
 	/* PrepareUnload starts unloading at the first moment. */
 	CHECK(record->load_unload_ticks == 1);
 	/* It has not finished loading here, and with its packet kept there is nothing to unload. */
@@ -277,10 +251,8 @@ TEST_CASE("Station service - direct prepare preserves native frames and same-own
 	CHECK(record->cargo_payment->front == record.get());
 	openttd_rust_cargo_payment_delete(record->cargo_payment, &GetRustCargoServices());
 	CHECK(record->cargo_payment == nullptr);
-	CHECK(probe.staged);
-	CHECK(cargo->rating == 6);
+	CHECK(!HasData(owner->goods[0]));
 	CHECK(openttd_rust_station_queue_value(openttd_rust_station_queue_first(owner.get())) == record.get());
-	_station_loading_probe = nullptr;
 }
 
 TEST_CASE("Station service - stable aliases, ordered queue and replacement")
@@ -360,8 +332,8 @@ TEST_CASE("Station service - loading save staging retains partial and nested eff
 	queue.push_back(b);
 	nested.push_back(b);
 	{
-		RustStationLoadingQueueSaveScope save(&queue, false);
-		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(queue));
+		RustStationLoadingQueueSaveScope save(owner.get(), false);
+		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(*owner));
 		CHECK(*list == std::list<void *>{a->record, b->record});
 		list->clear();
 	}
@@ -369,8 +341,8 @@ TEST_CASE("Station service - loading save staging retains partial and nested eff
 	/* SlRefList clears storage and appends the next default entry before
 	 * reading its reference. A failure therefore retains that null entry. */
 	try {
-		RustStationLoadingQueueSaveScope load(&queue, true);
-		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(queue));
+		RustStationLoadingQueueSaveScope load(owner.get(), true);
+		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(*owner));
 		list->clear();
 		list->push_back(a->record);
 		list->emplace_back();
@@ -382,8 +354,8 @@ TEST_CASE("Station service - loading save staging retains partial and nested eff
 	{
 		OpenTTDVehicle *const reference = reinterpret_cast<OpenTTDVehicle *>(size_t{1});
 		openttd_rust_station_queue_push(nested_owner.get(), reference);
-		RustStationLoadingQueueSaveScope fix(&nested, true);
-		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(nested));
+		RustStationLoadingQueueSaveScope fix(nested_owner.get(), true);
+		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(*nested_owner));
 		CHECK(*list == std::list<void *>{b->record, reference});
 		list->pop_back();
 	}
@@ -391,18 +363,18 @@ TEST_CASE("Station service - loading save staging retains partial and nested eff
 	/* A later nested error keeps each fixed prefix and restores the outer
 	 * descriptor's context before it unwinds. */
 	try {
-		RustStationLoadingQueueSaveScope fix(&queue, true);
-		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(queue));
+		RustStationLoadingQueueSaveScope fix(owner.get(), true);
+		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(*owner));
 		list->front() = b->record;
 		try {
-			RustStationLoadingQueueSaveScope inner(&nested, true);
-			auto *inner_list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(nested));
+			RustStationLoadingQueueSaveScope inner(nested_owner.get(), true);
+			auto *inner_list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(*nested_owner));
 			inner_list->front() = a->record;
-			CHECK(RustStationLoadingQueueSaveScope::Address(queue) == list);
+			CHECK(RustStationLoadingQueueSaveScope::Address(*owner) == list);
 			throw 2;
 		} catch (int) {}
 		CHECK(nested.front() == a);
-		CHECK(RustStationLoadingQueueSaveScope::Address(queue) == list);
+		CHECK(RustStationLoadingQueueSaveScope::Address(*owner) == list);
 		throw 3;
 	} catch (int) {}
 	CHECK(std::vector<Vehicle *>(queue.begin(), queue.end()) == std::vector<Vehicle *>{b, nullptr});
@@ -434,7 +406,7 @@ TEST_CASE("Station service - indexed shells, retirement and pool reuse")
 	CHECK(st->Record().delete_ctr == 0);
 	CHECK(st->Record().goods[63].rating == 175);
 	CHECK(st->Record().goods[63].amount_fract == 0);
-	CHECK(st->loading_vehicles.empty());
+	CHECK(GetStationLoadingVehicles(st).empty());
 	CHECK(st->Record().time_since_load == 255);
 	auto *indexed = new (StationID(17)) Station(TileIndex(2));
 	CHECK(indexed->index == StationID(17));

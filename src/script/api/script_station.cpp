@@ -52,10 +52,10 @@ template <bool Tfrom, bool Tvia>
 		return -1;
 	}
 
-	const ::GoodsEntry &goods = ::Station::Get(station_id)->goods[cargo_type];
-	if (!goods.HasData()) return 0;
+	const OpenTTDGoodsEntry &goods = ::Station::Get(station_id)->Record().goods[cargo_type];
+	if (!HasData(goods)) return 0;
 
-	const StationCargoList &cargo_list = goods.GetData().cargo;
+	const StationCargoList cargo_list = GetCargo(goods);
 	if (!Tfrom && !Tvia) return cargo_list.TotalCount();
 
 	auto packets = cargo_list.Packets();
@@ -104,10 +104,10 @@ template <bool Tfrom, bool Tvia>
 		return -1;
 	}
 
-	const ::GoodsEntry &goods = ::Station::Get(station_id)->goods[cargo_type];
-	if (!goods.HasData()) return 0;
+	const OpenTTDGoodsEntry &goods = ::Station::Get(station_id)->Record().goods[cargo_type];
+	if (!HasData(goods)) return 0;
 
-	const FlowStatMap &flows = goods.GetData().flows;
+	const FlowStatMap flows = GetFlows(goods);
 	if (Tfrom) {
 		return Tvia ? flows.GetFlowFromVia(from_station_id, via_station_id) :
 					  flows.GetFlowFrom(from_station_id);

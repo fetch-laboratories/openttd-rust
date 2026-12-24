@@ -38,7 +38,7 @@ use crate::script_event_types::ScriptEvent;
 use crate::services::Services as SharedServices;
 use crate::services_assert::{native_assert, not_reached};
 use crate::ship_control::{Ship, Tables, update_cache};
-use crate::station_base::{goods_link_graph, goods_node};
+use crate::station_base::{GoodsEntry, goods_link_graph, goods_node};
 use crate::station_service::{Links, Loading, World, has_rating, prepare_unload};
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationID;
@@ -795,7 +795,10 @@ pub(crate) fn cancel_reservation(
         if unsafe { (*cargo).action_count(MoveToAction::MTA_LOAD) } > 0 {
             witness::hit(witness::VISITS_RESERVATION);
             debug!(misc, 1, "cancelling cargo reservation");
-            let dest = (s.links.get_or_create_data_cargo)(st, v.cargo_type().base());
+            let dest = GoodsEntry::get_or_create_cargo(crate::base_station_base::goods(
+                st,
+                v.cargo_type(),
+            ));
             // SAFETY: The vehicle's and the station's live lists and the static cargo table.
             unsafe {
                 crate::cargo_storage::VehicleCargoList::return_(
@@ -932,7 +935,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
         );
     }
 
-    prepare_unload(v, s.station, s.loading, s.links);
+    prepare_unload(v, s.station, s.loading);
 
     let index = WindowNumber::from(v.index());
     set_window_dirty(
@@ -950,7 +953,11 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
         WindowNumber::from(v.last_station_visited()),
     );
 
-    (s.station.mark_tiles)(s.station_base(v.last_station_visited()), true);
+    crate::station_base::mark_tiles_dirty(
+        s.station.shared(),
+        s.station_base(v.last_station_visited()),
+        true,
+    );
     v.set_cur_speed(0);
     (s.maintenance().mark_dirty)(v);
 }
