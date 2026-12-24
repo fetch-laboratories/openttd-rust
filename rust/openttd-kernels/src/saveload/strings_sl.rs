@@ -24,7 +24,6 @@ use crate::table::strings::{
     STR_SV_AIRCRAFT_NAME, STR_SV_EMPTY, STR_SV_ROAD_VEHICLE_NAME, STR_SV_SHIP_NAME, STR_SV_STNAME,
     STR_SV_TRAIN_NAME, STR_SV_UNNAMED,
 };
-use std::ffi::c_void;
 
 /// The number of custom strings stored in old savegames.
 const NUM_OLD_STRINGS: usize = 512;
@@ -188,19 +187,6 @@ impl RustChunkHandler for NameChunkHandler {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_old_string_remap(s: u32) -> u32 {
     remap_old_string_id(StringID::from_base(s)).base()
-}
-
-/// `CopyFromOldName`: `assign(result, data, length)` stores the clone of the custom name
-/// `id` into the caller's `std::string` at `result`.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_old_name_copy(
-    id: u32,
-    result: *mut c_void,
-    assign: extern "C" fn(result: *mut c_void, data: *const u8, length: usize),
-) {
-    let name = copy_from_old_name(StringID::from_base(id));
-    assign(result, name.as_ptr(), name.len());
 }
 
 /// `name = CopyFromOldName(id)` of a Rust record's `name`.

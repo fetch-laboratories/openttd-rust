@@ -223,13 +223,13 @@ impl SaveLoadVersion {
     /// 2.0         0.3.0
     const SLV_2: Self = Self(2);
     /// 3.x         lost
-    const SLV_3: Self = Self(3);
+    pub(crate) const SLV_3: Self = Self(3);
     /// 4.0     1
     /// 4.1   122 0.3.3, 0.3.4
     /// 4.2  1222 0.3.5
     /// 4.3  1417
     /// 4.4  1426
-    const SLV_4: Self = Self(4);
+    pub(crate) const SLV_4: Self = Self(4);
     /// 5.0  1429
     /// 5.1  1440
     /// 5.2  1525 0.3.6
