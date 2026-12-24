@@ -21,7 +21,7 @@ use crate::clear_map::{
 };
 use crate::company_type::CompanyID;
 use crate::direction_type::DiagDirection;
-use crate::follow_track::{CFollowTrackT as State, get_speed_limit};
+use crate::follow_track::CFollowTrackT as State;
 use crate::genworld::GWAbortProc;
 use crate::heightmap::Input as HeightmapInput;
 use crate::landscape_generation::{Frame as GenerationFrame, GenerationServices};
@@ -31,7 +31,6 @@ use crate::pbs::Pbs;
 use crate::rail_type::RailTypes;
 use crate::road_type::RoadBits;
 use crate::services::Services;
-use crate::station::{get_platform_length, get_platform_length_in_direction};
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::Trackdir;
 use crate::transport_type::TransportType;
@@ -295,43 +294,6 @@ pub unsafe extern "C" fn openttd_test_follower_mask(
     let state = unsafe { &mut *state };
     let masked = state.mask_reserved_tracks(Pbs::acquire(unsafe { &*s }));
     follower_output(state, masked)
-}
-/// `CFollowTrackT::GetSpeedLimit` on `tile`, with no minimum speed requested.
-/// # Safety
-/// `v` is null or a live vehicle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_follower_speed(
-    s: *const Services,
-    mode: u8,
-    v: *mut VehicleRecord,
-    tile: u32,
-) -> i32 {
-    get_speed_limit(
-        &World::new(unsafe { &*s }),
-        TransportType::from_underlying(mode),
-        std::ptr::NonNull::new(v).map(VehicleRef),
-        TileIndex::from_base(tile),
-        None,
-    )
-}
-
-/// `Station::GetPlatformLength(TileIndex, DiagDirection)` when `directional`,
-/// else `Station::GetPlatformLength(TileIndex)`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_platform_length(
-    s: *const Services,
-    station: *mut BaseStation,
-    tile: u32,
-    dir: u8,
-    directional: bool,
-) -> u32 {
-    let world = World::new(unsafe { &*s });
-    let tile = TileIndex::from_base(tile);
-    if directional {
-        get_platform_length_in_direction(&world, tile, DiagDirection::from_underlying(dir))
-    } else {
-        get_platform_length(&world, station, tile)
-    }
 }
 
 /// `GenerateWorldSetAbortCallback`, for fixtures that replace the registered cleanup.
@@ -723,15 +685,6 @@ pub unsafe extern "C" fn openttd_test_engine_sprites_clear(
 ) {
     *destination = crate::industrytype::NativeVec::new();
 }
-/// Empties an engine's wagon overrides.
-/// # Safety
-/// No view of the overrides' engine lists outlives the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_engine_overrides_clear(
-    destination: &mut crate::industrytype::NativeVec<crate::engine::bindings::WagonOverride>,
-) {
-    *destination = crate::industrytype::NativeVec::new();
-}
 /// Replaces a vector of plain elements of `size` bytes aligned to `align`, such as an engine's
 /// badges, a fixture file's labels or a sprite group's groups, adjusts or ranges, with `count`
 /// elements from `items`.
@@ -828,29 +781,6 @@ pub extern "C" fn openttd_test_engine_sprite(
     crate::vehicle::EngineRef::of(engine)
         .grf_prop()
         .set_sprite_group(crate::cargo_type::CargoType::from_base(cargo), group);
-}
-/// `SetWagonOverrideSprites` of the live engine record `engine`.
-/// # Safety
-/// `ids` is readable for `count` ids.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_engine_override(
-    engine: *const crate::engine::Lifecycle,
-    cargo: u8,
-    group: *const crate::newgrf_spritegroup::SpriteGroup,
-    ids: *const crate::engine_type::EngineID,
-    count: usize,
-) {
-    let ids = if count == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(ids, count) }
-    };
-    crate::engine::bindings::set_wagon_override_sprites(
-        crate::vehicle::EngineRef::of(engine),
-        crate::cargo_type::CargoType::from_base(cargo),
-        group,
-        ids,
-    );
 }
 
 /// `HouseSpec::Specs().resize(count)` for a fixture: new slots are `HouseSpec{}`.

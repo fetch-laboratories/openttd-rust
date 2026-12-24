@@ -224,7 +224,7 @@ crate::base_bitset_type::impl_enum_bitset!(TownActions, TownAction, u8; EMPTY, s
 use crate::game_state::GameState;
 use crate::raw_field::{read_field, write_field};
 use crate::table::strings::STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS;
-pub(crate) use record::{SuppliedCargo, SuppliedHistory, TOWN_POOL, Town, index};
+pub(crate) use record::{SuppliedCargo, SuppliedHistory, TOWN_POOL, Town, index, is_valid_id};
 use std::{cell::OnceCell, ffi::c_void};
 
 /// `t->received[effect].new_act += amount` (`economy.cpp`'s `DeliverGoods`).

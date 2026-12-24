@@ -117,6 +117,14 @@ pub(crate) const TEST_TABLE: Services = Services {
     reload_newgrf_data: crate::test_tables::unreachable0,
 };
 
+#[cfg(test)]
+impl Services {
+    /// This table over the shared table `shared`, for tests outside this module.
+    pub(crate) const fn with_shared(self, shared: *const Shared) -> Self {
+        Self { shared, ..self }
+    }
+}
+
 /* EngineOverrideManager (engine.cpp) */
 
 /// `EngineIDMapping`, C++'s declaration in `engine_base.h`.

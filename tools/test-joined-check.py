@@ -11,6 +11,8 @@ from unittest.mock import patch
 
 import joined_check
 
+import migration
+
 # Fails as rustc does on a file that uses a name no file defines.
 CARGO = """
 import os, pathlib, sys
@@ -37,6 +39,9 @@ class JoinedCheckTests(unittest.TestCase):
         command = (sys.executable, "-c", CARGO)
         self.enterContext(patch.object(joined_check, "COMMAND", command))
         self.printed = self.enterContext(patch("builtins.print"))
+        # It would raise the CPU weight of the agent that runs the tests.
+        weighted = patch.object(joined_check.validation_execution, "weighted")
+        self.weighted = self.enterContext(weighted)
 
     def git(self, *arguments: str) -> str:
         command = ["git", *arguments]
@@ -75,6 +80,8 @@ class JoinedCheckTests(unittest.TestCase):
         self.assertEqual(reason.count("rust/b.rs:1:5: error[E0432]"), 5)
         self.assertNotIn("a line of detail", reason)
         self.assertIn(str(self.local / "enqueue-check/check.log"), reason)
+        slots = migration.COMMON_LOCAL / migration.BUILD_SLOTS
+        self.weighted.assert_called_once_with(slots)
         # The kept checkout follows the next tree, past a killed run's leftovers.
         (self.local / "enqueue-check/index.lock").touch()
         self.assertIsNone(self.refusal(uses, other))

@@ -13,6 +13,7 @@
 #include "script_list.hpp"
 
 #include "../../newgrf_object.h"
+#include "../../rust/script_company_ffi.h"
 
 /**
  * Class that handles all object-type related functions.
@@ -25,7 +26,7 @@ public:
 	 * @param object_type The type to check.
 	 * @return True if and only if the object-type is valid.
 	 */
-	static bool IsValidObjectType(ObjectType object_type);
+	static bool IsValidObjectType(ObjectType object_type) { return openttd_rust_script_object_type_is_valid(object_type) != 0; }
 
 	/**
 	 * Get the name of an object-type.
@@ -41,7 +42,7 @@ public:
 	 * @pre IsValidObjectType(object_type).
 	 * @return The number of views for an object.
 	 */
-	static SQInteger GetViews(ObjectType object_type);
+	static SQInteger GetViews(ObjectType object_type) { return openttd_rust_script_object_type_views(object_type); }
 
 	/**
 	 * Build an object of the specified type.
@@ -60,7 +61,7 @@ public:
 	 * @pre 0x00 <= grf_local_id < NUM_OBJECTS_PER_GRF.
 	 * @return the object-type ID, local to the current game (this diverges from the grf_local_id).
 	 */
-	static ObjectType ResolveNewGRFID(SQInteger grfid, SQInteger grf_local_id);
+	static ObjectType ResolveNewGRFID(SQInteger grfid, SQInteger grf_local_id) { return openttd_rust_script_object_type_resolve_newgrf_id(grfid, grf_local_id); }
 };
 
 #endif /* SCRIPT_OBJECTTYPE_HPP */

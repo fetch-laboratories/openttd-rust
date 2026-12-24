@@ -53,7 +53,6 @@ void openttd_rust_cargo_list_rebuild(OpenTTDCargoList *);
 uint16_t openttd_rust_cargo_list_first(const OpenTTDCargoList *);
 void openttd_rust_vehicle_cargo_list_append(OpenTTDCargoList *, CargoPacket *, uint8_t);
 void openttd_rust_station_cargo_list_append(OpenTTDCargoList *, CargoPacket *, uint16_t);
-uint32_t openttd_rust_vehicle_cargo_list_truncate(OpenTTDCargoList *, uint32_t);
 uint32_t openttd_rust_station_cargo_list_truncate(OpenTTDCargoList *, const OpenTTDCargoStorageServices *, uint32_t);
 /* For the orders console only: StationCargoList::Reserve over `length` station IDs. */
 uint32_t openttd_rust_station_cargo_list_reserve(OpenTTDCargoList *, const OpenTTDCargoStorageServices *, uint32_t, OpenTTDCargoList *, const uint16_t *, size_t, uint32_t);

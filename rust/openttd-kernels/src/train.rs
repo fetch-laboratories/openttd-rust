@@ -4316,17 +4316,6 @@ pub unsafe extern "C" fn openttd_rust_train_current_max_speed(
 ) -> i32 {
     entry_game!(leaves, services).get_current_max_speed(v)
 }
-/// `Train::UpdateSpeed`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_update_speed(
-    v: Handle,
-    leaves: *const Leaves,
-    services: *const Services,
-) -> i32 {
-    entry_game!(leaves, services).update_speed(v)
-}
 /// `Train::Tick`, for the scheduler's dispatch over a live train.
 pub(crate) fn tick(id: Handle, leaves: &Leaves, services: &Services) -> bool {
     Game::new(leaves, services).tick(id)

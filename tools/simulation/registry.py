@@ -127,8 +127,6 @@ SHARED_HOOKS: dict[str, tuple[Hook, ...]] = {
     "play_saves": ("game_environment", "check"),
     # engine inputs of economy, fleet and stations; candidate engine crossings
     "engines": ("game_environment", "prepare", "check"),
-    # effects-emission* fleets
-    "fleet": ("prepare",),
     # unnamed controller setup inputs; disaster and play-save witnesses
     "aircraft": ("install", "game_args", "game_environment", "check"),
     # cargo storage, industry and station economies; engine monitors

@@ -769,7 +769,7 @@ class EnqueueWorld:
     """Recorded answers for enqueue on PR 170: quick (its Quick check run),
     requested (its one dispatched run) or dispatched (several) or pages (pages of
     them), labeled (label runs), queue (merge-group runs), ejected (the head they
-    tested), behind and base_files (the base's lead), commits and total (the
+    tested), commits and total (the
     comparison), files (the PR's), recorded and recorded_jobs (the run a request
     record names), retry, entry and armed (the queue's answer), records and
     comments (cleanup records and the discussion)."""
@@ -783,8 +783,6 @@ class EnqueueWorld:
     labeled: list[ci_log.Run] = field(default_factory=list)
     queue: list[ci.QueueRun] = field(default_factory=list)
     ejected: str = HEAD
-    behind: int = 0
-    base_files: list[dict[str, str]] = field(default_factory=list)
     commits: list[str] = field(default_factory=lambda: [HEAD])
     total: int | None = None
     files: list[dict[str, str]] = field(
@@ -914,7 +912,6 @@ class EnqueueHarness:
         if dispatched is None:
             dispatched = [requested] if requested else []
         compare = {
-            "behind_by": world.behind,
             "commits": world.rows
             if world.rows is not None
             else [{"sha": sha} for sha in world.commits],
@@ -937,7 +934,6 @@ class EnqueueHarness:
             "event=merge_group": {"workflow_runs": world.queue},
             f"commits/{MERGE}": {"parents": [{"sha": PARENT}, {"sha": world.ejected}]},
             f"compare/rust-migration...{HEAD}": compare,
-            f"compare/{HEAD}...rust-migration": {"files": world.base_files},
             "actions/runs/9": world.recorded,
             "actions/runs/3": world.named,
         }

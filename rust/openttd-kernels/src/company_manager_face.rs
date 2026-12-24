@@ -234,7 +234,7 @@ fn scale_all_company_manager_face_bits(cmf: &mut CompanyManagerFace, vars: &'sta
 /// Make a random new face without changing the face style. `cmf` is the company manager's
 /// face to write the bits to, `vars` the face variables and `randomizer` the source of
 /// random to use for creating the manager face.
-fn randomise_company_manager_face_bits(
+pub(crate) fn randomise_company_manager_face_bits(
     cmf: &mut CompanyManagerFace,
     vars: &'static [FaceVar],
     randomizer: &mut Randomizer,
@@ -379,17 +379,6 @@ pub extern "C" fn openttd_rust_face_active(cmf: &CompanyManagerFace, vars: FaceV
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 pub extern "C" fn openttd_rust_face_scale(cmf: &mut CompanyManagerFace, vars: FaceVars) {
     scale_all_company_manager_face_bits(cmf, vars.vars());
-}
-
-/// `RandomiseCompanyManagerFaceBits`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-pub extern "C" fn openttd_rust_face_random_bits(
-    cmf: &mut CompanyManagerFace,
-    vars: FaceVars,
-    randomizer: &mut Randomizer,
-) {
-    randomise_company_manager_face_bits(cmf, vars.vars(), randomizer);
 }
 
 /// `SetCompanyManagerFaceStyle`.
