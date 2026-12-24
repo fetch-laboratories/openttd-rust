@@ -272,8 +272,6 @@ pub struct Services {
     /// `ApplyFoundationToSlope`, returning the height added and the modified slope.
     pub apply_foundation:
         extern "C" fn(crate::slope_type::Foundation, crate::slope_type::Slope) -> FoundationSlope,
-    /// `GetBridgeSpec(GetBridgeType(tile))->speed`.
-    pub bridge_speed: extern "C" fn(u32) -> u16,
     /// `ClearBridgeMiddle`.
     pub clear_bridge_middle: extern "C" fn(u32),
     /// `GetDepotIndex`.
@@ -347,49 +345,6 @@ pub struct Services {
     // NewGRF files and callbacks.
     /// `badges = std::vector<BadgeID>(ids, ids + count)`: a spec's native badge list assigned the list `ReadBadgeList` returned.
     pub badge_list_assign: extern "C" fn(*mut crate::newgrf_specs::BadgeList, *const u32, usize),
-    /// `BridgeSpec::ctrl_flags`.
-    pub bridge_spec_ctrl_flags: extern "C" fn(*const crate::bridge::BridgeSpec) -> u8,
-    /// `&_bridge[id]`, unchecked.
-    pub bridge_spec_get: extern "C" fn(u32) -> *mut crate::bridge::BridgeSpec,
-    /// `&BridgeSpec::material`, which a string mapping stores to.
-    pub bridge_spec_material:
-        extern "C" fn(*mut crate::bridge::BridgeSpec) -> *mut crate::strings_type::StringID,
-    /// Store `BridgeSpec::avail_year`.
-    pub bridge_spec_set_avail_year: extern "C" fn(*mut crate::bridge::BridgeSpec, i32),
-    /// Store `BridgeSpec::ctrl_flags`.
-    pub bridge_spec_set_ctrl_flags: extern "C" fn(*mut crate::bridge::BridgeSpec, u8),
-    /// Store `BridgeSpec::flags`.
-    pub bridge_spec_set_flags: extern "C" fn(*mut crate::bridge::BridgeSpec, u8),
-    /// Store `BridgeSpec::max_length`.
-    pub bridge_spec_set_max_length: extern "C" fn(*mut crate::bridge::BridgeSpec, u16),
-    /// Store `BridgeSpec::min_length`.
-    pub bridge_spec_set_min_length: extern "C" fn(*mut crate::bridge::BridgeSpec, u8),
-    /// Store `BridgeSpec::pillar_flags[piece][axis]`.
-    pub bridge_spec_set_pillar_flags:
-        extern "C" fn(*mut crate::bridge::BridgeSpec, usize, crate::direction_type::Axis, u8),
-    /// Store `BridgeSpec::price`.
-    pub bridge_spec_set_price: extern "C" fn(*mut crate::bridge::BridgeSpec, u16),
-    /// Store `BridgeSpec::speed`.
-    pub bridge_spec_set_speed: extern "C" fn(*mut crate::bridge::BridgeSpec, u16),
-    /// `BridgeSpec::sprite_table[piece].empty()`.
-    pub bridge_spec_sprite_table_empty:
-        extern "C" fn(*const crate::bridge::BridgeSpec, usize) -> bool,
-    /// `&BridgeSpec::sprite_table[piece][sprite]`, live until the table is resized.
-    pub bridge_spec_sprite_table_entry: extern "C" fn(
-        *mut crate::bridge::BridgeSpec,
-        usize,
-        usize,
-    ) -> *mut crate::gfx_type::PalSpriteID,
-    /// `BridgeSpec::sprite_table[piece].resize(size)`.
-    pub bridge_spec_sprite_table_piece_resize:
-        extern "C" fn(*mut crate::bridge::BridgeSpec, usize, usize),
-    /// `BridgeSpec::sprite_table.resize(size)`.
-    pub bridge_spec_sprite_table_resize: extern "C" fn(*mut crate::bridge::BridgeSpec, usize),
-    /// `BridgeSpec::sprite_table.size()`.
-    pub bridge_spec_sprite_table_size: extern "C" fn(*const crate::bridge::BridgeSpec) -> usize,
-    /// `&BridgeSpec::transport_name[index]`, which a string mapping stores to.
-    pub bridge_spec_transport_name:
-        extern "C" fn(*mut crate::bridge::BridgeSpec, usize) -> *mut crate::strings_type::StringID,
     /// `_currency_specs[index].code.clear()`.
     pub currency_spec_code_clear: extern "C" fn(usize),
     /// Store `_currency_specs[index].name`.
@@ -635,7 +590,6 @@ crate::abi::layouts! {
         tick_counter,
         // Map reads and writes.
         apply_foundation,
-        bridge_speed,
         clear_bridge_middle,
         depot_index,
         industry_gfx,
@@ -673,23 +627,6 @@ crate::abi::layouts! {
         vehicle_next,
         // NewGRF files and callbacks.
         badge_list_assign,
-        bridge_spec_ctrl_flags,
-        bridge_spec_get,
-        bridge_spec_material,
-        bridge_spec_set_avail_year,
-        bridge_spec_set_ctrl_flags,
-        bridge_spec_set_flags,
-        bridge_spec_set_max_length,
-        bridge_spec_set_min_length,
-        bridge_spec_set_pillar_flags,
-        bridge_spec_set_price,
-        bridge_spec_set_speed,
-        bridge_spec_sprite_table_empty,
-        bridge_spec_sprite_table_entry,
-        bridge_spec_sprite_table_piece_resize,
-        bridge_spec_sprite_table_resize,
-        bridge_spec_sprite_table_size,
-        bridge_spec_transport_name,
         currency_spec_code_clear,
         currency_spec_set_name,
         currency_spec_set_prefix,
@@ -827,7 +764,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         tick_counter: tick0,
         // Map reads and writes.
         apply_foundation,
-        bridge_speed: short,
         clear_bridge_middle: tile,
         depot_index: short,
         industry_gfx: crate::test_tables::unreachable1,
@@ -865,23 +801,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.
         badge_list_assign: crate::test_tables::unreachable3,
-        bridge_spec_ctrl_flags: crate::test_tables::unreachable1,
-        bridge_spec_get: crate::test_tables::unreachable1,
-        bridge_spec_material: crate::test_tables::unreachable1,
-        bridge_spec_set_avail_year: crate::test_tables::unreachable2,
-        bridge_spec_set_ctrl_flags: crate::test_tables::unreachable2,
-        bridge_spec_set_flags: crate::test_tables::unreachable2,
-        bridge_spec_set_max_length: crate::test_tables::unreachable2,
-        bridge_spec_set_min_length: crate::test_tables::unreachable2,
-        bridge_spec_set_pillar_flags: crate::test_tables::unreachable4,
-        bridge_spec_set_price: crate::test_tables::unreachable2,
-        bridge_spec_set_speed: crate::test_tables::unreachable2,
-        bridge_spec_sprite_table_empty: crate::test_tables::unreachable2,
-        bridge_spec_sprite_table_entry: crate::test_tables::unreachable3,
-        bridge_spec_sprite_table_piece_resize: crate::test_tables::unreachable3,
-        bridge_spec_sprite_table_resize: crate::test_tables::unreachable2,
-        bridge_spec_sprite_table_size: crate::test_tables::unreachable1,
-        bridge_spec_transport_name: crate::test_tables::unreachable2,
         currency_spec_code_clear: crate::test_tables::unreachable1,
         currency_spec_set_name: crate::test_tables::unreachable2,
         currency_spec_set_prefix: crate::test_tables::unreachable3,

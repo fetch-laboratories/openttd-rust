@@ -494,6 +494,22 @@ static void PriceRecords(const char *phase)
 	for (RoadType rt : none->tramtype_map) maps += fmt::format(" {}", to_underlying(rt));
 	fmt::print(stderr, "LOADING price {} defaults {} {}{}\n", phase, none->traininfo_vehicle_pitch, none->traininfo_vehicle_width, maps);
 }
+/** Every bridge specification: the defaults, and what Action 0 changes in them until ResetBridges. */
+static void BridgeRecords(const char *phase)
+{
+	for (uint i = 0; i < MAX_BRIDGES; i++) {
+		const BridgeSpec &b = _bridge[i];
+		std::string pillars;
+		for (const auto &piece : b.pillar_flags) pillars += fmt::format(" {}/{}", piece[AXIS_X].base(), piece[AXIS_Y].base());
+		std::string tables;
+		for (const auto &piece : b.sprite_table) {
+			uint64_t digest = piece.size();
+			for (const PalSpriteID &sprite : piece) digest = digest * 1000003 + sprite.sprite * 65537 + sprite.pal;
+			tables += fmt::format(" {}:{:X}", piece.size(), digest);
+		}
+		fmt::print(stderr, "LOADING act0 {} bridge {} {} {} {} {} {} {} {} {} {} {} gui {} {} pillars{} tables{}\n", phase, i, b.avail_year, b.min_length, b.max_length, b.price, b.speed, b.material, b.transport_name[0], b.transport_name[1], b.flags, b.ctrl_flags.base(), b.sprite, b.pal, pillars, tables);
+	}
+}
 /** Action 0's records, which saves omit or which outlive a disabled file: each file's status and error, its own tables, and the bridges, cargoes, currencies, objects, badges and sounds the fixtures write. */
 static void Action0Records(const char *phase)
 {
@@ -520,18 +536,7 @@ static void Action0Records(const char *phase)
 		}
 		fmt::print(stderr, "LOADING act0 {} file {} {} {} {} {} {} {} {} {} {} canals{} languages{} badges{}\n", phase, id, file->price_base_multipliers[70], BadgeIDs(file->badge_list), Labels(file->cargo_list), file->cargo_list_is_fallback, Labels(file->railtype_list), Labels(file->roadtype_list), Labels(file->tramtype_list), file->sound_offset, file->num_sounds, canals, languages, badge_map);
 	}
-	for (uint i = 0; i < 5; i++) {
-		const BridgeSpec &b = _bridge[i];
-		std::string pillars;
-		for (const auto &piece : b.pillar_flags) pillars += fmt::format(" {}/{}", piece[AXIS_X].base(), piece[AXIS_Y].base());
-		std::string tables;
-		for (const auto &piece : b.sprite_table) {
-			uint64_t digest = piece.size();
-			for (const PalSpriteID &sprite : piece) digest = digest * 1000003 + sprite.sprite * 65537 + sprite.pal;
-			tables += fmt::format(" {}:{:X}", piece.size(), digest);
-		}
-		fmt::print(stderr, "LOADING act0 {} bridge {} {} {} {} {} {} {} {} {} {} {} pillars{} tables{}\n", phase, i, b.avail_year, b.min_length, b.max_length, b.price, b.speed, b.material, b.transport_name[0], b.transport_name[1], b.flags, b.ctrl_flags.base(), pillars, tables);
-	}
+	BridgeRecords(phase);
 	for (uint i = 58; i < NUM_CARGO; i++) {
 		const CargoSpec *cs = CargoSpec::Get(i);
 		fmt::print(stderr, "LOADING act0 {} cargo {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {:08X} {} {} {} {} {} {} {} {}\n", phase, i, cs->bitnum, cs->name, cs->name_single, cs->units_volume, cs->quantifier, cs->abbrev, cs->sprite, cs->weight, cs->transit_periods[0], cs->transit_periods[1], cs->initial_payment, cs->rating_colour.p, cs->legend_colour.p, cs->is_freight, cs->classes.base(), cs->label.base(), cs->town_acceptance_effect, cs->callback_mask.base(), cs->multiplier, cs->town_production_effect, cs->town_production_multiplier, cs->grffile == nullptr ? 0 : cs->grffile->grfid, HasBit(_cargo_mask, i), cs->IsValid());
@@ -816,6 +821,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	SeasonalSnow("first", true);
 	ResetNewGRFData();
 	SeasonalSnow("reset", false);
+	BridgeRecords("reset");
 	ReloadNewGRFData();
 	SeasonalSnow("reconstructed", true);
 	Inspect(false);

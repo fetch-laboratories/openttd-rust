@@ -137,7 +137,6 @@ static bool Shared_road_powered(uint8_t from, uint8_t to) noexcept { return HasP
 static void SharedSetTropicZone(uint32_t tile, uint8_t zone) noexcept { SetTropicZone(TileIndex{tile}, static_cast<TropicZone>(zone)); }
 
 static uint16_t MapSvcDepotIndex(uint32_t tile) noexcept { return GetDepotIndex(TileIndex(tile)).base(); }
-static uint16_t MapSvcBridgeSpeed(uint32_t tile) noexcept { return RustBridgeSpecSpeed(RustBridgeType(tile)); }
 
 static bool Shared_tile_valid(uint32_t tile) noexcept { return IsValidTile(TileIndex{tile}); }
 static int32_t Shared_tile_max_z(uint32_t tile) noexcept { return OpenTTDTileMaxZ(TileIndex{tile}); }
@@ -193,7 +192,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.tick_counter = openttd_orders_tick_counter,
 	/* Map reads and writes. */
 	.apply_foundation = RustApplyFoundation,
-	.bridge_speed = MapSvcBridgeSpeed,
 	.clear_bridge_middle = RustClearBridgeMiddle,
 	.depot_index = MapSvcDepotIndex,
 	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
@@ -231,23 +229,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.vehicle_next = RustNextVehicle,
 	/* NewGRF files and callbacks. */
 	.badge_list_assign = [](std::vector<BadgeID> *badges, const BadgeID *ids, size_t count) noexcept { /* An empty Rust list hands over a dangling pointer: form no range from it. */ if (count == 0) { badges->clear(); } else { badges->assign(ids, ids + count); } },
-	.bridge_spec_ctrl_flags = [](const BridgeSpec *bridge) noexcept { return bridge->ctrl_flags.base(); },
-	.bridge_spec_get = [](uint32_t id) noexcept { return &_bridge[id]; },
-	.bridge_spec_material = [](BridgeSpec *bridge) noexcept { return &bridge->material; },
-	.bridge_spec_set_avail_year = [](BridgeSpec *bridge, int32_t avail_year) noexcept { bridge->avail_year = TimerGameCalendar::Year{avail_year}; },
-	.bridge_spec_set_ctrl_flags = [](BridgeSpec *bridge, uint8_t ctrl_flags) noexcept { bridge->ctrl_flags = BridgeSpec::ControlFlags{ctrl_flags}; },
-	.bridge_spec_set_flags = [](BridgeSpec *bridge, uint8_t flags) noexcept { bridge->flags = flags; },
-	.bridge_spec_set_max_length = [](BridgeSpec *bridge, uint16_t max_length) noexcept { bridge->max_length = max_length; },
-	.bridge_spec_set_min_length = [](BridgeSpec *bridge, uint8_t min_length) noexcept { bridge->min_length = min_length; },
-	.bridge_spec_set_pillar_flags = [](BridgeSpec *bridge, size_t piece, Axis axis, uint8_t flags) noexcept { bridge->pillar_flags[piece][axis] = BridgePillarFlags{flags}; },
-	.bridge_spec_set_price = [](BridgeSpec *bridge, uint16_t price) noexcept { bridge->price = price; },
-	.bridge_spec_set_speed = [](BridgeSpec *bridge, uint16_t speed) noexcept { bridge->speed = speed; },
-	.bridge_spec_sprite_table_empty = [](const BridgeSpec *bridge, size_t piece) noexcept { return bridge->sprite_table[piece].empty(); },
-	.bridge_spec_sprite_table_entry = [](BridgeSpec *bridge, size_t piece, size_t sprite) noexcept { return &bridge->sprite_table[piece][sprite]; },
-	.bridge_spec_sprite_table_piece_resize = [](BridgeSpec *bridge, size_t piece, size_t size) noexcept { bridge->sprite_table[piece].resize(size); },
-	.bridge_spec_sprite_table_resize = [](BridgeSpec *bridge, size_t size) noexcept { bridge->sprite_table.resize(size); },
-	.bridge_spec_sprite_table_size = [](const BridgeSpec *bridge) noexcept { return bridge->sprite_table.size(); },
-	.bridge_spec_transport_name = [](BridgeSpec *bridge, size_t index) noexcept { return &bridge->transport_name[index]; },
 	.currency_spec_code_clear = [](size_t index) noexcept { _currency_specs[index].code.clear(); },
 	.currency_spec_set_name = [](size_t index, StringID name) noexcept { _currency_specs[index].name = name; },
 	.currency_spec_set_prefix = [](size_t index, const uint8_t *data, size_t size) noexcept { _currency_specs[index].prefix.assign(reinterpret_cast<const char *>(data), size); },
