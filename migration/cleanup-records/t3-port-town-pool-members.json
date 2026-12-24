@@ -26,7 +26,7 @@
   },
   {
     "kind": "suppression",
-    "tool": "clippy",
+    "tool": "rust",
     "site": "rust/openttd-kernels/src/town/record.rs | struct Town | allow clippy::struct_field_names",
     "before": 0,
     "after": 1,

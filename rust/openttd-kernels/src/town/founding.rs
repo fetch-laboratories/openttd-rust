@@ -398,7 +398,7 @@ impl<'a> Founding<'a> {
         }
         let engine = self.engine(town);
         engine.set_num_houses(engine.num_houses().wrapping_add(x as u32));
-        // SAFETY: The live town under construction; `initialize_layout` writes its field only.
+        // SAFETY: The live town under construction; no reference to it is held.
         unsafe {
             update_town_radius(town);
         }
