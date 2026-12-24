@@ -246,12 +246,6 @@ def prepare(
     env: dict[str, str],
     result: core.Result,
 ) -> Scenario:
-    if "command_steps" in scenario:
-        folder = out / scenario["name"] / "input"
-        executables = prepared_console(
-            "commands", adapter, binaries, builds, folder, env
-        )
-        return {**scenario, "executables": executables}
     if "command_lifecycle" in scenario:
         folder = out / scenario["name"] / "input"
         source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")

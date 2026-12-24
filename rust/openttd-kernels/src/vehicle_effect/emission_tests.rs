@@ -23,6 +23,8 @@ const ENGINE: EngineID = EngineID::from_base(7);
 const GRFID: u32 = 0x466E_FFE0;
 /// `CBID_VEHICLE_VISUAL_EFFECT` answers the advanced model with steam.
 const ADVANCED: u8 = 0x41;
+/// A tile's type byte below a bridge along the X axis.
+const UNDER_BRIDGE: u8 = 1 << 2;
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
@@ -271,7 +273,6 @@ fn hidden_and_covered_vehicles_emit_nothing() {
     f.v.set_cur_speed(2);
     f.v.set_vehstatus(VehStates::from_base(0));
 
-    const UNDER_BRIDGE: u8 = 1 << 2;
     let kind = |t: TileType| t.to_underlying() << 4;
     let ramp = 1 << 7 | 1 << 2;
     for (tile, m5) in [
@@ -363,7 +364,7 @@ fn a_trains_effects_follow_its_flip_and_length() {
         let count = u32::from(!effects.is_empty());
         assert_eq!(
             (created, sounds, draws),
-            (effects, count, if cache == ADVANCED { 1 } else { 0 })
+            (effects, count, u32::from(cache == ADVANCED))
         );
     }
 }

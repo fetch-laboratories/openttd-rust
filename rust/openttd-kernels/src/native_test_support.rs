@@ -21,7 +21,7 @@ use crate::clear_map::{
 };
 use crate::company_type::CompanyID;
 use crate::direction_type::DiagDirection;
-use crate::follow_track::{CFollowTrackT as State, get_speed_limit};
+use crate::follow_track::CFollowTrackT as State;
 use crate::genworld::GWAbortProc;
 use crate::heightmap::Input as HeightmapInput;
 use crate::landscape_generation::{Frame as GenerationFrame, GenerationServices};
@@ -31,7 +31,6 @@ use crate::pbs::Pbs;
 use crate::rail_type::RailTypes;
 use crate::road_type::RoadBits;
 use crate::services::Services;
-use crate::station::{get_platform_length, get_platform_length_in_direction};
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::Trackdir;
 use crate::transport_type::TransportType;

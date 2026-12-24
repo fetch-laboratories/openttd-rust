@@ -1257,10 +1257,6 @@ pub(crate) fn cargo_changed(s: &Services, v: VehicleRef) {
     let o = Owner::of(v);
     dispatch!(o, cargo_changed(s, v, o));
 }
-/// `GroundVehicle::GetAcceleration`.
-pub(crate) fn get_acceleration(s: &Services, v: VehicleRef) -> i32 {
-    get_acceleration_owned(s, v, Owner::of(v))
-}
 /// `GroundVehicle::GetAcceleration` with the owner the caller resolved.
 #[inline]
 pub(crate) fn get_acceleration_owned(s: &Services, v: VehicleRef, o: Owner) -> i32 {

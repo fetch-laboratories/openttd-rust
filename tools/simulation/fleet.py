@@ -691,11 +691,10 @@ def prepare(
     if "command_steps" in scenario:
         source, record = command_input(scenario, folder / "normalized")
         core.findings(result)["fleet_input"] = record
-        scenario = {**scenario, "save": str(source)}
-        prepared = commands.prepare(
-            scenario, binaries, builds, out, timeout, env, result
+        executables = prepared_console(
+            "commands", commands.adapter, binaries, builds, folder, env
         )
-        return {**scenario, "executables": prepared["executables"]}
+        return {**scenario, "save": str(source), "executables": executables}
     source, record = core.normalize(Path(scenario["save"]), folder / "normalized")
     core.findings(result)["fleet_input"] = record
     executables = prepared_console("fleet", adapter, binaries, builds, folder, env)
