@@ -14,6 +14,7 @@
 #include "vehicle-record-fixture.hpp"
 #include "console_internal.h"
 #include "command_func.h"
+#include "company_base.h"
 #include "company_func.h"
 #include "core/backup_type.hpp"
 #include "core/random_func.hpp"
