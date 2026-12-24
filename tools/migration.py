@@ -321,6 +321,18 @@ def shared_test_archive_option(action: str, instruction_mode: bool) -> str:
     return f"-D{SHARED_TEST_ARCHIVE}={'OFF' if separate else 'ON'}"
 
 
+def debug_info_options(action: str, instruction_mode: bool) -> list[str]:
+    """The candidate's C and C++ debug level. An ordinary local build keeps line
+    tables alone (`-g1`): a crash's stacks and a sanitizer's report need no more,
+    GCC emits the same code, and each compile takes about 20% less CPU (#1438).
+    A speed count asks for CMake's own `-g` again, since it shares build-rust
+    and records the cache and the executable; CI and `tools` keep their default."""
+    if action == "tools" or "GITHUB_ACTIONS" in os.environ:
+        return []
+    flags = f"-O2 {'-g' if instruction_mode else '-g1'} -DNDEBUG"
+    return [f"-DCMAKE_{lang}_FLAGS_RELWITHDEBINFO={flags}" for lang in ("C", "CXX")]
+
+
 CCACHE_POLICY = {
     "compiler_check": "content",
     "direct_mode": "true",
@@ -699,6 +711,7 @@ def configure_command(
         else [
             "-DBINARY_NAME=openttd-rust",
             shared_test_archive_option(args.action, execution.instruction_mode),
+            *debug_info_options(args.action, execution.instruction_mode),
             *deps_build_options(),
         ]
     )

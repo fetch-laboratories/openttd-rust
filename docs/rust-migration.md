@@ -34,6 +34,7 @@ Via `python3 tools/migration.py <cmd>` unless noted:
 | `tools/run-comparisons.py` | Run all `tools/*-comparison.py`. |
 | `tools/git_hooks.py install` | Install Git hooks. |
 
+- An ordinary local build compiles the candidate's C and C++ with line tables alone (`-g1`): stacks and sanitizer reports keep file and line, GCC emits the same code, and each compile takes about 20% less CPU. Speed counts (`--instructions`), `tools`, CI and the reference keep CMake's `-g` (#1438).
 - `cargo test` runs each Rust test in a process of its own: `.cargo/config.toml` makes [`tools/test_processes.py`](../tools/test_processes.py) the runner (#1440). Run a test binary by hand with `--exact NAME`; run whole, its tests share one process and can race.
 - Run candidate with `./build-rust/openttd-rust -X`. `openttd-strgen` generates `table::strings`, checked against C++ `table/strings.h`.
 - Targets ([ADR 0044](adr/0044-supported-targets-no-releases.md)): Linux x86-64, [Windows MSVC](#windows-msvc); no cross-compilation.
