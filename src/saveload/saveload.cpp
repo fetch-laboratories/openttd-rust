@@ -216,7 +216,6 @@ static const OpenTTDSaveLoadContainers _sl_containers = {
 			return walk(context, &it);
 		},
 	},
-	.ref_vector = SlVectorOperations<void *>(),
 	.vector_i16 = SlVectorOperations<int16_t>(),
 	.vector_i32 = SlVectorOperations<int32_t>(),
 	.vector_i64 = SlVectorOperations<int64_t>(),
@@ -367,14 +366,12 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	/* These define the chunks */
 	extern const ChunkHandlerTable _gamelog_chunk_handlers;
 	extern const ChunkHandlerTable _setting_chunk_handlers;
-	extern const ChunkHandlerTable _town_chunk_handlers;
 	extern const ChunkHandlerTable _game_chunk_handlers;
 
 	/** The native chunks. */
 	static const ChunkHandlerTable _chunk_handler_tables[] = {
 		_gamelog_chunk_handlers,
 		_setting_chunk_handlers,
-		_town_chunk_handlers,
 		_game_chunk_handlers,
 	};
 

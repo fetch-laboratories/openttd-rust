@@ -98,17 +98,6 @@ inline std::string_view GetTownCachedName(const Town *t)
  */
 inline Town *GetTownByTile(TileIndex tile) { return _town_pool.Get(GetTownIndex(tile).base()); }
 
-/** Make the town a savegame holds in slot @a index, or raise the pool's corrupt-save error. */
-inline Town *MakeTownAtIndex(TownID index)
-{
-	Town *t = openttd_rust_town_new_at(index.base());
-	if (t == nullptr) {
-		if (index >= TownID::End()) SlErrorCorruptFmt("Town index {} out of range ({})", index.base(), TownID::End().base());
-		SlErrorCorruptFmt("Town index {} already in use", index.base());
-	}
-	return t;
-}
-
 void UpdateTownVirtCoord(Town *t);
 
 uint32_t GetWorldPopulation();
@@ -168,7 +157,6 @@ using TownActions = EnumBitSet<TownAction, uint8_t>;
 
 DECLARE_INCREMENT_DECREMENT_OPERATORS(TownAction);
 
-void UpdateTownMaxPass(Town *t);
 void UpdateTownRadius(Town *t);
 CommandCost CheckIfAuthorityAllowsNewStation(TileIndex tile, DoCommandFlags flags);
 Town *ClosestTownFromTile(TileIndex tile, uint threshold);
@@ -182,16 +170,6 @@ const CargoSpec *FindFirstCargoWithTownAcceptanceEffect(TownAcceptanceEffect eff
 CargoArray GetAcceptedCargoOfHouse(const HouseSpec *hs);
 
 uint8_t GetTownActionCost(TownAction action);
-
-/*
- * Converts original town ticks counters to plain game ticks. Note that
- * tick 0 is a valid tick so actual amount is one more than the counter value.
- */
-inline uint16_t TownTicksToGameTicks(uint16_t ticks)
-{
-	return (std::min(ticks, MAX_TOWN_GROWTH_TICKS) + 1) * Ticks::TOWN_GROWTH_TICKS - 1;
-}
-
 
 RoadType GetTownRoadType();
 std::span<const DrawBuildingsTileStruct> GetTownDrawTileData();

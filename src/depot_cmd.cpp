@@ -44,9 +44,6 @@ const OpenTTDDepotServices &GetRustDepotServices() noexcept
 	return services;
 }
 
-/** Clean up a depot and free its slot. */
-void DeleteDepot(Depot *d) { openttd_rust_depot_delete(d, &GetRustOrdersLeaves()); }
-
 /**
  * Rename a depot.
  * @param flags type of operation

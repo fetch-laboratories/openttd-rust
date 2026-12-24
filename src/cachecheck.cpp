@@ -23,10 +23,9 @@
 #include "train.h"
 #include "vehicle_base.h"
 #include "rust/afterload_ffi.h"
+#include "rust/house_ffi.h"
 
 #include "safeguards.h"
-
-extern void RebuildTownCaches();
 
 /**
  * Check the validity of some of the caches.
@@ -46,7 +45,7 @@ void CheckCaches()
 		old_town_caches.emplace_back(t->cache);
 	}
 
-	RebuildTownCaches();
+	openttd_rust_house_rebuild_caches(&GetRustTownServices(), &GetRustSharedServices());
 	RebuildSubsidisedSourceAndDestinationCache();
 
 	uint i = 0;

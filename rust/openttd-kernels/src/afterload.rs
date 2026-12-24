@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map, station, industry, object, cargo payment, engine, company, group, order and (in
+//! The map, station, town, subsidy, industry, object, cargo payment, engine, company, group, order and (in
 //! [`vehicles`]) vehicle conversions of `AfterLoadGame`
 //! (`saveload/afterload.cpp`): code updating the map array, the objects, the cargo payments,
 //! the engine pool, the groups, the industries and the orders of an old savegame after it is loaded.
@@ -29,6 +29,8 @@
 //! `SlErrorCorrupt` in the original returns its message at the point of the throw, null on
 //! success, and the C++ caller raises it: the tiles converted before it stay converted.
 //!
+//! The town conversions walk the town pool (`town/record.rs`), and the subsidy one the subsidy
+//! pool (`subsidy_base.rs`), each under its contract.
 //! The industry conversions walk the industry pool (`industry/record.rs`) under its contract.
 //! The station ones read and write the station records in place (`base_station_base.rs`); the oil
 //! rig, docking tile and acceptance ones run the station commands' bodies.
@@ -45,14 +47,16 @@ use crate::bitmath_func::{
     assign_bit8, clr_bit8, clr_bit16, gb, gb_u8, gb_u16, has_bit, sb_u8, sb_u16, set_bit8,
 };
 use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
+use crate::cargo_registry::find_first_cargo_with_town_acceptance_effect;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
+use crate::cargotype::{TownAcceptanceEffect, cargo_spec_get};
 use crate::clear_map::{ClearGround, ClearTile};
 use crate::company::CompanyRef;
 use crate::company_base::CompanyPoolSource;
 use crate::company_manager_face::{
     find_company_manager_face_label, randomise_company_manager_face, set_company_manager_face_style,
 };
-use crate::company_type::{CompanyMask, MAX_COMPANIES, Owner};
+use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::depot_base::iterate_depots;
 use crate::direction_type::{DiagDirection, Direction};
@@ -63,7 +67,8 @@ use crate::house::{HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::industry::{self, INDUSTRY_POOL};
 use crate::industry_map::get_industry_gfx;
 use crate::industry_type::{IndustryGfx, IndustryType};
-use crate::industrytype::{IndustryBehaviour, behaviour, get_industry_spec};
+use crate::industrytype::{IndustryBehaviour, NativeVec, behaviour, get_industry_spec};
+use crate::landscape_type::LandscapeType;
 use crate::map_func::{Map, World};
 use crate::math::clamp_to_u8;
 use crate::newgrf_station::commands;
@@ -86,6 +91,7 @@ use crate::services::{ByteSpan, Services};
 use crate::services_assert::native_assert;
 use crate::signal_type::{SignalType, SignalVariant};
 use crate::signs_base::iterate_signs;
+use crate::source_type::{Source, SourceType};
 use crate::station::Ctx;
 use crate::station_base::{Airport, GoodsEntry, goods_entry, station_airport_get_spec};
 use crate::station_cmd::update_station_docking_tiles;
@@ -97,15 +103,23 @@ use crate::station_service::{
 };
 use crate::station_type::{StationFacility, StationID, StationType};
 use crate::story_base::{STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL};
+use crate::strings_type::{SPECSTR_TOWNNAME_START, StringID};
+use crate::subsidy_base::{SUBSIDY_POOL, Subsidy};
 use crate::table::strings::STR_SV_STNAME_FALLBACK;
-use crate::tile_map::tile_height_in;
+use crate::tile_map::{tile_hash, tile_height_in};
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_economy::EconomyTime;
-use crate::town::DefaultName;
-use crate::town::record::TOWN_POOL;
-use crate::town_type::TownID;
+use crate::timer_game_tick::TOWN_GROWTH_TICKS;
+use crate::town::policy::update_town_max_pass;
+use crate::town::record::{TOWN_POOL, Town};
+use crate::town::spatial::calc_closest_town_from_tile;
+use crate::town::{
+    self, DefaultName, Leaves as TownLeaves, TOWN_GROWTH_DESERT, TOWN_GROWTH_RATE_NONE,
+    TOWN_GROWTH_WINTER, TownFlag, town_ticks_to_game_ticks,
+};
+use crate::town_type::{RATING_INITIAL, TownID, TownLayout};
 use crate::track_type::{Track, TrackBits};
 use crate::transport_type::TransportType;
 use crate::tree_map::TreeGround;
@@ -2308,6 +2322,494 @@ fn industry_exclusivity() {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_industry_exclusivity() {
     industry_exclusivity();
+}
+
+/// `UpdateExclusiveRights` (`SLV_4`, minor 1): since savegame version 4.1, exclusive transport
+/// rights are stored at towns.
+#[expect(unsafe_code, reason = "field access of the live towns")]
+fn update_exclusive_rights() {
+    for t in TOWN_POOL.iter() {
+        // SAFETY: A live item, to which no reference is held.
+        unsafe { (*t).exclusivity = CompanyID::Invalid };
+    }
+}
+
+/// [`update_exclusive_rights`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_update_exclusive_rights() {
+    update_exclusive_rights();
+}
+
+/// `SLV_84`: the old custom names of the towns.
+#[expect(unsafe_code, reason = "field access of the live towns")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "townnametype is the uint16_t part of a StringID"
+)]
+fn town_names(s: &Services) {
+    for t in TOWN_POOL.iter() {
+        // SAFETY: A live item, to which no reference is held; `copy_from_old_name` reads no town.
+        unsafe {
+            (*t).name = NativeVec::from_vec(copy_from_old_name(StringID::from_base(u32::from(
+                (*t).townnametype,
+            ))));
+            if !(*t).name.is_empty() {
+                (*t).townnametype =
+                    (SPECSTR_TOWNNAME_START.base() + u32::from(s.settings().town_name())) as u16;
+            }
+        }
+    }
+}
+
+/// [`town_names`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_town_names(s: &Services) {
+    town_names(s);
+}
+
+/// `SLV_6`, minor 1: in version 6.1 we put the town index in the map-array. To do this, we need
+/// to use m2 (16bit big), so we need to clean m2, and that is where this is all about ;)
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "m4 takes the lower byte of m2"
+)]
+fn town_indices(s: &Services) {
+    let w = World::new(s);
+    let m = &w.types;
+    let closest = |t| town::index(calc_closest_town_from_tile(s, t, u32::MAX));
+    for t in Map::iterate(m.count()) {
+        match w.kind(t) {
+            TileType::MP_HOUSE => {
+                let _ = m.set_m4(t, World::word(m.m2(t)) as u8);
+                w.set_town_index(t, closest(t));
+            }
+
+            TileType::MP_ROAD => {
+                let m2 = World::word(m.m2(t));
+                let _ = m.set_m4(t, World::byte(m.m4(t)) | (m2 << 4) as u8);
+                let stage = gb_u8(World::byte(m.m5(t)), 4, 2);
+                if stage == RoadTileType::Depot.to_underlying() {
+                    continue;
+                }
+                let owner = if stage == RoadTileType::Crossing.to_underlying() {
+                    Owner::from_base(World::byte(m.m3(t)))
+                } else {
+                    w.owner(t)
+                };
+                w.set_town_index(
+                    t,
+                    if owner == Owner::OWNER_TOWN {
+                        closest(t)
+                    } else {
+                        TownID::Begin
+                    },
+                );
+            }
+
+            _ => {}
+        }
+    }
+}
+
+/// [`town_indices`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_town_indices(s: &Services) {
+    town_indices(s);
+}
+
+/// `SLV_9`: from version 9.0, we update the max passengers of a town (was sometimes negative
+/// before that.
+fn town_max_pass(leaves: &TownLeaves) {
+    for t in TOWN_POOL.iter() {
+        update_town_max_pass(leaves, t);
+    }
+}
+
+/// [`town_max_pass`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_town_max_pass(leaves: &TownLeaves) {
+    town_max_pass(leaves);
+}
+
+/// `SLV_114`: the owners, road works, ground, tram and road bits of the road tiles, road stops,
+/// tunnels and bridges moved. `fix_roadtypes` is `!IsSavegameVersionBefore(SLV_61)`, and
+/// `old_bridge` is `IsSavegameVersionBefore(SLV_42)`. Returns `Invalid road tile type` as the
+/// error where the original raised it.
+fn road_owners(s: &Services, fix_roadtypes: bool, old_bridge: bool) -> Result<(), &'static CStr> {
+    let w = World::new(s);
+    let m = &w.types;
+    let sb_m3 = |t, start, bits, value| {
+        let mut m3 = World::byte(m.m3(t));
+        sb_u8(&mut m3, start, bits, value);
+        let _ = m.set_m3(t, m3);
+    };
+    let sb_m5 = |t, start, bits, value| {
+        let mut m5 = World::byte(m.m5(t));
+        sb_u8(&mut m5, start, bits, value);
+        let _ = m.set_m5(t, m5);
+    };
+    let sb_m6 = |t, start, bits, value| {
+        let mut m6 = World::byte(m.m6(t));
+        sb_u8(&mut m6, start, bits, value);
+        let _ = m.set_m6(t, m6);
+    };
+    let sb_m7 = |t, start, bits, value| {
+        let mut m7 = World::byte(m.m7(t));
+        sb_u8(&mut m7, start, bits, value);
+        let _ = m.set_m7(t, m7);
+    };
+    for t in Map::iterate(m.count()) {
+        match w.kind(t) {
+            TileType::MP_ROAD => {
+                if fix_roadtypes {
+                    sb_m7(t, 6, 2, gb_u8(World::byte(m.m7(t)), 5, 3));
+                }
+                sb_m7(t, 5, 1, gb_u8(World::byte(m.m3(t)), 7, 1)); // snow/desert
+                match w.get_road_tile_type(t) {
+                    RoadTileType::Normal => {
+                        sb_m7(t, 0, 4, gb_u8(World::byte(m.m3(t)), 0, 4)); // road works
+                        sb_m6(t, 3, 3, gb_u8(World::byte(m.m3(t)), 4, 3)); // ground
+                        sb_m3(t, 0, 4, gb_u8(World::byte(m.m4(t)), 4, 4)); // tram bits
+                        sb_m3(t, 4, 4, gb_u8(World::byte(m.m5(t)), 0, 4)); // tram owner
+                        sb_m5(t, 0, 4, gb_u8(World::byte(m.m4(t)), 0, 4)); // road bits
+                    }
+                    RoadTileType::Crossing => {
+                        sb_m7(t, 0, 5, gb_u8(World::byte(m.m4(t)), 0, 5)); // road owner
+                        sb_m6(t, 3, 3, gb_u8(World::byte(m.m3(t)), 4, 3)); // ground
+                        sb_m3(t, 4, 4, gb_u8(World::byte(m.m5(t)), 0, 4)); // tram owner
+                        sb_m5(t, 0, 1, gb_u8(World::byte(m.m4(t)), 6, 1)); // road axis
+                        sb_m5(t, 5, 1, gb_u8(World::byte(m.m4(t)), 5, 1)); // crossing state
+                    }
+                    RoadTileType::Depot => {}
+                    _ => return Err(c"Invalid road tile type"),
+                }
+                if !w.is_road_depot(t) && !w.has_town_owned_road(t) {
+                    let town = calc_closest_town_from_tile(s, t, u32::MAX);
+                    if !town.is_null() {
+                        w.set_town_index(t, town::index(town));
+                    }
+                }
+                let _ = m.set_m4(t, 0);
+            }
+
+            TileType::MP_STATION => {
+                if !w.asserted(move |m| crate::station_map::is_station_road_stop(m, t)) {
+                    continue;
+                }
+
+                if fix_roadtypes {
+                    sb_m7(t, 6, 2, gb_u8(World::byte(m.m3(t)), 0, 3));
+                }
+                let owner = if has_bit(World::byte(m.m6(t)), 2) {
+                    Owner::OWNER_TOWN
+                } else {
+                    w.owner(t)
+                };
+                sb_m7(t, 0, 5, owner.base());
+                sb_m3(t, 4, 4, World::byte(m.m1(t)));
+                let _ = m.set_m4(t, 0);
+            }
+
+            TileType::MP_TUNNELBRIDGE => {
+                if old_bridge && w.is_bridge(t) && has_bit(World::byte(m.m5(t)), 6) {
+                    continue;
+                }
+                let transport = if old_bridge && w.is_bridge(t) {
+                    TransportType::from_underlying(gb_u8(World::byte(m.m5(t)), 1, 2))
+                } else {
+                    w.get_tunnel_bridge_transport_type(t)
+                };
+                if transport == TransportType::TRANSPORT_ROAD {
+                    if fix_roadtypes {
+                        sb_m7(t, 6, 2, gb_u8(World::byte(m.m3(t)), 0, 3));
+                    }
+
+                    let o = w.owner(t);
+                    sb_m7(t, 0, 5, o.base()); // road owner
+                    let tram_owner = if o == Owner::OWNER_NONE {
+                        Owner::OWNER_TOWN
+                    } else {
+                        o
+                    };
+                    sb_m3(t, 4, 4, tram_owner.base()); // tram owner
+                }
+                sb_m6(t, 2, 4, gb_u16(World::word(m.m2(t)), 4, 4) as u8); // bridge type
+                sb_m7(t, 5, 1, gb_u8(World::byte(m.m4(t)), 7, 1)); // snow/desert
+
+                let _ = m.set_m2(t, 0);
+                let _ = m.set_m4(t, 0);
+            }
+
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// [`road_owners`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_road_owners(
+    s: &Services,
+    fix_roadtypes: bool,
+    old_bridge: bool,
+) -> Corrupt {
+    corrupt(road_owners(s, fix_roadtypes, old_bridge))
+}
+
+/// `SLV_52`: a statue's tile holds its closest town.
+fn statue_towns(s: &Services) {
+    let w = World::new(s);
+    let m = &w.types;
+    for t in Map::iterate(m.count()) {
+        if w.is_tile_type(t, TileType::MP_OBJECT)
+            && ObjectType::from_base(u16::from(World::byte(m.m5(t)))) == ObjectType::OBJECT_STATUE
+        {
+            let town = calc_closest_town_from_tile(s, t, u32::MAX);
+            let _ = m.set_m2(t, town::index(town).base());
+        }
+    }
+}
+
+/// [`statue_towns`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_statue_towns(s: &Services) {
+    statue_towns(s);
+}
+
+/// `SLV_56`: a setting containing the proportion of towns that grow twice as fast was added in
+/// version 54. From version 56 this is now saved in the town as cities can be built specifically
+/// in the scenario editor.
+#[expect(unsafe_code, reason = "field access of the live towns")]
+fn larger_towns(s: &Services) {
+    for t in TOWN_POOL.iter() {
+        let larger_towns = u16::from(s.settings().larger_towns());
+        if larger_towns != 0 && town::index(t).base().is_multiple_of(larger_towns) {
+            // SAFETY: A live item, to which no reference is held.
+            unsafe { (*t).larger_town = true };
+        }
+    }
+}
+
+/// [`larger_towns`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_larger_towns(s: &Services) {
+    larger_towns(s);
+}
+
+/// `SLV_104`'s town statements: more companies ...
+#[expect(unsafe_code, reason = "field access of the live towns")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "RATING_INITIAL is an int16_t rating"
+)]
+fn town_ratings() {
+    for t in TOWN_POOL.iter() {
+        // SAFETY: A live item, to which no other reference is held; the borrows end here.
+        unsafe {
+            if (*t).have_ratings.base() == 0xFF {
+                (*t).have_ratings = *CompanyMask::default().set_all();
+            }
+            (&mut (*t).ratings)[8..].fill(RATING_INITIAL as i16);
+        }
+    }
+}
+
+/// [`town_ratings`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_town_ratings() {
+    town_ratings();
+}
+
+/// `SLV_113`'s town statements: initialize layout of all towns. Older versions were using
+/// different generator for random town layout, use it if needed. The C++ caller converts
+/// `town_layout` first.
+#[expect(unsafe_code, reason = "field access of the live towns")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the hash modulo 6 fits the original's uint8_t"
+)]
+fn town_layouts(s: &Services) {
+    let map = s.map();
+    for t in TOWN_POOL.iter() {
+        let town_layout = s.settings().town_layout();
+        let layout = if town_layout == TownLayout::TL_RANDOM {
+            // SAFETY: A live item; one field-sized read.
+            let xy = unsafe { town::position(t) };
+            /* Use old layout randomizer code */
+            let layout = match (tile_hash(map.tile_x(xy), map.tile_y(xy)) % 6) as u8 {
+                5 => 1,
+                0 => 2,
+                layout => layout,
+            };
+            TownLayout::from_underlying(layout - 1)
+        } else {
+            town_layout
+        };
+        // SAFETY: A live item, to which no reference is held.
+        unsafe { (*t).layout = layout };
+    }
+}
+
+/// [`town_layouts`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_town_layouts(s: &Services) {
+    town_layouts(s);
+}
+
+/// `SLV_125`: convert old subsidies.
+#[expect(unsafe_code, reason = "field access of the live subsidies")]
+fn subsidies(shared: &Services) {
+    for s in SUBSIDY_POOL.iter() {
+        // SAFETY: A live item, to which no other reference is held; the lookups below reach no
+        // subsidy, and the borrow ends before the deletion.
+        let valid = unsafe { convert_subsidy(shared, &mut *s) };
+        if !valid {
+            /* Awarded non-town subsidy or invalid source/destination, invalidate */
+            // SAFETY: The visited live item, which nothing reads after.
+            unsafe { SUBSIDY_POOL.delete(s) };
+        }
+    }
+}
+
+/// The conversion of one old subsidy; false where the original deletes it.
+fn convert_subsidy(shared: &Services, s: &mut Subsidy) -> bool {
+    let effect = |s: &Subsidy| cargo_spec_get(s.cargo_type).town_acceptance_effect();
+    let is_town = |source: Source| TOWN_POOL.get_if_valid(source.to_town_id()).is_some();
+    let is_industry = |source: Source| {
+        INDUSTRY_POOL
+            .get_if_valid(source.to_industry_id())
+            .is_some()
+    };
+    if s.remaining < 12 {
+        /* Converting nonawarded subsidy */
+        s.remaining = 12 - s.remaining; // convert "age" to "remaining"
+        s.awarded = CompanyID::Invalid; // not awarded to anyone
+        match effect(s) {
+            TownAcceptanceEffect::TAE_PASSENGERS | TownAcceptanceEffect::TAE_MAIL => {
+                /* Town -> Town */
+                s.src.r#type = SourceType::Town;
+                s.dst.r#type = SourceType::Town;
+                is_town(s.src) && is_town(s.dst)
+            }
+            TownAcceptanceEffect::TAE_GOODS | TownAcceptanceEffect::TAE_FOOD => {
+                /* Industry -> Town */
+                s.src.r#type = SourceType::Industry;
+                s.dst.r#type = SourceType::Town;
+                is_industry(s.src) && is_town(s.dst)
+            }
+            _ => {
+                /* Industry -> Industry */
+                s.src.r#type = SourceType::Industry;
+                s.dst.r#type = SourceType::Industry;
+                is_industry(s.src) && is_industry(s.dst)
+            }
+        }
+    } else {
+        /* Do our best for awarded subsidies. The original source or destination industry
+         * can't be determined anymore for awarded subsidies, so invalidate them.
+         * Town -> Town subsidies are converted using simple heuristic */
+        s.remaining = 24_u16.wrapping_sub(s.remaining); // convert "age of awarded subsidy" to "remaining"
+        if !matches!(
+            effect(s),
+            TownAcceptanceEffect::TAE_PASSENGERS | TownAcceptanceEffect::TAE_MAIL
+        ) {
+            return false;
+        }
+        /* Town -> Town */
+        let station =
+            |source: Source| Station::get_if_valid(shared, StationID::from_base(source.id.base()));
+        let (ss, sd) = (station(s.src), station(s.dst));
+        if ss.is_null()
+            || sd.is_null()
+            || base_station_base::owner(ss) != base_station_base::owner(sd)
+            || !crate::company_base::is_valid_id(shared, base_station_base::owner(ss))
+        {
+            return false;
+        }
+        s.src = Source::town(town::index(base_station_base::town(ss)));
+        s.dst = Source::town(town::index(base_station_base::town(sd)));
+        s.awarded = base_station_base::owner(ss);
+        true
+    }
+}
+
+/// [`subsidies`]' export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_subsidies(s: &Services) {
+    subsidies(s);
+}
+
+/// `SLV_165`'s town statements: set the default cargo requirement for town growth.
+#[expect(unsafe_code, reason = "field access of the live towns")]
+fn town_goals(s: &Services) {
+    let set_goal = |t: *mut Town, effect: TownAcceptanceEffect, goal| {
+        if find_first_cargo_with_town_acceptance_effect(effect).is_some() {
+            // SAFETY: A live item, to which no reference is held.
+            unsafe { (*t).goal[usize::from(effect.to_underlying())] = goal };
+        }
+    };
+    for t in TOWN_POOL.iter() {
+        match s.settings().landscape() {
+            LandscapeType::Arctic => {
+                set_goal(t, TownAcceptanceEffect::TAE_FOOD, TOWN_GROWTH_WINTER);
+            }
+
+            LandscapeType::Tropic => {
+                set_goal(t, TownAcceptanceEffect::TAE_FOOD, TOWN_GROWTH_DESERT);
+                set_goal(t, TownAcceptanceEffect::TAE_WATER, TOWN_GROWTH_DESERT);
+            }
+
+            _ => {}
+        }
+    }
+}
+
+/// [`town_goals`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_town_goals(s: &Services) {
+    town_goals(s);
+}
+
+/// `SLV_198`: convert towns `growth_rate` and `grow_counter` to ticks.
+#[expect(unsafe_code, reason = "field access of the live towns")]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "grow_counter takes the int sum"
+)]
+fn town_growth_ticks() {
+    for t in TOWN_POOL.iter() {
+        // SAFETY: A live item, to which no other reference is held; the borrow ends here.
+        let t = unsafe { &mut *t };
+        /* 0x8000 = TOWN_GROWTH_RATE_CUSTOM previously */
+        if t.growth_rate & 0x8000 != 0 {
+            t.flags.set(TownFlag::CustomGrowth);
+        }
+        if t.growth_rate != TOWN_GROWTH_RATE_NONE {
+            t.growth_rate = town_ticks_to_game_ticks(t.growth_rate & !0x8000);
+        }
+        /* Add t->index % TOWN_GROWTH_TICKS to spread growth across ticks. */
+        t.grow_counter = (i32::from(town_ticks_to_game_ticks(t.grow_counter))
+            + i32::from(t.index.base()) % TOWN_GROWTH_TICKS) as u16;
+    }
+}
+
+/// [`town_growth_ticks`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_town_growth_ticks() {
+    town_growth_ticks();
 }
 
 /// `SLV_2`: in very old versions, size of train stations was stored differently.

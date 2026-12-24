@@ -1393,7 +1393,6 @@ pub(super) mod fixture {
             initial_city_size: unreachable0,
             town_density: unreachable0,
             custom_number: unreachable0,
-            larger_towns: unreachable0,
             directory_rebuild,
             assert_random_context: unreachable0,
             initialize_cost: unreachable2,

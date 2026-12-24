@@ -16,7 +16,7 @@
 //! `house_get_variable`, `house_get_debug_id`, `house_get_scope`, `town_get_scope`, and
 //! `get_simple_house_callback`.
 //!
-//! `ResolverServices` references `Leaves`, `Services`, `newgrf_storage::Services`, and native readers (`larger_towns`,
+//! `ResolverServices` references `Leaves`, `Services`, `newgrf_storage::Services`, and native readers (
 //! `stage`, `age`, `random_bits`, `random_triggers`), backing the `extern "C"` exports
 //! (`openttd_rust_house_*`, `openttd_rust_town_variable`, `openttd_rust_town_scope*`).
 //! `HouseSpec` (`crate::house` / `crate::house_definition`) and `GRFFile` (`crate::newgrf`)
@@ -91,7 +91,6 @@ pub struct ResolverServices {
     pub(crate) towns: *const Leaves,
     pub(crate) shared: *const Services,
     storage: *const newgrf_storage::Services,
-    larger_towns: extern "C" fn() -> u8,
     stage: extern "C" fn(u32) -> u8,
     age: extern "C" fn(u32) -> i32,
     random_bits: extern "C" fn(u32) -> u8,
@@ -103,7 +102,6 @@ pub(crate) const TEST_TABLE: ResolverServices = ResolverServices {
     towns: std::ptr::null(),
     shared: std::ptr::null(),
     storage: std::ptr::null(),
-    larger_towns: crate::test_tables::unreachable0,
     stage: crate::test_tables::unreachable1,
     age: crate::test_tables::unreachable1,
     random_bits: crate::test_tables::unreachable1,
@@ -310,7 +308,7 @@ pub(crate) unsafe fn town_get_variable(
     }
     // Larger towns.
     if variable == 0x40 {
-        if (s.larger_towns)() == 0 {
+        if s.shared().settings().larger_towns() == 0 {
             return 2;
         }
         // SAFETY: The town record's contract: a live town; one field-sized read.
@@ -916,7 +914,7 @@ crate::abi::layouts! {
     "OpenTTDTownScope" ["probe"] => TownScope { town, readonly };
     "OpenTTDHouseScope" ["probe"] => HouseScope { town, watched_cargo_triggers, tile, view, house_id, initial_random_bits, not_yet_constructed };
     "OpenTTDHouseResolverServices" ["probe"] => ResolverServices {
-        towns, shared, storage, larger_towns, stage, age, random_bits,
+        towns, shared, storage, stage, age, random_bits,
         random_triggers, };
 }
 

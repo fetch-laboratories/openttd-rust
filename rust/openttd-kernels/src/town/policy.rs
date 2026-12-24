@@ -109,13 +109,6 @@ pub(crate) fn get_removal_cost(factor: u8) -> i64 {
         >> 8
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_update_max_pass(
-    leaves: *const Leaves,
-    owner: *mut Town,
-) {
-    update_town_max_pass(unsafe { &*leaves }, owner);
-}
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_radius_group(
     owner: *const Town,
     s: *const Services,

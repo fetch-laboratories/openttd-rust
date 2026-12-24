@@ -178,7 +178,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     Entry::Rust(&super::engine_sl::ENGS),
     // _town_chunk_handlers
     Entry::Rust(&super::town_sl::HIDS),
-    native_entry(*b"CITY"),
+    Entry::Rust(&super::town_sl::CITY),
     // _sign_chunk_handlers
     Entry::Rust(&super::signs_sl::SIGN),
     // _station_chunk_handlers

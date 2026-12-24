@@ -280,7 +280,7 @@ pub(crate) unsafe fn delete_town(t: *mut Town, s: &CommandServices) {
     }
 }
 
-/// `delete town`, for the old savegame loader.
+/// `delete town`, for the native fixtures.
 ///
 /// # Safety
 /// As [`delete_town`].
@@ -291,35 +291,7 @@ pub unsafe extern "C" fn openttd_rust_town_delete(t: *mut Town, s: &CommandServi
     unsafe { delete_town(t, s) };
 }
 
-/// `new (TownID(index)) Town()`, for `CITY` and the old savegame loader, or null where the pool
-/// refuses the index, whose corrupt-save error the caller raises.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_new_at(index: u16) -> *mut Town {
-    TOWN_POOL
-        .allocate_at(TownID::from_base(index), |index| {
-            Town::new(index, TileIndex::INVALID_TILE)
-        })
-        .unwrap_or(ptr::null_mut())
-}
-
-/// `t->supplied.emplace_back(cargo)`, for `CITY`.
-///
-/// # Safety
-/// `t` is live, with no view of its supplied cargo.
-#[expect(unsafe_code, reason = "an export that grows the live record's vector")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_supplied_emplace_back(
-    t: *mut Town,
-    cargo: u8,
-) -> *mut SuppliedCargo {
-    // SAFETY: The caller's contract; the borrow ends with the call.
-    let supplied = unsafe { &mut (*t).supplied };
-    supplied.push(SuppliedCargo::new(CargoType::from_base(cargo)));
-    supplied.as_mut_ptr().wrapping_add(supplied.len() - 1)
-}
-
-/// `t->psa_list = list`, for `CITY`.
+/// `t->psa_list = list`, for the native fixtures.
 ///
 /// # Safety
 /// `t` is live, with no view of its list, and `list` is readable for `count` elements.
@@ -457,8 +429,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// `GetOrCreateCargoSupplied` keeps the rows sorted by cargo and returns the row it finds,
-    /// and `CITY`'s `emplace_back` appends.
+    /// `GetOrCreateCargoSupplied` keeps the rows sorted by cargo and returns the row it finds.
     #[test]
     #[expect(unsafe_code, reason = "reads and writes the test's own town")]
     fn supplied_cargo_stays_sorted_and_is_found_or_absent() {
@@ -480,9 +451,6 @@ mod tests {
             assert_eq!((*t).supplied.len(), 2);
             assert_eq!(crate::town::find_supplied(t, cargo(2)), 0);
             assert_eq!(crate::town::find_supplied(t, cargo(3)), 2);
-            let last = openttd_rust_town_supplied_emplace_back(t, 0);
-            assert_eq!((*last).cargo, cargo(0));
-            assert_eq!((&(*t).supplied)[2].cargo, cargo(0));
         }
     }
 

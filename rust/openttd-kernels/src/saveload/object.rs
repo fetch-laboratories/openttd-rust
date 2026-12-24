@@ -90,6 +90,7 @@ fn calc_obj_member_length(
             services,
             descriptor::variable_address(object, sld),
             sld.conv(),
+            matches!(member, Member::Rust(_)),
         )?,
         SaveLoadType::SL_VECTOR => containers::calc_vector_len(
             services,
@@ -264,7 +265,7 @@ fn object_member(
                 SaveLoadType::SL_REF => save_load_ref(services, ptr, conv)?,
                 SaveLoadType::SL_ARR => array(services, ptr, usize::from(sld.length()), conv)?,
                 SaveLoadType::SL_REFLIST => containers::ref_list(services, ptr, conv, rust)?,
-                SaveLoadType::SL_REFVECTOR => containers::ref_vector(services, ptr, conv)?,
+                SaveLoadType::SL_REFVECTOR => containers::ref_vector(services, ptr, conv, rust)?,
                 SaveLoadType::SL_VECTOR => containers::vector(services, ptr, conv, rust)?,
                 SaveLoadType::SL_STDSTR if rust => rust_string(services, ptr.cast(), sld.conv())?,
                 SaveLoadType::SL_STDSTR => std_string(services, ptr, sld.conv())?,

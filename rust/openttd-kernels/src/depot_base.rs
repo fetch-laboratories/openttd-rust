@@ -104,17 +104,16 @@ pub extern "C" fn openttd_rust_depot_pool() -> *mut PoolCore {
     DEPOT_POOL.core()
 }
 
-/// `new (index) Depot()`, for the old savegame loader, whose indices are below the pool's
-/// limit and used once in a cleaned pool.
+/// `new (index) Depot()`, for the native fixtures, whose indices are free slots.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_depot_new(index: DepotID) -> *mut Depot {
     DEPOT_POOL
         .allocate_at(index, Depot::new)
-        .expect("the old loader's index is a free slot below the pool's limit")
+        .expect("a free slot")
 }
 
-/// `delete d`, for the old savegame loader.
+/// `delete d`, for the native fixtures.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_depot_delete(d: *mut Depot, orders: &crate::orders::Leaves) {

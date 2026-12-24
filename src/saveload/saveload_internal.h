@@ -51,8 +51,6 @@ inline void ResetOldNames() { openttd_rust_old_names_reset(); }
 
 std::span<const OpenTTDSaveLoadChunk> ChunkHandlers();
 
-void UpdateHousesAndTowns();
-
 void SaveViewportBeforeSaveGame();
 void ResetViewportAfterLoadGame();
 

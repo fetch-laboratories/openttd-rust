@@ -8,15 +8,15 @@
 enum SavegameType : uint8_t;
 struct OpenTTDClockServices;
 struct OpenTTDSharedServices;
-struct Town;
-/** What the old-savegame reader reaches of C++: two original sequences in their frames, which catch every exception, and the town an old record names. */
+struct OpenTTDTownCommandServices;
+/** What the old-savegame reader reaches of C++: two original sequences in their frames, which catch every exception. */
 struct OpenTTDOldLoaderServices {
 	const OpenTTDClockServices *clock;
 	uint8_t (OPENTTD_RUST_CALL *load_ttd_main)(LoadgameState *) noexcept OPENTTD_SERVICE_DEFAULT(load_ttd_main);
 	uint8_t (OPENTTD_RUST_CALL *load_tto_main)(LoadgameState *) noexcept OPENTTD_SERVICE_DEFAULT(load_tto_main);
-	Town *(OPENTTD_RUST_CALL *remap_town)(uint32_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(remap_town);
 	SavegameType *savegame_type; ///< &_savegame_type.
 	const OpenTTDSharedServices *shared;
+	const OpenTTDTownCommandServices *town_commands;
 	uint32_t *ttdp_version; ///< &_ttdp_version.
 };
 #endif /* RUST_OLDLOADER_TABLE_H */

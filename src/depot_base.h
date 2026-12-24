@@ -28,8 +28,4 @@ inline const RustPoolView<Depot, DepotID> _depot_pool{openttd_rust_depot_pool()}
  */
 inline Depot *GetDepotByTile(TileIndex tile) { return _depot_pool.Get(GetDepotIndex(tile).base()); }
 
-/* For the old savegame loader. */
-inline Depot *NewDepot(DepotID index) { return openttd_rust_depot_new(index.base()); }
-void DeleteDepot(Depot *d);
-
 #endif /* DEPOT_BASE_H */

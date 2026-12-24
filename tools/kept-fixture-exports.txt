@@ -13,6 +13,9 @@ openttd_rust_cargo_packet_update_loading_tile | tools/simulation/cargo-pool-fixt
 openttd_rust_cargo_payment_final | tools/simulation/cargo-registry-console.inc | #634
 openttd_rust_cargo_payment_final | tools/simulation/cargomonitor-console.inc | #634
 openttd_rust_cargo_payment_final | tools/simulation/subsidies-console.inc | #635
+openttd_rust_depot_delete | tools/simulation/depot-sign-fixture.hpp | #635
+openttd_rust_depot_new | tools/migration/windows-abi/ship.inc | #736
+openttd_rust_depot_new | tools/simulation/depot-sign-fixture.hpp | #635
 openttd_rust_effect_run | src/tests/effect_protocol.hpp | #656
 openttd_rust_encoded_legacy | tools/migration/core-boundary-comparison.cpp | #736
 openttd_rust_encoded_negatives | tools/migration/core-boundary-comparison.cpp | #736
@@ -73,7 +76,10 @@ openttd_rust_station_queue_push | tools/simulation/vehicle-record-fixture.hpp | 
 openttd_rust_station_spec_allocate | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_station_spec_cache | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_story_storage | tools/simulation/objectives-console.cpp | #736
+openttd_rust_subsidy_delete | tools/simulation/industry-pool-fixture.hpp | #635
 openttd_rust_subsidy_delete_with | tools/simulation/subsidies-console.inc | #635
+openttd_rust_town_delete | tools/simulation/industry-pool-fixture.hpp | #635
+openttd_rust_town_psa_list_assign | tools/simulation/towns-console.cpp | #635
 openttd_rust_train_reservation_free | src/tests/train.cpp | #656
 openttd_rust_vehicle_cargo_list_truncate | tools/simulation/cargo-pool-fixture.hpp | #656
 openttd_rust_vehicle_delete | tools/simulation/vehicle-record-fixture.hpp | #656

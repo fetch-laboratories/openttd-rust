@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Inline helpers of `town_map.h`: the house type, completion, protection and lift fields read
+//! Inline helpers of `town_map.h`: the town index, the house type, completion, protection and lift fields read
 //! and written in place through the shared map descriptor, and the house age through the
 //! typed house map services.
 use crate::bitmath_func::{gb, has_bit, sb_u8, sb_u16};
@@ -14,12 +14,21 @@ use crate::map_func::World;
 use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
 use crate::town::house::HouseServices;
+use crate::town_type::TownID;
 
 #[allow(
     clippy::cast_possible_truncation,
     reason = "GetCleanHouseType's GB of m8 returns a 12-bit HouseID"
 )]
 impl World<'_> {
+    /// `SetTownIndex`: set the town index for a road or house tile. Requires
+    /// `IsTileType(t, MP_HOUSE)` or `IsTileType(t, MP_ROAD)` but not a road depot.
+    pub(crate) fn set_town_index(&self, t: TileIndex, index: TownID) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE)
+            || (self.is_tile_type(t, TileType::MP_ROAD) && !self.is_road_depot(t)));
+        let _ = self.types.set_m2(t, index.base());
+    }
+
     /// `GetCleanHouseType`: get the type of this house, which is an index into the house spec
     /// array, without doing any `NewGRF` related translations.
     #[inline]

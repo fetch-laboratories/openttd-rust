@@ -154,7 +154,7 @@ static void Calls()
 		/* TileXY(32, 32) on a 64x64 map is 32 tiles from every edge. */
 		const OpenTTDFixtureMap map{6, 64 * 64};
 		shared.map = &map.statics;
-		Town *town = openttd_rust_town_new_at(TownID::End().base() - 1);
+		Town *town = openttd_test_town_new_at(TownID::End().base() - 1);
 		CHECK(town != nullptr && town->index.base() == TownID::End().base() - 1);
 		town->xy = TileIndex{2080};
 		openttd_rust_town_rebuild_index(&shared);

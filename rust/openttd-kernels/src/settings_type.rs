@@ -87,6 +87,7 @@ crate::abi::shared_records! {
         pub initial_interest: *const u8,
         pub land_generator: *const u8,
         pub landscape: *const u8,
+        pub larger_towns: *const u8,
         pub limits: *const ConstructionLimits,
         pub line_reverse_mode: *const bool,
         pub linkgraph: *const LinkGraphSettings,
@@ -884,6 +885,15 @@ impl SettingAddresses {
         // SAFETY: As `autoslope`.
         TownFounding::from_underlying(unsafe { self.found_town.read() })
     }
+    /// `_settings_game.economy.larger_towns`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "a field-sized load through the setting's address"
+    )]
+    pub(crate) fn larger_towns(&self) -> u8 {
+        // SAFETY: As `autoslope`.
+        unsafe { self.larger_towns.read() }
+    }
     /// `_settings_game.economy.town_layout`; one field-sized load.
     #[expect(
         unsafe_code,
@@ -981,6 +991,7 @@ impl SettingAddresses {
         initial_interest: std::ptr::null(),
         land_generator: std::ptr::null(),
         landscape: std::ptr::null(),
+        larger_towns: std::ptr::null(),
         limits: std::ptr::null(),
         line_reverse_mode: std::ptr::null(),
         linkgraph: std::ptr::null(),

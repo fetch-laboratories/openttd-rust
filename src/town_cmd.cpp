@@ -392,16 +392,6 @@ RoadType GetTownRoadType() { return static_cast<RoadType>(openttd_rust_town_road
 void UpdateTownRadius(Town *t) { openttd_rust_town_update_radius(t); }
 
 /**
- * Update the maximum amount of monthly passengers and mail for a town, based on its population.
- * @param t The town to update.
- */
-void UpdateTownMaxPass(Town *t)
-{
-	openttd_rust_town_update_max_pass(&GetRustTownServices(), t);
-}
-
-
-/**
  * Actually create a town.
  *
  * @param t The town.
@@ -424,7 +414,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.initial_city_size = OpenTTDInitialCitySize,
 		.town_density = OpenTTDTownDensity,
 		.custom_number = OpenTTDCustomTownNumber,
-		.larger_towns = OpenTTDLargerTowns,
 		.directory_rebuild = []() noexcept { InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD); },
 		.assert_random_context = OpenTTDAssertTownGenerationContext,
 		.initialize_cost = [](OpenTTDCommandCost *cost, int multiplier) noexcept { auto *native = reinterpret_cast<CommandCost *>(cost); *native = CommandCost(EXPENSES_OTHER, _price[PR_BUILD_TOWN]); native->MultiplyCost(multiplier); },

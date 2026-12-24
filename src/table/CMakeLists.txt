@@ -30,7 +30,6 @@ add_files(
     strgen_tables.h
     string_colours.h
     town_land.h
-    townname.h
     track_data.h
     track_land.h
     train_sprites.h

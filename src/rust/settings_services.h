@@ -32,7 +32,6 @@ inline bool RustNetworkAdminAuthenticationConfigured() noexcept { return _settin
 inline uint8_t OpenTTDInitialCitySize() noexcept { return _settings_game.economy.initial_city_size; }
 inline uint8_t OpenTTDTownDensity() noexcept { return _settings_game.difficulty.number_towns; }
 inline uint16_t OpenTTDCustomTownNumber() noexcept { return _settings_newgame.game_creation.custom_town_number; }
-inline uint8_t OpenTTDLargerTowns() noexcept { return _settings_game.economy.larger_towns; }
 inline bool RustCrossingWithCompetitor() noexcept { return _settings_game.construction.crossing_with_competitor; }
 inline uint8_t OpenTTDTownCargoGenMode() noexcept { return _settings_game.economy.town_cargogen_mode; }
 inline uint8_t OpenTTDPlaceHouses() noexcept { return _settings_game.economy.place_houses; }

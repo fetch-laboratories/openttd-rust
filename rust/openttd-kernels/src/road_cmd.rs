@@ -163,8 +163,6 @@ crate::abi::service_table! {
         pub physics: &'static crate::ground_vehicle::Services = &crate::test_tables::GROUND_VEHICLE,
         /// The rail command table, shared with the road commands.
         pub rail_commands: *const RailCommandServices,
-        /// `SetTownIndex`.
-        pub set_town: extern "C" fn(u32, u16),
     }
 }
 
@@ -564,10 +562,6 @@ impl<'a> Ctx<'a> {
     /// `SetDisallowedRoadDirections`.
     fn set_disallowed_road_directions(&self, tile: TileIndex, drd: DisallowedRoadDirections) {
         (self.shared.set_road_directions)(tile.base(), drd.to_underlying());
-    }
-    /// `SetTownIndex`.
-    fn set_town_index(&self, tile: TileIndex, index: TownID) {
-        (self.s.set_town)(tile.base(), index.base());
     }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
@@ -1026,7 +1020,7 @@ impl<'a> Ctx<'a> {
                                     tile,
                                     u32::MAX,
                                 );
-                                self.set_town_index(
+                                self.world.set_town_index(
                                     tile,
                                     if town.is_null() {
                                         TownID::Invalid
@@ -1688,7 +1682,7 @@ impl<'a> Ctx<'a> {
                         self.world.set_road_type(tile, rtt, rt);
                         self.world.set_road_owner(tile, rtt, company);
                         if rtt == RoadTramType::RTT_ROAD {
-                            self.set_town_index(tile, town_id);
+                            self.world.set_town_index(tile, town_id);
                         }
                     }
                     if rttype != RoadTileType::Crossing {
@@ -2333,7 +2327,7 @@ impl<'a> Ctx<'a> {
                         tid = crate::town::index(town);
                     }
                 }
-                self.set_town_index(t, tid);
+                self.world.set_town_index(t, tid);
             }
         }
     }

@@ -8,7 +8,6 @@
 /** @file oldloader_sl.cpp Chunks and fix-ups for TTO/TTD/TTDP savegames. TTO loader code is based on SVXConverter by Roman Vetter. */
 
 #include "../stdafx.h"
-#include "../town.h"
 #include "../industry.h"
 #include "../company_func.h"
 #include "../aircraft.h"
@@ -17,7 +16,6 @@
 #include "../train.h"
 #include "../signs_base.h"
 #include "../debug.h"
-#include "../depot_base.h"
 #include "../timer/timer_game_calendar.h"
 #include "../timer/timer_game_calendar.h"
 #include "../vehicle_func.h"
@@ -32,9 +30,7 @@
 #include "oldloader.h"
 
 #include "table/strings.h"
-#include "../table/townname.h"
 
-#include "../rust/town_command_ffi.h"
 #include "../rust/tree_counter.h"
 #include "../rust/disaster_counter.h"
 #include "../rust/engine_ffi.h"
@@ -42,60 +38,6 @@
 #include "../rust/tile_loop_cursor.h"
 
 #include "../safeguards.h"
-
-static void FixTTDDepots()
-{
-	for (Depot *d : _depot_pool.Iterate(252)) {
-		if (!IsDepotTile(d->xy) || GetDepotIndex(d->xy) != d->index) {
-			/** Workaround for SVXConverter bug, depots 252-255 could be invalid */
-			DeleteDepot(d);
-		}
-	}
-}
-
-static uint32_t RemapOldTownName(uint32_t townnameparts, uint8_t old_town_name_type)
-{
-	auto fix_num = [](uint32_t i, uint32_t n, uint8_t s) -> uint32_t {
-		return ((i << 16) / n + 1) << s;
-	};
-
-	switch (old_town_name_type) {
-		case 0: case 3: // English, American
-			/* Already OK */
-			return townnameparts;
-
-		case 1: // French
-			/* For some reason 86 needs to be subtracted from townnameparts
-			 * 0000 0000 0000 0000 0000 0000 1111 1111 */
-			return fix_num(townnameparts - 86, lengthof(_name_french_real), 0);
-
-		case 2: // German
-			Debug(misc, 0, "German Townnames are buggy ({})", townnameparts);
-			return townnameparts;
-
-		case 4: // Latin-American
-			/* 0000 0000 0000 0000 0000 0000 1111 1111 */
-			return fix_num(townnameparts, lengthof(_name_spanish_real), 0);
-
-		case 5: // Silly
-			/* NUM_SILLY_1 - lower 16 bits
-			 * NUM_SILLY_2 - upper 16 bits without leading 1 (first 8 bytes)
-			 * 1000 0000 2222 2222 0000 0000 1111 1111 */
-			return fix_num(townnameparts, lengthof(_name_silly_1), 0) | fix_num(GB(townnameparts, 16, 8), lengthof(_name_silly_2), 16);
-	}
-	return 0;
-}
-
-static void FixOldTowns()
-{
-	/* Convert town-names if needed */
-	for (Town *town : _town_pool.Iterate()) {
-		if (IsInsideMM(town->townnametype, 0x20C1, 0x20C3)) {
-			town->townnametype = SPECSTR_TOWNNAME_START + _settings_game.game_creation.town_name;
-			town->townnameparts = RemapOldTownName(town->townnameparts, _settings_game.game_creation.town_name);
-		}
-	}
-}
 
 static void FixTTOCompanies()
 {
@@ -119,117 +61,11 @@ static inline Colours RemapTTOColour(Colours tto)
 	return tto_colour_remap[tto];
 }
 
-static inline uint RemapTownIndex(uint x)
-{
-	return _savegame_type == SGT_TTO ? (x - 0x264) / 78 : (x - 0x264) / 94;
-}
-
 #include "../rust/animation_ffi.h"
 extern TimeoutTimer<TimerGameTick> _new_competitor_timeout;
 
-static uint32_t _old_town_index;
 static uint16_t _old_string_id;
 static uint16_t _old_string_id_2;
-
-static Town *RemapTown(TileIndex fallback)
-{
-	/* In some cases depots, industries and stations could refer to a missing town. */
-	Town *t = _town_pool.GetIfValid(RemapTownIndex(_old_town_index));
-	if (t == nullptr) {
-		/* In case the town that was referred to does not exist, find the closest.
-		 * However, this needs the kd-tree to be present. */
-		RebuildTownKdtree();
-		t = CalcClosestTownFromTile(fallback);
-	}
-	return t;
-}
-
-/** RemapTown for the Rust station and industry procedures, which read the town number themselves. */
-Town *OPENTTD_RUST_CALL OldLoaderRemapTown(uint32_t old_town_index, uint32_t fallback) noexcept
-{
-	_old_town_index = old_town_index;
-	return RemapTown(TileIndex{fallback});
-}
-
-static std::array<TownSuppliedHistory, 2> _old_pass_supplied{};
-static std::array<TownSuppliedHistory, 2> _old_mail_supplied{};
-
-static const OldChunks town_chunk[] = {
-	OCL_SVAR(   OC_TILE, Town, xy ),
-	OCL_NULL( 2 ),         ///< population,        no longer in use
-	OCL_SVAR( OC_UINT16, Town, townnametype ),
-	OCL_SVAR( OC_UINT32, Town, townnameparts ),
-	OCL_SVAR(  OC_FILE_U8 | OC_VAR_U16, Town, grow_counter ),
-	OCL_NULL( 1 ),         ///< sort_index,        no longer in use
-	OCL_NULL( 4 ),         ///< sign-coordinates,  no longer in use
-	OCL_NULL( 2 ),         ///< namewidth,         no longer in use
-	OCL_SVAR( OC_FILE_U16 |  OC_VAR_U8, Town, flags ),
-	OCL_NULL( 10 ),        ///< radius,            no longer in use
-
-	OCL_SVAR( OC_INT16, Town, ratings[0] ),
-	OCL_SVAR( OC_INT16, Town, ratings[1] ),
-	OCL_SVAR( OC_INT16, Town, ratings[2] ),
-	OCL_SVAR( OC_INT16, Town, ratings[3] ),
-	OCL_SVAR( OC_INT16, Town, ratings[4] ),
-	OCL_SVAR( OC_INT16, Town, ratings[5] ),
-	OCL_SVAR( OC_INT16, Town, ratings[6] ),
-	OCL_SVAR( OC_INT16, Town, ratings[7] ),
-
-	OCL_SVAR( OC_FILE_U32 | OC_VAR_U16, Town, have_ratings ),
-	OCL_SVAR( OC_FILE_U32 | OC_VAR_U16, Town, statues ),
-	OCL_NULL( 2 ),         ///< num_houses,        no longer in use
-	OCL_SVAR(  OC_FILE_U8 | OC_VAR_U16, Town, time_until_rebuild ),
-	OCL_SVAR(  OC_FILE_U8 | OC_VAR_U16, Town, growth_rate ),
-
-	/* Slots 0 and 2 are passengers and mail respectively for old saves. */
-	OCL_VAR( OC_FILE_U16 | OC_VAR_U32, 1, &_old_pass_supplied[THIS_MONTH].production ),
-	OCL_VAR( OC_FILE_U16 | OC_VAR_U32, 1, &_old_mail_supplied[THIS_MONTH].production ),
-	OCL_VAR( OC_FILE_U16 | OC_VAR_U32, 1, &_old_pass_supplied[THIS_MONTH].transported ),
-	OCL_VAR( OC_FILE_U16 | OC_VAR_U32, 1, &_old_mail_supplied[THIS_MONTH].transported ),
-	OCL_VAR( OC_FILE_U16 | OC_VAR_U32, 1, &_old_pass_supplied[LAST_MONTH].production ),
-	OCL_VAR( OC_FILE_U16 | OC_VAR_U32, 1, &_old_mail_supplied[LAST_MONTH].production ),
-	OCL_VAR( OC_FILE_U16 | OC_VAR_U32, 1, &_old_pass_supplied[LAST_MONTH].transported ),
-	OCL_VAR( OC_FILE_U16 | OC_VAR_U32, 1, &_old_mail_supplied[LAST_MONTH].transported ),
-
-	OCL_NULL( 2 ),         ///< pct_pass_transported / pct_mail_transported, now computed on the fly
-
-	OCL_SVAR( OC_TTD | OC_UINT16, Town, received[TAE_FOOD].new_act ),
-	OCL_SVAR( OC_TTD | OC_UINT16, Town, received[TAE_WATER].new_act ),
-	OCL_SVAR( OC_TTD | OC_UINT16, Town, received[TAE_FOOD].old_act ),
-	OCL_SVAR( OC_TTD | OC_UINT16, Town, received[TAE_WATER].old_act ),
-	OCL_SVAR(  OC_UINT8, Town, road_build_months ),
-	OCL_SVAR(  OC_UINT8, Town, fund_buildings_months ),
-
-	OCL_CNULL( OC_TTD, 8 ),         ///< some junk at the end of the record
-
-	OCL_END()
-};
-
-static bool LoadOldTown(LoadgameState &ls, int num)
-{
-	Town *t = MakeTownAtIndex(TownID(num));
-	{
-		if (!LoadChunk(ls, t, town_chunk)) return false;
-	}
-
-	if (t->xy != 0) {
-		if (_savegame_type == SGT_TTO) {
-			/* 0x10B6 is auto-generated name, others are custom names */
-			t->townnametype = t->townnametype == 0x10B6 ? 0x20C1 : t->townnametype + 0x2A00;
-		}
-		/* Passengers and mail were always treated as slots 0 and 2 in older saves. */
-		auto &pass = *openttd_rust_town_supplied_emplace_back(t, 0);
-		pass.history[LAST_MONTH] = _old_pass_supplied[LAST_MONTH];
-		pass.history[THIS_MONTH] = _old_pass_supplied[THIS_MONTH];
-		auto &mail = *openttd_rust_town_supplied_emplace_back(t, 2);
-		mail.history[LAST_MONTH] = _old_mail_supplied[LAST_MONTH];
-		mail.history[THIS_MONTH] = _old_mail_supplied[THIS_MONTH];
-	} else {
-		openttd_rust_town_delete(t, &GetRustTownCommandServices());
-	}
-
-	return true;
-}
 
 static bool LoadOldAnimTileList(LoadgameState &ls, int)
 {
@@ -245,26 +81,6 @@ static bool LoadOldAnimTileList(LoadgameState &ls, int)
 	for (int i = 0; i < 256; i++) {
 		if (anim_list[i] == 0) break;
 		openttd_rust_animation_append(anim_list[i].base());
-	}
-
-	return true;
-}
-
-static const OldChunks depot_chunk[] = {
-	OCL_SVAR(   OC_TILE, Depot, xy ),
-	OCL_VAR ( OC_UINT32,                1, &_old_town_index ),
-	OCL_END()
-};
-
-static bool LoadOldDepot(LoadgameState &ls, int num)
-{
-	Depot *d = NewDepot(DepotID(num));
-	if (!LoadChunk(ls, d, depot_chunk)) return false;
-
-	if (d->xy != 0) {
-		d->town = RemapTown(d->xy);
-	} else {
-		DeleteDepot(d);
 	}
 
 	return true;
@@ -507,8 +323,8 @@ static const OldChunks main_chunk[] = {
 	OCL_ASSERT( OC_TTD, 0x264 ),
 	OCL_ASSERT( OC_TTO, 0x264 ),
 
-	OCL_CCHUNK( OC_TTD, 70, LoadOldTown ),
-	OCL_CCHUNK( OC_TTO, 80, LoadOldTown ),
+	OCL_RUST_CCHUNK( OC_TTD, 70, openttd_rust_oldloader_load_old_town ),
+	OCL_RUST_CCHUNK( OC_TTO, 80, openttd_rust_oldloader_load_old_town ),
 
 	OCL_ASSERT( OC_TTD, 0x1C18 ),
 	OCL_ASSERT( OC_TTO, 0x1AC4 ),
@@ -524,8 +340,8 @@ static const OldChunks main_chunk[] = {
 
 	OCL_ASSERT( OC_TTO, 0x3438 ),
 
-	OCL_CCHUNK( OC_TTD, 255, LoadOldDepot ),
-	OCL_CCHUNK( OC_TTO, 252, LoadOldDepot ),
+	OCL_RUST_CCHUNK( OC_TTD, 255, openttd_rust_oldloader_load_old_depot ),
+	OCL_RUST_CCHUNK( OC_TTO, 252, openttd_rust_oldloader_load_old_depot ),
 
 	OCL_ASSERT( OC_TTD, 0x4B26 ),
 	OCL_ASSERT( OC_TTO, 0x3A20 ),
@@ -679,13 +495,13 @@ bool LoadTTDMain(LoadgameState &ls)
 	Debug(oldloader, 3, "Done, converting game data...");
 
 	openttd_rust_oldloader_fix_ttd_map_array(&ls);
-	FixTTDDepots();
+	openttd_rust_oldloader_fix_ttd_depots(&ls);
 
 	/* Fix some general stuff */
 	if (to_underlying(_settings_game.game_creation.landscape) >= NUM_LANDSCAPE) _settings_game.game_creation.landscape = LandscapeType::Temperate;
 
 	/* Fix the game to be compatible with OpenTTD */
-	FixOldTowns();
+	openttd_rust_oldloader_fix_old_towns(&ls);
 	openttd_rust_oldloader_fix_old_vehicles(&ls);
 
 	/* We have a new difficulty setting */
@@ -718,7 +534,7 @@ bool LoadTTOMain(LoadgameState &ls)
 		return false;
 	}
 
-	FixOldTowns();
+	openttd_rust_oldloader_fix_old_towns(&ls);
 	openttd_rust_oldloader_fix_old_vehicles(&ls);
 	FixTTOCompanies();
 

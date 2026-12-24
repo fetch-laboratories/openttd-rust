@@ -1080,6 +1080,15 @@ pub extern "C" fn openttd_test_industry_new_at(
         )
         .expect("a free slot")
 }
+/// `new (TownID(index)) Town()`, in the free slot `index` of the production pool.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_town_new_at(index: u16) -> *mut crate::town::Town {
+    crate::town::record::TOWN_POOL
+        .allocate_at(crate::town_type::TownID::from_base(index), |index| {
+            crate::town::Town::new(index, TileIndex::INVALID_TILE)
+        })
+        .expect("a free slot")
+}
 /// `Industry{}` with no index, for a fixture's own storage, which holds no industry yet.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_industry_default(industry: *mut crate::industry::Industry) {
