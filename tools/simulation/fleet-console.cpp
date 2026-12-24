@@ -26,6 +26,7 @@
 #include "order_cmd.h"
 #include "depot-sign-fixture.hpp"
 #include "station_base.h"
+#include "newgrf_airport.h"
 #include "engine_func.h"
 #include "cargotype.h"
 #include "rail_map.h"
