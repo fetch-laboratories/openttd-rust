@@ -138,17 +138,17 @@ pub(super) trait TileValue: Copy + Default {
     /// The conversion of a member saved as it is held.
     const CONV: VarTypes;
     /// `SlCopy(buf.data(), buf.size(), conv)`.
-    fn copy(services: &OpenTTDSaveLoadServices, buf: &mut [Self], conv: VarType) -> Status;
+    fn sl_copy(services: &OpenTTDSaveLoadServices, buf: &mut [Self], conv: VarType) -> Status;
 }
 impl TileValue for u8 {
     const CONV: VarTypes = VarTypes::SLE_UINT8;
-    fn copy(services: &OpenTTDSaveLoadServices, buf: &mut [Self], conv: VarType) -> Status {
+    fn sl_copy(services: &OpenTTDSaveLoadServices, buf: &mut [Self], conv: VarType) -> Status {
         copy_u8(services, buf, conv)
     }
 }
 impl TileValue for u16 {
     const CONV: VarTypes = VarTypes::SLE_UINT16;
-    fn copy(services: &OpenTTDSaveLoadServices, buf: &mut [Self], conv: VarType) -> Status {
+    fn sl_copy(services: &OpenTTDSaveLoadServices, buf: &mut [Self], conv: VarType) -> Status {
         copy_u16(services, buf, conv)
     }
 }
@@ -178,7 +178,7 @@ fn load_tiles<F: TileField>(services: &OpenTTDSaveLoadServices) -> Status {
     let mut buf = [F::Value::default(); MAP_SL_BUF_SIZE];
 
     for first in Map::iterate(w.types.count()).step_by(MAP_SL_BUF_SIZE) {
-        F::Value::copy(services, &mut buf, VarType::from(F::load_conv()))?;
+        F::Value::sl_copy(services, &mut buf, VarType::from(F::load_conv()))?;
         for (i, &value) in (first.base()..).zip(&buf) {
             let _ = F::set(&w.types, TileIndex::from_base(i), value);
         }
@@ -198,7 +198,7 @@ fn save_tiles<F: TileField>(services: &OpenTTDSaveLoadServices) -> Status {
             let fields = w.types.fields(TileIndex::from_base(i));
             *value = F::get(&fields.expect("live map scalar"));
         }
-        F::Value::copy(services, &mut buf, VarType::from(F::Value::CONV))?;
+        F::Value::sl_copy(services, &mut buf, VarType::from(F::Value::CONV))?;
     }
     Ok(())
 }
