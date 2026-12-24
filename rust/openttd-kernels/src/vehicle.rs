@@ -79,7 +79,12 @@ pub struct VehicleServices {
     pub destroy: extern "C" fn(VehicleRef),
     /// `&_engine_pool.descriptor`: the engine pool's descriptor, Rust's own record.
     pub engine_pool: *const *const crate::pool::PoolDescriptor,
+    /// Virtual `v->GetImage(v->GetDirection(), EIT_ON_MAP, &v->sprite_cache.sprite_seq)`.
+    pub get_image: extern "C" fn(VehicleRef),
     pub length_changed: extern "C" fn(VehicleRef),
+    /// `AfterLoadVehiclesPhase2`'s last statements: `v->coord.left` and
+    /// `v->sprite_cache.old_coord.left` become `INVALID_COORD`, then `v->UpdateViewport(false)`.
+    pub load_viewport: extern "C" fn(VehicleRef),
     pub maintenance: *const maintenance::Services,
     /// `Vehicle::MarkAllViewportsDirty()`, whose result the callers discard.
     pub mark_all_viewports_dirty: extern "C" fn(VehicleRef),
@@ -279,7 +284,9 @@ crate::abi::layouts! {
         delete_group_highlight,
         destroy,
         engine_pool,
+        get_image,
         length_changed,
+        load_viewport,
         maintenance,
         mark_all_viewports_dirty,
         new_vehicle,

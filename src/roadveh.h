@@ -143,7 +143,6 @@ public:
 	int GetDisplayImageWidth(Point *offset = nullptr) const;
 	bool IsInDepot() const override { return this->GetState() == RVSB_IN_DEPOT; }
 	Trackdir GetVehicleTrackdir() const override;
-	ClosestDepot FindClosestDepot();
 
 	bool IsBus() const;
 
