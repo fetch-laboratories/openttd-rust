@@ -28,6 +28,7 @@
 #include "../rust/roadstop_resolver_ffi.h"
 #include "../base_consist.h"
 #include "../station_base.h"
+#include "../vehicle_base.h"
 #include "../economy_base.h"
 #include "../newgrf_station.h"
 #include "../newgrf_roadstop.h"
@@ -207,19 +208,15 @@ TEST_CASE("Station service - goods state conversion reads canonical status")
 
 struct StationLoadingProbe {
 	OpenTTDBaseStation *owner;
-	int vehicle, goods;
-	OpenTTDVehicleOrderState *orders;
+	int goods;
 	bool staged = false;
-	CargoPayment *payment = nullptr;
 };
 static StationLoadingProbe *_station_loading_probe;
-static OpenTTDCargoList *_station_loading_cargo;
 
 TEST_CASE("Station service - direct prepare preserves native frames and same-owner reentry")
 {
 	std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> owner(openttd_rust_base_station_new(), openttd_rust_base_station_delete);
-	OpenTTDVehicleOrderState orders{};
-	StationLoadingProbe probe{owner.get(), 0, 0, &orders};
+	StationLoadingProbe probe{owner.get(), 0};
 	_station_loading_probe = &probe;
 	auto *cargo = openttd_rust_station_service_cargo(owner.get(), 0);
 	cargo->status = 2;
@@ -258,42 +255,32 @@ TEST_CASE("Station service - direct prepare preserves native frames and same-own
 		_station_loading_probe->staged = true;
 		return nullptr;
 	};
-	/* The payment the vehicle would hold, until it is deleted with nothing to settle. */
-	OpenTTDCargoServices payments = GetRustCargoServices();
-	payments.set_payment = [](OpenTTDVehicle *, CargoPayment *payment) noexcept { _station_loading_probe->payment = payment; };
-	storage.payment = &payments;
 	OpenTTDStationLoading loading{};
 	loading.vehicle = &vehicle;
 	loading.cargo = &storage;
-	/* The Rust-owned list holds one packet, kept since nothing accepts it. */
-	_station_loading_cargo = openttd_rust_cargo_list_new(true);
-	REQUIRE(CanAllocateCargoPacket());
-	openttd_rust_vehicle_cargo_list_append(_station_loading_cargo, NewCargoPacket(1, 0, StationID::Invalid(), INVALID_TILE, 0), VehicleCargoList::MTA_KEEP);
-	loading.cargo_capacity = [](OpenTTDVehicle *) noexcept { return OpenTTDCargoCapacity{_station_loading_cargo}; };
-	loading.get_payment = [](OpenTTDVehicle *) noexcept { return _station_loading_probe->payment; };
-	OpenTTDVehicle record{};
-	record.shell = reinterpret_cast<OpenTTDVehicleShell *>(&probe.vehicle);
 	/* The default order unloads if possible; the vehicle has just finished loading elsewhere. */
-	record.orders = &orders;
-	OpenTTDConsistState consist{};
-	consist.vehicle_flags = VehicleFlags{VehicleFlag::LoadingFinished, VehicleFlag::StopLoading}.base();
-	record.consist = &consist;
-	record.cargo_cap = 1;
-	openttd_test_station_prepare(&record, &services, &loading, &links);
+	const std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> record(openttd_rust_vehicle_record_new(nullptr, VEH_ROAD), openttd_rust_vehicle_record_delete);
+	record->last_station_visited = 0;
+	record->consist->vehicle_flags = VehicleFlags{VehicleFlag::LoadingFinished, VehicleFlag::StopLoading}.base();
+	record->cargo_type = 0;
+	record->cargo_cap = 1;
+	/* The vehicle's list holds one packet, kept since nothing accepts it. */
+	REQUIRE(CanAllocateCargoPacket());
+	openttd_rust_vehicle_cargo_list_append(record->cargo, NewCargoPacket(1, 0, StationID::Invalid(), INVALID_TILE, 0), VehicleCargoList::MTA_KEEP);
+	openttd_test_station_prepare(record.get(), &services, &loading, &links);
 	/* PrepareUnload starts unloading at the first moment. */
-	CHECK(record.load_unload_ticks == 1);
+	CHECK(record->load_unload_ticks == 1);
 	/* It has not finished loading here, and with its packet kept there is nothing to unload. */
-	CHECK(VehicleFlags{consist.vehicle_flags} == VehicleFlags{VehicleFlag::StopLoading});
+	CHECK(VehicleFlags{record->consist->vehicle_flags} == VehicleFlags{VehicleFlag::StopLoading});
 	/* The one packet is kept: nothing accepts it and the entry has no flows. */
-	CHECK((openttd_rust_cargo_list_count(_station_loading_cargo) == 1 && openttd_rust_cargo_list_action_count(_station_loading_cargo, VehicleCargoList::MTA_KEEP) == 1));
-	openttd_rust_cargo_list_destroy(_station_loading_cargo);
-	REQUIRE(probe.payment != nullptr);
-	CHECK(probe.payment->front == &record);
-	openttd_rust_cargo_payment_delete(probe.payment, &payments);
-	CHECK(probe.payment == nullptr);
+	CHECK((openttd_rust_cargo_list_count(record->cargo) == 1 && openttd_rust_cargo_list_action_count(record->cargo, VehicleCargoList::MTA_KEEP) == 1));
+	REQUIRE(record->cargo_payment != nullptr);
+	CHECK(record->cargo_payment->front == record.get());
+	openttd_rust_cargo_payment_delete(record->cargo_payment, &GetRustCargoServices());
+	CHECK(record->cargo_payment == nullptr);
 	CHECK(probe.staged);
 	CHECK(cargo->rating == 6);
-	CHECK(openttd_rust_station_queue_value(openttd_rust_station_queue_first(owner.get())) == &probe.vehicle);
+	CHECK(openttd_rust_station_queue_value(openttd_rust_station_queue_first(owner.get())) == record.get());
 	_station_loading_probe = nullptr;
 }
 
@@ -312,7 +299,7 @@ TEST_CASE("Station service - stable aliases, ordered queue and replacement")
 	CHECK(cargo->last_age == 255);
 	cargo->rating = 1;
 	owner->delete_ctr = 7;
-	int first, second;
+	OpenTTDVehicle first{}, second{};
 	for (size_t i = 0; i < 128; ++i) openttd_rust_station_queue_push(owner, &first);
 	openttd_rust_station_queue_push(owner, &second);
 	openttd_rust_station_queue_push(owner, &first);
@@ -338,10 +325,10 @@ TEST_CASE("Station service - loading facade keeps list node identity")
 {
 	std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> owner(openttd_rust_base_station_new(), openttd_rust_base_station_delete);
 	RustStationLoadingQueue queue(owner.get());
-	int first, second, third;
-	auto *a = reinterpret_cast<Vehicle *>(&first);
-	auto *b = reinterpret_cast<Vehicle *>(&second);
-	auto *c = reinterpret_cast<Vehicle *>(&third);
+	/* The facade converts between a vehicle and its record. */
+	REQUIRE(Vehicle::CanAllocateItem(3));
+	const auto first = std::make_unique<Vehicle>(VEH_EFFECT), second = std::make_unique<Vehicle>(VEH_EFFECT), third = std::make_unique<Vehicle>(VEH_EFFECT);
+	Vehicle *a = first.get(), *b = second.get(), *c = third.get();
 	for (Vehicle *v : {a, b, a, c}) queue.push_back(v);
 	auto retained = queue.begin();
 	++retained;
@@ -370,16 +357,16 @@ TEST_CASE("Station service - loading save staging retains partial and nested eff
 	std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> owner(openttd_rust_base_station_new(), openttd_rust_base_station_delete);
 	std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> nested_owner(openttd_rust_base_station_new(), openttd_rust_base_station_delete);
 	RustStationLoadingQueue queue(owner.get()), nested(nested_owner.get());
-	int first, second;
-	auto *a = reinterpret_cast<Vehicle *>(&first);
-	auto *b = reinterpret_cast<Vehicle *>(&second);
+	REQUIRE(Vehicle::CanAllocateItem(2));
+	const auto first = std::make_unique<Vehicle>(VEH_EFFECT), second = std::make_unique<Vehicle>(VEH_EFFECT);
+	Vehicle *a = first.get(), *b = second.get();
 	queue.push_back(a);
 	queue.push_back(b);
 	nested.push_back(b);
 	{
 		RustStationLoadingQueueSaveScope save(&queue, false);
 		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(queue));
-		CHECK(*list == std::list<void *>{a, b});
+		CHECK(*list == std::list<void *>{a->record, b->record});
 		list->clear();
 	}
 	CHECK(queue.size() == 2);
@@ -389,21 +376,32 @@ TEST_CASE("Station service - loading save staging retains partial and nested eff
 		RustStationLoadingQueueSaveScope load(&queue, true);
 		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(queue));
 		list->clear();
-		list->push_back(a);
+		list->push_back(a->record);
 		list->emplace_back();
 		throw 1;
 	} catch (int) {}
 	CHECK(std::vector<Vehicle *>(queue.begin(), queue.end()) == std::vector<Vehicle *>{a, nullptr});
+	/* Until the pointers are fixed an entry is a reference number, which a scope copies
+	 * without reading through it. */
+	{
+		OpenTTDVehicle *const reference = reinterpret_cast<OpenTTDVehicle *>(size_t{1});
+		openttd_rust_station_queue_push(nested_owner.get(), reference);
+		RustStationLoadingQueueSaveScope fix(&nested, true);
+		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(nested));
+		CHECK(*list == std::list<void *>{b->record, reference});
+		list->pop_back();
+	}
+	CHECK(nested.size() == 1);
 	/* A later nested error keeps each fixed prefix and restores the outer
 	 * descriptor's context before it unwinds. */
 	try {
 		RustStationLoadingQueueSaveScope fix(&queue, true);
 		auto *list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(queue));
-		list->front() = b;
+		list->front() = b->record;
 		try {
 			RustStationLoadingQueueSaveScope inner(&nested, true);
 			auto *inner_list = static_cast<std::list<void *> *>(RustStationLoadingQueueSaveScope::Address(nested));
-			inner_list->front() = a;
+			inner_list->front() = a->record;
 			CHECK(RustStationLoadingQueueSaveScope::Address(queue) == list);
 			throw 2;
 		} catch (int) {}

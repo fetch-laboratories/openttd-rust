@@ -666,7 +666,7 @@ public:
 	static inline const SaveLoad description[] = {
 		    SLE_CONDVARNAME(Vehicle, Record().subtype, "subtype", SLE_UINT8, SL_MIN_VERSION, SL_MAX_VERSION),
 
-		    SLE_GENERAL_NAME(SL_REF, "next", Vehicle, Record().next, REF_VEHICLE_RECORD_OLD, 0, SL_MIN_VERSION, SL_MAX_VERSION, 0),
+		    SLE_GENERAL_NAME(SL_REF, "next", Vehicle, Record().next, REF_VEHICLE_OLD, 0, SL_MIN_VERSION, SL_MAX_VERSION, 0),
 		SLEG_CONDVAR("name", _vehicle_name_stage, SLE_NAME,                     SL_MIN_VERSION,  SLV_84),
 		SLEG_CONDSSTR("name", _vehicle_name_stage, SLE_STR | SLF_ALLOW_CONTROL,  SLV_84, SL_MAX_VERSION),
 		SLE_CONDVARNAME(Vehicle, Record().unitnumber, "unitnumber",            SLE_FILE_U8  | SLE_VAR_U16,   SL_MIN_VERSION,   SLV_8),
@@ -781,7 +781,7 @@ public:
 		SLE_CONDVARNAME(Vehicle, Record().random_bits, "random_bits",           SLE_UINT16,                   SLV_EXTEND_VEHICLE_RANDOM, SL_MAX_VERSION),
 		SLE_CONDVARNAME(Vehicle, Record().waiting_random_triggers, "waiting_triggers", SLE_UINT8, SLV_2, SL_MAX_VERSION),
 
-		SLE_GENERAL_NAME(SL_REF, "next_shared", Vehicle, Record().orders->next_shared, REF_VEHICLE_RECORD, 0, SLV_2, SL_MAX_VERSION, 0),
+		SLE_GENERAL_NAME(SL_REF, "next_shared", Vehicle, Record().orders->next_shared, REF_VEHICLE, 0, SLV_2, SL_MAX_VERSION, 0),
 		SLE_CONDVARNAME(Vehicle, Record().group_id, "group_id",              SLE_UINT16,                  SLV_60, SL_MAX_VERSION),
 
 		SLE_CONDVARNAME(Vehicle, Record().consist->current_order_time, "current_order_time", SLE_FILE_U32 | SLE_VAR_I32,  SLV_67, SLV_TIMETABLE_TICKS_TYPE),
@@ -1102,7 +1102,7 @@ public:
 class SlVehicleDisaster : public DefaultSaveLoadHandler<SlVehicleDisaster, Vehicle> {
 public:
 	static inline const SaveLoad description[] = {
-		    SLE_GENERAL_NAME(SL_REF, "next", Vehicle, Record().next, REF_VEHICLE_RECORD_OLD, 0, SL_MIN_VERSION, SL_MAX_VERSION, 0),
+		    SLE_GENERAL_NAME(SL_REF, "next", Vehicle, Record().next, REF_VEHICLE_OLD, 0, SL_MIN_VERSION, SL_MAX_VERSION, 0),
 
 		    SLE_CONDVARNAME(Vehicle, Record().subtype, "subtype", SLE_UINT8, SL_MIN_VERSION, SL_MAX_VERSION),
 		SLE_CONDVARNAME(Vehicle, Record().tile, "tile", SLE_FILE_U16 | SLE_VAR_U32,   SL_MIN_VERSION,   SLV_6),

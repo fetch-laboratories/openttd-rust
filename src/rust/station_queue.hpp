@@ -10,16 +10,19 @@
 #define RUST_STATION_QUEUE_HPP
 
 #include "station_service_ffi.h"
+#include "vehicle_record_ffi.h"
+#include <concepts>
 #include <iterator>
-
-struct Vehicle;
 
 /**
  * The station shell borrows its BaseStation's Rust owner. Queue nodes have stable
  * identity until erased, like the original std::list nodes; duplicate vehicle
- * pointers are separate entries.
+ * pointers are separate entries. An entry holds the vehicle's shared record, which
+ * this interface converts; between loading and pointer fixing it holds a reference
+ * number, which only the save scope may copy.
  */
 class RustStationLoadingQueue {
+	friend class RustStationLoadingQueueSaveScope;
 	OpenTTDBaseStation *state;
 
 public:
@@ -38,7 +41,7 @@ public:
 		using iterator_category = std::forward_iterator_tag;
 
 		iterator() = default;
-		Vehicle *operator*() const { return static_cast<Vehicle *>(openttd_rust_station_queue_value(this->node)); }
+		Vehicle *operator*() const { return VehicleFromRecord(openttd_rust_station_queue_value(this->node)); }
 		iterator &operator++()
 		{
 			this->node = openttd_rust_station_queue_next(this->state, this->node);
@@ -62,9 +65,10 @@ public:
 	size_t size() const { return openttd_rust_station_queue_size(this->state); }
 	bool empty() const { return this->size() == 0; }
 	Vehicle *front() const { return *this->begin(); }
-	void push_back(Vehicle *vehicle) { openttd_rust_station_queue_push(this->state, vehicle); }
+	/* Templates, so that only their callers need the complete Vehicle. */
+	template <std::derived_from<Vehicle> T> void push_back(T *vehicle) { openttd_rust_station_queue_push(this->state, vehicle->record); }
 	iterator erase(iterator position) { return {this->state, openttd_rust_station_queue_erase_node(this->state, position.node)}; }
-	void remove(Vehicle *vehicle) { openttd_rust_station_queue_remove(this->state, vehicle); }
+	template <std::derived_from<Vehicle> T> void remove(T *vehicle) { openttd_rust_station_queue_remove(this->state, vehicle->record); }
 	void clear() { openttd_rust_station_queue_clear(this->state); }
 };
 

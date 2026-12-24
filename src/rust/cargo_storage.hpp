@@ -25,7 +25,7 @@ CargoPacket *NewCargoPacket(uint16_t count, uint16_t periods_in_transit, Station
 	return openttd_rust_cargo_packet_new(&_rust_shared_services, count, periods_in_transit, first_station.base(), source_xy.base(), feeder_share.base());
 }
 
-StationCargoList::StationCargoList() : CargoList(openttd_rust_cargo_list_new(false)) {}
+StationCargoList::StationCargoList() : CargoList(openttd_rust_cargo_list_new()) {}
 StationCargoList::~StationCargoList() { openttd_rust_cargo_list_destroy(this->state); }
 template <class Tinst, class Tcont>
 void CargoList<Tinst, Tcont>::OnCleanPool() { openttd_rust_cargo_list_clear(this->state); }

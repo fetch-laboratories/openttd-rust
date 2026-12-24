@@ -2434,11 +2434,11 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_distance(
     // SAFETY: The caller's live record and table.
     unsafe { (*p).get_distance((*s).shared(), TileIndex::from_base(tile)) }
 }
-/// `CargoList()`: a new list for a vehicle (`vehicle` 1) or a station.
+/// `StationCargoList()`: a new list for a station.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_cargo_list_new(vehicle: u8) -> *mut CargoList {
-    Box::into_raw(Box::new(CargoList::new(vehicle != 0)))
+pub extern "C" fn openttd_rust_cargo_list_new() -> *mut CargoList {
+    Box::into_raw(Box::new(CargoList::new(false)))
 }
 /// `~CargoList`.
 ///
