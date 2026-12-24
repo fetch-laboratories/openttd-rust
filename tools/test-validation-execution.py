@@ -1049,12 +1049,20 @@ class NativeJobLimitTests(unittest.TestCase):
     def test_the_default_is_read_once_the_run_has_its_slot(self) -> None:
         """#1408: read in the parser, it was two jobs on a busy host, whatever
         the host did by the time the slot came."""
-        self.assertEqual(self.jobs_after_waiting(waited_load=2.0), 6)
-        self.assertEqual(self.jobs_after_waiting(waited_load=7.6), 4)
-        self.assertEqual(self.jobs_after_waiting("--jobs", "3", waited_load=2.0), 3)
+        for action in ("build", "rust-checks"):
+            for argv, load, expected in (
+                ((), 2.0, 6),
+                ((), 7.6, 4),
+                (("--jobs", "3"), 2.0, 3),
+            ):
+                with self.subTest(action=action, argv=argv, load=load):
+                    self.assertEqual(
+                        self.jobs_after_waiting(action, *argv, waited_load=load),
+                        expected,
+                    )
 
     def jobs_after_waiting(self, *argv: str, waited_load: float) -> int:
-        """The --jobs of a build on eight cores whose load was 8 when it started
+        """The --jobs of a run on eight cores whose load was 8 when it started
         and is `waited_load` once it has its slot, as every reader sees it."""
         load = [8.0]
         real = migration.slot_lock
@@ -1075,7 +1083,7 @@ class NativeJobLimitTests(unittest.TestCase):
         with (
             patch.dict(os.environ, cleared, clear=True),
             self.build_fixture(
-                ["build", "--no-ccache", *argv],
+                [*argv, "--no-ccache"],
                 patch.object(os, "cpu_count", return_value=8),
                 patch.object(os, "getloadavg", lambda: (load[0], 0.0, 0.0)),
                 patch.object(migration, "slot_lock", wait),
@@ -1084,11 +1092,13 @@ class NativeJobLimitTests(unittest.TestCase):
             report = cast(dict[str, Any], found)
             seen = {report["jobs"]}
             for command in report["commands"]:
-                if command["name"].endswith("-build"):
-                    line = command["argv"]
+                line = command["argv"]
+                if "--parallel" in line:
                     seen.add(int(line[line.index("--parallel") + 1]))
-                    text = (root / command["log"]).read_text()
-                    seen |= {int(n) for n in re.findall(r"cargo jobs=(\d+)", text)}
+                text = (root / command["log"]).read_text()
+                nested = re.findall(r"cargo jobs=(\d+)", text)
+                self.assertEqual(bool(nested), "configure" not in command["name"])
+                seen |= {int(jobs) for jobs in nested}
         (jobs,) = seen
         return jobs
 
