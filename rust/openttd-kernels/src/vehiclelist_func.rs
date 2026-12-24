@@ -6,26 +6,23 @@
  */
 
 //! Functions from `vehiclelist_func.h` for generating vehicle lists.
-use crate::orders::OrderView;
-use crate::station_service::Links;
+use crate::orders::{Leaves, OrderView};
 use crate::vehicle::VehicleRef;
 
 /// `FindVehiclesWithOrder`: find vehicles matching an order. This can be used, e.g. to find
 /// all vehicles that stop at a particular station. `veh_pred` is called only for the first
 /// vehicle using the order list; `veh_func` is called for each vehicle that matches both
-/// vehicle and order predicates.
+/// vehicle and order predicates. `orders` names the order list pool.
 #[allow(
     unsafe_code,
-    reason = "Reads the vehicle table the links' resolver names, and takes a live order list's first shared vehicle unchecked, as the original does."
+    reason = "Takes a live order list's first shared vehicle unchecked, as the original does."
 )]
 pub(crate) fn find_vehicles_with_order(
-    links: &Links,
+    orders: &Leaves,
     mut veh_pred: impl FnMut(VehicleRef) -> bool,
     mut ord_pred: impl FnMut(OrderView<'_>) -> bool,
     mut veh_func: impl FnMut(VehicleRef),
 ) {
-    // SAFETY: The links' vehicle resolver is installed for every entry that holds the links.
-    let orders = unsafe { &*links.vehicle_resolver }.vehicle.orders();
     for orderlist in crate::orders::iterate_lists(orders) {
         /* We assume all vehicles sharing an order list match the condition. */
         // SAFETY: A live order list has a first shared vehicle, which the original passes on

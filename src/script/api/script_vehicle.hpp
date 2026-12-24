@@ -13,6 +13,7 @@
 #include "script_road.hpp"
 #include "../../engine_type.h"
 #include "../../group_type.h"
+#include "../../rust/script_vehicle_ffi.h"
 
 /**
  * Class that handles all vehicle related functions.
@@ -104,7 +105,7 @@ public:
 	 * @note Also returns true when the leading part of the vehicle is a wagon.
 	 *       Use IsPrimaryVehicle() to check for a valid vehicle with a leading engine.
 	 */
-	static bool IsValidVehicle(VehicleID vehicle_id);
+	static bool IsValidVehicle(VehicleID vehicle_id) { return openttd_rust_script_vehicle_is_valid(&GetRustScriptHostServices(), vehicle_id.base()) != 0; }
 
 	/**
 	 * Checks whether this is a primary vehicle.
@@ -113,7 +114,7 @@ public:
 	 * @return True if the vehicle is a primary vehicle.
 	 * @note Returns false when the leading part of the vehicle is a wagon.
 	 */
-	static bool IsPrimaryVehicle(VehicleID vehicle_id);
+	static bool IsPrimaryVehicle(VehicleID vehicle_id) { return openttd_rust_script_vehicle_is_primary(&GetRustScriptHostServices(), vehicle_id.base()) != 0; }
 
 	/**
 	 * Get the number of wagons a vehicle has.
@@ -121,7 +122,7 @@ public:
 	 * @pre IsValidVehicle(vehicle_id).
 	 * @return The number of wagons the vehicle has.
 	 */
-	static SQInteger GetNumWagons(VehicleID vehicle_id);
+	static SQInteger GetNumWagons(VehicleID vehicle_id) { return openttd_rust_script_vehicle_num_wagons(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 	/**
 	 * Set the name of a vehicle.
@@ -150,7 +151,7 @@ public:
 	 * @return The owner the vehicle has.
 	 * @api -ai
 	 */
-	static ScriptCompany::CompanyID GetOwner(VehicleID vehicle_id);
+	static ScriptCompany::CompanyID GetOwner(VehicleID vehicle_id) { return static_cast<ScriptCompany::CompanyID>(openttd_rust_script_vehicle_owner(&GetRustScriptHostServices(), vehicle_id.base())); }
 
 	/**
 	 * Get the current location of a vehicle.
@@ -158,7 +159,7 @@ public:
 	 * @pre IsValidVehicle(vehicle_id).
 	 * @return The tile the vehicle is currently on.
 	 */
-	static TileIndex GetLocation(VehicleID vehicle_id);
+	static TileIndex GetLocation(VehicleID vehicle_id) { return TileIndex{openttd_rust_script_vehicle_location(&GetRustScriptHostServices(), vehicle_id.base())}; }
 
 	/**
 	 * Get the engine-type of a vehicle.
@@ -166,7 +167,7 @@ public:
 	 * @pre IsValidVehicle(vehicle_id).
 	 * @return The engine type the vehicle has.
 	 */
-	static EngineID GetEngineType(VehicleID vehicle_id);
+	static EngineID GetEngineType(VehicleID vehicle_id) { return EngineID{openttd_rust_script_vehicle_engine_type(&GetRustScriptHostServices(), vehicle_id.base())}; }
 
 	/**
 	 * Get the engine-type of a wagon.
@@ -176,7 +177,7 @@ public:
 	 * @pre wagon < GetNumWagons(vehicle_id).
 	 * @return The engine type the vehicle has.
 	 */
-	static EngineID GetWagonEngineType(VehicleID vehicle_id, SQInteger wagon);
+	static EngineID GetWagonEngineType(VehicleID vehicle_id, SQInteger wagon) { return EngineID{openttd_rust_script_vehicle_wagon_engine_type(&GetRustScriptHostServices(), vehicle_id.base(), wagon)}; }
 
 	/**
 	 * Get the unitnumber of a vehicle.
@@ -184,7 +185,7 @@ public:
 	 * @pre IsPrimaryVehicle(vehicle_id).
 	 * @return The unitnumber the vehicle has.
 	 */
-	static SQInteger GetUnitNumber(VehicleID vehicle_id);
+	static SQInteger GetUnitNumber(VehicleID vehicle_id) { return openttd_rust_script_vehicle_unit_number(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 	/**
 	 * Get the current age of a vehicle.
@@ -193,7 +194,7 @@ public:
 	 * @return The current age of the vehicle in calendar-days.
 	 * @see \ref ScriptCalendarTime
 	 */
-	static SQInteger GetAge(VehicleID vehicle_id);
+	static SQInteger GetAge(VehicleID vehicle_id) { return openttd_rust_script_vehicle_age(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 	/**
 	 * Get the current age of a second (or third, etc.) engine in a train vehicle.
@@ -204,7 +205,7 @@ public:
 	 * @return The current age of the vehicle in calendar-days.
 	 * @see \ref ScriptCalendarTime
 	 */
-	static SQInteger GetWagonAge(VehicleID vehicle_id, SQInteger wagon);
+	static SQInteger GetWagonAge(VehicleID vehicle_id, SQInteger wagon) { return openttd_rust_script_vehicle_wagon_age(&GetRustScriptHostServices(), vehicle_id.base(), wagon); }
 
 	/**
 	 * Get the maximum age of a vehicle.
@@ -213,7 +214,7 @@ public:
 	 * @return The maximum age for the vehicle in calendar-days.
 	 * @see \ref ScriptCalendarTime
 	 */
-	static SQInteger GetMaxAge(VehicleID vehicle_id);
+	static SQInteger GetMaxAge(VehicleID vehicle_id) { return openttd_rust_script_vehicle_max_age(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 	/**
 	 * Get the age a vehicle has left (maximum - current).
@@ -222,7 +223,7 @@ public:
 	 * @return The remaining age of the vehicle in calendar-days.
 	 * @see \ref ScriptCalendarTime
 	 */
-	static SQInteger GetAgeLeft(VehicleID vehicle_id);
+	static SQInteger GetAgeLeft(VehicleID vehicle_id) { return openttd_rust_script_vehicle_age_left(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 	/**
 	 * Get the current speed of a vehicle.
@@ -233,7 +234,7 @@ public:
 	 *       This is mph / 1.6, which is roughly km/h.
 	 *       To get km/h multiply this number by 1.00584.
 	 */
-	static SQInteger GetCurrentSpeed(VehicleID vehicle_id);
+	static SQInteger GetCurrentSpeed(VehicleID vehicle_id) { return openttd_rust_script_vehicle_current_speed(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 	/**
 	 * Get the current state of a vehicle.
@@ -241,7 +242,7 @@ public:
 	 * @pre IsValidVehicle(vehicle_id).
 	 * @return The current state of the vehicle.
 	 */
-	static VehicleState GetState(VehicleID vehicle_id);
+	static VehicleState GetState(VehicleID vehicle_id) { return static_cast<VehicleState>(openttd_rust_script_vehicle_state(&GetRustScriptHostServices(), vehicle_id.base())); }
 
 	/**
 	 * Get the running cost of this vehicle.
@@ -252,7 +253,7 @@ public:
 	 *   wagons and second engines can add up in the calculation too.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static Money GetRunningCost(VehicleID vehicle_id);
+	static Money GetRunningCost(VehicleID vehicle_id) { return openttd_rust_script_vehicle_running_cost(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 	/**
 	 * Get the current profit of a vehicle.
@@ -261,7 +262,7 @@ public:
 	 * @return The profit the vehicle has made this economy-year so far.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static Money GetProfitThisYear(VehicleID vehicle_id);
+	static Money GetProfitThisYear(VehicleID vehicle_id) { return openttd_rust_script_vehicle_profit_this_year(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 	/**
 	 * Get the profit of last year of a vehicle.
@@ -270,7 +271,7 @@ public:
 	 * @return The profit the vehicle made in the previous economy-year.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static Money GetProfitLastYear(VehicleID vehicle_id);
+	static Money GetProfitLastYear(VehicleID vehicle_id) { return openttd_rust_script_vehicle_profit_last_year(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 
 	/**
@@ -280,7 +281,7 @@ public:
 	 * @return The value the vehicle currently has (the amount you should get
 	 *  when you would sell the vehicle right now).
 	 */
-	static Money GetCurrentValue(VehicleID vehicle_id);
+	static Money GetCurrentValue(VehicleID vehicle_id) { return openttd_rust_script_vehicle_current_value(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 	/**
 	 * Get the type of vehicle.
@@ -288,7 +289,7 @@ public:
 	 * @pre IsValidVehicle(vehicle_id).
 	 * @return The vehicle type.
 	 */
-	static ScriptVehicle::VehicleType GetVehicleType(VehicleID vehicle_id);
+	static ScriptVehicle::VehicleType GetVehicleType(VehicleID vehicle_id) { return static_cast<ScriptVehicle::VehicleType>(openttd_rust_script_vehicle_vehicle_type(&GetRustScriptHostServices(), vehicle_id.base())); }
 
 	/**
 	 * Get the RoadType of the vehicle.
@@ -297,7 +298,7 @@ public:
 	 * @pre GetVehicleType(vehicle_id) == VT_ROAD.
 	 * @return The RoadType the vehicle has.
 	 */
-	static ScriptRoad::RoadType GetRoadType(VehicleID vehicle_id);
+	static ScriptRoad::RoadType GetRoadType(VehicleID vehicle_id) { return static_cast<ScriptRoad::RoadType>(openttd_rust_script_vehicle_road_type(&GetRustScriptHostServices(), vehicle_id.base())); }
 
 	/**
 	 * Check if a vehicle is in a depot.
@@ -305,7 +306,7 @@ public:
 	 * @pre IsValidVehicle(vehicle_id).
 	 * @return True if and only if the vehicle is in a depot.
 	 */
-	static bool IsInDepot(VehicleID vehicle_id);
+	static bool IsInDepot(VehicleID vehicle_id) { return openttd_rust_script_vehicle_is_in_depot(&GetRustScriptHostServices(), vehicle_id.base()) != 0; }
 
 	/**
 	 * Check if a vehicle is in a depot and stopped.
@@ -313,7 +314,7 @@ public:
 	 * @pre IsValidVehicle(vehicle_id).
 	 * @return True if and only if the vehicle is in a depot and stopped.
 	 */
-	static bool IsStoppedInDepot(VehicleID vehicle_id);
+	static bool IsStoppedInDepot(VehicleID vehicle_id) { return openttd_rust_script_vehicle_is_stopped_in_depot(&GetRustScriptHostServices(), vehicle_id.base()) != 0; }
 
 	/**
 	 * Builds a vehicle with the given engine at the given depot.
@@ -372,7 +373,7 @@ public:
 	 * @pre ScriptCargo::IsValidCargo(cargo).
 	 * @return The capacity the vehicle will have when refitted.
 	 */
-	static SQInteger GetBuildWithRefitCapacity(TileIndex depot, EngineID engine_id, CargoType cargo);
+	static SQInteger GetBuildWithRefitCapacity(TileIndex depot, EngineID engine_id, CargoType cargo) { return openttd_rust_script_vehicle_build_with_refit_capacity(&GetRustScriptHostServices(), depot.base(), engine_id.base(), cargo); }
 
 	/**
 	 * Clones a vehicle at the given depot, copying or cloning its orders.
@@ -433,7 +434,7 @@ public:
 	 * @pre The vehicle must be stopped in the depot.
 	 * @return The capacity the vehicle will have when refitted.
 	 */
-	static SQInteger GetRefitCapacity(VehicleID vehicle_id, CargoType cargo);
+	static SQInteger GetRefitCapacity(VehicleID vehicle_id, CargoType cargo) { return openttd_rust_script_vehicle_refit_capacity(&GetRustScriptHostServices(), vehicle_id.base(), cargo); }
 
 	/**
 	 * Refits a vehicle to the given cargo type.
@@ -548,7 +549,7 @@ public:
 	 * @pre ScriptCargo::IsValidCargo(cargo).
 	 * @return The maximum amount of the given cargo the vehicle can transport.
 	 */
-	static SQInteger GetCapacity(VehicleID vehicle_id, CargoType cargo);
+	static SQInteger GetCapacity(VehicleID vehicle_id, CargoType cargo) { return openttd_rust_script_vehicle_capacity(&GetRustScriptHostServices(), vehicle_id.base(), cargo); }
 
 	/**
 	 * Get the length of a the total vehicle in 1/16's of a tile.
@@ -557,7 +558,7 @@ public:
 	 * @pre GetVehicleType(vehicle_id) == VT_ROAD || GetVehicleType(vehicle_id) == VT_RAIL.
 	 * @return The length of the engine.
 	 */
-	static SQInteger GetLength(VehicleID vehicle_id);
+	static SQInteger GetLength(VehicleID vehicle_id) { return openttd_rust_script_vehicle_length(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 	/**
 	 * Get the amount of a specific cargo the given vehicle is transporting.
@@ -567,7 +568,7 @@ public:
 	 * @pre ScriptCargo::IsValidCargo(cargo).
 	 * @return The amount of the given cargo the vehicle is currently transporting.
 	 */
-	static SQInteger GetCargoLoad(VehicleID vehicle_id, CargoType cargo);
+	static SQInteger GetCargoLoad(VehicleID vehicle_id, CargoType cargo) { return openttd_rust_script_vehicle_cargo_load(&GetRustScriptHostServices(), vehicle_id.base(), cargo); }
 
 	/**
 	 * Get the group of a given vehicle.
@@ -575,7 +576,7 @@ public:
 	 * @pre IsPrimaryVehicle(vehicle_id).
 	 * @return The group of the given vehicle.
 	 */
-	static GroupID GetGroupID(VehicleID vehicle_id);
+	static GroupID GetGroupID(VehicleID vehicle_id) { return GroupID{openttd_rust_script_vehicle_group_id(&GetRustScriptHostServices(), vehicle_id.base())}; }
 
 	/**
 	 * Check if the vehicle is articulated.
@@ -584,7 +585,7 @@ public:
 	 * @pre GetVehicleType(vehicle_id) == VT_ROAD || GetVehicleType(vehicle_id) == VT_RAIL.
 	 * @return True if the vehicle is articulated.
 	 */
-	static bool IsArticulated(VehicleID vehicle_id);
+	static bool IsArticulated(VehicleID vehicle_id) { return openttd_rust_script_vehicle_is_articulated(&GetRustScriptHostServices(), vehicle_id.base()) != 0; }
 
 	/**
 	 * Check if the vehicle has shared orders.
@@ -592,7 +593,7 @@ public:
 	 * @pre IsPrimaryVehicle(vehicle_id).
 	 * @return True if the vehicle has shared orders.
 	 */
-	static bool HasSharedOrders(VehicleID vehicle_id);
+	static bool HasSharedOrders(VehicleID vehicle_id) { return openttd_rust_script_vehicle_has_shared_orders(&GetRustScriptHostServices(), vehicle_id.base()) != 0; }
 
 	/**
 	 * Get the current reliability of a vehicle.
@@ -600,7 +601,7 @@ public:
 	 * @pre IsPrimaryVehicle(vehicle_id).
 	 * @return The current reliability (0-100%).
 	 */
-	static SQInteger GetReliability(VehicleID vehicle_id);
+	static SQInteger GetReliability(VehicleID vehicle_id) { return openttd_rust_script_vehicle_reliability(&GetRustScriptHostServices(), vehicle_id.base()); }
 
 	/**
 	 * Get the maximum allowed distance between two orders for a vehicle.
@@ -615,23 +616,7 @@ public:
 	 *         not be compared with map distances
 	 * @see ScriptOrder::GetOrderDistance
 	 */
-	static SQInteger GetMaximumOrderDistance(VehicleID vehicle_id);
-
-private:
-	/**
-	 * Internal function used by BuildVehicle(WithRefit).
-	 */
-	static VehicleID _BuildVehicleInternal(TileIndex depot, EngineID engine_id, CargoType cargo);
-
-	/**
-	 * Internal function used by SellWagon(Chain).
-	 */
-	static bool _SellWagonInternal(VehicleID vehicle_id, SQInteger wagon, bool sell_attached_wagons);
-
-	/**
-	 * Internal function used by MoveWagon(Chain).
-	 */
-	static bool _MoveWagonInternal(VehicleID source_vehicle_id, SQInteger source_wagon, bool move_attached_wagons, SQInteger dest_vehicle_id, SQInteger dest_wagon);
+	static SQInteger GetMaximumOrderDistance(VehicleID vehicle_id) { return openttd_rust_script_vehicle_maximum_order_distance(&GetRustScriptHostServices(), vehicle_id.base()); }
 };
 
 #endif /* SCRIPT_VEHICLE_HPP */

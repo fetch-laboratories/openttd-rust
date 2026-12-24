@@ -3019,3 +3019,47 @@ mod assertion_tests {
         unreachable!("the native assertion ends the process");
     }
 }
+
+/// `Vehicle::InvalidateNewGRFCache` clears the valid bits alone, and that of a chain clears them
+/// for each part from the given one on.
+#[cfg(test)]
+mod invalidation_tests {
+    use crate::vehicle::VehicleRef;
+
+    #[test]
+    #[expect(unsafe_code, reason = "reads and fills the test's own caches")]
+    fn invalidating_the_newgrf_cache_keeps_its_values() {
+        let vehicles = [0_u32, 1, 2].map(|i| {
+            let v = VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
+                std::ptr::null_mut(),
+                crate::vehicle_type::VehicleType::VEH_ROAD,
+            ));
+            // SAFETY: The test's live record.
+            unsafe {
+                (*v.grf_cache()).consist_cargo_information = 0x1234_5678 + i;
+                (*v.grf_cache()).cache_valid = 31;
+            }
+            v
+        });
+        let caches = || {
+            vehicles.map(|v| {
+                let cache = v.grf_cache();
+                // SAFETY: As above.
+                unsafe { ((*cache).consist_cargo_information, (*cache).cache_valid) }
+            })
+        };
+        let link = crate::vehicle::lifecycle::tests::tables::link;
+        link(vehicles[0], vehicles[1]);
+        link(vehicles[1], vehicles[2]);
+        super::invalidate_newgrf_cache(vehicles[0]);
+        assert_eq!(
+            caches(),
+            [(0x1234_5678, 0), (0x1234_5679, 31), (0x1234_567A, 31)]
+        );
+        super::invalidate_newgrf_cache_of_chain(vehicles[1]);
+        assert_eq!(
+            caches(),
+            [(0x1234_5678, 0), (0x1234_5679, 0), (0x1234_567A, 0)]
+        );
+    }
+}

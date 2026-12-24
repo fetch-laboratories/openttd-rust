@@ -177,6 +177,7 @@ public:
 	inline StationID GetLastStationVisited() const { return StationID{this->record->last_station_visited}; } ///< The last station we stopped at.
 	inline void SetLastStationVisited(StationID station) { this->record->last_station_visited = station.base(); }
 	inline VehStates GetVehStatus() const { return VehStates{this->record->vehstatus}; } ///< Status.
+	/** For `FIXTURE_SET` of tools/simulation/vehicle-record-fixture.hpp, which pastes this name; leaves with its last use in the fleet, orders and station fixtures there (#736). */
 	inline void SetVehStatus(VehStates status) { this->record->vehstatus = status.base(); }
 
 	/* The record also holds the plain members reliability, reliability_spd_dec,
@@ -189,13 +190,12 @@ public:
 	inline Money GetProfitLastYear() const { return this->record->profit_last_year; } ///< Profit last year << 8, low 8 bits are fract.
 	inline void SetProfitLastYear(Money profit) { this->record->profit_last_year = profit.base(); }
 	inline Money GetValue() const { return this->record->value; } ///< Value of the vehicle.
-	inline void SetValue(Money value) { this->record->value = value.base(); }
 	inline TimerGameCalendar::Year GetBuildYear() const { return TimerGameCalendar::Year{this->record->build_year}; } ///< Year the vehicle has been built.
 	inline void SetBuildYear(TimerGameCalendar::Year year) { this->record->build_year = year.base(); }
 	inline TimerGameCalendar::Date GetAge() const { return TimerGameCalendar::Date{this->record->age}; } ///< Age in calendar days.
+	/** For `FIXTURE_SET` of tools/simulation/vehicle-record-fixture.hpp, which pastes this name; leaves with its last use in fleet-console.cpp (#656). */
 	inline void SetAge(TimerGameCalendar::Date age) { this->record->age = age.base(); }
 	inline TimerGameEconomy::Date GetEconomyAge() const { return TimerGameEconomy::Date{this->record->economy_age}; } ///< Age in economy days.
-	inline void SetEconomyAge(TimerGameEconomy::Date age) { this->record->economy_age = age.base(); }
 	inline TimerGameCalendar::Date GetMaxAge() const { return TimerGameCalendar::Date{this->record->max_age}; } ///< Maximum age.
 	inline void SetMaxAge(TimerGameCalendar::Date age) { this->record->max_age = age.base(); }
 	/** Last economy date the vehicle had a service at a depot. */
@@ -372,7 +372,7 @@ public:
 	 * Gets the speed in km-ish/h that can be sent into string parameters for string processing.
 	 * @return the vehicle's speed
 	 */
-	virtual int GetDisplaySpeed() const { return 0; }
+	int GetDisplaySpeed() const;
 
 	/**
 	 * Gets the maximum speed in km-ish/h that can be sent into string parameters for string processing.
@@ -390,7 +390,7 @@ public:
 	 * Gets the running cost of a vehicle
 	 * @return the vehicle's running cost
 	 */
-	virtual Money GetRunningCost() const { return 0; }
+	Money GetRunningCost() const;
 
 	/**
 	 * Check whether the vehicle is in the depot.
@@ -594,10 +594,6 @@ public:
 		if (this->GetOrderList() == nullptr) return;
 		this->GetOrderList()->GetNextStoppingStation(next_station, this);
 	}
-
-
-
-	bool HandleBreakdown();
 
 	bool NeedsAutorenewing(const Company *c, bool use_renew_setting = true) const;
 

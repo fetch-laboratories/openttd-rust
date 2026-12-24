@@ -759,4 +759,4 @@ pub extern "C" fn openttd_rust_script_engine_disable_for_company(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

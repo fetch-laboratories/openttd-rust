@@ -284,6 +284,11 @@ pub(crate) fn engines(s: &Services) -> &'static crate::engine::Services {
     unsafe { &*(company_services(s).engines)() }
 }
 
+/// The base vehicle table: the vehicle operations, the orders table and the visit table.
+pub(crate) fn vehicles(s: &Services) -> &'static crate::vehicle::VehicleServices {
+    engines(s).capabilities.vehicles
+}
+
 /// The objectives table: the goal, story page and league pools.
 pub(crate) fn objectives(s: &Services) -> &'static crate::objectives::Services {
     (company_services(s).objectives)()

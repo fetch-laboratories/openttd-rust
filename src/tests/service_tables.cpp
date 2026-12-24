@@ -12,6 +12,12 @@
 #include "../settings_type.h"
 #include "abi-record-setting_addresses.h"
 #include "../rust/settings_table_ffi.h"
+#include "../rust/newgrf_vehicle_table.h"
+#include "../rust/vehicle_maintenance_ffi.h"
+#include "../rust/vehicle_scheduler_table.h"
+#include "../rust/vehicle_services.h"
+#include "../rust/vehicle_services_table.h"
+#include "abi-visit-OpenTTDVehicleResolverServices.hpp"
 #include "abi_layout.hpp"
 static_assert(!OPENTTD_SERVICE_RETURN_TYPE<CompanyID>);
 static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
@@ -97,4 +103,20 @@ TEST_CASE("Rust ABI - setting callback records")
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-settings.inc"
 #include "abi-layout-setting_addresses.inc"
+}
+TEST_CASE("Base vehicle scheduler - consumed boundary layouts")
+{
+	ABI_LAYOUT_CHECK;
+#include "abi-layout-scheduler.inc"
+}
+TEST_CASE("Vehicle maintenance consumed native ABI")
+{
+	ABI_LAYOUT_CHECK;
+#include "abi-layout-maintenance.inc"
+}
+TEST_CASE("Vehicle resolver - boundary layouts and complete service table")
+{
+	ABI_LAYOUT_CHECK;
+#include "abi-layout-vehicle_resolver.inc"
+	CHECK(AbiServicesComplete(GetRustVehicleResolverServices()));
 }

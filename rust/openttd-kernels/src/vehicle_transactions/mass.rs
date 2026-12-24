@@ -4,7 +4,9 @@ use super::{CommonServices, SelectionServices, depot_list, generate_list};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::network_type::ClientID;
+use crate::script_object::PackCommand;
 use crate::services::{CommandCost, Cost};
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
@@ -460,6 +462,19 @@ pub(crate) struct CmdSendVehicleToDepot {
     /// The vehicle list, for a mass send.
     pub(crate) vli: VehicleListIdentifier,
 }
+
+impl PackCommand for CmdSendVehicleToDepot {
+    const PACKED_SIZE: usize = 12;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.veh_id.base())
+            .write_u8(self.depot_cmd.base())
+            .write_u8(self.vli.r#type.to_underlying())
+            .write_u8(self.vli.vtype.to_underlying())
+            .write_u8(self.vli.company.base())
+            .write_u32(self.vli.index);
+    }
+}
+
 /// `CmdSendVehicleToDepot`: send a vehicle to the depot.
 ///
 /// # Safety
