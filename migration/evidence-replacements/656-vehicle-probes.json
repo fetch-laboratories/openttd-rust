@@ -82,7 +82,7 @@
       "source:tools/migration/engine-pool.hpp",
       "source:tools/migration/vehicle-callbacks.hpp"
     ],
-    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. The road path calls of windows-abi.cpp retired with this probe; the path's order is observed by its load. The effect before the speed update and the crash animation are observed by scenarios. No scenario is shown to reach the bay frame with an order that is no station (#156).",
+    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. A NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound, dirty a window or store the sprites and bounds of the vehicle they draw. Of these stores a body reads back only the aircraft's sprites, which SetAircraftPosition copies to the shadow; the Rust test of that body observes it. The road path calls of windows-abi.cpp retired with this probe; the path's order is observed by its load. The effect before the speed update and the crash animation are observed by scenarios. The Rust test of the bay frame takes its values from roadveh_cmd.cpp:1520-1560, not from the probe, which showed the movement a second map with a tunnel or bridge tile in place of the bay and expected the controller to return false. On the real bay it moves the bus on and returns true.",
     "observations": {
       "The caches take the callback results, the engine's properties when a callback fails, and report an invalid length once": [
         "rust:lib:road::tests::controller::update_cache_takes_the_callback_results_or_the_engine_s_properties"
@@ -96,6 +96,9 @@
       ],
       "A moving or partly entered chain gets an order to its depot, and only a parked one is serviced": [
         "rust:lib:road::tests::controller::only_a_stationary_chain_wholly_in_the_depot_is_serviced"
+      ],
+      "A bus without a station order enters the bay, marks its entrance busy again and starts no loading": [
+        "rust:lib:road::tests::controller::a_bay_s_stopping_frame_without_a_station_order_starts_no_loading"
       ],
       "A new destination clears the path, and a path keeps its elements in order": [
         "rust:lib:road::set_dest_tile_tests::set_dest_tile_clears_the_path_only_for_a_new_destination",
@@ -112,7 +115,7 @@
     "retires": [
       "source:tools/migration/windows-abi/ship.inc"
     ],
-    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. The probe ran the real search; so does the Rust test.",
+    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. A NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound, dirty a window or store the sprites and bounds of the vehicle they draw. Of these stores a body reads back only the aircraft's sprites, which SetAircraftPosition copies to the shadow; the Rust test of that body observes it. The probe ran the real search; so does the Rust test.",
     "observations": {
       "A reversal narrows the rotation position, clears the path and the speed, and updates the position before the viewport": [
         "rust:lib:ship_control::tests::reverse_ship_turns_about_and_remembers_its_narrowed_position"
@@ -134,7 +137,7 @@
       "source:tools/migration/windows-abi/aircraft.inc",
       "source:tools/migration/aircraft-boundary.hpp"
     ],
-    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. ",
+    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. A NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound, dirty a window or store the sprites and bounds of the vehicle they draw. Of these stores a body reads back only the aircraft's sprites, which SetAircraftPosition copies to the shadow; the Rust test of that body observes it. ",
     "observations": {
       "Speed, cargo age and range take the callback results or the engine's properties": [
         "rust:lib:aircraft::tests::update_aircraft_cache_takes_the_callback_results_or_the_engine_s_properties"
@@ -170,7 +173,7 @@
     "retires": [
       "source:tools/migration/windows-abi/disaster.inc"
     ],
-    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. The subsidence ran over rail that a train protected; the Rust test uses sea, which DisasterClearSquare leaves alone as well.",
+    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. A NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound, dirty a window or store the sprites and bounds of the vehicle they draw. Of these stores a body reads back only the aircraft's sprites, which SetAircraftPosition copies to the shadow; the Rust test of that body observes it. The subsidence ran over rail that a train protected; the Rust test uses sea, which DisasterClearSquare leaves alone as well. The draws of three no-room cases (1965, 1940, 2000) differ from the probe's: its small values picked the first disaster of the year, as RandomRange scales a draw by its high bits. The Rust test observes which disaster ran by the room it asks for.",
     "observations": {
       "The daily counter and its draws, the subsidence's four draws and its town, and no vehicle without room for each of the seven other disasters": [
         "rust:lib:disaster::tests::daily_timer_counts_down_then_starts_a_disaster_of_the_year"
@@ -184,7 +187,7 @@
     "retires": [
       "source:tools/migration/windows-abi/vehicle_maintenance.inc"
     ],
-    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. No callback of the game does: a NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound or dirty a window. ",
+    "oracle": "Since the scheduler dispatches in Rust, no production C++ calls what this probe called: it drove Rust controllers through tables it filled itself. Expected values are its literals, unchanged. The layouts and tables that C++ still fills stay checked by the generated layout probes and service_tables.cpp, on Windows and macOS too. Not carried: callbacks that change the vehicle in the middle of a body, which guarded the time when its fields were read through services. A NewGRF callback cannot write a vehicle, and the remaining slots draw, play a sound, dirty a window or store the sprites and bounds of the vehicle they draw. Of these stores a body reads back only the aircraft's sprites, which SetAircraftPosition copies to the shadow; the Rust test of that body observes it. ",
     "observations": {
       "A negative value decays by its rounded share, and dirties the details once": [
         "rust:lib:vehicle::maintenance::tests::ages_saturate_and_value_decays"

@@ -678,6 +678,129 @@ mod controller {
     extern "C" fn record_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         FAILED_CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
+    /// The map of a bus bay of [`STATION`] at [`TILE`] and the station's rail tile; the arrays
+    /// it reads.
+    fn bay_map() -> (
+        Vec<crate::map_func::BaseTileLayout>,
+        Vec<crate::map_func::ExtendedTileLayout>,
+    ) {
+        let mut base: Vec<_> = (0..4096)
+            .map(|_| crate::map_func::BaseTileLayout {
+                r#type: 0,
+                height: 0,
+                m2: 0,
+                m1: 0,
+                m3: 0,
+                m4: 0,
+                m5: 0,
+            })
+            .collect();
+        let mut extended: Vec<_> = (0..4096)
+            .map(|_| crate::map_func::ExtendedTileLayout {
+                m6: 0,
+                m7: 0,
+                m8: 0,
+            })
+            .collect();
+        /* The bus bay of station 55: GFX 0 is a bay, not a drive-through stop. */
+        let bay_tile = &mut base[TILE.base() as usize];
+        bay_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
+        bay_tile.m2 = STATION.base();
+        extended[TILE.base() as usize].m6 =
+            crate::station_type::StationType::Bus.to_underlying() << 3;
+        /* The station's one rail tile, for `Station::MarkTilesDirty(true)`. */
+        let rail_tile = &mut base[RAIL_TILE.base() as usize];
+        rail_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
+        rail_tile.m2 = STATION.base();
+        extended[RAIL_TILE.base() as usize].m6 =
+            crate::station_type::StationType::Rail.to_underlying() << 3;
+        crate::map_func::fixture::set(
+            crate::map_func::TileTypeAllocation {
+                base: base.as_ptr(),
+                extended: extended.as_ptr(),
+                count: 4096,
+                assertions: false,
+            },
+            6,
+        );
+        (base, extended)
+    }
+    /// A station with an entered bay, bound to the process-wide tables that find it until it
+    /// drops. The map must be [`bay_map`]'s.
+    struct BayStation {
+        station_pool: *const *const crate::pool::PoolDescriptor,
+        owners: Bay,
+        previous_stations: *const crate::newgrf_airport::Services,
+        previous_roadstops: *const crate::newgrf_roadstop::Services,
+        previous_animation: *const crate::animated_tile::Services,
+    }
+    impl BayStation {
+        #[expect(unsafe_code, reason = "stores to the fresh road stop")]
+        fn new() -> Self {
+            let (station_pool, StationHandle { st: station }) = station();
+            let stations = crate::newgrf_airport::Services::with_shared(Box::leak(Box::new(
+                crate::services::Services {
+                    map: crate::map_func::fixture::statics(),
+                    station_pool,
+                    ..SHARED
+                },
+            )));
+            let stations = Box::leak(Box::new(stations));
+            // Serialized by the game-state test lock; restored below.
+            let previous_stations = crate::newgrf_airport::exchange(stations);
+            let roadstops = Box::leak(Box::new(crate::test_tables::ROAD_STOPS));
+            let previous_roadstops = crate::newgrf_roadstop::exchange(roadstops);
+            let animation = Box::leak(Box::new(crate::test_tables::ANIMATION));
+            let previous_animation = crate::animated_tile::exchange(animation);
+
+            assert!(ROADSTOP_POOL.can_allocate(1));
+            let stop = RoadStop::create(&SHARED, TILE);
+            // SAFETY: The fresh stop.
+            unsafe { (*stop).status = RoadStopStatusFlags::from_base(0xFF) };
+            base_station_base::set_bus_stops(station, stop);
+            /* No custom graphics, so a cargo change marks no rail tile: `mark_dirty` aborts. */
+            base_station_base::set_train_station(
+                station,
+                crate::tilearea::TileArea::new(RAIL_TILE, 1, 1),
+            );
+            Self {
+                station_pool,
+                owners: Bay { stop, station },
+                previous_stations,
+                previous_roadstops,
+                previous_animation,
+            }
+        }
+    }
+    impl Drop for BayStation {
+        #[expect(unsafe_code, reason = "releases the owners made in `new`")]
+        fn drop(&mut self) {
+            // SAFETY: The owners `new` made, each released once.
+            unsafe {
+                crate::station_service::loading_vehicles_clear(self.owners.station);
+                RoadStop::delete(self.owners.stop);
+                CARGO_PAYMENT_POOL.clean();
+            }
+            crate::animated_tile::exchange(self.previous_animation);
+            crate::newgrf_roadstop::exchange(self.previous_roadstops);
+            crate::newgrf_airport::exchange(self.previous_stations);
+        }
+    }
+    /// A bus at the bay's stopping frame (state 32, frame 20), heading NE onto the pinned drive
+    /// data of frame 21, (5, 7).
+    #[expect(unsafe_code, reason = "stores to the fixture's record")]
+    fn enter_bay(f: &mut Fixture) {
+        // SAFETY: The fixture's live record.
+        unsafe {
+            let r = &mut *f.record;
+            r.x_pos = 6;
+            r.y_pos = 7;
+            r.direction = crate::direction_type::Direction::DIR_NE;
+        }
+        f.state().state = crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying();
+        f.state().frame = 20;
+        f.state().roadtype = RoadType::ROADTYPE_ROAD;
+    }
     /// `IndividualRoadVehicleController` at the stopping frame of a bus bay
     /// (`roadveh_cmd.cpp:1520-1540`) on a scheduled arrival at the bay's station: it frees
     /// the bay's entrance, sets the entered-stop bit and the last visited station, and
@@ -698,76 +821,15 @@ mod controller {
             return;
         }
         let _types = DefaultRoadTypes::new();
-        let _map = {
-            let mut base: Vec<_> = (0..4096)
-                .map(|_| crate::map_func::BaseTileLayout {
-                    r#type: 0,
-                    height: 0,
-                    m2: 0,
-                    m1: 0,
-                    m3: 0,
-                    m4: 0,
-                    m5: 0,
-                })
-                .collect();
-            let mut extended: Vec<_> = (0..4096)
-                .map(|_| crate::map_func::ExtendedTileLayout {
-                    m6: 0,
-                    m7: 0,
-                    m8: 0,
-                })
-                .collect();
-            /* The bus bay of station 55: GFX 0 is a bay, not a drive-through stop. */
-            let bay_tile = &mut base[TILE.base() as usize];
-            bay_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
-            bay_tile.m2 = STATION.base();
-            extended[TILE.base() as usize].m6 =
-                crate::station_type::StationType::Bus.to_underlying() << 3;
-            /* The station's one rail tile, for `Station::MarkTilesDirty(true)`. */
-            let rail_tile = &mut base[RAIL_TILE.base() as usize];
-            rail_tile.r#type = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
-            rail_tile.m2 = STATION.base();
-            extended[RAIL_TILE.base() as usize].m6 =
-                crate::station_type::StationType::Rail.to_underlying() << 3;
-            crate::map_func::fixture::set(
-                crate::map_func::TileTypeAllocation {
-                    base: base.as_ptr(),
-                    extended: extended.as_ptr(),
-                    count: 4096,
-                    assertions: false,
-                },
-                6,
-            );
-            (base, extended)
-        };
-        let (station_pool, StationHandle { st: station }) = station();
-        let stations = crate::newgrf_airport::Services::with_shared(Box::leak(Box::new(
-            crate::services::Services {
-                map: crate::map_func::fixture::statics(),
-                station_pool,
-                ..SHARED
-            },
-        )));
-        let stations = Box::leak(Box::new(stations));
-        // Serialized by the game-state test lock; restored below.
-        let previous_stations = crate::newgrf_airport::exchange(stations);
-        let roadstops = Box::leak(Box::new(crate::test_tables::ROAD_STOPS));
-        let previous_roadstops = crate::newgrf_roadstop::exchange(roadstops);
-        let animation = Box::leak(Box::new(crate::test_tables::ANIMATION));
-        let previous_animation = crate::animated_tile::exchange(animation);
-
-        assert!(ROADSTOP_POOL.can_allocate(1));
-        let stop = RoadStop::create(&SHARED, TILE);
-        // SAFETY: The fresh stop.
-        unsafe { (*stop).status = RoadStopStatusFlags::from_base(0xFF) };
-        base_station_base::set_bus_stops(station, stop);
-        /* No custom graphics, so a cargo change marks no rail tile: `mark_dirty` aborts. */
-        base_station_base::set_train_station(
-            station,
-            crate::tilearea::TileArea::new(RAIL_TILE, 1, 1),
-        );
-        let bay_owners = Bay { stop, station };
-        BAY.set(&raw const bay_owners);
+        let _map = bay_map();
+        let bay_station = BayStation::new();
+        let BayStation {
+            station_pool,
+            owners: ref bay_owners,
+            ..
+        } = bay_station;
+        let stop = bay_owners.stop;
+        BAY.set(bay_owners);
 
         let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
             road_side: ROAD_SIDE.with(Cell::as_ptr).cast_const(),
@@ -859,20 +921,10 @@ mod controller {
             ..*f.leaves
         }));
 
-        /* A bus at the bay's stopping frame (state 32, frame 20), heading NE onto the
-         * pinned drive data of frame 21, (5, 7). The station had a bus before: no news. */
+        /* The station had a bus before: no news. */
         RECORD.set(f.record);
-        // SAFETY: The fixture's live record.
-        unsafe {
-            let r = &mut *f.record;
-            r.x_pos = 6;
-            r.y_pos = 7;
-            r.direction = crate::direction_type::Direction::DIR_NE;
-        }
-        f.state().state = crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying();
-        f.state().frame = 20;
+        enter_bay(&mut f);
         BUS.set(true);
-        f.state().roadtype = RoadType::ROADTYPE_ROAD;
         base_station_base::set_had_vehicle_of_type(
             bay_owners.station,
             StationHadVehicleOfType::HVOT_BUS,
@@ -958,16 +1010,104 @@ mod controller {
         }
         assert_eq!(take(), Vec::new());
 
-        // SAFETY: The owners created above, each released once; the tables restored.
-        unsafe {
-            crate::station_service::loading_vehicles_clear(bay_owners.station);
-            RoadStop::delete(stop);
-            CARGO_PAYMENT_POOL.clean();
-            crate::animated_tile::exchange(previous_animation);
-            crate::newgrf_roadstop::exchange(previous_roadstops);
-            crate::newgrf_airport::exchange(previous_stations);
-        }
         BAY.set(std::ptr::null());
+    }
+
+    /// The same frame for a bus with no order (`roadveh_cmd.cpp:1520-1560`): it enters the stop
+    /// and stores the station, but starts no loading. The bay tile marks the entrance busy
+    /// again, the start sound plays, and the bus moves to the next frame.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "reads the bay's owners and the fixture's record"
+    )]
+    fn a_bay_s_stopping_frame_without_a_station_order_starts_no_loading() {
+        if crate::services_assert::isolate_test_check(
+            "road::tests::controller::a_bay_s_stopping_frame_without_a_station_order_starts_no_loading",
+            record_check,
+        ) {
+            return;
+        }
+        thread_local! {
+            static SOUNDS: Cell<u32> = const { Cell::new(0) };
+        }
+        extern "C" fn sound(_: VehicleRef, event: VehicleSoundEvent) -> bool {
+            assert!(event == VehicleSoundEvent::VSE_START);
+            SOUNDS.set(SOUNDS.get() + 1);
+            true
+        }
+        extern "C" fn viewport(_: VehicleRef, _: bool, _: bool) {}
+        let _types = DefaultRoadTypes::new();
+        let _map = bay_map();
+        let bay_station = BayStation::new();
+        let mut world = crate::services::Services {
+            map: crate::map_func::fixture::statics(),
+            settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
+                road_side: ROAD_SIDE.with(Cell::as_ptr).cast_const(),
+                ..crate::settings_type::SettingAddresses::NULL
+            })),
+            station_pool: bay_station.station_pool,
+            ..SHARED
+        };
+        world.movement = Box::leak(Box::new(crate::movement::MovementServices {
+            shared: Box::leak(Box::new(world)),
+            ..crate::test_tables::MOVEMENT
+        }));
+        BUS.set(true);
+        let mut f = Fixture::new(LOCAL, &world);
+        f.leaves = Box::leak(Box::new(Leaves {
+            vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
+                play_vehicle_sound: sound,
+                ..*f.game().vs
+            })),
+            ground: Box::leak(Box::new(GroundServices {
+                physics: Box::leak(Box::new(crate::ground_vehicle::Services {
+                    viewport,
+                    ..GROUND_VEHICLE
+                })),
+            })),
+            ..*f.leaves
+        }));
+        enter_bay(&mut f);
+        take();
+        crate::window_func::testing::take();
+
+        let part = f.part();
+        let moved = f.game().individual_road_vehicle_controller(part, None);
+        assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
+
+        assert!(moved, "the bus moves on");
+        assert_eq!((f.state().state, f.state().frame), (32 | 1 << 2, 21));
+        assert_eq!(SOUNDS.get(), 1);
+        assert_eq!(
+            crate::window_func::testing::take(),
+            [crate::window_func::testing::Effect::SetWindowWidgetDirty(
+                crate::window_type::WindowClass::WC_VEHICLE_VIEW,
+                crate::window_type::WindowNumber::from(VEHICLE_ID),
+                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
+                    .to_underlying(),
+            )]
+        );
+        // SAFETY: The live owners and record.
+        unsafe {
+            assert_eq!(
+                (*bay_station.owners.stop).status.base(),
+                0xFF,
+                "the bay tile marks the freed entrance busy again"
+            );
+            let r = &*f.record;
+            assert_eq!((r.x_pos, r.y_pos), (5, 7));
+            assert_eq!(r.last_station_visited, STATION);
+            assert_eq!(
+                (*r.orders).current_order.r#type & 0x0F,
+                OrderType::OT_NOTHING.to_underlying()
+            );
+            assert_eq!(
+                crate::station_service::loading_vehicles_size(bay_station.owners.station),
+                0
+            );
+        }
+        assert_eq!(take(), Vec::new());
     }
 
     thread_local! {
