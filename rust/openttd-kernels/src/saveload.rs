@@ -414,6 +414,8 @@ impl SaveLoadVersion {
     const SLV_157: Self = Self(157);
     /// 158   21933
     const SLV_158: Self = Self(158);
+    /// 160   21974   1.1.x
+    const SLV_160: Self = Self(160);
     /// 161   22567
     const SLV_161: Self = Self(161);
     /// 162   22713

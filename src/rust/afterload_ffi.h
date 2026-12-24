@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, station, industry, object, cargo payment, engine, company, group and order conversions, which AfterLoadGame calls behind each one's version gate (the company-face, group-number and order-backup ones test their own). */
+/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, station, industry, object, cargo payment, engine, company, group, order and vehicle conversions, which AfterLoadGame calls behind each one's version gate (the company-face, group-number and order-backup ones test their own). */
 #ifndef RUST_AFTERLOAD_FFI_H
 #define RUST_AFTERLOAD_FFI_H
 #include "services_ffi.h"

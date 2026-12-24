@@ -6892,12 +6892,6 @@ pub extern "C" fn openttd_rust_order_waypoint(p: *mut Order, destination: u16) {
 pub extern "C" fn openttd_rust_order_loading(p: *mut Order, ordered: u8) {
     order_mut(p).make_loading(ordered != 0);
 }
-/// `Order::MakeDummy`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_dummy(p: *mut Order) {
-    order_mut(p).make_dummy();
-}
 /// `Order::MakeConditional`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]

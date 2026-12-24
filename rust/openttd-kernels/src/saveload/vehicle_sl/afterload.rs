@@ -15,9 +15,10 @@
 //! here loads a game, allocates the map or yields the game-state mutex, and no reference to a
 //! vehicle, an order or a queue spans a call: `Phase2` deletes the vehicle it visits.
 
-use super::super::misc_sl::openttd_rust_age_cargo_skip_counter;
+use super::super::misc_sl::age_cargo_skip_counter;
 use super::super::order_sl::get_old_order;
 use super::super::{SaveLoadVersion, version_before, version_before_minor};
+use crate::afterload::{Corrupt, corrupt};
 use crate::aircraft::{self, AircraftSubType};
 use crate::airport::{AirportBlocks, AirportMovementStates};
 use crate::base_station_base::Station;
@@ -28,8 +29,8 @@ use crate::disaster_vehicle::DisasterSubType;
 use crate::engine_capabilities::{get_pool_size, iterate};
 use crate::engine_type::{EngineID, RailVehicleTypes};
 use crate::ground_vehicle::{
-    is_engine, is_free_wagon, is_multiheaded, set_articulated_part, set_engine, set_free_wagon,
-    set_front_engine, set_multiheaded, set_wagon,
+    clear_engine, clear_multiheaded, is_engine, is_free_wagon, is_multiheaded,
+    set_articulated_part, set_engine, set_free_wagon, set_front_engine, set_multiheaded, set_wagon,
 };
 use crate::map_func::World;
 use crate::order_type::OrderType;
@@ -50,25 +51,14 @@ use crate::track_func::track_to_track_bits;
 use crate::track_type::TrackBits;
 use crate::train::{self, CCF_SAVELOAD, CCF_TRACK, Handle, TrainForceProceeding};
 use crate::vehicle::{VehicleRef, VehicleServices, get_new_vehicle_pos};
-use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehState, get_if_valid, vehicles_of};
+use crate::vehicle_base::{VehState, get_if_valid, vehicles_of};
 use crate::vehicle_func::count_vehicles_in_chain;
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
 use std::collections::BTreeMap;
-use std::ffi::{CStr, c_char};
-
-/// An `SlErrorCorrupt` message the C++ caller raises; null where the conversion finished.
-type Corrupt = *const c_char;
+use std::ffi::CStr;
 
 /// The result of a conversion that can reach `SlErrorCorrupt`, with its message.
 type Conversion = Result<(), &'static CStr>;
-
-/// `SLV_160`.
-const SLV_160: SaveLoadVersion = SaveLoadVersion(160);
-
-/// The message of `result` for the C++ caller, null on success.
-fn message(result: Conversion) -> Corrupt {
-    result.map_or_else(CStr::as_ptr, |()| std::ptr::null())
-}
 
 /// `T::Iterate()` for the vehicle type `kind`, or `Vehicle::Iterate()` for `None`.
 fn iterate_vehicles(
@@ -81,22 +71,6 @@ fn iterate_vehicles(
 /// Change `v->subtype` by one of the `GroundVehicle` subtype setters.
 fn edit_subtype(v: VehicleRef, set: impl FnOnce(u8) -> u8) {
     v.set_subtype(set(v.subtype()));
-}
-
-/// `ClearEngine`: clear engine status.
-fn clear_engine(mut subtype: u8) -> u8 {
-    clr_bit8(
-        &mut subtype,
-        GroundVehicleSubtypeFlags::GVSF_ENGINE.to_underlying(),
-    )
-}
-
-/// `ClearMultiheaded`: clear multiheaded engine property.
-fn clear_multiheaded(mut subtype: u8) -> u8 {
-    clr_bit8(
-        &mut subtype,
-        GroundVehicleSubtypeFlags::GVSF_MULTIHEADED.to_underlying(),
-    )
 }
 
 /// `ConnectMultiheadedTrains`: link front and rear multiheaded engines to each other. This is
@@ -260,13 +234,13 @@ fn convert_old_multihead_to_new(vs: &VehicleServices) -> Conversion {
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_convert_old_multihead_to_new(vs: &VehicleServices) -> Corrupt {
-    message(convert_old_multihead_to_new(vs))
+    corrupt(convert_old_multihead_to_new(vs))
 }
 
 /// `UpdateOldAircraft`: need to be called to load aircraft from old version.
 #[expect(
     unsafe_code,
-    reason = "the live aircraft's flags byte, the stations' queues and the vehicles' payments"
+    reason = "the helicopter's rotor, the stations' queues and the vehicles' payments"
 )]
 fn update_old_aircraft(vs: &VehicleServices) {
     let shared = vs.scheduler().shared();
@@ -293,8 +267,7 @@ fn update_old_aircraft(vs: &VehicleServices) {
 
         aircraft::aircraft_leave_hangar(leaves, a, v.direction()); // make airplane visible if it was in a depot for example
         v.set_vehstatus(v.vehstatus().reset(VehState::Stopped)); // make airplane moving
-        // SAFETY: The process-lifetime table and the live aircraft.
-        unsafe { aircraft::update_aircraft_cache(leaves, a, false) };
+        aircraft::update_cache(leaves, a, false);
         v.set_cur_speed(v.cached_max_speed()); // so aircraft don't have zero speed while in air
         if !v.current_order().is_type(OrderType::OT_GOTO_STATION)
             && !v.current_order().is_type(OrderType::OT_GOTO_DEPOT)
@@ -314,14 +287,7 @@ fn update_old_aircraft(vs: &VehicleServices) {
         }
 
         /* set new position x,y,z */
-        let mut z_pos = v.z_pos();
-        aircraft::get_aircraft_flight_level_bounds(leaves, v, Some(&mut z_pos), None);
-        v.set_z_pos(z_pos);
-        // SAFETY: The live aircraft's flags byte, which nothing else reaches during the call.
-        let z = unsafe {
-            aircraft::get_aircraft_flight_level(leaves, v, &raw mut (*a.state).flags, false)
-        };
-        aircraft::set_aircraft_position(leaves, a, gp.x, gp.y, z);
+        aircraft::set_flight_position(leaves, a, gp.x, gp.y);
     }
 
     /* Clear aircraft from loading vehicles, if we bumped them into the air. */
@@ -368,7 +334,7 @@ fn check_valid_vehicles(vs: &VehicleServices) {
     .map(|kind| {
         iterate(vs)
             .find(|e| e.r#type() == kind)
-            .map_or(EngineID::Invalid, |e| e.index())
+            .map_or(EngineID::Invalid, crate::vehicle::EngineRef::index)
     });
 
     for v in iterate_vehicles(vs, None) {
@@ -377,12 +343,11 @@ fn check_valid_vehicles(vs: &VehicleServices) {
             VehicleType::VEH_TRAIN
             | VehicleType::VEH_ROAD
             | VehicleType::VEH_SHIP
-            | VehicleType::VEH_AIRCRAFT => {
+            | VehicleType::VEH_AIRCRAFT
                 if usize::from(v.engine_type().base()) >= total_engines
-                    || v.r#type() != v.get_engine(vs).r#type()
-                {
-                    v.set_engine_type(first_engine[usize::from(v.r#type().to_underlying())]);
-                }
+                    || v.r#type() != v.get_engine(vs).r#type() =>
+            {
+                v.set_engine_type(first_engine[usize::from(v.r#type().to_underlying())]);
             }
 
             _ => {}
@@ -445,10 +410,7 @@ fn create_order_lists(vs: &VehicleServices) {
 }
 
 /// The savegame conversions of `AfterLoadVehiclesPhase1`, after the `first` links are filled.
-#[expect(
-    unsafe_code,
-    reason = "field-sized reads of the loaded cargo age counter and of the live company"
-)]
+#[expect(unsafe_code, reason = "a field-sized read of the live company")]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the int16_t rotation coordinates of the int positions and the int32_t date of the uint64_t timetable start"
@@ -494,7 +456,7 @@ fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
         }
     }
 
-    if version_before(SLV_160) {
+    if version_before(SaveLoadVersion::SLV_160) {
         /* In some old savegames there might be some "crap" stored. */
         for v in iterate_vehicles(vs, None) {
             if !v.is_primary_vehicle() && v.r#type() != VehicleType::VEH_DISASTER {
@@ -507,9 +469,7 @@ fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
     if version_before(SaveLoadVersion::SLV_162) {
         /* Set the vehicle-local cargo age counter from the old global counter. */
         for v in iterate_vehicles(vs, None) {
-            // SAFETY: The process-wide counter, which only a load writes.
-            let counter = unsafe { openttd_rust_age_cargo_skip_counter().read() };
-            v.set_cargo_age_counter(u16::from(counter));
+            v.set_cargo_age_counter(u16::from(age_cargo_skip_counter()));
         }
     }
 
@@ -631,7 +591,7 @@ pub extern "C" fn openttd_rust_after_load_vehicles_phase1(
     vs: &VehicleServices,
     part_of_load: u8,
 ) -> Corrupt {
-    message(after_load_vehicles_phase1(vs, part_of_load != 0))
+    corrupt(after_load_vehicles_phase1(vs, part_of_load != 0))
 }
 
 /// `AfterLoadVehiclesPhase2`'s caches of a road vehicle's front `rv` and its parts.
@@ -772,38 +732,32 @@ fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: bool) -> Conve
     }
 
     for v in iterate_vehicles(vs, None) {
+        if v.r#type() == VehicleType::VEH_DISASTER && delete_ufo_of_a_taken_target(vs, v) {
+            continue;
+        }
         match v.r#type() {
             VehicleType::VEH_ROAD | VehicleType::VEH_TRAIN | VehicleType::VEH_SHIP => {
                 (vs.get_image)(v);
             }
 
-            VehicleType::VEH_AIRCRAFT => {
-                if aircraft::is_normal_aircraft(v.subtype()) {
-                    let a = aircraft::Vehicle::of(v);
-                    (vs.get_image)(v);
+            VehicleType::VEH_AIRCRAFT if aircraft::is_normal_aircraft(v.subtype()) => {
+                let a = aircraft::Vehicle::of(v);
+                (vs.get_image)(v);
 
-                    /* The aircraft's shadow will have the same image as the aircraft, but no colour */
-                    let shadow = v.next().ok_or(c"Missing shadow for aircraft")?;
+                /* The aircraft's shadow will have the same image as the aircraft, but no colour */
+                let shadow = v.next().ok_or(c"Missing shadow for aircraft")?;
 
-                    shadow.copy_sprite_seq_without_palette(v);
+                shadow.copy_sprite_seq_without_palette(v);
 
-                    /* In the case of a helicopter we will update the rotor sprites */
-                    if v.subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
-                        shadow.next().ok_or(c"Missing rotor for helicopter")?;
+                /* In the case of a helicopter we will update the rotor sprites */
+                if v.subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
+                    shadow.next().ok_or(c"Missing rotor for helicopter")?;
 
-                        // SAFETY: The live helicopter, whose rotor the slot writes.
-                        unsafe { (scheduler.aircraft().rotor_image)(a) };
-                    }
-
-                    // SAFETY: The process-lifetime table and the live aircraft.
-                    unsafe { aircraft::update_aircraft_cache(scheduler.aircraft(), a, true) };
+                    // SAFETY: The live helicopter, whose rotor the slot writes.
+                    unsafe { (scheduler.aircraft().rotor_image)(a) };
                 }
-            }
 
-            VehicleType::VEH_DISASTER => {
-                if delete_ufo_of_a_taken_target(vs, v) {
-                    continue;
-                }
+                aircraft::update_cache(scheduler.aircraft(), a, true);
             }
 
             _ => {}
@@ -831,7 +785,7 @@ pub extern "C" fn openttd_rust_after_load_vehicles_phase2(
     vs: &VehicleServices,
     part_of_load: u8,
 ) -> Corrupt {
-    message(after_load_vehicles_phase2(vs, part_of_load != 0))
+    corrupt(after_load_vehicles_phase2(vs, part_of_load != 0))
 }
 
 /// `FixupTrainLengths`'s two loops that turn the train `u` around.

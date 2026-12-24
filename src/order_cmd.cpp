@@ -125,14 +125,6 @@ void Order::MakeLoading(bool ordered)
 }
 
 /**
- * Makes this order a Dummy order.
- */
-void Order::MakeDummy()
-{
-	openttd_rust_order_dummy(this);
-}
-
-/**
  * Makes this order an conditional order.
  * @param order the order to jump to.
  */

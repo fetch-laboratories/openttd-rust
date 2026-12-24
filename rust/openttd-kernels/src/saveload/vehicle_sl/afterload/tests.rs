@@ -138,12 +138,12 @@ fn engine_pool(engines: Vec<Lifecycle>) -> *const *const crate::pool::PoolDescri
 }
 
 /// The shared table over the fixture's vehicles and this thread's map.
-fn shared_table(base: Services) -> &'static Services {
+fn shared_table(base: &Services) -> &'static Services {
     leak(Services {
         map: crate::map_func::fixture::statics(),
         sprite_groups: test_sprite_groups,
         vehicle_next,
-        ..base
+        ..*base
     })
 }
 /// The base vehicle table over the fixture's `vehicles`, `shared`, `engines` and the
@@ -152,7 +152,7 @@ fn vehicle_table(
     vehicles: &Vehicles,
     shared: &'static Services,
     engines: *const *const crate::pool::PoolDescriptor,
-    scheduler: SchedulerServices,
+    scheduler: &SchedulerServices,
 ) -> &'static VehicleServices {
     // Bind the recording tables of the windows and the news.
     crate::window_func::testing::take();
@@ -175,7 +175,7 @@ fn vehicle_table(
         },
         scheduler: SchedulerServices {
             pool: vehicles.scheduler.pool,
-            ..scheduler
+            ..*scheduler
         },
         ..tables::Parts::new(shared, log)
     })
@@ -195,12 +195,12 @@ fn others(parts: &[VehicleRef]) -> Vec<Option<u32>> {
 #[test]
 fn multiheaded_parts_pair_in_sequence_in_trains_and_like_brackets_in_free_chains() {
     let vehicles = Vehicles::new();
-    let shared = shared_table(tt::SHARED);
+    let shared = shared_table(&tt::SHARED);
     let vs = vehicle_table(
         &vehicles,
         shared,
         engine_pool(Vec::new()),
-        SchedulerServices::TEST_TABLE,
+        &SchedulerServices::TEST_TABLE,
     );
     let front = ENGINE | MULTIHEADED;
 
@@ -272,13 +272,13 @@ fn an_invalid_train_subtype_ends_the_conversion_where_it_is() {
     const CAR: u16 = 1;
     const DUAL: u16 = 2;
     let vehicles = Vehicles::new();
-    let shared = shared_table(tt::SHARED);
+    let shared = shared_table(&tt::SHARED);
     let engines = engine_pool(vec![
         rail_engine(RailVehicleTypes::RAILVEH_SINGLEHEAD, 10),
         rail_engine(RailVehicleTypes::RAILVEH_WAGON, 12),
         rail_engine(RailVehicleTypes::RAILVEH_MULTIHEAD, 20),
     ]);
-    let vs = vehicle_table(&vehicles, shared, engines, SchedulerServices::TEST_TABLE);
+    let vs = vehicle_table(&vehicles, shared, engines, &SchedulerServices::TEST_TABLE);
 
     let whole = train(
         0,
@@ -322,12 +322,12 @@ fn an_invalid_train_subtype_ends_the_conversion_where_it_is() {
 fn an_invalid_road_vehicle_subtype_ends_phase_1() {
     let vehicles = Vehicles::new();
     let _codec = TestCodec::new(SaveLoadVersion(156));
-    let shared = shared_table(tt::SHARED);
+    let shared = shared_table(&tt::SHARED);
     let vs = vehicle_table(
         &vehicles,
         shared,
         engine_pool(Vec::new()),
-        SchedulerServices::TEST_TABLE,
+        &SchedulerServices::TEST_TABLE,
     );
     let road: Vec<_> = (0..)
         .zip([0, 1, 5, 0])
@@ -361,12 +361,12 @@ fn an_aircraft_without_its_parts_ends_phase_2() {
     ] {
         let vehicles = Vehicles::new();
         let _map = TestMap::new(6, 6);
-        let shared = shared_table(tt::SHARED);
+        let shared = shared_table(&tt::SHARED);
         let vs = vehicle_table(
             &vehicles,
             shared,
             engine_pool(Vec::new()),
-            SchedulerServices::TEST_TABLE,
+            &SchedulerServices::TEST_TABLE,
         );
         let before = made(0, VehicleType::VEH_EFFECT, 0);
         let helicopter: Vec<_> = (1..=parts)
@@ -419,7 +419,7 @@ fn phase_2_deletes_the_second_ufo_of_one_road_vehicle_and_goes_on() {
     let vehicles = Vehicles::new();
     let mut map = TestMap::new(6, 6);
     map.fill_tile_type(TileType::MP_ROAD);
-    let shared = shared_table(Services {
+    let shared = shared_table(&Services {
         settings: leak(SettingAddresses {
             roadveh_acceleration_model: &raw const MODEL,
             ..SettingAddresses::NULL
@@ -443,7 +443,7 @@ fn phase_2_deletes_the_second_ufo_of_one_road_vehicle_and_goes_on() {
         &vehicles,
         shared,
         engines,
-        SchedulerServices {
+        &SchedulerServices {
             road: controller,
             ..SchedulerServices::TEST_TABLE
         },
@@ -498,62 +498,50 @@ fn phase_2_deletes_the_second_ufo_of_one_road_vehicle_and_goes_on() {
     assert_eq!(target.compatible_roadtypes(), RoadTypes::from_base(1));
 }
 
-/// A shared chain without a list, before `SLV_105`: every vehicle gets the one new list, whose
-/// first vehicle is the front and whose `num_vehicles` stays 0, because the original sets only
-/// `first_shared`. The rest of the phase then gives the service interval flags and replaces the
-/// engine types that name no train engine.
-#[test]
-fn a_shared_chain_without_a_list_gets_one_empty_list() {
-    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-    thread_local! {
-        static LISTS: RefCell<Vec<*mut OrderList>> = const { RefCell::new(Vec::new()) };
-        static ORDERS: Cell<*const Orders> = const { Cell::new(std::ptr::null()) };
-        static COMPANY: Cell<*const crate::company::Services> = const { Cell::new(std::ptr::null()) };
-    }
-    extern "C" fn allocate_list() -> *mut OrderList {
-        let list = openttd_rust_order_list_new();
-        LISTS.with_borrow_mut(|lists| lists.push(list));
-        list
-    }
-    extern "C" fn can_allocate() -> u8 {
-        1
-    }
-    extern "C" fn orders_table() -> *const Orders {
-        ORDERS.get()
-    }
-    extern "C" fn company() -> *const crate::company::Services {
-        COMPANY.get()
-    }
-    extern "C" fn settings() -> &'static crate::settings_table::Services {
-        leak(tt::SETTINGS)
-    }
-    extern "C" fn command() -> &'static crate::services::CommandServices {
-        leak(crate::services::CommandServices {
-            company,
-            ..tt::COMMANDS
-        })
-    }
-    extern "C" fn command_post() -> &'static crate::command_post::Services {
-        leak(crate::command_post::Services {
-            command,
-            ..tt::COMMAND_POST
-        })
-    }
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+thread_local! {
+    static LISTS: RefCell<Vec<*mut OrderList>> = const { RefCell::new(Vec::new()) };
+    static ORDERS: Cell<*const Orders> = const { Cell::new(std::ptr::null()) };
+    static COMPANY: Cell<*const crate::company::Services> = const { Cell::new(std::ptr::null()) };
+}
+extern "C" fn allocate_list() -> *mut OrderList {
+    let list = openttd_rust_order_list_new();
+    LISTS.with_borrow_mut(|lists| lists.push(list));
+    list
+}
+extern "C" fn can_allocate() -> u8 {
+    1
+}
+extern "C" fn orders_table() -> *const Orders {
+    ORDERS.get()
+}
+extern "C" fn company() -> *const crate::company::Services {
+    COMPANY.get()
+}
+extern "C" fn settings() -> &'static crate::settings_table::Services {
+    leak(tt::SETTINGS)
+}
+extern "C" fn command() -> &'static crate::services::CommandServices {
+    leak(crate::services::CommandServices {
+        company,
+        ..tt::COMMANDS
+    })
+}
+extern "C" fn command_post() -> &'static crate::command_post::Services {
+    leak(crate::command_post::Services {
+        command,
+        ..tt::COMMAND_POST
+    })
+}
 
-    let vehicles = Vehicles::new();
-    let _codec = TestCodec::new(SaveLoadVersion(104));
-    let companies = TestCompanies::new().leak();
-    companies.add(OWNER, |c| {
-        c.settings.vehicle.servint_trains = 150;
-        c.settings.vehicle.servint_ispercent = true;
-    });
-    let _identity =
-        crate::test_kit::install_company_identity(companies.identity(&tt::COMPANY_IDENTITY));
+/// The base vehicle table over an order list pool that records its allocations, the command and
+/// company tables, and a road engine and a train engine.
+fn list_tables(vehicles: &Vehicles) -> &'static VehicleServices {
     COMPANY.set(leak(crate::company::Services {
         settings,
         ..tt::COMPANY
     }));
-    let shared = shared_table(Services {
+    let shared = shared_table(&Services {
         command_post,
         company_identity: crate::test_kit::company_identity,
         ..tt::SHARED
@@ -567,7 +555,7 @@ fn a_shared_chain_without_a_list_gets_one_empty_list() {
         ),
         rail_engine(RailVehicleTypes::RAILVEH_SINGLEHEAD, 0),
     ]);
-    let base = vehicle_table(&vehicles, shared, engines, SchedulerServices::TEST_TABLE);
+    let base = vehicle_table(vehicles, shared, engines, &SchedulerServices::TEST_TABLE);
     let vs = leak(VehicleServices {
         orders: orders_table,
         ..*base
@@ -579,6 +567,25 @@ fn a_shared_chain_without_a_list_gets_one_empty_list() {
         scheduler: base.scheduler(),
         ..tt::ORDERS
     }));
+    vs
+}
+
+/// A shared chain without a list, before `SLV_105`: every vehicle gets the one new list, whose
+/// first vehicle is the front and whose `num_vehicles` stays 0, because the original sets only
+/// `first_shared`. The rest of the phase then gives the service interval flags and replaces the
+/// engine types that name no train engine.
+#[test]
+fn a_shared_chain_without_a_list_gets_one_empty_list() {
+    let vehicles = Vehicles::new();
+    let _codec = TestCodec::new(SaveLoadVersion(104));
+    let companies = TestCompanies::new().leak();
+    companies.add(OWNER, |c| {
+        c.settings.vehicle.servint_trains = 150;
+        c.settings.vehicle.servint_ispercent = true;
+    });
+    let _identity =
+        crate::test_kit::install_company_identity(companies.identity(&tt::COMPANY_IDENTITY));
+    let vs = list_tables(&vehicles);
 
     let trains: Vec<_> = [(1, 150), (0, 150), (9, 99), (1, 150)]
         .into_iter()
@@ -635,16 +642,16 @@ fn give_order(v: VehicleRef, order_type: OrderType) {
     orders::current_order(v).copy_assign(order);
 }
 
-/// `UpdateOldAircraft` (`SLV_2`, minor 2): an aircraft stopped in a terminal goes to the hangar
-/// and keeps the rest. A helicopter that was loading starts to fly: it loses its order, its
-/// place in the station's queue and its payment, at the flight level over the entry of the dummy
-/// airport. Other vehicles stay in the queue, and every airport's blocks are clear.
-#[test]
+/// The base vehicle table over an aircraft table that records, for a helicopter engine and the
+/// stations of `stations`, and the shared table it names.
 #[expect(
     unsafe_code,
-    reason = "fills and reads the fixture station's queue and the aircraft's state"
+    reason = "the aircraft table's slots are unsafe functions"
 )]
-fn old_aircraft_leave_the_ground_and_the_loading_queue() {
+fn aircraft_tables(
+    vehicles: &Vehicles,
+    stations: &TestStations,
+) -> (&'static VehicleServices, &'static Services) {
     extern "C" fn entry(_: *const c_void, direction: u8) -> u8 {
         10 + direction
     }
@@ -660,22 +667,10 @@ fn old_aircraft_leave_the_ground_and_the_loading_queue() {
     static BREAKDOWNS: u8 = 0;
     static DUMMY_AIRPORT: u8 = 0;
 
-    if crate::services_assert::isolate_test_check(
-        "saveload::vehicle_sl::afterload::tests::old_aircraft_leave_the_ground_and_the_loading_queue",
-        record_failure,
-    ) {
-        return;
-    }
-    let vehicles = Vehicles::new();
-    let _map = TestMap::new(6, 6);
-    let stations = Box::leak(Box::new(TestStations::new()));
-    let station = stations.add(StationID::from_base(3), |st| {
-        Airport::set_blocks(st, AirportBlocks::from_element(AirportBlock::Term1));
-    });
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
         ..tt::MOVEMENT
     }));
-    let shared = shared_table(Services {
+    let shared = shared_table(&Services {
         movement: &raw const *movement,
         settings: leak(SettingAddresses {
             vehicle_breakdowns: &raw const BREAKDOWNS,
@@ -704,10 +699,10 @@ fn old_aircraft_leave_the_ground_and_the_loading_queue() {
         ..tt::AIRCRAFT_LEAVES
     }));
     let base = vehicle_table(
-        &vehicles,
+        vehicles,
         shared,
         engines,
-        SchedulerServices {
+        &SchedulerServices {
             aircraft: controller,
             ..SchedulerServices::TEST_TABLE
         },
@@ -717,6 +712,44 @@ fn old_aircraft_leave_the_ground_and_the_loading_queue() {
         ..*base
     });
     controller.vehicle = vs;
+    (vs, shared)
+}
+
+/// The vehicles of the live queue of `station`, front first.
+#[expect(unsafe_code, reason = "reads the fixture station's queue")]
+fn queued(station: *mut crate::base_station_base::BaseStation) -> Vec<VehicleRef> {
+    let mut waiting = Vec::new();
+    // SAFETY: The live station's queue, which nothing changes while it is read.
+    unsafe {
+        let mut iter = loading_vehicles_begin(station);
+        while !iter.is_null() {
+            waiting.push(VehicleRef::of(loading_vehicles_value(iter)));
+            iter = loading_vehicles_next(iter);
+        }
+    }
+    waiting
+}
+
+/// `UpdateOldAircraft` (`SLV_2`, minor 2): an aircraft stopped in a terminal goes to the hangar
+/// and keeps the rest. A helicopter that was loading starts to fly: it loses its order, its
+/// place in the station's queue and its payment, at the flight level over the entry of the dummy
+/// airport. Other vehicles stay in the queue, and every airport's blocks are clear.
+#[test]
+#[expect(unsafe_code, reason = "fills the fixture station's queue")]
+fn old_aircraft_leave_the_ground_and_the_loading_queue() {
+    if crate::services_assert::isolate_test_check(
+        "saveload::vehicle_sl::afterload::tests::old_aircraft_leave_the_ground_and_the_loading_queue",
+        record_failure,
+    ) {
+        return;
+    }
+    let vehicles = Vehicles::new();
+    let _map = TestMap::new(6, 6);
+    let stations = Box::leak(Box::new(TestStations::new()));
+    let station = stations.add(StationID::from_base(3), |st| {
+        Airport::set_blocks(st, AirportBlocks::from_element(AirportBlock::Term1));
+    });
+    let (vs, shared) = aircraft_tables(&vehicles, stations);
 
     let stopped = VehStates::from_element(VehState::Stopped);
     let plane: Vec<_> = [
@@ -794,16 +827,7 @@ fn old_aircraft_leave_the_ground_and_the_loading_queue() {
 
     assert!(v.cargo_payment().is_null());
     assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
-    let mut waiting = Vec::new();
-    // SAFETY: The live station's queue, which nothing changes while it is read.
-    unsafe {
-        let mut iter = loading_vehicles_begin(station);
-        while !iter.is_null() {
-            waiting.push(VehicleRef::of(loading_vehicles_value(iter)));
-            iter = loading_vehicles_next(iter);
-        }
-    }
-    assert_eq!(waiting, [queue[0], queue[2]]);
+    assert_eq!(queued(station), [queue[0], queue[2]]);
     assert_eq!(Airport::blocks(station), AirportBlocks::from_base(0));
     assert_eq!(FAILED.load(Ordering::Relaxed), 0);
 }

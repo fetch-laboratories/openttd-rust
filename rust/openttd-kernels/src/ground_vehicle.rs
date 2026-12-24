@@ -66,6 +66,20 @@ pub(crate) fn set_engine(mut subtype: u8) -> u8 {
         GroundVehicleSubtypeFlags::GVSF_ENGINE.to_underlying(),
     )
 }
+/// `ClearEngine`: clear engine status.
+pub(crate) fn clear_engine(mut subtype: u8) -> u8 {
+    clr_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_ENGINE.to_underlying(),
+    )
+}
+/// `ClearMultiheaded`: clear multiheaded engine property.
+pub(crate) fn clear_multiheaded(mut subtype: u8) -> u8 {
+    clr_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_MULTIHEADED.to_underlying(),
+    )
+}
 /// `SetWagon`: set a vehicle to be a wagon.
 pub(crate) fn set_wagon(mut subtype: u8) -> u8 {
     set_bit8(

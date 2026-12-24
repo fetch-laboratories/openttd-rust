@@ -52,7 +52,6 @@ void openttd_rust_order_station(void *, uint16_t);
 void openttd_rust_order_depot(void *, uint16_t, uint8_t, uint8_t, uint8_t, uint8_t);
 void openttd_rust_order_waypoint(void *, uint16_t);
 void openttd_rust_order_loading(void *, uint8_t);
-void openttd_rust_order_dummy(void *);
 void openttd_rust_order_conditional(void *, uint8_t);
 void openttd_rust_order_implicit(void *, uint16_t);
 uint8_t openttd_rust_order_equals(const void *, const void *);

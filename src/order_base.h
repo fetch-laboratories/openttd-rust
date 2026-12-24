@@ -57,7 +57,8 @@ struct Order : OpenTTDOrder {
 	void MakeGoToDepot(DestinationID destination, OrderDepotTypeFlags order, OrderNonStopFlags non_stop_type = OrderNonStopFlag::NoIntermediate, OrderDepotActionFlags action = {}, CargoType cargo = CARGO_NO_REFIT);
 	void MakeGoToWaypoint(StationID destination);
 	void MakeLoading(bool ordered);
-	void MakeDummy();
+	/** Makes this order a Dummy order. */
+	inline void MakeDummy() { this->type = OT_DUMMY; this->flags = 0; }
 	void MakeConditional(VehicleOrderID order);
 	void MakeImplicit(StationID destination);
 
