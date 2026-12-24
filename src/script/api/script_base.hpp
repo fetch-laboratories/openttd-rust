@@ -11,6 +11,7 @@
 #define SCRIPT_BASE_HPP
 
 #include "script_object.hpp"
+#include "../../rust/script_order_ffi.h"
 
 /**
  * Class that handles some basic functions.
@@ -25,14 +26,14 @@ public:
 	 * Get a random value.
 	 * @return A random value between 0 and MAX(uint32_t).
 	 */
-	static SQInteger Rand();
+	static SQInteger Rand() { return openttd_rust_script_base_rand(); }
 
 	/**
 	 * Get a random value.
 	 * @param unused_param This parameter is not used, but is needed to work with lists.
 	 * @return A random value between 0 and MAX(uint32_t).
 	 */
-	static SQInteger RandItem(SQInteger unused_param);
+	static SQInteger RandItem([[maybe_unused]] SQInteger unused_param) { return ScriptBase::Rand(); }
 
 	/**
 	 * Get a random value in a range.
@@ -40,7 +41,7 @@ public:
 	 *            The value will be clamped to 0 .. MAX(uint32_t).
 	 * @return A random value between 0 .. max - 1.
 	 */
-	static SQInteger RandRange(SQInteger max);
+	static SQInteger RandRange(SQInteger max) { return openttd_rust_script_base_rand_range(max); }
 
 	/**
 	 * Get a random value in a range.
@@ -49,7 +50,7 @@ public:
 	 *            The value will be clamped to 0 .. MAX(uint32_t).
 	 * @return A random value between 0 .. max - 1.
 	 */
-	static SQInteger RandRangeItem(SQInteger unused_param, SQInteger max);
+	static SQInteger RandRangeItem([[maybe_unused]] SQInteger unused_param, SQInteger max) { return ScriptBase::RandRange(max); }
 
 	/**
 	 * Returns approximately 'out' times true when called 'max' times.
@@ -61,7 +62,7 @@ public:
 	 * @pre \a out is at most equal to \a max.
 	 * @return True if the chance worked out.
 	 */
-	static bool Chance(SQInteger out, SQInteger max);
+	static bool Chance(SQInteger out, SQInteger max) { return openttd_rust_script_base_chance(out, max) != 0; }
 
 	/**
 	 * Returns approximately 'out' times true when called 'max' times.
@@ -74,7 +75,7 @@ public:
 	 * @pre \a out is at most equal to \a max.
 	 * @return True if the chance worked out.
 	 */
-	static bool ChanceItem(SQInteger unused_param, SQInteger out, SQInteger max);
+	static bool ChanceItem([[maybe_unused]] SQInteger unused_param, SQInteger out, SQInteger max) { return ScriptBase::Chance(out, max); }
 };
 
 #endif /* SCRIPT_BASE_HPP */

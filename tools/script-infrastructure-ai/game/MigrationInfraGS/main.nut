@@ -1,6 +1,7 @@
 /* OpenTTD-Rust migration evidence, licensed under GPLv2. */
 ApiAccounting <- GSAccounting;
 ApiAirport <- GSAirport;
+ApiBase <- GSBase;
 ApiBaseStation <- GSBaseStation;
 ApiBridge <- GSBridge;
 ApiBridgeList <- GSBridgeList;
@@ -8,6 +9,7 @@ ApiBridgeList_Length <- GSBridgeList_Length;
 ApiCompany <- GSCompany;
 ApiCompanyMode <- GSCompanyMode;
 ApiController <- GSController;
+ApiDate <- GSDate;
 ApiEngine <- GSEngine;
 ApiEngineList <- GSEngineList;
 ApiError <- GSError;
@@ -23,6 +25,8 @@ ApiInfrastructure <- GSInfrastructure;
 ApiList <- GSList;
 ApiMap <- GSMap;
 ApiMarine <- GSMarine;
+ApiNewGRF <- GSNewGRF;
+ApiNewGRFList <- GSNewGRFList;
 ApiOrder <- GSOrder;
 ApiRail <- GSRail;
 ApiRailTypeList <- GSRailTypeList;
@@ -50,6 +54,7 @@ ApiWaypoint <- GSWaypoint;
 require("probe.nut");
 require("engines.nut");
 require("vehicles.nut");
+require("orders.nut");
 require("towns.nut");
 require("industries.nut");
 
@@ -76,6 +81,7 @@ class MigrationInfraGS extends GSController {
 		company = null;
 		/* The deity sees every company's vehicles, which exist by now. */
 		ProbeVehicles("gs.deity.end");
+		ProbeOrders("gs.deity.end");
 		/* The AI makes only refused town commands, so the towns and their open sites are this script's. */
 		GSCompany.ChangeBankBalance(0, 100000000, GSCompany.EXPENSES_OTHER, -1);
 		RunCommands("gs.deity.exec");

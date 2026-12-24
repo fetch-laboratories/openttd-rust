@@ -586,9 +586,12 @@ function ProbeAll(who, free) {
 	if (control) ProbeEngineControl(who + ".exec");
 	if (who == "ai" || who == "gs.company") {
 		ProbeVehicleCommands(who + ".exec");
+		ProbeOrderCommands(who + ".exec");
 	} else {
 		ProbeVehicleRefusals(who + ".exec", 0, 0, 0, 0);
+		ProbeOrderRefusals(who + ".exec", 0, 0, 0);
 	}
+	ProbeOrders(who + ".after");
 	ProbeVehicles(who + ".after");
 	ProbeLists(who + ".after");
 	ProbeInfrastructure(who + ".after");
