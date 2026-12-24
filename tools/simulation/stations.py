@@ -766,7 +766,7 @@ static void StationWaypoints(TileIndex origin, Company *company, DoCommandFlags 
 		for (uint i = 0; i < 3; ++i) check("wp-remove", Command<CMD_REMOVE_FROM_RAIL_WAYPOINT>::Do(exec, rail + i * step, rail + i * step, true));
 		check("wp-remove-distant", Command<CMD_REMOVE_FROM_RAIL_WAYPOINT>::Do(exec, distant, distant, true));
 		check("wp-reuse", build(exec, rail, width, height, StationID::Invalid(), false));
-		StationNeed(GetStationIndex(rail) == id && Waypoint::Get(id)->name == name, __LINE__);
+		StationNeed(GetStationIndex(rail) == id && FIXTURE_NAME(Waypoint::Get(id)) == name, __LINE__);
 		for (uint i = 0; i < 3; ++i) check("wp-road", Command<CMD_BUILD_ROAD>::Do(exec, road + i * step, axis == AXIS_X ? ROAD_X : ROAD_Y, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
 		auto build_road = [&](DoCommandFlags f, TileIndex t, uint8_t w, uint8_t h, StationID join, bool adjacent) { return Command<CMD_BUILD_ROAD_WAYPOINT>::Do(f, t, axis, w, h, ROADSTOP_CLASS_WAYP, 0, join, adjacent); };
 		check("wp-road-test", build_road(test, road, width, height, NEW_STATION, true));

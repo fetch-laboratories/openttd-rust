@@ -277,7 +277,7 @@ extern "C" void __wrap__Z16SndPlayVehicleFxtPK7Vehicle(SoundID sound, const Vehi
 static void Station602Crash(bool reload)
 {
 	if (reload) {
-		Station *st = nullptr; for (Station *s : Station::Iterate()) if (s->name == "Spatial602 crash") st = s;
+		Station *st = nullptr; for (Station *s : Station::Iterate()) if (FIXTURE_NAME(s) == "Spatial602 crash") st = s;
 		fmt::print(stderr, "STCMD spatial602-crash-reload-state {} {} {}\n", st != nullptr, st == nullptr ? -1 : FIXTURE_FIELD(st, goods)[0].rating, FIXTURE_GET(RoadVehicle::Get(VehicleID(21)), VehStatus, vehstatus).Test(VehState::Crashed));
 		StationNeed(st != nullptr && FIXTURE_FIELD(st, goods)[0].rating == 40 && FIXTURE_GET(RoadVehicle::Get(VehicleID(21)), VehStatus, vehstatus).Test(VehState::Crashed), __LINE__);
 		fmt::print(stderr, "STCMD spatial602-crash-reload {}\n", FIXTURE_FIELD(st, goods)[0].rating); return;

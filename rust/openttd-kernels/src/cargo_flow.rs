@@ -1410,6 +1410,7 @@ mod tests {
     fn fill_list(ge: *mut GoodsEntry) -> *mut crate::cargo_storage::CargoList {
         let list = GoodsEntry::get_or_create_cargo(ge).cast();
         for (count, via) in [(1, 106), (2, 107), (3, 108)] {
+            // SAFETY: The entry's live list and a new packet, which no list holds.
             unsafe {
                 crate::cargo_storage::tests::append_to(
                     list,
@@ -1469,6 +1470,7 @@ mod tests {
             let live_stations = stations();
             let entry = |id| goods_entry(&live_stations, id);
             // Stations 101 and 103 have no data before the application.
+            // SAFETY: Station 100's new flow map, which nothing else borrows.
             unsafe {
                 *GoodsEntry::get_or_create_flows(entry(100)) =
                     map([(1, 105, 9), (7, 106, 4), (7, 107, 6)]);

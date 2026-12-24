@@ -462,7 +462,7 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		checked("definition-way-track", Command<CMD_BUILD_SINGLE_RAIL>::Do(exec, at(8, 2), RAILTYPE_RAIL, TRACK_X, false));
 		auto build_way = [&](DoCommandFlags flags) { return Command<CMD_BUILD_RAIL_WAYPOINT>::Do(flags, at(8, 2), AXIS_X, 1, 1, way->class_index, way->index, NEW_STATION, true); };
 		price = checked("definition-way-test", build_way(test)); StationNeed(price == checked("definition-way-exec", build_way(exec)), __LINE__);
-		waypoint = Waypoint::GetByTile(at(8, 2)); waypoint->name = "Definitions waypoint";
+		waypoint = Waypoint::GetByTile(at(8, 2)); FixtureSetName(waypoint, "Definitions waypoint");
 		/* A two-tile waypoint of the spec's custom layout for two platforms of one tile, whose pieces differ from the default ones (2, 0),
 		 * under a bridge that the spec allows above the custom pieces 0 and 6 but not above piece 2. The bridge check reads the pieces of the
 		 * same layout: three platforms, which have no custom layout, take the default pieces (0, 2, 0) and fail under the bridge. */
@@ -477,7 +477,7 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		fmt::print(stderr, "STCMD definitions-way-layout {} {}\n", GetStationGfx(at(20, 2)), GetStationGfx(at(20, 3)));
 		auto build_stop = [&](DoCommandFlags flags) { return Command<CMD_BUILD_ROAD_STOP>::Do(flags, at(12, 2), 1, 1, RoadStopType::Bus, false, DIAGDIR_NE, ROADTYPE_ROAD, road->class_index, road->index, NEW_STATION, true); };
 		price = checked("definition-road-test", build_stop(test)); StationNeed(price == checked("definition-road-exec", build_stop(exec)), __LINE__);
-		stop = Station::GetByTile(at(12, 2)); stop->name = "Definitions stop";
+		stop = Station::GetByTile(at(12, 2)); FixtureSetName(stop, "Definitions stop");
 		/* RoadStopSpec::GetClearCost with the clear multiplier the file loads (property 0x15), not the
 		 * default 16. The removal is tested only, so the stop stays for the lines below. */
 		StationNeed(road->clear_cost_multiplier != 16, __LINE__);
@@ -485,7 +485,7 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		checked("definition-road-track", Command<CMD_BUILD_ROAD>::Do(exec, at(16, 2), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
 		auto build_roadway = [&](DoCommandFlags flags) { return Command<CMD_BUILD_ROAD_WAYPOINT>::Do(flags, at(16, 2), AXIS_X, 1, 1, roadway->class_index, roadway->index, NEW_STATION, true); };
 		price = checked("definition-roadway-test", build_roadway(test)); StationNeed(price == checked("definition-roadway-exec", build_roadway(exec)), __LINE__);
-		roadpoint = Waypoint::GetByTile(at(16, 2)); roadpoint->name = "Definitions roadpoint";
+		roadpoint = Waypoint::GetByTile(at(16, 2)); FixtureSetName(roadpoint, "Definitions roadpoint");
 	} else {
 		for (Station *st : Station::Iterate()) {
 			if (FIXTURE_NAME(st) == "Definitions station") station = st;

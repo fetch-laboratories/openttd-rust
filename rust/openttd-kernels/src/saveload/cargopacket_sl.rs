@@ -177,7 +177,7 @@ struct AfterLoad<'a> {
     shared: &'a Services,
 }
 
-impl<'a> AfterLoad<'a> {
+impl AfterLoad<'_> {
     /// `for (Vehicle *v : Vehicle::Iterate())`, each vehicle's tile and `cargo`.
     fn for_each_vehicle(&self, mut body: impl FnMut(TileIndex, *mut VehicleCargoList)) {
         for v in crate::vehicle_base::vehicles(self.shared) {

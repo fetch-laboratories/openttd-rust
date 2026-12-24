@@ -25,7 +25,7 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	ats->animation.triggers.Set(AirportAnimationTrigger::Built); ats->animation.speed = 0; ats->animation.frames = 8;
 	ats->callback_mask.Set({AirportTileCallbackMask::AnimationSpeed, AirportTileCallbackMask::AnimationNextFrame});
 	Station *st = nullptr;
-	if (reloaded) { for (Station *s : Station::Iterate()) if (s->name == "Airport resolver") st = s; StationNeed(st != nullptr, __LINE__); }
+	if (reloaded) { for (Station *s : Station::Iterate()) if (FIXTURE_NAME(s) == "Airport resolver") st = s; StationNeed(st != nullptr, __LINE__); }
 	else {
 		auto check = [&](const char *label, DoCommandFlags flags, TileIndex tile, uint8_t layout, bool success) { auto cost = Command<CMD_BUILD_AIRPORT>::Do(flags, tile, AT_SMALL, layout, NEW_STATION, true); StationCost(label, cost); StationNeed(cost.Succeeded() == success, __LINE__); };
 		TileIndex tile = origin + TileDiffXY(3, 3);

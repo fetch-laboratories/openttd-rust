@@ -80,7 +80,7 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	MakeIndustry(at(24, 25), rig->index, GFX_OILRIG_1, 0, WaterClass::Sea); BuildOilRig(rig->location.tile);
 	StationNeed(rig->neutral_station != nullptr, __LINE__);
 	Station *neutral = Station::From(rig->neutral_station);
-	StationNeed(FIXTURE_FIELD(neutral, string_id) == STR_SV_STNAME_OILFIELD && FIXTURE_FIELD(neutral, indtype) == IT_INVALID, __LINE__); neutral->name = "Owner562 oilrig";
+	StationNeed(FIXTURE_FIELD(neutral, string_id) == STR_SV_STNAME_OILFIELD && FIXTURE_FIELD(neutral, indtype) == IT_INVALID, __LINE__); FixtureSetName(neutral, "Owner562 oilrig");
 	fmt::print(stderr, "STCMD owner562-name oilrig {} {} {}\n", neutral->index.base(), FIXTURE_FIELD(neutral, string_id), FIXTURE_FIELD(neutral, indtype));
 	/* Exhaust every default suffix using real station records, including forest aliasing. */
 	for (Town *town : Towns().Iterate()) for (StringID name = STR_SV_STNAME; name < STR_SV_STNAME_FALLBACK; ++name) {
@@ -121,7 +121,7 @@ static void Station562Waypoints(TileIndex tile, DoCommandFlags exec, bool arctic
 	if (!reload) {
 		StationNeed(Command<CMD_BUILD_ROAD>::Do(exec, tile, ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()).Succeeded(), __LINE__);
 		StationNeed(Command<CMD_BUILD_ROAD_WAYPOINT>::Do(exec, tile, AXIS_X, 1, 1, ROADSTOP_CLASS_WAYP, 0, NEW_STATION, true).Succeeded(), __LINE__);
-		Waypoint::GetByTile(tile)->name = "Owner562 waypoint";
+		FixtureSetName(Waypoint::GetByTile(tile), "Owner562 waypoint");
 	} else {
 		for (Waypoint *wp : Waypoint::Iterate()) if (FIXTURE_NAME(wp) == "Owner562 waypoint") tile = FIXTURE_FIELD(wp, xy);
 		StationNeed(tile != INVALID_TILE && IsRoadWaypointTile(tile), __LINE__);
@@ -160,7 +160,7 @@ static void Station562Delete(TileIndex origin, bool reload, bool stage)
 				FIXTURE_FIELD(survivor, goods)[cargo].link_graph = graph->index; FIXTURE_FIELD(survivor, goods)[cargo].node = graph->AddNode(survivor);
 				(*graph)[1].AddEdge(0, 12, 3, 8, {EdgeUpdateMode::Increase, EdgeUpdateMode::Unrestricted});
 				auto &&flows = FIXTURE_NEW_FLOWS(survivor, cargo); flows.emplace(victim->index, FlowStat(victim->index, 7)); FlowStat flow(victim->index, 7); flow.AppendShare(survivor->index, 9); flows.emplace(survivor->index, flow);
-				data.cargo.Append(FixtureNewPacket(survivor->index, 5, Source{FIXTURE_FIELD(survivor, town)->index, SourceType::Town}), victim->index);
+				FIXTURE_NEW_CARGO(survivor, cargo).Append(FixtureNewPacket(survivor->index, 5, Source{FIXTURE_FIELD(survivor, town)->index, SourceType::Town}), victim->index);
 			}
 			LinkGraphSchedule::instance.Queue(graph);
 		}
