@@ -26,6 +26,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::engine_capabilities::{
     can_carry_cargo, get, get_articulated_refit_masks, get_cargo_types_of_articulated_parts,
     get_cargo_types_of_articulated_vehicle, get_union_of_articulated_refit_masks, is_valid_id,
@@ -38,6 +39,7 @@ use crate::news_type::AdviceType;
 use crate::order_type::{CloneOptions, VehicleOrderID};
 use crate::road::get_road_type_info;
 use crate::script_event_types::ScriptEvent;
+use crate::script_object::PackCommand;
 use crate::services::{CommandCostServices, CommandServices, Cost};
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
@@ -1642,6 +1644,16 @@ pub(crate) struct CmdSetAutoReplace {
     pub(crate) new_engine_type: EngineID,
     /// Replace when engine gets old?
     pub(crate) when_old: bool,
+}
+
+impl PackCommand for CmdSetAutoReplace {
+    const PACKED_SIZE: usize = 7;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.id_g.base())
+            .write_u16(self.old_engine_type.base())
+            .write_u16(self.new_engine_type.base())
+            .write_bool(self.when_old);
+    }
 }
 
 /// `CmdSetAutoReplace`: change engine renewal parameters. The cost of this operation or an

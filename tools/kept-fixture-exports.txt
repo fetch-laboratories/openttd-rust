@@ -39,6 +39,7 @@ openttd_rust_object_indirectly_cleared_abi | tools/simulation/objects-console.cp
 openttd_rust_object_restore_first | tools/simulation/objects-console.cpp | #736
 openttd_rust_object_tunnel_hide | tools/simulation/objects-console.cpp | #736
 openttd_rust_override_add | tools/simulation/override-manager-fixture.hpp | #736
+openttd_rust_override_get | tools/simulation/override-manager-fixture.hpp | #736
 openttd_rust_override_reset_mapping | tools/simulation/override-manager-fixture.hpp | #736
 openttd_rust_pbs_follow | tools/simulation/pbs-console.cpp | #656
 openttd_rust_road_do_build | tools/simulation/roads-console.cpp | #565

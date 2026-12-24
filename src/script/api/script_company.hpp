@@ -14,6 +14,7 @@
 #include "../../economy_type.h"
 #include "../../livery.h"
 #include "../../gfx_type.h"
+#include "../../rust/script_company_ffi.h"
 
 /**
  * Class that handles all company related functions.
@@ -43,13 +44,13 @@ public:
 	 * Internal helper to convert from the script's company to the game's internal company.
 	 * @api none
 	 */
-	static ::CompanyID FromScriptCompanyID(ScriptCompany::CompanyID company);
+	static ::CompanyID FromScriptCompanyID(ScriptCompany::CompanyID company) { return ::CompanyID(openttd_rust_script_company_from_script(static_cast<int32_t>(company))); }
 
 	/**
 	 * Internal helper to convert from the game's internal company to the script's company.
 	 * @api none
 	 */
-	static ScriptCompany::CompanyID ToScriptCompanyID(::CompanyID company);
+	static ScriptCompany::CompanyID ToScriptCompanyID(::CompanyID company) { return static_cast<ScriptCompany::CompanyID>(openttd_rust_script_company_to_script(company.base())); }
 
 	/** Possible genders for company presidents. */
 	enum Gender {
@@ -136,7 +137,7 @@ public:
 	 * @param company The company index to resolve.
 	 * @return The resolved company index.
 	 */
-	static ScriptCompany::CompanyID ResolveCompanyID(ScriptCompany::CompanyID company);
+	static ScriptCompany::CompanyID ResolveCompanyID(ScriptCompany::CompanyID company) { return static_cast<ScriptCompany::CompanyID>(openttd_rust_script_company_resolve(&GetRustScriptHostServices(), static_cast<int32_t>(company))); }
 
 	/**
 	 * Check if a CompanyID is your CompanyID, to ease up checks.
@@ -144,7 +145,7 @@ public:
 	 * @game @pre ScriptCompanyMode::IsValid().
 	 * @return True if and only if this company is your CompanyID.
 	 */
-	static bool IsMine(ScriptCompany::CompanyID company);
+	static bool IsMine(ScriptCompany::CompanyID company) { return openttd_rust_script_company_is_mine(&GetRustScriptHostServices(), static_cast<int32_t>(company)) != 0; }
 
 	/**
 	 * Set the name of your company.
@@ -197,7 +198,7 @@ public:
 	 * @param company The company to get the presidents gender off.
 	 * @return The gender of the president.
 	 */
-	static Gender GetPresidentGender(ScriptCompany::CompanyID company);
+	static Gender GetPresidentGender(ScriptCompany::CompanyID company) { return static_cast<Gender>(openttd_rust_script_company_president_gender(&GetRustScriptHostServices(), static_cast<int32_t>(company))); }
 
 	/**
 	 * Sets the amount to loan.
@@ -226,14 +227,14 @@ public:
 	 * @return The amount loaned money.
 	 * @post GetLoanInterval() is always a multiplier of the return value.
 	 */
-	static Money GetLoanAmount();
+	static Money GetLoanAmount() { return openttd_rust_script_company_loan_amount(&GetRustScriptHostServices()); }
 
 	/**
 	 * Gets the maximum amount your company can loan. In deity mode returns the global max loan.
 	 * @return The maximum amount your company can loan.
 	 * @post GetLoanInterval() is always a multiplier of the return value.
 	 */
-	static Money GetMaxLoanAmount();
+	static Money GetMaxLoanAmount() { return openttd_rust_script_company_max_loan_amount(&GetRustScriptHostServices()); }
 
 	/**
 	 * Sets the max amount of money company can loan.
@@ -266,7 +267,7 @@ public:
 	 * @return The loan step.
 	 * @post Return value is always positive.
 	 */
-	static Money GetLoanInterval();
+	static Money GetLoanInterval() { return LOAN_INTERVAL; }
 
 	/**
 	 * Gets the bank balance. In other words, the amount of money the given company can spent.
@@ -275,7 +276,7 @@ public:
 	 * @pre ResolveCompanyID(company) != COMPANY_INVALID.
 	 * @return The actual bank balance or INT32_MAX.
 	 */
-	static Money GetBankBalance(ScriptCompany::CompanyID company);
+	static Money GetBankBalance(ScriptCompany::CompanyID company) { return openttd_rust_script_company_bank_balance(&GetRustScriptHostServices(), static_cast<int32_t>(company)); }
 
 	/**
 	 * Changes the bank balance by a delta value. This method does not affect the loan but instead
@@ -303,7 +304,7 @@ public:
 	 * @return The gross income of the company in the given economy-quarter.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static Money GetQuarterlyIncome(ScriptCompany::CompanyID company, SQInteger quarter);
+	static Money GetQuarterlyIncome(ScriptCompany::CompanyID company, SQInteger quarter) { return openttd_rust_script_company_quarterly_income(&GetRustScriptHostServices(), static_cast<int32_t>(company), quarter); }
 
 	/**
 	 * Get the expenses of the company in the given economy-quarter.
@@ -317,7 +318,7 @@ public:
 	 * @return The expenses of the company in the given economy-quarter.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static Money GetQuarterlyExpenses(ScriptCompany::CompanyID company, SQInteger quarter);
+	static Money GetQuarterlyExpenses(ScriptCompany::CompanyID company, SQInteger quarter) { return openttd_rust_script_company_quarterly_expenses(&GetRustScriptHostServices(), static_cast<int32_t>(company), quarter); }
 
 	/**
 	 * Get the amount of cargo delivered by the given company in the given economy-quarter.
@@ -328,7 +329,7 @@ public:
 	 * @return The amount of cargo delivered by the given company in the given economy-quarter.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetQuarterlyCargoDelivered(ScriptCompany::CompanyID company, SQInteger quarter);
+	static SQInteger GetQuarterlyCargoDelivered(ScriptCompany::CompanyID company, SQInteger quarter) { return openttd_rust_script_company_quarterly_cargo_delivered(&GetRustScriptHostServices(), static_cast<int32_t>(company), quarter); }
 
 	/**
 	 * Get the performance rating of the given company in the given economy-quarter.
@@ -341,7 +342,7 @@ public:
 	 * @return The performance rating of the given company in the given economy-quarter.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static SQInteger GetQuarterlyPerformanceRating(ScriptCompany::CompanyID company, SQInteger quarter);
+	static SQInteger GetQuarterlyPerformanceRating(ScriptCompany::CompanyID company, SQInteger quarter) { return openttd_rust_script_company_quarterly_performance_rating(&GetRustScriptHostServices(), static_cast<int32_t>(company), quarter); }
 
 	/**
 	 * Get the value of the company in the given economy-quarter.
@@ -352,7 +353,7 @@ public:
 	 * @return The value of the company in the given economy-quarter.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static Money GetQuarterlyCompanyValue(ScriptCompany::CompanyID company, SQInteger quarter);
+	static Money GetQuarterlyCompanyValue(ScriptCompany::CompanyID company, SQInteger quarter) { return openttd_rust_script_company_quarterly_company_value(&GetRustScriptHostServices(), static_cast<int32_t>(company), quarter); }
 
 	/**
 	 * Build your company's HQ on the given tile.
@@ -374,7 +375,7 @@ public:
 	 * @return The tile of the company's HQ, this tile is the most northern tile
 	 *  of that HQ, or ScriptMap::TILE_INVALID if there is no HQ yet.
 	 */
-	static TileIndex GetCompanyHQ(ScriptCompany::CompanyID company);
+	static TileIndex GetCompanyHQ(ScriptCompany::CompanyID company) { return TileIndex(openttd_rust_script_company_hq(&GetRustScriptHostServices(), static_cast<int32_t>(company))); }
 
 	/**
 	 * Set whether autorenew is enabled for your company.
@@ -390,7 +391,7 @@ public:
 	 * @pre ResolveCompanyID(company) != COMPANY_INVALID.
 	 * @return True if autorenew is enabled.
 	 */
-	static bool GetAutoRenewStatus(ScriptCompany::CompanyID company);
+	static bool GetAutoRenewStatus(ScriptCompany::CompanyID company) { return openttd_rust_script_company_auto_renew_status(&GetRustScriptHostServices(), static_cast<int32_t>(company)) != 0; }
 
 	/**
 	 * Set the number of months before/after max age to autorenew an engine for your company.
@@ -409,7 +410,7 @@ public:
 	 * @return The number of calendar-months before/after max age of engine.
 	 * @see \ref ScriptCalendarTime
 	 */
-	static SQInteger GetAutoRenewMonths(ScriptCompany::CompanyID company);
+	static SQInteger GetAutoRenewMonths(ScriptCompany::CompanyID company) { return openttd_rust_script_company_auto_renew_months(&GetRustScriptHostServices(), static_cast<int32_t>(company)); }
 
 	/**
 	 * Set the minimum money needed to autorenew an engine for your company.
@@ -427,7 +428,7 @@ public:
 	 * @pre ResolveCompanyID(company) != COMPANY_INVALID.
 	 * @return The minimum required money for autorenew to work.
 	 */
-	static Money GetAutoRenewMoney(ScriptCompany::CompanyID company);
+	static Money GetAutoRenewMoney(ScriptCompany::CompanyID company) { return openttd_rust_script_company_auto_renew_money(&GetRustScriptHostServices(), static_cast<int32_t>(company)); }
 
 	/**
 	 * Set primary colour for your company.
@@ -452,14 +453,14 @@ public:
 	 * @param scheme Livery scheme to get.
 	 * @return Primary colour of livery.
 	 */
-	static ScriptCompany::Colours GetPrimaryLiveryColour(LiveryScheme scheme);
+	static ScriptCompany::Colours GetPrimaryLiveryColour(LiveryScheme scheme) { return static_cast<ScriptCompany::Colours>(openttd_rust_script_company_primary_livery_colour(&GetRustScriptHostServices(), static_cast<int32_t>(scheme))); }
 
 	/**
 	 * Get secondary colour of a livery for your company.
 	 * @param scheme Livery scheme to get.
 	 * @return Secondary colour of livery.
 	 */
-	static ScriptCompany::Colours GetSecondaryLiveryColour(LiveryScheme scheme);
+	static ScriptCompany::Colours GetSecondaryLiveryColour(LiveryScheme scheme) { return static_cast<ScriptCompany::Colours>(openttd_rust_script_company_secondary_livery_colour(&GetRustScriptHostServices(), static_cast<int32_t>(scheme))); }
 };
 
 DECLARE_INCREMENT_DECREMENT_OPERATORS(ScriptCompany::CompanyID)

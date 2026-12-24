@@ -12,17 +12,10 @@
 #include "script_objecttype.hpp"
 
 #include "script_error.hpp"
-#include "script_map.hpp"
 #include "../../object_cmd.h"
 #include "../../strings_func.h"
 
 #include "../../safeguards.h"
-
-/* static */ bool ScriptObjectType::IsValidObjectType(ObjectType object_type)
-{
-	if (object_type >= GetObjectSpecCount()) return false;
-	return IsObjectSpecEverAvailable(GetObjectSpec(object_type));
-}
 
 /* static */ std::optional<std::string> ScriptObjectType::GetName(ObjectType object_type)
 {
@@ -31,27 +24,7 @@
 	return ::StrMakeValid(::GetString(GetObjectSpec(object_type)->name), {});
 }
 
-/* static */ SQInteger ScriptObjectType::GetViews(ObjectType object_type)
-{
-	EnforcePrecondition(0, IsValidObjectType(object_type));
-
-	return GetObjectSpec(object_type)->views;
-}
-
 /* static */ bool ScriptObjectType::BuildObject(ObjectType object_type, SQInteger view, TileIndex tile)
 {
-	EnforceDeityOrCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidObjectType(object_type));
-	EnforcePrecondition(false, view >= 0 && view < GetViews(object_type));
-	EnforcePrecondition(false, ScriptMap::IsValidTile(tile));
-
-	return ScriptObject::Command<CMD_BUILD_OBJECT>::Do(tile, object_type, view);
-}
-
-/* static */ ObjectType ScriptObjectType::ResolveNewGRFID(SQInteger grfid, SQInteger grf_local_id)
-{
-	EnforcePrecondition(INVALID_OBJECT_TYPE, IsInsideBS(grf_local_id, 0x00, NUM_OBJECTS_PER_GRF));
-
-	grfid = std::byteswap(GB(grfid, 0, 32)); // Match people's expectations.
-	return openttd_rust_override_get(&_object_mngr, grf_local_id, grfid);
+	return ScriptObject::DoPlanned<CMD_BUILD_OBJECT>(nullptr, &openttd_rust_script_object_type_build, object_type, view, tile.base());
 }
