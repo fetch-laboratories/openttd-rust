@@ -779,16 +779,7 @@ mod payment {
         }
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
         let state = CargoPayment::create(shared, VehicleRef::of(front));
-        (
-            Services {
-                payment,
-                shared,
-                ..services()
-            },
-            state,
-            front,
-            registry,
-        )
+        (Services { payment, shared }, state, front, registry)
     }
     /// The finances' delivered count of cargo 0.
     #[expect(unsafe_code, reason = "reads the fixture's live finances")]

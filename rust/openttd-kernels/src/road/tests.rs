@@ -646,7 +646,7 @@ mod controller {
     /// `BeginLoading`'s `Vehicle::MarkDirty`, after its orders, unload preparation, window
     /// invalidation and `Station::MarkTilesDirty`: the first after `PrepareUnload` has linked the
     /// payment it made and cleared the front's flag.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "reads the live payment and the bay's road stop owner"
     )]
@@ -815,7 +815,6 @@ mod controller {
             cargo: Box::leak(Box::new(crate::cargo_storage::Services {
                 payment: &crate::test_tables::CARGO,
                 shared: Box::leak(Box::new(SHARED)),
-                ..crate::test_tables::CARGO_STORAGE
             })),
             vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
                 orders: order_leaves,

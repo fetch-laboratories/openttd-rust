@@ -120,13 +120,13 @@ public:
 };
 
 /** The tiles a station's catchment covers. */
-inline BitmapTileArea GetStationCatchmentTiles(const Station *st) { return BitmapTileArea(openttd_rust_station_catchment_tiles(st->record)); }
+inline BitmapTileArea GetStationCatchmentTiles(const Station *st) { return BitmapTileArea(openttd_rust_station_catchment_tiles(const_cast<OpenTTDBaseStation *>(&st->Record()))); }
 
 /** The vehicles loading at a station. */
-inline RustStationLoadingQueue GetStationLoadingVehicles(const Station *st) { return RustStationLoadingQueue(st->record); }
+inline RustStationLoadingQueue GetStationLoadingVehicles(const Station *st) { return RustStationLoadingQueue(const_cast<OpenTTDBaseStation *>(&st->Record())); }
 
 /** The industries a station can deliver cargo to, ordered by distance. */
-inline RustIndustryList GetStationIndustriesNear(const Station *st) { return RustIndustryList(st->record); }
+inline RustIndustryList GetStationIndustriesNear(const Station *st) { return RustIndustryList(const_cast<OpenTTDBaseStation *>(&st->Record())); }
 
 /** The tile area of a station's airport. */
 inline TileArea GetStationAirportArea(const Station *st)

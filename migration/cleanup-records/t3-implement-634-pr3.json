@@ -1,0 +1,43 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_goods_entry_cargo": 1,
+      "rust/expanded.rs | openttd_rust_goods_entry_create_data": 1,
+      "rust/expanded.rs | openttd_rust_goods_entry_flows": 1,
+      "rust/expanded.rs | openttd_rust_station_cached_name": 1,
+      "rust/expanded.rs | openttd_rust_station_clear_cached_names": 1,
+      "rust/expanded.rs | openttd_rust_station_roadstop_speclist_assign": 1,
+      "rust/expanded.rs | openttd_rust_station_roadstop_tile_data_assign": 1,
+      "rust/expanded.rs | openttd_rust_station_spec": 1,
+      "rust/expanded.rs | openttd_rust_station_speclist_assign": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "Keeping the names, vectors and goods data in the C++ shells behind the 39 callback slots this change deletes. The two exports of a station list's allocation go.",
+    "kind": "growth",
+    "reason": "C++ still reads and saves state that Rust now holds. Two exports give the addresses of a goods entry's packets and flows, three assign the loaded vectors, one makes the goods data a save fills, and three are bodies that moved with C++ callers left: GetCachedName, ClearAllStationCachedNames and GetStationSpec.",
+    "retirement_condition": "The four save exports with the station chunks and the old loader; the others with their last C++ caller.",
+    "retiring_owner": "#634 PR 4 (the four save exports); #634 PR 5 (the fixtures' use of goods_entry_create_data); #1345 (the script API); #1351 (AfterLoadGame); phase 5 (the station windows, string formatting and drawing)"
+  },
+  {
+    "added": {
+      "abi-record-base_station.h": 12
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Keeping the names, spec lists, road stop tile data and goods data in the C++ shells, or a second hand-written field list.",
+    "kind": "growth",
+    "reason": "The two names, the two spec lists, the road stop tile data with its element type RoadStopTileData, and GoodsEntry::data join the station record that both languages read in place.",
+    "retirement_condition": "When no C++ reads the station record.",
+    "retiring_owner": "#634 PR 4 (the station chunks, AfterLoadGame, the old loader); #634 PR 5 (the station fixtures); #1345 (the script API); phase 5 (the station windows and drawing)"
+  },
+  {
+    "added": {
+      "tools/simulation/vehicle-record-fixture.hpp": 54
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "A WITH_RUST branch at each of about 130 uses in ten consoles, or a new fixture header.",
+    "kind": "growth",
+    "reason": "Consoles compiled against both games name a station's name, vectors, packets, flows, loading queue, catchment and nearby industries, which the candidate now has in its record or as views. The header that already names the record's fields for both games gains names for these.",
+    "retirement_condition": "With the station consoles and COMMAND_SOURCE, and the animation, subsidy and orders consoles.",
+    "retiring_owner": "#634 PR 5 (the station fixtures); #635 (the subsidy and town consoles); #736 (the animation and orders consoles)"
+  }
+]

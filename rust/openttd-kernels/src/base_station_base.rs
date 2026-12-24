@@ -675,11 +675,6 @@ impl<T: Copy> VectorMember<T> {
         unsafe { NativeVec::raw_parts(self.0) }.1
     }
 
-    /// `empty()`.
-    pub(crate) fn is_empty(self) -> bool {
-        self.size() == 0
-    }
-
     /// `[index]`, which the original's callers keep below the size.
     pub(crate) fn get(self, index: usize) -> T {
         // SAFETY: The module's contract; the borrow ends with the copy.
@@ -715,6 +710,13 @@ impl<T: Copy> VectorMember<T> {
     pub(crate) fn clear(self) {
         // SAFETY: The module's contract; the borrow ends with the call.
         unsafe { &mut *self.0 }.clear();
+    }
+}
+
+impl<T: Copy> VectorMember<T> {
+    /// `empty()`.
+    pub(crate) fn is_empty(self) -> bool {
+        self.size() == 0
     }
 }
 

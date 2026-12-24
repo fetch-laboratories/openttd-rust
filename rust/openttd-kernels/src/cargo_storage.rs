@@ -305,6 +305,7 @@ impl CargoList {
         // node ends before the deletion of its packet.
         let mut it = unsafe { (*l).front() };
         while let Some(current) = it {
+            // SAFETY: As above, read before the packet goes.
             it = unsafe { (*l).after(current.token) };
             // SAFETY: The list's live packet, which no other list holds.
             unsafe { CargoPacket::delete(current.cp) };
