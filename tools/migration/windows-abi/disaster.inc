@@ -4,7 +4,6 @@
 #include "rust/clock_ffi.h"
 #include "industrytype.h"
 #include "rust/industry_ffi.h"
-#include "rust/industry_resolver_ffi.h"
 #include "rust/company_identity_ffi.h"
 #include "rust/news_ffi.h"
 #include "rust/settings_table_ffi.h"
@@ -81,12 +80,6 @@ static void Disasters()
 	CHECK(coal_mine->index.base() == 7 && coal_mine->type == 0 && coal_mine->location.tile.base() == 0);
 	coal_mine->town = openttd_rust_town_new_at(3);
 	CHECK(coal_mine->town != nullptr);
-	static OpenTTDIndustryTransactionServices transaction{};
-	static OpenTTDIndustryResolverServices industry_resolver{};
-	OpenTTDIndustryServices industries{};
-	industries.resolver = &industry_resolver;
-	industries.transaction = &transaction;
-	services.industry = &industries;
 	/* The target's type 0 can cause subsidence; Rust reads the spec record. */
 	openttd_rust_industry_specs()[0].behaviour = IndustryBehaviours{IndustryBehaviour::CanSubsidence};
 	/* The news table is process-wide and its first binding stays: no other probe binds one,

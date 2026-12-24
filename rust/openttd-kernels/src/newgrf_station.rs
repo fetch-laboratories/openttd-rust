@@ -197,11 +197,6 @@ pub(crate) fn get_platform_info(
     retval
 }
 
-/// `IsCustomStationSpecIndex`: is there a custom rail station spec on this tile?
-fn is_custom_station_spec_index(world: &World<'_>, t: TileIndex) -> bool {
-    world.get_custom_station_spec_index(t) != 0
-}
-
 /// `FindRailStationEnd`: find the end of a railway station, from the `tile`, in the direction
 /// of `delta`. `check_type` stops when the custom station type changes, `check_axis` when the
 /// station direction changes. Returns the found end of the railway station.
@@ -975,7 +970,7 @@ pub(crate) unsafe fn get_variable(
                 | u32::from(perpendicular) << 11
                 | u32::from(same_station) << 10;
 
-            if is_custom_station_spec_index(&world, nearby_tile) {
+            if world.is_custom_station_spec_index(nearby_tile) {
                 let base = BaseStation::get_by_tile(&world, nearby_tile);
                 let index = usize::from(world.get_custom_station_spec_index(nearby_tile));
                 let sm_grfid = base_station_base::speclist(base).get(index).grfid;
@@ -994,7 +989,7 @@ pub(crate) unsafe fn get_variable(
             if !world.has_station_tile_rail(nearby_tile) {
                 return 0xFFFF_FFFF;
             }
-            if !is_custom_station_spec_index(&world, nearby_tile) {
+            if !world.is_custom_station_spec_index(nearby_tile) {
                 return 0;
             }
 
@@ -1014,7 +1009,7 @@ pub(crate) unsafe fn get_variable(
             if !world.has_station_tile_rail(nearby_tile) {
                 return 0xFFFF_FFFF;
             }
-            if !is_custom_station_spec_index(&world, nearby_tile) {
+            if !world.is_custom_station_spec_index(nearby_tile) {
                 return 0xFFFE;
             }
 
@@ -1918,7 +1913,7 @@ pub extern "C" fn openttd_rust_station_slope_check(
 /// `GetStationSpec`: the station spec of a custom station tile, or null.
 pub(crate) fn get_station_spec(shared: &Shared, t: TileIndex) -> *const StationSpec {
     let world = World::new(shared);
-    if !is_custom_station_spec_index(&world, t) {
+    if !world.is_custom_station_spec_index(t) {
         return ptr::null();
     }
 

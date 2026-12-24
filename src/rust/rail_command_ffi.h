@@ -13,8 +13,8 @@
 #include "command_services_ffi.h"
 #include "signal_ffi.h"
 
-/* Rust owns the command and tile-proc control flow and runs the nested rail commands; map
- * writers, company counters and every CommandCost stay native. Reservations and
+/* Rust owns the command and tile-proc control flow and runs the nested rail commands;
+ * company counters and every CommandCost stay native. Reservations and
  * crossing updates may reenter Rust. Strong IDs cross as TileIndex uint32_t, CompanyID
  * uint8_t, DepotID uint16_t, TownID uint16_t; enums as their uint8_t value. No entry draws
  * Random. */

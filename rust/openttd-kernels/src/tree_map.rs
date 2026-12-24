@@ -5,8 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Read helpers of `tree_map.h` for the audited map reader.
-//! `None` routes to the original typed native accessor (including failed assertions).
+//! Helpers of `tree_map.h` over live map fields.
 use crate::bitmath_func::{sb, sb_u8};
 use crate::company_type::Owner;
 use crate::map_func::{TileTypeAccess, World};

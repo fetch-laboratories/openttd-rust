@@ -63,7 +63,6 @@ pub extern "C" fn openttd_rust_tile_loop_cursor() -> *mut u32 {
 #[derive(Clone, Copy)]
 pub struct IndustryServices {
     pub production: *const industry::Services,
-    pub tiles: *const industry::TileServices,
     pub generation: *const industry::GenerationServices,
 }
 
@@ -281,7 +280,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryLoopServices" ["landscape"] => IndustryServices {
         production,
-        tiles,
         generation,
     };
     "OpenTTDLandscapeLoopServices" ["landscape"] => Services {
@@ -471,7 +469,6 @@ mod comparison_tests {
             trees: ptr::null(),
             industry: IndustryServices {
                 production: ptr::null(),
-                tiles: ptr::null(),
                 generation: ptr::null(),
             },
             ground: GroundServices {
@@ -812,7 +809,6 @@ mod comparison_tests {
                 trees: t::services(),
                 industry: IndustryServices {
                     production: ptr::null(),
-                    tiles: ptr::null(),
                     generation: ptr::null(),
                 },
                 ground: GroundServices {

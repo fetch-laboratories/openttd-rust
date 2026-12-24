@@ -1792,6 +1792,7 @@ fn plant_farm_field(
     // check the amount of bad tiles
     let mut count = 0;
     for cur_tile in ta.tiles(tiles) {
+        native_assert!(world.assertions() => cur_tile < svc.shared().map_size());
         count += u32::from(is_suitable_for_farm_field(&world, cur_tile, false, false));
     }
     if count * 2 < u32::from(ta.w) * u32::from(ta.h) {
@@ -1918,6 +1919,8 @@ fn chop_lumber_mill_trees(i: *mut Industry, id: IndustryID, map: Map, s: &Servic
         {
             // found a tree
             let b = build_fields();
+            // SAFETY: The builder is process-lifetime state under the game-state mutex; no
+            // reference to it is held across the clear.
             unsafe {
                 (*b).sound_ctr = 1;
                 (*b).sound_tile = tile.base();

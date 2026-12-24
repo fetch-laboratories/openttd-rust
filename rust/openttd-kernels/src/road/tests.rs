@@ -971,7 +971,6 @@ mod controller {
     }
 
     thread_local! {
-        /// The depot tile the search is expected to report.
         /// The road speed reads of the search's followed tiles since the last reset.
         static FOLLOWED: Cell<u32> = const { Cell::new(0) };
         /// The orders marked dirty by the service handler since the last reset.

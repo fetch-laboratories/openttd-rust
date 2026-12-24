@@ -1050,7 +1050,6 @@ pub(crate) const DISASTER: crate::disaster::Services = crate::disaster::Services
     aircraft: ptr::null(),
     environment: ptr::null(),
     identity: ptr::null(),
-    industry: ptr::null(),
     road: ptr::null(),
     scheduler: ptr::null(),
     shared: ptr::null(),

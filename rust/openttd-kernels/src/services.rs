@@ -302,6 +302,7 @@ pub struct Services {
     pub rail_type_max_speed: extern "C" fn(*const crate::rail::RailTypeInfo) -> u16,
     /// `RailTypeInfo::powered_railtypes`.
     pub rail_type_powered_railtypes: extern "C" fn(*const crate::rail::RailTypeInfo) -> u64,
+    // Road.
     /// `HasPowerOnRoad(enginetype, tiletype)`.
     pub road_powered: extern "C" fn(u8, u8) -> bool,
     // Stations and waypoints.
@@ -557,6 +558,7 @@ crate::abi::layouts! {
         rail_type_maintenance_multiplier,
         rail_type_max_speed,
         rail_type_powered_railtypes,
+        // Road.
         road_powered,
         // Stations and waypoints.
         station_pool,

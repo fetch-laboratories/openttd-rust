@@ -84,35 +84,35 @@ pub struct WaterServices {
 )]
 impl WaterServices {
     fn vehicles(&self) -> &VehicleServices {
-        // SAFETY: as `rail`.
+        // SAFETY: The table is immutable and lives for the process.
         unsafe { &*self.vehicles }
     }
     fn commands(&self) -> &CommandServices {
-        // SAFETY: as `rail`.
+        // SAFETY: as `vehicles`.
         unsafe { &*self.commands }
     }
     fn cost(&self) -> &CommandCostServices {
-        // SAFETY: as `rail`.
+        // SAFETY: as `vehicles`.
         unsafe { &*self.cost }
     }
     fn company(&self) -> &crate::company::Services {
-        // SAFETY: as `rail`.
+        // SAFETY: as `vehicles`.
         unsafe { &*self.company }
     }
     fn rail_commands(&self) -> &crate::rail_cmd::RailCommandServices {
-        // SAFETY: as `rail`.
+        // SAFETY: as `vehicles`.
         unsafe { &*self.rail_commands }
     }
     fn train(&self) -> &crate::train::Leaves {
-        // SAFETY: as `rail`.
+        // SAFETY: as `vehicles`.
         unsafe { &*self.train }
     }
     fn road(&self) -> &crate::road::Leaves {
-        // SAFETY: as `rail`.
+        // SAFETY: as `vehicles`.
         unsafe { &*self.road }
     }
     fn aircraft(&self) -> &crate::aircraft::Leaves {
-        // SAFETY: as `rail`.
+        // SAFETY: as `vehicles`.
         unsafe { &*self.aircraft }
     }
     /// `InvalidateWaterRegion`.

@@ -1205,7 +1205,7 @@ impl Context {
         self.signals().set_signals_on_both_dir(tile, track, owner);
     }
 }
-/// The signal update context of the shared table: the rail map and signal tables the
+/// The signal update context of the shared table: the signal table the
 /// command services name, as `GetRustSignalContext` assembles them.
 pub(crate) fn context(shared: &Services) -> Context {
     let command = ((shared.command_post)().command)();

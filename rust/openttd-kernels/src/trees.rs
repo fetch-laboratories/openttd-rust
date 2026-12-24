@@ -106,8 +106,7 @@ pub struct LoopSettings {
     pub ambient_callback: bool,
 }
 
-/// Tree services: the `tree_map.h` and `clear_map.h` writers of the same names, the native
-/// `sinf` and `cosf` that keep grove shapes identical across platforms, and the generation
+/// Tree services: the native `sinf` and `cosf` that keep grove shapes identical across platforms, and the generation
 /// progress updates. `progress` and `progress_total` return true when world generation was
 /// aborted; C++ then holds the exception and rethrows it after the entry returns.
 #[repr(C)]

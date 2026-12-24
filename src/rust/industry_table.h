@@ -28,10 +28,9 @@ typedef struct OpenTTDIndustryTilePolicyServices {
 	void (*object_in_way)(OpenTTDIndustryCost *, const OpenTTDIndustrySpecHandle *) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(object_in_way);
 	const OpenTTDCommandServices *command_checks;
 } OpenTTDIndustryTilePolicyServices;
-/** Consumed direct leaves; generic animation/map leaves share native definitions. */
+/** The industry tile tables and the toffee quarry offset. */
 typedef struct OpenTTDIndustryTileServices {
 	const OpenTTDSharedServices *shared;
-
 	uint8_t (*toffee_offset)(uint8_t) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(toffee_offset);
 	const struct OpenTTDIndustryResolverServices *(*resolver)(void) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(resolver);
 } OpenTTDIndustryTileServices;

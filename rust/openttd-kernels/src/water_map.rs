@@ -95,6 +95,12 @@ impl DepotPart {
     pub const North: Self = Self(0);
     /// Southern part of a depot.
     pub const South: Self = Self(1);
+    /// End marker.
+    #[allow(
+        dead_code,
+        reason = "water_map.h's whole enum; Rust code names both parts"
+    )]
+    pub const End: Self = Self(2);
 }
 
 /// Sections of the water lock.

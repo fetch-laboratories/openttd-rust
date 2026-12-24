@@ -2267,9 +2267,7 @@ impl Ctx<'_> {
                     /* Use a fixed axis for GetPlatformInfo as our platforms / numtracks are always the right way around */
                     let platinfo = crate::newgrf_station::get_platform_info(
                         Axis::AXIS_X,
-                        crate::map_func::World::new(self.shared)
-                            .get_station_gfx(tile)
-                            .base(),
+                        world.get_station_gfx(tile).base(),
                         i32::from(plat_len),
                         i32::from(numtracks),
                         i32::from(j),
@@ -2288,7 +2286,7 @@ impl Ctx<'_> {
                     );
                     if callback != CALLBACK_FAILED {
                         if u8::try_from(callback).is_ok() {
-                            crate::map_func::World::new(self.shared).set_station_gfx(
+                            world.set_station_gfx(
                                 tile,
                                 crate::station_map::StationGfx::from_base(
                                     (callback as u8 & !1).wrapping_add(axis.to_underlying()),
@@ -3922,7 +3920,7 @@ impl Ctx<'_> {
                 let town =
                     crate::town::spatial::closest_town_from_tile(self.shared, cur_tile, u32::MAX);
                 let town = crate::town::index(town);
-                crate::map_func::World::new(self.shared).make_road_normal(
+                world.make_road_normal(
                     cur_tile,
                     crate::road_map::MakeRoadNormal {
                         bits: road_bits,
@@ -5069,13 +5067,7 @@ impl Ctx<'_> {
                 2,
             );
         };
-        crate::map_func::World::new(self.shared).make_dock(
-            tile,
-            owner,
-            base_station_base::index(st),
-            direction,
-            wc,
-        );
+        world.make_dock(tile, owner, base_station_base::index(st), direction, wc);
         self.update_station_docking_tiles(st);
         self.after_station_tile_set_change(st, true, StationType::Dock);
     }
@@ -5305,6 +5297,7 @@ impl Ctx<'_> {
         if flags.test(DoCommandFlag::Execute) {
             crate::ground::do_clear_square(tile1, self.shared);
             (self.shared.mark_dirty)(tile1.base());
+            // SAFETY: The water table lives for the process.
             unsafe {
                 crate::water::make_water_keeping_class(
                     self.shared,
@@ -5429,6 +5422,7 @@ impl Ctx<'_> {
             self.shared,
             crate::map_func::World::new(self.shared).get_station_index(tile),
         );
+        // SAFETY: The water table lives for the process.
         unsafe {
             crate::water::make_water_keeping_class(
                 self.shared,

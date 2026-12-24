@@ -18,7 +18,6 @@ struct OpenTTDStationLifecycleServices;
 /* Only existing tables consumed by the industry tile loop; borrowed for a batch. */
 struct OpenTTDIndustryLoopServices {
 	const OpenTTDIndustryServices *production;
-	const OpenTTDIndustryTileServices *tiles;
 	const OpenTTDIndustryGenerationServices *generation;
 };
 /* Configuration is invariant under the same serialized callback proof as the

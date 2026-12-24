@@ -10,11 +10,9 @@
 //! (`landscape.cpp`), `TileLoop_Track` (`rail_cmd.cpp`), `TileLoop_Road` (`road_cmd.cpp`) and
 //! `TileLoop_TunnelBridge` (`tunnelbridge_cmd.cpp`).
 //!
-//! Map storage stays native. Bodies read it in place through the map descriptor. They write
-//! clear density and counter, roadside and road-works fields in place through the descriptor
-//! (`clear_map.rs`, `road_map.rs`), and every other field through the native leaves of the
-//! tables below. Every table is immutable and lives for the
-//! process; no Rust borrow of map or owner state spans a leaf call, and leaves do not unwind.
+//! Bodies read and write the map in place through the map view. Every table is immutable and
+//! lives for the process; no Rust borrow of map or owner state spans a leaf call, and leaves do
+//! not unwind.
 #![allow(unsafe_code)]
 use crate::clear_map::{
     ClearGround, ClearTile, FieldTile, get_clear_density, get_clear_ground, is_clear_ground,
@@ -183,7 +181,7 @@ pub(crate) fn hit(branch: Witness) {
     crate::witness::hit(crate::witness::LANDSCAPE + branch as usize);
 }
 
-/// Native road map leaves and the town table.
+/// The town table the road tile loop reads.
 #[repr(C)]
 pub struct RoadServices {
     pub town: *const crate::town::Leaves,

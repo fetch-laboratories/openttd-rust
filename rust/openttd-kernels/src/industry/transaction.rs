@@ -901,8 +901,14 @@ fn is_slope_refused(current: Slope, refused: Slope) -> bool {
     }
     false
 }
+/// The entry's tables and map view.
+///
+/// # Safety
+/// `context` and the tables it points at outlive the entry; `out` is its live cost.
 unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost) -> Engine<'a> {
+    // SAFETY: The caller's contract.
     let context = unsafe { &*context };
+    // SAFETY: The caller's contract covers the nested tables.
     unsafe {
         let s: &Services = &*context.production;
         let cost = crate::services::Cost(out.cast(), ((s.shared().command_post)().command)().cost);

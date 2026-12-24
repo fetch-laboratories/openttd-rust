@@ -6,8 +6,8 @@
  */
 
 //! The water commands of `water_cmd.cpp`, with the water clear, owner, terraform and
-//! build-above tile procs and `MakeRiverAndModifyDesertZoneAround`. Map writers without a
-//! Rust port and every `CommandCost` stay native; nested clear commands run
+//! build-above tile procs and `MakeRiverAndModifyDesertZoneAround`. Every
+//! `CommandCost` stays native; nested clear commands run
 //! under `command::with_cost` and may reenter any owner.
 //!
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the

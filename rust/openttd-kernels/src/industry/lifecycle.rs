@@ -311,9 +311,8 @@ unsafe fn do_trigger_industry_tile_animation(
     var18_extra: u32,
     s: &Services,
 ) -> bool {
-    let itspec = crate::industrytype::get_industry_tile_spec(
-        crate::map_func::World::new(s.shared()).get_industry_gfx(tile),
-    );
+    let world = crate::map_func::World::new(s.shared());
+    let itspec = crate::industrytype::get_industry_tile_spec(world.get_industry_gfx(tile));
     // SAFETY: The tile spec array is live; one field-sized read.
     if !IndustryAnimationTriggers::from_base(unsafe { (*itspec).animation.triggers }).test(iat) {
         return false;
@@ -321,7 +320,7 @@ unsafe fn do_trigger_industry_tile_animation(
     IndustryAnimationBase::change_animation_frame(
         CallbackID::CBID_INDTILE_ANIMATION_TRIGGER,
         itspec.cast_const().cast(),
-        super::get_by_tile(&crate::map_func::World::new(s.shared()).types, tile),
+        super::get_by_tile(&world.types, tile),
         tile,
         random,
         u32::from(iat.to_underlying()) | var18_extra,

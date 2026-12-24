@@ -376,7 +376,7 @@ impl World<'_> {
         native_assert!(self.assertions() => self.has_track(tile, t));
         let bits = track_to_track_bits(t);
         let mut res = self.get_rail_reservation_track_bits(tile);
-        if res.to_underlying() & bits.to_underlying() != 0 {
+        if (res & bits) != TrackBits::TRACK_BIT_NONE {
             return false; // already reserved
         }
         res |= bits;
@@ -392,8 +392,7 @@ impl World<'_> {
     pub(crate) fn unreserve_track(&self, tile: TileIndex, t: Track) {
         native_assert!(self.assertions() => self.has_track(tile, t));
         let res = self.get_rail_reservation_track_bits(tile);
-        let res = res.to_underlying() & !track_to_track_bits(t).to_underlying();
-        self.set_track_reservation(tile, TrackBits::from_underlying(res));
+        self.set_track_reservation(tile, res & !track_to_track_bits(t));
     }
 
     /// `HasDepotReservation`: get the reservation state of the depot. Requires

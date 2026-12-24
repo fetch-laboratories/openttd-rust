@@ -116,9 +116,6 @@ impl ResolverServices {
     pub(crate) fn lifecycle(&self) -> &LifecycleServices {
         unsafe { &*self.lifecycle }
     }
-    pub(crate) fn tile(&self) -> &TileServices {
-        unsafe { &*self.tile }
-    }
     fn map(&self) -> crate::map_func::Map {
         self.shared().map()
     }
@@ -890,16 +887,9 @@ pub(crate) fn industry_tile_get_variable(
         ),
         // Animation stage of nearby tiles
         0x61 => {
-            let tile = get_nearby_tile(
-                &World::new(s.shared()),
-                parameter as u8,
-                c.tile(),
-                true,
-                Axis::INVALID_AXIS,
-            );
-            if s.is_industry_tile(tile)
-                && super::get_by_tile(&World::new(s.shared()).types, tile) == c.industry
-            {
+            let world = World::new(s.shared());
+            let tile = get_nearby_tile(&world, parameter as u8, c.tile(), true, Axis::INVALID_AXIS);
+            if s.is_industry_tile(tile) && super::get_by_tile(&world.types, tile) == c.industry {
                 u32::from(s.get_animation_frame(tile))
             } else {
                 u32::MAX

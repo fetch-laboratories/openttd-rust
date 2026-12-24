@@ -679,6 +679,12 @@ impl World<'_> {
         assign_bit8(&mut m3, 2, b);
         let _ = self.types.set_m3(t, m3);
     }
+    /// `IsCustomStationSpecIndex`: is there a custom rail station spec on this tile?
+    #[inline]
+    pub(crate) fn is_custom_station_spec_index(&self, t: TileIndex) -> bool {
+        native_assert!(self.assertions() => self.has_station_tile_rail(t));
+        Self::byte(self.types.m4(t)) != 0
+    }
     /// `SetCustomStationSpecIndex`: set the custom station spec for this tile.
     #[inline]
     pub(crate) fn set_custom_station_spec_index(&self, t: TileIndex, specindex: u8) {

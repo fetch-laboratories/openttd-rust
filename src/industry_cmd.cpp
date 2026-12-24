@@ -310,7 +310,6 @@ const OpenTTDIndustryLoopServices &GetRustIndustryLoopServices() noexcept
 {
 	static const OpenTTDIndustryLoopServices services{
 		.production = &GetIndustryRustServices(),
-		.tiles = &GetIndustryTileServices(),
 		.generation = &GetIndustryGenerationServices(),
 	};
 	return services;
