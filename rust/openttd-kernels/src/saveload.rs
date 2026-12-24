@@ -232,7 +232,7 @@ impl SaveLoadVersion {
     const SLV_5: Self = Self(5);
     /// 6.0  1721
     /// 6.1  1768
-    const SLV_6: Self = Self(6);
+    pub(crate) const SLV_6: Self = Self(6);
     /// 7.0  1770
     const SLV_7: Self = Self(7);
     /// 8.0  1786
@@ -244,8 +244,13 @@ impl SaveLoadVersion {
     /// 11.0  2033
     /// 11.1  2041
     const SLV_11: Self = Self(11);
+    /// 12.1  2046
+    const SLV_12: Self = Self(12);
     /// 14.0  2441
     const SLV_14: Self = Self(14);
+    /// 17.0  3212
+    /// 17.1  3218
+    const SLV_17: Self = Self(17);
     /// 20    3403
     const SLV_20: Self = Self(20);
     /// 25    4259
@@ -314,6 +319,8 @@ impl SaveLoadVersion {
     const SLV_84: Self = Self(84);
     /// 88   12134
     const SLV_88: Self = Self(88);
+    /// 89   12160
+    const SLV_89: Self = Self(89);
     /// 100   13952
     const SLV_100: Self = Self(100);
     /// 101   14233
