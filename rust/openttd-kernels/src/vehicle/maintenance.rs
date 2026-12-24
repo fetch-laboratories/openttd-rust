@@ -1239,7 +1239,7 @@ mod tests {
         /// The road `MarkDirty` reads.
         _map: crate::map_func::fixture::TestMap,
         /// The evaluator's temporary store, which the price callback writes.
-        _temp_store: std::sync::MutexGuard<'static, ()>,
+        _temp_store: crate::test_kit::FixtureGuard,
         /// The process-wide state, the group pool included.
         _global: std::sync::MutexGuard<'static, ()>,
     }

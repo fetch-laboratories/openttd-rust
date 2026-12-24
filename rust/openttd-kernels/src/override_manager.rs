@@ -649,16 +649,16 @@ pub unsafe extern "C" fn openttd_rust_industry_definition_id(
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{EntityIDMapping, OverrideManagerBase};
-    use std::sync::{Mutex, MutexGuard, PoisonError};
+    use crate::test_kit::{FixtureGuard, FixtureLock};
 
-    static LOCK: Mutex<()> = Mutex::new(());
+    static LOCK: FixtureLock = FixtureLock::new();
 
     type Saved = (Vec<u16>, Vec<u32>, Vec<EntityIDMapping>);
 
     /// The managers' previous contents, which come back on drop.
     pub(crate) struct Managers {
         saved: Vec<Saved>,
-        _lock: MutexGuard<'static, ()>,
+        _lock: FixtureGuard,
     }
 
     fn managers() -> [*mut OverrideManagerBase; 6] {
@@ -676,7 +676,7 @@ pub(crate) mod fixture {
     impl Managers {
         /// Reset every manager to what its constructor leaves.
         pub(crate) fn install() -> Self {
-            let lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+            let lock = LOCK.lock();
             let saved = managers()
                 .map(|manager| {
                     // SAFETY: The lock serializes every test access to the managers.

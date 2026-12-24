@@ -209,7 +209,12 @@ pub(crate) fn is_rail_type_available(
 
 /// `ScriptRail::GetCurrentRailType`: get the current `RailType`.
 pub(crate) fn get_current_rail_type() -> RailType {
-    RailType(i32::from(script_host::get_rail_type().to_underlying()))
+    script_rail_type(script_host::get_rail_type())
+}
+
+/// `(ScriptRail::RailType)rail_type`: the game's `RailType` as the script's.
+pub(crate) fn script_rail_type(rail_type: GameRailType) -> RailType {
+    RailType(i32::from(rail_type.to_underlying()))
 }
 
 /// `(::RailType)rail_type`: the script `RailType` as the game's.
@@ -304,7 +309,7 @@ pub(crate) fn get_rail_type(w: &World<'_>, tile: TileIndex) -> RailType {
         return RailType::RAILTYPE_INVALID;
     }
 
-    RailType(i32::from(w.get_rail_type(tile).to_underlying()))
+    script_rail_type(w.get_rail_type(tile))
 }
 
 /// `ScriptRail::ConvertRailType`: convert the tracks on all tiles within a rectangle to

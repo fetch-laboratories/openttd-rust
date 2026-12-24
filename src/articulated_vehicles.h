@@ -20,7 +20,6 @@ void GetArticulatedRefitMasks(EngineID engine, bool include_initial_cargo_type, 
 CargoTypes GetUnionOfArticulatedRefitMasks(EngineID engine, bool include_initial_cargo_type);
 CargoTypes GetCargoTypesOfArticulatedVehicle(const Vehicle *v, CargoType *cargo_type);
 bool IsArticulatedVehicleRefittable(EngineID engine);
-bool IsArticulatedEngine(EngineID engine_type);
 
 
 #endif /* ARTICULATED_VEHICLES_H */

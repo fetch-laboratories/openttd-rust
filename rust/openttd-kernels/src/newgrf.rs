@@ -1925,27 +1925,25 @@ pub(crate) const TEST_TABLE: Services = Services {
 #[cfg(test)]
 pub(crate) mod testing {
     use super::{GRF_FILES, GRFFile};
-    use std::sync::{Mutex, MutexGuard};
+    use crate::test_kit::{FixtureGuard, FixtureLock};
 
     /// Serializes the tests that install files.
-    static LOCK: Mutex<()> = Mutex::new(());
+    static LOCK: FixtureLock = FixtureLock::new();
 
     /// `_grf_files` holds a test's files until the guard drops, which restores the files
     /// before them; it holds a lock that serializes such tests.
     pub(crate) struct Files {
         previous: Vec<GRFFile>,
-        _lock: MutexGuard<'static, ()>,
+        _lock: FixtureGuard,
     }
 
     /// Serializes the tests that read `_loaded_newgrf_features`.
-    static FEATURES: Mutex<()> = Mutex::new(());
+    static FEATURES: FixtureLock = FixtureLock::new();
 
     /// `_loaded_newgrf_features` as `ResetNewGRFData` leaves it, but with no livery used, for
     /// the test that holds the guard.
-    pub(crate) fn loaded_features() -> MutexGuard<'static, ()> {
-        let lock = FEATURES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+    pub(crate) fn loaded_features() -> FixtureGuard {
+        let lock = FEATURES.lock();
         super::set_has_2cc(false);
         super::set_used_liveries(0);
         super::set_shore(super::ShoreReplacement::SHORE_REPLACE_NONE);
@@ -1956,9 +1954,7 @@ pub(crate) mod testing {
     /// Install `files` as `_grf_files`, with room for `capacity` files in all.
     #[expect(unsafe_code, reason = "the serialized test vector")]
     pub(crate) fn install(files: Vec<GRFFile>, capacity: usize) -> Files {
-        let lock = LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let lock = LOCK.lock();
         let mut files = files;
         files.reserve_exact(capacity.saturating_sub(files.len()));
         // SAFETY: The lock serializes the tests that reach the vector, and no borrow of it is

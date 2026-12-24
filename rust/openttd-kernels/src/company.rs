@@ -37,6 +37,7 @@ use crate::economy_type::{
     ExpensesType, INITIAL_LOAN, LOAN_INTERVAL, MAX_INFLATION, MAX_LOAN_LIMIT, MAX_PRICE_MODIFIER,
     MIN_PRICE_MODIFIER, Price, PriceCategory, SCORE_MAX, ScoreID, ScoreInfo,
 };
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::group::GroupRef;
 use crate::misc_cmd::LoanCommand;
 use crate::network_type::{ClientID, DestType, NetworkAction};
@@ -46,6 +47,7 @@ use crate::openttd::GameMode;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::ScriptEvent;
 use crate::script_instance::{ScriptUnwind, Unwound};
+use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
 use crate::services_assert::{native_assert, not_reached};
 use crate::sound_type::SoundFx;
@@ -3788,6 +3790,14 @@ pub(crate) struct CmdBuyCompany {
     pub target_company: CompanyID,
     /// Whether to buy up the company even if it is not bankrupt.
     pub hostile_takeover: bool,
+}
+
+impl PackCommand for CmdBuyCompany {
+    const PACKED_SIZE: usize = 2;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u8(self.target_company.base())
+            .write_bool(self.hostile_takeover);
+    }
 }
 
 /// `CmdBuyCompany`: buy up another company. When a competing company is gone bankrupt you get

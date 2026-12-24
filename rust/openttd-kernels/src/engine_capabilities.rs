@@ -23,7 +23,7 @@ use crate::services_assert::{native_assert, not_reached};
 use crate::timer_game_calendar::CalendarDate;
 use crate::vehicle::{EngineRef, VehicleRef};
 use crate::vehicle_base::VehicleRecord;
-use crate::vehicle_type::VehicleType;
+use crate::vehicle_type::{GROUND_ACCELERATION, VehicleType};
 use std::ptr::NonNull;
 
 /// Maximum of articulated parts per vehicle, i.e. when to abort calling the articulated
@@ -549,6 +549,141 @@ pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
     get_price(s.shared, base_price, cost_factor, e.get_grf(s.shared), -8)
 }
 
+/// `Engine::GetDisplayMaxSpeed`: returns max speed of the engine for display purposes, in
+/// km-ish/h.
+pub(crate) fn get_display_max_speed(s: &Services, e: EngineRef) -> u32 {
+    match e.r#type() {
+        VehicleType::VEH_TRAIN => engine_property(
+            s,
+            e.index(),
+            PropertyID::PROP_TRAIN_SPEED,
+            u32::from(e.rail_veh_info().max_speed()),
+            None,
+        ),
+
+        VehicleType::VEH_ROAD => {
+            let max_speed = engine_property(s, e.index(), PropertyID::PROP_ROADVEH_SPEED, 0, None);
+            if max_speed != 0 {
+                max_speed.wrapping_mul(2)
+            } else {
+                u32::from(e.road_veh_info().max_speed() / 2)
+            }
+        }
+
+        VehicleType::VEH_SHIP => {
+            engine_property(
+                s,
+                e.index(),
+                PropertyID::PROP_SHIP_SPEED,
+                u32::from(e.ship_veh_info().max_speed()),
+                None,
+            ) / 2
+        }
+
+        VehicleType::VEH_AIRCRAFT => {
+            let max_speed = engine_property(s, e.index(), PropertyID::PROP_AIRCRAFT_SPEED, 0, None);
+            if max_speed != 0 {
+                return max_speed.wrapping_mul(128) / 10;
+            }
+            u32::from(e.aircraft_veh_info().max_speed())
+        }
+
+        _ => not_reached(),
+    }
+}
+
+/// `Engine::GetPower`: returns the power of the engine for display and sorting purposes, in
+/// display units hp. Only trains and road vehicles have power.
+pub(crate) fn get_power(s: &Services, e: EngineRef) -> u32 {
+    /* Only trains and road vehicles have 'power'. */
+    match e.r#type() {
+        VehicleType::VEH_TRAIN => engine_property(
+            s,
+            e.index(),
+            PropertyID::PROP_TRAIN_POWER,
+            u32::from(e.rail_veh_info().power()),
+            None,
+        ),
+        VehicleType::VEH_ROAD => engine_property(
+            s,
+            e.index(),
+            PropertyID::PROP_ROADVEH_POWER,
+            u32::from(e.road_veh_info().power()),
+            None,
+        )
+        .wrapping_mul(10),
+
+        _ => not_reached(),
+    }
+}
+
+/// `Engine::GetDisplayWeight`: returns the weight of the engine for display purposes, in
+/// display units metric tons. For dual-headed train-engines this is the weight of both heads.
+pub(crate) fn get_display_weight(s: &Services, e: EngineRef) -> u32 {
+    /* Only trains and road vehicles have 'weight'. */
+    match e.r#type() {
+        VehicleType::VEH_TRAIN => {
+            let weight = engine_property(
+                s,
+                e.index(),
+                PropertyID::PROP_TRAIN_WEIGHT,
+                u32::from(e.rail_veh_info().weight()),
+                None,
+            );
+            weight
+                << u32::from(
+                    e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_MULTIHEAD,
+                )
+        }
+        VehicleType::VEH_ROAD => {
+            engine_property(
+                s,
+                e.index(),
+                PropertyID::PROP_ROADVEH_WEIGHT,
+                u32::from(e.road_veh_info().weight()),
+                None,
+            ) / 4
+        }
+
+        _ => not_reached(),
+    }
+}
+
+/// `Engine::GetDisplayMaxTractiveEffort`: returns the tractive effort of the engine for display
+/// purposes, in display units kN. For dual-headed train-engines this is the tractive effort of
+/// both heads. The products wrap in the original's `uint`.
+pub(crate) fn get_display_max_tractive_effort(s: &Services, e: EngineRef) -> u32 {
+    /* Only trains and road vehicles have 'tractive effort'. */
+    match e.r#type() {
+        VehicleType::VEH_TRAIN => {
+            GROUND_ACCELERATION
+                .wrapping_mul(get_display_weight(s, e))
+                .wrapping_mul(engine_property(
+                    s,
+                    e.index(),
+                    PropertyID::PROP_TRAIN_TRACTIVE_EFFORT,
+                    u32::from(e.rail_veh_info().tractive_effort()),
+                    None,
+                ))
+                / 256
+        }
+        VehicleType::VEH_ROAD => {
+            GROUND_ACCELERATION
+                .wrapping_mul(get_display_weight(s, e))
+                .wrapping_mul(engine_property(
+                    s,
+                    e.index(),
+                    PropertyID::PROP_ROADVEH_TRACTIVE_EFFORT,
+                    u32::from(e.road_veh_info().tractive_effort()),
+                    None,
+                ))
+                / 256
+        }
+
+        _ => not_reached(),
+    }
+}
+
 /// `Engine::GetLifeLengthInDays`: returns the vehicle's (not model's!) life length in days.
 #[expect(
     unsafe_code,
@@ -1068,6 +1203,34 @@ pub extern "C" fn openttd_rust_engine_cost(s: &Services, e: *const Lifecycle) ->
     get_cost(s, EngineRef::of(e))
 }
 
+/// [`get_display_max_speed`] for `Engine::GetDisplayMaxSpeed`.
+#[expect(unsafe_code, reason = "export attribute only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_display_max_speed(s: &Services, e: *const Lifecycle) -> u32 {
+    get_display_max_speed(s, EngineRef::of(e))
+}
+
+/// [`get_power`] for `Engine::GetPower`.
+#[expect(unsafe_code, reason = "export attribute only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_power(s: &Services, e: *const Lifecycle) -> u32 {
+    get_power(s, EngineRef::of(e))
+}
+
+/// [`get_display_weight`] for `Engine::GetDisplayWeight`.
+#[expect(unsafe_code, reason = "export attribute only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_display_weight(s: &Services, e: *const Lifecycle) -> u32 {
+    get_display_weight(s, EngineRef::of(e))
+}
+
+/// [`get_display_max_tractive_effort`] for `Engine::GetDisplayMaxTractiveEffort`.
+#[expect(unsafe_code, reason = "export attribute only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_display_max_te(s: &Services, e: *const Lifecycle) -> u32 {
+    get_display_max_tractive_effort(s, EngineRef::of(e))
+}
+
 /// [`get_life_length_in_days`] for `Engine::GetLifeLengthInDays`.
 #[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
@@ -1080,13 +1243,6 @@ pub extern "C" fn openttd_rust_engine_life_days(s: &Services, e: *const Lifecycl
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_range(s: &Services, e: *const Lifecycle) -> u16 {
     get_range(s, EngineRef::of(e))
-}
-
-/// [`is_articulated_engine`] for `IsArticulatedEngine`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_articulated_is_abi(s: &Services, engine_type: u16) -> u8 {
-    u8::from(is_articulated_engine(s, EngineID::from_base(engine_type)))
 }
 
 /// [`count_articulated_parts`] for `CountArticulatedParts`.
