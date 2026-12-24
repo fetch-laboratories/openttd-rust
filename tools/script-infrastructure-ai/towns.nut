@@ -119,7 +119,7 @@ function TownCommands(who) {
 	}
 	Command(who, "town-rating-invalid", function() : (free) { return ApiTown.ChangeRating(free, 0, 5); });
 	Command(who, "town-rating-company", function() : (town) { return ApiTown.ChangeRating(town, 14, 5); });
-	foreach (delta in [100, 0, -0x10000000000, -1, 650, 0x10000000000]) {
+	foreach (delta in [100, 0, -0x10000000000, 0x7FFFFFFF, 650, 0x10000000000, 5000, -5000]) {
 		TownCommand(who, "town-rating-" + delta, town, function() : (town, delta) { return ApiTown.ChangeRating(town, 0, delta); });
 	}
 	Command(who, "town-expand-invalid", function() : (free) { return ApiTown.ExpandTown(free, 1); });

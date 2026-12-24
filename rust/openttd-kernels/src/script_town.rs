@@ -765,7 +765,7 @@ pub(crate) fn get_detailed_rating(s: &Services, town_id: TownID, company_id: Com
 /// error when nothing changes.
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "ScriptTown::ChangeRating stores the clamped rating in an int16_t"
+    reason = "ScriptTown::ChangeRating narrows the sum to Clamp's int and the rating to an int16_t"
 )]
 pub(crate) fn change_rating(
     s: &Services,
@@ -789,10 +789,11 @@ pub(crate) fn change_rating(
     let Some(rating) = read_town(town_id, |t| t.ratings[usize::from(c.base())]) else {
         return false;
     };
+    /* `Clamp` of an SQInteger and two ints is its `int` overload, which narrows the sum. */
     let new_rating = clamp(
-        i64::from(rating).wrapping_add(delta),
-        i64::from(RATING_MINIMUM),
-        i64::from(RATING_MAXIMUM),
+        i64::from(rating).wrapping_add(delta) as i32,
+        RATING_MINIMUM,
+        RATING_MAXIMUM,
     ) as i16;
     if new_rating == rating {
         return false;
