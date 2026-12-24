@@ -552,7 +552,9 @@ impl CommandServices {
 /// record freed in it is written by the next test that puts a vehicle in the same bucket.
 #[cfg(test)]
 pub(crate) mod fixture {
-    use super::{TOTAL_TILE_HASH_SIZE, VehicleRecord, VehicleRef, ptr, tile_hash_head};
+    use super::{
+        TOTAL_TILE_HASH_SIZE, VehicleRecord, VehicleRef, ptr, tile_hash_bucket, tile_hash_head,
+    };
 
     /// Take `record` out of the hash, as `delete_vehicle` does, and free it.
     ///
@@ -567,10 +569,14 @@ pub(crate) mod fixture {
 
     /// Fail the test when a bucket still names a vehicle. The caller holds `GLOBAL_LOCK` and
     /// has freed its vehicles; every other test that indexes one empties the hash too, or runs
-    /// in its own process.
+    /// in its own process. The hash is emptied first, so that no later test walks the freed
+    /// records and hangs or fails in place of this one.
+    #[expect(unsafe_code, reason = "empties the process-wide hash")]
     pub(crate) fn assert_tile_hash_empty() {
+        let left = (0..TOTAL_TILE_HASH_SIZE).find(|&hash| !tile_hash_head(hash).is_null());
+        // SAFETY: The hash's whole extent, which the caller's lock serializes.
+        unsafe { ptr::write_bytes(tile_hash_bucket(0), 0, TOTAL_TILE_HASH_SIZE) };
         if !std::thread::panicking() {
-            let left = (0..TOTAL_TILE_HASH_SIZE).find(|&hash| !tile_hash_head(hash).is_null());
             assert_eq!(left, None, "a freed fixture left a vehicle in this bucket");
         }
     }
