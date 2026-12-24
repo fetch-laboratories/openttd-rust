@@ -26,47 +26,33 @@ class Scenario(core.Scenario):
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    return (
-        [
-            Scenario(
-                name="economy-cargo-profit",
-                kind="save",
-                save=str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-                engines="cargo-profit-reload",
-                short_checkpoint=True,
-                ticks=1,
+    return [
+        Scenario(
+            name="economy-cargo-profit",
+            kind="save",
+            save=str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
+            engines="cargo-profit-reload",
+            short_checkpoint=True,
+            ticks=1,
+        )
+    ] + [
+        {
+            "name": f"economy-{mode}",
+            "kind": "save",
+            "save": str(ROOT / "migration/saves/grok-159-001.sav"),
+            "snapshot_minimum": 0 if mode == "stockpile" else 2,
+            "short_checkpoint": mode == "stockpile",
+            "console": (
+                ["setting order.gradual_loading 0"] if mode == "stockpile" else []
             )
-        ]
-        + [
-            {
-                "name": f"economy-{mode}",
-                "kind": "save",
-                "save": str(ROOT / "migration/saves/grok-159-001.sav"),
-                "snapshot_minimum": 0 if mode == "stockpile" else 2,
-                "short_checkpoint": mode == "stockpile",
-                "console": (
-                    ["setting order.gradual_loading 0"] if mode == "stockpile" else []
-                )
-                + DISTRIBUTIONS["cargodist" if mode == "cargodist" else "manual"],
-                "economy": mode,
-                "ticks": 32
-                if mode == "stockpile"
-                else (12 if soak else 4) * SNAPSHOT_TICKS,
-            }
-            for mode in ("manual", "cargodist", "stockpile")
-        ]
-        + [
-            Scenario(
-                name="subsidies-" + mode,
-                kind="save",
-                save=str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-                engines="subsidies" + ("-reload" if mode == "reload" else ""),
-                short_checkpoint=True,
-                ticks=1,
-            )
-            for mode in ("control", "reload")
-        ]
-    )
+            + DISTRIBUTIONS["cargodist" if mode == "cargodist" else "manual"],
+            "economy": mode,
+            "ticks": 32
+            if mode == "stockpile"
+            else (12 if soak else 4) * SNAPSHOT_TICKS,
+        }
+        for mode in ("manual", "cargodist", "stockpile")
+    ]
 
 
 def pending(chunks: Chunks) -> int | None:
@@ -390,16 +376,3 @@ def check(
             )
     core.findings(result)[f"{mode}_{role}_payment_samples"] = len(payments)
     core.findings(result)[f"{mode}_{role}_delivered_delta"] = delivered_delta
-
-
-def subsidy_reference(folder: Path) -> None:
-    """Unchanged monthly lambda isolates wrap, disabled expiry and retry RNG gaps."""
-    import migration
-
-    source = migration.git("show", migration.BASELINE["commit"] + ":src/subsidy.cpp")
-    start = source.index("\n{", source.index("_economy_subsidies_monthly")) + 1
-    end = source.index("\n});", start)
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "subsidy-monthly-reference.inc").write_text(
-        "static void SubsidyMonthlyLoop()\n" + source[start:end] + "\n}\n"
-    )

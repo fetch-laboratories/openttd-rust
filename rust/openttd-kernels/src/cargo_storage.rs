@@ -2497,20 +2497,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_update_loading_tile(
     // SAFETY: The caller's live record and table.
     unsafe { (*p).update_loading_tile((*s).shared(), TileIndex::from_base(tile)) };
 }
-/// `CargoPacket::GetDistance`.
-///
-/// # Safety
-/// `p` is a live packet and `s` the live storage table.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's record")]
-pub unsafe extern "C" fn openttd_rust_cargo_packet_distance(
-    p: *const CargoPacket,
-    s: *const Services,
-    tile: u32,
-) -> u32 {
-    // SAFETY: The caller's live record and table.
-    unsafe { (*p).get_distance((*s).shared(), TileIndex::from_base(tile)) }
-}
 /// `CargoList::OnCleanPool`, and the clear of `ImportPackets`.
 ///
 /// # Safety

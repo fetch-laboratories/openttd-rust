@@ -16,7 +16,7 @@
     clippy::comparison_chain,
     clippy::if_not_else
 )]
-use crate::base_station_base::{BaseStation, Station};
+use crate::base_station_base::BaseStation;
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TownProductionEffect, cargo_spec_get};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -31,7 +31,6 @@ use crate::script_event_types::ScriptEvent;
 use crate::script_object::PackCommand;
 use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
-use crate::station_type::StationID;
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringParameterData::{self, Integer};
 use crate::strings_type::{EncodedString, StringID};
@@ -737,10 +736,6 @@ impl Services {
 pub unsafe extern "C" fn openttd_rust_subsidy_rebuild() {
     Services::rebuild_subsidised_source_and_destination_cache();
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_subsidy_delete_with(s: *const Services, source: Source) {
-    unsafe { &*s }.delete_with(source);
-}
 /// `CmdCreateSubsidy`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdCreateSubsidy {
@@ -809,22 +804,6 @@ pub unsafe extern "C" fn openttd_rust_subsidy_command_abi(
             src,
             dst,
         },
-    ))
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_subsidy_check_abi(
-    s: *const Services,
-    cargo: u8,
-    company: u8,
-    src: Source,
-    station: u16,
-) -> u8 {
-    let s = unsafe { &*s };
-    u8::from(s.check_subsidised(
-        CargoType::from_base(cargo),
-        CompanyID::from_base(company),
-        src,
-        || Station::get(s.shared(), StationID::from_base(station)),
     ))
 }
 

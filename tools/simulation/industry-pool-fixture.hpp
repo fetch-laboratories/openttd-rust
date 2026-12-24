@@ -18,7 +18,6 @@ void openttd_test_industry_drop(Industry *industry);
 void openttd_test_industry_add_produced(Industry *industry, uint8_t cargo);
 void openttd_test_industry_register(uint8_t type, uint16_t id);
 void openttd_test_industry_unregister(uint8_t type, uint16_t id);
-uint32_t *openttd_test_industry_daily_counter();
 Subsidy *openttd_test_subsidy_new(const OpenTTDSharedServices *shared, uint8_t cargo_type, Source src, Source dst, uint16_t remaining);
 Town *openttd_test_town_new(const OpenTTDSharedServices *shared, uint32_t tile);
 TownSuppliedCargo *openttd_test_town_supplied_entry(Town *town, uint8_t cargo);

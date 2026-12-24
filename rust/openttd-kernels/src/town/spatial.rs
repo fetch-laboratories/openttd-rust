@@ -167,14 +167,6 @@ pub unsafe extern "C" fn openttd_rust_town_rebuild_index(s: *const Services) {
     rebuild_town_kdtree(unsafe { &*s });
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_calc_closest(
-    s: *const Services,
-    tile: u32,
-    threshold: u32,
-) -> *const Town {
-    calc_closest_town_from_tile(unsafe { &*s }, TileIndex::from_base(tile), threshold)
-}
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_closest(
     s: *const Services,
     tile: u32,
