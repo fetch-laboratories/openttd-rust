@@ -40,27 +40,6 @@ RoadType RoadTypeInfo::Index() const
 }
 
 /**
- * Finds out, whether given company has a given RoadType available for construction.
- * @param company ID of company
- * @param roadtypet RoadType to test
- * @return true if company has the requested RoadType available
- */
-bool HasRoadTypeAvail(const CompanyID company, RoadType roadtype)
-{
-	return openttd_rust_has_road_type(&GetRustTypeAvailabilityServices(), company.base(), roadtype) != 0;
-}
-
-/**
- * Test if any buildable RoadType is available for a company.
- * @param company the company in question
- * @return true if company has any RoadTypes available
- */
-bool HasAnyRoadTypesAvail(CompanyID company, RoadTramType rtt)
-{
-	return openttd_rust_has_any_road_types(&GetRustTypeAvailabilityServices(), company.base(), rtt);
-}
-
-/**
  * Validate functions for rail building.
  * @param roadtype road type to check.
  * @return true if the current company may build the road.

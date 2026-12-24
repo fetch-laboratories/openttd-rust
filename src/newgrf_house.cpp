@@ -211,7 +211,3 @@ void DrawNewHouseTileInGUI(int x, int y, const HouseSpec *spec, HouseID house_id
 }
 
 
-void AnimateNewHouseTile(TileIndex tile)
-{
-	openttd_rust_animate_house(tile.base());
-}

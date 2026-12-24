@@ -162,16 +162,6 @@ std::optional<SpriteLayoutProcessor> GetRoadStopLayout(TileInfo *ti, const RoadS
 }
 
 
-void AnimateRoadStopTile(TileIndex tile)
-{
-	openttd_rust_animate_roadstop(tile.base());
-}
-
-void TriggerRoadStopAnimation(BaseStation *st, TileIndex trigger_tile, StationAnimationTrigger trigger, CargoType cargo_type)
-{
-	openttd_rust_trigger_roadstop(st->record, trigger_tile.base(), to_underlying(trigger), cargo_type);
-}
-
 /**
  * Trigger road stop randomisation
  *

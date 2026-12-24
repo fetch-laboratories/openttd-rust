@@ -13,6 +13,15 @@
 #include "abi-record-setting_addresses.h"
 #include "../rust/settings_table_ffi.h"
 #include "../rust/newgrf_vehicle_table.h"
+#include "../rust/landscape_command_ffi.h"
+#include "../rust/landscape_generation_ffi.h"
+#include "../rust/landscape_loop_ffi.h"
+#include "../rust/movement_ffi.h"
+#include "../rust/object_resolver_table.h"
+#include "../rust/session_ffi.h"
+#include "../rust/snow_line_ffi.h"
+#include "../rust/town_data_table.h"
+#include "../rust/world_generation_ffi.h"
 #include "../rust/vehicle_maintenance_ffi.h"
 #include "../rust/vehicle_scheduler_table.h"
 #include "../rust/vehicle_services.h"
@@ -117,4 +126,12 @@ TEST_CASE("Vehicle resolver - boundary layouts and complete service table")
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-vehicle_resolver.inc"
 	CHECK(AbiServicesComplete(GetRustVehicleResolverServices()));
+}
+TEST_CASE("Rust ABI - map, landscape, world generation and session records")
+{
+	ABI_LAYOUT_CHECK;
+#include "abi-layout-landscape.inc"
+#include "abi-layout-map.inc"
+#include "abi-layout-genworld.inc"
+#include "abi-layout-session.inc"
 }

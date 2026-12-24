@@ -512,23 +512,8 @@ pub extern "C" fn openttd_rust_has_rail_type(s: &Services, company: u8, rt: u8) 
 }
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_has_any_rail_types_abi(s: &Services, company: u8) -> u8 {
-    u8::from(has_any_rail_types_avail(s, CompanyID::from_base(company)))
-}
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_val_rail_type(shared: &Shared, rt: u8) -> u8 {
     u8::from(val_param_rail_type(shared, RailType::from_underlying(rt)))
-}
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_add_date_rail_types(s: &Services, current: u64, date: i32) -> u64 {
-    add_date_introduced_rail_types(
-        s,
-        RailTypes::from_base(current),
-        CalendarDate::from_base(date),
-    )
-    .base()
 }
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]

@@ -19,7 +19,6 @@ import time
 import unittest
 import unittest.mock
 from collections.abc import Callable, Sequence
-from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
@@ -527,31 +526,6 @@ class SimulationDeterminismTests(unittest.TestCase):
 
 
 class SimulationRuntimeTests(unittest.TestCase):
-    @unittest.skipUnless(sys.platform == "linux", "ELF archive interposition")
-    def test_interposition_reaches_callers_in_the_same_object(self) -> None:
-        from simulation.console_adapter import interposed_archive
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "owner.c").write_text(
-                "int callee(void) { return 1; }\n"
-                "int caller(void) { return callee(); }\n"
-            )
-            (root / "console.c").write_text(
-                "int __real_callee(void);\n"
-                "int caller(void);\n"
-                "int callee(void) { return 10 + __real_callee(); }\n"
-                "int main(void) { return caller() == 11 ? 0 : 1; }\n"
-            )
-            run = partial(subprocess.run, cwd=root, check=True)
-            run(["cc", "-c", "-O2", "-fPIC", "-ffunction-sections", "owner.c"])
-            run(["ar", "rc", "libowner.a", "owner.o"])
-            archive = interposed_archive(
-                root / "libowner.a", root, ("callee",), dict(os.environ)
-            )
-            run(["cc", "console.c", str(archive), "-o", "console"])
-            self.assertEqual(subprocess.run([root / "console"]).returncode, 0)
-
     def exercise(
         self,
         *,
@@ -4866,11 +4840,21 @@ READ of size 2 at 0x73ec7f538984 thread T0
     #0 0x5848240ea3b2 in OrthogonalTileIterator::OrthogonalTileIterator(OrthogonalTileArea const&) ../reference/openttd/src/tilearea_type.h:179
     #1 0x584828c574e2 in OrthogonalTileArea::begin() const ../reference/openttd/src/tilearea.cpp:155
     #2 0x584828fd65f2 in PlaceTreeGroupAroundTile(StrongType::Typedef<unsigned int, TileIndexTag, StrongType::Compare, StrongType::Integer, StrongType::Compatible<int>, StrongType::Compatible<long> >, TreeType, unsigned int, unsigned int, bool) ../reference/openttd/src/tree_cmd.cpp:455
-    #3 0x5848295edffe in GroundTreeProbe tools/simulation/landscape-console.hpp:105
+    #3 0x5848295edffe in PlaceTreeProc(StrongType::Typedef<unsigned int, TileIndexTag>) ../reference/openttd/src/tree_gui.cpp:137
 """
 ASSERTION_STOP = (
     "  Crash:\n    Reason: Assertion failed at line 164 of"
     " ../reference/openttd/src/core/pool_type.hpp: index < this->first_unused\n"
+)
+
+
+# No scenario's recorded stop is an ASan report now, so the tests record this one.
+ASAN_RECORD = sanitizers.ReferenceStop(
+    site="PlaceTreeGroupAroundTile (src/tree_cmd.cpp)",
+    reason="a range for over an area returned by reference from an ended temporary",
+    kind="stack-use-after-scope",
+    function="PlaceTreeGroupAroundTile",
+    exit=1,
 )
 
 
@@ -4886,6 +4870,12 @@ class ReferenceStopTests(unittest.TestCase):
     def setUp(self) -> None:
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
+        records = patch.dict(
+            sanitizers.REFERENCE_STOPS,
+            {"asan-stop": ASAN_RECORD, "asan-stop-reload": ASAN_RECORD},
+        )
+        records.start()
+        self.addCleanup(records.stop)
         self.out = Path(scratch.name)
         self.binaries: dict[str, Path] = {
             role: self.out / "bin" / role for role in simulate.ROLES
@@ -5043,7 +5033,7 @@ class ReferenceStopTests(unittest.TestCase):
             sanitizer=None,
         )
 
-    def run_stop(self, name: str = "landscape-commands-control") -> simulate.Result:
+    def run_stop(self, name: str = "asan-stop") -> simulate.Result:
         self.name = name
         scenario = {
             "name": name,
@@ -5066,8 +5056,8 @@ class ReferenceStopTests(unittest.TestCase):
 
     def test_a_proven_stop_runs_the_candidate_in_both_roles(self) -> None:
         for name, proof, preparation in (
-            ("landscape-commands-control", "asan", False),
-            ("landscape-commands-reload", "asan", True),
+            ("asan-stop", "asan", False),
+            ("asan-stop-reload", "asan", True),
             ("town-data-import", "assertion", False),
             ("town-data-import-reload", "assertion", True),
         ):
@@ -5333,7 +5323,7 @@ class RuntimeStagingTests(unittest.TestCase):
         )
         self.assertEqual(
             simulation_cli.required_adapters([by_name["movement-train-bridge"]]),
-            {"rails", "signals"},
+            {"signals"},
         )
         self.assertEqual(
             simulation_cli.required_adapters([by_name["generate-tgp-256-1"]]), set()

@@ -1963,13 +1963,6 @@ pub(crate) fn animate_station_tile(tile: TileIndex) {
     );
 }
 
-/// [`animate_station_tile`], for the C++ facade.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_animate_station(tile: u32) {
-    animate_station_tile(TileIndex::from_base(tile));
-}
-
 /// `TriggerStationAnimation`: trigger the station animation of `st` that `trigger` with
 /// `cargo_type` reaches, over the trigger's coverage area around `trigger_tile`.
 #[expect(unsafe_code, reason = "the spec's live file")]

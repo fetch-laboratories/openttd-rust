@@ -323,19 +323,6 @@ inline RailTypes GetAllPoweredRailTypes(RailTypes railtypes)
  */
 
 /**
- * Checks if an engine of the given RailType can drive on a tile with a given
- * RailType. This would normally just be an equality check, but for electric
- * rails (which also support non-electric engines).
- * @param  enginetype The RailType of the engine we are considering.
- * @param  tiletype   The RailType of the tile we are considering.
- * @return Whether the engine can drive on this tile.
- */
-inline bool IsCompatibleRail(RailType enginetype, RailType tiletype)
-{
-	return GetRailTypeInfo(enginetype)->compatible_railtypes.Test(tiletype);
-}
-
-/**
  * Checks if an engine of the given RailType got power on a tile with a given
  * RailType. This would normally just be an equality check, but for electric
  * rails (which also support non-electric engines).
@@ -420,10 +407,7 @@ Foundation GetRailFoundation(Slope tileh, TrackBits bits);
 
 
 bool HasRailTypeAvail(const CompanyID company, const RailType railtype);
-bool HasAnyRailTypesAvail(const CompanyID company);
 bool ValParamRailType(const RailType rail);
-
-RailTypes AddDateIntroducedRailTypes(RailTypes current, TimerGameCalendar::Date date);
 
 RailTypes GetCompanyRailTypes(CompanyID company, bool introduces = true);
 RailTypes GetRailTypes(bool introduces);

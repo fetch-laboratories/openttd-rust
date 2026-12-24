@@ -140,37 +140,4 @@ inline void MakeBridgeRamp(Tile t, Owner o, BridgeType bridgetype, DiagDirection
 	t.m8() = 0;
 }
 
-/**
- * Make a bridge ramp for roads.
- * @param t          the tile to make a bridge ramp
- * @param o          the new owner of the bridge ramp
- * @param owner_road the new owner of the road on the bridge
- * @param owner_tram the new owner of the tram on the bridge
- * @param bridgetype the type of bridge this bridge ramp belongs to
- * @param d          the direction this ramp must be facing
- * @param road_rt    the road type of the bridge
- * @param tram_rt    the tram type of the bridge
- */
-inline void MakeRoadBridgeRamp(Tile t, Owner o, Owner owner_road, Owner owner_tram, BridgeType bridgetype, DiagDirection d, RoadType road_rt, RoadType tram_rt)
-{
-	MakeBridgeRamp(t, o, bridgetype, d, TRANSPORT_ROAD);
-	SetRoadOwner(t, RTT_ROAD, owner_road);
-	if (owner_tram != OWNER_TOWN) SetRoadOwner(t, RTT_TRAM, owner_tram);
-	SetRoadTypes(t, road_rt, tram_rt);
-}
-
-/**
- * Make a bridge ramp for rails.
- * @param t          the tile to make a bridge ramp
- * @param o          the new owner of the bridge ramp
- * @param bridgetype the type of bridge this bridge ramp belongs to
- * @param d          the direction this ramp must be facing
- * @param rt         the rail type of the bridge
- */
-inline void MakeRailBridgeRamp(Tile t, Owner o, BridgeType bridgetype, DiagDirection d, RailType rt)
-{
-	MakeBridgeRamp(t, o, bridgetype, d, TRANSPORT_RAIL);
-	SetRailType(t, rt);
-}
-
 #endif /* BRIDGE_MAP_H */

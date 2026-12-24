@@ -91,19 +91,11 @@ void CheckForDockingTile(TileIndex t)
 	openttd_rust_station_check_docking(&GetRustStationCommandServices(), t.base());
 }
 
-void MakeWaterKeepingClass(TileIndex tile, Owner owner)
-{
-	openttd_rust_water_restore(tile.base(), owner.base(), &GetRustSharedServices(), &GetRustWaterGroundServices());
-}
 CommandCost CmdBuildLock(DoCommandFlags flags, TileIndex tile)
 {
 	CommandCost cost;
 	openttd_rust_water_build_lock(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base());
 	return cost;
-}
-void MakeRiverAndModifyDesertZoneAround(TileIndex tile)
-{
-	openttd_rust_water_make_river(&GetRustWaterCommandServices(), tile.base());
 }
 /* Rust water.rs and water_cmd.rs keep these water.h values and the three-part lock table. */
 static_assert(RIVER_OFFSET_DESERT_DISTANCE == 5 && to_underlying(LockPart::End) == 3);
@@ -124,13 +116,6 @@ CommandCost CmdBuildCanal(DoCommandFlags flags, TileIndex tile, TileIndex start_
 	openttd_rust_water_build_canal(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base(), start_tile.base(), wc, diagonal);
 	return cost;
 }
-static CommandCost ClearTile_Water(TileIndex tile, DoCommandFlags flags)
-{
-	CommandCost cost;
-	openttd_rust_water_clear(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base());
-	return cost;
-}
-
 
 /**
  * return true if a tile is a water tile wrt. a certain direction.
@@ -526,25 +511,9 @@ static bool ClickTile_Water(TileIndex tile)
 	return false;
 }
 
-
-static CommandCost TerraformTile_Water(TileIndex tile, DoCommandFlags flags, int, Slope)
-{
-	CommandCost cost;
-	openttd_rust_water_terraform(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base());
-	return cost;
-}
-static CommandCost CheckBuildAbove_Water(TileIndex tile, DoCommandFlags flags, Axis, int height)
-{
-	CommandCost cost;
-	openttd_rust_water_build_above(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base(), height);
-	return cost;
-}
-
-
 extern const TileTypeProcs _tile_type_water_procs = {
 	DrawTile_Water,           // draw_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	ClearTile_Water,          // clear_tile_proc
 	nullptr,                     // add_accepted_cargo_proc
 	GetTileDesc_Water,        // get_tile_desc_proc
 	nullptr, // Rust movement owner dispatches directly.
@@ -554,6 +523,4 @@ extern const TileTypeProcs _tile_type_water_procs = {
 	nullptr,                     // add_produced_cargo_proc
 	nullptr, // Rust movement owner dispatches directly.
 	nullptr, // Rust movement owner dispatches directly.
-	TerraformTile_Water,      // terraform_tile_proc
-	CheckBuildAbove_Water, // check_build_above_proc
 };

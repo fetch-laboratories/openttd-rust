@@ -131,25 +131,6 @@ inline uint GetTreeDensity(Tile t)
 }
 
 /**
- * Set the density and ground type of a tile with trees.
- *
- * This functions saves the ground type and the density which belongs to it
- * for a given tile.
- *
- * @param t The tile to set the density and ground type
- * @param g The ground type to save
- * @param d The density to save with
- * @pre Tile must be of type MP_TREES
- */
-inline void SetTreeGroundDensity(Tile t, TreeGround g, uint d)
-{
-	assert(IsTileType(t, MP_TREES)); // XXX incomplete
-	SB(t.m2(), 4, 2, d);
-	SB(t.m2(), 6, 3, g);
-	SetWaterClass(t, g == TREE_GROUND_SHORE ? WaterClass::Sea : WaterClass::Invalid);
-}
-
-/**
  * Returns the number of trees on a tile.
  *
  * This function returns the number of trees of a tile (1-4).
@@ -179,22 +160,6 @@ inline TreeGrowthStage GetTreeGrowth(Tile t)
 {
 	assert(IsTileType(t, MP_TREES));
 	return static_cast<TreeGrowthStage>(GB(t.m5(), 0, 3));
-}
-
-/**
- * Sets the tree growth stage of a tile.
- *
- * This function sets the tree growth stage of a tile directly with
- * the given value.
- *
- * @param t The tile to change the tree growth stage
- * @param g The new value
- * @pre Tile must be of type MP_TREES
- */
-inline void SetTreeGrowth(Tile t, TreeGrowthStage g)
-{
-	assert(IsTileType(t, MP_TREES)); // XXX incomplete
-	SB(t.m5(), 0, 3, to_underlying(g));
 }
 
 /**

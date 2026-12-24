@@ -61,25 +61,4 @@ inline void MakeRoadTunnel(Tile t, Owner o, DiagDirection d, RoadType road_rt, R
 	SetRoadTypes(t, road_rt, tram_rt);
 }
 
-/**
- * Makes a rail tunnel entrance
- * @param t the entrance of the tunnel
- * @param o the owner of the entrance
- * @param d the direction facing out of the tunnel
- * @param r the rail type used in the tunnel
- */
-inline void MakeRailTunnel(Tile t, Owner o, DiagDirection d, RailType r)
-{
-	SetTileType(t, MP_TUNNELBRIDGE);
-	SetTileOwner(t, o);
-	t.m2() = 0;
-	t.m3() = 0;
-	t.m4() = 0;
-	t.m5() = TRANSPORT_RAIL << 2 | d;
-	SB(t.m6(), 2, 6, 0);
-	t.m7() = 0;
-	t.m8() = 0;
-	SetRailType(t, r);
-}
-
 #endif /* TUNNEL_MAP_H */

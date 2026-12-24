@@ -243,16 +243,6 @@ inline Axis GetCrossingRailAxis(Tile t)
 }
 
 /**
- * Get the road bits of a level crossing.
- * @param tile The tile to query.
- * @return The present road bits.
- */
-inline RoadBits GetCrossingRoadBits(Tile tile)
-{
-	return GetCrossingRoadAxis(tile) == AXIS_X ? ROAD_X : ROAD_Y;
-}
-
-/**
  * Get the rail track bits of a level crossing.
  * @param tile The tile to query.
  * @return The rail track bits.
@@ -276,30 +266,6 @@ inline bool HasCrossingReservation(Tile t)
 }
 
 /**
- * Set the reservation state of the rail crossing
- * @note Works for both waypoints and rail depots
- * @param t the crossing tile
- * @param b the reservation state
- * @pre IsLevelCrossingTile(t)
- */
-inline void SetCrossingReservation(Tile t, bool b)
-{
-	assert(IsLevelCrossingTile(t));
-	AssignBit(t.m5(), 4, b);
-}
-
-/**
- * Get the reserved track bits for a rail crossing
- * @param t the tile
- * @pre IsLevelCrossingTile(t)
- * @return reserved track bits
- */
-inline TrackBits GetCrossingReservationTrackBits(Tile t)
-{
-	return HasCrossingReservation(t) ? GetCrossingRailBits(t) : TRACK_BIT_NONE;
-}
-
-/**
  * Check if the level crossing is barred.
  * @param t The tile to query.
  * @pre IsLevelCrossing(t)
@@ -309,36 +275,6 @@ inline bool IsCrossingBarred(Tile t)
 {
 	assert(IsLevelCrossing(t));
 	return HasBit(t.m5(), 5);
-}
-
-/**
- * Set the bar state of a level crossing.
- * @param t The tile to modify.
- * @param barred True if the crossing should be barred, false otherwise.
- * @pre IsLevelCrossing(t)
- */
-inline void SetCrossingBarred(Tile t, bool barred)
-{
-	assert(IsLevelCrossing(t));
-	AssignBit(t.m5(), 5, barred);
-}
-
-/**
- * Unbar a level crossing.
- * @param t The tile to change.
- */
-inline void UnbarCrossing(Tile t)
-{
-	SetCrossingBarred(t, false);
-}
-
-/**
- * Bar a level crossing.
- * @param t The tile to change.
- */
-inline void BarCrossing(Tile t)
-{
-	SetCrossingBarred(t, true);
 }
 
 /**
@@ -428,8 +364,6 @@ inline DiagDirection GetRoadDepotDirection(Tile t)
 }
 
 
-RoadBits GetAnyRoadBits(Tile tile, RoadTramType rtt, bool straight_tunnel_bridge_entrance = false);
-
 /**
  * Set the road road type of a tile.
  * @param t The tile to change.
@@ -501,33 +435,6 @@ inline void MakeRoadNormal(Tile t, RoadBits bits, RoadType road_rt, RoadType tra
 	SB(t.m6(), 2, 6, 0);
 	t.m7() = 0;
 	t.m8() = 0;
-	SetRoadTypes(t, road_rt, tram_rt);
-	SetRoadOwner(t, RTT_TRAM, tram);
-}
-
-/**
- * Make a level crossing.
- * @param t       Tile to make a level crossing.
- * @param road    New owner of road.
- * @param tram    New owner of tram tracks.
- * @param rail    New owner of the rail track.
- * @param roaddir Axis of the road.
- * @param rat     New rail type.
- * @param road_rt The road roadtype to set for the tile.
- * @param tram_rt The tram roadtype to set for the tile.
- * @param town    Town ID if the road is a town-owned road.
- */
-inline void MakeRoadCrossing(Tile t, Owner road, Owner tram, Owner rail, Axis roaddir, RailType rat, RoadType road_rt, RoadType tram_rt, TownID town)
-{
-	SetTileType(t, MP_ROAD);
-	SetTileOwner(t, rail);
-	t.m2() = town.base();
-	t.m3() = 0;
-	t.m4() = INVALID_ROADTYPE;
-	t.m5() = to_underlying(RoadTileType::Crossing) << 6 | roaddir;
-	SB(t.m6(), 2, 6, 0);
-	t.m7() = road.base();
-	t.m8() = INVALID_ROADTYPE << 6 | rat;
 	SetRoadTypes(t, road_rt, tram_rt);
 	SetRoadOwner(t, RTT_TRAM, tram);
 }

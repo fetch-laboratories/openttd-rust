@@ -123,12 +123,6 @@ bool DrawNewIndustryTile(TileInfo *ti, Industry *i, IndustryGfx gfx, const Indus
 	return true;
 }
 
-void AnimateNewIndustryTile(TileIndex tile)
-{
-	openttd_rust_animate_industry(tile.base());
-}
-
-
 bool TriggerIndustryTileAnimation_ConstructionStageChanged(TileIndex tile, bool first_call)
 {
 	return openttd_rust_industry_animate_tile(tile.base(), to_underlying(IndustryAnimationTrigger::ConstructionStageChanged), first_call ? 0x100 : 0, &GetIndustryRustServices());

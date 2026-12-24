@@ -1579,12 +1579,6 @@ pub(super) fn trigger_house_animation_construction_stage_changed(
 pub(crate) unsafe fn tile_loop(leaves: *const Leaves, services: *const Services, tile: TileIndex) {
     house(leaves, services).tile_loop_town(tile);
 }
-/// `AnimateNewHouseTile`, for the native facade.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_animate_house(tile: u32) {
-    let a = crate::animated_tile::services();
-    house(a.town, a.shared).animate_new_house_tile(TileIndex::from_base(tile));
-}
 /// `AnimateTile_Town`, for the animated-tile dispatch.
 pub(crate) unsafe fn animate(leaves: *const Leaves, services: *const Services, tile: TileIndex) {
     house(leaves, services).animate_tile_town(tile);

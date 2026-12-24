@@ -15,11 +15,6 @@
 
 #include "../safeguards.h"
 
-void InvalidateWaterRegion(TileIndex tile)
-{
-	openttd_rust_water_invalidate(openttd_rust_water_regions(), &GetRustSharedServices(), tile.base());
-}
-
 void PrintWaterRegionDebugInfo(TileIndex tile)
 {
 	openttd_rust_water_print_debug_info(openttd_rust_water_regions(), &GetRustSharedServices(), tile.base());

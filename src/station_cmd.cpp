@@ -220,10 +220,6 @@ const OpenTTDStationServices &GetRustStationServices() noexcept { return _rust_s
 const OpenTTDStationLinks &GetRustStationLinks() noexcept { return _rust_station_links; }
 
 
-
-CommandCost ClearTile_Station(TileIndex tile, DoCommandFlags flags);
-
-
 /**
  * Get bridgeable tile information for a station type.
  * @param type Station type.
@@ -1142,14 +1138,14 @@ void BuildOilRig(TileIndex tile)
  * @param flags The DoCommand flags related to the "command".
  * @return The cost, or error of clearing.
  */
-CommandCost ClearTile_Station(TileIndex tile, DoCommandFlags flags)
+[[maybe_unused]] static CommandCost ClearTile_Station(TileIndex tile, DoCommandFlags flags)
 {
 	CommandCost cost, ret, error;
 	openttd_rust_station_clear(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), tile.base(), flags.base());
 	return cost;
 }
 
-static CommandCost TerraformTile_Station(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
+[[maybe_unused]] static CommandCost TerraformTile_Station(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
 {
 	CommandCost cost;
 	openttd_rust_station_terraform(&GetRustStationCommandServices(), RustCommandCost(&cost), tile.base(), flags.base(), z_new, tileh_new);
@@ -1157,7 +1153,7 @@ static CommandCost TerraformTile_Station(TileIndex tile, DoCommandFlags flags, i
 }
 
 
-static CommandCost CheckBuildAbove_Station(TileIndex tile, DoCommandFlags, Axis, int height)
+[[maybe_unused]] static CommandCost CheckBuildAbove_Station(TileIndex tile, DoCommandFlags, Axis, int height)
 {
 	CommandCost cost;
 	openttd_rust_station_build_above(&GetRustStationCommandServices(), RustCommandCost(&cost), tile.base(), height);
@@ -1169,7 +1165,6 @@ static CommandCost CheckBuildAbove_Station(TileIndex tile, DoCommandFlags, Axis,
 extern const TileTypeProcs _tile_type_station_procs = {
 	DrawTile_Station,           // draw_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	ClearTile_Station,          // clear_tile_proc
 	nullptr,                       // add_accepted_cargo_proc
 	GetTileDesc_Station,        // get_tile_desc_proc
 	nullptr, // Rust movement owner dispatches directly.
@@ -1179,8 +1174,6 @@ extern const TileTypeProcs _tile_type_station_procs = {
 	nullptr,                       // add_produced_cargo_proc
 	nullptr, // Rust movement owner dispatches directly.
 	nullptr, // Rust movement owner dispatches directly.
-	TerraformTile_Station,      // terraform_tile_proc
-	CheckBuildAbove_Station, // check_build_above_proc
 };
 
 #include "rust/service_table_check.hpp"

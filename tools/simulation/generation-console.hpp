@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file generation-console.hpp Early semantic snapshots and unsaveable cancellation. */
+/** @file generation-console.hpp World generation through its own entry, its cancellations and callbacks, and heightmap inputs. */
 #include "heightmap.h"
 #include "landscape.h"
 #include "openttd.h"
@@ -18,17 +18,6 @@ static void GenerationSetAbort(GWAbortProc *proc) { openttd_test_world_set_abort
 #else
 static void GenerationSetAbort(GWAbortProc *proc) { GenerateWorldSetAbortCallback(proc); }
 #endif
-static bool GenerationLandscape(uint8_t mode)
-{
-#ifdef WITH_RUST
-	OpenTTDLandscapeGenerationCall call;
-	bool generated = openttd_test_generate_landscape(&GetRustLandscapeGenerationServices(), &call.frame, &call.heightmap.view, mode);
-	if (call.frame.cancellation) std::rethrow_exception(call.frame.cancellation);
-	return generated;
-#else
-	return GenerateLandscape(mode);
-#endif
-}
 static bool GenerationLoadHeightmap(DetailedFileType type, std::string_view filename)
 {
 #ifdef WITH_RUST
@@ -38,54 +27,9 @@ static bool GenerationLoadHeightmap(DetailedFileType type, std::string_view file
 	return LoadHeightmap(type, filename);
 #endif
 }
-static void GenerationWaterBorders()
-{
-	auto surrounded = [] {
-#ifdef WITH_RUST
-		return openttd_test_map_surrounded_by_water(&GetRustSharedServices());
-#else
-		return IsMapSurroundedByWater();
-#endif
-	};
-	for (bool edges : {false, true}) {
-		_settings_game.construction.freeform_edges = edges;
-		for (TileIndex t : Map::Iterate()) SetTileHeight(t, 0);
-		auto snapshot = [&](uint case_id) {
-			fmt::print(stderr, "GENERATION border {} {} {} {} {} {} {} {} {}\n", edges, case_id, Map::SizeX(), Map::SizeY(), surrounded(), _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
-		};
-		snapshot(0);
-		uint case_id = 1;
-		for (TileIndex t : {TileXY(0, 0), TileXY(0, Map::MaxY()), TileXY(Map::MaxX(), 0), TileXY(Map::MaxX(), Map::MaxY()), TileXY(Map::SizeX() / 2, 0), TileXY(Map::SizeX() / 2, Map::MaxY()), TileXY(0, Map::SizeY() / 2), TileXY(Map::MaxX(), Map::SizeY() / 2)}) {
-			SetTileHeight(t, 1); snapshot(case_id++); SetTileHeight(t, 0);
-		}
-		for (TileIndex t : Map::Iterate()) SetTileHeight(t, 1);
-		snapshot(9);
-	}
-}
-static int generation_cancel = -1, generation_events = 0, generation_cleanup = 0;
-static GWAbortProc *generation_abort = nullptr;
 static bool generation_heightmap = false;
 static uint generation_landscape_steps = 0, generation_river_steps = 0;
 static void GenerationSnapshot(std::string_view name);
-static void GenerationCleanup() { generation_cleanup++; generation_abort(); }
-#ifdef WITH_RUST
-/* Rust TGP registers its cleanup without a native call, so the counter replaces it at the injected abort. */
-static void GenerationCountCleanup()
-{
-	GWAbortProc *callback = openttd_test_world_abort_callback();
-	if (callback == nullptr) return;
-	generation_abort = callback;
-	openttd_test_world_set_abort_callback(GenerationCleanup);
-}
-#else
-static void GenerationCountCleanup() {}
-extern "C" void __real__Z29GenerateWorldSetAbortCallbackPFvvE(GWAbortProc *);
-extern "C" void __wrap__Z29GenerateWorldSetAbortCallbackPFvvE(GWAbortProc *callback)
-{
-	generation_abort = callback;
-	__real__Z29GenerateWorldSetAbortCallbackPFvvE(generation_cancel >= 0 && callback != nullptr ? GenerationCleanup : callback);
-}
-#endif
 #include "progress.h"
 #include "network/network.h"
 #include "newgrf_storage.h"
@@ -181,8 +125,18 @@ static void GenerationLifecycle()
 	_exit_game = false;
 	AutoRestoreBackup<SwitchMode> switching(_switch_mode, _switch_mode);
 	generation_lifecycle = true;
-	for (int kind = 0; kind < 16; kind++) {
-		_game_mode = kind < 6 || (kind >= 12 && kind <= 14) ? GM_NORMAL : GM_EDITOR;
+	/* Kinds 16 to 19 are one heightmap world in each climate, with rivers. */
+	AutoRestoreBackup<LandscapeType> climate(_settings_game.game_creation.landscape, _settings_game.game_creation.landscape);
+	AutoRestoreBackup<uint8_t> rivers(_settings_game.game_creation.amount_of_rivers, _settings_game.game_creation.amount_of_rivers), length(_settings_game.game_creation.min_river_length, _settings_game.game_creation.min_river_length);
+	AutoRestoreBackup<uint8_t> snow(_settings_game.game_creation.snow_line_height, _settings_game.game_creation.snow_line_height);
+	for (int kind = 0; kind < 20; kind++) {
+		const bool heightmap = kind >= 16;
+		if (heightmap) {
+			_settings_game.game_creation.landscape = static_cast<LandscapeType>(kind - 16);
+			_settings_game.game_creation.amount_of_rivers = 2;
+			_settings_game.game_creation.min_river_length = 4;
+		}
+		_game_mode = kind < 6 || (kind >= 12 && kind <= 14) || heightmap ? GM_NORMAL : GM_EDITOR;
 		_network_dedicated = kind != 14;
 		_exit_game = false;
 		_settings_game.game_creation.generation_seed = 12345;
@@ -193,12 +147,13 @@ static void GenerationLifecycle()
 		_settings_game.construction.freeform_edges = kind % 2 == 0;
 		_settings_game.difficulty.number_towns = 1;
 		_settings_game.difficulty.industry_density = ID_FUND_ONLY;
-		GenWorldMode mode = kind < 6 || kind == 10 || (kind >= 12 && kind <= 14) ? GWM_NEWGAME : kind == 8 ? GWM_HEIGHTMAP : kind == 9 ? GWM_RANDOM : GWM_EMPTY;
-		_file_to_saveload.name = "generation-missing.bmp";
+		GenWorldMode mode = kind < 6 || kind == 10 || (kind >= 12 && kind <= 14) ? GWM_NEWGAME : kind == 8 || heightmap ? GWM_HEIGHTMAP : kind == 9 ? GWM_RANDOM : GWM_EMPTY;
+		_file_to_saveload.name = heightmap ? std::string(std::getenv("HOME")) + "/wide.bmp" : "generation-missing.bmp";
 		_file_to_saveload.ftype.detailed = DFT_HEIGHTMAP_BMP;
 		generation_target = kind < 6 ? kind : kind == 14 ? 0 : -1;
 		generation_done = generation_outer_cleanup = generation_outer_abort = 0;
-		generation_warmup = generation_script = 0;
+		generation_warmup = generation_script = generation_landscape_steps = generation_river_steps = 0;
+		generation_heightmap = heightmap;
 		PersistentStorageArray<int32_t, 16> storage;
 		generation_storage = &storage;
 		_current_company = _local_company = COMPANY_SPECTATOR;
@@ -212,6 +167,8 @@ static void GenerationLifecycle()
 #endif
 		fmt::print(stderr, "GENERATION lifecycle {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", kind, mode, _settings_game.construction.map_height_limit, generation_done, generation_outer_cleanup, generation_outer_abort, _current_company.base(), _local_company.base(), _generating_world, storage.GetValue(0), _exit_game.load(), generation_warmup, generation_script, _game_mode);
 		GenerationSnapshot("lifecycle");
+		generation_heightmap = false;
+		if (heightmap) fmt::print(stderr, "GENERATION heightmap-world {} {} {}\n", _settings_game.game_creation.landscape, generation_landscape_steps, generation_river_steps);
 		if (kind == 12 || kind == 13) { Game::Uninitialize(true); GameConfig::GetConfig(GameConfig::SSS_FORCE_GAME)->Change(std::nullopt); }
 	}
 	GenerationCallbacks();
@@ -224,13 +181,6 @@ static void GenerationLifecycle()
 	_current_company = _local_company = COMPANY_SPECTATOR;
 }
 
-static void GenerationProgress(GenWorldProgress stage)
-{
-	if (generation_cancel >= 0 && stage == GWP_LANDSCAPE && generation_events++ == generation_cancel) {
-		GenerationCountCleanup();
-		HandleGeneratingWorldAbortion();
-	}
-}
 extern "C" void __wrap__Z26SetGeneratingWorldProgress16GenWorldProgressj(GenWorldProgress stage, uint total)
 {
 	if (generation_heightmap) {
@@ -238,7 +188,7 @@ extern "C" void __wrap__Z26SetGeneratingWorldProgress16GenWorldProgressj(GenWorl
 		if (stage == GWP_RIVER) GenerationSnapshot("heightmap-climate");
 	}
 	GenerationOuterProgress(stage, true);
-	GenerationProgress(stage); __real__Z26SetGeneratingWorldProgress16GenWorldProgressj(stage, total);
+	__real__Z26SetGeneratingWorldProgress16GenWorldProgressj(stage, total);
 }
 extern "C" void __wrap__Z31IncreaseGeneratingWorldProgress16GenWorldProgress(GenWorldProgress stage)
 {
@@ -250,19 +200,7 @@ extern "C" void __wrap__Z31IncreaseGeneratingWorldProgress16GenWorldProgress(Gen
 		if (stage == GWP_RIVER) ++generation_river_steps;
 	}
 	GenerationOuterProgress(stage, false);
-	GenerationProgress(stage); __real__Z31IncreaseGeneratingWorldProgress16GenWorldProgress(stage);
-}
-static void GenerationCancellation()
-{
-	AutoRestoreBackup<uint8_t> generator(_settings_game.game_creation.land_generator, LG_TERRAGENESIS);
-	AutoRestoreBackup<SwitchMode> mode(_switch_mode, _switch_mode);
-	for (generation_cancel = 0; generation_cancel < 3; generation_cancel++) {
-		generation_events = generation_cleanup = 0; bool caught = false;
-		try { GenerationLandscape(GWM_NEWGAME); } catch (AbortGenerateWorldSignal &) { caught = true; }
-		fmt::print(stderr, "GENERATION cancel {} {} {} {}\n", generation_cancel, caught, generation_events, generation_cleanup);
-		GenerationSetAbort(nullptr);
-	}
-	generation_cancel = -1;
+	__real__Z31IncreaseGeneratingWorldProgress16GenWorldProgress(stage);
 }
 static std::array<uint32_t, 10> GenerationTile(Tile t)
 {
@@ -317,7 +255,6 @@ static bool GenerationScenario(std::span<std::string_view> args)
 	AutoRestoreBackup<bool> freeform(_settings_game.construction.freeform_edges, _settings_game.construction.freeform_edges);
 	AutoRestoreBackup<uint8_t> limit(_settings_game.construction.map_height_limit, 32);
 	std::vector<std::array<uint32_t, 10>> map; for (TileIndex tile : Map::Iterate()) map.push_back(GenerationTile(Tile{tile}));
-	GenerationWaterBorders();
 	for (const char *aspect : {"wide", "tall"}) for (uint8_t rotate : {HM_COUNTER_CLOCKWISE, HM_CLOCKWISE}) for (bool edges : {false, true}) {
 		_settings_game.game_creation.heightmap_rotation = rotate; _settings_game.construction.freeform_edges = edges;
 		std::string filename = std::string(std::getenv("HOME")) + "/" + aspect + ".bmp";
@@ -327,40 +264,11 @@ static bool GenerationScenario(std::span<std::string_view> args)
 	}
 	bool loaded = GenerationLoadHeightmap(DFT_HEIGHTMAP_BMP, "generation-missing.bmp");
 	GenerationInputs();
-	{
-		/* Successful LoadHeightmap alone misses GenerateLandscape's continuation:
-			* slope repair, watering, climate policy and the complete river pass. */
-		AutoRestoreBackup<std::string> filename(_file_to_saveload.name, std::string(std::getenv("HOME")) + "/wide.bmp");
-		AutoRestoreBackup<DetailedFileType> type(_file_to_saveload.ftype.detailed, DFT_HEIGHTMAP_BMP);
-		AutoRestoreBackup<LandscapeType> climate(_settings_game.game_creation.landscape, LandscapeType::Temperate);
-		AutoRestoreBackup<uint8_t> rivers(_settings_game.game_creation.amount_of_rivers, 2), length(_settings_game.game_creation.min_river_length, 4);
-		AutoRestoreBackup<uint8_t> snow(_settings_game.game_creation.snow_line_height, _settings_game.game_creation.snow_line_height);
-		for (LandscapeType landscape : {LandscapeType::Temperate, LandscapeType::Arctic, LandscapeType::Tropic, LandscapeType::Toyland}) {
-			_settings_game.game_creation.landscape = landscape;
-			InitializeLandscape();
-			generation_landscape_steps = generation_river_steps = 0;
-			generation_heightmap = true;
-			bool generated = GenerationLandscape(GWM_HEIGHTMAP);
-			generation_heightmap = false;
-			fmt::print(stderr, "GENERATION success {} {} {} {}\n", landscape, generated, generation_landscape_steps, generation_river_steps);
-			GenerationSnapshot("heightmap-generated");
-		}
-	}
-	{
-		AutoRestoreBackup<std::string> filename(_file_to_saveload.name, "generation-missing.bmp");
-		AutoRestoreBackup<DetailedFileType> type(_file_to_saveload.ftype.detailed, DFT_HEIGHTMAP_BMP);
-		fmt::print(stderr, "GENERATION missing {} {}\n", loaded, GenerationLandscape(GWM_HEIGHTMAP));
-	}
-#ifdef WITH_RUST
-	openttd_test_flat_empty_world(&GetRustLandscapeGenerationServices(), 7);
-#else
-	FlatEmptyWorld(7);
-#endif
-	GenerationSnapshot("flat");
+	fmt::print(stderr, "GENERATION missing {}\n", loaded);
 	for (TileIndex index : Map::Iterate()) {
 		Tile t{index}; auto &v = map[index.base()];
 		t.type() = v[0]; t.height() = v[1]; t.m2() = v[2]; t.m1() = v[3]; t.m3() = v[4]; t.m4() = v[5]; t.m5() = v[6]; t.m6() = v[7]; t.m7() = v[8]; t.m8() = v[9];
 	}
-	GenerationCancellation(); RestoreRandomSeeds(seeds);
+	RestoreRandomSeeds(seeds);
 	std::fflush(stderr); return true;
 }

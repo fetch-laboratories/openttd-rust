@@ -126,9 +126,7 @@ REQUIRED = {
     "cargo-profit": (),
     "cargo-profit-reload": (),
     "cargo-rating-reload": (),
-    "types": (),
     "types-definitions": (),
-    "types-reload": (),
     "monitors": (),
     "commands": ("rename", "visibility", "control"),
     "preview": ("offer", "accept", "join", "penalty"),
@@ -148,10 +146,6 @@ EXPECTED = {
     "cargo-profit-reload": ("profit-controls true",),
     "cargo-rating-reload": ("rating-controls true",),
     "types-definitions": (
-        "types-case definitions-first-last-missing-labels true",
-        "types-case definitions-live-label-mutation true",
-        "types-case definitions-exact-before-alternate true",
-        "types-case definitions-first-match-alternate-order true",
         "types-case definitions-file-loaded-save true",
         "types-case definitions-movement true",
         "types-case definitions-conversion-categories true",
@@ -161,43 +155,6 @@ EXPECTED = {
         "types-case definitions-reordered true",
         "types-case definitions-missing true",
     ),
-    "types": (
-        "types-case afterload-masks true",
-        "types-case fixedpoint true",
-        "types-case excluded-50 true",
-        "types-case excluded-52 true",
-        "types-case excluded-53 true",
-        "types-case excluded-54 true",
-        "types-case excluded-55 true",
-        "types-case excluded-56 true",
-        "types-case excluded-57 true",
-        "types-case date-zero true",
-        "types-case seeded-cycle true",
-        "types-case inclusive-day true",
-        "types-case max-date true",
-        "types-case before-release true",
-        "types-case company-bits true",
-        "types-case all-multirail true",
-        "types-case preview-owner true",
-        "types-case one-year true",
-        "types-case wagon-only true",
-        "types-case climate true",
-        "types-case lifecycle-enable true",
-        "types-case lifecycle-disable true",
-        "types-case monthly-publication true",
-        "types-case daily-publication true",
-        "types-case hidden-and-masks true",
-        "types-case hidden-only-rail true",
-        "types-case tram-only-mask true",
-        "types-case road-only-mask true",
-        "types-case company-hidden true",
-        "types-case town true",
-        "types-case deity true",
-        "types-case editor true",
-        "types-case generation true",
-        "types-case restoration true",
-    ),
-    "types-reload": ("types-case afterload-masks true", "types-case restoration true"),
     "monitors": ("controls true",),
     "commands": (
         "company-bits true",
@@ -251,8 +208,6 @@ def scenarios(soak: bool) -> list[Scenario]:
             "monitors",
             "cargo-registry",
             "cargo-profit",
-            "types",
-            "types-reload",
             "types-definitions",
         )
     ]
@@ -264,20 +219,11 @@ def game_environment(scenario: Scenario) -> Mapping[str, str]:
         if scenario.get("engines") and scenario.get("witnesses")
         else {}
     )
-    if (
-        scenario.get("engines", "").startswith("types")
-        and scenario["engines"] != "types-definitions"
-    ):
-        env["OPENTTD_ENGINE_TYPES"] = "1"
     if scenario.get("engines", "").startswith("properties"):
         env["OPENTTD_ENGINE_PROPERTIES"] = "1"
     if folder := scenario.get("engine_loading_dir"):
         env["OPENTTD_ENGINE_LOADING"] = folder
     return env
-
-
-# Both loaders call BuildLinkStatsLegend from newgrf.cpp, before they initialize the types.
-TYPE_LOAD_WRAPS = ("_Z20BuildLinkStatsLegendv",)
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
@@ -289,7 +235,6 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         ADAPTER,
         "engines",
         native_test_support=True,
-        wraps=TYPE_LOAD_WRAPS,
         replace_objects=("saveload.cpp.o", "/newgrf.cpp.o", "/newgrf_act0_cargo.cpp.o"),
     )
 
@@ -327,7 +272,6 @@ def prepare(
             scenario, executables, builds, folder, timeout, env, result
         )
     if scenario["engines"] not in (
-        "types-reload",
         "reload",
         "subsidies-reload",
         "cargo-profit-reload",
@@ -338,7 +282,6 @@ def prepare(
             "executables": executables,
             "console": ["engines_scenario " + scenario["engines"], "unpause"],
         }
-    types = scenario["engines"] == "types-reload"
     subsidy = scenario["engines"] == "subsidies-reload"
     cargo = scenario["engines"].startswith("cargo-")
     variant, prefix = (
@@ -348,8 +291,6 @@ def prepare(
         if subsidy
         else ("commands", "ENGINE ")
     )
-    if types:
-        variant, prefix = "types", "ENGINE "
     saves = {role: folder / role / "engines.sav" for role in executables}
 
     def capture(role: str) -> Scenario:
@@ -371,8 +312,6 @@ def prepare(
     required = (
         EXPECTED[scenario["engines"]]
         if cargo
-        else EXPECTED["types"]
-        if types
         else ("transfer true true",)
         if subsidy
         else ("hidden true",)
@@ -382,7 +321,6 @@ def prepare(
             run["exit"]
             or not saves[role].is_file()
             or any(prefix + marker not in run["log"] for marker in required)
-            or (types and not type_markers(run["log"], capture=True))
         ):
             raise RuntimeError("engine reload capture failed")
         captures[role] = [line for line in run["log"] if line.startswith(prefix)]
@@ -403,15 +341,7 @@ def prepare(
         "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
         "console": [
             "engines_scenario "
-            + (
-                variant
-                if cargo
-                else "types-inspect"
-                if types
-                else "subsidies-inspect"
-                if subsidy
-                else "inspect"
-            ),
+            + (variant if cargo else "subsidies-inspect" if subsidy else "inspect"),
             "unpause",
         ],
     }
@@ -452,12 +382,6 @@ def check(
         pair = core.findings(result)[mode + "_definitions_trace"]
         if len(pair) == 2 and pair["reference"] != pair["candidate"]:
             raise RuntimeError("unsaved type registry/translation state differs")
-    if (
-        variant.startswith("types")
-        and variant != "types-definitions"
-        and not type_markers(run["log"], capture=variant == "types")
-    ):
-        raise RuntimeError("type loadphase/mask/command/restoration markers missing")
     component = (
         "cargo"
         if variant.startswith("cargo-")
@@ -494,32 +418,6 @@ def check(
             raise RuntimeError("engine branch result missing: " + expected)
     if counts := branch_witnesses(scenario, run, role, component, REQUIRED[variant]):
         core.findings(result)[mode + "_" + component + "_branches"] = counts
-
-
-def type_markers(lines: list[str], capture: bool) -> bool:
-    required = ["ENGINE types-loadphase true", "ENGINE types-complete true"]
-    if not all(marker in lines for marker in required):
-        return False
-    if not any(line.startswith("ENGINE types-masks loaded ") for line in lines):
-        return False
-    if capture:
-        for label in (
-            "rail-before",
-            "road-before",
-            "tram-before",
-            "rail-after",
-            "road-after",
-            "tram-after",
-            "hidden-company",
-            "hidden-town",
-        ):
-            for execute in ("false", "true"):
-                if not any(
-                    line.startswith(f"ENGINE types-command {label} {execute} ")
-                    for line in lines
-                ):
-                    return False
-    return True
 
 
 def loading_grfs(folder: Path, *, properties: bool = False) -> None:

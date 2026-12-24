@@ -302,11 +302,6 @@ const StationSpec *GetStationSpec(TileIndex t)
 	return openttd_rust_station_spec(t.base());
 }
 
-void AnimateStationTile(TileIndex tile)
-{
-	openttd_rust_animate_station(tile.base());
-}
-
 void TriggerStationAnimation(BaseStation *st, TileIndex trigger_tile, StationAnimationTrigger trigger, CargoType cargo_type)
 {
 	openttd_rust_trigger_station(st->record, trigger_tile.base(), to_underlying(trigger), cargo_type);

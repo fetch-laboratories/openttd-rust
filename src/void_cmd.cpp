@@ -43,7 +43,6 @@ static void GetTileDesc_Void(TileIndex, TileDesc &td)
 extern const TileTypeProcs _tile_type_void_procs = {
 	DrawTile_Void,            // draw_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	nullptr, // Rust landscape commands dispatch directly.
 	nullptr,                     // add_accepted_cargo_proc
 	GetTileDesc_Void,         // get_tile_desc_proc
 	nullptr, // Rust movement owner dispatches directly.
@@ -53,6 +52,4 @@ extern const TileTypeProcs _tile_type_void_procs = {
 	nullptr,                     // add_produced_cargo_proc
 	nullptr,                     // vehicle_enter_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	nullptr, // Rust landscape commands dispatch directly.
-	nullptr, // check_build_above_proc
 };

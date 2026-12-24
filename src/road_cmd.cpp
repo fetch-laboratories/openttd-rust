@@ -1028,32 +1028,16 @@ CommandCost CmdBuildRoadDepot(DoCommandFlags flags, TileIndex tile, RoadType rt,
 	openttd_rust_road_build_depot(RoadServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base(), rt, dir);
 	return cost;
 }
-static CommandCost ClearTile_Road(TileIndex tile, DoCommandFlags flags)
-{
-	CommandCost cost, ret;
-	openttd_rust_road_clear(RoadServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base());
-	return cost;
-}
+
 void UpdateNearestTownForRoadTiles(bool invalidate)
 {
 	openttd_rust_road_nearest_towns(RoadServices(), invalidate);
 }
-static CommandCost TerraformTile_Road(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
-{
-	CommandCost cost, scratch;
-	openttd_rust_road_terraform(RoadServices(), RustCommandCost(&cost), RustCommandCost(&scratch), flags.base(), tile.base(), z_new, tileh_new);
-	return cost;
-}
+
 CommandCost CmdConvertRoad(DoCommandFlags flags, TileIndex tile, TileIndex area_start, RoadType to_type, bool diagonal)
 {
 	CommandCost cost, error, ret;
 	openttd_rust_road_convert(RoadServices(), RustCommandCost(&cost), RustCommandCost(&error), RustCommandCost(&ret), flags.base(), tile.base(), area_start.base(), to_type, diagonal);
-	return cost;
-}
-static CommandCost CheckBuildAbove_Road(TileIndex tile, DoCommandFlags flags, Axis, int)
-{
-	CommandCost cost;
-	openttd_rust_road_build_above(RoadServices(), RustCommandCost(&cost), flags.base(), tile.base());
 	return cost;
 }
 
@@ -1061,7 +1045,6 @@ static CommandCost CheckBuildAbove_Road(TileIndex tile, DoCommandFlags flags, Ax
 extern const TileTypeProcs _tile_type_road_procs = {
 	DrawTile_Road,           // draw_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	ClearTile_Road,          // clear_tile_proc
 	nullptr,                    // add_accepted_cargo_proc
 	GetTileDesc_Road,        // get_tile_desc_proc
 	nullptr, // Rust movement owner dispatches directly.
@@ -1071,8 +1054,6 @@ extern const TileTypeProcs _tile_type_road_procs = {
 	nullptr,                    // add_produced_cargo_proc
 	nullptr, // Rust movement owner dispatches directly.
 	nullptr, // Rust movement owner dispatches directly.
-	TerraformTile_Road,      // terraform_tile_proc
-	CheckBuildAbove_Road, // check_build_above_proc
 };
 
 #include "rust/service_table_check.hpp"

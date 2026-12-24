@@ -382,13 +382,6 @@ pub(crate) fn set_new_grf_override(source_grfid: u32, target_grfid: u32) {
     }
 }
 
-/// [`set_new_grf_override`] for `SetNewGRFOverride`'s C++ callers.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_set_override(source_grfid: u32, target_grfid: u32) {
-    set_new_grf_override(source_grfid, target_grfid);
-}
-
 /// `GetCurrentGRFOverride`: get overridden GRF for current GRF if present, where `file` is
 /// `_cur_gps.grffile`. Returns the overridden `GRFFile` if present, or `None`.
 #[allow(unsafe_code, reason = "a file the lookup returns")]

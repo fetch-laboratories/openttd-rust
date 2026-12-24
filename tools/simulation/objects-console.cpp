@@ -360,7 +360,6 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 		Result("colour", build(OBJECT_TRANSMITTER, tile));
 		fmt::print(stderr, "OBJECT callback-colour {}\n", GetObjectByTile(tile)->colour == 0xA5);
 		ObjectPolicyProbe(GetObjectByTile(tile), spec);
-		AnimationBindingsProbe();
 		backup.Restore(); delete clear_group;
 		Backup<bool> generating(_generating_world, true);
 		for (cancellation = 0; cancellation < 2; cancellation++) {
@@ -427,6 +426,5 @@ extern "C" void __wrap__Z22IConsoleStdLibRegisterv()
 	__real__Z22IConsoleStdLibRegisterv();
 	IConsole::CmdRegister("objects_scenario", ObjectsScenario);
 	IConsole::CmdRegister("landscape_scenario", LandscapeScenario);
-	IConsole::CmdRegister("generic_scenario", GenericScenario);
 	IConsole::CmdRegister("generation_scenario", GenerationScenario);
 }
