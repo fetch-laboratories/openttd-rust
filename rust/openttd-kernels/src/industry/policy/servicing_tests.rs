@@ -15,6 +15,7 @@ use crate::company_type::CompanyID;
 use crate::economy_type::Price;
 use crate::industry::record::fixture::TestIndustries;
 use crate::industry::{AcceptedCargo, ProducedCargo, Services};
+use crate::industrytype::{INDUSTRYLIFE_BLACK_HOLE, IndustryLifeType, IndustryLifeTypes};
 use crate::map_func::fixture::TestMap;
 use crate::order_type::OrderUnloadType;
 use crate::orders::{Order, OrderList, openttd_rust_order_list_new};
@@ -204,14 +205,19 @@ fn a_forest_is_an_organic_industry_that_produces_wood() {
     let spec = get_industry_spec(IndustryType::from_base(3));
     // SAFETY: The process-wide spec, serialized by the lock; field-sized accesses, as below.
     let saved = unsafe { (*spec).life_type };
-    // `Extractive`, `Organic` and `Processing` are bits 0 to 2.
+    let [extractive, organic, processing] = [
+        IndustryLifeType::Extractive,
+        IndustryLifeType::Organic,
+        IndustryLifeType::Processing,
+    ]
+    .map(IndustryLifeTypes::from_element);
     for (life, produced, forest) in [
-        (0b010, &[COAL, WOOD][..], true),
-        (0b010, &[COAL], false),
-        (0b010, &[CargoType::INVALID_CARGO], false),
-        (0b001, &[WOOD], false),
-        (0b100, &[WOOD], false),
-        (0, &[WOOD], false),
+        (organic, &[COAL, WOOD][..], true),
+        (organic, &[COAL], false),
+        (organic, &[CargoType::INVALID_CARGO], false),
+        (extractive, &[WOOD], false),
+        (processing, &[WOOD], false),
+        (INDUSTRYLIFE_BLACK_HOLE, &[WOOD], false),
     ] {
         let industries = TestIndustries::new();
         industries.add_at(6, |i| {
@@ -221,7 +227,7 @@ fn a_forest_is_an_organic_industry_that_produces_wood() {
             }
         });
         // SAFETY: As above.
-        unsafe { (*spec).life_type = life };
+        unsafe { (*spec).life_type = life.base() };
         assert_eq!(is_tile_forest_industry(tile, &services), forest);
     }
     // SAFETY: As above.

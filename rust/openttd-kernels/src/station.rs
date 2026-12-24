@@ -1340,8 +1340,9 @@ pub(crate) mod fixture {
     pub(crate) fn always_accept(st: *mut BaseStation, cargo: CargoType) {
         // SAFETY: The test's live station; one field-sized load and store.
         unsafe {
-            (*st).members.always_accepted =
-                crate::cargo_type::CargoTypes::from_base(1 << cargo.base());
+            let mut accepted = crate::cargo_type::CargoTypes::from_base(0);
+            accepted.set_bit(cargo);
+            (*st).members.always_accepted = accepted;
         }
     }
 }

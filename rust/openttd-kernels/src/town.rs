@@ -166,7 +166,7 @@ impl TownCouncilAttitudes {
 }
 
 /// Action types that a company must ask permission for to a town authority (`town.h`).
-/// Native callers pass the element; Rust indexes the needed-rating table by it.
+/// It indexes the needed-rating table.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownRatingCheckType(u8);

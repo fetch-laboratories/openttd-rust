@@ -626,8 +626,7 @@ impl Services {
         }
     }
     /// Tests whether given delivery is subsidised and possibly awards the subsidy to delivering
-    /// company. `st` resolves the delivering station's owner after the source test: the station
-    /// a Rust caller holds, or the lookup of the C++ entry's `StationID`.
+    /// company. `st` gives the delivering station after the source test.
     pub(crate) fn check_subsidised(
         &self,
         cargo_type: CargoType,

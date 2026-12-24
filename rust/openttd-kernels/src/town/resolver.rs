@@ -1544,13 +1544,6 @@ mod tests {
         FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// `TownScopeResolver::StorePSA` and the `0x7C` case of `GetVariable`. A read-only
-    /// scope stores nothing before it reads the file; a resolver without a file and a
-    /// foreign GRFID in register `0x100` store nothing. Otherwise a write goes to the
-    /// storage with the file's GRFID among several, or creates one with that GRFID,
-    /// `GSF_FAKE_TOWNS` and the town's tile, even for a zero value, and appends it to
-    /// `psa_list`. The read takes the GRFID in register `0x100`, or the
-    /// file's for `0xFFFFFFFF`, and reads zero without a file or a matching storage.
     /// `AllocateHouseClassID`: the class IDs of a file are its own, in the order the files ask
     /// for them from 1 on, and start over at `ResetHouseClassIDs`.
     #[test]
@@ -1572,6 +1565,13 @@ mod tests {
         super::reset_house_classes();
     }
 
+    /// `TownScopeResolver::StorePSA` and the `0x7C` case of `GetVariable`. A read-only
+    /// scope stores nothing before it reads the file; a resolver without a file and a
+    /// foreign GRFID in register `0x100` store nothing. Otherwise a write goes to the
+    /// storage with the file's GRFID among several, or creates one with that GRFID,
+    /// `GSF_FAKE_TOWNS` and the town's tile, even for a zero value, and appends it to
+    /// `psa_list`. The read takes the GRFID in register `0x100`, or the
+    /// file's for `0xFFFFFFFF`, and reads zero without a file or a matching storage.
     #[test]
     #[allow(
         unsafe_code,

@@ -156,8 +156,7 @@ impl Fixture {
             town_growth_rate: leak(1),
             town_name: leak(0),
             larger_towns: leak(4),
-            found_town: leak(2),
-            // `TF_CUSTOM_LAYOUT` above.
+            found_town: leak(crate::town_type::TownFounding::TF_CUSTOM_LAYOUT.to_underlying()),
             build_on_slopes: leak(true),
             allow_town_level_crossings: leak(true),
             ..crate::settings_type::SettingAddresses::NULL
