@@ -21,17 +21,5 @@
     "reason": "new_vehicle_at executes the original statement `new (VehicleID(index)) T()` of VEHSChunkHandler::Load and LoadOldVehicle over the still C++ shell classes. It is one slot for both loaders.",
     "retirement_condition": "When the C++ vehicle shells go.",
     "retiring_owner": "phase 5 (the vehicle shells)"
-  },
-  {
-    "added": {
-      "generated/abi-layout-scheduler.inc": 1,
-      "generated/abi-visit-OpenTTDVehicleSchedulerServices.hpp": 1
-    },
-    "counter": "outside_cpp",
-    "existing_alternatives": "A Rust allocation, which needs the C++ shell classes and their constructors and virtuals gone; the existing allocation slots, which take a free index of the pool and not a given one.",
-    "kind": "growth",
-    "reason": "The generated layout check and visitor of the new_vehicle_at slot, one line each.",
-    "retirement_condition": "When the C++ vehicle shells go.",
-    "retiring_owner": "phase 5 (the vehicle shells)"
   }
 ]
