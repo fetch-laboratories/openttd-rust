@@ -419,24 +419,32 @@ mod comparison_tests {
             }
         }
     }
-    /// The PBS table whose `station`, `BaseStation::GetByTile`, records the visit.
-    extern "C" fn station_pbs(
-        _: *const crate::services::Services,
-    ) -> *const crate::pbs::PbsServices {
-        static PBS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-        std::ptr::with_exposed_provenance_mut::<crate::pbs::PbsServices>(*PBS.get_or_init(|| {
-            std::ptr::from_mut(Box::leak(Box::new(crate::pbs::PbsServices {
-                station: station_by_tile,
-                ..crate::test_tables::PBS
-            })))
-            .expose_provenance()
-        }))
-        .cast_const()
-    }
-    extern "C" fn station_by_tile(tile: u32) -> *mut crate::station::BaseStation {
+    /// `BaseStation::cached_anim_triggers`, which the tile loop of a rail station tile reads once
+    /// for the station of the tile: the visit of the walk's next tile. No trigger is set.
+    extern "C" fn station_triggers(_: *mut crate::base_station_base::BaseStation) -> u16 {
         // Each handler visits with the kind it handles, so a misdispatched tile changes the hash.
-        visit(tile, TileType::MP_STATION.to_underlying());
-        ptr::null_mut()
+        visit(NEXT.get(), TileType::MP_STATION.to_underlying());
+        0
+    }
+    /// The station resolver table over `shared`, installed until dropped.
+    struct StationTriggers(*const crate::newgrf_station::Services);
+    impl StationTriggers {
+        #[expect(unsafe_code, reason = "exchanges the process-wide table")]
+        fn install(shared: &'static crate::services::Services) -> Self {
+            let table = Box::leak(Box::new(crate::newgrf_station::Services::trigger_fixture(
+                shared,
+                station_triggers,
+            )));
+            // SAFETY: The leaked table; the caller holds the game-state test lock.
+            Self(unsafe { crate::newgrf_station::openttd_rust_station_resolver_exchange(table) })
+        }
+    }
+    impl Drop for StationTriggers {
+        #[expect(unsafe_code, reason = "restores the process-wide table")]
+        fn drop(&mut self) {
+            // SAFETY: As `install`; the lock is still held.
+            unsafe { crate::newgrf_station::openttd_rust_station_resolver_exchange(self.0) };
+        }
     }
     /// `Random`, which the object tile loop draws once for each headquarters tile: the visit of
     /// the walk's next tile, the only one of the headquarters ([`expect`]). The types are past
@@ -462,7 +470,12 @@ mod comparison_tests {
         let mut shared = SHARED;
         shared.tick_counter = tick_counter;
         shared.random = object_random;
-        shared.pbs_services = station_pbs;
+        // The tiles' station indices, which [`expect`] sets.
+        let mut stations = crate::test_kit::TestStations::new();
+        for id in [0, 1] {
+            stations.add(crate::station_type::StationID::from_base(id), |_| ());
+        }
+        shared.station_pool = stations.slot();
         shared.map = crate::map_func::fixture::statics();
         let movement = crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
@@ -470,6 +483,7 @@ mod comparison_tests {
         shared.movement = Box::leak(Box::new(movement));
         // The station table holds `&'static` shared services, as the native facade does.
         let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
+        let _triggers = StationTriggers::install(shared);
         let mut station = crate::station_lifecycle::Services::TEST_TABLE;
         station.shared = shared;
         let mut objects = OBJECTS;
@@ -535,11 +549,11 @@ mod comparison_tests {
         })
     }
 
-    /// Raw station tiles store `StationType::End` in m6 bits 3..6, as `GetStationType` reads them.
-    fn station_end_tiles(size: u32) -> Vec<ExtendedTileLayout> {
+    /// Raw station tiles store `StationType::Rail` in m6 bits 3..6, as `GetStationType` reads them.
+    fn rail_station_tiles(size: u32) -> Vec<ExtendedTileLayout> {
         (0..size)
             .map(|_| ExtendedTileLayout {
-                m6: crate::station_type::StationType::End.to_underlying() << 3,
+                m6: crate::station_type::StationType::Rail.to_underlying() << 3,
                 m7: 0,
                 m8: 0,
             })
@@ -567,7 +581,7 @@ mod comparison_tests {
         let size = 1_u32 << (log_x + log_y);
         let mut tiles = map_tiles(size);
         TILES.set(tiles.as_mut_ptr());
-        let extended = station_end_tiles(size);
+        let extended = rail_station_tiles(size);
         EXTENDED.set(extended.as_ptr());
         let mut cases = Vec::new();
         for tick in [0, 1, 255, 256, u64::MAX] {
@@ -592,7 +606,7 @@ mod comparison_tests {
     #[test]
     fn tile_type_reader_without_storage_panics() {
         let mut tiles = map_tiles(4096);
-        let extended = station_end_tiles(4096);
+        let extended = rail_station_tiles(4096);
         let allocation = TileTypeAllocation {
             base: tiles.as_mut_ptr(),
             extended: extended.as_ptr(),
@@ -672,7 +686,7 @@ mod comparison_tests {
             })
             .collect();
         TILES.set(tiles.as_mut_ptr());
-        let extended = station_end_tiles(4096);
+        let extended = rail_station_tiles(4096);
         EXTENDED.set(extended.as_ptr());
         RUN.with(|run| {
             let mut run = run.borrow_mut();
@@ -761,7 +775,7 @@ mod comparison_tests {
         let size = 1 << 12;
         let mut tiles = map_tiles(size);
         TILES.set(tiles.as_mut_ptr());
-        let extended = station_end_tiles(size);
+        let extended = rail_station_tiles(size);
         EXTENDED.set(extended.as_ptr());
         for (tick, start, failures) in [(1, 0, &[0][..]), (256, 0, &[0]), (256, 1, &[])] {
             FAILED_AT.with(|failed| failed.borrow_mut().clear());
@@ -780,9 +794,9 @@ mod comparison_tests {
     }
 
     /// A loaded cursor past the map, which the original's loader keeps, fails
-    /// `GetTileType`'s native assertion in `RunTileLoop` before its visit, and the
-    /// station tile loop's `GetStationType` fails it again; a returning handler reads
-    /// the padded tile. The fixture's `BaseStation::GetByTile` makes no assertion.
+    /// `GetTileType`'s native assertion in `RunTileLoop`, and the station tile loop's
+    /// `GetStationIndex` and `GetStationType` each fail it again, all before the station's
+    /// triggers are read; a returning handler reads the padded tile.
     #[test]
     fn cursor_past_the_map_fails_the_tile_type_assertion() {
         if crate::services_assert::isolate_test_check(
@@ -794,12 +808,12 @@ mod comparison_tests {
         // Backing arrays twice the map's size: the original reads past `Map::Size()`.
         let mut tiles = map_tiles(2 << 12);
         TILES.set(tiles.as_mut_ptr());
-        let extended = station_end_tiles(2 << 12);
+        let extended = rail_station_tiles(2 << 12);
         EXTENDED.set(extended.as_ptr());
         FAILED_AT.with(|failed| failed.borrow_mut().clear());
         // Tile 4100 is a station tile; the LFSR's next tile is back on the map.
         batch(6, 6, 1, 4100);
-        assert_eq!(FAILED_AT.with(|failed| failed.borrow().clone()), [0, 1]);
+        assert_eq!(FAILED_AT.with(|failed| failed.borrow().clone()), [0, 0, 0]);
         TILES.set(ptr::null_mut());
     }
 

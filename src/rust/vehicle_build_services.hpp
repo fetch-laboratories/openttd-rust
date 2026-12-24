@@ -37,7 +37,6 @@ static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noex
 	static const OpenTTDVehicleConstructServices services{
 		.articulated = &GetRustVehicleArticulatedServices(),
 		.new_road = VehicleConstructNewRoad,
-		.station = OpenTTDStationByTile,
 		.new_aircraft = VehicleConstructNewAircraft,
 		.aircraft_place = VehicleConstructAircraftPlace,
 	};

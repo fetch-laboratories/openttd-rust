@@ -29,15 +29,15 @@ struct OpenTTDVehicleMassServices;
  * Flight helpers accept actual Vehicle identity, with null state for disasters.
  * Station and AirportFTAClass fields cross one typed leaf per field. */
 struct OpenTTDAircraftLeaves {
-	uint64_t *(OPENTTD_RUST_CALL *airport_blocks)(const OpenTTDStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_blocks);
+	uint64_t *(OPENTTD_RUST_CALL *airport_blocks)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_blocks);
 	uint8_t (OPENTTD_RUST_CALL *airport_delta_z)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(airport_delta_z);
 	uint8_t (OPENTTD_RUST_CALL *airport_elements)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(airport_elements);
 	uint8_t (OPENTTD_RUST_CALL *airport_entry)(const void *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(airport_entry);
 	uint8_t (OPENTTD_RUST_CALL *airport_flags)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(airport_flags);
-	uint8_t (OPENTTD_RUST_CALL *airport_height)(const OpenTTDStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_height);
-	uint32_t (OPENTTD_RUST_CALL *airport_tile)(const OpenTTDStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile);
-	uint8_t (OPENTTD_RUST_CALL *airport_type)(const OpenTTDStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_type);
-	uint8_t (OPENTTD_RUST_CALL *airport_width)(const OpenTTDStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_width);
+	uint8_t (OPENTTD_RUST_CALL *airport_height)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_height);
+	uint32_t (OPENTTD_RUST_CALL *airport_tile)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile);
+	uint8_t (OPENTTD_RUST_CALL *airport_type)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_type);
+	uint8_t (OPENTTD_RUST_CALL *airport_width)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_width);
 	void (OPENTTD_RUST_CALL *copy_sprite)(OpenTTDVehicle *, OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(copy_sprite);
 	uint64_t (OPENTTD_RUST_CALL *fta_blocks)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_blocks);
 	uint8_t (OPENTTD_RUST_CALL *fta_heading)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_heading);
@@ -49,12 +49,10 @@ struct OpenTTDAircraftLeaves {
 	OpenTTDAircraftMoving (OPENTTD_RUST_CALL *moving)(const void *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(moving);
 	OpenTTDAircraftVehicle (OPENTTD_RUST_CALL *next_aircraft)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next_aircraft);
 	const void * (OPENTTD_RUST_CALL *node)(const void *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(node);
-	uint8_t (OPENTTD_RUST_CALL *rotation)(const OpenTTDStation *) noexcept OPENTTD_SERVICE_DEFAULT(rotation);
+	uint8_t (OPENTTD_RUST_CALL *rotation)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(rotation);
 	void (OPENTTD_RUST_CALL *rotor_image)(OpenTTDAircraftVehicle) noexcept OPENTTD_SERVICE_DEFAULT(rotor_image);
 	bool (OPENTTD_RUST_CALL *rotor_image_if_changed)(OpenTTDAircraftVehicle) noexcept OPENTTD_SERVICE_DEFAULT(rotor_image_if_changed);
 	const OpenTTDSharedServices *shared;
-	const OpenTTDStation *(OPENTTD_RUST_CALL *station)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(station);
-	uint8_t (OPENTTD_RUST_CALL *station_owner)(const OpenTTDStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_owner);
 	uint8_t (OPENTTD_RUST_CALL *terminal_count)(const void *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(terminal_count);
 	void (OPENTTD_RUST_CALL *truncate_cargo)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(truncate_cargo);
 	void (OPENTTD_RUST_CALL *update_rotor_image)(OpenTTDAircraftVehicle) noexcept OPENTTD_SERVICE_DEFAULT(update_rotor_image);

@@ -16,6 +16,7 @@
 //! every access. No reference to a payment or a station's list is alive across a callback, a
 //! leaf or a delivery, and each borrow of the delivery destinations is the list's only one and
 //! ends with the statement that takes it.
+use crate::base_station_base::{self, BaseStation, Station};
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
 use crate::cargopacket::CargoPacket;
@@ -28,8 +29,7 @@ use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, CargoCallbackMask};
 use crate::pool::{PoolCore, PoolRecord, RecordPool};
 use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
-use crate::station_service::LoadingStation;
-use crate::station_type::{Station, StationID};
+use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
@@ -45,10 +45,6 @@ pub struct Services {
     /// moves with the vehicle.
     pub(crate) set_payment: extern "C" fn(*mut VehicleRecord, *mut CargoPayment),
     pub(crate) shared: *const crate::services::Services,
-    /// `BaseStation::town`.
-    pub(crate) station_town: extern "C" fn(*const Station) -> *const crate::town_type::TownHandle,
-    /// The station table, for `Station::Get`.
-    pub(crate) stations: *const crate::station_service::World,
     pub(crate) subsidies: extern "C" fn() -> *const crate::subsidy::Services,
     pub(crate) vehicles: *const crate::vehicle::VehicleServices,
 }
@@ -240,7 +236,7 @@ pub(crate) fn get_transported_goods_income(
 )]
 fn deliver_goods_to_industry(
     ctx: &FinalDelivery<'_>,
-    st: LoadingStation,
+    st: *mut BaseStation,
     cargo_type: CargoType,
     num_pieces: u32,
     source: IndustryID,
@@ -254,15 +250,15 @@ fn deliver_goods_to_industry(
      */
 
     let s = ctx.services;
-    // SAFETY: The table names the immutable process-lifetime station and resolver tables.
-    let (stations, resolver) = unsafe { (&*s.stations, &*s.resolver) };
+    // SAFETY: The table names the immutable process-lifetime resolver table.
+    let resolver = unsafe { &*s.resolver };
     let mut num_pieces = num_pieces;
     let mut accepted = 0_u32;
 
     // SAFETY: The live station owner; each entry is copied before its visit, whose callbacks
     // cannot change the list.
     unsafe {
-        crate::station::for_each_industry_near(st.state, |i| {
+        crate::station::for_each_industry_near(st, |i| {
             if num_pieces == 0 {
                 return false;
             }
@@ -287,7 +283,7 @@ fn deliver_goods_to_industry(
 
             let exclusive_supplier = crate::industry::exclusive_supplier(ind);
             if exclusive_supplier != Owner::INVALID_OWNER
-                && exclusive_supplier != CompanyID::from_base((stations.station_owner)(st.base))
+                && exclusive_supplier != base_station_base::owner(st)
             {
                 return true;
             }
@@ -364,8 +360,8 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
 
     let s = ctx.services;
     // SAFETY: The table names the immutable process-lifetime tables.
-    let (stations, finance) = unsafe { (&*s.stations, &*s.finance) };
-    let st = (stations.station)(dest.base());
+    let finance = unsafe { &*s.finance };
+    let st = Station::get(ctx.shared, dest);
     let finances = crate::company::finances_if_valid(finance, company);
 
     /* Give the goods to the industry. */
@@ -384,8 +380,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
 
     /* If this cargo type is always accepted, accept all */
     // SAFETY: The station's live owner.
-    let accepted_total = if unsafe { crate::station_service::always_accepts(st.state, cargo_type) }
-    {
+    let accepted_total = if unsafe { crate::station_service::always_accepts(st, cargo_type) } {
         num_pieces as u32
     } else {
         accepted_ind
@@ -394,7 +389,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
     /* Update station statistics */
     if accepted_total > 0 {
         // SAFETY: As above.
-        unsafe { crate::station_service::record_delivery(st.state, cargo_type) };
+        unsafe { crate::station_service::record_delivery(st, cargo_type) };
     }
 
     /* Update company statistics */
@@ -403,7 +398,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
 
     /* Increase town's counter for town effects */
     let cs = crate::cargotype::cargo_spec_get(cargo_type);
-    let town = (ctx.shared.town_owner)((s.station_town)(st.native));
+    let town = (ctx.shared.town_owner)(base_station_base::town(st));
     // SAFETY: The station's live town.
     unsafe { crate::town::add_received(town, cs.town_acceptance_effect(), accepted_total) };
 
@@ -425,7 +420,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
     /* Modify profit if a subsidy is in effect */
     // SAFETY: The immutable process-lifetime subsidy table.
     let subsidies = unsafe { &*(s.subsidies)() };
-    if subsidies.check_subsidised(cargo_type, company, src, || st.state) {
+    if subsidies.check_subsidised(cargo_type, company, src, || st) {
         profit = match (subsidies.multiplier)() {
             0 => profit.saturating_add(profit >> 1),
             1 => profit.saturating_mul(2),
@@ -757,8 +752,6 @@ crate::abi::layouts! {
         resolver,
         set_payment,
         shared,
-        station_town,
-        stations,
         subsidies,
         vehicles,
     };

@@ -3,6 +3,7 @@
 //! resolves an ID.
 use super::founding::FoundingServices;
 use super::{Engine, State, TownAction, TownActions, TownID, TownRef, engine};
+use crate::base_station_base::{self, BaseStation, Station, Waypoint};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, CompanyMask, Owner};
 use crate::error::{WarningLevel, show_error_message};
@@ -16,8 +17,7 @@ use crate::script_event_types::ScriptEvent;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
 use crate::services_assert::native_check;
 use crate::slope_func::is_steep_slope;
-use crate::station::BaseStation;
-use crate::station::Station;
+use crate::station_type::StationFacility;
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::EncodedString;
 use crate::strings_type::StringParameterData::{self, Integer};
@@ -38,16 +38,6 @@ use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
 use std::cell::OnceCell;
 #[repr(C)]
-pub struct Relation {
-    pub next: u32,
-    pub town: *const TownHandle,
-}
-#[repr(C)]
-pub struct StationCursor {
-    pub shell: *mut BaseStation,
-    pub next: u32,
-}
-#[repr(C)]
 pub struct CommandServices {
     pub founding: *const FoundingServices,
     pub rail: *const crate::services::RailMapServices,
@@ -59,16 +49,9 @@ pub struct CommandServices {
     pub bribe: extern "C" fn() -> bool,
     pub invalidate_view: extern "C" fn(u16),
     pub clock: *const crate::timer_game_common::ClockServices,
-    pub next_station: extern "C" fn(u32) -> StationCursor,
-    pub station_town: extern "C" fn(*mut BaseStation) -> *const TownHandle,
-    pub station_owner: extern "C" fn(*const BaseStation) -> u8,
-    pub station_airport: extern "C" fn(*const Station) -> bool,
     pub airport_type: extern "C" fn(*const BaseStation) -> u8,
     pub airport_tile: extern "C" fn(*const BaseStation) -> u32,
-    pub station_activity_owner:
-        extern "C" fn(*const Station) -> *const crate::station_service::Service,
     pub local_company: extern "C" fn() -> bool,
-    pub next_waypoint: extern "C" fn(u32) -> Relation,
     pub remove_town_sign: extern "C" fn(*mut TownHandle),
     pub delete_town: extern "C" fn(*mut TownHandle),
     pub cleaning_pool: extern "C" fn() -> bool,
@@ -438,21 +421,11 @@ impl<'a> Commands<'a> {
                 (*t.state).simulation.unwanted[usize::from(company.base())] = 6;
             }
             // Set all close by station ratings to 0.
-            let mut from = 0;
-            loop {
-                let st = (self.s.next_station)(from);
-                if st.shell.is_null() {
-                    break;
-                }
-                from = st.next;
-                if (self.s.station_town)(st.shell) == t.shell
-                    && CompanyID::from_base((self.s.station_owner)(st.shell)) == company
+            for st in Station::iterate(self.shared) {
+                if base_station_base::town(st) == t.shell && base_station_base::owner(st) == company
                 {
-                    let owner = (self.s.station_activity_owner)(st.shell.cast());
-                    // SAFETY: Station stays live; its canonical Rust owner owns all 64 cargo slots.
-                    unsafe {
-                        crate::station_service::clear_ratings(owner.cast_mut());
-                    }
+                    // SAFETY: The live station, whose record holds all 64 cargo slots.
+                    unsafe { crate::station_service::clear_ratings(st) };
                 }
             }
             // Only show error message to the executing player. All errors are handled
@@ -558,17 +531,11 @@ impl<'a> Commands<'a> {
     /// Delete a town (`CmdDeleteTown`, scenario editor or worldgen only).
     fn delete_town(&self, out: *mut CommandCost, flags: DoCommandFlags, t: TownRef) {
         // Stations refer to towns.
-        let mut from = 0;
-        loop {
-            let st = (self.s.next_station)(from);
-            if st.shell.is_null() {
-                break;
-            }
-            from = st.next;
-            if (self.s.station_town)(st.shell) == t.shell {
+        for st in Station::iterate(self.shared) {
+            if base_station_base::town(st) == t.shell {
                 // Non-oil rig stations are always a problem.
-                if !(self.s.station_airport)(st.shell.cast())
-                    || (self.s.airport_type)(st.shell)
+                if !base_station_base::facilities(st).test(StationFacility::Airport)
+                    || (self.s.airport_type)(st)
                         != crate::airport::AirportTypes::AT_OILRIG.to_underlying()
                 {
                     self.error(out);
@@ -576,24 +543,14 @@ impl<'a> Commands<'a> {
                 }
                 w::hit(w::TOWN_COMMAND_DELETE_OILRIG);
                 // We can only automatically delete oil rigs *if* there's no vehicle on them.
-                if !self.clear(
-                    out,
-                    TileIndex::from_base((self.s.airport_tile)(st.shell)),
-                    flags,
-                ) {
+                if !self.clear(out, TileIndex::from_base((self.s.airport_tile)(st)), flags) {
                     return;
                 }
             }
         }
         // Waypoints refer to towns.
-        from = 0;
-        loop {
-            let wp = (self.s.next_waypoint)(from);
-            if wp.next == u32::MAX {
-                break;
-            }
-            from = wp.next;
-            if wp.town == t.shell {
+        for wp in Waypoint::iterate(self.shared) {
+            if base_station_base::town(wp) == t.shell {
                 self.error(out);
                 return;
             }
@@ -1288,14 +1245,6 @@ unsafe fn town_post_destructor(s: &CommandServices) {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDTownStationCursor" ["probe"] => crate::town::commands::StationCursor {
-        shell,
-        next,
-    };
-    "OpenTTDTownPoolRelation" ["probe"] => crate::town::commands::Relation {
-        next,
-        town,
-    };
     "OpenTTDTownCommandServices" ["probe"] => crate::town::commands::CommandServices {
         founding,
         rail,
@@ -1307,15 +1256,9 @@ crate::abi::layouts! {
         bribe,
         invalidate_view,
         clock,
-        next_station,
-        station_town,
-        station_owner,
-        station_airport,
         airport_type,
         airport_tile,
-        station_activity_owner,
         local_company,
-        next_waypoint,
         remove_town_sign,
         delete_town,
         cleaning_pool,

@@ -1,21 +1,16 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Station simulation index. All accesses hold the game-state mutex. Coordinate
 //! readers and radius visitors cannot mutate this index; no tree borrow spans
-//! presentation reentry from the qualified native `BaseStation::MoveSign`.
+//! the native sign update that `BaseStation::MoveSign` ends with.
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-use super::{BaseStation, CatchmentServices};
-use crate::base_station_base;
-use crate::company_type::{CompanyID, Owner};
+use crate::base_station_base::{self, BaseStation, Station};
+use crate::company_type::Owner;
 use crate::tile_type::TileIndex;
 use crate::{game_state::GameState, kdtree::Kdtree, services::Services, station_type::StationID};
 static TREE: GameState<Kdtree<StationID>> = GameState::new(Kdtree::new());
-fn table(s: &Services) -> &CatchmentServices {
-    unsafe { &*(s.station_catchment)() }
-}
 /// `Kdtree_StationXYFunc`: the sign tile's X or Y coordinate.
-fn coordinate(c: &CatchmentServices, map: crate::map_func::Map, id: StationID, dim: usize) -> u16 {
-    // SAFETY: The catchment table's shared services live for the process.
-    let tile = base_station_base::xy((unsafe { &*c.shared }.base_station)(id.base()));
+fn coordinate(s: &Services, map: crate::map_func::Map, id: StationID, dim: usize) -> u16 {
+    let tile = base_station_base::xy(BaseStation::get(s, id));
     if dim == 0 {
         map.tile_x(tile) as u16
     } else {
@@ -25,41 +20,30 @@ fn coordinate(c: &CatchmentServices, map: crate::map_func::Map, id: StationID, d
 /// `RebuildStationKdtree`: rebuild the station index from every station in
 /// pool order.
 pub(crate) fn rebuild_station_kdtree(s: &Services) {
-    let c = table(s);
     let map = s.map();
-    let mut st = (c.next_station)(u32::from(StationID::Begin.base()));
-    let ids = std::iter::from_fn(|| {
-        if st.is_null() {
-            return None;
-        }
-        let id = (c.id)(st);
-        st = (c.next_station)(u32::from(id.base()) + 1);
-        Some(id)
-    });
+    let ids = Station::iterate(s).map(|st| base_station_base::index(st));
     unsafe {
-        (*TREE.get()).build(ids, &|id, dim| coordinate(c, map, id, dim), &|keys| {
+        (*TREE.get()).build(ids, &|id, dim| coordinate(s, map, id, dim), &|keys| {
             crate::kdtree::native_split(s, keys)
         });
     }
 }
 /// `_station_kdtree.Insert(st->index)`.
 pub(crate) fn insert(s: &Services, st: *mut BaseStation) {
-    let c = table(s);
     let map = s.map();
     unsafe {
         (*TREE.get()).insert(
-            (c.id)(st),
-            &|id, dim| coordinate(c, map, id, dim),
+            base_station_base::index(st),
+            &|id, dim| coordinate(s, map, id, dim),
             &|keys| crate::kdtree::native_split(s, keys),
         );
     }
 }
 /// `_station_kdtree.Remove(id)`.
 pub(crate) fn remove(s: &Services, id: StationID) {
-    let c = table(s);
     let map = s.map();
     unsafe {
-        (*TREE.get()).remove(id, &|id, dim| coordinate(c, map, id, dim), &|keys| {
+        (*TREE.get()).remove(id, &|id, dim| coordinate(s, map, id, dim), &|keys| {
             crate::kdtree::native_split(s, keys)
         });
     }
@@ -72,7 +56,6 @@ pub(crate) fn for_all_stations_radius(
     radius: u32,
     mut func: impl FnMut(*mut BaseStation),
 ) {
-    let c = table(s);
     let map = s.map();
     // Native unsigned arithmetic converts to int before clipping, then narrows to u16.
     let bounds = |v: u32, size: u32| {
@@ -90,26 +73,32 @@ pub(crate) fn for_all_stations_radius(
         (*TREE.get()).contained(
             [x[0], y[0]],
             [x[1], y[1]],
-            &|id, dim| coordinate(c, map, id, dim),
-            |id| func((c.station_if_valid)(id)),
+            &|id, dim| coordinate(s, map, id, dim),
+            |id| func(Station::get_if_valid(s, id)),
         );
     }
 }
-/// `Station::MoveSign`, dispatching a waypoint to `Waypoint::MoveSign`.
+/// `BaseStation::MoveSign`: set the sign's tile and update its position on the map.
+#[expect(unsafe_code, reason = "borrows the process-lifetime command table")]
+fn base_station_move_sign(s: &Services, st: *mut BaseStation, new_xy: TileIndex) {
+    base_station_base::set_xy(st, new_xy);
+    // SAFETY: The shared table returns the process-lifetime station command table.
+    (unsafe { &*(s.station_commands)() }.virtual_coord)(st);
+}
+/// `Station::MoveSign`, dispatching a waypoint to `Waypoint::MoveSign`: both return when the
+/// sign does not move, and only a station is in the index.
 pub(crate) fn station_move_sign(s: &Services, st: *mut BaseStation, new_xy: TileIndex) {
-    let commands = unsafe { &*(s.station_commands)() };
-    let c = table(s);
-    let station = unsafe { &*commands.station };
-    // The virtual `MoveSign` of a waypoint.
-    if !(station.is_station)(st) {
-        (commands.waypoint_move_sign)(st, new_xy.base());
-        return;
-    }
     if base_station_base::xy(st) == new_xy {
         return;
     }
-    remove(s, (c.id)(st));
-    (commands.base_move_sign)(st, new_xy.base());
+    // The virtual `MoveSign` of a waypoint.
+    if !Station::is_expected(st) {
+        base_station_move_sign(s, st, new_xy);
+        return;
+    }
+    let id = base_station_base::index(st);
+    remove(s, id);
+    base_station_move_sign(s, st, new_xy);
     insert(s, st);
 }
 /// `ModifyStationRatingAround`: forcibly modify station ratings near a given
@@ -122,16 +111,13 @@ pub(crate) fn modify_station_rating_around(
     amount: i32,
     radius: u32,
 ) {
-    let c = table(s);
-    let commands = unsafe { &*(s.station_commands)() };
-    let station = unsafe { &*commands.station };
     let map = s.map();
     for_all_stations_radius(s, tile, radius, |st| {
-        if CompanyID::from_base((station.station_owner)(st)) == owner
+        if base_station_base::owner(st) == owner
             && map.distance_manhattan(tile, base_station_base::xy(st)) <= radius
         {
             unsafe {
-                crate::station_service::modify_rating((c.owner)(st), amount);
+                crate::station_service::modify_rating(st, amount);
             }
         }
     });

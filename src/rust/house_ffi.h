@@ -13,8 +13,6 @@
 #include <cstdint>
 /* Lean header: the standalone town protocol fixture includes it without game headers. */
 struct Town;
-struct Station;
-using OpenTTDStation = Station;
 struct OpenTTDCommandServices;
 
 /** Narrow observations, acquired only at the phase that uses these fields. */

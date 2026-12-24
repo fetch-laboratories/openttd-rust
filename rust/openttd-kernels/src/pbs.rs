@@ -10,6 +10,7 @@
 //! in C++. No world reference survives a call.
 // The `switch` cases keep the original's `if` inside each `case`.
 #![allow(unsafe_code, clippy::collapsible_match)]
+use crate::base_station_base::BaseStation;
 use crate::bitmath_func::{has_bit, kill_first_bit_u16};
 use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
@@ -46,7 +47,6 @@ pub struct PbsServices {
     pub try_track: extern "C" fn(u32, u8) -> bool,
     pub unreserve_track: extern "C" fn(u32, u8) -> (),
     pub show_reservation: extern "C" fn() -> bool,
-    pub station: extern "C" fn(u32) -> *mut crate::station::BaseStation,
 
     pub read_train_on_res: extern "C" fn(*const TrainOutput) -> Handle,
     pub write_train_on_res: extern "C" fn(*mut TrainOutput, Handle),
@@ -277,7 +277,7 @@ impl<'a> Pbs<'a> {
                 if w.has_station_rail(tile) && !w.has_station_reservation(tile) {
                     w.set_rail_station_reservation(tile, true);
                     if trigger_stations {
-                        let st = (self.0.station)(tile.base());
+                        let st = BaseStation::get_by_tile(&w, tile);
                         // The PBS comparison probe interposes these two exports
                         // (`tools/simulation/rails.py`'s `pbs_interpose`); the probe
                         // leaves with `tools/simulation/pbs-console.cpp` (#656).
@@ -959,7 +959,6 @@ crate::abi::layouts! {
         try_track,
         unreserve_track,
         show_reservation,
-        station,
 
         read_train_on_res,
         write_train_on_res,

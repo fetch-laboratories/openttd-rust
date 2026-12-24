@@ -212,8 +212,8 @@ static ScriptOrder::OrderPosition RealOrderPositionToScriptOrderPosition(Vehicle
 
 		case OT_GOTO_STATION: {
 			const Station *st = ::Station::Get(order->GetDestination().ToStationID());
-			if (st->train_station.tile != INVALID_TILE) {
-				for (TileIndex t : st->train_station) {
+			if (st->Record().train_station.tile != INVALID_TILE) {
+				for (TileIndex t : st->Record().train_station) {
 					if (st->TileBelongsToRailStation(t)) return t;
 				}
 			} else if (st->ship_station.tile != INVALID_TILE) {
@@ -234,8 +234,8 @@ static ScriptOrder::OrderPosition RealOrderPositionToScriptOrderPosition(Vehicle
 
 		case OT_GOTO_WAYPOINT: {
 			const Waypoint *wp = ::Waypoint::Get(order->GetDestination().ToStationID());
-			if (wp->train_station.tile != INVALID_TILE) {
-				for (TileIndex t : wp->train_station) {
+			if (wp->Record().train_station.tile != INVALID_TILE) {
+				for (TileIndex t : wp->Record().train_station) {
 					if (wp->TileBelongsToRailStation(t)) return t;
 				}
 			} else if (wp->road_waypoint_area.tile != INVALID_TILE) {
@@ -244,7 +244,7 @@ static ScriptOrder::OrderPosition RealOrderPositionToScriptOrderPosition(Vehicle
 				}
 			}
 			/* If the waypoint has no rail or road waypoint tiles, it must have a buoy */
-			return wp->xy;
+			return wp->Record().xy;
 		}
 		default:               return INVALID_TILE;
 	}

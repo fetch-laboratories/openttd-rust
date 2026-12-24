@@ -43,6 +43,7 @@ uint8_t openttd_rust_afterload_make_objects(const OpenTTDSharedServices *);
 void openttd_rust_afterload_depot_build_dates();
 void openttd_rust_afterload_depot_indices(const OpenTTDOrdersLeaves *);
 void openttd_rust_afterload_depot_names(const OpenTTDSharedServices *);
+void openttd_rust_afterload_waypoint_names(const OpenTTDSharedServices *);
 void openttd_rust_afterload_move_height_level(const OpenTTDSharedServices *);
 void openttd_rust_afterload_non_flooding_water(const OpenTTDSharedServices *);
 void openttd_rust_afterload_object_bits(const OpenTTDSharedServices *);

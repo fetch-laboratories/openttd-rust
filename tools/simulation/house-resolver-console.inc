@@ -12,6 +12,7 @@ extern TileIndex _cur_tileloop_tile;
 #include "newgrf_house.h"
 #include "grf-file-fixture.hpp"
 #include "house-spec-fixture.hpp"
+#include "vehicle-record-fixture.hpp"
 #include "newgrf_town.h"
 #include "station_map.h"
 extern void RebuildTownCaches();
@@ -192,15 +193,15 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 		saved.push_back({near, raw.type(), raw.height(), raw.m1(), raw.m3(), raw.m4(), raw.m5(), raw.m6(), raw.m7(), raw.m2(), raw.m8()});
 		Station *station = new Station(near);
 #ifdef WITH_RUST
-	openttd_test_station_insert(&GetRustSharedServices(), station);
+	openttd_test_station_insert(&GetRustSharedServices(), &station->Record());
 #else
 	_station_kdtree.Insert(station->index);
 #endif
-	station->town = town; station->owner = OWNER_NONE;
+	FIXTURE_FIELD(station, town) = town; FIXTURE_FIELD(station, owner) = OWNER_NONE;
 		station->goods[cargo].status = GoodsEntry::States{states[stations.size()]};
-		station->rect.BeforeAddTile(near, StationRect::ADD_FORCE);
+		FIXTURE_FIELD(station, rect).BeforeAddTile(near, StationRect::ADD_FORCE);
 		MakeRailStation(near, OWNER_NONE, station->index, AXIS_X, 0, RAILTYPE_RAIL);
-		station->train_station = TileArea(near, 1, 1); station->facilities.Set(StationFacility::Train);
+		FIXTURE_FIELD(station, train_station) = TileArea(near, 1, 1); FIXTURE_FIELD(station, facilities).Set(StationFacility::Train);
 		stations.push_back(station);
 	}
 	require(stations.size() == states.size());

@@ -410,12 +410,17 @@ mod pool {
         static DELETES: Cell<bool> = const { Cell::new(true) };
         /// Whether deleting a vehicle keeps its record and owner allocated.
         static KEEPS_RECORDS: Cell<bool> = const { Cell::new(false) };
+        /// The station pool of the next pass.
+        static STATION_POOL: Cell<*const *const crate::pool::PoolDescriptor> =
+            const { Cell::new(crate::test_tables::NO_STATIONS) };
     }
     /// `CallVehicleTicks`'s observable steps before its vehicle loop ends.
     #[derive(Debug, PartialEq, Eq)]
     enum Step {
         Framerate(Effect),
-        Stations,
+        /// The `load_unload_ticks` of the vehicle at ID 0 when the economy measurer began
+        /// or ended.
+        LoadUnloadTicks(u16),
         /// An effect's procedure read its sprite.
         Tick(usize),
         /// `delete v` of an expired effect, with its owner's `animation_state` and its
@@ -432,6 +437,20 @@ mod pool {
     }
     fn record_framerate(effect: Effect) {
         STEPS.with(|s| s.borrow_mut().push(Step::Framerate(effect)));
+    }
+    /// `record_framerate`, and at either end of the economy measurer the countdown of the
+    /// vehicle at ID 0.
+    fn record_framerate_and_countdown(effect: Effect) {
+        let economy = matches!(
+            effect,
+            Effect::MeasurerBegin(PerformanceElement::PFE_GL_ECONOMY)
+                | Effect::MeasurerEnd(PerformanceElement::PFE_GL_ECONOMY)
+        );
+        record_framerate(effect);
+        if economy {
+            let ticks = VehicleRef::of(record(0)).load_unload_ticks();
+            STEPS.with(|s| s.borrow_mut().push(Step::LoadUnloadTicks(ticks)));
+        }
     }
     /// `record_framerate`, and at a scope's end the tick count of the vehicle at ID 1.
     #[expect(
@@ -680,9 +699,17 @@ mod pool {
         destroy: destroy_effect,
         first_sprite,
         newgrf: resolver,
+        record_from_shell,
         write_first_sprite: crate::test_tables::noop2,
         ..VEHICLE
     };
+    #[expect(unsafe_code, reason = "reads Shell::index of a live shell")]
+    extern "C" fn record_from_shell(
+        shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
+    ) -> *mut VehicleRecord {
+        // SAFETY: The station's queue holds this test's live shells.
+        record(unsafe { (*shell.cast::<Shell>()).index })
+    }
     #[expect(
         unsafe_code,
         reason = "reads Shell::index through the live VehicleRecord's shell pointer"
@@ -772,11 +799,6 @@ mod pool {
             expire(GROWTH.get());
         }
     }
-    /// `Station::Iterate()` over no stations, marking the iteration.
-    extern "C" fn mark_stations(_: *mut c_void, _: crate::services::StationVisitor) {
-        STEPS.with(|s| s.borrow_mut().push(Step::Stations));
-    }
-
     /// Run `CallVehicleTicks` (outside normal play: no day work) over the effects' tables. It
     /// clears and drains the process-wide pending map, so it holds that map's test lock.
     fn run_ticks() {
@@ -794,7 +816,15 @@ mod pool {
         };
         let _guard = crate::fleet::pending::TEST_LOCK.lock().unwrap();
         let mut shared = crate::services::fixture(null_mut(), crate::test_tables::const_default1);
-        shared.for_each_station = mark_stations;
+        shared.station_pool = STATION_POOL.get();
+        let station = crate::station_service::World {
+            shared: &raw const shared,
+            ..crate::test_tables::STATION_WORLD
+        };
+        let loading = crate::station_service::Loading {
+            vehicle,
+            ..crate::test_tables::STATION_LOADING
+        };
         let descriptor = view().cast_const();
         let mut scheduler = SchedulerServices::TEST_TABLE;
         scheduler.pool = &raw const descriptor;
@@ -809,8 +839,11 @@ mod pool {
         group.shared = &raw const shared;
         let tables = Tables {
             group: &raw const group,
+            loading: &raw const loading,
             scheduler: &raw const scheduler,
+            station: &raw const station,
             transaction: &raw const transaction,
+            visits: &crate::test_tables::VISITS,
             ..super::post_tick::null_tables()
         };
         // SAFETY: The tables and the pool outlive the synchronous pass.
@@ -899,19 +932,29 @@ mod pool {
     }
 
     /// `CallVehicleTicks` (`vehicle.cpp:961-969`): the economy measurer spans the station
-    /// iteration, then the four vehicle accumulators reset, all before the first `Tick`.
+    /// iteration, in which the vehicle loading at the one station counts down from 2 to 1, so
+    /// nothing loads; then the four vehicle accumulators reset, all before the first `Tick`.
     #[test]
     fn station_loading_is_timed_and_accumulators_reset_before_ticks() {
         use PerformanceElement as E;
         let _pool = new_pool();
         GROWTH.set(usize::MAX);
         MUTATE.set(false);
-        new_vehicle(0);
+        let shell = new_vehicle(0);
+        VehicleRef::of(record(0)).set_load_unload_ticks(2);
+        let (stations, _) = crate::test_kit::TestStations::one(
+            crate::station_type::StationID::from_base(5),
+            |st| {
+                crate::station_service::fixture::queue(st, shell.cast());
+            },
+        );
+        STATION_POOL.set(stations);
         STEPS.with(|s| s.borrow_mut().clear());
         SPRITE.set(ordered_visit);
         framerate::take();
-        framerate::observe(Some(record_framerate));
+        framerate::observe(Some(record_framerate_and_countdown));
         run_ticks();
+        STATION_POOL.set(crate::test_tables::NO_STATIONS);
         framerate::observe(None);
         clean();
         let steps = STEPS.with(|s| std::mem::take(&mut *s.borrow_mut()));
@@ -919,8 +962,9 @@ mod pool {
             steps,
             [
                 Step::Framerate(Effect::MeasurerBegin(E::PFE_GL_ECONOMY)),
-                Step::Stations,
+                Step::LoadUnloadTicks(2),
                 Step::Framerate(Effect::MeasurerEnd(E::PFE_GL_ECONOMY)),
+                Step::LoadUnloadTicks(1),
                 Step::Framerate(Effect::AccumulatorReset(E::PFE_GL_TRAINS)),
                 Step::Framerate(Effect::AccumulatorReset(E::PFE_GL_ROADVEHS)),
                 Step::Framerate(Effect::AccumulatorReset(E::PFE_GL_SHIPS)),
@@ -1082,7 +1126,7 @@ mod pool {
         );
         let steps = STEPS.with(|s| std::mem::take(&mut *s.borrow_mut()));
         assert_eq!(
-            steps[7..],
+            steps[6..],
             [
                 Step::Tick(0),
                 Step::Destroy {

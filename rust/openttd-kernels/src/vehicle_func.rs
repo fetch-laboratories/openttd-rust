@@ -9,6 +9,7 @@
 //! The loops keep the native iterators' lifetime contract: a visitor may reenter owners but
 //! cannot delete the current shell, and no owner reference spans a visitor.
 use crate::airport::AirportFTAClassFlag;
+use crate::base_station_base::{self, BaseStation};
 use crate::company::CompanyRef;
 use crate::company_type::CompanyID;
 use crate::engine_type::{AircraftSubTypeBits, EngineID};
@@ -70,7 +71,7 @@ pub(crate) fn get_free_unit_number(s: &crate::services::Services, r#type: Vehicl
 /// the facilities is available.
 pub(crate) fn can_engine_use_station(
     engine_type: EngineID,
-    st: *const crate::station::BaseStation,
+    st: *const BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> bool {
     let e = crate::engine_capabilities::get_if_valid(s.capabilities(), engine_type);
@@ -79,22 +80,22 @@ pub(crate) fn can_engine_use_station(
     let e = e.map_or(std::ptr::null(), |e| e.0.as_ptr().cast_const());
 
     match EngineRef::of(e).r#type() {
-        VehicleType::VEH_TRAIN => s.commands().facilities(st).test(StationFacility::Train),
+        VehicleType::VEH_TRAIN => base_station_base::facilities(st).test(StationFacility::Train),
 
         VehicleType::VEH_ROAD => {
             // For road vehicles we need the vehicle to know whether it can actually
             // use the station, but if it doesn't have facilities for RVs it is
             // certainly not possible that the station can be used.
-            s.commands().facilities(st).any(
+            base_station_base::facilities(st).any(
                 StationFacilities::from_element(StationFacility::BusStop)
                     .with(StationFacilities::from_element(StationFacility::TruckStop)),
             )
         }
 
-        VehicleType::VEH_SHIP => s.commands().facilities(st).test(StationFacility::Dock),
+        VehicleType::VEH_SHIP => base_station_base::facilities(st).test(StationFacility::Dock),
 
         VehicleType::VEH_AIRCRAFT => {
-            s.commands().facilities(st).test(StationFacility::Airport) && {
+            base_station_base::facilities(st).test(StationFacility::Airport) && {
                 // `GetFTA()`, then the flag the engine selects, then its test.
                 let fta = crate::station_base::station_airport_get_fta(st.cast_mut(), s);
                 let flag = if EngineRef::of(e).aircraft_veh_info().subtype()
@@ -117,7 +118,7 @@ pub(crate) fn can_engine_use_station(
 /// used by the given vehicle?
 pub(crate) fn can_vehicle_use_station(
     v: VehicleRef,
-    st: *const crate::station::BaseStation,
+    st: *const BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> bool {
     if v.r#type() == VehicleType::VEH_ROAD {

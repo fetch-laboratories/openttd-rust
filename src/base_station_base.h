@@ -11,6 +11,7 @@
 #define BASE_STATION_BASE_H
 
 #include "core/pool_type.hpp"
+#include "rust/pool.hpp"
 #include "command_type.h"
 #include "viewport_type.h"
 #include "station_map.h"
@@ -18,7 +19,7 @@
 #include "rust/station_service_ffi.h"
 #include "rust/station_catchment_ffi.h"
 
-typedef Pool<BaseStation, StationID, 32> StationPool;
+using StationPool = RustPool<BaseStation, StationID, 32>;
 extern StationPool _station_pool;
 
 template <typename T>
@@ -48,25 +49,28 @@ struct StationRect : public Rect {
 	CommandCost BeforeAddRect(TileIndex tile, int w, int h, StationRectMode mode);
 };
 
-/** Base class for all station-ish types */
+#include "abi-record-base_station.h"
+
+/**
+ * Base class for all station-ish types.
+ * The members Rust reads or writes are its record's (`base_station_base.rs`), which this owns.
+ */
 struct BaseStation : StationPool::PoolItem<&_station_pool> {
-	TileIndex xy = INVALID_TILE; ///< Base tile of the station
+	RustPoolRecord<StationPool, BaseStation, OpenTTDBaseStation, &openttd_rust_base_station_delete> record; ///< The record, bound at #index; it outlives every other member.
+
+	/** The shared members, read and written in place. */
+	OpenTTDBaseStation &Record() { return *this->record; }
+	const OpenTTDBaseStation &Record() const { return *this->record; }
+
 	TrackedViewportSign sign{}; ///< NOSAVE: Dimensions of sign
-	std::unique_ptr<OpenTTDStationService, decltype(&openttd_rust_station_service_destroy)> rust_service{openttd_rust_station_service_new(), openttd_rust_station_service_destroy};
-	uint8_t &delete_ctr = openttd_rust_station_service_fields(this->rust_service.get())->delete_ctr;
 
 	std::string name{}; ///< Custom name
-	StringID string_id = INVALID_STRING_ID; ///< Default name (town area) of station
 	mutable std::string cached_name; ///< NOSAVE: Cache of the resolved name of the station, if not using a custom name
 
-	Town *town = nullptr; ///< The town this station is associated with
-	Owner owner = INVALID_OWNER; ///< The owner of this station
-	StationFacilities facilities{}; ///< The facilities that this station has
 
 	std::vector<SpecMapping<StationSpec>> speclist{}; ///< List of rail station specs of this station.
 	std::vector<SpecMapping<RoadStopSpec>> roadstop_speclist{}; ///< List of road stop specs of this station
 
-	TimerGameCalendar::Date build_date{}; ///< Date of construction
 
 	uint16_t random_bits = 0; ///< Random bits assigned to this station
 	StationRandomTriggers waiting_random_triggers; ///< Waiting triggers (NewGRF), shared by all station parts/tiles, road stops, ... essentially useless and broken by design.
@@ -75,8 +79,6 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 	CargoTypes cached_cargo_triggers{}; ///< NOSAVE: Combined cargo trigger bitmask
 	CargoTypes cached_roadstop_cargo_triggers{}; ///< NOSAVE: Combined cargo trigger bitmask for road stops
 
-	TileArea train_station{INVALID_TILE, 0, 0}; ///< Tile area the train 'station' part covers
-	StationRect &rect = *reinterpret_cast<StationRect *>(openttd_rust_station_rect(this->rust_service.get()));
 
 	std::vector<RoadStopTileData> custom_roadstop_tile_data{}; ///< List of custom road stop tile data
 
@@ -84,7 +86,7 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 	 * Initialize the base station.
 	 * @param tile The location of the station sign
 	 */
-	BaseStation(TileIndex tile) : xy(tile) {}
+	BaseStation(TileIndex tile);
 
 	virtual ~BaseStation();
 
@@ -116,20 +118,6 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 		return this->cached_name;
 	}
 
-	virtual void MoveSign(TileIndex new_xy)
-	{
-		this->xy = new_xy;
-		this->UpdateVirtCoord();
-	}
-
-	/**
-	 * Get the tile area for a given station type.
-	 * @param type the type of the area
-	 * @return The tile area.
-	 */
-	virtual TileArea GetTileArea(StationType type) const = 0;
-
-
 	/**
 	 * Get the base station belonging to a specific tile.
 	 * @param tile The tile to get the base station from.
@@ -148,7 +136,7 @@ struct BaseStation : StationPool::PoolItem<&_station_pool> {
 	 */
 	inline bool IsInUse() const
 	{
-		return this->facilities.Any({StationFacility::Train, StationFacility::TruckStop, StationFacility::BusStop, StationFacility::Airport, StationFacility::Dock});
+		return this->Record().facilities.Any({StationFacility::Train, StationFacility::TruckStop, StationFacility::BusStop, StationFacility::Airport, StationFacility::Dock});
 	}
 
 	inline uint8_t GetRoadStopRandomBits(TileIndex tile) const
@@ -182,6 +170,13 @@ private:
 };
 
 /**
+ * The record of a station that may not exist.
+ * @param st The station, or nullptr.
+ * @return Its record, or nullptr.
+ */
+inline OpenTTDBaseStation *StationRecordOrNull(BaseStation *st) { return st == nullptr ? nullptr : &st->Record(); }
+
+/**
  * Class defining several overloaded accessors so we don't
  * have to cast base stations that often
  */
@@ -196,7 +191,7 @@ struct SpecializedStation : public BaseStation {
 	inline SpecializedStation(TileIndex tile) :
 			BaseStation(tile)
 	{
-		this->facilities = EXPECTED_FACIL;
+		this->Record().facilities = EXPECTED_FACIL;
 	}
 
 	/**
@@ -206,7 +201,7 @@ struct SpecializedStation : public BaseStation {
 	 */
 	static inline bool IsExpected(const BaseStation *st)
 	{
-		return st->facilities.Test(StationFacility::Waypoint) == Tis_waypoint;
+		return st->Record().facilities.Test(StationFacility::Waypoint) == Tis_waypoint;
 	}
 
 	/**
@@ -257,6 +252,9 @@ struct SpecializedStation : public BaseStation {
 		assert(IsExpected(st));
 		return (T *)st;
 	}
+
+	/** The shell of a station record, with type checking. */
+	static inline T *From(OpenTTDBaseStation *st) { return From(st->shell); }
 
 	/**
 	 * Converts a const BaseStation to const SpecializedStation with type checking.

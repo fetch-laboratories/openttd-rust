@@ -70,17 +70,19 @@ static OpenTTDAircraftLeaves AircraftTestLeaves(OpenTTDVehicleServices &vehicle,
 	runtime.vehicles = &vehicle;
 	auto &commands = AircraftTestAirportCommands(); commands = OpenTTDStationCommandServices{};
 	auto &world = AircraftTestAirportWorld(); world = OpenTTDStationServices{};
-	world.facilities = [](OpenTTDBaseStation *) noexcept { return uint8_t{8}; };
+	/* No station until the fixture puts one in the pool, with an airport among its facilities. */
+	static FixtureStationPool no_stations;
+	shared.station_pool = &no_stations.address;
 	static OpenTTDAircraftLeaves airport_flags{};
 	airport_flags.airport_flags = [](const void *) noexcept { return uint8_t{3}; };
 	commands.aircraft = &airport_flags;
 	commands.station = &world;
-	commands.airport_tile = [](const BaseStation *) noexcept { return uint32_t{7}; };
-	commands.airport_type = [](const BaseStation *) noexcept { return uint8_t{0}; };
+	commands.airport_tile = [](const OpenTTDBaseStation *) noexcept { return uint32_t{7}; };
+	commands.airport_type = [](const OpenTTDBaseStation *) noexcept { return uint8_t{0}; };
 	shared.station_commands = []() noexcept -> const OpenTTDStationCommandServices * { return &AircraftTestAirportCommands(); };
 
-	leaves.airport_tile = [](const OpenTTDStation *) noexcept { return uint32_t{7}; };
-	leaves.airport_type = [](const OpenTTDStation *) noexcept { return uint8_t{0}; };
+	leaves.airport_tile = [](const OpenTTDBaseStation *) noexcept { return uint32_t{7}; };
+	leaves.airport_type = [](const OpenTTDBaseStation *) noexcept { return uint8_t{0}; };
 	openttd_rust_airport_exchange(&runtime);
 	return leaves;
 }

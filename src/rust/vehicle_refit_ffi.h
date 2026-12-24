@@ -32,7 +32,6 @@ struct OpenTTDVehicleBuildResult { uint32_t id; OpenTTDVehicleRefitCapacity capa
 struct OpenTTDVehicleConstructServices {
 	const OpenTTDVehicleArticulatedServices *articulated;
 	void *(*new_road)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_road);
-	const OpenTTDStation *(*station)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(station);
 	void *(*new_aircraft)() noexcept OPENTTD_SERVICE_DEFAULT(new_aircraft);
 	void (*aircraft_place)(void *, void *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_place);
 };

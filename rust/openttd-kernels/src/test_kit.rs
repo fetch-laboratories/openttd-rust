@@ -755,6 +755,76 @@ impl TestCompanies {
     }
 }
 
+/// Stations and waypoints for a test, in a `TestPool` at their IDs: each a leaked default record
+/// (the original's member initialisers) with its `index` and a distinct dangling shell handle,
+/// `index + 1`. Tables reach the pool through [`Self::slot`].
+pub(crate) struct TestStations {
+    pool: TestPool<
+        crate::station_type::StationID,
+        crate::base_station_base::BaseStation,
+        crate::station_type::BaseStationShell,
+    >,
+}
+
+impl TestStations {
+    /// An empty station pool, with the original's maximum.
+    pub(crate) fn new() -> Self {
+        Self {
+            pool: TestPool::new(usize::from(crate::station_type::StationID::End.base())),
+        }
+    }
+
+    /// Add station `id`, its default record changed by `edit`; returns it.
+    pub(crate) fn add(
+        &mut self,
+        id: crate::station_type::StationID,
+        edit: impl FnOnce(*mut crate::base_station_base::BaseStation),
+    ) -> *mut crate::base_station_base::BaseStation {
+        let index = usize::from(id.base());
+        let shell = std::ptr::without_provenance_mut(index + 1);
+        let record = Box::into_raw(Box::new(crate::base_station_base::BaseStation::fixture(
+            shell, id,
+        )));
+        edit(record);
+        self.pool.insert(index, shell, record);
+        record
+    }
+
+    /// The pool's descriptor slot, as a table's `station_pool` holds it.
+    pub(crate) fn slot(&self) -> *const *const crate::pool::PoolDescriptor {
+        self.pool.descriptor_slot()
+    }
+
+    /// [`Self::one`] with a sign at `xy`, owned by `owner`, and a rating of 200 for cargo 0.
+    pub(crate) fn rated(
+        id: crate::station_type::StationID,
+        xy: TileIndex,
+        owner: Owner,
+    ) -> (
+        *const *const crate::pool::PoolDescriptor,
+        *mut crate::base_station_base::BaseStation,
+    ) {
+        Self::one(id, |st| {
+            crate::base_station_base::set_xy(st, xy);
+            crate::base_station_base::set_owner(st, owner);
+            crate::station_service::fixture::rate(st, 200);
+        })
+    }
+
+    /// The descriptor slot of a leaked pool holding station `id` alone, and its record.
+    pub(crate) fn one(
+        id: crate::station_type::StationID,
+        edit: impl FnOnce(*mut crate::base_station_base::BaseStation),
+    ) -> (
+        *const *const crate::pool::PoolDescriptor,
+        *mut crate::base_station_base::BaseStation,
+    ) {
+        let stations = Box::leak(Box::new(Self::new()));
+        let record = stations.add(id, edit);
+        (stations.slot(), record)
+    }
+}
+
 /// Engines for a test, in a `TestPool` at their IDs, each with a distinct dangling shell
 /// handle. Tables reach the pool through [`Self::slot`].
 pub(crate) struct TestEngines {

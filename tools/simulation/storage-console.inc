@@ -6,6 +6,7 @@
 #include "newgrf_airport.h"
 #include "industry.h"
 #include "industry-pool-fixture.hpp"
+#include "vehicle-record-fixture.hpp"
 #include "industrytype.h"
 #include "newgrf_industrytiles.h"
 #include "newgrf_config.h"
@@ -245,7 +246,7 @@ static bool StorageScenario(std::span<std::string_view> args)
 	Town *town = *Town::Iterate().begin();
 	Industry *industry = *Industries().Iterate().begin();
 	Station *station = nullptr;
-	for (Station *st : Station::Iterate()) if (st->facilities.Test(StationFacility::Airport)) { station = st; break; }
+	for (Station *st : Station::Iterate()) if (FIXTURE_FIELD(st, facilities).Test(StationFacility::Airport)) { station = st; break; }
 	Require(station != nullptr);
 	FixtureGRFFile grf; grf.grfid = 0x39312345;
 	ResolverObject ro(&grf);

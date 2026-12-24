@@ -4,6 +4,7 @@
 #![deny(unsafe_code)]
 
 use super::{CAPA, after_load};
+use crate::base_station_base::BaseStation;
 use crate::cargo_storage::tests::{Packets, list, packets};
 use crate::cargo_storage::{
     CargoList, StationCargoList, VehicleCargoList, openttd_rust_cargo_list_destroy,
@@ -18,7 +19,6 @@ use crate::saveload::test_codec::{
 use crate::saveload::{
     SL_STATUS_CORRUPT, SLRefType, SaveLoadAction, SaveLoadVersion, int_to_reference,
 };
-use crate::station::BaseStation;
 use crate::station_type::StationID;
 use crate::test_kit::leak;
 use crate::tile_type::TileIndex;
@@ -169,36 +169,12 @@ thread_local! {
         const { Cell::new(ptr::null()) };
 }
 
-/// The opaque shell of station 5.
-fn station_shell() -> *mut BaseStation {
-    ptr::without_provenance_mut(5)
-}
-/// `Station::GetIfValid`: null for the waypoint, as for no station.
-extern "C" fn station_if_valid(id: StationID) -> *mut BaseStation {
-    if id.base() == 5 {
-        station_shell()
-    } else {
-        ptr::null_mut()
-    }
-}
-/// The first station at or after `from`.
-extern "C" fn next_station(from: u32) -> *mut BaseStation {
-    if from <= 5 {
-        station_shell()
-    } else {
-        ptr::null_mut()
-    }
-}
-extern "C" fn station_id(st: *mut BaseStation) -> StationID {
-    assert_eq!(st, station_shell());
-    StationID::from_base(5)
-}
 extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
     CATCHMENT.get()
 }
 /// Only cargo 2 has data at the station.
 extern "C" fn station_cargo(st: *mut BaseStation, cargo: u8) -> *const StationCargoList {
-    assert_eq!(st, station_shell());
+    assert_eq!(crate::base_station_base::index(st), StationID::from_base(5));
     if cargo == 2 {
         StationCargoList::of(STATION_LIST.get())
     } else {
@@ -245,10 +221,6 @@ type Converted = (u32, u16, (i16, i16));
 fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u64); 2], [u32; 4]) {
     let codec = TestCodec::new(version);
     let _map = TestMap::new(6, 6);
-    crate::base_station_base::testing::set_xy(|st| {
-        assert_eq!(st, station_shell().cast_const());
-        STATION_XY
-    });
     let vehicle = VehicleRecord::new(ptr::null_mut(), crate::vehicle_type::VehicleType::VEH_TRAIN);
     write_field!(vehicle, tile, VEHICLE_TILE);
     VEHICLE.set(vehicle);
@@ -268,18 +240,28 @@ fn converted(_: &Packets, version: SaveLoadVersion) -> ([Converted; 4], [(u32, u
         ..crate::test_tables::STATION_LINKS
     });
     CATCHMENT.set(leak(crate::station::CatchmentServices {
-        id: station_id,
-        next_station,
-        station_if_valid,
         visits: leak(crate::vehicle::visits::Services {
             links,
             ..crate::test_tables::VISITS
         }),
         ..crate::test_tables::CATCHMENT
     }));
+    let mut stations = crate::test_kit::TestStations::new();
+    stations.add(StationID::from_base(5), |st| {
+        crate::base_station_base::set_xy(st, STATION_XY);
+    });
+    stations.add(StationID::from_base(6), |st| {
+        crate::base_station_base::add_facilities(
+            st,
+            crate::station_type::StationFacilities::from_element(
+                crate::station_type::StationFacility::Waypoint,
+            ),
+        );
+    });
     let shared = crate::services::Services {
         map: crate::map_func::fixture::statics(),
         station_catchment,
+        station_pool: stations.slot(),
         vehicle_next,
         ..crate::test_tables::SHARED
     };

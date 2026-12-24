@@ -147,7 +147,7 @@ public:
 		return openttd_rust_live_graph_monthly(this->owner, base);
 	}
 
-	NodeID AddNode(const ::Station *st) { return openttd_rust_live_graph_add_station(this->owner, st, &GetRustLiveGraphServices()); }
+	NodeID AddNode(::Station *st) { return openttd_rust_live_graph_add_station(this->owner, &st->Record()); }
 	void RemoveNode(NodeID id) { openttd_rust_live_graph_remove(this->owner, id, &GetRustLiveGraphServices()); }
 
 protected:

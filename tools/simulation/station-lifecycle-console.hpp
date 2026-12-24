@@ -24,12 +24,12 @@ static Station *Station562New(TileIndex tile, const std::string &label)
 	StationNeed(Station::CanAllocateItem(), __LINE__);
 	Station *st = new Station(tile);
 #ifdef WITH_RUST
-	openttd_test_station_insert(&GetRustSharedServices(), st);
+	openttd_test_station_insert(&GetRustSharedServices(), &st->Record());
 #else
 	_station_kdtree.Insert(st->index);
 #endif
 
-	st->town = ClosestTownFromTile(tile, UINT_MAX); st->owner = _current_company; st->name = label;
+	FIXTURE_FIELD(st, town) = ClosestTownFromTile(tile, UINT_MAX); FIXTURE_FIELD(st, owner) = _current_company; st->name = label;
 	return st;
 }
 static void Station562Names(TileIndex origin, DoCommandFlags exec)
@@ -37,14 +37,14 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	std::vector<Station *> seeds;
 	/* Reserve only the central names so the neighbourhood cases reach their predicates. */
 	for (Town *town : Town::Iterate()) for (StringID name : {STR_SV_STNAME, STR_SV_STNAME_CENTRAL}) {
-		Station *st = Station562New(origin, "Owner562 seed"); st->town = town; st->string_id = name; seeds.push_back(st);
+		Station *st = Station562New(origin, "Owner562 seed"); FIXTURE_FIELD(st, town) = town; FIXTURE_FIELD(st, string_id) = name; seeds.push_back(st);
 	}
 	auto at = [origin](int x, int y) { return origin + TileDiffXY(x, y); };
 	auto build = [exec](TileIndex tile, const char *label, StringID expected, IndustryType industry = IT_INVALID) {
 		StationNeed(Command<CMD_BUILD_RAIL_STATION>::Do(exec, tile, RAILTYPE_RAIL, AXIS_X, 1, 1, STAT_CLASS_DFLT, 0, NEW_STATION, true).Succeeded(), __LINE__);
 		Station *st = Station::GetByTile(tile); st->name = std::string("Owner562 ") + label;
-		StationNeed(st->string_id == expected && st->indtype == industry, __LINE__);
-		fmt::print(stderr, "STCMD owner562-name {} {} {} {}\n", label, st->index.base(), st->string_id, st->indtype);
+		StationNeed(FIXTURE_FIELD(st, string_id) == expected && st->indtype == industry, __LINE__);
+		fmt::print(stderr, "STCMD owner562-name {} {} {} {}\n", label, st->index.base(), FIXTURE_FIELD(st, string_id), st->indtype);
 		return st;
 	};
 	StationNeed(DistanceFromEdge(at(2, 2)) < 20, __LINE__);
@@ -54,7 +54,7 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	Station *woods = build(at(12, 2), "woods", STR_SV_STNAME_WOODS);
 	_settings_game.game_creation.landscape = LandscapeType::Tropic;
 	for (int dx = -2; dx <= 2; dx++) if (dx != 0) for (int dy : {-1, 1}) MakeTree(at(22 + dx, 2 + dy), TREE_RAINFOREST, 1, TreeGrowthStage::Grown, TREE_GROUND_GRASS, 3);
-	Backup<StringID> woods_name(woods->string_id, STR_SV_STNAME_FALLBACK);
+	Backup<StringID> woods_name(FIXTURE_FIELD(woods, string_id), STR_SV_STNAME_FALLBACK);
 	build(at(22, 2), "forest", STR_SV_STNAME_FOREST);
 	woods_name.Restore(); _settings_game.game_creation.landscape = LandscapeType::Temperate;
 	Industry *ind = FixtureNewIndustry(); ind->location = TileArea(at(12, 12), 2, 1); ind->town = ClosestTownFromTile(at(12, 12), UINT_MAX); ind->type = 0;
@@ -67,10 +67,10 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	spec->station_name = STR_SV_STNAME_TRANSFER;
 	build(at(15, 14), "industry", STR_SV_STNAME_FALLBACK, 0);
 	/* An industry name already used in the town suppresses mines and oilfield. */
-	Station *used = Station562New(at(18, 14), "Owner562 used-industry"); used->indtype = 0; used->town = ClosestTownFromTile(at(17, 14), UINT_MAX); seeds.push_back(used);
+	Station *used = Station562New(at(18, 14), "Owner562 used-industry"); used->indtype = 0; FIXTURE_FIELD(used, town) = ClosestTownFromTile(at(17, 14), UINT_MAX); seeds.push_back(used);
 	std::vector<Station *> aliases;
 	for (Town *town : Town::Iterate()) for (StringID name = STR_SV_STNAME; name < STR_SV_STNAME_FALLBACK; ++name) if (name != STR_SV_STNAME_TRANSFER) {
-		Station *st = Station562New(origin, "Owner562 seed"); st->town = town; st->string_id = name; aliases.push_back(st);
+		Station *st = Station562New(origin, "Owner562 seed"); FIXTURE_FIELD(st, town) = town; FIXTURE_FIELD(st, string_id) = name; aliases.push_back(st);
 	}
 	build(at(17, 14), "industry-used", STR_SV_STNAME_TRANSFER);
 	for (Station *st : aliases) delete st;
@@ -78,11 +78,13 @@ static void Station562Names(TileIndex origin, DoCommandFlags exec)
 	Industry *rig = FixtureNewIndustry(); rig->location = TileArea(at(24, 24), 1, 2); rig->town = ClosestTownFromTile(at(24, 24), UINT_MAX); rig->type = 5;
 	MakeIndustry(rig->location.tile, rig->index, GFX_OILRIG_1, 0, WaterClass::Sea);
 	MakeIndustry(at(24, 25), rig->index, GFX_OILRIG_1, 0, WaterClass::Sea); BuildOilRig(rig->location.tile);
-	StationNeed(rig->neutral_station != nullptr && rig->neutral_station->string_id == STR_SV_STNAME_OILFIELD && rig->neutral_station->indtype == IT_INVALID, __LINE__); rig->neutral_station->name = "Owner562 oilrig";
-	fmt::print(stderr, "STCMD owner562-name oilrig {} {} {}\n", rig->neutral_station->index.base(), rig->neutral_station->string_id, rig->neutral_station->indtype);
+	StationNeed(rig->neutral_station != nullptr, __LINE__);
+	Station *neutral = Station::From(rig->neutral_station);
+	StationNeed(FIXTURE_FIELD(neutral, string_id) == STR_SV_STNAME_OILFIELD && neutral->indtype == IT_INVALID, __LINE__); neutral->name = "Owner562 oilrig";
+	fmt::print(stderr, "STCMD owner562-name oilrig {} {} {}\n", neutral->index.base(), FIXTURE_FIELD(neutral, string_id), neutral->indtype);
 	/* Exhaust every default suffix using real station records, including forest aliasing. */
 	for (Town *town : Town::Iterate()) for (StringID name = STR_SV_STNAME; name < STR_SV_STNAME_FALLBACK; ++name) {
-		Station *st = Station562New(origin, "Owner562 seed"); st->town = town; st->string_id = name; seeds.push_back(st);
+		Station *st = Station562New(origin, "Owner562 seed"); FIXTURE_FIELD(st, town) = town; FIXTURE_FIELD(st, string_id) = name; seeds.push_back(st);
 	}
 	build(at(26, 12), "exhausted", STR_SV_STNAME_FALLBACK);
 	for (Station *st : seeds) delete st;
@@ -121,7 +123,7 @@ static void Station562Waypoints(TileIndex tile, DoCommandFlags exec, bool arctic
 		StationNeed(Command<CMD_BUILD_ROAD_WAYPOINT>::Do(exec, tile, AXIS_X, 1, 1, ROADSTOP_CLASS_WAYP, 0, NEW_STATION, true).Succeeded(), __LINE__);
 		Waypoint::GetByTile(tile)->name = "Owner562 waypoint";
 	} else {
-		for (Waypoint *wp : Waypoint::Iterate()) if (wp->name == "Owner562 waypoint") tile = wp->xy;
+		for (Waypoint *wp : Waypoint::Iterate()) if (wp->name == "Owner562 waypoint") tile = FIXTURE_FIELD(wp, xy);
 		StationNeed(tile != INVALID_TILE && IsRoadWaypointTile(tile), __LINE__);
 	}
 	_settings_game.game_creation.landscape = arctic ? LandscapeType::Arctic : LandscapeType::Tropic;
@@ -158,11 +160,11 @@ static void Station562Delete(TileIndex origin, bool reload, bool stage)
 				survivor->goods[cargo].link_graph = graph->index; survivor->goods[cargo].node = graph->AddNode(survivor);
 				(*graph)[1].AddEdge(0, 12, 3, 8, {EdgeUpdateMode::Increase, EdgeUpdateMode::Unrestricted});
 				auto &data = survivor->goods[cargo].GetOrCreateData(); data.flows.emplace(victim->index, FlowStat(victim->index, 7)); FlowStat flow(victim->index, 7); flow.AppendShare(survivor->index, 9); data.flows.emplace(survivor->index, flow);
-				data.cargo.Append(FixtureNewPacket(survivor->index, 5, Source{survivor->town->index, SourceType::Town}), victim->index);
+				data.cargo.Append(FixtureNewPacket(survivor->index, 5, Source{FIXTURE_FIELD(survivor, town)->index, SourceType::Town}), victim->index);
 			}
 			LinkGraphSchedule::instance.Queue(graph);
 		}
-		victim->goods[0].GetOrCreateData().cargo.Append(FixtureNewPacket(victim->index, 11, Source{victim->town->index, SourceType::Town}), survivor->index);
+		victim->goods[0].GetOrCreateData().cargo.Append(FixtureNewPacket(victim->index, 11, Source{FIXTURE_FIELD(victim, town)->index, SourceType::Town}), survivor->index);
 	} else {
 		for (Station *st : Station::Iterate()) { if (st->name == "Owner562 victim") victim = st; if (st->name == "Owner562 survivor") survivor = st; }
 		StationNeed(victim != nullptr && survivor != nullptr && !victim->loading_vehicles.empty(), __LINE__);
@@ -186,7 +188,7 @@ static void Station562InspectNames()
 	uint found = 0;
 	for (Station *st : Station::Iterate()) if (st->name.starts_with("Owner562 ")) {
 		StationNeed(st->name != "Owner562 seed", __LINE__); ++found;
-		fmt::print(stderr, "STCMD owner562-name reloaded {} {} {} {}\n", st->name, st->index.base(), st->string_id, st->indtype);
+		fmt::print(stderr, "STCMD owner562-name reloaded {} {} {} {}\n", st->name, st->index.base(), FIXTURE_FIELD(st, string_id), st->indtype);
 	}
 	StationNeed(found == 8, __LINE__); Station562Rng("names-reloaded");
 }

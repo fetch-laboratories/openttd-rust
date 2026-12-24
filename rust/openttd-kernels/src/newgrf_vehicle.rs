@@ -933,7 +933,7 @@ unsafe fn vehicle_get_variable(
             if !st.is_null() && leaves.airport_tile(st) != crate::tile_type::TileIndex::INVALID_TILE
             {
                 let airports = crate::newgrf_airport::runtime();
-                let spec = crate::station_base::station_airport_get_spec(st.cast(), airports);
+                let spec = crate::station_base::station_airport_get_spec(st, airports);
                 // SAFETY: A slot of the static array or the dummy constant; a field-sized load.
                 airporttype = unsafe { (*spec).ttd_airport_type }.to_underlying();
             }

@@ -6,6 +6,7 @@
  */
 
 //! Shared `pathfinder/pathfinder_func.h` helpers.
+use crate::base_station_base::{self, BaseStation};
 use crate::direction_type::DiagDirection;
 use crate::map_func::World;
 use crate::math::clamp_u;
@@ -31,12 +32,12 @@ pub(crate) fn calc_closest_station_tile(
     tile: TileIndex,
     station_type: StationType,
 ) -> TileIndex {
-    let st = (s.base_station)(station.base());
-    let ta = (commands.tile_area)(st, station_type.to_underlying());
+    let st = BaseStation::get(s, station);
+    let ta = BaseStation::get_tile_area(st, station_type, commands);
 
     /* If the rail station is (temporarily) not present, use the station sign to drive near the station */
     if ta.tile == TileIndex::INVALID_TILE {
-        return crate::base_station_base::xy(st);
+        return base_station_base::xy(st);
     }
 
     // The topmost corner of the station is `ta.tile`, and the lowermost

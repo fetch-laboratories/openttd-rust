@@ -13,8 +13,7 @@
 #ifdef __cplusplus
 class LinkGraph;
 class LinkGraphJob;
-struct BaseStation;
-using OpenTTDBaseStation = BaseStation;
+struct OpenTTDBaseStation;
 using OpenTTDLinkGraph = LinkGraph;
 #endif
 #include <stdint.h>
@@ -54,7 +53,7 @@ void openttd_rust_live_edge_init(OpenTTDLiveEdge *, uint16_t);
 struct OpenTTDLiveGraphServices;
 void openttd_rust_live_graph_merge(OpenTTDLiveGraph *, OpenTTDLiveGraph *, const OpenTTDLiveGraphServices *);
 void openttd_rust_live_graph_remove(OpenTTDLiveGraph *, uint16_t, const OpenTTDLiveGraphServices *);
-uint16_t openttd_rust_live_graph_add_station(OpenTTDLiveGraph *, const OpenTTDBaseStation *, const OpenTTDLiveGraphServices *);
+uint16_t openttd_rust_live_graph_add_station(OpenTTDLiveGraph *, const OpenTTDBaseStation *);
 #ifdef __cplusplus
 }
 const OpenTTDLiveGraphServices &GetRustLiveGraphServices() noexcept;

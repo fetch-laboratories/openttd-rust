@@ -11,6 +11,7 @@
 //! takes the one borrow of its map and ends it before it returns; none calls a leaf or another
 //! operation while it holds the borrow, and none is alive across the walk over a station's nearby
 //! industries.
+use crate::base_station_base::{self, BaseStation};
 use crate::bitmath_func::{gb, has_bit, sb, set_bit};
 use crate::cargo_type::CargoType;
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
@@ -19,7 +20,6 @@ use crate::industry_type::IndustryID;
 use crate::overflowsafe_type::add_u32;
 use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
-use crate::station_service::LoadingStation;
 use crate::town_type::TownID;
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::ops::Bound::{Excluded, Unbounded};
@@ -285,7 +285,7 @@ pub(crate) fn add_cargo_delivery(
     company: CompanyID,
     amount: u32,
     src: Source,
-    st: LoadingStation,
+    st: *mut BaseStation,
     dest: IndustryID,
 ) {
     if amount == 0 {
@@ -313,14 +313,14 @@ pub(crate) fn add_cargo_delivery(
     /* Town delivery. */
     // SAFETY: The payment table names the immutable process-lifetime resolver table.
     let town =
-        crate::industry::resolver::index((s.station_town)(st.native), unsafe { &*s.resolver });
+        crate::industry::resolver::index(base_station_base::town(st), unsafe { &*s.resolver });
     let num = encode_cargo_town_monitor(company, cargo_type, town);
     add_amount(&CARGO_DELIVERIES, num, amount);
 
     /* Industry delivery. */
     // SAFETY: The caller's live station owner; each entry is copied before its visit.
     unsafe {
-        crate::station::for_each_industry_near(st.state, |i| {
+        crate::station::for_each_industry_near(st, |i| {
             if i.id != dest {
                 return true;
             }

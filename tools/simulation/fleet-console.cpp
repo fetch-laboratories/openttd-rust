@@ -236,7 +236,7 @@ static Vehicle *BuildFixture(VehicleType type)
 	CompanyMoney(Company::Get(_current_company)) = Money(1000000000);
 	TileIndex tile = INVALID_TILE;
 	if (type == VEH_AIRCRAFT) {
-		for (Station *st : Station::Iterate()) if (st->owner == _current_company && st->airport.GetNumHangars() != 0) { tile = st->airport.GetHangarTile(0); break; }
+		for (Station *st : Station::Iterate()) if (FIXTURE_FIELD(st, owner) == _current_company && st->airport.GetNumHangars() != 0) { tile = st->airport.GetHangarTile(0); break; }
 	} else {
 		for (Depot *depot : FixtureDepots()) {
 			if (GetTileOwner(depot->xy) != _current_company) continue;

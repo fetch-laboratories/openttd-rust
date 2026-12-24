@@ -1,0 +1,13 @@
+[
+  {
+    "retires": [
+      "ctest:Shared station traversal - live filtered pool mutation and reentry"
+    ],
+    "oracle": "The pinned original's PoolIterator (core/pool_type.hpp), which rereads each slot at its step, and SpecializedStation (base_station_base.h). The retired case drove the shared visitor for_each_station and Station::Iterate through one sequence; the visitor is gone. Its native half stays as 'Station traversal - live filtered pool mutation and reentry', with the same visits.",
+    "observations": {
+      "a station walk that deletes the visited station, nests, and meets stations made, deleted, reused and past the capacity visits 0, 2, 3, 4 and the grown index, never the waypoint": [
+        "rust:lib:base_station_base::tests::filtered_iteration_reads_the_live_pool_at_each_step"
+      ]
+    }
+  }
+]

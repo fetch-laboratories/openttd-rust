@@ -23,7 +23,7 @@ void openttd_test_follower_delete(OpenTTDTestFollower *);
 OpenTTDTestFollowerOutput openttd_test_follower_follow(const OpenTTDSharedServices *, OpenTTDTestFollower *, uint32_t, uint8_t);
 OpenTTDTestFollowerOutput openttd_test_follower_mask(const OpenTTDSharedServices *, OpenTTDTestFollower *);
 int32_t openttd_test_follower_speed(const OpenTTDSharedServices *, uint8_t, OpenTTDVehicle *, uint32_t);
-uint32_t openttd_test_platform_length(const OpenTTDSharedServices *, BaseStation *, uint32_t, uint8_t, bool);
+uint32_t openttd_test_platform_length(const OpenTTDSharedServices *, OpenTTDBaseStation *, uint32_t, uint8_t, bool);
 }
 using OpenTTDTestFollowerPtr = std::unique_ptr<OpenTTDTestFollower, decltype(&openttd_test_follower_delete)>;
 /** A production follower, constructed from a vehicle record handle or an owner. */
