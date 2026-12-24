@@ -228,6 +228,7 @@ static bool CommandSteps(std::span<std::string_view> args)
 	if (args.size() != 2) return false;
 	std::ifstream steps(fmt::format("{}/{}", std::getenv("HOME"), args[1]));
 	CommandNeed(steps.good(), __LINE__);
+	_interactive_random.SetSeed(12345); // The clock seeds it, and each step prints it.
 	for (std::string line; std::getline(steps, line);) {
 		std::istringstream in(line);
 		std::string step;
