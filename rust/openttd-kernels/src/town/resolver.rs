@@ -144,11 +144,11 @@ impl ResolverServices {
     /// `t` is a live town.
     unsafe fn find_psa(t: *const Town, grfid: u32) -> Option<PersistentStorageRef> {
         // SAFETY: The caller's contract; the reads change nothing, and each element of a live
-        // town's list is a live storage.
+        // town's list is a live storage, never null.
         unsafe {
             let (list, count) = NativeVec::raw_parts(&raw const (*t).psa_list);
             (0..count)
-                .filter_map(|index| PersistentStorageRef::of_shell(*list.add(index)))
+                .map(|index| PersistentStorageRef::of_shell(*list.add(index)).unwrap_unchecked())
                 .find(|it| it.grfid() == grfid)
         }
     }
@@ -1007,8 +1007,7 @@ impl TownScope {
         Self { town: t, readonly }
     }
 }
-/// [`TEST_TABLE`] over the town tables `towns` and the shared table `shared`, which
-/// `TownScope::new` reads.
+/// [`TEST_TABLE`] over the town tables `towns` and the shared table `shared`.
 #[cfg(test)]
 pub(crate) const fn town_scope_table(
     towns: *const Leaves,
