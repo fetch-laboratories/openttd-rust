@@ -1,8 +1,11 @@
-"""Giant-screenshot drawing workload: rendered image and Ir under ViewportDoDraw (#566).
+"""Giant screenshots, one per blitter: rendered image and Ir under ViewportDoDraw (#566).
 
 The null video driver forces the null blitter and never drains the main-thread
 queue `screenshot` posts to, so the paused save is drawn through SDL's headless
 dummy video driver instead, without game threads and with an explicit blitter.
+
+A giant screenshot sets `_screen_disable_anim`, so the animated blitters draw here
+through their parents; `40bpp-anim` needs OpenGL and has no scenario.
 """
 
 import hashlib
@@ -15,6 +18,25 @@ Scenario = dict[str, Any]
 
 NAME = "draw-padhattan-ridge-1996-giant"
 BLITTER = "32bpp-optimized"
+# Every blitter that draws without OpenGL, by scenario name. NAME is a speed anchor and
+# keeps its name.
+BLITTERS = {
+    NAME: BLITTER,
+    **{
+        f"draw-{blitter}": blitter
+        for blitter in (
+            "8bpp-optimized",
+            "8bpp-simple",
+            "32bpp-anim",
+            "32bpp-simple",
+            "32bpp-sse2",
+            "32bpp-sse2-anim",
+            "32bpp-sse4",
+            "32bpp-sse4-anim",
+            "32bpp-ssse3",
+        )
+    },
+}
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -22,9 +44,10 @@ def scenarios(soak: bool) -> list[Scenario]:
     # tick drains the queued screenshot before the main loop ends.
     return [
         {
-            "name": NAME,
+            "name": name,
             "kind": "save",
             "draw": True,
+            "blitter": blitter,
             "save": str(ROOT / "migration/saves/padhattan-ridge-1996.sav"),
             "settings": {"misc": {"screenshot_format": "bmp"}},
             "console": ["screenshot giant drawing", "exit"],
@@ -32,11 +55,12 @@ def scenarios(soak: bool) -> list[Scenario]:
             "ticks": 1,
             "short_checkpoint": True,
         }
+        for name, blitter in BLITTERS.items()
     ]
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    return ["-b", BLITTER] if scenario.get("draw") else []
+    return ["-b", scenario["blitter"]] if scenario.get("draw") else []
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:

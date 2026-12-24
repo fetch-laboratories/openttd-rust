@@ -3373,8 +3373,9 @@ class DrawingWorkloadTests(unittest.TestCase):
     def test_profiled_launch_counts_drawing_in_both_builds(self) -> None:
         from simulation import drawing
 
-        (scenario,) = cast(list[simulate.Scenario], drawing.scenarios(False))
-        self.assertIn(scenario, simulate.scenario_list(False))
+        (scenario,) = (
+            s for s in simulate.scenario_list(False) if s["name"] == drawing.NAME
+        )
         self.assertIn(scenario["name"], ir.PROFILED)
         for reference in (True, False):
             self.assertEqual(
