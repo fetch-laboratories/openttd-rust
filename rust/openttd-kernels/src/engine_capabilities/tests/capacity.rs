@@ -515,7 +515,7 @@ extern "C" fn draw(_: *mut std::ffi::c_void) -> u32 {
 /// `AddArticulatedParts` hangs each part the callback names behind the vehicle: its engine, cargo,
 /// capacity and mirrored sprite, the front's place and state, and one draw for its random bits. A
 /// part that carries nothing takes the front's cargo. The rows of a train with cargo are the
-/// original's; the others follow its articulated_vehicles.cpp.
+/// original's; the others follow its `articulated_vehicles.cpp`.
 #[test]
 #[expect(unsafe_code, reason = "calls the body with the test's own vehicles")]
 fn articulated_parts_are_built_behind_their_front() {
