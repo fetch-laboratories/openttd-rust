@@ -12,6 +12,7 @@
 
 #include "script_list.hpp"
 #include "script_vehicle.hpp"
+#include "../../rust/script_engine_ffi.h"
 
 /**
  * Create a list of engines based on a vehicle type.
@@ -23,7 +24,7 @@ public:
 	/**
 	 * @param vehicle_type The type of vehicle to make a list of engines for.
 	 */
-	ScriptEngineList(ScriptVehicle::VehicleType vehicle_type);
+	ScriptEngineList(ScriptVehicle::VehicleType vehicle_type) { openttd_rust_script_engine_list(&GetRustScriptHostServices(), this->GetRustListOwner(), static_cast<uint8_t>(vehicle_type)); }
 };
 
 #endif /* SCRIPT_ENGINELIST_HPP */

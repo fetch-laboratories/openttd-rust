@@ -289,6 +289,202 @@ fn invalid_running_class_wagon_price_and_range() {
     );
 }
 
+/// Engine 123 of `kind` with `vehicle_info`, for the display queries.
+fn displayed(kind: VehicleType, vehicle_info: VehicleInfo) -> (&'static Services, EngineRef) {
+    let mut record = Lifecycle::default();
+    record.r#type = kind;
+    record.vehicle_info_type = kind;
+    record.vehicle_info = vehicle_info;
+    property_table(record)
+}
+
+/// The display queries take the property callback's result or the plain property, in each
+/// type's units: a road vehicle's callback speed is doubled and its plain speed halved, a
+/// ship's halved, an aircraft's callback speed scaled by 128 / 10 and its plain speed kept; a
+/// road vehicle's power is in tens and its weight in quarters; both heads of a multihead
+/// engine weigh, also in the tractive effort. A callback speed of zero is no answer for the
+/// types whose plain speed is in other units.
+#[test]
+fn display_queries_scale_the_callback_result_or_the_property() {
+    type Query = fn(&Services, EngineRef) -> u32;
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let _lock = crate::newgrf_spritegroup::temp_store_lock();
+    let rail = |railveh_type: RailVehicleTypes| {
+        displayed(
+            VehicleType::VEH_TRAIN,
+            VehicleInfo {
+                rail: RailVehicleInfo {
+                    railveh_type: railveh_type.to_underlying(),
+                    max_speed: 161,
+                    power: 1001,
+                    weight: 47,
+                    tractive_effort: 77,
+                    ..RailVehicleInfo::default()
+                },
+            },
+        )
+    };
+    let single = rail(RailVehicleTypes::RAILVEH_SINGLEHEAD);
+    let multi = rail(RailVehicleTypes::RAILVEH_MULTIHEAD);
+    let road = displayed(
+        VehicleType::VEH_ROAD,
+        VehicleInfo {
+            road: RoadVehicleInfo {
+                max_speed: 113,
+                power: 12,
+                weight: 43,
+                tractive_effort: 77,
+                ..RoadVehicleInfo::default()
+            },
+        },
+    );
+    let ship = displayed(
+        VehicleType::VEH_SHIP,
+        VehicleInfo {
+            ship: ShipVehicleInfo {
+                max_speed: 49,
+                ..ShipVehicleInfo::default()
+            },
+        },
+    );
+    let aircraft = displayed(
+        VehicleType::VEH_AIRCRAFT,
+        VehicleInfo {
+            aircraft: AircraftVehicleInfo {
+                max_speed: 945,
+                ..AircraftVehicleInfo::default()
+            },
+        },
+    );
+    // Each query's engine, properties asked, plain value and value for the answers 0 and 75.
+    let cases: [(Query, _, &[PropertyID], [u32; 3]); 13] = [
+        (
+            get_display_max_speed,
+            single,
+            &[PropertyID::PROP_TRAIN_SPEED],
+            [161, 0, 75],
+        ),
+        (
+            get_display_max_speed,
+            road,
+            &[PropertyID::PROP_ROADVEH_SPEED],
+            [56, 56, 150],
+        ),
+        (
+            get_display_max_speed,
+            ship,
+            &[PropertyID::PROP_SHIP_SPEED],
+            [24, 0, 37],
+        ),
+        (
+            get_display_max_speed,
+            aircraft,
+            &[PropertyID::PROP_AIRCRAFT_SPEED],
+            [945, 945, 960],
+        ),
+        (
+            get_power,
+            single,
+            &[PropertyID::PROP_TRAIN_POWER],
+            [1001, 0, 75],
+        ),
+        (
+            get_power,
+            multi,
+            &[PropertyID::PROP_TRAIN_POWER],
+            [1001, 0, 75],
+        ),
+        (
+            get_power,
+            road,
+            &[PropertyID::PROP_ROADVEH_POWER],
+            [120, 0, 750],
+        ),
+        (
+            get_display_weight,
+            single,
+            &[PropertyID::PROP_TRAIN_WEIGHT],
+            [47, 0, 75],
+        ),
+        (
+            get_display_weight,
+            multi,
+            &[PropertyID::PROP_TRAIN_WEIGHT],
+            [94, 0, 150],
+        ),
+        (
+            get_display_weight,
+            road,
+            &[PropertyID::PROP_ROADVEH_WEIGHT],
+            [10, 0, 18],
+        ),
+        (
+            get_display_max_tractive_effort,
+            single,
+            &[
+                PropertyID::PROP_TRAIN_WEIGHT,
+                PropertyID::PROP_TRAIN_TRACTIVE_EFFORT,
+            ],
+            // 9800 * 47 * 77 / 256 and 9800 * 75 * 75 / 256.
+            [138_539, 0, 215_332],
+        ),
+        (
+            get_display_max_tractive_effort,
+            multi,
+            &[
+                PropertyID::PROP_TRAIN_WEIGHT,
+                PropertyID::PROP_TRAIN_TRACTIVE_EFFORT,
+            ],
+            // 9800 * 94 * 77 / 256 and 9800 * 150 * 75 / 256.
+            [277_079, 0, 430_664],
+        ),
+        (
+            get_display_max_tractive_effort,
+            road,
+            &[
+                PropertyID::PROP_ROADVEH_WEIGHT,
+                PropertyID::PROP_ROADVEH_TRACTIVE_EFFORT,
+            ],
+            // 9800 * 10 * 77 / 256 and 9800 * 18 * 75 / 256.
+            [29_476, 0, 51_679],
+        ),
+    ];
+    asked();
+    for (case, (query, (s, e), properties, expected)) in cases.into_iter().enumerate() {
+        // Every engine's table is live, but the callback reaches the last one made: its engine
+        // pool must be this case's.
+        RESOLVER.set(leak(
+            crate::newgrf_vehicle::TEST_TABLE
+                .with_capabilities(s)
+                .with_sprite_groups(sprite_groups),
+        ));
+        for (answer, expected) in [CALLBACK_FAILED, 0, 75].into_iter().zip(expected) {
+            ANSWER.set(answer);
+            assert_eq!(query(s, e), expected, "case {case}, answer {answer}");
+            let properties: Vec<_> = properties
+                .iter()
+                .map(|p| (123, u32::from(p.to_underlying()), 0))
+                .collect();
+            assert_eq!(asked(), properties, "case {case}");
+        }
+    }
+
+    // 9800 * 32767 * 32767 wraps in the original's `uint`.
+    let (s, e) = single;
+    RESOLVER.set(leak(
+        crate::newgrf_vehicle::TEST_TABLE
+            .with_capabilities(s)
+            .with_sprite_groups(sprite_groups),
+    ));
+    ANSWER.set(32767);
+    let exact = 9800_u64 * 32767 * 32767;
+    assert_eq!(
+        u64::from(get_display_max_tractive_effort(s, e)),
+        (exact % (1 << 32)) / 256
+    );
+    asked();
+}
+
 /// `Engine::GetLifeLengthInDays` is `(years + extension) * 366` in
 /// wrapping 32-bit arithmetic.
 #[test]

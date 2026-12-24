@@ -19,6 +19,7 @@
 #include "../../safeguards.h"
 
 extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_is_valid_cargo(uint8_t);
+extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_has_cargo_class(uint8_t, uint16_t);
 
 /* static */ bool ScriptCargo::IsValidCargo(CargoType cargo_type)
 {
@@ -60,8 +61,7 @@ extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_is_valid_cargo(ui
 
 /* static */ bool ScriptCargo::HasCargoClass(CargoType cargo_type, CargoClass cargo_class)
 {
-	if (!IsValidCargo(cargo_type)) return false;
-	return ::IsCargoInClass(cargo_type, ::CargoClasses(to_underlying(cargo_class)));
+	return openttd_rust_script_cargo_has_cargo_class(cargo_type, static_cast<uint16_t>(cargo_class)) != 0;
 }
 
 /* static */ ScriptCargo::TownEffect ScriptCargo::GetTownEffect(CargoType cargo_type)

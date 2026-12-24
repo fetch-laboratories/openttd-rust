@@ -9,18 +9,30 @@
 //!
 //! An event crosses as one [`ScriptEvent`] record: its type and the values its class holds.
 //! The native factory constructs the class the type names; one constructor below per class
-//! fills the fields that class takes.
+//! fills the fields that class takes. The preview and merger events' methods are here too; the
+//! native classes keep their values and pass them.
 
+use crate::cargo_type::CargoType;
+use crate::company::CmdBuyCompany;
 use crate::company_type::CompanyID;
+use crate::engine::CmdWantEnginePreview;
+use crate::engine_capabilities;
 use crate::engine_type::EngineID;
 use crate::industry_type::IndustryID;
+use crate::script_company;
+use crate::script_engine;
+use crate::script_error::enforce_company_mode_valid;
 use crate::script_event::ScriptEventType;
 use crate::script_goal::QuestionButton;
+use crate::script_host::{self, Services};
+use crate::script_object::CommandPlan;
+use crate::script_vehicle::VehicleType;
 use crate::station_type::StationID;
 use crate::story_type::{StoryPageElementID, StoryPageID};
 use crate::subsidy_type::SubsidyID;
 use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
+use crate::vehicle::EngineRef;
 use crate::vehicle_type::VehicleID;
 
 /// The reasons for vehicle crashes (`ScriptEventVehicleCrashed::CrashReason`).
@@ -425,4 +437,212 @@ impl ScriptEvent {
             ..Self::of(ScriptEventType::ET_STORYPAGE_VEHICLE_SELECT)
         }
     }
+}
+
+/// `ScriptEventEnginePreview`, as its methods read it: the engine the preview is for. A company
+/// does not own a previewed engine yet, so [`Self::get_valid_engine`] is not
+/// `ScriptEngine::IsValidEngine`: it checks no company and sets no error.
+#[derive(Clone, Copy)]
+pub(crate) struct ScriptEventEnginePreview {
+    /// The engine the preview is for.
+    pub(crate) engine: EngineID,
+}
+
+impl ScriptEventEnginePreview {
+    /// `IsEngineValid`: the engine when it is still valid, for the queries that read it.
+    fn get_valid_engine(self, s: &Services) -> Option<EngineRef> {
+        let engines = script_host::engines(s);
+        engine_capabilities::get_if_valid(engines.capabilities, self.engine)
+            .filter(|&e| crate::engine::is_enabled(engines, e))
+    }
+
+    /// `IsEngineValid`: check whether the engine from this preview is still valid.
+    pub(crate) fn is_engine_valid(self, s: &Services) -> bool {
+        self.get_valid_engine(s).is_some()
+    }
+
+    /// `GetCargoType`: get the cargo-type of the offered engine. In case it can transport
+    /// multiple cargoes, it returns the first/main.
+    pub(crate) fn get_cargo_type(self, s: &Services) -> CargoType {
+        self.get_valid_engine(s)
+            .map_or(CargoType::INVALID_CARGO, |e| {
+                script_engine::cargo_type_of(script_host::engines(s).capabilities, e)
+            })
+    }
+
+    /// `GetCapacity`: get the capacity of the offered engine. In case it can transport multiple
+    /// cargoes, it returns the first/main.
+    pub(crate) fn get_capacity(self, s: &Services) -> i32 {
+        self.get_valid_engine(s)
+            .and_then(|e| script_engine::capacity_of(script_host::engines(s).capabilities, e))
+            .map_or(-1, u32::cast_signed)
+    }
+
+    /// `GetMaxSpeed`: get the maximum speed of the offered engine.
+    pub(crate) fn get_max_speed(self, s: &Services) -> i32 {
+        self.get_valid_engine(s).map_or(-1, |e| {
+            script_engine::max_speed_of(script_host::engines(s).capabilities, e).cast_signed()
+        })
+    }
+
+    /// `GetPrice`: get the new cost of the offered engine.
+    pub(crate) fn get_price(self, s: &Services) -> i64 {
+        self.get_valid_engine(s).map_or(-1, |e| {
+            engine_capabilities::get_cost(script_host::engines(s).capabilities, e)
+        })
+    }
+
+    /// `GetRunningCost`: get the running cost of the offered engine.
+    pub(crate) fn get_running_cost(self, s: &Services) -> i64 {
+        self.get_valid_engine(s).map_or(-1, |e| {
+            engine_capabilities::get_running_cost(script_host::engines(s).capabilities, e)
+        })
+    }
+
+    /// `GetVehicleType`: get the type of the offered engine.
+    pub(crate) fn get_vehicle_type(self, s: &Services) -> VehicleType {
+        self.get_valid_engine(s)
+            .map_or(VehicleType::VT_INVALID, script_engine::vehicle_type_of)
+    }
+
+    /// `AcceptPreview`: accept the engine preview.
+    pub(crate) fn accept_preview(self, s: &Services, plan: &mut CommandPlan) -> bool {
+        if !enforce_company_mode_valid(s.command.shared) {
+            return false;
+        }
+        if !self.is_engine_valid(s) {
+            return false;
+        }
+
+        plan.write(&CmdWantEnginePreview {
+            engine_id: self.engine,
+        });
+        true
+    }
+}
+
+/// `ScriptEventCompanyAskMerger::AcceptMerger`: take over the company `owner` for this merger.
+pub(crate) fn accept_merger(
+    s: &Services,
+    owner: script_company::CompanyID,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(s.command.shared) {
+        return false;
+    }
+
+    plan.write(&CmdBuyCompany {
+        target_company: script_company::from_script_company_id(owner),
+        hostile_takeover: false,
+    });
+    true
+}
+
+/// `ScriptEventEnginePreview::IsEngineValid`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_engine_preview_is_engine_valid(
+    s: &Services,
+    engine: u16,
+) -> u8 {
+    u8::from(
+        ScriptEventEnginePreview {
+            engine: EngineID::from_base(engine),
+        }
+        .is_engine_valid(s),
+    )
+}
+
+/// `ScriptEventEnginePreview::GetCargoType`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_engine_preview_cargo_type(s: &Services, engine: u16) -> u8 {
+    ScriptEventEnginePreview {
+        engine: EngineID::from_base(engine),
+    }
+    .get_cargo_type(s)
+    .base()
+}
+
+/// `ScriptEventEnginePreview::GetCapacity`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_engine_preview_capacity(s: &Services, engine: u16) -> i32 {
+    ScriptEventEnginePreview {
+        engine: EngineID::from_base(engine),
+    }
+    .get_capacity(s)
+}
+
+/// `ScriptEventEnginePreview::GetMaxSpeed`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_engine_preview_max_speed(s: &Services, engine: u16) -> i32 {
+    ScriptEventEnginePreview {
+        engine: EngineID::from_base(engine),
+    }
+    .get_max_speed(s)
+}
+
+/// `ScriptEventEnginePreview::GetPrice`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_engine_preview_price(s: &Services, engine: u16) -> i64 {
+    ScriptEventEnginePreview {
+        engine: EngineID::from_base(engine),
+    }
+    .get_price(s)
+}
+
+/// `ScriptEventEnginePreview::GetRunningCost`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_engine_preview_running_cost(
+    s: &Services,
+    engine: u16,
+) -> i64 {
+    ScriptEventEnginePreview {
+        engine: EngineID::from_base(engine),
+    }
+    .get_running_cost(s)
+}
+
+/// `ScriptEventEnginePreview::GetVehicleType`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_engine_preview_vehicle_type(
+    s: &Services,
+    engine: u16,
+) -> VehicleType {
+    ScriptEventEnginePreview {
+        engine: EngineID::from_base(engine),
+    }
+    .get_vehicle_type(s)
+}
+
+/// `ScriptEventEnginePreview::AcceptPreview`'s plan.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_engine_preview_accept(
+    plan: &mut CommandPlan,
+    s: &Services,
+    engine: u16,
+) -> u8 {
+    u8::from(
+        ScriptEventEnginePreview {
+            engine: EngineID::from_base(engine),
+        }
+        .accept_preview(s, plan),
+    )
+}
+
+/// `ScriptEventCompanyAskMerger::AcceptMerger`'s plan.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_event_accept_merger(
+    plan: &mut CommandPlan,
+    s: &Services,
+    owner: script_company::CompanyID,
+) -> u8 {
+    u8::from(accept_merger(s, owner, plan))
 }

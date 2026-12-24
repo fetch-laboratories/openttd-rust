@@ -5,8 +5,11 @@ ApiBridgeList <- AIBridgeList;
 ApiBridgeList_Length <- AIBridgeList_Length;
 ApiCompany <- AICompany;
 ApiController <- AIController;
+ApiEngine <- AIEngine;
+ApiEngineList <- AIEngineList;
 ApiError <- AIError;
 ApiInfrastructure <- AIInfrastructure;
+ApiList <- AIList;
 ApiMap <- AIMap;
 ApiMarine <- AIMarine;
 ApiRail <- AIRail;
@@ -19,7 +22,9 @@ ApiTile <- AITile;
 ApiTileList <- AITileList;
 ApiTown <- AITown;
 ApiTunnel <- AITunnel;
+ApiVehicle <- AIVehicle;
 require("probe.nut");
+require("engines.nut");
 
 class MigrationInfra extends AIController {
 	function Start() {

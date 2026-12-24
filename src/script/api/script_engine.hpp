@@ -15,6 +15,7 @@
 #include "script_rail.hpp"
 #include "script_airport.hpp"
 #include "script_date.hpp"
+#include "../../rust/script_engine_ffi.h"
 
 /**
  * Class that handles all engine related functions.
@@ -29,7 +30,7 @@ public:
 	 * @param engine_id The engine to check.
 	 * @return True if and only if the engine type is valid.
 	 */
-	static bool IsValidEngine(EngineID engine_id);
+	static bool IsValidEngine(EngineID engine_id) { return openttd_rust_script_engine_is_valid(&GetRustScriptHostServices(), engine_id.base()) != 0; }
 
 	/**
 	 * Checks whether the given engine type is buildable for a company.
@@ -37,7 +38,7 @@ public:
 	 * @param engine_id The engine to check.
 	 * @return True if and only if the engine type is buildable.
 	 */
-	static bool IsBuildable(EngineID engine_id);
+	static bool IsBuildable(EngineID engine_id) { return openttd_rust_script_engine_is_buildable(&GetRustScriptHostServices(), engine_id.base()) != 0; }
 
 	/**
 	 * Get the name of an engine.
@@ -54,7 +55,7 @@ public:
 	 * @pre IsValidEngine(engine_id).
 	 * @return The cargo-type of the engine.
 	 */
-	static CargoType GetCargoType(EngineID engine_id);
+	static CargoType GetCargoType(EngineID engine_id) { return openttd_rust_script_engine_cargo_type(&GetRustScriptHostServices(), engine_id.base()); }
 
 	/**
 	 * Check if the cargo of an engine can be refitted to your requested. If
@@ -68,7 +69,7 @@ public:
 	 * @return True if the engine can carry this cargo, either via refit, or
 	 *  by default.
 	 */
-	static bool CanRefitCargo(EngineID engine_id, CargoType cargo_type);
+	static bool CanRefitCargo(EngineID engine_id, CargoType cargo_type) { return openttd_rust_script_engine_can_refit_cargo(&GetRustScriptHostServices(), engine_id.base(), cargo_type) != 0; }
 
 	/**
 	 * Check if the engine can pull a wagon with the given cargo.
@@ -81,7 +82,7 @@ public:
 	 * @note This function is not exhaustive; a true here does not mean
 	 *  that the vehicle can pull the wagons, a false does mean it can't.
 	 */
-	static bool CanPullCargo(EngineID engine_id, CargoType cargo_type);
+	static bool CanPullCargo(EngineID engine_id, CargoType cargo_type) { return openttd_rust_script_engine_can_pull_cargo(&GetRustScriptHostServices(), engine_id.base(), cargo_type) != 0; }
 
 	/**
 	 * Get the capacity of an engine. In case it can transport multiple cargoes, it
@@ -90,7 +91,7 @@ public:
 	 * @pre IsValidEngine(engine_id).
 	 * @return The capacity of the engine.
 	 */
-	static SQInteger GetCapacity(EngineID engine_id);
+	static SQInteger GetCapacity(EngineID engine_id) { return openttd_rust_script_engine_capacity(&GetRustScriptHostServices(), engine_id.base()); }
 
 	/**
 	 * Get the reliability of an engine. The value is between 0 and 100, where
@@ -101,7 +102,7 @@ public:
 	 * @pre GetVehicleType(engine_id) != ScriptVehicle::VT_TRAIN || !IsWagon(engine_id).
 	 * @return The reliability the engine has.
 	 */
-	static SQInteger GetReliability(EngineID engine_id);
+	static SQInteger GetReliability(EngineID engine_id) { return openttd_rust_script_engine_reliability(&GetRustScriptHostServices(), engine_id.base()); }
 
 	/**
 	 * Get the maximum speed of an engine.
@@ -112,7 +113,7 @@ public:
 	 *       This is mph / 1.6, which is roughly km/h.
 	 *       To get km/h multiply this number by 1.00584.
 	 */
-	static SQInteger GetMaxSpeed(EngineID engine_id);
+	static SQInteger GetMaxSpeed(EngineID engine_id) { return openttd_rust_script_engine_max_speed(&GetRustScriptHostServices(), engine_id.base()); }
 
 	/**
 	 * Get the new cost of an engine.
@@ -120,7 +121,7 @@ public:
 	 * @pre IsValidEngine(engine_id).
 	 * @return The new cost the engine has.
 	 */
-	static Money GetPrice(EngineID engine_id);
+	static Money GetPrice(EngineID engine_id) { return openttd_rust_script_engine_price(&GetRustScriptHostServices(), engine_id.base()); }
 
 	/**
 	 * Get the maximum age of a brand new engine.
@@ -129,7 +130,7 @@ public:
 	 * @returns The maximum age of a new engine in calendar-days.
 	 * @see \ref ScriptCalendarTime
 	 */
-	static SQInteger GetMaxAge(EngineID engine_id);
+	static SQInteger GetMaxAge(EngineID engine_id) { return openttd_rust_script_engine_max_age(&GetRustScriptHostServices(), engine_id.base()); }
 
 	/**
 	 * Get the running cost of an engine.
@@ -138,7 +139,7 @@ public:
 	 * @return The running cost of a vehicle per economy-year.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static Money GetRunningCost(EngineID engine_id);
+	static Money GetRunningCost(EngineID engine_id) { return openttd_rust_script_engine_running_cost(&GetRustScriptHostServices(), engine_id.base()); }
 
 	/**
 	 * Get the power of an engine.
@@ -147,7 +148,7 @@ public:
 	 * @pre (GetVehicleType(engine_id) == ScriptVehicle::VT_RAIL || GetVehicleType(engine_id) == ScriptVehicle::VT_ROAD) && !IsWagon(engine_id).
 	 * @return The power of the engine in hp.
 	 */
-	static SQInteger GetPower(EngineID engine_id);
+	static SQInteger GetPower(EngineID engine_id) { return openttd_rust_script_engine_power(&GetRustScriptHostServices(), engine_id.base()); }
 
 	/**
 	 * Get the weight of an engine.
@@ -156,7 +157,7 @@ public:
 	 * @pre (GetVehicleType(engine_id) == ScriptVehicle::VT_RAIL || GetVehicleType(engine_id) == ScriptVehicle::VT_ROAD).
 	 * @return The weight of the engine in metric tons.
 	 */
-	static SQInteger GetWeight(EngineID engine_id);
+	static SQInteger GetWeight(EngineID engine_id) { return openttd_rust_script_engine_weight(&GetRustScriptHostServices(), engine_id.base()); }
 
 	/**
 	 * Get the maximum tractive effort of an engine.
@@ -165,7 +166,7 @@ public:
 	 * @pre (GetVehicleType(engine_id) == ScriptVehicle::VT_RAIL || GetVehicleType(engine_id) == ScriptVehicle::VT_ROAD) && !IsWagon(engine_id).
 	 * @return The maximum tractive effort of the engine in kN.
 	 */
-	static SQInteger GetMaxTractiveEffort(EngineID engine_id);
+	static SQInteger GetMaxTractiveEffort(EngineID engine_id) { return openttd_rust_script_engine_max_tractive_effort(&GetRustScriptHostServices(), engine_id.base()); }
 
 	/**
 	 * Get the calendar-date this engine was designed.
@@ -174,7 +175,7 @@ public:
 	 * @return The calendar-date this engine was designed.
 	 * @see \ref ScriptCalendarTime
 	 */
-	static ScriptDate::Date GetDesignDate(EngineID engine_id);
+	static ScriptDate::Date GetDesignDate(EngineID engine_id) { return static_cast<ScriptDate::Date>(openttd_rust_script_engine_design_date(&GetRustScriptHostServices(), engine_id.base())); }
 
 	/**
 	 * Get the type of an engine.
@@ -182,7 +183,7 @@ public:
 	 * @pre IsValidEngine(engine_id).
 	 * @return The type the engine has.
 	 */
-	static ScriptVehicle::VehicleType GetVehicleType(EngineID engine_id);
+	static ScriptVehicle::VehicleType GetVehicleType(EngineID engine_id) { return static_cast<ScriptVehicle::VehicleType>(openttd_rust_script_engine_vehicle_type(&GetRustScriptHostServices(), engine_id.base())); }
 
 	/**
 	 * Check if an engine is a wagon.
@@ -191,7 +192,7 @@ public:
 	 * @pre GetVehicleType(engine_id) == ScriptVehicle::VT_RAIL.
 	 * @return Whether or not the engine is a wagon.
 	 */
-	static bool IsWagon(EngineID engine_id);
+	static bool IsWagon(EngineID engine_id) { return openttd_rust_script_engine_is_wagon(&GetRustScriptHostServices(), engine_id.base()) != 0; }
 
 	/**
 	 * Check if a train vehicle can run on a RailType.
@@ -204,7 +205,7 @@ public:
 	 * @note Even if a train can run on a RailType that doesn't mean that it'll be
 	 *   able to power the train. Use HasPowerOnRail for that.
 	 */
-	static bool CanRunOnRail(EngineID engine_id, ScriptRail::RailType track_rail_type);
+	static bool CanRunOnRail(EngineID engine_id, ScriptRail::RailType track_rail_type) { return openttd_rust_script_engine_can_run_on_rail(&GetRustScriptHostServices(), engine_id.base(), static_cast<int32_t>(track_rail_type)) != 0; }
 
 	/**
 	 * Check if a train engine has power on a RailType.
@@ -215,7 +216,7 @@ public:
 	 * @pre ScriptRail::IsRailTypeAvailable(track_rail_type).
 	 * @return Whether an engine of type 'engine_id' has power on 'track_rail_type'.
 	 */
-	static bool HasPowerOnRail(EngineID engine_id, ScriptRail::RailType track_rail_type);
+	static bool HasPowerOnRail(EngineID engine_id, ScriptRail::RailType track_rail_type) { return openttd_rust_script_engine_has_power_on_rail(&GetRustScriptHostServices(), engine_id.base(), static_cast<int32_t>(track_rail_type)) != 0; }
 
 	/**
 	 * Check if a road vehicle can run on a RoadType.
@@ -226,7 +227,7 @@ public:
 	 * @pre ScriptRoad::IsRoadTypeAvailable(road_type).
 	 * @return Whether an engine of type 'engine_id' can run on 'road_type'.
 	 */
-	static bool CanRunOnRoad(EngineID engine_id, ScriptRoad::RoadType road_type);
+	static bool CanRunOnRoad(EngineID engine_id, ScriptRoad::RoadType road_type) { return HasPowerOnRoad(engine_id, road_type); }
 
 	/**
 	 * Check if a road vehicle has power on a RoadType.
@@ -237,7 +238,7 @@ public:
 	 * @pre ScriptRoad::IsRoadTypeAvailable(road_type).
 	 * @return Whether an engine of type 'engine_id' has power on 'road_type'.
 	 */
-	static bool HasPowerOnRoad(EngineID engine_id, ScriptRoad::RoadType road_type);
+	static bool HasPowerOnRoad(EngineID engine_id, ScriptRoad::RoadType road_type) { return openttd_rust_script_engine_has_power_on_road(&GetRustScriptHostServices(), engine_id.base(), static_cast<int32_t>(road_type)) != 0; }
 
 	/**
 	 * Get the RoadType of the engine.
@@ -246,7 +247,7 @@ public:
 	 * @pre GetVehicleType(engine_id) == ScriptVehicle::VT_ROAD.
 	 * @return The RoadType the engine has.
 	 */
-	static ScriptRoad::RoadType GetRoadType(EngineID engine_id);
+	static ScriptRoad::RoadType GetRoadType(EngineID engine_id) { return static_cast<ScriptRoad::RoadType>(openttd_rust_script_engine_road_type(&GetRustScriptHostServices(), engine_id.base())); }
 
 	/**
 	 * Get the first RailType of the engine.
@@ -256,7 +257,7 @@ public:
 	 * @pre GetVehicleType(engine_id) == ScriptVehicle::VT_RAIL.
 	 * @return The first RailType the engine has.
 	 */
-	static ScriptRail::RailType GetRailType(EngineID engine_id);
+	static ScriptRail::RailType GetRailType(EngineID engine_id) { return static_cast<ScriptRail::RailType>(openttd_rust_script_engine_rail_type(&GetRustScriptHostServices(), engine_id.base())); }
 
 	/**
 	 * Get a list of all RailTypes of the engine.
@@ -274,7 +275,7 @@ public:
 	 * @pre GetVehicleType(engine_id) == ScriptVehicle::VT_ROAD || GetVehicleType(engine_id) == ScriptVehicle::VT_RAIL.
 	 * @return True if the engine is articulated.
 	 */
-	static bool IsArticulated(EngineID engine_id);
+	static bool IsArticulated(EngineID engine_id) { return openttd_rust_script_engine_is_articulated(&GetRustScriptHostServices(), engine_id.base()) != 0; }
 
 	/**
 	 * Get the PlaneType of the engine.
@@ -283,7 +284,7 @@ public:
 	 * @pre GetVehicleType(engine_id) == ScriptVehicle::VT_AIR.
 	 * @return The PlaneType the engine has.
 	 */
-	static ScriptAirport::PlaneType GetPlaneType(EngineID engine_id);
+	static ScriptAirport::PlaneType GetPlaneType(EngineID engine_id) { return static_cast<ScriptAirport::PlaneType>(openttd_rust_script_engine_plane_type(&GetRustScriptHostServices(), engine_id.base())); }
 
 	/**
 	 * Get the maximum allowed distance between two orders for an engine.
@@ -298,7 +299,7 @@ public:
 	 *         not be compared with map distances
 	 * @see ScriptOrder::GetOrderDistance
 	 */
-	static SQInteger GetMaximumOrderDistance(EngineID engine_id);
+	static SQInteger GetMaximumOrderDistance(EngineID engine_id) { return openttd_rust_script_engine_maximum_order_distance(&GetRustScriptHostServices(), engine_id.base()); }
 
 	/**
 	 * Allows a company to use an engine before its intro date or after retirement.
