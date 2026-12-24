@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map, industry, object, cargo payment, engine, group and order conversions of `AfterLoadGame`
+//! The map, station, industry, object, cargo payment, engine, group and order conversions of `AfterLoadGame`
 //! (`saveload/afterload.cpp`): code updating the map array, the objects, the cargo payments,
 //! the engine pool, the groups, the industries and the orders of an old savegame after it is loaded.
 //!
@@ -29,11 +29,15 @@
 //! success, and the C++ caller raises it: the tiles converted before it stay converted.
 //!
 //! The industry conversions walk the industry pool (`industry/record.rs`) under its contract.
+//! The station ones read and write the station records in place (`base_station_base.rs`); the oil
+//! rig, docking tile and acceptance ones run the station commands' bodies.
 //! Planting fields draws random numbers and clears tiles, so no reference to an industry spans it.
 
 use std::ffi::{CStr, c_char};
 
-use crate::base_station_base::Station;
+use crate::airport::AirportTypes;
+use crate::base_consist::VehicleFlag;
+use crate::base_station_base::{self, BaseStation, Station, StationRectMode, Waypoint};
 use crate::bitmath_func::{
     assign_bit8, clr_bit8, clr_bit16, gb, gb_u8, gb_u16, has_bit, sb_u8, sb_u16, set_bit8,
 };
@@ -44,38 +48,47 @@ use crate::company::CompanyRef;
 use crate::company_type::{CompanyMask, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::depot_base::iterate_depots;
-use crate::direction_type::DiagDirection;
+use crate::direction_type::{DiagDirection, Direction};
 use crate::engine_capabilities::{Services as Capabilities, iterate};
 use crate::engine_type::{EngineFlag, EngineFlags};
 use crate::group::{GroupFlag, GroupFlags, GroupRef};
 use crate::house::{HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::industry::{self, INDUSTRY_POOL};
-use crate::industry_type::IndustryGfx;
+use crate::industry_map::get_industry_gfx;
+use crate::industry_type::{IndustryGfx, IndustryType};
 use crate::industrytype::{IndustryBehaviour, behaviour, get_industry_spec};
 use crate::map_func::{Map, World};
 use crate::math::clamp_to_u8;
+use crate::newgrf_station::commands;
 use crate::newgrf_storage::PersistentStorageRef;
 use crate::object_base::{OBJECT_POOL, Object, ObjectRef};
 use crate::object_type::{ObjectID, ObjectType};
 use crate::order_type::{OrderStopLocation, OrderType};
 use crate::orders::{Leaves, iterate_lists, iterate_order_backups};
-use crate::override_manager::industry_mngr;
+use crate::override_manager::{airport_mngr, industry_mngr};
 use crate::pool::RecordPool;
 use crate::rail_map::RailGroundType;
 use crate::raw_field::{read_field, write_field};
 use crate::road_map::RoadTileType;
 use crate::road_type::{RoadTramType, RoadType};
+use crate::roadstop_base::{ROADSTOP_POOL, RoadStop};
+use crate::saveload::strings_sl::copy_from_old_name;
 use crate::saveload::{SaveLoadVersion, version_before};
-use crate::services::Services;
+use crate::services::{ByteSpan, Services};
 use crate::services_assert::native_assert;
 use crate::signal_type::{SignalType, SignalVariant};
 use crate::signs_base::iterate_signs;
+use crate::station::Ctx;
+use crate::station_base::{Airport, GoodsEntry, goods_entry, station_airport_get_spec};
 use crate::station_map::{GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
 use crate::station_service::{
-    loading_vehicles_begin, loading_vehicles_next, loading_vehicles_value,
+    loading_vehicles_begin, loading_vehicles_erase, loading_vehicles_next,
+    loading_vehicles_push_back, loading_vehicles_value, update_station_acceptance,
 };
-use crate::station_type::StationType;
+use crate::station_type::{StationFacility, StationID, StationType};
 use crate::story_base::{STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL};
+use crate::table::strings::STR_SV_STNAME_FALLBACK;
+use crate::tile_map::tile_height_in;
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarTime;
@@ -87,6 +100,8 @@ use crate::track_type::{Track, TrackBits};
 use crate::transport_type::TransportType;
 use crate::tree_map::TreeGround;
 use crate::vehicle::VehicleRef;
+use crate::vehicle_base::{VehState, VehStates, vehicles};
+use crate::vehicle_type::VehicleType;
 use crate::water_map::{WaterClass, WaterTileType};
 use crate::waypoint_base::WaypointRef;
 
@@ -2238,6 +2253,594 @@ fn industry_exclusivity() {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_industry_exclusivity() {
     industry_exclusivity();
+}
+
+/// `SLV_2`: in very old versions, size of train stations was stored differently.
+/// They had swapped width and height if station was built along the Y axis.
+/// TTO and TTD used 3 bits for width/height, while `OpenTTD` used 4.
+/// Because the data stored by `TTDPatch` are unusable for rail stations > 7x7,
+/// recompute the width and height. Doing this unconditionally for all old
+/// savegames simplifies the code.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "the original's int differences, uint maxima and uint16_t members"
+)]
+fn rail_station_sizes(s: &Services) {
+    for st in Station::iterate(s) {
+        let area = base_station_base::train_station(st);
+        base_station_base::set_train_station(st, TileArea { w: 0, h: 0, ..area });
+    }
+    let w = World::new(s);
+    let map = w.dimensions;
+    for t in Map::iterate(w.types.count()) {
+        if !w.is_tile_type(t, TileType::MP_STATION) {
+            continue;
+        }
+        if World::byte(w.types.m5(t)) > 7 {
+            continue; // is it a rail station tile?
+        }
+        let st = Station::get(s, StationID::from_base(World::word(w.types.m2(t))));
+        let mut area = base_station_base::train_station(st);
+        native_assert!(area.tile != TileIndex::from_base(0));
+        let dx = map.tile_x(t) as i32 - map.tile_x(area.tile) as i32;
+        let dy = map.tile_y(t) as i32 - map.tile_y(area.tile) as i32;
+        native_assert!(dx >= 0 && dy >= 0);
+        area.w = u32::from(area.w).max((dx + 1) as u32) as u16;
+        area.h = u32::from(area.h).max((dy + 1) as u32) as u16;
+        base_station_base::set_train_station(st, area);
+    }
+}
+
+/// [`rail_station_sizes`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_rail_station_sizes(s: &Services) {
+    rail_station_sizes(s);
+}
+
+/// `SLV_84`: the old custom names of the stations.
+fn station_names(s: &Services) {
+    for st in Station::iterate(s) {
+        let name = copy_from_old_name(base_station_base::string_id(st));
+        base_station_base::set_name(st, ByteSpan::of(&name));
+        /* generating new name would be too much work for little effect, use the station name fallback */
+        if !name.is_empty() {
+            base_station_base::set_string_id(st, STR_SV_STNAME_FALLBACK);
+        }
+    }
+}
+
+/// [`station_names`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_station_names(s: &Services) {
+    station_names(s);
+}
+
+/// `SLV_106`: no station is determined by 'tile == `INVALID_TILE`' now (instead of '0').
+fn no_station_tiles(s: &Services) {
+    let zero = TileIndex::from_base(0);
+    for st in Station::iterate(s) {
+        let airport = Airport::area(st);
+        if airport.tile == zero {
+            Airport::set_area(
+                st,
+                TileArea {
+                    tile: TileIndex::INVALID_TILE,
+                    ..airport
+                },
+            );
+        }
+        let train_station = base_station_base::train_station(st);
+        if train_station.tile == zero {
+            base_station_base::set_train_station(
+                st,
+                TileArea {
+                    tile: TileIndex::INVALID_TILE,
+                    ..train_station
+                },
+            );
+        }
+    }
+}
+
+/// [`no_station_tiles`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_no_station_tiles(s: &Services) {
+    no_station_tiles(s);
+}
+
+/// `AfterLoadGame`'s loop over the station tiles, which every load runs: the owner check, the
+/// spread rectangles, the road stops before `SLV_6` and the phantom oil rigs.
+#[expect(
+    unsafe_code,
+    reason = "extends the live records' rectangles and deletes oil rigs"
+)]
+fn station_tiles(s: &Services) -> Result<(), &'static CStr> {
+    let w = World::new(s);
+    let catchment = Ctx::from_world(&w);
+    for t in Map::iterate(w.types.count()) {
+        if w.kind(t) != TileType::MP_STATION {
+            continue;
+        }
+        let bst = BaseStation::get_by_tile(&w, t);
+
+        /* Sanity check */
+        if !w.is_buoy(t) && base_station_base::owner(bst) != w.owner(t) {
+            return Err(c"Wrong owner for station tile");
+        }
+
+        /* Set up station spread */
+        // SAFETY: The tile's live record, which nothing else borrows for the call.
+        unsafe { &mut *base_station_base::rect(bst) }.before_add_tile(
+            t,
+            StationRectMode::ADD_FORCE,
+            &catchment,
+        );
+
+        /* Waypoints don't have road stops/oil rigs in the old format */
+        if !Station::is_expected(bst) {
+            continue;
+        }
+        let st = Station::from(bst);
+
+        match w.get_station_type(t) {
+            r#type @ (StationType::Truck | StationType::Bus) => {
+                if version_before(SaveLoadVersion::SLV_6) {
+                    /* Before version 5 you could not have more than 250 stations.
+                     * Version 6 adds large maps, so you could only place 253*253
+                     * road stops on a map (no freeform edges) = 64009. So, yes
+                     * someone could in theory create such a full map to trigger
+                     * this assertion, it's safe to assume that's only something
+                     * theoretical and does not happen in normal games. */
+                    native_assert!(ROADSTOP_POOL.can_allocate(1));
+
+                    /* From this version on there can be multiple road stops of the
+                     * same type per station. Convert the existing stops to the new
+                     * internal data structure. */
+                    let rs = RoadStop::create(s, t);
+
+                    if r#type == StationType::Truck {
+                        base_station_base::set_truck_stops(st, rs);
+                    } else {
+                        base_station_base::set_bus_stops(st, rs);
+                    }
+                }
+            }
+
+            StationType::Oilrig => {
+                /* The internal encoding of oil rigs was changed twice.
+                 * It was 3 (till 2.2) and later 5 (till 5.1).
+                 * DeleteOilRig asserts on the correct type, and
+                 * setting it unconditionally does not hurt.
+                 */
+                Airport::set_type(
+                    Station::get_by_tile(&w, t),
+                    AirportTypes::AT_OILRIG.to_underlying(),
+                );
+
+                /* Very old savegames sometimes have phantom oil rigs, i.e.
+                 * an oil rig which got shut down, but not completely removed from
+                 * the map
+                 */
+                let t1 = w.dimensions.tile_add_xy(t, 0, 1);
+                if !w.is_tile_type(t1, TileType::MP_INDUSTRY)
+                    || get_industry_gfx(s, t1) != IndustryGfx::GFX_OILRIG_1
+                {
+                    // SAFETY: The process-lifetime command table. The station dies here, and
+                    // the loop does not name it again.
+                    unsafe { crate::station_cmd::delete_oil_rig(commands(s), t) };
+                }
+            }
+
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// [`station_tiles`]'s export.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_station_tiles(s: &Services) -> Corrupt {
+    station_tiles(s).map_or_else(CStr::as_ptr, |()| std::ptr::null())
+}
+
+/// `SLV_26`: no vehicle type was the last to visit a station.
+#[expect(unsafe_code, reason = "a field-sized store to the live stations")]
+fn station_last_vehicle_type(s: &Services) {
+    for st in Station::iterate(s) {
+        write_field!(
+            st,
+            members.last_vehicle_type,
+            VehicleType::VEH_INVALID.to_underlying()
+        );
+    }
+}
+
+/// [`station_last_vehicle_type`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_station_last_vehicle_type(s: &Services) {
+    station_last_vehicle_type(s);
+}
+
+/// `SLV_31`: time starts at 0 instead of 1920. Account for this in older games by adding an
+/// offset, here to the `build_date` of each station and waypoint.
+fn station_build_dates(s: &Services) {
+    for st in BaseStation::iterate(s) {
+        base_station_base::set_build_date(
+            st,
+            base_station_base::build_date(st) + CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base(),
+        );
+    }
+}
+
+/// [`station_build_dates`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_station_build_dates(s: &Services) {
+    station_build_dates(s);
+}
+
+/// `SLV_46`: buoys do now store the owner of the previous water tile, which can never
+/// be `OWNER_NONE`. So replace `OWNER_NONE` with `OWNER_WATER`.
+fn buoy_tile_owners(s: &Services) {
+    let w = World::new(s);
+    for wp in Waypoint::iterate(s) {
+        let xy = base_station_base::xy(wp);
+        if base_station_base::facilities(wp).test(StationFacility::Dock)
+            && w.is_tile_owner(xy, Owner::OWNER_NONE)
+            && tile_height_in(&w, xy) == 0
+        {
+            w.set_tile_owner(xy, Owner::OWNER_WATER);
+        }
+    }
+}
+
+/// [`buoy_tile_owners`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_buoy_tile_owners(s: &Services) {
+    buoy_tile_owners(s);
+}
+
+/// `SLV_57`: added a FIFO queue of vehicles loading at stations.
+#[expect(unsafe_code, reason = "appends to the live stations' queues")]
+fn fill_loading_queues(s: &Services) {
+    for v in vehicles(s) {
+        if (v.r#type() != VehicleType::VEH_TRAIN || v.is_front_engine()) // for all locs
+            && !v.vehstatus().any(VehStates::from_element(VehState::Stopped).with(VehStates::from_element(VehState::Crashed))) // not stopped or crashed
+            && v.current_order().is_type(OrderType::OT_LOADING)
+        // loading
+        {
+            // SAFETY: The station the vehicle loads at, whose queue nothing borrows.
+            unsafe {
+                loading_vehicles_push_back(Station::get(s, v.last_station_visited()), v.0.as_ptr());
+            }
+
+            /* The loading finished flag is *only* set when actually completely
+             * finished. Because the vehicle is loading, it is not finished. */
+            v.set_vehicle_flag(VehicleFlag::LoadingFinished, false);
+        }
+    }
+}
+
+/// [`fill_loading_queues`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_fill_loading_queues(s: &Services) {
+    fill_loading_queues(s);
+}
+
+/// `SLV_59`: for some reason non-loading vehicles could be in the station's loading vehicle
+/// list.
+#[expect(unsafe_code, reason = "edits the live stations' queues")]
+fn clean_loading_queues(s: &Services) {
+    for st in Station::iterate(s) {
+        // SAFETY: The live station's queue, whose entries hold live vehicles; an erased entry is
+        // not named again.
+        unsafe {
+            let mut iter = loading_vehicles_begin(st);
+            while !iter.is_null() {
+                let v = VehicleRef::of(loading_vehicles_value(iter));
+                iter = if v.current_order().is_type(OrderType::OT_LOADING) {
+                    loading_vehicles_next(iter)
+                } else {
+                    loading_vehicles_erase(st, iter)
+                };
+            }
+        }
+    }
+}
+
+/// [`clean_loading_queues`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_clean_loading_queues(s: &Services) {
+    clean_loading_queues(s);
+}
+
+/// `SLV_74`: a cargo with some waiting has a rating.
+#[expect(unsafe_code, reason = "field-sized stores to the live goods entries")]
+fn goods_ratings(s: &Services) {
+    for st in Station::iterate(s) {
+        for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
+            let ge = base_station_base::goods(st, cargo);
+            write_field!(ge, last_speed, 0);
+            if GoodsEntry::available_count(ge) != 0 {
+                let mut status = GoodsEntry::status(ge);
+                status.set(goods_entry::State::Rating);
+                write_field!(ge, status, status);
+            }
+        }
+    }
+}
+
+/// [`goods_ratings`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_goods_ratings(s: &Services) {
+    goods_ratings(s);
+}
+
+/// `SLV_103`: station can get named based on an industry type, but the current ones
+/// are not, so mark them as if they are not named by an industry.
+fn station_industry_names(s: &Services) {
+    for st in Station::iterate(s) {
+        base_station_base::set_indtype(st, IndustryType::IT_INVALID);
+    }
+}
+
+/// [`station_industry_names`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_station_industry_names(s: &Services) {
+    station_industry_names(s);
+}
+
+/// `SLV_114`: there could be (deleted) stations with invalid owner, set owner to OWNER NONE.
+/// The conversion affects oil rigs and buoys too, but it doesn't matter as
+/// they have `st->owner == OWNER_NONE` already.
+fn station_owners(s: &Services) {
+    for st in Station::iterate(s) {
+        if !crate::company_base::is_valid_id(s, base_station_base::owner(st)) {
+            base_station_base::set_owner(st, Owner::OWNER_NONE);
+        }
+    }
+}
+
+/// [`station_owners`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_station_owners(s: &Services) {
+    station_owners(s);
+}
+
+/// `SLV_124`, from `SLV_1`: the train station tile area was added, but for really old
+/// (`TTDPatch`) it's already valid.
+fn waypoint_areas(s: &Services) {
+    for wp in Waypoint::iterate(s) {
+        let area = if base_station_base::facilities(wp).test(StationFacility::Train) {
+            TileArea::new(base_station_base::xy(wp), 1, 1)
+        } else {
+            TileArea::new(TileIndex::INVALID_TILE, 0, 0)
+        };
+        base_station_base::set_train_station(wp, area);
+    }
+}
+
+/// [`waypoint_areas`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_waypoint_areas(s: &Services) {
+    waypoint_areas(s);
+}
+
+/// `SLV_139`: oilrig was moved from id 15 to 9.
+fn oil_rig_type(s: &Services) {
+    for st in Station::iterate(s) {
+        if Airport::tile(st) != TileIndex::INVALID_TILE && Airport::r#type(st) == 15 {
+            Airport::set_type(st, AirportTypes::AT_OILRIG.to_underlying());
+        }
+    }
+}
+
+/// [`oil_rig_type`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_oil_rig_type(s: &Services) {
+    oil_rig_type(s);
+}
+
+/// `SLV_140`: the airports' areas get the size of their spec.
+#[expect(unsafe_code, reason = "field-sized loads of the airports' specs")]
+fn airport_sizes(s: &Services) {
+    for st in Station::iterate(s) {
+        let area = Airport::area(st);
+        if area.tile != TileIndex::INVALID_TILE {
+            let spec = station_airport_get_spec(st, crate::newgrf_airport::runtime());
+            let (w, h) = (read_field!(spec, size_x), read_field!(spec, size_y));
+            Airport::set_area(
+                st,
+                TileArea {
+                    w: u16::from(w),
+                    h: u16::from(h),
+                    ..area
+                },
+            );
+        }
+    }
+}
+
+/// [`airport_sizes`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_airport_sizes(s: &Services) {
+    airport_sizes(s);
+}
+
+/// `SLV_145`: airports were not rotated before.
+fn airport_rotation(s: &Services) {
+    for st in Station::iterate(s) {
+        if base_station_base::facilities(st).test(StationFacility::Airport) {
+            Airport::set_rotation(st, Direction::DIR_N);
+        }
+    }
+}
+
+/// [`airport_rotation`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_airport_rotation(s: &Services) {
+    airport_rotation(s);
+}
+
+/// `SLV_161`, from `SLV_145`: before savegame version 161, persistent storages were not stored
+/// in a pool.
+#[expect(unsafe_code, reason = "deletes the airports' empty storages")]
+fn airport_storages(s: &Services) {
+    for st in Station::iterate(s) {
+        if !base_station_base::facilities(st).test(StationFacility::Airport) {
+            continue;
+        }
+        let psa = Airport::psa(st);
+        native_assert!(!psa.is_null());
+        // SAFETY: `STNN` gave the live airport a live storage.
+        let Some(storage) = (unsafe { PersistentStorageRef::of_shell(psa) }) else {
+            crate::services_assert::not_reached()
+        };
+
+        /* Check if the old storage was empty. */
+        let is_empty = (0..PersistentStorageRef::SIZE).all(|i| storage.get_value(i) == 0);
+
+        if is_empty {
+            (s.sprite_groups().storage().delete_storage)(psa);
+            Airport::set_psa(st, std::ptr::null_mut());
+        } else {
+            // SAFETY: The process-wide manager, under the module's contract.
+            let grfid = unsafe { (*airport_mngr()).get_grfid(u16::from(Airport::r#type(st))) };
+            storage.set_grfid(grfid);
+        }
+    }
+}
+
+/// [`airport_storages`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_airport_storages(s: &Services) {
+    airport_storages(s);
+}
+
+/// Before `SLV_SERVE_NEUTRAL_INDUSTRIES`: link oil rigs to their industry and back.
+#[expect(unsafe_code, reason = "a field-sized store to the live industries")]
+fn oil_rig_links(s: &Services) {
+    let w = World::new(s);
+    for st in Station::iterate(s) {
+        let xy = base_station_base::xy(st);
+        if w.is_tile_type(xy, TileType::MP_STATION) && w.is_oil_rig(xy) {
+            /* Industry tile is always adjacent during construction by TileDiffXY(0, 1) */
+            let ind = industry::get_by_tile(&w.types, xy + w.dimensions.diff(0, 1));
+            base_station_base::set_industry(st, ind);
+            write_field!(ind, neutral_station, st);
+        }
+    }
+}
+
+/// [`oil_rig_links`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_oil_rig_links(s: &Services) {
+    oil_rig_links(s);
+}
+
+/// From `SLV_SERVE_NEUTRAL_INDUSTRIES`: link neutral station back to industry, as this is not
+/// saved.
+fn neutral_station_industries() {
+    for ind in INDUSTRY_POOL.iter() {
+        let st = industry::neutral_station(ind);
+        if !st.is_null() {
+            base_station_base::set_industry(Station::from(st), ind);
+        }
+    }
+}
+
+/// [`neutral_station_industries`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_neutral_station_industries() {
+    neutral_station_industries();
+}
+
+/// `SLV_MULTITILE_DOCKS`: update structures for multitile docks.
+#[expect(unsafe_code, reason = "extends the live stations' dock areas")]
+fn multitile_docks(s: &Services) {
+    let w = World::new(s);
+    for t in Map::iterate(w.types.count()) {
+        /* Clear docking tile flag from relevant tiles as it
+         * was not previously cleared. */
+        if w.is_tile_type(t, TileType::MP_WATER)
+            || w.is_tile_type(t, TileType::MP_RAILWAY)
+            || w.is_tile_type(t, TileType::MP_STATION)
+            || w.is_tile_type(t, TileType::MP_TUNNELBRIDGE)
+        {
+            w.set_docking_tile(t, false);
+        }
+        /* Add docks and oilrigs to Station::ship_station. */
+        if w.is_tile_type(t, TileType::MP_STATION) && (w.is_dock(t) || w.is_oil_rig(t)) {
+            let ship_station = base_station_base::ship_station(Station::get_by_tile(&w, t));
+            // SAFETY: The tile's live station; the borrow ends with the call.
+            unsafe { &mut *ship_station }.add(t, w.dimensions);
+        }
+    }
+}
+
+/// [`multitile_docks`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_multitile_docks(s: &Services) {
+    multitile_docks(s);
+}
+
+/// `SLV_REPAIR_OBJECT_DOCKING_TILES`: placing objects on docking tiles was not updating
+/// adjacent station's docking tiles.
+#[expect(unsafe_code, reason = "reads the live stations' dock areas")]
+fn station_docking_tiles(s: &Services) {
+    for st in Station::iterate(s) {
+        // SAFETY: The live station, and the process-lifetime command table.
+        unsafe {
+            if (*base_station_base::ship_station(st)).tile != TileIndex::INVALID_TILE {
+                crate::station_cmd::openttd_rust_station_update_docking(commands(s), st);
+            }
+        }
+    }
+}
+
+/// [`station_docking_tiles`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_station_docking_tiles(s: &Services) {
+    station_docking_tiles(s);
+}
+
+/// `SLV_127`: station acceptance is some kind of cache.
+#[expect(unsafe_code, reason = "recomputes the live stations' acceptance")]
+fn station_acceptance(s: &Services) {
+    let catchment = Ctx::from_shared(s);
+    for st in Station::iterate(s) {
+        // SAFETY: The live station, and the catchment table's process-lifetime station table.
+        unsafe { update_station_acceptance(st, false, &*catchment.c.station) };
+    }
+}
+
+/// [`station_acceptance`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_station_acceptance(s: &Services) {
+    station_acceptance(s);
 }
 
 #[cfg(test)]

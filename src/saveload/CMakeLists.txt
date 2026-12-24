@@ -17,5 +17,4 @@ add_files(
     settings_sl.cpp
     town_sl.cpp
     vehicle_sl.cpp
-    waypoint_sl.cpp
 )
