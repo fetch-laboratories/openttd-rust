@@ -1,5 +1,6 @@
 /* OpenTTD-Rust migration evidence, licensed under GPLv2. */
 ApiAccounting <- GSAccounting;
+ApiBaseStation <- GSBaseStation;
 ApiBridge <- GSBridge;
 ApiBridgeList <- GSBridgeList;
 ApiBridgeList_Length <- GSBridgeList_Length;
@@ -9,10 +10,13 @@ ApiController <- GSController;
 ApiEngine <- GSEngine;
 ApiEngineList <- GSEngineList;
 ApiError <- GSError;
+ApiGameSettings <- GSGameSettings;
+ApiGroup <- GSGroup;
 ApiInfrastructure <- GSInfrastructure;
 ApiList <- GSList;
 ApiMap <- GSMap;
 ApiMarine <- GSMarine;
+ApiOrder <- GSOrder;
 ApiRail <- GSRail;
 ApiRailTypeList <- GSRailTypeList;
 ApiRoad <- GSRoad;
@@ -24,8 +28,17 @@ ApiTileList <- GSTileList;
 ApiTown <- GSTown;
 ApiTunnel <- GSTunnel;
 ApiVehicle <- GSVehicle;
+ApiVehicleList <- GSVehicleList;
+ApiVehicleList_DefaultGroup <- GSVehicleList_DefaultGroup;
+ApiVehicleList_Depot <- GSVehicleList_Depot;
+ApiVehicleList_Group <- GSVehicleList_Group;
+ApiVehicleList_SharedOrders <- GSVehicleList_SharedOrders;
+ApiVehicleList_Station <- GSVehicleList_Station;
+ApiVehicleList_Waypoint <- GSVehicleList_Waypoint;
+ApiWaypoint <- GSWaypoint;
 require("probe.nut");
 require("engines.nut");
+require("vehicles.nut");
 
 class MigrationInfraGS extends GSController {
 	function Start() {
@@ -40,6 +53,8 @@ class MigrationInfraGS extends GSController {
 		company = GSCompanyMode(14);
 		ProbeAll("gs.invalid", free);
 		company = null;
+		/* The deity sees every company's vehicles, which exist by now. */
+		ProbeVehicles("gs.deity.end");
 		while (true) this.Sleep(100);
 	}
 }

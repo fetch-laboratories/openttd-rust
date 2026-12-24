@@ -562,6 +562,7 @@ function ProbeAll(who, free) {
 	ProbeInfrastructure(who);
 	ProbeTownTiles(who);
 	ProbeEngines(who);
+	ProbeVehicles(who);
 	/* The AI API leaves the engine control calls out. */
 	local control = "DisableForCompany" in ApiEngine;
 	local mode = ApiTestMode();
@@ -581,6 +582,12 @@ function ProbeAll(who, free) {
 	ProbeRoadBridge(who + ".exec");
 	ProbeDefaultStation(who + ".exec");
 	if (control) ProbeEngineControl(who + ".exec");
+	if (who == "ai" || who == "gs.company") {
+		ProbeVehicleCommands(who + ".exec");
+	} else {
+		ProbeVehicleRefusals(who + ".exec", 0, 0, 0, 0);
+	}
+	ProbeVehicles(who + ".after");
 	ProbeLists(who + ".after");
 	ProbeInfrastructure(who + ".after");
 	ProbeTiles(who + ".after");

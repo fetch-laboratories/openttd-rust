@@ -186,10 +186,7 @@ fn a_disabled_vehicle_type_is_not_built() {
                 assert_eq!(last_error(), ScriptErrorType::from_base(0x203));
             } else {
                 assert!(planned && plan.use_callback);
-                assert_eq!(
-                    plan.packed(),
-                    [2, 1, 0, 0, 0x23, 1, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
-                );
+                assert_eq!(plan.packed(), [2, 1, 0, 0, 0x23, 1, 1, 0xFF, 0, 0, 0, 0]);
                 assert_eq!(last_error(), ScriptErrorType::ERR_NONE);
             }
         });

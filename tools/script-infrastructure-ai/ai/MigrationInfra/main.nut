@@ -1,5 +1,6 @@
 /* OpenTTD-Rust migration evidence, licensed under GPLv2. */
 ApiAccounting <- AIAccounting;
+ApiBaseStation <- AIBaseStation;
 ApiBridge <- AIBridge;
 ApiBridgeList <- AIBridgeList;
 ApiBridgeList_Length <- AIBridgeList_Length;
@@ -8,10 +9,13 @@ ApiController <- AIController;
 ApiEngine <- AIEngine;
 ApiEngineList <- AIEngineList;
 ApiError <- AIError;
+ApiGameSettings <- AIGameSettings;
+ApiGroup <- AIGroup;
 ApiInfrastructure <- AIInfrastructure;
 ApiList <- AIList;
 ApiMap <- AIMap;
 ApiMarine <- AIMarine;
+ApiOrder <- AIOrder;
 ApiRail <- AIRail;
 ApiRailTypeList <- AIRailTypeList;
 ApiRoad <- AIRoad;
@@ -23,8 +27,17 @@ ApiTileList <- AITileList;
 ApiTown <- AITown;
 ApiTunnel <- AITunnel;
 ApiVehicle <- AIVehicle;
+ApiVehicleList <- AIVehicleList;
+ApiVehicleList_DefaultGroup <- AIVehicleList_DefaultGroup;
+ApiVehicleList_Depot <- AIVehicleList_Depot;
+ApiVehicleList_Group <- AIVehicleList_Group;
+ApiVehicleList_SharedOrders <- AIVehicleList_SharedOrders;
+ApiVehicleList_Station <- AIVehicleList_Station;
+ApiVehicleList_Waypoint <- AIVehicleList_Waypoint;
+ApiWaypoint <- AIWaypoint;
 require("probe.nut");
 require("engines.nut");
+require("vehicles.nut");
 
 class MigrationInfra extends AIController {
 	function Start() {
