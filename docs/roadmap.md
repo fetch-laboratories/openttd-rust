@@ -84,15 +84,15 @@ Planned and reviewed, in dispatch order:
 4. **#565 PR 2** (127 tile and map services; about 4,800 changed lines, a lead and one partner), dispatched 2026-12-24 on #1375's head. After it the map meets phase 2's exit criterion.
 5. **#1345 part 5** (stations, airports, the station, waypoint, depot and tile lists; 4,200 to 5,000 changed lines), dispatched 2026-12-24.
 6. **#1345 part 3** (orders, dates, base, NewGRF; 2,900 to 3,500) and **#1345 part 4** (groups, cargo, company, object type; 3,000 to 3,700), dispatched 2026-12-24; the three parts run beside each other.
-7. **#634 PR 5** (the station fixtures; 3,900 to 4,600 changed lines, 825 fewer in `tools/`), once #1387 and #1388 have merged, and **#635 PR 6** (the town, industry and subsidy fixtures; 3,200 to 4,000, 605 fewer), once #1388 and #1389 have; beside each other and #656 PR 5c. With 5c's 1,350 they bring `tools/` C++ to about 11,790, below #736's 12,000.
-8. **#1351 PR 1** (the `AfterLoadGame` sequence; about 5,400 changed lines, 1,180 fewer in C++), once #1387, #1388, #1389 and #1390 have merged; it overlaps #1391 in `station.rs` and `station.cpp`.
+7. **#656 PR 5c** (the last vehicle consoles; 4,200 to 5,000 changed lines, 1,440 fewer in `tools/`), once #1387 has merged, and **#565 PR 3** (the last map fixtures; 4,300 to 5,000, 1,250 fewer), once #1388 has; beside each other and the next two.
+8. **#634 PR 5** (the station fixtures; 3,900 to 4,600 changed lines, 825 fewer in `tools/`), once #1387 and #1388 have merged, and **#635 PR 6** (the town, industry and subsidy fixtures; 3,200 to 4,000, 605 fewer), once #1388 and #1389 have; beside each other and #656 PR 5c. With 5c they bring `tools/` C++ to about 11,700, below #736's 12,000.
+9. **#1351 PR 1** (the `AfterLoadGame` sequence; about 5,400 changed lines, 1,180 fewer in C++), once #1387, #1388, #1389 and #1390 have merged; it overlaps #1391 in `station.rs` and `station.cpp`.
+10. **#1394 PRs 1a and 1b** (phase 4: files, tars and scans, 4,400 to 5,100 changed lines; INI files, 1,600 to 2,000), waiting on nothing, beside each other; they free #1321, #1401 and #1405. PRs 2 and 3 get a plan once 1a is in review.
 
-Being planned since 2026-12-24: **#656 PR 5c** with **#565 PR 3**, **#1347** and **#1394** (phase 4). Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
+Being planned since 2026-12-24: **#1347** (phase 4). Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
 Queued behind other work (plan when the predecessor is in review):
-- **#565 PR 3** (the 11 fixture files #736 gives the map; the last map PR), after PR 2.
 - **#1351 PR 2** (the old loader's tables with no pool, and `PersistentStorage`; about 2,100 changed lines, 1,000 fewer in C++), after #635 PR 6; it needs a plan of its own.
-- **#656 PR 5c** (the consoles that run in both games, after PRs 4 and 5b).
 - **Phase 4** ([#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393), 16 owners, 28 PRs), behind phase 2's owners. Waiting on nothing, in the order of planning: **#1347** (JSON), **#1394** (files, INI, base media), **#1395** (blitters), **#1398** (gamelog), **#1397** (language compiler, `GSTR`) with **#1396** (strings), **#1399 PR 1** (console, debug). The tracker's table has the rest.
 
 Phase plans & standing maintenance:
