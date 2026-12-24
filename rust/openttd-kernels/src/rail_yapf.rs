@@ -3906,11 +3906,12 @@ mod tests {
     }
 
     /// Rollback restores the opposing green path signals it set red, after it has
-    /// lifted every reservation it made. The original's restore loop calls nothing between its
-    /// writes, so no reader sees the order in which the signals turn green. The real rail corpus reaches rollback but no
-    /// opposing green PBS signal; the scalar graph exposes the ordered red and
-    /// unreserve writes. Each reservation attempt and release marks its tile before
-    /// the write, and each signal turned red marks its tile after the write.
+    /// lifted every reservation it made. The original's restore loop calls nothing
+    /// between its writes, so no reader sees the order in which the signals turn
+    /// green. The real rail corpus reaches rollback but no opposing green PBS signal;
+    /// the scalar graph exposes the ordered red and unreserve writes. Each
+    /// reservation attempt and release marks its tile before the write, and each
+    /// signal turned red marks its tile after the write.
     #[test]
     fn opposing_pbs_signals_are_restored_on_rollback() {
         let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
