@@ -993,6 +993,29 @@ KEPT_FIXTURE_CALLS = (
         "#656",
     ),
 )
+
+
+@dataclass(frozen=True)
+class OriginalStatic:
+    """A `GameState<Vec<...>>` static that is the original's own process-wide
+    `std::vector`, not a scratch pool the port added."""
+
+    path: str
+    static: str
+    original: str
+
+
+# Keyed by file and static. The gate fails on an entry that matches no such static,
+# so whoever renames, moves or retires the static edits the entry (#1411).
+ORIGINAL_STATICS = (
+    OriginalStatic(
+        f"{RUST}/saveload/waypoint_sl.rs",
+        "OLD_WAYPOINTS",
+        "src/saveload/waypoint_sl.cpp: _old_waypoints",
+    ),
+)
+# A file's own name for a `Vec` type.
+VEC_ALIAS = re.compile(r"^\s*(?:pub(?:\([^)]*\))? )?type (\w+) = Vec<", re.M)
 # Standard-library calls named like raw adapters, which no pass can retire.
 STD_RAW = re.compile(r"(?:std::boxed::)?Box::(?:into|from)_raw")
 
@@ -1030,6 +1053,9 @@ def residue(path: str, source: str) -> list[Site]:
     found = [
         Site(s.path, s.line, "long command", s.detail.split(":")[0]) for s in found
     ]
+    # Neither a path nor a name the file gives to a `Vec` type hides a pool (#1411).
+    vectors = "|".join(["Vec\\s*<", *(rf"{n}\s*>" for n in VEC_ALIAS.findall(source))])
+    pool = re.compile(rf"(?:\w+::)*GameState\s*<\s*(?:\w+::)*(?:{vectors})")
     for node in walk(PARSERS["rust"].parse(data).root_node):
         line = node.start_point[0] + 1
         if node.type == "call_expression":
@@ -1060,9 +1086,7 @@ def residue(path: str, source: str) -> list[Site]:
             ):
                 name = text(node.child_by_field_name("name"), data)
                 found.append(Site(path, line, "execute flag", name))
-        elif node.type == "generic_type" and re.match(
-            r"GameState\s*<\s*Vec\s*<", text(node, data)
-        ):
+        elif node.type == "generic_type" and pool.match(text(node, data)):
             if not in_test(node, data, path):
                 found.append(Site(path, line, "scratch pool", pool_name(node, data)))
     return sorted(found, key=lambda s: (s.line, s.kind))
@@ -1182,6 +1206,7 @@ def gate(base_ref: str, head: str) -> int:
     base_blobs = show_many(base, {renames.get(path, path) for path in files})
     # Each entry keeps one call: a second call of the same callee is new residue.
     kept = Counter((call.path, call.callee) for call in KEPT_FIXTURE_CALLS)
+    originals = {(e.path, "scratch pool", e.static) for e in ORIGINAL_STATICS}
     failures = []
     for path in files:
         if (after := head_blobs.get(path)) is None:
@@ -1193,18 +1218,34 @@ def gate(base_ref: str, head: str) -> int:
             key = (site.path, site.detail)
             if site.kind == "export call" and kept[key] > 0:
                 kept[key] -= 1
-            else:
+            elif (site.path, site.kind, site.detail) not in originals:
                 failures.append(site)
     for site in failures:
         print(f"{site.path}:{site.line}: new {site.kind}: {site.detail}")
-    expired = kept_fixture_problems(head, head_blobs)
+    expired = [
+        *kept_fixture_problems(head, head_blobs),
+        *original_static_problems(head_blobs),
+    ]
     for problem in expired:
         print(problem)
     print(
         f"Residue gate: {len(files)} Rust crate files under {RUST_ROOT}/, "
-        f"{len(failures)} new residue sites, {len(expired)} expired kept-fixture calls"
+        f"{len(failures)} new residue sites, {len(expired)} expired entries"
     )
     return int(bool(failures or expired))
+
+
+def original_static_problems(head_blobs: dict[str, str]) -> list[str]:
+    """Each original-static entry that names no `GameState<Vec<...>>` at head."""
+    return [
+        f"{KEPT}: original static {entry.path} -> {entry.static} "
+        f"({entry.original}): matches no static; delete the entry"
+        for entry in ORIGINAL_STATICS
+        if not any(
+            site.kind == "scratch pool" and site.detail == entry.static
+            for site in residue(entry.path, head_blobs.get(entry.path, ""))
+        )
+    ]
 
 
 def kept_fixture_problems(
