@@ -725,15 +725,13 @@ class PolicyTests(unittest.TestCase):
 
     def recorded_commands(
         self,
-        filename: str,
         name: str,
         selected: tuple[str, ...],
         commands: tuple[str, ...],
-        github: dict[str, str],
         variables: dict[str, str],
     ) -> list[list[str]]:
-        """Run the selected steps of a job on stubs of `commands`: each call's step
-        time limit, CARGO_TARGET_DIR, CARGO_BUILD_TARGET and command line."""
+        """Run the selected steps of a platform's job on stubs of `commands`, with
+        W: as github.workspace: each call's step time limit, CARGO_TARGET_DIR, CARGO_BUILD_TARGET and command line."""
         recorder = """#!/bin/sh
 printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(basename "$0") $*" >> "$LOG"
 """
@@ -745,12 +743,15 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
             for command in commands:
                 (stubs / command).write_text(recorder)
                 (stubs / command).chmod(0o755)
-            for step in job(filename, name)["steps"]:
+            for step in job(f"ci-{name}.yml", name)["steps"]:
                 if step.get("name") not in selected:
                     continue
                 self.assertTrue(runs(step, False, {}), step["name"])
                 environment = {
-                    key: cast(str, evaluate(value, interpolate=True, github=github))
+                    key: cast(
+                        str,
+                        evaluate(value, interpolate=True, github={"workspace": "W:"}),
+                    )
                     for key, value in step.get("env", {}).items()
                 }
                 subprocess.run(
@@ -774,7 +775,6 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
         them, in the directory the workspace tests already built in (#1333)."""
         target = "x86_64-pc-windows-msvc"
         ran = self.recorded_commands(
-            "ci-windows.yml",
             "windows",
             (
                 "Rust checks for actual selected target",
@@ -782,7 +782,6 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                 "Test",
             ),
             ("cl.exe", "cargo", "python", "ctest"),
-            {"workspace": "W:"},
             {"RUST_TARGET": target},
         )
         commands = [command for *_, command in ran]
@@ -800,11 +799,9 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
         """The bounded step builds them in the directory that CTest's evidence-rust
         tests name, the CMake build directory's cargo (#1333)."""
         ran = self.recorded_commands(
-            "ci-linux.yml",
             "linux",
             ("Build the Rust tests CTest runs", "Test"),
             ("python3", "ctest", "git", "nproc"),
-            {},
             {"GITHUB_WORKSPACE": "/w"},
         )
         calls = [(limit, command.split()) for limit, _, _, command in ran]
