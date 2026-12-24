@@ -11,6 +11,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from collections.abc import Generator
 from functools import partial
@@ -20,6 +21,7 @@ from typing import cast
 from unittest import mock
 
 import quick_workflow
+import validation_execution
 
 import migration
 
@@ -518,6 +520,51 @@ class BuildSlotOrderTests(unittest.TestCase):
         ):
             migration.command_simulate(execution)
         self.assertEqual(events, ["enter slot", "build", "leave slot", "simulate"])
+
+
+class SlotsCommandTests(unittest.TestCase):
+    """`migration.py slots` and the question a waiter asks through it (#1357)."""
+
+    def test_it_lists_holders_and_waiters_with_branch_and_minutes(self) -> None:
+        branch = migration.git("rev-parse", "--abbrev-ref", "HEAD")
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(migration, "COMMON_LOCAL", Path(directory)),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            slots = Path(directory) / migration.BUILD_SLOTS
+            request = validation_execution.Request(True, time.time() - 600)
+            label = f"preflight in {migration.ROOT}"
+            turn = validation_execution._Turn(slots, label, request)
+            turn.join()
+            lock = slots / "build-slot-2.lock"
+            with validation_execution.file_lock(lock, label="build in /gone"):
+                self.assertEqual(migration.command_slots([]), 0)
+            turn.leave()
+        held, _, waiting = output.getvalue().partition("Waiting")
+        self.assertRegex(held, r"2\. +0 min +build +unknown branch +\(/gone\)")
+        self.assertIn(f"1.   10 min  preflight                {branch}", waiting)
+
+    def test_a_waiter_is_reviewed_out_of_draft_or_with_accepted_reviews(self) -> None:
+        import review_start
+
+        repository = json.dumps({"nameWithOwner": "example/fork"})
+        for pulls, accepted, code in (
+            ([], None, 1),
+            ([{"number": 7, "isDraft": False}], None, 0),
+            ([{"number": 7, "isDraft": True}], True, 0),
+            ([{"number": 7, "isDraft": True}], False, 1),
+            (None, None, 2),
+        ):
+            answers = ["not JSON" if pulls is None else json.dumps(pulls), repository]
+            with (
+                self.subTest(pulls=pulls, accepted=accepted),
+                mock.patch.object(migration, "git", return_value="t3/branch"),
+                mock.patch.object(migration.vcs, "gh", side_effect=answers),
+                mock.patch.object(review_start, "read_reviews"),
+                mock.patch.object(review_start, "all_accepted", return_value=accepted),
+            ):
+                self.assertEqual(migration.command_slots(["--reviewed"]), code)
 
 
 class SimulateSelectionTests(unittest.TestCase):
