@@ -6,7 +6,7 @@ use super::*;
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::news_func::testing::{Effect as News, Param, encoded};
 use crate::rail_type::RailType;
-use crate::road_type::RoadTypeLabel;
+use crate::road_type::{RoadTypeLabel, RoadTypes};
 use crate::script_event::ScriptEventType;
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
@@ -78,6 +78,9 @@ fn record(r#type: VehicleType) -> Lifecycle {
 extern "C" fn local_company() -> u8 {
     LOCAL.get().base()
 }
+extern "C" fn current_company() -> u8 {
+    CompanyID::OWNER_DEITY.base()
+}
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     VEHICLES.with(|v| v.borrow().get(from as usize).copied())
 }
@@ -85,14 +88,22 @@ extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
     &raw const *Box::leak(Box::new(TABLE))
 }
-extern "C" fn no_rail_type_info(_: RailType) -> *const crate::rail::RailTypeInfo {
-    ptr::null()
+/// The type's number as the address of its record: null for type 0.
+extern "C" fn rail_type_info(rt: RailType) -> *const crate::rail::RailTypeInfo {
+    ptr::without_provenance(usize::from(rt.to_underlying()))
+}
+/// Each type introduces itself.
+extern "C" fn introduces_railtypes(rti: *const crate::rail::RailTypeInfo) -> u64 {
+    1 << rti.addr()
 }
 extern "C" fn no_rail_label(_: *const crate::rail::RailTypeInfo) -> u32 {
     0
 }
-extern "C" fn no_road_info(_: RoadType) -> *const crate::road::RoadTypeInfo {
-    ptr::null()
+extern "C" fn road_info(rt: RoadType) -> *const crate::road::RoadTypeInfo {
+    ptr::without_provenance(usize::from(rt.to_underlying()))
+}
+extern "C" fn introduces_roadtypes(rti: *const crate::road::RoadTypeInfo) -> RoadTypes {
+    RoadTypes::from_base(1 << rti.addr())
 }
 extern "C" fn no_road_label(_: *const crate::road::RoadTypeInfo) -> RoadTypeLabel {
     RoadTypeLabel::from_base(0)
@@ -162,7 +173,10 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
             settings,
             local_company,
             vehicle_next,
-            rail_type_info: no_rail_type_info,
+            current_company,
+            company_identity: crate::test_kit::company_identity,
+            rail_type_info,
+            rail_type_introduces_railtypes: introduces_railtypes,
             rail_type_label: no_rail_label,
             ..crate::test_tables::SHARED
         }));
@@ -182,10 +196,12 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         pool: pool.slot(),
         ..crate::test_tables::COMPANY_IDENTITY
     }));
+    crate::test_kit::set_company_identity(identity);
     let types = Box::leak(Box::new(crate::type_availability::Services {
         capabilities,
         identity,
-        road_info: no_road_info,
+        road_info,
+        road_introduces_roadtypes: introduces_roadtypes,
         road_label: no_road_label,
         shared,
         ..crate::test_tables::TYPE_AVAILABILITY
@@ -554,4 +570,70 @@ fn is_enabled_tests_the_name_before_the_climate() {
     assert!(is_enabled(s, e));
     settings.climate.set(LandscapeType::Arctic.to_underlying());
     assert!(!is_enabled(s, e));
+}
+
+/// `CmdEngineCtrl` by the deity gives a company the types of the engine it allows, and takes
+/// them back with the engine; a test run changes nothing, nor does another company's engine.
+/// A year after its introduction `CalendarEnginesMonthlyLoop` gives each engine and its types
+/// to every company.
+#[test]
+fn a_company_s_types_follow_its_engines() {
+    set_year_engine_aging_stops_value(CalendarYear::from_base(i32::MAX));
+    let mut rail = train(false);
+    rail.vehicle_info.rail.railtypes = 1 << 5;
+    let mut road = road();
+    road.vehicle_info = records::VehicleInfo {
+        road: records::RoadVehicleInfo {
+            roadtype: 7,
+            capacity: 1,
+            ..records::RoadVehicleInfo::default()
+        },
+    };
+    let today = calendar_date();
+    rail.intro_date = (today + 365).base();
+    road.intro_date = rail.intro_date;
+    let (s, _) = fixture(vec![rail, road], 2);
+    let types = |id| {
+        let c = CompanyRef::get(s.identity(), CompanyID::from_base(id));
+        (c.avail_railtypes().base(), c.avail_roadtypes().base())
+    };
+    let control = |engine, allow, flags| {
+        let cost = crate::test_kit::FakeCost::new();
+        cmd_engine_ctrl(
+            s,
+            cost.cost(),
+            flags,
+            CmdEngineCtrl {
+                engine_id: EngineID::from_base(engine),
+                company_id: CompanyID::from_base(1),
+                allow,
+            },
+        );
+        assert!(!cost.state().failed);
+    };
+    let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
+    for engine in [0, 1] {
+        control(engine, true, DoCommandFlags::EMPTY);
+    }
+    assert_eq!(types(1), (0, 0));
+    control(0, true, execute);
+    assert_eq!(types(1), (1 << 5, 0));
+    control(1, true, execute);
+    assert_eq!(types(1), (1 << 5, 1 << 7));
+    control(0, false, execute);
+    assert_eq!(types(1), (0, 1 << 7));
+    control(1, false, execute);
+    assert_eq!((types(0), types(1)), ((0, 0), (0, 0)));
+
+    calendar_engines_monthly_loop(s);
+    assert_eq!(types(1), (0, 0));
+    for id in [0, 1] {
+        engine(EngineID::from_base(id)).set_intro_date(today - 365);
+    }
+    calendar_engines_monthly_loop(s);
+    for id in [0, 1] {
+        assert!(engine(EngineID::from_base(id)).company_avail().all());
+        assert_eq!(types(u8::try_from(id).unwrap()), (1 << 5, 1 << 7));
+    }
+    finish();
 }

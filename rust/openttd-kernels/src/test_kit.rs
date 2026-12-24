@@ -1013,3 +1013,24 @@ pub(crate) fn valid_companies(ids: &[u8]) -> &'static mut TestCompanies {
     set_company_identity(companies.identity(&crate::test_tables::COMPANY_IDENTITY));
     companies
 }
+
+/// The classification masks that name `ROADTYPE_ROAD` the only road and `ROADTYPE_TRAM` the
+/// only tram, until this drops. The masks are process-wide: the caller holds
+/// `town::tests::GLOBAL_LOCK` for as long.
+pub(crate) struct RoadTypeMasks(crate::road_type::RoadTypes, crate::road_type::RoadTypes);
+impl RoadTypeMasks {
+    pub(crate) fn install() -> Self {
+        use crate::road_type::{RoadType, RoadTypes};
+        use crate::type_registry::{exchange_roadtypes_road, exchange_roadtypes_tram};
+        Self(
+            exchange_roadtypes_road(RoadTypes::from_element(RoadType::ROADTYPE_ROAD)),
+            exchange_roadtypes_tram(RoadTypes::from_element(RoadType::ROADTYPE_TRAM)),
+        )
+    }
+}
+impl Drop for RoadTypeMasks {
+    fn drop(&mut self) {
+        crate::type_registry::exchange_roadtypes_road(self.0);
+        crate::type_registry::exchange_roadtypes_tram(self.1);
+    }
+}

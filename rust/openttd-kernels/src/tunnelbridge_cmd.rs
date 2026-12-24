@@ -2094,71 +2094,6 @@ pub extern "C" fn openttd_rust_build_tunnel(
     x.with_cost(|ret| x.cmd_build_tunnel(x.c(cost), ret, DoCommandFlags::from_base(flags), args));
 }
 
-/// `ClearTile_TunnelBridge`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_tunnelbridge_clear(
-    s: &TunnelBridgeServices,
-    cost: *mut CommandCost,
-    tile: u32,
-    flags: u16,
-) {
-    let x = Ctx::new(s);
-    x.with_cost(|ret| {
-        x.clear_tile_tunnel_bridge(
-            x.c(cost),
-            ret,
-            TileIndex::from_base(tile),
-            DoCommandFlags::from_base(flags),
-        );
-    });
-}
-
-/// `TerraformTile_TunnelBridge`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_tunnelbridge_terraform(
-    s: &TunnelBridgeServices,
-    cost: *mut CommandCost,
-    tile: u32,
-    flags: u16,
-    z_new: i32,
-    tileh_new: u8,
-) {
-    let x = Ctx::new(s);
-    x.with_cost(|res| {
-        x.terraform_tile_tunnel_bridge(
-            x.c(cost),
-            res,
-            TileIndex::from_base(tile),
-            DoCommandFlags::from_base(flags),
-            z_new,
-            Slope::from_underlying(tileh_new),
-        );
-    });
-}
-
-/// `CheckBuildAbove_TunnelBridge`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_tunnelbridge_build_above(
-    s: &TunnelBridgeServices,
-    cost: *mut CommandCost,
-    tile: u32,
-    flags: u16,
-    axis: u8,
-    height: i32,
-) {
-    let x = Ctx::new(s);
-    x.check_build_above_tunnel_bridge(
-        x.c(cost),
-        TileIndex::from_base(tile),
-        DoCommandFlags::from_base(flags),
-        Axis::from_underlying(axis),
-        height,
-    );
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTunnelBridgeServices" ["probe"] => TunnelBridgeServices {
@@ -2169,6 +2104,9 @@ crate::abi::layouts! {
         water,
     };
 }
+
+#[cfg(test)]
+mod price_tests;
 
 #[cfg(test)]
 mod tests {

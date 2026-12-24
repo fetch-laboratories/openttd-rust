@@ -293,3 +293,67 @@ crate::abi::layouts! {
     "OpenTTDTownDataFeature" ["genworld"] => Feature { population, x, y, city, };
     "OpenTTDTownDataServices" ["genworld"] => ImportServices { expand, feature, found, founding, load, name, place_sign, shared, };
 }
+
+// AArch64 converts a negative float to 0, as the original does there.
+#[cfg(all(test, not(target_arch = "aarch64")))]
+mod tests {
+    use super::ImportServices;
+    use crate::heightmap::HeightmapRotation;
+    use crate::map_func::fixture::TestMap;
+    use crate::test_tables::{unreachable1, unreachable2, unreachable3, unreachable7};
+
+    /// `LoadTownData`'s target tile for the same proportion on both axes of maps 64, 128 and
+    /// 4096 tiles wide and 64 tiles high: the smallest counter-clockwise proportions whose
+    /// rotated coordinate still rounds to 1, the next ones, and proportions up to 0.99, as the
+    /// original's float products and x86's conversion of a negative float give them.
+    #[test]
+    fn a_town_s_tile_keeps_the_native_float_conversions() {
+        const TARGETS: [(u32, u32, u32, u32); 24] = [
+            (6, 0x3002_0820, 0, 1),
+            (6, 0x3002_0821, 0, 1),
+            (6, 0x3002_0822, 0, 0),
+            (6, 0x38d1_b717, 0, 0),
+            (6, 0x3c23_d70a, 0, 0),
+            (6, 0x3e99_999a, 1170, 1135),
+            (6, 0x3f00_0000, 2015, 1954),
+            (6, 0x3f7d_70a4, 4030, 3907),
+            (7, 0x2f81_0203, 0, 1),
+            (7, 0x2f81_0204, 0, 1),
+            (7, 0x2f81_0205, 0, 0),
+            (7, 0x38d1_b717, 0, 0),
+            (7, 0x3c23_d70a, 1, 0),
+            (7, 0x3e99_999a, 2342, 2267),
+            (7, 0x3f00_0000, 4031, 3906),
+            (7, 0x3f7d_70a4, 8061, 7812),
+            (12, 0x2d00_0800, 0, 1),
+            (12, 0x2d00_0801, 0, 1),
+            (12, 0x2d00_0802, 0, 0),
+            (12, 0x38d1_b717, 0, 0),
+            (12, 0x3c23_d70a, 40, 4_294_967_257),
+            (12, 0x3e99_999a, 74956, 72501),
+            (12, 0x3f00_0000, 129_023, 124_930),
+            (12, 0x3f7d_70a4, 258_006, 249_899),
+        ];
+        for (log_x, bits, clockwise, counter_clockwise) in TARGETS {
+            let map = TestMap::new(log_x, 6);
+            let import = ImportServices {
+                expand: unreachable3,
+                feature: unreachable3,
+                found: unreachable7,
+                founding: std::ptr::null(),
+                load: unreachable1,
+                name: unreachable1,
+                place_sign: unreachable2,
+                shared: map.shared(),
+            };
+            let proportion = f32::from_bits(bits);
+            for (rotation, tile) in [
+                (HeightmapRotation::HM_CLOCKWISE, clockwise),
+                (HeightmapRotation::HM_COUNTER_CLOCKWISE, counter_clockwise),
+            ] {
+                let target = import.target(rotation, proportion, proportion);
+                assert_eq!(target.base(), tile, "{log_x} {bits:#x} {rotation:?}");
+            }
+        }
+    }
+}

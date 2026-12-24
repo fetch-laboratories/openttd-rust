@@ -26,7 +26,7 @@
 //! any callback, debug log, or `witness::SIGNAL_*_OVERFLOW` hit.
 #![allow(unsafe_code, clippy::cast_possible_truncation, clippy::collapsible_if)]
 use crate::bitmath_func::{find_first_bit, has_at_most_one_bit};
-use crate::company_type::{CompanyID, Owner};
+use crate::company_type::Owner;
 use crate::debug::debug;
 use crate::direction_func::{diag_dir_to_axis, is_valid_diag_direction, reverse_diag_dir};
 use crate::direction_type::DiagDirection;
@@ -1036,6 +1036,7 @@ pub(crate) fn queued_blocks() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::company_type::CompanyID;
     use std::cell::Cell;
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -1344,7 +1345,12 @@ mod tests {
         }
         fn rail(&self, tile: TileIndex, owner: Owner, tracks: TrackBits) {
             self.map.with_world(|w| {
-                w.make_rail_normal(tile, owner, tracks, crate::rail_type::RailType::RAILTYPE_RAIL);
+                w.make_rail_normal(
+                    tile,
+                    owner,
+                    tracks,
+                    crate::rail_type::RailType::RAILTYPE_RAIL,
+                );
             });
         }
         /// Two green signals of `kind` on `track` of a rail tile.
@@ -1352,10 +1358,7 @@ mod tests {
             self.map.with_world(|w| {
                 w.set_has_signals(tile, true);
                 w.set_signal_type(tile, track, kind);
-                w.set_present_signals(
-                    tile,
-                    u32::from(crate::signal_func::signal_on_track(track)),
-                );
+                w.set_present_signals(tile, u32::from(crate::signal_func::signal_on_track(track)));
                 let td = crate::track_func::track_to_trackdir(track);
                 for td in [td, reverse_trackdir(td)] {
                     w.set_signal_state_by_trackdir(tile, td, SignalState::SIGNAL_STATE_GREEN);
@@ -1444,25 +1447,56 @@ mod tests {
         }
         let side = DiagDirection::DIAGDIR_NE;
         for (kind, occupied, state, green) in [
-            (SignalType::SIGTYPE_BLOCK, false, SigSegState::SIGSEG_FREE, true),
-            (SignalType::SIGTYPE_BLOCK, true, SigSegState::SIGSEG_FULL, false),
-            (SignalType::SIGTYPE_BLOCK, false, SigSegState::SIGSEG_FREE, true),
+            (
+                SignalType::SIGTYPE_BLOCK,
+                false,
+                SigSegState::SIGSEG_FREE,
+                true,
+            ),
+            (
+                SignalType::SIGTYPE_BLOCK,
+                true,
+                SigSegState::SIGSEG_FULL,
+                false,
+            ),
+            (
+                SignalType::SIGTYPE_BLOCK,
+                false,
+                SigSegState::SIGSEG_FREE,
+                true,
+            ),
             // Two path signals lead into the block: they stay red without a reservation.
-            (SignalType::SIGTYPE_PBS, false, SigSegState::SIGSEG_PBS, false),
-            (SignalType::SIGTYPE_PBS, true, SigSegState::SIGSEG_PBS, false),
+            (
+                SignalType::SIGTYPE_PBS,
+                false,
+                SigSegState::SIGSEG_PBS,
+                false,
+            ),
+            (
+                SignalType::SIGTYPE_PBS,
+                true,
+                SigSegState::SIGSEG_PBS,
+                false,
+            ),
         ] {
             rails.signals(at(21, 20), Track::TRACK_X, kind);
             rails.signals(at(25, 20), Track::TRACK_X, kind);
             if occupied {
                 rails.trains.add(7, at(22, 20), TrackBits::TRACK_BIT_X);
             }
-            assert_eq!(rails.segment(at(23, 20), side), state, "{kind:?} {occupied}");
+            assert_eq!(
+                rails.segment(at(23, 20), side),
+                state,
+                "{kind:?} {occupied}"
+            );
             assert_eq!(rails.is_green(at(21, 20), Trackdir::TRACKDIR_X_SW), green);
             assert_eq!(rails.is_green(at(25, 20), Trackdir::TRACKDIR_X_NE), green);
             rails.trains.clear();
         }
 
-        rails.signals(at(25, 20), Track::TRACK_X, SignalType::SIGTYPE_BLOCK);
+        for x in [21, 25] {
+            rails.signals(at(x, 20), Track::TRACK_X, SignalType::SIGTYPE_BLOCK);
+        }
         rails.rail(at(22, 20), OTHER, TrackBits::TRACK_BIT_X);
         rails.trains.add(7, at(22, 20), TrackBits::TRACK_BIT_X);
         assert_eq!(rails.segment(at(23, 20), side), SigSegState::SIGSEG_FREE);
@@ -1528,10 +1562,30 @@ mod tests {
         let _locks = locks();
         // Each arm's signal tile, the tile behind it and the trackdir that leads out.
         let arms = [
-            (at(29, 30), at(28, 30), Trackdir::TRACKDIR_X_NE, SignalType::SIGTYPE_COMBO),
-            (at(31, 30), at(32, 30), Trackdir::TRACKDIR_X_SW, SignalType::SIGTYPE_EXIT),
-            (at(30, 29), at(30, 28), Trackdir::TRACKDIR_Y_NW, SignalType::SIGTYPE_EXIT),
-            (at(30, 31), at(30, 32), Trackdir::TRACKDIR_Y_SE, SignalType::SIGTYPE_EXIT),
+            (
+                at(29, 30),
+                at(28, 30),
+                Trackdir::TRACKDIR_X_NE,
+                SignalType::SIGTYPE_COMBO,
+            ),
+            (
+                at(31, 30),
+                at(32, 30),
+                Trackdir::TRACKDIR_X_SW,
+                SignalType::SIGTYPE_EXIT,
+            ),
+            (
+                at(30, 29),
+                at(30, 28),
+                Trackdir::TRACKDIR_Y_NW,
+                SignalType::SIGTYPE_EXIT,
+            ),
+            (
+                at(30, 31),
+                at(30, 32),
+                Trackdir::TRACKDIR_Y_SE,
+                SignalType::SIGTYPE_EXIT,
+            ),
         ];
         for (green_exits, state, combo) in [
             ([false; 4], SigSegState::SIGSEG_FULL, false),
@@ -1569,7 +1623,11 @@ mod tests {
                 "{green_exits:?}"
             );
             for ((signal, _, out, _), green) in arms.into_iter().zip(green_exits) {
-                assert_eq!(rails.is_green(signal, out), green, "{green_exits:?} {signal:?}");
+                assert_eq!(
+                    rails.is_green(signal, out),
+                    green,
+                    "{green_exits:?} {signal:?}"
+                );
             }
         }
     }

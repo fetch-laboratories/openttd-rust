@@ -60,6 +60,8 @@ pub struct LandscapeServices {
     /// The tables of the tile type procs the two dispatches call.
     pub tile_procs: *const TileServices,
 }
+#[cfg(test)]
+pub(crate) mod fixture;
 /// The tables of the Rust tile owners whose clear and terraform procs the dispatches call.
 #[repr(C)]
 pub struct TileServices {

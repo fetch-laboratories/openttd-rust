@@ -506,7 +506,10 @@ mod step_tests {
     }
     fn state() -> State {
         let map = World::new(crate::animated_tile::services().shared());
-        (map.get_animation_frame(TILE), map.get_animated_tile_state(TILE))
+        (
+            map.get_animation_frame(TILE),
+            map.get_animated_tile_state(TILE),
+        )
     }
     extern "C" fn tick() -> u64 {
         TICK.get()
@@ -597,7 +600,8 @@ mod step_tests {
                 start(9);
                 assert_eq!(animate(&spec, true), ((9, DELETED), vec![]));
 
-                spec.mask = ObjectCallbackMasks::from_element(ObjectCallbackMask::AnimationNextFrame);
+                spec.mask =
+                    ObjectCallbackMasks::from_element(ObjectCallbackMask::AnimationNextFrame);
                 for (result, expected) in [
                     (CALLBACK_FAILED, advanced),
                     (0xFD, (0xFD, ANIMATED)),

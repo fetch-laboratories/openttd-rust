@@ -776,7 +776,7 @@ mod tests {
     use crate::signal_func::{signal_along_trackdir, signal_on_track};
     use crate::signal_type::SignalType;
     use crate::station_type::StationID;
-    use crate::test_kit::leak;
+    use crate::test_kit::{TestStations, leak};
     use crate::tile_type::{TileIndex, TileType};
     use crate::track_func::track_to_track_bits;
     use crate::track_type::{Track, TrackBits, Trackdir};
@@ -798,11 +798,17 @@ mod tests {
         at(x, 10)
     }
 
+    thread_local! {
+        /// The table of this thread's last [`Rails`].
+        static INSTALLED: Cell<*const PbsServices> = const { Cell::new(std::ptr::null()) };
+    }
+
     /// A map of clear land with trains; every rail type is compatible with plain rail.
     struct Rails {
         map: TestMap,
-        pbs: PbsServices,
+        pbs: &'static PbsServices,
         trains: TestTrains,
+        _stations: TestStations,
         _lock: std::sync::MutexGuard<'static, ()>,
     }
     impl Rails {
@@ -817,12 +823,19 @@ mod tests {
             extern "C" fn rail90(_: u8, _: u8, def: bool) -> bool {
                 def
             }
+            extern "C" fn pbs_services(_: *const crate::services::Services) -> *const PbsServices {
+                INSTALLED.get()
+            }
             static FORBID_90_DEG: bool = false;
             let lock = crate::town::tests::GLOBAL_LOCK
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut stations = TestStations::new();
+            stations.add(StationID::from_base(1), |_| {});
             let map = TestMap::new(6, 6).with_shared(|s| {
+                s.station_pool = stations.slot();
                 s.movement = leak(crate::test_tables::MOVEMENT);
+                s.pbs_services = pbs_services;
                 s.mark_dirty = crate::test_tables::noop1;
                 s.rail_type_info = rail_type_info;
                 s.rail_type_compatible_railtypes = one_rail_type;
@@ -831,23 +844,25 @@ mod tests {
                     ..crate::settings_type::SettingAddresses::NULL
                 });
             });
-            let pbs = PbsServices {
+            let pbs: &'static PbsServices = leak(PbsServices {
                 shared: leak(*map.shared()),
                 train: &crate::test_tables::TRAIN_LEAVES,
                 show_reservation: crate::test_tables::const_false0,
                 assertions: true,
                 rail90,
-            };
+            });
+            INSTALLED.set(pbs);
             let trains = TestTrains::new(map.shared().map());
             Self {
                 map,
                 pbs,
                 trains,
+                _stations: stations,
                 _lock: lock,
             }
         }
-        fn pbs(&self) -> Pbs<'_> {
-            Pbs(&self.pbs)
+        fn pbs(&self) -> Pbs<'static> {
+            Pbs(self.pbs)
         }
         fn world<R>(&self, f: impl FnOnce(&World<'_>) -> R) -> R {
             self.map.with_world(f)
@@ -885,7 +900,12 @@ mod tests {
             });
         }
         /// `FollowReservation` for company 0 and plain rail: the end's tile and trackdir.
-        fn follow(&self, tile: TileIndex, td: Trackdir, ignore_oneway: bool) -> (TileIndex, Trackdir) {
+        fn follow(
+            &self,
+            tile: TileIndex,
+            td: Trackdir,
+            ignore_oneway: bool,
+        ) -> (TileIndex, Trackdir) {
             let types = RailTypes::from_base(1);
             let end = self
                 .pbs()
@@ -895,7 +915,9 @@ mod tests {
         }
         /// `GetTrainForReservation` on the line: the train's index.
         fn holder(&self, x: u32) -> Option<u32> {
-            let v = self.pbs().get_train_for_reservation(line(x), Track::TRACK_X);
+            let v = self
+                .pbs()
+                .get_train_for_reservation(line(x), Track::TRACK_X);
             (!v.record.is_null()).then(|| v.vehicle().index().base())
         }
     }
@@ -947,7 +969,10 @@ mod tests {
 
         for bridge in [false, true] {
             rails.world(|w| {
-                for (x, dir) in [(24, DiagDirection::DIAGDIR_NE), (22, DiagDirection::DIAGDIR_SW)] {
+                for (x, dir) in [
+                    (24, DiagDirection::DIAGDIR_NE),
+                    (22, DiagDirection::DIAGDIR_SW),
+                ] {
                     if bridge {
                         w.make_rail_bridge_ramp(line(x), OWNER, 0, dir, RAIL);
                     } else {
@@ -958,9 +983,17 @@ mod tests {
             });
             // The rail between the ends is not theirs: it plays no part.
             rails.rail(line(23), TrackBits::TRACK_BIT_X, TrackBits::TRACK_BIT_NONE);
-            assert_eq!(rails.follow(line(30), NE, false), (line(17), NE), "{bridge}");
+            assert_eq!(
+                rails.follow(line(30), NE, false),
+                (line(17), NE),
+                "{bridge}"
+            );
             rails.world(|w| w.set_tunnel_bridge_reservation(line(22), false));
-            assert_eq!(rails.follow(line(30), NE, false), (line(24), NE), "{bridge}");
+            assert_eq!(
+                rails.follow(line(30), NE, false),
+                (line(24), NE),
+                "{bridge}"
+            );
         }
 
         rails.reserved_line(17, 30);
@@ -1026,7 +1059,9 @@ mod tests {
         rails.reserved_line(17, 30);
         assert_eq!(rails.holder(20), None);
         for index in [5, 3, 9] {
-            rails.trains.add(index, line(17), TrackBits::TRACK_BIT_WORMHOLE);
+            rails
+                .trains
+                .add(index, line(17), TrackBits::TRACK_BIT_WORMHOLE);
         }
         assert_eq!(rails.holder(20), Some(3));
         rails.trains.clear();
@@ -1037,9 +1072,11 @@ mod tests {
         // `TrackToTrackdir` leads north-east, which is searched first.
         let ahead = rails.trains.add(9, line(17), x);
         assert_eq!(rails.holder(20), Some(9));
-        ahead.vehicle().set_vehstatus(crate::vehicle_base::VehStates::from_element(
-            crate::vehicle_base::VehState::Crashed,
-        ));
+        ahead
+            .vehicle()
+            .set_vehstatus(crate::vehicle_base::VehStates::from_element(
+                crate::vehicle_base::VehState::Crashed,
+            ));
         assert_eq!(rails.holder(20), Some(8));
         rails.trains.clear();
 
@@ -1052,7 +1089,10 @@ mod tests {
 
         for bridge in [false, true] {
             rails.world(|w| {
-                for (x, dir) in [(19, DiagDirection::DIAGDIR_NE), (17, DiagDirection::DIAGDIR_SW)] {
+                for (x, dir) in [
+                    (19, DiagDirection::DIAGDIR_NE),
+                    (17, DiagDirection::DIAGDIR_SW),
+                ] {
                     if bridge {
                         w.make_rail_bridge_ramp(line(x), OWNER, 0, dir, RAIL);
                     } else {
@@ -1092,7 +1132,7 @@ mod tests {
     fn a_train_follows_its_own_reservation_to_another_train() {
         let mut rails = Rails::new();
         let train = rails.trains.add(5, line(30), TrackBits::TRACK_BIT_X);
-        let mut follow = |rails: &Rails| {
+        let follow = |rails: &Rails| {
             let mut other = Handle::NONE;
             let PBSTileInfo {
                 tile,
@@ -1154,12 +1194,21 @@ mod tests {
             (SignalType::SIGTYPE_PBS, against, [false; 4], [false; 4]),
             (SignalType::SIGTYPE_PBS_ONEWAY, along, [false; 4], [true; 4]),
             // The follower cannot pass it, yet the tile before it is a line end.
-            (SignalType::SIGTYPE_PBS_ONEWAY, against, [false; 4], line_end),
+            (
+                SignalType::SIGTYPE_PBS_ONEWAY,
+                against,
+                [false; 4],
+                line_end,
+            ),
         ] {
             rails.reserved_line(17, 30);
             rails.signals(line(20), Track::TRACK_X, kind, present);
             assert_eq!(safe(&rails, line(20), NE), on, "on {kind:?} {present:#x}");
-            assert_eq!(safe(&rails, line(21), NE), before, "before {kind:?} {present:#x}");
+            assert_eq!(
+                safe(&rails, line(21), NE),
+                before,
+                "before {kind:?} {present:#x}"
+            );
         }
 
         rails.world(|w| {
@@ -1246,9 +1295,12 @@ mod tests {
         let mut rails = Rails::new();
         rails.platform(1, 20, 22, &[]);
         rails.platform(2, 23, 24, &[]);
-        rails.pbs.shared = leak(crate::services::Services {
-            mark_dirty: mark,
-            ..*rails.map.shared()
+        rails.pbs = leak(PbsServices {
+            shared: leak(crate::services::Services {
+                mark_dirty: mark,
+                ..*rails.map.shared()
+            }),
+            ..*rails.pbs
         });
         let reserved = |rails: &Rails| {
             rails.world(|w| [20, 21, 22, 23, 24].map(|x| w.has_station_reservation(line(x))))

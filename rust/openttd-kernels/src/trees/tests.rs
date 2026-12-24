@@ -284,6 +284,13 @@ pub(crate) fn services() -> &'static TreeServices {
         sin: trig,
     }))
 }
+/// The tree tables over another module's shared table.
+pub(crate) fn trees_over(shared: &Services) -> Trees<'_> {
+    Trees {
+        t: services(),
+        s: shared,
+    }
+}
 pub(crate) fn trees() -> Trees<'static> {
     Trees {
         t: services(),
@@ -1250,4 +1257,283 @@ fn edge_tree_spread_off_the_map_fails_the_tile_type_assertion() {
         4 << 8,
     );
     unreachable!("tile 4294967233 is off the map");
+}
+
+#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
+thread_local! {
+    /// The interactive draws `group` serves, in order.
+    static INTERACTIVE: RefCell<std::collections::VecDeque<u32>> =
+        const { RefCell::new(std::collections::VecDeque::new()) };
+}
+extern "C" fn interactive_random() -> u32 {
+    INTERACTIVE
+        .with_borrow_mut(std::collections::VecDeque::pop_front)
+        .expect("an interactive draw past the two of each tree tried")
+}
+/// A draw whose four bytes sum to `dist`: with radius 3 the sums 0, 171, 342, 512, 683 and
+/// 854 give the offsets -3 to 2.
+fn sums_to(dist: u32) -> u32 {
+    let mut left = dist;
+    (0..4).fold(0, |draw, byte| {
+        let part = left.min(0xFF);
+        left -= part;
+        draw | part << (8 * byte)
+    })
+}
+/// `PlaceTreeGroupAroundTile` with one pair of draws per tree tried, for the offsets
+/// `offsets` of a group of radius 3; every draw is taken. Returns the trees planted and the
+/// tiles marked dirty with their fields, and no draw of `_random` is made.
+fn group(
+    c: &Trees,
+    center: TileIndex,
+    r#type: TreeType,
+    offsets: &[(i32, i32)],
+) -> (u32, Vec<(u32, Fields)>) {
+    const SUMS: [u32; 6] = [0, 171, 342, 512, 683, 854];
+    INTERACTIVE.with_borrow_mut(|draws| {
+        for &(x, y) in offsets {
+            for offset in [x, y] {
+                draws.push_back(sums_to(SUMS[usize::try_from(offset + 3).unwrap()]));
+            }
+        }
+    });
+    let planted = place_group(
+        c,
+        center,
+        r#type,
+        3,
+        u32::try_from(offsets.len()).unwrap(),
+        false,
+    );
+    let dirty = events()
+        .into_iter()
+        .map(|event| match event {
+            Event::Dirty(tile, fields) => (tile, fields),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    (planted, dirty)
+}
+/// `PlaceTreeGroupAroundTile` with the queued interactive draws, which it empties.
+fn place_group(
+    c: &Trees,
+    center: TileIndex,
+    r#type: TreeType,
+    radius: u32,
+    count: u32,
+    set_zone: bool,
+) -> u32 {
+    const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
+        interactive_random,
+        ..crate::test_tables::WORLD
+    };
+    let planted = place_tree_group_around_tile(c, &WORLD, center, r#type, radius, count, set_zone);
+    assert!(INTERACTIVE.with_borrow(std::collections::VecDeque::is_empty));
+    planted
+}
+fn xy(x: u32, y: u32) -> TileIndex {
+    TileIndex::from_base(y * 64 + x)
+}
+
+/// `PlaceTreeGroupAroundTile` in the editor. Each tree tried takes two interactive draws, x
+/// first, and none of the game's. A tree tile below four trees gains one and starts growing
+/// again; a full one, rocks, fields, sea and a tile below a bridge take nothing; a clear or
+/// coast tile gets one grown tree, on its own ground and density; and only a cactus grows on
+/// desert. The result counts the trees planted.
+#[test]
+fn a_tree_group_plants_where_the_original_does() {
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let saved = set_mode(GameMode::GM_EDITOR);
+    let _map = install(6, TileType::MP_CLEAR, true);
+    let c = trees();
+    let temperate = TreeType::from_underlying(3);
+    let grown =
+        |r#type, ground, density| tree_fields(r#type, 1, TreeGrowthStage::Grown, ground, density);
+    let center = xy(10, 10);
+
+    clear(xy(7, 12), ClearGround::CLEAR_GRASS, 2);
+    clear(xy(10, 10), ClearGround::CLEAR_ROUGH, 1);
+    // x is drawn first, and the second try finds the tree of the first.
+    assert_eq!(
+        group(&c, center, temperate, &[(-3, 2), (-3, 2), (0, 0)]),
+        (
+            3,
+            vec![
+                (
+                    xy(7, 12).base(),
+                    grown(temperate, TreeGround::TREE_GROUND_GRASS, 2)
+                ),
+                (
+                    xy(7, 12).base(),
+                    tree_fields(
+                        temperate,
+                        2,
+                        TreeGrowthStage::Growing1,
+                        TreeGround::TREE_GROUND_GRASS,
+                        2
+                    )
+                ),
+                (
+                    xy(10, 10).base(),
+                    grown(temperate, TreeGround::TREE_GROUND_ROUGH, 3)
+                ),
+            ]
+        )
+    );
+
+    // An existing tree keeps its type; the fourth tree is the last.
+    let other = TreeType::from_underlying(5);
+    tree(
+        xy(9, 9),
+        other,
+        3,
+        TreeGrowthStage::Dead,
+        TreeGround::TREE_GROUND_ROUGH,
+    );
+    assert_eq!(
+        group(&c, center, temperate, &[(-1, -1), (-1, -1)]),
+        (
+            1,
+            vec![(
+                xy(9, 9).base(),
+                tree_fields(
+                    other,
+                    4,
+                    TreeGrowthStage::Growing1,
+                    TreeGround::TREE_GROUND_ROUGH,
+                    3
+                )
+            )]
+        )
+    );
+
+    // Rocks, fields, sea, and grass and a coast below a bridge along X.
+    clear(xy(8, 8), ClearGround::CLEAR_ROCKS, 3);
+    clear(xy(8, 9), ClearGround::CLEAR_FIELDS, 3);
+    let water = |tile, m5, bridge| {
+        edit(tile, |b| {
+            set_type(b, TileType::MP_WATER);
+            b.m5 = m5;
+            b.r#type = b.r#type & !(1 << 2) | u8::from(bridge) << 2;
+        });
+    };
+    water(xy(8, 10), 0, false);
+    clear(xy(8, 11), ClearGround::CLEAR_GRASS, 3);
+    edit(xy(8, 11), |b| b.r#type |= 1 << 2);
+    water(xy(8, 12), COAST_M5, true);
+    assert_eq!(
+        group(
+            &c,
+            center,
+            temperate,
+            &[(-2, -2), (-2, -1), (-2, 0), (-2, 1), (-2, 2)]
+        ),
+        (0, vec![])
+    );
+    water(xy(8, 12), COAST_M5, false);
+    assert_eq!(
+        group(&c, center, temperate, &[(-2, 2)]),
+        (
+            1,
+            vec![(
+                xy(8, 12).base(),
+                grown(temperate, TreeGround::TREE_GROUND_SHORE, 3)
+            )]
+        )
+    );
+
+    // Desert takes a cactus alone.
+    clear(xy(11, 11), ClearGround::CLEAR_DESERT, 1);
+    let last = TreeType::from_underlying(TreeType::TREE_CACTUS.to_underlying() - 1);
+    assert_eq!(group(&c, center, last, &[(1, 1)]), (0, vec![]));
+    assert_eq!(
+        group(&c, center, TreeType::TREE_CACTUS, &[(1, 1)]),
+        (
+            1,
+            vec![(
+                xy(11, 11).base(),
+                grown(
+                    TreeType::TREE_CACTUS,
+                    TreeGround::TREE_GROUND_SNOW_DESERT,
+                    1
+                )
+            )]
+        )
+    );
+    // The last tree type there is.
+    let last = TreeType::from_underlying(
+        TreeType::TREE_TOYLAND.to_underlying() + u8::try_from(TREE_COUNT_TOYLAND).unwrap() - 1,
+    );
+    assert_eq!(group(&c, center, last, &[(2, 2)]).0, 1);
+    assert_eq!(fields(xy(12, 12)).m3, last.to_underlying());
+    set_mode(saved);
+}
+
+/// `PlaceTreeGroupAroundTile` at the map's edge takes both draws of a tree that falls off
+/// the map, whose edge starts at 1 with freeform edges; and `dist * radius` wraps at 32 bits.
+#[test]
+fn a_tree_group_off_the_map_still_draws() {
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let saved = set_mode(GameMode::GM_EDITOR);
+    let _map = install(6, TileType::MP_CLEAR, true);
+    let c = trees();
+    let r#type = TreeType::from_underlying(0);
+    let offsets = [(-3, 0), (0, -2), (-1, 0), (0, -1), (1, 1)];
+    for (freeform, planted) in [(true, 1), (false, 3)] {
+        FREEFORM.set(freeform);
+        assert_eq!(group(&c, xy(1, 1), r#type, &offsets).0, planted);
+    }
+    FREEFORM.set(false);
+    // 512 * 2^24 is 0 in 32 bits: the offset is -2^24, not 0.
+    for _ in 0..2 {
+        INTERACTIVE.with_borrow_mut(|draws| draws.push_back(sums_to(512)));
+    }
+    assert_eq!(place_group(&c, xy(10, 10), r#type, 1 << 24, 1, false), 0);
+    assert_eq!(events(), []);
+    set_mode(saved);
+}
+
+/// `PlaceTreeGroupAroundTile` with `set_zone`: rainforest trees make every tile nearer than
+/// the radius rainforest, planted or not, except void tiles; other trees, and a call without
+/// it, leave the zones alone.
+#[test]
+fn a_rainforest_group_sets_the_zone_inside_its_radius() {
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let saved = set_mode(GameMode::GM_EDITOR);
+    let _map = install(6, TileType::MP_CLEAR, true);
+    let c = trees();
+    let rainforest = || {
+        (0..64 * 64)
+            .map(TileIndex::from_base)
+            .filter(|&tile| fields(tile).zone == TropicZone::TROPICZONE_RAINFOREST)
+            .collect::<Vec<_>>()
+    };
+    for (r#type, set_zone) in [
+        (TreeType::TREE_RAINFOREST, false),
+        (TreeType::TREE_CACTUS, true),
+        (TreeType::TREE_SUB_TROPICAL, true),
+        (TreeType::from_underlying(0), true),
+    ] {
+        assert_eq!(place_group(&c, xy(10, 10), r#type, 3, 0, set_zone), 0);
+        assert_eq!(rainforest(), []);
+    }
+    let last = TreeType::from_underlying(TreeType::TREE_CACTUS.to_underlying() - 1);
+    edit(xy(0, 1), |b| set_type(b, TileType::MP_VOID));
+    for (r#type, x, y, radius) in [(TreeType::TREE_RAINFOREST, 30, 30, 3), (last, 1, 1, 5)] {
+        let before = rainforest();
+        assert_eq!(place_group(&c, xy(x, y), r#type, radius, 0, true), 0);
+        let inside: Vec<_> = (0..64 * 64)
+            .map(TileIndex::from_base)
+            .filter(|tile| {
+                let (dx, dy) = (
+                    (tile.base() % 64).abs_diff(x),
+                    (tile.base() / 64).abs_diff(y),
+                );
+                before.contains(tile) || dx * dx + dy * dy < radius * radius && *tile != xy(0, 1)
+            })
+            .collect();
+        assert_eq!(rainforest(), inside);
+    }
+    assert_eq!(events(), []);
+    set_mode(saved);
 }

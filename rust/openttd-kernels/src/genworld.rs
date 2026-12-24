@@ -698,8 +698,8 @@ pub(crate) fn generate_world_set_abort_callback(proc: Option<GWAbortProc>) {
     GenWorldInfo::get().abortp.set(proc);
 }
 
-/// The registered `GenWorldInfo::abortp`, for the fixtures that replace it.
-#[cfg(feature = "native-test-support")]
+/// The registered `GenWorldInfo::abortp`, for a test's progress call that aborts.
+#[cfg(test)]
 pub(crate) fn abortp() -> Option<GWAbortProc> {
     GenWorldInfo::get().abortp.get()
 }
@@ -1052,9 +1052,13 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::{
-        GENERATE_NEW_SEED, GenWorldInfo, GenWorldMode, SetupFrame, WorldServices, generate_world,
+        Failure, Frame, GENERATE_NEW_SEED, GWAbortProc, GenWorld, GenWorldInfo, GenWorldMode,
+        SetupFrame, WorldServices, abort_generating_world, generate_world,
+        generate_world_set_abort_callback, handle_generating_world_abortion,
+        is_generating_world_aborted,
     };
     use crate::company_type::CompanyID;
+    use crate::openttd::{GameMode, SwitchMode};
     use std::cell::Cell;
 
     thread_local! {
@@ -1189,5 +1193,75 @@ mod tests {
             );
         }
         crate::window_func::testing::take();
+    }
+
+    /// `AbortGeneratingWorld` on one thread is what `IsGeneratingWorldAborted` answers on
+    /// another. The abort callback set last runs, once, when the abortion is handled, and none
+    /// runs after it is set to null; the game goes to the menu, or from the editor to an empty
+    /// map.
+    #[test]
+    fn an_abort_requested_on_another_thread_runs_the_last_callback() {
+        if crate::services_assert::isolate_test_record(
+            "genworld::tests::an_abort_requested_on_another_thread_runs_the_last_callback",
+        ) {
+            return;
+        }
+        thread_local! {
+            static RAN: Cell<[u32; 2]> = const { Cell::new([0; 2]) };
+        }
+        extern "C" fn first() {
+            RAN.set([RAN.get()[0] + 1, RAN.get()[1]]);
+        }
+        extern "C" fn second() {
+            RAN.set([RAN.get()[0], RAN.get()[1] + 1]);
+        }
+        extern "C" fn callback(_: *mut Frame, proc: GWAbortProc) -> bool {
+            proc();
+            true
+        }
+        const ABORTED: WorldServices = WorldServices {
+            callback,
+            exit_game: no,
+            ..crate::test_tables::WORLD
+        };
+        assert!(!is_generating_world_aborted(&ABORTED));
+        std::thread::spawn(abort_generating_world).join().unwrap();
+        assert!(is_generating_world_aborted(&ABORTED));
+        assert!(
+            std::thread::spawn(|| is_generating_world_aborted(&ABORTED))
+                .join()
+                .unwrap()
+        );
+
+        let world = GenWorld {
+            s: &ABORTED,
+            frame: std::ptr::null_mut(),
+        };
+        for (mode, switch, proc, ran) in [
+            (
+                GameMode::GM_MENU,
+                SwitchMode::SM_MENU,
+                Some(second as GWAbortProc),
+                [0, 1],
+            ),
+            (
+                GameMode::GM_EDITOR,
+                SwitchMode::SM_EDITOR,
+                Some(second),
+                [0, 1],
+            ),
+            (GameMode::GM_NORMAL, SwitchMode::SM_MENU, None, [0, 0]),
+        ] {
+            crate::session::set_game_mode(mode);
+            RAN.set([0; 2]);
+            generate_world_set_abort_callback(Some(first));
+            generate_world_set_abort_callback(proc);
+            assert!(matches!(
+                handle_generating_world_abortion(&world),
+                Failure::Abort
+            ));
+            assert_eq!(RAN.get(), ran);
+            assert_eq!(crate::session::switch_mode(), switch);
+        }
     }
 }

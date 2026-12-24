@@ -54,6 +54,7 @@ enum Event {
     Randomise(TileIndex, StationRandomTriggers),
     Dirty(TileIndex),
 }
+#[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
     static DRAWS: Cell<u32> = const { Cell::new(0) };
@@ -120,6 +121,7 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let groups = leak(crate::newgrf_spritegroup::native_table(answer));
+    #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
     thread_local! {
         static GROUPS: Cell<*const crate::newgrf_spritegroup::Services> =
             const { Cell::new(std::ptr::null()) };
@@ -135,7 +137,6 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
     }
     GROUPS.set(groups);
     let map = TestMap::new(6, 6).with_shared(|s| {
-        s.movement = leak(crate::test_tables::MOVEMENT);
         s.random = random;
         s.mark_dirty = dirty;
         s.sprite_groups = sprite_groups;
@@ -143,6 +144,8 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
         s.rail_type_info = rail_type_info;
         s.rail_type_compatible_railtypes = one_rail_type;
     });
+    let map = map.with_movement();
+    let _masks = crate::test_kit::RoadTypeMasks::install();
     let shared = leak(*map.shared());
     // SAFETY: The leaked tables outlive their installation, and the lock is held.
     let station = unsafe {
@@ -154,9 +157,8 @@ fn run(stations: &TestStations, f: impl FnOnce(&TestMap)) {
         shared,
         ..crate::test_tables::ROAD_STOPS
     }));
-    let airport = crate::newgrf_airport::exchange(leak(
-        crate::newgrf_airport::Services::with_shared(shared),
-    ));
+    let airport =
+        crate::newgrf_airport::exchange(leak(crate::newgrf_airport::Services::with_shared(shared)));
     let animation = crate::animated_tile::exchange(leak(crate::animated_tile::Services {
         shared,
         ..crate::test_tables::ANIMATION
@@ -309,7 +311,11 @@ fn station_triggers_visit_the_custom_tiles_of_their_area() {
             }
 
             CLEAR.set(Clear::Station(spec));
-            assert_eq!(fire(at(20, 20)), visits(&first[..1], callback, raw), "{raw}");
+            assert_eq!(
+                fire(at(20, 20)),
+                visits(&first[..1], callback, raw),
+                "{raw}"
+            );
             CLEAR.set(Clear::Nothing);
         }
     });
@@ -361,7 +367,11 @@ fn road_stop_triggers_visit_the_tile_data_in_order() {
             assert_eq!(fire(at(11, 10)), visits(plain, callback, raw), "{raw}");
 
             CLEAR.set(Clear::RoadStop(spec));
-            assert_eq!(fire(at(10, 10)), visits(&custom[..1], callback, raw), "{raw}");
+            assert_eq!(
+                fire(at(10, 10)),
+                visits(&custom[..1], callback, raw),
+                "{raw}"
+            );
             CLEAR.set(Clear::Nothing);
         }
     });
@@ -407,11 +417,11 @@ fn build_road_stops(map: &TestMap) {
     });
 }
 
-/// A road stop without tile data shows frame 0. A step that keeps frame 0 adds no entry, and a
-/// step to another frame adds one, with no random bits.
+/// A road stop without tile data shows frame 0. Its first step adds an entry with no random
+/// bits, also when the frame stays 0, but only another frame redraws the tile.
 #[test]
 #[expect(unsafe_code, reason = "writes the test's own spec between calls")]
-fn a_road_stop_without_tile_data_gains_an_entry_only_for_a_new_frame() {
+fn a_road_stop_without_tile_data_gains_an_entry_at_its_first_step() {
     extern "C" fn tick() -> u64 {
         0
     }
@@ -429,26 +439,33 @@ fn a_road_stop_without_tile_data_gains_an_entry_only_for_a_new_frame() {
         let previous = crate::animated_tile::exchange(table);
         let tile = at(10, 10);
         let data = base_station_base::custom_roadstop_tile_data(st);
-        for (frames, state) in [(0, AnimatedTileState::Deleted), (3, AnimatedTileState::Animated)] {
+        for (frames, state) in [
+            (0, AnimatedTileState::Deleted),
+            (3, AnimatedTileState::Animated),
+        ] {
             // SAFETY: The test's own spec, which nothing borrows between calls.
             unsafe {
                 (*spec).animation.frames = frames;
                 (*spec).animation.speed = 0;
             }
             map.with_world(|w| w.set_animated_tile_state(tile, AnimatedTileState::Animated));
-            assert_eq!(base_station_base::get_road_stop_animation_frame(st, tile), 0);
+            assert_eq!(
+                base_station_base::get_road_stop_animation_frame(st, tile),
+                0
+            );
             let (events, _) = observe(|| animate_road_stop_tile(tile));
             assert_eq!(map.with_world(|w| w.get_animated_tile_state(tile)), state);
-            if frames == 0 {
-                assert_eq!((events, data.size()), (vec![], 0));
+            let (dirty, frame) = if frames == 0 {
+                (vec![], 0)
             } else {
-                assert_eq!((events, data.size()), (vec![Event::Dirty(tile)], 1));
-                let entry = data.get(0);
-                assert_eq!(
-                    (entry.tile, entry.random_bits, entry.animation_frame),
-                    (tile, 0, 1)
-                );
-            }
+                (vec![Event::Dirty(tile)], 1)
+            };
+            assert_eq!((events, data.size()), (dirty, 1));
+            let entry = data.get(0);
+            assert_eq!(
+                (entry.tile, entry.random_bits, entry.animation_frame),
+                (tile, 0, frame)
+            );
         }
         crate::animated_tile::exchange(previous);
     });
@@ -457,7 +474,7 @@ fn a_road_stop_without_tile_data_gains_an_entry_only_for_a_new_frame() {
 /// `TriggerAirportAnimation`: a station without an airport draws nothing and answers false.
 /// Tiles outside the airport and tiles without a file are passed; a tile that does not listen
 /// makes the answer false; the first draw serves the first listener, and each listener's own
-/// draw replaces the low half for the next.
+/// draw replaces the low half for the next, whose high half `SB` ors it into as well.
 #[test]
 #[expect(unsafe_code, reason = "writes the fixture's own spec slots")]
 fn airport_triggers_visit_the_listening_tiles() {
@@ -517,7 +534,8 @@ fn airport_triggers_visit_the_listening_tiles() {
                 .map(|(&tile, draw)| {
                     let callback = CallbackID::CBID_AIRPTILE_ANIMATION_TRIGGER;
                     let param2 = u32::from(trigger.to_underlying());
-                    Event::Callback(callback, tile, 1 << 16 | draw, param2)
+                    let high: u32 = (1..=draw).fold(0, |high, draw| high | draw);
+                    Event::Callback(callback, tile, high << 16 | draw, param2)
                 })
                 .collect::<Vec<_>>()
         };

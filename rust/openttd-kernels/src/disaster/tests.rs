@@ -449,7 +449,12 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
             },
         ];
         assert_eq!(take_events(), expected, "tile {}", tile.base());
-        assert_eq!(crate::signal::queued_blocks(), queued, "tile {}", tile.base());
+        assert_eq!(
+            crate::signal::queued_blocks(),
+            queued,
+            "tile {}",
+            tile.base()
+        );
         assert_eq!(
             airplane.state(),
             3,
