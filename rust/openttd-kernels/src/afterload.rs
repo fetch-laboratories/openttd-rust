@@ -66,7 +66,6 @@ use crate::engine_type::{EngineFlag, EngineFlags};
 use crate::group::{GroupFlag, GroupFlags, GroupRef};
 use crate::house::{HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::industry::{self, INDUSTRY_POOL};
-use crate::industry_map::get_industry_gfx;
 use crate::industry_type::{IndustryGfx, IndustryType};
 use crate::industrytype::{IndustryBehaviour, NativeVec, behaviour, get_industry_spec};
 use crate::landscape_type::LandscapeType;
@@ -904,7 +903,7 @@ fn industry_animation_state(s: &Services) {
         if !w.is_tile_type(t, TileType::MP_INDUSTRY) {
             continue;
         }
-        match crate::industry_map::get_industry_gfx(s, t) {
+        match w.get_industry_gfx(t) {
             IndustryGfx::GFX_POWERPLANT_SPARKS => {
                 let _ = m.set_m3(t, gb_u8(World::byte(m.m1(t)), 2, 5));
             }
@@ -2106,18 +2105,15 @@ pub extern "C" fn openttd_rust_afterload_industry_prod_years() {
 
 /// `SLV_32`: from 32 on we save the industry who made the farmland. To give this prettiness to
 /// old savegames, we remove all farmfields and plant new ones.
-#[expect(unsafe_code, reason = "the process-lifetime water table")]
 fn farm_fields(industries: &industry::Services) {
     let s = industries.shared();
-    // SAFETY: The shared table's process-lifetime water table.
-    let clear = unsafe { &*(s.water_services)() }.clear();
     let w = World::new(s);
     for t in Map::iterate(w.types.count()) {
         if w.is_tile_type(t, TileType::MP_CLEAR)
             && ClearTile::new(&w, t).is_clear_ground(ClearGround::CLEAR_FIELDS)
         {
             /* remove fields */
-            (clear.make_clear)(t.base(), ClearGround::CLEAR_GRASS, 3);
+            w.make_clear(t, ClearGround::CLEAR_GRASS, 3);
         }
     }
 
@@ -2990,7 +2986,7 @@ fn station_tiles(s: &Services) -> Result<(), &'static CStr> {
                  */
                 let t1 = w.dimensions.tile_add_xy(t, 0, 1);
                 if !w.is_tile_type(t1, TileType::MP_INDUSTRY)
-                    || get_industry_gfx(s, t1) != IndustryGfx::GFX_OILRIG_1
+                    || w.get_industry_gfx(t1) != IndustryGfx::GFX_OILRIG_1
                 {
                     // SAFETY: The process-lifetime command table. The station dies here, and
                     // the loop does not name it again.
@@ -3553,8 +3549,8 @@ mod tests {
 
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
-        /// The tiles `MakeClear` cleared.
-        static CLEARED: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+        /// The tiles marked dirty.
+        static DIRTY: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
         /// The number of `Random` draws.
         static DRAWS: Cell<u32> = const { Cell::new(0) };
         /// The fixture map's water regions.
@@ -3566,29 +3562,21 @@ mod tests {
         DRAWS.set(DRAWS.get() + 1);
         0xF4 + DRAWS.get()
     }
-    extern "C" fn mark_dirty(_: u32) {}
-    extern "C" fn make_clear(tile: u32, _: crate::clear_map::ClearGround, _: u32) {
-        CLEARED.with_borrow_mut(|tiles| tiles.push(tile));
+    extern "C" fn mark_dirty(tile: u32) {
+        DIRTY.with_borrow_mut(|tiles| tiles.push(tile));
     }
     extern "C" fn water_regions() -> *mut crate::water_regions::Regions {
         REGIONS.with(RefCell::as_ptr)
     }
     extern "C" fn water_services() -> *const crate::water::WaterServices {
-        static CLEAR: crate::ground::ClearServices = crate::ground::ClearServices {
-            make_clear,
-            ..crate::test_tables::CLEAR_GROUND
-        };
         static WATER: crate::game_state::GameState<crate::water::WaterServices> =
             crate::game_state::GameState::new(crate::water::WaterServices {
                 aircraft: std::ptr::null(),
-                clear: &raw const CLEAR,
                 commands: std::ptr::null(),
                 company: std::ptr::null(),
                 cost: std::ptr::null(),
-                rail: std::ptr::null(),
                 rail_commands: std::ptr::null(),
                 road: std::ptr::null(),
-                set_tree_ground: crate::test_tables::unreachable3,
                 signal_context: crate::test_tables::unreachable0,
                 train: std::ptr::null(),
                 vehicles: std::ptr::null(),
@@ -3805,19 +3793,24 @@ mod tests {
 
         let map = old_objects();
         let animated = crate::animated_tile::Services {
-            construction: std::ptr::null(),
             industries: std::ptr::null(),
             industry_tiles: std::ptr::null(),
             shared: map.shared(),
             town: std::ptr::null(),
         };
         let previous = crate::animated_tile::exchange(&raw const animated);
+        DIRTY.take();
         assert!(make_objects(map.shared(), &pool));
         crate::animated_tile::exchange(previous);
-        assert_eq!(
-            CLEARED.take(),
-            [STATUE, HQ, HQ + 1, TRANSMITTER, HQ + 64, HQ + 65]
-        );
+        // `DoClearSquare` makes each clear grass and marks it dirty.
+        let cleared = [STATUE, HQ, HQ + 1, TRANSMITTER, HQ + 64, HQ + 65];
+        assert_eq!(DIRTY.take(), cleared);
+        for tile in cleared {
+            map.with_world(|w| {
+                assert!(w.is_tile_type(TileIndex::from_base(tile), TileType::MP_CLEAR));
+            });
+            assert_eq!(tile_fields(&map, tile), (0, 0, 0, 0));
+        }
         assert_eq!(pool.num_items(), 0);
     }
 

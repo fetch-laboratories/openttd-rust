@@ -21,9 +21,7 @@ thread_local! {
     static COMPANY: Cell<u8> = const { Cell::new(0) };
     static VALID: Cell<u32> = const { Cell::new(0) };
     static DIRTY: Cell<u32> = const { Cell::new(0) };
-    static CLOSEST: Cell<u32> = const { Cell::new(0) };
     static COUNCIL: Cell<u8> = const { Cell::new(0) };
-    static ABSENT: Cell<bool> = const { Cell::new(false) };
 }
 /// The company pool, companies 0 and 4, counting each read through the shared table.
 extern "C" fn valid() -> *const crate::company_identity::Services {
@@ -57,22 +55,10 @@ extern "C" fn unused_random(_: *mut std::ffi::c_void) -> u32 {
 extern "C" fn company() -> u8 {
     COMPANY.get()
 }
-/// The town index of the tile the authority cases query, which `ClosestTownFromTile` reads once:
-/// the town's of its house, or none of the absent town's road.
-extern "C" fn index(tile: u32) -> u16 {
-    assert_eq!(tile, 129);
-    CLOSEST.set(CLOSEST.get() + 1);
-    if ABSENT.get() {
-        TownID::Invalid.base()
-    } else {
-        17
-    }
-}
 fn shared() -> Services {
     let mut services = crate::services::fixture(ptr::null_mut(), unused_random);
     services.company_identity = valid;
     services.current_company = company;
-    services.town_index = index;
     services.map = crate::map_func::fixture::statics();
     // The authority cases' tolerance cell and the default 20-tile authority distance.
     services.settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
@@ -83,6 +69,9 @@ fn shared() -> Services {
     services
 }
 
+/// The tile the authority cases query.
+const AUTHORITY_TILE: u32 = 129;
+
 /// Compare regenerated `"<kind> <inputs> <outputs>"` rows with the kind's oracle section,
 /// which stores only the outputs; the input field counts are the header's.
 fn check_rows(kind: char, actual: &[String], count: usize) {
@@ -90,7 +79,6 @@ fn check_rows(kind: char, actual: &[String], count: usize) {
         'H' => 4,
         'R' => 8,
         'Z' => 1,
-        'A' => 9,
         'P' => 2,
         _ => unreachable!("unknown policy oracle kind {kind}"),
     };
@@ -332,7 +320,7 @@ fn authority_result(
     // outlive this call. No reference to the owner crosses a callback.
     unsafe {
         if kind == 2 {
-            openttd_rust_town_authority_station(services, costs, out, 129, no_test);
+            openttd_rust_town_authority_station(services, costs, out, AUTHORITY_TILE, no_test);
         } else {
             openttd_rust_town_authority_remove(services, costs, out, shell, no_test, kind);
         }
@@ -367,9 +355,11 @@ fn authority_case(
     COMPANY.set(company);
     COUNCIL.set(council);
     let _cheats = crate::cheat::TestCheats::magic_bulldozer(cheat);
-    ABSENT.set(absent);
+    let tile = crate::tile_type::TileIndex::from_base(AUTHORITY_TILE);
+    // The town of its house, or none of the absent town's road.
+    map.set_m2(tile, if absent { TownID::Invalid.base() } else { 17 });
     map.set_tile_type(
-        crate::tile_type::TileIndex::from_base(129),
+        tile,
         if absent {
             crate::tile_type::TileType::MP_ROAD
         } else {
@@ -390,7 +380,6 @@ fn authority_case(
     }
     for kind in 0..3 {
         VALID.set(0);
-        CLOSEST.set(0);
         let shell = if absent {
             ptr::null()
         } else {
@@ -398,7 +387,7 @@ fn authority_case(
         };
         let cost = authority_result(&services, &costs, (kind, shell, no_test));
         rows.push(format!(
-            "A {} {company} {council} {} {} {} {rating} {} {kind} {} {} {} {} {}",
+            "A {} {company} {council} {} {} {} {rating} {} {kind} {} {} {} {}",
             rows.len(),
             u8::from(no_test),
             u8::from(cheat),
@@ -411,8 +400,7 @@ fn authority_case(
                 cost.error.base()
             },
             cost.error_param.unwrap_or(0),
-            VALID.get(),
-            CLOSEST.get()
+            VALID.get()
         ));
     }
     if testing {
@@ -425,8 +413,8 @@ fn authority_matches_original_policy_corpus() {
     let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
     let towns = record::fixture::TestTowns::new();
     let town = towns.add_at(17, |_| ());
-    // A 64 by 64 map of houses with assertions off; each case writes tile 129's
-    // type, so a lookup of any other tile reaches `index`'s tile check.
+    // A 64 by 64 map of houses with assertions off; each case writes the type and town of
+    // tile 129. Every other house is town 0's, which does not exist.
     let mut map = crate::map_func::fixture::TestMap::with_assertions(6, 6, false);
     map.fill_tile_type(crate::tile_type::TileType::MP_HOUSE);
     let mut rows = Vec::new();
@@ -435,5 +423,19 @@ fn authority_matches_original_policy_corpus() {
     }
     drop(map);
     drop(towns);
-    check_rows('A', &rows, 14976);
+    // The probe's last column, `closest`, counts its calls of `GetTownIndex`, a field read
+    // here; the other columns are compared.
+    let oracle = crate::oracle::parse(include_str!("policy-oracle.txt"));
+    let original = &oracle["A"];
+    assert_eq!((rows.len(), original.len()), (14976, 14976));
+    for (case, row) in rows.iter().enumerate() {
+        let fields: Vec<&str> = row.split(' ').collect();
+        let (outputs, _closest) = original.case(case).unwrap().rsplit_once(' ').unwrap();
+        assert_eq!(
+            fields[10..].join(" "),
+            outputs,
+            "{}",
+            fields[..10].join(" ")
+        );
+    }
 }

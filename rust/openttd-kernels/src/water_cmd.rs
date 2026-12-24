@@ -6,8 +6,8 @@
  */
 
 //! The water commands of `water_cmd.cpp`, with the water clear, owner, terraform and
-//! build-above tile procs and `MakeRiverAndModifyDesertZoneAround`. Map writers without a
-//! Rust port and every `CommandCost` stay native; nested clear commands run
+//! build-above tile procs and `MakeRiverAndModifyDesertZoneAround`. Every
+//! `CommandCost` stays native; nested clear commands run
 //! under `command::with_cost` and may reenter any owner.
 //!
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
@@ -49,7 +49,7 @@ use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tilearea::TileIterator;
 use crate::town::make_default_name;
 use crate::viewport_func::TILE_HEIGHT_STEP;
-use crate::water::{Flood, RIVER_OFFSET_DESERT_DISTANCE, RestorationServices, WaterServices};
+use crate::water::{Flood, RIVER_OFFSET_DESERT_DISTANCE, WaterServices};
 use crate::water_map::{DepotPart, LockPart, WaterClass, WaterTileType, is_valid_water_class};
 use crate::witness as w;
 
@@ -60,14 +60,8 @@ pub struct WaterCommandServices {
     pub command: *const CommandServices,
     /// The command result table.
     pub cost: *const CommandCostServices,
-    /// `MakeShipDepot(t, o, did, part, a, original_water_class)`.
-    pub make_depot: extern "C" fn(u32, u8, u16, DepotPart, Axis, WaterClass),
-    /// `MakeLock(t, o, d, wc_lower, wc_upper, wc_middle)`.
-    pub make_lock: extern "C" fn(u32, u8, DiagDirection, WaterClass, WaterClass, WaterClass),
     /// The rail command table, for the orders table a depot's deletion takes.
     pub rail: *const RailCommandServices,
-    /// The restored water classes' map writers.
-    pub restoration: RestorationServices,
     /// The shared table.
     pub shared: *const Services,
     /// The water table, for `MakeWaterKeepingClass` and the dirty and non-flooding marks.
@@ -161,7 +155,6 @@ impl CompanyGet {
 
 /// One synchronous water command entry: its tables and map descriptor.
 struct Ctx<'a> {
-    a: &'a WaterCommandServices,
     shared: &'a Services,
     cost: &'a CommandCostServices,
     command: &'a CommandServices,
@@ -182,7 +175,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: native immutable process-lifetime tables.
         let shared = unsafe { &*a.shared };
         Self {
-            a,
             shared,
             cost: unsafe { &*a.cost },
             command: unsafe { &*a.command },
@@ -281,7 +273,7 @@ impl<'a> Ctx<'a> {
         reason = "MakeRiver takes Random() as uint8_t random_bits"
     )]
     fn make_river(&self, t: TileIndex, random_bits: u32) {
-        (self.a.restoration.make_river)(t.base(), random_bits as u8);
+        self.world.make_river(t, random_bits as u8);
     }
     /// `GetTropicZone`.
     fn get_tropic_zone(&self, tile: TileIndex) -> TropicZone {
@@ -289,7 +281,7 @@ impl<'a> Ctx<'a> {
     }
     /// `SetTropicZone`.
     fn set_tropic_zone(&self, tile: TileIndex, kind: TropicZone) {
-        (self.shared.set_tropic_zone)(tile.base(), kind.to_underlying());
+        self.world.set_tropic_zone(tile, kind);
     }
     /// `DoClearSquare`.
     fn do_clear_square(&self, tile: TileIndex) {
@@ -297,13 +289,7 @@ impl<'a> Ctx<'a> {
     }
     /// `MakeWaterKeepingClass`.
     fn make_water_keeping_class(&self, tile: TileIndex, o: Owner) {
-        crate::water::make_water_keeping_class(
-            self.shared,
-            self.water,
-            &self.a.restoration,
-            tile,
-            o,
-        );
+        crate::water::make_water_keeping_class(self.shared, self.water, tile, o);
     }
     /// `CheckTileOwnership(tile)` into `out`.
     fn check_tile_ownership(&self, out: Cost<'_>, tile: TileIndex) {
@@ -421,18 +407,18 @@ impl<'a> Ctx<'a> {
             self.add_water_infrastructure(current_company, new_water_infra);
             self.dirty_company_infrastructure_windows(current_company);
 
-            (self.a.make_depot)(
-                tile.base(),
-                current_company.base(),
-                depot.index().base(),
+            world.make_ship_depot(
+                tile,
+                current_company,
+                depot.index(),
                 DepotPart::North,
                 axis,
                 wc1,
             );
-            (self.a.make_depot)(
-                tile2.base(),
-                current_company.base(),
-                depot.index().base(),
+            world.make_ship_depot(
+                tile2,
+                current_company,
+                depot.index(),
                 DepotPart::South,
                 axis,
                 wc2,
@@ -627,9 +613,9 @@ impl<'a> Ctx<'a> {
                 self.dirty_company_infrastructure_windows(self.current_company());
             }
 
-            (self.a.make_lock)(
-                tile.base(),
-                self.current_company().base(),
+            world.make_lock(
+                tile,
+                self.current_company(),
                 dir,
                 wc_lower,
                 wc_upper,
@@ -1268,10 +1254,7 @@ crate::abi::layouts! {
     "OpenTTDWaterCommandServices" ["common"] => WaterCommandServices {
         command,
         cost,
-        make_depot,
-        make_lock,
         rail,
-        restoration,
         shared,
         water,
     };

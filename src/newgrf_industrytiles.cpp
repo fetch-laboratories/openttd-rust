@@ -18,7 +18,6 @@
 #include "command_func.h"
 #include "water.h"
 #include "newgrf_animation_base.h"
-#include "rust/services_industry.h"
 #include "rust/services_newgrf.h"
 
 #include "table/strings.h"
@@ -155,7 +154,7 @@ bool TriggerIndustryAnimation(const Industry *ind, IndustryAnimationTrigger iat)
 void TriggerIndustryTileRandomisation(TileIndex tile, IndustryRandomTrigger trigger)
 {
 	Industry *ind = GetIndustryByTile(tile);
-	openttd_rust_industry_randomise_tile(tile.base(), to_underlying(trigger), ind, &GetIndustryRustServices(), &GetIndustryLifecycleRustServices());
+	openttd_rust_industry_randomise_tile(tile.base(), to_underlying(trigger), ind, &GetIndustryRustServices());
 }
 
 /**
@@ -165,7 +164,7 @@ void TriggerIndustryTileRandomisation(TileIndex tile, IndustryRandomTrigger trig
  */
 void TriggerIndustryRandomisation(Industry *ind, IndustryRandomTrigger trigger)
 {
-	openttd_rust_industry_randomise(ind, to_underlying(trigger), Map::SizeX(), &GetIndustryRustServices(), &GetIndustryLifecycleRustServices());
+	openttd_rust_industry_randomise(ind, to_underlying(trigger), Map::SizeX(), &GetIndustryRustServices());
 }
 
 

@@ -224,14 +224,6 @@ pub struct Map {
     pub size_y: u32,
     pub landscape: u8,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FarmTile {
-    pub kind: u8,
-    pub snow: u8,
-    pub ground: u8,
-    pub grown: u8,
-}
 crate::abi::service_table! {
     fn abi_service_table;
     /// Typed `noexcept` C++ services. Each is a world leaf;
@@ -241,10 +233,7 @@ crate::abi::service_table! {
         pub construction: *const ConstructionServices,
         pub directory_dirty: unsafe extern "C" fn(u8),
         pub environment: *const crate::services::EnvironmentServices,
-        pub farm_tile: unsafe extern "C" fn(u32) -> FarmTile,
-        pub fence_wanted: unsafe extern "C" fn(u32, u8) -> bool,
         pub harvest: unsafe extern "C" fn(u32),
-        pub make_field: unsafe extern "C" fn(u32, u8, u8, u16),
         pub resolver: *const resolver::ResolverServices,
         pub restore_company: unsafe extern "C" fn(u8),
         pub scale_cargo: unsafe extern "C" fn(u32) -> u32,
@@ -324,12 +313,12 @@ impl Map {
         crate::map_func::Map::from_log_x(self.size_x.trailing_zeros())
     }
 }
-use crate::clear_map::ClearGround;
-use crate::direction_func::{diag_dir_to_axis, other_axis};
+use crate::clear_map::{ClearGround, ClearTile};
+use crate::direction_func::{diag_dir_to_axis, other_axis, reverse_diag_dir};
 use crate::direction_type::DiagDirection;
 use crate::landscape_type::LandscapeType;
 use crate::town::Town;
-use crate::tree_map::TreeGround;
+use crate::tree_map::{TreeGround, TreeGrowthStage, get_tree_ground, get_tree_growth};
 /// `Industry::type`.
 pub(crate) fn industry_type(i: *const Industry) -> IndustryType {
     // SAFETY: A live industry under the game-state mutex; one field-sized load.
@@ -632,13 +621,7 @@ fn trigger_industry_tick(i: *mut Industry, svc: &Services) {
     let size_x = svc.shared().map().size_x();
     // SAFETY: The caller's live industry; `resolver().lifecycle()` lives for the process.
     unsafe {
-        trigger_industry_randomisation(
-            i,
-            IndustryRandomTrigger::IndustryTick,
-            size_x,
-            svc,
-            svc.resolver().lifecycle(),
-        );
+        trigger_industry_randomisation(i, IndustryRandomTrigger::IndustryTick, size_x, svc);
         trigger_industry_animation(i, IndustryAnimationTrigger::IndustryTick, size_x, svc);
     }
 }
@@ -1695,18 +1678,18 @@ pub(crate) unsafe fn trim_industry_accepted_produced(i: *mut Industry) {
 
 /// `IsSuitableForFarmField`.
 fn is_suitable_for_farm_field(
+    world: &crate::map_func::World<'_>,
     tile: TileIndex,
     allow_fields: bool,
     allow_rough: bool,
-    s: &Services,
 ) -> bool {
-    let info = unsafe { (s.farm_tile)(tile.base()) };
-    match TileType::from_underlying(info.kind) {
+    match world.kind(tile) {
         TileType::MP_CLEAR => {
-            if info.snow != 0 {
+            let clear = ClearTile::new(world, tile);
+            if clear.is_snow_tile() {
                 return false;
             }
-            match ClearGround::from_underlying(info.ground) {
+            match clear.get_clear_ground() {
                 ClearGround::CLEAR_DESERT => false,
                 ClearGround::CLEAR_ROUGH => allow_rough,
                 ClearGround::CLEAR_FIELDS => allow_fields,
@@ -1714,12 +1697,17 @@ fn is_suitable_for_farm_field(
             }
         }
         TileType::MP_TREES => {
-            TreeGround::from_underlying(info.ground) != TreeGround::TREE_GROUND_SHORE
-                && (allow_rough
-                    || TreeGround::from_underlying(info.ground) != TreeGround::TREE_GROUND_ROUGH)
+            let ground = world.asserted(move |m| get_tree_ground(m, tile));
+            ground != TreeGround::TREE_GROUND_SHORE
+                && (allow_rough || ground != TreeGround::TREE_GROUND_ROUGH)
         }
         _ => false,
     }
+}
+/// `IsTileType(tile, MP_CLEAR) && IsClearGround(tile, CLEAR_FIELDS)`.
+fn is_field(world: &crate::map_func::World<'_>, tile: TileIndex) -> bool {
+    world.is_tile_type(tile, TileType::MP_CLEAR)
+        && ClearTile::new(world, tile).is_clear_ground(ClearGround::CLEAR_FIELDS)
 }
 /// Build farm field fence. `tile` is the tile to position the fence on, `size` the size of
 /// the field being planted in tiles, `kind` the type of fence to set and `side` the side of
@@ -1736,21 +1724,29 @@ fn setup_farm_field_fence(
     map: Map,
     s: &Services,
 ) {
+    let world = crate::map_func::World::new(s.shared());
     let diff = map
         .coordinates()
         .offs_by_axis(other_axis(diag_dir_to_axis(side)));
+    let neighbour_diff = world.dimensions.tile_offs_by_diag_dir(side);
     loop {
         tile = map.coordinates().wrap_to_map(tile, map.size_y);
-        // The tile is a field whose neighbour in `side` is not a field with a fence in the
-        // same position.
-        if unsafe { (s.fence_wanted)(tile.base(), side.to_underlying()) } {
-            // Add fence as long as neighbouring tile does not already have a fence in the
-            // same position.
-            let mut or = kind;
-            if or == 1 && crate::random_func::chance16(s.shared(), 1, 7) {
-                or = 2;
+        if is_field(&world, tile) {
+            let neighbour = tile + neighbour_diff;
+            if !is_field(&world, neighbour)
+                || ClearTile::new(&world, neighbour)
+                    .field()
+                    .get_fence(reverse_diag_dir(side))
+                    == 0
+            {
+                // Add fence as long as neighbouring tile does not already have a fence in the
+                // same position.
+                let mut or = kind;
+                if or == 1 && crate::random_func::chance16(s.shared(), 1, 7) {
+                    or = 2;
+                }
+                world.set_fence(tile, side, u32::from(or));
             }
-            crate::map_func::World::new(s.shared()).set_fence(tile, side, u32::from(or));
         }
         tile += diff;
         size -= 1;
@@ -1773,9 +1769,9 @@ fn plant_farm_field(
     svc: &Services,
     landscape: &impl Fn() -> LandscapeType,
 ) {
+    let world = crate::map_func::World::new(svc.shared());
     if landscape() == LandscapeType::Arctic
-        && crate::map_func::World::new(svc.shared()).tile_z(tile) + 2
-            >= i32::from(crate::snow_line::get_snow_line(svc.shared()))
+        && world.tile_z(tile) + 2 >= i32::from(crate::snow_line::get_snow_line(svc.shared()))
     {
         return;
     }
@@ -1803,19 +1799,22 @@ fn plant_farm_field(
     // check the amount of bad tiles
     let mut count = 0;
     for cur_tile in ta.tiles(tiles) {
-        count += u32::from(is_suitable_for_farm_field(cur_tile, false, false, svc));
+        native_assert!(world.assertions() => cur_tile < svc.shared().map_size());
+        count += u32::from(is_suitable_for_farm_field(&world, cur_tile, false, false));
     }
     if count * 2 < u32::from(ta.w) * u32::from(ta.h) {
         return;
     }
     // determine type of field
     r = random(svc);
-    let counter = gb(r, 5, 3) as u8;
-    let field_type = ((gb(r, 8, 8) * 9) >> 8) as u8;
+    let counter = gb(r, 5, 3);
+    let field_type = (gb(r, 8, 8) * 9) >> 8;
     // make field
     for cur_tile in ta.tiles(tiles) {
-        if is_suitable_for_farm_field(cur_tile, true, true, svc) {
-            unsafe { (svc.make_field)(cur_tile.base(), field_type, counter, industry.base()) };
+        if is_suitable_for_farm_field(&world, cur_tile, true, true) {
+            world.make_field(cur_tile, field_type, industry);
+            world.set_clear_counter(cur_tile, counter);
+            (svc.shared().mark_dirty)(cur_tile.base());
         }
     }
     let mut kind = 3;
@@ -1903,12 +1902,10 @@ fn chop_lumber_mill_trees(i: *mut Industry, id: IndustryID, map: Map, s: &Servic
     let location = location(i);
     let tiles = map.coordinates();
     let world = crate::map_func::World::new(s.shared());
-    let tile_services = s.resolver().tile();
     // We only want to cut trees if all tiles are completed.
     for tile_cur in location.tiles(tiles) {
         // TileBelongsToIndustry(tile_cur) && !IsIndustryCompleted(tile_cur)
-        if tile_belongs_to_industry(&world, tile_cur, id)
-            && !unsafe { (tile_services.completed)(tile_cur.base()) }
+        if tile_belongs_to_industry(&world, tile_cur, id) && !world.is_industry_completed(tile_cur)
         {
             return;
         }
@@ -1923,16 +1920,19 @@ fn chop_lumber_mill_trees(i: *mut Industry, id: IndustryID, map: Map, s: &Servic
         map.size_y,
     );
     while !spiral.is_end() {
-        let tile = tiles.tile_xy(spiral.x, spiral.y).base();
-        let info = unsafe { (s.farm_tile)(tile) };
-        if TileType::from_underlying(info.kind) == TileType::MP_TREES && info.grown != 0 {
+        let tile = tiles.tile_xy(spiral.x, spiral.y);
+        if world.is_tile_type(tile, TileType::MP_TREES)
+            && world.asserted(move |m| get_tree_growth(m, tile)) >= TreeGrowthStage::Grown
+        {
             // found a tree
             let b = build_fields();
+            // SAFETY: The builder is process-lifetime state under the game-state mutex; no
+            // reference to it is held across the clear.
             unsafe {
                 (*b).sound_ctr = 1;
-                (*b).sound_tile = tile;
+                (*b).sound_tile = tile.base();
                 // SND_38_LUMBER_MILL_1 and the CMD_LANDSCAPE_CLEAR as OWNER_NONE.
-                (s.harvest)(tile);
+                (s.harvest)(tile.base());
             }
             // Add according value to waiting cargo.
             let amount = unsafe { (s.scale_cargo)(45) };
@@ -2006,7 +2006,6 @@ pub(crate) unsafe fn trigger_industry_production(i: *mut Industry, services: &Se
             IndustryRandomTrigger::CargoReceived,
             services.shared().map().size_x(),
             services,
-            services.resolver().lifecycle(),
         );
         trigger_industry_animation(
             i,
@@ -2442,14 +2441,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryTileServices" ["industry"] => crate::industry::TileServices {
         shared,
-        set_gfx,
-        animation_loop,
-        set_animation_loop,
-        construction_counter,
-        construction_stage,
-        completed,
-        set_completed,
-        reset_construction,
         toffee_offset,
         resolver,
     };
@@ -2475,10 +2466,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryConstructionServices" ["industry"] => crate::industry::ConstructionServices {
         clear_tile,
-        make_industry,
-        set_construction_counter,
-        set_construction_stage,
-        translated_gfx,
     };
     "OpenTTDIndustryGenerationServices" ["industry"] => crate::industry::GenerationServices {
         environment,
@@ -2486,24 +2473,13 @@ crate::abi::layouts! {
         increase_progress,
     };
     "OpenTTDIndustryLifecycleServices" ["industry"] => crate::industry::LifecycleServices {
-        restoration,
         subsidies,
-        random_triggers,
-        set_random_triggers,
-        random_bits,
-        set_random_bits,
 
     };
     "OpenTTDIndustryMap" ["industry"] => Map {
         size_x,
         size_y,
         landscape,
-    };
-    "OpenTTDIndustryFarmTile" ["industry"] => FarmTile {
-        kind => type,
-        snow,
-        ground,
-        grown,
     };
 }
 
@@ -2807,7 +2783,6 @@ mod production_policy_tests {
             shared,
             lifecycle: ptr::null(),
             tile: ptr::null(),
-            clean_gfx: unreachable1,
             unhandled: unreachable4,
             existing_town: unreachable1,
             make_town: unreachable3,

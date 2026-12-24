@@ -1950,51 +1950,22 @@ def ejected_head(repository: str, run: QueueRun) -> str:
     return api(repository, f"commits/{run['head_sha']}")["parents"][1]["sha"]
 
 
-# GitHub lists at most this many files of a comparison.
-COMPARE_FILES = 300
-
-
-def uninert_base_changes(repository: str, head: str) -> list[str]:
-    """Paths the base changed since head forked that are not docs-only.
-
-    Root's docs-only commits move the base several times an hour; a head behind
-    only by them needs no base merge, preflight and native run to requeue. Both
-    paths of a rename count, and a listing at GitHub's limit counts as not inert.
-    """
-    files = api(repository, f"compare/{head}...{PROTECTED_REF}").get("files", [])
-    if len(files) >= COMPARE_FILES:
-        return [f"{len(files)} or more files"]
-    paths = [
-        path
-        for row in files
-        for path in (row["filename"], row.get("previous_filename"))
-        if path
-    ]
-    return [path for path in dict.fromkeys(paths) if not preflight_stamp.inert(path)]
-
-
 def requeue_gate(repository: str, pr: int, head: str, retry: str | None) -> None:
     """After the queue removes a PR for a failure, it queues again only with a new
-    head that contains base and has a preflight stamp, or once unchanged after a
-    runner or network failure the agent names with --retry."""
+    head that has a preflight stamp, or once unchanged after a runner or network
+    failure the agent names with --retry. A new head may be behind the base:
+    refuse_clash tests it on the current one (#1411)."""
     runs = queue_runs(repository, pr)
     if not runs or runs[0]["conclusion"] not in REMOVED:
         return
     url = runs[0]["html_url"]
     if ejected_head(repository, runs[0]) != head:
-        behind = api(repository, f"compare/{PROTECTED_REF}...{head}")["behind_by"]
-        if behind and (others := uninert_base_changes(repository, head)):
-            raise ValueError(
-                f"The queue removed PR #{pr} ({url}); merge {PROTECTED_REF} into it "
-                f"first: its head is {behind} commits behind, changing "
-                + ", ".join(others[:3])
-            )
         require_stamp(pr, head, None)
         return
     if not retry:
         raise ValueError(
-            f"The queue removed PR #{pr} at this head ({url}). Fix the cause, merge "
-            f"{PROTECTED_REF} and pass preflight; for a runner or network failure, "
+            f"The queue removed PR #{pr} at this head ({url}). Fix the cause and "
+            "pass preflight; for a runner or network failure, "
             "queue it once more with --retry REASON"
         )
     failed = [

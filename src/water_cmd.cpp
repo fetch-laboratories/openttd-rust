@@ -93,7 +93,7 @@ void CheckForDockingTile(TileIndex t)
 
 void MakeWaterKeepingClass(TileIndex tile, Owner owner)
 {
-	openttd_rust_water_restore(tile.base(), owner.base(), &GetRustSharedServices(), &GetRustWaterGroundServices(), &GetRustWaterRestorationServices());
+	openttd_rust_water_restore(tile.base(), owner.base(), &GetRustSharedServices(), &GetRustWaterGroundServices());
 }
 CommandCost CmdBuildLock(DoCommandFlags flags, TileIndex tile)
 {
@@ -112,10 +112,7 @@ const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
 	static const OpenTTDWaterCommandServices services{
 		.command = &GetRustCommandServices(),
 		.cost = &GetRustCommandCostServices(),
-		.make_depot = [](uint32_t t, uint8_t o, uint16_t id, DepotPart part, Axis axis, WaterClass wc) noexcept { MakeShipDepot(TileIndex{t}, Owner{o}, DepotID{id}, part, axis, wc); },
-		.make_lock = [](uint32_t t, uint8_t o, DiagDirection d, WaterClass wc_lower, WaterClass wc_upper, WaterClass wc_middle) noexcept { MakeLock(TileIndex{t}, Owner{o}, d, wc_lower, wc_upper, wc_middle); },
 		.rail = &GetRustRailCommandServices(),
-		.restoration = GetRustWaterRestorationServices(),
 		.shared = &GetRustSharedServices(),
 		.water = &GetRustWaterGroundServices(),
 	};
@@ -502,14 +499,11 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 {
 	static const OpenTTDWaterGroundServices services{
 		.aircraft = &GetRustAircraftLeaves(),
-		.clear = &GetRustClearServices(),
 		.commands = &GetRustCommandServices(),
 		.company = &GetRustCompanyServices(),
 		.cost = &GetRustCommandCostServices(),
-		.rail = &GetRustRailGroundServices(),
 		.rail_commands = &GetRustRailCommandServices(),
 		.road = &GetRustRoadLeaves(),
-		.set_tree_ground = RustSetTreeGroundDensity,
 		.signal_context = GetRustSignalContext,
 		.train = &GetTrainServices(),
 		.vehicles = &GetRustVehicleServices(),
@@ -563,11 +557,3 @@ extern const TileTypeProcs _tile_type_water_procs = {
 	TerraformTile_Water,      // terraform_tile_proc
 	CheckBuildAbove_Water, // check_build_above_proc
 };
-
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDWaterCommandServices.hpp"
-#include "abi-visit-OpenTTDWaterRestorationServices.hpp"
-bool CheckAbi_water_cmd()
-{
-	return AbiServicesComplete(GetRustWaterCommandServices().restoration) && AbiServicesComplete(GetRustWaterCommandServices());
-}

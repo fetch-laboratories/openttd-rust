@@ -679,6 +679,26 @@ pub(crate) fn set_tile_type(
     let _ = w.types.set_kind(t, value as u8);
 }
 
+impl crate::map_func::World<'_> {
+    /// `SetTileType`: set the type of a tile, with `construction.freeform_edges` read for the
+    /// inner-tile assertion in asserting builds.
+    #[inline]
+    pub(crate) fn set_tile_type(&self, t: TileIndex, kind: TileType) {
+        set_tile_type(self, t, kind, || self.shared.settings().freeform_edges());
+    }
+
+    /// `SetTropicZone`: set the tropic zone. Requires `tile < Map::Size()`.
+    #[inline]
+    pub(crate) fn set_tropic_zone(&self, tile: TileIndex, r#type: TropicZone) {
+        native_assert!(tile < self.types.count());
+        native_assert!(self.assertions() => !self.is_tile_type(tile, TileType::MP_VOID)
+            || r#type == TropicZone::TROPICZONE_NORMAL);
+        let mut value = Self::byte(self.types.r#type(tile));
+        crate::bitmath_func::sb_u8(&mut value, 0, 2, r#type.to_underlying());
+        let _ = self.types.set_kind(tile, value);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};

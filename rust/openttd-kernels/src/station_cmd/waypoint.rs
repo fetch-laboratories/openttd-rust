@@ -661,7 +661,7 @@ impl Ctx<'_> {
         for i in 0..count {
             let gfx = Self::rail_station_tile_layout_gfx(layout, u32::from(i), count, 1).base();
             let old_specindex = if world.has_station_tile_rail(tile) {
-                crate::station_map::get_custom_station_spec_index(self.s, tile)
+                world.get_custom_station_spec_index(tile)
             } else {
                 0
             };
@@ -673,21 +673,14 @@ impl Ctx<'_> {
             let track = crate::track_func::axis_to_track(axis);
             let reserved = if world.is_tile_type(tile, TileType::MP_RAILWAY) {
                 crate::bitmath_func::has_bit(
-                    (self.rail_map().rail_reservation)(tile.base()).to_underlying(),
+                    world.get_rail_reservation_track_bits(tile).to_underlying(),
                     track.to_underlying(),
                 )
             } else {
                 world.has_station_reservation(tile)
             };
-            (self.s.make_rail_waypoint)(
-                tile.base(),
-                owner.base(),
-                id.base(),
-                axis.to_underlying(),
-                gfx,
-                world.get_rail_type(tile),
-            );
-            (self.s.set_custom_rail_index)(tile.base(), specindex.value);
+            world.make_rail_waypoint(tile, owner, id, axis, gfx, world.get_rail_type(tile));
+            world.set_custom_station_spec_index(tile, specindex.value);
             self.set_rail_station_tile_flags(tile, spec);
             world.set_rail_station_reservation(tile, reserved);
             (self.shared.mark_dirty)(tile.base());
@@ -903,18 +896,20 @@ impl Ctx<'_> {
                 tram_owner,
                 ROAD_STOP_TRACKBIT_FACTOR as i32,
             );
-            (self.s.make_drive_stop)(
-                cur_tile.base(),
-                owner.base(),
-                road_owner.base(),
-                tram_owner.base(),
-                id.base(),
-                StationType::RoadWaypoint.to_underlying(),
-                road_rt.to_underlying(),
-                tram_rt.to_underlying(),
-                axis.to_underlying(),
+            world.make_drive_through_road_stop(
+                cur_tile,
+                crate::station_map::MakeDriveThroughRoadStop {
+                    station: owner,
+                    road: road_owner,
+                    tram: tram_owner,
+                    sid: id,
+                    rst: StationType::RoadWaypoint,
+                    road_rt,
+                    tram_rt,
+                    a: axis,
+                },
             );
-            (self.s.set_custom_road_index)(cur_tile.base(), specindex);
+            world.set_custom_road_stop_spec_index(cur_tile, specindex);
             if !roadstopspec.is_null() {
                 base_station_base::set_road_stop_random_bits(wp, cur_tile, 0);
             }
@@ -995,9 +990,9 @@ impl Ctx<'_> {
         if base_station_base::town(wp).is_null() {
             make_default_name(&crate::map_func::World::new(self.shared), WaypointRef(wp));
         }
-        (self.s.make_buoy)(
-            tile.base(),
-            base_station_base::index(wp).base(),
+        world.make_buoy(
+            tile,
+            base_station_base::index(wp),
             world.get_water_class(tile),
         );
         self.check_for_docking_tile(tile);
@@ -1047,16 +1042,9 @@ impl Ctx<'_> {
             /* We have to set the water tile's state to the same state as before the
              * buoy was placed. Otherwise one could plant a buoy on a canal edge,
              * remove it and flood the land (if the canal edge is at level 0) */
-            // SAFETY: the getters lend the process-lifetime water and restoration tables.
-            let (water, restoration) =
-                unsafe { (&*(self.shared.water_services)(), &*self.s.restoration) };
-            crate::water::make_water_keeping_class(
-                self.shared,
-                water,
-                restoration,
-                tile,
-                world.owner(tile),
-            );
+            // SAFETY: the getter lends the process-lifetime water table.
+            let water = unsafe { &*(self.shared.water_services)() };
+            crate::water::make_water_keeping_class(self.shared, water, tile, world.owner(tile));
             self.after_remove_tile(wp, tile);
             (self.s.virtual_coord)(wp);
             base_station_base::set_delete_ctr(wp, 0);

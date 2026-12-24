@@ -8,7 +8,8 @@
 //! Functions related to autoslope (`autoslope.h`), including `AutoslopeEnabled`
 //! (`autoslope_enabled`).
 use crate::depot_func::can_build_depot_by_tileh;
-use crate::direction_type::DiagDirection;
+use crate::direction_func::{axis_to_diag_dir, reverse_diag_dir};
+use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::World;
 use crate::slope_func::get_slope_max_z;
 use crate::slope_type::Slope;
@@ -30,6 +31,29 @@ pub(crate) fn autoslope_check_for_entrance_edge(
         return false;
     }
     tileh_new == Slope::SLOPE_FLAT || can_build_depot_by_tileh(entrance, tileh_new)
+}
+
+/// `AutoslopeCheckForAxis`: autoslope check for tiles with something built along an axis, e.g.
+/// railway stations and drive through road stops. The test succeeds if the slope is not steep
+/// and at least one corner at either of the entrance edges is on the `TileMaxZ()` level.
+///
+/// The test does not check if autoslope is enabled at all.
+pub(crate) fn autoslope_check_for_axis(
+    world: &World<'_>,
+    tile: TileIndex,
+    z_new: i32,
+    tileh_new: Slope,
+    axis: Axis,
+) -> bool {
+    let direction = axis_to_diag_dir(axis);
+    autoslope_check_for_entrance_edge(world, tile, z_new, tileh_new, direction)
+        && autoslope_check_for_entrance_edge(
+            world,
+            tile,
+            z_new,
+            tileh_new,
+            reverse_diag_dir(direction),
+        )
 }
 
 /// `AutoslopeEnabled` (`autoslope.h`): tests if autoslope is enabled for `_current_company`.

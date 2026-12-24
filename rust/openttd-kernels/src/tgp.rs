@@ -1179,7 +1179,7 @@ fn tgen_set_tile_height(
 
     // Only clear the tiles within the map area.
     if crate::tile_map::is_inner_tile(view, tile, || world.s.settings().freeform_edges()) {
-        world.make_clear(tile, crate::clear_map::ClearGround::CLEAR_GRASS, 3);
+        view.make_clear(tile, crate::clear_map::ClearGround::CLEAR_GRASS, 3);
     }
 }
 
