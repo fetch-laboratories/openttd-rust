@@ -177,7 +177,6 @@ public:
 	inline StationID GetLastStationVisited() const { return StationID{this->record->last_station_visited}; } ///< The last station we stopped at.
 	inline void SetLastStationVisited(StationID station) { this->record->last_station_visited = station.base(); }
 	inline VehStates GetVehStatus() const { return VehStates{this->record->vehstatus}; } ///< Status.
-	inline void SetVehStatus(VehStates status) { this->record->vehstatus = status.base(); }
 
 	/* The record also holds the plain members reliability, reliability_spd_dec,
 	 * breakdown_delay, breakdowns_since_last_service, breakdown_chance, spritenum,
@@ -193,7 +192,6 @@ public:
 	inline void SetBuildYear(TimerGameCalendar::Year year) { this->record->build_year = year.base(); }
 	inline TimerGameCalendar::Date GetAge() const { return TimerGameCalendar::Date{this->record->age}; } ///< Age in calendar days.
 	inline TimerGameEconomy::Date GetEconomyAge() const { return TimerGameEconomy::Date{this->record->economy_age}; } ///< Age in economy days.
-	inline void SetEconomyAge(TimerGameEconomy::Date age) { this->record->economy_age = age.base(); }
 	inline TimerGameCalendar::Date GetMaxAge() const { return TimerGameCalendar::Date{this->record->max_age}; } ///< Maximum age.
 	inline void SetMaxAge(TimerGameCalendar::Date age) { this->record->max_age = age.base(); }
 	/** Last economy date the vehicle had a service at a depot. */

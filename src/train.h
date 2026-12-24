@@ -84,10 +84,6 @@ struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 	const SpriteGroup *GetCachedOverride() const { return this->record->train->cached_override; }
 	void SetCachedOverride(const SpriteGroup *group) { this->record->train->cached_override = group; }
 
-	/** Native facade over the canonical NOSAVE multihead record link. */
-	Train *GetOtherMultiheadedPart() const { return static_cast<Train *>(VehicleFromRecord(this->record->train->other_multiheaded_part)); }
-	void SetOtherMultiheadedPart(Train *part) { this->record->train->other_multiheaded_part = part == nullptr ? nullptr : part->record; }
-
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	Train() : GroundVehicleBase() {}
 protected:

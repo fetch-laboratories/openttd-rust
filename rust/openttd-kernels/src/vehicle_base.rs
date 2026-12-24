@@ -147,26 +147,9 @@ impl GroundVehicleSubtypeFlags {
     pub const GVSF_MULTIHEADED: Self = Self(5);
 }
 
-/// The boundary form of `ClosestDepot` for the train, road vehicle and ship exports that the
-/// C++ overrides of `Vehicle::FindClosestDepot` call; the Rust dispatch does not use it.
-#[repr(C)]
-#[derive(Default)]
-pub struct Closest {
-    pub tile: u32,
-    pub destination: u16,
-    pub reverse: u8,
-    pub found: u8,
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "VehicleSpriteSeq" ["scheduler"] => VehicleSpriteSeq { seq, count };
-    "OpenTTDOrdersClosest" ["probe"] => Closest {
-        tile,
-        destination,
-        reverse,
-        found,
-    };
 }
 
 /// Virtual `Vehicle::FindClosestDepot`: find the closest depot for this vehicle and tell us

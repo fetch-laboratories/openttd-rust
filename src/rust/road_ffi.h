@@ -17,7 +17,6 @@
 /** Entries take a live vehicle handle and its road owner. Both languages access the common,
  * ground and road fields in place in their canonical records. Leaves are typed noexcept services.
  * No owner or path borrow spans a service; panics abort. */
-struct OpenTTDOrdersClosest;
 struct OpenTTDRoadCommandContext;
 struct OpenTTDRoadCommandSlot;
 struct OpenTTDRoadPathElement { uint8_t trackdir; uint32_t tile; };
