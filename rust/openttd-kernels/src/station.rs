@@ -459,10 +459,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: The shared table returns the live immutable catchment table.
         unsafe { Self::new((s.station_catchment)()) }
     }
-    /// `Town::GetByTile` (`ClosestTownFromTile`'s town index form).
-    fn town_by_tile(&self, tile: TileIndex) -> *mut crate::town::Town {
-        TOWN_POOL.get(self.town_index(tile))
-    }
     /// `GetTownIndex`.
     fn town_index(&self, tile: TileIndex) -> TownID {
         TownID::from_base((self.s.town_index)(tile.base()))
@@ -765,7 +761,10 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         let kind = world.kind(tile);
         if kind == TileType::MP_HOUSE {
             // SAFETY: Live town owner; immediate mutation.
-            unsafe { (*crate::town::stations_near(c.town_by_tile(tile))).insert(st, id) };
+            unsafe {
+                (*crate::town::stations_near(crate::town::record::get_by_tile(&world, tile)))
+                    .insert(st, id)
+            };
         }
         if kind == TileType::MP_INDUSTRY {
             let i = crate::industry::get_by_tile(&world.types, tile);
@@ -867,11 +866,13 @@ impl StationFinder {
     pub fn get_stations(&mut self, c: &Ctx<'_>) -> &StationList {
         if self.area.tile != TileIndex::INVALID_TILE {
             let tile = self.area.tile;
-            if crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_HOUSE) {
+            let world = crate::map_func::World::new(c.s);
+            if world.is_tile_type(tile, TileType::MP_HOUSE) {
                 // Only one tile is supported: town nearby stations are
                 // filtered per tile.
                 native_check!(self.area.w == 1 && self.area.h == 1);
-                let nearby = crate::town::stations_near(c.town_by_tile(tile));
+                let nearby =
+                    crate::town::stations_near(crate::town::record::get_by_tile(&world, tile));
                 add_nearby_stations_by_catchment(tile, &mut self.stations, nearby, c);
             } else {
                 let stations = &mut self.stations;
