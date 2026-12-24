@@ -29,7 +29,6 @@ GRF_NAME, GRF_ID, PARAMETERS = "crash-log.grf", b"CLSV", [7, 0, 4294967295]
 INPUT_TICKS = 10 * core.TICKS_PER_DAY
 # The x86-64 number of the call a server sleeps in, as /proc shows it.
 CLOCK_NANOSLEEP = "230"
-LIBC = ctypes.CDLL(None, use_errno=True)
 OPENTTD = ("info", "openttd")
 # The values that name the build or the moment; of a container, all it holds.
 MASKED = {
@@ -222,6 +221,8 @@ def abort_at_rest(server: Peer) -> None:
     The server is stopped first: one that is only seen asleep can wake before the signal
     arrives. It is aborted if it stopped in the sleep, and otherwise runs on until the
     next try."""
+    # Not at import: Windows imports this module, and has no such library.
+    libc = ctypes.CDLL(None, use_errno=True)
     pid = server.process.pid
     deadline = time.monotonic() + server.step
     while time.monotonic() < deadline:
@@ -231,7 +232,7 @@ def abort_at_rest(server: Peer) -> None:
         # The call that the main thread is in, or -1 when it is in none.
         call = Path(f"/proc/{pid}/syscall").read_text().split()[0]
         at_rest = state(pid) == "T" and call == CLOCK_NANOSLEEP
-        if at_rest and LIBC.tgkill(pid, pid, signal.SIGABRT) != 0:
+        if at_rest and libc.tgkill(pid, pid, signal.SIGABRT) != 0:
             # To the main thread: a signal to the process can go to any of its threads.
             raise OSError(ctypes.get_errno(), "tgkill")
         server.process.send_signal(signal.SIGCONT)
