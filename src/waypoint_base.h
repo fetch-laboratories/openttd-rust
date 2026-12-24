@@ -13,7 +13,7 @@
 #include "base_station_base.h"
 
 /**
- * Flags for Waypoint::waypoint_flags.
+ * Flags for the waypoint record's waypoint_flags.
  */
 enum WaypointFlags : uint8_t {
 	WPF_ROAD                    = 0, ///< This is a road waypoint
@@ -21,9 +21,6 @@ enum WaypointFlags : uint8_t {
 
 /** Representation of a waypoint. */
 struct Waypoint final : SpecializedStation<Waypoint, true> {
-	uint16_t waypoint_flags{}; ///< Waypoint flags, see WaypointFlags
-	TileArea road_waypoint_area{}; ///< Tile area the road waypoint part covers
-
 	/**
 	 * Create a waypoint at the given tile.
 	 * @param tile The location of the waypoint.

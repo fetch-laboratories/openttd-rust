@@ -249,16 +249,12 @@ impl<'v> CYapfShip<'v> {
     // `CYapfDestinationTileWaterT`.
 
     /// `SetDestination`.
-    #[allow(unsafe_code, reason = "borrows the static station command table")]
     fn set_destination(&mut self) {
         let v = self.v();
         if v.v.current_order().is_type(OrderType::OT_GOTO_STATION) {
             self.dest_station = v.v.current_order().get_destination().to_station_id();
-            // SAFETY: The shared table returns the static station command table.
-            let commands = unsafe { &*(v.s.station_commands)() };
             self.dest_tile = calc_closest_station_tile(
                 v.s,
-                commands,
                 &v.world,
                 self.dest_station,
                 TileIndex::from_base(v.input.tile),
@@ -1068,7 +1064,6 @@ impl Yapf for YapfShipRegions<'_> {
 /// `FindWaterRegionPath`: finds a path at the water region level. Note that
 /// the starting region is always included if the path was found. Returns a
 /// path of water region patches, or an empty vector if no path was found.
-#[allow(unsafe_code, reason = "borrows the static station command table")]
 pub(crate) fn find_water_region_path(
     v: &Vehicle<'_>,
     start_tile: TileIndex,
@@ -1092,10 +1087,7 @@ pub(crate) fn find_water_region_path(
     if v.v.current_order().is_type(OrderType::OT_GOTO_STATION) {
         let station_id = v.v.current_order().get_destination().to_station_id();
         let station = BaseStation::get(v.s, station_id);
-        // SAFETY: The shared table returns the static station command table.
-        let commands = unsafe { &*(v.s.station_commands)() };
-        for tile in BaseStation::get_tile_area(station, StationType::Dock, commands)
-            .tiles(v.world.dimensions)
+        for tile in BaseStation::get_tile_area(station, StationType::Dock).tiles(v.world.dimensions)
         {
             if v.world.is_docking_tile(tile) && is_ship_destination_tile(&v.world, tile, station_id)
             {

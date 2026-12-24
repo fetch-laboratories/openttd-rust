@@ -436,7 +436,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.money_deficit = [](OpenTTDTownFoundingFrame *frame, const OpenTTDCommandCost *cost) noexcept { frame->extra_money = reinterpret_cast<const CommandCost *>(cost)->GetCost(); },
 		.set_result = [](OpenTTDTownFoundingFrame *frame, uint16_t id) noexcept { frame->town_id = TownID(id); },
 		.exchange_generating = OpenTTDExchangeGeneratingWorld,
-		.clear_station_names = []() noexcept { ClearAllStationCachedNames(); },
 		.update_station_coords = []() noexcept { UpdateAllStationVirtCoords(); },
 		.set_progress = [](OpenTTDTownFoundingFrame *frame, uint total) noexcept { return RunGenerationProgress(frame, [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
 		.increase_progress = [](OpenTTDTownFoundingFrame *frame) noexcept { return RunGenerationProgress(frame, [] { RustIncreaseGeneratingWorldProgress(GWP_TOWN); }); },
@@ -546,8 +545,6 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 		.bribe = OpenTTDBribe,
 		.invalidate_view = OpenTTDInvalidateTownView,
 		.clock = &GetRustClockServices(),
-		.airport_type = RustStationAirportType,
-		.airport_tile = RustStationAirportTile,
 		.local_company = RustIsLocalCompany,
 		.remove_town_sign = [](Town *t) noexcept { if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index)); },
 #ifdef WITH_ASSERT

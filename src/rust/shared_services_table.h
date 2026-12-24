@@ -38,7 +38,6 @@ struct NetworkClientInfo;
 enum class RoadStopType : uint8_t;
 struct OpenTTDStationCommandServices;
 struct OpenTTDStationCatchmentServices;
-struct OpenTTDRoadStopServices;
 struct OpenTTDRoadCommandServices;
 enum class RoadTileType : uint8_t;
 
@@ -76,7 +75,6 @@ struct OpenTTDSharedServices {
 	const OpenTTDMovementServices *movement = nullptr;
 	const OpenTTDPbsServices *(*pbs_services)(const OpenTTDSharedServices *) noexcept OPENTTD_SERVICE_DEFAULT(pbs_services);
 	const OpenTTDRoadCommandServices *(*road_commands)() noexcept OPENTTD_SERVICE_DEFAULT(road_commands);
-	const OpenTTDRoadStopServices *(*road_stops)() noexcept OPENTTD_SERVICE_DEFAULT(road_stops);
 	const OpenTTDSettingAddresses *settings = nullptr;
 	OpenTTDSnowLineSupport snow_line_support;
 	const OpenTTDStationCatchmentServices *(*station_catchment)() noexcept OPENTTD_SERVICE_DEFAULT(station_catchment);
@@ -125,7 +123,6 @@ struct OpenTTDSharedServices {
 	void (*set_road_bits)(uint32_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_road_bits);
 	void (*set_road_directions)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_road_directions);
 	/* Stations and waypoints. */
-	uint8_t *(*station_had_vehicle_of_type_field)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_had_vehicle_of_type_field);
 	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
 	/* Vehicles. */
 	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);

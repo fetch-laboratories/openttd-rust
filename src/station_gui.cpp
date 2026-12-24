@@ -58,8 +58,8 @@ struct GenericWaypointTypeFilter
 {
 	using StationType = Waypoint;
 
-	static bool IsValidID(StationID id) { return Waypoint::IsValidID(id) && HasBit(Waypoint::Get(id)->waypoint_flags, WPF_ROAD) == ROAD; }
-	static bool IsValidBaseStation(const BaseStation *st) { return Waypoint::IsExpected(st) && HasBit(Waypoint::From(st)->waypoint_flags, WPF_ROAD) == ROAD; }
+	static bool IsValidID(StationID id) { return Waypoint::IsValidID(id) && HasBit(Waypoint::Get(id)->Record().waypoint_flags, WPF_ROAD) == ROAD; }
+	static bool IsValidBaseStation(const BaseStation *st) { return Waypoint::IsExpected(st) && HasBit(Waypoint::From(st)->Record().waypoint_flags, WPF_ROAD) == ROAD; }
 	static bool IsAcceptableWaypointTile(TileIndex tile) { return IsTileType(tile, TILE_TYPE); }
 	static constexpr bool IsWaypoint() { return true; }
 };
@@ -316,10 +316,10 @@ protected:
 					bool has_rating = false;
 					/* Add to the station/cargo counts. */
 					for (CargoType cargo = 0; cargo < NUM_CARGO; ++cargo) {
-						if (st->goods[cargo].HasRating()) this->stations_per_cargo_type[cargo]++;
+						if (HasRating(st->Record().goods[cargo])) this->stations_per_cargo_type[cargo]++;
 					}
 					for (CargoType cargo = 0; cargo < NUM_CARGO; ++cargo) {
-						if (st->goods[cargo].HasRating()) {
+						if (HasRating(st->Record().goods[cargo])) {
 							has_rating = true;
 							if (HasBit(this->filter.cargoes, cargo)) {
 								this->stations.push_back(st);
@@ -361,7 +361,7 @@ protected:
 		int diff = 0;
 
 		for (CargoType cargo : SetCargoBitIterator(cargo_filter)) {
-			diff += a->goods[cargo].TotalCount() - b->goods[cargo].TotalCount();
+			diff += TotalCount(a->Record().goods[cargo]) - TotalCount(b->Record().goods[cargo]);
 		}
 
 		return diff < 0;
@@ -373,7 +373,7 @@ protected:
 		int diff = 0;
 
 		for (CargoType cargo : SetCargoBitIterator(cargo_filter)) {
-			diff += a->goods[cargo].AvailableCount() - b->goods[cargo].AvailableCount();
+			diff += AvailableCount(a->Record().goods[cargo]) - AvailableCount(b->Record().goods[cargo]);
 		}
 
 		return diff < 0;
@@ -386,8 +386,8 @@ protected:
 		uint8_t maxr2 = 0;
 
 		for (CargoType cargo : SetCargoBitIterator(cargo_filter)) {
-			if (a->goods[cargo].HasRating()) maxr1 = std::max(maxr1, a->goods[cargo].rating);
-			if (b->goods[cargo].HasRating()) maxr2 = std::max(maxr2, b->goods[cargo].rating);
+			if (HasRating(a->Record().goods[cargo])) maxr1 = std::max(maxr1, a->Record().goods[cargo].rating);
+			if (HasRating(b->Record().goods[cargo])) maxr2 = std::max(maxr2, b->Record().goods[cargo].rating);
 		}
 
 		return maxr1 < maxr2;
@@ -400,8 +400,8 @@ protected:
 		uint8_t minr2 = 255;
 
 		for (CargoType cargo : SetCargoBitIterator(cargo_filter)) {
-			if (a->goods[cargo].HasRating()) minr1 = std::min(minr1, a->goods[cargo].rating);
-			if (b->goods[cargo].HasRating()) minr2 = std::min(minr2, b->goods[cargo].rating);
+			if (HasRating(a->Record().goods[cargo])) minr1 = std::min(minr1, a->Record().goods[cargo].rating);
+			if (HasRating(b->Record().goods[cargo])) minr2 = std::min(minr2, b->Record().goods[cargo].rating);
 		}
 
 		return minr1 > minr2;
@@ -524,7 +524,7 @@ public:
 					/* show cargo waiting and station ratings */
 					for (const CargoSpec *cs : _sorted_standard_cargo_specs) {
 						CargoType cargo_type = cs->Index();
-						if (st->goods[cargo_type].HasRating()) {
+						if (HasRating(st->Record().goods[cargo_type])) {
 							/* For RTL we work in exactly the opposite direction. So
 							 * decrement the space needed first, then draw to the left
 							 * instead of drawing to the left and then incrementing
@@ -533,7 +533,7 @@ public:
 								x -= rating_width + rating_spacing;
 								if (x < tr.left) break;
 							}
-							StationsWndShowStationRating(x, x + rating_width, tr.top, cargo_type, st->goods[cargo_type].TotalCount(), st->goods[cargo_type].rating);
+							StationsWndShowStationRating(x, x + rating_width, tr.top, cargo_type, TotalCount(st->Record().goods[cargo_type]), st->Record().goods[cargo_type].rating);
 							if (!rtl) {
 								x += rating_width + rating_spacing;
 								if (x > tr.right) break;
@@ -1430,7 +1430,7 @@ struct StationViewWindow : public Window {
 		this->SetWidgetDisabledState(WID_SV_SHIPS,    !st->Record().facilities.Test(StationFacility::Dock));
 		this->SetWidgetDisabledState(WID_SV_PLANES,   !st->Record().facilities.Test(StationFacility::Airport));
 		this->SetWidgetDisabledState(WID_SV_CLOSE_AIRPORT, !st->Record().facilities.Test(StationFacility::Airport) || st->Record().owner != _local_company || st->Record().owner == OWNER_NONE); // Also consider SE, where _local_company == OWNER_NONE
-		this->SetWidgetLoweredState(WID_SV_CLOSE_AIRPORT, st->Record().facilities.Test(StationFacility::Airport) && st->airport.blocks.Test(AirportBlock::AirportClosed));
+		this->SetWidgetLoweredState(WID_SV_CLOSE_AIRPORT, st->Record().facilities.Test(StationFacility::Airport) && st->Record().airport.blocks.Test(AirportBlock::AirportClosed));
 
 		extern const Station *_viewport_highlight_station;
 		this->SetWidgetDisabledState(WID_SV_CATCHMENT, st->Record().facilities.None());
@@ -1496,9 +1496,10 @@ struct StationViewWindow : public Window {
 		CargoDataEntry &entry = cached_destinations.InsertOrRetrieve(cargo);
 		entry.Clear();
 
-		if (!st->goods[cargo].HasData()) return;
+		const OpenTTDGoodsEntry &ge = st->Record().goods[cargo];
+		if (!HasData(ge)) return;
 
-		for (const auto &it : st->goods[cargo].GetData().flows) {
+		for (const auto &it : GetFlows(ge)) {
 			StationID from = it.first;
 			CargoDataEntry &source_entry = entry.InsertOrRetrieve(from);
 			uint32_t prev_count = 0;
@@ -1527,11 +1528,11 @@ struct StationViewWindow : public Window {
 	void EstimateDestinations(CargoType cargo, StationID source, StationID next, uint count, CargoDataEntry &dest)
 	{
 		if (Station::IsValidID(next) && Station::IsValidID(source)) {
-			GoodsEntry &ge = Station::Get(next)->goods[cargo];
-			if (!ge.HasData()) return;
+			const OpenTTDGoodsEntry &ge = Station::Get(next)->Record().goods[cargo];
+			if (!HasData(ge)) return;
 
 			CargoDataEntry tmp;
-			const FlowStatMap &flowmap = ge.GetData().flows;
+			const FlowStatMap flowmap = GetFlows(ge);
 			FlowStatMap::const_iterator map_it = flowmap.find(source);
 			if (map_it != flowmap.end()) {
 				const auto *shares = map_it->second.GetShares();
@@ -1659,13 +1660,13 @@ struct StationViewWindow : public Window {
 				this->RecalcDestinations(cargo);
 			}
 
-			const GoodsEntry &ge = st->goods[cargo];
-			if (!ge.HasData()) continue;
+			const OpenTTDGoodsEntry &ge = st->Record().goods[cargo];
+			if (!HasData(ge)) continue;
 
 			if (this->current_mode == MODE_WAITING) {
-				this->BuildCargoList(cargo, ge.GetData().cargo, entry);
+				this->BuildCargoList(cargo, GetCargo(ge), entry);
 			} else {
-				this->BuildFlowList(cargo, ge.GetData().flows, entry);
+				this->BuildFlowList(cargo, GetFlows(ge), entry);
 			}
 		}
 	}
@@ -1847,9 +1848,9 @@ struct StationViewWindow : public Window {
 						sym = "+";
 					} else {
 						/* Only draw '+' if there is something to be shown. */
-						const GoodsEntry &ge = Station::Get(this->window_number)->goods[cargo];
-						if (ge.HasData()) {
-							const StationCargoList &cargo_list = ge.GetData().cargo;
+						const OpenTTDGoodsEntry &ge = Station::Get(this->window_number)->Record().goods[cargo];
+						if (HasData(ge)) {
+							const StationCargoList cargo_list = GetCargo(ge);
 							if (grouping == GR_CARGO && (cargo_list.ReservedCount() > 0 || cd.HasTransfers())) {
 								sym = "+";
 							}
@@ -1901,8 +1902,8 @@ struct StationViewWindow : public Window {
 		tr.top += GetCharacterHeight(FS_NORMAL);
 
 		for (const CargoSpec *cs : _sorted_standard_cargo_specs) {
-			const GoodsEntry *ge = &st->goods[cs->Index()];
-			if (!ge->HasRating()) continue;
+			const OpenTTDGoodsEntry *ge = &st->Record().goods[cs->Index()];
+			if (!HasRating(*ge)) continue;
 
 			const LinkGraph *lg = LinkGraph::GetIfValid(ge->link_graph);
 			DrawString(tr.Indent(WidgetDimensions::scaled.hsep_indent, rtl),

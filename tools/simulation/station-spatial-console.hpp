@@ -30,7 +30,7 @@ static std::vector<Station *> Station602Visit(const char *phase, TileIndex tile,
 	int16_t rating = INT16_MAX;
 	fmt::print(stderr, "STCMD spatial602-visit {} {} {}", phase, tile.base(), radius);
 	for (const Station *st : visits) {
-		bool active = st->time_since_load <= 20 || st->time_since_unload <= 20;
+		bool active = FIXTURE_FIELD(st, time_since_load) <= 20 || FIXTURE_FIELD(st, time_since_unload) <= 20;
 		rating = active ? std::min<int>(rating + 12, INT16_MAX) : std::max<int>(rating - 15, INT16_MIN);
 		fmt::print(stderr, " {}:{}:{}", st->index.base(), active, rating);
 	}
@@ -92,7 +92,7 @@ static void Station602Stops(TileIndex tile, DoCommandFlags exec)
 		}
 	}
 	FIXTURE_FIELD(v, cargo_type) = 0; FIXTURE_SET(v, CompatibleRoadTypes, compatible_roadtypes, RoadTypes{ROADTYPE_ROAD});
-	RoadStop *bay = st->bus_stops; auto status = bay->status; bay->status.Reset(RoadStopStatusFlag::Bay0Free); bay->status.Reset(RoadStopStatusFlag::Bay1Free); bay->status.Set(RoadStopStatusFlag::EntryBusy);
+	RoadStop *bay = FIXTURE_FIELD(st, bus_stops); auto status = bay->status; bay->status.Reset(RoadStopStatusFlag::Bay0Free); bay->status.Reset(RoadStopStatusFlag::Bay1Free); bay->status.Set(RoadStopStatusFlag::EntryBusy);
 	StationNeed(Station602Primary(st, v) == bay, __LINE__);
 	FIXTURE_FIELD(part, subtype) = 0; part->SetArticulatedPart(); v->SetNext(part);
 	RoadStop *drive = Station602Primary(st, v);
@@ -117,7 +117,7 @@ static void Station602Triggers(Station *st, Axis axis)
 	/* TriggerStationAnimation passes random bits in var10; var18 is the trigger. */
 	FixtureAssign(animation->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = 0x7F}});
 	auto *random = FixtureNew<RandomizedSpriteGroup>(); random->var_scope = VSG_SCOPE_SELF; random->lowest_randbit = 16; FixtureAssign(random->groups, {FixtureBase(result), FixtureBase(result)});
-	st->speclist.resize(2); st->speclist[1] = {&spec, file.grfid, 0};
+	FixtureVectorResize(FIXTURE_FIELD(st, speclist), 2); FIXTURE_FIELD(st, speclist)[1] = {&spec, file.grfid, 0};
 	TileIndex start = FIXTURE_FIELD(st, train_station).tile, middle = start + TileOffsByAxis(axis), end = start + 2 * TileOffsByAxis(axis);
 	for (TileIndex t : FIXTURE_FIELD(st, train_station)) SetCustomStationSpecIndex(t, 1);
 	for (bool blocked : {false, true}) for (uint8_t mode = 0; mode < 3; ++mode) {
@@ -128,7 +128,7 @@ static void Station602Triggers(Station *st, Axis axis)
 			return (axis == AXIS_X ? TileY(t) == TileY(start) : TileX(t) == TileX(start)) && (!blocked || t != end);
 		};
 		auto trigger = mode == 0 ? StationAnimationTrigger::Built : mode == 1 ? StationAnimationTrigger::VehicleArrives : StationAnimationTrigger::NewCargo;
-		spec.animation.triggers = {trigger}; st->cached_anim_triggers = {trigger};
+		spec.animation.triggers = {trigger}; FIXTURE_FIELD(st, cached_anim_triggers) = {trigger};
 		FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, animation);
 		StationNeed(GetStationSpec(middle) == &spec, __LINE__);
 		StationResolverObject program(&spec, st, middle, CBID_STATION_ANIMATION_TRIGGER, 0x12345678, 7);
@@ -148,7 +148,7 @@ static void Station602Triggers(Station *st, Axis axis)
 		/* Random triggers have platform and whole coverage, without a tile case. */
 		if (mode == 0) continue;
 		auto rt = mode == 1 ? StationRandomTrigger::VehicleArrives : StationRandomTrigger::NewCargo;
-		random->triggers = 1U << to_underlying(rt); st->cached_cargo_triggers = 1;
+		random->triggers = 1U << to_underlying(rt); FIXTURE_FIELD(st, cached_cargo_triggers) = 1;
 		FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, random);
 		StationResolverObject reseed(&spec, st, middle, CBID_RANDOM_TRIGGER);
 		StationNeed(reseed.root_spritegroup == FixtureBase(random) && reseed.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT, __LINE__);
@@ -167,7 +167,7 @@ static void Station602Triggers(Station *st, Axis axis)
 	}
 	SetStationTileBlocked(end, false);
 	for (TileIndex t : FIXTURE_FIELD(st, train_station)) SetCustomStationSpecIndex(t, 0);
-	st->speclist.clear(); StationUpdateCachedTriggers(st);
+	FixtureVectorResize(FIXTURE_FIELD(st, speclist), 0); StationUpdateCachedTriggers(st);
 	FixtureDelete(random); FixtureDelete(animation); FixtureDelete(result);
 }
 static void Station602Rail(TileIndex tile, DoCommandFlags exec)
@@ -175,7 +175,7 @@ static void Station602Rail(TileIndex tile, DoCommandFlags exec)
 	for (Axis axis : {AXIS_X, AXIS_Y}) {
 		TileIndex start = tile + TileDiffXY(8 * axis, 0);
 		StationNeed(Command<CMD_BUILD_RAIL_STATION>::Do(exec, start, RAILTYPE_RAIL, axis, 2, 3, STAT_CLASS_DFLT, 0, NEW_STATION, true).Succeeded(), __LINE__);
-		Station *st = Station::GetByTile(start); st->name = fmt::format("Spatial602 rail {}", axis);
+		Station *st = Station::GetByTile(start); FixtureSetName(st, fmt::format("Spatial602 rail {}", axis));
 		TileIndex middle = start + TileOffsByAxis(axis);
 		for (bool incompatible : {false, true}) {
 			SetStationTileBlocked(start + 2 * TileOffsByAxis(axis), incompatible);
@@ -220,9 +220,9 @@ static uint _station602_crash_step = 0, _station602_crash_victims = 0, _station6
 static Randomizer _station602_crash_rng;
 static void Station602CrashStep(uint step, const char *operation)
 {
-	if (_station602_crash_step != step || _station602_crash->goods[0].rating != (step == 3 ? 40 : 200)) fmt::print(stderr, "STCMD spatial602-crash-step-mismatch {} {} {}\n", step, _station602_crash_step, _station602_crash->goods[0].rating);
-	StationNeed(_station602_crash_step++ == step && _station602_crash->goods[0].rating == (step == 3 ? 40 : 200), __LINE__);
-	fmt::print(stderr, "STCMD spatial602-crash {} {} {}\n", step, operation, _station602_crash->goods[0].rating);
+	if (_station602_crash_step != step || FIXTURE_FIELD(_station602_crash, goods)[0].rating != (step == 3 ? 40 : 200)) fmt::print(stderr, "STCMD spatial602-crash-step-mismatch {} {} {}\n", step, _station602_crash_step, FIXTURE_FIELD(_station602_crash, goods)[0].rating);
+	StationNeed(_station602_crash_step++ == step && FIXTURE_FIELD(_station602_crash, goods)[0].rating == (step == 3 ? 40 : 200), __LINE__);
+	fmt::print(stderr, "STCMD spatial602-crash {} {} {}\n", step, operation, FIXTURE_FIELD(_station602_crash, goods)[0].rating);
 }
 static void Station602CrashEvent(uint step, const char *operation, ScriptEvent *event)
 {
@@ -278,9 +278,9 @@ static void Station602Crash(bool reload)
 {
 	if (reload) {
 		Station *st = nullptr; for (Station *s : Station::Iterate()) if (s->name == "Spatial602 crash") st = s;
-		fmt::print(stderr, "STCMD spatial602-crash-reload-state {} {} {}\n", st != nullptr, st == nullptr ? -1 : st->goods[0].rating, FIXTURE_GET(RoadVehicle::Get(VehicleID(21)), VehStatus, vehstatus).Test(VehState::Crashed));
-		StationNeed(st != nullptr && st->goods[0].rating == 40 && FIXTURE_GET(RoadVehicle::Get(VehicleID(21)), VehStatus, vehstatus).Test(VehState::Crashed), __LINE__);
-		fmt::print(stderr, "STCMD spatial602-crash-reload {}\n", st->goods[0].rating); return;
+		fmt::print(stderr, "STCMD spatial602-crash-reload-state {} {} {}\n", st != nullptr, st == nullptr ? -1 : FIXTURE_FIELD(st, goods)[0].rating, FIXTURE_GET(RoadVehicle::Get(VehicleID(21)), VehStatus, vehstatus).Test(VehState::Crashed));
+		StationNeed(st != nullptr && FIXTURE_FIELD(st, goods)[0].rating == 40 && FIXTURE_GET(RoadVehicle::Get(VehicleID(21)), VehStatus, vehstatus).Test(VehState::Crashed), __LINE__);
+		fmt::print(stderr, "STCMD spatial602-crash-reload {}\n", FIXTURE_FIELD(st, goods)[0].rating); return;
 	}
 	/* Same command-built crossing and live vehicles as roads-level-crossing. */
 	auto *train = Train::Get(VehicleID(17)); auto *bus = RoadVehicle::Get(VehicleID(21));
@@ -295,7 +295,7 @@ static void Station602Crash(bool reload)
 	train->track = TRACK_BIT_X; bus->state = 1;
 #endif
 	Station *st = Station562New(FIXTURE_GET(bus, Tile, tile), "Spatial602 crash"); FIXTURE_FIELD(st, owner) = FIXTURE_GET(bus, Owner, owner);
-	st->goods[0].status.Set(GoodsEntry::State::Acceptance); st->goods[0].rating = 200;
+	FIXTURE_FIELD(st, goods)[0].status.Set(GoodsEntry::State::Acceptance); FIXTURE_FIELD(st, goods)[0].rating = 200;
 	Backup<bool> sound(_settings_client.sound.disaster, true);
 	uint passengers = 0;
 	for (RoadVehicle *part = bus; part != nullptr; part = part->Next()) if (IsCargoInClass(FIXTURE_FIELD(part, cargo_type), CargoClass::Passengers)) passengers += FIXTURE_GET(part, Cargo, cargo).TotalCount();
@@ -334,7 +334,7 @@ static void Station602Crash(bool reload)
 	StationNeed(bus->Tick(), __LINE__);
 #endif
 	_station602_crash = nullptr;
-	StationNeed(_station602_crash_step == 4 && st->goods[0].rating == 40 && FIXTURE_GET(bus, VehStatus, vehstatus).Test(VehState::Crashed), __LINE__);
+	StationNeed(_station602_crash_step == 4 && FIXTURE_FIELD(st, goods)[0].rating == 40 && FIXTURE_GET(bus, VehStatus, vehstatus).Test(VehState::Crashed), __LINE__);
 	sound.Restore(); Station562Rng("spatial602-crash");
 }
 static void Station602Fixture(TileIndex origin, DoCommandFlags exec, bool reload)
@@ -345,13 +345,13 @@ static void Station602Fixture(TileIndex origin, DoCommandFlags exec, bool reload
 	if (!reload) {
 		for (uint i = 0; i < 20; ++i) {
 			Station *st = Station562New(origin + TileDiffXY(i % 3, i % 5), "Spatial602 seed");
-			st->time_since_load = i % 2 == 0 ? 20 : 21; st->time_since_unload = 255;
-			st->goods[0].status.Set(GoodsEntry::State::Acceptance); st->goods[0].rating = i;
+			FIXTURE_FIELD(st, time_since_load) = i % 2 == 0 ? 20 : 21; FIXTURE_FIELD(st, time_since_unload) = 255;
+			FIXTURE_FIELD(st, goods)[0].status.Set(GoodsEntry::State::Acceptance); FIXTURE_FIELD(st, goods)[0].rating = i;
 			if (i == 19) FIXTURE_FIELD(st, owner) = OWNER_NONE;
 			seeds.push_back(st);
 		}
 	} else {
-		for (Station *st : Station::Iterate()) if (st->name == "Spatial602 seed") seeds.push_back(st);
+		for (Station *st : Station::Iterate()) if (FIXTURE_NAME(st) == "Spatial602 seed") seeds.push_back(st);
 		StationNeed(!seeds.empty(), __LINE__); origin = FIXTURE_FIELD(seeds.front(), xy);
 	}
 	Station602Rebuild();
@@ -361,7 +361,7 @@ static void Station602Fixture(TileIndex origin, DoCommandFlags exec, bool reload
 	for (uint radius : {0U, 1U, 2U, 8U}) for (int amount : {-160, -1, 0, 1, 255}) {
 		Station602Rating(origin, radius, amount);
 		fmt::print(stderr, "STCMD spatial602-rating {} {}", radius, amount);
-		for (Station *st : seeds) fmt::print(stderr, " {}:{}", st->index.base(), st->goods[0].rating);
+		for (Station *st : seeds) fmt::print(stderr, " {}:{}", st->index.base(), FIXTURE_FIELD(st, goods)[0].rating);
 		fmt::print(stderr, "\n");
 	}
 	Town *town = FIXTURE_FIELD(seeds.front(), town);
@@ -408,7 +408,7 @@ static void Station602Fixture(TileIndex origin, DoCommandFlags exec, bool reload
 	}
 	if (reload) for (Axis axis : {AXIS_X, AXIS_Y}) {
 		Station *found = nullptr;
-		for (Station *st : Station::Iterate()) if (st->name == fmt::format("Spatial602 rail {}", axis)) found = st;
+		for (Station *st : Station::Iterate()) if (FIXTURE_NAME(st) == fmt::format("Spatial602 rail {}", axis)) found = st;
 		StationNeed(found != nullptr, __LINE__); Station602Triggers(found, axis);
 	}
 	Station602Crash(reload);

@@ -1278,7 +1278,7 @@ public:
 			if (roadstoptype == RoadStopType::Truck && !st->Record().facilities.Test(StationFacility::TruckStop)) continue;
 			if (roadstoptype == RoadStopType::Bus && !st->Record().facilities.Test(StationFacility::BusStop)) continue;
 			items.insert({0, 0, ROADSTOP_CLASS_DFLT, 0}); // We would need to scan the map to find out if default is used.
-			for (const auto &sm : st->roadstop_speclist) {
+			for (const auto &sm : st->Record().roadstop_speclist) {
 				if (sm.spec == nullptr) continue;
 				if (roadstoptype == RoadStopType::Truck && sm.spec->stop_type != ROADSTOPTYPE_FREIGHT && sm.spec->stop_type != ROADSTOPTYPE_ALL) continue;
 				if (roadstoptype == RoadStopType::Bus && sm.spec->stop_type != ROADSTOPTYPE_PASSENGER && sm.spec->stop_type != ROADSTOPTYPE_ALL) continue;
@@ -1694,9 +1694,9 @@ public:
 	void FillUsedItems(std::set<PickerItem> &items) override
 	{
 		for (const Waypoint *wp : Waypoint::Iterate()) {
-			if (wp->Record().owner != _local_company || !HasBit(wp->waypoint_flags, WPF_ROAD)) continue;
+			if (wp->Record().owner != _local_company || !HasBit(wp->Record().waypoint_flags, WPF_ROAD)) continue;
 			items.insert({0, 0, ROADSTOP_CLASS_WAYP, 0}); // We would need to scan the map to find out if default is used.
-			for (const auto &sm : wp->roadstop_speclist) {
+			for (const auto &sm : wp->Record().roadstop_speclist) {
 				if (sm.spec == nullptr) continue;
 				items.insert({sm.grfid, sm.localidx, sm.spec->class_index, sm.spec->index});
 			}

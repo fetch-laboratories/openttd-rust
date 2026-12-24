@@ -21,16 +21,16 @@
 class RustStationLoadingQueueSaveScope {
 	inline static RustStationLoadingQueueSaveScope *current = nullptr;
 	RustStationLoadingQueueSaveScope *previous;
-	RustStationLoadingQueue *queue;
+	OpenTTDBaseStation *station; ///< The station whose queue this loads or saves, or nullptr for a waypoint.
 	std::list<void *> vehicles; ///< The raw entries: records, or reference numbers until the pointers are fixed.
 	bool write;
 	bool accessed = false;
 
 public:
-	RustStationLoadingQueueSaveScope(RustStationLoadingQueue *queue, bool write) : previous(current), queue(queue), write(write)
+	RustStationLoadingQueueSaveScope(OpenTTDBaseStation *station, bool write) : previous(current), station(station), write(write)
 	{
-		if (queue != nullptr) {
-			for (auto *node = openttd_rust_station_queue_first(queue->state); node != nullptr; node = openttd_rust_station_queue_next(queue->state, node)) {
+		if (station != nullptr) {
+			for (auto *node = openttd_rust_station_queue_first(station); node != nullptr; node = openttd_rust_station_queue_next(station, node)) {
 				this->vehicles.push_back(openttd_rust_station_queue_value(node));
 			}
 		}
@@ -41,17 +41,17 @@ public:
 	~RustStationLoadingQueueSaveScope()
 	{
 		if (this->write && this->accessed) {
-			this->queue->clear();
-			for (void *vehicle : this->vehicles) openttd_rust_station_queue_push(this->queue->state, static_cast<OpenTTDVehicle *>(vehicle));
+			openttd_rust_station_queue_clear(this->station);
+			for (void *vehicle : this->vehicles) openttd_rust_station_queue_push(this->station, static_cast<OpenTTDVehicle *>(vehicle));
 		}
 		current = this->previous;
 	}
 
-	static void *Address(RustStationLoadingQueue &queue)
+	static void *Address(const OpenTTDBaseStation &station)
 	{
 		/* Every descriptor access is enclosed by a station SlObject scope. */
 		auto *scope = current;
-		while (scope->queue != &queue) scope = scope->previous;
+		while (scope->station != &station) scope = scope->previous;
 		scope->accessed = true;
 		return &scope->vehicles;
 	}

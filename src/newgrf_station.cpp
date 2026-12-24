@@ -51,20 +51,11 @@ const OpenTTDCargoStorageServices *CargoStorageServices();
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 {
 	static const OpenTTDStationResolverServices services{
-		.cached_anim_triggers = RustStationCachedAnimTriggers,
-		.cached_cargo_triggers = RustStationCachedCargoTriggers,
 		.cargo = CargoStorageServices(),
-		.cargo_owner = RustStationExistingCargoOwner,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<StationResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.get_station_tile_random_bits = RustStationTileRandomBits,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<StationResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
-		.random_bits = RustStationRandomBits,
-		.set_random_bits = RustStationSetRandomBits,
-		.set_waiting_random_triggers = RustStationSetWaitingTriggers,
 		.shared = &GetRustSharedServices(),
-		.speclist_grfid = RustStationSlotGRFID,
-		.speclist_localidx = RustStationSlotLocalID,
-		.waiting_random_triggers = RustStationWaitingTriggers,
 	};
 
 	return services;
@@ -79,43 +70,9 @@ const OpenTTDStationDefinitionServices &GetStationDefinitionServices() noexcept
 	return services;
 }
 
-const OpenTTDStationAssociationServices &GetStationAssociationServices() noexcept
-{
-	static const OpenTTDStationAssociationServices services{
-		.rail_triggers = RustStationRailTriggers,
-		.resolver = &GetStationResolverServices(),
-		.shared = &GetRustSharedServices(),
-		.count = RustStationSpecCount,
-		.vacancy = RustStationSlotVacancy,
-		.spec = RustStationSlotSpec,
-		.resize = RustStationSpecResize,
-		.clear = RustStationSpecClear,
-		.set_slot = RustStationSetSpecSlot,
-		.rebind = RustStationRebindSpec,
-		.set_cached = RustStationSetCachedTriggers,
-		.set_cached_cargo = RustStationSetCachedCargoTriggers,
-	};
-	return services;
-}
-
 
 /* Instantiate StationClass. */
 template class NewGRFClass<StationSpec, StationClassID, STAT_CLASS_MAX>;
-
-
-/**
- * Convert GoodsEntry status to the form required for NewGRF variables.
- * @return NewGRF representation of GoodsEntry state.
- */
-uint8_t GoodsEntry::ConvertState() const
-{
-	static_assert(to_underlying(GoodsEntry::State::EverAccepted) == 2);
-	static_assert(to_underlying(GoodsEntry::State::LastMonth) == 3);
-	static_assert(to_underlying(GoodsEntry::State::CurrentMonth) == 4);
-	static_assert(to_underlying(GoodsEntry::State::AcceptedBigtick) == 5);
-	return openttd_rust_goods_convert_state(this->status.base());
-}
-
 
 
 /* Station Resolver Functions */
@@ -271,7 +228,7 @@ CommandCost PerformStationTileSlopeCheck(TileIndex north_tile, TileIndex cur_til
  */
 std::optional<uint8_t> AllocateSpecToStation(const StationSpec *spec, BaseStation *st)
 {
-	auto index = openttd_rust_station_spec_allocate(&GetStationAssociationServices(), spec, StationRecordOrNull(st));
+	auto index = openttd_rust_station_spec_allocate(spec, StationRecordOrNull(st));
 	return index.valid ? std::optional<uint8_t>{index.value} : std::nullopt;
 }
 
@@ -283,7 +240,7 @@ std::optional<uint8_t> AllocateSpecToStation(const StationSpec *spec, BaseStatio
  */
 void AssignSpecToStation(const StationSpec *spec, BaseStation *st, uint8_t specindex)
 {
-	openttd_rust_station_spec_assign(&GetStationAssociationServices(), spec, st->record, specindex);
+	openttd_rust_station_spec_assign(spec, st->record, specindex);
 }
 
 
@@ -369,11 +326,7 @@ bool DrawStationTile(int x, int y, RailType railtype, Axis axis, StationClassID 
 
 const StationSpec *GetStationSpec(TileIndex t)
 {
-	if (!IsCustomStationSpecIndex(t)) return nullptr;
-
-	const BaseStation *st = BaseStation::GetByTile(t);
-	uint specindex = GetCustomStationSpecIndex(t);
-	return specindex < st->speclist.size() ? st->speclist[specindex].spec : nullptr;
+	return openttd_rust_station_spec(t.base());
 }
 
 void AnimateStationTile(TileIndex tile)
@@ -404,5 +357,5 @@ void TriggerStationRandomisation(BaseStation *st, TileIndex trigger_tile, Statio
  */
 void StationUpdateCachedTriggers(BaseStation *st)
 {
-	openttd_rust_station_spec_cache(&GetStationAssociationServices(), st->record);
+	openttd_rust_station_spec_cache(st->record);
 }

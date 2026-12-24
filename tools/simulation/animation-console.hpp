@@ -52,9 +52,9 @@ static void AnimationTrace(std::string_view event)
 {
 	if (animation_case.empty()) return;
 	auto *st = BaseStation::GetByTile(animation_tile);
-	fmt::print(stderr, "OBJECT animation-trace {} {} {} {} {}", animation_case, animation_sequence++, event, animation_road ? st->GetRoadStopAnimationFrame(animation_tile) : GetAnimationFrame(animation_tile), to_underlying(GetAnimatedTileState(animation_tile)));
+	fmt::print(stderr, "OBJECT animation-trace {} {} {} {} {}", animation_case, animation_sequence++, event, animation_road ? FixtureRoadStopAnimationFrame(st, animation_tile) : GetAnimationFrame(animation_tile), to_underlying(GetAnimatedTileState(animation_tile)));
 	for (auto t : AnimationQueue()) fmt::print(stderr, " q{}", t.base());
-	for (const auto &r : st->custom_roadstop_tile_data) fmt::print(stderr, " r{}:{}:{}", r.tile.base(), r.random_bits, r.animation_frame);
+	for (const auto &r : FIXTURE_FIELD(st, custom_roadstop_tile_data)) fmt::print(stderr, " r{}:{}:{}", r.tile.base(), r.random_bits, r.animation_frame);
 	fmt::print(stderr, "\n");
 }
 static uint generic_sound_calls = 0;
@@ -68,14 +68,6 @@ extern "C" void __wrap__Z13PlayTileSoundPK7GRFFiletN10StrongType7TypedefIj12Tile
 	AnimationTrace("sound-enter");
 	__real__Z13PlayTileSoundPK7GRFFiletN10StrongType7TypedefIj12TileIndexTagJNS2_7CompareENS2_7IntegerENS2_10CompatibleIiEENS7_IlEEEEE(f, s, t);
 	AnimationTrace("sound-exit");
-}
-extern "C" bool __real__ZN11BaseStation19SetRoadStopTileDataEN10StrongType7TypedefIj12TileIndexTagJNS0_7CompareENS0_7IntegerENS0_10CompatibleIiEENS5_IlEEEEEhb(BaseStation *, TileIndex, uint8_t, bool);
-extern "C" bool __wrap__ZN11BaseStation19SetRoadStopTileDataEN10StrongType7TypedefIj12TileIndexTagJNS0_7CompareENS0_7IntegerENS0_10CompatibleIiEENS5_IlEEEEEhb(BaseStation *s, TileIndex t, uint8_t f, bool a)
-{
-	AnimationTrace(a ? "setter-enter" : "random-enter");
-	bool changed = __real__ZN11BaseStation19SetRoadStopTileDataEN10StrongType7TypedefIj12TileIndexTagJNS0_7CompareENS0_7IntegerENS0_10CompatibleIiEENS5_IlEEEEEhb(s, t, f, a);
-	AnimationTrace(changed ? "setter-changed" : "setter-unchanged");
-	return changed;
 }
 static void (*landscape_dirty_observer)(TileIndex) = nullptr;
 extern "C" void __real__Z19MarkTileDirtyByTileN10StrongType7TypedefIj12TileIndexTagJNS_7CompareENS_7IntegerENS_10CompatibleIiEENS4_IlEEEEEii(TileIndex, int, int);
@@ -251,14 +243,14 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 			saved.emplace_back(t, index, GetAnimationFrame(t), GetAnimatedTileState(t));
 		}
 		auto &cached = [&]() -> StationAnimationTriggers & {
-			if constexpr (std::is_same_v<Spec, StationSpec>) return st->cached_anim_triggers;
-			else return st->cached_roadstop_anim_triggers;
+			if constexpr (std::is_same_v<Spec, StationSpec>) return FIXTURE_FIELD(st, cached_anim_triggers);
+			else return FIXTURE_FIELD(st, cached_roadstop_anim_triggers);
 		}();
 		Backup<StationAnimationTriggers> old_cached(cached);
-		Backup<std::vector<RoadStopTileData>> data(st->custom_roadstop_tile_data);
+		FixtureVectorBackup data(FIXTURE_FIELD(st, custom_roadstop_tile_data));
 		if constexpr (std::is_same_v<Spec, RoadStopSpec>) {
-			st->custom_roadstop_tile_data.clear();
-			for (auto it = members.rbegin(); it != members.rend(); ++it) st->custom_roadstop_tile_data.push_back({*it, 19, 0});
+			FixtureVectorResize(FIXTURE_FIELD(st, custom_roadstop_tile_data), 0);
+			for (auto it = members.rbegin(); it != members.rend(); ++it) FixtureVectorPush(FIXTURE_FIELD(st, custom_roadstop_tile_data), {*it, 19, 0});
 		}
 		for (bool trigger : {false, true}) for (bool ambient : {false, true}) for (uint16_t result : {0xFFFF, 0x1FD, 0x1FE, 0x1FF, 0x103, 0x107, 0x8003}) {
 			AutoRestoreBackup<bool> sound(_settings_client.sound.ambient, ambient);
@@ -328,17 +320,17 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 	}
 	if constexpr (std::is_same_v<Spec, AirportTileSpec>) {
 		auto *st = Station::GetByTile(tile);
-		const auto airport_tile = st->airport.tile; Backup<TileIndex> origin(st->airport.tile);
-		Backup<uint16_t> width(st->airport.w, st->airport.w + 1); // Include nonmembers; the real traversal must filter them.
+		const auto airport_tile = FIXTURE_FIELD(st, airport).tile; Backup<TileIndex> origin(FIXTURE_FIELD(st, airport).tile);
+		Backup<uint16_t> width(FIXTURE_FIELD(st, airport).w, FIXTURE_FIELD(st, airport).w + 1); // Include nonmembers; the real traversal must filter them.
 		std::vector<std::pair<AirportTileSpec *, std::unique_ptr<FixtureSavedSpec<AirportTileSpec>>>> saved;
-		for (TileIndex t : st->airport) if (st->TileBelongsToAirport(t)) {
+		for (TileIndex t : FIXTURE_AIRPORT_AREA(st)) if (st->TileBelongsToAirport(t)) {
 			auto *ats = const_cast<AirportTileSpec *>(GetAirportTileSpecByTile(t));
 			if (std::ranges::none_of(saved, [ats](const auto &entry) { return entry.first == ats; })) saved.emplace_back(ats, std::make_unique<FixtureSavedSpec<AirportTileSpec>>(*ats));
 		}
 		if (saved.size() < 3) std::abort();
 		group->next = 0xFD; file.cargo_map[0] = 37;
 		for (uint8_t phase = 0; phase < 5; phase++) {
-			st->airport.tile = phase == 0 ? INVALID_TILE : airport_tile;
+			FIXTURE_FIELD(st, airport).tile = phase == 0 ? INVALID_TILE : airport_tile;
 			size_t index = 0;
 			for (auto &[ats, old] : saved) {
 				ats->grf_prop.grffile = phase == 1 || (phase == 3 && index % 3 == 0) ? nullptr : &file;
@@ -388,7 +380,7 @@ static void AnimationReloadObservation()
 	const auto queue = AnimationQueue(); if (queue.empty()) std::abort();
 	fmt::print(stderr, "OBJECT animation-reload {} {} {}", queue.size(), _random.state[0], _random.state[1]);
 	for (auto t : queue) fmt::print(stderr, " {}:{}:{}", t.base(), GetAnimationFrame(t), to_underlying(GetAnimatedTileState(t)));
-	for (const auto *st : BaseStation::Iterate()) for (const auto &data : st->custom_roadstop_tile_data) fmt::print(stderr, " r{}:{}:{}:{}", st->index.base(), data.tile.base(), data.random_bits, data.animation_frame);
+	for (const auto *st : BaseStation::Iterate()) for (const auto &data : FIXTURE_FIELD(st, custom_roadstop_tile_data)) fmt::print(stderr, " r{}:{}:{}:{}", st->index.base(), data.tile.base(), data.random_bits, data.animation_frame);
 	fmt::print(stderr, "\n");
 }
 static void AnimationBindingsProbe()
@@ -400,24 +392,24 @@ static void AnimationBindingsProbe()
 	auto *i = const_cast<IndustryTileSpec *>(GetIndustryTileSpec(GetIndustryGfx(tiles[1])));
 	AnimationBindingProbe("industry", tiles[1], i, IndustryTileCallbackMask::AnimationSpeed, IndustryTileCallbackMask::AnimationNextFrame, AnimateNewIndustryTile, frame(tiles[1]), [i](bool bits) { i->special_flags.Set(IndustryTileSpecialFlag::NextFrameRandomBits, bits); });
 	auto *st = BaseStation::GetByTile(tiles[2]); FixtureStationSpec rail{};
-	Backup<std::vector<SpecMapping<StationSpec>>> rail_specs(st->speclist);
-	const auto rail_index = GetCustomStationSpecIndex(tiles[2]); st->speclist.resize(2); st->speclist[1].spec = &rail; SetCustomStationSpecIndex(tiles[2], 1);
+	FixtureVectorBackup rail_specs(FIXTURE_FIELD(st, speclist));
+	const auto rail_index = GetCustomStationSpecIndex(tiles[2]); FixtureVectorResize(FIXTURE_FIELD(st, speclist), 2); FIXTURE_FIELD(st, speclist)[1].spec = &rail; SetCustomStationSpecIndex(tiles[2], 1);
 	AnimationBindingProbe("station", tiles[2], static_cast<StationSpec *>(&rail), StationCallbackMask::AnimationSpeed, StationCallbackMask::AnimationNextFrame, AnimateStationTile, frame(tiles[2]), [&rail](bool bits) { rail.flags.Set(StationSpecFlag::Cb141RandomBits, bits); });
 	SetCustomStationSpecIndex(tiles[2], rail_index);
 	auto *a = const_cast<AirportTileSpec *>(GetAirportTileSpecByTile(tiles[3]));
 	AnimationBindingProbe("airport", tiles[3], a, AirportTileCallbackMask::AnimationSpeed, AirportTileCallbackMask::AnimationNextFrame, AnimateAirportTile, frame(tiles[3]), [a](bool bits) { AssignBit(a->animation_special_flags, 0, bits); });
 	auto *rs = BaseStation::GetByTile(tiles[4]); FixtureRoadStopSpec road{};
-	Backup<std::vector<SpecMapping<RoadStopSpec>>> road_specs(rs->roadstop_speclist);
-	Backup<std::vector<RoadStopTileData>> road_data(rs->custom_roadstop_tile_data);
-	const auto road_index = GetCustomRoadStopSpecIndex(tiles[4]); rs->roadstop_speclist.resize(2); rs->roadstop_speclist[1].spec = &road; SetCustomRoadStopSpecIndex(tiles[4], 1);
-	AnimationBindingProbe("roadstop", tiles[4], static_cast<RoadStopSpec *>(&road), RoadStopCallbackMask::AnimationSpeed, RoadStopCallbackMask::AnimationNextFrame, AnimateRoadStopTile, [rs, t = tiles[4]](int value) { if (value >= 0) rs->SetRoadStopAnimationFrame(t, value); return rs->GetRoadStopAnimationFrame(t); }, [&road](bool bits) { road.flags.Set(RoadStopSpecFlag::Cb141RandomBits, bits); });
+	FixtureVectorBackup road_specs(FIXTURE_FIELD(rs, roadstop_speclist));
+	FixtureVectorBackup road_data(FIXTURE_FIELD(rs, custom_roadstop_tile_data));
+	const auto road_index = GetCustomRoadStopSpecIndex(tiles[4]); FixtureVectorResize(FIXTURE_FIELD(rs, roadstop_speclist), 2); FIXTURE_FIELD(rs, roadstop_speclist)[1].spec = &road; SetCustomRoadStopSpecIndex(tiles[4], 1);
+	AnimationBindingProbe("roadstop", tiles[4], static_cast<RoadStopSpec *>(&road), RoadStopCallbackMask::AnimationSpeed, RoadStopCallbackMask::AnimationNextFrame, AnimateRoadStopTile, [rs, t = tiles[4]](int value) { if (value >= 0) FixtureSetRoadStopAnimationFrame(rs, t, value); return FixtureRoadStopAnimationFrame(rs, t); }, [&road](bool bits) { road.flags.Set(RoadStopSpecFlag::Cb141RandomBits, bits); });
 	const auto zero_queue = AnimationQueue(); const auto zero_state = GetAnimatedTileState(tiles[4]);
-	rs->custom_roadstop_tile_data.clear();
-	fmt::print(stderr, "OBJECT animation-road-zero {}", rs->GetRoadStopAnimationFrame(tiles[4]));
+	FixtureVectorResize(FIXTURE_FIELD(rs, custom_roadstop_tile_data), 0);
+	fmt::print(stderr, "OBJECT animation-road-zero {}", FixtureRoadStopAnimationFrame(rs, tiles[4]));
 	road.animation.frames = 0; road.animation.speed = 0; road.callback_mask.Reset();
 	SetAnimatedTileState(tiles[4], AnimatedTileState::None); AddAnimatedTile(tiles[4], false);
 	AnimateRoadStopTile(tiles[4]);
-	fmt::print(stderr, " {} {} {}\n", rs->custom_roadstop_tile_data.size(), rs->GetRoadStopAnimationFrame(tiles[4]), GetAnimatedTileState(tiles[4]) == AnimatedTileState::Deleted);
+	fmt::print(stderr, " {} {} {}\n", FIXTURE_FIELD(rs, custom_roadstop_tile_data).size(), FixtureRoadStopAnimationFrame(rs, tiles[4]), GetAnimatedTileState(tiles[4]) == AnimatedTileState::Deleted);
 	RestoreAnimationQueue(zero_queue); SetAnimatedTileState(tiles[4], zero_state);
 	SetCustomRoadStopSpecIndex(tiles[4], road_index);
 	auto *o = const_cast<ObjectSpec *>(GetObjectSpecByTile(tiles[5]));

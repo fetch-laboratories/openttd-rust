@@ -61,6 +61,12 @@ impl OrthogonalTileArea {
             h: (ey - sy + 1) as u16,
         }
     }
+    /// `Clear`: clears the 'tile area', i.e. make the tile invalid.
+    pub const fn clear(&mut self) {
+        self.tile = TileIndex::INVALID_TILE;
+        self.w = 0;
+        self.h = 0;
+    }
     /// `Add`: add a single tile to a tile area; enlarge if needed.
     #[allow(
         clippy::cast_possible_truncation,

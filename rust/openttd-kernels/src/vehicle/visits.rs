@@ -26,7 +26,7 @@ use crate::debug::debug;
 use crate::linkgraph::live::{self, LinkGraph};
 use crate::linkgraph::refresh::{RefreshFlag, RefreshFlags};
 use crate::linkgraph_schedule::{self, Services as ScheduleServices};
-use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, NodeID};
+use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID};
 use crate::newgrf_vehicle::trigger_vehicle_randomisation;
 use crate::news_func::add_vehicle_advice_news_item;
 use crate::news_type::AdviceType;
@@ -38,6 +38,7 @@ use crate::script_event_types::ScriptEvent;
 use crate::services::Services as SharedServices;
 use crate::services_assert::{native_assert, not_reached};
 use crate::ship_control::{Ship, Tables, update_cache};
+use crate::station_base::{GoodsEntry, goods_link_graph, goods_node};
 use crate::station_service::{Links, Loading, World, has_rating, prepare_unload};
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationID;
@@ -139,38 +140,38 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
     let st = a.st;
     let cargo = a.cargo.base();
     let st2 = s.station_base(a.next_station_id);
-    let first_id = (l.graphs.graph_id)(st, cargo);
-    let second_id = (l.graphs.graph_id)(st2, cargo);
+    let first_id = goods_link_graph(st, a.cargo);
+    let second_id = goods_link_graph(st2, a.cargo);
     let mut lg = std::ptr::null_mut();
-    if LinkGraphID::from_base(first_id) == LinkGraphID::Invalid {
-        if LinkGraphID::from_base(second_id) == LinkGraphID::Invalid {
+    if first_id == LinkGraphID::Invalid {
+        if second_id == LinkGraphID::Invalid {
             // SAFETY: The binding's live pool descriptor.
             if unsafe { l.graphs.pool().can_allocate(1) } {
                 witness::hit(witness::VISITS_GRAPH_NEW);
                 lg = (l.graphs.allocate)(cargo);
                 linkgraph_schedule::queue(s.schedule, lg);
                 // SAFETY: The newly allocated live graph; no borrow spans the station write.
-                unsafe { live::join(lg, st2, l.graphs) };
+                unsafe { live::join(lg, st2) };
             } else {
                 witness::hit(witness::VISITS_GRAPH_FAILURE);
                 debug!(misc, 0, "Can't allocate link graph");
             }
         } else {
-            lg = link_graph_get(LinkGraphID::from_base(second_id));
+            lg = link_graph_get(second_id);
         }
         if !lg.is_null() {
             // SAFETY: As above.
-            unsafe { live::join(lg, st, l.graphs) };
+            unsafe { live::join(lg, st) };
         }
-    } else if LinkGraphID::from_base(second_id) == LinkGraphID::Invalid {
-        lg = link_graph_get(LinkGraphID::from_base(first_id));
+    } else if second_id == LinkGraphID::Invalid {
+        lg = link_graph_get(first_id);
         witness::hit(witness::VISITS_GRAPH_JOIN);
         // SAFETY: The station's live graph.
-        unsafe { live::join(lg, st2, l.graphs) };
+        unsafe { live::join(lg, st2) };
     } else {
-        lg = link_graph_get(LinkGraphID::from_base(first_id));
+        lg = link_graph_get(first_id);
         if first_id != second_id {
-            let lg2 = link_graph_get(LinkGraphID::from_base(second_id));
+            let lg2 = link_graph_get(second_id);
             // SAFETY: Two distinct live graphs; each size read ends at once.
             if unsafe { (*lg).size() < (*lg2).size() } {
                 witness::hit(witness::VISITS_GRAPH_MERGE_SECOND);
@@ -188,17 +189,12 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
     }
     if !lg.is_null() {
         // The goods entries' nodes are read after merging, which rewrites them.
-        let from = (l.graphs.node)(st, cargo);
-        let to = (l.graphs.node)(st2, cargo);
+        let from = goods_node(st, a.cargo);
+        let to = goods_node(st2, a.cargo);
         // SAFETY: The live graph; the edge update calls nothing that reaches it.
         unsafe {
-            (&mut *lg).nodes[usize::from(from)].update_edge(
-                NodeID::from_base(to),
-                a.capacity,
-                a.usage,
-                a.time,
-                a.modes,
-            );
+            (&mut *lg).nodes[usize::from(from.base())]
+                .update_edge(to, a.capacity, a.usage, a.time, a.modes);
         }
     }
 }
@@ -547,7 +543,8 @@ impl Refresher {
             /* If not allowed to merge link graphs, make sure the stations are
              * already in the same link graph. */
             if !self.allow_merge
-                && (s.links.graphs.graph_id)(st, cargo) != (s.links.graphs.graph_id)(st_to, cargo)
+                && goods_link_graph(st, CargoType::from_base(cargo))
+                    != goods_link_graph(st_to, CargoType::from_base(cargo))
             {
                 witness::hit(witness::VISITS_MERGE_BLOCKED);
                 continue;
@@ -798,7 +795,10 @@ pub(crate) fn cancel_reservation(
         if unsafe { (*cargo).action_count(MoveToAction::MTA_LOAD) } > 0 {
             witness::hit(witness::VISITS_RESERVATION);
             debug!(misc, 1, "cancelling cargo reservation");
-            let dest = (s.links.get_or_create_data_cargo)(st, v.cargo_type().base());
+            let dest = GoodsEntry::get_or_create_cargo(crate::base_station_base::goods(
+                st,
+                v.cargo_type(),
+            ));
             // SAFETY: The vehicle's and the station's live lists and the static cargo table.
             unsafe {
                 crate::cargo_storage::VehicleCargoList::return_(
@@ -935,7 +935,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
         );
     }
 
-    prepare_unload(v, s.station, s.loading, s.links);
+    prepare_unload(v, s.station, s.loading);
 
     let index = WindowNumber::from(v.index());
     set_window_dirty(
@@ -953,7 +953,11 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
         WindowNumber::from(v.last_station_visited()),
     );
 
-    (s.station.mark_tiles)(s.station_base(v.last_station_visited()), true);
+    crate::station_base::mark_tiles_dirty(
+        s.station.shared(),
+        s.station_base(v.last_station_visited()),
+        true,
+    );
     v.set_cur_speed(0);
     (s.maintenance().mark_dirty)(v);
 }

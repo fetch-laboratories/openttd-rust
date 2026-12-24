@@ -283,27 +283,9 @@ const OpenTTDRoadStopResolverServices &GetRoadStopResolverServices() noexcept
 {
 	static_assert(CargoGRFFileProps::SG_DEFAULT_NA == NUM_CARGO + 2);
 	static const OpenTTDRoadStopResolverServices services{
-		.cached_roadstop_anim_triggers = RustRoadStopCachedAnimTriggers,
-		.cached_roadstop_cargo_triggers = RustRoadStopCachedCargoTriggers,
-		.custom_roadstop_tile_data_size = RustRoadStopTileDataCount,
-		.custom_roadstop_tile_data_tile = RustRoadStopDataTile,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<RoadStopResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
-		.get_road_stop_animation_frame = RustRoadStopAnimationFrame,
-		.get_road_stop_random_bits = RustRoadStopRandomBits,
 		.is_custom_road_stop_spec_index = RustCustomRoadStopSpecIndex,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<RoadStopResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
-		.roadstop_speclist_clear = RustRoadStopSpecClear,
-		.roadstop_speclist_grfid = RustRoadStopSlotGRFID,
-		.roadstop_speclist_localidx = RustRoadStopSlotLocalID,
-		.roadstop_speclist_resize = RustRoadStopSpecResize,
-		.roadstop_speclist_size = RustRoadStopSpecCount,
-		.roadstop_speclist_spec = RustRoadStopSlotSpec,
-		.set_cached_roadstop_anim_triggers = RustRoadStopSetCachedAnimTriggers,
-		.set_cached_roadstop_cargo_triggers = RustRoadStopSetCachedCargoTriggers,
-		.set_road_stop_animation_frame = [](OpenTTDBaseStation *st, uint32_t t, uint8_t frame) noexcept { return st->shell->SetRoadStopAnimationFrame(TileIndex{t}, frame); },
-		.set_road_stop_random_bits = RustRoadStopSetRandomBits,
-		.set_roadstop_speclist = RustRoadStopSetSpecSlot,
-		.set_roadstop_speclist_spec = RustRoadStopRebindSpec,
 		.shared = &GetRustSharedServices(),
 	};
 	return services;

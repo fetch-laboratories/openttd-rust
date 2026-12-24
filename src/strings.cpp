@@ -1684,14 +1684,14 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 					if (use_cache) { // Use cached version if first call
 						AutoRestoreBackup cache_backup(use_cache, false);
 						builder += st->GetCachedName();
-					} else if (!st->name.empty()) {
-						auto tmp_params = MakeParameters(st->name);
+					} else if (!st->Record().name.empty()) {
+						auto tmp_params = MakeParameters(RustBytesView(st->Record().name));
 						GetStringWithArgs(builder, STR_JUST_RAW_STRING, tmp_params);
 					} else {
 						StringID string_id = st->Record().string_id;
-						if (st->indtype != IT_INVALID) {
+						if (st->Record().indtype != IT_INVALID) {
 							/* Special case where the industry provides the name for the station */
-							const IndustrySpec *indsp = GetIndustrySpec(st->indtype);
+							const IndustrySpec *indsp = GetIndustrySpec(st->Record().indtype);
 
 							/* Industry GRFs can change which might remove the station name and
 							 * thus cause very strange things. Here we check for that before we
@@ -1730,8 +1730,8 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 					Waypoint *wp = Waypoint::GetIfValid(args.GetNextParameter<StationID>());
 					if (wp == nullptr) break;
 
-					if (!wp->name.empty()) {
-						auto tmp_params = MakeParameters(wp->name);
+					if (!wp->Record().name.empty()) {
+						auto tmp_params = MakeParameters(RustBytesView(wp->Record().name));
 						GetStringWithArgs(builder, STR_JUST_RAW_STRING, tmp_params);
 					} else {
 						auto tmp_params = MakeParameters(wp->Record().town->index, wp->Record().town_cn + 1);

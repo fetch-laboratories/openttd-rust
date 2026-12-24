@@ -341,12 +341,12 @@ static uint8_t  _cargo_periods;
 
 static const OldChunks goods_chunk[] = {
 	OCL_VAR ( OC_UINT16, 1,          &_waiting_acceptance ),
-	OCL_SVAR(  OC_UINT8, GoodsEntry, time_since_pickup ),
-	OCL_SVAR(  OC_UINT8, GoodsEntry, rating ),
+	OCL_SVAR(  OC_UINT8, OpenTTDGoodsEntry, time_since_pickup ),
+	OCL_SVAR(  OC_UINT8, OpenTTDGoodsEntry, rating ),
 	OCL_VAR (  OC_UINT8, 1,          &_cargo_source ),
 	OCL_VAR (  OC_UINT8, 1,          &_cargo_periods ),
-	OCL_SVAR(  OC_UINT8, GoodsEntry, last_speed ),
-	OCL_SVAR(  OC_UINT8, GoodsEntry, last_age ),
+	OCL_SVAR(  OC_UINT8, OpenTTDGoodsEntry, last_speed ),
+	OCL_SVAR(  OC_UINT8, OpenTTDGoodsEntry, last_age ),
 
 	OCL_END()
 };
@@ -357,14 +357,15 @@ static bool LoadOldGood(LoadgameState &ls, int num)
 	if (_savegame_type == SGT_TTO && num == 11) return true;
 
 	Station *st = Station::Get(_current_station_id);
-	GoodsEntry *ge = &st->goods[num];
+	OpenTTDGoodsEntry *ge = &st->Record().goods[num];
 
 	if (!LoadChunk(ls, ge, goods_chunk)) return false;
 
 	ge->status.Set(GoodsEntry::State::Acceptance, HasBit(_waiting_acceptance, 15));
 	ge->status.Set(GoodsEntry::State::Rating, _cargo_source != 0xFF);
 	if (GB(_waiting_acceptance, 0, 12) != 0 && CanAllocateCargoPacket()) {
-		ge->GetOrCreateData().cargo.Append(NewCargoPacket(GB(_waiting_acceptance, 0, 12), _cargo_periods, (_cargo_source == 0xFF) ? StationID::Invalid() : StationID{_cargo_source}, INVALID_TILE, 0),
+		openttd_rust_goods_entry_create_data(ge);
+		GetCargo(*ge).Append(NewCargoPacket(GB(_waiting_acceptance, 0, 12), _cargo_periods, (_cargo_source == 0xFF) ? StationID::Invalid() : StationID{_cargo_source}, INVALID_TILE, 0),
 				StationID::Invalid());
 	}
 
@@ -377,7 +378,7 @@ static const OldChunks station_chunk[] = {
 
 	OCL_NULL( 4 ), ///< bus/lorry tile
 	OCL_SVAR(   OC_TILE, Station, Record().train_station.tile ),
-	OCL_SVAR(   OC_TILE, Station, airport.tile ),
+	OCL_SVAR(   OC_TILE, Station, Record().airport.tile ),
 	OCL_NULL( 2 ), ///< dock tile
 	OCL_SVAR( OC_FILE_U8 | OC_VAR_U16, Station, Record().train_station.w ),
 
@@ -388,20 +389,20 @@ static const OldChunks station_chunk[] = {
 
 	OCL_NULL( 4 ),         ///< sign left/top, no longer in use
 
-	OCL_SVAR( OC_FILE_U16 | OC_VAR_U8, Station, had_vehicle_of_type ),
+	OCL_SVAR( OC_FILE_U16 | OC_VAR_U8, Station, Record().had_vehicle_of_type ),
 
 	OCL_CHUNK( 12, LoadOldGood ),
 
-	OCL_SVAR(  OC_UINT8, Station, time_since_load ),
-	OCL_SVAR(  OC_UINT8, Station, time_since_unload ),
+	OCL_SVAR(  OC_UINT8, Station, Record().time_since_load ),
+	OCL_SVAR(  OC_UINT8, Station, Record().time_since_unload ),
 	OCL_SVAR(  OC_UINT8, Station, Record().delete_ctr ),
 	OCL_SVAR(  OC_UINT8, Station, Record().owner ),
 	OCL_SVAR(  OC_UINT8, Station, Record().facilities ),
-	OCL_SVAR( OC_TTD | OC_UINT8, Station, airport.type ),
-	OCL_SVAR( OC_TTO | OC_FILE_U16 | OC_VAR_U64, Station, airport.blocks ),
+	OCL_SVAR( OC_TTD | OC_UINT8, Station, Record().airport.type ),
+	OCL_SVAR( OC_TTO | OC_FILE_U16 | OC_VAR_U64, Station, Record().airport.blocks ),
 	OCL_NULL( 3 ),          ///< bus/truck status, blocked months, no longer in use
 	OCL_CNULL( OC_TTD, 1 ), ///< unknown
-	OCL_SVAR( OC_TTD | OC_FILE_U16 | OC_VAR_U64, Station, airport.blocks ),
+	OCL_SVAR( OC_TTD | OC_FILE_U16 | OC_VAR_U64, Station, Record().airport.blocks ),
 	OCL_CNULL( OC_TTD, 2 ), ///< last_vehicle. now last_vehicle_type
 	OCL_CNULL( OC_TTD, 4 ), ///< junk at end of chunk
 
@@ -425,12 +426,12 @@ static bool LoadOldStation(LoadgameState &ls, int num)
 				st->Record().string_id = _old_string_id + 0x2800; // custom name
 			}
 
-			if (st->airport.blocks.Test(AirportBlock{8})) {
-				st->airport.type = 1; // large airport
-			} else if (st->airport.blocks.Test(AirportBlock{6})) {
-				st->airport.type = 3; // oil rig
+			if (st->Record().airport.blocks.Test(AirportBlock{8})) {
+				st->Record().airport.type = 1; // large airport
+			} else if (st->Record().airport.blocks.Test(AirportBlock{6})) {
+				st->Record().airport.type = 3; // oil rig
 			} else {
-				st->airport.type = 0; // small airport
+				st->Record().airport.type = 0; // small airport
 			}
 		} else {
 			st->Record().string_id = RemapOldStringID(_old_string_id);

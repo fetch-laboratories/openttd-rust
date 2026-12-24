@@ -18,6 +18,7 @@ use crate::map_func::TileTypeAccess;
 use crate::math::is_inside_mm;
 use crate::road_map::Roadside;
 use crate::services::Services as Shared;
+use crate::station_base::GoodsEntry;
 use crate::station_cmd::StationNaming;
 use crate::station_type::{
     AirportAnimationTrigger, StationAnimationTrigger, StationFacilities, StationFacility,
@@ -45,9 +46,7 @@ crate::abi::service_table! {
     fn abi_service_table;
     "OpenTTDStationLifecycleServices" ["station_lifecycle"] => pub struct Services {
         pub catchment: &'static crate::station::CatchmentServices = &crate::test_tables::CATCHMENT,
-        pub industry_type: extern "C" fn(*mut BaseStation) -> u8,
         pub remove_sign: extern "C" fn(StationID),
-        pub set_industry_type: extern "C" fn(*mut BaseStation, u8),
         pub shared: &'static Shared = &crate::test_tables::SHARED,
         pub sign_valid: extern "C" fn(*mut BaseStation) -> bool,
     }
@@ -166,7 +165,7 @@ fn station_name_information(
         if other == st || base_station_base::town(other) != town {
             continue;
         }
-        let indtype = IndustryType::from_base((s.industry_type)(other));
+        let indtype = base_station_base::indtype(other);
         if indtype != IndustryType::IT_INVALID {
             sni.indtypes[usize::from(indtype.base())] = true;
             let name = unsafe { (*Services::spec(indtype)).station_name };
@@ -232,7 +231,7 @@ pub(crate) fn generate_station_name(
         }
         /* STR_NULL means it only disables oil rig/mines */
         if unsafe { (*indsp).station_name } != STR_NULL.base() {
-            (s.set_industry_type)(st, indtype.base());
+            base_station_base::set_indtype(st, indtype);
             return STR_SV_STNAME_FALLBACK;
         }
         break;
@@ -350,10 +349,7 @@ pub(crate) fn add_facility(
     let c = s.commands();
     if base_station_base::facilities(st) == StationFacilities::EMPTY {
         crate::station::spatial::station_move_sign(s.shared, st, facil_xy);
-        (crate::newgrf_station::services().set_random_bits)(
-            st,
-            (s.shared.random)(std::ptr::null_mut()) as u16,
-        );
+        base_station_base::set_random_bits(st, (s.shared.random)(std::ptr::null_mut()) as u16);
     }
     base_station_base::add_facilities(st, StationFacilities::from_element(new_facility_bit));
     base_station_base::set_owner(st, CompanyID::from_base((s.shared.current_company)()));
@@ -510,10 +506,10 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     let cleaning = unsafe { s.shared.station_pool().cleaning() };
     if cleaning {
         for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
-            let list = links.station_cargo(st, cargo);
+            let list = GoodsEntry::cargo(base_station_base::goods(st, cargo));
             if !list.is_null() {
                 // SAFETY: The goods entry's live list; no other reference covers it.
-                unsafe { (*list.cast_mut()).on_clean_pool() };
+                unsafe { (*list).on_clean_pool() };
             }
         }
         return;
@@ -537,10 +533,10 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     let graphs = w.graphs;
     let storage = links.storage();
     for cargo in 0..CargoType::NUM_CARGO.base() {
-        let graph = graphs.get(crate::linkgraph_type::LinkGraphID::from_base((graphs
-            .graph_id)(
-            st, cargo
-        )));
+        let graph = graphs.get(crate::station_base::goods_link_graph(
+            st,
+            CargoType::from_base(cargo),
+        ));
         if graph.is_null() {
             continue;
         }
@@ -548,11 +544,11 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         while node < unsafe { &*graph }.size().base() {
             let other_id = unsafe { &*graph }.nodes[usize::from(node)].station;
             let other = Station::get(s.shared, other_id);
-            let goods = (links.goods_entry)(other, cargo);
-            let flows = (storage.flow_map)(goods);
+            let flows =
+                GoodsEntry::flows(base_station_base::goods(other, CargoType::from_base(cargo)));
             if !flows.is_null() {
                 unsafe { &mut *flows }.erase(id);
-                let destination = NodeID::from_base((graphs.node)(st, cargo));
+                let destination = crate::station_base::goods_node(st, CargoType::from_base(cargo));
                 let edge_live = unsafe { &*graph }.nodes[usize::from(node)]
                     .edge(destination)
                     .is_some_and(|e| {
@@ -573,10 +569,11 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
             }
             node += 1;
         }
+        // SAFETY: The station's live graph; no borrow of it is held.
         unsafe {
             crate::linkgraph::live::LinkGraph::remove_node(
                 graph,
-                NodeID::from_base((graphs.node)(st, cargo)),
+                crate::station_base::goods_node(st, CargoType::from_base(cargo)),
                 graphs,
             );
         }
@@ -601,7 +598,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     let catchment = unsafe { crate::station::Ctx::new(s.catchment) };
     crate::station::remove_from_all_nearby_lists(st, &catchment);
     /* Clear the persistent storage. */
-    (c.delete_airport_storage)(st);
+    (s.shared.sprite_groups().storage().delete_storage)(crate::station_base::Airport::psa(st));
     if base_station_base::owner(st) == CompanyID::OWNER_NONE {
         /* Invalidate all in case of oil rigs. */
         (c.station_list_classes_invalidate)();
@@ -625,15 +622,10 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     /* Remove all news items */
     crate::news_func::delete_station_news(id);
     for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
-        let list = links.station_cargo(st, cargo);
+        let list = GoodsEntry::cargo(base_station_base::goods(st, cargo));
         if !list.is_null() {
             unsafe {
-                crate::cargo_storage::StationCargoList::truncate(
-                    list.cast_mut(),
-                    storage,
-                    u32::MAX,
-                    None,
-                );
+                crate::cargo_storage::StationCargoList::truncate(list, storage, u32::MAX, None);
             }
         }
     }

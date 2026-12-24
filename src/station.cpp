@@ -80,13 +80,9 @@ BaseStation::~BaseStation()
 }
 
 Station::Station(TileIndex tile) :
-	SpecializedStation<Station, false>(tile),
-	bus_station(INVALID_TILE, 0, 0),
-	truck_station(INVALID_TILE, 0, 0),
-	ship_station(INVALID_TILE, 0, 0),
-	indtype(IT_INVALID)
+	SpecializedStation<Station, false>(tile)
 {
-	/* this->random_bits is set in Station::AddFacility() */
+	/* random_bits is set in Station::AddFacility() */
 }
 
 /**
@@ -110,66 +106,6 @@ void BaseStation::PostDestructor(size_t)
 {
 	InvalidateWindowData(WC_SELECT_STATION, 0, 0);
 }
-
-bool BaseStation::SetRoadStopTileData(TileIndex tile, uint8_t data, bool animation)
-{
-	for (RoadStopTileData &tile_data : this->custom_roadstop_tile_data) {
-		if (tile_data.tile == tile) {
-			uint8_t &v = animation ? tile_data.animation_frame : tile_data.random_bits;
-			if (v == data) return false;
-			v = data;
-			return true;
-		}
-	}
-	RoadStopTileData tile_data;
-	tile_data.tile = tile;
-	tile_data.animation_frame = animation ? data : 0;
-	tile_data.random_bits = animation ? 0 : data;
-	this->custom_roadstop_tile_data.push_back(tile_data);
-	return data != 0;
-}
-
-void BaseStation::RemoveRoadStopTileData(TileIndex tile)
-{
-	for (RoadStopTileData &tile_data : this->custom_roadstop_tile_data) {
-		if (tile_data.tile == tile) {
-			tile_data = this->custom_roadstop_tile_data.back();
-			this->custom_roadstop_tile_data.pop_back();
-			return;
-		}
-	}
-}
-
-/**
- * Called when new facility is built on the station. If it is the first facility
- * it initializes also 'xy' and 'random_bits' members
- */
-
-/**
- * Marks the tiles of the station as dirty.
- *
- * @ingroup dirty
- */
-void Station::MarkTilesDirty(bool cargo_change) const
-{
-	if (this->Record().train_station.tile == INVALID_TILE) return;
-
-	/* cargo_change is set if we're refreshing the tiles due to cargo moving
-	 * around. */
-	if (cargo_change) {
-		/* Don't waste time updating if there are no custom station graphics
-		 * that might change. Even if there are custom graphics, they might
-		 * not change. Unfortunately we have no way of telling. */
-		if (this->speclist.empty()) return;
-	}
-
-	for (TileIndex tile : this->Record().train_station) {
-		if (this->TileBelongsToRailStation(tile)) {
-			MarkTileDirtyByTile(tile);
-		}
-	}
-}
-
 
 uint Station::GetCatchmentRadius() const
 {
@@ -214,7 +150,6 @@ const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcep
 		.town = &GetRustTownServices(),
 		.station = &GetRustStationServices(),
 		.visits = &GetRustVehicleVisits(),
-		.associated_industry = RustStationAssociatedIndustry,
 		.modified_catchment = RustModifiedCatchment,
 		.spread = RustStationSpread,
 	};
@@ -236,9 +171,7 @@ const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcep
 {
 	static const OpenTTDStationLifecycleServices services{
 		.catchment = &GetRustStationCatchmentServices(),
-		.industry_type = RustStationIndustryType,
 		.remove_sign = [](uint16_t id) noexcept { _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(StationID{id})); },
-		.set_industry_type = RustStationSetIndustryType,
 		.shared = &GetRustSharedServices(),
 		.sign_valid = RustStationSignValid,
 	};

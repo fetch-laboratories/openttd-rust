@@ -77,12 +77,7 @@ static OpenTTDAircraftLeaves AircraftTestLeaves(OpenTTDVehicleServices &vehicle,
 	airport_flags.airport_flags = [](const void *) noexcept { return uint8_t{3}; };
 	commands.aircraft = &airport_flags;
 	commands.station = &world;
-	commands.airport_tile = [](const OpenTTDBaseStation *) noexcept { return uint32_t{7}; };
-	commands.airport_type = [](const OpenTTDBaseStation *) noexcept { return uint8_t{0}; };
 	shared.station_commands = []() noexcept -> const OpenTTDStationCommandServices * { return &AircraftTestAirportCommands(); };
-
-	leaves.airport_tile = [](const OpenTTDBaseStation *) noexcept { return uint32_t{7}; };
-	leaves.airport_type = [](const OpenTTDBaseStation *) noexcept { return uint8_t{0}; };
 	openttd_rust_airport_exchange(&runtime);
 	return leaves;
 }

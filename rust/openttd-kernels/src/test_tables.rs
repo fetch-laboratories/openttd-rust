@@ -215,7 +215,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     movement: ptr::null(),
     pbs_services: unreachable1,
     road_commands: unreachable0,
-    road_stops: unreachable0,
     settings: ptr::null(),
     snow_line_support: crate::snow_line::Support {
         create: unreachable0,
@@ -268,7 +267,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     set_road_directions: unreachable2,
     // Stations and waypoints.
     station_pool: NO_STATIONS,
-    station_had_vehicle_of_type_field: unreachable1,
     // Towns.
     // Vehicles.
     vehicle_next: unreachable1,
@@ -508,34 +506,15 @@ pub(crate) const CATCHMENT: crate::station::CatchmentServices = crate::station::
     town: ptr::null(),
     station: ptr::null(),
     visits: ptr::null(),
-    associated_industry: unreachable1,
     modified_catchment: unreachable0,
     spread: unreachable0,
 };
 
 /// `crate::newgrf_roadstop::Services` with every callback unreachable.
 pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_roadstop::Services {
-    cached_roadstop_anim_triggers: unreachable1,
-    cached_roadstop_cargo_triggers: unreachable1,
-    custom_roadstop_tile_data_size: unreachable1,
-    custom_roadstop_tile_data_tile: unreachable2,
     existing_town: unreachable1,
-    get_road_stop_animation_frame: unreachable2,
-    get_road_stop_random_bits: unreachable2,
     is_custom_road_stop_spec_index: unreachable1,
     make_town: unreachable3,
-    roadstop_speclist_clear: unreachable1,
-    roadstop_speclist_grfid: unreachable2,
-    roadstop_speclist_localidx: unreachable2,
-    roadstop_speclist_resize: unreachable2,
-    roadstop_speclist_size: unreachable1,
-    roadstop_speclist_spec: unreachable2,
-    set_cached_roadstop_anim_triggers: unreachable2,
-    set_cached_roadstop_cargo_triggers: unreachable2,
-    set_road_stop_animation_frame: unreachable3,
-    set_road_stop_random_bits: unreachable3,
-    set_roadstop_speclist: unreachable5,
-    set_roadstop_speclist_spec: unreachable3,
     shared: ptr::null(),
 };
 
@@ -570,15 +549,10 @@ pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
 
 /// `crate::aircraft::Leaves` with every callback unreachable.
 pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Leaves {
-    airport_blocks: unreachable1,
     airport_delta_z: unreachable1,
     airport_elements: unreachable1,
     airport_entry: unreachable2,
     airport_flags: unreachable1,
-    airport_height: unreachable1,
-    airport_tile: unreachable1,
-    airport_type: unreachable1,
-    airport_width: unreachable1,
     fta_blocks: unreachable1,
     fta_heading: unreachable1,
     fta_next: unreachable1,
@@ -588,7 +562,6 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
     mass: ptr::null(),
     moving: unreachable2,
     node: unreachable2,
-    rotation: unreachable1,
     rotor_image: unreachable1,
     rotor_image_if_changed: unreachable1,
     shared: ptr::null(),
@@ -990,7 +963,6 @@ pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::S
 
 /// `crate::cargo_storage::Services` with every callback unreachable.
 pub(crate) const CARGO_STORAGE: crate::cargo_storage::Services = crate::cargo_storage::Services {
-    flow_map: unreachable1,
     payment: ptr::null(),
     shared: ptr::null(),
 };
@@ -1152,19 +1124,12 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         command: ptr::null(),
         spread: unreachable0,
         default_bridge_info: unreachable1,
-        rail_spec: unreachable1,
         links: ptr::null(),
         virtual_coord: unreachable1,
         catchment_dirty: unreachable0,
         new_station: unreachable1,
         lifecycle: ptr::null(),
-        road_waypoint: unreachable1,
-        is_name_empty: unreachable1,
-        name_equals: unreachable3,
-        set_name: unreachable3,
-        flip_airport_closed: unreachable1,
         distant_join: unreachable0,
-        rail_association: ptr::null(),
         train: ptr::null(),
         custom_rail_index: unreachable1,
         make_rail_station: unreachable6,
@@ -1176,51 +1141,28 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         vehicle: ptr::null(),
         stop_on_town_road: unreachable0,
         stop_on_competitor_road: unreachable0,
-        set_stop_head: unreachable3,
-        stop_area: unreachable2,
-        clear_stop_area: unreachable2,
         make_drive_stop: unreachable9,
         make_bay_stop: unreachable7,
         set_custom_road_index: unreachable2,
         custom_road_index: unreachable1,
-        remove_stop_tile_data: unreachable2,
         close_stop_inspect: unreachable1,
-        set_road_waypoint_area: unreachable2,
         order_station_location: unreachable2,
         aircraft: ptr::null(),
         airport_runtime: ptr::null(),
         iterator_tile: unreachable1,
         iterator_next: unreachable1,
-        airport_tile: unreachable1,
-        airport_type: unreachable1,
-        airport_rotation: unreachable1,
         airport_airplanes: unreachable1,
-        set_airport_details: unreachable4,
         make_airport: unreachable5,
-        airport_area: unreachable1,
         town_view_dirty: unreachable1,
-        delete_airport_storage: unreachable1,
-        clear_airport: unreachable1,
         clear: ptr::null(),
         restoration: ptr::null(),
-        set_ship_area: unreachable2,
-        ship_station_area: unreachable1,
-        docking_clear: unreachable1,
-        docking_area: unreachable1,
         make_dock: unreachable5,
-        set_associated_industry: unreachable2,
         make_oilrig: unreachable3,
-        set_airport_kind_rotation: unreachable3,
-        associated_industry: unreachable1,
         autoslope_axis: unreachable4,
         station_list_classes_invalidate: unreachable0,
-        clear_cached_name: unreachable1,
-        clear_name: unreachable1,
         make_buoy: unreachable3,
         make_rail_waypoint: unreachable6,
         new_waypoint: unreachable1,
-        road_waypoint_tile_area: unreachable1,
-        set_road_waypoint: unreachable1,
     };
 
 /// `crate::disaster::Services` with every callback unreachable.
@@ -1276,10 +1218,6 @@ pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves::TEST_TAB
 pub(crate) const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgraph::live::Services {
     pool: ptr::null(),
     delete_graph: unreachable1,
-    graph_id: unreachable2,
-    node: unreachable2,
-    set_link_graph: unreachable3,
-    set_node: unreachable3,
     allocate: unreachable1,
     allocate_at: unreachable1,
     shared: ptr::null(),
@@ -1290,7 +1228,6 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
     graphs: &LINK_GRAPHS,
     environment: crate::services::EnvironmentServices::TEST_TABLE,
     delete_station: unreachable1,
-    mark_tiles: unreachable2,
     shared: ptr::null(),
 };
 
@@ -1307,8 +1244,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
 /// `crate::station_service::Links` with every callback unreachable.
 pub(crate) const STATION_LINKS: crate::station_service::Links = crate::station_service::Links {
     graphs: &LINK_GRAPHS,
-    goods_entry: unreachable2,
-    get_or_create_data_cargo: unreachable2,
     station_resolver: ptr::null(),
     vehicle_resolver: ptr::null(),
 };

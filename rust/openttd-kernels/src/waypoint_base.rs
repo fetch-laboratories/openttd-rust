@@ -7,13 +7,12 @@
 
 //! The bodies of `struct Waypoint` (`waypoint_base.h`, `waypoint.cpp`) over a waypoint's record.
 //!
-//! A waypoint is a live `base_station_base.rs` record, under that module's contract. Its road
-//! waypoint area stays a member of the C++ shell, read in place through the command table.
+//! A waypoint is a live `base_station_base.rs` record, under that module's contract.
 
 use crate::base_station_base::{self, BaseStation, StationPoolSource, Waypoint};
+use crate::bitmath_func::{has_bit, set_bit16};
 use crate::map_func::World;
 use crate::services::Services;
-use crate::station_cmd::CommandServicesTable;
 use crate::station_type::{StationFacility, StationID, StationType};
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
@@ -22,16 +21,14 @@ use crate::town_type::TownHandle;
 
 impl Waypoint {
     /// `Waypoint::GetTileArea`: get the tile area for a given station type.
-    #[expect(unsafe_code, reason = "a load of the shell's live road waypoint area")]
-    pub(crate) fn get_tile_area(
-        wp: *mut BaseStation,
-        r#type: StationType,
-        commands: &CommandServicesTable,
-    ) -> TileArea {
+    #[expect(unsafe_code, reason = "a load of the live record's road waypoint area")]
+    pub(crate) fn get_tile_area(wp: *mut BaseStation, r#type: StationType) -> TileArea {
         match r#type {
             StationType::RailWaypoint => base_station_base::train_station(wp),
-            // SAFETY: The accessor returns the live waypoint's member.
-            StationType::RoadWaypoint => unsafe { (commands.road_waypoint_tile_area)(wp).read() },
+            // SAFETY: The accessor addresses the live record's member.
+            StationType::RoadWaypoint => unsafe {
+                base_station_base::road_waypoint_area(wp).read()
+            },
             StationType::Buoy => TileArea::new(base_station_base::xy(wp), 1, 1),
             _ => crate::services_assert::not_reached(),
         }
@@ -44,6 +41,31 @@ impl Waypoint {
             && train_station.w == 1
             && train_station.h == 1
     }
+}
+
+/// Native `WaypointFlags`: flags for `Waypoint::waypoint_flags`, each a bit position.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WaypointFlags(u8);
+crate::enum_type::impl_underlying!(WaypointFlags, u8; to_underlying);
+impl WaypointFlags {
+    /// This is a road waypoint
+    pub(crate) const WPF_ROAD: Self = Self(0);
+}
+
+/// `HasBit(wp->waypoint_flags, WPF_ROAD)`.
+pub(crate) fn is_road(wp: *const BaseStation) -> bool {
+    has_bit(
+        base_station_base::waypoint_flags(wp),
+        WaypointFlags::WPF_ROAD.to_underlying(),
+    )
+}
+
+/// `SetBit(wp->waypoint_flags, WPF_ROAD)`.
+pub(crate) fn set_road(wp: *mut BaseStation) {
+    let mut flags = base_station_base::waypoint_flags(wp);
+    set_bit16(&mut flags, WaypointFlags::WPF_ROAD.to_underlying());
+    base_station_base::set_waypoint_flags(wp, flags);
 }
 
 /// A live waypoint's record, as `MakeDefaultName` takes a `Waypoint *`.
@@ -86,11 +108,8 @@ impl DefaultName for WaypointRef {
     fn set_town_cn(self, town_cn: u16) {
         base_station_base::set_town_cn(self.0, town_cn);
     }
-    #[expect(unsafe_code, reason = "borrows the process-lifetime command table")]
-    fn is_name_empty(self, world: &World<'_>) -> bool {
-        // SAFETY: The shared table returns the static station command table.
-        let commands = unsafe { &*(world.shared.station_commands)() };
-        (commands.is_name_empty)(self.0)
+    fn is_name_empty(self, _: &World<'_>) -> bool {
+        base_station_base::is_name_empty(self.0)
     }
     /// `Waypoint::IsOfType`: is the "type" of waypoint the same as the given waypoint, i.e. are
     /// both a rail waypoint or are both a buoy?

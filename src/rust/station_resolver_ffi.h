@@ -28,6 +28,7 @@ void openttd_rust_station_randomisation(OpenTTDBaseStation *, uint32_t, uint8_t,
 void openttd_rust_animate_station(uint32_t);
 void openttd_rust_trigger_station(OpenTTDBaseStation *, uint32_t, uint8_t, uint8_t);
 uint16_t openttd_rust_station_callback(uint16_t, uint32_t, uint32_t, const StationSpec *, OpenTTDBaseStation *, uint32_t, int32_t *, size_t);
+const StationSpec *openttd_rust_station_spec(uint32_t);
 void openttd_rust_station_slope_check(OpenTTDCommandCost *, uint32_t, uint32_t, const StationSpec *, uint8_t, uint8_t, uint8_t);
 }
 #endif

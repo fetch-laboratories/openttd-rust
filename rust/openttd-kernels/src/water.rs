@@ -537,11 +537,10 @@ impl<'a> Flood<'a> {
     /// crashed on bridges, i.e. flooded.
     fn flood_vehicles(&self, tile: TileIndex) {
         if self.world.is_airport_tile(tile) {
-            let runtime = crate::newgrf_airport::runtime();
             let st = Station::get_by_tile(self.world, tile);
-            let commands = runtime.commands();
             let index = base_station_base::index(st);
-            for airport_tile in commands.airport(st).tiles(self.world.dimensions) {
+            for airport_tile in crate::station_base::Airport::area(st).tiles(self.world.dimensions)
+            {
                 if crate::station_base::tile_belongs_to_airport(self.world, index, airport_tile) {
                     hit(Witness::AirportMember);
                     self.flood_vehicles_on_tile(airport_tile, 0);

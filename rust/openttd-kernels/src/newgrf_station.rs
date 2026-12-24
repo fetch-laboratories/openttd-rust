@@ -49,11 +49,12 @@ use crate::raw_field::read_field;
 use crate::services::{CommandCost, Services as Shared};
 use crate::services_assert::native_assert;
 use crate::slope_type::{Corner, Slope};
+use crate::station_base::{Airport, GoodsEntry, get_primary_road_stop};
 use crate::strings_type::StringID;
 
 use crate::station_map::get_custom_station_spec_index;
 use crate::station_type::{
-    StationAnimationTrigger, StationAnimationTriggers, StationRandomTrigger, StationRandomTriggers,
+    RoadStopType, StationAnimationTrigger, StationRandomTrigger, StationRandomTriggers,
 };
 use crate::table::strings::{
     STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION, STR_STATION_CLASS_DFLT, STR_STATION_CLASS_WAYP,
@@ -509,77 +510,30 @@ impl CachedVariable {
 /// The station table, which C++ fills.
 #[repr(C)]
 pub struct Services {
-    /// `BaseStation::cached_anim_triggers`.
-    cached_anim_triggers: extern "C" fn(*mut BaseStation) -> u16,
-    /// `BaseStation::cached_cargo_triggers`.
-    pub(crate) cached_cargo_triggers: extern "C" fn(*mut BaseStation) -> u64,
     /// The cargo storage table, for the cargo lists.
     pub(crate) cargo: *const crate::cargo_storage::Services,
-    /// `st->goods[cargo].GetData().cargo`, or null where the goods entry has no data.
-    pub(crate) cargo_owner:
-        extern "C" fn(*mut BaseStation, u8) -> *const crate::cargo_storage::StationCargoList,
     /// `StationResolverObject::town_scope` of a C++ object: its scope, or null.
     existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     /// `GetStationTileRandomBits`.
     pub(crate) get_station_tile_random_bits: extern "C" fn(u32) -> u8,
     /// `StationResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
     make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
-    /// `BaseStation::random_bits`.
-    pub(crate) random_bits: extern "C" fn(*mut BaseStation) -> u16,
-    /// Store `BaseStation::random_bits`.
-    pub(crate) set_random_bits: extern "C" fn(*mut BaseStation, u16),
-    /// Store `BaseStation::waiting_random_triggers`.
-    pub(crate) set_waiting_random_triggers: extern "C" fn(*mut BaseStation, u8),
     /// The shared table.
     shared: *const Shared,
-    /// `BaseStation::speclist[index].grfid`.
-    pub(crate) speclist_grfid: extern "C" fn(*const BaseStation, usize) -> u32,
-    /// `BaseStation::speclist[index].localidx`.
-    pub(crate) speclist_localidx: extern "C" fn(*const BaseStation, usize) -> u16,
-    /// `BaseStation::waiting_random_triggers`.
-    pub(crate) waiting_random_triggers: extern "C" fn(*mut BaseStation) -> u8,
 }
 
 #[cfg(test)]
 impl Services {
-    /// A table whose cargo storage is `cargo` and whose cargo lists `cargo_owner` answers; its
+    /// A table whose cargo storage is `cargo`; its
     /// other entries terminate.
-    pub(crate) fn cargo_fixture(
-        cargo: *const crate::cargo_storage::Services,
-        cargo_owner: extern "C" fn(
-            *mut BaseStation,
-            u8,
-        ) -> *const crate::cargo_storage::StationCargoList,
-    ) -> Self {
-        use crate::test_tables::{unreachable1, unreachable2, unreachable3};
+    pub(crate) fn cargo_fixture(cargo: *const crate::cargo_storage::Services) -> Self {
+        use crate::test_tables::{unreachable1, unreachable3};
         Self {
-            cached_anim_triggers: unreachable1,
-            cached_cargo_triggers: unreachable1,
             cargo,
-            cargo_owner,
             existing_town: unreachable1,
             get_station_tile_random_bits: unreachable1,
             make_town: unreachable3,
-            random_bits: unreachable1,
-            set_random_bits: unreachable2,
-            set_waiting_random_triggers: unreachable2,
             shared: ptr::null(),
-            speclist_grfid: unreachable2,
-            speclist_localidx: unreachable2,
-            waiting_random_triggers: unreachable1,
-        }
-    }
-
-    /// A table over `shared` whose animation trigger masks `cached_anim_triggers` answers; its
-    /// other entries terminate.
-    pub(crate) fn trigger_fixture(
-        shared: *const crate::services::Services,
-        cached_anim_triggers: extern "C" fn(*mut BaseStation) -> u16,
-    ) -> Self {
-        Self {
-            cached_anim_triggers,
-            shared,
-            ..Self::cargo_fixture(ptr::null(), crate::test_tables::unreachable2)
         }
     }
 }
@@ -615,10 +569,6 @@ impl Services {
         // SAFETY: C++ points it at the process-lifetime shared table.
         unsafe { &*self.shared }
     }
-    /// `BaseStation::cached_anim_triggers`.
-    fn cached_anim_triggers(&self, st: *mut BaseStation) -> StationAnimationTriggers {
-        StationAnimationTriggers::from_base((self.cached_anim_triggers)(st))
-    }
 }
 
 /// The station command table.
@@ -630,15 +580,8 @@ pub(crate) fn commands(shared: &Shared) -> &crate::station_cmd::CommandServicesT
 
 /// `st->goods[cargo].TotalCount()`: the amount of cargo waiting at `st`, or 0 where the goods
 /// entry has no data. The road-stop resolver reads it too.
-#[expect(unsafe_code, reason = "the goods entry's live cargo list")]
 pub(crate) fn cargo_count(st: *mut BaseStation, cargo: CargoType) -> u32 {
-    let list = (services().cargo_owner)(st, cargo.base());
-    if list.is_null() {
-        0
-    } else {
-        // SAFETY: A goods entry's list lives while its station does.
-        unsafe { (*list).total_count() }
-    }
+    GoodsEntry::total_count(base_station_base::goods(st, cargo))
 }
 
 /// `BaseStation::TileBelongsToRailStation` of one station, with the virtual call's choice of
@@ -745,7 +688,7 @@ pub(crate) unsafe fn get_random_bits(scope: *const StationScopeResolver) -> u32 
     (if st.is_null() {
         0
     } else {
-        u32::from((s.random_bits)(st))
+        u32::from(base_station_base::random_bits(st))
     }) | if tile == TileIndex::INVALID_TILE {
         0
     } else {
@@ -777,7 +720,7 @@ pub(crate) unsafe fn get_random_triggers(scope: *const StationScopeResolver) -> 
     if st.is_null() {
         0
     } else {
-        u32::from((services().waiting_random_triggers)(st))
+        u32::from(base_station_base::waiting_random_triggers(st).base())
     }
 }
 
@@ -1032,10 +975,11 @@ pub(crate) unsafe fn get_variable(
             }
             let commands = commands(shared);
 
-            let grfid = (s.speclist_grfid)(
-                st,
-                usize::from(get_custom_station_spec_index(commands, this_tile)),
-            );
+            let grfid = base_station_base::speclist(st)
+                .get(usize::from(get_custom_station_spec_index(
+                    commands, this_tile,
+                )))
+                .grfid;
             let perpendicular =
                 world.get_rail_station_axis(this_tile) != world.get_rail_station_axis(nearby_tile);
             let same_station =
@@ -1047,8 +991,8 @@ pub(crate) unsafe fn get_variable(
             if is_custom_station_spec_index(commands, nearby_tile) {
                 let base = BaseStation::get_by_tile(&world, nearby_tile);
                 let index = usize::from(get_custom_station_spec_index(commands, nearby_tile));
-                let sm_grfid = (s.speclist_grfid)(base, index);
-                let sm_localidx = (s.speclist_localidx)(base, index);
+                let sm_grfid = base_station_base::speclist(base).get(index).grfid;
+                let sm_localidx = base_station_base::speclist(base).get(index).localidx;
                 res |= 1 << if sm_grfid == grfid { 8 } else { 9 }
                     | u32::from(crate::math::clamp_to_u8(i64::from(sm_localidx)));
             }
@@ -1069,10 +1013,12 @@ pub(crate) unsafe fn get_variable(
             }
 
             let base = BaseStation::get_by_tile(&world, nearby_tile);
-            (s.speclist_grfid)(
-                base,
-                usize::from(get_custom_station_spec_index(commands, nearby_tile)),
-            )
+            base_station_base::speclist(base)
+                .get(usize::from(get_custom_station_spec_index(
+                    commands,
+                    nearby_tile,
+                )))
+                .grfid
         }
 
         // 16 bit Station ID of nearby tiles
@@ -1088,15 +1034,16 @@ pub(crate) unsafe fn get_variable(
                 return 0xFFFE;
             }
 
-            let grfid = (s.speclist_grfid)(
-                st,
-                usize::from(get_custom_station_spec_index(commands, this_tile)),
-            );
+            let grfid = base_station_base::speclist(st)
+                .get(usize::from(get_custom_station_spec_index(
+                    commands, this_tile,
+                )))
+                .grfid;
 
             let base = BaseStation::get_by_tile(&world, nearby_tile);
             let index = usize::from(get_custom_station_spec_index(commands, nearby_tile));
-            if (s.speclist_grfid)(base, index) == grfid {
-                return u32::from((s.speclist_localidx)(base, index));
+            if base_station_base::speclist(base).get(index).grfid == grfid {
+                return u32::from(base_station_base::speclist(base).get(index).localidx);
             }
 
             0xFFFE
@@ -1198,8 +1145,9 @@ unsafe fn station_get_newgrf_variable(
     parameter: u8,
     available: *mut bool,
 ) -> u32 {
+    use crate::base_station_base::goods;
     use crate::station_base::goods_entry::State;
-    use crate::station_service::{CargoFields as GoodsEntry, acceptance_mask, goods};
+    use crate::station_service::acceptance_mask;
     let s = services();
     let shared = s.shared();
     let c = commands(shared);
@@ -1212,13 +1160,12 @@ unsafe fn station_get_newgrf_variable(
         }
 
         0x8A => {
-            // SAFETY: The caller's contract; one byte-sized load.
-            return u32::from(unsafe {
-                *(shared.station_had_vehicle_of_type_field)(Station::from(st))
-            });
+            return u32::from(
+                base_station_base::had_vehicle_of_type(Station::from(st)).to_underlying(),
+            );
         }
         0xF1 => {
-            return if TileIndex::from_base((c.airport_tile)(st)) == TileIndex::INVALID_TILE {
+            return if Airport::tile(st) == TileIndex::INVALID_TILE {
                 u32::from(crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.to_underlying())
             } else {
                 // SAFETY: The command table's airport table lives for the process.
@@ -1228,10 +1175,12 @@ unsafe fn station_get_newgrf_variable(
                 u32::from(unsafe { (*spec).ttd_airport_type }.to_underlying())
             };
         }
-        0xF2 => return stop_status(shared, st, true),
-        0xF3 => return stop_status(shared, st, false),
-        0xF6 => return airport_blocks(shared, st) as u32,
-        0xF7 => return crate::bitmath_func::gb_u64(airport_blocks(shared, st), 8, 8),
+        0xF2 => return stop_status(st, RoadStopType::Truck),
+        0xF3 => return stop_status(st, RoadStopType::Bus),
+        0xF6 => return Airport::blocks(Station::from(st)).base() as u32,
+        0xF7 => {
+            return crate::bitmath_func::gb_u64(Airport::blocks(Station::from(st)).base(), 8, 8);
+        }
         _ => {}
     }
 
@@ -1253,49 +1202,45 @@ unsafe fn station_get_newgrf_variable(
         }
         // `const GoodsEntry *ge = &this->goods[cargo]`, resolved by the cases that read its
         // members; the cargo list's cases reach it through `cargo_owner`.
-        // SAFETY: The caller's contract: the station's owner is live, and the cargo is valid.
-        let ge = || unsafe { goods(st, cargo) };
+        let ge = || goods(st, cargo);
 
-        // SAFETY: Field-sized loads from the live goods entry.
-        unsafe {
-            match variable {
-                0x60 => return cargo_count(st, cargo).min(4095),
-                0x61 => {
-                    let ge = ge();
-                    return if GoodsEntry::has_vehicle_ever_tried_loading(ge) {
-                        u32::from(GoodsEntry::time_since_pickup(ge))
-                    } else {
-                        0
-                    };
-                }
-                0x62 => {
-                    let ge = ge();
-                    return if GoodsEntry::has_rating(ge) {
-                        u32::from(GoodsEntry::rating(ge))
-                    } else {
-                        0xFFFF_FFFF
-                    };
-                }
-                0x63 => return periods_in_transit(st, cargo),
-                0x64 => {
-                    let ge = ge();
-                    return if GoodsEntry::has_vehicle_ever_tried_loading(ge) {
-                        u32::from(GoodsEntry::last_speed(ge))
-                            | (u32::from(GoodsEntry::last_age(ge)) << 8)
-                    } else {
-                        0xFF00
-                    };
-                }
-                0x65 => {
-                    return if GoodsEntry::status(ge()).test(State::Acceptance) {
-                        1 << 3
-                    } else {
-                        0
-                    };
-                }
-                0x69 => return u32::from(GoodsEntry::convert_state(ge())),
-                _ => {}
+        match variable {
+            0x60 => return cargo_count(st, cargo).min(4095),
+            0x61 => {
+                let ge = ge();
+                return if GoodsEntry::has_vehicle_ever_tried_loading(ge) {
+                    u32::from(GoodsEntry::time_since_pickup(ge))
+                } else {
+                    0
+                };
             }
+            0x62 => {
+                let ge = ge();
+                return if GoodsEntry::has_rating(ge) {
+                    u32::from(GoodsEntry::rating(ge))
+                } else {
+                    0xFFFF_FFFF
+                };
+            }
+            0x63 => return periods_in_transit(st, cargo),
+            0x64 => {
+                let ge = ge();
+                return if GoodsEntry::has_vehicle_ever_tried_loading(ge) {
+                    u32::from(GoodsEntry::last_speed(ge))
+                        | (u32::from(GoodsEntry::last_age(ge)) << 8)
+                } else {
+                    0xFF00
+                };
+            }
+            0x65 => {
+                return if GoodsEntry::status(ge()).test(State::Acceptance) {
+                    1 << 3
+                } else {
+                    0
+                };
+            }
+            0x69 => return u32::from(GoodsEntry::convert_state(ge())),
+            _ => {}
         }
     }
 
@@ -1303,44 +1248,36 @@ unsafe fn station_get_newgrf_variable(
     if (0x8C..=0xEC).contains(&variable) {
         let cargo = CargoType::from_base(gb(u32::from(variable - 0x8C), 3, 4) as u8);
         // `const GoodsEntry *g = &this->goods[...]`, resolved by the cases that read its
-        // members.
-        // SAFETY: The caller's contract: the station's owner is live, and four bits are a
-        // cargo below `NUM_CARGO`.
-        let g = || unsafe { goods(st, cargo) };
-        // SAFETY: Field-sized loads from the live goods entry.
-        unsafe {
-            // The three bits leave no other value.
-            return match gb(u32::from(variable - 0x8C), 0, 3) {
-                0 => cargo_count(st, cargo),
-                1 => {
-                    gb(cargo_count(st, cargo).min(4095), 0, 4)
-                        | if GoodsEntry::status(g()).test(State::Acceptance) {
-                            1 << 7
-                        } else {
-                            0
-                        }
-                }
-                2 => u32::from(GoodsEntry::time_since_pickup(g())),
-                3 => u32::from(GoodsEntry::rating(g())),
-                4 => u32::from(first_station(st, cargo).base()),
-                5 => periods_in_transit(st, cargo),
-                6 => u32::from(GoodsEntry::last_speed(g())),
-                _ => u32::from(GoodsEntry::last_age(g())),
-            };
-        }
+        // members. Four bits are a cargo below `NUM_CARGO`.
+        let g = || goods(st, cargo);
+        // The three bits leave no other value.
+        return match gb(u32::from(variable - 0x8C), 0, 3) {
+            0 => cargo_count(st, cargo),
+            1 => {
+                gb(cargo_count(st, cargo).min(4095), 0, 4)
+                    | if GoodsEntry::status(g()).test(State::Acceptance) {
+                        1 << 7
+                    } else {
+                        0
+                    }
+            }
+            2 => u32::from(GoodsEntry::time_since_pickup(g())),
+            3 => u32::from(GoodsEntry::rating(g())),
+            4 => u32::from(first_station(st, cargo).base()),
+            5 => periods_in_transit(st, cargo),
+            6 => u32::from(GoodsEntry::last_speed(g())),
+            _ => u32::from(GoodsEntry::last_age(g())),
+        };
     }
 
     // SAFETY: The caller's contract.
     unsafe { unhandled_variable(variable, available) }
 }
 
-/// `(this->truck_stops != nullptr) ? this->truck_stops->status.base() : 0` for `truck`, else
-/// the same of `bus_stops`.
-#[expect(unsafe_code, reason = "the live station's road stops")]
-fn stop_status(shared: &Shared, st: *mut BaseStation, truck: bool) -> u32 {
-    // SAFETY: The shared table returns the process-lifetime road-stop table.
-    let stops = unsafe { &*(shared.road_stops)() };
-    let stop = (stops.head)(st, truck);
+/// `(this->truck_stops != nullptr) ? this->truck_stops->status.base() : 0`, and the same of
+/// `bus_stops`.
+fn stop_status(st: *mut BaseStation, r#type: RoadStopType) -> u32 {
+    let stop = get_primary_road_stop(st, r#type);
     if stop.is_null() {
         0
     } else {
@@ -1348,23 +1285,10 @@ fn stop_status(shared: &Shared, st: *mut BaseStation, truck: bool) -> u32 {
     }
 }
 
-/// `this->airport.blocks.base()`.
-#[expect(unsafe_code, reason = "the live station's airport field")]
-fn airport_blocks(shared: &Shared, st: *mut BaseStation) -> u64 {
-    let c = commands(shared);
-    // SAFETY: The aircraft table lives for the process; one field-sized load.
-    unsafe {
-        (*c.aircraft)
-            .airport_blocks(Station::from(st))
-            .read()
-            .base()
-    }
-}
-
 /// `ge->HasData() ? ge->GetData().cargo.PeriodsInTransit() : 0`.
 #[expect(unsafe_code, reason = "the goods entry's live cargo list")]
 fn periods_in_transit(st: *mut BaseStation, cargo: CargoType) -> u32 {
-    let list = (services().cargo_owner)(st, cargo.base());
+    let list = GoodsEntry::cargo(base_station_base::goods(st, cargo));
     if list.is_null() {
         0
     } else {
@@ -1376,8 +1300,7 @@ fn periods_in_transit(st: *mut BaseStation, cargo: CargoType) -> u32 {
 /// `(g->HasData() ? g->GetData().cargo.GetFirstStation() : StationID::Invalid())`.
 #[expect(unsafe_code, reason = "the goods entry's live cargo list")]
 fn first_station(st: *mut BaseStation, cargo: CargoType) -> crate::station_type::StationID {
-    let s = services();
-    let list = (s.cargo_owner)(st, cargo.base());
+    let list = GoodsEntry::cargo(base_station_base::goods(st, cargo));
     if list.is_null() {
         crate::station_type::StationID::Invalid
     } else {
@@ -2011,8 +1934,27 @@ pub extern "C" fn openttd_rust_station_slope_check(
 }
 
 /// `GetStationSpec`: the station spec of a custom station tile, or null.
-fn get_station_spec(shared: &Shared, t: TileIndex) -> *const StationSpec {
-    (commands(shared).rail_spec)(t.base())
+pub(crate) fn get_station_spec(shared: &Shared, t: TileIndex) -> *const StationSpec {
+    let commands = commands(shared);
+    if !is_custom_station_spec_index(commands, t) {
+        return ptr::null();
+    }
+
+    let st = BaseStation::get_by_tile(&World::new(shared), t);
+    let specindex = usize::from(get_custom_station_spec_index(commands, t));
+    let list = base_station_base::speclist(st);
+    if specindex < list.size() {
+        list.get(specindex).spec
+    } else {
+        ptr::null()
+    }
+}
+
+/// [`get_station_spec`], for C++'s drawing code and inspection window.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_station_spec(t: u32) -> *const StationSpec {
+    get_station_spec(services().shared(), TileIndex::from_base(t))
 }
 
 /// `AnimateStationTile`: animate the custom station tile `tile`.
@@ -2077,7 +2019,7 @@ pub(crate) fn trigger_station_animation(
 
     /* Check the cached animation trigger bitmask to see if we need
      * to bother with any further processing. */
-    if !s.cached_anim_triggers(st).test(trigger) {
+    if !base_station_base::cached_anim_triggers(st).test(trigger) {
         return;
     }
 
@@ -2172,7 +2114,7 @@ pub(crate) fn trigger_station_randomisation(
      * to bother with any further processing.
      * Note: cached_cargo_triggers must be non-zero even for cargo-independent triggers. */
     // `st->cached_cargo_triggers`, read once for both tests: nothing between them writes it.
-    let cached_cargo_triggers = CargoTypes::from_base((s.cached_cargo_triggers)(st));
+    let cached_cargo_triggers = base_station_base::cached_cargo_triggers(st);
     if cached_cargo_triggers == CargoTypes::from_base(0) {
         return;
     }
@@ -2189,10 +2131,9 @@ pub(crate) fn trigger_station_randomisation(
     }
 
     /* Store triggers now for var 5F */
-    let mut waiting_random_triggers =
-        StationRandomTriggers::from_base((s.waiting_random_triggers)(st));
+    let mut waiting_random_triggers = base_station_base::waiting_random_triggers(st);
     waiting_random_triggers.set(trigger);
-    (s.set_waiting_random_triggers)(st, waiting_random_triggers.base());
+    base_station_base::set_waiting_random_triggers(st, waiting_random_triggers);
     let mut used_random_triggers = StationRandomTriggers::EMPTY;
 
     /* Check all tiles over the station to check if the specindex is still in use */
@@ -2224,10 +2165,7 @@ pub(crate) fn trigger_station_randomisation(
             {
                 let mut object =
                     StationResolverObject::new(ss, st, tile, CallbackID::CBID_RANDOM_TRIGGER, 0, 0);
-                object.set_waiting_random_triggers(StationRandomTriggers::from_base((s
-                    .waiting_random_triggers)(
-                    st
-                )));
+                object.set_waiting_random_triggers(base_station_base::waiting_random_triggers(st));
 
                 object.resolve_rerandomisation();
 
@@ -2251,14 +2189,16 @@ pub(crate) fn trigger_station_randomisation(
     }
 
     /* Update whole station random bits */
-    let mut waiting_random_triggers =
-        StationRandomTriggers::from_base((s.waiting_random_triggers)(st));
+    let mut waiting_random_triggers = base_station_base::waiting_random_triggers(st);
     waiting_random_triggers.reset(used_random_triggers);
-    (s.set_waiting_random_triggers)(st, waiting_random_triggers.base());
+    base_station_base::set_waiting_random_triggers(st, waiting_random_triggers);
     if (whole_reseed & 0xFFFF) != 0 {
-        (s.set_random_bits)(st, (s.random_bits)(st) & !whole_reseed as u16);
+        base_station_base::set_random_bits(
+            st,
+            base_station_base::random_bits(st) & !whole_reseed as u16,
+        );
         let random = shared.random() & whole_reseed;
-        (s.set_random_bits)(st, (s.random_bits)(st) | random as u16);
+        base_station_base::set_random_bits(st, base_station_base::random_bits(st) | random as u16);
     }
 }
 
@@ -2285,20 +2225,11 @@ pub extern "C" fn openttd_rust_station_randomisation(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationResolverServices" ["station_service"] => Services {
-        cached_anim_triggers,
-        cached_cargo_triggers,
         cargo,
-        cargo_owner,
         existing_town,
         get_station_tile_random_bits,
         make_town,
-        random_bits,
-        set_random_bits,
-        set_waiting_random_triggers,
         shared,
-        speclist_grfid,
-        speclist_localidx,
-        waiting_random_triggers,
     };
 }
 

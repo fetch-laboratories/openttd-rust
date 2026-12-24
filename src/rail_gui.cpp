@@ -1042,7 +1042,7 @@ public:
 				items.insert({0, 0, STAT_CLASS_DFLT, 0});
 				default_added = true;
 			}
-			for (const auto &sm : st->speclist) {
+			for (const auto &sm : st->Record().speclist) {
 				if (sm.spec == nullptr) continue;
 				items.insert({sm.grfid, sm.localidx, sm.spec->class_index, sm.spec->index});
 			}
@@ -1854,12 +1854,12 @@ public:
 	{
 		bool default_added = false;
 		for (const Waypoint *wp : Waypoint::Iterate()) {
-			if (wp->Record().owner != _local_company || HasBit(wp->waypoint_flags, WPF_ROAD)) continue;
+			if (wp->Record().owner != _local_company || HasBit(wp->Record().waypoint_flags, WPF_ROAD)) continue;
 			if (!default_added && StationUsesDefaultType(wp)) {
 				items.insert({0, 0, STAT_CLASS_WAYP, 0});
 				default_added = true;
 			}
-			for (const auto &sm : wp->speclist) {
+			for (const auto &sm : wp->Record().speclist) {
 				if (sm.spec == nullptr) continue;
 				items.insert({sm.grfid, sm.localidx, sm.spec->class_index, sm.spec->index});
 			}

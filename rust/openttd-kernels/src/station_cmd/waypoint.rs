@@ -216,22 +216,26 @@ impl Ctx<'_> {
             }
         }
         let reset = args.length == 0;
+        let text = crate::services::ByteSpan {
+            data: args.text,
+            size: args.length,
+        };
         if !reset {
             if (self.shared.utf8_length)(args.text, args.length) >= MAX_LENGTH_STATION_NAME_CHARS {
                 return crate::command_func::cmd_error(out);
             }
             // `IsUniqueWaypointName`: check whether the name is unique amongst the waypoints.
             for candidate in Waypoint::iterate(self.shared) {
-                if (self.s.name_equals)(candidate, args.text, args.length) {
+                if base_station_base::name_equals(candidate, text) {
                     return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
                 }
             }
         }
         if flags.test(DoCommandFlag::Execute) {
             if reset {
-                (self.s.clear_name)(wp);
+                base_station_base::clear_name(wp);
             } else {
-                (self.s.set_name)(wp, args.text, args.length);
+                base_station_base::set_name(wp, text);
             }
             (self.s.virtual_coord)(wp);
         }
@@ -378,7 +382,7 @@ impl Ctx<'_> {
             if is_in_use(wp)
                 || base_station_base::string_id(wp) != str
                 || base_station_base::owner(wp) != cid
-                || (self.s.road_waypoint)(wp) != is_road
+                || crate::waypoint_base::is_road(wp) != is_road
             {
                 continue;
             }
@@ -605,7 +609,7 @@ impl Ctx<'_> {
             return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
         }
         /* Check if we can allocate a custom spec to this waypoint. */
-        let specindex = crate::station_association::allocate(self.s.rail_association, spec, wp);
+        let specindex = crate::station_association::allocate(spec, wp);
         if !specindex.valid {
             return cost.error(STR_ERROR_TOO_MANY_STATION_SPECS);
         }
@@ -630,7 +634,7 @@ impl Ctx<'_> {
             },
             StationRectMode::ADD_TRY,
         );
-        crate::station_association::assign(self.s.rail_association, spec, wp, specindex.value);
+        crate::station_association::assign(spec, wp, specindex.value);
         base_station_base::set_delete_ctr(wp, 0);
         base_station_base::add_facilities(
             wp,
@@ -680,7 +684,7 @@ impl Ctx<'_> {
             self.set_rail_station_tile_flags(tile, spec);
             world.set_rail_station_reservation(tile, reserved);
             (self.shared.mark_dirty)(tile.base());
-            crate::station_association::deallocate(self.s.rail_association, wp, old_specindex);
+            crate::station_association::deallocate(self.shared, wp, old_specindex);
             if spec.is_null() {
                 (self.s.close_station_inspect)(tile.base());
             }
@@ -777,7 +781,7 @@ impl Ctx<'_> {
         }
         if !wp.is_null() {
             /* Reuse an existing waypoint. */
-            if !(self.s.road_waypoint)(wp) {
+            if !crate::waypoint_base::is_road(wp) {
                 return crate::command_func::cmd_error(cost);
             }
             if base_station_base::owner(wp) != (self.shared.current_company)() {
@@ -801,7 +805,7 @@ impl Ctx<'_> {
         }
         if wp.is_null() {
             wp = (self.s.new_waypoint)(start_tile.base());
-            (self.s.set_road_waypoint)(wp);
+            crate::waypoint_base::set_road(wp);
         } else if !is_in_use(wp) {
             /* Move existing (recently deleted) waypoint to the new location */
             base_station_base::set_xy(wp, start_tile);
@@ -813,15 +817,11 @@ impl Ctx<'_> {
         if !roadstopspec.is_null() {
             /* Include this road stop spec's animation trigger bitmask
              * in the station's cached copy. */
-            let roadstops = crate::newgrf_roadstop::services();
-            roadstops.set_cached_roadstop_anim_triggers(
+            base_station_base::set_cached_roadstop_anim_triggers(
                 wp,
-                roadstops
-                    .cached_roadstop_anim_triggers(wp)
-                    .with(crate::raw_field::read_field!(
-                        roadstopspec,
-                        animation.triggers
-                    )),
+                base_station_base::cached_roadstop_anim_triggers(wp).with(
+                    crate::raw_field::read_field!(roadstopspec, animation.triggers),
+                ),
             );
         }
         base_station_base::set_delete_ctr(wp, 0);
@@ -864,7 +864,7 @@ impl Ctx<'_> {
             if crate::station_map::is_road_waypoint_tile(tile, self.shared) {
                 self.remove_road_waypoint_stop(ret, tile, flags, replacement_spec_index);
             }
-            self.area_add((self.s.road_waypoint_tile_area)(wp), cur_tile);
+            self.area_add(base_station_base::road_waypoint_area(wp), cur_tile);
             self.before_add_tile(ret, wp, cur_tile, StationRectMode::ADD_TRY);
             /* Update company infrastructure counts. If the current tile is a normal road tile, remove the old
              * bits first. */
@@ -909,11 +909,7 @@ impl Ctx<'_> {
             );
             (self.s.set_custom_road_index)(cur_tile.base(), specindex);
             if !roadstopspec.is_null() {
-                (crate::newgrf_roadstop::services().set_road_stop_random_bits)(
-                    wp,
-                    cur_tile.base(),
-                    0,
-                );
+                base_station_base::set_road_stop_random_bits(wp, cur_tile, 0);
             }
             unsafe {
                 CompanyInfrastructure::add_station(
