@@ -11,17 +11,13 @@ struct OpenTTDStationServices {
 	void (*delete_station)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(delete_station);
 
 
-	void (*mark_tiles)(OpenTTDBaseStation *, bool) noexcept OPENTTD_SERVICE_DEFAULT(mark_tiles);
 	const OpenTTDSharedServices *shared;
 };
 
-struct GoodsEntry;
 struct OpenTTDStationResolverServices;
 struct OpenTTDVehicleResolverServices;
 struct OpenTTDStationLinks {
 	const OpenTTDLiveGraphServices *graphs;
-	const GoodsEntry *(*goods_entry)(OpenTTDBaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(goods_entry);
-	OpenTTDCargoList *(*get_or_create_data_cargo)(OpenTTDBaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_or_create_data_cargo);
 	const OpenTTDStationResolverServices *station_resolver;
 	const OpenTTDVehicleResolverServices *vehicle_resolver;
 };

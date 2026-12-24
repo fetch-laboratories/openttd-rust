@@ -23,8 +23,6 @@
 using CargoPacketID = PoolID<uint32_t, struct CargoPacketIDTag, 0xFFF000, 0xFFFFFF>;
 struct CargoPacket;
 
-struct GoodsEntry; // forward-declare for Stage() and RerouteStalePackets()
-
 template <class Tinst, class Tcont> class CargoList;
 class StationCargoList; // forward-declare, so we can use it in VehicleCargoList.
 
@@ -71,13 +69,10 @@ public:
 	void Append(CargoPacket *cp, MoveToAction action = MTA_KEEP);
 };
 
-/** A station's list, which this object owns. */
+/** A view of the list a goods entry's data holds. */
 class StationCargoList : public CargoList<StationCargoList, StationCargoPacketMap> {
 public:
-	StationCargoList();
-	~StationCargoList();
-	StationCargoList(const StationCargoList &) = delete;
-	StationCargoList &operator=(const StationCargoList &) = delete;
+	explicit StationCargoList(OpenTTDCargoList *state) : CargoList(state) {}
 	void Append(CargoPacket *cp, StationID next);
 	StationID GetFirstStation() const;
 	size_t MapSize() const { return openttd_rust_cargo_list_key_count(this->state); }

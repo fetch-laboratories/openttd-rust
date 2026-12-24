@@ -495,7 +495,7 @@ static bool CommandsScenario(std::span<std::string_view> args)
 		town->unwanted[company->index] = 0; town->ratings[company->index] = initial;
 		town->exclusivity = other->index; town->exclusive_counter = 12;
 		for (size_t i = 0; i < stations.size(); ++i) {
-			for (size_t cargo = 0; cargo < stations[i]->goods.size(); ++cargo) FIXTURE_FIELD(stations[i], goods)[cargo].rating = 70 + 20 * i + cargo;
+			for (size_t cargo = 0; cargo < std::size(FIXTURE_FIELD(stations[i], goods)); ++cargo) FIXTURE_FIELD(stations[i], goods)[cargo].rating = 70 + 20 * i + cargo;
 		}
 		fmt::print(stderr, "TOWN bribe-input {} {} {} {} {} {} {} {} {} {} {}\n", initial, failed, seed, id.base(), company->index.base(), other->index.base(), neighbour_id.base(), stations[0]->index.base(), stations[1]->index.base(), stations[2]->index.base(), stations[3]->index.base());
 		auto save = [&](const char *phase) {

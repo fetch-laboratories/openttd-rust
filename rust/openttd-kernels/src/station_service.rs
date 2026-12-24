@@ -25,8 +25,8 @@
 //! `always_accepts`, and `activity`. `LinkGraph` and `LinkGraphJob` storage is Rust-owned
 //! (`RustPool`-backed `OpenTTDLiveGraph` in `crate::linkgraph::live` and
 //! `OpenTTDLinkGraphJobRecord` behind C++ shells in `src/linkgraph/{linkgraph,linkgraphjob}.h`);
-//! native C++ retains the `Station` and `Waypoint` shells, the `GoodsEntry` data containers
-//! reached via `Links`, text effects and `LinkGraph`/`LinkGraphJob` C++ shells.
+//! native C++ retains the `Station` and `Waypoint` shells, text effects and
+//! `LinkGraph`/`LinkGraphJob` C++ shells. The station record owns each `GoodsEntry`'s data.
 //!
 //! A record's address remains stable for the shell lifetime, including indexed loading and
 //! retired-station reuse. Each `QueueEntry` stays raw-owned without `&mut` or `Box` reborrows
@@ -309,8 +309,6 @@ pub struct World {
     pub(crate) graphs: &'static live::Services,
     pub(crate) environment: crate::services::EnvironmentServices,
     pub(crate) delete_station: extern "C" fn(*mut BaseStation),
-    /// `Station::MarkTilesDirty(cargo_change)`.
-    pub(crate) mark_tiles: extern "C" fn(*mut BaseStation, bool),
     pub(crate) shared: *const crate::services::Services,
 }
 impl World {
@@ -380,7 +378,7 @@ unsafe fn truncate_cargo(
 ) {
     /* If truncating also punish the source stations' ratings to
      * decrease the flow of incoming cargo. */
-    let list = l.station_cargo(st, cargo);
+    let list = GoodsEntry::cargo(goods(st, cargo));
     if list.is_null() {
         return;
     }
@@ -388,7 +386,7 @@ unsafe fn truncate_cargo(
     // SAFETY: The goods entry's live list and the immutable storage table.
     unsafe {
         crate::cargo_storage::StationCargoList::truncate(
-            list.cast_mut(),
+            list,
             l.storage(),
             amount,
             Some(&mut waiting_per_source),
@@ -608,7 +606,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
         let mut skip = false;
         let mut rating = 0_i32;
         // SAFETY: Null or the station's live list, read before any call.
-        let list = unsafe { l.station_cargo(st, cargo).as_ref() };
+        let list = unsafe { GoodsEntry::cargo(ge).as_ref() };
         let mut waiting = list.map_or(0, StationCargoList::available_count);
         /* num_dests is at least 1 if there is any cargo as
          * StationID::Invalid() is also a destination.
@@ -768,7 +766,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
              * Thus StoredCount() here. */
             let list = if waiting_changed {
                 // SAFETY: Null or the station's live list, looked up once the guard needs it.
-                unsafe { l.station_cargo(st, cargo).as_ref() }
+                unsafe { GoodsEntry::cargo(ge).as_ref() }
             } else {
                 None
             };
@@ -840,14 +838,14 @@ unsafe fn update_station_waiting(
     let links = visits.links;
     let storage = links.storage();
     let index = base_station_base::index(st);
-    let flows = (storage.flow_map)((links.goods_entry)(st, cargo.base()));
+    let flows = GoodsEntry::flows(ge);
     // SAFETY: The goods entry's flows, null or live, which the draw does not change.
     let next = unsafe {
         crate::station_base::goods_get_via_source(flows, index, |limit| {
             storage.shared().random_range(limit)
         })
     };
-    let list = (links.get_or_create_data_cargo)(Station::from(st), cargo.base());
+    let list = GoodsEntry::get_or_create_cargo(ge);
     let packet = CargoPacket::create(storage.shared(), index, amount as u16, source);
     // SAFETY: The goods entry's live list and the new packet, which no list holds.
     unsafe { StationCargoList::append(list, packet, next) };
@@ -894,7 +892,7 @@ unsafe fn update_station_waiting(
         WindowClass::WC_STATION_VIEW,
         WindowNumber::from(base_station_base::index(st)),
     );
-    (w.mark_tiles)(st, true);
+    crate::station_base::mark_tiles_dirty(w.shared(), st, true);
     amount
 }
 /// `CanMoveGoodsToStation`, after the caller's observation of the station's owner.
@@ -1041,31 +1039,12 @@ pub(crate) unsafe fn move_goods_to_station(
 #[repr(C)]
 pub struct Links {
     pub(crate) graphs: &'static live::Services,
-    pub(crate) goods_entry:
-        extern "C" fn(*mut BaseStation, u8) -> *const crate::station_base::GoodsEntryShell,
-    /// `&st->goods[cargo].GetOrCreateData().cargo`.
-    pub(crate) get_or_create_data_cargo:
-        extern "C" fn(*mut BaseStation, u8) -> *mut crate::cargo_storage::StationCargoList,
     pub(crate) station_resolver: *const crate::newgrf_station::Services,
     pub(crate) vehicle_resolver: *const crate::newgrf_vehicle::Services,
 }
 impl Links {
     pub(crate) fn storage(&self) -> &crate::cargo_storage::Services {
         unsafe { &*(*self.station_resolver).cargo }
-    }
-    pub(crate) fn station_cargo(
-        &self,
-        st: *mut BaseStation,
-        cargo: CargoType,
-    ) -> *const crate::cargo_storage::StationCargoList {
-        unsafe { ((*self.station_resolver).cargo_owner)(st, cargo.base()) }
-    }
-    /// `GoodsEntry::AvailableCount`: the station list's available count, or zero where the
-    /// goods entry has no data.
-    pub(crate) fn available(&self, st: *mut BaseStation, cargo: CargoType) -> u32 {
-        // SAFETY: Null or the station's live list.
-        unsafe { self.station_cargo(st, cargo).as_ref() }
-            .map_or(0, StationCargoList::available_count)
     }
 }
 /// `RerouteCargo`: reroute cargo of type `cargo` at station `st` or in any vehicles unloading
@@ -1078,9 +1057,9 @@ pub(crate) unsafe fn reroute_cargo(
     l: &Links,
 ) {
     let storage = l.storage();
-    let ge = (l.goods_entry)(st, cargo.base());
+    let ge = goods(st, cargo);
     /* Reroute cargo in station. */
-    let list = l.station_cargo(st, cargo).cast_mut();
+    let list = GoodsEntry::cargo(ge);
     if !list.is_null() {
         unsafe {
             crate::cargo_storage::StationCargoList::reroute(
@@ -1241,8 +1220,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     crate::witness::hit(crate::witness::STATION_STALE_REMOVE);
                     to_remove.push(goods_node(to, cargo));
                     let to_index = base_station_base::index(to);
-                    let ge = (l.goods_entry)(from, cargo.base());
-                    let flows = (l.storage().flow_map)(ge.cast());
+                    let flows = GoodsEntry::flows(goods(from, cargo));
                     unsafe {
                         if !flows.is_null() {
                             (*flows).delete_flows(to_index);
@@ -1259,8 +1237,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     // SAFETY: The live graph `station_graph` returned; the borrow ends in this statement.
                     unsafe { &mut *lg }.nodes[usize::from(node.base())].edges[index].restrict();
                     let to_index = base_station_base::index(to);
-                    let ge = (l.goods_entry)(from, cargo.base());
-                    let flows = (l.storage().flow_map)(ge.cast());
+                    let flows = GoodsEntry::flows(goods(from, cargo));
                     unsafe {
                         if !flows.is_null() {
                             (*flows).restrict_flows(to_index);
@@ -1693,10 +1670,6 @@ struct LoadingContext<'a> {
     visits: &'a Visits,
 }
 impl LoadingContext<'_> {
-    /// `&st->goods[cargo].GetOrCreateData().cargo`.
-    fn station_cargo(&self, st: *mut BaseStation, cargo: CargoType) -> *mut StationCargoList {
-        (self.visits.links.get_or_create_data_cargo)(st, cargo.base())
-    }
     /// `st->goods[v->cargo_type].GetOrCreateData().cargo.Reserve(max_move, &v->cargo,
     /// next_station, v->GetCargoTile())`.
     fn reserve(
@@ -1707,7 +1680,7 @@ impl LoadingContext<'_> {
         max_move: u32,
         next_station: &[StationID],
     ) {
-        let list = self.station_cargo(st, v.cargo_type());
+        let list = GoodsEntry::get_or_create_cargo(goods(st, v.cargo_type()));
         // SAFETY: The station's and the vehicle's live lists and the immutable storage table.
         unsafe {
             StationCargoList::reserve(
@@ -1757,7 +1730,7 @@ fn handle_station_refit(
         /* Get a refittable cargo type with waiting cargo for next_station or StationID::Invalid(). */
         new_cargo_type = v_start.cargo_type();
         for cargo_type in crate::cargotype::SetCargoBitIterator::new(refit_mask) {
-            let list = c.visits.links.station_cargo(st, cargo_type);
+            let list = GoodsEntry::cargo(goods(st, cargo_type));
             // SAFETY: The goods entry's live list, null without data; the read ends at once.
             if list.is_null() || !unsafe { (*list).has_cargo_for(next_station) } {
                 continue;
@@ -1782,8 +1755,8 @@ fn handle_station_refit(
             if refit_capacity > 0
                 && (capleft(cargo_type) < capleft(new_cargo_type)
                     || (capleft(cargo_type) == capleft(new_cargo_type)
-                        && c.visits.links.available(st, cargo_type)
-                            > c.visits.links.available(st, new_cargo_type)))
+                        && GoodsEntry::available_count(goods(st, cargo_type))
+                            > GoodsEntry::available_count(goods(st, new_cargo_type))))
             {
                 new_cargo_type = cargo_type;
             }
@@ -1797,7 +1770,7 @@ fn handle_station_refit(
          * misrouting it. */
         // `ReturnCargoAction`.
         iterate_vehicle_parts(v_start, |part| {
-            let list = c.station_cargo(st, part.cargo_type());
+            let list = GoodsEntry::get_or_create_cargo(goods(st, part.cargo_type()));
             // SAFETY: The vehicle's and the station's live lists and the immutable storage
             // table.
             unsafe {
@@ -1878,8 +1851,13 @@ fn show_or_update_filling_percent(
     }
 }
 /// `PrepareUnload`: prepare the vehicle to be unloaded.
-pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links: &Links) {
+#[expect(
+    unsafe_code,
+    reason = "stages the live vehicles' lists over the station's entries"
+)]
+pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading) {
     let curr_station = Station::get(w.shared(), front_v.last_station_visited());
+    // SAFETY: `Station::get` returned a live station, and no queue node is borrowed here.
     unsafe {
         loading_vehicles_push_back(curr_station, front_v.0.as_ptr());
     }
@@ -1905,9 +1883,9 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links:
         let mut current = Some(front_v);
         while let Some(v) = current {
             let cargo_type = v.cargo_type();
-            let ge = (links.goods_entry)(curr_station, cargo_type.base());
             let cargo = VehicleCargo::of(v);
             if u32::from(v.cargo_cap()) > 0 && cargo.total_count() > 0 {
+                let ge = goods(curr_station, cargo_type);
                 // SAFETY: The station's live Rust-owned goods fields, the vehicle's live list
                 // and the payment created above.
                 unsafe {
@@ -1915,8 +1893,7 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links:
                         cargo.0,
                         l.storage(),
                         &crate::cargo_storage::StageArgs {
-                            accepted: GoodsEntry::status(goods(curr_station, cargo_type))
-                                .test(GoodsState::Acceptance),
+                            accepted: GoodsEntry::status(ge).test(GoodsState::Acceptance),
                             current_station: front_v.last_station_visited(),
                             next_station: &next_station,
                             unload_type: front_v.current_order().unload_type(),
@@ -2081,7 +2058,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                     let cargo_cap = u32::from(v.cargo_cap());
                     if cargo_cap < new_remaining {
                         /* Return some of the reserved cargo to not overload the vehicle. */
-                        let list = c.station_cargo(st, cargo);
+                        let list = GoodsEntry::get_or_create_cargo(ge);
                         // SAFETY: The vehicle's and the station's live lists.
                         unsafe {
                             VehicleCargoList::return_(
@@ -2125,7 +2102,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             if map.types.assertions() {
                 native_check!(!payment.is_null());
             }
-            let list = c.station_cargo(st, cargo);
+            let list = GoodsEntry::get_or_create_cargo(ge);
             // SAFETY: The vehicle's and the station's live lists and the vehicle's payment.
             amount_unloaded = unsafe {
                 VehicleCargoList::unload(
@@ -2211,7 +2188,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             /* If there's goods waiting at the station, and the vehicle
              * has capacity for it, load it on the vehicle. */
             if (v_cargo.action_count(MoveToAction::MTA_LOAD) > 0
-                || c.visits.links.available(st, cargo) > 0)
+                || GoodsEntry::available_count(ge) > 0)
                 && may_load_under_exclusive_rights(st, v)
             {
                 if v_cargo.stored_count() == 0 {
@@ -2225,7 +2202,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                     cap_left =
                         cap_left.min(get_load_amount(v, l, vehicle_grf, unsafe { &*w.shared }));
                 }
-                let list = c.station_cargo(st, cargo);
+                let list = GoodsEntry::get_or_create_cargo(ge);
                 // SAFETY: The station's and the vehicle's live lists.
                 let loaded = unsafe {
                     StationCargoList::load(
@@ -2441,7 +2418,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         crate::vehicle_base::mark_dirty(front, vehicles.scheduler());
     }
     if dirty_station {
-        (w.mark_tiles)(st, true);
+        crate::station_base::mark_tiles_dirty(w.shared(), st, true);
         set_window_dirty(
             WindowClass::WC_STATION_VIEW,
             WindowNumber::from(base_station_base::index(st)),
@@ -2613,12 +2590,11 @@ crate::abi::layouts! {
         delete_station,
 
 
-        mark_tiles,
         shared,
     };
     "OpenTTDStationLinks" ["probe"] => Links {
         graphs,
-        goods_entry, get_or_create_data_cargo, station_resolver, vehicle_resolver,
+        station_resolver, vehicle_resolver,
     };
     "OpenTTDStationLoading" ["probe"] => Loading {
         show_filling_percent,
@@ -2631,9 +2607,18 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::{load_unload_station, loading_vehicles_size};
+    use crate::base_consist::{VehicleFlag, VehicleFlags};
     use crate::base_station_base::BaseStation;
+    use crate::cargo_payment::CargoPayment;
+    use crate::cargo_storage::VehicleCargoList;
+    use crate::cargo_type::CargoType;
+    use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket, MoveToAction};
+    use crate::station_base::GoodsEntry;
+    use crate::station_type::StationID;
     use crate::texteff::TextEffectID;
     use crate::vehicle::VehicleRef;
+    use crate::vehicle_base::VehicleRecord;
+    use crate::vehicle_type::VehicleType;
     use std::cell::RefCell;
     use std::ptr::{null, null_mut};
 
@@ -2703,6 +2688,84 @@ mod tests {
         unsafe {
             load_unload_station(st, null(), null(), null(), null_mut(), null_mut());
             assert_eq!(loading_vehicles_size(st), 0);
+        }
+    }
+
+    /// `PrepareUnload` at a station whose goods entry has no data: the vehicle joins the queue
+    /// and starts unloading at the first moment, and its one packet, which nothing accepts, is
+    /// kept. The entry stays without data.
+    #[test]
+    fn prepare_unload_keeps_cargo_a_station_without_goods_data_does_not_accept() {
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let id = StationID::from_base(0);
+        let (station_pool, st) =
+            crate::test_kit::TestStations::one(id, |st| super::fixture::rate(st, 1));
+        let shared = crate::services::Services {
+            station_pool,
+            ..crate::test_tables::SHARED
+        };
+        let storage = crate::cargo_storage::Services {
+            shared: &raw const shared,
+            ..crate::test_tables::CARGO_STORAGE
+        };
+        let w = super::World {
+            shared: &raw const shared,
+            ..crate::test_tables::STATION_WORLD
+        };
+        let l = super::Loading {
+            cargo: &raw const storage,
+            ..crate::test_tables::STATION_LOADING
+        };
+        // The new record has no order list, so there is no next station.
+        let record = VehicleRecord::new(null_mut(), VehicleType::VEH_ROAD);
+        let front = VehicleRef::of(record);
+        front.set_last_station_visited(id);
+        front.set_vehicle_flag(VehicleFlag::LoadingFinished, true);
+        front.set_vehicle_flag(VehicleFlag::StopLoading, true);
+        front.set_cargo_type(CargoType::from_base(0));
+        front.set_cargo_cap(1);
+        assert!(CARGOPACKET_POOL.can_allocate(1));
+        let packet = CargoPacket::create_loaded(
+            &shared,
+            1,
+            0,
+            StationID::Invalid,
+            crate::tile_type::TileIndex::INVALID_TILE,
+            0,
+        );
+        let cargo = super::VehicleCargo::of(front).0;
+        // SAFETY: The record's live list takes the packet created above.
+        unsafe { VehicleCargoList::append(cargo, packet, MoveToAction::MTA_KEEP) };
+
+        super::prepare_unload(front, &w, &l);
+
+        assert_eq!(front.load_unload_ticks(), 1);
+        let flags = VehicleFlags::from_base(0).set(VehicleFlag::StopLoading);
+        assert_eq!(front.vehicle_flags().base(), flags.base());
+        // SAFETY: The live list, payment, station and queue of this test; no borrow outlives
+        // its statement, and each allocation is freed once.
+        unsafe {
+            assert_eq!((*cargo).total_count(), 1);
+            assert_eq!((*cargo).action_count(MoveToAction::MTA_KEEP), 1);
+            let payment = front.cargo_payment();
+            assert_eq!((*payment).front, record);
+            CargoPayment::delete(payment, &crate::test_tables::CARGO);
+            assert!(front.cargo_payment().is_null());
+            assert!(!GoodsEntry::has_data(super::goods(
+                st,
+                CargoType::from_base(0)
+            )));
+            assert_eq!(loading_vehicles_size(st), 1);
+            assert_eq!(
+                super::loading_vehicles_value(super::loading_vehicles_begin(st)),
+                record
+            );
+            super::modify_rating(st, 5);
+            assert_eq!(super::fixture::rating(st), 6);
+            super::loading_vehicles_clear(st);
+            VehicleRecord::delete(record);
         }
     }
 }

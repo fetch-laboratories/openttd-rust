@@ -502,28 +502,6 @@ pub unsafe extern "C" fn openttd_test_station_rating_around(
         radius,
     );
 }
-/// `ModifyStationRatingAround`'s per-station update.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_station_modify_rating(st: *mut BaseStation, amount: i32) {
-    unsafe {
-        crate::station_service::modify_rating(st, amount);
-    }
-}
-/// Exercise production unload preparation with native fixture callback frames.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_station_prepare(
-    front: VehicleRef,
-    world: *const crate::station_service::World,
-    loading: *const crate::station_service::Loading,
-    links: *const crate::station_service::Links,
-) {
-    crate::station_service::prepare_unload(
-        front,
-        unsafe { &*world },
-        unsafe { &*loading },
-        unsafe { &*links },
-    );
-}
 /// `delete cp`, for the consoles' packets no list holds.
 ///
 /// # Safety

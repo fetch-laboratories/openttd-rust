@@ -203,10 +203,11 @@ void UpdateOldAircraft()
 
 	/* Clear aircraft from loading vehicles, if we bumped them into the air. */
 	for (Station *st : Station::Iterate()) {
-		for (auto iter = st->loading_vehicles.begin(); iter != st->loading_vehicles.end(); /* nothing */) {
+		RustStationLoadingQueue loading_vehicles = GetStationLoadingVehicles(st);
+		for (auto iter = loading_vehicles.begin(); iter != loading_vehicles.end(); /* nothing */) {
 			Vehicle *v = *iter;
 			if (v->GetType() == VEH_AIRCRAFT && !v->GetCurrentOrder().IsType(OT_LOADING)) {
-				iter = st->loading_vehicles.erase(iter);
+				iter = loading_vehicles.erase(iter);
 				DeleteCargoPayment(v->Record().cargo_payment);
 			} else {
 				++iter;

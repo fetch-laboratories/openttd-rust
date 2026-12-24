@@ -224,7 +224,7 @@ void LinkGraphOverlay::AddLinks(const Station *from, const Station *to)
 		if (node.HasEdgeTo(to->Record().goods[cargo].node)) {
 			ConstEdge &edge = node[to->Record().goods[cargo].node];
 			this->AddStats(cargo, lg.Monthly(edge.capacity), lg.Monthly(edge.usage),
-					from->goods[cargo].HasData() ? from->goods[cargo].GetData().flows.GetFlowVia(to->index) : 0,
+					HasData(ge) ? GetFlows(ge).GetFlowVia(to->index) : 0,
 					LinkGraph::EdgeTravelTime(edge) / Ticks::DAY_TICKS,
 					from->Record().owner == OWNER_NONE || to->Record().owner == OWNER_NONE,
 					this->cached_links[from->index][to->index]);

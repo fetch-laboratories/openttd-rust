@@ -269,18 +269,12 @@ pub struct CommandServicesTable {
     pub command: *const CommandServices,
     pub spread: extern "C" fn() -> u8,
     pub default_bridge_info: extern "C" fn(u8) -> BridgeSpan,
-    pub rail_spec: extern "C" fn(u32) -> *const StationSpec,
     pub links: *const crate::station_service::Links,
     pub virtual_coord: extern "C" fn(*mut BaseStation),
     pub catchment_dirty: extern "C" fn(),
-    /// `BaseStation::name.empty()`.
-    pub is_name_empty: extern "C" fn(*const BaseStation) -> bool,
     pub new_station: extern "C" fn(u32) -> *mut BaseStation,
     pub lifecycle: *const crate::station_lifecycle::Services,
-    pub name_equals: extern "C" fn(*mut BaseStation, *const u8, usize) -> bool,
-    pub set_name: extern "C" fn(*mut BaseStation, *const u8, usize),
     pub distant_join: extern "C" fn() -> bool,
-    pub rail_association: *const crate::station_association::Services,
     pub train: *const crate::train::Leaves,
     pub custom_rail_index: extern "C" fn(u32) -> u32,
     pub make_rail_station: extern "C" fn(u32, u8, u16, u8, u8, u8),
@@ -298,7 +292,6 @@ pub struct CommandServicesTable {
     pub set_custom_road_index: extern "C" fn(u32, u8),
     pub custom_road_index: extern "C" fn(u32) -> u32,
 
-    pub remove_stop_tile_data: extern "C" fn(*mut BaseStation, u32),
     pub close_stop_inspect: extern "C" fn(u32),
     pub aircraft: *const crate::aircraft::Leaves,
     pub airport_runtime: *const crate::newgrf_airport::Services,
@@ -315,8 +308,6 @@ pub struct CommandServicesTable {
     pub autoslope_axis: extern "C" fn(u32, i32, u8, u8) -> bool,
     pub station_list_classes_invalidate: extern "C" fn(),
     // Waypoint command leaves; canonical shells and shared map services.
-    pub clear_cached_name: extern "C" fn(*mut BaseStation),
-    pub clear_name: extern "C" fn(*mut BaseStation),
     pub make_buoy: extern "C" fn(u32, u16, crate::water_map::WaterClass),
     pub make_rail_waypoint: extern "C" fn(u32, u8, u16, u8, u8, crate::rail_type::RailType),
     pub new_waypoint: extern "C" fn(u32) -> *mut BaseStation,
@@ -1216,6 +1207,10 @@ impl Ctx<'_> {
             return;
         }
         let reset = args.length == 0;
+        let text = crate::services::ByteSpan {
+            data: args.text,
+            size: args.length,
+        };
         if !reset {
             if (self.shared.utf8_length)(args.text, args.length)
                 >= crate::station_type::MAX_LENGTH_STATION_NAME_CHARS
@@ -1224,17 +1219,17 @@ impl Ctx<'_> {
             }
             // `IsUniqueStationName`.
             for candidate in Station::iterate(self.shared) {
-                if (self.s.name_equals)(candidate, args.text, args.length) {
+                if base_station_base::name_equals(candidate, text) {
                     return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
                 }
             }
         }
         if flags.test(DoCommandFlag::Execute) {
-            (self.s.clear_cached_name)(st);
+            base_station_base::clear_cached_name(st);
             if reset {
-                (self.s.clear_name)(st);
+                base_station_base::clear_name(st);
             } else {
-                (self.s.set_name)(st, args.text, args.length);
+                base_station_base::set_name(st, text);
             }
             (self.s.virtual_coord)(st);
             station_list_invalidation(st, 1);
@@ -2153,7 +2148,7 @@ impl Ctx<'_> {
             }
         }
         /* Check if we can allocate a custom stationspec to this station */
-        let specindex = crate::station_association::allocate(self.s.rail_association, statspec, st);
+        let specindex = crate::station_association::allocate(statspec, st);
         if !specindex.valid {
             return cost.error(STR_ERROR_TOO_MANY_STATION_SPECS);
         }
@@ -2222,7 +2217,7 @@ impl Ctx<'_> {
             },
             StationRectMode::ADD_TRY,
         );
-        crate::station_association::assign(self.s.rail_association, statspec, st, specindex.value);
+        crate::station_association::assign(statspec, st, specindex.value);
         if !statspec.is_null() {
             /* Include this station spec's animation trigger bitmask
              * in the station's cached copy. */
@@ -2289,7 +2284,7 @@ impl Ctx<'_> {
                     rt.to_underlying(),
                 );
                 /* Free the spec if we overbuild something */
-                crate::station_association::deallocate(self.s.rail_association, st, old_specindex);
+                crate::station_association::deallocate(self.shared, st, old_specindex);
                 if statspec.is_null() {
                     (self.s.close_station_inspect)(tile.base());
                 }
@@ -2370,7 +2365,7 @@ impl Ctx<'_> {
             self.restore_train_reservation(v);
         }
         self.expand_platform_reservations(tile_org, axis, numtracks);
-        (self.world().mark_tiles)(st, false);
+        crate::station_base::mark_tiles_dirty(self.shared, st, false);
         self.after_station_tile_set_change(st, true, StationType::Rail);
     }
 }
@@ -2527,7 +2522,7 @@ impl Ctx<'_> {
         self.signals()
             .add_track_to_signal_buffer(tile, track, owner);
         crate::rail_yapf::yapf_notify_track_layout_change(tile, track);
-        crate::station_association::deallocate(self.s.rail_association, st, specindex);
+        crate::station_association::deallocate(self.shared, st, specindex);
         v
     }
     /// `RemoveFromRailBaseStation`: remove a number of tiles from any rail
@@ -2686,7 +2681,7 @@ impl Ctx<'_> {
             if base_station_base::train_station(st).tile == TileIndex::INVALID_TILE {
                 set_station_widget_dirty(st, StationViewWidgets::WID_SV_TRAINS);
             }
-            (self.world().mark_tiles)(st, false);
+            crate::station_base::mark_tiles_dirty(self.shared, st, false);
             (self.s.catchment_dirty)();
             self.recompute_catchment(st, false);
         }
@@ -2915,7 +2910,7 @@ impl Ctx<'_> {
             (self.s.default_bridge_info)(station_type.to_underlying()).as_slice();
         match station_type {
             StationType::Rail | StationType::RailWaypoint => {
-                let spec = (self.s.rail_spec)(tile.base());
+                let spec = crate::newgrf_station::get_station_spec(self.shared, tile);
                 if !spec.is_null() {
                     // SAFETY: The module's contract: a non-null spec is live.
                     bridgeable_info = unsafe { (*spec).bridgeable_info.as_slice() };
@@ -3607,9 +3602,9 @@ impl Ctx<'_> {
             };
             (self.s.set_custom_road_index)(cur_tile.base(), specindex);
             if !roadstopspec.is_null() {
-                (crate::newgrf_roadstop::services().set_road_stop_random_bits)(
+                base_station_base::set_road_stop_random_bits(
                     st,
-                    cur_tile.base(),
+                    cur_tile,
                     gb((self.shared.random)(self.shared.context), 0, 8) as u8,
                 );
                 crate::newgrf_roadstop::trigger_road_stop_animation(
@@ -3773,7 +3768,7 @@ impl Ctx<'_> {
                     },
                 );
             }
-            (self.s.remove_stop_tile_data)(st, tile.base());
+            base_station_base::remove_road_stop_tile_data(st, tile);
             if specindex as i32 != replacement_spec_index {
                 crate::newgrf_roadstop::deallocate_spec_from_road_stop(st, specindex as u8);
             }
@@ -3850,7 +3845,7 @@ impl Ctx<'_> {
             (self.s.close_stop_inspect)(tile.base());
             crate::ground::do_clear_square(tile, self.shared);
             self.after_remove_tile(wp, tile);
-            (self.s.remove_stop_tile_data)(wp, tile.base());
+            base_station_base::remove_road_stop_tile_data(wp, tile);
             if specindex as i32 != replacement_spec_index {
                 crate::newgrf_roadstop::deallocate_spec_from_road_stop(wp, specindex as u8);
             }
@@ -6195,17 +6190,12 @@ crate::abi::layouts! {
         command,
         spread,
         default_bridge_info,
-        rail_spec,
         links,
         virtual_coord,
         catchment_dirty,
-        is_name_empty,
         new_station,
         lifecycle,
-        name_equals,
-        set_name,
         distant_join,
-        rail_association,
         train,
         custom_rail_index,
         make_rail_station,
@@ -6221,7 +6211,6 @@ crate::abi::layouts! {
         make_bay_stop,
         set_custom_road_index,
         custom_road_index,
-        remove_stop_tile_data,
         close_stop_inspect,
         aircraft,
         airport_runtime,
@@ -6236,8 +6225,6 @@ crate::abi::layouts! {
         make_oilrig,
         autoslope_axis,
         station_list_classes_invalidate,
-        clear_cached_name,
-        clear_name,
         make_buoy,
         make_rail_waypoint,
         new_waypoint,

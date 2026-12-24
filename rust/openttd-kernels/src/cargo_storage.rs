@@ -25,7 +25,7 @@ use crate::order_type::OrderUnloadType;
 use crate::raw_field::read_field;
 use crate::services_assert::{native_assert, not_reached};
 use crate::source_type::Source;
-use crate::station_base::GoodsEntryShell;
+use crate::station_base::GoodsEntry;
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
@@ -85,12 +85,10 @@ pub struct Fields {
     pub(crate) reserved_count: u32,
     pub(crate) action_counts: [u32; MoveToAction::NUM_MOVE_TO_ACTION.to_underlying() as usize],
 }
-/// The payment, the flows and the shared services a cargo list reaches.
+/// The payment and the shared services a cargo list reaches.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Services {
-    /// `ge->HasData() ? &ge->GetData().flows : nullptr`.
-    pub(crate) flow_map: extern "C" fn(*const GoodsEntryShell) -> *mut FlowStatMap,
     pub(crate) payment: *const crate::cargo_payment::Services,
     pub(crate) shared: *const crate::services::Services,
 }
@@ -133,7 +131,7 @@ struct Ends {
     last: usize,
 }
 /// `CargoList`: the packets of a vehicle or station, with their cached counts. A vehicle's
-/// record or the native station list shell holds the allocation.
+/// record or a goods entry's data holds it.
 #[derive(Debug)]
 pub struct CargoList {
     pub(crate) fields: Fields,
@@ -298,22 +296,19 @@ impl CargoList {
         self.destinations.clear();
         self.keys.clear();
     }
-    /// `CargoList::~CargoList`: destroy the cargolist ("frees" all cargo packets).
-    #[expect(
-        unsafe_code,
-        reason = "frees the caller's list and deletes its packets"
-    )]
-    unsafe fn destroy(l: *mut Self) {
+    /// `CargoList::~CargoList`: destroy the cargolist ("frees" all cargo packets). The list's
+    /// owner frees its allocation.
+    #[expect(unsafe_code, reason = "deletes the packets of the caller's list")]
+    unsafe fn delete_packets(l: *mut Self) {
         // SAFETY: The caller's live list, which no other reference covers; each read of a
         // node ends before the deletion of its packet.
         let mut it = unsafe { (*l).front() };
         while let Some(current) = it {
+            // SAFETY: As above, read before the packet goes.
             it = unsafe { (*l).after(current.token) };
             // SAFETY: The list's live packet, which no other list holds.
             unsafe { CargoPacket::delete(current.cp) };
         }
-        // SAFETY: The list came from `CargoList::new` in a box of its own and is freed once.
-        drop(unsafe { Box::from_raw(l) });
     }
     /// `CargoList::OnCleanPool`: empty the cargo list, but don't free the cargo packets; the
     /// cargo packets are cleaned by `CargoPacket`'s `CleanPool`.
@@ -1080,7 +1075,7 @@ pub(crate) struct StageArgs<'a> {
     /// `OrderUnloadType` that will apply to the unload operation.
     pub(crate) unload_type: OrderUnloadType,
     /// `GoodsEntry` for getting the flows.
-    pub(crate) ge: *const GoodsEntryShell,
+    pub(crate) ge: *const GoodsEntry,
     /// The cargo type of the cargo.
     pub(crate) cargo: CargoType,
     /// Payment object for registering transfers.
@@ -1101,8 +1096,11 @@ impl VehicleCargoList {
     /// `this` came from [`Self::new`] and is destroyed once.
     #[expect(unsafe_code, reason = "frees the caller's list")]
     pub(crate) unsafe fn destroy(this: *mut Self) {
-        // SAFETY: The caller's own list, a transparent `CargoList`.
-        unsafe { CargoList::destroy(this.cast()) };
+        // SAFETY: The caller's own list, a transparent `CargoList` in a box of its own.
+        unsafe {
+            CargoList::delete_packets(this.cast());
+            drop(Box::from_raw(this));
+        }
     }
     /// The vehicle list behind a native list handle the caller knows is a vehicle's.
     pub(crate) fn of(l: *mut CargoList) -> *mut Self {
@@ -1368,7 +1366,7 @@ impl VehicleCargoList {
         let mut deliver: Option<usize> = None;
         let mut it = unsafe { (*this).0.first };
         let mut sum = 0_u32;
-        let flows = (s.flow_map)(args.ge);
+        let flows = GoodsEntry::flows(args.ge);
         let flows = if flows.is_null() {
             None
         } else {
@@ -1738,13 +1736,21 @@ impl VehicleCargoList {
         dest: *mut VehicleCargoList,
         avoid: StationID,
         avoid2: StationID,
-        ge: *const GoodsEntryShell,
+        ge: *const GoodsEntry,
     ) -> u32 {
         // SAFETY: The module's contract.
         let max_move = unsafe { (*this).action_count(MoveToAction::MTA_TRANSFER) }.min(max_move);
+        // SAFETY: The module's contract, and the caller's live entry, whose flows the action reads.
         unsafe {
-            let action =
-                VehicleCargoReroute::new(s, this, dest, max_move, avoid, avoid2, (s.flow_map)(ge));
+            let action = VehicleCargoReroute::new(
+                s,
+                this,
+                dest,
+                max_move,
+                avoid,
+                avoid2,
+                GoodsEntry::flows(ge),
+            );
             Self::shift_cargo(this, action);
         }
         max_move
@@ -1826,7 +1832,22 @@ impl VehicleCargoList {
     }
 }
 
+impl Default for StationCargoList {
+    /// `StationCargoList()`: an empty list.
+    fn default() -> Self {
+        Self(CargoList::new(false))
+    }
+}
 impl StationCargoList {
+    /// `~StationCargoList`: delete the packets still in the list, whose owner frees it.
+    ///
+    /// # Safety
+    /// The module's contract; the list is not used again.
+    #[expect(unsafe_code, reason = "deletes the packets of the caller's list")]
+    pub(crate) unsafe fn delete_packets(this: *mut Self) {
+        // SAFETY: The caller's list.
+        unsafe { CargoList::delete_packets(this.cast()) };
+    }
     /// The station list behind a native list handle the caller knows is a station's.
     pub(crate) fn of(l: *mut CargoList) -> *mut Self {
         l.cast()
@@ -2146,7 +2167,7 @@ impl StationCargoList {
         dest: *mut StationCargoList,
         avoid: StationID,
         avoid2: StationID,
-        ge: *const GoodsEntryShell,
+        ge: *const GoodsEntry,
     ) -> u32 {
         let action = StationCargoReroute {
             movement: CargoMovement {
@@ -2157,7 +2178,7 @@ impl StationCargoList {
             },
             avoid,
             avoid2,
-            flows: (s.flow_map)(ge),
+            flows: GoodsEntry::flows(ge),
         };
         // SAFETY: The module's contract.
         unsafe { Self::shift_cargo(this, action, &[avoid], false) }
@@ -2408,7 +2429,6 @@ crate::abi::layouts! {
         r#type => type,
     };
     "OpenTTDCargoStorageServices" ["probe"] => Services {
-        flow_map,
         payment,
         shared,
     };
@@ -2441,25 +2461,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_distance(
 ) -> u32 {
     // SAFETY: The caller's live record and table.
     unsafe { (*p).get_distance((*s).shared(), TileIndex::from_base(tile)) }
-}
-/// `StationCargoList()`: a new list for a station.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_cargo_list_new() -> *mut CargoList {
-    Box::into_raw(Box::new(CargoList::new(false)))
-}
-/// `~CargoList`.
-///
-/// # Safety
-/// `l` came from `openttd_rust_cargo_list_new` and is destroyed once.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the exported symbol and the caller's allocation"
-)]
-pub unsafe extern "C" fn openttd_rust_cargo_list_destroy(l: *mut CargoList) {
-    // SAFETY: The caller's own list.
-    unsafe { CargoList::destroy(l) };
 }
 /// `CargoList::OnCleanPool`, and the clear of `ImportPackets`.
 ///

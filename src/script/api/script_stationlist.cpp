@@ -121,19 +121,19 @@ public:
 		/* Preserve validation order, error state and null goods early returns. */
 		if (!ScriptStation::IsValidStation(station_id)) return;
 		if (!ScriptCargo::IsValidCargo(cargo)) return;
-		this->ge = &(Station::Get(station_id)->goods[cargo]);
+		this->ge = &(Station::Get(station_id)->Record().goods[cargo]);
 	}
 	~CargoCollector() { openttd_rust_cargo_finish(&this->state, this->list); }
 	CargoCollector(const CargoCollector &) = delete;
 	CargoCollector &operator=(const CargoCollector &) = delete;
-	const GoodsEntry *GE() const { return this->ge; }
+	const OpenTTDGoodsEntry *GE() const { return this->ge; }
 	void Packet(StationID from, StationID via, uint amount) { openttd_rust_cargo_packet(&this->state, this->list, from.base(), via.base(), amount); }
 	void Origin(StationID origin) { openttd_rust_cargo_origin(&this->state, origin.base()); }
 	void Share(StationID via, uint32_t cumulative) { openttd_rust_cargo_share(&this->state, this->list, via.base(), cumulative); }
 private:
 	OpenTTDCargoCollector state;
 	OpenTTDScriptList *list;
-	const GoodsEntry *ge = nullptr;
+	const OpenTTDGoodsEntry *ge = nullptr;
 };
 
 template <ScriptStationList_Cargo::CargoSelector Tselector>
@@ -141,10 +141,10 @@ void ScriptStationList_CargoWaiting::Add(StationID station_id, CargoType cargo, 
 {
 	CargoCollector collector(this, station_id, cargo, other_station, Tselector);
 	if (collector.GE() == nullptr) return;
-	if (!collector.GE()->HasData()) return;
+	if (!HasData(*collector.GE())) return;
 
 	/* Packets() returns an owned view; keep it alive for the iteration. */
-	const auto packets = collector.GE()->GetData().cargo.Packets();
+	const auto packets = GetCargo(*collector.GE()).Packets();
 	StationCargoList::ConstIterator iter = packets->begin();
 	StationCargoList::ConstIterator end = packets->end();
 	for (; iter != end; ++iter) {
@@ -157,10 +157,10 @@ void ScriptStationList_CargoPlanned::Add(StationID station_id, CargoType cargo, 
 {
 	CargoCollector collector(this, station_id, cargo, other_station, Tselector);
 	if (collector.GE() == nullptr) return;
-	if (!collector.GE()->HasData()) return;
+	if (!HasData(*collector.GE())) return;
 
-	FlowStatMap::const_iterator iter = collector.GE()->GetData().flows.begin();
-	FlowStatMap::const_iterator end = collector.GE()->GetData().flows.end();
+	FlowStatMap::const_iterator iter = GetFlows(*collector.GE()).begin();
+	FlowStatMap::const_iterator end = GetFlows(*collector.GE()).end();
 	for (; iter != end; ++iter) {
 		const auto *shares = iter->second.GetShares();
 		collector.Origin(iter->first);
@@ -179,10 +179,10 @@ ScriptStationList_CargoWaitingViaByFrom::ScriptStationList_CargoWaitingViaByFrom
 {
 	CargoCollector collector(this, station_id, cargo, via, CS_VIA_BY_FROM);
 	if (collector.GE() == nullptr) return;
-	if (!collector.GE()->HasData()) return;
+	if (!HasData(*collector.GE())) return;
 
 	/* Packets() returns an owned view; keep it alive for the iteration. */
-	const auto packets = collector.GE()->GetData().cargo.Packets();
+	const auto packets = GetCargo(*collector.GE()).Packets();
 	std::pair<StationCargoList::ConstIterator, StationCargoList::ConstIterator> range = packets->equal_range(via);
 	for (StationCargoList::ConstIterator iter = range.first; iter != range.second; ++iter) {
 		collector.Packet((*iter)->first_station, iter.GetKey(), (*iter)->count);
@@ -218,10 +218,10 @@ ScriptStationList_CargoPlannedFromByVia::ScriptStationList_CargoPlannedFromByVia
 {
 	CargoCollector collector(this, station_id, cargo, from, CS_FROM_BY_VIA);
 	if (collector.GE() == nullptr) return;
-	if (!collector.GE()->HasData()) return;
+	if (!HasData(*collector.GE())) return;
 
-	FlowStatMap::const_iterator iter = collector.GE()->GetData().flows.find(from);
-	if (iter == collector.GE()->GetData().flows.end()) return;
+	FlowStatMap::const_iterator iter = GetFlows(*collector.GE()).find(from);
+	if (iter == GetFlows(*collector.GE()).end()) return;
 	const auto *shares = iter->second.GetShares();
 	collector.Origin(iter->first);
 	for (auto flow_iter = shares->begin(); flow_iter != shares->end(); ++flow_iter) {
