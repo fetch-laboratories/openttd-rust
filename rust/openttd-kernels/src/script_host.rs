@@ -458,6 +458,14 @@ pub(crate) fn get_company() -> CompanyID {
     unsafe { (*get_storage()).company }
 }
 
+/// `ScriptObject::GetRootCompany`: get the root company, the company that the script is really
+/// running under / for.
+#[expect(unsafe_code, reason = "the active instance's host")]
+pub(crate) fn get_root_company() -> CompanyID {
+    // SAFETY: the module's active-instance contract.
+    unsafe { (*get_storage()).root_company }
+}
+
 /// `ScriptObject::SetLastCommand`: store the latest command executed by the script, in the
 /// storage `s` its caller resolved.
 fn set_last_command(s: &mut Owner, data: &[u8], cmd: Commands) {

@@ -4,9 +4,10 @@ An AI and a GameScript in deity, company and invalid-company modes print
 ``INFRA`` records through the production API boundary: map and tile query
 results over every tile and the boundary tiles, slope, corner, transport and
 price values, buildable rectangles, and test- and exec-mode command results with
-their last error and cost, including refused preconditions. World equality alone
-misses these return, error and order differences; the ordinary comparator also
-compares the logs, snapshots and exit saves.
+their last error and cost, including refused preconditions. The town, industry and
+subsidy getters run in every role, and the GameScript runs their commands (#635).
+World equality alone misses these return, error and order differences; the ordinary
+comparator also compares the logs, snapshots and exit saves.
 """
 
 import re
@@ -20,7 +21,7 @@ AI_FOLDER = "script-infrastructure-ai"
 # The probe files both scripts get, beside their own `main.nut`: the shared helpers with the
 # infrastructure records, then one file per group of API classes. `main.nut` requires them and
 # calls each file's entry; the file's records go in `REQUIRED`.
-PROBES = ("probe.nut", "engines.nut", "vehicles.nut")
+PROBES = ("probe.nut", "engines.nut", "vehicles.nut", "towns.nut", "industries.nut")
 CONSOLE = ["start_ai MigrationInfra", "unpause"]
 # The per-tile sweeps need many opcodes; a larger budget and the fastest AI
 # speed finish them in fewer ticks than the default limits.
@@ -56,16 +57,27 @@ def scenarios(soak: bool) -> list[Scenario]:
             "settings": {
                 **SETTINGS,
                 "game_creation": {"landscape": climate},
-                "construction": {"build_on_slopes": slopes},
-                "economy": {"infrastructure_maintenance": maintenance},
+                "construction": {
+                    "build_on_slopes": slopes,
+                    "raw_industry_construction": policy,
+                },
+                "economy": {
+                    # ET_ORIGINAL: SetProductionLevel asserts that the industry uses it.
+                    "type": 0,
+                    "infrastructure_maintenance": maintenance,
+                    "found_town": policy,
+                    "station_noise_level": noise,
+                },
             },
         }
-        for suffix, climate, slopes, maintenance in (
-            # The monthly infrastructure costs are zero with maintenance off.
-            ("", "temperate", "true", "true"),
+        for suffix, climate, slopes, maintenance, policy, noise in (
+            # The monthly infrastructure costs are zero with maintenance off. Each climate
+            # takes one value of the raw industry and town founding settings: refused, as
+            # other industries or with the game's layout, and prospecting or any layout.
+            ("", "temperate", "true", "true", 2, "true"),
             # LookupWithoutBuildOnSlopes is reached only with the setting off.
-            ("-arctic", "arctic", "false", "false"),
-            ("-tropic", "tropic", "true", "false"),
+            ("-arctic", "arctic", "false", "false", 0, "false"),
+            ("-tropic", "tropic", "true", "false", 1, "false"),
         )
     ]
 
@@ -182,6 +194,17 @@ REQUIRED = (
     "{who}.after vehicle.list shared ",
     "{who}.after vehicle.list group ",
     "{who}.exec cmd.vehicle-name-long ",
+    # towns.nut and industries.nut: the getters of each role.
+    "{who} town.state ",
+    "{who} town.cargo ",
+    "{who} town.distance ",
+    "{who} list.town-effect 6:",
+    "{who} industry.state ",
+    "{who} industry.cargo ",
+    "{who} industry.distance ",
+    "{who} industry.tiles ",
+    "{who} industrytype.resolve ",
+    "{who} subsidies ",
 )
 # What a deity's control of company 0's engine shows: the engine is buildable, then lost, then
 # buildable again, and each refused call leaves its error.
@@ -251,6 +274,30 @@ VEHICLE_RECORDS = (
     r"ai\.exec vehicle\.list hangar 1: (\d+) \| 1: \1$",
     r"gs\.company\.exec vehicle\.list hangar 1: (\d+) \| 1: \1$",
 )
+# The town, industry and subsidy commands of the GameScript that must have succeeded, by mode;
+# each is followed by its town's or industry's getters.
+SUCCEEDED = {
+    "gs.deity": (
+        "town-name",
+        "town-text",
+        "town-goal-1234",
+        "town-growth--1",
+        "town-growth-0",
+        "town-growth-880",
+        "town-rating-100",
+        "town-expand",
+        "town-found",
+        "industry-text",
+        "industry-flags-5",
+        "industry-supplier-0",
+        "industry-consumer-0",
+        "industry-level-128",
+        "industry-build",
+        "subsidy-industry",
+        "subsidy-town",
+    ),
+    "gs.company": ("town-action-0", "town-action-4"),
+}
 COMMAND = re.compile(r"(\S+) cmd\.(\S+) (\d+) err=(\S+) cost=\S+ ticks=(\d+)$")
 
 
@@ -274,6 +321,19 @@ def missing(records: list[str]) -> list[str]:
     ]
     problems += [
         problem for who in ("ai", "gs.company") for problem in company(records, who)
+    ]
+    commands = {m.group(1, 2, 3) for r in records if (m := COMMAND.match(r))}
+    problems += [
+        f"{who} {name} succeeded"
+        for who, names in SUCCEEDED.items()
+        for name in names
+        if (f"{who}.exec", name, "1") not in commands
+    ]
+    problems += [
+        f"{who} {part} commands finished"
+        for who in WHO[1:]
+        for part in ("town", "industry")
+        if not any(r.startswith(f"{who}.exec {part}.commands-done ") for r in records)
     ]
     return problems
 

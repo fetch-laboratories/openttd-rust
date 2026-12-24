@@ -9,29 +9,14 @@
 
 #include "../../stdafx.h"
 #include "script_town.hpp"
-#include "script_map.hpp"
-#include "script_error.hpp"
-#include "../../town.h"
-#include "../../townname_func.h"
+#include "script_text.hpp"
 #include "../../string_func.h"
 #include "../../strings_func.h"
-#include "../../station_base.h"
-#include "../../landscape.h"
 #include "../../town_cmd.h"
 
 #include "table/strings.h"
 
 #include "../../safeguards.h"
-
-/* static */ SQInteger ScriptTown::GetTownCount()
-{
-	return _town_pool.GetNumItems();
-}
-
-/* static */ bool ScriptTown::IsValidTown(TownID town_id)
-{
-	return _town_pool.IsValidID(town_id.base());
-}
 
 /* static */ std::optional<std::string> ScriptTown::GetName(TownID town_id)
 {
@@ -42,354 +27,43 @@
 
 /* static */ bool ScriptTown::SetName(TownID town_id, Text *name)
 {
-	ScriptObjectRef counter(name);
-
-	EnforceDeityMode(false);
-	EnforcePrecondition(false, IsValidTown(town_id));
-	std::string text;
-	if (name != nullptr) {
-		text = name->GetDecodedText();
-		EnforcePreconditionCustomError(false, ::Utf8StringLength(text) < MAX_LENGTH_TOWN_NAME_CHARS, ScriptError::ERR_PRECONDITION_STRING_TOO_LONG);
-	}
-
-	return ScriptObject::Command<CMD_RENAME_TOWN>::Do(town_id, text);
+	ScriptTextHolder counter(name);
+	return ScriptObject::DoPlanned<CMD_RENAME_TOWN>(nullptr, &openttd_rust_script_town_set_name, town_id.base(), &counter.input);
 }
 
 /* static */ bool ScriptTown::SetText(TownID town_id, Text *text)
 {
-	ScriptObjectRef counter(text);
-
-	EnforceDeityMode(false);
-	EnforcePrecondition(false, IsValidTown(town_id));
-
-	return ScriptObject::Command<CMD_TOWN_SET_TEXT>::Do(town_id, text != nullptr ? text->GetEncodedText() : EncodedString{});
-}
-
-/* static */ SQInteger ScriptTown::GetPopulation(TownID town_id)
-{
-	if (!IsValidTown(town_id)) return -1;
-	const Town *t = _town_pool.Get(town_id.base());
-	return t->cache.population;
-}
-
-/* static */ SQInteger ScriptTown::GetHouseCount(TownID town_id)
-{
-	if (!IsValidTown(town_id)) return -1;
-	const Town *t = _town_pool.Get(town_id.base());
-	return t->cache.num_houses;
-}
-
-/* static */ TileIndex ScriptTown::GetLocation(TownID town_id)
-{
-	if (!IsValidTown(town_id)) return INVALID_TILE;
-	const Town *t = _town_pool.Get(town_id.base());
-	return t->xy;
-}
-
-/* static */ SQInteger ScriptTown::GetLastMonthProduction(TownID town_id, CargoType cargo_type)
-{
-	if (!IsValidTown(town_id)) return -1;
-	if (!ScriptCargo::IsValidCargo(cargo_type)) return -1;
-
-	const Town *t = _town_pool.Get(town_id.base());
-
-	auto it = ::GetCargoSupplied(t, cargo_type);
-	if (it == std::end(t->supplied)) return 0;
-
-	return it->history[LAST_MONTH].production;
-}
-
-/* static */ SQInteger ScriptTown::GetLastMonthSupplied(TownID town_id, CargoType cargo_type)
-{
-	if (!IsValidTown(town_id)) return -1;
-	if (!ScriptCargo::IsValidCargo(cargo_type)) return -1;
-
-	const Town *t = _town_pool.Get(town_id.base());
-
-	auto it = ::GetCargoSupplied(t, cargo_type);
-	if (it == std::end(t->supplied)) return 0;
-
-	return it->history[LAST_MONTH].transported;
-}
-
-/* static */ SQInteger ScriptTown::GetLastMonthTransportedPercentage(TownID town_id, CargoType cargo_type)
-{
-	if (!IsValidTown(town_id)) return -1;
-	if (!ScriptCargo::IsValidCargo(cargo_type)) return -1;
-
-	const Town *t = _town_pool.Get(town_id.base());
-	return ::ToPercent8(::GetPercentTransported(t, cargo_type));
-}
-
-/* static */ SQInteger ScriptTown::GetLastMonthReceived(TownID town_id, ScriptCargo::TownEffect towneffect_id)
-{
-	if (!IsValidTown(town_id)) return -1;
-	if (!ScriptCargo::IsValidTownEffect(towneffect_id)) return -1;
-
-	const Town *t = _town_pool.Get(town_id.base());
-
-	return t->received[towneffect_id].old_act;
+	ScriptTextHolder counter(text);
+	return ScriptObject::DoPlanned<CMD_TOWN_SET_TEXT>(nullptr, &openttd_rust_script_town_set_text, town_id.base(), &counter.input);
 }
 
 /* static */ bool ScriptTown::SetCargoGoal(TownID town_id, ScriptCargo::TownEffect towneffect_id, SQInteger goal)
 {
-	EnforceDeityMode(false);
-	EnforcePrecondition(false, IsValidTown(town_id));
-	EnforcePrecondition(false, ScriptCargo::IsValidTownEffect(towneffect_id));
-
-	goal = Clamp<SQInteger>(goal, 0, UINT32_MAX);
-
-	return ScriptObject::Command<CMD_TOWN_CARGO_GOAL>::Do(town_id, (::TownAcceptanceEffect)towneffect_id, goal);
-}
-
-/* static */ SQInteger ScriptTown::GetCargoGoal(TownID town_id, ScriptCargo::TownEffect towneffect_id)
-{
-	if (!IsValidTown(town_id)) return -1;
-	if (!ScriptCargo::IsValidTownEffect(towneffect_id)) return -1;
-
-	const Town *t = _town_pool.Get(town_id.base());
-
-	switch (t->goal[towneffect_id]) {
-		case TOWN_GROWTH_WINTER:
-			if (TileHeight(t->xy) >= GetSnowLine() && t->cache.population > 90) return 1;
-			return 0;
-
-		case TOWN_GROWTH_DESERT:
-			if (GetTropicZone(t->xy) == TROPICZONE_DESERT && t->cache.population > 60) return 1;
-			return 0;
-
-		default: return t->goal[towneffect_id];
-	}
+	return ScriptObject::DoPlanned<CMD_TOWN_CARGO_GOAL>(nullptr, &openttd_rust_script_town_set_cargo_goal, town_id.base(), static_cast<int32_t>(towneffect_id), goal);
 }
 
 /* static */ bool ScriptTown::SetGrowthRate(TownID town_id, SQInteger days_between_town_growth)
 {
-	EnforceDeityMode(false);
-	EnforcePrecondition(false, IsValidTown(town_id));
-	uint16_t growth_rate;
-	switch (days_between_town_growth) {
-		case TOWN_GROWTH_NORMAL:
-			growth_rate = 0;
-			break;
-
-		case TOWN_GROWTH_NONE:
-			growth_rate = TOWN_GROWTH_RATE_NONE;
-			break;
-
-		default:
-			EnforcePrecondition(false, (days_between_town_growth * ::Ticks::DAY_TICKS / ::Ticks::TOWN_GROWTH_TICKS) <= MAX_TOWN_GROWTH_TICKS);
-			/* Don't use growth_rate 0 as it means GROWTH_NORMAL */
-			growth_rate = std::max<SQInteger>(days_between_town_growth * ::Ticks::DAY_TICKS, 2u) - 1;
-			break;
-	}
-
-	return ScriptObject::Command<CMD_TOWN_GROWTH_RATE>::Do(town_id, growth_rate);
-}
-
-/* static */ SQInteger ScriptTown::GetGrowthRate(TownID town_id)
-{
-	if (!IsValidTown(town_id)) return -1;
-
-	const Town *t = _town_pool.Get(town_id.base());
-
-	if (t->growth_rate == TOWN_GROWTH_RATE_NONE) return TOWN_GROWTH_NONE;
-
-	return RoundDivSU(t->growth_rate + 1, ::Ticks::DAY_TICKS);
-}
-
-/* static */ SQInteger ScriptTown::GetDistanceManhattanToTile(TownID town_id, TileIndex tile)
-{
-	return ScriptMap::DistanceManhattan(tile, GetLocation(town_id));
-}
-
-/* static */ SQInteger ScriptTown::GetDistanceSquareToTile(TownID town_id, TileIndex tile)
-{
-	return ScriptMap::DistanceSquare(tile, GetLocation(town_id));
-}
-
-/* static */ bool ScriptTown::IsWithinTownInfluence(TownID town_id, TileIndex tile)
-{
-	if (!IsValidTown(town_id)) return false;
-
-	const Town *t = _town_pool.Get(town_id.base());
-	return ((uint32_t)GetDistanceSquareToTile(town_id, tile) <= t->cache.squared_town_zone_radius[to_underlying(HouseZone::TownEdge)]);
-}
-
-/* static */ bool ScriptTown::HasStatue(TownID town_id)
-{
-	EnforceCompanyModeValid(false);
-	if (!IsValidTown(town_id)) return false;
-
-	return _town_pool.Get(town_id.base())->statues.Test(ScriptObject::GetCompany());
-}
-
-/* static */ bool ScriptTown::IsCity(TownID town_id)
-{
-	if (!IsValidTown(town_id)) return false;
-
-	return _town_pool.Get(town_id.base())->larger_town;
-}
-
-/* static */ SQInteger ScriptTown::GetRoadReworkDuration(TownID town_id)
-{
-	if (!IsValidTown(town_id)) return -1;
-
-	return _town_pool.Get(town_id.base())->road_build_months;
-}
-
-/* static */ SQInteger ScriptTown::GetFundBuildingsDuration(TownID town_id)
-{
-	if (!IsValidTown(town_id)) return -1;
-
-	return _town_pool.Get(town_id.base())->fund_buildings_months;
-}
-
-/* static */ ScriptCompany::CompanyID ScriptTown::GetExclusiveRightsCompany(TownID town_id)
-{
-	EnforceCompanyModeValid(ScriptCompany::COMPANY_INVALID);
-	if (!IsValidTown(town_id)) return ScriptCompany::COMPANY_INVALID;
-
-	return ScriptCompany::ToScriptCompanyID(_town_pool.Get(town_id.base())->exclusivity);
-}
-
-/* static */ SQInteger ScriptTown::GetExclusiveRightsDuration(TownID town_id)
-{
-	if (!IsValidTown(town_id)) return -1;
-
-	return _town_pool.Get(town_id.base())->exclusive_counter;
-}
-
-/* static */ bool ScriptTown::IsActionAvailable(TownID town_id, TownAction town_action)
-{
-	EnforceCompanyModeValid(false);
-	if (!IsValidTown(town_id)) return false;
-
-	return ::GetMaskOfTownActions(ScriptObject::GetCompany(), _town_pool.Get(town_id.base())).Test(::TownAction(town_action));
+	return ScriptObject::DoPlanned<CMD_TOWN_GROWTH_RATE>(nullptr, &openttd_rust_script_town_set_growth_rate, town_id.base(), days_between_town_growth);
 }
 
 /* static */ bool ScriptTown::PerformTownAction(TownID town_id, TownAction town_action)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidTown(town_id));
-	EnforcePrecondition(false, IsActionAvailable(town_id, town_action));
-
-	return ScriptObject::Command<CMD_DO_TOWN_ACTION>::Do(town_id, ::TownAction(town_action));
+	return ScriptObject::DoPlanned<CMD_DO_TOWN_ACTION>(nullptr, &openttd_rust_script_town_perform_town_action, &GetRustTownCommandServices(), town_id.base(), static_cast<int32_t>(town_action));
 }
 
 /* static */ bool ScriptTown::ExpandTown(TownID town_id, SQInteger houses)
 {
-	EnforceDeityMode(false);
-	EnforcePrecondition(false, IsValidTown(town_id));
-	EnforcePrecondition(false, houses > 0);
-
-	houses = std::min<SQInteger>(houses, UINT32_MAX);
-
-	return ScriptObject::Command<CMD_EXPAND_TOWN>::Do(town_id, houses, {TownExpandMode::Buildings, TownExpandMode::Roads});
+	return ScriptObject::DoPlanned<CMD_EXPAND_TOWN>(nullptr, &openttd_rust_script_town_expand_town, town_id.base(), houses);
 }
 
 /* static */ bool ScriptTown::FoundTown(TileIndex tile, TownSize size, bool city, RoadLayout layout, Text *name)
 {
-	ScriptObjectRef counter(name);
-
-	EnforceDeityOrCompanyModeValid(false);
-	EnforcePrecondition(false, ScriptCompanyMode::IsDeity() || _settings_game.economy.found_town != TF_FORBIDDEN);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-	EnforcePrecondition(false, size == TOWN_SIZE_SMALL || size == TOWN_SIZE_MEDIUM || size == TOWN_SIZE_LARGE)
-	EnforcePrecondition(false, ScriptCompanyMode::IsDeity() || size != TOWN_SIZE_LARGE);
-	if (ScriptCompanyMode::IsDeity() || _settings_game.economy.found_town == TF_CUSTOM_LAYOUT) {
-		EnforcePrecondition(false, layout >= ROAD_LAYOUT_ORIGINAL && layout <= ROAD_LAYOUT_RANDOM);
-	} else {
-		/* The layout parameter is ignored for AIs when custom layouts is disabled. */
-		layout = (RoadLayout) (uint8_t)_settings_game.economy.town_layout;
-	}
-
-	std::string text;
-	if (name != nullptr) {
-		text = name->GetDecodedText();
-		EnforcePreconditionCustomError(false, ::Utf8StringLength(text) < MAX_LENGTH_TOWN_NAME_CHARS, ScriptError::ERR_PRECONDITION_STRING_TOO_LONG);
-	}
-	uint32_t townnameparts;
-	if (!GenerateTownName(ScriptObject::GetRandomizer(), &townnameparts)) {
-		ScriptObject::SetLastError(ScriptError::ERR_NAME_IS_NOT_UNIQUE);
-		return false;
-	}
-
-	return ScriptObject::Command<CMD_FOUND_TOWN>::Do(tile, (::TownSize)size, city, (::TownLayout)layout, false, townnameparts, text);
-}
-
-/* static */ ScriptTown::TownRating ScriptTown::GetRating(TownID town_id, ScriptCompany::CompanyID company_id)
-{
-	if (!IsValidTown(town_id)) return TOWN_RATING_INVALID;
-	ScriptCompany::CompanyID company = ScriptCompany::ResolveCompanyID(company_id);
-	if (company == ScriptCompany::COMPANY_INVALID) return TOWN_RATING_INVALID;
-
-	::CompanyID c = ScriptCompany::FromScriptCompanyID(company);
-	const Town *t = _town_pool.Get(town_id.base());
-	if (!t->have_ratings.Test(c)) {
-		return TOWN_RATING_NONE;
-	} else if (t->ratings[c] <= RATING_APPALLING) {
-		return TOWN_RATING_APPALLING;
-	} else if (t->ratings[c] <= RATING_VERYPOOR) {
-		return TOWN_RATING_VERY_POOR;
-	} else if (t->ratings[c] <= RATING_POOR) {
-		return TOWN_RATING_POOR;
-	} else if (t->ratings[c] <= RATING_MEDIOCRE) {
-		return TOWN_RATING_MEDIOCRE;
-	} else if (t->ratings[c] <= RATING_GOOD) {
-		return TOWN_RATING_GOOD;
-	} else if (t->ratings[c] <= RATING_VERYGOOD) {
-		return TOWN_RATING_VERY_GOOD;
-	} else if (t->ratings[c] <= RATING_EXCELLENT) {
-		return TOWN_RATING_EXCELLENT;
-	} else {
-		return TOWN_RATING_OUTSTANDING;
-	}
-}
-
-/* static */ SQInteger ScriptTown::GetDetailedRating(TownID town_id, ScriptCompany::CompanyID company_id)
-{
-	if (!IsValidTown(town_id)) return TOWN_RATING_INVALID;
-	ScriptCompany::CompanyID company = ScriptCompany::ResolveCompanyID(company_id);
-	if (company == ScriptCompany::COMPANY_INVALID) return TOWN_RATING_INVALID;
-
-	const Town *t = _town_pool.Get(town_id.base());
-	return t->ratings[ScriptCompany::FromScriptCompanyID(company)];
+	ScriptTextHolder counter(name);
+	return ScriptObject::DoPlanned<CMD_FOUND_TOWN>(nullptr, &openttd_rust_script_town_found_town, tile.base(), static_cast<int32_t>(size), city, static_cast<int32_t>(layout), &counter.input);
 }
 
 /* static */ bool ScriptTown::ChangeRating(TownID town_id, ScriptCompany::CompanyID company, SQInteger delta)
 {
-	EnforceDeityMode(false);
-	EnforcePrecondition(false, IsValidTown(town_id));
-	company = ScriptCompany::ResolveCompanyID(company);
-	EnforcePrecondition(false, company != ScriptCompany::COMPANY_INVALID);
-
-	::CompanyID c = ScriptCompany::FromScriptCompanyID(company);
-	const Town *t = _town_pool.Get(town_id.base());
-	int16_t new_rating = Clamp(t->ratings[c] + delta, RATING_MINIMUM, RATING_MAXIMUM);
-	if (new_rating == t->ratings[c]) return false;
-
-	return ScriptObject::Command<CMD_TOWN_RATING>::Do(town_id, c, new_rating);
-}
-
-/* static */ SQInteger ScriptTown::GetAllowedNoise(TownID town_id)
-{
-	if (!IsValidTown(town_id)) return -1;
-
-	const Town *t = _town_pool.Get(town_id.base());
-	if (_settings_game.economy.station_noise_level) {
-		return ::MaxTownNoise(t) - t->noise_reached;
-	}
-
-	int num = 0;
-	for (const Station *st : Station::Iterate()) {
-		if (st->Record().town == t && st->Record().facilities.Test(StationFacility::Airport) && st->Record().airport.type != AT_OILRIG) num++;
-	}
-	return std::max(0, 2 - num);
-}
-
-/* static */ ScriptTown::RoadLayout ScriptTown::GetRoadLayout(TownID town_id)
-{
-	if (!IsValidTown(town_id)) return ROAD_LAYOUT_INVALID;
-
-	return (ScriptTown::RoadLayout)((TownLayout)_town_pool.Get(town_id.base())->layout);
+	return ScriptObject::DoPlanned<CMD_TOWN_RATING>(nullptr, &openttd_rust_script_town_change_rating, town_id.base(), static_cast<int32_t>(company), delta);
 }

@@ -69,13 +69,6 @@ inline const TownSuppliedCargo *GetCargoSupplied(const Town *t, CargoType cargo)
 	return it == std::end(t->supplied) || it->cargo != cargo ? std::end(t->supplied) : it;
 }
 
-/** Get the percentage of the last month's supply of a cargo that was transported, as a fraction of 255. */
-inline uint8_t GetPercentTransported(const Town *t, CargoType cargo_type)
-{
-	auto it = GetCargoSupplied(t, cargo_type);
-	return it == std::end(t->supplied) ? 0 : PctTransported(it->history[LAST_MONTH]);
-}
-
 /**
  * Calculate the max town noise.
  * The value is counted using the population divided by the content of the
