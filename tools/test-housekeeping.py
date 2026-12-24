@@ -1529,6 +1529,25 @@ class HousekeepingTests(unittest.TestCase):
         # One used within the last 12 hours stays, however many there are.
         self.assertEqual(removed(0), set(files[:3]))
 
+    def test_the_rust_that_enqueue_compiled_goes_once_large_and_unused(self) -> None:
+        folder = self.top / "local-enqueue/enqueue-check"
+        now = time.time()
+        write(folder / "target/debug/lib.rmeta", "x" * 100)
+        log = write(folder / "check.log", "")
+        old = now - housekeeping.RUNNING_SECONDS - 60
+        for used, limit, removed in (
+            (old, 99, [folder / "target"]),
+            (old, 100, []),
+            (now - 60, 99, []),
+        ):
+            os.utime(log, (used, used))
+            with (
+                self.subTest(used=used, limit=limit),
+                patch.object(housekeeping, "ENQUEUE_TARGET_BYTES", limit),
+            ):
+                items = housekeeping.plan_local(folder.parent, now)
+                self.assertEqual([i.path for i in items if i.remove], removed)
+
     def test_preflight_prunes_only_old_push_dirs_beyond_keep(self) -> None:
         local = self.top / "local-preflight"
         folder = local / "preflight"

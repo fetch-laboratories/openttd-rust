@@ -65,6 +65,8 @@ GROWTH_KEEP_RS = 2
 COMMIT_RESULTS_KEEP = 200
 # Keep the newest pre-push log dirs under .local/preflight (#1285).
 PREFLIGHT_KEEP_PUSH = 20
+# The compiled Rust that ci.py enqueue keeps may grow to this size (#1411).
+ENQUEUE_TARGET_BYTES = 5 * 1024**3
 PR_LIST_LIMIT = 1000
 PR_STATE_PRECEDENCE = ("OPEN", "MERGED", "CLOSED")
 # Session managers hide their cwd from their own user and never run agent work.
@@ -964,6 +966,18 @@ def plan_preflight(entry: Path, now: float) -> list[Item]:
     return items
 
 
+def plan_enqueue_check(entry: Path, now: float) -> list[Item]:
+    """Remove the compiled Rust of joined_check.py once it is large and unused."""
+    items = [Item(entry, False, "checkout and compiled Rust of ci.py enqueue")]
+    target = entry / "target"
+    with contextlib.suppress(OSError):
+        used = (entry / "check.log").stat().st_mtime
+        if now - used >= RUNNING_SECONDS and size(target) > ENQUEUE_TARGET_BYTES:
+            reason = f"outgrown compiled Rust; unused {RUNNING_SECONDS // 3600} hours"
+            items.append(Item(target, True, reason))
+    return items
+
+
 def _plan_output_entry(
     entry: Path, local: Path, now: float, keep: dict[Path, str], references: str
 ) -> list[Item]:
@@ -1015,6 +1029,8 @@ def _plan_local_entry(
             return plan_growth_inputs(entry, now)
         if name == "commit-results":
             return plan_commit_results(entry, now)
+        if name == "enqueue-check":
+            return plan_enqueue_check(entry, now)
         if name == "preflight":
             return plan_preflight(entry, now)
     return [_classify_local(entry)]

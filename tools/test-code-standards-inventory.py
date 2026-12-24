@@ -311,6 +311,11 @@ mod tests {
         with (
             patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", ()),
             patch.object(
+                INVENTORY,
+                "ORIGINAL_STATICS",
+                tuple(e for e in INVENTORY.ORIGINAL_STATICS if e.path == RUST),
+            ),
+            patch.object(
                 INVENTORY, "crate_files", return_value=[RUST] if present else []
             ),
             patch.object(INVENTORY, "show_many", side_effect=show_many),
@@ -319,6 +324,34 @@ mod tests {
             patch("builtins.print"),
         ):
             return INVENTORY.gate("origin/rust-migration", "head")
+
+    def test_an_original_static_needs_an_entry_that_names_it(self) -> None:
+        pool = "static OLD: GameState<Vec<u8>> = GameState::new(Vec::new());\n"
+        aliased = "type Olds = Vec<u8>;\n" + pool.replace("Vec<u8>", "Olds")
+        entry = INVENTORY.OriginalStatic(RUST, "OLD", "src/x.cpp: _old")
+        other = INVENTORY.OriginalStatic(RUST, "OTHER", entry.original)
+        qualified = pool.replace(
+            "GameState<Vec", "crate::state::GameState<std::vec::Vec"
+        )
+        for source in (pool, aliased, qualified):
+            head = FINISHED_BASE + source
+            with self.subTest(source=source):
+                self.assertEqual(self.gate(True, FINISHED_BASE, head), 1)
+                with patch.object(INVENTORY, "ORIGINAL_STATICS", (entry,)):
+                    self.assertEqual(self.gate(True, FINISHED_BASE, head), 0)
+                    # Another static beside it, and an entry without its static.
+                    second = head + pool.replace("OLD", "NEW")
+                    self.assertEqual(self.gate(True, FINISHED_BASE, second), 1)
+                    self.assertEqual(self.gate(True, head, FINISHED_BASE), 1)
+                with patch.object(INVENTORY, "ORIGINAL_STATICS", (entry, other)):
+                    self.assertEqual(self.gate(True, FINISHED_BASE, head), 1)
+
+    def test_each_original_static_names_one_in_the_pinned_original(self) -> None:
+        revision = INVENTORY.baseline_commit("HEAD")
+        for entry in INVENTORY.ORIGINAL_STATICS:
+            path, name = entry.original.split(": ")
+            source = INVENTORY.show(revision, path)
+            self.assertRegex(source or "", rf"(?m)^static std::vector<\w+> {name};")
 
     def test_seeded_violation_fails_in_every_crate_file(self) -> None:
         for kind, line in SEEDS.items():
@@ -411,6 +444,7 @@ mod tests {
 
         with (
             patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", (entry,)),
+            patch.object(INVENTORY, "ORIGINAL_STATICS", ()),
             patch.object(
                 INVENTORY, "crate_files", return_value=[RUST] if present else []
             ),
