@@ -1925,7 +1925,7 @@ mod evidence_tests {
         thread_local! {
             static TABLE: &'static crate::services::Services = leak(crate::services::Services {
                 movement: leak(crate::movement::MovementServices {
-                    vehicle: tables::vehicles(tables::Parts {
+                    vehicle: tables::vehicles(&tables::Parts {
                         base: crate::vehicle::VehicleServices {
                             newgrf,
                             ..VEHICLE

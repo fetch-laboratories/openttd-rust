@@ -772,7 +772,7 @@ public:
 	uint32_t GetDisplayMinPowerToWeight() const;
 
 protected:
-	/* Only the pool and the end of Rust's deletion free a shell; everything else calls DeleteVehicle. */
+	/* Only the pool and the end of Rust's deletion free a shell; everything else calls openttd_rust_vehicle_delete. */
 	friend VehiclePool;
 	friend void RustVehicleDestroy(OpenTTDVehicle *v) noexcept;
 	/** We want to 'destruct' the right class. */

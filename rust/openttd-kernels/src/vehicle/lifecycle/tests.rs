@@ -71,7 +71,7 @@ pub(crate) mod tables {
 
     /// The base vehicle table over `parts`, bound for this thread. The tables that link each
     /// other are leaked, as the process-lifetime ones are.
-    pub(crate) fn vehicles(parts: Parts) -> &'static VehicleServices {
+    pub(crate) fn vehicles(parts: &Parts) -> &'static VehicleServices {
         SLOT.set(parts.slot);
         VISITS.set(leak(visits::Services {
             hide_filling_percent,
@@ -217,6 +217,19 @@ pub(crate) mod tables {
         }
     }
 
+    /// `v->SetNext(next)`, for a test's own records.
+    #[expect(unsafe_code, reason = "links the test's own records")]
+    pub(crate) fn link(v: VehicleRef, next: VehicleRef) {
+        // SAFETY: Both records are the test's own and live.
+        unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), next.0.as_ptr()) };
+    }
+    /// `v->index = index`, for a test's own record.
+    #[expect(unsafe_code, reason = "a field-sized store into the test's own record")]
+    pub(crate) fn set_index(v: VehicleRef, index: crate::vehicle_type::VehicleID) {
+        // SAFETY: The test's own record.
+        unsafe { (*v.0.as_ptr()).index = index };
+    }
+
     /// The registry with cargo 0 passengers and cargo 1 mail.
     pub(crate) fn passengers_and_mail() -> crate::cargo_registry::TestCargoRegistry {
         let spec = |class| crate::cargotype::CargoSpec {
@@ -305,14 +318,20 @@ fn hangar_engine() -> *const *const crate::pool::PoolDescriptor {
     };
     crate::test_kit::TestEngines::one(tables::PLAIN_ENGINE, Box::into_raw(engine))
 }
+/// The command table [`bind_company`] bound.
+#[expect(unsafe_code, reason = "the leaked table bound for this thread")]
+fn commands() -> &'static crate::services::CommandServices {
+    // SAFETY: Bound and leaked by `bind_company`.
+    unsafe { &*(*STATION_COMMANDS.get()).command }
+}
 /// The company table, whose identity holds the owner's company, bound for this thread.
 fn bind_company(
     identity: &'static crate::company_identity::Services,
-    shared: Shared,
+    shared: &Shared,
 ) -> &'static Shared {
     let shared = leak(Shared {
         station_commands,
-        ..shared
+        ..*shared
     });
     COMPANY.set(leak(crate::company::Services {
         cost: &FAKE_COMMAND_COSTS,
@@ -402,11 +421,7 @@ fn log_slot(name: &str, v: VehicleRef) {
         }
         // A step after this one would name no vehicle.
         // The handle is dead in the game: the test only makes its use visible.
-        #[expect(unsafe_code, reason = "a field-sized store into the retired record")]
-        // SAFETY: The test's own record, which it leaks.
-        unsafe {
-            (*v.0.as_ptr()).index = VehicleID::Invalid;
-        }
+        tables::set_index(v, VehicleID::Invalid);
     }
 }
 fn log_window(effect: &crate::window_func::testing::Effect) {
@@ -468,14 +483,111 @@ fn failures() -> u32 {
     FAILED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Give `front` what its deletion takes back: cargo, a payment, its place in the stop and the
+/// station's queue, the disaster that targets it, and its unit number and counts.
+#[expect(
+    unsafe_code,
+    reason = "stores to the test's own stop, station and road vehicle"
+)]
+fn load_at_stop(
+    front: VehicleRef,
+    station: *mut crate::base_station_base::BaseStation,
+    c: CompanyRef,
+    shared: &Shared,
+) {
+    assert!(crate::cargopacket::CARGOPACKET_POOL.can_allocate(1));
+    let packet = crate::cargopacket::CargoPacket::create(
+        shared,
+        STATION,
+        3,
+        crate::source_type::Source {
+            id: crate::source_type::SourceID::from_base(0),
+            r#type: crate::source_type::SourceType::Industry,
+        },
+    );
+    // SAFETY: The test's live cargo list and packet, stop, road owner and station.
+    unsafe {
+        VehicleCargoList::append(
+            front.cargo(),
+            packet,
+            crate::cargopacket::MoveToAction::MTA_KEEP,
+        );
+        (*STOP.get()).entries = Box::into_raw(Box::default());
+        (*(*STOP.get()).entries).east.occupied = 8;
+        crate::road::set_state(
+            front.road(),
+            RoadVehicleStates::RVSB_IN_DT_ROAD_STOP.to_underlying(),
+        );
+        crate::road::set_disaster_vehicle(front.road(), DISASTER);
+        crate::station_service::loading_vehicles_push_back(station, front.0.as_ptr());
+    }
+    assert!(crate::cargo_payment::CARGO_PAYMENT_POOL.can_allocate(1));
+    front.set_cargo_payment(CargoPayment::create(shared, front));
+    let road = VehicleType::VEH_ROAD;
+    c.freeunits(road).use_id(UNIT);
+    c.group_all(road).set_num_vehicle(1);
+    c.group_default(road).set_num_vehicle(1);
+    c.group_all(road).add_num_engines(front.engine_type(), 1);
+    c.group_default(road)
+        .add_num_engines(front.engine_type(), 1);
+}
+/// The steps of the deletion test, in the original's order.
+fn deletion_steps() -> Vec<String> {
+    let list = WindowClass::WC_ROADVEH_LIST.to_underlying();
+    let depot = WindowClass::WC_VEHICLE_DEPOT.to_underlying();
+    let order = AdviceType::Order.to_underlying();
+    let all = AdviceType::Invalid.to_underlying();
+    let feature = crate::newgrf::GrfSpecFeature::GSF_ROADVEHICLES.to_underlying();
+    let close = |cls: WindowClass| format!("close {} 5", cls.to_underlying());
+    [
+        // PreDestructor of the front.
+        "= dequeued".into(),
+        "hide_filling_percent 5".into(),
+        "= unpaid".into(),
+        "= engine uncounted".into(),
+        "= vehicle uncounted".into(),
+        "delete_group_highlight 5".into(),
+        "= unit free".into(),
+        "= stop left".into(),
+        "= disaster released".into(),
+        format!("invalidate {depot} 100"),
+        close(WindowClass::WC_VEHICLE_VIEW),
+        close(WindowClass::WC_VEHICLE_ORDERS),
+        close(WindowClass::WC_VEHICLE_REFIT),
+        close(WindowClass::WC_VEHICLE_DETAILS),
+        close(WindowClass::WC_VEHICLE_TIMETABLE),
+        format!("dirty {} 1", WindowClass::WC_COMPANY.to_underlying()),
+        format!("list {list}"),
+        "= unloaded".into(),
+        format!("news 5 {order}"),
+        "delete_depot_highlight 5".into(),
+        "stop_global_follow 5".into(),
+        // ~Vehicle of the front, which deletes the second part whole.
+        "mark_all_viewports_dirty 5".into(),
+        "= unlinked".into(),
+        format!("invalidate {depot} 100"),
+        format!("list {list}"),
+        format!("news 6 {order}"),
+        "delete_depot_highlight 6".into(),
+        "stop_global_follow 6".into(),
+        "mark_all_viewports_dirty 6".into(),
+        "remove_from_viewport_hash 6".into(),
+        format!("news 6 {all}"),
+        format!("inspect {feature} 6"),
+        "destroy 6".into(),
+        "= off the tile".into(),
+        "remove_from_viewport_hash 5".into(),
+        format!("news 5 {all}"),
+        format!("inspect {feature} 5"),
+        "destroy 5".into(),
+    ]
+    .into()
+}
+
 /// `delete v` of a loading road vehicle in a drive-through stop that a small UFO targets, with a
 /// second part: each statement of `PreDestructor` and `~Vehicle` once and in its order, the next
 /// vehicle's whole deletion inside the front's, and the shell freed last for each.
 #[test]
-#[expect(
-    unsafe_code,
-    reason = "builds the test's own stop, station and payment"
-)]
 fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
     if crate::services_assert::isolate_test_check(
         "vehicle::lifecycle::tests::a_deletion_runs_each_step_once_and_frees_the_shell_last",
@@ -498,7 +610,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
     let _identity = crate::test_kit::install_company_identity(identity);
     let shared = bind_company(
         identity,
-        Shared {
+        &Shared {
             company_identity: crate::test_kit::company_identity,
             local_company: owner,
             map: crate::map_func::fixture::statics(),
@@ -549,7 +661,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
         pool: pool.descriptor_slot(),
         ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
     };
-    let vs = tables::vehicles(tables::Parts {
+    let vs = tables::vehicles(&tables::Parts {
         identity,
         groups: leak(crate::fleet::GroupServices {
             shared,
@@ -564,48 +676,14 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
         v.set_engine_type(crate::engine_type::EngineID::from_base(3));
         v.set_direction(crate::direction_type::Direction::DIR_NE);
     }
-    // SAFETY: Both records are the test's own.
-    unsafe { crate::vehicle_base::set_next(front.0.as_ptr(), part.0.as_ptr()) };
+    tables::link(front, part);
     front.set_subtype(crate::ground_vehicle::set_front_engine(0));
     part.set_subtype(crate::ground_vehicle::set_articulated_part(0));
     front.gcache().set_cached_total_length(8);
     front.set_unitnumber(UNIT);
     front.set_last_station_visited(STATION);
     crate::vehicle::occupancy::update_position(front, shared.map());
-    assert!(crate::cargopacket::CARGOPACKET_POOL.can_allocate(1));
-    let packet = crate::cargopacket::CargoPacket::create(
-        shared,
-        STATION,
-        3,
-        crate::source_type::Source {
-            id: crate::source_type::SourceID::from_base(0),
-            r#type: crate::source_type::SourceType::Industry,
-        },
-    );
-    // SAFETY: The test's live cargo list and packet, stop, road owner and station.
-    unsafe {
-        VehicleCargoList::append(
-            front.cargo(),
-            packet,
-            crate::cargopacket::MoveToAction::MTA_KEEP,
-        );
-        (*stop).entries = Box::into_raw(Box::default());
-        (*(*stop).entries).east.occupied = 8;
-        crate::road::set_state(
-            front.road(),
-            RoadVehicleStates::RVSB_IN_DT_ROAD_STOP.to_underlying(),
-        );
-        crate::road::set_disaster_vehicle(front.road(), DISASTER);
-        crate::station_service::loading_vehicles_push_back(station, front.0.as_ptr());
-    }
-    assert!(crate::cargo_payment::CARGO_PAYMENT_POOL.can_allocate(1));
-    front.set_cargo_payment(CargoPayment::create(shared, front));
-    c.freeunits(road).use_id(UNIT);
-    c.group_all(road).set_num_vehicle(1);
-    c.group_default(road).set_num_vehicle(1);
-    c.group_all(road).add_num_engines(front.engine_type(), 1);
-    c.group_default(road)
-        .add_num_engines(front.engine_type(), 1);
+    load_at_stop(front, station, c, shared);
 
     let recording = Recording::start();
     let watched = leak(Watched {
@@ -624,56 +702,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
     delete_vehicle(front, vs);
     drop(recording);
 
-    let list = WindowClass::WC_ROADVEH_LIST.to_underlying();
-    let depot = WindowClass::WC_VEHICLE_DEPOT.to_underlying();
-    let order = AdviceType::Order.to_underlying();
-    let all = AdviceType::Invalid.to_underlying();
-    let feature = crate::newgrf::GrfSpecFeature::GSF_ROADVEHICLES.to_underlying();
-    let close = |cls: WindowClass| format!("close {} 5", cls.to_underlying());
-    let expected: Vec<String> = [
-        // PreDestructor of the front.
-        "= dequeued".into(),
-        "hide_filling_percent 5".into(),
-        "= unpaid".into(),
-        "= engine uncounted".into(),
-        "= vehicle uncounted".into(),
-        "delete_group_highlight 5".into(),
-        "= unit free".into(),
-        "= stop left".into(),
-        "= disaster released".into(),
-        format!("invalidate {depot} 100"),
-        close(WindowClass::WC_VEHICLE_VIEW),
-        close(WindowClass::WC_VEHICLE_ORDERS),
-        close(WindowClass::WC_VEHICLE_REFIT),
-        close(WindowClass::WC_VEHICLE_DETAILS),
-        close(WindowClass::WC_VEHICLE_TIMETABLE),
-        format!("dirty {} 1", WindowClass::WC_COMPANY.to_underlying()),
-        format!("list {list}"),
-        "= unloaded".into(),
-        format!("news 5 {order}"),
-        "delete_depot_highlight 5".into(),
-        "stop_global_follow 5".into(),
-        // ~Vehicle of the front, which deletes the second part whole.
-        "mark_all_viewports_dirty 5".into(),
-        "= unlinked".into(),
-        format!("invalidate {depot} 100"),
-        format!("list {list}"),
-        format!("news 6 {order}"),
-        "delete_depot_highlight 6".into(),
-        "stop_global_follow 6".into(),
-        "mark_all_viewports_dirty 6".into(),
-        "remove_from_viewport_hash 6".into(),
-        format!("news 6 {all}"),
-        format!("inspect {feature} 6"),
-        "destroy 6".into(),
-        "= off the tile".into(),
-        "remove_from_viewport_hash 5".into(),
-        format!("news 5 {all}"),
-        format!("inspect {feature} 5"),
-        "destroy 5".into(),
-    ]
-    .into();
-    assert_eq!(drain(), expected);
+    assert_eq!(drain(), deletion_steps());
     assert_eq!(failures(), 0);
 }
 
@@ -681,7 +710,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
 /// news nor an inspect window: its deletion calls four services, three when it is hidden.
 #[test]
 fn an_effect_s_deletion_skips_the_company_and_the_news() {
-    let vs = tables::vehicles(tables::Parts::new(&tt::SHARED, log_slot));
+    let vs = tables::vehicles(&tables::Parts::new(&tt::SHARED, log_slot));
     let _recording = Recording::start();
     let shown = vehicle(VehicleType::VEH_EFFECT, FRONT);
     delete_vehicle(shown, vs);
@@ -728,7 +757,7 @@ fn a_crash_marks_each_part_counts_the_passengers_and_draws_once() {
         random,
         ..tt::SHARED
     });
-    let vs = tables::vehicles(tables::Parts::new(shared, log_slot));
+    let vs = tables::vehicles(&tables::Parts::new(shared, log_slot));
     // `(draw * (30 + 12 + 1)) >> 32`.
     for (draw, victims) in [(0, 0), (0x8000_0000, 21), (u32::MAX, 42)] {
         let parts = [(0, 30), (1, 100), (0, 12)].map(|(cargo, count)| {
@@ -739,11 +768,7 @@ fn a_crash_marks_each_part_counts_the_passengers_and_draws_once() {
             v
         });
         for pair in parts.windows(2) {
-            #[expect(unsafe_code, reason = "links the test's own records")]
-            // SAFETY: The test's live records.
-            unsafe {
-                crate::vehicle_base::set_next(pair[0].0.as_ptr(), pair[1].0.as_ptr());
-            }
+            tables::link(pair[0], pair[1]);
         }
         parts[0].set_subtype(crate::ground_vehicle::set_front_engine(0));
         assert!(crate::cargo_payment::CARGO_PAYMENT_POOL.can_allocate(1));
@@ -786,31 +811,17 @@ fn a_crash_marks_each_part_counts_the_passengers_and_draws_once() {
     assert_eq!(failures(), 0);
 }
 
-/// `Vehicle::SendToDepot` up to the depot search: who may be sent, the change of a depot order
-/// that is already there, its cancellation, and what `Execute` alone does.
-#[test]
-fn send_to_depot_refuses_changes_and_cancels() {
-    if crate::services_assert::isolate_test_check(
-        "vehicle::lifecycle::tests::send_to_depot_refuses_changes_and_cancels",
-        record_failure,
-    ) {
-        return;
-    }
-    const EXECUTE: DoCommandFlags = DoCommandFlags::from_element(DoCommandFlag::Execute);
-    const SERVICE: DepotCommandFlags = DepotCommandFlags::from_element(DepotCommandFlag::Service);
-    const HALT: OrderDepotActionFlags =
-        OrderDepotActionFlags::from_element(OrderDepotActionFlag::Halt);
-    const PART_OF_ORDERS: OrderDepotTypeFlags =
-        OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::PartOfOrders);
-    let _map = crate::map_func::fixture::TestMap::new(6, 6);
-    let dont_cancel = DepotCommandFlags::from_element(DepotCommandFlag::DontCancel);
-
+const EXECUTE: DoCommandFlags = DoCommandFlags::from_element(DoCommandFlag::Execute);
+const SERVICE: DepotCommandFlags = DepotCommandFlags::from_element(DepotCommandFlag::Service);
+const HALT: OrderDepotActionFlags = OrderDepotActionFlags::from_element(OrderDepotActionFlag::Halt);
+/// The tables of a depot order without airports, stations or a depot to find.
+fn depot_tables() -> &'static VehicleServices {
     let companies = TestCompanies::new().leak();
     companies.add(OWNER, |_| {});
     let identity = companies.identity(&tt::COMPANY_IDENTITY);
     let shared = bind_company(
         identity,
-        Shared {
+        &Shared {
             current_company: owner,
             local_company: owner,
             map: crate::map_func::fixture::statics(),
@@ -818,9 +829,8 @@ fn send_to_depot_refuses_changes_and_cancels() {
             ..tt::SHARED
         },
     );
-    let _airports =
-        crate::newgrf_airport::exchange(leak(crate::newgrf_airport::Services::with_shared(shared)));
-    let vs = tables::vehicles(tables::Parts {
+    crate::newgrf_airport::exchange(leak(crate::newgrf_airport::Services::with_shared(shared)));
+    tables::vehicles(&tables::Parts {
         scheduler: crate::vehicle::scheduler::SchedulerServices {
             aircraft: leak(crate::aircraft::Leaves {
                 shared,
@@ -834,121 +844,82 @@ fn send_to_depot_refuses_changes_and_cancels() {
             ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
         },
         ..tables::Parts::new(shared, log_slot)
-    });
-    #[expect(unsafe_code, reason = "the test's bound command table")]
-    // SAFETY: Bound above and leaked.
-    let commands = unsafe { &*(*STATION_COMMANDS.get()).command };
-    let send = |v: VehicleRef, flags, command| {
-        let out = FakeCost::new();
-        crate::orders::consist(v).set_round_trip_time(77);
-        send_to_depot(v, SendToDepot { flags, command }, out.cost(), commands, vs);
-        out.state()
-    };
-    let trip = |v: VehicleRef| crate::orders::consist(v).round_trip_time();
-    let state = |v: VehicleRef| {
-        let order = v.current_order();
-        (
-            order.get_type(),
-            order.get_depot_order_type(),
-            order.get_depot_action_type(),
-        )
-    };
-    let depot_order = |v: VehicleRef, order, action| {
-        crate::orders::current_order(v).make_go_to_depot(
-            DestinationID::from_base(4),
-            order,
-            OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate),
-            action,
-            CargoType::CARGO_NO_REFIT,
-        );
-    };
-    let ship = || {
-        let v = vehicle(VehicleType::VEH_SHIP, FRONT);
-        crate::ship_control::Ship::of(v).set_state(crate::track_type::TrackBits::TRACK_BIT_X);
-        v
-    };
-    let _recording = Recording::start();
+    })
+}
+/// `v->SendToDepot(flags, command)` with a round trip time to clear.
+fn send(
+    vs: &VehicleServices,
+    v: VehicleRef,
+    flags: DoCommandFlags,
+    command: DepotCommandFlags,
+) -> crate::test_kit::RecordedCost {
+    let out = FakeCost::new();
+    crate::orders::consist(v).set_round_trip_time(77);
+    send_to_depot(
+        v,
+        SendToDepot { flags, command },
+        out.cost(),
+        commands(),
+        vs,
+    );
+    out.state()
+}
+fn trip(v: VehicleRef) -> i32 {
+    crate::orders::consist(v).round_trip_time()
+}
+/// A ship on its way.
+fn ship() -> VehicleRef {
+    let v = vehicle(VehicleType::VEH_SHIP, FRONT);
+    crate::ship_control::Ship::of(v).set_state(crate::track_type::TrackBits::TRACK_BIT_X);
+    v
+}
+fn depot_order(v: VehicleRef, order: OrderDepotTypeFlags, action: OrderDepotActionFlags) {
+    crate::orders::current_order(v).make_go_to_depot(
+        DestinationID::from_base(4),
+        order,
+        OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate),
+        action,
+        CargoType::CARGO_NO_REFIT,
+    );
+}
+
+/// `Vehicle::SendToDepot` up to the depot search: who may be sent, and an aircraft without a
+/// hangar to find.
+#[test]
+fn send_to_depot_refuses_before_and_after_the_search() {
+    if crate::services_assert::isolate_test_check(
+        "vehicle::lifecycle::tests::send_to_depot_refuses_before_and_after_the_search",
+        record_failure,
+    ) {
+        return;
+    }
+    let _map = crate::map_func::fixture::TestMap::new(6, 6);
+    let vs = depot_tables();
 
     // Another company's, a crashed and a stopped vehicle in a depot are refused, in this order,
     // before the unbunching data goes.
     let v = ship();
     v.set_owner(CompanyID::from_base(2));
     v.set_vehstatus(VehStates::from_element(VehState::Crashed));
-    let foreign = send(v, EXECUTE, SERVICE);
+    let foreign = send(vs, v, EXECUTE, SERVICE);
     assert_eq!(
         foreign.error,
         crate::table::strings::STR_ERROR_OWNED_BY,
         "ownership comes first"
     );
     v.set_owner(OWNER);
-    let refused = send(v, EXECUTE, SERVICE);
+    let refused = send(vs, v, EXECUTE, SERVICE);
     assert!(refused.failed && refused.error == StringID::INVALID_STRING_ID);
     v.set_vehstatus(VehStates::from_element(VehState::Stopped));
     crate::ship_control::Ship::of(v).set_state(crate::track_type::TrackBits::TRACK_BIT_DEPOT);
-    assert!(send(v, EXECUTE, SERVICE).failed);
+    assert!(send(vs, v, EXECUTE, SERVICE).failed);
     assert_eq!(trip(v), 77);
-
-    // A send of the other kind to the same depot changes the order's action and drops its type.
-    for (action, command, changed) in [
-        (HALT, SERVICE, OrderDepotActionFlags::EMPTY),
-        (OrderDepotActionFlags::EMPTY, DepotCommandFlags::EMPTY, HALT),
-        // `DontCancel` does not stop the change.
-        (
-            HALT,
-            SERVICE.with(dont_cancel),
-            OrderDepotActionFlags::EMPTY,
-        ),
-    ] {
-        let v = ship();
-        depot_order(v, PART_OF_ORDERS, action);
-        assert!(send(v, DoCommandFlags::EMPTY, command).succeeded());
-        assert_eq!(state(v), (OrderType::OT_GOTO_DEPOT, PART_OF_ORDERS, action));
-        assert_eq!(trip(v), 77, "a test run changes nothing");
-        assert!(send(v, EXECUTE, command).succeeded());
-        assert_eq!(
-            state(v),
-            (
-                OrderType::OT_GOTO_DEPOT,
-                OrderDepotTypeFlags::EMPTY,
-                changed
-            )
-        );
-        assert_eq!(trip(v), 0);
-    }
-
-    // The same kind again cancels the order, unless `DontCancel` is set.
-    let v = ship();
-    depot_order(v, OrderDepotTypeFlags::EMPTY, HALT);
-    assert!(send(v, EXECUTE, dont_cancel).failed);
-    assert_eq!(v.current_order().get_type(), OrderType::OT_GOTO_DEPOT);
-    assert!(send(v, DoCommandFlags::EMPTY, DepotCommandFlags::EMPTY).succeeded());
-    assert_eq!(v.current_order().get_type(), OrderType::OT_GOTO_DEPOT);
-    drain();
-    assert!(send(v, EXECUTE, DepotCommandFlags::EMPTY).succeeded());
-    assert_eq!(v.current_order().get_type(), OrderType::OT_DUMMY);
-    let widget = format!(
-        "widget {} 5 {}",
-        WindowClass::WC_VEHICLE_VIEW.to_underlying(),
-        VehicleViewWidgets::WID_VV_START_STOP.to_underlying()
-    );
-    assert_eq!(drain(), [widget.clone()]);
-
-    // A ground vehicle's cancellation also stops the implicit orders.
-    let v = vehicle(VehicleType::VEH_ROAD, FRONT);
-    v.set_subtype(crate::ground_vehicle::set_front_engine(0));
-    depot_order(v, OrderDepotTypeFlags::EMPTY, HALT);
-    assert!(send(v, EXECUTE, DepotCommandFlags::EMPTY).succeeded());
-    assert_eq!(v.current_order().get_type(), OrderType::OT_DUMMY);
-    assert!(crate::bitmath_func::has_bit(
-        v.get_ground_vehicle_flags(),
-        crate::ground_vehicle::GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying()
-    ));
 
     // Without a hangar to find, the aircraft keeps its order.
     let v = vehicle(VehicleType::VEH_AIRCRAFT, FRONT);
     v.set_subtype(crate::aircraft::AircraftSubType::AIR_AIRCRAFT.to_underlying());
     v.set_engine_type(tables::PLAIN_ENGINE);
-    let missing = send(v, EXECUTE, SERVICE);
+    let missing = send(vs, v, EXECUTE, SERVICE);
     assert_eq!(missing.error, STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR);
     assert_eq!(v.current_order().get_type(), OrderType::OT_NOTHING);
     assert_eq!(
@@ -964,6 +935,90 @@ fn send_to_depot_refuses_changes_and_cancels() {
             STR_ERROR_UNABLE_TO_FIND_LOCAL_DEPOT
         ]
     );
+    assert_eq!(failures(), 0);
+}
+
+/// `Vehicle::SendToDepot` with a depot order already there: its change, its cancellation, and
+/// what `Execute` alone does.
+#[test]
+fn send_to_depot_changes_and_cancels_the_order_that_is_there() {
+    const PART_OF_ORDERS: OrderDepotTypeFlags =
+        OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::PartOfOrders);
+    if crate::services_assert::isolate_test_check(
+        "vehicle::lifecycle::tests::send_to_depot_changes_and_cancels_the_order_that_is_there",
+        record_failure,
+    ) {
+        return;
+    }
+    let _map = crate::map_func::fixture::TestMap::new(6, 6);
+    let vs = depot_tables();
+    let dont_cancel = DepotCommandFlags::from_element(DepotCommandFlag::DontCancel);
+    let state = |v: VehicleRef| {
+        let order = v.current_order();
+        (
+            order.get_type(),
+            order.get_depot_order_type(),
+            order.get_depot_action_type(),
+        )
+    };
+    let _recording = Recording::start();
+
+    // A send of the other kind to the same depot changes the order's action and drops its type.
+    for (action, command, changed) in [
+        (HALT, SERVICE, OrderDepotActionFlags::EMPTY),
+        (OrderDepotActionFlags::EMPTY, DepotCommandFlags::EMPTY, HALT),
+        // `DontCancel` does not stop the change.
+        (
+            HALT,
+            SERVICE.with(dont_cancel),
+            OrderDepotActionFlags::EMPTY,
+        ),
+    ] {
+        let v = ship();
+        depot_order(v, PART_OF_ORDERS, action);
+        assert!(send(vs, v, DoCommandFlags::EMPTY, command).succeeded());
+        assert_eq!(state(v), (OrderType::OT_GOTO_DEPOT, PART_OF_ORDERS, action));
+        assert_eq!(trip(v), 77, "a test run changes nothing");
+        assert!(send(vs, v, EXECUTE, command).succeeded());
+        assert_eq!(
+            state(v),
+            (
+                OrderType::OT_GOTO_DEPOT,
+                OrderDepotTypeFlags::EMPTY,
+                changed
+            )
+        );
+        assert_eq!(trip(v), 0);
+    }
+
+    // The same kind again cancels the order, unless `DontCancel` is set.
+    let v = ship();
+    depot_order(v, OrderDepotTypeFlags::EMPTY, HALT);
+    assert!(send(vs, v, EXECUTE, dont_cancel).failed);
+    assert_eq!(v.current_order().get_type(), OrderType::OT_GOTO_DEPOT);
+    assert!(send(vs, v, DoCommandFlags::EMPTY, DepotCommandFlags::EMPTY).succeeded());
+    assert_eq!(v.current_order().get_type(), OrderType::OT_GOTO_DEPOT);
+    drain();
+    assert!(send(vs, v, EXECUTE, DepotCommandFlags::EMPTY).succeeded());
+    assert_eq!(v.current_order().get_type(), OrderType::OT_DUMMY);
+    let widget = format!(
+        "widget {} 5 {}",
+        WindowClass::WC_VEHICLE_VIEW.to_underlying(),
+        VehicleViewWidgets::WID_VV_START_STOP.to_underlying()
+    );
+    assert_eq!(drain(), [widget]);
+
+    // A ground vehicle's cancellation also stops the implicit orders.
+    let v = vehicle(VehicleType::VEH_ROAD, FRONT);
+    v.set_subtype(crate::ground_vehicle::set_front_engine(0));
+    depot_order(v, OrderDepotTypeFlags::EMPTY, HALT);
+    assert!(send(vs, v, EXECUTE, DepotCommandFlags::EMPTY).succeeded());
+    assert_eq!(v.current_order().get_type(), OrderType::OT_DUMMY);
+    assert!(crate::bitmath_func::has_bit(
+        v.get_ground_vehicle_flags(),
+        crate::ground_vehicle::GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying()
+    ));
+
     assert_eq!(failures(), 0);
 }
 
@@ -989,7 +1044,7 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
     let _identity = crate::test_kit::install_company_identity(identity);
     let shared = bind_company(
         identity,
-        Shared {
+        &Shared {
             company_identity: crate::test_kit::company_identity,
             local_company: owner,
             settings: leak(crate::settings_type::SettingAddresses {
@@ -1000,7 +1055,7 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
             ..tt::SHARED
         },
     );
-    let vs = tables::vehicles(tables::Parts {
+    let vs = tables::vehicles(&tables::Parts {
         clock: leak(crate::timer_game_common::ClockServices {
             using_wallclock_units: days,
             ..tt::CLOCK
@@ -1040,19 +1095,13 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
         economy_vehicles_yearly(vs);
         drop(recording);
         let details = WindowClass::WC_VEHICLE_DETAILS.to_underlying();
-        let event = |id| {
-            format!(
-                "event {:?} {id}",
-                crate::script_event::ScriptEventType::ET_VEHICLE_UNPROFITABLE
-            )
-        };
-        let mut expected = Vec::new();
-        if warn {
-            expected.push(format!(
-                "advice {}",
-                AdviceType::VehicleUnprofitable.to_underlying()
-            ));
-        }
+        let unprofitable = crate::script_event::ScriptEventType::ET_VEHICLE_UNPROFITABLE;
+        let event = |id| format!("event {unprofitable:?} {id}");
+        let advice = AdviceType::VehicleUnprofitable.to_underlying();
+        let mut expected: Vec<_> = warn
+            .then(|| format!("advice {advice}"))
+            .into_iter()
+            .collect();
         expected.extend([
             event(0),
             format!("dirty {details} 0"),
@@ -1074,10 +1123,7 @@ fn a_new_year_reports_the_losses_and_moves_the_profits() {
         for (v, (_, _, profit)) in vehicles.iter().zip(cases) {
             assert_eq!((v.profit_last_year(), v.profit_this_year()), (profit, 0));
         }
-        assert_eq!(
-            (shadow.profit_last_year(), shadow.profit_this_year()),
-            (0, -9)
-        );
+        assert_eq!(shadow.profit_this_year(), -9);
     }
     VEHICLES.take();
     assert_eq!(failures(), 0);

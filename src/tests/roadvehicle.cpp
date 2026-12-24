@@ -214,10 +214,10 @@ TEST_CASE("NewGRF cache - invalidation and indexed reuse")
 	auto *effect = new Vehicle(VEH_EFFECT);
 	id = effect->index;
 	check(effect);
-	DeleteVehicle(effect);
+	openttd_rust_vehicle_delete(effect->record, &GetRustVehicleServices());
 	effect = new (id) Vehicle(VEH_EFFECT);
 	check(effect);
-	DeleteVehicle(effect);
+	openttd_rust_vehicle_delete(effect->record, &GetRustVehicleServices());
 }
 TEST_CASE("Road tick prologue - actual scalar places and nonfront entry")
 {

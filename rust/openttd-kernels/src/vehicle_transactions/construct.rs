@@ -6,12 +6,14 @@
 use super::{articulated, build};
 use crate::aircraft::AircraftSubType;
 use crate::airport::AirportMovementStates;
+use crate::base_consist::VehicleFlag;
 use crate::base_station_base::Station;
 use crate::cargo_type::is_valid_cargo_type;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::engine::Lifecycle;
-use crate::engine_type::{AircraftSubTypeBits, EngineID};
+use crate::engine_type::{AircraftSubTypeBits, EngineFlag, EngineID};
+use crate::roadveh::RoadVehicleStates;
 use crate::services::{ByteSpan, CommandCost};
 use crate::services_assert::native_assert;
 use crate::station_type::StationID;
@@ -19,7 +21,7 @@ use crate::table::strings::STR_ERROR_DEPOT_WRONG_DEPOT_TYPE;
 use crate::tile_type::{TILE_SIZE, TileIndex};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::{VehState, VehStates};
-use crate::vehicle_type::VehicleType;
+use crate::vehicle_type::{VEHICLE_LENGTH, VehicleType};
 
 const HRS_ROTOR_STOPPED: u8 = 0;
 
@@ -80,12 +82,9 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     v.set_y_pos(y);
     v.set_z_pos(crate::movement::get_slope_pixel_z(b.shared, x, y, true));
 
-    unsafe {
-        crate::road::set_state(
-            v.road(),
-            crate::roadveh::RoadVehicleStates::RVSB_IN_DEPOT.to_underlying(),
-        );
-    }
+    let road = v.road();
+    // SAFETY: The new road vehicle's live owner.
+    unsafe { crate::road::set_state(road, RoadVehicleStates::RVSB_IN_DEPOT.to_underlying()) };
     v.set_vehstatus(
         VehStates::from_element(VehState::Hidden)
             .with(VehStates::from_element(VehState::Stopped))
@@ -115,19 +114,14 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     v.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
     v.set_random_bits(b.shared.random() as u16);
     v.set_subtype(crate::ground_vehicle::set_front_engine(v.subtype()));
-    let road = v.road();
     // SAFETY: The new road vehicle's live owner.
     unsafe {
         crate::road::set_roadtype(road, rt);
         crate::road::set_compatible_roadtypes(road, powered_roadtypes);
     }
-    v.gcache()
-        .set_cached_veh_length(crate::vehicle_type::VEHICLE_LENGTH as u8);
-    if engine
-        .flags()
-        .test(crate::engine_type::EngineFlag::ExclusivePreview)
-    {
-        v.set_vehicle_flag(crate::base_consist::VehicleFlag::BuiltAsPrototype, true);
+    v.gcache().set_cached_veh_length(VEHICLE_LENGTH as u8);
+    if engine.flags().test(EngineFlag::ExclusivePreview) {
+        v.set_vehicle_flag(VehicleFlag::BuiltAsPrototype, true);
     }
     v.set_service_interval_is_percent(b.interval_is_percent(company));
     unsafe { articulated::add_articulated_parts(a, v) };
@@ -294,11 +288,8 @@ pub(crate) unsafe fn cmd_build_aircraft(
     u.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
     v.set_random_bits(b.shared.random() as u16);
     u.set_random_bits(b.shared.random() as u16);
-    if engine
-        .flags()
-        .test(crate::engine_type::EngineFlag::ExclusivePreview)
-    {
-        v.set_vehicle_flag(crate::base_consist::VehicleFlag::BuiltAsPrototype, true);
+    if engine.flags().test(EngineFlag::ExclusivePreview) {
+        v.set_vehicle_flag(VehicleFlag::BuiltAsPrototype, true);
     }
     v.set_service_interval_is_percent(b.interval_is_percent(company));
     crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);

@@ -1,0 +1,14 @@
+[
+  {
+    "added": {
+      "abi-record-setting_addresses.h": 1,
+      "abi-record-vehicle.h": 6
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Leaving the deletion, the depot highlights, the viewport hash removal and the yearly loss warning in C++ behind the slots and exports this change deletes, or hand-written C++ declarations of them.",
+    "kind": "growth",
+    "reason": "Rust deletes a vehicle, so the base vehicle table names the C++ presentation steps of the deletion (viewport, depot and group highlights, viewport hash, followed vehicle) and the one shell allocator; the yearly timer reads vehicle_income_warn in place. These replace eight slots and the C++ bodies.",
+    "retirement_condition": "When the shells, the viewport and the vehicle windows are Rust's.",
+    "retiring_owner": "#656 PR 5b (the shells and the pool); phase 5 (the viewport and the vehicle windows); #634 for the setting address"
+  }
+]

@@ -393,7 +393,7 @@ mod controller {
         BUS.set(true);
         crate::window_func::testing::take();
         let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
-            vehicle: tables::vehicles(tables::Parts::new(
+            vehicle: tables::vehicles(&tables::Parts::new(
                 Box::leak(Box::new(crate::services::Services {
                     random: tables::random_max,
                     ..SHARED

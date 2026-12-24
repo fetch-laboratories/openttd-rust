@@ -69,7 +69,7 @@ TEST_CASE("Vehicle pool - native owner record publication and retirement")
 	_vehicle_pool.BindRecord(id.base(), nullptr, &unrelated);
 	_vehicle_pool.RetireRecord(id.base(), nullptr, shell->record);
 	CHECK(_vehicle_pool.descriptor->slots[id.base()].record == shell->record);
-	DeleteVehicle(shell);
+	openttd_rust_vehicle_delete(shell->record, &GetRustVehicleServices());
 	CHECK(_vehicle_pool.descriptor->slots[id.base()].shell == nullptr);
 	CHECK(_vehicle_pool.descriptor->slots[id.base()].record == nullptr);
 	CHECK(_vehicle_pool.descriptor->items == 0);
@@ -102,7 +102,7 @@ TEST_CASE("Vehicle records - distinct native shells and inline scalar aliases")
 	CHECK(record->direction == DIR_NE);
 	/* A road vehicle's deletion updates its company, which this base shell has none of. */
 	v->SetType(VEH_EFFECT);
-	DeleteVehicle(v);
+	openttd_rust_vehicle_delete(v->record, &GetRustVehicleServices());
 }
 /* The session tick reaches a real pooled vehicle through the production scheduler table and
  * its Rust dispatch: a hidden non-front road part's tick counts its tick and its post-Tick
@@ -232,5 +232,5 @@ TEST_CASE("Vehicle occupancy - native tile links and copied cursors")
 	CHECK(*it == a); CHECK(it == copy);
 	ResetVehicleHash();
 	/* As above: these base shells have no company. */
-	for (Vehicle *v : {b, a}) { v->SetType(VEH_EFFECT); DeleteVehicle(v); }
+	for (Vehicle *v : {b, a}) { v->SetType(VEH_EFFECT); openttd_rust_vehicle_delete(v->record, &GetRustVehicleServices()); }
 }

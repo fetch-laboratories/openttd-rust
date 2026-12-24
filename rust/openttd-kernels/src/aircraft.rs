@@ -2090,8 +2090,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `Aircraft::MarkDirty`.
     fn mark_dirty(&self, v: Vehicle) {
         v.base().set_colourmap(crate::sprites::PAL_NONE);
+        // SAFETY: The live aircraft and the process-lifetime table.
         Self::call(|| unsafe { (self.leaves.viewport)(v) });
         if v.base().subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
+            // SAFETY: The live aircraft and the process-lifetime table.
             Self::call(|| unsafe { (self.leaves.rotor_image)(v) });
         }
     }

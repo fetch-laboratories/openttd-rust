@@ -139,7 +139,7 @@ static bool TickEffect(EffectVehicle *v)
 {
 	OpenTTDVehicle *record = RustVehicle(v);
 	if (openttd_rust_effect_run(v->Record().effect, record, &GetRustVehicleServices(), &GetRustSharedServices()) != 0) return true;
-	DeleteVehicle(v);
+	openttd_rust_vehicle_delete(v->record, &GetRustVehicleServices());
 	return false;
 }
 

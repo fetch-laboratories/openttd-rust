@@ -408,15 +408,6 @@ Vehicle::~Vehicle()
 	if (CleaningPool()) this->GetCargo().OnCleanPool();
 }
 
-/**
- * Delete a vehicle and the vehicles after it in its chain.
- * @param v The vehicle, whose class belongs to its record's type.
- */
-void DeleteVehicle(Vehicle *v)
-{
-	openttd_rust_vehicle_delete(v->record, &GetRustVehicleServices());
-}
-
 /** The end of a deletion: free the shell, and with it the record. */
 void RustVehicleDestroy(OpenTTDVehicle *v) noexcept
 {

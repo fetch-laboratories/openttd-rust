@@ -474,7 +474,7 @@ mod bodies {
             ..SHARED
         }));
         Box::leak(Box::new(crate::ground_vehicle::Services {
-            vehicle: tables::vehicles(tables::Parts::new(shared, slot)),
+            vehicle: tables::vehicles(&tables::Parts::new(shared, slot)),
             ..GROUND_VEHICLE
         }))
     }

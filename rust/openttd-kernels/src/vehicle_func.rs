@@ -403,6 +403,7 @@ mod tests {
     use super::*;
     use crate::settings_type::SettingAddresses;
     use crate::test_kit::{TestCompanies, company_identity, install_company_identity, leak};
+    use crate::vehicle::lifecycle::tests::tables;
 
     /// `GetFreeUnitNumber`: each type has its own limit, count and numbers. A company below the
     /// limit gets its lowest free number and one at the limit `UINT16_MAX`, though a number is
@@ -524,20 +525,34 @@ mod tests {
         v
     }
 
-    /// `GetVehicleCannotUseStationReason`: a road vehicle's error starts from its kind of stop,
-    /// an articulated one in a bay it could drive to takes the bay error, which no later stop
-    /// replaces, and any other stop it has no road for takes the road type error; an aircraft's
-    /// tells a missing airport from one its kind cannot use.
+    /// A leaked line of stops at `tiles`.
+    fn stops(tiles: &[TileIndex]) -> *mut crate::roadstop_base::RoadStop {
+        tiles
+            .iter()
+            .rev()
+            .fold(std::ptr::null_mut(), |next, &tile| {
+                let stop = Box::into_raw(Box::new(crate::roadstop_base::RoadStop::new(
+                    crate::station_type::RoadStopID::from_base(0),
+                    tile,
+                )));
+                crate::road_stop::set_next(stop, next);
+                stop
+            })
+    }
+
+    /// `GetVehicleCannotUseStationReason` of a road vehicle: the error starts from its kind of
+    /// stop, an articulated one in a bay it could drive to takes the bay error, which no later
+    /// stop replaces, and any other stop it has no road for takes the road type error.
     #[test]
-    fn the_reason_names_the_first_obstacle_of_each_type() {
+    fn a_road_vehicle_s_reason_is_its_first_obstacle_at_the_stops() {
         if crate::services_assert::isolate_test_check(
-            "vehicle_func::tests::the_reason_names_the_first_obstacle_of_each_type",
+            "vehicle_func::tests::a_road_vehicle_s_reason_is_its_first_obstacle_at_the_stops",
             failed,
         ) {
             return;
         }
         classify_road_types();
-        let _cargo = crate::vehicle::lifecycle::tests::tables::passengers_and_mail();
+        let _cargo = tables::passengers_and_mail();
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         // A bay and a drive-through, each of road type 0 without tram rails (63).
         let (bay, through) = (TileIndex::from_base(100), TileIndex::from_base(101));
@@ -554,66 +569,12 @@ mod tests {
             map.set_m4(tile, 0);
             map.set_m8(tile, 63 << 6);
         }
-        let mut engine = Box::new(crate::engine::Lifecycle::default());
-        engine.r#type = VehicleType::VEH_AIRCRAFT;
-        engine.vehicle_info_type = VehicleType::VEH_AIRCRAFT;
-        engine.vehicle_info = crate::engine::records::VehicleInfo {
-            aircraft: crate::engine::records::AircraftVehicleInfo::default(),
-        };
-        let engine = Box::into_raw(engine);
-        let shared = leak(crate::services::Services {
+        let s = crate::newgrf_airport::Services::with_shared(leak(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             road_stops,
             ..crate::test_tables::SHARED
-        });
-        NEWGRF.set(leak(crate::newgrf_vehicle::TEST_TABLE.with_capabilities(
-            leak(
-                crate::engine_capabilities::test_table_with_shared(shared).with_pool(
-                    crate::test_kit::TestEngines::one(EngineID::from_base(0), engine),
-                ),
-            ),
-        )));
-        let mut s = crate::newgrf_airport::Services::with_shared(shared);
-        s.vehicles = leak(crate::vehicle::VehicleServices {
-            newgrf,
-            ..crate::test_tables::VEHICLE
-        });
-        let (_, st) = crate::test_kit::TestStations::one(
-            crate::station_type::StationID::from_base(7),
-            |_| (),
-        );
-        let reason = |v| get_vehicle_cannot_use_station_reason(v, st, &s);
-        let of = |kind| {
-            let v = VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
-                std::ptr::null_mut(),
-                kind,
-            ));
-            v.set_engine_type(EngineID::from_base(0));
-            v
-        };
-        let stops = |tiles: &[TileIndex]| {
-            tiles
-                .iter()
-                .rev()
-                .fold(std::ptr::null_mut(), |next, &tile| {
-                    let stop = Box::into_raw(Box::new(crate::roadstop_base::RoadStop::new(
-                        crate::station_type::RoadStopID::from_base(0),
-                        tile,
-                    )));
-                    crate::road_stop::set_next(stop, next);
-                    stop
-                })
-        };
-
-        assert_eq!(
-            reason(of(VehicleType::VEH_TRAIN)),
-            STR_ERROR_NO_RAIL_STATION
-        );
-        assert_eq!(reason(of(VehicleType::VEH_SHIP)), STR_ERROR_NO_DOCK);
-        assert_eq!(
-            reason(of(VehicleType::VEH_EFFECT)),
-            StringID::INVALID_STRING_ID
-        );
+        }));
+        let reason = |v| get_vehicle_cannot_use_station_reason(v, std::ptr::null(), &s);
 
         // Without a stop of its kind.
         assert_eq!(reason(road_vehicle(ROAD, 0)), STR_ERROR_NO_BUS_STATION);
@@ -622,11 +583,7 @@ mod tests {
             let v = road_vehicle(roadtype, 0);
             let part = road_vehicle(roadtype, 0);
             part.set_subtype(crate::ground_vehicle::set_articulated_part(0));
-            #[expect(unsafe_code, reason = "links the test's own records")]
-            // SAFETY: Both records are the test's own.
-            unsafe {
-                crate::vehicle_base::set_next(v.0.as_ptr(), part.0.as_ptr());
-            }
+            tables::link(v, part);
             v
         };
         for (tiles, trucks, v, expected) in [
@@ -674,6 +631,55 @@ mod tests {
         assert_eq!(
             reason(articulated(ROAD)),
             STR_ERROR_NO_STOP_ARTICULATED_VEHICLE
+        );
+    }
+
+    /// `GetVehicleCannotUseStationReason` of the other types: an aircraft's tells a missing
+    /// airport from one its kind cannot use.
+    #[test]
+    fn the_other_types_have_one_reason_and_an_aircraft_three() {
+        let mut engine = Box::new(crate::engine::Lifecycle::default());
+        engine.r#type = VehicleType::VEH_AIRCRAFT;
+        engine.vehicle_info_type = VehicleType::VEH_AIRCRAFT;
+        engine.vehicle_info = crate::engine::records::VehicleInfo {
+            aircraft: crate::engine::records::AircraftVehicleInfo::default(),
+        };
+        let engine = Box::into_raw(engine);
+        let shared = &crate::test_tables::SHARED;
+        NEWGRF.set(leak(crate::newgrf_vehicle::TEST_TABLE.with_capabilities(
+            leak(
+                crate::engine_capabilities::test_table_with_shared(shared).with_pool(
+                    crate::test_kit::TestEngines::one(EngineID::from_base(0), engine),
+                ),
+            ),
+        )));
+        let mut s = crate::newgrf_airport::Services::with_shared(shared);
+        s.vehicles = leak(crate::vehicle::VehicleServices {
+            newgrf,
+            ..crate::test_tables::VEHICLE
+        });
+        let (_, st) = crate::test_kit::TestStations::one(
+            crate::station_type::StationID::from_base(7),
+            |_| (),
+        );
+        let reason = |v| get_vehicle_cannot_use_station_reason(v, st, &s);
+        let of = |kind| {
+            let v = VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
+                std::ptr::null_mut(),
+                kind,
+            ));
+            v.set_engine_type(EngineID::from_base(0));
+            v
+        };
+
+        assert_eq!(
+            reason(of(VehicleType::VEH_TRAIN)),
+            STR_ERROR_NO_RAIL_STATION
+        );
+        assert_eq!(reason(of(VehicleType::VEH_SHIP)), STR_ERROR_NO_DOCK);
+        assert_eq!(
+            reason(of(VehicleType::VEH_EFFECT)),
+            StringID::INVALID_STRING_ID
         );
 
         let plane = of(VehicleType::VEH_AIRCRAFT);
@@ -782,12 +788,8 @@ mod tests {
             VehicleType::VEH_SHIP,
         ));
         let truck = road_vehicle(ROAD, 0);
-        #[expect(unsafe_code, reason = "field-sized stores into the test's own records")]
-        // SAFETY: Both records are the test's own.
-        unsafe {
-            (*owned.0.as_ptr()).index = crate::vehicle_type::VehicleID::from_base(1);
-            (*truck.0.as_ptr()).index = crate::vehicle_type::VehicleID::from_base(2);
-        }
+        tables::set_index(owned, crate::vehicle_type::VehicleID::from_base(1));
+        tables::set_index(truck, crate::vehicle_type::VehicleID::from_base(2));
         ALL.set(vec![owned, truck]);
         owned.set_owner(CompanyID::from_base(2));
         truck.set_owner(company);

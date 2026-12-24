@@ -320,8 +320,8 @@ unsafe fn cmd_build_rail_wagon(
         new.set_tile(tile);
 
         let (x_fract, y_fract) = vehicle_initial_fract(dir);
-        let x_pos = (world.dimensions.tile_x(tile) * TILE_SIZE | x_fract).cast_signed();
-        let y_pos = (world.dimensions.tile_y(tile) * TILE_SIZE | y_fract).cast_signed();
+        let x_pos = ((world.dimensions.tile_x(tile) * TILE_SIZE) | x_fract).cast_signed();
+        let y_pos = ((world.dimensions.tile_y(tile) * TILE_SIZE) | y_fract).cast_signed();
 
         new.set_x_pos(x_pos);
         new.set_y_pos(y_pos);

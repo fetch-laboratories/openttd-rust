@@ -17,7 +17,7 @@
 #define FIXTURE_CONSIST(v, field) ((v)->Record().consist->field)
 #define FIXTURE_GET(v, Name, field) ((v)->Get##Name())
 #define FIXTURE_SET(v, Name, field, value) ((v)->Set##Name(value))
-#define FIXTURE_DELETE(v) DeleteVehicle(v)
+#define FIXTURE_DELETE(v) openttd_rust_vehicle_delete((v)->record, &GetRustVehicleServices())
 #define FIXTURE_SET_NEXT(v, next) FixtureSetNext(v, next)
 inline void FixtureSetNext(Vehicle *v, Vehicle *next) { openttd_rust_vehicle_set_next(v->record, next == nullptr ? nullptr : next->record); }
 /** A typed value as the candidate record stores it. */

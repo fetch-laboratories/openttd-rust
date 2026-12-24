@@ -157,7 +157,7 @@ fn pre_destructor(v: VehicleRef, vs: &VehicleServices) {
 
     if v.r#type() == VehicleType::VEH_ROAD && v.is_primary_vehicle() {
         let road = v.road();
-        // SAFETY, for the block: the live road vehicle's owner; each read ends before a call.
+        // SAFETY: The live road vehicle's owner; each read ends before a call.
         unsafe {
             if !v.vehstatus().test(VehState::Crashed)
                 && is_inside_mm(
