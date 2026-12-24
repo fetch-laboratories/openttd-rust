@@ -18,6 +18,7 @@
     clippy::too_many_lines
 )]
 use crate::base_station_base::{self, BaseStation, Station};
+use crate::bridge::get_bridge_spec;
 use crate::company_type::Owner;
 use crate::direction_func::{
     axis_to_diag_dir, change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference,
@@ -1305,9 +1306,9 @@ impl Game<'_> {
             if u.track() == TrackBits::TRACK_BIT_WORMHOLE
                 && !u.vehicle().vehstatus().test(VehState::Hidden)
             {
-                max_speed = max_speed.min(i32::from((self.services.bridge_speed)(
-                    u.vehicle().tile().base(),
-                )));
+                max_speed = max_speed.min(i32::from(
+                    get_bridge_spec(self.world().get_bridge_type(u.vehicle().tile())).speed(),
+                ));
             }
             u = u.next();
         }

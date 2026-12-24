@@ -6,8 +6,8 @@
  */
 
 //! The tunnel and bridge commands of `tunnelbridge_cmd.cpp`, with the tunnel/bridge clear,
-//! owner, terraform and build-above tile procs. The bridge specifications, the map writers
-//! without a Rust port, pools and every `CommandCost` stay native. Nested
+//! owner, terraform and build-above tile procs. The map writers without a
+//! Rust port, pools and every `CommandCost` stay native. Nested
 //! commands run through their Rust owners and may reenter this module. No entry draws
 //! `Random`.
 //!
@@ -15,7 +15,9 @@
 //! game-state mutex; Rust holds no reference to native state across a call, and every
 //! `CommandCost` pointer is a distinct live native object for the synchronous call.
 #![allow(clippy::too_many_lines, reason = "the original's long command bodies")]
-use crate::bridge::{MAX_BRIDGES, calc_bridge_len_cost_factor, get_bridge_foundation};
+use crate::bridge::{
+    MAX_BRIDGES, calc_bridge_len_cost_factor, get_bridge_foundation, get_bridge_spec,
+};
 use crate::bridge_type::{BridgePieces, BridgeType};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -87,16 +89,6 @@ pub(crate) const TUNNEL_VISIBILITY_FRAME: [u8; crate::direction_type::DiagDirect
 /// process-wide atomic.
 static BUILD_TUNNEL_ENDTILE: AtomicU32 = AtomicU32::new(0);
 
-/// `GetBridgeSpec(bridge_type)`'s availability members.
-#[repr(C)]
-pub struct Availability {
-    /// `avail_year`.
-    pub avail_year: i32,
-    /// `min_length`.
-    pub min_length: u8,
-    /// `max_length`.
-    pub max_length: u16,
-}
 /// The native tables and leaves of the tunnel and bridge commands.
 #[repr(C)]
 pub struct TunnelBridgeServices {
@@ -111,8 +103,6 @@ pub struct TunnelBridgeServices {
     /// The water command table, for `CheckBuildAbove_Water`.
     pub water: *const crate::water_cmd::WaterCommandServices,
 
-    /// `GetBridgeSpec(bridge_type)`'s availability members.
-    pub availability: extern "C" fn(u32) -> Availability,
     /// `MakeAqueductBridgeRamp(t, o, d)`.
     pub make_aqueduct: extern "C" fn(u32, u8, DiagDirection),
     /// `MakeRailBridgeRamp(t, o, bridgetype, d, railtype)`.
@@ -123,12 +113,8 @@ pub struct TunnelBridgeServices {
     pub make_road_bridge: extern "C" fn(u32, u8, u8, u8, u32, DiagDirection, RoadType, RoadType),
     /// `MakeRoadTunnel(t, o, d, road_rt, tram_rt)`.
     pub make_road_tunnel: extern "C" fn(u32, u8, DiagDirection, RoadType, RoadType),
-    /// `GetBridgeSpec(bridge_type)->price`.
-    pub price: extern "C" fn(u32) -> u16,
     /// `SetBridgeMiddle(t, a)`.
     pub set_middle: extern "C" fn(u32, Axis),
-    /// `GetBridgeSpec(bridge_type)->speed`.
-    pub speed: extern "C" fn(u32) -> u16,
 }
 
 /// `CmdBuildBridge`'s parameters.
@@ -561,16 +547,14 @@ impl<'a> Ctx<'a> {
             return cmd_error(out);
         }
 
-        let b = (self.s.availability)(bridge_type);
-        if crate::timer_game_calendar::CalendarYear::from_base(b.avail_year)
-            > crate::timer_game_common::calendar_year()
-        {
+        let b = get_bridge_spec(bridge_type);
+        if b.avail_year() > crate::timer_game_common::calendar_year() {
             return cmd_error(out);
         }
 
-        let max = b.max_length.min(self.max_bridge_length());
+        let max = b.max_length().min(self.max_bridge_length());
 
-        if u32::from(b.min_length) > bridge_len {
+        if u32::from(b.min_length()) > bridge_len {
             return cmd_error(out);
         }
         if bridge_len <= u32::from(max) {
@@ -842,8 +826,8 @@ impl<'a> Ctx<'a> {
                         return cmd_error(cost);
                     }
 
-                    if (self.s.speed)(bridge_type)
-                        < (self.s.speed)(self.world.get_bridge_type(tile_start))
+                    if get_bridge_spec(bridge_type).speed()
+                        < get_bridge_spec(self.world.get_bridge_type(tile_start)).speed()
                     {
                         return self.command_cost_with_param(
                             cost,
@@ -1199,7 +1183,7 @@ impl<'a> Ctx<'a> {
                 cost.add_cost(
                     i64::from(bridge_len)
                         .saturating_mul(price(Price::PR_BUILD_BRIDGE))
-                        .saturating_mul(i64::from((self.s.price)(bridge_type)))
+                        .saturating_mul(i64::from(get_bridge_spec(bridge_type).price()))
                         >> 8,
                 );
             }
@@ -2195,22 +2179,18 @@ pub extern "C" fn openttd_rust_tunnelbridge_build_above(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDBridgeAvailability" ["probe"] => Availability { avail_year, min_length, max_length, };
     "OpenTTDTunnelBridgeServices" ["probe"] => TunnelBridgeServices {
         company,
         objects,
         rail,
         road,
         water,
-        availability,
         make_aqueduct,
         make_rail_bridge,
         make_rail_tunnel,
         make_road_bridge,
         make_road_tunnel,
-        price,
         set_middle,
-        speed,
     };
 }
 

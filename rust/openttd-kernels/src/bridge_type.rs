@@ -10,13 +10,42 @@
 /// Bridge spec number.
 pub type BridgeType = u32;
 
+/// `BridgePillarFlag`: obstructed bridge pillars information.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BridgePillarFlag(u8);
+#[expect(
+    non_upper_case_globals,
+    reason = "BridgePillarFlag enumerator spelling"
+)]
+impl BridgePillarFlag {
+    /* Corners are in the same order as Corner enum. */
+    /// West corner is obstructed.
+    pub const CornerW: Self = Self(0);
+    /// South corner is obstructed.
+    pub const CornerS: Self = Self(1);
+    /// East corner is obstructed.
+    pub const CornerE: Self = Self(2);
+    /// North corner is obstructed.
+    pub const CornerN: Self = Self(3);
+    /* Edges are in the same order as DiagDirection enum. */
+    /// Northeast edge is obstructed.
+    pub const EdgeNE: Self = Self(4);
+    /// Southeast edge is obstructed.
+    pub const EdgeSE: Self = Self(5);
+    /// Southwest edge is obstructed.
+    pub const EdgeSW: Self = Self(6);
+    /// Northwest edge is obstructed.
+    pub const EdgeNW: Self = Self(7);
+}
+
 /// `BridgePillarFlags`, `EnumBitSet<BridgePillarFlag, uint8_t>`: the corners and edges of a
 /// bridge piece that have pillars.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BridgePillarFlags(u8);
 crate::strong_typedef_type::impl_base!(BridgePillarFlags, u8);
-crate::base_bitset_type::impl_bitset_ops!(BridgePillarFlags);
+crate::base_bitset_type::impl_enum_bitset!(BridgePillarFlags, BridgePillarFlag, u8; EMPTY, set; bitset_ops);
 
 /// This enum is related to the definition of bridge pieces, which is used to determine the
 /// proper sprite table to use while drawing a given bridge part.

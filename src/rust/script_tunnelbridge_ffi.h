@@ -13,19 +13,17 @@
 struct OpenTTDScriptCommandPlan;
 struct OpenTTDScriptHostServices;
 struct OpenTTDScriptList;
-struct OpenTTDTunnelBridgeServices;
-const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept;
 extern "C" {
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_bridge_type(const OpenTTDScriptHostServices *, uint32_t);
-int64_t OPENTTD_RUST_CALL openttd_rust_script_bridge_max_speed(const OpenTTDTunnelBridgeServices *, uint32_t);
-int64_t OPENTTD_RUST_CALL openttd_rust_script_bridge_price(const OpenTTDTunnelBridgeServices *, uint32_t, int64_t);
-int64_t OPENTTD_RUST_CALL openttd_rust_script_bridge_max_length(const OpenTTDScriptHostServices *, const OpenTTDTunnelBridgeServices *, uint32_t);
-int64_t OPENTTD_RUST_CALL openttd_rust_script_bridge_min_length(const OpenTTDTunnelBridgeServices *, uint32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_bridge_max_speed(uint32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_bridge_price(uint32_t, int64_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_bridge_max_length(const OpenTTDScriptHostServices *, uint32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_bridge_min_length(uint32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_bridge_other_end(const OpenTTDScriptHostServices *, uint32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_tunnel_other_end(const OpenTTDScriptHostServices *, uint32_t);
-void OPENTTD_RUST_CALL openttd_rust_script_bridge_list(const OpenTTDTunnelBridgeServices *, OpenTTDScriptList *);
-void OPENTTD_RUST_CALL openttd_rust_script_bridge_list_length(const OpenTTDScriptHostServices *, const OpenTTDTunnelBridgeServices *, OpenTTDScriptList *, int64_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_bridge_is_valid(const OpenTTDTunnelBridgeServices *, uint32_t);
+void OPENTTD_RUST_CALL openttd_rust_script_bridge_list(OpenTTDScriptList *);
+void OPENTTD_RUST_CALL openttd_rust_script_bridge_list_length(const OpenTTDScriptHostServices *, OpenTTDScriptList *, int64_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_bridge_is_valid(uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_bridge_is_tile(const OpenTTDScriptHostServices *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_tunnel_is_tile(const OpenTTDScriptHostServices *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_bridge_build_bridge(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t, uint32_t);

@@ -8,13 +8,14 @@
 /** @file roadvehicle.cpp Road owner lifetime and serialization-boundary evidence. */
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
+#include "../bridge.h"
+#include "../core/backup_type.hpp"
 #include "../roadveh.h"
 #include "../train.h"
 #include "../settings_type.h"
 #include "../rust/services_road.h"
 #include "../rust/vehicle_services.h"
 #include "../rust/movement_ffi.h"
-#include "../rust/tunnelbridge_command_ffi.h"
 #include "abi_layout.hpp"
 #include "fixture_map.hpp"
 #include "../rust/service_table_check.hpp"
@@ -106,11 +107,6 @@ TEST_CASE("Road vehicles - canonical path, nested save staging and indexed pool 
 	_vehicle_pool.CleanPool();
 }
 
-namespace {
-int bridge_reads;
-/* GetBridgeSpec(GetBridgeType(u->tile))->speed: the bridge tile below holds bridge type 9. */
-uint16_t BridgeSpeed(BridgeType type) noexcept { ++bridge_reads; CHECK(type == 9); return 37; }
-}
 TEST_CASE("Road max speed - front reversal, later curve assignment and hidden bridges")
 {
 	const std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> front_states{openttd_rust_vehicle_record_new(nullptr, VEH_ROAD), openttd_rust_vehicle_record_delete}, tail_states{openttd_rust_vehicle_record_new(nullptr, VEH_ROAD), openttd_rust_vehicle_record_delete};
@@ -126,8 +122,8 @@ TEST_CASE("Road max speed - front reversal, later curve assignment and hidden br
 	/* One bridge tile (MP_TUNNELBRIDGE, bridge bit, type 9 in m6 bits 2..5) under both parts. */
 	OpenTTDFixtureMap map{0, 1};
 	map.base[0].type = MP_TUNNELBRIDGE << 4; map.base[0].m5 = 1 << 7; map.extended[0].m6 = 9 << 2;
-	OpenTTDTunnelBridgeServices tunnel_bridge{}; tunnel_bridge.speed = BridgeSpeed;
-	OpenTTDMovementServices movement{}; movement.tunnel_bridge = &tunnel_bridge;
+	AutoRestoreBackup bridge_speed(_bridge[9].speed, uint16_t{37});
+	OpenTTDMovementServices movement{};
 	OpenTTDSharedServices shared{}; shared.map = &map.statics; shared.movement = &movement; shared.settings = &settings;
 	OpenTTDRoadLeaves leaves{}; leaves.shared = &shared;
 	for (model = 0; model < 2; ++model) for (uint16_t state = 0; state < 256; ++state) for (uint16_t tail_state = 0; tail_state < 256; ++tail_state) {
@@ -144,19 +140,17 @@ TEST_CASE("Road max speed - front reversal, later curve assignment and hidden br
 			tail_record.direction = direction;
 			tail_record.vehstatus = static_cast<uint8_t>((hidden >> 1) | 64);
 			/* Pinned GetCurrentMaxSpeed loop: this->state, assignment (not min), then bridge. */
-			int expected = r.max_track_speed, reads = 0;
+			int expected = r.max_track_speed;
 			auto part_hidden = hidden & 1;
 			for (auto [part_state, dir] : {std::pair{state, uint16_t{1}}, std::pair{tail_state, uint16_t{direction}}}) {
 				if (model == AM_REALISTIC) {
 					if (state <= RVSB_TRACKDIR_MASK && IsReversingRoadTrackdir(static_cast<Trackdir>(state))) { expected = r.max_track_speed / 2; break; }
 					else if ((dir & 1) == 0) expected = r.max_track_speed * 3 / 4;
 				}
-				if (part_state == RVSB_WORMHOLE && !part_hidden) { expected = std::min(expected, 37 * 2); ++reads; }
+				if (part_state == RVSB_WORMHOLE && !part_hidden) expected = std::min(expected, 37 * 2);
 				part_hidden = hidden >> 1;
 			}
-			bridge_reads = 0;
 			CHECK(openttd_rust_road_max_speed(v, front, &leaves) == std::min(expected, r.order_max_speed * 2));
-			CHECK(bridge_reads == reads);
 		}
 	}
 }

@@ -21,33 +21,17 @@ constexpr uint SPRITES_PER_BRIDGE_PIECE = 32; ///< Number of sprites there are p
 /* Container for Bridge pillar flags for each axis of each bridge middle piece. */
 using BridgeMiddlePillarFlags = std::array<std::array<BridgePillarFlags, AXIS_END>, NUM_BRIDGE_MIDDLE_PIECES>;
 
-/**
- * Struct containing information about a single bridge type
- */
-struct BridgeSpec {
-	/** Internal flags about each BridgeSpec. */
-	enum class ControlFlag : uint8_t {
-		CustomPillarFlags, ///< Bridge has set custom pillar flags.
-		InvalidPillarFlags, ///< Bridge pillar flags are not valid, i.e. only the tile layout has been modified.
-	};
-	using ControlFlags = EnumBitSet<ControlFlag, uint8_t>;
-
-	TimerGameCalendar::Year avail_year; ///< the year where it becomes available
-	uint8_t min_length;                    ///< the minimum length (not counting start and end tile)
-	uint16_t max_length;                  ///< the maximum length (not counting start and end tile)
-	uint16_t price;                       ///< the price multiplier
-	uint16_t speed;                       ///< maximum travel speed (1 unit = 1/1.6 mph = 1 km-ish/h)
-	SpriteID sprite;                    ///< the sprite which is used in the GUI
-	PaletteID pal;                      ///< the palette which is used in the GUI
-	StringID material;                  ///< the string that contains the bridge description
-	StringID transport_name[2];         ///< description of the bridge, when built for road or rail
-	std::vector<std::vector<PalSpriteID>> sprite_table; ///< table of sprites for drawing the bridge
-	uint8_t flags;                         ///< bit 0 set: disable drawing of far pillars.
-	ControlFlags ctrl_flags{}; ///< control flags
-	BridgeMiddlePillarFlags pillar_flags{}; ///< bridge pillar flags.
+/** Internal flags about each BridgeSpec. */
+enum class BridgeSpecControlFlag : uint8_t {
+	CustomPillarFlags, ///< Bridge has set custom pillar flags.
+	InvalidPillarFlags, ///< Bridge pillar flags are not valid, i.e. only the tile layout has been modified.
 };
+using BridgeSpecControlFlags = EnumBitSet<BridgeSpecControlFlag, uint8_t>;
 
-extern BridgeSpec _bridge[MAX_BRIDGES];
+#include "rust/rust_vector.h"
+#include "abi-record-bridge_spec.h"
+
+extern BridgeSpec (&_bridge)[MAX_BRIDGES];
 
 Foundation GetBridgeFoundation(Slope tileh, Axis axis);
 bool HasBridgeFlatRamp(Slope tileh, Axis axis);
@@ -67,7 +51,5 @@ void DrawBridgeMiddle(const TileInfo *ti, BridgePillarFlags blocked_pillars);
 
 CommandCost CheckBridgeAvailability(BridgeType bridge_type, uint bridge_len, DoCommandFlags flags = {});
 int CalcBridgeLenCostFactor(int x);
-
-void ResetBridges();
 
 #endif /* BRIDGE_H */
