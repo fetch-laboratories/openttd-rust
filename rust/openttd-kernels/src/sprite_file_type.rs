@@ -19,13 +19,9 @@ pub struct SpriteFile {
 #[derive(Clone, Copy)]
 pub(crate) struct SpriteFileRef(*mut SpriteFile);
 
-#[expect(
-    unsafe_code,
-    reason = "one borrow per call of the record at the start of a live file"
-)]
 impl SpriteFileRef {
     /// The file at `file`.
-    pub(crate) fn new(file: *mut SpriteFile) -> Self {
+    pub(crate) fn at(file: *mut SpriteFile) -> Self {
         Self(file)
     }
 
@@ -34,6 +30,11 @@ impl SpriteFileRef {
         self.0
     }
 
+    /// Call a method of the base record.
+    #[expect(
+        unsafe_code,
+        reason = "one borrow per call of the record at the start of a live file"
+    )]
     fn with<R>(self, call: impl FnOnce(&mut RandomAccessFile) -> R) -> R {
         let file: *mut std::ffi::c_void = self.0.cast();
         // SAFETY: The type's contract. `override_sound.inc` checks that the object starts with

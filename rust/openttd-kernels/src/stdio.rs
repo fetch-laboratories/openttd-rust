@@ -113,7 +113,7 @@ impl FileHandle {
     }
 
     /// The `FILE *`, which the caller now closes.
-    pub(crate) fn into_raw(self) -> *mut c_void {
+    pub(crate) fn release(self) -> *mut c_void {
         std::mem::ManuallyDrop::new(self).as_ptr()
     }
 

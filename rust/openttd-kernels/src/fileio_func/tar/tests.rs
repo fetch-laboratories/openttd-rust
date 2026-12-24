@@ -47,9 +47,9 @@ fn a_tar_lists_its_files_until_a_bad_header() {
     assert_eq!(
         files(),
         [
-            (key("x.tar/dir/a"), 3584, 0),
+            (key("x.tar/dir/a"), 3072, 0),
             (key("x.tar/dir/b"), 1536, 5),
-            (key("x.tar/pre/name"), 5632, 0),
+            (key("x.tar/pre/name"), 5120, 0),
         ]
     );
     let dirname = with_tar_list(SUBDIR, |list| list.get(&name).cloned());

@@ -1088,7 +1088,7 @@ fn cfg_apply(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
     let gps = cur_gps();
     // Preload the next sprite
     // SAFETY: The module's contract.
-    let file = SpriteFileRef::new(unsafe { (*gps).file });
+    let file = SpriteFileRef::at(unsafe { (*gps).file });
     let pos = file.get_pos();
     let num = if (s.get_container_version)(file.as_ptr()) >= 2 {
         file.read_dword()
@@ -1453,7 +1453,7 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
             choice.nfo_line
         );
         // SAFETY: The module's contract; each access ends with its statement.
-        SpriteFileRef::new(unsafe { (*gps).file }).seek_to(choice.pos, SEEK_SET);
+        SpriteFileRef::at(unsafe { (*gps).file }).seek_to(choice.pos, SEEK_SET);
         // SAFETY: The module's contract; the access ends with its statement.
         unsafe { (*gps).nfo_line = choice.nfo_line };
         return Ok(());
@@ -2349,7 +2349,7 @@ fn define_goto_label(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteR
     let label = GRFLabel {
         label: nfo_label,
         nfo_line: unsafe { (*gps).nfo_line },
-        pos: SpriteFileRef::new(unsafe { (*gps).file }).get_pos(),
+        pos: SpriteFileRef::at(unsafe { (*gps).file }).get_pos(),
     };
     unsafe { &mut *LABELS.get() }
         .entry(cur_grffile(s).as_ptr() as usize)
@@ -2517,14 +2517,14 @@ fn decode_special_sprite(s: &Services, allocator: &mut Vec<u8>, num: u32, stage:
         grf_msg!(7, "DecodeSpecialSprite: Using preloaded pseudo sprite data");
 
         // Skip the real (original) content of this action.
-        SpriteFileRef::new(unsafe { (*gps).file }).seek_to(num as usize, SEEK_CUR);
+        SpriteFileRef::at(unsafe { (*gps).file }).seek_to(num as usize, SEEK_CUR);
         data
     } else {
         // No preloaded sprite to work with; read the pseudo sprite content.
         if allocator.len() < num as usize {
             allocator.resize(num as usize, 0);
         }
-        SpriteFileRef::new(unsafe { (*gps).file }).read_block(&mut allocator[..num as usize]);
+        SpriteFileRef::at(unsafe { (*gps).file }).read_block(&mut allocator[..num as usize]);
         allocator.as_ptr()
     };
 
@@ -2606,7 +2606,7 @@ fn load_new_grf_file_from_file(
         Bytes(unsafe { filename_view(config).bytes() })
     );
 
-    let file = SpriteFileRef::new(file);
+    let file = SpriteFileRef::at(file);
     let grf_container_version = (s.get_container_version)(file.as_ptr());
     if grf_container_version == 0 {
         debug!(grf, 7, "LoadNewGRFFile: Custom .grf has invalid format");

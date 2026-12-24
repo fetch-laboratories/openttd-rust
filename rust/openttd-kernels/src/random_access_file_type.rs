@@ -97,7 +97,7 @@ impl RandomAccessFile {
         let mut file = Self {
             filename: NativeVec::from_vec(filename.to_vec()),
             simplified_filename: NativeVec::from_vec(simplified_filename),
-            file_handle: file_handle.into_raw(),
+            file_handle: file_handle.release(),
             pos: 0,
             // Make a note of start and end position for readers who check bounds.
             start_pos: pos,
@@ -186,7 +186,7 @@ impl RandomAccessFile {
     /// # Safety
     /// `ptr` is writable for `size` bytes, which are not the record's.
     #[expect(unsafe_code, reason = "copies and reads into the caller's raw block")]
-    pub(crate) unsafe fn read_block_raw(&mut self, mut ptr: *mut u8, mut size: usize) {
+    pub(crate) unsafe fn read_block_into(&mut self, mut ptr: *mut u8, mut size: usize) {
         if self.buffer != self.buffer_end {
             let to_copy = size.min(self.buffer_end - self.buffer);
             let buffered = &self.buffer_start[self.buffer..self.buffer + to_copy];
@@ -210,7 +210,7 @@ impl RandomAccessFile {
     #[expect(unsafe_code, reason = "a read into the block")]
     pub(crate) fn read_block(&mut self, block: &mut [u8]) {
         // SAFETY: `block` is writable for its length and is not the borrowed record.
-        unsafe { self.read_block_raw(block.as_mut_ptr(), block.len()) };
+        unsafe { self.read_block_into(block.as_mut_ptr(), block.len()) };
     }
 
     /// `SkipBytes`: skip `n` bytes ahead in the file.
@@ -295,7 +295,7 @@ pub unsafe extern "C" fn openttd_rust_random_access_file_read_block(
     size: usize,
 ) {
     // SAFETY: This function's contract.
-    unsafe { file.read_block_raw(ptr, size) };
+    unsafe { file.read_block_into(ptr, size) };
 }
 
 /// `RandomAccessFile::ReadByte`.

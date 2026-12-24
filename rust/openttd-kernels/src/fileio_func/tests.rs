@@ -31,7 +31,7 @@ fn a_file_opens_from_the_paths_then_the_tar_then_the_old_directories() {
         "baseset/set.tar",
         &[
             tar_entry("dir/a", b'0', b"tar"),
-            tar_entry("dir/b", b'0', b"b"),
+            tar_entry("sub/b", b'0', b"b"),
         ]
         .concat(),
     );
@@ -58,8 +58,17 @@ fn a_file_opens_from_the_paths_then_the_tar_then_the_old_directories() {
     assert_eq!(contents("c", baseset).as_deref(), Some("first"));
     // No other directory falls back to the old ones.
     assert_eq!(contents("c", Subdirectory::AI_DIR), None);
-    // A tar is read only.
-    assert!(fio_fopen_file(b"set.tar/dir/b", b"ab", baseset, None).is_none());
+    // A tar serves reads alone; no folder on the disk has this name.
+    assert_eq!(contents("set.tar/sub/b", baseset).as_deref(), Some("b"));
+    assert!(
+        fio_fopen_file(
+            &with_pathsep("set.tar/sub/b").collect::<Vec<u8>>(),
+            b"ab",
+            baseset,
+            None
+        )
+        .is_none()
+    );
 }
 
 #[test]

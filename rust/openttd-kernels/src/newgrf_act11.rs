@@ -30,7 +30,7 @@ use crate::sprite_file_type::SpriteFileRef;
 )]
 fn import_grf_sound(s: &Services, sound: SoundEntryRef, index: usize) {
     // SAFETY: The module's contract.
-    let cur_file = SpriteFileRef::new(unsafe { (*cur_gps()).file });
+    let cur_file = SpriteFileRef::at(unsafe { (*cur_gps()).file });
     let grfid = cur_file.read_dword();
     let sound_id = SoundID::from_base(cur_file.read_word());
 
@@ -120,7 +120,7 @@ pub(crate) fn grf_sound(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
 
     let gps = cur_gps();
     // SAFETY: The module's contract; each access ends with its statement.
-    let file = SpriteFileRef::new(unsafe { (*gps).file });
+    let file = SpriteFileRef::at(unsafe { (*gps).file });
     let grf_container_version = (s.get_container_version)(file.as_ptr());
     for i in 0..i32::from(num) {
         // SAFETY: As above.

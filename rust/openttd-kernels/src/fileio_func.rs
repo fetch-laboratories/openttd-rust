@@ -456,7 +456,7 @@ fn sink_path(path: &[u8], sink: Sink, target: *mut c_void) {
 pub unsafe extern "C" fn openttd_rust_file_open(filename: ByteSpan, mode: ByteSpan) -> *mut c_void {
     // SAFETY: This function's contract.
     let (filename, mode) = unsafe { (filename.bytes(), mode.bytes()) };
-    FileHandle::open(filename, mode).map_or(std::ptr::null_mut(), FileHandle::into_raw)
+    FileHandle::open(filename, mode).map_or(std::ptr::null_mut(), FileHandle::release)
 }
 
 /// `FioFOpenFile`: the `FILE *`, which the caller closes, or null.
@@ -482,7 +482,7 @@ pub unsafe extern "C" fn openttd_rust_fio_fopen_file(
         // SAFETY: As above; the caller's variable may be uninitialized, so it is only written.
         unsafe { filesize.write(size) };
     }
-    f.into_raw()
+    f.release()
 }
 
 /// `FioCheckFileExists`.
