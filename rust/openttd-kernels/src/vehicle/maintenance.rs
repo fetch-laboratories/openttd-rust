@@ -1234,7 +1234,7 @@ mod tests {
         engine: *mut Lifecycle,
         base: &'static crate::vehicle::VehicleServices,
         /// The evaluator's temporary store, which the price callback writes.
-        _temp_store: std::sync::MutexGuard<'static, ()>,
+        _temp_store: crate::test_kit::FixtureGuard,
         /// The process-wide state, the group pool included.
         _global: std::sync::MutexGuard<'static, ()>,
     }

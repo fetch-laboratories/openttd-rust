@@ -28,10 +28,15 @@ source newer than the candidate game: build again before trusting that result. W
 fork sources under tools/ and src/tests/ that read a touched file also run
 through `clang++ -fsyntax-only -Wmissing-field-initializers` with the build's
 other flags (#933); any Clang diagnostic there fails the check, as CI's Clang
-annotation check would. Where `ccache` is installed, every compile but no link
+annotation check would. When the change removes an `#include` from a header
+under src/, every source whose own text has a condition on an option of CI's
+Dedicated job also compiles for syntax with those options, since `native` leaves
+that job to the merge queue (#1357). Sources that see the options only through a
+header are too many to compile here, so only the queue finds an error in one.
+Where `ccache` is installed, every compile but no link
 runs through it, in a cache of the check's own (`probe.cached`, #1350), so a
-repeat compiles only what changed; the `built in` and `Clang pass` lines count
-their hits and misses. Each child refuses to start any program but a compiler or
+repeat compiles only what changed; the `built in`, `Dedicated options` and
+`Clang pass` lines count their hits and misses. Each child refuses to start any program but a compiler or
 a read of the repository and build, and a refusal fails the check.
 """
 
@@ -73,6 +78,13 @@ ROLES = ("candidate", "reference")
 # The reference game is pinned, so its objects never change: only a changed
 # harness source can newly break an adapter's link against it.
 HARNESS = re.compile(r"^tools/simulation/")
+HEADER = re.compile(r"^src/.*\.(h|hpp|inc)$")
+REMOVED_INCLUDE = re.compile(r"^-\s*#\s*include\b", re.M)
+# What CI's Dedicated job defines (.github/workflows/ci-build.yml).
+DEDICATED = ("RANDOM_DEBUG", "DEDICATED")
+DEDICATED_CONDITION = re.compile(
+    rf"^[ \t]*#[ \t]*(el)?if(n?def)?\b(\\\n|.)*\b({'|'.join(DEDICATED)})\b", re.M
+)
 COMPILE_ONLY = ", compile only"
 FAILED = 3
 
@@ -81,6 +93,16 @@ def changed(base: str) -> list[str]:
     merge_base = migration.git("merge-base", base, "HEAD")
     # The working tree against the merge base: committed and uncommitted changes.
     return migration.git("diff", "--name-only", merge_base, "--").splitlines()
+
+
+def include_removed(base: str, paths: list[str]) -> bool:
+    """Whether the change removes an `#include` line from a header under src/."""
+    headers = [path for path in paths if HEADER.match(path)]
+    if not headers:
+        return False
+    merge_base = migration.git("merge-base", base, "HEAD", cwd=ROOT)
+    diff = migration.git("diff", "-U0", merge_base, "--", *headers, cwd=ROOT)
+    return bool(REMOVED_INCLUDE.search(diff))
 
 
 def generated_abi_changed(fresh: Path) -> list[str]:
@@ -473,9 +495,81 @@ def run(name: str, command: list[str], env: dict[str, str]) -> tuple[str, int, P
     return name, code, log
 
 
-DIAGNOSTIC = re.compile(r"^\S+:\d+:\d+: (warning|error): ")
+DIAGNOSTIC = re.compile(r"^\S+:\d+:\d+: (warning|(fatal )?error): ")
 # CompileFlags.cmake gives these to GCC only; clang++ rejects or inverts them.
 GCC_ONLY = {"-flifetime-dse=1", "-Wno-redundant-move"}
+
+
+def diagnosed(
+    command: list[str],
+    entry: dict[str, str],
+    env: dict[str, str] | None,
+    listings: dict[Path, list[str]] | None,
+) -> tuple[bool, list[str]]:
+    """Whether one syntax-only compile passed, and its diagnostics."""
+    directory = Path(entry["directory"])
+    command, env = probe.cached(command, env or dict(os.environ), directory, listings)
+    result = subprocess.run(
+        command, cwd=directory, env=env, capture_output=True, text=True
+    )
+    lines = result.stderr.splitlines()
+    found = [line for line in lines if DIAGNOSTIC.match(line)]
+    if result.returncode and not found:
+        # A failure without a source line, such as ccache's own, is no clean compile.
+        reason = lines[-1] if lines else "no output"
+        found = [f"{entry['file']}: exit {result.returncode}: {reason}"]
+    return not result.returncode, found
+
+
+def dedicated_sources() -> list[dict[str, str]]:
+    """The build's compiles whose source has a condition on a Dedicated option,
+    without a source deleted since the build was configured."""
+    return [
+        entry
+        for entry in json.loads((BUILD / "compile_commands.json").read_text())
+        if Path(entry["file"]).resolve().is_relative_to(ROOT / "src")
+        and Path(entry["file"]).is_file()
+        and DEDICATED_CONDITION.search(Path(entry["file"]).read_text())
+    ]
+
+
+def dedicated(
+    entry: dict[str, str],
+    fresh: Path,
+    env: dict[str, str],
+    listings: dict[Path, list[str]],
+) -> list[str]:
+    """The errors of one build compile with the Dedicated job's options, by the
+    build's own compiler; a compile that passes with warnings has none."""
+    argv = probe.compile_only(shlex.split(entry["command"]), str(fresh)) or []
+    command = [*argv, *(f"-D{option}" for option in DEDICATED)]
+    passed, found = diagnosed(command, entry, env, listings)
+    source = Path(entry["file"]).resolve().relative_to(ROOT)
+    return [] if passed else [f"{source}: {line}" for line in found]
+
+
+def dedicated_pass(fresh: Path, env: dict[str, str]) -> bool:
+    """Whether every source with a condition on a Dedicated option compiles
+    with those options (#1357)."""
+    statistics = OUT / "dedicated-ccache.log"
+    statistics.unlink(missing_ok=True)
+    env = env | {"CCACHE_STATSLOG": str(statistics)}
+    started = time.monotonic()
+    entries = dedicated_sources()
+    listings: dict[Path, list[str]] = {}
+    with ThreadPoolExecutor(workers()) as pool:
+        results = list(
+            pool.map(lambda entry: dedicated(entry, fresh, env, listings), entries)
+        )
+    for line in (line for lines in results for line in lines):
+        print(f"FAIL Dedicated options: {line}")
+    failed = sum(map(bool, results))
+    elapsed = time.monotonic() - started
+    print(
+        f"Dedicated options: {len(entries) - failed}/{len(entries)} sources compiled "
+        f"in {elapsed:.0f}s{cache_use(statistics)}"
+    )
+    return not failed
 
 
 def clang(
@@ -499,19 +593,7 @@ def clang(
     if not touched & {(directory / path).resolve() for path in read}:
         return None
     extra = ["-Wmissing-field-initializers", "-Wno-unknown-warning-option"]
-    command, env = probe.cached(
-        [*command, *extra], env or dict(os.environ), directory, listings
-    )
-    result = subprocess.run(
-        command, cwd=directory, env=env, capture_output=True, text=True
-    )
-    lines = result.stderr.splitlines()
-    found = [line for line in lines if DIAGNOSTIC.match(line)]
-    if result.returncode and not found:
-        # A failure without a source line, such as ccache's own, is no clean compile.
-        reason = lines[-1] if lines else "no output"
-        return [f"{entry['file']}: exit {result.returncode}: {reason}"]
-    return found
+    return diagnosed([*command, *extra], entry, env, listings)[1]
 
 
 def clang_pass(
@@ -690,12 +772,14 @@ def checked(base: str) -> int:
             f"{newer[0]}: the adapters linked against older objects, so a result "
             "here can be wrong; run python3 tools/migration.py build, then this again"
         )
+    broken = include_removed(base, paths) and not dedicated_pass(fresh, env)
     if not shutil.which("clang++", path=env.get("PATH")):
         print("Clang pass skipped: no clang++ on this host")
-        return 1 if failed else 0
+        return 1 if failed or broken else 0
     started = time.monotonic()
-    named = [ROOT / path for path in paths] + [fresh / name for name in abi]
-    touched = {path.resolve() for path in named}
+    touched = {
+        path.resolve() for path in [ROOT / p for p in paths] + [fresh / n for n in abi]
+    }
     env["CCACHE_STATSLOG"] = str(clang_statistics)
     diagnostics, checked, listed_fork = clang_pass(touched, fresh, env)
     for line in diagnostics:
@@ -705,7 +789,7 @@ def checked(base: str) -> int:
         f"Clang pass: {checked} of {listed_fork} fork compiles read a touched file; "
         f"{elapsed:.0f}s{cache_use(clang_statistics)}"
     )
-    return 1 if failed or diagnostics else 0
+    return 1 if failed or broken or diagnostics else 0
 
 
 def main() -> int:

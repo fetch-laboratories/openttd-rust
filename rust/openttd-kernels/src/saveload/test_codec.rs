@@ -10,7 +10,6 @@ use super::{
     dumper_open, dumper_size, shared,
 };
 use std::ffi::c_void;
-use std::sync::MutexGuard;
 
 /// The reader's end of input: a refill reads nothing.
 #[allow(unsafe_code, reason = "the codec's count output")]
@@ -30,7 +29,7 @@ pub(crate) extern "C" fn test_sprite_groups() -> *const crate::newgrf_spritegrou
 
 /// The serialized test codec, with the version of the file it reads or writes.
 pub(crate) struct TestCodec {
-    _lock: MutexGuard<'static, ()>,
+    _lock: crate::test_kit::FixtureGuard,
     version: Box<u16>,
     minor_version: Box<u8>,
     shared_services: Box<crate::services::Services>,
@@ -49,9 +48,7 @@ impl TestCodec {
         extern "C" fn unused_random(_: *mut c_void) -> u32 {
             unreachable!()
         }
-        let lock = CODEC_TEST
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let lock = CODEC_TEST.lock();
         crate::debug::tests::take();
         let mut codec = Self {
             _lock: lock,

@@ -3059,10 +3059,9 @@ crate::abi::layouts! {
 /// `TEMP_STORE`, so no two of them hold it at once. A test that also holds
 /// `town::tests::GLOBAL_LOCK` takes that one first: two orders can deadlock.
 #[cfg(test)]
-pub(crate) fn temp_store_lock() -> std::sync::MutexGuard<'static, ()> {
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) fn temp_store_lock() -> crate::test_kit::FixtureGuard {
+    static LOCK: crate::test_kit::FixtureLock = crate::test_kit::FixtureLock::new();
     LOCK.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Test-only table with no profiler and every other slot unreachable, for

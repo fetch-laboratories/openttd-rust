@@ -19,6 +19,7 @@ import threading
 import time
 import unittest
 from collections.abc import Callable, Generator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from functools import partial
 from pathlib import Path
@@ -673,6 +674,65 @@ class RunTests(unittest.TestCase):
             pid = int((root / f"zzq{name}.pid").read_text())
             with self.assertRaises(ProcessLookupError):
                 os.kill(pid, 0)
+
+    def test_a_stop_signal_on_a_workers_thread_ends_the_run(self) -> None:
+        """#1357: a signal handler runs on the main thread only, which must wake
+        from its wait on the steps to run it. Each wait is covered: on any
+        step, on the Rust gate, and on the gate with its chained step."""
+        script = (
+            "import signal, sys, threading, time\nfrom pathlib import Path\n"
+            f"sys.path.insert(0, {str(REPO / 'tools')!r})\n"
+            "import preflight\n"
+            "root, *names = sys.argv[1:]\n"
+            "preflight.migration.LOCAL = preflight.migration.COMMON_LOCAL = Path(root)\n"
+            "real = preflight.launch\n"
+            "main = threading.main_thread().ident\n"
+            "def waiting():\n"
+            "    frame, calls = sys._current_frames()[main], []\n"
+            "    while frame:\n"
+            "        calls.append(frame.f_code.co_name)\n"
+            "        frame = frame.f_back\n"
+            "    # Submitting a step waits too, for its worker's start.\n"
+            "    return calls[0] == 'wait' and 'submit' not in calls\n"
+            "def launch(step, env, log):\n"
+            "    process = real(step, env, log)\n"
+            "    if step.name == names[0]:\n"
+            "        while not waiting():\n"
+            "            time.sleep(0.01)\n"
+            "        print('signalled', flush=True)\n"
+            "        signal.pthread_kill(threading.get_ident(), signal.SIGTERM)\n"
+            "    return process\n"
+            "preflight.launch = launch\n"
+            "steps = [preflight.Step(name, ['sleep', '60']) for name in names]\n"
+            "preflight.workflow_steps = lambda *_: list(steps)\n"
+            "chosen = [part for name in names for part in ('--step', name)]\n"
+            "sys.argv = ['preflight.py', *chosen, '--jobs', '2']\n"
+            "sys.exit(preflight.main())\n"
+        )
+
+        def stopped(names: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
+            with tempfile.TemporaryDirectory() as directory:
+                return subprocess.run(
+                    [sys.executable, "-c", script, directory, *names],
+                    cwd=REPO,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+
+        cases = (
+            ("zzq1", "zzq2"),
+            (preflight.RUST_CHECKS, "zzq"),
+            (preflight.RUST_CHECKS, preflight.FORCE_WARN),
+        )
+        with ThreadPoolExecutor(len(cases)) as pool:
+            futures = {names: pool.submit(stopped, names) for names in cases}
+        for names, future in futures.items():
+            with self.subTest(names):
+                child = future.result()
+                self.assertEqual(child.returncode, 130, child.stderr)
+                self.assertIn("signalled", child.stdout)
 
     def test_a_stop_during_a_launch_still_stops_that_step(self) -> None:
         """A SIGTERM that arrives after a step's process exists but before
@@ -2805,6 +2865,7 @@ class CompileCheckTests(unittest.TestCase):
             patch.object(check, "BUILD", Path(directory)),
             patch.object(check, "OUT", Path(directory) / "out"),
             patch.object(check, "changed", return_value=["src/shared.h"]),
+            patch.object(check, "include_removed", return_value=False),
             patch.object(check, "generated_abi_changed", return_value=[]) as abi,
             patch.object(check.shutil, "which", return_value=None),
             patch.object(check, "jobs", return_value=[]),
@@ -2815,6 +2876,95 @@ class CompileCheckTests(unittest.TestCase):
             (Path(directory) / "out/generated-abi").mkdir(parents=True)
             self.assertEqual(check.check("base"), 0)
             abi.assert_called_once()
+
+    def test_only_an_include_removed_from_a_header_starts_the_dedicated_pass(
+        self,
+    ) -> None:
+        check = tool("compile-check")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            names = ("src/a.h", "src/b.cpp", "tools/c.h")
+            before = '#include "x.h"\n#\tinclude <y>\nint a;\n'
+            for name in names:
+                (root / name).parent.mkdir(exist_ok=True)
+                (root / name).write_text(before)
+            fixture_commit(root, "base")
+            for name, after, removed in (
+                ("src/a.h", before.replace('#include "x.h"\n', ""), True),
+                ("src/a.h", before.replace("#\tinclude <y>\n", ""), True),
+                ("src/a.h", before.replace("int a;\n", ""), False),
+                ("src/a.h", before + '#include "z.h"\n', False),
+                ("src/b.cpp", "int a;\n", False),
+                ("tools/c.h", "int a;\n", False),
+            ):
+                (root / name).write_text(after)
+                with self.subTest(name, after=after), patch.object(check, "ROOT", root):
+                    self.assertIs(check.include_removed("HEAD", [name]), removed)
+                (root / name).write_text(before)
+
+    def test_an_error_behind_a_dedicated_option_fails_without_clang(self) -> None:
+        """#1358: a header lost the include that a source needs only under
+        RANDOM_DEBUG, and only the merge queue compiled it so."""
+        check = tool("compile-check")
+        bodies = {
+            "random.cpp": "#ifdef RANDOM_DEBUG\nMissing m;\n#endif\n",
+            "both.cpp": "#if defined(X) || \\\n!defined(DEDICATED)\nint f() {}\n#endif\n",
+            "warned.cpp": "#\tifndef DEDICATED\n#else\n#warning w\n#endif\n",
+            "comment.cpp": "#if 0\n#endif /* DEDICATED */\nMissing m;\n",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "src").mkdir()
+            entries = []
+            for name, body in bodies.items():
+                source = root / "src" / name
+                source.write_text(body)
+                command = f"/usr/bin/c++ -std=c++20 -Wall -o x.o -c {source}"
+                entries.append(
+                    {"file": str(source), "directory": str(root), "command": command}
+                )
+            # A source deleted since the build was configured.
+            entries.append(entries[0] | {"file": str(root / "src/deleted.cpp")})
+            (root / "compile_commands.json").write_text(json.dumps(entries))
+            (root / "CMakeCache.txt").write_text("")
+            for removed, code in ((True, 1), (False, 0)):
+                with (
+                    self.subTest(removed=removed),
+                    patch.object(check, "BUILD", root),
+                    patch.object(check, "ROOT", root),
+                    patch.object(check, "OUT", root / "out"),
+                    patch.object(check.migration, "LOCAL", root),
+                    patch.object(check.migration, "COMMON_LOCAL", root),
+                    patch.object(check, "changed", return_value=["src/a.h"]),
+                    patch.object(check, "include_removed", return_value=removed),
+                    patch.object(check, "generated_abi_changed", return_value=[]),
+                    patch.object(check.shutil, "which", return_value=None),
+                    patch.object(check, "jobs", return_value=[]),
+                    patch("sys.stdout", new_callable=io.StringIO) as out,
+                ):
+                    self.assertEqual(check.check("base"), code, out.getvalue())
+                failures = [
+                    line for line in out.getvalue().splitlines() if "FAIL" in line
+                ]
+                self.assertEqual(len(failures), code, failures)
+                if removed:
+                    self.assertIn("src/random.cpp", failures[0])
+                    self.assertIn("Missing", failures[0])
+                    self.assertIn("2/3 sources compiled", out.getvalue())
+
+    def test_the_dedicated_options_are_those_of_cis_dedicated_job(self) -> None:
+        check = tool("compile-check")
+        workflow = (REPO / ".github/workflows/ci-build.yml").read_text()
+        flavour = re.search(
+            r"extra-cmake-parameters:.*matrix\.flavour == 'dedicated' && '([^']*)'",
+            workflow,
+        )
+        assert flavour is not None
+        defined = {"DEDICATED"} if "-DOPTION_DEDICATED=ON" in flavour[1] else set()
+        flags = re.search(r'CMAKE_CXX_FLAGS_INIT="([^"]*)"', flavour[1])
+        assert flags is not None
+        defined |= {flag.removeprefix("-D") for flag in flags[1].split()}
+        self.assertEqual(defined, set(check.DEDICATED))
 
     def test_a_fork_test_source_alone_runs_only_the_clang_pass(self) -> None:
         # #933: c11ad644db's warning was in src/tests/station_service.cpp alone.
