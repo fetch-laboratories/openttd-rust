@@ -462,6 +462,65 @@ class EnqueueTests(Stack):
             alone = ci.added_records("example/fork", upper)
         self.assertEqual((both, alone), ([below, own], [own]))
 
+    def clash(self, head: str, queue: list[int], pr: int = 9) -> str | None:
+        """ci.queue_clash for a PR at `head`, with the PRs in `queue` queued."""
+        entries: list[ci.QueueMember] = [
+            {"state": "QUEUED", "position": place, "number": number}
+            for place, number in enumerate(queue, 1)
+        ]
+        found = ci.BranchQueue(tuple(reversed(entries)), len(entries))
+        with (
+            patch.object(ci, "branch_queue", return_value=found),
+            patch.object(ci, "CHECKOUT", self.root),
+        ):
+            return ci.queue_clash("example/fork", pr, head)
+
+    def test_a_pr_that_conflicts_with_a_queued_one_names_it_and_the_files(
+        self,
+    ) -> None:
+        """#1380: GitHub compares the PR with the protected branch alone."""
+        self.pull(1, self.commit("other", self.base))
+        queued = self.commit("shared", self.base, "theirs")
+        self.pull(2, queued)
+        # It conflicts with #2 too, so the queue builds nothing on it.
+        dropped = self.commit("shared", self.base, "dropped")
+        self.pull(3, self.commit("late", dropped))
+        ours = self.commit("shared", self.base, "ours")
+        reason = self.clash(ours, [1, 2, 3])
+        assert reason is not None
+        self.assertIn(
+            "conflicts with PR #2, which is queued ahead of it, in shared.", reason
+        )
+        self.assertIn(f"Merge #2's head {queued} into its branch", reason)
+        # A conflict with the protected branch is not laid on a queued PR.
+        self.push(self.commit("shared", self.base, "merged"), TIP)
+        reason = self.clash(ours, [1])
+        assert reason is not None
+        self.assertIn("conflicts with rust-migration", reason)
+        self.push(self.base, TIP)
+        # Entries behind its own do not matter, and nor does an empty queue.
+        self.assertIsNone(self.clash(ours, [1, 9, 2]))
+        self.assertIsNone(self.clash(ours, []))
+        # Clean beside each queued PR, and once it holds the queued one.
+        self.assertIsNone(self.clash(self.commit("own", self.base), [1, 2, 3]))
+        self.assertIsNone(self.clash(self.commit("shared", queued, "both"), [1, 2, 3]))
+
+    def test_a_git_failure_is_no_conflict(self) -> None:
+        own = self.commit("own", self.base)
+        real = vcs.git
+
+        def broken(*arguments: str, cwd: Path) -> str:
+            if arguments[0] == "merge-tree":
+                raise subprocess.CalledProcessError(128, arguments, "")
+            return real(*arguments, cwd=cwd)
+
+        self.pull(1, self.commit("other", self.base))
+        with (
+            patch.object(ci.vcs, "git", broken),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            self.clash(own, [1])
+
     def test_the_merge_that_brought_a_lower_pr_still_needs_its_review(self) -> None:
         rows: list[ci.CommitRow] = [
             {"sha": sha * 40, "commit": {"message": "x"}, "parents": []}
