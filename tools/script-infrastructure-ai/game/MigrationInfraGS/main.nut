@@ -4,9 +4,13 @@ ApiBridge <- GSBridge;
 ApiBridgeList <- GSBridgeList;
 ApiBridgeList_Length <- GSBridgeList_Length;
 ApiCompany <- GSCompany;
+ApiCompanyMode <- GSCompanyMode;
 ApiController <- GSController;
+ApiEngine <- GSEngine;
+ApiEngineList <- GSEngineList;
 ApiError <- GSError;
 ApiInfrastructure <- GSInfrastructure;
+ApiList <- GSList;
 ApiMap <- GSMap;
 ApiMarine <- GSMarine;
 ApiRail <- GSRail;
@@ -19,7 +23,9 @@ ApiTile <- GSTile;
 ApiTileList <- GSTileList;
 ApiTown <- GSTown;
 ApiTunnel <- GSTunnel;
+ApiVehicle <- GSVehicle;
 require("probe.nut");
+require("engines.nut");
 
 class MigrationInfraGS extends GSController {
 	function Start() {

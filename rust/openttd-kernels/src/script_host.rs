@@ -277,6 +277,13 @@ pub(crate) fn company_services(s: &Services) -> &'static crate::company::Service
     unsafe { &*(s.command.company)() }
 }
 
+/// The engine table: the engine pool, its queries and the type availability.
+#[expect(unsafe_code, reason = "the engine table the company table returns")]
+pub(crate) fn engines(s: &Services) -> &'static crate::engine::Services {
+    // SAFETY: The company table names the process-lifetime engine table.
+    unsafe { &*(company_services(s).engines)() }
+}
+
 /// The objectives table: the goal, story page and league pools.
 pub(crate) fn objectives(s: &Services) -> &'static crate::objectives::Services {
     (company_services(s).objectives)()
