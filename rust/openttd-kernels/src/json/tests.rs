@@ -138,10 +138,7 @@ fn parse_reads_strings_as_the_library_does() {
 #[test]
 fn members_are_ordered_by_bytes_and_the_last_repeat_stays() {
     accepts(&[
-        (
-            br#"{"a":1,"b":2,"a":{"c":3}}"#,
-            br#"{"a":{"c":3},"b":2}"#,
-        ),
+        (br#"{"a":1,"b":2,"a":{"c":3}}"#, br#"{"a":{"c":3},"b":2}"#),
         (br#"{"a":{"c":3},"a":null}"#, br#"{"a":null}"#),
         (
             "{\"b\":1,\"B\":2,\"\u{E9}\":3,\"a\":4,\"\":5}".as_bytes(),

@@ -5,499 +5,500 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Admin conversion traversal; typed VM/JSON effects execute between Rust calls.
+//! The conversions between Squirrel values and JSON of the admin port: `ScriptAdminMakeJSON`
+//! (`script_admin.cpp`), and `ScriptEventAdminPort::GetObject` with
+//! `ScriptEventAdminPortReadValue` (`script_event_types.cpp`).
 //!
-//! The handle contract of the exports: a handle is a live engine from one of the create
-//! exports, accessed by one call at a time, and destroyed once.
+//! A call of the Squirrel VM or the script log can throw a native exception, which must not
+//! cross a Rust frame. So a conversion is an engine: it returns the next such call as an
+//! [`AdminAction`], and C++ runs it between two Rust calls. The JSON values stay here.
+//!
+//! The contract of the exports: a handle is a live engine from one of the create exports,
+//! accessed by one call at a time, and destroyed once. A string of an action lives until the
+//! engine advances; a string the VM returns is read while the VM still holds it.
 
-use crate::json;
+use std::collections::{BTreeMap, btree_map};
+use std::ffi::c_void;
+
+use crate::json::{self, Value};
+use crate::news_func::Sink;
 use crate::script_host::SQUIRREL_MAX_DEPTH;
+use crate::services::ByteSpan;
 use crate::squirrel::SQObjectType;
 
-/// Scalar instruction whose C++ execution may invoke user code or throw.
-#[repr(C)]
-#[derive(Default)]
-pub struct Action {
-    /// Stable LIFO typed-frame slot, not a pointer.
-    pub frame: u64,
-    /// Signed VM index, or original saved stack top.
-    pub index: i64,
-    /// Operation pinned by `admin_conversion_ffi.h`.
-    pub kind: u8,
-    /// Scalar/container/cleanup selector.
-    pub argument: u8,
+crate::abi::shared_records! {
+    fn abi_record;
+    /// A call for C++ to run, whose result the next advance takes.
+    #[derive(Clone, Copy)]
+    "OpenTTDRustAdminAction" ["admin_conversion"] => pub struct AdminAction {
+        /// The string of the call.
+        pub bytes: ByteSpan => "OpenTTDByteSpan",
+        /// The integer of the call: a stack index, a count, a stack top or the integer or
+        /// boolean to push.
+        pub value: i64,
+        /// Which call, an `OpenTTDRustAdminOperation`.
+        pub kind: u8,
+    }
 }
 
 const DONE: u8 = 0;
-const INSPECT_OUT: u8 = 1;
-const INSPECT_IN: u8 = 2;
-const COPY_OUT_SCALAR: u8 = 3;
-const PUSH_IN_SCALAR: u8 = 4;
-const BEGIN_OUT: u8 = 5;
-const BEGIN_IN: u8 = 6;
-const NEXT_OUT: u8 = 7;
-const CHECK_IN_ITERATOR: u8 = 8;
-const COPY_OUT_KEY: u8 = 9;
-const PUSH_IN_KEY: u8 = 10;
-const CHILD_OUT: u8 = 11;
-const CHILD_IN: u8 = 12;
-const POP_PAIR: u8 = 13;
-const POP_ITERATOR: u8 = 14;
-const COMMIT_OUT_ARRAY: u8 = 15;
-const COMMIT_OUT_TABLE: u8 = 16;
-const COMMIT_IN_ARRAY: u8 = 17;
-const COMMIT_IN_TABLE: u8 = 18;
-const ADVANCE_IN_ITERATOR: u8 = 19;
-const RELEASE_FRAME: u8 = 20;
-const ERROR_DEPTH: u8 = 21;
-const ERROR_OUT_TYPE: u8 = 22;
-const ERROR_ROOT: u8 = 23;
-const ERROR_IN_TYPE: u8 = 24;
-const SAVE_TOP: u8 = 25;
-const RESTORE_TOP: u8 = 26;
-const PUSH_NULL: u8 = 27;
+const GET_TYPE: u8 = 1;
+const GET_BOOL: u8 = 2;
+const GET_INTEGER: u8 = 3;
+const GET_STRING: u8 = 4;
+const KEY_TO_STRING: u8 = 5;
+const NEXT: u8 = 6;
+const POP: u8 = 7;
+const GET_TOP: u8 = 8;
+const SET_TOP: u8 = 9;
+const PUSH_NULL: u8 = 10;
+const PUSH_BOOL: u8 = 11;
+const PUSH_INTEGER: u8 = 12;
+const PUSH_STRING: u8 = 13;
+const NEW_TABLE: u8 = 14;
+const NEW_ARRAY: u8 = 15;
+const RAW_SET: u8 = 16;
+const ARRAY_APPEND: u8 = 17;
+const LOG_ERROR: u8 = 18;
 
-/// Scalar selector: null.
-const SCALAR_NULL: u8 = 0;
-/// Scalar selector: boolean.
-const SCALAR_BOOL: u8 = 1;
-/// Scalar selector: string.
-const SCALAR_STRING: u8 = 2;
-/// Scalar selector: integer.
-const SCALAR_INTEGER: u8 = 3;
-/// Release selector: destroy the child, then its parent's copied table key.
-const RELEASE_KEY: u8 = 1;
-
-#[derive(Clone, Copy)]
-enum Stage {
-    Enter,
-    Inspected,
-    Scalar,
-    Begun,
-    Iterated,
-    /// The pair's key is copied; the parent keeps this stage while its child converts.
-    Key,
-    ChildFinished(bool),
-    PairPopped(bool),
-    Committed,
-    Released,
-    IteratorPopped(bool),
-    Failed,
-    InCommitted,
-    InAdvanced,
-}
-
-struct Frame {
-    index: i64,
-    depth: i32,
-    table: bool,
-    stage: Stage,
-}
-
-#[derive(Clone, Copy)]
-enum Control {
-    Root,
-    RootInspected,
-    TopSaved,
-    Walk,
-    RootError,
-    RootNull,
-    Finished(bool),
-    Restore,
-    Invalid,
-    InvalidNull,
-    Done(bool),
-}
-
-/// One conversion: `ScriptAdminMakeJSON` when outgoing, `ScriptEventAdminPort::GetObject` with
-/// `ScriptEventAdminPortReadValue` when incoming.
-pub struct Engine {
-    incoming: bool,
-    frames: Vec<Frame>,
-    control: Control,
-    top: i64,
-}
-
-/// The frame slot as the native `size_t` index it stands for.
-fn frame_slot(slot: usize) -> u64 {
-    slot as u64
-}
-
-impl Engine {
-    /// `ScriptAdminMakeJSON`'s conversion of the Squirrel value at `index` to JSON.
-    pub fn make_json(index: i64, depth: i32) -> Self {
-        Self {
-            incoming: false,
-            frames: vec![Frame {
-                index,
-                depth,
-                table: false,
-                stage: Stage::Enter,
-            }],
-            control: Control::Walk,
-            top: 0,
-        }
+impl AdminAction {
+    /// A call without operands.
+    const fn of(kind: u8) -> Self {
+        Self::with(kind, 0)
     }
 
-    /// `ScriptEventAdminPortReadValue`'s conversion of the incoming JSON to a Squirrel object.
-    pub fn admin_port_read_value() -> Self {
+    /// A call with an integer.
+    const fn with(kind: u8, value: i64) -> Self {
         Self {
-            incoming: true,
-            frames: vec![Frame {
-                index: 0,
-                depth: 0,
-                table: false,
-                stage: Stage::Enter,
-            }],
-            control: Control::Root,
-            top: 0,
-        }
-    }
-
-    fn action(&self, kind: u8, argument: u8) -> Action {
-        let slot = self.frames.len().saturating_sub(1);
-        Action {
-            frame: frame_slot(slot),
-            index: self.frames.last().map_or(0, |frame| frame.index),
+            bytes: ByteSpan::EMPTY,
+            value,
             kind,
-            argument,
         }
     }
 
-    fn finish(&mut self, result: bool) -> Option<Action> {
-        let slot = self.frames.len() - 1;
-        self.frames.pop();
-        if let Some(parent) = self.frames.last_mut() {
-            parent.stage = Stage::ChildFinished(result);
-            if !self.incoming {
-                return None;
-            }
-        } else {
-            self.control = Control::Finished(result);
+    /// `ScriptLog::Error(message)`.
+    const fn log_error(message: &'static str) -> Self {
+        Self {
+            bytes: ByteSpan::of(message.as_bytes()),
+            value: 0,
+            kind: LOG_ERROR,
         }
-        Some(Action {
-            frame: frame_slot(slot),
-            kind: RELEASE_FRAME,
-            ..Action::default()
-        })
+    }
+}
+
+/// One conversion.
+pub enum Engine {
+    /// From Squirrel to JSON.
+    MakeJson(MakeJson),
+    /// From JSON to Squirrel.
+    GetObject(GetObject),
+}
+
+/// `ScriptAdminMakeJSON`: convert a Squirrel structure into a JSON object.
+pub struct MakeJson {
+    step: MakeStep,
+    /// The arrays and tables whose loops are running, the outermost first.
+    open: Vec<OpenContainer>,
+    /// The index that the original's outermost call has.
+    index: i64,
+    /// The depth of the call that runs or that is next.
+    depth: i32,
+    result: Option<Value>,
+}
+
+/// An array or a table whose elements are being converted.
+struct OpenContainer {
+    /// `json`: what is converted so far.
+    json: Value,
+    /// `key`: the key of a table's pair.
+    key: Vec<u8>,
+}
+
+/// Where `ScriptAdminMakeJSON` goes on after a call.
+enum MakeStep {
+    /// At the start of a call.
+    Enter,
+    /// After `sq_gettype`.
+    Typed,
+    /// After the call that gets the value of this type.
+    Scalar(SQObjectType),
+    /// At the condition of the loop.
+    Loop,
+    /// After `sq_next`.
+    Next,
+    /// After `sq_getstring` of the pair's key.
+    Key,
+    /// At the return of a call, with what it converted or `None` for false.
+    Return(Option<Value>),
+    /// After the pop of a pair whose value a call converted.
+    PairPopped(Option<Value>),
+    /// After the pop of the iterator, at the return of true or false.
+    IteratorPopped(bool),
+}
+
+impl MakeJson {
+    fn new(index: i64, depth: i32) -> Self {
+        Self {
+            step: MakeStep::Enter,
+            open: Vec::new(),
+            index,
+            depth,
+            result: None,
+        }
     }
 
-    fn advance_control(&mut self, response: u64) -> Option<Action> {
-        match self.control {
-            Control::Root => {
-                self.control = Control::RootInspected;
-                return Some(self.action(INSPECT_IN, 0));
-            }
-            Control::RootInspected => {
-                if response == u64::from(json::ValueT::OBJECT.to_underlying()) {
-                    self.control = Control::TopSaved;
-                    return Some(self.action(SAVE_TOP, 0));
-                }
-                self.control = Control::RootError;
-                return Some(self.action(ERROR_ROOT, 0));
-            }
-            Control::TopSaved => {
-                self.top = i64::from_ne_bytes(response.to_ne_bytes());
-                self.control = Control::Walk;
-            }
-            Control::RootError => {
-                self.control = Control::RootNull;
-                return Some(self.action(PUSH_NULL, 0));
-            }
-            Control::RootNull => {
-                self.frames.clear();
-                self.control = Control::Done(false);
-                return Some(Action {
-                    kind: RELEASE_FRAME,
-                    ..Action::default()
-                });
-            }
-            Control::Finished(result) => {
-                if self.incoming && !result {
-                    /* Rewind the stack, removing anything that might be left on top. */
-                    self.control = Control::Restore;
-                    return Some(Action {
-                        kind: RESTORE_TOP,
-                        index: self.top,
-                        ..Action::default()
-                    });
-                }
-                self.control = Control::Done(result);
-            }
-            Control::Restore => {
-                self.control = Control::Invalid;
-                return Some(Action {
-                    kind: ERROR_IN_TYPE,
-                    ..Action::default()
-                });
-            }
-            Control::Invalid => {
-                self.control = Control::InvalidNull;
-                return Some(Action {
-                    kind: PUSH_NULL,
-                    ..Action::default()
-                });
-            }
-            Control::InvalidNull => self.control = Control::Done(false),
-            Control::Done(result) => {
-                return Some(Action {
-                    kind: DONE,
-                    argument: u8::from(result),
-                    ..Action::default()
-                });
-            }
-            Control::Walk => {}
-        }
-        None
+    /// The index of the value that the innermost of `calls` nested calls converts: a nested
+    /// call always converts the value on top.
+    fn index(&self, calls: usize) -> i64 {
+        if calls == 1 { self.index } else { -1 }
     }
 
-    fn enter(&mut self, slot: usize) -> Action {
-        if !self.incoming && self.frames[slot].depth.cast_unsigned() == SQUIRREL_MAX_DEPTH {
-            // SQUIRREL_MAX_DEPTH = 25
-            self.frames[slot].stage = Stage::Failed;
-            return self.action(ERROR_DEPTH, 0);
-        }
-        self.frames[slot].stage = Stage::Inspected;
-        self.action(
-            if self.incoming {
-                INSPECT_IN
-            } else {
-                INSPECT_OUT
-            },
-            0,
-        )
-    }
-
-    /// The type switch: the exact raw type values the original's cases name.
-    fn inspect(&mut self, slot: usize, response: u64) -> Option<Action> {
-        let scalar = if self.incoming {
-            match u8::try_from(response).map(json::ValueT::from_underlying) {
-                Ok(json::ValueT::NULL) => Some(SCALAR_NULL),
-                Ok(json::ValueT::BOOLEAN) => Some(SCALAR_BOOL),
-                Ok(json::ValueT::STRING) => Some(SCALAR_STRING),
-                Ok(json::ValueT::NUMBER_INTEGER | json::ValueT::NUMBER_UNSIGNED) => {
-                    Some(SCALAR_INTEGER)
-                }
-                _ => None,
-            }
-        } else {
-            match u32::try_from(response).map(SQObjectType::from_underlying) {
-                Ok(SQObjectType::OT_NULL) => Some(SCALAR_NULL),
-                Ok(SQObjectType::OT_BOOL) => Some(SCALAR_BOOL),
-                Ok(SQObjectType::OT_STRING) => Some(SCALAR_STRING),
-                Ok(SQObjectType::OT_INTEGER) => Some(SCALAR_INTEGER),
-                _ => None,
-            }
-        };
-        if let Some(kind) = scalar {
-            self.frames[slot].stage = Stage::Scalar;
-            return Some(self.action(
-                if self.incoming {
-                    PUSH_IN_SCALAR
-                } else {
-                    COPY_OUT_SCALAR
-                },
-                kind,
-            ));
-        }
-        let container = if self.incoming {
-            match u8::try_from(response).map(json::ValueT::from_underlying) {
-                Ok(json::ValueT::OBJECT) => Some(true),
-                Ok(json::ValueT::ARRAY) => Some(false),
-                _ => None,
-            }
-        } else {
-            match u32::try_from(response).map(SQObjectType::from_underlying) {
-                Ok(SQObjectType::OT_TABLE) => Some(true),
-                Ok(SQObjectType::OT_ARRAY) => Some(false),
-                _ => None,
-            }
-        };
-        if let Some(table) = container {
-            self.frames[slot].table = table;
-            self.frames[slot].stage = Stage::Begun;
-            return Some(self.action(
-                if self.incoming { BEGIN_IN } else { BEGIN_OUT },
-                u8::from(table),
-            ));
-        }
-        self.frames[slot].stage = Stage::Failed;
-        if !self.incoming {
-            return Some(self.action(ERROR_OUT_TYPE, 0));
-        }
-        /* These types are not supported by Squirrel. */
-        None
-    }
-
-    /// The loop condition: `sq_next(vm, index - 1)` outgoing, the next item incoming.
-    fn iterate(&mut self, slot: usize) -> Action {
-        self.frames[slot].stage = Stage::Iterated;
-        if self.incoming {
-            return self.action(CHECK_IN_ITERATOR, 0);
-        }
-        let mut action = self.action(NEXT_OUT, 0);
-        action.index = action.index.wrapping_sub(1);
+    /// Return to `step` after `action`.
+    fn then(&mut self, step: MakeStep, action: AdminAction) -> AdminAction {
+        self.step = step;
         action
     }
 
-    fn iterated(&mut self, slot: usize, response: u64) -> Option<Action> {
-        if response == 0 {
-            if self.incoming {
-                return self.finish(true);
-            }
-            self.frames[slot].stage = Stage::IteratorPopped(true);
-            return Some(self.action(POP_ITERATOR, 0));
-        }
-        self.frames[slot].stage = Stage::Key;
-        if self.frames[slot].table {
-            return Some(self.action(
-                if self.incoming {
-                    PUSH_IN_KEY
-                } else {
-                    COPY_OUT_KEY
-                },
-                0,
-            ));
-        }
-        None
-    }
-
-    fn child(&mut self, slot: usize) -> Action {
-        let depth = if self.incoming {
-            0
-        } else {
-            self.frames[slot].depth.wrapping_add(1)
-        };
-        self.frames.push(Frame {
-            index: -1,
-            depth,
-            table: false,
-            stage: Stage::Enter,
-        });
-        self.action(if self.incoming { CHILD_IN } else { CHILD_OUT }, 0)
-    }
-
-    fn child_finished(&mut self, slot: usize, result: bool) -> Option<Action> {
-        if self.incoming {
-            if result {
-                self.frames[slot].stage = Stage::InCommitted;
-                return Some(self.action(
-                    if self.frames[slot].table {
-                        COMMIT_IN_TABLE
-                    } else {
-                        COMMIT_IN_ARRAY
-                    },
-                    0,
-                ));
-            }
-            return self.finish(false);
-        }
-        self.frames[slot].stage = Stage::PairPopped(result);
-        Some(self.action(POP_PAIR, 0))
-    }
-
-    fn pair_popped(&mut self, slot: usize, result: bool) -> Action {
-        if result {
-            self.frames[slot].stage = Stage::Committed;
-            return self.action(
-                if self.frames[slot].table {
-                    COMMIT_OUT_TABLE
-                } else {
-                    COMMIT_OUT_ARRAY
-                },
-                0,
-            );
-        }
-        self.frames[slot].stage = Stage::IteratorPopped(false);
-        self.action(POP_ITERATOR, 0)
-    }
-
-    fn release_child(&mut self, slot: usize, stage: Stage) -> Action {
-        self.frames[slot].stage = stage;
-        Action {
-            frame: frame_slot(slot + 1),
-            kind: RELEASE_FRAME,
-            argument: RELEASE_KEY,
-            ..Action::default()
-        }
-    }
-
-    pub fn advance(&mut self, response: u64) -> Action {
+    fn advance(&mut self, response: u64, bytes: &[u8]) -> AdminAction {
         loop {
-            if let Some(action) = self.advance_control(response) {
-                return action;
-            }
-            if !matches!(self.control, Control::Walk) {
-                continue;
-            }
-            let slot = self.frames.len() - 1;
-            let action = match self.frames[slot].stage {
-                Stage::Enter => Some(self.enter(slot)),
-                Stage::Inspected => self.inspect(slot, response),
-                Stage::Scalar | Stage::IteratorPopped(true) => self.finish(true),
-                Stage::Failed => self.finish(false),
-                Stage::Begun | Stage::Released => Some(self.iterate(slot)),
-                Stage::Iterated => self.iterated(slot, response),
-                Stage::Key => Some(self.child(slot)),
-                Stage::ChildFinished(result) => self.child_finished(slot, result),
-                Stage::PairPopped(result) => Some(self.pair_popped(slot, result)),
-                Stage::Committed => Some(self.release_child(slot, Stage::Released)),
-                Stage::IteratorPopped(false) => Some(self.release_child(slot, Stage::Failed)),
-                Stage::InCommitted => {
-                    self.frames[slot].stage = Stage::InAdvanced;
-                    Some(self.action(ADVANCE_IN_ITERATOR, 0))
+            match std::mem::replace(&mut self.step, MakeStep::Enter) {
+                MakeStep::Enter => {
+                    if self.depth.cast_unsigned() == SQUIRREL_MAX_DEPTH {
+                        // SQUIRREL_MAX_DEPTH = 25
+                        return self.then(
+                            MakeStep::Return(None),
+                            AdminAction::log_error(
+                                "Send parameters can only be nested to 25 deep. No data sent.",
+                            ),
+                        );
+                    }
+                    let index = self.index(self.open.len() + 1);
+                    return self.then(MakeStep::Typed, AdminAction::with(GET_TYPE, index));
                 }
-                Stage::InAdvanced => {
-                    self.frames[slot].stage = Stage::Begun;
-                    None
+                MakeStep::Typed => {
+                    let index = self.index(self.open.len() + 1);
+                    let r#type = u32::try_from(response).map(SQObjectType::from_underlying);
+                    let json = match r#type {
+                        Ok(r#type @ SQObjectType::OT_INTEGER) => {
+                            let step = MakeStep::Scalar(r#type);
+                            return self.then(step, AdminAction::with(GET_INTEGER, index));
+                        }
+                        Ok(r#type @ SQObjectType::OT_STRING) => {
+                            let step = MakeStep::Scalar(r#type);
+                            return self.then(step, AdminAction::with(GET_STRING, index));
+                        }
+                        Ok(r#type @ SQObjectType::OT_BOOL) => {
+                            let step = MakeStep::Scalar(r#type);
+                            return self.then(step, AdminAction::with(GET_BOOL, index));
+                        }
+                        Ok(SQObjectType::OT_ARRAY) => Value::Array(Vec::new()),
+                        Ok(SQObjectType::OT_TABLE) => Value::Object(BTreeMap::new()),
+                        Ok(SQObjectType::OT_NULL) => {
+                            self.step = MakeStep::Return(Some(Value::Null));
+                            continue;
+                        }
+                        _ => {
+                            return self.then(
+                                MakeStep::Return(None),
+                                AdminAction::log_error(
+                                    "You tried to send an unsupported type. No data sent.",
+                                ),
+                            );
+                        }
+                    };
+                    self.open.push(OpenContainer {
+                        json,
+                        key: Vec::new(),
+                    });
+                    self.depth = self.depth.wrapping_add(1);
+                    return self.then(MakeStep::Loop, AdminAction::of(PUSH_NULL));
                 }
-            };
-            if let Some(action) = action {
-                return action;
+                MakeStep::Scalar(r#type) => {
+                    self.step = MakeStep::Return(Some(match r#type {
+                        SQObjectType::OT_INTEGER => Value::NumberInteger(response.cast_signed()),
+                        SQObjectType::OT_BOOL => Value::Boolean(response != 0),
+                        _ => Value::String(bytes.to_vec()),
+                    }));
+                }
+                MakeStep::Loop => {
+                    let index = self.index(self.open.len()).wrapping_sub(1);
+                    return self.then(MakeStep::Next, AdminAction::with(NEXT, index));
+                }
+                MakeStep::Next => {
+                    if response == 0 {
+                        return self.then(MakeStep::IteratorPopped(true), AdminAction::with(POP, 1));
+                    }
+                    if let Some(OpenContainer {
+                        json: Value::Object(_),
+                        ..
+                    }) = self.open.last()
+                    {
+                        return self.then(MakeStep::Key, AdminAction::of(KEY_TO_STRING));
+                    }
+                    self.step = MakeStep::Enter;
+                }
+                MakeStep::Key => {
+                    if let Some(container) = self.open.last_mut() {
+                        container.key = bytes.to_vec();
+                    }
+                    return self.then(MakeStep::Enter, AdminAction::with(POP, 1));
+                }
+                MakeStep::Return(value) => {
+                    if !self.open.is_empty() {
+                        return self.then(MakeStep::PairPopped(value), AdminAction::with(POP, 2));
+                    }
+                    let done = AdminAction::with(DONE, i64::from(value.is_some()));
+                    self.result = value;
+                    return done;
+                }
+                MakeStep::PairPopped(None) => {
+                    return self.then(MakeStep::IteratorPopped(false), AdminAction::with(POP, 1));
+                }
+                MakeStep::PairPopped(Some(value)) => {
+                    if let Some(OpenContainer { json, key }) = self.open.last_mut() {
+                        match json {
+                            Value::Object(members) => {
+                                members.insert(std::mem::take(key), Box::new(value));
+                            }
+                            Value::Array(elements) => elements.push(value),
+                            _ => {}
+                        }
+                    }
+                    self.step = MakeStep::Loop;
+                }
+                MakeStep::IteratorPopped(result) => {
+                    let json = self.open.pop().map(|container| container.json);
+                    self.depth = self.depth.wrapping_sub(1);
+                    self.step = MakeStep::Return(json.filter(|_| result));
+                }
             }
         }
     }
 }
 
-/// `ScriptAdminConvertToJSON`'s engine for C++, for the Squirrel value at `index`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_admin_conversion_create_to_json(
-    index: i64,
-    depth: i32,
-) -> *mut std::ffi::c_void {
-    Box::into_raw(Box::new(Engine::make_json(index, depth))).cast()
+/// `ScriptEventAdminPort::GetObject`: convert a JSON text to a Squirrel object.
+pub struct GetObject {
+    step: ReadStep,
+    /// The arrays and objects whose loops are running, the outermost first.
+    open: Vec<OpenLoop>,
+    /// The string of the last action.
+    bytes: Vec<u8>,
+    /// `top`: the stack to go back to when the conversion fails.
+    top: i64,
 }
 
-/// `ScriptAdminConvertFromJSON`'s engine for C++.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_admin_conversion_create_from_json() -> *mut std::ffi::c_void {
-    Box::into_raw(Box::new(Engine::admin_port_read_value())).cast()
+/// The rest of a loop over an array or an object.
+enum OpenLoop {
+    Array(std::vec::IntoIter<Value>),
+    Object(btree_map::IntoIter<Vec<u8>, Box<Value>>),
 }
 
-/// The next action of the conversion, for C++ to run after this returns. `response` is the
-/// previous action's scalar result (`admin_conversion_ffi.h`).
+/// Where `GetObject` and `ScriptEventAdminPortReadValue` go on after a call.
+enum ReadStep {
+    /// At the start of `GetObject`.
+    Root(Value),
+    /// After `sq_gettop`.
+    Topped(Value),
+    /// At the start of a call that reads the value.
+    Read(Value),
+    /// At the condition of the loop.
+    Loop,
+    /// At the return of true, with the value on the stack.
+    Pushed,
+    /// After `sq_settop`.
+    Rewound,
+    /// After the log of an error.
+    Logged,
+    /// At the end, with the object or null on the stack.
+    Done,
+}
+
+impl GetObject {
+    /// A text that is not JSON gives a value that is not an object, as the library's
+    /// discarded value is not.
+    fn new(text: &[u8]) -> Self {
+        Self {
+            step: ReadStep::Root(json::parse(text).unwrap_or_default()),
+            open: Vec::new(),
+            bytes: Vec::new(),
+            top: 0,
+        }
+    }
+
+    /// Return to `step` after `action`.
+    fn then(&mut self, step: ReadStep, action: AdminAction) -> AdminAction {
+        self.step = step;
+        action
+    }
+
+    /// Return to `step` after `sq_pushstring(vm, string)`.
+    fn push_string(&mut self, step: ReadStep, string: Vec<u8>) -> AdminAction {
+        self.bytes = string;
+        let action = AdminAction {
+            bytes: ByteSpan::of(&self.bytes),
+            ..AdminAction::of(PUSH_STRING)
+        };
+        self.then(step, action)
+    }
+
+    /// `ScriptEventAdminPortReadValue` up to its first call: convert a JSON part for Squirrel.
+    fn read(&mut self, mut json: Value) -> AdminAction {
+        let action = match &mut json {
+            Value::Null => AdminAction::of(PUSH_NULL),
+            Value::Boolean(value) => AdminAction::with(PUSH_BOOL, i64::from(*value)),
+            Value::String(value) => {
+                let value = std::mem::take(value);
+                return self.push_string(ReadStep::Pushed, value);
+            }
+            Value::NumberInteger(value) => AdminAction::with(PUSH_INTEGER, *value),
+            Value::NumberUnsigned(value) => AdminAction::with(PUSH_INTEGER, value.cast_signed()),
+            Value::Object(members) => {
+                let members = std::mem::take(members).into_iter();
+                self.open.push(OpenLoop::Object(members));
+                return self.then(ReadStep::Loop, AdminAction::of(NEW_TABLE));
+            }
+            Value::Array(elements) => {
+                let elements = std::mem::take(elements).into_iter();
+                self.open.push(OpenLoop::Array(elements));
+                return self.then(ReadStep::Loop, AdminAction::of(NEW_ARRAY));
+            }
+            // These types are not supported by Squirrel.
+            Value::NumberFloat(_) => {
+                self.open.clear();
+                // Rewind the stack, removing anything that might be left on top.
+                return self.then(ReadStep::Rewound, AdminAction::with(SET_TOP, self.top));
+            }
+        };
+        self.then(ReadStep::Pushed, action)
+    }
+
+    fn advance(&mut self, response: u64) -> AdminAction {
+        loop {
+            match std::mem::replace(&mut self.step, ReadStep::Done) {
+                ReadStep::Root(json) => {
+                    if matches!(json, Value::Object(_)) {
+                        return self.then(ReadStep::Topped(json), AdminAction::of(GET_TOP));
+                    }
+                    return self.then(
+                        ReadStep::Logged,
+                        AdminAction::log_error(
+                            "The root element in the JSON data from AdminPort has to be an object.",
+                        ),
+                    );
+                }
+                ReadStep::Topped(json) => {
+                    self.top = response.cast_signed();
+                    self.step = ReadStep::Read(json);
+                }
+                ReadStep::Read(json) => return self.read(json),
+                ReadStep::Loop => match self.open.last_mut() {
+                    Some(OpenLoop::Object(members)) => {
+                        if let Some((key, value)) = members.next() {
+                            return self.push_string(ReadStep::Read(*value), key);
+                        }
+                        self.open.pop();
+                        self.step = ReadStep::Pushed;
+                    }
+                    Some(OpenLoop::Array(elements)) => {
+                        if let Some(value) = elements.next() {
+                            self.step = ReadStep::Read(value);
+                        } else {
+                            self.open.pop();
+                            self.step = ReadStep::Pushed;
+                        }
+                    }
+                    None => {}
+                },
+                ReadStep::Pushed => {
+                    let kind = match self.open.last() {
+                        Some(OpenLoop::Object(_)) => RAW_SET,
+                        Some(OpenLoop::Array(_)) => ARRAY_APPEND,
+                        None => continue,
+                    };
+                    return self.then(ReadStep::Loop, AdminAction::of(kind));
+                }
+                ReadStep::Rewound => {
+                    return self.then(
+                        ReadStep::Logged,
+                        AdminAction::log_error("Received invalid JSON data from AdminPort."),
+                    );
+                }
+                ReadStep::Logged => return self.then(ReadStep::Done, AdminAction::of(PUSH_NULL)),
+                ReadStep::Done => return AdminAction::of(DONE),
+            }
+        }
+    }
+}
+
+/// An engine for `ScriptAdminMakeJSON(json, vm, index, depth)`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_admin_conversion_make_json(index: i64, depth: i32) -> *mut Engine {
+    Box::into_raw(Box::new(Engine::MakeJson(MakeJson::new(index, depth))))
+}
+
+/// An engine for `ScriptEventAdminPort::GetObject(vm)` of an event with this text.
 ///
 /// # Safety
-/// `handle` meets the module's handle contract.
+/// `text` is readable for the call.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export that borrows its handle")]
+#[expect(unsafe_code, reason = "an export that reads the caller's text")]
+pub unsafe extern "C" fn openttd_rust_admin_conversion_get_object(text: ByteSpan) -> *mut Engine {
+    // SAFETY: This function's contract.
+    let text = unsafe { text.bytes() };
+    Box::into_raw(Box::new(Engine::GetObject(GetObject::new(text))))
+}
+
+/// The conversion's next call, for C++ to run after this returns. `response` and `bytes` are
+/// the integer and the string that the last call gave, or zero and an empty span.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over its handle")]
 pub unsafe extern "C" fn openttd_rust_admin_conversion_advance(
-    handle: *mut std::ffi::c_void,
+    engine: *mut Engine,
     response: u64,
-) -> Action {
-    // SAFETY: The handle contract of this function.
-    unsafe { &mut *handle.cast::<Engine>() }.advance(response)
+    bytes: ByteSpan,
+) -> AdminAction {
+    // SAFETY: The module's contract.
+    match unsafe { &mut *engine } {
+        // SAFETY: The module's contract.
+        Engine::MakeJson(engine) => engine.advance(response, unsafe { bytes.bytes() }),
+        Engine::GetObject(engine) => engine.advance(response),
+    }
 }
 
-/// Destroy an engine, for C++, without running a pending VM action.
+/// `json.dump()` of the JSON that `ScriptAdminMakeJSON` made: 1 with the text written to
+/// `sink`, or 0 with the message of the exception that the caller throws.
 ///
 /// # Safety
-/// `handle` meets the module's handle contract, and this destroys it.
+/// The module's contract; `sink` appends to `target` during the call.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export that takes back its handle")]
-pub unsafe extern "C" fn openttd_rust_admin_conversion_destroy(handle: *mut std::ffi::c_void) {
-    // SAFETY: The handle contract of this function.
-    drop(unsafe { Box::from_raw(handle.cast::<Engine>()) });
+#[expect(unsafe_code, reason = "an export over its handle")]
+pub unsafe extern "C" fn openttd_rust_admin_conversion_dump(
+    engine: *const Engine,
+    sink: Sink,
+    target: *mut c_void,
+) -> u8 {
+    // SAFETY: The module's contract.
+    let result = match unsafe { &*engine } {
+        Engine::MakeJson(engine) => engine.result.as_ref(),
+        Engine::GetObject(_) => None,
+    };
+    json::write_dump(result.unwrap_or(&Value::Null), -1, sink, target)
 }
+
+/// Destroy an engine, wherever its conversion is, without a call of the VM.
+///
+/// # Safety
+/// The module's contract; this ends the engine's life.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export that takes back its handle")]
+pub unsafe extern "C" fn openttd_rust_admin_conversion_destroy(engine: *mut Engine) {
+    // SAFETY: This function's contract.
+    drop(unsafe { Box::from_raw(engine) });
+}
+
+#[cfg(test)]
+mod tests;

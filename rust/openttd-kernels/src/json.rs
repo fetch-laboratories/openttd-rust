@@ -69,6 +69,24 @@ pub enum Value {
     Object(BTreeMap<Vec<u8>, Box<Value>>),
 }
 
+impl From<&str> for Value {
+    fn from(value: &str) -> Self {
+        Self::String(value.into())
+    }
+}
+
+impl From<String> for Value {
+    fn from(value: String) -> Self {
+        Self::String(value.into())
+    }
+}
+
+impl From<u32> for Value {
+    fn from(value: u32) -> Self {
+        Self::NumberUnsigned(value.into())
+    }
+}
+
 impl Value {
     /// `basic_json::type_name()`: the type's name in the library's errors.
     const fn type_name(&self) -> &'static str {
@@ -124,7 +142,12 @@ impl Value {
     }
 
     /// `serializer::dump`. `step` is the indentation of one level, `current` that of this one.
-    fn write(&self, out: &mut Vec<u8>, step: Option<usize>, current: usize) -> Result<(), DumpError> {
+    fn write(
+        &self,
+        out: &mut Vec<u8>,
+        step: Option<usize>,
+        current: usize,
+    ) -> Result<(), DumpError> {
         match self {
             Self::Null => out.extend_from_slice(b"null"),
             Self::Boolean(true) => out.extend_from_slice(b"true"),
@@ -579,7 +602,10 @@ pub unsafe extern "C" fn openttd_rust_json_member(value: *mut Value, key: ByteSp
 /// The module's contract.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_find(value: *const Value, key: ByteSpan) -> *const Value {
+pub unsafe extern "C" fn openttd_rust_json_find(
+    value: *const Value,
+    key: ByteSpan,
+) -> *const Value {
     // SAFETY: The module's contract.
     match unsafe { &*value } {
         // SAFETY: The module's contract.
@@ -624,7 +650,10 @@ pub unsafe extern "C" fn openttd_rust_json_size(value: *const Value) -> usize {
 /// The module's contract.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_json_element(value: *const Value, index: usize) -> *const Value {
+pub unsafe extern "C" fn openttd_rust_json_element(
+    value: *const Value,
+    index: usize,
+) -> *const Value {
     // SAFETY: The module's contract.
     match unsafe { &*value } {
         Value::Array(elements) => elements
