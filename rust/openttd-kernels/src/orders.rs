@@ -40,6 +40,7 @@ use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::depot_base::DepotRef;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::ground_vehicle::GroundVehicleFlags;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
@@ -54,6 +55,7 @@ use crate::order_type::{
 };
 use crate::pool::{PoolCore, PoolDescriptor, PoolId, PoolRecord, RecordPool};
 use crate::raw_field::{read_field, write_field};
+use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, Cost};
 use crate::services_assert::{native_assert, not_reached};
 use crate::station_type::StationID;
@@ -1121,6 +1123,18 @@ impl OrderView<'_> {
             return false;
         }
         true
+    }
+    /// `EndianBufferWriter::operator <<(const Order &order)` (`order_cmd.h`): each member in the
+    /// original's order.
+    #[expect(unsafe_code, reason = "field-sized reads of a live order")]
+    fn pack<D: Destination>(self, w: &mut EndianBufferWriter<D>) {
+        w.write_u8(read_field!(self.0, r#type))
+            .write_u8(read_field!(self.0, flags))
+            .write_u16(read_field!(self.0, dest))
+            .write_u8(read_field!(self.0, refit_cargo))
+            .write_u16(read_field!(self.0, wait_time))
+            .write_u16(read_field!(self.0, travel_time))
+            .write_u16(read_field!(self.0, max_speed));
     }
     /// `Order::Equals`: does this order have the same type, flags and destination?
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
@@ -4159,6 +4173,14 @@ pub(crate) struct CmdInsertOrder<'a> {
     pub(crate) new_order: OrderView<'a>,
 }
 
+impl PackCommand for CmdInsertOrder<'_> {
+    const PACKED_SIZE: usize = 16;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.veh.base()).write_u8(self.sel_ord.base());
+        self.new_order.pack(w);
+    }
+}
+
 /// `CmdInsertOrder`: add an order to the orderlist of a vehicle. The cost of this operation
 /// or an error is written to `cost`.
 #[expect(
@@ -4556,6 +4578,14 @@ pub(crate) struct CmdDeleteOrder {
     pub(crate) sel_ord: VehicleOrderID,
 }
 
+impl PackCommand for CmdDeleteOrder {
+    const PACKED_SIZE: usize = 5;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.veh_id.base())
+            .write_u8(self.sel_ord.base());
+    }
+}
+
 /// `CmdDeleteOrder`: delete an order from the orderlist of a vehicle.
 pub(crate) fn cmd_delete_order(
     s: &Leaves,
@@ -4596,6 +4626,14 @@ pub(crate) struct CmdSkipToOrder {
     pub(crate) veh_id: VehicleID,
     /// The selected order to which we want to skip.
     pub(crate) sel_ord: VehicleOrderID,
+}
+
+impl PackCommand for CmdSkipToOrder {
+    const PACKED_SIZE: usize = 5;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.veh_id.base())
+            .write_u8(self.sel_ord.base());
+    }
 }
 
 /// `CmdSkipToOrder`: goto order of order-list.
@@ -4658,6 +4696,15 @@ pub(crate) struct CmdMoveOrder {
     pub(crate) moving_order: VehicleOrderID,
     /// The target order.
     pub(crate) target_order: VehicleOrderID,
+}
+
+impl PackCommand for CmdMoveOrder {
+    const PACKED_SIZE: usize = 6;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.veh.base())
+            .write_u8(self.moving_order.base())
+            .write_u8(self.target_order.base());
+    }
 }
 
 /// `CmdMoveOrder`: move an order inside the orderlist. The target order will move one place
@@ -4784,6 +4831,16 @@ pub(crate) struct CmdModifyOrder {
     pub(crate) mof: ModifyOrderFlags,
     /// The data to modify.
     pub(crate) data: u16,
+}
+
+impl PackCommand for CmdModifyOrder {
+    const PACKED_SIZE: usize = 8;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.veh.base())
+            .write_u8(self.sel_ord.base())
+            .write_u8(self.mof.to_underlying())
+            .write_u16(self.data);
+    }
 }
 
 /// `CmdModifyOrder`: modify an order in the orderlist of a vehicle.
@@ -5248,6 +5305,15 @@ pub(crate) struct CmdCloneOrder {
     pub(crate) veh_src: VehicleID,
 }
 
+impl PackCommand for CmdCloneOrder {
+    const PACKED_SIZE: usize = 9;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u8(self.action.to_underlying())
+            .write_u32(self.veh_dst.base())
+            .write_u32(self.veh_src.base());
+    }
+}
+
 /// `CmdCloneOrder`: clone/share/copy an order-list of another vehicle.
 #[expect(
     clippy::too_many_lines,
@@ -5496,6 +5562,15 @@ pub(crate) struct CmdOrderRefit {
     pub(crate) order_number: VehicleOrderID,
     /// `CargoType`.
     pub(crate) cargo: CargoType,
+}
+
+impl PackCommand for CmdOrderRefit {
+    const PACKED_SIZE: usize = 6;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.veh.base())
+            .write_u8(self.order_number.base())
+            .write_u8(self.cargo.base());
+    }
 }
 
 /// `CmdOrderRefit`: add/remove refit orders from an order.
