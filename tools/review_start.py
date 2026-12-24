@@ -169,6 +169,15 @@ def closure_refusal(earlier: list[Review]) -> str | None:
     )
 
 
+def all_accepted(earlier: list[Review], required: tuple[str, ...]) -> bool:
+    """Whether the latest re-check accepted, or without one each first-stage
+    review the pull request needs."""
+    reported = {review.stage: review.disposition for review in earlier if review.url}
+    if any(review.stage == "recheck" for review in earlier):
+        return reported.get("recheck") == "accepted"
+    return all(reported.get(stage) == "accepted" for stage in required)
+
+
 def rounds(stages: Iterable[str], required: tuple[str, ...] = FIRST_STAGE) -> int:
     """Review rounds used (ADR 0059): the PR's required first-stage reviews
     (at most one of each) are round 1; every other review is another round.

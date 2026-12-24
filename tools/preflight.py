@@ -1053,29 +1053,34 @@ def _execute_early_rust(
     logs: Path,
     base: str | None,
 ) -> tuple[Verdicts, float, int]:
-    """Run RUST_CHECKS under one dedicated early-rust slot while both build
-    slots are busy, so a Rust failure does not wait behind two full builds
-    (#1170). Bounded to 2 threads while overlapping the two build slots."""
+    """Run a full run that found no free build slot. It waits for a slot and for
+    the one lane of early Rust checks, and takes the first it gets. In the lane
+    it runs RUST_CHECKS alone, so a Rust failure does not wait behind two full
+    builds (#1170), bounded to 2 threads as it overlaps both; it keeps its place
+    among the waiters for a slot, which it takes for the other steps."""
+    since = time.time()
     rust_idx = next(i for i, step in enumerate(chosen) if step.name == RUST_CHECKS)
-    early_dir = migration.COMMON_LOCAL / migration.BUILD_SLOTS / "early-rust"
-    with validation_execution.build_slot(
-        early_dir, label=f"preflight rust checks in {migration.ROOT}", slots=1
-    ) as held:
-        early_waited = held.waited if held else 0
+    lane = migration.COMMON_LOCAL / migration.BUILD_SLOTS / "early-rust"
+    with migration.build_slot("preflight", preflight=True, lane=lane) as held:
+        waited = held.waited if held else 0
         started = time.monotonic()
-        env = _step_env(base) | {"CARGO_BUILD_JOBS": "2", "RUST_TEST_THREADS": "2"}
+        env = _step_env(base)
+        if held is None or not held.lane:
+            verdicts = _run_batch(options, list(enumerate(chosen)), env, logs)
+            return verdicts, time.monotonic() - started, waited
+        env |= {"CARGO_BUILD_JOBS": "2", "RUST_TEST_THREADS": "2"}
         rust_verdict = _run_batch(options, [(rust_idx, chosen[rust_idx])], env, logs)
     elapsed = time.monotonic() - started
     if rust_verdict.failed:
         stopped = [step.name for i, step in enumerate(chosen) if i != rust_idx]
-        return Verdicts(rust_verdict.failed, stopped), elapsed, early_waited
+        return Verdicts(rust_verdict.failed, stopped), elapsed, waited
     remaining_indexed = [(i, step) for i, step in enumerate(chosen) if i != rust_idx]
     remaining = [step for _, step in remaining_indexed]
-    with slot(options, remaining) as build_waited:
+    with slot(options, remaining, since, held.reviewed) as build_waited:
         rest_started = time.monotonic()
         rest_verdict = _run_batch(options, remaining_indexed, _step_env(base), logs)
         elapsed += time.monotonic() - rest_started
-    return rest_verdict, elapsed, early_waited + build_waited
+    return rest_verdict, elapsed, waited + build_waited
 
 
 def execute(
@@ -1106,6 +1111,7 @@ def execute(
         with validation_execution.try_build_slot(
             migration.COMMON_LOCAL / migration.BUILD_SLOTS,
             label=f"preflight in {migration.ROOT}",
+            request=migration.slot_request(preflight=True),
         ) as immediate:
             if immediate is not None:
                 started = time.monotonic()
@@ -1199,13 +1205,25 @@ def needs_slot(options: argparse.Namespace, chosen: list[Step]) -> bool:
 
 
 @contextlib.contextmanager
-def slot(options: argparse.Namespace, chosen: list[Step]) -> Generator[int, None, None]:
+def slot(
+    options: argparse.Namespace,
+    chosen: list[Step],
+    since: float | None = None,
+    was_reviewed: bool = False,
+) -> Generator[int, None, None]:
     """Hold a build slot for the run if it needs one, whose descriptor every
-    step inherits; yields the whole seconds waited."""
+    step inherits; yields the whole seconds waited. SINCE and WAS_REVIEWED
+    are when a run that did its Rust checks first began to wait, and what it
+    then knew of its pull request."""
     if not needs_slot(options, chosen):
         yield 0
         return
-    with migration.build_slot("preflight") as held:
+    with migration.build_slot(
+        "preflight",
+        preflight=not options.step,
+        since=since,
+        was_reviewed=was_reviewed,
+    ) as held:
         yield held.waited if held else 0
 
 
