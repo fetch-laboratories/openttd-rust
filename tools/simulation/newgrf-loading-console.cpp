@@ -265,7 +265,7 @@ static void GrfTownNameTowns()
 			id = std::get<TownID>(Command<CMD_FOUND_TOWN>::Do(DoCommandFlag::Execute, tile, TSZ_SMALL, false, TL_ORIGINAL, false, parts, {}));
 		}
 		Require(generated && id != TownID::Invalid(), "townname-found");
-		const Town *t = Town::Get(id);
+		const Town *t = Towns().Get(id.base());
 		fmt::print(stderr, "LOADING townname town {} {} {:08X} {} {:08X} {}\n", gen, id.base(), t->townnamegrfid, t->townnametype, t->townnameparts, Hex(GetTownName(t)));
 	}
 }

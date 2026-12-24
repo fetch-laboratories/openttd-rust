@@ -771,6 +771,16 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     migration.ensure_reference()
     source = (migration.REFERENCE / "src/town_cmd.cpp").read_text()
     original = probe.body(source, "bool GenerateTowns(") + "\n"
+    # Both games compile this copy, so it names the towns as industry-pool-fixture.hpp does.
+    for theirs, shared in (
+        ("TownPool::MAX_SIZE", "TownID::End().base()"),
+        ("Town::Iterate()", "Towns().Iterate()"),
+        ("Town::GetNumItems()", "Towns().GetNumItems()"),
+        ("town->GetCachedName()", "std::string(GetTownCachedName(town))"),
+    ):
+        if theirs not in original:
+            raise RuntimeError(f"GenerateTowns no longer reads {theirs}")
+        original = original.replace(theirs, shared)
     (folder / "town-generation-original.hpp").write_text(original)
     local = folder / "towns-console.cpp"
     local.write_bytes((ROOT / "tools/simulation/towns-console.cpp").read_bytes())

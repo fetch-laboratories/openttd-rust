@@ -41,7 +41,7 @@ static bool SubsidyScenario(std::span<std::string_view> args)
 	_interactive_random.SetSeed(12345);
 	SubsidyClean();
 	Vehicle *front = nullptr; for (Vehicle *v : Vehicle::Iterate()) if (FIXTURE_GET(v, Type, type) == VEH_TRAIN && v->IsPrimaryVehicle() && v->cargo_payment == nullptr) { front = v; break; }
-	if (front == nullptr || Town::GetNumItems() < 2 || Industries().GetNumItems() < 2) FixtureAbort(__LINE__);
+	if (front == nullptr || Towns().GetNumItems() < 2 || Industries().GetNumItems() < 2) FixtureAbort(__LINE__);
 	CargoType cargo = CargoSpec::town_production_cargoes[TPE_PASSENGERS][0]->Index();
 	/* The loaded catchment of a passenger-accepting station covers town a's houses
 	 * and lists industry j; town b and industry i lie outside it. */
@@ -51,13 +51,13 @@ static bool SubsidyScenario(std::span<std::string_view> args)
 		BitmapTileIterator it(candidate->catchment_tiles);
 		for (TileIndex tile = it; tile != INVALID_TILE; tile = ++it) {
 			if (!IsTileType(tile, MP_HOUSE)) continue;
-			st = candidate; a = Town::GetByTile(tile); j = candidate->industries_near.begin()->industry; break;
+			st = candidate; a = GetTownByTile(tile); j = candidate->industries_near.begin()->industry; break;
 		}
 	}
 	if (st == nullptr) FixtureAbort(__LINE__);
 	auto covers_town = [st](const Town *t) { BitmapTileIterator it(st->catchment_tiles); for (TileIndex tile = it; tile != INVALID_TILE; tile = ++it) if (IsTileType(tile, MP_HOUSE) && GetTownIndex(tile) == t->index) return true; return false; };
 	auto lists = [st](const Industry *ind) { for (const auto &entry : st->industries_near) if (entry.industry == ind) return true; return false; };
-	Town *b = nullptr; for (Town *t : Town::Iterate()) if (b == nullptr && !covers_town(t)) b = t;
+	Town *b = nullptr; for (Town *t : Towns().Iterate()) if (b == nullptr && !covers_town(t)) b = t;
 	Industry *i = nullptr; for (Industry *ind : Industries().Iterate()) if (i == nullptr && !lists(ind)) i = ind;
 	if (b == nullptr || i == nullptr) FixtureAbort(__LINE__);
 	Backup<CompanyID> current(_current_company, OWNER_DEITY);
@@ -107,7 +107,7 @@ static bool SubsidyScenario(std::span<std::string_view> args)
 	fmt::print(stderr, "SUBSIDY retries {}\n", retries); SubsidyClean();
 	_settings_game.linkgraph.distribution_pax = _settings_game.linkgraph.distribution_mail = _settings_game.linkgraph.distribution_armoured = _settings_game.linkgraph.distribution_default = DT_MANUAL;
 	std::vector<std::pair<Town *, uint32_t>> populations; std::vector<std::pair<uint32_t *, uint32_t>> histories;
-	for (Town *t : Town::Iterate()) { populations.emplace_back(t, t->cache.population); t->cache.population = 0; for (auto &entry : t->supplied) { auto &count = entry.history[LAST_MONTH].transported; histories.emplace_back(&count, count); count = 0; } }
+	for (Town *t : Towns().Iterate()) { populations.emplace_back(t, t->cache.population); t->cache.population = 0; for (auto &entry : t->supplied) { auto &count = entry.history[LAST_MONTH].transported; histories.emplace_back(&count, count); count = 0; } }
 	SubsidyChance(0); SubsidyMonthlyLoop(); fmt::print(stderr, "SUBSIDY retry-rng {} {}\n", _random.state[0], _random.state[1]);
 	for (auto [t, value] : populations) { t->cache.population = 2000; }
 	bool found[3]{}; uint index = 0;

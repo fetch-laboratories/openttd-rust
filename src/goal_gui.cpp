@@ -119,8 +119,8 @@ struct GoalListWindow : public Window {
 				break;
 
 			case GT_TOWN:
-				if (!Town::IsValidID(s->dst)) return;
-				xy = Town::Get(s->dst)->xy;
+				if (!_town_pool.IsValidID(s->dst)) return;
+				xy = _town_pool.Get(s->dst)->xy;
 				break;
 
 			case GT_STORY_PAGE: {

@@ -8,6 +8,7 @@
 /** @file roads-console.cpp Road-command inputs, included by the shared signal fixture. */
 #include "town.h"
 #include "vehicle-record-fixture.hpp"
+#include "industry-pool-fixture.hpp"
 #include "tunnelbridge.h"
 #include "water_map.h"
 #include "void_map.h"
@@ -259,7 +260,7 @@ static void TunnelBridgeCommands(CompanyID owner, CompanyID other, RoadVehicle *
 	if (!IsTunnelTile(t(17, 2))) SignalFixtureAbort(__LINE__);
 	RoadRun<CMD_LANDSCAPE_CLEAR>("tb-tunnel-y-clear", t(17, 2));
 	/* Town/deity policy, town downgrade refusal, rating refusal, then allowed removal. */
-	Town *town = *Town::Iterate().begin();
+	Town *town = *Towns().Iterate().begin();
 	Backup<bool> dynamite(_settings_game.construction.extra_dynamite, true);
 	{
 		Backup<CompanyID> company(_current_company, OWNER_TOWN);
@@ -520,7 +521,7 @@ static bool RoadCommandsScenario(std::span<std::string_view> args)
 	}
 	SignalRichCompany(owner);
 	/* Town inner/edge removal in the real rating test mode; no RNG is consumed. */
-	Town *town = *Town::Iterate().begin();
+	Town *town = *Towns().Iterate().begin();
 	town->ratings[owner] = 800;
 	Backup<bool> dynamite(_settings_game.construction.extra_dynamite, true);
 	for (uint x = 15; x <= 17; ++x) {
