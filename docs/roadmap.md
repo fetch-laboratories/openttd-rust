@@ -81,11 +81,10 @@ Planned and reviewed, in dispatch order:
 1. **#656 PRs 3 and 5a** (`VEHS` with the vehicle references; the constructor, destructor and dispatch bodies), dispatched 2026-12-24 as two PRs at the same time.
 2. **#565 PR 1** (the map's storage and chunks), dispatched 2026-12-24.
 3. **#1345 part 1** (the engine script API), waiting on nothing; it merges before parts 2 and 4 are dispatched.
-4. **#907 PR 3** (`PLYR`, the manager face, the allow list), waiting on nothing; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
+4. **#907 PR 3** (`PLYR`, the manager face, the allow list), dispatched 2026-12-24; not beside #1351 or #907 PR 4 ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-8003442401)).
 5. **#1354** (the bridge specifications and their default table; about 1,100 changed lines), waiting on nothing.
-6. **#635 PR 3** (towns), dispatched 2026-12-24: the second trial of several implementers, three parts after a shared commit.
-7. **#634 PR 2b** (the rest of the station record), dispatched 2026-12-24 on top of #1363 and #1361: a lead and one partner. It can run beside #635 PR 3; not beside the script parts of #1345.
-8. **#1357** (the tools batch for merges 288 to 299), waiting on nothing.
+6. **#634 PR 2b** (the rest of the station record), dispatched 2026-12-24 on top of #1363 and #1361: a lead and one partner. It can run beside #635 PR 3; not beside the script parts of #1345.
+7. **#1357** (the tools batch for merges 288 to 299), waiting on nothing.
 
 Ready to plan now: none. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
@@ -135,7 +134,7 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 Running since 2026-12-23. The user set no agent limit for this session beyond what the host carries, usually four building agents, and asked for several implementers on the larger work orders.
 
-The tip is merge 289 (`20c334ba9d`, #1363: Rust no longer reaches a vehicle through its shell, #656 PR 2b). Merge order of the open ports: #1361 (towns), #1362 (the map), then #1364 (stations) and #656 PRs 3 and 5a as they finish. Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
+The tip is merge 290 (`60590a4d41`, #1361: the town record and pool, #635 PR 3). Merge order of the open ports: #1362 (the map), then #1364 (stations) and #1365 (#656 PR 3), whichever is ready first, then #1366 (#656 PR 5a). Read each PR's status comment and head first (GitHub wins). Live state is also in root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328).
 
 | Work | State | Next action |
 | --- | --- | --- |
