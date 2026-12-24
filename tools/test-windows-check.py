@@ -36,6 +36,20 @@ fn mixed() {
     #[cfg(unix)]
     let a = 1;
     let b = if cfg!(windows) { 1 } else { 2 };
+    let c = match b {
+        #[cfg(windows)]
+        1 => {
+            30
+        }
+        _ => 40,
+    };
+    let d = Record {
+        #[cfg(unix)]
+        field: {
+            50
+        },
+        other: 60,
+    };
 }
 
 #[cfg(test)]
@@ -81,9 +95,11 @@ class WindowsCheckTests(unittest.TestCase):
             ("/// Its documentation.\n", "/// Its\n/// documentation.\n"),
             ("    field: u32,", "    field: u64,"),
             ("    let a = 1;", "    let a = 2;"),
+            ("            30\n", "            31\n"),
+            ("            50\n", "            51\n"),
             # The attribute itself: what loses or gains it is new on a platform.
-            ("    #[cfg(unix)]\n", ""),
-            ("#[cfg(windows)]\n", "#[cfg(any(windows, test))]\n"),
+            ("    #[cfg(unix)]\n    let", "    let"),
+            ("#[cfg(windows)]\n///", "#[cfg(any(windows, test))]\n///"),
             ("fn plain() {}", "#[cfg(not(windows))]\nfn plain() {}"),
         ):
             with self.subTest(old=old, new=new):
@@ -93,6 +109,8 @@ class WindowsCheckTests(unittest.TestCase):
         for old, new in (
             ("fn plain() {}\n", "fn plain() {}\nfn more() {}\n"),
             ("    other: u32,", "    other: u64,"),
+            ("_ => 40", "_ => 41"),
+            ("other: 60", "other: 61"),
             # Both branches of `cfg!` compile on every platform.
             ("{ 1 } else { 2 }", "{ 3 } else { 4 }"),
             ("fn windows() {}", "fn windows() { gated(); }"),
@@ -135,8 +153,11 @@ class WindowsCheckTests(unittest.TestCase):
         (self.root / "rust-toolchain.toml").write_text(toolchain)
         ran: list[list[str]] = []
 
-        def run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        def run(
+            command: list[str], env: dict[str, str], **_: object
+        ) -> subprocess.CompletedProcess[str]:
             ran.append(list(command))
+            self.assertEqual(env, {"CARGO_BUILD_WARNINGS": "deny"})
             if command[0] == "rustup":
                 library.mkdir(parents=True)
             return subprocess.CompletedProcess(command, 101)
@@ -146,9 +167,16 @@ class WindowsCheckTests(unittest.TestCase):
             patch.object(CHECK.subprocess, "check_output", return_value=f"{sysroot}\n"),
             patch.object(CHECK.migration, "COMMON_LOCAL", self.root / "local"),
             patch.object(CHECK.migration, "driver_environment", return_value={}),
-            patch("sys.argv", ["windows-check.py"]),
+            patch.object(CHECK.stacked_base, "gate_base", return_value="base") as base,
+            patch.object(CHECK, "touched", side_effect=[None, "a.rs", "a.rs"]) as asked,
+            patch("sys.argv", ["windows-check.py", "--base", "origin/x"]),
             patch("builtins.print"),
         ):
+            # Nothing is installed or compiled for a change that needs none.
+            self.assertEqual(CHECK.main(), 0)
+            self.assertEqual(ran, [])
+            base.assert_called_once_with("origin/x")
+            asked.assert_called_once_with("base", "HEAD")
             self.assertEqual([CHECK.main(), CHECK.main()], [101, 101])
         add = ["rustup", "target", "add", CHECK.TARGET, "--toolchain", "1.2.3"]
         self.assertEqual(ran, [add, list(CHECK.COMMAND), list(CHECK.COMMAND)])

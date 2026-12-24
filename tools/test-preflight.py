@@ -1476,6 +1476,7 @@ class SlotTests(unittest.TestCase):
             "Tests": 30.0,
             preflight.RUST_CHECKS: 12.0,
             preflight.PROBES: 20.0,
+            preflight.WINDOWS: 4.0,
         }
         with patch.object(preflight, "last_timings", return_value=recorded):
             self.assertTrue(needs(None, ["Gate"]), "a full run")
@@ -1486,6 +1487,7 @@ class SlotTests(unittest.TestCase):
             # A failed attempt recorded these under 60 s; they build regardless.
             self.assertTrue(needs(["rust"], [preflight.RUST_CHECKS]))
             self.assertTrue(needs(["probes"], [preflight.PROBES]))
+            self.assertTrue(needs(["windows"], [preflight.WINDOWS]))
 
     def test_the_wait_is_recorded_and_an_older_line_reads_as_none(self) -> None:
         with (

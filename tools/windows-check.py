@@ -11,7 +11,8 @@ With --base, as preflight runs it, it checks only when the change since the base
 touches a line under a `cfg` of the platform: an item, statement or field whose
 attribute names `windows`, `unix` or a `target_os`, `target_family` or `target_env`,
 the attribute itself, or a file of a module so marked. `cfg!(windows)` does not count,
-because both of its branches compile everywhere.
+because both of its branches compile everywhere. A `cfg` inside a macro's body or call
+is not seen.
 """
 
 import argparse
@@ -48,6 +49,7 @@ WORDS = "windows|unix|target_os|target_family|target_env"
 PLATFORM = re.compile(rf"\bcfg(?:_attr)?\s*\(.*\b(?:{WORDS})\b", re.S)
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.M)
 Lines = range
+HOLDERS = ("match_arm", "field_initializer", "shorthand_field_initializer")
 
 
 def marked(source: str) -> Iterator[tuple[Lines, str | None]]:
@@ -61,8 +63,9 @@ def marked(source: str) -> Iterator[tuple[Lines, str | None]]:
         if not PLATFORM.search(inventory.text(node, data)):
             continue
         # An inner attribute marks what holds it, an outer one the next item.
+        # A match arm and a field initialiser hold their own attributes.
         item = node.parent
-        if node.type == "attribute_item":
+        if node.type == "attribute_item" and item.type not in HOLDERS:
             item = node.next_named_sibling
             while item and item.type in (*inventory.COMMENTS, "attribute_item"):
                 item = item.next_named_sibling
@@ -156,7 +159,8 @@ def main() -> int:
             print("Windows type check: no line under a platform cfg changed")
             return 0
         print(f"Windows type check: platform code changed, first in {path}", flush=True)
-    env = migration.driver_environment()
+    # CI's Windows Clippy refuses warnings.
+    env = migration.driver_environment() | {"CARGO_BUILD_WARNINGS": "deny"}
     add_target(env)
     started = time.monotonic()
     code = subprocess.run(COMMAND, cwd=ROOT, env=env, check=False).returncode

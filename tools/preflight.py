@@ -1267,11 +1267,11 @@ def main() -> int:
 
 def needs_slot(options: argparse.Namespace, chosen: list[Step]) -> bool:
     """Whether a run takes a build slot: every full run, and a --step run of the
-    Rust checks or the probe compile, whatever their last time, since a failed
-    attempt records its short one. Another --step run takes one unless each of
+    Rust checks, the probe compile or the Windows check, whatever their last time,
+    since a failed attempt or a check with nothing to do records a short one. Another --step run takes one unless each of
     its steps has a recorded time and they sum to under SLOTLESS_SECONDS."""
     names = [step.name for step in chosen]
-    if not options.step or RUST_CHECKS in names or PROBES in names:
+    if not options.step or {RUST_CHECKS, PROBES, WINDOWS} & set(names):
         return True
     last = last_timings()
     if any(not isinstance(last.get(name), (int, float)) for name in names):
