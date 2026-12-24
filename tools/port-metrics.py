@@ -41,6 +41,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, NotRequired, TypedDict
 
 import code_lines as code_lines_module
+import validation_execution
 import vcs
 from code_lines import (
     RUST_EXPORT,
@@ -1457,4 +1458,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    validation_execution.yield_priority()
     main()

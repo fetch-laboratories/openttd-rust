@@ -73,6 +73,8 @@ from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Protocol
 
+import validation_execution
+
 ROOT = Path(__file__).resolve().parents[1]
 RUST = "rust/openttd-kernels/src"
 RUST_ROOT = "rust"
@@ -2014,4 +2016,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    validation_execution.yield_priority()
     raise SystemExit(main())

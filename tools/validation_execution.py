@@ -126,6 +126,19 @@ SLOT_VARIABLE = "OPENTTD_BUILD_SLOT"
 HELD_SLOTS: tuple[int, ...] = ()
 
 
+# Added to the niceness of the commands agents run outside a build slot (#1357).
+NICENESS = 10
+
+
+def yield_priority() -> None:
+    """Let the desktop and the builds in slots go before this process and its
+    children, unless it runs inside a slot itself: ten agents' checks outside
+    the slots took the CPU stall share to 61% (#1357)."""
+    if os.name == "posix" and not os.environ.get(SLOT_VARIABLE):
+        current = os.getpriority(os.PRIO_PROCESS, 0)
+        os.nice(max(0, NICENESS - current))
+
+
 class Slot(NamedTuple):
     """A held build slot: the whole seconds waited for it, and the descriptor of
     its lock file, which a child keeps the slot held by inheriting."""

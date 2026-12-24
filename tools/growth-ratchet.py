@@ -28,6 +28,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import validation_execution
 from cleanup_contract import (
     ACCEPTED,
     MISSING,
@@ -188,4 +189,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    validation_execution.yield_priority()
     run(main)

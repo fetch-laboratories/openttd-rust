@@ -23,7 +23,13 @@ from typing import Any, Protocol
 import evidence_replacements
 import vcs
 from simulation.configuration import Configuration, configure
-from validation_execution import SLOT_VARIABLE, Slot, file_lock, run_logged
+from validation_execution import (
+    SLOT_VARIABLE,
+    Slot,
+    file_lock,
+    run_logged,
+    yield_priority,
+)
 from validation_execution import build_slot as slot_lock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -935,6 +941,7 @@ def command_exec(argv: list[str]) -> int:
             f"whose Cargo target directory this would use. Run "
             f"python3 {top}/tools/migration.py exec -- ..., or cd into {ROOT}."
         )
+    yield_priority()
     try:
         os.execvpe(command[0], command, driver_environment())
     except OSError as error:
