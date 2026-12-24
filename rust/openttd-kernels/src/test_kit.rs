@@ -78,6 +78,7 @@ impl OuterLock {
 pub(crate) struct FixtureLock(Mutex<()>);
 
 /// A held [`FixtureLock`].
+#[must_use = "the lock is held only while the guard lives"]
 pub(crate) struct FixtureGuard {
     _guard: MutexGuard<'static, ()>,
 }
