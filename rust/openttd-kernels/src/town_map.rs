@@ -5,9 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Inline helpers of `town_map.h`: the house type, completion, protection and lift fields read
-//! and written in place through the shared map descriptor, and the house age through the
-//! typed house map services.
+//! Inline helpers of `town_map.h`: the town index and the house fields, read and written in place
+//! through the shared map descriptor.
 use crate::bitmath_func::{ab, gb, gb_u8, has_bit, sb_u8, sb_u16, set_bit8};
 use crate::house::{HouseSpec, TOWN_HOUSE_COMPLETED};
 use crate::house_type::{HouseID, HouseRandomTriggers};
@@ -15,7 +14,6 @@ use crate::map_func::World;
 use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarYear;
-use crate::town::house::HouseServices;
 use crate::town_type::TownID;
 
 #[allow(
@@ -346,16 +344,4 @@ pub(crate) struct MakeHouseTile {
     pub(crate) random_bits: u8,
     /// Whether the house is protected from the town upgrading it.
     pub(crate) house_protected: bool,
-}
-
-/// Increments the age of the house (`IncrementHouseAge`).
-/// `t` is the tile of this house.
-/// One observation reads `IsHouseCompleted(t)` and, for a completed house, `t.m5()`.
-pub fn increment_house_age(s: &crate::services::Services, h: &HouseServices, t: TileIndex) {
-    let world = crate::map_func::World::new(s);
-    native_assert!(world.assertions() => crate::tile_map::is_tile_type(s, t, crate::tile_type::TileType::MP_HOUSE));
-    let house = (h.age)(t.base());
-    if house.completed && house.age < 0xFF {
-        (h.set_age)(t.base(), house.age + 1);
-    }
 }

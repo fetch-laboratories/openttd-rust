@@ -168,59 +168,6 @@ impl Trees<'_> {
             }
         }
     }
-    /// `MakeTree`: make a tree-tile.
-    ///
-    /// This functions change the tile to a tile with trees and all information which belongs
-    /// to it. `count` is the number of trees, `density` the density (not the number of trees).
-    fn make_tree(
-        &self,
-        t: TileIndex,
-        r#type: TreeType,
-        count: u32,
-        growth: TreeGrowthStage,
-        ground: TreeGround,
-        density: u32,
-    ) {
-        (self.t.make_tree)(
-            t.base(),
-            r#type.to_underlying(),
-            count,
-            growth.to_underlying(),
-            ground.to_underlying(),
-            density,
-        );
-    }
-    /// `SetTreeGroundDensity`: set the density and ground type of a tile with trees.
-    ///
-    /// This functions saves the ground type and the density which belongs to it for a given
-    /// tile.
-    fn set_tree_ground_density(&self, t: TileIndex, g: TreeGround, d: u32) {
-        (self.t.set_ground_density)(t.base(), g.to_underlying(), d);
-    }
-    /// `AddTreeCount`: add a amount to the tree-count value of a tile with trees.
-    ///
-    /// This function add a value to the tree-count value of a tile. This value may be negative
-    /// to reduce the tree-counter. If the resulting value reach 0 it doesn't get converted to a
-    /// "normal" tile.
-    fn add_tree_count(&self, t: TileIndex, c: i32) {
-        (self.t.add_count)(t.base(), c);
-    }
-    /// `AddTreeGrowth`: add a value to the tree growth stage.
-    ///
-    /// This function adds a value to the tree grow stage of a tile.
-    fn add_tree_growth(&self, t: TileIndex, a: i32) {
-        (self.t.add_growth)(t.base(), a);
-    }
-    /// `SetTreeGrowth`: sets the tree growth stage of a tile.
-    ///
-    /// This function sets the tree growth stage of a tile directly with the given value.
-    fn set_tree_growth(&self, t: TileIndex, g: TreeGrowthStage) {
-        (self.t.set_growth)(t.base(), g.to_underlying());
-    }
-    /// `MakeClear`.
-    fn make_clear(&self, t: TileIndex, g: ClearGround, density: u32) {
-        (self.t.make_clear)(t.base(), g.to_underlying(), density);
-    }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
         (self.s.mark_dirty)(tile.base());
@@ -316,7 +263,7 @@ fn plant_trees_on_tile(
         _ => not_reached(),
     }
 
-    c.make_tree(tile, treetype, count, growth, ground, density);
+    w.make_tree(tile, treetype, count, growth, ground, density);
 }
 
 /// Get a random `TreeType` for the given tile based on a given seed.
@@ -392,7 +339,7 @@ pub(crate) fn place_tree(c: &Trees, w: &World, tile: TileIndex, r: u32, keep_den
             && ground != TreeGround::TREE_GROUND_ROUGH_SNOW
             && ground != TreeGround::TREE_GROUND_SHORE
         {
-            c.set_tree_ground_density(tile, TreeGround::from_underlying(gb(r, 28, 1) as u8), 3);
+            w.set_tree_ground_density(tile, TreeGround::from_underlying(gb(r, 28, 1) as u8), 3);
         }
     }
 }
@@ -755,8 +702,8 @@ pub(crate) fn place_tree_group_around_tile(
             if w.kind(tile_to_plant) == TileType::MP_TREES
                 && w.asserted(move |m| get_tree_count(m, tile_to_plant)) < 4
             {
-                c.add_tree_count(tile_to_plant, 1);
-                c.set_tree_growth(tile_to_plant, TreeGrowthStage::Growing1);
+                w.add_tree_count(tile_to_plant, 1);
+                w.set_tree_growth(tile_to_plant, TreeGrowthStage::Growing1);
                 c.mark_tile_dirty_by_tile(tile_to_plant);
                 planted += 1;
             } else if can_plant_trees_on_tile(&w, tile_to_plant, allow_desert) {
@@ -782,7 +729,7 @@ pub(crate) fn place_tree_group_around_tile(
             if w.kind(t) != TileType::MP_VOID
                 && map.distance_square(tile, t) < radius.wrapping_mul(radius)
             {
-                (c.s.set_tropic_zone)(t.base(), TropicZone::TROPICZONE_RAINFOREST.to_underlying());
+                w.set_tropic_zone(t, TropicZone::TROPICZONE_RAINFOREST);
             }
         }
     }
@@ -936,7 +883,7 @@ fn cmd_plant_tree(
                         msg = STR_ERROR_TREE_PLANT_LIMIT_REACHED;
                     } else {
                         if flags.test(DoCommandFlag::Execute) {
-                            c.add_tree_count(current_tile, 1);
+                            w.add_tree_count(current_tile, 1);
                             c.mark_tile_dirty_by_tile(current_tile);
                             debit();
                         }
@@ -1072,10 +1019,7 @@ fn cmd_plant_tree(
                                     usize::from(TreeType::TREE_CACTUS.to_underlying()),
                                 )
                             {
-                                (s.set_tropic_zone)(
-                                    current_tile.base(),
-                                    TropicZone::TROPICZONE_RAINFOREST.to_underlying(),
-                                );
+                                w.set_tropic_zone(current_tile, TropicZone::TROPICZONE_RAINFOREST);
                             }
                         }
                         cost = cost.saturating_add(crate::company::price(
@@ -1150,7 +1094,7 @@ fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: LoopS
         TropicZone::TROPICZONE_DESERT => {
             if w.asserted(move |m| get_tree_ground(m, tile)) != TreeGround::TREE_GROUND_SNOW_DESERT
             {
-                c.set_tree_ground_density(tile, TreeGround::TREE_GROUND_SNOW_DESERT, 3);
+                w.set_tree_ground_density(tile, TreeGround::TREE_GROUND_SNOW_DESERT, 3);
                 c.mark_tile_dirty_by_tile(tile);
             }
         }
@@ -1184,10 +1128,10 @@ fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: LoopSet
     if k < 0 {
         match w.asserted(move |m| get_tree_ground(m, tile)) {
             TreeGround::TREE_GROUND_SNOW_DESERT => {
-                c.set_tree_ground_density(tile, TreeGround::TREE_GROUND_GRASS, 3);
+                w.set_tree_ground_density(tile, TreeGround::TREE_GROUND_GRASS, 3);
             }
             TreeGround::TREE_GROUND_ROUGH_SNOW => {
-                c.set_tree_ground_density(tile, TreeGround::TREE_GROUND_ROUGH, 3);
+                w.set_tree_ground_density(tile, TreeGround::TREE_GROUND_ROUGH, 3);
             }
             _ => return,
         }
@@ -1203,9 +1147,9 @@ fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: LoopSet
                 } else {
                     TreeGround::TREE_GROUND_SNOW_DESERT
                 };
-            c.set_tree_ground_density(tile, tg, density);
+            w.set_tree_ground_density(tile, tg, density);
         } else if u32::from(w.asserted(move |m| get_tree_density(m, tile))) != density {
-            c.set_tree_ground_density(tile, w.asserted(move |m| get_tree_ground(m, tile)), density);
+            w.set_tree_ground_density(tile, w.asserted(move |m| get_tree_ground(m, tile)), density);
         } else {
             if w.asserted(move |m| get_tree_density(m, tile)) == 3 {
                 let r = c.s.random();
@@ -1302,7 +1246,7 @@ pub(crate) fn tile_loop_trees(
     {
         let density = u32::from(w.asserted(move |m| get_tree_density(m, tile)));
         if density < 3 {
-            c.set_tree_ground_density(tile, TreeGround::TREE_GROUND_GRASS, density + 1);
+            w.set_tree_ground_density(tile, TreeGround::TREE_GROUND_GRASS, density + 1);
             c.mark_tile_dirty_by_tile(tile);
         }
     }
@@ -1323,12 +1267,12 @@ pub(crate) fn tile_loop_trees(
                 && w.asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
                     == TropicZone::TROPICZONE_DESERT
             {
-                c.add_tree_growth(tile, 1);
+                w.add_tree_growth(tile, 1);
             } else {
                 let spread = match gb(c.s.random(), 0, 3) {
                     // start destructing
                     0 => {
-                        c.add_tree_growth(tile, 1);
+                        w.add_tree_growth(tile, 1);
                         false
                     }
                     // add a tree
@@ -1336,8 +1280,8 @@ pub(crate) fn tile_loop_trees(
                         if w.asserted(move |m| get_tree_count(m, tile)) < 4
                             && trees_on_tile_can_spread(&w, tile, *settings)
                         {
-                            c.add_tree_count(tile, 1);
-                            c.set_tree_growth(tile, TreeGrowthStage::Growing1);
+                            w.add_tree_count(tile, 1);
+                            w.set_tree_growth(tile, TreeGrowthStage::Growing1);
                             false
                         } else {
                             true
@@ -1380,47 +1324,47 @@ pub(crate) fn tile_loop_trees(
         TreeGrowthStage::Dead => {
             if !trees_on_tile_can_spread(&w, tile, *settings) {
                 // if trees can't spread just plant a new one to prevent deforestation
-                c.set_tree_growth(tile, TreeGrowthStage::Growing1);
+                w.set_tree_growth(tile, TreeGrowthStage::Growing1);
             } else if w.asserted(move |m| get_tree_count(m, tile)) > 1 {
                 // more than one tree, delete it
-                c.add_tree_count(tile, -1);
-                c.set_tree_growth(tile, TreeGrowthStage::Grown);
+                w.add_tree_count(tile, -1);
+                w.set_tree_growth(tile, TreeGrowthStage::Grown);
             } else {
                 // just one tree, change type into MP_CLEAR
                 match w.asserted(move |m| get_tree_ground(m, tile)) {
-                    TreeGround::TREE_GROUND_SHORE => (c.s.make_shore)(tile.base()),
-                    TreeGround::TREE_GROUND_GRASS => c.make_clear(
+                    TreeGround::TREE_GROUND_SHORE => w.make_shore(tile),
+                    TreeGround::TREE_GROUND_GRASS => w.make_clear(
                         tile,
                         ClearGround::CLEAR_GRASS,
                         u32::from(w.asserted(move |m| get_tree_density(m, tile))),
                     ),
                     TreeGround::TREE_GROUND_ROUGH => {
-                        c.make_clear(tile, ClearGround::CLEAR_ROUGH, 3);
+                        w.make_clear(tile, ClearGround::CLEAR_ROUGH, 3);
                     }
                     TreeGround::TREE_GROUND_ROUGH_SNOW => {
                         let density = u32::from(w.asserted(move |m| get_tree_density(m, tile)));
-                        c.make_clear(tile, ClearGround::CLEAR_ROUGH, 3);
-                        (c.s.make_snow)(tile.base(), density);
+                        w.make_clear(tile, ClearGround::CLEAR_ROUGH, 3);
+                        w.make_snow(tile, density);
                     }
                     // snow or desert
                     _ => {
                         if settings.climate == LandscapeType::Tropic {
-                            c.make_clear(
+                            w.make_clear(
                                 tile,
                                 ClearGround::CLEAR_DESERT,
                                 u32::from(w.asserted(move |m| get_tree_density(m, tile))),
                             );
                         } else {
                             let density = u32::from(w.asserted(move |m| get_tree_density(m, tile)));
-                            c.make_clear(tile, ClearGround::CLEAR_GRASS, 3);
-                            (c.s.make_snow)(tile.base(), density);
+                            w.make_clear(tile, ClearGround::CLEAR_GRASS, 3);
+                            w.make_snow(tile, density);
                         }
                     }
                 }
             }
         }
 
-        _ => c.add_tree_growth(tile, 1),
+        _ => w.add_tree_growth(tile, 1),
     }
 
     c.mark_tile_dirty_by_tile(tile);

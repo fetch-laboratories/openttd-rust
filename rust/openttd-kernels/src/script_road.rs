@@ -248,8 +248,8 @@ pub(crate) fn are_road_tiles_connected(w: &World<'_>, t1: TileIndex, t2: TileInd
     }
 
     let rtt = crate::road::availability::get_road_tram_type(script_host::get_road_type());
-    let r1 = crate::road_map::get_any_road_bits(w.shared, t1, rtt, false); // TODO
-    let r2 = crate::road_map::get_any_road_bits(w.shared, t2, rtt, false); // TODO
+    let r1 = w.get_any_road_bits(t1, rtt, false); // TODO
+    let r2 = w.get_any_road_bits(t2, rtt, false); // TODO
 
     let dir_1: u32 = match m.tile_x(t1).cmp(&m.tile_x(t2)) {
         std::cmp::Ordering::Equal => {
@@ -686,8 +686,8 @@ pub(crate) fn can_build_connected_road_parts_here(
     let rb = if w.is_normal_road_tile(tile) {
         w.get_all_road_bits(tile)
     } else {
-        crate::road_map::get_any_road_bits(w.shared, tile, RoadTramType::RTT_ROAD, false)
-            | crate::road_map::get_any_road_bits(w.shared, tile, RoadTramType::RTT_TRAM, false)
+        w.get_any_road_bits(tile, RoadTramType::RTT_ROAD, false)
+            | w.get_any_road_bits(tile, RoadTramType::RTT_TRAM, false)
     };
 
     let mut existing = Vec::new();

@@ -187,11 +187,6 @@ impl crate::map_func::World<'_> {
         let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
     }
 }
-/// `GetIndustryGfx`: get the industry graphics ID for the given industry tile.
-#[must_use]
-pub(crate) fn get_industry_gfx(shared: &crate::services::Services, t: TileIndex) -> IndustryGfx {
-    IndustryGfx::from_base((shared.industry_gfx)(t.base()))
-}
 /// `GetIndustryType`: retrieve the type for this industry. Although it is called
 /// `IndustryType`, it is in fact an index in the `_industry_specs` array. The source asserts
 /// the tile type before and after its lookup.

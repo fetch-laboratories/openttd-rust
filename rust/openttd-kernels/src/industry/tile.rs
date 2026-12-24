@@ -64,41 +64,42 @@ pub struct TileServices {
     pub resolver: unsafe extern "C" fn() -> *const super::resolver::ResolverServices,
 }
 impl TileServices {
+    /// The map view: raw loads that end at each call.
+    fn world(&self) -> crate::map_func::World<'_> {
+        // SAFETY: The tables live for the process.
+        crate::map_func::World::new(unsafe { &*self.shared })
+    }
     /// `GetIndustryGfx`.
     fn get_industry_gfx(&self, tile: TileIndex) -> IndustryGfx {
-        crate::industry_map::get_industry_gfx(unsafe { &*self.shared }, tile)
+        self.world().get_industry_gfx(tile)
     }
     /// `SetIndustryGfx`.
     fn set_industry_gfx(&self, tile: TileIndex, gfx: IndustryGfx) {
-        unsafe { (self.set_gfx)(tile.base(), gfx.base()) };
+        self.world().set_industry_gfx(tile, gfx);
     }
     /// `GetAnimationFrame`.
     fn get_animation_frame(&self, tile: TileIndex) -> u8 {
-        crate::map_func::World::new(unsafe { &*self.shared }).get_animation_frame(tile)
+        self.world().get_animation_frame(tile)
     }
     /// `SetAnimationFrame`.
     fn set_animation_frame(&self, tile: TileIndex, frame: u8) {
-        crate::map_func::World::new(unsafe { &*self.shared }).set_animation_frame(tile, frame);
+        self.world().set_animation_frame(tile, frame);
     }
     /// `Industry::GetByTile(tile)`.
     fn industry_get_by_tile(&self, tile: TileIndex) -> *mut Industry {
-        // SAFETY: The tables live for the process.
-        super::get_by_tile(
-            &crate::map_func::World::new(unsafe { &*self.shared }).types,
-            tile,
-        )
+        super::get_by_tile(&self.world().types, tile)
     }
     /// `SetIndustryCompleted`.
     fn set_industry_completed(&self, tile: TileIndex) {
-        unsafe { (self.set_completed)(tile.base()) };
+        self.world().set_industry_completed(tile);
     }
     /// `ResetIndustryConstructionStage`.
     pub(crate) fn reset_industry_construction_stage(&self, tile: TileIndex) {
-        unsafe { (self.reset_construction)(tile.base()) };
+        self.world().reset_industry_construction_stage(tile);
     }
     /// `SetIndustryAnimationLoop`.
     fn set_industry_animation_loop(&self, tile: TileIndex, count: u8) {
-        unsafe { (self.set_animation_loop)(tile.base(), count) };
+        self.world().set_industry_animation_loop(tile, count);
     }
     /// `GetIndustryTileCallback(callback, 0, 0, gfx, Industry::GetByTile(tile), tile)`.
     fn tile_callback(&self, tile: TileIndex, gfx: IndustryGfx, callback: CallbackID) -> u16 {
@@ -201,7 +202,7 @@ fn animate_toy_factory(tile: TileIndex, s: &Services, t: &TileServices) {
         28 => ambient_sound(tile, SoundFx::SND_2A_TOY_FACTORY_3, s),
         _ => {
             if m >= 50 {
-                let mut n = u32::from(unsafe { (t.animation_loop)(tile.base()) }).wrapping_add(1);
+                let mut n = u32::from(t.world().get_industry_animation_loop(tile)).wrapping_add(1);
                 m = 0;
                 if n >= 8 {
                     n = 0;
@@ -247,7 +248,7 @@ fn animate_oil_well(
         };
     if last {
         tiles.set_industry_gfx(tile, IndustryGfx::GFX_OILWELL_NOT_ANIMATED);
-        unsafe { (cons.set_construction_stage)(tile.base(), 3) };
+        tiles.world().set_industry_construction_stage(tile, 3);
         delete_animated_tile(tile);
     } else {
         tiles.set_animation_frame(tile, m);
@@ -402,15 +403,17 @@ fn make_industry_tile_bigger(
     c: &ConstructionServices,
     t: &TileServices,
 ) {
-    let cnt = unsafe { (t.construction_counter)(tile.base()) }.wrapping_add(1);
+    let cnt = world
+        .get_industry_construction_counter(tile)
+        .wrapping_add(1);
     if cnt != 4 {
-        unsafe { (c.set_construction_counter)(tile.base(), cnt) };
+        world.set_industry_construction_counter(tile, cnt);
         return;
     }
-    let stage = unsafe { (t.construction_stage)(tile.base()) }.wrapping_add(1);
+    let stage = world.get_industry_construction_stage(tile).wrapping_add(1);
+    world.set_industry_construction_counter(tile, 0);
+    world.set_industry_construction_stage(tile, stage);
     unsafe {
-        (c.set_construction_counter)(tile.base(), 0);
-        (c.set_construction_stage)(tile.base(), stage);
         // `TriggerIndustryTileAnimation_ConstructionStageChanged(tile, false)`.
         super::trigger_industry_tile_animation(
             tile,
@@ -423,7 +426,7 @@ fn make_industry_tile_bigger(
         }
     }
     mark_tile_dirty_by_tile(tile, s);
-    if !unsafe { (t.completed)(tile.base()) } {
+    if !world.is_industry_completed(tile) {
         return;
     }
     let gfx = t.get_industry_gfx(tile);
@@ -532,7 +535,7 @@ pub(crate) unsafe fn tile_loop(
             life,
         );
     };
-    if !unsafe { (tiles.completed)(tile.base()) } {
+    if !world.is_industry_completed(tile) {
         make_industry_tile_bigger(tile, map, &world, prod, cons, tiles);
         return;
     }
@@ -622,7 +625,7 @@ pub(crate) unsafe fn tile_loop(
                 };
                 tiles.set_industry_gfx(tile, gfx);
                 tiles.set_industry_completed(tile);
-                unsafe { (cons.set_construction_stage)(tile.base(), 3) };
+                tiles.world().set_industry_construction_stage(tile, 3);
                 delete_animated_tile(tile);
                 mark_tile_dirty_by_tile(tile, prod);
             }

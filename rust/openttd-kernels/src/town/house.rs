@@ -270,11 +270,7 @@ pub(super) fn get_house_north_part(house: &mut HouseID, map: Map) -> TileIndexDi
 }
 impl<'a> House<'a> {
     fn map(&self) -> Map {
-        *self.map.get_or_init(|| {
-            let mut map = self.s.map();
-            map.log_x = (self.l.map_log_x)();
-            map
-        })
+        *self.map.get_or_init(|| self.s.map())
     }
     fn engine(&self, town: *mut Town) -> super::Engine<'_> {
         let mut engine = engine(self.l, self.s);
@@ -359,7 +355,7 @@ impl<'a> House<'a> {
                     callback_res,
                 )
         } else {
-            !(self.h.is_protected)(tile.base())
+            !self.world().is_house_protected(tile)
         }
     }
     /// `RemoveNearbyStations`: remove stations from the nearby station list if the town
@@ -414,7 +410,7 @@ impl<'a> House<'a> {
         // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         let flags = unsafe { (*hs).building_flags };
         // Remove population from the town if the house is finished.
-        if (self.h.completed)(tile.base()) {
+        if self.world().is_house_completed(tile) {
             // SAFETY: Live owner; presentation callbacks run after the write.
             unsafe {
                 change_population(self.l, town, -i32::from((*hs).population));
@@ -503,28 +499,29 @@ impl<'a> House<'a> {
             return;
         }
         let mut object = super::resolver::HouseResolverObject::random_trigger(hid, tile, town);
-        let r = super::resolver::services();
-        let mut waiting_random_triggers = super::resolver::get_house_random_triggers(r, tile);
+        let mut waiting_random_triggers = self.world().get_house_random_triggers(tile);
         waiting_random_triggers.set(trigger);
         // Store now for var 5F.
-        (self.h.set_random_triggers)(tile.base(), waiting_random_triggers.base());
+        self.world()
+            .set_house_random_triggers(tile, waiting_random_triggers);
         object.set_waiting_random_triggers(waiting_random_triggers);
 
         object.resolve_rerandomisation();
 
         // Store remaining triggers.
         waiting_random_triggers.reset(object.get_used_random_triggers());
-        (self.h.set_random_triggers)(tile.base(), waiting_random_triggers.base());
+        self.world()
+            .set_house_random_triggers(tile, waiting_random_triggers);
 
         // Rerandomise bits. Scopes other than SELF are invalid for houses. For
         // bug-to-bug-compatibility with TTDP we ignore the scope.
         let new_random_bits = self.s.random() as u8;
-        let mut random_bits = super::resolver::get_house_random_bits(r, tile);
+        let mut random_bits = self.world().get_house_random_bits(tile);
         let reseed = object.get_reseed_sum();
         random_bits = (u32::from(random_bits) & !reseed) as u8;
         random_bits |=
             (u32::from(if first { new_random_bits } else { base_random }) & reseed) as u8;
-        (self.h.set_random_bits)(tile.base(), random_bits);
+        self.world().set_house_random_bits(tile, random_bits);
         // `HouseRandomTrigger::TileLoop`: random value already set.
         if trigger == HouseRandomTrigger::TileLoopNorth {
             if !first {
@@ -560,8 +557,8 @@ impl<'a> House<'a> {
     }
     /// `NewHouseTileLoop`; false when callback 21 destroyed the house.
     fn new_house_tile_loop(&self, town: *mut Town, tile: TileIndex, house: HouseID) -> bool {
-        if (self.h.processing)(tile.base()) > 0 {
-            (self.h.dec_processing)(tile.base());
+        if self.world().get_house_processing_time(tile) > 0 {
+            self.world().dec_house_processing_time(tile);
             return true;
         }
         let hs = HouseSpec::get(house);
@@ -616,32 +613,33 @@ impl<'a> House<'a> {
             }
         }
         // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-        (self.h.set_processing)(tile.base(), unsafe { (*hs).processing_time });
+        self.world()
+            .set_house_processing_time(tile, unsafe { (*hs).processing_time });
         self.mark_tile_dirty_by_tile(tile);
         true
     }
     /// `AdvanceSingleHouseConstruction`: house construction stage progression.
     fn advance_single_house_construction(&self, town: *mut Town, tile: TileIndex) {
         // Progress in construction stages.
-        (self.h.inc_construction)(tile.base());
-        let rec = (self.h.construction)(tile.base());
-        if rec.tick != 0 {
+        let world = self.world();
+        world.inc_house_construction_tick(tile);
+        if world.get_house_construction_tick(tile) != 0 {
             return;
         }
         witness::hit(W_STAGE);
-        self.trigger_house_animation_construction_stage_changed(town, tile, rec.house, false);
-        // Animation callbacks change frames only; completion is unchanged.
-        if rec.completed {
+        let house = world.get_house_type(tile);
+        self.trigger_house_animation_construction_stage_changed(town, tile, house, false);
+        if world.is_house_completed(tile) {
             witness::hit(W_COMPLETE);
             // Now that construction is complete, we can add the population of the
             // building to the town.
             // SAFETY: One field-sized load of the spec.
-            let population = unsafe { (*HouseSpec::get(rec.house)).population };
+            let population = unsafe { (*HouseSpec::get(world.get_house_type(tile))).population };
             // SAFETY: Live owner; presentation callbacks follow the write.
             unsafe {
                 change_population(self.l, town, i32::from(population));
             }
-            (self.h.reset_age)(tile.base());
+            world.reset_house_age(tile);
         }
         self.mark_tile_dirty_by_tile(tile);
     }
@@ -783,9 +781,7 @@ impl<'a> House<'a> {
         if house_id >= NEW_HOUSE_OFFSET && !self.new_house_tile_loop(t, tile, house_id) {
             return;
         }
-        // NewGRF callbacks finish before the source observes completion/age.
-        let rec = (self.h.loop_tile)(tile.base());
-        if !rec.completed {
+        if !self.world().is_house_completed(tile) {
             // Construction is not completed, so we advance a construction stage.
             self.advance_house_construction(t, tile, house_id);
             return;
@@ -798,7 +794,7 @@ impl<'a> House<'a> {
         // If the lift has a destination, it is already an animated tile.
         if flags.test(BuildingFlag::IsAnimated)
             && house_id < NEW_HOUSE_OFFSET
-            && !rec.lift_has_destination
+            && !self.world().lift_has_destination(tile)
             && chance16_i(1, 2, self.s.random())
         {
             crate::animated_tile::add_animated_tile(tile, true);
@@ -884,7 +880,7 @@ impl<'a> House<'a> {
             && growing
             && self.can_delete_house(t, tile, house_id)
             // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-            && rec.age >= unsafe { (*hs).minimum_life }
+            && self.world().get_house_age(tile).base() >= i32::from(unsafe { (*hs).minimum_life })
             // SAFETY: The live town; the borrow ends with the block.
             && unsafe {
                 let rebuild = &raw mut (*t).time_until_rebuild;
@@ -966,8 +962,8 @@ impl<'a> House<'a> {
             crate::animated_tile::delete_animated_tile(tile, false);
             return;
         }
-        let rec = (self.h.lift)(tile.base());
-        if !rec.has_destination {
+        let world = self.world();
+        if !world.lift_has_destination(tile) {
             witness::hit(W_LIFT_START);
             let mut i;
             // Building has 6 floors, number 0 .. 6, where 1 is illegal.
@@ -976,20 +972,19 @@ impl<'a> House<'a> {
             // Furthermore, there are 6 lift positions from floor N (incl) to floor N + 1 (excl)
             loop {
                 i = self.s.random_range(7);
-                if !(i == 1 || i * 6 == u32::from(rec.position)) {
+                if !(i == 1 || i * 6 == u32::from(world.get_lift_position(tile))) {
                     break;
                 }
             }
-            (self.h.set_lift_destination)(tile.base(), i as u8);
+            world.set_lift_destination(tile, i as u8);
         }
-        let lift = (self.h.lift)(tile.base());
-        let mut pos = i32::from(lift.position);
-        let dest = i32::from(lift.destination) * 6;
+        let mut pos = i32::from(world.get_lift_position(tile));
+        let dest = i32::from(world.get_lift_destination(tile)) * 6;
         pos += if pos < dest { 1 } else { -1 };
-        self.world().set_lift_position(tile, pos as u8);
+        world.set_lift_position(tile, pos as u8);
         if pos == dest {
             witness::hit(W_LIFT_STOP);
-            (self.h.halt_lift)(tile.base());
+            world.halt_lift(tile);
             crate::animated_tile::delete_animated_tile(tile, false);
         }
         self.mark_tile_dirty_by_tile(tile);
@@ -1522,14 +1517,13 @@ impl<'a> House<'a> {
             if !self.is_house_tile(t) {
                 continue;
             }
-            let rec = (self.h.cache)(t.base());
-            let house_id = rec.house;
-            let town = TOWN_POOL.get(crate::town_type::TownID::from_base(rec.town));
+            let house_id = self.world().get_house_type(t);
+            let town = get_by_tile(self.world(), t);
             // SAFETY: One field-sized load of the spec.
             let class = unsafe { (*HouseSpec::get(house_id)).class_id };
             // SAFETY: Live owner; each access ends before the next spec query.
             unsafe { super::increase_building(town, house_id, class) };
-            if rec.completed {
+            if self.world().is_house_completed(t) {
                 // SAFETY: One field-sized load of the spec.
                 let population = unsafe { (*HouseSpec::get(house_id)).population };
                 // SAFETY: As above.
@@ -1559,7 +1553,7 @@ impl<'a> House<'a> {
             if !self.is_house_tile(t) {
                 continue;
             }
-            crate::town_map::increment_house_age(self.s, self.h, t);
+            self.world().increment_house_age(t);
         }
     }
     /// `IsTileType(tile, MP_HOUSE) && GetCleanHouseType(tile) == house_type`.

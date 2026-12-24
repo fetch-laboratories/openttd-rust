@@ -518,24 +518,22 @@ pub(crate) unsafe fn do_create_new_industry(
                 );
             }
             let random = prod.shared().random();
-            unsafe {
-                (cons.make_industry)(
-                    cur_tile.base(),
-                    id.base(),
-                    it.gfx,
-                    random,
-                    wc.to_underlying(),
-                );
-            }
+            world.make_industry(
+                cur_tile,
+                id,
+                IndustryGfx::from_base(it.gfx),
+                random as u8,
+                wc,
+            );
             if crate::genworld::generating() {
-                unsafe {
-                    (cons.set_construction_counter)(cur_tile.base(), 3);
-                    (cons.set_construction_stage)(cur_tile.base(), 2);
-                }
+                world.set_industry_construction_counter(cur_tile, 3);
+                world.set_industry_construction_stage(cur_tile, 2);
             }
             // `it.gfx` is stored in the map. But the translated ID `cur_gfx` is the
             // interesting one.
-            let cur_gfx = IndustryGfx::from_base(unsafe { (cons.translated_gfx)(it.gfx) });
+            let cur_gfx = crate::industrytype::get_translated_industry_tile_id(
+                IndustryGfx::from_base(it.gfx),
+            );
             let its = get_industry_tile_spec(cur_gfx);
             if AnimationStatus::from_underlying(unsafe { (*its).animation.status })
                 != AnimationStatus::NoAnimation

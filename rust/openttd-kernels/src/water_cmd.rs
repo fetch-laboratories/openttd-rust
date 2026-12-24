@@ -281,7 +281,7 @@ impl<'a> Ctx<'a> {
         reason = "MakeRiver takes Random() as uint8_t random_bits"
     )]
     fn make_river(&self, t: TileIndex, random_bits: u32) {
-        (self.a.restoration.make_river)(t.base(), random_bits as u8);
+        self.world.make_river(t, random_bits as u8);
     }
     /// `GetTropicZone`.
     fn get_tropic_zone(&self, tile: TileIndex) -> TropicZone {
@@ -289,7 +289,7 @@ impl<'a> Ctx<'a> {
     }
     /// `SetTropicZone`.
     fn set_tropic_zone(&self, tile: TileIndex, kind: TropicZone) {
-        (self.shared.set_tropic_zone)(tile.base(), kind.to_underlying());
+        self.world.set_tropic_zone(tile, kind);
     }
     /// `DoClearSquare`.
     fn do_clear_square(&self, tile: TileIndex) {
@@ -421,18 +421,18 @@ impl<'a> Ctx<'a> {
             self.add_water_infrastructure(current_company, new_water_infra);
             self.dirty_company_infrastructure_windows(current_company);
 
-            (self.a.make_depot)(
-                tile.base(),
-                current_company.base(),
-                depot.index().base(),
+            world.make_ship_depot(
+                tile,
+                current_company,
+                depot.index(),
                 DepotPart::North,
                 axis,
                 wc1,
             );
-            (self.a.make_depot)(
-                tile2.base(),
-                current_company.base(),
-                depot.index().base(),
+            world.make_ship_depot(
+                tile2,
+                current_company,
+                depot.index(),
                 DepotPart::South,
                 axis,
                 wc2,
@@ -627,9 +627,9 @@ impl<'a> Ctx<'a> {
                 self.dirty_company_infrastructure_windows(self.current_company());
             }
 
-            (self.a.make_lock)(
-                tile.base(),
-                self.current_company().base(),
+            world.make_lock(
+                tile,
+                self.current_company(),
                 dir,
                 wc_lower,
                 wc_upper,

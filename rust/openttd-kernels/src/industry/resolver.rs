@@ -133,7 +133,7 @@ impl ResolverServices {
     }
     /// `GetCleanIndustryGfx`.
     fn get_clean_industry_gfx(&self, tile: TileIndex) -> IndustryGfx {
-        IndustryGfx::from_base(unsafe { (self.clean_gfx)(tile.base()) })
+        crate::map_func::World::new(self.shared()).get_clean_industry_gfx(tile)
     }
     /// `GetClosestWaterDistance`.
     fn get_closest_water_distance(&self, tile: TileIndex, water: bool) -> u32 {
@@ -145,7 +145,7 @@ impl ResolverServices {
     }
     /// `GetIndustryRandomBits`.
     fn get_industry_random_bits(&self, tile: TileIndex) -> u8 {
-        unsafe { (self.lifecycle().random_bits)(tile.base()) }
+        crate::map_func::World::new(self.shared()).get_industry_random_bits(tile)
     }
 }
 /// `industry->psa`.
@@ -841,7 +841,10 @@ pub(crate) fn industry_tile_get_variable(
         // Construction state of the tile: a value between 0 and 3
         0x40 => {
             if s.is_industry_tile(c.tile()) {
-                u32::from(unsafe { (s.tile().construction_stage)(c.tile().base()) })
+                u32::from(
+                    crate::map_func::World::new(s.shared())
+                        .get_industry_construction_stage(c.tile()),
+                )
             } else {
                 0
             }
@@ -917,7 +920,7 @@ pub(crate) fn industry_tile_get_variable(
             s,
         ),
         0x7A => {
-            let gfx = crate::industry_map::get_industry_gfx(s.shared(), c.tile());
+            let gfx = crate::map_func::World::new(s.shared()).get_industry_gfx(c.tile());
             let badges = unsafe { (*get_industry_tile_spec(gfx)).badges.badge_view() };
             badges.get_badge_variable_result(s.resolver_grffile(ro), parameter)
         }
@@ -1056,7 +1059,11 @@ impl ResolverContext {
         if self.index() == IndustryID::Invalid {
             0
         } else {
-            u32::from(unsafe { ((*s.lifecycle).random_triggers)(self.tile().base()) })
+            u32::from(
+                crate::map_func::World::new(s.shared())
+                    .get_industry_random_triggers(self.tile())
+                    .base(),
+            )
         }
     }
     /// `IndustriesScopeResolver::IndustriesScopeResolver`: scope resolver for industries.

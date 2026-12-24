@@ -125,7 +125,7 @@ pub(crate) fn closest_town_from_tile_in(
                 return calc_closest_town_from_tile_in(world.dimensions, tile, threshold);
             }
             if !world.has_town_owned_road(tile) {
-                let tid = TownID::from_base((s.town_index)(tile.base()));
+                let tid = world.get_town_index(tile);
                 if tid == TownID::Invalid {
                     // In the case we are generating "many random towns", this value may be
                     // TownID::Invalid().

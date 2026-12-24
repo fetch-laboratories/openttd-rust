@@ -121,10 +121,8 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
     let remove = world.is_docking_tile(tile);
     // SAFETY: the native getter supplies immutable process-lifetime service tables.
     let water = unsafe { &*(s.water_services)() };
-    // SAFETY: as above.
-    let clear = unsafe { &*water.clear };
-    (clear.make_clear)(
-        tile.base(),
+    world.make_clear(
+        tile,
         ClearGround::CLEAR_GRASS,
         if crate::genworld::generating() { 3 } else { 0 },
     );
@@ -362,7 +360,7 @@ fn tile_loop_clear_alps(c: &TileLoop<'_>, clear: ClearTile<'_>) {
         /* At or above the snow line, make snow tile if needed. */
         if k >= 0 {
             /* Snow density is started at 0 so that it can gradually reach the required density. */
-            (c.s().make_snow)(tile.base(), 0);
+            w.make_snow(tile, 0);
             hit(Witness::SnowStart);
             c.mark_tile_dirty_by_tile(tile);
         }
@@ -378,7 +376,7 @@ fn tile_loop_clear_alps(c: &TileLoop<'_>, clear: ClearTile<'_>) {
         if k >= 0 {
             return;
         }
-        (c.clear().clear_snow)(tile.base());
+        w.clear_snow(tile);
         hit(Witness::SnowClear);
     } else {
         let d = if current_density < req_density { 1 } else { -1 };
@@ -481,7 +479,7 @@ pub(crate) fn tile_loop_clear<const AMBIENT: bool>(c: &TileLoop<'_>, tile: TileI
                     clear.add_clear_counter(1);
                     return;
                 }
-                (c.clear().set_counter)(tile.base(), 0);
+                c.world.set_clear_counter(tile, 0);
                 clear.add_clear_density(1);
             }
         }
@@ -497,7 +495,7 @@ pub(crate) fn tile_loop_clear<const AMBIENT: bool>(c: &TileLoop<'_>, tile: TileI
                 clear.add_clear_counter(1);
                 return;
             }
-            (c.clear().set_counter)(tile.base(), 0);
+            c.world.set_clear_counter(tile, 0);
 
             // `SetClearCounter` wrote `m5`: the field proof is taken again.
             let field = clear.field();
@@ -505,13 +503,13 @@ pub(crate) fn tile_loop_clear<const AMBIENT: bool>(c: &TileLoop<'_>, tile: TileI
                 && field.get_field_type() >= 7
             {
                 /* This farmfield is no longer farmfield, so make it grass again */
-                (c.clear().make_clear)(tile.base(), ClearGround::CLEAR_GRASS, 2);
+                c.world.make_clear(tile, ClearGround::CLEAR_GRASS, 2);
                 hit(Witness::FieldOrphan);
             } else {
                 let mut field_type = field.get_field_type();
                 field_type = if field_type < 8 { field_type + 1 } else { 0 };
                 hit(Witness::FieldCycle);
-                (c.clear().set_field)(tile.base(), field_type);
+                c.world.set_field_type(tile, field_type);
             }
         }
 
@@ -695,7 +693,7 @@ pub(crate) fn tile_loop_track(c: &TileLoop<'_>, tile: TileIndex) {
     };
 
     if old_ground != new_ground {
-        (leaves.set_ground)(tile.base(), new_ground);
+        w.set_rail_ground_type(tile, new_ground);
         hit(Witness::RailGround);
         c.mark_tile_dirty_by_tile(tile);
     }
@@ -704,9 +702,7 @@ pub(crate) fn tile_loop_track(c: &TileLoop<'_>, tile: TileIndex) {
 /// `TileLoop_TunnelBridge`.
 pub(crate) fn tile_loop_tunnel_bridge(c: &TileLoop<'_>, tile: TileIndex) {
     let w = &c.world;
-    // SAFETY: the batch's table is immutable and lives for the process.
-    let t = unsafe { &*c.ground.tunnel };
-    let snow_or_desert = (t.snow_or_desert)(tile.base());
+    let snow_or_desert = w.has_tunnel_bridge_snow_or_desert(tile);
     match c.landscape() {
         LandscapeType::Arctic => {
             /* As long as we do not have a snow density, we want to use the density
@@ -718,7 +714,7 @@ pub(crate) fn tile_loop_tunnel_bridge(c: &TileLoop<'_>, tile: TileIndex) {
                 w.tile_z(tile)
             };
             if snow_or_desert != (z > c.get_snow_line()) {
-                (t.set_snow_or_desert)(tile.base(), !snow_or_desert);
+                w.set_tunnel_bridge_snow_or_desert(tile, !snow_or_desert);
                 hit(Witness::TunnelGround);
                 c.mark_tile_dirty_by_tile(tile);
             }
@@ -727,7 +723,7 @@ pub(crate) fn tile_loop_tunnel_bridge(c: &TileLoop<'_>, tile: TileIndex) {
         LandscapeType::Tropic
             if c.get_tropic_zone(tile) == TropicZone::TROPICZONE_DESERT && !snow_or_desert =>
         {
-            (t.set_snow_or_desert)(tile.base(), true);
+            w.set_tunnel_bridge_snow_or_desert(tile, true);
             hit(Witness::TunnelGround);
             c.mark_tile_dirty_by_tile(tile);
         }
@@ -797,7 +793,7 @@ fn terminate_town_road_works(c: &TileLoop<'_>, tile: TileIndex) {
 
     if c.mod_road_rebuild() {
         /* Generate a nicer town surface */
-        let old_rb = crate::road_map::get_any_road_bits(s, tile, RoadTramType::RTT_ROAD, false);
+        let old_rb = w.get_any_road_bits(tile, RoadTramType::RTT_ROAD, false);
         let new_rb = crate::road::clean_up_road_bits(s, tile, old_rb);
 
         if old_rb != new_rb {
@@ -859,17 +855,17 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
             } else {
                 w.tile_z(tile)
             };
-            if (leaves.snow_or_desert)(tile.base()) != (tile_z > c.get_snow_line()) {
-                (leaves.toggle_snow_or_desert)(tile.base());
+            if w.is_on_snow_or_desert(tile) != (tile_z > c.get_snow_line()) {
+                w.toggle_snow_or_desert(tile);
                 c.mark_tile_dirty_by_tile(tile);
             }
         }
 
         LandscapeType::Tropic
             if c.get_tropic_zone(tile) == TropicZone::TROPICZONE_DESERT
-                && !(leaves.snow_or_desert)(tile.base()) =>
+                && !w.is_on_snow_or_desert(tile) =>
         {
-            (leaves.toggle_snow_or_desert)(tile.base());
+            w.toggle_snow_or_desert(tile);
             c.mark_tile_dirty_by_tile(tile);
         }
 

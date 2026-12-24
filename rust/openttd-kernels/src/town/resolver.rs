@@ -475,14 +475,6 @@ pub(crate) unsafe fn town_store_psa(
     // SAFETY: The scope's live town, to whose list no reference is held.
     unsafe { (*scope.town).psa_list.push(psa.shell()) };
 }
-/// `GetHouseRandomTriggers`.
-pub(super) fn get_house_random_triggers(s: &ResolverServices, t: TileIndex) -> HouseRandomTriggers {
-    HouseRandomTriggers::from_base((s.random_triggers)(t.base()))
-}
-/// `GetHouseRandomBits`.
-pub(super) fn get_house_random_bits(s: &ResolverServices, t: TileIndex) -> u8 {
-    (s.random_bits)(t.base())
-}
 /// `HouseScopeResolver::GetRandomBits`.
 ///
 /// # Safety
@@ -494,7 +486,11 @@ pub(crate) unsafe fn house_get_random_bits(s: &ResolverServices, scope: *const H
     if scope.not_yet_constructed {
         u32::from(scope.initial_random_bits)
     } else {
-        u32::from(get_house_random_bits(s, TileIndex::from_base(scope.tile)))
+        // SAFETY: The shared table lives for the process.
+        u32::from(
+            World::new(unsafe { &*s.shared })
+                .get_house_random_bits(TileIndex::from_base(scope.tile)),
+        )
     }
 }
 /// `HouseScopeResolver::GetRandomTriggers`.
@@ -511,7 +507,12 @@ pub(crate) unsafe fn house_get_random_triggers(
     if scope.not_yet_constructed {
         0
     } else {
-        u32::from(get_house_random_triggers(s, TileIndex::from_base(scope.tile)).base())
+        // SAFETY: The shared table lives for the process.
+        u32::from(
+            World::new(unsafe { &*s.shared })
+                .get_house_random_triggers(TileIndex::from_base(scope.tile))
+                .base(),
+        )
     }
 }
 /// `HouseScopeResolver::GetRandomBits`, for the C++ scope's override.
@@ -664,18 +665,17 @@ pub(crate) unsafe fn house_get_variable(
             }
         };
     }
-    let dimensions = OnceCell::new();
-    let map = || *dimensions.get_or_init(|| Map::from_log_x((l.map_log_x)()));
     // The query's reads and callbacks neither allocate the map nor yield. The descriptor is
     // loaded at its first use, so a variable whose helper loads its own loads it once.
     let loaded = OnceCell::new();
     let world = || loaded.get_or_init(|| World::new(shared));
+    let map = || world().dimensions;
     let is_house = |tile: TileIndex| world().is_tile_type(tile, TileType::MP_HOUSE);
     match variable {
         // Construction stage.
         0x40 => {
             let stage = if is_house(tile) {
-                u32::from((s.stage)(tile.base()))
+                u32::from(world().get_house_building_stage(tile))
             } else {
                 0
             };
@@ -684,7 +684,7 @@ pub(crate) unsafe fn house_get_variable(
         // Building age.
         0x41 => {
             if is_house(tile) {
-                (s.age)(tile.base()) as u32
+                world().get_house_age(tile).base() as u32
             } else {
                 0
             }

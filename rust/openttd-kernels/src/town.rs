@@ -95,6 +95,7 @@ use crate::slope_func::{
 use crate::slope_type::Slope;
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
+use crate::town_map::MakeHouseTile;
 use crate::town_type::{
     RATING_GROWTH_MAXIMUM, RATING_GROWTH_UP_STEP, RATING_MAXIMUM, RATING_MINIMUM,
     RATING_ROAD_NEEDED_HOSTILE, RATING_ROAD_NEEDED_LENIENT, RATING_ROAD_NEEDED_NEUTRAL,
@@ -1001,23 +1002,23 @@ impl Engine<'_> {
         unsafe { self.services.settings().allow_town_level_crossings.read() }
     }
     fn map(&self) -> Map {
-        *self.map.get_or_init(|| {
-            let mut map = self.services.map();
-            map.log_x = (self.leaves.map_log_x)();
-            map
-        })
+        *self.map.get_or_init(|| self.services.map())
+    }
+    /// The map view: raw loads that end at each call.
+    fn world(&self) -> crate::map_func::World<'_> {
+        crate::map_func::World::new(self.services)
     }
     fn is_valid_tile(&self, tile: TileIndex) -> bool {
-        (self.services.tile_valid)(tile.base())
+        self.world().is_valid_tile(tile)
     }
     fn get_tile_slope(&self, tile: TileIndex) -> Slope {
-        Slope::from_underlying((self.services.tile_slope)(tile.base()))
+        self.world().tile_slope(tile)
     }
     fn get_tile_z(&self, tile: TileIndex) -> i32 {
-        (self.services.tile_z)(tile.base())
+        self.world().tile_z(tile)
     }
     fn get_tile_max_z(&self, tile: TileIndex) -> i32 {
-        (self.services.tile_max_z)(tile.base())
+        self.world().tile_max_z(tile)
     }
     /// Return the `RoadBits` of a tile, ignoring depot and bay road stops (`GetTownRoadBits`).
     fn get_town_road_bits(&self, tile: TileIndex) -> RoadBits {
@@ -1026,7 +1027,7 @@ impl Engine<'_> {
             return RoadBits::ROAD_NONE;
         }
 
-        crate::road_map::get_any_road_bits(self.services, tile, RoadTramType::RTT_ROAD, true)
+        world.get_any_road_bits(tile, RoadTramType::RTT_ROAD, true)
     }
     /// `RandomDiagDir`.
     fn random_diag_dir(&self) -> DiagDirection {
@@ -2280,7 +2281,7 @@ impl Engine<'_> {
             {
                 /* Don't allow building over roads of other cities */
                 if world.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::OWNER_TOWN)
-                    && TownID::from_base((self.services.town_index)(tile.base())) != t
+                    && world.get_town_index(tile) != t
                 {
                     return false;
                 } else if world.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::OWNER_NONE)
@@ -2288,7 +2289,8 @@ impl Engine<'_> {
                 {
                     /* If we are in the SE, and this road-piece has no town owner yet, it just found an
                      * owner :) (happy happy happy road now) */
-                    (self.leaves.set_road_town)(tile.base(), u32::from(t.base()));
+                    world.set_road_owner(tile, RoadTramType::RTT_ROAD, Owner::OWNER_TOWN);
+                    world.set_town_index(tile, t);
                 }
             }
             /* Max number of times is checked. */
@@ -2524,14 +2526,16 @@ impl Engine<'_> {
         // SAFETY: Entry resolved the live town once. Count borrows end here,
         // before map writes or callbacks can reenter and mutate the owner.
         unsafe { increase_building(self.owner, house, class) };
-        (self.leaves.make_house)(
-            tile.base(),
-            u32::from(t.base()),
-            u32::from(house),
-            u32::from(c.counter)
-                | (u32::from(c.stage) << 8)
-                | (u32::from(c.random_bits) << 16)
-                | (u32::from(c.is_protected) << 24),
+        self.world().make_house_tile(
+            tile,
+            MakeHouseTile {
+                tid: t,
+                counter: c.counter,
+                stage: c.stage,
+                r#type: house,
+                random_bits: c.random_bits,
+                house_protected: c.is_protected,
+            },
         );
         if house::building_flags(house).test(BuildingFlag::IsAnimated) {
             crate::animated_tile::add_animated_tile(tile, false);

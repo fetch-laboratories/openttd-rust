@@ -643,7 +643,7 @@ pub(crate) fn build_object(
         }
         let remove = map.is_docking_tile(t);
         let index = o.index();
-        (s.make_object)(t, owner, index, wc, c.shared.random().to_le_bytes()[0]);
+        map.make_object(t, owner, index, wc, c.shared.random().to_le_bytes()[0]);
         if remove {
             // SAFETY: The station table is live.
             unsafe { crate::station_cmd::remove_docking_tile((c.shared.station_commands)(), t) };
@@ -2483,7 +2483,7 @@ impl ObjectResolverArgs {
 pub(crate) fn get_random_bits(s: &ObjectServices, scope: &ObjectScope) -> u32 {
     let map = Ctx::new(s).map();
     if map.is_valid_tile(scope.tile) && map.is_tile_type(scope.tile, TileType::MP_OBJECT) {
-        u32::from((s.get_object_random_bits)(scope.tile))
+        u32::from(map.get_object_random_bits(scope.tile))
     } else {
         0
     }
@@ -2790,7 +2790,7 @@ pub(crate) unsafe fn get_variable(
             if map.is_tile_type(tile, TileType::MP_OBJECT)
                 && ObjectRef::get_by_tile(&map, tile).0 == scope.obj
             {
-                u32::from((s.get_object_random_bits)(tile))
+                u32::from(map.get_object_random_bits(tile))
             } else {
                 0
             }

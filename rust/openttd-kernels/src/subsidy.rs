@@ -674,7 +674,7 @@ impl Services {
                         if !world.is_tile_type(tile, TileType::MP_HOUSE) {
                             return;
                         }
-                        let town = TownID::from_base((shared.town_index)(tile.base()));
+                        let town = world.get_town_index(tile);
                         if town_part_of_subsidy(town).test(PartOfSubsidy::Destination) {
                             towns_near[town_word(town)] |= town_bit(town);
                         }

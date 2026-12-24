@@ -715,8 +715,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
         let world = crate::map_func::World::new(t.shared);
         let tile = v.tile_virt_xy(&world);
         if world.is_tile_type(tile, TileType::MP_INDUSTRY)
-            && crate::industry_map::get_industry_gfx(t.shared, tile)
-                == IndustryGfx::GFX_BUBBLE_CATCHER
+            && world.get_industry_gfx(tile) == IndustryGfx::GFX_BUBBLE_CATCHER
         {
             crate::animated_tile::add_animated_tile(tile, true);
         }

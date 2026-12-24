@@ -58,7 +58,6 @@ use crate::engine_type::{EngineFlag, EngineFlags};
 use crate::group::{GroupFlag, GroupFlags, GroupRef};
 use crate::house::{HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::industry::{self, INDUSTRY_POOL};
-use crate::industry_map::get_industry_gfx;
 use crate::industry_type::{IndustryGfx, IndustryType};
 use crate::industrytype::{IndustryBehaviour, behaviour, get_industry_spec};
 use crate::map_func::{Map, World};
@@ -872,7 +871,7 @@ fn industry_animation_state(s: &Services) {
         if !w.is_tile_type(t, TileType::MP_INDUSTRY) {
             continue;
         }
-        match crate::industry_map::get_industry_gfx(s, t) {
+        match w.get_industry_gfx(t) {
             IndustryGfx::GFX_POWERPLANT_SPARKS => {
                 let _ = m.set_m3(t, gb_u8(World::byte(m.m1(t)), 2, 5));
             }
@@ -2074,18 +2073,15 @@ pub extern "C" fn openttd_rust_afterload_industry_prod_years() {
 
 /// `SLV_32`: from 32 on we save the industry who made the farmland. To give this prettiness to
 /// old savegames, we remove all farmfields and plant new ones.
-#[expect(unsafe_code, reason = "the process-lifetime water table")]
 fn farm_fields(industries: &industry::Services) {
     let s = industries.shared();
-    // SAFETY: The shared table's process-lifetime water table.
-    let clear = unsafe { &*(s.water_services)() }.clear();
     let w = World::new(s);
     for t in Map::iterate(w.types.count()) {
         if w.is_tile_type(t, TileType::MP_CLEAR)
             && ClearTile::new(&w, t).is_clear_ground(ClearGround::CLEAR_FIELDS)
         {
             /* remove fields */
-            (clear.make_clear)(t.base(), ClearGround::CLEAR_GRASS, 3);
+            w.make_clear(t, ClearGround::CLEAR_GRASS, 3);
         }
     }
 
@@ -2475,7 +2471,7 @@ fn station_tiles(s: &Services) -> Result<(), &'static CStr> {
                  */
                 let t1 = w.dimensions.tile_add_xy(t, 0, 1);
                 if !w.is_tile_type(t1, TileType::MP_INDUSTRY)
-                    || get_industry_gfx(s, t1) != IndustryGfx::GFX_OILRIG_1
+                    || w.get_industry_gfx(t1) != IndustryGfx::GFX_OILRIG_1
                 {
                     // SAFETY: The process-lifetime command table. The station dies here, and
                     // the loop does not name it again.

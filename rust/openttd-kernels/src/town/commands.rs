@@ -508,7 +508,7 @@ impl<'a> Commands<'a> {
                     at,
                     crate::company_type::Owner::OWNER_TOWN,
                 )
-                && TownID::from_base((self.shared.town_index)(at.base())) == super::index(t)
+                && self.world().get_town_index(at) == super::index(t)
         };
         if owns(adjacent) {
             return true;
@@ -577,13 +577,9 @@ impl<'a> Commands<'a> {
             let try_clear = match self.tile_type(current_tile) {
                 TileType::MP_ROAD => {
                     self.town_owned_road(current_tile)
-                        && TownID::from_base((self.shared.town_index)(current_tile.base()))
-                            == super::index(t)
+                        && self.world().get_town_index(current_tile) == super::index(t)
                 }
-                TileType::MP_HOUSE => {
-                    TownID::from_base((self.shared.town_index)(current_tile.base()))
-                        == super::index(t)
-                }
+                TileType::MP_HOUSE => self.world().get_town_index(current_tile) == super::index(t),
                 TileType::MP_INDUSTRY => {
                     crate::industry::town(crate::industry::get_by_tile(
                         &self.world().types,
@@ -1243,13 +1239,10 @@ pub(super) unsafe fn town_destruct(s: &CommandServices, t: *mut Town) {
         for tile in crate::map_func::Map::iterate(c.map_size()) {
             match c.tile_type(tile) {
                 TileType::MP_HOUSE => {
-                    native_check!(
-                        TownID::from_base((c.shared.town_index)(tile.base())) != super::index(t)
-                    );
+                    native_check!(c.world().get_town_index(tile) != super::index(t));
                 }
                 TileType::MP_ROAD => native_check!(
-                    !c.town_owned_road(tile)
-                        || TownID::from_base((c.shared.town_index)(tile.base())) != super::index(t)
+                    !c.town_owned_road(tile) || c.world().get_town_index(tile) != super::index(t)
                 ),
                 TileType::MP_TUNNELBRIDGE => {
                     native_check!(!c.test_town_owns_bridge(tile, t));

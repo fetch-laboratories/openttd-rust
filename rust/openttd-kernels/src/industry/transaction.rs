@@ -370,7 +370,9 @@ impl Engine<'_> {
         let shared = self.s.shared();
         for n in 0..unsafe { (*layout).len() } {
             let it = super::layout_tile(layout, n);
-            let gfx = IndustryGfx::from_base(unsafe { (self.c.translated_gfx)(it.gfx) });
+            let gfx = crate::industrytype::get_translated_industry_tile_id(IndustryGfx::from_base(
+                it.gfx,
+            ));
             let cur_tile = self.tile_add_wrap(tile, i32::from(it.x), i32::from(it.y));
             let world = crate::map_func::World::new(shared);
             if !world.is_valid_tile(cur_tile) {
@@ -459,7 +461,9 @@ impl Engine<'_> {
         let mut custom_shape = false;
         for n in 0..unsafe { (*layout).len() } {
             let it = super::layout_tile(layout, n);
-            let gfx = IndustryGfx::from_base(unsafe { (self.c.translated_gfx)(it.gfx) });
+            let gfx = crate::industrytype::get_translated_industry_tile_id(IndustryGfx::from_base(
+                it.gfx,
+            ));
             let cur_tile = self.tile_add_wrap(candidate.tile, i32::from(it.x), i32::from(it.y));
             let world = crate::map_func::World::new(self.s.shared());
             native_assert!(world.assertions() => world.is_valid_tile(cur_tile)); // checked before in CheckIfIndustryTilesAreFree

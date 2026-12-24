@@ -173,7 +173,7 @@ unsafe fn do_trigger_industry_tile_randomisation(
     let map = crate::map_func::World::new(s.shared());
     native_assert!(map.is_valid_tile(tile) && map.is_tile_type(tile, TileType::MP_INDUSTRY));
 
-    let gfx = crate::industry_map::get_industry_gfx(s.shared(), tile);
+    let gfx = map.get_industry_gfx(tile);
     let itspec = crate::industrytype::get_industry_tile_spec(gfx);
 
     // SAFETY: The tile spec array is live; an immediate read.
@@ -187,28 +187,26 @@ unsafe fn do_trigger_industry_tile_randomisation(
             ..super::resolver::IndustryTileResolverArgs::new(gfx, tile, ind)
         },
     );
-    let waiting_random_triggers =
-        IndustryRandomTriggers::from_base(unsafe { (w.random_triggers)(tile.base()) })
-            .with(IndustryRandomTriggers::from_element(trigger));
-    unsafe { (w.set_random_triggers)(tile.base(), waiting_random_triggers.base()) }; // store now for var 5F
+    let waiting_random_triggers = map
+        .get_industry_random_triggers(tile)
+        .with(IndustryRandomTriggers::from_element(trigger));
+    map.set_industry_random_triggers(tile, waiting_random_triggers); // store now for var 5F
     object.set_waiting_random_triggers(waiting_random_triggers);
 
     object.resolve_rerandomisation();
 
     // Store remaining triggers.
     let waiting_random_triggers = waiting_random_triggers & !object.get_used_random_triggers();
-    unsafe { (w.set_random_triggers)(tile.base(), waiting_random_triggers.base()) };
+    map.set_industry_random_triggers(tile, waiting_random_triggers);
 
     // Rerandomise tile bits
     let new_random_bits = s.shared().random() as u8;
-    let mut random_bits = unsafe { (w.random_bits)(tile.base()) };
+    let mut random_bits = map.get_industry_random_bits(tile);
     let own = object.reseed(VarSpriteGroupScope::VSG_SCOPE_SELF);
     random_bits &= !(own as u8);
     random_bits |= new_random_bits & own as u8;
-    unsafe {
-        (w.set_random_bits)(tile.base(), random_bits);
-        (s.shared().mark_dirty)(tile.base());
-    }
+    map.set_industry_random_bits(tile, random_bits);
+    (s.shared().mark_dirty)(tile.base());
 
     object.reseed(VarSpriteGroupScope::VSG_SCOPE_PARENT)
 }
@@ -327,7 +325,7 @@ unsafe fn do_trigger_industry_tile_animation(
     s: &Services,
 ) -> bool {
     let itspec = crate::industrytype::get_industry_tile_spec(
-        crate::industry_map::get_industry_gfx(s.shared(), tile),
+        crate::map_func::World::new(s.shared()).get_industry_gfx(tile),
     );
     // SAFETY: The tile spec array is live; one field-sized read.
     if !IndustryAnimationTriggers::from_base(unsafe { (*itspec).animation.triggers }).test(iat) {

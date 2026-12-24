@@ -254,7 +254,7 @@ pub(crate) fn is_valid_id(index: u32) -> bool {
 
 /// `Town::GetByTile`: get the town of the given tile, a house or a road.
 pub(crate) fn get_by_tile(world: &World<'_>, tile: TileIndex) -> *mut Town {
-    TOWN_POOL.get(TownID::from_base((world.shared.town_index)(tile.base())))
+    TOWN_POOL.get(world.get_town_index(tile))
 }
 
 /// `t->index` of the live town `t`.

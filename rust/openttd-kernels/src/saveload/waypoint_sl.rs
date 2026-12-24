@@ -26,6 +26,7 @@ use crate::base_station_base::{self, BaseStation, StationRectMode};
 use crate::bitmath_func::{gb_u8, has_bit};
 use crate::company_type::Owner;
 use crate::debug::debug;
+use crate::direction_type::Axis;
 use crate::game_state::GameState;
 use crate::map_func::{Map, World};
 use crate::newgrf_class::ClassSpec;
@@ -221,11 +222,11 @@ fn make_waypoint(w: &World<'_>, wp: &OldWaypoint, t: TileIndex) -> *mut BaseStat
     let reserved = !version_before(SaveLoadVersion::SLV_100) && has_bit(m5, 4);
 
     /* The tile really has our waypoint, so reassign the map array */
-    (s.make_rail_waypoint)(
-        t.base(),
-        w.owner(t).base(),
-        base_station_base::index(new_wp).base(),
-        gb_u8(m5, 0, 1),
+    w.make_rail_waypoint(
+        t,
+        w.owner(t),
+        base_station_base::index(new_wp),
+        Axis::from_underlying(gb_u8(m5, 0, 1)),
         0,
         w.get_rail_type(t),
     );
@@ -242,7 +243,7 @@ fn make_waypoint(w: &World<'_>, wp: &OldWaypoint, t: TileIndex) -> *mut BaseStat
         if specindex.valid {
             crate::station_association::assign(wp.spec, new_wp, specindex.value);
         }
-        (s.set_custom_rail_index)(t.base(), if specindex.valid { specindex.value } else { 0 });
+        w.set_custom_station_spec_index(t, if specindex.valid { specindex.value } else { 0 });
     }
     // SAFETY: The new live record, which nothing else borrows for the call.
     unsafe { &mut *base_station_base::rect(new_wp) }.before_add_tile(

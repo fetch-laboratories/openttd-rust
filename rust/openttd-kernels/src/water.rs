@@ -243,7 +243,7 @@ pub(crate) fn make_water_keeping_class(
         WaterClass::Canal => {
             world.make_canal(tile, o, s.random() as u8, || s.settings().freeform_edges());
         }
-        WaterClass::River => (r.make_river)(tile.base(), s.random() as u8),
+        WaterClass::River => world.make_river(tile, s.random() as u8),
         _ => {}
     }
 
@@ -597,7 +597,8 @@ impl<'a> Flood<'a> {
                 }
 
                 TileType::MP_TREES if !is_slope_with_one_corner_raised(tileh) => {
-                    (self.water.set_tree_ground)(target.base(), TreeGround::TREE_GROUND_SHORE, 3);
+                    self.world
+                        .set_tree_ground_density(target, TreeGround::TREE_GROUND_SHORE, 3);
                     self.mark_tile_dirty_by_tile(target);
                     flooded = true;
                 }
@@ -605,7 +606,7 @@ impl<'a> Flood<'a> {
                 TileType::MP_TREES | TileType::MP_CLEAR => {
                     flooded = self.water.landscape_clear_succeeded(target);
                     if flooded {
-                        (self.shared().make_shore)(target.base());
+                        self.world.make_shore(target);
                         self.mark_tile_dirty_by_tile(target);
                     }
                 }
@@ -647,13 +648,14 @@ impl<'a> Flood<'a> {
                     TrackBits::TRACK_BIT_RIGHT => RailGroundType::FenceVert2,
                     _ => crate::services_assert::not_reached(),
                 };
-                (self.water.rail().set_ground)(tile.base(), new_ground);
+                self.world.set_rail_ground_type(tile, new_ground);
                 self.mark_tile_dirty_by_tile(tile);
                 hit(Witness::DryRail);
             }
 
             TileType::MP_TREES => {
-                (self.water.set_tree_ground)(tile.base(), TreeGround::TREE_GROUND_GRASS, 3);
+                self.world
+                    .set_tree_ground_density(tile, TreeGround::TREE_GROUND_GRASS, 3);
                 self.mark_tile_dirty_by_tile(tile);
                 hit(Witness::DryTree);
             }
@@ -662,11 +664,8 @@ impl<'a> Flood<'a> {
                 native_assert!(self.world.assertions() => self.world.is_coast(tile));
 
                 if self.water.landscape_clear_succeeded(tile) {
-                    (self.water.clear().make_clear)(
-                        tile.base(),
-                        crate::clear_map::ClearGround::CLEAR_GRASS,
-                        3,
-                    );
+                    self.world
+                        .make_clear(tile, crate::clear_map::ClearGround::CLEAR_GRASS, 3);
                     self.mark_tile_dirty_by_tile(tile);
                     hit(Witness::DryCoast);
                 }
