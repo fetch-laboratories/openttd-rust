@@ -78,3 +78,28 @@ pub extern "C" fn openttd_rust_script_newgrf_is_loaded(grfid: i64) -> u8 {
 pub extern "C" fn openttd_rust_script_newgrf_get_version(grfid: i64) -> i64 {
     get_version(grfid)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::industrytype::NativeVec;
+    use crate::newgrf_config::{append_to_grf_config_list, clear_grf_config_list, new_config};
+
+    /// A static file, which no scenario loads, is hidden from every query.
+    #[test]
+    fn static_files_are_hidden_from_scripts() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        clear_grf_config_list(grfconfig());
+        for (grfid, is_static) in [(0x0403_0202, true), (0x0403_0201, false)] {
+            let mut c = GRFConfig::new(NativeVec::new());
+            c.ident.grfid = grfid;
+            c.version = 6;
+            c.flags.set_to(GRFConfigFlag::Static, is_static);
+            append_to_grf_config_list(grfconfig(), new_config(c));
+        }
+
+        let answers = [0x0102_0304, 0x0202_0304].map(|id| (is_loaded(id), get_version(id)));
+        clear_grf_config_list(grfconfig());
+        assert_eq!(answers, [(true, 6), (false, 0)]);
+    }
+}
