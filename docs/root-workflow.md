@@ -17,7 +17,7 @@ A merge is one merged PR on first-parent `origin/rust-migration` since adopting 
 Each time an agent reports, look at the merge queue, the green PRs that are not in it, `python3 tools/migration.py slots`, and any job far over its usual time. An empty queue beside finished PRs, a held slot that compiles nothing or a job with no output is a fault: trace it at once. A tools fault that holds merges or leaves a slot idle is fixed at once, outside the [batch](planning.md#selection).
 
 - A PR that deletes functions others call merges first, since each PR that gets ahead of it can break it. Later ports take the base once, after the PRs ahead have landed.
-- A port that depends on another starts on that PR's reviewed head ([stacking](workflow.md#integration)).
+- Dispatch a port on `rust-migration`. Only one that needs another PR's code to build starts on that PR's reviewed head; a conflict with an open PR is resolved once that PR is queued ([taking a PR ahead](workflow.md#integration)), so name no draft's or ready PR's head to merge.
 
 ### Merge stops
 
