@@ -4,22 +4,22 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-Snapshot and counts at merge 277 (`860be5a5cd`, 2026-12-22). Zero rollbacks since merge 32. Phases 1 and 3 and the cleanup stage have exited; phase 2 is current. The last stocktake was at merge 275; its baselines and inventories are below the table.
+Snapshot and counts at merge 287 (`c9a6d00101`, 2026-12-24). Zero rollbacks since merge 32. Phases 1 and 3 and the cleanup stage have exited; phase 2 is current. The last stocktake was at merge 287; the baselines below the table are from merge 275.
 
-| Metric (`port-metrics.py --whole-fork`, v5) | Merge 277 |
+| Metric (`port-metrics.py --whole-fork`, v5) | Merge 287 |
 | --- | ---: |
-| Original C++ remaining / retired | 207,585 / 76,770 (27.00%) |
-| Fork source glue (incl. generated records) | 25,442 |
-| Tracked `tools/` C++ / ABI non-record C++ | 15,778 / 2,928 |
-| Measured fork C++ series | 251,733 |
-| Candidate-compiled embedded C++ (`COMMAND_SOURCE`) | 859 |
-| Candidate C++ upper bound | 252,592 |
-| Rust `.rs` code / oracle text | 262,891 / 26,052 |
-| Tooling code lines | 110,717 |
-| Exports / callback slots | 1,747 / 1,425 |
+| Original C++ remaining / retired | 205,942 / 78,413 (27.58%) |
+| Fork source glue (incl. generated records) | 25,107 |
+| Tracked `tools/` C++ / ABI non-record C++ | 15,867 / 2,719 |
+| Measured fork C++ series | 249,635 |
+| Candidate-compiled embedded C++ (`COMMAND_SOURCE`) | 857 |
+| Candidate C++ upper bound | 250,492 |
+| Rust `.rs` code / oracle text | 264,511 / 26,142 |
+| Tooling code lines | 112,255 |
+| Exports / callback slots | 1,700 / 1,254 |
 
 - **Baselines (m275):** 14 shared-accessor hits, 37 rebound-callee, 0 orphan-export (baseline retired by #1297), 17 uncalled-member-export, 0 uncalled-free-function.
-- **Closed cleanup inventories (m277):** 41 missing comment lines (since #1356, which counts a comment that moved to another Rust file), 407 bare-integer sites, 46 export-only >7-param functions, 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,896 rows / 5,240 diagnostics).
+- **Closed cleanup inventories (m287):** 41 missing comment lines (since #1356, which counts a comment that moved to another Rust file), 405 bare-integer sites, 45 export-only >7-param functions, 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,896 rows / 5,240 diagnostics).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -l`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); next all-member deep check runs at phase 2's exit ([deep checks](deep-checks.md#policy)).
 
@@ -42,23 +42,23 @@ Anchored at merge 235 (`674fbd1dbc`, #1274), counted again at merge 277. TGP is 
 
 Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goal-and-phases), [ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Phases 1 and 3 and the cleanup stage have exited; rate history and verdicts live in [navigation log](history/navigation.md).
 
-| Area (merge 277) | Original | Remaining | Fork glue | Removed by |
+| Area (merge 287) | Original | Remaining | Fork glue | Removed by |
 | --- | ---: | ---: | ---: | --- |
-| Simulation logic | 47,424 | 8,564 | 3,273 | Phase 2 (#716) for pool and map bodies; phase 4 startup; phase 5 drawing (about 3,300) and command facades |
-| Simulation storage | 13,724 | 8,656 | 1,370 | Nearly all headers: phase 2 retires about a fifth, the rest goes with its last C++ reader (phase 5) |
-| Save/load | 13,388 | 7,516 | 1,266 | Phase 2 for pool and map chunks and afterload; the gamelog, settings and game-script text chunks (`GLOG`, `OPTS`, `PATS`, `GSTR`) in phase 4, and the codec's C++ with them |
-| Script API | 14,908 | 10,445 | 1,339 | Phase 2 for pool APIs (#1345, #635); GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
-| Network | 12,713 | 9,416 | 1,015 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
+| Simulation logic | 47,424 | 8,417 | 3,097 | Phase 2 (#716) for pool and map bodies; phase 4 startup; phase 5 drawing (about 3,300) and command facades |
+| Simulation storage | 13,724 | 8,384 | 1,312 | Nearly all headers: phase 2 retires about a fifth, the rest goes with its last C++ reader (phase 5) |
+| Save/load | 13,388 | 6,758 | 1,467 | Phase 2 for pool and map chunks and afterload; the gamelog, settings and game-script text chunks (`GLOG`, `OPTS`, `PATS`, `GSTR`) in phase 4, and the codec's C++ with them |
+| Script API | 14,908 | 10,362 | 1,426 | Phase 2 for pool APIs (#1345, #635); GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
+| Network | 12,713 | 9,388 | 1,015 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
 | NewGRF | 10,785 | 1,691 | 350 | Phase 4 for text, settings, sound (#1320) and profiling; GUI and drawing resolvers in phase 5 |
-| Support | 21,617 | 19,775 | 619 | Phase 4 |
-| Graphics and viewport | 10,985 | 10,940 | 31 | Phase 4 |
-| Data tables | 17,295 | 12,263 | 56 | With last C++ consumer (phases 2–5) |
-| GUI | 52,179 | 51,416 | 816 | Phase 5 |
-| Platform | 11,941 | 11,933 | 2 | Phase 5 |
+| Support | 21,617 | 19,749 | 632 | Phase 4 |
+| Graphics and viewport | 10,985 | 10,916 | 45 | Phase 4 |
+| Data tables | 17,295 | 12,209 | 67 | With last C++ consumer (phases 2–5) |
+| GUI | 52,179 | 51,194 | 991 | Phase 5 |
+| Platform | 11,941 | 11,904 | 2 | Phase 5 |
 | Vendored | 55,148 | 52,831 | 0 | `nlohmann` (14,452) from phase 4 (#1347); `fmt`, `opengl`, `catch2` and three small ones (29,605) with their last C++ user; Squirrel (8,774) in phase 6 |
-| Upstream tests & fork test glue | 2,248 | 2,139 | 3,540 | With tested code / pools (#736); Catch2 at last C++ test |
-| Boundary layer | 0 | 0 | 11,765 | Each side's owner; final exit |
-| **Source total** | **284,355** | **207,585** | **25,442** | **233,027 compiled (+18,706 tools/ABI + 859 `COMMAND_SOURCE` = 252,592)** |
+| Upstream tests & fork test glue | 2,248 | 2,139 | 3,368 | With tested code / pools (#736); Catch2 at last C++ test |
+| Boundary layer | 0 | 0 | 11,335 | Each side's owner; final exit |
+| **Source total** | **284,355** | **205,942** | **25,107** | **231,049 compiled (+18,586 tools/ABI + 857 `COMMAND_SOURCE` = 250,492)** |
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
@@ -91,7 +91,7 @@ Planned and reviewed, in dispatch order:
 Ready to plan now: none. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
 Queued behind other work (plan when the predecessor is in review):
-- **#1357** (the next tools batch), after the stocktake that follows merge 287.
+- **#1357** (the next tools batch): its items are picked; plan it, then dispatch it within merges 288 to 299.
 - **#1351** (what `AfterLoadGame`, the old loader and persistent storage keep once the pools are gone), after #656 PR 4 and #634 PR 2b.
 - **#656 PR 5b** (the fixtures that drive vehicle shells; plan it when 5a is in review), **#656 PR 4**, **#634 PRs 3–5**, **#635 PRs 4 and 5** (PR 4 also waits on #634 PR 2b), **#907 PR 4** and **#1345 parts 2–5** (part 2 first; then 3, 4 with the cargo class, and 5 can run at the same time), each on the predecessor its issue's table names.
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave) and **#1347** (the bundled JSON library, 14,452 lines), with phase 4's owners when phase 4 is planned.
@@ -114,7 +114,7 @@ Steering 46 (2026-12-22, after merge 277), the full review that Steering 45 was 
 Provisional for Steering 47 to judge:
 - **Review before the full checks** ([rule](implementer-brief.md#starting-reviewers), 2026-12-23): keep it if ports under it take one full preflight and one round of native builds after the first review, with no more review rounds than before. #1355 took 105 of its 172 minutes in two such rounds.
 - **#1350:** on its own tree at one load, an unchanged repeat of the probe step costs under half the CPU-seconds of an empty cache; over the first 20 full runs that reach the step at least 70% of its compiles are hits; and the first `evidence-rust` test in the Linux queue jobs (46 to 74 s now, limit 120 s) has a median under 45 s over five runs.
-- **#1170:** the passing preflight median is under 380 s over 30 runs (485 s now).
+- **#1170:** the passing preflight median is under 380 s over 30 runs (485 s before #1352; 282 s over the first 15 runs of the session of 2026-12-23).
 - **#1277:** close it if none of the ten ports after #1340 merges takes a third records review, and no PR passes three rounds (8 of the last 20 ports did).
 - **Base-update reviews:** 0 of 10 found a Major. If the next 10 find none, narrow what triggers one.
 - **The build-speed exception:** what its PRs saved in CPU-seconds against the tooling lines and slot time they took.
@@ -142,8 +142,8 @@ The tip is merge 287 (`c9a6d00101`, #1359: the browser build is gone, #1346). Re
 | Work | State | Next action |
 | --- | --- | --- |
 | Waiting on the user | Nothing | The user dropped the browser build and approved [housekeeping](root-workflow.md#housekeeping) for every session on 2026-12-22 |
-| Platform cadence | Passed at merge 275 (run 51080623223) | Next at merge 285 ([every 10th](root-workflow.md#cadences)) |
-| Speed set & stocktake | Stocktake at merge 275; tip counted again at merge 277; anchors at m235 (`674fbd1dbc`) | Next stocktake after merge 287; no speed pass is owed |
+| Platform cadence | Passed at merge 285 (run 51477163302) | Next at merge 295 ([every 10th](root-workflow.md#cadences)) |
+| Speed set & stocktake | Stocktake counts taken at merge 287; its tip profile is still owed and waits for a free building slot. Tip last counted at merge 277; anchors at m235 (`674fbd1dbc`) | Profile the tip, then the next stocktake after merge 299; no speed pass is owed |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
 - Speed & stocktake: `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
