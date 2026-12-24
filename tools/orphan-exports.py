@@ -48,7 +48,6 @@ from pathlib import Path
 from typing import NamedTuple
 
 import baseline_ratchet
-import validation_execution
 import vcs
 from code_lines import RUST_EXPORT, without_comments
 from code_lines import persist as persist_masks
@@ -833,5 +832,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    validation_execution.yield_priority()
     raise SystemExit(main())

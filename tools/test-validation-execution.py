@@ -508,24 +508,6 @@ class BuildSlotTests(unittest.TestCase):
         self.assertTrue(any("third run: got build-slot-" in line for line in lines))
         self.assertTrue(lines[-1].startswith("held "))
 
-    def test_a_command_outside_a_slot_lowers_its_priority_once(self) -> None:
-        code = (
-            "import os, validation_execution as v; v.yield_priority(); "
-            "v.yield_priority(); print(os.nice(0))"
-        )
-        own = os.nice(0)
-        for held, expected in (("", max(own, 10)), ("a slot", own)):
-            with self.subTest(held):
-                done = subprocess.run(
-                    [sys.executable, "-c", code],
-                    cwd=TOOLS,
-                    env=self.environment | {validation_execution.SLOT_VARIABLE: held},
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                )
-                self.assertEqual(int(done.stdout), expected)
-
     def test_a_lone_run_prints_nothing_and_waits_nothing(self) -> None:
         output = io.StringIO()
         # A clock that moves five seconds a read: a slow but uncontended lock
