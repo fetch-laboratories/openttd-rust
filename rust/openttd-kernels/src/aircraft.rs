@@ -2065,12 +2065,12 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             let cargo = crate::cargo_type::CargoType::from_base(cargo);
             let ge = crate::base_station_base::goods(st.cast_mut(), cargo);
             crate::raw_field::write_field!(ge, rating, 1);
-            let list = Self::call(|| (resolver.cargo_owner)(st.cast_mut(), cargo.base()));
+            let list = crate::station_base::GoodsEntry::cargo(ge);
             if !list.is_null() {
                 // SAFETY: The goods entry's live list and the immutable storage table.
                 unsafe {
                     crate::cargo_storage::StationCargoList::truncate(
-                        list.cast_mut(),
+                        list,
                         &*resolver.cargo,
                         u32::MAX,
                         None,

@@ -35,7 +35,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(engine) \
 	X(engine_capabilities) \
 	X(aircraft_cmd) \
-	X(cargopacket) \
 	X(roadveh_cmd) \
 	X(services) \
 	X(vehicle_services) \
@@ -43,7 +42,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(company_adapter) \
 	X(command_post) \
 	X(autoreplace_cmd) \
-	X(linkgraphjob) \
 	X(network_client) \
 	X(network_command) \
 	X(network_connection) \

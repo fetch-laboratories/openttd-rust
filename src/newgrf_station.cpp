@@ -52,13 +52,10 @@ const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 {
 	static const OpenTTDStationResolverServices services{
 		.cargo = CargoStorageServices(),
-		.cargo_owner = RustStationExistingCargoOwner,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<StationResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.get_station_tile_random_bits = RustStationTileRandomBits,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<StationResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.shared = &GetRustSharedServices(),
-		.speclist_grfid = RustStationSlotGRFID,
-		.speclist_localidx = RustStationSlotLocalID,
 	};
 
 	return services;
@@ -69,22 +66,6 @@ const OpenTTDStationDefinitionServices &GetStationDefinitionServices() noexcept
 	extern const DrawTileSpriteSpan _station_display_datas_rail[8];
 	static const OpenTTDStationDefinitionServices services{
 		.origin = _station_display_datas_rail,
-	};
-	return services;
-}
-
-const OpenTTDStationAssociationServices &GetStationAssociationServices() noexcept
-{
-	static const OpenTTDStationAssociationServices services{
-		.resolver = &GetStationResolverServices(),
-		.shared = &GetRustSharedServices(),
-		.count = RustStationSpecCount,
-		.vacancy = RustStationSlotVacancy,
-		.spec = RustStationSlotSpec,
-		.resize = RustStationSpecResize,
-		.clear = RustStationSpecClear,
-		.set_slot = RustStationSetSpecSlot,
-		.rebind = RustStationRebindSpec,
 	};
 	return services;
 }
@@ -238,31 +219,6 @@ CommandCost PerformStationTileSlopeCheck(TileIndex north_tile, TileIndex cur_til
 	return result;
 }
 
-
-/**
- * Allocate a StationSpec to a Station. This is called once per build operation.
- * @param spec StationSpec to allocate.
- * @param st Station to allocate it to.
- * @return Index within the Station's station spec list, or std::nullopt if the allocation failed.
- */
-std::optional<uint8_t> AllocateSpecToStation(const StationSpec *spec, BaseStation *st)
-{
-	auto index = openttd_rust_station_spec_allocate(&GetStationAssociationServices(), spec, StationRecordOrNull(st));
-	return index.valid ? std::optional<uint8_t>{index.value} : std::nullopt;
-}
-
-/**
- * Assign a previously allocated StationSpec specindex to a Station.
- * @param spec StationSpec to assign..
- * @param st Station to allocate it to.
- * @param specindex Spec index of allocation.
- */
-void AssignSpecToStation(const StationSpec *spec, BaseStation *st, uint8_t specindex)
-{
-	openttd_rust_station_spec_assign(&GetStationAssociationServices(), spec, st->record, specindex);
-}
-
-
 /**
  * Draw representation of a station tile for GUI purposes.
  * @param x Position x of image.
@@ -345,11 +301,7 @@ bool DrawStationTile(int x, int y, RailType railtype, Axis axis, StationClassID 
 
 const StationSpec *GetStationSpec(TileIndex t)
 {
-	if (!IsCustomStationSpecIndex(t)) return nullptr;
-
-	const BaseStation *st = BaseStation::GetByTile(t);
-	uint specindex = GetCustomStationSpecIndex(t);
-	return specindex < st->speclist.size() ? st->speclist[specindex].spec : nullptr;
+	return openttd_rust_station_spec(t.base());
 }
 
 void AnimateStationTile(TileIndex tile)
@@ -372,13 +324,4 @@ void TriggerStationAnimation(BaseStation *st, TileIndex trigger_tile, StationAni
 void TriggerStationRandomisation(BaseStation *st, TileIndex trigger_tile, StationRandomTrigger trigger, CargoType cargo_type)
 {
 	openttd_rust_station_randomisation(st->record, trigger_tile.base(), static_cast<uint8_t>(trigger), cargo_type);
-}
-
-/**
- * Update the cached animation trigger bitmask for a station.
- * @param st Station to update.
- */
-void StationUpdateCachedTriggers(BaseStation *st)
-{
-	openttd_rust_station_spec_cache(&GetStationAssociationServices(), st->record);
 }

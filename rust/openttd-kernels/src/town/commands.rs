@@ -1348,7 +1348,6 @@ pub(super) mod fixture {
             money_deficit: unreachable2,
             set_result: unreachable2,
             exchange_generating: unreachable1,
-            clear_station_names: unreachable0,
             update_station_coords: unreachable0,
             set_progress: unreachable2,
             increase_progress: unreachable1,

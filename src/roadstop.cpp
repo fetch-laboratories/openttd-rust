@@ -16,8 +16,3 @@
 
 /** The road stop pool's place in PoolBase's registration, for PoolBase::Clean. */
 static RustRecordPoolBase _roadstop_pool_base(PoolType::Normal, openttd_rust_road_stop_pool());
-
-/** Whether another road stop fits in the pool (RoadStop::CanAllocateItem). */
-bool CanAllocateRoadStop() { return openttd_rust_pool_can_allocate(openttd_rust_road_stop_pool(), 1) != 0; }
-/** A new road stop at @a tile, with both bays free. */
-RoadStop *NewRoadStop(TileIndex tile) { return openttd_rust_road_stop_new(&GetRustSharedServices(), tile.base()); }

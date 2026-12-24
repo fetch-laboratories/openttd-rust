@@ -52,8 +52,6 @@
 #include "../subsidy_base.h"
 #include "../subsidy_func.h"
 #include "../newgrf.h"
-#include "../newgrf_airport.h"
-#include "../newgrf_station.h"
 #include "../engine_func.h"
 #include "../rail_gui.h"
 #include "../core/backup_type.hpp"
@@ -517,22 +515,7 @@ bool AfterLoadGame()
 	 * Because the data stored by TTDPatch are unusable for rail stations > 7x7,
 	 * recompute the width and height. Doing this unconditionally for all old
 	 * savegames simplifies the code. */
-	if (IsSavegameVersionBefore(SLV_2)) {
-		for (Station *st : Station::Iterate()) {
-			st->Record().train_station.w = st->Record().train_station.h = 0;
-		}
-		for (auto t : Map::Iterate()) {
-			if (!IsTileType(t, MP_STATION)) continue;
-			if (t.m5() > 7) continue; // is it a rail station tile?
-			Station *st = Station::Get(t.m2());
-			assert(st->Record().train_station.tile != 0);
-			int dx = TileX(t) - TileX(st->Record().train_station.tile);
-			int dy = TileY(t) - TileY(st->Record().train_station.tile);
-			assert(dx >= 0 && dy >= 0);
-			st->Record().train_station.w = static_cast<uint16_t>(std::max<uint>(st->Record().train_station.w, dx + 1));
-			st->Record().train_station.h = static_cast<uint16_t>(std::max<uint>(st->Record().train_station.h, dy + 1));
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_2)) openttd_rust_afterload_rail_station_sizes(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_194)) {
 		_settings_game.construction.map_height_limit = 15;
@@ -564,11 +547,7 @@ bool AfterLoadGame()
 			if (!c->Record().president_name.empty()) c->Record().president_name_1 = SPECSTR_PRESIDENT_NAME;
 		}
 
-		for (Station *st : Station::Iterate()) {
-			st->name = CopyFromOldName(st->Record().string_id);
-			/* generating new name would be too much work for little effect, use the station name fallback */
-			if (!st->name.empty()) st->Record().string_id = STR_SV_STNAME_FALLBACK;
-		}
+		openttd_rust_afterload_station_names(&GetRustSharedServices());
 
 		for (Town *t : _town_pool.Iterate()) {
 			RustBytesAssign(t->name, CopyFromOldName(t->townnametype));
@@ -581,10 +560,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_106)) {
 		/* no station is determined by 'tile == INVALID_TILE' now (instead of '0') */
-		for (Station *st : Station::Iterate()) {
-			if (st->Record().airport.tile       == 0) st->Record().airport.tile = INVALID_TILE;
-			if (st->Record().train_station.tile == 0) st->Record().train_station.tile   = INVALID_TILE;
-		}
+		openttd_rust_afterload_no_station_tiles(&GetRustSharedServices());
 
 		/* the same applies to Company::location_of_HQ */
 		for (Company *c : Company::Iterate()) {
@@ -752,71 +728,8 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_INCREASE_STATION_TYPE_FIELD_SIZE)) openttd_rust_afterload_station_type_field_size(&GetRustSharedServices());
 
-	for (const auto t : Map::Iterate()) {
-		switch (GetTileType(t)) {
-			case MP_STATION: {
-				BaseStation *bst = BaseStation::GetByTile(t);
-
-				/* Sanity check */
-				if (!IsBuoy(t) && bst->Record().owner != GetTileOwner(t)) SlErrorCorrupt("Wrong owner for station tile");
-
-				/* Set up station spread */
-				bst->Record().rect.BeforeAddTile(t, StationRect::ADD_FORCE);
-
-				/* Waypoints don't have road stops/oil rigs in the old format */
-				if (!Station::IsExpected(bst)) break;
-				Station *st = Station::From(bst);
-
-				switch (GetStationType(t)) {
-					case StationType::Truck:
-					case StationType::Bus:
-						if (IsSavegameVersionBefore(SLV_6)) {
-							/* Before version 5 you could not have more than 250 stations.
-							 * Version 6 adds large maps, so you could only place 253*253
-							 * road stops on a map (no freeform edges) = 64009. So, yes
-							 * someone could in theory create such a full map to trigger
-							 * this assertion, it's safe to assume that's only something
-							 * theoretical and does not happen in normal games. */
-							assert(CanAllocateRoadStop());
-
-							/* From this version on there can be multiple road stops of the
-							 * same type per station. Convert the existing stops to the new
-							 * internal data structure. */
-							RoadStop *rs = NewRoadStop(t);
-
-							RoadStop **head =
-								IsTruckStop(t) ? &st->Record().truck_stops : &st->Record().bus_stops;
-							*head = rs;
-						}
-						break;
-
-					case StationType::Oilrig: {
-						/* The internal encoding of oil rigs was changed twice.
-						 * It was 3 (till 2.2) and later 5 (till 5.1).
-						 * DeleteOilRig asserts on the correct type, and
-						 * setting it unconditionally does not hurt.
-						 */
-						Station::GetByTile(t)->Record().airport.type = AT_OILRIG;
-
-						/* Very old savegames sometimes have phantom oil rigs, i.e.
-						 * an oil rig which got shut down, but not completely removed from
-						 * the map
-						 */
-						TileIndex t1 = TileAddXY(t, 0, 1);
-						if (!IsTileType(t1, MP_INDUSTRY) || GetIndustryGfx(t1) != GFX_OILRIG_1) {
-							DeleteOilRig(t);
-						}
-						break;
-					}
-
-					default: break;
-				}
-				break;
-			}
-
-			default: break;
-		}
-	}
+	/* Check the station tiles' owners and set up the station spread, the road stops and the oil rigs. */
+	RaiseCorrupt(openttd_rust_afterload_station_tiles(&GetRustSharedServices()));
 
 	/* In version 6.1 we put the town index in the map-array. To do this, we need
 	 *  to use m2 (16bit big), so we need to clean m2, and that is where this is
@@ -1089,9 +1002,13 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_123)) {
 		/* Waypoints became subclasses of stations ... */
-		MoveWaypointsToBaseStations();
+		switch (openttd_rust_move_waypoints_to_base_stations(&GetRustSharedServices(), &GetRustOrdersLeaves())) {
+			case OPENTTD_RUST_MOVE_WAYPOINTS_TOO_MANY: SlError(STR_ERROR_TOO_MANY_STATIONS_LOADING);
+			case OPENTTD_RUST_MOVE_WAYPOINTS_INVALID_TILE: SlErrorCorrupt("Waypoint with invalid tile");
+			default: break;
+		}
 		/* ... and buoys were moved to waypoints. */
-		MoveBuoysToWaypoints();
+		openttd_rust_move_buoys_to_waypoints(&GetRustOrdersLeaves());
 	}
 
 	/* From version 15, we moved a semaphore bit from bit 2 to bit 3 in m4, making
@@ -1106,11 +1023,7 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_26)) {
-		for (Station *st : Station::Iterate()) {
-			st->Record().last_vehicle_type = VEH_INVALID;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_26)) openttd_rust_afterload_station_last_vehicle_type(&GetRustSharedServices());
 
 	YapfNotifyTrackLayoutChange(INVALID_TILE, INVALID_TRACK);
 
@@ -1123,7 +1036,7 @@ bool AfterLoadGame()
 		c->Record().avail_roadtypes = GetCompanyRoadTypes(c->index);
 	}
 
-	AfterLoadStations();
+	openttd_rust_after_load_stations(&GetRustSharedServices());
 
 	/* Time starts at 0 instead of 1920.
 	 * Account for this in older games by adding an offset */
@@ -1133,8 +1046,7 @@ bool AfterLoadGame()
 		TimerGameEconomy::date += EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
 		TimerGameEconomy::year += EconomyTime::ORIGINAL_BASE_YEAR;
 
-		for (Station *st : Station::Iterate())   st->Record().build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
-		for (Waypoint *wp : Waypoint::Iterate()) wp->Record().build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
+		openttd_rust_afterload_station_build_dates(&GetRustSharedServices());
 		openttd_rust_afterload_engine_intro_dates(&GetRustEngineCapabilitiesServices());
 		for (Company *c : Company::Iterate())    c->Record().inaugurated_year += EconomyTime::ORIGINAL_BASE_YEAR;
 		openttd_rust_afterload_industry_prod_years();
@@ -1196,11 +1108,7 @@ bool AfterLoadGame()
 
 	/* Buoys do now store the owner of the previous water tile, which can never
 	 * be OWNER_NONE. So replace OWNER_NONE with OWNER_WATER. */
-	if (IsSavegameVersionBefore(SLV_46)) {
-		for (Waypoint *wp : Waypoint::Iterate()) {
-			if (wp->Record().facilities.Test(StationFacility::Dock) && IsTileOwner(wp->Record().xy, OWNER_NONE) && TileHeight(wp->Record().xy) == 0) SetTileOwner(wp->Record().xy, OWNER_WATER);
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_46)) openttd_rust_afterload_buoy_tile_owners(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_50)) {
 		/* Aircraft units changed from 8 mph to 1 km-ish/h */
@@ -1237,30 +1145,10 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_57)) {
 		/* Added a FIFO queue of vehicles loading at stations */
-		for (Vehicle *v : Vehicle::Iterate()) {
-			if ((v->GetType() != VEH_TRAIN || Train::From(v)->IsFrontEngine()) &&  // for all locs
-					!v->GetVehStatus().Any({VehState::Stopped, VehState::Crashed}) && // not stopped or crashed
-					v->GetCurrentOrder().IsType(OT_LOADING)) {         // loading
-				Station::Get(v->GetLastStationVisited())->loading_vehicles.push_back(v);
-
-				/* The loading finished flag is *only* set when actually completely
-				 * finished. Because the vehicle is loading, it is not finished. */
-				v->SetVehicleFlags(v->GetVehicleFlags().Reset(VehicleFlag::LoadingFinished));
-			}
-		}
+		openttd_rust_afterload_fill_loading_queues(&GetRustSharedServices());
 	} else if (IsSavegameVersionBefore(SLV_59)) {
 		/* For some reason non-loading vehicles could be in the station's loading vehicle list */
-
-		for (Station *st : Station::Iterate()) {
-			for (auto iter = st->loading_vehicles.begin(); iter != st->loading_vehicles.end(); /* nothing */) {
-				Vehicle *v = *iter;
-				if (!v->GetCurrentOrder().IsType(OT_LOADING)) {
-					iter = st->loading_vehicles.erase(iter);
-				} else {
-					++iter;
-				}
-			}
-		}
+		openttd_rust_afterload_clean_loading_queues(&GetRustSharedServices());
 	}
 
 	if (IsSavegameVersionBefore(SLV_58)) {
@@ -1300,15 +1188,7 @@ bool AfterLoadGame()
 	 */
 	if (IsSavegameVersionBefore(SLV_83)) openttd_rust_afterload_ship_depot_owner(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_74)) {
-		for (Station *st : Station::Iterate()) {
-			for (CargoType cargo = 0; cargo < NUM_CARGO; ++cargo) {
-				OpenTTDGoodsEntry &ge = st->Record().goods[cargo];
-				ge.last_speed = 0;
-				if (st->goods[cargo].AvailableCount() != 0) ge.status.Set(GoodsEntry::State::Rating);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_74)) openttd_rust_afterload_goods_ratings(&GetRustSharedServices());
 
 	/* At version 78, industry cargo types can be changed, and are stored with the industry. For older save versions
 	 * copy the IndustrySpec's cargo types over to the Industry. */
@@ -1466,9 +1346,7 @@ bool AfterLoadGame()
 
 		/* Station can get named based on an industry type, but the current ones
 		 * are not, so mark them as if they are not named by an industry. */
-		for (Station *st : Station::Iterate()) {
-			st->Record().indtype = IT_INVALID;
-		}
+		openttd_rust_afterload_station_industry_names(&GetRustSharedServices());
 	}
 
 	if (IsSavegameVersionBefore(SLV_104)) {
@@ -1526,14 +1404,7 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_114)) {
-		/* There could be (deleted) stations with invalid owner, set owner to OWNER NONE.
-		 * The conversion affects oil rigs and buoys too, but it doesn't matter as
-		 * they have st->owner == OWNER_NONE already. */
-		for (Station *st : Station::Iterate()) {
-			if (!Company::IsValidID(st->Record().owner)) st->Record().owner = OWNER_NONE;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_114)) openttd_rust_afterload_station_owners(&GetRustSharedServices());
 
 	/* Trains could now stop in a specific location. */
 	if (IsSavegameVersionBefore(SLV_117)) openttd_rust_afterload_station_order_stop_location(&GetRustOrdersLeaves());
@@ -1571,20 +1442,7 @@ bool AfterLoadGame()
 		openttd_rust_animation_afterload_set_state();
 	}
 
-	if (IsSavegameVersionBefore(SLV_124) && !IsSavegameVersionBefore(SLV_1)) {
-		/* The train station tile area was added, but for really old (TTDPatch) it's already valid. */
-		for (Waypoint *wp : Waypoint::Iterate()) {
-			if (wp->Record().facilities.Test(StationFacility::Train)) {
-				wp->Record().train_station.tile = wp->Record().xy;
-				wp->Record().train_station.w = 1;
-				wp->Record().train_station.h = 1;
-			} else {
-				wp->Record().train_station.tile = INVALID_TILE;
-				wp->Record().train_station.w = 0;
-				wp->Record().train_station.h = 0;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_124) && !IsSavegameVersionBefore(SLV_1)) openttd_rust_afterload_waypoint_areas(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_125)) {
 		/* Convert old subsidies */
@@ -1694,22 +1552,9 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_137)) openttd_rust_afterload_airport_animation_frame(&GetRustSharedServices());
 
 	/* Oilrig was moved from id 15 to 9. */
-	if (IsSavegameVersionBefore(SLV_139)) {
-		for (Station *st : Station::Iterate()) {
-			if (st->Record().airport.tile != INVALID_TILE && st->Record().airport.type == 15) {
-				st->Record().airport.type = AT_OILRIG;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_139)) openttd_rust_afterload_oil_rig_type(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_140)) {
-		for (Station *st : Station::Iterate()) {
-			if (st->Record().airport.tile != INVALID_TILE) {
-				st->Record().airport.w = GetStationAirportSpec(st)->size_x;
-				st->Record().airport.h = GetStationAirportSpec(st)->size_y;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_140)) openttd_rust_afterload_airport_sizes(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_141)) {
 		for (const auto t : Map::Iterate()) {
@@ -1722,11 +1567,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_142)) openttd_rust_afterload_depot_build_dates();
 
-	if (IsSavegameVersionBefore(SLV_145)) {
-		for (Station *st : Station::Iterate()) {
-			if (st->Record().facilities.Test(StationFacility::Airport)) st->Record().airport.rotation = DIR_N;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_145)) openttd_rust_afterload_airport_rotation(&GetRustSharedServices());
 
 	/* In old versions it was possible to remove an airport while a plane was
 	 * taking off or landing. This gives all kind of problems when building
@@ -2013,29 +1854,7 @@ bool AfterLoadGame()
 
 		if (!IsSavegameVersionBefore(SLV_76)) openttd_rust_afterload_industry_storages(&GetRustSharedServices());
 
-		if (!IsSavegameVersionBefore(SLV_145)) {
-			for (Station *st : Station::Iterate()) {
-				if (!st->Record().facilities.Test(StationFacility::Airport)) continue;
-				assert(st->Record().airport.psa != nullptr);
-
-				/* Check if the old storage was empty. */
-				bool is_empty = true;
-				for (uint i = 0; i < sizeof(st->Record().airport.psa->Record().storage); i++) {
-					if (st->Record().airport.psa->GetValue(i) != 0) {
-						is_empty = false;
-						break;
-					}
-				}
-
-				if (!is_empty) {
-					st->Record().airport.psa->Record().base.grfid = _airport_mngr.mappings[st->Record().airport.type].grfid;
-				} else {
-					delete st->Record().airport.psa;
-					st->Record().airport.psa = nullptr;
-
-				}
-			}
-		}
+		if (!IsSavegameVersionBefore(SLV_145)) openttd_rust_afterload_airport_storages(&GetRustSharedServices());
 	}
 
 	/* This triggers only when old snow_lines were copied into the snow_line_height. */
@@ -2104,13 +1923,7 @@ bool AfterLoadGame()
 			}
 		}
 
-		/* Blocked tiles could be reserved due to a bug, which causes
-		 * other places to assert upon e.g. station reconstruction. */
-		for (const auto t : Map::Iterate()) {
-			if (HasStationTileRail(t) && IsStationTileBlocked(t)) {
-				SetRailStationReservation(t, false);
-			}
-		}
+		openttd_rust_afterload_blocked_station_reservations(&GetRustSharedServices());
 	}
 
 	if (IsSavegameVersionBefore(SLV_184)) {
@@ -2269,41 +2082,18 @@ bool AfterLoadGame()
 		_settings_game.station.serve_neutral_industries = true;
 
 		/* Link oil rigs to their industry and back. */
-		for (Station *st : Station::Iterate()) {
-			if (IsTileType(st->Record().xy, MP_STATION) && IsOilRig(st->Record().xy)) {
-				/* Industry tile is always adjacent during construction by TileDiffXY(0, 1) */
-				st->Record().industry = GetIndustryByTile(st->Record().xy + TileDiffXY(0, 1));
-				st->Record().industry->neutral_station = st->record;
-			}
-		}
+		openttd_rust_afterload_oil_rig_links(&GetRustSharedServices());
 	} else {
 		/* Link neutral station back to industry, as this is not saved. */
-		for (Industry *ind : _industry_pool.Iterate()) if (ind->neutral_station != nullptr) Station::From(ind->neutral_station->shell)->Record().industry = ind;
+		openttd_rust_afterload_neutral_station_industries();
 	}
 
 	if (IsSavegameVersionBefore(SLV_TREES_WATER_CLASS)) openttd_rust_afterload_tree_water_class(&GetRustSharedServices());
 
 	/* Update structures for multitile docks */
-	if (IsSavegameVersionBefore(SLV_MULTITILE_DOCKS)) {
-		for (const auto t : Map::Iterate()) {
-			/* Clear docking tile flag from relevant tiles as it
-			 * was not previously cleared. */
-			if (IsTileType(t, MP_WATER) || IsTileType(t, MP_RAILWAY) || IsTileType(t, MP_STATION) || IsTileType(t, MP_TUNNELBRIDGE)) {
-				SetDockingTile(t, false);
-			}
-			/* Add docks and oilrigs to Station::ship_station. */
-			if (IsTileType(t, MP_STATION)) {
-				if (IsDock(t) || IsOilRig(t)) Station::GetByTile(t)->Record().ship_station.Add(t);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_MULTITILE_DOCKS)) openttd_rust_afterload_multitile_docks(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_REPAIR_OBJECT_DOCKING_TILES)) {
-		/* Placing objects on docking tiles was not updating adjacent station's docking tiles. */
-		for (Station *st : Station::Iterate()) {
-			if (st->Record().ship_station.tile != INVALID_TILE) UpdateStationDockingTiles(st);
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_REPAIR_OBJECT_DOCKING_TILES)) openttd_rust_afterload_station_docking_tiles(&GetRustSharedServices());
 
 	/* Make sure all industries exclusive supplier/consumer set correctly. */
 	if (IsSavegameVersionBefore(SLV_GS_INDUSTRY_CONTROL)) openttd_rust_afterload_industry_exclusivity();
@@ -2320,7 +2110,7 @@ bool AfterLoadGame()
 	}
 
 	/* Road stops is 'only' updating some caches, but they are needed for PF calls in SLV_MULTITRACK_LEVEL_CROSSINGS teleporting. */
-	AfterLoadRoadStops();
+	openttd_rust_road_stop_after_load(&GetRustSharedServices());
 
 	/* Road vehicles stopped on multitrack level crossings need teleporting to a depot
 	 * to avoid crashing into the side of the train they're waiting for. */
@@ -2380,9 +2170,7 @@ bool AfterLoadGame()
 	Station::RecomputeCatchmentForAll();
 
 	/* Station acceptance is some kind of cache */
-	if (IsSavegameVersionBefore(SLV_127)) {
-		for (Station *st : Station::Iterate()) UpdateStationAcceptance(st, false);
-	}
+	if (IsSavegameVersionBefore(SLV_127)) openttd_rust_afterload_station_acceptance(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_SAVEGAME_ID)) {
 		GenerateSavegameId();
@@ -2495,7 +2283,7 @@ void ReloadNewGRFData()
 	StartupEngines();
 	openttd_rust_fleet_update_afterload(&FleetGroupServices());
 	/* update station graphics */
-	AfterLoadStations();
+	openttd_rust_after_load_stations(&GetRustSharedServices());
 	/* Update company statistics. */
 	openttd_rust_after_load_company_stats(&GetRustSharedServices());
 	/* Check and update house and town values */

@@ -15,7 +15,7 @@
 struct Vehicle;
 
 /**
- * The station shell borrows its BaseStation's Rust owner. Queue nodes have stable
+ * A view of the queue in a station's record, built where C++ reads it. Queue nodes have stable
  * identity until erased, like the original std::list nodes; duplicate vehicle
  * pointers are separate entries. An entry holds the vehicle's shared record, which
  * this interface converts; between loading and pointer fixing it holds a reference
@@ -23,7 +23,6 @@ struct Vehicle;
  * complete Vehicle are defined in station.cpp, so that this header names neither.
  */
 class RustStationLoadingQueue {
-	friend class RustStationLoadingQueueSaveScope;
 	OpenTTDBaseStation *state;
 
 public:
@@ -66,7 +65,6 @@ public:
 	size_t size() const { return openttd_rust_station_queue_size(this->state); }
 	bool empty() const { return this->size() == 0; }
 	Vehicle *front() const { return *this->begin(); }
-	void push_back(Vehicle *vehicle);
 	iterator erase(iterator position) { return {this->state, openttd_rust_station_queue_erase_node(this->state, position.node)}; }
 	void remove(Vehicle *vehicle);
 	void clear() { openttd_rust_station_queue_clear(this->state); }

@@ -7,12 +7,7 @@
 
 /** @file cargo_storage.hpp Cargo services and the native facade of the cargo lists. */
 #include "services_ffi.h"
-static OpenTTDCargoFlowMap *CargoFlowMap(const GoodsEntry *ge) noexcept
-{
-	return ge->HasData() ? ge->GetData().flows.RustState() : nullptr;
-}
 static const OpenTTDCargoStorageServices _cargo_storage_services = {
-	.flow_map = CargoFlowMap,
 	.payment = &GetRustCargoServices(),
 	.shared = &_rust_shared_services,
 };
@@ -25,8 +20,6 @@ CargoPacket *NewCargoPacket(uint16_t count, uint16_t periods_in_transit, Station
 	return openttd_rust_cargo_packet_new(&_rust_shared_services, count, periods_in_transit, first_station.base(), source_xy.base(), feeder_share.base());
 }
 
-StationCargoList::StationCargoList() : CargoList(openttd_rust_cargo_list_new()) {}
-StationCargoList::~StationCargoList() { openttd_rust_cargo_list_destroy(this->state); }
 template <class Tinst, class Tcont>
 void CargoList<Tinst, Tcont>::OnCleanPool() { openttd_rust_cargo_list_clear(this->state); }
 template <class Tinst, class Tcont>
@@ -41,19 +34,6 @@ std::unique_ptr<const Tcont> CargoList<Tinst, Tcont>::Packets() const
 		}
 	});
 	return result;
-}
-template <class Tinst, class Tcont>
-void CargoList<Tinst, Tcont>::ImportPackets(const Tcont &packets)
-{
-	openttd_rust_cargo_list_clear(this->state);
-	if constexpr (std::is_same_v<Tinst, VehicleCargoList>) {
-		for (CargoPacket *cp : packets) openttd_rust_cargo_list_insert(this->state, 0, cp);
-	} else {
-		for (auto &pair : packets) {
-			openttd_rust_cargo_list_insert(this->state, pair.first.base(), nullptr);
-			for (CargoPacket *cp : pair.second) openttd_rust_cargo_list_insert(this->state, pair.first.base(), cp);
-		}
-	}
 }
 template <class Tinst, class Tcont>
 void CargoList<Tinst, Tcont>::InvalidateCache() { openttd_rust_cargo_list_rebuild(this->state); }

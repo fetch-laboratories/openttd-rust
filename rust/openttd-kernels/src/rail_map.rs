@@ -29,7 +29,7 @@ use crate::track_type::{Track, TrackBits, Trackdir};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailTileType(u8);
-crate::enum_type::impl_underlying!(RailTileType, u8; #[cfg(test)] to_underlying);
+crate::enum_type::impl_underlying!(RailTileType, u8; #[cfg(test)] to_underlying, from_underlying);
 
 #[allow(non_upper_case_globals)]
 impl RailTileType {

@@ -1,0 +1,74 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | station_cmd::CommandServicesTable.new_station_at": 1,
+      "rust/expanded.rs | station_cmd::CommandServicesTable.new_waypoint_at": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "A Rust allocation, which needs the C++ Station and Waypoint classes and their constructors and virtuals gone; the existing new_station and new_waypoint slots, which take a free index of the pool and not a given one.",
+    "kind": "growth",
+    "reason": "The two slots execute the original statements `new (StationID(index)) Station()` and `new (StationID(index)) Waypoint(xy)` of STNSChunkHandler::Load, STNNChunkHandler::Load, LoadOldStation and MoveBuoysToWaypoints over the still C++ shell classes.",
+    "retirement_condition": "When the C++ station and waypoint shells go.",
+    "retiring_owner": "phase 5 (the station and waypoint shells)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_after_load_stations": 1,
+      "rust/expanded.rs | openttd_rust_afterload_airport_rotation": 1,
+      "rust/expanded.rs | openttd_rust_afterload_airport_sizes": 1,
+      "rust/expanded.rs | openttd_rust_afterload_airport_storages": 1,
+      "rust/expanded.rs | openttd_rust_afterload_blocked_station_reservations": 1,
+      "rust/expanded.rs | openttd_rust_afterload_buoy_tile_owners": 1,
+      "rust/expanded.rs | openttd_rust_afterload_clean_loading_queues": 1,
+      "rust/expanded.rs | openttd_rust_afterload_fill_loading_queues": 1,
+      "rust/expanded.rs | openttd_rust_afterload_goods_ratings": 1,
+      "rust/expanded.rs | openttd_rust_afterload_multitile_docks": 1,
+      "rust/expanded.rs | openttd_rust_afterload_neutral_station_industries": 1,
+      "rust/expanded.rs | openttd_rust_afterload_no_station_tiles": 1,
+      "rust/expanded.rs | openttd_rust_afterload_oil_rig_links": 1,
+      "rust/expanded.rs | openttd_rust_afterload_oil_rig_type": 1,
+      "rust/expanded.rs | openttd_rust_afterload_rail_station_sizes": 1,
+      "rust/expanded.rs | openttd_rust_afterload_station_acceptance": 1,
+      "rust/expanded.rs | openttd_rust_afterload_station_build_dates": 1,
+      "rust/expanded.rs | openttd_rust_afterload_station_docking_tiles": 1,
+      "rust/expanded.rs | openttd_rust_afterload_station_industry_names": 1,
+      "rust/expanded.rs | openttd_rust_afterload_station_last_vehicle_type": 1,
+      "rust/expanded.rs | openttd_rust_afterload_station_names": 1,
+      "rust/expanded.rs | openttd_rust_afterload_station_owners": 1,
+      "rust/expanded.rs | openttd_rust_afterload_station_tiles": 1,
+      "rust/expanded.rs | openttd_rust_afterload_waypoint_areas": 1,
+      "rust/expanded.rs | openttd_rust_move_buoys_to_waypoints": 1,
+      "rust/expanded.rs | openttd_rust_move_waypoints_to_base_stations": 1,
+      "rust/expanded.rs | openttd_rust_oldloader_load_old_station": 1,
+      "rust/expanded.rs | openttd_rust_reset_old_waypoints": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "Keeping the statements in C++ over the station record, or one export for several of them, which would move their version tests and their places among the statements C++ keeps. PR 3's three vector assignments and nine more exports only the moved code called go.",
+    "kind": "growth",
+    "reason": "AfterLoadGame, ResetSaveloadData and the old loader's chunk table are still C++ and call each moved body at its original place: 23 station conversions of AfterLoadGame, MoveBuoysToWaypoints, MoveWaypointsToBaseStations, AfterLoadStations, ResetOldWaypoints and LoadOldStation.",
+    "retirement_condition": "When AfterLoadGame, ResetSaveloadData and the old loader's chunk table are Rust.",
+    "retiring_owner": "#1351 (what AfterLoadGame, the old loader and the save state keep)"
+  },
+  {
+    "added": {
+      "generated/abi-visit-OpenTTDStationCommandServices.hpp": 2
+    },
+    "counter": "outside_cpp",
+    "existing_alternatives": "None: the visitor lists every slot of its table, so that a slot left unfilled fails the build.",
+    "kind": "growth",
+    "reason": "The generated completeness visitor of the station command table names new_station_at and new_waypoint_at.",
+    "retirement_condition": "With the two slots, when the C++ station and waypoint shells go.",
+    "retiring_owner": "phase 5 (the station and waypoint shells)"
+  },
+  {
+    "added": {
+      "tools/simulation/station-spec-fixture.hpp": 9
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "Keeping the five functions in the game's C++, where nothing calls them, or a WITH_RUST branch at each of their calls in the station consoles.",
+    "kind": "growth",
+    "reason": "The station consoles, compiled against both games, call AllocateSpecToStation, StationUpdateCachedTriggers, RoadStopUpdateCachedTriggers, DeleteOilRig and UpdateStationAcceptance, whose game callers are now Rust. The header defines the five names over the kept exports for the candidate.",
+    "retirement_condition": "With the station consoles.",
+    "retiring_owner": "#634 PR 5 (the station fixtures)"
+  }
+]

@@ -21,7 +21,9 @@
 //! for its object's evaluation, which may reenter a scope function with the same record, so the
 //! record is read through its pointer and no Rust reference to it lives across a call; a body
 //! that no reentry writes may copy the fields it reads once at its start.
-use crate::base_station_base::{self, BaseStation, Station};
+use crate::base_station_base::{
+    self, BaseStation, SpecMapping, Station, custom_roadstop_tile_data, roadstop_speclist,
+};
 use crate::bridge_type::BridgeableTileInfo;
 use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
 use crate::engine::bindings::GrfProps;
@@ -131,44 +133,12 @@ impl crate::engine::bindings::CargoGrfPropsSpec for RoadStopSpec {
 /// The road-stop table, which C++ fills.
 #[repr(C)]
 pub struct Services {
-    /// `BaseStation::custom_roadstop_tile_data.size()`.
-    pub(crate) custom_roadstop_tile_data_size: extern "C" fn(*mut BaseStation) -> usize,
-    /// `BaseStation::custom_roadstop_tile_data[index].tile`.
-    pub(crate) custom_roadstop_tile_data_tile: extern "C" fn(*mut BaseStation, usize) -> u32,
     /// `RoadStopResolverObject::town_scope` of a C++ object: its scope, or null.
     pub(crate) existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    /// `BaseStation::GetRoadStopAnimationFrame`.
-    pub(crate) get_road_stop_animation_frame: extern "C" fn(*mut BaseStation, u32) -> u8,
-    /// `BaseStation::GetRoadStopRandomBits`.
-    pub(crate) get_road_stop_random_bits: extern "C" fn(*mut BaseStation, u32) -> u8,
     /// `IsCustomRoadStopSpecIndex`.
     pub(crate) is_custom_road_stop_spec_index: extern "C" fn(u32) -> bool,
     /// `RoadStopResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
     pub(crate) make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
-    /// `BaseStation::roadstop_speclist.clear()`.
-    pub(crate) roadstop_speclist_clear: extern "C" fn(*mut BaseStation),
-    /// `BaseStation::roadstop_speclist[index].grfid`.
-    pub(crate) roadstop_speclist_grfid: extern "C" fn(*mut BaseStation, usize) -> u32,
-    /// `BaseStation::roadstop_speclist[index].localidx`.
-    pub(crate) roadstop_speclist_localidx: extern "C" fn(*mut BaseStation, usize) -> u16,
-    /// `BaseStation::roadstop_speclist.resize(size)`.
-    pub(crate) roadstop_speclist_resize: extern "C" fn(*mut BaseStation, usize),
-    /// `BaseStation::roadstop_speclist.size()`.
-    pub(crate) roadstop_speclist_size: extern "C" fn(*mut BaseStation) -> usize,
-    /// `BaseStation::roadstop_speclist[index].spec`.
-    pub(crate) roadstop_speclist_spec:
-        extern "C" fn(*mut BaseStation, usize) -> *const RoadStopSpec,
-    /// `BaseStation::SetRoadStopAnimationFrame`: whether the frame changed.
-    pub(crate) set_road_stop_animation_frame: extern "C" fn(*mut BaseStation, u32, u8) -> bool,
-    /// `BaseStation::SetRoadStopRandomBits`.
-    pub(crate) set_road_stop_random_bits: extern "C" fn(*mut BaseStation, u32, u8),
-    /// Store the members `spec`, `grfid` and `localidx` of `BaseStation::roadstop_speclist[index]`,
-    /// in that order.
-    pub(crate) set_roadstop_speclist:
-        extern "C" fn(*mut BaseStation, usize, *const RoadStopSpec, u32, u16),
-    /// Store `BaseStation::roadstop_speclist[index].spec`.
-    pub(crate) set_roadstop_speclist_spec:
-        extern "C" fn(*mut BaseStation, usize, *const RoadStopSpec),
     /// The shared table.
     pub(crate) shared: *const Shared,
 }
@@ -257,7 +227,7 @@ pub(crate) unsafe fn get_random_bits(scope: *const RoadStopScopeResolver) -> u32
 
     let mut bits = u32::from(base_station_base::random_bits(st));
     if tile != TileIndex::INVALID_TILE && Station::is_expected(st) {
-        bits |= u32::from((services().get_road_stop_random_bits)(st, tile.base())) << 16;
+        bits |= u32::from(base_station_base::get_road_stop_random_bits(st, tile)) << 16;
     }
     bits
 }
@@ -465,7 +435,9 @@ pub(crate) unsafe fn get_variable(
             return if this_tile == TileIndex::INVALID_TILE {
                 0
             } else {
-                u32::from((s.get_road_stop_animation_frame)(st, this_tile.base()))
+                u32::from(base_station_base::get_road_stop_animation_frame(
+                    st, this_tile,
+                ))
             };
         }
 
@@ -499,7 +471,7 @@ pub(crate) unsafe fn get_variable(
             return if world.is_any_road_stop_tile(tile)
                 && world.get_station_index(tile) == station_index()
             {
-                u32::from((s.get_road_stop_animation_frame)(st, tile.base()))
+                u32::from(base_station_base::get_road_stop_animation_frame(st, tile))
             } else {
                 u32::MAX
             };
@@ -545,10 +517,9 @@ pub(crate) unsafe fn get_variable(
                 return 0xFFFF_FFFF;
             }
 
-            let grfid = (s.roadstop_speclist_grfid)(
-                st,
-                get_custom_road_stop_spec_index(commands(shared), this_tile) as usize,
-            );
+            let grfid = roadstop_speclist(st)
+                .get(get_custom_road_stop_spec_index(commands(shared), this_tile) as usize)
+                .grfid;
             let same_orientation =
                 world.get_station_gfx(this_tile) == world.get_station_gfx(nearby_tile);
             let same_station = world.get_station_index(nearby_tile) == station_index();
@@ -570,8 +541,8 @@ pub(crate) unsafe fn get_variable(
             if is_custom_road_stop_spec_index(nearby_tile) {
                 let base = BaseStation::get_by_tile(&world, nearby_tile);
                 let index = get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize;
-                let sm_grfid = (s.roadstop_speclist_grfid)(base, index);
-                let sm_localidx = (s.roadstop_speclist_localidx)(base, index);
+                let sm_grfid = roadstop_speclist(base).get(index).grfid;
+                let sm_localidx = roadstop_speclist(base).get(index).localidx;
                 res |= 1 << if sm_grfid == grfid { 8 } else { 9 }
                     | u32::from(clamp_to_u8(i64::from(sm_localidx)));
             }
@@ -599,10 +570,9 @@ pub(crate) unsafe fn get_variable(
             }
 
             let base = BaseStation::get_by_tile(&world, nearby_tile);
-            return (s.roadstop_speclist_grfid)(
-                base,
-                get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize,
-            );
+            return roadstop_speclist(base)
+                .get(get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize)
+                .grfid;
         }
 
         /* 16 bit road stop ID of nearby tiles */
@@ -626,15 +596,14 @@ pub(crate) unsafe fn get_variable(
             }
 
             let commands = commands(shared);
-            let grfid = (s.roadstop_speclist_grfid)(
-                st,
-                get_custom_road_stop_spec_index(commands, this_tile) as usize,
-            );
+            let grfid = roadstop_speclist(st)
+                .get(get_custom_road_stop_spec_index(commands, this_tile) as usize)
+                .grfid;
 
             let base = BaseStation::get_by_tile(&world, nearby_tile);
             let index = get_custom_road_stop_spec_index(commands, nearby_tile) as usize;
-            if (s.roadstop_speclist_grfid)(base, index) == grfid {
-                return u32::from((s.roadstop_speclist_localidx)(base, index));
+            if roadstop_speclist(base).get(index).grfid == grfid {
+                return u32::from(roadstop_speclist(base).get(index).localidx);
             }
 
             return 0xFFFE;
@@ -1034,10 +1003,10 @@ impl crate::newgrf_animation_base::AnimationFrameHelper<BaseStation>
     for RoadStopAnimationFrameAnimationHelper
 {
     fn get(obj: *mut BaseStation, tile: TileIndex) -> u8 {
-        (services().get_road_stop_animation_frame)(obj, tile.base())
+        base_station_base::get_road_stop_animation_frame(obj, tile)
     }
     fn set(obj: *mut BaseStation, tile: TileIndex, frame: u8) -> bool {
-        (services().set_road_stop_animation_frame)(obj, tile.base(), frame)
+        base_station_base::set_road_stop_animation_frame(obj, tile, frame)
     }
 }
 
@@ -1208,10 +1177,8 @@ pub(crate) fn trigger_road_stop_animation(
         || trigger == StationAnimationTrigger::CargoTaken
         || trigger == StationAnimationTrigger::AcceptanceTick
     {
-        for i in 0..(s.custom_roadstop_tile_data_size)(st) {
-            process_tile(TileIndex::from_base((s.custom_roadstop_tile_data_tile)(
-                st, i,
-            )));
+        for i in 0..custom_roadstop_tile_data(st).size() {
+            process_tile(custom_roadstop_tile_data(st).get(i).tile);
         }
     } else {
         process_tile(trigger_tile);
@@ -1324,20 +1291,18 @@ pub(crate) fn trigger_road_stop_randomisation(
                 reseed >>= 16;
 
                 /* Set individual tile random bits */
-                let mut random_bits = (s.get_road_stop_random_bits)(st, cur_tile.base());
+                let mut random_bits = base_station_base::get_road_stop_random_bits(st, cur_tile);
                 random_bits &= !reseed as u8;
                 random_bits |= (shared.random() & reseed) as u8;
-                (s.set_road_stop_random_bits)(st, cur_tile.base(), random_bits);
+                base_station_base::set_road_stop_random_bits(st, cur_tile, random_bits);
 
                 (shared.mark_dirty)(cur_tile.base());
             }
         }
     };
     if trigger == StationRandomTrigger::NewCargo || trigger == StationRandomTrigger::CargoTaken {
-        for i in 0..(s.custom_roadstop_tile_data_size)(st) {
-            process_tile(TileIndex::from_base((s.custom_roadstop_tile_data_tile)(
-                st, i,
-            )));
+        for i in 0..custom_roadstop_tile_data(st).size() {
+            process_tile(custom_roadstop_tile_data(st).get(i).tile);
         }
     } else {
         process_tile(tile);
@@ -1384,8 +1349,8 @@ pub(crate) fn get_road_stop_spec(t: TileIndex) -> *const RoadStopSpec {
     let shared = s.shared();
     let st = BaseStation::get_by_tile(&World::new(shared), t);
     let specindex = get_custom_road_stop_spec_index(commands(shared), t) as usize;
-    if specindex < (s.roadstop_speclist_size)(st) {
-        (s.roadstop_speclist_spec)(st, specindex)
+    if specindex < roadstop_speclist(st).size() {
+        roadstop_speclist(st).get(specindex).spec
     } else {
         ptr::null()
     }
@@ -1421,12 +1386,10 @@ pub(crate) fn allocate_spec_to_road_stop(
         return Some(1);
     }
 
-    let s = services();
-
     /* Try to find the same spec and return that one */
     i = 1;
-    while (i as usize) < (s.roadstop_speclist_size)(st) && i < NUM_ROADSTOPSPECS_PER_STATION {
-        if (s.roadstop_speclist_spec)(st, i as usize) == spec {
+    while (i as usize) < roadstop_speclist(st).size() && i < NUM_ROADSTOPSPECS_PER_STATION {
+        if roadstop_speclist(st).get(i as usize).spec == spec {
             return Some(i as u8);
         }
         i += 1;
@@ -1434,9 +1397,9 @@ pub(crate) fn allocate_spec_to_road_stop(
 
     /* Try to find an unused spec slot */
     i = 1;
-    while (i as usize) < (s.roadstop_speclist_size)(st) && i < NUM_ROADSTOPSPECS_PER_STATION {
-        if (s.roadstop_speclist_spec)(st, i as usize).is_null()
-            && (s.roadstop_speclist_grfid)(st, i as usize) == 0
+    while (i as usize) < roadstop_speclist(st).size() && i < NUM_ROADSTOPSPECS_PER_STATION {
+        if roadstop_speclist(st).get(i as usize).spec.is_null()
+            && roadstop_speclist(st).get(i as usize).grfid == 0
         {
             break;
         }
@@ -1476,17 +1439,17 @@ pub(crate) fn assign_spec_to_road_stop(
     if specindex == 0 {
         return;
     }
-    let s = services();
-    if usize::from(specindex) >= (s.roadstop_speclist_size)(st) {
-        (s.roadstop_speclist_resize)(st, usize::from(specindex) + 1);
+    if usize::from(specindex) >= roadstop_speclist(st).size() {
+        roadstop_speclist(st).resize(usize::from(specindex) + 1, SpecMapping::NONE);
     }
 
-    (s.set_roadstop_speclist)(
-        st,
+    roadstop_speclist(st).set(
         usize::from(specindex),
-        spec,
-        read_field!(spec, grf_prop.grfid),
-        read_field!(spec, grf_prop.local_id),
+        SpecMapping {
+            spec,
+            grfid: read_field!(spec, grf_prop.grfid),
+            localidx: read_field!(spec, grf_prop.local_id),
+        },
     );
 
     road_stop_update_cached_triggers(st);
@@ -1517,30 +1480,30 @@ pub(crate) fn deallocate_spec_from_road_stop(st: *mut BaseStation, specindex: u8
 
     /* Check custom road stop tiles if the specindex is still in use */
     let commands = commands(shared);
-    for i in 0..(s.custom_roadstop_tile_data_size)(st) {
-        let tile = TileIndex::from_base((s.custom_roadstop_tile_data_tile)(st, i));
+    for i in 0..custom_roadstop_tile_data(st).size() {
+        let tile = custom_roadstop_tile_data(st).get(i).tile;
         if get_custom_road_stop_spec_index(commands, tile) == u32::from(specindex) {
             return;
         }
     }
 
     /* This specindex is no longer in use, so deallocate it */
-    (s.set_roadstop_speclist)(st, usize::from(specindex), ptr::null(), 0, 0);
+    roadstop_speclist(st).set(usize::from(specindex), SpecMapping::NONE);
 
     /* If this was the highest spec index, reallocate */
-    if usize::from(specindex) == (s.roadstop_speclist_size)(st).wrapping_sub(1) {
-        let mut num_specs = (s.roadstop_speclist_size)(st).wrapping_sub(1);
+    if usize::from(specindex) == roadstop_speclist(st).size().wrapping_sub(1) {
+        let mut num_specs = roadstop_speclist(st).size().wrapping_sub(1);
         while num_specs > 0 {
-            if (s.roadstop_speclist_grfid)(st, num_specs) != 0 {
+            if roadstop_speclist(st).get(num_specs).grfid != 0 {
                 break;
             }
             num_specs -= 1;
         }
 
         if num_specs > 0 {
-            (s.roadstop_speclist_resize)(st, num_specs + 1);
+            roadstop_speclist(st).resize(num_specs + 1, SpecMapping::NONE);
         } else {
-            (s.roadstop_speclist_clear)(st);
+            roadstop_speclist(st).clear();
             base_station_base::set_cached_roadstop_anim_triggers(
                 st,
                 StationAnimationTriggers::EMPTY,
@@ -1567,14 +1530,13 @@ pub extern "C" fn openttd_rust_roadstop_deallocate(st: *mut BaseStation, specind
     reason = "field reads of a live spec, under the module's contract"
 )]
 pub(crate) fn road_stop_update_cached_triggers(st: *mut BaseStation) {
-    let s = services();
     base_station_base::set_cached_roadstop_anim_triggers(st, StationAnimationTriggers::EMPTY);
     base_station_base::set_cached_roadstop_cargo_triggers(st, CargoTypes::from_base(0));
 
     /* Combine animation trigger bitmask for all road stop specs
      * of this station. */
-    for i in 0..(s.roadstop_speclist_size)(st) {
-        let spec = (s.roadstop_speclist_spec)(st, i);
+    for i in 0..roadstop_speclist(st).size() {
+        let spec = roadstop_speclist(st).get(i).spec;
         if spec.is_null() {
             continue;
         }
@@ -1591,7 +1553,7 @@ pub(crate) fn road_stop_update_cached_triggers(st: *mut BaseStation) {
     }
 }
 
-/// [`road_stop_update_cached_triggers`], for the C++ facade.
+/// [`road_stop_update_cached_triggers`], for the station consoles.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_cache(st: *mut BaseStation) {
@@ -1601,23 +1563,9 @@ pub extern "C" fn openttd_rust_roadstop_cache(st: *mut BaseStation) {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRoadStopResolverServices" ["roadstop_resolver"] => Services {
-        custom_roadstop_tile_data_size,
-        custom_roadstop_tile_data_tile,
         existing_town,
-        get_road_stop_animation_frame,
-        get_road_stop_random_bits,
         is_custom_road_stop_spec_index,
         make_town,
-        roadstop_speclist_clear,
-        roadstop_speclist_grfid,
-        roadstop_speclist_localidx,
-        roadstop_speclist_resize,
-        roadstop_speclist_size,
-        roadstop_speclist_spec,
-        set_road_stop_animation_frame,
-        set_road_stop_random_bits,
-        set_roadstop_speclist,
-        set_roadstop_speclist_spec,
         shared,
     };
 }

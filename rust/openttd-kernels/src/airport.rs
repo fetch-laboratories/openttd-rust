@@ -163,6 +163,7 @@ impl AirportMovementStates {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportBlock(u8);
+crate::enum_type::impl_underlying!(AirportBlock, u8; from_underlying);
 #[allow(
     non_upper_case_globals,
     reason = "the enumerators of `enum class AirportBlock` (airport.h)"

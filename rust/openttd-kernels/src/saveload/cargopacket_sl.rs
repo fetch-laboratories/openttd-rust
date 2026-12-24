@@ -20,6 +20,7 @@ use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket, CargoPacketID};
 use crate::map_func::World;
 use crate::raw_field::{read_field, write_field};
 use crate::services::Services;
+use crate::station_base::GoodsEntry;
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 use std::mem::offset_of;
@@ -174,21 +175,9 @@ impl RustChunkHandler for CapaChunkHandler {
 /// The station tables `after_load` reads the stations and vehicles through.
 struct AfterLoad<'a> {
     shared: &'a Services,
-    links: &'a crate::station_service::Links,
 }
 
-impl<'a> AfterLoad<'a> {
-    #[expect(unsafe_code, reason = "borrows the process-lifetime tables")]
-    fn new(shared: &'a Services) -> Self {
-        // SAFETY: The shared table names the process-lifetime catchment table, and that the
-        // visit, link and vehicle tables.
-        unsafe {
-            let catchment = &*(shared.station_catchment)();
-            let links = (*catchment.visits).links;
-            Self { shared, links }
-        }
-    }
-
+impl AfterLoad<'_> {
     /// `for (Vehicle *v : Vehicle::Iterate())`, each vehicle's tile and `cargo`.
     fn for_each_vehicle(&self, mut body: impl FnMut(TileIndex, *mut VehicleCargoList)) {
         for v in crate::vehicle_base::vehicles(self.shared) {
@@ -201,7 +190,7 @@ impl<'a> AfterLoad<'a> {
     fn for_each_goods_entry(&self, mut body: impl FnMut(*mut BaseStation, *mut StationCargoList)) {
         for st in Station::iterate(self.shared) {
             for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
-                let list = self.links.station_cargo(st, cargo).cast_mut();
+                let list = GoodsEntry::cargo(base_station_base::goods(st, cargo));
                 if list.is_null() {
                     continue;
                 }
@@ -220,7 +209,7 @@ impl<'a> AfterLoad<'a> {
 /// `CargoPacket::AfterLoad`: savegame conversion for cargopackets.
 #[expect(unsafe_code, reason = "the live lists of every vehicle and station")]
 fn after_load(shared: &Services) {
-    let s = AfterLoad::new(shared);
+    let s = AfterLoad { shared };
 
     if version_before(SaveLoadVersion::SLV_44) {
         /* If we remove a station while cargo from it is still en route, payment calculation will assume

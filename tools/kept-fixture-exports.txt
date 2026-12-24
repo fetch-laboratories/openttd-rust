@@ -20,6 +20,7 @@ openttd_rust_engine_set_override | tools/simulation/engine-types-console.inc | #
 openttd_rust_generic_reset | tools/simulation/landscape-console.hpp | #565
 openttd_rust_goods_convert_state | src/tests/station_service.cpp | #634
 openttd_rust_goods_convert_state | tools/simulation/vehicle-record-fixture.hpp | #634
+openttd_rust_goods_entry_create_data | tools/simulation/vehicle-record-fixture.hpp | #634
 openttd_rust_grf_change_info_activation | tools/simulation/change-info-fixture.hpp | #736
 openttd_rust_grf_change_info_reserve | tools/simulation/change-info-fixture.hpp | #736
 openttd_rust_house_class_allocate | tools/simulation/house-resolver-console.inc | #635
@@ -46,6 +47,8 @@ openttd_rust_road_path_get | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_pop | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_replace | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_stop_leave | tools/simulation/cargo-pool-fixture.hpp | #634
+openttd_rust_road_stop_new | tools/migration/windows-abi/road.inc | #736
+openttd_rust_roadstop_cache | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_saveload_chunk_entry | src/tests/session.cpp | #669
 openttd_rust_saveload_load_chunk | tools/simulation/saveload-codec-console.hpp | #1351
 openttd_rust_saveload_save_chunk | tools/simulation/saveload-codec-console.hpp | #1351
@@ -56,8 +59,14 @@ openttd_rust_ship_path_size | tools/migration/windows-abi/ship.inc | #656
 openttd_rust_ship_state_path | tools/migration/windows-abi/ship.inc | #656
 openttd_rust_signal_inspect | tools/simulation/signals-console.cpp | #565
 openttd_rust_signal_workset_probe | tools/simulation/signals-console.cpp | #565
+openttd_rust_station_acceptance | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_station_cargo_list_reserve | tools/simulation/orders-console.cpp | #736
 openttd_rust_station_cargo_list_truncate | tools/simulation/cargo-pool-fixture.hpp | #634
+openttd_rust_station_delete_oilrig | tools/simulation/station-spec-fixture.hpp | #634
+openttd_rust_station_queue_push | src/tests/station_service.cpp | #634
+openttd_rust_station_queue_push | tools/simulation/vehicle-record-fixture.hpp | #634
+openttd_rust_station_spec_allocate | tools/simulation/station-spec-fixture.hpp | #634
+openttd_rust_station_spec_cache | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_story_storage | tools/simulation/objectives-console.cpp | #736
 openttd_rust_subsidy_delete_with | tools/simulation/subsidies-console.inc | #635
 openttd_rust_train_reservation_free | src/tests/train.cpp | #656

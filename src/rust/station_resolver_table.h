@@ -6,12 +6,9 @@
 #include "station_resolver_ffi.h"
 struct OpenTTDStationResolverServices {
 	const OpenTTDCargoStorageServices *cargo;
-	const OpenTTDCargoList *(*cargo_owner)(OpenTTDBaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(cargo_owner);
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	uint8_t (*get_station_tile_random_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_station_tile_random_bits);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
 	const OpenTTDSharedServices *shared;
-	uint32_t (*speclist_grfid)(const OpenTTDBaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(speclist_grfid);
-	uint16_t (*speclist_localidx)(const OpenTTDBaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(speclist_localidx);
 };
 #endif /* RUST_STATION_RESOLVER_TABLE_H */

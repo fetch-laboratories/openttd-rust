@@ -10,6 +10,7 @@
 #define RUST_STATION_SERVICE_FFI_H
 #include <cstdint>
 #include <cstddef>
+#include "byte_span_ffi.h"
 #include "services_ffi.h"
 #include "vehicle_ffi.h"
 #include "cargo_storage_ffi.h"
@@ -19,9 +20,8 @@
 struct OpenTTDBaseStation;
 extern "C" uint64_t openttd_rust_station_acceptance_mask(OpenTTDBaseStation *);
 /* Each BaseStation shell owns one stable record (`base_station_base.rs`), created for ordinary and
- * indexed allocation and destroyed after its derived shell and cargo storage.
- * Queue nodes keep std::list identity and erase semantics; the save facade loads into a call-local
- * std::list. Cargo Stage/Unload can reenter payment, delivery and industry owners.
+ * indexed allocation and destroyed after its derived shell; it owns its strings, vectors and cargo data.
+ * Queue nodes keep std::list identity and erase semantics. Cargo Stage/Unload can reenter payment, delivery and industry owners.
  * Queue reads require live entries and erase requires an entry from that owner; with_* callbacks
  * run once while native iterator frames live. GRF/engine handles keep their registry lifetime. */
 struct OpenTTDStationServices;
@@ -35,6 +35,8 @@ extern "C" {
 uint8_t openttd_rust_goods_convert_state(uint8_t status);
 OpenTTDBaseStation *openttd_rust_base_station_new();
 void openttd_rust_base_station_delete(OpenTTDBaseStation *);
+OpenTTDByteSpan openttd_rust_station_cached_name(OpenTTDBaseStation *);
+void openttd_rust_station_clear_cached_names(const struct OpenTTDSharedServices *);
 size_t openttd_rust_station_queue_size(const OpenTTDBaseStation *);
 void openttd_rust_station_queue_push(OpenTTDBaseStation *, OpenTTDVehicle *);
 void openttd_rust_station_queue_remove(OpenTTDBaseStation *, OpenTTDVehicle *);

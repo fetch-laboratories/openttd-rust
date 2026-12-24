@@ -161,17 +161,9 @@ void UpdateAllStationVirtCoords()
 	}
 }
 
-void BaseStation::FillCachedName() const
-{
-	auto tmp_params = MakeParameters(this->index);
-	this->cached_name = GetStringWithArgs(Waypoint::IsExpected(this) ? STR_WAYPOINT_NAME : STR_STATION_NAME, tmp_params);
-}
-
 void ClearAllStationCachedNames()
 {
-	for (BaseStation *st : BaseStation::Iterate()) {
-		st->cached_name.clear();
-	}
+	openttd_rust_station_clear_cached_names(&GetRustSharedServices());
 }
 
 /**
@@ -221,29 +213,16 @@ static const OpenTTDStationServices _rust_station_services = {
 		delete handle->shell;
 	},
 
-	.mark_tiles = RustStationMarkTilesDirty,
 	.shared = &GetRustSharedServices(),
 };
 static const OpenTTDStationLinks _rust_station_links = {
 	.graphs = &GetRustLiveGraphServices(),
-	.goods_entry = RustStationGoodsEntry,
-	.get_or_create_data_cargo = RustStationCargoOwner,
 	.station_resolver = &GetStationResolverServices(),
 	.vehicle_resolver = &GetRustVehicleResolverServices(),
 };
 const OpenTTDStationServices &GetRustStationServices() noexcept { return _rust_station_services; }
 const OpenTTDStationLinks &GetRustStationLinks() noexcept { return _rust_station_links; }
 
-
-/**
- * Update the acceptance for a station.
- * @param st Station to update
- * @param show_msg controls whether to display a message that acceptance was changed.
- */
-void UpdateStationAcceptance(Station *st, bool show_msg)
-{
-	openttd_rust_station_acceptance(st->record, &_rust_station_services, show_msg);
-}
 
 
 CommandCost ClearTile_Station(TileIndex tile, DoCommandFlags flags);
@@ -281,16 +260,6 @@ static std::span<const BridgeableTileInfo> GetStationBridgeableTileInfo(StationT
  * @return command cost with the error or 'okay'
  */
 
-
-/**
- * Set rail station tile flags for the given tile.
- * @param tile Tile to set flags on.
- * @param statspec Statspec of the tile.
- */
-void SetRailStationTileFlags(TileIndex tile, const StationSpec *statspec)
-{
-	openttd_rust_station_set_rail_flags(&GetRustStationCommandServices(), tile.base(), statspec);
-}
 
 /**
  * Build rail station
@@ -705,7 +674,7 @@ static void DrawTile_Station(TileInfo *ti)
 		if (IsCustomStationSpecIndex(ti->tile)) {
 			/* look for customization */
 			st = BaseStation::GetByTile(ti->tile);
-			statspec = st->speclist[GetCustomStationSpecIndex(ti->tile)].spec;
+			statspec = st->Record().speclist[GetCustomStationSpecIndex(ti->tile)].spec;
 
 			if (statspec != nullptr) {
 				tile_layout = GetStationGfx(ti->tile);
@@ -1170,11 +1139,6 @@ void BuildOilRig(TileIndex tile)
 	openttd_rust_station_build_oilrig(&GetRustStationCommandServices(), tile.base());
 }
 
-void DeleteOilRig(TileIndex tile)
-{
-	openttd_rust_station_delete_oilrig(&GetRustStationCommandServices(), tile.base());
-}
-
 
 /**
  * Clear a single tile of a station.
@@ -1226,9 +1190,7 @@ extern const TileTypeProcs _tile_type_station_procs = {
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDEnvironmentServices.hpp"
 #include "abi-visit-OpenTTDStationServices.hpp"
-#include "abi-visit-OpenTTDStationLinks.hpp"
 #include "abi-visit-OpenTTDStationCommandServices.hpp"
-#include "abi-visit-OpenTTDStationAssociationServices.hpp"
 #include "abi-visit-OpenTTDStationCatchmentServices.hpp"
 #include "abi-visit-OpenTTDStationLifecycleServices.hpp"
 bool CheckAbi_station_cmd()
@@ -1237,7 +1199,5 @@ bool CheckAbi_station_cmd()
 		AbiServicesComplete(GetRustStationCatchmentServices()) &&
 		AbiServicesComplete(_rust_station_services.environment) &&
 		AbiServicesComplete(_rust_station_services) &&
-		AbiServicesComplete(_rust_station_links) &&
-		AbiServicesComplete(GetRustStationCommandServices()) &&
-		AbiServicesComplete(GetStationAssociationServices());
+		AbiServicesComplete(GetRustStationCommandServices());
 }

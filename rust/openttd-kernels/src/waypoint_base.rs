@@ -108,11 +108,8 @@ impl DefaultName for WaypointRef {
     fn set_town_cn(self, town_cn: u16) {
         base_station_base::set_town_cn(self.0, town_cn);
     }
-    #[expect(unsafe_code, reason = "borrows the process-lifetime command table")]
-    fn is_name_empty(self, world: &World<'_>) -> bool {
-        // SAFETY: The shared table returns the static station command table.
-        let commands = unsafe { &*(world.shared.station_commands)() };
-        (commands.is_name_empty)(self.0)
+    fn is_name_empty(self, _: &World<'_>) -> bool {
+        base_station_base::is_name_empty(self.0)
     }
     /// `Waypoint::IsOfType`: is the "type" of waypoint the same as the given waypoint, i.e. are
     /// both a rail waypoint or are both a buoy?
