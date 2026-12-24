@@ -446,14 +446,16 @@ impl<'a> Commands<'a> {
                 unsafe {
                     (*t).ratings[usize::from(company.base())] = RATING_BRIBE_DOWN_TO as i16;
                 }
-                (unsafe { &*self.f.growth }.dirty_authority)(u32::from(super::index(t).base()));
+                crate::window_func::set_window_dirty(
+                    WindowClass::WC_TOWN_AUTHORITY,
+                    WindowNumber::from(super::index(t)),
+                );
             }
             w::hit(w::TOWN_COMMAND_BRIBE_FAILED);
         } else {
             // SAFETY: The town owner is live; the rating owner keeps its scratch and cheat semantics.
             unsafe {
                 super::change_town_rating(
-                    &*self.f.growth,
                     &*self.f.shared,
                     t,
                     super::RatingChange {
@@ -1023,7 +1025,10 @@ pub(crate) unsafe fn cmd_do_town_action(
         return;
     }
     if flags.test(DoCommandFlag::Execute) {
-        (unsafe { &*c.f.growth }.dirty_authority)(u32::from(town_id.base()));
+        crate::window_func::set_window_dirty(
+            WindowClass::WC_TOWN_AUTHORITY,
+            WindowNumber::from(town_id),
+        );
         w::hit(w::TOWN_COMMAND_ACTION);
     }
     (c.cost.expense_money)(
@@ -1095,7 +1100,10 @@ impl Commands<'_> {
                 }
                 if execute {
                     self.growth(t).town_action_fund_buildings(super::index(t));
-                    (unsafe { &*self.f.growth }.dirty_town)(u32::from(super::index(t).base()));
+                    crate::window_func::set_window_dirty(
+                        WindowClass::WC_TOWN_VIEW,
+                        WindowNumber::from(super::index(t)),
+                    );
                 }
             }
             // Perform the "buy exclusive transport rights" town action (`TownActionBuyRights`).
@@ -1323,7 +1331,6 @@ pub(super) mod fixture {
         });
         ROAD.set(leak(crate::road_cmd::RoadCommandServices {
             rail_commands: rail,
-            town: growth,
             ..crate::road_cmd::RoadCommandServices::TEST_TABLE
         }));
         let founding = leak(FoundingServices {

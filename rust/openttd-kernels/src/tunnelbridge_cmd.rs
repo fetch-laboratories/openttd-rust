@@ -199,7 +199,6 @@ struct Ctx<'a> {
     shared: &'a Services,
     cost: &'a CommandCostServices,
     command: &'a CommandServices,
-    town: &'a crate::town::Leaves,
     company: &'a crate::company::Services,
     world: World<'a>,
 }
@@ -225,7 +224,6 @@ impl<'a> Ctx<'a> {
             shared,
             cost: unsafe { &*rail.cost },
             command: unsafe { &*rail.command },
-            town: unsafe { &*road.town },
             company: unsafe { &*s.company },
             world: World::new(shared),
         }
@@ -280,7 +278,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: the town's access ends before the dirty-window service.
         unsafe {
             crate::town::change_town_rating(
-                self.town,
                 self.shared,
                 t.cast_mut(),
                 RatingChange {

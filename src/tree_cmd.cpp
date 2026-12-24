@@ -89,7 +89,6 @@ static const OpenTTDTreeServices &TreeServices() noexcept
 		.set_ground_density = RustSetTreeGroundDensityValue,
 		.set_growth = [](uint32_t tile, uint8_t growth) noexcept { SetTreeGrowth(TileIndex{tile}, static_cast<TreeGrowthStage>(growth)); },
 		.sin = [](float v) noexcept { return sinf(v); },
-		.town = &GetRustTownServices(),
 	};
 	return services;
 }

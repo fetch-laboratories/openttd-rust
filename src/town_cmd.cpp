@@ -267,10 +267,6 @@ static OpenTTDTownRoadChoice RustTownRoadInfo(uint8_t id) noexcept
 	const auto *rti = GetRoadTypeInfo(static_cast<RoadType>(id));
 	return {.introduction_date = RustRoadTypeIntroductionDate(rti), .max_speed = rti->max_speed, .town_build = RustRoadTypeTownBuild(rti)};
 }
-static void RustTown_dirty_town(uint32_t town) noexcept
-{
-	SetWindowDirty(WC_TOWN_VIEW, TownID(town));
-}
 static int64_t RustTown_terraform_price() noexcept
 {
 	return _price[PR_TERRAFORM];
@@ -303,7 +299,6 @@ static bool RustTown_build_tunnel(uint32_t tile, uint32_t road_type, uint32_t ex
 	return Command<CMD_BUILD_TUNNEL>::Do(flags, TileIndex{tile}, TRANSPORT_ROAD, static_cast<RoadType>(road_type)).Succeeded();
 }
 /* Thin FFI conversion facades over the shared station observations. */
-static void RustTownDirtyAuthority(uint32_t town) noexcept { SetWindowDirty(WC_TOWN_AUTHORITY, TownID(town)); }
 
 static_assert(NEW_HOUSE_OFFSET == 110 && HOUSE_NUM_ACCEPTS == 16 && MP_HOUSE == 3 && TOWN_PRODUCTION_DIVISOR == 256);
 static_assert(OWNER_WATER.base() == 0x11 && CALLBACK_HOUSEPRODCARGO_END == 0x20FF && TOWN_COUNCIL_PERMISSIVE == 3);
@@ -368,8 +363,6 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 		.environment = GetRustEnvironmentServices(),
 		.climate = OpenTTDLandscapeValue,
 		.road_info = RustTownRoadInfo,
-		.dirty_authority = RustTownDirtyAuthority,
-		.dirty_town = RustTown_dirty_town,
 
 		.terraform_price = RustTown_terraform_price,
 		.set_road_town = RustTown_set_road_town,
@@ -717,7 +710,7 @@ Town *ClosestTownFromTile(TileIndex tile, uint threshold)
 void SetTownRatingTestMode(bool mode) { openttd_rust_town_rating_test(&GetRustSharedServices(), mode); }
 void ChangeTownRating(Town *t, int add, int max, DoCommandFlags flags)
 {
-	openttd_rust_town_change_rating(&GetRustTownServices(), &GetRustSharedServices(), t, _current_company.base(), add, max, flags.base());
+	openttd_rust_town_change_rating(&GetRustSharedServices(), t, _current_company.base(), add, max, flags.base());
 }
 
 /**

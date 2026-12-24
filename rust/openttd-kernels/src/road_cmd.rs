@@ -165,8 +165,6 @@ crate::abi::service_table! {
         pub rail_commands: *const RailCommandServices,
         /// `SetTownIndex`.
         pub set_town: extern "C" fn(u32, u16),
-        /// The town table.
-        pub town: *const crate::town::Leaves,
     }
 }
 
@@ -410,7 +408,6 @@ struct Ctx<'a> {
     rail: &'a RailMapServices,
     cost: &'a CommandCostServices,
     command: &'a CommandServices,
-    town: &'a crate::town::Leaves,
     train: &'a crate::train::Leaves,
     world: World<'a>,
 }
@@ -434,7 +431,6 @@ impl<'a> Ctx<'a> {
             rail: unsafe { &*r.rail },
             cost: unsafe { &*r.cost },
             command: unsafe { &*r.command },
-            town: unsafe { &*s.town },
             train: unsafe { &*r.train },
             world: World::new(shared),
         }
@@ -482,7 +478,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: the town's access ends before the dirty-window service.
         unsafe {
             crate::town::change_town_rating(
-                self.town,
                 self.shared,
                 t.cast_mut(),
                 RatingChange {

@@ -475,7 +475,7 @@ unsafe fn update_town_radius(state: *mut Town) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_update_radius(state: *mut Town) {
-    // SAFETY: Native shell supplies its live single owner.
+    // SAFETY: C++ passes a live town, to which it holds no reference.
     unsafe {
         update_town_radius(state);
     }
@@ -884,8 +884,6 @@ pub struct Leaves {
     pub environment: crate::services::EnvironmentServices,
     pub climate: extern "C" fn() -> u8,
     pub road_info: extern "C" fn(u8) -> RoadChoice,
-    pub dirty_authority: extern "C" fn(u32),
-    pub dirty_town: extern "C" fn(u32),
     pub terraform_price: extern "C" fn() -> i64,
     pub set_road_town: extern "C" fn(u32, u32),
     pub exchange_company: extern "C" fn(u32) -> u32,
@@ -1277,14 +1275,14 @@ impl Engine<'_> {
         let old_rate = self.growth_rate();
         self.set_growth_rate(self.get_normal_growth_rate());
         self.update_town_grow_counter(old_rate);
-        (self.leaves.dirty_town)(u32::from(t.base()));
+        crate::window_func::set_window_dirty(WindowClass::WC_TOWN_VIEW, WindowNumber::from(t));
     }
     /// `UpdateTownGrowth`: update the growth state (whether the town is growing or not).
     fn update_town_growth(&self, t: TownID) {
         let world = crate::map_func::World::new(self.services);
         self.update_town_growth_rate(t);
         self.flags_reset(TownFlag::IsGrowing);
-        (self.leaves.dirty_town)(u32::from(t.base()));
+        crate::window_func::set_window_dirty(WindowClass::WC_TOWN_VIEW, WindowNumber::from(t));
         if u32::from(self.growth_rate_setting()) == 0 && self.fund_buildings_months() == 0 {
             return;
         }
@@ -1327,7 +1325,7 @@ impl Engine<'_> {
             if self.growth_rate() != TOWN_GROWTH_RATE_NONE {
                 self.flags_set(TownFlag::IsGrowing);
             }
-            (self.leaves.dirty_town)(u32::from(t.base()));
+            crate::window_func::set_window_dirty(WindowClass::WC_TOWN_VIEW, WindowNumber::from(t));
             return;
         }
         if self.fund_buildings_months() == 0
@@ -1337,7 +1335,7 @@ impl Engine<'_> {
             return;
         }
         self.flags_set(TownFlag::IsGrowing);
-        (self.leaves.dirty_town)(u32::from(t.base()));
+        crate::window_func::set_window_dirty(WindowClass::WC_TOWN_VIEW, WindowNumber::from(t));
     }
 }
 fn engine<'a>(leaves: *const Leaves, services: *const Services) -> Engine<'a> {
@@ -3092,7 +3090,7 @@ impl Engine<'_> {
                     crate::math::clamp(i32::from(*rating), RATING_MINIMUM, RATING_MAXIMUM) as i16;
             }
         }
-        (self.leaves.dirty_authority)(u32::from(t.base()));
+        crate::window_func::set_window_dirty(WindowClass::WC_TOWN_AUTHORITY, WindowNumber::from(t));
     }
 }
 /// `_economy_towns_monthly`: each town's monthly statistics, growth and rating.
@@ -3108,7 +3106,7 @@ pub(crate) unsafe fn economy_towns_monthly(
         owner.monthly_statistics(month);
         owner.update_town_growth(t);
         owner.update_town_rating(t);
-        (owner.leaves.dirty_town)(u32::from(t.base()));
+        crate::window_func::set_window_dirty(WindowClass::WC_TOWN_VIEW, WindowNumber::from(t));
     }
 }
 /// Native fixture observes the real station-count and monthly-rating consumers.
@@ -3193,12 +3191,7 @@ pub(crate) struct RatingChange {
 /// without passing `change.maximum`.
 /// # Safety
 /// `t` is null or a live town; the tables are live for the call.
-pub(crate) unsafe fn change_town_rating(
-    leaves: &Leaves,
-    services: &Services,
-    t: *mut Town,
-    change: RatingChange,
-) {
+pub(crate) unsafe fn change_town_rating(services: &Services, t: *mut Town, change: RatingChange) {
     let RatingChange {
         company,
         add,
@@ -3241,12 +3234,14 @@ pub(crate) unsafe fn change_town_rating(
             (*t).have_ratings = have_ratings;
             (*t).ratings[usize::from(company.base())] = rating as i16;
         }
-        (leaves.dirty_authority)(u32::from(index(t).base()));
+        crate::window_func::set_window_dirty(
+            WindowClass::WC_TOWN_AUTHORITY,
+            WindowNumber::from(index(t)),
+        );
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_change_rating(
-    leaves: *const Leaves,
     services: *const Services,
     t: *mut Town,
     company: u8,
@@ -3259,7 +3254,6 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
     // allows.
     unsafe {
         change_town_rating(
-            &*leaves,
             &*services,
             t,
             RatingChange {
@@ -3313,8 +3307,6 @@ crate::abi::layouts! {
         climate,
 
         road_info,
-        dirty_authority,
-        dirty_town,
         terraform_price,
         set_road_town,
         exchange_company,

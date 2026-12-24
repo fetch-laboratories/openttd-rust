@@ -40,8 +40,15 @@ extern "C" fn valid() -> *const crate::company_identity::Services {
     VALID.set(VALID.get() + 1);
     IDENTITY.with(|i| *i)
 }
-extern "C" fn dirty(town: u32) {
-    assert_eq!(town, 17);
+/// Count the authority window's invalidations; the rating makes no other window call.
+fn dirty(effect: &crate::window_func::testing::Effect) {
+    assert_eq!(
+        *effect,
+        crate::window_func::testing::Effect::SetWindowDirty(
+            crate::window_type::WindowClass::WC_TOWN_AUTHORITY,
+            crate::window_type::WindowNumber::from_base(17)
+        )
+    );
     DIRTY.set(DIRTY.get() + 1);
 }
 extern "C" fn unused_random(_: *mut std::ffi::c_void) -> u32 {
@@ -74,64 +81,6 @@ fn shared() -> Services {
         ..crate::settings_type::SettingAddresses::NULL
     }));
     services
-}
-extern "C" fn unexpected_map_log_x() -> u32 {
-    unreachable!("unexpected Leaves::map_log_x")
-}
-extern "C" fn unexpected_generating_world() -> bool {
-    unreachable!("unexpected Leaves::generating_world")
-}
-extern "C" fn unexpected_climate() -> u8 {
-    unreachable!("unexpected Leaves::climate")
-}
-extern "C" fn unexpected_road_info(_: u8) -> RoadChoice {
-    unreachable!("unexpected Leaves::road_info")
-}
-extern "C" fn unexpected_dirty_town(_: u32) {
-    unreachable!("unexpected Leaves::dirty_town")
-}
-extern "C" fn unexpected_terraform_price() -> i64 {
-    unreachable!("unexpected Leaves::terraform_price")
-}
-extern "C" fn unexpected_set_road_town(_: u32, _: u32) {
-    unreachable!("unexpected Leaves::set_road_town")
-}
-extern "C" fn unexpected_exchange_company(_: u32) -> u32 {
-    unreachable!("unexpected Leaves::exchange_company")
-}
-extern "C" fn unexpected_make_house(_: u32, _: u32, _: u32, _: u32) {
-    unreachable!("unexpected Leaves::make_house")
-}
-extern "C" fn unexpected_update_virt(_: *mut Town) {
-    unreachable!("unexpected Leaves::update_virt")
-}
-extern "C" fn unexpected_build_bridge(_: u32, _: u32, _: u32, _: u32, _: u32) -> bool {
-    unreachable!("unexpected Leaves::build_bridge")
-}
-extern "C" fn unexpected_build_tunnel(_: u32, _: u32, _: u32) -> bool {
-    unreachable!("unexpected Leaves::build_tunnel")
-}
-fn leaves() -> Leaves {
-    Leaves {
-        shared: std::ptr::null(),
-        map_log_x: unexpected_map_log_x,
-        environment: crate::services::EnvironmentServices {
-            editor: unexpected_generating_world,
-            freeform_edges: unexpected_generating_world,
-        },
-        climate: unexpected_climate,
-        road_info: unexpected_road_info,
-        dirty_authority: dirty,
-        dirty_town: unexpected_dirty_town,
-        terraform_price: unexpected_terraform_price,
-        set_road_town: unexpected_set_road_town,
-        exchange_company: unexpected_exchange_company,
-        make_house: unexpected_make_house,
-        update_virt: unexpected_update_virt,
-        build_bridge: unexpected_build_bridge,
-        build_tunnel: unexpected_build_tunnel,
-        houses: ptr::null(),
-    }
 }
 
 /// Compare regenerated `"<kind> <inputs> <outputs>"` rows with the kind's oracle section,
@@ -226,7 +175,6 @@ fn percent_transported_matches_original_policy_corpus() {
 }
 struct Ratings {
     town: Box<Town>,
-    leaves: Leaves,
     shared: Services,
     rows: Vec<String>,
     depth: u32,
@@ -235,7 +183,6 @@ impl Ratings {
     fn new() -> Self {
         Self {
             town: Box::new(record::fixture::town(TownID::from_base(17))),
-            leaves: leaves(),
             shared: shared(),
             rows: Vec::new(),
             depth: 0,
@@ -262,6 +209,8 @@ impl Ratings {
         let [no_modify, bulldozer, null_town] = flags;
         VALID.set(0);
         DIRTY.set(0);
+        crate::window_func::testing::take();
+        crate::window_func::testing::observe(Some(dirty));
         let state = if null_town {
             ptr::null_mut()
         } else {
@@ -271,7 +220,6 @@ impl Ratings {
         // SAFETY: The local town and tables live throughout.
         unsafe {
             openttd_rust_town_change_rating(
-                &raw const self.leaves,
                 &raw const self.shared,
                 state,
                 company,
@@ -415,7 +363,6 @@ fn authority_case(
     ][(case / 2) % 26];
     let testing = case & 1 != 0;
     let services = shared();
-    let leaves = leaves();
     let costs = costs();
     COMPANY.set(company);
     COUNCIL.set(council);
@@ -438,15 +385,7 @@ fn authority_case(
         set_town_rating_test_mode(&services, true);
         // SAFETY: Local owner/tables remain live, shell key is the owner address.
         unsafe {
-            openttd_rust_town_change_rating(
-                &raw const leaves,
-                &raw const services,
-                town,
-                company,
-                -40000,
-                -1000,
-                0,
-            );
+            openttd_rust_town_change_rating(&raw const services, town, company, -40000, -1000, 0);
         }
     }
     for kind in 0..3 {

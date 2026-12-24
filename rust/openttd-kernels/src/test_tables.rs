@@ -364,8 +364,6 @@ pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves {
     environment: crate::services::EnvironmentServices::TEST_TABLE,
     climate: unreachable0,
     road_info: unreachable1,
-    dirty_authority: unreachable1,
-    dirty_town: unreachable1,
     terraform_price: unreachable0,
     set_road_town: unreachable2,
     exchange_company: unreachable1,

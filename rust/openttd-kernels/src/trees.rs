@@ -122,8 +122,6 @@ pub struct TreeServices {
     pub set_ground_density: extern "C" fn(u32, u8, u32),
     pub set_growth: extern "C" fn(u32, u8),
     pub sin: extern "C" fn(f32) -> f32,
-    /// Town leaves of `ChangeTownRating`.
-    pub town: *const crate::town::Leaves,
 }
 
 crate::abi::shared_records! {
@@ -233,7 +231,6 @@ impl Trees<'_> {
         // before the native window invalidation.
         unsafe {
             crate::town::change_town_rating(
-                &*self.t.town,
                 self.s,
                 t.cast_mut(),
                 crate::town::RatingChange {
@@ -1630,7 +1627,6 @@ crate::abi::layouts! {
         set_ground_density,
         set_growth,
         sin,
-        town,
     };
     "OpenTTDTreeLoopSettings" ["probe"] => LoopSettings {
         size_x,

@@ -43,7 +43,7 @@ void openttd_rust_town_update_radius(Town *);
 uint32_t openttd_rust_town_world_population();
 OpenTTDTownSlots openttd_rust_town_global_id_counts();
 void openttd_rust_town_rating_test(const OpenTTDSharedServices *, bool);
-void openttd_rust_town_change_rating(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, Town *, uint8_t, int32_t, int32_t, uint16_t);
+void openttd_rust_town_change_rating(const OpenTTDSharedServices *, Town *, uint8_t, int32_t, int32_t, uint16_t);
 RustPoolCore *openttd_rust_town_pool();
 OpenTTDByteSpan openttd_rust_town_cached_name(Town *);
 void openttd_rust_town_clear_cached_names();

@@ -315,7 +315,7 @@ pub struct ObjectServices {
     pub restoration: *const crate::water::RestorationServices,
     /// The shared table.
     pub shared: *const Services,
-    /// The town table, for `SetWindowDirty(WC_TOWN_AUTHORITY, ...)`.
+    /// The town table, for the house table's cargo scale.
     pub towns: *const crate::town::Leaves,
 }
 
@@ -373,7 +373,10 @@ impl<'a> Ctx<'a> {
     /// `SetWindowDirty(WC_TOWN_AUTHORITY, t->index)`.
     fn dirty_town_authority(self, t: *mut TownHandle) {
         let index = crate::town::index(t);
-        (table(self.s.towns).dirty_authority)(u32::from(index.base()));
+        crate::window_func::set_window_dirty(
+            crate::window_type::WindowClass::WC_TOWN_AUTHORITY,
+            crate::window_type::WindowNumber::from(index),
+        );
     }
     /// `&t->statues` of the town `t`.
     #[allow(unsafe_code, reason = "the address of a live town's field")]

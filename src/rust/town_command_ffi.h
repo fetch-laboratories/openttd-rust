@@ -9,9 +9,8 @@ struct OpenTTDObjectServices;
 struct OpenTTDSubsidyServices;
 struct OpenTTDRailMapServices;
 struct OpenTTDBaseStation;
-/** All entries are synchronous/noexcept. Shells are borrowed only until deletion;
- * no owner borrow crosses commands, storage destruction, news or event enqueue.
- * post_destruct runs after pool removal and never reacquires the old town ID.
+/** All entries are synchronous/noexcept. Towns are borrowed only until deletion;
+ * no borrow crosses commands, storage destruction, news or event enqueue.
  * Save/load decoding stays native and commits partially decoded encoded text. */
 struct OpenTTDClockServices;
 struct OpenTTDTownCommandServices {

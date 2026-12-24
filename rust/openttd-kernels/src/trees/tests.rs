@@ -214,8 +214,15 @@ extern "C" fn water_services() -> *const crate::water::WaterServices {
     }; }
     WATER.with(std::ptr::from_ref)
 }
-extern "C" fn dirty_authority(town: u32) {
-    log(Event::Authority(town));
+/// Log the authority window's invalidations.
+fn window_call(effect: &crate::window_func::testing::Effect) {
+    if let crate::window_func::testing::Effect::SetWindowDirty(
+        crate::window_type::WindowClass::WC_TOWN_AUTHORITY,
+        town,
+    ) = effect
+    {
+        log(Event::Authority(town.base() as u32));
+    }
 }
 
 fn settings() -> &'static crate::settings_type::SettingAddresses {
@@ -328,6 +335,8 @@ extern "C" fn progress_total(total: u32) -> bool {
     PROGRESS.get() == ABORT_AT.get()
 }
 pub(crate) fn services() -> &'static TreeServices {
+    crate::window_func::testing::take();
+    crate::window_func::testing::observe(Some(window_call));
     Box::leak(Box::new(TreeServices {
         add_count,
         add_growth,
@@ -339,10 +348,6 @@ pub(crate) fn services() -> &'static TreeServices {
         set_ground_density,
         set_growth,
         sin: trig,
-        town: Box::leak(Box::new(crate::town::Leaves {
-            dirty_authority,
-            ..crate::test_tables::TOWN_LEAVES
-        })),
     }))
 }
 pub(crate) fn trees() -> Trees<'static> {

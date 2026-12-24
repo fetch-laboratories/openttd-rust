@@ -1005,7 +1005,6 @@ const OpenTTDRoadCommandServices &GetRustRoadCommandServices() noexcept
 		.physics = &GetRustGroundPhysicsServices(),
 		.rail_commands = &GetRustRailCommandServices(),
 		.set_town = RustSetTownIndex,
-		.town = &GetRustTownServices(),
 	};
 	return services;
 }

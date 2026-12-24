@@ -558,8 +558,6 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     leaves.environment.freeform_edges = const_false0;
     leaves.climate = const_default0;
     leaves.road_info = road_info;
-    leaves.dirty_authority = noop1;
-    leaves.dirty_town = noop1;
     leaves.terraform_price = const_default0;
     leaves.set_road_town = noop2;
     leaves.exchange_company = exchange_company;

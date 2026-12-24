@@ -1047,7 +1047,6 @@ impl<'a> House<'a> {
         // SAFETY: Static tables and live town, whose address keys scratch ratings.
         unsafe {
             super::change_town_rating(
-                self.l,
                 self.s,
                 t,
                 super::RatingChange {
