@@ -548,40 +548,6 @@ pub unsafe extern "C" fn openttd_rust_grf_text_translate(
     unsafe { assign(output, result.as_ptr(), result.len()) };
 }
 
-/// `AddGRFString` for its C++ callers.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    clippy::too_many_arguments,
-    reason = "export over a live byte range; positional per root's ruling on #735, which adds no argument record to a cleanup PR"
-)]
-pub unsafe extern "C" fn openttd_rust_grf_text_add(
-    s: &Services,
-    grfid: u32,
-    stringid: u32,
-    langid_to_add: u8,
-    new_scheme: bool,
-    allow_newlines: bool,
-    text_to_add: *const u8,
-    length: usize,
-    def_string: u32,
-) -> u32 {
-    add_grf_string(
-        s,
-        &AddGRFString {
-            grfid,
-            stringid: GRFStringID::from_base(stringid),
-            langid_to_add,
-            new_scheme,
-            allow_newlines,
-            // SAFETY: The caller passes a live byte range.
-            text_to_add: unsafe { crate::utf8::borrow(text_to_add, length) },
-            def_string: StringID::from_base(def_string),
-        },
-    )
-    .base()
-}
-
 /// `GetGRFStringID` for its C++ callers.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "export")]

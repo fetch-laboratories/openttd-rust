@@ -22,6 +22,7 @@ from .commands import (
     chain,
     console,
     do,
+    news,
 )
 from .console_adapter import console_adapter, prepared_console
 from .core import ROOT, WITNESS_ENVIRONMENT, branch_witnesses, capture_pair
@@ -135,7 +136,7 @@ def mass(f: Fixture, sold: int) -> list[Step]:
     shared = (1, f.type, f.owner, f.vehicle)  # VL_SHARED_ORDERS
     depot = (f.tile, f.type)
 
-    def run(command: str, *arguments: Any, expect: int | Failure = 0) -> list[Step]:
+    def run(command: str, *arguments: object, expect: int | Failure = 0) -> list[Step]:
         return [
             do(command, *arguments, flags=flags, expect=expect, company=f.owner)
             for flags in (0, EXECUTE)
@@ -218,7 +219,8 @@ def replaced(f: Fixture, new: tuple[int, ...], cost: int = 0) -> list[Step]:
     ]
 
 
-def every_engine(f: Fixture, engines: Mapping[int, int], clone: tuple[int, ...]
+def every_engine(
+    f: Fixture, engines: Mapping[int, int], clone: tuple[int, ...]
 ) -> list[Step]:
     """Each buildable engine by query, test and execution, then for two cargoes."""
 
@@ -420,7 +422,7 @@ def listed() -> list[Step]:
     """ "Create group" of a vehicle list: an invalid vehicle with the window's list."""
     vehicles = (0, ROAD, 0, 0)  # VL_STANDARD
 
-    def add(vehicle: int, vli: tuple[int, ...], **options: Any) -> Step:
+    def add(vehicle: int, vli: tuple[int, ...], **options: object) -> Step:
         return do("ADD_VEHICLE_GROUP", NEW_GROUP, vehicle, False, vli, **options)
 
     return [
@@ -482,7 +484,9 @@ PLANES |= {223: 38964, 225: 32812, 226: 36914, 227: 34863, 228: 61523}
 PLANES |= {232: 51269, 233: 41015, 253: 30761}
 
 # The road vehicle of `replace`, `cash`, `groups` and `list`, which its save holds.
-PARKED = Fixture("opus-55-167-002", ROAD, 0, 3125, 139, 5332, 0, 126, ((126, 16),), 28, 5)
+PARKED = Fixture(
+    "opus-55-167-002", ROAD, 0, 3125, 139, 5332, 0, 126, ((126, 16),), 28, 5
+)
 NO_MONEY = Failure(3928, 40)
 
 
@@ -543,7 +547,9 @@ def cases() -> dict[str, Case]:
             chain(PARKED.vehicle, PARKED.vehicle),
             money=0,
         ),
-        "train": case(train, *built(train), *replaced(train, (33, *reversed(WAGONS), 35))),
+        "train": case(
+            train, *built(train), *replaced(train, (33, *reversed(WAGONS), 35))
+        ),
         "train-rollback": case(
             train,
             *built(train),
@@ -561,7 +567,11 @@ def cases() -> dict[str, Case]:
         "aircraft": case(aircraft, *built(aircraft), *replaced(aircraft, (8, 9))),
         # Renewed and left running, or restarted unrenewed with only the reserve.
         "drain": drain({}, chain(12), chain(53, 53)),
-        "drain-cash": drain({"money": 100000}, chain(12, 12)),
+        "drain-cash": drain(
+            {"money": 100000},
+            chain(12, 12),
+            news(12, "Autorenew failed on Road Vehicle #17 (money limit)"),
+        ),
     }
 
 

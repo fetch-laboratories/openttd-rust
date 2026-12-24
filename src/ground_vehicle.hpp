@@ -65,8 +65,6 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	 */
 	GroundVehicle() : SpecializedVehicle<T, Type>() {}
 
-	void PowerChanged();
-	int GetAcceleration() const;
 	bool IsChainInDepot() const override;
 
 	/**
@@ -168,22 +166,10 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	inline bool IsEngine() const { return HasBit(this->Record().subtype, GVSF_ENGINE); }
 
 	/**
-	 * Check if a vehicle is a wagon.
-	 * @return Returns true if vehicle is a wagon.
-	 */
-	inline bool IsWagon() const { return HasBit(this->Record().subtype, GVSF_WAGON); }
-
-	/**
 	 * Check if the vehicle is a multiheaded engine.
 	 * @return Returns true if the vehicle is a multiheaded engine.
 	 */
 	inline bool IsMultiheaded() const { return HasBit(this->Record().subtype, GVSF_MULTIHEADED); }
-
-	/**
-	 * Tell if we are dealing with the rear end of a multiheaded engine.
-	 * @return True if the engine is the rear part of a dualheaded engine.
-	 */
-	inline bool IsRearDualheaded() const { return this->IsMultiheaded() && !this->IsEngine(); }
 
 	/**
 	 * Update the GUI variant of the current speed of the vehicle.

@@ -564,31 +564,6 @@ pub(crate) fn show_visual_effect(
     }
 }
 
-/// [`update_visual_effect`] for the fleet harness (`tools/simulation/fleet-console.cpp`).
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_visual_update(
-    v: VehicleRef,
-    allow_power_change: bool,
-    vehicle: &VehicleServices,
-    shared: &Services,
-) {
-    update_visual_effect(vehicle, shared, v, allow_power_change);
-}
-
-/// [`show_visual_effect`] for the fleet harness (`tools/simulation/fleet-console.cpp`);
-/// `get_current_max_speed` calls the shell's `GetCurrentMaxSpeed()`, after the gate.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_visual_show(
-    v: VehicleRef,
-    vehicle: &VehicleServices,
-    shared: &Services,
-    get_current_max_speed: extern "C" fn(VehicleRef) -> i32,
-) {
-    show_visual_effect(vehicle, shared, v, || get_current_max_speed(v));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -760,3 +735,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod emission_tests;

@@ -1,0 +1,98 @@
+[
+  {
+    "retires": [
+      "scenario:fleet-capabilities",
+      "scenario:fleet-capabilities-reload"
+    ],
+    "oracle": "The output of the retired cases, taken from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888 before they were deleted. Not carried: the C++ facades of the articulated queries, which had no caller left; GetMaxWeight as one printed value; and the reload, which only read the same engine again after a save.",
+    "observations": {
+      "The refit capacity callback is asked outside the default configuration, and multipliers scale and round what it or the property gives": [
+        "rust:lib:engine_capabilities::tests::capacity::the_refit_callback_is_asked_outside_the_default_configuration",
+        "rust:lib:engine_capabilities::tests::capacity::multipliers_scale_and_round_the_capacity"
+      ],
+      "Zero capacities, second heads, a ship's narrowed capacity and an aircraft's mail": [
+        "rust:lib:engine_capabilities::tests::capacity::zero_capacities_and_second_heads",
+        "rust:lib:engine_capabilities::tests::capacity::a_ships_capacity_is_narrowed_in_the_parts_array",
+        "rust:lib:engine_capabilities::tests::capacity::an_aircrafts_mail_joins_other_cargo"
+      ],
+      "Articulated parts are counted to the stop or the limit and join the capacity, cargo and refit queries of their front, built or not": [
+        "rust:lib:engine_capabilities::tests::capacity::articulated_parts_are_counted_to_the_stop_or_the_limit",
+        "rust:lib:engine_capabilities::tests::capacity::articulated_parts_join_the_queries_of_their_front",
+        "rust:lib:engine_capabilities::tests::capacity::a_live_articulated_vehicle_has_a_common_cargo_or_none"
+      ],
+      "The speed, the acceleration in 64 bits and the air drag of a consist": [
+        "rust:lib:ground_vehicle::tests::update_speed_carries_and_limits",
+        "rust:lib:ground_vehicle::tests::acceleration_passes_32_bits",
+        "rust:lib:ground_vehicle::tests::air_drag_follows_the_property_or_the_display_speed"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:fleet-reload"
+    ],
+    "oracle": "The final saves of fleet-transaction-meta and of the other fleet-transaction scenarios, which hold the names, intervals, groups and refitted chains that this scenario saved and loaded, and which the harness compares between both games.",
+    "observations": {
+      "Vehicles, groups and their names after commands are the same in the saves of both games": [
+        "scenario:fleet-transaction-meta",
+        "scenario:fleet-groups"
+      ],
+      "Saved vehicles and groups load and go on alike": [
+        "scenario:commands-lifecycle-control",
+        "scenario:fleet-resolver-reload"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:effects-emission",
+      "scenario:effects-emission-reload",
+      "scenario:effects-emission-train"
+    ],
+    "oracle": "The output of the retired cases, taken from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888 before they were deleted. Not carried: the ticks between two shows and the reload of the created effects, which effects-reload-* and the vehicle tests of the loader observe for the same effect types.",
+    "observations": {
+      "The spawning callback's effects, places, sound and one draw, also when it lists none or fails": [
+        "rust:lib:vehicle_effect::emission_tests::an_advanced_effect_spawns_what_its_callback_lists"
+      ],
+      "A slow, stopped or hidden vehicle, one under a bridge, and one in a depot or tunnel emits nothing": [
+        "rust:lib:vehicle_effect::emission_tests::hidden_and_covered_vehicles_emit_nothing"
+      ],
+      "Steam, diesel smoke and sparks by tick and speed": [
+        "rust:lib:vehicle_effect::emission_tests::stock_effects_follow_the_tick_and_the_speed"
+      ],
+      "A train's effects by its flip, its length, its reversal and its power on the rail": [
+        "rust:lib:vehicle_effect::emission_tests::a_trains_effects_follow_its_flip_and_length"
+      ],
+      "The visual effect callback and the defaults by engine class": [
+        "rust:lib:vehicle_effect::emission_tests::the_visual_effect_callback_is_normalised",
+        "rust:lib:vehicle_effect::emission_tests::only_train_engines_have_default_effects"
+      ],
+      "Effect vehicles in a saved game": [
+        "scenario:effects-reload-1",
+        "scenario:effects-reload-16",
+        "scenario:effects-reload-256"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:track-follower"
+    ],
+    "oracle": "The output of the retired cases, taken from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888 before they were deleted. The mask of reserved tracks stays compared with the original body on a whole map by pbs-console.cpp.",
+    "observations": {
+      "Rails end at owners, types, turns, reservations and the wrong sides of a tunnel and a bridge": [
+        "rust:lib:follow_track::tests::rails_end_at_owners_types_turns_and_reservations"
+      ],
+      "Rails pass a tunnel, a bridge and a platform in one step": [
+        "rust:lib:follow_track::tests::rails_skip_tunnels_bridges_and_platforms"
+      ],
+      "Road vehicles turn round at a dead end, another owner's depot, another road type and a stop's wrong side; trams do not": [
+        "rust:lib:follow_track::tests::road_vehicles_turn_round_and_trams_do_not",
+        "rust:lib:follow_track::tests::a_tram_does_not_leave_a_single_bit_sideways"
+      ],
+      "Ships reach every track of the sea": [
+        "rust:lib:follow_track::tests::ships_reach_every_track_of_the_sea"
+      ]
+    }
+  }
+]

@@ -15,6 +15,7 @@
 #include "signal_func.h"
 #include "console_func.h"
 #include "ground_vehicle.hpp"
+#include "news_gui.h"
 #include "string_func.h"
 #include "cargo-pool-fixture.hpp"
 #include "vehicle-record-fixture.hpp"
@@ -175,6 +176,7 @@ static bool CommandsScenario([[maybe_unused]] std::span<std::string_view> args)
  *   chain VEHICLE                        print the vehicle's whole chain
  *   age VEHICLE                          make it a year older than its maximum age
  *   cargo VEHICLE AMOUNT STATION         load a packet and make the amount its refit capacity
+ *   news                                 print the advice news of failed renewals
  *   console LINE                         run a console line
  */
 template <Commands Cmd>
@@ -210,6 +212,17 @@ static void StepChain(uint32_t id)
 	}
 }
 
+static void StepNews()
+{
+	for (const NewsItem &item : GetNews()) {
+		if (item.advice_type != AdviceType::AutorenewFailed) continue;
+		std::string text = item.headline.GetDecodedString();
+		std::erase_if(text, [](char c) { return c != '\n' && (c < ' ' || c > '~'); });
+		std::ranges::replace(text, '\n', ' ');
+		fmt::print(stderr, "STEP news {} {}\n", std::get<VehicleID>(item.ref1), text);
+	}
+}
+
 static bool CommandSteps(std::span<std::string_view> args)
 {
 	if (args.size() != 2) return false;
@@ -221,6 +234,7 @@ static bool CommandSteps(std::span<std::string_view> args)
 		uint32_t id = 0;
 		in >> step;
 		if (step == "console") { IConsoleCmdExec(line.substr(step.size() + 1)); continue; }
+		if (step == "news") { StepNews(); continue; }
 		in >> id;
 		CommandNeed(!in.fail(), __LINE__);
 		if (step == "chain") { StepChain(id); continue; }

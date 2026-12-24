@@ -82,10 +82,6 @@ struct TrainCache {
 struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 	/** Cached wagon override spritegroup. */
 	const SpriteGroup *GetCachedOverride() const { return this->record->train->cached_override; }
-	void SetCachedOverride(const SpriteGroup *group) { this->record->train->cached_override = group; }
-
-	/** For `FIXTURE_GET` of tools/simulation/vehicle-record-fixture.hpp, which pastes this name; leaves with its last use in fleet-console.cpp (#656). */
-	Train *GetOtherMultiheadedPart() const { return static_cast<Train *>(VehicleFromRecord(this->record->train->other_multiheaded_part)); }
 
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	Train() : GroundVehicleBase() {}
@@ -197,33 +193,9 @@ public:
 
 	void ConsistChanged(ConsistChangeFlags allowed_changes);
 
-	int UpdateSpeed();
 
 	int GetCurrentMaxSpeed() const override;
 
-	/**
-	 * Get the next real (non-articulated part and non rear part of dualheaded engine) vehicle in the consist.
-	 * @return Next vehicle in the consist.
-	 */
-	inline Train *GetNextUnit() const
-	{
-		Train *v = this->GetNextVehicle();
-		if (v != nullptr && v->IsRearDualheaded()) v = v->GetNextVehicle();
-
-		return v;
-	}
-
-	/**
-	 * Get the previous real (non-articulated part and non rear part of dualheaded engine) vehicle in the consist.
-	 * @return Previous vehicle in the consist.
-	 */
-	inline Train *GetPrevUnit()
-	{
-		Train *v = this->GetPrevVehicle();
-		if (v != nullptr && v->IsRearDualheaded()) v = v->GetPrevVehicle();
-
-		return v;
-	}
 
 	/**
 	 * Calculate the offset from this vehicle's center to the following center taking the vehicle lengths into account.

@@ -106,7 +106,8 @@
       ],
       "Depot service, visual effects and the crash animation in play": [
         "scenario:roads-depot-service",
-        "scenario:effects-emission",
+        "rust:lib:vehicle_effect::emission_tests::an_advanced_effect_spawns_what_its_callback_lists",
+        "rust:lib:vehicle_effect::emission_tests::stock_effects_follow_the_tick_and_the_speed",
         "scenario:roads-crash-expiry"
       ]
     }

@@ -1973,15 +1973,6 @@ pub extern "C" fn openttd_rust_fleet_sum_profit(
         VehicleType::from_underlying(r#type),
     )
 }
-/// `GroupIsInGroup`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_contains_abi(search: u16, group: u16) -> u8 {
-    u8::from(group_is_in_group(
-        GroupID::from_base(search),
-        GroupID::from_base(group),
-    ))
-}
 /// `EngineReplacement`; a null `replace_when_old` is not written.
 ///
 /// # Safety

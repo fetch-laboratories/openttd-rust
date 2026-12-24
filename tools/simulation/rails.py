@@ -950,25 +950,6 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    if scenario.get("follower_probe"):
-        rows = [line for line in run["log"] if line.startswith("FOLLOWER ")]
-        required = set(
-            "rail owner rail_type no_way ninety ninety_allowed reserved depot_reverse tunnel_wrong_side bridge_wrong_side tunnel_skip bridge_skip platform_skip platform_lengths platform_reserved road road_end_reverse road_owner_reverse road_type_reverse stop_wrong_side stop_reverse tram_reverse tram_wrong_side tram_type tram_bad_exit water".split()
-        )
-        if {row.split()[1] for row in rows} != required or len(rows) != len(required):
-            raise RuntimeError(
-                "missing default follower branch/path/reservation/RNG outputs"
-            )
-        core.findings(result)[f"{mode}_{role}_follower"] = rows
-        other = "candidate" if role == "reference" else "reference"
-        if (
-            expected := core.findings(result).get(f"{mode}_{other}_follower")
-        ) is not None and rows != expected:
-            raise RuntimeError(
-                "follower paths, errors, reservations or RNG streams differ"
-            )
-        return
-
     if route := scenario.get("movement_structure"):
         markers = [
             line.split() for line in run["log"] if line.startswith("MOVEMENT route ")
