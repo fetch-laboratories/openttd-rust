@@ -51,23 +51,13 @@ use crate::table::strings::{
 use crate::tile_type::TileIndex;
 use crate::vehicle_base::VehState;
 use crate::vehicle_func::{VEHICLE_PROFIT_MIN_AGE, is_company_buildable_vehicle_type};
-use crate::vehicle_gui::get_window_class_for_vehicle_type;
+use crate::vehicle_gui::{get_window_class_for_vehicle_type, set_start_stop_dirty};
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
 use crate::window_func::{
     close_window_by_id, invalidate_window_classes_data, invalidate_window_data,
-    set_window_classes_dirty, set_window_dirty, set_window_widget_dirty,
+    set_window_classes_dirty, set_window_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber};
-
-/// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
-fn set_start_stop_dirty(v: VehicleRef) {
-    set_window_widget_dirty(
-        WindowClass::WC_VEHICLE_VIEW,
-        WindowNumber::from(v.index()),
-        VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
-    );
-}
 
 /// `v->owner == _local_company`.
 fn owner_is_local_company(v: VehicleRef, shared: &crate::services::Services) -> bool {

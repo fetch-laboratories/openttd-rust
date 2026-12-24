@@ -67,10 +67,7 @@ use crate::vehicle::{EngineRef, VehicleRef, VehicleServices, maintenance};
 use crate::vehicle_base::{ClosestDepot, VehState};
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
-use crate::window_func::{
-    invalidate_window_data, set_window_classes_dirty, set_window_dirty, set_window_widget_dirty,
-};
+use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
 
@@ -769,14 +766,6 @@ impl<'a> Game<'a> {
         set_window_dirty(
             WindowClass::WC_VEHICLE_VIEW,
             WindowNumber::from(v.vehicle().index()),
-        );
-    }
-    /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
-    fn set_start_stop_dirty(v: Handle) {
-        set_window_widget_dirty(
-            WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from(v.vehicle().index()),
-            VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
     }
     /// `SetWindowDirty(WC_VEHICLE_DETAILS, v->index)`.
@@ -1788,7 +1777,7 @@ impl Game<'_> {
         if v.track() == TrackBits::TRACK_BIT_DEPOT {
             /* Can't be stuck here as inside a depot is always a safe tile. */
             if v.flags().test(VehicleRailFlag::Stuck) {
-                Self::set_start_stop_dirty(v);
+                crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
             }
             v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
             return;
@@ -3669,7 +3658,7 @@ impl Game<'_> {
 
         if v.force_proceed() != TrainForceProceeding::TFP_NONE {
             v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
-            Self::set_start_stop_dirty(v);
+            crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
         }
 
         /* train is broken down? */
@@ -3788,7 +3777,7 @@ impl Game<'_> {
                 }
                 v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
                 v.set_wait_counter(0);
-                Self::set_start_stop_dirty(v);
+                crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
             }
         }
 
@@ -3797,7 +3786,7 @@ impl Game<'_> {
             .is_type(OrderType::OT_LEAVESTATION)
         {
             crate::orders::free(v.vehicle());
-            Self::set_start_stop_dirty(v);
+            crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
             return true;
         }
 
@@ -3986,7 +3975,7 @@ impl Game<'_> {
                  * suddenly moved farther away, we continue our normal
                  * schedule? */
                 crate::orders::make_dummy(v.vehicle());
-                Self::set_start_stop_dirty(v);
+                crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
             }
             return;
         }
@@ -4022,7 +4011,7 @@ impl Game<'_> {
             crate::cargo_type::CargoType::CARGO_NO_REFIT,
         );
         v.vehicle().set_dest_tile(tfdd.tile);
-        Self::set_start_stop_dirty(v);
+        crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
     }
 
     /// `Train::OnNewCalendarDay`: calendar day handler.
@@ -4212,7 +4201,7 @@ pub(crate) fn mark_train_as_stuck(v: Handle) {
         v.vehicle().set_subspeed(0);
         Game::set_last_speed(v);
 
-        Game::set_start_stop_dirty(v);
+        crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
     }
 }
 /// `CheckIfTrainNeedsService`, for Rust callers outside a train entry.

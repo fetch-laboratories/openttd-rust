@@ -703,14 +703,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     fn service_in_depot(&self, v: Vehicle) {
         maintenance::vehicle_service_in_depot(v.base(), self.vs);
     }
-    /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
-    fn set_start_stop_dirty(v: Vehicle) {
-        crate::window_func::set_window_widget_dirty(
-            crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-            crate::window_type::WindowNumber::from(v.index()),
-            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
-        );
-    }
     /// `PlayVehicleSound(v, event)`.
     fn vehicle_sound(&self, v: Vehicle, event: crate::newgrf_sound::VehicleSoundEvent) -> bool {
         Self::call(|| (self.vs.play_vehicle_sound)(v.base(), event))
@@ -961,10 +953,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 OrderDepotActionFlags::EMPTY,
                 crate::cargo_type::CargoType::CARGO_NO_REFIT,
             );
-            Self::set_start_stop_dirty(v);
+            crate::vehicle_gui::set_start_stop_dirty(v.base());
         } else if Self::current_order_is_type(v, OrderType::OT_GOTO_DEPOT) {
             crate::orders::make_dummy(v.base());
-            Self::set_start_stop_dirty(v);
+            crate::vehicle_gui::set_start_stop_dirty(v.base());
         }
     }
 
@@ -1268,7 +1260,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         /* updates statusbar only if speed have changed to save CPU time */
         if spd != u32::from(b.cur_speed()) {
             b.set_cur_speed(spd as u16);
-            Self::set_start_stop_dirty(v);
+            crate::vehicle_gui::set_start_stop_dirty(v.base());
         }
 
         /* Adjust distance moved by plane speed setting */
@@ -3044,7 +3036,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             if !has_bit(flags, AirVehicleFlags::VAF_DEST_TOO_FAR.0) {
                 set_bit8(&mut flags, AirVehicleFlags::VAF_DEST_TOO_FAR.0);
                 v.set_flags(flags);
-                Self::set_start_stop_dirty(v);
+                crate::vehicle_gui::set_start_stop_dirty(v.base());
                 let owner = v.base().owner();
                 Self::call(|| {
                     crate::ai::new_event(owner, &ScriptEvent::aircraft_dest_too_far(v.index()));
@@ -3070,7 +3062,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             /* Not too far anymore, clear flag and message. */
             clr_bit8(&mut flags, AirVehicleFlags::VAF_DEST_TOO_FAR.0);
             v.set_flags(flags);
-            Self::set_start_stop_dirty(v);
+            crate::vehicle_gui::set_start_stop_dirty(v.base());
             Self::call(|| delete_vehicle_news(v.index(), AdviceType::AircraftDestinationTooFar));
         }
     }
@@ -3220,7 +3212,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 && (!Self::airport_has_hangar(st) || !Self::can_vehicle_use_station(v, st))
             {
                 crate::orders::make_dummy(v.base());
-                Self::set_start_stop_dirty(v);
+                crate::vehicle_gui::set_start_stop_dirty(v.base());
             }
             let pos = self.aircraft_get_entry_point(v, ap, rotation);
             v.set_previous_pos(pos);

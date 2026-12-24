@@ -7,6 +7,7 @@ use crate::services::Services as Shared;
 use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, TestCompanies, TestStations, leak};
 use crate::test_tables as tt;
 use crate::vehicle_base::{VehStates, VehicleRecord};
+use crate::widgets::vehicle_widget::VehicleViewWidgets;
 use std::cell::{Cell, RefCell};
 
 /// The tables the bodies reach from the base vehicle table, whose native slots record.
