@@ -445,6 +445,29 @@ fn sea() -> crate::map_func::fixture::TestMap {
     })
 }
 
+/// A ship engine of speed 100.
+fn ship_engine() -> crate::engine::Lifecycle {
+    let mut engine = crate::engine::Lifecycle::default();
+    engine.r#type = VehicleType::VEH_SHIP;
+    engine.vehicle_info_type = VehicleType::VEH_SHIP;
+    engine.vehicle_info = crate::engine::records::VehicleInfo {
+        ship: crate::engine::records::ShipVehicleInfo {
+            image_index: 0,
+            cost_factor: 0,
+            running_cost: 0,
+            acceleration: 1,
+            max_speed: 100,
+            capacity: 0,
+            sfx: 0,
+            old_refittable: false,
+            visual_effect: 0,
+            ocean_speed_frac: 0,
+            canal_speed_frac: 0,
+        },
+    };
+    engine
+}
+
 /// A ship without an order takes the depot order of its list, whose depot lies behind it. The
 /// search from the order's destination, not from the stale one ahead, answers "reverse", so the
 /// ship turns about and its tick ends there.
@@ -473,28 +496,10 @@ fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
     }
     let map = sea();
     let shared: &'static Services = Box::leak(Box::new(*map.shared()));
-    let mut engine = crate::engine::Lifecycle::default();
-    engine.r#type = VehicleType::VEH_SHIP;
-    engine.vehicle_info_type = VehicleType::VEH_SHIP;
-    engine.vehicle_info = crate::engine::records::VehicleInfo {
-        ship: crate::engine::records::ShipVehicleInfo {
-            image_index: 0,
-            cost_factor: 0,
-            running_cost: 0,
-            acceleration: 1,
-            max_speed: 100,
-            capacity: 0,
-            sfx: 0,
-            old_refittable: false,
-            visual_effect: 0,
-            ocean_speed_frac: 0,
-            canal_speed_frac: 0,
-        },
-    };
     let vehicles = Box::leak(Box::new(VehicleServices {
         engine_pool: crate::test_kit::TestEngines::one(
             tables::PLAIN_ENGINE,
-            Box::leak(Box::new(engine)),
+            Box::leak(Box::new(ship_engine())),
         ),
         orders,
         ..crate::test_tables::VEHICLE
