@@ -36,7 +36,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -291,7 +291,7 @@ def run_tests(binary: str, names: list[str], found: Plan) -> list[Outcome]:
 
 
 @contextlib.contextmanager
-def stopping(stop: Stop) -> Iterator[None]:
+def stopping(stop: Stop) -> Generator[None]:
     """On SIGINT or SIGTERM, stop the run, then raise Stopped."""
 
     def handle(number: int, _frame: object) -> None:
