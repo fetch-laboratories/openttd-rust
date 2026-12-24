@@ -132,7 +132,7 @@ The merge queue is empty, every branch below is pushed and no agent or job runs 
 | #1420 (#565 PR 3) | Build passed; two rounds used | Base update after the four above, then the [animation test](https://github.com/fetch-laboratories/openttd-rust/pull/1420#issuecomment-8045660990) and the four failing checks (scenarios `generate-heightmap-and-cancellation` and `engines-types-definitions`, Python complexity, new residue), last round, preflight, `native` |
 | #1426 (#634 PR 5) | Build, CTest and ten scenarios passed; first review's fixes are in | Put the three defects back to prove the new tests, compile the consoles; base update after #1416 and #1420; re-check, preflight, `native` |
 | #1422 (#1394 PR 1a) | Build passed; the 17 direct cases match | Base update after #1418 and #1428; console adapters, the scenario, rewrite the PR body, first reviews |
-| #1433 (#1394 PR 1b), on #1422 | Unfinished; its C++ has not been compiled | Merge #1422's new head, compile the C++, write the tests and the scenario |
+| #1433 (#1394 PR 1b), on #1422 | Unfinished; its C++ has not been compiled | Compile the C++, write the tests and the scenario; take #1422 again only once it is queued ([taking a PR ahead](workflow.md#integration)) |
 | #1431 (#1395 PR 1) | Written; pixel tests pass; never built | Base update after #1418, then its first native build, scenarios, console adapters, first reviews |
 | #1432 (#1398), on #1418 | Unfinished; the Rust side does not compile yet | `cargo check`, then the C++ side, tests and scenarios |
 | #1424 (tools, #1411 items 8 and 9) | Reviews accepted | Any time: preflight when no port waits for a slot, `native`, queue |
