@@ -2667,7 +2667,7 @@ mod tests {
         data.extend(0x8000_1234_u32.to_le_bytes()); // townnameparts
         data.push(7); // grow_counter
         data.extend([0xEE; 7]); // sort_index, sign-coordinates, namewidth
-        data.extend(0x1205_u16.to_le_bytes()); // flags
+        data.extend(0x12FA_u16.to_le_bytes()); // flags
         data.extend([0xEE; 10]); // radius
         for company in 0..8_i16 {
             data.extend((company - 4).to_le_bytes()); // ratings
@@ -2716,7 +2716,7 @@ mod tests {
             // SAFETY: The loaded town, which nothing changes for the borrow.
             let t = unsafe { &*TOWN_POOL.get(TownID::from_base(5)) };
             assert_eq!((t.xy.base(), t.townnametype), (77, loaded_name));
-            assert_eq!((t.townnameparts, t.flags.base()), (0x8000_1234, 5));
+            assert_eq!((t.townnameparts, t.flags.base()), (0x8000_1234, 0xFA));
             assert_eq!(
                 (t.grow_counter, t.time_until_rebuild, t.growth_rate),
                 (7, 8, 9)

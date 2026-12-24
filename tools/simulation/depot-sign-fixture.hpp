@@ -9,6 +9,7 @@
 #include "depot_base.h"
 #include "signs_base.h"
 #ifdef WITH_RUST
+#include "rust/orders_ffi.h"
 inline auto FixtureDepots() { return _depot_pool.Iterate(); }
 inline auto FixtureSigns() { return _sign_pool.Iterate(); }
 inline size_t FixtureSignCount() { return _sign_pool.GetNumItems(); }
