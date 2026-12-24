@@ -298,7 +298,7 @@ static void Station602Crash(bool reload)
 	st->goods[0].status.Set(GoodsEntry::State::Acceptance); st->goods[0].rating = 200;
 	Backup<bool> sound(_settings_client.sound.disaster, true);
 	uint passengers = 0;
-	for (RoadVehicle *part = bus; part != nullptr; part = part->Next()) if (IsCargoInClass(FIXTURE_FIELD(part, cargo_type), CargoClass::Passengers)) passengers += part->cargo.TotalCount();
+	for (RoadVehicle *part = bus; part != nullptr; part = part->Next()) if (IsCargoInClass(FIXTURE_FIELD(part, cargo_type), CargoClass::Passengers)) passengers += FIXTURE_GET(part, Cargo, cargo).TotalCount();
 	StationNeed(bus->IsFrontEngine() && bus->Next() == nullptr && passengers == 20, __LINE__);
 	/* Original Vehicle::Crash samples all passengers once; RoadVehicle adds its driver. */
 	_station602_crash_rng = _random; _station602_crash_victims = _station602_crash_rng.Next(passengers + 1) + 1;

@@ -432,7 +432,7 @@
 
 	uint32_t amount = 0;
 	for (const Vehicle *v = ::Vehicle::Get(vehicle_id); v != nullptr; v = v->Next()) {
-		if (v->Record().cargo_type == cargo) amount += v->cargo.StoredCount();
+		if (v->Record().cargo_type == cargo) amount += v->GetCargo().StoredCount();
 	}
 
 	return amount;

@@ -19,7 +19,6 @@ static void VehicleMaintenanceBoundary()
 	static int company_shell;
 	auto &maintenance = _vehicle_maintenance_probe;
 	static OpenTTDVehicleResolverServices resolver{};
-	resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 7; };
 	/* Company 0 alone in the company pool: autorenew off, four months early. */
 	static OpenTTDCompanyRecord *owner = openttd_rust_company_record_new();
 	owner->shell = reinterpret_cast<Company *>(&company_shell);
@@ -45,7 +44,7 @@ static void VehicleMaintenanceBoundary()
 	record.age = 100;
 	record.max_age = 100;
 	auto *shell = &record;
-	openttd_rust_vehicle_decrease_value(shell, &base);
+	openttd_rust_vehicle_decrease_value(shell);
 	CHECK(openttd_rust_vehicle_needs_renew(shell, &base, owner, false));
 	CHECK(!openttd_rust_vehicle_needs_renew(shell, &base, owner, true));
 	CHECK(_vehicle_maintenance_details_dirty == 1 && record.value == -255);

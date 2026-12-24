@@ -252,16 +252,9 @@ impl GroupServices {
     }
 }
 
-/// The record of a live native vehicle shell, for callers that hold shells.
-#[expect(unsafe_code, reason = "wraps a live vehicle shell record")]
-pub(crate) fn record(w: &GroupServices, v: *mut ()) -> VehicleRef {
-    // SAFETY: Every caller passes a live shell of the serialized game state.
-    unsafe { VehicleRef::from_shell(v.cast(), w.vehicles) }
-}
-
 /// `Vehicle::Iterate()`.
 fn vehicles(w: &GroupServices) -> impl Iterator<Item = VehicleRef> + '_ {
-    crate::vehicle_base::vehicles(w.shared(), w.vehicles.newgrf())
+    crate::vehicle_base::vehicles(w.shared())
 }
 
 /// `VehicleListIdentifier(VL_GROUP_LIST, vtype, company).ToWindowNumber()`'s identifier.
@@ -936,7 +929,7 @@ fn add_vehicle_to_group(w: &GroupServices, v: VehicleRef, new_g: GroupID) {
         _ => crate::services_assert::not_reached(),
     }
 
-    let index = v.index(w.vehicles.newgrf());
+    let index = v.index();
     invalidate_window_data(
         WindowClass::WC_VEHICLE_VIEW,
         WindowNumber::from(index),
@@ -1040,13 +1033,12 @@ pub(crate) fn cmd_add_vehicle_group(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let newgrf = w.vehicles.newgrf();
         let pool = orders.scheduler().pool();
         for vc in &list {
             /* VehicleList is const but we need to modify the vehicle. */
             // `Vehicle::Get` of a listed vehicle: its slot holds it, as the original's
             // dereference of the result requires.
-            let Some(v) = crate::vehicle_base::get_asserted(&pool, vc.index(newgrf)) else {
+            let Some(v) = crate::vehicle_base::get_asserted(&pool, vc.index()) else {
                 crate::services_assert::not_reached()
             };
             add_vehicle_to_group(w, v, new_g);
@@ -1103,7 +1095,6 @@ pub(crate) fn cmd_add_shared_vehicle_group(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let newgrf = w.vehicles.newgrf();
         let shared = w.shared();
         /* Find the first front engine which belong to the group id_g
          * then add all shared vehicles of this front engine to the group id_g */
@@ -1117,7 +1108,7 @@ pub(crate) fn cmd_add_shared_vehicle_group(
                 let mut v2 = crate::orders::first_shared(v);
                 while let Some(u) = v2 {
                     if u.group_id() != id_g {
-                        let veh_id = u.index(newgrf);
+                        let veh_id = u.index();
                         crate::command::command_do_discard(shared, flags, |cost, flags| {
                             cmd_add_vehicle_group(
                                 w,
@@ -1170,7 +1161,6 @@ pub(crate) fn cmd_remove_all_vehicles_group(
     };
 
     if flags.test(DoCommandFlag::Execute) {
-        let newgrf = w.vehicles.newgrf();
         let shared = w.shared();
         /* Find each Vehicle that belongs to the group old_g and add it to the default group */
         for v in vehicles(w) {
@@ -1180,7 +1170,7 @@ pub(crate) fn cmd_remove_all_vehicles_group(
                 }
 
                 /* Add The Vehicle to the default group */
-                let veh_id = v.index(newgrf);
+                let veh_id = v.index();
                 crate::command::command_do_discard(shared, flags, |cost, flags| {
                     cmd_add_vehicle_group(
                         w,
@@ -1740,25 +1730,25 @@ pub extern "C" fn openttd_rust_fleet_engine_count(
 pub extern "C" fn openttd_rust_fleet_update_children() {
     update_group_children();
 }
-/// `GroupStatistics::CountVehicle` of the vehicle shell `v`.
+/// `GroupStatistics::CountVehicle` of the vehicle `v`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_count_vehicle(
     w: &'static GroupServices,
-    v: *mut (),
+    v: VehicleRef,
     delta: i32,
 ) {
-    count_vehicle(w, record(w, v), delta);
+    count_vehicle(w, v, delta);
 }
-/// `GroupStatistics::CountEngine` of the vehicle shell `v`.
+/// `GroupStatistics::CountEngine` of the vehicle `v`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_count_engine(
     w: &'static GroupServices,
-    v: *mut (),
+    v: VehicleRef,
     delta: i32,
 ) {
-    count_engine(w, record(w, v), delta);
+    count_engine(w, v, delta);
 }
 /// `GroupStatistics::UpdateAfterLoad`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

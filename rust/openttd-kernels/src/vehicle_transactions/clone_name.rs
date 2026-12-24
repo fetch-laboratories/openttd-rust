@@ -2,21 +2,22 @@
 //! Clone-name suffix policy with platform-long parsing.
 use super::CommonServices;
 use crate::services::ByteSpan;
+use crate::vehicle::VehicleRef;
 use std::ffi::c_long;
 use std::io::Write;
 /// `CloneVehicleName`: clone the custom name of a vehicle, adding or
 /// incrementing a number.
 ///
 /// # Safety
-/// Live source/destination shells and immutable services. Native parsing runs
+/// Live source/destination vehicles and immutable services. Native parsing runs
 /// the original `from_chars<long>`/assert protocol; no owner borrow spans it.
 pub(super) unsafe fn clone_name(
     s: &CommonServices,
     parse: extern "C" fn(ByteSpan) -> c_long,
-    source: *mut (),
-    destination: *mut (),
+    source: VehicleRef,
+    destination: VehicleRef,
 ) {
-    let name = (s.base.name)(source);
+    let name = source.name();
     let mut buf = Vec::new();
     /* Find the position of the first digit in the last group of digits. */
     let mut position = name.size;
@@ -60,14 +61,14 @@ pub(super) unsafe fn clone_name(
             width = usize::from(padding)
         )
         .expect("writing formatted bytes to Vec cannot fail");
-        // No reference to the name survives its observation or assignment callbacks.
+        // No reference to the name survives its observation or assignment.
         let proposed = ByteSpan {
             data: new_name.as_ptr(),
             size: new_name.len(),
         };
         /* Check the name is unique. */
         if unsafe { super::unique_name(s.base, proposed) } {
-            (s.base.set_name)(destination, proposed);
+            destination.set_name(proposed);
             break;
         }
         number = number.wrapping_add(1);

@@ -56,9 +56,6 @@ impl Services {
     fn commands(&self) -> &crate::station_cmd::CommandServicesTable {
         unsafe { &*(self.shared.station_commands)() }
     }
-    fn vehicle_resolver(&self) -> &crate::newgrf_vehicle::Services {
-        unsafe { &*((*self.commands().vehicle).newgrf)() }
-    }
     fn map_access(&self) -> TileTypeAccess {
         crate::map_func::World::new(self.shared).types
     }
@@ -526,12 +523,8 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         if front.is_null() {
             break;
         }
-        let vehicle = unsafe {
-            VehicleRef::from_shell(
-                crate::station_service::loading_vehicles_value(front),
-                visits.vehicles(),
-            )
-        };
+        let vehicle =
+            VehicleRef::of(unsafe { crate::station_service::loading_vehicles_value(front) });
         crate::vehicle::visits::leave_station(vehicle, visits);
     }
     let id = base_station_base::index(st);
@@ -591,10 +584,9 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         }
     }
     let vehicles = unsafe { &*c.vehicle };
-    let resolver = s.vehicle_resolver();
     let mut from = VehicleID::from_base(0);
     while let Some(v) = (s.shared.vehicle_next)(from.base()) {
-        from = VehicleID::from_base(v.index(resolver).base().wrapping_add(1));
+        from = VehicleID::from_base(v.index().base().wrapping_add(1));
         /* Forget about this station if this station is removed */
         if v.last_station_visited() == id {
             v.set_last_station_visited(StationID::Invalid);

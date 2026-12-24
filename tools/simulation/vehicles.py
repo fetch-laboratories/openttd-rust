@@ -146,7 +146,8 @@ def check(
             and final[COMMON + "value"] == 65280
         ):
             raise RuntimeError("maintenance age/value boundary was not reached")
-    required = ["outer_visits", "crossings", "observed_bytes", "scalar_read_bytes"]
+    # Only calls that return a value count in `observed_bytes`; an effect's scheduler makes none.
+    required = ["outer_visits", "crossings", "scalar_read_bytes"]
     # These existing inputs already require actual expiry in semantic state.
     # Require the surrounding production scheduler to observe Tick returning false.
     if (
@@ -158,6 +159,7 @@ def check(
         required += [
             "visits.road",
             "days",
+            "observed_bytes",
             "stations",
             "motion",
             "post_tick",

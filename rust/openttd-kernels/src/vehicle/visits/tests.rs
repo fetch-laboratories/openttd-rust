@@ -5,12 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Tests of the station and depot visits. Each fixture vehicle is a fresh record whose shell
-//! is the record itself, with its own orders and consist owners; the tables are leaked for
+//! Tests of the station and depot visits. Each fixture vehicle is a fresh record with no
+//! shell, with its own orders and consist owners; the tables are leaked for
 //! the test's thread, and the leaves record what the bodies ask of them.
 use super::*;
 use crate::cargo_payment::CARGO_PAYMENT_POOL;
-use crate::cargo_storage::VehicleCargoList;
 use crate::orders::Order;
 use crate::vehicle_base::VehicleRecord;
 use crate::window_func::testing::Effect as Window;
@@ -30,11 +29,11 @@ enum Call {
     /// `Engine::DetermineCapacity` reading the vehicle's cargo type, with the cargo type and
     /// subtype stored when it reads it.
     Capacity(u8, u8),
-    /// `HideFillingPercent`, with the trip occupancy stored when it runs.
+    /// `HideFillingPercent`, after the payment's deletion, with the trip occupancy stored when
+    /// it runs.
     HideFillingPercent(i8),
     /// `Vehicle::MarkDirty`, with the trip occupancy stored when it runs.
     MarkDirty(i8),
-    DeletePayment,
     /// `ShowCostOrIncomeAnimation`, with the vehicle's profit this year when it runs.
     CostAnimation(i32, i32, i32, i64, i64),
 }
@@ -43,7 +42,6 @@ enum Call {
 
 thread_local! {
     static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
-    static CARGO_LIST: Cell<*const VehicleCargoList> = const { Cell::new(std::ptr::null()) };
     /// The vehicle the last `vehicle` call made.
     static VEHICLE: Cell<*mut VehicleRecord> = const { Cell::new(std::ptr::null_mut()) };
     /// The engine pool, whose engine 0 the refit test's ship is of.
@@ -63,13 +61,6 @@ fn calls() -> Vec<Call> {
 }
 use crate::test_kit::leak;
 
-// The vehicle resolver's member readers.
-unsafe extern "C" fn index(_: *mut VehicleRecord) -> u32 {
-    INDEX
-}
-unsafe extern "C" fn cargo_owner(_: *mut VehicleRecord) -> *const VehicleCargoList {
-    CARGO_LIST.get()
-}
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     RESOLVER.get()
 }
@@ -123,6 +114,7 @@ extern "C" fn best_fitting_sub_type(v: VehicleRef, _: VehicleRef, cargo: CargoTy
 
 // The visit table's slot.
 extern "C" fn hide_filling_percent(v: VehicleRef) {
+    assert!(v.cargo_payment().is_null(), "the payment is deleted first");
     record(Call::HideFillingPercent(trip_occupancy(v)));
 }
 
@@ -167,7 +159,7 @@ fn visits(
             .with_pool(ENGINES.with_borrow(crate::test_kit::TestEngines::slot)),
     );
     let resolver = leak(
-        crate::newgrf_vehicle::test_table_with_members(index, cargo_owner)
+        crate::newgrf_vehicle::TEST_TABLE
             .with_capabilities(resolver_capabilities)
             .with_sprite_groups(no_callback_table),
     );
@@ -230,7 +222,7 @@ fn vehicle(kind: VehicleType, owner: crate::company_type::CompanyID, current: Or
     let record = crate::vehicle_base::VehicleRecord::new(std::ptr::null_mut(), kind);
     // SAFETY: The fresh record, which the test owns.
     unsafe {
-        (*record).shell = record.cast();
+        (*record).index = VehicleID::from_base(INDEX);
         (*record).owner = owner;
         (*record).tile = crate::tile_type::TileIndex::from_base(0x0123);
         (*record).x_pos = 21;
@@ -399,9 +391,6 @@ fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
         return;
     }
     let s = visits(|_, _, _| {});
-    CARGO_LIST.set(crate::cargo_storage::VehicleCargoList::of(Box::into_raw(
-        Box::new(crate::cargo_storage::CargoList::new(true)),
-    )));
     // A part without capacity: the colour loop reads no station.
     let v = vehicle(
         VehicleType::VEH_SHIP,
@@ -421,21 +410,6 @@ fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
 /// `trip_occupancy`: 200 cargo in a capacity of 100 is 200%, stored as -56.
 #[test]
 fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
-    extern "C" fn get_payment(_: VehicleRef) -> *mut CargoPayment {
-        PAYMENT.get()
-    }
-    /// The store by which the deleted payment clears its front's link.
-    extern "C" fn set_payment(front: *mut VehicleRecord, payment: *mut CargoPayment) {
-        assert_eq!(front, VEHICLE.get());
-        assert!(payment.is_null());
-        PAYMENT.set(payment);
-        record(Call::DeletePayment);
-    }
-    #[cfg(test)]
-    thread_local! {
-        /// The vehicle's `cargo_payment`.
-        static PAYMENT: Cell<*mut CargoPayment> = const { Cell::new(std::ptr::null_mut()) };
-    }
     let _lock = crate::town::tests::GLOBAL_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -443,18 +417,10 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
         (shared.station_pool, _) =
             crate::test_kit::TestStations::one(StationID::from_base(5), |_| ());
         loading.cargo = leak(crate::cargo_storage::Services {
-            payment: leak(crate::cargo_payment::Services {
-                set_payment,
-                ..crate::test_tables::CARGO
-            }),
+            payment: &crate::test_tables::CARGO,
             ..crate::test_tables::CARGO_STORAGE
         });
-        loading.get_payment = get_payment;
     });
-    let list = Box::into_raw(Box::new(crate::cargo_storage::CargoList::new(true)));
-    // SAFETY: The fresh list; the test owns it.
-    unsafe { (*list).fields.count = 200 };
-    CARGO_LIST.set(crate::cargo_storage::VehicleCargoList::of(list));
     // No loading and no unloading: no link refresh, no last loading station.
     let v = vehicle(
         VehicleType::VEH_SHIP,
@@ -463,19 +429,21 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
     );
     v.set_last_station_visited(StationID::from_base(5));
     v.set_cargo_cap(100);
+    // SAFETY: The vehicle's own list, a transparent `CargoList`.
+    unsafe {
+        (*v.cargo().cast::<crate::cargo_storage::CargoList>())
+            .fields
+            .count = 200;
+    }
     assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-    PAYMENT.set(CargoPayment::create(&crate::test_tables::SHARED, v));
+    v.set_cargo_payment(CargoPayment::create(&crate::test_tables::SHARED, v));
     calls();
 
     leave_station(v, s);
     assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
     assert_eq!(
         calls(),
-        [
-            Call::DeletePayment,
-            Call::HideFillingPercent(0),
-            Call::MarkDirty(-56),
-        ]
+        [Call::HideFillingPercent(0), Call::MarkDirty(-56),]
     );
     assert!(v.current_order().is_type(OrderType::OT_LEAVESTATION));
 }

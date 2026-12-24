@@ -67,8 +67,7 @@ crate::abi::shared_records! {
     }
 }
 
-/// The vehicle resolver table, which C++ fills. Each member reader is the one binding of a
-/// member of the C++ shell; Rust reads it through `VehicleRef`'s or `train::Handle`'s reader.
+/// The vehicle resolver table, which C++ fills.
 #[repr(C)]
 pub struct Services {
     /// The aircraft table. C++ fills it at first use, since static initialisation order does
@@ -76,13 +75,8 @@ pub struct Services {
     aircraft: unsafe extern "C" fn() -> *const crate::aircraft::Leaves,
     /// The engine table.
     pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    /// `Vehicle::cargo`, the list the shell stores.
-    pub(crate) cargo:
-        unsafe extern "C" fn(*mut VehicleRecord) -> *const crate::cargo_storage::VehicleCargoList,
     /// The cargo storage table. C++ fills it at first use, as `aircraft`.
     pub(crate) cargo_storage: unsafe extern "C" fn() -> *const crate::cargo_storage::Services,
-    /// `Vehicle::index`.
-    pub(crate) index: unsafe extern "C" fn(*mut VehicleRecord) -> u32,
     /// The shared table.
     pub(crate) shared: &'static crate::services::Services,
     /// The vehicle table.
@@ -1390,8 +1384,8 @@ unsafe fn vehicle_get_variable(
         0x01 => return map_old_sub_type(v),
         0x02 => {} // not implemented
         0x03 => {} // not implemented
-        0x04 => return v.index(s).base(),
-        0x05 => return gb(v.index(s).base(), 8, 8),
+        0x04 => return v.index().base(),
+        0x05 => return gb(v.index().base(), 8, 8),
         0x06 => {} // not implemented
         0x07 => {} // not implemented
         0x08 => {} // not implemented
@@ -1514,24 +1508,24 @@ unsafe fn vehicle_get_variable(
         0x39 => return u32::from(v.cargo_type().base()),
         0x3A => return u32::from(v.cargo_cap()),
         0x3B => return gb(u32::from(v.cargo_cap()), 8, 8),
-        // SAFETY: The shell's live list.
+        // SAFETY: The record's live list.
         0x3C => {
             return u32::from(clamp_to_u16(i64::from(unsafe {
-                (*v.cargo(s)).stored_count()
+                (*v.cargo()).stored_count()
             })));
         }
         0x3D => {
             // SAFETY: As 0x3C.
-            let count = unsafe { (*v.cargo(s)).stored_count() };
+            let count = unsafe { (*v.cargo()).stored_count() };
             return gb(u32::from(clamp_to_u16(i64::from(count))), 8, 8);
         }
         0x3E => {
             // SAFETY: As 0x3C.
-            return u32::from(unsafe { (*v.cargo(s)).get_first_station() }.base());
+            return u32::from(unsafe { (*v.cargo()).get_first_station() }.base());
         }
         0x3F => {
             // SAFETY: As 0x3C.
-            let periods = unsafe { (*v.cargo(s)).periods_in_transit() };
+            let periods = unsafe { (*v.cargo()).periods_in_transit() };
             return u32::from(clamp_to_u8(i64::from(periods)));
         }
         0x40 => return u32::from(clamp_to_u16(i64::from(v.age().base()))),
@@ -1608,7 +1602,7 @@ unsafe fn vehicle_get_variable(
         0x5A => {
             return match v.next() {
                 None => VehicleID::Invalid,
-                Some(next) => next.index(s),
+                Some(next) => next.index(),
             }
             .base();
         }
@@ -1675,8 +1669,8 @@ unsafe fn vehicle_get_variable(
                 0x75 => return gb(v.gcache().cached_power(), 8, 24),
                 0x76 => return gb(v.gcache().cached_power(), 16, 16),
                 0x77 => return gb(v.gcache().cached_power(), 24, 8),
-                0x7C => return v.first().index(s).base(),
-                0x7D => return gb(v.first().index(s).base(), 8, 8),
+                0x7C => return v.first().index().base(),
+                0x7D => return gb(v.first().index().base(), 8, 8),
                 0x7F => return 0, // Used for vehicle reversing hack in TTDP
                 _ => {}
             }
@@ -1711,7 +1705,7 @@ unsafe fn vehicle_get_variable(
         VehicleType::VEH_AIRCRAFT => {
             // `Aircraft::From(v)`.
             native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT);
-            let a = crate::aircraft::Vehicle::without_index(v);
+            let a = crate::aircraft::Vehicle::of(v);
             match variable.wrapping_sub(0x80) {
                 0x62 => return u32::from(map_aircraft_movement_state(s, v).0), // Current movement state
                 0x63 => return u32::from(a.targetairport().base()), // Airport to which the action refers
@@ -2000,7 +1994,6 @@ impl VehicleResolverObject {
     reason = "static_cast<uint>(group.loaded.size()) and static_cast<uint>(group.loading.size()) keep the original's conversions"
 )]
 pub(crate) unsafe fn resolve_real(
-    s: &Services,
     self_scope: *const VehicleScopeResolver,
     group: *const SpriteGroup,
 ) -> *const SpriteGroup {
@@ -2035,8 +2028,8 @@ pub(crate) unsafe fn resolve_real(
         return ptr::null();
     }
 
-    // SAFETY: The shell's live list.
-    let stored = unsafe { (*v.cargo(s)).stored_count() };
+    // SAFETY: The record's live list.
+    let stored = unsafe { (*v.cargo()).stored_count() };
     let mut set = stored.wrapping_mul(totalsets) / u32::from(std::cmp::max(1, v.cargo_cap()));
     set = std::cmp::min(set, totalsets - 1);
 
@@ -2750,9 +2743,7 @@ crate::abi::layouts! {
     "OpenTTDVehicleResolverServices" ["vehicle_resolver"] => Services {
         aircraft,
         capabilities,
-        cargo,
         cargo_storage,
-        index,
         shared,
         vehicle,
     };
@@ -2761,13 +2752,11 @@ crate::abi::layouts! {
 /// Test-only table with every leaf unreachable; its private fields keep it in this module.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = {
-    use crate::test_tables::{unreachable0, unreachable1};
+    use crate::test_tables::unreachable0;
     Services {
         aircraft: unreachable0,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
-        cargo: unreachable1,
         cargo_storage: unreachable0,
-        index: unreachable1,
         shared: &crate::test_tables::SHARED,
         vehicle: &crate::test_tables::VEHICLE,
     }
@@ -2792,14 +2781,8 @@ macro_rules! test_leaves {
 test_leaves! {
     /// The engine table.
     with_capabilities: capabilities: &'static crate::engine_capabilities::Services;
-    /// `Vehicle::cargo`.
-    with_cargo: cargo: unsafe extern "C" fn(
-        *mut VehicleRecord,
-    ) -> *const crate::cargo_storage::VehicleCargoList;
     /// The cargo storage table.
     with_cargo_storage: cargo_storage: unsafe extern "C" fn() -> *const crate::cargo_storage::Services;
-    /// `Vehicle::index`.
-    with_index: index: unsafe extern "C" fn(*mut VehicleRecord) -> u32;
     /// The shared table.
     with_shared: shared: &'static crate::services::Services;
 }
@@ -2825,22 +2808,6 @@ impl Services {
             &crate::newgrf_spritegroup::TEST_TABLE
         }
         self.with_sprite_groups(sprite_groups)
-    }
-}
-
-/// `TEST_TABLE` with the vehicle member readers `index` and `cargo`, for tests outside this
-/// module.
-#[cfg(test)]
-pub(crate) const fn test_table_with_members(
-    index: unsafe extern "C" fn(*mut VehicleRecord) -> u32,
-    cargo: unsafe extern "C" fn(
-        *mut VehicleRecord,
-    ) -> *const crate::cargo_storage::VehicleCargoList,
-) -> Services {
-    Services {
-        cargo,
-        index,
-        ..TEST_TABLE
     }
 }
 

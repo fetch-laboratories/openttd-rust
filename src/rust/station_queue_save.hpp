@@ -22,14 +22,18 @@ class RustStationLoadingQueueSaveScope {
 	inline static RustStationLoadingQueueSaveScope *current = nullptr;
 	RustStationLoadingQueueSaveScope *previous;
 	RustStationLoadingQueue *queue;
-	std::list<void *> vehicles;
+	std::list<void *> vehicles; ///< The raw entries: records, or reference numbers until the pointers are fixed.
 	bool write;
 	bool accessed = false;
 
 public:
 	RustStationLoadingQueueSaveScope(RustStationLoadingQueue *queue, bool write) : previous(current), queue(queue), write(write)
 	{
-		if (queue != nullptr) for (Vehicle *vehicle : *queue) this->vehicles.push_back(vehicle);
+		if (queue != nullptr) {
+			for (auto *node = openttd_rust_station_queue_first(queue->state); node != nullptr; node = openttd_rust_station_queue_next(queue->state, node)) {
+				this->vehicles.push_back(openttd_rust_station_queue_value(node));
+			}
+		}
 		current = this;
 	}
 	RustStationLoadingQueueSaveScope(const RustStationLoadingQueueSaveScope &) = delete;
@@ -38,7 +42,7 @@ public:
 	{
 		if (this->write && this->accessed) {
 			this->queue->clear();
-			for (void *vehicle : this->vehicles) this->queue->push_back(static_cast<Vehicle *>(vehicle));
+			for (void *vehicle : this->vehicles) openttd_rust_station_queue_push(this->queue->state, static_cast<OpenTTDVehicle *>(vehicle));
 		}
 		current = this->previous;
 	}

@@ -3,7 +3,7 @@
 
 /* Original `CmdBuildRailWagon` statements from the allocation through the sprite
  * cache, in source order; Rust draws the random bits that follow. */
-static void *RailNewWagon(uint32_t tile_index, const OpenTTDEngine *engine) noexcept
+static OpenTTDVehicle *RailNewWagon(uint32_t tile_index, const OpenTTDEngine *engine) noexcept
 {
 	const Engine *e = EngineOf(engine);
 	const RailVehicleInfo *rvi = &e->VehInfo<RailVehicleInfo>();
@@ -45,10 +45,10 @@ static void *RailNewWagon(uint32_t tile_index, const OpenTTDEngine *engine) noex
 	v->SetDateOfLastServiceNewGRF(TimerGameCalendar::date);
 	v->SetBuildYear(TimerGameCalendar::year);
 	RustWriteVehicleSpriteSequence(v, SPR_IMG_QUERY);
-	return v;
+	return v->record;
 }
 /* Original `CmdBuildRailVehicle` statements through the sprite cache. */
-static void *RailNewEngine(uint32_t tile_index, const OpenTTDEngine *engine) noexcept
+static OpenTTDVehicle *RailNewEngine(uint32_t tile_index, const OpenTTDEngine *engine) noexcept
 {
 	const Engine *e = EngineOf(engine);
 	const RailVehicleInfo *rvi = &e->VehInfo<RailVehicleInfo>();
@@ -79,13 +79,13 @@ static void *RailNewEngine(uint32_t tile_index, const OpenTTDEngine *engine) noe
 
 	v->Record().reliability = e->Record().reliability;
 	v->Record().reliability_spd_dec = e->Record().reliability_spd_dec;
-	return v;
+	return v->record;
 }
 /* Original `AddRearEngineToMultiheadedTrain` statements through the sprite cache,
  * including the front's `Money` value halving. */
-static void *RailNewRear(void *front) noexcept
+static OpenTTDVehicle *RailNewRear(OpenTTDVehicle *front) noexcept
 {
-	Train *v = static_cast<Train *>(front);
+	Train *v = static_cast<Train *>(VehicleOf(front));
 	Train *u = new Train();
 	v->SetValue(v->GetValue() >> 1);
 	u->SetValue(v->GetValue());
@@ -109,7 +109,7 @@ static void *RailNewRear(void *front) noexcept
 	u->SetDateOfLastServiceNewGRF(v->GetDateOfLastServiceNewGRF());
 	u->SetBuildYear(v->GetBuildYear());
 	RustWriteVehicleSpriteSequence(u, SPR_IMG_QUERY);
-	return u;
+	return u->record;
 }
 static void RailCompanyDirty() noexcept { SetWindowDirty(WC_COMPANY, OpenTTDCurrentCompany()); }
 static void RailDepotChanged(uint32_t tile) noexcept
@@ -120,7 +120,6 @@ static void RailDepotChanged(uint32_t tile) noexcept
 const OpenTTDRailConstructionServices &GetRustRailConstructionServices() noexcept
 {
 	static const OpenTTDRailConstructionServices services{
-		.train_if_valid = RustTrainGetIfValid,
 		.new_wagon = RailNewWagon,
 		.new_engine = RailNewEngine,
 		.new_rear = RailNewRear,

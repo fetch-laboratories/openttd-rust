@@ -18,7 +18,6 @@ struct OpenTTDVehicleServices;
 struct OpenTTDVehicle;
 extern "C" {
 #endif
-typedef struct EffectVehicle OpenTTDEffectVehicle;
 struct OpenTTDEffectAllocation { OpenTTDVehicle *record; OpenTTDEffectState *owner; };
 struct OpenTTDEffectCreationServices {
 	OpenTTDEffectAllocation (*allocate)() noexcept OPENTTD_SERVICE_DEFAULT(allocate);
@@ -27,9 +26,9 @@ struct OpenTTDEffectCreationServices {
 };
 const OpenTTDEffectCreationServices *GetRustEffectCreationServices() noexcept;
 const OpenTTDEffectCreationServices *openttd_rust_effect_bind(const OpenTTDEffectCreationServices *);
-OpenTTDEffectVehicle *openttd_rust_effect_create(int32_t, int32_t, int32_t, uint8_t);
-OpenTTDEffectVehicle *openttd_rust_effect_create_above(int32_t, int32_t, int32_t, uint8_t);
-OpenTTDEffectVehicle *openttd_rust_effect_create_rel(const OpenTTDVehicle *, int32_t, int32_t, int32_t, uint8_t);
+OpenTTDVehicle *openttd_rust_effect_create(int32_t, int32_t, int32_t, uint8_t);
+OpenTTDVehicle *openttd_rust_effect_create_above(int32_t, int32_t, int32_t, uint8_t);
+OpenTTDVehicle *openttd_rust_effect_create_rel(const OpenTTDVehicle *, int32_t, int32_t, int32_t, uint8_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_effect_run(OpenTTDEffectState *, OpenTTDVehicle *record, const OpenTTDVehicleServices *, const OpenTTDSharedServices *);
 #ifdef __cplusplus
 }

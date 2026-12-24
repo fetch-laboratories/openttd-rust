@@ -27,7 +27,7 @@ static CARGOPAYMENT_DESC: [SaveLoad; 4] = [
     sle_ref(
         b"front",
         offset_of!(CargoPayment, front),
-        SLRefType::REF_VEHICLE_RECORD,
+        SLRefType::REF_VEHICLE,
     ),
     sle_var(
         b"route_profit",
