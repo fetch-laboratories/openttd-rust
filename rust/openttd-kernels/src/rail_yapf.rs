@@ -1220,7 +1220,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             }
 
             /* Green path signal opposing the path? Turn to red. */
-            if (self.pbs.0.has_pbs)(tile.base(), rev_td.to_underlying())
+            if self.world.has_pbs_signal_on_trackdir(tile, rev_td)
                 && self.world.get_signal_state_by_trackdir(tile, rev_td)
                     == SignalState::SIGNAL_STATE_GREEN
             {
@@ -1272,9 +1272,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
     }
     /// `SetSignalStateByTrackdir`.
     fn set_signal_state_by_trackdir(&self, tile: TileIndex, td: Trackdir, state: SignalState) {
-        // SAFETY: The PBS table names the process-lifetime rail map table.
-        let rail = unsafe { &*self.pbs.0.rail };
-        (rail.set_signal_state)(tile.base(), td.to_underlying(), state.to_underlying());
+        self.world.set_signal_state_by_trackdir(tile, td, state);
     }
     /// `SetReservationTarget`: set the target to where the reservation should be extended.
     #[inline]
@@ -1825,7 +1823,9 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                 }
 
                 if T::DO_TRACK_MASKING
-                    && !(self.pbs.0.blocking)(cur.tile.base(), cur.td.to_underlying())
+                    && !self
+                        .world
+                        .has_oneway_signal_blocking_trackdir(cur.tile, cur.td)
                 {
                     end_segment_reason.set(EndSegmentReason::SafeTile);
                 }
@@ -2720,7 +2720,6 @@ mod tests {
     use crate::services::{ByteSpan, Services};
     use crate::settings_type::SettingAddresses;
     use crate::signal_type::SignalType;
-    use crate::test_tables::{unreachable0, unreachable1, unreachable2};
     use crate::tile_type::{TileIndex, TileType};
     use crate::track_type::{Track, TrackBits, Trackdir, TrackdirBits};
     use crate::transport_type::TransportType;
@@ -2743,9 +2742,6 @@ mod tests {
     }
     extern "C" fn pbs_services(_: *const Services) -> *const PbsServices {
         PBS.get()
-    }
-    extern "C" fn reserved_x(_: u32) -> TrackBits {
-        TrackBits::TRACK_BIT_X
     }
 
     /// One distinct value per setting the search reads, so that two swapped
@@ -2880,10 +2876,6 @@ mod tests {
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));
-        let rail = Box::leak(Box::new(crate::services::RailMapServices {
-            rail_reservation: reserved_x,
-            ..crate::test_tables::RAIL_MAP
-        }));
         let s: &'static Services = Box::leak(Box::new(Services {
             movement,
             settings: Box::leak(Box::new(catalog())),
@@ -2893,18 +2885,8 @@ mod tests {
         movement.shared = s;
         PBS.set(Box::leak(Box::new(PbsServices {
             shared: s,
-            rail,
-            train: ptr::null(),
-            depot_bits: unreachable1,
-            try_track: unreachable2,
-            unreserve_track: unreachable2,
-            show_reservation: unreachable0,
-            read_train_on_res: unreachable1,
-            write_train_on_res: unreachable2,
             assertions: true,
-            rail90: crate::test_tables::unreachable3,
-            blocking: unreachable2,
-            has_pbs: unreachable2,
+            ..crate::test_tables::PBS
         })));
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
@@ -3020,11 +3002,13 @@ mod tests {
 
         // `ReservationCost`: a reserved X track, crossed diagonally and by a
         // corner, then a reserved rail station tile.
-        f.tile(
+        let tile = f.tile(
             300,
             TileType::MP_RAILWAY,
             TrackBits::TRACK_BIT_X.to_underlying(),
         );
+        // SAFETY: Tile 300 is on the fixture's map.
+        unsafe { (*tile).m2 = u16::from(Track::TRACK_X.to_underlying() + 1) << 8 };
         let n = node(&mut pf, TileIndex::from_base(300), x_ne);
         assert_eq!(
             pf.reservation_cost(&n, TileIndex::from_base(300), x_ne, 2),
@@ -3511,15 +3495,18 @@ mod tests {
         kind: u8,
         layout: Layout,
     }
-    /// The native namespace's three map switches, each used alone.
-    #[derive(Clone, Copy, PartialEq, Eq)]
+    /// The native namespace's three map switches and a reservation, each used alone.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Layout {
         /// Plain rail with every track.
         Plain,
         /// `hill`: start - 2 rises to the north-east.
         Hill,
-        /// `rollback`: green path signals against the path, and a failed try.
+        /// `rollback`: green path signals against the path, and a failed try on start - 1,
+        /// whose `TRACK_Y` is reserved.
         Rollback,
+        /// start - 1 has its `TRACK_Y` reserved, which conflicts with each way onto the tile.
+        Reserved,
         /// `follow_fail`: start - 1 has no track.
         FollowFail,
     }
@@ -3558,50 +3545,47 @@ mod tests {
     const PROBE_START: u32 = 32 + 32 * 128;
 
     thread_local! {
-        static PROBE_ROLLBACK: Cell<bool> = const { Cell::new(false) };
-        /// The probe's observation points: `r` for a reservation read and `s`
-        /// for a rail type speed limit read.
-        static PROBE_READS: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
-        /// `(start - tile) << 12 | td << 4 | op` for each reservation or signal
-        /// write: op 1 try, 2 unreserve, 5 red, 6 green.
-        static PROBE_WRITES: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+        /// The number of rail type speed limit reads.
+        static PROBE_SPEED_READS: Cell<u32> = const { Cell::new(0) };
+        /// Each `MarkTileDirtyByTile`: the marked tile's distance from the start, with
+        /// [`probe_line`] at the call.
+        static PROBE_MARKS: std::cell::RefCell<Vec<(u32, String)>> = const { std::cell::RefCell::new(Vec::new()) };
     }
-    fn probe_write(tile: u32, td: u8, op: u32) -> bool {
-        let tile = PROBE_START - tile;
-        PROBE_WRITES.with_borrow_mut(|w| w.push((tile << 12) | (u32::from(td) << 4) | op));
-        !(PROBE_ROLLBACK.get() && tile == 1 && op == 1)
-    }
-    extern "C" fn probe_reservation(_: u32) -> TrackBits {
-        PROBE_READS.with_borrow_mut(|r| r.push('r'));
-        TrackBits::TRACK_BIT_NONE
-    }
-    extern "C" fn probe_speed(_: *const crate::rail::RailTypeInfo) -> u16 {
-        PROBE_READS.with_borrow_mut(|r| r.push('s'));
-        0
-    }
-    extern "C" fn probe_try_track(tile: u32, track: u8) -> bool {
-        probe_write(tile, track, 1)
-    }
-    extern "C" fn probe_unreserve(tile: u32, track: u8) {
-        probe_write(tile, track, 2);
-    }
-    extern "C" fn probe_signal(tile: u32, td: u8, value: u8) {
-        probe_write(tile, td, if value != 0 { 6 } else { 5 });
-    }
-    extern "C" fn probe_not_blocking(_: u32, _: u8) -> bool {
-        false
-    }
-    /// `HasPbsSignalOnTrackdir` over the probe's map.
+    /// The three tiles ahead of the start: each one's reserved track (`X`, `Y` or `-`), then
+    /// its signal along `TRACKDIR_X_SW`, `g`reen, `r`ed or none (`.`).
     #[expect(unsafe_code, reason = "reads the probing test's live PBS table")]
-    extern "C" fn probe_has_pbs(tile: u32, td: u8) -> bool {
+    fn probe_line() -> String {
         // SAFETY: The probing test keeps its tables live for the search.
         let w = crate::map_func::World::new(unsafe { &*(*PBS.get()).shared });
-        let (tile, td) = (TileIndex::from_base(tile), Trackdir::from_underlying(td));
-        w.is_tile_type(tile, TileType::MP_RAILWAY)
-            && w.has_signal_on_trackdir(tile, td)
-            && crate::rail_map::is_pbs_signal(
-                w.get_signal_type(tile, crate::track_func::trackdir_to_track(td)),
-            )
+        (1..=3)
+            .map(|distance| {
+                let tile = TileIndex::from_base(PROBE_START - distance);
+                let track = match w.get_rail_reservation_track_bits(tile) {
+                    TrackBits::TRACK_BIT_NONE => '-',
+                    TrackBits::TRACK_BIT_X => 'X',
+                    TrackBits::TRACK_BIT_Y => 'Y',
+                    other => panic!("unexpected reservation {}", other.to_underlying()),
+                };
+                let signal = if !w.has_signals(tile) {
+                    '.'
+                } else if w.get_signal_state_by_trackdir(tile, Trackdir::TRACKDIR_X_SW)
+                    == crate::signal_type::SignalState::SIGNAL_STATE_GREEN
+                {
+                    'g'
+                } else {
+                    'r'
+                };
+                format!("{track}{signal}")
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+    extern "C" fn probe_mark(tile: u32) {
+        PROBE_MARKS.with_borrow_mut(|m| m.push((PROBE_START - tile, probe_line())));
+    }
+    extern "C" fn probe_speed(_: *const crate::rail::RailTypeInfo) -> u16 {
+        PROBE_SPEED_READS.set(PROBE_SPEED_READS.get() + 1);
+        0
     }
     extern "C" fn probe_rail90(_: u8, _: u8, def: bool) -> bool {
         def
@@ -3652,6 +3636,12 @@ mod tests {
                 map.set_m2(t, u16::from(SignalType::SIGTYPE_PBS.to_underlying()));
             }
         }
+        if matches!(p.layout, Layout::Rollback | Layout::Reserved) {
+            crate::map_func::World::new(map.shared()).set_track_reservation(
+                TileIndex::from_base(PROBE_START - 1),
+                TrackBits::TRACK_BIT_Y,
+            );
+        }
         map
     }
     /// The probe's settings catalog and recording service tables, leaked.
@@ -3697,16 +3687,11 @@ mod tests {
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));
-        let rail = Box::leak(Box::new(crate::services::RailMapServices {
-            rail_reservation: probe_reservation,
-            set_signal_state: probe_signal,
-            ..crate::test_tables::RAIL_MAP
-        }));
         let s: &'static Services = Box::leak(Box::new(Services {
             movement,
             settings: Box::leak(Box::new(settings)),
             pbs_services,
-            mark_dirty: crate::test_tables::noop1,
+            mark_dirty: probe_mark,
             rail_type_info: probe_rail_type_info,
             rail_type_compatible_railtypes: probe_compatible,
             rail_type_max_speed: probe_speed,
@@ -3715,14 +3700,9 @@ mod tests {
         movement.shared = s;
         PBS.set(Box::leak(Box::new(PbsServices {
             shared: s,
-            rail,
             train: &crate::test_tables::TRAIN_LEAVES,
-            try_track: probe_try_track,
-            unreserve_track: probe_unreserve,
-            show_reservation: crate::test_tables::const_false0,
+            show_reservation: crate::test_tables::const_true0,
             rail90: probe_rail90,
-            blocking: probe_not_blocking,
-            has_pbs: probe_has_pbs,
             ..crate::test_tables::PBS
         })));
         s
@@ -3783,9 +3763,8 @@ mod tests {
             witness::RAIL_SIGNALS_RED,
             witness::RAIL_SIGNALS_RESTORED,
         ];
-        PROBE_READS.with_borrow_mut(String::clear);
-        PROBE_WRITES.with_borrow_mut(Vec::clear);
-        PROBE_ROLLBACK.set(p.layout == Layout::Rollback);
+        PROBE_SPEED_READS.set(0);
+        PROBE_MARKS.with_borrow_mut(Vec::clear);
         let map = probe_map(p);
         let s = probe_services(p);
         let v = probe_train(p);
@@ -3918,12 +3897,13 @@ mod tests {
         invalidate();
     }
 
-    /// Rollback restores the opposing green path signals it set red, in
-    /// insertion order. The real rail corpus reaches rollback but no opposing
-    /// green PBS signal; the scalar graph exposes the ordered red, unreserve and
-    /// green writes.
+    /// Rollback restores the opposing green path signals it set red, after it has
+    /// lifted every reservation it made. The real rail corpus reaches rollback but no
+    /// opposing green PBS signal; the scalar graph exposes the ordered red and
+    /// unreserve writes. Each reservation attempt and release marks its tile before
+    /// the write, and each signal turned red marks its tile after the write.
     #[test]
-    fn opposing_pbs_signals_are_restored_in_insertion_order_on_rollback() {
+    fn opposing_pbs_signals_are_restored_on_rollback() {
         let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         invalidate();
         let r = probe(Probe {
@@ -3934,10 +3914,21 @@ mod tests {
             ..Probe::new(3, 0)
         });
         assert!(r.found);
+        let marks = PROBE_MARKS.take();
+        let marks: Vec<_> = marks
+            .iter()
+            .map(|(tile, line)| (*tile, line.as_str()))
+            .collect();
         assert_eq!(
-            PROBE_WRITES.take(),
+            marks,
             [
-                0x3001, 0x3085, 0x2001, 0x2085, 0x1001, 0x3002, 0x2002, 0x3086, 0x2086
+                (3, "Yg -g -g"), // reserve
+                (3, "Yg -g Xr"), // signal turned red
+                (2, "Yg -g Xr"), // reserve
+                (2, "Yg Xr Xr"), // signal turned red
+                (1, "Yg Xr Xr"), // failed reservation
+                (3, "Yg Xr Xr"), // unreserve
+                (2, "Yg Xr -r"), // unreserve; both signals are still red
             ]
         );
         assert_eq!(r.red, 2);
@@ -3945,58 +3936,41 @@ mod tests {
         invalidate();
     }
 
-    /// `Follow`, then the optional masking, then the speed limits: the order of
-    /// the reservation (`r`) and speed limit (`s`) reads of `ChooseRailTrack`
-    /// and of `FindNearestSafeTile`, with and without a failed follow.
+    /// `Follow`, then the optional masking, then the speed limits: the speed limit reads of
+    /// `ChooseRailTrack` and of `FindNearestSafeTile`, with and without a failed follow, and
+    /// with a reservation that leaves the search no way on. Only the safe tile search masks
+    /// reserved tracks, and it reads no speed limit for a trackdir it masked.
     #[test]
     fn follow_then_optional_masking_then_speed_limits() {
         let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
-        for fail in [false, true] {
-            for kind in [0, 3] {
-                invalidate();
-                // The native case kept the goal of the case before it, 3.
-                let r = probe(Probe {
-                    kind,
-                    layout: if fail {
-                        Layout::FollowFail
-                    } else {
-                        Layout::Plain
-                    },
-                    ..Probe::new(3, 1)
-                });
-                // After FindPath, SetReservationTarget's safe-position probes
-                // read neither a reservation nor a speed limit in these cases,
-                // and no reservation is made: every read is the search's.
-                let reads = PROBE_READS.take();
-                let at = format!("kind {kind} fail {fail} reads {reads}");
-                if kind == 3 && fail {
-                    // With the concrete missing track, the original safe-tile
-                    // search accepts its free line-end origin before calling
-                    // PfFollowNode.
-                    assert!(r.found, "{at}");
-                    assert!(!reads.contains('s'), "{at}");
-                    continue;
-                }
-                // ChooseRailTrack obtains its origin through FollowTrainReservation.
-                let mut expected = String::from(if kind == 0 { "r" } else { "" });
-                // With fail, one failed search-node follow adds no child
-                // segment, so no PfCalcCost reads a speed limit.
-                if !fail {
-                    // max_nodes=1 expands two search nodes, each with three
-                    // reachable child trackdirs. Only the safe tile search's
-                    // PfFollowNode masks reserved tracks; each child's
-                    // PfCalcCost reads the speed limit of the tile it was
-                    // followed from once, inside the look-ahead radius, and its
-                    // segment ends at the next choice without another read.
-                    for _ in 0..2 {
-                        if kind == 3 {
-                            expected.push('r');
-                        }
-                        expected.push_str("sss");
-                    }
-                }
-                assert_eq!(reads, expected, "{at}");
+        for (layout, kind, expected) in [
+            // max_nodes=1 expands two search nodes, each with three reachable child
+            // trackdirs. Each child's PfCalcCost reads the speed limit of the tile it was
+            // followed from once, inside the look-ahead radius, and its segment ends at the
+            // next choice without another read.
+            (Layout::Plain, 0, 6),
+            (Layout::Plain, 3, 6),
+            (Layout::Reserved, 0, 6),
+            // PfFollowNode masks every child before any PfCalcCost.
+            (Layout::Reserved, 3, 0),
+            // One failed search-node follow adds no child segment, so no PfCalcCost reads a
+            // speed limit. With the concrete missing track, the original safe-tile search
+            // accepts its free line-end origin before calling PfFollowNode.
+            (Layout::FollowFail, 0, 0),
+            (Layout::FollowFail, 3, 0),
+        ] {
+            invalidate();
+            // The native case kept the goal of the case before it, 3.
+            let r = probe(Probe {
+                kind,
+                layout,
+                ..Probe::new(3, 1)
+            });
+            let at = format!("kind {kind} layout {layout:?}");
+            if layout == Layout::FollowFail && kind == 3 {
+                assert!(r.found, "{at}");
             }
+            assert_eq!(PROBE_SPEED_READS.get(), expected, "{at}");
         }
         invalidate();
     }

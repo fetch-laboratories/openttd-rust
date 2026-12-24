@@ -85,11 +85,6 @@ impl<'a> Game<'a> {
             .signals
             .get_or_init(|| crate::signal::context(self.services))
     }
-    /// The rail map services the PBS routines name.
-    fn rail(&self) -> &'a crate::services::RailMapServices {
-        // SAFETY: The PBS table names the immutable process-lifetime rail map table.
-        unsafe { &*self.pbs().0.rail }
-    }
     /// `v->GetVehicleTrackdir()`.
     fn get_vehicle_trackdir(&self, v: Handle) -> Trackdir {
         crate::train::get_vehicle_trackdir(self.leaves, self.services, v)
@@ -215,19 +210,16 @@ impl<'a> Game<'a> {
         trackdir: Trackdir,
         state: SignalState,
     ) {
-        (self.rail().set_signal_state)(
-            tile.base(),
-            trackdir.to_underlying(),
-            state.to_underlying(),
-        );
+        self.world
+            .set_signal_state_by_trackdir(tile, trackdir, state);
     }
     /// `HasPbsSignalOnTrackdir(tile, td)`.
     fn has_pbs_signal_on_trackdir(&self, tile: TileIndex, td: Trackdir) -> bool {
-        (self.pbs().0.has_pbs)(tile.base(), td.to_underlying())
+        self.world.has_pbs_signal_on_trackdir(tile, td)
     }
     /// `HasOnewaySignalBlockingTrackdir(tile, td)`.
     fn has_oneway_signal_blocking_trackdir(&self, tile: TileIndex, td: Trackdir) -> bool {
-        (self.pbs().0.blocking)(tile.base(), td.to_underlying())
+        self.world.has_oneway_signal_blocking_trackdir(tile, td)
     }
     /// `GetTileRailType(tile)`.
     fn get_tile_rail_type(&self, tile: TileIndex) -> RailType {
@@ -243,7 +235,7 @@ impl<'a> Game<'a> {
     }
     /// `HasDepotReservation(tile)`.
     fn has_depot_reservation(&self, tile: TileIndex) -> bool {
-        (self.rail().depot_reserved)(tile.base())
+        self.world.has_depot_reservation(tile)
     }
     /// `TunnelBridgeIsFree(tile, endtile, ignore).Succeeded()`.
     fn tunnel_bridge_is_free(&self, tile: TileIndex, endtile: TileIndex, ignore: Handle) -> bool {
@@ -278,7 +270,7 @@ impl<'a> Game<'a> {
     }
     /// `GetDepotIndex(tile)`.
     fn get_depot_index(&self, tile: TileIndex) -> crate::depot_type::DepotID {
-        crate::depot_type::DepotID::from_base((self.services.depot_index)(tile.base()))
+        self.world.get_depot_index(tile)
     }
     /// `TileAddByDiagDir(tile, dir)`.
     fn tile_add_by_diag_dir(&self, tile: TileIndex, dir: DiagDirection) -> TileIndex {
@@ -1402,8 +1394,7 @@ mod tests {
     use super::*;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout};
     use crate::pbs::PbsServices;
-    use crate::services::RailMapServices;
-    use crate::test_tables::{MOVEMENT, ORDERS, PBS, RAIL_MAP, TRAIN_LEAVES, VEHICLE};
+    use crate::test_tables::{MOVEMENT, ORDERS, PBS, TRAIN_LEAVES, VEHICLE};
     use crate::train_state::State;
     use std::cell::Cell;
     use std::ffi::c_void;
@@ -1412,7 +1403,7 @@ mod tests {
     struct Mock {
         record: &'static mut crate::vehicle_base::VehicleRecord,
         stop: u8,
-        log: Vec<(&'static str, u32, u8)>,
+        log: Vec<(&'static str, u32, String)>,
     }
     impl Mock {
         fn new(stop: u8) -> Self {
@@ -1491,7 +1482,6 @@ mod tests {
     thread_local! {
         static TRAIN: Cell<Handle> = const { Cell::new(Handle::NONE) };
         static PBS_TABLE: Cell<*const PbsServices> = const { Cell::new(std::ptr::null()) };
-        static TILES: Cell<*const BaseTileLayout> = const { Cell::new(std::ptr::null()) };
     }
     fn current<'a>() -> &'a mut Mock {
         // SAFETY: The installing test keeps this mock live; callbacks end each access.
@@ -1518,57 +1508,40 @@ mod tests {
     extern "C" fn no_rail90(_: u8, _: u8, _: bool) -> bool {
         false
     }
-    extern "C" fn no_signal(_: u32, _: u8) -> bool {
-        false
-    }
-    /// `GetRailReservationTrackBits` over the line's map: `m2` bits 8 to 10 hold the
-    /// reserved track plus one, and bit 11 the opposite track.
-    extern "C" fn rail_reservation(tile: u32) -> TrackBits {
-        // SAFETY: The installing test keeps its line's map live.
-        let m2 = unsafe { (*TILES.get().add(tile as usize)).m2 };
-        let track_b = (m2 >> 8) & 7;
-        if track_b == 0 {
-            return TrackBits::TRACK_BIT_NONE;
-        }
-        let track = track_b - 1;
-        TrackBits::from_underlying(
-            (1 << track)
-                | if m2 & (1 << 11) != 0 {
-                    1 << (track ^ 1)
-                } else {
-                    0
-                },
-        )
-    }
-    extern "C" fn no_show() -> bool {
-        false
-    }
     extern "C" fn no_random(_: *mut c_void) -> u32 {
         std::process::abort()
     }
-    /// `HasPbsSignalOnTrackdir` over the line's map.
-    extern "C" fn has_pbs(tile: u32, td: u8) -> bool {
+    /// `MarkTileDirtyByTile`: the marked tile, with the line's state at the call.
+    extern "C" fn mark(tile: u32) {
+        current().log.push(("mark", ordinal(tile), line_state()));
+    }
+    /// The three tiles ahead of the train on the installed map: each one's reserved track
+    /// (`X`, `Y` or `-`), then its signal, `g`reen, `r`ed or none (`.`).
+    fn line_state() -> String {
         // SAFETY: The installing test keeps its line live.
         let w = World::new(unsafe { &*(*PBS_TABLE.get()).shared });
-        w.is_tile_type(TileIndex::from_base(tile), TileType::MP_RAILWAY)
-            && w.has_signal_on_trackdir(TileIndex::from_base(tile), Trackdir::from_underlying(td))
-            && crate::rail_map::is_pbs_signal(
-                w.get_signal_type(TileIndex::from_base(tile), Track::from_underlying(td & 7)),
-            )
-    }
-    extern "C" fn try_track(tile: u32, track: u8) -> bool {
-        let m = current();
-        m.log.push(("try", ordinal(tile), track));
-        ordinal(tile) != 3 || m.stop == 1
-    }
-    extern "C" fn unreserve_track(tile: u32, track: u8) {
-        current().log.push(("unreserve", ordinal(tile), track));
-    }
-    extern "C" fn set_signal(tile: u32, _: u8, state: u8) {
-        current().log.push(("signal", ordinal(tile), state));
-    }
-    extern "C" fn mark(tile: u32) {
-        current().log.push(("mark", ordinal(tile), 0));
+        (1..=3)
+            .map(|ordinal| {
+                let tile = index(ordinal);
+                let track = match w.get_rail_reservation_track_bits(tile) {
+                    TrackBits::TRACK_BIT_NONE => '-',
+                    TrackBits::TRACK_BIT_X => 'X',
+                    TrackBits::TRACK_BIT_Y => 'Y',
+                    other => panic!("unexpected reservation {}", other.to_underlying()),
+                };
+                let signal = if !w.has_signals(tile) {
+                    '.'
+                } else if w.get_signal_state_by_trackdir(tile, Trackdir::TRACKDIR_X_SW)
+                    == SignalState::SIGNAL_STATE_GREEN
+                {
+                    'g'
+                } else {
+                    'r'
+                };
+                format!("{track}{signal}")
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// A straight line of rail north-east of the train: the train's tile is plain rail on
@@ -1576,7 +1549,6 @@ mod tests {
     /// south-west, green. No track is reserved until `reserve` reserves one.
     struct Line {
         shared: Services,
-        rail: RailMapServices,
         pbs: PbsServices,
         movement: crate::movement::MovementServices,
         vehicle: VehicleServices,
@@ -1594,18 +1566,9 @@ mod tests {
                     mark_dirty: mark,
                     ..crate::services::fixture(std::ptr::null_mut(), no_random)
                 },
-                rail: RailMapServices {
-                    rail_reservation,
-                    set_signal_state: set_signal,
-                    ..RAIL_MAP
-                },
                 pbs: PbsServices {
-                    try_track,
-                    unreserve_track,
-                    show_reservation: no_show,
+                    show_reservation: crate::test_tables::const_true0,
                     rail90: no_rail90,
-                    blocking: no_signal,
-                    has_pbs,
                     // The rollback walks read the PBS assertion policy; the line runs without.
                     assertions: false,
                     ..PBS
@@ -1651,25 +1614,27 @@ mod tests {
             line.shared.movement = &raw const line.movement;
             line.train.vehicle = &raw const line.vehicle;
             line.pbs.shared = &raw const line.shared;
-            line.pbs.rail = &raw const line.rail;
             line.pbs.train = &raw const line.train;
             line
         }
-        /// Route this thread's PBS queries to the line and to `train`'s mock; the line ends
-        /// at its fourth tile, or its third when the train's mock stops at `2`.
+        /// Route this thread's PBS queries to the line and to `train`'s mock. The line ends
+        /// after its fourth tile ahead, where the third is no waiting position; after its third
+        /// when the train's mock stops at `1`, and after its second when it stops at `2`.
         fn install(&mut self, train: Handle) {
             // SAFETY: The test's live mock.
             let stop = unsafe { mock(train) }.stop;
-            let end = &mut self.base[index(if stop == 2 { 3 } else { 4 }).base() as usize];
-            *end = BaseTileLayout {
-                r#type: TileType::MP_RAILWAY.to_underlying() << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            };
+            if stop != 0 {
+                let end = &mut self.base[index(if stop == 2 { 3 } else { 4 }).base() as usize];
+                *end = BaseTileLayout {
+                    r#type: TileType::MP_RAILWAY.to_underlying() << 4,
+                    height: 0,
+                    m2: 0,
+                    m1: 0,
+                    m3: 0,
+                    m4: 0,
+                    m5: 0,
+                };
+            }
             crate::map_func::fixture::set(
                 crate::map_func::TileTypeAllocation {
                     base: self.base.as_ptr(),
@@ -1681,12 +1646,11 @@ mod tests {
             );
             TRAIN.set(train);
             PBS_TABLE.set(&raw const self.pbs);
-            TILES.set(self.base.as_ptr());
         }
-        /// Reserve `TRACK_X` on the tile `ordinal` steps ahead of the train.
-        fn reserve(&mut self, ordinal: u32) {
+        /// Reserve `track` on the tile `ordinal` steps ahead of the train.
+        fn reserve(&mut self, ordinal: u32, track: Track) {
             self.base[index(ordinal).base() as usize].m2 |=
-                u16::from(Track::TRACK_X.to_underlying() + 1) << 8;
+                u16::from(track.to_underlying() + 1) << 8;
         }
         fn game(&self) -> Game<'_> {
             Game::new(&self.train, &self.shared)
@@ -1695,59 +1659,67 @@ mod tests {
 
     /// `ExtendTrainReservation` follows the train's reservation to its end, then reserves
     /// each tile from there, turning each opposing green path signal red, until a
-    /// reservation fails; it then unreserves only the tracks it reserved, from the end of
-    /// the train's reservation, and turns the signals green again in the order it turned
-    /// them red. Without a reservation it starts on the train's own tile.
+    /// reservation fails, on a tile whose other track is reserved; it then unreserves only the
+    /// tracks it reserved, from the end of the train's reservation, and after them turns the
+    /// signals green again. Without a reservation it starts on the train's own tile.
+    ///
+    /// Each reservation attempt and release marks its tile before the write, and each signal
+    /// turned red marks its tile after the write.
     #[test]
-    fn controller_extension_rolls_back_only_new_tracks_and_restores_signal_order() {
+    fn controller_extension_rolls_back_only_new_tracks_and_restores_signals() {
+        fn marks(m: &Mock) -> Vec<(u32, &str)> {
+            assert!(m.log.iter().all(|&(op, _, _)| op == "mark"));
+            m.log
+                .iter()
+                .map(|(_, tile, line)| (*tile, line.as_str()))
+                .collect()
+        }
         /* The train holds its own tile and the next one. */
         let mut m = Mock::new(0);
         let h = m.handle();
         let mut line = Line::new();
-        line.reserve(0);
-        line.reserve(1);
+        line.reserve(0, Track::TRACK_X);
+        line.reserve(1, Track::TRACK_X);
+        line.reserve(3, Track::TRACK_Y);
         line.install(h);
         let mut tracks = TrackBits::TRACK_BIT_NONE;
         let mut dir = DiagDirection::INVALID_DIAGDIR;
         let result = extend_train_reservation(&line.game(), h, &mut tracks, &mut dir);
         assert_eq!(result.tile, TileIndex::INVALID_TILE);
         assert_eq!(
-            m.log,
-            vec![
-                ("try", 2, 0),
-                ("signal", 2, 0),
-                ("mark", 2, 0),
-                ("try", 3, 0),
-                ("unreserve", 2, 0),
-                ("signal", 2, 1)
+            marks(&m),
+            [
+                (2, "Xg -g Yg"), // reserve
+                (2, "Xg Xr Yg"), // signal turned red
+                (3, "Xg Xr Yg"), // failed reservation
+                (2, "Xg Xr Yg"), // unreserve
             ]
         );
+        assert_eq!(line_state(), "Xg -g Yg");
 
         /* No reservation: the extension starts on the train's tile. */
         let mut m = Mock::new(0);
         let h = m.handle();
         let mut line = Line::new();
+        line.reserve(3, Track::TRACK_Y);
         line.install(h);
         let mut tracks = TrackBits::TRACK_BIT_NONE;
         let mut dir = DiagDirection::INVALID_DIAGDIR;
         let result = extend_train_reservation(&line.game(), h, &mut tracks, &mut dir);
         assert_eq!(result.tile, TileIndex::INVALID_TILE);
         assert_eq!(
-            m.log,
-            vec![
-                ("try", 1, 0),
-                ("signal", 1, 0),
-                ("mark", 1, 0),
-                ("try", 2, 0),
-                ("signal", 2, 0),
-                ("mark", 2, 0),
-                ("try", 3, 0),
-                ("unreserve", 1, 0),
-                ("unreserve", 2, 0),
-                ("signal", 1, 1),
-                ("signal", 2, 1)
+            marks(&m),
+            [
+                (1, "-g -g Yg"), // reserve
+                (1, "Xr -g Yg"), // signal turned red
+                (2, "Xr -g Yg"), // reserve
+                (2, "Xr Xr Yg"), // signal turned red
+                (3, "Xr Xr Yg"), // failed reservation
+                (1, "Xr Xr Yg"), // unreserve
+                (2, "-r Xr Yg"), // unreserve; both signals are still red
             ]
         );
+        assert_eq!(line_state(), "-g -g Yg");
     }
 
     /// A safe waiting position or the end of the line ends the extension with a valid path
@@ -1770,10 +1742,9 @@ mod tests {
                     true
                 )
             );
-            assert!(
-                !m.log
-                    .iter()
-                    .any(|&(op, _, value)| op == "unreserve" || op == "signal" && value == 1)
+            assert_eq!(
+                line_state(),
+                if stop == 1 { "Xr Xr Xr" } else { "Xr Xr -." }
             );
         }
     }
@@ -1828,12 +1799,12 @@ mod tests {
         }
     }
 
-    /// `TryReserveRailTrack`'s plain-rail reservation callback can reenter the train's own
+    /// `TryReserveRailTrack`'s redraw before a plain-rail reservation can reenter the train's own
     /// entries: a nested direct entry on the same train sees and makes ordinary writes, and
     /// `ReserveTrackUnderConsist` continues on the state the nested entry left.
     #[test]
     fn plain_rail_reservation_can_reenter_the_same_owner() {
-        extern "C" fn nested(_: u32, _: u8) -> bool {
+        extern "C" fn nested(_: u32) {
             let line_reverse = false;
             let settings = crate::settings_type::SettingAddresses {
                 line_reverse_mode: &raw const line_reverse,
@@ -1852,12 +1823,11 @@ mod tests {
             h.set_flags(h.flags().reset(VehicleRailFlag::Stuck));
             h.set_wait_counter(0);
             h.set_flags(crate::train::VehicleRailFlags::from_base(7));
-            true
         }
         let mut m = Mock::new(0);
         let h = m.handle();
         let mut line = Line::new();
-        line.pbs.try_track = nested;
+        line.shared.mark_dirty = nested;
         // The train's tile, which its track names, is plain rail with `TRACK_BIT_UPPER`.
         line.base[index(0).base() as usize].m5 = TrackBits::TRACK_BIT_UPPER.to_underlying();
         line.install(h);
@@ -1866,6 +1836,12 @@ mod tests {
         assert_eq!(h.flags().base(), 7);
         assert_eq!(m.state().wait_counter, 0);
         assert_eq!(h.track(), TrackBits::TRACK_BIT_DEPOT);
+        assert_eq!(
+            line.game()
+                .world()
+                .get_rail_reservation_track_bits(index(0)),
+            TrackBits::TRACK_BIT_UPPER
+        );
     }
 
     /// The tables of an entry whose every PBS, rail map and pathfinder service aborts,
@@ -1975,7 +1951,7 @@ mod tests {
         unsafe {
             mock(Handle::from_record(v))
                 .log
-                .push(("invalidate", 0, u8::try_from(data).unwrap()));
+                .push(("invalidate", 0, data.to_string()));
         }
     }
     /// The orders table of a train without an order list, whose record links its orders
@@ -2020,7 +1996,7 @@ mod tests {
                 false,
                 TileIndex::from_base(0),
                 0,
-                vec![("invalidate", 0, 0)],
+                vec![("invalidate", 0, String::from("0"))],
             ),
         ] {
             let mut m = Mock::new(0);

@@ -153,7 +153,7 @@ impl DepotRef {
 
     /// `Depot::GetByTile(tile)`.
     pub(crate) fn get_by_tile(shared: &Services, tile: TileIndex) -> Self {
-        Self::get(DepotID::from_base((shared.depot_index)(tile.base())))
+        Self::get(World::new(shared).get_depot_index(tile))
     }
 
     /// `delete this`: clean up a depot, which is dead afterwards. Cleaning the pool runs none
@@ -168,9 +168,7 @@ impl DepotRef {
         let shared = orders.shared();
         let world = World::new(shared);
         let xy = self.xy();
-        if !world.is_depot_tile(xy)
-            || DepotID::from_base((shared.depot_index)(xy.base())) != self.index()
-        {
+        if !world.is_depot_tile(xy) || world.get_depot_index(xy) != self.index() {
             /* It can happen there is no depot here anymore (TTO/TTD savegames) */
             return;
         }
@@ -295,11 +293,9 @@ impl DefaultName for DepotRef {
 pub(crate) mod fixture {
     use super::{DEPOT_POOL, Depot, DepotRef};
     use crate::depot_type::DepotID;
-    use crate::map_func::World;
     use crate::map_func::fixture::TestMap;
     use crate::pool::RecordPool;
     use crate::test_kit::leak;
-    use crate::tile_type::TileIndex;
     use crate::vehicle::VehicleRef;
 
     /// The tested pool's depots, which are deleted when this is dropped.
@@ -332,15 +328,6 @@ pub(crate) mod fixture {
         }
     }
 
-    /// `GetDepotIndex`: the tile's `m2`.
-    extern "C" fn depot_index(tile: u32) -> u16 {
-        let shared = crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            ..crate::test_tables::SHARED
-        };
-        World::word(World::new(&shared).types.m2(TileIndex::from_base(tile)))
-    }
-
     /// The orders table of `fixture` over the tiles of `map`, whose vehicle walk is
     /// `vehicle_next`.
     pub(crate) fn orders_over(
@@ -351,7 +338,6 @@ pub(crate) mod fixture {
         let shared = leak(crate::services::Services {
             map: map.shared().map,
             movement: leak(crate::test_tables::MOVEMENT),
-            depot_index,
             vehicle_next,
             ..*fixture.leaves.shared()
         });

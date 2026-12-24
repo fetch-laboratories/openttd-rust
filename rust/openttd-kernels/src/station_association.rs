@@ -127,14 +127,13 @@ pub(crate) fn deallocate(shared: &Services, st: *mut BaseStation, index: u8) {
         crate::tile_type::TileIndex::INVALID_TILE,
         crate::newgrf_station::TriggerArea::TA_WHOLE,
     );
-    let command = crate::newgrf_station::commands(shared);
     let map = shared.map();
     let world = crate::map_func::World::new(shared);
     let belongs = crate::newgrf_station::RailStationTiles::of(&world, st);
     // Check all tiles over the station to check if the specindex is still in use
     for tile in area.tiles(map) {
         if belongs.tile_belongs_to_rail_station(tile)
-            && crate::station_map::get_custom_station_spec_index(command, tile) == index
+            && world.get_custom_station_spec_index(tile) == index
         {
             return;
         }

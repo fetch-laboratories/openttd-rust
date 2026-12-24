@@ -17,12 +17,12 @@
 //! `update_signals_on_segment`, and `set_signals_on_both_dir`.
 //!
 //! `SignalServices` supplies the native assertion policy (`assertions`), and `Signals<'_>` pairs
-//! `Services`, `RailMapServices`, `SignalServices`, and an entry-local
+//! `Services`, `SignalServices`, and an entry-local
 //! `OnceCell<crate::map_func::World<'_>>`. The `extern "C"` exports are
 //! `openttd_rust_signal_flush`, `openttd_rust_signal_add_track`, `openttd_rust_signal_add_side`,
 //! `openttd_rust_signal_segment`, `openttd_rust_signal_both`, `openttd_rust_signal_inspect`, and
-//! `openttd_rust_signal_workset_probe`. Canonical rail map storage (accessed via `World` and
-//! `RailMapServices`), train occupancy/command callbacks, and tile dirtying stay native.
+//! `openttd_rust_signal_workset_probe`. Canonical rail map storage (accessed via
+//! `World`), train occupancy/command callbacks, and tile dirtying stay native.
 //!
 //! `STATE` is accessed only through `access(...)` under the game-state mutex. Occupancy queries
 //! and tile dirtying callbacks can reenter signal updates, so every work-set borrow ends before
@@ -350,7 +350,6 @@ pub struct SignalServices {
 /// One entry's service tables and its map view.
 struct Signals<'a> {
     shared: &'a Services,
-    rail: &'a RailMapServices,
     native: &'a SignalServices,
     /// The entry's map view, created at its first map read.
     map: OnceCell<crate::map_func::World<'a>>,
@@ -690,7 +689,7 @@ impl<'a> Signals<'a> {
 
             // Signal state of reserved path signals is handled by the reserve/unreserve process.
             if is_pbs_signal(sig)
-                && (read!(self, rail, rail_reservation, tile.base()) & track_to_track_bits(track))
+                && (map.get_rail_reservation_track_bits(tile) & track_to_track_bits(track))
                     != TrackBits::TRACK_BIT_NONE
             {
                 crate::witness::hit(crate::witness::SIGNAL_RESERVED_SKIP);
@@ -736,14 +735,7 @@ impl<'a> Signals<'a> {
                     add_to_set(|s| &mut s.globset, tile, exitdir); // do not check for full global set, first update all signals
                     crate::witness::hit(crate::witness::SIGNAL_PROPAGATE);
                 }
-                read!(
-                    self,
-                    rail,
-                    set_signal_state,
-                    tile.base(),
-                    trackdir.to_underlying(),
-                    newstate.to_underlying()
-                );
+                map.set_signal_state_by_trackdir(tile, trackdir, newstate);
                 read!(self, shared, mark_dirty, tile.base());
                 crate::witness::hit(crate::witness::SIGNAL_CHANGED);
             }
@@ -1209,7 +1201,6 @@ impl Context {
         unsafe {
             Signals {
                 shared: &*self.shared,
-                rail: &*self.rail,
                 native: &*self.native,
                 map: OnceCell::new(),
             }
