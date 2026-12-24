@@ -1515,7 +1515,7 @@ fn a_rainforest_group_sets_the_zone_inside_its_radius() {
         (TreeType::from_underlying(0), true),
     ] {
         assert_eq!(place_group(&c, xy(10, 10), r#type, 3, 0, set_zone), 0);
-        assert_eq!(rainforest(), []);
+        assert_eq!(rainforest(), Vec::<TileIndex>::new());
     }
     let last = TreeType::from_underlying(TreeType::TREE_CACTUS.to_underlying() - 1);
     edit(xy(0, 1), |b| set_type(b, TileType::MP_VOID));
