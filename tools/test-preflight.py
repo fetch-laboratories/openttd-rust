@@ -2915,6 +2915,8 @@ class CompileCheckTests(unittest.TestCase):
                 entries.append(
                     {"file": str(source), "directory": str(root), "command": command}
                 )
+            # A source deleted since the build was configured.
+            entries.append(entries[0] | {"file": str(root / "src/deleted.cpp")})
             (root / "compile_commands.json").write_text(json.dumps(entries))
             (root / "CMakeCache.txt").write_text("")
             for removed, code in ((True, 1), (False, 0)):

@@ -522,11 +522,13 @@ def diagnosed(
 
 
 def dedicated_sources() -> list[dict[str, str]]:
-    """The build's compiles whose source has a condition on a Dedicated option."""
+    """The build's compiles whose source has a condition on a Dedicated option,
+    without a source deleted since the build was configured."""
     return [
         entry
         for entry in json.loads((BUILD / "compile_commands.json").read_text())
         if Path(entry["file"]).resolve().is_relative_to(ROOT / "src")
+        and Path(entry["file"]).is_file()
         and DEDICATED_CONDITION.search(Path(entry["file"]).read_text())
     ]
 
