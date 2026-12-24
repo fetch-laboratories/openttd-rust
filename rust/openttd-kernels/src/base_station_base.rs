@@ -1013,12 +1013,12 @@ impl BaseStation {
         unsafe { s.station_pool().num_items() }
     }
 
-    /// `BaseStation::CanAllocateItem()`: whether one more station fits, recording the assertion
+    /// `BaseStation::CanAllocateItem(n)`: whether `n` more stations fit, recording the assertion
     /// credit in the descriptor as `RustPool::CanAllocate` does.
     #[expect(unsafe_code, reason = "updates the live pool descriptor's credit")]
-    pub(crate) fn can_allocate_item(s: &(impl StationPoolSource + ?Sized)) -> bool {
+    pub(crate) fn can_allocate_item(s: &(impl StationPoolSource + ?Sized), n: usize) -> bool {
         // SAFETY: The process-lifetime descriptor, mutated only under the game-state mutex.
-        unsafe { s.station_pool().can_allocate(1) }
+        unsafe { s.station_pool().can_allocate(n) }
     }
 
     /// `BaseStation::Iterate()`: each record in ascending ID order. Each step rereads the

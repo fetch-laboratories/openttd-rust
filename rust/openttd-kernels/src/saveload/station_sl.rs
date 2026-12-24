@@ -371,7 +371,7 @@ fn move_buoys_to_waypoints(orders: &Leaves) {
 
         /* Stations and waypoints are in the same pool, so if a station
          * is deleted there must be place for a Waypoint. */
-        native_assert!(BaseStation::can_allocate_item(s));
+        native_assert!(BaseStation::can_allocate_item(s, 1));
         let wp = (table.new_waypoint_at)(index, xy);
         base_station_base::set_town(wp, town);
         base_station_base::set_string_id(

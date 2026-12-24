@@ -31,9 +31,9 @@ use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
 use super::station_sl::new_station_at;
 use super::strings_sl::{copy_from_old_name, remap_old_string_id};
 use super::vehicle_sl::{append_packet, new_vehicle_at};
-use crate::airport::AirportBlocks;
+use crate::airport::{AirportBlock, AirportBlocks};
 use crate::base_station_base::{self, BaseStation, Station};
-use crate::bitmath_func::{clr_bit8, gb, gb_u8, has_bit, has_bit64, sb_u16, set_bit8};
+use crate::bitmath_func::{clr_bit8, gb, gb_u8, gb_u16, has_bit, sb_u16, set_bit8};
 use crate::cargo_storage::{CargoPacket, StationCargoList};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargopacket::CARGOPACKET_POOL;
@@ -876,7 +876,7 @@ fn load_old_good(ls: State, st: *mut BaseStation, num: u8) -> Result<(), Threw> 
     status.set_to(goods_entry::State::Rating, cargo_source != 0xFF);
     crate::station_service::set_goods_status(ge, status);
 
-    let count = waiting_acceptance & 0x0FFF;
+    let count = gb_u16(waiting_acceptance, 0, 12);
     if count != 0 && CARGOPACKET_POOL.can_allocate(1) {
         let source = if cargo_source == 0xFF {
             StationID::Invalid
@@ -1006,12 +1006,12 @@ fn load_old_station(ls: State, num: i32) -> Result<(), Threw> {
             }),
         );
 
-        let blocks = Airport::blocks(st).base();
+        let blocks = Airport::blocks(st);
         Airport::set_type(
             st,
-            if has_bit64(blocks, 8) {
+            if blocks.test(AirportBlock::from_underlying(8)) {
                 1 // large airport
-            } else if has_bit64(blocks, 6) {
+            } else if blocks.test(AirportBlock::from_underlying(6)) {
                 3 // oil rig
             } else {
                 0 // small airport

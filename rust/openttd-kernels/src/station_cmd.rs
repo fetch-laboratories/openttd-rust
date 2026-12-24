@@ -1140,7 +1140,7 @@ impl Ctx<'_> {
             }
         } else {
             /* allocate and initialize new station */
-            if !BaseStation::can_allocate_item(self.shared) {
+            if !BaseStation::can_allocate_item(self.shared, 1) {
                 out.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
                 return st;
             }
@@ -5378,7 +5378,7 @@ impl Ctx<'_> {
     /// `BuildOilRig`.
     fn build_oil_rig(&self, ret: Cost<'_>, tile: TileIndex) {
         crate::witness::hit(crate::witness::STATION_CMD_BUILD_OILRIG);
-        if !BaseStation::can_allocate_item(self.shared) {
+        if !BaseStation::can_allocate_item(self.shared, 1) {
             debug!(
                 misc,
                 0,

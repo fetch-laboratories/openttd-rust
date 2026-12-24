@@ -7,13 +7,13 @@
 struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDIndustryServices;
 struct OpenTTDOrdersLeaves;
-/* A conversion that reached SlErrorCorrupt returns its message, null otherwise; the caller raises it. */
 /** What openttd_rust_move_waypoints_to_base_stations returns; the caller raises an error, which leaves the old waypoints for openttd_rust_reset_old_waypoints. */
 enum : uint8_t {
 	OPENTTD_RUST_MOVE_WAYPOINTS_DONE = 0, ///< Every old waypoint is a waypoint of the station pool.
 	OPENTTD_RUST_MOVE_WAYPOINTS_TOO_MANY = 1, ///< The original's SlError(STR_ERROR_TOO_MANY_STATIONS_LOADING).
 	OPENTTD_RUST_MOVE_WAYPOINTS_INVALID_TILE = 2, ///< The original's SlErrorCorrupt("Waypoint with invalid tile").
 };
+/* A conversion that reached SlErrorCorrupt returns its message, null otherwise; the caller raises it. */
 extern "C" {
 void openttd_rust_after_load_stations(const OpenTTDSharedServices *);
 void openttd_rust_move_buoys_to_waypoints(const OpenTTDOrdersLeaves *);

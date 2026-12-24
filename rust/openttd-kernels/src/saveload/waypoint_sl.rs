@@ -22,7 +22,7 @@ use super::{
     ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarTypes, corrupt,
     iterate_array, shared_services, version_before,
 };
-use crate::base_station_base::{self, BaseStation, StationPoolSource, StationRectMode};
+use crate::base_station_base::{self, BaseStation, StationRectMode};
 use crate::bitmath_func::{gb_u8, has_bit};
 use crate::company_type::Owner;
 use crate::debug::debug;
@@ -32,6 +32,7 @@ use crate::newgrf_class::ClassSpec;
 use crate::newgrf_station::{StationClass, StationClassID, StationSpec, commands};
 use crate::order_type::OrderType;
 use crate::orders::{Leaves, OrderRef, current_order, iterate_lists};
+use crate::rail_map::RailTileType;
 use crate::services::{ByteSpan, Services};
 use crate::station_type::{StationFacilities, StationFacility, StationID};
 use crate::strings_type::StringID;
@@ -165,10 +166,13 @@ fn find_specs(w: &World<'_>, old_waypoints: &mut [OldWaypoint]) {
     }
 }
 
+/// The former `RAIL_TILE_WAYPOINT`, which the original writes as `RailTileType{2}`.
+const RAIL_TILE_WAYPOINT: RailTileType = RailTileType::from_underlying(2);
+
 /// Whether `tile` is the rail waypoint tile of the old waypoint `index`.
 fn is_old_waypoint_tile(w: &World<'_>, tile: TileIndex, index: OldWaypointID) -> bool {
     w.is_tile_type(tile, TileType::MP_RAILWAY)
-        && gb_u8(World::byte(w.types.m5(tile)), 6, 2) == 2 // RAIL_TILE_WAYPOINT
+        && w.get_rail_tile_type(tile) == RAIL_TILE_WAYPOINT
         && World::word(w.types.m2(tile)) == index
 }
 
@@ -246,7 +250,6 @@ fn make_waypoint(w: &World<'_>, wp: &OldWaypoint, t: TileIndex) -> *mut BaseStat
 }
 
 /// The body of [`move_waypoints_to_base_stations`] over the list it took.
-#[expect(unsafe_code, reason = "updates the live pool descriptor's credit")]
 fn convert(
     s: &Services,
     orders: &Leaves,
@@ -255,8 +258,7 @@ fn convert(
     let w = World::new(s);
     find_specs(&w, old_waypoints);
 
-    // SAFETY: The process-lifetime descriptor, mutated only under the game-state mutex.
-    if !unsafe { s.station_pool().can_allocate(old_waypoints.len()) } {
+    if !BaseStation::can_allocate_item(s, old_waypoints.len()) {
         return Err(MoveError::TooManyStations);
     }
 
