@@ -25,16 +25,16 @@ Snapshot and counts at merge 323 (`e360230aba`, 2026-12-24). Zero rollbacks sinc
 
 ### Speed
 
-Anchored at merge 235 (`674fbd1dbc`, #1274), counted again at merge 299. TGP is 3.80% below its anchor and every play save 4.9% to 5.7% below; all six fell since merge 287, by 1.86% to 2.70%. Nothing is near its band. **No speed pass is owed:** the libraries that make the anchors stale (`libcurl` and four Kerberos ones) run no instruction in any counted loop, so they block only the printed projection. Profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
+Anchored at merge 235 (`674fbd1dbc`, #1274), counted again at merge 311. TGP is 3.38% below its anchor and every play save 5.0% to 5.6% below; since merge 299 none moved by more than 0.43%. P2016's row holds the candidate's count only: its two reference counts differed by 0.53%, over the 0.25% that a ratio needs, so its ratio is merge 299's. Nothing is near its band. **No speed pass is owed:** the libraries that make the anchors stale (`libcurl` and four Kerberos ones) run no instruction in any counted loop, so they block only the printed projection. Profile with `--stale-anchor`, and re-anchor when a record nears its band ([policy](speed.md#policy)).
 
-| Scenario | Anchor Ir (m235) | Merge 299 Ir | Change | Against the original | Pass mean | Band starts |
+| Scenario | Anchor Ir (m235) | Merge 311 Ir | Change | Against the original | Pass mean | Band starts |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TGP | 2,636,486,014 | 2,536,345,094 | −3.80% | 1.120 | 1.1501x | 1.235x |
-| Opus | 24,596,402,227 | 23,208,876,856 | −5.64% | 1.066 | 1.2096x | 1.52x |
-| Grok | 23,562,970,531 | 22,297,300,769 | −5.37% | 1.063 | 1.2224x | 1.52x |
-| P1996 | 4,223,936,386 | 4,013,899,275 | −4.97% | 1.114 | 1.2587x | 1.52x |
-| P2000 | 6,963,032,665 | 6,618,983,680 | −4.94% | 1.091 | 1.2984x | 1.52x |
-| P2016 | 12,909,209,661 | 12,221,944,346 | −5.32% | 1.077 | 1.2562x | 1.52x |
+| TGP | 2,636,486,014 | 2,547,301,872 | −3.38% | 1.124 | 1.1501x | 1.235x |
+| Opus | 24,596,402,227 | 23,214,616,929 | −5.62% | 1.066 | 1.2096x | 1.52x |
+| Grok | 23,562,970,531 | 22,301,293,992 | −5.35% | 1.064 | 1.2224x | 1.52x |
+| P1996 | 4,223,936,386 | 4,013,711,053 | −4.98% | 1.112 | 1.2587x | 1.52x |
+| P2000 | 6,963,032,665 | 6,611,789,989 | −5.04% | 1.088 | 1.2984x | 1.52x |
+| P2016 | 12,909,209,661 | 12,184,911,010 | −5.61% | 1.077 | 1.2562x | 1.52x |
 
 "Against the original" is a ratio of instructions; the pass mean is a ratio of wall time. The largest cost nothing owned, a map descriptor rebuilt on every slope and tile query (2.9% of Opus and Grok), goes with #565 ([sites](https://github.com/fetch-laboratories/openttd-rust/issues/275)).
 
@@ -138,7 +138,7 @@ The tip is merge 324 (`34d7f1974a`, #1423: a waiting preflight reserves one slot
 | --- | --- | --- |
 | Waiting on the user | Nothing | The user dropped the browser build and approved [housekeeping](root-workflow.md#housekeeping) for every session on 2026-12-22 |
 | Platform cadence | Passed at merge 315 (run 51622179435) | Next at merge 325 ([every 10th](root-workflow.md#cadences)) |
-| Speed set & stocktake | Stocktake counts at merge 323; the tip profile of merge 311 is running. Last profiled at merge 299 (`.local/stocktake-299/`); anchors at m235 (`674fbd1dbc`) | Next stocktake after merge 335; no speed pass is owed |
+| Speed set & stocktake | Stocktake counts at merge 323. Last profiled at merge 311 (`.local/stocktake-311/`; run it in two halves, the whole set passes the 2-hour job limit on a busy host); anchors at m235 (`674fbd1dbc`) | Next stocktake after merge 335; no speed pass is owed |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
 - Speed & stocktake: `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
