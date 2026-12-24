@@ -3228,6 +3228,12 @@ crate::abi::layouts! {
 pub(crate) mod tests;
 
 #[cfg(test)]
+mod command_tests;
+
+#[cfg(test)]
+mod founding_tests;
+
+#[cfg(test)]
 mod policy_tests;
 
 #[cfg(test)]

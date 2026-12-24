@@ -573,13 +573,11 @@ fn canonical_packet_defaults_and_rectangular_map_coordinates() {
     assert_eq!(observed.source_xy, 5 + 10 * 512);
     assert_eq!((observed.travelled_x, observed.travelled_y), (25, 30));
     // SAFETY: packet, service table and map remain live for the synchronous read.
-    let distance =
-        unsafe { (*packet).get_distance(shared, TileIndex::from_base(100 + 100 * 512)) };
+    let distance = unsafe { (*packet).get_distance(shared, TileIndex::from_base(100 + 100 * 512)) };
     assert_eq!(distance, 145);
     // Paid distance cannot exceed the direct source-to-destination distance.
     // SAFETY: the same packet, service table and map remain live.
-    let distance =
-        unsafe { (*packet).get_distance(shared, TileIndex::from_base(5 + 10 * 512)) };
+    let distance = unsafe { (*packet).get_distance(shared, TileIndex::from_base(5 + 10 * 512)) };
     assert_eq!(distance, 0);
     // SAFETY: this test destroys its owned packet exactly once, after all reads.
 }

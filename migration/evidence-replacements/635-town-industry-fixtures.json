@@ -1,0 +1,96 @@
+[
+  {
+    "retires": [
+      "source:tools/simulation/subsidies-console.inc",
+      "scenario:subsidies-control",
+      "scenario:subsidies-reload"
+    ],
+    "oracle": "The console compared both games on a stock save and asserted most results itself; its assertions and the unchanged original (15.3, src/subsidy.cpp, src/economy.cpp) give the expected values, written as literals. Lost on purpose: the SubsidyClean loop's later play, and the save and reload of the console's one awarded subsidy, whose chunk keeps its loader tests and the play saves. SubsidyClean itself stays in engines-console.cpp until #634 PR 5 retires CargoProfitFixture.",
+    "observations": {
+      "CmdCreateSubsidy: refusals, a duplicate route, one town as both ends, a full pool": [
+        "rust:lib:subsidy::control_tests::the_command_checks_its_company_cargo_and_ends",
+        "scenario:script-infrastructure-tile"
+      ],
+      "CheckSubsidised for each pair of ends, a rival company, and the award's duration wrapping at 16 bits": [
+        "rust:lib:subsidy::control_tests::a_delivery_wins_every_offer_the_station_reaches"
+      ],
+      "The four multipliers of a final delivery": [
+        "rust:lib:subsidy::control_tests::a_final_delivery_pays_the_subsidy_multiplier"
+      ],
+      "The monthly loop: remaining wraps, expiry, no draw when disabled or all cargo is distributed": [
+        "rust:lib:subsidy::control_tests::a_month_expires_subsidies_before_it_draws"
+      ],
+      "The three searches, their draws and offers, 1001 attempts, a full pool": [
+        "rust:lib:subsidy::control_tests::a_month_searches_the_route_of_its_chance"
+      ],
+      "Offer and award news and events": [
+        "rust:lib:subsidy::tests::create_subsidy_offers_the_original_news_and_events",
+        "rust:lib:subsidy::tests::award_to_announces_the_original_news_and_events"
+      ],
+      "Transfer to another company, removal with the company, DeleteSubsidyWith": [
+        "rust:lib:subsidy::control_tests::subsidies_end_with_their_company_and_their_ends"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:tools/simulation/industry-policy-console.hpp",
+      "scenario:industry-policy",
+      "scenario:industry-policy-reload"
+    ],
+    "oracle": "The console asserted who services an industry through the type of its news, and compared both games over the monthly and daily industry loops of a stock save. The expected values are its assertions and the unchanged original (15.3, src/industry_cmd.cpp). Lost on purpose: the save after 1536 forced monthly loops and its later play; the loops themselves run in the industry scenarios.",
+    "observations": {
+      "WhoCanServiceIndustry: nobody, others, the company, and an order past the 255 that GetNumOrders counts": [
+        "rust:lib:industry::policy::servicing_tests::the_orders_of_every_vehicle_decide_who_services_an_industry"
+      ],
+      "The news type of each answer": [
+        "rust:lib:industry::tests::servicing_selects_the_original_news_types"
+      ],
+      "IsTileForestIndustry": [
+        "rust:lib:industry::policy::servicing_tests::a_forest_is_an_organic_industry_that_produces_wood"
+      ],
+      "The monthly and daily loops with production changes, news and draws": [
+        "scenario:industry-temperate",
+        "scenario:industry-original",
+        "scenario:industry-frozen",
+        "rust:lib:industry::tests::change_industry_production_news_follows_the_original"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "scenario:town-growth-differing-road-type"
+    ],
+    "oracle": "The scenario checked that a town extends roads of a slower type that towns may build. Expected values: TownCanGrowRoad, GrowTownInTile and GetTownRoadType of the unchanged original (15.3, src/town_cmd.cpp). Lost on purpose: a town's 128 growth steps over a map of converted roads.",
+    "observations": {
+      "A town extends another road type it may build with the type it selects, and leaves one it may not build": [
+        "rust:lib:town::founding_tests::a_town_extends_the_other_road_types_it_may_build"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Industry - generation cancellation restores company before return"
+    ],
+    "oracle": "The native case's own table: 27 industries of each of two types on 256 by 256 tiles, one draw per unforced type and five per industry, with the cancelling call at each boundary.",
+    "observations": {
+      "GenerateIndustries cancelled at each progress call: company, draws, pool and the builder's wanted number": [
+        "rust:lib:industry::generation::tests::a_cancelled_industry_generation_keeps_what_it_built"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Industry - borrowed stack resolver shell and callback policy"
+    ],
+    "oracle": "The native case's own assertions over the location and shape checks. The Rust test resolves the same variables through production sprite groups; the asymmetry between the checks for a failed callback and for files below version 7 is the original's (15.3, src/newgrf_industries.cpp, src/newgrf_industrytiles.cpp).",
+    "observations": {
+      "CheckIfCallBackAllowsCreation and PerformIndustryTileSlopeCheck: the variables their groups read, no town, and the results for GRF versions 6 to 8": [
+        "rust:lib:industry::transaction::check_tests::a_proposed_industry_reads_and_answers_as_the_original"
+      ],
+      "The proposed industry's members at the town lookup": [
+        "rust:lib:industry::transaction::tests::a_proposed_industry_looks_its_town_up_before_its_random_bits_are_set"
+      ]
+    }
+  }
+]

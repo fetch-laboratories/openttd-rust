@@ -527,4 +527,150 @@ mod tests {
         RESTORED_COMPANIES.with_borrow(|v| assert_eq!(v.as_slice(), &[9, 9]));
         assert_eq!(INDUSTRY_POOL.num_items(), 2);
     }
+
+    thread_local! {
+        static COMPANY: Cell<u8> = const { Cell::new(0) };
+        static DRAWS: Cell<u32> = const { Cell::new(0) };
+        /// The progress calls so far: the totals of one kind, and the number of the other.
+        static SETS: RefCell<Vec<(bool, u32)>> = const { RefCell::new(Vec::new()) };
+        static INCREASES: Cell<u32> = const { Cell::new(0) };
+        /// The call of each kind that cancels, counted from 1.
+        static CANCEL: Cell<(usize, u32)> = const { Cell::new((0, 0)) };
+    }
+    extern "C" fn counted_random(_: *mut c_void) -> u32 {
+        DRAWS.set(DRAWS.get() + 1);
+        0
+    }
+    unsafe extern "C" fn become_none() -> u8 {
+        COMPANY.replace(255)
+    }
+    unsafe extern "C" fn become_again(previous: u8) {
+        assert_eq!(COMPANY.replace(previous), 255);
+    }
+    unsafe extern "C" fn set_total(_: *mut GenerationContext, water: bool, total: u32) -> bool {
+        assert_eq!(COMPANY.get(), 9);
+        SETS.with_borrow_mut(|s| {
+            s.push((water, total));
+            s.len() != CANCEL.get().0
+        })
+    }
+    unsafe extern "C" fn increase(_: *mut GenerationContext, _: bool) -> bool {
+        assert_eq!(COMPANY.get(), 255);
+        INCREASES.set(INCREASES.get() + 1);
+        INCREASES.get() != CANCEL.get().1
+    }
+
+    /// Every industry spec before the test; the types 0 and 1 are available with one empty
+    /// layout, 1 on water, and no other type is.
+    struct TwoTypes(Vec<IndustrySpec>);
+    impl TwoTypes {
+        fn install() -> Self {
+            let saved = (0..IndustryType::NUM_INDUSTRYTYPES.base()).map(|it| {
+                let spec = industrytype::get_industry_spec(IndustryType::from_base(it));
+                // SAFETY: The process-wide table's entry, serialized by the caller's lock.
+                unsafe {
+                    let saved = (*spec).clone();
+                    (*spec).enabled = it <= 1;
+                    (*spec).layouts = NativeVec::from_vec(vec![NativeVec::new()]);
+                    (*spec).behaviour = if it == 1 {
+                        IndustryBehaviours::from_element(IndustryBehaviour::BuiltOnWater).base()
+                    } else {
+                        0
+                    };
+                    (*spec).appear_creation = [1; 4];
+                    (*spec).check_proc = CheckProc::CHECK_NOTHING.to_underlying();
+                    (*spec).callback_mask = 0;
+                    (*spec).conflicting = [IndustryType::IT_INVALID.base(); 3];
+                    (*spec).produced_cargo = [CargoType::INVALID_CARGO.base(); 16];
+                    (*spec).accepts_cargo = [CargoType::INVALID_CARGO.base(); 16];
+                    saved
+                }
+            });
+            Self(saved.collect())
+        }
+    }
+    impl Drop for TwoTypes {
+        fn drop(&mut self) {
+            for (it, saved) in (0..).zip(self.0.drain(..)) {
+                let spec = industrytype::get_industry_spec(IndustryType::from_base(it));
+                // SAFETY: As in `install`.
+                unsafe { *spec = saved };
+            }
+        }
+    }
+
+    /// `GenerateIndustries` on a map of 256 by 256 tiles of land at normal density: 27
+    /// industries of each type, the first of each forced and the others drawn. Cancelled at any
+    /// progress call it restores the company, keeps what it built and drew, and leaves the
+    /// builder's number alone, which a complete generation sets.
+    #[test]
+    fn a_cancelled_industry_generation_keeps_what_it_built() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = crate::map_func::fixture::TestMap::new(8, 8);
+        map.set_tile_type(TileIndex::from_base(0), TileType::MP_HOUSE);
+        let settings = crate::test_kit::leak(crate::settings_type::SettingAddresses {
+            economy_type: &0,
+            industry_density: crate::test_kit::leak(IndustryDensity::ID_NORMAL.to_underlying()),
+            industry_platform: &0,
+            land_generator: &0,
+            landscape: &0,
+            multiple_industry_per_town: &true,
+            station_serve_neutral: &false,
+            ..crate::settings_type::SettingAddresses::NULL
+        });
+        let shared = crate::test_kit::leak(crate::services::Services {
+            command_post,
+            settings,
+            station_catchment: catchment,
+            sprite_groups,
+            ..crate::services::fixture(ptr::null_mut(), counted_random)
+        });
+        CATCHMENT.set(crate::test_kit::leak(crate::station::CatchmentServices {
+            shared,
+            ..crate::test_tables::CATCHMENT
+        }));
+        let (mut services, mut generation) = make_placement_services(shared);
+        (services.company_none, services.restore_company) = (become_none, become_again);
+        (generation.set_progress, generation.increase_progress) = (set_total, increase);
+        let _specs = TwoTypes::install();
+        let towns = crate::town::record::fixture::TestTowns::new();
+        let town = towns.add_at(0, |_| ());
+        // The cancelling calls, then the industries, the draws for their types, and the calls.
+        for (cancel, created, types, calls) in [
+            ((1, 0), 0, 0, (1, 0)),
+            ((0, 1), 0, 0, (1, 1)),
+            ((0, 2), 1, 1, (1, 2)),
+            ((2, 0), 27, 26, (2, 27)),
+            ((0, 28), 27, 26, (2, 28)),
+            ((0, 0), 54, 52, (2, 54)),
+        ] {
+            let _industries = crate::industry::record::fixture::TestIndustries::new();
+            COMPANY.set(9);
+            CANCEL.set(cancel);
+            DRAWS.set(0);
+            INCREASES.set(0);
+            // SAFETY: The builder's live field, serialized by the lock.
+            unsafe { *crate::industry::wanted_inds() = 123 };
+            // SAFETY: The test's live tables; the callbacks take no context.
+            let complete = unsafe { generate_industries(ptr::null_mut(), &services, &generation) };
+            let sets = SETS.take();
+            assert_eq!((complete, COMPANY.get()), (cancel == (0, 0), 9));
+            assert_eq!((sets.len(), INCREASES.get()), calls);
+            assert_eq!(sets, [(false, 27), (true, 27)][..sets.len()]);
+            assert_eq!(INDUSTRY_POOL.num_items(), created);
+            assert!(INDUSTRY_POOL.iter().all(|i| {
+                // SAFETY: A live industry; one field-sized load.
+                unsafe { (*i).town == town }
+            }));
+            // The tile, two seeds, the layout and the founding draws of each industry.
+            assert_eq!(DRAWS.get(), types + 5 * u32::try_from(created).unwrap());
+            let wanted = if complete { 54 << 16 } else { 123 };
+            // SAFETY: As above.
+            assert_eq!(unsafe { *crate::industry::wanted_inds() }, wanted);
+        }
+        crate::window_func::testing::take();
+        crate::news_func::testing::take();
+    }
 }

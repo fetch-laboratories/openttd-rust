@@ -1307,6 +1307,45 @@ pub(crate) fn get_platform_length(
     len.wrapping_sub(1)
 }
 
+/// Station surroundings for the tests of other modules.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{BaseStation, Services, StationRect, TileArea, TileIndex, catchment, rect};
+    use crate::cargo_type::CargoType;
+
+    /// Give `st` a station rectangle of the tile `at` and a catchment of `tiles`.
+    #[expect(unsafe_code, reason = "stores to the test's live station")]
+    pub(crate) fn serve(st: *mut BaseStation, s: &Services, at: TileIndex, tiles: &[TileIndex]) {
+        let world = crate::map_func::World::new(s);
+        let map = world.dimensions;
+        let (x, y) = (map.tile_x(at).cast_signed(), map.tile_y(at).cast_signed());
+        // SAFETY: The test's live station, which nothing else reaches during the stores.
+        unsafe {
+            *rect(st) = StationRect {
+                left: x,
+                top: y,
+                right: x,
+                bottom: y,
+            };
+            let catchment = &mut (*catchment(st)).tiles;
+            catchment.initialize(TileArea::new(TileIndex::from_base(0), 64, 64));
+            for tile in tiles {
+                catchment.set_tile(*tile, map);
+            }
+        }
+    }
+
+    /// `st->always_accepted` with `cargo` alone.
+    #[expect(unsafe_code, reason = "a store to the test's live station")]
+    pub(crate) fn always_accept(st: *mut BaseStation, cargo: CargoType) {
+        // SAFETY: The test's live station; one field-sized load and store.
+        unsafe {
+            (*st).members.always_accepted =
+                crate::cargo_type::CargoTypes::from_base(1 << cargo.base());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

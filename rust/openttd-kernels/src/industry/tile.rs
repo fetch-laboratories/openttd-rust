@@ -37,7 +37,6 @@ use crate::sound_type::{SoundFx, SoundID};
 use crate::strings_type::StringID;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 
-pub use crate::industrytype::IndustryTileSpec as TileSpec;
 #[repr(C)]
 pub struct TileAcceptance {
     pub cargo: [u8; INDUSTRY_NUM_INPUTS],

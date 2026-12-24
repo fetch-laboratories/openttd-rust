@@ -1054,3 +1054,126 @@ fn protocol_checks(assertions: bool) {
     crate::command::openttd_rust_command_leave();
     OWNER.set(ptr::null_mut());
 }
+
+/// `HouseSpec::Get(2)` of the fixture with `group` as its one group, a file of version 8, a
+/// processing time of 5 and `mask` as its callbacks.
+#[expect(unsafe_code, reason = "changes the installed spec of the fixture")]
+fn install_house_group(
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
+    mask: crate::newgrf_callbacks::HouseCallbackMasks,
+) {
+    let mut file = crate::newgrf::GRFFile::new();
+    file.grf_version = 8;
+    let hs = HouseSpec::get(2);
+    // SAFETY: The spec the fixture installed, which no reference reaches.
+    unsafe {
+        (*hs)
+            .grf_prop
+            .set_sprite_group(crate::newgrf_commons::StandardSpriteGroup::Default, group);
+        (*hs).grf_prop.props.grffile = Box::into_raw(Box::new(file)).cast();
+        (*hs).callback_mask = mask;
+        (*hs).processing_time = 5;
+    }
+}
+
+/// `NewHouseTileLoop` of a single-tile house. A random group for the `TileLoop` trigger takes
+/// bit 0 of the draw and leaves the other bits and the `TileLoopNorth` trigger, which waits
+/// for a group that asks for it. Callback 0x21 leaves the house standing for a false answer,
+/// and the loop then sets its processing time; a true answer clears it. A house with
+/// processing time left counts it down and asks nothing.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "runs the tile loop over the fixture's tables and restores the building counts"
+)]
+fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
+    use crate::newgrf_callbacks::{HouseCallbackMask, HouseCallbackMasks};
+    use crate::newgrf_spritegroup::{
+        CallbackResultSpriteGroup, RandomizedSpriteGroup, RandomizedSpriteGroupCompareMode,
+        SpriteGroup, SpriteGroupID, VarSpriteGroupScope, native_group,
+    };
+    let _guard = super::tests::GLOBAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
+    // SAFETY: Serialized by the lock; no view of the counters is live.
+    let saved_counts = unsafe {
+        let counts = &mut *BUILDING_COUNTS.get();
+        let saved = (counts.ids.clone(), counts.classes.clone());
+        counts.ids.resize(saved.0.len().max(5), 0);
+        counts.classes.resize(saved.1.len().max(2), 0);
+        saved
+    };
+    let map = crate::map_func::fixture::TestMap::new(6, 6);
+    let towns = TestTowns::new();
+    let owner = fixture_owner(&towns);
+    let specs = crate::house::fixture::Specs::install(fixture_specs());
+    let regions = Box::into_raw(Box::new(crate::water_regions::Regions::new(64, 64)));
+    install_water(regions);
+    let services = fixture_services();
+    let leaves = fixture_leaves(services);
+    let (resolver, animation) = install_callbacks(services, leaves);
+    let restore = RestoreCallbacks(resolver, animation);
+    let tile = TileIndex::from_base(2080);
+    // SAFETY: The fixture's live owner; no borrow spans this write.
+    unsafe {
+        (*owner).time_until_rebuild = u16::MAX;
+        (*owner).cache.num_houses = 1;
+    }
+    let run = |time, bits| {
+        make_old_house();
+        with_map(|m| {
+            m.set_house_processing_time(tile, time);
+            m.set_house_random_bits(tile, bits);
+        });
+        // SAFETY: Live fixture tables and owner.
+        unsafe { house::tile_loop(leaves, services, tile) };
+        with_map(|m| {
+            m.is_tile_type(tile, TileType::MP_HOUSE).then(|| {
+                (
+                    m.get_house_processing_time(tile),
+                    m.get_house_random_bits(tile),
+                    m.get_house_random_triggers(tile).base(),
+                )
+            })
+        })
+    };
+
+    let random = leak(RandomizedSpriteGroup {
+        base: SpriteGroup::of::<RandomizedSpriteGroup>(SpriteGroupID::Invalid),
+        var_scope: VarSpriteGroupScope::VSG_SCOPE_SELF,
+        cmp_mode: RandomizedSpriteGroupCompareMode::RSG_CMP_ANY,
+        triggers: 1,
+        count: 0,
+        lowest_randbit: 0,
+        groups: crate::industrytype::NativeVec::from_vec(vec![native_group(); 2]),
+    });
+    install_house_group(&raw const random.base, HouseCallbackMasks::from_base(0));
+    // The draw is 0xABCDEF01.
+    assert_eq!(run(0, 0xFE), Some((5, 0xFF, 2)));
+    assert_eq!(run(0, 0x54), Some((5, 0x55, 2)));
+    assert_eq!(run(3, 0xFE), Some((2, 0xFE, 0)));
+
+    let destruction = HouseCallbackMasks::from_element(HouseCallbackMask::Destruction);
+    for (answer, left) in [(0, Some((5, 0xFE, 3))), (1, None)] {
+        let group = leak(CallbackResultSpriteGroup {
+            base: SpriteGroup::of::<CallbackResultSpriteGroup>(SpriteGroupID::Invalid),
+            result: answer,
+        });
+        install_house_group(&raw const group.base, destruction);
+        assert_eq!(run(0, 0xFE), left);
+        assert_eq!(run(1, 0xFE), Some((0, 0xFE, 0)));
+    }
+
+    drop(restore);
+    drop(specs);
+    drop(map);
+    // SAFETY: Serialized by the lock; the fixture's tables are restored or unused hereafter.
+    unsafe {
+        let counts = &mut *BUILDING_COUNTS.get();
+        (counts.ids, counts.classes) = saved_counts;
+        drop(towns);
+        drop(Box::from_raw(regions));
+    }
+    OWNER.set(ptr::null_mut());
+}

@@ -1265,6 +1265,9 @@ unsafe fn create_new_industry(
 }
 
 #[cfg(test)]
+mod check_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
