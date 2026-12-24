@@ -47,7 +47,6 @@ struct RoadTestTables {
 		VEHICLE_UNUSED(vehicle, base_viewport);
 		VEHICLE_UNUSED(vehicle, destroy);
 		VEHICLE_UNUSED(vehicle, length_changed);
-		VEHICLE_UNUSED(vehicle, pathfinding_result);
 		VEHICLE_UNUSED(vehicle, play_sound);
 		VEHICLE_UNUSED(vehicle, play_vehicle_sound);
 		VEHICLE_UNUSED(vehicle, visits);

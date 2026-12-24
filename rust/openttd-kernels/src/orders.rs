@@ -7399,12 +7399,6 @@ pub extern "C" fn openttd_rust_backup_reset(user: u32, s: &'static Leaves) {
 pub extern "C" fn openttd_rust_backup_tile_clear(tile: u32, from_gui: u8, s: &'static Leaves) {
     order_backup_reset(TileIndex::from_base(tile), from_gui != 0, s);
 }
-/// `OrderBackup::ClearVehicle`, after the facade's `assert(v != nullptr)`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_backup_vehicle_clear(v: VehicleRef) {
-    order_backup_clear_vehicle(v);
-}
 
 #[cfg(test)]
 pub(crate) mod tests;

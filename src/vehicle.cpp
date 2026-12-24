@@ -951,15 +951,6 @@ bool Vehicle::IsWaitingForUnbunching() const
 };
 
 /**
- * Set the next vehicle of this vehicle.
- * @param next the next vehicle. nullptr removes the next vehicle.
- */
-void Vehicle::SetNext(Vehicle *next)
-{
-	openttd_rust_vehicle_set_next(this->record, next == nullptr ? nullptr : next->record);
-}
-
-/**
  * Adds this vehicle to a shared vehicle chain.
  * @param shared_chain a vehicle of the chain with shared vehicles.
  * @pre !this->IsOrderListShared()

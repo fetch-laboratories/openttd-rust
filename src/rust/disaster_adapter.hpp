@@ -29,7 +29,3 @@ static const OpenTTDDisasterServices _disaster_services{
 const OpenTTDDisasterServices &DisasterServices() noexcept { return _disaster_services; }
 
 static const IntervalTimer<TimerGameEconomy> _economy_disaster_daily({TimerGameEconomy::DAY, TimerGameEconomy::Priority::DISASTER}, RustClockCallback{openttd_rust_clock_disaster_daily, &DisasterServices()});
-
-#include "service_table_check.hpp"
-#include "abi-visit-OpenTTDDisasterServices.hpp"
-bool CheckAbi_disaster_vehicle() { return AbiServicesComplete(DisasterServices()); }

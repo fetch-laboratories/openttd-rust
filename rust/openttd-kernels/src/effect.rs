@@ -979,7 +979,6 @@ mod tests {
     use super::*;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::vehicle_base::VehicleRecord;
-    use crate::vehicle_type::VehicleType;
     use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
 
@@ -1154,13 +1153,9 @@ mod tests {
     }
     static ALLOCATED: std::sync::atomic::AtomicPtr<VehicleRecord> =
         std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
-    static OWNER: std::sync::atomic::AtomicPtr<State> =
-        std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
-    extern "C" fn allocate() -> Allocation {
-        Allocation {
-            record: VehicleRef::of(ALLOCATED.load(std::sync::atomic::Ordering::Relaxed)),
-            owner: OWNER.load(std::sync::atomic::Ordering::Relaxed),
-        }
+    extern "C" fn new_vehicle(kind: VehicleType) -> VehicleRef {
+        assert_eq!(kind, VehicleType::VEH_EFFECT);
+        VehicleRef::of(ALLOCATED.load(std::sync::atomic::Ordering::Relaxed))
     }
     extern "C" fn cannot_allocate(count: usize) -> bool {
         assert_eq!(count, 1);
@@ -1169,9 +1164,6 @@ mod tests {
     extern "C" fn can_allocate(count: usize) -> bool {
         assert_eq!(count, 1);
         true
-    }
-    extern "C" fn unused_allocate() -> Allocation {
-        std::process::abort();
     }
 
     /// Without room in the pool, creation returns `None` and calls nothing else: every
@@ -1186,7 +1178,6 @@ mod tests {
             return;
         }
         let creation: &'static CreationServices = Box::leak(Box::new(CreationServices {
-            allocate: unused_allocate,
             shared: &crate::test_tables::SHARED,
             vehicles: Box::leak(Box::new(VehicleServices {
                 can_allocate: cannot_allocate,
@@ -1198,7 +1189,7 @@ mod tests {
     }
 
     /// `SetAnimationState` and `SetAnimationSubstate` on a created effect write the state
-    /// the allocation returned, which C++ reads in place. Binds the process-wide creation table,
+    /// the new vehicle's record holds, which C++ reads in place. Binds the process-wide creation table,
     /// so it runs in a child process.
     #[test]
     #[expect(unsafe_code, reason = "reads the test's live record state")]
@@ -1213,12 +1204,11 @@ mod tests {
         let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_EFFECT);
         ALLOCATED.store(record, std::sync::atomic::Ordering::Relaxed);
         let owner = VehicleRef::of(record).effect();
-        OWNER.store(owner, std::sync::atomic::Ordering::Relaxed);
         let creation: &'static CreationServices = Box::leak(Box::new(CreationServices {
-            allocate,
             shared: t.shared,
             vehicles: Box::leak(Box::new(VehicleServices {
                 can_allocate,
+                new_vehicle,
                 ..*t.vehicles
             })),
         }));

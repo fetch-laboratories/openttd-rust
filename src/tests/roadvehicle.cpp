@@ -95,7 +95,7 @@ TEST_CASE("Road vehicles - canonical path, nested save staging and indexed pool 
 	CHECK(a->PathBack().tile == TileIndex(17));
 	a->ClearPath();
 	CHECK(a->PathSize() == 0);
-	/* PreDestructor and Vehicle::~Vehicle return early during pool cleanup, but
+	/* A cleaned pool deletes the shell without the bodies of a deletion, but
 	 * the canonical owner's member deleter must still run before ID reuse. */
 	_vehicle_pool.CleanPool();
 	auto *loaded = new (reused_index) RoadVehicle();
@@ -214,10 +214,10 @@ TEST_CASE("NewGRF cache - invalidation and indexed reuse")
 	auto *effect = new Vehicle(VEH_EFFECT);
 	id = effect->index;
 	check(effect);
-	delete effect;
+	DeleteVehicle(effect);
 	effect = new (id) Vehicle(VEH_EFFECT);
 	check(effect);
-	delete effect;
+	DeleteVehicle(effect);
 }
 TEST_CASE("Road tick prologue - actual scalar places and nonfront entry")
 {
@@ -244,13 +244,13 @@ TEST_CASE("Road links - ground owners follow the current consist")
 	auto *a = new RoadVehicle();
 	auto *b = new RoadVehicle();
 	for (auto *tail : {a, b}) {
-		front->SetNext(tail);
+		openttd_rust_vehicle_set_next(front->record, tail->record);
 		CHECK(front->record->next == tail->record);
 		CHECK(front->record->next->road == tail->GetRustState());
 		CHECK(&front->record->next->ground->cache == tail->GetGroundVehicleCache());
 		CHECK(static_cast<void *>(tail->record->ground) != static_cast<void *>(tail->record->road));
 	}
-	front->SetNext(nullptr);
+	openttd_rust_vehicle_set_next(front->record, nullptr);
 	CHECK(front->record->next == nullptr);
 	_vehicle_pool.CleanPool();
 }

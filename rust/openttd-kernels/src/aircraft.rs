@@ -309,7 +309,7 @@ impl Vehicle {
         native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT);
         Self::of(v)
     }
-    fn base(self) -> VehicleRef {
+    pub(crate) fn base(self) -> VehicleRef {
         // SAFETY: Every entry receives a live, non-null vehicle record.
         VehicleRef(unsafe { NonNull::new_unchecked(self.handle) })
     }

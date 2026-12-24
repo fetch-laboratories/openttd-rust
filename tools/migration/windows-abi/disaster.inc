@@ -16,7 +16,7 @@
 struct DisasterProbe {
 	OpenTTDVehicle record{};
 	DisasterProbe() { this->record.shell = reinterpret_cast<OpenTTDVehicleShell *>(this); this->record.tick_counter = 255; this->record.subtype = 13; this->record.type = VEH_DISASTER; this->record.age = 8880; }
-	uint32_t draws = 0, random = 0, viewports = 0, deletes = 0, news = 0;
+	uint32_t draws = 0, random = 0, viewports = 0, news = 0;
 	std::vector<uint32_t> script{};
 	size_t scripted = 0;
 };
@@ -50,7 +50,6 @@ static void Disasters()
 	static OpenTTDVehicleResolverServices resolver{};
 	static OpenTTDVehicleMaintenanceServices maintenance{};
 	OpenTTDVehicleServices vehicles{};
-	vehicles.destroy = [](OpenTTDVehicle *v) noexcept { reinterpret_cast<DisasterProbe *>(v->shell)->deletes++; };
 	vehicles.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	vehicles.maintenance = &maintenance;
 	OpenTTDDisasterServices services{};
@@ -65,8 +64,6 @@ static void Disasters()
 	openttd_rust_clock_disaster_daily(&services, nullptr); CHECK(*delay == 1241 && probe.draws == 1);
 	probe.random = 0;
 	CHECK(delay == openttd_rust_disaster_delay() && state->state == 65535 && state->flags == 0xAB && state->image_override == UINT32_MAX);
-	CHECK(!openttd_rust_disaster_tick(&services, &probe.record));
-	CHECK(probe.record.age == 8881 && probe.record.tick_counter == 0 && probe.deletes == 1 && probe.draws == 1);
 
 	/* The tile index hashes the vehicle's tile with the 64-wide map's dimensions. */
 	static OpenTTDFixtureMap map{6, 4096};
@@ -76,7 +73,7 @@ static void Disasters()
 	probe.record.sprite_seq.seq[0].sprite = 3904;
 	probe.record.tick_counter = 1; probe.record.subtype = 8;
 	CHECK(openttd_rust_disaster_tick(&services, &probe.record));
-	CHECK(probe.record.tick_counter == 2 && probe.viewports == 1 && probe.draws == 1 && probe.deletes == 1);
+	CHECK(probe.record.tick_counter == 2 && probe.viewports == 1 && probe.draws == 1);
 
 	/* Coal mine subsidence reaches DisasterClearSquare through the daily entry. The
 	 * industry is industry 7 of the pool, of type 0 at tile 0, whose town is town 3. */
@@ -124,7 +121,7 @@ static void Disasters()
 	probe.script = {0, UINT32_MAX, 0, 0}; probe.scripted = 0; probe.draws = 0; *delay = 1;
 	openttd_rust_clock_disaster_daily(&services, nullptr);
 	CHECK(probe.draws == 4 && probe.scripted == 4 && *delay == 730);
-	CHECK(probe.news == 1 && probe.deletes == 1 && probe.viewports == 1);
+	CHECK(probe.news == 1 && probe.viewports == 1);
 
 	vehicles.can_allocate = [](size_t count) noexcept { CHECK(count >= 1 && count <= 3); return false; };
 	struct CapacityCase { int32_t (*year)() noexcept; uint32_t random; };
@@ -141,9 +138,9 @@ static void Disasters()
 		GetRustClockState().calendar_year = decltype(GetRustClockState().calendar_year){test.year()};
 		probe.random = test.random; probe.draws = 0; *delay = 1;
 		openttd_rust_clock_disaster_daily(&services, nullptr);
-		CHECK(probe.draws == 2 && probe.deletes == 1 && probe.viewports == 1);
+		CHECK(probe.draws == 2 && probe.viewports == 1);
 	}
 	_disaster_probe = nullptr;
-	std::printf("disaster_private_counter_direct_rng_delete_rotor_subsidence_capacity passed\n");
+	std::printf("disaster_private_counter_direct_rng_rotor_subsidence_capacity passed\n");
 }
 ABI_PROBE(Disasters);

@@ -343,6 +343,7 @@ mod pool {
     use crate::oracle;
     use crate::pool::{NativeOps, PoolConfig, PoolCore};
     use crate::test_tables::{FLEET_GROUPS, FLEET_TRANSACTIONS, VEHICLE};
+    use crate::vehicle::lifecycle::tests::tables;
     use crate::vehicle_base::VehicleRecord;
     use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
@@ -667,7 +668,9 @@ mod pool {
     const VEHICLES: VehicleServices = VehicleServices {
         base_viewport: viewport,
         destroy: destroy_effect,
+        mark_all_viewports_dirty: crate::test_tables::noop1,
         newgrf: resolver,
+        remove_from_viewport_hash: crate::test_tables::noop1,
         ..VEHICLE
     };
     #[expect(
@@ -1235,7 +1238,9 @@ mod pool {
             }
         }
     }
-    extern "C" fn mark_dirty(v: VehicleRef) {
+    /// `RoadVehicle::MarkDirty`'s `UpdateViewport(true, false)`.
+    extern "C" fn dirty_viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
+        assert!(force_update && !update_delta);
         // The randomisation's store precedes the marking; take it, so the next result starts
         // from none.
         let part = VehicleRef::of(record(0));
@@ -1314,21 +1319,16 @@ mod pool {
             })),
             train: Box::leak(Box::new(train::Leaves {
                 vehicle,
-                ..crate::test_tables::TRAIN_LEAVES
+                ..*tables::train_leaves(dirty_viewport)
             })),
             vehicle,
         }
     }
     /// The base vehicle table of the 32-day callback tests.
     fn callback_vehicles() -> VehicleServices {
-        const MAINTENANCE: crate::vehicle::maintenance::Services =
-            crate::vehicle::maintenance::Services {
-                mark_dirty,
-                ..crate::test_tables::MAINTENANCE
-            };
         VehicleServices {
             engine_pool: ENGINES.with_borrow(crate::test_kit::TestEngines::slot),
-            maintenance: &MAINTENANCE,
+            maintenance: &crate::test_tables::MAINTENANCE,
             newgrf: day_resolver,
             ..VEHICLE
         }
@@ -1428,6 +1428,8 @@ mod pool {
         // SAFETY: The fresh records; the front lives for the isolated child.
         unsafe { (*part).first = front };
         let scheduler = day_scheduler(callback_vehicles());
+        // After the shared table, whose first use binds an empty map.
+        let _map = tables::on_plain_road(VehicleRef::of(front));
         // `ErrorUnknownCallbackResult` finds the config of the engine's GRF ID, 0, since
         // the test's engine has no GRF file.
         crate::newgrf_config::append_to_grf_config_list(

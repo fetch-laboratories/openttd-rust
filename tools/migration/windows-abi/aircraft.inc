@@ -141,24 +141,6 @@ static void AircraftDirectBoundary()
 	shared.station_pool = AircraftStationPool();
 	leaves.airport_tile = [](const OpenTTDBaseStation *) noexcept { return uint32_t{7}; };
 	AircraftTestAirportFsm(&aircraft_probe);
-	leaves.airport_blocks = [](const OpenTTDBaseStation *) noexcept { CHECK(aircraft_probe.live); return &aircraft_probe.blocks; };
-	leaves.node = [](const void *ap, uint8_t) noexcept -> const void * { return ap; };
-	leaves.fta_blocks = [](const void *) noexcept { return uint64_t{1} << 9; };
-	vehicle.destroy = [](OpenTTDVehicle * handle) noexcept {
-		CHECK(handle == aircraft_probe.vehicle.handle);
-		auto v = aircraft_probe.vehicle;
-		CHECK(aircraft_probe.live && v.state->crashed_counter == 10002);
-		openttd_rust_aircraft_release_blocks(&aircraft_probe.leaves, v);
-		CHECK((aircraft_probe.blocks & ((uint64_t{1} << 8) | (uint64_t{1} << 9) | (uint64_t{1} << 29))) == 0);
-		openttd_rust_vehicle_record_delete(aircraft_probe.states);
-		aircraft_probe.live = false;
-		aircraft_probe.deleted++;
-	};
-	p.record.vehstatus = 128;
-	p.vehicle.state->targetairport = 7;
-	p.vehicle.state->crashed_counter = 9999;
-	CHECK(!openttd_test_aircraft_event(&leaves, p.vehicle, false));
-	CHECK(!p.live && p.deleted == 1);
 	/* A disaster has its own flags and no Aircraft state, even with subtype zero. */
 	shared.map_max_x = shared.map_max_y = []() noexcept { return uint32_t{63}; };
 

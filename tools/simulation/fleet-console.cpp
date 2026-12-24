@@ -645,7 +645,8 @@ static void OccupancyProbe()
 	ResetVehicleHash();
 	for (Vehicle *v : Vehicle::Iterate()) v->UpdatePosition();
 	Trace(VehiclesOnTile(FIXTURE_GET(shells[2], Tile, tile)));
-	for (Vehicle *v : shells) delete v;
+	/* These base shells have no company, whose vehicles' deletion updates it: an effect's does not. */
+	for (Vehicle *v : shells) { FIXTURE_FIELD(v, type) = VEH_EFFECT; FIXTURE_DELETE(v); }
 	SaveRandomSeeds(&after);
 	fmt::print(stderr, "FLEET occupancy-probe 18 live-next {}\n", SameRandom(before, after));
 }
@@ -753,7 +754,7 @@ static void ResolverRealBoundaries(Train *v, Engine *engine)
 					FIXTURE_GET(v, Cargo, cargo).Append(FixtureNewPacket(count, 3, StationID::Invalid(), FIXTURE_GET(v, Tile, tile), Money(133)));
 				}
 				fmt::print(stderr, "FLEET resolver-real-selection {} {} {} {} {} {}\n", mask, state, cap, count, FIXTURE_GET(v, Cargo, cargo).StoredCount(), GetVehicleCallback(CBID_VEHICLE_MODIFY_PROPERTY, 0, 0, FIXTURE_GET(v, EngineType, engine_type), v));
-				FIXTURE_GET(v, Cargo, cargo).Truncate();
+				FixtureTruncateCargo(FIXTURE_GET(v, Cargo, cargo));
 			}
 		}
 	}

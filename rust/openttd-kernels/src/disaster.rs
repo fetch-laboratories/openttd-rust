@@ -134,7 +134,7 @@ impl DisasterVehicle {
     /// The disaster vehicle whose record is `v`, a live disaster vehicle's, as a
     /// `DisasterVehicle` member's `this` is.
     #[allow(unsafe_code)]
-    fn of(v: VehicleRef) -> Self {
+    pub(crate) fn of(v: VehicleRef) -> Self {
         // SAFETY: Every disaster vehicle's record holds its state.
         Self {
             v,
@@ -171,12 +171,12 @@ impl DisasterVehicle {
     }
     /// `state`.
     #[allow(unsafe_code)]
-    fn state(self) -> u16 {
+    pub(crate) fn state(self) -> u16 {
         crate::raw_field::read_field!(self.s.as_ptr(), state)
     }
     /// Store `state`.
     #[allow(unsafe_code)]
-    fn set_state(self, state: u16) {
+    pub(crate) fn set_state(self, state: u16) {
         crate::raw_field::write_field!(self.s.as_ptr(), state, state);
     }
     /// `&flags`, which `GetAircraftFlightLevel` reads and writes.

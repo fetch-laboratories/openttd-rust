@@ -81,9 +81,8 @@ template <typename Check> void CheckEffectProtocol(Check check)
 	RustAnimationScope animation_scope(animation);
 
 	std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> states{openttd_rust_vehicle_record_new(nullptr, VEH_EFFECT), openttd_rust_vehicle_record_delete};
-	OpenTTDEffectState *owner = w.owner = states->effect;
+	OpenTTDEffectState *owner = w.record.effect = w.owner = states->effect;
 	const OpenTTDEffectCreationServices creation{
-		.allocate = []() noexcept { auto &w = *effect_test_world; return OpenTTDEffectAllocation{&w.record, w.owner}; },
 		.shared = &services,
 		.vehicles = &vehicles,
 	};

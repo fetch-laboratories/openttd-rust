@@ -451,8 +451,6 @@ public:
 	 */
 	Money GetDisplayProfitLastYear() const { return (this->GetProfitLastYear() >> 8); }
 
-	void SetNext(Vehicle *next);
-
 	/**
 	 * Get the shell owning a record.
 	 * @param record Live record, or nullptr.

@@ -64,7 +64,6 @@ use crate::train_reservation as reservation;
 use crate::train_state::State;
 use crate::transport_type::TransportType;
 use crate::vehicle::{EngineRef, VehicleRef, VehicleServices, maintenance};
-use crate::vehicle_base::Closest;
 use crate::vehicle_base::{ClosestDepot, VehState};
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};

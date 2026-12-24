@@ -7,6 +7,8 @@
 
 /** @file vehicle-record-fixture.hpp Vehicle field access for fixtures compiled against both games: the candidate's shared record, the reference's members. */
 #pragma once
+#include "vehicle_base.h"
+#include "vehicle_func.h"
 #include <type_traits>
 
 #ifdef WITH_RUST
@@ -15,6 +17,9 @@
 #define FIXTURE_CONSIST(v, field) ((v)->Record().consist->field)
 #define FIXTURE_GET(v, Name, field) ((v)->Get##Name())
 #define FIXTURE_SET(v, Name, field, value) ((v)->Set##Name(value))
+#define FIXTURE_DELETE(v) DeleteVehicle(v)
+#define FIXTURE_SET_NEXT(v, next) FixtureSetNext(v, next)
+inline void FixtureSetNext(Vehicle *v, Vehicle *next) { openttd_rust_vehicle_set_next(v->record, next == nullptr ? nullptr : next->record); }
 /** A typed value as the candidate record stores it. */
 template <typename T>
 constexpr auto FixtureRaw(T value)
@@ -31,6 +36,8 @@ constexpr auto FixtureRaw(T value)
 #define FIXTURE_CONSIST(v, field) ((v)->field)
 #define FIXTURE_GET(v, Name, field) ((v)->field)
 #define FIXTURE_SET(v, Name, field, value) ((v)->field = (value))
+#define FIXTURE_DELETE(v) delete (v)
+#define FIXTURE_SET_NEXT(v, next) (v)->SetNext(next)
 template <typename T>
 constexpr T FixtureRaw(T value)
 {

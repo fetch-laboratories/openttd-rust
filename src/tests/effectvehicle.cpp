@@ -131,15 +131,15 @@ TEST_CASE("Effect vehicles - zero construction, nested save staging and pool cle
 	_vehicle_pool.CleanPool();
 }
 
-/* `EffectVehicle::Tick` through the tick export, with the scheduler's `delete v` of an
- * expired effect through the production vehicle table. Deleting there also avoids invoking
+/* `EffectVehicle::Tick` through the tick export, with the scheduler's deletion
+ * of an expired effect. Deleting there also avoids invoking
  * the pool's post-destructor index read directly from a test translation unit, which GCC 15
  * diagnoses when devirtualizing delete. */
 static bool TickEffect(EffectVehicle *v)
 {
 	OpenTTDVehicle *record = RustVehicle(v);
 	if (openttd_rust_effect_run(v->Record().effect, record, &GetRustVehicleServices(), &GetRustSharedServices()) != 0) return true;
-	GetRustVehicleServices().destroy(record);
+	DeleteVehicle(v);
 	return false;
 }
 

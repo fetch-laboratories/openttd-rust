@@ -31,7 +31,6 @@ struct ControllerOrders {
 		services.base = base;
 		services.station_commands = &commands;
 		services.invalidate_vehicle_order = [](OpenTTDVehicle *, int32_t) noexcept {};
-		commands.order_station_location = [](OpenTTDVehicle *, uint16_t) noexcept { return uint32_t{1}; };
 	}
 
 	/** The list's order at `index`, read and written in place. */

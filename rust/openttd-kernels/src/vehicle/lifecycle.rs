@@ -520,3 +520,6 @@ pub(crate) fn economy_vehicles_yearly(vs: &VehicleServices) {
     set_window_classes_dirty(WindowClass::WC_ROADVEH_LIST);
     set_window_classes_dirty(WindowClass::WC_AIRCRAFT_LIST);
 }
+
+#[cfg(test)]
+pub(crate) mod tests;
