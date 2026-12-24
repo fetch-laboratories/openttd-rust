@@ -49,13 +49,12 @@ use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::{fleet, services};
 
-/// The maintenance services: the tables the bodies reach and `Vehicle::MarkDirty`.
+/// The maintenance services: the tables the bodies reach.
 #[repr(C)]
 pub struct Services {
     pub clock: *const crate::timer_game_common::ClockServices,
     pub company: *const crate::company_identity::Services,
     pub group: *const fleet::GroupServices,
-    pub mark_dirty: extern "C" fn(VehicleRef),
     pub shared: *const services::Services,
     pub transaction: *const fleet::transactions::Services,
 }
@@ -87,23 +86,23 @@ impl Services {
         // SAFETY: The module's table contract.
         unsafe { &*base.maintenance }
     }
-    fn clock(&self) -> &crate::timer_game_common::ClockServices {
+    pub(crate) fn clock(&self) -> &crate::timer_game_common::ClockServices {
         // SAFETY: The module's table contract.
         unsafe { &*self.clock }
     }
-    fn company(&self) -> &crate::company_identity::Services {
+    pub(crate) fn company(&self) -> &crate::company_identity::Services {
         // SAFETY: The module's table contract.
         unsafe { &*self.company }
     }
-    fn group(&self) -> &fleet::GroupServices {
+    pub(crate) fn group(&self) -> &fleet::GroupServices {
         // SAFETY: The module's table contract.
         unsafe { &*self.group }
     }
-    fn shared(&self) -> &services::Services {
+    pub(crate) fn shared(&self) -> &services::Services {
         // SAFETY: The module's table contract.
         unsafe { &*self.shared }
     }
-    fn transaction(&self) -> &fleet::transactions::Services {
+    pub(crate) fn transaction(&self) -> &fleet::transactions::Services {
         // SAFETY: The module's table contract.
         unsafe { &*self.transaction }
     }
@@ -507,7 +506,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
                 }
             }
 
-            svc!(C, Services::of(base).mark_dirty, v); // Update graphics after speed is zeroed
+            crate::vehicle_base::mark_dirty(v, base.scheduler()); // Update graphics after speed is zeroed
             set_vehicle_window_dirty(WindowClass::WC_VEHICLE_VIEW, v);
             set_vehicle_window_dirty(WindowClass::WC_VEHICLE_DETAILS, v);
             // Fall through to the broken-down case.
@@ -546,7 +545,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
         branch!(C, VEHICLE_MAINT_DELAY);
         if delay == 0 {
             v.set_breakdown_ctr(0);
-            svc!(C, Services::of(base).mark_dirty, v);
+            crate::vehicle_base::mark_dirty(v, base.scheduler());
             set_vehicle_window_dirty(WindowClass::WC_VEHICLE_VIEW, v);
             branch!(C, VEHICLE_MAINT_ENDED);
         }
@@ -822,7 +821,6 @@ crate::abi::layouts! {
         clock,
         company,
         group,
-        mark_dirty,
         shared,
         transaction,
     };
@@ -847,6 +845,7 @@ mod tests {
         CLOCK, COMMANDS, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, FLEET_TRANSACTIONS, SHARED,
         VEHICLE,
     };
+    use crate::vehicle::lifecycle::tests::tables;
     use crate::vehicle_base::VehicleRecord;
     use crate::window_func::testing::Effect as Window;
     use std::cell::{Cell, RefCell};
@@ -870,8 +869,9 @@ mod tests {
     thread_local! {
         /// The fixture's record, which holds the members `Native` names.
         static RECORD: Cell<*mut VehicleRecord> = const { Cell::new(ptr::null_mut()) };
-        /// Whether the dirty callback makes the vehicle an aircraft.
+        /// Whether the breakdown case watches `MarkDirty`, and whether that ran.
         static REENTER: Cell<bool> = const { Cell::new(false) };
+        static DIRTIED: Cell<bool> = const { Cell::new(false) };
         /// The engine `GetEngine()` and `Engine::Get` return.
         /// The engine pool: the fixture's one engine, at `OLD`, `NEW` and its own `NEW_ID`.
         static ENGINES: RefCell<crate::test_kit::TestEngines> =
@@ -921,9 +921,6 @@ mod tests {
     fn reads() -> Vec<&'static str> {
         READS.with(|r| std::mem::take(&mut *r.borrow_mut()))
     }
-    fn rec(v: VehicleRef) -> *mut VehicleRecord {
-        v.0.as_ptr()
-    }
 
     /// The new engine's sprite group: its cost factor callback answers `PRICE.factor` and then
     /// runs `PRICE.then`, as a `NewGRF` callback may change any state before the second budget
@@ -971,14 +968,20 @@ mod tests {
         };
     }
 
-    /// `Vehicle::MarkDirty`; once `REENTER` is set it sees the hidden flag the breakdown
-    /// sound set, then makes the vehicle an aircraft.
-    extern "C" fn mark_dirty(v: VehicleRef) {
+    /// `RoadVehicle::MarkDirty`'s `UpdateViewport(true, false)`; once `REENTER` is set it sees
+    /// the hidden flag the breakdown sound set.
+    extern "C" fn viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
+        assert!(force_update && !update_delta);
         if REENTER.get() {
             assert!(v.vehstatus().test(VehState::Hidden));
-            // SAFETY: The test's live record.
-            unsafe { (*rec(v)).r#type = VehicleType::VEH_AIRCRAFT };
+            DIRTIED.set(true);
         }
+    }
+    /// The first window call after `MarkDirty` makes the vehicle an aircraft.
+    fn reenter(_: &Window) {
+        assert!(DIRTIED.get(), "MarkDirty precedes the windows");
+        // SAFETY: The test's live record.
+        unsafe { (*RECORD.get()).r#type = VehicleType::VEH_AIRCRAFT };
     }
 
     /// Service intervals in days.
@@ -1075,6 +1078,7 @@ mod tests {
             engine_pool: ENGINES.with_borrow(crate::test_kit::TestEngines::slot),
             maintenance: leak(maintenance()),
             newgrf,
+            orders: tables::orders,
             play_vehicle_sound: breakdown_sound,
             ..VEHICLE
         }
@@ -1087,7 +1091,6 @@ mod tests {
             }),
             company: companies(),
             group: &FLEET_GROUPS,
-            mark_dirty,
             shared: shared(),
             transaction: leak(fleet::transactions::Services {
                 commands: leak(services::CommandServices {
@@ -1233,6 +1236,8 @@ mod tests {
         record: *mut VehicleRecord,
         engine: *mut Lifecycle,
         base: &'static crate::vehicle::VehicleServices,
+        /// The road `MarkDirty` reads.
+        _map: crate::map_func::fixture::TestMap,
         /// The evaluator's temporary store, which the price callback writes.
         _temp_store: crate::test_kit::FixtureGuard,
         /// The process-wide state, the group pool included.
@@ -1280,10 +1285,31 @@ mod tests {
                 (*record).owner = CompanyID::from_base(0);
             }
             RECORD.set(record);
+            let map = tables::on_plain_road(VehicleRef::of(record));
+            VehicleRef::of(record).set_engine_type(OLD);
+            let base = leak(vehicles());
+            tables::bind_scheduler(
+                base,
+                crate::vehicle::scheduler::SchedulerServices {
+                    aircraft: leak(crate::aircraft::Leaves {
+                        shared: leak(crate::services::Services {
+                            map: crate::map_func::fixture::statics(),
+                            ..SHARED
+                        }),
+                        vehicle: base,
+                        rotor_image: crate::test_tables::noop1,
+                        viewport: crate::test_tables::noop1,
+                        ..crate::test_tables::AIRCRAFT_LEAVES
+                    }),
+                    train: tables::train_leaves(viewport),
+                    ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+                },
+            );
             Self {
                 record,
                 engine,
-                base: leak(vehicles()),
+                base,
+                _map: map,
                 _temp_store: temp_store,
                 _global: global,
             }
@@ -1316,6 +1342,7 @@ mod tests {
                 (*self.record).r#type = kind;
                 (*self.record).breakdown_ctr = counter;
                 (*self.record).tick_counter = tick;
+                (*self.record).engine_type = tables::PLAIN_ENGINE;
             }
             set(|n| n.breakdown_delay = delay);
             handle_breakdown(self.v(), self.base)
@@ -1397,12 +1424,14 @@ mod tests {
         assert_eq!(native().breakdown_delay, 255);
 
         // Starting a breakdown rereads the hidden flag after the sound and the type after
-        // the dirty callback, and saturates the count at 255.
+        // the windows, and saturates the count at 255.
         REENTER.set(true);
+        crate::window_func::testing::observe(Some(reenter));
         v.set_cur_speed(10);
         set(|n| n.breakdowns_since_last_service = 255);
         assert!(!f.breakdown(VehicleType::VEH_ROAD, 2, 2, 5));
         REENTER.set(false);
+        crate::window_func::testing::observe(None);
         assert_eq!(
             (native().breakdown_delay, v.r#type()),
             (5, VehicleType::VEH_AIRCRAFT)
@@ -1414,6 +1443,7 @@ mod tests {
         assert!(!f.breakdown(VehicleType::VEH_AIRCRAFT, 2, 2, 5));
         assert!(v.vehstatus().test(VehState::AircraftBroken));
         assert_eq!(native().breakdowns_since_last_service, 4);
+        assert_eq!((v.breakdown_ctr(), native().breakdown_delay), (1, 5));
 
         // A counting-down vehicle waits while loading, then counts.
         f.order(OrderType::OT_LOADING);

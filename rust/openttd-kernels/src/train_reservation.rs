@@ -43,9 +43,6 @@ use crate::track_type::{Track, TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::train::{Handle, VehicleRailFlag};
 use crate::transport_type::TransportType;
 use crate::vehicle::{VehicleServices, maintenance};
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
-use crate::window_func::set_window_widget_dirty;
-use crate::window_type::{WindowClass, WindowNumber};
 
 /// The tables of one reservation entry: a train entry's pair and the map descriptor. It
 /// holds no vehicle field.
@@ -107,7 +104,7 @@ impl<'a> Game<'a> {
     }
     /// `v->HandlePathfindingResult(path_found)`.
     fn handle_pathfinding_result(&self, v: Handle, path_found: bool) {
-        (self.vs.pathfinding_result)(v.vehicle(), path_found);
+        crate::vehicle::lifecycle::handle_pathfinding_result(v.vehicle(), path_found, self.vs);
     }
     /// `ProcessOrders(v)`.
     fn process_orders(&self, v: Handle) -> bool {
@@ -137,14 +134,6 @@ impl<'a> Game<'a> {
     /// `v->IncrementRealOrderIndex()`.
     fn increment_real_order_index(&self, v: Handle) {
         crate::orders::increment_real_order_index(v.vehicle(), self.vs.orders());
-    }
-    /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
-    fn set_start_stop_dirty(v: Handle) {
-        set_window_widget_dirty(
-            WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from(v.vehicle().index()),
-            VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
-        );
     }
     /// `_settings_game.pf.reserve_paths`.
     fn reserve_paths(&self) -> bool {
@@ -1216,7 +1205,7 @@ pub(crate) fn choose_train_track(
             g.get_depot_index(final_dest).base(),
         ));
         v.vehicle().set_dest_tile(final_dest);
-        Game::set_start_stop_dirty(v);
+        crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
     }
 
     (best_track, got_reservation)
@@ -1274,7 +1263,7 @@ pub(crate) fn try_path_reserve(
     if origin.okay && (v.vehicle().tile() != origin.tile || first_tile_okay) {
         /* Can't be stuck then. */
         if v.flags().test(VehicleRailFlag::Stuck) {
-            Game::set_start_stop_dirty(v);
+            crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
         }
         v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
         return true;
@@ -1314,7 +1303,7 @@ pub(crate) fn try_path_reserve(
 
     if v.flags().test(VehicleRailFlag::Stuck) {
         v.set_wait_counter(0);
-        Game::set_start_stop_dirty(v);
+        crate::vehicle_gui::set_start_stop_dirty(v.vehicle());
     }
     v.set_flags(v.flags().reset(VehicleRailFlag::Stuck));
     true
@@ -1337,7 +1326,7 @@ pub(crate) fn check_reverse_train(g: &Game, v: Handle) -> bool {
 
 /// `Train::GetOrderStationLocation`: get the location of the next station to visit.
 /// `station` is the next station to visit. Returns the location of the new station.
-fn get_order_station_location(g: &Game, this: Handle, station: StationID) -> TileIndex {
+pub(crate) fn get_order_station_location(g: &Game, this: Handle, station: StationID) -> TileIndex {
     if station == this.vehicle().last_station_visited() {
         this.vehicle().set_last_station_visited(StationID::Invalid);
     }
@@ -1394,24 +1383,6 @@ pub unsafe extern "C" fn openttd_rust_train_reservation_free(
     services: *const Services,
 ) {
     free_train_track_reservation(&entry_game!(leaves, services), v);
-}
-
-/// `Train::GetOrderStationLocation`.
-/// # Safety
-/// As [`openttd_rust_train_reservation_free`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_reservation_station_location(
-    v: Handle,
-    station: u16,
-    leaves: *const crate::train::Leaves,
-    services: *const Services,
-) -> u32 {
-    get_order_station_location(
-        &entry_game!(leaves, services),
-        v,
-        StationID::from_base(station),
-    )
-    .base()
 }
 
 /// `Train::ReserveTrackUnderConsist`.

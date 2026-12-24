@@ -22,7 +22,6 @@ struct OpenTTDGroundPhysicsServices {
 	RailType (*rail_type)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(rail_type);
 	uint32_t (*steepness)(VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(steepness);
 	void (*viewport)(OpenTTDVehicle *, bool, bool) noexcept OPENTTD_SERVICE_DEFAULT(viewport);
-	uint32_t (*base_crash)(OpenTTDVehicle *, bool) noexcept OPENTTD_SERVICE_DEFAULT(base_crash);
 };
 const OpenTTDGroundPhysicsServices &GetRustGroundPhysicsServices() noexcept;
 extern "C" {
@@ -31,7 +30,6 @@ void openttd_rust_ground_cargo_changed(const OpenTTDGroundPhysicsServices *, con
 int32_t openttd_rust_ground_acceleration(const OpenTTDGroundPhysicsServices *, const OpenTTDVehicle *);
 uint8_t openttd_rust_ground_chain_in_depot_abi(const OpenTTDGroundPhysicsServices *, const OpenTTDVehicle *);
 extern "C++" inline bool openttd_rust_ground_chain_in_depot(const OpenTTDGroundPhysicsServices *a0, const OpenTTDVehicle *a1) { return openttd_rust_ground_chain_in_depot_abi(a0, a1) != 0; }
-uint32_t openttd_rust_ground_crash(const OpenTTDGroundPhysicsServices *, const OpenTTDVehicle *, bool);
 uint16_t openttd_rust_ground_max_weight(const OpenTTDGroundPhysicsServices *, const OpenTTDVehicle *);
 VehicleAccelerationModel openttd_rust_ground_acceleration_type(const OpenTTDGroundPhysicsServices *, const OpenTTDVehicle *);
 }

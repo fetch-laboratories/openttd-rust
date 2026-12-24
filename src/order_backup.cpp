@@ -94,15 +94,3 @@ CommandCost CmdClearOrderBackup(DoCommandFlags flags, TileIndex tile, ClientID u
 {
 	openttd_rust_backup_tile_clear(t.base(), from_gui, &GetRustOrdersLeaves());
 }
-
-/**
- * Clear/update the (clone) vehicle from an order backup.
- * @param v The vehicle to clear.
- * @pre v != nullptr
- * @note If it is not possible to set another vehicle as clone
- *       "example", then this backed up order will be removed.
- */
-/* static */ void OrderBackup::ClearVehicle(const Vehicle *v)
-{
-	assert(v != nullptr); openttd_rust_backup_vehicle_clear(RustVehicle(v));
-}

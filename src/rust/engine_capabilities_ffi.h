@@ -11,7 +11,6 @@ struct RustPoolDescriptor;
 struct OpenTTDEngineCapabilitiesServices {
 	const OpenTTDVehicleServices *vehicles;
 	const OpenTTDEngineLoadingServices *(*loading)() noexcept OPENTTD_SERVICE_DEFAULT(loading);
-	OpenTTDVehicle *(*new_temporary)() noexcept OPENTTD_SERVICE_DEFAULT(new_temporary);
 	const RustPoolDescriptor *const *pool; ///< `&_engine_pool.descriptor`.
 	const OpenTTDSharedServices *shared;
 };

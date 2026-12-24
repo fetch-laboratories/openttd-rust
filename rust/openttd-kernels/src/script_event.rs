@@ -40,8 +40,12 @@ impl ScriptEventType {
     pub const ET_COMPANY_BANKRUPT: Self = Self(11);
     /// `ET_VEHICLE_CRASHED`.
     pub const ET_VEHICLE_CRASHED: Self = Self(12);
+    /// `ET_VEHICLE_LOST`.
+    pub const ET_VEHICLE_LOST: Self = Self(13);
     /// `ET_VEHICLE_WAITING_IN_DEPOT`.
     pub const ET_VEHICLE_WAITING_IN_DEPOT: Self = Self(14);
+    /// `ET_VEHICLE_UNPROFITABLE`.
+    pub const ET_VEHICLE_UNPROFITABLE: Self = Self(15);
     /// `ET_INDUSTRY_OPEN`.
     pub const ET_INDUSTRY_OPEN: Self = Self(16);
     /// `ET_INDUSTRY_CLOSE`.

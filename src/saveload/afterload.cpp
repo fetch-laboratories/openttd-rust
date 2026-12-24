@@ -1438,7 +1438,7 @@ bool AfterLoadGame()
 		for (RoadVehicle *v : RoadVehicle::Iterate()) {
 			if (v->First() == v && EngInfo(v->GetEngineType())->misc_flags.Test(EngineMiscFlag::RoadIsTram)) {
 				ShowErrorMessage(GetEncodedString(STR_WARNING_LOADGAME_REMOVED_TRAMS), {}, WL_CRITICAL);
-				delete v;
+				openttd_rust_vehicle_delete(v->record, &GetRustVehicleServices());
 			}
 		}
 	}
@@ -1552,7 +1552,7 @@ bool AfterLoadGame()
 			if (v->Record().subtype == 2 /* ST_SMALL_UFO */ && v->Record().disaster->state != 0) {
 				const Vehicle *u = Vehicle::GetIfValid(v->GetDestTile().base());
 				if (u == nullptr || u->GetType() != VEH_ROAD || !RoadVehicle::From(u)->IsFrontEngine()) {
-					delete v;
+					openttd_rust_vehicle_delete(v->record, &GetRustVehicleServices());
 				}
 			}
 		}

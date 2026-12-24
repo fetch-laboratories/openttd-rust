@@ -63,6 +63,7 @@ mod bodies {
     use crate::script_event::ScriptEventType;
     use crate::strings_type::StringID;
     use crate::test_tables::{GROUND_VEHICLE, SHARED, TRAIN_LEAVES, VEHICLE};
+    use crate::vehicle::lifecycle::tests::tables;
     use std::cell::Cell;
 
     const VEHICLE_ID: VehicleID = VehicleID::from_base(17);
@@ -470,9 +471,17 @@ mod bodies {
         f.game().train_enter_station(f.train(), STATION);
     }
 
-    extern "C" fn base_crash(_: VehicleRef, flooded: bool) -> u32 {
-        assert!(!flooded);
-        4
+    /// A ground vehicle table whose vehicles' base `Crash` kills every passenger, with `slot`
+    /// called where it marks each part.
+    fn crash_physics(slot: fn(&str, VehicleRef)) -> &'static crate::ground_vehicle::Services {
+        let shared = Box::leak(Box::new(Services {
+            random: tables::random_max,
+            ..SHARED
+        }));
+        Box::leak(Box::new(crate::ground_vehicle::Services {
+            vehicle: tables::vehicles(&tables::Parts::new(shared, slot)),
+            ..GROUND_VEHICLE
+        }))
     }
 
     thread_local! {
@@ -507,10 +516,8 @@ mod bodies {
     #[test]
     #[allow(unsafe_code, reason = "stores to the fixture's map")]
     fn train_crashed_reports_the_crash_once_and_re_reserves_the_track() {
-        let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
-            base_crash,
-            ..GROUND_VEHICLE
-        }));
+        let _cargo = tables::passengers_and_mail();
+        crate::window_func::testing::take();
         for owner in [LOCAL, CompanyID::from_base(LOCAL.base() + 1)] {
             let mut f = Fixture::new(
                 owner,
@@ -522,9 +529,10 @@ mod bodies {
                 &VEHICLE,
             );
             f.leaves = Box::leak(Box::new(Leaves {
-                physics,
+                physics: crash_physics(|_, _| {}),
                 ..*f.leaves
             }));
+            tables::load(f.train().vehicle(), 4);
             PBS.with(|p| {
                 p.set(Box::leak(Box::new(crate::pbs::PbsServices {
                     shared: f.shared,
@@ -610,8 +618,7 @@ mod bodies {
         /// What the child observes, in call order.
         #[derive(Debug, PartialEq)]
         enum Call {
-            /// `Vehicle::Crash` of the record, through the ground table's `base_crash`, with the
-            /// wormhole reservations `TrainCrashed` has written before it.
+            /// `Vehicle::Crash` of the record, where it marks the part, with the wormhole reservations `TrainCrashed` has written before it.
             Crash(*mut crate::vehicle_base::VehicleRecord, Reserved),
             /// `ModifyStationRatingAround`'s lower rating, seen at the next call, with the
             /// reservations then.
@@ -648,13 +655,11 @@ mod bodies {
             }
             CALLS.with(|calls| calls.borrow_mut().push(c));
         }
-        /// `Vehicle::Crash` sets `VehState::Crashed` on each part; the fixture's parts are
-        /// single.
-        extern "C" fn base_crash(v: VehicleRef, flooded: bool) -> u32 {
-            assert!(!flooded);
+        /// `Vehicle::Crash` marks each part it crashed; the fixture's parts are single.
+        fn crashed(name: &str, v: VehicleRef) {
+            assert_eq!(name, "mark_all_viewports_dirty");
+            assert!(v.vehstatus().test(VehState::Crashed));
             call(Call::Crash(v.0.as_ptr().cast(), reserved()));
-            v.set_vehstatus(v.vehstatus().set(VehState::Crashed));
-            4
         }
         static TRUE: bool = true;
         extern "C" fn play_sound(v: VehicleRef, sound: u16) {
@@ -675,6 +680,9 @@ mod bodies {
                     disaster_sound: &raw const TRUE,
                     ..crate::settings_type::SettingAddresses::NULL
                 };
+            // The child holds the cargo registry to its end.
+            std::mem::forget(tables::passengers_and_mail());
+            crate::window_func::testing::take();
             let (station_pool, st) = crate::test_kit::TestStations::rated(STATION, RAIL, LOCAL);
             RATED.set(Some(st));
             let mut f = Fixture::new(
@@ -692,10 +700,7 @@ mod bodies {
                 },
             );
             f.leaves = Box::leak(Box::new(Leaves {
-                physics: Box::leak(Box::new(crate::ground_vehicle::Services {
-                    base_crash,
-                    ..GROUND_VEHICLE
-                })),
+                physics: crash_physics(crashed),
                 ..*f.leaves
             }));
             PBS.with(|p| {
@@ -754,6 +759,7 @@ mod bodies {
             }
             let h = Handle::from_record(record.cast());
             h.set_track(track);
+            tables::load(h.vehicle(), 4);
             crate::vehicle::occupancy::update_position(h.vehicle(), f.shared.map());
             h
         }

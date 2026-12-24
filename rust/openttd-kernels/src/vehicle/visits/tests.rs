@@ -72,8 +72,16 @@ fn trip_occupancy(v: VehicleRef) -> i8 {
     // SAFETY: The test's live record.
     unsafe { (*v.0.as_ptr()).trip_occupancy }
 }
-extern "C" fn mark_dirty(v: VehicleRef) {
-    record(Call::MarkDirty(trip_occupancy(v)));
+/// `Aircraft::MarkDirty`'s `UpdateViewport(true, false)`.
+extern "C" fn viewport(v: crate::aircraft::Vehicle) {
+    record(Call::MarkDirty(trip_occupancy(v.base())));
+}
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+thread_local! {
+    static ORDERS: Cell<*const crate::orders::Leaves> = const { Cell::new(std::ptr::null()) };
+}
+extern "C" fn vehicle_orders() -> *const crate::orders::Leaves {
+    ORDERS.get()
 }
 /// The engine's sprite group, in which every callback fails. `DetermineCapacity`'s ship
 /// capacity property callback records the cargo type and subtype the vehicle has then.
@@ -166,17 +174,25 @@ fn visits(
     RESOLVER.set(resolver);
     let vehicles = leak(crate::vehicle::VehicleServices {
         engine_pool: ENGINES.with_borrow(crate::test_kit::TestEngines::slot),
-        maintenance: leak(crate::vehicle::maintenance::Services {
-            mark_dirty,
-            ..crate::test_tables::MAINTENANCE
-        }),
+        maintenance: &crate::test_tables::MAINTENANCE,
         newgrf,
+        orders: vehicle_orders,
         ..crate::test_tables::VEHICLE
     });
     let orders = leak(crate::orders::Leaves {
         base: vehicles,
+        scheduler: leak(crate::vehicle::scheduler::SchedulerServices {
+            aircraft: leak(crate::aircraft::Leaves {
+                shared,
+                vehicle: vehicles,
+                viewport,
+                ..crate::test_tables::AIRCRAFT_LEAVES
+            }),
+            ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+        }),
         ..crate::test_tables::ORDERS
     });
+    ORDERS.set(orders);
     let base = leak(crate::vehicle_transactions::TransactionServices {
         shared,
         cost: leak(crate::services::CommandCostServices {
@@ -423,10 +439,11 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
     });
     // No loading and no unloading: no link refresh, no last loading station.
     let v = vehicle(
-        VehicleType::VEH_SHIP,
+        VehicleType::VEH_AIRCRAFT,
         crate::company_type::CompanyID::from_base(LOCAL),
         order(OrderType::OT_LOADING, 0x44, 0xFE),
     );
+    v.set_subtype(crate::aircraft::AircraftSubType::AIR_AIRCRAFT.to_underlying());
     v.set_last_station_visited(StationID::from_base(5));
     v.set_cargo_cap(100);
     // SAFETY: The vehicle's own list, a transparent `CargoList`.

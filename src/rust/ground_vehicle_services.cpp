@@ -35,7 +35,6 @@ const OpenTTDGroundPhysicsServices &GetRustGroundPhysicsServices() noexcept
 		.rail_type = RustRailType,
 		.steepness = GroundSteepness,
 		.viewport = GroundViewport,
-		.base_crash = RustVehicleBaseCrash,
 	};
 	return services;
 }

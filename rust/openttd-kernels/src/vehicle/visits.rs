@@ -80,12 +80,6 @@ impl Services {
     pub(crate) fn vehicles(&self) -> &VehicleServices {
         self.refit.common.vehicles
     }
-    /// The vehicle table's maintenance table.
-    #[allow(unsafe_code)]
-    fn maintenance(&self) -> &super::maintenance::Services {
-        // SAFETY: The vehicle table's maintenance pointer names the process-wide table.
-        unsafe { &*self.vehicles().maintenance }
-    }
     fn orders(&self) -> &'static crate::orders::Leaves {
         self.refit.common.orders
     }
@@ -959,7 +953,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
         true,
     );
     v.set_cur_speed(0);
-    (s.maintenance().mark_dirty)(v);
+    crate::vehicle_base::mark_dirty(v, s.vehicles().scheduler());
 }
 
 /// `Vehicle::LeaveStation`: perform all actions when leaving a station.
@@ -1057,7 +1051,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
         }
     }
 
-    (s.maintenance().mark_dirty)(v);
+    crate::vehicle_base::mark_dirty(v, s.vehicles().scheduler());
 }
 
 /// `Vehicle::HandleLoading`: handle the loading of the vehicle; when not it skips through
@@ -1204,7 +1198,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
 
     /* After a vehicle trigger, the graphics and properties of the vehicle could change. */
     trigger_vehicle_randomisation(vs.newgrf(), v, VehicleRandomTrigger::Depot);
-    (s.maintenance().mark_dirty)(v);
+    crate::vehicle_base::mark_dirty(v, s.vehicles().scheduler());
 
     invalidate_window_data(WindowClass::WC_VEHICLE_VIEW, view, 0, false);
 
@@ -1376,35 +1370,12 @@ fn depot_refit_result(
 }
 
 /// # Safety
-/// `v` is a live front vehicle at a station; `s` is the static production table.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_visit_leave_station(v: VehicleRef, s: *const Services) {
-    // SAFETY: The caller's contract.
-    leave_station(v, unsafe { &*s });
-}
-
-/// # Safety
 /// `v` is a live front vehicle in a depot; `s` is the static production table.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_visit_enter_depot(v: VehicleRef, s: *const Services) {
     // SAFETY: The caller's contract.
     enter_depot(v, unsafe { &*s });
-}
-
-/// # Safety
-/// `v` is a live front vehicle; `st` is a live station; `s` is the static production table.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_visit_cancel_reservation(
-    v: VehicleRef,
-    next: u16,
-    st: *mut BaseStation,
-    s: *const Services,
-) {
-    // SAFETY: The caller's contract.
-    cancel_reservation(v, StationID::from_base(next), st, unsafe { &*s });
 }
 
 crate::abi::layouts! {

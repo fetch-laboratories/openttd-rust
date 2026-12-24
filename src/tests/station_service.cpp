@@ -244,8 +244,8 @@ TEST_CASE("Station service - loading facade keeps list node identity")
 	RustStationLoadingQueue queue(owner.get());
 	/* The facade converts between a vehicle and its record. */
 	REQUIRE(Vehicle::CanAllocateItem(3));
-	const auto first = std::make_unique<Vehicle>(VEH_EFFECT), second = std::make_unique<Vehicle>(VEH_EFFECT), third = std::make_unique<Vehicle>(VEH_EFFECT);
-	Vehicle *a = first.get(), *b = second.get(), *c = third.get();
+	const struct Shells { ~Shells() { _vehicle_pool.CleanPool(); } } shells;
+	Vehicle *a = new Vehicle(VEH_EFFECT), *b = new Vehicle(VEH_EFFECT), *c = new Vehicle(VEH_EFFECT);
 	for (Vehicle *v : {a, b, a, c}) queue.push_back(v);
 	auto retained = queue.begin();
 	++retained;
@@ -275,8 +275,8 @@ TEST_CASE("Station service - loading save staging retains partial and nested eff
 	std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> nested_owner(openttd_rust_base_station_new(), openttd_rust_base_station_delete);
 	RustStationLoadingQueue queue(owner.get()), nested(nested_owner.get());
 	REQUIRE(Vehicle::CanAllocateItem(2));
-	const auto first = std::make_unique<Vehicle>(VEH_EFFECT), second = std::make_unique<Vehicle>(VEH_EFFECT);
-	Vehicle *a = first.get(), *b = second.get();
+	const struct Shells { ~Shells() { _vehicle_pool.CleanPool(); } } shells;
+	Vehicle *a = new Vehicle(VEH_EFFECT), *b = new Vehicle(VEH_EFFECT);
 	queue.push_back(a);
 	queue.push_back(b);
 	nested.push_back(b);

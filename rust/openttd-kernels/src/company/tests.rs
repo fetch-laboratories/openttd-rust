@@ -1779,22 +1779,21 @@ mod evidence_tests {
                 .map(|&p| crate::vehicle::VehicleRef(std::ptr::NonNull::new(p.cast()).unwrap()))
         })
     }
-    extern "C" fn destroy_vehicle(v: crate::vehicle::VehicleRef) {
+    /// The end of each part's deletion: the part leaves the pool.
+    fn destroy_vehicle(slot: &str, v: crate::vehicle::VehicleRef) {
+        if slot != "destroy" {
+            return;
+        }
         let id = v.index().base();
         trace(format!("destroy vehicle {id}"));
-        // `delete v` of a head frees its chain: each part leaves the pool.
-        let mut part = v.0.as_ptr().cast::<crate::vehicle_base::VehicleRecord>();
-        while !part.is_null() {
-            let next = read_field!(part, next);
-            VEHICLES.with_borrow_mut(|all| {
-                for slot in all.iter_mut().filter(|p| **p == part) {
-                    *slot = std::ptr::null_mut();
-                }
-            });
-            // SAFETY: The test's own record, out of the pool and no longer referenced.
-            unsafe { crate::vehicle_base::VehicleRecord::delete(part) };
-            part = next;
-        }
+        let part = v.0.as_ptr();
+        VEHICLES.with_borrow_mut(|all| {
+            for slot in all.iter_mut().filter(|p| **p == part) {
+                *slot = std::ptr::null_mut();
+            }
+        });
+        // SAFETY: The test's own record, out of the pool and no longer referenced.
+        unsafe { crate::vehicle_base::VehicleRecord::delete(part) };
     }
     extern "C" fn screen_dirty() {
         trace("screen");
@@ -1897,37 +1896,54 @@ mod evidence_tests {
     }
 
     use crate::test_kit::leak;
-    fn shared() -> &'static crate::services::Services {
+    use crate::vehicle::lifecycle::tests::tables;
+    /// The shared table without its movement table, which the deletion does not reach.
+    fn statics() -> crate::services::Services {
         static MAX: u16 = 500;
         static FINITE: bool = false;
+        crate::services::Services {
+            current_company,
+            local_company,
+            vehicle_next,
+            screen_dirty,
+            company_identity,
+            station_pool: station_pool(),
+            station_commands,
+            map: crate::map_func::fixture::statics(),
+            settings: leak(crate::settings_type::SettingAddresses {
+                infinite_money: &raw const FINITE,
+                max_trains: &raw const MAX,
+                max_roadveh: &raw const MAX,
+                max_ships: &raw const MAX,
+                max_aircraft: &raw const MAX,
+                ..crate::settings_type::SettingAddresses::NULL
+            }),
+            ..SHARED
+        }
+    }
+    fn shared() -> &'static crate::services::Services {
         thread_local! {
             static TABLE: &'static crate::services::Services = leak(crate::services::Services {
-                current_company,
-                local_company,
-                vehicle_next,
-                screen_dirty,
-                company_identity,
-                station_pool: station_pool(),
-                station_commands,
-                map: crate::map_func::fixture::statics(),
-                settings: leak(crate::settings_type::SettingAddresses {
-                    infinite_money: &raw const FINITE,
-                    max_trains: &raw const MAX,
-                    max_roadveh: &raw const MAX,
-                    max_ships: &raw const MAX,
-                    max_aircraft: &raw const MAX,
-                    ..crate::settings_type::SettingAddresses::NULL
-                }),
                 movement: leak(crate::movement::MovementServices {
-                    vehicle: leak(crate::vehicle::VehicleServices {
-                        newgrf,
-                        destroy: destroy_vehicle,
-                        ..VEHICLE
+                    vehicle: tables::vehicles(&tables::Parts {
+                        base: crate::vehicle::VehicleServices {
+                            newgrf,
+                            ..VEHICLE
+                        },
+                        identity: leak(crate::company_identity::Services {
+                            pool: pool().slot(),
+                            ..COMPANY_IDENTITY
+                        }),
+                        groups: leak(crate::fleet::GroupServices {
+                            shared: leak(statics()),
+                            ..FLEET_GROUPS
+                        }),
+                        ..tables::Parts::new(leak(statics()), destroy_vehicle)
                     }),
                     train: &crate::test_tables::TRAIN_LEAVES,
                     ..MOVEMENT
                 }),
-                ..SHARED
+                ..statics()
             });
         }
         TABLE.with(|t| *t)
@@ -2380,7 +2396,8 @@ mod evidence_tests {
         let initial = RATING_INITIAL as i16;
         // A deletion: no ratings move, the rights end, the group goes and the station is
         // nobody's; the company holds the jackpot while its property is removed. Of its
-        // two-part train, only the part with no previous link, the head, is deleted.
+        // two-part train, the walk deletes the head, whose deletion takes the second part
+        // first.
         let mut world = World::new();
         world.town(0b010, [0, 500, 0], 1, 3);
         world.town(0b011, [100, 700, 0], 2, 5);
@@ -2411,7 +2428,9 @@ mod evidence_tests {
                 (0b001, 100, initial, 2, 5)
             ]
         );
-        assert_eq!(traced(), ["destroy vehicle 0", "screen"].map(str::to_owned));
+        let mut steps = traced();
+        steps.retain(|s| s.starts_with("destroy") || s == "screen");
+        assert_eq!(steps, ["destroy vehicle 1", "destroy vehicle 0", "screen"]);
         assert!(crate::group::GroupRef::iterate().next().is_none());
         assert_eq!(station_owner(), Owner::OWNER_NONE);
         assert_eq!(read_field!(finances_of(1), money), (u64::MAX >> 2) as i64);
@@ -2786,9 +2805,6 @@ mod evidence_tests {
     extern "C" fn takeover_orders() -> *const crate::orders::Leaves {
         TAKEOVER_ORDERS.get()
     }
-    extern "C" fn never(_: crate::vehicle::VehicleRef) -> bool {
-        false
-    }
     /// The vehicle's stored service interval, traced with the current company where its
     /// details window is marked dirty, after the store.
     fn interval_at_details(effect: &crate::window_func::testing::Effect) {
@@ -2846,7 +2862,6 @@ mod evidence_tests {
         let base = services();
         let vehicles = leak(crate::vehicle::VehicleServices {
             newgrf: takeover_newgrf,
-            destroy: destroy_vehicle,
             orders: takeover_orders,
             maintenance: leak(crate::vehicle::maintenance::Services {
                 ..crate::test_tables::MAINTENANCE
@@ -2864,7 +2879,6 @@ mod evidence_tests {
         });
         let groups = leak(crate::fleet::GroupServices {
             vehicles,
-            is_engine_countable: never,
             ..*base.identity.groups
         });
         // The vehicle pool: each of `SHELLS` in the slot of its index.

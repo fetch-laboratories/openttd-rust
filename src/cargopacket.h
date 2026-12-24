@@ -67,7 +67,6 @@ public:
 	uint StoredCount() const { return openttd_rust_cargo_list_stored(this->state); }
 	uint TotalCount() const { return openttd_rust_cargo_list_count(this->state); }
 	void Append(CargoPacket *cp, MoveToAction action = MTA_KEEP);
-	uint Truncate(uint amount = UINT_MAX);
 };
 
 /** A view of the list a goods entry's data holds. */
@@ -81,7 +80,6 @@ public:
 	uint ReservedCount() const { return openttd_rust_cargo_list_reserved(this->state); }
 	void SetReservedCount(uint count) { openttd_rust_cargo_list_set_reserved(this->state, count); }
 	uint TotalCount() const { return openttd_rust_cargo_list_station_total(this->state); }
-	uint Truncate(uint amount = UINT_MAX);
 };
 
 #endif /* CARGOPACKET_H */

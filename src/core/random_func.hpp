@@ -78,18 +78,6 @@ void SetRandomSeed(uint32_t seed);
 	}
 #endif
 
-/**
- * Pick a random number between 0 and \a limit - 1, inclusive. That means 0
- * can be returned and \a limit - 1 can be returned, but \a limit can not be
- * returned.
- * @param limit Limit for the range to be picked from.
- * @return A random number in [0,\a limit).
- */
-inline uint32_t RandomRange(uint32_t limit, const std::source_location location = std::source_location::current())
-{
-	return ScaleToLimit(Random(location), limit);
-}
-
 inline uint32_t InteractiveRandom()
 {
 	return _interactive_random.Next();
