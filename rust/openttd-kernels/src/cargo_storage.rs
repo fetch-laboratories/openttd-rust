@@ -1741,6 +1741,7 @@ impl VehicleCargoList {
     ) -> u32 {
         // SAFETY: The module's contract.
         let max_move = unsafe { (*this).action_count(MoveToAction::MTA_TRANSFER) }.min(max_move);
+        // SAFETY: The module's contract, and the caller's live entry, whose flows the action reads.
         unsafe {
             let action = VehicleCargoReroute::new(
                 s,

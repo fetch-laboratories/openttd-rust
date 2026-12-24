@@ -1201,7 +1201,7 @@ unsafe fn station_get_newgrf_variable(
             };
         }
         // `const GoodsEntry *ge = &this->goods[cargo]`, resolved by the cases that read its
-        // members; the cargo list's cases reach it through `cargo_owner`.
+        // members. The cargo list's cases read its data.
         let ge = || goods(st, cargo);
 
         match variable {

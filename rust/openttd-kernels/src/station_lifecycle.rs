@@ -624,6 +624,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
         let list = GoodsEntry::cargo(base_station_base::goods(st, cargo));
         if !list.is_null() {
+            // SAFETY: The goods entry's live list, which no reference covers.
             unsafe {
                 crate::cargo_storage::StationCargoList::truncate(list, storage, u32::MAX, None);
             }
