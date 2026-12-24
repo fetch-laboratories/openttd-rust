@@ -22,7 +22,6 @@ struct OpenTTDShipLeaves {
 };
 const OpenTTDShipLeaves &GetRustShipServices() noexcept;
 extern "C" {
-void openttd_rust_ship_control_reload_rotation();
 /** The path a ship's record holds, which lives as long as the record. */
 OpenTTDShipPath *openttd_rust_ship_state_path(OpenTTDShipState *);
 /* Plain synchronous calls over a live ship record. No entry task allocation or retained

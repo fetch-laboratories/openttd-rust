@@ -1,6 +1,9 @@
 # Exports whose only C++ user is a native fixture that #736's classification keeps
 # (https://github.com/fetch-laboratories/openttd-rust/issues/736#issuecomment-6804817013).
 # Each leaves with its fixture: export | fixture | issue that retires the fixture.
+openttd_rust_aircraft_flight_bounds | tools/migration/windows-abi/aircraft.inc | #656
+openttd_rust_aircraft_flight_level | tools/migration/windows-abi/aircraft.inc | #656
+openttd_rust_aircraft_position | tools/migration/windows-abi/aircraft.inc | #656
 openttd_rust_badge_get_or_create | tools/simulation/grf-file-fixture.hpp | #736
 openttd_rust_cargo_build_inverse | tools/simulation/cargo-registry-console.inc | #634
 openttd_rust_cargo_finalise | tools/simulation/cargo-registry-console.inc | #634
@@ -42,6 +45,7 @@ openttd_rust_override_reset_mapping | tools/simulation/override-manager-fixture.
 openttd_rust_pbs_follow | tools/simulation/pbs-console.cpp | #656
 openttd_rust_road_do_build | tools/simulation/roads-console.cpp | #565
 openttd_rust_road_economy_day | tools/migration/windows-abi/road.inc | #736
+openttd_rust_road_individual | tools/migration/windows-abi/road.inc | #656
 openttd_rust_road_path_clear | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_get | tools/migration/windows-abi.cpp | #656
 openttd_rust_road_path_pop | tools/migration/windows-abi.cpp | #656

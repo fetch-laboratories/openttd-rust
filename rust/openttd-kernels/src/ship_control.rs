@@ -74,12 +74,6 @@ use std::ptr::NonNull;
 /// Max distance in tiles (as the crow flies) to search for depots when user clicks "go to depot".
 const MAX_SHIP_DEPOT_SEARCH_DISTANCE: u32 = 80;
 
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ship_control_reload_rotation() {
-    crate::witness::hit(crate::witness::SHIP_ROTATION_RELOAD);
-}
-
 crate::abi::shared_records! {
     fn abi_record;
     /// The scalar members of `Ship`. This is the first member of the stable allocation; the

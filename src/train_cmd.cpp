@@ -58,8 +58,6 @@ static_assert(std::is_trivially_copyable_v<Order> && std::is_trivially_destructi
 #include "rust/effect_ffi.h"
 #include "safeguards.h"
 
-bool TrainController(Train *v, Vehicle *nomove, bool reverse = true); // Also used in vehicle_sl.cpp.
-
 
 template <>
 bool IsValidImageIndex<VEH_TRAIN>(uint8_t image_index)
@@ -402,17 +400,6 @@ void Train::UpdateDeltaXY()
  */
 
 /**
- * Swap vehicles \a l and \a r in consist \a v, and reverse their direction.
- * @param v Consist to change.
- * @param l %Vehicle index in the consist of the first vehicle.
- * @param r %Vehicle index in the consist of the second vehicle.
- */
-void ReverseTrainSwapVeh(Train *v, int l, int r)
-{
-	openttd_rust_train_reverse_swap(TrainHandle(v), static_cast<int32_t>(l), static_cast<int32_t>(r), &GetTrainServices(), &GetRustSharedServices());
-}
-
-/**
  * Check if the vehicle is a train
  * @param v vehicle on tile
  * @return true if v is a train
@@ -605,12 +592,6 @@ int Train::UpdateSpeed()
  */
 
 
-/** Tries to reserve track under whole train consist. */
-void Train::ReserveTrackUnderConsist() const
-{
-	openttd_rust_train_reservation_reserve_under(TrainHandle(this), &GetTrainServices(), &GetRustSharedServices());
-}
-
 /**
  * Marks train as crashed and creates an AI event.
  * Doesn't do anything if the train is crashed already.
@@ -632,18 +613,6 @@ void Train::ReserveTrackUnderConsist() const
  * plays a sound.
  * @param v %Train to test.
  */
-
-/**
- * Move a vehicle chain one movement stop forwards.
- * @param v First vehicle to move.
- * @param nomove Stop moving this and all following vehicles.
- * @param reverse Set to false to not execute the vehicle reversing. This does not change any other logic.
- * @return True if the vehicle could be moved forward, false otherwise.
- */
-bool TrainController(Train *v, Vehicle *nomove, bool reverse)
-{
-	return openttd_rust_train_controller(TrainHandle(v), OpenTTDTrainHandle{RustVehicle(nomove), nullptr}, static_cast<uint8_t>(reverse), &GetTrainServices(), &GetRustSharedServices()) != 0;
-}
 
 
 /**

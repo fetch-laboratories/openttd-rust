@@ -33,7 +33,7 @@
 //! rig, docking tile and acceptance ones run the station commands' bodies.
 //! Planting fields draws random numbers and clears tiles, so no reference to an industry spans it.
 
-mod vehicles;
+pub(crate) mod vehicles;
 
 use std::ffi::{CStr, c_char};
 

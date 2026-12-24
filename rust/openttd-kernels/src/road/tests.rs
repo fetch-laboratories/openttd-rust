@@ -32,9 +32,7 @@ fn original_movement_and_stop_tables() {
         20, 20, 16, 16, 20, 20, 16, 16, 19, 19, 15, 15, 19, 19, 15, 15, 16, 16, 12, 12, 16, 16, 12,
         12, 15, 15, 11, 11, 15, 15, 11, 11,
     ];
-    for (index, expected) in (0_u32..).zip(stop_frames) {
-        assert_eq!(super::openttd_rust_road_stop_frame(index), expected);
-    }
+    assert_eq!(crate::road_data::_ROAD_STOP_STOP_FRAME, stop_frames);
 }
 
 /// The two reversal switches of `IndividualRoadVehicleController`, every valid input

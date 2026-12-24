@@ -853,16 +853,6 @@ impl RustChunkHandler for Ordl {
     }
 }
 
-/// The exports of the C++ facades of the old order pool, which
-/// `AfterLoadVehiclesPhase1` and the load's start and end call.
-///
-/// `GetOldOrder`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_old_order_get(ref_index: usize) -> *mut OldOrderSaveLoadItem {
-    get_old_order(ref_index)
-}
-
 /// `ClearOldOrders`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]

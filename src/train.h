@@ -210,8 +210,6 @@ public:
 	bool IsInDepot() const override { return this->GetTrack() == TRACK_BIT_DEPOT; }
 	Trackdir GetVehicleTrackdir() const override;
 
-	void ReserveTrackUnderConsist() const;
-
 
 	void ConsistChanged(ConsistChangeFlags allowed_changes);
 

@@ -3351,18 +3351,6 @@ pub unsafe extern "C" fn openttd_rust_road_individual_abi(
     let prev = prev.map(|prev| Part::new(prev, prev_state));
     u8::from(g.individual_road_vehicle_controller(Part::new(v, state), prev))
 }
-/// `RoadVehLeaveDepot`.
-/// # Safety
-/// As [`openttd_rust_road_tick_abi`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_leave_depot_abi(
-    v: VehicleRef,
-    state: *mut State,
-    first: bool,
-    leaves: *const Leaves,
-) -> u8 {
-    u8::from(entry!(leaves).road_veh_leave_depot(Part::new(v, state), first))
-}
 /// `IndividualRoadVehicleController`, for Rust callers outside a road vehicle entry; `road` is
 /// the caller's native command slot.
 pub(crate) fn individual_road_vehicle_controller(
@@ -3537,32 +3525,6 @@ pub unsafe extern "C" fn openttd_rust_road_trackdir(
     entry!(leaves)
         .get_vehicle_trackdir(Part::new(v, state))
         .to_underlying()
-}
-/// `RoadVehicle::FindClosestDepot`, written to `closest`.
-/// # Safety
-/// As [`openttd_rust_road_tick_abi`]; `closest` is a writable record.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_find_closest_depot(
-    v: VehicleRef,
-    state: *mut State,
-    leaves: *const Leaves,
-    closest: *mut Closest,
-) {
-    let result = entry!(leaves).find_closest_depot(Part::new(v, state));
-    // SAFETY: As this function's contract.
-    unsafe {
-        closest.write(Closest {
-            tile: result.location.base(),
-            destination: result.destination.base(),
-            reverse: u8::from(result.reverse),
-            found: u8::from(result.found),
-        });
-    };
-}
-/// `_road_stop_stop_frame[index]`, for the afterload of old saves.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_stop_frame(index: u32) -> u8 {
-    crate::road_data::_ROAD_STOP_STOP_FRAME[index as usize]
 }
 
 crate::abi::layouts! {

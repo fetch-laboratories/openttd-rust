@@ -151,16 +151,6 @@ void Order::MakeImplicit(StationID destination)
 }
 
 /**
- * Make this depot/station order also a refit order.
- * @param cargo   the cargo type to change to.
- * @pre IsType(OT_GOTO_DEPOT) || IsType(OT_GOTO_STATION).
- */
-void Order::SetRefit(CargoType cargo)
-{
-	openttd_rust_order_refit(this, cargo);
-}
-
-/**
  * Does this order have the same type, flags and destination?
  * @param other the second order to compare to.
  * @return true if the type, flags and destination match.
@@ -198,16 +188,6 @@ void InvalidateVehicleOrder(const Vehicle *v, int data)
 void OrderList::Initialize(Vehicle *v)
 {
 	openttd_rust_list_init(this->record.get(), RustVehicle(v));
-}
-
-/**
- * Free a complete order chain.
- * @param keep_orderlist If this is true only delete the orders, otherwise also delete the OrderList.
- * @note do not use on "current_order" vehicle orders!
- */
-void OrderList::FreeChain(bool keep_orderlist)
-{
-	openttd_rust_list_free(this->record.get(), keep_orderlist, &_rust_orders_leaves);
 }
 
 /**

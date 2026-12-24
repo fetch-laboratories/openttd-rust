@@ -439,7 +439,6 @@ inline Money SignalMaintenanceCost(uint32_t num)
 }
 
 void DrawTrainDepotSprite(int x, int y, int image, RailType railtype);
-int TicksToLeaveDepot(const Train *v);
 
 Foundation GetRailFoundation(Slope tileh, TrackBits bits);
 

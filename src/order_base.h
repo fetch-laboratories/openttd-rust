@@ -105,8 +105,6 @@ struct Order : OpenTTDOrder {
 	 */
 	inline CargoType GetRefitCargo() const { return this->refit_cargo; }
 
-	void SetRefit(CargoType cargo);
-
 	/**
 	 * Is this order a OrderLoadType::FullLoad or OrderLoadType::FullLoadAny?
 	 * @return true iff the order is a full load or full load any order.
@@ -223,16 +221,12 @@ struct Order : OpenTTDOrder {
 	}
 
 	bool Equals(const Order &other) const;
-
-	void ConvertFromOldSavegame();
 };
 
 static_assert(sizeof(Order) == sizeof(OpenTTDOrder) && alignof(Order) == alignof(OpenTTDOrder));
 static_assert(std::is_trivially_copyable_v<Order> && std::is_trivially_destructible_v<Order>);
 
 #include "abi-record-old_order.h"
-
-OldOrderSaveLoadItem *GetOldOrder(size_t pool_index);
 
 void InsertOrder(Vehicle *v, Order &&new_o, VehicleOrderID sel_ord);
 
@@ -393,8 +387,6 @@ struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
 	 * @param delta By how many ticks has the total duration changed
 	 */
 	void UpdateTotalDuration(TimerGameTick::Ticks delta) { this->record->total_duration += delta; }
-
-	void FreeChain(bool keep_orderlist = false);
 };
 
 inline OrderListLink::operator OrderList *() const noexcept { return this->record == nullptr ? nullptr : this->record->shell; }

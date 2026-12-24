@@ -8,7 +8,6 @@ add_files(
     oldloader.cpp
     oldloader.h
     oldloader_sl.cpp
-    order_sl.cpp
     saveload.cpp
     saveload.h
     saveload_filter.h

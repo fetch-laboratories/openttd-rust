@@ -3410,14 +3410,6 @@ pub(crate) fn crash(leaves: &Leaves, id: Vehicle, flooded: bool) -> u32 {
     let leaves: *const Leaves = leaves;
     with_world!(leaves, |w| { w.crash(id, flooded) })
 }
-/// `AircraftNextAirportPos_and_Order`.
-/// # Safety
-/// See the shared export contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_next_airport(leaves: *const Leaves, id: Vehicle) {
-    // SAFETY: As this function's contract.
-    aircraft_next_airport_pos_and_order(unsafe { &*leaves }, id);
-}
 /// `AircraftNextAirportPos_and_Order`, for the Rust callers.
 pub(crate) fn aircraft_next_airport_pos_and_order(leaves: &Leaves, id: Vehicle) {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
@@ -3442,22 +3434,6 @@ pub(crate) fn set_flight_position(leaves: &Leaves, v: Vehicle, x: i32, y: i32) {
     // SAFETY: The flags of the live aircraft's own state.
     let z = unsafe { get_aircraft_flight_level(leaves, b, &raw mut (*v.state).flags, false) };
     set_aircraft_position(leaves, v, x, y, z);
-}
-/// `AircraftLeaveHangar`.
-/// # Safety
-/// See the shared export contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_leave_hangar(
-    leaves: *const Leaves,
-    id: Vehicle,
-    direction: u8,
-) {
-    // SAFETY: As this function's contract.
-    aircraft_leave_hangar(
-        unsafe { &*leaves },
-        id,
-        Direction::from_underlying(direction),
-    );
 }
 /// `AircraftLeaveHangar`, for the Rust callers.
 pub(crate) fn aircraft_leave_hangar(leaves: &Leaves, id: Vehicle, exit_dir: Direction) {

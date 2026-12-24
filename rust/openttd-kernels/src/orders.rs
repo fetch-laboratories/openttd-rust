@@ -6898,12 +6898,6 @@ pub extern "C" fn openttd_rust_order_conditional(p: *mut Order, order: u8) {
 pub extern "C" fn openttd_rust_order_implicit(p: *mut Order, destination: u16) {
     order_mut(p).make_implicit(StationID::from_base(destination));
 }
-/// `Order::SetRefit`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_refit(p: *mut Order, cargo: u8) {
-    order_mut(p).set_refit(CargoType::from_base(cargo));
-}
 /// `Order::Equals`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -6947,16 +6941,6 @@ pub extern "C" fn openttd_rust_order_distance(
 pub extern "C" fn openttd_rust_list_init(list: *mut OrderList, v: VehicleRef) {
     OrderListRef::of(list).initialize(v);
 }
-/// `OrderList::FreeChain`, which deletes the list unless `keep_orderlist` is set.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_free(
-    list: *mut OrderList,
-    keep_orderlist: u8,
-    s: &'static Leaves,
-) {
-    OrderListRef::of(list).free_chain(keep_orderlist != 0, s);
-}
 /// `OrderList::GetNextStoppingStation`, appending to the C++ vector `next_station`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -6998,16 +6982,6 @@ pub extern "C" fn openttd_rust_list_complete(list: *mut OrderList) -> u8 {
     u8::from(OrderListRef::of(list).is_complete_timetable())
 }
 
-/// `Vehicle::AddToShared`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_add_shared(
-    v: VehicleRef,
-    shared_chain: VehicleRef,
-    s: &'static Leaves,
-) {
-    add_to_shared(v, shared_chain, s);
-}
 /// `Vehicle::DeleteUnreachedImplicitOrders`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
@@ -7037,12 +7011,6 @@ pub extern "C" fn openttd_rust_increment_implicit(v: VehicleRef, s: &'static Lea
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_increment_real(v: VehicleRef, s: &'static Leaves) {
     increment_real_order_index(v, s);
-}
-/// `Vehicle::UpdateRealOrderIndex`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_update_real(v: VehicleRef) {
-    update_real_order_index(v);
 }
 /// `InsertOrder`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
