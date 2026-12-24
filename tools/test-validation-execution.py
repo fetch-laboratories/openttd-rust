@@ -506,11 +506,10 @@ class BuildSlotTests(unittest.TestCase):
         cast(IO[str], first.stdin).close()
         self.assertEqual(first.wait(timeout=10), 0)
         deadline = time.monotonic() + LINE_SECONDS
-        lines = [self.line(third, deadline) for _ in range(2)]
-        while lines[-1].startswith("third run: waiting"):
+        lines = [self.line(third, deadline)]
+        while not lines[-1].startswith("held "):  # any number of waiting lines
             lines.append(self.line(third, deadline))
         self.assertTrue(any("third run: got build-slot-" in line for line in lines))
-        self.assertTrue(lines[-1].startswith("held "))
 
     def waiting(self, count: int) -> list[str]:
         """The labels of the live waiters in order, once there are COUNT."""
@@ -659,14 +658,39 @@ class BuildSlotTests(unittest.TestCase):
         with patch.dict(os.environ, self.environment, clear=True):
             with hold() as slot:
                 self.assertTrue(cast(validation_execution.Slot, slot).lane)
+                self.assertFalse(cast(validation_execution.Slot, slot).reviewed)
                 (waiter,) = validation_execution.waiters(self.slots)
                 self.assertTrue(waiter.busy)
+                self.assertTrue(waiter.unreviewed)
+            # What an earlier wait knew of the review places this one, and comes back.
+            known = validation_execution.Request(was_reviewed=True, lane=lane)
+            os.environ.pop(validation_execution.SLOT_VARIABLE, None)
+            with validation_execution.build_slot(
+                self.slots, label="x", request=known
+            ) as slot:
+                self.assertTrue(cast(validation_execution.Slot, slot).reviewed)
+                (waiter,) = validation_execution.waiters(self.slots)
+                self.assertFalse(waiter.unreviewed)
             self.assertEqual(validation_execution.waiters(self.slots), [])
             cast(IO[str], holders[0].stdin).close()
             holders[0].wait(LINE_SECONDS)
             with hold() as slot:
                 self.assertFalse(cast(validation_execution.Slot, slot).lane)
                 self.assertEqual(validation_execution.waiters(self.slots), [])
+
+    def test_a_run_overtaken_as_it_locks_a_slot_gives_it_back(self) -> None:
+        answers = [True, False, True, True]
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            patch.object(validation_execution._Turn, "first", side_effect=answers),
+            patch.object(
+                validation_execution,
+                "_acquire_first",
+                side_effect=validation_execution._acquire_first,
+            ) as acquired,
+            validation_execution.build_slot(self.slots, label="x"),
+        ):
+            self.assertEqual(acquired.call_count, 2)
 
     def test_a_run_that_cannot_wait_leaves_a_free_slot_to_an_earlier_waiter(
         self,

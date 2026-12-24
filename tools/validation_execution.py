@@ -608,7 +608,7 @@ def build_slot(
         return
     directory = Path(directory)
     paths = [directory / f"build-slot-{number}.lock" for number in range(1, slots + 1)]
-    acquire, _ = lock_operations(shared=False)
+    acquire, release = lock_operations(shared=False)
     with ExitStack() as files:
         handles = [files.enter_context(open_lock(path)) for path in paths]
         started = time.monotonic()
@@ -625,6 +625,10 @@ def build_slot(
         while held is None:
             first = turn.first()
             held = _acquire_first(paths, handles, acquire) if first else None
+            if held is not None and not turn.first():
+                # One that goes before this run joined since: it gets the slot.
+                release(held[1])
+                held, first = None, False
             if held is None and lane_path is not None and turn.first_in_lane():
                 held = _acquire_first([lane_path], [lane_handle], acquire)
                 in_lane = held is not None
