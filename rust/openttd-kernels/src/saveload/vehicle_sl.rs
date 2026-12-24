@@ -11,6 +11,8 @@
 //! borrow of either spans a codec call.
 #![deny(unsafe_code)]
 
+mod afterload;
+
 use super::chunks::RustChunkHandler;
 use super::descriptor::{
     LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condarr,

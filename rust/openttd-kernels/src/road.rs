@@ -3363,6 +3363,22 @@ pub unsafe extern "C" fn openttd_rust_road_leave_depot_abi(
 ) -> u8 {
     u8::from(entry!(leaves).road_veh_leave_depot(Part::new(v, state), first))
 }
+/// `IndividualRoadVehicleController`, for Rust callers outside a road vehicle entry; `road` is
+/// the caller's native command slot.
+pub(crate) fn individual_road_vehicle_controller(
+    leaves: &Leaves,
+    v: VehicleRef,
+    prev: Option<VehicleRef>,
+    road: *mut crate::road_cmd::CommandSlot,
+) -> bool {
+    let mut g = entry!(leaves);
+    g.road = road;
+    g.individual_road_vehicle_controller(Part::of(v), prev.map(Part::of))
+}
+/// `RoadVehLeaveDepot`, for Rust callers outside a road vehicle entry.
+pub(crate) fn road_veh_leave_depot(leaves: &Leaves, v: VehicleRef, first: bool) -> bool {
+    entry!(leaves).road_veh_leave_depot(Part::of(v), first)
+}
 /// `RoadVehicle::Crash(flooded)`, for Rust callers.
 ///
 /// # Safety

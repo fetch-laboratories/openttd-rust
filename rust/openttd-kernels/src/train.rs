@@ -4204,6 +4204,27 @@ pub(crate) fn check_if_train_needs_service(leaves: &Leaves, services: &Services,
     Game::new(leaves, services).check_if_train_needs_service(v);
 }
 
+/// `ReverseTrainSwapVeh`, for Rust callers outside a train entry.
+pub(crate) fn reverse_train_swap_veh(
+    leaves: &Leaves,
+    services: &Services,
+    v: Handle,
+    left: i32,
+    right: i32,
+) {
+    Game::new(leaves, services).reverse_train_swap_veh(v, left, right);
+}
+/// `TrainController`, for Rust callers outside a train entry; `nomove` may be [`Handle::NONE`].
+pub(crate) fn train_controller(
+    leaves: &Leaves,
+    services: &Services,
+    v: Handle,
+    nomove: Handle,
+    reverse: bool,
+) -> bool {
+    Game::new(leaves, services).train_controller(v, nomove, reverse)
+}
+
 /// `Train::ConsistChanged`.
 /// # Safety
 /// The tables and shell must remain live until the call returns; callbacks may reenter.

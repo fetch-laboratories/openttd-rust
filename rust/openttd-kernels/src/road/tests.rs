@@ -650,14 +650,14 @@ mod controller {
         }
         LEAVES.with(|leaves| std::ptr::from_ref(*leaves))
     }
-    /// `BeginLoading`'s `Vehicle::MarkDirty`, after its orders, unload preparation, window
+    /// `BeginLoading`'s `RoadVehicle::MarkDirty`, after its orders, unload preparation, window
     /// invalidation and `Station::MarkTilesDirty`: the first after `PrepareUnload` has linked the
     /// payment it made and cleared the front's flag.
     #[expect(
         unsafe_code,
         reason = "reads the live payment and the bay's road stop owner"
     )]
-    extern "C" fn mark_dirty(v: VehicleRef) {
+    extern "C" fn mark_dirty(v: VehicleRef, _: bool, _: bool) {
         let payment = v.cargo_payment();
         if payment.is_null() || LOADING_STATUS.get().is_some() {
             return;
@@ -791,7 +791,7 @@ mod controller {
         tables::bind_scheduler(
             vehicles,
             crate::vehicle::scheduler::SchedulerServices {
-                train: tables::train_leaves(crate::test_tables::noop3),
+                train: tables::train_leaves(mark_dirty),
                 ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
             },
         );

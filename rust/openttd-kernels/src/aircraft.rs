@@ -3308,7 +3308,13 @@ pub unsafe extern "C" fn openttd_rust_aircraft_position(
     y: i32,
     z: i32,
 ) {
+    // SAFETY: As this function's contract.
+    set_aircraft_position(unsafe { &*leaves }, id, x, y, z);
+}
+/// `SetAircraftPosition`, for the Rust callers.
+pub(crate) fn set_aircraft_position(leaves: &Leaves, id: Vehicle, x: i32, y: i32, z: i32) {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
+    let leaves: *const Leaves = leaves;
     with_world!(leaves, |w| {
         w.set_aircraft_position(id, x, y, z);
     });
@@ -3429,9 +3435,19 @@ pub unsafe extern "C" fn openttd_rust_aircraft_leave_hangar(
     id: Vehicle,
     direction: u8,
 ) {
+    // SAFETY: As this function's contract.
+    aircraft_leave_hangar(
+        unsafe { &*leaves },
+        id,
+        Direction::from_underlying(direction),
+    );
+}
+/// `AircraftLeaveHangar`, for the Rust callers.
+pub(crate) fn aircraft_leave_hangar(leaves: &Leaves, id: Vehicle, exit_dir: Direction) {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
+    let leaves: *const Leaves = leaves;
     with_world!(leaves, |w| {
-        w.aircraft_leave_hangar(id, Direction::from_underlying(direction));
+        w.aircraft_leave_hangar(id, exit_dir);
     });
 }
 /// `Aircraft::GetOrderStationLocation`, for the dispatch of the virtual: `TileIndex{}`.
