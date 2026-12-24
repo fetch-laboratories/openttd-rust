@@ -72,9 +72,6 @@ const OpenTTDVehicleTransactionServices &GetRustVehicleTransactionServices() noe
 		.commands = &GetRustCommandServices(),
 		.cost = &GetRustCommandCostServices(),
 		.groups = &FleetGroupServices(),
-		.name = RustVehicleName,
-		.clear_name = RustVehicleClearName,
-		.set_name = RustVehicleSetName,
 		.interval_clamp = VehicleTransactionClampInterval,
 		.max_name = MAX_LENGTH_VEHICLE_NAME_CHARS,
 	};
@@ -95,7 +92,7 @@ static OpenTTDVehicleListId VehicleTransactionListId(const VehicleListIdentifier
 {
 	return {.kind = static_cast<uint8_t>(vli.type), .vehicle_type = vli.vtype, .company = vli.company.base(), .index = vli.index, .valid = vli.Valid()};
 }
-static void VehicleTransactionSend(OpenTTDCommandCost *out, void *v, uint16_t flags, uint8_t command) noexcept { *reinterpret_cast<CommandCost *>(out) = static_cast<Vehicle *>(v)->SendToDepot(DoCommandFlags(flags), DepotCommandFlags(command)); }
+static void VehicleTransactionSend(OpenTTDCommandCost *out, OpenTTDVehicle *v, uint16_t flags, uint8_t command) noexcept { *reinterpret_cast<CommandCost *>(out) = VehicleOf(v)->SendToDepot(DoCommandFlags(flags), DepotCommandFlags(command)); }
 const OpenTTDVehicleMassServices &GetVehicleMassServices() noexcept
 {
 	static const OpenTTDVehicleMassServices services{

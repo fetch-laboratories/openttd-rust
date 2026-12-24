@@ -45,13 +45,13 @@ void DrawAircraftDetails(const Aircraft *v, const Rect &r)
 		}
 
 		if (u->Record().cargo_cap != 0) {
-			uint cargo_count = u->cargo.StoredCount();
+			uint cargo_count = u->GetCargo().StoredCount();
 
 			if (cargo_count != 0) {
 				/* Cargo names (fix pluralness) */
-				DrawString(r.left, r.right, y, GetString(STR_VEHICLE_DETAILS_CARGO_FROM, u->Record().cargo_type, cargo_count, u->cargo.GetFirstStation()));
+				DrawString(r.left, r.right, y, GetString(STR_VEHICLE_DETAILS_CARGO_FROM, u->Record().cargo_type, cargo_count, u->GetCargo().GetFirstStation()));
 				y += GetCharacterHeight(FS_NORMAL);
-				feeder_share += u->cargo.GetFeederShare();
+				feeder_share += u->GetCargo().GetFeederShare();
 			}
 		}
 	}

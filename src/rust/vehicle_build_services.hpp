@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file vehicle_build_services.hpp Native pools, specification helpers and presentation leaves. */
-/* Road vehicle and aircraft construction leaves: shell allocation and field stores. */
-static void *VehicleConstructNewRoad(uint32_t tile) noexcept
+/* Road vehicle and aircraft construction leaves: shell allocation, and the field stores of the road vehicle's. */
+static OpenTTDVehicle *VehicleConstructNewRoad(uint32_t tile) noexcept
 {
 	RoadVehicle *v = new RoadVehicle();
 	v->SetDirection(DiagDirToDir(static_cast<DiagDirection>(Shared_road_depot_direction(tile))));
@@ -13,39 +13,22 @@ static void *VehicleConstructNewRoad(uint32_t tile) noexcept
 	RustWriteVehicleY(v, y);
 	RustWriteVehicleZ(v, SharedSlopePixelZ(x, y, true));
 	RustWriteVehicleStatus(v, {VehState::Hidden, VehState::Stopped, VehState::DefaultPalette});
-	return v;
+	return v->record;
 }
-static void *VehicleConstructNewAircraft() noexcept { return new Aircraft(); }
-static void VehicleConstructAircraftPlace(void *aircraft, void *shadow, uint32_t tile) noexcept
-{
-	Aircraft *v = static_cast<Aircraft *>(aircraft);
-	Aircraft *u = static_cast<Aircraft *>(shadow);
-	v->SetDirection(DIR_SE);
-	RustVehicleSetOwner(RustVehicle(u), RustCurrentCompanyID()); RustVehicleSetOwner(RustVehicle(v), RustVehicleOwner(u));
-	RustWriteVehicleTile(v, TileIndex(tile));
-	uint x = TileX(v->GetTile()) * TILE_SIZE + 5;
-	uint y = TileY(v->GetTile()) * TILE_SIZE + 3;
-	RustWriteVehicleX(u, x); RustWriteVehicleX(v, x);
-	RustWriteVehicleY(u, y); RustWriteVehicleY(v, y);
-	RustWriteVehicleZ(u, SharedSlopePixelZ(x, y, false));
-	RustWriteVehicleZ(v, u->Record().z_pos + 1);
-	RustWriteVehicleStatus(v, {VehState::Hidden, VehState::Stopped, VehState::DefaultPalette});
-	RustWriteVehicleStatus(u, {VehState::Hidden, VehState::Unclickable, VehState::Shadow});
-}
+static OpenTTDVehicle *VehicleConstructNewAircraft() noexcept { return (new Aircraft())->record; }
 static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noexcept
 {
 	static const OpenTTDVehicleConstructServices services{
 		.articulated = &GetRustVehicleArticulatedServices(),
 		.new_road = VehicleConstructNewRoad,
 		.new_aircraft = VehicleConstructNewAircraft,
-		.aircraft_place = VehicleConstructAircraftPlace,
 	};
 	return services;
 }
-static void *VehicleBuildNewShip() noexcept { return new Ship(); }
-static void VehicleBuildPresentation(void *shell, VehicleType type) noexcept
+static OpenTTDVehicle *VehicleBuildNewShip() noexcept { return (new Ship())->record; }
+static void VehicleBuildPresentation(OpenTTDVehicle *record, VehicleType type) noexcept
 {
-	Vehicle *v = static_cast<Vehicle *>(shell);
+	Vehicle *v = VehicleOf(record);
 	RustVehicleInvalidateDepot(v);
 	InvalidateWindowClassesData(GetWindowClassForVehicleType(type), 0);
 	SetWindowDirty(WC_COMPANY, OpenTTDCurrentCompany());

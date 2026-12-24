@@ -24,7 +24,7 @@ void openttd_rust_afterload_group_numbers(const OpenTTDSharedServices *);
 void openttd_rust_afterload_group_replace_flags(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_animation_frame(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_construction_bits(const OpenTTDSharedServices *);
-void openttd_rust_afterload_fix_cargo_payments(const OpenTTDSharedServices *);
+void openttd_rust_afterload_fix_cargo_payments();
 void openttd_rust_afterload_house_protection(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_type_to_m8(const OpenTTDSharedServices *);
 void openttd_rust_afterload_hq_bits(const OpenTTDSharedServices *);

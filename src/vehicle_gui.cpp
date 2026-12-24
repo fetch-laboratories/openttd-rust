@@ -1802,7 +1802,7 @@ void BaseVehicleListWindow::DrawVehicleListItems(VehicleID selected_vehicle, int
 						SetBit(vehicle_cargoes, u->Record().cargo_type);
 					}
 
-					if (!v->name.empty()) {
+					if (!v->Record().name.empty()) {
 						/* The vehicle got a name so we will print it and the cargoes */
 						DrawString(tr.left, tr.right, ir.top,
 								GetString(STR_VEHICLE_LIST_NAME_AND_CARGO, STR_VEHICLE_NAME, v->index, STR_VEHICLE_LIST_CARGO, vehicle_cargoes),
@@ -1816,7 +1816,7 @@ void BaseVehicleListWindow::DrawVehicleListItems(VehicleID selected_vehicle, int
 						/* The vehicle has no name, and is not a member of a group, so just print the cargoes */
 						DrawString(tr.left, tr.right, ir.top, GetString(STR_VEHICLE_LIST_CARGO, vehicle_cargoes), TC_BLACK, SA_LEFT, false, FS_SMALL);
 					}
-				} else if (!v->name.empty()) {
+				} else if (!v->Record().name.empty()) {
 					/* The vehicle got a name so we will print it */
 					DrawString(tr.left, tr.right, ir.top, GetString(STR_VEHICLE_NAME, v->index), TC_BLACK, SA_LEFT, false, FS_SMALL);
 				} else if (v->GetGroupID() != DEFAULT_GROUP) {

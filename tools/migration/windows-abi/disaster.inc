@@ -72,9 +72,8 @@ static void Disasters()
 	static OpenTTDFixtureMap map{6, 4096};
 	shared.map = &map.statics;
 
-	vehicles.base_viewport = [](OpenTTDVehicle *v) noexcept { auto *p = reinterpret_cast<DisasterProbe *>(v->shell); CHECK(p->record.hash_tile_current != nullptr); p->viewports++; };
-	vehicles.first_sprite = [](OpenTTDVehicle *) noexcept { return 3904U; };
-	vehicles.write_first_sprite = [](OpenTTDVehicle *, uint32_t image) noexcept { CHECK(image == 3902); };
+	vehicles.base_viewport = [](OpenTTDVehicle *v) noexcept { auto *p = reinterpret_cast<DisasterProbe *>(v->shell); CHECK(p->record.hash_tile_current != nullptr && p->record.sprite_seq.seq[0].sprite == 3902); p->viewports++; };
+	probe.record.sprite_seq.seq[0].sprite = 3904;
 	probe.record.tick_counter = 1; probe.record.subtype = 8;
 	CHECK(openttd_rust_disaster_tick(&services, &probe.record));
 	CHECK(probe.record.tick_counter == 2 && probe.viewports == 1 && probe.draws == 1 && probe.deletes == 1);

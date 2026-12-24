@@ -281,16 +281,12 @@ impl<'a> Tables<'a> {
         ))
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
-    fn set_start_stop_dirty(&self, v: VehicleRef) {
+    fn set_start_stop_dirty(v: VehicleRef) {
         crate::window_func::set_window_widget_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-            crate::window_type::WindowNumber::from(v.index(self.vs.newgrf())),
+            crate::window_type::WindowNumber::from(v.index()),
             crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
-    }
-    /// `v->index`.
-    fn index(&self, v: VehicleRef) -> crate::vehicle_type::VehicleID {
-        v.index(self.vs.newgrf())
     }
     /// The company table, through base maintenance.
     #[allow(unsafe_code)]
@@ -444,7 +440,7 @@ fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
     let Some(depot) = find_closest_ship_depot(t, v.v, max_distance) else {
         if v.v.current_order().is_type(OrderType::OT_GOTO_DEPOT) {
             crate::orders::make_dummy(v.v);
-            t.set_start_stop_dirty(v.v);
+            Tables::set_start_stop_dirty(v.v);
         }
         return;
     };
@@ -458,7 +454,7 @@ fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
         crate::cargo_type::CargoType::CARGO_NO_REFIT,
     );
     set_dest_tile(v, depot.xy());
-    t.set_start_stop_dirty(v.v);
+    Tables::set_start_stop_dirty(v.v);
 }
 
 /// `Ship::UpdateCache`: update the caches of this ship.
@@ -518,7 +514,7 @@ pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves, shared: &Servic
 
     v.v.set_day_counter(v.v.day_counter().wrapping_add(1));
     if (v.v.day_counter() & 7) == 0 {
-        maintenance::decrease_vehicle_value(v.v, t.vs);
+        maintenance::decrease_vehicle_value(v.v);
     }
 
     maintenance::check_vehicle_breakdown(v.v, t.vs);
@@ -548,7 +544,7 @@ pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves, shared: &Servic
 
     set_window_dirty(
         WindowClass::WC_VEHICLE_DETAILS,
-        WindowNumber::from(t.index(v.v)),
+        WindowNumber::from(v.v.index()),
     );
     /* we need this for the profit */
     set_window_classes_dirty(WindowClass::WC_SHIPS_LIST);
@@ -684,7 +680,7 @@ fn ship_accelerate(t: &Tables<'_>, v: VehicleRef) -> u32 {
     /* updates statusbar only if speed have changed to save CPU time */
     if speed != u32::from(v.cur_speed()) {
         v.set_cur_speed(speed as u16);
-        t.set_start_stop_dirty(v);
+        Tables::set_start_stop_dirty(v);
     }
 
     let advance_speed = VehicleRef::get_advance_speed(speed);
@@ -726,14 +722,14 @@ fn ship_arrives_at(t: &Tables<'_>, v: VehicleRef, st: *mut BaseStation) {
             } else {
                 NewsType::ArrivalOther
             },
-            t.index(v),
+            v.index(),
             index,
         );
         crate::ai::new_event(
             v.owner(),
-            &ScriptEvent::station_first_vehicle(index, t.index(v)),
+            &ScriptEvent::station_first_vehicle(index, v.index()),
         );
-        crate::game::new_event(&ScriptEvent::station_first_vehicle(index, t.index(v)));
+        crate::game::new_event(&ScriptEvent::station_first_vehicle(index, v.index()));
     }
 }
 
@@ -901,7 +897,7 @@ fn ship_move_up_down_on_lock(t: &Tables<'_>, v: Ship) -> bool {
 
     if v.v.cur_speed() != 0 {
         v.v.set_cur_speed(0);
-        t.set_start_stop_dirty(v.v);
+        Tables::set_start_stop_dirty(v.v);
     }
 
     if (v.v.tick_counter() & 7) == 0 {
@@ -1101,7 +1097,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                      * always skip ahead. */
                     if v.v.current_order().is_type(OrderType::OT_LEAVESTATION) {
                         crate::orders::free(v.v);
-                        t.set_start_stop_dirty(v.v);
+                        Tables::set_start_stop_dirty(v.v);
                         /* Test if continuing forward would lead to a dead-end, moving into the dock. */
                         let exitdir = vehicle_exit_dir(v.v.direction(), v.state());
                         let tile = t.map().tile_add_by_diag_dir(v.v.tile(), exitdir);
@@ -1313,19 +1309,18 @@ pub(crate) unsafe fn cmd_build_ship(
     out: *mut crate::services::CommandCost,
     flags: crate::command_type::DoCommandFlags,
     cmd: CmdBuildShip,
-) -> *mut () {
+) -> Option<VehicleRef> {
     let CmdBuildShip { tile, e } = cmd;
     let refit = s.refit;
     let base = refit.common.base;
-    let mut shell = std::ptr::null_mut();
+    let mut built = None;
     let tile = World::new(base.shared).get_ship_depot_north_tile(tile);
     if flags.test(DoCommandFlag::Execute) {
         let engine = crate::vehicle::EngineRef::of(e);
         let svi = engine.ship_veh_info();
 
-        shell = (s.new_ship)();
-        // SAFETY: The new shell's record.
-        let v = Ship::of(unsafe { VehicleRef::from_shell(shell.cast(), refit.common.vehicles) });
+        let v = Ship::of((s.new_ship)());
+        built = Some(v.v);
         let tables = Tables::new(refit.ship, base.shared);
         crate::witness::hit(crate::witness::SHIP_BUILD);
 
@@ -1377,7 +1372,7 @@ pub(crate) unsafe fn cmd_build_ship(
         v.v.set_date_of_last_service(crate::timer_game_common::economy_date());
         v.v.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
         v.v.set_build_year(crate::timer_game_common::calendar_year());
-        (tables.vs.write_sprite_seq)(v.v, crate::sprites::SPR_IMG_QUERY);
+        v.v.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
         v.v.set_random_bits(base.shared.random() as u16);
 
         v.v.set_acceleration(svi.acceleration());
@@ -1406,7 +1401,7 @@ pub(crate) unsafe fn cmd_build_ship(
     }
 
     (base.cost.zero)(out);
-    shell
+    built
 }
 
 /// `Ship::FindClosestDepot` on a live ship record, for the Rust dispatch of the virtual.

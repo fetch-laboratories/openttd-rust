@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Articulated allocation, assembly and purchase-list consistency control.
 #![allow(clippy::many_single_char_names)]
-use super::{refit, vehicle_ref};
+use super::refit;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::services_assert::native_assert;
 use crate::vehicle::VehicleRef;
@@ -9,10 +9,8 @@ use crate::vehicle_type::VehicleType;
 #[repr(C)]
 pub struct Services {
     pub refit: &'static refit::Services,
-    pub new_train: extern "C" fn() -> *mut (),
-    pub new_road: extern "C" fn() -> *mut (),
-    pub mark_train: extern "C" fn(*mut ()),
-    pub mark_road: extern "C" fn(*mut ()),
+    pub new_train: extern "C" fn() -> VehicleRef,
+    pub new_road: extern "C" fn() -> VehicleRef,
 }
 impl Services {
     /// `Vehicle::UpdatePosition` of a live vehicle.
@@ -63,8 +61,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         match kind {
             VehicleType::VEH_TRAIN => {
                 let front = crate::train::Handle::from_vehicle(first);
-                let shell = (s.new_train)();
-                let t = unsafe { vehicle_ref(shell, c.vehicles) };
+                let t = (s.new_train)();
                 // SAFETY: New and previous records are live through assembly.
                 unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), t.0.as_ptr()) };
                 v = t;
@@ -84,13 +81,12 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                     v.set_cargo_cap(0);
                 }
                 v.set_refit_cap(0);
-                (s.mark_train)(v.shell().cast());
+                v.set_subtype(crate::ground_vehicle::set_articulated_part(v.subtype()));
             }
             VehicleType::VEH_ROAD => {
                 // `RoadVehicle::From(first)`'s type assertion.
                 native_assert!(first.r#type() == VehicleType::VEH_ROAD);
-                let shell = (s.new_road)();
-                let t = unsafe { vehicle_ref(shell, c.vehicles) };
+                let t = (s.new_road)();
                 // SAFETY: New and previous records are live through assembly.
                 unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), t.0.as_ptr()) };
                 v = t;
@@ -124,7 +120,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                     v.set_cargo_cap(0);
                 }
                 v.set_refit_cap(0);
-                (s.mark_road)(v.shell().cast());
+                v.set_subtype(crate::ground_vehicle::set_articulated_part(v.subtype()));
             }
             _ => {
                 crate::services_assert::not_reached_through(c.base.shared.not_reached);
@@ -132,7 +128,6 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
             }
         }
         /* get common values from first engine */
-        let vehicles = c.vehicles;
         v.set_direction(first.direction());
         v.set_owner(first.owner());
         v.set_tile(first.tile());
@@ -152,7 +147,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         v.set_max_age(crate::timer_game_calendar::CalendarTime::MIN_DATE);
         v.set_engine_type(engine_type);
         v.set_value(0);
-        (vehicles.write_sprite_seq)(v, crate::sprites::SPR_IMG_QUERY);
+        v.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
         v.set_random_bits(c.base.shared.random() as u16);
         if flip_image {
             v.set_spritenum(v.spritenum().wrapping_add(1));
@@ -250,6 +245,6 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleArticulatedServices" ["probe"] => Services {
-        refit, new_train, new_road, mark_train, mark_road,
+        refit, new_train, new_road,
     };
 }

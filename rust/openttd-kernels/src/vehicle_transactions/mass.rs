@@ -7,6 +7,7 @@ use crate::economy_type::ExpensesType;
 use crate::network_type::ClientID;
 use crate::services::{CommandCost, Cost};
 use crate::tile_type::TileIndex;
+use crate::vehicle::VehicleRef;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
 
@@ -24,7 +25,7 @@ pub struct ListId {
 pub struct Services {
     pub common: &'static CommonServices,
     pub selection: &'static SelectionServices,
-    pub send: extern "C" fn(*mut CommandCost, *mut (), u16, u8),
+    pub send: extern "C" fn(*mut CommandCost, VehicleRef, u16, u8),
 }
 impl ListId {
     /// The typed identifier.
@@ -165,7 +166,7 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
         }
         /* Just try and don't care if some vehicle's can't be stopped. */
         unsafe {
-            nested_start(s, item, flags, v.index(b.groups.vehicles.newgrf()));
+            nested_start(s, item, flags, v.index());
         }
     }
     (b.cost.zero)(cost);
@@ -245,7 +246,7 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
     for i in 0..list.0.len() {
         let v = list.0[i];
         unsafe {
-            nested_sell(s, item, flags, v.index(b.groups.vehicles.newgrf()));
+            nested_sell(s, item, flags, v.index());
         }
         if (b.cost.success)(item) {
             (b.cost.amount)(cost, (b.cost.money)(item));
@@ -324,7 +325,7 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
         if !crate::vehicle_base::is_chain_in_depot(v, physics) {
             continue;
         }
-        let veh_id = v.index(b.groups.vehicles.newgrf());
+        let veh_id = v.index();
         // SAFETY: The body uses the temporary only within its call and hands its pointer only to
         // synchronous command bodies, as `with_cost` requires.
         unsafe {
@@ -387,7 +388,7 @@ unsafe fn send_one(
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     };
-    (s.send)(cost, v.shell().cast(), flags.base(), depot_cmd.base());
+    (s.send)(cost, v, flags.base(), depot_cmd.base());
 }
 /// `SendAllVehiclesToDepot`: send all vehicles of type to depots.
 unsafe fn send_all_vehicles_to_depot(
@@ -415,7 +416,7 @@ unsafe fn send_all_vehicles_to_depot(
         DepotCommandFlag::DontCancel,
     ));
     for i in 0..list.0.len() {
-        let id = list.0[i].index(b.groups.vehicles.newgrf());
+        let id = list.0[i].index();
         crate::command::command_do(
             b.commands,
             Cost(item, b.cost),

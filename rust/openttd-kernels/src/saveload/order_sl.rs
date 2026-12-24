@@ -479,11 +479,10 @@ static ORDER_BACKUP_DESC: [SaveLoad; 18] = {
             MAX,
         ),
         sle_sstr(b"name", offset_of!(OrderBackup, name), VarTypes::SLE_STR),
-        // `REF_VEHICLE`, held as the vehicle's record.
         sle_condref(
             b"clone",
             offset_of!(OrderBackup, clone),
-            SLRefType::REF_VEHICLE_RECORD,
+            SLRefType::REF_VEHICLE,
             SaveLoadVersion::SLV_192,
             MAX,
         ),

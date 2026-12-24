@@ -46,12 +46,10 @@ struct RoadTestTables {
 	{
 		VEHICLE_UNUSED(vehicle, base_viewport);
 		VEHICLE_UNUSED(vehicle, destroy);
-		VEHICLE_UNUSED(vehicle, first_sprite);
 		VEHICLE_UNUSED(vehicle, length_changed);
 		VEHICLE_UNUSED(vehicle, pathfinding_result);
 		VEHICLE_UNUSED(vehicle, play_sound);
 		VEHICLE_UNUSED(vehicle, play_vehicle_sound);
-		VEHICLE_UNUSED(vehicle, record_from_shell);
 		VEHICLE_UNUSED(vehicle, visits);
 		vehicle.maintenance = &_vehicle_maintenance_probe;
 		ground.physics = &physics;

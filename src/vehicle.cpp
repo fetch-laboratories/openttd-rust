@@ -216,7 +216,7 @@ uint Vehicle::Crash(bool)
 	/* crash all wagons, and count passengers */
 	for (Vehicle *v = this; v != nullptr; v = v->Next()) {
 		/* We do not transfer reserver cargo back, so TotalCount() instead of StoredCount() */
-		if (IsCargoInClass(v->Record().cargo_type, CargoClass::Passengers)) pass += v->cargo.TotalCount();
+		if (IsCargoInClass(v->Record().cargo_type, CargoClass::Passengers)) pass += v->GetCargo().TotalCount();
 		v->SetVehStatus(v->GetVehStatus().Set(VehState::Crashed));
 		v->MarkAllViewportsDirty();
 	}
@@ -227,8 +227,8 @@ uint Vehicle::Crash(bool)
 	SetWindowDirty(WC_VEHICLE_DETAILS, this->index);
 	SetWindowDirty(WC_VEHICLE_DEPOT, this->GetTile());
 
-	DeleteCargoPayment(this->cargo_payment);
-	assert(this->cargo_payment == nullptr); // cleared by ~CargoPayment
+	DeleteCargoPayment(this->Record().cargo_payment);
+	assert(this->Record().cargo_payment == nullptr); // cleared by ~CargoPayment
 
 	return RandomRange(pass + 1); // Randomise deceased passengers.
 }
@@ -284,6 +284,7 @@ BaseVehicle::BaseVehicle(VehicleType type, Vehicle *shell, VehicleID index)
 	: record(openttd_rust_vehicle_record_new(nullptr, type)),
 	  pool_record(_vehicle_pool, index.base(), shell, this->record, RUST_POOL_UNBOUND)
 {
+	this->record->index = index.base();
 }
 
 BaseVehicle::~BaseVehicle() = default;
@@ -296,20 +297,6 @@ Vehicle::Vehicle(VehicleType type) : BaseVehicle(type, this, this->index)
 	new (this->record->orders->current_order.bytes) Order{};
 	this->coord.left         = INVALID_COORD;
 	this->sprite_cache.old_coord.left = INVALID_COORD;
-	this->fill_percent_te_id = INVALID_TE_ID;
-}
-
-/**
- * Copy properties of other consist.
- * @param src Source for copying
- */
-void Vehicle::CopyConsistPropertiesFrom(const Vehicle *src)
-{
-	if (this == src) return;
-
-	this->name = src->name;
-
-	openttd_rust_consist_copy(this->record->consist, src->record->consist);
 }
 
 /**
@@ -531,15 +518,15 @@ void Vehicle::PreDestructor()
 		Station *st = Station::Get(this->GetLastStationVisited());
 		st->loading_vehicles.remove(this);
 
-		HideFillingPercent(&this->fill_percent_te_id);
+		HideFillingPercent(&this->Record().fill_percent_te_id);
 		this->CancelReservation(StationID::Invalid(), st);
-		DeleteCargoPayment(this->cargo_payment);
-		assert(this->cargo_payment == nullptr); // cleared by ~CargoPayment
+		DeleteCargoPayment(this->Record().cargo_payment);
+		assert(this->Record().cargo_payment == nullptr); // cleared by ~CargoPayment
 	}
 
 	if (this->IsEngineCountable()) {
-		openttd_rust_fleet_count_engine(&FleetGroupServices(), this, -1);
-		if (this->IsPrimaryVehicle()) openttd_rust_fleet_count_vehicle(&FleetGroupServices(), this, -1);
+		openttd_rust_fleet_count_engine(&FleetGroupServices(), this->record, -1);
+		if (this->IsPrimaryVehicle()) openttd_rust_fleet_count_vehicle(&FleetGroupServices(), this->record, -1);
 		openttd_rust_fleet_update_autoreplace(&FleetGroupServices(), this->GetOwner().base());
 
 		if (this->GetOwner() == _local_company) InvalidateAutoreplaceWindow(this->GetEngineType(), this->GetGroupID());
@@ -579,7 +566,7 @@ void Vehicle::PreDestructor()
 	}
 	InvalidateWindowClassesData(GetWindowClassForVehicleType(this->GetType()), 0);
 
-	this->cargo.Truncate();
+	this->GetCargo().Truncate();
 	DeleteVehicleOrders(this);
 	DeleteDepotHighlightOfVehicle(this);
 
@@ -589,7 +576,7 @@ void Vehicle::PreDestructor()
 Vehicle::~Vehicle()
 {
 	if (CleaningPool()) {
-		this->cargo.OnCleanPool();
+		this->GetCargo().OnCleanPool();
 		return;
 	}
 
@@ -653,10 +640,10 @@ static void DoDrawVehicle(const Vehicle *v)
 	}
 
 	StartSpriteCombine();
-	for (uint i = 0; i < v->sprite_cache.sprite_seq.count; ++i) {
-		PaletteID pal2 = v->sprite_cache.sprite_seq.seq[i].pal;
+	for (uint i = 0; i < v->Record().sprite_seq.count; ++i) {
+		PaletteID pal2 = v->Record().sprite_seq.seq[i].pal;
 		if (!pal2 || v->GetVehStatus().Test(VehState::Crashed)) pal2 = pal;
-		AddSortableSpriteToDraw(v->sprite_cache.sprite_seq.seq[i].sprite, pal2, v->Record().x_pos, v->Record().y_pos, v->Record().z_pos, v->bounds, shadowed);
+		AddSortableSpriteToDraw(v->Record().sprite_seq.seq[i].sprite, pal2, v->Record().x_pos, v->Record().y_pos, v->Record().z_pos, v->bounds, shadowed);
 	}
 	EndSpriteCombine();
 }
@@ -718,8 +705,8 @@ void ViewportAddVehicles(DrawPixelInfo *dpi)
 						VehicleSpriteSeq seq;
 						v->GetImage(v->GetDirection(), EIT_ON_MAP, &seq);
 
-						if (seq.IsValid() && v->sprite_cache.sprite_seq != seq) {
-							v->sprite_cache.sprite_seq = seq;
+						if (seq.IsValid() && v->Record().sprite_seq != seq) {
+							v->record->sprite_seq = seq;
 							/*
 							 * A sprite change may also result in a bounding box change,
 							 * so we need to update the bounding box again before we
@@ -816,7 +803,7 @@ Vehicle *CheckClickOnVehicle(const Viewport &vp, int x, int y)
  */
 void DecreaseVehicleValue(Vehicle *v)
 {
-	openttd_rust_vehicle_decrease_value(RustVehicle(v), &GetRustVehicleServices());
+	openttd_rust_vehicle_decrease_value(RustVehicle(v));
 }
 
 
@@ -889,7 +876,7 @@ void Vehicle::UpdatePosition()
 void Vehicle::UpdateBoundingBoxCoordinates(bool update_cache) const
 {
 	Rect new_coord;
-	this->sprite_cache.sprite_seq.GetBounds(&new_coord);
+	this->Record().sprite_seq.GetBounds(&new_coord);
 
 	/* z-bounds are not used. */
 	Point pt = RemapCoords(this->Record().x_pos + this->bounds.origin.x + this->bounds.offset.x, this->Record().y_pos + this->bounds.origin.y + this->bounds.offset.y, this->Record().z_pos);
@@ -1164,14 +1151,6 @@ void Vehicle::LeaveStation()
 	openttd_rust_visit_leave_station(RustVehicle(this), &GetRustVehicleVisits());
 }
 
-
-/**
- * Release the vehicle's unit number.
- */
-void Vehicle::ReleaseUnitNumber()
-{
-	openttd_rust_vehicle_release_unit_number(&GetRustSharedServices(), RustVehicle(this));
-}
 
 /**
  * Handle the loading of the vehicle; when not it skips through dummy
@@ -1469,7 +1448,7 @@ const uint16_t &Vehicle::GetGroundVehicleFlags() const
  */
 void GetVehicleSet(VehicleSet &set, Vehicle *v, uint8_t num_vehicles)
 {
-	openttd_rust_vehicle_selection_set(&GetRustVehicleSelectionServices(), v, num_vehicles, &set, [](void *set, uint32_t id) { include(*static_cast<VehicleSet *>(set), VehicleID(id)); });
+	openttd_rust_vehicle_selection_set(RustVehicle(v), num_vehicles, &set, [](void *set, uint32_t id) { include(*static_cast<VehicleSet *>(set), VehicleID(id)); });
 }
 
 /**

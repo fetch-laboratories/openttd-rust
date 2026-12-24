@@ -21,7 +21,6 @@ pub(crate) mod visits;
 use crate::direction_func::{change_dir, dir_difference};
 use crate::direction_type::{DirDiff, Direction};
 use crate::engine::Lifecycle;
-use crate::gfx_type::SpriteID;
 use crate::map_func::Map;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_sound::VehicleSoundEvent;
@@ -37,23 +36,15 @@ use std::ptr::NonNull;
 pub struct VehicleRef(pub NonNull<VehicleRecord>);
 
 impl VehicleRef {
-    /// The record's native shell, the handle its shell-keyed services take.
-    #[allow(unsafe_code)]
-    pub(crate) fn shell(self) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
-        crate::raw_field::read_field!(self.0.as_ptr(), shell)
-    }
-
     /// The handle of a non-null record.
     pub(crate) fn of(record: *mut VehicleRecord) -> Self {
         // A null record is a broken caller contract, as the native dereference would be.
         Self(NonNull::new(record).expect("vehicle record pointer is non-null"))
     }
 
-    /// The native shell of a record, or null for a null record.
-    pub(crate) fn shell_from_record(
-        record: *mut VehicleRecord,
-    ) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
-        NonNull::new(record).map_or(std::ptr::null_mut(), |record| Self(record).shell())
+    /// The handle of a record, or `None` for a null record.
+    pub(crate) fn of_nullable(record: *mut VehicleRecord) -> Option<Self> {
+        NonNull::new(record).map(Self)
     }
 
     /// `Vehicle::GetEngine`: retrieves the engine of the vehicle.
@@ -63,18 +54,6 @@ impl VehicleRef {
         s: &(impl crate::engine_capabilities::EnginePoolSource + ?Sized),
     ) -> EngineRef {
         crate::engine_capabilities::get(s, self.engine_type())
-    }
-
-    /// The record of a native shell.
-    ///
-    /// # Safety
-    /// `shell` is a live non-null vehicle shell.
-    #[allow(unsafe_code)]
-    pub(crate) unsafe fn from_shell(
-        shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
-        services: &VehicleServices,
-    ) -> Self {
-        Self(unsafe { NonNull::new_unchecked((services.record_from_shell)(shell)) })
     }
 }
 
@@ -94,7 +73,6 @@ pub struct VehicleServices {
     pub destroy: extern "C" fn(VehicleRef),
     /// `&_engine_pool.descriptor`: the engine pool's descriptor, Rust's own record.
     pub engine_pool: *const *const crate::pool::PoolDescriptor,
-    pub first_sprite: extern "C" fn(VehicleRef) -> u32,
     pub length_changed: extern "C" fn(VehicleRef),
     pub maintenance: *const maintenance::Services,
     /// Immutable process-wide vehicle resolver services.
@@ -107,19 +85,12 @@ pub struct VehicleServices {
     pub play_sound: extern "C" fn(VehicleRef, u16),
     /// `PlayVehicleSound(v, event)`.
     pub play_vehicle_sound: extern "C" fn(VehicleRef, VehicleSoundEvent) -> bool,
-    /// The record of a native shell.
-    pub record_from_shell:
-        extern "C" fn(*mut crate::vehicle_base::OpenTTDVehicleShell) -> *mut VehicleRecord,
     /// `ShowNewGrfVehicleError(engine, part1, part2, bug, critical)`.
     pub show_newgrf_vehicle_error: extern "C" fn(u16, u32, u32, crate::newgrf_config::GRFBug, bool),
     /// Virtual `UpdateDeltaXY()`.
     pub update_delta: extern "C" fn(VehicleRef),
     /// The static station and depot visit table (`vehicle/visits.rs`), resolved on use.
     pub visits: extern "C" fn() -> *const visits::Services,
-    /// `sprite_cache.sprite_seq.seq[0].sprite = sprite`.
-    pub write_first_sprite: extern "C" fn(VehicleRef, SpriteID),
-    /// `sprite_cache.sprite_seq.Set(sprite)`.
-    pub write_sprite_seq: extern "C" fn(VehicleRef, SpriteID),
 }
 /// The immutable process-wide table a getter field returns.
 #[allow(unsafe_code)]
@@ -289,7 +260,6 @@ crate::abi::layouts! {
         can_allocate,
         destroy,
         engine_pool,
-        first_sprite,
         length_changed,
         maintenance,
         newgrf,
@@ -298,12 +268,9 @@ crate::abi::layouts! {
         play_leave_station_sound,
         play_sound,
         play_vehicle_sound,
-        record_from_shell,
         show_newgrf_vehicle_error,
         update_delta,
         visits,
-        write_first_sprite,
-        write_sprite_seq,
     };
     "OpenTTDGroundServices" ["probe"] => GroundServices {
         physics,

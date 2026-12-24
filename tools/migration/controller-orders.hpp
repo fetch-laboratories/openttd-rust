@@ -30,7 +30,7 @@ struct ControllerOrders {
 		openttd_rust_order_vector_insert(&list->orders, 0, &order);
 		services.base = base;
 		services.station_commands = &commands;
-		services.invalidate_vehicle_order = [](OpenTTDVehicleShell *, int32_t) noexcept {};
+		services.invalidate_vehicle_order = [](OpenTTDVehicle *, int32_t) noexcept {};
 		commands.order_station_location = [](OpenTTDVehicle *, uint16_t) noexcept { return uint32_t{1}; };
 	}
 

@@ -214,7 +214,7 @@ void Aircraft::MarkDirty()
 	this->Record().colourmap = PAL_NONE;
 	this->UpdateViewport(true, false);
 	if (this->Record().subtype == AIR_HELICOPTER) {
-		GetRotorImage(this, EIT_ON_MAP, &this->Next()->Next()->sprite_cache.sprite_seq);
+		GetRotorImage(this, EIT_ON_MAP, &this->Next()->Next()->Record().sprite_seq);
 	}
 }
 

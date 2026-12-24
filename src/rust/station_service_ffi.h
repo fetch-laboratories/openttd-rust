@@ -34,11 +34,6 @@ struct OpenTTDStationFields {
  * Queue reads require live entries and erase requires an entry from that owner; with_* callbacks
  * run once while native iterator frames live. GRF/engine handles keep their registry lifetime,
  * and native scalar aliases cannot overlap Rust references during world callbacks. */
-/* Stable Rust cargo owner and the native cargo type used at this read point.
- * Rust reads remaining counts directly; refresh after refit or reservation. */
-struct OpenTTDCargoCapacity {
-	const OpenTTDCargoList *owner;
-};
 struct OpenTTDStationServices;
 struct OpenTTDStationLinks;
 struct OpenTTDStationLoading;
@@ -53,12 +48,12 @@ void openttd_rust_base_station_delete(OpenTTDBaseStation *);
 OpenTTDStationFields *openttd_rust_station_service_fields(OpenTTDBaseStation *);
 OpenTTDStationCargo *openttd_rust_station_service_cargo(OpenTTDBaseStation *, uint8_t);
 size_t openttd_rust_station_queue_size(const OpenTTDBaseStation *);
-void openttd_rust_station_queue_push(OpenTTDBaseStation *, void *);
-void openttd_rust_station_queue_remove(OpenTTDBaseStation *, void *);
+void openttd_rust_station_queue_push(OpenTTDBaseStation *, OpenTTDVehicle *);
+void openttd_rust_station_queue_remove(OpenTTDBaseStation *, OpenTTDVehicle *);
 void openttd_rust_station_queue_clear(OpenTTDBaseStation *);
 OpenTTDStationQueueEntry *openttd_rust_station_queue_first(const OpenTTDBaseStation *);
 OpenTTDStationQueueEntry *openttd_rust_station_queue_next(const OpenTTDBaseStation *, const OpenTTDStationQueueEntry *);
-void *openttd_rust_station_queue_value(const OpenTTDStationQueueEntry *);
+OpenTTDVehicle *openttd_rust_station_queue_value(const OpenTTDStationQueueEntry *);
 OpenTTDStationQueueEntry *openttd_rust_station_queue_erase_node(OpenTTDBaseStation *, OpenTTDStationQueueEntry *);
 /* An empty queue touches only its Rust owner; service tables may be null then. */
 void openttd_rust_station_acceptance(OpenTTDBaseStation *, const OpenTTDStationServices *, uint8_t);
