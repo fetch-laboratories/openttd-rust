@@ -1681,7 +1681,7 @@ private:
 		for (const Company *c : Company::Iterate()) {
 			if (c->index == client_playas) continue;
 
-			this->RebuildListCompany(c->index, client_playas, (own_ci != nullptr && c->allow_list.Contains(own_ci->public_key)) || _network_server);
+			this->RebuildListCompany(c->index, client_playas, (own_ci != nullptr && c->AllowsPublicKey(own_ci->public_key)) || _network_server);
 		}
 
 		/* Spectators */

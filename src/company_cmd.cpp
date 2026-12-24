@@ -46,7 +46,6 @@
 #include "widgets/statusbar_widget.h"
 
 #include "table/strings.h"
-#include "table/company_face.h"
 
 #include "rust/company_adapter.h"
 #include "rust/script_core_ffi.h"
@@ -74,7 +73,7 @@ CompanyPool _company_pool("Company"); ///< Pool of companies.
  * @param name_1 Name of the company.
  * @param is_ai  A computer program is running for this company.
  */
-Company::Company(StringID name_1, bool is_ai)
+Company::Company(StringID name_1, bool is_ai) : record(openttd_rust_company_record_new())
 {
 	this->record->shell = this;
 	this->record->index = this->index;
@@ -96,6 +95,7 @@ Company::~Company()
 	openttd_rust_ai_release(this->index.base());
 
 	_company_pool.RetireRecord(this->index.base(), this, this->record);
+	openttd_rust_company_record_delete(this->record);
 }
 
 /**
@@ -339,7 +339,7 @@ CompanyNewsInformation::CompanyNewsInformation(StringID title, const Company *c,
 
 	this->title = title;
 	this->colour = c->Record().colour;
-	this->face = c->face;
+	this->face = c->Record().face;
 
 }
 
@@ -516,96 +516,6 @@ CompanyID GetFirstPlayableCompanyID()
 	return CompanyID(openttd_rust_company_first_playable(&GetRustCompanyServices()));
 }
 
-static std::vector<FaceSpec> _faces; ///< All company manager face styles.
-
-/**
- * Reset company manager face styles to default.
- */
-void ResetFaces()
-{
-	_faces.clear();
-	_faces.assign(std::begin(_original_faces), std::end(_original_faces));
-}
-
-/**
- * Get the number of company manager face styles.
- * @return Number of face styles.
- */
-uint GetNumCompanyManagerFaceStyles()
-{
-	return static_cast<uint>(std::size(_faces));
-}
-
-/**
- * Get the definition of a company manager face style.
- * @param style_index Face style to get.
- * @return Definition of face style.
- */
-const FaceSpec *GetCompanyManagerFaceSpec(uint style_index)
-{
-	if (style_index < GetNumCompanyManagerFaceStyles()) return &_faces[style_index];
-	return nullptr;
-}
-
-/**
- * Find a company manager face style by label.
- * @param label Label to find.
- * @return Index of face style if label is found, otherwise std::nullopt.
- */
-std::optional<uint> FindCompanyManagerFaceLabel(std::string_view label)
-{
-	auto it = std::ranges::find(_faces, label, &FaceSpec::label);
-	if (it == std::end(_faces)) return std::nullopt;
-
-	return static_cast<uint>(std::distance(std::begin(_faces), it));
-}
-
-/**
- * Get the face variables for a face style.
- * @param style_index Face style to get variables for.
- * @return Variables for the face style.
- */
-FaceVars GetCompanyManagerFaceVars(uint style)
-{
-	const FaceSpec *spec = GetCompanyManagerFaceSpec(style);
-	if (spec == nullptr) return {};
-	return spec->GetFaceVars();
-}
-
-/**
- * Set a company face style.
- * Changes both the style index and the label.
- * @param cmf The CompanyManagerFace to change.
- * @param style The style to set.
- */
-void SetCompanyManagerFaceStyle(CompanyManagerFace &cmf, uint style)
-{
-	openttd_rust_face_style(&GetRustFaceServices(), &cmf, style);
-}
-
-/**
- * Completely randomise a company manager face, including style.
- * @note randomizer should passed be appropriate for server-side or client-side usage.
- * @param cmf The CompanyManagerFace to randomise.
- * @param randomizer The randomizer to use.
- */
-void RandomiseCompanyManagerFace(CompanyManagerFace &cmf, Randomizer &randomizer)
-{
-	openttd_rust_face_random(&GetRustFaceServices(), &cmf, &randomizer);
-}
-
-/**
- * Mask company manager face bits to ensure they are all within range.
- * @note Does not update the CompanyManagerFace itself. Unused bits are cleared.
- * @param cmf The CompanyManagerFace.
- * @param style The face variables.
- * @return The masked face bits.
- */
-uint32_t MaskCompanyManagerFaceBits(const CompanyManagerFace &cmf, FaceVars vars)
-{
-	return openttd_rust_face_mask(&GetRustFaceServices(), cmf.bits, {vars.data(), vars.size()});
-}
-
 /**
  * Get a face code representation of a company manager face.
  * @param cmf The company manager face.
@@ -613,8 +523,8 @@ uint32_t MaskCompanyManagerFaceBits(const CompanyManagerFace &cmf, FaceVars vars
  */
 std::string FormatCompanyManagerFaceCode(const CompanyManagerFace &cmf)
 {
-	uint32_t masked_face_bits = MaskCompanyManagerFaceBits(cmf, GetCompanyManagerFaceVars(cmf.style));
-	return fmt::format("{}:{}", cmf.style_label, masked_face_bits);
+	uint32_t masked_face_bits = openttd_rust_face_mask(&cmf, openttd_rust_face_vars(cmf.style));
+	return fmt::format("{}:{}", std::string_view{reinterpret_cast<const char *>(cmf.style_label.data), cmf.style_label.size}, masked_face_bits);
 }
 
 /**
@@ -624,37 +534,7 @@ std::string FormatCompanyManagerFaceCode(const CompanyManagerFace &cmf)
  */
 std::optional<CompanyManagerFace> ParseCompanyManagerFaceCode(std::string_view str)
 {
-	if (str.empty()) return std::nullopt;
-
-	CompanyManagerFace cmf;
-	StringConsumer consumer{str};
-	if (consumer.FindChar(':') != StringConsumer::npos) {
-		auto label = consumer.ReadUntilChar(':', StringConsumer::SKIP_ONE_SEPARATOR);
-
-		/* Read numeric part and ensure it's valid. */
-		auto bits = consumer.TryReadIntegerBase<uint32_t>(10, true);
-		if (!bits.has_value() || consumer.AnyBytesLeft()) return std::nullopt;
-
-		/* Ensure style label is valid. */
-		auto style = FindCompanyManagerFaceLabel(label);
-		if (!style.has_value()) return std::nullopt;
-
-		SetCompanyManagerFaceStyle(cmf, *style);
-		cmf.bits = *bits;
-	} else {
-		/* No ':' included, treat as numeric-only. This allows old-style codes to be entered. */
-		auto bits = ParseInteger(str, 10, true);
-		if (!bits.has_value()) return std::nullopt;
-
-		/* Old codes use bits 0..1 to represent face style. These map directly to the default face styles. */
-		SetCompanyManagerFaceStyle(cmf, GB(*bits, 0, 2));
-		cmf.bits = *bits;
-	}
-
-	/* Force the face bits to be valid. */
-	FaceVars vars = GetCompanyManagerFaceVars(cmf.style);
-	ScaleAllCompanyManagerFaceBits(cmf, vars);
-	cmf.bits = MaskCompanyManagerFaceBits(cmf, vars);
-
+	CompanyManagerFace cmf{};
+	if (openttd_rust_face_parse_code({reinterpret_cast<const uint8_t *>(str.data()), str.size()}, &cmf) == 0) return std::nullopt;
 	return cmf;
 }

@@ -10,7 +10,6 @@ add_files(
     bridge_land.h
     build_industry.h
     clear_land.h
-    company_face.h
     control_codes.h
     elrail_data.h
     genland.h

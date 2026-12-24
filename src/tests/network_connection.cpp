@@ -10,7 +10,7 @@
 #include "../rust/network_client_ffi.h"
 #include "../rust/network_dispatch_ffi.h"
 #include "../rust/network_tcp_ffi.h"
-#include "../rust/network_connection_ffi.h"
+#include "../rust/network_connection_table.h"
 #include "../rust/company_services.h"
 #include "../rust/company_table.h"
 #include "../rust/session_native.hpp"

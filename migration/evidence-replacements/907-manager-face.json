@@ -1,0 +1,13 @@
+[
+  {
+    "retires": [
+      "ctest:Company identity - process-wide colour alias and face bit truncation"
+    ],
+    "oracle": "Fork-only native case, absent from the pinned original. Its colour half, which writes _company_colours from a second thread and reads the write through the Rust export, stays under the new name \"Company identity - process-wide colour alias\". Its face half read, scaled, set and changed the bits of one face variable, whose int8_t arithmetic is FaceVar::ChangeBits of the original's company_manager_face.h. #907 PR 3 makes the variables a constant Rust table and leaves C++ no face variable it can build, so the same values are a Rust test.",
+    "observations": {
+      "A face variable's bits change in int8_t arithmetic, scale to the variable's valid values and are set in their own field": [
+        "rust:lib:company_manager_face::tests::change_bits_truncates_to_int8"
+      ]
+    }
+  }
+]

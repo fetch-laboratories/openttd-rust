@@ -22,10 +22,10 @@
 #include "town_cache_snapshot.h"
 #include "train.h"
 #include "vehicle_base.h"
+#include "rust/afterload_ffi.h"
 
 #include "safeguards.h"
 
-extern void AfterLoadCompanyStats();
 extern void RebuildTownCaches();
 
 /**
@@ -61,7 +61,7 @@ void CheckCaches()
 	std::vector<CompanyInfrastructure> old_infrastructure;
 	for (const Company *c : Company::Iterate()) old_infrastructure.push_back(c->Record().infrastructure);
 
-	AfterLoadCompanyStats();
+	openttd_rust_after_load_company_stats(&GetRustSharedServices());
 
 	i = 0;
 	for (const Company *c : Company::Iterate()) {

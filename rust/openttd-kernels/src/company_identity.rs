@@ -46,8 +46,6 @@ pub struct Services {
     pub capabilities: *const crate::engine_capabilities::Services,
     /// The command table, for the nested `CMD_RENAME_COMPANY`.
     pub commands: &'static CommandServices,
-    /// The face table.
-    pub faces: &'static crate::company_manager_face::Services,
     /// The group table.
     pub groups: &'static crate::fleet::GroupServices,
     /// `_random`, the game state's randomizer.
@@ -58,8 +56,6 @@ pub struct Services {
     pub admin_update: extern "C" fn(*mut OpenTTDCompany) -> (),
     /// `BuildOwnerLegend()`.
     pub build_owner_legend: extern "C" fn() -> (),
-    /// `&Company::face`.
-    pub face: extern "C" fn(*mut OpenTTDCompany) -> *mut CompanyManagerFace,
     /// The object table, resolved at the call: its initialiser reaches this table.
     pub objects: extern "C" fn() -> *const crate::objects::ObjectServices,
     /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
@@ -67,6 +63,17 @@ pub struct Services {
 }
 
 impl Services {
+    /// `_random`, for one use that draws from it alone.
+    #[expect(unsafe_code, reason = "one borrow of the native randomizer")]
+    #[expect(
+        clippy::mut_from_ref,
+        reason = "the table holds the randomizer's address"
+    )]
+    pub(crate) fn randomizer(&self) -> &mut crate::random_func::Randomizer {
+        // SAFETY: The table names the live randomizer the game-state mutex serializes, and no
+        // caller holds the borrow across another draw.
+        unsafe { &mut *self.randomizer }
+    }
     /// The engine capabilities table.
     #[allow(unsafe_code)] // One borrow of the process-lifetime table.
     pub(crate) fn capabilities(&self) -> &crate::engine_capabilities::Services {
@@ -397,16 +404,21 @@ pub(crate) fn cmd_set_company_manager_face(
     args: CmdSetCompanyManagerFace,
 ) {
     let CmdSetCompanyManagerFace { style, bits } = args;
-    // `CompanyManagerFace tmp_face{style, bits, {}}`: the check reads its style and bits.
-    if !is_valid_company_manager_face(s.faces, style, bits) {
+    let tmp_face = CompanyManagerFace {
+        style,
+        bits,
+        ..Default::default()
+    };
+    if !is_valid_company_manager_face(&tmp_face) {
         crate::command_func::cmd_error(out);
         return;
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let cmf = (s.face)(CompanyRef::get(s, s.current_company()).company());
-        set_company_manager_face_style(s.faces, cmf, style);
-        crate::company_manager_face::set_face_bits(s.faces, cmf, bits);
+        CompanyRef::get(s, s.current_company()).edit_face(|cmf| {
+            set_company_manager_face_style(cmf, tmp_face.style);
+            cmf.bits = tmp_face.bits;
+        });
 
         (s.shared.screen_dirty)();
     }
@@ -1084,13 +1096,11 @@ crate::abi::layouts! {
     "OpenTTDCompanyIdentityServices" ["company_economy"] => Services {
         capabilities,
         commands,
-        faces,
         groups,
         randomizer,
         shared,
         admin_update,
         build_owner_legend,
-        face,
         objects,
         pool,
     };

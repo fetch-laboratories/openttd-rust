@@ -10,7 +10,6 @@
 #include "stdafx.h"
 #include "core/backup_type.hpp"
 #include "core/container_func.hpp"
-#include "company_manager_face.h"
 #include "debug.h"
 #include "fileio_func.h"
 #include "fontcache.h"
