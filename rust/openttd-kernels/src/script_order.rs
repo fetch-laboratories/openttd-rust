@@ -1249,9 +1249,7 @@ fn make_go_to_depot(
         non_stop_type = OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate);
     }
     let destination =
-        if (order_flags & ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT) != ScriptOrderFlags::OF_NONE {
-            DestinationID::from(DepotID::Invalid)
-        } else {
+        if (order_flags & ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT) == ScriptOrderFlags::OF_NONE {
             /* Check explicitly if the order is to a station (for aircraft) or
              * to a depot (other vehicle types). */
             let is_station = world.is_tile_type(destination, TileType::MP_STATION);
@@ -1266,6 +1264,8 @@ fn make_go_to_depot(
                 }
                 DestinationID::from_base((world.shared.depot_index)(destination.base()))
             }
+        } else {
+            DestinationID::from(DepotID::Invalid)
         };
     order.edit().make_go_to_depot(
         destination,
@@ -1308,11 +1308,11 @@ fn plan_insert_order(
     plan: &mut CommandPlan,
 ) -> bool {
     let mut order = Order::default();
-    let ot = if (order_flags & ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT) != ScriptOrderFlags::OF_NONE
+    let ot = if (order_flags & ScriptOrderFlags::OF_GOTO_NEAREST_DEPOT) == ScriptOrderFlags::OF_NONE
     {
-        OrderType::OT_GOTO_DEPOT
-    } else {
         get_order_type_by_tile(world, destination)
+    } else {
+        OrderType::OT_GOTO_DEPOT
     };
     match ot {
         OrderType::OT_GOTO_DEPOT => {
