@@ -1941,9 +1941,9 @@ impl ClassSpec for AirportSpec {
 pub(crate) mod fixture {
     use super::{AirportSpec, AirportTileSpec, SPECS, TILES};
     use crate::airport::{AirportTypes, NUM_AIRPORTTILES};
-    use std::sync::{Mutex, MutexGuard, PoisonError};
+    use crate::test_kit::{FixtureGuard, FixtureLock};
 
-    static LOCK: Mutex<()> = Mutex::new(());
+    static LOCK: FixtureLock = FixtureLock::new();
 
     /// `NUM_AIRPORTS` specs.
     type Airports = [AirportSpec; AirportTypes::NUM_AIRPORTS.to_underlying() as usize];
@@ -1953,7 +1953,7 @@ pub(crate) mod fixture {
     /// The installed arrays; their previous contents come back on drop.
     pub(crate) struct Specs {
         saved: Option<(Box<Airports>, Box<Tiles>)>,
-        _lock: MutexGuard<'static, ()>,
+        _lock: FixtureGuard,
     }
     #[expect(
         unsafe_code,
@@ -1963,7 +1963,7 @@ pub(crate) mod fixture {
         /// Install arrays of `AirportSpec{}` and `AirportTileSpec{}`, which the static storage
         /// holds before the first reset.
         pub(crate) fn install() -> Self {
-            let lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+            let lock = LOCK.lock();
             let mut specs: Box<Airports> =
                 vec![AirportSpec::DEFAULT; AirportTypes::NUM_AIRPORTS.to_underlying() as usize]
                     .into_boxed_slice()

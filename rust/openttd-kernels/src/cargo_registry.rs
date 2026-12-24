@@ -758,16 +758,14 @@ pub(crate) fn test_label_file(labels: &[u32]) -> crate::newgrf::GRFFile {
 #[cfg(test)]
 pub(crate) struct TestCargoRegistry {
     specs: Vec<CargoSpec>,
-    _lock: std::sync::MutexGuard<'static, ()>,
+    _lock: crate::test_kit::FixtureGuard,
 }
 
 #[cfg(test)]
 impl TestCargoRegistry {
     pub(crate) fn new() -> Self {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let lock = LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        static LOCK: crate::test_kit::FixtureLock = crate::test_kit::FixtureLock::new();
+        let lock = LOCK.lock();
         let specs = (0..CargoType::NUM_CARGO.base())
             .map(|index| {
                 let cs = cargo_spec_get(CargoType::from_base(index));

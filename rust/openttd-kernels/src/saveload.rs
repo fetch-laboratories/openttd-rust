@@ -2687,7 +2687,8 @@ crate::abi::layouts! {
 mod tests {
     use super::*;
 
-    pub(super) static CODEC_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(super) static CODEC_TEST: crate::test_kit::FixtureLock =
+        crate::test_kit::FixtureLock::new();
 
     extern "C" fn unused_read(_: *mut c_void, _: *mut u8, _: usize, _: *mut usize) -> bool {
         unreachable!("the test buffer holds every byte");
@@ -2863,7 +2864,7 @@ mod tests {
     /// length of 2 MiB or more and that no regression save reaches.
     #[test]
     fn gamma_follows_the_documented_encoding() {
-        let _lock = CODEC_TEST.lock().unwrap();
+        let _lock = CODEC_TEST.lock();
         let table: &[(usize, &[u8])] = &[
             (0, &[0x00]),
             (0x7F, &[0x7F]),
@@ -2953,7 +2954,7 @@ mod tests {
         extern "C" fn unused_random(_: *mut c_void) -> u32 {
             unreachable!()
         }
-        let _lock = CODEC_TEST.lock().unwrap();
+        let _lock = CODEC_TEST.lock();
         let mut shared_services = crate::services::fixture(std::ptr::null_mut(), unused_random);
         shared_services.string_data = encoded_data;
         let services = OpenTTDSaveLoadServices {

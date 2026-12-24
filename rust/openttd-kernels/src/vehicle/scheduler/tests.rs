@@ -774,7 +774,7 @@ mod pool {
             set_current_company: crate::test_tables::noop1,
             ..crate::test_tables::FINANCE
         };
-        let _guard = crate::fleet::pending::TEST_LOCK.lock().unwrap();
+        let _guard = crate::fleet::pending::TEST_LOCK.lock();
         let mut shared = crate::services::fixture(null_mut(), crate::test_tables::const_default1);
         shared.station_pool = STATION_POOL.get();
         let station = crate::station_service::World {

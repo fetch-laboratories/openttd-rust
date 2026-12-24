@@ -20,6 +20,7 @@ use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandCostSto
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use std::cell::{Cell, RefCell};
+use std::sync::{LockResult, Mutex, MutexGuard, PoisonError};
 use std::thread::LocalKey;
 
 /// Temporarily replaces a thread-local `Cell<T>` value and restores the prior value on drop,
@@ -43,6 +44,60 @@ impl<T: Copy + 'static> ScopedTls<T> {
 impl<T: Copy + 'static> Drop for ScopedTls<T> {
     fn drop(&mut self) {
         self.key.set(self.previous);
+    }
+}
+
+thread_local! {
+    /// How many [`FixtureLock`]s this thread holds.
+    static FIXTURE_LOCKS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The type of `town::tests::GLOBAL_LOCK`, which a test takes before any [`FixtureLock`]. Two
+/// tests that take the two in opposite orders can each hold the lock the other waits for, and
+/// hang the run; so the wrong order fails here every time, whether or not such a test runs.
+pub(crate) struct OuterLock(Mutex<()>);
+
+impl OuterLock {
+    pub(crate) const fn new() -> Self {
+        Self(Mutex::new(()))
+    }
+
+    #[track_caller]
+    pub(crate) fn lock(&self) -> LockResult<MutexGuard<'_, ()>> {
+        assert_eq!(
+            FIXTURE_LOCKS.get(),
+            0,
+            "lock order: take GLOBAL_LOCK before the fixture locks this test holds"
+        );
+        self.0.lock()
+    }
+}
+
+/// A shared fixture's lock, which a test that needs both takes after `GLOBAL_LOCK`
+/// ([`OuterLock`]). The order among fixture locks is not checked.
+pub(crate) struct FixtureLock(Mutex<()>);
+
+/// A held [`FixtureLock`].
+pub(crate) struct FixtureGuard {
+    _guard: MutexGuard<'static, ()>,
+}
+
+impl FixtureLock {
+    pub(crate) const fn new() -> Self {
+        Self(Mutex::new(()))
+    }
+
+    /// Take the lock, also after a test failed while it held it.
+    pub(crate) fn lock(&'static self) -> FixtureGuard {
+        let guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        FIXTURE_LOCKS.set(FIXTURE_LOCKS.get() + 1);
+        FixtureGuard { _guard: guard }
+    }
+}
+
+impl Drop for FixtureGuard {
+    fn drop(&mut self) {
+        FIXTURE_LOCKS.set(FIXTURE_LOCKS.get() - 1);
     }
 }
 
@@ -350,7 +405,7 @@ impl Drop for FakeCost {
 
 #[cfg(test)]
 mod tests {
-    use super::{FAKE_COMMAND_COSTS, FakeCost, ScopedTls};
+    use super::{FAKE_COMMAND_COSTS, FakeCost, FixtureLock, OuterLock, ScopedTls};
     use crate::company_type::Owner;
     use crate::economy_type::ExpensesType;
     use crate::services::ByteSpan;
@@ -361,6 +416,24 @@ mod tests {
     };
     use crate::tile_type::TileIndex;
     use std::cell::Cell;
+
+    #[test]
+    fn the_outer_lock_is_free_to_take_before_and_after_a_fixture_lock() {
+        static FIXTURE: FixtureLock = FixtureLock::new();
+        let outer = OuterLock::new();
+        let held = outer.lock().unwrap();
+        let fixtures = (FIXTURE.lock(), crate::newgrf_spritegroup::temp_store_lock());
+        drop(held);
+        drop(fixtures);
+        drop(outer.lock().unwrap());
+    }
+
+    #[test]
+    #[should_panic(expected = "lock order: take GLOBAL_LOCK before the fixture locks")]
+    fn the_outer_lock_under_a_fixture_lock_fails_at_once() {
+        let _fixture = crate::newgrf_spritegroup::temp_store_lock();
+        let _outer = crate::town::tests::GLOBAL_LOCK.lock();
+    }
 
     #[test]
     fn scoped_tls_restores_on_normal_drop_and_unwind() {
