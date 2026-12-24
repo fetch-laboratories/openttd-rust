@@ -367,9 +367,9 @@ mod pool {
         static MUTATE: Cell<bool> = const { Cell::new(false) };
         static GROWTH: Cell<usize> = const { Cell::new(usize::MAX) };
         static STEPS: RefCell<Vec<Step>> = const { RefCell::new(Vec::new()) };
-        /// What an effect's sprite read does: the visit's script.
+        /// What an effect's viewport update does first: the visit's script.
         static VISIT: Cell<fn(VehicleRef)> = const { Cell::new(lifetime_visit) };
-        /// What an effect's viewport update, its procedure's last service call, does.
+        /// What it does after the visit's script, as its procedure's last service call.
         static VIEWPORT: Cell<fn(VehicleRef)> = const { Cell::new(|_| {}) };
         /// Whether `delete v` of an expired effect deletes it.
         static DELETES: Cell<bool> = const { Cell::new(true) };
@@ -386,7 +386,7 @@ mod pool {
         /// The `load_unload_ticks` of the vehicle at ID 0 when the economy measurer began
         /// or ended.
         LoadUnloadTicks(u16),
-        /// An effect's procedure read its sprite.
+        /// An effect's procedure updated its viewport.
         Tick(usize),
         /// `delete v` of an expired effect, with its owner's `animation_state` and its
         /// `progress` then.
