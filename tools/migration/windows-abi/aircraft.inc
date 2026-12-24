@@ -67,6 +67,7 @@ static void AircraftDirectBoundary()
 		return &aircraft_probe.visits;
 	};
 	p.order_owner = std::make_unique<ControllerOrders>(&vehicle);
+	p.order_owner->scheduler.aircraft = &leaves;
 	p.record.orders = p.order_owner->vehicle.get();
 	p.common.orders = &p.order_owner->services;
 	p.refit.common = &p.common;
@@ -192,6 +193,7 @@ static void AircraftPhaseBoundary()
 	v.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	v.maintenance = &_vehicle_maintenance_probe;
 	p.order_owner = std::make_unique<ControllerOrders>(&v);
+	p.order_owner->scheduler.aircraft = &leaves;
 	p.record.orders = p.order_owner->vehicle.get();
 	v.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &aircraft_probe.order_owner->services; };
 	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicle *, int32_t reason) noexcept { CHECK(reason == -2); aircraft_probe.orders++; aircraft_probe.order_owner->vehicle->current_order.Get().type = 4; };

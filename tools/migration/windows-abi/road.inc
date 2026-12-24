@@ -68,6 +68,7 @@ static OpenTTDVehicle *RoadAbiHandle() { road_abi_vehicle.shell = reinterpret_ca
 /* The road controller reads the probe's single stop, at tile 100, in Rust's pool. */
 static const OpenTTDRoadStopServices road_abi_stops{
 	.primary = [](uint32_t tile, RoadStopType) noexcept { CHECK(tile == 100); return road_abi_probe->stop; },
+	.head = [](OpenTTDBaseStation *, bool) noexcept { return road_abi_probe->stop; },
 };
 static void RoadBoundary()
 {
@@ -294,17 +295,20 @@ static void RoadBoundary()
 	CHECK(probe.state->state == 36 && probe.stop->status.base() == 0xFF);
 	openttd_rust_airport_exchange(previous_stations);
 	probe.stop->entries = nullptr;
-	openttd_rust_pool_clean(openttd_rust_road_stop_pool());
 	probe.state->state = 0;
 	probe.state->reverse_ctr = 0;
 
 	/* Visual eligibility precedes lookup; effect reentry changes the later speed inputs. */
 	static std::unique_ptr<ControllerOrders> road_orders;
-	road_orders = std::make_unique<ControllerOrders>(&t.vehicle);
+	/* The station order's destination is station 55's sign, since the stop above serves it. */
+	road_orders = std::make_unique<ControllerOrders>(&t.vehicle, OpenTTDOrder{.type = 1, .flags = 0, .dest = 55, .refit_cargo = 254, .wait_time = 0, .travel_time = 0, .max_speed = UINT16_MAX});
+	bay_station->xy = TileIndex{100};
+	t.shared.station_pool = &bay_pool.address;
+	probe.state->compatible_roadtypes = 1;
 	t.vehicle.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &road_orders->services; };
 	RoadAbiHandle()->orders = road_orders->vehicle.get();
-	road_orders->commands.order_station_location = [](OpenTTDVehicle *u, uint16_t) noexcept { CHECK(u == RoadAbiHandle()); return uint32_t{100}; };
 	t.vehicle.visits = []() noexcept -> const OpenTTDVehicleVisits * { return nullptr; };
+	static OpenTTDEffectState *current_emission_owner;
 	OpenTTDVehicleServices emission_effects = EffectTestVehicles();
 	/* Emission's effect allocation is its last call before the sound: it marks the stage. */
 	emission_effects.new_vehicle = [](VehicleType type) noexcept {
@@ -313,7 +317,6 @@ static void RoadBoundary()
 		return &effect_test_world->record;
 	};
 	const std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> emission_states{openttd_rust_vehicle_record_new(nullptr, VEH_EFFECT), openttd_rust_vehicle_record_delete};
-	static OpenTTDEffectState *current_emission_owner;
 	current_emission_owner = emission_states->effect;
 	OpenTTDEffectCreationServices creation{
 		.shared = &t.shared, .vehicles = &emission_effects,
@@ -426,6 +429,7 @@ static void RoadBoundary()
 
 	openttd_rust_airport_exchange(previous_airports);
 	openttd_rust_effect_bind(previous_creation);
+	openttd_rust_pool_clean(openttd_rust_road_stop_pool());
 	std::printf("road_native_typed_reentry_and_path passed\n"); _vehicle_start_stop_dirty = nullptr;
 	t.vehicle.engine_pool = nullptr;
 	openttd_rust_engine_destroy(std::exchange(road_abi_new_engine, nullptr));
