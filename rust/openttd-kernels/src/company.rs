@@ -432,6 +432,10 @@ impl CompanyRef {
     pub(crate) fn is_ai(self) -> bool {
         read_field!(self.0, is_ai)
     }
+    /// `c->is_ai = is_ai`.
+    pub(crate) fn set_is_ai(self, is_ai: bool) {
+        write_field!(self.0, is_ai, is_ai);
+    }
     /// `c->last_build_coordinate`.
     pub(crate) fn last_build_coordinate(self) -> TileIndex {
         read_field!(self.0, last_build_coordinate)
@@ -439,6 +443,10 @@ impl CompanyRef {
     /// `c->last_build_coordinate = tile`.
     pub(crate) fn set_last_build_coordinate(self, tile: TileIndex) {
         write_field!(self.0, last_build_coordinate, tile);
+    }
+    /// `c->inaugurated_year`.
+    pub(crate) fn inaugurated_year(self) -> crate::timer_game_economy::EconomyYear {
+        read_field!(self.0, inaugurated_year)
     }
     /// `c->inaugurated_year = year`.
     pub(crate) fn set_inaugurated_year(self, year: crate::timer_game_economy::EconomyYear) {

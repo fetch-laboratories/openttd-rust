@@ -40,6 +40,7 @@ common::timer_game!(
         SECONDS_PER_DAY,
         ORIGINAL_BASE_YEAR,
         MAX_YEAR,
+        MIN_YEAR,
         DAYS_TILL_ORIGINAL_BASE_YEAR,
         MAX_DATE,
         MIN_DATE,

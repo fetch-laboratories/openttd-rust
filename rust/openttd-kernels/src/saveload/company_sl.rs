@@ -1452,31 +1452,27 @@ fn add_load_check_company(index: u32, company: Box<Company>) {
     }
 }
 
-/// `new (CompanyID(index)) Company()`: the pool's two errors before the native allocation,
-/// which cannot fail after them.
+/// `new (CompanyID(index)) Company()`, or the pool's error: its two tests stand before the
+/// native allocation, which cannot fail after them.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "`CompanyID(index)` of the `int` array index"
 )]
-fn new_at(
-    services: &OpenTTDSaveLoadServices,
+pub(super) fn new_company_at(
+    s: &crate::company::Services,
     index: i32,
-) -> Result<CompanyRef, OpenTTDRustSaveLoadStatus> {
-    let s = crate::command_post::company(shared_services(services));
+) -> Result<CompanyRef, String> {
     let index = CompanyID::from_base(index as u8);
     if index >= CompanyID::End {
-        return Err(corrupt(format!(
+        return Err(format!(
             "Company index {} out of range ({})",
             index.base(),
             CompanyID::End.base()
-        )));
+        ));
     }
     if crate::company_base::is_valid_id(s, index) {
-        return Err(corrupt(format!(
-            "Company index {} already in use",
-            index.base()
-        )));
+        return Err(format!("Company index {} already in use", index.base()));
     }
     let c = CompanyRef((s.allocate_company)(index, false));
     // The constructor's default, which the service's callers replace.
@@ -1532,13 +1528,14 @@ impl RustChunkHandler for PlyrChunkHandler {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let row = CompanyRow::new();
         let slt = sl_compat_table_header(services, &row.description(), &COMPANY_SL_COMPAT)?;
+        let s = crate::command_post::company(shared_services(services));
 
         loop {
             let index = iterate_array(services)?;
             if index == -1 {
                 break;
             }
-            let c = new_at(services, index)?;
+            let c = new_company_at(s, index).map_err(corrupt)?;
             row.load(services, c, &slt)?;
             set_company_colour(c.index(), c.colour());
         }

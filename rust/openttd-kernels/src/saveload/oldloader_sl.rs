@@ -1,19 +1,20 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
 //! them, and converting the TTD and TTO map arrays; with `LoadOldOrder`,
-//! `LoadOldCustomString`, `LoadOldTown`, `LoadOldDepot`, `LoadOldStation`, `LoadOldIndustry`, `LoadOldSubsidy`, `LoadTTDPatchExtraChunks`,
-//! `LoadOldVehicle`, `FixOldVehicles`, `FixTTDDepots`, `FixOldTowns`, `RemapTown` and the engine procedures.
+//! `LoadOldCustomString`, `LoadOldTown`, `LoadOldDepot`, `LoadOldStation`, `LoadOldIndustry`, `LoadOldCompany`,
+//! `LoadOldSubsidy`, `LoadTTDPatchExtraChunks`, `LoadOldVehicle`, `FixOldVehicles`, `FixTTOCompanies`, `FixTTDDepots`, `FixOldTowns`, `RemapTown` and the engine procedures.
 //!
 //! The engines are read into the staging of `engine_sl` or, for TTO, into [`OLD_ENGINES`],
 //! from which `FixTTOEngines` fills the staging. No address of a staged engine is kept across
 //! a call that can append to the staging.
 //!
-//! A town's, depot's, station's or vehicle's record is live from its allocation on, and its fields are read and written in
+//! A town's, depot's, station's, company's or vehicle's record is live from its allocation on, and its fields are read and written in
 //! place between the reads of the file.
 //!
-//! The map, order, custom string, engine, town, depot, station, vehicle and extra chunk procedures stand in the native
+//! The map, order, custom string, engine, town, depot, station, company, vehicle and extra chunk procedures stand in the native
 //! `main_chunk` as their own exports. `LoadTTDMain` and `LoadTTOMain`, which are still native,
-//! call `FixTTDMapArray`, `FixTTDDepots`, `FixTTOMapArray`, `FixTTOEngines`, `FixOldTowns` and `FixOldVehicles` through
+//! call `FixTTDMapArray`, `FixTTDDepots`, `FixTTOMapArray`, `FixTTOEngines`, `FixOldTowns`, `FixOldVehicles` and
+//! `FixTTOCompanies` through
 //! their exports where the original calls them. Each body reads and writes the map through
 //! one `map_func::World`. The old loader allocates the map before the first part only for TTO,
 //! through `Map::Allocate` in `LoadOldMapPart1`, before that body builds its `World`; nothing
@@ -22,6 +23,7 @@
 //! `construction.freeform_edges`, which the load cleared, at the call.
 
 use super::SavegameType;
+use super::company_sl::new_company_at;
 use super::engine_sl::get_temp_data_engine;
 use super::oldloader::{
     LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_FAILED, OLD_CHUNK_THREW, OLD_MAP_SIZE, OldChunkStatus,
@@ -34,11 +36,13 @@ use super::town_sl::append_supplied;
 use super::vehicle_sl::{append_packet, new_vehicle_at};
 use crate::airport::{AirportBlock, AirportBlocks};
 use crate::base_station_base::{self, BaseStation, Station};
-use crate::bitmath_func::{clr_bit8, gb, gb_u8, gb_u16, has_bit, sb_u16, set_bit8};
+use crate::bitmath_func::{clr_bit, clr_bit8, gb, gb_u8, gb_u16, has_bit, sb_u16, set_bit8};
 use crate::cargo_storage::{CargoPacket, StationCargoList};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargopacket::CARGOPACKET_POOL;
 use crate::cargotype::TownAcceptanceEffect;
+use crate::company::{CompanyEconomyEntry, CompanyRef, calculate_company_value};
+use crate::company_identity::set_company_colour;
 use crate::company_type::{CompanyID, CompanyMask, Owner};
 use crate::debug::debug;
 use crate::depot_base::{DEPOT_POOL, Depot, DepotRef, iterate_depots};
@@ -72,12 +76,12 @@ use crate::ship_control::Ship;
 use crate::source_type::SourceID;
 use crate::station_base::{Airport, GoodsEntry, goods_entry};
 use crate::station_type::{StationFacilities, StationHadVehicleOfType, StationID};
-use crate::strings_type::{SPECSTR_TOWNNAME_START, StringID};
+use crate::strings_type::{SPECSTR_PRESIDENT_NAME, SPECSTR_TOWNNAME_START, StringID};
 use crate::subsidy_base::{SUBSIDY_POOL, Subsidy};
 use crate::subsidy_type::SubsidyID;
 use crate::table::strings::{
-    STR_SV_AIRCRAFT_NAME, STR_SV_EMPTY, STR_SV_ROAD_VEHICLE_NAME, STR_SV_SHIP_NAME, STR_SV_STNAME,
-    STR_SV_TRAIN_NAME,
+    STR_NULL, STR_SV_AIRCRAFT_NAME, STR_SV_EMPTY, STR_SV_ROAD_VEHICLE_NAME, STR_SV_SHIP_NAME,
+    STR_SV_STNAME, STR_SV_TRAIN_NAME, STR_SV_UNNAMED,
 };
 use crate::tile_map::set_tile_type;
 use crate::tile_type::{TileIndex, TileType};
@@ -85,7 +89,7 @@ use crate::timer_game_calendar::{
     CalendarDate, CalendarTime, CalendarYear, convert_date_to_ymd, convert_ymd_to_date,
 };
 use crate::timer_game_common::{calendar_date, set_calendar_date};
-use crate::timer_game_economy::{EconomyDate, EconomyYear};
+use crate::timer_game_economy::{EconomyDate, EconomyTime, EconomyYear};
 use crate::town::TownFlags;
 use crate::town::record::{SuppliedHistory, TOWN_POOL, Town, delete_town};
 use crate::town::spatial::{calc_closest_town_from_tile, rebuild_town_kdtree};
@@ -1271,6 +1275,229 @@ fn load_old_station(ls: State, num: i32) -> Result<(), Threw> {
     Ok(())
 }
 
+/// `_company_yearly_chunk` and `LoadOldCompanyYearly`: the expenses of the year `num`, whose
+/// property maintenance a TTO savegame does not have.
+#[expect(unsafe_code, reason = "fills the live company's finances in place")]
+fn load_old_company_yearly(ls: State, c: CompanyRef, num: usize) -> Result<(), Threw> {
+    for i in 0..13 {
+        let old_yearly = if ls.savegame_type() == SavegameType::SGT_TTO && i == 6 {
+            0 // property maintenance
+        } else {
+            read_uint32(ls)?.cast_signed()
+        };
+        write_field!(c.finances(), yearly_expenses[num][i], i64::from(old_yearly));
+    }
+    Ok(())
+}
+
+/// `_company_economy_chunk`: one quarter of `LoadOldCompanyEconomy`. The one cargo count goes to
+/// the last cargo type.
+#[expect(
+    unsafe_code,
+    reason = "fills one entry of the live company's finances in place"
+)]
+fn load_old_company_economy_entry(ls: State, entry: *mut CompanyEconomyEntry) -> Result<(), Threw> {
+    const LAST_CARGO: usize = CargoType::NUM_CARGO.base() as usize - 1;
+    /* Don't ask, but the number in TTD(Patch) are inverted to OpenTTD */
+    write_field!(entry, income, -i64::from(read_uint32(ls)?.cast_signed()));
+    write_field!(entry, expenses, -i64::from(read_uint32(ls)?.cast_signed()));
+    write_field!(entry, delivered_cargo[LAST_CARGO], read_uint32(ls)?);
+    write_field!(entry, performance_history, read_uint32(ls)?.cast_signed());
+    if ls.savegame_type() != SavegameType::SGT_TTO {
+        write_field!(
+            entry,
+            company_value,
+            i64::from(read_uint32(ls)?.cast_signed())
+        );
+    }
+    Ok(())
+}
+
+/// `LoadOldCompanyEconomy`: the current quarter, then the 24 before it.
+#[expect(unsafe_code, reason = "addresses the live company's finances")]
+fn load_old_company_economy(ls: State, c: CompanyRef) -> Result<(), Threw> {
+    let finances = c.finances();
+    // SAFETY: The live company's own entries, of which no reference is made.
+    unsafe {
+        load_old_company_economy_entry(ls, &raw mut (*finances).cur_economy)?;
+        for i in 0..24 {
+            load_old_company_economy_entry(ls, &raw mut (*finances).old_economy[i])?;
+        }
+    }
+    Ok(())
+}
+
+/// `_company_chunk`: the fields of the new company `c` in their order, with the TTD and TTO
+/// alternatives. Returns `_old_string_id` and `_old_string_id_2`, both of which every row reads.
+/// A read that throws leaves the fields read before it.
+#[expect(unsafe_code, reason = "fills the live company in place")]
+fn load_old_company_row(ls: State, c: CompanyRef) -> Result<(u16, u16), Threw> {
+    let tto = ls.savegame_type() == SavegameType::SGT_TTO;
+    let read_tile = || read_uint16(ls).map(|tile| TileIndex::from_base(u32::from(tile)));
+    let finances = c.finances();
+
+    let string_id = read_uint16(ls)?;
+    c.set_name_2(read_uint32(ls)?);
+    let bits = read_uint32(ls)?;
+    c.edit_face(|face| face.bits = bits);
+    let string_id_2 = read_uint16(ls)?;
+    c.set_president_name_2(read_uint32(ls)?);
+
+    write_field!(finances, money, i64::from(read_uint32(ls)?.cast_signed()));
+    write_field!(
+        finances,
+        current_loan,
+        i64::from(read_uint32(ls)?.cast_signed())
+    );
+
+    c.set_colour(Colours::from_underlying(ls.read_byte()?));
+    write_field!(finances, money_fraction, ls.read_byte()?);
+    write_field!(finances, months_of_bankruptcy, ls.read_byte()?);
+    write_field!(
+        finances,
+        bankrupt_asked,
+        CompanyMask::from_base(u16::from(ls.read_byte()?))
+    );
+    write_field!(finances, bankrupt_value, i64::from(read_uint32(ls)?));
+    write_field!(finances, bankrupt_timeout, read_uint16(ls)?.cast_signed());
+
+    skip(ls, if tto { 2 } else { 4 })?; // cargo_types
+
+    for num in 0..3 {
+        load_old_company_yearly(ls, c, num)?;
+    }
+    load_old_company_economy(ls, c)?;
+
+    c.set_inaugurated_year(EconomyYear::from_base(i32::from(read_uint16(ls)?)));
+    c.set_last_build_coordinate(read_tile()?);
+    write_field!(finances, num_valid_stat_ent, ls.read_byte()?);
+
+    skip(ls, 230)?; // Old AI
+
+    write_field!(finances, block_preview, ls.read_byte()?);
+    if !tto {
+        skip(ls, 1)?; // Old AI
+        skip(ls, 1)?; // avail_railtypes
+    }
+    write_field!(c.record(), location_of_hq, read_tile()?);
+    if !tto {
+        skip(ls, 4)?; // Shares
+        skip(ls, 8)?; // junk at end of chunk
+    }
+    Ok((string_id, string_id_2))
+}
+
+/// `LoadOldCompany`'s TTO conversions of the company `num`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the uint16_t _old_string_id and _old_string_id_2 hold the new string IDs"
+)]
+fn convert_tto_company(c: CompanyRef, num: i32, string_id: u16, string_id_2: u16) {
+    /* adjust manager's face */
+    c.edit_face(|face| {
+        if has_bit(face.bits, 27) && gb(face.bits, 26, 1) == gb(face.bits, 19, 1) {
+            /* if face would be black in TTD, adjust tie colour and thereby face colour */
+            clr_bit(&mut face.bits, 27);
+        }
+    });
+
+    /* Company name */
+    let name_1 = if string_id == 0 || string_id == 0x4C00 {
+        STR_SV_UNNAMED.base() as u16 // "Unnamed"
+    } else if gb_u16(string_id, 8, 8) == 0x52 {
+        string_id.wrapping_add(0x2A00) // Custom name
+    } else {
+        // Automatic name
+        remap_old_string_id(StringID::from_base(u32::from(
+            string_id.wrapping_add(0x240D),
+        )))
+        .base() as u16
+    };
+    c.set_name_1(StringID::from_base(u32::from(name_1)));
+
+    /* Manager name */
+    let president_name_1 = match string_id_2 {
+        0x4CDA => SPECSTR_PRESIDENT_NAME.base() as u16, // automatic name
+        0x0006 => STR_SV_EMPTY.base() as u16,           // empty name
+        _ => string_id_2.wrapping_add(0x2A00),          // custom name
+    };
+    c.set_president_name_1(StringID::from_base(u32::from(president_name_1)));
+
+    c.set_colour(remap_tto_colour(c.colour()));
+
+    if num != 0 {
+        c.set_is_ai(true);
+    }
+}
+
+/// `LoadOldCompany`'s TTD conversions of the company `num`.
+#[expect(unsafe_code, reason = "field-sized access to the live record")]
+fn convert_ttd_company(c: CompanyRef, num: i32, string_id: u16, string_id_2: u16) {
+    let remap = |id: u16| remap_old_string_id(StringID::from_base(u32::from(id)));
+    c.set_name_1(remap(string_id));
+    c.set_president_name_1(remap(string_id_2));
+
+    if num == 0 {
+        /* If the first company has no name, make sure we call it UNNAMED */
+        if c.name_1() == STR_NULL {
+            c.set_name_1(STR_SV_UNNAMED);
+        }
+    } else {
+        /* Beside some multiplayer maps (1 on 1), which we don't official support,
+         * all other companies are an AI.. mark them as such */
+        c.set_is_ai(true);
+    }
+
+    /* Sometimes it is better to not ask.. in old scenarios, the money
+     * was always 893288 pounds. In the newer versions this is correct,
+     * but correct for those oldies
+     * Ps: this also means that if you had exact 893288 pounds, you will go back
+     * to 100000.. this is a very VERY small chance ;) */
+    if read_field!(c.finances(), money) == 893_288 {
+        write_field!(c.finances(), current_loan, 100_000);
+        write_field!(c.finances(), money, 100_000);
+    }
+}
+
+/// `LoadOldCompany`: the company `num`, which goes again without a name.
+fn load_old_company(ls: State, num: i32) -> Result<(), Threw> {
+    let s = crate::command_post::company(ls.shared());
+    let Ok(c) = new_company_at(s, num) else {
+        return Err(Threw);
+    };
+
+    let (string_id, string_id_2) = load_old_company_row(ls, c)?;
+
+    if string_id == 0 {
+        (s.delete_company)(c.company());
+        return Ok(());
+    }
+
+    if ls.savegame_type() == SavegameType::SGT_TTO {
+        convert_tto_company(c, num, string_id, string_id_2);
+    } else {
+        convert_ttd_company(c, num, string_id, string_id_2);
+    }
+
+    set_company_colour(c.index(), c.colour());
+    c.set_inaugurated_year(c.inaugurated_year() - EconomyTime::ORIGINAL_BASE_YEAR);
+
+    Ok(())
+}
+
+/// `FixTTOCompanies`.
+#[expect(unsafe_code, reason = "field-sized stores to the live records")]
+fn fix_tto_companies(ls: State) {
+    let s = crate::command_post::company(ls.shared());
+    for c in crate::company_base::iterate(s, 0).map(CompanyRef) {
+        write_field!(
+            c.finances(),
+            cur_economy.company_value,
+            calculate_company_value(s, c, true)
+        ); // company value history is zeroed
+    }
+}
+
 /// `_old_produced`: old save games always have 3 input and 2 output slots per industry. A field
 /// one row does not read keeps the value of the row before it. `_old_accepted` holds only defaults,
 /// as no row reads any part of it.
@@ -2087,6 +2314,23 @@ pub extern "C" fn openttd_rust_oldloader_fix_ttd_depots(ls: *mut LoadgameState) 
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_oldloader_fix_old_towns(ls: *mut LoadgameState) {
     fix_old_towns(State(ls));
+}
+
+/// `LoadOldCompany`, the `main_chunk` procedure; `num` is the company's index.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_company(
+    ls: *mut LoadgameState,
+    num: i32,
+) -> OldChunkStatus {
+    load_old_company(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
+/// `FixTTOCompanies`, which `LoadTTOMain` calls.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_fix_tto_companies(ls: *mut LoadgameState) {
+    fix_tto_companies(State(ls));
 }
 
 /// `LoadOldIndustry`, the `main_chunk` procedure; `num` is the industry's index.

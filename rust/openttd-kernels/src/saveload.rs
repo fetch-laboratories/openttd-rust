@@ -229,7 +229,7 @@ impl SaveLoadVersion {
     /// 4.2  1222 0.3.5
     /// 4.3  1417
     /// 4.4  1426
-    const SLV_4: Self = Self(4);
+    pub(crate) const SLV_4: Self = Self(4);
     /// 5.0  1429
     /// 5.1  1440
     /// 5.2  1525 0.3.6
