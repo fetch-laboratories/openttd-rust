@@ -13,7 +13,7 @@
 struct HistoryRange;
 struct IndustryAcceptedHistory;
 struct IndustryProducedHistory;
-struct OpenTTDTownSuppliedHistory;
+struct TownSuppliedHistory;
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -25,7 +25,7 @@ extern "C" {
 uint8_t openttd_rust_history_is_valid(uint64_t mask, const HistoryRange *hr, uint32_t age) noexcept;
 uint8_t openttd_rust_history_get_accepted(const IndustryAcceptedHistory *history, uint64_t mask, const HistoryRange *hr, uint32_t age, IndustryAcceptedHistory *result) noexcept;
 uint8_t openttd_rust_history_get_produced(const IndustryProducedHistory *history, uint64_t mask, const HistoryRange *hr, uint32_t age, IndustryProducedHistory *result) noexcept;
-uint8_t openttd_rust_history_get_town(const OpenTTDTownSuppliedHistory *history, uint64_t mask, const HistoryRange *hr, uint32_t age, OpenTTDTownSuppliedHistory *result) noexcept;
+uint8_t openttd_rust_history_get_town(const TownSuppliedHistory *history, uint64_t mask, const HistoryRange *hr, uint32_t age, TownSuppliedHistory *result) noexcept;
 #ifdef __cplusplus
 }
 #endif

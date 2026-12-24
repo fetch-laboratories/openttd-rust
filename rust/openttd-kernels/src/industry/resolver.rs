@@ -1972,10 +1972,6 @@ mod tests {
     extern "C" fn town_owner(_: *const crate::town_type::TownHandle) -> *mut crate::town::State {
         ptr::null_mut()
     }
-    extern "C" fn town_index(_: *const crate::town_type::TownHandle) -> u16 {
-        7
-    }
-
     /// The sprite-group table the test's resolver table returns, over that resolver table.
     static COMMON: std::sync::atomic::AtomicPtr<crate::newgrf_spritegroup::Services> =
         std::sync::atomic::AtomicPtr::new(ptr::null_mut());
@@ -2017,16 +2013,7 @@ mod tests {
             sprite_groups: common,
             ..crate::test_tables::SHARED
         }));
-        // `TownScope::new` reads the town's owner and index through the house table.
-        let authority = Box::leak(Box::new(crate::town::AuthorityServices { town_index }));
-        let houses = Box::leak(Box::new(crate::town::house::HouseServices {
-            authority,
-            ..crate::town::house::HouseServices::TEST_TABLE
-        }));
-        let towns = Box::leak(Box::new(crate::town::Leaves {
-            houses,
-            ..crate::test_tables::TOWN_LEAVES
-        }));
+        let towns: *const crate::town::Leaves = ptr::null();
         let house_table = Box::leak(Box::new(crate::town::resolver::town_scope_table(
             towns, shared,
         )));

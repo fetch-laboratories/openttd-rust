@@ -234,15 +234,10 @@ impl Trees<'_> {
         // SAFETY: The tables are live for the entry and the town is live; the rating owner ends
         // its access before its native window invalidation.
         unsafe {
-            let authority = &*self.t.authority;
             crate::town::change_town_rating(
                 &*self.t.town,
                 self.s,
-                crate::town::RatedTown {
-                    state: (self.s.town_owner)(t),
-                    id: authority.index(t),
-                    shell: t,
-                },
+                t.cast_mut(),
                 crate::town::RatingChange {
                     company: CompanyID::from_base((self.s.current_company)()),
                     add,

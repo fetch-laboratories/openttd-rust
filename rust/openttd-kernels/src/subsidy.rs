@@ -276,22 +276,19 @@ impl Services {
         let cargo_type = passengers.get(r as usize).index();
         let src = town::spatial::get_random_town(unsafe { &*self.shared });
         if unsafe {
-            town::population(src.state) < SUBSIDY_PAX_MIN_POPULATION
-                || town::get_percent_transported(src.state, cargo_type)
-                    > SUBSIDY_MAX_PCT_TRANSPORTED
+            town::population(src) < SUBSIDY_PAX_MIN_POPULATION
+                || town::get_percent_transported(src, cargo_type) > SUBSIDY_MAX_PCT_TRANSPORTED
         } {
             return false;
         }
         let dst = town::spatial::get_random_town(unsafe { &*self.shared });
-        if unsafe { town::population(dst.state) < SUBSIDY_PAX_MIN_POPULATION }
-            || src.shell == dst.shell
-        {
+        if unsafe { town::population(dst) < SUBSIDY_PAX_MIN_POPULATION } || src == dst {
             return false;
         }
-        let a = Source::town(src.id);
-        let b = Source::town(dst.id);
-        let from = unsafe { town::position(src.state) };
-        let to = unsafe { town::position(dst.state) };
+        let a = Source::town(town::index(src));
+        let b = Source::town(town::index(dst));
+        let from = unsafe { town::position(src) };
+        let to = unsafe { town::position(dst) };
         if !self.within_subsidy_distance(from, to)
             || Self::check_subsidy_duplicate(cargo_type, a, b)
         {
@@ -327,15 +324,13 @@ impl Services {
             }
             unsafe {
                 if accepted {
-                    let house = &*(*self.town).houses;
-                    let entry = (house.entry)(tile.base());
                     let mut always = CargoTypes::from_base(0);
                     town::house::add_accepted_cargo_of_house(
                         self.town,
                         self.shared,
                         tile,
-                        entry.house,
-                        entry.town.shell,
+                        world.get_house_type(tile),
+                        town::record::get_by_tile(&world, tile),
                         &mut *scratch.data.cast::<CargoArray>(),
                         &mut always,
                     );
@@ -358,11 +353,11 @@ impl Services {
         }
         // Select a random town.
         let src = town::spatial::get_random_town(unsafe { &*self.shared });
-        if unsafe { town::population(src.state) < SUBSIDY_CARGO_MIN_POPULATION } {
+        if unsafe { town::population(src) < SUBSIDY_CARGO_MIN_POPULATION } {
             return false;
         }
         // Calculate the produced cargo of houses around town center.
-        self.scan(scratch, src.state, false);
+        self.scan(scratch, src, false);
         // Passenger subsidies are not handled here.
         let passengers =
             crate::cargo_registry::town_production_cargoes(TownProductionEffect::TPE_PASSENGERS);
@@ -394,12 +389,10 @@ impl Services {
             return false;
         }
         // Quit if the percentage transported is large enough.
-        if unsafe {
-            town::get_percent_transported(src.state, cargo_type) > SUBSIDY_MAX_PCT_TRANSPORTED
-        } {
+        if unsafe { town::get_percent_transported(src, cargo_type) > SUBSIDY_MAX_PCT_TRANSPORTED } {
             return false;
         }
-        self.find_subsidy_cargo_destination(scratch, cargo_type, Source::town(src.id))
+        self.find_subsidy_cargo_destination(scratch, cargo_type, Source::town(town::index(src)))
     }
     /// Tries to create a cargo subsidy with an industry as source.
     fn find_subsidy_industry_cargo_route(&self, scratch: Cargo) -> bool {
@@ -459,12 +452,12 @@ impl Services {
             // Select a random town.
             let dst_town = town::spatial::get_random_town(unsafe { &*self.shared });
             // Calculate cargo acceptance of houses around town center.
-            self.scan(scratch, dst_town.state, true);
+            self.scan(scratch, dst_town, true);
             // Check if the town can accept this cargo.
             if unsafe { scratch.data.add(usize::from(cargo_type.base())).read() < 8 } {
                 return false;
             }
-            Source::town(dst_town.id)
+            Source::town(town::index(dst_town))
         } else {
             // Select a random industry.
             let Some(dst_ind) = industry::random_industry(self.industry()) else {

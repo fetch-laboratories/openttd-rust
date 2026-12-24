@@ -103,11 +103,7 @@ extern "C" fn road_info(id: u8) -> RoadChoice {
 }
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
-    static OWNER: RefCell<State> = RefCell::new(State::default());
-}
-extern "C" fn town_owner_by_id(id: u32) -> *mut State {
-    assert_eq!(id, TOWN);
-    OWNER.with(RefCell::as_ptr)
+    static OWNER: RefCell<Town> = RefCell::new(Town::default());
 }
 extern "C" fn build_tunnel(tile: u32, road_type: u32, execute: u32) -> bool {
     trace([5, 0, tile, road_type, execute, 0, 0]);
@@ -123,7 +119,7 @@ extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     with(|w| w.draws += 1);
     0
 }
-extern "C" fn town_by_id(id: u32) -> *mut crate::town_type::TownHandle {
+extern "C" fn town_by_id(id: u32) -> *mut Town {
     assert_eq!(id, TOWN);
     ptr::NonNull::dangling().as_ptr()
 }
@@ -255,15 +251,14 @@ fn run(world: World) -> String {
     install_map(&world.tiles);
     WORLD.with(|slot| *slot.borrow_mut() = Some(world));
     OWNER.with(|owner| {
-        *owner.borrow_mut() = State::default();
-        owner.borrow_mut().simulation.population = population;
+        *owner.borrow_mut() = Town::default();
+        owner.borrow_mut().cache.population = population;
     });
     let mut leaves = TOWN_LEAVES;
     leaves.map_log_x = map_log_x;
     leaves.road_info = road_info;
     leaves.build_tunnel = build_tunnel;
     let mut services = SHARED;
-    services.town_owner_by_id = town_owner_by_id;
     services.map = crate::map_func::fixture::statics();
     services.settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
         allow_town_level_crossings: Box::leak(Box::new(with(|w| w.allow_crossings))),
@@ -278,11 +273,13 @@ fn run(world: World) -> String {
     let mut engine = engine(&raw const leaves, &raw const services);
     engine.build_road = build_road;
     let t = TownID::from_base(TOWN as u16);
-    let result = engine.bind(t).grow_town_with_tunnel(
-        t,
-        TileIndex::from_base(START),
-        DiagDirection::from_underlying(direction as u8),
-    );
+    let result = engine
+        .bind(OWNER.with(RefCell::as_ptr))
+        .grow_town_with_tunnel(
+            t,
+            TileIndex::from_base(START),
+            DiagDirection::from_underlying(direction as u8),
+        );
     let world = WORLD.with(|slot| slot.borrow_mut().take().expect("fixture world"));
     let mut text = format!("{} {} {}", u8::from(result), world.effects, world.draws);
     for entry in &world.trace {

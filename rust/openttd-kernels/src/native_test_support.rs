@@ -1003,6 +1003,30 @@ pub unsafe extern "C" fn openttd_test_grf_text_wrapper_list(
     unsafe { &*text }.list().cast_const()
 }
 
+/// `new Town(tile)`, for the consoles and Catch2 tests.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_town_new(
+    shared: *const crate::services::Services,
+    tile: u32,
+) -> *mut crate::town::Town {
+    let pool = &crate::town::TOWN_POOL;
+    assert!(pool.can_allocate(1));
+    // SAFETY: The module's contract: the process-lifetime shared table.
+    pool.allocate(unsafe { &*shared }, |index| {
+        crate::town::Town::new(index, TileIndex::from_base(tile))
+    })
+}
+
+/// `t->GetOrCreateCargoSupplied(cargo)`, for the consoles and Catch2 tests.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_town_supplied_entry(
+    t: *mut crate::town::Town,
+    cargo: u8,
+) -> *mut crate::town::SuppliedCargo {
+    // SAFETY: The module's contract: the fixture's live town.
+    unsafe { crate::town::supplied_entry(t, crate::cargo_type::CargoType::from_base(cargo)) }
+}
+
 /// `*spec = StationSpec()` for a fixture's own storage, which holds no spec yet.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_station_spec_default(

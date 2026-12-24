@@ -987,14 +987,14 @@ fn town_rating_steps_and_limits_of_planting_and_clearing() {
     set_prices(15, 4);
     let _map = install(6, TileType::MP_VOID, true);
     let mut town = Box::new(crate::town::State::default());
-    town.simulation.xy = 65;
+    town.xy = TileIndex::from_base(65);
     TOWN.set(&raw mut *town);
     set_company_valid(true);
     let c = trees();
     crate::town::spatial::rebuild_town_kdtree(c.s);
     clear(TileIndex::from_base(66), ClearGround::CLEAR_GRASS, 3);
     // RATING_TREE_UP_STEP, up to RATING_TREE_MAXIMUM.
-    town.simulation.ratings[0] = 210;
+    town.ratings[0] = 210;
     plant(
         &c,
         DoCommandFlags::from_base(0),
@@ -1003,7 +1003,7 @@ fn town_rating_steps_and_limits_of_planting_and_clearing() {
         TreeType::from_underlying(255),
         false,
     );
-    assert_eq!(town.simulation.ratings[0], 217);
+    assert_eq!(town.ratings[0], 217);
     plant(
         &c,
         DoCommandFlags::from_base(0),
@@ -1012,7 +1012,7 @@ fn town_rating_steps_and_limits_of_planting_and_clearing() {
         TreeType::from_underlying(255),
         false,
     );
-    assert_eq!(town.simulation.ratings[0], 220);
+    assert_eq!(town.ratings[0], 220);
     // RATING_TREE_DOWN_STEP, down to RATING_TREE_MINIMUM.
     tree(
         TileIndex::from_base(67),
@@ -1021,15 +1021,15 @@ fn town_rating_steps_and_limits_of_planting_and_clearing() {
         TreeGrowthStage::Grown,
         TreeGround::TREE_GROUND_GRASS,
     );
-    town.simulation.ratings[0] = -960;
+    town.ratings[0] = -960;
     // Two rainforest trees cost four times each.
     assert_eq!(
         clear_tile_trees(&c, TileIndex::from_base(67), DoCommandFlags::from_base(0)),
         2 * 4 * 4
     );
-    assert_eq!(town.simulation.ratings[0], -995);
+    assert_eq!(town.ratings[0], -995);
     clear_tile_trees(&c, TileIndex::from_base(67), DoCommandFlags::from_base(0));
-    assert_eq!(town.simulation.ratings[0], -1000);
+    assert_eq!(town.ratings[0], -1000);
     let log = events();
     assert_eq!(log.iter().filter(|e| **e == Event::Authority(0)).count(), 4);
     TOWN.set(std::ptr::null_mut());

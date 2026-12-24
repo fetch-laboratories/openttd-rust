@@ -48,7 +48,7 @@ use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
-use crate::company_type::{CompanyID, CompanyMask, Owner};
+use crate::company_type::{CompanyID, Owner};
 use crate::debug::debug;
 use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_func::{axis_to_diag_dir, is_valid_axis, other_axis};
@@ -1119,10 +1119,10 @@ impl Ctx<'_> {
         let town = (self.shared.town_owner)(base_station_base::town(st));
         // SAFETY: The station's live town; field-sized loads and stores.
         unsafe {
-            let have_ratings = &raw mut (*town).simulation.have_ratings;
-            let mut mask = CompanyMask::from_base(have_ratings.read());
+            let have_ratings = &raw mut (*town).have_ratings;
+            let mut mask = have_ratings.read();
             mask.set(company);
-            have_ratings.write(mask.base());
+            have_ratings.write(mask);
         }
     }
     /// `BuildStationPart`: common part of building various station parts and
@@ -1543,7 +1543,6 @@ impl Ctx<'_> {
     ) {
         unsafe {
             crate::town::check_if_authority_allows_new_station(
-                &*self.s.authority,
                 &*self.s.shared,
                 &*self.s.cost,
                 out.0,
@@ -4398,9 +4397,8 @@ impl Ctx<'_> {
             }
             from = id + 1;
             let owner = (self.shared.town_owner_by_id)(id);
-            let fields = crate::town::simulation(owner);
             unsafe {
-                (&raw mut (*fields).noise_reached).write(0);
+                (&raw mut (*owner).noise_reached).write(0);
             }
         }
         for st in Station::iterate(self.shared) {
@@ -4423,8 +4421,7 @@ impl Ctx<'_> {
     /// `t->noise_reached`, for immediate access only.
     fn noise_reached(&self, t: *const crate::town_type::TownHandle) -> *mut u16 {
         let owner = (self.shared.town_owner)(t);
-        let fields = crate::town::simulation(owner);
-        unsafe { &raw mut (*fields).noise_reached }
+        unsafe { &raw mut (*owner).noise_reached }
     }
     /// `CmdBuildAirport`'s check whether the local authority would allow a new
     /// airport; `STR_NULL` when it would, otherwise the refusal and its town.

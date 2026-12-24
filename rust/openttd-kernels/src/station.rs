@@ -784,11 +784,9 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
 }
 /// `Station::RecomputeCatchmentForAll`: towns, then industries, then stations in pool order.
 pub(crate) fn recompute_catchment_for_all(c: &Ctx<'_>) {
-    for town in crate::town::iterate(|from| (c.s.town_next_id)(from)) {
-        // SAFETY: Live town owner; immediate mutation.
-        unsafe {
-            (*crate::town::stations_near((c.s.town_owner_by_id)(u32::from(town.base())))).clear();
-        };
+    for town in crate::town::TOWN_POOL.iter() {
+        // SAFETY: A live town; immediate mutation.
+        unsafe { (*crate::town::stations_near(town)).clear() };
     }
     for industry in INDUSTRY_POOL.iter() {
         // SAFETY: Live industry; immediate mutation.

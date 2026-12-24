@@ -2507,8 +2507,8 @@ mod tests {
     impl Towns {
         fn new(map: &TestMap) -> Self {
             TOWN_STATES.with_borrow_mut(|states| {
-                states[0].simulation.xy = 64 * 60 + 60;
-                states[1].simulation.xy = 64 * 2 + 20;
+                states[0].xy = TileIndex::from_base(64 * 60 + 60);
+                states[1].xy = TileIndex::from_base(64 * 2 + 20);
             });
             TOWNS.set(2);
             for id in 0..2 {

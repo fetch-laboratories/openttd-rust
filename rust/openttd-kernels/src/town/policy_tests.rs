@@ -9,6 +9,7 @@
 #![deny(unsafe_code)]
 
 use super::*;
+use crate::company_type::CompanyMask;
 use std::cell::Cell;
 use std::fmt::Write;
 use std::ptr;
@@ -23,7 +24,6 @@ thread_local! {
     static CLOSEST: Cell<u32> = const { Cell::new(0) };
     static COUNCIL: Cell<u8> = const { Cell::new(0) };
     static ABSENT: Cell<bool> = const { Cell::new(false) };
-    static OWNER: Cell<*mut State> = const { Cell::new(ptr::null_mut()) };
 }
 /// The company pool, companies 0 and 4, counting each read through the shared table.
 extern "C" fn valid() -> *const crate::company_identity::Services {
@@ -50,39 +50,22 @@ extern "C" fn unused_random(_: *mut std::ffi::c_void) -> u32 {
 extern "C" fn company() -> u8 {
     COMPANY.get()
 }
-extern "C" fn town_index(_: *const crate::town_type::TownHandle) -> u16 {
-    17
-}
-/// `CalcClosestTownFromTile`'s town count, which `ClosestTownFromTile` calls once on
-/// the absent town's clear tile: one of its two counted calls.
-extern "C" fn no_towns() -> usize {
-    CLOSEST.set(CLOSEST.get() + 1);
-    0
-}
-/// `Town::GetByTile`'s town index, which `ClosestTownFromTile` calls once on the
-/// house tile: the other of its two counted calls.
+/// The town index of the tile the authority cases query, which `ClosestTownFromTile` reads once:
+/// the town's of its house, or none of the absent town's road.
 extern "C" fn index(tile: u32) -> u16 {
     assert_eq!(tile, 129);
     CLOSEST.set(CLOSEST.get() + 1);
-    17
-}
-extern "C" fn by_id(id: u32) -> *mut crate::town_type::TownHandle {
-    assert_eq!(id, 17);
-    assert!(!ABSENT.get());
-    OWNER.get().cast()
-}
-extern "C" fn owner(town: *const crate::town_type::TownHandle) -> *mut State {
-    assert_eq!(town.cast_mut().cast::<State>(), OWNER.get());
-    OWNER.get()
+    if ABSENT.get() {
+        TownID::Invalid.base()
+    } else {
+        17
+    }
 }
 fn shared() -> Services {
     let mut services = crate::services::fixture(ptr::null_mut(), unused_random);
     services.company_identity = valid;
     services.current_company = company;
-    services.town_count = no_towns;
     services.town_index = index;
-    services.town_by_id = by_id;
-    services.town_owner = owner;
     services.map = crate::map_func::fixture::statics();
     // The authority cases' tolerance cell and the default 20-tile authority distance.
     services.settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
@@ -119,7 +102,7 @@ extern "C" fn unexpected_exchange_company(_: u32) -> u32 {
 extern "C" fn unexpected_make_house(_: u32, _: u32, _: u32, _: u32) {
     unreachable!("unexpected Leaves::make_house")
 }
-extern "C" fn unexpected_update_virt(_: *mut crate::town_type::TownHandle) {
+extern "C" fn unexpected_update_virt(_: *mut Town) {
     unreachable!("unexpected Leaves::update_virt")
 }
 extern "C" fn unexpected_build_bridge(_: u32, _: u32, _: u32, _: u32, _: u32) -> bool {
@@ -210,16 +193,16 @@ fn histories_match_original_policy_corpus() {
     reason = "calls update_town_radius on a live stack-owned town state"
 )]
 fn radii_match_original_policy_corpus() {
-    let mut town = State::default();
+    let mut town = Town::default();
     let mut rows = Vec::new();
     for houses in (0..=100).chain([1000, 10000, 0x100_0000, 0x7fff_ffff, 0x8000_0000, u32::MAX]) {
-        town.simulation.num_houses = houses;
+        town.cache.num_houses = houses;
         // SAFETY: Live local canonical owner, no callbacks.
         unsafe {
             update_town_radius(&raw mut town);
         }
         let mut row = format!("Z {houses}");
-        for value in town.simulation.radius {
+        for value in town.cache.squared_town_zone_radius {
             write!(row, " {value}").unwrap();
         }
         rows.push(row);
@@ -227,10 +210,6 @@ fn radii_match_original_policy_corpus() {
     check_rows('Z', &rows, 107);
 }
 #[test]
-#[expect(
-    unsafe_code,
-    reason = "calls openttd_rust_town_percent_transported on a live supplied-history record"
-)]
 fn percent_transported_matches_original_policy_corpus() {
     let mut rows = Vec::new();
     for production in [0, 1, 255, 256, 0x100_0000, u32::MAX] {
@@ -239,15 +218,14 @@ fn percent_transported_matches_original_policy_corpus() {
                 production,
                 transported,
             };
-            // SAFETY: Live typed supplied-history record.
-            let result = unsafe { openttd_rust_town_percent_transported(&raw const history) };
+            let result = history.percent_transported();
             rows.push(format!("P {production} {transported} {result}"));
         }
     }
     check_rows('P', &rows, 36);
 }
 struct Ratings {
-    town: Box<State>,
+    town: Box<Town>,
     leaves: Leaves,
     shared: Services,
     rows: Vec<String>,
@@ -256,7 +234,7 @@ struct Ratings {
 impl Ratings {
     fn new() -> Self {
         Self {
-            town: Box::default(),
+            town: Box::new(record::fixture::town(TownID::from_base(17))),
             leaves: leaves(),
             shared: shared(),
             rows: Vec::new(),
@@ -264,8 +242,8 @@ impl Ratings {
         }
     }
     fn reset(&mut self, initial: i16) {
-        self.town.simulation.ratings.fill(initial);
-        self.town.simulation.have_ratings = 0;
+        self.town.ratings.fill(initial);
+        self.town.have_ratings = CompanyMask::EMPTY;
     }
     fn mode(&mut self, enabled: bool) {
         set_town_rating_test_mode(&self.shared, enabled);
@@ -290,15 +268,12 @@ impl Ratings {
             &raw mut *self.town
         };
         let _cheats = crate::cheat::TestCheats::magic_bulldozer(bulldozer);
-        // SAFETY: Local owner/tables live throughout; 42 models the single native
-        // shell address, deliberately stable across canonical owner replacement.
+        // SAFETY: The local town and tables live throughout.
         unsafe {
             openttd_rust_town_change_rating(
                 &raw const self.leaves,
                 &raw const self.shared,
                 state,
-                17,
-                42,
                 company,
                 add,
                 maximum,
@@ -318,20 +293,14 @@ impl Ratings {
             u8::from(null_town),
             VALID.get(),
             DIRTY.get(),
-            self.town.simulation.have_ratings
+            self.town.have_ratings.base()
         );
-        for value in self.town.simulation.ratings {
+        for value in self.town.ratings {
             write!(row, " {value}").unwrap();
         }
         let rating = if company == 0 || company == 4 {
             // SAFETY: Only the original fixture's two valid companies read ratings.
-            unsafe {
-                get_rating(
-                    &raw const *self.town,
-                    std::ptr::without_provenance(42),
-                    CompanyID::from_base(company),
-                )
-            }
+            unsafe { get_rating(&raw const *self.town, CompanyID::from_base(company)) }
         } else {
             0
         };
@@ -368,8 +337,8 @@ fn ratings_match_original_policy_corpus() {
     r.mode(true);
     r.change(100, 1000, 0, [false; 3]);
     r.mode(true);
-    // Replace the canonical owner allocation while retaining its native shell key.
-    drop(std::mem::take(&mut r.town));
+    // Another town takes the address, which keys the ratings.
+    *r.town = record::fixture::town(TownID::from_base(17));
     r.reset(-100);
     r.change(1, 1000, 4, [false; 3]);
     r.mode(false);
@@ -404,10 +373,9 @@ fn costs() -> crate::services::CommandCostServices {
     reason = "dispatches authority station and removal exports with fixture raw pointers"
 )]
 fn authority_result(
-    authority: &AuthorityServices,
     services: &Services,
     costs: &crate::services::CommandCostServices,
-    args: (u8, *const crate::town_type::TownHandle, bool),
+    args: (u8, *const Town, bool),
 ) -> crate::test_kit::RecordedCost {
     let (kind, shell, no_test) = args;
     let cost = crate::test_kit::FakeCost::new();
@@ -416,11 +384,9 @@ fn authority_result(
     // outlive this call. No reference to the owner crosses a callback.
     unsafe {
         if kind == 2 {
-            openttd_rust_town_authority_station(authority, services, costs, out, 129, no_test);
+            openttd_rust_town_authority_station(services, costs, out, 129, no_test);
         } else {
-            openttd_rust_town_authority_remove(
-                authority, services, costs, out, shell, no_test, kind,
-            );
+            openttd_rust_town_authority_remove(services, costs, out, shell, no_test, kind);
         }
     }
     cost.state()
@@ -432,7 +398,7 @@ fn authority_result(
 )]
 fn authority_case(
     map: &mut crate::map_func::fixture::TestMap,
-    town: *mut State,
+    town: *mut Town,
     rows: &mut Vec<String>,
     case: usize,
 ) {
@@ -451,7 +417,6 @@ fn authority_case(
     let services = shared();
     let leaves = leaves();
     let costs = costs();
-    let authority = AuthorityServices { town_index };
     COMPANY.set(company);
     COUNCIL.set(council);
     let _cheats = crate::cheat::TestCheats::magic_bulldozer(cheat);
@@ -459,14 +424,14 @@ fn authority_case(
     map.set_tile_type(
         crate::tile_type::TileIndex::from_base(129),
         if absent {
-            crate::tile_type::TileType::MP_CLEAR
+            crate::tile_type::TileType::MP_ROAD
         } else {
             crate::tile_type::TileType::MP_HOUSE
         },
     );
     // SAFETY: Serialized local canonical owner; the field borrow ends here.
     unsafe {
-        (*town).simulation.ratings.fill(rating);
+        (*town).ratings.fill(rating);
     }
     if testing {
         set_town_rating_test_mode(&services, true);
@@ -477,8 +442,6 @@ fn authority_case(
                 &raw const leaves,
                 &raw const services,
                 town,
-                17,
-                town as usize,
                 company,
                 -40000,
                 -1000,
@@ -492,9 +455,9 @@ fn authority_case(
         let shell = if absent {
             ptr::null()
         } else {
-            town.cast_const().cast()
+            town.cast_const()
         };
-        let cost = authority_result(&authority, &services, &costs, (kind, shell, no_test));
+        let cost = authority_result(&services, &costs, (kind, shell, no_test));
         rows.push(format!(
             "A {} {company} {council} {} {} {} {rating} {} {kind} {} {} {} {} {}",
             rows.len(),
@@ -521,17 +484,17 @@ fn authority_case(
 #[test]
 fn authority_matches_original_policy_corpus() {
     let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
-    let mut town = State::default();
-    OWNER.set(&raw mut town);
+    let towns = record::fixture::TestTowns::new();
+    let town = towns.add_at(17, |_| ());
     // A 64 by 64 map of houses with assertions off; each case writes tile 129's
     // type, so a lookup of any other tile reaches `index`'s tile check.
     let mut map = crate::map_func::fixture::TestMap::with_assertions(6, 6, false);
     map.fill_tile_type(crate::tile_type::TileType::MP_HOUSE);
     let mut rows = Vec::new();
     for case in 0..4992 {
-        authority_case(&mut map, &raw mut town, &mut rows, case);
+        authority_case(&mut map, town, &mut rows, case);
     }
     drop(map);
-    OWNER.set(ptr::null_mut());
+    drop(towns);
     check_rows('A', &rows, 14976);
 }

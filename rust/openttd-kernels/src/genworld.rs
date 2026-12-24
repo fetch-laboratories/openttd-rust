@@ -197,8 +197,6 @@ pub struct LandscapeCall {
 pub struct TownCall {
     /// The founding frame.
     pub frame: *mut crate::town::founding::Frame,
-    /// The town name frame.
-    pub names: *mut crate::town::names::NameFrame,
     /// The road command context.
     pub road: *const crate::road_cmd::CommandContext,
 }
@@ -531,7 +529,6 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
                             s: s.town,
                             road: call.road,
                             frame: call.frame,
-                            name_frame: call.names,
                         },
                         (town.layout_setting)(),
                         None,
@@ -842,15 +839,9 @@ pub(crate) fn generate_world(
         }
         crate::type_registry::set_current_rail_type_label_list();
         crate::type_registry::set_current_road_type_label_list();
-        // SAFETY: The module's contract.
-        let town = unsafe { &*s.town };
-        // SAFETY: As above.
-        let growth = unsafe { &*town.growth };
-        // SAFETY: As above; the counts are the process-wide ones.
+        // SAFETY: The module's contract; the counts are the process-wide ones.
         unsafe {
             crate::town::resolver::initialize_building_counts(
-                growth,
-                &*town.shared,
                 std::ptr::null_mut(),
                 crate::house::house_specs().len(),
             );
@@ -1000,7 +991,7 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDWorldLandscape" ["genworld"] => LandscapeCall { frame, decoder, };
-    "OpenTTDWorldTown" ["genworld"] => TownCall { frame, names, road, };
+    "OpenTTDWorldTown" ["genworld"] => TownCall { frame, road, };
     "OpenTTDWorldObject" ["genworld"] => ObjectCall { out, tmp, aux, };
     "OpenTTDWorldServices" ["genworld"] => WorldServices {
         disasters,

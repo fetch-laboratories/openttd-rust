@@ -746,7 +746,7 @@ mod payment {
                 .add(crate::company_type::CompanyID::from_base(0), |_| {})
                 .finances(),
         );
-        TOWN.set(crate::town::openttd_rust_town_new());
+        TOWN.set(Box::into_raw(Box::default()));
         // A valid spec with payment 1024 and the profit callback, which answers 7:
         // `1024 * 7 * pieces / 8192`.
         let registry = crate::cargo_registry::TestCargoRegistry::new()

@@ -21,7 +21,6 @@ struct OpenTTDObjectServices;
 struct OpenTTDTownLeaves;
 struct OpenTTDStationServices;
 struct OpenTTDVehicleVisits;
-struct OpenTTDTownState;
 
 /** Layout of the canonical rectangle aliased by the native StationRect facade. */
 struct OpenTTDStationRect { int32_t left, top, right, bottom; };
@@ -49,7 +48,6 @@ const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcep
 extern "C" {
 OpenTTDIndustryListView openttd_rust_station_industries_near(OpenTTDBaseStation *);
 struct OpenTTDBitmapTileArea *openttd_rust_station_catchment_tiles(OpenTTDBaseStation *);
-OpenTTDStationList *openttd_rust_town_stations_near(OpenTTDTownState *);
 uint8_t openttd_rust_station_rect_empty_abi(const OpenTTDStationRect *);
 extern "C++" inline bool openttd_rust_station_rect_empty(const OpenTTDStationRect *a0) { return openttd_rust_station_rect_empty_abi(a0) != 0; }
 uint8_t openttd_rust_station_rect_pt_in_extended_rect_abi(const OpenTTDStationRect *, int32_t, int32_t, int32_t);

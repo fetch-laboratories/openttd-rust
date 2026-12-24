@@ -54,7 +54,7 @@ use crate::cargo_type::{CargoArray, CargoType, CargoTypes};
 use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket, MoveToAction};
 use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, CompanyMask, Owner};
+use crate::company_type::{CompanyID, Owner};
 use crate::linkgraph::live::{self, LinkGraph};
 use crate::linkgraph_type::{DistributionType, NodeID};
 use crate::math::{ceil_div, clamp_to_u8, clamp_to_u16};
@@ -600,17 +600,14 @@ fn town_statue(st: *mut BaseStation, shared: &Shared) -> bool {
     }
     let town = (shared.town_owner)(base_station_base::town(st));
     // SAFETY: The station's live town; one field-sized load.
-    CompanyMask::from_base(unsafe { (*town).simulation.statues }).test(owner)
+    unsafe { (*town).statues }.test(owner)
 }
 /// Whether the exclusive rights of the station's town are another company's than `company`.
 #[expect(unsafe_code, reason = "field-sized loads of the live town's rights")]
 fn exclusive_to_other(st: *mut BaseStation, company: CompanyID, shared: &Shared) -> bool {
     let town = (shared.town_owner)(base_station_base::town(st));
     // SAFETY: The station's live town; field-sized loads.
-    unsafe {
-        (*town).simulation.exclusive_counter > 0
-            && CompanyID::from_base((*town).simulation.exclusivity) != company
-    }
+    unsafe { (*town).exclusive_counter > 0 && (*town).exclusivity != company }
 }
 /// `UpdateStationAcceptance`: update the acceptance for a station.
 pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: bool, w: &World) {

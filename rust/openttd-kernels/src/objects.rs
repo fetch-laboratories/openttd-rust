@@ -382,12 +382,10 @@ impl<'a> Ctx<'a> {
         (table(self.s.towns).dirty_authority)(u32::from(index.base()));
     }
     /// `&t->statues` of the town `t`.
-    #[allow(unsafe_code, reason = "the address of a live town owner's field")]
+    #[allow(unsafe_code, reason = "the address of a live town's field")]
     fn statues(self, t: *mut TownHandle) -> *mut crate::company_type::CompanyMask {
-        let fields = crate::town::simulation((self.shared.town_owner)(t));
-        // SAFETY: `fields` addresses the live town owner's simulation fields; `CompanyMask` is
-        // its transparent `uint16_t`.
-        unsafe { ptr::addr_of_mut!((*fields).statues).cast() }
+        // SAFETY: The live town; no reference is formed.
+        unsafe { &raw mut (*t).statues }
     }
 }
 

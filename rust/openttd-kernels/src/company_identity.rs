@@ -232,11 +232,10 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
     let t =
         crate::town::spatial::closest_town_from_tile(s.shared, c.last_build_coordinate(), u32::MAX);
     let town = (s.shared.town_owner)(t);
-    let simulation = crate::town::simulation(town);
 
     // The original's labels: the first candidate is the town's name when it has a
     // generated one; a failure at `verify_name` goes to `bad_town_name`.
-    let townnametype = u32::from(read_field!(simulation, townnametype));
+    let townnametype = u32::from(read_field!(town, townnametype));
     // SAFETY: The module contract: the closest town's owner is live.
     let mut candidate = (unsafe { crate::town::names::town_name(town) }.size == 0
         && crate::math::is_inside_mm(
@@ -249,7 +248,7 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
             StringID::from_base(
                 townnametype - SPECSTR_TOWNNAME_START.base() + SPECSTR_COMPANY_NAME_START.base(),
             ),
-            read_field!(simulation, townnameparts),
+            read_field!(town, townnameparts),
         )
     });
     let (str, strp, name) = 'set_name: loop {

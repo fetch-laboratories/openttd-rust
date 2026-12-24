@@ -5,9 +5,7 @@
 #include "town_founding_ffi.h"
 #include "cargo_storage_ffi.h"
 #include "../object_type.h"
-struct PersistentStorage;
 struct OpenTTDObjectServices;
-struct OpenTTDPersistentStorage;
 struct OpenTTDSubsidyServices;
 struct OpenTTDRailMapServices;
 struct OpenTTDBaseStation;
@@ -31,13 +29,6 @@ struct OpenTTDTownCommandServices {
 	uint32_t (*airport_tile)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile);
 	bool (*local_company)() noexcept OPENTTD_SERVICE_DEFAULT(local_company);
 	void (*remove_town_sign)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(remove_town_sign);
-	void (*delete_town)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(delete_town);
-	bool (*cleaning_pool)() noexcept OPENTTD_SERVICE_DEFAULT(cleaning_pool);
-	size_t (*storage_count)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(storage_count);
-	OpenTTDPersistentStorage *(*psa_list)(Town *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(psa_list);
-	void (*psa_list_push)(Town *, PersistentStorage *) noexcept OPENTTD_SERVICE_DEFAULT(psa_list_push);
-	void (*delete_storage)(Town *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(delete_storage);
-	void (*clear_storage)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(clear_storage);
 	bool assertions;
 };
 const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept;
@@ -49,9 +40,7 @@ void openttd_rust_town_rating_command(const OpenTTDTownCommandServices *, OpenTT
 void openttd_rust_town_expand_command(const OpenTTDTownCommandServices *, const OpenTTDRoadCommandContext *, OpenTTDCommandCost *, uint16_t, uint16_t, uint32_t, uint8_t);
 void openttd_rust_town_delete_command(const OpenTTDTownCommandServices *, OpenTTDCommandCost *, uint16_t, uint16_t);
 uint8_t openttd_rust_town_action_cost(uint8_t);
-uint8_t openttd_rust_town_action_mask(const OpenTTDTownCommandServices *, uint8_t, OpenTTDTownRef);
+uint8_t openttd_rust_town_action_mask(const OpenTTDTownCommandServices *, uint8_t, const Town *);
 void openttd_rust_town_action(const OpenTTDTownCommandServices *, OpenTTDCommandCost *, uint16_t, uint16_t, uint8_t);
-void openttd_rust_town_destruct(const OpenTTDTownCommandServices *, OpenTTDTownRef);
-void openttd_rust_town_post_destruct(const OpenTTDTownCommandServices *);
 }
 #endif /* RUST_TOWN_COMMAND_FFI_H */

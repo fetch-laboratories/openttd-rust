@@ -656,8 +656,8 @@ fn house_map() -> Vec<crate::map_func::BaseTileLayout> {
         6,
     );
     let mut town = Box::new(crate::town::State::default());
-    town.simulation.townnametype = u16::try_from(SPECSTR_TOWNNAME_START.base() + 7).unwrap();
-    town.simulation.townnameparts = 0x55;
+    town.townnametype = u16::try_from(SPECSTR_TOWNNAME_START.base() + 7).unwrap();
+    town.townnameparts = 0x55;
     TOWN.set(Box::into_raw(town));
     base
 }

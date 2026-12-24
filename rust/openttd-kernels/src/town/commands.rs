@@ -2,10 +2,10 @@
 //! Town commands, authority actions and ordered deletion. Post-destruction code never
 //! resolves an ID.
 use super::founding::FoundingServices;
-use super::{Engine, State, TownAction, TownActions, TownID, TownRef, engine};
+use super::{Engine, TOWN_POOL, Town, TownAction, TownActions, TownID, engine};
 use crate::base_station_base::{self, BaseStation, Station, Waypoint};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, CompanyMask, Owner};
+use crate::company_type::{CompanyID, Owner};
 use crate::error::{WarningLevel, show_error_message};
 use crate::map_func::Map;
 use crate::newgrf::GrfSpecFeature;
@@ -28,7 +28,6 @@ use crate::table::strings::{
     STR_NEWS_ROAD_REBUILDING_MINUTES, STR_NEWS_ROAD_REBUILDING_MONTHS,
 };
 use crate::tile_type::{TileIndex, TileType};
-use crate::town_type::TownHandle;
 use crate::town_type::{
     RATING_BRIBE_DOWN_TO, RATING_BRIBE_MAXIMUM, RATING_BRIBE_UP_STEP, RATING_MAXIMUM,
     RATING_MINIMUM,
@@ -52,21 +51,7 @@ pub struct CommandServices {
     pub airport_type: extern "C" fn(*const BaseStation) -> u8,
     pub airport_tile: extern "C" fn(*const BaseStation) -> u32,
     pub local_company: extern "C" fn() -> bool,
-    pub remove_town_sign: extern "C" fn(*mut TownHandle),
-    pub delete_town: extern "C" fn(*mut TownHandle),
-    pub cleaning_pool: extern "C" fn() -> bool,
-    /// `t->psa_list.size()`.
-    pub storage_count: extern "C" fn(*mut TownHandle) -> usize,
-    /// `t->psa_list[index]`, as its array.
-    pub psa_list: extern "C" fn(
-        *mut TownHandle,
-        usize,
-    ) -> *mut crate::newgrf_storage::PersistentStorageArray<256>,
-    /// `t->psa_list.push_back(psa)`.
-    pub psa_list_push:
-        extern "C" fn(*mut TownHandle, *mut crate::newgrf_storage::PersistentStorage),
-    pub delete_storage: extern "C" fn(*mut TownHandle, usize),
-    pub clear_storage: extern "C" fn(*mut TownHandle),
+    pub remove_town_sign: extern "C" fn(*mut Town),
     pub assertions: bool,
 }
 /// `TownActionRoadRebuild`'s news and script events for `current`'s road works in `town`;
@@ -168,8 +153,9 @@ impl<'a> Commands<'a> {
         // SAFETY: Canonical immutable object services outlive the synchronous call.
         unsafe { &*self.s.objects }
     }
-    fn resolve(&self, id: TownID) -> TownRef {
-        (self.f.resolve)(id)
+    /// `Town::GetIfValid(id)`, or null.
+    fn resolve(id: TownID) -> *mut Town {
+        TOWN_POOL.get_if_valid(id).unwrap_or(std::ptr::null_mut())
     }
     fn current_company(&self) -> CompanyID {
         CompanyID::from_base((self.shared.current_company)())
@@ -194,22 +180,21 @@ impl<'a> Commands<'a> {
     fn map_size(&self) -> u32 {
         self.shared.map_size()
     }
-    fn growth(&self, town: TownRef) -> Engine<'a> {
+    fn growth(&self, town: *mut Town) -> Engine<'a> {
         let mut e = engine(self.f.growth, self.f.shared);
-        e.owner = town.state;
-        let _ = e.house_shell.set(town.shell);
+        e.owner = town;
         e
     }
     fn error(&self, out: *mut CommandCost) {
         crate::command_func::cmd_error(crate::services::Cost(out, self.cost));
     }
-    fn deity(&self, out: *mut CommandCost, id: TownID) -> Option<TownRef> {
+    fn deity(&self, out: *mut CommandCost, id: TownID) -> Option<*mut Town> {
         if self.current_company() != CompanyID::OWNER_DEITY {
             self.error(out);
             return None;
         }
-        let t = self.resolve(id);
-        if t.shell.is_null() {
+        let t = Self::resolve(id);
+        if t.is_null() {
             self.error(out);
             None
         } else {
@@ -240,12 +225,11 @@ impl<'a> Commands<'a> {
     }
     /// Get a list of available town authority actions (`GetMaskOfTownActions`).
     /// Return the bitmasked value of enabled actions.
-    fn get_mask_of_town_actions(&self, cid: CompanyID, t: TownRef) -> TownActions {
+    fn get_mask_of_town_actions(&self, cid: CompanyID, t: *mut Town) -> TownActions {
         let mut buttons = TownActions::EMPTY;
         // Spectators and unwanted have no options.
         if cid != CompanyID::COMPANY_SPECTATOR
-            && !((self.s.bribe)()
-                && unsafe { (*t.state).simulation.unwanted[usize::from(cid.base())] } != 0)
+            && !((self.s.bribe)() && unsafe { (*t).unwanted[usize::from(cid.base())] } != 0)
         {
             // Actions worth more than this are not able to be performed.
             // SAFETY: Canonical resolver returns a live owner or null as GetAvailableMoney permits.
@@ -261,23 +245,20 @@ impl<'a> Commands<'a> {
                     }
                     // Company can bribe if another company has exclusive transport rights,
                     // or its standing with the town is less than outstanding.
-                    if i32::from(unsafe { (*t.state).simulation.ratings[usize::from(cid.base())] })
+                    if i32::from(unsafe { (*t).ratings[usize::from(cid.base())] })
                         >= RATING_BRIBE_MAXIMUM
                     {
-                        if unsafe { (*t.state).simulation.exclusivity }
-                            == (self.shared.current_company)()
-                        {
+                        if unsafe { (*t).exclusivity } == self.current_company() {
                             continue;
                         }
-                        if unsafe { (*t.state).simulation.exclusive_counter } == 0 {
+                        if unsafe { (*t).exclusive_counter } == 0 {
                             continue;
                         }
                     }
                 }
                 // Is the company not able to buy exclusive rights?
                 if cur == TownAction::BuyRights
-                    && (!(self.s.exclusive_rights)()
-                        || unsafe { (*t.state).simulation.exclusive_counter } != 0)
+                    && (!(self.s.exclusive_rights)() || unsafe { (*t).exclusive_counter } != 0)
                 {
                     continue;
                 }
@@ -290,9 +271,7 @@ impl<'a> Commands<'a> {
                     continue;
                 }
                 // Is the company not able to build a statue?
-                if cur == TownAction::BuildStatue
-                    && CompanyMask::from_base(unsafe { (*t.state).simulation.statues }).test(cid)
-                {
+                if cur == TownAction::BuildStatue && unsafe { (*t).statues }.test(cid) {
                     continue;
                 }
                 let cost = i64::from(get_town_action_cost(cur)).saturating_mul(
@@ -310,7 +289,7 @@ impl<'a> Commands<'a> {
     /// statue must be built. Return false after writing the error.
     fn town_action_build_statue(
         &self,
-        t: TownRef,
+        t: *mut Town,
         out: *mut CommandCost,
         flags: DoCommandFlags,
     ) -> bool {
@@ -320,7 +299,7 @@ impl<'a> Commands<'a> {
             (self.cost.error)(out, STR_ERROR_TOO_MANY_OBJECTS.base());
             return false;
         }
-        let center = unsafe { super::position(t.state) };
+        let center = unsafe { super::position(t) };
         let mut spiral = crate::spiral::square(
             self.map().tile_x(center),
             self.map().tile_y(center),
@@ -399,13 +378,15 @@ impl<'a> Commands<'a> {
                 crate::object_type::ObjectType::OBJECT_STATUE,
                 best_position,
                 crate::company_type::CompanyID::from_base(company),
-                t.shell,
+                t,
                 0,
             );
             // Once found and built, "inform" the Town.
-            let company = (self.shared.current_company)();
+            let company = self.current_company();
             unsafe {
-                (*t.state).simulation.statues |= 1 << company;
+                let mut statues = (*t).statues;
+                statues.set(company);
+                (*t).statues = statues;
             }
             (self.shared.mark_dirty)(best_position.base());
             w::hit(w::TOWN_COMMAND_STATUE);
@@ -413,17 +394,16 @@ impl<'a> Commands<'a> {
         true
     }
     /// Perform the "bribe" town action (`TownActionBribe`) when executing.
-    fn town_action_bribe(&self, t: TownRef) {
+    fn town_action_bribe(&self, t: *mut Town) {
         let company = CompanyID::from_base((self.shared.current_company)());
         if crate::random_func::chance16_i(1, 14, self.shared.random()) {
             // Set as unwanted for 6 months.
             unsafe {
-                (*t.state).simulation.unwanted[usize::from(company.base())] = 6;
+                (*t).unwanted[usize::from(company.base())] = 6;
             }
             // Set all close by station ratings to 0.
             for st in Station::iterate(self.shared) {
-                if base_station_base::town(st) == t.shell && base_station_base::owner(st) == company
-                {
+                if base_station_base::town(st) == t && base_station_base::owner(st) == company {
                     // SAFETY: The live station, whose record holds all 64 cargo slots.
                     unsafe { crate::station_service::clear_ratings(st) };
                 }
@@ -444,14 +424,13 @@ impl<'a> Commands<'a> {
             }
             // Decrease by a lot! ChangeTownRating is only for stuff in demolishing.
             // Bribe failure should be independent of any cheat settings.
-            if i32::from(unsafe { (*t.state).simulation.ratings[usize::from(company.base())] })
+            if i32::from(unsafe { (*t).ratings[usize::from(company.base())] })
                 > RATING_BRIBE_DOWN_TO
             {
                 unsafe {
-                    (*t.state).simulation.ratings[usize::from(company.base())] =
-                        RATING_BRIBE_DOWN_TO as i16;
+                    (*t).ratings[usize::from(company.base())] = RATING_BRIBE_DOWN_TO as i16;
                 }
-                (unsafe { &*self.f.growth }.dirty_authority)(u32::from(t.id.base()));
+                (unsafe { &*self.f.growth }.dirty_authority)(u32::from(super::index(t).base()));
             }
             w::hit(w::TOWN_COMMAND_BRIBE_FAILED);
         } else {
@@ -460,11 +439,7 @@ impl<'a> Commands<'a> {
                 super::change_town_rating(
                     &*self.f.growth,
                     &*self.f.shared,
-                    super::RatedTown {
-                        state: t.state,
-                        id: t.id,
-                        shell: t.shell,
-                    },
+                    t,
                     super::RatingChange {
                         company,
                         add: RATING_BRIBE_UP_STEP,
@@ -474,13 +449,12 @@ impl<'a> Commands<'a> {
                     },
                 );
             }
-            if CompanyID::from_base(unsafe { (*t.state).simulation.exclusivity }) != company
-                && CompanyID::from_base(unsafe { (*t.state).simulation.exclusivity })
-                    != CompanyID::Invalid
+            if unsafe { (*t).exclusivity } != company
+                && unsafe { (*t).exclusivity } != CompanyID::Invalid
             {
                 unsafe {
-                    (*t.state).simulation.exclusivity = CompanyID::Invalid.base();
-                    (*t.state).simulation.exclusive_counter = 0;
+                    (*t).exclusivity = CompanyID::Invalid;
+                    (*t).exclusive_counter = 0;
                 }
                 w::hit(w::TOWN_COMMAND_RIGHTS_CANCEL);
             }
@@ -491,7 +465,7 @@ impl<'a> Commands<'a> {
     /// Bridges do not directly have an owner, so we check the tiles adjacent to the bridge
     /// ends. If either adjacent tile belongs to the town then it will be assumed that the
     /// town built the bridge.
-    fn test_town_owns_bridge(&self, tile: TileIndex, t: TownRef) -> bool {
+    fn test_town_owns_bridge(&self, tile: TileIndex, t: *mut Town) -> bool {
         if !crate::tile_map::is_tile_owner(
             self.shared,
             tile,
@@ -512,7 +486,7 @@ impl<'a> Commands<'a> {
                     at,
                     crate::company_type::Owner::OWNER_TOWN,
                 )
-                && TownID::from_base((self.shared.town_index)(at.base())) == t.id
+                && TownID::from_base((self.shared.town_index)(at.base())) == super::index(t)
         };
         if owns(adjacent) {
             return true;
@@ -529,10 +503,10 @@ impl<'a> Commands<'a> {
         )
     }
     /// Delete a town (`CmdDeleteTown`, scenario editor or worldgen only).
-    fn delete_town(&self, out: *mut CommandCost, flags: DoCommandFlags, t: TownRef) {
+    fn delete_town(&self, out: *mut CommandCost, flags: DoCommandFlags, t: *mut Town) {
         // Stations refer to towns.
         for st in Station::iterate(self.shared) {
-            if base_station_base::town(st) == t.shell {
+            if base_station_base::town(st) == t {
                 // Non-oil rig stations are always a problem.
                 if !base_station_base::facilities(st).test(StationFacility::Airport)
                     || (self.s.airport_type)(st)
@@ -550,14 +524,14 @@ impl<'a> Commands<'a> {
         }
         // Waypoints refer to towns.
         for wp in Waypoint::iterate(self.shared) {
-            if base_station_base::town(wp) == t.shell {
+            if base_station_base::town(wp) == t {
                 self.error(out);
                 return;
             }
         }
         // Depots refer to towns.
         for d in crate::depot_base::iterate_depots() {
-            if d.town() == t.shell {
+            if d.town() == t {
                 self.error(out);
                 return;
             }
@@ -581,25 +555,27 @@ impl<'a> Commands<'a> {
             let try_clear = match self.tile_type(current_tile) {
                 TileType::MP_ROAD => {
                     self.town_owned_road(current_tile)
-                        && TownID::from_base((self.shared.town_index)(current_tile.base())) == t.id
+                        && TownID::from_base((self.shared.town_index)(current_tile.base()))
+                            == super::index(t)
                 }
                 TileType::MP_HOUSE => {
-                    TownID::from_base((self.shared.town_index)(current_tile.base())) == t.id
+                    TownID::from_base((self.shared.town_index)(current_tile.base()))
+                        == super::index(t)
                 }
                 TileType::MP_INDUSTRY => {
                     crate::industry::town(crate::industry::get_by_tile(
                         &self.world().types,
                         current_tile,
-                    )) == t.shell
+                    )) == t
                 }
                 TileType::MP_OBJECT => {
-                    if (self.shared.town_count)() == 1 {
+                    if TOWN_POOL.num_items() == 1 {
                         // No towns will be left, remove it!
                         true
                     } else {
                         let object =
                             crate::object_base::ObjectRef::get_by_tile(self.world(), current_tile);
-                        if object.town() == t.shell {
+                        if object.town() == t {
                             if object.r#type() == crate::object_type::ObjectType::OBJECT_STATUE {
                                 // Statue... always remove.
                                 true
@@ -624,9 +600,10 @@ impl<'a> Commands<'a> {
         }
         // The town destructor will delete the other things related to the town.
         if flags.test(DoCommandFlag::Execute) {
-            super::spatial::remove(self.shared, t.id);
-            (self.s.remove_town_sign)(t.shell);
-            (self.s.delete_town)(t.shell);
+            super::spatial::remove(self.shared, super::index(t));
+            (self.s.remove_town_sign)(t);
+            // SAFETY: The live town, which nothing reads after.
+            unsafe { super::record::delete_town(t, self.s) };
             w::hit(w::TOWN_COMMAND_DELETE);
         }
         (self.cost.zero)(out);
@@ -647,7 +624,7 @@ pub extern "C" fn openttd_rust_town_action_cost(action: u8) -> u8 {
 pub unsafe extern "C" fn openttd_rust_town_action_mask(
     s: &CommandServices,
     cid: u8,
-    t: TownRef,
+    t: *mut Town,
 ) -> u8 {
     unsafe { Commands::new(s) }
         .get_mask_of_town_actions(CompanyID::from_base(cid), t)
@@ -700,9 +677,9 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
         c.error(out);
         return;
     }
-    let t = c.resolve(town_id);
+    let t = Commands::resolve(town_id);
     // Validate if there is a cargo which is the requested TownEffect.
-    if t.shell.is_null()
+    if t.is_null()
         || crate::cargo_registry::find_first_cargo_with_town_acceptance_effect(effect).is_none()
     {
         c.error(out);
@@ -710,7 +687,7 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
     }
     if flags.test(DoCommandFlag::Execute) {
         unsafe {
-            (*t.state).simulation.goal[usize::from(effect.to_underlying())] = goal;
+            (*t).goal[usize::from(effect.to_underlying())] = goal;
         }
         c.growth(t).update_town_growth(town_id);
         (s.invalidate_view)(town_id.base());
@@ -718,27 +695,12 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
     }
     (c.cost.zero)(out);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_text(state: *const State) -> ByteSpan {
-    unsafe { town_text(state) }
-}
-/// `Town::text`: the town's custom text, empty when it has none.
-/// # Safety
-/// Live owner; the bytes stay valid until the next text mutation.
-pub(crate) unsafe fn town_text(state: *const State) -> ByteSpan {
-    ByteSpan::of(unsafe { &(*state).text })
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_set_text(state: *mut State, text: ByteSpan) {
-    unsafe { set_town_text(state, text) };
-}
 /// `t->text = text`: set the town's custom text.
 /// # Safety
 /// Live, exclusively mutable owner; readable input bytes.
-pub(crate) unsafe fn set_town_text(state: *mut State, text: ByteSpan) {
-    let target = unsafe { &mut (*state).text };
-    target.clear();
-    target.extend_from_slice(unsafe { text.bytes() });
+pub(crate) unsafe fn set_town_text(t: *mut Town, text: ByteSpan) {
+    // SAFETY: The caller's contract.
+    unsafe { crate::industrytype::NativeVec::assign(&raw mut (*t).text, text.data, text.size) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_text_command(
@@ -776,7 +738,7 @@ pub(crate) unsafe fn cmd_town_set_text(
     };
     if flags.test(DoCommandFlag::Execute) {
         unsafe {
-            set_town_text(t.state, text);
+            set_town_text(t, text);
         }
         (s.invalidate_view)(town_id.base());
         w::hit(w::TOWN_COMMAND_TEXT);
@@ -876,7 +838,7 @@ pub(crate) unsafe fn cmd_town_rating(
     let rating = crate::math::clamp(i32::from(rating), RATING_MINIMUM, RATING_MAXIMUM) as i16;
     if flags.test(DoCommandFlag::Execute) {
         unsafe {
-            (*t.state).simulation.ratings[usize::from(company_id.base())] = rating;
+            (*t).ratings[usize::from(company_id.base())] = rating;
         }
         invalidate_window_data(
             WindowClass::WC_TOWN_AUTHORITY,
@@ -935,8 +897,8 @@ pub(crate) unsafe fn cmd_expand_town(
         c.error(out);
         return;
     }
-    let t = c.resolve(town_id);
-    if t.shell.is_null() {
+    let t = Commands::resolve(town_id);
+    if t.is_null() {
         c.error(out);
         return;
     }
@@ -980,8 +942,8 @@ pub(crate) unsafe fn cmd_delete_town(
         c.error(out);
         return;
     }
-    let t = c.resolve(cmd.town_id);
-    if t.shell.is_null() {
+    let t = Commands::resolve(cmd.town_id);
+    if t.is_null() {
         c.error(out);
         return;
     }
@@ -1019,8 +981,8 @@ pub(crate) unsafe fn cmd_do_town_action(
 ) {
     let CmdDoTownAction { town_id, action } = cmd;
     let c = unsafe { Commands::new(s) };
-    let t = c.resolve(town_id);
-    if t.shell.is_null()
+    let t = Commands::resolve(town_id);
+    if t.is_null()
         || action.to_underlying() >= TownAction::End.to_underlying()
         || !c
             .get_mask_of_town_actions(c.current_company(), t)
@@ -1049,7 +1011,7 @@ impl Commands<'_> {
     /// Original `_town_action_proc` dispatch; return false after writing an error.
     fn town_action(
         &self,
-        t: TownRef,
+        t: *mut Town,
         out: *mut CommandCost,
         flags: DoCommandFlags,
         action: TownAction,
@@ -1064,7 +1026,7 @@ impl Commands<'_> {
                 if execute {
                     crate::station::spatial::modify_station_rating_around(
                         self.shared,
-                        unsafe { super::position(t.state) },
+                        unsafe { super::position(t) },
                         self.current_company(),
                         [0x40, 0x70, 0xA0][usize::from(action.to_underlying())],
                         [10, 15, 20][usize::from(action.to_underlying())],
@@ -1080,13 +1042,13 @@ impl Commands<'_> {
                 }
                 if execute {
                     unsafe {
-                        (*t.state).growth.road = 6;
+                        (*t).road_build_months = 6;
                     }
 
                     town_action_road_rebuild_news(
                         self.using_wallclock_units(),
                         CompanyID::from_base((self.shared.current_company)()),
-                        t.id,
+                        super::index(t),
                     );
                 }
             }
@@ -1103,28 +1065,26 @@ impl Commands<'_> {
                     return false;
                 }
                 if execute {
-                    self.growth(t).town_action_fund_buildings(t.id);
-                    (unsafe { &*self.f.growth }.dirty_town)(u32::from(t.id.base()));
+                    self.growth(t).town_action_fund_buildings(super::index(t));
+                    (unsafe { &*self.f.growth }.dirty_town)(u32::from(super::index(t).base()));
                 }
             }
             // Perform the "buy exclusive transport rights" town action (`TownActionBuyRights`).
             TownAction::BuyRights => {
                 // Check if it's allowed to buy the rights.
-                if !(self.s.exclusive_rights)()
-                    || CompanyID::from_base(unsafe { (*t.state).simulation.exclusivity })
-                        != CompanyID::Invalid
+                if !(self.s.exclusive_rights)() || unsafe { (*t).exclusivity } != CompanyID::Invalid
                 {
                     self.error(out);
                     return false;
                 }
                 if execute {
                     unsafe {
-                        (*t.state).simulation.exclusive_counter = 12;
-                        (*t.state).simulation.exclusivity = (self.shared.current_company)();
+                        (*t).exclusive_counter = 12;
+                        (*t).exclusivity = self.current_company();
                     }
                     crate::station::spatial::modify_station_rating_around(
                         self.shared,
-                        unsafe { super::position(t.state) },
+                        unsafe { super::position(t) },
                         self.current_company(),
                         130,
                         17,
@@ -1138,7 +1098,7 @@ impl Commands<'_> {
                         self.using_wallclock_units(),
                         crate::company::CompanyRef::get(company, current),
                         current,
-                        t.id,
+                        super::index(t),
                     );
                 }
             }
@@ -1153,45 +1113,46 @@ impl Commands<'_> {
         true
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_destruct(s: &CommandServices, t: TownRef) {
-    unsafe { town_destruct(s, t) };
-}
-/// `Town::~Town`: clean up a town and everything that refers to it.
+/// `Town::~Town`: clean up a town and everything that refers to it. Cleaning the
+/// pool does not run it.
 /// # Safety
 /// `t` is the live town being destroyed; the command tables are live.
-unsafe fn town_destruct(s: &CommandServices, t: TownRef) {
-    if (s.cleaning_pool)() {
-        return;
-    }
+pub(super) unsafe fn town_destruct(s: &CommandServices, t: *mut Town) {
     let c = unsafe { Commands::new(s) };
     /* Delete town authority window
      * and remove from list of sorted towns */
-    close_window_by_id(WindowClass::WC_TOWN_VIEW, WindowNumber::from(t.id), true, 0);
+    close_window_by_id(
+        WindowClass::WC_TOWN_VIEW,
+        WindowNumber::from(super::index(t)),
+        true,
+        0,
+    );
     close_window_by_id(
         WindowClass::WC_TOWN_CARGO_GRAPH,
-        WindowNumber::from(t.id),
+        WindowNumber::from(super::index(t)),
         true,
         0,
     );
     if s.assertions {
         // Check no industry is related to us.
         for i in crate::industry::INDUSTRY_POOL.iter() {
-            native_check!(crate::industry::town(i) != t.shell);
+            native_check!(crate::industry::town(i) != t);
         }
         // ... and no object is related to us.
         for o in crate::object_base::iterate_objects() {
-            native_check!(o.town() != t.shell);
+            native_check!(o.town() != t);
         }
         // Check no tile is related to us.
         for tile in crate::map_func::Map::iterate(c.map_size()) {
             match c.tile_type(tile) {
                 TileType::MP_HOUSE => {
-                    native_check!(TownID::from_base((c.shared.town_index)(tile.base())) != t.id);
+                    native_check!(
+                        TownID::from_base((c.shared.town_index)(tile.base())) != super::index(t)
+                    );
                 }
                 TileType::MP_ROAD => native_check!(
                     !c.town_owned_road(tile)
-                        || TownID::from_base((c.shared.town_index)(tile.base())) != t.id
+                        || TownID::from_base((c.shared.town_index)(tile.base())) != super::index(t)
                 ),
                 TileType::MP_TUNNELBRIDGE => {
                     native_check!(!c.test_town_owns_bridge(tile, t));
@@ -1201,27 +1162,32 @@ unsafe fn town_destruct(s: &CommandServices, t: TownRef) {
         }
     }
     // Clear the persistent storage list.
-    for index in 0..(s.storage_count)(t.shell) {
-        (s.delete_storage)(t.shell, index);
+    // SAFETY: The live town; each load ends before the storage's deletion, and the table's
+    // storages are process-lifetime tables.
+    unsafe {
+        let delete_storage = (*c.shared).sprite_groups().storage().delete_storage;
+        let (list, count) = crate::industrytype::NativeVec::raw_parts(&raw const (*t).psa_list);
+        for index in 0..count {
+            delete_storage(*list.add(index));
+        }
+        (*t).psa_list.clear();
     }
-    (s.clear_storage)(t.shell);
     // SAFETY: The canonical subsidy owner table outlives the synchronous call.
-    unsafe { &*s.subsidies }.delete_with(crate::source_type::Source::town(t.id));
-    delete_newgrf_inspect_window(GrfSpecFeature::GSF_FAKE_TOWNS, u32::from(t.id.base()));
+    unsafe { &*s.subsidies }.delete_with(crate::source_type::Source::town(super::index(t)));
+    delete_newgrf_inspect_window(
+        GrfSpecFeature::GSF_FAKE_TOWNS,
+        u32::from(super::index(t).base()),
+    );
     crate::cargo_storage::CargoPacket::invalidate_all_from_source(
-        crate::source_type::Source::town(t.id),
+        crate::source_type::Source::town(super::index(t)),
     );
     (unsafe { &*(*s.founding).shared }.screen_dirty)();
     w::hit(w::TOWN_COMMAND_DESTRUCT);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_post_destruct(s: &CommandServices) {
-    unsafe { town_post_destructor(s) };
-}
 /// `Town::PostDestructor`: invalidate the caches that refer to the removed town.
 /// # Safety
 /// The command tables are live; the town has left the pool.
-unsafe fn town_post_destructor(s: &CommandServices) {
+pub(super) unsafe fn town_post_destructor(s: &CommandServices) {
     // Invalidating the nearest town cache has to be done after removing the item from the pool.
     let c = unsafe { Commands::new(s) };
     (c.f.directory_rebuild)();
@@ -1260,13 +1226,6 @@ crate::abi::layouts! {
         airport_tile,
         local_company,
         remove_town_sign,
-        delete_town,
-        cleaning_pool,
-        storage_count,
-        psa_list,
-        psa_list_push,
-        delete_storage,
-        clear_storage,
         assertions,
     };
 }

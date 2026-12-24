@@ -8,7 +8,7 @@
 //! Town state ownership, growth simulation, authority checks, and ratings (`src/town_cmd.cpp`,
 //! `src/town.h`, and delivery hooks from `src/economy.cpp`).
 //!
-//! Per-town `State` (referenced via `TownRef::state`) owns `name`, `text`, `SimulationFields`
+//! Per-town `State` (referenced via `*mut Town::state`) owns `name`, `text`, `SimulationFields`
 //! (`valid_history`, `xy`, `num_houses`, `population`, `radius`, `goal`, `ratings`, `received`,
 //! `noise_reached`, `time_until_rebuild`, `statues`, `have_ratings`, `unwanted`, `exclusivity`,
 //! `exclusive_counter`, `larger_town`, `layout`, and town name fields), `supplied: Vec<Supplied>`,
@@ -62,6 +62,7 @@ pub mod house;
 pub mod import;
 pub mod names;
 pub(crate) mod policy;
+pub(crate) mod record;
 pub mod resolver;
 pub(crate) mod spatial;
 
@@ -71,12 +72,12 @@ use crate::bridge::MAX_BRIDGES;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::TownAcceptanceEffect;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, Owner};
+use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{
     change_diag_dir, diag_dir_to_axis, is_valid_diag_direction, reverse_diag_dir,
 };
 use crate::direction_type::{DiagDirDiff, DiagDirection, Direction};
-use crate::history_type::{HISTORY_RECORDS, LAST_MONTH};
+use crate::history_type::LAST_MONTH;
 use crate::house::{
     BuildingFlag, BuildingFlags, HOUSE_NO_CLASS, HouseExtraFlag, HouseSpec, HouseZone, HouseZones,
     INVALID_HOUSE_ID, NUM_HOUSE_ZONES, NUM_HOUSES, TOWN_HOUSE_COMPLETED,
@@ -224,151 +225,35 @@ pub struct TownActions(u8);
 crate::strong_typedef_type::impl_base!(TownActions, u8; base);
 crate::base_bitset_type::impl_enum_bitset!(TownActions, TownAction, u8; EMPTY, set_mut, test);
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct TownRef {
-    pub shell: *mut crate::town_type::TownHandle,
-    pub state: *mut State,
-    pub id: TownID,
-}
+pub(crate) use record::{SuppliedCargo, SuppliedHistory, TOWN_POOL, Town, index};
+/// The record under its former names, until every file calls it [`Town`].
+pub type State = Town;
 use crate::game_state::GameState;
 use crate::raw_field::{read_field, write_field};
 use crate::table::strings::STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS;
 use std::{cell::OnceCell, ffi::c_void};
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Received {
-    pub old_max: u16,
-    pub new_max: u16,
-    pub old_act: u16,
-    pub new_act: u16,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct SimulationFields {
-    pub valid_history: u64,
-    pub xy: u32,
-    pub num_houses: u32,
-    pub population: u32,
-    pub radius: [u32; NUM_HOUSE_ZONES as usize],
-    pub goal: [u32; NUM_TAE],
-    pub ratings: [i16; MAX_COMPANIES as usize],
-    pub received: [Received; NUM_TAE],
-    pub noise_reached: u16,
-    pub time_until_rebuild: u16,
-    pub statues: u16,
-    pub have_ratings: u16,
-    pub unwanted: [u8; MAX_COMPANIES as usize],
-    pub exclusivity: u8,
-    pub exclusive_counter: u8,
-    pub larger_town: bool,
-    pub layout: u8,
-    pub townnamegrfid: u32,
-    pub townnametype: u16,
-    pub townnameparts: u32,
-}
-impl Default for SimulationFields {
-    fn default() -> Self {
-        Self {
-            valid_history: 0,
-            xy: TileIndex::INVALID_TILE.base(),
-            num_houses: 0,
-            population: 0,
-            radius: [0; NUM_HOUSE_ZONES as usize],
-            goal: [0; NUM_TAE],
-            ratings: [0; MAX_COMPANIES as usize],
-            received: [Received::default(); NUM_TAE],
-            noise_reached: 0,
-            time_until_rebuild: 0,
-            statues: 0,
-            have_ratings: 0,
-            unwanted: [0; MAX_COMPANIES as usize],
-            exclusivity: CompanyID::Invalid.base(),
-            exclusive_counter: 0,
-            larger_town: false,
-            layout: 0,
-            townnamegrfid: 0,
-            townnametype: 0,
-            townnameparts: 0,
-        }
-    }
-}
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct SuppliedHistory {
-    pub production: u32,
-    pub transported: u32,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Supplied {
-    pub cargo: u8,
-    pub history: [SuppliedHistory; HISTORY_RECORDS],
-}
-impl Default for Supplied {
-    fn default() -> Self {
-        Self {
-            cargo: CargoType::INVALID_CARGO.base(),
-            history: [SuppliedHistory::default(); HISTORY_RECORDS],
-        }
-    }
-}
-#[repr(C)]
-pub struct Slots {
-    pub data: *mut c_void,
-    pub size: usize,
-}
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct GrowthFields {
-    pub counter: u16,
-    pub rate: u16,
-    pub funding: u8,
-    pub road: u8,
-    pub flags: u8,
-}
-#[derive(Default)]
-pub struct State {
-    name: Vec<u8>,
-    text: Vec<u8>,
-    pub(crate) simulation: SimulationFields,
-    supplied: Vec<Supplied>,
-    id_counts: Vec<u16>,
-    class_counts: Vec<u16>,
-    growth: GrowthFields,
-    stations_near: crate::station::StationList,
-}
 /// `t->received[effect].new_act += amount` (`economy.cpp`'s `DeliverGoods`).
 ///
 /// # Safety
 /// Live serialized town owner and original cargo acceptance effect.
-pub(crate) unsafe fn add_received(owner: *mut State, effect: TownAcceptanceEffect, amount: u32) {
+pub(crate) unsafe fn add_received(owner: *mut Town, effect: TownAcceptanceEffect, amount: u32) {
     unsafe {
-        let count = &mut (*owner).simulation.received[usize::from(effect.to_underlying())].new_act;
+        let count = &mut (*owner).received[usize::from(effect.to_underlying())].new_act;
         *count = count.wrapping_add(amount as u16);
     }
 }
 /// The town's nearby station set, for immediate borrows only.
-pub(crate) fn stations_near(state: *mut State) -> *mut crate::station::StationList {
+pub(crate) fn stations_near(state: *mut Town) -> *mut crate::station::StationList {
     // SAFETY: Live owner supplied by the caller's resolved town.
     unsafe { &raw mut (*state).stations_near }
-}
-/// Native `Town::stations_near` facade storage.
-/// # Safety
-/// `state` is live; the alias ends with the owner.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_stations_near(
-    state: *mut State,
-) -> *mut crate::station::StationList {
-    stations_near(state)
 }
 /// `Town::GetCargoSupplied` followed by the original history-period lookup.
 ///
 /// # Safety
 /// Live serialized canonical owner; the returned value is a copy.
 unsafe fn supplied_history(
-    state: *const State,
+    state: *const Town,
     cargo: CargoType,
     period: u8,
 ) -> Option<SuppliedHistory> {
@@ -385,9 +270,9 @@ unsafe fn supplied_history(
 ///
 /// # Safety
 /// The caller supplies a live owner; this immediate copied read retains no borrow.
-pub(crate) unsafe fn position(state: *const State) -> TileIndex {
+pub(crate) unsafe fn position(state: *const Town) -> TileIndex {
     // SAFETY: Caller establishes owner lifetime and serialized access.
-    TileIndex::from_base(unsafe { (*state).simulation.xy })
+    unsafe { (*state).xy }
 }
 /// The members and pool operations `MakeDefaultName` uses of its `T`, a live pool item.
 pub(crate) trait DefaultName: Copy + PartialEq {
@@ -398,9 +283,9 @@ pub(crate) trait DefaultName: Copy + PartialEq {
     /// `xy`.
     fn xy(self) -> TileIndex;
     /// `town`.
-    fn town(self) -> *mut crate::town_type::TownHandle;
+    fn town(self) -> *mut Town;
     /// `town = value`.
-    fn set_town(self, town: *mut crate::town_type::TownHandle);
+    fn set_town(self, town: *mut Town);
     /// `town_cn`.
     fn town_cn(self) -> u16;
     /// `town_cn = value`.
@@ -481,41 +366,41 @@ pub(crate) fn make_default_name<T: DefaultName>(world: &crate::map_func::World<'
 ///
 /// # Safety
 /// The caller supplies a live owner; this immediate copied read retains no borrow.
-pub(crate) unsafe fn squared_town_zone_radius(state: *const State, zone: HouseZone) -> u32 {
+pub(crate) unsafe fn squared_town_zone_radius(state: *const Town, zone: HouseZone) -> u32 {
     // SAFETY: Caller establishes owner lifetime and serialized access.
-    unsafe { (*state).simulation.radius[usize::from(zone.to_underlying())] }
+    unsafe { (*state).cache.squared_town_zone_radius[usize::from(zone.to_underlying())] }
 }
 /// Read only the canonical population at the original observation point.
 ///
 /// # Safety
 /// The caller supplies a live owner; this immediate copied read retains no borrow.
-pub(crate) unsafe fn population(state: *const State) -> u32 {
+pub(crate) unsafe fn population(state: *const Town) -> u32 {
     // SAFETY: Caller establishes owner lifetime and serialized access.
-    unsafe { (*state).simulation.population }
+    unsafe { (*state).cache.population }
 }
 /// Read only the canonical house count at the original observation point.
 ///
 /// # Safety
 /// The caller supplies a live owner; this immediate copied read retains no borrow.
-pub(crate) unsafe fn num_houses(state: *const State) -> u32 {
+pub(crate) unsafe fn num_houses(state: *const Town) -> u32 {
     // SAFETY: Caller establishes owner lifetime and serialized access.
-    unsafe { (*state).simulation.num_houses }
+    unsafe { (*state).cache.num_houses }
 }
 /// `GetTownRadiusGroup` over live canonical town fields. No owner borrow crosses
 /// a callback. The caller supplies the original live town and valid tile.
 pub(crate) unsafe fn get_town_radius_group(
-    state: *const State,
+    state: *const Town,
     tile: TileIndex,
     map: crate::map_func::Map,
 ) -> HouseZone {
     let state = unsafe { &*state };
-    let dist = map.distance_square(tile, TileIndex::from_base(state.simulation.xy));
-    if state.growth.funding != 0 && dist <= 25 {
+    let dist = map.distance_square(tile, state.xy);
+    if state.fund_buildings_months != 0 && dist <= 25 {
         return HouseZone::TownCentre;
     }
     let mut smallest = HouseZone::TownEdge;
     for i in HouseZones::HZ_ZONE_ALL.iter() {
-        if dist < state.simulation.radius[usize::from(i.to_underlying())] {
+        if dist < state.cache.squared_town_zone_radius[usize::from(i.to_underlying())] {
             smallest = i;
         }
     }
@@ -524,9 +409,9 @@ pub(crate) unsafe fn get_town_radius_group(
 /// `Town::road_build_months`: fund road reconstruction in action?
 /// # Safety
 /// Caller supplies a live, serialized owner.
-pub(crate) unsafe fn road_build_months(state: *const State) -> u8 {
+pub(crate) unsafe fn road_build_months(state: *const Town) -> u8 {
     // SAFETY: one field-sized read of the caller's live owner.
-    unsafe { (*state).growth.road }
+    unsafe { (*state).road_build_months }
 }
 static GENERATING_TOWN: GameState<bool> = GameState::new(false);
 /// Store `_generating_town` and return its previous value.
@@ -542,7 +427,7 @@ fn town_ticks_to_game_ticks(ticks: u16) -> u16 {
 
 /// `UpdateTownRadius`: update the cached town zone radii of a town, based on the
 /// number of houses.
-unsafe fn update_town_radius(state: *mut State) {
+unsafe fn update_town_radius(state: *mut Town) {
     const TOWN_SQUARED_TOWN_ZONE_RADIUS_DATA: [[u32; NUM_HOUSE_ZONES as usize]; 23] = [
         [4, 0, 0, 0, 0], // 0
         [16, 0, 0, 0, 0],
@@ -569,7 +454,7 @@ unsafe fn update_town_radius(state: *mut State) {
         [121, 81, 0, 49, 36], // 88
     ];
     // SAFETY: Immediate field accesses on live owner; this helper invokes no services.
-    let num_houses = unsafe { (*state).simulation.num_houses };
+    let num_houses = unsafe { (*state).cache.num_houses };
     let radius = if (num_houses as usize) < TOWN_SQUARED_TOWN_ZONE_RADIUS_DATA.len() * 4 {
         TOWN_SQUARED_TOWN_ZONE_RADIUS_DATA[(num_houses / 4) as usize]
     } else {
@@ -591,11 +476,11 @@ unsafe fn update_town_radius(state: *mut State) {
     };
     // SAFETY: No callback or competing native access during this owner mutation.
     unsafe {
-        (*state).simulation.radius = radius;
+        (*state).cache.squared_town_zone_radius = radius;
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_update_radius(state: *mut State) {
+pub unsafe extern "C" fn openttd_rust_town_update_radius(state: *mut Town) {
     // SAFETY: Native shell supplies its live single owner.
     unsafe {
         update_town_radius(state);
@@ -614,28 +499,25 @@ impl TownDirectoryInvalidateWindowData {
 }
 /// `ChangePopulation`: change the town's population as recorded in the town cache, town
 /// label, and town directory.
-///
-/// `shell` supplies the town's native shell, which only the label update reads.
-unsafe fn change_population(
-    leaves: &Leaves,
-    state: *mut State,
-    shell: impl FnOnce() -> *mut crate::town_type::TownHandle,
-    t: TownID,
-    amount: i32,
-) {
+unsafe fn change_population(leaves: &Leaves, state: *mut Town, amount: i32) {
     // SAFETY: Field mutation ends before the presentation service can reenter.
     unsafe {
-        (*state).simulation.population = population(state).wrapping_add(amount as u32);
+        (*state).cache.population = population(state).wrapping_add(amount as u32);
     }
     // SAFETY: Immediate serialized read ends before presentation callbacks.
     if unsafe { *GENERATING_TOWN.get() } {
         return;
     }
     // Cargo requirements may appear/vanish for small populations.
-    invalidate_window_data(WindowClass::WC_TOWN_VIEW, WindowNumber::from(t), 0, false);
+    invalidate_window_data(
+        WindowClass::WC_TOWN_VIEW,
+        WindowNumber::from(index(state)),
+        0,
+        false,
+    );
     // SAFETY: Canonical client setting; the immediate load ends before the service.
     if unsafe { leaves.shared().settings().population_in_label.read() } {
-        (leaves.update_virt)(shell());
+        (leaves.update_virt)(state);
     }
     invalidate_window_data(
         WindowClass::WC_TOWN_DIRECTORY,
@@ -644,166 +526,49 @@ unsafe fn change_population(
         false,
     );
 }
-/// `Town::Iterate()`: the valid towns in pool order from `TownID::Begin`. `next(from)`
-/// is the pool's next valid index at or after `from`, or `u32::MAX` past the end; it is
-/// called only when the iteration advances, after the previous town's visit.
-pub(crate) fn iterate(mut next: impl FnMut(u32) -> u32) -> impl Iterator<Item = TownID> {
-    let mut from = Some(u32::from(TownID::Begin.base()));
-    std::iter::from_fn(move || {
-        let id = next(from?);
-        if id == u32::MAX {
-            from = None;
-            return None;
-        }
-        from = Some(id.wrapping_add(1));
-        Some(TownID::from_base(id as u16))
-    })
-}
-/// `Town::Iterate()` over a lookup that resolves each town, ending at a null shell.
-pub(crate) fn iterate_refs(mut next: impl FnMut(u32) -> TownRef) -> impl Iterator<Item = TownRef> {
-    let mut from = Some(u32::from(TownID::Begin.base()));
-    std::iter::from_fn(move || {
-        let town = next(from?);
-        if town.shell.is_null() {
-            from = None;
-            return None;
-        }
-        from = Some(u32::from(town.id.base()).wrapping_add(1));
-        Some(town)
-    })
-}
 /// `GetWorldPopulation`: the total population of the world.
-pub(crate) fn get_world_population(leaves: &Leaves) -> u32 {
-    let mut total = 0_u32;
-    for town in iterate(|from| leaves.next_town(from)) {
-        // SAFETY: The leaves' immutable shared table.
-        let owner = (unsafe { &*leaves.shared }.town_owner_by_id)(u32::from(town.base()));
-        // SAFETY: Iterator supplied a live shell; copy read ends before next callback.
-        total = total.wrapping_add(unsafe { population(owner) });
+pub(crate) fn get_world_population() -> u32 {
+    TOWN_POOL.iter().fold(0, |total: u32, t| {
+        // SAFETY: A live town; one field-sized read.
+        total.wrapping_add(unsafe { population(t) })
+    })
+}
+/// [`get_world_population`], for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_town_world_population() -> u32 {
+    get_world_population()
+}
+/// `Town::GetOrCreateCargoSupplied`: the row of the cargo, inserted in cargo order where the
+/// town has none. The row lasts until the next insertion.
+///
+/// # Safety
+/// `t` is a live town, to whose rows no reference is held.
+pub(crate) unsafe fn supplied_entry(t: *mut Town, cargo: CargoType) -> *mut SuppliedCargo {
+    // SAFETY: The caller's contract; the borrow ends with the call.
+    let rows = unsafe { &mut (*t).supplied };
+    let at = rows.partition_point(|row| row.cargo < cargo);
+    if at == rows.len() || rows[at].cargo != cargo {
+        rows.insert(at, SuppliedCargo::new(cargo));
     }
-    total
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_world_population(leaves: *const Leaves) -> u32 {
-    // SAFETY: Immutable table remains live; no owner access spans pool iteration.
-    get_world_population(unsafe { &*leaves })
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_new() -> *mut State {
-    Box::into_raw(Box::default())
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_destroy(state: *mut State) {
-    // SAFETY: The shell owns this allocation, destroying it exactly once.
-    unsafe {
-        drop(Box::from_raw(state));
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_growth(state: *mut State) -> *mut GrowthFields {
-    // SAFETY: Stable owner allocation; native trivial aliases live until destruction.
-    unsafe { &raw mut (*state).growth }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_simulation(state: *mut State) -> *mut SimulationFields {
-    simulation(state)
-}
-/// The town's simulation fields, for field-sized accesses at their observation points.
-pub(crate) fn simulation(state: *mut State) -> *mut SimulationFields {
-    // SAFETY: Stable shell-owned allocation. C++ starts the matching trivial native
-    // object's lifetime here; aliases remain valid until owner destruction.
-    unsafe { &raw mut (*state).simulation }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_supplied_view(state: *mut State) -> Slots {
-    // SAFETY: Serialized shell-owned vector. Views end before reserve/insert.
-    let supplied = unsafe { &mut (*state).supplied };
-    Slots {
-        data: supplied.as_mut_ptr().cast(),
-        size: supplied.len(),
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_supplied_reserve(state: *mut State, capacity: usize) {
-    // SAFETY: No native vector views survive mutation, matching std::vector.
-    let supplied = unsafe { &mut (*state).supplied };
-    if capacity > supplied.len() {
-        supplied.reserve(capacity - supplied.len());
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_supplied_insert(
-    state: *mut State,
-    at: usize,
-    cargo: u8,
-) -> *mut Supplied {
-    // SAFETY: Native facade supplies the source's valid insertion position.
-    let supplied = unsafe { &mut (*state).supplied };
-    supplied.insert(
-        at,
-        Supplied {
-            cargo,
-            ..Supplied::default()
-        },
-    );
-    supplied.as_mut_ptr().wrapping_add(at)
-}
-/// Copied insertion result: native starts a matching trivial lifetime only for
-/// a newly allocated row, preserving histories when the cargo already exists.
-#[repr(C)]
-pub struct SuppliedEntry {
-    pub entry: *mut Supplied,
-    pub created: bool,
-}
-/// `Town::GetOrCreateCargoSupplied`.
-pub(crate) unsafe fn supplied_entry(state: *mut State, cargo: CargoType) -> SuppliedEntry {
-    // SAFETY: Live sole owner, no native vector views survive its mutation.
-    let rows = unsafe { &mut (*state).supplied };
-    let at = rows.partition_point(|row| row.cargo < cargo.base());
-    let created = at == rows.len() || rows[at].cargo != cargo.base();
-    if created {
-        rows.insert(
-            at,
-            Supplied {
-                cargo: cargo.base(),
-                ..Supplied::default()
-            },
-        );
-    }
-    SuppliedEntry {
-        entry: rows.as_mut_ptr().wrapping_add(at),
-        created,
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_supplied_entry(
-    state: *mut State,
-    cargo: u8,
-) -> SuppliedEntry {
-    // SAFETY: Native facade has ended every vector view before this call.
-    unsafe { supplied_entry(state, CargoType::from_base(cargo)) }
+    rows.as_mut_ptr().wrapping_add(at)
 }
 /// `Town::GetCargoSupplied`'s lookup: the index of the cargo's supplied row, or the
 /// row count when the town supplies none of it.
 ///
 /// # Safety
 /// Live serialized owner; no callback or mutation during the read.
-pub(crate) unsafe fn find_supplied(state: *const State, cargo: CargoType) -> usize {
+pub(crate) unsafe fn find_supplied(state: *const Town, cargo: CargoType) -> usize {
     // SAFETY: Immediate shared owner access, with no callbacks or mutation.
     let rows = unsafe { &(*state).supplied };
-    let at = rows.partition_point(|row| row.cargo < cargo.base());
-    if at == rows.len() || rows[at].cargo != cargo.base() {
+    let at = rows.partition_point(|row| row.cargo < cargo);
+    if at == rows.len() || rows[at].cargo != cargo {
         rows.len()
     } else {
         at
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_supplied_find(state: *const State, cargo: u8) -> usize {
-    unsafe { find_supplied(state, CargoType::from_base(cargo)) }
-}
 impl SuppliedHistory {
-    /// `Town::SuppliedHistory::PercentTransported`.
+    /// `Town::SuppliedHistory::PctTransported`.
     pub(crate) fn percent_transported(self) -> u8 {
         if self.production == 0 {
             return 0;
@@ -814,40 +579,21 @@ impl SuppliedHistory {
         ))
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_percent_transported(
-    history: *const SuppliedHistory,
-) -> u8 {
-    // SAFETY: Native supplies one matching live history; the copy ends the reads.
-    unsafe { *history }.percent_transported()
-}
 #[derive(Default)]
 struct GlobalCounts {
     ids: Vec<u32>,
     classes: Vec<u32>,
 }
+/// A view of a vector's elements.
+#[repr(C)]
+pub struct Slots {
+    pub data: *mut c_void,
+    pub size: usize,
+}
 static BUILDING_COUNTS: GameState<GlobalCounts> = GameState::new(GlobalCounts {
     ids: Vec::new(),
     classes: Vec::new(),
 });
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_id_counts(state: *mut State) -> Slots {
-    // SAFETY: Canonical serialized vector. Native views end before resize.
-    let counts = unsafe { &mut (*state).id_counts };
-    Slots {
-        data: counts.as_mut_ptr().cast(),
-        size: counts.len(),
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_class_counts(state: *mut State) -> Slots {
-    // SAFETY: Canonical serialized vector. Native views end before resize.
-    let counts = unsafe { &mut (*state).class_counts };
-    Slots {
-        data: counts.as_mut_ptr().cast(),
-        size: counts.len(),
-    }
-}
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_town_global_id_counts() -> Slots {
     // SAFETY: Game-state-mutex serialized access; no service call or reentry.
@@ -859,31 +605,33 @@ pub extern "C" fn openttd_rust_town_global_id_counts() -> Slots {
 }
 /// `IncreaseBuildingCount`: count one built house part in its town and the
 /// process-wide totals.
-unsafe fn increase_building(state: *mut State, house: HouseID, class: HouseClassID) {
+unsafe fn increase_building(state: *mut Town, house: HouseID, class: HouseClassID) {
     // SAFETY: Original valid spec/count indices; no callback while borrowed.
     let state = unsafe { &mut *state };
     // SAFETY: All counters are serialized by the game-state mutex.
     let global = unsafe { &mut *BUILDING_COUNTS.get() };
-    state.id_counts[usize::from(house)] = state.id_counts[usize::from(house)].wrapping_add(1);
+    state.cache.building_counts.id_count[usize::from(house)] =
+        state.cache.building_counts.id_count[usize::from(house)].wrapping_add(1);
     global.ids[usize::from(house)] = global.ids[usize::from(house)].wrapping_add(1);
     if class != HOUSE_NO_CLASS {
-        state.class_counts[usize::from(class)] =
-            state.class_counts[usize::from(class)].wrapping_add(1);
+        state.cache.building_counts.class_count[usize::from(class)] =
+            state.cache.building_counts.class_count[usize::from(class)].wrapping_add(1);
         global.classes[usize::from(class)] = global.classes[usize::from(class)].wrapping_add(1);
     }
 }
 /// `DecreaseBuildingCount`: saturating removal of one house part from town and
 /// process-wide totals.
-unsafe fn decrease_building(state: *mut State, house: HouseID, class: HouseClassID) {
+unsafe fn decrease_building(state: *mut Town, house: HouseID, class: HouseClassID) {
     // SAFETY: Source valid indices and serialized original lifetime preconditions.
     let state = unsafe { &mut *state };
     // SAFETY: No callback spans the process-wide global count access.
     let global = unsafe { &mut *BUILDING_COUNTS.get() };
-    state.id_counts[usize::from(house)] = state.id_counts[usize::from(house)].saturating_sub(1);
+    state.cache.building_counts.id_count[usize::from(house)] =
+        state.cache.building_counts.id_count[usize::from(house)].saturating_sub(1);
     global.ids[usize::from(house)] = global.ids[usize::from(house)].saturating_sub(1);
     if class != HOUSE_NO_CLASS {
-        state.class_counts[usize::from(class)] =
-            state.class_counts[usize::from(class)].saturating_sub(1);
+        state.cache.building_counts.class_count[usize::from(class)] =
+            state.cache.building_counts.class_count[usize::from(class)].saturating_sub(1);
         global.classes[usize::from(class)] = global.classes[usize::from(class)].saturating_sub(1);
     }
 }
@@ -940,11 +688,11 @@ pub struct RoadChoice {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct AuthorityServices {
-    pub town_index: extern "C" fn(*const crate::town_type::TownHandle) -> u16,
+    pub town_index: extern "C" fn(*const Town) -> u16,
 }
 impl AuthorityServices {
     /// `t->index` of the live town `town`.
-    pub(crate) fn index(&self, town: *const crate::town_type::TownHandle) -> TownID {
+    pub(crate) fn index(&self, town: *const Town) -> TownID {
         TownID::from_base((self.town_index)(town))
     }
 }
@@ -966,7 +714,6 @@ pub(crate) fn authority_distance(s: &Services) -> u8 {
 /// # Safety
 /// `result` is live native result storage for the call.
 pub(crate) unsafe fn check_if_authority_allows_new_station(
-    a: &AuthorityServices,
     s: &Services,
     c: &crate::services::CommandCostServices,
     result: *mut crate::services::CommandCost,
@@ -990,16 +737,15 @@ pub(crate) unsafe fn check_if_authority_allows_new_station(
         (c.zero)(result);
         return;
     }
-    let owner = (s.town_owner)(town);
-    // SAFETY: Live single owner and valid company; immediate copy ends here.
-    let rating = unsafe { (*owner).simulation.ratings[usize::from(company)] };
+    // SAFETY: A live town and a valid company; one field-sized load.
+    let rating = unsafe { (*town).ratings[usize::from(company)] };
     if i32::from(rating) > RATING_VERYPOOR {
         (c.zero)(result);
     } else {
         (c.error_param)(
             result,
             STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
-            u64::from(a.index(town).base()),
+            u64::from(index(town).base()),
         );
     }
 }
@@ -1014,7 +760,6 @@ fn no_test_flags(no_test: bool) -> DoCommandFlags {
 /// Native stack result and immutable tables remain live through this invocation.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_authority_station(
-    authority: *const AuthorityServices,
     services: *const Services,
     costs: *const crate::services::CommandCostServices,
     result: *mut crate::services::CommandCost,
@@ -1024,7 +769,6 @@ pub unsafe extern "C" fn openttd_rust_town_authority_station(
     // SAFETY: Native immutable tables live for this synchronous invocation.
     unsafe {
         check_if_authority_allows_new_station(
-            &*authority,
             &*services,
             &*costs,
             result,
@@ -1039,50 +783,11 @@ pub unsafe extern "C" fn openttd_rust_town_authority_station(
 /// # Safety
 /// `town` is null or a live shell; `result` is live native result storage.
 pub(crate) unsafe fn check_for_town_rating(
-    a: &AuthorityServices,
     s: &Services,
     c: &crate::services::CommandCostServices,
     result: *mut crate::services::CommandCost,
     flags: DoCommandFlags,
-    town: *const crate::town_type::TownHandle,
-    kind: TownRatingCheckType,
-) {
-    let owner = OnceCell::new();
-    // SAFETY: As this function's contract.
-    unsafe {
-        check_for_town_rating_resolving(
-            a,
-            s,
-            c,
-            result,
-            flags,
-            ResolvingTown {
-                town,
-                owner: &owner,
-            },
-            kind,
-        );
-    }
-}
-/// A town shell and its owner, resolved at the owner's first access in the entry. The cell
-/// starts empty in each entry and only ever holds the owner of `town`, which stays live for
-/// the entry; it stores the raw pointer and keeps no borrow of the town's state.
-#[derive(Clone, Copy)]
-pub(crate) struct ResolvingTown<'a> {
-    pub town: *const crate::town_type::TownHandle,
-    pub owner: &'a OnceCell<*mut State>,
-}
-/// [`check_for_town_rating`], resolving the town's owner into `t.owner` at its first access,
-/// for a caller that resolves the town once per entry and uses it again afterwards.
-/// # Safety
-/// As [`check_for_town_rating`].
-pub(crate) unsafe fn check_for_town_rating_resolving(
-    a: &AuthorityServices,
-    s: &Services,
-    c: &crate::services::CommandCostServices,
-    result: *mut crate::services::CommandCost,
-    flags: DoCommandFlags,
-    t: ResolvingTown<'_>,
+    town: *const Town,
     kind: TownRatingCheckType,
 ) {
     /* minimum rating needed to be allowed to remove stuff */
@@ -1105,7 +810,6 @@ pub(crate) unsafe fn check_for_town_rating_resolving(
             RATING_TUNNEL_BRIDGE_NEEDED_PERMISSIVE,
         ], // Permissive
     ];
-    let ResolvingTown { town, owner } = t;
     /* if magic_bulldozer cheat is active, town doesn't restrict your destructive actions */
     if town.is_null() {
         (c.zero)(result);
@@ -1124,14 +828,13 @@ pub(crate) unsafe fn check_for_town_rating_resolving(
      * difficulty setting. Minimum town rating selected by difficulty level
      */
     let needed = NEEDED_RATING[usize::from(council_tolerance(s))][usize::from(kind.0)];
-    let owner = *owner.get_or_init(|| (s.town_owner)(town));
-    // SAFETY: Live owner, valid company; scratch/native rating access ends here.
-    let rating = unsafe { get_rating(owner, town, CompanyID::from_base(company)) };
+    // SAFETY: A live town and a valid company; the access ends here.
+    let rating = unsafe { get_rating(town, CompanyID::from_base(company)) };
     if rating < needed {
         (c.error_param)(
             result,
             STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
-            u64::from(a.index(town).base()),
+            u64::from(index(town).base()),
         );
     } else {
         (c.zero)(result);
@@ -1140,18 +843,16 @@ pub(crate) unsafe fn check_for_town_rating_resolving(
 /// Original destructive-action rating check, including scratch-rating precedence.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_authority_remove(
-    authority: *const AuthorityServices,
     services: *const Services,
     costs: *const crate::services::CommandCostServices,
     result: *mut crate::services::CommandCost,
-    town: *const crate::town_type::TownHandle,
+    town: *const Town,
     no_test: bool,
     kind: u8,
 ) {
     // SAFETY: Native immutable tables and stack-owned result outlive this call.
     unsafe {
         check_for_town_rating(
-            &*authority,
             &*services,
             &*costs,
             result,
@@ -1178,7 +879,7 @@ pub struct Leaves {
     pub make_house: extern "C" fn(u32, u32, u32, u32),
 
     /// `Town::UpdateVirtCoord`: resize the sign (label) of the town after it changes.
-    pub update_virt: extern "C" fn(*mut crate::town_type::TownHandle),
+    pub update_virt: extern "C" fn(*mut Town),
     pub build_bridge: extern "C" fn(u32, u32, u32, u32, u32) -> bool,
     pub build_tunnel: extern "C" fn(u32, u32, u32) -> bool,
     pub houses: *const house::HouseServices,
@@ -1187,9 +888,6 @@ impl Leaves {
     pub(crate) fn shared(&self) -> &Services {
         // SAFETY: Every town table points at its live immutable shared services.
         unsafe { &*self.shared }
-    }
-    pub(crate) fn next_town(&self, from: u32) -> u32 {
-        (self.shared().town_next_id)(from)
     }
 }
 pub type StationActivity = crate::station_service::StationActivity;
@@ -1276,8 +974,7 @@ struct Engine<'a> {
     leaves: &'a Leaves,
     services: &'a Services,
     map: OnceCell<Map>,
-    owner: *mut State,
-    house_shell: OnceCell<*mut crate::town_type::TownHandle>,
+    owner: *mut Town,
 }
 /// Map geometry and tile accessors in the original vocabulary. Each delegates to
 /// the shared map arithmetic or one native tile service.
@@ -1331,15 +1028,8 @@ impl Engine<'_> {
 }
 /// The bound town's fields, each read or written at its original observation point.
 impl Engine<'_> {
-    /// The town's native shell, resolved at its first use in the entry; the entry
-    /// already resolved its owner.
-    fn town_shell(&self, t: TownID) -> *mut crate::town_type::TownHandle {
-        *self
-            .house_shell
-            .get_or_init(|| (self.services.town_by_id)(u32::from(t.base())))
-    }
-    fn bind(mut self, town: TownID) -> Self {
-        self.owner = (self.services.town_owner_by_id)(u32::from(town.base()));
+    fn bind(mut self, town: *mut Town) -> Self {
+        self.owner = town;
         self
     }
     /// `Town::xy`.
@@ -1353,7 +1043,7 @@ impl Engine<'_> {
         unsafe { num_houses(self.owner) }
     }
     fn set_num_houses(&self, value: u32) {
-        write_field!(self.owner, simulation.num_houses, value);
+        write_field!(self.owner, cache.num_houses, value);
     }
     /// `Town::cache.population`.
     fn population(&self) -> u32 {
@@ -1361,57 +1051,57 @@ impl Engine<'_> {
         unsafe { population(self.owner) }
     }
     fn layout(&self) -> TownLayout {
-        TownLayout::from_underlying(read_field!(self.owner, simulation.layout))
+        read_field!(self.owner, layout)
     }
     fn larger_town(&self) -> bool {
-        read_field!(self.owner, simulation.larger_town)
+        read_field!(self.owner, larger_town)
     }
     fn goal(&self) -> [u32; NUM_TAE] {
-        read_field!(self.owner, simulation.goal)
+        read_field!(self.owner, goal)
     }
     /// `Town::received[i].old_act`.
     fn received_old_act(&self, i: usize) -> u32 {
         // SAFETY: Source bounds and immediate owner access before any callback.
-        unsafe { u32::from((*self.owner).simulation.received[i].old_act) }
+        unsafe { u32::from((*self.owner).received[i].old_act) }
     }
     fn grow_counter(&self) -> u16 {
         // SAFETY: Entry resolves its live owner once; immediate access ends here.
-        unsafe { (*self.owner).growth.counter }
+        unsafe { (*self.owner).grow_counter }
     }
     fn set_grow_counter(&self, value: u16) {
         // SAFETY: No owner reference spans a callback or possible reentry.
         unsafe {
-            (*self.owner).growth.counter = value;
+            (*self.owner).grow_counter = value;
         }
     }
     fn growth_rate(&self) -> u16 {
         // SAFETY: Entry resolves its live owner once; immediate access ends here.
-        unsafe { (*self.owner).growth.rate }
+        unsafe { (*self.owner).growth_rate }
     }
     fn set_growth_rate(&self, value: u16) {
         // SAFETY: No owner reference spans a callback or possible reentry.
         unsafe {
-            (*self.owner).growth.rate = value;
+            (*self.owner).growth_rate = value;
         }
     }
     fn fund_buildings_months(&self) -> u8 {
         // SAFETY: Entry resolves its live owner once; immediate access ends here.
-        unsafe { (*self.owner).growth.funding }
+        unsafe { (*self.owner).fund_buildings_months }
     }
     fn set_fund_buildings_months(&self, value: u8) {
         // SAFETY: No owner reference spans a callback or possible reentry.
         unsafe {
-            (*self.owner).growth.funding = value;
+            (*self.owner).fund_buildings_months = value;
         }
     }
     fn flags(&self) -> TownFlags {
         // SAFETY: Entry resolves its live owner once; immediate access ends here.
-        TownFlags(unsafe { (*self.owner).growth.flags })
+        unsafe { (*self.owner).flags }
     }
     fn set_flags(&self, value: TownFlags) {
         // SAFETY: No owner reference spans a callback or possible reentry.
         unsafe {
-            (*self.owner).growth.flags = value.0;
+            (*self.owner).flags = value;
         }
     }
     /// `t->flags.Set(flag)`.
@@ -1648,7 +1338,6 @@ fn engine<'a>(leaves: *const Leaves, services: *const Services) -> Engine<'a> {
         services,
         map: OnceCell::new(),
         owner: std::ptr::null_mut(),
-        house_shell: OnceCell::new(),
     }
 }
 /// Town road building (`town_cmd.cpp`).
@@ -2913,13 +2602,7 @@ impl Engine<'_> {
             if construction_stage == TOWN_HOUSE_COMPLETED {
                 // SAFETY: Owner mutation ends before possible presentation reentry.
                 unsafe {
-                    change_population(
-                        self.leaves,
-                        self.owner,
-                        || self.town_shell(t),
-                        t,
-                        i32::from((*hs).population),
-                    );
+                    change_population(self.leaves, self.owner, i32::from((*hs).population));
                 }
             } else {
                 construction_counter = gb(construction_random, 2, 2) as u8;
@@ -2943,20 +2626,11 @@ impl Engine<'_> {
         self.update_town_growth_rate(t);
         // SAFETY: As above.
         let size = unsafe { (*hs).building_flags };
-        // Resolve only the native shell at the first construction trigger; the
-        // entry already resolved its owner. House lifecycle callers also supplied
-        // their shell. No owner reference spans any construction callback.
-        let shell = self.town_shell(t);
-        let town_ref = TownRef {
-            shell,
-            state: self.owner,
-            id: t,
-        };
         let stage_changed = |part: TileIndex| {
             house::trigger_house_animation_construction_stage_changed(
                 self.leaves,
                 self.services,
-                town_ref,
+                self.owner,
                 part,
             );
         };
@@ -3027,10 +2701,10 @@ impl Engine<'_> {
             let count = unsafe {
                 if class_id == HOUSE_NO_CLASS {
                     /* If the house has no class, check id_count instead */
-                    (&(*self.owner).id_counts)[usize::from(house)]
+                    (&(*self.owner).cache.building_counts.id_count)[usize::from(house)]
                 } else {
                     /* id_count is always <= class_count, so it doesn't need to be checked */
-                    (&(*self.owner).class_counts)[usize::from(class_id)]
+                    (&(*self.owner).cache.building_counts.class_count)[usize::from(class_id)]
                 }
             };
             if count == u16::MAX {
@@ -3138,7 +2812,7 @@ impl Engine<'_> {
             // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::AllowConstruction)
                 // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-                && !unsafe { resolver::allow_construction(t, tile, hs, house, random_bits) }
+                && !unsafe { resolver::allow_construction(self.owner, tile, hs, house, random_bits) }
             {
                 continue;
             }
@@ -3218,12 +2892,11 @@ impl Engine<'_> {
         if (self.leaves.environment.editor)() {
             return;
         }
-        for id in iterate(|from| self.leaves.next_town(from)) {
-            // Each town starts with an empty map and shell cache.
+        for t in TOWN_POOL.iter() {
+            // Each town starts with an empty map cache.
             self.map.take();
-            self.house_shell.take();
-            self.owner = (self.services.town_owner_by_id)(u32::from(id.base()));
-            self.town_tick_handler(id);
+            self.owner = t;
+            self.town_tick_handler(index(t));
         }
     }
     /// `CmdTownGrowthRate`'s execution.
@@ -3317,16 +2990,16 @@ impl Engine<'_> {
         // SAFETY: No callback or service spans this borrow of canonical histories.
         let state = unsafe { &mut *self.owner };
         /* Check for active town actions and decrement their counters. */
-        if state.growth.road != 0 {
-            state.growth.road -= 1;
+        if state.road_build_months != 0 {
+            state.road_build_months -= 1;
         }
-        if state.growth.funding != 0 {
-            state.growth.funding -= 1;
+        if state.fund_buildings_months != 0 {
+            state.fund_buildings_months -= 1;
         }
-        if state.simulation.exclusive_counter != 0 {
-            state.simulation.exclusive_counter -= 1;
-            if state.simulation.exclusive_counter == 0 {
-                state.simulation.exclusivity = CompanyID::Invalid.base();
+        if state.exclusive_counter != 0 {
+            state.exclusive_counter -= 1;
+            if state.exclusive_counter == 0 {
+                state.exclusivity = CompanyID::Invalid;
             }
         }
         /* Check for active failed bribe cooloff periods and decrement them. */
@@ -3335,7 +3008,7 @@ impl Engine<'_> {
             let company = crate::company::CompanyRef(c).index();
             // SAFETY: Live canonical owner; no reference spans the next pool step.
             unsafe {
-                let unwanted = &mut (*self.owner).simulation.unwanted[usize::from(company.base())];
+                let unwanted = &mut (*self.owner).unwanted[usize::from(company.base())];
                 if *unwanted != 0 {
                     *unwanted -= 1;
                 }
@@ -3343,8 +3016,8 @@ impl Engine<'_> {
         }
         // SAFETY: Reacquire only after traversal; no callback spans history writes.
         let state = unsafe { &mut *self.owner };
-        state.simulation.valid_history = crate::history::update_valid_history(
-            state.simulation.valid_history,
+        state.valid_history = crate::history::update_valid_history(
+            state.valid_history,
             &crate::history_type::HISTORY_YEAR,
             u32::from(month),
         );
@@ -3352,12 +3025,12 @@ impl Engine<'_> {
         for supplied in &mut state.supplied {
             crate::history::rotate_history(
                 &mut supplied.history,
-                state.simulation.valid_history,
+                state.valid_history,
                 &crate::history_type::HISTORY_YEAR,
                 u32::from(month),
             );
         }
-        for received in &mut state.simulation.received {
+        for received in &mut state.received {
             received.old_max = received.new_max;
             received.new_max = 0;
             received.old_act = received.new_act;
@@ -3371,7 +3044,7 @@ impl Engine<'_> {
             let company = crate::company::CompanyRef(c).index();
             // SAFETY: Immediate field update; borrow ends before the next pool step.
             unsafe {
-                let rating = &mut (*self.owner).simulation.ratings[usize::from(company.base())];
+                let rating = &mut (*self.owner).ratings[usize::from(company.base())];
                 if i32::from(*rating) < RATING_GROWTH_MAXIMUM {
                     *rating = RATING_GROWTH_MAXIMUM.min(i32::from(*rating) + RATING_GROWTH_UP_STEP)
                         as i16;
@@ -3386,7 +3059,7 @@ impl Engine<'_> {
                 return;
             }
             unsafe {
-                let rating = &mut (*self.owner).simulation.ratings[usize::from(owner.base())];
+                let rating = &mut (*self.owner).ratings[usize::from(owner.base())];
                 *rating = if active {
                     let new_rating = i32::from(*rating) + RATING_STATION_UP_STEP;
                     new_rating.min(i32::from(i16::MAX)) as i16 // do not let it overflow
@@ -3399,7 +3072,7 @@ impl Engine<'_> {
         /* clamp all ratings to valid values */
         // SAFETY: All station visitors returned; no callback spans clamping.
         unsafe {
-            for rating in &mut (*self.owner).simulation.ratings {
+            for rating in &mut (*self.owner).ratings {
                 *rating =
                     crate::math::clamp(i32::from(*rating), RATING_MINIMUM, RATING_MAXIMUM) as i16;
             }
@@ -3414,8 +3087,9 @@ pub(crate) unsafe fn economy_towns_monthly(
     month: u8,
 ) {
     let engine = engine(leaves, services);
-    for t in iterate(|from| engine.leaves.next_town(from)) {
-        let owner = engine.clone().bind(t);
+    for town in TOWN_POOL.iter() {
+        let t = index(town);
+        let owner = engine.clone().bind(town);
         owner.monthly_statistics(month);
         owner.update_town_growth(t);
         owner.update_town_rating(t);
@@ -3431,7 +3105,7 @@ pub unsafe extern "C" fn openttd_test_town_stations(
     town: u32,
 ) -> u32 {
     let t = TownID::from_base(town as u16);
-    let e = engine(leaves, services).bind(t);
+    let e = engine(leaves, services).bind(TOWN_POOL.get(t));
     let count = e.count_active_stations();
     e.update_town_rating(t);
     count
@@ -3475,32 +3149,20 @@ pub(crate) fn set_town_rating_test_mode(shared: &Services, mode: bool) {
 pub unsafe extern "C" fn openttd_rust_town_rating_test(shared: *const Services, mode: bool) {
     set_town_rating_test_mode(unsafe { &*shared }, mode);
 }
-/// `GetRating`: the rating of a town for the current company. `shell` keys the
+/// `GetRating`: the rating of a town for the current company. The town's address keys the
 /// test-mode ratings, as the original's `Town *` does.
 /// # Safety
-/// `state` is the live owner of `shell` and `company` is valid.
-pub(crate) unsafe fn get_rating(
-    state: *const State,
-    shell: *const crate::town_type::TownHandle,
-    company: CompanyID,
-) -> i32 {
-    // SAFETY: Serialized immediate accesses; native shell address preserves source map keys and reuse.
+/// `t` is a live town and `company` is valid.
+pub(crate) unsafe fn get_rating(t: *const Town, company: CompanyID) -> i32 {
+    // SAFETY: Serialized immediate access to the scratch map.
     let test = unsafe { &*RATING_TEST.get() };
     if test.depth != 0 {
-        if let Some(rating) = test.ratings.get(&(shell as usize)) {
+        if let Some(rating) = test.ratings.get(&(t as usize)) {
             return *rating;
         }
     }
-    // SAFETY: Original source invokes this only with live owner and valid company.
-    unsafe { i32::from((*state).simulation.ratings[usize::from(company.base())]) }
-}
-/// The town of a `ChangeTownRating` call: its owner (null for no town), its index and
-/// the shell address that keys the test-mode ratings.
-#[derive(Clone, Copy)]
-pub(crate) struct RatedTown {
-    pub state: *mut State,
-    pub id: TownID,
-    pub shell: *const crate::town_type::TownHandle,
+    // SAFETY: The caller's contract; one field-sized load.
+    unsafe { i32::from((*t).ratings[usize::from(company.base())]) }
 }
 /// The arguments of one `ChangeTownRating` call; `company` is `_current_company` and
 /// `bulldozer` the magic bulldozer cheat, both observed by the caller.
@@ -3515,11 +3177,11 @@ pub(crate) struct RatingChange {
 /// `ChangeTownRating`: change the town rating of `change.company` by `change.add`,
 /// without passing `change.maximum`.
 /// # Safety
-/// `t.state` is null or a live owner; the tables are live for the call.
+/// `t` is null or a live town; the tables are live for the call.
 pub(crate) unsafe fn change_town_rating(
     leaves: &Leaves,
     services: &Services,
-    t: RatedTown,
+    t: *mut Town,
     change: RatingChange,
 ) {
     let RatingChange {
@@ -3529,9 +3191,8 @@ pub(crate) unsafe fn change_town_rating(
         flags,
         bulldozer,
     } = change;
-    let (state, shell) = (t.state, t.shell as usize);
     /* if magic_bulldozer cheat is active, town doesn't penalize for removing stuff */
-    if state.is_null()
+    if t.is_null()
         || flags.test(DoCommandFlag::NoModifyTownRating)
         || !crate::company_base::is_valid_id(services, company)
         || (bulldozer && add < 0)
@@ -3539,7 +3200,7 @@ pub(crate) unsafe fn change_town_rating(
         return;
     }
     // SAFETY: Valid company, immediate read through original scratch precedence.
-    let mut rating = unsafe { get_rating(state, t.shell, company) };
+    let mut rating = unsafe { get_rating(t, company) };
     if add < 0 {
         if rating > maximum {
             rating = rating.wrapping_add(add).max(maximum);
@@ -3553,28 +3214,26 @@ pub(crate) unsafe fn change_town_rating(
         if test.depth == 0 {
             false
         } else {
-            test.ratings.insert(shell, rating);
+            test.ratings.insert(t as usize, rating);
             true
         }
     };
     if !testing {
         // SAFETY: Field writes finish before native window invalidation.
         unsafe {
-            let mut have_ratings = CompanyMask::from_base((*state).simulation.have_ratings);
+            let mut have_ratings = (*t).have_ratings;
             have_ratings.set(company);
-            (*state).simulation.have_ratings = have_ratings.base();
-            (*state).simulation.ratings[usize::from(company.base())] = rating as i16;
+            (*t).have_ratings = have_ratings;
+            (*t).ratings[usize::from(company.base())] = rating as i16;
         }
-        (leaves.dirty_authority)(u32::from(t.id.base()));
+        (leaves.dirty_authority)(u32::from(index(t).base()));
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_change_rating(
     leaves: *const Leaves,
     services: *const Services,
-    state: *mut State,
-    town: u32,
-    shell: usize,
+    t: *mut Town,
     company: u8,
     add: i32,
     maximum: i32,
@@ -3585,11 +3244,7 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
         change_town_rating(
             &*leaves,
             &*services,
-            RatedTown {
-                state,
-                id: TownID::from_base(town as u16),
-                shell: shell as *const crate::town_type::TownHandle,
-            },
+            t,
             RatingChange {
                 company: CompanyID::from_base(company),
                 add,
@@ -3605,7 +3260,7 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
 ///
 /// # Safety
 /// Serialized live owner; no callback or owner borrow survives this call.
-pub(crate) unsafe fn get_percent_transported(state: *const State, cargo_type: CargoType) -> u8 {
+pub(crate) unsafe fn get_percent_transported(state: *const Town, cargo_type: CargoType) -> u8 {
     if !is_valid_cargo_type(cargo_type) {
         return 0;
     }
@@ -3619,52 +3274,7 @@ pub(crate) unsafe fn get_percent_transported(state: *const State, cargo_type: Ca
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDTownSuppliedEntry" ["probe"] => SuppliedEntry {
-        entry,
-        created,
-    };
     "OpenTTDTownAuthorityServices" ["probe"] => AuthorityServices { town_index };
-    "OpenTTDTownRef" ["probe"] => TownRef {
-        shell,
-        state,
-        id,
-    };
-    "OpenTTDTownSimulationFields" ["probe"] => SimulationFields {
-        valid_history,
-        xy,
-        num_houses,
-        population,
-        radius,
-        goal,
-        ratings,
-        received,
-        noise_reached,
-        time_until_rebuild,
-        statues,
-        have_ratings,
-        unwanted,
-        exclusivity,
-        exclusive_counter,
-        larger_town,
-        layout,
-        townnamegrfid,
-        townnametype,
-        townnameparts,
-    };
-    "OpenTTDTownReceived" ["probe"] => Received {
-        old_max,
-        new_max,
-        old_act,
-        new_act,
-    };
-    "OpenTTDTownSuppliedHistory" ["probe"] => SuppliedHistory {
-        production,
-        transported,
-    };
-    "OpenTTDTownSupplied" ["probe"] => Supplied {
-        cargo,
-        history,
-    };
     "OpenTTDTownRoadChoice" ["probe"] => RoadChoice {
         introduction_date,
         max_speed,
@@ -3673,13 +3283,6 @@ crate::abi::layouts! {
     "OpenTTDTownStationActivity" ["probe"] => StationActivity {
         time_since_load,
         time_since_unload,
-    };
-    "OpenTTDTownGrowthFields" ["probe"] => GrowthFields {
-        counter,
-        rate,
-        funding,
-        road,
-        flags,
     };
     "OpenTTDTownSlots" ["probe"] => Slots {
         data,

@@ -17,21 +17,11 @@
 #include "../townname_type.h"
 struct Randomizer;
 struct OpenTTDTownNames;
-struct OpenTTDTownNameFrame { std::string candidate, other; };
-/** Rendering owns its ordinary string allocation in these call-local native
- * objects. Candidate bytes survive other-name rendering; no view survives its
- * own next render. Only resolver services run here; they cannot unwind. */
-struct OpenTTDTownNameServices {
-	OpenTTDTownRef (*next)(uint) noexcept OPENTTD_SERVICE_DEFAULT(next);
-	OpenTTDByteSpan (*render)(OpenTTDTownNameFrame *, const TownNameParams *, uint32_t, bool other) noexcept OPENTTD_SERVICE_DEFAULT(render);
-	const OpenTTDSharedServices *shared;
-};
-const OpenTTDTownNameServices &GetRustTownNameServices() noexcept;
 extern "C" {
-uint8_t openttd_rust_town_verify_name_abi(const OpenTTDTownNameServices *, OpenTTDTownNameFrame *, uint32_t, const TownNameParams *, OpenTTDTownNames *);
-extern "C++" inline bool openttd_rust_town_verify_name(const OpenTTDTownNameServices *a0, OpenTTDTownNameFrame *a1, uint32_t a2, const TownNameParams *a3, OpenTTDTownNames *a4) { return openttd_rust_town_verify_name_abi(a0, a1, a2, a3, a4) != 0; }
-uint8_t openttd_rust_town_generate_name_abi(const OpenTTDTownNameServices *, OpenTTDTownNameFrame *, Randomizer *, uint32_t *, const TownNameParams *, OpenTTDTownNames *);
-extern "C++" inline bool openttd_rust_town_generate_name(const OpenTTDTownNameServices *a0, OpenTTDTownNameFrame *a1, Randomizer *a2, uint32_t *a3, const TownNameParams *a4, OpenTTDTownNames *a5) { return openttd_rust_town_generate_name_abi(a0, a1, a2, a3, a4, a5) != 0; }
+uint8_t openttd_rust_town_verify_name_abi(const OpenTTDSharedServices *, uint32_t, const TownNameParams *, OpenTTDTownNames *);
+extern "C++" inline bool openttd_rust_town_verify_name(const OpenTTDSharedServices *a0, uint32_t a1, const TownNameParams *a2, OpenTTDTownNames *a3) { return openttd_rust_town_verify_name_abi(a0, a1, a2, a3) != 0; }
+uint8_t openttd_rust_town_generate_name_abi(const OpenTTDSharedServices *, Randomizer *, uint32_t *, const TownNameParams *, OpenTTDTownNames *);
+extern "C++" inline bool openttd_rust_town_generate_name(const OpenTTDSharedServices *a0, Randomizer *a1, uint32_t *a2, const TownNameParams *a3, OpenTTDTownNames *a4) { return openttd_rust_town_generate_name_abi(a0, a1, a2, a3, a4) != 0; }
 OpenTTDTownNames *openttd_rust_town_names_new();
 void openttd_rust_town_names_destroy(OpenTTDTownNames *);
 void openttd_rust_town_names_insert(OpenTTDTownNames *, OpenTTDByteSpan);

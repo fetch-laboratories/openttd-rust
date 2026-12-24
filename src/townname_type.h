@@ -18,9 +18,8 @@
 #include "string_type.h"
 
 struct TownNameParams;
-struct OpenTTDTownState;
 extern "C" void openttd_rust_town_name_params(TownNameParams *, uint8_t);
-extern "C" void openttd_rust_town_name_params_for_town(TownNameParams *, const OpenTTDTownState *);
+extern "C" void openttd_rust_town_name_params_for_town(TownNameParams *, const Town *);
 struct OpenTTDTownNames;
 struct TownNames {
 	OpenTTDTownNames *owner;

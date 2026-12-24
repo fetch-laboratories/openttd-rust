@@ -53,13 +53,7 @@ impl Sign {
         Self {
             index,
             name: NativeVec::new(),
-            sign: TrackedViewportSign {
-                center: 0,
-                top: 0,
-                width_normal: 0,
-                width_small: 0,
-                kdtree_valid: false,
-            },
+            sign: TrackedViewportSign::new(),
             x: 0,
             y: 0,
             z: 0,

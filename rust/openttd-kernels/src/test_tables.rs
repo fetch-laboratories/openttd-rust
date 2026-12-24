@@ -1172,33 +1172,6 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     tree_end: unreachable1,
 };
 
-/// `crate::town::commands::CommandServices` with every callback unreachable.
-pub(crate) const TOWN_COMMANDS: crate::town::commands::CommandServices =
-    crate::town::commands::CommandServices {
-        founding: ptr::null(),
-        rail: ptr::null(),
-        objects: ptr::null(),
-        subsidies: ptr::null(),
-        fund_roads: unreachable0,
-        fund_buildings: unreachable0,
-        exclusive_rights: unreachable0,
-        bribe: unreachable0,
-        invalidate_view: unreachable1,
-        clock: ptr::null(),
-        airport_type: unreachable1,
-        airport_tile: unreachable1,
-        local_company: unreachable0,
-        remove_town_sign: unreachable1,
-        delete_town: unreachable1,
-        cleaning_pool: unreachable0,
-        storage_count: unreachable1,
-        psa_list: unreachable2,
-        psa_list_push: unreachable2,
-        delete_storage: unreachable2,
-        clear_storage: unreachable1,
-        assertions: false,
-    };
-
 /// `crate::station_cmd::CommandServicesTable` with every callback unreachable.
 pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
     crate::station_cmd::CommandServicesTable {

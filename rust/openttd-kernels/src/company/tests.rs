@@ -2024,10 +2024,10 @@ mod evidence_tests {
         }
         fn town(&mut self, have: u16, ratings: [i16; 3], exclusivity: u8, counter: u8) {
             let mut t = crate::town::State::default();
-            t.simulation.have_ratings = have;
-            t.simulation.ratings[..3].copy_from_slice(&ratings);
-            t.simulation.exclusivity = exclusivity;
-            t.simulation.exclusive_counter = counter;
+            t.have_ratings = CompanyMask::from_base(have);
+            t.ratings[..3].copy_from_slice(&ratings);
+            t.exclusivity = CompanyID::from_base(exclusivity);
+            t.exclusive_counter = counter;
             self.towns.push(t);
             TOWNS.set(self.towns.iter_mut().map(|t| &raw mut *t).collect());
         }
@@ -2348,11 +2348,11 @@ mod evidence_tests {
             .iter()
             .map(|t| {
                 (
-                    t.simulation.have_ratings,
-                    t.simulation.ratings[0],
-                    t.simulation.ratings[1],
-                    t.simulation.exclusivity,
-                    t.simulation.exclusive_counter,
+                    t.have_ratings.base(),
+                    t.ratings[0],
+                    t.ratings[1],
+                    t.exclusivity.base(),
+                    t.exclusive_counter,
                 )
             })
             .collect();
@@ -2411,11 +2411,11 @@ mod evidence_tests {
             .iter()
             .map(|t| {
                 (
-                    t.simulation.have_ratings,
-                    t.simulation.ratings[0],
-                    t.simulation.ratings[1],
-                    t.simulation.exclusivity,
-                    t.simulation.exclusive_counter,
+                    t.have_ratings.base(),
+                    t.ratings[0],
+                    t.ratings[1],
+                    t.exclusivity.base(),
+                    t.exclusive_counter,
                 )
             })
             .collect();

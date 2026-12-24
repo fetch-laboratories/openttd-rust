@@ -2637,40 +2637,33 @@ pub(crate) fn change_ownership_of_company_items(
         // If a company takes over, give the ratings to that company.
         if new_owner != Owner::INVALID_OWNER {
             let new = usize::from(new_owner.base());
-            let mut have_ratings = CompanyMask::from_base(read_field!(t, simulation.have_ratings));
+            let mut have_ratings = read_field!(t, have_ratings);
             if have_ratings.test(old_owner) {
                 if have_ratings.test(new_owner) {
                     // use max of the two ratings.
-                    let rating = read_field!(t, simulation.ratings[new])
-                        .max(read_field!(t, simulation.ratings[old]));
-                    write_field!(t, simulation.ratings[new], rating);
+                    let rating = read_field!(t, ratings[new]).max(read_field!(t, ratings[old]));
+                    write_field!(t, ratings[new], rating);
                 } else {
                     have_ratings.set(new_owner);
-                    write_field!(t, simulation.have_ratings, have_ratings.base());
-                    write_field!(
-                        t,
-                        simulation.ratings[new],
-                        read_field!(t, simulation.ratings[old])
-                    );
+                    write_field!(t, have_ratings, have_ratings);
+                    write_field!(t, ratings[new], read_field!(t, ratings[old]));
                 }
             }
         }
 
         // Reset the ratings for the old owner
-        write_field!(t, simulation.ratings[old], RATING_INITIAL as i16);
-        let mut have_ratings = CompanyMask::from_base(read_field!(t, simulation.have_ratings));
+        write_field!(t, ratings[old], RATING_INITIAL as i16);
+        let mut have_ratings = read_field!(t, have_ratings);
         have_ratings.reset(old_owner);
-        write_field!(t, simulation.have_ratings, have_ratings.base());
+        write_field!(t, have_ratings, have_ratings);
 
         // Transfer exclusive rights
-        if read_field!(t, simulation.exclusive_counter) > 0
-            && CompanyID::from_base(read_field!(t, simulation.exclusivity)) == old_owner
-        {
+        if read_field!(t, exclusive_counter) > 0 && read_field!(t, exclusivity) == old_owner {
             if new_owner == Owner::INVALID_OWNER {
-                write_field!(t, simulation.exclusive_counter, 0);
-                write_field!(t, simulation.exclusivity, CompanyID::Invalid.base());
+                write_field!(t, exclusive_counter, 0);
+                write_field!(t, exclusivity, CompanyID::Invalid);
             } else {
-                write_field!(t, simulation.exclusivity, new_owner.base());
+                write_field!(t, exclusivity, new_owner);
             }
         }
     }

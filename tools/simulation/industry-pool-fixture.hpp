@@ -1,13 +1,16 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file industry-pool-fixture.hpp Industries and subsidies under one name in both games: the original's pool items, or the candidate's Rust records. */
+/** @file industry-pool-fixture.hpp Industries, subsidies and towns under one name in both games: the original's pool items, or the candidate's Rust records. */
 #ifndef INDUSTRY_POOL_FIXTURE_HPP
 #define INDUSTRY_POOL_FIXTURE_HPP
 
 #include "industry.h"
 #include "subsidy_base.h"
+#include "town.h"
 
 #ifdef WITH_RUST
 #include "rust/services_ffi.h"
+#include "rust/town_founding_ffi.h"
+#include "rust/town_command_ffi.h"
 extern "C" {
 Industry *openttd_test_industry_new(const OpenTTDSharedServices *shared, uint32_t tile);
 void openttd_test_industry_default(Industry *industry);
@@ -17,6 +20,8 @@ void openttd_test_industry_register(uint8_t type, uint16_t id);
 void openttd_test_industry_unregister(uint8_t type, uint16_t id);
 uint32_t *openttd_test_industry_daily_counter();
 Subsidy *openttd_test_subsidy_new(const OpenTTDSharedServices *shared, uint8_t cargo_type, Source src, Source dst, uint16_t remaining);
+Town *openttd_test_town_new(const OpenTTDSharedServices *shared, uint32_t tile);
+TownSuppliedCargo *openttd_test_town_supplied_entry(Town *town, uint8_t cargo);
 }
 /** The pool of industries. */
 inline const auto &Industries() { return _industry_pool; }
@@ -40,6 +45,16 @@ inline bool FixtureCanAllocateSubsidy() { return openttd_rust_pool_can_allocate(
 inline Subsidy *FixtureNewSubsidy(CargoType cargo_type, Source src, Source dst, uint16_t remaining) { return openttd_test_subsidy_new(&GetRustSharedServices(), cargo_type, src, dst, remaining); }
 /** `delete s`. */
 inline void FixtureDeleteSubsidy(Subsidy *s) { openttd_rust_subsidy_delete(s); }
+/** The pool of towns. */
+inline const auto &Towns() { return _town_pool; }
+/** `new Town(tile)`. */
+inline Town *FixtureNewTown(TileIndex tile = INVALID_TILE) { return openttd_test_town_new(&GetRustSharedServices(), tile.base()); }
+/** `delete t`. */
+inline void FixtureDeleteTown(Town *t) { openttd_rust_town_delete(t, &GetRustTownCommandServices()); }
+/** `t->GetOrCreateCargoSupplied(cargo)`. */
+inline TownSuppliedCargo &FixtureSupplied(Town *t, CargoType cargo) { return *openttd_test_town_supplied_entry(t, cargo); }
+/** `t->stations_near`. */
+inline RustStationList<Station> FixtureStationsNear(const Town *t) { return RustStationList<Station>(&t->stations_near); }
 /** An industry outside the pool. */
 struct FixtureIndustry : Industry {
 	FixtureIndustry() { openttd_test_industry_default(this); }
@@ -79,6 +94,26 @@ inline void FixtureDeleteSubsidy(Subsidy *s) { delete s; }
 inline bool IsAwarded(const Subsidy *s) { return s->IsAwarded(); }
 inline Industry *GetIndustryByTile(TileIndex tile) { return Industry::GetByTile(tile); }
 inline uint16_t GetIndustryTypeCount(IndustryType type) { return Industry::GetIndustryTypeCount(type); }
+struct FixtureTownPool {
+	static auto Iterate() { return Town::Iterate(); }
+	static Town *Get(size_t index) { return Town::Get(index); }
+	static Town *GetIfValid(size_t index) { return Town::GetIfValid(index); }
+	static bool IsValidID(size_t index) { return Town::IsValidID(index); }
+	static size_t GetNumItems() { return Town::GetNumItems(); }
+};
+inline FixtureTownPool Towns() { return {}; }
+inline Town *FixtureNewTown(TileIndex tile = INVALID_TILE)
+{
+	if (!Town::CanAllocateItem()) std::abort();
+	return new Town(tile);
+}
+inline void FixtureDeleteTown(Town *t) { delete t; }
+inline auto &FixtureSupplied(Town *t, CargoType cargo) { return t->GetOrCreateCargoSupplied(cargo); }
+inline const auto &FixtureStationsNear(const Town *t) { return t->stations_near; }
+inline Town *GetTownByTile(TileIndex tile) { return Town::GetByTile(tile); }
+inline std::string_view GetTownCachedName(const Town *t) { return t->GetCachedName(); }
+inline uint16_t MaxTownNoise(const Town *t) { return t->MaxTownNoise(); }
+inline void UpdateTownVirtCoord(Town *t) { t->UpdateVirtCoord(); }
 #endif
 
 #endif /* INDUSTRY_POOL_FIXTURE_HPP */
