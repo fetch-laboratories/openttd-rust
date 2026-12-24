@@ -24,6 +24,7 @@ import base_update
 import ci_log
 import ci_review_gate
 import cleanup_contract
+import joined_check
 import preflight_stamp
 import review_report
 import review_report_comment
@@ -1636,10 +1637,11 @@ def dequeue(repository: str, pr: int) -> None:
     gh("api", "graphql", "-f", f"query={DEQUEUE}", "-f", f"id={node}")
 
 
-def queue_clash(repository: str, pr: int, head: str) -> str | None:
-    """Why the head cannot merge behind the PRs queued ahead of it, with what to
-    do, or None. GitHub's mergeability compares with the protected branch alone
-    (#1380)."""
+def queued_ahead(
+    repository: str, pr: int
+) -> tuple[stacked_base.Remote, list[tuple[int, str]]]:
+    """The PRs queued ahead of this one with their heads, in queue order, and the
+    remote they were read from."""
     try:
         queue = branch_queue(repository, PROTECTED_REF)
     except QueueUnread as error:
@@ -1647,11 +1649,16 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
     entries = sorted(queue.entries, key=lambda entry: entry["position"])
     numbers = [entry["number"] for entry in entries]
     ahead = numbers[: numbers.index(pr)] if pr in numbers else numbers
-    if not ahead:
-        return None
+    remote = stacked_base.read_remote(partial(vcs.git, cwd=CHECKOUT))
+    return remote, [(n, remote.pulls[n]) for n in ahead if n in remote.pulls]
+
+
+def queue_clash(repository: str, pr: int, head: str) -> str | None:
+    """Why the head cannot merge behind the PRs queued ahead of it, with what to
+    do, or None. GitHub's mergeability compares with the protected branch alone
+    (#1380)."""
+    remote, heads = queued_ahead(repository, pr)
     run = partial(vcs.git, cwd=CHECKOUT)
-    remote = stacked_base.read_remote(run)
-    heads = [(n, remote.pulls[n]) for n in ahead if n in remote.pulls]
     found = stacked_base.queue_clash(run, remote.tip, head, heads)
     if found is None:
         return None
@@ -1666,9 +1673,23 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
     )
 
 
+def clone_local() -> Path:
+    """The `.local` that every worktree of the clone shares."""
+    return preflight_stamp.common_local().parent
+
+
+def build_clash(repository: str, pr: int, head: str) -> str | None:
+    """Why the head's Rust does not compile on the protected branch behind the PRs
+    queued ahead, or None."""
+    remote, heads = queued_ahead(repository, pr)
+    return joined_check.refusal(CHECKOUT, clone_local(), head, remote.tip, heads)
+
+
 def refuse_clash(repository: str, pr: int, head: str) -> None:
     if reason := queue_clash(repository, pr, head):
         raise ValueError(reason)
+    if reason := build_clash(repository, pr, head):
+        raise ValueError(f"PR #{pr}: {reason}")
 
 
 def leave_clash(repository: str, pr: int) -> QueueConflict:
@@ -3186,8 +3207,10 @@ def enqueue(args: argparse.Namespace) -> str:
     # The base can move during the reads and the wait; --match-head-commit sees
     # only the head.
     pull_checks(args.pr, still_at(repository, args.pr, head))
-    refuse_clash(repository, args.pr, head)
-    merge_pull(repository, args.pr, head)
+    # Held until the PR is queued, so that of two PRs one sees the other ahead.
+    with joined_check.locked(clone_local(), args.pr):
+        refuse_clash(repository, args.pr, head)
+        merge_pull(repository, args.pr, head)
     state = queue_state(repository, args.pr)
     if entry := state["mergeQueueEntry"]:
         return entry_text(entry)

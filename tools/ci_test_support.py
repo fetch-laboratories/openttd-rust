@@ -1011,6 +1011,7 @@ class EnqueueHarness:
             ),
             patch("builtins.print") as printed,
             patch.object(ci, "REQUESTS", Path(directory)),
+            patch.object(ci, "clone_local", return_value=Path(directory)),
             patch.object(ci.review_start, "LEDGER", Path(directory) / "reviewers"),
             patch.object(ci.time, "sleep"),
             patch.object(ci.time, "monotonic", side_effect=itertools.count(0, 10)),
@@ -1029,6 +1030,7 @@ class EnqueueHarness:
         for name, options in (
             ("stacked_on", {"return_value": alone}),
             ("queue_clash", {"return_value": None}),
+            ("build_clash", {"return_value": None}),
             ("unreviewed_base_updates", {}),
         ):
             if not hasattr(getattr(ci, name), "assert_called"):

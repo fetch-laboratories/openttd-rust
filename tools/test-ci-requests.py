@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from typing import Any, TypedDict, cast
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import ci
 import ci_log
@@ -45,6 +45,8 @@ from ci_test_support import (
     row,
     statuses_answer,
 )
+from joined_check import LOCK
+from validation_execution import holders
 
 REQUIRE_STAMP = ci.require_stamp
 
@@ -1164,7 +1166,9 @@ class RetryTests(unittest.TestCase):
                 ci, "checked_gate", return_value=(HEAD, ci.PrRuns([], []), [], [])
             ),
             patch.object(ci, "requeue_gate"),
-            patch.object(ci, "queue_clash", return_value=None),
+            patch.object(ci, "refuse_clash"),
+            patch.object(ci.joined_check, "locked"),
+            patch.object(ci, "clone_local"),
             patch.object(ci, "ensure_full_status", return_value=None),
             patch.object(ci.time, "sleep"),
             patch("sys.stderr"),
@@ -1787,6 +1791,31 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
         ):
             self.enqueue()
         clash.assert_called_once_with("example/fork", 170, HEAD)
+        self.assertFalse(any(call[:2] == ("pr", "merge") for call in self.calls))
+
+    def test_a_pr_that_does_not_compile_behind_the_queue_stops_too(self) -> None:
+        held: list[bool] = []
+
+        def clash(*_: object) -> str:
+            # Of two PRs queued at once, the second must see the first ahead.
+            held.append(bool(holders(ci.clone_local() / LOCK)))
+            return "the Rust does not compile behind #169"
+
+        merge = ci.merge_pull
+
+        def merged(repository: str, pr: int, head: str) -> None:
+            held.append(bool(holders(ci.clone_local() / LOCK)))
+            merge(repository, pr, head)
+
+        with patch.object(ci, "merge_pull", merged):
+            self.enqueue(entry={"state": "QUEUED", "position": 1})
+        with (
+            patch.object(ci, "build_clash", Mock(side_effect=clash)) as build,
+            self.assertRaisesRegex(ValueError, "^PR #170: the Rust does not compile"),
+        ):
+            self.enqueue()
+        build.assert_called_once_with("example/fork", 170, HEAD)
+        self.assertEqual(held, [True, True])
         self.assertFalse(any(call[:2] == ("pr", "merge") for call in self.calls))
 
     def test_an_unread_queue_stops_with_its_reason(self) -> None:
