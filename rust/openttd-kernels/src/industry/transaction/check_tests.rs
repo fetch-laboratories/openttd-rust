@@ -184,6 +184,79 @@ impl Drop for Specs {
     }
 }
 
+/// The production table over `shared`, whose resolver and sprite-group tables it installs.
+fn install_tables(shared: &'static crate::services::Services) -> &'static Services {
+    let resolver: &'static ResolverServices = leak(ResolverServices {
+        shared,
+        ..tables::INDUSTRY_RESOLVER
+    });
+    let mut global = crate::newgrf::TEST_TABLE;
+    global.shared = shared;
+    GROUPS.set(leak(
+        newgrf_spritegroup::native_table(answer)
+            .with_industry(resolver)
+            .with_global(leak(global)),
+    ));
+    leak(Services {
+        resolver,
+        shared,
+        ..Services::TEST_TABLE
+    })
+}
+/// The location check's group and the shape check's, each of which stores what it reads.
+fn groups() -> (*const SpriteGroup, *const SpriteGroup) {
+    let end = newgrf_spritegroup::native_group();
+    let own = VarSpriteGroupScope::VSG_SCOPE_SELF;
+    let parent = stores(VarSpriteGroupScope::VSG_SCOPE_PARENT, &[(0xA7, 0x104)], end);
+    let location = stores(
+        own,
+        &[
+            (0x80, 0x100),
+            (0x8F, 0x101),
+            (0x86, 0x102),
+            (0xA7, 0x104),
+            (0x18, 0x105),
+        ],
+        end,
+    );
+    let shape = stores(own, &[(0x18, 0x100), (0x43, 0x101)], parent);
+    (location, shape)
+}
+/// The transaction context over `production` and a map of 64 by 64 tiles.
+fn context(production: &'static Services) -> &'static TransactionContext {
+    let transaction = leak(TransactionServices {
+        set_company: tables::unreachable1,
+        ignore_restrictions: tables::unreachable0,
+        local_company: tables::unreachable0,
+    });
+    leak(TransactionContext {
+        map: crate::industry::Map {
+            size_x: 64,
+            size_y: 64,
+            landscape: 0,
+        },
+        production,
+        generation: ptr::null(),
+        construction: ptr::null(),
+        tiles: ptr::null(),
+        command_checks: ptr::null(),
+        costs: ptr::null(),
+        transaction,
+    })
+}
+/// The layout index, of which the location check reads the low 8 bits.
+const LAYOUT: u16 = 0x102;
+fn candidate(creation_type: IndustryAvailabilityCallType) -> IndustryCandidate {
+    IndustryCandidate {
+        tile: NORTH,
+        kind: KIND,
+        layout_index: LAYOUT.into(),
+        initial_random_bits: 0xABCD,
+        founder: Owner::from_base(2),
+        creation_type,
+    }
+}
+
 /// The location check reads its tile, its layout in 8 bits, the seed, the founder and the
 /// creation type; the shape check reads the creation type over the layout, the tile's offset
 /// from the industry and, in the parent scope, the founder. Both propose an industry of no
@@ -204,64 +277,11 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
         s.get_error_message_from_location_callback_result = location_result;
     });
     let shared: &'static crate::services::Services = leak(*map.shared());
-    let resolver: &'static ResolverServices = leak(ResolverServices {
-        shared,
-        ..tables::INDUSTRY_RESOLVER
-    });
-    GROUPS.set(leak(
-        newgrf_spritegroup::native_table(answer)
-            .with_industry(resolver)
-            .with_global(leak(crate::newgrf::TEST_TABLE)),
-    ));
-    let end = newgrf_spritegroup::native_group();
-    let own = VarSpriteGroupScope::VSG_SCOPE_SELF;
-    let parent = stores(VarSpriteGroupScope::VSG_SCOPE_PARENT, &[(0xA7, 0x104)], end);
-    let location = stores(
-        own,
-        &[
-            (0x80, 0x100),
-            (0x8F, 0x101),
-            (0x86, 0x102),
-            (0xA7, 0x104),
-            (0x18, 0x105),
-        ],
-        end,
-    );
-    let shape = stores(own, &[(0x18, 0x100), (0x43, 0x101)], parent);
+    let production = install_tables(shared);
+    let (location, shape) = groups();
     let file: *mut GRFFile = Box::into_raw(Box::new(GRFFile::new()));
     let _specs = Specs::install(location, shape, file);
-    let production = Services {
-        shared,
-        resolver,
-        ..Services::TEST_TABLE
-    };
-    let transaction = TransactionServices {
-        set_company: tables::unreachable1,
-        ignore_restrictions: tables::unreachable0,
-        local_company: tables::unreachable0,
-    };
-    let context = TransactionContext {
-        map: crate::industry::Map {
-            size_x: 64,
-            size_y: 64,
-            landscape: 0,
-        },
-        production: &raw const production,
-        generation: ptr::null(),
-        construction: ptr::null(),
-        tiles: ptr::null(),
-        command_checks: ptr::null(),
-        costs: ptr::null(),
-        transaction: &raw const transaction,
-    };
-    let candidate = |creation_type| IndustryCandidate {
-        tile: NORTH,
-        kind: KIND,
-        layout_index: 258,
-        initial_random_bits: 0xABCD,
-        founder: Owner::from_base(2),
-        creation_type,
-    };
+    let context = context(production);
     let accepted = RecordedCost::default();
     let refused = RecordedCost {
         failed: true,
@@ -277,11 +297,10 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
         ANSWER.set(result);
         let out = FakeCost::new();
         // SAFETY: The test's live context and the call's own cost.
-        unsafe { engine(&raw const context, out.as_ptr().cast()) }
-            .check_if_call_back_allows_creation(
-                &candidate(IndustryAvailabilityCallType::IACT_USERCREATION),
-                0x1234_5678,
-            );
+        unsafe { engine(context, out.as_ptr().cast()) }.check_if_call_back_allows_creation(
+            &candidate(IndustryAvailabilityCallType::IACT_USERCREATION),
+            0x1234_5678,
+        );
         assert_eq!(CALLBACKS.take(), [CallbackID::CBID_INDUSTRY_LOCATION]);
         if result == CALLBACK_FAILED {
             assert_eq!((out.state(), RESULTS.take()), (accepted, vec![]));
@@ -297,13 +316,12 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
             map.set_height(PART, if steep { 2 } else { 0 });
             let out = FakeCost::new();
             // SAFETY: As above.
-            unsafe { engine(&raw const context, out.as_ptr().cast()) }
-                .perform_industry_tile_slope_check(
-                    &candidate(IndustryAvailabilityCallType::IACT_PROSPECTCREATION),
-                    PART,
-                    get_industry_tile_spec(GFX),
-                    GFX,
-                );
+            unsafe { engine(context, out.as_ptr().cast()) }.perform_industry_tile_slope_check(
+                &candidate(IndustryAvailabilityCallType::IACT_PROSPECTCREATION),
+                PART,
+                get_industry_tile_spec(GFX),
+                GFX,
+            );
             assert_eq!(CALLBACKS.take(), [CallbackID::CBID_INDTILE_SHAPE_CHECK]);
             let (state, results) = (out.state(), RESULTS.take());
             match result {
@@ -323,7 +341,13 @@ fn a_proposed_industry_reads_and_answers_as_the_original() {
                     );
                     assert_eq!(
                         (value, read[0], read[1], read[3], read[4]),
-                        (result, prospected << 8 | 258, RELATIVE, 456, 2)
+                        (
+                            result,
+                            prospected << 8 | u32::from(LAYOUT),
+                            RELATIVE,
+                            456,
+                            2
+                        )
                     );
                     assert_eq!(
                         (from, error),

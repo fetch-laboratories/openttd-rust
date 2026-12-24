@@ -108,6 +108,43 @@ fn at(x: u32, y: u32) -> TileIndex {
     TileIndex::from_base(y * 64 + x)
 }
 
+/// Link graph settings that distribute every cargo by hand.
+const MANUAL_LINKS: LinkGraphSettings = LinkGraphSettings {
+    recalc_time: 0,
+    recalc_interval: 0,
+    distribution_pax: DistributionType::DT_MANUAL,
+    distribution_mail: DistributionType::DT_MANUAL,
+    distribution_armoured: DistributionType::DT_MANUAL,
+    distribution_default: DistributionType::DT_MANUAL,
+    accuracy: 0,
+    demand_size: 0,
+    demand_distance: 0,
+    short_path_saturation: 0,
+};
+/// Passengers, coal and mail, and a house that makes and takes mail beside its passengers.
+fn cargoes_and_houses() -> (TestCargoRegistry, crate::house::fixture::Specs) {
+    let spec = |bitnum, production, payment| CargoSpec {
+        label: crate::cargo_type::CargoLabel::from_base(u32::from(bitnum) + 1),
+        bitnum,
+        town_acceptance_effect: TownAcceptanceEffect::TAE_NONE,
+        town_production_effect: production,
+        initial_payment: payment,
+        current_payment: i64::from(payment),
+        ..CargoSpec::DEFAULT
+    };
+    let cargoes = TestCargoRegistry::new()
+        .spec(0, spec(0, TownProductionEffect::TPE_PASSENGERS, 83886))
+        .spec(1, spec(1, TownProductionEffect::TPE_NONE, 1))
+        .spec(2, spec(2, TownProductionEffect::TPE_MAIL, 1));
+    let mut house = crate::house::HouseSpec::EMPTY;
+    house.enabled = true;
+    house.population = 10;
+    house.mail_generation = 10;
+    house.grf_prop.override_id = crate::house::INVALID_HOUSE_ID;
+    house.accepts_cargo[0] = MAIL;
+    house.cargo_acceptance[0] = 8;
+    (cargoes, crate::house::fixture::Specs::install(vec![house]))
+}
 /// The towns, industries, station, cargoes and houses, and the subsidy table over them.
 struct World {
     s: &'static Services,
@@ -129,29 +166,7 @@ impl World {
         MULTIPLIER.set(0);
         MANUAL.set(true);
         MANUAL_PAX.set(true);
-        let spec = |bitnum, production, payment| CargoSpec {
-            label: crate::cargo_type::CargoLabel::from_base(u32::from(bitnum) + 1),
-            bitnum,
-            town_acceptance_effect: TownAcceptanceEffect::TAE_NONE,
-            town_production_effect: production,
-            initial_payment: payment,
-            current_payment: i64::from(payment),
-            ..CargoSpec::DEFAULT
-        };
-        let cargoes = TestCargoRegistry::new()
-            .spec(0, spec(0, TownProductionEffect::TPE_PASSENGERS, 83886))
-            .spec(1, spec(1, TownProductionEffect::TPE_NONE, 1))
-            .spec(2, spec(2, TownProductionEffect::TPE_MAIL, 1));
-        // House 0 makes and takes mail beside its passengers.
-        let mut house = crate::house::HouseSpec::EMPTY;
-        house.enabled = true;
-        house.population = 10;
-        house.mail_generation = 10;
-        house.grf_prop.override_id = crate::house::INVALID_HOUSE_ID;
-        house.accepts_cargo[0] = MAIL;
-        house.cargo_acceptance[0] = 8;
-        let houses = crate::house::fixture::Specs::install(vec![house]);
-
+        let (cargoes, houses) = cargoes_and_houses();
         let mut pool = TestStations::new();
         let station = pool.add(StationID::from_base(5), |_| ());
         let companies = TestCompanies::new().leak();
@@ -168,18 +183,7 @@ impl World {
             s.station_catchment = catchment;
             s.sort_cargo_specs = noop2;
             s.settings = leak(crate::settings_type::SettingAddresses {
-                linkgraph: leak(LinkGraphSettings {
-                    recalc_time: 0,
-                    recalc_interval: 0,
-                    distribution_pax: DistributionType::DT_MANUAL,
-                    distribution_mail: DistributionType::DT_MANUAL,
-                    distribution_armoured: DistributionType::DT_MANUAL,
-                    distribution_default: DistributionType::DT_MANUAL,
-                    accuracy: 0,
-                    demand_size: 0,
-                    demand_distance: 0,
-                    short_path_saturation: 0,
-                }),
+                linkgraph: leak(MANUAL_LINKS),
                 ..crate::settings_type::SettingAddresses::NULL
             });
         });

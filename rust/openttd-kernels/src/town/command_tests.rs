@@ -172,6 +172,9 @@ impl Fixture {
             s.water_services = water_services;
             s.station_commands = station_commands;
             s.utf8_length = utf8_length;
+            s.road_commands = super::commands::fixture::road_commands;
+            s.sprite_groups = super::commands::fixture::sprite_groups;
+            s.screen_dirty = noop0;
         });
         let shared: &'static Services = leak(*map.shared());
         let finance = leak(crate::company::FinanceServices {
@@ -555,10 +558,10 @@ fn affordable_actions_follow_the_original() {
 
     assert_eq!(fixture.mask(CompanyID::COMPANY_SPECTATOR), 0);
     for (setting, without) in [
-        (&FUND_ROADS, 0xFF & !(1 << 3)),
-        (&FUND_BUILDINGS, 0xFF & !(1 << 5)),
-        (&RIGHTS, 0xFF & !(1 << 6)),
-        (&BRIBE, 0xFF & !(1 << 7)),
+        (&FUND_ROADS, !(1 << 3)),
+        (&FUND_BUILDINGS, !(1 << 5)),
+        (&RIGHTS, !(1 << 6)),
+        (&BRIBE, !(1 << 7)),
     ] {
         setting.set(false);
         assert_eq!(fixture.mask(COMPANY), without);

@@ -3137,6 +3137,14 @@ impl Services {
         Self { global, ..self }
     }
 
+    /// This table over the house resolver table `house`, for tests outside this module.
+    pub(crate) const fn with_house(
+        self,
+        house: *const crate::town::resolver::ResolverServices,
+    ) -> Self {
+        Self { house, ..self }
+    }
+
     /// This table over the industry resolver table `industry`, for tests outside this
     /// module.
     pub(crate) const fn with_industry(

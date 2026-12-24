@@ -52,6 +52,8 @@ struct World {
 thread_local! {
     static WORLD: RefCell<World> = RefCell::new(World::default());
     static OWNER: Cell<*mut Town> = const { Cell::new(ptr::null_mut()) };
+    static GROUPS: Cell<*const crate::newgrf_spritegroup::Services> =
+        const { Cell::new(ptr::null()) };
     /// `_settings_client.gui.population_in_label`.
     static LABEL: Cell<bool> = const { Cell::new(true) };
 }
@@ -365,17 +367,9 @@ extern "C" fn evaluate(
     }
     crate::newgrf_spritegroup::ResolverResult::Monostate.into()
 }
-/// The sprite-group table of the fixture's house groups.
+/// The sprite-group table of the last [`install_callbacks`].
 extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
-    static COMMON: std::sync::atomic::AtomicPtr<crate::newgrf_spritegroup::Services> =
-        std::sync::atomic::AtomicPtr::new(ptr::null_mut());
-    let table = COMMON.load(std::sync::atomic::Ordering::Acquire);
-    if !table.is_null() {
-        return table;
-    }
-    let table = ptr::from_ref(leak(crate::newgrf_spritegroup::native_table(evaluate))).cast_mut();
-    COMMON.store(table, std::sync::atomic::Ordering::Release);
-    table
+    GROUPS.get()
 }
 
 extern "C" fn first_tick() -> u64 {
@@ -588,9 +582,13 @@ fn install_callbacks(
     }
     let mut animation = ANIMATION;
     animation.shared = services;
-    // Both tables are leaked, so they outlive their installation.
+    // The tables are leaked, so they outlive their installation.
+    let callbacks = leak(callbacks);
+    GROUPS.set(leak(
+        crate::newgrf_spritegroup::native_table(evaluate).with_house(callbacks),
+    ));
     (
-        resolver::exchange(leak(callbacks)),
+        resolver::exchange(callbacks),
         crate::animated_tile::exchange(leak(animation)),
     )
 }
@@ -1137,6 +1135,7 @@ fn the_house_tile_loop_reseeds_and_destroys_as_the_original() {
             m.set_house_type(tile, GRF_HOUSE);
             m.set_house_processing_time(tile, time);
             m.set_house_random_bits(tile, bits);
+            m.set_house_random_triggers(tile, crate::house_type::HouseRandomTriggers::from_base(0));
         });
         // SAFETY: Live fixture tables and owner.
         unsafe { house::tile_loop(leaves, services, tile) };
