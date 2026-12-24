@@ -77,7 +77,7 @@ use crate::timer_game_economy::EconomyDate;
 use crate::timer_game_economy::EconomyTime;
 use crate::timer_game_tick::{DAY_TICKS, INVALID_TICKS, TICKS_PER_SECOND, TickCounter, Ticks};
 use crate::vehicle::{VehicleRef, VehicleServices};
-use crate::vehicle_base::{OpenTTDVehicleShell, VehState, VehStates, VehicleRecord};
+use crate::vehicle_base::{VehState, VehStates, VehicleRecord};
 use crate::vehicle_gui::{VehicleInvalidateWindowData, get_window_class_for_vehicle_type};
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
@@ -516,13 +516,6 @@ impl VehicleOrders {
 pub unsafe extern "C" fn openttd_rust_consist_reset(p: *mut Consist) {
     ConsistRef(p).reset_depot_unbunching();
 }
-/// The consist part of `BaseConsist::CopyConsistPropertiesFrom` for the C++ callers, which
-/// copy `name` before it.
-#[expect(unsafe_code, reason = "exports an unmangled unsafe C ABI symbol")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_consist_copy(p: *mut Consist, src: *const Consist) {
-    ConsistRef(p).copy_consist_properties_from(ConsistRef(src.cast_mut()));
-}
 /// An `OrderList`'s record, with the members' defaults and no shell: the shell's
 /// constructor publishes itself and binds the record.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -605,11 +598,11 @@ crate::abi::service_table! {
         pub delete_list: unsafe extern "C" fn(list: *mut NativeOrderList),
         /// `GetVehicleCannotUseStationReason(v, st)`.
         pub get_vehicle_cannot_use_station_reason: unsafe extern "C" fn(
-            v: *mut OpenTTDVehicleShell,
+            v: *mut VehicleRecord,
             st: *const BaseStation,
         ) -> u32,
         /// `InvalidateVehicleOrder(v, data)`.
-        pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, data: i32),
+        pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut VehicleRecord, data: i32),
         /// `OrderList::CanAllocateItem()`.
         pub list_can_allocate_item: extern "C" fn() -> u8,
         /// `list->index` of a live list's shell.
@@ -620,7 +613,7 @@ crate::abi::service_table! {
         pub scheduler: *const crate::vehicle::scheduler::SchedulerServices,
         /// The station command table, for its station members and command services.
         pub station_commands: *const crate::station_cmd::CommandServicesTable,
-        /// The vehicle transaction table, for `IsUniqueVehicleName` and `Vehicle::name`.
+        /// The vehicle transaction table, for `IsUniqueVehicleName`.
         pub vehicle_transactions: *const crate::vehicle_transactions::TransactionServices,
     }
 }
@@ -2543,7 +2536,7 @@ fn update_real_order_index_in(v: VehicleRef, list: Option<OrderListRef>) {
 #[expect(unsafe_code, reason = "calls the native window invalidation hook")]
 fn invalidate_vehicle_order(v: VehicleRef, data: i32, s: &Leaves) {
     // SAFETY: The live vehicle shell; the C++ body reads only its index.
-    unsafe { (s.invalidate_vehicle_order)(v.shell(), data) };
+    unsafe { (s.invalidate_vehicle_order)(v.0.as_ptr(), data) };
 }
 
 /// `Vehicle::HasDepotOrder`: checks if a vehicle has a depot in its order list. True iff at
@@ -3074,7 +3067,7 @@ fn get_vehicle_cannot_use_station_reason(
 ) -> StringID {
     // SAFETY: The live vehicle shell and the station the caller resolved for
     // `CanVehicleUseStation`, which the original passes on unchanged.
-    StringID::from_base(unsafe { (s.get_vehicle_cannot_use_station_reason)(v.shell(), st) })
+    StringID::from_base(unsafe { (s.get_vehicle_cannot_use_station_reason)(v.0.as_ptr(), st) })
 }
 
 /// `OrderGoesToStation`: checks whether the order goes to a station or not, i.e. whether the
@@ -6484,12 +6477,12 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
 /// `OrderBackup::OrderBackup(v, user)`, the constructor of `ob`: create an order backup for
 /// the given vehicle. `user` is the user that is requesting the backup.
 #[expect(unsafe_code, reason = "assigns a live order backup vector")]
-fn order_backup_construct(ob: OrderBackupRef, v: VehicleRef, user: u32, s: &Leaves) {
+fn order_backup_construct(ob: OrderBackupRef, v: VehicleRef, user: u32) {
     ob.set_user(user);
     ob.set_tile(v.tile());
     ob.set_group(v.group_id());
 
-    copy_consist_properties_to_backup(ob, v, s);
+    copy_consist_properties_to_backup(ob, v);
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
     let list = order_list(v);
 
@@ -6517,15 +6510,15 @@ fn order_backup_construct(ob: OrderBackupRef, v: VehicleRef, user: u32, s: &Leav
 
 /// `ob->CopyConsistPropertiesFrom(v)`: copy properties of other `BaseConsist`.
 #[expect(unsafe_code, reason = "reads the live vehicle's name")]
-fn copy_consist_properties_to_backup(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
+fn copy_consist_properties_to_backup(ob: OrderBackupRef, v: VehicleRef) {
     // SAFETY: The live vehicle's name, which nothing changes before the copy ends.
-    ob.set_name(unsafe { (s.vehicle_transactions().name)(v.shell().cast()).bytes() });
+    ob.set_name(unsafe { v.name().bytes() });
     ob.consist().copy_consist_properties_from(consist(v));
 }
 
 /// `v->CopyConsistPropertiesFrom(ob)`: copy properties of other `BaseConsist`.
-fn copy_consist_properties_from_backup(v: VehicleRef, ob: OrderBackupRef, s: &Leaves) {
-    (s.vehicle_transactions().set_name)(v.shell().cast(), ob.name());
+fn copy_consist_properties_from_backup(v: VehicleRef, ob: OrderBackupRef) {
+    v.set_name(ob.name());
     consist(v).copy_consist_properties_from(ob.consist());
 }
 
@@ -6572,7 +6565,7 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
         ob.set_name(&[]);
     }
 
-    copy_consist_properties_from_backup(v, ob, s);
+    copy_consist_properties_from_backup(v, ob);
 
     /* Make sure orders are in range */
     update_real_order_index(v);
@@ -6625,7 +6618,7 @@ pub(crate) fn order_backup_backup(v: VehicleRef, user: u32, s: &Leaves) {
             OrderBackup::new(index)
         });
         let ob = OrderBackupRef { ob, slot };
-        order_backup_construct(ob, v, user, s);
+        order_backup_construct(ob, v, user);
     }
 }
 

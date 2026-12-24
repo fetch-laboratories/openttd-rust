@@ -300,19 +300,6 @@ Vehicle::Vehicle(VehicleType type) : BaseVehicle(type, this, this->index)
 }
 
 /**
- * Copy properties of other consist.
- * @param src Source for copying
- */
-void Vehicle::CopyConsistPropertiesFrom(const Vehicle *src)
-{
-	if (this == src) return;
-
-	this->SetName(src->Name());
-
-	openttd_rust_consist_copy(this->record->consist, src->record->consist);
-}
-
-/**
  * Resets all the data used for depot unbunching.
  */
 void Vehicle::ResetDepotUnbunching()
@@ -538,8 +525,8 @@ void Vehicle::PreDestructor()
 	}
 
 	if (this->IsEngineCountable()) {
-		openttd_rust_fleet_count_engine(&FleetGroupServices(), this, -1);
-		if (this->IsPrimaryVehicle()) openttd_rust_fleet_count_vehicle(&FleetGroupServices(), this, -1);
+		openttd_rust_fleet_count_engine(&FleetGroupServices(), this->record, -1);
+		if (this->IsPrimaryVehicle()) openttd_rust_fleet_count_vehicle(&FleetGroupServices(), this->record, -1);
 		openttd_rust_fleet_update_autoreplace(&FleetGroupServices(), this->GetOwner().base());
 
 		if (this->GetOwner() == _local_company) InvalidateAutoreplaceWindow(this->GetEngineType(), this->GetGroupID());
@@ -1469,7 +1456,7 @@ const uint16_t &Vehicle::GetGroundVehicleFlags() const
  */
 void GetVehicleSet(VehicleSet &set, Vehicle *v, uint8_t num_vehicles)
 {
-	openttd_rust_vehicle_selection_set(&GetRustVehicleSelectionServices(), v, num_vehicles, &set, [](void *set, uint32_t id) { include(*static_cast<VehicleSet *>(set), VehicleID(id)); });
+	openttd_rust_vehicle_selection_set(RustVehicle(v), num_vehicles, &set, [](void *set, uint32_t id) { include(*static_cast<VehicleSet *>(set), VehicleID(id)); });
 }
 
 /**

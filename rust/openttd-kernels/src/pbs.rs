@@ -51,7 +51,6 @@ pub struct PbsServices {
     pub read_train_on_res: extern "C" fn(*const TrainOutput) -> Handle,
     pub write_train_on_res: extern "C" fn(*mut TrainOutput, Handle),
     pub assertions: bool,
-    pub handle: extern "C" fn(*const crate::services::Train) -> crate::train::Handle,
     pub rail90: extern "C" fn(u8, u8, bool) -> bool,
     pub blocking: extern "C" fn(u32, u8) -> bool,
     pub has_pbs: extern "C" fn(u32, u8) -> bool,
@@ -123,9 +122,6 @@ impl<'a> Pbs<'a> {
     pub(crate) fn acquire(shared: &'a Services) -> Self {
         // SAFETY: accessor returns the immutable services for this synchronous native entry.
         Self(unsafe { &*(shared.pbs_services)(shared) })
-    }
-    pub(crate) fn handle(self, v: *const crate::services::Train) -> Handle {
-        (self.0.handle)(v)
     }
     pub(crate) fn shared(self) -> &'a Services {
         // SAFETY: tables have process lifetime; they contain operations, no world borrows.
@@ -959,7 +955,6 @@ crate::abi::layouts! {
         read_train_on_res,
         write_train_on_res,
         assertions,
-        handle,
         rail90,
         blocking,
         has_pbs,

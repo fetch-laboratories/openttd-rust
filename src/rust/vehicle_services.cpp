@@ -67,13 +67,6 @@ OpenTTDAircraftVehicle RustAircraftVehicle(Vehicle *v) noexcept
 
 #include "../safeguards.h"
 
-OpenTTDByteSpan RustVehicleName(void *shell) noexcept
-{
-	const auto &name = static_cast<Vehicle *>(shell)->Record().name;
-	return {name.items, name.count};
-}
-void RustVehicleClearName(void *shell) noexcept { static_cast<Vehicle *>(shell)->SetName({}); }
-void RustVehicleSetName(void *shell, OpenTTDByteSpan name) noexcept { static_cast<Vehicle *>(shell)->SetName({reinterpret_cast<const char *>(name.data), name.size}); }
 
 
 
@@ -94,7 +87,6 @@ static_assert(HVOT_BUS == 4 && HVOT_TRUCK == 8);
 static void OPENTTD_RUST_CALL VehicleSvcPathfindingResult(OpenTTDVehicle *v, bool found) noexcept { VehicleOf(v)->HandlePathfindingResult(found); }
 static void OPENTTD_RUST_CALL VehicleSvcBaseViewport(OpenTTDVehicle *v) noexcept { VehicleOf(v)->Vehicle::UpdateViewport(true); }
 uint64_t RustTrainRailTypes(const Vehicle *v) noexcept { return Train::From(v)->GetRailTypes().base(); }
-Train *RustTrainGetIfValid(uint32_t id) noexcept { return Train::GetIfValid(VehicleID(id)); }
 static const OpenTTDOrdersLeaves *VehicleOrders() noexcept { return &GetRustOrdersLeaves(); }
 
 
@@ -119,7 +111,6 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.can_allocate = RustVehicleCanAllocate,
 	.destroy = VehicleSvcDestroy,
 	.engine_pool = &_engine_pool.descriptor,
-	.first_sprite = RustVehicleRead<uint32_t, RustVehicleFirstSprite>,
 	.length_changed = VehicleSvcLengthChanged,
 	.maintenance = &_rust_vehicle_maintenance_services,
 	.newgrf = []() noexcept { return &GetRustVehicleResolverServices(); },
@@ -132,8 +123,6 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, GRFBug bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), bug, critical); },
 	.update_delta = RustVehicleUpdateDelta<OpenTTDVehicle *>,
 	.visits = RustVehicleVisits,
-	.write_first_sprite = RustVehicleInvoke<RustWriteVehicleFirstSprite, SpriteID>,
-	.write_sprite_seq = RustVehicleInvoke<RustWriteVehicleSpriteSequence, SpriteID>,
 };
 
 const OpenTTDVehicleServices &GetRustVehicleServices() noexcept

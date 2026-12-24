@@ -58,10 +58,6 @@ thread_local! {
     static LIST: Cell<*mut OrderList> = const { Cell::new(null_mut()) };
     static INVALIDATED: RefCell<Vec<(u32, i32)>> = const { RefCell::new(Vec::new()) };
     static TICK: Cell<u64> = const { Cell::new(0) };
-    /// Each vehicle's name, by index.
-    static NAMES: RefCell<[Vec<u8>; SLOTS]> = const { RefCell::new([const { Vec::new() }; SLOTS]) };
-    /// The first vehicle `set_name` named, with its service interval at the call.
-    static RENAMED: Cell<Option<(usize, u16)>> = const { Cell::new(None) };
     /// `_networking` and `_network_server`.
     static NETWORK: Cell<(bool, bool)> = const { Cell::new((false, false)) };
 }
@@ -84,29 +80,8 @@ extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     unsafe_code,
     reason = "exports a fixture callback over its live records"
 )]
-unsafe extern "C" fn invalidate_vehicle_order(
-    v: *mut crate::vehicle_base::OpenTTDVehicleShell,
-    data: i32,
-) {
-    let index = u32::try_from(v.addr() - 1).unwrap();
-    INVALIDATED.with_borrow_mut(|i| i.push((index, data)));
-}
-extern "C" fn vehicle_name(v: *mut ()) -> ByteSpan {
-    NAMES.with_borrow(|names| ByteSpan::of(&names[v.addr() - 1]))
-}
-#[expect(
-    unsafe_code,
-    reason = "exports a fixture callback over its live records"
-)]
-extern "C" fn set_vehicle_name(v: *mut (), name: ByteSpan) {
-    let index = v.addr() - 1;
-    // SAFETY: The caller's live name, copied before anything changes it.
-    let name = unsafe { name.bytes() }.to_vec();
-    NAMES.with_borrow_mut(|names| names[index] = name);
-    // SAFETY: The fixture's live consist.
-    let interval =
-        unsafe { (*consist(VehicleRef::of(slot(index).record.cast()))).service_interval };
-    RENAMED.set(Some((index, interval)));
+unsafe extern "C" fn invalidate_vehicle_order(v: *mut VehicleRecord, data: i32) {
+    INVALIDATED.with_borrow_mut(|i| i.push((VehicleRef::of(v).index().base(), data)));
 }
 /// `Vehicle::Iterate(from)` over the fixture pool.
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
@@ -156,7 +131,7 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 static FAKE_COSTS: CommandCostServices = crate::test_kit::FAKE_COMMAND_COSTS;
 /// Name the fixture vehicle `index`.
 pub(crate) fn set_name(index: usize, name: &[u8]) {
-    NAMES.with_borrow_mut(|names| names[index] = name.to_vec());
+    VehicleRef::of(slot(index).record.cast()).set_name(ByteSpan::of(name));
 }
 /// `v->index` of a fixture vehicle's shell, for the codec's reference saving.
 pub(crate) extern "C" fn shell_index(shell: *const c_void) -> u32 {
@@ -278,8 +253,6 @@ pub(crate) fn leaves() -> Fixture {
     });
     LIST.set(openttd_rust_order_list_new());
     INVALIDATED.with_borrow_mut(Vec::clear);
-    NAMES.set([const { Vec::new() }; SLOTS]);
-    RENAMED.set(None);
     NETWORK.set((false, false));
     let shared = leak(crate::services::Services {
         local_company,
@@ -314,8 +287,6 @@ pub(crate) fn leaves() -> Fixture {
                 vehicles: base,
                 ..crate::test_tables::FLEET_GROUPS
             }),
-            name: vehicle_name,
-            set_name: set_vehicle_name,
             ..crate::test_tables::VEHICLE_TRANSACTION
         }),
         ..crate::test_tables::ORDERS
@@ -1347,8 +1318,8 @@ fn order_vector_grows_and_edits_as_the_standard_vector() {
 }
 
 /// `OrderBackup`'s name: a backup takes the vehicle's; a restore clears it when another
-/// vehicle has the same name by then, and assigns it to the vehicle before the other consist
-/// properties, whose service interval the assignment therefore still sees unchanged.
+/// vehicle has the same name by then, and assigns it to the vehicle with the other consist
+/// properties.
 #[test]
 #[expect(unsafe_code, reason = "reads and writes the fixture's live records")]
 fn a_backup_carries_the_name_unless_another_vehicle_took_it() {
@@ -1363,7 +1334,7 @@ fn a_backup_carries_the_name_unless_another_vehicle_took_it() {
         rebuilt.set_tile(tile);
         // The group is gone by the restore, whose group command then refuses it.
         v.set_group_id(GroupID::from_base(7));
-        NAMES.with_borrow_mut(|names| names[0] = b"Flying Scotsman".to_vec());
+        set_name(0, b"Flying Scotsman");
         // SAFETY: The fixture's live consists.
         unsafe {
             (*consist(v)).service_interval = 150;
@@ -1375,18 +1346,18 @@ fn a_backup_carries_the_name_unless_another_vehicle_took_it() {
         assert_eq!(backups.at(0).tile, tile);
 
         // The sold vehicle's name is free again, or the third vehicle has it.
-        NAMES.with_borrow_mut(|names| names[0].clear());
+        set_name(0, b"");
         vehicle(2, VehicleType::VEH_TRAIN);
         if taken {
-            NAMES.with_borrow_mut(|names| names[2] = b"Flying Scotsman".to_vec());
+            set_name(2, b"Flying Scotsman");
         }
         // The group command runs nested, as from the rebuild's command.
         crate::command::openttd_rust_command_enter();
         super::order_backup_restore(rebuilt, 9, s);
         crate::command::openttd_rust_command_leave();
 
-        assert_eq!(NAMES.with_borrow(|names| names[1].clone()), expected);
-        assert_eq!(RENAMED.get(), Some((1, 50)));
+        // SAFETY: The rebuilt vehicle's live name.
+        assert_eq!(unsafe { rebuilt.name().bytes() }, expected);
         // SAFETY: As above.
         assert_eq!(unsafe { (*consist(rebuilt)).service_interval }, 150);
         assert_eq!(backups.live(), []);

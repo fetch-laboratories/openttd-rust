@@ -947,24 +947,9 @@ mod bodies {
         extern "C" fn current_company() -> u8 {
             LOCAL.base()
         }
-        /// `Train::GetIfValid`: the fixture's train for its index, otherwise null.
-        extern "C" fn train_if_valid(index: u32) -> *mut () {
-            if index == VEHICLE_ID.base() {
-                TRAIN.get().cast()
-            } else {
-                std::ptr::null_mut()
-            }
-        }
-        /// The shell is the record itself.
-        extern "C" fn record_from_shell(
-            shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
-        ) -> *mut crate::vehicle_base::VehicleRecord {
-            shell.cast()
-        }
         /// The fixture's train, `AM_REALISTIC`, and the command tables over it.
         struct Command {
             f: Fixture,
-            rail: &'static crate::vehicle_transactions::rail::Services,
             common: &'static crate::vehicle_transactions::CommonServices,
         }
         impl Command {
@@ -1033,6 +1018,24 @@ mod bodies {
                         ..crate::test_tables::COMPANY
                     }));
                 COMPANY.with(|c| c.set(company));
+                // The vehicle pool: the fixture's train at its index, and no other vehicle.
+                let pool = Box::leak(Box::new(crate::test_kit::TestPool::<
+                    VehicleID,
+                    crate::vehicle_base::VehicleRecord,
+                    std::ffi::c_void,
+                >::new(32)));
+                pool.insert(
+                    crate::pool::PoolId::index(VEHICLE_ID),
+                    f.record.cast(),
+                    f.record,
+                );
+                let orders = Box::leak(Box::new(crate::orders::Leaves {
+                    scheduler: Box::leak(Box::new(crate::vehicle::scheduler::SchedulerServices {
+                        pool: pool.descriptor_slot(),
+                        ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+                    })),
+                    ..crate::test_tables::ORDERS
+                }));
                 let common = Box::leak(Box::new(crate::vehicle_transactions::CommonServices {
                     base: Box::leak(Box::new(crate::vehicle_transactions::TransactionServices {
                         commands: Box::leak(Box::new(crate::services::CommandServices {
@@ -1043,28 +1046,16 @@ mod bodies {
                         cost: costs,
                         ..crate::test_tables::VEHICLE_TRANSACTION
                     })),
-                    vehicles: Box::leak(Box::new(crate::vehicle::VehicleServices {
-                        record_from_shell,
-                        ..VEHICLE
-                    })),
+                    orders,
                     ..crate::test_tables::VEHICLE_COMMON
-                }));
-                let rail = Box::leak(Box::new(crate::vehicle_transactions::rail::Services {
-                    train_if_valid,
-                    new_wagon: crate::test_tables::unreachable2,
-                    new_engine: crate::test_tables::unreachable2,
-                    new_rear: crate::test_tables::unreachable1,
-                    company_dirty: crate::test_tables::unreachable0,
-                    depot_changed: crate::test_tables::unreachable1,
                 }));
                 COSTS.with(|c| c.borrow_mut().clear());
                 FAILED.set(false);
                 crate::window_func::testing::take();
-                Self { f, rail, common }
+                Self { f, common }
             }
             fn context(&self, flags: DoCommandFlags) -> CommandContext<'static> {
                 CommandContext {
-                    rail: self.rail,
                     common: self.common,
                     out: std::ptr::dangling_mut(),
                     flags,

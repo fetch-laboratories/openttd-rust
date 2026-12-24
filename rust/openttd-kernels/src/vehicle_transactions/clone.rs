@@ -455,14 +455,9 @@ unsafe fn cmd_clone_vehicle(
             return invalid;
         }
         /* Now clone the vehicle's name, if it has one. */
-        if (b.name)(v_front.shell().cast()).size != 0 {
+        if v_front.name().size != 0 {
             unsafe {
-                super::clone_name::clone_name(
-                    c,
-                    s.parse_suffix,
-                    v_front.shell().cast(),
-                    w_front.shell().cast(),
-                );
+                super::clone_name::clone_name(c, s.parse_suffix, v_front, w_front);
             };
         }
         /* Since we can't estimate the cost of cloning a vehicle accurately we must

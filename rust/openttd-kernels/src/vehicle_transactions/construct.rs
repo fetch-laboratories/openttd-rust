@@ -1,9 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Road vehicle and aircraft construction: original `CmdBuildRoadVehicle` and
-//! `CmdBuildAircraft`. Native leaves allocate shells and store fields; Rust owns
+//! `CmdBuildAircraft`. Native leaves allocate shells; Rust owns
 //! the checks, RNG draws, articulated assembly, capacities, caches and chain.
 #![allow(clippy::many_single_char_names)]
-use super::{articulated, build, vehicle_ref};
+use super::{articulated, build};
 use crate::aircraft::AircraftSubType;
 use crate::airport::AirportMovementStates;
 use crate::base_station_base::Station;
@@ -12,23 +12,22 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::engine::Lifecycle;
 use crate::engine_type::{AircraftSubTypeBits, EngineID};
-use crate::services::CommandCost;
+use crate::services::{ByteSpan, CommandCost};
 use crate::services_assert::native_assert;
 use crate::station_type::StationID;
 use crate::table::strings::STR_ERROR_DEPOT_WRONG_DEPOT_TYPE;
-use crate::tile_type::TileIndex;
+use crate::tile_type::{TILE_SIZE, TileIndex};
+use crate::vehicle::VehicleRef;
 use crate::vehicle_base::{VehState, VehStates};
 use crate::vehicle_type::VehicleType;
-use std::ptr;
 
 const HRS_ROTOR_STOPPED: u8 = 0;
 
 #[repr(C)]
 pub struct Services {
     pub articulated: &'static articulated::Services,
-    pub new_road: extern "C" fn(u32) -> *mut (),
-    pub new_aircraft: extern "C" fn() -> *mut (),
-    pub aircraft_place: extern "C" fn(*mut (), *mut (), u32),
+    pub new_road: extern "C" fn(u32) -> VehicleRef,
+    pub new_aircraft: extern "C" fn() -> VehicleRef,
 }
 /// Arguments of `CmdBuildRoadVehicle`.
 #[derive(Clone, Copy)]
@@ -47,7 +46,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     out: *mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdBuildRoadVehicle,
-) -> *mut () {
+) -> Option<VehicleRef> {
     let CmdBuildRoadVehicle { tile, e } = cmd;
     let k = s.construct;
     let a = k.articulated;
@@ -61,17 +60,16 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
             .powered_roadtypes();
     if !crate::map_func::World::new(b.shared).has_tile_any_road_type(tile, powered_roadtypes) {
         (b.cost.error)(out, STR_ERROR_DEPOT_WRONG_DEPOT_TYPE.base());
-        return ptr::null_mut();
+        return None;
     }
     (b.cost.zero)(out);
     if !flags.test(DoCommandFlag::Execute) {
-        return ptr::null_mut();
+        return None;
     }
     crate::witness::hit(crate::witness::VT_ROAD);
     let company = CompanyID::from_base((b.shared.current_company)());
     // The native allocation clears gcache.first_engine: needs to be set before first callback.
-    let shell = (k.new_road)(tile.base());
-    let v = unsafe { vehicle_ref(shell, r.common.vehicles) };
+    let v = (k.new_road)(tile.base());
     unsafe {
         crate::road::set_state(
             v.road(),
@@ -98,7 +96,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     v.set_date_of_last_service(crate::timer_game_common::economy_date());
     v.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
     v.set_build_year(crate::timer_game_common::calendar_year());
-    (r.common.vehicles.write_sprite_seq)(v, crate::sprites::SPR_IMG_QUERY);
+    v.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
     v.set_random_bits(b.shared.random() as u16);
     v.set_subtype(crate::ground_vehicle::set_front_engine(v.subtype()));
     let road = v.road();
@@ -144,7 +142,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     }
     a.position(v);
     unsafe { articulated::check_consistency_of_articulated_vehicle(a, v) };
-    shell
+    Some(v)
 }
 
 /// Arguments of `CmdBuildAircraft`.
@@ -166,7 +164,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     out: *mut CommandCost,
     flags: DoCommandFlags,
     cmd: CmdBuildAircraft,
-) -> *mut () {
+) -> Option<VehicleRef> {
     let CmdBuildAircraft { tile, e } = cmd;
     let k = s.construct;
     let a = k.articulated;
@@ -181,7 +179,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         crate::newgrf_airport::runtime(),
     ) {
         crate::command_func::cmd_error(crate::services::Cost(out, b.cost));
-        return ptr::null_mut();
+        return None;
     }
     let airports = crate::newgrf_airport::runtime();
     let (airport, spec) = crate::station_base::AirportHangars::of_station(st, airports);
@@ -191,15 +189,41 @@ pub(crate) unsafe fn cmd_build_aircraft(
     let tile = airport.get_hangar_tile(airport.get_hangar_num(tile, r#as), r#as);
     (b.cost.zero)(out);
     if !flags.test(DoCommandFlag::Execute) {
-        return ptr::null_mut();
+        return None;
     }
     crate::witness::hit(crate::witness::VT_AIRCRAFT);
     let company = CompanyID::from_base((b.shared.current_company)());
-    let v_shell = (k.new_aircraft)(); // aircraft
-    let u_shell = (k.new_aircraft)(); // shadow
-    let v = unsafe { vehicle_ref(v_shell, c.vehicles) };
-    let u = unsafe { vehicle_ref(u_shell, c.vehicles) };
-    (k.aircraft_place)(v_shell, u_shell, tile.base());
+    let v = (k.new_aircraft)(); // aircraft
+    let u = (k.new_aircraft)(); // shadow
+
+    v.set_direction(crate::direction_type::Direction::DIR_SE);
+
+    u.set_owner(company);
+    v.set_owner(company);
+
+    v.set_tile(tile);
+    let map = crate::map_func::World::new(b.shared).dimensions;
+    let x = (map.tile_x(tile) * TILE_SIZE + 5) as i32;
+    let y = (map.tile_y(tile) * TILE_SIZE + 3) as i32;
+    u.set_x_pos(x);
+    v.set_x_pos(x);
+    u.set_y_pos(y);
+    v.set_y_pos(y);
+
+    u.set_z_pos(crate::movement::get_slope_pixel_z(b.shared, x, y, false));
+    v.set_z_pos(u.z_pos() + 1);
+
+    v.set_vehstatus(
+        VehStates::from_element(VehState::Hidden)
+            .with(VehStates::from_element(VehState::Stopped))
+            .with(VehStates::from_element(VehState::DefaultPalette)),
+    );
+    u.set_vehstatus(
+        VehStates::from_element(VehState::Hidden)
+            .with(VehStates::from_element(VehState::Unclickable))
+            .with(VehStates::from_element(VehState::Shadow)),
+    );
+
     let engine = crate::vehicle::EngineRef::of(e);
     let avi = engine.aircraft_veh_info();
     v.set_spritenum(avi.image_index());
@@ -214,7 +238,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         u.set_cargo_type(mail);
         u.set_cargo_cap(u16::from(avi.mail_capacity()));
     }
-    (b.clear_name)(v_shell);
+    v.set_name(ByteSpan::EMPTY);
     v.set_last_station_visited(StationID::Invalid);
     v.set_last_loading_station(StationID::Invalid);
     v.set_engine_type(engine.index());
@@ -250,8 +274,8 @@ pub(crate) unsafe fn cmd_build_aircraft(
     let year = crate::timer_game_common::calendar_year();
     v.set_build_year(year);
     u.set_build_year(year);
-    (c.vehicles.write_sprite_seq)(v, crate::sprites::SPR_IMG_QUERY);
-    (c.vehicles.write_sprite_seq)(u, crate::sprites::SPR_IMG_QUERY);
+    v.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
+    u.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
     v.set_random_bits(b.shared.random() as u16);
     u.set_random_bits(b.shared.random() as u16);
     if engine
@@ -278,8 +302,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     /* Aircraft with 3 vehicles (chopper)? */
     if subtype == AircraftSubType::AIR_HELICOPTER.to_underlying() {
         crate::witness::hit(crate::witness::VT_ROTOR);
-        let w_shell = (k.new_aircraft)();
-        let w = unsafe { vehicle_ref(w_shell, c.vehicles) };
+        let w = (k.new_aircraft)();
         w.set_engine_type(v.engine_type());
         w.set_direction(crate::direction_type::Direction::DIR_N);
         w.set_owner(company);
@@ -292,7 +315,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         );
         w.set_spritenum(0xFF);
         w.set_subtype(AircraftSubType::AIR_ROTOR.to_underlying());
-        (c.vehicles.write_sprite_seq)(w, crate::sprites::SPR_ROTOR_STOPPED);
+        w.set_sprite_seq(crate::sprites::SPR_ROTOR_STOPPED);
         w.set_random_bits(b.shared.random() as u16);
         let hw = crate::aircraft::Vehicle::of(w);
         /* Use rotor's air.state to store the rotor animation frame */
@@ -302,13 +325,13 @@ pub(crate) unsafe fn cmd_build_aircraft(
         unsafe { crate::vehicle_base::set_next(u.0.as_ptr(), w.0.as_ptr()) };
         a.position(w);
     }
-    v_shell
+    Some(v)
 }
 
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleConstructServices" ["probe"] => Services {
         articulated, new_road,
-        new_aircraft, aircraft_place,
+        new_aircraft,
     };
 }

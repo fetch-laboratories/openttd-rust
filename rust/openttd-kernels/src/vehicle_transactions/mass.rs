@@ -7,6 +7,7 @@ use crate::economy_type::ExpensesType;
 use crate::network_type::ClientID;
 use crate::services::{CommandCost, Cost};
 use crate::tile_type::TileIndex;
+use crate::vehicle::VehicleRef;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
 
@@ -24,7 +25,7 @@ pub struct ListId {
 pub struct Services {
     pub common: &'static CommonServices,
     pub selection: &'static SelectionServices,
-    pub send: extern "C" fn(*mut CommandCost, *mut (), u16, u8),
+    pub send: extern "C" fn(*mut CommandCost, VehicleRef, u16, u8),
 }
 impl ListId {
     /// The typed identifier.
@@ -387,7 +388,7 @@ unsafe fn send_one(
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     };
-    (s.send)(cost, v.shell().cast(), flags.base(), depot_cmd.base());
+    (s.send)(cost, v, flags.base(), depot_cmd.base());
 }
 /// `SendAllVehiclesToDepot`: send all vehicles of type to depots.
 unsafe fn send_all_vehicles_to_depot(

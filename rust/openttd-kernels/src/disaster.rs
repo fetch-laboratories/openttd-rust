@@ -451,13 +451,13 @@ static _disaster_images: [&[SpriteID; 8]; 15] = [
 ];
 
 /// `DisasterVehicle::UpdateImage`.
-fn update_image(t: &Tables<'_>, v: DisasterVehicle) {
+fn update_image(v: DisasterVehicle) {
     let mut img = v.image_override();
     if img == 0 {
         img = _disaster_images[usize::from(v.v.subtype())]
             [usize::from(v.v.direction().to_underlying())];
     }
-    (t.vehicles.write_sprite_seq)(v.v, img);
+    v.v.set_sprite_seq(img);
 }
 
 /// Construct the disaster vehicle (`DisasterVehicle::DisasterVehicle`): `x` and `y` are the
@@ -520,7 +520,7 @@ fn disaster_vehicle_new(
     this.set_image_override(0);
     this.set_state(0);
 
-    update_image(t, this);
+    update_image(this);
     t.update_position_and_viewport(v, &world);
     this
 }
@@ -539,7 +539,7 @@ fn update_position(t: &Tables<'_>, this: DisasterVehicle, x: i32, y: i32, z: i32
     v.set_z_pos(z);
     v.set_tile(world.dimensions.tile_virt_xy(x as u32, y as u32));
 
-    update_image(t, this);
+    update_image(this);
     t.update_position_and_viewport(v, &world);
 
     if let Some(u) = this.next() {
@@ -557,7 +557,7 @@ fn update_position(t: &Tables<'_>, this: DisasterVehicle, x: i32, y: i32, z: i32
         u.v.set_z_pos(t.get_slope_pixel_z(safe_x, safe_y));
         u.v.set_direction(v.direction());
 
-        update_image(t, u);
+        update_image(u);
         t.update_position_and_viewport(u.v, &world);
 
         if let Some(u) = u.next() {
@@ -1061,11 +1061,11 @@ fn disaster_tick_helicopter_rotors(t: &Tables<'_>, v: DisasterVehicle) -> bool {
 
     // `++cur_image` and the wrap store into `seq[0].sprite` with no call between, as one
     // store.
-    let mut cur_image = (t.vehicles.first_sprite)(v.v).wrapping_add(1);
+    let mut cur_image = v.v.first_sprite().wrapping_add(1);
     if cur_image > SPR_ROTOR_MOVING_3 {
         cur_image = SPR_ROTOR_MOVING_1;
     }
-    (t.vehicles.write_first_sprite)(v.v, cur_image);
+    v.v.set_first_sprite(cur_image);
 
     t.update_position_and_viewport(v.v, &t.world());
 

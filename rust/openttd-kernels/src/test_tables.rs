@@ -169,7 +169,6 @@ pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::Vehi
     can_allocate: unreachable1,
     destroy: unreachable1,
     engine_pool: std::ptr::null(),
-    first_sprite: unreachable1,
     length_changed: unreachable1,
     maintenance: ptr::null(),
     newgrf: unreachable0,
@@ -182,8 +181,6 @@ pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::Vehi
     show_newgrf_vehicle_error: unreachable5,
     update_delta: unreachable1,
     visits: unreachable0,
-    write_first_sprite: unreachable2,
-    write_sprite_seq: unreachable2,
 };
 
 /// `crate::road::Leaves` with every callback unreachable.
@@ -393,7 +390,6 @@ pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices {
     read_train_on_res: unreachable1,
     write_train_on_res: unreachable2,
     assertions: false,
-    handle: unreachable1,
     rail90: unreachable3,
     blocking: unreachable2,
     has_pbs: unreachable2,
@@ -646,7 +642,6 @@ pub(crate) const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =
         change_vehicle_news: unreachable2,
         change_vehicle_view_window: unreachable2,
         change_vehicle_viewports: unreachable2,
-        copy_vehicle_config_and_statistics: unreachable2,
         get_best_fitting_sub_type: unreachable3,
         invalidate_autoreplace_window: unreachable2,
     };
@@ -1219,7 +1214,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         flip_airport_closed: unreachable1,
         distant_join: unreachable0,
         rail_association: ptr::null(),
-        last_train: unreachable1,
         train: ptr::null(),
         custom_rail_index: unreachable1,
         make_rail_station: unreachable6,
@@ -1381,9 +1375,6 @@ pub(crate) const VEHICLE_TRANSACTION: crate::vehicle_transactions::TransactionSe
         commands: &COMMANDS,
         cost: &COMMAND_COSTS,
         groups: &FLEET_GROUPS,
-        name: unreachable1,
-        clear_name: unreachable1,
-        set_name: unreachable2,
         interval_clamp: unreachable2,
         max_name: 0,
     };

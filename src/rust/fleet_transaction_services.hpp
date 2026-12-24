@@ -17,7 +17,6 @@
 static void FleetTransaction_change_vehicle_news(uint32_t from_index, uint32_t to_index) noexcept { ChangeVehicleNews(VehicleID(from_index), VehicleID(to_index)); }
 static void FleetTransaction_change_vehicle_view_window(uint32_t from_index, uint32_t to_index) noexcept { ChangeVehicleViewWindow(VehicleID(from_index), VehicleID(to_index)); }
 static void FleetTransaction_change_vehicle_viewports(uint32_t from_index, uint32_t to_index) noexcept { ChangeVehicleViewports(VehicleID(from_index), VehicleID(to_index)); }
-static void FleetTransaction_copy_vehicle_config_and_statistics(OpenTTDVehicle *v, OpenTTDVehicle *src) noexcept { VehicleOf(v)->CopyVehicleConfigAndStatistics(VehicleOf(src)); }
 static uint8_t FleetTransaction_get_best_fitting_sub_type(OpenTTDVehicle *v_from, OpenTTDVehicle *v_for, uint8_t dest_cargo_type) noexcept { return GetBestFittingSubType(VehicleOf(v_from), VehicleOf(v_for), CargoType(dest_cargo_type)); }
 static void FleetTransaction_invalidate_autoreplace_window(uint16_t e, uint16_t id_g) noexcept { InvalidateAutoreplaceWindow(EngineID(e), GroupID(id_g)); }
 static const OpenTTDFleetTransactionServices _fleet_transaction_services{
@@ -28,7 +27,6 @@ static const OpenTTDFleetTransactionServices _fleet_transaction_services{
 	.change_vehicle_news = FleetTransaction_change_vehicle_news,
 	.change_vehicle_view_window = FleetTransaction_change_vehicle_view_window,
 	.change_vehicle_viewports = FleetTransaction_change_vehicle_viewports,
-	.copy_vehicle_config_and_statistics = FleetTransaction_copy_vehicle_config_and_statistics,
 	.get_best_fitting_sub_type = FleetTransaction_get_best_fitting_sub_type,
 	.invalidate_autoreplace_window = FleetTransaction_invalidate_autoreplace_window,
 };

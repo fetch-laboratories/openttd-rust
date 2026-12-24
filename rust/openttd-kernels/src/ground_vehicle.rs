@@ -45,6 +45,13 @@ pub(crate) fn set_front_engine(mut subtype: u8) -> u8 {
         GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying(),
     )
 }
+/// `SetArticulatedPart`: set a vehicle to be an articulated part.
+pub(crate) fn set_articulated_part(mut subtype: u8) -> u8 {
+    set_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.to_underlying(),
+    )
+}
 /// `ClearFrontEngine`: remove the front engine state.
 pub(crate) fn clear_front_engine(mut subtype: u8) -> u8 {
     clr_bit8(

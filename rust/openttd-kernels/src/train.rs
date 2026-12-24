@@ -320,10 +320,6 @@ impl Handle {
     pub(crate) fn is_engine(self) -> bool {
         crate::ground_vehicle::is_engine(self.vehicle().subtype())
     }
-    /// The native shell of this train part.
-    pub(crate) fn shell(self) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
-        VehicleRef::shell_from_record(self.record)
-    }
 
     /// `Train::flags`.
     pub(crate) fn flags(self) -> VehicleRailFlags {
@@ -1971,7 +1967,6 @@ pub(crate) struct CmdForceTrainProceed {
 /// the cost output and the execution flags.
 #[derive(Clone, Copy)]
 pub(crate) struct CommandContext<'a> {
-    pub(crate) rail: &'a crate::vehicle_transactions::rail::Services,
     pub(crate) common: &'a crate::vehicle_transactions::CommonServices,
     pub(crate) out: *mut crate::services::CommandCost,
     pub(crate) flags: crate::command_type::DoCommandFlags,
@@ -1980,11 +1975,7 @@ pub(crate) struct CommandContext<'a> {
 impl CommandContext<'_> {
     /// `Train::GetIfValid(veh_id)`.
     fn train_get_if_valid(&self, veh_id: VehicleID) -> Handle {
-        let shell = (self.rail.train_if_valid)(veh_id.base());
-        if shell.is_null() {
-            return Handle::NONE;
-        }
-        Handle::from_record((self.common.vehicles.record_from_shell)(shell.cast()))
+        get_if_valid(veh_id, self.common.orders)
     }
     /// `return CMD_ERROR`.
     fn cmd_error(&self) {
@@ -4226,6 +4217,12 @@ pub(crate) fn get_vehicle_trackdir(leaves: &Leaves, services: &Services, v: Hand
     Game::new(leaves, services).get_vehicle_trackdir(v)
 }
 /// `MarkTrainAsStuck`, for Rust callers outside a train entry.
+/// `Train::GetIfValid(index)`: the train at `index`, or [`Handle::NONE`].
+pub(crate) fn get_if_valid(index: VehicleID, s: &crate::orders::Leaves) -> Handle {
+    crate::orders::vehicle_get_if_valid(index, s)
+        .filter(|v| v.r#type() == VehicleType::VEH_TRAIN)
+        .map_or(Handle::NONE, Handle::from_vehicle)
+}
 pub(crate) fn mark_train_as_stuck(leaves: &Leaves, services: &Services, v: Handle) {
     Game::new(leaves, services).mark_train_as_stuck(v);
 }
@@ -4434,7 +4431,6 @@ pub(crate) fn cmd_reverse_train_direction(
 ) {
     Game::new(leaves, services).cmd_reverse_train_direction(
         &CommandContext {
-            rail: build.rail,
             common: build.refit.common,
             out,
             flags,
@@ -4464,7 +4460,6 @@ pub unsafe extern "C" fn openttd_rust_train_force_proceed(
 ) {
     entry_game!(leaves, services).cmd_force_train_proceed(
         &CommandContext {
-            rail: build.rail,
             common: build.refit.common,
             out,
             flags: crate::command_type::DoCommandFlags::from_base(flags),

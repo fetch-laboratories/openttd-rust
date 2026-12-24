@@ -1446,12 +1446,6 @@ mod tests {
     use std::cell::Cell;
     use std::ffi::c_void;
 
-    extern "C" fn resolve_record(
-        shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
-    ) -> *mut crate::vehicle_base::VehicleRecord {
-        // SAFETY: Test handles retain their exclusive stack Mock for each query.
-        unsafe { &raw mut *(*shell.cast::<Mock>()).record }
-    }
     /// A train record, which the test leaks, with a log of the recording services.
     struct Mock {
         record: &'static mut crate::vehicle_base::VehicleRecord,
@@ -1528,7 +1522,7 @@ mod tests {
     }
     unsafe fn mock<'a>(h: Handle) -> &'a mut Mock {
         // SAFETY: Every test installs this handle to its live exclusive stack mock.
-        unsafe { &mut *h.vehicle().shell().cast::<Mock>() }
+        unsafe { &mut *(*h.record).shell.cast::<Mock>() }
     }
 
     // A PBS service has no vehicle argument; each test thread names its line here.
@@ -1655,10 +1649,7 @@ mod tests {
                     ..PBS
                 },
                 movement: MOVEMENT,
-                vehicle: VehicleServices {
-                    record_from_shell: resolve_record,
-                    ..VEHICLE
-                },
+                vehicle: VEHICLE,
                 train: TRAIN_LEAVES,
                 base: (0..4096)
                     .map(|_| BaseTileLayout {
@@ -2015,12 +2006,12 @@ mod tests {
     }
 
     unsafe extern "C" fn invalidate_vehicle_order(
-        shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
+        v: *mut crate::vehicle_base::VehicleRecord,
         data: i32,
     ) {
         // SAFETY: Test handles retain their exclusive stack Mock for each query.
         unsafe {
-            (*shell.cast::<Mock>())
+            mock(Handle::from_record(v))
                 .log
                 .push(("invalidate", 0, u8::try_from(data).unwrap()));
         }

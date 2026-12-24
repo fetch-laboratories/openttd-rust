@@ -252,13 +252,6 @@ impl GroupServices {
     }
 }
 
-/// The record of a live native vehicle shell, for callers that hold shells.
-#[expect(unsafe_code, reason = "wraps a live vehicle shell record")]
-pub(crate) fn record(w: &GroupServices, v: *mut ()) -> VehicleRef {
-    // SAFETY: Every caller passes a live shell of the serialized game state.
-    unsafe { VehicleRef::from_shell(v.cast(), w.vehicles) }
-}
-
 /// `Vehicle::Iterate()`.
 fn vehicles(w: &GroupServices) -> impl Iterator<Item = VehicleRef> + '_ {
     crate::vehicle_base::vehicles(w.shared())
@@ -1737,25 +1730,25 @@ pub extern "C" fn openttd_rust_fleet_engine_count(
 pub extern "C" fn openttd_rust_fleet_update_children() {
     update_group_children();
 }
-/// `GroupStatistics::CountVehicle` of the vehicle shell `v`.
+/// `GroupStatistics::CountVehicle` of the vehicle `v`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_count_vehicle(
     w: &'static GroupServices,
-    v: *mut (),
+    v: VehicleRef,
     delta: i32,
 ) {
-    count_vehicle(w, record(w, v), delta);
+    count_vehicle(w, v, delta);
 }
-/// `GroupStatistics::CountEngine` of the vehicle shell `v`.
+/// `GroupStatistics::CountEngine` of the vehicle `v`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_count_engine(
     w: &'static GroupServices,
-    v: *mut (),
+    v: VehicleRef,
     delta: i32,
 ) {
-    count_engine(w, record(w, v), delta);
+    count_engine(w, v, delta);
 }
 /// `GroupStatistics::UpdateAfterLoad`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

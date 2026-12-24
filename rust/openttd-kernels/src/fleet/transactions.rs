@@ -77,9 +77,6 @@ pub struct Services {
     pub(crate) change_vehicle_view_window: extern "C" fn(u32, u32),
     /// `ChangeVehicleViewports(from_index, to_index)` (`window.cpp`).
     pub(crate) change_vehicle_viewports: extern "C" fn(u32, u32),
-    /// `this->CopyVehicleConfigAndStatistics(src)`, which writes members the C++ shell stores
-    /// and calls `ReleaseUnitNumber`.
-    pub(crate) copy_vehicle_config_and_statistics: extern "C" fn(VehicleRef, VehicleRef),
     /// `GetBestFittingSubType(v_from, v_for, dest_cargo_type)` (`vehicle_gui.cpp`).
     pub(crate) get_best_fitting_sub_type: extern "C" fn(VehicleRef, VehicleRef, CargoType) -> u8,
     /// `InvalidateAutoreplaceWindow(e, id_g)` (`autoreplace_gui.cpp`).
@@ -118,7 +115,7 @@ impl Services {
         // SAFETY: The module's table contract.
         unsafe { &*(self.company().engines)() }
     }
-    /// The vehicle resolver table, for `Vehicle::index` and `cargo_type`.
+    /// The vehicle resolver table, for the cargo storage and engine tables.
     fn newgrf(&self) -> &'static crate::newgrf_vehicle::Services {
         self.vehicles.newgrf()
     }
@@ -924,7 +921,7 @@ fn copy_head_specific_things(
     /* Last do those things which do never fail (resp. we do not care about), but which are not undo-able */
     if cost.succeeded() && old_head != new_head && flags.test(DoCommandFlag::Execute) {
         /* Copy other things which cannot be copied by a command and which shall not stay reset from the build vehicle command */
-        (w.copy_vehicle_config_and_statistics)(new_head, old_head);
+        new_head.copy_vehicle_config_and_statistics(old_head, base.shared);
         add_profit_last_year(groups, new_head);
 
         /* Switch vehicle windows/news to the new vehicle, so they are not closed/deleted when the old vehicle is sold */
@@ -1822,7 +1819,6 @@ crate::abi::layouts! {
         change_vehicle_news,
         change_vehicle_view_window,
         change_vehicle_viewports,
-        copy_vehicle_config_and_statistics,
         get_best_fitting_sub_type,
         invalidate_autoreplace_window,
     };

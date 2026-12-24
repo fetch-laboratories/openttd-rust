@@ -48,7 +48,7 @@ use crate::vehicle_func::VEHICLE_PROFIT_MIN_AGE;
 use crate::vehicle_type::VehicleType;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
-use crate::{fleet, newgrf_vehicle, services};
+use crate::{fleet, services};
 
 /// The maintenance services: the tables the bodies reach, `Vehicle::MarkDirty`, and the
 /// accessor slots of members still stored in the C++ shell. Each slot passes the member's base
@@ -844,6 +844,7 @@ mod tests {
     use crate::company_identity::Services as Companies;
     use crate::engine::Lifecycle;
     use crate::group_type::GroupID;
+    use crate::newgrf_vehicle;
     use crate::news_func::testing::{Effect as News, Param, encoded};
     use crate::orders::Order;
     use crate::test_tables::{

@@ -106,6 +106,7 @@ use crate::tilearea::TileArea;
 use crate::town::TownCouncilAttitudes;
 use crate::track_func::reverse_trackdir;
 use crate::track_type::{Track, TrackBits};
+use crate::train::Handle;
 use crate::vehicle_type::VehicleType;
 use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water_map::{LockPart, WaterClass};
@@ -279,8 +280,6 @@ pub struct CommandServicesTable {
     pub flip_airport_closed: extern "C" fn(*mut BaseStation),
     pub distant_join: extern "C" fn() -> bool,
     pub rail_association: *const crate::station_association::Services,
-    pub last_train:
-        unsafe extern "C" fn(*mut crate::services::Train) -> *mut crate::services::Train,
     pub train: *const crate::train::Leaves,
     pub custom_rail_index: extern "C" fn(u32) -> u32,
     pub make_rail_station: extern "C" fn(u32, u8, u16, u8, u8, u8),
@@ -409,7 +408,7 @@ struct RailStationLandCheck<'a> {
     /// The rail type to check for (overbuilding rail stations over rail).
     rt: RailType,
     /// List of trains with PBS reservations on the tiles.
-    affected_vehicles: &'a mut Vec<*mut crate::services::Train>,
+    affected_vehicles: &'a mut Vec<Handle>,
     /// Station class.
     spec_class: StationClassID,
     /// Index into the station class.
@@ -428,7 +427,7 @@ struct RailOverbuild<'a> {
     rt: RailType,
     invalid_dirs: DiagDirections,
     flags: DoCommandFlags,
-    affected_vehicles: &'a mut Vec<*mut crate::services::Train>,
+    affected_vehicles: &'a mut Vec<Handle>,
 }
 
 /// `CalculateRailStationCost`'s arguments.
@@ -445,7 +444,7 @@ struct RailStationCost<'a> {
     /// The rail type to check for (overbuilding rail stations over rail).
     rt: RailType,
     /// List of trains with PBS reservations on the tiles.
-    affected_vehicles: &'a mut Vec<*mut crate::services::Train>,
+    affected_vehicles: &'a mut Vec<Handle>,
     /// Station class.
     spec_class: StationClassID,
     /// Index into the station class.
@@ -1587,40 +1586,30 @@ impl Ctx<'_> {
     }
     /// `FreeTrainReservation`: clear platform reservation during station
     /// building/removing.
-    fn free_train_reservation(&self, v: *mut crate::services::Train) {
-        crate::train_reservation::free_train_track_reservation(
-            &self.reservation(),
-            crate::pbs::Pbs::acquire(self.shared).handle(v),
-        );
+    fn free_train_reservation(&self, v: Handle) {
+        crate::train_reservation::free_train_track_reservation(&self.reservation(), v);
         self.set_platform_reservation_at(v, false, false);
-        let v = unsafe { (self.s.last_train)(v) };
+        let v = v.last();
         self.set_platform_reservation_at(v, true, false);
     }
     /// `RestoreTrainReservation`: restore platform reservation during station
     /// building/removing.
-    fn restore_train_reservation(&self, v: *mut crate::services::Train) {
+    fn restore_train_reservation(&self, v: Handle) {
         self.set_platform_reservation_at(v, false, true);
-        crate::train_reservation::try_path_reserve(
-            &self.reservation(),
-            crate::pbs::Pbs::acquire(self.shared).handle(v),
-            true,
-            true,
-        );
-        let v = unsafe { (self.s.last_train)(v) };
+        crate::train_reservation::try_path_reserve(&self.reservation(), v, true, true);
+        let v = v.last();
         self.set_platform_reservation_at(v, true, true);
     }
     /// `if (IsRailStationTile(v->tile)) SetRailStationPlatformReservation(v->tile,
     /// TrackdirToExitdir(td), b)`, with `td` the vehicle trackdir, reversed when
     /// `reverse`.
-    fn set_platform_reservation_at(&self, v: *mut crate::services::Train, reverse: bool, b: bool) {
-        let handle = crate::pbs::Pbs::acquire(self.shared).handle(v);
-        // The reached platform update always supplies a live train shell.
-        let vehicle = handle.vehicle();
+    fn set_platform_reservation_at(&self, v: Handle, reverse: bool, b: bool) {
+        // The reached platform update always supplies a live train.
+        let vehicle = v.vehicle();
         let tile = vehicle.tile();
         if self.is_rail_station_tile(tile) {
             // SAFETY: The immutable train table outlives every synchronous entry.
-            let td =
-                crate::train::get_vehicle_trackdir(unsafe { &*self.s.train }, self.shared, handle);
+            let td = crate::train::get_vehicle_trackdir(unsafe { &*self.s.train }, self.shared, v);
             let td = if reverse { reverse_trackdir(td) } else { td };
             crate::pbs::Pbs::acquire(self.shared).set_rail_station_platform_reservation(
                 tile,
@@ -1676,7 +1665,7 @@ impl Ctx<'_> {
         tile_cur: TileIndex,
         track: Track,
         flags: DoCommandFlags,
-        affected_vehicles: &mut Vec<*mut crate::services::Train>,
+        affected_vehicles: &mut Vec<Handle>,
     ) {
         /* Check for trains having a reservation for this tile. */
         if has_bit(
@@ -1685,11 +1674,9 @@ impl Ctx<'_> {
                 .to_underlying(),
             track.to_underlying(),
         ) {
-            let v = crate::pbs::Pbs::acquire(self.shared)
-                .get_train_for_reservation(tile_cur, track)
-                .shell()
-                .cast::<crate::services::Train>();
-            if !v.is_null() {
+            let v =
+                crate::pbs::Pbs::acquire(self.shared).get_train_for_reservation(tile_cur, track);
+            if !v.record.is_null() {
                 affected_vehicles.push(v);
             }
         }
@@ -2262,18 +2249,15 @@ impl Ctx<'_> {
                 let position = u32::from(i) * u32::from(plat_len) + u32::from(j);
                 if self.is_rail_station_tile(tile) && self.has_station_reservation(tile) {
                     /* Check for trains having a reservation for this tile. */
-                    let v = crate::pbs::Pbs::acquire(self.shared)
-                        .get_train_for_reservation(
-                            tile,
-                            crate::track_func::axis_to_track(
-                                crate::direction_type::Axis::from_underlying(
-                                    self.get_rail_station_axis(tile).to_underlying(),
-                                ),
+                    let v = crate::pbs::Pbs::acquire(self.shared).get_train_for_reservation(
+                        tile,
+                        crate::track_func::axis_to_track(
+                            crate::direction_type::Axis::from_underlying(
+                                self.get_rail_station_axis(tile).to_underlying(),
                             ),
-                        )
-                        .shell()
-                        .cast::<crate::services::Train>();
-                    if !v.is_null() {
+                        ),
+                    );
+                    if !v.record.is_null() {
                         affected_vehicles.push(v);
                         self.free_train_reservation(v);
                     }
@@ -2492,7 +2476,7 @@ impl Ctx<'_> {
         st: *mut BaseStation,
         tile: TileIndex,
         keep_rail: bool,
-    ) -> *mut crate::services::Train {
+    ) -> Handle {
         // Resolve at the first original access; the raw pointer retains no Rust borrow.
         let mut infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
         /* read variables before the station tile is removed */
@@ -2501,13 +2485,10 @@ impl Ctx<'_> {
         let track = world.get_rail_station_track(tile);
         let owner = world.owner(tile);
         let rt = world.get_rail_type(tile);
-        let mut v = std::ptr::null_mut();
+        let mut v = Handle::NONE;
         if self.has_station_reservation(tile) {
-            v = crate::pbs::Pbs::acquire(self.shared)
-                .get_train_for_reservation(tile, track)
-                .shell()
-                .cast::<crate::services::Train>();
-            if !v.is_null() {
+            v = crate::pbs::Pbs::acquire(self.shared).get_train_for_reservation(tile, track);
+            if !v.record.is_null() {
                 self.free_train_reservation(v);
             }
         }
@@ -2627,7 +2608,7 @@ impl Ctx<'_> {
             }
             let v = self.remove_rail_station_tile(st, tile, keep_rail);
             crate::container_func::include(&mut affected_stations, &st);
-            if !v.is_null() {
+            if !v.record.is_null() {
                 self.restore_train_reservation(v);
             }
         }
@@ -6257,7 +6238,6 @@ crate::abi::layouts! {
         flip_airport_closed,
         distant_join,
         rail_association,
-        last_train,
         train,
         custom_rail_index,
         make_rail_station,

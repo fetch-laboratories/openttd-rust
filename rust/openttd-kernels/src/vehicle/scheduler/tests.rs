@@ -368,7 +368,7 @@ mod pool {
         static GROWTH: Cell<usize> = const { Cell::new(usize::MAX) };
         static STEPS: RefCell<Vec<Step>> = const { RefCell::new(Vec::new()) };
         /// What an effect's sprite read does: the visit's script.
-        static SPRITE: Cell<fn(VehicleRef)> = const { Cell::new(lifetime_visit) };
+        static VISIT: Cell<fn(VehicleRef)> = const { Cell::new(lifetime_visit) };
         /// What an effect's viewport update, its procedure's last service call, does.
         static VIEWPORT: Cell<fn(VehicleRef)> = const { Cell::new(|_| {}) };
         /// Whether `delete v` of an expired effect deletes it.
@@ -631,13 +631,10 @@ mod pool {
     extern "C" fn resolver() -> *const newgrf_vehicle::Services {
         &newgrf_vehicle::TEST_TABLE
     }
-    /// `BreakdownSmokeTick`'s sprite read: the test's script for the visit. It returns a
-    /// sprite other than the animation's last.
-    extern "C" fn first_sprite(vehicle: VehicleRef) -> u32 {
-        SPRITE.get()(vehicle);
-        0
-    }
+    /// `BreakdownSmokeTick`'s viewport update, which runs before the effect's expiry: the
+    /// test's script for the visit, then its script for the update.
     extern "C" fn viewport(vehicle: VehicleRef) {
+        VISIT.get()(vehicle);
         VIEWPORT.get()(vehicle);
     }
     /// `delete v` of an expired effect.
@@ -670,10 +667,8 @@ mod pool {
     const VEHICLES: VehicleServices = VehicleServices {
         base_viewport: viewport,
         destroy: destroy_effect,
-        first_sprite,
         newgrf: resolver,
         record_from_shell,
-        write_first_sprite: crate::test_tables::noop2,
         ..VEHICLE
     };
     #[expect(unsafe_code, reason = "reads Shell::index of a live shell")]
@@ -923,7 +918,7 @@ mod pool {
         );
         STATION_POOL.set(stations);
         STEPS.with(|s| s.borrow_mut().clear());
-        SPRITE.set(ordered_visit);
+        VISIT.set(ordered_visit);
         framerate::take();
         framerate::observe(Some(record_framerate_and_countdown));
         run_ticks();
@@ -1004,7 +999,7 @@ mod pool {
         GROWTH.set(usize::MAX);
         GROWN_VISITS.set(0);
         SURVIVORS.set(0);
-        SPRITE.set(growing_visit);
+        VISIT.set(growing_visit);
         VIEWPORT.set(retyping_viewport);
         run_ticks();
         assert_eq!(
@@ -1065,7 +1060,7 @@ mod pool {
             );
         };
         STEPS.with(|s| s.borrow_mut().clear());
-        SPRITE.set(ordered_visit);
+        VISIT.set(ordered_visit);
         framerate::take();
         FAILURES.store(0, Ordering::Relaxed);
         framerate::observe(Some(record_framerate_and_count));
@@ -1128,7 +1123,7 @@ mod pool {
         }
         let _pool = new_pool();
         new_vehicle(0);
-        SPRITE.set(deleting_survivor_visit);
+        VISIT.set(deleting_survivor_visit);
         run_ticks();
     }
 
@@ -1145,7 +1140,7 @@ mod pool {
         }
         // Whether the effect expires, whether its `delete v` deletes it, and the failures.
         let ticks = [(false, true, 0), (true, true, 0), (true, false, 1)];
-        SPRITE.set(|_| {});
+        VISIT.set(|_| {});
         for (expires, deletes, failures) in ticks {
             let _pool = new_pool();
             new_vehicle(0);

@@ -238,7 +238,6 @@ public:
 	inline uint16_t GetServiceInterval() const { return this->record->consist->service_interval; }
 	inline void SetServiceInterval(uint16_t interval) { this->record->consist->service_interval = interval; }
 
-	void CopyConsistPropertiesFrom(const Vehicle *src);
 	void ResetDepotUnbunching();
 
 	mutable MutableSpriteCache sprite_cache{}; ///< Cache of sprites and values related to recalculating them, see #MutableSpriteCache
@@ -629,28 +628,6 @@ public:
 
 
 	void ReleaseUnitNumber();
-
-	/**
-	 * Copy certain configurations and statistics of a vehicle after successful autoreplace/renew
-	 * The function shall copy everything that cannot be copied by a command (like orders / group etc),
-	 * and that shall not be reset for the new vehicle.
-	 * @param src The old vehicle
-	 */
-	inline void CopyVehicleConfigAndStatistics(Vehicle *src)
-	{
-		this->CopyConsistPropertiesFrom(src);
-
-		this->ReleaseUnitNumber();
-		this->Record().unitnumber = src->Record().unitnumber;
-
-		this->GetCurrentOrder() = src->GetCurrentOrder();
-		this->StoreDestTile(src->GetDestTile());
-
-		this->SetProfitThisYear(src->GetProfitThisYear());
-		this->SetProfitLastYear(src->GetProfitLastYear());
-
-		src->Record().unitnumber = 0;
-	}
 
 
 	bool HandleBreakdown();

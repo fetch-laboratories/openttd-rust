@@ -1313,19 +1313,18 @@ pub(crate) unsafe fn cmd_build_ship(
     out: *mut crate::services::CommandCost,
     flags: crate::command_type::DoCommandFlags,
     cmd: CmdBuildShip,
-) -> *mut () {
+) -> Option<VehicleRef> {
     let CmdBuildShip { tile, e } = cmd;
     let refit = s.refit;
     let base = refit.common.base;
-    let mut shell = std::ptr::null_mut();
+    let mut built = None;
     let tile = World::new(base.shared).get_ship_depot_north_tile(tile);
     if flags.test(DoCommandFlag::Execute) {
         let engine = crate::vehicle::EngineRef::of(e);
         let svi = engine.ship_veh_info();
 
-        shell = (s.new_ship)();
-        // SAFETY: The new shell's record.
-        let v = Ship::of(unsafe { VehicleRef::from_shell(shell.cast(), refit.common.vehicles) });
+        let v = Ship::of((s.new_ship)());
+        built = Some(v.v);
         let tables = Tables::new(refit.ship, base.shared);
         crate::witness::hit(crate::witness::SHIP_BUILD);
 
@@ -1377,7 +1376,7 @@ pub(crate) unsafe fn cmd_build_ship(
         v.v.set_date_of_last_service(crate::timer_game_common::economy_date());
         v.v.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
         v.v.set_build_year(crate::timer_game_common::calendar_year());
-        (tables.vs.write_sprite_seq)(v.v, crate::sprites::SPR_IMG_QUERY);
+        v.v.set_sprite_seq(crate::sprites::SPR_IMG_QUERY);
         v.v.set_random_bits(base.shared.random() as u16);
 
         v.v.set_acceleration(svi.acceleration());
@@ -1406,7 +1405,7 @@ pub(crate) unsafe fn cmd_build_ship(
     }
 
     (base.cost.zero)(out);
-    shell
+    built
 }
 
 /// `Ship::FindClosestDepot` on a live ship record, for the Rust dispatch of the virtual.

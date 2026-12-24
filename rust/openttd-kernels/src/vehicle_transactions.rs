@@ -54,9 +54,6 @@ pub struct TransactionServices {
     pub commands: &'static CommandServices,
     pub cost: &'static CommandCostServices,
     pub groups: &'static GroupServices,
-    pub name: extern "C" fn(*mut ()) -> ByteSpan,
-    pub clear_name: extern "C" fn(*mut ()),
-    pub set_name: extern "C" fn(*mut (), ByteSpan),
     pub interval_clamp: extern "C" fn(i32, bool) -> u16,
     pub max_name: usize,
 }
@@ -69,7 +66,7 @@ pub(crate) unsafe fn unique_name(s: &TransactionServices, name: ByteSpan) -> boo
     let mut from = 0_u32;
     while let Some(v) = (s.shared.vehicle_next)(from) {
         from = v.index().base().wrapping_add(1);
-        let current = (s.name)(v.shell().cast());
+        let current = v.name();
         if current.size != 0 && current.same_bytes(name) {
             return false;
         }
@@ -77,27 +74,26 @@ pub(crate) unsafe fn unique_name(s: &TransactionServices, name: ByteSpan) -> boo
     true
 }
 /// `Vehicle::GetIfValid`, `IsPrimaryVehicle` and `CheckOwnership(v->owner)`:
-/// resolve once, preserving the original primary check before ownership. A
-/// non-null shell comes with its record's handle.
+/// resolve once, preserving the original primary check before ownership.
 unsafe fn owned_primary(
     s: &TransactionServices,
     cost: *mut CommandCost,
     id: VehicleID,
-) -> (*mut (), CompanyID, Option<VehicleRef>) {
+) -> Option<(VehicleRef, CompanyID)> {
     let Some(handle) = crate::orders::vehicle_get_if_valid(id, s.groups.vehicles.orders()) else {
         crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
-        return (std::ptr::null_mut(), CompanyID::from_base(0), None);
+        return None;
     };
     if !handle.is_primary_vehicle() {
         crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
-        return (std::ptr::null_mut(), CompanyID::from_base(0), None);
+        return None;
     }
     let owner = handle.owner();
     unsafe { s.commands.ownership(cost, owner, TileIndex::from_base(0)) };
     if !(s.cost.success)(cost) {
-        return (std::ptr::null_mut(), CompanyID::from_base(0), None);
+        return None;
     }
-    (handle.shell().cast(), owner, Some(handle))
+    Some((handle, owner))
 }
 /// `CmdRenameVehicle`'s arguments.
 #[derive(Clone, Copy)]
@@ -118,8 +114,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
     flags: DoCommandFlags,
     cmd: CmdRenameVehicle,
 ) {
-    // `owned_primary` returns the record exactly when the vehicle is owned and primary.
-    let (v, _, Some(handle)) = (unsafe { owned_primary(s, cost, cmd.veh_id) }) else {
+    let Some((v, _)) = (unsafe { owned_primary(s, cost, cmd.veh_id) }) else {
         return;
     };
     let text = cmd.text;
@@ -133,16 +128,8 @@ pub(crate) unsafe fn cmd_rename_vehicle(
         }
     }
     if flags.test(DoCommandFlag::Execute) {
-        if reset {
-            (s.clear_name)(v);
-        } else {
-            (s.set_name)(v, text);
-        }
-        invalidate_window_classes_data(
-            get_window_class_for_vehicle_type(handle.r#type()),
-            1,
-            false,
-        );
+        v.set_name(if reset { ByteSpan::EMPTY } else { text });
+        invalidate_window_classes_data(get_window_class_for_vehicle_type(v.r#type()), 1, false);
         (s.shared.screen_dirty)();
     }
     (s.cost.zero)(cost);
@@ -198,7 +185,7 @@ pub(crate) unsafe fn cmd_change_service_int(
         is_custom,
         mut is_percent,
     } = cmd;
-    let (_, owner, Some(handle)) = (unsafe { owned_primary(s, cost, veh_id) }) else {
+    let Some((handle, owner)) = (unsafe { owned_primary(s, cost, veh_id) }) else {
         return;
     };
     // The original resolves the company once, after ownership succeeds.
@@ -257,7 +244,7 @@ pub struct SelectionServices {
     /// The shared table, whose map descriptor the depot tile walk hashes with.
     pub shared: &'static Services,
     pub list_clear: extern "C" fn(*mut ()),
-    pub list_push: extern "C" fn(*mut (), *mut ()),
+    pub list_push: extern "C" fn(*mut (), VehicleRef),
 }
 
 /// `GetVehicleSet`: calculates the set of vehicles that will be affected by a
@@ -294,16 +281,15 @@ fn vehicle_set(v: VehicleRef, mut num_vehicles: u8, mut emit: impl FnMut(Vehicle
 }
 /// # Safety
 /// A live vehicle and native selection set, with a synchronous include callback.
-/// The callback may allocate the native set but cannot mutate vehicle shells.
+/// The callback may allocate the native set but cannot mutate vehicles.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_selection_set(
-    s: &SelectionServices,
-    v: *mut (),
+    v: VehicleRef,
     count: u8,
     set: *mut (),
     include: extern "C" fn(*mut (), u32),
 ) {
-    vehicle_set(unsafe { vehicle_ref(v, s.vehicles) }, count, |id| {
+    vehicle_set(v, count, |id| {
         include(set, id.base());
     });
 }
@@ -388,7 +374,7 @@ unsafe fn build_depot_vehicle_list(
             !wagons.is_null(),
             individual_wagons,
             |v, wagon| {
-                (s.list_push)(if wagon { wagons } else { engines }, v.shell().cast());
+                (s.list_push)(if wagon { wagons } else { engines }, v);
             },
         );
     };
@@ -506,7 +492,7 @@ unsafe fn generate_vehicle_sort_list(
 ) -> bool {
     (s.list_clear)(list);
     generate_list(s, *vli, |v| {
-        (s.list_push)(list, v.shell().cast());
+        (s.list_push)(list, v);
     })
 }
 /// # Safety
@@ -540,14 +526,6 @@ pub struct CommonServices {
     pub transactions: &'static crate::fleet::transactions::Services,
     pub vehicles: &'static crate::vehicle::VehicleServices,
     pub orders: &'static crate::orders::Leaves,
-}
-/// # Safety
-/// `v` denotes a live shell, established by the caller's source preconditions.
-unsafe fn vehicle_ref(
-    v: *mut (),
-    services: &crate::vehicle::VehicleServices,
-) -> crate::vehicle::VehicleRef {
-    unsafe { crate::vehicle::VehicleRef::from_shell(v.cast(), services) }
 }
 /// `CmdSellVehicle`'s arguments.
 #[derive(Clone, Copy)]
@@ -609,7 +587,7 @@ pub(crate) unsafe fn cmd_sell_vehicle(
                 cost,
                 flags,
                 rail::CmdSellRailWagon {
-                    t: v.shell().cast(),
+                    t: v,
                     sell_chain,
                     backup_order,
                     user: client_id,
@@ -661,8 +639,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         evaluate_startstop_cb = true;
     }
     let b = s.base;
-    let (_, _, handle) = unsafe { owned_primary(b, cost, veh_id) };
-    let Some(handle) = handle else {
+    let Some((handle, _)) = (unsafe { owned_primary(b, cost, veh_id) }) else {
         return;
     };
     let status = (handle).vehstatus();
@@ -837,7 +814,7 @@ crate::abi::layouts! {
         groups, transactions, vehicles, links, shared, list_clear, list_push,
     };
     "OpenTTDVehicleTransactionServices" ["probe"] => TransactionServices {
-        shared, commands, cost, groups, name, clear_name, set_name,
+        shared, commands, cost, groups,
         interval_clamp, max_name,
     };
 }

@@ -2,7 +2,7 @@
 //! Deferred refit computation and commit. Active frames are owned by their stack
 //! transaction; only cleared inactive frames remain in process-wide scratch.
 #![allow(clippy::too_many_lines, clippy::many_single_char_names)]
-use super::{CommonServices, SelectionServices, vehicle_set};
+use super::{CommonServices, vehicle_set};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_func::get_price;
@@ -49,7 +49,6 @@ crate::abi::service_table! {
         pub common: &'static CommonServices = &crate::test_tables::VEHICLE_COMMON,
         pub road: &'static crate::road::Leaves = &crate::test_tables::ROAD_LEAVES,
         pub road_ground: &'static crate::vehicle::GroundServices = &crate::test_tables::ROAD_GROUND,
-        pub selection: &'static SelectionServices = &crate::test_tables::VEHICLE_SELECTION,
         pub ship: &'static crate::ship_control::Leaves = &crate::test_tables::SHIP_LEAVES,
         pub train: &'static crate::train::Leaves = &crate::test_tables::TRAIN_LEAVES,
     }
@@ -445,7 +444,6 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return Capacity::default();
     };
-    let v: *mut () = record.shell().cast();
     /* Don't allow disasters and sparks and such to be refitted.
      * We cannot check for IsPrimaryVehicle as autoreplace also refits in free wagon chains. */
     let kind = record.r#type();
@@ -454,7 +452,6 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         return Capacity::default();
     }
     let front_handle = record.first();
-    let front: *mut () = front_handle.shell().cast();
     unsafe {
         b.commands
             .ownership(cost, front_handle.owner(), TileIndex::from_base(0));
@@ -466,7 +463,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     let free_wagon = kind == VehicleType::VEH_TRAIN
         && crate::ground_vehicle::is_free_wagon(front_handle.subtype());
     /* Don't allow shadows and such to be refitted. */
-    if v != front && matches!(kind, VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT) {
+    if record != front_handle && matches!(kind, VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT) {
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return Capacity::default();
     }
