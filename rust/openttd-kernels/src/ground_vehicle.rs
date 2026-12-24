@@ -1758,9 +1758,9 @@ mod tests {
                 DISPLAY_MAX_SPEED.set(max_speed);
                 GroundVehicle::<Fixed>::power_changed(s, chain[0], Owner::of(chain[0]));
                 // SAFETY: The test's live record.
+                let cached = unsafe { (*(*chain[0].0.as_ptr()).ground).cache.cached_air_drag };
                 assert_eq!(
-                    unsafe { (*(*chain[0].0.as_ptr()).ground).cache.cached_air_drag },
-                    drag,
+                    cached, drag,
                     "{parts} parts, property {property}, speed {max_speed}"
                 );
             }

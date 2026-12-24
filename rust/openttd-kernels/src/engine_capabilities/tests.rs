@@ -9,6 +9,7 @@ use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, Spr
 use crate::test_kit::{TestEngines, leak};
 use std::cell::Cell;
 
+#[cfg(test)] // `tools/ffi-bool-returns.py` reads this file without its parent.
 mod capacity;
 
 /// Carry the original native capability fixture's observations across reader retirement.
