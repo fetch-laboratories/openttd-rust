@@ -60,6 +60,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import probe
+from validation_execution import workers
 
 import migration
 
@@ -617,10 +618,6 @@ def clang_pass(
         len(checked),
         len(fork),
     )
-
-
-def workers() -> int:
-    return max(2, (os.cpu_count() or 2) - round(os.getloadavg()[0]))
 
 
 @contextmanager
