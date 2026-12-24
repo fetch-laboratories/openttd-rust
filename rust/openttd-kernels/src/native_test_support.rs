@@ -1004,6 +1004,10 @@ pub unsafe extern "C" fn openttd_test_grf_text_wrapper_list(
 }
 
 /// `new Town(tile)`, for the consoles and Catch2 tests.
+#[expect(
+    unsafe_code,
+    reason = "the export and the process-lifetime shared table"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_town_new(
     shared: *const crate::services::Services,
@@ -1019,6 +1023,7 @@ pub unsafe extern "C" fn openttd_test_town_new(
 }
 
 /// `t->GetOrCreateCargoSupplied(cargo)`, for the consoles and Catch2 tests.
+#[expect(unsafe_code, reason = "the export and the fixture's live town")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_town_supplied_entry(
     t: *mut crate::town::Town,

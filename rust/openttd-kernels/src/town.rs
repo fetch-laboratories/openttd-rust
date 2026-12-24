@@ -697,6 +697,10 @@ pub(crate) fn authority_distance(s: &Services) -> u8 {
 /// Return the maximum noise level the town will tolerate.
 /// # Safety
 /// `t` is a live town.
+#[expect(
+    unsafe_code,
+    reason = "field loads of the live town and the settings array"
+)]
 pub(crate) unsafe fn max_town_noise(s: &Services, t: *const Town) -> u16 {
     // SAFETY: The caller's contract; one field-sized load.
     let population = unsafe { population(t) };

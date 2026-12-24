@@ -75,6 +75,7 @@ fn industry_part_of_subsidy(index: IndustryID) -> PartsOfSubsidy {
     unsafe { (*INDUSTRY_POOL.get(index)).part_of_subsidy }
 }
 /// `Town::Get(index)->cache.part_of_subsidy`.
+#[expect(unsafe_code, reason = "one field-sized load of the live town")]
 fn town_part_of_subsidy(index: TownID) -> PartsOfSubsidy {
     // SAFETY: A live town; one field-sized read.
     unsafe { (*TOWN_POOL.get(index)).cache.part_of_subsidy }

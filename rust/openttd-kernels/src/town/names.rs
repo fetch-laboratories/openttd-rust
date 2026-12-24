@@ -88,6 +88,10 @@ pub(super) unsafe fn is_unique_town_name(name: ByteSpan) -> bool {
     })
 }
 /// `townname.cpp::GetTownName`: the town name for the given parameters and parts.
+#[expect(
+    unsafe_code,
+    reason = "reads the town-name list under the game-state mutex"
+)]
 fn get_town_name(params: &TownNameParams, townnameparts: u32) -> Vec<u8> {
     if params.grfid == 0 {
         return observed!(get_string(
@@ -110,6 +114,7 @@ fn get_town_name(params: &TownNameParams, townnameparts: u32) -> Vec<u8> {
 /// `townname.cpp::GetTownName`: the generated name of the given town.
 /// # Safety
 /// `t` is a live town.
+#[expect(unsafe_code, reason = "field loads of the live town")]
 pub(super) unsafe fn get_town_name_of(t: *const Town) -> Vec<u8> {
     // SAFETY: The caller's contract; the borrow ends before the generator runs.
     let (params, townnameparts) = unsafe { (TownNameParams::from_town(&*t), (*t).townnameparts) };
