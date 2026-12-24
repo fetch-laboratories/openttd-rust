@@ -736,6 +736,7 @@ class SimulateSelectionTests(unittest.TestCase):
     def test_the_candidate_configure_passes_its_debug_level(self) -> None:
         """The reference keeps CMake's default whatever the mode."""
         import types
+        from typing import cast
 
         cases = (
             ("candidate", False, "-g1"),
@@ -747,9 +748,12 @@ class SimulateSelectionTests(unittest.TestCase):
             os.environ.pop("GITHUB_ACTIONS", None)
             for name, instruction_mode, level in cases:
                 with self.subTest(name, instruction_mode=instruction_mode):
-                    execution = types.SimpleNamespace(
-                        args=types.SimpleNamespace(action="build"),
-                        instruction_mode=instruction_mode,
+                    execution = cast(
+                        migration.Execution,
+                        types.SimpleNamespace(
+                            args=types.SimpleNamespace(action="build"),
+                            instruction_mode=instruction_mode,
+                        ),
                     )
                     command = migration.configure_command(
                         execution, name, Path("/b"), ["-G", "Ninja"]
