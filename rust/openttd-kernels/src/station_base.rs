@@ -857,7 +857,7 @@ pub unsafe extern "C" fn openttd_rust_station_airport_get_hangar_num(
     // SAFETY: As `openttd_rust_station_airport_get_hangar_tile`.
     airport.get_hangar_num(TileIndex::from_base(tile), unsafe { &*spec })
 }
-/// `st->airport.GetNumHangars()`, for C++'s scripts.
+/// `st->airport.GetNumHangars()`, for the kept `vehicle-record-fixture.hpp` (#634).
 ///
 /// # Safety
 /// As [`openttd_rust_station_airport_get_spec`].
