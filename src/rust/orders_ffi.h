@@ -43,7 +43,6 @@ static_assert(sizeof(OrderStorage) == sizeof(OpenTTDOrder) && alignof(OrderStora
 inline OpenTTDOrder &OrderStorage::Get() noexcept { return *std::launder(reinterpret_cast<OpenTTDOrder *>(this->bytes)); }
 #include "abi-record-order_list.h"
 struct OldOrderSaveLoadItem;
-struct OpenTTDOrdersClosest { uint32_t tile; uint16_t destination; uint8_t reverse, found; };
 struct OpenTTDOrdersLeaves;
 struct OpenTTDVehicle;
 extern "C" {

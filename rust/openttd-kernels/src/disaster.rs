@@ -1740,7 +1740,7 @@ fn reset_disaster_delay(t: &Tables<'_>) {
 /// # Safety
 /// Every link of `s` the call reaches stays valid for the call, as [`Tables::new`] requires,
 /// and access is serialized: the game passes its process-lifetime table under the
-/// game-state mutex, and the native probe its own tables in a serialized call.
+/// game-state mutex.
 #[allow(unsafe_code)]
 pub(crate) unsafe fn economy_disaster_daily(s: *const Services) {
     // SAFETY: As this function's contract.
@@ -1824,21 +1824,6 @@ pub(crate) fn disaster_delay_storage() -> *mut u16 {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_disaster_delay() -> *mut u16 {
     disaster_delay_storage()
-}
-
-// The C++ shell's entries. SAFETY for each: every link of the table the call reaches stays
-// valid for the call, as `Tables::new` requires, access is serialized, and `v` is a live
-// disaster vehicle record. The game passes its process-lifetime table under the game-state
-// mutex; the native probe passes its own tables in serialized calls.
-
-/// `DisasterVehicle::Tick` for the kept native fixture
-/// `tools/migration/windows-abi/disaster.inc`, through the scheduler's entry; it leaves with
-/// that fixture.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_disaster_tick_abi(s: *const Services, v: VehicleRef) -> u8 {
-    // SAFETY: As the entries' contract.
-    u8::from(scheduler_tick(unsafe { &*s }, v))
 }
 
 crate::abi::layouts! {

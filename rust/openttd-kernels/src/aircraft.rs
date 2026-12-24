@@ -3208,13 +3208,6 @@ pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
     )
 }
 
-/// [`get_running_cost`] for `Aircraft::GetRunningCost`.
-#[allow(unsafe_code)] // Export attribute only.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_aircraft_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
-    get_running_cost(vs, v)
-}
-
 /// `UpdateAircraftCache`, for Rust callers.
 /// # Safety
 /// `leaves` is the live immutable table and `v` a live aircraft.
@@ -3252,16 +3245,6 @@ pub(crate) unsafe fn invalidate_target(leaves: *const Leaves, station: StationID
         w.station_removed(station);
     });
 }
-/// `AircraftEventHandler`, for the native test entry.
-/// # Safety
-/// As `update_aircraft_cache`.
-#[cfg(feature = "native-test-support")]
-pub(crate) unsafe fn event(leaves: *const Leaves, id: Vehicle, pass: bool) -> bool {
-    crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
-    with_world!(leaves, |w| {
-        w.aircraft_event_handler(id, u32::from(pass))
-    })
-}
 
 /* The exports below share one contract.
  * # Safety
@@ -3273,15 +3256,6 @@ pub(crate) unsafe fn event(leaves: *const Leaves, id: Vehicle, pass: bool) -> bo
 /// returns before it counts an entry.
 pub(crate) fn tick(leaves: &Leaves, id: Vehicle) -> bool {
     with_world!(leaves, |w| { w.tick(id) })
-}
-/// `Aircraft::Tick` for the kept native fixture `tools/migration/windows-abi/aircraft.inc`; it
-/// leaves with that fixture.
-/// # Safety
-/// See the shared export contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_tick_abi(leaves: *const Leaves, id: Vehicle) -> u8 {
-    // SAFETY: As the shared export contract.
-    u8::from(tick(unsafe { &*leaves }, id))
 }
 /// `Aircraft::OnNewCalendarDay`, for the scheduler's dispatch over a live aircraft.
 pub(crate) fn on_new_calendar_day(leaves: &Leaves, id: Vehicle) {
@@ -3296,20 +3270,6 @@ pub(crate) fn on_new_economy_day(leaves: &Leaves, id: Vehicle) {
     with_world!(leaves, |w| {
         w.on_new_economy_day(id);
     });
-}
-/// `SetAircraftPosition`.
-/// # Safety
-/// See the shared export contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_position(
-    leaves: *const Leaves,
-    id: Vehicle,
-    x: i32,
-    y: i32,
-    z: i32,
-) {
-    // SAFETY: As this function's contract.
-    set_aircraft_position(unsafe { &*leaves }, id, x, y, z);
 }
 /// `SetAircraftPosition`, for the Rust callers.
 pub(crate) fn set_aircraft_position(leaves: &Leaves, id: Vehicle, x: i32, y: i32, z: i32) {
@@ -3352,7 +3312,7 @@ pub(crate) fn get_aircraft_flight_level_bounds(
 /// # Safety
 /// `flags` addresses a live, initialized and writable flags byte that nothing else reads or
 /// writes during the call. In the game it is the `flags` member of `v`'s aircraft or disaster
-/// owner; the native ABI probe supplies a byte of its own.
+/// owner.
 pub(crate) unsafe fn get_aircraft_flight_level(
     leaves: &Leaves,
     v: VehicleRef,
@@ -3366,34 +3326,6 @@ pub(crate) unsafe fn get_aircraft_flight_level(
     with_world!(leaves, |w| {
         w.get_aircraft_flight_level(v, flags, takeoff)
     })
-}
-/// `GetAircraftFlightLevelBounds`, for C++ callers.
-/// # Safety
-/// See the shared export contract; each non-null bound is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_flight_bounds(
-    leaves: *const Leaves,
-    id: Vehicle,
-    min: *mut i32,
-    max: *mut i32,
-) {
-    // SAFETY: The caller supplies the live table and null or writable bounds.
-    unsafe {
-        get_aircraft_flight_level_bounds(&*leaves, id.base(), min.as_mut(), max.as_mut());
-    }
-}
-/// `GetAircraftFlightLevel`, for C++ callers.
-/// # Safety
-/// See the shared export contract; `flags` is as [`get_aircraft_flight_level`] requires.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_flight_level(
-    leaves: *const Leaves,
-    id: Vehicle,
-    flags: *mut u8,
-    takeoff: bool,
-) -> i32 {
-    // SAFETY: The caller supplies the live table and a flags byte as the callee requires.
-    unsafe { get_aircraft_flight_level(&*leaves, id.base(), flags, takeoff) }
 }
 /// `HandleMissingAircraftOrders`: handle the missing orders of an aircraft, for the Rust
 /// callers.

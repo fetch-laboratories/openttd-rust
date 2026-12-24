@@ -24,13 +24,6 @@
 
 #include "../../safeguards.h"
 
-/* static */ bool ScriptGroup::IsValidGroup(GroupID group_id)
-{
-	EnforceDeityOrCompanyModeValid(false);
-	const Group *g = _group_pool.GetIfValid(group_id.base());
-	return g != nullptr && g->owner == ScriptObject::GetCompany();
-}
-
 /* static */ GroupID ScriptGroup::CreateGroup(ScriptVehicle::VehicleType vehicle_type, GroupID parent_group_id)
 {
 	EnforceCompanyModeValid(GROUP_INVALID);

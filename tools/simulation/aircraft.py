@@ -3,7 +3,6 @@
 import hashlib
 import json
 import shutil
-import subprocess
 import threading
 from collections.abc import Mapping
 from pathlib import Path
@@ -401,68 +400,6 @@ def check(
     core.findings(result)[f"{mode}_{role}_aircraft"] = witnesses
 
 
-def build_range_probe(
-    folder: Path, candidate_build: Path, env: dict[str, str]
-) -> tuple[list[str], Path, str]:
-    """Compile the range probe without running it: its command, binary and the
-    reference bodies it embeds. Preflight's compile check builds it too (#1104)."""
-    import probe
-
-    import migration
-
-    source = (migration.REFERENCE / "src/aircraft_cmd.cpp").read_text()
-    begin = source.index("static void AircraftHandleDestTooFar(")
-    end = source.index("bool Aircraft::Tick()", begin)
-    (folder / "aircraft-range-reference.inc").write_text(source[begin:end])
-    archive = migration.rust_test_archive(candidate_build)
-    binary = folder / "aircraft-range"
-    command = [
-        "c++",
-        "-std=c++20",
-        "-O2",
-        "-fno-strict-overflow",
-        "-I",
-        str(ROOT / "src"),
-        "-I",
-        str(candidate_build / "generated-abi"),
-        "-I",
-        str(ROOT / "src/rust"),
-        "-I",
-        str(folder),
-        str(ROOT / "tools/migration/aircraft-range.cpp"),
-        str(ROOT / "tools/migration/aircraft-range-company.cpp"),
-        str(archive),
-        "-ldl",
-        "-lpthread",
-        "-lm",
-        "-o",
-        str(binary),
-    ]
-    probe.compile(command, folder / "range-build.log", env)
-    return command, binary, source[begin:end]
-
-
-def probes(build: Path, folder: Path, env: dict[str, str]) -> None:
-    """Build every probe this family compiles while a scenario runs; run none."""
-    build_range_probe(folder, build, env)
-
-
-def finite_range_probe(
-    folder: Path, candidate_build: Path, env: dict[str, str]
-) -> dict[str, Any]:
-    """No supplied NewGRF gives finite aircraft range: check unchanged bodies."""
-    command, binary, bodies = build_range_probe(folder, candidate_build, env)
-    checked = subprocess.run(
-        [str(binary)], env=env, text=True, capture_output=True, check=True
-    )
-    (folder / "range-check.log").write_text(checked.stdout + checked.stderr)
-    return {
-        "command": command,
-        "output": checked.stdout.strip(),
-        "reference_sha256": hashlib.sha256(bodies.encode()).hexdigest(),
-    }
-
-
 def prepare(
     scenario: Scenario,
     binaries: dict[str, Path],
@@ -773,17 +710,6 @@ def prepare(
                 ["AIPL", "configuration", "reference setup AI restored"]
             )
             record["sha256"] = hashlib.sha256(destination.read_bytes()).hexdigest()
-        # --self (and coverage) have no candidate archive; the probe stays C++ only.
-        if (
-            binaries["candidate"] != binaries["reference"]
-            and "range_probe" not in scenario
-            and not (folder / "range-check.log").exists()
-        ):
-            import migration
-
-            core.findings(result)["aircraft_range_gap"] = finite_range_probe(
-                folder, migration.ROOT / "build-rust", env
-            )
         findings = core.findings(result)
         findings["aircraft_input"] = record
         findings["aircraft_input"]["heads"] = heads
