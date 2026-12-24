@@ -35,16 +35,6 @@ inline bool IsDepotTypeTile(Tile tile, TransportType type)
 }
 
 /**
- * Is the given tile a tile with a depot on it?
- * @param tile the tile to check
- * @return true if and only if there is a depot on the tile.
- */
-inline bool IsDepotTile(Tile tile)
-{
-	return IsRailDepotTile(tile) || IsRoadDepotTile(tile) || IsShipDepotTile(tile) || IsHangarTile(tile);
-}
-
-/**
  * Get the index of which depot is attached to the tile.
  * @param t the tile
  * @pre IsRailDepotTile(t) || IsRoadDepotTile(t) || IsShipDepotTile(t)

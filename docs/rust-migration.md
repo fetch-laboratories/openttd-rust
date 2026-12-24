@@ -106,4 +106,6 @@ Quick runs all except `port-metrics.py`; baselines only shrink.
 | `orphan-exports.py` | Unused exports/declarations/functions (`--help`). |
 | `port-metrics.py` | Line counts/retirement (`.local/growth-inputs` cache). |
 
+`growth-ratchet.py` and `code-standards-inventory.py --compare` keep what they read from a commit's tree in `.local/commit-results` for every worktree (`commit_cache.py`): a changed commit, tool source or parser version is read again.
+
 No checker catches copied header helpers/constants. Report `rust_code` vs `rust_text` separately; line metrics never claim behavioral completion.

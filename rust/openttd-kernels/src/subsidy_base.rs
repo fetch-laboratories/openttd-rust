@@ -113,7 +113,7 @@ pub extern "C" fn openttd_rust_subsidy_pool() -> *mut PoolCore {
     SUBSIDY_POOL.core()
 }
 
-/// `delete s`, for the conversion of old subsidies in `AfterLoadGame`.
+/// `delete s`, for the native fixtures.
 ///
 /// # Safety
 /// `s` is a live item of the pool, not read after, and no reference to it is held.

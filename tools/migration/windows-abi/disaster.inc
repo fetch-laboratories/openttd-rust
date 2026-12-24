@@ -78,7 +78,7 @@ static void Disasters()
 	disasters = true;
 	Industry *const coal_mine = openttd_test_industry_new_at(7, 0);
 	CHECK(coal_mine->index.base() == 7 && coal_mine->type == 0 && coal_mine->location.tile.base() == 0);
-	coal_mine->town = openttd_rust_town_new_at(3);
+	coal_mine->town = openttd_test_town_new_at(3);
 	CHECK(coal_mine->town != nullptr);
 	/* The target's type 0 can cause subsidence; Rust reads the spec record. */
 	openttd_rust_industry_specs()[0].behaviour = IndustryBehaviours{IndustryBehaviour::CanSubsidence};

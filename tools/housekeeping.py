@@ -14,6 +14,7 @@ that directory is deleted, never the checkout or its staged or uncommitted files
 """
 
 import argparse
+import contextlib
 import errno
 import fcntl
 import json
@@ -60,6 +61,8 @@ BUILD = "build-rust"
 PROFILES = "root-profile-"
 # Keep the newest expanded Rust dumps under .local/growth-inputs (#1285).
 GROWTH_KEEP_RS = 2
+# Keep the most recently used results and locks under .local/commit-results (#1371).
+COMMIT_RESULTS_KEEP = 200
 # Keep the newest pre-push log dirs under .local/preflight (#1285).
 PREFLIGHT_KEEP_PUSH = 20
 PR_LIST_LIMIT = 1000
@@ -916,6 +919,23 @@ def plan_growth_inputs(entry: Path, now: float) -> list[Item]:
     return items
 
 
+def plan_commit_results(entry: Path, now: float) -> list[Item]:
+    """Prune the longest unused results, locks and leftovers of commit_cache.py."""
+    files: list[tuple[float, Path]] = []
+    for child in entry.iterdir():
+        with contextlib.suppress(OSError):
+            info = child.lstat()
+            if stat.S_ISREG(info.st_mode):
+                files.append((info.st_mtime, child))
+    files.sort(reverse=True)
+    reason = f"commit result; unused {RUNNING_SECONDS // 3600} hours"
+    return [Item(entry, False, "commit result cache")] + [
+        Item(path, True, reason)
+        for used, path in files[COMMIT_RESULTS_KEEP:]
+        if now - used >= RUNNING_SECONDS
+    ]
+
+
 def plan_preflight(entry: Path, now: float) -> list[Item]:
     """Prune stale push-* log dirs under .local/preflight; keep records and caches."""
     pushes: list[tuple[float, Path]] = []
@@ -993,6 +1013,8 @@ def _plan_local_entry(
             return _plan_output_entry(entry, local, now, keep, references)
         if name == "growth-inputs":
             return plan_growth_inputs(entry, now)
+        if name == "commit-results":
+            return plan_commit_results(entry, now)
         if name == "preflight":
             return plan_preflight(entry, now)
     return [_classify_local(entry)]

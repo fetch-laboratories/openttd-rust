@@ -67,12 +67,13 @@ import sys
 import tarfile
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from functools import cache, partial
 from pathlib import Path, PurePosixPath
 from types import ModuleType
-from typing import Protocol
+from typing import Any, Protocol, TypeVar
 
+import commit_cache
 import stacked_base
 import vcs
 
@@ -178,6 +179,21 @@ class Function:
     @property
     def size(self) -> int:
         return self.end - self.line
+
+
+Result = TypeVar("Result")
+
+
+def kept(revision: str, name: str, compute: Callable[[str], Result]) -> Result:
+    """compute(revision), stored under its commit where main() enables that: what
+    this script reads from a whole tree, whichever files are measured (#1371)."""
+    return commit_cache.result(
+        revision,
+        ("code-standards-inventory.py", "generate-abi.py"),
+        ("tree-sitter", "tree-sitter-rust", "tree-sitter-cpp"),
+        compute,
+        name,
+    )
 
 
 def archive(revision: str, *paths: str) -> dict[str, bytes]:
@@ -540,13 +556,24 @@ def comment_pairs(
         if cpp_source(path) and b"openttd_rust_" in data
         for function in functions(path, data, "cpp")
     ]
-    original = [
-        function
-        for path, data in sorted(archive(baseline, "src").items())
-        if cpp_source(path)
-        for function in functions(path, data, "cpp")
-    ]
-    return Matcher(rust, original, facades).pairs()
+    return Matcher(rust, original_functions(baseline), facades).pairs()
+
+
+def original_functions(baseline: str) -> list[Function]:
+    """Every function of the original, in path order."""
+    rows = kept(
+        baseline,
+        "original functions",
+        lambda commit: [
+            asdict(function)
+            for path, data in sorted(archive(commit, "src").items())
+            if cpp_source(path)
+            for function in functions(path, data, "cpp")
+        ],
+    )
+    for row in rows:
+        row["remarks"] = [Remark(**remark) for remark in row["remarks"]]
+    return [Function(**row) for row in rows]
 
 
 def baseline_commit(revision: str) -> str:
@@ -1240,6 +1267,19 @@ class Services:
         default_factory=lambda: defaultdict(list)
     )
 
+    def stored(self) -> dict[str, Any]:
+        signatures = {name: sorted(kinds) for name, kinds in self.signatures.items()}
+        return {"signatures": signatures, "tables": self.tables, "calls": self.calls}
+
+    @classmethod
+    def read(cls, value: dict[str, Any]) -> "Services":
+        signatures = {name: set(kinds) for name, kinds in value["signatures"].items()}
+        calls = {
+            name: [(path, line) for path, line in sites]
+            for name, sites in value["calls"].items()
+        }
+        return cls(signatures, value["tables"], calls)
+
 
 _ABI_GENERATOR: ModuleType | None = None
 
@@ -1478,12 +1518,13 @@ def flag_rows(path: str, source: str) -> list[Site]:
 
 
 def candidate_rows(
-    rust: dict[str, str], paths: set[str], tests: set[str]
+    revision: str, rust: dict[str, str], paths: set[str], tests: set[str]
 ) -> Iterator[Site]:
     """Each candidate row of the given files, as it is found."""
     for path in sorted(paths):
         yield from flag_rows(path, rust[path])
-    yield from one_call_services(services(rust, tests), paths)
+    found = kept(revision, "services", lambda _: services(rust, tests).stored())
+    yield from one_call_services(Services.read(found), paths)
 
 
 def show_row(site: Site, prefix: str = "") -> None:
@@ -1491,7 +1532,11 @@ def show_row(site: Site, prefix: str = "") -> None:
 
 
 def listed_rows(
-    rust: dict[str, str], paths: set[str], tests: set[str], shown: bool
+    revision: str,
+    rust: dict[str, str],
+    paths: set[str],
+    tests: set[str],
+    shown: bool,
 ) -> list[Site]:
     """The residue classes of paths, except long commands, then the candidates."""
     rows = []
@@ -1501,7 +1546,7 @@ def listed_rows(
                 rows.append(site)
                 if shown:
                     show_row(site)
-    for site in candidate_rows(rust, paths, tests):
+    for site in candidate_rows(revision, rust, paths, tests):
         rows.append(site)
         if shown:
             show_row(site)
@@ -1602,12 +1647,23 @@ def missing_lines(
 def missing_rows(
     revision: str, selected: set[str] | None, tests: set[str]
 ) -> tuple[int, list[Site]]:
-    """The matched bodies' count and the bodies that lack original comment lines."""
-    pairs = [
-        (r, o)
-        for r, o in comment_pairs(revision, tests)
-        if selected is None or r.path in selected
-    ]
+    """The selected files' matched bodies' count and those of them that lack
+    original comment lines."""
+    found = kept(revision, "comments", lambda commit: tree_comments(commit, tests))
+    return (
+        sum(selected is None or path in selected for path in found["matched"]),
+        [
+            Site(**row)
+            for row in found["missing"]
+            if selected is None or row["path"] in selected
+        ],
+    )
+
+
+def tree_comments(revision: str, tests: set[str]) -> dict[str, Any]:
+    """The Rust path of each matched body, and the whole tree's rows of those that
+    lack original comment lines."""
+    pairs = comment_pairs(revision, tests)
     files = archive(revision, RUST_ROOT, "src")
 
     @cache
@@ -1640,7 +1696,11 @@ def missing_rows(
         for r, o in pairs
         if (lines := missing_lines(r, o, held, crate_words))
     ]
-    return len(pairs), sorted(rows, key=lambda s: (s.path, s.line))
+    rows.sort(key=lambda s: (s.path, s.line))
+    return {
+        "matched": [r.path for r, _ in pairs],
+        "missing": [asdict(row) for row in rows],
+    }
 
 
 def measure(
@@ -1653,16 +1713,20 @@ def measure(
     """
     rust = {path: source for path, source in tree.items() if is_crate_source(path)}
     measured = [path for path in sorted(rust) if selected is None or path in selected]
-    tests = test_modules(tree)
+    tests = set(kept(revision, "tests", lambda _: sorted(test_modules(tree))))
     rows = shown and selected is not None
     sites, long = file_rows(rust, measured, tests, rows)
     listed = (
-        listed_rows(rust, set(measured) - tests, tests, rows)
+        listed_rows(revision, rust, set(measured) - tests, tests, rows)
         if selected is not None
         else []
     )
     # Test modules included: an allow in one is as wide as anywhere.
-    macros = unsafe_macros(rust) if selected is not None else frozenset()
+    macros: frozenset[str] = (
+        frozenset(kept(revision, "macros", lambda _: sorted(unsafe_macros(rust))))
+        if selected is not None
+        else frozenset()
+    )
     for path in measured if selected is not None else []:
         for site in unsafe_allow_rows(path, rust[path], macros):
             listed.append(site)
@@ -1924,11 +1988,12 @@ def compared_files(
 def compare(base_ref: str, head: str, files: list[str]) -> int:
     """Print the inventory of a pass's files at the merge base and at head, and
     the rows new or grown at head. It reports and gates nothing."""
+    commit = commit_cache.resolved(head)
     base = subprocess.check_output(
-        ["git", "merge-base", base_ref, head], cwd=ROOT, text=True
+        ["git", "merge-base", base_ref, commit], cwd=ROOT, text=True
     ).strip()
-    renames = renamed_from(base, head, "rust")
-    after_tree = rust_sources(head)
+    renames = renamed_from(base, commit, "rust")
+    after_tree = rust_sources(commit)
     before_tree = rust_sources(base)
     selected = files or compared_files(before_tree, after_tree, renames)
     if unknown := set(selected) - set(after_tree):
@@ -1940,7 +2005,7 @@ def compare(base_ref: str, head: str, files: list[str]) -> int:
     before = measure(
         base, before_tree, set(paths.values()) & set(before_tree), False
     ).rows()
-    after = measure(head, after_tree, set(selected), False).rows()
+    after = measure(commit, after_tree, set(selected), False).rows()
     print(f"Inventory at the merge base {base} and at {head} of:")
     for path in sorted(paths):
         renamed = f" (at the base {paths[path]})" if paths[path] != path else ""
@@ -2005,6 +2070,7 @@ def main() -> int:
     if args.gate:
         return gate(args.gate, args.head)
     if args.compare:
+        commit_cache.enable()
         return compare(args.compare, args.head, files)
     tree = rust_sources(args.head)
     if unknown := set(files) - set(tree):

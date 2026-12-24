@@ -436,6 +436,16 @@ pub(crate) fn native_split<T: Copy>(
     (services.kdtree_partition)(keys.as_mut_ptr().cast(), keys.len())
 }
 
+/// `kdtree_partition` for tests whose keys have distinct coordinates: the keys in order, split
+/// at their median.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "sorts the caller's keys in place")]
+pub(crate) extern "C" fn test_partition(keys: *mut SplitKey<u16>, count: usize) -> usize {
+    // SAFETY: `native_split` passes its own live keys.
+    unsafe { std::slice::from_raw_parts_mut(keys, count) }.sort_by_key(|key| key.coordinate);
+    count / 2
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Kdtree, SplitKey};

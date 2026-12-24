@@ -22,7 +22,6 @@ Both guard forms are understood: `#ifdef WITH_RUST ... #else <original>
 
 import argparse
 import ast
-import contextlib
 import hashlib
 import io
 import json
@@ -30,7 +29,6 @@ import os
 import re
 import runpy
 import subprocess
-import sys
 import tarfile
 import tempfile
 import time
@@ -41,6 +39,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, NotRequired, TypedDict
 
 import code_lines as code_lines_module
+import commit_cache
 import vcs
 from code_lines import (
     RUST_EXPORT,
@@ -558,9 +557,10 @@ def expanded_rust(revision: str) -> str:
 
 
 def keep_code_lines() -> None:
-    """Share code-line results between runs and worktrees of this clone."""
+    """Share code-line and commit results between runs and worktrees of this clone."""
     import migration
 
+    commit_cache.enable()
     persist(migration.COMMON_LOCAL / "growth-inputs")
 
 
@@ -1127,19 +1127,7 @@ def cache_key(base: str, head: str, whole_fork: bool, functions: object) -> str:
     key.update(code_lines_module.pygments.__version__.encode() + b"\0")
     for path in tool_sources():
         key.update(hashlib.sha256(path.read_bytes()).digest())
-    regexp = subprocess.run(
-        ["git", "config", "--get-regexp", "^diff\\."],
-        cwd=ROOT,
-        capture_output=True,
-        check=False,
-    ).stdout
-    common = Path(ROOT, git("rev-parse", "--git-common-dir").strip())
-    attributes = common / "info/attributes"
-    for part in (
-        git("--version").encode(),
-        regexp,
-        attributes.read_bytes() if attributes.is_file() else b"",
-    ):
+    for part in commit_cache.git_inputs(ROOT):
         key.update(hashlib.sha256(part).digest())
     return key.hexdigest()
 
@@ -1255,16 +1243,6 @@ def complete(
     return value
 
 
-def read_cached(
-    path: Path, check: Callable[[object], dict[str, Any] | None]
-) -> dict[str, Any] | None:
-    try:
-        value = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return None
-    return check(value)
-
-
 def cached(
     key: str,
     compute: Callable[[], dict[str, Any]],
@@ -1272,35 +1250,9 @@ def cached(
         value if isinstance(value, dict) else None
     ),
 ) -> dict[str, Any]:
-    """The stored result for KEY, or one computed under the key's lock and
-    stored. A cache that cannot be read, parsed or written costs time and never
-    a result."""
-    directory = cache_directory()
-    path = directory / f"{key}.json"
-    if (value := read_cached(path, check)) is not None:
-        print(f"port-metrics: result from the cache, {path}", file=sys.stderr)
-        return value
-    with contextlib.ExitStack() as stack:
-        try:
-            import fcntl  # Unix only: elsewhere the cache works unlocked
-
-            directory.mkdir(parents=True, exist_ok=True)
-            lock = stack.enter_context((directory / f"{key}.lock").open("a+b"))
-            fcntl.flock(lock, fcntl.LOCK_EX)
-        except (OSError, ImportError):
-            pass
-        if (value := read_cached(path, check)) is not None:
-            print(f"port-metrics: result from the cache, {path}", file=sys.stderr)
-            return value
-        value = json.loads(json.dumps(compute()))
-        temporary = path.with_name(f"{path.name}.{os.getpid()}")
-        try:
-            temporary.write_text(json.dumps(value))
-            os.replace(temporary, path)
-        except OSError:
-            with contextlib.suppress(OSError):
-                temporary.unlink()
-        return value
+    """The stored result for KEY, or one computed under the key's lock and stored."""
+    path = cache_directory() / f"{key}.json"
+    return commit_cache.stored(path, compute, check, "port-metrics")
 
 
 def compute(

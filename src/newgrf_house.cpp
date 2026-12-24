@@ -38,7 +38,6 @@ const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept
 		.towns = &GetRustTownServices(),
 		.shared = &GetRustSharedServices(),
 		.storage = &GetRustStorageServices(),
-		.larger_towns = OpenTTDLargerTowns,
 	};
 	return services;
 }

@@ -549,8 +549,6 @@ public:
 		return this->GetOrderList()->GetOrders();
 	}
 
-	void AddToShared(Vehicle *shared_chain);
-
 	/**
 	 * Get the next vehicle of the shared vehicle chain.
 	 * @return the next shared vehicle or nullptr when there isn't a next vehicle.
@@ -642,14 +640,6 @@ public:
 	void IncrementRealOrderIndex()
 	{
 	openttd_rust_increment_real(this->record, &GetRustOrdersLeaves());
-}
-
-	/**
-	 * Skip implicit orders until cur_real_order_index is a non-implicit order.
-	 */
-	void UpdateRealOrderIndex()
-	{
-	openttd_rust_update_real(this->record);
 }
 
 	/**

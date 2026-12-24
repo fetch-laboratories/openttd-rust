@@ -67,7 +67,6 @@ pub struct FoundingServices {
     pub initial_city_size: extern "C" fn() -> u8,
     pub town_density: extern "C" fn() -> u8,
     pub custom_number: extern "C" fn() -> u16,
-    pub larger_towns: extern "C" fn() -> u8,
     pub directory_rebuild: extern "C" fn(),
     pub assert_random_context: extern "C" fn(),
     pub initialize_cost: extern "C" fn(*mut CommandCost, i32),
@@ -903,7 +902,7 @@ pub(crate) unsafe fn generate_towns(
     }
     // Randomised offset for city status. This means with e.g. 1-in-4 towns being cities, a map with 10 towns
     // may have 2 or 3 cities, instead of always 3.
-    let larger_towns = observed!((f.s.larger_towns)());
+    let larger_towns = f.shared.settings().larger_towns();
     let city_random_offset = if larger_towns == 0 {
         w::hit(w::TOWN_NO_CITIES);
         0
@@ -914,7 +913,7 @@ pub(crate) unsafe fn generate_towns(
     // Note that this is really a suggested value, not a required one.
     // We would not like the system to lock up just because the user wanted 100 cities on a 64*64 map, would we?
     loop {
-        let larger_towns = observed!((f.s.larger_towns)());
+        let larger_towns = f.shared.settings().larger_towns();
         let city = larger_towns != 0
             && city_random_offset.wrapping_add(current_number) % u32::from(larger_towns) == 0;
         if !observed!((f.s.increase_progress)(frame)) {
@@ -956,7 +955,7 @@ pub(crate) unsafe fn generate_towns(
                 10000,
                 townnameparts,
                 TownSize::TSZ_RANDOM,
-                observed!((f.s.larger_towns)()) != 0,
+                f.shared.settings().larger_towns() != 0,
                 layout,
             )
         }
@@ -1070,7 +1069,6 @@ crate::abi::layouts! {
         initial_city_size,
         town_density,
         custom_number,
-        larger_towns,
         directory_rebuild,
         assert_random_context,
         initialize_cost,

@@ -24,7 +24,6 @@ struct OpenTTDVehicleVisits {
 const OpenTTDVehicleVisits &GetRustVehicleVisits() noexcept;
 inline const OpenTTDVehicleVisits *RustVehicleVisits() noexcept { return &GetRustVehicleVisits(); }
 extern "C" {
-uint8_t openttd_rust_percent_filled(OpenTTDVehicle *, uint32_t *, const OpenTTDVehicleVisits *);
 void openttd_rust_visit_enter_depot(OpenTTDVehicle *, const OpenTTDVehicleVisits *) noexcept;
 }
 #endif /* RUST_VEHICLE_VISITS_FFI_H */

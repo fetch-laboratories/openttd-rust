@@ -106,6 +106,7 @@ impl SaveOrLoadResult {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavegameType(u8);
+crate::enum_type::impl_underlying!(SavegameType, u8; from_underlying);
 impl SavegameType {
     /// TTD  savegame (can be detected incorrectly)
     pub(crate) const SGT_TTD: Self = Self(0);
@@ -263,6 +264,8 @@ impl SaveLoadVersion {
     const SLV_19: Self = Self(19);
     /// 20    3403
     const SLV_20: Self = Self(20);
+    /// 22    3726
+    pub(crate) const SLV_22: Self = Self(22);
     /// 25    4259
     const SLV_25: Self = Self(25);
     /// 26    4466
@@ -293,8 +296,12 @@ impl SaveLoadVersion {
     pub(crate) const SLV_49: Self = Self(49);
     /// 51    8978
     const SLV_51: Self = Self(51);
+    /// 54   9613
+    const SLV_54: Self = Self(54);
     /// 55    9638
     const SLV_55: Self = Self(55);
+    /// 56   9667
+    const SLV_56: Self = Self(56);
     /// 57    9691
     const SLV_57: Self = Self(57);
     /// 58    9762
@@ -309,6 +316,8 @@ impl SaveLoadVersion {
     const SLV_63: Self = Self(63);
     /// 65   10210
     const SLV_65: Self = Self(65);
+    /// 66   10211
+    const SLV_66: Self = Self(66);
     /// 67   10236
     const SLV_67: Self = Self(67);
     /// 68   10266
@@ -339,6 +348,8 @@ impl SaveLoadVersion {
     const SLV_88: Self = Self(88);
     /// 89   12160
     const SLV_89: Self = Self(89);
+    /// 92   12381   0.6.x
+    const SLV_92: Self = Self(92);
     /// 94 12816
     const SLV_94: Self = Self(94);
     /// 100   13952
@@ -361,6 +372,8 @@ impl SaveLoadVersion {
     const SLV_109: Self = Self(109);
     /// 112 15290
     const SLV_112: Self = Self(112);
+    /// 113   15340
+    const SLV_113: Self = Self(113);
     /// 120   16439
     const SLV_120: Self = Self(120);
     /// 121   16694
@@ -411,14 +424,22 @@ impl SaveLoadVersion {
     const SLV_157: Self = Self(157);
     /// 158   21933
     const SLV_158: Self = Self(158);
+    /// 160   21974   1.1.x
+    const SLV_160: Self = Self(160);
     /// 161   22567
     const SLV_161: Self = Self(161);
     /// 162   22713
     const SLV_162: Self = Self(162);
     /// 164   23290
     const SLV_164: Self = Self(164);
+    /// 165   23304
+    const SLV_165: Self = Self(165);
+    /// 166   23415
+    const SLV_166: Self = Self(166);
     /// 167   23504
     const SLV_167: Self = Self(167);
+    /// 168   23637
+    const SLV_168: Self = Self(168);
     /// 169  23816
     const SLV_169: Self = Self(169);
     /// 170 23826
@@ -481,6 +502,8 @@ impl SaveLoadVersion {
     const SLV_ROADVEH_PATH_CACHE: Self = Self(211);
     /// 216  PR#7380 Multiple docks per station.
     const SLV_MULTITILE_DOCKS: Self = Self(216);
+    /// 219  PR#8258 Remove town cargo acceptance and production caches.
+    const SLV_REMOVE_TOWN_CARGO_CACHE: Self = Self(219);
     /// 287  PR#7912 and PR#8115 GS industry control.
     const SLV_GS_INDUSTRY_CONTROL: Self = Self(287);
     /// 288  PR#8591 Desync safe motion counter
@@ -579,6 +602,8 @@ impl SaveLoadVersion {
     const SLV_INDUSTRY_NUM_VALID_HISTORY: Self = Self(356);
     /// 357  PR#14321 Add per-industry history of cargo delivered and waiting.
     const SLV_INDUSTRY_ACCEPTED_HISTORY: Self = Self(357);
+    /// 358  PR#14461 Town supply history.
+    const SLV_TOWN_SUPPLY_HISTORY: Self = Self(358);
     /// 362  PR#14357 Train engines can have multiple railtypes.
     const SLV_ENGINE_MULTI_RAILTYPE: Self = Self(362);
     /// Current savegame version of `OpenTTD`: `SAVEGAME_VERSION` in `saveload.cpp`, one below

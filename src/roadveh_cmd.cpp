@@ -205,18 +205,6 @@ void RoadVehUpdateCache(RoadVehicle *v, bool same_length)
 }
 
 
-ClosestDepot RoadVehicle::FindClosestDepot()
-{
-	OpenTTDOrdersClosest closest;
-	openttd_rust_road_find_closest_depot(RustVehicle(this), this->GetRustState(), &GetRoadLeaves(), &closest);
-	ClosestDepot result;
-	result.location = TileIndex{closest.tile};
-	result.destination = DestinationID(closest.destination);
-	result.reverse = closest.reverse != 0;
-	result.found = closest.found != 0;
-	return result;
-}
-
 /**
  * Turn a roadvehicle around.
  * @param flags operation to perform
@@ -359,11 +347,6 @@ int RoadVehicle::GetCurrentMaxSpeed() const
 
 
 
-bool RoadVehLeaveDepot(RoadVehicle *v, bool first)
-{
-	return openttd_rust_road_leave_depot(RustVehicle(v), v->GetRustState(), first, &GetRoadLeaves());
-}
-
 
 
 /**
@@ -375,12 +358,6 @@ bool RoadVehLeaveDepot(RoadVehicle *v, bool first)
  * @return true when a track track can be build on 't'
  */
 
-
-bool IndividualRoadVehicleController(RoadVehicle *v, const RoadVehicle *prev)
-{
-	OpenTTDRoadCommandSlot road;
-	return openttd_rust_road_individual(RustVehicle(v), v->GetRustState(), RustVehicle(prev), prev == nullptr ? nullptr : prev->GetRustState(), &GetRoadLeaves(), &road);
-}
 
 
 

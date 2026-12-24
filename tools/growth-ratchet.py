@@ -29,9 +29,11 @@ import importlib
 import importlib.util
 import json
 import os
+from functools import cache
 from pathlib import Path
 from typing import Any
 
+import commit_cache
 import stacked_base
 from cleanup_contract import (
     ACCEPTED,
@@ -127,24 +129,33 @@ def steps(base: str, head: str, event: str) -> list[tuple[str, str]]:
     return [(shas[1], shas[0]) for shas in map(str.split, listed.splitlines())]
 
 
-def report(
-    base: str,
-    head: str,
-    before: dict[str, dict[str, int]],
-    after: dict[str, dict[str, int]],
-) -> list[dict[str, Any]]:
+def measured(revision: str) -> dict[str, Any]:
+    """What this gate reads from one commit's tree, parsed once per clone."""
+    return commit_cache.result(
+        revision,
+        ("growth-ratchet.py", "port-metrics.py"),
+        ("pygments", "tree-sitter", "tree-sitter-rust"),
+        lambda commit: {
+            "inventory": METRICS.growth_inventory(commit),
+            "boundary": METRICS.boundary(commit),
+        },
+        str(METRICS.BASELINE),
+    )
+
+
+def report(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
     """Print one step's inventories and growth; return the growth."""
-    growth = increases(before, after)
+    growth = increases(before["inventory"], after["inventory"])
     print(
         json.dumps(
             {
                 "metric_version": METRICS.METRIC_VERSION,
                 "metric_scope": METRICS.METRIC_SCOPE,
-                "base": before,
-                "head": after,
+                "base": before["inventory"],
+                "head": after["inventory"],
                 "historical_boundary": {
-                    "base": METRICS.boundary(base),
-                    "head": METRICS.boundary(head),
+                    "base": before["boundary"],
+                    "head": after["boundary"],
                 },
                 "growth": growth,
             },
@@ -173,20 +184,14 @@ def main() -> int:
         args.base_ref, args.head, run=METRICS.git, announce=True
     )
     METRICS.keep_code_lines()
-    inventories: dict[str, dict[str, dict[str, int]]] = {}
-
-    def inventory(revision: str) -> dict[str, dict[str, int]]:
-        # A push of N merges reads N + 1 inventories, not 2N.
-        if revision not in inventories:
-            inventories[revision] = METRICS.growth_inventory(revision)
-        return inventories[revision]
-
+    # A push of N merges reads N + 1 inventories, not 2N.
+    inventory = cache(measured)
     push = args.event == "push"
     failed = False
     for before, after in steps(args.base_ref, args.head, args.event):
         if push:
             print(f"step {before}..{after}")
-        growth = report(before, after, inventory(before), inventory(after))
+        growth = report(inventory(before), inventory(after))
         if growth and unaccepted(
             growth, context(before, after if push else None), args.event
         ):

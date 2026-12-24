@@ -51,14 +51,6 @@ static const int ROTOR_Z_OFFSET         = 5;    ///< Z Offset between helicopter
 void GetAircraftSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
 void UpdateAircraftCache(Aircraft *v, bool update_range = false);
 
-void AircraftLeaveHangar(Aircraft *v, Direction exit_dir);
-void AircraftNextAirportPos_and_Order(Aircraft *v);
-void SetAircraftPosition(Aircraft *v, int x, int y, int z);
-
-void GetAircraftFlightLevelBounds(const Vehicle *v, int *min, int *max);
-template <class T>
-int GetAircraftFlightLevel(T *v, bool takeoff = false);
-
 /**
  * Aircraft, helicopters, rotors and their shadows belong to this class.
  */
@@ -116,7 +108,5 @@ public:
 };
 
 void GetRotorImage(const Aircraft *v, EngineImageType image_type, VehicleSpriteSeq *result);
-
-Station *GetTargetAirportIfValid(const Aircraft *v);
 
 #endif /* AIRCRAFT_H */

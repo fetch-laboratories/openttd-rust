@@ -39,7 +39,7 @@ use crate::tile_type::TileIndex;
 
 /// One `IndustrySpec::layouts` entry, read in place.
 pub use crate::industrytype::Layout as LayoutHandle;
-pub use crate::town_type::TownHandle;
+use crate::town::Town;
 /// Tile `n` of a layout as an offset and gfx.
 pub(crate) fn layout_tile(layout: *const LayoutHandle, n: usize) -> LayoutTile {
     let tile = unsafe { (*layout).as_slice()[n] };
@@ -64,7 +64,7 @@ pub struct LayoutTile {
 #[derive(Clone, Copy)]
 pub struct ConstructionRequest {
     pub layout: *const LayoutHandle,
-    pub town: *const TownHandle,
+    pub town: *const Town,
     pub layout_index: usize,
     pub tile: u32,
     pub size_x: u32,

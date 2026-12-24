@@ -355,13 +355,6 @@ void InitializeVehicles()
 	ResetVehicleHash();
 }
 
-uint CountVehiclesInChain(const Vehicle *v)
-{
-	uint count = 0;
-	do count++; while ((v = v->Next()) != nullptr);
-	return count;
-}
-
 /**
  * Retrieves the engine of the vehicle.
  * @return Engine of the vehicle.
@@ -661,20 +654,6 @@ void AgeVehicle(Vehicle *v)
 }
 
 /**
- * Calculates how full a vehicle is.
- * @param front The front vehicle of the consist to check.
- * @param colour The string to show depending on if we are unloading or loading
- * @return A percentage of how full the Vehicle is.
- *         Percentages are rounded towards 50%, so that 0% and 100% are only returned
- *         if the vehicle is completely empty or full.
- *         This is useful for both display and conditional orders.
- */
-uint8_t CalcPercentVehicleFilled(const Vehicle *front, StringID *colour)
-{
-	return openttd_rust_percent_filled(RustVehicle(front), colour, &GetRustVehicleVisits());
-}
-
-/**
  * Vehicle entirely entered the depot, update its status, orders, vehicle windows, service it, etc.
  * @param v Vehicle that entered a depot.
  */
@@ -775,29 +754,6 @@ void Vehicle::UpdateViewport(bool dirty)
 bool Vehicle::MarkAllViewportsDirty() const
 {
 	return ::MarkAllViewportsDirty(this->coord.left, this->coord.top, this->coord.right, this->coord.bottom);
-}
-
-/**
- * Get position information of a vehicle when moving one pixel in the direction it is facing
- * @param v Vehicle to move
- * @return Position information after the move
- */
-GetNewVehiclePosResult GetNewVehiclePos(const Vehicle *v)
-{
-	static const int8_t _delta_coord[16] = {
-		-1,-1,-1, 0, 1, 1, 1, 0, /* x */
-		-1, 0, 1, 1, 1, 0,-1,-1, /* y */
-	};
-
-	int x = v->Record().x_pos + _delta_coord[v->GetDirection()];
-	int y = v->Record().y_pos + _delta_coord[v->GetDirection() + 8];
-
-	GetNewVehiclePosResult gp;
-	gp.x = x;
-	gp.y = y;
-	gp.old_tile = v->GetTile();
-	gp.new_tile = TileVirtXY(x, y);
-	return gp;
 }
 
 /**
@@ -940,16 +896,6 @@ bool Vehicle::IsWaitingForUnbunching() const
 {
 	assert(this->IsInDepot()); return openttd_rust_wait_unbunching(this->record, &GetRustOrdersLeaves()) != 0;
 };
-
-/**
- * Adds this vehicle to a shared vehicle chain.
- * @param shared_chain a vehicle of the chain with shared vehicles.
- * @pre !this->IsOrderListShared()
- */
-void Vehicle::AddToShared(Vehicle *shared_chain)
-{
-	openttd_rust_add_shared(this->record, shared_chain->record, &GetRustOrdersLeaves());
-}
 
 static const IntervalTimer<TimerGameEconomy> _economy_vehicles_yearly({TimerGameEconomy::YEAR, TimerGameEconomy::Priority::VEHICLE}, RustClockCallback{openttd_rust_clock_vehicles_yearly, &GetRustVehicleServices()});
 

@@ -16,8 +16,8 @@
 //! `house_get_variable`, `house_get_debug_id`, `house_get_scope`, `town_get_scope`, and
 //! `get_simple_house_callback`.
 //!
-//! `ResolverServices` references `Leaves`, `Services`, `newgrf_storage::Services`, and the native
-//! setting reader `larger_towns`, backing the `extern "C"` exports
+//! `ResolverServices` references `Leaves`, `Services` and `newgrf_storage::Services`, backing the
+//! `extern "C"` exports
 //! (`openttd_rust_house_*`, `openttd_rust_town_variable`, `openttd_rust_town_scope*`).
 //! `HouseSpec` (`crate::house` / `crate::house_definition`) and `GRFFile` (`crate::newgrf`)
 //! records live in Rust and are viewed in place by C++; the storages of a town's `psa_list` and C++-built resolver objects hosting optional town scopes
@@ -91,7 +91,6 @@ pub struct ResolverServices {
     pub(crate) towns: *const Leaves,
     pub(crate) shared: *const Services,
     storage: *const newgrf_storage::Services,
-    larger_towns: extern "C" fn() -> u8,
 }
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
@@ -99,7 +98,6 @@ pub(crate) const TEST_TABLE: ResolverServices = ResolverServices {
     towns: std::ptr::null(),
     shared: std::ptr::null(),
     storage: std::ptr::null(),
-    larger_towns: crate::test_tables::unreachable0,
 };
 impl ResolverServices {
     pub(crate) fn shared(&self) -> &Services {
@@ -302,7 +300,7 @@ pub(crate) unsafe fn town_get_variable(
     }
     // Larger towns.
     if variable == 0x40 {
-        if (s.larger_towns)() == 0 {
+        if s.shared().settings().larger_towns() == 0 {
             return 2;
         }
         // SAFETY: The town record's contract: a live town; one field-sized read.
@@ -907,7 +905,7 @@ crate::abi::layouts! {
     "OpenTTDTownScope" ["probe"] => TownScope { town, readonly };
     "OpenTTDHouseScope" ["probe"] => HouseScope { town, watched_cargo_triggers, tile, view, house_id, initial_random_bits, not_yet_constructed };
     "OpenTTDHouseResolverServices" ["probe"] => ResolverServices {
-        towns, shared, storage, larger_towns, };
+        towns, shared, storage, };
 }
 
 /// Immutable process-lifetime native leaves, installed on house-class reset

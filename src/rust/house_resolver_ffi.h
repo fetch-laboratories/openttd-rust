@@ -37,7 +37,6 @@ struct OpenTTDHouseResolverServices {
 	const OpenTTDTownLeaves *towns;
 	const OpenTTDSharedServices *shared;
 	const OpenTTDStorageServices *storage;
-	uint8_t (*larger_towns)() noexcept OPENTTD_SERVICE_DEFAULT(larger_towns);
 };
 const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept;
 extern "C" {

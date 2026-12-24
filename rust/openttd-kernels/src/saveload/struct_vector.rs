@@ -25,7 +25,7 @@ pub(super) trait Container {
 impl<T> Container for NativeVec<T> {
     type Item = T;
     fn reserve(&mut self, count: usize) {
-        Self::reserve(self, count);
+        self.edit(|vec| Container::reserve(vec, count));
     }
     fn emplace_back(&mut self, item: T) {
         self.push(item);

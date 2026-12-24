@@ -881,23 +881,6 @@ pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>, s
     }
 }
 
-/// # Safety
-/// `front` is a live front vehicle; `colour` is null or writable; `s` is the static table.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_percent_filled(
-    front: VehicleRef,
-    colour: *mut u32,
-    s: *const Services,
-) -> u8 {
-    // SAFETY: The caller's contract; `StringID` is a transparent `u32`.
-    percent_filled(
-        front,
-        unsafe { colour.cast::<StringID>().as_mut() },
-        unsafe { &*s },
-    )
-}
-
 /// `Vehicle::BeginLoading`: prepare everything to begin the loading when arriving at a
 /// station.
 #[allow(

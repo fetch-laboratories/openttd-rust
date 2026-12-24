@@ -1297,6 +1297,40 @@ class PushGrowthTests(unittest.TestCase):
             code = GROWTH.main()
         return code, out.getvalue()
 
+    def test_the_growth_gate_turns_the_store_on(self) -> None:
+        """#1371: main reaches enable() before it measures."""
+        with (
+            patch.object(sys, "argv", ["growth-ratchet.py"]),
+            patch.object(GROWTH.stacked_base, "gate_base", return_value="HEAD"),
+            patch.object(GROWTH.METRICS, "persist"),
+            patch.object(GROWTH.commit_cache, "enable", side_effect=SystemExit("on")),
+            self.assertRaisesRegex(SystemExit, "on"),
+        ):
+            GROWTH.main()
+
+    def test_the_growth_gate_reads_a_commit_once(self) -> None:
+        """#1371: a later run takes both results from the store."""
+        head = git("rev-parse", "HEAD").strip()
+        expected = {"inventory": {"exports": {"a": 1}}, "boundary": {"exports": 2}}
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(GROWTH.commit_cache, "FOLDER", Path(folder)),
+            patch.object(
+                GROWTH.METRICS, "growth_inventory", return_value=expected["inventory"]
+            ) as inventory,
+            patch.object(
+                GROWTH.METRICS, "boundary", return_value=expected["boundary"]
+            ) as boundary,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            for revision in ("HEAD", head):
+                self.assertEqual(GROWTH.measured(revision), expected)
+            inventory.assert_called_once_with(head)
+            boundary.assert_called_once_with(head)
+            with patch.object(GROWTH.METRICS, "BASELINE", "another pin"):
+                GROWTH.measured(head)
+            self.assertEqual(inventory.call_count, 2)
+
     def test_each_merge_of_a_push_is_judged_with_its_own_pr(self) -> None:
         records = [[self.proposal("k1")], [self.proposal("k2")]]
         # The second merge retires the first's records: each merge's own commit

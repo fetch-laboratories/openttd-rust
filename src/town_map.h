@@ -27,18 +27,6 @@ inline TownID GetTownIndex(Tile t)
 }
 
 /**
- * Set the town index for a road or house tile.
- * @param t the tile
- * @param index the index of the town
- * @pre IsTileType(t, MP_HOUSE) or IsTileType(t, MP_ROAD) but not a road depot
- */
-inline void SetTownIndex(Tile t, TownID index)
-{
-	assert(IsTileType(t, MP_HOUSE) || (IsTileType(t, MP_ROAD) && !IsRoadDepot(t)));
-	t.m2() = index.base();
-}
-
-/**
  * Get the type of this house, which is an index into the house spec array
  * without doing any NewGRF related translations.
  * @param t the tile
