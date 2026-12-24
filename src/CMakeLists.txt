@@ -93,8 +93,6 @@ add_files(
     build_vehicle_gui.cpp
     cachecheck.cpp
     cargo_type.h
-    cargomonitor.cpp
-    cargomonitor.h
     cargopacket.cpp
     cargopacket.h
     cargotype.cpp

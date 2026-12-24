@@ -45,7 +45,6 @@
 #include "cargo_type.h"
 #include "water.h"
 #include "game/game.hpp"
-#include "cargomonitor.h"
 #include "goal_base.h"
 #include "story_base.h"
 #include "linkgraph/refresh.h"

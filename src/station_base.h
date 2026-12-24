@@ -150,36 +150,4 @@ inline TileIndex GetStationHangarTile(const Station *st, uint hangar_num) { retu
  */
 inline uint GetStationHangarNum(const Station *st, TileIndex tile) { return openttd_rust_station_airport_get_hangar_num(&st->Record(), tile.base()); }
 
-/** Iterator to iterate over all tiles belonging to an airport. */
-class AirportTileIterator : public OrthogonalTileIterator {
-private:
-	const Station *st = nullptr; ///< The station the airport is a part of.
-
-public:
-	/**
-	 * Construct the iterator.
-	 * @param st Station the airport is part of.
-	 */
-	AirportTileIterator(const Station *st) : OrthogonalTileIterator(GetStationAirportArea(st)), st(st)
-	{
-		if (!st->TileBelongsToAirport(this->tile)) ++(*this);
-	}
-
-	inline TileIterator& operator ++() override
-	{
-		this->OrthogonalTileIterator::operator++();
-		while (this->tile != INVALID_TILE && !st->TileBelongsToAirport(this->tile)) {
-			this->OrthogonalTileIterator::operator++();
-		}
-		return *this;
-	}
-
-	std::unique_ptr<TileIterator> Clone() const override
-	{
-		return std::make_unique<AirportTileIterator>(*this);
-	}
-};
-
-
-
 #endif /* STATION_BASE_H */

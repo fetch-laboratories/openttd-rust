@@ -286,53 +286,6 @@ pub(crate) fn add_cargo_delivery(
     }
 }
 
-/// `EncodeCargoIndustryMonitor`, for the header.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_monitor_encode_industry(company: u8, cargo: u8, id: u16) -> u32 {
-    encode_cargo_industry_monitor(
-        CompanyID::from_base(company),
-        CargoType::from_base(cargo),
-        IndustryID::from_base(id),
-    )
-    .0
-}
-/// `EncodeCargoTownMonitor`, for the header.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_monitor_encode_town(company: u8, cargo: u8, id: u16) -> u32 {
-    encode_cargo_town_monitor(
-        CompanyID::from_base(company),
-        CargoType::from_base(cargo),
-        TownID::from_base(id),
-    )
-    .0
-}
-/// `ClearCargoPickupMonitoring`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_monitor_clear_pickups(company: u8) {
-    clear_cargo_pickup_monitoring(CompanyID::from_base(company));
-}
-/// `ClearCargoDeliveryMonitoring`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_monitor_clear_deliveries(company: u8) {
-    clear_cargo_delivery_monitoring(CompanyID::from_base(company));
-}
-/// `GetPickupAmount`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_monitor_pickup(key: u32, keep: bool) -> i32 {
-    get_pickup_amount(CargoMonitorID(key), keep)
-}
-/// `GetDeliveryAmount`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_monitor_delivery(key: u32, keep: bool) -> i32 {
-    get_delivery_amount(CargoMonitorID(key), keep)
-}
-
 /// The save code's `for (const auto &[number, amount] : map)` over `map`: the first entry
 /// when `after` is none, else the entry after the key `after`.
 #[allow(
