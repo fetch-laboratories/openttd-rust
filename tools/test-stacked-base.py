@@ -2,6 +2,7 @@
 """Stacked PRs in scratch repositories: their gates' base and their merge groups (#1367)."""
 
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -18,6 +19,13 @@ import cleanup_contract
 import stacked_base
 import vcs
 from stacked_base import Pull
+
+SPEC = importlib.util.spec_from_file_location(
+    "growth_ratchet", Path(__file__).with_name("growth-ratchet.py")
+)
+assert SPEC and SPEC.loader
+GROWTH = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(GROWTH)
 
 # Quick runs this file in every event; each case states its own.
 for variable in ("GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH"):
@@ -368,6 +376,62 @@ class HoldTests(Stack):
         self.pulls[1] = self.pull(2, self.commit("later", self.upper))
         with self.assertRaisesRegex(SystemExit, "head moved"):
             self.held(self.group, self.below)
+
+    def gate(self, event: str, head: str, payload: object, base: str) -> int | str:
+        """growth-ratchet.py's exit on `event`, with a file as one unit of growth."""
+
+        def inventory(revision: str) -> dict[str, dict[str, int]]:
+            return {"files": dict.fromkeys(self.files(revision), 1)}
+
+        argv = ["growth-ratchet.py", "--base-ref", base, "--head", head]
+        with (
+            self.event(event, payload),
+            patch("sys.argv", argv),
+            patch.object(GROWTH.METRICS, "git", self.git),
+            patch.object(GROWTH.METRICS, "keep_code_lines"),
+            patch.object(GROWTH.METRICS, "boundary", return_value={}),
+            patch.object(GROWTH.METRICS, "growth_inventory", inventory),
+            patch.object(GROWTH, "context", return_value=("", [], [], head)),
+            patch.object(GROWTH, "increases", self.increases),
+            patch.object(stacked_base, "unmerged_pulls", return_value=self.pulls),
+            patch.object(stacked_base.time, "sleep"),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            try:
+                return GROWTH.main()
+            except SystemExit as stop:
+                return str(stop.code)
+
+    def increases(
+        self, before: dict[str, dict[str, int]], after: dict[str, dict[str, int]]
+    ) -> list[dict[str, object]]:
+        """The added files, but for the upper PR's own, as growth without a record."""
+        added = after["files"].keys() - before["files"].keys() - {"upper"}
+        return [{"counter": name, "added": {name: 1}} for name in sorted(added)]
+
+    def group_event(self, group: str, parent: str) -> object:
+        ref = f"{stacked_base.QUEUE}pr-2-{parent}"
+        return {"merge_group": {"head_ref": ref, "head_sha": group}}
+
+    def test_the_growth_gate_holds_the_group(self) -> None:
+        event = self.group_event(self.group, self.below)
+        self.leave(1, self.base)
+        found = self.gate("merge_group", self.group, event, self.below)
+        self.assertIn("dropped the group that merges #1", str(found))
+        rebuilt = self.queue(2, self.base, self.upper)
+        event = self.group_event(rebuilt, self.base)
+        found = self.gate("merge_group", rebuilt, event, self.base)
+        self.assertIn("commits of unmerged #1", str(found))
+        self.push(self.below, TIP)
+        event = self.group_event(self.group, self.below)
+        self.assertEqual(self.gate("merge_group", self.group, event, self.below), 0)
+
+    def test_the_growth_gate_counts_only_the_upper_prs_growth(self) -> None:
+        event = {"number": 2}
+        self.assertEqual(self.gate("pull_request", self.upper, event, self.base), 0)
+        self.leave(1, self.base)
+        self.assertEqual(self.gate("pull_request", self.upper, event, self.base), 1)
 
 
 class EnqueueTests(Stack):
