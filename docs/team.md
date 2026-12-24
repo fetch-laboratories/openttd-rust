@@ -22,7 +22,7 @@ Two limits hold at once:
 - **Implementers, for usage:** at most four are active at once ([ADR 0049](adr/0049-implementer-limit.md)). One counts while its turn runs, not while it waits on a job, a review, CI or the merge queue. A [partner](#several-implementers-on-one-work-order) counts; reviewers, planners, research and fathom agents do not.
 - **Open ports, for the machine:** seven slots. A port holds one from dispatch until it merges or stops, waits included. A running profile or deep check holds one; tools and fathom PRs hold none. Root may change the number to suit the machine: up when build slots stand empty, down while ports wait more than about 20 minutes for one. When the user lifts the implementer limit, this limit stays.
 
-This machine runs only this project: a full CPU, or a stall share (`/proc/pressure/cpu`) of 60 to 75%, is normal and no reason to hold back.
+This machine runs only this project, so use all of it.
 
 Two build slots share all full builds and preflights and serve them in order, so dispatches need no spacing. An implementer starts its first native build without asking, once its Rust tests pass.
 
