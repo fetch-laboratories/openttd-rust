@@ -45,10 +45,10 @@ struct OpenTTDTownFoundingServices {
 	uint8_t (*larger_towns)() noexcept OPENTTD_SERVICE_DEFAULT(larger_towns);
 	uint8_t (*name_style)() noexcept OPENTTD_SERVICE_DEFAULT(name_style);
 	void (*directory_rebuild)() noexcept OPENTTD_SERVICE_DEFAULT(directory_rebuild);
-	const OpenTTDTownCommandServices *(*commands)() noexcept OPENTTD_SERVICE_DEFAULT(commands);
 	void (*assert_random_context)() noexcept OPENTTD_SERVICE_DEFAULT(assert_random_context);
 	void (*initialize_cost)(OpenTTDCommandCost *, int) noexcept OPENTTD_SERVICE_DEFAULT(initialize_cost);
 	const OpenTTDCommandServices *command;
+	const OpenTTDTownCommandServices *(*commands)() noexcept OPENTTD_SERVICE_DEFAULT(commands);
 	void (*money_deficit)(OpenTTDTownFoundingFrame *, const OpenTTDCommandCost *) noexcept OPENTTD_SERVICE_DEFAULT(money_deficit);
 	void (*set_result)(OpenTTDTownFoundingFrame *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_result);
 	bool (*exchange_generating)(bool) noexcept OPENTTD_SERVICE_DEFAULT(exchange_generating);

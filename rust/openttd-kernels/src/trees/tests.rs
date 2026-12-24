@@ -221,7 +221,7 @@ fn window_call(effect: &crate::window_func::testing::Effect) {
         town,
     ) = effect
     {
-        log(Event::Authority(town.base() as u32));
+        log(Event::Authority(town.base().cast_unsigned()));
     }
 }
 

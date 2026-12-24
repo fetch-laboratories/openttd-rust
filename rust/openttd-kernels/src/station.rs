@@ -763,7 +763,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
             // SAFETY: Live town owner; immediate mutation.
             unsafe {
                 (*crate::town::stations_near(crate::town::record::get_by_tile(&world, tile)))
-                    .insert(st, id)
+                    .insert(st, id);
             };
         }
         if kind == TileType::MP_INDUSTRY {

@@ -337,6 +337,13 @@ struct Ctx<'a> {
     /// The shared table.
     shared: &'a Services,
 }
+/// `SetWindowDirty(WC_TOWN_AUTHORITY, t->index)`.
+fn dirty_town_authority(t: *const TownHandle) {
+    crate::window_func::set_window_dirty(
+        crate::window_type::WindowClass::WC_TOWN_AUTHORITY,
+        crate::window_type::WindowNumber::from(crate::town::index(t)),
+    );
+}
 
 impl<'a> Ctx<'a> {
     /// The context of the object table `s`.
@@ -369,14 +376,6 @@ impl<'a> Ctx<'a> {
     /// `Company::Get(index)`.
     fn company_get(self, index: CompanyID) -> crate::company::CompanyRef {
         crate::company::CompanyRef::get(self.company().identity, index)
-    }
-    /// `SetWindowDirty(WC_TOWN_AUTHORITY, t->index)`.
-    fn dirty_town_authority(self, t: *mut TownHandle) {
-        let index = crate::town::index(t);
-        crate::window_func::set_window_dirty(
-            crate::window_type::WindowClass::WC_TOWN_AUTHORITY,
-            crate::window_type::WindowNumber::from(index),
-        );
     }
     /// `&t->statues` of the town `t`.
     #[allow(unsafe_code, reason = "the address of a live town's field")]
@@ -1536,7 +1535,7 @@ fn clear_tile_object(
             let town = o.town();
             let statues = Ctx::statues(town);
             store(statues, *load(statues).reset(map.owner(tile)));
-            c.dirty_town_authority(town);
+            dirty_town_authority(town);
         }
 
         _ => {}
@@ -2102,7 +2101,7 @@ pub(crate) fn change_tile_owner_object(
             do_clear = true;
         }
 
-        c.dirty_town_authority(t);
+        dirty_town_authority(t);
     } else {
         do_clear = true;
     }

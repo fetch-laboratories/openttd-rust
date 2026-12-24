@@ -73,12 +73,12 @@ pub struct FoundingServices {
     pub larger_towns: extern "C" fn() -> u8,
     pub name_style: extern "C" fn() -> u8,
     pub directory_rebuild: extern "C" fn(),
-    /// The town command table, which names this one: a getter, for the deletion of a town
-    /// that does not grow.
-    pub commands: extern "C" fn() -> *const super::commands::CommandServices,
     pub assert_random_context: extern "C" fn(),
     pub initialize_cost: extern "C" fn(*mut CommandCost, i32),
     pub command: *const crate::services::CommandServices,
+    /// The town command table, which names this one: a getter, for the deletion of a town
+    /// that does not grow.
+    pub commands: extern "C" fn() -> *const super::commands::CommandServices,
     pub money_deficit: extern "C" fn(*mut Frame, *const CommandCost),
     pub set_result: extern "C" fn(*mut Frame, TownID),
     pub exchange_generating: extern "C" fn(bool) -> bool,
@@ -1054,10 +1054,10 @@ crate::abi::layouts! {
         larger_towns,
         name_style,
         directory_rebuild,
-        commands,
         assert_random_context,
         initialize_cost,
         command,
+        commands,
         money_deficit,
         set_result,
         exchange_generating,
