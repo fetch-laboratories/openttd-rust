@@ -203,7 +203,7 @@ template <bool Tfrom, bool Tvia>
 	if (!IsValidStation(station_id)) return false;
 	if (!HasExactlyOneBit(station_type)) return false;
 
-	return ::Station::Get(station_id)->facilities.Any(static_cast<StationFacilities>(station_type));
+	return ::Station::Get(station_id)->Record().facilities.Any(static_cast<StationFacilities>(station_type));
 }
 
 /* static */ bool ScriptStation::HasRoadType(StationID station_id, ScriptRoad::RoadType road_type)
@@ -225,7 +225,7 @@ template <bool Tfrom, bool Tvia>
 {
 	if (!IsValidStation(station_id)) return TownID::Invalid();
 
-	return ::Station::Get(station_id)->town->index;
+	return ::Station::Get(station_id)->Record().town->index;
 }
 
 /* static */ bool ScriptStation::IsAirportClosed(StationID station_id)

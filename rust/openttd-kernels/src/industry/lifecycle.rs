@@ -148,11 +148,10 @@ pub(super) unsafe fn industry_destruct(i: *mut Industry, s: &Services, w: &Lifec
             crate::source_type::Source::industry(id),
         );
     }
-    let c = crate::station::Ctx::from_shared(s.shared());
     // SAFETY: Live industry; the visits mutate only station delivery lists.
     unsafe {
         crate::station::for_each_station(super::stations_near(i), |near| {
-            crate::station::remove_industry_to_deliver((c.c.owner)(near.station), i);
+            crate::station::remove_industry_to_deliver(near.station, i);
         });
     }
 }

@@ -33,13 +33,11 @@ const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 {
 	static const OpenTTDAirportResolverServices services{
 		.airport_psa = RustStationAirportPSA,
-		.by_tile = RustStationByTile,
 		.dummy_fta = RustDummyAirportFTA(),
 		.dummy_spec = &_dummy_airport_spec,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<AirportResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.fta_heading = RustAirportLayoutHeading,
 		.fta_position = [](const AirportFTAClass *fta, uint32_t index) noexcept { return fta->layout[index].position; },
-		.get_station = RustStationGet<Station *>,
 		.layout = RustStationAirportLayout,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<AirportResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.set_airport_psa = RustStationSetAirportPSA,
@@ -71,6 +69,12 @@ GrfSpecFeature AirportResolverObject::GetFeature() const
 uint32_t AirportResolverObject::GetDebugID() const
 {
 	return this->airport_scope.state.spec->grf_prop.local_id;
+}
+
+AirportScopeResolver::AirportScopeResolver(ResolverObject &ro, TileIndex tile, Station *st, const AirportSpec *spec, uint8_t layout)
+	: ScopeResolver(ro)
+{
+	openttd_rust_airport_scope_new(&this->state, tile.base(), StationRecordOrNull(st), spec, layout);
 }
 
 /* virtual */ uint32_t AirportScopeResolver::GetRandomBits() const

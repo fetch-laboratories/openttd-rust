@@ -5,6 +5,7 @@
 use super::{
     AcceptedHistory, INDUSTRY_POOL, Industry, ProducedHistory, Services, produced, produced_count,
 };
+use crate::base_station_base::Station;
 use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
 use crate::company_type::CompanyID;
 use crate::economy_type::{EconomyType, Price};
@@ -120,9 +121,7 @@ pub(super) fn servicing(ind: *mut Industry, s: &Services) -> Servicing {
                 && o.unload_type() != OrderUnloadType::Transfer
             {
                 // Vehicle visits a station to load or unload
-                let st =
-                    crate::station_base::station_get(o.get_destination().to_station_id(), airports)
-                        .cast::<crate::station::BaseStation>();
+                let st = Station::get(airports.shared(), o.get_destination().to_station_id());
                 native_check!(!st.is_null());
                 // Same cargo produced by industry is dropped here => not serviced by vehicle v
                 if o.unload_type() == OrderUnloadType::Unload && !c_accepts {

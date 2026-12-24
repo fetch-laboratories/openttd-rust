@@ -23,7 +23,7 @@ static std::vector<Station *> Station602Visit(const char *phase, TileIndex tile,
 {
 	std::vector<Station *> visits;
 #ifdef WITH_RUST
-	openttd_test_station_radius(&GetRustSharedServices(), tile.base(), radius, &visits, [](void *context, BaseStation *st) { static_cast<std::vector<Station *> *>(context)->push_back(Station::From(st)); });
+	openttd_test_station_radius(&GetRustSharedServices(), tile.base(), radius, &visits, [](void *context, OpenTTDBaseStation *st) { static_cast<std::vector<Station *> *>(context)->push_back(Station::From(st)); });
 #else
 	ForAllStationsRadius(tile, radius, [&](Station *st) { visits.push_back(st); });
 #endif
@@ -48,7 +48,7 @@ static void Station602Rating(TileIndex tile, uint radius, int amount)
 static RoadStop *Station602Primary(Station *st, RoadVehicle *v)
 {
 #ifdef WITH_RUST
-	return openttd_test_station_primary_stop(&GetRustSharedServices(), st, RustVehicle(v));
+	return openttd_test_station_primary_stop(&GetRustSharedServices(), &st->Record(), RustVehicle(v));
 #else
 	return st->GetPrimaryRoadStop(v);
 #endif
@@ -118,8 +118,8 @@ static void Station602Triggers(Station *st, Axis axis)
 	FixtureAssign(animation->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = 0x7F}});
 	auto *random = FixtureNew<RandomizedSpriteGroup>(); random->var_scope = VSG_SCOPE_SELF; random->lowest_randbit = 16; FixtureAssign(random->groups, {FixtureBase(result), FixtureBase(result)});
 	st->speclist.resize(2); st->speclist[1] = {&spec, file.grfid, 0};
-	TileIndex start = st->train_station.tile, middle = start + TileOffsByAxis(axis), end = start + 2 * TileOffsByAxis(axis);
-	for (TileIndex t : st->train_station) SetCustomStationSpecIndex(t, 1);
+	TileIndex start = FIXTURE_FIELD(st, train_station).tile, middle = start + TileOffsByAxis(axis), end = start + 2 * TileOffsByAxis(axis);
+	for (TileIndex t : FIXTURE_FIELD(st, train_station)) SetCustomStationSpecIndex(t, 1);
 	for (bool blocked : {false, true}) for (uint8_t mode = 0; mode < 3; ++mode) {
 		SetStationTileBlocked(end, blocked);
 		auto covered = [&](TileIndex t) {
@@ -133,11 +133,11 @@ static void Station602Triggers(Station *st, Axis axis)
 		StationNeed(GetStationSpec(middle) == &spec, __LINE__);
 		StationResolverObject program(&spec, st, middle, CBID_STATION_ANIMATION_TRIGGER, 0x12345678, 7);
 		StationNeed(program.root_spritegroup == FixtureBase(animation) && program.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT && program.ResolveCallback({}) == 0x78, __LINE__);
-		for (TileIndex t : st->train_station) SetAnimationFrame(t, 0x80);
+		for (TileIndex t : FIXTURE_FIELD(st, train_station)) SetAnimationFrame(t, 0x80);
 		auto expected = _random; expected.Next();
 		TriggerStationAnimation(st, middle, trigger);
 		fmt::print(stderr, "STCMD spatial602-animation {} {} {}", axis, blocked, mode);
-		for (TileIndex t : st->train_station) {
+		for (TileIndex t : FIXTURE_FIELD(st, train_station)) {
 			uint8_t frame = covered(t) ? expected.Next() & 0x7F : 0x80;
 			if (GetAnimationFrame(t) != frame) fmt::print(stderr, " STCMD spatial602-frame-mismatch {} {} {} {} {} {}\n", axis, blocked, mode, t.base(), GetAnimationFrame(t), frame);
 			StationNeed(GetAnimationFrame(t) == frame, __LINE__);
@@ -154,10 +154,10 @@ static void Station602Triggers(Station *st, Axis axis)
 		StationNeed(reseed.root_spritegroup == FixtureBase(random) && reseed.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT, __LINE__);
 		reseed.SetWaitingRandomTriggers(StationRandomTriggers{rt}); reseed.ResolveRerandomisation();
 		StationNeed(reseed.GetReseedSum() == (1U << 16) && reseed.GetUsedRandomTriggers().base() == random->triggers, __LINE__);
-		for (TileIndex t : st->train_station) SetStationTileRandomBits(t, 0);
+		for (TileIndex t : FIXTURE_FIELD(st, train_station)) SetStationTileRandomBits(t, 0);
 		expected = _random; TriggerStationRandomisation(st, middle, rt);
 		fmt::print(stderr, "STCMD spatial602-random {} {} {}", axis, blocked, mode);
-		for (TileIndex t : st->train_station) {
+		for (TileIndex t : FIXTURE_FIELD(st, train_station)) {
 			uint8_t bits = covered(t) ? expected.Next() & 1 : 0;
 			StationNeed(GetStationTileRandomBits(t) == bits, __LINE__);
 			fmt::print(stderr, " {}:{}", t.base(), GetStationTileRandomBits(t));
@@ -166,7 +166,7 @@ static void Station602Triggers(Station *st, Axis axis)
 		fmt::print(stderr, " rng {} {} {} {}\n", _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 	}
 	SetStationTileBlocked(end, false);
-	for (TileIndex t : st->train_station) SetCustomStationSpecIndex(t, 0);
+	for (TileIndex t : FIXTURE_FIELD(st, train_station)) SetCustomStationSpecIndex(t, 0);
 	st->speclist.clear(); StationUpdateCachedTriggers(st);
 	FixtureDelete(random); FixtureDelete(animation); FixtureDelete(result);
 }
@@ -181,7 +181,7 @@ static void Station602Rail(TileIndex tile, DoCommandFlags exec)
 			SetStationTileBlocked(start + 2 * TileOffsByAxis(axis), incompatible);
 			for (uint8_t mode = 0; mode < 3; ++mode) {
 #ifdef WITH_RUST
-				auto area = openttd_test_station_rail_area(&GetRustSharedServices(), st, middle.base(), mode);
+				auto area = openttd_test_station_rail_area(&GetRustSharedServices(), &st->Record(), middle.base(), mode);
 				fmt::print(stderr, "STCMD spatial602-rail {} {} {} {} {} {}\n", axis, incompatible, mode, area.tile, area.w, area.h);
 #else
 				auto area = GetRailTileArea(st, middle, static_cast<TriggerArea>(mode));
@@ -197,7 +197,7 @@ static void Station602Rail(TileIndex tile, DoCommandFlags exec)
 	StationNeed(Command<CMD_BUILD_RAIL_WAYPOINT>::Do(exec, way, AXIS_X, 1, 1, STAT_CLASS_WAYP, 0, NEW_STATION, true).Succeeded(), __LINE__);
 	Waypoint *wp = Waypoint::GetByTile(way);
 #ifdef WITH_RUST
-	auto area = openttd_test_station_rail_area(&GetRustSharedServices(), wp, INVALID_TILE.base(), 2);
+	auto area = openttd_test_station_rail_area(&GetRustSharedServices(), &wp->Record(), INVALID_TILE.base(), 2);
 	fmt::print(stderr, "STCMD spatial602-waypoint {} {} {}\n", area.tile, area.w, area.h);
 #else
 	auto area = GetRailTileArea(wp, INVALID_TILE, static_cast<TriggerArea>(2));
@@ -294,7 +294,7 @@ static void Station602Crash(bool reload)
 #else
 	train->track = TRACK_BIT_X; bus->state = 1;
 #endif
-	Station *st = Station562New(FIXTURE_GET(bus, Tile, tile), "Spatial602 crash"); st->owner = FIXTURE_GET(bus, Owner, owner);
+	Station *st = Station562New(FIXTURE_GET(bus, Tile, tile), "Spatial602 crash"); FIXTURE_FIELD(st, owner) = FIXTURE_GET(bus, Owner, owner);
 	st->goods[0].status.Set(GoodsEntry::State::Acceptance); st->goods[0].rating = 200;
 	Backup<bool> sound(_settings_client.sound.disaster, true);
 	uint passengers = 0;
@@ -313,12 +313,12 @@ static void Station602Crash(bool reload)
 		GetRustScriptEventServices().add_ref(event);
 		if (_station602_crash == nullptr) return;
 		bool is_game = _current_company == OWNER_DEITY;
-		StationNeed(is_game || _current_company == _station602_crash->owner, __LINE__);
+		StationNeed(is_game || _current_company == FIXTURE_FIELD(_station602_crash, owner), __LINE__);
 		Station602CrashEvent(is_game ? 1 : 0, is_game ? "game-event" : "ai-event", event);
 	};
 	auto *ai_host = openttd_rust_script_host_new(nullptr), *game_host = openttd_rust_script_host_new(nullptr);
-	Backup<bool> is_ai(CompanyMembers(Company::Get(st->owner)).is_ai, true);
-	Backup<OpenTTDScriptHost *> ai_slot(RustAICore().companies[st->owner.base()].instance, ai_host), game_slot(RustGameCore().instance, game_host);
+	Backup<bool> is_ai(CompanyMembers(Company::Get(FIXTURE_FIELD(st, owner))).is_ai, true);
+	Backup<OpenTTDScriptHost *> ai_slot(RustAICore().companies[FIXTURE_FIELD(st, owner).base()].instance, ai_host), game_slot(RustGameCore().instance, game_host);
 	openttd_rust_script_event_bind(&events);
 	/* RoadVehicle::Tick through its kept export, with its own command slot. */
 	OpenTTDRoadCommandSlot slot;
@@ -347,12 +347,12 @@ static void Station602Fixture(TileIndex origin, DoCommandFlags exec, bool reload
 			Station *st = Station562New(origin + TileDiffXY(i % 3, i % 5), "Spatial602 seed");
 			st->time_since_load = i % 2 == 0 ? 20 : 21; st->time_since_unload = 255;
 			st->goods[0].status.Set(GoodsEntry::State::Acceptance); st->goods[0].rating = i;
-			if (i == 19) st->owner = OWNER_NONE;
+			if (i == 19) FIXTURE_FIELD(st, owner) = OWNER_NONE;
 			seeds.push_back(st);
 		}
 	} else {
 		for (Station *st : Station::Iterate()) if (st->name == "Spatial602 seed") seeds.push_back(st);
-		StationNeed(!seeds.empty(), __LINE__); origin = seeds.front()->xy;
+		StationNeed(!seeds.empty(), __LINE__); origin = FIXTURE_FIELD(seeds.front(), xy);
 	}
 	Station602Rebuild();
 	auto visits = Station602Visit(reload ? "reload" : "build", origin, 8);
@@ -364,7 +364,7 @@ static void Station602Fixture(TileIndex origin, DoCommandFlags exec, bool reload
 		for (Station *st : seeds) fmt::print(stderr, " {}:{}", st->index.base(), st->goods[0].rating);
 		fmt::print(stderr, "\n");
 	}
-	Town *town = seeds.front()->town;
+	Town *town = FIXTURE_FIELD(seeds.front(), town);
 	Backup<TileIndex> location(town->xy, origin);
 	Backup<std::array<uint32_t, NUM_HOUSE_ZONES>> radii(town->cache.squared_town_zone_radius); town->cache.squared_town_zone_radius.fill(1000);
 	for (int16_t initial : {INT16_MIN, -1000, 999, INT16_MAX}) {
@@ -378,18 +378,18 @@ static void Station602Fixture(TileIndex origin, DoCommandFlags exec, bool reload
 	}
 	location.Restore(); radii.Restore();
 	if (!reload) {
-		Station *moving = seeds[1]; TileIndex old = moving->xy;
-		moving->rect.left = TileX(origin); moving->rect.top = TileY(origin); moving->rect.right = TileX(origin) + 4; moving->rect.bottom = TileY(origin) + 4;
-		auto collision = std::get<0>(CmdMoveStationName({}, moving->index, seeds[0]->xy));
+		Station *moving = seeds[1]; TileIndex old = FIXTURE_FIELD(moving, xy);
+		FIXTURE_FIELD(moving, rect).left = TileX(origin); FIXTURE_FIELD(moving, rect).top = TileY(origin); FIXTURE_FIELD(moving, rect).right = TileX(origin) + 4; FIXTURE_FIELD(moving, rect).bottom = TileY(origin) + 4;
+		auto collision = std::get<0>(CmdMoveStationName({}, moving->index, FIXTURE_FIELD(seeds[0], xy)));
 		StationNeed(Waypoint::CanAllocateItem(), __LINE__);
-		Waypoint *wp = new Waypoint(old); wp->owner = _current_company; wp->town = moving->town;
-		wp->rect.left = moving->rect.left; wp->rect.top = moving->rect.top; wp->rect.right = moving->rect.right; wp->rect.bottom = moving->rect.bottom;
-		auto waypoint_collision = std::get<0>(CmdMoveWaypointName({}, wp->index, seeds[0]->xy));
+		Waypoint *wp = new Waypoint(old); FIXTURE_FIELD(wp, owner) = _current_company; FIXTURE_FIELD(wp, town) = FIXTURE_FIELD(moving, town);
+		FIXTURE_FIELD(wp, rect).left = FIXTURE_FIELD(moving, rect).left; FIXTURE_FIELD(wp, rect).top = FIXTURE_FIELD(moving, rect).top; FIXTURE_FIELD(wp, rect).right = FIXTURE_FIELD(moving, rect).right; FIXTURE_FIELD(wp, rect).bottom = FIXTURE_FIELD(moving, rect).bottom;
+		auto waypoint_collision = std::get<0>(CmdMoveWaypointName({}, wp->index, FIXTURE_FIELD(seeds[0], xy)));
 		StationNeed(collision.Failed() && waypoint_collision.Failed(), __LINE__);
 		fmt::print(stderr, "STCMD spatial602-collisions {} {}\n", collision.Failed(), waypoint_collision.Failed()); delete wp;
 		for (auto [phase, to] : {std::pair{"move-unchanged", old}, std::pair{"move-away", old + TileDiffXY(2, 0)}, std::pair{"move-back", old}}) {
 #ifdef WITH_RUST
-			openttd_test_station_move_sign(&GetRustSharedServices(), moving, to.base());
+			openttd_test_station_move_sign(&GetRustSharedServices(), &moving->Record(), to.base());
 #else
 			moving->MoveSign(to);
 #endif
@@ -398,7 +398,7 @@ static void Station602Fixture(TileIndex origin, DoCommandFlags exec, bool reload
 		delete seeds[3]; delete seeds[0]; Station602Visit("remove", origin, 8);
 		Station562New(origin, "Spatial602 seed"); Station602Visit("reuse", origin, 8);
 		Station *tie_a = Station562New(origin + TileDiffXY(20, 5), "Spatial602 tie");
-		Station *tie_b = Station562New(tie_a->xy, "Spatial602 tie");
+		Station *tie_b = Station562New(FIXTURE_FIELD(tie_a, xy), "Spatial602 tie");
 		StationID lower = std::min(tie_a->index, tie_b->index);
 		TileIndex reuse_tile = origin + TileDiffXY(20, 6);
 		StationNeed(Command<CMD_BUILD_RAIL_STATION>::Do(exec, reuse_tile, RAILTYPE_RAIL, AXIS_X, 1, 1, STAT_CLASS_DFLT, 0, StationID::Invalid(), true).Succeeded(), __LINE__);

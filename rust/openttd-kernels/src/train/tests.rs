@@ -99,29 +99,6 @@ mod bodies {
     extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
         std::process::exit(NOT_REACHED);
     }
-    extern "C" fn loading_station(id: u16) -> crate::station_service::LoadingStation {
-        assert_eq!(id, STATION.base(), "Station::Get(station)");
-        crate::station_service::LoadingStation {
-            native: std::ptr::dangling_mut(),
-            base: std::ptr::dangling_mut(),
-            state: std::ptr::null_mut(),
-        }
-    }
-    extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
-        thread_local! {
-            static TABLE: &'static crate::station::CatchmentServices = Box::leak(Box::new(
-                crate::station::CatchmentServices {
-                    station: Box::leak(Box::new(crate::station_service::World {
-                        station: loading_station,
-                        ..crate::test_tables::STATION_WORLD
-                    })),
-                    ..crate::test_tables::CATCHMENT
-                },
-            ));
-        }
-        TABLE.with(|t| std::ptr::from_ref(*t))
-    }
-
     /// The environment variable that holds a child's case.
     const CHILD: &str = "OPENTTD_TRAIN_BODY_CHILD";
 
@@ -342,7 +319,7 @@ mod bodies {
             LOCAL,
             front_engine(),
             &Services {
-                station_catchment,
+                station_pool: crate::test_kit::TestStations::one(STATION, |_| ()).0,
                 not_reached,
                 ..SHARED
             },
@@ -382,10 +359,12 @@ mod bodies {
         text: std::ptr::null(),
         text_length: 0,
     };
-    extern "C" fn had_vehicle_of_type_field(st: *mut crate::station::Station) -> *mut u8 {
+    extern "C" fn had_vehicle_of_type_field(
+        st: *mut crate::base_station_base::BaseStation,
+    ) -> *mut u8 {
         assert_eq!(
-            st,
-            std::ptr::dangling_mut(),
+            crate::base_station_base::index(st),
+            STATION,
             "the station Station::Get resolved"
         );
         assert_eq!(
@@ -449,7 +428,7 @@ mod bodies {
             front_engine(),
             &Services {
                 local_company,
-                station_catchment,
+                station_pool: crate::test_kit::TestStations::one(STATION, |_| ()).0,
                 station_had_vehicle_of_type_field: had_vehicle_of_type_field,
                 ..SHARED
             },
@@ -634,7 +613,8 @@ mod bodies {
             /// `Vehicle::Crash` of the record, through the ground table's `base_crash`, with the
             /// wormhole reservations `TrainCrashed` has written before it.
             Crash(*mut crate::vehicle_base::VehicleRecord, Reserved),
-            /// `ModifyStationRatingAround`'s station table read, with the reservations then.
+            /// `ModifyStationRatingAround`'s lower rating, seen at the next call, with the
+            /// reservations then.
             Rating(Reserved),
             /// `SndPlayVehicleFx(SND_13_TRAIN_COLLISION, v)`.
             Sound(*mut crate::vehicle_base::VehicleRecord, SoundID),
@@ -643,6 +623,9 @@ mod bodies {
             static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
             static FAILED: Cell<u32> = const { Cell::new(0) };
             static MAP: Cell<Option<&'static Services>> = const { Cell::new(None) };
+            /// The rated station, until its rating changed.
+            static RATED: Cell<Option<*mut crate::base_station_base::BaseStation>> =
+                const { Cell::new(None) };
         }
         /// The two tunnel ends' reservation bits in the fixture's map.
         fn reserved() -> Reserved {
@@ -655,6 +638,14 @@ mod bodies {
             FAILED.with(|f| f.set(f.get() + 1));
         }
         fn call(c: Call) {
+            if let Some(st) = RATED.get()
+                && crate::station_service::fixture::rating(st) != 200
+            {
+                // `-160`, pinned.
+                assert_eq!(crate::station_service::fixture::rating(st), 40);
+                RATED.set(None);
+                call(Call::Rating(reserved()));
+            }
             CALLS.with(|calls| calls.borrow_mut().push(c));
         }
         /// `Vehicle::Crash` sets `VehState::Crashed` on each part; the fixture's parts are
@@ -668,17 +659,6 @@ mod bodies {
         static TRUE: bool = true;
         extern "C" fn map_max_y() -> u32 {
             15
-        }
-        extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
-            call(Call::Rating(reserved()));
-            thread_local! {
-                static TABLE: &'static crate::station_cmd::CommandServicesTable =
-                    Box::leak(Box::new(crate::station_cmd::CommandServicesTable {
-                        station: &crate::test_tables::STATION_WORLD,
-                        ..crate::test_tables::STATION_COMMANDS
-                    }));
-            }
-            TABLE.with(|t| std::ptr::from_ref(*t))
         }
         extern "C" fn play_sound(v: VehicleRef, sound: u16) {
             call(Call::Sound(v.0.as_ptr().cast(), SoundID::from_base(sound)));
@@ -698,6 +678,8 @@ mod bodies {
                     disaster_sound: &raw const TRUE,
                     ..crate::settings_type::SettingAddresses::NULL
                 };
+            let (station_pool, st) = crate::test_kit::TestStations::rated(STATION, RAIL, LOCAL);
+            RATED.set(Some(st));
             let mut f = Fixture::new(
                 LOCAL,
                 0,
@@ -705,8 +687,7 @@ mod bodies {
                     settings: std::ptr::from_ref(&COLLISION_SETTINGS),
                     map_max_y,
                     pbs_services,
-                    station_commands,
-                    station_catchment,
+                    station_pool,
                     ..SHARED
                 },
                 &crate::vehicle::VehicleServices {
@@ -747,6 +728,8 @@ mod bodies {
                 }
             }
             MAP.with(|m| m.set(Some(f.shared)));
+            // SAFETY: The fixture's shared table; the child's station index is its own.
+            unsafe { crate::station::spatial::openttd_rust_station_rebuild_index(f.shared) };
             f
         }
 

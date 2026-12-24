@@ -9,6 +9,7 @@
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../order_base.h"
+#include "../base_station_base.h"
 #include "../timer/timer_game_economy.h"
 #include "../rust/services_ffi.h"
 #include "../rust/shared_services_table.h"
@@ -76,28 +77,27 @@ TEST_CASE("Orders timetable - signed native economy dates cross into Rust")
 	TimerGameEconomy::date_fract = saved_fraction;
 }
 namespace {
-/* The destination arm's station lookup and owner slots, on copies of the
- * production tables. */
-const OpenTTDStationCatchmentServices *_order_test_catchment;
+/* A water company's station at index 0 for the destination arm's lookup, in a pool of its own that copies
+ * of the production tables reach. */
 struct DestinationStub {
 	OpenTTDOrdersLeaves leaves = GetRustOrdersLeaves();
 	OpenTTDVehicleServices base = *GetRustOrdersLeaves().base;
 	OpenTTDVehicleMaintenanceServices maintenance = *GetRustOrdersLeaves().base->maintenance;
 	OpenTTDSharedServices shared = *GetRustOrdersLeaves().base->maintenance->shared;
-	OpenTTDStationCatchmentServices catchment = *GetRustSharedServices().station_catchment();
-	OpenTTDStationCommandServices commands = *GetRustOrdersLeaves().station_commands;
-	OpenTTDStationServices station = *GetRustOrdersLeaves().station_commands->station;
+	std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> station{openttd_rust_base_station_new(), openttd_rust_base_station_delete};
+	RustPoolSlot slot{this, this->station.get()};
+	RustPoolDescriptor pool{};
+	const RustPoolDescriptor *pool_address = &this->pool;
 	DestinationStub()
 	{
-		_order_test_catchment = &this->catchment;
-		this->catchment.station_if_valid = []([[maybe_unused]] uint16_t id) noexcept { return reinterpret_cast<BaseStation *>(&_order_test_catchment); };
-		this->shared.station_catchment = []() noexcept { return _order_test_catchment; };
+		this->station->index = StationID(0);
+		this->station->owner = OWNER_WATER;
+		this->pool.slots = {&this->slot, 1, 1};
+		this->pool.first_unused = 1;
+		this->shared.station_pool = &this->pool_address;
 		this->maintenance.shared = &this->shared;
 		this->base.maintenance = &this->maintenance;
-		this->station.station_owner = [](OpenTTDBaseStation *) noexcept -> uint8_t { return OWNER_WATER.base(); };
-		this->commands.station = &this->station;
 		this->leaves.base = &this->base;
-		this->leaves.station_commands = &this->commands;
 	}
 };
 }

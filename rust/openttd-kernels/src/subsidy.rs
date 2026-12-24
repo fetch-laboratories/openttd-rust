@@ -16,6 +16,7 @@
     clippy::comparison_chain,
     clippy::if_not_else
 )]
+use crate::base_station_base::{BaseStation, Station};
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TownProductionEffect, cargo_spec_get};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -625,7 +626,7 @@ impl Services {
         cargo_type: CargoType,
         company: CompanyID,
         src: Source,
-        st: impl FnOnce() -> *mut crate::station_service::Service,
+        st: impl FnOnce() -> *mut BaseStation,
     ) -> bool {
         // If the source isn't subsidised, don't continue
         if !src.is_valid()
@@ -805,11 +806,7 @@ pub unsafe extern "C" fn openttd_rust_subsidy_check_abi(
         CargoType::from_base(cargo),
         CompanyID::from_base(company),
         src,
-        || {
-            (crate::station::Ctx::from_shared(s.shared()).c.station_owner)(StationID::from_base(
-                station,
-            ))
-        },
+        || Station::get(s.shared(), StationID::from_base(station)),
     ))
 }
 

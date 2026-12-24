@@ -33,6 +33,7 @@
 
 use std::ffi::{CStr, c_char};
 
+use crate::base_station_base::Station;
 use crate::bitmath_func::{
     assign_bit8, clr_bit8, clr_bit16, gb, gb_u8, gb_u16, has_bit, sb_u8, sb_u16, set_bit8,
 };
@@ -79,11 +80,13 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_economy::EconomyTime;
+use crate::town::DefaultName;
 use crate::track_type::{Track, TrackBits};
 use crate::transport_type::TransportType;
 use crate::tree_map::TreeGround;
 use crate::vehicle::VehicleRef;
 use crate::water_map::{WaterClass, WaterTileType};
+use crate::waypoint_base::WaypointRef;
 
 /// An `SlErrorCorrupt` message the C++ caller raises; null where the conversion finished.
 type Corrupt = *const c_char;
@@ -1463,7 +1466,7 @@ pub extern "C" fn openttd_rust_afterload_make_cargo_payments(s: &Services) {
     let l = loading(s);
     // SAFETY: The loading table names the process-lifetime vehicle table.
     let vehicles = unsafe { &*l.vehicle };
-    s.for_each_station(|_, st, _| {
+    for st in Station::iterate(s) {
         // SAFETY: The station's live queue, which the body does not change; its entries hold
         // live vehicle shells.
         let mut node = unsafe { loading_vehicles_begin(st) };
@@ -1480,7 +1483,7 @@ pub extern "C" fn openttd_rust_afterload_make_cargo_payments(s: &Services) {
             // SAFETY: As above.
             node = unsafe { loading_vehicles_next(node) };
         }
-    });
+    }
 }
 
 /// Count number of objects per type, over the objects of `pool`.
@@ -1936,6 +1939,33 @@ fn depot_build_dates() {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_depot_build_dates() {
     depot_build_dates();
+}
+
+/// `SLV_149`: waypoints with a custom name are renumbered.
+fn waypoint_names(s: &Services) {
+    let w = World::new(s);
+    /* Waypoints with custom name may have a non-unique town_cn,
+     * renumber those. First set all affected waypoints to the
+     * highest possible number to get them numbered in the
+     * order they have in the pool. */
+    for wp in WaypointRef::iterate(s) {
+        if !wp.is_name_empty(&w) {
+            wp.set_town_cn(u16::MAX);
+        }
+    }
+
+    for wp in WaypointRef::iterate(s) {
+        if !wp.is_name_empty(&w) {
+            crate::town::make_default_name(&w, wp);
+        }
+    }
+}
+
+/// [`waypoint_names`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_waypoint_names(s: &Services) {
+    waypoint_names(s);
 }
 
 /// `AfterLoadStoryBook`'s `SLV_185` statement: trash all story pages and page elements because

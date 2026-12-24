@@ -19,6 +19,7 @@
 //! The path-cache contract of the exports: each cache pointer comes from
 //! `openttd_rust_ship_state_path` of a live ship owner and is exclusive for the
 //! call; an index is below the cache's size.
+use crate::base_station_base::BaseStation;
 use crate::bitmath_func::has_bit;
 use crate::direction_func::{diag_dir_difference, reverse_diag_dir};
 use crate::direction_type::{DiagDirDiff, DiagDirection, Direction};
@@ -1090,10 +1091,10 @@ pub(crate) fn find_water_region_path(
 
     if v.v.current_order().is_type(OrderType::OT_GOTO_STATION) {
         let station_id = v.v.current_order().get_destination().to_station_id();
-        let station = (v.s.base_station)(station_id.base());
+        let station = BaseStation::get(v.s, station_id);
         // SAFETY: The shared table returns the static station command table.
         let commands = unsafe { &*(v.s.station_commands)() };
-        for tile in (commands.tile_area)(station, StationType::Dock.to_underlying())
+        for tile in BaseStation::get_tile_area(station, StationType::Dock, commands)
             .tiles(v.world.dimensions)
         {
             if v.world.is_docking_tile(tile) && is_ship_destination_tile(&v.world, tile, station_id)

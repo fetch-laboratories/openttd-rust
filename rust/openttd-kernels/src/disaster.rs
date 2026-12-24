@@ -37,6 +37,7 @@
 
 use crate::aircraft::{self, ROTOR_Z_OFFSET};
 use crate::airport::{AirportBlock, AirportBlocks, AirportTypes};
+use crate::base_station_base::{self, BaseStation, Station};
 use crate::bitmath_func::{gb, has_bit};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::is_human_id;
@@ -673,9 +674,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             unsafe { t.aircraft().airport_blocks_reset(st, zeppeliner_runway()) };
             crate::ai::new_event(
                 world.owner(v.v.tile()),
-                &ScriptEvent::disaster_zeppeliner_cleared(
-                    airport_services(t).commands().index(st.cast_const().cast()),
-                ),
+                &ScriptEvent::disaster_zeppeliner_cleared(base_station_base::index(st)),
             );
         }
 
@@ -727,15 +726,8 @@ fn zeppeliner_runway() -> AirportBlocks {
 }
 
 /// `Station::GetByTile(tile)`.
-fn station_get_by_tile(t: &Tables<'_>, tile: TileIndex) -> *mut crate::station::Station {
-    crate::station_map::station_get_by_tile(tile, airport_services(t))
-}
-
-/// The airport resolver table, which reads `st->index`.
-#[allow(unsafe_code)]
-fn airport_services<'a>(t: &Tables<'a>) -> &'a crate::newgrf_airport::Services {
-    // SAFETY: The catchment table names the process-lifetime airport table.
-    unsafe { &*crate::station::Ctx::from_shared(t.shared).c.airport }
+fn station_get_by_tile(t: &Tables<'_>, tile: TileIndex) -> *mut BaseStation {
+    Station::get_by_tile(&t.world(), tile)
 }
 
 /// `DisasterTick_Ufo`: (Small) Ufo handling, `v->state` states:
@@ -1397,10 +1389,7 @@ fn disaster_zeppeliner_init(t: &Tables<'_>) {
     /* Pick a random place, unless we find an airport */
     let mut x = (map.tile_x(t.random_tile(&world)) * TILE_SIZE + TILE_SIZE / 2) as i32;
 
-    let catchment = crate::station::Ctx::from_shared(t.shared);
-    let mut st = (catchment.c.next_station)(u32::from(StationID::Begin.base()));
-    while !st.is_null() {
-        let station = st.cast_const().cast::<crate::station::Station>();
+    for station in Station::iterate(t.shared) {
         if t.aircraft().airport_tile(station) != TileIndex::INVALID_TILE
             && (t.aircraft().airport_type(station) == AirportTypes::AT_SMALL
                 || t.aircraft().airport_type(station) == AirportTypes::AT_LARGE)
@@ -1408,7 +1397,6 @@ fn disaster_zeppeliner_init(t: &Tables<'_>) {
             x = ((map.tile_x(t.aircraft().airport_tile(station)) + 2) * TILE_SIZE) as i32;
             break;
         }
-        st = (catchment.c.next_station)(u32::from((catchment.c.id)(st).base()) + 1);
     }
 
     let v = disaster_vehicle_new(

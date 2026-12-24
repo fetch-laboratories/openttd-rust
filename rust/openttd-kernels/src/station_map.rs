@@ -6,6 +6,7 @@
  */
 
 //! Shared `station_map.h` helpers for live map fields and remaining typed services.
+use crate::base_station_base::Station;
 use crate::bitmath_func::{gb, has_bit, sb, toggle_bit};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileFields, TileTypeAccess, World};
@@ -204,20 +205,6 @@ impl AirportTile<'_> {
     }
 }
 
-/// `Station::GetByTile`: get the station belonging to a specific tile,
-/// retaining its valid-station-or-null lookup. Callers that need the
-/// `BaseStation` convert the returned `Station *` themselves.
-#[expect(
-    clippy::inline_always,
-    reason = "thin single-call table dispatch mirroring Station::GetByTile"
-)]
-#[inline(always)]
-pub(crate) fn station_get_by_tile(
-    tile: TileIndex,
-    s: &crate::newgrf_airport::Services,
-) -> *mut crate::station::Station {
-    (s.by_tile)(tile.base())
-}
 /// Original `IsHangar` (`station_cmd.cpp`): check whether the given tile is a
 /// hangar, retaining its assertion and airport gate before lookup.
 #[expect(
@@ -242,7 +229,7 @@ pub(crate) fn is_hangar_in(
     if !world.is_airport(tile) {
         return false;
     }
-    let st = station_get_by_tile(tile, s).cast();
+    let st = Station::get_by_tile(world, tile);
     let (airport, spec) = crate::station_base::AirportHangars::of_station(st, s);
     // SAFETY: A slot of the static array or the dummy constant, which no call below changes.
     let r#as = unsafe { &*spec };

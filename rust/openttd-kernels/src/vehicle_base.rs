@@ -21,6 +21,7 @@
 #![allow(unsafe_code)]
 
 use crate::base_consist::{VehicleFlag, VehicleFlags};
+use crate::base_station_base::{self, Station};
 use crate::bitmath_func::has_bit;
 use crate::cargo_type::CargoType;
 use crate::company_type::{CompanyID, Owner};
@@ -186,11 +187,10 @@ pub(crate) fn find_closest_depot(
                 ClosestDepot::default()
             } else {
                 if st.is_null() {
-                    st =
-                        crate::station_base::station_get(station, crate::newgrf_airport::runtime());
+                    st = Station::get(crate::newgrf_airport::runtime().shared(), station);
                 }
                 ClosestDepot::new(
-                    crate::base_station_base::xy(st.cast()),
+                    base_station_base::xy(st),
                     crate::order_type::DestinationID::from_base(station.base()),
                     false,
                 )

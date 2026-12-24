@@ -414,9 +414,9 @@ static Order GetOrderCmdFromTile(const Vehicle *v, TileIndex tile)
 			st = Station::GetByTile(tile);
 		} else {
 			const Industry *in = GetIndustryByTile(tile);
-			st = in->neutral_station;
+			if (in->neutral_station != nullptr) st = Station::From(in->neutral_station->shell);
 		}
-		if (st != nullptr && (st->owner == _local_company || st->owner == OWNER_NONE)) {
+		if (st != nullptr && (st->Record().owner == _local_company || st->Record().owner == OWNER_NONE)) {
 			StationFacilities facil;
 			switch (v->GetType()) {
 				case VEH_SHIP:     facil = StationFacility::Dock;    break;
@@ -425,7 +425,7 @@ static Order GetOrderCmdFromTile(const Vehicle *v, TileIndex tile)
 				case VEH_ROAD:     facil = {StationFacility::BusStop, StationFacility::TruckStop}; break;
 				default: NOT_REACHED();
 			}
-			if (st->facilities.Any(facil)) {
+			if (st->Record().facilities.Any(facil)) {
 				order.MakeGoToStation(st->index);
 				if (_ctrl_pressed) order.SetLoadType(OrderLoadType::FullLoadAny);
 				if (_settings_client.gui.new_nonstop && v->IsGroundVehicle()) order.SetNonStopType(OrderNonStopFlag::NoIntermediate);

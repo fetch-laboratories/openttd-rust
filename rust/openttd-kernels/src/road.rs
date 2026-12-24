@@ -26,6 +26,7 @@
     clippy::if_not_else
 )]
 
+use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
 use crate::direction_func::{
@@ -825,26 +826,24 @@ impl Part {
 /// triggers. Its `index` is read at each original use.
 #[derive(Clone, Copy)]
 struct StationHandle {
-    st: *mut crate::station::Station,
+    st: *mut BaseStation,
 }
 impl StationHandle {
-    /// `st->index`, through the shared station index reader.
+    /// `st->index`.
     fn index(self) -> StationID {
-        crate::newgrf_airport::runtime()
-            .commands()
-            .index(self.base())
+        base_station_base::index(self.st)
     }
-    /// The station as its `BaseStation`.
-    fn base(self) -> *mut crate::station::BaseStation {
-        self.st.cast()
+    /// The station's record.
+    fn base(self) -> *mut BaseStation {
+        self.st
     }
 }
 
-/// `Station::GetByTile(tile)`, through the shared station map accessor.
+/// `Station::GetByTile(tile)`.
 #[inline]
 fn station_get_by_tile(tile: TileIndex) -> StationHandle {
     StationHandle {
-        st: crate::station_map::station_get_by_tile(tile, crate::newgrf_airport::runtime()),
+        st: Station::get_by_tile(&World::new(crate::newgrf_airport::runtime().shared()), tile),
     }
 }
 

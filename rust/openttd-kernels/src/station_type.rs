@@ -9,9 +9,9 @@
 /// Native `MAX_LENGTH_STATION_NAME_CHARS`.
 pub const MAX_LENGTH_STATION_NAME_CHARS: usize = 32;
 
-/// Opaque native `BaseStation`; valid only while its native pool shell lives.
+/// The opaque native `BaseStation`: the pool shell that owns a `base_station_base.rs` record.
 #[repr(C)]
-pub struct BaseStation {
+pub struct BaseStationShell {
     _private: [u8; 0],
 }
 
@@ -32,12 +32,6 @@ impl StationID {
 impl StationID {
     /// Native `NEW_STATION`.
     pub const NEW_STATION: Self = Self(0xFFFD);
-}
-
-/// Opaque native `Station`, distinct from its station/waypoint pool base.
-#[repr(C)]
-pub struct Station {
-    _private: [u8; 0],
 }
 
 /// `MAX_CATCHMENT`: maximum catchment for airports with "modified catchment" enabled.

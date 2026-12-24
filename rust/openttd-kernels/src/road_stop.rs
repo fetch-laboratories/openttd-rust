@@ -12,6 +12,7 @@
 //! mutex serialises every access, and each reads or writes one field. The heads of the stop
 //! lists, the map and the vehicle hash stay native.
 #![allow(unsafe_code, clippy::many_single_char_names)]
+use crate::base_station_base::BaseStation;
 use crate::bitmath_func::{has_bit, sb, set_bit};
 use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
 use crate::direction_func::dir_to_diag_dir;
@@ -27,7 +28,6 @@ use crate::roadstop_base::{
 use crate::roadveh::RoadVehicleStates;
 use crate::services::Services;
 use crate::services_assert::native_assert;
-use crate::station::BaseStation;
 use crate::station_type::RoadStopType;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::vehicle::VehicleRef;
@@ -65,14 +65,21 @@ pub(crate) fn is_bus(v: VehicleRef) -> bool {
         CargoClasses::from_element(CargoClass::Passengers),
     )
 }
+/// `Station::GetPrimaryRoadStop(type)`, with the truck stops for `truck`.
+pub(crate) fn primary_road_stop(
+    s: &Services,
+    station: *mut BaseStation,
+    truck: bool,
+) -> *mut RoadStop {
+    (table(s).head)(station, truck)
+}
 /// `Station::GetPrimaryRoadStop(const RoadVehicle *)`.
 pub(crate) fn primary_for_vehicle(
     s: &Services,
     station: *mut BaseStation,
     v: VehicleRef,
 ) -> *mut RoadStop {
-    let stops = table(s);
-    let head = (stops.head)(station, !is_bus(v));
+    let head = primary_road_stop(s, station, !is_bus(v));
     accessible(s, head, v)
 }
 /// `RoadStop::GetNextRoadStop`: get the next road stop accessible by this

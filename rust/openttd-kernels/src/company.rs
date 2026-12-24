@@ -19,6 +19,7 @@
 //! ordinary play: `do_startup_new_company` and `cmd_company_ctrl` call it with their caller's
 //! exception slot and return at once when it raises. The `CCA_NEW_AI` `Post` can raise too, so
 //! `on_tick_companies` returns to a caller-owned C++ frame before it.
+use crate::base_station_base::{self, Station, Waypoint};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
@@ -71,7 +72,6 @@ use crate::window_func::{
     set_window_classes_dirty, set_window_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
-use std::ffi::c_void;
 
 /// `CompanyEconomyEntry`: statistics about the economy of one quarter.
 #[repr(C)]
@@ -276,8 +276,6 @@ pub struct Services {
     pub new_competitor_timeout_has_fired: extern "C" fn() -> bool,
     /// `_new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks})`.
     pub new_competitor_timeout_reset: extern "C" fn(u32),
-    /// `Waypoint::Iterate(from)`'s next waypoint.
-    pub next_waypoint: extern "C" fn(u32) -> PoolCursor,
     /// `ParseCompanyManagerFaceCode(_company_manager_face)` stored in `c->face`; whether it
     /// parsed.
     pub parse_company_manager_face: extern "C" fn(*mut OpenTTDCompany) -> bool,
@@ -1708,29 +1706,6 @@ crate::abi::shared_records! {
         /// `ClientID`.
         pub client_id: ClientID,
     }
-    /// One step of a pool's `Iterate(from)`: the item and its index, or null and `UINT32_MAX`
-    /// past the last item.
-    #[derive(Clone, Copy)]
-    "OpenTTDCompanyPoolCursor" ["company"] => pub struct PoolCursor {
-        /// The item's native shell.
-        pub item: *mut c_void,
-        /// `item->index`.
-        pub index: u32,
-    }
-}
-
-/// `for (T *item : T::Iterate())` over a pool cursor; the next item is looked up after `body`
-/// returns, from the index after the visited one, so an item `body` deletes is not revisited.
-pub(crate) fn pool_items(next: extern "C" fn(u32) -> PoolCursor, mut body: impl FnMut(PoolCursor)) {
-    let mut from = 0_u32;
-    loop {
-        let cursor = next(from);
-        if cursor.item.is_null() {
-            return;
-        }
-        from = cursor.index + 1;
-        body(cursor);
-    }
 }
 
 /// `CmdCompanyCtrl`: control the companies: add, delete, etc. The command's result is in
@@ -2257,26 +2232,6 @@ pub extern "C" fn openttd_rust_company_first_playable(s: &Services) -> CompanyID
     get_first_playable_company_id(s)
 }
 
-/// The station command services the station members are read and written through.
-#[expect(
-    unsafe_code,
-    reason = "borrows the process-lifetime immutable station command service table as &'static"
-)]
-fn station_commands(s: &Services) -> &'static crate::station_cmd::CommandServicesTable {
-    // SAFETY: The process-lifetime station command table.
-    unsafe { &*(s.shared.station_commands)() }
-}
-
-/// `for (const Station *st : Station::Iterate())`, visiting each station's native shell, as
-/// its `BaseStation`, and its Rust service record.
-fn stations(
-    s: &Services,
-    mut body: impl FnMut(*mut crate::station::BaseStation, *mut crate::station_service::Service),
-) {
-    s.shared
-        .for_each_station(|st, service, _| body(st.cast_mut().cast(), service));
-}
-
 /// `for (const Vehicle *v : Vehicle::Iterate())`. The next vehicle is looked up after `body`
 /// returns, from the index after the visited one, so vehicles `body` deletes are not visited.
 fn vehicles(s: &Services, mut body: impl FnMut(VehicleRef)) {
@@ -2287,23 +2242,16 @@ fn vehicles(s: &Services, mut body: impl FnMut(VehicleRef)) {
 }
 
 /// `CalculateCompanyAssetValue`: calculate the value of the assets of a company.
-#[expect(
-    unsafe_code,
-    reason = "borrows the process-lifetime immutable station service table from commands.station"
-)]
 fn calculate_company_asset_value(s: &Services, c: CompanyRef) -> i64 {
     let owner = c.index();
 
     let mut num = 0_u32;
 
-    let commands = station_commands(s);
-    // SAFETY: The process-lifetime station table.
-    let world = unsafe { &*commands.station };
-    stations(s, |st, _| {
-        if CompanyID::from_base((world.station_owner)(st)) == owner {
-            num = num.wrapping_add(commands.facilities(st).count());
+    for st in Station::iterate(s.shared) {
+        if base_station_base::owner(st) == owner {
+            num = num.wrapping_add(base_station_base::facilities(st).count());
         }
-    });
+    }
 
     let mut value = i64::from(num)
         .saturating_mul(price(Price::PR_STATION_VALUE))
@@ -2472,19 +2420,16 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
     // Count stations
     {
         let mut num = 0_u32;
-        let commands = station_commands(s);
-        // SAFETY: The process-lifetime station table.
-        let world = unsafe { &*commands.station };
-        stations(s, |st, service| {
+        for st in Station::iterate(s.shared) {
             // Only count stations that are actually serviced
-            if CompanyID::from_base((world.station_owner)(st)) == owner {
-                // SAFETY: The visited station's live service record; immediate copies.
-                let activity = unsafe { crate::station_service::activity(service) };
+            if base_station_base::owner(st) == owner {
+                // SAFETY: The visited station's live record; immediate copies.
+                let activity = unsafe { crate::station_service::activity(st) };
                 if activity.time_since_load <= 20 || activity.time_since_unload <= 20 {
-                    num = num.wrapping_add(commands.facilities(st).count());
+                    num = num.wrapping_add(base_station_base::facilities(st).count());
                 }
             }
-        });
+        }
         set_score_part(owner, ScoreID::SCORE_STATIONS, i64::from(num));
     }
 
@@ -2963,27 +2908,23 @@ pub(crate) fn change_ownership_of_company_items(
     } else {
         new_owner
     };
-    let commands = station_commands(s);
-    // SAFETY: The process-lifetime station table.
-    let world = unsafe { &*commands.station };
     // convert owner of stations (including deleted ones, but excluding buoys)
-    stations(s, |st, _| {
-        if CompanyID::from_base((world.station_owner)(st)) == old_owner {
+    for st in Station::iterate(s.shared) {
+        if base_station_base::owner(st) == old_owner {
             // if a company goes bankrupt, set owner to OWNER_NONE so the sign doesn't
             // disappear immediately also, drawing station window would cause reading invalid
             // company's colour
-            (commands.set_station_owner)(st, replacement.base());
+            base_station_base::set_owner(st, replacement);
         }
-    });
+    }
 
     // do the same for waypoints (we need to do this here so deleted waypoints are converted
     // too)
-    pool_items(s.next_waypoint, |wp| {
-        let wp = wp.item.cast::<crate::station::BaseStation>();
-        if CompanyID::from_base((world.station_owner)(wp)) == old_owner {
-            (commands.set_station_owner)(wp, replacement.base());
+    for wp in Waypoint::iterate(s.shared) {
+        if base_station_base::owner(wp) == old_owner {
+            base_station_base::set_owner(wp, replacement);
         }
-    });
+    }
 
     for si in crate::signs_base::iterate_signs() {
         if si.owner() == old_owner {
@@ -4301,7 +4242,6 @@ crate::abi::layouts! {
         network_server,
         new_competitor_timeout_has_fired,
         new_competitor_timeout_reset,
-        next_waypoint,
         parse_company_manager_face,
         send_company_manager_face,
         set_default_company_settings,

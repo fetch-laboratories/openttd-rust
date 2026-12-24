@@ -902,7 +902,7 @@ unsafe fn acceptance_history(
     // SAFETY: The call-local finder's set; each visit reads canonical status only.
     unsafe {
         crate::station::for_each_station(list, |near| {
-            let ge = crate::station_service::goods((c.c.owner)(near.station), cargo);
+            let ge = crate::station_service::goods(near.station, cargo);
             // Read only canonical status, then use the shared pure conversion.
             result |= u32::from(crate::station_base::goods_entry::convert_state(
                 crate::station_base::goods_entry::States::from_base((*ge).status),

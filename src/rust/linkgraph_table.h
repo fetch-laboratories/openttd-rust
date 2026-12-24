@@ -9,7 +9,6 @@ struct OpenTTDSharedServices;
 struct OpenTTDLiveGraphServices {
 	/* Canonical member address: load at game entry, after construction and before teardown. */
 	const RustPoolDescriptor *const *pool;
-	uint16_t (*station_id)(const OpenTTDBaseStation *) noexcept;
 	void (*delete_graph)(OpenTTDLiveGraph *) noexcept;
 	uint16_t (*graph_id)(OpenTTDBaseStation *, uint8_t) noexcept;
 	uint16_t (*node)(OpenTTDBaseStation *, uint8_t) noexcept;

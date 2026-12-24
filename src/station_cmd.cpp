@@ -99,7 +99,6 @@
 #include "rust/vehicle_visits_ffi.h"
 #include "rust/services_linkgraph.h"
 #include "rust/station_lifecycle_ffi.h"
-#include "rust/base_station_ffi.h"
 #include "rust/station_resolver_ffi.h"
 #include "rust/newgrf_vehicle_ffi.h"
 
@@ -135,32 +134,19 @@ bool IsHangar(Tile t)
  * @return the closest station or nullptr if too far.
  */
 
-TileArea Station::GetTileArea(StationType type) const
-{
-	switch (type) {
-		case StationType::Rail: return this->train_station;
-		case StationType::Airport: return this->airport;
-		case StationType::Truck: return this->truck_station;
-		case StationType::Bus: return this->bus_station;
-		case StationType::Dock:
-		case StationType::Oilrig: return this->docking_station;
-		default: NOT_REACHED();
-	}
-}
-
 /**
  * Update the virtual coords needed to draw the station sign.
  */
 void Station::UpdateVirtCoord()
 {
-	Point pt = RemapCoords2(TileX(this->xy) * TILE_SIZE, TileY(this->xy) * TILE_SIZE);
+	Point pt = RemapCoords2(TileX(this->Record().xy) * TILE_SIZE, TileY(this->Record().xy) * TILE_SIZE);
 
 	pt.y -= 32 * ZOOM_BASE;
-	if (this->facilities.Test(StationFacility::Airport) && this->airport.type == AT_OILRIG) pt.y -= 16 * ZOOM_BASE;
+	if (this->Record().facilities.Test(StationFacility::Airport) && this->airport.type == AT_OILRIG) pt.y -= 16 * ZOOM_BASE;
 
 	if (this->sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(this->index));
 
-	this->sign.UpdatePosition(pt.x, pt.y, GetString(STR_VIEWPORT_STATION, this->index, this->facilities), GetString(STR_STATION_NAME, this->index, this->facilities));
+	this->sign.UpdatePosition(pt.x, pt.y, GetString(STR_VIEWPORT_STATION, this->index, this->Record().facilities), GetString(STR_STATION_NAME, this->index, this->Record().facilities));
 
 	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeStation(this->index));
 
@@ -195,7 +181,7 @@ void ClearAllStationCachedNames()
  */
 CargoTypes GetAcceptanceMask(const Station *st)
 {
-	return openttd_rust_station_acceptance_mask(st->rust_service.get());
+	return openttd_rust_station_acceptance_mask(st->record);
 }
 
 /**
@@ -229,43 +215,11 @@ CargoArray GetAcceptanceAroundTiles(TileIndex center_tile, int w, int h, int rad
 }
 
 static const OpenTTDStationServices _rust_station_services = {
-	.as_station = RustAnimationStation,
 	.graphs = &GetRustLiveGraphServices(),
-	.station = [](uint16_t id) noexcept -> OpenTTDLoadingStation {
-		Station *st = RustStationGet<Station *>(id);
-		return {.native = st, .base = st, .state = RustStationServiceOwner(st)};
-	},
-	.station_owner = RustStationOwnerByte<BaseStation>,
-	.station_exclusivity = [](OpenTTDBaseStation *handle) noexcept -> OpenTTDStationExclusivity {
-		const Town *town = OpenTTDBaseStationTown(static_cast<BaseStation *>(handle));
-		return {
-			town->exclusive_counter, town->exclusivity.base()
-		};
-	},
-	.get = [](uint16_t id) noexcept -> OpenTTDBaseStation * {
-		return BaseStation::GetIfValid(StationID(id));
-	},
-	.owner = RustStationServiceOwner,
-	.pool_size = []() noexcept -> size_t {
-		return BaseStation::GetPoolSize();
-	},
 	.environment = GetRustEnvironmentServices(),
-	.facilities = RustStationFacilitiesHandle<OpenTTDBaseStation *>,
-	.is_station = RustStationIsExpected<OpenTTDBaseStation *>,
-	.town_statue = [](OpenTTDBaseStation *handle) noexcept -> bool {
-		return Company::IsValidID(static_cast<BaseStation *>(handle)->owner) && OpenTTDBaseStationTown(static_cast<BaseStation *>(handle))->statues.Test(static_cast<BaseStation *>(handle)->owner);
-	},
-	.rating_redraw = [](OpenTTDBaseStation *handle, bool waiting_changed) noexcept -> void {
-		BaseStation *st = static_cast<BaseStation *>(handle);
-		if (waiting_changed) SetWindowDirty(WC_STATION_VIEW, st->index);
-		else SetWindowWidgetDirty(WC_STATION_VIEW, st->index, WID_SV_ACCEPT_RATING_LIST);
-	},
 	.delete_station = [](OpenTTDBaseStation *handle) noexcept -> void {
-		delete static_cast<BaseStation *>(handle);
+		delete handle->shell;
 	},
-
-	.station_list_invalidation = RustStationListInvalidation,
-
 
 	.mark_tiles = RustStationMarkTilesDirty,
 	.shared = &GetRustSharedServices(),
@@ -288,7 +242,7 @@ const OpenTTDStationLinks &GetRustStationLinks() noexcept { return _rust_station
  */
 void UpdateStationAcceptance(Station *st, bool show_msg)
 {
-	openttd_rust_station_acceptance(st, &_rust_station_services, show_msg);
+	openttd_rust_station_acceptance(st->record, &_rust_station_services, show_msg);
 }
 
 
@@ -1111,7 +1065,7 @@ void FillTileDescAirport(TileIndex tile, TileDesc &td)
 static void GetTileDesc_Station(TileIndex tile, TileDesc &td)
 {
 	td.owner[0] = GetTileOwner(tile);
-	td.build_date = BaseStation::GetByTile(tile)->build_date;
+	td.build_date = BaseStation::GetByTile(tile)->Record().build_date;
 
 	if (IsAnyRoadStop(tile)) FillTileDescRoadStop(tile, td);
 	if (HasStationRail(tile)) FillTileDescRailStation(tile, td);
@@ -1147,7 +1101,7 @@ static bool ClickTile_Station(TileIndex tile)
 {
 	const BaseStation *bst = BaseStation::GetByTile(tile);
 
-	if (bst->facilities.Test(StationFacility::Waypoint)) {
+	if (bst->Record().facilities.Test(StationFacility::Waypoint)) {
 		ShowWaypointWindow(Waypoint::From(bst));
 	} else if (IsHangar(tile)) {
 		const Station *st = Station::From(bst);
@@ -1208,7 +1162,7 @@ void CcMoveStationName(Commands, const CommandCost &result, StationID station_id
 
 void UpdateStationDockingTiles(Station *st)
 {
-	openttd_rust_station_update_docking(&GetRustStationCommandServices(), st);
+	openttd_rust_station_update_docking(&GetRustStationCommandServices(), st->record);
 }
 
 void BuildOilRig(TileIndex tile)
@@ -1277,16 +1231,9 @@ extern const TileTypeProcs _tile_type_station_procs = {
 #include "abi-visit-OpenTTDStationAssociationServices.hpp"
 #include "abi-visit-OpenTTDStationCatchmentServices.hpp"
 #include "abi-visit-OpenTTDStationLifecycleServices.hpp"
-#include "abi-visit-OpenTTDBaseStationServices.hpp"
-static const OpenTTDBaseStationServices _rust_base_station_services{
-	.xy = RustStationLocation,
-};
-[[maybe_unused]] static const bool _rust_base_station_bound = (openttd_rust_base_station_bind(&_rust_base_station_services), true);
-
 bool CheckAbi_station_cmd()
 {
-	return AbiServicesComplete(_rust_base_station_services) &&
-		AbiServicesComplete(GetRustStationLifecycleServices()) &&
+	return AbiServicesComplete(GetRustStationLifecycleServices()) &&
 		AbiServicesComplete(GetRustStationCatchmentServices()) &&
 		AbiServicesComplete(_rust_station_services.environment) &&
 		AbiServicesComplete(_rust_station_services) &&

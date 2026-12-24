@@ -11,6 +11,7 @@
 //! invalidates views exactly as the original vector does; history allocations stay stable until
 //! their slot is removed.
 #![allow(unsafe_code)]
+use crate::base_station_base::BaseStation;
 use crate::bitmath_func::{gb, has_bit, sb};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::company_type::{CompanyID, Owner};
@@ -102,10 +103,10 @@ pub(crate) fn stations_near(i: *mut Industry) -> *mut crate::station::StationLis
     // SAFETY: A live industry, supplied by the caller.
     unsafe { &raw mut (*i).stations_near }
 }
-/// `Industry::neutral_station`, as the `BaseStation` it starts with.
-pub(crate) fn neutral_station(i: *const Industry) -> *mut crate::station_type::BaseStation {
+/// `Industry::neutral_station`.
+pub(crate) fn neutral_station(i: *const Industry) -> *mut BaseStation {
     // SAFETY: A live industry; one field-sized read.
-    unsafe { (*i).neutral_station }.cast()
+    unsafe { (*i).neutral_station }
 }
 /// `Industry::town`.
 pub(crate) fn town(i: *const Industry) -> *mut TownHandle {

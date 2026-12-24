@@ -39,6 +39,11 @@
 template class NewGRFClass<RoadStopSpec, RoadStopClassID, ROADSTOP_CLASS_MAX>;
 
 
+RoadStopScopeResolver::RoadStopScopeResolver(ResolverObject &ro, BaseStation *st, const RoadStopSpec *roadstopspec, TileIndex tile, RoadType roadtype, StationType type, uint8_t view)
+	: ScopeResolver(ro), state{tile, StationRecordOrNull(st), roadstopspec, CargoType{}, type, view, roadtype}
+{
+}
+
 uint32_t RoadStopScopeResolver::GetRandomBits() const
 {
 	return openttd_rust_roadstop_random_bits(&this->state);
@@ -73,7 +78,7 @@ ScopeResolver *RoadStopResolverObject::GetScope(VarSpriteGroupScope scope, uint8
 
 uint16_t GetRoadStopCallback(CallbackID callback, uint32_t param1, uint32_t param2, const RoadStopSpec *roadstopspec, BaseStation *st, TileIndex tile, RoadType roadtype, StationType type, uint8_t view, std::span<int32_t> regs100)
 {
-	return openttd_rust_roadstop_callback(callback, param1, param2, roadstopspec, st, tile.base(), roadtype, to_underlying(type), view, regs100.data(), regs100.size());
+	return openttd_rust_roadstop_callback(callback, param1, param2, roadstopspec, StationRecordOrNull(st), tile.base(), roadtype, to_underlying(type), view, regs100.data(), regs100.size());
 }
 
 /**
@@ -164,7 +169,7 @@ void AnimateRoadStopTile(TileIndex tile)
 
 void TriggerRoadStopAnimation(BaseStation *st, TileIndex trigger_tile, StationAnimationTrigger trigger, CargoType cargo_type)
 {
-	openttd_rust_trigger_roadstop(st, trigger_tile.base(), to_underlying(trigger), cargo_type);
+	openttd_rust_trigger_roadstop(st->record, trigger_tile.base(), to_underlying(trigger), cargo_type);
 }
 
 /**
@@ -177,7 +182,7 @@ void TriggerRoadStopAnimation(BaseStation *st, TileIndex trigger_tile, StationAn
  */
 void TriggerRoadStopRandomisation(BaseStation *st, TileIndex tile, StationRandomTrigger trigger, CargoType cargo_type)
 {
-	openttd_rust_roadstop_randomise(st, tile.base(), to_underlying(trigger), cargo_type);
+	openttd_rust_roadstop_randomise(st->record, tile.base(), to_underlying(trigger), cargo_type);
 }
 
 /**
@@ -240,7 +245,7 @@ const RoadStopSpec *GetRoadStopSpec(TileIndex t)
  */
 std::optional<uint8_t> AllocateSpecToRoadStop(const RoadStopSpec *spec, BaseStation *st)
 {
-	int16_t index = openttd_rust_roadstop_allocate(spec, st);
+	int16_t index = openttd_rust_roadstop_allocate(spec, StationRecordOrNull(st));
 	return index < 0 ? std::nullopt : std::make_optional(static_cast<uint8_t>(index));
 }
 
@@ -252,7 +257,7 @@ std::optional<uint8_t> AllocateSpecToRoadStop(const RoadStopSpec *spec, BaseStat
  */
 void AssignSpecToRoadStop(const RoadStopSpec *spec, BaseStation *st, uint8_t specindex)
 {
-	openttd_rust_roadstop_assign(spec, st, specindex);
+	openttd_rust_roadstop_assign(spec, st->record, specindex);
 }
 
 /**
@@ -262,7 +267,7 @@ void AssignSpecToRoadStop(const RoadStopSpec *spec, BaseStation *st, uint8_t spe
  */
 void DeallocateSpecFromRoadStop(BaseStation *st, uint8_t specindex)
 {
-	openttd_rust_roadstop_deallocate(st, specindex);
+	openttd_rust_roadstop_deallocate(st->record, specindex);
 }
 
 /**
@@ -271,7 +276,7 @@ void DeallocateSpecFromRoadStop(BaseStation *st, uint8_t specindex)
  */
 void RoadStopUpdateCachedTriggers(BaseStation *st)
 {
-	openttd_rust_roadstop_cache(st);
+	openttd_rust_roadstop_cache(st->record);
 }
 
 const OpenTTDRoadStopResolverServices &GetRoadStopResolverServices() noexcept
@@ -295,7 +300,7 @@ const OpenTTDRoadStopResolverServices &GetRoadStopResolverServices() noexcept
 		.roadstop_speclist_spec = RustRoadStopSlotSpec,
 		.set_cached_roadstop_anim_triggers = RustRoadStopSetCachedAnimTriggers,
 		.set_cached_roadstop_cargo_triggers = RustRoadStopSetCachedCargoTriggers,
-		.set_road_stop_animation_frame = [](BaseStation *st, uint32_t t, uint8_t frame) noexcept { return st->SetRoadStopAnimationFrame(TileIndex{t}, frame); },
+		.set_road_stop_animation_frame = [](OpenTTDBaseStation *st, uint32_t t, uint8_t frame) noexcept { return st->shell->SetRoadStopAnimationFrame(TileIndex{t}, frame); },
 		.set_road_stop_random_bits = RustRoadStopSetRandomBits,
 		.set_roadstop_speclist = RustRoadStopSetSpecSlot,
 		.set_roadstop_speclist_spec = RustRoadStopRebindSpec,

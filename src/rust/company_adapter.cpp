@@ -87,11 +87,6 @@ static OpenTTDCompanyRecord *Co_allocate_company(uint8_t company, bool is_ai) no
 }
 static bool Co_allow_list_add(Company *c, OpenTTDByteSpan key) noexcept { return c->allow_list.Add({reinterpret_cast<const char *>(key.data), key.size}); }
 static bool Co_allow_list_remove(Company *c, OpenTTDByteSpan key) noexcept { return c->allow_list.Remove({reinterpret_cast<const char *>(key.data), key.size}); }
-static OpenTTDCompanyPoolCursor Co_next_waypoint(uint32_t from) noexcept
-{
-	if (Waypoint *wp = OpenTTDNextWaypoint(from)) return {.item = static_cast<BaseStation *>(wp), .index = RustBaseStationID(wp)};
-	return {.item = nullptr, .index = UINT32_MAX};
-}
 static bool Co_parse_company_manager_face(Company *c) noexcept
 {
 	if (_company_manager_face.empty()) return false;
@@ -138,7 +133,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.network_server = RustNetworkServer,
 		.new_competitor_timeout_has_fired = []() noexcept { return _new_competitor_timeout.HasFired(); },
 		.new_competitor_timeout_reset = [](uint32_t ticks) noexcept { _new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks}); },
-		.next_waypoint = Co_next_waypoint,
 		.parse_company_manager_face = Co_parse_company_manager_face,
 		.send_company_manager_face = Co_send_company_manager_face,
 		.set_default_company_settings = [](uint8_t company, CompanySettings *settings) noexcept { SetDefaultCompanySettings(CompanyID(company), settings); },

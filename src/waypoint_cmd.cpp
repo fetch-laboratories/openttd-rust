@@ -49,7 +49,7 @@
  */
 void Waypoint::UpdateVirtCoord()
 {
-	Point pt = RemapCoords2(TileX(this->xy) * TILE_SIZE, TileY(this->xy) * TILE_SIZE);
+	Point pt = RemapCoords2(TileX(this->Record().xy) * TILE_SIZE, TileY(this->Record().xy) * TILE_SIZE);
 	if (this->sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeWaypoint(this->index));
 
 	this->sign.UpdatePosition(pt.x, pt.y - 32 * ZOOM_BASE, GetString(STR_WAYPOINT_NAME, this->index));
@@ -59,18 +59,6 @@ void Waypoint::UpdateVirtCoord()
 	/* Recenter viewport */
 	InvalidateWindowData(WC_WAYPOINT_VIEW, this->index);
 }
-
-/**
- * Move the waypoint main coordinate somewhere else.
- * @param new_xy new tile location of the sign
- */
-void Waypoint::MoveSign(TileIndex new_xy)
-{
-	if (this->xy == new_xy) return;
-
-	this->BaseStation::MoveSign(new_xy);
-}
-
 
 /**
  * Get the axis for a new rail waypoint. This means that if it is a valid

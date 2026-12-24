@@ -9,6 +9,7 @@
 #include "newgrf_station.h"
 #include "newgrf_airporttiles.h"
 #include "airport-spec-fixture.hpp"
+#include "vehicle-record-fixture.hpp"
 #include "newgrf_roadstop.h"
 #include "timer/timer_game_tick.h"
 #ifdef WITH_RUST
@@ -237,7 +238,7 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 		auto *st = BaseStation::GetByTile(tile);
 		std::vector<TileIndex> members;
 		if constexpr (std::is_same_v<Spec, StationSpec>) {
-			for (TileIndex t : st->train_station) if (st->TileBelongsToRailStation(t)) members.push_back(t);
+			for (TileIndex t : FIXTURE_FIELD(st, train_station)) if (st->TileBelongsToRailStation(t)) members.push_back(t);
 		} else {
 			for (TileIndex t : Map::Iterate()) if (IsAnyRoadStopTile(t) && GetStationIndex(t) == st->index) members.push_back(t);
 		}
@@ -373,7 +374,7 @@ static std::array<TileIndex, 6> AnimationFixtureTiles()
 	for (TileIndex t : Map::Iterate()) {
 		if (IsTileType(t, MP_HOUSE)) tiles[0] = t;
 		if (IsTileType(t, MP_INDUSTRY)) tiles[1] = t;
-		if (HasStationTileRail(t) && (tiles[2] == INVALID_TILE || BaseStation::GetByTile(t)->train_station.w * BaseStation::GetByTile(t)->train_station.h > BaseStation::GetByTile(tiles[2])->train_station.w * BaseStation::GetByTile(tiles[2])->train_station.h)) tiles[2] = t;
+		if (HasStationTileRail(t) && (tiles[2] == INVALID_TILE || FIXTURE_FIELD(BaseStation::GetByTile(t), train_station).w * FIXTURE_FIELD(BaseStation::GetByTile(t), train_station).h > FIXTURE_FIELD(BaseStation::GetByTile(tiles[2]), train_station).w * FIXTURE_FIELD(BaseStation::GetByTile(tiles[2]), train_station).h)) tiles[2] = t;
 		if (IsTileType(t, MP_STATION) && IsAirport(t)) tiles[3] = t;
 		if (IsAnyRoadStopTile(t)) stops[GetStationIndex(t)].push_back(t);
 		if (IsTileType(t, MP_OBJECT)) tiles[5] = t;

@@ -27,6 +27,6 @@ extern "C" {
 uint8_t openttd_rust_percent_filled(OpenTTDVehicle *, uint32_t *, const OpenTTDVehicleVisits *);
 void openttd_rust_visit_leave_station(OpenTTDVehicle *, const OpenTTDVehicleVisits *);
 void openttd_rust_visit_enter_depot(OpenTTDVehicle *, const OpenTTDVehicleVisits *) noexcept;
-void openttd_rust_visit_cancel_reservation(OpenTTDVehicle *, uint16_t, OpenTTDStation *, const OpenTTDVehicleVisits *);
+void openttd_rust_visit_cancel_reservation(OpenTTDVehicle *, uint16_t, OpenTTDBaseStation *, const OpenTTDVehicleVisits *);
 }
 #endif /* RUST_VEHICLE_VISITS_FFI_H */

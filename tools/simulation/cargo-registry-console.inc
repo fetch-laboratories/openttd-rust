@@ -153,9 +153,9 @@ static void CargoProfitFixture()
 	Station *station = Station::Get(FIXTURE_GET(front, LastStationVisited, last_station_visited));
 	SubsidyClean(); SetBit(station->always_accepted, cargo);
 	CARGO_REQUIRE(FixtureCanAllocatePayment() && FixtureCanAllocatePackets());
-	auto *packet = FixtureNewPacket(station->index, 31, {station->town->index, SourceType::Town}); FixtureLoadPacket(packet, station->xy);
+	auto *packet = FixtureNewPacket(station->index, 31, {FIXTURE_FIELD(station, town)->index, SourceType::Town}); FixtureLoadPacket(packet, FIXTURE_FIELD(station, xy));
 	auto *payment = FixtureNewPayment(front);
-	TileIndex destination = TileXY((TileX(station->xy) + 17) % Map::SizeX(), TileY(station->xy));
+	TileIndex destination = TileXY((TileX(FIXTURE_FIELD(station, xy)) + 17) % Map::SizeX(), TileY(FIXTURE_FIELD(station, xy)));
 	observer.SetRegister(0x102, -1);
 #ifdef WITH_RUST
 	/* CargoPayment::PayFinalDelivery, whose body is Rust's. */
@@ -194,14 +194,14 @@ static void CargoRatingFixture()
 	program.default_result = {false, FixtureBase(&result)};
 	cs->grffile = &file; cs->group = FixtureBase(&program); cs->callback_mask.Set(CargoCallbackMask::StationRatingCalc);
 	Station *station = nullptr;
-	for (Station *st : Station::Iterate()) if (st->IsInUse() && !st->facilities.Test(StationFacility::Waypoint)) { station = st; break; }
+	for (Station *st : Station::Iterate()) if (st->IsInUse() && !FIXTURE_FIELD(st, facilities).Test(StationFacility::Waypoint)) { station = st; break; }
 	CARGO_REQUIRE(station != nullptr);
 	Backup<bool> select(_settings_game.order.selectgoods, false);
 	ResolverObject observer(nullptr);
 	for (uint16_t value : std::array<uint16_t, 3>{255, 0x4001, CALLBACK_FAILED}) {
 		result.result = value;
-		for (BaseStation *st : BaseStation::Iterate()) st->delete_ctr = 0;
-		station->delete_ctr = Ticks::STATION_RATING_TICKS - 1; station->last_vehicle_type = VEH_ROAD;
+		for (BaseStation *st : BaseStation::Iterate()) FIXTURE_FIELD(st, delete_ctr) = 0;
+		FIXTURE_FIELD(station, delete_ctr) = Ticks::STATION_RATING_TICKS - 1; station->last_vehicle_type = VEH_ROAD;
 		GoodsEntry &ge = station->goods[cargo]; ge.status.Set(GoodsEntry::State::Rating);
 		ge.rating = 128; ge.time_since_pickup = 4; ge.last_speed = 100; ge.max_waiting_cargo = 321;
 		observer.SetRegister(0x102, -1);

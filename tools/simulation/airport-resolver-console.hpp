@@ -112,8 +112,8 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	AirportResolverObject preview(tile, nullptr, spec, 2), nowhere(INVALID_TILE, nullptr, spec, 3);
 	variables("preview", preview, preview.airport_scope); variables("nowhere", nowhere, nowhere.airport_scope);
 	for (int32_t date : {0, CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base() - 1, CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base() + 65536}) {
-		auto old = st->build_date; st->build_date = TimerGameCalendar::Date(date); AirportResolverObject query(tile, st, spec, 0); bool ok = true;
-		fmt::print(stderr, "STCMD airport-date {} {}\n", date, query.airport_scope.GetVariable(0xFA, 0, ok)); st->build_date = old;
+		auto old = FIXTURE_FIELD(st, build_date); FIXTURE_FIELD(st, build_date) = TimerGameCalendar::Date(date); AirportResolverObject query(tile, st, spec, 0); bool ok = true;
+		fmt::print(stderr, "STCMD airport-date {} {}\n", date, query.airport_scope.GetVariable(0xFA, 0, ok)); FIXTURE_FIELD(st, build_date) = old;
 	}
 
 	AirportResolverObject narrow(tile, st, spec, 0);
@@ -124,8 +124,8 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 		fmt::print(stderr, "STCMD airport-parameter {} {} {} {}\n", var, parameter, ok, value);
 	}
 	AirportResolverObject airport(tile, st, spec, 0); auto *town = airport.GetTown(); StationNeed(town != nullptr, __LINE__);
-	auto *original_town = st->town; st->town = nullptr; StationNeed(airport.GetTown() == town, __LINE__);
-	AirportResolverObject retry(tile, st, spec, 0); StationNeed(retry.GetTown() == nullptr, __LINE__); st->town = original_town;
+	auto *original_town = FIXTURE_FIELD(st, town); FIXTURE_FIELD(st, town) = nullptr; StationNeed(airport.GetTown() == town, __LINE__);
+	AirportResolverObject retry(tile, st, spec, 0); StationNeed(retry.GetTown() == nullptr, __LINE__); FIXTURE_FIELD(st, town) = original_town;
 #ifdef WITH_RUST
 	StationNeed(retry.GetTown() != nullptr && preview.GetTown()->context.readonly && nowhere.GetTown() == nullptr, __LINE__);
 #else

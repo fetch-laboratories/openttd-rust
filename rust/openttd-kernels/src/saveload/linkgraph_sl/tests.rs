@@ -22,7 +22,6 @@ use crate::linkgraph_type::{DistributionType, LinkGraphID, LinkGraphJobID, NodeI
 use crate::pool::PoolDescriptor;
 use crate::saveload::descriptor::Table;
 use crate::settings_type::LinkGraphSettings;
-use crate::station::BaseStation;
 use crate::station_type::StationID;
 use crate::test_kit::TestPool;
 use crate::tile_type::TileIndex;
@@ -661,17 +660,22 @@ fn lgrs_works_on_the_queues_in_place() {
     assert_eq!(graph_indices(), [0, 1]);
 }
 
-/// `Station::GetIfValid` of the fixture's stations: station 10 is a station at tile 1234,
-/// station 13 a waypoint, the others are missing.
-extern "C" fn station_get(id: u16) -> *mut BaseStation {
-    if id == 10 || id == 13 {
-        ptr::without_provenance_mut(usize::from(id))
-    } else {
-        ptr::null_mut()
-    }
-}
-extern "C" fn is_station(st: *mut BaseStation) -> bool {
-    st.addr() == 10
+/// The fixture's stations: station 10 is a station at tile 1234, station 13 a waypoint, the
+/// others are missing.
+fn live_stations() -> crate::test_kit::TestStations {
+    use crate::base_station_base::{add_facilities, set_xy};
+    use crate::station_type::{StationFacilities, StationFacility};
+    let mut stations = crate::test_kit::TestStations::new();
+    stations.add(StationID::from_base(10), |st| {
+        set_xy(st, TileIndex::from_base(1234));
+    });
+    stations.add(StationID::from_base(13), |st| {
+        add_facilities(
+            st,
+            StationFacilities::from_element(StationFacility::Waypoint),
+        );
+    });
+    stations
 }
 extern "C" fn networking() -> bool {
     true
@@ -691,10 +695,6 @@ fn old_saves_take_station_locations_before_jobs_spawn() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let codec = TestCodec::new(SaveLoadVersion(190));
     let pools = Pools::new();
-    crate::base_station_base::testing::set_xy(|st| {
-        assert_eq!(st.addr(), 10);
-        TileIndex::from_base(1234)
-    });
     let set_nodes = |lg: *mut LinkGraph, stations: [u16; 3]| {
         // SAFETY: A fresh fixture graph, which nothing else borrows.
         let lg = unsafe { &mut *lg };
@@ -722,9 +722,13 @@ fn old_saves_take_station_locations_before_jobs_spawn() {
         network_server: not_server,
         ..crate::test_tables::COMPANY
     };
+    let live = live_stations();
+    let shared = crate::services::Services {
+        station_pool: live.slot(),
+        ..crate::test_tables::SHARED
+    };
     let stations = crate::station_service::World {
-        get: station_get,
-        is_station,
+        shared: &raw const shared,
         ..crate::test_tables::STATION_WORLD
     };
     after_load_link_graphs(&pools.schedule, &company, &stations);
