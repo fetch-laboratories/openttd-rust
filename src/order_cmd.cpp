@@ -192,18 +192,6 @@ void InvalidateVehicleOrder(const Vehicle *v, int data)
 }
 
 /**
- *
- * Assign data to an order (from another order)
- *   This function makes sure that the index is maintained correctly
- * @param other the data to copy (except next pointer).
- *
- */
-void Order::AssignOrder(const Order &other)
-{
-	openttd_rust_order_assign(this, &other);
-}
-
-/**
  * Recomputes everything.
  * @param chain first order in the chain
  * @param v one of vehicle that is using this orderlist

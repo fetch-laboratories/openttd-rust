@@ -20,11 +20,6 @@ struct OpenTTDCargoSource {
 	uint16_t id;
 	SourceType type;
 };
-struct OpenTTDCargoListFields {
-	uint64_t cargo_periods_in_transit;
-	int64_t feeder_share;
-	uint32_t count, reserved_count, action_counts[4];
-};
 /* List handles are opaque owners. A list node holds a packet of Rust's pool, or while a save loads the
  * reference number that pointer fixing resolves. Payments run in Rust and may reenter list getters; raw
  * owner accesses end before them, and metadata writes keep their source order. Next-hop buffers borrow the
@@ -48,8 +43,6 @@ uint32_t openttd_rust_cargo_packet_distance(const CargoPacket *, const OpenTTDCa
 OpenTTDCargoList *openttd_rust_cargo_list_new();
 void openttd_rust_cargo_list_destroy(OpenTTDCargoList *);
 void openttd_rust_cargo_list_clear(OpenTTDCargoList *);
-void openttd_rust_cargo_list_export(const OpenTTDCargoList *, OpenTTDCargoListFields *);
-void openttd_rust_cargo_list_import(OpenTTDCargoList *, const OpenTTDCargoListFields *);
 uint32_t openttd_rust_cargo_list_count(const OpenTTDCargoList *);
 uint32_t openttd_rust_cargo_list_reserved(const OpenTTDCargoList *);
 void openttd_rust_cargo_list_set_reserved(OpenTTDCargoList *, uint32_t);

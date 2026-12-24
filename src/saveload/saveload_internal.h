@@ -85,6 +85,5 @@ extern uint32_t _ttdp_version;
 
 CompanyManagerFace ConvertFromOldCompanyManagerFace(uint32_t face);
 
-Order UnpackOldOrder(uint16_t packed);
 
 #endif /* SAVELOAD_INTERNAL_H */

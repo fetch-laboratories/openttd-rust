@@ -125,7 +125,7 @@ impl CargoPacket {
     /// `new CargoPacket(count, periods_in_transit, first_station, source_xy, feeder_share)`:
     /// creates a new cargo packet. Initializes the fields that cannot be changed later. Used when
     /// loading or splitting packets.
-    fn create_loaded(
+    pub(crate) fn create_loaded(
         shared: &crate::services::Services,
         count: u16,
         periods_in_transit: u16,
@@ -158,7 +158,7 @@ impl CargoPacket {
 }
 
 /// `new CargoPacket(count, periods_in_transit, first_station, source_xy, feeder_share)`, for
-/// the C++ loaders of stations and vehicles.
+/// the C++ loaders of stations.
 ///
 /// # Safety
 /// `shared` is the live shared table.

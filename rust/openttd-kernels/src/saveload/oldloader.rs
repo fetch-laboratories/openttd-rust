@@ -318,6 +318,23 @@ impl State {
         unsafe { (*self.0).bump_assert_value = value }
     }
 
+    /// The address of `vehicle_names[index]`, for a vehicle's index below the size that
+    /// `ReadTTDPatchFlags` gave the names.
+    fn vehicle_name_address(self, index: usize) -> *mut StringID {
+        // SAFETY: The module contract; one read of the storage's address.
+        unsafe { (*self.0).vehicle_names }.wrapping_add(index)
+    }
+    /// `vehicle_names[index]`.
+    pub(crate) fn vehicle_name(self, index: usize) -> StringID {
+        // SAFETY: An element of the state's own storage.
+        unsafe { self.vehicle_name_address(index).read() }
+    }
+    /// `vehicle_names[index] = name`.
+    pub(crate) fn set_vehicle_name(self, index: usize, name: StringID) {
+        // SAFETY: As `vehicle_name`.
+        unsafe { self.vehicle_name_address(index).write(name) }
+    }
+
     /// `vehicle_names.resize(count)`: the names kept, then zeroes.
     pub(crate) fn resize_vehicle_names(self, count: usize) {
         let mut names = self.take_vehicle_names();
