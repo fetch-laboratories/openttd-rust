@@ -1374,7 +1374,9 @@ class SlotTests(unittest.TestCase):
         clock = [1000.0]
 
         @contextmanager
-        def slot(_label: str) -> Generator[validation_execution.Slot, None, None]:
+        def slot(
+            _label: str, **_place: object
+        ) -> Generator[validation_execution.Slot, None, None]:
             clock[0] += 420  # the run waits seven minutes for its slot
             yield validation_execution.Slot(420, -1)
 

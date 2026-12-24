@@ -1034,6 +1034,7 @@ def _execute_early_rust(
     """Run RUST_CHECKS under one dedicated early-rust slot while both build
     slots are busy, so a Rust failure does not wait behind two full builds
     (#1170). Bounded to 2 threads while overlapping the two build slots."""
+    since = time.time()
     rust_idx = next(i for i, step in enumerate(chosen) if step.name == RUST_CHECKS)
     early_dir = migration.COMMON_LOCAL / migration.BUILD_SLOTS / "early-rust"
     with validation_execution.build_slot(
@@ -1049,7 +1050,7 @@ def _execute_early_rust(
         return Verdicts(rust_verdict.failed, stopped), elapsed, early_waited
     remaining_indexed = [(i, step) for i, step in enumerate(chosen) if i != rust_idx]
     remaining = [step for _, step in remaining_indexed]
-    with slot(options, remaining) as build_waited:
+    with slot(options, remaining, since) as build_waited:
         rest_started = time.monotonic()
         rest_verdict = _run_batch(options, remaining_indexed, _step_env(base), logs)
         elapsed += time.monotonic() - rest_started
@@ -1081,9 +1082,11 @@ def execute(
         and any(step.name == RUST_CHECKS for step in chosen)
     )
     if can_early:
+        validation_execution.full_priority()
         with validation_execution.try_build_slot(
             migration.COMMON_LOCAL / migration.BUILD_SLOTS,
             label=f"preflight in {migration.ROOT}",
+            request=migration.slot_request(preflight=True),
         ) as immediate:
             if immediate is not None:
                 started = time.monotonic()
@@ -1177,13 +1180,18 @@ def needs_slot(options: argparse.Namespace, chosen: list[Step]) -> bool:
 
 
 @contextlib.contextmanager
-def slot(options: argparse.Namespace, chosen: list[Step]) -> Generator[int, None, None]:
+def slot(
+    options: argparse.Namespace, chosen: list[Step], since: float | None = None
+) -> Generator[int, None, None]:
     """Hold a build slot for the run if it needs one, whose descriptor every
-    step inherits; yields the whole seconds waited."""
+    step inherits; yields the whole seconds waited. SINCE is when a run that
+    did its Rust checks first began to wait."""
     if not needs_slot(options, chosen):
         yield 0
         return
-    with migration.build_slot("preflight") as held:
+    with migration.build_slot(
+        "preflight", preflight=not options.step, since=since
+    ) as held:
         yield held.waited if held else 0
 
 

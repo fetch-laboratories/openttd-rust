@@ -126,6 +126,165 @@ SLOT_VARIABLE = "OPENTTD_BUILD_SLOT"
 HELD_SLOTS: tuple[int, ...] = ()
 
 
+# Set for the children of a deep check, whose low priority is meant.
+NICED_VARIABLE = "OPENTTD_NICED_SLOT"
+# How often a waiter asks again whether its pull request is reviewed, and how
+# long one answer may take.
+ASK_SECONDS = 300
+ANSWER_SECONDS = 60
+# The first waiter polls faster than runs of older code, which poll every 0.1 s
+# in no order: it takes most freed slots, and they still take some.
+FIRST_POLL = 0.02
+
+
+class Waiter(NamedTuple):
+    """A run waiting for a build slot. Waiters sort in the order they are served:
+    a run of a reviewed pull request, then a full preflight, then the longest
+    wait (#1357)."""
+
+    unreviewed: bool
+    build: bool
+    since: float
+    pid: int
+    label: str
+
+
+class Request(NamedTuple):
+    """What decides a run's place among the waiters."""
+
+    preflight: bool = False  # a full preflight, which goes before a build
+    since: float | None = None  # when its wait began, if before now
+    # A command that exits 0 when the run's pull request is reviewed and 1 when
+    # it is not; any other status leaves the last answer.
+    reviewed: Sequence[str] = ()
+
+
+FROM_NOW = Request()
+
+
+def waiting_folder(directory: Path) -> Path:
+    return directory / "waiting"
+
+
+def waiters(directory: Path) -> list[Waiter]:
+    """The live waiters, first served first. Each holds a lock on its own file,
+    so the file of one that was killed is unlocked, and is removed."""
+    if os.name == "nt":
+        return []
+    import fcntl
+
+    found = []
+    for path in waiting_folder(directory).glob("*.json"):
+        try:
+            with path.open("rb") as handle:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    found.append(Waiter(*json.loads(handle.read())))
+                else:
+                    path.unlink(missing_ok=True)
+        except (OSError, ValueError, TypeError):
+            continue
+    return sorted(found)
+
+
+class _Turn:
+    """This process's place among the waiters of a directory."""
+
+    def __init__(self, directory: Path, label: str, request: Request) -> None:
+        self.directory, self.request = directory, request
+        since = time.time() if request.since is None else request.since
+        self.waiter = Waiter(True, not request.preflight, since, os.getpid(), label)
+        self.path: Path | None = None
+        self.handle: BinaryIO | None = None
+        self.question: subprocess.Popen[bytes] | None = None
+        self.asked = -float(ASK_SECONDS)
+
+    def join(self) -> None:
+        """Appear among the waiters, under a file that is locked before it has a
+        name they read."""
+        if os.name == "nt":
+            return
+        import fcntl
+
+        folder = waiting_folder(self.directory)
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{os.getpid()}-{uuid.uuid4().hex}.json"
+        temporary = path.with_suffix(".tmp")
+        handle = cast(BinaryIO, temporary.open("w+b"))
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        handle.write(json.dumps(self.waiter).encode())
+        handle.flush()
+        temporary.replace(path)
+        # On a change of place the old file goes only now, so that this process
+        # is always among the waiters.
+        self._withdraw()
+        self.path, self.handle = path, handle
+
+    def first(self) -> bool:
+        """Whether no other live waiter goes before this one."""
+        ahead = next(iter(waiters(self.directory)), None)
+        return ahead is None or ahead.pid == self.waiter.pid or self.waiter < ahead
+
+    def ask(self) -> None:
+        """Read the answer on the pull request's review, or ask for it, without
+        waiting: the first waiter must not hold up the others."""
+        now = time.monotonic()
+        if self.question is None:
+            if self.request.reviewed and now - self.asked >= ASK_SECONDS:
+                self.asked = now
+                self.question = subprocess.Popen(
+                    self.request.reviewed,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+            return
+        code = self.question.poll()
+        if code is None and now - self.asked < ANSWER_SECONDS:
+            return
+        self._end_question()
+        if code in (0, 1) and self.waiter.unreviewed != bool(code):
+            self.waiter = self.waiter._replace(unreviewed=bool(code))
+            self.join()
+
+    def _end_question(self) -> None:
+        if self.question is not None:
+            if self.question.poll() is None:
+                os.killpg(self.question.pid, signal.SIGKILL)
+            self.question.wait()
+            self.question = None
+
+    def leave(self) -> None:
+        self._end_question()
+        self._withdraw()
+
+    def _withdraw(self) -> None:
+        if self.path is not None:
+            self.path.unlink(missing_ok=True)
+        if self.handle is not None:
+            self.handle.close()
+        self.path = self.handle = None
+
+
+def full_priority() -> None:
+    """Undo a raised niceness before this process waits for a slot, or stop: a
+    slow holder holds up every waiter (#1357)."""
+    if os.name != "posix" or os.environ.get(NICED_VARIABLE):
+        return
+    niceness = os.getpriority(os.PRIO_PROCESS, 0)
+    if niceness <= 0:
+        return
+    try:
+        os.setpriority(os.PRIO_PROCESS, 0, 0)
+    except OSError:
+        sys.exit(
+            f"a run that takes a build slot must not be niced, and this one runs at "
+            f"nice {niceness}: start it without `nice`"
+        )
+
+
 class Slot(NamedTuple):
     """A held build slot: the whole seconds waited for it, and the descriptor of
     its lock file, which a child keeps the slot held by inheriting."""
@@ -309,9 +468,14 @@ def _hold_slot(
 
 @contextmanager
 def try_build_slot(
-    directory: PathArgument, *, label: str, slots: int = BUILD_SLOTS
+    directory: PathArgument,
+    *,
+    label: str,
+    slots: int = BUILD_SLOTS,
+    request: Request = FROM_NOW,
 ) -> Generator[Slot | None, None, None]:
-    """Acquire a free build slot without waiting, or yield None if all are held.
+    """Acquire a free build slot without waiting, or yield None if all are held
+    or another run waits for one before this one.
 
     Callers check SLOT_VARIABLE first so None unambiguously means every slot
     is contended.
@@ -321,7 +485,8 @@ def try_build_slot(
     acquire, release = lock_operations(shared=False)
     with ExitStack() as files:
         handles = [files.enter_context(open_lock(path)) for path in paths]
-        held = _acquire_first(paths, handles, acquire)
+        turn = _Turn(directory, label, request)
+        held = _acquire_first(paths, handles, acquire) if turn.first() else None
         if held is None:
             yield None
             return
@@ -336,6 +501,7 @@ def build_slot(
     label: str,
     heartbeat: float = HEARTBEAT_SECONDS,
     slots: int = BUILD_SLOTS,
+    request: Request = FROM_NOW,
 ) -> Generator[Slot | None, None, None]:
     """Hold one of the clone's build slots for a full preflight or build.
 
@@ -345,6 +511,9 @@ def build_slot(
     uncontended lock and prints nothing. A process whose environment already
     names a slot is inside one, takes none and yields None. While held, the
     slot's path is in SLOT_VARIABLE of os.environ, restored at release.
+
+    Waiters are served in Waiter's order: only the first tries the slot files.
+    A run of code from before the order joins no queue and tries them beside it.
     """
     if os.environ.get(SLOT_VARIABLE):
         yield None
@@ -358,11 +527,16 @@ def build_slot(
         next_notice = started
         waited = False
         held = None
+        turn = _Turn(directory, label, request)
+        files.callback(turn.leave)
+        turn.join()
         while held is None:
-            held = _acquire_first(paths, handles, acquire)
+            first = turn.first()
+            held = _acquire_first(paths, handles, acquire) if first else None
             if held is not None:
                 break
             waited = True
+            turn.ask()
             now = time.monotonic()
             if now >= next_notice:
                 # A slot's one record names its holder even after a killed
@@ -377,7 +551,8 @@ def build_slot(
                     flush=True,
                 )
                 next_notice = now + heartbeat
-            time.sleep(min(0.1, heartbeat))
+            time.sleep(min(FIRST_POLL if first else 0.1, heartbeat))
+        turn.leave()
         path, handle = held
         # An uncontended slot cost no wait, however long the lock call took.
         waited_seconds = round(time.monotonic() - started) if waited else None

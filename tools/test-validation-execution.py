@@ -508,6 +508,112 @@ class BuildSlotTests(unittest.TestCase):
         self.assertTrue(any("third run: got build-slot-" in line for line in lines))
         self.assertTrue(lines[-1].startswith("held "))
 
+    def waiting(self, count: int) -> list[str]:
+        """The labels of the live waiters in order, once there are COUNT."""
+        deadline = time.monotonic() + LINE_SECONDS
+        while len(found := validation_execution.waiters(self.slots)) != count:
+            self.assertLess(time.monotonic(), deadline, found)
+            time.sleep(0.02)
+        return [waiter.label for waiter in found]
+
+    def queued(self, label: str, request: str) -> subprocess.Popen[str]:
+        """A process that waits for a slot with the given Request arguments,
+        prints its label once it has one and holds it until its input ends."""
+        code = (
+            "import sys; from validation_execution import Request, build_slot\n"
+            "with build_slot(sys.argv[1], label=sys.argv[2], heartbeat=60, "
+            f"request=Request({request})):\n"
+            "    print('held', flush=True); sys.stdin.read()\n"
+        )
+        process = subprocess.Popen(
+            [sys.executable, "-c", code, str(self.slots), label],
+            cwd=TOOLS,
+            env=self.environment,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        self.addCleanup(self.end, process)
+        return process
+
+    def test_waiters_are_served_reviewed_then_preflights_then_the_longest(
+        self,
+    ) -> None:
+        holders = [self.holder("first"), self.holder("second")]
+        for holder in holders:
+            self.line(holder)
+        yes, no = (
+            f"reviewed=[{sys.executable!r}, '-c', 'raise SystemExit({code})']"
+            for code in (0, 1)
+        )
+        waiting = {
+            label: self.queued(label, request)
+            for label, request in (
+                ("new build", "since=300"),
+                ("old build", f"since=100, {no}"),
+                ("new preflight", "True, 400"),
+                ("old preflight", "True, 200"),
+                ("reviewed build", f"since=500, {yes}"),
+                ("killed", "True, 1"),
+            )
+        }
+        self.waiting(6)
+        waiting["killed"].kill()
+        waiting["killed"].wait()
+        order = [
+            "reviewed build",
+            "old preflight",
+            "new preflight",
+            "old build",
+            "new build",
+        ]
+        deadline = time.monotonic() + LINE_SECONDS
+        while self.waiting(5) != order:  # until the review's answer is in
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.02)
+        # One slot goes round, and each holder is the next in order.
+        cast(IO[str], holders[0].stdin).close()
+        holders[0].wait(LINE_SECONDS)
+        for index, label in enumerate(order):
+            self.assertEqual(self.waiting(4 - index), order[index + 1 :])
+            output = cast(IO[str], waiting[label].stdout)
+            self.assertIn("waiting", output.readline())
+            self.assertIn("got build-slot-", output.readline())
+            self.assertEqual(output.readline(), "held\n")
+            self.end(waiting[label])
+
+    def test_a_run_that_cannot_wait_leaves_a_free_slot_to_an_earlier_waiter(
+        self,
+    ) -> None:
+        request = validation_execution.Request
+        turn = validation_execution._Turn(self.slots, "waiter", request(True, 1.0))
+        turn.waiter = turn.waiter._replace(pid=1)  # another process's
+        turn.join()
+        self.addCleanup(turn.leave)
+        with patch.dict(os.environ, self.environment, clear=True):
+            for asked, taken in ((request(True), False), (request(True, 0.5), True)):
+                with validation_execution.try_build_slot(
+                    self.slots, label="now", request=asked
+                ) as slot:
+                    self.assertEqual(slot is not None, taken)
+
+    def test_a_niced_run_takes_no_slot_unless_a_deep_check_started_it(self) -> None:
+        code = "import validation_execution as v; v.full_priority(); print('ran')"
+        command = ["nice", "-n", "5", sys.executable, "-c", code]
+        for extra, ran in (({}, False), ({"OPENTTD_NICED_SLOT": "1"}, True)):
+            done = subprocess.run(
+                command,
+                cwd=TOOLS,
+                env=self.environment | extra,
+                capture_output=True,
+                text=True,
+            )
+            with self.subTest(extra=extra):
+                # Root may raise its priority again; anyone else is refused.
+                self.assertEqual("ran" in done.stdout, ran or os.geteuid() == 0)
+                if "ran" not in done.stdout:
+                    self.assertIn("start it without `nice`", done.stderr)
+
     def test_a_lone_run_prints_nothing_and_waits_nothing(self) -> None:
         output = io.StringIO()
         # A clock that moves five seconds a read: a slow but uncontended lock
