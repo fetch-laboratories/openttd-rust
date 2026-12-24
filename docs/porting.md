@@ -79,7 +79,7 @@ Changed bodies call each callee through its single shared binding, even while a 
 
 - Simulation Rust accesses map arrays in place through `map_func::World` ([world state](design/world-state.md)).
 - Prove descriptor validity once per interval (not per entry): `Map::Allocate` and mutex yields (generation progress, GRF scanning) run outside the game loop and commands; re-prove if a change adds a reset or yield there. Raw field loads take no Rust references and end before any callback that can load, reset or yield.
-- Preserve native assertions on shared header helpers without calling the C++ accessor: use `native_assert!` where C++ evaluates the predicate only in asserting builds, `native_check!` where Rust evaluates it in every build (reporting the call site's file/line/predicate; never pass the assertion as a parameter). Call in-place Rust accessors wherever they exist; leave unported map services to #565.
+- Preserve native assertions on shared header helpers without calling the C++ accessor: use `native_assert!` where C++ evaluates the predicate only in asserting builds, `native_check!` where Rust evaluates it in every build (reporting the call site's file/line/predicate; never pass the assertion as a parameter). Every map helper has an in-place `World` method; add no service that reads or writes the map.
 - Repeated tile reads under one precondition may check it once (without asserting) and do field-sized loads from that proof until any write to what the precondition reads or any unproven call (list calls in the window in a comment). A failed check proves nothing: fall back to the asserting accessor.
 
 ## Evidence

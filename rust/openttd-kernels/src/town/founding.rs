@@ -131,6 +131,7 @@ impl<'a> Founding<'a> {
             leaves: self.leaves,
             services: self.shared,
             map,
+            world: OnceCell::new(),
             owner: town,
         }
     }

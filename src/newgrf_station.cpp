@@ -28,7 +28,6 @@
 #include "rust/station_resolver_ffi.h"
 #include "rust/station_resolver_table.h"
 #include "rust/services_rail.h"
-#include "rust/services_map.h"
 #include "rust/services_cargo.h"
 #include "rust/station_definition_table.h"
 #include "timer/timer_game_calendar.h"
@@ -53,7 +52,6 @@ const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 	static const OpenTTDStationResolverServices services{
 		.cargo = CargoStorageServices(),
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<StationResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
-		.get_station_tile_random_bits = RustStationTileRandomBits,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<StationResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.shared = &GetRustSharedServices(),
 	};

@@ -18,7 +18,6 @@ use crate::fileio_type::DetailedFileType;
 use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, GenWorldMode, GenWorldProgress, LandscapeGenerator,
 };
-use crate::ground::ClearServices;
 use crate::heightmap::{HeightmapRotation, Input, MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS};
 use crate::landscape::TILE_UPDATE_FREQUENCY;
 use crate::landscape_type::LandscapeType;
@@ -74,8 +73,6 @@ pub struct LoopStorage {
 pub struct GenerationServices {
     /// The shared table.
     pub shared: *const Services,
-    /// `MakeClear`, a native map writer.
-    pub clear: *const ClearServices,
     /// `PlaceTree`'s tables.
     pub trees: *const crate::trees::TreeServices,
     /// `CMD_TERRAFORM_LAND`'s tables.
@@ -100,7 +97,6 @@ pub struct GenerationServices {
 pub(crate) struct World<'a> {
     pub(crate) a: &'a GenerationServices,
     pub(crate) s: &'a Services,
-    pub(crate) clear: &'a ClearServices,
 }
 impl<'a> World<'a> {
     /// The context of one call.
@@ -112,8 +108,8 @@ impl<'a> World<'a> {
     )]
     unsafe fn new(a: &'a GenerationServices) -> Self {
         // SAFETY: The module's entry contract.
-        let (s, clear) = unsafe { (&*a.shared, &*a.clear) };
-        Self { a, s, clear }
+        let s = unsafe { &*a.shared };
+        Self { a, s }
     }
     /// The canonical map view. Generation yields the game-state mutex only in a progress
     /// call, after which each body takes the view again.
@@ -140,10 +136,6 @@ impl<'a> World<'a> {
     /// `SetGeneratingWorldProgress(stage, total)`; false when it aborted generation.
     fn set_progress(&self, frame: *mut Frame, stage: GenWorldProgress, total: u32) -> bool {
         (self.a.set_progress)(frame, stage, total)
-    }
-    /// `MakeClear(tile, g, density)`.
-    pub(crate) fn make_clear(&self, tile: TileIndex, g: ClearGround, density: u32) {
-        (self.clear.make_clear)(tile.base(), g, density);
     }
     /// The two loops the original writes wherever freeform edges void the map's north
     /// edges: `MakeVoid(TileXY(x, 0))` along x, then `MakeVoid(TileXY(0, y))` along y.
@@ -205,13 +197,10 @@ impl World<'_> {
         while y < max_y {
             let mut x = u32::from(freeform());
             while x < map.max_x() {
-                self.make_clear(map.tile_xy(x, y), ClearGround::CLEAR_GRASS, 3);
+                view.make_clear(map.tile_xy(x, y), ClearGround::CLEAR_GRASS, 3);
                 set_tile_height(&view, map.tile_xy(x, y), 0);
-                (self.s.set_tropic_zone)(
-                    map.tile_xy(x, y).base(),
-                    TropicZone::TROPICZONE_NORMAL.to_underlying(),
-                );
-                (self.s.clear_bridge_middle)(map.tile_xy(x, y).base());
+                view.set_tropic_zone(map.tile_xy(x, y), TropicZone::TROPICZONE_NORMAL);
+                view.clear_bridge_middle(map.tile_xy(x, y));
                 x += 1;
             }
             y += 1;
@@ -456,10 +445,7 @@ impl World<'_> {
                 .iter()
                 .all(allows_desert)
             {
-                (self.s.set_tropic_zone)(
-                    tile.base(),
-                    TropicZone::TROPICZONE_DESERT.to_underlying(),
-                );
+                view.set_tropic_zone(tile, TropicZone::TROPICZONE_DESERT);
                 w::hit(w::GENERATION_DESERT);
             }
         }
@@ -497,10 +483,7 @@ impl World<'_> {
                 .iter()
                 .all(allows_rainforest)
             {
-                (self.s.set_tropic_zone)(
-                    tile.base(),
-                    TropicZone::TROPICZONE_RAINFOREST.to_underlying(),
-                );
+                view.set_tropic_zone(tile, TropicZone::TROPICZONE_RAINFOREST);
                 w::hit(w::GENERATION_RAINFOREST);
             }
         }
@@ -1589,7 +1572,7 @@ impl World<'_> {
                 }
                 /* Only clear the tiles within the map area. */
                 if is_inner_tile(&view, tile, freeform) {
-                    self.make_clear(tile, ClearGround::CLEAR_GRASS, 3);
+                    view.make_clear(tile, ClearGround::CLEAR_GRASS, 3);
                 }
             }
         }
@@ -1624,7 +1607,7 @@ impl World<'_> {
                 if is_inner_tile(&view, tile, || self.settings().freeform_edges())
                     && self.s.random_range(u32::from(max_height)) <= u32::from(current_height)
                 {
-                    self.make_clear(tile, ClearGround::CLEAR_ROCKS, 3);
+                    view.make_clear(tile, ClearGround::CLEAR_ROCKS, 3);
                 }
             }
         };
@@ -1749,7 +1732,7 @@ impl World<'_> {
                     }
 
                     Slope::SLOPE_N | Slope::SLOPE_E | Slope::SLOPE_S | Slope::SLOPE_W => {
-                        (self.s.make_shore)(tile.base());
+                        view.make_shore(tile);
                     }
 
                     _ => {
@@ -1763,7 +1746,7 @@ impl World<'_> {
                                 || is_slope_with_one_corner_raised(slope_dest)
                                 || view.is_tile_type(dest, TileType::MP_VOID)
                             {
-                                (self.s.make_shore)(tile.base());
+                                view.make_shore(tile);
                                 break;
                             }
                         }
@@ -2083,7 +2066,7 @@ crate::abi::layouts! {
     "OpenTTDGenerationLoop" ["landscape"] => crate::landscape_generation::Loop {settings,services,};
     "OpenTTDGenerationLoopStorage" ["landscape"] => crate::landscape_generation::LoopStorage {storage,};
     "OpenTTDLandscapeGenerationServices" ["landscape"] => crate::landscape_generation::GenerationServices {
-        shared, clear, trees, landscape_commands, water_commands, set_progress, increase_progress, begin_loop, end_loop, terrain_template, file_to_saveload_detailed,
+        shared, trees, landscape_commands, water_commands, set_progress, increase_progress, begin_loop, end_loop, terrain_template, file_to_saveload_detailed,
     };
 }
 

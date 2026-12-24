@@ -1110,8 +1110,6 @@ mod controller {
     }
 
     thread_local! {
-        /// The depot tile the search is expected to report.
-        static SERVICE_DEPOT: Cell<TileIndex> = const { Cell::new(TileIndex::from_base(0)) };
         /// The road speed reads of the search's followed tiles since the last reset.
         static FOLLOWED: Cell<u32> = const { Cell::new(0) };
         /// The orders marked dirty by the service handler since the last reset.
@@ -1127,10 +1125,6 @@ mod controller {
             companies.identity(&crate::test_tables::COMPANY_IDENTITY)
         };
         static SERVICE_PENALTY: Cell<u32> = const { Cell::new(0) };
-    }
-    extern "C" fn service_depot_index(tile: u32) -> u16 {
-        assert_eq!(tile, SERVICE_DEPOT.get().base());
-        55
     }
     /// `GetRoadTypeInfo(rt)->max_speed` of a followed tile: counted, no limit.
     extern "C" fn service_road_type_speed(_: crate::road_type::RoadType) -> u16 {
@@ -1216,7 +1210,6 @@ mod controller {
                 map: crate::map_func::fixture::statics(),
                 settings,
                 movement,
-                depot_index: service_depot_index,
                 ..SHARED
             }));
         movement.shared = shared;
@@ -1323,6 +1316,7 @@ mod controller {
             crate::road_type::RoadBits::ROAD_X.to_underlying(),
         );
         road(&mut base[VEHICLE_TILE.base() as usize - 1], depot);
+        base[VEHICLE_TILE.base() as usize - 1].m2 = 55; // the depot's index
         let install = |base: &[crate::map_func::BaseTileLayout]| {
             crate::map_func::fixture::set(
                 crate::map_func::TileTypeAllocation {
@@ -1368,7 +1362,6 @@ mod controller {
         };
 
         /* The depot one tile on costs 100. */
-        SERVICE_DEPOT.set(VEHICLE_TILE - 1);
         assert_eq!(
             day(&mut f, 99),
             TileIndex::from_base(42),
@@ -1387,9 +1380,10 @@ mod controller {
             &mut base[VEHICLE_TILE.base() as usize - 2],
             crate::road_type::RoadBits::ROAD_X.to_underlying(),
         );
+        base[VEHICLE_TILE.base() as usize - 1].m2 = 0;
         road(&mut base[VEHICLE_TILE.base() as usize - 3], depot);
+        base[VEHICLE_TILE.base() as usize - 3].m2 = 55;
         install(&base);
-        SERVICE_DEPOT.set(VEHICLE_TILE - 3);
         assert_eq!(
             day(&mut f, 150),
             TileIndex::from_base(42),
@@ -1439,6 +1433,7 @@ mod controller {
             DEPOT,
             crate::road_map::RoadTileType::Depot.to_underlying() << 6,
         );
+        map.set_m2(DEPOT, 55); // Its depot index.
         let mut f = service_fixture();
         let engine = Box::leak(Box::new(crate::engine::Lifecycle::default()));
         engine.reliability = 0x9876;
@@ -1456,7 +1451,6 @@ mod controller {
             crate::timer_game_calendar::CalendarDate::from_base(-0x1_2345),
         );
         SERVICE_PENALTY.set(300);
-        SERVICE_DEPOT.set(DEPOT);
         let front = VehicleRef::of(f.record);
         let tail = VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
             std::ptr::null_mut(),

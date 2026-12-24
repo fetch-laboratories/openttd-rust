@@ -17,7 +17,6 @@ struct OpenTTDTerrainTemplate { uint32_t width, height; const uint8_t *data; };
  * leaves do not yield or retain pointers. No raw-map descriptor is authorized. */
 struct OpenTTDLandscapeGenerationServices {
 	const OpenTTDSharedServices *shared;
-	const OpenTTDClearServices *clear;
 	const OpenTTDTreeServices *trees;
 	const OpenTTDLandscapeCommandServices *landscape_commands;
 	const OpenTTDWaterCommandServices *water_commands;

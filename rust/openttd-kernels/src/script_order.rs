@@ -1262,7 +1262,7 @@ fn make_go_to_depot(
                 if is_station {
                     return false;
                 }
-                DestinationID::from_base((world.shared.depot_index)(destination.base()))
+                DestinationID::from(world.get_depot_index(destination))
             }
         } else {
             DestinationID::from(DepotID::Invalid)
