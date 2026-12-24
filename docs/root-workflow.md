@@ -34,7 +34,7 @@ Queue nothing until lifted. Confirmed regressions also trigger [automatic rollba
 
 ## CI administration
 
-- PRs changing `.github/workflows/` need a reviewed **bootstrap Full** at head. After source acceptance, root reviews the workflow and checks tool-call compatibility with open branches (runs take workflows from base, tools from head). The [routine agent](team.md#routine-agent) then:
+- PRs changing `.github/workflows/` need a reviewed **bootstrap Full** at head, which `ci.py` dispatches only once the head has its preflight stamp. After source acceptance and that preflight, root reviews the workflow and checks tool-call compatibility with open branches (runs take workflows from base, tools from head). The [routine agent](team.md#routine-agent) then:
   1. unsets `CI_ON_DEMAND`;
   2. runs `python3 tools/ci.py request PR --profile full --bootstrap`;
   3. restores `CI_ON_DEMAND=true` once `plan` succeeds;
