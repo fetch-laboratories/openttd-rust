@@ -3180,7 +3180,7 @@ fn get_current_max_speed<'w, 'a: 'w>(
     world: impl Fn() -> &'w World<'a>,
     v: Part,
 ) -> i32 {
-    // The bridge bindings in the loop only read the bridge spec; the cache stays this part's.
+    // The loop only reads the map and the bridge spec; the cache stays this part's.
     let gcache = v.v.gcache();
     let cached_max_track_speed = || i32::from(gcache.cached_max_track_speed());
     let mut max_speed = cached_max_track_speed();

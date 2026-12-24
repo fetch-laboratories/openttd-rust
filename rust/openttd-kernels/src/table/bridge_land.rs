@@ -130,7 +130,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
     mbr(&Mbr {
         y: 0,
         mnl: 0,
-        mxl: u16::MAX,
+        mxl: 0xFFFF,
         p: 80,
         mxs: 32,
         spr: 0xA24,
@@ -182,7 +182,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
     mbr(&Mbr {
         y: 1930,
         mnl: 3,
-        mxl: u16::MAX,
+        mxl: 0xFFFF,
         p: 185,
         mxs: 96,
         spr: 0xA22,
@@ -195,7 +195,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
     mbr(&Mbr {
         y: 1930,
         mnl: 3,
-        mxl: u16::MAX,
+        mxl: 0xFFFF,
         p: 192,
         mxs: 112,
         spr: 0xA22,
@@ -260,7 +260,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
     mbr(&Mbr {
         y: 1995,
         mnl: 2,
-        mxl: u16::MAX,
+        mxl: 0xFFFF,
         p: 255,
         mxs: 320,
         spr: 0xA28,
@@ -273,7 +273,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
     mbr(&Mbr {
         y: 2005,
         mnl: 2,
-        mxl: u16::MAX,
+        mxl: 0xFFFF,
         p: 380,
         mxs: 512,
         spr: 0xA28,
@@ -286,7 +286,7 @@ pub(crate) const ORIG_BRIDGE: [BridgeSpec; MAX_BRIDGES as usize] = [
     mbr(&Mbr {
         y: 2010,
         mnl: 2,
-        mxl: u16::MAX,
+        mxl: 0xFFFF,
         p: 510,
         mxs: 608,
         spr: 0xA28,

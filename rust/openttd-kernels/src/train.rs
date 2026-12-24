@@ -1256,7 +1256,7 @@ impl Game<'_> {
     /// `Train::GetCurrentMaxSpeed`: calculates the maximum speed of the vehicle under its
     /// current conditions.
     fn get_current_max_speed(&self, this: Handle) -> i32 {
-        // No call below writes the front's cache (the platform and bridge bindings only read),
+        // No call below writes the front's cache (the platform and bridge spec lookups only read),
         // so the original's two reads of `gcache.cached_max_track_speed` share this one.
         let cached_max_track_speed = i32::from(this.vehicle().gcache().cached_max_track_speed());
         let mut max_speed = if self.train_acceleration_model() == AccelerationModel::AM_ORIGINAL {
