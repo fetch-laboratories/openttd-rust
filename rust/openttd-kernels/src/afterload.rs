@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map, station, town, subsidy, industry, object, cargo payment, engine, company, group, order and (in
-//! [`vehicles`]) vehicle conversions of `AfterLoadGame`
+//! The map, station, town, subsidy, industry, object, cargo payment, engine, group, order, (in
+//! [`companies`]) company and (in [`vehicles`]) vehicle conversions of `AfterLoadGame`
 //! (`saveload/afterload.cpp`): code updating the map array, the objects, the cargo payments,
 //! the engine pool, the groups, the industries and the orders of an old savegame after it is loaded.
 //!
@@ -36,6 +36,7 @@
 //! rig, docking tile and acceptance ones run the station commands' bodies.
 //! Planting fields draws random numbers and clears tiles, so no reference to an industry spans it.
 
+pub(crate) mod companies;
 pub(crate) mod vehicles;
 
 use std::ffi::{CStr, c_char};

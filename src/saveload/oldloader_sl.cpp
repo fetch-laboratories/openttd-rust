@@ -9,7 +9,6 @@
 
 #include "../stdafx.h"
 #include "../industry.h"
-#include "../company_func.h"
 #include "../aircraft.h"
 #include "../roadveh.h"
 #include "../ship.h"
@@ -39,33 +38,10 @@
 
 #include "../safeguards.h"
 
-static void FixTTOCompanies()
-{
-	for (Company *c : Company::Iterate()) {
-		c->Finances().cur_economy.company_value = CalculateCompanyValue(c); // company value history is zeroed
-	}
-}
-
-static inline Colours RemapTTOColour(Colours tto)
-{
-	/** Lossy remapping of TTO colours to TTD colours. SVXConverter uses the same conversion. */
-	static const Colours tto_colour_remap[] = {
-		COLOUR_DARK_BLUE,  COLOUR_GREY,       COLOUR_YELLOW,     COLOUR_RED,
-		COLOUR_PURPLE,     COLOUR_DARK_GREEN, COLOUR_ORANGE,     COLOUR_PALE_GREEN,
-		COLOUR_BLUE,       COLOUR_GREEN,      COLOUR_CREAM,      COLOUR_BROWN,
-		COLOUR_WHITE,      COLOUR_LIGHT_BLUE, COLOUR_MAUVE,      COLOUR_PINK
-	};
-
-	if (static_cast<size_t>(tto) >= std::size(tto_colour_remap)) return COLOUR_GREY; // this shouldn't happen
-
-	return tto_colour_remap[tto];
-}
-
 #include "../rust/animation_ffi.h"
 extern TimeoutTimer<TimerGameTick> _new_competitor_timeout;
 
 static uint16_t _old_string_id;
-static uint16_t _old_string_id_2;
 
 static bool LoadOldAnimTileList(LoadgameState &ls, int)
 {
@@ -82,172 +58,6 @@ static bool LoadOldAnimTileList(LoadgameState &ls, int)
 		if (anim_list[i] == 0) break;
 		openttd_rust_animation_append(anim_list[i].base());
 	}
-
-	return true;
-}
-
-static CompanyID _current_company_id;
-static int32_t _old_yearly;
-
-static const OldChunks _company_yearly_chunk[] = {
-	OCL_VAR(  OC_INT32,   1, &_old_yearly ),
-	OCL_END()
-};
-
-static bool LoadOldCompanyYearly(LoadgameState &ls, int num)
-{
-	Company *c = Company::Get(_current_company_id);
-
-	for (uint i = 0; i < 13; i++) {
-		if (_savegame_type == SGT_TTO && i == 6) {
-			_old_yearly = 0; // property maintenance
-		} else {
-			if (!LoadChunk(ls, nullptr, _company_yearly_chunk)) return false;
-		}
-
-		c->Finances().yearly_expenses[num][i] = _old_yearly;
-	}
-
-	return true;
-}
-
-static const OldChunks _company_economy_chunk[] = {
-	OCL_SVAR( OC_FILE_I32 | OC_VAR_I64, CompanyEconomyEntry, income ),
-	OCL_SVAR( OC_FILE_I32 | OC_VAR_I64, CompanyEconomyEntry, expenses ),
-	OCL_SVAR( OC_INT32,                 CompanyEconomyEntry, delivered_cargo[NUM_CARGO - 1] ),
-	OCL_SVAR( OC_INT32,                 CompanyEconomyEntry, performance_history ),
-	OCL_SVAR( OC_TTD | OC_FILE_I32 | OC_VAR_I64, CompanyEconomyEntry, company_value ),
-
-	OCL_END()
-};
-
-static bool LoadOldCompanyEconomy(LoadgameState &ls, int)
-{
-	Company *c = Company::Get(_current_company_id);
-
-	if (!LoadChunk(ls, &c->Finances().cur_economy, _company_economy_chunk)) return false;
-
-	/* Don't ask, but the number in TTD(Patch) are inverted to OpenTTD */
-	c->Finances().cur_economy.income   = -c->Finances().cur_economy.income;
-	c->Finances().cur_economy.expenses = -c->Finances().cur_economy.expenses;
-
-	for (uint i = 0; i < 24; i++) {
-		if (!LoadChunk(ls, &c->Finances().old_economy[i], _company_economy_chunk)) return false;
-
-		c->Finances().old_economy[i].income   = -c->Finances().old_economy[i].income;
-		c->Finances().old_economy[i].expenses = -c->Finances().old_economy[i].expenses;
-	}
-
-	return true;
-}
-
-static const OldChunks _company_chunk[] = {
-	OCL_VAR ( OC_UINT16,   1, &_old_string_id ),
-	OCL_SVAR( OC_UINT32, Company, Record().name_2 ),
-	OCL_SVAR( OC_UINT32, Company, Record().face.bits ),
-	OCL_VAR ( OC_UINT16,   1, &_old_string_id_2 ),
-	OCL_SVAR( OC_UINT32, Company, Record().president_name_2 ),
-
-	OCL_SVAR( OC_FILE_I32 | OC_VAR_I64, Company, Finances().money ),
-	OCL_SVAR( OC_FILE_I32 | OC_VAR_I64, Company, Finances().current_loan ),
-
-	OCL_SVAR(  OC_UINT8, Company, Record().colour ),
-	OCL_SVAR(  OC_UINT8, Company, Finances().money_fraction ),
-	OCL_SVAR(  OC_UINT8, Company, Finances().months_of_bankruptcy ),
-	OCL_SVAR( OC_FILE_U8  | OC_VAR_U16, Company, Finances().bankrupt_asked ),
-	OCL_SVAR( OC_FILE_U32 | OC_VAR_I64, Company, Finances().bankrupt_value ),
-	OCL_SVAR( OC_UINT16, Company, Finances().bankrupt_timeout ),
-
-	OCL_CNULL( OC_TTD, 4 ), // cargo_types
-	OCL_CNULL( OC_TTO, 2 ), // cargo_types
-
-	OCL_CHUNK( 3, LoadOldCompanyYearly ),
-	OCL_CHUNK( 1, LoadOldCompanyEconomy ),
-
-	OCL_SVAR( OC_FILE_U16 | OC_VAR_I32, Company, Record().inaugurated_year),
-	OCL_SVAR(                  OC_TILE, Company, Record().last_build_coordinate ),
-	OCL_SVAR(                 OC_UINT8, Company, Finances().num_valid_stat_ent ),
-
-	OCL_NULL( 230 ),         // Old AI
-
-	OCL_SVAR(  OC_UINT8, Company, Finances().block_preview ),
-	OCL_CNULL( OC_TTD, 1 ),           // Old AI
-	OCL_CNULL( OC_TTD, 1 ), // avail_railtypes
-	OCL_SVAR(   OC_TILE, Company, Record().location_of_hq ),
-
-	OCL_CNULL( OC_TTD, 4 ), // Shares
-
-	OCL_CNULL( OC_TTD, 8 ), // junk at end of chunk
-
-	OCL_END()
-};
-
-static bool LoadOldCompany(LoadgameState &ls, int num)
-{
-	Company *c = new (CompanyID(num)) Company();
-
-	_current_company_id = (CompanyID)num;
-
-	if (!LoadChunk(ls, c, _company_chunk)) return false;
-
-	if (_old_string_id == 0) {
-		delete c;
-		return true;
-	}
-
-	if (_savegame_type == SGT_TTO) {
-		/* adjust manager's face */
-		if (HasBit(c->Record().face.bits, 27) && GB(c->Record().face.bits, 26, 1) == GB(c->Record().face.bits, 19, 1)) {
-			/* if face would be black in TTD, adjust tie colour and thereby face colour */
-			ClrBit(c->Record().face.bits, 27);
-		}
-
-		/* Company name */
-		if (_old_string_id == 0 || _old_string_id == 0x4C00) {
-			_old_string_id = STR_SV_UNNAMED; // "Unnamed"
-		} else if (GB(_old_string_id, 8, 8) == 0x52) {
-			_old_string_id += 0x2A00; // Custom name
-		} else {
-			_old_string_id = RemapOldStringID(_old_string_id += 0x240D); // Automatic name
-		}
-		c->Record().name_1 = _old_string_id;
-
-		/* Manager name */
-		switch (_old_string_id_2) {
-			case 0x4CDA: _old_string_id_2 = SPECSTR_PRESIDENT_NAME;    break; // automatic name
-			case 0x0006: _old_string_id_2 = STR_SV_EMPTY;              break; // empty name
-			default:     _old_string_id_2 = _old_string_id_2 + 0x2A00; break; // custom name
-		}
-		c->Record().president_name_1 = _old_string_id_2;
-
-		c->Record().colour = RemapTTOColour(c->Record().colour);
-
-		if (num != 0) c->Record().is_ai = true;
-	} else {
-		c->Record().name_1 = RemapOldStringID(_old_string_id);
-		c->Record().president_name_1 = RemapOldStringID(_old_string_id_2);
-
-		if (num == 0) {
-			/* If the first company has no name, make sure we call it UNNAMED */
-			if (c->Record().name_1 == STR_NULL) {
-				c->Record().name_1 = STR_SV_UNNAMED;
-			}
-		} else {
-			/* Beside some multiplayer maps (1 on 1), which we don't official support,
-			 * all other companies are an AI.. mark them as such */
-			c->Record().is_ai = true;
-		}
-
-		/* Sometimes it is better to not ask.. in old scenarios, the money
-		 * was always 893288 pounds. In the newer versions this is correct,
-		 * but correct for those oldies
-		 * Ps: this also means that if you had exact 893288 pounds, you will go back
-		 * to 100000.. this is a very VERY small chance ;) */
-		if (c->Finances().money == 893288) c->Finances().money = c->Finances().current_loan = 100000;
-	}
-
-	_company_colours[num] = c->Record().colour;
-	c->Record().inaugurated_year -= EconomyTime::ORIGINAL_BASE_YEAR;
 
 	return true;
 }
@@ -382,7 +192,7 @@ static const OldChunks main_chunk[] = {
 
 	OCL_ASSERT( OC_TTO, 0x2ADB6 ),
 
-	OCL_CHUNK(  8, LoadOldCompany ),
+	OCL_RUST_CHUNK( 8, openttd_rust_oldloader_load_old_company ),
 
 	OCL_ASSERT( OC_TTD, 0x547F2 ),
 	OCL_ASSERT( OC_TTO, 0x2C746 ),
@@ -536,7 +346,7 @@ bool LoadTTOMain(LoadgameState &ls)
 
 	openttd_rust_oldloader_fix_old_towns(&ls);
 	openttd_rust_oldloader_fix_old_vehicles(&ls);
-	FixTTOCompanies();
+	openttd_rust_oldloader_fix_tto_companies(&ls);
 
 	/* We have a new difficulty setting */
 	_settings_game.difficulty.town_council_tolerance = Clamp(_old_diff_level, 0, 2);
