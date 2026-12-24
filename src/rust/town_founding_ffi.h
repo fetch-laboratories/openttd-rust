@@ -17,6 +17,7 @@
 #include "../command_type.h"
 #include <exception>
 struct OpenTTDRoadCommandContext;
+struct OpenTTDTownCommandServices;
 struct OpenTTDTownFoundingFrame {
 	std::exception_ptr cancellation;
 	Money extra_money = 0;
@@ -44,8 +45,7 @@ struct OpenTTDTownFoundingServices {
 	uint8_t (*larger_towns)() noexcept OPENTTD_SERVICE_DEFAULT(larger_towns);
 	uint8_t (*name_style)() noexcept OPENTTD_SERVICE_DEFAULT(name_style);
 	void (*directory_rebuild)() noexcept OPENTTD_SERVICE_DEFAULT(directory_rebuild);
-	void (*update_noise)() noexcept OPENTTD_SERVICE_DEFAULT(update_noise);
-	void (*delete_town)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(delete_town);
+	const OpenTTDTownCommandServices *(*commands)() noexcept OPENTTD_SERVICE_DEFAULT(commands);
 	void (*assert_random_context)() noexcept OPENTTD_SERVICE_DEFAULT(assert_random_context);
 	void (*initialize_cost)(OpenTTDCommandCost *, int) noexcept OPENTTD_SERVICE_DEFAULT(initialize_cost);
 	const OpenTTDCommandServices *command;

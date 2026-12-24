@@ -73,8 +73,9 @@ pub struct FoundingServices {
     pub larger_towns: extern "C" fn() -> u8,
     pub name_style: extern "C" fn() -> u8,
     pub directory_rebuild: extern "C" fn(),
-    pub update_noise: extern "C" fn(),
-    pub delete_town: extern "C" fn(TownID),
+    /// The town command table, which names this one: a getter, for the deletion of a town
+    /// that does not grow.
+    pub commands: extern "C" fn() -> *const super::commands::CommandServices,
     pub assert_random_context: extern "C" fn(),
     pub initialize_cost: extern "C" fn(*mut CommandCost, i32),
     pub command: *const crate::services::CommandServices,
@@ -322,7 +323,7 @@ impl<'a> Founding<'a> {
                 (i32::from(super::index(town).base()) % TOWN_GROWTH_TICKS) as u16;
             (*town).growth_rate = town_ticks_to_game_ticks(250);
         }
-        // Town's native default initializes show_zone=false before this creation entry.
+        // `Town::new` initialized `show_zone` to false.
         super::spatial::insert(self.shared, super::index(town));
         // Set the default cargo requirement for town growth.
         match LandscapeType::from_underlying(observed!((self.leaves.climate)())) {
@@ -423,8 +424,40 @@ impl<'a> Founding<'a> {
         }
         engine.update_town_growth_rate(super::index(town));
         super::policy::update_town_max_pass(self.leaves, town);
-        observed!((self.s.update_noise)());
+        // SAFETY: The shared table's getter returns the process-lifetime station command table.
+        unsafe {
+            crate::station_cmd::update_airports_noise((self.shared.station_commands)());
+        }
         super::generating_exchange(previous);
+    }
+    /// `Command<CMD_DELETE_TOWN>::Do(DoCommandFlag::Execute, t->index)`, which has to succeed.
+    #[expect(
+        unsafe_code,
+        reason = "the process-lifetime tables and the call-local result"
+    )]
+    fn delete_random_town(&self, town_id: TownID, world: &crate::map_func::World<'_>) {
+        // SAFETY: The tables live for the process; `with_cost` constructs and destroys the
+        // native result around the synchronous command.
+        unsafe {
+            let commands = &*(self.s.commands)();
+            crate::command::with_cost(self.cost, |rc| {
+                crate::command::command_do(
+                    &*self.s.command,
+                    rc,
+                    TileIndex::from_base(0),
+                    DoCommandFlags::from_element(DoCommandFlag::Execute),
+                    |flags| {
+                        super::commands::cmd_delete_town(
+                            commands,
+                            rc.0,
+                            flags,
+                            super::commands::CmdDeleteTown { town_id },
+                        );
+                    },
+                );
+                native_assert!(world.assertions() => rc.succeeded());
+            });
+        }
     }
     /// Create a random town somewhere in the world (`town_cmd.cpp::CreateRandomTown`).
     unsafe fn create_random_town(
@@ -480,7 +513,7 @@ impl<'a> Founding<'a> {
                 let cur_company = observed!((self.leaves.exchange_company)(u32::from(
                     CompanyID::OWNER_TOWN.base()
                 )));
-                observed!((self.s.delete_town)(super::index(town)));
+                self.delete_random_town(super::index(town), &world);
                 observed!((self.leaves.exchange_company)(cur_company));
                 // We already know that we can allocate a single town when
                 // entering this function. However, we create and delete
@@ -1021,8 +1054,7 @@ crate::abi::layouts! {
         larger_towns,
         name_style,
         directory_rebuild,
-        update_noise,
-        delete_town,
+        commands,
         assert_random_context,
         initialize_cost,
         command,
