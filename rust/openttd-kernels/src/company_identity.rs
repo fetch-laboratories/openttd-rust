@@ -934,13 +934,6 @@ pub extern "C" fn openttd_rust_company_reset_livery(c: CompanyRef) {
     reset_company_livery(c);
 }
 
-/// `UpdateCompanyLiveries`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // Export attribute only.
-pub extern "C" fn openttd_rust_company_update_liveries(s: &Services, c: CompanyRef) {
-    update_company_liveries(s, c);
-}
-
 /// `CmdSetCompanyManagerFace`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // Export attribute only.

@@ -76,7 +76,7 @@ pub(crate) use tile::{
 pub use tile::{TileAcceptance, TilePolicyServices, TileServices, TileSpec};
 mod construction;
 pub use construction::{
-    CargoLists, ConstructionRequest, ConstructionServices, LayoutHandle, LayoutTile, TownHandle,
+    CargoLists, ConstructionRequest, ConstructionServices, LayoutHandle, LayoutTile,
 };
 pub(crate) use construction::{do_create_new_industry, layout_tile};
 mod generation;
@@ -109,7 +109,7 @@ pub(crate) fn neutral_station(i: *const Industry) -> *mut BaseStation {
     unsafe { (*i).neutral_station }
 }
 /// `Industry::town`.
-pub(crate) fn town(i: *const Industry) -> *mut TownHandle {
+pub(crate) fn town(i: *const Industry) -> *mut Town {
     // SAFETY: A live industry; one field-sized read.
     unsafe { (*i).town }
 }
@@ -138,6 +138,12 @@ pub(crate) fn for_each_cargo_accepted(i: *mut Industry, mut visit: impl FnMut(Ca
         // SAFETY: A live industry; immediate copy before the visit.
         visit(unsafe { (*accepted(i, slot)).cargo });
     }
+}
+/// `Industry::IsCargoProduced()`: any slot holds a valid cargo.
+#[expect(unsafe_code, reason = "field-sized loads of the live industry's slots")]
+pub(crate) fn is_cargo_produced(i: *mut Industry) -> bool {
+    // SAFETY: A live slot of a live industry, under the game-state mutex; one field-sized load.
+    (0..produced_count(i)).any(|slot| is_valid_cargo_type(unsafe { (*produced(i, slot)).cargo }))
 }
 /// `for (const auto &p : i->produced)`: visit each produced slot's cargo in slot order.
 pub(crate) fn for_each_cargo_produced(i: *mut Industry, mut visit: impl FnMut(CargoType)) {
@@ -329,6 +335,7 @@ use crate::clear_map::ClearGround;
 use crate::direction_func::{diag_dir_to_axis, other_axis};
 use crate::direction_type::DiagDirection;
 use crate::landscape_type::LandscapeType;
+use crate::town::Town;
 use crate::tree_map::TreeGround;
 /// `Industry::type`.
 pub(crate) fn industry_type(i: *const Industry) -> IndustryType {

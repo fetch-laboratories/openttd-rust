@@ -38,7 +38,8 @@ use crate::slope_type::Slope as GameSlope;
 use crate::station::{Ctx, acceptance_around_tiles, production_around_tiles};
 use crate::station_type::CA_UNMODIFIED;
 use crate::tile_type::{TileIndex, TileType};
-use crate::town_type::{TownHandle, TownID};
+use crate::town::Town;
+use crate::town_type::TownID;
 use crate::track_type::TrackdirBits;
 use crate::tree_map::TreeGround;
 use crate::tree_map::TreeType;
@@ -78,6 +79,12 @@ impl TransportType {
     /// Tile with road.
     pub const TRANSPORT_ROAD: Self =
         Self(crate::transport_type::TransportType::TRANSPORT_ROAD.to_underlying() as i32);
+    /// Tile with navigable waterways.
+    pub const TRANSPORT_WATER: Self =
+        Self(crate::transport_type::TransportType::TRANSPORT_WATER.to_underlying() as i32);
+    /// Tile with airport.
+    pub const TRANSPORT_AIR: Self =
+        Self(crate::transport_type::TransportType::TRANSPORT_AIR.to_underlying() as i32);
 }
 
 /// `ScriptTile::BuildType`: get the base cost for building/clearing several things.
@@ -745,7 +752,7 @@ pub(crate) fn get_cargo_production(
 }
 
 /// `t->index` of a town `ClosestTownFromTile` returned, or `TownID::Invalid()`.
-fn town_index(town: *const TownHandle) -> TownID {
+fn town_index(town: *const Town) -> TownID {
     if town.is_null() {
         TownID::Invalid
     } else {

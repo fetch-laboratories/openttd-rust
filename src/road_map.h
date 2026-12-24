@@ -161,21 +161,6 @@ inline RoadType GetRoadType(Tile t, RoadTramType rtt)
 	return (rtt == RTT_TRAM) ? GetRoadTypeTram(t) : GetRoadTypeRoad(t);
 }
 
-/**
- * Get the present road types of a tile.
- * @param t The tile to query.
- * @return Present road types.
- */
-inline RoadTypes GetPresentRoadTypes(Tile t)
-{
-	RoadTypes result{};
-	if (MayHaveRoad(t)) {
-		if (GetRoadTypeRoad(t) != INVALID_ROADTYPE) result.Set(GetRoadTypeRoad(t));
-		if (GetRoadTypeTram(t) != INVALID_ROADTYPE) result.Set(GetRoadTypeTram(t));
-	}
-	return result;
-}
-
 inline bool HasRoadTypeRoad(Tile t)
 {
 	return GetRoadTypeRoad(t) != INVALID_ROADTYPE;
@@ -222,31 +207,6 @@ inline void SetRoadOwner(Tile t, RoadTramType rtt, Owner o)
 	} else {
 		SB(t.m3(), 4, 4, (o == OWNER_NONE ? OWNER_TOWN : o).base());
 	}
-}
-
-/**
- * Check if a specific road type is owned by an owner.
- * @param t  The tile to query.
- * @param tram True to check tram, false to check road.
- * @param o  Owner to compare with.
- * @pre HasTileRoadType(t, rt)
- * @return True if the road type is owned by the given owner.
- */
-inline bool IsRoadOwner(Tile t, RoadTramType rtt, Owner o)
-{
-	assert(HasTileRoadType(t, rtt));
-	return (GetRoadOwner(t, rtt) == o);
-}
-
-/**
- * Checks if given tile has town owned road
- * @param t tile to check
- * @pre IsTileType(t, MP_ROAD)
- * @return true iff tile has road and the road is owned by a town
- */
-inline bool HasTownOwnedRoad(Tile t)
-{
-	return HasTileRoadType(t, RTT_ROAD) && IsRoadOwner(t, RTT_ROAD, OWNER_TOWN);
 }
 
 /**

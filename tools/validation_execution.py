@@ -124,6 +124,10 @@ BUILD_SLOTS = 2
 # preflight's steps run `migration.py` and tool tests that would otherwise
 # wait for a third slot while their parent holds one.
 SLOT_VARIABLE = "OPENTTD_BUILD_SLOT"
+# The folder, beside the slot files, of the lane of early Rust checks. A run
+# there names the lane's lock in SLOT_VARIABLE, but shares the host with every
+# holder and has no share of its own.
+LANE = "early-rust"
 # The descriptor of the build slot this process holds, if any, which
 # run_logged hands to the commands it supervises.
 HELD_SLOTS: tuple[int, ...] = ()
@@ -349,6 +353,19 @@ def unweigh(directory: Path, scope: str) -> None:
     }
     if scope not in held:
         set_weight(scope, "")
+
+
+def workers() -> int:
+    """Processes to run at once: the cores the 1-minute load leaves idle, and in
+    a build slot at least the slot's share of the cores. The load counts what the
+    slots already bound, so on a busy host it left each build two compiles while
+    a third of the CPU was idle (#1408)."""
+    cores = os.cpu_count() or 2
+    free = max(2, cores - round(os.getloadavg()[0]))
+    held = os.environ.get(SLOT_VARIABLE)
+    if not held or Path(held).parent.name == LANE:
+        return free
+    return max(free, cores // BUILD_SLOTS)
 
 
 class Slot(NamedTuple):

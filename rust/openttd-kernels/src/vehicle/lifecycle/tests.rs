@@ -206,6 +206,20 @@ pub(crate) mod tables {
         u32::MAX
     }
 
+    /// Give `v` an order list of its own that holds `order` alone. The test leaks the list.
+    #[expect(unsafe_code, reason = "fills the test's own list and links it")]
+    pub(crate) fn one_order(v: VehicleRef, order: crate::orders::Order) {
+        let list = crate::orders::openttd_rust_order_list_new();
+        crate::orders::OrderListRef::of(list)
+            .orders()
+            .push_back(order);
+        // SAFETY: The fresh list, and the test's live record.
+        unsafe {
+            (*list).num_manual_orders = 1;
+            (*list).num_vehicles = 1;
+            (*(*v.0.as_ptr()).orders).orders = list;
+        }
+    }
     /// Give `v` a load of `count` units, which no packet of the test's list backs.
     #[expect(
         unsafe_code,

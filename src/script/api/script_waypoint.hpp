@@ -13,6 +13,7 @@
 #include "script_basestation.hpp"
 #include "script_error.hpp"
 #include "../../station_type.h"
+#include "../../rust/script_station_ffi.h"
 #include "../../rust/script_vehicle_ffi.h"
 
 /**
@@ -61,7 +62,7 @@ public:
 	 * @return StationID of the waypoint.
 	 * @post Use IsValidWaypoint() to see if the waypoint is valid.
 	 */
-	static StationID GetWaypointID(TileIndex tile);
+	static StationID GetWaypointID(TileIndex tile) { return StationID(openttd_rust_script_waypoint_id(&GetRustScriptHostServices(), tile.base())); }
 
 	/**
 	 * Check if any part of the waypoint contains a waypoint of the type waypoint_type
@@ -69,7 +70,7 @@ public:
 	 * @param waypoint_type The WaypointType to look for.
 	 * @return True if the waypoint has a waypoint part of the type waypoint_type.
 	 */
-	static bool HasWaypointType(StationID waypoint_id, WaypointType waypoint_type);
+	static bool HasWaypointType(StationID waypoint_id, WaypointType waypoint_type) { return openttd_rust_script_waypoint_has_type(&GetRustScriptHostServices(), waypoint_id.base(), waypoint_type) != 0; }
 };
 
 DECLARE_ENUM_AS_BIT_SET(ScriptWaypoint::WaypointType)

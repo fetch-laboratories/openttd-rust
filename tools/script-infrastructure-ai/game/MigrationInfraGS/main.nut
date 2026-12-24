@@ -1,6 +1,7 @@
 /* OpenTTD-Rust migration evidence, licensed under GPLv2. */
 ApiAccounting <- GSAccounting;
 ApiAirport <- GSAirport;
+ApiBase <- GSBase;
 ApiBaseStation <- GSBaseStation;
 ApiBridge <- GSBridge;
 ApiBridgeList <- GSBridgeList;
@@ -14,6 +15,8 @@ ApiCargoMonitor <- GSCargoMonitor;
 ApiCompany <- GSCompany;
 ApiCompanyMode <- GSCompanyMode;
 ApiController <- GSController;
+ApiDate <- GSDate;
+ApiDepotList <- GSDepotList;
 ApiEngine <- GSEngine;
 ApiEngineList <- GSEngineList;
 ApiError <- GSError;
@@ -29,6 +32,8 @@ ApiInfrastructure <- GSInfrastructure;
 ApiList <- GSList;
 ApiMap <- GSMap;
 ApiMarine <- GSMarine;
+ApiNewGRF <- GSNewGRF;
+ApiNewGRFList <- GSNewGRFList;
 ApiObjectType <- GSObjectType;
 ApiObjectTypeList <- GSObjectTypeList;
 ApiOrder <- GSOrder;
@@ -37,11 +42,28 @@ ApiRailTypeList <- GSRailTypeList;
 ApiRoad <- GSRoad;
 ApiRoadTypeList <- GSRoadTypeList;
 ApiStation <- GSStation;
+ApiStationList <- GSStationList;
+ApiStationList_Cargo <- GSStationList_Cargo;
+ApiStationList_CargoPlanned <- GSStationList_CargoPlanned;
+ApiStationList_CargoPlannedByFrom <- GSStationList_CargoPlannedByFrom;
+ApiStationList_CargoPlannedByVia <- GSStationList_CargoPlannedByVia;
+ApiStationList_CargoPlannedFromByVia <- GSStationList_CargoPlannedFromByVia;
+ApiStationList_CargoPlannedViaByFrom <- GSStationList_CargoPlannedViaByFrom;
+ApiStationList_CargoWaiting <- GSStationList_CargoWaiting;
+ApiStationList_CargoWaitingByFrom <- GSStationList_CargoWaitingByFrom;
+ApiStationList_CargoWaitingByVia <- GSStationList_CargoWaitingByVia;
+ApiStationList_CargoWaitingFromByVia <- GSStationList_CargoWaitingFromByVia;
+ApiStationList_CargoWaitingViaByFrom <- GSStationList_CargoWaitingViaByFrom;
+ApiStationList_Vehicle <- GSStationList_Vehicle;
 ApiSubsidy <- GSSubsidy;
 ApiSubsidyList <- GSSubsidyList;
 ApiTestMode <- GSTestMode;
 ApiTile <- GSTile;
 ApiTileList <- GSTileList;
+ApiTileList_IndustryAccepting <- GSTileList_IndustryAccepting;
+ApiTileList_IndustryProducing <- GSTileList_IndustryProducing;
+ApiTileList_StationCoverage <- GSTileList_StationCoverage;
+ApiTileList_StationType <- GSTileList_StationType;
 ApiTown <- GSTown;
 ApiTownEffectList <- GSTownEffectList;
 ApiTownList <- GSTownList;
@@ -55,12 +77,16 @@ ApiVehicleList_SharedOrders <- GSVehicleList_SharedOrders;
 ApiVehicleList_Station <- GSVehicleList_Station;
 ApiVehicleList_Waypoint <- GSVehicleList_Waypoint;
 ApiWaypoint <- GSWaypoint;
+ApiWaypointList <- GSWaypointList;
+ApiWaypointList_Vehicle <- GSWaypointList_Vehicle;
 require("probe.nut");
 require("engines.nut");
 require("companies.nut");
 require("vehicles.nut");
+require("orders.nut");
 require("towns.nut");
 require("industries.nut");
+require("stations.nut");
 
 /* The town, industry and subsidy commands in the current mode. */
 function RunCommands(who) {
@@ -85,6 +111,7 @@ class MigrationInfraGS extends GSController {
 		company = null;
 		/* The deity sees every company's vehicles, which exist by now. */
 		ProbeVehicles("gs.deity.end");
+		ProbeOrders("gs.deity.end");
 		/* The AI makes only refused town commands, so the towns and their open sites are this script's. */
 		GSCompany.ChangeBankBalance(0, 100000000, GSCompany.EXPENSES_OTHER, -1);
 		RunCommands("gs.deity.exec");

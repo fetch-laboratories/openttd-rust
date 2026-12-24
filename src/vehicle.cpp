@@ -625,45 +625,6 @@ Vehicle *CheckClickOnVehicle(const Viewport &vp, int x, int y)
 }
 
 /**
- * Decrease the value of a vehicle.
- * @param v %Vehicle to devaluate.
- */
-void DecreaseVehicleValue(Vehicle *v)
-{
-	openttd_rust_vehicle_decrease_value(RustVehicle(v));
-}
-
-
-/**
- * Handle all of the aspects of a vehicle breakdown
- * This includes adding smoke and sounds, and ending the breakdown when appropriate.
- * @return true iff the vehicle is stopped because of a breakdown
- * @note This function always returns false for aircraft, since these never stop for breakdowns
- */
-bool Vehicle::HandleBreakdown()
-{
-	return openttd_rust_vehicle_handle_breakdown(RustVehicle(this), &GetRustVehicleServices());
-}
-
-/**
- * Update economy age of a vehicle.
- * @param v Vehicle to update.
- */
-void EconomyAgeVehicle(Vehicle *v)
-{
-	openttd_rust_vehicle_economy_age(RustVehicle(v), &GetRustVehicleServices());
-}
-
-/**
- * Update age of a vehicle.
- * @param v Vehicle to update.
- */
-void AgeVehicle(Vehicle *v)
-{
-	openttd_rust_vehicle_age(RustVehicle(v), &GetRustVehicleServices());
-}
-
-/**
  * Vehicle entirely entered the depot, update its status, orders, vehicle windows, service it, etc.
  * @param v Vehicle that entered a depot.
  */

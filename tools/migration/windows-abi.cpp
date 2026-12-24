@@ -50,7 +50,6 @@
 #include "rust/script_list_ffi.h"
 #include "rust/script_list_table.h"
 #include "rust/spiral_ffi.h"
-#include "rust/station_cargo_ffi.h"
 #include "rust/station_service_ffi.h"
 #include "rust/station_association_ffi.h"
 #include "newgrf_station.h"
@@ -82,6 +81,8 @@
 #include "rust/vehicle_services.h"
 #include "abi-includes.inc"
 #include "tests/abi_layout.hpp"
+
+extern "C" Town *openttd_test_town_new_at(uint16_t index);
 
 #include <algorithm>
 #include <array>
@@ -154,7 +155,7 @@ static void Calls()
 		/* TileXY(32, 32) on a 64x64 map is 32 tiles from every edge. */
 		const OpenTTDFixtureMap map{6, 64 * 64};
 		shared.map = &map.statics;
-		Town *town = openttd_rust_town_new_at(TownID::End().base() - 1);
+		Town *town = openttd_test_town_new_at(TownID::End().base() - 1);
 		CHECK(town != nullptr && town->index.base() == TownID::End().base() - 1);
 		town->xy = TileIndex{2080};
 		openttd_rust_town_rebuild_index(&shared);
@@ -173,35 +174,6 @@ static void Calls()
 		openttd_test_command_cost_error(&costs, reinterpret_cast<OpenTTDCommandCost *>(&error), 0x87654321);
 		CHECK(error == 0x87654321);
 	}
-	std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> road_record{openttd_rust_vehicle_record_new(nullptr, VEH_ROAD), openttd_rust_vehicle_record_delete};
-	OpenTTDRoadState *road = road_record->road;
-	const auto check_road_field = [](auto &field) {
-		CHECK(field == 0);
-		field = static_cast<std::remove_reference_t<decltype(field)>>(UINT16_MAX);
-		CHECK(field == std::numeric_limits<std::remove_reference_t<decltype(field)>>::max());
-	};
-	check_road_field(road->state);
-	check_road_field(road->frame);
-	check_road_field(road->blocked_ctr);
-	check_road_field(road->overtaking);
-	check_road_field(road->overtaking_ctr);
-	check_road_field(road->crashed_ctr);
-	check_road_field(road->reverse_ctr);
-	CHECK(openttd_rust_road_path_size(road) == 0);
-	const OpenTTDRoadPathElement road_path[] = {{255, UINT32_MAX}, {9, 123456}};
-	openttd_rust_road_path_replace(road, road_path, 2);
-	OpenTTDRoadPathElement road_element{};
-	openttd_rust_road_path_get(road, 1, &road_element);
-	CHECK(road_element.tile == 123456);
-	openttd_rust_road_path_push(road, {6, 42});
-	openttd_rust_road_path_get(road, 2, &road_element);
-	CHECK(road_element.trackdir == 6);
-	openttd_rust_road_path_pop(road);
-	CHECK(openttd_rust_road_path_size(road) == 2);
-	openttd_rust_road_path_clear(road);
-	openttd_rust_road_path_replace(road, nullptr, 0);
-	CHECK(openttd_rust_road_path_size(road) == 0);
-	road_record.reset();
 	const std::array<uint8_t, 8> bytes{0x10, 0x32, 0x54, 0x76, 0x98, 0xBA, 0xDC, 0xFE};
 	constexpr uint64_t bits = UINT64_C(0xFEDCBA9876543210);
 	auto le = openttd_rust_encode_uint_le(bits);
@@ -375,30 +347,6 @@ static void Crypto()
 	CHECK(openttd_rust_crypto_check(signature.data(), public_key.data(), nullptr, 0) == 0);
 }
 
-static void StationCargo()
-{
-	auto list = std::unique_ptr<OpenTTDScriptList, decltype(&openttd_rust_list_destroy)>(openttd_rust_list_new(), openttd_rust_list_destroy);
-	OpenTTDCargoCollector state;
-	openttd_rust_cargo_init(&state, 0, UINT16_MAX);
-	openttd_rust_cargo_packet(&state, list.get(), UINT16_MAX, 2, UINT32_MAX);
-	openttd_rust_cargo_packet(&state, list.get(), UINT16_MAX, 2, 2);
-	openttd_rust_cargo_packet(&state, list.get(), 3, 2, 7);
-	CHECK(openttd_rust_list_has_item(list.get(), UINT16_MAX) == 1 && openttd_rust_list_get_value(list.get(), UINT16_MAX) == 1);
-	openttd_rust_cargo_finish(&state, list.get());
-	CHECK(openttd_rust_list_has_item(list.get(), 3) == 1 && openttd_rust_list_get_value(list.get(), 3) == 7);
-	auto token = openttd_rust_list_token(list.get());
-	openttd_rust_cargo_finish(&state, list.get());
-	CHECK(openttd_rust_list_token(list.get()) == token);
-	openttd_rust_cargo_init(&state, 2, 0);
-	openttd_rust_cargo_origin(&state, 10);
-	openttd_rust_cargo_share(&state, list.get(), 4, UINT32_MAX);
-	openttd_rust_cargo_origin(&state, 11);
-	openttd_rust_cargo_share(&state, list.get(), 4, 1);
-	openttd_rust_cargo_finish(&state, list.get());
-	CHECK(openttd_rust_list_has_item(list.get(), 4) == 0);
-	std::printf("station_cargo scalar layout, uint32 wrapping, origin reset and finalization passed\n");
-}
-
 static void PacketState()
 {
 	static_assert(sizeof(intptr_t) == sizeof(size_t));
@@ -533,7 +481,6 @@ int main()
 	Math();
 	PacketState();
 	ScriptListControl();
-	StationCargo();
 	StringValidation();
 	std::printf("ABI audit passed\n");
 }

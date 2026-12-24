@@ -50,12 +50,6 @@ struct OpenTTDAircraftLeaves {
 	const OpenTTDVehicleServices *vehicle;
 	void (OPENTTD_RUST_CALL *viewport)(OpenTTDAircraftVehicle) noexcept OPENTTD_SERVICE_DEFAULT(viewport);
 };
-uint8_t OPENTTD_RUST_CALL openttd_rust_aircraft_tick_abi(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle);
-extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_aircraft_tick(const OpenTTDAircraftLeaves *a0, OpenTTDAircraftVehicle a1) { return openttd_rust_aircraft_tick_abi(a0, a1) != 0; }
-void OPENTTD_RUST_CALL openttd_rust_aircraft_position(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle, int32_t, int32_t, int32_t);
 void OPENTTD_RUST_CALL openttd_rust_aircraft_cache(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle, bool);
-void OPENTTD_RUST_CALL openttd_rust_aircraft_flight_bounds(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle, int32_t *, int32_t *);
-int32_t OPENTTD_RUST_CALL openttd_rust_aircraft_flight_level(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle, uint8_t *, bool);
-uint8_t OPENTTD_RUST_CALL openttd_test_aircraft_event(const OpenTTDAircraftLeaves *, OpenTTDAircraftVehicle, bool);
 }
 #endif /* OPENTTD_RUST_AIRCRAFT_FFI_H */

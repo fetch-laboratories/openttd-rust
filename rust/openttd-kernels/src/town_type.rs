@@ -88,9 +88,6 @@ pub const RATING_ROAD_NEEDED_PERMISSIVE: i32 = RATING_MINIMUM;
 pub struct TownID(u16);
 crate::strong_typedef_type::impl_base!(TownID, u16);
 
-/// `Town`, under the name of its former opaque handle, until #635 PR 4 renames it.
-pub type TownHandle = crate::town::Town;
-
 #[allow(
     non_upper_case_globals,
     reason = "`PoolID::Begin`, `End` and `Invalid` (town_type.h)"

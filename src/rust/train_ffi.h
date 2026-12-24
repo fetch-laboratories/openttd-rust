@@ -16,7 +16,6 @@ struct OpenTTDEngineCapabilitiesServices;
 #include "vehicle_ffi.h"
 #include "services_ffi.h"
 struct OpenTTDVehicleServices;
-struct OpenTTDOrdersClosest;
 struct OpenTTDVehicleBuildServices;
 struct OpenTTDCommandCost;
 struct OpenTTDGroundPhysicsServices;

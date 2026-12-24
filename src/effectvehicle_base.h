@@ -29,20 +29,6 @@ protected:
 	/** We want to 'destruct' the right class. */
 	~EffectVehicle() override = default;
 public:
-
-	uint16_t GetAnimationState() const
-	{
-		return this->record->effect->animation_state;
-	}
-	uint8_t GetAnimationSubstate() const
-	{
-		return this->record->effect->animation_substate;
-	}
-	void SetAnimationState(uint16_t state)
-	{
-		this->record->effect->animation_state = state;
-	}
-
 	void UpdateDeltaXY() override;
 	TransparencyOption GetTransparencyOption() const;
 };

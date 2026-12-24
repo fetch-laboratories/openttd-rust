@@ -8,6 +8,7 @@ import itertools
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import socket
@@ -942,12 +943,22 @@ class NarrowChecksTests(unittest.TestCase):
                 log = json.loads((root / command["log"]).read_text())
                 self.assertEqual(log["jobs"], "6" if failing else "2")
 
-    def test_free_cores_keep_two_jobs_on_a_loaded_host(self) -> None:
-        with (
-            patch.object(migration.os, "cpu_count", return_value=8),
-            patch.object(migration.os, "getloadavg", return_value=(7.6, 0, 0)),
+    def test_a_slot_holder_gets_its_share_of_a_loaded_host(self) -> None:
+        slot, lane = "/x/build-slot-1.lock", "/x/early-rust/build-slot-1.lock"
+        for held, load, expected in (
+            ("", 7.6, 2),
+            ("", 1.0, 7),
+            (slot, 7.6, 4),  # 8 cores between two slots
+            (slot, 1.0, 7),
+            (lane, 7.6, 2),
         ):
-            self.assertEqual(migration.free_cores(), 2)
+            with (
+                self.subTest(held=held, load=load),
+                patch.object(os, "cpu_count", return_value=8),
+                patch.object(os, "getloadavg", return_value=(load, 0, 0)),
+                patch.dict(os.environ, {validation_execution.SLOT_VARIABLE: held}),
+            ):
+                self.assertEqual(validation_execution.workers(), expected)
 
     def test_rust_checks_never_prepares_native_or_reference_build(self) -> None:
         self.exercise_checks()
@@ -1034,6 +1045,62 @@ class NativeJobLimitTests(unittest.TestCase):
             yield root, report
         for cache, before in shared_caches.items():
             self.assertEqual(cache.read_bytes() if cache.exists() else None, before)
+
+    def test_the_default_is_read_once_the_run_has_its_slot(self) -> None:
+        """#1408: read in the parser, it was two jobs on a busy host, whatever
+        the host did by the time the slot came."""
+        for action in ("build", "rust-checks"):
+            for argv, load, expected in (
+                ((), 2.0, 6),
+                ((), 7.6, 4),
+                (("--jobs", "3"), 2.0, 3),
+            ):
+                with self.subTest(action=action, argv=argv, load=load):
+                    self.assertEqual(
+                        self.jobs_after_waiting(action, *argv, waited_load=load),
+                        expected,
+                    )
+
+    def jobs_after_waiting(self, *argv: str, waited_load: float) -> int:
+        """The --jobs of a run on eight cores whose load was 8 when it started
+        and is `waited_load` once it has its slot, as every reader sees it."""
+        load = [8.0]
+        real = migration.slot_lock
+
+        @contextlib.contextmanager
+        def wait(
+            directory: Path, *, label: str, request: validation_execution.Request
+        ) -> Generator[validation_execution.Slot | None]:
+            with real(directory, label=label, request=request) as slot:
+                load[0] = waited_load
+                yield slot
+
+        cleared = {
+            key: value
+            for key, value in os.environ.items()
+            if key != validation_execution.SLOT_VARIABLE
+        }
+        with (
+            patch.dict(os.environ, cleared, clear=True),
+            self.build_fixture(
+                [*argv, "--no-ccache"],
+                patch.object(os, "cpu_count", return_value=8),
+                patch.object(os, "getloadavg", lambda: (load[0], 0.0, 0.0)),
+                patch.object(migration, "slot_lock", wait),
+            ) as (root, found),
+        ):
+            report = cast(dict[str, Any], found)
+            seen = {report["jobs"]}
+            for command in report["commands"]:
+                line = command["argv"]
+                if "--parallel" in line:
+                    seen.add(int(line[line.index("--parallel") + 1]))
+                text = (root / command["log"]).read_text()
+                nested = re.findall(r"cargo jobs=(\d+)", text)
+                self.assertEqual(bool(nested), "configure" not in command["name"])
+                seen |= {int(jobs) for jobs in nested}
+        (jobs,) = seen
+        return jobs
 
     def test_cmake_child_cargo_inherits_driver_job_budget(self) -> None:
         with self.build_fixture(["build", "--jobs", "2", "--no-ccache"]) as (

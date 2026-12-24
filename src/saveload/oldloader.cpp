@@ -19,6 +19,7 @@
 #include "../rust/clock_ffi.h"
 #include "../rust/oldloader_table.h"
 #include "../rust/services_ffi.h"
+#include "../rust/town_command_ffi.h"
 #include "../rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDOldLoaderServices.hpp"
 
@@ -50,9 +51,9 @@ static const OpenTTDOldLoaderServices &GetRustOldLoaderServices() noexcept
 		.clock = &GetRustClockServices(),
 		.load_ttd_main = OldMainFrame<LoadTTDMain>,
 		.load_tto_main = OldMainFrame<LoadTTOMain>,
-		.remap_town = OldLoaderRemapTown,
 		.savegame_type = &_savegame_type,
 		.shared = &GetRustSharedServices(),
+		.town_commands = &GetRustTownCommandServices(),
 		.ttdp_version = &_ttdp_version,
 	};
 	return services;

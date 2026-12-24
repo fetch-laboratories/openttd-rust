@@ -106,6 +106,7 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::town::TownCouncilAttitudes;
 use crate::town::record::TOWN_POOL;
+use crate::town_type::TownID;
 use crate::track_func::reverse_trackdir;
 use crate::track_type::{Track, TrackBits};
 use crate::train::Handle;
@@ -130,7 +131,9 @@ use crate::road_stop::{
     next as next_road_stop, set_next as set_next_road_stop, xy as road_stop_xy,
 };
 use crate::roadstop_base::{ROADSTOP_POOL, RoadStop};
-use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services::{
+    ByteSpan, CommandCost, CommandCostServices, CommandServices, Cost, Services,
+};
 use crate::services_assert::{native_assert, native_check};
 use crate::slope_func::{get_inclined_slope_direction, get_slope_max_z, is_steep_slope};
 use crate::station_map::{GFX_DOCK_BASE_WATER_PART, GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
@@ -300,7 +303,7 @@ pub struct CommandServicesTable {
     pub airport_airplanes: extern "C" fn(*const std::ffi::c_void) -> bool,
     pub make_airport: extern "C" fn(u32, u8, u16, u8, u8),
 
-    pub town_view_dirty: extern "C" fn(*const crate::town_type::TownHandle),
+    pub town_view_dirty: extern "C" fn(*const crate::town::Town),
     pub clear: *const crate::ground::ClearServices,
     pub restoration: *const crate::water::RestorationServices,
     pub make_dock: extern "C" fn(u32, u8, u16, u8, u8),
@@ -835,18 +838,6 @@ pub(crate) unsafe fn check_buildable_tile(
     );
 }
 
-/// `GetAirportNoiseLevelForDistance`.
-/// # Safety
-/// The immutable native table and airport spec are live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_airport_noise(
-    s: *const CommandServicesTable,
-    spec: *const AirportSpec,
-    distance: u32,
-) -> u8 {
-    unsafe { Ctx::new(s) }.get_airport_noise_level_for_distance(spec, distance)
-}
-
 /// `CheckBuildAbove_Station` into `out`: check bridge construction above the existing
 /// station's actual spec.
 /// # Safety
@@ -1171,14 +1162,21 @@ impl Ctx<'_> {
 
 /// `CmdRenameStation`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdRenameStation {
+pub(crate) struct CmdRenameStation<T = ByteSpan> {
     /// Station ID that is to be renamed.
-    station_id: StationID,
+    pub(crate) station_id: StationID,
     /// The new name, or an empty string when resetting to the default.
-    text: *const u8,
-    /// The byte length of `text`.
-    length: usize,
+    pub(crate) text: T,
 }
+
+impl PackCommand for CmdRenameStation<&[u8]> {
+    const PACKED_SIZE: usize = 3;
+    const HAS_STRINGS: bool = true;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.station_id.base()).write_string(self.text);
+    }
+}
+
 /// `CmdMoveStationName`'s arguments.
 #[derive(Clone, Copy)]
 struct CmdMoveStationName {
@@ -1189,9 +1187,16 @@ struct CmdMoveStationName {
 }
 /// `CmdOpenCloseAirport`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdOpenCloseAirport {
+pub(crate) struct CmdOpenCloseAirport {
     /// Station ID of the airport.
-    station_id: StationID,
+    pub(crate) station_id: StationID,
+}
+
+impl PackCommand for CmdOpenCloseAirport {
+    const PACKED_SIZE: usize = 2;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.station_id.base());
+    }
 }
 
 impl Ctx<'_> {
@@ -1209,13 +1214,10 @@ impl Ctx<'_> {
         if out.failed() {
             return;
         }
-        let reset = args.length == 0;
-        let text = crate::services::ByteSpan {
-            data: args.text,
-            size: args.length,
-        };
+        let text = args.text;
+        let reset = text.size == 0;
         if !reset {
-            if (self.shared.utf8_length)(args.text, args.length)
+            if (self.shared.utf8_length)(text.data, text.size)
                 >= crate::station_type::MAX_LENGTH_STATION_NAME_CHARS
             {
                 return crate::command_func::cmd_error(out);
@@ -1435,8 +1437,10 @@ pub unsafe extern "C" fn openttd_rust_station_rename(
         DoCommandFlags::from_base(flags),
         CmdRenameStation {
             station_id: StationID::from_base(id),
-            text,
-            length,
+            text: ByteSpan {
+                data: text,
+                size: length,
+            },
         },
     );
 }
@@ -4193,17 +4197,28 @@ pub unsafe extern "C" fn openttd_rust_station_remove_from_road_waypoint(
 
 /// `CmdBuildAirport`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdBuildAirport {
+pub(crate) struct CmdBuildAirport {
     /// Tile where airport will be built.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
     /// Airport type, @see airport.h.
-    airport_type: u8,
+    pub(crate) airport_type: u8,
     /// Airport layout.
-    layout: u8,
+    pub(crate) layout: u8,
     /// Station ID to join (`NEW_STATION` if build new one).
-    station_to_join: StationID,
+    pub(crate) station_to_join: StationID,
     /// Allow airports directly adjacent to other airports.
-    allow_adjacent: bool,
+    pub(crate) allow_adjacent: bool,
+}
+
+impl PackCommand for CmdBuildAirport {
+    const PACKED_SIZE: usize = 9;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u8(self.airport_type)
+            .write_u8(self.layout)
+            .write_u16(self.station_to_join.base())
+            .write_bool(self.allow_adjacent);
+    }
 }
 
 impl Ctx<'_> {
@@ -4250,7 +4265,7 @@ impl Ctx<'_> {
         rotation: Direction,
         tile: TileIndex,
         it: impl Iterator<Item = TileIndex>,
-    ) -> (*const crate::town_type::TownHandle, u32) {
+    ) -> (*const crate::town::Town, u32) {
         let world = crate::map_func::World::new(self.shared);
         native_assert!(world.assertions() => TOWN_POOL.num_items() > 0);
 
@@ -4314,7 +4329,7 @@ impl Ctx<'_> {
         &self,
         world: &crate::map_func::World<'_>,
         st: *mut BaseStation,
-    ) -> (*const crate::town_type::TownHandle, u32) {
+    ) -> (*const crate::town::Town, u32) {
         let airport = Airport::area(st);
         let rotation = Airport::rotation(st);
         let id = base_station_base::index(st);
@@ -4382,7 +4397,7 @@ impl Ctx<'_> {
         }
     }
     /// `t->noise_reached`, for immediate access only.
-    fn noise_reached(t: *const crate::town_type::TownHandle) -> *mut u16 {
+    fn noise_reached(t: *const crate::town::Town) -> *mut u16 {
         // SAFETY: The live town; no reference is formed.
         unsafe { &raw mut (*t.cast_mut()).noise_reached }
     }
@@ -4391,9 +4406,9 @@ impl Ctx<'_> {
     fn check_local_authority_allows_airport(
         &self,
         tile: TileIndex,
-        nearest: *const crate::town_type::TownHandle,
+        nearest: *const crate::town::Town,
         newnoise_level: u32,
-    ) -> (StringID, *const crate::town_type::TownHandle) {
+    ) -> (StringID, *const crate::town::Town) {
         let mut authority_refuse_message = STR_NULL;
         let mut authority_refuse_town = std::ptr::null();
         // SAFETY: The entry's live shared table.
@@ -4770,7 +4785,7 @@ pub unsafe extern "C" fn openttd_rust_station_airport_nearest(
     origin: u32,
     iterator: *mut TileIterator,
     distance: *mut u32,
-) -> *const crate::town_type::TownHandle {
+) -> *const crate::town::Town {
     let c = unsafe { Ctx::new(s) };
     let mut started = false;
     let it = std::iter::from_fn(|| {
@@ -4795,6 +4810,37 @@ pub unsafe extern "C" fn openttd_rust_station_airport_nearest(
         distance.write(mindist);
     }
     town
+}
+/// `AirportGetNearestTown(as, layout.rotation, tile, AirportTileTableIterator(layout.tiles, tile),
+/// dist)` of the first layout of `spec`, and `GetAirportNoiseLevelForDistance(as, dist)`: the
+/// noise an airport of the spec makes with its top corner at `tile`.
+///
+/// `spec` is a slot of the static array with a layout, which the caller fitted on the map at
+/// `tile`.
+#[expect(unsafe_code, reason = "reads a spec slot's first layout in place")]
+pub(crate) fn airport_noise_level_at(
+    s: &CommandServicesTable,
+    spec: *const AirportSpec,
+    tile: TileIndex,
+) -> u8 {
+    // SAFETY: The live tables and spec of this function's contract.
+    let (c, rotation) = unsafe { (Ctx::new(s), (&(*spec).layouts)[0].rotation) };
+    let it = c.airport_tiles(spec, 0, tile).map(|t| t.tile);
+    let (_, dist) = c.airport_get_nearest_town(spec, rotation, tile, it);
+    c.get_airport_noise_level_for_distance(spec, dist)
+}
+/// `AirportGetNearestTown(...)->index`, as [`airport_noise_level_at`].
+#[expect(unsafe_code, reason = "reads a spec slot's first layout in place")]
+pub(crate) fn airport_nearest_town_at(
+    s: &CommandServicesTable,
+    spec: *const AirportSpec,
+    tile: TileIndex,
+) -> TownID {
+    // SAFETY: As `airport_noise_level_at`.
+    let (c, rotation) = unsafe { (Ctx::new(s), (&(*spec).layouts)[0].rotation) };
+    let it = c.airport_tiles(spec, 0, tile).map(|t| t.tile);
+    let (nearest, _) = c.airport_get_nearest_town(spec, rotation, tile, it);
+    crate::town::index(nearest)
 }
 /// `UpdateAirportsNoise`: recalculate the noise generated by the airports of
 /// each town.

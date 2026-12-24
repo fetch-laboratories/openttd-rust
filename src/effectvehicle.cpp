@@ -32,20 +32,6 @@ extern "C" const OpenTTDEffectCreationServices *GetRustEffectCreationServices() 
 }
 
 /**
- * Create an effect vehicle at a particular location.
- * @param x The x location on the map.
- * @param y The y location on the map.
- * @param z The z location on the map.
- * @param type The type of effect vehicle.
- * @return The effect vehicle.
- */
-EffectVehicle *CreateEffectVehicle(int x, int y, int z, EffectVehicleType type)
-{
-	openttd_rust_effect_bind(GetRustEffectCreationServices());
-	return static_cast<EffectVehicle *>(VehicleFromRecord(openttd_rust_effect_create(x, y, z, type)));
-}
-
-/**
  * Create an effect vehicle above a particular location.
  * @param x The x location on the map.
  * @param y The y location on the map.
@@ -57,21 +43,6 @@ EffectVehicle *CreateEffectVehicleAbove(int x, int y, int z, EffectVehicleType t
 {
 	openttd_rust_effect_bind(GetRustEffectCreationServices());
 	return static_cast<EffectVehicle *>(VehicleFromRecord(openttd_rust_effect_create_above(x, y, z, type)));
-}
-
-/**
- * Create an effect vehicle above a particular vehicle.
- * @param v The vehicle to base the position on.
- * @param x The x offset to the vehicle.
- * @param y The y offset to the vehicle.
- * @param z The z offset to the vehicle.
- * @param type The type of effect vehicle.
- * @return The effect vehicle.
- */
-EffectVehicle *CreateEffectVehicleRel(const Vehicle *v, int x, int y, int z, EffectVehicleType type)
-{
-	openttd_rust_effect_bind(GetRustEffectCreationServices());
-	return static_cast<EffectVehicle *>(VehicleFromRecord(openttd_rust_effect_create_rel(RustVehicle(v), x, y, z, type)));
 }
 
 void EffectVehicle::UpdateDeltaXY()

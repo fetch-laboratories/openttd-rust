@@ -83,6 +83,20 @@ class InventoryTests(unittest.TestCase):
         self.tree["comparisons"] = self.recorded["comparisons"]
         self.assertRegex(" ".join(self.errors()), "zero count")
 
+    def test_only_a_record_of_the_exact_line_lets_a_comparison_shrink(self) -> None:
+        line = "A passed: 27 O0 records"
+        base = {"a.py": [line], "b.py": [line]}
+        now = {"a.py": ["A passed: 26 O0 records"], "b.py": [line]}
+        for retired, message in (
+            (f"case:a.py: {line}", ""),
+            ("case:a.py: A passed: 28 O0 records", "a.py: fewer cases"),
+            (f"case:b.py: {line}", "a.py: fewer cases"),
+            ("comparison:a.py", "a.py: fewer cases"),
+        ):
+            errors = hi.case_errors(hi.unretired_cases(base, {retired}), now)
+            self.assertEqual(bool(errors), bool(message), retired)
+            self.assertIn(message, " ".join(errors))
+
     def test_masks_cannot_grow_or_widen_but_can_shrink(self) -> None:
         widened = [mask.replace("revision.text", "*") for mask in RECORDED["masks"]]
         for masks in ([*RECORDED["masks"], "MAPS:*"], widened):

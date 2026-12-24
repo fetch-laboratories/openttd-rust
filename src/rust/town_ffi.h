@@ -33,7 +33,6 @@ extern "C" {
 void openttd_rust_town_rebuild_index(const OpenTTDSharedServices *);
 Town *openttd_rust_town_calc_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
 Town *openttd_rust_town_closest(const OpenTTDSharedServices *, uint32_t, uint32_t);
-void openttd_rust_town_update_max_pass(const OpenTTDTownLeaves *, Town *);
 uint8_t openttd_rust_town_radius_group(const Town *, const OpenTTDSharedServices *, uint32_t);
 const CargoSpec *openttd_rust_town_first_cargo(uint8_t);
 uint16_t openttd_rust_town_climate_mask(uint8_t);
@@ -48,9 +47,7 @@ RustPoolCore *openttd_rust_town_pool();
 OpenTTDByteSpan openttd_rust_town_cached_name(Town *);
 void openttd_rust_town_clear_cached_names();
 void openttd_rust_town_delete(Town *, const OpenTTDTownCommandServices *);
-Town *openttd_rust_town_new_at(uint16_t);
 void openttd_rust_town_psa_list_assign(Town *, PersistentStorage *const *, size_t);
-TownSuppliedCargo *openttd_rust_town_supplied_emplace_back(Town *, uint8_t);
 uint32_t openttd_rust_town_road_type(const OpenTTDTownLeaves *, const OpenTTDSharedServices *);
 }
 const OpenTTDTownLeaves &GetRustTownServices() noexcept;

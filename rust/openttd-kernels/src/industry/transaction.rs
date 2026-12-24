@@ -10,7 +10,6 @@
 use super::{
     ConstructionRequest, ConstructionServices, GenerationServices, INDUSTRY_POOL, Industry,
     IndustryCost, IndustryCostServices, LayoutHandle, Services, SpecHandle, TileServices,
-    TownHandle,
 };
 use crate::bitmath_func::{gb, has_bit};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -49,6 +48,7 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tilearea::TileArea;
+use crate::town::Town;
 use std::{cell::OnceCell, ptr};
 
 #[repr(C)]
@@ -94,7 +94,7 @@ impl IndustryCandidate {
     )]
     fn proposed_industry(
         &self,
-        closest_town: impl FnOnce(&Industry) -> *const crate::town_type::TownHandle,
+        closest_town: impl FnOnce(&Industry) -> *const crate::town::Town,
     ) -> Industry {
         let mut ind = Industry::new(IndustryID::Invalid, TileIndex::INVALID_TILE);
         ind.location.tile = self.tile;
@@ -311,11 +311,7 @@ impl Engine<'_> {
     }
     /// `FindTownForIndustry`: find a town for the industry, while checking for multiple
     /// industries in the same town. `None` means no good town can be found.
-    fn find_town_for_industry(
-        &self,
-        tile: TileIndex,
-        kind: IndustryType,
-    ) -> Option<*const TownHandle> {
+    fn find_town_for_industry(&self, tile: TileIndex, kind: IndustryType) -> Option<*const Town> {
         let town = crate::town::spatial::closest_town_from_tile(
             unsafe { &*self.s.shared },
             tile,
@@ -340,7 +336,7 @@ impl Engine<'_> {
         &self,
         tile: TileIndex,
         kind: IndustryType,
-        t: *const TownHandle,
+        t: *const Town,
     ) -> bool {
         if IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour })
             .test(IndustryBehaviour::Town1200More)

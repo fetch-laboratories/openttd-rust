@@ -221,7 +221,6 @@ add_files(
     script_admin.cpp
     script_airport.cpp
     script_asyncmode.cpp
-    script_base.cpp
     script_basestation.cpp
     script_bridge.cpp
     script_cargo.cpp
@@ -230,8 +229,6 @@ add_files(
     script_company.cpp
     script_companymode.cpp
     script_controller.cpp
-    script_date.cpp
-    script_depotlist.cpp
     script_engine.cpp
     script_error.cpp
     script_event.cpp
@@ -261,7 +258,6 @@ add_files(
     script_sign.cpp
     script_signlist.cpp
     script_station.cpp
-    script_stationlist.cpp
     script_story_page.cpp
     script_subsidy.cpp
     script_subsidylist.cpp
@@ -275,7 +271,5 @@ add_files(
     script_vehicle.cpp
     script_vehiclelist.cpp
     script_viewport.cpp
-    script_waypoint.cpp
-    script_waypointlist.cpp
     script_window.cpp
 )
