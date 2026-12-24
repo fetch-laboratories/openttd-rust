@@ -3391,7 +3391,6 @@ pub(crate) fn recompute_prices(s: &Services) {
     );
 
     // Setup price bases
-    // SAFETY: The catalog's addresses of live settings, here and below.
     for i in Price::range(Price::PR_BEGIN, Price::PR_END) {
         let spec = &crate::table::pricebase::PRICE_BASE_SPECS[usize::from(i.to_underlying())];
         let mut price = spec.start_price;
@@ -3400,6 +3399,7 @@ pub(crate) fn recompute_prices(s: &Services) {
         let mut r#mod = 1_u32;
         match spec.category {
             PriceCategory::PCAT_RUNNING => {
+                // SAFETY: The catalog's addresses of live settings, here and below.
                 r#mod = u32::from(unsafe { settings.vehicle_costs.read() });
             }
 

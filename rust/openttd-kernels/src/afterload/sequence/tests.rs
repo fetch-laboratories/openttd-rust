@@ -170,6 +170,9 @@ impl Drop for IndexedTown {
 /// it, with one draw for a canal and none elsewhere, and the four directions of a ramp.
 #[test]
 fn an_old_bridge_leaves_what_was_under_it() {
+    const TOWN: u8 = Owner::OWNER_TOWN.base();
+    const WATER: u8 = Owner::OWNER_WATER.base();
+
     let _towns_lock = crate::town::tests::GLOBAL_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -188,8 +191,6 @@ fn an_old_bridge_leaves_what_was_under_it() {
     let _indexed = IndexedTown::new(map.shared(), TownID::from_base(5));
     DRAWS.set(0);
 
-    const TOWN: u8 = Owner::OWNER_TOWN.base();
-    const WATER: u8 = Owner::OWNER_WATER.base();
     /* `m1`, `m5` and the tile that is left; every tile starts with 0x2C in `m3`, 0xFF in `m6` and
      * rail type 3 in `m8`. */
     let cases: [(u8, u8, Raw); 11] = [
