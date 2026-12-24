@@ -88,8 +88,9 @@ Planned and reviewed, in dispatch order:
 8. **#634 PR 5** (the station fixtures; 3,900 to 4,600 changed lines, 825 fewer in `tools/`), once #1387 and #1388 have merged, and **#635 PR 6** (the town, industry and subsidy fixtures; 3,200 to 4,000, 605 fewer), once #1388 and #1389 have; beside each other and #656 PR 5c. With 5c they bring `tools/` C++ to about 11,700, below #736's 12,000.
 9. **#1351 PR 1** (the `AfterLoadGame` sequence; about 5,400 changed lines, 1,180 fewer in C++), once #1387, #1388, #1389 and #1390 have merged; it overlaps #1391 in `station.rs` and `station.cpp`.
 10. **#1394 PRs 1a and 1b** (phase 4: files, tars and scans, 4,400 to 5,100 changed lines; INI files, 1,600 to 2,000), waiting on nothing, beside each other; they free #1321, #1401 and #1405. PRs 2 and 3 get a plan once 1a is in review.
+11. **#1347 PR 1** (phase 4: the JSON module, survey, crash log and admin conversion; 2,900 to 3,600 changed lines), waiting on nothing. PR 2 deletes the bundled library (14,478 lines) and gets a plan once PR 1 is in review.
 
-Being planned since 2026-12-24: **#1347** (phase 4). Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
+Ready to plan now: phase 4's **#1395**, **#1398**, **#1397** with **#1396**, and **#1399 PR 1**, when the entries above run low. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
 Queued behind other work (plan when the predecessor is in review):
 - **#1351 PR 2** (the old loader's tables with no pool, and `PersistentStorage`; about 2,100 changed lines, 1,000 fewer in C++), after #635 PR 6; it needs a plan of its own.
