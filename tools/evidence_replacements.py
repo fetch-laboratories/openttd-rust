@@ -157,7 +157,7 @@ def has_test(check: str, root: Path) -> bool:
         return False
     # Where the files of the current module's own modules are.
     folder = file.parent
-    lines, indent = file.read_text().splitlines(), ""
+    lines, indent = file.read_text(encoding="utf-8").splitlines(), ""
     for module in modules:
         declared = module_line(lines, indent, module)
         if declared is None:
@@ -180,7 +180,7 @@ def has_test(check: str, root: Path) -> bool:
                 file = folder / "mod.rs"
         if not file.is_file():
             return False
-        lines, indent = file.read_text().splitlines(), ""
+        lines, indent = file.read_text(encoding="utf-8").splitlines(), ""
     return runs_as_test(lines, indent, function)
 
 
