@@ -48,7 +48,7 @@ pub(crate) fn get_tile_type(m: &TileTypeAccess, t: TileIndex) -> Option<TileType
 )]
 #[inline(always)]
 pub(crate) fn get_tile_type_from_fields(fields: &crate::map_func::TileFields<'_>) -> TileType {
-    TileType::from_underlying(crate::bitmath_func::gb_u8(fields.kind(), 4, 4))
+    TileType::from_underlying(crate::bitmath_func::gb_u8(fields.r#type(), 4, 4))
 }
 #[expect(
     clippy::inline_always,
@@ -58,7 +58,7 @@ pub(crate) fn get_tile_type_from_fields(fields: &crate::map_func::TileFields<'_>
 pub(crate) fn get_tropic_zone(m: &TileTypeAccess, t: TileIndex) -> Option<TropicZone> {
     let fields = m.require_range(t)?;
     Some(TropicZone::from_underlying(crate::bitmath_func::gb_u8(
-        fields.kind(),
+        fields.r#type(),
         0,
         2,
     )))
@@ -674,7 +674,7 @@ pub(crate) fn set_tile_type(
     if w.types.assertions() {
         native_check!(is_inner_tile(w, t, freeform_edges) == (kind != TileType::MP_VOID));
     }
-    let mut value = u32::from(crate::map_func::World::byte(w.types.kind(t)));
+    let mut value = u32::from(crate::map_func::World::byte(w.types.r#type(t)));
     crate::bitmath_func::sb(&mut value, 4, 4, u32::from(kind.to_underlying()));
     let _ = w.types.set_kind(t, value as u8);
 }
@@ -703,7 +703,7 @@ mod tests {
     fn tiles() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
         let mut base: Vec<BaseTileLayout> = (0..8192)
             .map(|_| BaseTileLayout {
-                kind: crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4,
+                r#type: crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -737,7 +737,7 @@ mod tests {
             base[tile].height = height;
         }
         // The padded tile past the map is in the tropic zone's desert bits.
-        base[4096].kind |= 1;
+        base[4096].r#type |= 1;
         (base, extended)
     }
 
@@ -983,7 +983,7 @@ mod tests {
     fn set_padded_kind(shared: &crate::services::Services, kind: crate::tile_type::TileType) {
         let world = World::new(shared);
         let tile = TileIndex::from_base(4096);
-        let low = world.types.kind(tile).expect("padded tile") & 15;
+        let low = world.types.r#type(tile).expect("padded tile") & 15;
         world
             .types
             .set_kind(tile, (kind.to_underlying() << 4) | low)

@@ -907,7 +907,8 @@ extern "C" fn fixture_water_regions() -> *mut crate::water_regions::Regions {
             const { Cell::new((0, 0, std::ptr::null_mut())) };
     }
     // SAFETY: This thread's fixture statics address its installed map.
-    let (allocation, map) = unsafe { (*crate::map_func::fixture::statics()).load() };
+    let (allocation, map) =
+        unsafe { crate::map::MapStorage::load(crate::map_func::fixture::statics()) };
     let (size_x, size_y) = (map.size_x(), allocation.count / map.size_x());
     let (x, y, regions) = REGIONS.get();
     if !regions.is_null() && (x, y) == (size_x, size_y) {

@@ -518,7 +518,7 @@ mod tests {
         if !tile.is_null() {
             // SAFETY: The test supplies live backing, without a tile reference.
             unsafe {
-                (*tile).kind = if calls < 3 {
+                (*tile).r#type = if calls < 3 {
                     TileType::MP_TREES.to_underlying()
                 } else {
                     TileType::MP_INDUSTRY.to_underlying()
@@ -543,7 +543,7 @@ mod tests {
             return;
         }
         let mut base = std::array::from_fn::<_, 2, _>(|_| BaseTileLayout {
-            kind: 0,
+            r#type: 0,
             height: 0,
             m2: 0,
             m1: 1 << 5,
@@ -575,7 +575,7 @@ mod tests {
                 (TileType::MP_CLEAR.to_underlying(), 5),
             ] {
                 unsafe {
-                    (*base_pointer.add(1)).kind = kind << 4;
+                    (*base_pointer.add(1)).r#type = kind << 4;
                     (*base_pointer.add(1)).m1 = 1 << 5;
                 }
                 ASSERTS.set(0);
@@ -599,7 +599,9 @@ mod tests {
                 );
             }
             if assertions {
-                unsafe { (*base_pointer.add(1)).kind = TileType::MP_STATION.to_underlying() << 4 };
+                unsafe {
+                    (*base_pointer.add(1)).r#type = TileType::MP_STATION.to_underlying() << 4;
+                };
                 MUTATE.set(base_pointer.wrapping_add(1));
                 ASSERTS.set(0);
                 assert_eq!(
@@ -644,7 +646,7 @@ mod plain_water_tests {
             .map(|t| {
                 let (kind, m1, m5) = tiles.get(t).copied().unwrap_or((0, 0, 0));
                 BaseTileLayout {
-                    kind,
+                    r#type: kind,
                     height: 0,
                     m2: 0,
                     m1,

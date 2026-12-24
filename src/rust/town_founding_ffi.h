@@ -34,9 +34,6 @@ struct OpenTTDTownFoundingServices {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDTownLeaves *growth;
 	const OpenTTDCommandCostServices *cost;
-	uint (*water_distance)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(water_distance);
-	uint (*scale_size)(uint) noexcept OPENTTD_SERVICE_DEFAULT(scale_size);
-	uint (*scale_land)(uint) noexcept OPENTTD_SERVICE_DEFAULT(scale_land);
 	TownFounding (*found_setting)() noexcept OPENTTD_SERVICE_DEFAULT(found_setting);
 	TownLayout (*layout_setting)() noexcept OPENTTD_SERVICE_DEFAULT(layout_setting);
 	uint8_t (*initial_city_size)() noexcept OPENTTD_SERVICE_DEFAULT(initial_city_size);

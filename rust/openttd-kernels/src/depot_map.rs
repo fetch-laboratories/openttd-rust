@@ -134,7 +134,10 @@ mod tests {
                 w.get_depot_vehicle_type(TileIndex::from_base(2)),
                 VehicleType::VEH_SHIP
             );
-            let kind = w.types.kind(TileIndex::from_base(3)).expect("fixture tile");
+            let kind = w
+                .types
+                .r#type(TileIndex::from_base(3))
+                .expect("fixture tile");
             let _ = w.types.set_kind(
                 TileIndex::from_base(3),
                 (TileType::MP_STATION.to_underlying() << 4) | (kind & 0xF),

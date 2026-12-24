@@ -147,7 +147,6 @@ fn clear_tile(shared: &crate::services::Services) {
             editor: yes,
             freeform_edges: unreachable0,
         },
-        scale_by_land_proportion: unreachable1,
         set_progress: unreachable3,
         increase_progress: unreachable2,
     };

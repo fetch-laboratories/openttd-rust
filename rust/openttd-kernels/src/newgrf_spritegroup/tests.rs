@@ -85,21 +85,17 @@ fn invalid_size_is_not_reached() {
     if crate::services_assert::isolate_test_ends(NAME, EXIT, MARKER) {
         return;
     }
-    // `assert_with` reads only `assertions` of the bound map statics.
-    let map = Box::leak(Box::new(crate::map_func::MapStatics {
-        base: ptr::null(),
-        extended: ptr::null(),
-        size: ptr::null(),
-        log_x: ptr::null(),
-        log_y: ptr::null(),
+    // `assert_with` reads only `assertions` of the bound map record.
+    let map = Box::leak(Box::new(crate::map::MapStorage {
         assertions: true,
+        ..crate::map::MapStorage::EMPTY
     }));
     let shared = Box::leak(Box::new(crate::services::Services {
         map,
         not_reached,
         ..crate::test_tables::SHARED
     }));
-    // SAFETY: The leaked map statics live through the child's last assertion.
+    // SAFETY: The leaked map record lives through the child's last assertion.
     unsafe {
         crate::services_assert::bind_test_policy(abort_on_failure, shared);
     }

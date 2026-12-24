@@ -300,17 +300,6 @@ inline uint8_t GetWaterTileRandomBits(Tile t)
 }
 
 /**
- * Checks whether the tile has water at the ground.
- * That is, it is either some plain water tile, or a object/industry/station/... with water under it.
- * @return true iff the tile has water at the ground.
- * @note Coast tiles are not considered waterish, even if there is water on a halftile.
- */
-inline bool HasTileWaterGround(Tile t)
-{
-	return HasTileWaterClass(t) && IsTileOnWater(t) && !IsCoastTile(t);
-}
-
-/**
  * Set the docking tile state of a tile. This is used by pathfinders to reach their destination.
  * As well as water tiles, half-rail tiles, buoys and aqueduct ends can also be docking tiles.
  * @param t the tile
