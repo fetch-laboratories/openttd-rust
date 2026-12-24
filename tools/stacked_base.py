@@ -121,14 +121,15 @@ CONFLICTED = re.compile(r"^[0-7]{6} [0-9a-f]+ [123]\t(.+)$", re.M)
 
 def queue_clash(
     run: Git, tip: str, head: str, ahead: Iterable[tuple[int, str]]
-) -> tuple[int, list[str]] | None:
+) -> tuple[int | None, list[str]] | None:
     """The first of the queued PRs `ahead`, given in queue order with their heads,
-    that `head` cannot merge behind, and the files that conflict. The queue merges
-    each PR onto the ones before it, so each is joined to those before testing."""
+    that `head` cannot merge behind, and the files that conflict; None in its place
+    where `head` conflicts with `tip` itself. The queue merges each PR onto the ones
+    before it, so each is joined to those before testing."""
     ahead = list(ahead)
     fetch(run, [tip, head, *(sha for _, sha in ahead)])
     joined = tip
-    for number, sha in ahead:
+    for number, sha in [(None, tip), *ahead]:
         try:
             joined = join(run, joined, [sha])
         except subprocess.CalledProcessError as error:

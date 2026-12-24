@@ -492,6 +492,12 @@ class EnqueueTests(Stack):
             "conflicts with PR #2, which is queued ahead of it, in shared.", reason
         )
         self.assertIn(f"Merge #2's head {queued} into its branch", reason)
+        # A conflict with the protected branch is not laid on a queued PR.
+        self.push(self.commit("shared", self.base, "merged"), TIP)
+        reason = self.clash(ours, [1])
+        assert reason is not None
+        self.assertIn("conflicts with rust-migration", reason)
+        self.push(self.base, TIP)
         # Entries behind its own do not matter, and nor does an empty queue.
         self.assertIsNone(self.clash(ours, [1, 9, 2]))
         self.assertIsNone(self.clash(ours, []))

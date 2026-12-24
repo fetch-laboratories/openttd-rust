@@ -1729,6 +1729,8 @@ class QueueWaitTests(unittest.TestCase):
 
 
 class EnqueueTests(EnqueueHarness, unittest.TestCase):
+    """Recorded gh answers for ci.py enqueue's gates (#922)."""
+
     def test_a_conflict_with_a_queued_pr_stops_before_the_merge(self) -> None:
         reason = "PR #170 conflicts with PR #169"
         with (
@@ -1739,7 +1741,13 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
         clash.assert_called_once_with("example/fork", 170, HEAD)
         self.assertFalse(any(call[:2] == ("pr", "merge") for call in self.calls))
 
-    """Recorded gh answers for ci.py enqueue's gates (#922)."""
+    def test_an_unread_queue_stops_with_its_reason(self) -> None:
+        unread = ci.QueueUnread("no merge queue reads for example/fork")
+        with (
+            patch.object(ci, "branch_queue", side_effect=unread),
+            self.assertRaisesRegex(ValueError, "no merge queue reads"),
+        ):
+            ci.queue_clash("example/fork", 170, HEAD)
 
     def test_red_quick_or_requested_run_refuses_before_queueing(self) -> None:
         red = dict(self.QUICK, conclusion="failure")

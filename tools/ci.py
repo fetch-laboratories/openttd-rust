@@ -1623,9 +1623,11 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
     """Why the head cannot merge behind the PRs queued ahead of it, with what to
     do, or None. GitHub's mergeability compares with the protected branch alone
     (#1380)."""
-    entries = sorted(
-        branch_queue(repository, PROTECTED_REF).entries, key=lambda e: e["position"]
-    )
+    try:
+        queue = branch_queue(repository, PROTECTED_REF)
+    except QueueUnread as error:
+        raise ValueError(f"{error}; run it again") from error
+    entries = sorted(queue.entries, key=lambda entry: entry["position"])
     numbers = [entry["number"] for entry in entries]
     ahead = numbers[: numbers.index(pr)] if pr in numbers else numbers
     if not ahead:
@@ -1637,6 +1639,8 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
     if found is None:
         return None
     number, files = found
+    if number is None:
+        return conflict("run enqueue again")
     return (
         f"PR #{pr} conflicts with PR #{number}, which is queued ahead of it, in "
         f"{', '.join(files)}. Merge #{number}'s head {remote.pulls[number]} into its "
@@ -1650,7 +1654,7 @@ def leave_clash(repository: str, pr: int) -> QueueConflict:
     it conflicts with."""
     reason = None
     # What it conflicts with is advice: it leaves the queue without it too.
-    with contextlib.suppress(ValueError, QueueUnread, subprocess.CalledProcessError):
+    with contextlib.suppress(ValueError, subprocess.CalledProcessError):
         head = api(repository, f"pulls/{pr}")["head"]["sha"]
         reason = queue_clash(repository, pr, head)
     dequeue(repository, pr)
