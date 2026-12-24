@@ -330,7 +330,10 @@ mod tests {
         aliased = "type Olds = Vec<u8>;\n" + pool.replace("Vec<u8>", "Olds")
         entry = INVENTORY.OriginalStatic(RUST, "OLD", "src/x.cpp: _old")
         other = INVENTORY.OriginalStatic(RUST, "OTHER", entry.original)
-        for source in (pool, aliased):
+        qualified = pool.replace(
+            "GameState<Vec", "crate::state::GameState<std::vec::Vec"
+        )
+        for source in (pool, aliased, qualified):
             head = FINISHED_BASE + source
             with self.subTest(source=source):
                 self.assertEqual(self.gate(True, FINISHED_BASE, head), 1)
@@ -347,10 +350,7 @@ mod tests {
         revision = INVENTORY.baseline_commit("HEAD")
         for entry in INVENTORY.ORIGINAL_STATICS:
             path, name = entry.original.split(": ")
-            try:
-                source = INVENTORY.show(revision, path)
-            except subprocess.CalledProcessError:
-                self.skipTest("the pinned original's commit is not in this clone")
+            source = INVENTORY.show(revision, path)
             self.assertRegex(source or "", rf"(?m)^static std::vector<\w+> {name};")
 
     def test_seeded_violation_fails_in_every_crate_file(self) -> None:
