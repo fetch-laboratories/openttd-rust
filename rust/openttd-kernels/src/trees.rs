@@ -114,8 +114,6 @@ pub struct LoopSettings {
 pub struct TreeServices {
     pub add_count: extern "C" fn(u32, i32),
     pub add_growth: extern "C" fn(u32, i32),
-    /// The magic bulldozer cheat and town indices of `ChangeTownRating`.
-    pub authority: *const crate::town::AuthorityServices,
     pub cos: extern "C" fn(f32) -> f32,
     pub make_clear: extern "C" fn(u32, u8, u32),
     pub make_tree: extern "C" fn(u32, u8, u32, u8, u8, u32),
@@ -231,8 +229,8 @@ impl Trees<'_> {
     }
     /// `ChangeTownRating(t, add, max, flags)` for `_current_company`; `t` is not null.
     fn change_town_rating(&self, t: *const TownHandle, add: i32, max: i32, flags: DoCommandFlags) {
-        // SAFETY: The tables are live for the entry and the town is live; the rating owner ends
-        // its access before its native window invalidation.
+        // SAFETY: The tables are live for the entry and the town is live; its access ends
+        // before the native window invalidation.
         unsafe {
             crate::town::change_town_rating(
                 &*self.t.town,
@@ -1624,7 +1622,6 @@ crate::abi::layouts! {
     "OpenTTDTreeServices" ["probe"] => crate::trees::TreeServices {
         add_count,
         add_growth,
-        authority,
         cos,
         make_clear,
         make_tree,

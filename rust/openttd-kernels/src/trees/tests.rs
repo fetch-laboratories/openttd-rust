@@ -51,7 +51,6 @@ thread_local! {
     static HEIGHT_LIMIT: Cell<u8> = const { Cell::new(15) };
     static AUTHORITY: Cell<u8> = const { Cell::new(20) };
     static SNOW_LINE: Cell<u8> = const { Cell::new(4) };
-    static TOWN: Cell<*mut crate::town::State> = const { Cell::new(std::ptr::null_mut()) };
     static COMMANDS: Cell<*const CommandServices> = const { Cell::new(std::ptr::null()) };
 }
 fn log(event: Event) {
@@ -215,28 +214,6 @@ extern "C" fn water_services() -> *const crate::water::WaterServices {
     }; }
     WATER.with(std::ptr::from_ref)
 }
-extern "C" fn town_count() -> usize {
-    usize::from(!TOWN.get().is_null())
-}
-extern "C" fn town_next_id(from: u32) -> u32 {
-    if from == 0 && !TOWN.get().is_null() {
-        0
-    } else {
-        u32::MAX
-    }
-}
-extern "C" fn town_owner_by_id(_: u32) -> *mut crate::town::State {
-    TOWN.get()
-}
-extern "C" fn town_by_id(_: u32) -> *mut TownHandle {
-    std::ptr::without_provenance_mut(0x40)
-}
-extern "C" fn town_owner(_: *const TownHandle) -> *mut crate::town::State {
-    TOWN.get()
-}
-extern "C" fn town_index(_: *const TownHandle) -> u16 {
-    0
-}
 extern "C" fn dirty_authority(town: u32) {
     log(Event::Authority(town));
 }
@@ -271,11 +248,6 @@ pub(crate) fn shared() -> &'static Services {
         map_max_y: max_xy,
         current_company,
         company_identity,
-        town_count,
-        town_next_id,
-        town_owner_by_id,
-        town_by_id,
-        town_owner,
         ..fixture
     }))
 }
@@ -359,7 +331,6 @@ pub(crate) fn services() -> &'static TreeServices {
     Box::leak(Box::new(TreeServices {
         add_count,
         add_growth,
-        authority: Box::leak(Box::new(crate::town::AuthorityServices { town_index })),
         cos: trig,
         make_clear,
         make_tree,
@@ -980,21 +951,32 @@ fn failed_nested_clear_is_the_result_and_debits_nothing() {
     set_mode(saved);
 }
 
+/// Company 0's rating in the live town `t`.
+#[expect(unsafe_code, reason = "reads the fixture's live town")]
+fn rating(t: *const TownHandle) -> i16 {
+    // SAFETY: The test's live town.
+    unsafe { (*t).ratings[0] }
+}
+#[expect(unsafe_code, reason = "writes the fixture's live town")]
+fn set_rating(t: *mut TownHandle, rating: i16) {
+    // SAFETY: The test's live town, to which no reference is held.
+    unsafe { (*t).ratings[0] = rating };
+}
+
 #[test]
 fn town_rating_steps_and_limits_of_planting_and_clearing() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let saved = set_mode(GameMode::from_underlying(1));
     set_prices(15, 4);
     let _map = install(6, TileType::MP_VOID, true);
-    let mut town = Box::new(crate::town::State::default());
-    town.xy = TileIndex::from_base(65);
-    TOWN.set(&raw mut *town);
+    let towns = crate::town::record::fixture::TestTowns::new();
+    let town = towns.add_at(0, |t| t.xy = TileIndex::from_base(65));
     set_company_valid(true);
     let c = trees();
     crate::town::spatial::rebuild_town_kdtree(c.s);
     clear(TileIndex::from_base(66), ClearGround::CLEAR_GRASS, 3);
     // RATING_TREE_UP_STEP, up to RATING_TREE_MAXIMUM.
-    town.ratings[0] = 210;
+    set_rating(town, 210);
     plant(
         &c,
         DoCommandFlags::from_base(0),
@@ -1003,7 +985,7 @@ fn town_rating_steps_and_limits_of_planting_and_clearing() {
         TreeType::from_underlying(255),
         false,
     );
-    assert_eq!(town.ratings[0], 217);
+    assert_eq!(rating(town), 217);
     plant(
         &c,
         DoCommandFlags::from_base(0),
@@ -1012,7 +994,7 @@ fn town_rating_steps_and_limits_of_planting_and_clearing() {
         TreeType::from_underlying(255),
         false,
     );
-    assert_eq!(town.ratings[0], 220);
+    assert_eq!(rating(town), 220);
     // RATING_TREE_DOWN_STEP, down to RATING_TREE_MINIMUM.
     tree(
         TileIndex::from_base(67),
@@ -1021,18 +1003,18 @@ fn town_rating_steps_and_limits_of_planting_and_clearing() {
         TreeGrowthStage::Grown,
         TreeGround::TREE_GROUND_GRASS,
     );
-    town.ratings[0] = -960;
+    set_rating(town, -960);
     // Two rainforest trees cost four times each.
     assert_eq!(
         clear_tile_trees(&c, TileIndex::from_base(67), DoCommandFlags::from_base(0)),
         2 * 4 * 4
     );
-    assert_eq!(town.ratings[0], -995);
+    assert_eq!(rating(town), -995);
     clear_tile_trees(&c, TileIndex::from_base(67), DoCommandFlags::from_base(0));
-    assert_eq!(town.ratings[0], -1000);
+    assert_eq!(rating(town), -1000);
     let log = events();
     assert_eq!(log.iter().filter(|e| **e == Event::Authority(0)).count(), 4);
-    TOWN.set(std::ptr::null_mut());
+    drop(towns);
     set_company_valid(false);
     crate::town::spatial::rebuild_town_kdtree(c.s);
     set_mode(saved);

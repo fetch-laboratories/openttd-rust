@@ -439,11 +439,10 @@ pub(crate) unsafe fn get_variable(
             if this_tile == TileIndex::INVALID_TILE {
                 return u32::from(HouseZone::TownEdge.to_underlying()) << 16;
             }
-            let t = variable_town(shared, st, this_tile);
-            if t.is_null() {
+            let town = variable_town(shared, st, this_tile);
+            if town.is_null() {
                 return u32::from(HouseZone::TownEdge.to_underlying()) << 16;
             }
-            let town = (shared.town_owner)(t);
             // SAFETY: A station's town and the closest town are live towns.
             return unsafe {
                 u32::from(
@@ -463,11 +462,10 @@ pub(crate) unsafe fn get_variable(
             if this_tile == TileIndex::INVALID_TILE {
                 return 0;
             }
-            let t = variable_town(shared, st, this_tile);
-            if t.is_null() {
+            let town = variable_town(shared, st, this_tile);
+            if town.is_null() {
                 return 0;
             }
-            let town = (shared.town_owner)(t);
             // SAFETY: As `0x45`.
             return world
                 .dimensions

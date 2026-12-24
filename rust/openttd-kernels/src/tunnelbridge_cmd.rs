@@ -200,17 +200,16 @@ struct Ctx<'a> {
     cost: &'a CommandCostServices,
     command: &'a CommandServices,
     town: &'a crate::town::Leaves,
-    authority: &'a crate::town::AuthorityServices,
     company: &'a crate::company::Services,
     world: World<'a>,
 }
 
 /// The entry's tables, and the operations whose native contracts hold for the synchronous
-/// entry: company counters, scratch results, town owners and the nested commands of other
+/// entry: company counters, scratch results, towns and the nested commands of other
 /// owners.
 #[allow(
     unsafe_code,
-    reason = "the native tables, company infrastructure, town owners and scratch results of the synchronous entry"
+    reason = "the native tables, company infrastructure, towns and scratch results of the synchronous entry"
 )]
 impl<'a> Ctx<'a> {
     /// The entry's context over the tunnel/bridge table and the tables it names.
@@ -227,7 +226,6 @@ impl<'a> Ctx<'a> {
             cost: unsafe { &*rail.cost },
             command: unsafe { &*rail.command },
             town: unsafe { &*road.town },
-            authority: unsafe { &*road.authority },
             company: unsafe { &*s.company },
             world: World::new(shared),
         }
@@ -252,16 +250,16 @@ impl<'a> Ctx<'a> {
         // SAFETY: the company is live and serialized.
         unsafe { CompanyInfrastructure::add_water(c, delta) };
     }
-    /// `town->xy` of the live town owner `owner`.
-    fn xy(owner: *const crate::town::State) -> TileIndex {
-        // SAFETY: the live town's owner; the field read ends here.
-        unsafe { crate::town::position(owner) }
+    /// `town->xy` of the live town `t`.
+    fn xy(t: *const TownHandle) -> TileIndex {
+        // SAFETY: the live town; the field read ends here.
+        unsafe { crate::town::position(t) }
     }
-    /// `town->cache.squared_town_zone_radius[to_underlying(zone)]` of the live town owner
-    /// `owner`.
-    fn squared_town_zone_radius(owner: *const crate::town::State, zone: HouseZone) -> u32 {
-        // SAFETY: the live town's owner; the field read ends here.
-        unsafe { crate::town::squared_town_zone_radius(owner, zone) }
+    /// `town->cache.squared_town_zone_radius[to_underlying(zone)]` of the live town
+    /// `t`.
+    fn squared_town_zone_radius(t: *const TownHandle, zone: HouseZone) -> u32 {
+        // SAFETY: the live town; the field read ends here.
+        unsafe { crate::town::squared_town_zone_radius(t, zone) }
     }
     /// `CheckforTownRating(flags, t, type)` into `out`.
     fn check_for_town_rating(
@@ -277,10 +275,9 @@ impl<'a> Ctx<'a> {
             crate::town::check_for_town_rating(self.shared, self.cost, out.0, flags, t, kind);
         }
     }
-    /// `ChangeTownRating(t, add, max, flags)` of the town `t`, live or null, whose owner
-    /// resolves at its first access in the entry.
+    /// `ChangeTownRating(t, add, max, flags)` of the town `t`, live or null.
     fn change_town_rating(&self, t: *const TownHandle, add: i32, max: i32, flags: DoCommandFlags) {
-        // SAFETY: the owner's access ends before the dirty-window service.
+        // SAFETY: the town's access ends before the dirty-window service.
         unsafe {
             crate::town::change_town_rating(
                 self.town,
@@ -717,11 +714,10 @@ impl<'a> Ctx<'a> {
             company = Owner::OWNER_TOWN;
 
             /* If we are not within a town, we are not owned by the town */
-            if town.is_null() || {
-                let owner = (self.shared.town_owner)(town);
-                self.map().distance_square(tile_start, Self::xy(owner))
-                    > Self::squared_town_zone_radius(owner, HouseZone::TownEdge)
-            } {
+            if town.is_null()
+                || self.map().distance_square(tile_start, Self::xy(town))
+                    > Self::squared_town_zone_radius(town, HouseZone::TownEdge)
+            {
                 company = Owner::OWNER_NONE;
             }
         }
@@ -855,7 +851,7 @@ impl<'a> Ctx<'a> {
                         return self.command_cost_with_param(
                             cost,
                             STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS,
-                            u64::from(self.authority.index(t).base()),
+                            u64::from(crate::town::index(t).base()),
                         );
                     }
                     self.change_town_rating(t, RATING_TUNNEL_BRIDGE_UP_STEP, RATING_MAXIMUM, flags);
@@ -1261,11 +1257,10 @@ impl<'a> Ctx<'a> {
             company = Owner::OWNER_TOWN;
 
             /* If we are not within a town, we are not owned by the town */
-            if town.is_null() || {
-                let owner = (self.shared.town_owner)(town);
-                self.map().distance_square(start_tile, Self::xy(owner))
-                    > Self::squared_town_zone_radius(owner, HouseZone::TownEdge)
-            } {
+            if town.is_null()
+                || self.map().distance_square(start_tile, Self::xy(town))
+                    > Self::squared_town_zone_radius(town, HouseZone::TownEdge)
+            {
                 company = Owner::OWNER_NONE;
             }
         }

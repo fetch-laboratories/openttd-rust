@@ -2625,14 +2625,7 @@ pub(crate) fn change_ownership_of_company_items(
     unsafe { &*(s.subsidies)() }.transfer(old_owner, new_owner);
 
     // Take care of rating and transport rights in towns
-    let mut from = 0_u32;
-    loop {
-        let id = (s.shared.town_next_id)(from);
-        if id == u32::MAX {
-            break;
-        }
-        from = id + 1;
-        let t = (s.shared.town_owner_by_id)(id);
+    for t in crate::town::record::TOWN_POOL.iter() {
         let old = usize::from(old_owner.base());
         // If a company takes over, give the ratings to that company.
         if new_owner != Owner::INVALID_OWNER {

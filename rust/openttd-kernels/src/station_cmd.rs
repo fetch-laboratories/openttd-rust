@@ -18,7 +18,7 @@
 //! `change_tile_owner_station`). Submodule `waypoint` owns waypoint command policy.
 //!
 //! `CommandServicesTable` bundles shared, station (`World`), rail (`RailCommandServices`),
-//! cost/command, authority (`AuthorityServices`), `Links`, lifecycle, rail-association, and
+//! cost/command, `Links`, lifecycle, rail-association, and
 //! native station/spec accessors; `Ctx<'_>` wraps one entry's table. Support types include
 //! `StationNaming`, `BridgeSpan`, `SpecIndex`, `TileIterator` and `AirportTile`, one
 //! entry of an airport layout's tiles. `StationSpec` (`crate::newgrf_station`), `RoadStopSpec`
@@ -104,6 +104,7 @@ use crate::table::strings::{
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::town::TownCouncilAttitudes;
+use crate::town::record::TOWN_POOL;
 use crate::track_func::reverse_trackdir;
 use crate::track_type::{Track, TrackBits};
 use crate::vehicle_type::VehicleType;
@@ -133,7 +134,6 @@ use crate::slope_func::{get_inclined_slope_direction, get_slope_max_z, is_steep_
 use crate::station_map::{GFX_DOCK_BASE_WATER_PART, GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
 use crate::station_service::World;
 use crate::station_type::{RoadStopType, StationFacility};
-use crate::town::AuthorityServices;
 
 /// Native station naming classes local to `station_cmd.cpp`.
 #[repr(transparent)]
@@ -262,7 +262,6 @@ pub struct CommandServicesTable {
     pub rail: *const RailCommandServices,
     pub cost: *const CommandCostServices,
     pub command: *const CommandServices,
-    pub authority: *const AuthorityServices,
     pub spread: extern "C" fn() -> u8,
     pub default_bridge_info: extern "C" fn(u8) -> BridgeSpan,
     pub rail_spec: extern "C" fn(u32) -> *const StationSpec,
@@ -854,7 +853,7 @@ pub(crate) unsafe fn check_buildable_tile(
 
 /// `GetAirportNoiseLevelForDistance`.
 /// # Safety
-/// The immutable native table, authority table and airport spec are live.
+/// The immutable native table and airport spec are live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_airport_noise(
     s: *const CommandServicesTable,
@@ -1115,8 +1114,8 @@ impl Ctx<'_> {
         unsafe_code,
         reason = "field-sized accesses to the live town's ratings"
     )]
-    fn set_have_rating(&self, st: *mut BaseStation, company: CompanyID) {
-        let town = (self.shared.town_owner)(base_station_base::town(st));
+    fn set_have_rating(st: *mut BaseStation, company: CompanyID) {
+        let town = base_station_base::town(st).cast_mut();
         // SAFETY: The station's live town; field-sized loads and stores.
         unsafe {
             let have_ratings = &raw mut (*town).have_ratings;
@@ -1176,7 +1175,7 @@ impl Ctx<'_> {
                 );
                 let current = CompanyID::from_base((self.shared.current_company)());
                 if crate::company_base::is_valid_id(self.shared, current) {
-                    self.set_have_rating(st, current);
+                    Self::set_have_rating(st, current);
                 }
             }
         }
@@ -3980,8 +3979,7 @@ impl Ctx<'_> {
             {
                 let town =
                     crate::town::spatial::closest_town_from_tile(self.shared, cur_tile, u32::MAX);
-                let authority = unsafe { &*self.s.authority };
-                let town = authority.index(town).base();
+                let town = crate::town::index(town).base();
                 (self.rail().make_road)(
                     cur_tile.base(),
                     crate::rail_cmd::CrossingRoad {
@@ -4281,7 +4279,7 @@ impl Ctx<'_> {
         it: impl Iterator<Item = TileIndex>,
     ) -> (*const crate::town_type::TownHandle, u32) {
         let world = crate::map_func::World::new(self.shared);
-        native_assert!(world.assertions() => (self.shared.town_count)() > 0);
+        native_assert!(world.assertions() => TOWN_POOL.num_items() > 0);
 
         let map = self.map();
         let mut nearest = std::ptr::null();
@@ -4297,7 +4295,6 @@ impl Ctx<'_> {
         let perimeter_max_x = perimeter_min_x + u32::from(width) - 1;
         let perimeter_max_y = perimeter_min_y + u32::from(height) - 1;
         let mut mindist = u32::MAX - 1; // prevent overflow
-        let authority = unsafe { &*self.s.authority };
         for cur_tile in it {
             native_assert!(world.assertions() => crate::math::is_inside_bs(
                 map.tile_x(cur_tile) as usize,
@@ -4325,9 +4322,9 @@ impl Ctx<'_> {
             if t.is_null() {
                 continue;
             }
-            let xy = unsafe { crate::town::position((self.shared.town_owner)(t)) }.base();
+            let xy = unsafe { crate::town::position(t) }.base();
             let dist = map.distance_manhattan(TileIndex::from_base(xy), cur_tile);
-            if dist == mindist && authority.index(t) < authority.index(nearest) {
+            if dist == mindist && crate::town::index(t) < crate::town::index(nearest) {
                 nearest = t;
             }
             if dist < mindist {
@@ -4389,17 +4386,9 @@ impl Ctx<'_> {
     /// `UpdateAirportsNoise`: recalculate the noise generated by the airports
     /// of each town.
     fn update_airports_noise(&self) {
-        let mut from = 0;
-        loop {
-            let id = (self.shared.town_next_id)(from);
-            if id == u32::MAX {
-                break;
-            }
-            from = id + 1;
-            let owner = (self.shared.town_owner_by_id)(id);
-            unsafe {
-                (&raw mut (*owner).noise_reached).write(0);
-            }
+        for t in TOWN_POOL.iter() {
+            // SAFETY: A live town; one field-sized store.
+            unsafe { (*t).noise_reached = 0 };
         }
         for st in Station::iterate(self.shared) {
             if TileIndex::from_base((self.s.airport_tile)(st)) != TileIndex::INVALID_TILE
@@ -4411,7 +4400,7 @@ impl Ctx<'_> {
                     &*self.s.airport_runtime
                 });
                 let noise = self.get_airport_noise_level_for_distance(spec, dist);
-                let noise_reached = self.noise_reached(nearest);
+                let noise_reached = Self::noise_reached(nearest);
                 unsafe {
                     noise_reached.write(noise_reached.read().wrapping_add(u16::from(noise)));
                 }
@@ -4419,9 +4408,9 @@ impl Ctx<'_> {
         }
     }
     /// `t->noise_reached`, for immediate access only.
-    fn noise_reached(&self, t: *const crate::town_type::TownHandle) -> *mut u16 {
-        let owner = (self.shared.town_owner)(t);
-        unsafe { &raw mut (*owner).noise_reached }
+    fn noise_reached(t: *const crate::town_type::TownHandle) -> *mut u16 {
+        // SAFETY: The live town; no reference is formed.
+        unsafe { &raw mut (*t.cast_mut()).noise_reached }
     }
     /// `CmdBuildAirport`'s check whether the local authority would allow a new
     /// airport; `STR_NULL` when it would, otherwise the refusal and its town.
@@ -4437,7 +4426,7 @@ impl Ctx<'_> {
             /* do not allow to build a new airport if this raise the town noise over the maximum allowed by town */
             // `nearest` is read only with the setting on: with no towns the original
             // returns the estimate without dereferencing it.
-            let noise_reached = self.noise_reached(nearest);
+            let noise_reached = Self::noise_reached(nearest);
             if u32::from(unsafe { noise_reached.read() }) + newnoise_level
                 > u32::from((self.s.town_max_noise)(nearest))
             {
@@ -4603,7 +4592,6 @@ impl Ctx<'_> {
             self.airport_tiles(spec, layout, tile).map(|t| t.tile),
         );
         let newnoise_level = u32::from(self.get_airport_noise_level_for_distance(spec, dist));
-        let authority = unsafe { &*self.s.authority };
         /* Check if local auth would allow a new airport */
         let (authority_refuse_message, authority_refuse_town) =
             self.check_local_authority_allows_airport(tile, nearest, newnoise_level);
@@ -4611,7 +4599,7 @@ impl Ctx<'_> {
             (self.cost.error_param)(
                 cost.0,
                 authority_refuse_message.base(),
-                u64::from(authority.index(authority_refuse_town).base()),
+                u64::from(crate::town::index(authority_refuse_town).base()),
             );
             return;
         }
@@ -4656,7 +4644,7 @@ impl Ctx<'_> {
             return;
         }
         /* Always add the noise, so there will be no need to recalculate when option toggles */
-        let noise_reached = self.noise_reached(nearest);
+        let noise_reached = Self::noise_reached(nearest);
         unsafe {
             noise_reached.write(noise_reached.read().wrapping_add(newnoise_level as u16));
         }
@@ -4751,7 +4739,7 @@ impl Ctx<'_> {
              * need of recalculation */
             let (nearest, dist) = self.airport_get_nearest_town_of(&world, st);
             let noise = self.get_airport_noise_level_for_distance(spec, dist);
-            let noise_reached = self.noise_reached(nearest);
+            let noise_reached = Self::noise_reached(nearest);
             unsafe {
                 noise_reached.write(noise_reached.read().wrapping_sub(u16::from(noise)));
             }
@@ -6240,7 +6228,6 @@ crate::abi::layouts! {
         rail,
         cost,
         command,
-        authority,
         spread,
         default_bridge_info,
         rail_spec,
@@ -6475,18 +6462,8 @@ mod docking_tests {
         );
     }
 
-    thread_local! {
-        static TOWN_COUNT_READS: Cell<u32> = const { Cell::new(0) };
-    }
-    /// `Town::GetNumItems()` of a game with no town, counting each read.
-    extern "C" fn no_towns() -> usize {
-        TOWN_COUNT_READS.set(TOWN_COUNT_READS.get() + 1);
-        0
-    }
-
-    /// `AirportGetNearestTown` asserts `Town::GetNumItems() > 0` first. Under the native
-    /// assertion policy the count is read once and the failed check reaches the native
-    /// assertion; with the policy off the count is not read at all.
+    /// `AirportGetNearestTown` asserts `Town::GetNumItems() > 0` first. With no town
+    /// the check fails under the native assertion policy only.
     #[test]
     fn nearest_town_of_an_airport_asserts_a_town_exists_under_the_policy_only() {
         if crate::services_assert::isolate_test_record(
@@ -6498,9 +6475,7 @@ mod docking_tests {
         let mut shared = crate::test_tables::SHARED;
         shared.map = fixture::statics();
         shared.movement = Box::leak(Box::new(movement));
-        shared.town_count = no_towns;
         let mut table = crate::test_tables::STATION_COMMANDS;
-        table.authority = &crate::test_tables::TOWN_AUTHORITY;
         table.shared = Box::leak(Box::new(shared));
         table.cost = &crate::test_tables::COMMAND_COSTS;
         table.command = &crate::test_tables::COMMANDS;
@@ -6519,7 +6494,6 @@ mod docking_tests {
                 },
                 6,
             );
-            TOWN_COUNT_READS.set(0);
             crate::services_assert::clear_failures();
             // SAFETY: Every table outlives the context; no map reset occurs.
             let ctx = unsafe { super::Ctx::new(&raw const table) };
@@ -6530,11 +6504,6 @@ mod docking_tests {
                 std::iter::empty(),
             );
             assert!(nearest.is_null());
-            assert_eq!(
-                TOWN_COUNT_READS.get(),
-                u32::from(assertions),
-                "policy {assertions}"
-            );
             assert_eq!(
                 crate::services_assert::failure_count(),
                 usize::from(assertions),

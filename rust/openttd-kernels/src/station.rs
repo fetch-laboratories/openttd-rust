@@ -35,6 +35,7 @@ use crate::station_type::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
+use crate::town::record::TOWN_POOL;
 use crate::town_type::TownID;
 use StationRectMode as RectMode;
 
@@ -459,8 +460,8 @@ impl<'a> Ctx<'a> {
         unsafe { Self::new((s.station_catchment)()) }
     }
     /// `Town::GetByTile` (`ClosestTownFromTile`'s town index form).
-    fn town_by_tile(&self, tile: TileIndex) -> *mut crate::town::State {
-        (self.s.town_owner_by_id)(u32::from(self.town_index(tile).base()))
+    fn town_by_tile(&self, tile: TileIndex) -> *mut crate::town::Town {
+        TOWN_POOL.get(self.town_index(tile))
     }
     /// `GetTownIndex`.
     fn town_index(&self, tile: TileIndex) -> TownID {
@@ -644,9 +645,8 @@ pub(crate) fn remove_from_all_nearby_lists(st: *mut BaseStation, c: &Ctx<'_>) {
     }
     let id = base_station_base::index(st);
     for town in towns {
-        let owner = (c.s.town_owner_by_id)(u32::from(town.base()));
-        // SAFETY: Live town owner; immediate mutation.
-        unsafe { (*crate::town::stations_near(owner)).erase(id) };
+        // SAFETY: Live town; immediate mutation.
+        unsafe { (*crate::town::stations_near(TOWN_POOL.get(town))).erase(id) };
     }
     for industry in industries {
         let list = crate::industry::stations_near(INDUSTRY_POOL.get(industry));
