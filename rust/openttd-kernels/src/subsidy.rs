@@ -21,12 +21,14 @@ use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TownProductionEffect, cargo_spec_get};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::industry::INDUSTRY_POOL;
 use crate::industry_type::IndustryID;
 use crate::linkgraph_type::DistributionType;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlags, NewsStyle, NewsType};
 use crate::script_event_types::ScriptEvent;
+use crate::script_object::PackCommand;
 use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
 use crate::station_type::StationID;
@@ -479,7 +481,7 @@ impl Services {
             // The industry must accept the cargo
             // SAFETY: A live industry under the game-state mutex; the callee keeps no reference
             // to it.
-            if !unsafe { industry::subsidy_accepts(dst_ind, cargo_type) } {
+            if !unsafe { industry::accepts_cargo(dst_ind, cargo_type) } {
                 return false;
             }
             Source::industry(industry::industry_index(dst_ind))
@@ -748,6 +750,16 @@ pub(crate) struct CmdCreateSubsidy {
     pub(crate) src: Source,
     /// Destination.
     pub(crate) dst: Source,
+}
+impl PackCommand for CmdCreateSubsidy {
+    const PACKED_SIZE: usize = 7;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u8(self.cargo_type.base());
+        for source in [self.src, self.dst] {
+            w.write_u16(source.id.base())
+                .write_u8(source.r#type.to_underlying());
+        }
+    }
 }
 impl Services {
     /// `CmdCreateSubsidy`: create a new subsidy. Returns false for `CMD_ERROR`.

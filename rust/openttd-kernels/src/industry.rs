@@ -63,9 +63,9 @@ pub(crate) use record::{
     industry_services, is_valid_id,
 };
 pub mod resolver;
-mod transaction;
+pub(crate) mod transaction;
 pub use transaction::{ConflictKinds, TransactionContext, TransactionServices};
-mod commands;
+pub(crate) mod commands;
 pub(crate) use commands::change_tile_owner_industry;
 pub use commands::{IndustryCost, IndustryCostServices};
 pub(crate) mod tile;
@@ -288,7 +288,7 @@ impl Services {
     }
     /// `_settings_game.construction.raw_industry_construction`.
     pub(crate) fn raw_industry_construction(&self) -> u8 {
-        self.setting(|s| s.raw_industry_construction)
+        self.shared().settings().raw_industry_construction()
     }
     /// `_settings_game.economy.multiple_industry_per_town`.
     pub(crate) fn multiple_industry_per_town(&self) -> bool {
@@ -405,7 +405,7 @@ pub(crate) unsafe fn get_accepted(i: *const Industry, slot: usize) -> *const Acc
 }
 
 /// `Industry::GetCargoProduced`: invalid cargo never matches, then first slot wins.
-unsafe fn get_cargo_produced(i: *const Industry, cargo: CargoType) -> Option<usize> {
+pub(crate) unsafe fn get_cargo_produced(i: *const Industry, cargo: CargoType) -> Option<usize> {
     if !is_valid_cargo_type(cargo) {
         return None;
     }
@@ -465,7 +465,7 @@ pub(crate) unsafe fn accept_delivery(
 impl ProducedHistory {
     /// `Industry::ProducedHistory::PctTransported`: percentage of cargo transported, as a
     /// fraction of 255.
-    fn pct_transported(self) -> u8 {
+    pub(crate) fn pct_transported(self) -> u8 {
         if self.production == 0 {
             return 0;
         }
@@ -2375,14 +2375,25 @@ pub(crate) unsafe fn subsidy_produced(i: *const Industry, slot: usize) -> (Cargo
     let total = history.production;
     (cargo_type, trans, total)
 }
-/// `Industry::IsCargoAccepted(cargo)`.
+/// `Industry::IsCargoAccepted(cargo)`: test if this industry accepts a specific cargo. The
+/// cargo is not checked, so `INVALID_CARGO` matches an empty slot.
 ///
 /// # Safety
 /// Live serialized industry; same accepted-slot predicate as `IsCargoAccepted`.
-pub(crate) unsafe fn subsidy_accepts(i: *const Industry, cargo: CargoType) -> bool {
+pub(crate) unsafe fn accepts_cargo(i: *const Industry, cargo: CargoType) -> bool {
     // SAFETY: A live industry under the game-state mutex; nothing changes its slots while the
     // borrow lasts.
     unsafe { &(*i).accepted }.iter().any(|a| a.cargo == cargo)
+}
+/// `Industry::IsCargoProduced(cargo)`: test if this industry produces a specific cargo, as
+/// [`accepts_cargo`].
+///
+/// # Safety
+/// Live serialized industry.
+#[expect(unsafe_code, reason = "a short borrow of the live industry's slots")]
+pub(crate) unsafe fn produces_cargo(i: *const Industry, cargo: CargoType) -> bool {
+    // SAFETY: As `accepts_cargo`.
+    unsafe { &(*i).produced }.iter().any(|p| p.cargo == cargo)
 }
 
 crate::abi::layouts! {

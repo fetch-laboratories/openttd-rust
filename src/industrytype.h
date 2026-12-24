@@ -104,7 +104,6 @@ using IndustryTileLayout = std::vector<IndustryTileLayoutTile>;
 #include "abi-record-industry_spec.h"
 
 bool IsRawIndustry(const IndustrySpec *spec);
-bool IsProcessingIndustry(const IndustrySpec *spec);
 Money GetConstructionCost(const IndustrySpec *spec);
 bool UsesOriginalEconomy(const IndustrySpec *spec);
 

@@ -784,7 +784,7 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
         // Test whether the industry itself accepts the cargo type.
         // SAFETY: A live industry under the game-state mutex; the callee keeps no reference to
         // it.
-        if unsafe { super::subsidy_accepts(ind, cargo) } {
+        if unsafe { super::accepts_cargo(ind, cargo) } {
             continue;
         }
         // If the industry itself doesn't accept this cargo, set 'always accepted' bit.

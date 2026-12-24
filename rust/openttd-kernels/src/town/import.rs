@@ -137,7 +137,7 @@ impl ImportServices {
     /// `LoadTownData`'s founding loop over `SpiralTileSequence(target_tile, 16, 0, 0)`.
     fn found(&self, frame: *mut Frame, target_tile: TileIndex, feature: &Feature) -> TownID {
         let s = unsafe { &*self.shared };
-        let layout = (unsafe { &*self.founding }.layout_setting)();
+        let layout = s.settings().town_layout();
         let map = s.map();
         let size_y = crate::map_func::World::new(s).size_y();
         let mut spiral = crate::spiral::hole(

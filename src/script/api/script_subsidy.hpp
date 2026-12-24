@@ -14,6 +14,7 @@
 #include "script_date.hpp"
 #include "../../cargo_type.h"
 #include "../../subsidy_type.h"
+#include "../../rust/script_subsidy_ffi.h"
 
 /**
  * Class that handles all subsidy related functions.
@@ -39,7 +40,7 @@ public:
 	 * @param subsidy_id The SubsidyID to check.
 	 * @return True if and only if this subsidy is still valid.
 	 */
-	static bool IsValidSubsidy(SubsidyID subsidy_id);
+	static bool IsValidSubsidy(SubsidyID subsidy_id) { return openttd_rust_script_subsidy_is_valid_subsidy(subsidy_id.base()) != 0; }
 
 	/**
 	 * Checks whether this subsidy is already awarded to some company.
@@ -47,7 +48,7 @@ public:
 	 * @pre IsValidSubsidy(subsidy).
 	 * @return True if and only if this subsidy is already awarded.
 	 */
-	static bool IsAwarded(SubsidyID subsidy_id);
+	static bool IsAwarded(SubsidyID subsidy_id) { return openttd_rust_script_subsidy_is_awarded(subsidy_id.base()) != 0; }
 
 	/**
 	 * Create a new subsidy.
@@ -73,7 +74,7 @@ public:
 	 * @pre IsAwarded(subsidy_id).
 	 * @return The companyindex of the company this subsidy is awarded to.
 	 */
-	static ScriptCompany::CompanyID GetAwardedTo(SubsidyID subsidy_id);
+	static ScriptCompany::CompanyID GetAwardedTo(SubsidyID subsidy_id) { return static_cast<ScriptCompany::CompanyID>(openttd_rust_script_subsidy_get_awarded_to(subsidy_id.base())); }
 
 	/**
 	 * Get the economy-date this subsidy expires. In case the subsidy is already
@@ -86,7 +87,7 @@ public:
 	 *  awarded.
 	 * @see \ref ScriptEconomyTime
 	 */
-	static ScriptDate::Date GetExpireDate(SubsidyID subsidy_id);
+	static ScriptDate::Date GetExpireDate(SubsidyID subsidy_id) { return static_cast<ScriptDate::Date>(openttd_rust_script_subsidy_get_expire_date(&GetRustClockServices(), subsidy_id.base())); }
 
 	/**
 	 * Get the cargo type that has to be transported in order to be awarded this
@@ -95,7 +96,7 @@ public:
 	 * @pre IsValidSubsidy(subsidy_id).
 	 * @return The cargo type to transport.
 	 */
-	static CargoType GetCargoType(SubsidyID subsidy_id);
+	static CargoType GetCargoType(SubsidyID subsidy_id) { return openttd_rust_script_subsidy_get_cargo_type(subsidy_id.base()); }
 
 	/**
 	 * Returns the type of source of subsidy.
@@ -103,7 +104,7 @@ public:
 	 * @pre IsValidSubsidy(subsidy_id).
 	 * @return Type of source of subsidy.
 	 */
-	static SubsidyParticipantType GetSourceType(SubsidyID subsidy_id);
+	static SubsidyParticipantType GetSourceType(SubsidyID subsidy_id) { return static_cast<SubsidyParticipantType>(openttd_rust_script_subsidy_get_source_type(subsidy_id.base())); }
 
 	/**
 	 * Return the source IndustryID/TownID the subsidy is for.
@@ -113,7 +114,7 @@ public:
 	 * @pre IsValidSubsidy(subsidy_id).
 	 * @return One of TownID/IndustryID.
 	 */
-	static SQInteger GetSourceIndex(SubsidyID subsidy_id);
+	static SQInteger GetSourceIndex(SubsidyID subsidy_id) { return openttd_rust_script_subsidy_get_source_index(subsidy_id.base()); }
 
 	/**
 	 * Returns the type of destination of subsidy.
@@ -121,7 +122,7 @@ public:
 	 * @pre IsValidSubsidy(subsidy_id).
 	 * @return Type of destination of subsidy.
 	 */
-	static SubsidyParticipantType GetDestinationType(SubsidyID subsidy_id);
+	static SubsidyParticipantType GetDestinationType(SubsidyID subsidy_id) { return static_cast<SubsidyParticipantType>(openttd_rust_script_subsidy_get_destination_type(subsidy_id.base())); }
 
 	/**
 	 * Return the destination IndustryID/TownID the subsidy is for.
@@ -131,7 +132,7 @@ public:
 	 * @pre IsValidSubsidy(subsidy_id).
 	 * @return One of TownID/IndustryID.
 	 */
-	static SQInteger GetDestinationIndex(SubsidyID subsidy_id);
+	static SQInteger GetDestinationIndex(SubsidyID subsidy_id) { return openttd_rust_script_subsidy_get_destination_index(subsidy_id.base()); }
 };
 
 #endif /* SCRIPT_SUBSIDY_HPP */

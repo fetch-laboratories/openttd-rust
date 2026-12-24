@@ -17,6 +17,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::DiagDirection;
 use crate::economy_type::ExpensesType;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::error::{WarningLevel, show_error_message};
 use crate::industry_type::{IndustryGfx, IndustryID, IndustryType};
 use crate::industrytype::{
@@ -30,6 +31,7 @@ use crate::newgrf_callbacks::{
 };
 use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::newgrf_spritegroup::{RegisterSpan, ResolverObjectMethods};
+use crate::script_object::PackCommand;
 use crate::services_assert::native_assert;
 use crate::slope_func::{complement_slope, is_steep_slope};
 use crate::slope_type::Slope;
@@ -925,6 +927,16 @@ pub(crate) struct CmdBuildIndustry {
     pub(crate) fund: bool,
     /// Seed to use for desyncfree randomisations.
     pub(crate) seed: u32,
+}
+impl PackCommand for CmdBuildIndustry {
+    const PACKED_SIZE: usize = 14;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u8(self.it.base())
+            .write_u32(self.first_layout)
+            .write_bool(self.fund)
+            .write_u32(self.seed);
+    }
 }
 /// `CmdBuildIndustry`: build/fund an industry. The result in `out` holds the cost of this
 /// operation or an error.

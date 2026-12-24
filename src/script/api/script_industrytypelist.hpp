@@ -19,7 +19,7 @@
  */
 class ScriptIndustryTypeList : public ScriptList {
 public:
-	ScriptIndustryTypeList();
+	ScriptIndustryTypeList() { openttd_rust_script_industry_type_list(this->GetRustListOwner()); }
 };
 
 
