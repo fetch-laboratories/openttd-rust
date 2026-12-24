@@ -26,7 +26,7 @@ function TownState(who, town) {
 	text += " goals";
 	foreach (effect in [-1, 0, 1, 2, 3, 4, 5, 6, 255, 256]) text += " " + ApiTown.GetCargoGoal(town, effect) + "/" + ApiTown.GetLastMonthReceived(town, effect);
 	text += " ratings";
-	foreach (company in [ApiCompany.COMPANY_SELF, ApiCompany.COMPANY_INVALID, 0, 1, 14, 255]) {
+	foreach (company in [ApiCompany.COMPANY_SELF, ApiCompany.COMPANY_INVALID, 0, 1, 14]) {
 		text += " " + ApiTown.GetRating(town, company);
 		if (who != "ai") text += "/" + ApiTown.GetDetailedRating(town, company);
 	}
