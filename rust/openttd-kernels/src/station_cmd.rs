@@ -300,7 +300,7 @@ pub struct CommandServicesTable {
     pub airport_airplanes: extern "C" fn(*const std::ffi::c_void) -> bool,
     pub make_airport: extern "C" fn(u32, u8, u16, u8, u8),
 
-    pub town_view_dirty: extern "C" fn(*const crate::town_type::TownHandle),
+    pub town_view_dirty: extern "C" fn(*const crate::town::Town),
     pub clear: *const crate::ground::ClearServices,
     pub restoration: *const crate::water::RestorationServices,
     pub make_dock: extern "C" fn(u32, u8, u16, u8, u8),
@@ -4250,7 +4250,7 @@ impl Ctx<'_> {
         rotation: Direction,
         tile: TileIndex,
         it: impl Iterator<Item = TileIndex>,
-    ) -> (*const crate::town_type::TownHandle, u32) {
+    ) -> (*const crate::town::Town, u32) {
         let world = crate::map_func::World::new(self.shared);
         native_assert!(world.assertions() => TOWN_POOL.num_items() > 0);
 
@@ -4314,7 +4314,7 @@ impl Ctx<'_> {
         &self,
         world: &crate::map_func::World<'_>,
         st: *mut BaseStation,
-    ) -> (*const crate::town_type::TownHandle, u32) {
+    ) -> (*const crate::town::Town, u32) {
         let airport = Airport::area(st);
         let rotation = Airport::rotation(st);
         let id = base_station_base::index(st);
@@ -4382,7 +4382,7 @@ impl Ctx<'_> {
         }
     }
     /// `t->noise_reached`, for immediate access only.
-    fn noise_reached(t: *const crate::town_type::TownHandle) -> *mut u16 {
+    fn noise_reached(t: *const crate::town::Town) -> *mut u16 {
         // SAFETY: The live town; no reference is formed.
         unsafe { &raw mut (*t.cast_mut()).noise_reached }
     }
@@ -4391,9 +4391,9 @@ impl Ctx<'_> {
     fn check_local_authority_allows_airport(
         &self,
         tile: TileIndex,
-        nearest: *const crate::town_type::TownHandle,
+        nearest: *const crate::town::Town,
         newnoise_level: u32,
-    ) -> (StringID, *const crate::town_type::TownHandle) {
+    ) -> (StringID, *const crate::town::Town) {
         let mut authority_refuse_message = STR_NULL;
         let mut authority_refuse_town = std::ptr::null();
         // SAFETY: The entry's live shared table.
@@ -4770,7 +4770,7 @@ pub unsafe extern "C" fn openttd_rust_station_airport_nearest(
     origin: u32,
     iterator: *mut TileIterator,
     distance: *mut u32,
-) -> *const crate::town_type::TownHandle {
+) -> *const crate::town::Town {
     let c = unsafe { Ctx::new(s) };
     let mut started = false;
     let it = std::iter::from_fn(|| {

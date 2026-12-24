@@ -42,7 +42,6 @@ typedef OpenTTDRustSaveLoadStatus OpenTTDSaveLoadSubTableBuild(void *context, vo
 /** The instantiations of SlStorageHelper. */
 struct OpenTTDSaveLoadContainers {
 	OpenTTDSaveLoadList ref_list; ///< std::list<void *>.
-	OpenTTDSaveLoadVector ref_vector; ///< std::vector<void *>.
 	OpenTTDSaveLoadVector vector_i16;
 	OpenTTDSaveLoadVector vector_i32;
 	OpenTTDSaveLoadVector vector_i64;

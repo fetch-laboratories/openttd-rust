@@ -31,7 +31,7 @@
 //! the active resolution; `Action2`, town, and storage calls may reenter, so no mutable borrow
 //! survives across them.
 use super::{
-    INDUSTRY_POOL, Industry, LifecycleServices, TileServices, TownHandle, industries_of_type_at,
+    INDUSTRY_POOL, Industry, LifecycleServices, TileServices, industries_of_type_at,
     industries_of_type_count,
 };
 use crate::bitmath_func::{gb, has_bit, set_bit};
@@ -63,6 +63,7 @@ use crate::services_assert::native_assert;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_economy::EconomyTime;
+use crate::town::Town;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use crate::witness;
 use std::{ffi::c_void, ptr};
@@ -72,7 +73,7 @@ use std::{ffi::c_void, ptr};
 #[repr(C)]
 pub struct ResolverContext {
     pub industry: *mut Industry,
-    pub town: *mut TownHandle,
+    pub town: *mut Town,
     pub tile: u32,
     pub random_bits: u32,
     pub id: u16,
@@ -103,7 +104,7 @@ pub struct ResolverServices {
     /// null.
     pub existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     /// `IndustriesResolverObject::town_scope.emplace` of a C++-built object.
-    pub make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
+    pub make_town: unsafe extern "C" fn(*mut c_void, *mut Town, bool) -> *mut c_void,
 }
 impl ResolverServices {
     pub(crate) fn shared(&self) -> &crate::services::Services {
@@ -157,7 +158,7 @@ unsafe fn psa(industry: *const Industry) -> Option<PersistentStorageRef> {
     unsafe { PersistentStorageRef::of_shell((*industry).psa) }
 }
 /// `Town::xy`.
-fn xy(town: *const TownHandle) -> TileIndex {
+fn xy(town: *const Town) -> TileIndex {
     // SAFETY: `town` is the resolved industry's live town; one field-sized read.
     unsafe { crate::town::position(town) }
 }
@@ -1093,7 +1094,7 @@ impl ResolverContext {
     }
     /// The industry's town and index, which the scope constructors read once, or null and
     /// `IndustryID::Invalid()` for no industry.
-    fn town_and_index(industry: *mut Industry) -> (*mut TownHandle, IndustryID) {
+    fn town_and_index(industry: *mut Industry) -> (*mut Town, IndustryID) {
         if industry.is_null() {
             return (ptr::null_mut(), IndustryID::Invalid);
         }
@@ -1413,7 +1414,7 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     if let Some(town) = holder.existing() {
         return Some(town);
     }
-    let mut t: *mut TownHandle = ptr::null_mut();
+    let mut t: *mut Town = ptr::null_mut();
     let mut readonly = true;
     // SAFETY: The caller's contract.
     let (industry, tile) = unsafe { ((*industries_scope).industry, (*industries_scope).tile()) };

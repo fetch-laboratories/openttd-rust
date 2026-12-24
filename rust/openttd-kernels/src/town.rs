@@ -108,7 +108,7 @@ use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 
 /// `NUM_TAE`, as the length of the per-effect town arrays.
-const NUM_TAE: usize = TownAcceptanceEffect::NUM_TAE.to_underlying() as usize;
+pub(crate) const NUM_TAE: usize = TownAcceptanceEffect::NUM_TAE.to_underlying() as usize;
 
 /// Value for custom town number in difficulty settings (`town.h`).
 pub const CUSTOM_TOWN_NUMBER_DIFFICULTY: u32 = 4;
@@ -415,7 +415,7 @@ pub(crate) fn generating_exchange(generating: bool) -> bool {
 }
 /// `TownTicksToGameTicks`: convert original town tick counters, including tick
 /// zero, to game ticks.
-fn town_ticks_to_game_ticks(ticks: u16) -> u16 {
+pub(crate) fn town_ticks_to_game_ticks(ticks: u16) -> u16 {
     ((i32::from(ticks.min(MAX_TOWN_GROWTH_TICKS)) + 1) * TOWN_GROWTH_TICKS - 1) as u16
 }
 
