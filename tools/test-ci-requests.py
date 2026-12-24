@@ -1116,6 +1116,7 @@ class RetryTests(unittest.TestCase):
                 ci, "checked_gate", return_value=(HEAD, ci.PrRuns([], []), [], [])
             ),
             patch.object(ci, "requeue_gate"),
+            patch.object(ci, "queue_clash", return_value=None),
             patch.object(ci, "ensure_full_status", return_value=None),
             patch.object(ci.time, "sleep"),
             patch("sys.stderr"),
@@ -1458,6 +1459,14 @@ class QueueWaitTests(unittest.TestCase):
         "mergeQueueEntry": None,
         "autoMergeRequest": None,
     }
+    STUCK = {
+        **QUEUED,
+        "mergeQueueEntry": {
+            "state": "UNMERGEABLE",
+            "position": 2,
+            "headCommit": None,
+        },
+    }
     RUNS = {
         "workflow_runs": [
             {
@@ -1512,7 +1521,7 @@ class QueueWaitTests(unittest.TestCase):
 
         def answer(*args: str) -> str:
             if args[1].endswith("pulls/170"):
-                return json.dumps({"node_id": "PR_170"})
+                return json.dumps({"node_id": "PR_170", "head": {"sha": HEAD}})
             calls.append(args)
             if f"query={ci.DEQUEUE}" in args or args[:2] == ("run", "cancel"):
                 return ""
@@ -1544,6 +1553,34 @@ class QueueWaitTests(unittest.TestCase):
         output = "\n".join(str(call.args[0]) for call in printed.call_args_list)
         self.assertTrue(all(call.args[0] <= 15 for call in sleep.call_args_list))
         return code, output, calls
+
+    def test_an_unmergeable_pr_is_taken_out_of_the_queue_with_advice(self) -> None:
+        """#1374 sat behind #1369, with which it conflicted (#1380)."""
+        unread = subprocess.CalledProcessError(1, "git")
+        for clash, advice in (
+            ("PR #170 conflicts with PR #169", "with PR #169"),
+            (unread, "Merge the head of the PR it conflicts with"),
+        ):
+            with (
+                self.subTest(advice),
+                patch.object(ci, "queue_clash", side_effect=[clash]),
+            ):
+                code, output, calls = self.run_main([self.QUEUED, self.STUCK])
+                self.assertEqual(code, 1)
+                self.assertIn("PR #170 taken out of the merge queue", output)
+                self.assertIn(advice, output)
+                self.assertEqual(sum(f"query={ci.DEQUEUE}" in c for c in calls), 1)
+
+    def test_a_failed_group_that_reads_unmergeable_is_left_to_github(self) -> None:
+        entry = {
+            "state": "UNMERGEABLE",
+            "position": 2,
+            "headCommit": {"oid": MERGE},
+        }
+        failed = {**self.STUCK, "mergeQueueEntry": entry}
+        code, _, calls = self.run_main([failed, self.REMOVED, self.REMOVED])
+        self.assertEqual(code, 3)
+        self.assertFalse(any(f"query={ci.DEQUEUE}" in call for call in calls))
 
     def test_a_pr_leaves_the_queue_once_the_one_below_it_has(self) -> None:
         run = {**self.RUNS["workflow_runs"][0], "status": "in_progress"}
@@ -1693,6 +1730,24 @@ class QueueWaitTests(unittest.TestCase):
 
 class EnqueueTests(EnqueueHarness, unittest.TestCase):
     """Recorded gh answers for ci.py enqueue's gates (#922)."""
+
+    def test_a_conflict_with_a_queued_pr_stops_before_the_merge(self) -> None:
+        reason = "PR #170 conflicts with PR #169"
+        with (
+            patch.object(ci, "queue_clash", return_value=reason) as clash,
+            self.assertRaisesRegex(ValueError, reason),
+        ):
+            self.enqueue()
+        clash.assert_called_once_with("example/fork", 170, HEAD)
+        self.assertFalse(any(call[:2] == ("pr", "merge") for call in self.calls))
+
+    def test_an_unread_queue_stops_with_its_reason(self) -> None:
+        unread = ci.QueueUnread("no merge queue reads for example/fork")
+        with (
+            patch.object(ci, "branch_queue", side_effect=unread),
+            self.assertRaisesRegex(ValueError, "no merge queue reads"),
+        ):
+            ci.queue_clash("example/fork", 170, HEAD)
 
     def test_red_quick_or_requested_run_refuses_before_queueing(self) -> None:
         red = dict(self.QUICK, conclusion="failure")

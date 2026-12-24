@@ -38,8 +38,8 @@ Flags: `python3 tools/ci.py <cmd> --help`. Profile rules: [checks](workflow.md#c
 - `report` — post/replace/show a validated review report (header, attribution, disposition).
 - `reviewer` — print `delegate_task` for next reviewer; enforces the 3-round and stage limits under a lock (`--override REASON`, logged, passes any limit).
 - `acceptances` — list unaccepted cleanup records and post-review changed exempt `unsafe_code` items at head that no accepted [base review](review-brief.md#a-base-review) judged.
-- `enqueue` — queue PR once Quick, requested runs, required independent reviews (`--no-recheck REASON` for rule-exempt fixes; `--override REASON`, logged, passes all review checks while keeping CI mandatory), base-update coverage, acceptances, changed `unsafe_code` coverage, and mergeability pass (dispatches missing `Full validation`).
-- `queue-wait` — wait for queued PR merge/exit; disarms auto-merge if conflicted out of queue.
+- `enqueue` — queue PR once Quick, requested runs, required independent reviews (`--no-recheck REASON` for rule-exempt fixes; `--override REASON`, logged, passes all review checks while keeping CI mandatory), base-update coverage, acceptances, changed `unsafe_code` coverage, and mergeability pass (dispatches missing `Full validation`) and the head merges behind the PRs already queued, which `state` does not test.
+- `queue-wait` — wait for queued PR merge/exit; disarms auto-merge if conflicted out of queue, and takes a PR that GitHub cannot merge behind the queue out of it.
 - `failures` — count failed runs since `--since DATE`.
 - `cadence` — summarize platform cadences and latest `rust-migration` Quick push.
 
