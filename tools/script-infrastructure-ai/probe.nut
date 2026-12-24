@@ -591,6 +591,14 @@ function ProbeAll(who, free) {
 	}
 	ProbeVehicles(who + ".after");
 	ProbeLists(who + ".after");
+	ProbeCompanyApi(who);
+	if (who == "ai" || who == "gs.company") {
+		ProbeCompanyCommands(who + ".exec");
+	} else {
+		ProbeCompanyRefusals(who + ".exec", -1, 0, 0);
+		if (who == "gs.deity") ProbeMaxLoan(who + ".exec");
+	}
+	ProbeCompanyApi(who + ".after");
 	ProbeInfrastructure(who + ".after");
 	ProbeTiles(who + ".after");
 	Record(who, "done", ApiController.GetTick());
