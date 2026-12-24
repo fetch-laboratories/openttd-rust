@@ -17,7 +17,10 @@ from typing import Any, NotRequired
 from . import core
 
 AI_FOLDER = "script-infrastructure-ai"
-PROBE = "probe.nut"
+# The probe files both scripts get, beside their own `main.nut`: the shared helpers with the
+# infrastructure records, then one file per group of API classes. `main.nut` requires them and
+# calls each file's entry; the file's records go in `REQUIRED`.
+PROBES = ("probe.nut",)
 CONSOLE = ["start_ai MigrationInfra", "unpause"]
 # The per-tile sweeps need many opcodes; a larger budget and the fastest AI
 # speed finish them in fewer ticks than the default limits.
@@ -79,7 +82,8 @@ def install(scenario: dict[str, Any], run_dir: Path) -> None:
         for folder in (source / kind).iterdir():
             target = run_dir / kind / folder.name
             shutil.copytree(folder, target)
-            shutil.copy(source / PROBE, target / PROBE)
+            for probe in PROBES:
+                shutil.copy(source / probe, target / probe)
             if scenario.get("script_road_fatal"):
                 shutil.copy(source / "fatal.nut", target / "main.nut")
 
