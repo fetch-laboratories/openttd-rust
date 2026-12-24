@@ -75,7 +75,7 @@ public:
 	{
 		this->wp = Waypoint::Get(window_number);
 		if (wp->Record().string_id == STR_SV_STNAME_WAYPOINT) {
-			this->vt = HasBit(this->wp->waypoint_flags, WPF_ROAD) ? VEH_ROAD : VEH_TRAIN;
+			this->vt = HasBit(this->wp->Record().waypoint_flags, WPF_ROAD) ? VEH_ROAD : VEH_TRAIN;
 		} else {
 			this->vt = VEH_SHIP;
 		}

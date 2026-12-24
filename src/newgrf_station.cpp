@@ -94,21 +94,6 @@ const OpenTTDStationAssociationServices &GetStationAssociationServices() noexcep
 template class NewGRFClass<StationSpec, StationClassID, STAT_CLASS_MAX>;
 
 
-/**
- * Convert GoodsEntry status to the form required for NewGRF variables.
- * @return NewGRF representation of GoodsEntry state.
- */
-uint8_t GoodsEntry::ConvertState() const
-{
-	static_assert(to_underlying(GoodsEntry::State::EverAccepted) == 2);
-	static_assert(to_underlying(GoodsEntry::State::LastMonth) == 3);
-	static_assert(to_underlying(GoodsEntry::State::CurrentMonth) == 4);
-	static_assert(to_underlying(GoodsEntry::State::AcceptedBigtick) == 5);
-	return openttd_rust_goods_convert_state(this->status.base());
-}
-
-
-
 /* Station Resolver Functions */
 StationScopeResolver::StationScopeResolver(ResolverObject &ro, const StationSpec *statspec, BaseStation *st, TileIndex tile)
 	: ScopeResolver(ro), tile(state.tile), statspec(state.statspec), cargo_type(state.cargo_type), axis(state.axis)

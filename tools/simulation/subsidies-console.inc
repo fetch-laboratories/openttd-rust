@@ -47,7 +47,7 @@ static bool SubsidyScenario(std::span<std::string_view> args)
 	 * and lists industry j; town b and industry i lie outside it. */
 	Station *st = nullptr; Town *a = nullptr; Industry *j = nullptr;
 	for (Station *candidate : Station::Iterate()) {
-		if (st != nullptr || !HasBit(candidate->always_accepted, cargo) || candidate->industries_near.begin() == candidate->industries_near.end()) continue;
+		if (st != nullptr || !HasBit(FIXTURE_FIELD(candidate, always_accepted), cargo) || candidate->industries_near.begin() == candidate->industries_near.end()) continue;
 		BitmapTileIterator it(candidate->catchment_tiles);
 		for (TileIndex tile = it; tile != INVALID_TILE; tile = ++it) {
 			if (!IsTileType(tile, MP_HOUSE)) continue;

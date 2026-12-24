@@ -236,7 +236,7 @@ static Vehicle *BuildFixture(VehicleType type)
 	CompanyMoney(Company::Get(_current_company)) = Money(1000000000);
 	TileIndex tile = INVALID_TILE;
 	if (type == VEH_AIRCRAFT) {
-		for (Station *st : Station::Iterate()) if (FIXTURE_FIELD(st, owner) == _current_company && st->airport.GetNumHangars() != 0) { tile = st->airport.GetHangarTile(0); break; }
+		for (Station *st : Station::Iterate()) if (FIXTURE_FIELD(st, owner) == _current_company && FIXTURE_NUM_HANGARS(st) != 0) { tile = FIXTURE_HANGAR_TILE(st, 0); break; }
 	} else {
 		for (Depot *depot : FixtureDepots()) {
 			if (GetTileOwner(depot->xy) != _current_company) continue;
@@ -687,7 +687,7 @@ static void ResolverAircraft(Aircraft *v)
 {
 	const Station *st = GetTargetAirportIfValid(v);
 	if (st == nullptr) FixtureAbort(__LINE__);
-	const AirportFTAClass *airport = st->airport.GetFTA();
+	const AirportFTAClass *airport = FIXTURE_AIRPORT_SPEC(st)->fsm;
 #ifdef WITH_RUST
 	Backup<uint8_t> state(v->Record().aircraft->state), pos(v->Record().aircraft->pos);
 #else
