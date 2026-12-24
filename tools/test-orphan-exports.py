@@ -430,6 +430,7 @@ class OrphanTests(unittest.TestCase):
                 "TrackdirCrossesTrackdirs",
                 "TryReserveTrack",
                 "UnreserveTrack",
+                "UpdateLevelCrossing",
             ],
         )
         header = "".join(
