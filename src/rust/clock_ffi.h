@@ -5,7 +5,6 @@
 #include "clock_state.h"
 #include "clock_timer.h"
 #include "services_ffi.h"
-#include "company_ffi.h"
 #include "service_defaults.hpp"
 #include "../openttd.h"
 #include "../timer/timer_game_calendar.h"
