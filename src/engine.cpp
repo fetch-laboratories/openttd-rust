@@ -123,28 +123,7 @@ Money Engine::GetCost() const
  */
 uint Engine::GetDisplayMaxSpeed() const
 {
-	switch (this->Record().type) {
-		case VEH_TRAIN:
-			return GetEngineProperty(this->index, PROP_TRAIN_SPEED, this->VehInfo<RailVehicleInfo>().max_speed);
-
-		case VEH_ROAD: {
-			uint max_speed = GetEngineProperty(this->index, PROP_ROADVEH_SPEED, 0);
-			return (max_speed != 0) ? max_speed * 2 : this->VehInfo<RoadVehicleInfo>().max_speed / 2;
-		}
-
-		case VEH_SHIP:
-			return GetEngineProperty(this->index, PROP_SHIP_SPEED, this->VehInfo<ShipVehicleInfo>().max_speed) / 2;
-
-		case VEH_AIRCRAFT: {
-			uint max_speed = GetEngineProperty(this->index, PROP_AIRCRAFT_SPEED, 0);
-			if (max_speed != 0) {
-				return (max_speed * 128) / 10;
-			}
-			return this->VehInfo<AircraftVehicleInfo>().max_speed;
-		}
-
-		default: NOT_REACHED();
-	}
+	return openttd_rust_engine_display_max_speed(&GetRustEngineCapabilitiesServices(), RustEngine(this));
 }
 
 /**
@@ -155,15 +134,7 @@ uint Engine::GetDisplayMaxSpeed() const
  */
 uint Engine::GetPower() const
 {
-	/* Only trains and road vehicles have 'power'. */
-	switch (this->Record().type) {
-		case VEH_TRAIN:
-			return GetEngineProperty(this->index, PROP_TRAIN_POWER, this->VehInfo<RailVehicleInfo>().power);
-		case VEH_ROAD:
-			return GetEngineProperty(this->index, PROP_ROADVEH_POWER, this->VehInfo<RoadVehicleInfo>().power) * 10;
-
-		default: NOT_REACHED();
-	}
+	return openttd_rust_engine_power(&GetRustEngineCapabilitiesServices(), RustEngine(this));
 }
 
 /**
@@ -173,15 +144,7 @@ uint Engine::GetPower() const
  */
 uint Engine::GetDisplayWeight() const
 {
-	/* Only trains and road vehicles have 'weight'. */
-	switch (this->Record().type) {
-		case VEH_TRAIN:
-			return GetEngineProperty(this->index, PROP_TRAIN_WEIGHT, this->VehInfo<RailVehicleInfo>().weight) << (this->VehInfo<RailVehicleInfo>().railveh_type == RAILVEH_MULTIHEAD ? 1 : 0);
-		case VEH_ROAD:
-			return GetEngineProperty(this->index, PROP_ROADVEH_WEIGHT, this->VehInfo<RoadVehicleInfo>().weight) / 4;
-
-		default: NOT_REACHED();
-	}
+	return openttd_rust_engine_display_weight(&GetRustEngineCapabilitiesServices(), RustEngine(this));
 }
 
 /**
@@ -191,15 +154,7 @@ uint Engine::GetDisplayWeight() const
  */
 uint Engine::GetDisplayMaxTractiveEffort() const
 {
-	/* Only trains and road vehicles have 'tractive effort'. */
-	switch (this->Record().type) {
-		case VEH_TRAIN:
-			return (GROUND_ACCELERATION * this->GetDisplayWeight() * GetEngineProperty(this->index, PROP_TRAIN_TRACTIVE_EFFORT, this->VehInfo<RailVehicleInfo>().tractive_effort)) / 256;
-		case VEH_ROAD:
-			return (GROUND_ACCELERATION * this->GetDisplayWeight() * GetEngineProperty(this->index, PROP_ROADVEH_TRACTIVE_EFFORT, this->VehInfo<RoadVehicleInfo>().tractive_effort)) / 256;
-
-		default: NOT_REACHED();
-	}
+	return openttd_rust_engine_display_max_te(&GetRustEngineCapabilitiesServices(), RustEngine(this));
 }
 
 /**

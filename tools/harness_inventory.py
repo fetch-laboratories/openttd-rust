@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 
 import evidence_replacements as replacements
+import stacked_base
 import vcs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -418,7 +419,7 @@ def main() -> int:
         help="record additions, retaining archived evidence and case lines",
     )
     args = parser.parse_args()
-    args.base_ref = vcs.merge_base(args.base_ref, run=git, announce=True)
+    args.base_ref = stacked_base.gate_base(args.base_ref, run=git, announce=True)
     tree, unread = tree_inventory()
     recorded = load((ROOT / INVENTORY).read_text())
     if args.write:

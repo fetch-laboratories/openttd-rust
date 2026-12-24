@@ -2,6 +2,8 @@
 /** @file train.cpp Train reservation assertion policy and speed limit branches not observable in semantic saves. */
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
+#include "../bridge.h"
+#include "../core/backup_type.hpp"
 #include "../rust/train_ffi.h"
 #include "../rust/ground_vehicle_ffi.h"
 #include "../rust/shared_services_table.h"
@@ -58,10 +60,10 @@ TEST_CASE("Train speed - depot break and wormhole limits")
 	OpenTTDSettingAddresses settings{};
 	settings.train_acceleration_model = &acceleration;
 	map.shared.settings = &settings;
-	map.shared.bridge_speed = [](uint32_t tile) noexcept -> uint16_t {
-		CHECK(tile == 23);
-		return 90;
-	};
+	/* A bridge head of type 9 (m6 bits 2..5), whose specification holds the speed. */
+	map.Tile(23, MP_TUNNELBRIDGE, 1 << 7);
+	map.tiles.extended[23].m6 = 9 << 2;
+	AutoRestoreBackup bridge_speed(_bridge[9].speed, uint16_t{90});
 	struct Case { TrackBits track; uint8_t status; int speed; };
 	for (uint64_t model : {0, 1}) {
 		acceleration = static_cast<uint8_t>(model);

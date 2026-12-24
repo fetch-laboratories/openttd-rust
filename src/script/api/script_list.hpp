@@ -32,12 +32,13 @@ public:
 	static const bool SORT_DESCENDING = false;
 
 private:
+	friend class ScriptEngine; ///< GetAllRailTypes fills the list it creates.
+	friend class ScriptIndustryType; ///< GetProducedCargo and GetAcceptedCargo fill the lists they create.
 	std::unique_ptr<OpenTTDScriptList, decltype(&openttd_rust_list_destroy)> owner; ///< Rust storage/order/live cursor.
 
 protected:
 	/** Borrow storage for a synchronous derived-class reducer; never retain in Rust. */
 	OpenTTDScriptList *GetRustListOwner() const { return this->owner.get(); }
-	friend class ScriptIndustryType; // Fills the cargo lists it returns.
 	/** Own actual host scopes; Rust supplies every VM/control decision. */
 	class VMControl {
 		HSQUIRRELVM vm;

@@ -1321,13 +1321,13 @@ def change_info_observations(log: list[str], phases: tuple[str, ...]) -> list[st
 
 
 # Lines of each kind Action0Records prints per phase: a config and a file line per fixture
-# file, bridges 0 to 4, cargoes 58 to 63, two currencies, two objects, five badges, the
+# file, every bridge, cargoes 58 to 63, two currencies, two objects, five badges, the
 # overwritten original sound, the last price, whose multiplier A0GL sets, A0CA's two
 # published canal features and A0ST's two sounds.
 ACT0_KINDS = {
     "config": 26,
     "file": 26,
-    "bridge": 5,
+    "bridge": 13,
     "cargo": 6,
     "currency": 2,
     "object": 2,
@@ -1372,6 +1372,10 @@ def act0_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
                 raise RuntimeError(
                     f"file-loaded Action 0 observation missing: {phase} {kind}"
                 )
+    # The run that loads the files also resets them once, to every bridge's defaults.
+    resets = [line for line in lines if line.startswith("LOADING act0 reset bridge ")]
+    if len(resets) != (ACT0_KINDS["bridge"] if "first" in phases else 0):
+        raise RuntimeError("file-loaded Action 0 observation missing: reset bridge")
     return lines
 
 

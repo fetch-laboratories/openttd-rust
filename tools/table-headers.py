@@ -27,6 +27,7 @@ passes, and so does a table header's growth.
 """
 
 import argparse
+import functools
 import os
 import re
 import subprocess
@@ -35,6 +36,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
+import stacked_base
 import vcs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -402,7 +404,8 @@ def revision_headers(
 
 
 def merge_base(root: Path, base_ref: str, announce: bool = True) -> str:
-    return vcs.merge_base(base_ref, run=lambda *a: git(root, *a), announce=announce)
+    run = functools.partial(git, root)
+    return stacked_base.gate_base(base_ref, run=run, announce=announce)
 
 
 def table_growth_hits(root: Path, base_ref: str) -> list[str]:

@@ -68,10 +68,13 @@ import tarfile
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, partial
 from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Protocol
+
+import stacked_base
+import vcs
 
 ROOT = Path(__file__).resolve().parents[1]
 RUST = "rust/openttd-kernels/src"
@@ -1142,9 +1145,7 @@ def gate(base_ref: str, head: str) -> int:
     class only growth fails, so renaming or moving an occurrence passes, and a
     file new since the base is compared with empty text (#1221).
     """
-    base = subprocess.check_output(
-        ["git", "merge-base", base_ref, head], cwd=ROOT, text=True
-    ).strip()
+    base = stacked_base.gate_base(base_ref, head, run=partial(vcs.git, cwd=ROOT))
     files = crate_files(head)
     renames = renamed_from(base, head)
     head_paths = set(files) | {

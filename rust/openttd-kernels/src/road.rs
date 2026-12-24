@@ -3180,7 +3180,7 @@ fn get_current_max_speed<'w, 'a: 'w>(
     world: impl Fn() -> &'w World<'a>,
     v: Part,
 ) -> i32 {
-    // The bridge bindings in the loop only read the bridge spec; the cache stays this part's.
+    // The loop only reads the map and the bridge spec; the cache stays this part's.
     let gcache = v.v.gcache();
     let cached_max_track_speed = || i32::from(gcache.cached_max_track_speed());
     let mut max_speed = cached_max_track_speed();
@@ -3204,7 +3204,7 @@ fn get_current_max_speed<'w, 'a: 'w>(
             && !u.v.vehstatus().test(VehState::Hidden)
         {
             let bridge_type = world().get_bridge_type(u.v.tile());
-            let speed = service!(crate::movement::table(ss).tunnel_bridge().speed)(bridge_type);
+            let speed = crate::bridge::get_bridge_spec(bridge_type).speed();
             max_speed = max_speed.min(i32::from(speed) * 2);
         }
         part = u.next();

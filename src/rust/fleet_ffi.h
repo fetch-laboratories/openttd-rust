@@ -47,7 +47,6 @@ extern "C" {
 FleetRenewFields *openttd_rust_fleet_renew_create();
 void openttd_rust_fleet_renew_destroy(FleetRenewFields *);
 RustPoolCore *openttd_rust_group_pool();
-uint16_t openttd_rust_fleet_engine_count(const GroupStatistics *, uint16_t);
 const GroupStatistics *openttd_rust_fleet_statistics_get(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
 void openttd_rust_fleet_update_children();
 void openttd_rust_fleet_count_vehicle(const OpenTTDFleetGroupServices *, OpenTTDVehicle *, int32_t);

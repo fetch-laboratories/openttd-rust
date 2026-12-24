@@ -235,7 +235,6 @@ add_files(
     script_date.cpp
     script_depotlist.cpp
     script_engine.cpp
-    script_enginelist.cpp
     script_error.cpp
     script_event.cpp
     script_event_types.cpp

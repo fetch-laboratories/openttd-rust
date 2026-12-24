@@ -53,7 +53,7 @@ pub(crate) fn bridge_change_info(
     }
 
     for id in first..last {
-        let bridge = bridge_spec(grffile.shared(), id);
+        let bridge = bridge_spec(id);
 
         match prop {
             // Year of availability
@@ -158,7 +158,7 @@ pub(crate) fn bridge_change_info(
 
 /// Property 0x0D of `BridgeChangeInfo`: bridge sprite tables.
 fn bridge_sprite_tables(
-    bridge: BridgeSpecRef<'_>,
+    bridge: BridgeSpecRef,
     buf: &mut ByteReader,
 ) -> Result<(), OTTDByteReaderSignal> {
     let num_bridge_pieces = usize::from(BridgePieces::NUM_BRIDGE_PIECES.to_underlying());
@@ -214,7 +214,7 @@ fn bridge_sprite_tables(
 /// table entry.
 #[allow(
     unsafe_code,
-    reason = "stores to the live sprite table entry the bridge slot returned"
+    reason = "stores to the live sprite table entry its accessor returned"
 )]
 fn store_sprite(entry: *mut PalSpriteID, image: SpriteID, pal: PaletteID) {
     // SAFETY: The module's contract: `entry` is a live entry of the table, which nothing

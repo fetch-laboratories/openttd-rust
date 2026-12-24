@@ -21,7 +21,7 @@ AI_FOLDER = "script-infrastructure-ai"
 # The probe files both scripts get, beside their own `main.nut`: the shared helpers with the
 # infrastructure records, then one file per group of API classes. `main.nut` requires them and
 # calls each file's entry; the file's records go in `REQUIRED`.
-PROBES = ("probe.nut", "towns.nut", "industries.nut")
+PROBES = ("probe.nut", "engines.nut", "towns.nut", "industries.nut")
 CONSOLE = ["start_ai MigrationInfra", "unpause"]
 # The per-tile sweeps need many opcodes; a larger budget and the fastest AI
 # speed finish them in fewer ticks than the default limits.
@@ -176,6 +176,13 @@ REQUIRED = (
     "{who}.exec cmd.grf-default ",
     "{who}.exec grf-default-site ",
     "{who}.exec bridge-road-site ",
+    # The engine API (#1345): the first and last swept IDs and each engine list.
+    "{who} engine -1 ",
+    "{who} engine 256 ",
+    "{who} engine.list 0 ",
+    "{who} engine.list 1 ",
+    "{who} engine.list 2 ",
+    "{who} engine.list 3 ",
     # towns.nut and industries.nut: the getters of each role.
     "{who} town.state ",
     "{who} town.cargo ",
@@ -187,6 +194,24 @@ REQUIRED = (
     "{who} industry.tiles ",
     "{who} industrytype.resolve ",
     "{who} subsidies ",
+)
+# What a deity's control of company 0's engine shows: the engine is buildable, then lost, then
+# buildable again, and each refused call leaves its error.
+ENGINE_CONTROL = (
+    re.compile(r"gs\.deity\.exec engine-seen\.before \d+ 11 "),
+    re.compile(r"gs\.deity\.exec cmd\.engine-disable 1 "),
+    re.compile(r"gs\.deity\.exec engine-seen\.disabled 00 "),
+    re.compile(r"gs\.deity\.exec cmd\.engine-enable 1 "),
+    re.compile(r"gs\.deity\.exec engine-seen\.enabled 11 "),
+    re.compile(
+        r"gs\.deity\.exec cmd\.engine-disable-invalid 0 err=ERR_PRECONDITION_FAILED "
+    ),
+    re.compile(
+        r"gs\.deity\.exec cmd\.engine-enable-company 14 0 err=ERR_PRECONDITION_FAILED "
+    ),
+    re.compile(
+        r"gs\.company\.exec cmd\.engine-disable 0 err=ERR_PRECONDITION_INVALID_COMPANY "
+    ),
 )
 # The town, industry and subsidy commands of the GameScript that must have succeeded, by mode;
 # each is followed by its town's or industry's getters.
@@ -222,6 +247,11 @@ def missing(records: list[str]) -> list[str]:
         for who in WHO
         for prefix in REQUIRED
         if not any(r.startswith(prefix.format(who=who)) for r in records)
+    ]
+    problems += [
+        pattern.pattern
+        for pattern in ENGINE_CONTROL
+        if not any(pattern.match(r) for r in records)
     ]
     problems += [
         problem for who in ("ai", "gs.company") for problem in company(records, who)

@@ -43,7 +43,7 @@
 #include "rust/station_command_ffi.h"
 #include "rust/water_command_ffi.h"
 #include "rust/tunnelbridge_command_ffi.h"
-#include "bridge_type.h"
+#include "bridge.h"
 #include "rust/rail_yapf_ffi.h"
 #include "rust/road_command_ffi.h"
 #include "rust/script_list_ffi.h"

@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from typing import Any, TypedDict, cast
@@ -1500,13 +1500,22 @@ class QueueWaitTests(unittest.TestCase):
     ]
 
     def run_main(
-        self, states: list[dict[str, Any]], *extra: str, argv: list[str] | None = None
+        self,
+        states: list[dict[str, Any]],
+        *extra: str,
+        argv: list[str] | None = None,
+        below: Sequence[int] = (),
     ) -> tuple[int, str, list[tuple[str, ...]]]:
+        """`below` names the PRs it stacks on, whose states follow its own."""
         answers = iter(states)
         calls: list[tuple[str, ...]] = []
 
         def answer(*args: str) -> str:
+            if args[1].endswith("pulls/170"):
+                return json.dumps({"node_id": "PR_170"})
             calls.append(args)
+            if f"query={ci.DEQUEUE}" in args or args[:2] == ("run", "cancel"):
+                return ""
             if args[:2] == ("api", "graphql"):
                 return json.dumps(
                     {"data": {"repository": {"pullRequest": next(answers)}}}
@@ -1525,6 +1534,7 @@ class QueueWaitTests(unittest.TestCase):
         argv = argv or ["ci.py", "queue-wait", "170", "--repo", "example/fork", *extra]
         with (
             patch.object(ci, "gh", side_effect=answer),
+            patch.object(ci, "stacked_on", return_value=(list(below), set())),
             patch.object(ci.time, "monotonic", side_effect=lambda: next(clock)),
             patch.object(ci.time, "sleep") as sleep,
             patch("sys.argv", argv),
@@ -1534,6 +1544,26 @@ class QueueWaitTests(unittest.TestCase):
         output = "\n".join(str(call.args[0]) for call in printed.call_args_list)
         self.assertTrue(all(call.args[0] <= 15 for call in sleep.call_args_list))
         return code, output, calls
+
+    def test_a_pr_leaves_the_queue_once_the_one_below_it_has(self) -> None:
+        run = {**self.RUNS["workflow_runs"][0], "status": "in_progress"}
+        running = {"workflow_runs": [run]}
+        with patch.object(self, "RUNS", running):
+            code, output, calls = self.run_main(
+                [self.QUEUED, self.REMOVED, self.QUEUED, self.REMOVED], below=[169]
+            )
+        self.assertEqual(code, 3)
+        self.assertIn("#169, which it stacks on, left without merging", output)
+        self.assertEqual(sum(f"query={ci.DEQUEUE}" in call for call in calls), 1)
+        self.assertEqual(calls[-1][:3], ("run", "cancel", "7"))
+
+    def test_a_lower_pr_read_once_as_out_of_the_queue_may_be_merging(self) -> None:
+        code, _, calls = self.run_main(
+            [self.QUEUED, self.REMOVED, self.QUEUED, self.MERGED, self.MERGED],
+            below=[169],
+        )
+        self.assertEqual(code, 0)
+        self.assertFalse(any(f"query={ci.DEQUEUE}" in call for call in calls))
 
     def test_merged_prints_merge_commit(self) -> None:
         code, output, calls = self.run_main([self.QUEUED, self.QUEUED, self.MERGED])

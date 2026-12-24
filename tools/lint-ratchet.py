@@ -20,7 +20,7 @@ from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 
-import vcs
+import stacked_base
 from baseline_ratchet import debt_errors, exceeds
 from cleanup_contract import (
     ACCEPTED,
@@ -485,7 +485,7 @@ def debt_lints(revision: str) -> frozenset[str] | None:
 
 def merge_base(base_ref: str) -> str:
     """The base the change started from, not a base tip that moved since."""
-    return vcs.merge_base(base_ref, run=git)
+    return stacked_base.gate_base(base_ref, run=git)
 
 
 def check(
