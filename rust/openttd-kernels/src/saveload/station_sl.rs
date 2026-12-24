@@ -1102,8 +1102,8 @@ fn convert_waiting_acceptance(services: &OpenTTDSaveLoadServices, ge: *mut Goods
     });
     // SAFETY: The live entry's list, and a new packet that no list holds.
     unsafe {
-        StationCargoList::append(GoodsEntry::get_or_create_cargo(ge), cp, StationID::Invalid)
-    };
+        StationCargoList::append(GoodsEntry::get_or_create_cargo(ge), cp, StationID::Invalid);
+    }
     status.set(goods_entry::State::Rating);
     set_goods_status(ge, status);
 }
