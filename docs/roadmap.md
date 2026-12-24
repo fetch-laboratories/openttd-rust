@@ -71,7 +71,7 @@ Root's first actions:
 1. Follow the [resume checkpoint](#resume-checkpoint) under the implementer limit the user gives the session: build speed (#1350) has merged. Start planners for the ready-to-plan entries at once; they hold no implementer slot ([slots](team.md#slots)).
 2. Finish phase 2's pools and map; its exit runs the all-member deep check ([deep checks](deep-checks.md#policy)).
 3. Enforce #736 retirement in every phase-2 pool brief (#656, #634, #635, #907, #565): retire each pool's console probes, Catch2 tests and phase-3 `*-fixture.hpp` headers inside the pool port. Add no fixture header for a moved record; extend an existing one.
-4. Plan phase 4 when its [trigger](planning.md#goal-and-phases) fires. It has not: six unstarted items of phases 2 and 4 wait on no open PR.
+4. Phase 4 is planned ([#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393)); dispatch its owners in the order given there as phase 2's owners leave slots free.
 
 ## Ready queue
 
