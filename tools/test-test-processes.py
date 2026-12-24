@@ -215,6 +215,14 @@ class TestProcessesTests(unittest.TestCase):
                 self.assertEqual(len({run["pid"] for run in runs}), 3)
                 self.assertIn("each in a process of its own", shown)
 
+    def test_a_skip_named_like_an_option_keeps_a_process_a_test(self) -> None:
+        tests = {"a::one": "ok", "a::two": "ok", "a::--help": "ok"}
+        code, shown, calls = self.run_runner(tests, "--skip", "--help")
+        self.assertEqual(code, 0, shown)
+        self.assertEqual(
+            sorted(run["args"][1] for run in self.runs(calls)), ["a::one", "a::two"]
+        )
+
     def test_an_unknown_argument_is_refused_unless_asked_for_in_process(self) -> None:
         tests = {"a::one": "ok", "a::two": "ok"}
         code, shown, calls = self.run_runner(tests, "--format", "json")

@@ -360,11 +360,11 @@ def main(argv: Sequence[str]) -> int:
         print("usage: test_processes.py BINARY [ARGUMENTS...]", file=sys.stderr)
         return 2
     binary, args = argv[0], list(argv[1:])
-    if not is_test_binary(binary) or NO_TESTS & set(args):
+    if not is_test_binary(binary):
         return unchanged([binary, *args])
-    found = plan(args)
+    found = plan(args)  # Reads `--skip --help` as a skip, not as --help.
     if found is None:
-        if os.environ.get(IN_PROCESS) == "1":
+        if NO_TESTS & set(args) or os.environ.get(IN_PROCESS) == "1":
             return unchanged([binary, *args])
         print(
             f"test_processes.py: an argument in {args} is not known here, and "
