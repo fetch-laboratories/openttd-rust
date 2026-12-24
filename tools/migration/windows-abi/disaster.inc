@@ -143,6 +143,9 @@ static void Disasters()
 		openttd_rust_clock_disaster_daily(&services, nullptr);
 		CHECK(probe.draws == 2 && probe.deletes == 1 && probe.viewports == 1);
 	}
+	/* The later probes start from an empty town pool. */
+	coal_mine->town = nullptr;
+	openttd_rust_pool_clean(openttd_rust_town_pool());
 	_disaster_probe = nullptr;
 	std::printf("disaster_private_counter_direct_rng_delete_rotor_subsidence_capacity passed\n");
 }
