@@ -164,16 +164,16 @@ impl Engine<'_> {
             .tile_add_xy(tile, x, y)
     }
     fn tile_type(&self, tile: TileIndex) -> TileType {
-        crate::map_func::World::new(self.s.shared()).kind(tile)
+        self.world.kind(tile)
     }
     fn tile_height(&self, tile: TileIndex) -> u32 {
         crate::tile_map::tile_height_in(&self.world, tile)
     }
     fn tile_slope(&self, tile: TileIndex) -> Slope {
-        crate::map_func::World::new(self.s.shared()).tile_slope(tile)
+        self.world.tile_slope(tile)
     }
     fn tropic_zone(&self, tile: TileIndex) -> TropicZone {
-        crate::map_func::World::new(self.s.shared())
+        self.world
             .asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
     }
     fn editor(&self) -> bool {
@@ -196,7 +196,7 @@ impl Engine<'_> {
         if map.size_y > 256 {
             maxdist_y = maxdist_y.wrapping_mul(map.size_y / 256);
         }
-        let world = crate::map_func::World::new(self.s.shared());
+        let world = &self.world;
         let distance = |dir| world.distance_from_edge_dir(tile, dir);
         distance(DiagDirection::DIAGDIR_NE) < maxdist_x
             || distance(DiagDirection::DIAGDIR_NW) < maxdist_y
@@ -214,7 +214,7 @@ impl Engine<'_> {
             // the arctic climate.
             CheckProc::CHECK_FOREST => {
                 if self.arctic()
-                    && crate::map_func::World::new(shared).tile_z(tile)
+                    && self.world.tile_z(tile)
                         < i32::from(crate::snow_line::highest_snow_line(shared)) + 2
                 {
                     return self.fail(STR_ERROR_FOREST_CAN_ONLY_BE_PLANTED);
@@ -235,9 +235,7 @@ impl Engine<'_> {
             // `CheckNewIndustry_Farm`: industry should be below the snow line in the arctic.
             CheckProc::CHECK_FARM => {
                 if self.arctic()
-                    && crate::map_func::World::new(shared)
-                        .tile_z(tile)
-                        .wrapping_add(2)
+                    && self.world.tile_z(tile).wrapping_add(2)
                         >= i32::from(crate::snow_line::highest_snow_line(shared))
                 {
                     return self.fail(STR_ERROR_SITE_UNSUITABLE);
@@ -260,7 +258,7 @@ impl Engine<'_> {
                 return self.fail(STR_ERROR_CAN_ONLY_BE_BUILT_IN_RAINFOREST);
             }
             // `CheckNewIndustry_BubbleGen`: industry should be in low land.
-            CheckProc::CHECK_BUBBLEGEN if crate::map_func::World::new(shared).tile_z(tile) > 4 => {
+            CheckProc::CHECK_BUBBLEGEN if self.world.tile_z(tile) > 4 => {
                 return self.fail(STR_ERROR_CAN_ONLY_BE_BUILT_IN_LOW_AREAS);
             }
             // `CheckNewIndustry_OilRig`: industries at sea should be positioned near the
@@ -362,14 +360,14 @@ impl Engine<'_> {
     ) -> bool {
         let ind_behav =
             IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour });
-        let shared = self.s.shared();
+        // SAFETY: The caller's layout is live for the check.
         for n in 0..unsafe { (*layout).len() } {
             let it = super::layout_tile(layout, n);
             let gfx = crate::industrytype::get_translated_industry_tile_id(IndustryGfx::from_base(
                 it.gfx,
             ));
             let cur_tile = self.tile_add_wrap(tile, i32::from(it.x), i32::from(it.y));
-            let world = crate::map_func::World::new(shared);
+            let world = &self.world;
             if !world.is_valid_tile(cur_tile) {
                 return self.fail(STR_ERROR_SITE_UNSUITABLE);
             }
@@ -454,13 +452,14 @@ impl Engine<'_> {
     ) -> bool {
         let mut refused_slope = false;
         let mut custom_shape = false;
+        // SAFETY: The caller's layout is live for the check.
         for n in 0..unsafe { (*layout).len() } {
             let it = super::layout_tile(layout, n);
             let gfx = crate::industrytype::get_translated_industry_tile_id(IndustryGfx::from_base(
                 it.gfx,
             ));
             let cur_tile = self.tile_add_wrap(candidate.tile, i32::from(it.x), i32::from(it.y));
-            let world = crate::map_func::World::new(self.s.shared());
+            let world = &self.world;
             native_assert!(world.assertions() => world.is_valid_tile(cur_tile)); // checked before in CheckIfIndustryTilesAreFree
 
             if gfx != IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
@@ -563,6 +562,7 @@ impl Engine<'_> {
     ) -> bool {
         let (mut max_x, mut max_y) = (0_i32, 0_i32);
         // Finds dimensions of largest variant of this industry.
+        // SAFETY: The caller's layout is live for the check.
         for n in 0..unsafe { (*layout).len() } {
             let it = super::layout_tile(layout, n);
             // Watercheck tiles don't count for footprint size.
@@ -1045,7 +1045,7 @@ pub(crate) unsafe fn cmd_build_industry(
                 for _ in 0..5000 {
                     // We should not have more than one Random() in a function call because
                     // parameter evaluation order is not guaranteed in the c++ standard.
-                    let world = crate::map_func::World::new(e.s.shared());
+                    let world = &e.world;
                     let tile = world
                         .dimensions
                         .random_tile_seed(world.size_y(), e.s.shared().random());

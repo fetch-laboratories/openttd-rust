@@ -782,6 +782,7 @@ pub(crate) unsafe fn clear_tile_industry(
             && (IndustryBehaviours::from_base(unsafe { (*indspec).behaviour })
                 .test(IndustryBehaviour::BuiltOnWater)
                 || has_bit(
+                    // SAFETY: A tile spec is a live record of the process-lifetime table.
                     unsafe {
                         (*get_industry_tile_spec(world.get_industry_gfx(tile))).slopes_refused
                     },
@@ -901,6 +902,7 @@ pub(crate) unsafe fn terraform_tile_industry(
             let gfx = world.get_industry_gfx(tile);
             let itspec: *const IndustryTileSpec = get_industry_tile_spec(gfx);
             // Call callback 3C 'disable autosloping for industry tiles'.
+            // SAFETY: A tile spec is a live record of the process-lifetime table.
             let allow = if unsafe {
                 IndustryTileCallbackMasks::from_base((*itspec).callback_mask)
                     .test(IndustryTileCallbackMask::Autoslope)

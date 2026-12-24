@@ -80,7 +80,7 @@ fn record(entry: [u32; 4]) {
     with(|w| w.trace.push((entry, fields)));
 }
 /// Run `f` on the installed map.
-#[allow(unsafe_code, reason = "the fixture's leaked shared table")]
+#[expect(unsafe_code, reason = "the fixture's leaked shared table")]
 fn with_map<R>(f: impl FnOnce(&crate::map_func::World<'_>) -> R) -> R {
     // SAFETY: `tables` stored a leaked table before any case runs.
     f(&crate::map_func::World::new(unsafe {
