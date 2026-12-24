@@ -10,6 +10,7 @@ static TREE: GameState<Kdtree<TownID>> = GameState::new(Kdtree::new());
 
 /// Kd-tree coordinate of a town: `TileX` or `TileY` of its `xy`.
 fn coordinate(map: crate::map_func::Map, id: TownID, dim: usize) -> u16 {
+    // SAFETY: The kd-tree holds only live town IDs; one field-sized load.
     let tile = unsafe { super::position(TOWN_POOL.get(id)) };
     if dim == 0 {
         map.tile_x(tile) as u16
@@ -63,6 +64,7 @@ pub(crate) fn is_close_to_town(s: &Services, tile: TileIndex, dist: u32) -> bool
     }
     let map = s.map();
     let t = find_nearest(map, tile);
+    // SAFETY: As in `calc_closest_town_from_tile_in`.
     let xy = unsafe { super::position(TOWN_POOL.get(t)) };
     map.distance_manhattan(tile, xy) < dist
 }
@@ -87,8 +89,8 @@ fn calc_closest_town_from_tile_in(
         return ptr::null();
     }
     let tid = find_nearest(map, tile);
-    // SAFETY: The kd-tree holds only live town IDs, so the owner record is live.
     let town = TOWN_POOL.get(tid);
+    // SAFETY: The kd-tree holds only live town IDs; one field-sized load.
     let xy = unsafe { super::position(town) };
     if map.distance_manhattan(tile, xy) < threshold {
         town
@@ -146,6 +148,7 @@ pub(crate) fn get_random_town(s: &Services) -> *mut Town {
     if TOWN_POOL.num_items() == 0 {
         return ptr::null_mut();
     }
+    // The iterator yields valid towns only.
     let num = s.random_range(u32::from(TOWN_POOL.num_items() as u16));
     TOWN_POOL
         .iter()

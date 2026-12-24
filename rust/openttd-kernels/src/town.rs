@@ -802,7 +802,7 @@ pub unsafe extern "C" fn openttd_rust_town_authority_station(
 /// `CheckforTownRating`: does the town authority allow the (destructive) action of the
 /// current company? A null town always allows it.
 /// # Safety
-/// `town` is null or a live shell; `result` is live native result storage.
+/// `town` is null or a live town; `result` is live native result storage.
 pub(crate) unsafe fn check_for_town_rating(
     s: &Services,
     c: &crate::services::CommandCostServices,

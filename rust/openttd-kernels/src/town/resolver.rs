@@ -467,7 +467,7 @@ pub(crate) unsafe fn town_store_psa(
     let psa = PersistentStorageRef::new(storage, grfid, GrfSpecFeature::GSF_FAKE_TOWNS, xy);
     psa.store_value(pos, value);
     // SAFETY: The scope's live town, to whose list no reference is held.
-    unsafe { (&mut (*scope.town).psa_list).push(psa.shell()) };
+    unsafe { (*scope.town).psa_list.push(psa.shell()) };
 }
 /// `GetHouseRandomTriggers`.
 pub(super) fn get_house_random_triggers(s: &ResolverServices, t: TileIndex) -> HouseRandomTriggers {
