@@ -78,11 +78,8 @@ pub const RATING_ROAD_NEEDED_PERMISSIVE: i32 = RATING_MINIMUM;
 pub struct TownID(u16);
 crate::strong_typedef_type::impl_base!(TownID, u16);
 
-/// Opaque native `Town`; valid only while its native pool shell lives.
-#[repr(C)]
-pub struct TownHandle {
-    _private: [u8; 0],
-}
+/// `Town`, under the name of its former opaque handle, until #635 PR 4 renames it.
+pub type TownHandle = crate::town::Town;
 
 #[allow(
     non_upper_case_globals,
@@ -229,4 +226,29 @@ impl TownCargoGenMode {
     pub const TCGM_BITCOUNT: Self = Self(1);
     /// End of cargo generation modes.
     pub const TCGM_END: Self = Self(2);
+}
+
+/// `TransportedCargoStat<uint16_t>`: store the maximum and actually transported cargo amount for
+/// the current and the last month.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TransportedCargoStat {
+    /// Maximum amount last month
+    pub old_max: u16,
+    /// Maximum amount this month
+    pub new_max: u16,
+    /// Actually transported last month
+    pub old_act: u16,
+    /// Actually transported this month
+    pub new_act: u16,
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "TransportedCargoStat<uint16_t>" ["town"] => TransportedCargoStat {
+        old_max,
+        new_max,
+        old_act,
+        new_act,
+    };
 }

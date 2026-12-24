@@ -90,7 +90,7 @@ crate::abi::shared_records! {
         pub index: IndustryID => "IndustryID",
         /// Location of the industry
         pub location: TileArea => "TileArea",
-        /// Nearest town: its native shell. While a save loads it holds the reference number
+        /// Nearest town. While a save loads it holds the reference number
         /// until pointer fixing.
         pub town: *mut TownHandle => "Town *",
         /// Associated neutral station, or the reference number as `town`.

@@ -557,6 +557,7 @@ add_files(
     toolbar_gui.cpp
     toolbar_gui.h
     town.h
+    town_cache_snapshot.h
     town_cmd.cpp
     town_cmd.h
     town_gui.cpp

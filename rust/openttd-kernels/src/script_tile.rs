@@ -745,15 +745,12 @@ pub(crate) fn get_cargo_production(
 }
 
 /// `t->index` of a town `ClosestTownFromTile` returned, or `TownID::Invalid()`.
-#[expect(unsafe_code, reason = "the process-lifetime station command table")]
-fn town_index(shared: &crate::services::Services, town: *const TownHandle) -> TownID {
+fn town_index(town: *const TownHandle) -> TownID {
     if town.is_null() {
-        return TownID::Invalid;
+        TownID::Invalid
+    } else {
+        crate::town::index(town)
     }
-
-    // SAFETY: The station command table and its authority table live for the process.
-    let authority = unsafe { &*(*(shared.station_commands)()).authority };
-    authority.index(town)
 }
 
 /// `ScriptTile::GetTownAuthority`: find out which town has the local authority of a tile.
@@ -767,7 +764,7 @@ pub(crate) fn get_town_authority(w: &World<'_>, tile: TileIndex) -> TownID {
         tile,
         u32::from(crate::town::authority_distance(w.shared)),
     );
-    town_index(w.shared, town)
+    town_index(town)
 }
 
 /// `ScriptTile::GetClosestTown`: find the town that is closest to a tile.
@@ -777,7 +774,7 @@ pub(crate) fn get_closest_town(w: &World<'_>, tile: TileIndex) -> TownID {
     }
 
     let town = crate::town::spatial::closest_town_from_tile_in(w, tile, u32::MAX);
-    town_index(w.shared, town)
+    town_index(town)
 }
 
 // The exports below are the native `ScriptTile` facade's shims: each builds the entry's

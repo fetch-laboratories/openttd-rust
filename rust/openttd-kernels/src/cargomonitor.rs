@@ -273,14 +273,12 @@ fn add_amount(map: &GameState<CargoMonitorMap>, num: CargoMonitorID, amount: u32
 /// `AddCargoDelivery`: cargo was delivered to its final destination, update the pickup and
 /// delivery maps. `cargo_type` is the type of cargo, `company` the company delivering it,
 /// `amount` the amount of cargo delivered, `src` its source, `st` the station where the cargo
-/// is delivered to and `dest` the industry index where the cargo is delivered to. `s` reads the
-/// station's town.
+/// is delivered to and `dest` the industry index where the cargo is delivered to.
 #[allow(
     unsafe_code,
     reason = "walks the live station's nearby industries and reads its town"
 )]
 pub(crate) fn add_cargo_delivery(
-    s: &crate::cargo_payment::Services,
     cargo_type: CargoType,
     company: CompanyID,
     amount: u32,
@@ -311,9 +309,7 @@ pub(crate) fn add_cargo_delivery(
      * Note that delivery in the right area is sufficient to prevent trouble with neighbouring industries or houses. */
 
     /* Town delivery. */
-    // SAFETY: The payment table names the immutable process-lifetime resolver table.
-    let town =
-        crate::industry::resolver::index(base_station_base::town(st), unsafe { &*s.resolver });
+    let town = crate::town::index(base_station_base::town(st));
     let num = encode_cargo_town_monitor(company, cargo_type, town);
     add_amount(&CARGO_DELIVERIES, num, amount);
 

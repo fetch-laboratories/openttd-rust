@@ -84,7 +84,7 @@ struct SubsidyListWindow : Window {
 		TileIndex xy;
 		switch (s->src.type) {
 			case SourceType::Industry: xy = _industry_pool.Get(s->src.ToIndustryID().base())->location.tile; break;
-			case SourceType::Town:     xy =     Town::Get(s->src.ToTownID())->xy; break;
+			case SourceType::Town:     xy =     _town_pool.Get(s->src.ToTownID().base())->xy; break;
 			default: NOT_REACHED();
 		}
 
@@ -94,7 +94,7 @@ struct SubsidyListWindow : Window {
 			/* otherwise determine dst coordinate for subsidy and scroll to it */
 			switch (s->dst.type) {
 				case SourceType::Industry: xy = _industry_pool.Get(s->dst.ToIndustryID().base())->location.tile; break;
-				case SourceType::Town:     xy =     Town::Get(s->dst.ToTownID())->xy; break;
+				case SourceType::Town:     xy =     _town_pool.Get(s->dst.ToTownID().base())->xy; break;
 				default: NOT_REACHED();
 			}
 

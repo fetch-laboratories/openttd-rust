@@ -24,7 +24,6 @@
 #include "../debug.h"
 #include "../station_base.h"
 #include "../thread.h"
-#include "../town.h"
 #include "../network/network.h"
 #include "../window_func.h"
 #include "../strings_func.h"
@@ -271,8 +270,6 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.persistent_storage_get = &RustSaveReferenceGet<PersistentStorage>,
 	.persistent_storage_index = &RustSaveReferenceIndex<PersistentStorage>,
 	.schedule = &LinkGraphSchedule::services,
-	.town_get = &RustSaveReferenceGet<Town>,
-	.town_index = &RustSaveReferenceIndex<Town>,
 	.string_resize = [](void *ptr, size_t length, uint8_t **data) noexcept {
 		return SlNativeFrame([&] {
 			std::string &str = *static_cast<std::string *>(ptr);

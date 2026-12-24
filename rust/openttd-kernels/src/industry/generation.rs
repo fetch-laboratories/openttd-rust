@@ -359,9 +359,6 @@ mod tests {
     extern "C" fn town_index(_: u32) -> u16 {
         0
     }
-    extern "C" fn town_by_id(_: u32) -> *mut crate::town_type::TownHandle {
-        ptr::dangling_mut()
-    }
     extern "C" fn catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
     }
@@ -456,8 +453,6 @@ mod tests {
             translated_gfx: crate::test_tables::unreachable1,
         });
         let transaction = crate::test_kit::leak(TransactionServices {
-            population: crate::test_tables::unreachable1,
-            town_position: crate::test_tables::unreachable1,
             edge_distance: crate::test_tables::unreachable2,
             set_company: crate::test_tables::unreachable1,
             ignore_restrictions: crate::test_tables::unreachable0,
@@ -509,7 +504,6 @@ mod tests {
             station_catchment: catchment,
             sprite_groups,
             town_index,
-            town_by_id,
             ..crate::services::fixture(ptr::null_mut(), zero_random)
         });
         CATCHMENT.set(crate::test_kit::leak(crate::station::CatchmentServices {
@@ -521,6 +515,8 @@ mod tests {
 
         OBSERVED_CREATION_TYPES.with_borrow_mut(Vec::clear);
         RESTORED_COMPANIES.with_borrow_mut(Vec::clear);
+        let towns = crate::town::record::fixture::TestTowns::new();
+        towns.add_at(0, |_| ());
         let _industries = crate::industry::record::fixture::TestIndustries::new();
         crate::window_func::testing::take();
         crate::news_func::testing::take();

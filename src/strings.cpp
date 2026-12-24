@@ -1708,16 +1708,16 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 				}
 
 				case SCC_TOWN_NAME: { // {TOWN}
-					const Town *t = Town::GetIfValid(args.GetNextParameter<TownID>());
+					const Town *t = _town_pool.GetIfValid(args.GetNextParameter<TownID>().base());
 					if (t == nullptr) break;
 
 					static bool use_cache = true;
 					if (use_cache) { // Use cached version if first call
 						AutoRestoreBackup cache_backup(use_cache, false);
-						builder += t->GetCachedName();
+						builder += GetTownCachedName(t);
 					} else if (!t->name.empty()) {
 						auto tmp_params = MakeParameters(
-							t->name.View()
+							RustBytesView(t->name)
 						);
 						GetStringWithArgs(builder, STR_JUST_RAW_STRING, tmp_params);
 					} else {

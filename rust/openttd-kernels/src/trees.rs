@@ -114,8 +114,6 @@ pub struct LoopSettings {
 pub struct TreeServices {
     pub add_count: extern "C" fn(u32, i32),
     pub add_growth: extern "C" fn(u32, i32),
-    /// The magic bulldozer cheat and town indices of `ChangeTownRating`.
-    pub authority: *const crate::town::AuthorityServices,
     pub cos: extern "C" fn(f32) -> f32,
     pub make_clear: extern "C" fn(u32, u8, u32),
     pub make_tree: extern "C" fn(u32, u8, u32, u8, u8, u32),
@@ -124,8 +122,6 @@ pub struct TreeServices {
     pub set_ground_density: extern "C" fn(u32, u8, u32),
     pub set_growth: extern "C" fn(u32, u8),
     pub sin: extern "C" fn(f32) -> f32,
-    /// Town leaves of `ChangeTownRating`.
-    pub town: *const crate::town::Leaves,
 }
 
 crate::abi::shared_records! {
@@ -231,18 +227,12 @@ impl Trees<'_> {
     }
     /// `ChangeTownRating(t, add, max, flags)` for `_current_company`; `t` is not null.
     fn change_town_rating(&self, t: *const TownHandle, add: i32, max: i32, flags: DoCommandFlags) {
-        // SAFETY: The tables are live for the entry and the town is live; the rating owner ends
-        // its access before its native window invalidation.
+        // SAFETY: The tables are live for the entry and the town is live; its access ends
+        // before the native window invalidation.
         unsafe {
-            let authority = &*self.t.authority;
             crate::town::change_town_rating(
-                &*self.t.town,
                 self.s,
-                crate::town::RatedTown {
-                    state: (self.s.town_owner)(t),
-                    id: authority.index(t),
-                    shell: t,
-                },
+                t.cast_mut(),
                 crate::town::RatingChange {
                     company: CompanyID::from_base((self.s.current_company)()),
                     add,
@@ -1629,7 +1619,6 @@ crate::abi::layouts! {
     "OpenTTDTreeServices" ["probe"] => crate::trees::TreeServices {
         add_count,
         add_growth,
-        authority,
         cos,
         make_clear,
         make_tree,
@@ -1638,7 +1627,6 @@ crate::abi::layouts! {
         set_ground_density,
         set_growth,
         sin,
-        town,
     };
     "OpenTTDTreeLoopSettings" ["probe"] => LoopSettings {
         size_x,

@@ -12,11 +12,9 @@ struct OpenTTDCommandCost;
 struct OpenTTDCommandServices;
 struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDObjectServices;
-struct OpenTTDTownAuthorityServices;
 struct OpenTTDCompanyRecord;
 struct RustPoolDescriptor;
 struct OpenTTDCompanyIdentityServices {
-	const OpenTTDTownAuthorityServices *authority;
 	const OpenTTDEngineCapabilitiesServices *capabilities;
 	const OpenTTDCommandServices *commands;
 	const OpenTTDFaceServices *faces;

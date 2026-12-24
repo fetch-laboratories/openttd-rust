@@ -57,6 +57,8 @@ pub type Owner = CompanyID;
 pub struct CompanyMask(u16);
 crate::strong_typedef_type::impl_base!(CompanyMask, u16);
 impl CompanyMask {
+    /// No company.
+    pub const EMPTY: Self = Self(0);
     /// `BaseBitSet::MASK` of `CompanyMask`: every bit of its `uint16_t` storage.
     pub const MASK: u16 = u16::MAX;
     /// `BaseBitSet::Test`.

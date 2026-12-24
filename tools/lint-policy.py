@@ -234,6 +234,13 @@ def attribute_scopes(path: str, text: str) -> dict[tuple[int, int], str]:
     return scopes
 
 
+# What follows an attribute's `]` on a record of `shared_records!`, strings masked:
+# further attributes, the C++ name, its group, and the item the macro declares.
+SHARED_RECORD = re.compile(
+    r"\](?:\s*#\[[^\]]*\])*[\s\"]*\[[\s\"]*\]\s*=>\s*pub\s+(struct|union)\s+(\w+)"
+)
+
+
 def rust_attributes(path: str, text: str) -> list[tuple[str, str, str]]:
     """Each suppressed rule's site, `reason` text, and attribute keyword.
 
@@ -254,6 +261,8 @@ def rust_attributes(path: str, text: str) -> list[tuple[str, str, str]]:
             prefix = text[: match.start()]
             point = (prefix.count("\n"), len(prefix.rsplit("\n", 1)[-1].encode()))
             scope = scopes.get(point, "module")
+            if record := SHARED_RECORD.match(masked, match.end() - 1):
+                scope = f"{record[1]} {record[2]}"
             if re.match(r"#\s*!", masked[match.start() :]):
                 scope = "module"
             keyword = allow[1]

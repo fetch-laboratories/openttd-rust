@@ -258,7 +258,8 @@ pub(crate) fn generate_station_name(
         return STR_SV_STNAME_MINES;
     }
     /* check close enough to town to get central as name? */
-    let town_xy = unsafe { crate::town::position((s.shared.town_owner)(town)) };
+    // SAFETY: The caller's live town; one field-sized read.
+    let town_xy = unsafe { crate::town::position(town) };
     if map.distance_max(tile, town_xy) < 8 {
         if sni.is_available(STR_SV_STNAME) {
             return STR_SV_STNAME;
@@ -465,7 +466,8 @@ pub(crate) unsafe fn tile_loop_station(
             let new_zone = if t.is_null() {
                 HouseZone::TownEdge
             } else {
-                unsafe { crate::town::get_town_radius_group((s.shared.town_owner)(t), tile, map) }
+                // SAFETY: `t` is not null, so a live town.
+                unsafe { crate::town::get_town_radius_group(t, tile, map) }
             };
             /* Adjust road ground type depending on 'new_zone' */
             let new_rs = if new_zone == HouseZone::TownEdge {
