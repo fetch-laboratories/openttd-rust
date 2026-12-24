@@ -23,8 +23,8 @@ impl ZoomLevel {
 )]
 impl std::ops::Add<i32> for ZoomLevel {
     type Output = Self;
-    fn add(self, offset: i32) -> Self {
-        Self(i32::from(self.0).wrapping_add(offset) as i8)
+    fn add(self, rhs: i32) -> Self {
+        Self(i32::from(self.0).wrapping_add(rhs) as i8)
     }
 }
 

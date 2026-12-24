@@ -1154,13 +1154,32 @@ impl SettingAddresses {
     };
 }
 
-/// One field-sized load or store of a setting through its address in [`SettingAddresses`].
+/// One field-sized load of the setting at `address`, one of [`SettingAddresses`]', as `T`.
+#[expect(
+    unsafe_code,
+    reason = "a field-sized load through a process-lifetime setting address"
+)]
+fn load<S, T: Copy>(address: *const S) -> T {
+    const { assert!(size_of::<S>() == size_of::<T>()) };
+    // SAFETY: The catalog addresses the process-wide setting, serialized by the game-state
+    // mutex; `T` has the setting's representation.
+    unsafe { address.cast::<T>().read() }
+}
+/// One field-sized store, as [`load`]: `_settings_game` is a mutable C++ object, whose addresses
+/// the catalog holds as `const` for the readers.
+#[expect(
+    unsafe_code,
+    reason = "a field-sized store through a process-lifetime setting address"
+)]
+fn store<S, T: Copy>(address: *const S, value: T) {
+    const { assert!(size_of::<S>() == size_of::<T>()) };
+    // SAFETY: As `load`; no reference to the setting is live.
+    unsafe { address.cast_mut().cast::<T>().write(value) }
+}
+
+/// The typed loads and stores of settings, by their members of [`SettingAddresses`].
 macro_rules! setting_accessors {
     ($( $(#[$meta:meta])* $kind:ident $function:ident($field:ident: $type:ty) )*) => {
-        #[expect(
-            unsafe_code,
-            reason = "field-sized loads and stores through the process-lifetime setting addresses"
-        )]
         impl SettingAddresses {
             $( setting_accessors!(@$kind $(#[$meta])* $function, $field, $type); )*
         }
@@ -1168,17 +1187,13 @@ macro_rules! setting_accessors {
     (@load $(#[$meta:meta])* $function:ident, $field:ident, $type:ty) => {
         $(#[$meta])*
         pub(crate) fn $function(&self) -> $type {
-            // SAFETY: The catalog addresses the process-wide setting, serialized by the
-            // game-state mutex; `$type` has the setting's representation.
-            unsafe { self.$field.cast::<$type>().read() }
+            load(self.$field)
         }
     };
     (@store $(#[$meta:meta])* $function:ident, $field:ident, $type:ty) => {
         $(#[$meta])*
         pub(crate) fn $function(&self, value: $type) {
-            // SAFETY: As the load; `_settings_game` is a mutable C++ object, whose address the
-            // catalog holds as `const` for the readers, and no reference to the setting is live.
-            unsafe { self.$field.cast_mut().cast::<$type>().write(value) }
+            store(self.$field, value);
         }
     };
 }

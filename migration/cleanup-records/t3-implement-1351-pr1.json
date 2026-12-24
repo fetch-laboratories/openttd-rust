@@ -1,0 +1,41 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "operation": "Run AfterLoadGame's statements in one body, in the original's order.",
+    "source_contract": "An expect on the one function, whose original is a single body of about 2,700 lines. It changes no code.",
+    "existing_alternatives": "Splitting the body into parts named after nothing in the original, which would spread the order of its statements, the values several of them share (gcf_res, the tables) and its else-if chains over several functions; or a table of steps, which the reviewed plan of #1351 rejects.",
+    "retiring_owner": "none: the body stays as long as old savegames load",
+    "retirement_condition": "When the lint's limit rises above the body, or the conversions of old savegames are dropped.",
+    "site": "rust/openttd-kernels/src/afterload/sequence.rs | fn after_load_game | allow clippy::cognitive_complexity",
+    "reason": "The original tests about 180 savegame versions in this one body, one statement each."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "operation": "Run AfterLoadGame's statements in one body, in the original's order.",
+    "source_contract": "An expect on the one function, whose original is a single body of about 2,700 lines. It changes no code.",
+    "existing_alternatives": "Splitting the body into parts named after nothing in the original, which would spread the order of its statements, the values several of them share (gcf_res, the tables) and its else-if chains over several functions; or a table of steps, which the reviewed plan of #1351 rejects.",
+    "retiring_owner": "none: the body stays as long as old savegames load",
+    "retirement_condition": "When the lint's limit rises above the body, or the conversions of old savegames are dropped.",
+    "site": "rust/openttd-kernels/src/afterload/sequence.rs | fn after_load_game | allow clippy::too_many_lines",
+    "reason": "The original's order of statements is the specification, and it is one body there."
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-afterload_result.h": 6,
+      "abi-record-setting_addresses.h": 15,
+      "abi-table-afterload.h": 31
+    },
+    "reason": "The after-load table declares the tables, addresses and leaves AfterLoadGame and ReloadNewGRFData use, each leaf one original call into C++ that phases 4 and 5 own; the result record carries the failure the C++ facade raises; the setting catalog gains the 15 settings the conversions write and four service slots read before.",
+    "existing_alternatives": "Leaving the sequence in C++ behind 167 exports, which this change removes; the setting slots it replaces; an error code and a message export in place of the record.",
+    "retirement_condition": "Each leaf with its callee: the gamelog and viewport in phase 4, the news, pickers, script window and signal handlers in phase 5. The setting addresses when the settings are Rust. The result record when DoLoad is Rust.",
+    "retiring_owner": "phases 4 and 5 (the leaves' callees and the save codec), #1321 (the settings)"
+  }
+]

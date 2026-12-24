@@ -576,7 +576,7 @@ impl SaveLoadVersion {
     pub(crate) const SLV_198: Self = Self(198);
     /// 199  PR#6802 Extend cargotypes to 64
     const SLV_EXTEND_CARGOTYPES: Self = Self(199);
-    /// 200 PR#6805 Extend railtypes to 64, adding uint16_t to map array.
+    /// 200 PR#6805 Extend railtypes to 64, adding `uint16_t` to map array.
     pub(crate) const SLV_EXTEND_RAILTYPES: Self = Self(200);
     /// 201  PR#6885 Extend `NewGRF` persistent storages.
     const SLV_EXTEND_PERSISTENT_STORAGE: Self = Self(201);
@@ -598,9 +598,9 @@ impl SaveLoadVersion {
     pub(crate) const SLV_SERVE_NEUTRAL_INDUSTRIES: Self = Self(210);
     /// 211  PR#7261 Add path cache for road vehicles.
     const SLV_ROADVEH_PATH_CACHE: Self = Self(211);
-    /// 213 PR#7405 WaterClass update for tree tiles.
+    /// 213 PR#7405 `WaterClass` update for tree tiles.
     pub(crate) const SLV_TREES_WATER_CLASS: Self = Self(213);
-    /// 214 PR#6811 NewGRF road types.
+    /// 214 PR#6811 `NewGRF` road types.
     pub(crate) const SLV_ROAD_TYPES: Self = Self(214);
     /// 216  PR#7380 Multiple docks per station.
     pub(crate) const SLV_MULTITILE_DOCKS: Self = Self(216);
@@ -700,7 +700,7 @@ impl SaveLoadVersion {
     const SLV_COMPANY_ALLOW_LIST: Self = Self(335);
     /// 336  PR#12297 Add per-company group numbers.
     pub(crate) const SLV_GROUP_NUMBERS: Self = Self(336);
-    /// 337 PR#12572 Increase size of StationType field in map array
+    /// 337 PR#12572 Increase size of `StationType` field in map array
     pub(crate) const SLV_INCREASE_STATION_TYPE_FIELD_SIZE: Self = Self(337);
     /// 338  PR#12572 Road waypoints
     const SLV_ROAD_WAYPOINTS: Self = Self(338);

@@ -288,6 +288,13 @@ struct Frame<'a> {
     unwind: *mut ScriptUnwind,
 }
 
+/// `CalendarTime::DEF_MINUTES_PER_YEAR`, as the setting stores it.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the int constant is stored into the uint16_t setting"
+)]
+const DEF_MINUTES_PER_YEAR: u16 = CalendarTime::DEF_MINUTES_PER_YEAR as u16;
+
 /// `convert_currency`.
 const CONVERT_CURRENCY: [u8; 23] = [
     0, 1, 12, 8, 3, 10, 14, 19, 4, 5, 9, 11, 13, 6, 17, 16, 22, 21, 7, 15, 18, 2, 20,
@@ -732,7 +739,8 @@ fn clear_station_water_classes(s: &Shared) {
         if !w.is_tile_type(t, TileType::MP_STATION) {
             continue;
         }
-        if !w.is_buoy(t) && !w.is_oil_rig(t) && !(w.is_dock(t) && w.tile_flat(t)) {
+        let keeps = w.is_buoy(t) || w.is_oil_rig(t) || (w.is_dock(t) && w.tile_flat(t));
+        if !keeps {
             w.set_water_class(t, crate::water_map::WaterClass::Invalid);
         }
     }
@@ -1003,12 +1011,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
 
     /* Set the correct default for 'minutes per year' if the savegame was created before the setting existed. */
     if version_before(SaveLoadVersion::SLV_CALENDAR_SUB_DATE_FRACT) {
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the int constant is stored into the uint16_t setting"
-        )]
-        settings.set_minutes_per_calendar_year(CalendarTime::DEF_MINUTES_PER_YEAR as u16);
+        settings.set_minutes_per_calendar_year(DEF_MINUTES_PER_YEAR);
     }
 
     /* Update economy year. If we don't have a separate economy date saved, follow the calendar date. */
