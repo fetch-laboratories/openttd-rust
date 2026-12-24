@@ -9,8 +9,7 @@
 //! topology and occupancy. A stop is a [`RoadStop`] record of the road stop pool
 //! (`roadstop_base.rs`), live from its creation to its deletion; the `BaseEntry` stop of a
 //! drive-through line owns the [`Entries`] every stop of the line points at. The game-state
-//! mutex serialises every access, and each reads or writes one field. The map
-//! and the vehicle hash stay native.
+//! mutex serialises every access, and each reads or writes one field.
 #![allow(unsafe_code, clippy::many_single_char_names)]
 use crate::base_station_base::BaseStation;
 use crate::base_station_base::Station;

@@ -457,6 +457,7 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
     // SAFETY: Live owner; the tile procs cannot reset this station's catchment.
     if !unsafe { crate::station::rect_is_empty(st) } {
         let c = crate::station::Ctx::from_shared(unsafe { &*w.shared });
+        // SAFETY: Live owner; no reference is created.
         let always: *mut CargoTypes = unsafe { &raw mut (*st).members.always_accepted };
         acceptance = unsafe { crate::station::get_acceptance_around_station(st, always, &c) };
     }
