@@ -27,8 +27,8 @@ use super::{
     shared_services, version_before,
 };
 use crate::base_station_base::{
-    self, BaseStation, Members, RoadStopTileData, SpecMapping, Station, StationRectMode, Waypoint,
-    goods, set_name,
+    self, BaseStation, Members, NUM_CARGO, RoadStopTileData, SpecMapping, Station, StationRectMode,
+    Waypoint, goods, set_name,
 };
 use crate::bitmath_func::{gb_u16, has_bit, sb_u8};
 use crate::cargo_flow::FlowStat;
@@ -72,9 +72,6 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::mem::offset_of;
 use std::ops::Bound::{Excluded, Unbounded};
-
-/// `NUM_CARGO`, as a list length.
-const NUM_CARGO: usize = CargoType::NUM_CARGO.base() as usize;
 
 /// The original's file statics and handler statics, and the members of a station the codec
 /// cannot reach in place.

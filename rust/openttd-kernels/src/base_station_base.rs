@@ -50,7 +50,7 @@ use crate::town_type::TownHandle;
 use crate::vehicle_type::VehicleType;
 
 /// `NUM_CARGO`, as the bound of `Station::goods`.
-const NUM_CARGO: usize = CargoType::NUM_CARGO.base() as usize;
+pub(crate) const NUM_CARGO: usize = CargoType::NUM_CARGO.base() as usize;
 
 /// Native `StationRect::StationRectMode`, retaining the original byte domain.
 #[repr(transparent)]
