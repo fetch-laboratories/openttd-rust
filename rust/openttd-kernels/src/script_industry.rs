@@ -121,7 +121,7 @@ pub(crate) fn is_cargo_accepted(
 
     // SAFETY: The module's contract: a live industry; no reference to it spans the callback.
     unsafe {
-        if industry::get_cargo_accepted(i, cargo_type).is_none() {
+        if !industry::accepts_cargo(i, cargo_type) {
             return CargoAcceptState::CAS_NOT_ACCEPTED;
         }
         if industry_temporarily_refuses_cargo(i, cargo_type, industry_services().resolver()) {

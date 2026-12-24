@@ -481,7 +481,7 @@ impl Services {
             // The industry must accept the cargo
             // SAFETY: A live industry under the game-state mutex; the callee keeps no reference
             // to it.
-            if !unsafe { industry::subsidy_accepts(dst_ind, cargo_type) } {
+            if !unsafe { industry::accepts_cargo(dst_ind, cargo_type) } {
                 return false;
             }
             Source::industry(industry::industry_index(dst_ind))
