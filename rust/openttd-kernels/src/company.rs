@@ -528,9 +528,16 @@ impl CompanyRef {
     pub(crate) fn push_allow_list(self, key: Vec<u8>) {
         self.edit_allow_list(|keys| keys.push(crate::industrytype::NativeVec::from_vec(key)));
     }
-    /// Copies of the keys of `c->allow_list`, for the codec.
-    pub(crate) fn staged_allow_list(self) -> Vec<Vec<u8>> {
-        self.edit_allow_list(|keys| keys.iter().map(|key| key.to_vec()).collect())
+    /// `c->allow_list.size()`.
+    pub(crate) fn allow_list_len(self) -> usize {
+        self.edit_allow_list(|keys| keys.len())
+    }
+    /// `key = c->allow_list[index]`, for the codec, in the storage `key` has.
+    pub(crate) fn copy_allow_list_key(self, index: usize, key: &mut Vec<u8>) {
+        self.edit_allow_list(|keys| {
+            key.clear();
+            key.extend_from_slice(&keys[index]);
+        });
     }
     /// `edit(c->allow_list)`, as [`Self::edit_face`].
     fn edit_allow_list<R>(self, edit: impl FnOnce(&mut AllowList) -> R) -> R {

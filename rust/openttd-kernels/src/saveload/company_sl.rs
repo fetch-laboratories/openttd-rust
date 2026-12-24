@@ -535,6 +535,7 @@ static SL_COMPANY_SETTINGS: SlCompanySettings = SlCompanySettings(LoadDescriptio
 
 /// `SlCompanySettings::description`, over the company.
 static COMPANY_SETTINGS_DESC: [SaveLoad; 10] = [
+    /* Engine renewal settings */
     sle_condref(
         b"engine_renew_list",
         offset_of!(Company, renewal_head),
@@ -570,6 +571,7 @@ static COMPANY_SETTINGS_DESC: [SaveLoad; 10] = [
         SaveLoadVersion::SLV_2,
         SaveLoadVersion::SL_MAX_VERSION,
     ),
+    /* Default vehicle settings */
     sle_condvar(
         b"settings.vehicle.servint_ispercent",
         offset_of!(Company, settings.vehicle.servint_ispercent),
@@ -970,10 +972,13 @@ static ALLOW_LIST_DATA_DESC: [SaveLoad; 1] = [sle_sstr(b"key", 0, VarTypes::SLE_
 
 impl StructHandler for SlAllowListData {
     fn save(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
-        let keys = CompanyRef(object.cast()).staged_allow_list();
-        set_struct_list_length(services, keys.len());
+        let c = CompanyRef(object.cast());
+        let count = c.allow_list_len();
+        set_struct_list_length(services, count);
 
-        for mut key in keys {
+        let mut key: Vec<u8> = Vec::new();
+        for index in 0..count {
+            c.copy_allow_list_key(index, &mut key);
             sl_object(services, (&raw mut key).cast(), self.description())?;
         }
         Ok(())
@@ -1129,6 +1134,7 @@ impl CompanyRow {
                 SaveLoadVersion::SLV_FACE_STYLES,
                 SaveLoadVersion::SL_MAX_VERSION,
             ),
+            /* money was changed to a 64 bit field in savegame version 1. */
             sle_condvar(
                 b"money",
                 offset_of!(Company, finances.money),
@@ -1269,6 +1275,7 @@ impl CompanyRow {
                 SaveLoadVersion::SLV_65,
                 SaveLoadVersion::SL_MAX_VERSION,
             ),
+            /* yearly expenses was changed to 64-bit in savegame version 2. */
             sle_condarr(
                 b"yearly_expenses",
                 offset_of!(Company, finances.yearly_expenses),
