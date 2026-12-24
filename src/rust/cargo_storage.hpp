@@ -30,10 +30,6 @@ StationCargoList::~StationCargoList() { openttd_rust_cargo_list_destroy(this->st
 template <class Tinst, class Tcont>
 void CargoList<Tinst, Tcont>::OnCleanPool() { openttd_rust_cargo_list_clear(this->state); }
 template <class Tinst, class Tcont>
-OpenTTDCargoListFields CargoList<Tinst, Tcont>::Export() const { OpenTTDCargoListFields f; openttd_rust_cargo_list_export(this->state, &f); return f; }
-template <class Tinst, class Tcont>
-void CargoList<Tinst, Tcont>::ImportMeta(const OpenTTDCargoListFields &fields) { openttd_rust_cargo_list_import(this->state, &fields); }
-template <class Tinst, class Tcont>
 std::unique_ptr<const Tcont> CargoList<Tinst, Tcont>::Packets() const
 {
 	auto result = std::make_unique<Tcont>();
