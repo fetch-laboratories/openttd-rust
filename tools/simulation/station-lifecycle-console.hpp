@@ -153,7 +153,7 @@ static void Station562Delete(TileIndex origin, bool reload, bool stage)
 		for (RoadVehicle *v : RoadVehicle::Iterate()) if (v->IsPrimaryVehicle() && FIXTURE_FIELD(v, cargo_type) == 0 && !v->IsInDepot()) { vehicle = v; break; }
 		StationNeed(vehicle != nullptr && FIXTURE_FIELD(vehicle, cargo_payment) == nullptr && LinkGraph::CanAllocateItem(2) && FixtureCanAllocatePackets(2), __LINE__);
 		FIXTURE_GET(vehicle, CurrentOrder, current_order).MakeLoading(false); FIXTURE_GET(vehicle, CurrentOrder, current_order).SetLoadType(OrderLoadType::NoLoad); FIXTURE_GET(vehicle, CurrentOrder, current_order).SetUnloadType(OrderUnloadType::NoUnload);
-		FIXTURE_SET(vehicle, LastStationVisited, last_station_visited, victim->index); FIXTURE_SET(vehicle, LastLoadingStation, last_loading_station, victim->index); FIXTURE_LOADING_VEHICLES(victim).push_back(vehicle);
+		FIXTURE_SET(vehicle, LastStationVisited, last_station_visited, victim->index); FIXTURE_SET(vehicle, LastLoadingStation, last_loading_station, victim->index); FIXTURE_PUSH_LOADING_VEHICLE(victim, vehicle);
 		for (CargoType cargo : {0, 1}) {
 			LinkGraph *graph = new LinkGraph(cargo); FIXTURE_FIELD(victim, goods)[cargo].link_graph = graph->index; FIXTURE_FIELD(victim, goods)[cargo].node = graph->AddNode(victim);
 			if (cargo == 0) {

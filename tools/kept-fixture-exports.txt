@@ -61,6 +61,7 @@ openttd_rust_station_acceptance | tools/simulation/station-spec-fixture.hpp | #6
 openttd_rust_station_cargo_list_reserve | tools/simulation/orders-console.cpp | #736
 openttd_rust_station_delete_oilrig | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_station_queue_push | src/tests/station_service.cpp | #634
+openttd_rust_station_queue_push | tools/simulation/vehicle-record-fixture.hpp | #634
 openttd_rust_station_spec_allocate | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_station_spec_cache | tools/simulation/station-spec-fixture.hpp | #634
 openttd_rust_story_storage | tools/simulation/objectives-console.cpp | #736
