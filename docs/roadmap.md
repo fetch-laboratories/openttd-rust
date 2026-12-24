@@ -82,13 +82,16 @@ Planned and reviewed, in dispatch order:
 2. **#635 PR 4** (`CITY`, the old loader's towns, the town conversions), dispatched 2026-12-24 on #1379's head; it merges after #1379.
 3. **#907 PR 4** (the old loader's companies, the company loops, `SLV_87`; 1,300 to 1,800 changed lines; closes #907), dispatched 2026-12-24 on #1389's head; it merges after #1389 and before #1351.
 4. **#565 PR 2** (127 tile and map services; about 4,800 changed lines, a lead and one partner), dispatched 2026-12-24 on #1375's head. After it the map meets phase 2's exit criterion.
+5. **#1345 part 5** (stations, airports, the station, waypoint, depot and tile lists; 4,200 to 5,000 changed lines), dispatched 2026-12-24.
+6. **#1345 part 3** (orders, dates, base, NewGRF; 2,900 to 3,500) and **#1345 part 4** (groups, cargo, company, object type; 3,000 to 3,700), waiting on nothing but the machine; the three parts run beside each other.
+7. **#634 PR 5** (the station fixtures; 3,900 to 4,600 changed lines, 825 fewer in `tools/`), once #1387 and #1388 have merged, and **#635 PR 6** (the town, industry and subsidy fixtures; 3,200 to 4,000, 605 fewer), once #1388 and #1389 have; beside each other and #656 PR 5c. With 5c's 1,350 they bring `tools/` C++ to about 11,790, below #736's 12,000.
 
-Being planned since 2026-12-24: **#1345 parts 3 to 5**, and **#634 PR 5** with **#635 PR 6**. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
+Ready to plan now: none. Refill from the list below as predecessors reach review ([rule](team.md#ready-queue-and-pipelining)).
 
 Queued behind other work (plan when the predecessor is in review):
 - **#565 PR 3** (the 11 fixture files #736 gives the map; the last map PR), after PR 2.
 - **#1351** (what `AfterLoadGame`, the old loader and persistent storage keep once the pools are gone), after #907 PR 4, the last of the ports whose conversions its sequence calls.
-- **#656 PR 5c** (the consoles that run in both games, after PRs 4 and 5b), **#634 PR 5** (plan it when PR 3 is in review; its body needs room first), **#635 PR 6** (the town and industry fixtures of #736; plan it when PR 5 is in review) and **#1345 parts 3–5** (after part 2: 3, 4 with the cargo class, and 5 can run at the same time), each on the predecessor its issue's table names.
+- **#656 PR 5c** (the consoles that run in both games, after PRs 4 and 5b).
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave) and **#1347** (the bundled JSON library, 14,452 lines), with phase 4's owners when phase 4 is planned.
 
 Phase plans & standing maintenance:
