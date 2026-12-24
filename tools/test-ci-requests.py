@@ -961,6 +961,42 @@ class RetryTests(unittest.TestCase):
                 self.assertEqual(len(calls), ci.READ_ATTEMPTS)
                 self.assertIsNotNone(error)
 
+    def test_a_waiting_command_outlasts_a_dropped_connection(self) -> None:
+        dropped = subprocess.CalledProcessError(
+            1, "gh", stderr="dial tcp 140.82.114.6:443: i/o timeout"
+        )
+        gone = subprocess.CalledProcessError(1, "gh", stderr="Not Found (HTTP 404)")
+        # An answer that quotes such an error is still an answer.
+        answer = subprocess.CalledProcessError(
+            1, "gh", output="i/o timeout", stderr="Not Found (HTTP 404)"
+        )
+        many = ci.WAIT_ATTEMPTS - 1
+        for argv, failures, calls, code in (
+            (["queue-wait", "170"], [dropped] * many, many + 1, 0),
+            (["queue-wait", "170"], [dropped] * (many + 1), many + 1, 1),
+            (["queue-wait", "170"], [gone], 1, 1),
+            (["queue-wait", "170"], [answer], 1, 1),
+            (["wait", "170"], [dropped] * many, many + 1, 0),
+            (["request", "170", "--wait"], [dropped] * many, many + 1, 0),
+            (["ready", "170", "--wait"], [dropped] * many, many + 1, 0),
+            (["ready", "170"], [dropped] * many, ci.READ_ATTEMPTS, 1),
+            (["state", "170"], [dropped] * many, ci.READ_ATTEMPTS, 1),
+        ):
+            with (
+                self.subTest(argv=argv, failures=len(failures)),
+                patch.object(ci.vcs, "gh", side_effect=[*failures, "{}"]) as gh,
+                patch.object(ci, "dispatch", lambda _: ci.gh("api", "x")),
+                patch.object(ci.time, "sleep") as sleep,
+                patch.object(ci, "attempts_now", ci.READ_ATTEMPTS),
+                patch("sys.argv", ["ci.py", *argv]),
+                patch("sys.stderr", new_callable=io.StringIO) as err,
+            ):
+                self.assertEqual(ci.main(), code)
+                self.assertEqual(gh.call_count, calls)
+                self.assertEqual(err.getvalue().count("trying again"), calls - 1)
+                pauses = [call.args[0] for call in sleep.call_args_list]
+                self.assertLessEqual(max(pauses, default=0), ci.LONGEST_PAUSE)
+
     def branch_queue(self, queue: object) -> tuple[ci.BranchQueue, tuple[str, ...]]:
         answer = json.dumps({"data": {"repository": {"mergeQueue": queue}}})
         with patch.object(ci, "gh", return_value=answer) as gh:
@@ -1021,6 +1057,18 @@ class RetryTests(unittest.TestCase):
             ("gh: Bad credentials (HTTP 401)", True),
             ("gh: Requires authentication (HTTP 401)", False),
             ("gh: Not Found (HTTP 404)", False),
+            # What ended a queue-wait on #1385, and its kind (#1411).
+            (
+                'Post "https://api.github.com/graphql": dial tcp 140.82.114.6:443: '
+                "i/o timeout",
+                True,
+            ),
+            ('Get "https://api.github.com/x": net/http: TLS handshake timeout', True),
+            ("read tcp 10.0.0.1:5->140.82.1.1:443: connection reset by peer", True),
+            ('Get "https://api.github.com/x": EOF', True),
+            ("dial tcp: lookup api.github.com: no such host", True),
+            ("error connecting to api.github.com", True),
+            ("gh: Merge conflict: dialogue timeout (HTTP 409)", False),
         ):
             error = subprocess.CalledProcessError(1, "gh", stderr=text)
             self.assertEqual(ci.transient(error), expected, text)
