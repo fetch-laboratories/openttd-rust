@@ -90,12 +90,16 @@ impl OldWaypoint {
     }
 }
 
+/// `std::vector<OldWaypoint>`: the original's process-wide list, which `CHKP` fills and
+/// `AfterLoadGame` empties, not a per-call scratch container.
+type OldWaypoints = Vec<OldWaypoint>;
+
 /// Temporary array with old waypoints.
-static OLD_WAYPOINTS: GameState<Vec<OldWaypoint>> = GameState::new(Vec::new());
+static OLD_WAYPOINTS: GameState<OldWaypoints> = GameState::new(Vec::new());
 
 /// Run `f` on the old waypoints. `f` calls nothing that reaches them again.
 #[expect(unsafe_code, reason = "borrows the process-wide list")]
-fn with_old_waypoints<R>(f: impl FnOnce(&mut Vec<OldWaypoint>) -> R) -> R {
+fn with_old_waypoints<R>(f: impl FnOnce(&mut OldWaypoints) -> R) -> R {
     // SAFETY: The module's contract: serialized, and the only borrow until `f` returns.
     f(unsafe { &mut *OLD_WAYPOINTS.get() })
 }
