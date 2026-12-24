@@ -13,7 +13,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager, suppress
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from pathlib import Path
 from typing import BinaryIO, Literal, NamedTuple, NotRequired, TypedDict, cast
 
@@ -126,7 +126,7 @@ BUILD_SLOTS = 2
 SLOT_VARIABLE = "OPENTTD_BUILD_SLOT"
 # The folder, beside the slot files, of the lane of early Rust checks. A run
 # there names the lane's lock in SLOT_VARIABLE, but shares the host with every
-# holder and has no share of its own.
+# holder and has no share of the cores for `workers`.
 LANE = "early-rust"
 # The descriptor of the build slot this process holds, if any, which
 # run_logged hands to the commands it supervises.
@@ -139,6 +139,8 @@ HELD_SLOTS: tuple[int, ...] = ()
 # got at 100 (#1357). `0` in the variable leaves the weight alone, as tests must.
 WEIGHT = "800"
 WEIGHT_VARIABLE = "OPENTTD_SLOT_WEIGHT"
+# Names the records, beside the slots', of runs that are `weighted` without a slot.
+WEIGHTED = "weighted"
 CGROUP = Path("/proc/self/cgroup")
 # How often a waiter asks again whether its pull request is reviewed, and how
 # long one answer may take.
@@ -324,6 +326,16 @@ class _Turn:
         self.path = self.handle = None
 
 
+# The place a run keeps as it leaves the lane, until its wait for a slot has one of
+# its own: a build would take the slot in between (#1411).
+KEPT: list[_Turn] = []
+
+
+def leave_kept() -> None:
+    while KEPT:
+        KEPT.pop().leave()
+
+
 def own_scope() -> str | None:
     """The systemd scope T3 Code runs this process's agent in; None elsewhere,
     and without cgroup v2, whose one line starts `0::`."""
@@ -353,14 +365,47 @@ def set_weight(scope: str, weight: str) -> None:
 
 
 def unweigh(directory: Path, scope: str) -> None:
-    """Unset the weight of a scope in which no live process holds a slot."""
+    """Unset the weight of a scope in which no live process holds a slot or is
+    `weighted`."""
     held = {
         owner.get("scope")
-        for path in directory.glob("build-slot-*.lock")
+        for path in (*directory.glob("build-slot-*.lock"), directory / WEIGHTED)
         for owner in holders(path)
     }
     if scope not in held:
         set_weight(scope, "")
+
+
+@contextmanager
+def weighted(directory: Path) -> Generator[None, None, None]:
+    """Run at a slot holder's CPU weight without a slot; DIRECTORY is that of the
+    slots. A process of its own resets the weight once this one leaves or dies,
+    which it sees by the end of its input: a killed one cannot, and no next holder
+    would, as for a slot (#1411)."""
+    scope = own_scope() if os.environ.get(WEIGHT_VARIABLE) != "0" else None
+    if scope is None:
+        yield
+        return
+    path = directory / WEIGHTED
+    path.with_name(path.name + ".holders").mkdir(parents=True, exist_ok=True)
+    reset = [sys.executable, __file__, "unweigh", str(directory), scope]
+    with (
+        subprocess.Popen(
+            [*reset, str(os.getpid())], stdin=subprocess.PIPE, start_new_session=True
+        ),
+        holding(path, "weighted", True, scope),
+    ):
+        set_weight(scope, WEIGHT)
+        yield
+
+
+def reset_weight(directory: Path, scope: str, pid: str) -> None:
+    """Wait until the `weighted` process PID leaves or dies, then unset the weight.
+    Its record goes first: a killed process may still have a PID."""
+    sys.stdin.read()
+    for record in (directory / f"{WEIGHTED}.holders").glob(f"{pid}-*.json"):
+        record.unlink(missing_ok=True)
+    unweigh(directory, scope)
 
 
 def workers() -> int:
@@ -545,6 +590,21 @@ def _acquire_first(
     return first
 
 
+def _take_slot(
+    turn: _Turn, paths: list[Path], handles: list[BinaryIO]
+) -> tuple[tuple[Path, BinaryIO] | None, bool]:
+    """The slot this run may take now, if any, and whether it is next to take one."""
+    if not turn.first():
+        return None, False
+    reserved = turn.reserved()
+    held = _acquire_first(paths, handles, reserved)
+    if held is not None and not turn.first():
+        # One that goes before this run joined since: it gets the slot.
+        lock_operations(shared=False)[1](held[1])
+        return None, False
+    return held, not reserved
+
+
 @contextmanager
 def _hold_slot(
     path: Path,
@@ -605,8 +665,8 @@ def try_build_slot(
     with ExitStack() as files:
         handles = [files.enter_context(open_lock(path)) for path in paths]
         turn = _Turn(directory, label, request)
-        free = turn.first()
-        held = _acquire_first(paths, handles, turn.reserved()) if free else None
+        held, _ = _take_slot(turn, paths, handles)
+        leave_kept()
         if held is None:
             yield None
             return
@@ -637,14 +697,14 @@ def build_slot(
     A run of code from before the order joins no queue and tries them beside it.
 
     With ``request.lane``, a waiter takes that folder's one lock instead when it comes
-    free before a slot, and stays among the waiters as busy while it holds it.
+    free before a slot, and stays among the waiters as busy while it holds it and
+    until this process waits again or ends.
     """
     if os.environ.get(SLOT_VARIABLE):
         yield None
         return
     directory = Path(directory)
     paths = [directory / f"build-slot-{number}.lock" for number in range(1, slots + 1)]
-    _, release = lock_operations(shared=False)
     with ExitStack() as files:
         handles = [files.enter_context(open_lock(path)) for path in paths]
         started = time.monotonic()
@@ -655,16 +715,12 @@ def build_slot(
         if lane_path is not None:
             lane_handle = files.enter_context(open_lock(lane_path))
         turn = _Turn(directory, label, request, lane_path is not None)
-        files.callback(turn.leave)
-        turn.join()
         in_lane = False
+        files.callback(lambda: KEPT.append(turn) if in_lane else turn.leave())
+        turn.join()
+        leave_kept()
         while held is None:
-            first = turn.first()
-            held = _acquire_first(paths, handles, turn.reserved()) if first else None
-            if held is not None and not turn.first():
-                # One that goes before this run joined since: it gets the slot.
-                release(held[1])
-                held, first = None, False
+            held, first = _take_slot(turn, paths, handles)
             if held is None and lane_path is not None and turn.first_in_lane():
                 held = _acquire_first([lane_path], [lane_handle])
                 in_lane = held is not None
@@ -699,17 +755,18 @@ def build_slot(
         path, handle = held
         # An uncontended slot cost no wait, however long the lock call took.
         waited_seconds = round(time.monotonic() - started) if waited else None
-        with _hold_slot(
-            path,
-            handle,
-            label,
-            waited_seconds,
-            request.weigh and not in_lane,
-        ) as slot:
+        weigh = request.weigh and not in_lane
+        # The lane compiles with two jobs beside two builds: at the default weight
+        # one compile took 19 to 24 s, at theirs 9 s (#1411).
+        raised = weighted(directory) if request.weigh and in_lane else nullcontext()
+        with raised, _hold_slot(path, handle, label, waited_seconds, weigh) as slot:
             yield slot._replace(lane=in_lane, reviewed=not turn.waiter.unreviewed)
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "unweigh":
+        reset_weight(Path(sys.argv[2]), *sys.argv[3:])
+        sys.exit()
     reader = int(sys.argv[1])
     held = tuple(int(fd) for fd in sys.argv[2].split(",") if fd)
     process = subprocess.Popen(sys.argv[3:], pass_fds=held)

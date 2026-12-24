@@ -712,12 +712,44 @@ class BuildSlotTests(unittest.TestCase):
                 self.assertTrue(cast(validation_execution.Slot, slot).reviewed)
                 (waiter,) = validation_execution.waiters(self.slots)
                 self.assertFalse(waiter.unreviewed)
-            self.assertEqual(validation_execution.waiters(self.slots), [])
+            # It keeps its place until it waits for a slot, and then has only one.
+            (waiter,) = validation_execution.waiters(self.slots)
+            self.assertTrue(waiter.busy)
             cast(IO[str], holders[0].stdin).close()
             holders[0].wait(LINE_SECONDS)
             with hold() as slot:
                 self.assertFalse(cast(validation_execution.Slot, slot).lane)
                 self.assertEqual(validation_execution.waiters(self.slots), [])
+
+    def test_a_run_leaving_the_lane_joins_again_before_it_gives_up_its_place(
+        self,
+    ) -> None:
+        for holder in (self.holder("first"), self.holder("second")):
+            self.line(holder)
+        request = validation_execution.Request(True, 1.0, lane=self.slots / "lane")
+        seen: list[list[bool]] = []
+
+        class Turn(validation_execution._Turn):
+            def leave(self) -> None:
+                found = validation_execution.waiters(self.directory)
+                seen.append([waiter.busy for waiter in found])
+                super().leave()
+
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            patch.object(validation_execution, "_Turn", Turn),
+        ):
+            with validation_execution.build_slot(
+                self.slots, label="x", request=request
+            ):
+                pass
+            self.assertEqual(seen, [])
+            with validation_execution.build_slot(
+                self.slots, label="x", request=request
+            ):
+                self.assertEqual(seen, [[False, True]])
+            validation_execution.leave_kept()
+        self.assertEqual(validation_execution.waiters(self.slots), [])
 
     def test_a_run_overtaken_as_it_locks_a_slot_gives_it_back(self) -> None:
         answers = [True, False, True, True]
@@ -809,6 +841,92 @@ class BuildSlotTests(unittest.TestCase):
             )
             with hold(validation_execution.Request()):
                 weight.assert_called_once_with("t3code-claude-dead.scope", "")
+
+    @unittest.skipIf(os.name == "nt", "scopes and their weights are systemd's")
+    def test_a_weighted_run_resets_the_weight_as_it_leaves_or_is_killed(self) -> None:
+        name = "t3code-claude-1a2b.scope"
+        (self.slots / "cgroup").write_text(f"0::/agents.slice/{name}\n")
+        log = self.slots / "systemctl.log"
+        fake = self.slots / "bin/systemctl"
+        fake.parent.mkdir()
+        fake.write_text(f'#!/bin/sh\nfor last; do :; done\necho "$last" >> {log}\n')
+        fake.chmod(0o755)
+        lane = self.slots / "lane"
+        code = (
+            "import sys; from pathlib import Path\n"
+            "import validation_execution as v\n"
+            "slots = Path(sys.argv[1]); v.CGROUP = slots / 'cgroup'\n"
+            "request = v.Request(weigh=True, lane=slots / 'lane')\n"
+            "with v.weighted(slots) if sys.argv[2:] else "
+            "v.build_slot(slots, label='x', request=request):\n"
+            "    print('held', flush=True); sys.stdin.read()\n"
+        )
+        environment = self.environment | {
+            "PATH": f"{fake.parent}{os.pathsep}{os.environ['PATH']}"
+        }
+        del environment[validation_execution.WEIGHT_VARIABLE]
+        raised = f"CPUWeight={validation_execution.WEIGHT}"
+
+        def run(kill: bool, alone: bool) -> list[str]:
+            """The weights set by a run that waits, then is killed or leaves."""
+            log.unlink(missing_ok=True)
+            process = subprocess.Popen(
+                [sys.executable, "-c", code, str(self.slots), *["alone"] * alone],
+                cwd=TOOLS,
+                env=environment,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                text=True,
+                start_new_session=True,
+            )
+            self.addCleanup(self.end, process)
+            self.assertIn("held\n", iter(cast(IO[str], process.stdout).readline, ""))
+            self.assertEqual(log.read_text().split(), [raised])
+            if kill:
+                # Not reaped yet, so its PID still answers.
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                cast(IO[str], process.stdin).close()
+            records = self.slots / f"{validation_execution.WEIGHTED}.holders"
+            deadline = time.monotonic() + LINE_SECONDS
+            while list(records.iterdir()) or len(log.read_text().split()) < 2:
+                if time.monotonic() > deadline:
+                    break
+                time.sleep(0.02)
+            process.wait(LINE_SECONDS)
+            return log.read_text().split()
+
+        for kill in (False, True):
+            with self.subTest(kill=kill):
+                self.assertEqual(run(kill, alone=True), [raised, "CPUWeight="])
+        for holder in (self.holder("first"), self.holder("second")):
+            self.line(holder)
+        # In the lane of early Rust checks, with both slots held.
+        self.assertEqual(run(False, alone=False), [raised, "CPUWeight="])
+        self.assertFalse(self.locked(lane / "build-slot-1.lock"))
+
+    def test_a_weighted_run_leaves_the_weight_to_a_slot_holder_of_its_scope(
+        self,
+    ) -> None:
+        name = "t3code-claude-1a2b.scope"
+        slot = self.slots / "build-slot-1.lock"
+        slot.touch()
+        slot.with_name(slot.name + ".holders").mkdir()
+        with (
+            patch.object(validation_execution, "set_weight") as weight,
+            patch("sys.stdin", io.StringIO()),
+        ):
+            with validation_execution.holding(slot, "x", False, name):
+                validation_execution.reset_weight(self.slots, name, "1")
+            weight.assert_not_called()
+            # Nor does a slot holder unset it under a weighted run.
+            weighted = self.slots / validation_execution.WEIGHTED
+            weighted.with_name(weighted.name + ".holders").mkdir()
+            with validation_execution.holding(weighted, "x", True, name):
+                validation_execution.unweigh(self.slots, name)
+            weight.assert_not_called()
+            validation_execution.unweigh(self.slots, name)
+            weight.assert_called_once_with(name, "")
 
     def test_a_lone_run_prints_nothing_and_waits_nothing(self) -> None:
         output = io.StringIO()
