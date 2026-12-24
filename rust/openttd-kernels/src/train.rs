@@ -117,6 +117,7 @@ crate::base_bitset_type::impl_enum_bitset!(
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TrainForceProceeding(u8);
+crate::enum_type::impl_underlying!(TrainForceProceeding, u8);
 
 impl TrainForceProceeding {
     /// Normal operation.

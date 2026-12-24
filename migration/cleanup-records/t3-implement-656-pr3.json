@@ -1,0 +1,25 @@
+[
+  {
+    "added": {
+      "abi-record-order.h": 1,
+      "abi-table-scheduler.h": 2
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Keeping old_orders in the C++ vehicle shell behind a service that the VEHS table and the old loader's vehicle procedure would call, or a hand-written C++ struct, a second field list. For the table entry: the same slot in both loaders' tables, which rebound-callees.py refuses, or two exports each loader calls.",
+    "kind": "growth",
+    "reason": "OpenTTDVehicleOrderState is the declared record of a vehicle's order members. Vehicle::old_orders, the reference of a save before SLV_105, moves into it because Rust now loads it; AfterLoadVehiclesPhase1 reads it in place. OpenTTDVehicleSchedulerServices declares the new_vehicle_at slot and its default, through which VEHS and LoadOldVehicle run the original's `new (VehicleID(index)) T()`.",
+    "retirement_condition": "When AfterLoadVehiclesPhase1 is Rust and no C++ reads the order members. The slot: when the C++ vehicle shells go.",
+    "retiring_owner": "old_orders: #656 PR 4 (the vehicle afterload conversions); new_vehicle_at: phase 5 (the vehicle shells)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | vehicle::scheduler::SchedulerServices.new_vehicle_at": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "A Rust allocation, which needs the C++ shell classes and their constructors and virtuals gone; the existing allocation slots, which take a free index of the pool and not a given one.",
+    "kind": "growth",
+    "reason": "new_vehicle_at executes the original statement `new (VehicleID(index)) T()` of VEHSChunkHandler::Load and LoadOldVehicle over the still C++ shell classes. It is one slot for both loaders.",
+    "retirement_condition": "When the C++ vehicle shells go.",
+    "retiring_owner": "phase 5 (the vehicle shells)"
+  }
+]

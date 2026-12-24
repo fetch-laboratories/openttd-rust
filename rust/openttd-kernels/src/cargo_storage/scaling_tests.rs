@@ -53,10 +53,8 @@ fn packet_aged(periods: u32) -> *mut CargoPacket {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn exported(list: *const CargoList) -> Fields {
-    let mut fields = Fields::default();
-    // SAFETY: A live list and a local output.
-    unsafe { openttd_rust_cargo_list_export(list, &raw mut fields) };
-    fields
+    // SAFETY: A live list.
+    unsafe { (*list).fields }
 }
 #[cfg(test)]
 #[expect(
@@ -70,8 +68,8 @@ fn imported(list: *mut CargoList, count: u32, periods: u64, keep: u32) {
         ..Fields::default()
     };
     fields.action_counts[usize::from(MoveToAction::MTA_KEEP.to_underlying())] = keep;
-    // SAFETY: A live list and a local input.
-    unsafe { openttd_rust_cargo_list_import(list, &raw const fields) };
+    // SAFETY: A live list.
+    unsafe { (*list).fields = fields };
 }
 
 /// The vehicle list: 7 `NoUnload` stages keep the order; 1024 first-hit appends merge
