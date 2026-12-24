@@ -2777,6 +2777,24 @@ pub extern "C" fn openttd_rust_afterload_neutral_station_industries() {
     neutral_station_industries();
 }
 
+/// `SLV_182`: blocked tiles could be reserved due to a bug, which causes
+/// other places to assert upon e.g. station reconstruction.
+fn blocked_station_reservations(s: &Services) {
+    let w = World::new(s);
+    for t in Map::iterate(w.types.count()) {
+        if w.has_station_tile_rail(t) && w.is_station_tile_blocked(t) {
+            w.set_rail_station_reservation(t, false);
+        }
+    }
+}
+
+/// [`blocked_station_reservations`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_blocked_station_reservations(s: &Services) {
+    blocked_station_reservations(s);
+}
+
 /// `SLV_MULTITILE_DOCKS`: update structures for multitile docks.
 #[expect(unsafe_code, reason = "extends the live stations' dock areas")]
 fn multitile_docks(s: &Services) {

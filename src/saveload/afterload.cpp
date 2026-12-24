@@ -1944,13 +1944,7 @@ bool AfterLoadGame()
 			}
 		}
 
-		/* Blocked tiles could be reserved due to a bug, which causes
-		 * other places to assert upon e.g. station reconstruction. */
-		for (const auto t : Map::Iterate()) {
-			if (HasStationTileRail(t) && IsStationTileBlocked(t)) {
-				SetRailStationReservation(t, false);
-			}
-		}
+		openttd_rust_afterload_blocked_station_reservations(&GetRustSharedServices());
 	}
 
 	if (IsSavegameVersionBefore(SLV_184)) {
