@@ -14,6 +14,7 @@ import re
 import shutil
 import signal
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -217,15 +218,22 @@ def wait_idle(server: Peer) -> None:
         time.sleep(0.001)
 
 
-def crash(
-    binary: Path, save: Path, folder: Path, port: int, timeout: int, env: dict[str, str]
-) -> str:
+@dataclass(frozen=True)
+class Host:
+    """What the servers of both builds share. The port is a setting, so the logs name it."""
+
+    port: int
+    timeout: int
+    env: dict[str, str]
+
+
+def crash(binary: Path, save: Path, folder: Path, host: Host) -> str:
     """The crash log of a server that is aborted while the loaded game is paused."""
     settings: Settings = {
         "network": {
             "participate_survey": "no",
             "server_game_type": "local",
-            "server_port": str(port),
+            "server_port": str(host.port),
         },
         "server_bind_addresses": {admin_protocol.HOST: ""},
     }
@@ -235,7 +243,7 @@ def crash(
     try:
         with core.game_slot():
             server = admin_protocol.launch(
-                binary, folder, ["-D", "-g", str(save)], timeout, env
+                binary, folder, ["-D", "-g", str(save)], host.timeout, host.env
             )
             peers.append(server)
             # "Game paused", or for a save that is, "Game is already paused".
@@ -270,11 +278,10 @@ def prepare(
     # without its game log, which would name the build.
     committed, _ = core.normalize(Path(scenario["save"]), folder / "committed")
     made = make_input(binaries["reference"], builds["reference"], folder, timeout, env)
-    # The port is a setting, so both logs name it: one port for both.
-    port = admin_protocol.free_ports()[0]
+    host = Host(admin_protocol.free_ports()[0], timeout, env)
     for name, save in ((SCRIPTS, made), (VEHICLES, committed)):
         logs: dict[str, str] = {
-            role: crash(binaries[role], save, folder / name / role, port, timeout, env)
+            role: crash(binaries[role], save, folder / name / role, host)
             for role in core.ROLES
         }
         compare(name, logs)
