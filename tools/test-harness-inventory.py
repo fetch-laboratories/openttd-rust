@@ -283,6 +283,29 @@ class ReplacementTests(unittest.TestCase):
                 hi.replacement_errors(tree, TREE),
             )
 
+    def test_only_a_dropped_target_may_go_without_a_replacement(self) -> None:
+        """The archive keeps the browser build's link-only target, and its loss
+        excuses no other (ADR 0044)."""
+        dropped = "WASM::WASM"
+        base = copy.deepcopy(RECORDED)
+        self.assertIn(dropped, base["native_targets"])
+        self.assertNotIn(dropped, TREE["native_targets"])
+        for lost in (None, "openttd_rust_abi"):
+            tree = copy.deepcopy(TREE)
+            tree["comparisons"] = copy.deepcopy(RECORDED["comparisons"])
+            if lost:
+                tree["native_targets"].remove(lost)
+            found = hi.errors(tree, hi.registered_inventory(base, tree), base)
+            missing = hi.replacement_errors(tree, base)
+            with self.subTest(lost=lost):
+                if lost:
+                    self.assertIn("native_targets differs", " ".join(found))
+                    self.assertEqual(
+                        missing, [f"missing replacement contract: target:{lost}"]
+                    )
+                else:
+                    self.assertEqual(found + missing, [])
+
     def test_manifest_accounts_for_retirement_without_shared_inventory_edits(
         self,
     ) -> None:
@@ -437,8 +460,8 @@ class ReplacementTests(unittest.TestCase):
             shutil.copyfile(
                 ROOT / "tools/evidence_replacements.py", tools / "register.py"
             )
-            # Configure hosts such as Emscripten cannot import the simulation
-            # runtime. Exercise the actual registration entry under that limit.
+            # Configuring must not import the simulation runtime. Exercise the
+            # actual registration entry with an import that fails.
             (tools / "simulation.py").write_text(
                 "raise ImportError('simulation runtime unavailable at configure')\n"
             )

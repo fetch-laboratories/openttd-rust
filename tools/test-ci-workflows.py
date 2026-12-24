@@ -764,8 +764,8 @@ const github = {{paginate: async () => {json.dumps(caches)}, rest: {{actions: {{
     ) -> None:
         gib = 1024**3
         prefixes = "compiler-v1-linux compiler-v1-linux ccache-linux-v2-gcc"
-        prefixes += " ccache-macos-v2-arm64 ccache-msvc-v1-x64"
-        prefixes += " ccache-emscripten-v1-4.0.23 ccache-emscripten-v1-4.0.23"
+        prefixes += " ccache-macos-v2-arm64 vcpkg-bin-x64-linux"
+        prefixes += " ccache-msvc-v1-x64 ccache-msvc-v1-x64"
         caches = [
             {"id": i, "key": f"{prefix}-{str(i) * 40}", "created_at": f"2026-10-{i:02}"}
             | {"size_in_bytes": gib}
@@ -1143,7 +1143,6 @@ class AptInstallTests(unittest.TestCase):
                 os.environ,
                 PATH=f"{bin_dir}:{os.environ['PATH']}",
                 PACKAGES="valgrind",
-                RECOMMENDS="false",
                 APT_IN_USE=str(etc / in_use),
                 APT_ETC=str(etc),
                 APT_LOG=str(root / "log"),
@@ -1286,7 +1285,7 @@ class AptInstallTests(unittest.TestCase):
         self.assertEqual(warnings, "")
 
     def test_a_configured_azure_mirror_is_not_tried_twice(self) -> None:
-        # Emscripten's container: plain deb lines, pointed at Azure first.
+        # A container image: plain deb lines, pointed at Azure first.
         files = {
             "sources.list": "deb http://azure.archive.ubuntu.com/ubuntu noble main\n"
             "deb http://security.ubuntu.com/ubuntu noble-security main\n"
