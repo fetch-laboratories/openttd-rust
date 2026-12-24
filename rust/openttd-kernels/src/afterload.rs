@@ -117,6 +117,11 @@ use crate::waypoint_base::WaypointRef;
 /// An `SlErrorCorrupt` message the C++ caller raises; null where the conversion finished.
 type Corrupt = *const c_char;
 
+/// The boundary form of a conversion's result.
+fn corrupt(result: Result<(), &'static CStr>) -> Corrupt {
+    result.map_or_else(CStr::as_ptr, |()| std::ptr::null())
+}
+
 /// `MayHaveBridgeAbove`: checks for the possibility that a bridge may be on this tile. These
 /// are in fact all the tile types on which a bridge can be found. Returns true if a bridge
 /// might have been present prior to savegame 194.

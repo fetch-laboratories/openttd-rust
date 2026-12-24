@@ -692,7 +692,7 @@ macro_rules! service {
 /// A road vehicle part: its live record and the road state it holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Part {
-    v: VehicleRef,
+    pub(crate) v: VehicleRef,
     s: NonNull<State>,
 }
 /// `prev` for a part after the front, which `IndividualRoadVehicleController` dereferences

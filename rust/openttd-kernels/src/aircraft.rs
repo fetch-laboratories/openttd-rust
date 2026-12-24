@@ -3426,6 +3426,23 @@ pub(crate) fn aircraft_next_airport_pos_and_order(leaves: &Leaves, id: Vehicle) 
         w.aircraft_next_airport_pos_and_order(id);
     });
 }
+/// `UpdateAircraftCache`, for the Rust callers over the shared table.
+pub(crate) fn update_cache(leaves: &Leaves, v: Vehicle, update_range: bool) {
+    // SAFETY: The live immutable table and a live aircraft.
+    unsafe { update_aircraft_cache(leaves, v, update_range) };
+}
+/// The conversions of old savegames that throw an aircraft in the air:
+/// `GetAircraftFlightLevelBounds(v, &v->z_pos, nullptr)`, then
+/// `SetAircraftPosition(v, x, y, GetAircraftFlightLevel(v))`.
+pub(crate) fn set_flight_position(leaves: &Leaves, v: Vehicle, x: i32, y: i32) {
+    let b = v.base();
+    let mut min_level = b.z_pos();
+    get_aircraft_flight_level_bounds(leaves, b, Some(&mut min_level), None);
+    b.set_z_pos(min_level);
+    // SAFETY: The flags of the live aircraft's own state.
+    let z = unsafe { get_aircraft_flight_level(leaves, b, &raw mut (*v.state).flags, false) };
+    set_aircraft_position(leaves, v, x, y, z);
+}
 /// `AircraftLeaveHangar`.
 /// # Safety
 /// See the shared export contract.

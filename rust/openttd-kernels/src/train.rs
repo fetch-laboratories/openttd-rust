@@ -75,6 +75,7 @@ use std::mem::MaybeUninit;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VehicleRailFlag(u8);
+crate::enum_type::impl_underlying!(VehicleRailFlag, u8; from_underlying);
 
 #[allow(
     non_upper_case_globals,

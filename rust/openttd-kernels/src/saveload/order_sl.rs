@@ -18,20 +18,25 @@ use super::descriptor::{
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarType, VarTypes,
-    copy, corrupt, get_field_length, get_struct_list_length, iterate_array, set_array_index,
-    set_struct_list_length, version_before, version_before_minor,
+    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, SavegameType, Status, VarType,
+    VarTypes, copy, corrupt, get_field_length, get_struct_list_length, iterate_array,
+    set_array_index, set_struct_list_length, version_before, version_before_minor,
 };
 use crate::bitmath_func::gb;
 use crate::game_state::GameState;
 use crate::order_backup::OrderBackupID;
-use crate::order_type::{DestinationID, OrderListID, OrderType};
+use crate::order_type::{
+    DestinationID, OrderDepotActionFlag, OrderDepotActionFlags, OrderDepotTypeFlag,
+    OrderDepotTypeFlags, OrderListID, OrderLoadType, OrderNonStopFlag, OrderNonStopFlags,
+    OrderStopLocation, OrderType, OrderUnloadType,
+};
 use crate::orders::{
-    Consist, Leaves, OldOrderSaveLoadItem, Order, OrderBackup, OrderList, OrderListRef,
+    Consist, Leaves, OldOrderSaveLoadItem, Order, OrderBackup, OrderList, OrderListRef, OrderRef,
     OrderVectorRef, allocate_order_backup_at, iterate_order_backups, native_storage,
     order_backup_vector,
 };
 use crate::pool::PoolId;
+use crate::services::Services;
 use crate::services_assert::native_assert;
 use std::ffi::c_void;
 use std::mem::offset_of;
@@ -59,6 +64,96 @@ static OLD_ORDER_SAVELOAD_POOL: GameState<OldOrderPool> = GameState::new(OldOrde
     length: 0,
     capacity: 0,
 });
+
+/// `Order::ConvertFromOldSavegame`: converts this order from an old savegame's version; it
+/// moves all bits to the new location. `savegame_type` is `_savegame_type`.
+pub(crate) fn convert_from_old_savegame(
+    order: OrderRef,
+    s: &Services,
+    savegame_type: SavegameType,
+) {
+    let settings = s.settings();
+    let old_flags = order.view().flags();
+    order.clear_flags();
+
+    /* First handle non-stop - use value from savegame if possible, else use value from config file */
+    let no_intermediate = OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate);
+    order.set_non_stop_type(
+        if settings.sg_new_nonstop()
+            || (version_before(SaveLoadVersion::SLV_22)
+                && savegame_type != SavegameType::SGT_TTO
+                && savegame_type != SavegameType::SGT_TTD
+                && settings.new_nonstop())
+        {
+            /* OFB_NON_STOP */
+            if old_flags & 8 != 0 {
+                no_intermediate.with(OrderNonStopFlags::from_element(
+                    OrderNonStopFlag::NoDestination,
+                ))
+            } else {
+                no_intermediate
+            }
+        } else if old_flags & 8 != 0 {
+            no_intermediate
+        } else {
+            OrderNonStopFlags::EMPTY
+        },
+    );
+
+    match order.view().get_type() {
+        /* Only a few types need the other savegame conversions. */
+        OrderType::OT_GOTO_DEPOT | OrderType::OT_GOTO_STATION | OrderType::OT_LOADING => {}
+        _ => return,
+    }
+
+    if order.view().get_type() == OrderType::OT_GOTO_DEPOT {
+        /* Then the depot action flags */
+        let mut action_flags = OrderDepotActionFlags::EMPTY;
+        if old_flags & 6 == 4 {
+            action_flags = action_flags.set(OrderDepotActionFlag::Halt);
+        }
+        order.set_depot_action_type(action_flags);
+
+        /* Finally fix the depot type flags */
+        let mut type_flags = OrderDepotTypeFlags::EMPTY;
+        if old_flags & 6 == 6 {
+            type_flags = type_flags.set(OrderDepotTypeFlag::Service);
+        }
+        if old_flags & 2 != 0 {
+            type_flags = type_flags.set(OrderDepotTypeFlag::PartOfOrders);
+        }
+        order.set_depot_order_type(type_flags);
+    } else {
+        /* Then the load flags */
+        order.set_load_type(if old_flags & 2 != 0 {
+            // OFB_UNLOAD
+            OrderLoadType::NoLoad
+        } else if old_flags & 4 == 0 {
+            // !OFB_FULL_LOAD
+            OrderLoadType::LoadIfPossible
+        } else if settings.sg_full_load_any() || version_before(SaveLoadVersion::SLV_22) {
+            /* old OTTD versions stored full_load_any in config file - assume it was enabled when loading */
+            OrderLoadType::FullLoadAny
+        } else {
+            OrderLoadType::FullLoad
+        });
+
+        if order.view().is_type(OrderType::OT_GOTO_STATION) {
+            order.set_stop_location(OrderStopLocation::FarEnd);
+        }
+
+        /* Finally fix the unload flags */
+        order.set_unload_type(if old_flags & 1 != 0 {
+            // OFB_TRANSFER
+            OrderUnloadType::Transfer
+        } else if old_flags & 2 != 0 {
+            // OFB_UNLOAD
+            OrderUnloadType::Unload
+        } else {
+            OrderUnloadType::UnloadIfPossible
+        });
+    }
+}
 
 /// `ClearOldOrders`: clear all old orders.
 #[expect(unsafe_code, reason = "replaces the process-wide old order pool")]

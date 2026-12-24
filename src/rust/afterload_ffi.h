@@ -117,14 +117,14 @@ const char *openttd_rust_after_load_vehicles_phase2(const OpenTTDVehicleServices
 void openttd_rust_fixup_train_lengths(const OpenTTDVehicleServices *);
 void openttd_rust_update_old_aircraft(const OpenTTDVehicleServices *);
 /* The vehicle and order statements of AfterLoadGame (afterload/vehicles.rs). */
-void openttd_rust_afterload_acceleration(const OpenTTDVehicleServices *);
+void openttd_rust_afterload_aircraft_acceleration(const OpenTTDVehicleServices *);
 void openttd_rust_afterload_aircraft_part_engines(const OpenTTDSharedServices *);
 void openttd_rust_afterload_aircraft_speed(const OpenTTDVehicleServices *);
 void openttd_rust_afterload_aircraft_without_airport(const OpenTTDVehicleServices *);
 void openttd_rust_afterload_articulated_curves(const OpenTTDVehicleServices *, OpenTTDRoadCommandSlot *);
 void openttd_rust_afterload_check_ground_vehicle_z(const OpenTTDSharedServices *);
 void openttd_rust_afterload_consistent_partial_z(const OpenTTDSharedServices *);
-void openttd_rust_afterload_convert_orders(const OpenTTDOrdersLeaves *);
+void openttd_rust_afterload_convert_orders(const OpenTTDOrdersLeaves *, uint8_t savegame_type);
 void openttd_rust_afterload_delete_trams(const OpenTTDVehicleServices *);
 void openttd_rust_afterload_delete_ufos(const OpenTTDVehicleServices *);
 void openttd_rust_afterload_depot_action_bits(const OpenTTDOrdersLeaves *);
