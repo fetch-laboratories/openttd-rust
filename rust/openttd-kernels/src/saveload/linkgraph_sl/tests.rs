@@ -21,7 +21,7 @@ use crate::linkgraph_schedule::{self, Services};
 use crate::linkgraph_type::{DistributionType, LinkGraphID, LinkGraphJobID, NodeID};
 use crate::saveload::descriptor::Table;
 use crate::services::ByteSpan;
-use crate::settings_type::LinkGraphSettings;
+use crate::settings_type::{LinkGraphSettings, settings_game};
 use crate::station_type::StationID;
 use crate::test_kit::{TestPool, leak};
 use crate::tile_type::TileIndex;
@@ -126,6 +126,7 @@ impl Pools {
     /// The pools over the shared table `shared`, with [`SETTINGS`] as the game's settings.
     /// The tables are leaked, as the process-lifetime ones are.
     fn with_shared(shared: &crate::services::Services) -> Self {
+        settings_game().linkgraph.set(SETTINGS);
         let graph_pool = GraphPool::new(usize::from(LinkGraphID::End.base()));
         let graphs = leak(live::Services {
             pool: graph_pool.descriptor_slot(),
@@ -138,13 +139,7 @@ impl Pools {
             graphs,
             init_thread,
             linkgraph_settings: no_settings,
-            shared: leak(crate::services::Services {
-                settings: leak(crate::settings_type::SettingAddresses {
-                    linkgraph: leak(SETTINGS),
-                    ..crate::settings_type::SettingAddresses::NULL
-                }),
-                ..*shared
-            }),
+            shared: leak(*shared),
             ..Services::TEST_TABLE
         });
         Self { schedule }

@@ -36,7 +36,6 @@
 #include "rust/company_services.h"
 #include "rust/house_ffi.h"
 #include "rust/settings_services.h"
-#include "rust/services_cargo.h"
 #include "rust/services_station.h"
 #include "rust/clock_ffi.h"
 
@@ -87,11 +86,8 @@ static const IntervalTimer<TimerGameEconomy> _economy_subsidies_monthly({TimerGa
 const OpenTTDSubsidyServices &GetRustSubsidyServices() noexcept
 {
 	static const OpenTTDSubsidyServices services = {
-		.any_manual = []() noexcept { return _settings_game.linkgraph.distribution_pax == DT_MANUAL || _settings_game.linkgraph.distribution_mail == DT_MANUAL || _settings_game.linkgraph.distribution_armoured == DT_MANUAL || _settings_game.linkgraph.distribution_default == DT_MANUAL; },
 		.dirty = []() noexcept { InvalidateWindowData(WC_SUBSIDIES_LIST, 0); },
-		.duration = OpenTTDSubsidyDuration,
 		.industry = &GetIndustryRustServices(),
-		.manual_pax = OpenTTDManualPassengerDistribution,
 		.shared = &GetRustSharedServices(),
 		.town = &GetRustTownServices(),
 	};

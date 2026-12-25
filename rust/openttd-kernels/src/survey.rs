@@ -118,11 +118,11 @@ fn survey_company(company: &mut Value, c: CompanyRef, info: *const Info) {
 }
 
 /// `SurveyTimers`: convert timer information to JSON.
-fn survey_timers(survey: &mut Value, services: &ClockServices) {
+fn survey_timers(survey: &mut Value) {
     let ticks = tick_counter();
     survey.set("ticks", Value::NumberUnsigned(ticks));
 
-    let ymd = timer_game_economy::convert_date_to_ymd(services, clock::economy_date());
+    let ymd = timer_game_economy::convert_date_to_ymd(clock::economy_date());
     let fract = clock::economy_date_fract();
     let economy = format_date(ymd.year.base(), ymd.month, ymd.day, fract);
     survey.set("economy", economy.into());
@@ -326,9 +326,9 @@ pub unsafe extern "C" fn openttd_rust_survey_plugins(survey: *mut Value) {
 /// The module's contract.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export over a live value")]
-pub unsafe extern "C" fn openttd_rust_survey_timers(survey: *mut Value, services: &ClockServices) {
+pub unsafe extern "C" fn openttd_rust_survey_timers(survey: *mut Value) {
     // SAFETY: The module's contract.
-    survey_timers(unsafe { &mut *survey }, services);
+    survey_timers(unsafe { &mut *survey });
 }
 
 #[cfg(test)]

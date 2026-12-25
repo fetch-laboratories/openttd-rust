@@ -19,6 +19,7 @@ use crate::newgrf_spritegroup::{
 use crate::rail_type::RailType;
 use crate::random_func::Randomizer;
 use crate::random_func::testing::GAME;
+use crate::settings_type::settings_game;
 use crate::station_type::{
     StationAnimationTriggers, StationFacilities, StationFacility, StationID,
 };
@@ -570,10 +571,10 @@ fn the_slope_callback_gets_the_slope_and_chooses_the_error() {
     let tile = TileIndex::from_base(12 * 64 + 11);
     let mut map = TestMap::new(6, 6).with_shared(|s| {
         s.station_commands = station_commands;
-        s.settings = leak(crate::settings_type::SettingAddresses {
-            landscape: leak(0_u8),
-            ..crate::settings_type::SettingAddresses::NULL
-        });
+        settings_game()
+            .game_creation
+            .landscape
+            .set(crate::landscape_type::LandscapeType::from_underlying(0_u8));
         s.get_error_message_from_location_callback_result = location_result;
     });
     // The west corner is up: `SLOPE_W`.

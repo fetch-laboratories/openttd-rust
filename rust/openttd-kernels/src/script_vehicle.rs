@@ -226,10 +226,9 @@ fn build_vehicle_internal(
         crate::engine_capabilities::get(script_host::engines(s).capabilities, engine_id).r#type();
 
     if !enforce_precondition_custom_error(
-        !is_disabled_vehicle_type(
-            s.command.shared,
-            VehicleType::from_underlying(u32::from(r#type.to_underlying())),
-        ),
+        !is_disabled_vehicle_type(VehicleType::from_underlying(u32::from(
+            r#type.to_underlying(),
+        ))),
         ScriptErrorType::ERR_VEHICLE_BUILD_DISABLED,
     ) {
         return false;

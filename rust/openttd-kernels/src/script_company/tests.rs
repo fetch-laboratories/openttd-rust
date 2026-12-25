@@ -15,7 +15,6 @@ use crate::raw_field::write_field;
 use crate::script_host::test_support::with_active_host;
 use crate::script_object::test_support::{COMPANY, Fixture};
 use crate::script_object::{packed, planned};
-use crate::settings_type::SettingAddresses;
 use crate::test_kit::{ScopedTls, leak};
 use std::cell::Cell;
 use std::ptr;
@@ -38,13 +37,11 @@ fn with_company(
     body: impl FnOnce(&script_host::Services, *mut company::Finances),
 ) {
     let fixture = Fixture::new();
-    let shared = leak(Services {
-        settings: leak(SettingAddresses {
-            infinite_money: leak(infinite_money),
-            ..SettingAddresses::NULL
-        }),
-        ..*fixture.shared
-    });
+    settings_game()
+        .difficulty
+        .infinite_money
+        .set(infinite_money);
+    let shared = leak(Services { ..*fixture.shared });
     // SAFETY: The fixture's table is leaked.
     let identity = unsafe { &*(shared.company_identity)() };
     let _companies = ScopedTls::set(

@@ -17,26 +17,7 @@ struct SettingDesc;
 struct OpenTTDCommandCost;
 enum TimekeepingUnits : uint8_t;
 struct OpenTTDSettingRange { int32_t min; uint32_t max; };
-struct OpenTTDSettingServices {
-	const OpenTTDClockServices *clock;
-	const OpenTTDCompanyServices *company;
-	const OpenTTDEngineLoadingServices *engines;
-	const OpenTTDScheduleServices *schedule;
-	const OpenTTDSharedServices *shared;
-	const OpenTTDVehicleTransactionServices *transactions;
-
-	VehicleDefaultSettings *client_vehicle_defaults;
-	uint16_t *newgame_minutes_per_calendar_year;
-	TimekeepingUnits *newgame_timekeeping_units;
-
-	void (*change_company_setting)(const SettingDesc *, CompanySettings *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(change_company_setting);
-	void (*change_game_setting)(const SettingDesc *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(change_game_setting);
-	const SettingDesc *(*company_setting)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(company_setting);
-	const SettingDesc *(*setting)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(setting);
-	bool (*setting_current)(const SettingDesc *) noexcept OPENTTD_SERVICE_DEFAULT(setting_current);
-	bool (*setting_editable)(const SettingDesc *) noexcept OPENTTD_SERVICE_DEFAULT(setting_editable);
-	bool (*setting_int)(const SettingDesc *) noexcept OPENTTD_SERVICE_DEFAULT(setting_int);
-};
+#include "abi-table-settings_services.h"
 const OpenTTDSettingServices &GetRustSettingServices() noexcept;
 extern "C" {
 void openttd_rust_settings_update_consists(const OpenTTDSettingServices *);
@@ -63,9 +44,9 @@ extern "C++" inline bool openttd_rust_settings_check_max_height_level(const Open
 void openttd_rust_settings_station_catchment_changed(const OpenTTDSettingServices *);
 void openttd_rust_settings_change_timekeeping_units(const OpenTTDSettingServices *);
 void openttd_rust_settings_change_minutes_per_year(const OpenTTDSettingServices *, int32_t);
-OpenTTDSettingRange openttd_rust_settings_minutes_per_year_range(const OpenTTDSettingServices *);
-uint8_t openttd_rust_settings_can_change_timetable_mode_abi(const OpenTTDSettingServices *);
-extern "C++" inline bool openttd_rust_settings_can_change_timetable_mode(const OpenTTDSettingServices *a0) { return openttd_rust_settings_can_change_timetable_mode_abi(a0) != 0; }
+OpenTTDSettingRange openttd_rust_settings_minutes_per_year_range();
+uint8_t openttd_rust_settings_can_change_timetable_mode_abi();
+extern "C++" inline bool openttd_rust_settings_can_change_timetable_mode() { return openttd_rust_settings_can_change_timetable_mode_abi() != 0; }
 void openttd_rust_cmd_change_setting(const OpenTTDSettingServices *, OpenTTDCommandCost *, uint16_t, OpenTTDByteSpan, int32_t);
 void openttd_rust_cmd_change_company_setting(const OpenTTDSettingServices *, OpenTTDCommandCost *, uint16_t, OpenTTDByteSpan, int32_t);
 }

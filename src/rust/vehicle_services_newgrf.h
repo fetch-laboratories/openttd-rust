@@ -7,7 +7,6 @@
 #include "newgrf_spritegroup_table.h"
 #include "engine_services.h"
 #include "services_ffi.h"
-#include "services_cargo.h"
 #include "services_road.h"
 #include "../newgrf_engine.h"
 #include "../newgrf.h"

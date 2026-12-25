@@ -22,6 +22,7 @@ struct OpenTTDBaseStation;
 #include <atomic>
 struct OpenTTDCargoFlowMap;
 struct RustPoolDescriptor;
+#include "abi-record-linkgraph_settings.h"
 #include "abi-record-station_service.h"
 #ifdef __cplusplus
 extern "C" {

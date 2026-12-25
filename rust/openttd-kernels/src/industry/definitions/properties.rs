@@ -17,6 +17,7 @@ use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_text_type::GRFStringID;
+use crate::settings_type::settings_game;
 use crate::table::build_industry::ORIGIN_INDUSTRY_SPECS;
 use crate::table::strings::{
     STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG, STR_NULL,
@@ -471,7 +472,6 @@ pub(crate) unsafe fn industries_change_info(
     last: u32,
     prop: i32,
     buf: &mut ByteReader,
-    loading: &newgrf_loading::Services,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     if last > u32::from(IndustryType::NUM_INDUSTRYTYPES_PER_GRF.base()) {
         grf_msg!(
@@ -482,7 +482,6 @@ pub(crate) unsafe fn industries_change_info(
         );
         return Ok(ChangeInfoResult::CIR_INVALID_ID);
     }
-    let shared = loading.shared();
     // Allocate industry specs if they haven't been allocated already.
     let specs = unsafe { industrytype::file_specs(grffile.as_ptr()) };
     if specs.industries.len() < last as usize {
@@ -648,15 +647,23 @@ pub(crate) unsafe fn industries_change_info(
             }
             // Probability in random game
             0x17 => unsafe {
-                (*indsp).appear_creation
-                    [usize::from(shared.settings().landscape().to_underlying())] =
-                    buf.read_byte()?;
+                (*indsp).appear_creation[usize::from(
+                    settings_game()
+                        .game_creation
+                        .landscape
+                        .get()
+                        .to_underlying(),
+                )] = buf.read_byte()?;
             },
             // Probability during gameplay
             0x18 => unsafe {
-                (*indsp).appear_ingame
-                    [usize::from(shared.settings().landscape().to_underlying())] =
-                    buf.read_byte()?;
+                (*indsp).appear_ingame[usize::from(
+                    settings_game()
+                        .game_creation
+                        .landscape
+                        .get()
+                        .to_underlying(),
+                )] = buf.read_byte()?;
             },
             // Map colour
             0x19 => unsafe {

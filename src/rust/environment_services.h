@@ -27,8 +27,4 @@ inline bool RustNetworkAvailable() noexcept { return _network_available; }
 inline bool RustExitGame() noexcept { return _exit_game; }
 inline void RustSetExitGame() noexcept { _exit_game = true; }
 inline bool RustHasModalProgress() noexcept { return HasModalProgress(); }
-inline bool OpenTTDFreeformEdges() noexcept { return _settings_game.construction.freeform_edges; }
-inline LandscapeType OpenTTDLandscape() noexcept { return _settings_game.game_creation.landscape; }
-/* One byte conversion at the FFI boundary; the native service keeps its enum. */
-inline uint8_t OpenTTDLandscapeValue() noexcept { return to_underlying(OpenTTDLandscape()); }
 #endif /* RUST_ENVIRONMENT_SERVICES_H */

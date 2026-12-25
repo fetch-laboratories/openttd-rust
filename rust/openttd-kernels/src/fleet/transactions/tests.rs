@@ -23,8 +23,6 @@ use std::ptr;
 thread_local! {
     /// `_local_company`.
     static LOCAL: Cell<CompanyID> = const { Cell::new(CompanyID::from_base(0)) };
-    /// `_settings_game.game_creation.landscape`.
-    static CLIMATE: u8 = const { LandscapeType::Temperate.to_underlying() };
 }
 
 // The company table: the company pool, which holds company 0 only, its renewal list and its
@@ -59,14 +57,7 @@ fn seed_rule() {
 fn engine_shared() -> &'static crate::services::Services {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
-        static TABLE: &'static crate::services::Services =
-            Box::leak(Box::new(crate::services::Services {
-                settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
-                    landscape: CLIMATE.with(ptr::from_ref),
-                    ..crate::settings_type::SettingAddresses::NULL
-                })),
-                ..SHARED_TABLE
-            }));
+        static TABLE: &'static crate::services::Services = Box::leak(Box::new(SHARED_TABLE));
     }
     TABLE.with(|t| *t)
 }

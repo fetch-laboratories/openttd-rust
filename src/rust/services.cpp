@@ -11,7 +11,6 @@
 #include "command_post_ffi.h"
 #include "environment_services.h"
 #include "services_ffi.h"
-#include "environment_table.h"
 #include "shared_services_table.h"
 #include "pbs_ffi.h"
 #include "movement_ffi.h"
@@ -73,7 +72,6 @@
 #include "../slope_func.h"
 #include "clock_ffi.h"
 #include "newgrf_storage_ffi.h"
-#include "services_cargo.h"
 #include "engine_services.h"
 #include "../newgrf.h"
 #include "../newgrf_airport.h"
@@ -94,12 +92,6 @@
 /* The native API exposes its existing frame; all scope selection is Rust-owned. */
 ScopeResolver *ResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t relative) { return RustResolverBaseScope(this, scope, relative); }
 
-
-const OpenTTDEnvironmentServices &GetRustEnvironmentServices() noexcept
-{
-	static const OpenTTDEnvironmentServices services{.freeform_edges = OpenTTDFreeformEdges};
-	return services;
-}
 
 static SnowLine *CreateSnowLine() noexcept { return new SnowLine(); }
 static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
@@ -213,12 +205,10 @@ const OpenTTDSharedServices &GetRustSharedServices() noexcept
 #include "abi-visit-OpenTTDPbsServices.hpp"
 #include "abi-visit-OpenTTDScheduleServices.hpp"
 #include "abi-visit-OpenTTDLiveGraphServices.hpp"
-#include "abi-visit-OpenTTDEnvironmentServices.hpp"
 extern bool CheckAbi_command_services();
 bool CheckAbi_services()
 {
 	return AbiServicesComplete(GetPbsServices()) && AbiServicesComplete(GetRustLiveGraphServices()) &&
-		AbiServicesComplete(GetRustEnvironmentServices()) &&
 		AbiServicesComplete(GetRustSharedServices()) &&
 		AbiServicesComplete(GetRustSharedServices().snow_line_support) &&
 		AbiServicesComplete(LinkGraphSchedule::services) &&

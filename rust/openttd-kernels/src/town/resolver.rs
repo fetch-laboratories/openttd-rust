@@ -47,6 +47,7 @@ use crate::newgrf_spritegroup::{
 };
 use crate::newgrf_storage::PersistentStorageRef;
 use crate::services::Services;
+use crate::settings_type::settings_game;
 use crate::tile_type::{TileIndex, TileType};
 use std::{cell::OnceCell, ffi::c_void};
 
@@ -297,7 +298,7 @@ pub(crate) unsafe fn town_get_variable(
     }
     // Larger towns.
     if variable == 0x40 {
-        if s.shared().settings().larger_towns() == 0 {
+        if settings_game().economy.larger_towns.get() == 0 {
             return 2;
         }
         // SAFETY: The town record's contract: a live town; one field-sized read.

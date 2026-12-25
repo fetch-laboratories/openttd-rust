@@ -1379,6 +1379,10 @@ def shared_records(index: _AbiIndex) -> list[SharedRecord]:
 
     def native(rust: str, module: str) -> str:
         rust = rust.strip()
+        # A `Cell` has the layout of its content: C++ writes the member in place.
+        cell = re.fullmatch(r"(?:(?:std::)?cell::)?Cell<(.+)>", rust, re.S)
+        if cell:
+            return native(cell[1], module)
         callback = re.fullmatch(
             r'(?:unsafe\s+)?extern\s+"C"\s+fn\((.*?)\)(?:\s*->\s*(.+))?', rust, re.S
         )

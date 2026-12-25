@@ -5,6 +5,5 @@
 #include "company_identity_ffi.h"
 #include "../company_base.h"
 #include "../company_func.h"
-#include "services_cargo.h"
 inline void OPENTTD_RUST_CALL Identity_admin_update(OpenTTDCompany *c) noexcept { CompanyAdminUpdate(reinterpret_cast<const Company *>(c)); }
 #endif

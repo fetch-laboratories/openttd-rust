@@ -32,7 +32,6 @@
 #include "rust/services_station.h"
 #include "rust/station_lifecycle_ffi.h"
 #include "rust/station_command_ffi.h"
-#include "rust/services_cargo.h"
 #include "rust/orders_ffi.h"
 #include "rust/industry_ffi.h"
 #include "rust/settings_services.h"
@@ -126,7 +125,6 @@ const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcep
 		.industry_tile = &GetIndustryTileServices(),
 		.object = &GetRustObjectServices(),
 		.shared = &GetRustSharedServices(),
-		.spread = RustStationSpread,
 		.station = &GetRustStationServices(),
 		.town = &GetRustTownServices(),
 		.visits = &GetRustVehicleVisits(),

@@ -60,7 +60,7 @@ Pool records sit **beside** their shells (measurements on [#634](https://github.
 - A job's `graph` is a private snapshot of the live graph: a copy of its nodes and edges with no shell and the index of the graph it copied (the original's job-to-graph link). The worker reads only the snapshot and the job's settings copy and writes `nodes` and `edge_flows` once, before `completed`.
 - `LinkGraphSchedule::schedule` and `running` are `VecDeque`s of record pointers in a process-wide Rust static. `LGRS` reads and writes them in place (`SL_REFLIST` over a Rust list), so a failed load leaves what it read and the null-pointers pass clears them; between load and pointer fixing they hold reference numbers.
 - `LGRP`, `LGRJ`, `LGRS` and `AfterLoadLinkGraphs` are Rust. The job's description copies the settings rows the native settings table gives once (a leaf that retires with the settings owner, #1321) and adds the job's own members.
-- **Flow publication boundary (#634):** the one entry is `cargo_flow::link_graph_job_destruct`, reached only from the scheduler's `JoinNext`, on the game thread, after the join and before the job's deletion. It asserts that the job was not aborted, and hands over the job's snapshot, its nodes' flow maps and its edge flows. It writes only the stations' `GoodsEntry` flows (`GetOrCreateData`, `ClearData`), the reroute and the station windows; no flow borrow spans a station call. `automatic_distribution` stays a live settings query, which leaves with the settings owner (#1321).
+- **Flow publication boundary (#634):** the one entry is `cargo_flow::link_graph_job_destruct`, reached only from the scheduler's `JoinNext`, on the game thread, after the join and before the job's deletion. It asserts that the job was not aborted, and hands over the job's snapshot, its nodes' flow maps and its edge flows. It writes only the stations' `GoodsEntry` flows (`GetOrCreateData`, `ClearData`), the reroute and the station windows; no flow borrow spans a station call. Whether a cargo is distributed automatically is a live read of `_settings_game.linkgraph`.
 
 ## Cargo packets, cargo payments and road stops (#634)
 
@@ -86,7 +86,7 @@ Pool records sit **beside** their shells (measurements on [#634](https://github.
 - `afterload/sequence.rs` runs `AfterLoadGame` and `ReloadNewGRFData` in the original's order and tests every version gate. C++ keeps a facade for each, which raises the returned failure once Rust has returned: `SlError` enters Rust again to null the pointers.
 - `OpenTTDAfterLoadServices` points at the session's and the vehicles' tables and holds the leaves into phases 4 and 5 (gamelog, viewport, news, pickers, signal handlers). The engine loader reaches it through a function, because its own table is part of the session's.
 - `saveload/oldloader_sl/main_chunk.rs` builds the old loader's table on the stack of each load, from the addresses of the process-wide globals, and runs `LoadTTDMain` and `LoadTTOMain`. C++ keeps `LoadOldSaveGame` and `GetOldSaveGameName`, which open the file (#1406).
-- Settings stay C++ storage until #1321; Rust writes them through `SettingAddresses`.
+- The game settings (`_settings_game`, `_settings_newgame`) are Rust statics (`settings_type.rs`) that C++ reads and writes in place, so each member that is written is a `Cell`; `_settings_client` stays C++ storage behind `SettingAddresses` until #1321's PR 1b.
 
 ## Shared pool policy (#716)
 

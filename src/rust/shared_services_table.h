@@ -113,15 +113,7 @@ struct OpenTTDSharedServices {
 /* Standalone fixtures without a game map. */
 inline OpenTTDSharedServices OpenTTDFixtureSharedServices() noexcept
 {
-	/* Zero snow-line height, matching the former support table default; other settings stay null unless populated. */
-	static const uint8_t zero_byte = 0;
-	static const OpenTTDSettingAddresses settings = [] {
-		OpenTTDSettingAddresses catalog{};
-		catalog.snow_line_height = &zero_byte;
-		return catalog;
-	}();
 	return {
-		.settings = &settings,
 		.snow_line_support = {},
 	};
 }

@@ -31,7 +31,7 @@ use crate::movement::MovementServices;
 use crate::oracle;
 use crate::rail_type::RailType;
 use crate::services::Services;
-use crate::settings_type::SettingAddresses;
+use crate::settings_type::settings_game;
 use crate::test_tables::{MOVEMENT, SHARED, TRAIN_LEAVES, VEHICLE};
 use crate::tile_type::TileIndex;
 use crate::track_type::TrackBits;
@@ -40,6 +40,7 @@ use crate::vehicle::occupancy::fixture::free_vehicle;
 use crate::vehicle::occupancy::update_vehicle_tile_hash;
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
+use crate::vehicle_type::AccelerationModel;
 use crate::vehicle_type::VehicleType;
 use crate::witness;
 use std::fmt::Write as _;
@@ -135,8 +136,6 @@ static WORLD: GameState<World> = GameState::new(World {
     next_entry: 0,
     counts: [0; 3],
 });
-/// `_settings_game.vehicle.train_acceleration_model`, read through the settings catalog.
-static MODEL: GameState<u8> = GameState::new(0);
 /// No production entry is called while the world is borrowed.
 #[allow(
     unsafe_code,
@@ -235,7 +234,6 @@ struct Fixture {
     leaves: *mut Leaves,
     shared: *mut Services,
     movement: *mut MovementServices,
-    settings: *mut SettingAddresses,
 }
 impl Fixture {
     #[allow(unsafe_code, reason = "links the fixture's movement and shared tables")]
@@ -280,15 +278,10 @@ impl Fixture {
             vehicle,
             ..TRAIN_LEAVES
         }));
-        let settings = Box::into_raw(Box::new(SettingAddresses {
-            train_acceleration_model: MODEL.get().cast_const(),
-            ..SettingAddresses::NULL
-        }));
         let movement = Box::into_raw(Box::new(MOVEMENT));
         let shared = Box::into_raw(Box::new(Services {
             movement,
             map: crate::map_func::fixture::statics(),
-            settings,
             ..SHARED
         }));
         // SAFETY: Both tables were just allocated and nothing else refers to them yet.
@@ -305,7 +298,6 @@ impl Fixture {
             leaves,
             shared,
             movement,
-            settings,
         }
     }
 
@@ -390,7 +382,6 @@ impl Drop for Fixture {
             drop(Box::from_raw(self.leaves));
             drop(Box::from_raw(self.shared));
             drop(Box::from_raw(self.movement));
-            drop(Box::from_raw(self.settings));
         }
     }
 }
@@ -465,8 +456,10 @@ fn run() -> (Cases, Cases) {
     let (mut curves, mut lines) = (Vec::new(), Vec::new());
     for trial in 0..TRIALS {
         let mut t = draws.trial(trial);
-        // SAFETY: The process runs one test; nothing reads the setting during the store.
-        unsafe { MODEL.get().write(t.model) };
+        settings_game()
+            .vehicle
+            .train_acceleration_model
+            .set(AccelerationModel::from_underlying(t.model));
         railtypes(RailType::RAILTYPE_RAIL).set_curve_speed(t.curve_speed);
         fixture.sync(&t);
         let inputs = format!("trial {trial} count {} model {}", t.count, t.model);

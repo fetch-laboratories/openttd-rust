@@ -26,6 +26,7 @@ use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_callbacks::HouseCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
+use crate::settings_type::settings_game;
 use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG};
 use crate::table::town_land::{ORIGINAL_HOUSE_SPECS, OriginalHouseSpec};
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
@@ -85,7 +86,6 @@ fn ignore_property(
     reason = "cargo_acceptance[prop - 0x0D], error->param_value[1] = prop and Clamp()'s int as uint8_t"
 )]
 pub(crate) fn town_house_change_info(
-    s: &ResolverServices,
     grffile: GRFFileRef<'_>,
     first: u32,
     last: u32,
@@ -221,7 +221,8 @@ pub(crate) fn town_house_change_info(
                 // If value of goods is negative, it means in fact food or, if in toyland,
                 // fizzy_drink acceptance. Else, we have "standard" 3rd cargo type, goods or
                 // candy, for toyland once more.
-                let toyland = s.shared().settings().landscape() == LandscapeType::Toyland;
+                let toyland =
+                    settings_game().game_creation.landscape.get() == LandscapeType::Toyland;
                 let cargo_type = get_cargo_type_by_label(if goods >= 0 {
                     if toyland {
                         CargoLabel::CT_CANDY
@@ -766,7 +767,7 @@ pub(crate) fn finalise(s: &ResolverServices) {
         i += 1;
     }
     let climate_mask =
-        crate::house::get_climate_mask_for_landscape(s.shared().settings().landscape());
+        crate::house::get_climate_mask_for_landscape(settings_game().game_creation.landscape.get());
     for climate in climate_mask.iter() {
         for zone in HouseZones::HZ_ZONE_ALL.iter() {
             ensure_early_house(

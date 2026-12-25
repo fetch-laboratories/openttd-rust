@@ -474,10 +474,7 @@ pub(crate) fn economy_vehicles_yearly(vs: &VehicleServices) {
             let profit = v.get_display_profit_this_year();
             if v.economy_age() >= VEHICLE_PROFIT_MIN_AGE && profit < 0 {
                 if shared.settings().vehicle_income_warn() && owner_is_local_company(v, shared) {
-                    let str = if crate::timer_game_economy::using_wallclock_units(
-                        maintenance.clock(),
-                        false,
-                    ) {
+                    let str = if crate::timer_game_economy::using_wallclock_units(false) {
                         STR_NEWS_VEHICLE_UNPROFITABLE_PERIOD
                     } else {
                         STR_NEWS_VEHICLE_UNPROFITABLE_YEAR

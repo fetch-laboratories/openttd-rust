@@ -59,7 +59,6 @@
 #include "rust/ground_ffi.h"
 #include "rust/company_services.h"
 #include "rust/environment_services.h"
-#include "rust/services_cargo.h"
 #include "rust/services_newgrf.h"
 #include "rust/industry_resolver_ffi.h"
 #include "rust/industry_lifecycle_table.h"
@@ -476,7 +475,7 @@ bool IsRawIndustry(const IndustrySpec *spec)
  */
 Money GetConstructionCost(const IndustrySpec *spec)
 {
-	return openttd_rust_industry_construction_cost(spec, &GetRustSharedServices());
+	return openttd_rust_industry_construction_cost(spec);
 }
 
 /**
@@ -485,7 +484,7 @@ Money GetConstructionCost(const IndustrySpec *spec)
  */
 bool UsesOriginalEconomy(const IndustrySpec *spec)
 {
-	return openttd_rust_industry_original_economy(spec, &GetRustSharedServices());
+	return openttd_rust_industry_original_economy(spec);
 }
 
 extern const TileTypeProcs _tile_type_industry_procs = {
@@ -504,9 +503,7 @@ extern const TileTypeProcs _tile_type_industry_procs = {
 /** One typed noexcept slot per original operation, in sorted abi-table-industry.h order. */
 static const OpenTTDIndustryServices _industry_services = {
 	.directory_dirty = [](uint8_t reason) noexcept { InvalidateWindowData(WC_INDUSTRY_DIRECTORY, 0, reason); },
-	.environment = &GetRustEnvironmentServices(),
 	.resolver = &GetIndustryResolverServices(),
-	.scale_cargo = OpenTTDScaleIndustryCargo,
 	.shared = &GetRustSharedServices(),
 };
 const OpenTTDIndustryServices &GetIndustryRustServices() { return _industry_services; }
@@ -565,7 +562,7 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 static OpenTTDIndustryTransactionContext GetIndustryTransactionContext()
 {
 	return {
-		.map = {Map::SizeX(), Map::SizeY(), to_underlying(_settings_game.game_creation.landscape)},
+		.map = {Map::SizeX(), Map::SizeY()},
 		.production = &GetIndustryRustServices(),
 		.tiles = &GetIndustryTileServices(),
 		.command_checks = &GetRustCommandServices(),

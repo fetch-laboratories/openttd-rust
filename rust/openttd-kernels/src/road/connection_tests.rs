@@ -18,6 +18,7 @@ use crate::rail_type::RailType;
 use crate::road_func::diag_dir_to_road_bits;
 use crate::road_map::{MakeRoadCrossing, MakeRoadNormal};
 use crate::road_type::{RoadBits, RoadTramType, RoadType};
+use crate::settings_type::settings_game;
 use crate::slope_type::{Corner, Foundation, Slope};
 use crate::station_map::{MakeDriveThroughRoadStop, MakeRoadStop};
 use crate::station_type::{RoadStopType, StationID, StationType};
@@ -71,14 +72,10 @@ extern "C" fn apply_foundation(f: Foundation, slope: Slope) -> crate::services::
     crate::services::FoundationSlope { z, slope }
 }
 fn map() -> Roads {
-    static FREEFORM: bool = true;
     let map = TestMap::new(6, 6)
         .with_shared(|s| {
             s.apply_foundation = apply_foundation;
-            s.settings = leak(crate::settings_type::SettingAddresses {
-                freeform_edges: &raw const FREEFORM,
-                ..crate::settings_type::SettingAddresses::NULL
-            });
+            settings_game().construction.freeform_edges.set(true);
         })
         .with_movement();
     // The movement table's train leaves, which a barred crossing asks for its trains.

@@ -92,6 +92,7 @@ use crate::road_func::diag_dir_to_road_bits;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::services::Services;
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::slope_func::{
     complement_slope, inclined_slope, is_slope_with_one_corner_raised, is_steep_slope,
 };
@@ -658,15 +659,13 @@ fn take_house_candidate(mut random: u32) -> (HouseID, u32) {
     candidates.slots[index] = candidates.slots[candidates.len];
     selected
 }
-/// `_settings_game.difficulty.town_council_tolerance`, from the settings catalog.
-pub(crate) fn council_tolerance(s: &Services) -> u8 {
-    // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-    unsafe { s.settings().town_council_tolerance.read() }
+/// `_settings_game.difficulty.town_council_tolerance`.
+pub(crate) fn council_tolerance() -> u8 {
+    settings_game().difficulty.town_council_tolerance.get()
 }
-/// `_settings_game.economy.dist_local_authority`, from the settings catalog.
-pub(crate) fn authority_distance(s: &Services) -> u8 {
-    // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-    unsafe { s.settings().dist_local_authority.read() }
+/// `_settings_game.economy.dist_local_authority`.
+pub(crate) fn authority_distance() -> u8 {
+    settings_game().economy.dist_local_authority.get()
 }
 
 /// `Town::MaxTownNoise`: calculate the max town noise.
@@ -679,20 +678,15 @@ pub(crate) fn authority_distance(s: &Services) -> u8 {
     unsafe_code,
     reason = "field loads of the live town and the settings array"
 )]
-pub(crate) unsafe fn max_town_noise(s: &Services, t: *const Town) -> u16 {
+pub(crate) unsafe fn max_town_noise(t: *const Town) -> u16 {
     // SAFETY: The caller's contract; one field-sized load.
     let population = unsafe { population(t) };
     if population == 0 {
         return 0; // no population? no noise
     }
 
-    // SAFETY: The catalog addresses the process-wide array, which the tolerance indexes.
-    let town_noise_population = unsafe {
-        s.settings()
-            .town_noise_population
-            .add(usize::from(council_tolerance(s)))
-            .read()
-    };
+    let town_noise_population =
+        settings_game().economy.town_noise_population[usize::from(council_tolerance())].get();
     /* 3 is added (the noise of the lowest airport), so the user can at least build a small airfield. */
     clamp_to_u16(i64::from(
         (population / u32::from(town_noise_population)).wrapping_add(3),
@@ -712,7 +706,7 @@ pub(crate) unsafe fn check_if_authority_allows_new_station(
     flags: DoCommandFlags,
 ) {
     /* The required rating is hardcoded to RATING_VERYPOOR (see below), not the authority attitude setting, so we can bail out like this. */
-    if TownCouncilAttitudes(council_tolerance(s)) == TownCouncilAttitudes::TOWN_COUNCIL_PERMISSIVE {
+    if TownCouncilAttitudes(council_tolerance()) == TownCouncilAttitudes::TOWN_COUNCIL_PERMISSIVE {
         (c.zero)(result);
         return;
     }
@@ -722,7 +716,7 @@ pub(crate) unsafe fn check_if_authority_allows_new_station(
         (c.zero)(result);
         return;
     }
-    let town = spatial::closest_town_from_tile(s, tile, u32::from(authority_distance(s)));
+    let town = spatial::closest_town_from_tile(s, tile, u32::from(authority_distance()));
     if town.is_null() {
         (c.zero)(result);
         return;
@@ -789,7 +783,7 @@ pub(crate) unsafe fn check_for_town_rating(
      * owned by a town no removal if rating is lower than ... depends now on
      * difficulty setting. Minimum town rating selected by difficulty level
      */
-    let needed = NEEDED_RATING[usize::from(council_tolerance(s))][usize::from(kind.0)];
+    let needed = NEEDED_RATING[usize::from(council_tolerance())][usize::from(kind.0)];
     // SAFETY: A live town and a valid company; the access ends here.
     let rating = unsafe { get_rating(town, company) };
     if rating < needed {
@@ -812,8 +806,6 @@ crate::abi::service_table! {
         pub build_bridge: extern "C" fn(u32, u32, u32, u32, u32) -> bool,
         /// `Command<CMD_BUILD_TUNNEL>::Do` of a road tunnel, whether it succeeded.
         pub build_tunnel: extern "C" fn(u32, u32, u32) -> bool,
-        /// `_settings_game.game_creation.landscape`.
-        pub climate: extern "C" fn() -> u8,
         /// The house table.
         pub houses: *const house::HouseServices,
         /// The shared table.
@@ -914,16 +906,6 @@ struct Engine<'a> {
 /// Map geometry and tile accessors in the original vocabulary. Each delegates to
 /// the shared map arithmetic or the entry's map view.
 impl<'a> Engine<'a> {
-    /// `_settings_game.economy.town_growth_rate`, from the settings catalog.
-    fn growth_rate_setting(&self) -> u8 {
-        // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-        unsafe { self.services.settings().town_growth_rate.read() }
-    }
-    /// `_settings_game.economy.allow_town_level_crossings`, from the settings catalog.
-    fn allow_town_level_crossings(&self) -> bool {
-        // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-        unsafe { self.services.settings().allow_town_level_crossings.read() }
-    }
     fn map(&self) -> Map {
         *self.map.get_or_init(|| self.services.map())
     }
@@ -1179,10 +1161,10 @@ impl Engine<'_> {
         let n = self.count_active_stations();
         let mut m =
             GROW_COUNT_VALUES[usize::from(self.fund_buildings_months() == 0)][n.min(5) as usize];
-        let growth_multiplier = if u32::from(self.growth_rate_setting()) == 0 {
+        let growth_multiplier = if u32::from(settings_game().economy.town_growth_rate.get()) == 0 {
             1
         } else {
-            u32::from(self.growth_rate_setting()) - 1
+            u32::from(settings_game().economy.town_growth_rate.get()) - 1
         };
         m >>= growth_multiplier;
         if self.larger_town() {
@@ -1206,7 +1188,9 @@ impl Engine<'_> {
         self.update_town_growth_rate(t);
         self.flags_reset(TownFlag::IsGrowing);
         crate::window_func::set_window_dirty(WindowClass::WC_TOWN_VIEW, WindowNumber::from(t));
-        if u32::from(self.growth_rate_setting()) == 0 && self.fund_buildings_months() == 0 {
+        if u32::from(settings_game().economy.town_growth_rate.get()) == 0
+            && self.fund_buildings_months() == 0
+        {
             return;
         }
         if self.fund_buildings_months() == 0 {
@@ -1218,7 +1202,7 @@ impl Engine<'_> {
                 match self.goal()[i] {
                     TOWN_GROWTH_WINTER => {
                         if crate::tile_map::tile_height_in(world, self.xy())
-                            >= u32::from(crate::snow_line::get_snow_line(self.services))
+                            >= u32::from(crate::snow_line::get_snow_line())
                             && self.received_old_act(i) == 0
                             && self.population() > 90
                         {
@@ -1376,7 +1360,7 @@ impl Engine<'_> {
                 return false;
             }
         }
-        let cur_slope = if self.services.settings().build_on_slopes() {
+        let cur_slope = if settings_game().construction.build_on_slopes.get() {
             crate::movement::get_foundation_slope(self.services, tile).0
         } else {
             self.get_tile_slope(tile)
@@ -1586,7 +1570,7 @@ impl Engine<'_> {
             /* If the next tile is a railroad track, check if towns are allowed to build level crossings.
              * If level crossing are not allowed, reject the construction. Else allow DoCommand to determine if the rail track is buildable. */
             TileType::MP_RAILWAY => {
-                if !self.allow_town_level_crossings() {
+                if !settings_game().economy.allow_town_level_crossings.get() {
                     return false;
                 }
             }
@@ -1928,12 +1912,13 @@ impl Engine<'_> {
             if !town_allowed_to_build_roads(modes) {
                 return TownGrowthResult::SearchStopped;
             }
-            if !self.allow_town_level_crossings() && world.is_tile_type(tile, TileType::MP_RAILWAY)
+            if !settings_game().economy.allow_town_level_crossings.get()
+                && world.is_tile_type(tile, TileType::MP_RAILWAY)
             {
                 return TownGrowthResult::SearchStopped;
             }
             /* Remove hills etc */
-            if !self.services.settings().build_on_slopes() || random_func::chance16(1, 6) {
+            if !settings_game().construction.build_on_slopes.get() || random_func::chance16(1, 6) {
                 self.level_town_land(tile);
             }
             /* Is a road allowed here? */
@@ -2591,10 +2576,10 @@ impl Engine<'_> {
             get_town_radius_group(self.owner, tile, self.map())
         });
         zones = zones.with(HouseZones::from_element(
-            match LandscapeType::from_underlying((self.leaves.climate)()) {
+            match settings_game().game_creation.landscape.get() {
                 LandscapeType::Temperate => HouseZone::ClimateTemperate,
                 LandscapeType::Arctic => {
-                    if maxz > i32::from(crate::snow_line::highest_snow_line(self.services)) {
+                    if maxz > i32::from(crate::snow_line::highest_snow_line()) {
                         HouseZone::ClimateSubarcticAboveSnow
                     } else {
                         HouseZone::ClimateSubarcticBelowSnow
@@ -2776,7 +2761,7 @@ impl Engine<'_> {
             return;
         }
         let mut modes = TownExpandModes::from_element(TownExpandMode::Buildings);
-        if unsafe { self.services.settings().allow_town_roads.read() } {
+        if settings_game().economy.allow_town_roads.get() {
             modes = modes.with(TownExpandModes::from_element(TownExpandMode::Roads));
         }
         let mut i = i32::from(self.grow_counter()) - 1;
@@ -2820,7 +2805,7 @@ impl Engine<'_> {
         unsafe {
             update_town_radius(self.owner);
         }
-        policy::update_town_max_pass(self.leaves, self.owner);
+        policy::update_town_max_pass(self.owner);
     }
     /// `OnTick_Town`: iterate through all towns and call their tick handler.
     fn on_tick_town(mut self) {

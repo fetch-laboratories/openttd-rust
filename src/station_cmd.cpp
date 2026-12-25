@@ -77,7 +77,6 @@
 
 #include "rust/vehicle_services.h"
 #include "rust/services_station.h"
-#include "rust/services_cargo.h"
 #include "rust/settings_services.h"
 #include "rust/station_command_ffi.h"
 #include "rust/station_command_table.h"
@@ -88,7 +87,6 @@
 #include "rust/presentation_services.h"
 #include "rust/settings_services.h"
 #include "rust/environment_services.h"
-#include "rust/environment_table.h"
 #include "rust/company_services.h"
 #include "rust/services_road.h"
 #include "rust/vehicle_visits_ffi.h"
@@ -202,12 +200,10 @@ CargoArray GetAcceptanceAroundTiles(TileIndex center_tile, int w, int h, int rad
 }
 
 static const OpenTTDStationServices _rust_station_services = {
-	.graphs = &GetRustLiveGraphServices(),
-	.environment = GetRustEnvironmentServices(),
 	.delete_station = [](OpenTTDBaseStation *handle) noexcept -> void {
 		delete handle->shell;
 	},
-
+	.graphs = &GetRustLiveGraphServices(),
 	.shared = &GetRustSharedServices(),
 };
 static const OpenTTDStationLinks _rust_station_links = {
@@ -1133,7 +1129,6 @@ extern const TileTypeProcs _tile_type_station_procs = {
 };
 
 #include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDEnvironmentServices.hpp"
 #include "abi-visit-OpenTTDStationServices.hpp"
 #include "abi-visit-OpenTTDStationCommandServices.hpp"
 #include "abi-visit-OpenTTDStationCatchmentServices.hpp"
@@ -1142,7 +1137,6 @@ bool CheckAbi_station_cmd()
 {
 	return AbiServicesComplete(GetRustStationLifecycleServices()) &&
 		AbiServicesComplete(GetRustStationCatchmentServices()) &&
-		AbiServicesComplete(_rust_station_services.environment) &&
 		AbiServicesComplete(_rust_station_services) &&
 		AbiServicesComplete(GetRustStationCommandServices());
 }

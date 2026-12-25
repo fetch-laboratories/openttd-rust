@@ -80,21 +80,21 @@ public:
 	 * @param date The date to get the year of.
 	 * @return The year.
 	 */
-	static SQInteger GetYear(Date date) { return openttd_rust_script_date_get_year(&GetRustClockServices(), date); }
+	static SQInteger GetYear(Date date) { return openttd_rust_script_date_get_year(date); }
 
 	/**
 	 * Get the month of the given date.
 	 * @param date The date to get the month of.
 	 * @return The month.
 	 */
-	static SQInteger GetMonth(Date date) { return openttd_rust_script_date_get_month(&GetRustClockServices(), date); }
+	static SQInteger GetMonth(Date date) { return openttd_rust_script_date_get_month(date); }
 
 	/**
 	 * Get the day (of the month) of the given date.
 	 * @param date The date to get the day of.
 	 * @return The day.
 	 */
-	static SQInteger GetDayOfMonth(Date date) { return openttd_rust_script_date_get_day_of_month(&GetRustClockServices(), date); }
+	static SQInteger GetDayOfMonth(Date date) { return openttd_rust_script_date_get_day_of_month(date); }
 
 	/**
 	 * Get the date given a year, month and day of month.
@@ -103,7 +103,7 @@ public:
 	 * @param day_of_month The day of month of the to-be determined date.
 	 * @return The date.
 	 */
-	static Date GetDate(SQInteger year, SQInteger month, SQInteger day_of_month) { return static_cast<Date>(openttd_rust_script_date_get_date(&GetRustClockServices(), year, month, day_of_month)); }
+	static Date GetDate(SQInteger year, SQInteger month, SQInteger day_of_month) { return static_cast<Date>(openttd_rust_script_date_get_date(year, month, day_of_month)); }
 
 	/**
 	 * Get the time of the host system.

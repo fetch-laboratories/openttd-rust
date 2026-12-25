@@ -305,10 +305,10 @@ fn run(world: World) -> String {
     leaves.build_tunnel = build_tunnel;
     let mut services = SHARED;
     services.map = crate::map_func::fixture::statics();
-    services.settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-        allow_town_level_crossings: Box::leak(Box::new(with(|w| w.allow_crossings))),
-        ..crate::settings_type::SettingAddresses::NULL
-    }));
+    settings_game()
+        .economy
+        .allow_town_level_crossings
+        .set(with(|w| w.allow_crossings));
     // The heights give the slopes the case asks for.
     let map = crate::map_func::World::new(&services);
     for (distance, slope) in with(|w| [(0, w.entrance), (2, w.mountain)]) {

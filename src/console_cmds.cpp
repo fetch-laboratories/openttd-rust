@@ -558,8 +558,8 @@ static bool ConRemove(std::span<std::string_view> argv)
 	const FiosItem *item = _console_file_list_savegame.FindItem(file);
 	if (item != nullptr) {
 		if (item->type.abstract == FT_SAVEGAME) {
-			if (!FioRemove(item->name)) {
-				IConsolePrint(CC_ERROR, "Failed to delete '{}'.", item->name);
+			if (!FioRemove(std::string{RustBytesView(item->name)})) {
+				IConsolePrint(CC_ERROR, "Failed to delete '{}'.", RustBytesView(item->name));
 			}
 		} else {
 			IConsolePrint(CC_ERROR, "'{}' is not a savegame.", file);

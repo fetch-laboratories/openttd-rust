@@ -444,21 +444,13 @@ fn display_max_tractive_effort_wraps_its_product() {
 #[test]
 fn life_length_wraps_as_the_originals_day_count() {
     for extension in [0_u8, 1, 255] {
-        let settings = leak(crate::settings_type::SettingAddresses {
-            extend_vehicle_life: leak(extension),
-            ..crate::settings_type::SettingAddresses::NULL
-        });
-        let shared = leak(crate::services::Services {
-            settings,
-            ..crate::test_tables::SHARED
-        });
-        let s = test_table_with_shared(shared);
+        settings_game().vehicle.extend_vehicle_life.set(extension);
         for years in [0, 255, 65536, i32::MAX, i32::MIN] {
             let mut record = Lifecycle::default();
             record.info.lifelength = years;
             // The low 32 bits of the exact product.
             let exact = (i64::from(years) + i64::from(extension)) * 366;
-            let days = get_life_length_in_days(&s, EngineRef::of(&raw const record)).base();
+            let days = get_life_length_in_days(EngineRef::of(&raw const record)).base();
             assert_eq!(
                 i64::from(days).rem_euclid(1 << 32),
                 exact.rem_euclid(1 << 32),

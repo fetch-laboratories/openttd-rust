@@ -30,6 +30,7 @@ use crate::linkgraph::live::{BaseEdge, BaseNode, LinkGraph};
 use crate::linkgraph_schedule::{self, Services, State};
 use crate::linkgraph_type::{LinkGraphID, LinkGraphJobID, NodeID};
 use crate::pool::PoolId;
+use crate::settings_type::settings_game;
 use crate::station_type::StationID;
 use crate::witness;
 use std::ffi::c_void;
@@ -576,12 +577,11 @@ impl RustChunkHandler for Lgrj {
             link_graph_job_desc(services),
             &LINKGRAPH_JOB_SL_COMPAT,
         )?;
-        let s = schedule(services);
 
         while let Some(index) = next_row(services)? {
             let lgj = JOB_POOL
                 .allocate_at(LinkGraphJobID::from_base(index as u16), |index| {
-                    LinkGraphJob::new_empty(index, s.settings_game_linkgraph())
+                    LinkGraphJob::new_empty(index, settings_game().linkgraph.get())
                 })
                 .map_err(corrupt)?;
             sl_object(services, lgj.cast(), &slt)?;

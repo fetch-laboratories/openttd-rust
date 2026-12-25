@@ -383,7 +383,7 @@ std::string GetStringWithArgs(StringID string, std::span<StringParameter> args)
 
 static std::string_view GetDecimalSeparator()
 {
-	std::string_view decimal_separator = _settings_game.locale.digit_decimal_separator;
+	std::string_view decimal_separator = RustBytesView(_settings_game.locale.digit_decimal_separator);
 	if (decimal_separator.empty()) decimal_separator = _langpack.header.digit_decimal_separator;
 	return decimal_separator;
 }
@@ -424,7 +424,7 @@ static void FormatNumber(StringBuilder &builder, int64_t number, std::string_vie
 
 static void FormatCommaNumber(StringBuilder &builder, int64_t number)
 {
-	std::string_view separator = _settings_game.locale.digit_group_separator;
+	std::string_view separator = RustBytesView(_settings_game.locale.digit_group_separator);
 	if (separator.empty()) separator = _langpack.header.digit_group_separator;
 	FormatNumber(builder, number, separator);
 }
@@ -544,7 +544,7 @@ static void FormatGenericCurrency(StringBuilder &builder, const CurrencySpec *sp
 		}
 	}
 
-	std::string_view separator = _settings_game.locale.digit_group_separator_currency;
+	std::string_view separator = RustBytesView(_settings_game.locale.digit_group_separator_currency);
 	if (separator.empty()) separator = RustBytesView(GetCurrency().separator);
 	if (separator.empty()) separator = _langpack.header.digit_group_separator_currency;
 	FormatNumber(builder, number, separator);

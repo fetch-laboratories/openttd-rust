@@ -7,7 +7,8 @@ labels, the case-insensitive order, the unique list, the developer-only filter, 
 library key, a tar, the console lists with fmt's width, the random pick, and on a
 load the highest version that can load the saved one. The configurations show their
 settings strings: a start with a value string the parser must clamp, cut or drop, the
-``[ai_players]`` and ``[game_scripts]`` sections as the run loads and saves them, and a
+``[ai_players]`` and ``[game_scripts]`` sections as the run loads and saves them, with
+the number separators of ``[locale]``, and a
 rescan with scripts running; on a load, the saved values clamped by the version that
 loads them and a Game Script left running by its rescan. The scripts print ``DISC``
 markers; the console lists go to a console log file in the run folder. The
@@ -45,7 +46,7 @@ STARTS = [
 # With the AIs started: the configurations find their scripts again, and the new-game
 # configurations are written to the run's openttd.cfg.
 AFTER_STARTS = ["rescan_ai", "saveconfig"]
-CONFIG_SECTIONS = ("ai_players", "game_scripts")
+CONFIG_SECTIONS = ("ai_players", "game_scripts", "locale")
 GUI = {"ai_developer_tools": "false", "show_date_in_logs": "false"}
 SETTINGS = {
     # The first AI takes slot 0 of the new game, which the first start runs; the second is
@@ -53,6 +54,12 @@ SETTINGS = {
     "ai_players": {"Settings": "ranged=3,medium=50,nosuch=1", "NoSuchAI": "ranged=1"},
     "game_scripts": {"DevGS": ""},
     "gui": GUI,
+    # Rust owns these strings, which `saveconfig` writes back in quotes.
+    "locale": {
+        "digit_group_separator": '"\'"',
+        "digit_group_separator_currency": '" "',
+        "digit_decimal_separator": '","',
+    },
 }
 RELOAD_SETTINGS = {"game_scripts": {"ReloadGS": "level=7"}, "gui": GUI}
 # The reload's input is saved once both AIs have printed their start.
@@ -135,6 +142,10 @@ DISCOVERY = Evidence(
         "Settings = medium=50,ranged=3",
         "none = ",
         "[game_scripts]",
+        "[locale]",
+        'digit_group_separator = "\'"',
+        'digit_group_separator_currency = " "',
+        'digit_decimal_separator = ","',
     ),
 )
 RELOAD = Evidence(
@@ -256,7 +267,7 @@ def console_lines(run_dir: Path) -> list[str]:
 
 
 def config_lines(run_dir: Path) -> list[str]:
-    """The script sections of the run's openttd.cfg, as `saveconfig` wrote them."""
+    """The script and locale sections of the run's openttd.cfg, as `saveconfig` wrote them."""
     path = run_dir / "openttd.cfg"
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     kept: list[str] = []

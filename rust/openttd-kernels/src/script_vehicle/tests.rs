@@ -17,8 +17,8 @@ use crate::script_engine::tests::{ENGINE, host_with, record};
 use crate::script_host::test_support::{last_error, with_active_host};
 use crate::script_object::packed;
 use crate::script_object::test_support::{COMPANY, Fixture};
-use crate::settings_type::SettingAddresses;
-use crate::test_kit::{ScopedTls, leak};
+use crate::settings_type::settings_game;
+use crate::test_kit::ScopedTls;
 use crate::track_type::TrackBits;
 use crate::vehicle_base::VehStates;
 use std::cell::Cell;
@@ -33,8 +33,8 @@ extern "C" fn orders() -> *const crate::orders::Leaves {
 }
 
 /// Run `body` over a host table whose vehicle pool is the orders fixture's, with [`ENGINE`] a
-/// ship [`COMPANY`] may buy and `settings` the settings the bodies read.
-pub(crate) fn with_vehicles(settings: &SettingAddresses, body: impl FnOnce(&Services)) {
+/// ship [`COMPANY`] may buy.
+pub(crate) fn with_vehicles(body: impl FnOnce(&Services)) {
     let fixture = Fixture::new();
     let pool = crate::orders::tests::leaves();
     let _orders = ScopedTls::set(&ORDERS, ptr::from_ref(pool.leaves));
@@ -45,7 +45,7 @@ pub(crate) fn with_vehicles(settings: &SettingAddresses, body: impl FnOnce(&Serv
         },
     );
     ship.company_avail = 1 << COMPANY.base();
-    let (s, _) = host_with(&fixture, ship, settings, orders);
+    let (s, _) = host_with(&fixture, ship, orders);
     with_active_host(COMPANY, || body(&s));
 }
 
@@ -59,7 +59,7 @@ fn vehicle(kind: GameVehicleType) -> VehicleRef {
 /// at the far edge of the 64x64 map, like one beyond the southern edge.
 #[test]
 fn an_aircraft_off_the_map_is_at_the_far_edge() {
-    with_vehicles(&SettingAddresses::NULL, |s| {
+    with_vehicles(|s| {
         let v = vehicle(GameVehicleType::VEH_AIRCRAFT);
         for (x, y, expected) in [
             (0, 0, 0),
@@ -82,7 +82,7 @@ fn an_aircraft_off_the_map_is_at_the_far_edge() {
 /// one at a time gives the next.
 #[test]
 fn a_vehicle_reports_its_first_state() {
-    with_vehicles(&SettingAddresses::NULL, |s| {
+    with_vehicles(|s| {
         let v = vehicle(GameVehicleType::VEH_SHIP);
         let ship = crate::ship_control::Ship::of(v);
         let stopped = VehStates::from_element(VehState::Stopped);
@@ -113,12 +113,12 @@ fn a_vehicle_reports_its_first_state() {
 /// and 0 for another vehicle.
 #[test]
 fn the_maximum_order_distance_is_the_cached_square() {
-    with_vehicles(&SettingAddresses::NULL, |s| {
+    with_vehicles(|s| {
         let v = vehicle(GameVehicleType::VEH_AIRCRAFT);
         crate::aircraft::Vehicle::from_vehicle(v).set_cached_max_range_sqr(0xFFFE_0001);
         assert_eq!(get_maximum_order_distance(s, VEHICLE), 0xFFFE_0001);
     });
-    with_vehicles(&SettingAddresses::NULL, |s| {
+    with_vehicles(|s| {
         vehicle(GameVehicleType::VEH_SHIP);
         assert_eq!(get_maximum_order_distance(s, VEHICLE), 0);
     });
@@ -161,20 +161,16 @@ fn a_disabled_vehicle_type_is_not_built() {
         VehicleType::VT_AIR,
     ];
     for (disabled, disabled_type) in TYPES.into_iter().enumerate() {
-        let on = |index: usize| ptr::from_ref(leak(index == disabled));
-        let settings = SettingAddresses {
-            ai_disable_veh_train: on(0),
-            ai_disable_veh_roadveh: on(1),
-            ai_disable_veh_ship: on(2),
-            ai_disable_veh_aircraft: on(3),
-            ..SettingAddresses::NULL
-        };
-        with_vehicles(&settings, |s| {
-            let shared = s.command.shared;
+        let ai = &settings_game().ai;
+        ai.ai_disable_veh_train.set(disabled == 0);
+        ai.ai_disable_veh_roadveh.set(disabled == 1);
+        ai.ai_disable_veh_ship.set(disabled == 2);
+        ai.ai_disable_veh_aircraft.set(disabled == 3);
+        with_vehicles(|s| {
             for (index, r#type) in TYPES.into_iter().enumerate() {
-                assert_eq!(is_disabled_vehicle_type(shared, r#type), index == disabled);
+                assert_eq!(is_disabled_vehicle_type(r#type), index == disabled);
             }
-            assert!(is_disabled_vehicle_type(shared, VehicleType::VT_INVALID));
+            assert!(is_disabled_vehicle_type(VehicleType::VT_INVALID));
 
             let mut plan = CommandPlan::new();
             let planned = build_vehicle(s, TileIndex::from_base(0x102), ENGINE, &mut plan);

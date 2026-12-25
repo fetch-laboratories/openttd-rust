@@ -31,7 +31,6 @@
 #include "company_table.h"
 #include "company_identity_ffi.h"
 #include "company_services.h"
-#include "services_cargo.h"
 #include "clock_ffi.h"
 #include "command_services.h"
 #include "engine_ffi.h"

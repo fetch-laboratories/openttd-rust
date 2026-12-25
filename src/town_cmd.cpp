@@ -46,7 +46,6 @@
 #include "rust/services_road.h"
 #include "rust/company_services.h"
 #include "rust/environment_services.h"
-#include "rust/services_cargo.h"
 #include "rust/services_newgrf.h"
 #include "rust/services_station.h"
 #include "rust/services_landscape.h"
@@ -280,8 +279,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 	static const OpenTTDHouseServices services{
 		.commands = &GetRustCommandServices(),
 		.cost = &GetRustCommandCostServices(),
-		.place_houses = OpenTTDPlaceHouses,
-		.scale_cargo = OpenTTDScaleTownCargo,
 	};
 	return services;
 }
@@ -290,7 +287,6 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 	static const OpenTTDTownLeaves services{
 		.build_bridge = RustTown_build_bridge,
 		.build_tunnel = RustTown_build_tunnel,
-		.climate = OpenTTDLandscapeValue,
 		.houses = &GetRustHouseServices(),
 		.shared = &GetRustSharedServices(),
 		.update_virt = [](Town *t) noexcept { UpdateTownVirtCoord(t); },
@@ -320,11 +316,9 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.command = &GetRustCommandServices(),
 		.commands = []() noexcept { return &GetRustTownCommandServices(); },
 		.cost = &GetRustCommandCostServices(),
-		.custom_number = OpenTTDCustomTownNumber,
 		.directory_rebuild = []() noexcept { InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD); },
 		.growth = &GetRustTownServices(),
 		.increase_progress = [](void *frame) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [] { RustIncreaseGeneratingWorldProgress(GWP_TOWN); }); },
-		.initial_city_size = OpenTTDInitialCitySize,
 		.money_deficit = [](void *frame, const CommandCost *cost) noexcept { static_cast<OpenTTDTownFoundingFrame *>(frame)->extra_money = cost->GetCost(); },
 		.set_progress = [](void *frame, uint32_t total) noexcept { return RunGenerationProgress(static_cast<OpenTTDTownFoundingFrame *>(frame), [total] { RustSetGeneratingWorldProgress(GWP_TOWN, total); }); },
 		.shared = &GetRustSharedServices(),
@@ -357,7 +351,7 @@ bool GenerateTowns(TownLayout layout, std::optional<uint> number)
 
 HouseZones GetClimateMaskForLandscape()
 {
-	return HouseZones{openttd_rust_town_climate_mask(OpenTTDLandscapeValue())};
+	return HouseZones{openttd_rust_town_climate_mask(to_underlying(_settings_game.game_creation.landscape))};
 }
 
 
@@ -429,12 +423,7 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 #else
 		.assertions = false,
 #endif
-		.bribe = OpenTTDBribe,
-		.clock = &GetRustClockServices(),
-		.exclusive_rights = OpenTTDExclusiveRights,
 		.founding = &GetRustTownFoundingServices(),
-		.fund_buildings = OpenTTDFundBuildings,
-		.fund_roads = OpenTTDFundRoads,
 		.invalidate_view = OpenTTDInvalidateTownView,
 		.objects = &GetRustObjectServices(),
 		.remove_town_sign = [](Town *t) noexcept { if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index)); },

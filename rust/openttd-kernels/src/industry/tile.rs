@@ -882,7 +882,7 @@ pub(crate) unsafe fn terraform_tile_industry(
     w: &TerraformServices<'_>,
 ) {
     let (shared, t, p, c) = (w.shared, w.tiles, w.policy, w.costs);
-    if crate::autoslope::autoslope_enabled(shared) {
+    if crate::autoslope::autoslope_enabled() {
         // We imitate here TTDP's behaviour:
         //  - Both new and old slope must not be steep.
         //  - TileMaxZ must not be changed.

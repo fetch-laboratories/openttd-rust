@@ -37,6 +37,7 @@ use crate::saveload::{
 };
 use crate::script_host::{Host, ScriptInstance};
 use crate::script_info::{Info, ScriptInfo};
+use crate::settings_type::settings_game;
 
 /// Opaque native `std::exception_ptr`: the exception slot of the frame that called Rust.
 #[derive(Debug)]
@@ -448,10 +449,7 @@ pub(crate) fn pause(l: &Services, host: *mut Host) {
     /* Suspend script. */
     (l.decrease_ops)(
         shell(host),
-        l.companies()
-            .shared
-            .settings()
-            .script_max_opcode_till_suspend(),
+        settings_game().script.script_max_opcode_till_suspend.get(),
     );
 
     // SAFETY: `host` is a running instance's live host; a field-sized write.
@@ -579,20 +577,12 @@ pub(crate) mod tests {
             &'static crate::services::CommandServices,
             &'static crate::session::Services,
         ) = {
-            use crate::test_tables::{unreachable1, unreachable2, unreachable4};
             let scanner: &'static _ = Box::leak(Box::new(crate::script_scanner::Services {
                 shared: Box::leak(Box::new(crate::services::Services {
                     command_post: post,
                     ..crate::test_tables::SHARED
                 })),
-                ai_scanner_info_new: unreachable2,
-                ai_scanner_library_new: unreachable2,
-                game_scanner_info_new: unreachable2,
-                game_scanner_library_new: unreachable2,
-                info_delete: unreachable1,
-                rescan_dir: unreachable2,
-                scanner_delete: unreachable1,
-                script_checksum: unreachable4,
+                ..crate::script_scanner::Services::TEST_TABLE
             }));
             let command: &'static _ = Box::leak(Box::new(crate::services::CommandServices {
                 company: company_table,

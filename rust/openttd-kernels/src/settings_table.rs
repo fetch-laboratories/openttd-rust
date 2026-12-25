@@ -24,6 +24,7 @@ use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::error::{WarningLevel, show_error_message};
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
+use crate::order_func::get_service_interval_clamped;
 use crate::order_func::{
     DEF_SERVINT_DAYS_AIRCRAFT, DEF_SERVINT_DAYS_ROADVEH, DEF_SERVINT_DAYS_SHIPS,
     DEF_SERVINT_DAYS_TRAINS, DEF_SERVINT_MINUTES_AIRCRAFT, DEF_SERVINT_MINUTES_ROADVEH,
@@ -37,6 +38,8 @@ use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost};
 use crate::session::game_mode;
 use crate::settings_type::TimekeepingUnits;
+use crate::settings_type::settings_game;
+use crate::settings_type::settings_newgame;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::table::strings::{
@@ -132,45 +135,41 @@ pub struct Range {
     pub max: u32,
 }
 
-/// What the setting callbacks and commands reach: the owners' tables, the addresses of the
-/// globals they read and write in place, and the setting-descriptor leaves C++ keeps.
-#[repr(C)]
-pub struct Services {
-    /// The clocks' table.
-    pub clock: &'static crate::timer_game_common::ClockServices,
-    /// The company table.
-    pub company: &'static crate::company::Services,
-    /// The engine-loading table.
-    pub engines: &'static crate::engine_loading::Services,
-    /// The link graph schedule's table.
-    pub(crate) schedule: &'static crate::linkgraph_schedule::Services,
-    /// The shared table.
-    pub shared: &'static crate::services::Services,
-    /// The vehicle transaction table.
-    pub transactions: &'static crate::vehicle_transactions::TransactionServices,
-
-    /// `&_settings_client.company.vehicle`.
-    pub client_vehicle_defaults: *mut VehicleDefaults,
-    /// `&_settings_newgame.economy.minutes_per_calendar_year`.
-    pub newgame_minutes_per_calendar_year: *mut u16,
-    /// `&_settings_newgame.economy.timekeeping_units`.
-    pub newgame_timekeeping_units: *mut TimekeepingUnits,
-
-    /// `sd->AsIntSetting()->ChangeValue(settings, value)`, `settings` being the company's
-    /// `&Company::Get(company)->settings`.
-    pub change_company_setting: extern "C" fn(*const SettingDesc, *mut CompanySettings, i32),
-    /// `sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value)`.
-    pub change_game_setting: extern "C" fn(*const SettingDesc, i32),
-    /// `GetCompanySettingFromName(name)`.
-    pub company_setting: extern "C" fn(ByteSpan) -> *const SettingDesc,
-    /// `GetSettingFromName(name)`.
-    pub setting: extern "C" fn(ByteSpan) -> *const SettingDesc,
-    /// `SlIsObjectCurrentlyValid(sd->save.version_from, sd->save.version_to)`.
-    pub setting_current: extern "C" fn(*const SettingDesc) -> bool,
-    /// `sd->IsEditable(true)`.
-    pub setting_editable: extern "C" fn(*const SettingDesc) -> bool,
-    /// `sd->IsIntSetting()`.
-    pub setting_int: extern "C" fn(*const SettingDesc) -> bool,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// What the setting callbacks and commands reach: the owners' tables, the addresses of the
+    /// globals they read and write in place, and the setting-descriptor leaves C++ keeps.
+    "OpenTTDSettingServices" ["settings_services"] => pub struct Services {
+        /// `sd->AsIntSetting()->ChangeValue(settings, value)`, `settings` being the company's
+        /// `&Company::Get(company)->settings`.
+        pub change_company_setting: extern "C" fn(*const SettingDesc, *mut CompanySettings, i32),
+        /// `sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value)`.
+        pub change_game_setting: extern "C" fn(*const SettingDesc, i32),
+        /// `&_settings_client.company.vehicle`.
+        pub client_vehicle_defaults: *mut VehicleDefaults,
+        /// The clocks' table.
+        pub clock: &'static crate::timer_game_common::ClockServices = &crate::test_tables::CLOCK,
+        /// The company table.
+        pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
+        /// `GetCompanySettingFromName(name)`.
+        pub company_setting: extern "C" fn(ByteSpan) -> *const SettingDesc,
+        /// The engine-loading table.
+        pub engines: &'static crate::engine_loading::Services = &crate::engine_loading::Services::TEST_TABLE,
+        /// The link graph schedule's table.
+        pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::Services::TEST_TABLE,
+        /// `GetSettingFromName(name)`.
+        pub setting: extern "C" fn(ByteSpan) -> *const SettingDesc,
+        /// `SlIsObjectCurrentlyValid(sd->save.version_from, sd->save.version_to)`.
+        pub setting_current: extern "C" fn(*const SettingDesc) -> bool,
+        /// `sd->IsEditable(true)`.
+        pub setting_editable: extern "C" fn(*const SettingDesc) -> bool,
+        /// `sd->IsIntSetting()`.
+        pub setting_int: extern "C" fn(*const SettingDesc) -> bool,
+        /// The shared table.
+        pub shared: &'static crate::services::Services = &crate::test_tables::SHARED,
+        /// The vehicle transaction table.
+        pub transactions: &'static crate::vehicle_transactions::TransactionServices = &crate::test_tables::VEHICLE_TRANSACTION,
+    }
 }
 
 /// `Vehicle::Iterate()`: each live vehicle in pool order. Each step ends before the loop body
@@ -266,7 +265,7 @@ fn update_all_service_interval(s: &Services, new_value: i32) {
         write_field!(vds, servint_roadveh, DEF_SERVINT_PERCENT as u16);
         write_field!(vds, servint_aircraft, DEF_SERVINT_PERCENT as u16);
         write_field!(vds, servint_ships, DEF_SERVINT_PERCENT as u16);
-    } else if using_wallclock_units(s.clock, game_mode() == GameMode::GM_MENU) {
+    } else if using_wallclock_units(game_mode() == GameMode::GM_MENU) {
         /* Service intervals are in minutes. */
         write_field!(vds, servint_trains, DEF_SERVINT_MINUTES_TRAINS as u16);
         write_field!(vds, servint_roadveh, DEF_SERVINT_MINUTES_ROADVEH as u16);
@@ -308,7 +307,7 @@ fn can_update_service_interval(s: &Services, new_value: i32) -> bool {
     let (vds, _) = vehicle_default_settings(s);
 
     /* Test if the interval is valid */
-    let interval = i32::from((s.transactions.interval_clamp)(
+    let interval = i32::from(get_service_interval_clamped(
         new_value,
         read_field!(vds, servint_ispercent),
     ));
@@ -358,7 +357,7 @@ fn get_default_service_interval(s: &Services, def: i32, kind: VehicleType) -> i3
         return DEF_SERVINT_PERCENT as i32;
     }
 
-    if using_wallclock_units(s.clock, game_mode() == GameMode::GM_MENU) {
+    if using_wallclock_units(game_mode() == GameMode::GM_MENU) {
         return match kind {
             VehicleType::VEH_TRAIN => DEF_SERVINT_MINUTES_TRAINS as i32,
             VehicleType::VEH_ROAD => DEF_SERVINT_MINUTES_ROADVEH as i32,
@@ -390,7 +389,7 @@ fn get_service_interval_range(s: &Services) -> Range {
         };
     }
 
-    if using_wallclock_units(s.clock, game_mode() == GameMode::GM_MENU) {
+    if using_wallclock_units(game_mode() == GameMode::GM_MENU) {
         return Range {
             min: MIN_SERVINT_MINUTES as i32,
             max: MAX_SERVINT_MINUTES,
@@ -442,7 +441,7 @@ fn train_slope_steepness_changed(s: &Services) {
 /// `RoadVehAccelerationModelChanged`: this function updates realistic acceleration caches when
 /// the setting "Road vehicle acceleration model" is set.
 fn road_veh_acceleration_model_changed(s: &Services) {
-    if s.shared.settings().roadveh_acceleration_model() != AccelerationModel::AM_ORIGINAL {
+    if settings_game().vehicle.roadveh_acceleration_model.get() != AccelerationModel::AM_ORIGINAL {
         for v in vehicles(s) {
             if v.r#type() == VehicleType::VEH_ROAD && v.is_front_engine() {
                 hit(witness::SETTINGS_ROAD_ACCELERATION);
@@ -478,7 +477,7 @@ fn difficulty_noise_change(s: &Services) {
         hit(witness::SETTINGS_NOISE);
         // SAFETY: The shared registry returns the process-lifetime station command table.
         unsafe { crate::station_cmd::update_airports_noise((s.shared.station_commands)()) };
-        if s.shared.settings().station_noise_level() {
+        if settings_game().economy.station_noise_level.get() {
             invalidate_window_classes_data(WindowClass::WC_TOWN_VIEW, 0, false);
         }
     }
@@ -572,7 +571,7 @@ fn update_freeform_edges(s: &Services, new_value: i32) {
 
     let w = World::new(s.shared);
     let map = w.dimensions;
-    let freeform_edges = || s.shared.settings().freeform_edges();
+    let freeform_edges = || settings_game().construction.freeform_edges.get();
     if new_value != 0 {
         hit(witness::SETTINGS_EDGES_VOID);
         for x in 0..map.size_x() {
@@ -672,12 +671,11 @@ fn change_timekeeping_units(s: &Services) {
     }
 
     /* If we are using calendar timekeeping, "minutes per year" must be default. */
-    if !using_wallclock_units(s.clock, true) {
-        // SAFETY: The module contract; one field-sized store.
-        unsafe {
-            s.newgame_minutes_per_calendar_year
-                .write(CalendarTime::DEF_MINUTES_PER_YEAR as u16);
-        }
+    if !using_wallclock_units(true) {
+        settings_newgame()
+            .economy
+            .minutes_per_calendar_year
+            .set(CalendarTime::DEF_MINUTES_PER_YEAR as u16);
     }
 
     invalidate_window_classes_data(WindowClass::WC_GAME_OPTIONS, 0, false);
@@ -685,15 +683,10 @@ fn change_timekeeping_units(s: &Services) {
     /* It is possible to change these units in Scenario Editor. We must set the economy date appropriately. */
     if game_mode() == GameMode::GM_EDITOR {
         hit(witness::SETTINGS_TIMEKEEPING_EDITOR);
-        let (new_economy_date, new_economy_date_fract) = if using_wallclock_units(s.clock, false) {
+        let (new_economy_date, new_economy_date_fract) = if using_wallclock_units(false) {
             /* If the new mode is wallclock units, set the economy year back to 1. */
             (
-                crate::timer_game_economy::convert_ymd_to_date(
-                    s.clock,
-                    EconomyYear::from_base(1),
-                    0,
-                    1,
-                ),
+                crate::timer_game_economy::convert_ymd_to_date(EconomyYear::from_base(1), 0, 1),
                 0,
             )
         } else {
@@ -714,16 +707,12 @@ fn change_timekeeping_units(s: &Services) {
         }
 
         /* Only change the date after changing cached values above. */
-        crate::timer_game_economy::set_date(s.clock, new_economy_date, new_economy_date_fract);
+        crate::timer_game_economy::set_date(new_economy_date, new_economy_date_fract);
     }
 }
 
 /// `ChangeMinutesPerYear`: callback after the player changes the minutes per year. `new_value`
 /// is the intended new value of the setting, used for clamping.
-#[expect(
-    unsafe_code,
-    reason = "reads and stores the new-game economy settings in place under the module contract"
-)]
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -742,37 +731,38 @@ fn change_minutes_per_year(s: &Services, new_value: i32) {
 
         /* Override the setting with the clamped value. */
         if game_mode() == GameMode::GM_MENU {
-            // SAFETY: The module contract; one field-sized store.
-            unsafe { s.newgame_minutes_per_calendar_year.write(clamped as u16) };
+            settings_newgame()
+                .economy
+                .minutes_per_calendar_year
+                .set(clamped as u16);
         } else {
-            s.shared
-                .settings()
-                .set_minutes_per_calendar_year(clamped as u16);
+            settings_game()
+                .economy
+                .minutes_per_calendar_year
+                .set(clamped as u16);
         }
     }
 
     /* If the setting value is not the default, force the game to use wallclock timekeeping units.
      * This can only happen in the menu, since the pre_cb ensures this setting can only be changed there, or if we're already using wallclock units.
      */
-    // SAFETY: The module contract; each access is one field-sized load or store.
     if game_mode() == GameMode::GM_MENU
-        && i32::from(unsafe { s.newgame_minutes_per_calendar_year.read() })
+        && i32::from(settings_newgame().economy.minutes_per_calendar_year.get())
             != CalendarTime::DEF_MINUTES_PER_YEAR
-        && unsafe { s.newgame_timekeeping_units.read() } != TimekeepingUnits::TKU_WALLCLOCK
+        && settings_newgame().economy.timekeeping_units.get() != TimekeepingUnits::TKU_WALLCLOCK
     {
-        // SAFETY: As above.
-        unsafe {
-            s.newgame_timekeeping_units
-                .write(TimekeepingUnits::TKU_WALLCLOCK);
-        }
+        settings_newgame()
+            .economy
+            .timekeeping_units
+            .set(TimekeepingUnits::TKU_WALLCLOCK);
         change_timekeeping_units(s);
     }
 }
 
 /// `GetMinutesPerYearRange`: get the valid range of the "minutes per calendar year" setting.
-fn get_minutes_per_year_range(s: &Services) -> Range {
+fn get_minutes_per_year_range() -> Range {
     /* Allow a non-default value only if using Wallclock timekeeping units. */
-    if using_wallclock_units(s.clock, game_mode() == GameMode::GM_MENU) {
+    if using_wallclock_units(game_mode() == GameMode::GM_MENU) {
         return Range {
             min: CalendarTime::FROZEN_MINUTES_PER_YEAR,
             max: CalendarTime::MAX_MINUTES_PER_YEAR.cast_unsigned(),
@@ -788,8 +778,8 @@ fn get_minutes_per_year_range(s: &Services) -> Range {
 /// `CanChangeTimetableMode`: pre-callback check when trying to change the timetable mode. This
 /// is locked to Seconds when using wallclock units. Returns true if we allow changing the
 /// timetable mode.
-fn can_change_timetable_mode(s: &Services) -> bool {
-    !using_wallclock_units(s.clock, false)
+fn can_change_timetable_mode() -> bool {
+    !using_wallclock_units(false)
 }
 
 /// Arguments of `CmdChangeSetting`, in command order.
@@ -1049,15 +1039,15 @@ pub extern "C" fn openttd_rust_settings_change_minutes_per_year(s: &Services, ne
 /// [`get_minutes_per_year_range`] for `GetMinutesPerYearRange`.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_minutes_per_year_range(s: &Services) -> Range {
-    get_minutes_per_year_range(s)
+pub extern "C" fn openttd_rust_settings_minutes_per_year_range() -> Range {
+    get_minutes_per_year_range()
 }
 
 /// [`can_change_timetable_mode`] for `CanChangeTimetableMode`.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_settings_can_change_timetable_mode_abi(s: &Services) -> u8 {
-    u8::from(can_change_timetable_mode(s))
+pub extern "C" fn openttd_rust_settings_can_change_timetable_mode_abi() -> u8 {
+    u8::from(can_change_timetable_mode())
 }
 
 /// [`cmd_change_setting`] for `CmdChangeSetting`, which passes its flags' base and the name's
@@ -1113,24 +1103,4 @@ crate::abi::layouts! {
         engine_renew, engine_renew_months, engine_renew_money, renew_keep_length, vehicle,
     };
     "OpenTTDSettingRange" ["settings"] => Range { min, max, };
-    "OpenTTDSettingServices" ["settings"] => Services {
-        clock,
-        company,
-        engines,
-        schedule,
-        shared,
-        transactions,
-
-        client_vehicle_defaults,
-        newgame_minutes_per_calendar_year,
-        newgame_timekeeping_units,
-
-        change_company_setting,
-        change_game_setting,
-        company_setting,
-        setting,
-        setting_current,
-        setting_editable,
-        setting_int,
-    };
 }

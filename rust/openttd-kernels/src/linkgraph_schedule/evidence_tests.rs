@@ -28,6 +28,7 @@ use crate::linkgraph_type::{DistributionType, LinkGraphID, LinkGraphJobID};
 use crate::openttd::PauseModes;
 use crate::pool::{PoolCore, PoolDescriptor, PoolSlot};
 use crate::services::{ByteSpan, CommandServices};
+use crate::settings_type::LinkGraphSettings;
 use crate::test_kit::{TestPool, TestStations, leak};
 use crate::timer_game_common::{set_economy_date, set_economy_date_fract};
 use std::ffi::c_void;
@@ -231,7 +232,7 @@ fn new_job(graph: *const GraphShell) -> *mut Job {
         Job::new(
             index,
             unsafe { &*(*graph).owner },
-            s.settings_game_linkgraph(),
+            settings_game().linkgraph.get(),
         )
     });
     set_due(job, false);
@@ -297,7 +298,6 @@ extern "C" fn no() -> bool {
 }
 /// `_settings_game.construction.command_pause_level`: the strictest level, which still
 /// admits a server setting command such as `CMD_PAUSE`.
-static PAUSE_LEVEL: u8 = crate::command_type::CommandPauseLevel::NoActions.to_underlying();
 /// `CMD_PAUSE`'s traits (`misc_cmd.h`): `{Server, NoEst}`, `ServerSetting`.
 extern "C" fn pause_flags(cmd: u8) -> u16 {
     use crate::command_type::{CommandFlag, CommandFlags};
@@ -495,15 +495,12 @@ fn install() -> InstallGuard {
 fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard {
     // The workers read the map's dimensions.
     crate::map_func::fixture::without_tiles(6, 1 << 12, true);
-    let linkgraph = leak(SETTINGS);
-    let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-        linkgraph,
-        recalc_interval: &raw const linkgraph.recalc_interval,
-        command_pause_level: &raw const PAUSE_LEVEL,
-        ..crate::settings_type::SettingAddresses::NULL
-    }));
+    settings_game().linkgraph.set(SETTINGS);
+    settings_game()
+        .construction
+        .command_pause_level
+        .set(crate::command_type::CommandPauseLevel::NoActions);
     let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
-        settings,
         command_post,
         map: crate::map_func::fixture::statics(),
         not_reached,

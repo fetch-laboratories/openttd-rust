@@ -16,6 +16,7 @@
 use crate::base_station_base::Station;
 use crate::linkgraph_type::{DistributionType, NodeID};
 use crate::services_assert::native_assert;
+use crate::settings_type::settings_game;
 use crate::station_base::GoodsEntry;
 use crate::station_service::{Links, World};
 use crate::station_type::StationID;
@@ -964,7 +965,7 @@ unsafe fn apply_flows(
                 flow.swap_shares(new);
                 flows.erase(origin);
                 it = live.next(origin);
-            } else if stations.distribution_type(cargo) != DistributionType::DT_MANUAL {
+            } else if settings_game().distribution_type(cargo) != DistributionType::DT_MANUAL {
                 // SAFETY: The station's flows, borrowed for this call.
                 let live = unsafe { &mut *geflows };
                 live.find_mut(origin).expect("iterated origin").invalidate();
@@ -1318,16 +1319,6 @@ mod tests {
         }
     }
 
-    /// The setting catalog naming `linkgraph` alone.
-    fn settings(
-        linkgraph: &crate::settings_type::LinkGraphSettings,
-    ) -> crate::settings_type::SettingAddresses {
-        crate::settings_type::SettingAddresses {
-            linkgraph,
-            ..crate::settings_type::SettingAddresses::NULL
-        }
-    }
-
     #[test]
     #[expect(
         unsafe_code,
@@ -1337,8 +1328,7 @@ mod tests {
         let _pool = crate::cargo_storage::tests::packets();
         let _registry = crate::cargo_registry::TestCargoRegistry::new();
         for manual in [false, true] {
-            let linkgraph = distribution(manual);
-            let settings = settings(&linkgraph);
+            settings_game().linkgraph.set(distribution(manual));
             WINDOWS.take();
             crate::window_func::testing::take();
             crate::window_func::testing::observe(Some(window));
@@ -1352,7 +1342,6 @@ mod tests {
             }
             let list = fill_list(entry(100));
             let shared = crate::services::Services {
-                settings: &raw const settings,
                 station_pool: live_stations.slot(),
                 ..crate::test_tables::SHARED
             };

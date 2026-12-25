@@ -31,6 +31,7 @@ use crate::road::{PathElement, State};
 use crate::road_type::RoadTramType;
 use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
+use crate::settings_type::settings_game;
 use crate::station_map::{get_station_type, is_road_waypoint};
 use crate::station_type::{StationID, StationType};
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
@@ -705,22 +706,18 @@ impl Yapf for CYapfRoad<'_> {
 /// the seven `pf.yapf` settings, the current order, `IsBus()`,
 /// `HasArticulatedPart()`, then the vehicle's trackdir. `GetVehicleTrackdir`
 /// belongs to the road vehicle controller, so the caller supplies it.
-fn road_input(s: &Services, v: VehicleRef, trackdir: Trackdir) -> Input {
-    let settings = s.settings();
+fn road_input(v: VehicleRef, trackdir: Trackdir) -> Input {
     let tile = v.tile().base();
     let dest_tile = v.dest_tile().base();
-    // SAFETY: The settings catalog holds canonical process-lifetime addresses.
-    let (max_nodes, slope, crossing, stop, occupied, bay, curve) = unsafe {
-        (
-            settings.max_search_nodes(),
-            settings.road_slope_penalty.read(),
-            settings.road_crossing_penalty.read(),
-            settings.road_stop_penalty.read(),
-            settings.road_stop_occupied_penalty.read(),
-            settings.road_stop_bay_occupied_penalty.read(),
-            settings.road_curve_penalty.read(),
-        )
-    };
+    let (max_nodes, slope, crossing, stop, occupied, bay, curve) = (
+        settings_game().pf.yapf.max_search_nodes.get(),
+        settings_game().pf.yapf.road_slope_penalty.get(),
+        settings_game().pf.yapf.road_crossing_penalty.get(),
+        settings_game().pf.yapf.road_stop_penalty.get(),
+        settings_game().pf.yapf.road_stop_occupied_penalty.get(),
+        settings_game().pf.yapf.road_stop_bay_occupied_penalty.get(),
+        settings_game().pf.yapf.road_curve_penalty.get(),
+    );
     Input {
         tile,
         dest_tile,
@@ -753,7 +750,7 @@ pub(crate) unsafe fn yapf_road_vehicle_choose_track(
     path_found: &mut bool,
 ) -> Trackdir {
     // The track search does not read the vehicle's trackdir.
-    let input = road_input(s, v, Trackdir::INVALID_TRACKDIR);
+    let input = road_input(v, Trackdir::INVALID_TRACKDIR);
     let mut pf = CYapfRoad::reused(s, v, input, false);
     // SAFETY: As this function's contract.
     unsafe { choose_track(&mut pf, state, tile, enterdir, trackdirs, path_found) }
@@ -794,7 +791,7 @@ pub(crate) unsafe fn yapf_road_vehicle_find_nearest_depot(
     trackdir: Trackdir,
     max_distance: i32,
 ) -> FindDepotData {
-    let input = road_input(s, v, trackdir);
+    let input = road_input(v, trackdir);
     let mut pf = CYapfRoad::reused(s, v, input, true);
     find_nearest_depot(&mut pf, max_distance)
 }
@@ -823,6 +820,7 @@ mod tests {
     use crate::nodelist::NodeList;
     use crate::order_type::OrderType;
     use crate::services::Services;
+    use crate::settings_type::settings_game;
     use crate::tile_type::TileIndex;
     use crate::track_type::{Trackdir, TrackdirBits};
     use crate::vehicle::VehicleRef;
@@ -995,21 +993,14 @@ mod tests {
         use crate::cargotype::{CargoClass, CargoClasses, CargoSpec};
         // Seven distinct settings, so a swapped pair fails, which the play
         // scenarios cannot show at default settings.
-        let values = [101_u32, 102, 103, 104, 105, 106, 107];
-        let settings = crate::settings_type::SettingAddresses {
-            max_search_nodes: &raw const values[0],
-            road_slope_penalty: &raw const values[1],
-            road_crossing_penalty: &raw const values[2],
-            road_stop_penalty: &raw const values[3],
-            road_stop_occupied_penalty: &raw const values[4],
-            road_stop_bay_occupied_penalty: &raw const values[5],
-            road_curve_penalty: &raw const values[6],
-            ..crate::settings_type::SettingAddresses::NULL
-        };
-        let s = Services {
-            settings: &raw const settings,
-            ..shared()
-        };
+        let yapf = &settings_game().pf.yapf;
+        yapf.max_search_nodes.set(101);
+        yapf.road_slope_penalty.set(102);
+        yapf.road_crossing_penalty.set(103);
+        yapf.road_stop_penalty.set(104);
+        yapf.road_stop_occupied_penalty.set(105);
+        yapf.road_stop_bay_occupied_penalty.set(106);
+        yapf.road_curve_penalty.set(107);
         let front = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_ROAD,
@@ -1048,7 +1039,7 @@ mod tests {
             );
             // SAFETY: Both records are live and owned by this test.
             unsafe { (*front).next = if articulated { part } else { ptr::null_mut() } };
-            let input = road_input(&s, v, trackdir);
+            let input = road_input(v, trackdir);
             assert_eq!(
                 (input.tile, input.dest_tile),
                 (1111, 2222),

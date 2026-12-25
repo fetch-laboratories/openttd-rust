@@ -197,14 +197,9 @@ fn activation(
             F::GSF_BRIDGES => {
                 crate::newgrf_act0_bridges::bridge_change_info(file(), first, last, prop, buf)
             }
-            F::GSF_HOUSES => crate::house_definition::town_house_change_info(
-                &*s.houses,
-                file(),
-                first,
-                last,
-                prop,
-                buf,
-            ),
+            F::GSF_HOUSES => {
+                crate::house_definition::town_house_change_info(file(), first, last, prop, buf)
+            }
             F::GSF_GLOBALVAR => crate::newgrf_act0_globalvar::global_var_change_info(
                 s,
                 file(),
@@ -216,9 +211,7 @@ fn activation(
             F::GSF_INDUSTRYTILES => {
                 industries::industrytiles_change_info(file(), first, last, prop, buf)
             }
-            F::GSF_INDUSTRIES => {
-                industries::industries_change_info(file(), first, last, prop, buf, s)
-            }
+            F::GSF_INDUSTRIES => industries::industries_change_info(file(), first, last, prop, buf),
             F::GSF_SOUNDFX => {
                 crate::newgrf_act0_sounds::sound_effect_change_info(file(), first, last, prop, buf)
             }
