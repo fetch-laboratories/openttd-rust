@@ -79,10 +79,9 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
 Planned and reviewed, waiting on a port that is open:
-1. **#1402 PR 1** (font caches; about 5,350, with room for one partner), once #1401 and #1396 PR 2 are queued. It changes two workflow files, so root reviews and requests its [bootstrap Full](root-workflow.md#ci-administration) before it queues.
-2. **#1402 PR 2** (text layout; about 5,000, with room for one partner), on PR 1's head once its first review round has reported and its Major findings are fixed. #1403 waits for it.
+1. **#1402 PR 2** (text layout; about 5,000, with room for one partner), on PR 1's head once its first review round has reported and its Major findings are fixed. #1403 waits for it.
 
-Being planned: **#1321 PR 2** (settings tables, after PR 1b), **#1501 PR 1** (command posting, after #1498) and **#1520** (addresses, sockets, HTTP; waits on nothing).
+Being planned: **#1321 PR 2** (settings tables, after PR 1b), **#1501 PR 1** (command posting; waits on nothing) and **#1520** (addresses, sockets, HTTP; waits on nothing).
 
 Running beside the ports, without a slot: **#1506** (phase 5's input-driven comparison of windows, a tools PR of about 1,950 lines). It also observes text, sprites and the cursor for #1402 to #1404, so it is wanted before #1403. The window descriptor table moved to #1507.
 
@@ -121,12 +120,12 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | Port | Waits on |
 | --- | --- |
 | #1400 PR 1 (timers, cache check, high scores, CPU test) | Nothing |
-| #1401 (sprite cache, sprite files, palettes; #1499) | #1321 PR 1a, with which it conflicts; then its last preflight and `native`. It heads the drawing chain (#1402, #1403, #1404, #1405) |
-| #1396 PR 2 (formatter, currencies, collation; #1500) | Nothing |
-| #1503 (original industry and house definitions, with phase 2's last two slots) | Nothing to start; it takes #1321 PR 1a's head once that is queued. Phase 2's exit waits on its part B |
-| #1321 PR 1b (client settings) | PR 1a, on whose queued head it starts, and #1401, which adds an address; heads #1321 PR 2 and phase 5's windows |
+| #1401 (sprite cache, sprite files, palettes; #1499) | Its last preflight and `native` |
+| #1396 PR 2 (formatter, currencies, collation; #1500) | #1401, whose head it takes to settle its conflicts with the settings records |
+| #1503 (original industry and house definitions, with phase 2's last two slots) | Nothing. Phase 2's exit waits on its part B |
+| #1321 PR 1b (client settings) | #1401, which adds an address. It heads the settings chain (#1321 PRs 2 and 3, #1406, #1400 PR 2) and phase 5's windows; #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
 | #1320 (sound, mixer, sound loaders; #1525) | Root's bootstrap Full, for its two workflow files and an action |
-| #1321 PR 1a (game settings; #1498) | Queued. It heads the settings chain (#1321, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
+| #1402 PR 1 (font caches), with a partner once its shared commit is pushed | #1499 and #1500, on whose reviewed heads it starts; then root's bootstrap Full, for its two workflow files. It heads the drawing chain (#1402 PR 2, #1403, #1404, #1405) |
 
 | Work | State | Next action |
 | --- | --- | --- |
