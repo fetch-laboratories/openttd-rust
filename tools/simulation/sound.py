@@ -125,7 +125,11 @@ def chunk(tag: bytes, data: bytes, size: int | None = None) -> bytes:
 
 
 def form(
-    rate: int = 11025, bits: int = 8, channels: int = 1, code: int = 1, more: bytes = b""
+    rate: int = 11025,
+    bits: int = 8,
+    channels: int = 1,
+    code: int = 1,
+    more: bytes = b"",
 ) -> bytes:
     """A `fmt ` chunk, longer than usual with `more`."""
     fields = struct.pack("<HHIIHH", code, channels, rate, rate, 1, bits)
