@@ -8,7 +8,6 @@
 /** @file signal_ffi.h Rail signal-block owner boundary (ABI 820-859). */
 #ifndef RUST_SIGNAL_FFI_H
 #define RUST_SIGNAL_FFI_H
-#include "service_defaults.hpp"
 #include "services_ffi.h"
 
 /* Signal work sets have process lifetime. The game-state mutex serializes all

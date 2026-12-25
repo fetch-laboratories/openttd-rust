@@ -3,10 +3,10 @@
 //! `SlObjectMember` and `SlObject`.
 //!
 //! A table is native or Rust ([`View`]); both arms read the same scalar members, and differ
-//! in where a vector lives and how a struct member's handler runs. A native struct
-//! member's `SaveLoadHandler` runs in a named native frame; no codec state is borrowed
-//! across it, since the handler reenters the codec through `SlObject`. A Rust table's
-//! struct member runs its Rust handler ([`descriptor::StructHandler`]) under the same rule.
+//! in how a struct member's handler runs. Only a Rust table has list and vector members. A
+//! native struct member's `SaveLoadHandler` runs in a named native frame; no codec state is
+//! borrowed across it, since the handler reenters the codec through `SlObject`. A Rust
+//! table's struct member runs its Rust handler ([`descriptor::StructHandler`]) under the same rule.
 //! `SlSkipHandler`, the handler a header gives a struct the code does not know, runs in Rust
 //! for both arms.
 
