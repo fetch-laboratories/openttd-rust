@@ -32,7 +32,7 @@
 //!   Only C++ builds an airport resolver, so its town scope is always the C++ object's.
 //! - **Unported** (canals, rail and road types, badges and the fixtures' own classes): the
 //!   `scope`, `variable`, `random_bits`, `random_triggers`, `store_psa`, `feature` and
-//!   `debug_id` slots call the C++ virtuals. They leave with those classes (#669's `NewGRF` line).
+//!   `debug_id` slots call the C++ virtuals. They leave with those classes (#1447).
 //!
 //! The `native` slot, the nested export `openttd_rust_spritegroup_resolve` and the C++ view
 //! of a Rust-built record serve the fixtures' own C++ groups (`NativeSpriteGroup`, of kind

@@ -24,7 +24,7 @@
     "kind": "growth",
     "reason": "Fifteen slots of the new console table and two of the sprite-group table, each one original C++ operation. admin_console: NetworkAdminConsole. admin_console_updates: the admin loop of DebugReconsiderSendRemoteMessages. gui_free, gui_init, gui_print, is_valid_console_colour: IConsoleGUIFree, IConsoleGUIInit, IConsoleGUIPrint and IsValidConsoleColour of the console window. newgrf_developer_tool_hook, and IConsoleCmd.hook, which holds the address of any C++ hook: ConHookNewGRFDeveloperTool and the other ConHook functions. profiling_timeout_abort, profiling_timeout_reset: Abort and Reset of _profiling_finish_timeout. run_command: a C++ IConsoleCmdProc with the catch of what it throws. server_send_admin_rcon, server_send_rcon: NetworkServerSendAdminRcon and NetworkServerSendRcon. sprite_local_id: GetSpriteLocalID. std_lib_register: IConsoleStdLibRegister, which the harness consoles wrap. debug_id, feature: the virtual GetDebugID and GetFeature of canals, rail types and road types. They replace the debug table's grf_msg and print, the news table's iconsole_print, the session table's remote_messages and iconsole_cmd_exec, and the four profiler slots.",
     "retirement_condition": "Each with the C++ it calls: the remaining commands and their hooks, the console window, the remote console, the admin network, the tick timers, the sprite cache, and the unported resolver classes.",
-    "retiring_owner": "#1399 PR 2, then #730 (run_command, std_lib_register, newgrf_developer_tool_hook, IConsoleCmd.hook); phase 5, the console window (gui_free, gui_init, gui_print, is_valid_console_colour); #730 (server_send_rcon); #1199 (server_send_admin_rcon, admin_console, admin_console_updates); #1400 PR 1 (profiling_timeout_abort, profiling_timeout_reset); #1401 (sprite_local_id); #669 (debug_id, feature)"
+    "retiring_owner": "#1399 PR 2, then #730 (run_command, std_lib_register, newgrf_developer_tool_hook, IConsoleCmd.hook); phase 5, the console window (gui_free, gui_init, gui_print, is_valid_console_colour); #730 (server_send_rcon); #1199 (server_send_admin_rcon, admin_console, admin_console_updates); #1400 PR 1 (profiling_timeout_abort, profiling_timeout_reset); #1401 (sprite_local_id); #1447 (debug_id, feature)"
   },
   {
     "added": {
@@ -80,7 +80,7 @@
     "kind": "growth",
     "reason": "The generated declaration of the new console table, and those of the news and sprite-group tables, which were written by hand in news_ffi.h and newgrf_spritegroup_table.h and are now service_table! declarations; and the addresses of gui.developer and gui.show_date_in_logs.",
     "retirement_condition": "With the last slot of each table, and the two addresses when the settings are Rust's.",
-    "retiring_owner": "#1399 PR 2, #730 and phase 5 (console); phase 5 (news); #669 (sprite groups); #1321 (the setting addresses)"
+    "retiring_owner": "#1399 PR 2, #730 and phase 5 (console); phase 5 (news); #1447 (sprite groups); #1321 (the setting addresses)"
   },
   {
     "added": {
