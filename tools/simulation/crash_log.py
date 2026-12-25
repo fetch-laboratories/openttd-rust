@@ -341,7 +341,9 @@ def prepare(
         }
         logs: dict[str, str] = {role: log for role, (log, _) in crashed.items()}
         compare(name, logs)
-        emergencies = {role: emergency for role, (_, emergency) in crashed.items()}
+        emergencies: dict[str, Path] = {
+            role: emergency for role, (_, emergency) in crashed.items()
+        }
         compare_emergencies(name, emergencies)
         for role, emergency in emergencies.items():
             again = folder / name / f"{role}-again"

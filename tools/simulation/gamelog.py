@@ -14,7 +14,7 @@ written revision is neither build's, and only the added one differs between the 
 import hashlib
 import struct
 from pathlib import Path
-from typing import NamedTuple, cast
+from typing import NamedTuple
 
 from . import core, legacy_saves, load_errors, savegame
 from .newgrf_loading import grf, info
@@ -369,7 +369,7 @@ def prepare(
         data = savegame.uncompressed(committed.read_bytes())
     path = folder / "gamelog.sav"
     path.write_bytes(with_log(data))
-    return cast(Scenario, {**scenario, "save": str(path)})
+    return {**scenario, "save": str(path)}
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
