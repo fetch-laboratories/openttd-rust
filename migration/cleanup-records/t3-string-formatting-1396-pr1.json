@@ -1,0 +1,65 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | _currency_specs": 1,
+      "rust/expanded.rs | _current_language": 1,
+      "rust/expanded.rs | _current_text_dir": 1,
+      "rust/expanded.rs | _langpack": 1,
+      "rust/expanded.rs | _languages": 1,
+      "rust/expanded.rs | openttd_rust_choose_language": 1,
+      "rust/expanded.rs | openttd_rust_clock_check_switch_to_euro": 1,
+      "rust/expanded.rs | openttd_rust_get_current_locale": 1,
+      "rust/expanded.rs | openttd_rust_get_language": 1,
+      "rust/expanded.rs | openttd_rust_get_mask_of_allowed_currencies": 1,
+      "rust/expanded.rs | openttd_rust_is_valid_char": 1,
+      "rust/expanded.rs | openttd_rust_language_is_reasonably_finished": 1,
+      "rust/expanded.rs | openttd_rust_read_language_pack": 1,
+      "rust/expanded.rs | openttd_rust_reset_currencies": 1,
+      "rust/expanded.rs | openttd_rust_str_natural_compare": 1,
+      "rust/expanded.rs | openttd_rust_str_natural_contains": 1,
+      "rust/expanded.rs | openttd_rust_str_natural_contains_ignore_case": 1,
+      "rust/expanded.rs | openttd_rust_string_bind": 1,
+      "rust/expanded.rs | openttd_rust_string_filter_add_line": 1,
+      "rust/expanded.rs | openttd_rust_string_filter_destroy": 1,
+      "rust/expanded.rs | openttd_rust_string_filter_reset_state": 1,
+      "rust/expanded.rs | openttd_rust_string_filter_set_filter_term": 1,
+      "rust/expanded.rs | openttd_rust_string_iterator_create": 1,
+      "rust/expanded.rs | openttd_rust_string_iterator_destroy": 1,
+      "rust/expanded.rs | openttd_rust_string_iterator_next": 1,
+      "rust/expanded.rs | openttd_rust_string_iterator_prev": 1,
+      "rust/expanded.rs | openttd_rust_string_iterator_set_cur_position": 1,
+      "rust/expanded.rs | openttd_rust_string_iterator_set_string": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "A service per member, as the shared table had for currencies; or C++ copies of the records, which would be a second state.",
+    "kind": "growth",
+    "reason": "C++ reads the language list, the current language, its text direction, the loaded pack and the currencies in place by five data symbols, and keeps thin functions that call Rust: `strings.cpp` (languages), `currency.cpp`, `string.cpp` (natural order, character filter, text cursor) and the `StringFilter` of the windows. One entry is the yearly timer's callback and one binds the operating system's comparison and search. Fifteen service entries go.",
+    "retirement_condition": "With the C++ callers of each function.",
+    "retiring_owner": "phase 5 (windows, text boxes and the platform layer: `#1448`); `#1400` (the timer's registration); `#1321` (`openttd_rust_reset_currencies`)"
+  },
+  {
+    "added": {
+      "abi-record-currency.h": 11,
+      "abi-record-language.h": 15,
+      "abi-record-stringfilter.h": 12,
+      "abi-table-string.h": 4
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Handwritten C++ declarations beside the Rust ones.",
+    "kind": "growth",
+    "reason": "The one declaration of each record that both languages use in place: `CurrencySpec`, `LanguageMetadata`, `LoadedLanguagePack` and the string filter with its words, which replace handwritten C++ declarations, and the table of the two operating-system functions.",
+    "retirement_condition": "When no C++ reads the record.",
+    "retiring_owner": "`#1396` PR 2 (the pack's strings and separators); phase 5 (`#1448`: the rest)"
+  },
+  {
+    "added": {
+      "tools/simulation/strings-console.cpp": 182
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "None: neither a Rust test nor the harness reaches these functions in the original.",
+    "kind": "growth",
+    "reason": "`strings-console.cpp`, linked into both games, prints what `StrNaturalCompare`, both searches, `StringIterator`, `StringFilter`, `ReadLanguagePack` and the currency functions give in every language. `cargo test` has no ICU, and no command of the game prints an order, a search or a cursor position, so only calls from C++ can compare the two games.",
+    "retirement_condition": "When the windows and text boxes are Rust, and their own scenarios observe orders and cursors.",
+    "retiring_owner": "`#1396` PR 2 extends it with formatted strings; phase 5 retires it (`#736`)"
+  }
+]
