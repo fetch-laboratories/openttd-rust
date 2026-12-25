@@ -234,12 +234,17 @@ fn map_fonts<Char>(
             SCC_POP_COLOUR => state.pop_colour(),
             SCC_FIRST_FONT..=SCC_LAST_FONT => state.fontsize = font_size(c),
             _ => {
-                // Filter out non printable characters, and text direction characters that
-                // shouldn't be drawn, and will not be handled in the fallback case because they
-                // are mostly needed for RTL languages which need more proper shaping support.
-                if is_printable(c) && (supports_rtl || !is_text_direction_char(c)) {
-                    append(&mut buff, c);
+                // Filter out non printable characters
+                if !is_printable(c) {
+                    continue;
                 }
+                // Filter out text direction characters that shouldn't be drawn, and
+                // will not be handled in the fallback case because they are mostly
+                // needed for RTL languages which need more proper shaping support.
+                if !supports_rtl && is_text_direction_char(c) {
+                    continue;
+                }
+                append(&mut buff, c);
                 continue;
             }
         }
