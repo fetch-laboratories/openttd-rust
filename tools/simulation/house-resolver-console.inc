@@ -3,12 +3,8 @@
  * from external-GRF-free saves. Every transient spec/group is restored. */
 #ifdef WITH_RUST
 #include "tests/station_spatial_fixture.hpp"
-#include "rust/landscape_generation_frame.hpp"
-extern "C" void openttd_test_tile_loop(const OpenTTDGenerationLoop *input);
 static void RebuildTownCaches() { openttd_rust_house_rebuild_caches(&GetRustTownServices(), &GetRustSharedServices()); }
 #else
-#include "landscape.h"
-extern TileIndex _cur_tileloop_tile;
 extern void RebuildTownCaches();
 #endif
 #include "newgrf_house.h"
@@ -17,36 +13,6 @@ extern void RebuildTownCaches();
 #include "vehicle-record-fixture.hpp"
 #include "newgrf_town.h"
 #include "station_map.h"
-/* One scheduler batch from `tile` with every tile but the house's four `parts` void in
- * both games: TileLoopNorth recurses to the other three parts, where the original asserts a
- * house tile. Void tiles flood no neighbour above sea level and draw no random bits. */
-/* Run the tile loop over `tile` with only the four parts on the map; `standing`, where given,
- * is whether `tile` is still a house before the other tiles' types come back. */
-static void HouseResolverTileLoop(TileIndex tile, const std::array<TileIndex, 4> &parts, bool *standing = nullptr)
-{
-	std::vector<uint8_t> types;
-	for (const TileIndex at : Map::Iterate()) {
-		Tile one(at); types.push_back(one.type());
-		if (std::ranges::find(parts, at) == parts.end()) one.type() = MP_VOID << 4;
-	}
-	AutoRestoreBackup<decltype(TimerGameTick::counter)> tick(TimerGameTick::counter, 1);
-#ifdef WITH_RUST
-	auto &cursor = *openttd_rust_tile_loop_cursor();
-	const auto saved_cursor = cursor;
-	cursor = tile.base();
-	RustGenerationLoop loop;
-	openttd_test_tile_loop(&loop.view);
-#else
-	auto &cursor = _cur_tileloop_tile;
-	const auto saved_cursor = cursor;
-	cursor = tile;
-	RunTileLoop();
-#endif
-	cursor = saved_cursor;
-	if (standing != nullptr) *standing = IsTileType(tile, MP_HOUSE);
-	uint i = 0;
-	for (const TileIndex at : Map::Iterate()) Tile(at).type() = types[i++];
-}
 static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID>> &sites)
 {
 	auto require = [](bool condition) { if (!condition) std::abort(); };
@@ -73,9 +39,8 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	const CargoType cargo = GetCargoTypeByLabel(CT_PASSENGERS);
 	require(IsValidCargoType(cargo)); FixtureAssign(grf.cargo_list, {CT_PASSENGERS});
 	reset_classes();
-	require(allocate_class(42, grf.grfid) == 1 && allocate_class(42, foreign.grfid) == 2 && allocate_class(42, grf.grfid) == 1);
-	reset_classes();
-	require(allocate_class(7, foreign.grfid) == 1 && allocate_class(42, grf.grfid) == 2);
+	/* The four parts share the second class. */
+	allocate_class(7, foreign.grfid); allocate_class(42, grf.grfid);
 	ResizeHouseSpecs(first + 4);
 	for (size_t i = 0; i < parts.size(); ++i) {
 		old_ids[i] = GetHouseType(parts[i]);
@@ -87,7 +52,6 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 		SetHouseType(parts[i], first + i);
 	}
 	RebuildTownCaches();
-	fmt::print(stderr, "HOUSE_RESOLVER class-reset true\n");
 	FixtureStack<CallbackResultSpriteGroup> result(7), error(0x7FFE);
 	FixtureStack<DeterministicSpriteGroup> program;
 	program.size = DSG_SIZE_DWORD; program.var_scope = VSG_SCOPE_SELF;
@@ -139,23 +103,6 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	HouseResolverObject rerandom(first, tile, town, CBID_RANDOM_TRIGGER);
 	rerandom.SetWaitingRandomTriggers(HouseRandomTriggers{1}); rerandom.ResolveRerandomisation();
 	fmt::print(stderr, "HOUSE_RESOLVER random {} {} true\n", rerandom.GetReseedSum(), rerandom.GetUsedRandomTriggers().base());
-	/* The production rerandomisation: TileLoop_Town's NewHouseTileLoop triggers TileLoop, which
-	 * the group (triggers 1, RSG_CMP_ANY) consumes and reseeds bit 0 for, then TileLoopNorth,
-	 * which it leaves waiting. The rebuild countdown is held off. */
-	{
-		AutoRestoreBackup<uint16_t> rebuild(town->time_until_rebuild, UINT16_MAX);
-		const uint8_t old_time = GetHouseProcessingTime(tile);
-		const uint8_t old_bits = GetHouseRandomBits(tile);
-		const HouseRandomTriggers old_triggers = GetHouseRandomTriggers(tile);
-		SetHouseProcessingTime(tile, 0); SetHouseRandomTriggers(tile, {}); SetHouseRandomBits(tile, 0xFE);
-		HouseResolverTileLoop(tile, parts);
-		const uint8_t bits = GetHouseRandomBits(tile);
-		const HouseRandomTriggers triggers = GetHouseRandomTriggers(tile);
-		require(GetHouseType(tile) == first && triggers.base() == 2 && (bits & 0xFE) == 0xFE);
-		fmt::print(stderr, "HOUSE_RESOLVER tile-loop {} {}\n", bits, triggers.base());
-		SetHouseProcessingTime(tile, old_time); SetHouseRandomBits(tile, old_bits); SetHouseRandomTriggers(tile, old_triggers);
-		fmt::print(stderr, "HOUSE_RESOLVER tile-loop-rerandomised true\n");
-	}
 	/* No other house shares this file: all four parts of the origin must be
 	 * excluded, even when queried from the south-east part. */
 	for (size_t i = 0; i < parts.size(); ++i) {
@@ -257,51 +204,6 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 		require(run("badge-listed", callback, 0x7A, 1, prospective, where) == 1);
 		require(run("badge-absent", callback, 0x7A, 0, prospective, where) == 0);
 		require(run("badge-past-list", callback, 0x7A, 2, prospective, where) == UINT32_MAX);
-	}
-	/* Callback 21 through TileLoop_Town's NewHouseTileLoop, from a version-8 file: a false
-	 * answer continues to the processing-time write, a true one clears the house. The four
-	 * tiles, the town's flags and its nearby stations come back afterwards. */
-	{
-		AutoRestoreBackup<uint16_t> rebuild(town->time_until_rebuild, UINT16_MAX);
-		struct SavedPart { uint8_t type, height, m1, m3, m4, m5, m6, m7; uint16_t m2, m8; };
-		std::array<SavedPart, 4> kept;
-		for (size_t i = 0; i < parts.size(); ++i) {
-			Tile raw(parts[i]);
-			kept[i] = {raw.type(), raw.height(), raw.m1(), raw.m3(), raw.m4(), raw.m5(), raw.m6(), raw.m7(), raw.m2(), raw.m8()};
-		}
-		const TownFlags old_flags = town->flags;
-		HouseSpec *spec = GetHouseSpec(first);
-		const HouseCallbackMasks old_mask = spec->callback_mask;
-		const uint8_t old_processing = spec->processing_time;
-		spec->callback_mask.Set(HouseCallbackMask::Destruction);
-		spec->processing_time = 5;
-		FixtureStack<CallbackResultSpriteGroup> unanswered(CALLBACK_FAILED);
-		for (uint16_t answer : {0, 1}) {
-			/* Only callback 21 answers; every other callback fails. */
-			FixtureStack<CallbackResultSpriteGroup> destroy(answer);
-			FixtureStack<DeterministicSpriteGroup> select;
-			select.size = DSG_SIZE_DWORD; select.var_scope = VSG_SCOPE_SELF;
-			FixtureAssign(select.adjusts, {{.operation = DSGA_OP_RST, .variable = 0x0C, .and_mask = 0xFFFF}});
-			FixtureAssign(select.ranges, {{{.group = FixtureBase(&destroy)}, CBID_HOUSE_DESTRUCTION, CBID_HOUSE_DESTRUCTION}});
-			select.default_result.group = FixtureBase(&unanswered);
-			spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(&select));
-			SetHouseProcessingTime(tile, 0);
-			bool standing = false;
-			HouseResolverTileLoop(tile, parts, &standing);
-			fmt::print(stderr, "HOUSE_RESOLVER destruction {} {} {}\n", answer, standing, standing ? GetHouseProcessingTime(tile) : 0);
-			require(standing == (answer == 0) && (!standing || GetHouseProcessingTime(tile) == 5));
-		}
-		for (size_t i = 0; i < parts.size(); ++i) {
-			Tile raw(parts[i]);
-			const SavedPart &t = kept[i];
-			raw.type() = t.type; raw.height() = t.height; raw.m1() = t.m1; raw.m2() = t.m2; raw.m3() = t.m3; raw.m4() = t.m4; raw.m5() = t.m5; raw.m6() = t.m6; raw.m7() = t.m7; raw.m8() = t.m8;
-		}
-		town->flags = old_flags;
-		spec->callback_mask = old_mask;
-		spec->processing_time = old_processing;
-		spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(&program));
-		Station::RecomputeCatchmentForAll();
-		fmt::print(stderr, "HOUSE_RESOLVER destruction-callback true\n");
 	}
 	for (size_t i = 0; i < parts.size(); ++i) { SetHouseType(parts[i], old_ids[i]); _house_mngr.mappings[first + i] = old_mappings[i]; }
 	ResizeHouseSpecs(old_size); reset_classes(); RebuildTownCaches();

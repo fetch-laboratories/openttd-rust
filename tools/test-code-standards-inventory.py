@@ -384,7 +384,11 @@ mod tests {
         for entry in INVENTORY.ORIGINAL_STATICS:
             path, name = entry.original.split(": ")
             source = INVENTORY.show(revision, path)
-            self.assertRegex(source or "", rf"(?m)^static std::vector<\w+> {name};")
+            # At the top of the file, or in the function that uses it.
+            self.assertRegex(
+                source or "",
+                rf"(?m)^\t*static (?:std::vector|ReusableBuffer)<\w+> {name};",
+            )
 
     def test_seeded_violation_fails_in_every_crate_file(self) -> None:
         for kind, line in SEEDS.items():

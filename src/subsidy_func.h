@@ -15,7 +15,6 @@
 #include "company_type.h"
 #include "cargo_type.h"
 
-bool CheckSubsidised(CargoType cargo_type, CompanyID company, Source src, const Station *st);
 void RebuildSubsidisedSourceAndDestinationCache();
 
 #endif /* SUBSIDY_FUNC_H */

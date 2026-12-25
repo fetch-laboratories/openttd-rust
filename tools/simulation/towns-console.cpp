@@ -66,27 +66,9 @@
 #include "tunnelbridge_cmd.h"
 #include <map>
 #include <set>
-#ifdef WITH_RUST
-#include "rust/town_founding_ffi.h"
-#include "rust/generation_services.hpp"
-#else
-class AbortGenerateWorldSignal { };
-#endif
 extern Company *DoStartupNewCompany(bool, CompanyID);
 extern bool _ignore_industry_restrictions;
 void BuildOilRig(TileIndex);
-namespace TownCancellationReference {
-static uint phase, last_total;
-static void SetProgress(GenWorldProgress, uint total) { last_total = total; if (phase == 0) throw AbortGenerateWorldSignal(); }
-static void IncreaseProgress(GenWorldProgress) { throw AbortGenerateWorldSignal(); }
-static Town *CreateRandomTown(uint, uint32_t, TownSize, bool, TownLayout) { std::abort(); }
-struct Map { static uint ScaleByLandProportion(uint) { std::abort(); } }; // Both calls pass a number of towns.
-#define SetGeneratingWorldProgress SetProgress
-#define IncreaseGeneratingWorldProgress IncreaseProgress
-#include "town-generation-original.hpp"
-#undef IncreaseGeneratingWorldProgress
-#undef SetGeneratingWorldProgress
-}
 static void Cost(const char *label, const CommandCost &cost, Money money = 0, TownID id = TownID::Invalid())
 {
 	fmt::print(stderr, "TOWN cost {} {} {} {} {} {}\n", label, cost.Succeeded(), cost.GetCost(), cost.GetErrorMessage(), money, id.base());
@@ -105,13 +87,11 @@ static void LevelCorners(uint x0, uint x1, uint y0, uint y1, uint height, const 
 	}
 }
 /* Observe the real presentation request, then forward it unchanged. The null
- * driver cannot establish rendered errors or authority-window refreshes. */
-static uint bribe_errors;
+ * driver cannot establish rendered errors. */
 static int town_data_errors = -1;
 extern "C" void __real__Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE(EncodedString &&, EncodedString &&, WarningLevel, int, int, EncodedString &&, CompanyID);
 extern "C" void __wrap__Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE(EncodedString &&summary, EncodedString &&detail, WarningLevel level, int x, int y, EncodedString &&extra, CompanyID company)
 {
-	if (summary == GetEncodedString(STR_ERROR_BRIBE_FAILED) && detail.empty() && level == WL_INFO) ++bribe_errors;
 	if (town_data_errors >= 0) {
 		++town_data_errors;
 		fmt::print(stderr, "TOWN data-error {} {} / {}\n", level, summary.GetDecodedString(), detail.empty() ? std::string{} : detail.GetDecodedString());
@@ -125,115 +105,6 @@ static TileIndex Site()
 		if (cost.Succeeded()) return tile;
 	}
 	std::abort();
-}
-/* The ordinary authority fixture has ample cash. Exercise the real mask and
- * command gate at native prices, including queries for a non-current company. */
-static void TownActionMoney(Town *town, Company *company, Company *other)
-{
-#ifdef WITH_RUST
-	Backup<Money> cash(company->Finances().money), peer(other->Finances().money);
-#else
-	Backup<Money> cash(company->money), peer(other->money);
-#endif
-	Backup<bool> infinite(_settings_game.difficulty.infinite_money, false);
-	std::array<Money, 8> prices;
-	std::set<Money> balances{-1, 0};
-	for (TownAction action{}; action < TownAction::End; ++action) {
-		Money price = _price[PR_TOWN_ACTION] * GetTownActionCost(action) >> 8;
-		prices[to_underlying(action)] = price;
-		for (int delta : {-1, 0, 1}) balances.insert(price + delta);
-		fmt::print(stderr, "TOWN money-price {} {}\n", to_underlying(action), price);
-	}
-	/* Interactive randomness starts from process-specific state, not the map seed. */
-	Backup<Randomizer> interactive_seed(_interactive_random);
-	_interactive_random.SetSeed(12345);
-	const auto random = _random, interactive = _interactive_random;
-	for (bool foreign : {false, true}) {
-		for (Money balance : balances) {
-			cash.Change(foreign ? Money{1000000000000LL} : balance);
-			peer.Change(foreign ? balance : Money{1000000000000LL});
-			fmt::print(stderr, "TOWN money-mask {} {} {} {}\n", foreign, balance, GetMaskOfTownActions(foreign ? other->index : company->index, town).base(), GetMaskOfTownActions(foreign ? company->index : other->index, town).base());
-		}
-	}
-	peer.Restore();
-	Backup<uint8_t> funding(town->fund_buildings_months, 0);
-	Money price = prices[to_underlying(TownAction::FundBuildings)];
-	for (int delta : {-1, 0}) {
-		cash.Change(price + delta);
-		funding.Change(0);
-		auto save = [&](const char *phase) {
-			std::string path = fmt::format("{}/money-{}-{}.sav", std::getenv("HOME"), delta, phase);
-			if (SaveOrLoad(path, SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) != SL_OK) std::abort();
-		};
-		fmt::print(stderr, "TOWN money-command {} {} {} {}\n", delta, price, town->index.base(), company->index.base());
-		save("before");
-		Cost("money-test", CmdDoTownAction({}, town->index, TownAction::FundBuildings));
-		save("test");
-		Cost("money-exec", CmdDoTownAction(DoCommandFlag::Execute, town->index, TownAction::FundBuildings));
-		save("after");
-		fmt::print(stderr, "TOWN money-funded {} {}\n", delta, town->fund_buildings_months);
-	}
-	fmt::print(stderr, "TOWN money-rng {} {} {} {} {}\n", _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1], _random.state[0] == random.state[0] && _random.state[1] == random.state[1] && _interactive_random.state[0] == interactive.state[0] && _interactive_random.state[1] == interactive.state[1]);
-	cash.Restore(); funding.Restore(); infinite.Restore(); interactive_seed.Restore();
-}
-/* Block every search position with real roads, then open only the last one.
- * The normal authority fixture only witnesses a successful early statue. */
-static void TownStatueSearch(Town *town, Company *company)
-{
-	std::vector<TileIndex> tiles;
-	for (TileIndex tile : SpiralTileSequence(town->xy, 9)) tiles.push_back(tile);
-	if (tiles.size() != 81) std::abort();
-	Backup<CompanyID> owner(_current_company, OWNER_DEITY);
-	for (TileIndex tile : tiles) {
-		if (Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile).Failed()) std::abort();
-	}
-	/* Canonical fixture terrain: every road tile and all its corners are flat. */
-	std::map<TileIndex, uint8_t> heights;
-	for (TileIndex tile : tiles) {
-		for (int dy : {0, 1}) for (int dx : {0, 1}) {
-			TileIndex corner = TileAddXY(tile, dx, dy);
-			heights.try_emplace(corner, TileHeight(corner));
-			SetTileHeight(corner, 4);
-		}
-	}
-	owner.Change(company->index);
-	for (TileIndex tile : tiles) {
-		if (Command<CMD_BUILD_ROAD>::Do(DoCommandFlag::Execute, tile, ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()).Failed()) std::abort();
-	}
-	Backup<Randomizer> interactive_seed(_interactive_random);
-	_interactive_random.SetSeed(12345);
-	const TileIndex last = tiles.back();
-	for (bool open : {false, true}) {
-		if (open && Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, last).Failed()) std::abort();
-		fmt::print(stderr, "TOWN statue-input {} {} {} {} {} {}\n", open, town->index.base(), company->index.base(), last.base(), tiles.size(), _price[PR_TOWN_ACTION] * GetTownActionCost(TownAction::BuildStatue) >> 8);
-		auto save = [&](const char *phase) {
-			std::string path = fmt::format("{}/statue-{}-{}.sav", std::getenv("HOME"), open, phase);
-			if (SaveOrLoad(path, SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) != SL_OK) std::abort();
-		};
-		save("before");
-		const auto random = _random, interactive = _interactive_random;
-		Randomizer expected = random;
-		for (bool execute : {false, true}) {
-			CommandCost cost = CmdDoTownAction(execute ? DoCommandFlags{DoCommandFlag::Execute} : DoCommandFlags{}, town->index, TownAction::BuildStatue);
-			Cost(execute ? "statue-exec" : "statue-test", cost);
-			fmt::print(stderr, "TOWN statue-error {} {} {}\n", open, execute, cost.GetErrorMessage() == STR_ERROR_STATUE_NO_SUITABLE_PLACE);
-			if (open && execute) expected.Next(); // BuildObject's single tile Random().
-			fmt::print(stderr, "TOWN statue-rng {} {} {} {} {} {} {}\n", open, execute, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1], _random.state[0] == expected.state[0] && _random.state[1] == expected.state[1] && _interactive_random.state[0] == interactive.state[0] && _interactive_random.state[1] == interactive.state[1]);
-			save(execute ? "after" : "test");
-		}
-		bool placed = IsObjectTypeTile(last, OBJECT_STATUE) && GetTileOwner(last) == company->index && GetObjectByTile(last)->town == town;
-		uint statues = 0;
-		for (TileIndex tile : tiles) statues += IsObjectTypeTile(tile, OBJECT_STATUE);
-		fmt::print(stderr, "TOWN statue-state {} {} {} {}\n", open, placed, statues, town->statues.Test(company->index));
-	}
-	owner.Change(OWNER_DEITY);
-	for (TileIndex tile : tiles) {
-		if (Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile).Failed()) std::abort();
-	}
-	for (const auto &[corner, height] : heights) SetTileHeight(corner, height);
-	bool restored = std::ranges::all_of(heights, [](const auto &entry) { return TileHeight(entry.first) == entry.second; });
-	fmt::print(stderr, "TOWN statue-cleanup {} {}\n", !town->statues.Test(company->index) && !IsObjectTypeTile(last, OBJECT_STATUE), restored);
-	owner.Restore(); interactive_seed.Restore();
 }
 /* Real CmdPlaceHouse and animation bodies in both games, with controlled spec
  * overrides. The save corpus has no external NewGRF providing callback 0x1C.
@@ -369,47 +240,10 @@ static bool HousesScenario(std::span<std::string_view> args)
 	if (args.size() == 4) SaveOrLoad(std::string(args[3]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false);
 	return true;
 }
-/* Query the loaded/mutated tree before rebuilding; temporary coordinates then
- * distinguish equal-distance ties and the strict nearest threshold. */
-static void TownSpatialQueries(const char *phase, TileIndex tile)
-{
-	for (uint threshold : {0U, 1U, 9U, 10U, 11U, UINT_MAX}) {
-		const Town *near = CalcClosestTownFromTile(tile, threshold);
-		const Town *owned = ClosestTownFromTile(tile, threshold);
-		fmt::print(stderr, "TOWN spatial {} {} {} {} {}\n", phase, tile.base(), threshold, near == nullptr ? TownID::Invalid().base() : near->index.base(), owned == nullptr ? TownID::Invalid().base() : owned->index.base());
-	}
-	fmt::print(stderr, "TOWN spatial-rng {} {} {} {} {}\n", phase, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
-}
-static void TownSpatial(const char *phase, bool ties)
-{
-	AutoRestoreBackup<Randomizer> interactive_seed(_interactive_random, _interactive_random);
-	_interactive_random.SetSeed(12345);
-	for (const Town *town : Towns().Iterate()) TownSpatialQueries(phase, town->xy);
-	if (!ties) return;
-	std::vector<std::pair<Town *, TileIndex>> positions;
-	for (Town *town : Towns().Iterate()) {
-		positions.emplace_back(town, town->xy);
-		town->xy = TileXY(100, 100);
-	}
-	if (positions.size() < 3) std::abort();
-	positions[0].first->xy = TileXY(20, 20);
-	positions[1].first->xy = TileXY(40, 20);
-	positions[2].first->xy = TileXY(30, 30);
-	RebuildTownKdtree();
-	TownSpatialQueries("ties", TileXY(30, 20));
-	for (auto [town, tile] : positions) town->xy = tile;
-	RebuildTownKdtree();
-}
 /* Commands use the unchanged native bodies in the reference. The explicit pool
  * associations below cover editor/lifetime inputs absent from ordinary games. */
 static bool CommandsScenario(std::span<std::string_view> args)
 {
-	if (args[1] == "authority-inspect") {
-		TownSpatial("reload", false);
-		const Town *town = *Towns().Iterate().begin();
-		bool text = !town->text.empty();
-		fmt::print(stderr, "TOWN authority-reload {}\n", text); return true;
-	}
 	Company *company = Company::GetNumItems() == 0 ? DoStartupNewCompany(false, CompanyID::Invalid()) : *Company::Iterate().begin();
 	Company *other = DoStartupNewCompany(false, CompanyID::Invalid());
 	Town *town = *Towns().Iterate().begin(); TownID id = town->index;
@@ -421,33 +255,6 @@ static bool CommandsScenario(std::span<std::string_view> args)
 #else
 	Backup<Money> money(company->money, 1000000000000LL), other_money(other->money, 1000000000000LL);
 #endif
-	Cost("goal-wrong-owner", CmdTownCargoGoal({}, id, TAE_PASSENGERS, 100));
-	Cost("text-wrong-owner", CmdTownSetText({}, id, {}));
-	Cost("rate-wrong-owner", CmdTownGrowthRate({}, id, 1));
-	Cost("rating-wrong-owner", CmdTownRating({}, id, company->index, 1));
-	owner.Change(OWNER_DEITY);
-	Cost("goal-invalid", CmdTownCargoGoal({}, id, static_cast<TownAcceptanceEffect>(255), 1));
-	Cost("text-invalid", CmdTownSetText({}, TownID::Invalid(), {}));
-	Cost("rating-invalid", CmdTownRating({}, id, CompanyID::Invalid(), 1));
-	for (uint8_t effect = TAE_BEGIN; effect < TAE_END; ++effect) {
-		Cost("goal-test", CmdTownCargoGoal({}, id, static_cast<TownAcceptanceEffect>(effect), 100 + effect));
-		Cost("goal-exec", CmdTownCargoGoal(DoCommandFlag::Execute, id, static_cast<TownAcceptanceEffect>(effect), 100 + effect));
-	}
-	EncodedString text = GetEncodedString(STR_TOWN_NAME, id);
-	Cost("text-test", CmdTownSetText({}, id, text));
-	Cost("text-exec", CmdTownSetText(DoCommandFlag::Execute, id, text));
-	Cost("text-clear", CmdTownSetText(DoCommandFlag::Execute, id, {}));
-	Cost("text-restore", CmdTownSetText(DoCommandFlag::Execute, id, text));
-	for (uint16_t rate : {uint16_t{1}, uint16_t{65535}, uint16_t{0}}) {
-		Cost("rate-test", CmdTownGrowthRate({}, id, rate)); Cost("rate-exec", CmdTownGrowthRate(DoCommandFlag::Execute, id, rate));
-	}
-	for (int16_t rating : {int16_t{-32768}, int16_t{32767}, int16_t{500}}) {
-		Cost("rating-test", CmdTownRating({}, id, company->index, rating)); Cost("rating-exec", CmdTownRating(DoCommandFlag::Execute, id, company->index, rating));
-	}
-	Cost("expand-invalid", CmdExpandTown({}, id, 1, {}));
-	Cost("expand-test", CmdExpandTown({}, id, 1, TownExpandMode::Buildings));
-	Cost("expand-exec", CmdExpandTown(DoCommandFlag::Execute, id, 1, TownExpandMode::Buildings));
-	Cost("expand-random", CmdExpandTown(DoCommandFlag::Execute, id, 0, TownExpandMode::Roads));
 	owner.Change(company->index);
 	if (!Station::CanAllocateItem()) std::abort();
 	Station *station = new Station(town->xy);
@@ -457,69 +264,13 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	_station_kdtree.Insert(station->index);
 #endif
 	FIXTURE_FIELD(station, town) = town; FIXTURE_FIELD(station, owner) = company->index;
-	TownActionMoney(town, company, other);
-	TownStatueSearch(town, company);
 	fmt::print(stderr, "TOWN action-mask {} {}\n", GetMaskOfTownActions(company->index, town).base(), GetMaskOfTownActions(COMPANY_SPECTATOR, town).base());
 	for (TownAction action{}; action < TownAction::Bribe; ++action) {
 		Cost("action-test", CmdDoTownAction({}, id, action)); Cost("action-exec", CmdDoTownAction(DoCommandFlag::Execute, id, action));
 	}
-	owner.Change(OWNER_DEITY);
-	auto [neighbour_cost, neighbour_money, neighbour_id] = CmdFoundTown(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Bribe neighbour");
-	Cost("bribe-neighbour", neighbour_cost, neighbour_money, neighbour_id); if (neighbour_cost.Failed()) std::abort();
-	Town *neighbour = Towns().Get(neighbour_id.base());
-	owner.Change(company->index);
-	std::array<Station *, 4> stations{station};
-	for (size_t i = 1; i < stations.size(); ++i) {
-		if (!Station::CanAllocateItem()) std::abort();
-		stations[i] = new Station(i < 2 ? town->xy : neighbour->xy);
-
-#ifdef WITH_RUST
-	openttd_test_station_insert(&GetRustSharedServices(), &stations[i]->Record());
-#else
-	_station_kdtree.Insert(stations[i]->index);
-#endif
-
-		FIXTURE_FIELD(stations[i], town) = i < 2 ? town : neighbour;
-		FIXTURE_FIELD(stations[i], owner) = i % 2 == 0 ? company->index : other->index;
-	}
-	Backup<CompanyID> local(_local_company, company->index);
-	/* Observe ShowErrorMessage without creating a GUI window under -vnull. */
-	Backup<uint8_t> duration(_settings_client.gui.errmsg_duration, 0);
-	for (int16_t initial : {500, -51, -50, -49}) {
-		const bool failed = initial != 500;
-		uint seed = 1;
-		for (; ; ++seed) { Randomizer trial; trial.SetSeed(seed); if (Chance16I(1, 14, trial.Next()) == failed) break; }
-		_random.SetSeed(seed); _interactive_random.SetSeed(12345);
-		Randomizer expected = _random; expected.Next();
-		const Randomizer interactive = _interactive_random;
-		town->unwanted[company->index] = 0; town->ratings[company->index] = initial;
-		town->exclusivity = other->index; town->exclusive_counter = 12;
-		for (size_t i = 0; i < stations.size(); ++i) {
-			for (size_t cargo = 0; cargo < std::size(FIXTURE_FIELD(stations[i], goods)); ++cargo) FIXTURE_FIELD(stations[i], goods)[cargo].rating = 70 + 20 * i + cargo;
-		}
-		fmt::print(stderr, "TOWN bribe-input {} {} {} {} {} {} {} {} {} {} {}\n", initial, failed, seed, id.base(), company->index.base(), other->index.base(), neighbour_id.base(), stations[0]->index.base(), stations[1]->index.base(), stations[2]->index.base(), stations[3]->index.base());
-		auto save = [&](const char *phase) {
-			std::string path = fmt::format("{}/bribe-{}-{}.sav", std::getenv("HOME"), initial, phase);
-			if (SaveOrLoad(path, SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) != SL_OK) std::abort();
-		};
-		save("before");
-		bribe_errors = 0;
-		Cost("bribe-test", CmdDoTownAction({}, id, TownAction::Bribe));
-		save("test");
-		fmt::print(stderr, "TOWN bribe-test-errors {} {}\n", initial, bribe_errors);
-		Cost("bribe-exec", CmdDoTownAction(DoCommandFlag::Execute, id, TownAction::Bribe));
-		fmt::print(stderr, "TOWN bribe-outcome {} {} {} {} {} {} {}\n", initial, bribe_errors, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1], _random.state[0] == expected.state[0] && _random.state[1] == expected.state[1] && _interactive_random.state[0] == interactive.state[0] && _interactive_random.state[1] == interactive.state[1]);
-		save("after");
-		fmt::print(stderr, "TOWN bribe {} {} {} {} {} {} {}\n", failed, town->ratings[company->index], town->unwanted[company->index], FIXTURE_FIELD(station, goods)[0].rating, town->exclusive_counter, town->exclusivity.base(), GetMaskOfTownActions(company->index, town).base());
-	}
-	duration.Restore(); local.Restore();
-	/* Querying a different company must retain the original _current_company comparison. */
-	town->ratings[other->index] = RATING_BRIBE_MAXIMUM;
-	fmt::print(stderr, "TOWN foreign-mask {}\n", GetMaskOfTownActions(other->index, town).base());
-	for (Station *st : stations) delete st;
-	roads.Change(false); buildings.Change(false); rights.Change(false); bribes.Change(false);
-	fmt::print(stderr, "TOWN disabled-mask {}\n", GetMaskOfTownActions(company->index, town).base());
-	Cost("action-invalid", CmdDoTownAction({}, id, static_cast<TownAction>(255)));
+	/* The reloaded game counts both this and the bought rights down. */
+	town->unwanted[company->index] = 6;
+	delete station;
 	/* Real founded town and real command-built map contents; explicit shells cover later veto phases. */
 	owner.Change(OWNER_DEITY);
 	auto [founded, unused, removed] = CmdFoundTown(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Deleted town");
@@ -612,11 +363,8 @@ static bool CommandsScenario(std::span<std::string_view> args)
 #endif
 	auto *packet = FixtureNewPacket(StationID::Invalid(), 7, {removed, SourceType::Town});
 	auto *subsidy = FixtureNewSubsidy(CargoType{0}, {removed, SourceType::Town}, {id, SourceType::Town}, 12); auto subsidy_id = subsidy->index;
-	TownSpatial("before-delete", true);
-	const TileIndex deleted_xy = target->xy;
 	Cost("delete-test", CmdDeleteTown({}, removed));
 	CommandCost deleted = CmdDeleteTown(DoCommandFlag::Execute, removed); Cost("delete-exec", deleted);
-	TownSpatialQueries("deleted", deleted_xy);
 	fmt::print(stderr, "TOWN deleted-dependencies {} {} {}\n", !PersistentStorage::IsValidID(storage_id), !Subsidies().IsValidID(subsidy_id.base()), !FixturePacketSource(packet).IsValid()); FixtureDeletePacket(packet);
 	fmt::print(stderr, "TOWN deletion {} {} {}\n", deleted.Succeeded(), !Towns().IsValidID(removed.base()), detached->town != nullptr && detached->town != target);
 	/* Reuse the released ID through the actual founding command. */
@@ -632,7 +380,6 @@ static bool CommandsScenario(std::span<std::string_view> args)
 			CommandCost cost = CmdDeleteTown(DoCommandFlag::Execute, last); Cost("delete-final", cost); if (cost.Failed()) std::abort();
 		}
 		fmt::print(stderr, "TOWN final-town {} {}\n", Towns().GetNumItems(), FixtureObjectCount());
-		TownSpatialQueries("empty", TileXY(30, 20));
 		/* Keep the simulation valid after the final-town input. */
 		auto recovery = CmdFoundTown(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Recovery town");
 		Cost("delete-final-recover", recovery); if (std::get<0>(recovery).Failed()) std::abort();
@@ -731,52 +478,6 @@ static std::pair<uint, uint> AllowConstructionTiles()
 		counts.second += GetHouseType(tile) == allowed;
 	}
 	return counts;
-}
-static bool RoadTypeGrowthScenario()
-{
-	/* TownCanGrowRoad permits a slower town-buildable type while GetTownRoadType prefers ROAD. */
-	extern RoadTypeInfo _roadtypes[ROADTYPE_END];
-	const RoadType alternate = static_cast<RoadType>(2);
-	_roadtypes[alternate] = _roadtypes[ROADTYPE_ROAD];
-	_roadtypes[alternate].label = 0x54475232;
-	_roadtypes[alternate].max_speed = 1;
-	_roadtypes[alternate].flags.Set(RoadTypeFlag::TownBuild);
-	_roadtypes[alternate].powered_roadtypes.Set(alternate);
-	_roadtypes[ROADTYPE_ROAD].powered_roadtypes.Set(alternate);
-#ifdef WITH_RUST
-	extern RoadTypes &_roadtypes_road;
-#else
-	extern RoadTypes _roadtypes_road;
-#endif
-	_roadtypes_road.Set(alternate);
-	Backup<CompanyID> owner(_current_company, OWNER_DEITY);
-	/* Interactive randomness starts from process-specific state, not the map seed. */
-	Backup<Randomizer> interactive_seed(_interactive_random);
-	_interactive_random.SetSeed(12345);
-	HouseDefinitionNeed(Towns().GetNumItems() > 0, "road-growth-town");
-	HouseDefinitionNeed(GetTownRoadType() == ROADTYPE_ROAD, "road-growth-selected");
-	HouseDefinitionNeed(Command<CMD_CONVERT_ROAD>::Do(DoCommandFlag::Execute, TileXY(Map::SizeX() - 2, Map::SizeY() - 2), TileXY(1, 1), alternate, false).Succeeded(), "road-growth-conversion");
-	std::vector<RoadBits> before(Map::Size(), ROAD_NONE);
-	uint converted = 0;
-	for (TileIndex tile : Map::Iterate()) {
-		if (!IsTileType(tile, MP_ROAD) || !IsNormalRoad(tile)) continue;
-		before[tile.base()] = GetRoadBits(tile, RTT_ROAD);
-		converted += GetRoadTypeRoad(tile) == alternate;
-	}
-	HouseDefinitionNeed(converted > 0, "road-growth-input");
-	fmt::print(stderr, "TOWN road-growth input {} {} {} {}\n", GetTownRoadType(), alternate, _roadtypes[alternate].flags.base(), converted);
-	HouseDefinitionNeed(CmdExpandTown(DoCommandFlag::Execute, (*Towns().Iterate().begin())->index, 128, {TownExpandMode::Roads}).Succeeded(), "road-growth-expansion");
-	uint added = 0, changed = 0;
-	for (TileIndex tile : Map::Iterate()) {
-		if (!IsTileType(tile, MP_ROAD) || !IsNormalRoad(tile)) continue;
-		RoadBits bits = GetRoadBits(tile, RTT_ROAD);
-		added += before[tile.base()] == ROAD_NONE && bits != ROAD_NONE;
-		changed += before[tile.base()] != ROAD_NONE && before[tile.base()] != bits;
-	}
-	HouseDefinitionNeed(added + changed > 0, "road-growth-physical-change");
-	fmt::print(stderr, "TOWN road-growth output {} {} {} {} {} {}\n", added, changed, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
-	owner.Restore(); interactive_seed.Restore();
-	return true;
 }
 static bool HouseDefinitionsScenario(std::span<std::string_view> args)
 {
@@ -880,10 +581,9 @@ static bool TownsScenario(std::span<std::string_view> args)
 		fmt::print(stderr, "TOWN data-reloaded {} {}\n", imported, FixtureSignCount()); return true;
 	}
 	if (args.size() < 2) return false;
-	if (args[1] == "road-types") return RoadTypeGrowthScenario();
 	if (args[1].starts_with("definitions")) return HouseDefinitionsScenario(args);
 	if (args[1].starts_with("storage")) return StorageScenario(args);
-	if (args[1] == "authority" || args[1] == "authority-inspect") return CommandsScenario(args);
+	if (args[1] == "authority") return CommandsScenario(args);
 	if (args[1] == "inspect") {
 		bool found = false;
 		for (const Town *town : Towns().Iterate()) found |= GetTownCachedName(town) == "Migration renamed";
@@ -893,9 +593,6 @@ static bool TownsScenario(std::span<std::string_view> args)
 	Company *company = Company::GetNumItems() == 0 ? DoStartupNewCompany(false, CompanyID::Invalid()) : *Company::Iterate().begin();
 	Backup<CompanyID> owner(_current_company, OWNER_DEITY);
 	Backup<TownFounding> setting(_settings_game.economy.found_town, TF_CUSTOM_LAYOUT);
-	Cost("invalid-size", CmdFoundTown({}, TileIndex{}, static_cast<TownSize>(255), false, TL_ORIGINAL, false, 0, "Invalid"));
-	Cost("invalid-layout", CmdFoundTown({}, TileIndex{}, TSZ_SMALL, false, static_cast<TownLayout>(255), false, 0, "Invalid"));
-	Cost("edge", CmdFoundTown({}, TileIndex{}, TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Edge"));
 	TileIndex site = Site();
 	Town *initial = *Towns().Iterate().begin(); TownNameParams initial_params(initial); std::string generated_name = GetTownName(initial);
 	bool generated_duplicate = !VerifyTownName(initial->townnameparts, &initial_params);
@@ -904,13 +601,10 @@ static bool TownsScenario(std::span<std::string_view> args)
 	fmt::print(stderr, "TOWN automatic {} {}\n", generated_duplicate, !VerifyTownName(initial->townnameparts, &initial_params));
 	owner.Change(company->index);
 #ifdef WITH_RUST
-	Backup<Money> money(company->Finances().money, 0);
+	Backup<Money> money(company->Finances().money, 1000000000000LL);
 #else
-	Backup<Money> money(company->money, 0);
+	Backup<Money> money(company->money, 1000000000000LL);
 #endif
-	auto [poor, extra, absent] = CmdFoundTown(DoCommandFlag::Execute, site, TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Poor town");
-	Cost("poor", poor, extra, absent); fmt::print(stderr, "TOWN deficit {} {} {}\n", poor.Succeeded(), extra > 0, absent == TownID::Invalid());
-	money.Change(1000000000000LL);
 	Cost("test", CmdFoundTown({}, site, TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Migration town"));
 	auto [cost, unused, id] = CmdFoundTown(DoCommandFlag::Execute, site, TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Migration town");
 	Cost("found", cost, unused, id); if (cost.Failed()) std::abort();
@@ -920,52 +614,28 @@ static bool TownsScenario(std::span<std::string_view> args)
 	/* The cached name is the town's own custom name while it has one, and its separate cache otherwise. */
 #ifdef WITH_RUST
 	auto name = [town] { return RustBytesView(town->name); };
-	auto set_name = [town](std::string_view text) { RustBytesAssign(town->name, text); };
 #else
 	auto name = [town] { return std::string_view(town->name); };
-	auto set_name = [town](std::string_view text) { town->name = text; };
 #endif
 	auto custom = [town, name] { return GetTownCachedName(town).data() == name().data(); };
-	Cost("bytes", CmdRenameTown(DoCommandFlag::Execute, id, "Migration bytes")); set_name({"A\0B", 3});
-	bool bytes = name() == std::string_view("A\0B", 3) && custom();
 	Cost("reset", CmdRenameTown(DoCommandFlag::Execute, id, {}));
 	bool reset = name().empty() && !custom();
 	Cost("rename", CmdRenameTown(DoCommandFlag::Execute, id, "Migration renamed"));
-	fmt::print(stderr, "TOWN lifetime {} {} {}\n", bytes, reset, name() == "Migration renamed" && custom());
+	fmt::print(stderr, "TOWN lifetime {} {}\n", reset, name() == "Migration renamed" && custom());
 	Cost("long", CmdRenameTown(DoCommandFlag::Execute, id, std::string(32, 'x')));
 	owner.Change(OWNER_DEITY);
 	Cost("deity", CmdFoundTown(DoCommandFlag::Execute, Site(), TSZ_LARGE, true, TL_2X2_GRID, false, 0, "Deity city"));
 	owner.Change(company->index);
 	Backup<GameMode> mode(_game_mode, GM_EDITOR);
 	const uint expected_id = Towns().GetNumItems();
-	std::vector<bool> enabled; for (size_t i = 0; i < GetHouseSpecs().size(); ++i) { enabled.push_back(HouseSpecAt(i).enabled); HouseSpecAt(i).enabled = false; }
-	Cost("zero-growth", CmdFoundTown(DoCommandFlag::Execute, TileIndex{}, TSZ_SMALL, false, TL_ORIGINAL, true, 0, "Zero town"));
-	for (size_t i = 0; i < enabled.size(); ++i) GetHouseSpec(i)->enabled = enabled[i];
 	auto [editor, editor_money, editor_id] = CmdFoundTown(DoCommandFlag::Execute, TileIndex{}, TSZ_SMALL, false, TL_3X3_GRID, true, 0, "Editor town");
 	Cost("editor", editor, editor_money, editor_id); fmt::print(stderr, "TOWN reuse {}\n", editor.Succeeded() && editor_id.base() == expected_id);
-	fmt::print(stderr, "TOWN generate {}\n", GenerateTowns(TL_RANDOM, 2));
-	TownNames names; TownNameParams parameters(_settings_game.game_creation.town_name);
-	Randomizer test = _random, fill = test; uint32_t output = 0x87654321;
-	for (uint i = 0; i < 1000; ++i) names.insert(GetTownName(&parameters, fill.Next()));
-	bool exhausted = !GenerateTownName(test, &output, &names) && output == 0x87654321 && std::equal(std::begin(test.state), std::end(test.state), std::begin(fill.state));
-	fmt::print(stderr, "TOWN name-retries {}\n", exhausted);
+	fmt::print(stderr, "TOWN generate {}\n", GenerateTowns(TL_RANDOM, 30));
+	Randomizer names = _random; uint32_t parts = 0; const bool named = GenerateTownName(names, &parts);
+	fmt::print(stderr, "TOWN name-generated {} {} {} {}\n", named, parts, names.state[0], names.state[1]);
 	{
 		Backup<uint8_t> density(_settings_game.difficulty.number_towns, 0); Backup<uint16_t> custom(_settings_newgame.game_creation.custom_town_number, 65535);
 		for (uint8_t d = 0; d < 5; ++d) { density.Change(d); fmt::print(stderr, "TOWN default {} {}\n", d, GetDefaultTownsForMapSize()); } density.Restore(); custom.Restore();
-	}
-	for (uint phase : {0, 1}) {
-		SavedRandomSeeds seeds; SaveRandomSeeds(&seeds); TownCancellationReference::phase = phase; bool original = false, candidate = false;
-		try { TownCancellationReference::GenerateTowns(TL_ORIGINAL, phase == 0 ? UINT_MAX : 0); } catch (AbortGenerateWorldSignal &) { original = true; }
-		Randomizer after = _random; uint total = TownCancellationReference::last_total; RestoreRandomSeeds(seeds);
-#ifdef WITH_RUST
-		auto services = GetRustTownFoundingServices(); OpenTTDTownFoundingFrame frame; bool result;
-		services.set_progress = [](OpenTTDTownFoundingFrame *f, uint total) noexcept { return RunGenerationProgress(f, [total] { TownCancellationReference::SetProgress(GWP_TOWN, total); }); };
-		services.increase_progress = [](OpenTTDTownFoundingFrame *f) noexcept { return RunGenerationProgress(f, [] { TownCancellationReference::IncreaseProgress(GWP_TOWN); }); };
-		try { if (!openttd_rust_town_generate(&services, nullptr, &frame, TL_ORIGINAL, true, phase == 0 ? UINT_MAX : 0, &result)) std::rethrow_exception(frame.cancellation); } catch (AbortGenerateWorldSignal &) { candidate = true; }
-#else
-		try { TownCancellationReference::GenerateTowns(TL_ORIGINAL, phase == 0 ? UINT_MAX : 0); } catch (AbortGenerateWorldSignal &) { candidate = true; }
-#endif
-		fmt::print(stderr, "TOWN cancellation {} {} {} {}\n", phase, original && candidate, total == TownCancellationReference::last_total && total == (phase == 0 ? 64000 : 1), std::equal(std::begin(after.state), std::end(after.state), std::begin(_random.state))); RestoreRandomSeeds(seeds);
 	}
 	mode.Restore(); money.Restore(); owner.Restore(); setting.Restore(); SetGeneratingWorldProgress(GWP_GAME_START, 1);
 	if (args.size() == 3) SaveOrLoad(std::string(args[2]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false);

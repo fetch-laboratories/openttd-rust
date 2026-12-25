@@ -101,6 +101,7 @@
     "tools/simulation/game.py | prepare_game | PLR0913": [10],
     "tools/simulation/game.py | prepare_scenario | PLR0913": [7],
     "tools/simulation/game.py | run_game | PLR0913": [10],
+    "tools/simulation/gamelog.py | prepare | PLR0913": [7],
     "tools/simulation/generated.py | lifecycle_check | C901": [17],
     "tools/simulation/generated.py | lifecycle_check | PLR0912": [16],
     "tools/simulation/generated.py | prepare | PLR0913": [7],

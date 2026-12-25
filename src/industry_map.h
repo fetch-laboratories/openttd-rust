@@ -131,19 +131,6 @@ inline void SetIndustryGfx(Tile t, IndustryGfx gfx)
 }
 
 /**
- * Get the random bits for this tile.
- * Used for grf callbacks
- * @param tile the tile to query
- * @pre IsTileType(tile, MP_INDUSTRY)
- * @return requested bits
- */
-inline uint8_t GetIndustryRandomBits(Tile tile)
-{
-	assert(IsTileType(tile, MP_INDUSTRY));
-	return tile.m3();
-}
-
-/**
  * Set the random bits for this tile.
  * Used for grf callbacks
  * @param tile the tile to query
@@ -154,19 +141,6 @@ inline void SetIndustryRandomBits(Tile tile, uint8_t bits)
 {
 	assert(IsTileType(tile, MP_INDUSTRY));
 	tile.m3() = bits;
-}
-
-/**
- * Get the activated triggers bits for this industry tile
- * Used for grf callbacks
- * @param tile the tile to query
- * @pre IsTileType(tile, MP_INDUSTRY)
- * @return requested triggers
- */
-inline IndustryRandomTriggers GetIndustryRandomTriggers(Tile tile)
-{
-	assert(IsTileType(tile, MP_INDUSTRY));
-	return static_cast<IndustryRandomTriggers>(GB(tile.m6(), 3, 3));
 }
 
 

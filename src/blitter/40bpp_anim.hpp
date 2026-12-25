@@ -44,17 +44,4 @@ protected:
 
 };
 
-/** Factory for the 40 bpp animated blitter (for OpenGL). */
-class FBlitter_40bppAnim : public BlitterFactory {
-protected:
-	bool IsUsable() const override
-	{
-		return VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasAnimBuffer();
-	}
-
-public:
-	FBlitter_40bppAnim() : BlitterFactory("40bpp-anim", "40bpp Animation Blitter (OpenGL)") {}
-	std::unique_ptr<Blitter> CreateInstance() override { return std::make_unique<Blitter_40bppAnim>(); }
-};
-
 #endif /* BLITTER_40BPP_OPTIMIZED_HPP */

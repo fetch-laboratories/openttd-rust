@@ -264,6 +264,9 @@ pub struct Services {
     // Game state, read as values.
     /// `EconomyIsInRecession()`.
     pub recession: extern "C" fn() -> bool,
+    /// The variables of `rev.h`: a record constant for the process, read through
+    /// [`crate::rev::revision`]. It retires with the generated `rev.cpp`.
+    pub revision: extern "C" fn() -> *const crate::rev::RevisionVariables,
     /// `TimerGameTick::counter`.
     pub tick_counter: extern "C" fn() -> u64,
     // Map reads and writes.
@@ -536,6 +539,7 @@ crate::abi::layouts! {
         set_local_company_id,
         // Game state, read as values.
         recession,
+        revision,
         tick_counter,
         // Map reads and writes.
         apply_foundation,
@@ -674,6 +678,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_local_company_id: crate::test_tables::unreachable1,
         // Game state, read as values.
         recession: flag0,
+        revision: crate::test_tables::unreachable0,
         tick_counter: tick0,
         // Map reads and writes.
         apply_foundation,

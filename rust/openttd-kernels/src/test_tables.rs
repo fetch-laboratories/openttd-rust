@@ -169,7 +169,6 @@ pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::Vehi
     destroy: unreachable1,
     engine_pool: std::ptr::null(),
     get_image: unreachable1,
-    length_changed: unreachable1,
     load_viewport: unreachable1,
     maintenance: ptr::null(),
     mark_all_viewports_dirty: unreachable1,
@@ -234,6 +233,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     set_local_company_id: unreachable1,
     // Game state, read as values.
     recession: unreachable0,
+    revision: unreachable0,
     tick_counter: unreachable0,
     // Map reads and writes.
     apply_foundation: unreachable2,
@@ -657,7 +657,6 @@ pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
         map_end: unreachable1,
         map_enqueue: unreachable1,
         map_front: unreachable1,
-        newgrf_version: unreachable0,
         peer_public_key: unreachable1,
         revision_compatible: unreachable1,
         send_client_info: unreachable2,

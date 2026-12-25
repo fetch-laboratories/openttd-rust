@@ -7,6 +7,7 @@
 #include "abi-record-setting_addresses.h"
 #include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
+#include "abi-record-rev.h"
 #include "../strings_type.h"
 #include "../direction_type.h"
 #include "../gfx_type.h"
@@ -86,6 +87,7 @@ struct OpenTTDSharedServices {
 	void (*set_local_company_id)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_local_company_id);
 	/* Game state and settings, read as values. */
 	bool (*recession)() noexcept OPENTTD_SERVICE_DEFAULT(recession);
+	const OpenTTDRevision *(*revision)() noexcept OPENTTD_SERVICE_DEFAULT(revision);
 	uint64_t (*tick_counter)() noexcept OPENTTD_SERVICE_DEFAULT(tick_counter);
 	/* Map reads and writes. */
 	OpenTTDFoundationSlope (*apply_foundation)(Foundation, Slope) noexcept OPENTTD_SERVICE_DEFAULT(apply_foundation);

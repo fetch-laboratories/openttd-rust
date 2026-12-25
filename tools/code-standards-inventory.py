@@ -1013,7 +1013,7 @@ KEPT_FIXTURE_CALLS = (
 @dataclass(frozen=True)
 class OriginalStatic:
     """A `GameState<Vec<...>>` static that is the original's own process-wide
-    `std::vector`, not a scratch pool the port added."""
+    `std::vector` or `ReusableBuffer`, not a scratch pool the port added."""
 
     path: str
     static: str
@@ -1023,6 +1023,11 @@ class OriginalStatic:
 # Keyed by file and static. The gate fails on an entry that matches no such static,
 # so whoever renames, moves or retires the static edits the entry (#1411).
 ORIGINAL_STATICS = (
+    OriginalStatic(
+        f"{RUST}/blitter/bpp8_optimized.rs",
+        "TEMP_BUFFER",
+        "src/blitter/8bpp_optimized.cpp: temp_buffer",
+    ),
     OriginalStatic(
         f"{RUST}/saveload/waypoint_sl.rs",
         "OLD_WAYPOINTS",

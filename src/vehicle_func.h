@@ -99,8 +99,6 @@ private:
 	Iterator start;
 };
 
-void VehicleLengthChanged(const Vehicle *u);
-
 void ResetVehicleHash();
 void ResetVehicleViewportHash();
 void ResetVehicleColourMap();
