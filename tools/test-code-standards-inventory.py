@@ -123,6 +123,7 @@ struct Record { station: u16, town: u16, name: &'static str }
 pub struct TileIndex(pub u32);
 pub const MAX_TILES: u32 = 4;
 const TEXT: &str = "town: u16";
+const RAW: &str = r#"town: u16"#; /* owner: u8 */
 fn f() {
     c.error(0xFFFF);
     company::price(3);
@@ -145,7 +146,7 @@ fn f() {
             ],
         )
         self.assertEqual(found["wrapper"], ["TileIndex(u32)"])
-        self.assertEqual(found["constant"], ["MAX_TILES", "TEXT"])
+        self.assertEqual(found["constant"], ["MAX_TILES", "TEXT", "RAW"])
         self.assertEqual(len(found["literal"]), 4)
         self.assertEqual([s.line for s in sites if s.kind == "wrapper"], [5])
 
@@ -176,7 +177,7 @@ fn plain(industry: u16) {}
                 "bare integer": ["town", "owner", "engine", "industry"],
             },
         )
-        found = INVENTORY.Measure("r", 0, sites, [], [], [], [])
+        found = INVENTORY.Measure("r", 0, sites, [], [], [])
         self.assertIn(
             "4 bare-integer sites outside export shims, 2 in them,",
             INVENTORY.totals_line(found),
@@ -901,56 +902,10 @@ class CandidateTests(unittest.TestCase):
         self.assertIn(f"{RUST}:8: unsuffixed adapter: both", printed)
 
 
-class AssertionTests(unittest.TestCase):
-    """#892's sites: runtime assertion macros and const assertions outside tests."""
+class TestModuleTests(unittest.TestCase):
+    """Which files are test code, by their own text and their parents'."""
 
-    def sites(self, source: str, path: str = RUST) -> list[tuple[int, str, str]]:
-        return [
-            (site.line, site.kind, site.detail)
-            for site in INVENTORY.assertion_sites(path, source)
-        ]
-
-    def test_each_name_and_delimiter_counts_in_its_class(self) -> None:
-        names = (
-            "debug_assert",
-            "debug_assert_eq",
-            "debug_assert_ne",
-            "assert",
-            "assert_eq",
-            "assert_ne",
-            "unreachable",
-        )
-        calls = [
-            f"    {name}!{open_}x{close};"
-            for name in names
-            for open_, close in ("()", "[]", "{}")
-        ]
-        source = "fn f() {\n" + "\n".join(calls) + "\n}\n"
-        found = INVENTORY.assertion_sites(RUST, source)
-        self.assertEqual(len(found), 21)
-        self.assertEqual({s.kind for s in found}, {"assertion macro"})
-        self.assertEqual(
-            [INVENTORY.assertion_class(s) for s in found],
-            ["debug_assert"] * 9 + ["assert"] * 9 + ["unreachable"] * 3,
-        )
-        line = INVENTORY.assertion_line("head", found)
-        self.assertIn("21 runtime sites in 1 files (9 debug_assert, 9 assert", line)
-
-    def test_comments_literals_and_test_items_are_not_sites(self) -> None:
-        source = """
-// assert!(a);
-/* assert!(b); /* nested */ unreachable!() */
-fn f() -> &'static str { "assert!(c)"; r#"assert!(d)"#; "x" }
-#[cfg(test)]
-mod checks { fn g() { assert!(e); } }
-#[test]
-fn probe() { assert_eq!(f, g); }
-#[cfg(all(test, target_os = "linux"))]
-mod linux { fn h() { unreachable!(); } }
-"""
-        self.assertEqual(self.sites(source), [])
-
-    def test_test_files_are_not_scanned(self) -> None:
+    def test_a_test_modules_file_and_its_modules_are_test_files(self) -> None:
         crate = "rust/openttd-kernels/src"
         tree = {
             f"{crate}/lib.rs": "#[cfg(test)]\nmod stubs;\nmod live;\n",
@@ -965,31 +920,6 @@ mod linux { fn h() { unreachable!(); } }
             set(tree) - {f"{crate}/lib.rs"},
         )
 
-    def test_production_sites_beside_test_lookalikes_are_counted(self) -> None:
-        source = """
-fn quote() -> char { let c = '"'; assert!(c != 'x'); c }
-macro_rules! check { ($e:expr) => { debug_assert!($e) }; }
-#[cfg(any(test, feature = "x"))]
-fn shared() { unreachable!() }
-// Not #[test]: this is production code.
-fn after_comment() { assert_ne!(a, b); }
-"""
-        self.assertEqual(
-            self.sites(source),
-            [
-                (2, "assertion macro", "assert!"),
-                (3, "assertion macro", "debug_assert!"),
-                (5, "assertion macro", "unreachable!"),
-                (7, "assertion macro", "assert_ne!"),
-            ],
-        )
-
-    def test_lookalike_macros_are_not_sites(self) -> None:
-        source = (
-            "fn f() { if assert != x {} prefix_assert!(a); assert_matches!(a, b); }\n"
-        )
-        self.assertEqual(self.sites(source), [])
-
     def test_a_test_declaration_in_a_comment_or_string_is_not_one(self) -> None:
         for declaration in (
             "// #[cfg(test)] mod production;\n",
@@ -998,10 +928,6 @@ fn after_comment() { assert_ne!(a, b); }
             with self.subTest(declaration=declaration):
                 tree = {"src/lib.rs": declaration, "src/production.rs": "fn f() {}"}
                 self.assertNotIn("src/production.rs", INVENTORY.test_modules(tree))
-                self.assertEqual(
-                    self.sites("fn f() { assert!(a); }\n", "src/production.rs"),
-                    [(1, "assertion macro", "assert!")],
-                )
 
     def test_modules_resolve_inside_inline_modules_and_by_path(self) -> None:
         tree = {
@@ -1022,57 +948,6 @@ fn after_comment() { assert_ne!(a, b); }
             "src/checks.rs": "fn f() { assert!(a); }\n",
         }
         self.assertIn("src/checks.rs", INVENTORY.test_modules(relative))
-
-    def test_a_unicode_identifier_is_one_word(self) -> None:
-        source = 'fn f() { \u0100assert!(a); let s = "\u00e9"; assert!(b); }\n'
-        self.assertEqual(self.sites(source), [(1, "assertion macro", "assert!")])
-        later = "const \u00c9: () = { assert!(A) };\n"
-        self.assertEqual(self.sites(later), [(1, "const assertion", "assert!")])
-
-    def test_parsed_bounds_decide_a_site_in_ordinary_code(self) -> None:
-        source = """
-const X: S<{1}> = { assert!(true); S };
-const _: () = { const fn checked(x: bool) { assert!(x); } };
-"""
-        self.assertEqual(
-            self.sites(source),
-            [(2, "const assertion", "assert!"), (3, "assertion macro", "assert!")],
-        )
-
-    def test_an_inline_const_block_holds_a_const_assertion(self) -> None:
-        """#1213: kdtree.rs's partition-layout check, beside a run-time one."""
-        source = """
-fn split<T>(keys: &mut [T]) -> usize {
-    const { assert!(size_of::<T>() == 2) };
-    assert!(!keys.is_empty());
-    keys.len()
-}
-"""
-        self.assertEqual(
-            self.sites(source),
-            [(3, "const assertion", "assert!"), (4, "assertion macro", "assert!")],
-        )
-
-    def test_const_initialisers_hold_const_assertions(self) -> None:
-        source = """
-const _: () = assert!(A < B);
-const LIMIT: [u8; 2] = { assert!(C); [0; 2] };
-macro_rules! names { ($($n:expr),*) => { const _: () = { $(assert!($n < 4);)* }; }; }
-const fn checked(a: u8) -> u8 { assert!(a < 4); a }
-fn generic<const N: usize>() { assert!(N > 0); }
-trait Limited { const MAX: u8; fn f() { debug_assert!(true); } }
-"""
-        self.assertEqual(
-            self.sites(source),
-            [
-                (2, "const assertion", "assert!"),
-                (3, "const assertion", "assert!"),
-                (4, "const assertion", "assert!"),
-                (5, "assertion macro", "assert!"),
-                (6, "assertion macro", "assert!"),
-                (7, "assertion macro", "debug_assert!"),
-            ],
-        )
 
 
 class TestCodeTests(unittest.TestCase):
@@ -1422,19 +1297,14 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
         return lines[start + 1 :]
 
     def test_table_counts_both_sides_and_lists_new_rows(self) -> None:
-        head = self.BASE.replace("old_raw(tile);", "old_raw(tile); assert!(t);")
-        head += "const LIMIT: u8 = 4;\n"
+        head = self.BASE + "const LIMIT: u8 = 4;\n"
         lines = self.compare({"base": {RUST: self.BASE}, "head": {RUST: head}}, [RUST])
         self.assertIn("| bare integer | 1 | 1 |", lines)
         self.assertIn("| raw adapter call | 1 | 1 |", lines)
         self.assertIn("| long helper | 2 | 2 |", lines)
         self.assertIn("| constant | 0 | 1 |", lines)
-        self.assertIn("| assertion macro | 0 | 1 |", lines)
         self.assertNotIn("| wrapper | 0 | 0 |", lines)
-        self.assertEqual(
-            self.changed(lines),
-            [f"{RUST}:2: assertion macro: assert!", f"{RUST}:5: constant: LIMIT"],
-        )
+        self.assertEqual(self.changed(lines), [f"{RUST}:5: constant: LIMIT"])
 
     def test_a_replaced_occurrence_is_new_and_a_moved_one_is_not(self) -> None:
         replaced = self.BASE.replace("old_raw", "new_raw")
