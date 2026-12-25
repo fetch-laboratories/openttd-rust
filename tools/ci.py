@@ -13,7 +13,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
@@ -1904,50 +1904,15 @@ class PrRuns:
 
     commits: list[str]
     runs: list[TestedRun]
-    unread: list[str] = field(default_factory=list)
     # The comparison the commits came from, which `enqueue` lists commits from.
     comparison: Comparison | None = None
-
-
-def recorded_runs(
-    repository: str, pr: int, commits: list[str], found: dict[int, TestedRun]
-) -> list[str]:
-    """Add to `found` the runs this checkout's request records name on `commits`
-    that the listings did not; return those GitHub could not return."""
-    # Requests made before #922 carry no commit in their identifier; their records
-    # do. A recorded label run is judged as a listed one, by what GitHub says it
-    # tested.
-    unread = []
-    for record_path in REQUESTS.glob("*.json"):
-        record = cast(RequestRecord, json.loads(record_path.read_text()))
-        run_id = record.get("run_id")
-        if record.get("pr") != pr or record.get("head") not in commits or not run_id:
-            continue
-        if run_id in found:
-            continue
-        try:
-            run = cast(ci_log.Run, api(repository, f"actions/runs/{run_id}"))
-        except subprocess.CalledProcessError:
-            unread.append(f"run {run_id} of {record_path.name}")
-            continue
-        if not runs_for(run, pr):
-            continue
-        if run.get("event") == "pull_request":
-            commit = run.get("head_sha", "")
-            if commit in commits and is_bootstrap(repository, run):
-                found[run_id] = TestedRun("full bootstrap", commit, run)
-        else:
-            profile = record.get("profile") or "requested"
-            found[run_id] = TestedRun(profile, record["head"], run)
-    return unread
 
 
 def pr_requested_runs(
     repository: str, pr: int, opened: str, commits: list[str]
 ) -> PrRuns:
     """The PR's requested and bootstrap runs on its `commits`, oldest first by
-    `(created_at, id)`: the one order `enqueue` and `state` read. A recorded
-    run GitHub cannot return is named in `unread`."""
+    `(created_at, id)`: the one order `enqueue` and `state` read."""
     found: dict[int, TestedRun] = {}
     for dispatched in pr_dispatched_runs(repository, pr, opened):
         commit = dispatched.request.rpartition("-")[2]
@@ -1957,11 +1922,10 @@ def pr_requested_runs(
             )
     for run in bootstrap_runs(repository, pr, opened, commits):
         found[run["id"]] = TestedRun("full bootstrap", run["head_sha"], run)
-    unread = recorded_runs(repository, pr, commits, found)
     runs = sorted(
         found.values(), key=lambda tested: (tested.run["created_at"], tested.run["id"])
     )
-    return PrRuns(commits, runs, unread)
+    return PrRuns(commits, runs)
 
 
 def ejected_head(repository: str, run: QueueRun) -> str:
@@ -2158,11 +2122,6 @@ def gate_run(
     its own commits, which must have succeeded. A workflow change also needs a
     green bootstrap Full at the head itself (root-workflow.md, CI administration),
     and its newest run there."""
-    if read.unread:
-        raise ValueError(
-            f"PR #{pr}'s request records name runs GitHub did not return: "
-            + ", ".join(read.unread)
-        )
     runs = read.runs
     if not runs:
         raise ValueError(

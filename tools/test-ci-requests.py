@@ -2194,17 +2194,6 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             self.enqueue(reports=reports, entry={"state": "QUEUED", "position": 1})
         self.assertEqual(self.calls, [])
 
-    def test_request_before_922_is_found_through_its_record(self) -> None:
-        # Its run name has no head; the newest of the record's run and the named
-        # run decides.
-        old = dict(self.REQUESTED, id=9, display_title="CI native PR 170 r")
-        red = dict(old, conclusion="failure", created_at="2026-11-12T04:00:00Z")
-        with self.assertRaisesRegex(ValueError, "runs/2"):
-            self.enqueue(recorded=red)
-        entry = {"state": "QUEUED", "position": 1}
-        reported, _ = self.enqueue(requested=old, recorded=self.REQUESTED, entry=entry)
-        self.assertTrue(reported.startswith("queued"))
-
     def test_only_a_bootstrap_label_run_counts_as_a_request(self) -> None:
         # Every label starts a ci-request.yml run; one whose plan skipped tested
         # nothing and must not displace the passing request.
@@ -2517,42 +2506,6 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             entry={"state": "QUEUED", "position": 1},
         )
         self.assertTrue(reported.startswith("queued"))
-
-    def test_a_recorded_label_run_is_judged_as_a_listed_one(self) -> None:
-        # A request record can name a label run the listing excluded; it counts
-        # only if it is a bootstrap.
-        label = dict(
-            self.REQUESTED,
-            id=9,
-            event="pull_request",
-            display_title="CI full PR 170 bootstrap-9",
-            head_sha=HEAD,
-            conclusion="failure",
-            created_at="2026-11-12T05:00:00Z",
-            html_url="label",
-        )
-        reported, _ = self.enqueue(
-            recorded=label,
-            recorded_jobs=[{"name": "plan", "conclusion": "skipped"}],
-            entry={"state": "QUEUED", "position": 1},
-        )
-        self.assertTrue(reported.startswith("queued"))
-        with self.assertRaisesRegex(ValueError, "full bootstrap at .*: label"):
-            self.enqueue(
-                recorded=label,
-                recorded_jobs=[{"name": "plan", "conclusion": "success"}],
-            )
-        # GitHub's word on its PR and tested commit decides, not the record's.
-        for other in (
-            dict(label, display_title="CI full PR 171 bootstrap-9"),
-            dict(label, head_sha=PARENT),
-        ):
-            reported, _ = self.enqueue(
-                recorded=other,
-                recorded_jobs=[{"name": "plan", "conclusion": "success"}],
-                entry={"state": "QUEUED", "position": 1},
-            )
-            self.assertTrue(reported.startswith("queued"))
 
     def test_ejected_head_queues_again_once_only_with_retry(self) -> None:
         entry = {"state": "QUEUED", "position": 1}

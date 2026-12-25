@@ -3,9 +3,7 @@
 A status comment is one whose first line is the hidden marker MARKER naming the
 agent's exact path. Only such comments are read as status comments, edited or
 created; an attribution line names an author, not a status comment, and a
-reviewer's report carries one too. A legacy comment becomes a status comment
-only through --comment-id, after checks that it is not a report. Another
-agent's status comment becomes this agent's only through --take-over, which
+reviewer's report carries one too. Another agent's status comment becomes this agent's only through --take-over, which
 records whom it was taken from in a line the command keeps (TAKEN).
 """
 
@@ -25,6 +23,9 @@ from review_report import PLANNED, REVIEWED, Comment
 
 MARKER = "<!-- status comment: {agent} -->"
 MARKED = re.compile(r"\A<!-- status comment: (\S+) -->[ \t]*(?:\r?\n|\Z)")
+# gh's words for an answer that a repeat gets again: a client error other than
+# GitHub's false 401, a timeout or a rate limit.
+REFUSED = re.compile(r"\bHTTP 4(?!01|08|29)\d\d\b")
 ANY_MARKER = re.compile(r"<!-- status comment:")
 LOOSE_ATTRIBUTION = re.compile(r"^\W*Agent:\s")
 # The first line under the marker of a comment taken over from another agent.
@@ -226,36 +227,6 @@ def check_kind(target: Target) -> None:
         raise ValueError(f"#{target.number} is an issue; name it with --issue")
 
 
-def adoptable(target: Target, comment: Comment, agent: str, author: str) -> None:
-    """Refuse a legacy comment that is not this agent's own status on this PR."""
-    where = f"{API}{target.repository}/issues/{target.number}".lower()
-    body = comment.get("body") or ""
-    agents = [line[1] for line in ATTRIBUTION.finditer(body)]
-    refusals = [
-        (
-            (comment.get("issue_url") or "").lower() != where,
-            f"is on {comment.get('issue_url')}, not {target.kind} #{target.number}",
-        ),
-        (
-            (comment.get("user") or {}).get("login") != author,
-            f"was written by {(comment.get('user') or {}).get('login')}, not {author}",
-        ),
-        (
-            marked_for(body) not in (None, agent),
-            f"is the status comment of {marked_for(body)}",
-        ),
-        (agents != [agent], f"has attribution for {agents or 'nobody'}, not {agent}"),
-        (is_report(body), "is a review report or cleanup acceptance"),
-    ]
-    reasons = [reason for refused, reason in refusals if refused]
-    if reasons:
-        raise ValueError(
-            f"comment {comment['id']} cannot become {agent}'s status comment: it "
-            f"{'; it '.join(reasons)}. See the candidates with: "
-            + command(target, agent, "--show")
-        )
-
-
 def unchanged(comment: Comment, fresh: Comment | None) -> None:
     """Refuse a comment that changed, or went, since it was read."""
     if fresh is None or (fresh.get("body"), fresh.get("updated_at")) != (
@@ -317,39 +288,20 @@ def create(
         found = comments(target)
         landed = find(found) if find else one(ours(found, agent, author), target, agent)
         if landed is None:
+            reason = str(error.stderr or "").strip()
+            again = "" if REFUSED.search(reason) else "; run the same command again"
             raise ValueError(
-                f"creating the comment failed ({error}) and none is on "
-                f"{target.kind} #{target.number}; run the same command again"
+                f"creating the comment failed ({reason or error}) and none is on "
+                f"{target.kind} #{target.number}{again}"
             ) from error
         print(f"The create did not answer ({error}), but the comment is there")
         return landed
 
 
-def chosen(
-    target: Target, agent: str, author: str, comment_id: int | None
-) -> Comment | None:
-    """The comment to replace: the agent's marked one, or an adopted legacy one."""
-    found = comments(target)
-    mine = one(ours(found, agent, author), target, agent)
-    if comment_id is None or (mine and mine["id"] == comment_id):
-        return mine
-    if mine:
-        raise ValueError(
-            f"{agent} already has a status comment on {target.kind} "
-            f"#{target.number}: {mine['html_url']}; edit that one with: "
-            + command(target, agent, "--body-file FILE")
-        )
-    comment = by_id(target, comment_id)
-    adoptable(target, comment, agent, author)
-    return comment
-
-
-def write(args: argparse.Namespace, target: Target, body: str | None) -> None:
+def write(args: argparse.Namespace, target: Target, body: str) -> None:
     check_kind(target)
     author = login()
-    comment = chosen(target, args.agent, author, args.comment_id)
-    if body is None:
-        body = (comment or {}).get("body") or ""
+    comment = one(ours(comments(target), args.agent, author), target, args.agent)
     taken = taken_from(comment.get("body") or "") if comment else None
     text = prepared(body, args.agent, args.model, args.effort, taken)
     if comment is None:
@@ -373,10 +325,7 @@ def takeable(target: Target, comment: Comment, agent: str, author: str) -> str:
             f"is on {comment.get('issue_url')}, not {target.kind} #{target.number}",
         ),
         (writer != author, f"was written by {writer}, not {author}"),
-        (
-            holder is None,
-            "has no status-comment marker (adopt your own with --comment-id)",
-        ),
+        (holder is None, "has no status-comment marker"),
         (holder == agent, f"is already {agent}'s status comment"),
         (is_report(body), "is a review report or cleanup acceptance"),
     ]
@@ -431,7 +380,7 @@ def take_over(args: argparse.Namespace, target: Target, body: str | None) -> Non
 
 def show(target: Target, agent: str) -> None:
     """Print the status comment's body (stdout) and where it is (stderr), or say
-    there is none and list the agent's unmarked comments. Creates nothing."""
+    there is none. Creates nothing."""
     check_kind(target)
     author = login()
     found = comments(target)
@@ -449,26 +398,6 @@ def show(target: Target, agent: str) -> None:
         )
         return
     print(f"No status comment for {agent} on {target.kind} #{target.number}.")
-    legacy = [
-        comment
-        for comment in found
-        if marked_for(comment.get("body") or "") is None
-        and (comment.get("user") or {}).get("login") == author
-        and [line[1] for line in ATTRIBUTION.finditer(comment.get("body") or "")]
-        == [agent]
-    ]
-    for comment in legacy:
-        kind = (
-            "review report, not adoptable" if is_report(comment["body"]) else "comment"
-        )
-        print(f"  {comment['id']} ({kind}): {comment['html_url']}")
-    adoptable_ids = [str(c["id"]) for c in legacy if not is_report(c["body"])]
-    if adoptable_ids:
-        chosen_id = adoptable_ids[0] if len(adoptable_ids) == 1 else "ID"
-        print(
-            "Adopt it as the status comment: "
-            + command(target, agent, f"--comment-id {chosen_id}")
-        )
     print(
         "Create one: "
         + command(target, agent, "--body-file FILE --model MODEL --effort EFFORT")
@@ -500,29 +429,18 @@ def run(args: argparse.Namespace, repository: str) -> None:
         again += f" --repo {repository}"
     target = Target(repository, number, "issue" if args.pr is None else "PR", again)
     if args.show:
-        if (
-            args.body_file
-            or args.comment_id is not None
-            or args.take_over is not None
-            or args.model
-            or args.effort
-        ):
+        if args.body_file or args.take_over is not None or args.model or args.effort:
             raise ValueError("--show only reads; drop the other options")
         show(target, args.agent)
     elif args.take_over is not None:
-        if args.comment_id is not None:
-            raise ValueError(
-                "--take-over takes another agent's comment, --comment-id adopts "
-                "your own unmarked one; pass one of them"
-            )
         take_over(args, target, read_body(args.body_file))
-    elif args.body_file is None and args.comment_id is None:
+    elif (body := read_body(args.body_file)) is None:
         raise ValueError(
             "pass the status with --body-file FILE (or - for stdin), or read it with "
             "--show"
         )
     else:
-        write(args, target, read_body(args.body_file))
+        write(args, target, body)
 
 
 def register(commands: argparse._SubParsersAction) -> None:
@@ -544,13 +462,7 @@ def register(commands: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--show",
         action="store_true",
-        help="print the status comment, or list your unmarked comments; read-only",
-    )
-    parser.add_argument(
-        "--comment-id",
-        type=int,
-        metavar="ID",
-        help="adopt your legacy status comment ID by adding the marker",
+        help="print the status comment; read-only",
     )
     parser.add_argument(
         "--take-over",
