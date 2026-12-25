@@ -1240,8 +1240,7 @@ impl CacheAllocation {
 #[cfg(feature = "freetype")]
 pub(crate) fn encode_sprite(sprite_type: SpriteType, sprite: &SpriteCollection) -> SpriteData {
     let mut allocation = CacheAllocation::NONE;
-    let kind = get_current_blitter().expect("a blitter is selected before a glyph is made");
-    crate::blitter::blitter_of(kind).encode(sprite_type, sprite, &mut allocation.allocator());
+    current_blitter().encode(sprite_type, sprite, &mut allocation.allocator());
     allocation.data
 }
 

@@ -25,24 +25,27 @@ use crate::sprites::{PAL_NONE, SPR_CURSOR_MOUSE, SPR_CURSOR_ZZZ, SPRITE_WIDTH};
 use crate::zoom_func::un_scale_by_zoom;
 use std::cell::{Cell, UnsafeCell};
 
-const NO_POINT: Cell<Point> = Cell::new(Point { x: 0, y: 0 });
+/// The point that C++ initializes a member to.
+const fn origin() -> Cell<Point> {
+    Cell::new(Point { x: 0, y: 0 })
+}
 
 /// `_cursor`.
 #[unsafe(export_name = "_cursor")]
 #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
 static CURSOR: GameState<CursorVarsRecord> = GameState::new(CursorVarsRecord {
-    pos: NO_POINT,
-    delta: NO_POINT,
+    pos: origin(),
+    delta: origin(),
     wheel: Cell::new(0),
     fix_at: Cell::new(false),
     wheel_moved: Cell::new(false),
     v_wheel: Cell::new(0.0),
     h_wheel: Cell::new(0.0),
     sprites: UnsafeCell::new(NativeVec::new()),
-    total_offs: NO_POINT,
-    total_size: NO_POINT,
-    draw_pos: NO_POINT,
-    draw_size: NO_POINT,
+    total_offs: origin(),
+    total_size: origin(),
+    draw_pos: origin(),
+    draw_size: origin(),
     visible: Cell::new(false),
     dirty: Cell::new(false),
     in_window: Cell::new(false),

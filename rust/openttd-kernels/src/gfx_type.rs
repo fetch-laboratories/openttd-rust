@@ -338,6 +338,7 @@ crate::abi::shared_records! {
         pub zoom: ZoomLevel => "ZoomLevel",
     }
     /// `SubSprite`: used to only draw a part of the sprite.
+    ///
     /// Draw the subsprite in the rect (`sprite_x_offset + left`, `sprite_y_offset + top`) to
     /// (`sprite_x_offset + right`, `sprite_y_offset + bottom`).
     /// Both corners are included in the drawing area.
@@ -360,7 +361,9 @@ crate::abi::shared_records! {
         /// Amount of ticks this sprite will be shown
         pub display_time: u8,
     }
-    /// `CursorVars`: collection of variables for cursor-display. C++ writes the members of the
+    /// `CursorVars`: collection of variables for cursor-display.
+    ///
+    /// C++ writes the members of the
     /// mouse's position, wheel and mode in place and reads the others.
     #[derive(Debug)]
     "CursorVarsRecord" ["gfx"] => pub struct CursorVarsRecord {

@@ -191,7 +191,6 @@ fn with_dirty_blocks<R>(access: impl FnOnce(&mut DirtyBlocks) -> R) -> R {
 
 /// A count of blocks as an index.
 #[expect(
-    clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "a coordinate within the screen, which is not negative"
 )]
