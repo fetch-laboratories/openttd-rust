@@ -389,7 +389,8 @@ pub unsafe extern "C" fn openttd_rust_console_cmd_register(
     hook: Option<IConsoleHook>,
 ) {
     // SAFETY: This function's contract.
-    cmd_register(unsafe { name.bytes() }, IConsoleCmdProc::Native(proc), hook);
+    let name = unsafe { name.bytes() };
+    cmd_register(name, IConsoleCmdProc::Native(proc), hook);
 }
 
 /// `IConsole::AliasRegister` for C++.

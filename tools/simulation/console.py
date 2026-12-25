@@ -146,17 +146,12 @@ MARKERS = (
 )
 
 
-class Scenario(core.Scenario):
-    console_parser: bool
-
-
-def scenarios(soak: bool) -> list[Scenario]:
+def scenarios(soak: bool) -> list[core.Scenario]:
     del soak
     return [
         {
             "name": NAME,
             "kind": "generate",
-            "console_parser": True,
             "ticks": 3000,
             "seed": 1399,
             "map_log2": 6,
@@ -200,7 +195,7 @@ def console_lines(run_dir: Path) -> list[str]:
 
 
 def check(
-    scenario: Scenario,
+    scenario: core.Scenario,
     run: core.Run,
     mode: core.Mode,
     role: core.Role,

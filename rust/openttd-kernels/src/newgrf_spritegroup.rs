@@ -109,12 +109,14 @@ pub extern "C" fn openttd_rust_storage_temp_store(i: u32, value: i32) {
 
 /// The C++ `ResolverObject` that embeds a record.
 #[repr(C)]
+#[derive(Debug)]
 pub struct NativeResolverObject {
     _private: [u8; 0],
 }
 
 /// A C++ `ScopeResolver`.
 #[repr(C)]
+#[derive(Debug)]
 pub struct NativeScopeResolver {
     _private: [u8; 0],
 }
@@ -317,7 +319,7 @@ impl ResultKind {
 
 /// [`ResolverResult`] at the exports and slots: the variant's index and its value.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ResultValue {
     /// The group of a group alternative.
     pub(crate) group: *const SpriteGroup,

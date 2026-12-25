@@ -69,7 +69,7 @@ use crate::witness;
 use std::{ffi::c_void, ptr};
 
 /// The scope state shared by `IndustriesScopeResolver` and `IndustryTileScopeResolver`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct ResolverContext {
     pub industry: *mut Industry,
