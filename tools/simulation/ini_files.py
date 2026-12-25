@@ -189,22 +189,30 @@ class Observation:
     files: dict[str, bytes]
 
 
-def start(
-    run: Path, binary: Path, build: Path, timeout: int, env: dict[str, str]
-) -> Observation:
+@dataclass(frozen=True)
+class Games:
+    """Both games, and how to start them."""
+
+    binaries: dict[str, Path]
+    builds: dict[str, Path]
+    timeout: int
+    env: dict[str, str]
+
+
+def start(games: Games, role: str, run: Path) -> Observation:
     """Reach the title screen, with every folder of the user's below `run`."""
-    environment = env | {
+    environment = games.env | {
         "HOME": str(run),
         "XDG_DATA_HOME": str(run / "data"),
         "XDG_CONFIG_HOME": str(run / "config"),
     }
     options = ("-snull", "-mnull", "-vnull:ticks=1")
     completed = subprocess.run(
-        [str(binary), "-c", str(run / "openttd.cfg"), *options],
-        cwd=build,
+        [str(games.binaries[role]), "-c", str(run / "openttd.cfg"), *options],
+        cwd=games.builds[role],
         env=environment,
         capture_output=True,
-        timeout=timeout,
+        timeout=games.timeout,
         check=False,
     )
     output = completed.stderr.decode(errors="surrogateescape").splitlines()
@@ -241,14 +249,7 @@ def compare(where: str, reference: Observation, candidate: Observation) -> list[
     return problems
 
 
-def run_case(
-    case: Case,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    folder: Path,
-    timeout: int,
-    env: dict[str, str],
-) -> tuple[int, list[str]]:
+def run_case(games: Games, case: Case, folder: Path) -> tuple[int, list[str]]:
     """Two starts of both games: the bytes the original wrote, and every departure."""
     problems: list[str] = []
     for role in core.ROLES:
@@ -259,10 +260,7 @@ def run_case(
     size = 0
     for number in ("first", "second"):
         seen = {
-            role: start(
-                folder / case.name / role, binaries[role], builds[role], timeout, env
-            )
-            for role in core.ROLES
+            role: start(games, role, folder / case.name / role) for role in core.ROLES
         }
         written = seen["reference"].files
         where = f"{case.name}, {number} start"
@@ -289,12 +287,11 @@ def prepare(
     if not scenario.get("ini_files"):
         return scenario
     folder = out / scenario["name"] / "input"
+    games = Games(binaries, builds, timeout, env)
     observed: dict[str, int] = {}
     problems: list[str] = []
     for case in CASES:
-        observed[case.name], found = run_case(
-            case, binaries, builds, folder, timeout, env
-        )
+        observed[case.name], found = run_case(games, case, folder)
         problems += found
     _, found = files.run_case(PAST_THE_END, binaries, folder, timeout, env)
     problems += found
