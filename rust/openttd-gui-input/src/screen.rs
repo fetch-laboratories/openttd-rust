@@ -8,14 +8,19 @@
 //! The record of the window's pixels.
 //!
 //! A record is a sequence of little-endian 32-bit words: for each update that changes a
-//! pixel [`FRAME`], the round, the step, the width, the height and the number of words that
+//! pixel `FRAME`, the round, the step, the width, the height and the number of words that
 //! follow: for each run of changed pixels its first pixel, its length and its pixels. A window of another size is
-//! recorded whole. [`STEP`] with the round and the step marks the start of a step.
+//! recorded whole. `STEP` with the round and the step marks the start of a step.
 
 /// The first word of an update.
-pub const FRAME: u32 = u32::from_le_bytes(*b"FRAM");
+const FRAME: u32 = u32::from_le_bytes(*b"FRAM");
 /// The first word of a step.
-pub const STEP: u32 = u32::from_le_bytes(*b"STEP");
+const STEP: u32 = u32::from_le_bytes(*b"STEP");
+
+/// The record of a step's start.
+pub fn step_start(round: u32, step: u32) -> [u32; 3] {
+    [STEP, round, step]
+}
 
 /// The colours of a pixel; its fourth byte is not shown and differs without a reason.
 const COLOURS: u32 = 0x00FF_FFFF;
@@ -136,6 +141,10 @@ mod tests {
     fn only_changed_pixels_of_updated_rectangles_are_recorded() {
         let mut screen = Screen::default();
         let mut words = [0; 8];
+        assert_eq!(
+            &step_start(1, 0).map(u32::to_le_bytes).concat()[..5],
+            b"STEP\x01"
+        );
         let first = screen.update(1, 0, &pixels(&words), &[]);
         assert_eq!(first, [FRAME, 1, 0, 3, 2, 10, 0, 3, 0, 0, 0, 3, 3, 0, 0, 0]);
 

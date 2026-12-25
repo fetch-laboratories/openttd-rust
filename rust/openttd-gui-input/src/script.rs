@@ -44,8 +44,8 @@ pub enum Event {
         y: i32,
     },
     Wheel {
-        x: i32,
-        y: i32,
+        x: i16,
+        y: i16,
     },
     Key {
         down: bool,
@@ -83,15 +83,10 @@ impl Event {
             }
             Self::Wheel { x, y } => {
                 put(0, &0x403_u32.to_le_bytes()); // SDL_MOUSEWHEEL
-                put(16, &x.to_le_bytes());
-                put(20, &y.to_le_bytes());
-                #[expect(
-                    clippy::cast_precision_loss,
-                    reason = "a script turns the wheel by a few notches"
-                )]
-                let precise = [*x as f32, *y as f32];
-                put(28, &precise[0].to_le_bytes());
-                put(32, &precise[1].to_le_bytes());
+                put(16, &i32::from(*x).to_le_bytes());
+                put(20, &i32::from(*y).to_le_bytes());
+                put(28, &f32::from(*x).to_le_bytes());
+                put(32, &f32::from(*y).to_le_bytes());
             }
             Self::Key {
                 down,

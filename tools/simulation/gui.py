@@ -60,9 +60,9 @@ KEYS = {
     **{"down": (81, 0x40000051), "up": (82, 0x40000052)},
 }
 
-# Rounds from the start until the save is loaded and drawn, and until a mouse that moved
-# has settled. A round is one draw tick, 60 a second.
-LOADING, SETTLING = 30, 2
+# Rounds from the start until the save is loaded and drawn, until a mouse that moved
+# has settled, and the rounds of a drag. A round is one draw tick, 60 a second.
+LOADING, SETTLING, DRAGGING = 30, 2, 8
 
 
 @dataclass(frozen=True)
@@ -87,17 +87,14 @@ def move(label: str, x: int, y: int, wait: int = 10) -> Step:
     return Step(label, f"move {x},{y}", (), (f"motion {x} {y}",), wait)
 
 
-def click(
-    label: str, x: int, y: int, wait: int = 10, button: int = LEFT, ctrl: bool = False
-) -> Step:
+def click(label: str, x: int, y: int, wait: int = 10, ctrl: bool = False) -> Step:
     scancode, keycode, mask = MODIFIER_KEYS["ctrl"]
-    press = (f"button down {button} {x} {y}", "round 2", f"button up {button} {x} {y}")
+    press = (f"button down {LEFT} {x} {y}", "round 2", f"button up {LEFT} {x} {y}")
     if ctrl:
         down = f"key down {scancode} {keycode} {mask}"
         press = (down, "round 1", *press, "round 1", f"key up {scancode} {keycode} 0")
-    kind = "right click" if button == RIGHT else "ctrl+click" if ctrl else "click"
     approach = (f"motion {x} {y}", f"round {SETTLING}")
-    return Step(label, f"{kind} {x},{y}", approach, press, wait)
+    return Step(label, f"{'ctrl+' if ctrl else ''}click {x},{y}", approach, press, wait)
 
 
 def drag(
@@ -106,14 +103,13 @@ def drag(
     end: tuple[int, int],
     wait: int = 10,
     button: int = LEFT,
-    rounds: int = 8,
 ) -> Step:
     """Hold a button from one position to another. The harness's default scroll mode
     lets the mouse move while the right button scrolls a view."""
     (x, y), (to_x, to_y) = start, end
     path = [
-        (x + (to_x - x) * i // rounds, y + (to_y - y) * i // rounds)
-        for i in range(1, rounds + 1)
+        (x + (to_x - x) * i // DRAGGING, y + (to_y - y) * i // DRAGGING)
+        for i in range(1, DRAGGING + 1)
     ]
     return Step(
         label,
@@ -333,6 +329,7 @@ SCRIPTS = {
             click("game options: pick a function", 160, 264),
             click("game options: close it", 92, 40),
             key("open the town directory", "f5"),
+            move("town directory: rest on the sort button for its tip", 40, 43, 90),
             drag("town directory: make it larger", (225, 210), (300, 260)),
             click("town directory: keep this size", 281, 29, ctrl=True),
             click("town directory: keep it sticky", 294, 29, ctrl=True),

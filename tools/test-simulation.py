@@ -3481,7 +3481,6 @@ class GuiTests(unittest.TestCase):
         marks: Sequence[tuple[int, int]] = MARKS,
         commands: Sequence[str] = ("cmd: 0; 1 (CmdPause)",),
         settings: str = "zoom = 1",
-        exit_code: int = 0,
     ) -> dict[str, Any]:
         """A run whose window has 4 by 2 pixels; a frame names its runs by their start."""
         folder = self.root / role
@@ -3501,10 +3500,10 @@ class GuiTests(unittest.TestCase):
         (folder / "openttd.cfg").write_text(
             f"[version]\nversion_string = {role}\nversion_number = {role}\n{settings}\n"
         )
-        (folder / "exit-status.json").write_text(json.dumps({"exit": exit_code}))
+        (folder / "exit-status.json").write_text(json.dumps({"exit": 0}))
         loaded = "dbg: [driver:1] Successfully loaded blitter '32bpp-simple'\n"
         (folder / "stderr.log").write_text(loaded)
-        return {"dir": folder, "exit": exit_code, "log": ["the last words"]}
+        return {"dir": folder, "exit": 0, "log": ["the last words"]}
 
     FRAMES = ((1, 1, {0: [9] * 8}), (33, 3, {2: [5]}))
 
@@ -3583,7 +3582,7 @@ class GuiTests(unittest.TestCase):
         self.assertIn("the original sent no CmdPause", found[2])
 
     def test_a_game_that_stops_is_reported_with_its_step_and_last_screen(self) -> None:
-        run = self.game("candidate", self.FRAMES, marks=self.MARKS[:4], exit_code=-6)
+        run = self.game("candidate", self.FRAMES, marks=self.MARKS[:4])
         record = run["dir"] / gui.RECORD
         # The entry being written when the game stopped is cut short.
         record.write_bytes(record.read_bytes()[:-5])
@@ -3595,7 +3594,8 @@ class GuiTests(unittest.TestCase):
         (found,) = self.problems(run, "failed")
         self.assertIn("candidate ended before it asked for input", found)
         # The candidate is compared with no original that stopped.
-        self.game("reference", self.FRAMES[:1], exit_code=1)
+        self.game("reference", self.FRAMES[:1])
+        (self.root / "reference/exit-status.json").write_text('{"exit": 1}')
         self.assertEqual(self.problems(self.game("candidate", self.FRAMES)), [])
 
     def test_the_library_is_loaded_into_the_game_alone(self) -> None:

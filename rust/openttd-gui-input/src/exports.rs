@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::clock::{Clock, SECOND};
-use crate::screen::{Pixels, Rect, STEP, Screen};
+use crate::screen::{Pixels, Rect, Screen, step_start};
 use crate::script::{Event, EventBytes, Player};
 
 /// The byte that every random byte is.
@@ -86,7 +86,7 @@ impl Session {
         let before = self.player.step;
         let event = self.player.poll().unwrap_or_else(|message| stop(message));
         if let Some(step) = self.player.step.filter(|_| self.player.step != before) {
-            self.write(&[STEP, self.player.round, step]);
+            self.write(&step_start(self.player.round, step));
         }
         if let Some(Event::Key {
             down,
@@ -128,17 +128,12 @@ struct Surface {
     pixels: *const u32,
 }
 
-#[expect(
-    unsafe_code,
-    reason = "the C library's search for the function that this library stands before"
-)]
-unsafe extern "C" {
-    fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
-}
-
 /// The function that this library's own `name` hides, or one that it only calls.
 #[expect(unsafe_code, reason = "a search by name in the loaded libraries")]
 fn next(name: &CStr) -> *mut c_void {
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
     let rtld_next = std::ptr::without_provenance_mut(usize::MAX);
     // SAFETY: The name ends with a zero byte, and RTLD_NEXT is a handle that dlsym defines.
     let found = unsafe { dlsym(rtld_next, name.as_ptr()) };
