@@ -59,8 +59,9 @@ class MigrationEnvTests(unittest.TestCase):
         patch = mock.patch.dict(os.environ)
         patch.start()
         self.addCleanup(patch.stop)
-        for name in CHECKOUT:
-            os.environ.pop(name, None)
+        for name in list(os.environ):
+            if name in CHECKOUT or name.startswith("CCACHE_"):
+                del os.environ[name]
 
     def bootstrap(self) -> None:
         for directory in ("cargo/bin", "rustup", "deps/usr/bin", LIBRARIES):
@@ -90,7 +91,9 @@ class MigrationEnvTests(unittest.TestCase):
     def test_exports_point_inside_bootstrapped_local(self) -> None:
         self.bootstrap()
         exports = self.exports()
-        self.assertEqual(set(exports), PATH_LISTS | DIRECTORIES | set(CHECKOUT))
+        self.assertEqual(
+            set(exports), PATH_LISTS | DIRECTORIES | set(CHECKOUT) | set(self.cache())
+        )
         for name, path in CHECKOUT.items():
             self.assertEqual(exports[name], str(path))
         for name in DIRECTORIES:
@@ -106,12 +109,13 @@ class MigrationEnvTests(unittest.TestCase):
         self.assertIn(str(self.local / LIBRARIES), exports["LD_LIBRARY_PATH"])
 
     def test_checkout_values_are_exported_unless_already_correct(self) -> None:
-        for name, path in CHECKOUT.items():
+        checkout = {name: str(path) for name, path in CHECKOUT.items()}
+        for name, value in (checkout | self.cache()).items():
             os.environ[name] = "/elsewhere"
-            self.assertEqual(self.exports()[name], str(path))
-            os.environ[name] = str(path)
+            self.assertEqual(self.exports()[name], value)
+            os.environ[name] = value
             self.assertNotIn(name, self.exports())
-            self.assertEqual(migration.environment()[name], str(path))
+            self.assertEqual(migration.driver_environment()[name], value)
 
     def test_shell_eval_reproduces_exports(self) -> None:
         self.bootstrap()
@@ -135,6 +139,15 @@ class MigrationEnvTests(unittest.TestCase):
         for name, value in exports.items():
             self.assertEqual(evaluated.get(name), value, name)
 
+    def cache(self) -> dict[str, str]:
+        """The shared candidate cache, which a hand-run compile uses too (#1452)."""
+        return {
+            "CCACHE_CONFIGPATH": str(migration.ROOT / "migration/ccache.conf"),
+            "CCACHE_DIR": str(self.local / "compiler-cache/candidate"),
+            "CCACHE_BASEDIR": str(migration.ROOT.resolve()),
+            "CCACHE_MAXSIZE": "20G",
+        }
+
     def test_generated_headers_exported_without_bootstrap(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(
@@ -142,6 +155,7 @@ class MigrationEnvTests(unittest.TestCase):
                 {
                     "CARGO_TARGET_DIR": str(self.build / "cargo"),
                     "CPATH": str(self.build / "generated-abi"),
+                    **self.cache(),
                     **{name: str(path) for name, path in CHECKOUT.items()},
                 },
             )
