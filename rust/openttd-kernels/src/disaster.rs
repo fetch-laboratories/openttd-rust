@@ -273,7 +273,7 @@ impl<'a> Tables<'a> {
         World::new(self.shared)
     }
     /// `RandomTile()`: `RandomTileSeed(Random())`.
-    fn random_tile(&self, world: &World<'_>) -> TileIndex {
+    fn random_tile(world: &World<'_>) -> TileIndex {
         world
             .dimensions
             .random_tile_seed(world.size_y(), random_func::random())
@@ -724,7 +724,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
             return true;
         }
         if increment_age(ufo.v) < 6 {
-            ufo.v.set_dest_tile(t.random_tile(&world));
+            ufo.v.set_dest_tile(Tables::random_tile(&world));
             return true;
         }
         ufo.set_state(1);
@@ -1128,7 +1128,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         }
 
         if increment_age(v.v) < 6 {
-            v.v.set_dest_tile(t.random_tile(&world));
+            v.v.set_dest_tile(Tables::random_tile(&world));
             return true;
         }
         v.set_state(1);
@@ -1330,7 +1330,7 @@ fn disaster_zeppeliner_init(t: &Tables<'_>) {
     let map = world.dimensions;
 
     /* Pick a random place, unless we find an airport */
-    let mut x = (map.tile_x(t.random_tile(&world)) * TILE_SIZE + TILE_SIZE / 2) as i32;
+    let mut x = (map.tile_x(Tables::random_tile(&world)) * TILE_SIZE + TILE_SIZE / 2) as i32;
 
     for station in Station::iterate(t.shared) {
         if Airport::tile(station) != TileIndex::INVALID_TILE
@@ -1371,7 +1371,7 @@ fn disaster_small_ufo_init(t: &Tables<'_>) {
     let world = t.world();
     let map = world.dimensions;
 
-    let x = (map.tile_x(t.random_tile(&world)) * TILE_SIZE + TILE_SIZE / 2) as i32;
+    let x = (map.tile_x(Tables::random_tile(&world)) * TILE_SIZE + TILE_SIZE / 2) as i32;
     let v = disaster_vehicle_new(
         t,
         x,
@@ -1518,7 +1518,7 @@ fn disaster_big_ufo_init(t: &Tables<'_>) {
     let world = t.world();
     let map = world.dimensions;
 
-    let x = (map.tile_x(t.random_tile(&world)) * TILE_SIZE + TILE_SIZE / 2) as i32;
+    let x = (map.tile_x(Tables::random_tile(&world)) * TILE_SIZE + TILE_SIZE / 2) as i32;
     let y = (map.max_x() * TILE_SIZE - 1) as i32;
 
     let v = disaster_vehicle_new(
@@ -1782,7 +1782,7 @@ pub(crate) fn release_disaster_vehicle(s: &SchedulerServices, vehicle: VehicleID
 
     /* Revert to target-searching */
     v.set_state(0);
-    v.v.set_dest_tile(t.random_tile(&t.world()));
+    v.v.set_dest_tile(Tables::random_tile(&t.world()));
     t.set_z_pos_to_flight_level_minimum(v.v);
     reset_age(v.v);
 }

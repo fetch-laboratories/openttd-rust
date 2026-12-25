@@ -956,7 +956,7 @@ impl<'a> Engine<'a> {
         world.get_any_road_bits(tile, RoadTramType::RTT_ROAD, true)
     }
     /// `RandomDiagDir`.
-    fn random_diag_dir(&self) -> DiagDirection {
+    fn random_diag_dir() -> DiagDirection {
         DiagDirection::from_underlying(random_func::random_range(u32::from(
             DiagDirection::DIAGDIR_END.to_underlying(),
         )) as u8)
@@ -1956,9 +1956,9 @@ impl Engine<'_> {
                     let source_dir = reverse_diag_dir(target_dir);
                     if random_func::chance16(1, 4) {
                         /* Randomize a new target dir */
-                        target_dir = self.random_diag_dir();
+                        target_dir = Self::random_diag_dir();
                         while target_dir == source_dir {
-                            target_dir = self.random_diag_dir();
+                            target_dir = Self::random_diag_dir();
                         }
                     }
                     let next_tile = self.map().tile_add_by_diag_dir(tile, target_dir);
@@ -2023,7 +2023,7 @@ impl Engine<'_> {
             }
             /* Possibly extend the road in a direction.
              * Randomize a direction and if it has a road, bail out. */
-            target_dir = self.random_diag_dir();
+            target_dir = Self::random_diag_dir();
             let target_rb = diag_dir_to_road_bits(target_dir);
             // position of a possible house
             let house_tile = if cur_rb & target_rb == RoadBits::ROAD_NONE {
@@ -2187,7 +2187,7 @@ impl Engine<'_> {
                         return false;
                     }
                     let target_bits = loop {
-                        target_dir = self.random_diag_dir();
+                        target_dir = Self::random_diag_dir();
                         let target_bits = diag_dir_to_road_bits(target_dir);
                         if cur_rb & target_bits != RoadBits::ROAD_NONE {
                             break target_bits;
@@ -2228,7 +2228,7 @@ impl Engine<'_> {
     }
     /// `GenRandomRoadBits`: a random road block. The probability of a straight
     /// road is somewhat higher than a curved.
-    fn gen_random_road_bits(&self) -> RoadBits {
+    fn gen_random_road_bits() -> RoadBits {
         let r = random_func::random();
         let a = gb(r, 0, 2);
         let mut b = gb(r, 8, 2);
@@ -2288,7 +2288,7 @@ impl Engine<'_> {
                     && self.cmd_landscape_clear(DC_AUTO_NO_WATER, tile).success
                 {
                     let rt = self.get_town_road_type();
-                    self.cmd_build_road(DC_EXECUTE_AUTO, tile, self.gen_random_road_bits(), rt, t);
+                    self.cmd_build_road(DC_EXECUTE_AUTO, tile, Self::gen_random_road_bits(), rt, t);
                     (self.leaves.exchange_company)(u32::from(cur_company.base()));
                     return true;
                 }

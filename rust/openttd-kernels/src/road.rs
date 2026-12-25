@@ -1774,7 +1774,7 @@ impl<'a> Game<'a> {
 
     /// `PickRandomBit`.
     #[inline]
-    fn pick_random_bit(&self, mut bits: u32) -> u32 {
+    fn pick_random_bit(mut bits: u32) -> u32 {
         let mut i = 0;
         let mut num = random_func::random_range(bits.count_ones());
 
@@ -1891,7 +1891,7 @@ impl<'a> Game<'a> {
             if desttile == TileIndex::from_base(0) {
                 /* We've got no destination, pick a random track */
                 break 'found_best_track Trackdir::from_underlying(
-                    self.pick_random_bit(u32::from(trackdirs.to_underlying())) as u8,
+                    Self::pick_random_bit(u32::from(trackdirs.to_underlying())) as u8,
                 );
             }
 

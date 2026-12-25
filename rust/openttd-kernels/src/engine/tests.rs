@@ -219,7 +219,6 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         shared,
         show_engine_preview_window: show_preview,
         types,
-        ..crate::test_tables::ENGINE
     }));
     (s, values)
 }

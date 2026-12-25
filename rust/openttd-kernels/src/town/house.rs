@@ -248,7 +248,6 @@ impl<'a> House<'a> {
     }
     /// `TriggerHouseAnimation_ConstructionStageChanged`.
     fn trigger_house_animation_construction_stage_changed(
-        &self,
         town: *mut Town,
         tile: TileIndex,
         house: HouseID,
@@ -572,7 +571,7 @@ impl<'a> House<'a> {
         }
         witness::hit(W_STAGE);
         let house = world.get_house_type(tile);
-        self.trigger_house_animation_construction_stage_changed(town, tile, house, false);
+        Self::trigger_house_animation_construction_stage_changed(town, tile, house, false);
         if world.is_house_completed(tile) {
             witness::hit(W_COMPLETE);
             // Now that construction is complete, we can add the population of the
@@ -1570,7 +1569,7 @@ pub(super) fn trigger_house_animation_construction_stage_changed(
     // The original reads GetHouseType after construction for each part: the
     // stored ID can have a NewGRF override, including on CmdPlaceHouse.
     let house_id = engine.world().get_house_type(tile);
-    engine.trigger_house_animation_construction_stage_changed(town, tile, house_id, true);
+    House::trigger_house_animation_construction_stage_changed(town, tile, house_id, true);
 }
 
 // Native entries: immutable static tables outlive each synchronous call; native
