@@ -209,7 +209,7 @@ impl<'a> StringConsumer<'a> {
     /// `SkipUntilChar`: skip data until the first occurrence of 8-bit char `c`. `sep` says
     /// whether to also skip `c`.
     pub fn skip_until_char(&mut self, c: u8, sep: SeparatorUsage) {
-        self.read_until_char(c, sep);
+        self.read(until(self.src, &[c], sep).consumed_length);
     }
 
     /// `TryReadIntegerBase`: try to read and parse an integer in number `base`, and then advance
