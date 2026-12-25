@@ -46,7 +46,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | --- | ---: | ---: | ---: | --- |
 | Simulation logic | 47,424 | 7,504 | 2,358 | Phase 2 (#716) for the type tables, airports and the last of `AfterLoadGame`; phase 4 startup; phase 5 drawing (about 3,300) and command facades |
 | Simulation storage | 13,724 | 6,445 | 933 | Nearly all headers, which go with their last C++ reader (phase 5) |
-| Save/load | 13,388 | 2,044 | 360 | The settings and game-script text chunks (`OPTS`, `PATS`, `GSTR`) in phase 4, and the codec's C++ with them |
+| Save/load | 13,388 | 2,044 | 360 | The settings chunks (`OPTS`, `PATS`) in phase 4, and the codec's C++ with them |
 | Script API | 14,908 | 7,323 | 1,512 | GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
 | Network | 12,713 | 9,349 | 1,010 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
 | NewGRF | 10,785 | 1,603 | 363 | Phase 4 for text, settings, sound (#1320) and profiling; GUI and drawing resolvers in phase 5 |
@@ -80,8 +80,8 @@ No reviewer has read the last corrections of the plans below: name them to the P
 
 Planned and reviewed, waiting on a port that is open:
 1. **#1400 PR 1** (timers, cache check, high scores, CPU test; about 3,300; two implementers can write it), once #1437 PR 2 has merged. No reviewer has read its last corrections.
-
-Being planned: **#1401** (sprite cache, sprite files, palettes), which heads the drawing chain (#1402, #1403, #1404, #1405) and waits on nothing; **#1320** (sound), behind #1394 PR 2; **#1396 PR 2** (currencies, collation), behind PR 1.
+2. **#1396 PR 2** (the formatter itself, currencies, collation; 5,000 to 5,800, with room for one partner), once #1396 PR 1 has merged.
+3. **#1320** (sound, mixer, sound loaders; about 4,650, with room for one partner), once #1394 PR 2 and #1396 PR 1 have merged. It changes two workflow files and an action, so root reviews and requests its [bootstrap Full](root-workflow.md#ci-administration) before it queues.
 
 To plan next: **#1394 PR 3** (file lists, script checksum, `3rdparty/md5`; about 3,300) once PR 2 is in review, and **#1321 PR 1b** (client settings, about 2,000) behind PR 1a.
 
@@ -120,7 +120,7 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | Port | Waits on |
 | --- | --- |
 | #1437 PR 2 (last pool services, `_current_company`) | Nothing; phase 2's last port |
-| #1397 PR 2 (game script strings, `GSTR`) | Nothing |
+| #1401 (sprite cache, sprite files, palettes) | #1394 PR 2 and #1395 PR 3, on which it finishes; it heads the drawing chain (#1402, #1403, #1404, #1405) |
 | #1395 PR 3 (last blitters) | Nothing |
 | #1396 PR 1 (string formatting) | Root's bootstrap Full before it queues, for its two workflow files; it leads to #1402 |
 | #1399 PR 1 (console, debug output, profiler) | A Windows run of its `-d` console before review |
@@ -129,7 +129,7 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 
 | Work | State | Next action |
 | --- | --- | --- |
-| Platform cadence | Passed at merge 337 (run 51717546438) | Running at merge 345; next at merge 355 ([every 10th](root-workflow.md#cadences)) |
+| Platform cadence | Passed at merge 346 (run 51766243072) | Running at merge 355; next at merge 365 ([every 10th](root-workflow.md#cadences)) |
 | Speed set & stocktake | Stocktake counts at merge 345; its profile was stopped at one of six scenarios, starved by the ports' builds | Profile in halves from `.local/worktrees/root-stocktake-345` when the build slots are quiet; the reference counts need two new runs. Next stocktake after merge 357 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):

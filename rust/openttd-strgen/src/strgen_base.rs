@@ -7,8 +7,8 @@
 
 //! The compiler of language files (`strgen/strgen_base.cpp`, `strgen/strgen.h`).
 //!
-//! The strgen tool, the build script of `openttd-kernels` and, once it is ported, the compiler of
-//! the game scripts' strings run this one compiler. They differ in where lines come from
+//! The strgen tool, the build script of `openttd-kernels` and the game, for the strings of a game
+//! script (`game_text.rs`), run this one compiler. They differ in where lines come from
 //! ([`Source`]), where output goes ([`HeaderWriter`], [`LanguageWriter`]) and what a message does
 //! ([`Reports`]).
 //!
@@ -160,7 +160,7 @@ pub struct LangString {
     /// Name of the string.
     pub name: Vec<u8>,
     /// English text.
-    english: Vec<u8>,
+    pub english: Vec<u8>,
     /// Translated text.
     translated: Vec<u8>,
     /// The index in the language file.
@@ -488,21 +488,25 @@ fn parse_command_string<'a>(
 }
 
 /// `CmdPair`: a command that consumes no parameters, with its own.
-#[derive(PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 struct CmdPair<'a> {
     cmd: Cmd,
     param: &'a [u8],
 }
 
 /// `ParsedCommandStruct`: the commands of a string.
-struct ParsedCommandStruct<'a> {
+#[derive(Debug)]
+pub struct ParsedCommandStruct<'a> {
     non_consuming_commands: Vec<CmdPair<'a>>,
     /// ordered by param #
-    consuming_commands: [Option<Cmd>; 32],
+    pub consuming_commands: [Option<Cmd>; 32],
 }
 
-/// `ExtractCommandString`.
-fn extract_command_string<'a>(
+/// `ExtractCommandString`: the commands of the string `s`.
+///
+/// # Errors
+/// A fatal error in a command of the string.
+pub fn extract_command_string<'a>(
     s: &'a [u8],
     strgen: &mut StrgenState<'_>,
 ) -> Result<ParsedCommandStruct<'a>, Fatal> {
@@ -546,7 +550,8 @@ fn extract_command_string<'a>(
 }
 
 /// `TranslateCmdForCompare`: the command a translation has for the template's command `a`.
-fn translate_cmd_for_compare(a: Option<Cmd>) -> Option<Cmd> {
+#[must_use]
+pub fn translate_cmd_for_compare(a: Option<Cmd>) -> Option<Cmd> {
     match a?.cmd {
         "STRING1" | "STRING2" | "STRING3" | "STRING4" | "STRING5" | "STRING6" | "STRING7"
         | "RAW_STRING" => Cmd::find(b"STRING"),

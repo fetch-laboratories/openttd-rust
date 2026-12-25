@@ -20,7 +20,6 @@ add_files(
     signal_data.h
     sprites.h
     station_land.h
-    strgen_tables.h
     string_colours.h
     town_land.h
     track_data.h

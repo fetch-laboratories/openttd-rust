@@ -9,6 +9,7 @@
 
 #include "../stdafx.h"
 #include "../error.h"
+#include "../rust/game_text_ffi.h"
 
 #include "../script/squirrel_class.hpp"
 
@@ -17,7 +18,6 @@
 #include "game_config.hpp"
 #include "game_info.hpp"
 #include "game_instance.hpp"
-#include "game_text.hpp"
 #include "game.hpp"
 
 #include "table/strings.h"
@@ -40,6 +40,34 @@ void GameInstance::Initialize(GameInfo *info)
 	SQGSController_Register(*this->engine);
 
 	ScriptInstance::Initialize(std::string{info->GetMainScript()}, std::string{info->GetInstanceName()}, OWNER_DEITY);
+}
+
+/**
+ * Register the current translation to the Squirrel engine.
+ * @param engine The engine to update/
+ */
+static void RegisterGameTranslation(Squirrel &engine)
+{
+	const size_t names = openttd_rust_game_text_load_translations();
+	if (names == 0) return;
+
+	HSQUIRRELVM vm = engine.GetVM();
+	sq_pushroottable(vm);
+	sq_pushstring(vm, "GSText");
+	if (SQ_FAILED(sq_get(vm, -2))) return;
+
+	for (uint32_t idx = 0; idx < names; idx++) {
+		const OpenTTDByteSpan name = openttd_rust_game_text_name(idx);
+		sq_pushstring(vm, {reinterpret_cast<const char *>(name.data), name.size});
+		sq_pushinteger(vm, idx);
+		sq_rawset(vm, -3);
+	}
+
+	sq_pop(vm, 2);
+
+	ScriptText::SetPadParameterCount(vm);
+
+	openttd_rust_game_text_reconsider_language();
 }
 
 void GameInstance::RegisterAPI()

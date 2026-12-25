@@ -5,12 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file services_process.cpp Process-lifetime debug, encoded-string, game-text, news, script-event, script-object, text-collation, window and framerate tables bound once for Rust. */
+/** @file services_process.cpp Process-lifetime debug, encoded-string, news, script-event, script-object, text-collation, window and framerate tables bound once for Rust. */
 #include "../stdafx.h"
 #include "debug_ffi.h"
 #include "encoded_adapter.hpp"
 #include "framerate_ffi.h"
-#include "game_text_table.h"
 #include "news_ffi.h"
 #include "owned_bytes.h"
 #include "script_object_table.h"
@@ -25,7 +24,6 @@
 #include "../error.h"
 #include "../error_func.h"
 #include "../framerate_type.h"
-#include "../game/game_text.hpp"
 #include "../gfx_type.h"
 #include "../network/network_func.h"
 #include "../network/network_internal.h"
@@ -229,14 +227,6 @@ static const OpenTTDScriptEventServices _rust_script_event_services{
 const OpenTTDScriptEventServices &GetRustScriptEventServices() noexcept { return _rust_script_event_services; }
 #include "abi-visit-OpenTTDScriptEventServices.hpp"
 
-static const OpenTTDGameTextServices _rust_game_text_services{
-	.string_name = [](uint32_t id) noexcept { const std::string &name = GetGameStringName(StringIndexInTab(id)); return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(name.data()), name.size()}; },
-	.string_params = [](uint32_t id, size_t *count) noexcept { const StringParams &params = GetGameStringParams(StringIndexInTab(id)); *count = params.size(); return params.data(); },
-};
-/* Bound before main, so the script text encoder reads the game strings from the first script. */
-[[maybe_unused]] static const bool _rust_game_text_bound = (openttd_rust_game_text_bind(&_rust_game_text_services), true);
-#include "abi-visit-OpenTTDGameTextServices.hpp"
-
 static const OpenTTDScriptObjectServices _rust_script_object_services{
 	.add_ref = [](ScriptObject *object) noexcept { object->AddRef(); },
 	.release = [](ScriptObject *object) noexcept { object->Release(); },
@@ -313,4 +303,4 @@ const OpenTTDFramerateServices &GetRustFramerateServices() noexcept { return _ru
 [[maybe_unused]] static const bool _rust_framerate_bound = (openttd_rust_framerate_bind(&_rust_framerate_services), true);
 #include "abi-visit-OpenTTDFramerateServices.hpp"
 /** The tables bound once for the process. */
-bool CheckAbi_debug() { return AbiServicesComplete(_rust_debug_services) && AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_game_text_services) && AbiServicesComplete(_rust_news_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services) && AbiServicesComplete(_rust_string_services) && AbiServicesComplete(_rust_window_services); }
+bool CheckAbi_debug() { return AbiServicesComplete(_rust_debug_services) && AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_news_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services) && AbiServicesComplete(_rust_string_services) && AbiServicesComplete(_rust_window_services); }

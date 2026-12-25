@@ -30,7 +30,7 @@ use crate::control_codes::{
     SCC_ENCODED, SCC_ENCODED_NUMERIC, SCC_ENCODED_STRING, SCC_RECORD_SEPARATOR,
 };
 use crate::game_state::GameState;
-use crate::game_text::{GameStrings, ParamType, StringParam};
+use crate::game_text::{self, GameStrings, ParamType, StringParam};
 use crate::news_func::Sink;
 use crate::script_host::ScriptObject;
 use crate::script_log;
@@ -444,7 +444,7 @@ impl Encoding<'_, '_> {
 
     /// One parameter of the string: the body of the original's `try`.
     fn encode_param(&mut self, cur_param: &StringParam) -> Result<Flow, Thrown> {
-        let cmd = cur_param.cmd();
+        let cmd = cur_param.cmd;
         let consumes = i32::from(cur_param.consumes);
         match cur_param.r#type {
             ParamType::UNUSED => self.skip_args(usize::from(cur_param.consumes)),
@@ -537,14 +537,15 @@ impl Encoding<'_, '_> {
 /// `ScriptText::GetEncodedText`: the encoded string of `text` and its parameters, or the
 /// fatal error the original throws. Log lines written before a fatal error stay written.
 pub(crate) fn get_encoded_text(text: &ScriptTextOwner) -> Result<EncodedString, FatalError> {
-    let strings = GameStrings::current();
-    let mut seen_texts = Vec::new();
-    let mut params = Vec::new();
-    let mut param_count = 0;
-    let mut result = EncodedBytes::default();
-    text.fill_param_list(&strings, &mut params, &mut seen_texts)?;
-    text.encode_into(&strings, &mut result, &mut param_count, &mut params, true)?;
-    Ok(EncodedString::from_encoded(result))
+    game_text::with_current(|strings| {
+        let mut seen_texts = Vec::new();
+        let mut params = Vec::new();
+        let mut param_count = 0;
+        let mut result = EncodedBytes::default();
+        text.fill_param_list(strings, &mut params, &mut seen_texts)?;
+        text.encode_into(strings, &mut result, &mut param_count, &mut params, true)?;
+        Ok(EncodedString::from_encoded(result))
+    })
 }
 
 crate::abi::shared_records! {
