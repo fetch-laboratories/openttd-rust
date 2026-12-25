@@ -78,14 +78,11 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
-Planned and reviewed, waiting on a port that is open:
-1. **#1402 PR 2** (text layout; about 5,000, with room for one partner), on PR 1's head once its first review round has reported and its Major findings are fixed. #1403 waits for it.
-
 Planned and reviewed, waiting only for a slot:
 1. **#1501 PR 1b** (command posting; about 3,700, in two parts, so with a partner), on PR 1a's reviewed head 12e6eefbae. Phase 5's windows wait for it, and #730 PR 1 goes after it. PR 1a leaves it the reading half (`#[cfg(test)]` until then), `sanitize`, and the oracle's `callback` and `accepted` sections. PR 2 (`Do` and the facades) comes right after, since it ends the last double path.
 
 Planned and reviewed, waiting on open ports:
-- **#1321 PR 2** (setting descriptors and tables, `OPTS`, `PATS`; about 7,800, for a lead and two partners), once PR 1b and #1402 PR 1 have merged. #1399 PR 2, #1406 and #1321 PR 3 wait for it.
+- **#1321 PR 2** (setting descriptors and tables, `OPTS`, `PATS`; about 7,800, for a lead and two partners), once #1402 PR 1 has merged. It heads the settings chain (#1321 PR 3, #1399 PR 2, #1406, #1400 PR 2); #1400 PR 2 also converts the four large service tables, the shared one under #1487. #1399 PR 2, #1406 and #1321 PR 3 wait for it.
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file. A PR of the drawing chain (#1402 PR 2, #1403, #1404) runs them and adds steps for what it changes.
 
@@ -125,11 +122,11 @@ An agent holds each; the PR's status comment has its state. They fill the seven 
 | --- | --- |
 | #1400 PR 1 (timers, cache check, high scores, CPU test; #1524) | Nothing |
 | #1501 PR 1a (command arguments, with the proof of their packing; #1531) | Nothing; its first review round has accepted it |
-| #1520 (network addresses, sockets, HTTP) | #1503's reviewed head for its HTTP part, which reuses `thread.rs`; then root's bootstrap Full, for its two workflow files. #730 PR 2 waits for it |
+| #1520 in two PRs: A (network addresses, sockets), then B (HTTP) on top | A: nothing; #730 PR 2 waits for A. B: #1503, whose `thread.rs` it reuses, #1402 PR 1 and #1320 (the same CI files), then root's bootstrap Full |
 | #1503 (original industry and house definitions, with phase 2's last two slots; #1527) | Nothing. Phase 2's exit waits on its part B |
-| #1321 PR 1b (client settings) | Nothing. It heads the settings chain (#1321 PRs 2 and 3, #1406, #1400 PR 2) and phase 5's windows; #1400 PR 2 also converts the four large service tables, the shared one under #1487 |
-| #1320 (sound, mixer, sound loaders; #1525) | Root's bootstrap Full, for its two workflow files and an action |
-| #1402 PR 1 (font caches), with a partner once its shared commit is pushed | Root's bootstrap Full, for its two workflow files. It heads the drawing chain (#1402 PR 2, #1403, #1404, #1405) |
+| #1402 PR 2 (text layout), with a partner once its shared commit is pushed | PR 1, on whose reviewed head it starts. #1403 waits for it, and #1507 for that |
+| #1320 (sound, mixer, sound loaders; #1525) | #1402 PR 1 (the same CI files); then a second bootstrap Full |
+| #1402 PR 1 (font caches; #1529) | Its re-check and last preflight; then root's bootstrap Full, for its two workflow files. It heads the drawing chain (#1402 PR 2, #1403, #1404, #1405) |
 
 | Work | State | Next action |
 | --- | --- | --- |
