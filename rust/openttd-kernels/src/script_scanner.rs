@@ -652,6 +652,7 @@ mod tests {
     use crate::fileio_func::fixture::{TestSearchPaths, tar_entry};
     use crate::openttd::GameMode;
     use crate::script_info::{openttd_rust_script_info_free, openttd_rust_script_info_new};
+    use crate::tcp_content_type::ContentType;
     use crate::test_kit::TestDir;
     use std::cell::{Cell, RefCell};
 
@@ -800,6 +801,8 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "the test builds and frees the record it passes")]
     fn same_script_by_id_and_checksum() {
+        // The game finds the folder of a script by the separator of the system.
+        let native = |path: &str| path.replace('/', std::path::MAIN_SEPARATOR_STR);
         let dir = TestDir::new();
         let _paths = TestSearchPaths::new(&[&dir]);
         for (name, contents) in [
@@ -815,7 +818,7 @@ mod tests {
             tar_entry("script/lang/notes.txt", b'0', b"three"),
             tar_entry("script/z.nut", b'0', b"four"),
         ];
-        let tar = dir.write("ai/script.tar", &tar.concat());
+        let tar = dir.write(&native("ai/script.tar"), &tar.concat());
         assert!(crate::fileio_func::tar::add_file(
             Subdirectory::AI_DIR,
             &tar
@@ -837,7 +840,7 @@ mod tests {
         };
         let same = |unique_id, md5sum: Option<MD5Hash>| {
             let ci = ContentInfo {
-                r#type: 3,
+                r#type: ContentType::CONTENT_TYPE_AI.to_underlying(),
                 id: 1,
                 filesize: 1,
                 unique_id,
@@ -847,7 +850,7 @@ mod tests {
             };
             is_same_script(&ci, md5sum.is_some(), info, Subdirectory::AI_DIR)
         };
-        let main_script = dir.name("ai/loose/main.nut");
+        let main_script = dir.name(&native("ai/loose/main.nut"));
         set(b"ABCD", b"", &main_script);
         assert!(same(0x4443_4241, None));
         assert!(!same(0x4443_4242, None));
@@ -857,8 +860,7 @@ mod tests {
         // A tar the game does not know leaves the folder of the main script.
         set(b"ABCD", b"unknown.tar", &main_script);
         assert!(same(0x4443_4241, Some(loose)));
-        let separator = std::path::MAIN_SEPARATOR;
-        let member = format!("script.tar{separator}script{separator}main.nut");
+        let member = native("script.tar/script/main.nut");
         set(b"ABCD", &tar, member.as_bytes());
         assert!(same(0x4443_4241, Some(in_tar)));
         // A short name of more than four bytes uses its first four.

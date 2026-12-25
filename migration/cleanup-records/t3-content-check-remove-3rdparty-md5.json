@@ -27,7 +27,7 @@
     "reason": "The facades of fios.h for the save/load window, the console, openttd_main, the content window and the network client; the class of numbered save names, whose record C++ owns; the binding of the table; the drive the Windows body adds; and the sort order, which the window reads and writes by its symbol.",
     "existing_alternatives": "Keeping the lists in C++. The change deletes openttd_rust_tar_files, openttd_rust_tar_of_file, openttd_rust_oldloader_save_game_name and openttd_rust_script_scanner_has_script.",
     "retirement_condition": "Each export with its last C++ caller.",
-    "retiring_owner": "#1399 PR 2 (the console's lists); #1400 (the three callbacks); #730 (openttd_rust_find_scenario, the numbered names); #1448 (the windows, the drives)"
+    "retiring_owner": "#1399 PR 2 (the console's lists); #1400 (the three callbacks); #730 (openttd_rust_find_scenario, the numbered names); #1448 (the windows, the drives), and #1405 beside it (the binding of the table)"
   },
   {
     "kind": "growth",
@@ -57,6 +57,6 @@
     "reason": "Generated layout checks of the new records and of the tables that were declared by hand, and the completeness visitor of the new table.",
     "existing_alternatives": "None: they fail for a field that differs between the languages and for a slot left unfilled.",
     "retirement_condition": "With the records and the tables.",
-    "retiring_owner": "The owners of the records and tables: #730, #1399 PR 2, #1400, #1405, #1448"
+    "retiring_owner": "The owners of the records and tables: #730, #1399 PR 2, #1400, #1405, #1448; the port of the script scanner's shells"
   }
 ]

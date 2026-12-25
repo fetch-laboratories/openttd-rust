@@ -45,7 +45,7 @@ use openttd_core::string_consumer::StringConsumer;
 use std::cell::OnceCell;
 use std::ffi::c_void;
 use std::fs::Metadata;
-use std::ops::{BitOr, ControlFlow};
+use std::ops::ControlFlow;
 use std::sync::OnceLock;
 
 crate::abi::service_table! {
@@ -113,12 +113,7 @@ impl SortingBits {
         self.0 & other.0 != 0
     }
 }
-impl BitOr for SortingBits {
-    type Output = Self;
-    fn bitor(self, rhs: Self) -> Self {
-        Self(self.0 | rhs.0)
-    }
-}
+crate::base_bitset_type::impl_bitset_ops!(SortingBits; union);
 
 static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
@@ -132,9 +127,8 @@ fn services() -> &'static Services {
 /// `_savegame_sort_order`, which the save/load window reads and writes.
 #[unsafe(export_name = "_savegame_sort_order")]
 #[expect(unsafe_code, reason = "a static C++ uses by its symbol")]
-static SAVEGAME_SORT_ORDER: GameState<SortingBits> = GameState::new(SortingBits(
-    SortingBits::SORT_BY_DATE.0 | SortingBits::SORT_DESCENDING.0,
-));
+static SAVEGAME_SORT_ORDER: GameState<SortingBits> =
+    GameState::new(SortingBits::SORT_BY_DATE.union(SortingBits::SORT_DESCENDING));
 
 /// `_savegame_sort_order`.
 #[expect(unsafe_code, reason = "one read of the static")]

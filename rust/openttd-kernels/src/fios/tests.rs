@@ -5,6 +5,7 @@ use super::*;
 use crate::fileio_func::fixture::{TestSearchPaths, tar_entry};
 use crate::fileio_func::tar;
 use crate::strings_func::StringParameterSlot;
+use crate::tcp_content_type::ContentType;
 use crate::test_kit::{TestDir, leak};
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
@@ -174,10 +175,15 @@ fn the_lists_of_the_window() {
         ]
     );
 
-    // The full path of the file, below the folder of savegames.
-    let named = dir.name(&native("scenario/heightmap/named.json"));
-    let title = [&*named, b".title"].concat();
-    std::fs::write(ottd2fs(&title), b"Named town").unwrap();
+    // The game puts the folder of savegames in front of the full path of the file, which Windows
+    // cannot open; there the title beside the file is what it finds.
+    if cfg!(unix) {
+        let full = dir.path().join("scenario/heightmap/named.json.title");
+        dir.write("scenario/heightmap/named.json.title", b"Beside the file");
+        dir.write(&format!("save{}", full.display()), b"Named town");
+    } else {
+        dir.write("scenario/heightmap/named.json.title", b"Named town");
+    }
     let mut items = list(AbstractFileType::FT_TOWN_DATA, LOAD);
     items[1..3].sort_by(|a, b| a.1.cmp(&b.1));
     assert_eq!(
@@ -196,7 +202,7 @@ fn the_lists_of_the_window() {
         ("scenario/heightmap/", "in.tar", FiosType::FIOS_TYPE_PNG),
         ("scenario/", "out.tar", FiosType::FIOS_TYPE_INVALID),
     ] {
-        let path = dir.write(&format!("{folder}{tar}"), &picture);
+        let path = dir.write(&native(&format!("{folder}{tar}")), &picture);
         assert!(tar::add_file(Subdirectory::SCENARIO_DIR, &path));
         // The list has a file by the name of its tar, without the folder.
         let name = native(&format!("{tar}/dir/map.png"));
@@ -425,7 +431,7 @@ fn a_rescan_keeps_the_scenarios() {
     let dir = TestDir::new();
     let _paths = TestSearchPaths::new(&[&dir]);
     let content = |unique_id, md5sum| ContentInfo {
-        r#type: 5,
+        r#type: ContentType::CONTENT_TYPE_SCENARIO.to_underlying(),
         id: 1,
         filesize: 1,
         unique_id,
@@ -435,7 +441,7 @@ fn a_rescan_keeps_the_scenarios() {
     };
     let found = |ci: &ContentInfo, md5sum| find_scenario(ci, md5sum).map(bytes);
 
-    let first = dir.write("scenario/a.scn.id", b"7");
+    let first = dir.write(&native("scenario/a.scn.id"), b"7");
     dir.write("scenario/a.scn", b"abc");
     dir.write("scenario/alone.scn.id", b"8");
     // The checksum of "abc" (RFC 1321).
@@ -446,18 +452,16 @@ fn a_rescan_keeps_the_scenarios() {
     assert_eq!(found(&content(8, [0; 16]), false), None);
 
     std::fs::remove_file(ottd2fs(&first)).unwrap();
-    let second = dir.write("scenario/b.scn.id", b"7");
+    let second = dir.write(&native("scenario/b.scn.id"), b"7");
     dir.write("scenario/b.scn", b"other");
-    let third = dir.write("scenario/c.scn.id", b"9");
+    let third = dir.write(&native("scenario/c.scn.id"), b"9");
     dir.write("scenario/c.scn", b"abc");
     assert_eq!(found(&content(9, [0; 16]), false), None);
     scan_scenarios(true);
     assert_eq!(found(&content(9, [0; 16]), false), Some(third));
     assert_eq!(found(&content(7, [0; 16]), false), Some(first.clone()));
     assert_eq!(found(&content(0, abc), true), Some(first));
-    let other = md5_of_file(
-        &mut FileHandle::open(&dir.name("scenario/b.scn"), b"rb").unwrap(),
-        5,
-    );
+    // The checksum of "other", by `md5sum`.
+    let other = 0x795f_3202_b17c_b6bc_3d4b_771d_8c6c_9eaf_u128.to_be_bytes();
     assert_eq!(found(&content(0, other), true), Some(second));
 }
