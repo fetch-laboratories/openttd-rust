@@ -34,7 +34,7 @@
     "kind": "growth",
     "added": {
       "tools/migration/windows-abi/trees.inc": 1,
-      "tools/simulation/clock-fixture.hpp": 9,
+      "tools/simulation/clock-fixture.hpp": 7,
       "tools/simulation/session-fixture.hpp": 5
     },
     "counter": "tools_cpp",
