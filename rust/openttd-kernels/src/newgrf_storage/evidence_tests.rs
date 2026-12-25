@@ -91,6 +91,15 @@ fn store_rollback_and_ownership_policy() {
     assert_eq!(discarded(), [message(first)]);
     assert_eq!(get(1), i32::MAX);
 
+    // A loader's direct write is not registered, and a later store rolls back to it.
+    first.set_first_values([-7]);
+    switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, true);
+    assert_eq!((get(0), discarded()), (-7, vec![]));
+    store(0, 4);
+    assert_eq!(get(0), 4);
+    switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, true);
+    assert_eq!((get(0), discarded()), (-7, vec![message(first)]));
+
     assert_eq!(crate::services_assert::failure_count(), 0);
 
     // `assert(ignore_prev_mode || command)` fails outside a command; the flag is still written.
