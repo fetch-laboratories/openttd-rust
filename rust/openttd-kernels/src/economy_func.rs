@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `GetPrice` of `economy.cpp` and `ScaleByInverseCargoScale` of `economy_func.h`.
-//! A setting address is a process-lifetime native field, read under the game-state mutex.
+//! `GetPrice` of `economy.cpp`, and `ScaleByCargoScale` and `ScaleByInverseCargoScale` of
+//! `economy_func.h`.
 use crate::economy_type::Price;
 use crate::newgrf::GRFFileRef;
 use crate::openttd::GameMode;
@@ -123,7 +123,7 @@ fn cargo_scale(town: bool) -> u16 {
 
 /// `ScaleByInverseCargoScale` for its native caller, `ScaleByCargoScale` (`economy_func.h`).
 #[unsafe(no_mangle)]
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub extern "C" fn openttd_rust_economy_scale_by_inverse_cargo_scale(num: u32, town: bool) -> u32 {
     scale_by_inverse_cargo_scale(num, town)
 }

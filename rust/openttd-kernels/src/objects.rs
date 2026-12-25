@@ -498,21 +498,21 @@ pub(crate) fn is_available(spec: *const ObjectSpec) -> bool {
 
 /// `ObjectSpec::IsEverAvailable`, for the native member.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub unsafe extern "C" fn openttd_rust_object_ever_available_abi(spec: *const ObjectSpec) -> u8 {
     u8::from(is_ever_available(spec))
 }
 
 /// `ObjectSpec::WasEverAvailable`, for the native member.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub unsafe extern "C" fn openttd_rust_object_was_available_abi(spec: *const ObjectSpec) -> u8 {
     u8::from(was_ever_available(spec))
 }
 
 /// `ObjectSpec::IsAvailable`, for the native member.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub unsafe extern "C" fn openttd_rust_object_available_abi(spec: *const ObjectSpec) -> u8 {
     u8::from(is_available(spec))
 }
@@ -637,7 +637,7 @@ pub(crate) fn build_object(
 
 /// `BuildObject`, for the native facade.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "the export and its caller's live object table")]
 pub unsafe extern "C" fn openttd_rust_object_build(
     s: *const ObjectServices,
     r#type: ObjectType,
@@ -699,7 +699,7 @@ pub(crate) fn update_company_hq(s: &ObjectServices, tile: TileIndex, score: u32)
 
 /// `UpdateCompanyHQ`, for the native facade.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "the export and its caller's live object table")]
 pub unsafe extern "C" fn openttd_rust_object_update_hq(
     s: *const ObjectServices,
     tile: TileIndex,
@@ -747,7 +747,7 @@ pub(crate) fn update_object_colours(
 
 /// `UpdateObjectColours`, for the native facade.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "the export and its caller's live object table")]
 pub unsafe extern "C" fn openttd_rust_object_colours(
     s: *const ObjectServices,
     c: *mut crate::company_base::Company,
@@ -1741,7 +1741,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
 
 /// `TileLoop_Object`, for the native tile-loop facade.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "the export and its caller's live object table")]
 pub unsafe extern "C" fn openttd_rust_object_tile_loop(s: *const ObjectServices, tile: TileIndex) {
     // SAFETY: The caller passes the installed table.
     tile_loop_object(unsafe { &*s }, tile);
@@ -2333,7 +2333,7 @@ pub unsafe extern "C" fn openttd_rust_object_trigger_tile_abi(
 
 /// `TriggerObjectAnimation`, for the native facade.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "the export and its caller's live object table")]
 pub unsafe extern "C" fn openttd_rust_object_trigger_abi(
     s: *const ObjectServices,
     o: *mut Object,

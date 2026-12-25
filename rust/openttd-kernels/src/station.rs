@@ -1152,7 +1152,7 @@ pub unsafe extern "C" fn openttd_rust_station_recompute_catchment_for_all(
 }
 /// Native `Station::GetCatchmentRadius`.
 /// # Safety
-/// `st` is a live station; `c` is the live catchment table.
+/// `st` is a live station.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_catchment_radius(st: *mut BaseStation) -> u32 {
     catchment_radius(st)

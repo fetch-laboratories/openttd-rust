@@ -376,7 +376,7 @@ pub extern "C" fn openttd_rust_script_bridge_price(bridge_type: BridgeType, leng
 }
 
 /// `ScriptBridge::GetMaxLength`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_bridge_max_length(bridge_type: BridgeType) -> i64 {
     get_max_length(bridge_type)

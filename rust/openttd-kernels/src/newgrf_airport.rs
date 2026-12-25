@@ -504,11 +504,11 @@ pub extern "C" fn openttd_rust_airport_spec(r#type: u8) -> *const AirportSpec {
 /// `AirportSpec::IsAvailable`, for the C++ facade.
 ///
 /// # Safety
-/// `s` is the installed airport table.
-#[expect(unsafe_code, reason = "the caller's airport table")]
+/// `spec` is a live spec.
+#[expect(unsafe_code, reason = "the export and its caller's live spec")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_available_abi(spec: *const AirportSpec) -> u8 {
-    // SAFETY: The caller's contract: a live spec and the installed table.
+    // SAFETY: The caller's contract: a live spec.
     u8::from(unsafe { AirportSpec::is_available(spec) })
 }
 /// `AirportSpec::IsWithinMapBounds`, for the C++ facade.

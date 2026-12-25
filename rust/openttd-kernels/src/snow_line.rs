@@ -83,7 +83,7 @@ pub(crate) unsafe fn set_snow_line(support: &Support, snow_line: *mut SnowLine) 
 }
 
 /// `GetSnowLine`: get the current snow line, either variable or static.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "reads the live variable snow line")]
 pub(crate) fn get_snow_line() -> u8 {
     let snow_line = snow_line();
     if snow_line.is_null() {
@@ -99,7 +99,7 @@ pub(crate) fn get_snow_line() -> u8 {
 }
 
 /// `HighestSnowLine`: get the highest possible snow line height, either variable or static.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "reads the live variable snow line")]
 pub(crate) fn highest_snow_line() -> u8 {
     let snow_line = snow_line();
     if snow_line.is_null() {
@@ -111,7 +111,7 @@ pub(crate) fn highest_snow_line() -> u8 {
 }
 
 /// `LowestSnowLine`: get the lowest possible snow line height, either variable or static.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "reads the live variable snow line")]
 pub(crate) fn lowest_snow_line() -> u8 {
     let snow_line = snow_line();
     if snow_line.is_null() {
@@ -144,14 +144,14 @@ pub extern "C" fn openttd_rust_snow_line_clear(s: &Services) {
 }
 
 /// Export of `GetSnowLine` for its C++ facade.
-#[allow(unsafe_code)] // Only the exported symbol attribute.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_snow_line_get() -> u8 {
     get_snow_line()
 }
 
 /// Export of `LowestSnowLine` for its C++ facade.
-#[allow(unsafe_code)] // Only the exported symbol attribute.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_snow_line_lowest() -> u8 {
     lowest_snow_line()

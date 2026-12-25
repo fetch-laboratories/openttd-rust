@@ -48,6 +48,9 @@ static void Trees()
 	map.base[2].type = MP_TREES << 4;
 	map.base[2].m5 = 3 << 6;
 	shared.map = &map.statics;
+	/* The settings the probe found, which it restores at its end. */
+	const GameCreationSettings saved_game_creation = _settings_game.game_creation;
+	const ConstructionSettings saved_construction = _settings_game.construction;
 	_settings_game.game_creation.landscape = LandscapeType::Arctic;
 	_settings_game.game_creation.tree_placer = 1;
 	_settings_game.construction.freeform_edges = true;
@@ -105,6 +108,8 @@ static void Trees()
 	tree_probe.abort = true;
 	CHECK(openttd_test_trees_generate(&tree_probe_services, &shared));
 	CHECK(openttd_rust_trees_place_randomly(&tree_probe_services, &shared) && map.base[1].type == MP_CLEAR << 4);
+	_settings_game.game_creation = saved_game_creation;
+	_settings_game.construction = saved_construction;
 	std::printf("tree_direct_services_counter_command_and_abort passed\n");
 }
 ABI_PROBE(Trees);

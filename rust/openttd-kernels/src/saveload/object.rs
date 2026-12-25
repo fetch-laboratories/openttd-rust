@@ -621,7 +621,13 @@ mod tests {
             .status
         };
 
-        // SAFETY: The process runs one test; no borrow of the probe's string is live.
+        // SAFETY: As the zeroed string below; the process runs one test, and no borrow of the
+        // probe's string is live.
+        unsafe { *OWNED.get() = std::mem::zeroed() };
+        let (status, bytes) = codec.save(&HANDLER);
+        assert_eq!(status, Ok(()));
+        assert_eq!(bytes[bytes.len() - 2..bytes.len() - 1], gamma(0));
+        // SAFETY: As above.
         unsafe { *OWNED.get() = NativeVec::from_vec(b"\xC2\xA0.".to_vec()) };
         let (status, bytes) = codec.save(&HANDLER);
         assert_eq!(status, Ok(()));
@@ -630,7 +636,15 @@ mod tests {
         // SAFETY: As above.
         assert_eq!(unsafe { &*OWNED.get() }.as_slice(), b"\xC2\xA0.");
 
-        let mut string = NativeVec::new();
+        // The settings' strings start as zeroes, without an address.
+        // SAFETY: A vector of no elements and no capacity never uses its address.
+        let mut string: NativeVec<u8> = unsafe { std::mem::zeroed() };
+        assert!((&mut *string).is_empty());
+        assert_eq!(
+            read(Some(&mut string), &[gamma(0).as_slice()].concat()),
+            Ok(())
+        );
+        assert!(string.is_empty());
         assert_eq!(read(Some(&mut string), &row), Ok(()));
         assert_eq!(string.as_slice(), b"\xC2\xA0.");
         let invalid = [gamma(4).as_slice(), b"a\x01b\xFF"].concat();

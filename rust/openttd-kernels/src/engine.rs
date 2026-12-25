@@ -1350,7 +1350,7 @@ pub(crate) fn check_engines(s: &Services) {
 /* Shims for `src/engine.cpp`'s members and functions, over base integers. */
 
 /// `Engine::IsEnabled`.
-#[allow(unsafe_code, reason = "the exported symbol")]
+#[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_enabled_abi(e: *const Lifecycle) -> u8 {
     u8::from(is_enabled(EngineRef::of(e)))
